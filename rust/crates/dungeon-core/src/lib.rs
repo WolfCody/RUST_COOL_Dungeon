@@ -25,6 +25,7 @@ pub mod math;
 pub mod mob_ai;
 pub mod mob_ai_behavior;
 pub mod movement;
+pub mod poison;
 pub mod regular_builder;
 pub mod regular_level;
 pub mod rng;
