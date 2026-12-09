@@ -46,7 +46,7 @@ impl BuffState {
     pub fn set_revive_persists(&mut self, value: bool) { self.revive_persists = value; }
     pub const fn is_detached(self) -> bool { self.detached }
     pub const fn clock(self) -> ActorClock { self.clock }
-    pub fn clock_mut(&mut self) -> &mut ActorClock { &mut self.clock; }
+    pub fn clock_mut(&mut self) -> &mut ActorClock { &mut self.clock }
     pub fn visual_cooldown(self, now: f32) -> f32 { self.clock.cooldown(now) + 1.0 }
     pub fn deactivate(&mut self) { self.clock.deactivate(); }
     pub fn detach(&mut self) { self.detached = true; }
