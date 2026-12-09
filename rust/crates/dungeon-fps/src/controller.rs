@@ -338,7 +338,7 @@ impl core::fmt::Display for ControllerError {
         match self {
             Self::InvalidConfiguration => {
                 f.write_str("invalid first-person controller configuration")
-            },
+            }
             Self::InvalidDelta => f.write_str("controller delta must be finite and positive"),
             Self::NonFiniteInput => f.write_str("controller input contains a non-finite value"),
             Self::AimRay(error) => write!(f, "could not create aim ray: {error}"),
@@ -363,7 +363,8 @@ mod tests {
     #[test]
     fn mouse_look_updates_yaw_and_clamps_pitch() {
         let map = open_map();
-        let mut player = PlayerController::new(Vec2::new(10.0, 10.0), 0.0, ControllerConfig::default()).unwrap();
+        let mut player =
+            PlayerController::new(Vec2::new(10.0, 10.0), 0.0, ControllerConfig::default()).unwrap();
         player
             .update(
                 1.0 / 120.0,
@@ -382,7 +383,8 @@ mod tests {
     #[test]
     fn diagonal_movement_is_not_faster_than_straight_movement() {
         let map = open_map();
-        let mut straight = PlayerController::new(Vec2::new(10.0, 10.0), 0.0, ControllerConfig::default()).unwrap();
+        let mut straight =
+            PlayerController::new(Vec2::new(10.0, 10.0), 0.0, ControllerConfig::default()).unwrap();
         let mut diagonal = straight;
         for _ in 0..120 {
             straight
@@ -416,7 +418,8 @@ mod tests {
         for y in 0..20 {
             map[y * 20 + 11] = true;
         }
-        let mut player = PlayerController::new(Vec2::new(10.0, 5.0), 0.0, ControllerConfig::default()).unwrap();
+        let mut player =
+            PlayerController::new(Vec2::new(10.0, 5.0), 0.0, ControllerConfig::default()).unwrap();
         for _ in 0..120 {
             player
                 .update(
@@ -437,7 +440,8 @@ mod tests {
     #[test]
     fn aiming_ray_uses_current_mouse_look() {
         let map = open_map();
-        let mut player = PlayerController::new(Vec2::new(10.0, 10.0), 0.0, ControllerConfig::default()).unwrap();
+        let mut player =
+            PlayerController::new(Vec2::new(10.0, 10.0), 0.0, ControllerConfig::default()).unwrap();
         player
             .update(
                 1.0 / 120.0,
@@ -456,7 +460,8 @@ mod tests {
     #[test]
     fn rejects_invalid_controller_values() {
         let map = open_map();
-        let mut player = PlayerController::new(Vec2::new(10.0, 10.0), 0.0, ControllerConfig::default()).unwrap();
+        let mut player =
+            PlayerController::new(Vec2::new(10.0, 10.0), 0.0, ControllerConfig::default()).unwrap();
         assert_eq!(
             player.update(0.0, ControlInput::default(), collision(&map)),
             Err(ControllerError::InvalidDelta)
