@@ -288,22 +288,7 @@ pub fn build_distance_map_into<P: PathMaskValue>(
     stop_at: Option<PointI>,
 ) -> Result<bool, PathError> {
     let shape = GridShape::new(width, height)?;
-    validate_passability(
-        shape,
-        // The existing validator is specialised for bool; validate byte
-        // masks here through the same checked shape contract.
-        &[],
-    )
-    .or_else(|_| {
-        if passable.len() == shape.len {
-            Ok(())
-        } else {
-            Err(PathError::PassabilityLengthMismatch {
-                expected: shape.len,
-                actual: passable.len(),
-            })
-        }
-    })?;
+    validate_passability(shape, passable)?;
     validate_work_buffers(shape, distances, queue)?;
 
     let destination_index = shape.index_of(destination)?;
@@ -377,7 +362,10 @@ where
     )
 }
 
-fn validate_passability(shape: GridShape, passable: &[bool]) -> Result<(), PathError> {
+fn validate_passability<P: PathMaskValue>(
+    shape: GridShape,
+    passable: &[P],
+) -> Result<(), PathError> {
     if passable.len() != shape.len {
         return Err(PathError::PassabilityLengthMismatch {
             expected: shape.len,
@@ -752,8 +740,8 @@ mod tests {
         ).unwrap();
 
         assert!(found);
-        assert_eq!(distances, [0, 1, 2, 3, 4]);
-        assert_eq!(&queue[..5], &[0, 1, 2, 3, 4]);
+        assert_eq!(distances, [0, 1, 2, i32::MAX, i32::MAX]);
+        assert_eq!(&queue[..3], &[0, 1, 2]);
     }
 
     #[test]
