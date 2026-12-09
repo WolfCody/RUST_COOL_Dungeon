@@ -123,7 +123,6 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_Dunge
     dungeon_seed::convert_from_text(&input)
 }
 
-
 /// Decide whether a ConfusionGas cell requests the legacy Vertigo duration.
 #[allow(unsafe_code)]
 #[no_mangle]
