@@ -18,12 +18,22 @@ pub struct IsoProjection {
 }
 
 impl IsoProjection {
-    pub fn new(origin: ScreenPoint, tile_width: f32, tile_height: f32, elevation_step: f32) -> Option<Self> {
+    pub fn new(
+        origin: ScreenPoint,
+        tile_width: f32,
+        tile_height: f32,
+        elevation_step: f32,
+    ) -> Option<Self> {
         let values = [origin.x, origin.y, tile_width, tile_height, elevation_step];
         if values.iter().any(|v| !v.is_finite()) || tile_width <= 0.0 || tile_height <= 0.0 {
             return None;
         }
-        Some(Self { origin, tile_width, tile_height, elevation_step })
+        Some(Self {
+            origin,
+            tile_width,
+            tile_height,
+            elevation_step,
+        })
     }
 
     pub fn project(&self, cell: GridPos, elevation: f32) -> ScreenPoint {
@@ -57,7 +67,10 @@ mod tests {
 
     #[test]
     fn projection_maps_grid_origin_to_camera_origin() {
-        assert_eq!(camera().project(GridPos::new(0, 0), 0.0), ScreenPoint { x: 100.0, y: 50.0 });
+        assert_eq!(
+            camera().project(GridPos::new(0, 0), 0.0),
+            ScreenPoint { x: 100.0, y: 50.0 }
+        );
     }
 
     #[test]
