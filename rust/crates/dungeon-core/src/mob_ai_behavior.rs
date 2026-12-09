@@ -57,6 +57,8 @@ pub struct MobBehaviorInput {
     pub enemy_position: Option<usize>,
     pub target: Option<usize>,
     pub just_alerted: bool,
+    /// Whether the hero currently sees this mob on the logical FOV map.
+    pub hero_can_see_mob: bool,
     pub enemy_in_field_of_view: bool,
     pub enemy_invisible: bool,
     pub enemy_charmed: bool,
@@ -108,6 +110,8 @@ pub struct MobBehaviorDecision {
     pub clear_recent_attackers: bool,
     pub show_lost: bool,
     pub show_investigate: bool,
+    pub reset_investigating_turns: bool,
+    pub notify_hero_awareness: bool,
 }
 
 impl MobBehaviorDecision {
@@ -123,6 +127,8 @@ impl MobBehaviorDecision {
             clear_recent_attackers: false,
             show_lost: false,
             show_investigate: false,
+            reset_investigating_turns: false,
+            notify_hero_awareness: false,
         }
     }
 }
@@ -179,6 +185,8 @@ fn decide_sleeping(
             decision.state = MobAiState::Investigating;
             decision.alerted = false;
             decision.show_investigate = true;
+            decision.reset_investigating_turns = true;
+            decision.notify_hero_awareness = !input.hero_can_see_mob;
         }
     }
 
@@ -207,6 +215,9 @@ fn decide_wandering(
         };
         decision.alerted = !(input.stealth_gameplay && !investigating);
         decision.show_investigate = input.stealth_gameplay && !investigating;
+        decision.reset_investigating_turns = input.stealth_gameplay && !investigating;
+        decision.notify_hero_awareness =
+            input.stealth_gameplay && !investigating && !input.hero_can_see_mob;
         decision.action = MobBehaviorAction::NoticeEnemy;
         decision.time_cost = if input.stealth_gameplay && !investigating {
             MobTimeCost::Tick
@@ -296,7 +307,7 @@ fn decide_hunting(
     }
 
     if let Some(replacement) = input.reselected_enemy {
-        if Some(replacement.actor_id) != enemy_id {
+        if replacement.should_replace && Some(replacement.actor_id) != enemy_id {
             decision.enemy_id = Some(replacement.actor_id);
             decision.action = MobBehaviorAction::ReevaluateTarget;
             decision.time_cost = MobTimeCost::None;
@@ -396,7 +407,8 @@ pub fn wandering_detection_chance(distance: f32, stealth: f32) -> f32 {
 
 /// Stealth gameplay Sleeping chance, disabled below the legacy 10% threshold.
 pub fn stealth_sleeping_detection_chance(distance: f32, stealth: f32) -> f32 {
-    let chance = 1.0 / (distance + stealth).powi(2);
+    let total = f64::from(distance + stealth);
+    let chance = (1.0 / total.powi(2)) as f32;
     if chance < 0.1 {
         0.0
     } else {
@@ -436,13 +448,58 @@ pub fn stealth_wandering_detection_chance(
     } else if angle_difference_degrees.abs() <= 75.0 {
         sleeping_detection_chance(distance, stealth)
     } else {
-        let chance = 1.0 / (distance + stealth).powi(3);
+        let total = f64::from(distance + stealth);
+        let chance = (1.0 / total.powi(3)) as f32;
         if chance < 0.1 {
             0.0
         } else {
             chance
         }
     }
+}
+
+/// Next deterministic waypoint in the stealth-gameplay wander list.
+///
+/// The Java implementation advances one slot only when the current waypoint
+/// equals the mob's current cell. A one-element list at the current cell means
+/// "look around in place": the adapter resets previousPos and idles the sprite.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct StealthWanderDestination {
+    pub destination: usize,
+    pub next_index: usize,
+    pub reset_previous_position: bool,
+}
+
+pub fn next_stealth_wander_destination(
+    current_position: usize,
+    positions: &[usize],
+    starting_index: usize,
+) -> Option<StealthWanderDestination> {
+    if positions.is_empty() || starting_index >= positions.len() {
+        return None;
+    }
+
+    let mut next_index = starting_index;
+    let mut destination = positions[next_index];
+    let mut reset_previous_position = false;
+
+    if destination == current_position {
+        if positions.len() > 1 {
+            next_index += 1;
+            if next_index == positions.len() {
+                next_index = 0;
+            }
+            destination = positions[next_index];
+        } else {
+            reset_previous_position = true;
+        }
+    }
+
+    Some(StealthWanderDestination {
+        destination,
+        next_index,
+        reset_previous_position,
+    })
 }
 
 #[cfg(test)]
@@ -456,6 +513,7 @@ mod tests {
             enemy_position: Some(12),
             target: Some(12),
             just_alerted: false,
+            hero_can_see_mob: true,
             enemy_in_field_of_view: false,
             enemy_invisible: false,
             enemy_charmed: false,
@@ -535,6 +593,8 @@ mod tests {
         assert_eq!(result.state, MobAiState::Investigating);
         assert!(!result.alerted);
         assert!(result.show_investigate);
+        assert!(result.reset_investigating_turns);
+        assert!(result.notify_hero_awareness);
     }
 
     #[test]
@@ -795,6 +855,39 @@ mod tests {
         assert_eq!(result.action, MobBehaviorAction::Wait);
         assert_eq!(result.time_cost, MobTimeCost::Tick);
         assert_eq!(result.state, MobAiState::Passive);
+    }
+
+    #[test]
+    fn stealth_wander_waypoints_advance_once_and_wrap() {
+        assert_eq!(
+            next_stealth_wander_destination(10, &[10, 20, 30], 0),
+            Some(StealthWanderDestination {
+                destination: 20,
+                next_index: 1,
+                reset_previous_position: false,
+            })
+        );
+        assert_eq!(
+            next_stealth_wander_destination(30, &[10, 20, 30], 2),
+            Some(StealthWanderDestination {
+                destination: 10,
+                next_index: 0,
+                reset_previous_position: false,
+            })
+        );
+    }
+
+    #[test]
+    fn a_single_current_stealth_waypoint_resets_previous_position() {
+        assert_eq!(
+            next_stealth_wander_destination(7, &[7], 0),
+            Some(StealthWanderDestination {
+                destination: 7,
+                next_index: 0,
+                reset_previous_position: true,
+            })
+        );
+        assert_eq!(next_stealth_wander_destination(7, &[], 0), None);
     }
 
     #[test]
