@@ -1,21 +1,21 @@
 # RUST COOL Dungeon — game concept
 
-> Product direction: a fast, hardcore, real-time first-person shooter with a gritty pseudo-3D retro-horror presentation.
+> Product direction: Android-only, fast, hardcore, real-time first-person shooter with gritty pseudo-3D retro-horror presentation.
 
 ## Core identity
 
 RUST COOL Dungeon is an unofficial fan-made project with original chaotic humor, unpredictable events and memorable dungeon runs. The primary game is **first person and real time**. The player moves continuously, aims freely, fires and reloads without turns or action queues.
 
-The intended feel is fast and unforgiving: rapid target acquisition, responsive movement, deliberate weapon control and high-stakes encounters. Difficulty must remain fair and readable. Players should die because they mis-aimed, exposed themselves or mismanaged resources—not because input was delayed or an enemy attack had no visible cue.
+The intended feel is fast and unforgiving: rapid target acquisition, responsive touch/gyro aiming, decisive movement and high-stakes encounters. Difficulty must remain fair and readable. Players should fail because they mis-aimed, exposed themselves or mismanaged resources—not because input was delayed or an enemy attack had no visible cue.
 
-The visual direction draws on broad gritty retro-3D techniques associated with *Buckshot Roulette*: low-poly geometry, rough industrial materials, dramatic localized lighting and restrained retro post-processing. All environments, props, models, UI, audio and narrative must be original.
+The visual direction draws on broad gritty retro-3D techniques associated with *Buckshot Roulette*: low-poly geometry, rough industrial materials, dramatic localized lighting and restrained retro post-processing. All environments, props, models, UI, audio and narrative must be original or correctly licensed.
 
 ## Gameplay pillars
 
 ### 1. Fast first-person combat
 
-- Continuous WASD/mouse controls on desktop and independent movement/look touch sticks on mobile.
-- Raw desktop mouse input by default, adjustable sensitivity and optional gyro aiming on mobile.
+- Continuous Android touch movement and independent look/aim controls.
+- Adjustable sensitivity, dead zones, response curves and button placement; optional gyroscope fine aiming.
 - Automatic and semi-automatic weapons with real-time fire cadence, recoil, reload, magazine and reserve ammunition.
 - Hitscan for immediate weapons and visible simulated projectiles where travel time matters.
 - High lethality, compact encounters, readable enemy silhouettes and clear damage feedback.
@@ -60,28 +60,29 @@ Give each enemy a readable combat identity:
 - a tiny miniboss with an unnecessarily grand title;
 - bosses with multiple phases, clear tells and dangerous but avoidable attacks.
 
-Enemy movement, perception and attacks run in continuous simulation time. Heavy AI planning can run at a bounded cadence, but it must not create turn-based pauses.
+Enemy movement, perception and attacks run in continuous simulation time. Heavy AI planning may run at a bounded cadence, but it must not create turn-based pauses.
 
 ## World and visual direction
 
 - Build room topology and static world geometry from the existing dungeon-generation data where practical.
 - Use continuous world coordinates for player and enemy movement; never snap movement to tile centers.
-- Render the world from a perspective first-person camera using pseudo-3D grid raycasting plus low-poly meshes/billboards.
+- Render from a perspective first-person camera using pseudo-3D grid raycasting plus low-poly meshes/billboards.
 - Use a camera-space 3D weapon viewmodel. The AK-47 candidate is the first test asset after rights approval.
 - Keep a crisp screen-space HUD, crosshair, ammo, health and touch controls.
-- Keep a low-performance visual tier while preserving the first-person camera and real-time combat.
+- Keep a scalable low-performance visual tier while preserving the first-person camera and real-time combat.
 
 ## Technical direction
 
-- Rust owns the new real-time player controller, weapon simulation, collision, raycasts, enemy runtime, health/damage and authoritative gameplay state.
-- The new `dungeon-fps` crate is the first foundation: fixed-step clock, movement, mouse-look, aim ray and real-time weapon timers.
-- The existing Java/LibGDX application remains a compatibility launcher while the new Rust runtime and renderer are integrated.
-- Do not mechanically port the old Java `Actor.act()` turn scheduler into the FPS game loop. Reuse room, inventory, item and content data only through documented interfaces.
-- Keep renderer state separate from weapon ammo, hit confirmation and damage.
-- Preserve inherited upstream notices and asset licenses; a Rust rewrite does not remove existing obligations.
+- Android is the only supported application platform. Do not reintroduce desktop or iOS application modules.
+- Rust owns the new real-time player controller, weapon simulation, collision, raycasts, enemy runtime, health/damage and authoritative gameplay state as each vertical slice is integrated.
+- The `dungeon-fps` crate is the initial foundation: fixed-step clock, movement, look input, aim ray and real-time weapon timers.
+- The `dungeon-render` crate includes CPU-side DDA wall queries; GPU rendering and Android integration remain planned.
+- The inherited Java/LibGDX Android application remains a compatibility runtime until Rust replacements are integrated and verified.
+- Do not mechanically port the old Java `Actor.act()` turn scheduler into the FPS game loop. Reuse room, inventory, item and content data through tested interfaces.
+- Preserve inherited upstream notices and asset licenses; Rust migration does not remove existing obligations.
 
 ## First playable milestone
 
-Build one test room with continuous player movement, responsive aim, one enemy, one weapon, real-time fire/reload, wall occlusion and a first-person world view. Add procedural content and larger weapon/enemy rosters only after the vertical slice passes deterministic replay, collision, input and performance tests.
+Build one Android test room with continuous player movement, responsive touch aim, one enemy, one weapon, real-time fire/reload, wall occlusion and a first-person world view. Verify installation and performance on a physical device. Add procedural content and larger weapon/enemy rosters only after the vertical slice passes deterministic replay, collision, input and performance tests.
 
-See [FPS_GAMEPLAY_DESIGN.md](FPS_GAMEPLAY_DESIGN.md) and [PSEUDO_3D_DESIGN.md](PSEUDO_3D_DESIGN.md) for the implementation architecture.
+See [FPS_GAMEPLAY_DESIGN.md](FPS_GAMEPLAY_DESIGN.md) and [PSEUDO_3D_DESIGN.md](PSEUDO_3D_DESIGN.md) for implementation architecture.
