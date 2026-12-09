@@ -85,8 +85,7 @@ impl Dungeon {
 
             for _ in 0..config.attempts_per_room {
                 let width = random.range_inclusive(config.min_room_width, config.max_room_width);
-                let height =
-                    random.range_inclusive(config.min_room_height, config.max_room_height);
+                let height = random.range_inclusive(config.min_room_height, config.max_room_height);
                 let x = random.range_inclusive(1, config.width - width - 1);
                 let y = random.range_inclusive(1, config.height - height - 1);
                 let candidate = Room {
