@@ -258,13 +258,19 @@ impl Ballistica {
             }
         }
 
-        let collision_pos = first_collision
-            .or_else(|| path.last().copied())
-            .ok_or(BallisticaError::EmptyTrajectory)?;
+        // The legacy Java constructor falls back to the source cell when the
+        // source is outside the playable interior and the trace loop is empty.
+        if path.is_empty() {
+            path.push(source);
+        }
+
+        let collision_pos = first_collision.unwrap_or_else(|| {
+            *path.last().expect("the source fallback keeps the path non-empty")
+        });
         let distance = path
             .iter()
             .position(|&path_cell| path_cell == collision_pos)
-            .ok_or(BallisticaError::EmptyTrajectory)?;
+            .expect("collision position must be part of the path");
 
         Ok(Self {
             path,
@@ -541,17 +547,20 @@ mod tests {
         );
     }
     #[test]
-    fn outer_border_is_excluded_from_projectile_paths() {
+    fn outer_border_source_falls_back_to_a_single_cell_path() {
         let (grid, passable, avoid, solid, characters) = open_map(5, 5);
-        assert_eq!(
-            Ballistica::build(
-                grid,
-                PointI::new(0, 2),
-                PointI::new(3, 2),
-                ProjectileMap::new(&passable, &avoid, &solid, &characters),
-                BallisticaParams::PROJECTILE,
-            ),
-            Err(BallisticaError::EmptyTrajectory)
-        );
+        let line = Ballistica::build(
+            grid,
+            PointI::new(0, 2),
+            PointI::new(3, 2),
+            ProjectileMap::new(&passable, &avoid, &solid, &characters),
+            BallisticaParams::PROJECTILE,
+        )
+        .unwrap();
+
+        assert_eq!(line.path, vec![grid.index_of(0, 2).unwrap()]);
+        assert_eq!(line.source_pos, line.path[0]);
+        assert_eq!(line.collision_pos, line.source_pos);
+        assert_eq!(line.distance, 0);
     }
 }
