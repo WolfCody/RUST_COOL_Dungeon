@@ -598,30 +598,78 @@ mod tests {
         avoid[0] = true;
         assert!(mob_cell_is_pathable(
             0,
-            cell_pathability(&passable, &avoid, &open_space, &occupied, true, false, false)
+            cell_pathability(
+                &passable,
+                &avoid,
+                &open_space,
+                &occupied,
+                true,
+                false,
+                false
+            )
         ));
         assert!(mob_cell_is_pathable(
             0,
-            cell_pathability(&passable, &avoid, &open_space, &occupied, false, true, false)
+            cell_pathability(
+                &passable,
+                &avoid,
+                &open_space,
+                &occupied,
+                false,
+                true,
+                false
+            )
         ));
         assert!(!mob_cell_is_pathable(
             0,
-            cell_pathability(&passable, &avoid, &open_space, &occupied, false, false, false)
+            cell_pathability(
+                &passable,
+                &avoid,
+                &open_space,
+                &occupied,
+                false,
+                false,
+                false
+            )
         ));
         assert!(!mob_cell_is_pathable(
             2,
-            cell_pathability(&passable, &avoid, &open_space, &occupied, true, false, true)
+            cell_pathability(
+                &passable,
+                &avoid,
+                &open_space,
+                &occupied,
+                true,
+                false,
+                true
+            )
         ));
 
         passable[1] = true;
         occupied[1] = true;
         assert!(!mob_cell_is_pathable(
             1,
-            cell_pathability(&passable, &avoid, &open_space, &occupied, false, false, false)
+            cell_pathability(
+                &passable,
+                &avoid,
+                &open_space,
+                &occupied,
+                false,
+                false,
+                false
+            )
         ));
         assert!(!mob_cell_is_pathable(
             4,
-            cell_pathability(&passable, &avoid, &open_space, &occupied, true, false, false)
+            cell_pathability(
+                &passable,
+                &avoid,
+                &open_space,
+                &occupied,
+                true,
+                false,
+                false
+            )
         ));
     }
 
