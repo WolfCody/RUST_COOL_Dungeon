@@ -44,12 +44,24 @@ import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.CharSprite;
 import com.shatteredpixel.shatteredpixeldungeon.ui.BuffIndicator;
 import com.shatteredpixel.shatteredpixeldungeon.utils.GLog;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RustLibrary;
 import com.watabou.utils.Bundle;
 import com.watabou.utils.Random;
 
 import java.util.ArrayList;
 
 public class Burning extends Buff implements Hero.Doom, Buff.DOTbuff {
+
+	static {
+		RustLibrary.ensureLoaded();
+	}
+
+	private static native long nativeTick(
+			float left, boolean acted, int burnIncrement, int nextHit,
+			boolean targetAlive, boolean immune, boolean inWater, boolean flying,
+			boolean flammable, int fireVolume, boolean tracksHeroItems,
+			int initialDamageRoll, int nextDamageRoll);
+	private static native int nativeTotalIncomingDamage(float left, int scalingDepth, int nextHit);
 	
 	private static final float DURATION = 8f;
 	
@@ -96,30 +108,58 @@ public class Burning extends Buff implements Hero.Doom, Buff.DOTbuff {
 	@Override
 	public boolean act() {
 
-		if (acted && Dungeon.level.water[target.pos] && !target.flying){
-			detach();
-		} else if (target.isAlive() && !target.isImmune(getClass())) {
+		boolean submerged = Dungeon.level.water[target.pos] && !target.flying;
+		boolean extinguished = acted && submerged;
+		boolean targetAlive = false;
+		boolean immune = false;
+		boolean tracksHeroItems = false;
+		int initialDamageRoll = 0;
+		int nextDamageRoll = 0;
+		int scalingDepth = Dungeon.scalingDepth();
 
-			acted = true;
-			if (nextHit == 0){
-				nextHit = Random.NormalIntRange( 1, 3 + Dungeon.scalingDepth()/4 );
+		// Keep random calls in Java and in the exact order used by the legacy tick.
+		if (!extinguished) {
+			targetAlive = target.isAlive();
+			if (targetAlive) {
+				immune = target.isImmune(getClass());
+				if (!immune) {
+					if (nextHit == 0) {
+						initialDamageRoll = Random.NormalIntRange(1, 3 + scalingDepth / 4);
+					}
+					nextDamageRoll = Random.NormalIntRange(1, 3 + scalingDepth / 4);
+					tracksHeroItems = target instanceof Hero
+							&& target.buff(TimekeepersHourglass.timeStasis.class) == null
+							&& target.buff(TimeStasis.class) == null;
+				}
 			}
-			int damage = nextHit;
-			nextHit = Random.NormalIntRange( 1, 3 + Dungeon.scalingDepth()/4 );
-			Buff.detach( target, Chill.class);
+		}
 
-			if (target instanceof Hero
-					&& target.buff(TimekeepersHourglass.timeStasis.class) == null
-					&& target.buff(TimeStasis.class) == null) {
-				
+		boolean flammable = Dungeon.level.flamable[target.pos];
+		int fireVolume = Blob.volumeAt(target.pos, Fire.class);
+		long outcome = nativeTick(
+				left, acted, burnIncrement, nextHit,
+				targetAlive, immune, submerged, target.flying,
+				flammable, fireVolume, tracksHeroItems,
+				initialDamageRoll, nextDamageRoll);
+		int flags = (int)(outcome >>> 32);
+		boolean hasDamage = (flags & 1) != 0;
+		boolean shouldDetach = (flags & 4) != 0;
+
+		if (hasDamage) {
+			acted = true;
+			nextHit = nextDamageRoll;
+			int damage = (int)outcome;
+			Buff.detach(target, Chill.class);
+
+			if (tracksHeroItems && (flags & 8) != 0) {
+
 				Hero hero = (Hero)target;
-
-				hero.damage( damage, this );
+				hero.damage(damage, this);
 				burnIncrement++;
 
 				//at 4+ turns, there is a (turns-3)/3 chance an item burns
 				//...except in the vault level, as the player can't access the scroll holder there
-				if (Random.Int(3) < (burnIncrement - 3) && !(Dungeon.level instanceof VaultLevel)){
+				if (Random.Int(3) < (burnIncrement - 3) && !(Dungeon.level instanceof VaultLevel)) {
 					burnIncrement = 0;
 
 					ArrayList<Item> burnable = new ArrayList<>();
@@ -132,56 +172,53 @@ public class Burning extends Buff implements Hero.Doom, Buff.DOTbuff {
 						}
 					}
 
-					if (!burnable.isEmpty()){
+					if (!burnable.isEmpty()) {
 						Item toBurn = Random.element(burnable).detach(hero.belongings.backpack);
-						GLog.w( Messages.capitalize(Messages.get(this, "burnsup", toBurn.title())) );
-						if (toBurn instanceof MysteryMeat || toBurn instanceof FrozenCarpaccio){
+						GLog.w(Messages.capitalize(Messages.get(this, "burnsup", toBurn.title())));
+						if (toBurn instanceof MysteryMeat || toBurn instanceof FrozenCarpaccio) {
 							ChargrilledMeat steak = new ChargrilledMeat();
-							if (!steak.collect( hero.belongings.backpack )) {
-								Dungeon.level.drop( steak, hero.pos ).sprite.drop();
+							if (!steak.collect(hero.belongings.backpack)) {
+								Dungeon.level.drop(steak, hero.pos).sprite.drop();
 							}
 						}
-						Heap.burnFX( hero.pos );
+						Heap.burnFX(hero.pos);
 					}
 				}
-				
+
 			} else {
-				target.damage( damage, this );
+				target.damage(damage, this);
 			}
 
-			if (target instanceof Thief && ((Thief) target).item != null) {
+			if (target instanceof Thief && ((Thief)target).item != null) {
 
-				Item item = ((Thief) target).item;
+				Item item = ((Thief)target).item;
 
 				if (!item.unique && item instanceof Scroll) {
-					target.sprite.emitter().burst( ElmoParticle.FACTORY, 6 );
+					target.sprite.emitter().burst(ElmoParticle.FACTORY, 6);
 					((Thief)target).item = null;
 				} else if (item instanceof MysteryMeat) {
-					target.sprite.emitter().burst( ElmoParticle.FACTORY, 6 );
+					target.sprite.emitter().burst(ElmoParticle.FACTORY, 6);
 					((Thief)target).item = new ChargrilledMeat();
 				}
 
 			}
 
-		} else {
+		} else if (shouldDetach) {
+			detach();
+		}
 
-			detach();
+		if ((flags & 2) != 0) {
+			GameScene.add(Blob.seed(target.pos, 4, Fire.class));
 		}
-		
-		if (Dungeon.level.flamable[target.pos] && Blob.volumeAt(target.pos, Fire.class) == 0) {
-			GameScene.add( Blob.seed( target.pos, 4, Fire.class ) );
-		}
-		
-		spend( TICK );
+
+		spend(TICK);
 		left -= TICK;
-		
-		if (left <= 0 ||
-			(Dungeon.level.water[target.pos] && !target.flying)) {
-			
+
+		if (shouldDetach || left <= 0 || submerged) {
 			detach();
 		}
-		target.needsIncomingDOTUpdate = true;
-		
+		target.needsIncomingDotUpdate = true;
+
 		return true;
 	}
 
@@ -260,10 +297,9 @@ public class Burning extends Buff implements Hero.Doom, Buff.DOTbuff {
 
 	@Override
 	public int totalIncomingDMG() {
-		if (nextHit == 0){
-			nextHit = Random.NormalIntRange( 1, 3 + Dungeon.scalingDepth()/4 );
+		if (nextHit == 0) {
+			nextHit = Random.NormalIntRange(1, 3 + Dungeon.scalingDepth() / 4);
 		}
-		float avgDmg = 2 + Dungeon.scalingDepth()/8f;
-		return (int)Math.round(nextHit + Math.ceil(left-1)*avgDmg);
+		return nativeTotalIncomingDamage(left, Dungeon.scalingDepth(), nextHit);
 	}
 }

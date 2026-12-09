@@ -10,6 +10,7 @@ use dungeon_core::{
         FreezingCharacterOutcome,
     },
     blobs::{evolve_blob_buffers, BlobTick},
+    burning::{BurningState, BurningTickInput},
     dungeon_seed,
     geometry::RectI,
     grid::Grid,
@@ -47,6 +48,30 @@ fn pack_freezing_effects(outcome: FreezingCharacterOutcome) -> jlong {
     let frost_bits = outcome.frost_duration.unwrap_or(0.0).to_bits();
     let chill_bits = outcome.chill_duration.unwrap_or(0.0).to_bits();
     ((u64::from(frost_bits) << 32) | u64::from(chill_bits)) as jlong
+}
+
+const BURNING_HAS_DAMAGE: u32 = 1 << 0;
+const BURNING_IGNITE_FIRE: u32 = 1 << 1;
+const BURNING_DETACH: u32 = 1 << 2;
+const BURNING_INCREMENT_HERO_COUNTER: u32 = 1 << 3;
+
+fn pack_burning_tick_outcome(outcome: dungeon_core::burning::BurningTickOutcome) -> jlong {
+    let mut flags = 0_u32;
+    if outcome.damage.is_some() {
+        flags |= BURNING_HAS_DAMAGE;
+    }
+    if outcome.ignite_fire {
+        flags |= BURNING_IGNITE_FIRE;
+    }
+    if outcome.detach {
+        flags |= BURNING_DETACH;
+    }
+    if outcome.increment_hero_burn_counter {
+        flags |= BURNING_INCREMENT_HERO_COUNTER;
+    }
+
+    let damage = outcome.damage.unwrap_or(0) as u32;
+    ((u64::from(flags) << 32) | u64::from(damage)) as jlong
 }
 
 fn throw_illegal_argument(env: &mut JNIEnv<'_>, message: impl AsRef<str>) {
@@ -183,6 +208,57 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_buff
     remaining: jfloat,
 ) -> jint {
     poison::total_incoming_damage(remaining)
+}
+
+/// Resolve one Burning actor tick; Java retains RNG and all game-world side effects.
+#[allow(clippy::too_many_arguments)]
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_buffs_Burning_nativeTick(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    left: jfloat,
+    acted: jboolean,
+    burn_increment: jint,
+    next_hit: jint,
+    target_alive: jboolean,
+    immune: jboolean,
+    in_water: jboolean,
+    flying: jboolean,
+    flammable: jboolean,
+    fire_volume: jint,
+    tracks_hero_items: jboolean,
+    initial_damage_roll: jint,
+    next_damage_roll: jint,
+) -> jlong {
+    let mut state =
+        BurningState::from_saved_state(left, acted != 0, burn_increment, next_hit);
+    let outcome = state.tick(BurningTickInput {
+        target_alive: target_alive != 0,
+        immune: immune != 0,
+        in_water: in_water != 0,
+        flying: flying != 0,
+        flammable: flammable != 0,
+        fire_volume,
+        tracks_hero_items: tracks_hero_items != 0,
+        initial_damage_roll,
+        next_damage_roll,
+    });
+    pack_burning_tick_outcome(outcome)
+}
+
+/// Estimate Burning's future damage using the adapter's already-resolved next hit.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_buffs_Burning_nativeTotalIncomingDamage(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    left: jfloat,
+    scaling_depth: jint,
+    next_hit: jint,
+) -> jint {
+    let mut state = BurningState::from_saved_state(left, false, 0, next_hit);
+    state.total_incoming_damage(scaling_depth, 0)
 }
 
 /// Decide whether a ConfusionGas cell requests the legacy Vertigo duration.
@@ -349,6 +425,60 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_blob
     scaling_depth: jint,
 ) -> jint {
     toxic_gas_damage_for_depth(scaling_depth)
+}
+
+#[cfg(test)]
+mod burning_jni_tests {
+    use super::*;
+
+    fn base_input() -> BurningTickInput {
+        BurningTickInput {
+            target_alive: true,
+            immune: false,
+            in_water: false,
+            flying: false,
+            flammable: true,
+            fire_volume: 0,
+            tracks_hero_items: true,
+            initial_damage_roll: 2,
+            next_damage_roll: 3,
+        }
+    }
+
+    #[test]
+    fn burning_tick_packs_damage_fire_and_hero_counter_flags() {
+        let mut state = BurningState::from_saved_state(8.0, false, 0, 0);
+        let packed = pack_burning_tick_outcome(state.tick(base_input())) as u64;
+
+        assert_eq!(packed as u32, 2);
+        assert_eq!(
+            (packed >> 32) as u32,
+            BURNING_HAS_DAMAGE | BURNING_IGNITE_FIRE | BURNING_INCREMENT_HERO_COUNTER
+        );
+    }
+
+    #[test]
+    fn burning_tick_packs_water_detach_without_consuming_a_damage_roll() {
+        let mut state = BurningState::from_saved_state(8.0, true, 1, 3);
+        let packed = pack_burning_tick_outcome(state.tick(BurningTickInput {
+            in_water: true,
+            ..base_input()
+        })) as u64;
+
+        assert_eq!(packed as u32, 0);
+        assert_eq!(
+            (packed >> 32) as u32,
+            BURNING_IGNITE_FIRE | BURNING_DETACH
+        );
+        assert_eq!(state.next_hit(), 3);
+    }
+
+    #[test]
+    fn burning_total_incoming_damage_reuses_java_precomputed_next_hit() {
+        let mut state = BurningState::from_saved_state(8.0, false, 0, 2);
+        assert_eq!(state.total_incoming_damage(8, 0), 23);
+        assert_eq!(state.next_hit(), 2);
+    }
 }
 
 #[cfg(test)]
