@@ -358,7 +358,7 @@ pub fn choose_enemy(context: &MobAiContext<'_>) -> MobEnemySelection {
     // legacy code does not update closestDist when canAttack or hero preference
     // replaces the current candidate; that observable detail is intentional.
     let mut closest = enemies[0];
-    let mut closest_distance = closest.approach_distance;
+    let closest_distance = closest.approach_distance;
 
     for candidate in enemies.iter().copied().skip(1) {
         if closest.can_attack && !candidate.can_attack {
@@ -486,7 +486,8 @@ mod tests {
         first.invisible = true;
         let mut second = candidate(9, MobAlignment::Neutral);
         second.has_aggression = true;
-        let mut input = context(&[candidate(1, MobAlignment::Enemy), first, second], &[]);
+        let actors = [candidate(1, MobAlignment::Enemy), first, second];
+        let mut input = context(&actors, &[]);
         input.state = MobAiState::Investigating;
 
         let result = choose_enemy(&input);
@@ -513,7 +514,8 @@ mod tests {
         selected(result, 20);
         assert_eq!(result.reason, MobSelectionReason::NewTarget);
 
-        let input = context(&actors, &[ally]);
+        let ally_mobs = [ally];
+        let input = context(&actors, &ally_mobs);
         let mut amok = MobAiContext {
             amok: true,
             ..input
@@ -540,7 +542,8 @@ mod tests {
         let mut invulnerable = candidate(23, MobAlignment::Enemy);
         invulnerable.invulnerable = true;
         let target = candidate(24, MobAlignment::Enemy);
-        input.level_mobs = &[passive, sleeping, wandering, invulnerable, target];
+        let targets = [passive, sleeping, wandering, invulnerable, target];
+        input.level_mobs = &targets;
 
         let result = choose_enemy(&input);
         selected(result, 24);
@@ -552,7 +555,8 @@ mod tests {
         input.alignment = MobAlignment::Ally;
         let mut target = candidate(20, MobAlignment::Enemy);
         target.state = MobAiState::Wandering;
-        input.level_mobs = &[target];
+        let targets = [target];
+        input.level_mobs = &targets;
 
         let result = choose_enemy(&input);
         selected(result, 20);
@@ -579,12 +583,14 @@ mod tests {
         input.charm_source_id = Some(20);
         let charmer = candidate(20, MobAlignment::Ally);
         let other = candidate(21, MobAlignment::Ally);
-        input.level_mobs = &[charmer, other];
+        let targets = [charmer, other];
+        input.level_mobs = &targets;
 
         let result = choose_enemy(&input);
         selected(result, 21);
 
-        input.level_mobs = &[charmer];
+        let charmer_only = [charmer];
+        input.level_mobs = &charmer_only;
         let result = choose_enemy(&input);
         selected(result, 20);
     }
@@ -593,7 +599,8 @@ mod tests {
     fn ally_retargets_friendly_or_invulnerable_current_targets() {
         let mut current = candidate(20, MobAlignment::Ally);
         let hostile = candidate(21, MobAlignment::Enemy);
-        let mut input = context(&[], &[hostile]);
+        let hostile_mobs = [hostile];
+        let mut input = context(&[], &hostile_mobs);
         input.alignment = MobAlignment::Ally;
         input.current_enemy = Some(current);
         input.current_enemy_registered = true;
@@ -620,7 +627,8 @@ mod tests {
         assert_eq!(result.reason, MobSelectionReason::ExistingTarget);
 
         input.current_enemy_registered = false;
-        input.level_mobs = &[candidate(21, MobAlignment::Ally)];
+        let replacement_mobs = [candidate(21, MobAlignment::Ally)];
+        input.level_mobs = &replacement_mobs;
         let result = choose_enemy(&input);
         selected(result, 21);
     }
@@ -633,7 +641,8 @@ mod tests {
         attackable.approach_distance = 7;
         let mut closer = candidate(21, MobAlignment::Ally);
         closer.approach_distance = 1;
-        input.level_mobs = &[attackable, closer];
+        let targets = [attackable, closer];
+        input.level_mobs = &targets;
 
         let result = choose_enemy(&input);
         selected(result, 20);
@@ -648,7 +657,8 @@ mod tests {
         let mut second = candidate(21, MobAlignment::Ally);
         second.can_attack = true;
         second.approach_distance = 9;
-        input.level_mobs = &[first, second];
+        let targets = [first, second];
+        input.level_mobs = &targets;
 
         let result = choose_enemy(&input);
         selected(result, 21);
@@ -677,8 +687,10 @@ mod tests {
         let mut input = context(&[], &[]);
         let a = candidate(20, MobAlignment::Ally);
         let b = candidate(21, MobAlignment::Ally);
-        input.level_mobs = &[a, b];
-        input.enemy_tie_break_order = &[21, 20];
+        let targets = [a, b];
+        let legacy_order = [21, 20];
+        input.level_mobs = &targets;
+        input.enemy_tie_break_order = &legacy_order;
 
         let result = choose_enemy(&input);
         selected(result, 21);
@@ -688,7 +700,8 @@ mod tests {
     fn amok_can_choose_passive_enemy_mobs() {
         let mut passive_enemy = candidate(20, MobAlignment::Enemy);
         passive_enemy.state = MobAiState::Passive;
-        let mut input = context(&[], &[passive_enemy]);
+        let passive_mobs = [passive_enemy];
+        let mut input = context(&[], &passive_mobs);
         input.amok = true;
 
         let result = choose_enemy(&input);
@@ -701,7 +714,9 @@ mod tests {
         let mut hero = candidate(2, MobAlignment::Ally);
         hero.is_hero = true;
         let ally = candidate(21, MobAlignment::Ally);
-        let mut input = context(&[hero], &[ally]);
+        let actors = [hero];
+        let allies = [ally];
+        let mut input = context(&actors, &allies);
         input.current_enemy = Some(hero);
         input.current_enemy_registered = true;
         input.amok = true;
@@ -714,7 +729,8 @@ mod tests {
 
     #[test]
     fn neutral_mobs_do_not_choose_new_targets() {
-        let mut input = context(&[], &[candidate(20, MobAlignment::Enemy)]);
+        let mobs = [candidate(20, MobAlignment::Enemy)];
+        let mut input = context(&[], &mobs);
         input.alignment = MobAlignment::Neutral;
 
         let result = choose_enemy(&input);
