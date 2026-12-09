@@ -10,12 +10,13 @@ Do not use an isometric or oblique overhead camera for the main gameplay view. E
 
 ## Verified implementation status
 
-- `dungeon-fps` contains an initial Rust real-time controller, collision, look input, aim ray, weapon timers and a tested 3D hitscan resolver for cylindrical enemy hitboxes.
+- `dungeon-fps` runs as the authoritative gameplay simulation through a Rust-owned JNI session: bounded 120 Hz player movement/collision, weapon/reload/recoil timing, wall-occluded 3D hitscan, one enemy's AI/perception and health/damage.
 - `dungeon-fps::hitscan` selects the nearest target and rejects targets at or behind a supplied wall-occlusion distance; it does not yet apply damage or connect to production weapon shot events.
 - `dungeon-render` contains oblique projection math and CPU-side grid DDA raycasting for first-person wall queries.
 - DDA is rendering/world-query math only. There is not yet a GPU renderer, complete scene pipeline, asset loader or integrated 3D model.
+- The renderer is still an initial greybox: there is no committed AK-47 mesh, textured wall/material pipeline, GPU lighting, post-processing or device performance profile.
 - The repository contains **no committed 3D mesh or AK-47 model**. The Sketchfab reference is an external candidate only; see [ASSET_ATTRIBUTION.md](ASSET_ATTRIBUTION.md).
-- The Android application still launches the inherited Java/LibGDX runtime. The new Rust FPS simulation and renderer are not yet connected to a playable Android application.
+- `AndroidLauncher` starts `RustFpsGame`. Its first playable vertical slice draws Rust DDA wall columns, an industrial greybox room, one enemy billboard, a temporary weapon silhouette, HUD and touch controls. Java collects platform input and presents state; it does not own FPS movement, weapon, enemy, collision or health decisions.
 
 ## Visual language
 
