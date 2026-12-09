@@ -150,6 +150,7 @@ import com.shatteredpixel.shatteredpixeldungeon.sprites.CharSprite;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.MobSprite;
 import com.shatteredpixel.shatteredpixeldungeon.ui.TargetHealthIndicator;
 import com.shatteredpixel.shatteredpixeldungeon.utils.GLog;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RustLibrary;
 import com.watabou.noosa.audio.Sample;
 import com.watabou.utils.BArray;
 import com.watabou.utils.Bundlable;
@@ -164,6 +165,15 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 
 public abstract class Char extends Actor {
+
+    static {
+        RustLibrary.ensureLoaded();
+    }
+
+    private static native int nativeCalculatePreShieldDamage(
+            int rawDamage, float[] preResistanceMultipliers, int preResistanceCount,
+            boolean immune, float resistanceMultiplier, float[] championDamageFactors,
+            int[] postChampionReductions, int reductionCount);
 	
 	public int pos = 0;
 	
@@ -863,23 +873,26 @@ public abstract class Char extends Actor {
 			}
 		}
 
-		//temporarily assign to a float to avoid rounding a bunch
-		float damage = dmg;
+		// Resolve buff context in Java; Rust owns the ordered numeric damage pipeline.
+		float[] preResistanceMultipliers = new float[4];
+		int preResistanceCount = 0;
 
 		//if dmg is from a character we already reduced it in Char.attack
 		if (!(src instanceof Char)) {
 			if (Dungeon.hero.alignment == alignment
 					&& Dungeon.hero.buff(AuraOfProtection.AuraBuff.class) != null
 					&& (Dungeon.level.distance(pos, Dungeon.hero.pos) <= 2 || buff(LifeLinkSpell.LifeLinkSpellBuff.class) != null)) {
-				damage *= 0.9f - 0.1f*Dungeon.hero.pointsInTalent(Talent.AURA_OF_PROTECTION);
+				preResistanceMultipliers[preResistanceCount++] =
+					0.9f - 0.1f * Dungeon.hero.pointsInTalent(Talent.AURA_OF_PROTECTION);
 			}
 		}
 
 		if (buff(PowerOfMany.PowerBuff.class) != null){
 			if (buff(LifeLinkSpell.LifeLinkSpellBuff.class) != null){
-				damage *= 0.70f - 0.05f*Dungeon.hero.pointsInTalent(Talent.LIFE_LINK);
+				preResistanceMultipliers[preResistanceCount++] =
+					0.70f - 0.05f * Dungeon.hero.pointsInTalent(Talent.LIFE_LINK);
 			} else {
-				damage *= 0.75f;
+				preResistanceMultipliers[preResistanceCount++] = 0.75f;
 			}
 		}
 
@@ -902,10 +915,10 @@ public abstract class Char extends Actor {
 			Buff.detach(this, MagicalSleep.class);
 		}
 		if (this.buff(Doom.class) != null && !isImmune(Doom.class)){
-			damage *= 1.67f;
+			preResistanceMultipliers[preResistanceCount++] = 1.67f;
 		}
 		if (alignment != Alignment.ALLY && this.buff(DeathMark.DeathMarkTracker.class) != null){
-			damage *= 1.25f;
+			preResistanceMultipliers[preResistanceCount++] = 1.25f;
 		}
 
 		//two separate things can convert dmg to bleed, we handle that here
@@ -927,29 +940,38 @@ public abstract class Char extends Actor {
 		}
 
 		Class<?> srcClass = src.getClass();
-		if (isImmune( srcClass )) {
-			damage = 0;
-		} else {
-			damage *= resist( srcClass );
+		boolean immune = isImmune(srcClass);
+		float resistanceMultiplier = immune ? 1.0f : resist(srcClass);
+
+		// Preserve the Java iteration order of champion buffs and random reductions.
+		HashSet<ChampionEnemy> championBuffs = buffs(ChampionEnemy.class);
+		float[] championDamageFactors = new float[championBuffs.size()];
+		int championIndex = 0;
+		for (ChampionEnemy buff : championBuffs) {
+			championDamageFactors[championIndex++] = buff.damageTakenFactor();
 		}
 
-		dmg = Math.round(damage);
-
-		//we ceil these specifically to favor the player vs. champ dmg reduction
-		// most important vs. giant champions in the earlygame
-		for (ChampionEnemy buff : buffs(ChampionEnemy.class)){
-			dmg = (int) Math.ceil(dmg * buff.damageTakenFactor());
-		}
-		
+		int[] postChampionReductions = new int[2];
+		int reductionCount = 0;
 		//TODO improve this when I have proper damage source logic
 		if (AntiMagic.RESISTS.contains(src.getClass())){
-			dmg -= AntiMagic.drRoll(this, glyphLevel(AntiMagic.class));
+			postChampionReductions[reductionCount++] =
+					AntiMagic.drRoll(this, glyphLevel(AntiMagic.class));
 			if (buff(ArcaneArmor.class) != null) {
-				dmg -= Random.NormalIntRange(0, buff(ArcaneArmor.class).level());
+				postChampionReductions[reductionCount++] =
+						Random.NormalIntRange(0, buff(ArcaneArmor.class).level());
 			}
-			if (dmg < 0) dmg = 0;
 		}
-		
+
+		dmg = nativeCalculatePreShieldDamage(
+				dmg,
+				preResistanceMultipliers,
+				preResistanceCount,
+				immune,
+				resistanceMultiplier,
+				championDamageFactors,
+				postChampionReductions,
+				reductionCount);
 		if (buff( Paralysis.class ) != null) {
 			buff( Paralysis.class ).processDamage(dmg);
 		}
