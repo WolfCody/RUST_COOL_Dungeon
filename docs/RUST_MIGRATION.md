@@ -14,18 +14,18 @@ The Rust modules are host-buildable and covered by unit tests. They are **not ye
 
 ## Verified production-SLOC baseline
 
-The latest successful full Rust workflow ran on 2026-12-09 for main0 commit \`4b656476dbaf4a0b39d3c3c6a25280a2ab14f655\`. It completed formatting, tests, Clippy with warnings denied, and the production source-line inventory.
+The latest successful full Rust workflow ran on 2026-12-09 for main0 commit \`25dcb86654997e51269cf525fa15a76a899f2273\` (workflow run [#96](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48376998819)). It completed formatting, tests, Clippy with warnings denied, and the production source-line inventory.
 
 | Measure | Verified value |
 |---|---:|
-| Rust production SLOC | 2,409 |
+| Rust production SLOC | 2,754 |
 | Non-Rust production SLOC | 165,776 |
-| Total eligible production SLOC | 168,185 |
-| Rust share | **1.43%** |
+| Total eligible production SLOC | 168,530 |
+| Rust share | **1.63%** |
 | Target | **75.00%** |
-| Remaining gap | **73.57 percentage points** |
+| Remaining gap | **73.37 percentage points** |
 
-The workflow ran **88 Rust tests**: 70 in \`dungeon-core\`, 12 in \`dungeon-pathfinding\`, and 6 in \`dungeon-render\`. All passed. The SLOC report measures source volume; it does not certify runtime integration or gameplay parity.
+The workflow ran **108 Rust tests**: 90 in \`dungeon-core\`, 12 in \`dungeon-pathfinding\`, and 6 in \`dungeon-render\`. All passed. The SLOC report measures source volume; it does not certify runtime integration or gameplay parity.
 
 Reproduce the report from the repository root:
 
@@ -35,7 +35,7 @@ python3 tools/rust_migration_metrics.py
 
 The scanner counts non-empty, non-comment-only production lines in the maintained roots: \`rust\`, \`core/src\`, \`SPD-classes/src\`, \`android/src\`, \`desktop/src\`, and \`services\`. It excludes generated code, build output, vendored dependencies, tests, assets, translations, documentation, and inline Rust test modules marked with \`#[cfg(test)]\`. Keep these roots and exclusions stable when comparing future reports.
 
-The same snapshot contains 1,322 Java source files and 16 Rust source files. File counts are inventory information only; they are **not** a migration percentage.
+The same snapshot contains 1,322 Java source files and 17 Rust source files. File counts are inventory information only; they are **not** a migration percentage.
 
 ## What has been ported so far
 
@@ -48,7 +48,7 @@ The same snapshot contains 1,322 Java source files and 16 Rust source files. Fil
 | Visibility | Recursive ShadowCaster geometry | Port Level-level composition: smoke, grass, blindness, special senses, allies and entity rules |
 | Projectiles | Ballistica full ray, collision priority and playable-map bounds | Game-call integration and broader Java golden fixtures |
 | Turn scheduling | Canonical \`dungeon-core::scheduler\` with stable IDs and priorities | Connect actor registration/actions, buffs, time compaction and scene lifecycle to the game loop |
-| Buffs/shields | Buff metadata, timed detach, counters, shield state and shield damage priority | Integrate attachment to \`Char\`, class-specific effects, UI, save bundles and combat hooks |
+| Buffs/shields | Buff metadata, timed detach, counters, shield state and shield damage priority | Integrate attachment to \`Char\`, class-specific effects, UI, save bundles and combat hooks |\n| Character combat | \`hit_resolution\` preserves hit-roll/RNG order; \`combat_math\` contains armor/weapon arithmetic; \`damage\` ports LifeLink sharing, ordered modifiers, immunity/resistance, Champion ceilings, AntiMagic reductions, shields and the HP/deathMarked result | Connect the adapter to \`Char\`; port class/buff lookup, random procs, LifeLink target traversal, death callbacks and versioned save integration |
 | Firearms | Typed firearm specification, magazine/reload/recoil state and shot resolution | Add game content/entities, balancing, UI, persistence and Android gameplay integration |
 | Pseudo-3D | Projection/inverse mapping and draw-order math in \`dungeon-render\` | Actual renderer, elevation/world snapshots, depth occlusion, lighting, input mapping and performance tests |
 
@@ -81,13 +81,13 @@ A second partial actor scheduler was introduced by parallel work and has been re
 
 ## Next migration slice
 
-The next large gameplay slice is the **character/combat model**. Start by mapping the Java \`Char\` responsibilities and their callers, then isolate deterministic logic into Rust components:
+The current character/combat slice has pure Rust kernels for hit resolution, armor/weapon arithmetic, and the deterministic incoming-damage pipeline. The next step is to map the remaining Java \`Char\` responsibilities and callers, then port character identity/state and movement rules behind explicit adapters:
 
 1. Character identity and tile position, with checked grid access.
-2. Health/max-health state and death/revival transitions.
-3. Hit resolution, accuracy/evasion and damage calculation.
-4. Armor, resistance, immunity and shield interaction.
-5. Movement/occupancy rules and interaction with pathfinding/line of sight.
+2. Port remaining character health transitions and status/property logic; retain the Java Bundle format until a versioned round-trip adapter exists.
+3. Connect the Rust hit/damage kernels to the game loop with deterministic Java/Rust fixtures.
+4. Port movement/occupancy legality and interaction with pathfinding/line of sight.
+5. Port mob/hero-specific combat modifiers after their source conditions are explicitly mapped.
 
 Create golden fixtures from Java before changing any caller. Keep visual feedback, actor scheduling callbacks, localization, sprite state and bundle persistence in adapters until their interfaces are explicitly defined. Do not delete the Java \`Char\` class as part of a first-pass port.
 
