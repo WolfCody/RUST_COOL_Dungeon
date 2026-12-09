@@ -10,13 +10,14 @@ Do not use an isometric or oblique overhead camera for the main gameplay view. E
 
 ## Verified implementation status
 
-- `dungeon-fps` runs as the authoritative gameplay simulation through a Rust-owned JNI session: bounded 120 Hz player movement/collision, weapon/reload/recoil timing, wall-occluded 3D hitscan, one enemy's AI/perception and health/damage.
+- `dungeon-fps` provides a host-tested Rust simulation foundation: bounded 120 Hz movement/collision, weapon/reload/recoil timing, wall-occluded 3D hitscan, one enemy's AI/perception and health/damage.
 - `dungeon-fps::hitscan` selects the nearest target and rejects targets at or behind a supplied wall-occlusion distance; it does not yet apply damage or connect to production weapon shot events.
 - `dungeon-render` contains oblique projection math and CPU-side grid DDA raycasting for first-person wall queries.
 - DDA is rendering/world-query math only. There is not yet a GPU renderer, complete scene pipeline, asset loader or integrated 3D model.
 - The renderer is still an initial greybox: there is no committed AK-47 mesh, textured wall/material pipeline, GPU lighting, post-processing or device performance profile.
+- The screen is not the shipped game entry point and does not yet render actual generated dungeon levels. It remains a test harness for the Rust raycaster/runtime boundary.
 - The repository contains **no committed 3D mesh or AK-47 model**. The Sketchfab reference is an external candidate only; see [ASSET_ATTRIBUTION.md](ASSET_ATTRIBUTION.md).
-- `AndroidLauncher` starts `RustFpsGame`. Its first playable vertical slice draws Rust DDA wall columns, an industrial greybox room, one enemy billboard, a temporary weapon silhouette, HUD and touch controls. Java collects platform input and presents state; it does not own FPS movement, weapon, enemy, collision or health decisions.
+- `RustFpsBridge` and `RustFpsGame` form an isolated Android greybox prototype using a synthetic map and one synthetic enemy. `AndroidLauncher` intentionally remains on `ShatteredPixelDungeon`; the prototype is not counted as a production caller until it consumes live `Dungeon.level`/`Char`/`Mob` snapshots and returns gameplay events to the real game.
 
 ## Visual language
 
