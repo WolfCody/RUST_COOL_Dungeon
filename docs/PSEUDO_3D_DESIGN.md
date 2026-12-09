@@ -19,6 +19,45 @@ Do not use an isometric or oblique overhead camera for the main gameplay view. E
 
 ## Visual language
 
+### Mandatory art direction: Buckshot Roulette-inspired retro industrial horror
+
+Treat *Buckshot Roulette* as the primary high-level visual reference for atmosphere and image treatment. The intended result is **dark, dirty, low-resolution 3D with an oppressive industrial mood**, not clean modern photorealism. This is a project-wide requirement for rooms, enemies, props, weapons, lighting and environment materials.
+
+- **World mood:** abandoned industrial interiors, concrete, corroded metal, old electrical equipment, exposed cables, battered machinery, utilitarian fixtures and dense but purposeful environmental clutter. Every prop should help the place feel used, hostile and mechanically functional.
+- **Geometry:** use simple low-poly or deliberately hard-surface meshes with readable silhouettes, broad facets and visibly angular edges. Keep small details in silhouette or texture; do not spend polygons on details that disappear at the target render resolution.
+- **Texture treatment:** use compact, visibly low-resolution textures with crisp nearest-neighbour sampling. Allow controlled wear, grime, stains, scratches, uneven paint and imperfect texture placement. Avoid pristine glossy PBR materials, excessive high-frequency normal maps and smooth showroom surfaces.
+- **Raster style:** render the 3D world to a deliberately reduced internal resolution, then upscale with nearest-neighbour filtering. The scale must be configurable per device and stable during combat; never blur the final image with bilinear upscaling. Keep geometry and camera movement continuous even when the pixel grid is coarse.
+- **Color and contrast:** use a restrained, dirty palette—charcoal, near-black, concrete grey, old ivory, muted olive, tobacco brown, oxidized orange and dark red. Use limited bright accents for muzzle flashes, alarms, pickups, damage and other gameplay-critical feedback.
+- **Lighting:** prefer localized practical lights, sharply readable light pools, deep corners and strong directional contrast. Darkness is part of the atmosphere, but enemy silhouettes, doors, pickups, weapon sights and hazards must remain readable. Do not use darkness as a substitute for level design.
+- **Post-processing:** apply subtle palette quantization/posterization, restrained dithering and fine film grain after the world render. These effects must be configurable and must never obscure the reticle, hit markers, targets or interaction prompts. Avoid strong motion blur and heavy chromatic aberration because the game depends on rapid target acquisition.
+- **Composition:** keep the first-person view claustrophobic and grounded. Use visible depth layers, door frames, pipes, machinery and foreground silhouettes to create tension without narrowing the actual aim corridor.
+- **Interface separation:** keep the HUD, reticle, ammunition, touch controls and combat feedback in a final sharp screen-space pass. Do not pixelate or distort essential aim information together with the world image.
+
+A useful public reference for the intended mood is the [80 Level interview with Buckshot Roulette creator Mike Klubnika (3 June 2024)](https://80.lv/articles/buckshot-roulette-developer-on-making-the-game-solo-feedback-success/), which discusses the game's industrial atmosphere, abandoned factories and electronics. Use this only as art-direction research. **Do not copy** Buckshot Roulette's rooms, table composition, dealer, props, models, textures, UI, sounds, animations or screenshots. All shipped content must be original or correctly licensed.
+
+### Prototype rendering defaults
+
+Start with the following tunable defaults, then validate them on the minimum supported Android device:
+
+- World render target: reduced 16:9 resolution with a stable scale factor; expose a quality setting rather than hard-coding one output size for every phone.
+- Texture filtering and final upscale: nearest-neighbour.
+- Geometry shading: simple flat or faceted shading; avoid expensive material stacks.
+- Color treatment: restrained palette quantization with optional low-strength dithering.
+- Film grain: subtle, temporally stable and independently adjustable.
+- HUD and reticle: native-resolution sharp overlay rendered after world post-processing.
+- Quality fallback: lower render resolution or dynamic-light count before reducing input sampling, simulation frequency or aim responsiveness.
+
+The render pipeline should be ordered as follows:
+
+1. Render the perspective world and depth information to the reduced-resolution target.
+2. Resolve wall, floor/ceiling, actor and prop visibility using the same camera and depth convention.
+3. Apply the limited retro color treatment and low-strength grain to the world target only.
+4. Upscale the world image with nearest-neighbour filtering.
+5. Draw the independent firearm viewmodel with its dedicated foreground camera/depth handling.
+6. Draw the sharp HUD, reticle, hit feedback and Android touch controls last.
+
+Do not let retro post-processing change gameplay data. Rust simulation, collision, hitscan, damage, enemy AI and ammunition remain authoritative and independent of render resolution.
+
 ### Geometry and silhouettes
 
 - Use low-poly rooms, corridors, doors, industrial machinery, props, enemies and firearms with deliberate polygon budgets.
@@ -59,7 +98,7 @@ Combine inexpensive pseudo-3D world rendering with true 3D weapon geometry where
 2. **DDA wall traversal:** cast one ray per screen column through the 2D occupancy grid. Use nearest wall hit, side, distance and texture coordinate to build perspective-correct vertical wall spans.
 3. **Hitscan occlusion handoff:** pass the nearest DDA wall distance into `dungeon-fps::hitscan::resolve_hitscan`. DDA distance is measured in the horizontal world plane; hitscan distance is measured along the normalized 3D aim ray. For non-zero pitch, convert it as `wall_distance_3d = wall_distance_2d / hypot(aim_ray.direction.x, aim_ray.direction.y)`. A wall at the same distance as an actor blocks the shot.
 4. **Perspective correction:** use perpendicular camera-space distance for wall height/depth, not raw off-axis ray length. Keep depth per column or pixel for occlusion.
-4. **Floor and ceiling:** start with floor/ceiling spans or plane casting. Add raised geometry only after wall projection is stable.
+5. **Floor and ceiling:** start with floor/ceiling spans or plane casting. Add raised geometry only after wall projection is stable.
 6. **Actors and props:** use camera-facing billboards or low-poly meshes with depth testing. Enemies and objects must not draw through nearer walls.
 7. **Lighting:** begin with baked/static room lighting and inexpensive distance/side shading. Add muzzle flashes, impacts, alarms and moving threat lights only after the base renderer is stable.
 8. **Weapon viewmodel:** draw the active firearm in a separate foreground pass with its own depth buffer and camera transform; keep position, scale and FOV independent of the world camera.
