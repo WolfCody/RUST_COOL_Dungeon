@@ -627,12 +627,8 @@ mod tests {
     fn dead_enemy_starts_out_of_the_hitscan_target_set() {
         let map = open_collision();
         let collision = GridCollision::new(20, 20, &map).unwrap();
-        let player = PlayerController::new(
-            Vec2::new(10.0, 10.0),
-            0.0,
-            ControllerConfig::default(),
-        )
-        .unwrap();
+        let player =
+            PlayerController::new(Vec2::new(10.0, 10.0), 0.0, ControllerConfig::default()).unwrap();
         let player_health = FpsTargetState::new(1, CharacterVitals::new(100, 100));
         let weapon = WeaponState::new(AK47_GAMEPLAY_PROFILE, 3, 30).unwrap();
         let brain = EnemyBrain::new(7, Vec2::new(10.0, 13.0), EnemyConfig::default()).unwrap();
@@ -640,9 +636,7 @@ mod tests {
         let enemy = FpsEnemyUnit::new(brain, dead_health, 0.4, 0.5, 0.8).unwrap();
         let mut game = FpsRuntime::new(player, player_health, weapon, COMBAT, vec![enemy]).unwrap();
 
-        let frame = game
-            .step(input(STEP, true, &[], None), collision)
-            .unwrap();
+        let frame = game.step(input(STEP, true, &[], None), collision).unwrap();
 
         assert!(frame.shot.is_none());
         assert_eq!(frame.weapon.magazine, 2);
