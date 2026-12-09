@@ -9,7 +9,6 @@ mod game_mode;
 mod viewmodel_jni;
 
 use dungeon_core::{
-    character_damage::{calculate_pre_shield_damage, DamageModifiers},
     bleeding,
     blob_effects::{
         self, FireCellInput, FireCellOutcome, FreezingCellOutcome, FreezingCharacterInput,
@@ -17,6 +16,7 @@ use dungeon_core::{
     },
     blobs::{evolve_blob_buffers, BlobTick},
     burning::{BurningState, BurningTickInput},
+    character_damage::{calculate_pre_shield_damage, DamageModifiers},
     combat_math::WeaponAugment,
     corrosion::{CorrosionState, CorrosionTickOutcome},
     dungeon_seed,
@@ -1769,6 +1769,8 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_Char
             post_champion_reductions: &reductions,
         },
     )
+}
+
 #[cfg(test)]
 mod hero_damage_roll_jni_tests {
     use super::{hero_damage_roll_from_snapshot, HeroDamageRollSnapshot};
