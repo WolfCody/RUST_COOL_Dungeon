@@ -6,7 +6,7 @@
 // The implementation preserves the legacy 9-letter base-26 code and text
 // hashing rules so Android-side seed strings can be migrated incrementally.
 
- //! Shared dungeon seed parsing, formatting and deterministic generation.
+//! Shared dungeon seed parsing, formatting and deterministic generation.
 //!
 //! Seed codes use nine uppercase letters in base 26, displayed as
 //! `AAA-AAA-AAA`. Text hashing intentionally uses UTF-16 code units and
@@ -31,9 +31,7 @@ impl core::fmt::Display for SeedError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::InvalidCode => f.write_str("seed codes must contain exactly 9 A-Z letters"),
-            Self::InvalidSeed => {
-                f.write_str("seed must be within the range [0, TOTAL_SEEDS)")
-            }
+            Self::InvalidSeed => f.write_str("seed must be within the range [0, TOTAL_SEEDS)"),
             Self::Random(error) => write!(f, "failed to generate a random seed: {error}"),
         }
     }
@@ -124,9 +122,7 @@ pub fn convert_from_text(input: &str) -> i64 {
     // values. Wrapping arithmetic reproduces signed long overflow.
     let mut hash = 0_i64;
     for unit in input.encode_utf16() {
-        hash = hash
-            .wrapping_mul(31)
-            .wrapping_add(i64::from(unit));
+        hash = hash.wrapping_mul(31).wrapping_add(i64::from(unit));
     }
     if hash < 0 {
         hash = hash.wrapping_add(i64::MAX);
@@ -205,10 +201,7 @@ mod tests {
 
     #[test]
     fn maximum_and_negative_seed_values_are_checked() {
-        assert_eq!(
-            convert_to_code(TOTAL_SEEDS),
-            Err(SeedError::InvalidSeed)
-        );
+        assert_eq!(convert_to_code(TOTAL_SEEDS), Err(SeedError::InvalidSeed));
         assert_eq!(convert_to_code(-1), Err(SeedError::InvalidSeed));
     }
 
@@ -231,9 +224,7 @@ mod tests {
         let input = "x".repeat(64);
         let mut expected = 0_i64;
         for unit in input.encode_utf16() {
-            expected = expected
-                .wrapping_mul(31)
-                .wrapping_add(i64::from(unit));
+            expected = expected.wrapping_mul(31).wrapping_add(i64::from(unit));
         }
         if expected < 0 {
             expected = expected.wrapping_add(i64::MAX);
