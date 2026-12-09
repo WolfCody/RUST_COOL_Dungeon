@@ -18,6 +18,7 @@ pub mod inventory;
 pub mod math;
 pub mod movement;
 pub mod regular_builder;
+pub mod regular_level;
 pub mod rng;
 pub mod room_layout;
 pub mod room_placement;
