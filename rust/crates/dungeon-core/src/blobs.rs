@@ -74,7 +74,6 @@ pub struct BlobField {
     area: RectI,
 }
 
-
 /// Evolves the shared Blob diffusion rule directly over caller-owned buffers.
 ///
 /// The function performs one complete field tick without allocating or
@@ -341,7 +340,6 @@ impl BlobField {
         };
         x > 0 && x + 1 < grid.width() && y > 0 && y + 1 < grid.height()
     }
-
 }
 
 #[cfg(test)]
@@ -432,9 +430,14 @@ mod tests {
         let expected_report = expected.tick(grid, &[false; 49]).unwrap();
 
         let mut next = vec![0; grid.area()];
-        let report =
-            evolve_blob_buffers(grid, field.current(), &mut next, &[false; 49], RectI::default())
-                .unwrap();
+        let report = evolve_blob_buffers(
+            grid,
+            field.current(),
+            &mut next,
+            &[false; 49],
+            RectI::default(),
+        )
+        .unwrap();
 
         assert_eq!(report, expected_report);
         assert_eq!(next, expected.current());
