@@ -93,7 +93,7 @@ The existing oblique grid projection in `dungeon-render` remains useful for mini
 
 | Component | Responsibility | Status |
 | --- | --- | --- |
-| `dungeon-fps` | Fixed-step clock, real-time controller, mouse-look, aim ray, automatic fire/reload/recoil timers | Initial Rust crate added; host CI verification pending |
+| `dungeon-fps` | Fixed-step clock, real-time controller, mouse-look, aim ray, automatic fire/reload/recoil timers | Initial Rust crate passes workspace formatting, 17 FPS unit tests, and Clippy in workflow run [#48395783474](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48395783474); app integration and full FPS gameplay remain outstanding |
 | `dungeon-core` | Health, inventory, content definitions, deterministic RNG, room/world data, enemy and damage rules | Many pure Rust legacy-compatible kernels exist; integration/refactoring remains |
 | `dungeon-render` | First-person camera projection, DDA wall raycasting, depth buffer, low-poly mesh/sprite passes, post-processing | Existing crate has oblique projection/depth math only |
 | `dungeon-content` (planned) | Weapon/enemy/item definitions, balance and spawn configuration | Planned |
