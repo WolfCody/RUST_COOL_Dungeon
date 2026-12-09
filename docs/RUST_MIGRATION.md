@@ -6,7 +6,7 @@ RUST COOL Dungeon is a fan-made fork derived from Shattered Pixel Dungeon. The a
 
 The Rust workspace currently contains three platform-independent crates:
 
-- **dungeon-core:** safe BArray-style boolean operations; deterministic math; PointI/PointF/RectI geometry; checked grid primitives; Java-compatible RNG and nested random streams; recursive ShadowCaster; Level-level visibility composition; Ballistica projectile tracing and collision rules; actor turn scheduler; timed/counter/shield buff state; character HP/HT/deathMarked state; hit resolution; armor/weapon combat arithmetic; incoming damage processing; firearm state.
+- **dungeon-core:** safe BArray-style boolean operations; deterministic math; PointI/PointF/RectI geometry; checked grid primitives; Java-compatible RNG and nested random streams; recursive ShadowCaster; Level-level visibility composition; Ballistica projectile tracing and collision rules; actor turn scheduler; timed/counter/shield buff state; character HP/HT/deathMarked state; hit resolution; armor/weapon combat arithmetic; incoming damage processing; firearm state; logical room bounds, doors and reciprocal room connections; shared Blob-field buffers/evolution/snapshots; character movement, interaction and Vertigo decision kernels.
 - **dungeon-pathfinding:** legacy-ordered eight-neighbour distance maps, shortest-path reconstruction, first-step lookup, finite distance limits, occupied-start handling, and retreat/step-back behavior.
 - **dungeon-render:** oblique 2.5D projection, inverse ground-plane mapping, and stable draw ordering. This is rendering mathematics only, not a finished renderer.
 
@@ -14,20 +14,20 @@ The Rust modules build and run on the host and are covered by unit tests. They a
 
 ## Verified production-SLOC baseline
 
-The latest successful full Rust workflow ran on 2026-12-09 for main0 commit a39ef3be3fed8dbd0490cb9fbd87ce5a75487911 ([run #48379508514](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48379508514)). It completed formatting, all Rust tests, Clippy with warnings denied, and the production source-line inventory.
+The latest successful full Rust workflow ran on 2026-12-09 for main0 commit 8e10ae7ea5e64db9e10a532db41a66e393dff33f ([run #48381661458](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48381661458)). It completed formatting, all Rust tests, Clippy with warnings denied, and the production source-line inventory.
 
 | Measure | Verified value |
 |---|---:|
-| Rust production SLOC | 3,278 |
+| Rust production SLOC | 4,218 |
 | Non-Rust production SLOC | 165,776 |
-| Total eligible production SLOC | 169,054 |
-| Rust share | **1.94%** |
+| Total eligible production SLOC | 169,994 |
+| Rust share | **2.48%** |
 | Target | **75.00%** |
-| Remaining gap | **73.06 percentage points** |
+| Remaining gap | **72.52 percentage points** |
 
-The workflow ran **119 Rust tests**: 101 in dungeon-core, 12 in dungeon-pathfinding, and 6 in dungeon-render. All passed.
+The workflow ran **148 Rust tests**: 130 in dungeon-core, 12 in dungeon-pathfinding, and 6 in dungeon-render. All passed.
 
-The recursive source inventory at this snapshot contains 1,322 Java files and 18 Rust files. File counts are descriptive only; they are **not** a migration percentage.
+The recursive source inventory at this snapshot contains 1,223 Java files and 21 Rust files. File counts are descriptive only; they are **not** a migration percentage.
 
 Reproduce the SLOC report from the repository root:
 
@@ -52,9 +52,12 @@ The scanner counts non-empty, non-comment-only production lines in the maintaine
 | Buffs/shields | Buff state, timed detach, counters, shield priorities and damage absorption | Attach to Char, implement class-specific effects, UI and save-bundle integration |
 | Character combat | Hit-roll/RNG order, armor/weapon formulas, CharacterVitals, LifeLink share calculation, ordered damage modifiers, immunity/resistance, Champion ceilings, flat reductions, shields and HP/deathMarked result | Connect real Char callers; move class/buff lookup, random procs, LifeLink traversal, death hooks and save migration |
 | Firearms | Typed firearm profile, magazine/reload/recoil state and tile-based shot resolution | Add game content/entities, balancing, UI, persistence and gameplay integration |
+| Room layout | RoomBounds, legacy-ordered DoorType, Door state, reciprocal RoomGraph links, per-side/total connection limits and traversable-edge filtering | Connect the existing Java room builders/generator through an ID and save adapter; add end-to-end generation parity fixtures |
+| Blob fields | Shared buffers, area tracking, deterministic tick/evolution, blocking-cell handling, outer-border exclusion and compact snapshot/restore values | Port concrete Blob subclass effects and their Bundle/runtime adapters; verify Java save payloads and per-tick golden fixtures |
+| Character movement | Chebyshev distance/adjacency, canInteract range rules, swap/Ally Warp decisions and injected Vertigo destination selection | Connect Char.move/Char.interact to Rust; integrate real Actor/Level state and verify deterministic RNG/turn consumption |
 | Pseudo-3D | Projection/inverse mapping and stable draw-order math in dungeon-render | Actual renderer, elevation snapshots, wall occlusion, lighting, pointer mapping and performance tests |
 
-There must be one canonical implementation for each subsystem. The actor scheduler is dungeon-core/scheduler.rs; shadowcasting is dungeon-core/shadow_casting.rs; Level visibility composition is dungeon-core/visibility.rs; projectile tracing is dungeon-core/ballistics.rs; character health/damage is dungeon-core/character_damage.rs. Duplicate implementations have been removed during integration.
+There must be one canonical implementation for each subsystem. The actor scheduler is dungeon-core/scheduler.rs; shadowcasting is dungeon-core/shadow_casting.rs; Level visibility composition is dungeon-core/visibility.rs; projectile tracing is dungeon-core/ballistics.rs; character health/damage is dungeon-core/character_damage.rs; room graph rules are dungeon-core/room_layout.rs; shared field simulation is dungeon-core/blobs.rs; movement predicates are dungeon-core/movement.rs. Duplicate implementations have been removed during integration.
 
 ## Migration principles
 
@@ -75,7 +78,7 @@ There must be one canonical implementation for each subsystem. The actor schedul
 | 1 | Utilities, geometry, grid, pathfinding and RNG | Pure Rust implementations and host tests exist; Java golden fixtures and runtime call-site migration remain |
 | 2 | Visibility and projectiles | ShadowCaster, Level-level FOV composition and Ballistica are ported; full Java golden-map coverage and runtime use remain |
 | 3 | Actor scheduling and buffs | Canonical scheduler, buff timers/counters and shield processing exist; actual Actor/Char ownership and action-loop integration remain |
-| 4 | Character/combat | Hit resolution, equipment arithmetic and damage/health kernels exist; character movement, class modifiers and live combat integration remain |
+| 4 | Character/combat | Hit resolution, equipment arithmetic, damage/health kernels and movement/interaction decision kernels exist; class modifiers and live runtime integration remain |
 | 5 | Items and content | Move item behavior, equipment, inventory operations and content registries behind explicit Rust APIs; retain legacy IDs |
 | 6 | Dungeon generation and persistence | Port level generation and versioned save models; round-trip existing saves without data loss |
 | 7 | Rendering and platform boundary | Connect Rust-owned world snapshots to rendering; verify pseudo-3D and classic 2D on Android and desktop |
@@ -83,7 +86,7 @@ There must be one canonical implementation for each subsystem. The actor schedul
 
 ## Next migration slice
 
-The next priority is **runtime integration**, not another isolated utility crate. Pure Rust kernels now exist for hit resolution, damage, health state, visibility and pathfinding; the application still uses Java. The next milestone should create a narrow, versioned boundary for one complete subsystem and switch actual production callers.
+The next priority is **runtime integration and generation parity**, not another disconnected kernel. Pure Rust decision/simulation modules now cover room topology, shared Blob-field evolution, character movement, visibility, pathfinding and damage, but the application still uses Java. The next milestone should create a narrow, versioned boundary for one complete subsystem and switch actual production callers.
 
 Recommended sequence:
 
