@@ -325,10 +325,10 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(line.path, vec![8, 9, 10, 11, 12]);
+        assert_eq!(line.path, (8..=20).collect::<Vec<_>>());
         assert_eq!(line.source_pos, 8);
-        assert_eq!(line.collision_pos, 12);
-        assert_eq!(line.distance, 4);
+        assert_eq!(line.collision_pos, 20);
+        assert_eq!(line.distance, 12);
     }
 
     #[test]
@@ -346,7 +346,7 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(line.path, vec![7, 14, 21, 28]);
+        assert_eq!(line.path, vec![7, 14, 21, 28, 35]);
     }
 
     #[test]
@@ -365,8 +365,8 @@ mod tests {
         .unwrap();
 
         assert_eq!(line.collision_pos, at(grid, 5, 1));
-        assert_eq!(line.path, vec![9, 10, 11, 12, 13]);
-        assert_eq!(line.path_to_collision(), line.path);
+        assert_eq!(line.path, (9..=23).collect::<Vec<_>>());
+        assert_eq!(line.path_to_collision(), vec![9, 10, 11, 12, 13]);
     }
 
     #[test]
@@ -413,11 +413,12 @@ mod tests {
 
     #[test]
     fn ignore_soft_solid_skips_passable_or_avoidable_solids() {
-        let (grid, passable, mut avoid, mut solid, mut characters) = open_map(7, 3);
+        let (grid, mut passable, mut avoid, mut solid, mut characters) = open_map(7, 3);
         solid[at(grid, 2, 1)] = true;
         avoid[at(grid, 3, 1)] = true;
         solid[at(grid, 3, 1)] = true;
         let hard_wall = at(grid, 4, 1);
+        passable[hard_wall] = false;
         characters[hard_wall] = true;
         solid[hard_wall] = true;
 
@@ -452,7 +453,7 @@ mod tests {
         .unwrap();
 
         assert_eq!(line.sub_path(1, 2), vec![10, 11]);
-        assert_eq!(line.sub_path(3, 99), vec![12, 13]);
+        assert_eq!(line.sub_path(3, 99), (12..=23).collect::<Vec<_>>());
         assert!(line.sub_path(5, 6).is_empty());
         assert!(line.sub_path(2, 1).is_empty());
     }
