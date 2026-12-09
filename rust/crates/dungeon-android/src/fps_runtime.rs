@@ -8,8 +8,8 @@ use dungeon_core::character_damage::CharacterVitals;
 use dungeon_fps::clock::FixedStepClock;
 use dungeon_fps::{
     CombatProfile, ControlInput, ControllerConfig, EnemyBrain, EnemyConfig, FpsEnemySense,
-    FpsEnemyUnit, FpsRuntime, FpsStepInput, FpsTargetState, GridCollision, PlayerController,
-    Vec2, WeaponInput, WeaponState, AK47_GAMEPLAY_PROFILE,
+    FpsEnemyUnit, FpsRuntime, FpsStepInput, FpsTargetState, GridCollision, PlayerController, Vec2,
+    WeaponInput, WeaponState, AK47_GAMEPLAY_PROFILE,
 };
 use dungeon_render::raycast::{GridRaycaster, RaySide};
 use jni::objects::{JBooleanArray, JClass, JFloatArray};
@@ -94,15 +94,12 @@ impl AndroidFpsSession {
 
         let raycaster =
             GridRaycaster::new(width, height, &solid).map_err(|error| error.to_string())?;
-        let player = PlayerController::new(
-            player_position,
-            player_yaw,
-            ControllerConfig::default(),
-        )
-        .map_err(|error| error.to_string())?;
+        let player =
+            PlayerController::new(player_position, player_yaw, ControllerConfig::default())
+                .map_err(|error| error.to_string())?;
         let player_health = FpsTargetState::new(1, CharacterVitals::new(player_hp, player_hp));
-        let weapon = WeaponState::new(AK47_GAMEPLAY_PROFILE, 30, 90)
-            .map_err(|error| error.to_string())?;
+        let weapon =
+            WeaponState::new(AK47_GAMEPLAY_PROFILE, 30, 90).map_err(|error| error.to_string())?;
         let brain = EnemyBrain::new(7, enemy_position, EnemyConfig::default())
             .map_err(|error| error.to_string())?;
         let enemy_health = FpsTargetState::new(7, CharacterVitals::new(enemy_hp, enemy_hp));
@@ -134,12 +131,8 @@ impl AndroidFpsSession {
             height,
             solid,
             runtime,
-            clock: FixedStepClock::new(
-                SIMULATION_HZ,
-                MAX_FRAME_SECONDS,
-                MAX_STEPS_PER_FRAME,
-            )
-            .map_err(|error| error.to_string())?,
+            clock: FixedStepClock::new(SIMULATION_HZ, MAX_FRAME_SECONDS, MAX_STEPS_PER_FRAME)
+                .map_err(|error| error.to_string())?,
             pending_look_x: 0.0,
             pending_look_y: 0.0,
             pending_reload: false,
@@ -282,7 +275,9 @@ impl AndroidFpsSession {
         let player = controller.position();
         let weapon = self.runtime.weapon();
         let enemy = self.runtime.enemies().first();
-        let enemy_position = enemy.map(|unit| unit.brain().position()).unwrap_or_default();
+        let enemy_position = enemy
+            .map(|unit| unit.brain().position())
+            .unwrap_or_default();
         let enemy_hp = enemy
             .map(|unit| unit.health().vitals().hp())
             .unwrap_or_default();
@@ -317,7 +312,9 @@ fn get_session_mut(
     guard: &mut HashMap<jlong, AndroidFpsSession>,
     handle: jlong,
 ) -> Result<&mut AndroidFpsSession, &'static str> {
-    guard.get_mut(&handle).ok_or("FPS session handle is invalid or closed")
+    guard
+        .get_mut(&handle)
+        .ok_or("FPS session handle is invalid or closed")
 }
 
 /// Create a bounded FPS world with one player and one AI enemy.
@@ -417,7 +414,10 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_android_Rus
         Err(_) => return 0,
     };
     if output_len != OUTPUT_FLOATS {
-        throw_argument(&mut env, "FPS state output array must contain exactly 19 floats");
+        throw_argument(
+            &mut env,
+            "FPS state output array must contain exactly 19 floats",
+        );
         return 0;
     }
 
@@ -429,15 +429,9 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_android_Rus
         sprint: sprint != 0,
         trigger_held: trigger_held != 0,
     };
-    if [
-        frame_seconds,
-        move_forward,
-        move_right,
-        look_x,
-        look_y,
-    ]
-    .iter()
-    .any(|value| !value.is_finite())
+    if [frame_seconds, move_forward, move_right, look_x, look_y]
+        .iter()
+        .any(|value| !value.is_finite())
     {
         throw_argument(&mut env, "FPS input contains a non-finite value");
         return 0;
@@ -451,11 +445,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_android_Rus
             return 0;
         }
     };
-    if let Err(error) = session.step(
-        f64::from(frame_seconds),
-        controls,
-        reload_pressed != 0,
-    ) {
+    if let Err(error) = session.step(f64::from(frame_seconds), controls, reload_pressed != 0) {
         throw_argument(&mut env, error);
         return 0;
     }
@@ -493,7 +483,10 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_android_Rus
         Err(_) => return 0,
     };
     if output_len == 0 || output_len % COLUMN_FLOATS != 0 {
-        throw_argument(&mut env, "FPS ray output length must be a positive multiple of 3");
+        throw_argument(
+            &mut env,
+            "FPS ray output length must be a positive multiple of 3",
+        );
         return 0;
     }
 
@@ -593,8 +586,8 @@ mod tests {
 
     #[test]
     fn fixed_step_session_clock_catches_up_without_turns_or_unbounded_work() {
-        let mut clock = FixedStepClock::new(SIMULATION_HZ, MAX_FRAME_SECONDS, MAX_STEPS_PER_FRAME)
-            .unwrap();
+        let mut clock =
+            FixedStepClock::new(SIMULATION_HZ, MAX_FRAME_SECONDS, MAX_STEPS_PER_FRAME).unwrap();
         let result = clock.advance(1.0 / 30.0).unwrap();
         assert_eq!(result.fixed_steps, 4);
         assert_eq!(result.dropped_seconds, 0.0);
@@ -606,8 +599,7 @@ mod tests {
         let mut solid = vec![false; width * height];
         for y in 0..height {
             for x in 0..width {
-                solid[y * width + x] =
-                    x == 0 || y == 0 || x + 1 == width || y + 1 == height;
+                solid[y * width + x] = x == 0 || y == 0 || x + 1 == width || y + 1 == height;
             }
         }
         solid
