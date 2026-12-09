@@ -84,11 +84,7 @@ pub fn java_round_to_i32(value: f32) -> i32 {
 
 /// Strength required by Armor.STRReq(tier, level), including its optional
 /// mastery-potion reduction.
-pub fn armor_strength_requirement(
-    tier: i32,
-    level: i32,
-    mastery_potion_bonus: bool,
-) -> i32 {
+pub fn armor_strength_requirement(tier: i32, level: i32, mastery_potion_bonus: bool) -> i32 {
     let base = 8_i64 + i64::from(java_round_to_i32(tier as f32 * 2.0));
     let mut requirement = base - i64::from(strength_level_reduction(level));
     if mastery_potion_bonus {
@@ -99,19 +95,13 @@ pub fn armor_strength_requirement(
 
 /// Strength required by Weapon.STRReq(tier, level).
 pub fn weapon_strength_requirement(tier: i32, level: i32) -> i32 {
-    let requirement =
-        8_i64 + 2_i64 * i64::from(tier) - i64::from(strength_level_reduction(level));
+    let requirement = 8_i64 + 2_i64 * i64::from(tier) - i64::from(strength_level_reduction(level));
     clamp_i64_to_i32(requirement)
 }
 
 /// Maximum damage reduction provided by armor at the given level.
 /// no_armor_challenge selects the original Challenge.NO_ARMOR formula.
-pub fn armor_dr_max(
-    tier: i32,
-    level: i32,
-    augment: ArmorAugment,
-    no_armor_challenge: bool,
-) -> i32 {
+pub fn armor_dr_max(tier: i32, level: i32, augment: ArmorAugment, no_armor_challenge: bool) -> i32 {
     let defense = i64::from(augment.defense_factor(level));
     let level = i64::from(level);
     let maximum = if no_armor_challenge {
@@ -129,12 +119,7 @@ pub fn armor_dr_max(
 }
 
 /// Minimum damage reduction provided by armor at the given level.
-pub fn armor_dr_min(
-    tier: i32,
-    level: i32,
-    augment: ArmorAugment,
-    no_armor_challenge: bool,
-) -> i32 {
+pub fn armor_dr_min(tier: i32, level: i32, augment: ArmorAugment, no_armor_challenge: bool) -> i32 {
     if no_armor_challenge {
         return 0;
     }
