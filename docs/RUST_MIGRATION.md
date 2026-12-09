@@ -20,19 +20,19 @@ The inherited Android app still launches the Java/LibGDX application. The Rust J
 
 ## Verified production-SLOC baseline
 
-The latest successful Rust workflow is [run #48410773428](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48410773428), on commit `8a7cd32044f658e19effecb3ef03761354cb9d56`. Formatting, all workspace tests, Clippy with warnings denied, and the production source-line inventory passed.
+The latest successful Rust workflow is [run #48411715968](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48411715968), on commit `219cd1be7eee4b2ef4e409bc588f6623d34980ea`. Formatting, all workspace tests, Clippy with warnings denied, and the production source-line inventory passed.
 
 | Measure | Verified value |
 |---|---:|
-| Rust production SLOC | 9,722 |
-| Non-Rust production SLOC | 165,433 |
-| Total eligible production SLOC | 175,155 |
-| Rust share | **5.55%** |
+| Rust production SLOC | 9,762 |
+| Non-Rust production SLOC | 165,448 |
+| Total eligible production SLOC | 175,210 |
+| Rust share | **5.57%** |
 | Interim milestone | **75.00%** |
 | Long-term target | **100.00%** |
-| Gap to interim milestone | **69.45 percentage points** |
+| Gap to interim milestone | **69.43 percentage points** |
 
-The workflow ran **402 Rust tests**: 295 in dungeon-core, 70 in dungeon-fps, 23 in dungeon-pathfinding, and 14 in dungeon-render. All passed. The same workflow also completed `cargo fmt`, Clippy with `-D warnings`, and the SLOC inventory successfully.
+The workflow ran **404 Rust tests**: 2 in dungeon-android JNI adapters, 295 in dungeon-core, 70 in dungeon-fps, 23 in dungeon-pathfinding, and 14 in dungeon-render. All passed. The same workflow also completed `cargo fmt`, Clippy with `-D warnings`, and the SLOC inventory successfully.
 
 The inventory is the measured baseline for the validated FPS foundation, not evidence that the Rust runtime has replaced Java. The SLOC migration scanner intentionally counts `rust/` but excludes `standalone/`, which is a separate clean-room package rather than a port of the inherited runtime. File counts are descriptive only; they are **not** a migration percentage.
 
