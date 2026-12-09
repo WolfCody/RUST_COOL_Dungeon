@@ -185,7 +185,12 @@ pub struct RectI {
 
 impl RectI {
     pub const fn new(left: i32, top: i32, right: i32, bottom: i32) -> Self {
-        Self { left, top, right, bottom }
+        Self {
+            left,
+            top,
+            right,
+            bottom,
+        }
     }
 
     pub const fn width(self) -> i32 {
@@ -227,7 +232,12 @@ impl RectI {
     }
 
     pub fn resize(&mut self, width: i32, height: i32) -> &mut Self {
-        self.set(self.left, self.top, self.left.wrapping_add(width), self.top.wrapping_add(height))
+        self.set(
+            self.left,
+            self.top,
+            self.left.wrapping_add(width),
+            self.top.wrapping_add(height),
+        )
     }
 
     pub fn clear(&mut self) -> &mut Self {
@@ -256,7 +266,10 @@ impl RectI {
     pub fn include_point(&mut self, point: PointI) -> &mut Self {
         if self.is_empty() {
             return self.set(
-                point.x, point.y, point.x.wrapping_add(1), point.y.wrapping_add(1),
+                point.x,
+                point.y,
+                point.x.wrapping_add(1),
+                point.y.wrapping_add(1),
             );
         }
 
@@ -274,8 +287,7 @@ impl RectI {
     }
 
     pub const fn contains(self, point: PointI) -> bool {
-        point.x >= self.left && point.x < self.right
-            && point.y >= self.top && point.y < self.bottom
+        point.x >= self.left && point.x < self.right && point.y >= self.top && point.y < self.bottom
     }
 
     pub fn shrink(self, amount: i32) -> Self {
