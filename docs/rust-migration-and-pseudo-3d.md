@@ -12,7 +12,7 @@
 
 ## Verified repository status — 2026-12-09
 
-The fork is a Gradle-based Shattered Pixel Dungeon derivative. Android, desktop, and iOS still launch the legacy Java game. Rust is not yet the authoritative application runtime, and no Java gameplay subsystem has been removed.
+The fork is a Gradle-based Shattered Pixel Dungeon derivative. Android and desktop still launch the legacy Java game; the unused iOS launcher has been retired from this fork. Rust is not yet the authoritative application runtime, and no Java gameplay subsystem has been removed.
 
 ### Production-SLOC measurement
 
@@ -46,7 +46,7 @@ The duplicate full pathfinding module previously added to dungeon-core was remov
 
 The latest successful Rust workflow passed formatting, **39 unit tests** (27 in dungeon-core and 12 in dungeon-pathfinding), Clippy with warnings denied, and the SLOC inventory.
 
-**Still outstanding:** Java parity fixtures for the PathFinder and ShadowCaster ports; migrating the entity-specific Level field-of-view rules; wiring Rust operations into the application runtime; save compatibility; and Android, desktop, and iOS build/smoke tests.
+**Still outstanding:** Java parity fixtures for the PathFinder and ShadowCaster ports; migrating the entity-specific Level field-of-view rules; wiring Rust operations into the application runtime; save compatibility; and Android and desktop build/smoke tests.
 
 ## Target architecture
 
@@ -73,7 +73,7 @@ Keep platform-specific APIs behind small interfaces. Rust should own gameplay ru
 3. Pure algorithms: port isolated deterministic helpers, geometry, grid traversal, distance calculations, pathfinding/retreat, and field-of-view. Compare outputs against legacy fixtures and property tests.
 4. Gameplay core: move turn resolution, actor state, combat calculations, status effects, item rules, and level simulation into Rust modules. Keep a narrow adapter while old Java callers still exist.
 5. Persistence and content: implement versioned Rust save models and explicit import/export compatibility tests. Never silently discard unknown fields or overwrite a user's save during migration.
-6. Rendering and platform boundary: port reusable rendering/math pieces after the game core is stable. Preserve Android, desktop, and iOS behavior with platform-specific smoke tests.
+6. Rendering and platform boundary: port reusable rendering/math pieces after the game core is stable. Preserve Android and desktop behavior with platform-specific smoke tests.
 7. Remove legacy implementation: delete Java gameplay modules only when their Rust replacements are integrated, tests pass, and all callers have migrated.
 8. 75% gate: require at least 75% Rust production SLOC, passing tests, platform builds, save compatibility checks, and no critical gameplay regressions before calling the target achieved.
 
@@ -131,3 +131,37 @@ For each migration pull request:
 ## Licensing and attribution
 
 This repository is derived from Shattered Pixel Dungeon. Preserve the existing license, copyright notices, attribution, and applicable source-distribution obligations when porting or adapting code. Review LICENSE.txt before distributing binaries or a modified source release. A Rust rewrite does not automatically remove obligations attached to derivative work.
+
+
+## Firearm vertical slice — first Rust gameplay system
+
+The workspace includes an initial deterministic firearm system in
+dungeon-core. It tracks magazine and reserve ammunition, reload timers,
+fire-rate cooldown, recoverable recoil, tile range, distance-based game damage,
+and collision-aware trajectories delegated to the existing Ballistica logic.
+The AK47_PROTOTYPE profile uses fictional game-balance values only.
+
+The Rust code currently has host-side tests but is not yet called by the running
+Gradle/LibGDX application. A playable item still requires a narrow runtime
+command/event adapter, item registration, UI/input integration, and Android
+and desktop smoke tests. No Java firing path is removed before that parity and
+runtime gate is met.
+
+## Pseudo-3D weapon pipeline and art direction
+
+The first rendering path is an 8-direction, pre-rendered sprite atlas with
+consistent pivots, muzzle and magazine sockets, and separate idle/aim/fire/
+reload frames. A future lightweight glTF/GLB layer can be evaluated after
+renderer ownership moves behind a stable Rust boundary.
+
+The desired retro look uses original low-poly shapes, low-resolution nearest-
+filtered textures, muted industrial colors, harsh spotlights, broad shadows,
+and optional dithering/posterization/grain. Buckshot Roulette is a high-level
+style reference only: no copying its scenes, UI, characters, props, audio,
+screenshots, textures, or other game assets. The classic 2D renderer remains
+available.
+
+The proposed Low Poly AK-47 reference, owner-supplied Astrien/4.8k-triangle/
+CC BY-NC metadata, and mandatory source verification / GPL compatibility gate
+are documented in ASSET_ATTRIBUTION.md. The raw asset and all derivatives stay
+outside the repository and releases until legal clearance is complete.
