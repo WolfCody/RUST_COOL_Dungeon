@@ -17,6 +17,7 @@ pub mod math;
 pub mod movement;
 pub mod rng;
 pub mod room_layout;
+pub mod room_placement;
 pub mod scheduler;
 pub mod shadow_casting;
 pub mod visibility;
