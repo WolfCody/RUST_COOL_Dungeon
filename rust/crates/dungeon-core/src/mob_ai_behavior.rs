@@ -587,6 +587,7 @@ mod tests {
         value.sleeping_detection_chance = Some(1.0);
         value.detection_roll = Some(0.0);
         value.stealth_gameplay = true;
+        value.hero_can_see_mob = false;
 
         let result = decide_mob_behavior(value);
 
@@ -631,11 +632,13 @@ mod tests {
         value.enemy_in_field_of_view = true;
         value.just_alerted = true;
         value.stealth_gameplay = true;
+        value.hero_can_see_mob = false;
 
         let result = decide_mob_behavior(value);
 
         assert_eq!(result.state, MobAiState::Investigating);
         assert!(result.show_investigate);
+        assert!(result.notify_hero_awareness);
         assert!(!result.alerted);
         assert_eq!(result.time_cost, MobTimeCost::Tick);
     }
