@@ -22,7 +22,10 @@ impl core::fmt::Display for PathError {
                 write!(f, "passability map has {actual} cells; expected {expected}")
             }
             Self::InvalidIndex { index, cell_count } => {
-                write!(f, "cell index {index} is outside a grid of {cell_count} cells")
+                write!(
+                    f,
+                    "cell index {index} is outside a grid of {cell_count} cells"
+                )
             }
         }
     }
@@ -175,8 +178,7 @@ mod tests {
         let grid = GridSize::new(3, 1).unwrap();
         let passable = [true, false, true];
 
-        let distances =
-            distance_map(grid, &passable, &[0, 2], Connectivity::FourWay).unwrap();
+        let distances = distance_map(grid, &passable, &[0, 2], Connectivity::FourWay).unwrap();
 
         assert_eq!(distances, vec![Some(0), None, Some(0)]);
     }
@@ -187,8 +189,7 @@ mod tests {
         let mut passable = [true; 9];
         passable[4] = false;
 
-        let path =
-            shortest_path(grid, &passable, 0, 8, Connectivity::FourWay).unwrap();
+        let path = shortest_path(grid, &passable, 0, 8, Connectivity::FourWay).unwrap();
 
         let path = path.unwrap();
         assert_eq!(path.first(), Some(&1));
@@ -202,10 +203,8 @@ mod tests {
         let grid = GridSize::new(2, 2).unwrap();
         let passable = [false, false, false, true];
 
-        let diagonal =
-            shortest_path(grid, &passable, 0, 3, Connectivity::EightWay).unwrap();
-        let cardinal =
-            shortest_path(grid, &passable, 0, 3, Connectivity::FourWay).unwrap();
+        let diagonal = shortest_path(grid, &passable, 0, 3, Connectivity::EightWay).unwrap();
+        let cardinal = shortest_path(grid, &passable, 0, 3, Connectivity::FourWay).unwrap();
 
         assert_eq!(diagonal, Some(vec![3]));
         assert_eq!(cardinal, None);
@@ -216,8 +215,7 @@ mod tests {
         let grid = GridSize::new(3, 1).unwrap();
         let passable = [false, true, true];
 
-        let path =
-            shortest_path(grid, &passable, 0, 2, Connectivity::FourWay).unwrap();
+        let path = shortest_path(grid, &passable, 0, 2, Connectivity::FourWay).unwrap();
 
         assert_eq!(path, Some(vec![1, 2]));
     }
