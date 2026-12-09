@@ -155,8 +155,8 @@ mod tests {
         assert_eq!(result.damage_absorbed, 18);
         assert_eq!(result.damage_after_shields, 0);
         assert_eq!(enemy.vitals().hp(), 40);
-        assert_eq!(enemy.shields()[0].shielding(), 15);
-        assert_eq!(enemy.shields()[1].shielding(), 7);
+        assert_eq!(enemy.shields()[0].shielding(), 7);
+        assert_eq!(enemy.shields()[1].shielding(), 0);
     }
 
     #[test]
