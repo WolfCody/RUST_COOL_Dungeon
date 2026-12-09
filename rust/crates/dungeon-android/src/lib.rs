@@ -4,7 +4,6 @@
 //! seed parser remains platform-independent and is exercised by its own
 //! deterministic compatibility tests.
 
-
 use dungeon_core::{
     blob_effects::{
         self, FireCellInput, FireCellOutcome, FreezingCellOutcome, FreezingCharacterInput,
