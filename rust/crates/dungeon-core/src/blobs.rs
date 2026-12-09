@@ -77,18 +77,18 @@ pub struct BlobField {
 /// A value in the terrain blocking mask consumed by blob evolution.
 pub trait SolidMaskValue {
     /// Returns whether this cell blocks blob diffusion.
-    fn is_solid(self) -> bool;
+    fn is_solid(&self) -> bool;
 }
 
 impl SolidMaskValue for bool {
-    fn is_solid(self) -> bool {
-        self
+    fn is_solid(&self) -> bool {
+        *self
     }
 }
 
 impl SolidMaskValue for u8 {
-    fn is_solid(self) -> bool {
-        self != 0
+    fn is_solid(&self) -> bool {
+        *self != 0
     }
 }
 
