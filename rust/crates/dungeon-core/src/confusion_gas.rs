@@ -15,8 +15,7 @@ pub const CONFUSION_GAS_VERTIGO_DURATION: f32 = 2.0;
 ///
 /// Empty cells and characters immune to this gas do not receive an effect.
 pub fn confusion_gas_duration_at_cell(volume: i32, immune: bool) -> Option<f32> {
-    gas_affects_character(volume, immune)
-        .then_some(CONFUSION_GAS_VERTIGO_DURATION)
+    gas_affects_character(volume, immune).then_some(CONFUSION_GAS_VERTIGO_DURATION)
 }
 
 #[cfg(test)]
