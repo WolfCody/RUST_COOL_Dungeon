@@ -269,13 +269,10 @@ impl AndroidFpsSession {
             GridCollision::new(self.width, self.height, &self.solid).map_err(|e| e.to_string())?;
 
         for _ in 0..advance.fixed_steps {
-            let desired_camera_sway = (-look_x_per_step
-                * LOOK_SENSITIVITY_RADIANS_PER_PIXEL
-                * 0.36)
-                .clamp(-0.075, 0.075);
+            let desired_camera_sway =
+                (-look_x_per_step * LOOK_SENSITIVITY_RADIANS_PER_PIXEL * 0.36).clamp(-0.075, 0.075);
             let sway_response = 1.0 - (-18.0 * fixed_delta).exp();
-            self.camera_yaw_sway +=
-                (desired_camera_sway - self.camera_yaw_sway) * sway_response;
+            self.camera_yaw_sway += (desired_camera_sway - self.camera_yaw_sway) * sway_response;
 
             let senses = self.enemy_senses()?;
             let wall_distance = self.wall_distance()?;
@@ -326,14 +323,14 @@ impl AndroidFpsSession {
         let movement_strength = (velocity.length() / 6.5).clamp(0.0, 1.0);
         let shot_fired = frame.is_some_and(|value| value.shot.is_some());
         let effects = CameraEffects::bodycam();
-        let camera_roll = (-lateral_speed * 0.010 + self.camera_yaw_sway * 0.34
+        let camera_roll = (-lateral_speed * 0.010
+            + self.camera_yaw_sway * 0.34
             + if shot_fired { 0.009 } else { 0.0 })
-            .clamp(-0.075, 0.075);
+        .clamp(-0.075, 0.075);
         let camera_offset_x = self.viewmodel_bob_phase.sin() * movement_strength * 0.0032;
-        let camera_offset_y = (self.viewmodel_bob_phase * 2.0).sin().abs()
-            * movement_strength
-            * 0.0055
-            + if shot_fired { 0.003 } else { 0.0 };
+        let camera_offset_y =
+            (self.viewmodel_bob_phase * 2.0).sin().abs() * movement_strength * 0.0055
+                + if shot_fired { 0.003 } else { 0.0 };
 
         [
             player.x,
