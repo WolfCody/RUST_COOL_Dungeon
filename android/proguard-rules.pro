@@ -34,3 +34,6 @@
 -keep class com.shatteredpixel.shatteredpixeldungeon.utils.DungeonSeed {
     native <methods>;
 }
+-keep class com.shatteredpixel.shatteredpixeldungeon.actors.blobs.ConfusionGas {
+    native <methods>;
+}
