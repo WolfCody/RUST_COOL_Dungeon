@@ -10,4 +10,3 @@ mod world;
 pub use grid::{GridError, GridPos, Tile, TileMap};
 pub use projection::{IsoProjection, ScreenPoint};
 pub use world::{GameState, MoveResult, PlayerState};
-
