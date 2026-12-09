@@ -58,3 +58,6 @@
 -keep class com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Poison {
     native <methods>;
 }
+-keep class com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Burning {
+    native <methods>;
+}
