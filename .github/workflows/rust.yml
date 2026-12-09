@@ -1,43 +1,44 @@
 name: Rust checks
 
 on:
-  push:
-    paths:
-      - "rust/**"
-      - ".github/workflows/rust.yml"
   pull_request:
     paths:
       - "rust/**"
+      - "tools/rust_migration_metrics.py"
       - ".github/workflows/rust.yml"
+  push:
+    branches:
+      - master
+    paths:
+      - "rust/**"
+      - "tools/rust_migration_metrics.py"
+      - ".github/workflows/rust.yml"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: rust-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  check:
-    name: Format, lint, and test
+  rust:
+    name: Format, test, lint and migration metrics
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: rust
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Install stable Rust
+      - name: Install stable Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy, rustfmt
+          components: rustfmt, clippy
 
       - name: Check formatting
-        run: cargo fmt --all -- --check
+        run: cargo fmt --manifest-path rust/Cargo.toml --all -- --check
+
+      - name: Run Rust tests
+        run: cargo test --manifest-path rust/Cargo.toml --workspace --all-targets
 
       - name: Run Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
 
-      - name: Run tests
-        run: cargo test --workspace
+      - name: Report Rust migration progress
+        run: python3 tools/rust_migration_metrics.py

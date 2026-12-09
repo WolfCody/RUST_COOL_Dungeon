@@ -12,9 +12,27 @@
 
 ## Repository baseline
 
-The project is derived from Shattered Pixel Dungeon 4.0.3 and remains a multi-platform Gradle application. The initial migration commit contained 1,324 Java source files and three Rust source files in one dungeon-core crate. The Rust crate is platform-independent and is not yet consumed by the running Java application. The next migration slice adds Rust grid and pathfinding primitives, but the legacy Java pathfinder remains active until a real integration boundary and parity tests exist.
+The upstream starting snapshot is Shattered Pixel Dungeon 4.0.3, whose application logic is primarily Java and whose platform builds are driven by Gradle. The fork is migrating incrementally rather than replacing the runnable game in one risky rewrite.
 
-The 75% target is not yet achieved. Use the dedicated [Rust migration roadmap](RUST_MIGRATION.md) for exact status, measurement rules, phases, and exit criteria.
+### Current fork snapshot — 2026-12-09
+
+Before the current phase-2 branch, the fork contained 1,324 Java source files and 3 Rust source files. This phase adds the Rust geometry module and the dedicated pathfinding crate, resulting in 1,324 Java source files and 5 Rust source files. These are file counts for inventory only; they are not a migration percentage.
+
+The current Rust workspace contains:
+- `dungeon-core`: safe boolean-array helpers, deterministic math helpers, and integer/floating-point geometry primitives.
+- `dungeon-pathfinding`: an eight-neighbour grid distance map, shortest-path reconstruction, and first-step lookup.
+
+The pathfinding port preserves the legacy neighbour traversal order, diagonal movement rule, and the ability to start from an occupied (non-passable) cell. The legacy `getStepBack` behavior is not yet ported.
+
+**Runtime integration is not complete.** The Rust crates currently build independently; Gradle, Android, desktop, and iOS still launch and run the legacy Java game. No Java source has been removed. Do not describe the game as 75% Rust until Rust owns and is used by the corresponding production runtime logic.
+
+The exact Rust share is not yet measured. Count maintained production source lines, not files. Exclude generated code, vendored dependencies, tests, assets, translations, build output, documentation, and build scripts. Report both Rust production SLOC and non-Rust production SLOC:
+
+```
+Rust share = Rust production SLOC / (Rust production SLOC + non-Rust production SLOC) * 100
+```
+
+Use the same counting tool and path filters for every report. The 75% goal is not yet achieved or claimed.
 
 ## Target architecture
 

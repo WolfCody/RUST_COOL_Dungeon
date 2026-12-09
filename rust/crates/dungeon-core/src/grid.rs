@@ -1,143 +1,170 @@
-//! Row-major dungeon grid primitives shared by gameplay and future renderers.
+//! Grid primitives and path-distance maps.
 //!
-//! Logical coordinates remain integer tile coordinates. Visual projection,
-//! elevation, and camera transforms belong in a separate rendering layer.
+//! The distance-map traversal follows the eight-neighbour topology used by
+//! the legacy PathFinder. Logical coordinates remain integer tile coordinates;
+//! rendering projections must live in a separate crate and must never change
+//! this topology.
 
-/// Integer tile coordinate in a row-major grid.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct Coord {
-    pub x: usize,
-    pub y: usize,
-}
+use std::collections::VecDeque;
 
-impl Coord {
-    pub const fn new(x: usize, y: usize) -> Self {
-        Self { x, y }
-    }
-}
-
-/// Connectivity used when enumerating adjacent cells.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Connectivity {
-    FourWay,
-    EightWay,
-}
-
-/// Validated dimensions of a row-major grid.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct GridSize {
-    width: usize,
-    height: usize,
-    cell_count: usize,
-}
-
-/// Errors raised while validating grid dimensions.
+/// Errors produced by checked grid operations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GridError {
-    ZeroDimension,
-    DimensionOverflow { width: usize, height: usize },
+    /// Width and height must both be greater than zero.
+    EmptyDimensions,
+    /// The requested width multiplied by height does not fit in usize.
+    AreaOverflow,
+    /// A passability slice does not describe every cell in this grid.
+    PassabilityLengthMismatch,
+    /// A requested cell index is outside this grid.
+    IndexOutOfBounds,
 }
 
 impl core::fmt::Display for GridError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::ZeroDimension => f.write_str("grid dimensions must be non-zero"),
-            Self::DimensionOverflow { width, height } => {
-                write!(f, "grid dimensions overflow: {width} x {height}")
+            Self::EmptyDimensions => f.write_str("grid dimensions must be non-zero"),
+            Self::AreaOverflow => f.write_str("grid area overflows usize"),
+            Self::PassabilityLengthMismatch => {
+                f.write_str("passability length does not match grid area")
             }
+            Self::IndexOutOfBounds => f.write_str("cell index is outside the grid"),
         }
     }
 }
 
 impl std::error::Error for GridError {}
 
-impl GridSize {
-    /// Creates a grid after validating its dimensions and cell count.
+/// A checked, row-major, rectangular tile grid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Grid {
+    width: usize,
+    height: usize,
+    area: usize,
+}
+
+impl Grid {
+    /// Creates a grid whose cells are indexed as y * width + x.
     pub fn new(width: usize, height: usize) -> Result<Self, GridError> {
         if width == 0 || height == 0 {
-            return Err(GridError::ZeroDimension);
+            return Err(GridError::EmptyDimensions);
         }
 
-        let cell_count = width
-            .checked_mul(height)
-            .ok_or(GridError::DimensionOverflow { width, height })?;
-
+        let area = width.checked_mul(height).ok_or(GridError::AreaOverflow)?;
         Ok(Self {
             width,
             height,
-            cell_count,
+            area,
         })
     }
 
+    /// Returns the number of columns.
+    #[inline]
     pub const fn width(self) -> usize {
         self.width
     }
 
+    /// Returns the number of rows.
+    #[inline]
     pub const fn height(self) -> usize {
         self.height
     }
 
-    pub const fn cell_count(self) -> usize {
-        self.cell_count
+    /// Returns the total number of cells.
+    #[inline]
+    pub const fn area(self) -> usize {
+        self.area
     }
 
-    /// Converts a tile coordinate to a row-major index.
-    pub fn index_of(self, coord: Coord) -> Option<usize> {
-        if coord.x >= self.width || coord.y >= self.height {
-            return None;
+    /// Converts tile coordinates to a row-major cell index.
+    #[inline]
+    pub fn index_of(self, x: usize, y: usize) -> Option<usize> {
+        if x < self.width && y < self.height {
+            Some(y * self.width + x)
+        } else {
+            None
         }
-
-        Some(coord.y * self.width + coord.x)
     }
 
-    /// Converts a row-major index to a tile coordinate.
-    pub fn coord_of(self, index: usize) -> Option<Coord> {
-        if index >= self.cell_count {
-            return None;
-        }
-
-        Some(Coord::new(index % self.width, index / self.width))
+    /// Converts a row-major cell index to (x, y) tile coordinates.
+    #[inline]
+    pub fn coordinates_of(self, index: usize) -> Option<(usize, usize)> {
+        (index < self.area).then_some((index % self.width, index / self.width))
     }
 
-    /// Returns in-bounds neighbors in a stable order.
+    /// Returns eight neighbours in legacy PathFinder traversal order:
+    /// northwest, north, northeast, west, east, southwest, south, southeast.
     ///
-    /// Four-way order is north, west, east, south. Eight-way mode appends
-    /// diagonals in northwest, northeast, southwest, southeast order.
-    /// This method never wraps from one row to another.
-    pub fn neighbors(self, index: usize, connectivity: Connectivity) -> Option<Vec<usize>> {
-        let coord = self.coord_of(index)?;
-        const FOUR_WAY: [(isize, isize); 4] = [(0, -1), (-1, 0), (1, 0), (0, 1)];
-        const EIGHT_WAY: [(isize, isize); 8] = [
-            (0, -1),
-            (-1, 0),
-            (1, 0),
-            (0, 1),
-            (-1, -1),
-            (1, -1),
-            (-1, 1),
-            (1, 1),
-        ];
+    /// Missing edge neighbours are represented by None, so a cell at the
+    /// end of one row can never wrap around to the next row.
+    pub fn neighbors8(self, index: usize) -> Option<[Option<usize>; 8]> {
+        let (x, y) = self.coordinates_of(index)?;
+        let west = x.checked_sub(1);
+        let east = (x + 1 < self.width).then_some(x + 1);
+        let north = y.checked_sub(1);
+        let south = (y + 1 < self.height).then_some(y + 1);
 
-        let offsets: &[(isize, isize)] = match connectivity {
-            Connectivity::FourWay => &FOUR_WAY,
-            Connectivity::EightWay => &EIGHT_WAY,
+        let cell = |x: Option<usize>, y: Option<usize>| match (x, y) {
+            (Some(x), Some(y)) => Some(y * self.width + x),
+            _ => None,
         };
 
-        let mut neighbors = Vec::with_capacity(offsets.len());
-        for &(dx, dy) in offsets {
-            let Some(x) = coord.x.checked_add_signed(dx) else {
-                continue;
-            };
-            let Some(y) = coord.y.checked_add_signed(dy) else {
-                continue;
-            };
+        Some([
+            cell(west, north),
+            cell(Some(x), north),
+            cell(east, north),
+            cell(west, Some(y)),
+            cell(east, Some(y)),
+            cell(west, south),
+            cell(Some(x), south),
+            cell(east, south),
+        ])
+    }
 
-            if x < self.width && y < self.height {
-                neighbors.push(y * self.width + x);
+    /// Builds an eight-neighbour breadth-first distance map from target.
+    ///
+    /// The returned vector has one entry per cell. Some(0) marks the target,
+    /// Some(n) is the shortest number of tile steps, and None means the cell
+    /// is unreachable.
+    ///
+    /// For compatibility with the legacy PathFinder, the target is seeded
+    /// even when passable[target] is false; passability is checked only for
+    /// cells entered during traversal.
+    pub fn distance_map_from(
+        self,
+        target: usize,
+        passable: &[bool],
+    ) -> Result<Vec<Option<usize>>, GridError> {
+        if target >= self.area {
+            return Err(GridError::IndexOutOfBounds);
+        }
+        if passable.len() != self.area {
+            return Err(GridError::PassabilityLengthMismatch);
+        }
+
+        let mut distances = vec![None; self.area];
+        let mut queue = VecDeque::with_capacity(self.area);
+
+        distances[target] = Some(0);
+        queue.push_back(target);
+
+        while let Some(current) = queue.pop_front() {
+            // Every queued cell is assigned a distance before it is enqueued.
+            let next_distance = distances[current].expect("queued cells have distances") + 1;
+
+            for neighbor in self.neighbors8(current).expect("queued index is in bounds") {
+                let Some(neighbor) = neighbor else {
+                    continue;
+                };
+
+                if passable[neighbor] && distances[neighbor].is_none() {
+                    distances[neighbor] = Some(next_distance);
+                    queue.push_back(neighbor);
+                }
             }
         }
 
-        Some(neighbors)
+        Ok(distances)
     }
 }
 
@@ -146,51 +173,68 @@ mod tests {
     use super::*;
 
     #[test]
-    fn grid_rejects_zero_dimensions_and_overflow() {
-        assert_eq!(GridSize::new(0, 2), Err(GridError::ZeroDimension));
+    fn dimensions_and_coordinate_conversion_are_checked() {
+        let grid = Grid::new(4, 3).unwrap();
+        assert_eq!(grid.area(), 12);
+        assert_eq!(grid.index_of(2, 1), Some(6));
+        assert_eq!(grid.coordinates_of(6), Some((2, 1)));
+        assert_eq!(grid.index_of(4, 1), None);
+        assert_eq!(grid.coordinates_of(12), None);
+    }
+
+    #[test]
+    fn eight_neighbour_distance_map_reaches_diagonal_cells_in_one_step() {
+        let grid = Grid::new(3, 3).unwrap();
+        let passable = [true; 9];
+        let distances = grid.distance_map_from(4, &passable).unwrap();
+
         assert_eq!(
-            GridSize::new(usize::MAX, 2),
-            Err(GridError::DimensionOverflow {
-                width: usize::MAX,
-                height: 2
-            })
+            distances,
+            [Some(1), Some(1), Some(1), Some(1), Some(0), Some(1), Some(1), Some(1), Some(1)]
         );
     }
 
     #[test]
-    fn coordinate_and_index_conversions_round_trip() {
-        let grid = GridSize::new(7, 5).unwrap();
-        let coord = Coord::new(4, 3);
-        let index = grid.index_of(coord).unwrap();
+    fn blocked_cells_are_not_traversed() {
+        let grid = Grid::new(3, 1).unwrap();
+        let passable = [true, false, true];
+        let distances = grid.distance_map_from(0, &passable).unwrap();
 
-        assert_eq!(index, 25);
-        assert_eq!(grid.coord_of(index), Some(coord));
-        assert_eq!(grid.index_of(Coord::new(7, 0)), None);
-        assert_eq!(grid.coord_of(grid.cell_count()), None);
+        assert_eq!(distances, [Some(0), None, None]);
     }
 
     #[test]
-    fn neighbors_do_not_wrap_across_rows() {
-        let grid = GridSize::new(3, 2).unwrap();
+    fn neighbours_never_wrap_between_rows() {
+        let grid = Grid::new(3, 2).unwrap();
+        let passable = [true; 6];
+        let distances = grid.distance_map_from(2, &passable).unwrap();
 
-        assert_eq!(
-            grid.neighbors(2, Connectivity::FourWay).unwrap(),
-            vec![1, 5]
-        );
-        assert_eq!(
-            grid.neighbors(0, Connectivity::FourWay).unwrap(),
-            vec![1, 3]
-        );
-        assert_eq!(grid.neighbors(6, Connectivity::FourWay), None);
+        // (2, 0) and (0, 1) are not adjacent across the row boundary.
+        assert_eq!(distances[3], Some(2));
     }
 
     #[test]
-    fn eight_way_neighbors_have_stable_order() {
-        let grid = GridSize::new(3, 3).unwrap();
+    fn blocked_target_is_still_a_valid_distance_map_origin() {
+        let grid = Grid::new(3, 1).unwrap();
+        let passable = [true, false, true];
+        let distances = grid.distance_map_from(1, &passable).unwrap();
 
+        assert_eq!(distances, [Some(1), Some(0), Some(1)]);
+    }
+
+    #[test]
+    fn invalid_grid_inputs_return_errors() {
+        assert_eq!(Grid::new(0, 2), Err(GridError::EmptyDimensions));
+        assert_eq!(Grid::new(usize::MAX, 2), Err(GridError::AreaOverflow));
+
+        let grid = Grid::new(2, 2).unwrap();
         assert_eq!(
-            grid.neighbors(4, Connectivity::EightWay).unwrap(),
-            vec![1, 3, 5, 7, 0, 2, 6, 8]
+            grid.distance_map_from(4, &[true; 4]),
+            Err(GridError::IndexOutOfBounds)
+        );
+        assert_eq!(
+            grid.distance_map_from(0, &[true; 3]),
+            Err(GridError::PassabilityLengthMismatch)
         );
     }
 }

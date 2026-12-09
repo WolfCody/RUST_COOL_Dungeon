@@ -49,6 +49,35 @@ Candidate techniques:
 
 Avoid expensive per-pixel effects on mobile devices. Prefer batched geometry, cached masks, and palette-aware shading.
 
+## Projection and coordinate contract
+
+The first prototype should use a fixed oblique/isometric projection with no perspective distortion. A grid cell at logical coordinate `(x, y)` and elevation `z` is projected as:
+
+```
+screen_x = origin_x + (x - y) * tile_width / 2
+screen_y = origin_y + (x + y) * tile_height / 2 - z * elevation_pixels
+```
+
+Here, `tile_width` and `tile_height` are the full dimensions of a floor diamond. The projection is a presentation transform only: the simulation continues to store integer `(x, y)` cells, and save data does not store projected screen coordinates.
+
+Pointer handling must apply the inverse ground-plane transform and then test candidate elevated surfaces from the topmost visual layer downward. The selected result must resolve to one logical cell before gameplay input is dispatched. Never infer collision, reachability, or attack range from projected pixel overlap.
+
+Use a stable draw-order key such as:
+
+```
+(projected_foot_y, explicit_layer_priority, stable_entity_id)
+```
+
+The actor's foot point, not the top of its sprite, controls depth order. Elevation affects screen placement and occlusion, while the stable layer and ID break ties deterministically. The first prototype should not add camera rotation until inverse hit-testing is proven.
+
+## Prototype acceptance tests
+
+- Project known grid coordinates and compare them against fixed expected pixel coordinates.
+- Invert the projection for cells at multiple elevations and verify that hit-testing resolves the expected logical cell.
+- Render two actors crossing each other and assert stable, flicker-free draw ordering.
+- Test wall occlusion while preserving a readable actor silhouette and a way to reveal a hidden player.
+- Compare the same gameplay actions in flat 2D and pseudo-3D modes; the selected tile and simulation result must be identical.
+
 ## Rust architecture direction
 
 Keep the future renderer isolated from gameplay:
