@@ -6,7 +6,7 @@
 
 ## Goals
 
-- Move 100% of maintained production source lines to Rust, measured by production source lines of code (SLOC).
+- Reach the requested 75% interim Rust production-SLOC milestone, then move 100% of maintained production source lines to Rust.
 - Preserve recognizable grid-based roguelike gameplay, save data, content, and supported platform behavior during the transition.
 - Keep the game playable after every migration milestone; avoid an all-at-once rewrite.
 - Introduce pseudo-3D as an optional visual presentation layer while retaining the existing tile/grid simulation as the source of truth.
@@ -20,16 +20,18 @@ The fork is a Gradle-based Shattered Pixel Dungeon derivative. Android and deskt
 
 ### Production-SLOC measurement
 
-The latest successful Rust migration workflow ran on the exact source tree merged to `main0` as commit `5d51f00365560b90788237b05782919ee491ae4f`. That tree was validated by [run #48395783474](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48395783474) on PR head `d5e34ffc7b74fa5864bfd12d986b7b2d6c1c59e5`; both commits point to tree `b416c004d1d954c74996bad02af3bda1b25df9d1` and reported:
+The latest successful Rust migration workflow is [run #48396931874](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48396931874), on `main0` commit `719e6958d9565e26095aa1f014d78b7ec2281d28`. Formatting, all workspace tests, Clippy with warnings denied, and the production source-line inventory passed.
 
 | Metric | SLOC |
 |---|---:|
-| Rust production source | 7,183 |
+| Rust production source | 7,585 |
 | Non-Rust production source | 165,776 |
-| Total eligible source | 172,959 |
-| Rust share | **4.15%** |
-| Requested milestone | **75.00%** |\n| Gap to requested milestone | **70.85 percentage points** |\n| Final completion target | **100.00%** |
-| Remaining gap to final target | **95.85 percentage points** |
+| Total eligible source | 173,361 |
+| Rust share | **4.38%** |
+| Interim milestone | **75.00%** |
+| Gap to interim milestone | **70.62 percentage points** |
+| Final completion target | **100.00%** |
+| Remaining gap to final target | **95.62 percentage points** |
 
 Reproduce it with:
 
@@ -41,16 +43,16 @@ The scanner counts non-empty, non-comment-only source lines in maintained produc
 
 The current tree has **42 Rust source files and 1,322 Java source files** (34 under `rust/`, 8 under the separate `standalone/` workspace). The migration SLOC scanner excludes `standalone/` because it is an independent package, not a port of the inherited runtime; file counts are only an inventory, not a progress measure. The duplicate unexported `ballistica.rs` implementation was removed; `ballistics.rs` is the single canonical projectile-tracing implementation.
 
-The 75% interim milestone and 100% final migration target are both **not yet reached**. The current 4.15% represents tested algorithm kernels, not a completed runtime migration.
+The 75% interim milestone and 100% final migration target are both **not yet reached**. The current 4.38% represents tested algorithm kernels, not a completed runtime migration.
 
 ### Rust code currently present
 
-- **dungeon-core:** platform-independent kernels for deterministic RNG, geometry/grid, visibility, projectiles, actor scheduling, buffs, Hero attack/defense/damage calculations, combat/health, firearms, Blob fields and elemental effects, room layout/placement, RegularBuilder setup/branch creation, recursive inventory/bags, character movement, and Mob.chooseEnemy target selection. See [RUST_MIGRATION.md](RUST_MIGRATION.md) for the full module inventory and remaining adapter work.
+- **dungeon-core:** platform-independent kernels for deterministic RNG, geometry/grid, visibility, projectiles, actor scheduling, buffs, Hero attack/defense/damage calculations, combat/health, firearms, Blob fields and elemental effects, room layout/placement, RegularBuilder setup/branch creation, recursive inventory/bags, character movement, Mob.chooseEnemy target selection and platform-independent Mob state decisions. See [RUST_MIGRATION.md](RUST_MIGRATION.md) for the full module inventory and remaining adapter work.
 - **dungeon-pathfinding:** deterministic eight-neighbour distance maps, shortest-path reconstruction, first-step lookup, finite movement limits, blocked-start support, getStepBack retreat selection, and the cached Mob.getCloser route policy.
 
 The duplicate full pathfinding module previously added to dungeon-core was removed. Keep dungeon-pathfinding as the sole path/retreat API; dungeon-core owns shared grid primitives and the generic grid-distance utility.
 
-The latest successful Rust migration workflow passed formatting, **270 unit tests** (224 in dungeon-core, 17 in dungeon-fps, 23 in dungeon-pathfinding, and 6 in dungeon-render), Clippy with warnings denied, and the SLOC inventory.
+The latest successful Rust migration workflow passed formatting, **297 unit tests** (251 in dungeon-core, 17 in dungeon-fps, 23 in dungeon-pathfinding, and 6 in dungeon-render), Clippy with warnings denied, and the SLOC inventory.
 
 **Still outstanding:** Java parity fixtures for PathFinder, ShadowCaster, Ballistica, Mob target-selection/HashSet tie ordering, Mob path-cache decisions, and Hero combat calculations; wiring Rust operations into the application runtime (including real Actor/Level/Buff/PathFinder and Hero equipment/buff snapshots); save compatibility; and Android and desktop build/smoke tests.
 
