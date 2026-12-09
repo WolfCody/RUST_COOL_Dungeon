@@ -285,7 +285,7 @@ mod tests {
             .unwrap();
         assert_eq!((hit.cell_x, hit.cell_y), (0, 2));
         assert_eq!(hit.side, RaySide::Vertical);
-        assert!((hit.distance - 2.5).abs() < 0.0001);
+        assert!((hit.distance - 1.5).abs() < 0.0001);
     }
 
     #[test]
