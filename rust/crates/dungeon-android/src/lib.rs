@@ -12,6 +12,12 @@ use jni::objects::{JClass, JString};
 use jni::sys::{jboolean, jfloat, jint, jlong, jstring};
 use jni::JNIEnv;
 
+fn pack_freezing_effects(outcome: FreezingCharacterOutcome) -> jlong {
+    let frost_bits = outcome.frost_duration.unwrap_or(0.0).to_bits();
+    let chill_bits = outcome.chill_duration.unwrap_or(0.0).to_bits();
+    ((u64::from(frost_bits) << 32) | u64::from(chill_bits)) as jlong
+}
+
 fn throw_illegal_argument(env: &mut JNIEnv<'_>, message: impl AsRef<str>) {
     let _ = env.throw_new("java/lang/IllegalArgumentException", message.as_ref());
 }
@@ -136,6 +142,33 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_blob
     immune: jboolean,
 ) -> jfloat {
     dungeon_core::confusion_gas::confusion_gas_duration_at_cell(volume, immune != 0).unwrap_or(0.0)
+}
+
+/// Resolve the character-side Frost and Chill requests for one Freezing cell.
+///
+/// The two optional durations are packed into one primitive return value to
+/// avoid allocating a Java array for every active gas cell.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_blobs_Freezing_nativeCharacterEffect(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    already_frosted: jboolean,
+    already_chilled: jboolean,
+    chill_cooldown: jfloat,
+    chill_resistance: jfloat,
+    in_water: jboolean,
+    frost_immune: jboolean,
+) -> jlong {
+    let outcome = blob_effects::freezing_character_effect(FreezingCharacterInput {
+        already_frosted: already_frosted != 0,
+        already_chilled: already_chilled != 0,
+        chill_cooldown,
+        chill_resistance,
+        in_water: in_water != 0,
+        frost_immune: frost_immune != 0,
+    });
+    pack_freezing_effects(outcome)
 }
 
 /// Canonicalize valid seed codes while returning arbitrary text unchanged.
