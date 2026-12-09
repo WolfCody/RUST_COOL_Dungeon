@@ -89,11 +89,7 @@ pub enum WeaponError {
 }
 
 impl WeaponState {
-    pub fn new(
-        spec: WeaponSpec,
-        magazine: u16,
-        reserve: u16,
-    ) -> Result<Self, WeaponError> {
+    pub fn new(spec: WeaponSpec, magazine: u16, reserve: u16) -> Result<Self, WeaponError> {
         spec.validate()?;
         if magazine > spec.magazine_capacity {
             return Err(WeaponError::MagazineExceedsCapacity {
@@ -153,9 +149,7 @@ impl WeaponState {
         }
 
         self.fire_cooldown = (self.fire_cooldown - delta_seconds).max(0.0);
-        self.recoil = (self.recoil
-            - self.spec.recoil_recovery_per_second * delta_seconds)
-            .max(0.0);
+        self.recoil = (self.recoil - self.spec.recoil_recovery_per_second * delta_seconds).max(0.0);
 
         let mut reload_finished = false;
         let mut reloaded_rounds = 0;
