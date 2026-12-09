@@ -37,3 +37,6 @@
 -keep class com.shatteredpixel.shatteredpixeldungeon.actors.blobs.ConfusionGas {
     native <methods>;
 }
+-keep class com.shatteredpixel.shatteredpixeldungeon.actors.blobs.StenchGas {
+    native <methods>;
+}

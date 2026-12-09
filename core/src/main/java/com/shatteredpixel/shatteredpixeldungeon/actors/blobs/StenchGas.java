@@ -32,8 +32,23 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
 import com.shatteredpixel.shatteredpixeldungeon.effects.BlobEmitter;
 import com.shatteredpixel.shatteredpixeldungeon.effects.Speck;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RustLibrary;
 
 public class StenchGas extends Blob {
+
+    private static final int EFFECT_PARALYSIS = 1;
+    private static final int EFFECT_QUEST_SCORE_PENALTY = 1 << 1;
+
+    static {
+        RustLibrary.ensureLoaded();
+    }
+
+    private static native int nativeEffectFlagsAtCell(
+            int volume,
+            boolean immune,
+            boolean isHero,
+            boolean alreadyParalysed,
+            boolean fetidRatPresent);
 
 	@Override
 	protected void evolve() {
@@ -54,10 +69,18 @@ public class StenchGas extends Blob {
 			for (int j = area.top; j < area.bottom; j++){
 				cell = i + j*Dungeon.level.width();
 				if (cur[cell] > 0 && (ch = Actor.findChar( cell )) != null) {
-					if (!ch.isImmune(this.getClass())) {
-						if (ch == Dungeon.hero && ch.buff(Paralysis.class) == null && fetidRatSpawned){
-							Statistics.questScores[0] -= 100;
-						}
+					boolean isHero = ch == Dungeon.hero;
+					int effects = nativeEffectFlagsAtCell(
+							cur[cell],
+							ch.isImmune(this.getClass()),
+							isHero,
+							isHero && ch.buff(Paralysis.class) != null,
+							fetidRatSpawned);
+
+					if ((effects & EFFECT_QUEST_SCORE_PENALTY) != 0) {
+						Statistics.questScores[0] -= 100;
+					}
+					if ((effects & EFFECT_PARALYSIS) != 0) {
 						Buff.prolong(ch, Paralysis.class, Paralysis.DURATION / 5);
 					}
 				}
