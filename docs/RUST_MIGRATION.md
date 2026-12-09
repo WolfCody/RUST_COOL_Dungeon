@@ -6,7 +6,7 @@ RUST COOL Dungeon is a fan-made fork derived from Shattered Pixel Dungeon. The a
 
 The Rust workspace currently contains three platform-independent crates. The following modules are pure Rust kernels; the Java application remains authoritative until runtime adapters switch callers.
 
-- **dungeon-core:** safe BArray-style boolean operations; deterministic math; PointI/PointF/RectI geometry; checked grid primitives; Java-compatible RNG and nested random streams; recursive ShadowCaster; Level-level visibility composition; Ballistica projectile tracing and collision rules; actor turn scheduler; timed/counter/shield buff state; character HP/HT/deathMarked state; hit resolution; armor/weapon combat arithmetic; incoming damage processing; firearm state; shared Blob field evolution and compact snapshots; fire/freezing cell precedence and gas-effect gates; room geometry, graph connections, free-space and angle placement; character movement, interaction, Ally Warp and Vertigo decisions; RegularLevel room-count and mob-limit policies, mob/respawn/destination cell eligibility, item-count and scheduled-loot floor rules; recursive inventory/bag storage, stack merging and equipment iteration.
+- **dungeon-core:** safe BArray-style boolean operations; deterministic math; PointI/PointF/RectI geometry; checked grid primitives; Java-compatible RNG and nested random streams; recursive ShadowCaster; Level-level visibility composition; Ballistica projectile tracing and collision rules; actor turn scheduler; timed/counter/shield buff state; character HP/HT/deathMarked state; hit resolution; armor/weapon combat arithmetic; incoming damage processing; firearm state; Mob.chooseEnemy target selection; shared Blob field evolution and compact snapshots; fire/freezing cell precedence and gas-effect gates; room geometry, graph connections, free-space and angle placement; character movement, interaction, Ally Warp and Vertigo decisions; RegularLevel room-count and mob-limit policies, mob/respawn/destination cell eligibility, item-count and scheduled-loot floor rules; recursive inventory/bag storage, stack merging and equipment iteration.
 - **dungeon-pathfinding:** legacy-ordered eight-neighbour distance maps, shortest-path reconstruction, first-step lookup, finite distance limits, occupied-start handling, and retreat/step-back behavior.
 - **dungeon-render:** oblique 2.5D projection, inverse ground-plane mapping, and stable draw ordering. This is rendering mathematics only, not a finished renderer.
 
@@ -14,20 +14,20 @@ The Rust modules build and run on the host and are covered by unit tests. They a
 
 ## Verified production-SLOC baseline
 
-The latest successful full Rust migration workflow ran on 2026-12-09 for main0 commit c4c97c6dc65b3d844ca1e017ea0c1da59b92bb3d ([run #48388268818](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48388268818)). It completed formatting, all workspace tests, Clippy with warnings denied, and the production source-line inventory.
+The latest successful full Rust migration workflow ran on 2026-12-09 for the main0 tree merged as commit `8486e295a889588470a560eae5d4aa2a9d519fbf`. The exact tree was validated by [workflow run #48390958755](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48390958755) on commit `09107212ec91190583d31769bb7caa34c01fc11c`; both commits point to tree `62b6a7e14e70186ffa7814dea2e2109e15566309`. Formatting, all workspace tests, Clippy with warnings denied, and the production source-line inventory passed.
 
 | Measure | Verified value |
 |---|---:|
-| Rust production SLOC | 5,469 |
+| Rust production SLOC | 5,871 |
 | Non-Rust production SLOC | 165,776 |
-| Total eligible production SLOC | 171,245 |
-| Rust share | **3.19%** |
+| Total eligible production SLOC | 171,647 |
+| Rust share | **3.42%** |
 | Target | **100.00%** |
-| Remaining gap | **96.81 percentage points** |
+| Remaining gap | **96.58 percentage points** |
 
-The workflow ran **194 Rust tests**: 176 in dungeon-core, 12 in dungeon-pathfinding, and 6 in dungeon-render. All passed.
+The workflow ran **222 Rust tests**: 204 in dungeon-core, 12 in dungeon-pathfinding, and 6 in dungeon-render. All passed.
 
-The current recursive source inventory contains 1,322 Java files and 33 Rust files: 25 in the migration workspace under `rust/` and 8 in the separate `standalone/` workspace. The SLOC migration scanner intentionally counts `rust/` but excludes `standalone/`, which is a separate clean-room package rather than a port of the inherited runtime. File counts are descriptive only; they are **not** a migration percentage.
+The current recursive source inventory contains 1,322 Java files and 35 Rust files: 27 in the migration workspace under `rust/` and 8 in the separate `standalone/` workspace. The SLOC migration scanner intentionally counts `rust/` but excludes `standalone/`, which is a separate clean-room package rather than a port of the inherited runtime. File counts are descriptive only; they are **not** a migration percentage.
 
 Reproduce the SLOC report from the repository root:
 
@@ -59,10 +59,10 @@ The scanner counts non-empty, non-comment-only production lines in the maintaine
 | Room placement | Builder.findFreeSpace, room-angle calculations and Builder.placeRoom positioning/connection flow; Java rounding and RNG tie/dimension decisions injected through callbacks | Verify placement against full Java generated-layout fixtures and connect the runtime Builder adapter |
 | Regular level rules | Room-count adjustments, first-floor and large-floor mob limits, mob/respawn/destination cell predicates, base item count, Dried Rose petals, cached-ration schedule/cap, guide-page chance, lore target floors and spyglass loot truncation | Connect to Java-compatible RNG and room/item adapters; add seeded full-floor golden fixtures and runtime caller integration |
 | Regular builder | `setupRooms` classification, weighted room duplication, stable deduplication, two shuffles, jitter and main-path budget; `createBranches` candidate selection, connector creation, retries, branchability rolls and rollback | Connect concrete room subtype descriptors and Java RNG adapter; finish tunnel integration and validate complete seeded generation fixtures |
-| Character movement | Chebyshev adjacency, Ally Warp range/priority, interaction eligibility, Vertigo rerolls and previous-position semantics | Connect Char/Level callers, occupancy updates, movement animation, doors, teleport effects and turn spending through one runtime boundary |
+| Character movement | Chebyshev adjacency, Ally Warp range/priority, interaction eligibility, Vertigo rerolls and previous-position semantics | Connect Char/Level callers, occupancy updates, movement animation, doors, teleport effects and turn spending through one runtime boundary |\n| Mob AI target selection | `Mob.chooseEnemy` forced Dread/Terror, aggression, current-target retarget rules, Amok tiers, Ally/Enemy candidate filters, Charm exclusion, canAttack/distance/hero tie-break and AfterImage selection | Connect real Actor/Level/Buff/FOV/PathFinder data; reproduce the temporary Java HashSet iteration order and verify Java/Rust target-choice fixtures before switching callers |
 | Pseudo-3D | Projection/inverse mapping and stable draw-order math in dungeon-render | Actual renderer, elevation snapshots, wall occlusion, lighting, pointer mapping and performance tests |
 
-There must be one canonical implementation for each subsystem. The actor scheduler is dungeon-core/scheduler.rs; shadowcasting is dungeon-core/shadow_casting.rs; Level visibility composition is dungeon-core/visibility.rs; projectile tracing is dungeon-core/ballistics.rs; character health/damage is dungeon-core/character_damage.rs; room graph rules are dungeon-core/room_layout.rs; room free-space/angle/placeRoom helpers are dungeon-core/room_placement.rs; RegularBuilder setup and branch creation are dungeon-core/regular_builder.rs; RegularLevel generation decisions are dungeon-core/regular_level.rs; shared field simulation is dungeon-core/blobs.rs; elemental cell decisions are dungeon-core/blob_effects.rs; movement predicates are dungeon-core/movement.rs. Duplicate implementations have been removed during integration.
+There must be one canonical implementation for each subsystem. The actor scheduler is dungeon-core/scheduler.rs; shadowcasting is dungeon-core/shadow_casting.rs; Level visibility composition is dungeon-core/visibility.rs; projectile tracing is dungeon-core/ballistics.rs; character health/damage is dungeon-core/character_damage.rs; Mob target selection is dungeon-core/mob_ai.rs; room graph rules are dungeon-core/room_layout.rs; room free-space/angle/placeRoom helpers are dungeon-core/room_placement.rs; RegularBuilder setup and branch creation are dungeon-core/regular_builder.rs; RegularLevel generation decisions are dungeon-core/regular_level.rs; shared field simulation is dungeon-core/blobs.rs; elemental cell decisions are dungeon-core/blob_effects.rs; movement predicates are dungeon-core/movement.rs. Duplicate implementations have been removed during integration.
 
 ## Migration principles
 
@@ -91,17 +91,17 @@ There must be one canonical implementation for each subsystem. The actor schedul
 
 ## Next migration slice
 
-The next priority is **runtime integration**, not another isolated utility crate. Pure Rust kernels now exist for hit resolution, damage, health state, visibility, pathfinding, shared blob fields, elemental blob decisions, room layout/placement, RegularBuilder setup/branch creation, inventory/bags and character movement; the application still uses Java. The next milestone should create a narrow, versioned boundary for one complete subsystem and switch actual production callers. For generation, use the descriptor/callback boundary in `regular_builder.rs` to finish tunnel integration and replace the Java builder only after seeded layout fixtures match.
+The next priority is **runtime integration**, not another isolated utility crate. Pure Rust kernels now exist for hit resolution, damage, health state, visibility, pathfinding, shared blob fields, elemental blob decisions, room layout/placement, RegularBuilder setup/branch creation, inventory/bags, character movement and Mob target selection; the application still uses Java. The next milestone should create a narrow, versioned boundary for one complete subsystem and switch actual production callers. For generation, use the descriptor/callback boundary in `regular_builder.rs` to finish tunnel integration and replace the Java builder only after seeded layout fixtures match.
 
 Recommended sequence:
 
 1. Define a versioned runtime adapter for one complete subsystem, with stable character IDs, tile positions, health state and action events.
-2. Add Java/Rust golden fixtures for movement legality, blob diffusion, fire/freezing interactions, gas damage, inventory stacking/iteration, room placement/connections, line of sight, hit resolution and damage outcomes.
+2. Add Java/Rust golden fixtures for movement legality, Mob target choices and HashSet tie ordering, blob diffusion, fire/freezing interactions, gas damage, inventory stacking/iteration, room placement/connections, line of sight, hit resolution and damage outcomes.
 3. Connect complete operations across one coarse-grained boundary. Avoid a JNI crossing for every small calculation.
 4. Switch one production caller path at a time, retaining the Java implementation as a rollback adapter until parity and Android/desktop smoke tests pass.
 5. Then connect the new inventory/bag model to real Item/Belongings callers, then move remaining item behavior and dungeon generation/save state; these are still major sources of maintained production logic needed to reach 100%.
 
-The existing character_damage module deliberately leaves class/buff lookup, random AntiMagic/ArcaneArmor rolls, LifeLink target traversal, bleed conversion, proc callbacks, death hooks, UI and Bundle persistence in the application adapter. Those interfaces must be mapped before deleting any Java code.
+The existing character_damage module deliberately leaves class/buff lookup, random AntiMagic/ArcaneArmor rolls, LifeLink target traversal, bleed conversion, proc callbacks, death hooks, UI and Bundle persistence in the application adapter. The Mob AI module similarly consumes resolved actor/buff/FOV/pathfinder snapshots and does not own Actor/Level registries or save state. Those interfaces must be mapped and parity-tested before deleting any Java code.
 
 ## Runtime integration gates
 
