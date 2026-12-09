@@ -32,62 +32,63 @@ import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.plants.Plant;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RustLibrary;
 
 public class Fire extends Blob {
+
+    static {
+        RustLibrary.ensureLoaded();
+    }
+
+    private static native long nativeEvolveCell(
+            int fire, int freezing, boolean flammable,
+            int northFire, int westFire, int eastFire, int southFire);
 
 	@Override
 	protected void evolve() {
 
 		boolean[] flamable = Dungeon.level.flamable;
 		int cell;
-		int fire;
-		
-		Freezing freeze = (Freezing)Dungeon.level.blobs.get( Freezing.class );
+		int width = Dungeon.level.width();
 
+		Freezing freeze = (Freezing)Dungeon.level.blobs.get( Freezing.class );
+		boolean hasFreezing = freeze != null && freeze.volume > 0;
 		boolean observe = false;
 
 		for (int i = area.left-1; i <= area.right; i++) {
 			for (int j = area.top-1; j <= area.bottom; j++) {
-				cell = i + j*Dungeon.level.width();
-				if (cur[cell] > 0) {
-					
-					if (freeze != null && freeze.volume > 0 && freeze.cur[cell] > 0){
-						freeze.clear(cell);
-						off[cell] = cur[cell] = 0;
-						continue;
-					}
+				cell = i + j * width;
+				int freezing = hasFreezing ? freeze.cur[cell] : 0;
+				long outcome = nativeEvolveCell(
+						cur[cell],
+						freezing,
+						flamable[cell],
+						cur[cell - width],
+						cur[cell - 1],
+						cur[cell + 1],
+						cur[cell + width]);
+				long flags = outcome >>> 32;
+				int nextFire = (int)outcome;
 
-					burn( cell );
-
-					fire = cur[cell] - 1;
-					if (fire <= 0 && flamable[cell]) {
-
-						Dungeon.level.destroy( cell );
-
-						observe = true;
-						GameScene.updateMap( cell );
-
-					}
-
-				} else if (freeze == null || freeze.volume <= 0 || freeze.cur[cell] <= 0) {
-
-					if (flamable[cell]
-							&& (cur[cell-1] > 0
-							|| cur[cell+1] > 0
-							|| cur[cell-Dungeon.level.width()] > 0
-							|| cur[cell+Dungeon.level.width()] > 0)) {
-						fire = 4;
-						burn( cell );
-						area.union(i, j);
-					} else {
-						fire = 0;
-					}
-
-				} else {
-					fire = 0;
+				if ((flags & 1L) != 0L) {
+					freeze.clear(cell);
+					off[cell] = cur[cell] = 0;
+					continue;
 				}
 
-				volume += (off[cell] = fire);
+				if ((flags & 2L) != 0L) {
+					burn(cell);
+				}
+				if ((flags & 4L) != 0L) {
+					Dungeon.level.destroy(cell);
+					observe = true;
+					GameScene.updateMap(cell);
+				}
+				if ((flags & 8L) != 0L) {
+					area.union(i, j);
+				}
+
+				volume += (off[cell] = nextFire);
 			}
 		}
 
@@ -96,6 +97,7 @@ public class Fire extends Blob {
 		}
 	}
 	
+
 	public static void burn( int pos ) {
 		Char ch = Actor.findChar( pos );
 		if (ch != null && !ch.isImmune(Fire.class)) {
