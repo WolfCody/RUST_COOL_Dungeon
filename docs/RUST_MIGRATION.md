@@ -2,7 +2,7 @@
 
 ## Current state
 
-The fork is a Gradle-based, multi-platform Shattered Pixel Dungeon derivative. Shared gameplay and platform launchers are still primarily Java: core gameplay lives in core, framework utilities live in SPD-classes, and the Android, desktop, and iOS launchers remain in their existing Gradle projects.
+The fork is a Gradle-based, multi-platform Shattered Pixel Dungeon derivative. Shared gameplay and platform launchers are still primarily Java: core gameplay lives in core, framework utilities live in SPD-classes, and the Android and desktop launchers remain in their existing Gradle projects. The unused iOS launcher has been retired from this fork.
 
 The Rust workspace under rust/ now contains two platform-independent crates:
 
@@ -11,7 +11,7 @@ The Rust workspace under rust/ now contains two platform-independent crates:
 
 The Rust modules have host-side tests, but they are not yet the authoritative game runtime. No 75% completion claim is made. Legacy Java code must remain until Rust callers are integrated and behavior parity is demonstrated against fixtures and supported platforms.
 
-**Runtime integration is not complete.** Gradle, Android, desktop, and iOS still launch and run the legacy Java game. No Java gameplay implementation has been removed. A Rust crate compiling in CI does not mean the corresponding subsystem is already running through Rust in the application.
+**Runtime integration is not complete.** Gradle, Android, and desktop still launch and run the legacy Java game. No Java gameplay implementation has been removed. A Rust crate compiling in CI does not mean the corresponding subsystem is already running through Rust in the application.
 
 ## Verified production-SLOC baseline
 
@@ -32,7 +32,7 @@ This is a source-line measurement, not a file-count estimate. Reproduce it from 
 python3 tools/rust_migration_metrics.py
 ~~~
 
-The scanner counts non-empty, non-comment-only lines in maintained production roots: rust, core/src, SPD-classes/src, android/src, desktop/src, ios/src, and services. It excludes generated code, build output, vendored dependencies, tests, assets, translations, documentation, and inline Rust test modules marked with cfg(test). Keep these roots and exclusions stable when comparing future reports.
+The scanner counts non-empty, non-comment-only lines in maintained production roots: rust, core/src, SPD-classes/src, android/src, desktop/src, and services. It excludes generated code, build output, vendored dependencies, tests, assets, translations, documentation, and inline Rust test modules marked with cfg(test). Keep these roots and exclusions stable when comparing future reports.
 
 The goal remains at least 75% of maintained production source lines in Rust. Every progress report should include Rust SLOC, non-Rust SLOC, total eligible SLOC, and the measured percentage. Platform-specific launchers still count as non-Rust until they are migrated or explicitly excluded by a documented scope decision.
 
@@ -57,7 +57,7 @@ The goal remains at least 75% of maintained production source lines in Rust. Eve
 | 3 | Simulation foundations | Coordinate ownership, deterministic RNG, actor IDs, turn queue and events need stable Rust APIs and parity tests. |
 | 4 | Gameplay rules | Move combat, buffs, status effects, inventory and item behavior with deterministic parity tests. |
 | 5 | Dungeon generation and persistence | Match generated-level fixtures and round-trip existing saves without data loss. |
-| 6 | Rendering and platform boundary | Rendering consumes immutable Rust-owned snapshots; Android, desktop and iOS builds remain functional. |
+| 6 | Rendering and platform boundary | Rendering consumes immutable Rust-owned snapshots; Android and desktop builds remain functional. |
 | 7 | Legacy retirement and 75% gate | At least 75% Rust production SLOC, all required tests, save compatibility and platform builds pass. |
 
 ## Next migration slice
@@ -84,7 +84,7 @@ The Rust GitHub Actions workflow checks:
 - cargo clippy --workspace --all-targets -- -D warnings;
 - the production-SLOC migration inventory.
 
-The latest successful full run passed formatting, **49 Rust tests** (37 in dungeon-core and 12 in dungeon-pathfinding), Clippy with warnings denied, and the SLOC report. These are host-side Rust checks. Android, desktop, iOS Gradle builds, app launch smoke tests, and save compatibility are still separate gates and must not be inferred from the host workflow.
+The latest successful full run passed formatting, **49 Rust tests** (37 in dungeon-core and 12 in dungeon-pathfinding), Clippy with warnings denied, and the SLOC report. These are host-side Rust checks. Android and desktop Gradle builds, app launch smoke tests, and save compatibility are still separate gates and must not be inferred from the host workflow.
 
 ## Pseudo-3D direction
 
