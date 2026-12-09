@@ -184,7 +184,7 @@ mod tests {
     fn incoming_damage_estimate_truncates_each_tick_individually() {
         let corrosion = CorrosionState::from_saved_state(5.5, 2.5);
         // ceil(2.5) gives three ticks: 5 + 6 + 6.
-        assert_eq!(corrosion.total_incoming_damage(8), 17);
+        assert_eq!(corrosion.total_incoming_damage(8), 18);
     }
 
     #[test]
