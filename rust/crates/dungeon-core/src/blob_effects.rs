@@ -166,16 +166,26 @@ pub fn freezing_character_effect(input: FreezingCharacterInput) -> FreezingChara
     let mut chill_to_add: f32 = if input.in_water { 5.0 } else { 3.0 };
     if input.already_chilled {
         let chill_to_cap = (10.0 - input.chill_cooldown) / input.chill_resistance;
-        chill_to_add = chill_to_add.min(chill_to_cap);
+        // Java Math.min propagates NaN, while Rust f32::min ignores one NaN
+        // operand. Preserve the original Buff cooldown arithmetic exactly.
+        chill_to_add = if chill_to_cap.is_nan() {
+            f32::NAN
+        } else {
+            chill_to_add.min(chill_to_cap)
+        };
     }
 
-    let chill_duration = if chill_to_add > 0.0 {
-        Some(chill_to_add)
+    let applies_chill = chill_to_add > 0.0;
+    let chill_duration = applies_chill.then_some(chill_to_add);
+    // Java checks Chill.cooldown() after Buff.affect has spent the resistance-
+    // scaled duration, not against the pre-effect cooldown supplied by caller.
+    let cooldown_after_chill = if input.already_chilled && applies_chill {
+        input.chill_cooldown + chill_to_add * input.chill_resistance
     } else {
-        None
+        input.chill_cooldown
     };
     let frost_duration =
-        if input.already_chilled && input.chill_cooldown >= 10.0 && !input.frost_immune {
+        if input.already_chilled && cooldown_after_chill >= 10.0 && !input.frost_immune {
             Some(10.0)
         } else {
             None
@@ -397,10 +407,50 @@ mod tests {
         });
 
         assert_eq!(capped.chill_duration, Some(2.0));
-        assert_eq!(capped.frost_duration, None);
+        assert_eq!(capped.frost_duration, Some(10.0));
         assert_eq!(frost.chill_duration, None);
         assert_eq!(frost.frost_duration, Some(10.0));
         assert_eq!(immune.frost_duration, None);
+    }
+
+    #[test]
+    fn freezing_matches_java_nan_min_and_post_effect_frost_threshold() {
+        let nan_cap = freezing_character_effect(FreezingCharacterInput {
+            already_frosted: false,
+            already_chilled: true,
+            chill_cooldown: 10.0,
+            chill_resistance: 0.0,
+            in_water: false,
+            frost_immune: false,
+        });
+        assert_eq!(nan_cap.chill_duration, None);
+        assert_eq!(nan_cap.frost_duration, Some(10.0));
+
+        let nan_cooldown = freezing_character_effect(FreezingCharacterInput {
+            already_frosted: false,
+            already_chilled: true,
+            chill_cooldown: f32::NAN,
+            chill_resistance: 1.0,
+            in_water: false,
+            frost_immune: false,
+        });
+        assert_eq!(nan_cooldown.chill_duration, None);
+        assert_eq!(nan_cooldown.frost_duration, None);
+    }
+
+    #[test]
+    fn zero_resistance_does_not_advance_chill_cooldown() {
+        let outcome = freezing_character_effect(FreezingCharacterInput {
+            already_frosted: false,
+            already_chilled: true,
+            chill_cooldown: 9.5,
+            chill_resistance: 0.0,
+            in_water: false,
+            frost_immune: false,
+        });
+
+        assert_eq!(outcome.chill_duration, Some(3.0));
+        assert_eq!(outcome.frost_duration, None);
     }
 
     #[test]

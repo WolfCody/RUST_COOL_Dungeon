@@ -4,10 +4,19 @@
 //! seed parser remains platform-independent and is exercised by its own
 //! deterministic compatibility tests.
 
-use dungeon_core::{dungeon_seed, stench_gas};
+use dungeon_core::{
+    dungeon_seed,
+    stench_gas::{stench_gas_cell_effect, StenchGasCellInput},
+};
 use jni::objects::{JClass, JString};
 use jni::sys::{jboolean, jfloat, jint, jlong, jstring};
 use jni::JNIEnv;
+
+fn pack_freezing_effects(outcome: FreezingCharacterOutcome) -> jlong {
+    let frost_bits = outcome.frost_duration.unwrap_or(0.0).to_bits();
+    let chill_bits = outcome.chill_duration.unwrap_or(0.0).to_bits();
+    ((u64::from(frost_bits) << 32) | u64::from(chill_bits)) as jlong
+}
 
 fn throw_illegal_argument(env: &mut JNIEnv<'_>, message: impl AsRef<str>) {
     let _ = env.throw_new("java/lang/IllegalArgumentException", message.as_ref());
@@ -135,45 +144,31 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_blob
     dungeon_core::confusion_gas::confusion_gas_duration_at_cell(volume, immune != 0).unwrap_or(0.0)
 }
 
-fn encode_stench_gas_outcome(outcome: stench_gas::StenchGasCellOutcome) -> jlong {
-    const QUEST_PENALTY_FLAG: u64 = 1_u64 << 63;
-
-    let duration_millis = outcome
-        .paralysis_duration
-        .map(|duration| (duration * 1_000.0).round() as u64)
-        .unwrap_or(0);
-    let quest_penalty = if outcome.apply_quest_score_penalty {
-        QUEST_PENALTY_FLAG
-    } else {
-        0
-    };
-
-    (duration_millis | quest_penalty) as jlong
-}
-
-/// Evaluate StenchGas cell effects in the Rust gameplay core.
+/// Resolve the character-side Frost and Chill requests for one Freezing cell.
 ///
-/// The low 63 bits store the requested Paralysis duration in milliseconds;
-/// the top bit requests the legacy Fetid Rat quest-score penalty.
+/// The two optional durations are packed into one primitive return value to
+/// avoid allocating a Java array for every active gas cell.
 #[allow(unsafe_code)]
 #[no_mangle]
-pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_blobs_StenchGas_nativeCellEffect(
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_blobs_Freezing_nativeCharacterEffect(
     _env: JNIEnv<'_>,
     _class: JClass<'_>,
-    volume: jint,
-    immune: jboolean,
-    is_hero: jboolean,
-    already_paralysed: jboolean,
-    fetid_rat_present: jboolean,
+    already_frosted: jboolean,
+    already_chilled: jboolean,
+    chill_cooldown: jfloat,
+    chill_resistance: jfloat,
+    in_water: jboolean,
+    frost_immune: jboolean,
 ) -> jlong {
-    let outcome = stench_gas::stench_gas_cell_effect(stench_gas::StenchGasCellInput {
-        volume,
-        immune: immune != 0,
-        is_hero: is_hero != 0,
-        already_paralysed: already_paralysed != 0,
-        fetid_rat_present: fetid_rat_present != 0,
+    let outcome = blob_effects::freezing_character_effect(FreezingCharacterInput {
+        already_frosted: already_frosted != 0,
+        already_chilled: already_chilled != 0,
+        chill_cooldown,
+        chill_resistance,
+        in_water: in_water != 0,
+        frost_immune: frost_immune != 0,
     });
-    encode_stench_gas_outcome(outcome)
+    pack_freezing_effects(outcome)
 }
 
 /// Canonicalize valid seed codes while returning arbitrary text unchanged.
@@ -198,28 +193,25 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_Dunge
     make_java_string(&mut env, &formatted)
 }
 
+/// Return the StenchGas side effects selected by the Rust gameplay rules.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_blobs_StenchGas_nativeEffectFlagsAtCell(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    volume: jint,
+    immune: jboolean,
+    is_hero: jboolean,
+    already_paralysed: jboolean,
+    fetid_rat_present: jboolean,
+) -> jint {
+    let outcome = stench_gas_cell_effect(StenchGasCellInput {
+        volume,
+        immune: immune != 0,
+        is_hero: is_hero != 0,
+        already_paralysed: already_paralysed != 0,
+        fetid_rat_present: fetid_rat_present != 0,
+    });
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn stench_gas_jni_encoding_preserves_paralysis_duration() {
-        let encoded = encode_stench_gas_outcome(stench_gas::StenchGasCellOutcome {
-            paralysis_duration: Some(2.0),
-            apply_quest_score_penalty: false,
-        });
-
-        assert_eq!(encoded, 2_000);
-    }
-
-    #[test]
-    fn stench_gas_jni_encoding_sets_the_quest_penalty_flag() {
-        let encoded = encode_stench_gas_outcome(stench_gas::StenchGasCellOutcome {
-            paralysis_duration: None,
-            apply_quest_score_penalty: true,
-        });
-
-        assert_eq!(encoded as u64, 1_u64 << 63);
-    }
+    i32::from(outcome.effect_flags())
 }

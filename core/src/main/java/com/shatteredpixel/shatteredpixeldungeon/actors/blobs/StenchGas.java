@@ -34,22 +34,23 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
 import com.shatteredpixel.shatteredpixeldungeon.effects.BlobEmitter;
 import com.shatteredpixel.shatteredpixeldungeon.effects.Speck;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RustLibrary;
 
 public class StenchGas extends Blob {
 
-	private static final long QUEST_PENALTY_FLAG = Long.MIN_VALUE;
-	private static final long DURATION_MASK = Long.MAX_VALUE;
+    private static final int EFFECT_PARALYSIS = 1;
+    private static final int EFFECT_QUEST_SCORE_PENALTY = 1 << 1;
 
-	static {
-		RustLibrary.ensureLoaded();
-	}
+    static {
+        RustLibrary.ensureLoaded();
+    }
 
-	private static native long nativeCellEffect(
-			int volume,
-			boolean immune,
-			boolean isHero,
-			boolean alreadyParalysed,
-			boolean fetidRatPresent);
+    private static native int nativeEffectFlagsAtCell(
+            int volume,
+            boolean immune,
+            boolean isHero,
+            boolean alreadyParalysed,
+            boolean fetidRatPresent);
 
 	@Override
 	protected void evolve() {
@@ -71,19 +72,18 @@ public class StenchGas extends Blob {
 				cell = i + j*Dungeon.level.width();
 				if (cur[cell] > 0 && (ch = Actor.findChar( cell )) != null) {
 					boolean isHero = ch == Dungeon.hero;
-					boolean alreadyParalysed = isHero && ch.buff(Paralysis.class) != null;
-					long outcome = nativeCellEffect(
+					int effects = nativeEffectFlagsAtCell(
 							cur[cell],
 							ch.isImmune(this.getClass()),
 							isHero,
-							alreadyParalysed,
+							isHero && ch.buff(Paralysis.class) != null,
 							fetidRatSpawned);
-					if ((outcome & QUEST_PENALTY_FLAG) != 0) {
+
+					if ((effects & EFFECT_QUEST_SCORE_PENALTY) != 0) {
 						Statistics.questScores[0] -= 100;
 					}
-					float paralysisDuration = (outcome & DURATION_MASK) / 1000f;
-					if (paralysisDuration > 0f) {
-						Buff.prolong(ch, Paralysis.class, paralysisDuration);
+					if ((effects & EFFECT_PARALYSIS) != 0) {
+						Buff.prolong(ch, Paralysis.class, Paralysis.DURATION / 5);
 					}
 				}
 			}
