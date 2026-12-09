@@ -25,8 +25,8 @@ pub use enemy::{
 pub use navigation::{find_navigation_path, NavigationError};
 pub use ray::{AimRay, Vec3};
 pub use runtime::{
-    FpsDamageFeedback, FpsEnemyFrame, FpsEnemySense, FpsEnemyUnit, FpsRuntime,
-    FpsRuntimeError, FpsRuntimeFrame, FpsStepInput,
+    FpsDamageFeedback, FpsEnemyFrame, FpsEnemySense, FpsEnemyUnit, FpsRuntime, FpsRuntimeError,
+    FpsRuntimeFrame, FpsStepInput,
 };
 pub use target_damage::{FpsDamageEvent, FpsTargetState, TargetDamageError};
 pub use weapon::{WeaponFrame, WeaponInput, WeaponSpec, WeaponState, AK47_GAMEPLAY_PROFILE};
