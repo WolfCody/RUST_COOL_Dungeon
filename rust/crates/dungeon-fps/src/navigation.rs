@@ -6,7 +6,8 @@
 //! movement controller, so diagonal routes cannot cut through wall corners.
 
 use crate::controller::{GridCollision, Vec2};
-use std::collections::VecDeque;
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
 
 const NEIGHBOURS: [(i32, i32); 8] = [
     (0, -1),
@@ -93,11 +94,16 @@ pub fn find_navigation_path(
 
     let area = width * height;
     let mut previous = vec![UNVISITED; area];
-    let mut queue = VecDeque::with_capacity(area);
+    let mut costs = vec![u32::MAX; area];
+    let mut queue = BinaryHeap::with_capacity(area);
     previous[start_index] = start_index;
-    queue.push_back(start_index);
+    costs[start_index] = 0;
+    queue.push(Reverse((0_u32, start_index)));
 
-    while let Some(current) = queue.pop_front() {
+    while let Some(Reverse((current_cost, current))) = queue.pop() {
+        if current_cost != costs[current] {
+            continue;
+        }
         if current == goal_index {
             break;
         }
@@ -127,8 +133,17 @@ pub fn find_navigation_path(
                 continue;
             }
 
+            // Cardinal travel is one cell; diagonal travel is sqrt(2) cells.
+            // Integer milli-costs keep the priority queue deterministic.
+            let edge_cost = if dx != 0 && dy != 0 { 1_414 } else { 1_000 };
+            let next_cost = current_cost.saturating_add(edge_cost);
+            if next_cost >= costs[next] {
+                continue;
+            }
+
             previous[next] = current;
-            queue.push_back(next);
+            costs[next] = next_cost;
+            queue.push(Reverse((next_cost, next)));
         }
     }
 
@@ -207,6 +222,28 @@ mod tests {
                 Vec2::new(2.5, 2.5),
                 Vec2::new(3.5, 2.5),
                 Vec2::new(4.5, 2.5),
+            ]
+        );
+    }
+
+    #[test]
+    fn open_diagonal_route_uses_geometric_shortest_path() {
+        let map = [false; 36];
+        let path = find_navigation_path(
+            collision(6, 6, &map),
+            Vec2::new(1.5, 1.5),
+            Vec2::new(4.5, 4.5),
+            0.2,
+        )
+        .unwrap()
+        .unwrap();
+
+        assert_eq!(
+            path,
+            vec![
+                Vec2::new(2.5, 2.5),
+                Vec2::new(3.5, 3.5),
+                Vec2::new(4.5, 4.5),
             ]
         );
     }
