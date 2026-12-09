@@ -36,7 +36,7 @@ cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D war
 python3 tools/rust_migration_metrics.py
 ```
 
-The Rust `dungeon-fps` crate now contains fixed-step timing, continuous movement/collision, touch/gyro-compatible look input, aim rays, real-time weapon fire/reload/recoil timers and a tested 3D hitscan resolver for cylindrical enemy hitboxes with nearest-target selection and wall occlusion. `dungeon-render` contains CPU-side DDA wall queries. `dungeon-core` now also includes the Java-compatible `DungeonSeed` parsing, formatting, text-hashing and random-code utility. These foundations are not yet connected to a complete playable Android runtime, production damage pipeline or GPU scene renderer.
+The Rust `dungeon-fps` crate contains fixed-step timing, continuous movement/collision, touch/gyro-compatible look input, aim rays, real-time weapon fire/reload/recoil timers, 3D hitscan against cylindrical enemy hitboxes, target health/shield damage updates, and a continuous enemy brain with visibility/hearing inputs, pursuit, attack telegraphs and timed attack events. `dungeon-render` contains CPU-side DDA wall queries. `dungeon-core` includes Java-compatible `DungeonSeed` parsing, formatting, text-hashing and random-code utilities. These tested foundations are not yet wired into a playable Android runtime: live Android input/world snapshots, shot and enemy-attack event routing, authoritative character/save adapters and a GPU scene renderer remain outstanding.
 
 The SLOC report measures source volume, not runtime integration. A subsystem counts as migrated only after Android production callers use its Rust implementation and parity/integration tests pass.
 
