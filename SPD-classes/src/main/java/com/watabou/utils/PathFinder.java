@@ -46,6 +46,10 @@ public class PathFinder {
     private static native int nativeGetStep(
             int width, int height, int from, int to, boolean[] passable,
             int[] distance, int[] queue);
+
+    private static native int[] nativeFindPath(
+            int width, int height, int from, int to, boolean[] passable,
+            int[] distance, int[] queue);
 	
 	public static int[] distance;
 	
@@ -101,38 +105,20 @@ public class PathFinder {
     }
 
     public static Path find( int from, int to, boolean[] passable ) {
+        int[] pathCells = nativeFindPath(
+                width, size / width, from, to, passable, distance, queue);
+        if (pathCells == null) {
+            return null;
+        }
 
-		if (!buildDistanceMap( from, to, passable )) {
-			return null;
-		}
-		
-		Path result = new Path();
-		int s = from;
+        Path result = new Path();
+        for (int cell : pathCells) {
+            result.add(cell);
+        }
+        return result;
+    }
 
-		// From the starting position we are moving downwards,
-		// until we reach the ending point
-		do {
-			int minD = distance[s];
-			int mins = s;
-			
-			for (int i=0; i < dir.length; i++) {
-				
-				int n = s + dir[i];
-				
-				int thisD = distance[n];
-				if (thisD < minD) {
-					minD = thisD;
-					mins = n;
-				}
-			}
-			s = mins;
-			result.add( s );
-		} while (s != to);
-		
-		return result;
-	}
-	
-	public static int getStep( int from, int to, boolean[] passable ) {
+    public static int getStep( int from, int to, boolean[] passable ) {
         return nativeGetStep(
                 width, size / width, from, to, passable, distance, queue);
     }
