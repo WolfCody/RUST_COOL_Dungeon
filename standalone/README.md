@@ -11,6 +11,7 @@ import, or mechanically translate the inherited application.
   connected L-shaped corridors, fixed outer walls and designated entrance
   and exit cells. The generator rejects invalid settings and reports when it
   cannot place the requested number of rooms.
+- **Actors and combat:** stable actor IDs, logical-grid positions, faction checks, health and armor state, deterministic damage reports, capped healing, and defeated-actor rules.
 - **Turn loop:** deterministic player movement, explicit turn accounting,
   exit detection and diagonal corner blocking. Generated floors can be consumed
   directly into a playable `GameState`.
@@ -21,7 +22,7 @@ import, or mechanically translate the inherited application.
 - **Draw ordering:** stable back-to-front sorting by projected foot position,
   render layer and entity ID. This affects presentation only.
 - **Quality:** unit tests cover map bounds, movement, deterministic generation,
-  entrance-to-exit reachability, a full generated-floor playthrough,
+  entrance-to-exit reachability, actor damage/healing/faction rules, a full generated-floor playthrough,
   pathfinding, projection and depth ordering.
   A dedicated workflow checks formatting, tests and Clippy.
 
