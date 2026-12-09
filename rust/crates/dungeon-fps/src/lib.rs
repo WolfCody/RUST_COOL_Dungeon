@@ -7,6 +7,7 @@
 
 pub mod clock;
 pub mod controller;
+pub mod hitscan;
 pub mod ray;
 pub mod weapon;
 
