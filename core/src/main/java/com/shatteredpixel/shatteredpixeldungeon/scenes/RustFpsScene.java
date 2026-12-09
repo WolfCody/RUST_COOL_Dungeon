@@ -12,7 +12,6 @@ import com.shatteredpixel.shatteredpixeldungeon.fps.RustFpsBridge;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustGameModeBridge;
 import com.shatteredpixel.shatteredpixeldungeon.Chrome;
 import com.shatteredpixel.shatteredpixeldungeon.ShatteredPixelDungeon;
-import com.shatteredpixel.shatteredpixeldungeon.ui.StyledButton;
 import com.watabou.input.PointerEvent;
 import com.watabou.noosa.Camera;
 import com.watabou.noosa.Game;
@@ -43,8 +42,8 @@ public final class RustFpsScene extends PixelScene {
     private MoveArea moveArea;
     private LookArea lookArea;
     private FireArea fireArea;
-    private StyledButton backButton;
-    private StyledButton reloadButton;
+    private BackArea backArea;
+    private ReloadArea reloadArea;
 
     private float moveForward;
     private float moveRight;
@@ -82,23 +81,10 @@ public final class RustFpsScene extends PixelScene {
         add(lookArea);
         add(fireArea);
 
-        backButton = new StyledButton(Chrome.Type.GREY_BUTTON_TR, "BACK") {
-            @Override
-            protected void onClick() {
-                leaveMode();
-            }
-        };
-        backButton.setRect(5.0f, 5.0f, 43.0f, 17.0f);
-        add(backButton);
-
-        reloadButton = new StyledButton(Chrome.Type.GREY_BUTTON_TR, "RELOAD") {
-            @Override
-            protected void onClick() {
-                reloadPressed = true;
-            }
-        };
-        reloadButton.setRect(viewWidth * 0.62f, viewHeight - 25.0f, 54.0f, 17.0f);
-        add(reloadButton);
+        backArea = new BackArea(5.0f, 5.0f, 43.0f, 17.0f);
+        reloadArea = new ReloadArea(viewWidth * 0.62f, viewHeight - 25.0f, 54.0f, 17.0f);
+        add(backArea);
+        add(reloadArea);
     }
 
     private void leaveMode() {
@@ -145,6 +131,28 @@ public final class RustFpsScene extends PixelScene {
         lookDeltaX = 0.0f;
         lookDeltaY = 0.0f;
         reloadPressed = false;
+    }
+
+    private final class BackArea extends PointerArea {
+        BackArea(float x, float y, float width, float height) {
+            super(x, y, width, height);
+        }
+
+        @Override
+        protected void onPointerDown(PointerEvent event) {
+            leaveMode();
+        }
+    }
+
+    private final class ReloadArea extends PointerArea {
+        ReloadArea(float x, float y, float width, float height) {
+            super(x, y, width, height);
+        }
+
+        @Override
+        protected void onPointerDown(PointerEvent event) {
+            reloadPressed = true;
+        }
     }
 
     private final class MoveArea extends PointerArea {
