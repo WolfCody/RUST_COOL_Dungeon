@@ -18,19 +18,19 @@ The inherited Android app still launches the Java/LibGDX application. The Rust c
 
 ## Verified production-SLOC baseline
 
-The latest successful Rust workflow is [run #48399661686](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48399661686), on `main0` commit `260977ae9fbb3dbc28f8e680bbe835e1d6ccd898`. Formatting, all workspace tests, Clippy with warnings denied, and the production source-line inventory passed.
+The latest successful Rust workflow is [run #48400783365](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48400783365), on `main0` commit `46cf5b89f3b3554eb4a5de90aa1410bb96f5cd4b`. Formatting, all workspace tests, Clippy with warnings denied, and the production source-line inventory passed.
 
 | Measure | Verified value |
 |---|---:|
-| Rust production SLOC | 7,771 |
+| Rust production SLOC | 7,813 |
 | Non-Rust production SLOC | 165,437 |
-| Total eligible production SLOC | 173,208 |
-| Rust share | **4.49%** |
+| Total eligible production SLOC | 173,250 |
+| Rust share | **4.51%** |
 | Interim milestone | **75.00%** |
 | Long-term target | **100.00%** |
-| Gap to interim milestone | **70.51 percentage points** |
+| Gap to interim milestone | **70.49 percentage points** |
 
-The workflow ran **307 Rust tests**: 253 in dungeon-core, 17 in dungeon-fps, 23 in dungeon-pathfinding, and 14 in dungeon-render (including the new DDA raycaster tests). All passed. The same workflow also completed `cargo fmt`, Clippy with `-D warnings`, and the SLOC inventory successfully.
+The workflow ran **309 Rust tests**: 255 in dungeon-core, 17 in dungeon-fps, 23 in dungeon-pathfinding, and 14 in dungeon-render (including the DDA raycaster tests and freezing-effect coverage). All passed. The same workflow also completed `cargo fmt`, Clippy with `-D warnings`, and the SLOC inventory successfully.
 
 The inventory is the measured baseline for the validated FPS foundation, not evidence that the Rust runtime has replaced Java. The SLOC migration scanner intentionally counts `rust/` but excludes `standalone/`, which is a separate clean-room package rather than a port of the inherited runtime. File counts are descriptive only; they are **not** a migration percentage.
 
