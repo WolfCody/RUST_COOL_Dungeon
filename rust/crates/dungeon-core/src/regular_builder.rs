@@ -379,6 +379,87 @@ pub fn create_regular_branches<R: RegularBuilderRandom>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::VecDeque;
+
+    struct ScriptedRandom {
+        branch_indices: VecDeque<usize>,
+        chance_indices: VecDeque<i32>,
+        integer_results: VecDeque<i32>,
+        dimensions: VecDeque<(i32, i32)>,
+        connection_room: Option<(Room, RegularRoomDescriptor)>,
+        branch_index_lengths: Vec<usize>,
+        chance_inputs: Vec<Vec<f32>>,
+        branch_angle_sources: Vec<RoomId>,
+        maze_flags: Vec<bool>,
+    }
+
+    impl ScriptedRandom {
+        fn new() -> Self {
+            Self {
+                branch_indices: VecDeque::new(),
+                chance_indices: VecDeque::new(),
+                integer_results: VecDeque::new(),
+                dimensions: VecDeque::new(),
+                connection_room: None,
+                branch_index_lengths: Vec::new(),
+                chance_inputs: Vec::new(),
+                branch_angle_sources: Vec::new(),
+                maze_flags: Vec::new(),
+            }
+        }
+    }
+
+    impl RegularBuilderRandom for ScriptedRandom {
+        fn choose_branchable_index(&mut self, length: usize) -> usize {
+            self.branch_index_lengths.push(length);
+            self.branch_indices.pop_front().unwrap_or(0)
+        }
+
+        fn choose_connection_count(&mut self, chances: &[f32]) -> i32 {
+            self.chance_inputs.push(chances.to_vec());
+            self.chance_indices.pop_front().unwrap_or(0)
+        }
+
+        fn random_int(&mut self, _upper_exclusive: i32) -> i32 {
+            self.integer_results.pop_front().unwrap_or(0)
+        }
+
+        fn create_connection_room(&mut self, maze: bool) -> (Room, RegularRoomDescriptor) {
+            self.maze_flags.push(maze);
+            self.connection_room.clone().expect("test connection room configured")
+        }
+
+        fn random_branch_angle(&mut self, from_room: RoomId) -> f32 {
+            self.branch_angle_sources.push(from_room);
+            90.0
+        }
+
+        fn choose_width_on_tie(&mut self) -> bool {
+            false
+        }
+
+        fn sample_dimensions(&mut self, _room: RoomId) -> (i32, i32) {
+            self.dimensions.pop_front().unwrap_or((5, 5))
+        }
+    }
+
+    fn placement_profile(mut room: RegularRoomDescriptor) -> RegularRoomDescriptor {
+        room.placement_limits = RoomSizeLimits::new(5, 5, 5, 5);
+        room
+    }
+
+    fn insert_graph_room(graph: &mut RoomGraph, id: RoomId, bounds: RoomBounds) {
+        assert!(graph.add_room(Room::new(id, bounds)));
+    }
+
+    fn connection_template(id: RoomId, is_exit: bool) -> (Room, RegularRoomDescriptor) {
+        let mut room = Room::new(id, RoomBounds::default());
+        room.is_exit = is_exit;
+        let mut profile = descriptor(id, false, 4, false, 1, 1);
+        profile.is_connection_room = true;
+        (room, placement_profile(profile))
+    }
+
     use crate::room_layout::{Room, RoomBounds};
 
     fn insert_room(graph: &mut RoomGraph, id: RoomId, entrance: bool, exit: bool) {
@@ -409,6 +490,137 @@ mod tests {
         }
     }
 
+    #[test]
+    fn create_branches_places_connection_room_then_target_and_adds_branch_candidates() {
+        let mut graph = RoomGraph::new();
+        insert_graph_room(&mut graph, 1, RoomBounds::new(0, 0, 4, 4));
+        insert_graph_room(&mut graph, 2, RoomBounds::default());
+        let root = placement_profile(descriptor(1, false, 4, false, 1, 1));
+        let target = placement_profile(descriptor(2, false, 1, false, 1, 1));
+        let mut descriptors = vec![root, target];
+        let mut rooms = vec![1, 2];
+        let mut branchable = vec![1];
+        let mut random = ScriptedRandom::new();
+        random.chance_indices.push_back(1);
+        random.integer_results.push_back(0);
+        random.connection_room = Some(connection_template(3, false));
+
+        let result = create_regular_branches(
+            &mut graph,
+            &mut rooms,
+            &mut branchable,
+            &[2],
+            &[0.0, 1.0],
+            &mut descriptors,
+            &mut random,
+        )
+        .unwrap();
+
+        assert!(result);
+        assert_eq!(rooms, vec![1, 2, 3]);
+        assert_eq!(branchable, vec![1, 3]);
+        assert!(graph.room(1).unwrap().is_connected_to(3));
+        assert!(graph.room(3).unwrap().is_connected_to(2));
+        assert_eq!(graph.room(3).unwrap().bounds, RoomBounds::new(4, 0, 8, 4));
+        assert_eq!(graph.room(2).unwrap().bounds, RoomBounds::new(8, 0, 12, 4));
+        assert_eq!(random.branch_angle_sources, vec![1, 3]);
+        assert_eq!(random.maze_flags, vec![false]);
+    }
+
+    #[test]
+    fn secret_room_retries_branchable_selection_until_it_avoids_connection_rooms() {
+        let mut graph = RoomGraph::new();
+        insert_graph_room(&mut graph, 1, RoomBounds::new(0, 0, 4, 4));
+        insert_graph_room(&mut graph, 2, RoomBounds::default());
+        insert_graph_room(&mut graph, 3, RoomBounds::new(10, 10, 14, 14));
+        let root = placement_profile(descriptor(1, false, 4, false, 1, 1));
+        let mut target = placement_profile(descriptor(2, false, 1, false, 1, 1));
+        target.is_secret = true;
+        let mut connector = placement_profile(descriptor(3, false, 4, false, 1, 1));
+        connector.is_connection_room = true;
+        let mut descriptors = vec![root, target, connector];
+        let mut rooms = vec![1, 2, 3];
+        let mut branchable = vec![3, 1];
+        let mut random = ScriptedRandom::new();
+        random.branch_indices.extend([0, 1]);
+        random.chance_indices.push_back(0);
+
+        let result = create_regular_branches(
+            &mut graph,
+            &mut rooms,
+            &mut branchable,
+            &[2],
+            &[1.0],
+            &mut descriptors,
+            &mut random,
+        )
+        .unwrap();
+
+        assert!(result);
+        assert_eq!(random.branch_index_lengths, vec![2, 2]);
+        assert_eq!(random.branch_angle_sources, vec![1]);
+        assert!(graph.room(1).unwrap().is_connected_to(2));
+        assert!(graph.room(3).unwrap().connected_rooms().next().is_none());
+    }
+
+    #[test]
+    fn failed_connection_branches_are_rolled_back_after_legacy_retry_limit() {
+        let mut graph = RoomGraph::new();
+        let mut entrance = Room::new(1, RoomBounds::new(0, 0, 4, 4));
+        entrance.is_entrance = true;
+        assert!(graph.add_room(entrance));
+        insert_graph_room(&mut graph, 2, RoomBounds::default());
+        let root = placement_profile(descriptor(1, false, 4, false, 1, 1));
+        let target = placement_profile(descriptor(2, false, 1, false, 1, 1));
+        let mut descriptors = vec![root, target];
+        let mut rooms = vec![1, 2];
+        let mut branchable = vec![1];
+        let mut random = ScriptedRandom::new();
+        random.chance_indices.extend(std::iter::repeat_n(1, 101));
+        random.connection_room = Some(connection_template(3, true));
+
+        let result = create_regular_branches(
+            &mut graph,
+            &mut rooms,
+            &mut branchable,
+            &[2],
+            &[0.0, 200.0],
+            &mut descriptors,
+            &mut random,
+        )
+        .unwrap();
+
+        assert!(!result);
+        assert_eq!(random.branch_index_lengths.len(), 101);
+        assert_eq!(rooms, vec![1, 2]);
+        assert!(graph.room(3).is_none());
+        assert!(graph.room(1).unwrap().neighbours().is_empty());
+        assert!(!descriptors.iter().any(|room| room.id == 3));
+    }
+
+    #[test]
+    fn empty_branchable_list_returns_an_error_instead_of_spinning() {
+        let mut graph = RoomGraph::new();
+        insert_graph_room(&mut graph, 1, RoomBounds::default());
+        let mut descriptors = vec![placement_profile(descriptor(1, false, 1, false, 1, 1))];
+        let mut rooms = vec![1];
+        let mut branchable = Vec::new();
+        let mut random = ScriptedRandom::new();
+
+        assert_eq!(
+            create_regular_branches(
+                &mut graph,
+                &mut rooms,
+                &mut branchable,
+                &[1],
+                &[1.0],
+                &mut descriptors,
+                &mut random,
+            ),
+            Err(RegularBuilderError::BranchableEmpty)
+        );
+        assert!(random.branch_index_lengths.is_empty());
+    }
     #[test]
     fn setup_resets_bounds_and_classifies_rooms_in_legacy_priority_order() {
         let mut graph = RoomGraph::new();
