@@ -322,9 +322,7 @@ fn build_escape_distance_map(
             );
         }
 
-        let next_distance = distance
-            .checked_add(1)
-            .ok_or(PathError::DistanceOverflow)?;
+        let next_distance = distance.checked_add(1).ok_or(PathError::DistanceOverflow)?;
 
         for (dx, dy) in BFS_DIRECTIONS {
             let Some(next) = shape.neighbour(step, dx, dy) else {
@@ -437,9 +435,7 @@ pub fn get_step_back(
                 continue;
             };
 
-            if next == cur_index
-                || (passable[next] && distances_to_goal[next] > next_distance)
-            {
+            if next == cur_index || (passable[next] && distances_to_goal[next] > next_distance) {
                 distances_to_goal[next] = next_distance;
                 queue.push_back(next);
             }
@@ -641,5 +637,4 @@ mod tests {
         assert_eq!(error, PathError::CoordinateOutOfBounds { x: -1, y: 0 });
         assert_eq!(passable, before);
     }
-
 }
