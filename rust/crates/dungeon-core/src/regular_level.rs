@@ -154,21 +154,47 @@ mod tests {
     fn room_counts_apply_large_and_secret_adjustments_independently() {
         assert_eq!(
             regular_room_counts(5, 2, 3, true, true),
-            RegularRoomCounts { standard: 8, special: 3, secret: 4 }
+            RegularRoomCounts {
+                standard: 8,
+                special: 3,
+                secret: 4,
+            }
         );
         assert_eq!(
             regular_room_counts(5, 2, 3, false, false),
-            RegularRoomCounts { standard: 5, special: 2, secret: 3 }
+            RegularRoomCounts {
+                standard: 5,
+                special: 2,
+                secret: 3,
+            }
         );
     }
 
     #[test]
     fn mob_limit_keeps_first_floor_rng_boundary() {
         let mut draws = 0;
-        assert_eq!(regular_mob_limit(1, false, true, || { draws += 1; 2 }), 0);
-        assert_eq!(regular_mob_limit(1, true, false, || { draws += 1; 2 }), 10);
+        assert_eq!(
+            regular_mob_limit(1, false, true, || {
+                draws += 1;
+                2
+            }),
+            0
+        );
+        assert_eq!(
+            regular_mob_limit(1, true, false, || {
+                draws += 1;
+                2
+            }),
+            10
+        );
         assert_eq!(draws, 0);
-        assert_eq!(regular_mob_limit(7, false, false, || { draws += 1; 2 }), 7);
+        assert_eq!(
+            regular_mob_limit(7, false, false, || {
+                draws += 1;
+                2
+            }),
+            7
+        );
         assert_eq!(draws, 1);
     }
 
@@ -189,32 +215,81 @@ mod tests {
 
     #[test]
     fn mob_spawn_predicate_rejects_every_forbidden_condition() {
-        let valid = MobSpawnCandidate { passable: true, room_accepts_character: true, ..Default::default() };
+        let valid = MobSpawnCandidate {
+            passable: true,
+            room_accepts_character: true,
+            ..Default::default()
+        };
         assert!(mob_spawn_cell_allowed(valid));
         let rejected = [
-            MobSpawnCandidate { occupied: true, ..valid },
-            MobSpawnCandidate { in_entrance_fov: true, ..valid },
-            MobSpawnCandidate { reachable_from_entrance: true, ..valid },
-            MobSpawnCandidate { passable: false, ..valid },
-            MobSpawnCandidate { solid: true, ..valid },
-            MobSpawnCandidate { room_accepts_character: false, ..valid },
-            MobSpawnCandidate { at_exit: true, ..valid },
-            MobSpawnCandidate { has_trap: true, ..valid },
-            MobSpawnCandidate { has_plant: true, ..valid },
-            MobSpawnCandidate { large_actor: true, open_space: false, ..valid },
+            MobSpawnCandidate {
+                occupied: true,
+                ..valid
+            },
+            MobSpawnCandidate {
+                in_entrance_fov: true,
+                ..valid
+            },
+            MobSpawnCandidate {
+                reachable_from_entrance: true,
+                ..valid
+            },
+            MobSpawnCandidate {
+                passable: false,
+                ..valid
+            },
+            MobSpawnCandidate {
+                solid: true,
+                ..valid
+            },
+            MobSpawnCandidate {
+                room_accepts_character: false,
+                ..valid
+            },
+            MobSpawnCandidate {
+                at_exit: true,
+                ..valid
+            },
+            MobSpawnCandidate {
+                has_trap: true,
+                ..valid
+            },
+            MobSpawnCandidate {
+                has_plant: true,
+                ..valid
+            },
+            MobSpawnCandidate {
+                large_actor: true,
+                open_space: false,
+                ..valid
+            },
         ];
-        assert!(rejected.into_iter().all(|candidate| !mob_spawn_cell_allowed(candidate)));
+        assert!(rejected
+            .into_iter()
+            .all(|candidate| !mob_spawn_cell_allowed(candidate)));
         assert!(mob_spawn_cell_allowed(MobSpawnCandidate {
-            large_actor: true, open_space: true, ..valid
+            large_actor: true,
+            open_space: true,
+            ..valid
         }));
     }
 
     #[test]
     fn respawn_and_destination_predicates_remain_distinct() {
-        let valid = RespawnCandidate { passable: true, room_accepts_character: true, ..Default::default() };
+        let valid = RespawnCandidate {
+            passable: true,
+            room_accepts_character: true,
+            ..Default::default()
+        };
         assert!(respawn_cell_allowed(valid));
-        assert!(!respawn_cell_allowed(RespawnCandidate { in_hero_fov: true, ..valid }));
-        assert!(!respawn_cell_allowed(RespawnCandidate { occupied: true, ..valid }));
+        assert!(!respawn_cell_allowed(RespawnCandidate {
+            in_hero_fov: true,
+            ..valid
+        }));
+        assert!(!respawn_cell_allowed(RespawnCandidate {
+            occupied: true,
+            ..valid
+        }));
         assert!(destination_cell_allowed(true, true, true));
         assert!(!destination_cell_allowed(true, true, false));
         assert!(destination_cell_allowed(true, false, false));
