@@ -26,7 +26,6 @@ allprojects {
 
         gdxVersion = '1.14.2'
         gdxControllersVersion = '2.2.4'
-        robovmVersion = '2.3.26'
     }
     version = appVersionName
 
