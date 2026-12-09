@@ -3,6 +3,7 @@
 //! This crate is platform-independent. It does not depend on Android, Gradle,
 //! LibGDX, or JNI, so its algorithms can be tested on a host machine.
 
+pub mod actor_scheduler;
 pub mod ballistics;
 pub mod buffs;
 pub mod bool_array;
