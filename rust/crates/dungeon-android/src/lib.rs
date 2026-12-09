@@ -13,6 +13,13 @@ use jni::objects::{JClass, JString};
 use jni::sys::{jboolean, jfloat, jint, jlong, jstring};
 use jni::JNIEnv;
 
+fn pack_optional_damage(damage: Option<i32>) -> jlong {
+    match damage {
+        Some(damage) => ((1_u64 << 32) | u64::from(damage as u32)) as jlong,
+        None => 0,
+    }
+}
+
 fn pack_freezing_effects(outcome: FreezingCharacterOutcome) -> jlong {
     let frost_bits = outcome.frost_duration.unwrap_or(0.0).to_bits();
     let chill_bits = outcome.chill_duration.unwrap_or(0.0).to_bits();
@@ -194,6 +201,32 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_Dunge
     make_java_string(&mut env, &formatted)
 }
 
+/// Resolve ToxicGas damage and its active-cell/immunity gate in Rust.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_blobs_ToxicGas_nativeDamageAtCell(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    volume: jint,
+    immune: jboolean,
+    scaling_depth: jint,
+) -> jlong {
+    let damage = blob_effects::toxic_gas_damage_at_cell(volume, immune != 0, scaling_depth);
+    pack_optional_damage(damage)
+}
+
+/// Resolve the ParalyticGas duration and its active-cell/immunity gate in Rust.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_blobs_ParalyticGas_nativeDurationAtCell(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    volume: jint,
+    immune: jboolean,
+) -> jfloat {
+    blob_effects::paralytic_gas_duration_at_cell(volume, immune != 0).unwrap_or(0.0)
+}
+
 /// Return the StenchGas side effects selected by the Rust gameplay rules.
 #[allow(unsafe_code)]
 #[no_mangle]
@@ -215,4 +248,22 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_blob
     });
 
     i32::from(outcome.effect_flags())
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn optional_damage_packing_preserves_signed_damage_and_presence() {
+        let packed = pack_optional_damage(Some(i32::MIN)) as u64;
+        assert_eq!(packed >> 32, 1);
+        assert_eq!(packed as u32, i32::MIN as u32);
+    }
+
+    #[test]
+    fn absent_damage_packing_uses_zero_presence_flag() {
+        assert_eq!(pack_optional_damage(None), 0);
+    }
 }
