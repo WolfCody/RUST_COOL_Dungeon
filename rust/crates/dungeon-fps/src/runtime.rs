@@ -7,17 +7,13 @@
 //! dependency, making it suitable for a coarse-grained platform bridge.
 
 use crate::combat::{advance_combat, CombatError, CombatProfile, ShotImpact};
-use crate::controller::{
-    ControlInput, ControllerError, GridCollision, PlayerController, Vec2,
-};
+use crate::controller::{ControlInput, ControllerError, GridCollision, PlayerController, Vec2};
 use crate::enemy::{
     EnemyAttackEvent, EnemyBrain, EnemyError, EnemyFrame, EnemyPerception, NoiseStimulus,
 };
 use crate::hitscan::CylinderHitbox;
 use crate::ray::AimRay;
-use crate::target_damage::{
-    FpsDamageEvent, FpsTargetState, TargetDamageError,
-};
+use crate::target_damage::{FpsDamageEvent, FpsTargetState, TargetDamageError};
 use crate::weapon::{WeaponError, WeaponFrame, WeaponInput, WeaponState};
 use dungeon_core::character_damage::{DamageModifiers, DamageResolution};
 
@@ -108,11 +104,7 @@ impl FpsEnemyUnit {
         let position = self.brain.position();
         CylinderHitbox {
             target_id: self.id(),
-            center: crate::ray::Vec3::new(
-                position.x,
-                position.y,
-                self.hitbox_center_height,
-            ),
+            center: crate::ray::Vec3::new(position.x, position.y, self.hitbox_center_height),
             radius: self.hitbox_radius,
             half_height: self.hitbox_half_height,
         }
@@ -209,7 +201,9 @@ impl FpsRuntime {
         let player_id = player_health.target_id();
         for (index, enemy) in enemies.iter().enumerate() {
             if enemy.id() == player_id
-                || enemies[..index].iter().any(|previous| previous.id() == enemy.id())
+                || enemies[..index]
+                    .iter()
+                    .any(|previous| previous.id() == enemy.id())
             {
                 return Err(FpsRuntimeError::DuplicateEntityId {
                     entity_id: enemy.id(),
@@ -272,10 +266,7 @@ impl FpsRuntime {
         self.player
             .update(input.delta_seconds, input.controls, collision)
             .map_err(FpsRuntimeError::Controller)?;
-        let aim_ray = self
-            .player
-            .aim_ray()
-            .map_err(FpsRuntimeError::Controller)?;
+        let aim_ray = self.player.aim_ray().map_err(FpsRuntimeError::Controller)?;
 
         let hitboxes: Vec<_> = self.enemies.iter().map(FpsEnemyUnit::hitbox).collect();
         let combat = advance_combat(
@@ -401,7 +392,10 @@ impl core::fmt::Display for FpsRuntimeError {
             Self::InvalidHitbox { target_id } => {
                 write!(f, "enemy {target_id} has an invalid FPS hitbox")
             }
-            Self::EnemyHealthIdMismatch { enemy_id, health_id } => write!(
+            Self::EnemyHealthIdMismatch {
+                enemy_id,
+                health_id,
+            } => write!(
                 f,
                 "enemy brain ID {enemy_id} does not match health target ID {health_id}"
             ),
@@ -441,14 +435,9 @@ mod tests {
     };
 
     fn runtime(enemy_position: Vec2) -> FpsRuntime {
-        let player = PlayerController::new(
-            Vec2::new(10.0, 10.0),
-            0.0,
-            ControllerConfig::default(),
-        )
-        .unwrap();
-        let player_health =
-            FpsTargetState::new(1, CharacterVitals::new(100, 100));
+        let player =
+            PlayerController::new(Vec2::new(10.0, 10.0), 0.0, ControllerConfig::default()).unwrap();
+        let player_health = FpsTargetState::new(1, CharacterVitals::new(100, 100));
         let weapon = WeaponState::new(AK47_GAMEPLAY_PROFILE, 3, 30).unwrap();
         let brain = EnemyBrain::new(7, enemy_position, EnemyConfig::default()).unwrap();
         let health = FpsTargetState::new(7, CharacterVitals::new(40, 40));
