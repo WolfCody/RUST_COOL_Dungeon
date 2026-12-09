@@ -339,10 +339,7 @@ mod tests {
         let mut game = open_game();
         let enemy_position = GridPos::new(3, 2);
 
-        assert_eq!(
-            game.spawn_enemy(7, enemy_position, 5, 2),
-            Ok(())
-        );
+        assert_eq!(game.spawn_enemy(7, enemy_position, 5, 2), Ok(()));
         assert_eq!(
             game.spawn_enemy(7, GridPos::new(4, 2), 5, 2),
             Err(SpawnEnemyError::DuplicateId)
@@ -404,10 +401,7 @@ mod tests {
         let distant = GridPos::new(4, 2);
 
         assert_eq!(game.attack(distant, 2), AttackResult::OutOfRange);
-        assert_eq!(
-            game.attack(GridPos::new(3, 2), 2),
-            AttackResult::NoTarget
-        );
+        assert_eq!(game.attack(GridPos::new(3, 2), 2), AttackResult::NoTarget);
         assert_eq!(
             game.attack(GridPos::new(3, 2), 0),
             AttackResult::InvalidDamage
@@ -426,10 +420,7 @@ mod tests {
 
         assert!(matches!(
             game.attack(enemy_position, 2),
-            AttackResult::Hit {
-                defeated: true,
-                ..
-            }
+            AttackResult::Hit { defeated: true, .. }
         ));
         assert!(matches!(
             game.move_player(1, 0),
