@@ -9,11 +9,14 @@ use dungeon_core::{
         self, FireCellInput, FireCellOutcome, FreezingCellOutcome, FreezingCharacterInput,
         FreezingCharacterOutcome,
     },
+    blobs::{evolve_blob_buffers, BlobTick},
     dungeon_seed,
+    geometry::RectI,
+    grid::Grid,
     stench_gas::{stench_gas_cell_effect, StenchGasCellInput},
 };
-use jni::objects::{JClass, JString};
-use jni::sys::{jboolean, jfloat, jint, jlong, jstring};
+use jni::objects::{JBooleanArray, JClass, JIntArray, JString};
+use jni::sys::{jboolean, jfloat, jint, jintArray, jlong, jstring};
 use jni::JNIEnv;
 
 fn pack_fire_cell_outcome(outcome: FireCellOutcome) -> jlong {
@@ -341,6 +344,137 @@ mod gas_effect_jni_tests {
     #[test]
     fn absent_damage_packing_uses_a_zero_presence_flag() {
         assert_eq!(pack_optional_damage(None), 0);
+    }
+}
+
+fn blob_tick_metadata(tick: BlobTick) -> [jint; 5] {
+    [
+        tick.volume,
+        tick.area.left,
+        tick.area.top,
+        tick.area.right,
+        tick.area.bottom,
+    ]
+}
+
+/// Evolve a complete Blob field in Rust using caller-owned Java buffers.
+///
+/// The JNI boundary copies each map at most once per field tick, runs the
+/// full grid evolution in Rust, writes the next map back, and returns
+/// [volume, left, top, right, bottom] as a compact five-int metadata array.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_blobs_Blob_nativeEvolveField<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    width: jint,
+    height: jint,
+    current: JIntArray<'local>,
+    next: JIntArray<'local>,
+    blocking: JBooleanArray<'local>,
+    left: jint,
+    top: jint,
+    right: jint,
+    bottom: jint,
+) -> jintArray {
+    if width <= 0 || height <= 0 {
+        throw_illegal_argument(&mut env, "Blob grid dimensions must be positive");
+        return std::ptr::null_mut();
+    }
+
+    let grid = match Grid::new(width as usize, height as usize) {
+        Ok(grid) => grid,
+        Err(error) => {
+            throw_illegal_argument(&mut env, error.to_string());
+            return std::ptr::null_mut();
+        }
+    };
+    let expected_len = grid.area();
+
+    let current_len = match env.get_array_length(&current) {
+        Ok(length) => length as usize,
+        Err(_) => return std::ptr::null_mut(),
+    };
+    let next_len = match env.get_array_length(&next) {
+        Ok(length) => length as usize,
+        Err(_) => return std::ptr::null_mut(),
+    };
+    let blocking_len = match env.get_array_length(&blocking) {
+        Ok(length) => length as usize,
+        Err(_) => return std::ptr::null_mut(),
+    };
+    if current_len != expected_len || next_len != expected_len || blocking_len != expected_len {
+        throw_illegal_argument(
+            &mut env,
+            "Blob current, next, and blocking arrays must match width * height",
+        );
+        return std::ptr::null_mut();
+    }
+
+    let mut current_values = vec![0_i32; expected_len];
+    let mut next_values = vec![0_i32; expected_len];
+    let mut blocking_values = vec![0_u8; expected_len];
+
+    if env
+        .get_int_array_region(&current, 0, &mut current_values)
+        .is_err()
+        || env
+            .get_int_array_region(&next, 0, &mut next_values)
+            .is_err()
+        || env
+            .get_boolean_array_region(&blocking, 0, &mut blocking_values)
+            .is_err()
+    {
+        return std::ptr::null_mut();
+    }
+
+    let blocking_mask: Vec<bool> = blocking_values.iter().map(|value| *value != 0).collect();
+    let tick = match evolve_blob_buffers(
+        grid,
+        &current_values,
+        &mut next_values,
+        &blocking_mask,
+        RectI::new(left, top, right, bottom),
+    ) {
+        Ok(tick) => tick,
+        Err(error) => {
+            throw_illegal_argument(&mut env, error.to_string());
+            return std::ptr::null_mut();
+        }
+    };
+
+    let metadata = blob_tick_metadata(tick);
+    let metadata_array = match env.new_int_array(metadata.len() as jint) {
+        Ok(array) => array,
+        Err(_) => return std::ptr::null_mut(),
+    };
+    if env
+        .set_int_array_region(&metadata_array, 0, &metadata)
+        .is_err()
+        || env
+            .set_int_array_region(&next, 0, &next_values)
+            .is_err()
+    {
+        return std::ptr::null_mut();
+    }
+
+    metadata_array.into_raw()
+}
+
+#[cfg(test)]
+mod blob_field_jni_tests {
+    use super::blob_tick_metadata;
+    use dungeon_core::blobs::BlobTick;
+    use dungeon_core::geometry::RectI;
+
+    #[test]
+    fn metadata_keeps_volume_and_half_open_active_area_order() {
+        let metadata = blob_tick_metadata(BlobTick {
+            volume: 91,
+            area: RectI::new(2, 3, 11, 17),
+            cleared: false,
+        });
+        assert_eq!(metadata, [91, 2, 3, 11, 17]);
     }
 }
 
