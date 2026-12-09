@@ -210,6 +210,17 @@ public class Hero extends Char {
 			boolean flailSpinActive, boolean crossbowChargedShotActive,
 			boolean momentumFreeRunning, int projectileMomentumPoints, boolean swordDanceActive);
 
+	private static native int nativeDamageRoll(
+			boolean unarmed, int baseDamage, int ringForceBonus, int augmentCode,
+			boolean hasPhysicalEmpowerment, int physicalEmpowerBonus, int weaponRechargingPoints);
+
+	private static int rustWeaponAugmentCode(Weapon.Augment augment) {
+		if (augment == null) return -1;
+		if (augment == Weapon.Augment.SPEED) return 0;
+		if (augment == Weapon.Augment.DAMAGE) return 1;
+		return 2; // Weapon.Augment.NONE
+	}
+
 
 	{
 		actPriority = HERO_PRIO;
@@ -666,26 +677,38 @@ public class Hero extends Char {
 	@Override
 	public int damageRoll() {
 		KindOfWeapon wep = belongings.attackingWeapon();
-		int dmg;
+		boolean unarmed = RingOfForce.fightingUnarmed(this);
 
-		if (!RingOfForce.fightingUnarmed(this)) {
-			dmg = wep.damageRoll( this );
-
-			int forceDmg = RingOfForce.armedDamageBonus(this, wep);
-			if (wep instanceof MeleeWeapon && ((MeleeWeapon) wep).augment != null){
-				forceDmg = ((MeleeWeapon) wep).augment.damageFactor(forceDmg);
+		int baseDamage;
+		int ringForceBonus = 0;
+		int augmentCode = -1;
+		if (!unarmed) {
+			baseDamage = wep.damageRoll(this);
+			ringForceBonus = RingOfForce.armedDamageBonus(this, wep);
+			if (wep instanceof MeleeWeapon && ((MeleeWeapon) wep).augment != null) {
+				augmentCode = rustWeaponAugmentCode(((MeleeWeapon) wep).augment);
 			}
-			dmg += forceDmg;
 		} else {
-			dmg = RingOfForce.damageRoll(this);
-			if (RingOfForce.unarmedGetsWeaponAugment(this)){
-				dmg = ((Weapon)belongings.attackingWeapon()).augment.damageFactor(dmg);
+			baseDamage = RingOfForce.damageRoll(this);
+			if (RingOfForce.unarmedGetsWeaponAugment(this)) {
+				augmentCode = rustWeaponAugmentCode(((Weapon) belongings.attackingWeapon()).augment);
 			}
 		}
 
 		PhysicalEmpower emp = buff(PhysicalEmpower.class);
-		if (emp != null){
-			dmg += emp.dmgBoost;
+		int physicalEmpowerBonus = emp == null ? 0 : emp.dmgBoost;
+		int weaponRechargingPoints = -1;
+		if (heroClass != HeroClass.DUELIST
+				&& hasTalent(Talent.WEAPON_RECHARGING)
+				&& (buff(Recharging.class) != null || buff(ArtifactRecharge.class) != null)) {
+			weaponRechargingPoints = pointsInTalent(Talent.WEAPON_RECHARGING);
+		}
+
+		int damage = nativeDamageRoll(
+				unarmed, baseDamage, ringForceBonus, augmentCode,
+				emp != null, physicalEmpowerBonus, weaponRechargingPoints);
+
+		if (emp != null) {
 			emp.left--;
 			if (emp.left <= 0) {
 				emp.detach();
@@ -693,14 +716,7 @@ public class Hero extends Char {
 			Sample.INSTANCE.play(Assets.Sounds.HIT_STRONG, 0.75f, 1.2f);
 		}
 
-		if (heroClass != HeroClass.DUELIST
-				&& hasTalent(Talent.WEAPON_RECHARGING)
-				&& (buff(Recharging.class) != null || buff(ArtifactRecharge.class) != null)){
-			dmg = Math.round(dmg * (1.025f + .025f*pointsInTalent(Talent.WEAPON_RECHARGING)));
-		}
-
-		if (dmg < 0) dmg = 0;
-		return dmg;
+		return damage;
 	}
 
 	//damage rolls that come from the hero can have their RNG influenced by clover
