@@ -14,6 +14,7 @@ pub mod firearms;
 pub mod geometry;
 pub mod grid;
 pub mod hit_resolution;
+pub mod hero_combat;
 pub mod inventory;
 pub mod math;
 pub mod mob_ai;
