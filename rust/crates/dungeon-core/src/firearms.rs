@@ -262,7 +262,10 @@ impl core::fmt::Display for FirearmError {
             Self::Cooldown { available_at } => {
                 write!(f, "weapon can fire again at tick {available_at}")
             }
-            Self::TimeWentBackwards { previous, requested } => write!(
+            Self::TimeWentBackwards {
+                previous,
+                requested,
+            } => write!(
                 f,
                 "simulation tick moved backwards from {previous} to {requested}"
             ),
