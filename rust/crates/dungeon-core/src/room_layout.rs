@@ -659,7 +659,6 @@ mod tests {
         );
     }
 
-
     #[test]
     fn remove_room_clears_reciprocal_links_and_allows_id_reuse() {
         let mut graph = RoomGraph::new();
