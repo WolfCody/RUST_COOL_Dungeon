@@ -164,7 +164,7 @@ pub struct FpsEnemyFrame {
 }
 
 /// Errors that reject a frame before partially updating live simulation state.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum FpsRuntimeError {
     InvalidHitbox { target_id: u64 },
     EnemyHealthIdMismatch { enemy_id: u64, health_id: u64 },
