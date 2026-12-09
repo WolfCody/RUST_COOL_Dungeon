@@ -10,6 +10,25 @@ use dungeon_core::character_damage::{
 };
 
 use crate::combat::ShotImpact;
+use crate::enemy::EnemyAttackEvent;
+
+/// A target-addressed damage event emitted by any real-time gameplay source.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FpsDamageEvent {
+    pub source_id: u64,
+    pub target_id: u64,
+    pub damage: u16,
+}
+
+impl From<EnemyAttackEvent> for FpsDamageEvent {
+    fn from(event: EnemyAttackEvent) -> Self {
+        Self {
+            source_id: event.enemy_id,
+            target_id: event.target_id,
+            damage: event.damage,
+        }
+    }
+}
 
 /// Mutable health and defensive state for one FPS target.
 #[derive(Clone, Debug, PartialEq)]
@@ -68,7 +87,25 @@ impl FpsTargetState {
         impact: ShotImpact,
         modifiers: DamageModifiers<'_>,
     ) -> Result<DamageResolution, TargetDamageError> {
-        let event_target = impact.hit.target_id;
+        self.apply_target_damage(impact.hit.target_id, impact.damage, modifiers)
+    }
+
+    /// Apply a melee, projectile or other target-addressed event through the
+    /// same ordered shield, immunity, resistance and health rules as a shot.
+    pub fn apply_damage_event(
+        &mut self,
+        event: FpsDamageEvent,
+        modifiers: DamageModifiers<'_>,
+    ) -> Result<DamageResolution, TargetDamageError> {
+        self.apply_target_damage(event.target_id, event.damage, modifiers)
+    }
+
+    fn apply_target_damage(
+        &mut self,
+        event_target: u64,
+        damage: u16,
+        modifiers: DamageModifiers<'_>,
+    ) -> Result<DamageResolution, TargetDamageError> {
         if event_target != self.target_id {
             return Err(TargetDamageError::WrongTarget {
                 expected: self.target_id,
@@ -79,7 +116,7 @@ impl FpsTargetState {
         Ok(apply_character_damage(
             &mut self.vitals,
             &mut self.shields,
-            i32::from(impact.damage),
+            i32::from(damage),
             self.invulnerable,
             false,
             modifiers,
@@ -126,6 +163,48 @@ mod tests {
             },
             damage,
         }
+    }
+
+    #[test]
+    fn enemy_attack_event_uses_the_same_health_and_shield_pipeline() {
+        let mut player = target(40);
+        player.add_shield(ShieldBuff::new(4, 0, true));
+        let event = FpsDamageEvent::from(EnemyAttackEvent {
+            enemy_id: 42,
+            target_id: 7,
+            damage: 12,
+        });
+
+        assert_eq!(event.source_id, 42);
+        let result = player
+            .apply_damage_event(event, DamageModifiers::neutral())
+            .unwrap();
+
+        assert_eq!(result.damage_absorbed, 4);
+        assert_eq!(result.damage_after_shields, 8);
+        assert_eq!(player.vitals().hp(), 32);
+        assert_eq!(player.shields()[0].shielding(), 0);
+    }
+
+    #[test]
+    fn generic_damage_event_rejects_wrong_target_without_mutation() {
+        let mut player = target(40);
+        player.add_shield(ShieldBuff::new(10, 0, true));
+        let before = player.clone();
+        let event = FpsDamageEvent {
+            source_id: 42,
+            target_id: 8,
+            damage: 12,
+        };
+
+        assert_eq!(
+            player.apply_damage_event(event, DamageModifiers::neutral()),
+            Err(TargetDamageError::WrongTarget {
+                expected: 7,
+                actual: 8,
+            })
+        );
+        assert_eq!(player, before);
     }
 
     #[test]
