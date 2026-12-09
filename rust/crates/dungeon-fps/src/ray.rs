@@ -53,12 +53,8 @@ impl AimRay {
             return Err(RayError::NonFiniteInput);
         }
         let horizontal = pitch.cos();
-        let direction = Vec3::new(
-            yaw.sin() * horizontal,
-            yaw.cos() * horizontal,
-            pitch.sin(),
-        )
-        .normalized()?;
+        let direction =
+            Vec3::new(yaw.sin() * horizontal, yaw.cos() * horizontal, pitch.sin()).normalized()?;
         Ok(Self { origin, direction })
     }
 }
