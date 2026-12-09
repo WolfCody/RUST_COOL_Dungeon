@@ -151,10 +151,7 @@ pub struct MoveTransition {
 }
 
 /// Validate all map snapshots against the logical grid.
-pub fn validate_movement_map(
-    grid: GridSize,
-    map: MovementMap<'_>,
-) -> Result<(), MovementError> {
+pub fn validate_movement_map(grid: GridSize, map: MovementMap<'_>) -> Result<(), MovementError> {
     let expected = grid.area();
     if map.passable.len() != expected {
         return Err(MovementError::PassabilityLengthMismatch {
@@ -220,10 +217,7 @@ pub fn can_interact(
         return Ok(true);
     }
 
-    if other.is_hero
-        && actor.alignment == CharacterAlignment::Ally
-        && !actor.is_immovable
-    {
+    if other.is_hero && actor.alignment == CharacterAlignment::Ally && !actor.is_immovable {
         let range = ally_warp_talent_points.max(0).saturating_mul(2) as usize;
         return Ok(chebyshev_distance(grid, actor.position, other.position)? <= range);
     }
@@ -316,11 +310,11 @@ pub fn resolve_move(
             return Err(MovementError::InvalidVertigoDirection { direction });
         }
 
-        let neighbours = grid
-            .neighbors8(actor.position)
-            .ok_or(MovementError::PositionOutOfBounds {
-                position: actor.position,
-            })?;
+        let neighbours =
+            grid.neighbors8(actor.position)
+                .ok_or(MovementError::PositionOutOfBounds {
+                    position: actor.position,
+                })?;
         let Some(random_cell) = neighbours[direction] else {
             return Ok(MoveDecision::RejectedByVertigo);
         };
@@ -357,10 +351,7 @@ fn validate_position(grid: GridSize, position: usize) -> Result<(), MovementErro
 mod tests {
     use super::*;
 
-    fn map(
-        width: usize,
-        height: usize,
-    ) -> (GridSize, Vec<bool>, Vec<bool>, Vec<bool>, Vec<bool>) {
+    fn map(width: usize, height: usize) -> (GridSize, Vec<bool>, Vec<bool>, Vec<bool>, Vec<bool>) {
         let grid = GridSize::new(width, height).unwrap();
         (
             grid,
@@ -561,15 +552,8 @@ mod tests {
             ..CharacterMovementState::new(actor_pos)
         };
         let movement_map = MovementMap::new(&passable, &avoid, &open_space, &occupied);
-        let moved = resolve_move(
-            grid,
-            movement_map,
-            actor,
-            pos(grid, 4, 3),
-            true,
-            Some(0),
-        )
-        .unwrap();
+        let moved =
+            resolve_move(grid, movement_map, actor, pos(grid, 4, 3), true, Some(0)).unwrap();
 
         assert_eq!(
             moved,
