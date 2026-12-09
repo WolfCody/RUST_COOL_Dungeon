@@ -360,7 +360,11 @@ pub fn get_closer(context: &MobPathContext<'_>) -> Result<MobPathPlan, MobPathEr
         .map(|cells| cells.iter().copied().collect());
     let mut new_path = path.as_ref().is_none_or(|cached| {
         cached.is_empty()
-            || !adjacent(context.width, context.position, *cached.front().expect("non-empty"))
+            || !adjacent(
+                context.width,
+                context.position,
+                *cached.front().expect("non-empty"),
+            )
             || (cached.len() as f32) > long_factor * (distance as f32)
     });
     let mut reason = MobPathReason::ReusedCachedPath;
@@ -560,25 +564,67 @@ mod tests {
 
         avoid[0] = true;
         assert!(mob_cell_is_pathable(
-            0, &passable, &avoid, &open_space, &occupied, true, false, false
+            0,
+            &passable,
+            &avoid,
+            &open_space,
+            &occupied,
+            true,
+            false,
+            false
         ));
         assert!(mob_cell_is_pathable(
-            0, &passable, &avoid, &open_space, &occupied, false, true, false
+            0,
+            &passable,
+            &avoid,
+            &open_space,
+            &occupied,
+            false,
+            true,
+            false
         ));
         assert!(!mob_cell_is_pathable(
-            0, &passable, &avoid, &open_space, &occupied, false, false, false
+            0,
+            &passable,
+            &avoid,
+            &open_space,
+            &occupied,
+            false,
+            false,
+            false
         ));
         assert!(!mob_cell_is_pathable(
-            2, &passable, &avoid, &open_space, &occupied, true, false, true
+            2,
+            &passable,
+            &avoid,
+            &open_space,
+            &occupied,
+            true,
+            false,
+            true
         ));
 
         passable[1] = true;
         occupied[1] = true;
         assert!(!mob_cell_is_pathable(
-            1, &passable, &avoid, &open_space, &occupied, false, false, false
+            1,
+            &passable,
+            &avoid,
+            &open_space,
+            &occupied,
+            false,
+            false,
+            false
         ));
         assert!(!mob_cell_is_pathable(
-            4, &passable, &avoid, &open_space, &occupied, true, false, false
+            4,
+            &passable,
+            &avoid,
+            &open_space,
+            &occupied,
+            true,
+            false,
+            false
         ));
     }
 
