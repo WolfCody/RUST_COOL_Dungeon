@@ -18,19 +18,19 @@ The inherited Android app still launches the Java/LibGDX application. The Rust c
 
 ## Verified production-SLOC baseline
 
-The latest successful Rust workflow is [run #48402898521](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48402898521), on merge commit `b42c68a8995290560dc04af2e0c5fcbe5eeb05c0`. Formatting, all workspace tests, Clippy with warnings denied, and the production source-line inventory passed after the Rust DungeonSeed port.
+The latest successful Rust workflow is [run #48406951344](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48406951344), on commit `91beb184ed64f33c08575f85fa6b48da794c7927`. Formatting, all workspace tests, Clippy with warnings denied, and the production source-line inventory passed.
 
 | Measure | Verified value |
 |---|---:|
-| Rust production SLOC | 8,268 |
+| Rust production SLOC | 9,552 |
 | Non-Rust production SLOC | 165,437 |
-| Total eligible production SLOC | 173,705 |
-| Rust share | **4.76%** |
+| Total eligible production SLOC | 174,989 |
+| Rust share | **5.46%** |
 | Interim milestone | **75.00%** |
 | Long-term target | **100.00%** |
-| Gap to interim milestone | **70.24 percentage points** |
+| Gap to interim milestone | **69.54 percentage points** |
 
-The workflow ran **344 Rust tests**: 266 in dungeon-core (including the 9 DungeonSeed tests), 41 in dungeon-fps, 23 in dungeon-pathfinding, and 14 in dungeon-render (including DDA raycaster coverage). All passed. The same workflow also completed `cargo fmt`, Clippy with `-D warnings`, and the SLOC inventory successfully.
+The workflow ran **386 Rust tests**: 279 in dungeon-core, 70 in dungeon-fps, 23 in dungeon-pathfinding, and 14 in dungeon-render. All passed. The same workflow also completed `cargo fmt`, Clippy with `-D warnings`, and the SLOC inventory successfully.
 
 The inventory is the measured baseline for the validated FPS foundation, not evidence that the Rust runtime has replaced Java. The SLOC migration scanner intentionally counts `rust/` but excludes `standalone/`, which is a separate clean-room package rather than a port of the inherited runtime. File counts are descriptive only; they are **not** a migration percentage.
 
