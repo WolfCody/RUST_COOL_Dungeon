@@ -29,6 +29,7 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Vertigo;
 import com.shatteredpixel.shatteredpixeldungeon.effects.BlobEmitter;
 import com.shatteredpixel.shatteredpixeldungeon.effects.Speck;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RustGameplay;
 
 public class ConfusionGas extends Blob {
 
@@ -43,8 +44,10 @@ public class ConfusionGas extends Blob {
 			for (int j = area.top; j < area.bottom; j++){
 				cell = i + j*Dungeon.level.width();
 				if (cur[cell] > 0 && (ch = Actor.findChar( cell )) != null) {
-					if (!ch.isImmune(this.getClass())) {
-						Buff.prolong(ch, Vertigo.class, 2);
+					float vertigoDuration = RustGameplay.confusionGasVertigoDuration(
+							cur[cell], ch.isImmune(this.getClass()));
+					if (vertigoDuration > 0f) {
+						Buff.prolong(ch, Vertigo.class, vertigoDuration);
 					}
 				}
 			}
