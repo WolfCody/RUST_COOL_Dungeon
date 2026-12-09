@@ -240,26 +240,30 @@ fn transform_vertex(
     let yaw_roll = pose.camera_yaw_sway.clamp(-0.4, 0.4) * 0.08;
     let pitch_lift = pose.camera_pitch.clamp(-1.35, 1.35) * 0.12;
 
-    // OBJ axes are barrel-forward (+X), vertical (+Y) and rifle-width (+Z).
-    // The model is deliberately anchored to the lower-right first-person view.
-    let mut x = point[0] * (width * 0.125) + point[2] * (width * 0.035);
-    let mut y = point[1] * (height * 0.205) + point[2] * (height * 0.020);
-    let center_x = width * 0.715;
-    let center_y = height * 0.255;
+    // The OBJ uses +X for the barrel, +Y for height and +Z for rifle width.
+    // Keep the weapon anchored in the lower-right view while giving every
+    // vertex its own camera-space depth: near stock parts appear larger than
+    // the barrel and front sight, instead of flattening the mesh to a sprite.
+    let mut local_x = point[0] * 0.48 + point[2] * 0.66;
+    let mut local_y = point[1] * 0.58 + point[2] * 0.24;
+    let roll_x = local_x * yaw_roll - local_y * yaw_roll * 0.14;
+    let roll_y = local_y * yaw_roll + local_x * yaw_roll * 0.14;
+    local_x = roll_x;
+    local_y = roll_y;
 
-    let roll_x = x * yaw_roll - y * yaw_roll * 0.14;
-    let roll_y = y * yaw_roll + x * yaw_roll * 0.14;
-    x = roll_x;
-    y = roll_y;
-
-    let recoil_x = -recoil * width * 0.012;
-    let recoil_y = -recoil * height * 0.022;
-    let depth = -point[2];
+    let depth = (4.2 + point[0] * 0.24 + point[2] * 0.60).max(0.1);
+    let focal_length = width.min(height) * 0.95;
+    let perspective = focal_length / depth;
+    let center_x = width * 0.70;
+    let center_y = height * 0.22;
+    let recoil_x = -recoil * width * 0.014;
+    let recoil_y = -recoil * height * 0.020;
 
     (
         ScreenVertex {
-            x: center_x + x + bob_x * width + recoil_x,
-            y: center_y - y + pitch_lift * height + bob_y * height + recoil_y,
+            x: center_x + local_x * perspective + bob_x * width + recoil_x,
+            y: center_y - local_y * perspective + pitch_lift * height
+                + bob_y * height + recoil_y,
         },
         depth,
     )
