@@ -103,3 +103,96 @@ A future render item could carry world_x, world_y, elevation, layer, and a stabl
 - **Performance:** cache static geometry and keep dynamic lighting bounded.
 - **Accessibility:** preserve a flat 2D mode and avoid camera motion that can cause discomfort.
 - **Scope creep:** do not mix renderer work into the first gameplay-logic migration milestones.
+
+
+## Art direction: gritty retro-3D, not a game clone
+
+The visual target takes inspiration from broad rendering techniques associated
+with *Buckshot Roulette*, not its game design, layout, scenes, characters,
+props, audio, UI, screenshots, textures, or other protected assets. All dungeon
+rooms, models, UI and effects must be original to this project.
+
+Target visual language:
+- low-poly silhouettes and deliberately low-resolution, nearest-filtered
+  textures;
+- restrained, dirty palette: charcoal, deep maroon, olive, rust and aged cream;
+- hard localized spotlights, deep shadow regions and strong readable highlights;
+- optional ordered dithering, coarse posterization, subtle grain and restrained
+  color banding;
+- worn industrial surfaces, scratches and stains rather than clean modern PBR;
+- silhouette contrast, rim light and contact shadows instead of mandatory
+  cartoon outlines.
+
+Translate this rendering language into the roguelike's room-scale view; do not
+copy the first-person tabletop composition. The tile world must remain readable.
+Enemies, doors, loot, floor hazards, target cells and projectile traces need
+strong contrast even in dark scenes. Grain and dithering are optional post-
+processing effects and must never obscure targeting, status icons or attack
+telegraphs. Keep the original flat 2D renderer as an accessibility and
+performance fallback.
+
+## Weapon asset integration plan
+
+The initial candidate model and its rights-review checklist are recorded in
+[ASSET_ATTRIBUTION.md](ASSET_ATTRIBUTION.md). The reported Astrien authorship,
+approximately 4.8k triangle count and CC BY-NC terms are project-owner supplied
+metadata awaiting verification. Do not commit the model or baked derivatives
+until license and GPL compatibility have been reviewed.
+
+### Stage A — prepare and validate the source
+
+1. Import a legally cleared source into Blender and inspect scale, origin,
+   pivot, normals, UVs, material slots and forward/up orientation.
+2. Inspect the mesh before deciding whether receiver, barrel, stock, handguard,
+   magazine, trigger or bolt can be animated as separate parts. A static mesh
+   must not be assumed to contain a rig.
+3. Define a documented game-unit scale, muzzle socket and magazine socket.
+4. Create a low-resolution material variant using a compact palette and baked
+   ambient occlusion; retain the untouched source master.
+5. Produce an asset manifest with license evidence, pivot and sockets,
+   animation states, source hash, triangle count and output hashes.
+
+### Stage B — first runtime path: pre-rendered sprite atlases
+
+Start with this path because the inherited app uses a 2D LibGDX renderer:
+- bake 8 facing directions first; expand to 16 only if aiming tests show a
+  meaningful readability benefit;
+- render consistent states: world/inventory icon, idle, raised/aiming, firing,
+  reload start, magazine removal, magazine insertion and reload finish;
+- hold camera framing, orthographic scale, pixel density, lighting, muzzle
+  anchor and foot/bottom anchor constant across directions;
+- export atlases with machine-readable frame rectangles, pivots, durations,
+  direction, muzzle socket and magazine socket;
+- animate recoil, bolt movement, muzzle flash, shell ejection, tracer and reload
+  cues with sprites;
+- keep all hit, damage, ammunition and collision decisions in Rust.
+
+### Stage C — optional lightweight 3D presentation layer
+
+Only after the Rust game-state boundary and Android/desktop rendering path are
+stable:
+- evaluate a compact glTF/GLB loader behind a renderer adapter;
+- render the weapon as an isolated overlay using a shared camera/lighting
+  contract;
+- animate only parts that exist in the source topology, using authored curves
+  or small procedural transforms;
+- keep mesh presentation independent from tile collision and combat state;
+- profile GPU time, memory, shader cost and battery impact on target Android
+  hardware before enabling this path by default.
+
+Do not add a second graphics backend to the current LibGDX app only to display
+one weapon. A future Rust-owned renderer may evaluate wgpu, but sprite baking
+is the lower-risk first path.
+
+## Firearm simulation / rendering contract
+
+The dungeon-core firearms module owns deterministic magazine and reserve
+ammunition, reload completion, fire cadence, recoverable recoil, range checks
+and game damage falloff. It delegates grid collision to dungeon-core ballistics.
+The separate dungeon-render crate owns projection and draw-order mathematics.
+A future runtime adapter converts player input into weapon commands and accepted
+shot events into animation events.
+
+The renderer must never decide whether a shot hits, consume ammunition or
+modify health. Gameplay must never infer a hit from projected screen-space
+overlap.

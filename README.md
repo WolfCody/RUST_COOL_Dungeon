@@ -2,7 +2,7 @@
 
 An unofficial, fan-made mod fork of [Shattered Pixel Dungeon](https://shatteredpixel.com/shatteredpd/), developed under the working title **RUST COOL Dungeon**. The project combines absurd, chaotic humor with a gradual Rust-first gameplay migration and an optional pseudo-3D visual direction.
 
-The inherited game is an open-source traditional roguelike based on the [Pixel Dungeon source code](https://github.com/00-Evan/pixel-dungeon-gradle), originally created by [Watabou](https://watabou.itch.io/). The existing Gradle application currently provides Android, iOS, and desktop launchers.
+The inherited game is an open-source traditional roguelike based on the [Pixel Dungeon source code](https://github.com/00-Evan/pixel-dungeon-gradle), originally created by [Watabou](https://watabou.itch.io/). The maintained Gradle application targets Android and desktop. The unused iOS launcher has been retired from this fork.
 
 ## Project direction
 
@@ -17,11 +17,11 @@ The inherited game is an open-source traditional roguelike based on the [Pixel D
 - [Rust migration roadmap](docs/RUST_MIGRATION.md)
 - [Pseudo-3D rendering concept](docs/PSEUDO_3D_DESIGN.md)
 - [Combined Rust migration and pseudo-3D architecture](docs/rust-migration-and-pseudo-3d.md)
+- [Asset attribution and licensing register](docs/ASSET_ATTRIBUTION.md)
 - [Quick Setup](docs/quick-setup.md)
 - [Getting Started](docs/getting-started.md)
   - [Compiling for Android](docs/compiling-for-android.md)
   - [Compiling for Desktop Platforms](docs/compiling-for-desktop.md)
-  - [Compiling for iOS](docs/compiling-for-ios.md)
 - [Recommended changes for making your own version](docs/recommended-changes.md)
 
 ## Rust workspace
