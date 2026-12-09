@@ -602,7 +602,6 @@ impl Inventory {
     }
 }
 
-
 /// Current version of the platform-neutral inventory save snapshot.
 pub const INVENTORY_SAVE_SCHEMA_VERSION: u16 = 1;
 
@@ -736,7 +735,9 @@ impl Inventory {
     /// application adapter after loading; runtime callbacks are not serialized.
     pub fn restore_snapshot(snapshot: InventorySaveV1) -> Result<Self, InventorySaveError> {
         if snapshot.schema_version != INVENTORY_SAVE_SCHEMA_VERSION {
-            return Err(InventorySaveError::UnsupportedVersion(snapshot.schema_version));
+            return Err(InventorySaveError::UnsupportedVersion(
+                snapshot.schema_version,
+            ));
         }
         if !snapshot.backpack.is_backpack {
             return Err(InventorySaveError::RootIsNotBackpack);
@@ -752,10 +753,14 @@ impl Inventory {
                 bag.validate_ids(&mut item_ids, &mut bag_ids)?;
             }
         }
-        snapshot.backpack.validate_ids(&mut item_ids, &mut bag_ids)?;
+        snapshot
+            .backpack
+            .validate_ids(&mut item_ids, &mut bag_ids)?;
 
         Ok(Self {
-            equipment: snapshot.equipment.map(|item| item.map(ItemSaveV1::into_item)),
+            equipment: snapshot
+                .equipment
+                .map(|item| item.map(ItemSaveV1::into_item)),
             backpack: snapshot.backpack.into_bag(),
             lost_inventory: snapshot.lost_inventory,
             owner_attached: true,
@@ -775,7 +780,6 @@ mod tests {
         ItemStack::new_bag(id, kind, kind, capacity)
     }
 
-
     #[test]
     fn versioned_snapshot_round_trips_equipment_nested_bags_and_metadata() {
         let mut inventory = Inventory::new(100);
@@ -785,7 +789,10 @@ mod tests {
 
         let mut outer = bag_item(20, 50, 7);
         outer.kept_through_lost_inventory = true;
-        outer.bag.as_mut().unwrap()
+        outer
+            .bag
+            .as_mut()
+            .unwrap()
             .collect(item(21, 60, 4, true), InventoryContext::default())
             .unwrap();
         inventory.collect(outer).unwrap();
@@ -822,8 +829,7 @@ mod tests {
         let mut inventory = Inventory::new(100);
         inventory.collect(item(1, 10, 1, false)).unwrap();
         let mut snapshot = inventory.save_snapshot_v1();
-        snapshot.equipment[EquipmentSlot::Armor.index()] =
-            snapshot.backpack.items.first().cloned();
+        snapshot.equipment[EquipmentSlot::Armor.index()] = snapshot.backpack.items.first().cloned();
         assert_eq!(
             Inventory::restore_snapshot(snapshot),
             Err(InventorySaveError::DuplicateItemInstance(1))
