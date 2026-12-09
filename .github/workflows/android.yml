@@ -25,6 +25,7 @@ on:
       - "rust/**"
       - "SPD-classes/**"
       - "services/**"
+      - "rust/**"
       - "build.gradle"
       - "settings.gradle"
       - "gradle/**"
