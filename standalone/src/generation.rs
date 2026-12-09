@@ -170,8 +170,7 @@ impl Dungeon {
     /// Generation guarantees that the entrance is a walkable cell, so the
     /// resulting game state is valid.
     pub fn into_game(self) -> GameState {
-        GameState::new(self.map, self.start)
-            .expect("generated dungeon entrance must be walkable")
+        GameState::new(self.map, self.start).expect("generated dungeon entrance must be walkable")
     }
 }
 
