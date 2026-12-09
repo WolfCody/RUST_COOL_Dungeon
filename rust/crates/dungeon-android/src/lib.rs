@@ -364,7 +364,9 @@ fn blob_tick_metadata(tick: BlobTick) -> [jint; 5] {
 /// [volume, left, top, right, bottom] as a compact five-int metadata array.
 #[allow(unsafe_code)]
 #[no_mangle]
-pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_blobs_Blob_nativeEvolveField<'local>(
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_blobs_Blob_nativeEvolveField<
+    'local,
+>(
     mut env: JNIEnv<'local>,
     _class: JClass<'local>,
     width: jint,
@@ -451,9 +453,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_blob
     if env
         .set_int_array_region(&metadata_array, 0, &metadata)
         .is_err()
-        || env
-            .set_int_array_region(&next, 0, &next_values)
-            .is_err()
+        || env.set_int_array_region(&next, 0, &next_values).is_err()
     {
         return std::ptr::null_mut();
     }
