@@ -18,16 +18,16 @@ The fork is a Gradle-based Shattered Pixel Dungeon derivative. Android and deskt
 
 ### Production-SLOC measurement
 
-The latest successful Rust migration workflow ran on `main0` commit `f0e92369aca084a20c9012fed810a8a6c86d0179` ([run #48385001663](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48385001663)) and reported:
+The latest successful Rust migration workflow ran on `main0` commit `c4c97c6dc65b3d844ca1e017ea0c1da59b92bb3d` ([run #48388268818](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48388268818)) and reported:
 
 | Metric | SLOC |
 |---|---:|
-| Rust production source | 5,156 |
+| Rust production source | 5,469 |
 | Non-Rust production source | 165,776 |
-| Total eligible source | 170,932 |
-| Rust share | **3.02%** |
+| Total eligible source | 171,245 |
+| Rust share | **3.19%** |
 | Target | **100.00%** |
-| Remaining gap | **96.98 percentage points** |
+| Remaining gap | **96.81 percentage points** |
 
 Reproduce it with:
 
@@ -37,18 +37,18 @@ python3 tools/rust_migration_metrics.py
 
 The scanner counts non-empty, non-comment-only source lines in maintained production roots. It excludes tests, inline Rust cfg(test) modules, generated/build output, vendored dependencies, assets, translations, and documentation. Keep the same filters for every comparison.
 
-The current tree has **30 Rust source files and 1,322 Java source files** (24 under `rust/`, 6 under the separate `standalone/` workspace). The migration SLOC scanner excludes `standalone/` because it is an independent package, not a port of the inherited runtime; file counts are only an inventory, not a progress measure. The duplicate unexported `ballistica.rs` implementation was removed; `ballistics.rs` is the single canonical projectile-tracing implementation.
+The current tree has **33 Rust source files and 1,322 Java source files** (25 under `rust/`, 8 under the separate `standalone/` workspace). The migration SLOC scanner excludes `standalone/` because it is an independent package, not a port of the inherited runtime; file counts are only an inventory, not a progress measure. The duplicate unexported `ballistica.rs` implementation was removed; `ballistics.rs` is the single canonical projectile-tracing implementation.
 
-The 100% target is **not yet reached**. The current 3.02% represents tested algorithm kernels, not a completed runtime migration.
+The 100% target is **not yet reached**. The current 3.19% represents tested algorithm kernels, not a completed runtime migration.
 
 ### Rust code currently present
 
-- **dungeon-core:** platform-independent kernels for deterministic RNG, geometry/grid, visibility, projectiles, actor scheduling, buffs, combat/health, firearms, Blob fields and elemental effects, room layout/placement, recursive inventory/bags, and character movement. See [RUST_MIGRATION.md](RUST_MIGRATION.md) for the full module inventory and remaining adapter work.
+- **dungeon-core:** platform-independent kernels for deterministic RNG, geometry/grid, visibility, projectiles, actor scheduling, buffs, combat/health, firearms, Blob fields and elemental effects, room layout/placement, RegularBuilder setup/branch creation, recursive inventory/bags, and character movement. See [RUST_MIGRATION.md](RUST_MIGRATION.md) for the full module inventory and remaining adapter work.
 - **dungeon-pathfinding:** deterministic eight-neighbour distance maps, shortest-path reconstruction, first-step lookup, finite movement limits, blocked-start support, and getStepBack retreat selection.
 
 The duplicate full pathfinding module previously added to dungeon-core was removed. Keep dungeon-pathfinding as the sole path/retreat API; dungeon-core owns shared grid primitives and the generic grid-distance utility.
 
-The latest successful Rust migration workflow passed formatting, **183 unit tests** (165 in dungeon-core, 12 in dungeon-pathfinding, and 6 in dungeon-render), Clippy with warnings denied, and the SLOC inventory.
+The latest successful Rust migration workflow passed formatting, **194 unit tests** (176 in dungeon-core, 12 in dungeon-pathfinding, and 6 in dungeon-render), Clippy with warnings denied, and the SLOC inventory.
 
 **Still outstanding:** Java parity fixtures for PathFinder, ShadowCaster, and Ballistica; migrating entity-specific Level field-of-view rules; wiring Rust operations into the application runtime; save compatibility; and Android and desktop build/smoke tests.
 
@@ -67,6 +67,8 @@ Expand the Cargo workspace incrementally. Suggested boundaries:
 | dungeon-app | Application orchestration and platform entry points |
 
 The first three crates exist. The remaining rows describe planned boundaries, not crates already implemented.
+
+A separate `standalone/` Apache-2.0 clean-room package is also under development. It now has grid-based dungeon generation, pathfinding, a playable turn loop, a basic actor/combat model and deterministic enemy response rules. It is not part of the legacy-runtime SLOC numerator or denominator.
 
 Keep platform-specific APIs behind small interfaces. Rust should own gameplay rules and shared systems; Java/Gradle should initially remain as a compatibility shell for platform startup and APIs that have not yet been replaced. Avoid a large Java-to-Rust bridge for every tiny method.
 
