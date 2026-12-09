@@ -4,7 +4,6 @@
 //! Android layer supplies controls and the static map snapshot; Rust owns the
 //! controller, weapon, hitscan, enemy brains, health and damage resolution.
 
-
 use dungeon_core::character_damage::CharacterVitals;
 use dungeon_fps::clock::FixedStepClock;
 use dungeon_fps::{
