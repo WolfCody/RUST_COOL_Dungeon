@@ -1,3 +1,5 @@
+> **Direction update — 2026-12-10:** The target product is now a real-time first-person FPS with a first-person pseudo-3D camera and continuous combat. This supersedes earlier proposal text that described an optional isometric/oblique presentation over turn-based gameplay. The logical grid remains useful for room layout and static collision, but player movement, aiming, firing and enemy combat are continuous world-space systems. See [FPS_GAMEPLAY_DESIGN.md](FPS_GAMEPLAY_DESIGN.md) for the current architecture. Existing Java `Actor.act()` turn scheduling remains legacy code and must not be copied into the new FPS runtime.
+
 # Rust migration and pseudo-3D direction
 
 > Status: incremental Rust migration with tested host-side algorithm ports. The game runtime and pseudo-3D renderer have not yet been ported wholesale.
