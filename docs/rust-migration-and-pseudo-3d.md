@@ -5,7 +5,7 @@
 ## Goals
 
 - Move at least 75% of maintained production logic to Rust, measured by production source lines of code (SLOC).
-- Preserve recognizable grid-based roguelike gameplay, save data, content, and supported platform behavior during the transition.
+- Preserve recognizable grid-based roguelike gameplay, save data, content, and supported platform behaviour during the transition.
 - Keep the game playable after every migration milestone; avoid an all-at-once rewrite.
 - Introduce pseudo-3D as an optional visual presentation layer while retaining the existing tile/grid simulation as the source of truth.
 - Give the fork its own humorous, chaotic identity without obscuring upstream attribution.
@@ -110,7 +110,7 @@ See the [pseudo-3D design note](PSEUDO_3D_DESIGN.md) for the visual model, coord
 
 ## Mod identity
 
-The working identity and proposed absurd-humor gameplay ideas are recorded in [the mod concept](MOD_CONCEPT.md). These ideas are proposals until implemented and tested in the game.
+The working identity and proposed absurd-humour gameplay ideas are recorded in [the mod concept](MOD_CONCEPT.md). These are design proposals, not implemented features.
 
 ## Quality gates
 
