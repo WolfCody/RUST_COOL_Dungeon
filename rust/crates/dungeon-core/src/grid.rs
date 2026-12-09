@@ -199,7 +199,7 @@ mod tests {
                 Some(1),
                 Some(1),
                 Some(1),
-                Some(1)
+                Some(1),
             ]
         );
     }
