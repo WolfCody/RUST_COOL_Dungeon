@@ -1,70 +1,87 @@
-# RUST COOL Dungeon — mod concept
+# RUST COOL Dungeon — game concept
 
-> Working title: RUST COOL Dungeon. The name, icon, and final store branding can be changed later.
+> Product direction: a fast, hardcore, real-time first-person shooter with a gritty pseudo-3D retro-horror presentation.
 
 ## Core identity
 
-An unofficial, fan-made roguelike mod fork built around **absurd humor, unpredictable surprises, and memorable dungeon stories**. The joke should come from the world and its systems, not from making controls confusing or punishing the player without warning.
+RUST COOL Dungeon is an unofficial fan-made project with original chaotic humor, unpredictable events and memorable dungeon runs. The primary game is **first person and real time**. The player moves continuously, aims freely, fires and reloads without turns or action queues.
 
-The mod should feel playful and chaotic while keeping the tactical clarity and turn-based rules that make a dungeon crawler readable.
+The intended feel is fast and unforgiving: rapid target acquisition, responsive movement, deliberate weapon control and high-stakes encounters. Difficulty must remain fair and readable. Players should die because they mis-aimed, exposed themselves or mismanaged resources—not because input was delayed or an enemy attack had no visible cue.
 
-## Gameplay ideas
+The visual direction draws on broad gritty retro-3D techniques associated with *Buckshot Roulette*: low-poly geometry, rough industrial materials, dramatic localized lighting and restrained retro post-processing. All environments, props, models, UI, audio and narrative must be original.
 
-These are design proposals, not implemented features.
+## Gameplay pillars
 
-### 1. Chaos events
+### 1. Fast first-person combat
 
-Occasional dungeon-wide events can temporarily change the rules:
+- Continuous WASD/mouse controls on desktop and independent movement/look touch sticks on mobile.
+- Raw desktop mouse input by default, adjustable sensitivity and optional gyro aiming on mobile.
+- Automatic and semi-automatic weapons with real-time fire cadence, recoil, reload, magazine and reserve ammunition.
+- Hitscan for immediate weapons and visible simulated projectiles where travel time matters.
+- High lethality, compact encounters, readable enemy silhouettes and clear damage feedback.
+- No turn-based waiting, tile-targeting combat or enemy action turns in the new runtime.
 
-- gravity takes a coffee break: thrown objects follow unusual but telegraphed arcs;
+### 2. Hardcore dungeon runs
+
+- Original industrial rooms, corridors, service spaces and dangerous arenas connected into procedural dungeon runs.
+- Ammunition, health, healing and weapon availability create meaningful pressure.
+- Enemies flank, investigate sound, reposition and attack continuously.
+- Cover, line of sight and room geometry matter to both movement and shot resolution.
+- Difficulty is tuned around reaction time and tactical movement, not hidden randomness.
+
+### 3. Chaos events and absurd humor
+
+Occasional dungeon-wide events can change the encounter while keeping rules understandable:
+
 - suspiciously lucky hour: a harmless bonus may appear, followed by a silly drawback;
-- floor-wide hiccup: nearby props animate or shift cosmetically;
-- the dungeon announcer comments on a strange streak of player actions.
+- alarm failure: emergency lights and sirens alter visibility and audio;
+- floor-wide hiccup: props or machinery behave strangely for a short duration;
+- the dungeon announcer comments on an unusual streak of player behavior.
 
-Events should announce themselves, have a defined duration, and never silently corrupt a save or make a required route impossible.
+Events must have clear durations and visible/audio feedback. They must not silently alter hitboxes, corrupt saves or make a required route impossible.
 
-### 2. Absurd equipment and consumables
+### 4. Absurd equipment and consumables
 
-Add items with clear, funny trade-offs rather than random unavoidable punishment:
+Add original items with clear, funny trade-offs rather than random unavoidable punishment:
 
 - a dramatic spoon that is surprisingly effective against one very specific enemy;
-- boots that loudly announce each step and attract attention;
-- a cardboard shield that is weak, cheap, and occasionally embarrassing;
-- a potion whose side effect is cosmetic but whose main effect remains understandable.
+- noisy boots that make sprinting easier but give away the player's location;
+- a cardboard shield with limited durability and an embarrassing sound;
+- a potion whose side effect is cosmetic while its primary effect remains understandable.
 
-Descriptions should explain the actual mechanics. Random effects need visible limits and should be testable.
+Descriptions must explain actual mechanics. All items need gameplay tests and balance definitions.
 
-### 3. Unusual enemies and bosses
+### 5. Unusual enemies and bosses
 
-Give selected enemies a recognizable gag and a readable combat identity:
+Give each enemy a readable combat identity:
 
-- a mimic that is terrible at pretending to be a chest;
-- a skeleton that pauses to complain before attacking;
+- a mimic that is terrible at pretending to be a supply crate;
+- a skeleton that loudly complains before pushing an attack;
 - a tiny miniboss with an unnecessarily grand title;
-- a boss whose phases have exaggerated announcements and clear attack tells.
+- bosses with multiple phases, clear tells and dangerous but avoidable attacks.
 
-Humor must not hide danger indicators or obscure attack timing.
+Enemy movement, perception and attacks run in continuous simulation time. Heavy AI planning can run at a bounded cadence, but it must not create turn-based pauses.
 
-### 4. Traps, secrets, and dialogue
+## World and visual direction
 
-- harmless fake traps that reward curiosity;
-- rare hidden rooms with visual jokes and optional loot;
-- short reactive lines for unusual player behavior;
-- joke descriptions, item names, and bestiary entries;
-- occasional environmental scenes that tell a tiny story without interrupting play.
-
-### 5. Player-controlled chaos
-
-Add settings for event frequency and joke intensity, including a quiet/vanilla-like option. Keep accessibility options and a readable classic 2D view.
+- Build room topology and static world geometry from the existing dungeon-generation data where practical.
+- Use continuous world coordinates for player and enemy movement; never snap movement to tile centers.
+- Render the world from a perspective first-person camera using pseudo-3D grid raycasting plus low-poly meshes/billboards.
+- Use a camera-space 3D weapon viewmodel. The AK-47 candidate is the first test asset after rights approval.
+- Keep a crisp screen-space HUD, crosshair, ammo, health and touch controls.
+- Keep a low-performance visual tier while preserving the first-person camera and real-time combat.
 
 ## Technical direction
 
-- Move deterministic gameplay rules into Rust in cohesive, testable slices.
-- Keep the current Java/Gradle runtime working until equivalent Rust systems are integrated.
-- Keep pseudo-3D cosmetic and optional: the tile grid remains authoritative for movement, collision, targeting, and saves.
-- Add a content registry for new items, enemies, events, and dialogue only after the core data model is stable.
-- Preserve the upstream license, notices, and attribution.
+- Rust owns the new real-time player controller, weapon simulation, collision, raycasts, enemy runtime, health/damage and authoritative gameplay state.
+- The new `dungeon-fps` crate is the first foundation: fixed-step clock, movement, mouse-look, aim ray and real-time weapon timers.
+- The existing Java/LibGDX application remains a compatibility launcher while the new Rust runtime and renderer are integrated.
+- Do not mechanically port the old Java `Actor.act()` turn scheduler into the FPS game loop. Reuse room, inventory, item and content data only through documented interfaces.
+- Keep renderer state separate from weapon ammo, hit confirmation and damage.
+- Preserve inherited upstream notices and asset licenses; a Rust rewrite does not remove existing obligations.
 
-## First design milestone
+## First playable milestone
 
-Before adding large batches of jokes, choose a small vertical slice: one chaos event, one unusual item, one enemy gag, and one optional setting. Define exact balance rules and write gameplay tests for every mechanical effect.
+Build one test room with continuous player movement, responsive aim, one enemy, one weapon, real-time fire/reload, wall occlusion and a first-person world view. Add procedural content and larger weapon/enemy rosters only after the vertical slice passes deterministic replay, collision, input and performance tests.
+
+See [FPS_GAMEPLAY_DESIGN.md](FPS_GAMEPLAY_DESIGN.md) and [PSEUDO_3D_DESIGN.md](PSEUDO_3D_DESIGN.md) for the implementation architecture.
