@@ -33,7 +33,7 @@ impl GameState {
 
     /// Apply one orthogonal or diagonal step. Failed moves do not consume a turn.
     pub fn move_player(&mut self, dx: i32, dy: i32) -> MoveResult {
-        if dx.abs() > 1 || dy.abs() > 1 || (dx == 0 && dy == 0) {
+        if !(-1..=1).contains(&dx) || !(-1..=1).contains(&dy) || (dx == 0 && dy == 0) {
             return MoveResult::Blocked;
         }
         let Some(next) = self.player.position.offset(dx, dy) else {
@@ -87,6 +87,14 @@ mod tests {
         assert!(GameState::new(map.clone(), GridPos::new(1, 1)).is_none());
         let mut game = GameState::new(map, GridPos::new(0, 0)).unwrap();
         assert_eq!(game.move_player(2, 0), MoveResult::Blocked);
+        assert_eq!(game.turn(), 0);
+    }
+
+    #[test]
+    fn extreme_integer_input_is_rejected_without_overflow() {
+        let map = TileMap::new(1, 1, Tile::Floor).unwrap();
+        let mut game = GameState::new(map, GridPos::new(0, 0)).unwrap();
+        assert_eq!(game.move_player(i32::MIN, i32::MAX), MoveResult::Blocked);
         assert_eq!(game.turn(), 0);
     }
 }
