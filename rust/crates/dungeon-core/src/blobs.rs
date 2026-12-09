@@ -211,13 +211,10 @@ impl BlobField {
 
     /// Restores a compact Java-compatible payload into a grid-sized field.
     pub fn restore(grid: Grid, snapshot: &BlobSnapshot) -> Result<Self, BlobError> {
-        if snapshot.length != grid.area()
-            || snapshot.start > snapshot.length
-            || snapshot
-                .start
-                .checked_add(snapshot.values.len())
-                .is_none_or(|end| end > snapshot.length)
-        {
+        let Some(end) = snapshot.start.checked_add(snapshot.values.len()) else {
+            return Err(BlobError::GridSizeMismatch);
+        };
+        if snapshot.length != grid.area() || snapshot.start > snapshot.length || end > snapshot.length {
             return Err(BlobError::GridSizeMismatch);
         }
 
