@@ -12,6 +12,7 @@ crate-type = ["cdylib"]
 [dependencies]
 dungeon-core = { path = "../dungeon-core" }
 dungeon-fps = { path = "../dungeon-fps" }
+dungeon-pathfinding = { path = "../dungeon-pathfinding" }
 dungeon-render = { path = "../dungeon-render" }
 jni = "=0.21.1"
 

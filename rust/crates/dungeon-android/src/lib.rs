@@ -4,19 +4,29 @@
 //! seed parser remains platform-independent and is exercised by its own
 //! deterministic compatibility tests.
 
+mod fps_runtime;
+mod game_mode;
+mod viewmodel_jni;
+
 use dungeon_core::{
     blob_effects::{
         self, FireCellInput, FireCellOutcome, FreezingCellOutcome, FreezingCharacterInput,
         FreezingCharacterOutcome,
     },
     blobs::{evolve_blob_buffers, BlobTick},
+    burning::{BurningState, BurningTickInput},
     dungeon_seed,
+    geometry::PointI,
     geometry::RectI,
     grid::Grid,
+    poison,
     stench_gas::{stench_gas_cell_effect, StenchGasCellInput},
 };
 mod fps_runtime;
 
+use dungeon_pathfinding::{
+    build_distance_map_into, build_distance_map_to_any_into, DistanceMapRequest,
+};
 use jni::objects::{JBooleanArray, JClass, JIntArray, JString, ReleaseMode};
 use jni::sys::{jboolean, jfloat, jint, jlong, jstring};
 use jni::JNIEnv;
@@ -48,6 +58,30 @@ fn pack_freezing_effects(outcome: FreezingCharacterOutcome) -> jlong {
     let frost_bits = outcome.frost_duration.unwrap_or(0.0).to_bits();
     let chill_bits = outcome.chill_duration.unwrap_or(0.0).to_bits();
     ((u64::from(frost_bits) << 32) | u64::from(chill_bits)) as jlong
+}
+
+const BURNING_HAS_DAMAGE: u32 = 1 << 0;
+const BURNING_IGNITE_FIRE: u32 = 1 << 1;
+const BURNING_DETACH: u32 = 1 << 2;
+const BURNING_INCREMENT_HERO_COUNTER: u32 = 1 << 3;
+
+fn pack_burning_tick_outcome(outcome: dungeon_core::burning::BurningTickOutcome) -> jlong {
+    let mut flags = 0_u32;
+    if outcome.damage.is_some() {
+        flags |= BURNING_HAS_DAMAGE;
+    }
+    if outcome.ignite_fire {
+        flags |= BURNING_IGNITE_FIRE;
+    }
+    if outcome.detach {
+        flags |= BURNING_DETACH;
+    }
+    if outcome.increment_hero_burn_counter {
+        flags |= BURNING_INCREMENT_HERO_COUNTER;
+    }
+
+    let damage = outcome.damage.unwrap_or(0) as u32;
+    ((u64::from(flags) << 32) | u64::from(damage)) as jlong
 }
 
 fn throw_illegal_argument(env: &mut JNIEnv<'_>, message: impl AsRef<str>) {
@@ -162,6 +196,78 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_Dunge
     };
 
     dungeon_seed::convert_from_text(&input)
+}
+
+/// Calculate one Poison tick's damage with Java-compatible float casts.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_buffs_Poison_nativeTickDamage(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    remaining: jfloat,
+) -> jint {
+    poison::tick_damage(remaining)
+}
+
+/// Calculate Poison's complete incoming-damage estimate in constant time.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_buffs_Poison_nativeTotalIncomingDamage(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    remaining: jfloat,
+) -> jint {
+    poison::total_incoming_damage(remaining)
+}
+
+/// Resolve one Burning actor tick; Java retains RNG and all game-world side effects.
+#[allow(clippy::too_many_arguments)]
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_buffs_Burning_nativeTick(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    left: jfloat,
+    acted: jboolean,
+    burn_increment: jint,
+    next_hit: jint,
+    target_alive: jboolean,
+    immune: jboolean,
+    in_water: jboolean,
+    flying: jboolean,
+    flammable: jboolean,
+    fire_volume: jint,
+    tracks_hero_items: jboolean,
+    initial_damage_roll: jint,
+    next_damage_roll: jint,
+) -> jlong {
+    let mut state = BurningState::from_saved_state(left, acted != 0, burn_increment, next_hit);
+    let outcome = state.tick(BurningTickInput {
+        target_alive: target_alive != 0,
+        immune: immune != 0,
+        in_water: in_water != 0,
+        flying: flying != 0,
+        flammable: flammable != 0,
+        fire_volume,
+        tracks_hero_items: tracks_hero_items != 0,
+        initial_damage_roll,
+        next_damage_roll,
+    });
+    pack_burning_tick_outcome(outcome)
+}
+
+/// Estimate Burning's future damage using the adapter's already-resolved next hit.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_buffs_Burning_nativeTotalIncomingDamage(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    left: jfloat,
+    scaling_depth: jint,
+    next_hit: jint,
+) -> jint {
+    let mut state = BurningState::from_saved_state(left, false, 0, next_hit);
+    state.total_incoming_damage(scaling_depth, 0)
 }
 
 /// Decide whether a ConfusionGas cell requests the legacy Vertigo duration.
@@ -328,6 +434,57 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_blob
     scaling_depth: jint,
 ) -> jint {
     toxic_gas_damage_for_depth(scaling_depth)
+}
+
+#[cfg(test)]
+mod burning_jni_tests {
+    use super::*;
+
+    fn base_input() -> BurningTickInput {
+        BurningTickInput {
+            target_alive: true,
+            immune: false,
+            in_water: false,
+            flying: false,
+            flammable: true,
+            fire_volume: 0,
+            tracks_hero_items: true,
+            initial_damage_roll: 2,
+            next_damage_roll: 3,
+        }
+    }
+
+    #[test]
+    fn burning_tick_packs_damage_fire_and_hero_counter_flags() {
+        let mut state = BurningState::from_saved_state(8.0, false, 0, 0);
+        let packed = pack_burning_tick_outcome(state.tick(base_input())) as u64;
+
+        assert_eq!(packed as u32, 2);
+        assert_eq!(
+            (packed >> 32) as u32,
+            BURNING_HAS_DAMAGE | BURNING_IGNITE_FIRE | BURNING_INCREMENT_HERO_COUNTER
+        );
+    }
+
+    #[test]
+    fn burning_tick_packs_water_detach_without_consuming_a_damage_roll() {
+        let mut state = BurningState::from_saved_state(8.0, true, 1, 3);
+        let packed = pack_burning_tick_outcome(state.tick(BurningTickInput {
+            in_water: true,
+            ..base_input()
+        })) as u64;
+
+        assert_eq!(packed as u32, 0);
+        assert_eq!((packed >> 32) as u32, BURNING_IGNITE_FIRE | BURNING_DETACH);
+        assert_eq!(state.next_hit(), 3);
+    }
+
+    #[test]
+    fn burning_total_incoming_damage_reuses_java_precomputed_next_hit() {
+        let mut state = BurningState::from_saved_state(8.0, false, 0, 2);
+        assert_eq!(state.total_incoming_damage(8, 0), 23);
+        assert_eq!(state.next_hit(), 2);
+    }
 }
 
 #[cfg(test)]
@@ -511,6 +668,266 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_blob
     match env.set_int_array_region(&metadata, 0, &result) {
         Ok(()) => 1,
         Err(_) => 0,
+    }
+}
+
+/// Build one legacy distance map directly into PathFinder's shared arrays.
+///
+/// `stop_at = -1` means build the complete map; non-negative values are
+/// flattened cell indices for the existing Java path-to-destination query.
+/// `i32::MAX` is the no-limit sentinel used by the Java overload.
+#[allow(unsafe_code, clippy::too_many_arguments)]
+#[no_mangle]
+pub extern "system" fn Java_com_watabou_utils_PathFinder_nativeBuildDistanceMap(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    width: jint,
+    height: jint,
+    destination: jint,
+    stop_at: jint,
+    passable: JBooleanArray<'_>,
+    distances: JIntArray<'_>,
+    queue: JIntArray<'_>,
+    limit: jint,
+) -> jboolean {
+    if width <= 0 || height <= 0 {
+        throw_illegal_argument(&mut env, "PathFinder dimensions must be positive");
+        return 0;
+    }
+    let width_usize = width as usize;
+    let height_usize = height as usize;
+    let Some(area) = width_usize.checked_mul(height_usize) else {
+        throw_illegal_argument(&mut env, "PathFinder grid dimensions overflow");
+        return 0;
+    };
+    if area > i32::MAX as usize || destination < 0 || destination as usize >= area {
+        throw_illegal_argument(&mut env, "PathFinder destination is outside the grid");
+        return 0;
+    }
+    if stop_at < -1 || stop_at >= area as jint {
+        throw_illegal_argument(&mut env, "PathFinder stop cell is outside the grid");
+        return 0;
+    }
+
+    let passable_len = match env.get_array_length(&passable) {
+        Ok(length) => length as usize,
+        Err(_) => return 0,
+    };
+    let distances_len = match env.get_array_length(&distances) {
+        Ok(length) => length as usize,
+        Err(_) => return 0,
+    };
+    let queue_len = match env.get_array_length(&queue) {
+        Ok(length) => length as usize,
+        Err(_) => return 0,
+    };
+    if passable_len != area || distances_len != area || queue_len != area {
+        throw_illegal_argument(&mut env, "PathFinder arrays must each match width * height");
+        return 0;
+    }
+    match env.is_same_object(&distances, &queue) {
+        Ok(true) => {
+            throw_illegal_argument(
+                &mut env,
+                "PathFinder distance and queue arrays must be distinct",
+            );
+            return 0;
+        }
+        Err(_) => return 0,
+        Ok(false) => {}
+    }
+
+    let passable_elements =
+        match unsafe { env.get_array_elements(&passable, ReleaseMode::NoCopyBack) } {
+            Ok(elements) => elements,
+            Err(_) => return 0,
+        };
+    let mut distance_elements =
+        match unsafe { env.get_array_elements(&distances, ReleaseMode::CopyBack) } {
+            Ok(elements) => elements,
+            Err(_) => return 0,
+        };
+    let mut queue_elements = match unsafe { env.get_array_elements(&queue, ReleaseMode::CopyBack) }
+    {
+        Ok(elements) => elements,
+        Err(_) => {
+            distance_elements.discard();
+            return 0;
+        }
+    };
+
+    // SAFETY: each guard owns a valid primitive-array pointer for its length.
+    // The distance and queue Java arrays were checked to be distinct, and
+    // passability is read-only. No JNI calls occur while these slices exist.
+    let result = unsafe {
+        let passable_slice =
+            std::slice::from_raw_parts(passable_elements.as_ptr(), passable_elements.len());
+        let distance_slice =
+            std::slice::from_raw_parts_mut(distance_elements.as_mut_ptr(), distance_elements.len());
+        let queue_slice =
+            std::slice::from_raw_parts_mut(queue_elements.as_mut_ptr(), queue_elements.len());
+        let destination = PointI::new(destination % width, destination / width);
+        let stop = if stop_at < 0 {
+            None
+        } else {
+            Some(PointI::new(stop_at % width, stop_at / width))
+        };
+
+        build_distance_map_into(
+            DistanceMapRequest {
+                width: width_usize,
+                height: height_usize,
+                destination,
+                limit: (limit != i32::MAX).then_some(limit),
+                stop_at: stop,
+            },
+            passable_slice,
+            distance_slice,
+            queue_slice,
+        )
+    };
+
+    drop(passable_elements);
+    if result.is_err() {
+        distance_elements.discard();
+        queue_elements.discard();
+    }
+    drop(distance_elements);
+    drop(queue_elements);
+
+    match result {
+        Ok(found) => found as jboolean,
+        Err(error) => {
+            throw_illegal_argument(&mut env, error.to_string());
+            0
+        }
+    }
+}
+
+/// Build a multi-source distance map for the legacy retreat/escape helper.
+#[allow(unsafe_code, clippy::too_many_arguments)]
+#[no_mangle]
+pub extern "system" fn Java_com_watabou_utils_PathFinder_nativeBuildDistanceMapToAny(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    width: jint,
+    height: jint,
+    stop_at: jint,
+    goals: JBooleanArray<'_>,
+    passable: JBooleanArray<'_>,
+    distances: JIntArray<'_>,
+    queue: JIntArray<'_>,
+) -> jboolean {
+    if width <= 0 || height <= 0 {
+        throw_illegal_argument(&mut env, "PathFinder dimensions must be positive");
+        return 0;
+    }
+    let width_usize = width as usize;
+    let height_usize = height as usize;
+    let Some(area) = width_usize.checked_mul(height_usize) else {
+        throw_illegal_argument(&mut env, "PathFinder grid dimensions overflow");
+        return 0;
+    };
+    if area > i32::MAX as usize || stop_at < 0 || stop_at as usize >= area {
+        throw_illegal_argument(&mut env, "PathFinder stop cell is outside the grid");
+        return 0;
+    }
+
+    let goals_len = match env.get_array_length(&goals) {
+        Ok(length) => length as usize,
+        Err(_) => return 0,
+    };
+    let passable_len = match env.get_array_length(&passable) {
+        Ok(length) => length as usize,
+        Err(_) => return 0,
+    };
+    let distances_len = match env.get_array_length(&distances) {
+        Ok(length) => length as usize,
+        Err(_) => return 0,
+    };
+    let queue_len = match env.get_array_length(&queue) {
+        Ok(length) => length as usize,
+        Err(_) => return 0,
+    };
+    if goals_len != area || passable_len != area || distances_len != area || queue_len != area {
+        throw_illegal_argument(
+            &mut env,
+            "PathFinder goal, passability, and work arrays must match width * height",
+        );
+        return 0;
+    }
+    match env.is_same_object(&distances, &queue) {
+        Ok(true) => {
+            throw_illegal_argument(
+                &mut env,
+                "PathFinder distance and queue arrays must be distinct",
+            );
+            return 0;
+        }
+        Err(_) => return 0,
+        Ok(false) => {}
+    }
+
+    let goals_elements = match unsafe { env.get_array_elements(&goals, ReleaseMode::NoCopyBack) } {
+        Ok(elements) => elements,
+        Err(_) => return 0,
+    };
+    let passable_elements =
+        match unsafe { env.get_array_elements(&passable, ReleaseMode::NoCopyBack) } {
+            Ok(elements) => elements,
+            Err(_) => return 0,
+        };
+    let mut distance_elements =
+        match unsafe { env.get_array_elements(&distances, ReleaseMode::CopyBack) } {
+            Ok(elements) => elements,
+            Err(_) => return 0,
+        };
+    let mut queue_elements = match unsafe { env.get_array_elements(&queue, ReleaseMode::CopyBack) }
+    {
+        Ok(elements) => elements,
+        Err(_) => {
+            distance_elements.discard();
+            return 0;
+        }
+    };
+
+    // SAFETY: the three read/write JNI guards expose distinct Java objects;
+    // immutable goal/passability slices may safely be read during the BFS.
+    let result = unsafe {
+        let goals_slice = std::slice::from_raw_parts(goals_elements.as_ptr(), goals_elements.len());
+        let passable_slice =
+            std::slice::from_raw_parts(passable_elements.as_ptr(), passable_elements.len());
+        let distance_slice =
+            std::slice::from_raw_parts_mut(distance_elements.as_mut_ptr(), distance_elements.len());
+        let queue_slice =
+            std::slice::from_raw_parts_mut(queue_elements.as_mut_ptr(), queue_elements.len());
+
+        build_distance_map_to_any_into(
+            width_usize,
+            height_usize,
+            passable_slice,
+            goals_slice,
+            distance_slice,
+            queue_slice,
+            Some(PointI::new(stop_at % width, stop_at / width)),
+        )
+    };
+
+    drop(goals_elements);
+    drop(passable_elements);
+    if result.is_err() {
+        distance_elements.discard();
+        queue_elements.discard();
+    }
+    drop(distance_elements);
+    drop(queue_elements);
+
+    match result {
+        Ok(found) => found as jboolean,
+        Err(error) => {
+            throw_illegal_argument(&mut env, error.to_string());
+            0
+        }
     }
 }
 

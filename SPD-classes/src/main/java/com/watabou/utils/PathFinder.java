@@ -25,6 +25,20 @@ import java.util.Arrays;
 import java.util.LinkedList;
 
 public class PathFinder {
+
+    static {
+        // Android is the only supported runtime; the Rust cdylib is packaged
+        // for every configured Android ABI.
+        System.loadLibrary("dungeon_android");
+    }
+
+    private static native boolean nativeBuildDistanceMap(
+            int width, int height, int destination, int stopAt,
+            boolean[] passable, int[] distance, int[] queue, int limit);
+
+    private static native boolean nativeBuildDistanceMapToAny(
+            int width, int height, int stopAt, boolean[] goals,
+            boolean[] passable, int[] distance, int[] queue);
 	
 	public static int[] distance;
 	private static int[] maxVal;
@@ -202,132 +216,42 @@ public class PathFinder {
 	}
 	
 	private static boolean buildDistanceMap( int from, int to, boolean[] passable ) {
-		
-		if (from == to) {
-			return false;
-		}
-
-		System.arraycopy(maxVal, 0, distance, 0, maxVal.length);
-		
-		boolean pathFound = false;
-		
-		int head = 0;
-		int tail = 0;
-		
-		// Add to queue
-		queue[tail++] = to;
-		distance[to] = 0;
-		
-		while (head < tail) {
-			
-			// Remove from queue
-			int step = queue[head++];
-			if (step == from) {
-				pathFound = true;
-				break;
-			}
-			int nextDistance = distance[step] + 1;
-			
-			int start = (step % width == 0 ? 3 : 0);
-			int end   = ((step+1) % width == 0 ? 3 : 0);
-			for (int i = start; i < dirLR.length - end; i++) {
-
-				int n = step + dirLR[i];
-				if (n == from || (n >= 0 && n < size && passable[n] && (distance[n] > nextDistance))) {
-					// Add to queue
-					queue[tail++] = n;
-					distance[n] = nextDistance;
-				}
-					
-			}
-		}
-		
-		return pathFound;
+		return nativeBuildDistanceMap(
+				width,
+				size / width,
+				to,
+				from,
+				passable,
+				distance,
+				queue,
+				Integer.MAX_VALUE);
 	}
 	
+
 	public static void buildDistanceMap( int to, boolean[] passable, int limit ) {
-		
-		System.arraycopy(maxVal, 0, distance, 0, maxVal.length);
-		
-		int head = 0;
-		int tail = 0;
-		
-		// Add to queue
-		queue[tail++] = to;
-		distance[to] = 0;
-		
-		while (head < tail) {
-			
-			// Remove from queue
-			int step = queue[head++];
-			
-			int nextDistance = distance[step] + 1;
-			if (nextDistance > limit) {
-				return;
-			}
-			
-			int start = (step % width == 0 ? 3 : 0);
-			int end   = ((step+1) % width == 0 ? 3 : 0);
-			for (int i = start; i < dirLR.length - end; i++) {
-
-				int n = step + dirLR[i];
-				if (n >= 0 && n < size && passable[n] && (distance[n] > nextDistance)) {
-					// Add to queue
-					queue[tail++] = n;
-					distance[n] = nextDistance;
-				}
-					
-			}
-		}
+		nativeBuildDistanceMap(
+				width,
+				size / width,
+				to,
+				-1,
+				passable,
+				distance,
+				queue,
+				limit);
 	}
 	
-	private static boolean buildDistanceMap( int from, boolean[] to, boolean[] passable ) {
-		
-		if (to[from]) {
-			return false;
-		}
-		
-		System.arraycopy(maxVal, 0, distance, 0, maxVal.length);
-		
-		boolean pathFound = false;
-		
-		int head = 0;
-		int tail = 0;
-		
-		// Add to queue
-		for (int i=0; i < size; i++) {
-			if (to[i]) {
-				queue[tail++] = i;
-				distance[i] = 0;
-			}
-		}
-		
-		while (head < tail) {
-			
-			// Remove from queue
-			int step = queue[head++];
-			if (step == from) {
-				pathFound = true;
-				break;
-			}
-			int nextDistance = distance[step] + 1;
-			
-			int start = (step % width == 0 ? 3 : 0);
-			int end   = ((step+1) % width == 0 ? 3 : 0);
-			for (int i = start; i < dirLR.length - end; i++) {
 
-				int n = step + dirLR[i];
-				if (n == from || (n >= 0 && n < size && passable[n] && (distance[n] > nextDistance))) {
-					// Add to queue
-					queue[tail++] = n;
-					distance[n] = nextDistance;
-				}
-					
-			}
-		}
-		
-		return pathFound;
+	private static boolean buildDistanceMap( int from, boolean[] to, boolean[] passable ) {
+		return nativeBuildDistanceMapToAny(
+				width,
+				size / width,
+				from,
+				to,
+				passable,
+				distance,
+				queue);
 	}
+
 
 	//the lookahead is the target number of cells to retreat toward from our current position's
 	// distance from the position we are escaping from. Returns the highest found distance, up to the lookahead
@@ -380,37 +304,18 @@ public class PathFinder {
 	}
 	
 	public static void buildDistanceMap( int to, boolean[] passable ) {
-		
-		System.arraycopy(maxVal, 0, distance, 0, maxVal.length);
-		
-		int head = 0;
-		int tail = 0;
-		
-		// Add to queue
-		queue[tail++] = to;
-		distance[to] = 0;
-		
-		while (head < tail) {
-			
-			// Remove from queue
-			int step = queue[head++];
-			int nextDistance = distance[step] + 1;
-			
-			int start = (step % width == 0 ? 3 : 0);
-			int end   = ((step+1) % width == 0 ? 3 : 0);
-			for (int i = start; i < dirLR.length - end; i++) {
-
-				int n = step + dirLR[i];
-				if (n >= 0 && n < size && passable[n] && (distance[n] > nextDistance)) {
-					// Add to queue
-					queue[tail++] = n;
-					distance[n] = nextDistance;
-				}
-					
-			}
-		}
+		nativeBuildDistanceMap(
+				width,
+				size / width,
+				to,
+				-1,
+				passable,
+				distance,
+				queue,
+				Integer.MAX_VALUE);
 	}
 	
+
 	@SuppressWarnings("serial")
 	public static class Path extends LinkedList<Integer> {
 	}

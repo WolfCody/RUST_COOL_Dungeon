@@ -14,6 +14,12 @@ use dungeon_fps::{
 use dungeon_render::raycast::{GridRaycaster, RaySide};
 use jni::objects::{JBooleanArray, JClass, JFloatArray};
 use jni::sys::{jboolean, jfloat, jint, jlong};
+    FpsEnemyUnit, FpsRuntime, FpsStepInput, FpsTargetState, GridCollision, PlayerController, Vec2,
+    WeaponInput, WeaponState, AK47_GAMEPLAY_PROFILE,
+};
+use dungeon_render::raycast::{GridRaycaster, RaySide};
+use jni::objects::{JClass, JFloatArray};
+use jni::sys::{jboolean, jfloat, jlong};
 use jni::JNIEnv;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -27,10 +33,22 @@ const MAX_RAY_DISTANCE: f32 = 64.0;
 const ENEMY_SIGHT_RANGE: f32 = 8.0;
 const ENEMY_RADIUS: f32 = 0.4;
 const OUTPUT_FLOATS: usize = 19;
+const OUTPUT_FLOATS: usize = 20;
 const COLUMN_FLOATS: usize = 3;
 
 static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
 static SESSIONS: OnceLock<Mutex<HashMap<jlong, AndroidFpsSession>>> = OnceLock::new();
+
+struct FpsSessionConfig {
+    width: usize,
+    height: usize,
+    solid: Vec<bool>,
+    player_position: Vec2,
+    player_yaw: f32,
+    enemy_position: Vec2,
+    player_hp: i32,
+    enemy_hp: i32,
+}
 
 struct AndroidFpsSession {
     width: usize,
@@ -45,6 +63,7 @@ struct AndroidFpsSession {
     interpolation_alpha: f32,
     dropped_seconds: f32,
     last_step_count: f32,
+    viewmodel_bob_phase: f32,
 }
 
 #[derive(Clone, Copy)]
@@ -83,6 +102,17 @@ impl AndroidFpsSession {
         player_hp: i32,
         enemy_hp: i32,
     ) -> Result<Self, String> {
+    fn new(config: FpsSessionConfig) -> Result<Self, String> {
+        let FpsSessionConfig {
+            width,
+            height,
+            solid,
+            player_position,
+            player_yaw,
+            enemy_position,
+            player_hp,
+            enemy_hp,
+        } = config;
         let collision =
             GridCollision::new(width, height, &solid).map_err(|error| error.to_string())?;
         if !collision.can_occupy(player_position, 0.22) {
@@ -103,6 +133,12 @@ impl AndroidFpsSession {
         let player_health = FpsTargetState::new(1, CharacterVitals::new(player_hp, player_hp));
         let weapon = WeaponState::new(AK47_GAMEPLAY_PROFILE, 30, 90)
             .map_err(|error| error.to_string())?;
+        let player =
+            PlayerController::new(player_position, player_yaw, ControllerConfig::default())
+                .map_err(|error| error.to_string())?;
+        let player_health = FpsTargetState::new(1, CharacterVitals::new(player_hp, player_hp));
+        let weapon =
+            WeaponState::new(AK47_GAMEPLAY_PROFILE, 30, 90).map_err(|error| error.to_string())?;
         let brain = EnemyBrain::new(7, enemy_position, EnemyConfig::default())
             .map_err(|error| error.to_string())?;
         let enemy_health = FpsTargetState::new(7, CharacterVitals::new(enemy_hp, enemy_hp));
@@ -140,6 +176,8 @@ impl AndroidFpsSession {
                 MAX_STEPS_PER_FRAME,
             )
             .map_err(|error| error.to_string())?,
+            clock: FixedStepClock::new(SIMULATION_HZ, MAX_FRAME_SECONDS, MAX_STEPS_PER_FRAME)
+                .map_err(|error| error.to_string())?,
             pending_look_x: 0.0,
             pending_look_y: 0.0,
             pending_reload: false,
@@ -147,6 +185,7 @@ impl AndroidFpsSession {
             interpolation_alpha: 0.0,
             dropped_seconds: 0.0,
             last_step_count: 0.0,
+            viewmodel_bob_phase: 0.0,
         })
     }
 
@@ -232,6 +271,17 @@ impl AndroidFpsSession {
             return Ok(());
         }
 
+        let movement_intensity = controls
+            .move_forward
+            .hypot(controls.move_right)
+            .clamp(0.0, 1.0);
+        self.viewmodel_bob_phase = (self.viewmodel_bob_phase
+            + self.clock.step_seconds() as f32
+                * advance.fixed_steps as f32
+                * movement_intensity
+                * 8.2)
+            .rem_euclid(core::f32::consts::TAU);
+
         let look_x_per_step = accumulated_look_x / advance.fixed_steps as f32;
         let look_y_per_step = accumulated_look_y / advance.fixed_steps as f32;
         self.pending_look_x = 0.0;
@@ -283,6 +333,9 @@ impl AndroidFpsSession {
         let weapon = self.runtime.weapon();
         let enemy = self.runtime.enemies().first();
         let enemy_position = enemy.map(|unit| unit.brain().position()).unwrap_or_default();
+        let enemy_position = enemy
+            .map(|unit| unit.brain().position())
+            .unwrap_or_default();
         let enemy_hp = enemy
             .map(|unit| unit.health().vitals().hp())
             .unwrap_or_default();
@@ -309,6 +362,7 @@ impl AndroidFpsSession {
             enemy_alive as u8 as f32,
             frame.is_some_and(|value| value.weapon.reloading) as u8 as f32,
             frame.is_some_and(|value| value.weapon.empty) as u8 as f32,
+            self.viewmodel_bob_phase,
         ]
     }
 }
@@ -379,6 +433,82 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_android_Rus
         player_hp,
         enemy_hp,
     ) {
+    guard
+        .get_mut(&handle)
+        .ok_or("FPS session handle is invalid or closed")
+}
+
+fn checked_map_area(width: usize, height: usize) -> Result<usize, &'static str> {
+    if width < 10 || height < 10 {
+        return Err("FPS demo arena dimensions must be at least 10 by 10");
+    }
+    let area = width
+        .checked_mul(height)
+        .ok_or("FPS demo arena dimensions overflow")?;
+    if area > MAX_MAP_CELLS {
+        return Err("FPS demo arena exceeds the supported map size");
+    }
+    Ok(area)
+}
+
+fn build_demo_arena(width: usize, height: usize) -> Result<Vec<bool>, &'static str> {
+    let area = checked_map_area(width, height)?;
+    let mut solid = vec![false; area];
+    for y in 0..height {
+        for x in 0..width {
+            solid[y * width + x] = x == 0 || y == 0 || x + 1 == width || y + 1 == height;
+        }
+    }
+
+    // A short concrete divider with a deliberately offset doorway gives the
+    // first-person test room readable cover without blocking the spawn lane.
+    let divider_x = width / 2;
+    let doorway_y = height / 2 + 1;
+    for y in 3..height.saturating_sub(2) {
+        if y != doorway_y {
+            solid[y * width + divider_x] = true;
+        }
+    }
+
+    // A pair of low cover blocks creates useful DDA edges and AI line-of-sight changes.
+    let cover_x = width.saturating_sub(4);
+    if height > 8 && cover_x > 1 {
+        solid[3 * width + cover_x] = true;
+        solid[3 * width + cover_x - 1] = true;
+        solid[(height - 4) * width + 2] = true;
+    }
+    Ok(solid)
+}
+
+/// Create a bounded FPS world with one player and one AI enemy.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeCreate(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+) -> jlong {
+    // This deliberately isolated test arena is generated here in Rust.
+    // The Android scene submits only input snapshots; it does not author the
+    // collision map, player/enemy spawns, weapon parameters or combat state.
+    const WIDTH: usize = 12;
+    const HEIGHT: usize = 12;
+    let solid = match build_demo_arena(WIDTH, HEIGHT) {
+        Ok(map) => map,
+        Err(error) => {
+            throw_argument(&mut env, error);
+            return 0;
+        }
+    };
+    let session = match AndroidFpsSession::new(FpsSessionConfig {
+        width: WIDTH,
+        height: HEIGHT,
+        solid,
+        player_position: Vec2::new(2.5, 2.5),
+        player_yaw: 0.0,
+        enemy_position: Vec2::new(2.5, 7.5),
+        player_hp: 100,
+        enemy_hp: 60,
+    }) {
         Ok(session) => session,
         Err(error) => {
             throw_argument(&mut env, error);
@@ -399,6 +529,10 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_android_Rus
 #[allow(unsafe_code)]
 #[no_mangle]
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_android_RustFpsBridge_nativeStep(
+/// Advance the authoritative FPS simulation and fill a reusable 20-float state array.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeStep(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
     handle: jlong,
@@ -418,6 +552,10 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_android_Rus
     };
     if output_len != OUTPUT_FLOATS {
         throw_argument(&mut env, "FPS state output array must contain exactly 19 floats");
+        throw_argument(
+            &mut env,
+            "FPS state output array must contain exactly 20 floats",
+        );
         return 0;
     }
 
@@ -438,6 +576,9 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_android_Rus
     ]
     .iter()
     .any(|value| !value.is_finite())
+    if [frame_seconds, move_forward, move_right, look_x, look_y]
+        .iter()
+        .any(|value| !value.is_finite())
     {
         throw_argument(&mut env, "FPS input contains a non-finite value");
         return 0;
@@ -456,6 +597,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_android_Rus
         controls,
         reload_pressed != 0,
     ) {
+    if let Err(error) = session.step(f64::from(frame_seconds), controls, reload_pressed != 0) {
         throw_argument(&mut env, error);
         return 0;
     }
@@ -471,6 +613,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_android_Rus
 #[allow(unsafe_code)]
 #[no_mangle]
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_android_RustFpsBridge_nativeCastColumns(
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeCastColumns(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
     handle: jlong,
@@ -494,6 +637,10 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_android_Rus
     };
     if output_len == 0 || output_len % COLUMN_FLOATS != 0 {
         throw_argument(&mut env, "FPS ray output length must be a positive multiple of 3");
+        throw_argument(
+            &mut env,
+            "FPS ray output length must be a positive multiple of 3",
+        );
         return 0;
     }
 
@@ -556,6 +703,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_android_Rus
 #[allow(unsafe_code)]
 #[no_mangle]
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_android_RustFpsBridge_nativeResetClock(
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeResetClock(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
     handle: jlong,
@@ -580,6 +728,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_android_Rus
 #[allow(unsafe_code)]
 #[no_mangle]
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_android_RustFpsBridge_nativeDestroy(
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeDestroy(
     _env: JNIEnv<'_>,
     _class: JClass<'_>,
     handle: jlong,
@@ -595,6 +744,8 @@ mod tests {
     fn fixed_step_session_clock_catches_up_without_turns_or_unbounded_work() {
         let mut clock = FixedStepClock::new(SIMULATION_HZ, MAX_FRAME_SECONDS, MAX_STEPS_PER_FRAME)
             .unwrap();
+        let mut clock =
+            FixedStepClock::new(SIMULATION_HZ, MAX_FRAME_SECONDS, MAX_STEPS_PER_FRAME).unwrap();
         let result = clock.advance(1.0 / 30.0).unwrap();
         assert_eq!(result.fixed_steps, 4);
         assert_eq!(result.dropped_seconds, 0.0);
@@ -608,6 +759,7 @@ mod tests {
             for x in 0..width {
                 solid[y * width + x] =
                     x == 0 || y == 0 || x + 1 == width || y + 1 == height;
+                solid[y * width + x] = x == 0 || y == 0 || x + 1 == width || y + 1 == height;
             }
         }
         solid
@@ -624,7 +776,28 @@ mod tests {
             100,
             60,
         )
+        AndroidFpsSession::new(FpsSessionConfig {
+            width: 12,
+            height: 12,
+            solid: open_test_map(),
+            player_position: Vec2::new(2.5, 2.5),
+            player_yaw: 0.0,
+            enemy_position: Vec2::new(2.5, 7.5),
+            player_hp: 100,
+            enemy_hp: 60,
+        })
         .unwrap()
+    }
+
+    #[test]
+    fn demo_arena_is_generated_in_rust_with_boundary_walls_and_doorway() {
+        let map = build_demo_arena(12, 12).unwrap();
+        assert_eq!(map.len(), 144);
+        assert!(map[0]);
+        assert!(map[11]);
+        assert!(map[6 * 12 + 6]);
+        assert!(!map[7 * 12 + 6]);
+        assert!(!map[2 * 12 + 2]);
     }
 
     #[test]
@@ -647,6 +820,8 @@ mod tests {
 
         assert!(session.runtime.player_controller().position().y > 2.5);
         assert!(session.last_step_count >= 1.0);
+        let expected_bob = (2.0_f32 / SIMULATION_HZ as f32) * 8.2;
+        assert!((session.viewmodel_bob_phase - expected_bob).abs() < 0.0001);
     }
 
     #[test]
@@ -684,5 +859,23 @@ mod tests {
         assert!(MAX_MAP_CELLS >= 12 * 12);
         assert_eq!(12_usize.checked_mul(12), Some(144));
         assert_eq!(MAX_MAP_CELLS, 65_536);
+        assert_eq!(OUTPUT_FLOATS, 20);
+    }
+
+    #[test]
+    fn map_size_validation_accepts_test_arena_and_rejects_invalid_dimensions() {
+        assert_eq!(checked_map_area(12, 12), Ok(144));
+        assert_eq!(
+            checked_map_area(0, 12),
+            Err("FPS demo arena dimensions must be at least 10 by 10")
+        );
+        assert_eq!(
+            checked_map_area(12, usize::MAX),
+            Err("FPS demo arena dimensions overflow")
+        );
+        assert_eq!(
+            checked_map_area(257, 256),
+            Err("FPS demo arena exceeds the supported map size")
+        );
     }
 }

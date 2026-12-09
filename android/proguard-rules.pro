@@ -32,6 +32,16 @@
 }
 # JNI symbol names are resolved by the Rust library at runtime.
 -keep class com.shatteredpixel.shatteredpixeldungeon.android.RustFpsBridge {
+-keep class com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge {
+    native <methods>;
+}
+-keep class com.shatteredpixel.shatteredpixeldungeon.utils.RustGameModeBridge {
+    native <methods>;
+}
+-keep class com.shatteredpixel.shatteredpixeldungeon.fps.RustFpsBridge {
+    native <methods>;
+}
+-keep class com.shatteredpixel.shatteredpixeldungeon.fps.RustGameModeBridge {
     native <methods>;
 }
 -keep class com.shatteredpixel.shatteredpixeldungeon.utils.DungeonSeed {
@@ -56,5 +66,19 @@
     native <methods>;
 }
 -keep class com.shatteredpixel.shatteredpixeldungeon.actors.blobs.ParalyticGas {
+    native <methods>;
+}
+-keep class com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Poison {
+    native <methods>;
+}
+-keep class com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Burning {
+    native <methods>;
+}
+
+# JNI entry points for Rust-owned FPS simulation and AK viewmodel.
+-keep class com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge {
+    native <methods>;
+}
+-keep class com.shatteredpixel.shatteredpixeldungeon.utils.RustGameModeBridge {
     native <methods>;
 }

@@ -17,6 +17,21 @@ Do not use an isometric or oblique overhead camera for the main gameplay view. E
 - The renderer is intentionally an initial slice, not the finished asset pipeline: there is no committed AK-47 mesh, textured material system, GPU lightmap or post-processing chain yet. Those remain separate production tasks; the current greybox must not be presented as a finished 3D weapon model.
 - The repository contains **no committed 3D mesh or AK-47 model**. The Sketchfab reference is an external candidate only; see [ASSET_ATTRIBUTION.md](ASSET_ATTRIBUTION.md).
 - `AndroidLauncher` now starts `RustFpsGame`. The first playable vertical slice uses Rust DDA wall columns, a greyboxed room, a single enemy billboard, a temporary weapon silhouette, HUD and touch controls. Java owns input collection and presentation only; it does not own weapon, enemy, collision or health decisions.
+- `dungeon-fps` owns the 120 Hz fixed-step test runtime: player movement/collision/look, AK-profile weapon timing and recoil, wall-occluded hitscan, test-enemy AI/perception and health/damage.
+- `dungeon-render` contains first-person camera math, CPU-side grid DDA raycasting and the low-poly AK viewmodel pipeline.
+- The original AK-pattern OBJ/MTL asset is loaded and triangulated in Rust. Rust applies per-face material shading, perspective depth, viewmodel placement, camera sway and recoil; Android only rasterizes the returned triangles.
+- The Android title screen has an opt-in FPS test-mode entry. The original Shattered Pixel Dungeon launcher and turn-based mode remain intact.
+- The current FPS scene deliberately uses a Rust-generated test arena and one synthetic enemy. It does not yet import live `Dungeon.level`, player inventory, production `Mob` actors, campaign saves or level transitions.
+- The renderer remains a pseudo-3D vertical slice: walls use Rust DDA column queries, while the weapon is a true low-poly mesh projected into a separate foreground pass. Full world depth buffering, floor/ceiling geometry, textured materials, advanced lighting/post-processing and device-level profiling remain future work.
+
+- `dungeon-fps` runs through a Rust-owned JNI session: bounded 120 Hz movement/collision, weapon/reload/recoil timing, wall-occluded hitscan, one enemy's AI/perception and authoritative HP/damage. Rust generates the demo arena and owns player/enemy spawn defaults.
+- `dungeon-fps::hitscan` selects the nearest target and rejects targets at or behind a supplied wall-occlusion distance; it does not yet apply damage or connect to production weapon shot events.
+- `dungeon-render` contains oblique projection math and CPU-side grid DDA raycasting for first-person wall queries.
+- DDA is rendering/world-query math only. There is not yet a GPU renderer, complete scene pipeline, asset loader or integrated 3D model.
+- The renderer is still an initial greybox: there is no committed AK-47 mesh, textured wall/material pipeline, GPU lighting, post-processing or device performance profile.
+- The FPS scene is currently a test mode using a synthetic 12×12 Rust-generated arena and one synthetic enemy, not a live generated dungeon. Live `Dungeon.level`/`Char`/`Mob` bridging, a full floor/ceiling renderer, texture atlas, shadows, audio and device profiling remain separate tasks.
+- The repository contains **no committed 3D mesh or AK-47 model**. The Sketchfab reference is an external candidate only; see [ASSET_ATTRIBUTION.md](ASSET_ATTRIBUTION.md).
+- The original title screen exposes `FPS MODE`, which enters `RustFpsScene` without replacing the normal Dungeon launcher. The scene renders a Rust DDA industrial room and the real low-poly AK-pattern OBJ viewmodel: 608 vertices, 1,000 triangulated faces, wood/bakelite/steel/black materials, Rust-side flat shading, triangle sorting, camera sway, recoil and movement bob. Java only collects touch/keyboard input and rasterizes the projected triangles/state.
 
 ## Visual language
 

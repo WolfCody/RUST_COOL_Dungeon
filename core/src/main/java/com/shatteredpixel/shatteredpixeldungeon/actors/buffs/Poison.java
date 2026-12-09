@@ -30,10 +30,18 @@ import com.shatteredpixel.shatteredpixeldungeon.effects.particles.PoisonParticle
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.ui.BuffIndicator;
 import com.shatteredpixel.shatteredpixeldungeon.utils.GLog;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RustLibrary;
 import com.watabou.noosa.Image;
 import com.watabou.utils.Bundle;
 
 public class Poison extends Buff implements Hero.Doom, Buff.DOTbuff {
+
+	static {
+		RustLibrary.ensureLoaded();
+	}
+
+	private static native int nativeTickDamage(float remaining);
+	private static native int nativeTotalIncomingDamage(float remaining);
 	
 	protected float left;
 	
@@ -112,7 +120,7 @@ public class Poison extends Buff implements Hero.Doom, Buff.DOTbuff {
 			// effectively reduces dmg by 1 for every 3 duration
 			// 1, 1, 2, 2, 2, 3, 3, 3, 4
 			// 1, 1, 1, 2, 2, 2, 3, 3, 3
-			target.damage( (int)((left-1) / 3) + 1, this );
+			target.damage( nativeTickDamage(left), this );
 			spend( TICK );
 			
 			if ((left -= TICK) <= 0) {
@@ -131,11 +139,7 @@ public class Poison extends Buff implements Hero.Doom, Buff.DOTbuff {
 
 	@Override
 	public int totalIncomingDMG() {
-		int total = 0;
-		for (int i = (int)Math.ceil(left); i > 0; i--){
-			total += i/3 + 1;
-		}
-		return total;
+		return nativeTotalIncomingDamage(left);
 	}
 
 	@Override
