@@ -12,37 +12,39 @@
 
 ## Verified repository status — 2026-12-09
 
-The upstream starting snapshot is Shattered Pixel Dungeon 4.0.3. The fork remains a Gradle-based Java application. Android, desktop, and iOS continue to launch the legacy Java game; Rust has not yet replaced the application's runtime gameplay logic.
+The upstream starting snapshot is Shattered Pixel Dungeon 4.0.3. The fork remains a Gradle-based Java application. Android, desktop, and iOS still launch the legacy Java game; Rust has not yet replaced the application's gameplay runtime, and no Java gameplay implementation has been removed.
 
-The current source inventory contains **1,324 Java files and 6 Rust files**. File counts are useful for inventory only and are not a valid migration percentage.
+The current source inventory contains **1,324 Java files and 7 Rust files**. File counts are inventory information only and are not a migration percentage.
 
 ### Production-SLOC measurement
 
-The verified master baseline after the pathfinding cleanup reported:
+The current master commit `6d0a651acad365b8140d3697fb15b35d67650b34` passed the full Rust GitHub Actions workflow. The verified inventory is:
 
 | Metric | SLOC |
 |---|---:|
-| Rust production source | 705 |
+| Rust production source | 1,028 |
 | Non-Rust production source (currently Java) | 166,103 |
-| Total eligible source | 166,808 |
-| Rust share | **0.42%** |
+| Total eligible source | 167,131 |
+| Rust share | **0.62%** |
 | Target | **75.00%** |
-| Remaining gap | **74.58 percentage points** |
+| Remaining gap | **74.38 percentage points** |
 
-Reproduce it with `python3 tools/rust_migration_metrics.py`. The scanner counts non-empty, non-comment-only source lines in maintained production roots and excludes inline unit tests, other tests, generated/build output, vendored dependencies, assets, translations, and documentation. Use the same path filters for every comparison.
+Run `python3 tools/rust_migration_metrics.py` to reproduce the report. The scanner counts non-empty, non-comment-only source lines in maintained production roots. It excludes tests (including inline Rust test modules), generated/build output, vendored dependencies, assets, translations, and documentation. Keep the same filters on every comparison.
 
-The 75% target is **not yet reached**. The Rust libraries are foundational building blocks, not a replacement for the Java application runtime. The lower count relative to the earlier 0.50% snapshot reflects removal of a duplicate pathfinding implementation, not loss of the retained implementation.
+The 75% target is **not yet achieved**. A Rust library compiling on the host does not mean that the game currently executes that subsystem through Rust.
 
-### Rust code currently present
+### Rust implementation snapshot
 
-- `dungeon-core`: safe boolean-array helpers, deterministic math, `PointI`/`PointF`/`RectI` geometry, and a checked row-major grid with stable neighbour order and distance-map support.
-- `dungeon-pathfinding`: legacy-ordered eight-neighbour distance maps, shortest-path reconstruction, first-step lookup, finite distance limits, and blocked-start handling.
+- `dungeon-core`: safe boolean-array helpers, deterministic math, integer/floating-point geometry (`PointI`, `PointF`, `RectI`), checked row-major grid primitives, and recursive eight-octant shadowcasting field-of-view.
+- `dungeon-pathfinding`: legacy-ordered distance maps, shortest paths, first-step lookup, finite movement limits, blocked-start handling, and the initial `PathFinder.getStepBack` retreat port.
 
-The duplicate pathfinding module previously present in `dungeon-core` has been removed. Keep the dedicated pathfinding crate as the single implementation so the two APIs cannot drift. The remaining legacy `PathFinder.getStepBack` behavior and golden parity fixtures are still outstanding.
+The step-back port preserves the requested escape-distance ring and the legacy `canApproachFromPos=false` behavior that mutates the passability buffer to prevent approaching the threat. It validates coordinates and buffer sizes before mutation.
 
-The Rust workspace currently has **28 unit tests**: 20 in `dungeon-core` and 8 in `dungeon-pathfinding`. The master Rust workflow passes formatting, tests, Clippy with warnings denied, and the production-SLOC report.
+The shadowcasting port keeps the blocking tile visible while hiding cells behind it, preserves the legacy distance-two corner-fill exception, and clamps view radius to 20. Out-of-bounds map cells are treated as opaque for safe deterministic edge handling.
 
-**Runtime integration:** Rust crates currently compile and test independently. Gradle, Android, desktop, and iOS still use the legacy Java runtime. No Java gameplay implementation has been removed, and platform smoke tests remain a later gate.
+The current Rust workspace has **39 passing unit tests** (27 in `dungeon-core`, 12 in `dungeon-pathfinding`). The latest master workflow passed formatting, all tests, Clippy with warnings denied, and the production-SLOC report.
+
+**Runtime integration is still outstanding.** Gradle, Android, desktop, and iOS continue to use the Java runtime. The Rust crates are standalone and not yet called by the application. Golden parity fixtures against the exact Java `PathFinder` and `ShadowCaster` behavior are still required before switching callers.
 
 ## Target architecture
 
