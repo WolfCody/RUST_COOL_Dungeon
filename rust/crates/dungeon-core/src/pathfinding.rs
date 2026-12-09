@@ -46,8 +46,8 @@ pub fn distance_map(
         validate_index(grid, goal)?;
     }
 
-    let mut distances = vec![None; grid.len()];
-    let mut queue = VecDeque::with_capacity(grid.len());
+    let mut distances = vec![None; grid.cell_count()];
+    let mut queue = VecDeque::with_capacity(grid.cell_count());
 
     for &goal in goals {
         if distances[goal].is_none() {
@@ -64,7 +64,7 @@ pub fn distance_map(
             .neighbors(current, connectivity)
             .ok_or(PathError::InvalidIndex {
                 index: current,
-                cell_count: grid.len(),
+                cell_count: grid.cell_count(),
             })?;
 
         for neighbor in neighbors {
@@ -115,7 +115,7 @@ pub fn shortest_path(
             .neighbors(current, connectivity)
             .ok_or(PathError::InvalidIndex {
                 index: current,
-                cell_count: grid.len(),
+                cell_count: grid.cell_count(),
             })?;
 
         let mut next_step = None;
@@ -145,9 +145,9 @@ pub fn shortest_path(
 }
 
 fn validate_passability(grid: GridSize, passable: &[bool]) -> Result<(), PathError> {
-    if passable.len() != grid.len() {
+    if passable.len() != grid.cell_count() {
         return Err(PathError::PassabilityLengthMismatch {
-            expected: grid.len(),
+            expected: grid.cell_count(),
             actual: passable.len(),
         });
     }
@@ -156,10 +156,10 @@ fn validate_passability(grid: GridSize, passable: &[bool]) -> Result<(), PathErr
 }
 
 fn validate_index(grid: GridSize, index: usize) -> Result<(), PathError> {
-    if index >= grid.len() {
+    if index >= grid.cell_count() {
         return Err(PathError::InvalidIndex {
             index,
-            cell_count: grid.len(),
+            cell_count: grid.cell_count(),
         });
     }
 

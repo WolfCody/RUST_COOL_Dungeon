@@ -77,7 +77,7 @@ impl GridSize {
         self.height
     }
 
-    pub const fn len(self) -> usize {
+    pub const fn cell_count(self) -> usize {
         self.cell_count
     }
 
@@ -166,7 +166,7 @@ mod tests {
         assert_eq!(index, 25);
         assert_eq!(grid.coord_of(index), Some(coord));
         assert_eq!(grid.index_of(Coord::new(7, 0)), None);
-        assert_eq!(grid.coord_of(grid.len()), None);
+        assert_eq!(grid.coord_of(grid.cell_count()), None);
     }
 
     #[test]
