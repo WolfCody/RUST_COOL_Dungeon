@@ -321,7 +321,11 @@ fn get_session_mut(
 }
 
 fn build_demo_arena(width: usize, height: usize) -> Vec<bool> {
-    let mut solid = vec![false; width * height];
+    let area = width
+        .checked_mul(height)
+        .filter(|area| *area <= MAX_MAP_CELLS)
+        .expect("FPS demo arena dimensions exceed the supported map size");
+    let mut solid = vec![false; area];
     for y in 0..height {
         for x in 0..width {
             solid[y * width + x] =
