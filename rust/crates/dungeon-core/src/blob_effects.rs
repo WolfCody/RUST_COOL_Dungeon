@@ -122,6 +122,74 @@ pub fn evolve_freezing_cell(freezing: i32, fire: i32) -> FreezingCellOutcome {
     }
 }
 
+
+/// Inputs for the character-side chill/frost decision made by Freezing.freeze.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FreezingCharacterInput {
+    /// Whether the character already has Frost.
+    pub already_frosted: bool,
+    /// Whether the character already has Chill.
+    pub already_chilled: bool,
+    /// Current Chill cooldown, when Chill exists.
+    pub chill_cooldown: f32,
+    /// Character resistance multiplier for Chill.
+    pub chill_resistance: f32,
+    /// Whether the cell contains water.
+    pub in_water: bool,
+    /// Whether the character is immune to Frost.
+    pub frost_immune: bool,
+}
+
+/// Character-side durations requested by one Freezing.freeze call.
+///
+/// None means that the adapter must not attach or prolong that effect.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FreezingCharacterOutcome {
+    /// Duration to add to Frost (existing Frost gets two game-time units).
+    pub frost_duration: Option<f32>,
+    /// Duration to add to Chill.
+    pub chill_duration: Option<f32>,
+}
+
+/// Evaluates the legacy Freezing.freeze character rules without applying buffs.
+///
+/// Water increases the initial Chill addition from three to five. Existing
+/// Chill is capped at the ten-unit Chill duration after resistance is
+/// accounted for. Reaching that cap can trigger Frost unless Frost-immune.
+pub fn freezing_character_effect(input: FreezingCharacterInput) -> FreezingCharacterOutcome {
+    if input.already_frosted {
+        return FreezingCharacterOutcome {
+            frost_duration: Some(2.0),
+            chill_duration: None,
+        };
+    }
+
+    let mut chill_to_add = if input.in_water { 5.0 } else { 3.0 };
+    if input.already_chilled {
+        let chill_to_cap = (10.0 - input.chill_cooldown) / input.chill_resistance;
+        chill_to_add = chill_to_add.min(chill_to_cap);
+    }
+
+    let chill_duration = if chill_to_add > 0.0 {
+        Some(chill_to_add)
+    } else {
+        None
+    };
+    let frost_duration = if input.already_chilled
+        && input.chill_cooldown >= 10.0
+        && !input.frost_immune
+    {
+        Some(10.0)
+    } else {
+        None
+    };
+
+    FreezingCharacterOutcome {
+        frost_duration,
+        chill_duration,
+    }
+}
+
 /// Returns whether a positive-volume gas cell affects a non-immune character.
 ///
 /// ToxicGas and ParalyticGas both use this exact volume/immune gate before
