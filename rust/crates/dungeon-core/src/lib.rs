@@ -17,3 +17,4 @@ pub mod math;
 pub mod rng;
 pub mod scheduler;
 pub mod shadow_casting;
+pub mod visibility;
