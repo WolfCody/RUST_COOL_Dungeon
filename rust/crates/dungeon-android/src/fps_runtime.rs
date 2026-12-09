@@ -4,7 +4,6 @@
 //! Android layer supplies controls and the static map snapshot; Rust owns the
 //! controller, weapon, hitscan, enemy brains, health and damage resolution.
 
-use core::f32::consts::TAU;
 use dungeon_core::character_damage::CharacterVitals;
 use dungeon_fps::clock::FixedStepClock;
 use dungeon_fps::{
@@ -14,7 +13,7 @@ use dungeon_fps::{
 };
 use dungeon_render::raycast::{GridRaycaster, RaySide};
 use jni::objects::{JClass, JFloatArray};
-use jni::sys::{jboolean, jfloat, jint, jlong};
+use jni::sys::{jboolean, jfloat, jlong};
 use jni::JNIEnv;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -75,6 +74,7 @@ fn throw_state(env: &mut JNIEnv<'_>, message: impl AsRef<str>) {
 }
 
 impl AndroidFpsSession {
+    #[allow(clippy::too_many_arguments)]
     fn new(
         width: usize,
         height: usize,
@@ -696,7 +696,6 @@ mod tests {
 
     #[test]
     fn map_size_is_bounded_before_buffer_allocation() {
-        assert!(MAX_MAP_CELLS >= 12 * 12);
         assert_eq!(12_usize.checked_mul(12), Some(144));
         assert_eq!(MAX_MAP_CELLS, 65_536);
     }
