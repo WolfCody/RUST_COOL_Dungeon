@@ -44,6 +44,10 @@ pub enum PathError {
     DimensionsTooLarge,
     DimensionOverflow,
     PassabilityLengthMismatch { expected: usize, actual: usize },
+    GoalMaskLengthMismatch { expected: usize, actual: usize },
+    DistanceBufferLengthMismatch { expected: usize, actual: usize },
+    QueueBufferLengthMismatch { expected: usize, actual: usize },
+    CellIndexOverflow,
     CoordinateOutOfBounds { x: i32, y: i32 },
     DistanceOverflow,
 }
@@ -60,6 +64,18 @@ impl core::fmt::Display for PathError {
                 f,
                 "passability map has length {actual}, expected {expected}"
             ),
+            Self::GoalMaskLengthMismatch { expected, actual } => {
+                write!(f, "goal mask has length {actual}, expected {expected}")
+            }
+            Self::DistanceBufferLengthMismatch { expected, actual } => {
+                write!(f, "distance buffer has length {actual}, expected {expected}")
+            }
+            Self::QueueBufferLengthMismatch { expected, actual } => {
+                write!(f, "queue buffer has length {actual}, expected {expected}")
+            }
+            Self::CellIndexOverflow => {
+                f.write_str("grid contains more cells than an i32 queue index can represent")
+            }
             Self::CoordinateOutOfBounds { x, y } => {
                 write!(f, "grid coordinate ({x}, {y}) is out of bounds")
             }
@@ -141,6 +157,224 @@ impl GridShape {
 
         Some(next_y * self.width + next_x)
     }
+}
+
+
+/// A value used by the legacy passability/goal masks.
+///
+/// Java's JNI `jboolean` arrays are byte-backed, so implementing this trait
+/// for `u8` lets the Android adapter borrow those arrays without allocating a
+/// converted `Vec<bool>`.
+pub trait PathMaskValue {
+    /// Returns whether the mask cell is enabled.
+    fn is_set(&self) -> bool;
+}
+
+impl PathMaskValue for bool {
+    fn is_set(&self) -> bool {
+        *self
+    }
+}
+
+impl PathMaskValue for u8 {
+    fn is_set(&self) -> bool {
+        *self != 0
+    }
+}
+
+fn validate_work_buffers(
+    shape: GridShape,
+    distances: &[i32],
+    queue: &[i32],
+) -> Result<(), PathError> {
+    if shape.len > i32::MAX as usize {
+        return Err(PathError::CellIndexOverflow);
+    }
+    if distances.len() != shape.len {
+        return Err(PathError::DistanceBufferLengthMismatch {
+            expected: shape.len,
+            actual: distances.len(),
+        });
+    }
+    if queue.len() != shape.len {
+        return Err(PathError::QueueBufferLengthMismatch {
+            expected: shape.len,
+            actual: queue.len(),
+        });
+    }
+    Ok(())
+}
+
+fn build_distance_map_into_internal<P, I>(
+    shape: GridShape,
+    passable: &[P],
+    distances: &mut [i32],
+    queue: &mut [i32],
+    seeds: I,
+    limit: Option<i32>,
+    stop_at: Option<usize>,
+) -> Result<bool, PathError>
+where
+    P: PathMaskValue,
+    I: IntoIterator<Item = usize>,
+{
+    distances.fill(i32::MAX);
+
+    let mut tail = 0_usize;
+    for seed in seeds {
+        if distances[seed] != 0 {
+            distances[seed] = 0;
+            queue[tail] = seed as i32;
+            tail += 1;
+        }
+    }
+
+    let mut head = 0_usize;
+    while head < tail {
+        let step = queue[head] as usize;
+        head += 1;
+
+        if stop_at == Some(step) {
+            return Ok(true);
+        }
+
+        let next_distance = distances[step]
+            .checked_add(1)
+            .ok_or(PathError::DistanceOverflow)?;
+        if limit.is_some_and(|max_distance| next_distance > max_distance) {
+            break;
+        }
+
+        // This order mirrors Java PathFinder.dirLR exactly:
+        // NW, W, SW, N, S, NE, E, SE.
+        for (dx, dy) in BFS_DIRECTIONS {
+            let Some(next) = shape.neighbour(step, dx, dy) else {
+                continue;
+            };
+
+            // The starting actor cell is a permitted terminal even when it
+            // is blocked; this matches both legacy single- and multi-goal BFS.
+            if (passable[next].is_set() || stop_at == Some(next))
+                && distances[next] > next_distance
+            {
+                distances[next] = next_distance;
+                queue[tail] = next as i32;
+                tail += 1;
+            }
+        }
+    }
+
+    Ok(stop_at.is_none())
+}
+
+/// Build a legacy-compatible distance map directly into caller-owned buffers.
+///
+/// Distances use Java's `Integer.MAX_VALUE` sentinel. The destination is
+/// seeded even when it is blocked. When `stop_at` is supplied, the search
+/// stops as soon as that cell is removed from the queue, as in PathFinder's
+/// private path-search overload. A blocked `stop_at` cell is still admitted
+/// as the terminal actor position.
+///
+/// The function does not allocate and validates all lengths/coordinates
+/// before mutating the output buffers.
+pub fn build_distance_map_into<P: PathMaskValue>(
+    width: usize,
+    height: usize,
+    passable: &[P],
+    destination: PointI,
+    distances: &mut [i32],
+    queue: &mut [i32],
+    limit: Option<i32>,
+    stop_at: Option<PointI>,
+) -> Result<bool, PathError> {
+    let shape = GridShape::new(width, height)?;
+    validate_passability(
+        shape,
+        // The existing validator is specialised for bool; validate byte
+        // masks here through the same checked shape contract.
+        &[],
+    )
+    .or_else(|_| {
+        if passable.len() == shape.len {
+            Ok(())
+        } else {
+            Err(PathError::PassabilityLengthMismatch {
+                expected: shape.len,
+                actual: passable.len(),
+            })
+        }
+    })?;
+    validate_work_buffers(shape, distances, queue)?;
+
+    let destination_index = shape.index_of(destination)?;
+    let stop_index = stop_at.map(|point| shape.index_of(point)).transpose()?;
+    if stop_index == Some(destination_index) {
+        // Legacy PathFinder returns false without resetting its existing map.
+        return Ok(false);
+    }
+
+    build_distance_map_into_internal(
+        shape,
+        passable,
+        distances,
+        queue,
+        core::iter::once(destination_index),
+        limit,
+        stop_index,
+    )
+}
+
+/// Build a multi-source distance map from a caller-owned goal mask.
+///
+/// Goals are seeded in ascending cell-index order, matching Java's scan over
+/// the boolean goal array. The same blocked-start terminal exception and early
+/// stop semantics as the single-destination overload are preserved.
+pub fn build_distance_map_to_any_into<P, G>(
+    width: usize,
+    height: usize,
+    passable: &[P],
+    goals: &[G],
+    distances: &mut [i32],
+    queue: &mut [i32],
+    stop_at: Option<PointI>,
+) -> Result<bool, PathError>
+where
+    P: PathMaskValue,
+    G: PathMaskValue,
+{
+    let shape = GridShape::new(width, height)?;
+    if passable.len() != shape.len {
+        return Err(PathError::PassabilityLengthMismatch {
+            expected: shape.len,
+            actual: passable.len(),
+        });
+    }
+    if goals.len() != shape.len {
+        return Err(PathError::GoalMaskLengthMismatch {
+            expected: shape.len,
+            actual: goals.len(),
+        });
+    }
+    validate_work_buffers(shape, distances, queue)?;
+
+    let stop_index = stop_at.map(|point| shape.index_of(point)).transpose()?;
+    if stop_index.is_some_and(|index| goals[index].is_set()) {
+        // Legacy multi-goal PathFinder also leaves the previous map intact.
+        return Ok(false);
+    }
+
+    build_distance_map_into_internal(
+        shape,
+        passable,
+        distances,
+        queue,
+        goals
+            .iter()
+            .enumerate()
+            .filter_map(|(index, goal)| goal.is_set().then_some(index)),
+        None,
+        stop_index,
+    )
 }
 
 fn validate_passability(shape: GridShape, passable: &[bool]) -> Result<(), PathError> {
@@ -470,6 +704,120 @@ pub fn get_step_back(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+
+    #[test]
+    fn caller_owned_distance_map_matches_java_neighbour_order() {
+        let passable = [true; 9];
+        let mut distances = [i32::MAX; 9];
+        let mut queue = [-1; 9];
+
+        assert!(build_distance_map_into(
+            3, 3, &passable, PointI::new(1, 1),
+            &mut distances, &mut queue, None, None,
+        ).unwrap());
+
+        assert_eq!(distances, [1, 1, 1, 1, 0, 1, 1, 1, 1]);
+        assert_eq!(&queue, &[4, 0, 3, 6, 1, 7, 2, 5, 8]);
+    }
+
+    #[test]
+    fn caller_owned_distance_map_preserves_finite_and_negative_limits() {
+        let passable = [true; 5];
+        let mut distances = [77; 5];
+        let mut queue = [0; 5];
+
+        build_distance_map_into(
+            5, 1, &passable, PointI::new(2, 0),
+            &mut distances, &mut queue, Some(1), None,
+        ).unwrap();
+        assert_eq!(distances, [i32::MAX, 1, 0, 1, i32::MAX]);
+
+        build_distance_map_into(
+            5, 1, &passable, PointI::new(2, 0),
+            &mut distances, &mut queue, Some(-1), None,
+        ).unwrap();
+        assert_eq!(distances, [i32::MAX, i32::MAX, 0, i32::MAX, i32::MAX]);
+    }
+
+    #[test]
+    fn caller_owned_distance_map_allows_a_blocked_start_and_stops_early() {
+        let passable = [true, true, false, true, true];
+        let mut distances = [i32::MAX; 5];
+        let mut queue = [0; 5];
+
+        let found = build_distance_map_into(
+            5, 1, &passable, PointI::new(0, 0),
+            &mut distances, &mut queue, None, Some(PointI::new(2, 0)),
+        ).unwrap();
+
+        assert!(found);
+        assert_eq!(distances, [0, 1, 2, 3, 4]);
+        assert_eq!(&queue[..5], &[0, 1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn caller_owned_multi_goal_map_preserves_java_seed_order_and_blocked_start() {
+        let passable = [true; 9];
+        let mut goals = [false; 9];
+        goals[2] = true;
+        goals[6] = true;
+        let mut distances = [i32::MAX; 9];
+        let mut queue = [0; 9];
+
+        assert!(build_distance_map_to_any_into(
+            3, 3, &passable, &goals, &mut distances, &mut queue,
+            Some(PointI::new(1, 1)),
+        ).unwrap());
+        assert_eq!(&queue[..2], &[2, 6]);
+        assert_eq!(distances[4], 1);
+    }
+
+    #[test]
+    fn caller_owned_multi_goal_map_keeps_previous_field_when_start_is_a_goal() {
+        let passable = [true; 4];
+        let mut goals = [false; 4];
+        goals[0] = true;
+        let mut distances = [17; 4];
+        let mut queue = [23; 4];
+
+        assert!(!build_distance_map_to_any_into(
+            2, 2, &passable, &goals, &mut distances, &mut queue,
+            Some(PointI::new(0, 0)),
+        ).unwrap());
+        assert_eq!(distances, [17; 4]);
+        assert_eq!(queue, [23; 4]);
+    }
+
+    #[test]
+    fn caller_owned_distance_map_validates_all_buffers_before_mutation() {
+        let passable = [true; 4];
+        let mut distances = [17; 4];
+        let mut short_queue = [23; 3];
+
+        assert_eq!(
+            build_distance_map_into(
+                2, 2, &passable, PointI::new(0, 0),
+                &mut distances, &mut short_queue, None, None,
+            ),
+            Err(PathError::QueueBufferLengthMismatch { expected: 4, actual: 3 }),
+        );
+        assert_eq!(distances, [17; 4]);
+    }
+
+    #[test]
+    fn caller_owned_distance_map_accepts_byte_backed_jni_masks() {
+        let passable = [1_u8, 0, 1, 1, 1, 1];
+        let mut distances = [i32::MAX; 6];
+        let mut queue = [0; 6];
+
+        build_distance_map_into(
+            3, 2, &passable, PointI::new(0, 0),
+            &mut distances, &mut queue, None, None,
+        ).unwrap();
+        assert_eq!(distances[1], i32::MAX);
+        assert_eq!(distances[5], 2);
+    }
 
     #[test]
     fn path_excludes_start_and_includes_destination() {
