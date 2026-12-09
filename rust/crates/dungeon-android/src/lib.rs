@@ -211,6 +211,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_buff
 }
 
 /// Resolve one Burning actor tick; Java retains RNG and all game-world side effects.
+#[allow(clippy::too_many_arguments)]
 #[allow(unsafe_code)]
 #[no_mangle]
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_buffs_Burning_nativeTick(
