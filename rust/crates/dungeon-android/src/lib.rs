@@ -4,8 +4,10 @@
 //! seed parser remains platform-independent and is exercised by its own
 //! deterministic compatibility tests.
 
-use dungeon_core::blob_effects::{self, FreezingCharacterInput, FreezingCharacterOutcome};
-use dungeon_core::dungeon_seed;
+use dungeon_core::{
+    dungeon_seed,
+    stench_gas::{stench_gas_cell_effect, StenchGasCellInput},
+};
 use jni::objects::{JClass, JString};
 use jni::sys::{jboolean, jfloat, jint, jlong, jstring};
 use jni::JNIEnv;
@@ -191,29 +193,25 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_Dunge
     make_java_string(&mut env, &formatted)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// Return the StenchGas side effects selected by the Rust gameplay rules.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_blobs_StenchGas_nativeEffectFlagsAtCell(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    volume: jint,
+    immune: jboolean,
+    is_hero: jboolean,
+    already_paralysed: jboolean,
+    fetid_rat_present: jboolean,
+) -> jint {
+    let outcome = stench_gas_cell_effect(StenchGasCellInput {
+        volume,
+        immune: immune != 0,
+        is_hero: is_hero != 0,
+        already_paralysed: already_paralysed != 0,
+        fetid_rat_present: fetid_rat_present != 0,
+    });
 
-    #[test]
-    fn packed_freezing_effects_decode_into_java_float_durations() {
-        let packed = pack_freezing_effects(FreezingCharacterOutcome {
-            frost_duration: Some(2.0),
-            chill_duration: Some(3.0),
-        }) as u64;
-
-        assert_eq!(f32::from_bits((packed >> 32) as u32), 2.0);
-        assert_eq!(f32::from_bits(packed as u32), 3.0);
-    }
-
-    #[test]
-    fn absent_freezing_effects_use_zero_duration_sentinels() {
-        let packed = pack_freezing_effects(FreezingCharacterOutcome {
-            frost_duration: None,
-            chill_duration: None,
-        }) as u64;
-
-        assert_eq!(f32::from_bits((packed >> 32) as u32), 0.0);
-        assert_eq!(f32::from_bits(packed as u32), 0.0);
-    }
+    i32::from(outcome.effect_flags())
 }
