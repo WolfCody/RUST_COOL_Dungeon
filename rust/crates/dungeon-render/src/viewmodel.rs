@@ -100,11 +100,23 @@ fn parse_mtl(source: &str) -> Result<std::collections::HashMap<String, [f32; 3]>
             }
             Some("Kd") => {
                 let color = [
-                    fields.next().and_then(|v| v.parse::<f32>().ok()).ok_or(ViewmodelError::InvalidMaterial)?,
-                    fields.next().and_then(|v| v.parse::<f32>().ok()).ok_or(ViewmodelError::InvalidMaterial)?,
-                    fields.next().and_then(|v| v.parse::<f32>().ok()).ok_or(ViewmodelError::InvalidMaterial)?,
+                    fields
+                        .next()
+                        .and_then(|v| v.parse::<f32>().ok())
+                        .ok_or(ViewmodelError::InvalidMaterial)?,
+                    fields
+                        .next()
+                        .and_then(|v| v.parse::<f32>().ok())
+                        .ok_or(ViewmodelError::InvalidMaterial)?,
+                    fields
+                        .next()
+                        .and_then(|v| v.parse::<f32>().ok())
+                        .ok_or(ViewmodelError::InvalidMaterial)?,
                 ];
-                if color.iter().any(|value| !value.is_finite() || !(0.0..=1.0).contains(value)) {
+                if color
+                    .iter()
+                    .any(|value| !value.is_finite() || !(0.0..=1.0).contains(value))
+                {
                     return Err(ViewmodelError::InvalidMaterial);
                 }
                 let name = current.as_ref().ok_or(ViewmodelError::InvalidMaterial)?;
@@ -117,10 +129,7 @@ fn parse_mtl(source: &str) -> Result<std::collections::HashMap<String, [f32; 3]>
     Ok(materials)
 }
 
-fn parse_obj(
-    obj: &str,
-    mtl: &str,
-) -> Result<ViewmodelMesh, ViewmodelError> {
+fn parse_obj(obj: &str, mtl: &str) -> Result<ViewmodelMesh, ViewmodelError> {
     let materials = parse_mtl(mtl)?;
     let mut vertices: Vec<[f32; 3]> = Vec::new();
     let mut triangles = Vec::new();
@@ -131,9 +140,18 @@ fn parse_obj(
         match fields.next() {
             Some("v") => {
                 let point = [
-                    fields.next().and_then(|v| v.parse::<f32>().ok()).ok_or(ViewmodelError::InvalidObjVertex)?,
-                    fields.next().and_then(|v| v.parse::<f32>().ok()).ok_or(ViewmodelError::InvalidObjVertex)?,
-                    fields.next().and_then(|v| v.parse::<f32>().ok()).ok_or(ViewmodelError::InvalidObjVertex)?,
+                    fields
+                        .next()
+                        .and_then(|v| v.parse::<f32>().ok())
+                        .ok_or(ViewmodelError::InvalidObjVertex)?,
+                    fields
+                        .next()
+                        .and_then(|v| v.parse::<f32>().ok())
+                        .ok_or(ViewmodelError::InvalidObjVertex)?,
+                    fields
+                        .next()
+                        .and_then(|v| v.parse::<f32>().ok())
+                        .ok_or(ViewmodelError::InvalidObjVertex)?,
                 ];
                 if point.iter().any(|value| !value.is_finite()) {
                     return Err(ViewmodelError::InvalidObjVertex);
@@ -142,19 +160,28 @@ fn parse_obj(
             }
             Some("usemtl") => {
                 let name = fields.next().ok_or(ViewmodelError::MissingMaterial)?;
-                active_material = Some(*materials.get(name).ok_or(ViewmodelError::MissingMaterial)?);
+                active_material =
+                    Some(*materials.get(name).ok_or(ViewmodelError::MissingMaterial)?);
             }
             Some("f") => {
                 let color = active_material.ok_or(ViewmodelError::MissingMaterial)?;
                 let mut indices = Vec::new();
                 for field in fields {
-                    let raw = field.split('/').next().ok_or(ViewmodelError::InvalidFaceIndex)?;
-                    let index = raw.parse::<isize>().map_err(|_| ViewmodelError::InvalidFaceIndex)?;
+                    let raw = field
+                        .split('/')
+                        .next()
+                        .ok_or(ViewmodelError::InvalidFaceIndex)?;
+                    let index = raw
+                        .parse::<isize>()
+                        .map_err(|_| ViewmodelError::InvalidFaceIndex)?;
                     let resolved = if index > 0 {
                         usize::try_from(index - 1).map_err(|_| ViewmodelError::InvalidFaceIndex)?
                     } else {
                         let offset = index.unsigned_abs();
-                        vertices.len().checked_sub(offset).ok_or(ViewmodelError::InvalidFaceIndex)?
+                        vertices
+                            .len()
+                            .checked_sub(offset)
+                            .ok_or(ViewmodelError::InvalidFaceIndex)?
                     };
                     if resolved >= vertices.len() {
                         return Err(ViewmodelError::InvalidFaceIndex);
@@ -262,8 +289,7 @@ fn transform_vertex(
     (
         ScreenVertex {
             x: center_x + local_x * perspective + bob_x * width + recoil_x,
-            y: center_y - local_y * perspective + pitch_lift * height
-                + bob_y * height + recoil_y,
+            y: center_y - local_y * perspective + pitch_lift * height + bob_y * height + recoil_y,
         },
         depth,
     )
@@ -345,7 +371,12 @@ pub fn camera_pose_from_fps(
     yaw: f32,
     pitch: f32,
 ) -> Result<CameraPose, crate::camera::CameraError> {
-    CameraPose::new(Vec3::new(position[0], position[1], position[2]), yaw, pitch, 1.52)
+    CameraPose::new(
+        Vec3::new(position[0], position[1], position[2]),
+        yaw,
+        pitch,
+        1.52,
+    )
 }
 
 #[cfg(test)]
@@ -357,17 +388,22 @@ mod tests {
         let mesh = ak47_mesh().unwrap();
         assert!(mesh.triangles.len() > 500);
         assert!(mesh.triangles.len() < 2_000);
-        assert!(mesh.triangles.iter().any(|t| t.base_color[0] > t.base_color[1] * 1.35));
+        assert!(mesh
+            .triangles
+            .iter()
+            .any(|t| t.base_color[0] > t.base_color[1] * 1.35));
         assert!(mesh.triangles.iter().any(|t| t.base_color[0] < 0.2));
     }
 
     #[test]
     fn model_projection_is_finite_and_fits_the_lower_right_view() {
         let mut output = vec![0.0; ak47_viewmodel_triangle_count().unwrap() * FLOATS_PER_TRIANGLE];
-        let written = render_ak47_viewmodel(1080.0, 2400.0, ViewmodelPose::default(), &mut output).unwrap();
+        let written =
+            render_ak47_viewmodel(1080.0, 2400.0, ViewmodelPose::default(), &mut output).unwrap();
         assert_eq!(written * FLOATS_PER_TRIANGLE, output.len());
         assert!(output.iter().all(|value| value.is_finite()));
-        let xs = output.chunks_exact(FLOATS_PER_TRIANGLE)
+        let xs = output
+            .chunks_exact(FLOATS_PER_TRIANGLE)
             .flat_map(|triangle| [triangle[0], triangle[2], triangle[4]]);
         let min_x = xs.fold(f32::INFINITY, f32::min);
         assert!(min_x > 300.0 && min_x < 800.0);
@@ -389,7 +425,8 @@ mod tests {
                 camera_yaw_sway: 0.1,
             },
             &mut moving,
-        ).unwrap();
+        )
+        .unwrap();
         assert_ne!(idle, moving);
     }
 
@@ -409,7 +446,10 @@ mod tests {
             render_ak47_viewmodel(
                 800.0,
                 600.0,
-                ViewmodelPose { recoil: f32::NAN, ..ViewmodelPose::default() },
+                ViewmodelPose {
+                    recoil: f32::NAN,
+                    ..ViewmodelPose::default()
+                },
                 &mut output
             ),
             Err(ViewmodelError::NonFinitePose)
