@@ -1776,5 +1776,3 @@ mod hero_damage_roll_jni_tests {
         );
     }
 }
-
-
