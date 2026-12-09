@@ -36,10 +36,7 @@ impl FixedStepClock {
         if updates_per_second == 0 {
             return Err(ClockError::InvalidRate);
         }
-        if !max_frame_seconds.is_finite()
-            || max_frame_seconds <= 0.0
-            || max_steps_per_frame == 0
-        {
+        if !max_frame_seconds.is_finite() || max_frame_seconds <= 0.0 || max_steps_per_frame == 0 {
             return Err(ClockError::InvalidLimits);
         }
         Ok(Self {
@@ -89,7 +86,9 @@ impl core::fmt::Display for ClockError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::InvalidRate => f.write_str("simulation update rate must be greater than zero"),
-            Self::InvalidLimits => f.write_str("fixed-step clock limits must be finite and positive"),
+            Self::InvalidLimits => {
+                f.write_str("fixed-step clock limits must be finite and positive")
+            }
             Self::InvalidDelta => f.write_str("frame delta must be finite and non-negative"),
         }
     }
