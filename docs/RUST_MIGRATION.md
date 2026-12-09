@@ -6,7 +6,7 @@ RUST COOL Dungeon is a fan-made fork derived from Shattered Pixel Dungeon. The a
 
 The Rust workspace currently contains three platform-independent crates: (the following modules are pure Rust kernels; the Java application remains authoritative until runtime adapters switch callers.)
 
-- **dungeon-core:** safe BArray-style boolean operations; deterministic math; PointI/PointF/RectI geometry; checked grid primitives; Java-compatible RNG and nested random streams; recursive ShadowCaster; Level-level visibility composition; Ballistica projectile tracing and collision rules; actor turn scheduler; timed/counter/shield buff state; character HP/HT/deathMarked state; hit resolution; armor/weapon combat arithmetic; incoming damage processing; firearm state; shared Blob field evolution and compact snapshots; room geometry/connection graphs and door contracts; character movement, interaction, Ally Warp and Vertigo decisions.
+- **dungeon-core:** safe BArray-style boolean operations; deterministic math; PointI/PointF/RectI geometry; checked grid primitives; Java-compatible RNG and nested random streams; recursive ShadowCaster; Level-level visibility composition; Ballistica projectile tracing and collision rules; actor turn scheduler; timed/counter/shield buff state; character HP/HT/deathMarked state; hit resolution; armor/weapon combat arithmetic; incoming damage processing; firearm state; shared Blob field evolution and compact snapshots; fire/freezing cell precedence and gas-effect gates; room geometry, graph connections, free-space and angle placement; character movement, interaction, Ally Warp and Vertigo decisions.
 - **dungeon-pathfinding:** legacy-ordered eight-neighbour distance maps, shortest-path reconstruction, first-step lookup, finite distance limits, occupied-start handling, and retreat/step-back behavior.
 - **dungeon-render:** oblique 2.5D projection, inverse ground-plane mapping, and stable draw ordering. This is rendering mathematics only, not a finished renderer.
 
@@ -14,20 +14,20 @@ The Rust modules build and run on the host and are covered by unit tests. They a
 
 ## Verified production-SLOC baseline
 
-The latest successful full Rust workflow ran on 2026-12-09 for main0 commit 8e10ae7ea5e64db9e10a532db41a66e393dff33f ([run #48381661458](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48381661458)). It completed formatting, all workspace tests, Clippy with warnings denied, and the production source-line inventory. It completed formatting, all Rust tests, Clippy with warnings denied, and the production source-line inventory.
+The latest successful full Rust workflow ran on 2026-12-09 for main0 commit 4252da62abd222588174e9059ab6d9b50864a96e ([run #48383218668](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48383218668)). It completed formatting, all workspace tests, Clippy with warnings denied, and the production source-line inventory.
 
 | Measure | Verified value |
 |---|---:|
-| Rust production SLOC | 4,218 |
+| Rust production SLOC | 4,431 |
 | Non-Rust production SLOC | 165,776 |
-| Total eligible production SLOC | 169,994 |
-| Rust share | **2.48%** |
+| Total eligible production SLOC | 170,207 |
+| Rust share | **2.60%** |
 | Target | **75.00%** |
-| Remaining gap | **72.52 percentage points** |
+| Remaining gap | **72.40 percentage points** |
 
-The workflow ran **148 Rust tests**: 130 in dungeon-core, 12 in dungeon-pathfinding, and 6 in dungeon-render. All passed.
+The workflow ran **166 Rust tests**: 148 in dungeon-core, 12 in dungeon-pathfinding, and 6 in dungeon-render. All passed.
 
-The recursive source inventory at this snapshot contains 1,322 Java files and 21 Rust files. File counts are descriptive only; they are **not** a migration percentage.
+The recursive source inventory at this snapshot contains 1,223 Java files and 23 Rust files. File counts are descriptive only; they are **not** a migration percentage.
 
 Reproduce the SLOC report from the repository root:
 
@@ -53,11 +53,12 @@ The scanner counts non-empty, non-comment-only production lines in the maintaine
 | Character combat | Hit-roll/RNG order, armor/weapon formulas, CharacterVitals, LifeLink share calculation, ordered damage modifiers, immunity/resistance, Champion ceilings, flat reductions, shields and HP/deathMarked result | Connect real Char callers; move class/buff lookup, random procs, LifeLink traversal, death hooks and save migration |
 | Firearms | Typed firearm profile, magazine/reload/recoil state and tile-based shot resolution | Add game content/entities, balancing, UI, persistence and gameplay integration |
 | Blob fields | Shared Blob volume, active-area tracking, Java-order diffusion, solid-cell blocking, border exclusion, double-buffer evolution and compact start/length/value snapshot model | Port concrete gas/fire/blob subclasses, terrain effects, cell-flag updates, Actor scheduling and Bundle adapter; add Java golden-map fixtures |
+| Elemental Blob effects | Fire/freezing precedence, fire decay and spread decisions, gas immunity gates and ToxicGas depth-scaling result | Connect actual Blob cell callbacks to character/buff/terrain adapters and persistence; verify full effects against Java golden fixtures |
 | Room layout | Inclusive room bounds, interior/edge checks, reciprocal neighbour graph, connection limits, entrance/exit rules, door ordering/type changes and legacy Bundle values | Integrate with real level-generation callers and save/load adapters; add full generator golden fixtures |
 | Character movement | Chebyshev adjacency, Ally Warp range/priority, interaction eligibility, Vertigo rerolls and previous-position semantics | Connect Char/Level callers, occupancy updates, movement animation, doors, teleport effects and turn spending through one runtime boundary |
 | Pseudo-3D | Projection/inverse mapping and stable draw-order math in dungeon-render | Actual renderer, elevation snapshots, wall occlusion, lighting, pointer mapping and performance tests |
 
-There must be one canonical implementation for each subsystem. The actor scheduler is dungeon-core/scheduler.rs; shadowcasting is dungeon-core/shadow_casting.rs; Level visibility composition is dungeon-core/visibility.rs; projectile tracing is dungeon-core/ballistics.rs; character health/damage is dungeon-core/character_damage.rs; room graph rules are dungeon-core/room_layout.rs; shared field simulation is dungeon-core/blobs.rs; movement predicates are dungeon-core/movement.rs. Duplicate implementations have been removed during integration.
+There must be one canonical implementation for each subsystem. The actor scheduler is dungeon-core/scheduler.rs; shadowcasting is dungeon-core/shadow_casting.rs; Level visibility composition is dungeon-core/visibility.rs; projectile tracing is dungeon-core/ballistics.rs; character health/damage is dungeon-core/character_damage.rs; room graph rules are dungeon-core/room_layout.rs; room free-space/angle helpers are dungeon-core/room_placement.rs; shared field simulation is dungeon-core/blobs.rs; elemental cell decisions are dungeon-core/blob_effects.rs; movement predicates are dungeon-core/movement.rs. Duplicate implementations have been removed during integration.
 
 ## Migration principles
 
