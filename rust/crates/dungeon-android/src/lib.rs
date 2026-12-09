@@ -13,11 +13,37 @@ fn throw_illegal_argument(env: &mut JNIEnv<'_>, message: impl AsRef<str>) {
     let _ = env.throw_new("java/lang/IllegalArgumentException", message.as_ref());
 }
 
+#[derive(Debug)]
+enum JavaStringError {
+    Null,
+    Jni(jni::errors::Error),
+}
+
 fn read_java_string<'local>(
     env: &mut JNIEnv<'local>,
     value: &JString<'local>,
-) -> Result<String, jni::errors::Error> {
-    Ok(env.get_string(value)?.into())
+) -> Result<String, JavaStringError> {
+    if value.as_raw().is_null() {
+        return Err(JavaStringError::Null);
+    }
+
+    env.get_string(value)
+        .map(Into::into)
+        .map_err(JavaStringError::Jni)
+}
+
+fn reject_java_string(env: &mut JNIEnv<'_>, error: JavaStringError) {
+    match error {
+        JavaStringError::Null => {
+            let _ = env.throw_new("java/lang/NullPointerException", "String argument must not be null");
+        }
+        JavaStringError::Jni(error) => {
+            // Preserve an exception already raised by the JVM instead of replacing it.
+            if !matches!(env.exception_check(), Ok(true)) {
+                let _ = env.throw_new("java/lang/IllegalStateException", error.to_string());
+            }
+        }
+    }
 }
 
 fn make_java_string(env: &mut JNIEnv<'_>, value: &str) -> jstring {
@@ -40,7 +66,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_Dunge
     let code = match read_java_string(&mut env, &code) {
         Ok(value) => value,
         Err(error) => {
-            throw_illegal_argument(&mut env, error.to_string());
+            reject_java_string(&mut env, error);
             return 0;
         }
     };
@@ -86,7 +112,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_Dunge
     let input = match read_java_string(&mut env, &input) {
         Ok(value) => value,
         Err(error) => {
-            throw_illegal_argument(&mut env, error.to_string());
+            reject_java_string(&mut env, error);
             return -1;
         }
     };
@@ -107,7 +133,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_Dunge
     let input = match read_java_string(&mut env, &input) {
         Ok(value) => value,
         Err(error) => {
-            throw_illegal_argument(&mut env, error.to_string());
+            reject_java_string(&mut env, error);
             return std::ptr::null_mut();
         }
     };
