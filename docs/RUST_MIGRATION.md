@@ -15,20 +15,21 @@ The Rust modules build and run on the host and are covered by unit tests. They a
 
 ## Verified production-SLOC baseline
 
-The latest successful full Rust migration workflow ran on 2026-12-09 for the main0 tree merged as commit `8486e295a889588470a560eae5d4aa2a9d519fbf`. The exact tree was validated by [workflow run #48390958755](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48390958755) on commit `09107212ec91190583d31769bb7caa34c01fc11c`; both commits point to tree `62b6a7e14e70186ffa7814dea2e2109e15566309`. Formatting, all workspace tests, Clippy with warnings denied, and the production source-line inventory passed.
+The latest successful Rust workflow for the current FPS foundation is [workflow run #48395783474](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48395783474), run 201, on commit `d5e34ffc7b74fa5864bfd12d986b7b2d6c1c59e5` (merged into the repository's default branch, `main0`, as commit `5d51f00365560b90788237b05782919ee491ae4f`). Formatting, all workspace tests, Clippy with warnings denied, and the production source-line inventory passed.
 
 | Measure | Verified value |
 |---|---:|
-| Rust production SLOC | 5,871 |
+| Rust production SLOC | 7,183 |
 | Non-Rust production SLOC | 165,776 |
-| Total eligible production SLOC | 171,647 |
-| Rust share | **3.42%** |
-| Target | **100.00%** |
-| Remaining gap | **96.58 percentage points** |
+| Total eligible production SLOC | 172,959 |
+| Rust share | **4.15%** |
+| Interim milestone | **75.00%** |
+| Long-term target | **100.00%** |
+| Gap to interim milestone | **70.85 percentage points** |
 
-The workflow ran **222 Rust tests**: 204 in dungeon-core, 12 in dungeon-pathfinding, and 6 in dungeon-render. All passed.
+The workflow ran **270 Rust tests**: 224 in dungeon-core, 17 in dungeon-fps, 23 in dungeon-pathfinding, and 6 in dungeon-render. All passed. The same workflow also completed `cargo fmt`, Clippy with `-D warnings`, and the SLOC inventory successfully.
 
-The last verified pre-FPS recursive source inventory contained 1,322 Java files and 35 Rust files: 27 in the migration workspace under `rust/` and 8 in the separate `standalone/` workspace. The `dungeon-fps` crate adds five Rust source files on this branch; rerun the CI SLOC inventory before publishing a new percentage. The old 3.42% value above is the last verified baseline, not a measurement of this branch. The SLOC migration scanner intentionally counts `rust/` but excludes `standalone/`, which is a separate clean-room package rather than a port of the inherited runtime. File counts are descriptive only; they are **not** a migration percentage.
+The inventory is the measured baseline for the validated FPS foundation, not evidence that the Rust runtime has replaced Java. The SLOC migration scanner intentionally counts `rust/` but excludes `standalone/`, which is a separate clean-room package rather than a port of the inherited runtime. File counts are descriptive only; they are **not** a migration percentage.
 
 Reproduce the SLOC report from the repository root:
 
