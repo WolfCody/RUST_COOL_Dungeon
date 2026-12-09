@@ -138,6 +138,34 @@ pub fn toxic_gas_damage(scaling_depth: i32) -> i32 {
     1_i32.wrapping_add(scaling_depth / 5)
 }
 
+/// Duration applied by ParalyticGas.prolong, in legacy game-time units.
+pub const PARALYSIS_GAS_DURATION: f32 = 10.0;
+
+/// Returns the damage applied by ToxicGas at an active cell.
+///
+/// The Java caller first checks positive cell volume and class immunity,
+/// then applies the depth-scaled damage. Returning None preserves that gate
+/// for adapters without performing character lookup here.
+pub fn toxic_gas_damage_at_cell(volume: i32, immune: bool, scaling_depth: i32) -> Option<i32> {
+    if gas_affects_character(volume, immune) {
+        Some(toxic_gas_damage(scaling_depth))
+    } else {
+        None
+    }
+}
+
+/// Returns the paralysis duration applied by ParalyticGas at an active cell.
+///
+/// ParalyticGas uses the same positive-volume/immunity gate as ToxicGas and
+/// prolongs the effect by Paralysis.DURATION (10 game-time units).
+pub fn paralytic_gas_duration_at_cell(volume: i32, immune: bool) -> Option<f32> {
+    if gas_affects_character(volume, immune) {
+        Some(PARALYSIS_GAS_DURATION)
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -235,6 +263,21 @@ mod tests {
                 apply_freezing: false,
             }
         );
+    }
+
+    #[test]
+    fn toxic_gas_applies_depth_scaled_damage_only_to_active_nonimmune_cells() {
+        assert_eq!(toxic_gas_damage_at_cell(3, false, 14), Some(3));
+        assert_eq!(toxic_gas_damage_at_cell(0, false, 14), None);
+        assert_eq!(toxic_gas_damage_at_cell(-1, false, 14), None);
+        assert_eq!(toxic_gas_damage_at_cell(3, true, 14), None);
+    }
+
+    #[test]
+    fn paralytic_gas_uses_legacy_duration_and_immunity_gate() {
+        assert_eq!(paralytic_gas_duration_at_cell(1, false), Some(10.0));
+        assert_eq!(paralytic_gas_duration_at_cell(0, false), None);
+        assert_eq!(paralytic_gas_duration_at_cell(1, true), None);
     }
 
     #[test]
