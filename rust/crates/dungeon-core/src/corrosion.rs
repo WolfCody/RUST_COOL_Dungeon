@@ -183,8 +183,19 @@ mod tests {
     #[test]
     fn incoming_damage_estimate_truncates_each_tick_individually() {
         let corrosion = CorrosionState::from_saved_state(5.5, 2.5);
-        // ceil(2.5) gives three ticks: 5 + 6 + 6.
+        // ceil(2.5) gives three ticks; Java advances 5.5 -> 6.5 -> 7.0.
         assert_eq!(corrosion.total_incoming_damage(8), 18);
+    }
+
+    #[test]
+    fn fractional_damage_uses_legacy_integer_increment_before_half_steps() {
+        let mut corrosion = CorrosionState::from_saved_state(5.5, 2.0);
+
+        corrosion.tick(true, 8);
+        assert_eq!(corrosion.damage(), 6.5);
+
+        corrosion.tick(true, 8);
+        assert_eq!(corrosion.damage(), 7.0);
     }
 
     #[test]
