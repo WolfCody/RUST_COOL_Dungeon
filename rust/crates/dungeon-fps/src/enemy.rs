@@ -206,11 +206,6 @@ impl EnemyBrain {
             self.memory_remaining = 0.0;
             self.timer_remaining = 0.0;
             self.windup_target_id = None;
-            self.velocity = move_towards(
-                self.velocity,
-                Vec2::default(),
-                self.config.acceleration * delta_seconds,
-            );
             self.advance_position(delta_seconds, None, 0.0, collision);
             return Ok(self.frame(false, None));
         }
