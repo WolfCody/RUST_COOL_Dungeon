@@ -10,13 +10,14 @@ Do not use an isometric or oblique overhead camera for the main gameplay view. E
 
 ## Verified implementation status
 
-- `dungeon-fps` runs as the authoritative gameplay simulation through a Rust-owned JNI session: bounded 120 Hz player movement/collision, weapon/reload/recoil timing, wall-occluded 3D hitscan, one enemy's AI/perception and health/damage.
+- `dungeon-fps` runs through a Rust-owned JNI session: bounded 120 Hz movement/collision, weapon/reload/recoil timing, wall-occluded hitscan, one enemy's AI/perception and authoritative HP/damage. Rust generates the demo arena and owns player/enemy spawn defaults.
 - `dungeon-fps::hitscan` selects the nearest target and rejects targets at or behind a supplied wall-occlusion distance; it does not yet apply damage or connect to production weapon shot events.
 - `dungeon-render` contains oblique projection math and CPU-side grid DDA raycasting for first-person wall queries.
 - DDA is rendering/world-query math only. There is not yet a GPU renderer, complete scene pipeline, asset loader or integrated 3D model.
 - The renderer is still an initial greybox: there is no committed AK-47 mesh, textured wall/material pipeline, GPU lighting, post-processing or device performance profile.
+- The FPS scene is currently a test mode using a synthetic 12×12 Rust-generated arena and one synthetic enemy, not a live generated dungeon. Live `Dungeon.level`/`Char`/`Mob` bridging, a full floor/ceiling renderer, texture atlas, shadows, audio and device profiling remain separate tasks.
 - The repository contains **no committed 3D mesh or AK-47 model**. The Sketchfab reference is an external candidate only; see [ASSET_ATTRIBUTION.md](ASSET_ATTRIBUTION.md).
-- `AndroidLauncher` starts `RustFpsGame`. Its first playable vertical slice draws Rust DDA wall columns, an industrial greybox room, one enemy billboard, a temporary weapon silhouette, HUD and touch controls. Java collects platform input and presents state; it does not own FPS movement, weapon, enemy, collision or health decisions.
+- The original title screen exposes `FPS MODE`, which enters `RustFpsScene` without replacing the normal Dungeon launcher. The scene renders a Rust DDA industrial room and the real low-poly AK-pattern OBJ viewmodel: 608 vertices, 1,000 triangulated faces, wood/bakelite/steel/black materials, Rust-side flat shading, triangle sorting, camera sway, recoil and movement bob. Java only collects touch/keyboard input and rasterizes the projected triangles/state.
 
 ## Visual language
 
