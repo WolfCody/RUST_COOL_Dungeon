@@ -1124,7 +1124,6 @@ mod fire_freezing_jni_tests {
     }
 }
 
-
 /// Select the next retreat tile using the Rust legacy-compatible escape-distance algorithm.
 ///
 /// The passability array is written back because the original Java implementation marks
@@ -1147,7 +1146,10 @@ pub extern "system" fn Java_com_watabou_utils_PathFinder_nativeGetStepBack(
         return -1;
     }
     if current < 0 || from < 0 || lookahead < 0 {
-        throw_illegal_argument(&mut env, "PathFinder retreat indices and lookahead must be non-negative");
+        throw_illegal_argument(
+            &mut env,
+            "PathFinder retreat indices and lookahead must be non-negative",
+        );
         return -1;
     }
 
@@ -1167,7 +1169,10 @@ pub extern "system" fn Java_com_watabou_utils_PathFinder_nativeGetStepBack(
         Err(_) => return -1,
     };
     if passable_len != area {
-        throw_illegal_argument(&mut env, "PathFinder passability array must match width * height");
+        throw_illegal_argument(
+            &mut env,
+            "PathFinder passability array must match width * height",
+        );
         return -1;
     }
 
