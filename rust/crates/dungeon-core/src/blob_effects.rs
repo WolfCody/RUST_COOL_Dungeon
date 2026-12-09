@@ -1,0 +1,256 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Elemental blob cell rules adapted from Shattered Pixel Dungeon:
+// Fire.java, Freezing.java, ToxicGas.java, and ParalyticGas.java.
+// Copyright (C) 2012-2015 Oleg Dolya
+// Shattered Pixel Dungeon portions:
+// Copyright (C) 2014-2026 Evan Debenham
+
+//! Deterministic per-cell rules shared by elemental dungeon blobs.
+//!
+//! This module contains simulation decisions only. Character lookup, buffs,
+//! terrain mutation, particles, audio, badges, and actor scheduling remain
+//! application-adapter responsibilities. All positions are logical grid cells.
+
+/// Inputs needed to evaluate one fire cell for a single blob tick.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FireCellInput {
+    /// Current fire volume at this cell.
+    pub fire: i32,
+    /// Current freezing volume at this cell.
+    pub freezing: i32,
+    /// Whether this tile can be destroyed by fire or ignited.
+    pub flammable: bool,
+    /// Fire volume in north, west, east, and south neighbour cells.
+    pub orthogonal_fire: [i32; 4],
+}
+
+/// Result of applying the legacy Fire.evolve cell rules.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FireCellOutcome {
+    /// Value written to the next fire buffer.
+    pub next_fire: i32,
+    /// Whether an overlapping freezing cell must also be cleared.
+    pub clear_freezing: bool,
+    /// Whether the cell's occupants, heap, and plant receive burn effects.
+    pub apply_burning: bool,
+    /// Whether flammable terrain is destroyed after the fire expires.
+    pub destroy_terrain: bool,
+    /// Whether a new fire volume was ignited from an orthogonal neighbour.
+    pub spread: bool,
+}
+
+/// Evaluates one cell using the legacy fire/freezing precedence.
+///
+/// Existing fire is processed before checking spread. Fire and freezing
+/// extinguish one another only when both fields are present in the same cell.
+/// A new fire is seeded at volume four and receives burning effects immediately.
+pub fn evolve_fire_cell(input: FireCellInput) -> FireCellOutcome {
+    if input.fire > 0 {
+        if input.freezing > 0 {
+            return FireCellOutcome {
+                next_fire: 0,
+                clear_freezing: true,
+                apply_burning: false,
+                destroy_terrain: false,
+                spread: false,
+            };
+        }
+
+        let next_fire = input.fire - 1;
+        return FireCellOutcome {
+            next_fire,
+            clear_freezing: false,
+            apply_burning: true,
+            destroy_terrain: next_fire <= 0 && input.flammable,
+            spread: false,
+        };
+    }
+
+    let frozen = input.freezing > 0;
+    let adjacent_fire = input.orthogonal_fire.iter().any(|volume| *volume > 0);
+    if !frozen && input.flammable && adjacent_fire {
+        FireCellOutcome {
+            next_fire: 4,
+            clear_freezing: false,
+            apply_burning: true,
+            destroy_terrain: false,
+            spread: true,
+        }
+    } else {
+        FireCellOutcome {
+            next_fire: 0,
+            clear_freezing: false,
+            apply_burning: false,
+            destroy_terrain: false,
+            spread: false,
+        }
+    }
+}
+
+/// Result of applying the legacy Freezing.evolve cell rules.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FreezingCellOutcome {
+    /// Value written to the next freezing buffer.
+    pub next_freezing: i32,
+    /// Whether the overlapping fire cell must also be cleared.
+    pub clear_fire: bool,
+    /// Whether the cell's character and heap receive freezing effects.
+    pub apply_freezing: bool,
+}
+
+/// Evaluates one freezing cell. Existing fire takes precedence over decay.
+pub fn evolve_freezing_cell(freezing: i32, fire: i32) -> FreezingCellOutcome {
+    if freezing > 0 && fire > 0 {
+        FreezingCellOutcome {
+            next_freezing: 0,
+            clear_fire: true,
+            apply_freezing: false,
+        }
+    } else if freezing > 0 {
+        FreezingCellOutcome {
+            next_freezing: freezing - 1,
+            clear_fire: false,
+            apply_freezing: true,
+        }
+    } else {
+        FreezingCellOutcome {
+            next_freezing: 0,
+            clear_fire: false,
+            apply_freezing: false,
+        }
+    }
+}
+
+/// Returns whether a positive-volume gas cell affects a non-immune character.
+///
+/// ToxicGas and ParalyticGas both use this exact volume/immune gate before
+/// applying their distinct character-side effects.
+pub const fn gas_affects_character(volume: i32, immune: bool) -> bool {
+    volume > 0 && !immune
+}
+
+/// Computes ToxicGas damage from the legacy scaling-depth formula.
+///
+/// Java integer division truncates toward zero; Rust signed integer division
+/// has the same behavior. Wrapping addition preserves Java int overflow.
+pub fn toxic_gas_damage(scaling_depth: i32) -> i32 {
+    1_i32.wrapping_add(scaling_depth / 5)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn active_fire_decays_and_burns_before_terrain_destruction() {
+        let outcome = evolve_fire_cell(FireCellInput {
+            fire: 1,
+            freezing: 0,
+            flammable: true,
+            orthogonal_fire: [0; 4],
+        });
+
+        assert_eq!(outcome.next_fire, 0);
+        assert!(outcome.apply_burning);
+        assert!(outcome.destroy_terrain);
+        assert!(!outcome.spread);
+    }
+
+    #[test]
+    fn active_fire_on_nonflammable_terrain_expires_without_destruction() {
+        let outcome = evolve_fire_cell(FireCellInput {
+            fire: 1,
+            freezing: 0,
+            flammable: false,
+            orthogonal_fire: [0; 4],
+        });
+
+        assert_eq!(outcome.next_fire, 0);
+        assert!(outcome.apply_burning);
+        assert!(!outcome.destroy_terrain);
+    }
+
+    #[test]
+    fn fire_and_freezing_extinguish_each_other_before_burning() {
+        let fire = evolve_fire_cell(FireCellInput {
+            fire: 3,
+            freezing: 2,
+            flammable: true,
+            orthogonal_fire: [9; 4],
+        });
+        let freezing = evolve_freezing_cell(2, 3);
+
+        assert_eq!(fire.next_fire, 0);
+        assert!(fire.clear_freezing);
+        assert!(!fire.apply_burning);
+        assert_eq!(freezing.next_freezing, 0);
+        assert!(freezing.clear_fire);
+        assert!(!freezing.apply_freezing);
+    }
+
+    #[test]
+    fn fire_spreads_only_to_flammable_unfrozen_cells() {
+        let spread = evolve_fire_cell(FireCellInput {
+            fire: 0,
+            freezing: 0,
+            flammable: true,
+            orthogonal_fire: [0, 5, 0, 0],
+        });
+        let blocked = evolve_fire_cell(FireCellInput {
+            fire: 0,
+            freezing: 1,
+            flammable: true,
+            orthogonal_fire: [5, 0, 0, 0],
+        });
+        let nonflammable = evolve_fire_cell(FireCellInput {
+            fire: 0,
+            freezing: 0,
+            flammable: false,
+            orthogonal_fire: [5, 0, 0, 0],
+        });
+
+        assert_eq!(spread.next_fire, 4);
+        assert!(spread.spread);
+        assert!(spread.apply_burning);
+        assert_eq!(blocked.next_fire, 0);
+        assert_eq!(nonflammable.next_fire, 0);
+    }
+
+    #[test]
+    fn freezing_decays_and_applies_effects_only_to_active_cells() {
+        assert_eq!(
+            evolve_freezing_cell(3, 0),
+            FreezingCellOutcome {
+                next_freezing: 2,
+                clear_fire: false,
+                apply_freezing: true,
+            }
+        );
+        assert_eq!(
+            evolve_freezing_cell(0, 0),
+            FreezingCellOutcome {
+                next_freezing: 0,
+                clear_fire: false,
+                apply_freezing: false,
+            }
+        );
+    }
+
+    #[test]
+    fn gas_effect_gate_requires_positive_volume_and_no_immunity() {
+        assert!(gas_affects_character(1, false));
+        assert!(!gas_affects_character(0, false));
+        assert!(!gas_affects_character(-1, false));
+        assert!(!gas_affects_character(10, true));
+    }
+
+    #[test]
+    fn toxic_gas_damage_matches_integer_scaling_depth_steps() {
+        assert_eq!(toxic_gas_damage(0), 1);
+        assert_eq!(toxic_gas_damage(4), 1);
+        assert_eq!(toxic_gas_damage(5), 2);
+        assert_eq!(toxic_gas_damage(14), 3);
+        assert_eq!(toxic_gas_damage(15), 4);
+    }
+}

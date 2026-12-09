@@ -5,6 +5,7 @@
 
 pub mod ballistics;
 pub mod blobs;
+pub mod blob_effects;
 pub mod bool_array;
 pub mod buffs;
 pub mod character_damage;
@@ -17,6 +18,7 @@ pub mod math;
 pub mod movement;
 pub mod rng;
 pub mod room_layout;
+pub mod room_placement;
 pub mod scheduler;
 pub mod shadow_casting;
 pub mod visibility;
