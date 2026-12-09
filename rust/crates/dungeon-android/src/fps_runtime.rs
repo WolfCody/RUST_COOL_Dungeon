@@ -15,8 +15,8 @@ use dungeon_render::raycast::{GridRaycaster, RaySide};
 use jni::objects::{JClass, JFloatArray};
 use jni::sys::{jboolean, jfloat, jint, jlong};
 use jni::JNIEnv;
-use std::collections::HashMap;
 use core::f32::consts::TAU;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
@@ -426,9 +426,8 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     if output_len != OUTPUT_FLOATS {
         throw_argument(
             &mut env,
-            "FPS state output array must contain exactly 19 floats",
+            "FPS state output array must contain exactly 20 floats",
         );
-        throw_argument(&mut env, "FPS state output array must contain exactly 20 floats");
         return 0;
     }
 
@@ -610,8 +609,7 @@ mod tests {
         let mut solid = vec![false; width * height];
         for y in 0..height {
             for x in 0..width {
-                solid[y * width + x] =
-                    x == 0 || y == 0 || x + 1 == width || y + 1 == height;
+                solid[y * width + x] = x == 0 || y == 0 || x + 1 == width || y + 1 == height;
             }
         }
         solid
