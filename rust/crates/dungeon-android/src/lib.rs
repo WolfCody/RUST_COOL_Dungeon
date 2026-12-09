@@ -23,7 +23,7 @@ use dungeon_core::{
     stench_gas::{stench_gas_cell_effect, StenchGasCellInput},
 };
 use dungeon_pathfinding::{
-    build_distance_map_into, build_distance_map_to_any_into, DistanceMapRequest,
+    build_distance_map_into, build_distance_map_to_any_into, get_step_back, DistanceMapRequest,
 };
 use jni::objects::{JBooleanArray, JClass, JIntArray, JString, ReleaseMode};
 use jni::sys::{jboolean, jfloat, jint, jlong, jstring};
@@ -975,5 +975,95 @@ mod fire_freezing_jni_tests {
 
         assert_eq!(packed as u32, i32::MIN as u32);
         assert_eq!(packed >> 32, 0b11);
+    }
+}
+
+
+/// Select the next retreat tile using the Rust legacy-compatible escape-distance algorithm.
+///
+/// The passability array is written back because the original Java implementation marks
+/// cells that approach the threat as blocked when `can_approach_from_pos` is false.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_watabou_utils_PathFinder_nativeGetStepBack(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    width: jint,
+    height: jint,
+    current: jint,
+    from: jint,
+    lookahead: jint,
+    passable: JBooleanArray<'_>,
+    can_approach_from_pos: jboolean,
+) -> jint {
+    if width <= 0 || height <= 0 {
+        throw_illegal_argument(&mut env, "PathFinder dimensions must be positive");
+        return -1;
+    }
+    if current < 0 || from < 0 || lookahead < 0 {
+        throw_illegal_argument(&mut env, "PathFinder retreat indices and lookahead must be non-negative");
+        return -1;
+    }
+
+    let width_usize = width as usize;
+    let height_usize = height as usize;
+    let Some(area) = width_usize.checked_mul(height_usize) else {
+        throw_illegal_argument(&mut env, "PathFinder grid dimensions overflow");
+        return -1;
+    };
+    if area > i32::MAX as usize || current as usize >= area || from as usize >= area {
+        throw_illegal_argument(&mut env, "PathFinder retreat index is outside the grid");
+        return -1;
+    }
+
+    let passable_len = match env.get_array_length(&passable) {
+        Ok(length) => length as usize,
+        Err(_) => return -1,
+    };
+    if passable_len != area {
+        throw_illegal_argument(&mut env, "PathFinder passability array must match width * height");
+        return -1;
+    }
+
+    let mut raw_passable = vec![0_u8; area];
+    if env
+        .get_boolean_array_region(&passable, 0, &mut raw_passable)
+        .is_err()
+    {
+        return -1;
+    }
+    let mut passable_values = raw_passable
+        .into_iter()
+        .map(|value| value != 0)
+        .collect::<Vec<_>>();
+
+    let result = get_step_back(
+        width_usize,
+        height_usize,
+        &mut passable_values,
+        PointI::new(current % width, current / width),
+        PointI::new(from % width, from / width),
+        lookahead as u32,
+        can_approach_from_pos != 0,
+    );
+
+    let updated_passable = passable_values
+        .iter()
+        .map(|value| u8::from(*value))
+        .collect::<Vec<_>>();
+    if env
+        .set_boolean_array_region(&passable, 0, &updated_passable)
+        .is_err()
+    {
+        return -1;
+    }
+
+    match result {
+        Ok(Some(point)) => point.y * width + point.x,
+        Ok(None) => -1,
+        Err(error) => {
+            throw_illegal_argument(&mut env, error.to_string());
+            -1
+        }
     }
 }
