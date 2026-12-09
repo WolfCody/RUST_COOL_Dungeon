@@ -365,14 +365,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_fps_RustFps
     _class: JClass<'_>,
     width: jint,
     height: jint,
-    player_x: jfloat,
-    player_y: jfloat,
-    player_yaw: jfloat,
-    enemy_x: jfloat,
-    enemy_y: jfloat,
-    player_hp: jint,
-    enemy_hp: jint,
-) -> jlong {
+ ) -> jlong {
     if width <= 0 || height <= 0 {
         throw_argument(&mut env, "FPS world dimensions must be positive");
         return 0;
@@ -400,11 +393,11 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_fps_RustFps
         width_usize,
         height_usize,
         solid,
-        Vec2::new(player_x, player_y),
-        player_yaw,
-        Vec2::new(enemy_x, enemy_y),
-        player_hp,
-        enemy_hp,
+        Vec2::new(2.5, 2.5),
+        0.0,
+        Vec2::new(2.5, height_usize as f32 - 4.5),
+        100,
+        60,
     ) {
         Ok(session) => session,
         Err(error) => {
