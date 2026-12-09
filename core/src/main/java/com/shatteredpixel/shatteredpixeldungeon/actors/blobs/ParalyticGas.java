@@ -29,8 +29,15 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Paralysis;
 import com.shatteredpixel.shatteredpixeldungeon.effects.BlobEmitter;
 import com.shatteredpixel.shatteredpixeldungeon.effects.Speck;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RustLibrary;
 
 public class ParalyticGas extends Blob {
+
+    static {
+        RustLibrary.ensureLoaded();
+    }
+
+    private static native float nativeDurationAtCell(int volume, boolean immune);
 	
 	{
 		//acts after mobs, to give them a chance to resist paralysis
@@ -48,8 +55,10 @@ public class ParalyticGas extends Blob {
 			for (int j = area.top; j < area.bottom; j++) {
 				cell = i + j * Dungeon.level.width();
 				if (cur[cell] > 0 && (ch = Actor.findChar(cell)) != null) {
-					if (!ch.isImmune(this.getClass()))
-						Buff.prolong(ch, Paralysis.class, Paralysis.DURATION);
+					float duration = nativeDurationAtCell(cur[cell], ch.isImmune(this.getClass()));
+					if (duration > 0f) {
+						Buff.prolong(ch, Paralysis.class, duration);
+					}
 				}
 			}
 		}
