@@ -8,7 +8,7 @@ The player must aim, move, fire, reload and react continuously. Combat must not 
 
 The game should reward fast target acquisition, precise touch/gyro aiming, movement, positioning and split-second decisions. "Hardcore" means high stakes and a low time-to-kill with fair, readable feedback—not random unavoidable damage or input latency.
 
-**Implementation status:** `dungeon-fps` provides a host-testable fixed-step clock, continuous horizontal movement with grid collision, touch/gyro-compatible look input, aim rays, real-time weapon fire/reload/recoil timers and a 3D hitscan resolver for finite cylindrical enemy hitboxes. The resolver chooses the nearest target and respects a supplied wall-occlusion distance. It does not yet apply health/damage or subscribe to production weapon shot events. The inherited Java/LibGDX Android application remains active and has not yet been switched to this runtime.
+**Implementation status:** `AndroidLauncher` now starts `RustFpsGame`, a first playable Android vertical slice whose simulation is owned by `dungeon-fps` through handle-based JNI sessions. Rust advances movement/collision, a bounded 120 Hz fixed-step clock, AK-profile weapon cadence/reload/recoil, wall-occluded 3D hitscan, enemy perception/AI and health/damage. One coarse JNI update consumes each render-frame input snapshot, and a separate Rust DDA call supplies 240 wall-ray columns. The LibGDX screen currently draws a deliberately greyboxed industrial room, one enemy billboard, HUD/touch controls and a temporary low-poly weapon silhouette; there is no committed AK-47 mesh or full GPU asset/lighting pipeline yet. Device-level latency, touch tuning and sustained frame-rate profiling remain outstanding.
 
 ## Real-time core loop
 
@@ -94,7 +94,7 @@ The oblique grid projection is for minimap/debug use only, never the main gamepl
 
 | Component | Responsibility | Status |
 | --- | --- | --- |
-| `dungeon-fps` | Fixed-step clock, continuous controller, look input, aim ray, weapon timers and 3D cylinder hitscan with deterministic nearest-target selection / wall occlusion | Host-tested simulation primitives; shot-event wiring, damage application, continuous enemy runtime and Android integration outstanding |
+| `dungeon-fps` | Continuous 120 Hz controller/collision, look, weapon/reload/recoil, wall-occluded hitscan, enemy AI/perception and authoritative health/damage; called by the Android FPS session bridge | Add multiple enemy/content definitions, projectile/hazard systems, persistence and device profiling; keep the render loop independent of simulation |
 | `dungeon-core` | Health, inventory, deterministic RNG, room/world data, enemy/damage rules and reusable gameplay kernels | Many Rust kernels exist; production caller migration remains |
 | `dungeon-pathfinding` | Pathfinding and mob-pathing algorithms | Rust kernels exist; application adapter/parity work remains |
 | `dungeon-render` | Oblique debug projection and CPU-side DDA grid raycasting | No GPU renderer, depth buffer or Android scene pipeline yet |
