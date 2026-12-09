@@ -84,10 +84,8 @@ impl Dungeon {
             let mut accepted = None;
 
             for _ in 0..config.attempts_per_room {
-                let width =
-                    random.range_inclusive(config.min_room_width, config.max_room_width);
-                let height =
-                    random.range_inclusive(config.min_room_height, config.max_room_height);
+                let width = random.range_inclusive(config.min_room_width, config.max_room_width);
+                let height = random.range_inclusive(config.min_room_height, config.max_room_height);
                 let x = random.range_inclusive(1, config.width - width - 1);
                 let y = random.range_inclusive(1, config.height - height - 1);
                 let candidate = Room {
@@ -245,11 +243,7 @@ fn carve_room(map: &mut TileMap, room: Room) -> Result<(), GridError> {
     Ok(())
 }
 
-fn carve_corridor(
-    map: &mut TileMap,
-    from: GridPos,
-    to: GridPos,
-) -> Result<(), GridError> {
+fn carve_corridor(map: &mut TileMap, from: GridPos, to: GridPos) -> Result<(), GridError> {
     let mut current = from;
     map.set(current, Tile::Floor)?;
 
