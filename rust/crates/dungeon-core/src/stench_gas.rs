@@ -37,6 +37,27 @@ pub struct StenchGasCellOutcome {
     pub apply_quest_score_penalty: bool,
 }
 
+/// Android adapter bit indicating that the legacy paralysis buff must be extended.
+pub const STENCH_GAS_EFFECT_PARALYSIS: u8 = 1 << 0;
+/// Android adapter bit indicating the one-time hero quest-score penalty.
+pub const STENCH_GAS_EFFECT_QUEST_SCORE_PENALTY: u8 = 1 << 1;
+
+impl StenchGasCellOutcome {
+    /// Pack the requested application-side changes into the stable JNI bitmask.
+    pub fn effect_flags(&self) -> u8 {
+        let mut flags = 0;
+
+        if self.paralysis_duration.is_some() {
+            flags |= STENCH_GAS_EFFECT_PARALYSIS;
+        }
+        if self.apply_quest_score_penalty {
+            flags |= STENCH_GAS_EFFECT_QUEST_SCORE_PENALTY;
+        }
+
+        flags
+    }
+}
+
 /// Evaluate the legacy StenchGas character-side rules.
 ///
 /// The quest penalty is hero-only and is requested only when the hero was not
@@ -96,6 +117,26 @@ mod tests {
         input.is_hero = false;
         input.fetid_rat_present = true;
         assert!(!stench_gas_cell_effect(input).apply_quest_score_penalty);
+    }
+
+    #[test]
+    fn effect_flags_preserve_paralysis_and_quest_decisions_for_android() {
+        let hero = stench_gas_cell_effect(active_hero_cell());
+        assert_eq!(
+            hero.effect_flags(),
+            STENCH_GAS_EFFECT_PARALYSIS | STENCH_GAS_EFFECT_QUEST_SCORE_PENALTY
+        );
+
+        let mut input = active_hero_cell();
+        input.is_hero = false;
+        assert_eq!(
+            stench_gas_cell_effect(input).effect_flags(),
+            STENCH_GAS_EFFECT_PARALYSIS
+        );
+
+        input.is_hero = true;
+        input.immune = true;
+        assert_eq!(stench_gas_cell_effect(input).effect_flags(), 0);
     }
 
     #[test]
