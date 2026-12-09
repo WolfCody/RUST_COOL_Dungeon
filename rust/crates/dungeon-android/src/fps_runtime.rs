@@ -530,7 +530,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     1
 }
 
-/// Cast one Rust DDA wall ray per view column into a reusable 3-float-per-column buffer.
+/// Cast one Rust DDA wall ray per view column into a reusable 5-float-per-column buffer.
 #[allow(unsafe_code)]
 #[no_mangle]
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeCastColumns(
@@ -735,6 +735,28 @@ mod tests {
         assert!(session.last_step_count >= 1.0);
         let expected_bob = (2.0_f32 / SIMULATION_HZ as f32) * 8.2;
         assert!((session.viewmodel_bob_phase - expected_bob).abs() < 0.0001);
+    }
+
+    #[test]
+    fn touch_look_pixels_apply_rust_sensitivity_once() {
+        let mut session = test_session();
+        session
+            .step(
+                1.0 / SIMULATION_HZ as f64,
+                FrameControls {
+                    move_forward: 0.0,
+                    move_right: 0.0,
+                    look_x: 100.0,
+                    look_y: 0.0,
+                    sprint: false,
+                    trigger_held: false,
+                },
+                false,
+            )
+            .unwrap();
+
+        let yaw = session.runtime.player_controller().yaw_radians();
+        assert!((yaw - 0.25).abs() < 0.001);
     }
 
     #[test]
