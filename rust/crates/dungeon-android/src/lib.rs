@@ -9,7 +9,6 @@ mod game_mode;
 mod viewmodel_jni;
 
 use dungeon_core::{
-    character_damage::{calculate_pre_shield_damage, DamageModifiers},
     bleeding,
     blob_effects::{
         self, FireCellInput, FireCellOutcome, FreezingCellOutcome, FreezingCharacterInput,
@@ -17,6 +16,7 @@ use dungeon_core::{
     },
     blobs::{evolve_blob_buffers, BlobTick},
     burning::{BurningState, BurningTickInput},
+    character_damage::{calculate_pre_shield_damage, DamageModifiers},
     combat_math::WeaponAugment,
     corrosion::{CorrosionState, CorrosionTickOutcome},
     dungeon_seed,
