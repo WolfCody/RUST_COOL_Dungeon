@@ -16,21 +16,21 @@ The upstream starting snapshot is Shattered Pixel Dungeon 4.0.3, whose applicati
 
 ### Current fork snapshot — 2026-12-09
 
-Before the current phase-2 branch, the fork contained 1,324 Java source files and 3 Rust source files. This phase adds the Rust geometry module and the dedicated pathfinding crate, resulting in 1,324 Java source files and 5 Rust source files. These are file counts for inventory only; they are not a migration percentage.
+Before the Rust migration foundation, the fork contained 1,324 Java source files and 3 Rust source files. The initial foundation added the checked grid module; the phase-2 work added shared geometry and the dedicated pathfinding crate, resulting in 1,324 Java source files and 6 Rust source files at this snapshot. These are file counts for inventory only; they are not a migration percentage.
 
 The current Rust workspace contains:
-- `dungeon-core`: safe boolean-array helpers, deterministic math helpers, and integer/floating-point geometry primitives.
-- `dungeon-pathfinding`: an eight-neighbour grid distance map, shortest-path reconstruction, and first-step lookup.
+- dungeon-core: safe boolean-array helpers, deterministic math helpers, checked grid primitives, and integer/floating-point geometry primitives.
+- dungeon-pathfinding: legacy-ordered eight-neighbour distance maps, shortest-path reconstruction, and first-step lookup.
 
-The pathfinding port preserves the legacy neighbour traversal order, diagonal movement rule, and the ability to start from an occupied (non-passable) cell. The legacy `getStepBack` behavior is not yet ported.
+The pathfinding port preserves the legacy neighbour traversal order, diagonal movement rule, finite movement limit, and the ability to start from an occupied (non-passable) cell. The legacy getStepBack behavior and golden parity fixtures remain outstanding.
 
 **Runtime integration is not complete.** The Rust crates currently build independently; Gradle, Android, desktop, and iOS still launch and run the legacy Java game. No Java source has been removed. Do not describe the game as 75% Rust until Rust owns and is used by the corresponding production runtime logic.
 
-The exact Rust share is not yet measured. Count maintained production source lines, not files. Exclude generated code, vendored dependencies, tests, assets, translations, build output, documentation, and build scripts. Report both Rust production SLOC and non-Rust production SLOC:
+The exact Rust share is reported by the repository's repeatable SLOC scanner. Count maintained production source lines, not files. Exclude generated code, vendored dependencies, tests, assets, translations, build output, documentation, and build scripts. Report both Rust production SLOC and non-Rust production SLOC:
 
-```
+~~~
 Rust share = Rust production SLOC / (Rust production SLOC + non-Rust production SLOC) * 100
-```
+~~~
 
 Use the same counting tool and path filters for every report. The 75% goal is not yet achieved or claimed.
 
@@ -52,14 +52,14 @@ Keep platform-specific APIs behind small interfaces. Rust should own gameplay ru
 
 ## Migration sequence
 
-1. **Inventory and baseline.** Map Java packages, public APIs, platform dependencies, save formats, rendering calls, and tests. Record baseline SLOC and platform build status.
-2. **Rust foundation.** Maintain a workspace, formatting/lint/test CI, error types, deterministic RNG interface, coordinate types, and a small tested grid model.
-3. **Pure algorithms.** Port isolated deterministic helpers: geometry, grid traversal, distance calculations, field-of-view primitives, and pathfinding. Compare outputs against the legacy implementation with fixtures and property tests.
-4. **Gameplay core.** Move turn resolution, actor state, combat calculations, status effects, item rules, and level simulation into Rust modules. Keep a narrow adapter while old Java callers still exist.
-5. **Persistence and content.** Implement versioned Rust save models and explicit import/export compatibility tests. Never silently discard unknown fields or overwrite a user's save during migration.
-6. **Rendering and platform boundary.** Port reusable rendering/math pieces after the game core is stable. Preserve Android, desktop, and iOS behavior with platform-specific smoke tests.
-7. **Remove legacy implementation.** Delete Java gameplay modules only when their Rust replacements are integrated, tests pass, and all callers have migrated.
-8. **75% gate.** Require at least 75% Rust production SLOC, passing tests, platform builds, save compatibility checks, and no critical gameplay regressions before calling the target achieved.
+1. Inventory and baseline: map Java packages, public APIs, platform dependencies, save formats, rendering calls, and tests. Record baseline SLOC and platform build status.
+2. Rust foundation: maintain a workspace, formatting/lint/test CI, error types, deterministic RNG interface, coordinate types, and a small tested grid model.
+3. Pure algorithms: port isolated deterministic helpers, geometry, grid traversal, distance calculations, field-of-view primitives, and pathfinding. Compare outputs against legacy fixtures and property tests.
+4. Gameplay core: move turn resolution, actor state, combat calculations, status effects, item rules, and level simulation into Rust modules. Keep a narrow adapter while old Java callers still exist.
+5. Persistence and content: implement versioned Rust save models and explicit import/export compatibility tests. Never silently discard unknown fields or overwrite a user's save during migration.
+6. Rendering and platform boundary: port reusable rendering/math pieces after the game core is stable. Preserve Android, desktop, and iOS behavior with platform-specific smoke tests.
+7. Remove legacy implementation: delete Java gameplay modules only when their Rust replacements are integrated, tests pass, and all callers have migrated.
+8. 75% gate: require at least 75% Rust production SLOC, passing tests, platform builds, save compatibility checks, and no critical gameplay regressions before calling the target achieved.
 
 Each port should be a behavior-preserving replacement, not a mechanical line-by-line translation. Keep golden fixtures from the legacy implementation and compare deterministic outcomes.
 
@@ -69,14 +69,14 @@ The proposed visual direction is **2.5D pseudo-3D**, not a full 3D simulation. T
 
 ### Visual model
 
-- **Oblique/isometric projection:** render each logical cell as a diamond or skewed tile using a configurable camera angle and tile dimensions.
-- **Tile elevation:** add a small height value for raised platforms, stairs, pits, walls, and decorative geometry.
-- **Layered sprites:** separate floor, low obstacles, actors, tall objects, overhead effects, and foreground occluders.
-- **Depth sorting:** sort drawable objects by projected foot point, with stable tie-breakers so actors do not flicker when crossing.
-- **Occlusion:** walls and tall props may cover part of an actor; preserve readable silhouettes and fade a wall when it hides the player.
-- **Lighting and shadows:** use inexpensive projected shadows, ambient tint, and optional local light masks. Keep a 2D fallback for low-end devices.
-- **Camera:** support pan and zoom, and optionally a small rotation; do not change tactical tile selection.
-- **Animation:** retain sprite-based character animation; add height offsets and impact cues rather than requiring 3D models.
+- Oblique/isometric projection: render each logical cell as a diamond or skewed tile using configurable camera and tile dimensions.
+- Tile elevation: add a small height value for raised platforms, stairs, pits, walls, and decorative geometry.
+- Layered sprites: separate floor, low obstacles, actors, tall objects, overhead effects, and foreground occluders.
+- Depth sorting: sort drawable objects by projected foot point, with stable tie-breakers so actors do not flicker when crossing.
+- Occlusion: walls and tall props may cover part of an actor; preserve readable silhouettes and fade a wall when it hides the player.
+- Lighting and shadows: use inexpensive projected shadows, ambient tint, and optional local light masks. Keep a 2D fallback for low-end devices.
+- Camera: support pan and zoom, and optionally a small rotation; do not change tactical tile selection.
+- Animation: retain sprite-based character animation; add height offsets and impact cues rather than requiring 3D models.
 
 ### Rendering pipeline
 
@@ -89,9 +89,9 @@ The proposed visual direction is **2.5D pseudo-3D**, not a full 3D simulation. T
 
 A renderer interface should accept immutable world snapshots and produce draw commands. It must not mutate gameplay state. The first prototype should render a small test room with a floor grid, walls of different heights, one actor, a shadow, and a wall that correctly occludes the actor.
 
-See [the separate pseudo-3D design note](PSEUDO_3D_DESIGN.md) for visual experiments and prototype milestones.
+See the [pseudo-3D design note](PSEUDO_3D_DESIGN.md) for the visual model, coordinate contract, prototype milestones, and acceptance tests.
 
-### Compatibility and rollout
+## Compatibility and rollout
 
 - Keep the original 2D renderer available behind a graphics setting until the new renderer is proven.
 - Do not change tile-based pathfinding, hit detection, or save semantics to imitate 3D geometry.
@@ -105,13 +105,12 @@ The working identity and proposed absurd-humor gameplay ideas are recorded in [t
 ## Quality gates
 
 For each migration pull request:
-
 - Run cargo fmt --all -- --check and cargo clippy --workspace --all-targets -- -D warnings.
 - Run all Rust unit, integration, and property tests.
 - Build the affected legacy Gradle targets until their platform layers are retired.
 - Test save/load with existing fixtures and verify no data loss.
 - Record changed modules, remaining Java responsibilities, Rust production SLOC share, and known limitations.
-- Do not merge a milestone with failing required CI or unreviewed save-format changes.
+- Do not merge with failing required CI or unreviewed save-format changes.
 
 ## Licensing and attribution
 
