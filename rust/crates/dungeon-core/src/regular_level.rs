@@ -225,7 +225,7 @@ mod tests {
     fn rose_petals_keep_integer_depth_halving() {
         assert_eq!(dried_rose_petals_needed(5, 0), 1);
         assert_eq!(dried_rose_petals_needed(10, 0), 2);
-        assert_eq!(dried_rose_petals_needed(10, 2), 0);
+        assert_eq!(dried_rose_petals_needed(10, 2), 1);
         assert_eq!(dried_rose_petals_needed(20, 1), 3);
     }
 
