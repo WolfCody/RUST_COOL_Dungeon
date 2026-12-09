@@ -16,6 +16,7 @@ use jni::objects::{JClass, JFloatArray};
 use jni::sys::{jboolean, jfloat, jint, jlong};
 use jni::JNIEnv;
 use std::collections::HashMap;
+use core::f32::consts::TAU;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
@@ -225,6 +226,10 @@ impl AndroidFpsSession {
         self.interpolation_alpha = advance.interpolation_alpha;
         self.dropped_seconds = advance.dropped_seconds as f32;
         self.last_step_count = advance.fixed_steps as f32;
+        let movement = controls.move_forward.hypot(controls.move_right).clamp(0.0, 1.0);
+        self.viewmodel_bob_phase = (self.viewmodel_bob_phase
+            + self.clock.step_seconds() as f32 * advance.fixed_steps as f32 * movement * 8.2)
+            .rem_euclid(TAU);
 
         let accumulated_look_x = self.pending_look_x + controls.look_x;
         let accumulated_look_y = self.pending_look_y + controls.look_y;
@@ -402,7 +407,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     handle
 }
 
-/// Advance the authoritative FPS simulation and fill a reusable 19-float state array.
+/// Advance the authoritative FPS simulation and fill a reusable 20-float state array.
 #[allow(unsafe_code)]
 #[no_mangle]
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeStep(

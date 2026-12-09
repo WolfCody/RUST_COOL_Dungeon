@@ -8,8 +8,8 @@ import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
-import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
-import com.shatteredpixel.shatteredpixeldungeon.utils.RustGameModeBridge;
+import com.shatteredpixel.shatteredpixeldungeon.fps.RustFpsBridge;
+import com.shatteredpixel.shatteredpixeldungeon.fps.RustGameModeBridge;
 import com.shatteredpixel.shatteredpixeldungeon.ui.Chrome;
 import com.shatteredpixel.shatteredpixeldungeon.ui.StyledButton;
 import com.watabou.input.PointerEvent;
@@ -29,6 +29,8 @@ import com.watabou.utils.PointF;
  */
 public final class RustFpsScene extends PixelScene {
 
+    private static final int MAP_WIDTH = 12;
+    private static final int MAP_HEIGHT = 12;
     private static final int VIEW_COLUMNS = 192;
     private static final float FIELD_OF_VIEW = (float)Math.toRadians(90.0);
     private static final float MAX_VIEW_DISTANCE = 24.0f;
@@ -60,7 +62,7 @@ public final class RustFpsScene extends PixelScene {
             throw new IllegalStateException("Rust refused the FPS mode transition");
         }
 
-        bridge = new RustFpsBridge(VIEW_COLUMNS);
+        bridge = new RustFpsBridge(MAP_WIDTH, MAP_HEIGHT, VIEW_COLUMNS);
 
         frameLayer = new FpsFrameLayer();
         frameLayer.camera = Camera.main;
@@ -134,14 +136,7 @@ public final class RustFpsScene extends PixelScene {
             bridge.step(Game.elapsed, forward, right,
                     lookDeltaX, lookDeltaY, sprint, fire, reload);
             bridge.castColumns(FIELD_OF_VIEW, MAX_VIEW_DISTANCE);
-            float[] state = bridge.state();
-            bridge.renderAk47(
-                    Gdx.graphics.getWidth(),
-                    Gdx.graphics.getHeight(),
-                    state[RustFpsBridge.RECOIL],
-                    state[RustFpsBridge.BOB_PHASE],
-                    state[RustFpsBridge.PLAYER_PITCH],
-                    state[RustFpsBridge.PLAYER_YAW]);
+            bridge.renderAkViewmodel(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
         } catch (RuntimeException error) {
             runtimeFailure = error;
         }
@@ -362,7 +357,7 @@ public final class RustFpsScene extends PixelScene {
         }
 
         private void drawWeapon() {
-            float[] triangles = bridge.ak47Triangles();
+            float[] triangles = bridge.viewmodelTriangles();
             for (int i = 0; i + 8 < triangles.length; i += 9) {
                 shapes.setColor(triangles[i + 6], triangles[i + 7], triangles[i + 8], 1.0f);
                 shapes.triangle(
