@@ -10,6 +10,7 @@ mod viewmodel_jni;
 
 use dungeon_core::{
     bleeding,
+    corrosion::{CorrosionState, CorrosionTickOutcome},
     blob_effects::{
         self, FireCellInput, FireCellOutcome, FreezingCellOutcome, FreezingCharacterInput,
         FreezingCharacterOutcome,
@@ -45,6 +46,34 @@ fn pack_freezing_cell_outcome(outcome: FreezingCellOutcome) -> jlong {
     flags |= outcome.clear_fire as u64;
     flags |= (outcome.apply_freezing as u64) << 1;
     ((flags << 32) | u64::from(outcome.next_freezing as u32)) as jlong
+}
+
+const CORROSION_HAS_DAMAGE: jint = 1 << 0;
+const CORROSION_SPEND_TICK: jint = 1 << 1;
+const CORROSION_DETACH: jint = 1 << 2;
+const CORROSION_UPDATE_INCOMING_DOT: jint = 1 << 3;
+
+fn pack_corrosion_tick(
+    state: CorrosionState,
+    outcome: CorrosionTickOutcome,
+) -> [jint; 4] {
+    let mut flags = 0;
+    if outcome.damage.is_some() {
+        flags |= CORROSION_HAS_DAMAGE | CORROSION_SPEND_TICK;
+    }
+    if outcome.detach {
+        flags |= CORROSION_DETACH;
+    }
+    if outcome.needs_incoming_dot_update {
+        flags |= CORROSION_UPDATE_INCOMING_DOT;
+    }
+
+    [
+        state.damage().to_bits() as jint,
+        state.remaining().to_bits() as jint,
+        outcome.damage.unwrap_or(0),
+        flags,
+    ]
 }
 
 fn pack_optional_damage(damage: Option<i32>) -> jlong {
@@ -201,6 +230,49 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_Dunge
     };
 
     dungeon_seed::convert_from_text(&input)
+}
+
+/// Advance one Corrosion tick and return [damageBits, remainingBits, hitDamage, flags].
+///
+/// Java performs target.damage(), Actor.spend() and Buff.detach(); Rust owns
+/// the deterministic damage ramp, duration decrement and side-effect decision.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_buffs_Corrosion_nativeTick(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    damage: jfloat,
+    remaining: jfloat,
+    target_alive: jboolean,
+    scaling_depth: jint,
+    output: JIntArray<'_>,
+) -> jboolean {
+    if env.get_array_length(&output).unwrap_or(-1) != 4 {
+        throw_illegal_argument(&mut env, "Corrosion tick output must contain exactly 4 integers");
+        return 0;
+    }
+
+    let mut state = CorrosionState::from_saved_state(damage, remaining);
+    let outcome = state.tick(target_alive != 0, scaling_depth);
+    let result = pack_corrosion_tick(state, outcome);
+    if env.set_int_array_region(&output, 0, &result).is_err() {
+        return 0;
+    }
+    1
+}
+
+/// Estimate Corrosion's remaining damage with the Rust legacy-compatible ramp.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_buffs_Corrosion_nativeTotalIncomingDamage(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    damage: jfloat,
+    remaining: jfloat,
+    scaling_depth: jint,
+) -> jint {
+    CorrosionState::from_saved_state(damage, remaining)
+        .total_incoming_damage(scaling_depth)
 }
 
 /// Advance one Poison tick and return [remainingBits, damage, actionFlags].
@@ -1218,3 +1290,57 @@ pub extern "system" fn Java_com_watabou_utils_PathFinder_nativeGetStepBack(
         }
     }
 }
+
+#[cfg(test)]
+mod corrosion_jni_tests {
+    use super::{
+        pack_corrosion_tick, CorrosionState, CorrosionTickOutcome,
+        CORROSION_DETACH, CORROSION_HAS_DAMAGE, CORROSION_SPEND_TICK,
+        CORROSION_UPDATE_INCOMING_DOT,
+    };
+
+    #[test]
+    fn alive_corrosion_tick_packs_ramped_state_damage_and_engine_actions() {
+        let mut state = CorrosionState::from_saved_state(5.5, 1.0);
+        let outcome = state.tick(true, 8);
+        let packed = pack_corrosion_tick(state, outcome);
+
+        assert_eq!(packed[0] as u32, 6.5_f32.to_bits());
+        assert_eq!(packed[1] as u32, 0.0_f32.to_bits());
+        assert_eq!(packed[2], 5);
+        assert_eq!(
+            packed[3],
+            CORROSION_HAS_DAMAGE | CORROSION_SPEND_TICK | CORROSION_DETACH
+                | CORROSION_UPDATE_INCOMING_DOT
+        );
+    }
+
+    #[test]
+    fn dead_corrosion_target_packs_detach_without_spending_or_mutating_state() {
+        let state = CorrosionState::from_saved_state(4.25, 2.5);
+        let outcome = state.tick(false, 10);
+        let packed = pack_corrosion_tick(state, outcome);
+
+        assert_eq!(packed[0] as u32, 4.25_f32.to_bits());
+        assert_eq!(packed[1] as u32, 2.5_f32.to_bits());
+        assert_eq!(packed[2], 0);
+        assert_eq!(packed[3], CORROSION_DETACH | CORROSION_UPDATE_INCOMING_DOT);
+    }
+
+    #[test]
+    fn corrosion_outcome_contract_remains_explicit_for_jni_adapter() {
+        let outcome = CorrosionTickOutcome {
+            damage: Some(0),
+            detach: false,
+            needs_incoming_dot_update: true,
+        };
+        let state = CorrosionState::from_saved_state(2.5, 3.0);
+        let packed = pack_corrosion_tick(state, outcome);
+        assert_eq!(packed[2], 0);
+        assert_eq!(
+            packed[3],
+            CORROSION_HAS_DAMAGE | CORROSION_SPEND_TICK | CORROSION_UPDATE_INCOMING_DOT
+        );
+    }
+}
+

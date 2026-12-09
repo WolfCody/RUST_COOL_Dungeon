@@ -28,10 +28,28 @@ import com.shatteredpixel.shatteredpixeldungeon.items.wands.WandOfCorrosion;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.ui.BuffIndicator;
 import com.shatteredpixel.shatteredpixeldungeon.utils.GLog;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RustLibrary;
 import com.watabou.noosa.Image;
 import com.watabou.utils.Bundle;
 
 public class Corrosion extends Buff implements Hero.Doom, Buff.DOTbuff {
+
+	static {
+		RustLibrary.ensureLoaded();
+	}
+
+	private static final int RUST_HAS_DAMAGE = 1;
+	private static final int RUST_SPEND_TICK = 1 << 1;
+	private static final int RUST_DETACH = 1 << 2;
+	private static final int RUST_UPDATE_INCOMING_DOT = 1 << 3;
+
+	// JNI layout: damage bits, remaining-time bits, current hit, action flags.
+	private final int[] rustTickState = new int[4];
+
+	private static native boolean nativeTick(
+			float damage, float remaining, boolean targetAlive, int scalingDepth, int[] output);
+	private static native int nativeTotalIncomingDamage(
+			float damage, float remaining, int scalingDepth);
 
 	private float damage = 1;
 	protected float left;
@@ -102,23 +120,25 @@ public class Corrosion extends Buff implements Hero.Doom, Buff.DOTbuff {
 
 	@Override
 	public boolean act() {
-		if (target.isAlive()) {
-			target.damage((int)damage, this);
-			if (damage < (Dungeon.scalingDepth()/2)+2) {
-				damage++;
-			} else {
-				damage += 0.5f;
-			}
-			
-			spend( TICK );
-			if ((left -= TICK) <= 0) {
-				detach();
-			}
-		} else {
-			detach();
+		if (!nativeTick(damage, left, target.isAlive(), Dungeon.scalingDepth(), rustTickState)) {
+			throw new IllegalStateException("Rust Corrosion tick transition failed");
 		}
 
-		target.needsIncomingDOTUpdate = true;
+		int flags = rustTickState[3];
+		if ((flags & RUST_HAS_DAMAGE) != 0) {
+			target.damage(rustTickState[2], this);
+		}
+		damage = Float.intBitsToFloat(rustTickState[0]);
+		if ((flags & RUST_SPEND_TICK) != 0) {
+			spend(TICK);
+		}
+		left = Float.intBitsToFloat(rustTickState[1]);
+		if ((flags & RUST_DETACH) != 0) {
+			detach();
+		}
+		if ((flags & RUST_UPDATE_INCOMING_DOT) != 0) {
+			target.needsIncomingDOTUpdate = true;
+		}
 		return true;
 	}
 
@@ -140,16 +160,6 @@ public class Corrosion extends Buff implements Hero.Doom, Buff.DOTbuff {
 
 	@Override
 	public int totalIncomingDMG() {
-		int total = 0;
-		float curDMG = damage;
-		for (int i = (int)Math.ceil(left); i > 0; i--){
-			total += (int)curDMG;
-			if (curDMG < (Dungeon.scalingDepth()/2)+2) {
-				curDMG++;
-			} else {
-				curDMG += 0.5f;
-			}
-		}
-		return total;
+		return nativeTotalIncomingDamage(damage, left, Dungeon.scalingDepth());
 	}
 }
