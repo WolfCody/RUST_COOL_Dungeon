@@ -334,6 +334,79 @@ mod tests {
     }
 
     #[test]
+    fn freezing_adds_water_bonus_and_respects_existing_frost() {
+        let dry = freezing_character_effect(FreezingCharacterInput {
+            already_frosted: false,
+            already_chilled: false,
+            chill_cooldown: 0.0,
+            chill_resistance: 1.0,
+            in_water: false,
+            frost_immune: false,
+        });
+        let wet = freezing_character_effect(FreezingCharacterInput {
+            in_water: true,
+            ..FreezingCharacterInput {
+                already_frosted: false,
+                already_chilled: false,
+                chill_cooldown: 0.0,
+                chill_resistance: 1.0,
+                in_water: false,
+                frost_immune: false,
+            }
+        });
+        let frosted = freezing_character_effect(FreezingCharacterInput {
+            already_frosted: true,
+            ..FreezingCharacterInput {
+                already_frosted: false,
+                already_chilled: false,
+                chill_cooldown: 0.0,
+                chill_resistance: 1.0,
+                in_water: false,
+                frost_immune: false,
+            }
+        });
+
+        assert_eq!(dry.chill_duration, Some(3.0));
+        assert_eq!(wet.chill_duration, Some(5.0));
+        assert_eq!(frosted.frost_duration, Some(2.0));
+        assert_eq!(frosted.chill_duration, None);
+    }
+
+    #[test]
+    fn freezing_caps_existing_chill_and_triggers_frost_at_threshold() {
+        let capped = freezing_character_effect(FreezingCharacterInput {
+            already_frosted: false,
+            already_chilled: true,
+            chill_cooldown: 8.0,
+            chill_resistance: 1.0,
+            in_water: true,
+            frost_immune: false,
+        });
+        let frost = freezing_character_effect(FreezingCharacterInput {
+            already_frosted: false,
+            already_chilled: true,
+            chill_cooldown: 10.0,
+            chill_resistance: 1.0,
+            in_water: false,
+            frost_immune: false,
+        });
+        let immune = freezing_character_effect(FreezingCharacterInput {
+            already_frosted: false,
+            already_chilled: true,
+            chill_cooldown: 10.0,
+            chill_resistance: 1.0,
+            in_water: false,
+            frost_immune: true,
+        });
+
+        assert_eq!(capped.chill_duration, Some(2.0));
+        assert_eq!(capped.frost_duration, None);
+        assert_eq!(frost.chill_duration, None);
+        assert_eq!(frost.frost_duration, Some(10.0));
+        assert_eq!(immune.frost_duration, None);
+    }
+
+    #[test]
     fn toxic_gas_applies_depth_scaled_damage_only_to_active_nonimmune_cells() {
         assert_eq!(toxic_gas_damage_at_cell(3, false, 14), Some(3));
         assert_eq!(toxic_gas_damage_at_cell(0, false, 14), None);
