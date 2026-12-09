@@ -10,4 +10,5 @@ pub mod geometry;
 pub mod grid;
 pub mod math;
 pub mod rng;
+pub mod scheduler;
 pub mod shadow_casting;
