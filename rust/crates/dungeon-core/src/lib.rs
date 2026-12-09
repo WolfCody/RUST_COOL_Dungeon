@@ -8,5 +8,6 @@ pub mod bool_array;
 pub mod geometry;
 pub mod grid;
 pub mod math;
+pub mod rng;
 pub mod shadow_casting;
 pub mod rng;
