@@ -56,9 +56,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         Ok(length) => length as usize,
         Err(_) => return -1,
     };
-    if output_len == 0
-        || output_len % FLOATS_PER_TRIANGLE != 0
-        || output_len > MAX_VIEWMODEL_FLOATS
+    if output_len == 0 || output_len % FLOATS_PER_TRIANGLE != 0 || output_len > MAX_VIEWMODEL_FLOATS
     {
         let _ = env.throw_new(
             "java/lang/IllegalArgumentException",
