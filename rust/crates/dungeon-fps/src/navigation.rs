@@ -36,7 +36,9 @@ impl core::fmt::Display for NavigationError {
         match self {
             Self::DimensionsTooLarge => f.write_str("navigation grid dimensions exceed i32"),
             Self::NonFinitePosition => f.write_str("navigation position is not finite"),
-            Self::InvalidRadius => f.write_str("navigation collision radius must be finite and positive"),
+            Self::InvalidRadius => {
+                f.write_str("navigation collision radius must be finite and positive")
+            },
             Self::StartOutOfBounds => f.write_str("navigation start is outside the grid"),
             Self::GoalOutOfBounds => f.write_str("navigation goal is outside the grid"),
             Self::StartNotOccupable => f.write_str("navigation start position is not occupable"),
@@ -76,8 +78,7 @@ pub fn find_navigation_path(
         return Err(NavigationError::DimensionsTooLarge);
     }
 
-    let start_index =
-        cell_index(start, width, height).ok_or(NavigationError::StartOutOfBounds)?;
+    let start_index = cell_index(start, width, height).ok_or(NavigationError::StartOutOfBounds)?;
     let goal_index = cell_index(goal, width, height).ok_or(NavigationError::GoalOutOfBounds)?;
 
     if !collision.can_occupy(start, radius) {
@@ -112,11 +113,7 @@ pub fn find_navigation_path(
         for (dx, dy) in NEIGHBOURS {
             let next_x = x + dx;
             let next_y = y + dy;
-            if next_x < 0
-                || next_y < 0
-                || next_x >= width as i32
-                || next_y >= height as i32
-            {
+            if next_x < 0 || next_y < 0 || next_x >= width as i32 || next_y >= height as i32 {
                 continue;
             }
 
@@ -167,18 +164,10 @@ fn cell_index(position: Vec2, width: usize, height: usize) -> Option<usize> {
 }
 
 fn cell_center(index: usize, width: usize) -> Vec2 {
-    Vec2::new(
-        (index % width) as f32 + 0.5,
-        (index / width) as f32 + 0.5,
-    )
+    Vec2::new((index % width) as f32 + 0.5, (index / width) as f32 + 0.5)
 }
 
-fn segment_is_clear(
-    collision: GridCollision<'_>,
-    start: Vec2,
-    end: Vec2,
-    radius: f32,
-) -> bool {
+fn segment_is_clear(collision: GridCollision<'_>, start: Vec2, end: Vec2, radius: f32) -> bool {
     let dx = end.x - start.x;
     let dy = end.y - start.y;
     let distance = (dx * dx + dy * dy).sqrt();
