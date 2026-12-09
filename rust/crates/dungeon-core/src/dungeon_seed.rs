@@ -49,30 +49,37 @@ impl From<RandomError> for SeedError {
 /// uppercased first, matching the Java implementation. Dashes and ASCII
 /// whitespace are ignored; the remaining nine characters must be A-Z.
 pub fn convert_from_code(code: &str) -> Result<i64, SeedError> {
-    let normalized = if code.len() == 11
-        && code.as_bytes().get(3) == Some(&b'-')
-        && code.as_bytes().get(7) == Some(&b'-')
-    {
+    // Java String.length() counts UTF-16 code units rather than UTF-8
+    // bytes or Unicode scalar values. Match its formatted-code check before
+    // applying Locale.ROOT-like uppercase conversion.
+    let code_units: Vec<u16> = code.encode_utf16().collect();
+    let is_formatted = code_units.len() == 11
+        && code_units[3] == u16::from(b'-')
+        && code_units[7] == u16::from(b'-');
+    let normalized = if is_formatted {
         code.to_uppercase()
     } else {
         code.to_owned()
     };
 
-    let compact: String = normalized
-        .chars()
-        .filter(|character| *character != '-' && !character.is_ascii_whitespace())
+    // Java's default regex \\s removes ASCII whitespace. Keep the parser in
+    // UTF-16 code units so Unicode case mappings and surrogate pairs follow
+    // the same length and A-Z validation rules as the original Java code.
+    let compact: Vec<u16> = normalized
+        .encode_utf16()
+        .filter(|unit| *unit != u16::from(b'-') && !matches!(*unit, 0x09..=0x0D | 0x20))
         .collect();
 
-    if compact.len() != SEED_CODE_LENGTH || !compact.is_ascii() {
+    if compact.len() != SEED_CODE_LENGTH {
         return Err(SeedError::InvalidCode);
     }
 
     let mut value = 0_i64;
-    for character in compact.bytes() {
-        if !character.is_ascii_uppercase() {
+    for unit in compact {
+        if !(u16::from(b'A')..=u16::from(b'Z')).contains(&unit) {
             return Err(SeedError::InvalidCode);
         }
-        value = value * 26 + i64::from(character - b'A');
+        value = value * 26 + i64::from(unit - u16::from(b'A'));
     }
 
     Ok(value)
@@ -184,6 +191,26 @@ mod tests {
         );
         assert_eq!(convert_from_code("A A A-AAA-AAA").unwrap(), 0);
         assert_eq!(format_text("abc-def-ghi"), "ABC-DEF-GHI");
+    }
+
+    #[test]
+    fn formatted_code_uppercase_uses_java_utf16_length_and_unicode_mapping() {
+        assert_eq!(
+            convert_from_code("abc-ıef-ghi"),
+            convert_from_code("ABC-IEF-GHI")
+        );
+        assert_eq!(
+            convert_from_code("abcıdefghi"),
+            Err(SeedError::InvalidCode)
+        );
+    }
+
+    #[test]
+    fn formatted_code_uppercase_expansion_keeps_java_length_validation() {
+        assert_eq!(
+            convert_from_code("abß-def-ghi"),
+            Err(SeedError::InvalidCode)
+        );
     }
 
     #[test]
