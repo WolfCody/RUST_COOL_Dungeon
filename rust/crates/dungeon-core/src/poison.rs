@@ -96,6 +96,6 @@ mod tests {
 
     #[test]
     fn huge_duration_uses_bounded_closed_form_with_java_int_overflow() {
-        assert_eq!(total_incoming_damage(f32::MAX), 0);
+        assert_eq!(total_incoming_damage(f32::MAX), -357_913_942);
     }
 }
