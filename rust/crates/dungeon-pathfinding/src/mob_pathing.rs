@@ -101,8 +101,13 @@ pub struct MobPathPlan {
 pub enum MobPathError {
     InvalidDimensions,
     DimensionOverflow,
-    PositionOutOfBounds { field: &'static str, cell: usize },
-    PathCellOutOfBounds { cell: usize },
+    PositionOutOfBounds {
+        field: &'static str,
+        cell: usize,
+    },
+    PathCellOutOfBounds {
+        cell: usize,
+    },
     BufferLengthMismatch {
         buffer: &'static str,
         expected: usize,
@@ -185,11 +190,7 @@ pub fn mob_cell_is_pathable(
     large: bool,
 ) -> bool {
     let area = passable.len();
-    if cell >= area
-        || avoid.len() != area
-        || open_space.len() != area
-        || occupied.len() != area
-    {
+    if cell >= area || avoid.len() != area || open_space.len() != area || occupied.len() != area {
         return false;
     }
 
@@ -199,10 +200,7 @@ pub fn mob_cell_is_pathable(
 
 fn validate_context(context: &MobPathContext<'_>) -> Result<usize, MobPathError> {
     let area = grid_area(context.width, context.height)?;
-    for (field, cell) in [
-        ("position", context.position),
-        ("target", context.target),
-    ] {
+    for (field, cell) in [("position", context.position), ("target", context.target)] {
         if cell >= area {
             return Err(MobPathError::PositionOutOfBounds { field, cell });
         }
@@ -357,7 +355,9 @@ pub fn get_closer(context: &MobPathContext<'_>) -> Result<MobPathPlan, MobPathEr
     } else {
         1.33_f32
     };
-    let mut path = context.current_path.map(|cells| cells.iter().copied().collect());
+    let mut path = context
+        .current_path
+        .map(|cells| cells.iter().copied().collect());
     let mut new_path = path.as_ref().is_none_or(|cached| {
         cached.is_empty()
             || !adjacent(context.width, context.position, *cached.front().expect("non-empty"))
@@ -455,9 +455,9 @@ pub fn get_closer(context: &MobPathContext<'_>) -> Result<MobPathPlan, MobPathEr
             )?;
 
             let prefer_ignore_characters = ignore_characters_path.as_ref().is_some_and(|ignore| {
-                full_path.as_ref().is_none_or(|full| {
-                    full.len() > ignore.len().saturating_mul(2)
-                })
+                full_path
+                    .as_ref()
+                    .is_none_or(|full| full.len() > ignore.len().saturating_mul(2))
             });
 
             if prefer_ignore_characters {
