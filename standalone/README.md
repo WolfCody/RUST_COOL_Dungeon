@@ -4,24 +4,37 @@ This directory is the beginning of the independently authored game runtime.
 It is a separate Cargo package under Apache License 2.0 and does not link to,
 import, or mechanically translate the inherited application.
 
-The initial vertical slice provides:
+## Current vertical slice
 
-- checked integer tile coordinates and a safe tile map;
-- deterministic turn accounting and player movement;
-- an oblique pseudo-3D projection with inverse ground-plane mapping;
-- unit tests for bounds, movement, turns and projection invariants.
+- **Grid model:** checked integer tile coordinates and a safe row-major map.
+- **Turn loop:** deterministic player movement, explicit turn accounting,
+  exit detection and diagonal corner blocking.
+- **Pathfinding:** deterministic A* over eight directions. Straight steps cost
+  10, diagonal steps cost 14, and diagonal corner cutting is forbidden.
+- **Pseudo-3D projection:** oblique grid projection plus inverse ground-plane
+  mapping for pointer picking.
+- **Draw ordering:** stable back-to-front sorting by projected foot position,
+  render layer and entity ID. This affects presentation only.
+- **Quality:** unit tests cover map bounds, movement, pathfinding, projection
+  and depth ordering. A dedicated workflow checks formatting, tests and
+  Clippy.
+
+The game grid remains authoritative. Render coordinates, depth sorting and
+screen-space overlap never determine movement, collision or attack validity.
 
 ## Test
 
 From the repository root:
 
 ```sh
-cargo test --manifest-path standalone/Cargo.toml
 cargo fmt --manifest-path standalone/Cargo.toml --all -- --check
+cargo test --manifest-path standalone/Cargo.toml --all-targets
 cargo clippy --manifest-path standalone/Cargo.toml --all-targets -- -D warnings
 ```
 
-This package is intentionally small. It is not yet connected to the inherited
-application and does not claim save compatibility or a finished renderer.
-Keep new work here independently specified and record provenance before
-adding third-party code or assets.
+GitHub Actions runs the same three gates for changes under `standalone/`.
+
+This package is not yet connected to the inherited application and does not
+claim save compatibility, content parity or a finished renderer. Keep new work
+here independently specified and record provenance before adding third-party
+code or assets.
