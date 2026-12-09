@@ -17,7 +17,7 @@ fn throw_argument(env: &mut JNIEnv<'_>, message: impl AsRef<str>) {
 /// adapter only after this Rust-owned state transition succeeds.
 #[allow(unsafe_code)]
 #[no_mangle]
-pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_android_RustGameModeBridge_nativeSetMode(
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_fps_RustGameModeBridge_nativeSetMode(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
     mode: jint,
@@ -33,7 +33,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_android_Rus
 /// Returns 0 for the original Dungeon mode and 1 for the Rust FPS mode.
 #[allow(unsafe_code)]
 #[no_mangle]
-pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_android_RustGameModeBridge_nativeCurrentMode(
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_fps_RustGameModeBridge_nativeCurrentMode(
     _env: JNIEnv<'_>,
     _class: JClass<'_>,
 ) -> jint {
