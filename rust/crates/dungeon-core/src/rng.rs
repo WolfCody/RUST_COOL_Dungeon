@@ -392,7 +392,7 @@ mod tests {
         let mut random = JavaRandom::new(0);
         assert_eq!(random.next_i32(), -1_155_481_576);
         assert_eq!(random.next_i32(), -723_955_400);
-        assert_eq!(random.next_i32(), 1_033_096_056);
+        assert_eq!(random.next_i32(), 1_033_096_058);
         assert_eq!(random.next_i32(), -1_679_088_353);
     }
 
