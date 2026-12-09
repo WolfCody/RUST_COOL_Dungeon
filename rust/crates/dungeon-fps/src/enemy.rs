@@ -206,11 +206,6 @@ impl EnemyBrain {
             self.memory_remaining = 0.0;
             self.timer_remaining = 0.0;
             self.windup_target_id = None;
-            self.velocity = move_towards(
-                self.velocity,
-                Vec2::default(),
-                self.config.acceleration * delta_seconds,
-            );
             self.advance_position(delta_seconds, None, 0.0, collision);
             return Ok(self.frame(false, None));
         }
@@ -230,9 +225,9 @@ impl EnemyBrain {
         };
 
         if player_visible {
-            self.remember(perception.player_position, perception.player_id);
+            self.remember(perception.player_position);
         } else if let Some(noise) = heard_noise {
-            self.remember(noise.position, noise.source_id);
+            self.remember(noise.position);
         } else {
             self.memory_remaining = (self.memory_remaining - delta_seconds).max(0.0);
             if self.memory_remaining <= 0.0 {
@@ -295,10 +290,12 @@ impl EnemyBrain {
             }
         }
 
-        let target_position = match self.mode {
-            EnemyMode::Chasing | EnemyMode::Investigating => self.last_known_target,
-            EnemyMode::WindingUp | EnemyMode::Recovering => self.last_known_target,
-            EnemyMode::Idle | EnemyMode::Dead => None,
+        let target_position = self.last_known_target;
+        let movement_target = match self.mode {
+            EnemyMode::Chasing | EnemyMode::Investigating => target_position,
+            EnemyMode::Idle | EnemyMode::WindingUp | EnemyMode::Recovering | EnemyMode::Dead => {
+                None
+            }
         };
 
         let stop_distance = match self.mode {
@@ -311,12 +308,12 @@ impl EnemyBrain {
         } else if player_visible {
             self.face_towards(perception.player_position);
         }
-        self.advance_position(delta_seconds, target_position, stop_distance, collision);
+        self.advance_position(delta_seconds, movement_target, stop_distance, collision);
 
         Ok(self.frame(attack_windup_started, attack))
     }
 
-    fn remember(&mut self, position: Vec2, target_id: u64) {
+    fn remember(&mut self, position: Vec2) {
         self.last_known_target = Some(position);
         self.memory_remaining = self.config.memory_seconds;
     }
@@ -514,6 +511,25 @@ mod tests {
 
         assert_eq!(frame.mode, EnemyMode::WindingUp);
         assert!(frame.attack_windup_started);
+        assert!(frame.attack.is_none());
+        assert_eq!(frame.position, Vec2::new(2.0, 2.0));
+        assert_eq!(frame.velocity, Vec2::default());
+    }
+
+    #[test]
+    fn losing_sight_during_windup_cancels_the_pending_attack() {
+        let map = vec![false; 12 * 12];
+        let collision = GridCollision::new(12, 12, &map).unwrap();
+        let mut ai = enemy();
+        ai.advance(0.01, perception(2.5, 2.0, true), collision)
+            .unwrap();
+
+        let frame = ai
+            .advance(0.05, perception(2.5, 2.0, false), collision)
+            .unwrap();
+
+        assert_eq!(frame.mode, EnemyMode::Investigating);
+        assert!(!frame.attack_windup_started);
         assert!(frame.attack.is_none());
     }
 
