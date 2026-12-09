@@ -12,7 +12,8 @@ import, or mechanically translate the inherited application.
   and exit cells. The generator rejects invalid settings and reports when it
   cannot place the requested number of rooms.
 - **Turn loop:** deterministic player movement, explicit turn accounting,
-  exit detection and diagonal corner blocking.
+  exit detection and diagonal corner blocking. Generated floors can be consumed
+  directly into a playable `GameState`.
 - **Pathfinding:** deterministic A* over eight directions. Straight steps cost
   10, diagonal steps cost 14, and diagonal corner cutting is forbidden.
 - **Pseudo-3D projection:** oblique grid projection plus inverse ground-plane
@@ -20,7 +21,8 @@ import, or mechanically translate the inherited application.
 - **Draw ordering:** stable back-to-front sorting by projected foot position,
   render layer and entity ID. This affects presentation only.
 - **Quality:** unit tests cover map bounds, movement, deterministic generation,
-  entrance-to-exit reachability, pathfinding, projection and depth ordering.
+  entrance-to-exit reachability, a full generated-floor playthrough,
+  pathfinding, projection and depth ordering.
   A dedicated workflow checks formatting, tests and Clippy.
 
 The game grid remains authoritative. Render coordinates, depth sorting and
