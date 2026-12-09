@@ -1701,7 +1701,7 @@ pub extern "system" fn Java_com_watabou_utils_PathFinder_nativeFindPath(
 ///
 /// Java resolves live buffs and consumes random rolls; Rust performs the float
 /// multiplication order, Java-compatible rounding, champion ceilings and reductions.
-#[allow(clippy::too_many_arguments)]
+#[allow(unsafe_code, clippy::too_many_arguments)]
 #[no_mangle]
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_Char_nativeCalculatePreShieldDamage(
     mut env: JNIEnv<'_>,
