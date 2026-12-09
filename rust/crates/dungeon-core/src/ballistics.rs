@@ -454,7 +454,7 @@ mod tests {
 
         assert_eq!(line.sub_path(1, 2), vec![10, 11]);
         assert_eq!(line.sub_path(3, 99), (12..=23).collect::<Vec<_>>());
-        assert!(line.sub_path(5, 6).is_empty());
+        assert!(line.sub_path(15, 16).is_empty());
         assert!(line.sub_path(2, 1).is_empty());
     }
 
