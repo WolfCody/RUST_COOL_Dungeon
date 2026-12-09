@@ -18,10 +18,10 @@ pub struct CorrosiveGasState {
 }
 
 /// Effect request produced for one occupied gas cell.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct CorrosiveGasApplication {
     /// Duration passed to the Corrosion buff.
-    pub duration: u32,
+    pub duration: f32,
     /// Gas strength passed to the Corrosion buff as damage.
     pub strength: i32,
     /// Stable provenance key, interpreted by the platform adapter.
@@ -68,7 +68,7 @@ impl CorrosiveGasState {
     ) -> Option<CorrosiveGasApplication> {
         crate::blob_effects::gas_affects_character(volume, immune).then(|| {
             CorrosiveGasApplication {
-                duration: CORROSIVE_GAS_DURATION as u32,
+                duration: CORROSIVE_GAS_DURATION,
                 strength: self.strength,
                 source_key: self.source_key.clone(),
             }
@@ -110,7 +110,7 @@ mod tests {
         assert_eq!(
             gas.application_at_cell(1, false),
             Some(CorrosiveGasApplication {
-                duration: 2,
+                duration: 2.0,
                 strength: 6,
                 source_key: Some("wand-corrosion".into()),
             })
