@@ -57,7 +57,7 @@ The scanner counts non-empty, non-comment-only production lines in the maintaine
 | Character movement | Chebyshev adjacency, Ally Warp range/priority, interaction eligibility, Vertigo rerolls and previous-position semantics | Connect Char/Level callers, occupancy updates, movement animation, doors, teleport effects and turn spending through one runtime boundary |
 | Pseudo-3D | Projection/inverse mapping and stable draw-order math in dungeon-render | Actual renderer, elevation snapshots, wall occlusion, lighting, pointer mapping and performance tests |
 
-There must be one canonical implementation for each subsystem. The actor scheduler is dungeon-core/scheduler.rs; shadowcasting is dungeon-core/shadow_casting.rs; Level visibility composition is dungeon-core/visibility.rs; projectile tracing is dungeon-core/ballistics.rs; character health/damage is dungeon-core/character_damage.rs. Duplicate implementations have been removed during integration.
+There must be one canonical implementation for each subsystem. The actor scheduler is dungeon-core/scheduler.rs; shadowcasting is dungeon-core/shadow_casting.rs; Level visibility composition is dungeon-core/visibility.rs; projectile tracing is dungeon-core/ballistics.rs; character health/damage is dungeon-core/character_damage.rs; room graph rules are dungeon-core/room_layout.rs; shared field simulation is dungeon-core/blobs.rs; movement predicates are dungeon-core/movement.rs. Duplicate implementations have been removed during integration.
 
 ## Migration principles
 
