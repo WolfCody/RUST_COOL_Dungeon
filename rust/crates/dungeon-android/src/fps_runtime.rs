@@ -304,7 +304,7 @@ impl AndroidFpsSession {
             self.interpolation_alpha,
             self.dropped_seconds,
             self.last_step_count,
-            frame.is_some_and(|value| value.weapon.shot.is_some()) as u8 as f32,
+            frame.is_some_and(|value| value.shot.is_some()) as u8 as f32,
             self.runtime.player_health().vitals().is_alive() as u8 as f32,
             enemy_alive as u8 as f32,
             frame.is_some_and(|value| value.weapon.reloading) as u8 as f32,
@@ -598,6 +598,79 @@ mod tests {
         let result = clock.advance(1.0 / 30.0).unwrap();
         assert_eq!(result.fixed_steps, 4);
         assert_eq!(result.dropped_seconds, 0.0);
+    }
+
+    fn open_test_map() -> Vec<bool> {
+        let width = 12_usize;
+        let height = 12_usize;
+        let mut solid = vec![false; width * height];
+        for y in 0..height {
+            for x in 0..width {
+                solid[y * width + x] =
+                    x == 0 || y == 0 || x + 1 == width || y + 1 == height;
+            }
+        }
+        solid
+    }
+
+    fn test_session() -> AndroidFpsSession {
+        AndroidFpsSession::new(
+            12,
+            12,
+            open_test_map(),
+            Vec2::new(2.5, 2.5),
+            0.0,
+            Vec2::new(2.5, 7.5),
+            100,
+            60,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn runtime_session_advances_continuous_movement_on_fixed_steps() {
+        let mut session = test_session();
+        session
+            .step(
+                1.0 / 60.0,
+                FrameControls {
+                    move_forward: 1.0,
+                    move_right: 0.0,
+                    look_x: 0.0,
+                    look_y: 0.0,
+                    sprint: false,
+                    trigger_held: false,
+                },
+                false,
+            )
+            .unwrap();
+
+        assert!(session.runtime.player_controller().position().y > 2.5);
+        assert!(session.last_step_count >= 1.0);
+    }
+
+    #[test]
+    fn held_trigger_uses_rust_weapon_hitscan_and_enemy_health() {
+        let mut session = test_session();
+        session
+            .step(
+                1.0 / SIMULATION_HZ as f64,
+                FrameControls {
+                    move_forward: 0.0,
+                    move_right: 0.0,
+                    look_x: 0.0,
+                    look_y: 0.0,
+                    sprint: false,
+                    trigger_held: true,
+                },
+                false,
+            )
+            .unwrap();
+
+        let frame = session.last_frame.as_ref().unwrap();
+        assert!(frame.shot.is_some());
+        assert_eq!(session.runtime.enemies()[0].health().vitals().hp(), 42);
+        assert_eq!(session.runtime.weapon().magazine(), 29);
     }
 
     #[test]
