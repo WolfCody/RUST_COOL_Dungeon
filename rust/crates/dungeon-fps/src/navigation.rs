@@ -6,7 +6,8 @@
 //! movement controller, so diagonal routes cannot cut through wall corners.
 
 use crate::controller::{GridCollision, Vec2};
-use std::collections::VecDeque;
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
 
 const NEIGHBOURS: [(i32, i32); 8] = [
     (0, -1),
@@ -20,6 +21,9 @@ const NEIGHBOURS: [(i32, i32); 8] = [
 ];
 
 const UNVISITED: usize = usize::MAX;
+const UNREACHABLE: u64 = u64::MAX;
+const CARDINAL_STEP_COST: u64 = 10;
+const DIAGONAL_STEP_COST: u64 = 14;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum NavigationError {
@@ -93,11 +97,16 @@ pub fn find_navigation_path(
 
     let area = width * height;
     let mut previous = vec![UNVISITED; area];
-    let mut queue = VecDeque::with_capacity(area);
+    let mut distances = vec![UNREACHABLE; area];
+    let mut queue = BinaryHeap::with_capacity(area);
     previous[start_index] = start_index;
-    queue.push_back(start_index);
+    distances[start_index] = 0;
+    queue.push(Reverse((0_u64, start_index)));
 
-    while let Some(current) = queue.pop_front() {
+    while let Some(Reverse((current_cost, current))) = queue.pop() {
+        if current_cost != distances[current] {
+            continue;
+        }
         if current == goal_index {
             break;
         }
@@ -118,7 +127,13 @@ pub fn find_navigation_path(
             }
 
             let next = next_y as usize * width + next_x as usize;
-            if previous[next] != UNVISITED {
+            let step_cost = if dx == 0 || dy == 0 {
+                CARDINAL_STEP_COST
+            } else {
+                DIAGONAL_STEP_COST
+            };
+            let next_cost = current_cost.saturating_add(step_cost);
+            if next_cost >= distances[next] {
                 continue;
             }
 
@@ -127,12 +142,13 @@ pub fn find_navigation_path(
                 continue;
             }
 
+            distances[next] = next_cost;
             previous[next] = current;
-            queue.push_back(next);
+            queue.push(Reverse((next_cost, next)));
         }
     }
 
-    if previous[goal_index] == UNVISITED {
+    if distances[goal_index] == UNREACHABLE {
         return Ok(None);
     }
 
@@ -204,9 +220,31 @@ mod tests {
         assert_eq!(
             path,
             vec![
-                Vec2::new(2.5, 2.5),
-                Vec2::new(3.5, 2.5),
+                Vec2::new(2.5, 1.5),
+                Vec2::new(3.5, 1.5),
                 Vec2::new(4.5, 2.5),
+            ]
+        );
+    }
+
+    #[test]
+    fn open_diagonal_route_uses_geometric_shortest_path() {
+        let map = [false; 36];
+        let path = find_navigation_path(
+            collision(6, 6, &map),
+            Vec2::new(1.5, 1.5),
+            Vec2::new(4.5, 4.5),
+            0.2,
+        )
+        .unwrap()
+        .unwrap();
+
+        assert_eq!(
+            path,
+            vec![
+                Vec2::new(2.5, 2.5),
+                Vec2::new(3.5, 3.5),
+                Vec2::new(4.5, 4.5),
             ]
         );
     }

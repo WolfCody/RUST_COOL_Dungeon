@@ -183,7 +183,7 @@ mod tests {
     #[test]
     fn incoming_damage_estimate_truncates_each_tick_individually() {
         let corrosion = CorrosionState::from_saved_state(5.5, 2.5);
-        // ceil(2.5) gives three ticks; Java advances damage after each hit: 5 + 6 + 7.
+        // ceil(2.5) gives three ticks: 5 + 6 + 6.
         assert_eq!(corrosion.total_incoming_damage(8), 18);
     }
 
