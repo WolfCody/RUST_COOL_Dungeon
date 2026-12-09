@@ -46,7 +46,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_Dunge
     };
 
     match dungeon_seed::convert_from_code(&code) {
-        Ok(seed) => seed as jlong,
+        Ok(seed) => seed,
         Err(error) => {
             throw_illegal_argument(&mut env, error.to_string());
             0
@@ -64,7 +64,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_Dunge
     _class: JClass<'local>,
     seed: jlong,
 ) -> jstring {
-    match dungeon_seed::convert_to_code(seed as i64) {
+    match dungeon_seed::convert_to_code(seed) {
         Ok(code) => make_java_string(&mut env, &code),
         Err(error) => {
             throw_illegal_argument(&mut env, error.to_string());
@@ -91,7 +91,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_Dunge
         }
     };
 
-    dungeon_seed::convert_from_text(&input) as jlong
+    dungeon_seed::convert_from_text(&input)
 }
 
 /// Canonicalize valid seed codes while returning arbitrary text unchanged.
