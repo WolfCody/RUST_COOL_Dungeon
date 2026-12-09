@@ -11,15 +11,27 @@
 
 ## Repository baseline
 
-The current project is a multi-platform Gradle project with Java game code in `core`, shared support code in `SPD-classes`, and platform launchers/integration in `android`, `desktop`, and `ios`. There is no Rust workspace at the baseline commit.
+The upstream starting snapshot is Shattered Pixel Dungeon 4.0.3, whose application logic is primarily Java and whose platform builds are driven by Gradle. The fork is migrating incrementally rather than replacing the runnable game in one risky rewrite.
 
-The exact Rust percentage has not yet been measured. Establish a reproducible baseline before claiming progress. Count maintained production source files (Java, Kotlin, Rust, C/C++ and other compiled application languages); exclude generated code, vendored dependencies, assets, translations, build output, and documentation. Report both Rust SLOC and total eligible SLOC:
+### Current fork snapshot — 2026-12-09
+
+Before the current phase-2 branch, the fork contained 1,324 Java source files and 3 Rust source files. This phase adds the Rust geometry module and the dedicated pathfinding crate, resulting in 1,324 Java source files and 5 Rust source files. These are file counts for inventory only; they are not a migration percentage.
+
+The current Rust workspace contains:
+- `dungeon-core`: safe boolean-array helpers, deterministic math helpers, and integer/floating-point geometry primitives.
+- `dungeon-pathfinding`: an eight-neighbour grid distance map, shortest-path reconstruction, and first-step lookup.
+
+The pathfinding port preserves the legacy neighbour traversal order, diagonal movement rule, and the ability to start from an occupied (non-passable) cell. The legacy `getStepBack` behavior is not yet ported.
+
+**Runtime integration is not complete.** The Rust crates currently build independently; Gradle, Android, desktop, and iOS still launch and run the legacy Java game. No Java source has been removed. Do not describe the game as 75% Rust until Rust owns and is used by the corresponding production runtime logic.
+
+The exact Rust share is not yet measured. Count maintained production source lines, not files. Exclude generated code, vendored dependencies, tests, assets, translations, build output, documentation, and build scripts. Report both Rust production SLOC and non-Rust production SLOC:
 
 ```
-Rust share = Rust production SLOC / total eligible production SLOC * 100
+Rust share = Rust production SLOC / (Rust production SLOC + non-Rust production SLOC) * 100
 ```
 
-Use the same counting tool, file filters, and branch for every report. The target is 75% or more Rust SLOC, not 75% of files and not a GitHub language-bar percentage.
+Use the same counting tool and path filters for every report. The 75% goal is not yet achieved or claimed.
 
 ## Target architecture
 
