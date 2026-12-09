@@ -748,7 +748,8 @@ mod tests {
         );
 
         let result = get_closer(&input).unwrap();
-        assert_eq!(result.next_step, Some(16));
+        // Cell 2 is the first valid detour in legacy NW, N, NE, W, E, SW, S, SE order.
+        assert_eq!(result.next_step, Some(2));
         assert_eq!(result.remaining_path, Some(vec![10]));
         assert_eq!(result.reason, MobPathReason::RepairedCachedPath);
     }
