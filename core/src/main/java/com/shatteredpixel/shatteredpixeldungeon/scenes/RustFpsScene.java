@@ -71,7 +71,7 @@ public final class RustFpsScene extends PixelScene {
         moveArea = new MoveArea(0.0f, viewHeight * 0.22f,
                 viewWidth * 0.43f, viewHeight * 0.78f);
         lookArea = new LookArea(viewWidth * 0.43f, 0.0f,
-                viewWidth * 0.57f, viewHeight * 0.67f);
+                viewWidth * 0.57f, viewHeight);
         fireArea = new FireArea(viewWidth * 0.77f, viewHeight * 0.67f,
                 viewWidth * 0.23f, viewHeight * 0.33f);
         add(moveArea);
@@ -198,7 +198,7 @@ public final class RustFpsScene extends PixelScene {
             // Pointer deltas are passed as raw virtual-screen pixels. Rust
             // applies the single authoritative angular sensitivity.
             lookDeltaX += dx;
-            lookDeltaY -= dy * 0.72f;
+            lookDeltaY -= dy;
             lastX = event.current.x;
             lastY = event.current.y;
         }
@@ -207,7 +207,9 @@ public final class RustFpsScene extends PixelScene {
     private final class FireArea extends PointerArea {
         FireArea(float x, float y, float width, float height) {
             super(x, y, width, height);
-            blockLevel = ALWAYS_BLOCK;
+            // Keep the look listener behind this overlapping fire zone active:
+            // the same right-thumb drag can aim while holding the trigger.
+            blockLevel = NEVER_BLOCK;
         }
 
         @Override
