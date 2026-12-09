@@ -540,8 +540,10 @@ mod tests {
         let mut game = open_game();
         let first = GridPos::new(3, 2);
         let second = GridPos::new(2, 3);
+        let third = GridPos::new(1, 2);
         game.spawn_enemy(1, first, 1, 30).unwrap();
-        game.spawn_enemy(2, second, 1, 5).unwrap();
+        game.spawn_enemy(2, second, 1, 30).unwrap();
+        game.spawn_enemy(3, third, 1, 5).unwrap();
         assert!(matches!(
             game.attack(first, 1),
             AttackResult::Hit { defeated: true, .. }
