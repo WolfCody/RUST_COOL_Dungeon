@@ -7,6 +7,10 @@ import, or mechanically translate the inherited application.
 ## Current vertical slice
 
 - **Grid model:** checked integer tile coordinates and a safe row-major map.
+- **Procedural levels:** seeded room placement, one-tile room clearance,
+  connected L-shaped corridors, fixed outer walls and designated entrance
+  and exit cells. The generator rejects invalid settings and reports when it
+  cannot place the requested number of rooms.
 - **Turn loop:** deterministic player movement, explicit turn accounting,
   exit detection and diagonal corner blocking.
 - **Pathfinding:** deterministic A* over eight directions. Straight steps cost
@@ -15,12 +19,14 @@ import, or mechanically translate the inherited application.
   mapping for pointer picking.
 - **Draw ordering:** stable back-to-front sorting by projected foot position,
   render layer and entity ID. This affects presentation only.
-- **Quality:** unit tests cover map bounds, movement, pathfinding, projection
-  and depth ordering. A dedicated workflow checks formatting, tests and
-  Clippy.
+- **Quality:** unit tests cover map bounds, movement, deterministic generation,
+  entrance-to-exit reachability, pathfinding, projection and depth ordering.
+  A dedicated workflow checks formatting, tests and Clippy.
 
 The game grid remains authoritative. Render coordinates, depth sorting and
 screen-space overlap never determine movement, collision or attack validity.
+A fixed seed makes a generated floor reproducible, which is useful for bug
+reports and deterministic test fixtures.
 
 ## Test
 
