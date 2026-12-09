@@ -7,6 +7,13 @@ name = "dungeon-core"
 version = "0.1.0"
 
 [[package]]
+name = "dungeon-fps"
+version = "0.1.0"
+dependencies = [
+ "dungeon-core",
+]
+
+[[package]]
 name = "dungeon-pathfinding"
 version = "0.1.0"
 dependencies = [
