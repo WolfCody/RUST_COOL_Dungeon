@@ -199,10 +199,7 @@ mod tests {
             convert_from_code("abc-ıef-ghi"),
             convert_from_code("ABC-IEF-GHI")
         );
-        assert_eq!(
-            convert_from_code("abcıdefghi"),
-            Err(SeedError::InvalidCode)
-        );
+        assert_eq!(convert_from_code("abcıdefghi"), Err(SeedError::InvalidCode));
     }
 
     #[test]
