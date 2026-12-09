@@ -67,9 +67,19 @@ impl RoomBounds {
         self.bottom.wrapping_sub(self.top).wrapping_add(1)
     }
 
+    /// Parent Rect width uses coordinate differences without the Room +1.
+    pub const fn rect_width(self) -> i32 {
+        self.right.wrapping_sub(self.left)
+    }
+
+    /// Parent Rect height uses coordinate differences without the Room +1.
+    pub const fn rect_height(self) -> i32 {
+        self.bottom.wrapping_sub(self.top)
+    }
+
     /// Preserve the parent Rect empty check (right <= left or bottom <= top).
     pub const fn is_empty(self) -> bool {
-        self.right <= self.left || self.bottom <= self.top
+        self.rect_width() <= 0 || self.rect_height() <= 0
     }
 
     pub const fn intersection(self, other: Self) -> Self {
@@ -311,16 +321,16 @@ impl RoomGraph {
                 match direction {
                     RoomDirection::All => true,
                     RoomDirection::Left => {
-                        intersection.width() == 0 && intersection.left == room.bounds.left
+                        intersection.rect_width() == 0 && intersection.left == room.bounds.left
                     }
                     RoomDirection::Top => {
-                        intersection.height() == 0 && intersection.top == room.bounds.top
+                        intersection.rect_height() == 0 && intersection.top == room.bounds.top
                     }
                     RoomDirection::Right => {
-                        intersection.width() == 0 && intersection.right == room.bounds.right
+                        intersection.rect_width() == 0 && intersection.right == room.bounds.right
                     }
                     RoomDirection::Bottom => {
-                        intersection.height() == 0 && intersection.bottom == room.bounds.bottom
+                        intersection.rect_height() == 0 && intersection.bottom == room.bounds.bottom
                     }
                 }
             })
@@ -360,8 +370,8 @@ impl RoomGraph {
         let intersection = self.rooms[index]
             .bounds
             .intersection(self.rooms[other_index].bounds);
-        if !((intersection.width() == 0 && intersection.height() >= 2)
-            || (intersection.height() == 0 && intersection.width() >= 2))
+        if !((intersection.rect_width() == 0 && intersection.rect_height() >= 2)
+            || (intersection.rect_height() == 0 && intersection.rect_width() >= 2))
         {
             return false;
         }
@@ -382,28 +392,28 @@ impl RoomGraph {
 
         let intersection = room.bounds.intersection(other.bounds);
         let (direction, has_shared_edge_point) =
-            if intersection.width() == 0 && intersection.left == room.bounds.left {
+            if intersection.rect_width() == 0 && intersection.left == room.bounds.left {
                 (
                     RoomDirection::Left,
-                    intersection.height() > 1
+                    intersection.rect_height() > 1
                         && intersection.top < intersection.bottom,
                 )
-            } else if intersection.height() == 0 && intersection.top == room.bounds.top {
+            } else if intersection.rect_height() == 0 && intersection.top == room.bounds.top {
                 (
                     RoomDirection::Top,
-                    intersection.width() > 1
+                    intersection.rect_width() > 1
                         && intersection.left < intersection.right,
                 )
-            } else if intersection.width() == 0 && intersection.right == room.bounds.right {
+            } else if intersection.rect_width() == 0 && intersection.right == room.bounds.right {
                 (
                     RoomDirection::Right,
-                    intersection.height() > 1
+                    intersection.rect_height() > 1
                         && intersection.top < intersection.bottom,
                 )
-            } else if intersection.height() == 0 && intersection.bottom == room.bounds.bottom {
+            } else if intersection.rect_height() == 0 && intersection.bottom == room.bounds.bottom {
                 (
                     RoomDirection::Bottom,
-                    intersection.width() > 1
+                    intersection.rect_width() > 1
                         && intersection.left < intersection.right,
                 )
             } else {
