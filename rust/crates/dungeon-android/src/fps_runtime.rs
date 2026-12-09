@@ -11,6 +11,7 @@ use dungeon_fps::{
     FpsEnemyUnit, FpsRuntime, FpsStepInput, FpsTargetState, GridCollision, PlayerController, Vec2,
     WeaponInput, WeaponState, AK47_GAMEPLAY_PROFILE,
 };
+use dungeon_render::camera::CameraEffects;
 use dungeon_render::raycast::{GridRaycaster, RaySide};
 use jni::objects::{JClass, JFloatArray};
 use jni::sys::{jboolean, jfloat, jlong};
@@ -26,8 +27,9 @@ const MAX_MAP_CELLS: usize = 65_536;
 const MAX_RAY_DISTANCE: f32 = 64.0;
 const ENEMY_SIGHT_RANGE: f32 = 8.0;
 const ENEMY_RADIUS: f32 = 0.4;
-const OUTPUT_FLOATS: usize = 20;
-const COLUMN_FLOATS: usize = 3;
+const OUTPUT_FLOATS: usize = 29;
+const COLUMN_FLOATS: usize = 5;
+const LOOK_SENSITIVITY_RADIANS_PER_PIXEL: f32 = 0.0025;
 
 static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
 static SESSIONS: OnceLock<Mutex<HashMap<jlong, AndroidFpsSession>>> = OnceLock::new();
@@ -57,6 +59,7 @@ struct AndroidFpsSession {
     dropped_seconds: f32,
     last_step_count: f32,
     viewmodel_bob_phase: f32,
+    camera_yaw_sway: f32,
 }
 
 #[derive(Clone, Copy)]
@@ -154,6 +157,7 @@ impl AndroidFpsSession {
             dropped_seconds: 0.0,
             last_step_count: 0.0,
             viewmodel_bob_phase: 0.0,
+            camera_yaw_sway: 0.0,
         })
     }
 
@@ -265,6 +269,14 @@ impl AndroidFpsSession {
             GridCollision::new(self.width, self.height, &self.solid).map_err(|e| e.to_string())?;
 
         for _ in 0..advance.fixed_steps {
+            let desired_camera_sway = (-look_x_per_step
+                * LOOK_SENSITIVITY_RADIANS_PER_PIXEL
+                * 0.36)
+                .clamp(-0.075, 0.075);
+            let sway_response = 1.0 - (-18.0 * fixed_delta).exp();
+            self.camera_yaw_sway +=
+                (desired_camera_sway - self.camera_yaw_sway) * sway_response;
+
             let senses = self.enemy_senses()?;
             let wall_distance = self.wall_distance()?;
             let frame = self
@@ -307,6 +319,21 @@ impl AndroidFpsSession {
             .unwrap_or_default();
         let enemy_alive = enemy.is_some_and(|unit| unit.health().vitals().is_alive());
         let frame = self.last_frame.as_ref();
+        let velocity = controller.velocity();
+        let yaw = controller.yaw_radians();
+        let right = Vec2::new(yaw.cos(), -yaw.sin());
+        let lateral_speed = velocity.x * right.x + velocity.y * right.y;
+        let movement_strength = (velocity.length() / 6.5).clamp(0.0, 1.0);
+        let shot_fired = frame.is_some_and(|value| value.shot.is_some());
+        let effects = CameraEffects::bodycam();
+        let camera_roll = (-lateral_speed * 0.010 + self.camera_yaw_sway * 0.34
+            + if shot_fired { 0.009 } else { 0.0 })
+            .clamp(-0.075, 0.075);
+        let camera_offset_x = self.viewmodel_bob_phase.sin() * movement_strength * 0.0032;
+        let camera_offset_y = (self.viewmodel_bob_phase * 2.0).sin().abs()
+            * movement_strength
+            * 0.0055
+            + if shot_fired { 0.003 } else { 0.0 };
 
         [
             player.x,
@@ -323,12 +350,21 @@ impl AndroidFpsSession {
             self.interpolation_alpha,
             self.dropped_seconds,
             self.last_step_count,
-            frame.is_some_and(|value| value.shot.is_some()) as u8 as f32,
+            shot_fired as u8 as f32,
             self.runtime.player_health().vitals().is_alive() as u8 as f32,
             enemy_alive as u8 as f32,
             frame.is_some_and(|value| value.weapon.reloading) as u8 as f32,
             frame.is_some_and(|value| value.weapon.empty) as u8 as f32,
             self.viewmodel_bob_phase,
+            camera_roll,
+            camera_offset_x,
+            camera_offset_y,
+            self.camera_yaw_sway,
+            effects.lens_distortion,
+            effects.vignette,
+            effects.sensor_grain,
+            effects.chromatic_aberration,
+            effects.scanline_strength,
         ]
     }
 }
@@ -522,7 +558,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     if output_len == 0 || output_len % COLUMN_FLOATS != 0 {
         throw_argument(
             &mut env,
-            "FPS ray output length must be a positive multiple of 3",
+            "FPS ray output length must be a positive multiple of 5",
         );
         return 0;
     }
@@ -548,6 +584,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
 
     let columns = output_len / COLUMN_FLOATS;
     let mut data = vec![0.0_f32; output_len];
+    let effects = CameraEffects::bodycam();
     let half_fov = field_of_view * 0.5;
     for column in 0..columns {
         let normalized = (column as f32 + 0.5) / columns as f32;
@@ -555,6 +592,15 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         let angle = yaw + offset;
         let direction = [angle.sin(), angle.cos()];
         let base = column * COLUMN_FLOATS;
+        let (screen_left, screen_right) = match effects.distorted_column_bounds(column, columns) {
+            Ok(bounds) => bounds,
+            Err(error) => {
+                throw_argument(&mut env, error.to_string());
+                return 0;
+            }
+        };
+        data[base + 3] = screen_left;
+        data[base + 4] = screen_right;
         match raycaster.cast([player.x, player.y], direction, max_distance) {
             Ok(Some(hit)) => {
                 data[base] = hit.distance * offset.cos();
@@ -716,9 +762,39 @@ mod tests {
     }
 
     #[test]
-    fn render_column_output_contains_three_floats_per_ray() {
-        assert_eq!(COLUMN_FLOATS, 3);
-        assert_eq!(OUTPUT_FLOATS, 20);
+    fn render_column_output_contains_bodycam_projection_bounds_per_ray() {
+        assert_eq!(COLUMN_FLOATS, 5);
+        assert_eq!(OUTPUT_FLOATS, 29);
+    }
+
+    #[test]
+    fn bodycam_motion_state_is_bounded_and_uses_the_rust_camera_profile() {
+        let mut session = test_session();
+        session
+            .step(
+                1.0 / SIMULATION_HZ as f64,
+                FrameControls {
+                    move_forward: 1.0,
+                    move_right: 0.0,
+                    look_x: 80.0,
+                    look_y: 0.0,
+                    sprint: false,
+                    trigger_held: false,
+                },
+                false,
+            )
+            .unwrap();
+        let state = session.state_snapshot();
+        assert!(state[20].abs() <= 0.075);
+        assert!(state[21].abs() <= 0.0032);
+        assert!(state[22].is_finite());
+        assert!(state[23].abs() <= 0.075);
+        let effects = CameraEffects::bodycam();
+        assert_eq!(state[24], effects.lens_distortion);
+        assert_eq!(state[25], effects.vignette);
+        assert_eq!(state[26], effects.sensor_grain);
+        assert_eq!(state[27], effects.chromatic_aberration);
+        assert_eq!(state[28], effects.scanline_strength);
     }
 
     #[test]
