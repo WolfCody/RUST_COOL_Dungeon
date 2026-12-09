@@ -500,7 +500,7 @@ pub fn update_field_of_view(
         if let Some(hero) = &viewer.hero {
             let mut mind_vision_fov = vec![false; expected];
             let mind_vision_range = if !hero.mind_vision_distances.is_empty() {
-                i32::MAX as usize
+                i32::MAX
             } else {
                 let mut range = 0_i32;
                 if hero.heightened_senses_points > 0 {
@@ -676,7 +676,7 @@ mod tests {
             alive: true,
             blind: false,
             shadows: false,
-            alignment: Alignment.Enemy,
+            alignment: Alignment::Enemy,
             kind: CharacterKind::Other,
             view_distance: 4.0,
             eye_of_newt_vision_multiplier: 1.0,
