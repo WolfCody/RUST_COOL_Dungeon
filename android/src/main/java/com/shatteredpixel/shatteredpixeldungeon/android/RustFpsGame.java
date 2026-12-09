@@ -43,6 +43,8 @@ public final class RustFpsGame extends ApplicationAdapter {
     private float moveRight;
     private float lookDeltaX;
     private float lookDeltaY;
+    private float lookLastX;
+    private float lookLastY;
     private boolean triggerHeld;
     private boolean reloadPressed;
 
@@ -91,6 +93,8 @@ public final class RustFpsGame extends ApplicationAdapter {
                     updateMovementStick(x, y);
                 } else if (y > viewportHeight * 0.25f) {
                     lookPointer = pointer;
+                    lookLastX = screenX;
+                    lookLastY = screenY;
                 }
                 return true;
             }
@@ -102,8 +106,10 @@ public final class RustFpsGame extends ApplicationAdapter {
                 if (pointer == movePointer) {
                     updateMovementStick(x, y);
                 } else if (pointer == lookPointer) {
-                    lookDeltaX += Gdx.input.getDeltaX(pointer);
-                    lookDeltaY -= Gdx.input.getDeltaY(pointer);
+                    lookDeltaX += x - lookLastX;
+                    lookDeltaY += screenY - lookLastY;
+                    lookLastX = x;
+                    lookLastY = screenY;
                 }
                 return true;
             }
