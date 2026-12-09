@@ -40,6 +40,7 @@ If you'd like to work with the code, you can find the following guides in `/docs
   - [Compiling for Desktop Platforms](docs/compiling-for-desktop.md)
   - [Compiling for iOS](docs/compiling-for-ios.md)
 - [Recommended changes for making your own version](docs/recommended-changes.md)
+- [Rust migration and pseudo-3D roadmap](docs/rust-migration-and-pseudo-3d.md)
   - **This section has important details If you plan to distribute your PD version on storefronts like Google Play!**
 
 Please also feel free to message me if you'd like any help/advice working with the code, or have suggestions for other things you'd like to see explained here! I am actively trying to make Shattered's codebase easier for humans (not AI) to work with, and so I hope to expand these docs soon.
