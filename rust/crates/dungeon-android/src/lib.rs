@@ -24,8 +24,8 @@ use dungeon_core::{
     geometry::RectI,
     grid::Grid,
     hero_combat::{
-        self, HeroAttackSkillInput, HeroAttackSkillResult, HeroDamageRollInput,
-        HeroDamageRollSource,
+        self, HeroAttackSkillInput, HeroAttackSkillResult, HeroDamageReductionInput,
+        HeroDamageRollInput, HeroDamageRollSource, HeroDefenseRoll,
     },
     poison,
     stench_gas::{stench_gas_cell_effect, StenchGasCellInput},
@@ -134,6 +134,36 @@ fn hero_damage_roll_from_snapshot(snapshot: HeroDamageRollSnapshot) -> Option<ji
         })
         .damage,
     )
+}
+
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct HeroDamageReductionSnapshot {
+    base_damage_reduction: jint,
+    has_armor_roll: bool,
+    armor_roll: jint,
+    armor_strength_requirement: jint,
+    has_weapon_roll: bool,
+    weapon_roll: jint,
+    weapon_strength_requirement: jint,
+    strength: jint,
+    hold_fast_bonus: jint,
+}
+
+fn hero_damage_reduction_from_snapshot(snapshot: HeroDamageReductionSnapshot) -> jint {
+    hero_combat::hero_damage_reduction(HeroDamageReductionInput {
+        base_damage_reduction: snapshot.base_damage_reduction,
+        armor_roll: snapshot.has_armor_roll.then_some(HeroDefenseRoll {
+            rolled_defense: snapshot.armor_roll,
+            strength_requirement: snapshot.armor_strength_requirement,
+        }),
+        weapon_roll: snapshot.has_weapon_roll.then_some(HeroDefenseRoll {
+            rolled_defense: snapshot.weapon_roll,
+            strength_requirement: snapshot.weapon_strength_requirement,
+        }),
+        strength: snapshot.strength,
+        hold_fast_bonus: snapshot.hold_fast_bonus,
+    })
 }
 
 fn pack_hero_attack_skill(result: HeroAttackSkillResult) -> jlong {
@@ -607,6 +637,38 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_blob
 ) -> jlong {
     let outcome = blob_effects::evolve_freezing_cell(freezing, fire);
     pack_freezing_cell_outcome(outcome)
+}
+
+/// Apply Hero.drRoll strength penalties and positive-only equipment bonuses in Rust.
+///
+/// Java has already evaluated super.drRoll and consumed the armor/weapon RNG
+/// draws in legacy order. Rust only performs the deterministic arithmetic.
+#[allow(clippy::too_many_arguments, unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_hero_Hero_nativeDamageReduction(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    base_damage_reduction: jint,
+    has_armor_roll: jboolean,
+    armor_roll: jint,
+    armor_strength_requirement: jint,
+    has_weapon_roll: jboolean,
+    weapon_roll: jint,
+    weapon_strength_requirement: jint,
+    strength: jint,
+    hold_fast_bonus: jint,
+) -> jint {
+    hero_damage_reduction_from_snapshot(HeroDamageReductionSnapshot {
+        base_damage_reduction,
+        has_armor_roll: has_armor_roll != 0,
+        armor_roll,
+        armor_strength_requirement,
+        has_weapon_roll: has_weapon_roll != 0,
+        weapon_roll,
+        weapon_strength_requirement,
+        strength,
+        hold_fast_bonus,
+    })
 }
 
 /// Resolve Hero.damageRoll after Java has performed all legacy RNG rolls.
@@ -1851,3 +1913,82 @@ mod hero_damage_roll_jni_tests {
         );
     }
 }
+
+
+#[cfg(test)]
+mod hero_damage_reduction_jni_tests {
+    use super::{hero_damage_reduction_from_snapshot, HeroDamageReductionSnapshot};
+
+    fn snapshot() -> HeroDamageReductionSnapshot {
+        HeroDamageReductionSnapshot {
+            base_damage_reduction: 0,
+            has_armor_roll: false,
+            armor_roll: 0,
+            armor_strength_requirement: 0,
+            has_weapon_roll: false,
+            weapon_roll: 0,
+            weapon_strength_requirement: 0,
+            strength: 10,
+            hold_fast_bonus: 0,
+        }
+    }
+
+    #[test]
+    fn armor_and_weapon_rolls_apply_strength_penalties_independently() {
+        let result = hero_damage_reduction_from_snapshot(HeroDamageReductionSnapshot {
+            base_damage_reduction: 1,
+            has_armor_roll: true,
+            armor_roll: 6,
+            armor_strength_requirement: 12,
+            has_weapon_roll: true,
+            weapon_roll: 5,
+            weapon_strength_requirement: 14,
+            hold_fast_bonus: 3,
+            ..snapshot()
+        });
+
+        // Armor: 6 - 2*(12-10) = 2; weapon: 5 - 2*(14-10) = -3 (ignored).
+        assert_eq!(result, 6);
+    }
+
+    #[test]
+    fn absent_armor_roll_does_not_contribute() {
+        let result = hero_damage_reduction_from_snapshot(HeroDamageReductionSnapshot {
+            base_damage_reduction: 2,
+            has_weapon_roll: true,
+            weapon_roll: 8,
+            weapon_strength_requirement: 8,
+            strength: 12,
+            hold_fast_bonus: 4,
+            ..snapshot()
+        });
+        assert_eq!(result, 14);
+    }
+
+    #[test]
+    fn unarmed_weapon_roll_is_omitted_and_negative_rolls_are_ignored() {
+        let result = hero_damage_reduction_from_snapshot(HeroDamageReductionSnapshot {
+            base_damage_reduction: 1,
+            has_armor_roll: true,
+            armor_roll: 0,
+            armor_strength_requirement: 15,
+            has_weapon_roll: false,
+            weapon_roll: 999,
+            weapon_strength_requirement: 0,
+            hold_fast_bonus: 2,
+            ..snapshot()
+        });
+        assert_eq!(result, 3);
+    }
+
+    #[test]
+    fn hold_fast_is_added_after_equipment_and_uses_java_wrapping_arithmetic() {
+        let result = hero_damage_reduction_from_snapshot(HeroDamageReductionSnapshot {
+            base_damage_reduction: i32::MAX,
+            hold_fast_bonus: 1,
+            ..snapshot()
+        });
+        assert_eq!(result, i32::MIN);
+    }
+}
+

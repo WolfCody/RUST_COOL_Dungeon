@@ -214,6 +214,12 @@ public class Hero extends Char {
 			boolean unarmed, int baseDamage, int ringForceBonus, int augmentCode,
 			boolean hasPhysicalEmpowerment, int physicalEmpowerBonus, int weaponRechargingPoints);
 
+	private static native int nativeDamageReduction(
+			int baseDamageReduction,
+			boolean hasArmorRoll, int armorRoll, int armorStrengthRequirement,
+			boolean hasWeaponRoll, int weaponRoll, int weaponStrengthRequirement,
+			int strength, int holdFastBonus);
+
 	private static int rustWeaponAugmentCode(Weapon.Augment augment) {
 		if (augment == null) return -1;
 		if (augment == Weapon.Augment.SPEED) return 0;
@@ -652,29 +658,33 @@ public class Hero extends Char {
 	public int drRoll() {
 		int dr = super.drRoll();
 
-		if (belongings.armor() != null) {
-			int armDr = Random.NormalIntRange( belongings.armor().DRMin(), belongings.armor().DRMax());
-			if (STR() < belongings.armor().STRReq()){
-				armDr -= 2*(belongings.armor().STRReq() - STR());
-			}
-			if (armDr > 0) dr += armDr;
-		}
-		if (belongings.weapon() != null && !RingOfForce.fightingUnarmed(this))  {
-			int wepDr = Random.NormalIntRange( 0 , belongings.weapon().defenseFactor( this ) );
-			if (STR() < ((Weapon)belongings.weapon()).STRReq()){
-				wepDr -= 2*(((Weapon)belongings.weapon()).STRReq() - STR());
-			}
-			if (wepDr > 0) dr += wepDr;
+		boolean hasArmorRoll = belongings.armor() != null;
+		int armorRoll = 0;
+		int armorStrengthRequirement = 0;
+		if (hasArmorRoll) {
+			armorRoll = Random.NormalIntRange(belongings.armor().DRMin(), belongings.armor().DRMax());
+			armorStrengthRequirement = belongings.armor().STRReq();
 		}
 
-		if (buff(HoldFast.class) != null){
-			dr += buff(HoldFast.class).armorBonus();
+		boolean hasWeaponRoll = belongings.weapon() != null && !RingOfForce.fightingUnarmed(this);
+		int weaponRoll = 0;
+		int weaponStrengthRequirement = 0;
+		if (hasWeaponRoll) {
+			weaponRoll = Random.NormalIntRange(0, belongings.weapon().defenseFactor(this));
+			weaponStrengthRequirement = ((Weapon) belongings.weapon()).STRReq();
 		}
-		
-		return dr;
+
+		HoldFast holdFast = buff(HoldFast.class);
+		int holdFastBonus = holdFast == null ? 0 : holdFast.armorBonus();
+
+		return nativeDamageReduction(
+				dr,
+				hasArmorRoll, armorRoll, armorStrengthRequirement,
+				hasWeaponRoll, weaponRoll, weaponStrengthRequirement,
+				STR(), holdFastBonus);
 	}
-	
-	@Override
+
+		@Override
 	public int damageRoll() {
 		KindOfWeapon wep = belongings.attackingWeapon();
 		boolean unarmed = RingOfForce.fightingUnarmed(this);
