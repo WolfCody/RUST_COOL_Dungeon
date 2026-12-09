@@ -1,0 +1,431 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Adapted from Shattered Pixel Dungeon PathFinder.
+// Copyright (C) 2012-2015 Oleg Dolya
+// Shattered Pixel Dungeon portions:
+// Copyright (C) 2014-2026 Evan Debenham
+
+//! Deterministic eight-neighbour pathfinding for the dungeon's square grid.
+//!
+//! The neighbour order intentionally mirrors the legacy PathFinder so equal
+//! length routes remain stable. Diagonal movement does not require both
+//! adjacent orthogonal cells to be passable, matching the existing game rules.
+
+use std::collections::VecDeque;
+
+use dungeon_core::geometry::PointI;
+
+const BFS_DIRECTIONS: [(i8, i8); 8] = [
+    (-1, -1), // north-west
+    (-1, 0),  // west
+    (-1, 1),  // south-west
+    (0, -1),  // north
+    (0, 1),   // south
+    (1, -1),  // north-east
+    (1, 0),   // east
+    (1, 1),   // south-east
+];
+
+const DESCENT_DIRECTIONS: [(i8, i8); 8] = [
+    (-1, 0),  // west
+    (1, 0),   // east
+    (0, -1),  // north
+    (0, 1),   // south
+    (-1, -1), // north-west
+    (1, -1),  // north-east
+    (-1, 1),  // south-west
+    (1, 1),   // south-east
+];
+
+/// Errors detected before running a pathfinding operation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PathError {
+    InvalidDimensions,
+    DimensionsTooLarge,
+    DimensionOverflow,
+    PassabilityLengthMismatch { expected: usize, actual: usize },
+    CoordinateOutOfBounds { x: i32, y: i32 },
+    DistanceOverflow,
+}
+
+impl core::fmt::Display for PathError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::InvalidDimensions => f.write_str("grid width and height must be non-zero"),
+            Self::DimensionsTooLarge => {
+                f.write_str("grid dimensions cannot be represented by PointI")
+            }
+            Self::DimensionOverflow => f.write_str("grid area overflows the address space"),
+            Self::PassabilityLengthMismatch { expected, actual } => write!(
+                f,
+                "passability map has length {actual}, expected {expected}"
+            ),
+            Self::CoordinateOutOfBounds { x, y } => {
+                write!(f, "grid coordinate ({x}, {y}) is out of bounds")
+            }
+            Self::DistanceOverflow => f.write_str("path distance exceeds u32"),
+        }
+    }
+}
+
+impl std::error::Error for PathError {}
+
+#[derive(Clone, Copy, Debug)]
+struct GridShape {
+    width: usize,
+    height: usize,
+    len: usize,
+}
+
+impl GridShape {
+    fn new(width: usize, height: usize) -> Result<Self, PathError> {
+        if width == 0 || height == 0 {
+            return Err(PathError::InvalidDimensions);
+        }
+        if width > i32::MAX as usize || height > i32::MAX as usize {
+            return Err(PathError::DimensionsTooLarge);
+        }
+        let len = width
+            .checked_mul(height)
+            .ok_or(PathError::DimensionOverflow)?;
+        Ok(Self {
+            width,
+            height,
+            len,
+        })
+    }
+
+    fn index_of(self, point: PointI) -> Result<usize, PathError> {
+        if point.x < 0
+            || point.y < 0
+            || point.x as usize >= self.width
+            || point.y as usize >= self.height
+        {
+            return Err(PathError::CoordinateOutOfBounds {
+                x: point.x,
+                y: point.y,
+            });
+        }
+        Ok(point.y as usize * self.width + point.x as usize)
+    }
+
+    fn point_at(self, index: usize) -> PointI {
+        PointI::new(
+            (index % self.width) as i32,
+            (index / self.width) as i32,
+        )
+    }
+
+    fn neighbour(self, index: usize, dx: i8, dy: i8) -> Option<usize> {
+        let x = index % self.width;
+        let y = index / self.width;
+
+        let next_x = match dx {
+            -1 => x.checked_sub(1)?,
+            0 => x,
+            1 => {
+                let value = x.checked_add(1)?;
+                if value >= self.width {
+                    return None;
+                }
+                value
+            }
+            _ => return None,
+        };
+
+        let next_y = match dy {
+            -1 => y.checked_sub(1)?,
+            0 => y,
+            1 => {
+                let value = y.checked_add(1)?;
+                if value >= self.height {
+                    return None;
+                }
+                value
+            }
+            _ => return None,
+        };
+
+        Some(next_y * self.width + next_x)
+    }
+}
+
+fn validate_passability(shape: GridShape, passable: &[bool]) -> Result<(), PathError> {
+    if passable.len() != shape.len {
+        return Err(PathError::PassabilityLengthMismatch {
+            expected: shape.len,
+            actual: passable.len(),
+        });
+    }
+    Ok(())
+}
+
+fn build_distance_map_internal(
+    shape: GridShape,
+    passable: &[bool],
+    destination: PointI,
+    limit: Option<u32>,
+    allowed_terminal: Option<usize>,
+) -> Result<Vec<Option<u32>>, PathError> {
+    validate_passability(shape, passable)?;
+    let destination_index = shape.index_of(destination)?;
+
+    let mut distances = vec![None; shape.len];
+    let mut queue = VecDeque::with_capacity(shape.len);
+
+    distances[destination_index] = Some(0);
+    queue.push_back(destination_index);
+
+    while let Some(current) = queue.pop_front() {
+        let current_distance = distances[current].expect("queued cells have a distance");
+        let next_distance = current_distance
+            .checked_add(1)
+            .ok_or(PathError::DistanceOverflow)?;
+
+        if limit.is_some_and(|max_distance| next_distance > max_distance) {
+            continue;
+        }
+
+        for (dx, dy) in BFS_DIRECTIONS {
+            let Some(next) = shape.neighbour(current, dx, dy) else {
+                continue;
+            };
+
+            let is_allowed_terminal = allowed_terminal == Some(next);
+            if (passable[next] || is_allowed_terminal) && distances[next].is_none() {
+                distances[next] = Some(next_distance);
+                queue.push_back(next);
+            }
+        }
+    }
+
+    Ok(distances)
+}
+
+/// Build an eight-neighbour distance map radiating outward from destination.
+///
+/// Impassable cells are not entered. The destination is seeded even if its
+/// passability flag is false, which matches the legacy PathFinder contract.
+/// A finite limit keeps cells farther than that distance as None.
+pub fn build_distance_map(
+    width: usize,
+    height: usize,
+    passable: &[bool],
+    destination: PointI,
+    limit: Option<u32>,
+) -> Result<Vec<Option<u32>>, PathError> {
+    let shape = GridShape::new(width, height)?;
+    build_distance_map_internal(shape, passable, destination, limit, None)
+}
+
+/// Find a shortest route from start to destination.
+///
+/// The returned route excludes start and includes destination, matching
+/// the legacy PathFinder.Path sequence. Ok(None) means no route exists or
+/// start equals destination. The start is allowed even when marked blocked,
+/// because a moving actor can occupy a tile that other actors cannot enter.
+pub fn find_path(
+    width: usize,
+    height: usize,
+    passable: &[bool],
+    start: PointI,
+    destination: PointI,
+) -> Result<Option<Vec<PointI>>, PathError> {
+    let shape = GridShape::new(width, height)?;
+    validate_passability(shape, passable)?;
+    let start_index = shape.index_of(start)?;
+    let destination_index = shape.index_of(destination)?;
+
+    if start_index == destination_index {
+        return Ok(None);
+    }
+
+    let distances = build_distance_map_internal(
+        shape,
+        passable,
+        destination,
+        None,
+        Some(start_index),
+    )?;
+
+    if distances[start_index].is_none() {
+        return Ok(None);
+    }
+
+    let mut path = Vec::new();
+    let mut current = start_index;
+
+    while current != destination_index {
+        let current_distance = distances[current].expect("reachable path cells have a distance");
+        let mut best = None;
+        let mut best_distance = current_distance;
+
+        for (dx, dy) in DESCENT_DIRECTIONS {
+            let Some(next) = shape.neighbour(current, dx, dy) else {
+                continue;
+            };
+            if let Some(next_distance) = distances[next] {
+                if next_distance < best_distance {
+                    best = Some(next);
+                    best_distance = next_distance;
+                }
+            }
+        }
+
+        let Some(next) = best else {
+            return Ok(None);
+        };
+        current = next;
+        path.push(shape.point_at(current));
+    }
+
+    Ok(Some(path))
+}
+
+/// Return only the first movement step toward destination, if one exists.
+pub fn get_step(
+    width: usize,
+    height: usize,
+    passable: &[bool],
+    start: PointI,
+    destination: PointI,
+) -> Result<Option<PointI>, PathError> {
+    Ok(find_path(width, height, passable, start, destination)?
+        .and_then(|path| path.first().copied()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn path_excludes_start_and_includes_destination() {
+        let passable = [true; 15];
+        let path = find_path(
+            5,
+            3,
+            &passable,
+            PointI::new(0, 1),
+            PointI::new(4, 1),
+        )
+        .unwrap()
+        .unwrap();
+
+        assert_eq!(path.first(), Some(&PointI::new(1, 1)));
+        assert_eq!(path.last(), Some(&PointI::new(4, 1)));
+        assert_eq!(path.len(), 4);
+    }
+
+    #[test]
+    fn blocked_start_can_still_leave_its_occupied_cell() {
+        let passable = [false, true, true];
+        let path = find_path(
+            3,
+            1,
+            &passable,
+            PointI::new(0, 0),
+            PointI::new(2, 0),
+        )
+        .unwrap()
+        .unwrap();
+
+        assert_eq!(path, vec![PointI::new(1, 0), PointI::new(2, 0)]);
+    }
+
+    #[test]
+    fn blocked_cells_are_avoided_but_diagonal_moves_remain_allowed() {
+        let passable = [
+            true, false, true,
+            true, true, true,
+            true, true, true,
+        ];
+        let path = find_path(
+            3,
+            3,
+            &passable,
+            PointI::new(0, 0),
+            PointI::new(2, 0),
+        )
+        .unwrap()
+        .unwrap();
+
+        assert_eq!(path.len(), 2);
+        assert!(!path.contains(&PointI::new(1, 0)));
+    }
+
+    #[test]
+    fn distance_map_does_not_wrap_across_row_edges() {
+        let passable = [true; 6];
+        let distances = build_distance_map(
+            3,
+            2,
+            &passable,
+            PointI::new(0, 0),
+            None,
+        )
+        .unwrap();
+
+        assert_eq!(distances[5], Some(2));
+    }
+
+    #[test]
+    fn finite_distance_limit_keeps_farther_cells_unvisited() {
+        let passable = [true; 5];
+        let distances = build_distance_map(
+            5,
+            1,
+            &passable,
+            PointI::new(2, 0),
+            Some(1),
+        )
+        .unwrap();
+
+        assert_eq!(distances, vec![None, Some(1), Some(0), Some(1), None]);
+    }
+
+    #[test]
+    fn same_cell_and_unreachable_destinations_have_no_path() {
+        let passable = [true, false, true];
+        assert_eq!(
+            find_path(3, 1, &passable, PointI::new(0, 0), PointI::new(0, 0)).unwrap(),
+            None
+        );
+        assert_eq!(
+            find_path(3, 1, &passable, PointI::new(0, 0), PointI::new(2, 0)).unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn invalid_maps_and_coordinates_return_errors() {
+        assert_eq!(
+            build_distance_map(0, 2, &[], PointI::new(0, 0), None),
+            Err(PathError::InvalidDimensions)
+        );
+        assert_eq!(
+            build_distance_map(2, 2, &[true], PointI::new(0, 0), None),
+            Err(PathError::PassabilityLengthMismatch {
+                expected: 4,
+                actual: 1,
+            })
+        );
+        assert_eq!(
+            build_distance_map(2, 2, &[true; 4], PointI::new(-1, 0), None),
+            Err(PathError::CoordinateOutOfBounds { x: -1, y: 0 })
+        );
+    }
+
+    #[test]
+    fn get_step_matches_the_first_element_of_the_full_path() {
+        let passable = [true; 25];
+        let start = PointI::new(1, 1);
+        let destination = PointI::new(4, 4);
+        let path = find_path(5, 5, &passable, start, destination)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            get_step(5, 5, &passable, start, destination).unwrap(),
+            path.first().copied()
+        );
+    }
+}
