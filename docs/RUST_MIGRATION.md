@@ -15,19 +15,19 @@ The Rust modules build and run on the host and are covered by unit tests. They a
 
 ## Verified production-SLOC baseline
 
-The latest successful full Rust workflow is [run #48396123284](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48396123284), on commit `3ff9d94ba6b10fdb04b4a03bd90e7d428c26b733`. The current `main0` tree differs from that tested tree only by documentation updates. Formatting, all workspace tests, Clippy with warnings denied, and the production source-line inventory passed.
+The latest successful Rust workflow is [run #48396931874](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48396931874), on `main0` commit `719e6958d9565e26095aa1f014d78b7ec2281d28`. Formatting, all workspace tests, Clippy with warnings denied, and the production source-line inventory passed.
 
 | Measure | Verified value |
 |---|---:|
-| Rust production SLOC | 7,538 |
+| Rust production SLOC | 7,585 |
 | Non-Rust production SLOC | 165,776 |
-| Total eligible production SLOC | 173,314 |
-| Rust share | **4.35%** |
+| Total eligible production SLOC | 173,361 |
+| Rust share | **4.38%** |
 | Interim milestone | **75.00%** |
 | Long-term target | **100.00%** |
-| Gap to interim milestone | **70.65 percentage points** |
+| Gap to interim milestone | **70.62 percentage points** |
 
-The workflow ran **270 Rust tests**: 224 in dungeon-core, 17 in dungeon-fps, 23 in dungeon-pathfinding, and 6 in dungeon-render. All passed. The same workflow also completed `cargo fmt`, Clippy with `-D warnings`, and the SLOC inventory successfully.
+The workflow ran **297 Rust tests**: 251 in dungeon-core, 17 in dungeon-fps, 23 in dungeon-pathfinding, and 6 in dungeon-render. All passed. The same workflow also completed `cargo fmt`, Clippy with `-D warnings`, and the SLOC inventory successfully.
 
 The inventory is the measured baseline for the validated FPS foundation, not evidence that the Rust runtime has replaced Java. The SLOC migration scanner intentionally counts `rust/` but excludes `standalone/`, which is a separate clean-room package rather than a port of the inherited runtime. File counts are descriptive only; they are **not** a migration percentage.
 
