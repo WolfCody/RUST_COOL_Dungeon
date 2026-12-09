@@ -102,7 +102,6 @@ task copyAndroidNatives() {
     }
 }
 
-
 def rustJniLibsDir = layout.buildDirectory.dir("generated/rust-jni-libs")
 
 // Build the Rust JNI bridge for every ABI shipped by the Android application.
