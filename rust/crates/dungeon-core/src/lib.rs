@@ -32,6 +32,7 @@ pub mod rng;
 pub mod room_layout;
 pub mod room_placement;
 pub mod scheduler;
+pub mod settings;
 pub mod shadow_casting;
 pub mod stench_gas;
 pub mod visibility;

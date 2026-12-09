@@ -48,7 +48,7 @@ The scanner counts non-empty, non-comment-only production lines in the maintaine
 
 | Subsystem | Rust implementation | Remaining work |
 |---|---|---|
-| Utilities | Boolean-array helpers and deterministic math | Full call-site inventory, parity fixtures, runtime boundary |
+| Utilities and settings | Boolean-array helpers, deterministic math, typed preference values, integer/long range clamping with persisted repair, boolean defaults, and Java UTF-16 string-length validation | Add Android Preferences adapter, map every `SPDSettings` key/default, and route production reads/writes through Rust |
 | Geometry/grid | Point/rectangle helpers and checked row-major grid operations | Replace Java geometry/grid callers after parity tests |
 | RNG | Java-compatible deterministic RNG and nested generator stack | Route actual game generation and combat through Rust |
 | Navigation | PathFinder distance maps, shortest routes, first-step and retreat behavior | More golden fixtures and live runtime integration |

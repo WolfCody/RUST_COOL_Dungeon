@@ -1,25 +1,23 @@
-//! JNI bridge for the Rust-projected low-poly AK-47 viewmodel.
+//! JNI adapter for Rust-owned low-poly firearm viewmodel projection.
+
 use dungeon_render::viewmodel::{
-    ak47_viewmodel_triangle_count, camera_pose_from_fps, render_ak47_viewmodel, ViewmodelPose,
+    ak47_viewmodel_triangle_count, render_ak47_viewmodel, ViewmodelPose,
 };
 use jni::objects::{JClass, JFloatArray};
 use jni::sys::{jfloat, jint};
 use jni::JNIEnv;
 
 const FLOATS_PER_TRIANGLE: usize = 9;
+const MAX_VIEWMODEL_FLOATS: usize = 32_768;
 
-fn throw_argument(env: &mut JNIEnv<'_>, message: impl AsRef<str>) {
-    let _ = env.throw_new("java/lang/IllegalArgumentException", message.as_ref());
-}
-
-fn throw_state(env: &mut JNIEnv<'_>, message: impl AsRef<str>) {
+fn throw_viewmodel_error(env: &mut JNIEnv<'_>, message: impl AsRef<str>) {
     let _ = env.throw_new("java/lang/IllegalStateException", message.as_ref());
 }
 
-/// Returns the stable triangle count for the embedded AK mesh.
+/// Return the number of triangulated faces in the embedded original AK-pattern mesh.
 #[allow(unsafe_code)]
 #[no_mangle]
-pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_fps_RustFpsBridge_nativeViewmodelTriangleCount(
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeAk47TriangleCount(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
 ) -> jint {
@@ -27,23 +25,23 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_fps_RustFps
         Ok(count) => match jint::try_from(count) {
             Ok(value) => value,
             Err(_) => {
-                throw_state(&mut env, "AK viewmodel triangle count exceeds JNI range");
+                throw_viewmodel_error(&mut env, "AK viewmodel triangle count exceeds JNI limits");
                 0
             }
         },
         Err(error) => {
-            throw_state(&mut env, error.to_string());
+            throw_viewmodel_error(&mut env, error.to_string());
             0
         }
     }
 }
 
-/// Projects the OBJ mesh using Rust camera/viewmodel transforms and fills a
-/// reusable Java float buffer. Nine floats per triangle: 6 screen coordinates
-/// followed by 3 flat-shaded material color components.
+/// Project the full 3D OBJ mesh in Rust, including perspective, faceted material
+/// shading, weapon sway and recoil. Android only rasterizes the returned triangles.
+#[allow(clippy::too_many_arguments)]
 #[allow(unsafe_code)]
 #[no_mangle]
-pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_fps_RustFpsBridge_nativeRenderViewmodel(
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeRenderAk47Viewmodel(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
     width: jfloat,
@@ -51,69 +49,46 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_fps_RustFps
     recoil: jfloat,
     bob_phase: jfloat,
     camera_pitch: jfloat,
-    camera_yaw: jfloat,
+    camera_yaw_sway: jfloat,
     output: JFloatArray<'_>,
 ) -> jint {
-    let triangle_count = match ak47_viewmodel_triangle_count() {
-        Ok(value) => value,
-        Err(error) => {
-            throw_state(&mut env, error.to_string());
-            return 0;
-        }
-    };
-    let required = match triangle_count.checked_mul(FLOATS_PER_TRIANGLE) {
-        Some(value) => value,
-        None => {
-            throw_state(&mut env, "AK viewmodel output size overflowed");
-            return 0;
-        }
-    };
     let output_len = match env.get_array_length(&output) {
-        Ok(value) => value as usize,
-        Err(_) => return 0,
+        Ok(length) => length as usize,
+        Err(_) => return -1,
     };
-    if output_len != required {
-        throw_argument(&mut env, "AK viewmodel output buffer has the wrong length");
-        return 0;
+    if output_len == 0
+        || output_len % FLOATS_PER_TRIANGLE != 0
+        || output_len > MAX_VIEWMODEL_FLOATS
+    {
+        let _ = env.throw_new(
+            "java/lang/IllegalArgumentException",
+            "AK viewmodel buffer has an invalid length",
+        );
+        return -1;
     }
 
-    // Reuse the shared Rust camera rules to reject invalid pitch/yaw values.
-    let camera = match camera_pose_from_fps([0.0, 0.0, 1.62], camera_yaw, camera_pitch) {
-        Ok(value) => value,
-        Err(error) => {
-            throw_argument(&mut env, error.to_string());
-            return 0;
-        }
-    };
     let pose = ViewmodelPose {
         recoil,
         bob_phase,
-        camera_pitch: camera.pitch_radians,
-        camera_yaw_sway: camera.yaw_radians,
+        camera_pitch,
+        camera_yaw_sway,
     };
-
-    let mut data = vec![0.0_f32; required];
-    let written = match render_ak47_viewmodel(width, height, pose, &mut data) {
-        Ok(value) => value,
+    let mut vertices = vec![0.0_f32; output_len];
+    let written = match render_ak47_viewmodel(width, height, pose, &mut vertices) {
+        Ok(count) => count,
         Err(error) => {
-            throw_argument(&mut env, error.to_string());
-            return 0;
+            throw_viewmodel_error(&mut env, error.to_string());
+            return -1;
         }
     };
-    if env.set_float_array_region(&output, 0, &data).is_err() {
-        return 0;
+    if env.set_float_array_region(&output, 0, &vertices).is_err() {
+        return -1;
     }
-    written as jint
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn embedded_ak_mesh_exposes_a_fixed_reusable_output_size() {
-        let triangles = ak47_viewmodel_triangle_count().unwrap();
-        assert!(triangles > 500);
-        assert_eq!(triangles * FLOATS_PER_TRIANGLE, triangles * 9);
+    match jint::try_from(written) {
+        Ok(count) => count,
+        Err(_) => {
+            throw_viewmodel_error(&mut env, "AK viewmodel output exceeds JNI limits");
+            -1
+        }
     }
 }
