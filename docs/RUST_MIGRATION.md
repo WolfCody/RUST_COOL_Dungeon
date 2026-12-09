@@ -27,7 +27,7 @@ The scanner counts non-empty, non-comment-only lines in the maintained productio
 Rust share = Rust production SLOC / (Rust production SLOC + non-Rust production SLOC) * 100
 ~~~
 
-**Measured baseline on 2026-12-09:** 831 Rust production SLOC, 166,103 non-Rust production SLOC, 166,934 total eligible SLOC, or **0.50% Rust**. The remaining gap to the 75% target is 74.50 percentage points. This is a measured baseline, not a completion estimate.
+**Measured baseline on 2026-12-09:** 705 Rust production SLOC, 166,103 non-Rust production SLOC, 166,808 total eligible SLOC, or **0.42% Rust**. The remaining gap to the 75% target is 74.58 percentage points. This snapshot follows removal of a duplicate pathfinding implementation; the lower count reflects deduplication, not a regression in the retained implementation.
 
 Every progress report should include Rust SLOC, non-Rust SLOC, total eligible SLOC, and the resulting percentage. Platform-specific launchers and unavoidable operating-system integration may remain as thin adapters, but they still count in the non-Rust denominator until the project explicitly defines a narrower in-scope production boundary.
 
@@ -68,7 +68,7 @@ The Rust checks GitHub Actions workflow runs on Rust changes and checks:
 - `cargo clippy --workspace --all-targets -- -D warnings`;
 - the source-line migration inventory.
 
-The Rust workspace checks passed on the current migration baseline: formatting, 34 unit tests, Clippy with warnings denied, and the source-line report. Until each legacy platform has a Rust integration, continue checking the existing Gradle targets on changes that affect shared Java code or platform startup. Do not claim a platform is migrated based only on a crate compiling on the host.
+The Rust workspace checks passed on the current migration baseline: formatting, 28 unit tests (20 in `dungeon-core` and 8 in `dungeon-pathfinding`), Clippy with warnings denied, and the source-line report. Until each legacy platform has a Rust integration, continue checking the existing Gradle targets on changes that affect shared Java code or platform startup. Do not claim a platform is migrated based only on a crate compiling on the host.
 
 ## Pseudo-3D direction
 
