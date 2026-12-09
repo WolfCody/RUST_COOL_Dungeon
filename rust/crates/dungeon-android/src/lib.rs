@@ -364,9 +364,11 @@ fn blob_tick_metadata(tick: BlobTick) -> [jint; 5] {
 /// only the five-int metadata is copied back into the reusable Java result array.
 #[allow(unsafe_code)]
 #[no_mangle]
-pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_blobs_Blob_nativeEvolveField(
-    mut env: JNIEnv<'_>,
-    _class: JClass<'_>,
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_blobs_Blob_nativeEvolveField<
+    'local,
+>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
     width: jint,
     height: jint,
     current: JIntArray<'_>,
@@ -502,10 +504,18 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_blob
             return 0;
         }
     };
-    let result = blob_tick_metadata(tick);
-    match env.set_int_array_region(&metadata, 0, &result) {
-        Ok(()) => 1,
-        Err(_) => 0,
+
+    let metadata = blob_tick_metadata(tick);
+    let metadata_array = match env.new_int_array(metadata.len() as jint) {
+        Ok(array) => array,
+        Err(_) => return std::ptr::null_mut(),
+    };
+    if env
+        .set_int_array_region(&metadata_array, 0, &metadata)
+        .is_err()
+        || env.set_int_array_region(&next, 0, &next_values).is_err()
+    {
+        return std::ptr::null_mut();
     }
 }
 
