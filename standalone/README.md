@@ -26,7 +26,7 @@ import, or mechanically translate the inherited application.
 - **Draw ordering:** stable back-to-front sorting by projected foot position,
   render layer and entity ID. This affects presentation only.
 - **Quality:** unit tests cover map bounds, movement, deterministic generation,
-  entrance-to-exit reachability, a full generated-floor playthrough, enemy
+  entrance-to-exit reachability, actor damage/healing/faction rules, a full generated-floor playthrough, enemy
   spawning and combat, pathfinding, projection and depth ordering.
   A dedicated workflow checks formatting, tests and Clippy.
 
