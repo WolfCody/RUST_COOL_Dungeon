@@ -17,12 +17,16 @@ use dungeon_core::{
     },
     blobs::{evolve_blob_buffers, BlobTick},
     burning::{BurningState, BurningTickInput},
+    combat_math::WeaponAugment,
     corrosion::{CorrosionState, CorrosionTickOutcome},
     dungeon_seed,
     geometry::PointI,
     geometry::RectI,
     grid::Grid,
-    hero_combat::{self, HeroAttackSkillInput, HeroAttackSkillResult},
+    hero_combat::{
+        self, HeroAttackSkillInput, HeroAttackSkillResult, HeroDamageRollInput,
+        HeroDamageRollSource,
+    },
     poison,
     stench_gas::{stench_gas_cell_effect, StenchGasCellInput},
 };
@@ -80,6 +84,56 @@ fn pack_optional_damage(damage: Option<i32>) -> jlong {
         Some(damage) => ((1_u64 << 32) | u64::from(damage as u32)) as jlong,
         None => 0,
     }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct HeroDamageRollSnapshot {
+    unarmed: bool,
+    base_damage: jint,
+    ring_force_bonus: jint,
+    augment_code: jint,
+    has_physical_empowerment: bool,
+    physical_empower_bonus: jint,
+    weapon_recharging_points: jint,
+}
+
+fn hero_damage_roll_from_snapshot(snapshot: HeroDamageRollSnapshot) -> Option<jint> {
+    let weapon_augment = match snapshot.augment_code {
+        -1 => None,
+        0 => Some(WeaponAugment::Speed),
+        1 => Some(WeaponAugment::Damage),
+        2 => Some(WeaponAugment::None),
+        _ => return None,
+    };
+    let weapon_recharging_points = match snapshot.weapon_recharging_points {
+        -1 => None,
+        points if points >= 0 => Some(points),
+        _ => return None,
+    };
+
+    let source = if snapshot.unarmed {
+        HeroDamageRollSource::Unarmed {
+            ring_force_damage: snapshot.base_damage,
+            weapon_augment,
+        }
+    } else {
+        HeroDamageRollSource::EquippedWeapon {
+            weapon_damage: snapshot.base_damage,
+            ring_force_bonus: snapshot.ring_force_bonus,
+            ring_force_bonus_augment: weapon_augment,
+        }
+    };
+
+    Some(
+        hero_combat::hero_damage_roll(HeroDamageRollInput {
+            source,
+            physical_empower_bonus: snapshot
+                .has_physical_empowerment
+                .then_some(snapshot.physical_empower_bonus),
+            weapon_recharging_points,
+        })
+        .damage,
+    )
 }
 
 fn pack_hero_attack_skill(result: HeroAttackSkillResult) -> jlong {
@@ -553,6 +607,41 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_blob
 ) -> jlong {
     let outcome = blob_effects::evolve_freezing_cell(freezing, fire);
     pack_freezing_cell_outcome(outcome)
+}
+
+/// Resolve Hero.damageRoll after Java has performed all legacy RNG rolls.
+///
+/// Rust applies the correct Ring of Force augment scope, Physical Empower
+/// addition, Weapon Recharging multiplier and final non-negative clamp.
+/// Java retains weapon/ring RNG, buff lifecycle and audio side effects.
+#[allow(clippy::too_many_arguments, unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_hero_Hero_nativeDamageRoll(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    unarmed: jboolean,
+    base_damage: jint,
+    ring_force_bonus: jint,
+    augment_code: jint,
+    has_physical_empowerment: jboolean,
+    physical_empower_bonus: jint,
+    weapon_recharging_points: jint,
+) -> jint {
+    match hero_damage_roll_from_snapshot(HeroDamageRollSnapshot {
+        unarmed: unarmed != 0,
+        base_damage,
+        ring_force_bonus,
+        augment_code,
+        has_physical_empowerment: has_physical_empowerment != 0,
+        physical_empower_bonus,
+        weapon_recharging_points,
+    }) {
+        Some(damage) => damage,
+        None => {
+            throw_illegal_argument(&mut env, "Invalid Hero damage-roll adapter snapshot");
+            0
+        }
+    }
 }
 
 /// Calculate Hero.attackSkill from a resolved Android equipment/talent snapshot.
@@ -1680,4 +1769,83 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_Char
             post_champion_reductions: &reductions,
         },
     )
+#[cfg(test)]
+mod hero_damage_roll_jni_tests {
+    use super::{hero_damage_roll_from_snapshot, HeroDamageRollSnapshot};
+
+    fn snapshot(unarmed: bool, base_damage: i32) -> HeroDamageRollSnapshot {
+        HeroDamageRollSnapshot {
+            unarmed,
+            base_damage,
+            ring_force_bonus: 0,
+            augment_code: -1,
+            has_physical_empowerment: false,
+            physical_empower_bonus: 0,
+            weapon_recharging_points: -1,
+        }
+    }
+
+    #[test]
+    fn equipped_weapon_augments_only_ring_force_bonus() {
+        let result = hero_damage_roll_from_snapshot(HeroDamageRollSnapshot {
+            ring_force_bonus: 4,
+            augment_code: 1,
+            ..snapshot(false, 10)
+        });
+        assert_eq!(result, Some(16));
+    }
+
+    #[test]
+    fn unarmed_weapon_augment_applies_to_complete_ring_force_roll() {
+        let result = hero_damage_roll_from_snapshot(HeroDamageRollSnapshot {
+            augment_code: 0,
+            ..snapshot(true, 11)
+        });
+        assert_eq!(result, Some(8));
+    }
+
+    #[test]
+    fn physical_empower_is_added_before_weapon_recharging() {
+        let result = hero_damage_roll_from_snapshot(HeroDamageRollSnapshot {
+            has_physical_empowerment: true,
+            physical_empower_bonus: 5,
+            weapon_recharging_points: 2,
+            ..snapshot(false, 10)
+        });
+        assert_eq!(result, Some(16));
+    }
+
+    #[test]
+    fn no_augment_and_no_recharging_keep_weapon_damage_unchanged() {
+        assert_eq!(
+            hero_damage_roll_from_snapshot(snapshot(false, 10)),
+            Some(10)
+        );
+    }
+
+    #[test]
+    fn invalid_augment_and_recharging_values_are_rejected() {
+        assert_eq!(
+            hero_damage_roll_from_snapshot(HeroDamageRollSnapshot {
+                augment_code: 3,
+                ..snapshot(false, 10)
+            }),
+            None
+        );
+        assert_eq!(
+            hero_damage_roll_from_snapshot(HeroDamageRollSnapshot {
+                weapon_recharging_points: -2,
+                ..snapshot(false, 10)
+            }),
+            None
+        );
+    }
+
+    #[test]
+    fn negative_final_damage_is_clamped_to_zero() {
+        assert_eq!(
+            hero_damage_roll_from_snapshot(snapshot(false, -10)),
+            Some(0)
+        );
+    }
 }
