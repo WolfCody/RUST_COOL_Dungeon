@@ -39,9 +39,11 @@ public class Blob extends Actor {
         RustLibrary.ensureLoaded();
     }
 
-    private static native int[] nativeEvolveField(
+    private static native boolean nativeEvolveField(
             int width, int height, int[] current, int[] next, boolean[] blocking,
-            int left, int top, int right, int bottom);
+            int left, int top, int right, int bottom, int[] metadata);
+
+    private final int[] rustBlobTickMetadata = new int[5];
 
 	{
 		actPriority = BLOB_PRIO;
@@ -163,7 +165,7 @@ public class Blob extends Actor {
 	}
 	
 	protected void evolve() {
-		int[] metadata = nativeEvolveField(
+		if (!nativeEvolveField(
 				Dungeon.level.width(),
 				Dungeon.level.height(),
 				cur,
@@ -172,17 +174,15 @@ public class Blob extends Actor {
 				area.left,
 				area.top,
 				area.right,
-				area.bottom);
-
-		if (metadata == null || metadata.length != 5) {
-			throw new IllegalStateException("Rust Blob evolution returned invalid metadata");
+				area.bottom,
+				rustBlobTickMetadata)) {
+			throw new IllegalStateException("Rust Blob evolution rejected the level buffers");
 		}
 
-		volume = metadata[0];
-		area.left = metadata[1];
-		area.top = metadata[2];
-		area.right = metadata[3];
-		area.bottom = metadata[4];
+		volume = rustBlobTickMetadata[0];
+		area.set(
+				rustBlobTickMetadata[1], rustBlobTickMetadata[2],
+				rustBlobTickMetadata[3], rustBlobTickMetadata[4]);
 	}
 	
 

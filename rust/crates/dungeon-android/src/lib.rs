@@ -15,8 +15,8 @@ use dungeon_core::{
     grid::Grid,
     stench_gas::{stench_gas_cell_effect, StenchGasCellInput},
 };
-use jni::objects::{JBooleanArray, JClass, JIntArray, JString};
-use jni::sys::{jboolean, jfloat, jint, jintArray, jlong, jstring};
+use jni::objects::{JBooleanArray, JClass, JIntArray, JString, ReleaseMode};
+use jni::sys::{jboolean, jfloat, jint, jlong, jstring};
 use jni::JNIEnv;
 
 fn pack_fire_cell_outcome(outcome: FireCellOutcome) -> jlong {
@@ -357,108 +357,155 @@ fn blob_tick_metadata(tick: BlobTick) -> [jint; 5] {
     ]
 }
 
-/// Evolve a complete Blob field in Rust using caller-owned Java buffers.
-///
-/// The JNI boundary copies each map at most once per field tick, runs the
-/// full grid evolution in Rust, writes the next map back, and returns
-/// [volume, left, top, right, bottom] as a compact five-int metadata array.
+/// Evolve a complete Blob field in Rust over the Java-owned buffers.
+ ///
+ /// Primitive array elements are borrowed for the duration of this synchronous
+ /// simulation-thread call. The core kernel does not allocate or copy map vectors;
+ /// only the five-int metadata is copied back into the reusable Java result array.
 #[allow(unsafe_code)]
 #[no_mangle]
-pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_blobs_Blob_nativeEvolveField<'local>(
-    mut env: JNIEnv<'local>,
-    _class: JClass<'local>,
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_blobs_Blob_nativeEvolveField(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
     width: jint,
     height: jint,
-    current: JIntArray<'local>,
-    next: JIntArray<'local>,
-    blocking: JBooleanArray<'local>,
+    current: JIntArray<'_>,
+    next: JIntArray<'_>,
+    blocking: JBooleanArray<'_>,
     left: jint,
     top: jint,
     right: jint,
     bottom: jint,
-) -> jintArray {
+    metadata: JIntArray<'_>,
+) -> jboolean {
     if width <= 0 || height <= 0 {
         throw_illegal_argument(&mut env, "Blob grid dimensions must be positive");
-        return std::ptr::null_mut();
+        return 0;
     }
 
     let grid = match Grid::new(width as usize, height as usize) {
         Ok(grid) => grid,
         Err(error) => {
             throw_illegal_argument(&mut env, error.to_string());
-            return std::ptr::null_mut();
+            return 0;
         }
     };
-    let expected_len = grid.area();
+    if grid.area() > jint::MAX as usize {
+        throw_illegal_argument(&mut env, "Blob grid exceeds JNI array limits");
+        return 0;
+    }
+    let expected_len = grid.area() as jint;
 
     let current_len = match env.get_array_length(&current) {
-        Ok(length) => length as usize,
-        Err(_) => return std::ptr::null_mut(),
+        Ok(length) => length,
+        Err(_) => return 0,
     };
     let next_len = match env.get_array_length(&next) {
-        Ok(length) => length as usize,
-        Err(_) => return std::ptr::null_mut(),
+        Ok(length) => length,
+        Err(_) => return 0,
     };
     let blocking_len = match env.get_array_length(&blocking) {
-        Ok(length) => length as usize,
-        Err(_) => return std::ptr::null_mut(),
+        Ok(length) => length,
+        Err(_) => return 0,
     };
-    if current_len != expected_len || next_len != expected_len || blocking_len != expected_len {
-        throw_illegal_argument(
-            &mut env,
-            "Blob current, next, and blocking arrays must match width * height",
-        );
-        return std::ptr::null_mut();
-    }
-
-    let mut current_values = vec![0_i32; expected_len];
-    let mut next_values = vec![0_i32; expected_len];
-    let mut blocking_values = vec![0_u8; expected_len];
-
-    if env
-        .get_int_array_region(&current, 0, &mut current_values)
-        .is_err()
-        || env
-            .get_int_array_region(&next, 0, &mut next_values)
-            .is_err()
-        || env
-            .get_boolean_array_region(&blocking, 0, &mut blocking_values)
-            .is_err()
+    let metadata_len = match env.get_array_length(&metadata) {
+        Ok(length) => length,
+        Err(_) => return 0,
+    };
+    if current_len != expected_len
+        || next_len != expected_len
+        || blocking_len != expected_len
+        || metadata_len != 5
     {
-        return std::ptr::null_mut();
+        throw_illegal_argument(&mut env, "Blob JNI arrays do not match the level dimensions");
+        return 0;
     }
 
-    let blocking_mask: Vec<bool> = blocking_values.iter().map(|value| *value != 0).collect();
-    let tick = match evolve_blob_buffers(
-        grid,
-        &current_values,
-        &mut next_values,
-        &blocking_mask,
-        RectI::new(left, top, right, bottom),
+    // The primitive-array guards create Rust slices. Reject object aliases first
+    // so current is never mutably aliased by next or metadata.
+    let arrays_alias = match (
+        env.is_same_object(&current, &next),
+        env.is_same_object(&current, &metadata),
+        env.is_same_object(&next, &metadata),
     ) {
+        (Ok(current_next), Ok(current_metadata), Ok(next_metadata)) => {
+            current_next || current_metadata || next_metadata
+        }
+        _ => return 0,
+    };
+    if arrays_alias {
+        throw_illegal_argument(&mut env, "Blob current, next, and metadata arrays must be distinct");
+        return 0;
+    }
+
+    // SAFETY: Actor.act() invokes this method synchronously on the simulation
+    // thread, and current/next/metadata are distinct arrays as checked above.
+    // No JNI calls occur until all guards have been dropped.
+    let current_elements = match unsafe {
+        env.get_array_elements(&current, ReleaseMode::NoCopyBack)
+    } {
+        Ok(elements) => elements,
+        Err(_) => return 0,
+    };
+    let mut next_elements = match unsafe {
+        env.get_array_elements(&next, ReleaseMode::CopyBack)
+    } {
+        Ok(elements) => elements,
+        Err(_) => return 0,
+    };
+    let blocking_elements = match unsafe {
+        env.get_array_elements(&blocking, ReleaseMode::NoCopyBack)
+    } {
+        Ok(elements) => elements,
+        Err(_) => return 0,
+    };
+
+    let tick_result = {
+        // SAFETY: the guards own live JNI array element pointers for their
+        // respective lengths; object identity checks prevent overlapping int arrays.
+        let current_slice = unsafe {
+            std::slice::from_raw_parts(current_elements.as_ptr(), current_elements.len())
+        };
+        // SAFETY: next is a distinct Java array with exclusive mutable access
+        // through its CopyBack guard for this entire scope.
+        let next_slice = unsafe {
+            std::slice::from_raw_parts_mut(next_elements.as_ptr(), next_elements.len())
+        };
+        // SAFETY: the boolean array has a separate primitive type and its JNI
+        // guard remains alive until after the core kernel returns.
+        let blocking_slice = unsafe {
+            std::slice::from_raw_parts(blocking_elements.as_ptr(), blocking_elements.len())
+        };
+
+        evolve_blob_buffers(
+            grid,
+            current_slice,
+            next_slice,
+            blocking_slice,
+            RectI::new(left, top, right, bottom),
+        )
+    };
+
+    drop(blocking_elements);
+    drop(current_elements);
+    if tick_result.is_err() {
+        // Do not copy a partially written destination back if the core rejects it.
+        next_elements.discard();
+    }
+    drop(next_elements);
+
+    let tick = match tick_result {
         Ok(tick) => tick,
         Err(error) => {
             throw_illegal_argument(&mut env, error.to_string());
-            return std::ptr::null_mut();
+            return 0;
         }
     };
-
-    let metadata = blob_tick_metadata(tick);
-    let metadata_array = match env.new_int_array(metadata.len() as jint) {
-        Ok(array) => array,
-        Err(_) => return std::ptr::null_mut(),
-    };
-    if env
-        .set_int_array_region(&metadata_array, 0, &metadata)
-        .is_err()
-        || env
-            .set_int_array_region(&next, 0, &next_values)
-            .is_err()
-    {
-        return std::ptr::null_mut();
+    let result = blob_tick_metadata(tick);
+    match env.set_int_array_region(&metadata, 0, &result) {
+        Ok(()) => 1,
+        Err(_) => 0,
     }
-
-    metadata_array.into_raw()
 }
 
 #[cfg(test)]
