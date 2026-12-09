@@ -12,7 +12,7 @@
 - Introduce pseudo-3D as an optional visual presentation layer while retaining the existing tile/grid simulation as the source of truth.
 - Give the fork its own humorous, chaotic identity without obscuring upstream attribution.
 
-## Verified repository status — 2026-12-09
+## Verified repository status — 2026-12-10
 
 For the canonical, continuously updated SLOC baseline, module inventory, and runtime-integration status, see [RUST_MIGRATION.md](RUST_MIGRATION.md). Rerun the repository metric script for a newer snapshot.
 
@@ -20,7 +20,7 @@ The fork is a Gradle-based Shattered Pixel Dungeon derivative. Android and deskt
 
 ### Production-SLOC measurement
 
-The latest successful Rust migration workflow is [run #48396931874](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48396931874), on `main0` commit `719e6958d9565e26095aa1f014d78b7ec2281d28`. Formatting, all workspace tests, Clippy with warnings denied, and the production source-line inventory passed.
+The latest successful full Rust workflow is [run #48396931874](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48396931874), on `main0` code commit `719e6958d9565e26095aa1f014d78b7ec2281d28`. The current `main0` head is `c0bd68a1f3c5e5f73193e815f7c5475e55ae2a0c`; commits after the validated code snapshot changed only migration documentation and Rust formatting. Formatting, all workspace tests, Clippy with warnings denied, and the production source-line inventory passed.
 
 | Metric | SLOC |
 |---|---:|
@@ -41,7 +41,7 @@ python3 tools/rust_migration_metrics.py
 
 The scanner counts non-empty, non-comment-only source lines in maintained production roots. It excludes tests, inline Rust cfg(test) modules, generated/build output, vendored dependencies, assets, translations, and documentation. Keep the same filters for every comparison.
 
-The current tree has **42 Rust source files and 1,322 Java source files** (34 under `rust/`, 8 under the separate `standalone/` workspace). The migration SLOC scanner excludes `standalone/` because it is an independent package, not a port of the inherited runtime; file counts are only an inventory, not a progress measure. The duplicate unexported `ballistica.rs` implementation was removed; `ballistics.rs` is the single canonical projectile-tracing implementation.
+The current tree has **43 Rust source files and 1,322 Java source files** (35 under `rust/`, 8 under the separate `standalone/` workspace). The migration SLOC scanner excludes `standalone/` because it is an independent package, not a port of the inherited runtime; file counts are only an inventory, not a progress measure. The duplicate unexported `ballistica.rs` implementation was removed; `ballistics.rs` is the single canonical projectile-tracing implementation.
 
 The 75% interim milestone and 100% final migration target are both **not yet reached**. The current 4.38% represents tested algorithm kernels, not a completed runtime migration.
 
@@ -54,7 +54,7 @@ The duplicate full pathfinding module previously added to dungeon-core was remov
 
 The latest successful Rust migration workflow passed formatting, **297 unit tests** (251 in dungeon-core, 17 in dungeon-fps, 23 in dungeon-pathfinding, and 6 in dungeon-render), Clippy with warnings denied, and the SLOC inventory.
 
-**Still outstanding:** Java parity fixtures for PathFinder, ShadowCaster, Ballistica, Mob target-selection/HashSet tie ordering, Mob path-cache decisions, and Hero combat calculations; wiring Rust operations into the application runtime (including real Actor/Level/Buff/PathFinder and Hero equipment/buff snapshots); save compatibility; and Android and desktop build/smoke tests.
+**Still outstanding:** Java parity fixtures for PathFinder, ShadowCaster, Ballistica, Mob target-selection/HashSet tie ordering, Mob state-machine transitions and stealth detection formulas, Mob path-cache decisions, and Hero combat calculations; wiring Rust operations into the application runtime (including real Actor/Level/Buff/RNG/PathFinder and Hero equipment/buff snapshots); save compatibility; and Android and desktop build/smoke tests.
 
 ## Target architecture
 
