@@ -21,5 +21,5 @@ pub use enemy::{
     NoiseStimulus,
 };
 pub use ray::{AimRay, Vec3};
-pub use target_damage::{FpsTargetState, TargetDamageError};
+pub use target_damage::{FpsDamageEvent, FpsTargetState, TargetDamageError};
 pub use weapon::{WeaponFrame, WeaponInput, WeaponSpec, WeaponState, AK47_GAMEPLAY_PROFILE};
