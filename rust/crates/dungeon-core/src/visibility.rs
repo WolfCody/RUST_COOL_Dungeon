@@ -22,7 +22,7 @@
 //! or screen-space position is stored or consulted here.
 
 use crate::geometry::PointI;
-use crate::grid::{GridError, GridSize};
+use crate::grid::GridSize;
 use crate::shadow_casting::{cast_shadow, ShadowCastError, MAX_SHADOW_DISTANCE};
 
 /// Character alignment relative to the player.
@@ -44,8 +44,9 @@ pub enum CharacterKind {
 }
 
 /// Hero class affects Divine Sense radius.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum HeroClass {
+    #[default]
     Other,
     Cleric,
 }
@@ -266,22 +267,6 @@ impl std::error::Error for VisibilityError {}
 impl From<ShadowCastError> for VisibilityError {
     fn from(value: ShadowCastError) -> Self {
         Self::ShadowCast(value)
-    }
-}
-
-impl From<GridError> for VisibilityError {
-    fn from(value: GridError) -> Self {
-        match value {
-            GridError::IndexOutOfBounds => Self::PositionOutOfBounds {
-                field: "grid",
-                position: usize::MAX,
-            },
-            _ => Self::BufferLengthMismatch {
-                buffer: "grid",
-                expected: 1,
-                actual: 0,
-            },
-        }
     }
 }
 
@@ -672,6 +657,7 @@ mod tests {
         GridSize::new(9, 9).unwrap()
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn empty_context<'a>(
         grid: GridSize,
         viewer: &'a VisionCharacter,
@@ -751,8 +737,7 @@ mod tests {
         let blocking = vec![false; grid.area()];
         let terrain = vec![TerrainKind::Other; grid.area()];
         let smoke = vec![0; grid.area()];
-        let discoverable = vec![false; grid.area()];
-        let mut discoverable = discoverable;
+        let mut discoverable = vec![false; grid.area()];
         let viewer_position = grid.index_of(4, 4).unwrap();
         discoverable[viewer_position] = true;
         discoverable[grid.index_of(3, 4).unwrap()] = true;
@@ -781,8 +766,7 @@ mod tests {
     fn warden_sees_through_high_grass_but_the_fungi_quest_keeps_it_blocking() {
         let grid = grid();
         let mut blocking = vec![false; grid.area()];
-        let terrain = vec![TerrainKind::Other; grid.area()];
-        let mut terrain = terrain;
+        let mut terrain = vec![TerrainKind::Other; grid.area()];
         let smoke = vec![0; grid.area()];
         let discoverable = vec![false; grid.area()];
         let grass = grid.index_of(5, 4).unwrap();
@@ -978,6 +962,7 @@ mod tests {
             flags: MobFlags::default(),
         }];
         let mut viewer = ordinary_viewer(grid.index_of(3, 4).unwrap());
+        viewer.view_distance = 1.0;
         viewer.kind = CharacterKind::SpiritHawk;
         let mut context = empty_context(
             grid,
