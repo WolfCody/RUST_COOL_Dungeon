@@ -7,14 +7,56 @@
 //! Attachment, class reflection, localization, visuals and save bundles stay
 //! in the application adapter.
 
-use crate::actor_scheduler::{priority, ActorClock, ActorTimeError};
+pub mod buff_priority {
+    pub const ACTOR: i16 = crate::scheduler::priority::BUFF;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum BuffTimeError {
+    NonFiniteTime,
+}
+
+impl core::fmt::Display for BuffTimeError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::NonFiniteTime => f.write_str("buff time delta must be finite"),
+        }
+    }
+}
+
+impl std::error::Error for BuffTimeError {}
+
+/// Small timing value for timed buff state. Actor scheduling remains in
+/// TurnScheduler; adapters can copy this deadline into the scheduler.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BuffClock {
+    time: f32,
+}
+
+impl Default for BuffClock {
+    fn default() -> Self { Self { time: 0.0 } }
+}
+
+impl BuffClock {
+    pub const fn time(self) -> f32 { self.time }
+    pub fn cooldown(self, now: f32) -> f32 { self.time - now }
+    pub fn deactivate(&mut self) { self.time = f32::MAX; }
+    pub fn spend_constant(&mut self, amount: f32) -> Result<(), BuffTimeError> {
+        if !amount.is_finite() || !(self.time + amount).is_finite() {
+            return Err(BuffTimeError::NonFiniteTime);
+        }
+        let time = self.time + amount;
+        self.time = if (time % 1.0).abs() < 0.001 { time.round() } else { time };
+        Ok(())
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum BuffKind { Positive, Negative, #[default] Neutral }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BuffState {
-    clock: ActorClock,
+    clock: BuffClock,
     kind: BuffKind,
     announced: bool,
     mnemonic_extended: bool,
@@ -28,7 +70,7 @@ impl Default for BuffState {
 impl BuffState {
     pub fn new() -> Self {
         Self {
-            clock: ActorClock::default(),
+            clock: BuffClock::default(),
             kind: BuffKind::Neutral,
             announced: false,
             mnemonic_extended: false,
@@ -45,12 +87,12 @@ impl BuffState {
     pub const fn revive_persists(self) -> bool { self.revive_persists }
     pub fn set_revive_persists(&mut self, value: bool) { self.revive_persists = value; }
     pub const fn is_detached(self) -> bool { self.detached }
-    pub const fn clock(self) -> ActorClock { self.clock }
-    pub fn clock_mut(&mut self) -> &mut ActorClock { &mut self.clock }
+    pub const fn clock(self) -> BuffClock { self.clock }
+    pub fn clock_mut(&mut self) -> &mut BuffClock { &mut self.clock }
     pub fn visual_cooldown(self, now: f32) -> f32 { self.clock.cooldown(now) + 1.0 }
     pub fn deactivate(&mut self) { self.clock.deactivate(); }
     pub fn detach(&mut self) { self.detached = true; }
-    pub const fn default_actor_priority() -> i32 { priority::BUFF }
+    pub const fn default_actor_priority() -> i16 { buff_priority::ACTOR }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -98,22 +140,22 @@ impl ShieldBuff {
         }
     }
     pub fn increment_shield(&mut self, amount: i32) {
-        self.shielding = self.shielding.saturating_add(amount);
+        self.shielding = self.shielding.wrapping_add(amount);
         self.shield_update_needed = true;
     }
     pub fn decrement_shield(&mut self, amount: i32) {
-        self.shielding = self.shielding.saturating_sub(amount);
+        self.shielding = self.shielding.wrapping_sub(amount);
         self.shield_update_needed = true;
     }
-    pub fn delay(&mut self, amount: f32) -> Result<(), ActorTimeError> {
+    pub fn delay(&mut self, amount: f32) -> Result<(), BuffTimeError> {
         self.state.clock_mut().spend_constant(amount)
     }
     pub fn absorb_damage(&mut self, mut damage: i32) -> i32 {
         if self.shielding >= damage {
-            self.shielding -= damage;
+            self.shielding = self.shielding.wrapping_sub(damage);
             damage = 0;
         } else {
-            damage -= self.shielding;
+            damage = damage.wrapping_sub(self.shielding);
             self.shielding = 0;
         }
         if self.shielding <= 0 && self.detaches_at_zero {
