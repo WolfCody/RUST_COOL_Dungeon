@@ -30,10 +30,9 @@ import com.watabou.noosa.Visual;
 public final class RustFpsScene extends PixelScene {
 
     private static final int VIEW_COLUMNS = 192;
-    private static final float FIELD_OF_VIEW = (float)Math.toRadians(90.0);
+    private static final float FIELD_OF_VIEW = (float)Math.toRadians(100.0);
     private static final float MAX_VIEW_DISTANCE = 24.0f;
     private static final float MOVE_RADIUS = 58.0f;
-    private static final float LOOK_SENSITIVITY = 0.0065f;
 
     private RustFpsBridge bridge;
     private FpsFrameLayer frameLayer;
@@ -137,7 +136,7 @@ public final class RustFpsScene extends PixelScene {
             float[] state = bridge.state();
             bridge.renderAk47(Gdx.graphics.getWidth(), Gdx.graphics.getHeight(),
                     state[RustFpsBridge.RECOIL], state[RustFpsBridge.BOB_PHASE],
-                    state[RustFpsBridge.PLAYER_PITCH], lookDeltaX);
+                    state[RustFpsBridge.PLAYER_PITCH], state[RustFpsBridge.CAMERA_YAW_SWAY]);
         } catch (RuntimeException error) {
             runtimeFailure = error;
         }
@@ -196,8 +195,10 @@ public final class RustFpsScene extends PixelScene {
         protected void onDrag(PointerEvent event) {
             float dx = event.current.x - lastX;
             float dy = event.current.y - lastY;
-            lookDeltaX += dx * LOOK_SENSITIVITY;
-            lookDeltaY -= dy * LOOK_SENSITIVITY * 0.72f;
+            // Pointer deltas are passed as raw virtual-screen pixels. Rust
+            // applies the single authoritative angular sensitivity.
+            lookDeltaX += dx;
+            lookDeltaY -= dy * 0.72f;
             lastX = event.current.x;
             lastY = event.current.y;
         }
@@ -225,6 +226,8 @@ public final class RustFpsScene extends PixelScene {
         private final SpriteBatch batch = new SpriteBatch();
         private final BitmapFont font = new BitmapFont();
         private final OrthographicCamera renderCamera = new OrthographicCamera();
+        private final OrthographicCamera hudCamera = new OrthographicCamera();
+        private int grainFrame;
 
         FpsFrameLayer() {
             super(0.0f, 0.0f, Camera.main.width, Camera.main.height);
@@ -238,7 +241,15 @@ public final class RustFpsScene extends PixelScene {
 
             float width = Gdx.graphics.getWidth();
             float height = Gdx.graphics.getHeight();
+            float[] cameraState = bridge.state();
             renderCamera.setToOrtho(false, width, height);
+            renderCamera.position.set(
+                    width * 0.5f + cameraState[RustFpsBridge.CAMERA_OFFSET_X] * width,
+                    height * 0.5f + cameraState[RustFpsBridge.CAMERA_OFFSET_Y] * height,
+                    0.0f);
+            float roll = cameraState[RustFpsBridge.CAMERA_ROLL];
+            renderCamera.up.set(-(float)Math.sin(roll), (float)Math.cos(roll), 0.0f);
+            renderCamera.update();
             shapes.setProjectionMatrix(renderCamera.combined);
             batch.setProjectionMatrix(renderCamera.combined);
 
@@ -250,6 +261,8 @@ public final class RustFpsScene extends PixelScene {
                 return;
             }
 
+            Gdx.gl.glEnable(GL20.GL_BLEND);
+            Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
             shapes.begin(ShapeRenderer.ShapeType.Filled);
             drawRoom(width, height);
             drawEnemy(width, height);
@@ -258,7 +271,9 @@ public final class RustFpsScene extends PixelScene {
             drawCrosshair(width, height);
             drawTouchHints(width, height);
             drawVignette(width, height);
+            drawBodycamArtifacts(width, height);
             shapes.end();
+            Gdx.gl.glDisable(GL20.GL_BLEND);
 
             drawHud(width, height);
         }
@@ -283,7 +298,6 @@ public final class RustFpsScene extends PixelScene {
 
             float[] rays = bridge.columns();
             int columns = bridge.columnCount();
-            float columnWidth = width / columns;
             for (int column = 0; column < columns; column++) {
                 int base = column * RustFpsBridge.RAY_STRIDE;
                 float distance = rays[base + RustFpsBridge.RAY_DISTANCE];
@@ -301,7 +315,9 @@ public final class RustFpsScene extends PixelScene {
                 float red = (0.18f + shade * 0.10f) * shade * sideShade * mortar;
                 float green = (0.17f + shade * 0.09f) * shade * sideShade * mortar;
                 float blue = (0.15f + shade * 0.08f) * shade * sideShade * mortar;
-                float left = column * columnWidth;
+                float left = rays[base + RustFpsBridge.RAY_SCREEN_LEFT] * width;
+                float right = rays[base + RustFpsBridge.RAY_SCREEN_RIGHT] * width;
+                float columnWidth = Math.max(1.0f, right - left);
                 float bottom = horizon - wallHeight * 0.5f;
 
                 shapes.setColor(red, green, blue, 1.0f);
@@ -343,6 +359,10 @@ public final class RustFpsScene extends PixelScene {
             float enemyWidth = enemyHeight * 0.40f;
             float centerX = width * (0.5f
                     + (float)Math.tan(angle) / (float)Math.tan(FIELD_OF_VIEW * 0.5f) * 0.5f);
+            float normalizedX = centerX / width * 2.0f - 1.0f;
+            float distortion = state[RustFpsBridge.LENS_DISTORTION];
+            normalizedX *= 1.0f + distortion * (normalizedX * normalizedX - 1.0f);
+            centerX = (normalizedX + 1.0f) * width * 0.5f;
             float bottom = height * 0.51f - enemyHeight * 0.5f;
 
             shapes.setColor(0.035f, 0.033f, 0.030f, 1.0f);
@@ -405,15 +425,66 @@ public final class RustFpsScene extends PixelScene {
         }
 
         private void drawVignette(float width, float height) {
-            shapes.setColor(0.0f, 0.0f, 0.0f, 0.11f);
-            shapes.rect(0.0f, 0.0f, width, height * 0.035f);
-            shapes.rect(0.0f, height * 0.965f, width, height * 0.035f);
-            shapes.rect(0.0f, 0.0f, width * 0.022f, height);
-            shapes.rect(width * 0.978f, 0.0f, width * 0.022f, height);
+            float strength = bridge.state()[RustFpsBridge.VIGNETTE];
+            for (int layer = 0; layer < 7; layer++) {
+                float falloff = (7.0f - layer) / 7.0f;
+                float alpha = strength * falloff * 0.12f;
+                float horizontal = width * (0.008f + layer * 0.007f);
+                float vertical = height * (0.010f + layer * 0.008f);
+                shapes.setColor(0.0f, 0.0f, 0.0f, alpha);
+                shapes.rect(0.0f, 0.0f, horizontal, height);
+                shapes.rect(width - horizontal, 0.0f, horizontal, height);
+                shapes.rect(0.0f, 0.0f, width, vertical);
+                shapes.rect(0.0f, height - vertical, width, vertical);
+            }
+        }
+
+        private void drawBodycamArtifacts(float width, float height) {
+            float[] state = bridge.state();
+            float grain = state[RustFpsBridge.SENSOR_GRAIN];
+            float chromatic = state[RustFpsBridge.CHROMATIC_ABERRATION];
+            float scanlines = state[RustFpsBridge.SCANLINE_STRENGTH];
+
+            // Fine scanlines stay intentionally subtle so the image remains sharp.
+            shapes.setColor(0.72f, 0.74f, 0.75f, scanlines * 0.24f);
+            int lineCount = Math.max(20, (int)(height / 28.0f));
+            for (int line = 0; line < lineCount; line++) {
+                float y = line * height / lineCount;
+                shapes.rect(0.0f, y, width, 1.0f);
+            }
+
+            // Red/blue edge separation imitates a small wide-angle sensor fringe.
+            float fringeWidth = Math.max(1.0f, width * 0.006f);
+            shapes.setColor(0.18f, 0.39f, 0.56f, chromatic * 0.75f);
+            shapes.rect(0.0f, height * 0.08f, fringeWidth, height * 0.84f);
+            shapes.setColor(0.58f, 0.24f, 0.18f, chromatic * 0.75f);
+            shapes.rect(width - fringeWidth, height * 0.08f, fringeWidth, height * 0.84f);
+
+            // Deterministic low-amplitude sensor grain, refreshed per frame.
+            int seed = 0x6D2B79F5 ^ (++grainFrame * 0x9E3779B9);
+            for (int dot = 0; dot < 112; dot++) {
+                seed ^= seed << 13;
+                seed ^= seed >>> 17;
+                seed ^= seed << 5;
+                float x = (seed & 0x7fffffff) % Math.max(1, (int)width);
+                seed ^= seed << 13;
+                seed ^= seed >>> 17;
+                seed ^= seed << 5;
+                float y = (seed & 0x7fffffff) % Math.max(1, (int)height);
+                float alpha = grain * (0.18f + ((seed >>> 8) & 0xff) / 255.0f * 0.42f);
+                if ((seed & 1) == 0) {
+                    shapes.setColor(0.92f, 0.88f, 0.78f, alpha);
+                } else {
+                    shapes.setColor(0.12f, 0.14f, 0.17f, alpha);
+                }
+                shapes.rect(x, y, 1.5f, 1.5f);
+            }
         }
 
         private void drawHud(float width, float height) {
             float[] state = bridge.state();
+            hudCamera.setToOrtho(false, width, height);
+            batch.setProjectionMatrix(hudCamera.combined);
             batch.begin();
             font.setColor(new Color(0.83f, 0.82f, 0.76f, 1.0f));
             font.draw(batch, "HP  " + (int)state[RustFpsBridge.PLAYER_HP], 18.0f, height - 26.0f);

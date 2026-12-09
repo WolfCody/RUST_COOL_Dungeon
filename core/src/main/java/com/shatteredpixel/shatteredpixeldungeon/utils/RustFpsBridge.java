@@ -9,7 +9,7 @@ package com.shatteredpixel.shatteredpixeldungeon.utils;
  */
 public final class RustFpsBridge implements AutoCloseable {
 
-    public static final int STATE_FLOATS = 20;
+    public static final int STATE_FLOATS = 29;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
@@ -30,11 +30,22 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int RELOADING = 17;
     public static final int WEAPON_EMPTY = 18;
     public static final int BOB_PHASE = 19;
+    public static final int CAMERA_ROLL = 20;
+    public static final int CAMERA_OFFSET_X = 21;
+    public static final int CAMERA_OFFSET_Y = 22;
+    public static final int CAMERA_YAW_SWAY = 23;
+    public static final int LENS_DISTORTION = 24;
+    public static final int VIGNETTE = 25;
+    public static final int SENSOR_GRAIN = 26;
+    public static final int CHROMATIC_ABERRATION = 27;
+    public static final int SCANLINE_STRENGTH = 28;
 
-    public static final int RAY_STRIDE = 3;
+    public static final int RAY_STRIDE = 5;
     public static final int RAY_DISTANCE = 0;
     public static final int RAY_TEXTURE_U = 1;
     public static final int RAY_SIDE = 2;
+    public static final int RAY_SCREEN_LEFT = 3;
+    public static final int RAY_SCREEN_RIGHT = 4;
     public static final int VIEWMODEL_FLOATS_PER_TRIANGLE = 9;
 
     private final float[] state = new float[STATE_FLOATS];
