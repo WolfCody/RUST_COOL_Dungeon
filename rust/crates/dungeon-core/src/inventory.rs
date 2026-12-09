@@ -393,6 +393,42 @@ impl Bag {
         }
     }
 
+    /// Split an arbitrary positive quantity from an item, matching Item.split.
+    ///
+    /// The adapter supplies the new runtime identity, just as Java reflection
+    /// creates a distinct Item instance. All item metadata is copied unchanged.
+    pub fn split_stack(
+        &mut self,
+        id: ItemInstanceId,
+        amount: i32,
+        new_instance_id: ItemInstanceId,
+    ) -> Option<ItemStack> {
+        if amount <= 0 || self.contains_instance(new_instance_id) {
+            return None;
+        }
+
+        if let Some(index) = self.items.iter().position(|item| item.instance_id == id) {
+            if amount >= self.items[index].quantity {
+                return None;
+            }
+
+            self.items[index].quantity -= amount;
+            let mut split = self.items[index].clone();
+            split.instance_id = new_instance_id;
+            split.quantity = amount;
+            return Some(split);
+        }
+
+        for item in &mut self.items {
+            if let Some(nested) = item.bag.as_mut() {
+                if let Some(split) = nested.split_stack(id, amount, new_instance_id) {
+                    return Some(split);
+                }
+            }
+        }
+        None
+    }
+
     /// Remove one unit. A stack with quantity > 1 is split; a single item is
     /// detached from its direct or nested bag.
     pub fn take_one(&mut self, id: ItemInstanceId) -> Option<ItemStack> {
@@ -601,6 +637,46 @@ mod tests {
         );
         assert_eq!(bag.items()[0].quantity, 7);
         assert_eq!(bag.len(), 1);
+    }
+
+    #[test]
+    fn split_stack_preserves_item_metadata_and_supports_nested_bags() {
+        let mut bag = Bag::new(100, 2);
+        let mut original = item(1, 10, 9, true);
+        original.unique = true;
+        original.kept_through_lost_inventory = true;
+        bag.collect(bag_item(10, 50, 2), InventoryContext::default())
+            .unwrap();
+        bag.items[0]
+            .bag
+            .as_mut()
+            .unwrap()
+            .collect(original, InventoryContext::default())
+            .unwrap();
+
+        let split = bag.split_stack(1, 4, 2).unwrap();
+        assert_eq!(split.instance_id, 2);
+        assert_eq!(split.quantity, 4);
+        assert_eq!(split.type_id, 10);
+        assert_eq!(split.similarity_key, 10);
+        assert!(split.stackable);
+        assert!(split.unique);
+        assert!(split.kept_through_lost_inventory);
+        assert_eq!(bag.items[0].bag.as_ref().unwrap().items()[0].quantity, 5);
+    }
+
+    #[test]
+    fn split_stack_rejects_invalid_amounts_and_duplicate_instance_ids() {
+        let mut bag = Bag::new(100, 1);
+        bag.collect(item(1, 10, 5, true), InventoryContext::default())
+            .unwrap();
+
+        assert!(bag.split_stack(1, 0, 2).is_none());
+        assert!(bag.split_stack(1, -1, 2).is_none());
+        assert!(bag.split_stack(1, 5, 2).is_none());
+        assert!(bag.split_stack(1, 2, 1).is_none());
+        assert!(bag.split_stack(1, 2, 2).is_some());
+        assert_eq!(bag.items()[0].quantity, 3);
     }
 
     #[test]
