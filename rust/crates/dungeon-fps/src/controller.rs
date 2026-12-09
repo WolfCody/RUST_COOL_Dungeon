@@ -246,8 +246,8 @@ impl PlayerController {
             return Err(ControllerError::NonFiniteInput);
         }
 
-        self.yaw_radians = (self.yaw_radians + input.look_delta_x * self.config.look_sensitivity)
-            .rem_euclid(TAU);
+        self.yaw_radians =
+            (self.yaw_radians + input.look_delta_x * self.config.look_sensitivity).rem_euclid(TAU);
         let vertical_look = if self.config.invert_y {
             input.look_delta_y
         } else {

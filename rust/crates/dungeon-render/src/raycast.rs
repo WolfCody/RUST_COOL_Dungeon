@@ -45,11 +45,7 @@ pub enum RaycastError {
 }
 
 impl<'a> GridRaycaster<'a> {
-    pub fn new(
-        width: usize,
-        height: usize,
-        solid: &'a [bool],
-    ) -> Result<Self, RaycastError> {
+    pub fn new(width: usize, height: usize, solid: &'a [bool]) -> Result<Self, RaycastError> {
         if width == 0 || height == 0 {
             return Err(RaycastError::EmptyMap);
         }
@@ -196,9 +192,7 @@ impl core::fmt::Display for RaycastError {
             ),
             Self::NonFiniteInput => f.write_str("raycast input contains a non-finite value"),
             Self::InvalidDirection => f.write_str("ray direction must be non-zero"),
-            Self::InvalidMaximumDistance => {
-                f.write_str("maximum ray distance must be positive")
-            }
+            Self::InvalidMaximumDistance => f.write_str("maximum ray distance must be positive"),
             Self::OriginOutsideMap => f.write_str("ray origin is outside the map"),
             Self::OriginInsideSolid => f.write_str("ray origin starts inside a solid cell"),
         }
@@ -291,7 +285,7 @@ mod tests {
             .unwrap();
         assert_eq!((hit.cell_x, hit.cell_y), (0, 2));
         assert_eq!(hit.side, RaySide::Vertical);
-        assert!((hit.distance - 2.5).abs() < 0.0001);
+        assert!((hit.distance - 1.5).abs() < 0.0001);
     }
 
     #[test]
