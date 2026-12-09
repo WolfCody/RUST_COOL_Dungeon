@@ -19,7 +19,7 @@ fn throw_state(env: &mut JNIEnv<'_>, message: impl AsRef<str>) {
 /// Returns the stable triangle count for the embedded AK mesh.
 #[allow(unsafe_code)]
 #[no_mangle]
-pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_android_RustFpsBridge_nativeViewmodelTriangleCount(
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_fps_RustFpsBridge_nativeViewmodelTriangleCount(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
 ) -> jint {
@@ -43,7 +43,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_android_Rus
 /// followed by 3 flat-shaded material color components.
 #[allow(unsafe_code)]
 #[no_mangle]
-pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_android_RustFpsBridge_nativeRenderViewmodel(
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_fps_RustFpsBridge_nativeRenderViewmodel(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
     width: jfloat,
