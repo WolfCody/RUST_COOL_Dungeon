@@ -102,12 +102,10 @@ impl Grid {
     pub fn neighbors(self, index: usize, connectivity: Connectivity) -> Option<Vec<usize>> {
         let neighbors = self.neighbors8(index)?;
         let valid = match connectivity {
-            Connectivity::FourWay => {
-                [neighbors[1], neighbors[3], neighbors[4], neighbors[6]]
-                    .into_iter()
-                    .flatten()
-                    .collect()
-            }
+            Connectivity::FourWay => [neighbors[1], neighbors[3], neighbors[4], neighbors[6]]
+                .into_iter()
+                .flatten()
+                .collect(),
             Connectivity::EightWay => neighbors.into_iter().flatten().collect(),
         };
         Some(valid)
