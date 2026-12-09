@@ -219,11 +219,6 @@ impl AndroidFpsSession {
         self.interpolation_alpha = advance.interpolation_alpha;
         self.dropped_seconds = advance.dropped_seconds as f32;
         self.last_step_count = advance.fixed_steps as f32;
-        let movement = controls.move_forward.hypot(controls.move_right).clamp(0.0, 1.0);
-        self.viewmodel_bob_phase = (self.viewmodel_bob_phase
-            + self.clock.step_seconds() as f32 * advance.fixed_steps as f32 * movement * 8.2)
-            .rem_euclid(TAU);
-
         let accumulated_look_x = self.pending_look_x + controls.look_x;
         let accumulated_look_y = self.pending_look_y + controls.look_y;
         if advance.fixed_steps == 0 {
