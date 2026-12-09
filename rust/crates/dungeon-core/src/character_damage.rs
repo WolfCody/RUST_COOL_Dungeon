@@ -80,7 +80,6 @@ impl CharacterVitals {
     }
 }
 
-
 /// Calculate the damage share applied to the original character and every
 /// valid LifeLink target.
 ///
@@ -447,5 +446,4 @@ mod tests {
         assert_eq!(life_link_damage_share(10, 0, false, false), 10);
         assert_eq!(life_link_damage_share(-1, 2, false, false), -1);
     }
-
 }
