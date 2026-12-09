@@ -46,6 +46,3 @@
 -keep class com.shatteredpixel.shatteredpixeldungeon.actors.blobs.ToxicGas {
     native <methods>;
 }
--keep class com.shatteredpixel.shatteredpixeldungeon.actors.blobs.ParalyticGas {
-    native <methods>;
-}

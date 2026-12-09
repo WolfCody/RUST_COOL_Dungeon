@@ -34,17 +34,17 @@ import com.shatteredpixel.shatteredpixeldungeon.utils.RustLibrary;
 
 public class ToxicGas extends Blob implements Hero.Doom {
 
-    static {
-        RustLibrary.ensureLoaded();
-    }
+	static {
+		RustLibrary.ensureLoaded();
+	}
 
-    private static native long nativeDamageAtCell(int volume, boolean immune, int scalingDepth);
+	private static native int nativeDamageAtDepth(int scalingDepth);
 
 	@Override
 	protected void evolve() {
 		super.evolve();
 
-		int scalingDepth = Dungeon.scalingDepth();
+		int damage = nativeDamageAtDepth(Dungeon.scalingDepth());
 
 		Char ch;
 		int cell;
