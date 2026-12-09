@@ -53,7 +53,7 @@ impl fmt::Display for GridError {
             Self::DimensionOverflow => write!(f, "grid dimensions exceed addressable memory"),
             Self::OutOfBounds(pos) => {
                 write!(f, "grid coordinate out of bounds: ({}, {})", pos.x, pos.y)
-            },
+            }
             Self::WrongCellCount { expected, actual } => {
                 write!(f, "expected {expected} cells, received {actual}")
             }
