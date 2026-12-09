@@ -30,14 +30,21 @@ import com.shatteredpixel.shatteredpixeldungeon.effects.BlobEmitter;
 import com.shatteredpixel.shatteredpixeldungeon.effects.Speck;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.utils.GLog;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RustLibrary;
 
 public class ToxicGas extends Blob implements Hero.Doom {
+
+    static {
+        RustLibrary.ensureLoaded();
+    }
+
+    private static native long nativeDamageAtCell(int volume, boolean immune, int scalingDepth);
 
 	@Override
 	protected void evolve() {
 		super.evolve();
 
-		int damage = 1 + Dungeon.scalingDepth()/5;
+		int scalingDepth = Dungeon.scalingDepth();
 
 		Char ch;
 		int cell;
@@ -46,9 +53,12 @@ public class ToxicGas extends Blob implements Hero.Doom {
 			for (int j = area.top; j < area.bottom; j++){
 				cell = i + j*Dungeon.level.width();
 				if (cur[cell] > 0 && (ch = Actor.findChar( cell )) != null) {
-					if (!ch.isImmune(this.getClass())) {
-
-						ch.damage(damage, this);
+					long damage = nativeDamageAtCell(
+							cur[cell],
+							ch.isImmune(this.getClass()),
+							scalingDepth);
+					if ((damage >>> 32) != 0L) {
+						ch.damage((int)damage, this);
 					}
 				}
 			}
