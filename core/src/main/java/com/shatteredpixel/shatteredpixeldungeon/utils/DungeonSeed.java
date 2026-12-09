@@ -23,12 +23,19 @@ package com.shatteredpixel.shatteredpixeldungeon.utils;
 
 import com.watabou.utils.Random;
 
-import java.util.Locale;
-
 //This class defines the parameters for seeds in ShatteredPD and contains a few convenience methods
 public class DungeonSeed {
 
 	public static long TOTAL_SEEDS = 5429503678976L; //larges possible seed has a value of 26^9
+
+	static {
+		System.loadLibrary("dungeon_android");
+	}
+
+	private static native long nativeConvertFromCode(String code);
+	private static native String nativeConvertToCode(long seed);
+	private static native long nativeConvertFromText(String inputText);
+	private static native String nativeFormatText(String inputText);
 
 	//Seed codes take the form @@@-@@@-@@@ where @ is any letter from A to Z (only uppercase)
 	//This is effectively a base-26 number system, therefore 26^9 unique seeds are possible.
@@ -50,101 +57,24 @@ public class DungeonSeed {
 
 	//Takes a seed code (@@@@@@@@@) and converts it to the equivalent long value
 	public static long convertFromCode( String code ){
-		//if code is formatted properly, force uppercase
-		if (code.length() == 11 && code.charAt(3) == '-' && code.charAt(7) == '-'){
-			code = code.toUpperCase(Locale.ROOT);
-		}
-
-		//ignore whitespace characters and dashes
-		code = code.replaceAll("[-\\s]", "");
-
-		if (code.length() != 9) {
-			throw new IllegalArgumentException("codes must be 9 A-Z characters.");
-		}
-
-		long result = 0;
-		for (int i = 8; i >= 0; i--) {
-			char c = code.charAt(i);
-			if (c > 'Z' || c < 'A')
-				throw new IllegalArgumentException("codes must be 9 A-Z characters.");
-
-			result += (c - 65) * Math.pow(26, (8 - i));
-		}
-		return result;
+		return nativeConvertFromCode(code);
 	}
 
 	//Takes a long value and converts it to the equivalent seed code
 	public static String convertToCode( long seed ){
-		if (seed < 0 || seed >= TOTAL_SEEDS) {
-			throw new IllegalArgumentException("seeds must be within the range [0, TOTAL_SEEDS)");
-		}
-
-		//this almost gives us the right answer, but its 0-p instead of A-Z
-		String interrim = Long.toString(seed, 26);
-		StringBuilder result = new StringBuilder();
-
-		//so we convert
-		for (int i = 0; i < 9; i++) {
-
-			if (i < interrim.length()){
-				char c = interrim.charAt(i);
-				if (c <= '9') c += 17; //convert 0-9 to A-J
-				else          c -= 22; //convert a-p to K-Z
-
-				result.append(c);
-
-			} else {
-				result.insert(0, 'A'); //pad with A (zeroes) until we reach length of 9
-
-			}
-		}
-
-		//insert dashes for readability
-		result.insert(3, '-');
-		result.insert(7, '-');
-
-		return result.toString();
+		return nativeConvertToCode(seed);
 	}
 
 	//Creates a seed from arbitrary user text input
 	public static long convertFromText( String inputText ){
-		if (inputText.isEmpty()) return -1;
-
-		//First see if input is a seed code, use that format if it is
-		try {
-			return convertFromCode(inputText);
-		} catch (IllegalArgumentException e){
-
-		}
-
-		//Then see if input is a number (ignoring spaces), if so parse as a long seed (with overflow)
-		try {
-			return Long.parseLong(inputText.replaceAll("\\s", "")) % TOTAL_SEEDS;
-		} catch (NumberFormatException e){
-
-		}
-
-		//Finally, if the user has entered unformatted text, convert it to a long seed equivalent
-		// This is basically the same as string.hashcode except with long, and overflow
-		// this lets the user input 'fun' seeds, like names or places
-		long total = 0;
-		for (char c : inputText.toCharArray()){
-			total = 31 * total + c;
-		}
-		if (total < 0) total += Long.MAX_VALUE;
-		total %= TOTAL_SEEDS;
-		return total;
+		return nativeConvertFromText(inputText);
 	}
+
 
 
 	public static String formatText( String inputText ){
-		try {
-			//if the seed matches a code, then just convert it to using the code system
-			return convertToCode(convertFromCode(inputText));
-		} catch (IllegalArgumentException e){
-			//otherwise just return the input text
-			return inputText;
-		}
+		return nativeFormatText(inputText);
 	}
+
 
 }
