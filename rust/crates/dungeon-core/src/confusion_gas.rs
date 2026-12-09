@@ -6,8 +6,6 @@
 //! active cells and applying the Vertigo buff. This module only decides
 //! whether an active gas cell requests that effect and for how long.
 
-use crate::blob_effects::gas_affects_character;
-
 /// Legacy Vertigo extension requested by one active ConfusionGas cell.
 pub const CONFUSION_GAS_VERTIGO_DURATION: f32 = 2.0;
 
@@ -15,7 +13,8 @@ pub const CONFUSION_GAS_VERTIGO_DURATION: f32 = 2.0;
 ///
 /// Empty cells and characters immune to this gas do not receive an effect.
 pub fn confusion_gas_duration_at_cell(volume: i32, immune: bool) -> Option<f32> {
-    gas_affects_character(volume, immune).then_some(CONFUSION_GAS_VERTIGO_DURATION)
+    crate::blob_effects::gas_affects_character(volume, immune)
+        .then_some(CONFUSION_GAS_VERTIGO_DURATION)
 }
 
 #[cfg(test)]
