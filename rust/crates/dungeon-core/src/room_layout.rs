@@ -4,12 +4,12 @@
 // Pixel Dungeon Copyright (C) 2012-2015 Oleg Dolya.
 // Shattered Pixel Dungeon portions Copyright (C) 2014-2026 Evan Debenham.
 
- //! Platform-independent room geometry and connection graph.
- //!
- //! Logical room coordinates are integer grid coordinates. Bounds preserve the
- //! legacy Room contract: right and bottom are inclusive, while the shared
- //! Rect operations use coordinate differences. Rendering, painting and
- //! Bundle I/O stay in the application adapter.
+//! Platform-independent room geometry and connection graph.
+//!
+//! Logical room coordinates are integer grid coordinates. Bounds preserve the
+//! legacy Room contract: right and bottom are inclusive, while the shared
+//! Rect operations use coordinate differences. Rendering, painting and
+//! Bundle I/O stay in the application adapter.
 
 use crate::geometry::PointI;
 
@@ -84,19 +84,32 @@ impl RoomBounds {
 
     pub const fn intersection(self, other: Self) -> Self {
         Self::new(
-            if self.left > other.left { self.left } else { other.left },
-            if self.top > other.top { self.top } else { other.top },
-            if self.right < other.right { self.right } else { other.right },
-            if self.bottom < other.bottom { self.bottom } else { other.bottom },
+            if self.left > other.left {
+                self.left
+            } else {
+                other.left
+            },
+            if self.top > other.top {
+                self.top
+            } else {
+                other.top
+            },
+            if self.right < other.right {
+                self.right
+            } else {
+                other.right
+            },
+            if self.bottom < other.bottom {
+                self.bottom
+            } else {
+                other.bottom
+            },
         )
     }
 
     /// Room.inside excludes the one-tile perimeter.
     pub const fn inside(self, point: PointI) -> bool {
-        point.x > self.left
-            && point.y > self.top
-            && point.x < self.right
-            && point.y < self.bottom
+        point.x > self.left && point.y > self.top && point.x < self.right && point.y < self.bottom
     }
 
     /// Room.canConnect(Point) accepts exactly one edge, never a corner.
@@ -150,7 +163,10 @@ impl DoorType {
     }
 
     pub const fn is_path_traversable(self) -> bool {
-        matches!(self, Self::Empty | Self::Tunnel | Self::Regular | Self::Unlocked)
+        matches!(
+            self,
+            Self::Empty | Self::Tunnel | Self::Regular | Self::Unlocked
+        )
     }
 }
 
@@ -354,8 +370,7 @@ impl RoomGraph {
 
     /// Add a reciprocal neighbour relationship using Room.addNeigbour rules.
     pub fn add_neighbour(&mut self, room_id: RoomId, other_id: RoomId) -> bool {
-        let (Some(index), Some(other_index)) =
-            (self.index_of(room_id), self.index_of(other_id))
+        let (Some(index), Some(other_index)) = (self.index_of(room_id), self.index_of(other_id))
         else {
             return false;
         };
@@ -395,26 +410,22 @@ impl RoomGraph {
             if intersection.rect_width() == 0 && intersection.left == room.bounds.left {
                 (
                     RoomDirection::Left,
-                    intersection.rect_height() > 1
-                        && intersection.top < intersection.bottom,
+                    intersection.rect_height() > 1 && intersection.top < intersection.bottom,
                 )
             } else if intersection.rect_height() == 0 && intersection.top == room.bounds.top {
                 (
                     RoomDirection::Top,
-                    intersection.rect_width() > 1
-                        && intersection.left < intersection.right,
+                    intersection.rect_width() > 1 && intersection.left < intersection.right,
                 )
             } else if intersection.rect_width() == 0 && intersection.right == room.bounds.right {
                 (
                     RoomDirection::Right,
-                    intersection.rect_height() > 1
-                        && intersection.top < intersection.bottom,
+                    intersection.rect_height() > 1 && intersection.top < intersection.bottom,
                 )
             } else if intersection.rect_height() == 0 && intersection.bottom == room.bounds.bottom {
                 (
                     RoomDirection::Bottom,
-                    intersection.rect_width() > 1
-                        && intersection.left < intersection.right,
+                    intersection.rect_width() > 1 && intersection.left < intersection.right,
                 )
             } else {
                 return false;
@@ -447,8 +458,7 @@ impl RoomGraph {
             return false;
         }
 
-        let (Some(index), Some(other_index)) =
-            (self.index_of(room_id), self.index_of(other_id))
+        let (Some(index), Some(other_index)) = (self.index_of(room_id), self.index_of(other_id))
         else {
             return false;
         };
@@ -465,8 +475,7 @@ impl RoomGraph {
 
     /// Assign the same logical door to both sides of a reciprocal connection.
     pub fn set_door(&mut self, room_id: RoomId, other_id: RoomId, door: Door) -> bool {
-        let (Some(index), Some(other_index)) =
-            (self.index_of(room_id), self.index_of(other_id))
+        let (Some(index), Some(other_index)) = (self.index_of(room_id), self.index_of(other_id))
         else {
             return false;
         };
@@ -526,7 +535,9 @@ impl RoomGraph {
         }
         for other_id in connected {
             if let Some(other) = self.room_mut(other_id) {
-                other.connections.retain(|connection| connection.room_id != room_id);
+                other
+                    .connections
+                    .retain(|connection| connection.room_id != room_id);
             }
         }
 
@@ -550,10 +561,7 @@ mod tests {
         assert_eq!(bounds.width(), 7);
         assert_eq!(bounds.height(), 7);
         assert_eq!(bounds.legacy_bundle_values(), [2, 3, 8, 9]);
-        assert_eq!(
-            RoomBounds::from_legacy_bundle(2, 3, 8, 9),
-            bounds
-        );
+        assert_eq!(RoomBounds::from_legacy_bundle(2, 3, 8, 9), bounds);
     }
 
     #[test]
@@ -609,20 +617,14 @@ mod tests {
         graph.add_room(room(0, RoomBounds::new(0, 0, 10, 20)));
         for index in 0..5 {
             let top = index * 4;
-            graph.add_room(room(
-                index + 1,
-                RoomBounds::new(10, top, 14, top + 3),
-            ));
+            graph.add_room(room(index + 1, RoomBounds::new(10, top, 14, top + 3)));
         }
 
         for id in 1..=4 {
             assert!(graph.connect(0, id));
         }
         assert!(!graph.connect(0, 5));
-        assert_eq!(
-            graph.current_connections(0, RoomDirection::Right),
-            4
-        );
+        assert_eq!(graph.current_connections(0, RoomDirection::Right), 4);
         assert!(!graph.can_connect_direction(0, RoomDirection::Right));
     }
 
@@ -678,10 +680,7 @@ mod tests {
         door.lock_type_changes(false);
         door.set_type(DoorType::Wall);
         assert_eq!(door.door_type, DoorType::Wall);
-        assert_eq!(
-            door.legacy_bundle_values(),
-            (4, 2, "WALL", false)
-        );
+        assert_eq!(door.legacy_bundle_values(), (4, 2, "WALL", false));
     }
 
     #[test]
@@ -690,10 +689,7 @@ mod tests {
         graph.add_room(room(1, RoomBounds::new(0, 0, 4, 12)));
         for index in 0..4 {
             let top = index * 3;
-            graph.add_room(room(
-                index + 2,
-                RoomBounds::new(4, top, 8, top + 2),
-            ));
+            graph.add_room(room(index + 2, RoomBounds::new(4, top, 8, top + 2)));
             assert!(graph.connect(1, index + 2));
         }
 
