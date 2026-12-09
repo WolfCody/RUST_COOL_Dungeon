@@ -4,11 +4,12 @@
 
 RUST COOL Dungeon is a fan-made fork derived from Shattered Pixel Dungeon. The application still uses the existing Gradle Java runtime. Shared gameplay remains primarily in core, framework utilities remain in SPD-classes, and Android/desktop are the maintained launchers. The unused iOS launcher has been retired from this fork.
 
-The Rust workspace currently contains three platform-independent crates. The following modules are pure Rust kernels; the Java application remains authoritative until runtime adapters switch callers.
+The Rust workspace now has a fourth crate, `dungeon-fps`, for the new real-time first-person game runtime. The legacy `dungeon-core`, `dungeon-pathfinding`, and `dungeon-render` modules are still primarily platform-independent kernels; the Java application remains authoritative until runtime adapters switch callers. The new FPS crate is not yet connected to the application.
 
 - **dungeon-core:** safe BArray-style boolean operations; deterministic math; PointI/PointF/RectI geometry; checked grid primitives; Java-compatible RNG and nested random streams; recursive ShadowCaster; Level-level visibility composition; Ballistica projectile tracing and collision rules; actor turn scheduler; timed/counter/shield buff state; character HP/HT/deathMarked state; hit resolution; armor/weapon combat arithmetic; incoming damage processing; firearm state; Mob.chooseEnemy target selection; shared Blob field evolution and compact snapshots; fire/freezing cell precedence and gas-effect gates; room geometry, graph connections, free-space and angle placement; character movement, interaction, Ally Warp and Vertigo decisions; RegularLevel room-count and mob-limit policies, mob/respawn/destination cell eligibility, item-count and scheduled-loot floor rules; recursive inventory/bag storage, stack merging and equipment iteration.
 - **dungeon-pathfinding:** legacy-ordered eight-neighbour distance maps, shortest-path reconstruction, first-step lookup, finite distance limits, occupied-start handling, and retreat/step-back behavior.
-- **dungeon-render:** oblique 2.5D projection, inverse ground-plane mapping, and stable draw ordering. This is rendering mathematics only, not a finished renderer.
+- **dungeon-render:** existing oblique 2.5D projection, inverse ground-plane mapping and stable draw ordering. This remains math only, not the first-person renderer.
+- **dungeon-fps:** bounded fixed-step clock, continuous horizontal controller with wall collision/slide, yaw/pitch mouse-look, first-person aim-ray generation, automatic-fire cadence, reload timers and recoil recovery. This is an initial simulation foundation; collision raycasting, damage/hit volumes, enemies and the app adapter are not implemented yet.
 
 The Rust modules build and run on the host and are covered by unit tests. They are **not yet the authoritative game runtime**. No Java gameplay implementation has been removed. A parallel Rust implementation is not considered a migrated subsystem until real production callers use it and Java/Rust parity is demonstrated.
 
@@ -27,7 +28,7 @@ The latest successful full Rust migration workflow ran on 2026-12-09 for the mai
 
 The workflow ran **222 Rust tests**: 204 in dungeon-core, 12 in dungeon-pathfinding, and 6 in dungeon-render. All passed.
 
-The current recursive source inventory contains 1,322 Java files and 35 Rust files: 27 in the migration workspace under `rust/` and 8 in the separate `standalone/` workspace. The SLOC migration scanner intentionally counts `rust/` but excludes `standalone/`, which is a separate clean-room package rather than a port of the inherited runtime. File counts are descriptive only; they are **not** a migration percentage.
+The last verified pre-FPS recursive source inventory contained 1,322 Java files and 35 Rust files: 27 in the migration workspace under `rust/` and 8 in the separate `standalone/` workspace. The `dungeon-fps` crate adds five Rust source files on this branch; rerun the CI SLOC inventory before publishing a new percentage. The old 3.42% value above is the last verified baseline, not a measurement of this branch. The SLOC migration scanner intentionally counts `rust/` but excludes `standalone/`, which is a separate clean-room package rather than a port of the inherited runtime. File counts are descriptive only; they are **not** a migration percentage.
 
 Reproduce the SLOC report from the repository root:
 
@@ -89,6 +90,12 @@ There must be one canonical implementation for each subsystem. The actor schedul
 | 6 | Dungeon generation and persistence | Port level generation and versioned save models; round-trip existing saves without data loss |
 | 7 | Rendering and platform boundary | Connect Rust-owned world snapshots to rendering; verify pseudo-3D and classic 2D on Android and desktop |
 | 8 | Legacy retirement and 100% gate | 100% Rust production SLOC; all in-scope callers switched; parity tests, save compatibility, platform builds and smoke tests pass |
+
+## Current FPS migration slice
+
+The new target is not a turn-based game with a faster scheduler. The first real-time Rust slice is `rust/crates/dungeon-fps/`: fixed-step timing, continuous movement, mouse-look, aim-ray generation and real-time automatic-fire/reload/recoil state. It has unit tests in each module. CI verification is required before merge. The next FPS slices are world-space collision/raycasting, hit volumes and damage events, continuously updated enemy behavior, a first-person renderer and the platform input/runtime adapter.
+
+Do not port `Actor.act()`, `Actor.spend()` or the `Hero` tile-action loop as-is into the FPS runtime. Those are legacy turn-based mechanics. Migrate reusable content, room generation, items and persistence through separate neutral specifications and adapters. Keep the Java compatibility runtime until each production caller is switched and verified.
 
 ## Next migration slice
 

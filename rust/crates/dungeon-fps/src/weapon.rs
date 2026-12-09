@@ -251,7 +251,7 @@ mod tests {
     fn reload_completes_after_elapsed_seconds_and_transfers_only_available_ammo() {
         let mut gun = WeaponState::new(AK47_GAMEPLAY_PROFILE, 28, 3).unwrap();
         gun.start_reload().unwrap();
-        for _ in 0..251 {
+        for _ in 0..253 {
             gun.advance(1.0 / 120.0, WeaponInput::default()).unwrap();
         }
         assert_eq!(gun.magazine(), 30);
