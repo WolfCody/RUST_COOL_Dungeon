@@ -40,7 +40,14 @@ public class Poison extends Buff implements Hero.Doom, Buff.DOTbuff {
 		RustLibrary.ensureLoaded();
 	}
 
-	private static native int nativeTickDamage(float remaining);
+	private static final int POISON_TICK_HAS_DAMAGE = 1;
+	private static final int POISON_TICK_SPEND = 1 << 1;
+	private static final int POISON_TICK_DETACH = 1 << 2;
+
+	private final int[] rustTickState = new int[3];
+
+	private static native boolean nativeAdvanceTick(
+			float remaining, float tick, boolean targetAlive, int[] output);
 	private static native int nativeTotalIncomingDamage(float remaining);
 	
 	protected float left;
@@ -115,25 +122,25 @@ public class Poison extends Buff implements Hero.Doom, Buff.DOTbuff {
 
 	@Override
 	public boolean act() {
-		if (target.isAlive()) {
-
-			// effectively reduces dmg by 1 for every 3 duration
-			// 1, 1, 2, 2, 2, 3, 3, 3, 4
-			// 1, 1, 1, 2, 2, 2, 3, 3, 3
-			target.damage( nativeTickDamage(left), this );
-			spend( TICK );
-			
-			if ((left -= TICK) <= 0) {
-				detach();
-			}
-			target.needsIncomingDOTUpdate = true;
-			
-		} else {
-			
-			detach();
-			
+		if (!nativeAdvanceTick(left, TICK, target.isAlive(), rustTickState)) {
+			throw new IllegalStateException("Rust Poison tick transition failed");
 		}
-		
+
+		int flags = rustTickState[2];
+		if ((flags & POISON_TICK_HAS_DAMAGE) != 0) {
+			target.damage(rustTickState[1], this);
+		}
+		if ((flags & POISON_TICK_SPEND) != 0) {
+			spend(TICK);
+		}
+		left = Float.intBitsToFloat(rustTickState[0]);
+		if ((flags & POISON_TICK_DETACH) != 0) {
+			detach();
+		}
+		if ((flags & POISON_TICK_SPEND) != 0) {
+			target.needsIncomingDOTUpdate = true;
+		}
+
 		return true;
 	}
 

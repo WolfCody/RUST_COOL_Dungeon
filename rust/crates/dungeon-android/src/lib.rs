@@ -196,15 +196,38 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_Dunge
     dungeon_seed::convert_from_text(&input)
 }
 
-/// Calculate one Poison tick's damage with Java-compatible float casts.
+/// Advance one Poison tick and return [remainingBits, damage, actionFlags].
+///
+/// Flag bit 0 means damage is present, bit 1 requests Actor.spend, and bit 2
+/// requests Buff.detach. Java remains responsible for invoking those effects.
 #[allow(unsafe_code)]
 #[no_mangle]
-pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_buffs_Poison_nativeTickDamage(
-    _env: JNIEnv<'_>,
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_buffs_Poison_nativeAdvanceTick(
+    mut env: JNIEnv<'_>,
     _class: JClass<'_>,
     remaining: jfloat,
-) -> jint {
-    poison::tick_damage(remaining)
+    tick: jfloat,
+    target_alive: jboolean,
+    output: JIntArray<'_>,
+) -> jboolean {
+    if env.get_array_length(&output).unwrap_or(-1) != 3 {
+        throw_illegal_argument(&mut env, "Poison tick output must contain exactly 3 integers");
+        return 0;
+    }
+
+    let outcome = poison::advance_tick(remaining, tick, target_alive != 0);
+    let flags = (outcome.damage.is_some() as jint)
+        | ((outcome.should_spend as jint) << 1)
+        | ((outcome.should_detach as jint) << 2);
+    let result = [
+        outcome.remaining.to_bits() as jint,
+        outcome.damage.unwrap_or(0),
+        flags,
+    ];
+    if env.set_int_array_region(&output, 0, &result).is_err() {
+        return 0;
+    }
+    1
 }
 
 /// Calculate Poison's complete incoming-damage estimate in constant time.
