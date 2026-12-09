@@ -1769,6 +1769,8 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_Char
             post_champion_reductions: &reductions,
         },
     )
+}
+
 #[cfg(test)]
 mod hero_damage_roll_jni_tests {
     use super::{hero_damage_roll_from_snapshot, HeroDamageRollSnapshot};
