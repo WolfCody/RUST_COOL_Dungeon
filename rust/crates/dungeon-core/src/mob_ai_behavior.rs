@@ -159,7 +159,7 @@ fn decide_sleeping(
         && input
             .sleeping_detection_chance
             .zip(input.detection_roll)
-            .map_or(false, |(chance, roll)| roll < chance);
+            .is_some_and(|(chance, roll)| roll < chance);
 
     if input.negative_debuff_present || detected {
         let awake_state = if input.enemy_in_field_of_view {
@@ -195,7 +195,7 @@ fn decide_wandering(
         && (input.just_alerted
             || input
                 .detection_roll
-                .map_or(false, |roll| roll < input.detection_chance));
+                .is_some_and(|roll| roll < input.detection_chance));
 
     if noticed {
         decision.enemy_seen = true;
@@ -353,7 +353,7 @@ fn decide_fleeing(
         || (!input.enemy_in_field_of_view
             && input
                 .flee_roll
-                .map_or(false, |roll| roll.saturating_add(1) >= 6));
+                .is_some_and(|roll| roll.saturating_add(1) >= 6));
 
     if should_escape {
         decision.state = input.state_after_escape_hook.unwrap_or(MobAiState::Fleeing);
