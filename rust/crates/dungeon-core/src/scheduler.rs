@@ -222,7 +222,10 @@ impl TurnScheduler {
     }
 
     pub fn spend_to_whole(&mut self, id: ActorId) -> Result<(), SchedulerError> {
-        let actor = self.actors.get_mut(&id).ok_or(SchedulerError::UnknownActor)?;
+        let actor = self
+            .actors
+            .get_mut(&id)
+            .ok_or(SchedulerError::UnknownActor)?;
         actor.time = actor.time.ceil();
         Ok(())
     }
@@ -236,7 +239,10 @@ impl TurnScheduler {
         if !minimum.is_finite() {
             return Err(SchedulerError::NonFiniteTime);
         }
-        let actor = self.actors.get_mut(&id).ok_or(SchedulerError::UnknownActor)?;
+        let actor = self
+            .actors
+            .get_mut(&id)
+            .ok_or(SchedulerError::UnknownActor)?;
         if actor.time < minimum {
             let fractional = (minimum % 1.0).abs();
             actor.time = if fractional < 0.001 {
@@ -249,13 +255,19 @@ impl TurnScheduler {
     }
 
     pub fn time_to_now(&mut self, id: ActorId) -> Result<(), SchedulerError> {
-        let actor = self.actors.get_mut(&id).ok_or(SchedulerError::UnknownActor)?;
+        let actor = self
+            .actors
+            .get_mut(&id)
+            .ok_or(SchedulerError::UnknownActor)?;
         actor.time = self.now;
         Ok(())
     }
 
     pub fn deactivate(&mut self, id: ActorId) -> Result<(), SchedulerError> {
-        let actor = self.actors.get_mut(&id).ok_or(SchedulerError::UnknownActor)?;
+        let actor = self
+            .actors
+            .get_mut(&id)
+            .ok_or(SchedulerError::UnknownActor)?;
         actor.time = f32::MAX;
         Ok(())
     }
