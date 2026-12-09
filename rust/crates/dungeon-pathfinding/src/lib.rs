@@ -268,6 +268,15 @@ where
     Ok(stop_at.is_none())
 }
 
+/// Optional limits and early-stop condition for a single-target distance map.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct DistanceMapOptions {
+    /// Maximum search distance; negative values leave only the destination seeded.
+    pub limit: Option<i32>,
+    /// Stop once this actor/start cell is dequeued.
+    pub stop_at: Option<PointI>,
+}
+
 /// Build a legacy-compatible distance map directly into caller-owned buffers.
 ///
 /// Distances use Java's `Integer.MAX_VALUE` sentinel. The destination is
@@ -285,15 +294,17 @@ pub fn build_distance_map_into<P: PathMaskValue>(
     destination: PointI,
     distances: &mut [i32],
     queue: &mut [i32],
-    limit: Option<i32>,
-    stop_at: Option<PointI>,
+    options: DistanceMapOptions,
 ) -> Result<bool, PathError> {
     let shape = GridShape::new(width, height)?;
     validate_passability(shape, passable)?;
     validate_work_buffers(shape, distances, queue)?;
 
     let destination_index = shape.index_of(destination)?;
-    let stop_index = stop_at.map(|point| shape.index_of(point)).transpose()?;
+    let stop_index = options
+        .stop_at
+        .map(|point| shape.index_of(point))
+        .transpose()?;
     if stop_index == Some(destination_index) {
         // Legacy PathFinder returns false without resetting its existing map.
         return Ok(false);
@@ -305,7 +316,7 @@ pub fn build_distance_map_into<P: PathMaskValue>(
         distances,
         queue,
         core::iter::once(destination_index),
-        limit,
+        options.limit,
         stop_index,
     )
 }
@@ -707,8 +718,7 @@ mod tests {
             PointI::new(1, 1),
             &mut distances,
             &mut queue,
-            None,
-            None,
+            DistanceMapOptions::default(),
         )
         .unwrap());
 
@@ -729,8 +739,10 @@ mod tests {
             PointI::new(2, 0),
             &mut distances,
             &mut queue,
-            Some(1),
-            None,
+            DistanceMapOptions {
+                limit: Some(1),
+                stop_at: None,
+            },
         )
         .unwrap();
         assert_eq!(distances, [i32::MAX, 1, 0, 1, i32::MAX]);
@@ -742,8 +754,10 @@ mod tests {
             PointI::new(2, 0),
             &mut distances,
             &mut queue,
-            Some(-1),
-            None,
+            DistanceMapOptions {
+                limit: Some(-1),
+                stop_at: None,
+            },
         )
         .unwrap();
         assert_eq!(distances, [i32::MAX, i32::MAX, 0, i32::MAX, i32::MAX]);
@@ -762,8 +776,10 @@ mod tests {
             PointI::new(0, 0),
             &mut distances,
             &mut queue,
-            None,
-            Some(PointI::new(2, 0)),
+            DistanceMapOptions {
+                limit: None,
+                stop_at: Some(PointI::new(2, 0)),
+            },
         )
         .unwrap();
 
@@ -831,8 +847,7 @@ mod tests {
                 PointI::new(0, 0),
                 &mut distances,
                 &mut short_queue,
-                None,
-                None,
+                DistanceMapOptions::default(),
             ),
             Err(PathError::QueueBufferLengthMismatch {
                 expected: 4,
@@ -855,8 +870,7 @@ mod tests {
             PointI::new(0, 0),
             &mut distances,
             &mut queue,
-            None,
-            None,
+            DistanceMapOptions::default(),
         )
         .unwrap();
         assert_eq!(distances[1], i32::MAX);
