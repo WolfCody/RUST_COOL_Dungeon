@@ -11,6 +11,7 @@ import, or mechanically translate the inherited application.
   connected L-shaped corridors, fixed outer walls and designated entrance
   and exit cells. The generator rejects invalid settings and reports when it
   cannot place the requested number of rooms.
+- **Actors and combat:** stable actor IDs, logical-grid positions, faction checks, health and armor state, deterministic damage reports, capped healing, and defeated-actor rules.
 - **Turn loop:** deterministic player movement, explicit turn accounting,
   exit detection and diagonal corner blocking. Generated floors can be consumed
   directly into a playable `GameState`.
