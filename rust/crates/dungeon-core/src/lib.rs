@@ -17,6 +17,7 @@ pub mod hit_resolution;
 pub mod inventory;
 pub mod math;
 pub mod movement;
+pub mod mob_ai;
 pub mod regular_builder;
 pub mod rng;
 pub mod room_layout;
