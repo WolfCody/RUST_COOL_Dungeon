@@ -435,9 +435,14 @@ mod tests {
     };
 
     fn runtime(enemy_position: Vec2) -> FpsRuntime {
-        let player =
-            PlayerController::new(Vec2::new(10.0, 10.0), 0.0, ControllerConfig::default()).unwrap();
-        let player_health = FpsTargetState::new(1, CharacterVitals::new(100, 100));
+        let player = PlayerController::new(
+            Vec2::new(10.0, 10.0),
+            0.0,
+            ControllerConfig::default(),
+        )
+        .unwrap();
+        let player_health =
+            FpsTargetState::new(1, CharacterVitals::new(100, 100));
         let weapon = WeaponState::new(AK47_GAMEPLAY_PROFILE, 3, 30).unwrap();
         let brain = EnemyBrain::new(7, enemy_position, EnemyConfig::default()).unwrap();
         let health = FpsTargetState::new(7, CharacterVitals::new(40, 40));
