@@ -711,9 +711,7 @@ mod tests {
     #[test]
     fn bag_iteration_and_get_bags_include_nested_containers() {
         let mut inventory = Inventory::new(100);
-        inventory
-            .collect(bag_item(10, 50, 5))
-            .unwrap();
+        inventory.collect(bag_item(10, 50, 5)).unwrap();
         let outer = inventory
             .backpack_mut()
             .items
