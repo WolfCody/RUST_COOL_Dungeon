@@ -11,7 +11,8 @@ pub mod buff_priority {
     pub const ACTOR: i16 = crate::scheduler::priority::BUFF;
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// Errors from deterministic buff-clock updates.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BuffTimeError {
     NonFiniteTime,
 }
@@ -34,26 +35,48 @@ pub struct BuffClock {
 }
 
 impl Default for BuffClock {
-    fn default() -> Self { Self { time: 0.0 } }
+    fn default() -> Self {
+        Self { time: 0.0 }
+    }
 }
 
 impl BuffClock {
-    pub const fn time(self) -> f32 { self.time }
-    pub fn cooldown(self, now: f32) -> f32 { self.time - now }
-    pub fn deactivate(&mut self) { self.time = f32::MAX; }
+    pub const fn time(self) -> f32 {
+        self.time
+    }
+
+    pub fn cooldown(self, now: f32) -> f32 {
+        self.time - now
+    }
+
+    pub fn deactivate(&mut self) {
+        self.time = f32::MAX;
+    }
+
     pub fn spend_constant(&mut self, amount: f32) -> Result<(), BuffTimeError> {
         if !amount.is_finite() || !(self.time + amount).is_finite() {
             return Err(BuffTimeError::NonFiniteTime);
         }
         let time = self.time + amount;
-        self.time = if (time % 1.0).abs() < 0.001 { time.round() } else { time };
+        self.time = if (time % 1.0).abs() < 0.001 {
+            time.round()
+        } else {
+            time
+        };
         Ok(())
     }
 }
 
+/// Gameplay alignment of a buff.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum BuffKind { Positive, Negative, #[default] Neutral }
+pub enum BuffKind {
+    Positive,
+    Negative,
+    #[default]
+    Neutral,
+}
 
+/// Shared state held by every buff.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BuffState {
     clock: BuffClock,
@@ -65,8 +88,11 @@ pub struct BuffState {
 }
 
 impl Default for BuffState {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
+
 impl BuffState {
     pub fn new() -> Self {
         Self {
@@ -78,37 +104,104 @@ impl BuffState {
             detached: false,
         }
     }
-    pub const fn kind(self) -> BuffKind { self.kind }
-    pub fn set_kind(&mut self, kind: BuffKind) { self.kind = kind; }
-    pub const fn announced(self) -> bool { self.announced }
-    pub fn set_announced(&mut self, value: bool) { self.announced = value; }
-    pub const fn mnemonic_extended(self) -> bool { self.mnemonic_extended }
-    pub fn set_mnemonic_extended(&mut self, value: bool) { self.mnemonic_extended = value; }
-    pub const fn revive_persists(self) -> bool { self.revive_persists }
-    pub fn set_revive_persists(&mut self, value: bool) { self.revive_persists = value; }
-    pub const fn is_detached(self) -> bool { self.detached }
-    pub const fn clock(self) -> BuffClock { self.clock }
-    pub fn clock_mut(&mut self) -> &mut BuffClock { &mut self.clock }
-    pub fn visual_cooldown(self, now: f32) -> f32 { self.clock.cooldown(now) + 1.0 }
-    pub fn deactivate(&mut self) { self.clock.deactivate(); }
-    pub fn detach(&mut self) { self.detached = true; }
-    pub const fn default_actor_priority() -> i16 { buff_priority::ACTOR }
+
+    pub const fn kind(self) -> BuffKind {
+        self.kind
+    }
+
+    pub fn set_kind(&mut self, kind: BuffKind) {
+        self.kind = kind;
+    }
+
+    pub const fn announced(self) -> bool {
+        self.announced
+    }
+
+    pub fn set_announced(&mut self, value: bool) {
+        self.announced = value;
+    }
+
+    pub const fn mnemonic_extended(self) -> bool {
+        self.mnemonic_extended
+    }
+
+    pub fn set_mnemonic_extended(&mut self, value: bool) {
+        self.mnemonic_extended = value;
+    }
+
+    pub const fn revive_persists(self) -> bool {
+        self.revive_persists
+    }
+
+    pub fn set_revive_persists(&mut self, value: bool) {
+        self.revive_persists = value;
+    }
+
+    pub const fn is_detached(self) -> bool {
+        self.detached
+    }
+
+    pub const fn clock(self) -> BuffClock {
+        self.clock
+    }
+
+    pub fn clock_mut(&mut self) -> &mut BuffClock {
+        &mut self.clock
+    }
+
+    /// Buffs act after the hero and therefore display cooldown plus one.
+    pub fn visual_cooldown(self, now: f32) -> f32 {
+        self.clock.cooldown(now) + 1.0
+    }
+
+    /// Base Java Buff.act deactivates itself until another effect schedules it.
+    pub fn deactivate(&mut self) {
+        self.clock.deactivate();
+    }
+
+    pub fn detach(&mut self) {
+        self.detached = true;
+    }
+
+    pub const fn default_actor_priority() -> i16 {
+        buff_priority::ACTOR
+    }
 }
 
+/// A short-lived flavour buff detaches when its scheduled action runs.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct TimedBuff { pub state: BuffState }
+pub struct TimedBuff {
+    pub state: BuffState,
+}
+
 impl TimedBuff {
-    pub fn act(&mut self) { self.state.detach(); }
+    pub fn act(&mut self) {
+        self.state.detach();
+    }
 }
 
+/// Counter-only buff state.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct CounterBuff { pub state: BuffState, count: f32 }
-impl CounterBuff {
-    pub const fn count(self) -> f32 { self.count }
-    pub fn count_up(&mut self, amount: f32) { self.count += amount; }
-    pub fn count_down(&mut self, amount: f32) { self.count -= amount; }
+pub struct CounterBuff {
+    pub state: BuffState,
+    count: f32,
 }
 
+impl CounterBuff {
+    pub const fn count(self) -> f32 {
+        self.count
+    }
+
+    pub fn count_up(&mut self, amount: f32) {
+        self.count += amount;
+    }
+
+    pub fn count_down(&mut self, amount: f32) {
+        self.count -= amount;
+    }
+}
+
+/// Reusable shield state from the Java ShieldBuff base class.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ShieldBuff {
     pub state: BuffState,
@@ -117,6 +210,7 @@ pub struct ShieldBuff {
     detaches_at_zero: bool,
     shield_update_needed: bool,
 }
+
 impl ShieldBuff {
     pub fn new(shielding: i32, use_priority: i32, detaches_at_zero: bool) -> Self {
         Self {
@@ -127,10 +221,22 @@ impl ShieldBuff {
             shield_update_needed: true,
         }
     }
-    pub const fn shielding(self) -> i32 { self.shielding }
-    pub const fn use_priority(self) -> i32 { self.use_priority }
-    pub const fn shield_update_needed(self) -> bool { self.shield_update_needed }
-    pub fn clear_shield_update_flag(&mut self) { self.shield_update_needed = false; }
+
+    pub const fn shielding(self) -> i32 {
+        self.shielding
+    }
+
+    pub const fn use_priority(self) -> i32 {
+        self.use_priority
+    }
+
+    pub const fn shield_update_needed(self) -> bool {
+        self.shield_update_needed
+    }
+
+    pub fn clear_shield_update_flag(&mut self) {
+        self.shield_update_needed = false;
+    }
 
     /// Java setShield only raises a shield; it never lowers an existing one.
     pub fn set_shield(&mut self, value: i32) {
@@ -139,17 +245,23 @@ impl ShieldBuff {
             self.shield_update_needed = true;
         }
     }
+
     pub fn increment_shield(&mut self, amount: i32) {
         self.shielding = self.shielding.wrapping_add(amount);
         self.shield_update_needed = true;
     }
+
     pub fn decrement_shield(&mut self, amount: i32) {
         self.shielding = self.shielding.wrapping_sub(amount);
         self.shield_update_needed = true;
     }
+
+    /// Delay shield decay without changing the shield amount.
     pub fn delay(&mut self, amount: f32) -> Result<(), BuffTimeError> {
         self.state.clock_mut().spend_constant(amount)
     }
+
+    /// Absorb damage and return the portion that passes through the shield.
     pub fn absorb_damage(&mut self, mut damage: i32) -> i32 {
         if self.shielding >= damage {
             self.shielding = self.shielding.wrapping_sub(damage);
@@ -158,6 +270,7 @@ impl ShieldBuff {
             damage = damage.wrapping_sub(self.shielding);
             self.shielding = 0;
         }
+
         if self.shielding <= 0 && self.detaches_at_zero {
             self.state.detach();
         }
@@ -166,6 +279,7 @@ impl ShieldBuff {
     }
 }
 
+/// Result of applying shield buffs to incoming damage.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ShieldDamageResult {
     pub remaining_damage: i32,
@@ -180,24 +294,35 @@ pub fn process_shields(
     is_hunger_damage: bool,
 ) -> ShieldDamageResult {
     if is_hunger_damage || damage <= 0 {
-        return ShieldDamageResult { remaining_damage: damage, depleted_shields: Vec::new() };
+        return ShieldDamageResult {
+            remaining_damage: damage,
+            depleted_shields: Vec::new(),
+        };
     }
 
     let mut order: Vec<usize> = (0..shields.len()).collect();
-    order.sort_by(|&left, &right| {
-        shields[right].use_priority.cmp(&shields[left].use_priority)
-    });
+    order.sort_by(|&left, &right| shields[right].use_priority.cmp(&shields[left].use_priority));
 
     let mut remaining = damage;
     let mut depleted = Vec::new();
     for index in order {
-        if remaining == 0 { break; }
-        if shields[index].shielding <= 0 { continue; }
+        if remaining == 0 {
+            break;
+        }
+        if shields[index].shielding <= 0 {
+            continue;
+        }
         let before = shields[index].shielding;
         remaining = shields[index].absorb_damage(remaining);
-        if before > 0 && shields[index].shielding <= 0 { depleted.push(index); }
+        if before > 0 && shields[index].shielding <= 0 {
+            depleted.push(index);
+        }
     }
-    ShieldDamageResult { remaining_damage: remaining, depleted_shields: depleted }
+
+    ShieldDamageResult {
+        remaining_damage: remaining,
+        depleted_shields: depleted,
+    }
 }
 
 #[cfg(test)]
@@ -211,7 +336,7 @@ mod tests {
         assert!(!buff.announced());
         assert!(!buff.mnemonic_extended());
         assert!(!buff.revive_persists());
-        assert_eq!(BuffState::default_actor_priority(), priority::BUFF);
+        assert_eq!(BuffState::default_actor_priority(), buff_priority::ACTOR);
         buff.clock_mut().spend_constant(4.0).unwrap();
         assert_eq!(buff.visual_cooldown(1.0), 4.0);
     }
