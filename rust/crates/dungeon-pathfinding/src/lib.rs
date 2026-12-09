@@ -1037,6 +1037,7 @@ mod tests {
     }
     #[test]
     fn get_step_into_preserves_legacy_early_stop_buffers() {
+    fn get_step_into_preserves_legacy_early_stopped_buffers() {
         let passable = [true; 5];
         let mut distances = [77; 5];
         let mut queue = [-1; 5];
