@@ -6,6 +6,9 @@ license.workspace = true
 rust-version.workspace = true
 description = "Deterministic real-time first-person movement, input and weapon simulation primitives"
 
+[dependencies]
+dungeon-core = { path = "../dungeon-core" }
+
 [lib]
 path = "src/lib.rs"
 
