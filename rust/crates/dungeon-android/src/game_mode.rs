@@ -1,8 +1,8 @@
 //! Rust-owned game-mode selection state exposed to Android menu adapters.
-use std::sync::atomic::{AtomicU8, Ordering};
-use jni::objects::{JClass};
+use jni::objects::JClass;
 use jni::sys::{jboolean, jint};
 use jni::JNIEnv;
+use std::sync::atomic::{AtomicU8, Ordering};
 
 pub const MODE_DUNGEON: u8 = 0;
 pub const MODE_FPS: u8 = 1;
@@ -22,7 +22,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustG
     _class: JClass<'_>,
     mode: jint,
 ) -> jboolean {
-    if !(0..=1).contains(&mode) {
+    if mode != i32::from(MODE_DUNGEON) && mode != i32::from(MODE_FPS) {
         throw_argument(&mut env, "Unknown Rust game mode");
         return 0;
     }
