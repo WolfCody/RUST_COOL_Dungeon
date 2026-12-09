@@ -86,11 +86,7 @@ pub fn is_one_of(values: &[i32], out: &mut [bool], needles: &[i32]) -> Result<()
 }
 
 /// Marks entries not contained in needles.
-pub fn is_not_one_of(
-    values: &[i32],
-    out: &mut [bool],
-    needles: &[i32],
-) -> Result<(), ArrayError> {
+pub fn is_not_one_of(values: &[i32], out: &mut [bool], needles: &[i32]) -> Result<(), ArrayError> {
     compare(values, out, |value| !needles.contains(&value))
 }
 
@@ -164,7 +160,10 @@ mod tests {
     #[test]
     fn mismatched_lengths_are_reported() {
         let mut out = [false; 1];
-        assert_eq!(and(&[true, false], &[true, false], &mut out), Err(ArrayError::LengthMismatch));
+        assert_eq!(
+            and(&[true, false], &[true, false], &mut out),
+            Err(ArrayError::LengthMismatch)
+        );
     }
 
     #[test]
