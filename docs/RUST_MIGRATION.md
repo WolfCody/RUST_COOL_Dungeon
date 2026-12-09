@@ -9,7 +9,7 @@ RUST COOL Dungeon is an **Android-only**, fast, hardcore, real-time first-person
 - Android is the only supported application target. The desktop Gradle module and desktop build guide have been removed. Host Rust checks remain development checks, not another supported game platform.
 - Every migration report must come from `tools/rust_migration_metrics.py` on the exact commit being reported. File counts are not a migration percentage.
 
-- **dungeon-core:** safe BArray-style boolean operations; deterministic math; PointI/PointF/RectI geometry; checked grid primitives; Java-compatible RNG and nested random streams; recursive ShadowCaster; Level-level visibility composition; Ballistica projectile tracing and collision rules; actor turn scheduler; timed/counter/shield buff state; character HP/HT/deathMarked state; hit resolution; armor/weapon combat arithmetic; incoming damage processing; firearm state; Mob.chooseEnemy target selection and platform-independent Mob state decisions; shared Blob field evolution and compact snapshots; fire/freezing cell precedence and gas-effect gates; room geometry, graph connections, free-space and angle placement; character movement, interaction, Ally Warp and Vertigo decisions; RegularLevel room-count and mob-limit policies, mob/respawn/destination cell eligibility, item-count and scheduled-loot floor rules; recursive inventory/bag storage, stack merging and equipment iteration.
+- **dungeon-core:** safe BArray-style boolean operations; deterministic math; PointI/PointF/RectI geometry; checked grid primitives; Java-compatible RNG and nested random streams; recursive ShadowCaster; Level-level visibility composition; Ballistica projectile tracing and collision rules; actor turn scheduler; timed/counter/shield buff state; character HP/HT/deathMarked state; hit resolution; armor/weapon combat arithmetic; incoming damage processing; firearm state; Mob.chooseEnemy target selection and platform-independent Mob state decisions; shared Blob field evolution and compact snapshots; fire/freezing cell precedence and gas-effect gates; room geometry, graph connections, free-space and angle placement; character movement, interaction, Ally Warp and Vertigo decisions; RegularLevel room-count and mob-limit policies, mob/respawn/destination cell eligibility, item-count and scheduled-loot floor rules; recursive inventory/bag storage, stack merging and equipment iteration; DungeonSeed nine-letter base-26 parsing/formatting, Java-compatible signed-long text hashing, numeric input conversion and vowel-free random seed generation.
 - **dungeon-pathfinding:** legacy-ordered eight-neighbour distance maps, shortest-path reconstruction, first-step lookup, finite distance limits, occupied-start handling, retreat/step-back behavior, and the Mob cached-path/approach policy.
 - **dungeon-render:** oblique projection/inverse mapping for debug/minimap use plus CPU-side DDA grid raycasting for first-person wall queries. GPU scene rendering, floor/ceiling, depth buffer, occlusion and Android surface integration are still missing.
 - **dungeon-fps:** bounded fixed-step clock, continuous horizontal controller with wall collision/slide, yaw/pitch look input, first-person aim-ray generation, automatic-fire cadence, reload timers, recoil recovery and 3D hitscan against finite cylindrical enemy hitboxes. The resolver selects the nearest target, rejects targets at/behind a supplied wall-occlusion distance and breaks equal-distance ties deterministically. Production shot-event wiring, damage application, continuous enemy runtime and the Android app adapter remain outstanding. `dungeon-render` DDA supplies the wall-distance query; it does not apply gameplay damage.
@@ -18,19 +18,19 @@ The inherited Android app still launches the Java/LibGDX application. The Rust c
 
 ## Verified production-SLOC baseline
 
-The latest successful Rust workflow is [run #48401433964](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48401433964), on `main0` commit `c54ee457a99211f4b7d8c731690b6629f9605c56`. Formatting, all workspace tests, Clippy with warnings denied, and the production source-line inventory passed.
+The latest successful Rust workflow is [run #48402898521](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48402898521), on merge commit `b42c68a8995290560dc04af2e0c5fcbe5eeb05c0`. Formatting, all workspace tests, Clippy with warnings denied, and the production source-line inventory passed after the Rust DungeonSeed port.
 
 | Measure | Verified value |
 |---|---:|
-| Rust production SLOC | 7,980 |
+| Rust production SLOC | 8,268 |
 | Non-Rust production SLOC | 165,437 |
-| Total eligible production SLOC | 173,417 |
-| Rust share | **4.60%** |
+| Total eligible production SLOC | 173,705 |
+| Rust share | **4.76%** |
 | Interim milestone | **75.00%** |
 | Long-term target | **100.00%** |
-| Gap to interim milestone | **70.40 percentage points** |
+| Gap to interim milestone | **70.24 percentage points** |
 
-The workflow ran **317 Rust tests**: 255 in dungeon-core, 25 in dungeon-fps (including 8 hitscan tests), 23 in dungeon-pathfinding, and 14 in dungeon-render (including the DDA raycaster tests). All passed. The same workflow also completed `cargo fmt`, Clippy with `-D warnings`, and the SLOC inventory successfully.
+The workflow ran **344 Rust tests**: 266 in dungeon-core (including the 9 DungeonSeed tests), 41 in dungeon-fps, 23 in dungeon-pathfinding, and 14 in dungeon-render (including DDA raycaster coverage). All passed. The same workflow also completed `cargo fmt`, Clippy with `-D warnings`, and the SLOC inventory successfully.
 
 The inventory is the measured baseline for the validated FPS foundation, not evidence that the Rust runtime has replaced Java. The SLOC migration scanner intentionally counts `rust/` but excludes `standalone/`, which is a separate clean-room package rather than a port of the inherited runtime. File counts are descriptive only; they are **not** a migration percentage.
 
