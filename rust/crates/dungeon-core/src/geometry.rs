@@ -65,6 +65,8 @@ pub struct PointF {
 }
 
 impl PointF {
+    // Preserve the exact legacy Java constant; std::f32::consts::PI differs slightly.
+    #[allow(clippy::approx_constant)]
     pub const PI: f32 = 3.141_592_6;
     pub const PI2: f32 = Self::PI * 2.0;
     pub const G2R: f32 = Self::PI / 180.0;
