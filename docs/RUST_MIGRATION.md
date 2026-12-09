@@ -6,7 +6,7 @@ RUST COOL Dungeon is a fan-made fork derived from Shattered Pixel Dungeon. The a
 
 The Rust workspace currently contains three platform-independent crates. The following modules are pure Rust kernels; the Java application remains authoritative until runtime adapters switch callers.
 
-- **dungeon-core:** safe BArray-style boolean operations; deterministic math; PointI/PointF/RectI geometry; checked grid primitives; Java-compatible RNG and nested random streams; recursive ShadowCaster; Level-level visibility composition; Ballistica projectile tracing and collision rules; actor turn scheduler; timed/counter/shield buff state; character HP/HT/deathMarked state; hit resolution; armor/weapon combat arithmetic; incoming damage processing; firearm state; shared Blob field evolution and compact snapshots; fire/freezing cell precedence and gas-effect gates; room geometry, graph connections, free-space and angle placement; character movement, interaction, Ally Warp and Vertigo decisions.
+- **dungeon-core:** safe BArray-style boolean operations; deterministic math; PointI/PointF/RectI geometry; checked grid primitives; Java-compatible RNG and nested random streams; recursive ShadowCaster; Level-level visibility composition; Ballistica projectile tracing and collision rules; actor turn scheduler; timed/counter/shield buff state; character HP/HT/deathMarked state; hit resolution; armor/weapon combat arithmetic; incoming damage processing; firearm state; shared Blob field evolution and compact snapshots; fire/freezing cell precedence and gas-effect gates; room geometry, graph connections, free-space and angle placement; character movement, interaction, Ally Warp and Vertigo decisions; recursive inventory/bag storage, stack merging and equipment iteration.
 - **dungeon-pathfinding:** legacy-ordered eight-neighbour distance maps, shortest-path reconstruction, first-step lookup, finite distance limits, occupied-start handling, and retreat/step-back behavior.
 - **dungeon-render:** oblique 2.5D projection, inverse ground-plane mapping, and stable draw ordering. This is rendering mathematics only, not a finished renderer.
 
@@ -14,20 +14,20 @@ The Rust modules build and run on the host and are covered by unit tests. They a
 
 ## Verified production-SLOC baseline
 
-The latest successful full Rust workflow ran on 2026-12-09 for main0 commit 4252da62abd222588174e9059ab6d9b50864a96e ([run #48383218668](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48383218668)). It completed formatting, all workspace tests, Clippy with warnings denied, and the production source-line inventory.
+The latest successful full Rust migration workflow ran on 2026-12-09 for main0 commit f0e92369aca084a20c9012fed810a8a6c86d0179 ([run #48385001663](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48385001663)). It completed formatting, all workspace tests, Clippy with warnings denied, and the production source-line inventory.
 
 | Measure | Verified value |
 |---|---:|
-| Rust production SLOC | 4,431 |
+| Rust production SLOC | 5,156 |
 | Non-Rust production SLOC | 165,776 |
-| Total eligible production SLOC | 170,207 |
-| Rust share | **2.60%** |
+| Total eligible production SLOC | 170,932 |
+| Rust share | **3.02%** |
 | Target | **100.00%** |
-| Remaining gap | **97.40 percentage points** |
+| Remaining gap | **96.98 percentage points** |
 
-The workflow ran **166 Rust tests**: 148 in dungeon-core, 12 in dungeon-pathfinding, and 6 in dungeon-render. All passed.
+The workflow ran **183 Rust tests**: 165 in dungeon-core, 12 in dungeon-pathfinding, and 6 in dungeon-render. All passed.
 
-The recursive source inventory at this snapshot contains 1,322 Java files and 23 Rust files. File counts are descriptive only; they are **not** a migration percentage.
+The recursive source inventory contains 1,322 Java files and 30 Rust files: 24 in the migration workspace under `rust/` and 6 in the separate `standalone/` workspace. The SLOC migration scanner intentionally counts `rust/` but excludes `standalone/`, which is a separate clean-room package rather than a port of the inherited runtime. File counts are descriptive only; they are **not** a migration percentage.
 
 Reproduce the SLOC report from the repository root:
 
@@ -54,6 +54,7 @@ The scanner counts non-empty, non-comment-only production lines in the maintaine
 | Firearms | Typed firearm profile, magazine/reload/recoil state and tile-based shot resolution | Add game content/entities, balancing, UI, persistence and gameplay integration |
 | Blob fields | Shared Blob volume, active-area tracking, Java-order diffusion, solid-cell blocking, border exclusion, double-buffer evolution and compact start/length/value snapshot model | Port concrete gas/fire/blob subclasses, terrain effects, cell-flag updates, Actor scheduling and Bundle adapter; add Java golden-map fixtures |
 | Elemental Blob effects | Fire/freezing precedence, fire decay and spread decisions, gas immunity gates and ToxicGas depth-scaling result | Connect actual Blob cell callbacks to character/buff/terrain adapters and persistence; verify full effects against Java golden fixtures |
+| Inventory and bags | Recursive bag containers, item stacking/similarity, equipment slots and iteration order, lost-inventory rules, bag cycle prevention and item lookup | Integrate actual Item/Bag/Belongings callers, activation/quickslots, content IDs and Bundle/save compatibility; add Java golden fixtures |
 | Room layout | Inclusive room bounds, interior/edge checks, reciprocal neighbour graph, connection limits, entrance/exit rules, door ordering/type changes and legacy Bundle values | Integrate with real level-generation callers and save/load adapters; add full generator golden fixtures |
 | Character movement | Chebyshev adjacency, Ally Warp range/priority, interaction eligibility, Vertigo rerolls and previous-position semantics | Connect Char/Level callers, occupancy updates, movement animation, doors, teleport effects and turn spending through one runtime boundary |
 | Pseudo-3D | Projection/inverse mapping and stable draw-order math in dungeon-render | Actual renderer, elevation snapshots, wall occlusion, lighting, pointer mapping and performance tests |
@@ -87,15 +88,15 @@ There must be one canonical implementation for each subsystem. The actor schedul
 
 ## Next migration slice
 
-The next priority is **runtime integration**, not another isolated utility crate. Pure Rust kernels now exist for hit resolution, damage, health state, visibility, pathfinding, blob fields, room layout and character movement; the application still uses Java. The next milestone should create a narrow, versioned boundary for one complete subsystem and switch actual production callers.
+The next priority is **runtime integration**, not another isolated utility crate. Pure Rust kernels now exist for hit resolution, damage, health state, visibility, pathfinding, shared blob fields, elemental blob decisions, room layout/placement, inventory/bags and character movement; the application still uses Java. The next milestone should create a narrow, versioned boundary for one complete subsystem and switch actual production callers.
 
 Recommended sequence:
 
 1. Define a versioned runtime adapter for one complete subsystem, with stable character IDs, tile positions, health state and action events.
-2. Add Java/Rust golden fixtures for movement legality, blob diffusion, room connections, line of sight, hit resolution and damage outcomes.
+2. Add Java/Rust golden fixtures for movement legality, blob diffusion, fire/freezing interactions, gas damage, inventory stacking/iteration, room placement/connections, line of sight, hit resolution and damage outcomes.
 3. Connect complete operations across one coarse-grained boundary. Avoid a JNI crossing for every small calculation.
 4. Switch one production caller path at a time, retaining the Java implementation as a rollback adapter until parity and Android/desktop smoke tests pass.
-5. Then move inventory/equipment and dungeon generation/save state, which are larger sources of maintained production logic and will move the SLOC ratio meaningfully toward 100%.
+5. Then connect the new inventory/bag model to real Item/Belongings callers, then move remaining item behavior and dungeon generation/save state; these are still major sources of maintained production logic needed to reach 100%.
 
 The existing character_damage module deliberately leaves class/buff lookup, random AntiMagic/ArcaneArmor rolls, LifeLink target traversal, bleed conversion, proc callbacks, death hooks, UI and Bundle persistence in the application adapter. Those interfaces must be mapped before deleting any Java code.
 
