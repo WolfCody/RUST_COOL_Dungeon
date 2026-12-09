@@ -4,7 +4,7 @@
 
 ## Goals
 
-- Move at least 75% of maintained production logic to Rust, measured by production source lines of code (SLOC).
+- Move 100% of maintained production source lines to Rust, measured by production source lines of code (SLOC).
 - Preserve recognizable grid-based roguelike gameplay, save data, content, and supported platform behavior during the transition.
 - Keep the game playable after every migration milestone; avoid an all-at-once rewrite.
 - Introduce pseudo-3D as an optional visual presentation layer while retaining the existing tile/grid simulation as the source of truth.
@@ -12,20 +12,22 @@
 
 ## Verified repository status — 2026-12-09
 
+For the canonical, continuously updated SLOC baseline, module inventory, and runtime-integration status, see [RUST_MIGRATION.md](RUST_MIGRATION.md). Rerun the repository metric script for a newer snapshot.
+
 The fork is a Gradle-based Shattered Pixel Dungeon derivative. Android and desktop still launch the legacy Java game. The unused iOS launcher has been retired from this fork. Rust is not yet the authoritative application runtime, and no Java gameplay subsystem has been removed.
 
 ### Production-SLOC measurement
 
-The latest successful full Rust workflow for the cleanup source tree (merged as master commit `3eb4b059631b1d4221b97f4ccbe8460cc6ceedf5`) reported:
+The latest successful Rust workflow ran on `main0` commit `4252da62abd222588174e9059ab6d9b50864a96e` ([run #48383218668](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48383218668)) and reported:
 
 | Metric | SLOC |
 |---|---:|
-| Rust production source | 1,534 |
-| Non-Rust production source | 166,103 |
-| Total eligible source | 167,637 |
-| Rust share | **0.92%** |
-| Target | **75.00%** |
-| Remaining gap | **74.08 percentage points** |
+| Rust production source | 4,431 |
+| Non-Rust production source | 165,776 |
+| Total eligible source | 170,207 |
+| Rust share | **2.60%** |
+| Target | **100.00%** |
+| Remaining gap | **97.40 percentage points** |
 
 Reproduce it with:
 
@@ -35,18 +37,18 @@ python3 tools/rust_migration_metrics.py
 
 The scanner counts non-empty, non-comment-only source lines in maintained production roots. It excludes tests, inline Rust cfg(test) modules, generated/build output, vendored dependencies, assets, translations, and documentation. Keep the same filters for every comparison.
 
-The current tree has **9 Rust source files and 1,324 Java source files**; file counts are only an inventory, not a progress measure. The duplicate unexported `ballistica.rs` implementation was removed; `ballistics.rs` is the single canonical projectile-tracing implementation.
+The current tree has **23 Rust source files and 1,322 Java source files**; file counts are only an inventory, not a progress measure. The duplicate unexported `ballistica.rs` implementation was removed; `ballistics.rs` is the single canonical projectile-tracing implementation.
 
-The 75% target is **not yet reached**. This measured 0.92% is an early algorithm foundation, not a nearly completed rewrite.
+The 100% target is **not yet reached**. The current 2.60% represents tested algorithm kernels, not a completed runtime migration.
 
 ### Rust code currently present
 
-- **dungeon-core:** safe boolean-array helpers, deterministic math, PointI/PointF/RectI geometry, checked grid coordinates and neighbours, generic distance maps, recursive shadowcasting field-of-view, and projectile tracing/collision selection through `ballistics`.
+- **dungeon-core:** platform-independent kernels for deterministic RNG, geometry/grid, visibility, projectiles, actor scheduling, buffs, combat/health, firearms, Blob fields, room layout/placement, character movement, and elemental Fire/Freezing/gas cell decisions. See [RUST_MIGRATION.md](RUST_MIGRATION.md) for the full module inventory and remaining adapter work.
 - **dungeon-pathfinding:** deterministic eight-neighbour distance maps, shortest-path reconstruction, first-step lookup, finite movement limits, blocked-start support, and getStepBack retreat selection.
 
 The duplicate full pathfinding module previously added to dungeon-core was removed. Keep dungeon-pathfinding as the sole path/retreat API; dungeon-core owns shared grid primitives and the generic grid-distance utility.
 
-The latest successful Rust workflow passed formatting, **49 unit tests** (37 in dungeon-core and 12 in dungeon-pathfinding), Clippy with warnings denied, and the SLOC inventory.
+The latest successful Rust workflow passed formatting, **166 unit tests** (148 in dungeon-core, 12 in dungeon-pathfinding, and 6 in dungeon-render), Clippy with warnings denied, and the SLOC inventory.
 
 **Still outstanding:** Java parity fixtures for PathFinder, ShadowCaster, and Ballistica; migrating entity-specific Level field-of-view rules; wiring Rust operations into the application runtime; save compatibility; and Android and desktop build/smoke tests.
 
@@ -64,7 +66,7 @@ Expand the Cargo workspace incrementally. Suggested boundaries:
 | dungeon-platform | Narrow boundary for input, files, audio, lifecycle and device services |
 | dungeon-app | Application orchestration and platform entry points |
 
-The first two crates exist. The remaining rows describe planned boundaries, not crates already implemented.
+The first three crates exist. The remaining rows describe planned boundaries, not crates already implemented.
 
 Keep platform-specific APIs behind small interfaces. Rust should own gameplay rules and shared systems; Java/Gradle should initially remain as a compatibility shell for platform startup and APIs that have not yet been replaced. Avoid a large Java-to-Rust bridge for every tiny method.
 
@@ -77,7 +79,7 @@ Keep platform-specific APIs behind small interfaces. Rust should own gameplay ru
 5. Persistence and content: implement versioned Rust save models and explicit import/export compatibility tests. Never silently discard unknown fields or overwrite a user's save during migration.
 6. Rendering and platform boundary: port reusable rendering/math pieces after the game core is stable. Preserve Android and desktop behavior with platform-specific smoke tests.
 7. Remove legacy implementation: delete Java gameplay modules only when their Rust replacements are integrated, tests pass, and all callers have migrated.
-8. 75% gate: require at least 75% Rust production SLOC, passing tests, platform builds, save compatibility checks, and no critical gameplay regressions before calling the target achieved.
+8. 100% gate: require 100% Rust production SLOC, passing tests, platform builds, save compatibility checks, and no critical gameplay regressions before calling the target achieved.
 
 Each port should be a behavior-preserving replacement, not a mechanical line-by-line translation. Keep golden fixtures from the legacy implementation and compare deterministic outcomes.
 
