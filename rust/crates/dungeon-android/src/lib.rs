@@ -1,3 +1,7 @@
+mod fps_runtime;
+mod game_mode;
+mod viewmodel_jni;
+
 //! Narrow JNI boundary between the Android Java shell and Rust gameplay logic.
 //!
 //! Keep Android framework types and JNI references in this crate. The core
