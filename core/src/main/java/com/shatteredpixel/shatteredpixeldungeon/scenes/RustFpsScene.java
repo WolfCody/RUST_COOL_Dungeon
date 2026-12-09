@@ -62,18 +62,7 @@ public final class RustFpsScene extends PixelScene {
             throw new IllegalStateException("Rust refused the FPS mode transition");
         }
 
-        bridge = new RustFpsBridge(
-                MAP_WIDTH,
-                MAP_HEIGHT,
-                2.5f,
-                2.5f,
-                0.0f,
-                2.5f,
-                7.5f,
-                100,
-                60,
-                VIEW_COLUMNS
-        );
+        bridge = new RustFpsBridge(MAP_WIDTH, MAP_HEIGHT, VIEW_COLUMNS);
 
         frameLayer = new FpsFrameLayer();
         frameLayer.camera = Camera.main;
