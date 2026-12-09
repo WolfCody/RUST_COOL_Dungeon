@@ -8,12 +8,14 @@
 pub mod clock;
 pub mod combat;
 pub mod controller;
+pub mod enemy;
 pub mod hitscan;
 pub mod ray;
 pub mod target_damage;
 pub mod weapon;
 
 pub use combat::{advance_combat, CombatError, CombatFrame, CombatProfile, ShotImpact};
+pub use enemy::{EnemyAttackEvent, EnemyBrain, EnemyConfig, EnemyError, EnemyFrame, EnemyMode, EnemyPerception, NoiseStimulus};
 pub use controller::{ControlInput, ControllerConfig, GridCollision, PlayerController, Vec2};
 pub use ray::{AimRay, Vec3};
 pub use target_damage::{FpsTargetState, TargetDamageError};
