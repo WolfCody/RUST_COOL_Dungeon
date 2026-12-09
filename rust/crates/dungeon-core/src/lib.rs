@@ -3,7 +3,7 @@
 //! This crate is platform-independent. It does not depend on Android, Gradle,
 //! LibGDX, or JNI, so its algorithms can be tested on a host machine.
 
-pub mod ballistica;
+pub mod ballistics;
 pub mod bool_array;
 pub mod geometry;
 pub mod grid;
