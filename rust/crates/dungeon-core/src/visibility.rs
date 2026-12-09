@@ -514,7 +514,7 @@ pub fn update_field_of_view(
                     };
                     range = range.max(divine_range);
                 }
-                range.max(viewer.eye_of_newt_mind_vision_range)
+                usize::try_from(range.max(viewer.eye_of_newt_mind_vision_range)).unwrap_or(0)
             };
 
             if mind_vision_range >= 1 {
@@ -676,7 +676,7 @@ mod tests {
             alive: true,
             blind: false,
             shadows: false,
-            alignment: Alignment.Enemy,
+            alignment: Alignment::Enemy,
             kind: CharacterKind::Other,
             view_distance: 4.0,
             eye_of_newt_vision_multiplier: 1.0,
