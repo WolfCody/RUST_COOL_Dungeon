@@ -616,7 +616,7 @@ mod tests {
         let mut graph = RoomGraph::new();
         graph.add_room(room(0, RoomBounds::new(0, 0, 10, 20)));
         for index in 0..5 {
-            let top = index * 4;
+            let top = (index as i32) * 4;
             graph.add_room(room(index + 1, RoomBounds::new(10, top, 14, top + 3)));
         }
 
@@ -688,7 +688,7 @@ mod tests {
         let mut graph = RoomGraph::new();
         graph.add_room(room(1, RoomBounds::new(0, 0, 4, 12)));
         for index in 0..4 {
-            let top = index * 3;
+            let top = (index as i32) * 3;
             graph.add_room(room(index + 2, RoomBounds::new(4, top, 8, top + 2)));
             assert!(graph.connect(1, index + 2));
         }
