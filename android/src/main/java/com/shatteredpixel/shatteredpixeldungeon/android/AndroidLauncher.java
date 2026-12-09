@@ -167,7 +167,8 @@ public class AndroidLauncher extends AndroidApplication {
 
 		Button.longClick = ViewConfiguration.getLongPressTimeout()/1000f;
 		
-		initialize(new ShatteredPixelDungeon(support), config);
+		// The production Android entry point uses the continuous Rust FPS runtime.
+		initialize(new RustFpsGame(), config);
 		
 	}
 
