@@ -80,6 +80,27 @@ impl CharacterVitals {
     }
 }
 
+
+/// Calculate the damage share applied to the original character and every
+/// valid LifeLink target.
+///
+/// The Java damage method uses ceil(raw / (link_count + 1)) before applying
+/// target-specific modifiers. Hunger and recursive LifeLink sources are
+/// excluded from splitting. The application adapter remains responsible for
+/// resolving stale actor IDs and recursively invoking damage on linked chars.
+pub fn life_link_damage_share(
+    raw_damage: i32,
+    valid_link_count: usize,
+    source_is_life_link: bool,
+    hunger_damage: bool,
+) -> i32 {
+    if raw_damage < 0 || source_is_life_link || hunger_damage || valid_link_count == 0 {
+        return raw_damage;
+    }
+    let divisor = valid_link_count.saturating_add(1) as f32;
+    (raw_damage as f32 / divisor).ceil() as i32
+}
+
 /// Ordered numeric effects already resolved by the application adapter.
 ///
 /// `pre_resistance_multipliers` are applied in the order used by
@@ -159,10 +180,7 @@ impl DamageResolution {
 /// `Math.round(float)`, applies each champion factor using `Math.ceil`, then
 /// applies AntiMagic/Arcane Armor reductions. Negative final damage is clamped
 /// to zero by the same branch as `Char.damage`.
-pub fn calculate_pre_shield_damage(
-    raw_damage: i32,
-    modifiers: DamageModifiers<'_>,
-) -> i32 {
+pub fn calculate_pre_shield_damage(raw_damage: i32, modifiers: DamageModifiers<'_>) -> i32 {
     if modifiers.immune {
         return 0;
     }
@@ -269,14 +287,7 @@ mod tests {
         let mut vitals = CharacterVitals::new(20, 20);
         let mut shields = [ShieldBuff::new(7, 0, true)];
 
-        let result = apply_character_damage(
-            &mut vitals,
-            &mut shields,
-            10,
-            false,
-            false,
-            modifiers,
-        );
+        let result = apply_character_damage(&mut vitals, &mut shields, 10, false, false, modifiers);
 
         assert_eq!(result.damage_before_shields, 0);
         assert_eq!(result.damage_after_shields, 0);
@@ -287,10 +298,7 @@ mod tests {
     #[test]
     fn high_priority_shields_absorb_before_lower_priority_shields() {
         let mut vitals = CharacterVitals::new(20, 20);
-        let mut shields = [
-            ShieldBuff::new(5, 0, true),
-            ShieldBuff::new(3, 2, true),
-        ];
+        let mut shields = [ShieldBuff::new(5, 0, true), ShieldBuff::new(3, 2, true)];
 
         let result = apply_character_damage(
             &mut vitals,
@@ -430,4 +438,14 @@ mod tests {
         // 4.5 to 5, then applies flat reductions in their original order.
         assert_eq!(calculate_pre_shield_damage(3, modifiers), 0);
     }
+
+    #[test]
+    fn lifelink_share_uses_ceil_and_skips_recursive_or_hunger_sources() {
+        assert_eq!(life_link_damage_share(10, 2, false, false), 4);
+        assert_eq!(life_link_damage_share(10, 3, true, false), 10);
+        assert_eq!(life_link_damage_share(10, 3, false, true), 10);
+        assert_eq!(life_link_damage_share(10, 0, false, false), 10);
+        assert_eq!(life_link_damage_share(-1, 2, false, false), -1);
+    }
+
 }
