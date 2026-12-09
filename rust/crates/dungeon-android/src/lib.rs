@@ -18,17 +18,17 @@ use jni::JNIEnv;
 
 fn pack_fire_cell_outcome(outcome: FireCellOutcome) -> jlong {
     let mut flags = 0_u64;
-    flags |= u64::from(outcome.clear_freezing);
-    flags |= u64::from(outcome.apply_burning) << 1;
-    flags |= u64::from(outcome.destroy_terrain) << 2;
-    flags |= u64::from(outcome.spread) << 3;
+    flags |= outcome.clear_freezing as u64;
+    flags |= outcome.apply_burning as u64 << 1;
+    flags |= outcome.destroy_terrain as u64 << 2;
+    flags |= outcome.spread as u64 << 3;
     ((flags << 32) | u64::from(outcome.next_fire as u32)) as jlong
 }
 
 fn pack_freezing_cell_outcome(outcome: FreezingCellOutcome) -> jlong {
     let mut flags = 0_u64;
-    flags |= u64::from(outcome.clear_fire);
-    flags |= u64::from(outcome.apply_freezing) << 1;
+    flags |= outcome.clear_fire as u64;
+    flags |= outcome.apply_freezing as u64 << 1;
     ((flags << 32) | u64::from(outcome.next_freezing as u32)) as jlong
 }
 
