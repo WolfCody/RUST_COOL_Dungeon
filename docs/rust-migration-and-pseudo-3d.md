@@ -20,7 +20,7 @@ The fork is a Gradle-based Shattered Pixel Dungeon derivative. Android and deskt
 
 ### Production-SLOC measurement
 
-The latest successful full Rust workflow is [run #48398352682](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48396931874), on `main0` code commit `1e83ecb0e9c0a406322f39e96c7803f2fbb212df`. The current `main0` head is `1e83ecb0e9c0a406322f39e96c7803f2fbb212df`; commits after the validated code snapshot changed only migration documentation and Rust formatting. Formatting, all workspace tests, Clippy with warnings denied, and the production source-line inventory passed.
+The latest successful full Rust workflow is [run #48398352682](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48398352682), on `main0` code commit `1e83ecb0e9c0a406322f39e96c7803f2fbb212df`. The current `main0` head is `1e83ecb0e9c0a406322f39e96c7803f2fbb212df`; commits after the validated code snapshot changed only migration documentation and Rust formatting. Formatting, all workspace tests, Clippy with warnings denied, and the production source-line inventory passed.
 
 | Metric | SLOC |
 |---|---:|
