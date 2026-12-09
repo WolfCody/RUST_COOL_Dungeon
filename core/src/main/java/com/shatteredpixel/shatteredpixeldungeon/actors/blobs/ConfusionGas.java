@@ -32,6 +32,12 @@ import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 
 public class ConfusionGas extends Blob {
 
+	static {
+		com.shatteredpixel.shatteredpixeldungeon.utils.RustLibrary.ensureLoaded();
+	}
+
+	private static native float nativeDurationAtCell(int volume, boolean immune);
+
 	@Override
 	protected void evolve() {
 		super.evolve();
@@ -43,8 +49,9 @@ public class ConfusionGas extends Blob {
 			for (int j = area.top; j < area.bottom; j++){
 				cell = i + j*Dungeon.level.width();
 				if (cur[cell] > 0 && (ch = Actor.findChar( cell )) != null) {
-					if (!ch.isImmune(this.getClass())) {
-						Buff.prolong(ch, Vertigo.class, 2);
+					float duration = nativeDurationAtCell(cur[cell], ch.isImmune(this.getClass()));
+					if (duration > 0f) {
+						Buff.prolong(ch, Vertigo.class, duration);
 					}
 				}
 			}
