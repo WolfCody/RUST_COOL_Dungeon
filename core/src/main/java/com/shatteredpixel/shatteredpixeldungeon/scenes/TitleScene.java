@@ -172,7 +172,7 @@ public class TitleScene extends PixelScene {
 		btnPlay.icon(Icons.get(Icons.ENTER));
 		add(btnPlay);
 
-		btnFpsMode = new StyledButton(GREY_TR, Messages.get(this, "fps_mode")){
+		btnFpsMode = new StyledButton(GREY_TR, "FPS MODE"){
 			@Override
 			protected void onClick() {
 				ShatteredPixelDungeon.switchNoFade(RustFpsScene.class);
