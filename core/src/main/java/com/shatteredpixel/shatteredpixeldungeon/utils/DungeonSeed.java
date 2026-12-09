@@ -23,7 +23,6 @@ package com.shatteredpixel.shatteredpixeldungeon.utils;
 
 import com.watabou.utils.Random;
 
-
 //This class defines the parameters for seeds in ShatteredPD and contains a few convenience methods
 public class DungeonSeed {
 
@@ -75,7 +74,7 @@ public class DungeonSeed {
 
 	public static String formatText( String inputText ){
 		return nativeFormatText(inputText);
-}
+	}
 
 
 }
