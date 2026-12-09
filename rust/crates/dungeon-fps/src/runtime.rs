@@ -12,7 +12,7 @@ use crate::enemy::{
     EnemyAttackEvent, EnemyBrain, EnemyError, EnemyFrame, EnemyPerception, NoiseStimulus,
 };
 use crate::hitscan::CylinderHitbox;
-use crate::ray::{AimRay, Vec3};
+use crate::ray::AimRay;
 use crate::target_damage::{FpsDamageEvent, FpsTargetState, TargetDamageError};
 use crate::weapon::{WeaponError, WeaponFrame, WeaponInput, WeaponState};
 use dungeon_core::character_damage::{DamageModifiers, DamageResolution};
@@ -108,7 +108,7 @@ impl FpsEnemyUnit {
         let position = self.brain.position();
         CylinderHitbox {
             target_id: self.id(),
-            center: Vec3::new(position.x, position.y, self.hitbox_center_height),
+            center: crate::ray::Vec3::new(position.x, position.y, self.hitbox_center_height),
             radius: self.hitbox_radius,
             half_height: self.hitbox_half_height,
         }
