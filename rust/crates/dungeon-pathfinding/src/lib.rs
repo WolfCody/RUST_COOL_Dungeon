@@ -163,7 +163,7 @@ fn build_distance_map_internal(
     validate_passability(shape, passable)?;
     let destination_index = shape.index_of(destination)?;
 
-    let mut distances = vec![None; shape.len];
+    let mut distances: Vec<Option<u32>> = vec![None; shape.len];
     let mut queue = VecDeque::with_capacity(shape.len);
 
     distances[destination_index] = Some(0);
