@@ -104,11 +104,7 @@ impl JavaRandom {
         loop {
             let bits = self.next_bits(31) as i32;
             let value = bits % bound;
-            if bits
-                .wrapping_sub(value)
-                .wrapping_add(bound - 1)
-                >= 0
-            {
+            if bits.wrapping_sub(value).wrapping_add(bound - 1) >= 0 {
                 return value;
             }
         }
@@ -199,8 +195,7 @@ impl RandomStack {
 
     /// Push a child generator seeded through the legacy MX3 mixer.
     pub fn push_generator(&mut self, seed: i64) {
-        self.generators
-            .push(JavaRandom::new(scramble_seed(seed)));
+        self.generators.push(JavaRandom::new(scramble_seed(seed)));
     }
 
     /// Remove the top generator, refusing to remove the permanent base.
@@ -255,12 +250,7 @@ impl RandomStack {
     }
 
     /// Return a random integer in the inclusive interval [min, max].
-    pub fn int_range_inclusive(
-        &mut self,
-        min: i32,
-        max: i32,
-        use_generator_stack: bool,
-    ) -> i32 {
+    pub fn int_range_inclusive(&mut self, min: i32, max: i32, use_generator_stack: bool) -> i32 {
         let width = max.wrapping_sub(min).wrapping_add(1);
         min.wrapping_add(self.int_below(width, use_generator_stack))
     }
@@ -289,12 +279,7 @@ impl RandomStack {
     }
 
     /// Return a triangularly distributed integer in the inclusive interval.
-    pub fn normal_int_range(
-        &mut self,
-        min: i32,
-        max: i32,
-        use_generator_stack: bool,
-    ) -> i32 {
+    pub fn normal_int_range(&mut self, min: i32, max: i32, use_generator_stack: bool) -> i32 {
         let width = max.wrapping_sub(min).wrapping_add(1);
         let roll = (self.float(use_generator_stack) + self.float(use_generator_stack))
             * (width as f32)
@@ -329,11 +314,7 @@ impl RandomStack {
     ///
     /// This intentionally preserves the Java wrapper's `Long.MAX_VALUE`
     /// adjustment rather than introducing a new distribution.
-    pub fn long_below(
-        &mut self,
-        max: i64,
-        use_generator_stack: bool,
-    ) -> Result<i64, RandomError> {
+    pub fn long_below(&mut self, max: i64, use_generator_stack: bool) -> Result<i64, RandomError> {
         if max <= 0 {
             return Err(RandomError::NonPositiveLongBound);
         }
