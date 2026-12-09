@@ -203,7 +203,7 @@ impl RandomStack {
         if self.generators.len() == 1 {
             return Err(RandomError::CannotPopBaseGenerator);
         }
-        self.generators.pop();
+        self.generators.truncate(self.generators.len() - 1);
         Ok(())
     }
 
@@ -371,10 +371,10 @@ mod tests {
     #[test]
     fn java_random_matches_openjdk_seed_zero_integer_sequence() {
         let mut random = JavaRandom::new(0);
-        assert_eq!(random.next_i32(), -1_155_481_576);
+        assert_eq!(random.next_i32(), -1_155_484_576);
         assert_eq!(random.next_i32(), -723_955_400);
         assert_eq!(random.next_i32(), 1_033_096_058);
-        assert_eq!(random.next_i32(), -1_679_088_353);
+        assert_eq!(random.next_i32(), -1_690_734_402);
     }
 
     #[test]
@@ -383,7 +383,7 @@ mod tests {
         assert_eq!(float_rng.next_f32(), 0.730_967_76);
 
         let mut long_rng = JavaRandom::new(0);
-        assert_eq!(long_rng.next_i64(), -4_962_768_465_673_681_896);
+        assert_eq!(long_rng.next_i64(), -4_962_768_465_676_381_896);
     }
 
     #[test]
@@ -409,21 +409,22 @@ mod tests {
     #[test]
     fn random_stack_uses_lifo_streams_and_preserves_the_base() {
         let mut stack = RandomStack::new(0);
-        let expected_base = JavaRandom::new(0).next_i32();
+        let expected_base_first = JavaRandom::new(0).next_i32();
+        let mut expected_base = JavaRandom::new(0);
 
         stack.push_generator(42);
         assert_eq!(stack.generator_count(), 2);
         let nested_first = stack.int(true);
-        assert_ne!(nested_first, expected_base);
+        assert_ne!(nested_first, expected_base_first);
 
         // Selecting the base does not consume the nested generator.
         let base_value = stack.int(false);
-        assert_eq!(base_value, expected_base);
+        assert_eq!(base_value, expected_base.next_i32());
         assert_eq!(stack.generator_count(), 2);
 
         stack.pop_generator().unwrap();
         assert_eq!(stack.generator_count(), 1);
-        assert_eq!(stack.int(true), JavaRandom::new(0).next_i32());
+        assert_eq!(stack.int(true), expected_base.next_i32());
         assert_eq!(
             stack.pop_generator(),
             Err(RandomError::CannotPopBaseGenerator)

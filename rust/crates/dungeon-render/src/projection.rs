@@ -2,14 +2,23 @@
 //! Oblique projection, inverse ground-plane mapping, and stable draw ordering.
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct ScreenPoint { pub x: f32, pub y: f32 }
+pub struct ScreenPoint {
+    pub x: f32,
+    pub y: f32,
+}
 
 impl ScreenPoint {
-    pub const fn new(x: f32, y: f32) -> Self { Self { x, y } }
+    pub const fn new(x: f32, y: f32) -> Self {
+        Self { x, y }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct GridPoint3 { pub x: f32, pub y: f32, pub elevation: f32 }
+pub struct GridPoint3 {
+    pub x: f32,
+    pub y: f32,
+    pub elevation: f32,
+}
 
 impl GridPoint3 {
     pub const fn new(x: f32, y: f32, elevation: f32) -> Self {
@@ -32,8 +41,10 @@ impl ProjectionConfig {
         tile_height: f32,
         elevation_pixels: f32,
     ) -> Result<Self, ProjectionError> {
-        if !origin.x.is_finite() || !origin.y.is_finite()
-            || !tile_width.is_finite() || !tile_height.is_finite()
+        if !origin.x.is_finite()
+            || !origin.y.is_finite()
+            || !tile_width.is_finite()
+            || !tile_height.is_finite()
             || !elevation_pixels.is_finite()
         {
             return Err(ProjectionError::NonFiniteCoordinate);
@@ -41,7 +52,12 @@ impl ProjectionConfig {
         if tile_width <= 0.0 || tile_height <= 0.0 || elevation_pixels < 0.0 {
             return Err(ProjectionError::InvalidDimensions);
         }
-        Ok(Self { origin, tile_width, tile_height, elevation_pixels })
+        Ok(Self {
+            origin,
+            tile_width,
+            tile_height,
+            elevation_pixels,
+        })
     }
 
     /// Fixed oblique projection; logical tile coordinates remain unchanged.
@@ -109,7 +125,9 @@ impl DepthKey {
     }
 }
 
-pub fn sort_depth_keys(keys: &mut [DepthKey]) { keys.sort_unstable(); }
+pub fn sort_depth_keys(keys: &mut [DepthKey]) {
+    keys.sort_unstable();
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProjectionError {
@@ -121,9 +139,15 @@ pub enum ProjectionError {
 impl core::fmt::Display for ProjectionError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::InvalidDimensions => f.write_str("tile dimensions must be positive and elevation non-negative"),
-            Self::NonFiniteCoordinate => f.write_str("projection input contains a non-finite value"),
-            Self::DepthKeyOutOfRange => f.write_str("projected depth is outside the supported sorting range"),
+            Self::InvalidDimensions => {
+                f.write_str("tile dimensions must be positive and elevation non-negative")
+            }
+            Self::NonFiniteCoordinate => {
+                f.write_str("projection input contains a non-finite value")
+            }
+            Self::DepthKeyOutOfRange => {
+                f.write_str("projected depth is outside the supported sorting range")
+            }
         }
     }
 }
@@ -139,8 +163,10 @@ mod tests {
 
     #[test]
     fn projects_grid_coordinates() {
-        assert_eq!(config().project(GridPoint3::new(2.0, 1.0, 0.0)).unwrap(),
-            ScreenPoint::new(132.0, 88.0));
+        assert_eq!(
+            config().project(GridPoint3::new(2.0, 1.0, 0.0)).unwrap(),
+            ScreenPoint::new(132.0, 88.0)
+        );
     }
 
     #[test]
@@ -156,7 +182,9 @@ mod tests {
     fn inverse_projection_handles_elevation() {
         let point = GridPoint3::new(2.0, 3.0, 2.0);
         let screen = config().project(point).unwrap();
-        let result = config().unproject_at_elevation(screen, point.elevation).unwrap();
+        let result = config()
+            .unproject_at_elevation(screen, point.elevation)
+            .unwrap();
         assert!((result.x - point.x).abs() < 0.0001);
         assert!((result.y - point.y).abs() < 0.0001);
     }
@@ -170,25 +198,34 @@ mod tests {
             DepthKey::new(80.0, 1, 2).unwrap(),
         ];
         sort_depth_keys(&mut keys);
-        assert_eq!(keys, [
-            DepthKey::new(40.0, 1, 4).unwrap(),
-            DepthKey::new(80.0, 0, 7).unwrap(),
-            DepthKey::new(80.0, 1, 2).unwrap(),
-            DepthKey::new(80.0, 1, 9).unwrap(),
-        ]);
+        assert_eq!(
+            keys,
+            [
+                DepthKey::new(40.0, 1, 4).unwrap(),
+                DepthKey::new(80.0, 0, 7).unwrap(),
+                DepthKey::new(80.0, 1, 2).unwrap(),
+                DepthKey::new(80.0, 1, 9).unwrap(),
+            ]
+        );
     }
 
     #[test]
     fn rejects_invalid_dimensions_and_non_finite_points() {
-        assert_eq!(ProjectionConfig::new(ScreenPoint::default(), 0.0, 32.0, 12.0),
-            Err(ProjectionError::InvalidDimensions));
-        assert_eq!(config().project(GridPoint3::new(f32::NAN, 0.0, 0.0)),
-            Err(ProjectionError::NonFiniteCoordinate));
+        assert_eq!(
+            ProjectionConfig::new(ScreenPoint::default(), 0.0, 32.0, 12.0),
+            Err(ProjectionError::InvalidDimensions)
+        );
+        assert_eq!(
+            config().project(GridPoint3::new(f32::NAN, 0.0, 0.0)),
+            Err(ProjectionError::NonFiniteCoordinate)
+        );
     }
 
     #[test]
     fn rejects_non_finite_depth() {
-        assert_eq!(DepthKey::new(f32::INFINITY, 0, 0),
-            Err(ProjectionError::NonFiniteCoordinate));
+        assert_eq!(
+            DepthKey::new(f32::INFINITY, 0, 0),
+            Err(ProjectionError::NonFiniteCoordinate)
+        );
     }
 }

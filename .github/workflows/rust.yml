@@ -8,6 +8,7 @@ on:
       - ".github/workflows/rust.yml"
   push:
     branches:
+      - main0
       - master
     paths:
       - "rust/**"
