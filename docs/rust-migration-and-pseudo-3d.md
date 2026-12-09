@@ -1,10 +1,15 @@
-> **Direction update — 2026-12-10:** The target product is now a real-time first-person FPS with a first-person pseudo-3D camera and continuous combat. This supersedes earlier proposal text that described an optional isometric/oblique presentation over turn-based gameplay. The logical grid remains useful for room layout and static collision, but player movement, aiming, firing and enemy combat are continuous world-space systems. See [FPS_GAMEPLAY_DESIGN.md](FPS_GAMEPLAY_DESIGN.md) for the current architecture. Existing Java `Actor.act()` turn scheduling remains legacy code and must not be copied into the new FPS runtime.
+# Current Rust migration and pseudo-3D direction
 
-# Rust migration and pseudo-3D direction
+> This file is an index to the canonical specifications. Older text in its Git history proposed optional isometric rendering and turn-based gameplay; those proposals are superseded and must not be used for new implementation work.
 
-> Status: incremental Rust migration with tested host-side algorithm ports. The game runtime and pseudo-3D renderer have not yet been ported wholesale.
+## Binding project decisions
 
-## Goals
+- **Platform:** Android only. Do not restore the removed desktop or iOS application targets.
+- **Game:** real-time first-person FPS, not a faster turn-based roguelike. Player movement, looking, aiming, firing, reloading and enemy combat run continuously.
+- **Visuals:** gritty retro-horror pseudo-3D in the broad visual spirit of *Buckshot Roulette*: low-poly forms, industrial materials, strong localized light/shadow and restrained retro post-processing. Use original or properly licensed content; do not copy protected game assets.
+- **Rendering:** perspective first-person camera, Rust DDA wall queries, depth-aware world rendering and a separate 3D firearm viewmodel. Oblique projection is reserved for minimap/debug use.
+- **Rust migration:** reach at least 75% of maintained production SLOC as the interim milestone and 100% as the final goal. Measure with `tools/rust_migration_metrics.py`; do not treat file counts or disconnected parallel implementations as migrated code.
+- **AK-47:** the Astrien Sketchfab Low Poly AK-47 is an external candidate only. It is not committed or integrated; verify its exact CC BY-NC terms and compatibility before downloading, converting or bundling it.
 
 - Reach the requested 75% interim Rust production-SLOC milestone, then move 100% of maintained production source lines to Rust.
 - Preserve recognizable grid-based roguelike gameplay, save data, content, and supported platform behavior during the transition.
@@ -14,7 +19,7 @@
 
 ## Verified repository status — 2026-12-10
 
-For the canonical, continuously updated SLOC baseline, module inventory, and runtime-integration status, see [RUST_MIGRATION.md](RUST_MIGRATION.md). Rerun the repository metric script for a newer snapshot.
+## Non-negotiable engineering constraints
 
 The fork is a Gradle-based Shattered Pixel Dungeon derivative. Android and desktop still launch the legacy Java game. The unused iOS launcher has been retired from this fork. Rust is not yet the authoritative application runtime, and no Java gameplay subsystem has been removed.
 

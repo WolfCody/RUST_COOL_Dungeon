@@ -1,6 +1,8 @@
-//! Platform-independent rendering mathematics for RUST_COOL_Dungeon.
+//! Platform-independent first-person pseudo-3D rendering mathematics.
 //!
-//! This crate does not own world state or issue graphics API calls. It turns
-//! logical tile coordinates into deterministic 2.5D presentation coordinates.
+//! The crate provides camera/grid math and CPU-side visibility queries. It does
+//! not own gameplay state, load models or issue GPU calls; Android rendering
+//! consumes immutable world snapshots and these deterministic results.
 
 pub mod projection;
+pub mod raycast;

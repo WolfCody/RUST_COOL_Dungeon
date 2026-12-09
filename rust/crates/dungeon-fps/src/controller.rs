@@ -1,4 +1,4 @@
-//! Continuous first-person movement and mouse-look on a horizontal collision grid.
+//! Continuous first-person movement and look input on a horizontal collision grid.
 
 use crate::ray::{AimRay, RayError, Vec3};
 use core::f32::consts::{FRAC_PI_2, TAU};
@@ -103,7 +103,7 @@ impl<'a> GridCollision<'a> {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ControllerConfig {
-    pub mouse_sensitivity: f32,
+    pub look_sensitivity: f32,
     pub invert_y: bool,
     pub max_pitch_radians: f32,
     pub walk_speed: f32,
@@ -117,7 +117,7 @@ pub struct ControllerConfig {
 impl Default for ControllerConfig {
     fn default() -> Self {
         Self {
-            mouse_sensitivity: 0.0025,
+            look_sensitivity: 0.0025,
             invert_y: false,
             max_pitch_radians: 1.45,
             walk_speed: 4.5,
@@ -133,7 +133,7 @@ impl Default for ControllerConfig {
 impl ControllerConfig {
     fn validate(self) -> Result<(), ControllerError> {
         let positive = [
-            self.mouse_sensitivity,
+            self.look_sensitivity,
             self.max_pitch_radians,
             self.walk_speed,
             self.sprint_speed,
@@ -161,8 +161,8 @@ pub struct ControlInput {
     /// Right/left axis in [-1, 1].
     pub move_right: f32,
     pub sprint: bool,
-    pub mouse_delta_x: f32,
-    pub mouse_delta_y: f32,
+    pub look_delta_x: f32,
+    pub look_delta_y: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -240,20 +240,20 @@ impl PlayerController {
         }
         if !input.move_forward.is_finite()
             || !input.move_right.is_finite()
-            || !input.mouse_delta_x.is_finite()
-            || !input.mouse_delta_y.is_finite()
+            || !input.look_delta_x.is_finite()
+            || !input.look_delta_y.is_finite()
         {
             return Err(ControllerError::NonFiniteInput);
         }
 
-        self.yaw_radians = (self.yaw_radians + input.mouse_delta_x * self.config.mouse_sensitivity)
+        self.yaw_radians = (self.yaw_radians + input.look_delta_x * self.config.look_sensitivity)
             .rem_euclid(TAU);
         let vertical_look = if self.config.invert_y {
-            input.mouse_delta_y
+            input.look_delta_y
         } else {
-            -input.mouse_delta_y
+            -input.look_delta_y
         };
-        self.pitch_radians = (self.pitch_radians + vertical_look * self.config.mouse_sensitivity)
+        self.pitch_radians = (self.pitch_radians + vertical_look * self.config.look_sensitivity)
             .clamp(
                 -self.config.max_pitch_radians,
                 self.config.max_pitch_radians,
@@ -369,8 +369,8 @@ mod tests {
             .update(
                 1.0 / 120.0,
                 ControlInput {
-                    mouse_delta_x: 100.0,
-                    mouse_delta_y: -10_000.0,
+                    look_delta_x: 100.0,
+                    look_delta_y: -10_000.0,
                     ..ControlInput::default()
                 },
                 collision(&map),
@@ -446,7 +446,7 @@ mod tests {
             .update(
                 1.0 / 120.0,
                 ControlInput {
-                    mouse_delta_x: 200.0,
+                    look_delta_x: 200.0,
                     ..ControlInput::default()
                 },
                 collision(&map),

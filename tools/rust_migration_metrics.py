@@ -12,13 +12,13 @@ from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-TARGET_SHARE = 100.0
+INTERIM_TARGET_SHARE = 75.0
+FINAL_TARGET_SHARE = 100.0
 SOURCE_ROOTS = (
     "rust",
     "core/src",
     "SPD-classes/src",
     "android/src",
-    "desktop/src",
     "services",
 )
 EXTENSIONS = {
@@ -120,9 +120,18 @@ def main() -> None:
         print(f"  {language:14} {counts[language]:>10,}")
     print(f"  {'Non-Rust':14} {non_rust_sloc:>10,}")
     print(f"  {'Total':14} {total_sloc:>10,}")
-    print(f"Rust share: {rust_share:.2f}% (target: {TARGET_SHARE:.2f}%)")
-    if rust_share < TARGET_SHARE:
-        print(f"Remaining gap: {TARGET_SHARE - rust_share:.2f} percentage points")
+    print(
+        f"Rust share: {rust_share:.2f}% "
+        f"(interim target: {INTERIM_TARGET_SHARE:.2f}%; "
+        f"final target: {FINAL_TARGET_SHARE:.2f}%)"
+    )
+    if rust_share < INTERIM_TARGET_SHARE:
+        print(
+            "Gap to interim milestone: "
+            f"{INTERIM_TARGET_SHARE - rust_share:.2f} percentage points"
+        )
+    elif rust_share < FINAL_TARGET_SHARE:
+        print("Interim milestone reached; final migration remains outstanding.")
 
 
 if __name__ == "__main__":
