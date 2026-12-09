@@ -282,6 +282,196 @@ pub fn get_step(
         .and_then(|path| path.first().copied()))
 }
 
+
+/// Build the legacy escape-distance field from the threat position.
+///
+/// Unreachable tiles retain `u32::MAX`, mirroring Java's
+/// `Integer.MAX_VALUE` sentinel. The returned target distance is either
+/// `distance[cur] + lookahead` (when the current tile is reachable) or the
+/// greatest reachable distance when it is not.
+fn build_escape_distance_map(
+    shape: GridShape,
+    passable: &[bool],
+    cur: usize,
+    from: usize,
+    lookahead: u32,
+) -> Result<(Vec<u32>, u32), PathError> {
+    let mut distances = vec![u32::MAX; shape.len];
+    let mut queue = VecDeque::with_capacity(shape.len);
+    let mut escape_distance = None;
+    let mut last_distance = 0_u32;
+
+    distances[from] = 0;
+    queue.push_back(from);
+
+    while let Some(step) = queue.pop_front() {
+        let distance = distances[step];
+        last_distance = distance;
+
+        if let Some(target_distance) = escape_distance {
+            if distance > target_distance {
+                return Ok((distances, target_distance));
+            }
+        }
+
+        if step == cur {
+            escape_distance = Some(
+                distance
+                    .checked_add(lookahead)
+                    .ok_or(PathError::DistanceOverflow)?,
+            );
+        }
+
+        let next_distance = distance
+            .checked_add(1)
+            .ok_or(PathError::DistanceOverflow)?;
+
+        for (dx, dy) in BFS_DIRECTIONS {
+            let Some(next) = shape.neighbour(step, dx, dy) else {
+                continue;
+            };
+
+            if passable[next] && distances[next] > next_distance {
+                distances[next] = next_distance;
+                queue.push_back(next);
+            }
+        }
+    }
+
+    Ok((distances, escape_distance.unwrap_or(last_distance)))
+}
+
+/// Recreate the legacy retreat/step-back selection from `PathFinder`.
+///
+/// Returns the next tile toward the best reachable escape ring, or `None`
+/// when the current tile is already the source tile or no retreat route can
+/// be built. The `lookahead` is the requested additional distance beyond
+/// the current tile's distance from `from`.
+///
+/// When `can_approach_from_pos` is false, this function deliberately mutates
+/// `passable`: cells closer to `from` than the current tile are marked
+/// impassable, matching the legacy Java routine's approach restriction. All
+/// dimensions, coordinates, and the passability length are checked before
+/// this mutation can occur.
+pub fn get_step_back(
+    width: usize,
+    height: usize,
+    passable: &mut [bool],
+    cur: PointI,
+    from: PointI,
+    lookahead: u32,
+    can_approach_from_pos: bool,
+) -> Result<Option<PointI>, PathError> {
+    let shape = GridShape::new(width, height)?;
+    validate_passability(shape, passable)?;
+    let cur_index = shape.index_of(cur)?;
+    let from_index = shape.index_of(from)?;
+
+    let (escape_distances, mut target_distance) =
+        build_escape_distance_map(shape, passable, cur_index, from_index, lookahead)?;
+
+    if target_distance == 0 {
+        return Ok(None);
+    }
+
+    if !can_approach_from_pos {
+        let current_distance = escape_distances[cur_index];
+        let mut farthest_distance = current_distance;
+        let mut queued = vec![false; shape.len];
+        let mut queue = VecDeque::with_capacity(shape.len);
+
+        queue.push_back(cur_index);
+        queued[cur_index] = true;
+
+        while let Some(step) = queue.pop_front() {
+            let step_distance = escape_distances[step];
+            farthest_distance = farthest_distance.max(step_distance);
+
+            for (dx, dy) in BFS_DIRECTIONS {
+                let Some(next) = shape.neighbour(step, dx, dy) else {
+                    continue;
+                };
+
+                if !passable[next] {
+                    continue;
+                }
+
+                if escape_distances[next] < current_distance {
+                    // Do not allow the retreat route to move closer to threat.
+                    passable[next] = false;
+                } else if escape_distances[next] >= step_distance && !queued[next] {
+                    queue.push_back(next);
+                    queued[next] = true;
+                }
+            }
+        }
+
+        target_distance = target_distance.min(farthest_distance);
+    }
+
+    // The legacy implementation seeds every tile exactly at the selected
+    // escape distance, then searches backward from those goals to cur.
+    let mut distances_to_goal = vec![u32::MAX; shape.len];
+    let mut queue = VecDeque::with_capacity(shape.len);
+
+    for (index, &distance) in escape_distances.iter().enumerate() {
+        if distance == target_distance {
+            distances_to_goal[index] = 0;
+            queue.push_back(index);
+        }
+    }
+
+    let mut found_current = false;
+    while let Some(step) = queue.pop_front() {
+        if step == cur_index {
+            found_current = true;
+            break;
+        }
+
+        let next_distance = distances_to_goal[step]
+            .checked_add(1)
+            .ok_or(PathError::DistanceOverflow)?;
+
+        for (dx, dy) in BFS_DIRECTIONS {
+            let Some(next) = shape.neighbour(step, dx, dy) else {
+                continue;
+            };
+
+            if next == cur_index
+                || (passable[next] && distances_to_goal[next] > next_distance)
+            {
+                distances_to_goal[next] = next_distance;
+                queue.push_back(next);
+            }
+        }
+    }
+
+    if !found_current {
+        return Ok(None);
+    }
+
+    let mut best_distance = distances_to_goal[cur_index];
+    let mut best_step = cur_index;
+
+    for (dx, dy) in DESCENT_DIRECTIONS {
+        let Some(next) = shape.neighbour(cur_index, dx, dy) else {
+            continue;
+        };
+
+        let next_distance = distances_to_goal[next];
+        if next_distance < best_distance {
+            best_distance = next_distance;
+            best_step = next;
+        }
+    }
+
+    if best_step == cur_index {
+        Ok(None)
+    } else {
+        Ok(Some(shape.point_at(best_step)))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -380,4 +570,76 @@ mod tests {
             path.first().copied()
         );
     }
+    #[test]
+    fn step_back_moves_toward_the_requested_escape_ring() {
+        let mut passable = [true; 5];
+        let step = get_step_back(
+            5,
+            1,
+            &mut passable,
+            PointI::new(2, 0),
+            PointI::new(0, 0),
+            1,
+            true,
+        )
+        .unwrap();
+
+        assert_eq!(step, Some(PointI::new(3, 0)));
+        assert_eq!(passable, [true; 5]);
+    }
+
+    #[test]
+    fn step_back_can_block_tiles_that_approach_the_threat() {
+        let mut passable = [true; 5];
+        let step = get_step_back(
+            5,
+            1,
+            &mut passable,
+            PointI::new(2, 0),
+            PointI::new(0, 0),
+            1,
+            false,
+        )
+        .unwrap();
+
+        assert_eq!(step, Some(PointI::new(3, 0)));
+        assert_eq!(passable, [true, false, true, true, true]);
+    }
+
+    #[test]
+    fn step_back_returns_none_when_the_escape_region_is_disconnected() {
+        let mut passable = [true, true, false, true, true];
+        let step = get_step_back(
+            5,
+            1,
+            &mut passable,
+            PointI::new(4, 0),
+            PointI::new(0, 0),
+            2,
+            true,
+        )
+        .unwrap();
+
+        assert_eq!(step, None);
+    }
+
+    #[test]
+    fn step_back_validates_inputs_before_mutating_passability() {
+        let mut passable = [true, true, true];
+        let before = passable;
+        let error = get_step_back(
+            3,
+            1,
+            &mut passable,
+            PointI::new(-1, 0),
+            PointI::new(0, 0),
+            1,
+            false,
+        )
+        .unwrap_err();
+
+        assert_eq!(error, PathError::CoordinateOutOfBounds { x: -1, y: 0 });
+        assert_eq!(passable, before);
+    }
+
 }
