@@ -15,6 +15,8 @@ use dungeon_core::{
     grid::Grid,
     stench_gas::{stench_gas_cell_effect, StenchGasCellInput},
 };
+mod fps_runtime;
+
 use jni::objects::{JBooleanArray, JClass, JIntArray, JString, ReleaseMode};
 use jni::sys::{jboolean, jfloat, jint, jlong, jstring};
 use jni::JNIEnv;
