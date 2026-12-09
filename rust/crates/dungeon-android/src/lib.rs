@@ -5,6 +5,7 @@
 //! deterministic compatibility tests.
 
 use dungeon_core::{
+    blob_effects::{self, FreezingCharacterInput, FreezingCharacterOutcome},
     dungeon_seed,
     stench_gas::{stench_gas_cell_effect, StenchGasCellInput},
 };
