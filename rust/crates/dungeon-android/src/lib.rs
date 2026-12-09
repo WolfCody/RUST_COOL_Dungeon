@@ -4,6 +4,7 @@
 //! seed parser remains platform-independent and is exercised by its own
 //! deterministic compatibility tests.
 
+use dungeon_core::blob_effects::{self, FreezingCharacterInput, FreezingCharacterOutcome};
 use dungeon_core::{
     dungeon_seed,
     stench_gas::{stench_gas_cell_effect, StenchGasCellInput},
