@@ -570,4 +570,76 @@ mod tests {
             path.first().copied()
         );
     }
+    #[test]
+    fn step_back_moves_toward_the_requested_escape_ring() {
+        let mut passable = [true; 5];
+        let step = get_step_back(
+            5,
+            1,
+            &mut passable,
+            PointI::new(2, 0),
+            PointI::new(0, 0),
+            1,
+            true,
+        )
+        .unwrap();
+
+        assert_eq!(step, Some(PointI::new(3, 0)));
+        assert_eq!(passable, [true; 5]);
+    }
+
+    #[test]
+    fn step_back_can_block_tiles_that_approach_the_threat() {
+        let mut passable = [true; 5];
+        let step = get_step_back(
+            5,
+            1,
+            &mut passable,
+            PointI::new(2, 0),
+            PointI::new(0, 0),
+            1,
+            false,
+        )
+        .unwrap();
+
+        assert_eq!(step, Some(PointI::new(3, 0)));
+        assert_eq!(passable, [true, false, true, true, true]);
+    }
+
+    #[test]
+    fn step_back_returns_none_when_the_escape_region_is_disconnected() {
+        let mut passable = [true, true, false, true, true];
+        let step = get_step_back(
+            5,
+            1,
+            &mut passable,
+            PointI::new(4, 0),
+            PointI::new(0, 0),
+            2,
+            true,
+        )
+        .unwrap();
+
+        assert_eq!(step, None);
+    }
+
+    #[test]
+    fn step_back_validates_inputs_before_mutating_passability() {
+        let mut passable = [true, true, true];
+        let before = passable;
+        let error = get_step_back(
+            3,
+            1,
+            &mut passable,
+            PointI::new(-1, 0),
+            PointI::new(0, 0),
+            1,
+            false,
+        )
+        .unwrap_err();
+
+        assert_eq!(error, PathError::CoordinateOutOfBounds { x: -1, y: 0 });
+        assert_eq!(passable, before);
+    }
+
 }
