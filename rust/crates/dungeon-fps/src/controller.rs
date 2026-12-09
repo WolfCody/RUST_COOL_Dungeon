@@ -383,12 +383,8 @@ mod tests {
     #[test]
     fn diagonal_movement_is_not_faster_than_straight_movement() {
         let map = open_map();
-        let mut straight = PlayerController::new(
-            Vec2::new(10.0, 10.0),
-            0.0,
-            ControllerConfig::default(),
-        )
-        .unwrap();
+        let mut straight =
+            PlayerController::new(Vec2::new(10.0, 10.0), 0.0, ControllerConfig::default()).unwrap();
         let mut diagonal = straight;
         for _ in 0..120 {
             straight
@@ -444,12 +440,8 @@ mod tests {
     #[test]
     fn aiming_ray_uses_current_mouse_look() {
         let map = open_map();
-        let mut player = PlayerController::new(
-            Vec2::new(10.0, 10.0),
-            0.0,
-            ControllerConfig::default(),
-        )
-        .unwrap();
+        let mut player =
+            PlayerController::new(Vec2::new(10.0, 10.0), 0.0, ControllerConfig::default()).unwrap();
         player
             .update(
                 1.0 / 120.0,
@@ -468,12 +460,8 @@ mod tests {
     #[test]
     fn rejects_invalid_controller_values() {
         let map = open_map();
-        let mut player = PlayerController::new(
-            Vec2::new(10.0, 10.0),
-            0.0,
-            ControllerConfig::default(),
-        )
-        .unwrap();
+        let mut player =
+            PlayerController::new(Vec2::new(10.0, 10.0), 0.0, ControllerConfig::default()).unwrap();
         assert_eq!(
             player.update(0.0, ControlInput::default(), collision(&map)),
             Err(ControllerError::InvalidDelta)
