@@ -248,7 +248,10 @@ impl Bag {
             return false;
         }
 
-        if self.items.iter().any(|stored| stored.instance_id == item.instance_id)
+        if self
+            .items
+            .iter()
+            .any(|stored| stored.instance_id == item.instance_id)
             || item.is_bag()
             || self.items.len() < self.capacity(context.second_weapon_equipped)
         {
@@ -272,7 +275,11 @@ impl Bag {
             return Ok(CollectOutcome::IgnoredNonPositiveQuantity);
         }
 
-        if self.items.iter().any(|stored| stored.instance_id == item.instance_id) {
+        if self
+            .items
+            .iter()
+            .any(|stored| stored.instance_id == item.instance_id)
+        {
             return Ok(CollectOutcome::AlreadyContained);
         }
 
@@ -501,7 +508,8 @@ impl Inventory {
     }
 
     pub fn backpack_capacity(&self) -> usize {
-        self.backpack.capacity(self.equipment[EquipmentSlot::SecondaryWeapon.index()].is_some())
+        self.backpack
+            .capacity(self.equipment[EquipmentSlot::SecondaryWeapon.index()].is_some())
     }
 
     fn context(&self, loading: bool) -> InventoryContext {
@@ -541,8 +549,7 @@ impl Inventory {
 
     pub fn get_item_by_type(&self, type_id: ItemTypeId) -> Option<&ItemStack> {
         self.iter_items().into_iter().find(|item| {
-            item.type_id == type_id
-                && (!self.lost_inventory || item.kept_through_lost_inventory)
+            item.type_id == type_id && (!self.lost_inventory || item.kept_through_lost_inventory)
         })
     }
 
@@ -629,9 +636,7 @@ mod tests {
         let mut inventory = Inventory::new(100);
         assert_eq!(inventory.backpack_capacity(), 20);
 
-        inventory
-            .collect(bag_item(10, 50, 5))
-            .unwrap();
+        inventory.collect(bag_item(10, 50, 5)).unwrap();
         assert_eq!(inventory.backpack_capacity(), 21);
 
         inventory.equip(EquipmentSlot::SecondaryWeapon, Some(item(90, 90, 1, false)));
@@ -649,7 +654,10 @@ mod tests {
         inventory.set_lost_inventory(true);
         assert!(inventory.equipped(EquipmentSlot::Weapon).is_none());
         assert_eq!(
-            inventory.equipped(EquipmentSlot::Armor).unwrap().instance_id,
+            inventory
+                .equipped(EquipmentSlot::Armor)
+                .unwrap()
+                .instance_id,
             2
         );
 
@@ -668,7 +676,9 @@ mod tests {
         let mut inventory = Inventory::new(100);
         inventory.set_lost_inventory(true);
         assert!(inventory.collect(item(1, 10, 1, false)).is_err());
-        assert!(inventory.collect_while_loading(item(2, 10, 1, false)).is_ok());
+        assert!(inventory
+            .collect_while_loading(item(2, 10, 1, false))
+            .is_ok());
     }
 
     #[test]
@@ -676,9 +686,7 @@ mod tests {
         let mut inventory = Inventory::new(100);
         inventory.equip(EquipmentSlot::Weapon, Some(item(1, 10, 1, false)));
         inventory.equip(EquipmentSlot::Armor, Some(item(2, 20, 1, false)));
-        inventory
-            .collect(bag_item(10, 50, 5))
-            .unwrap();
+        inventory.collect(bag_item(10, 50, 5)).unwrap();
         inventory
             .backpack_mut()
             .items
@@ -692,7 +700,11 @@ mod tests {
             .unwrap();
         inventory.collect(item(3, 30, 1, false)).unwrap();
 
-        let ids: Vec<_> = inventory.iter_items().iter().map(|item| item.instance_id).collect();
+        let ids: Vec<_> = inventory
+            .iter_items()
+            .iter()
+            .map(|item| item.instance_id)
+            .collect();
         assert_eq!(ids, vec![1, 2, 10, 11, 3]);
     }
 
@@ -716,7 +728,10 @@ mod tests {
             .unwrap();
 
         let bags = inventory.get_bags();
-        assert_eq!(bags.iter().map(|bag| bag.bag_id).collect::<Vec<_>>(), vec![100, 10, 11]);
+        assert_eq!(
+            bags.iter().map(|bag| bag.bag_id).collect::<Vec<_>>(),
+            vec![100, 10, 11]
+        );
     }
 
     #[test]
@@ -736,7 +751,8 @@ mod tests {
             .unwrap()
             .collect(item(2, 11, 1, false), InventoryContext::default())
             .unwrap();
-        bag.collect(nested_item, InventoryContext::default()).unwrap();
+        bag.collect(nested_item, InventoryContext::default())
+            .unwrap();
 
         let removed = bag.detach_all(2).unwrap();
         assert_eq!(removed.instance_id, 2);
@@ -753,7 +769,13 @@ mod tests {
         bag.collect(unique, InventoryContext::default()).unwrap();
 
         bag.resurrect();
-        assert_eq!(bag.items().iter().map(|item| item.instance_id).collect::<Vec<_>>(), vec![2]);
+        assert_eq!(
+            bag.items()
+                .iter()
+                .map(|item| item.instance_id)
+                .collect::<Vec<_>>(),
+            vec![2]
+        );
     }
 
     #[test]
@@ -785,7 +807,10 @@ mod tests {
             bag: Some(Box::new(Bag::new(100, 5))),
         };
         assert_eq!(
-            nested.collect(cycle_item, InventoryContext::default()).unwrap_err().reason,
+            nested
+                .collect(cycle_item, InventoryContext::default())
+                .unwrap_err()
+                .reason,
             CollectError::WouldCreateCycle
         );
     }
