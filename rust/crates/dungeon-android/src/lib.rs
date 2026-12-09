@@ -30,7 +30,9 @@ fn make_java_string(env: &mut JNIEnv<'_>, value: &str) -> jstring {
 /// Parse a nine-letter seed code using the Rust compatibility implementation.
 #[allow(unsafe_code)]
 #[no_mangle]
-pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_DungeonSeed_nativeConvertFromCode<'local>(
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_DungeonSeed_nativeConvertFromCode<
+    'local,
+>(
     mut env: JNIEnv<'local>,
     _class: JClass<'local>,
     code: JString<'local>,
@@ -55,7 +57,9 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_Dunge
 /// Format a numeric seed as the canonical AAA-AAA-AAA representation.
 #[allow(unsafe_code)]
 #[no_mangle]
-pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_DungeonSeed_nativeConvertToCode<'local>(
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_DungeonSeed_nativeConvertToCode<
+    'local,
+>(
     mut env: JNIEnv<'local>,
     _class: JClass<'local>,
     seed: jlong,
@@ -72,7 +76,9 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_Dunge
 /// Convert user input with the legacy code, numeric, and Java-hash precedence.
 #[allow(unsafe_code)]
 #[no_mangle]
-pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_DungeonSeed_nativeConvertFromText<'local>(
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_DungeonSeed_nativeConvertFromText<
+    'local,
+>(
     mut env: JNIEnv<'local>,
     _class: JClass<'local>,
     input: JString<'local>,
@@ -91,7 +97,9 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_Dunge
 /// Canonicalize valid seed codes while returning arbitrary text unchanged.
 #[allow(unsafe_code)]
 #[no_mangle]
-pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_DungeonSeed_nativeFormatText<'local>(
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_DungeonSeed_nativeFormatText<
+    'local,
+>(
     mut env: JNIEnv<'local>,
     _class: JClass<'local>,
     input: JString<'local>,
