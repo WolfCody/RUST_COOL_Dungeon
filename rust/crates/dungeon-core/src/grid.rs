@@ -190,7 +190,17 @@ mod tests {
 
         assert_eq!(
             distances,
-            [Some(1), Some(1), Some(1), Some(1), Some(0), Some(1), Some(1), Some(1), Some(1)]
+            [
+                Some(1),
+                Some(1),
+                Some(1),
+                Some(1),
+                Some(0),
+                Some(1),
+                Some(1),
+                Some(1),
+                Some(1)
+            ]
         );
     }
 
