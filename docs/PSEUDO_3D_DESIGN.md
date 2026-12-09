@@ -10,9 +10,10 @@ Do not use an isometric or oblique overhead camera for the main gameplay view. E
 
 ## Verified implementation status
 
-- `dungeon-fps` contains an initial Rust real-time controller, collision, look input, aim ray and weapon timing.
+- `dungeon-fps` contains an initial Rust real-time controller, collision, look input, aim ray, weapon timers and a tested 3D hitscan resolver for cylindrical enemy hitboxes.
+- `dungeon-fps::hitscan` selects the nearest target and rejects targets at or behind a supplied wall-occlusion distance; it does not yet apply damage or connect to production weapon shot events.
 - `dungeon-render` contains oblique projection math and CPU-side grid DDA raycasting for first-person wall queries.
-- DDA is rendering math only. There is not yet a GPU renderer, complete scene pipeline, asset loader or integrated 3D model.
+- DDA is rendering/world-query math only. There is not yet a GPU renderer, complete scene pipeline, asset loader or integrated 3D model.
 - The repository contains **no committed 3D mesh or AK-47 model**. The Sketchfab reference is an external candidate only; see [ASSET_ATTRIBUTION.md](ASSET_ATTRIBUTION.md).
 - The Android application still launches the inherited Java/LibGDX runtime. The new Rust FPS simulation and renderer are not yet connected to a playable Android application.
 
@@ -56,12 +57,13 @@ Combine inexpensive pseudo-3D world rendering with true 3D weapon geometry where
 
 1. **Rust world snapshot:** publish immutable room geometry, wall flags, visible actors, props and lighting. Rendering consumes snapshots but never decides damage, ammunition, hit confirmation or collision.
 2. **DDA wall traversal:** cast one ray per screen column through the 2D occupancy grid. Use nearest wall hit, side, distance and texture coordinate to build perspective-correct vertical wall spans.
-3. **Perspective correction:** use perpendicular camera-space distance for wall height/depth, not raw off-axis ray length. Keep depth per column or pixel for occlusion.
+3. **Hitscan occlusion handoff:** pass the nearest DDA wall distance into `dungeon-fps::hitscan::resolve_hitscan`. DDA distance is measured in the horizontal world plane; hitscan distance is measured along the normalized 3D aim ray. For non-zero pitch, convert it as `wall_distance_3d = wall_distance_2d / hypot(aim_ray.direction.x, aim_ray.direction.y)`. A wall at the same distance as an actor blocks the shot.
+4. **Perspective correction:** use perpendicular camera-space distance for wall height/depth, not raw off-axis ray length. Keep depth per column or pixel for occlusion.
 4. **Floor and ceiling:** start with floor/ceiling spans or plane casting. Add raised geometry only after wall projection is stable.
-5. **Actors and props:** use camera-facing billboards or low-poly meshes with depth testing. Enemies and objects must not draw through nearer walls.
-6. **Lighting:** begin with baked/static room lighting and inexpensive distance/side shading. Add muzzle flashes, impacts, alarms and moving threat lights only after the base renderer is stable.
-7. **Weapon viewmodel:** draw the active firearm in a separate foreground pass with its own depth buffer and camera transform; keep position, scale and FOV independent of the world camera.
-8. **HUD:** draw crosshair, ammunition, health, hit markers, interaction cues and touch controls in a final screen-space pass.
+6. **Actors and props:** use camera-facing billboards or low-poly meshes with depth testing. Enemies and objects must not draw through nearer walls.
+7. **Lighting:** begin with baked/static room lighting and inexpensive distance/side shading. Add muzzle flashes, impacts, alarms and moving threat lights only after the base renderer is stable.
+8. **Weapon viewmodel:** draw the active firearm in a separate foreground pass with its own depth buffer and camera transform; keep position, scale and FOV independent of the world camera.
+9. **HUD:** draw crosshair, ammunition, health, hit markers, interaction cues and touch controls in a final screen-space pass.
 
 The oblique projection stays available for minimap/debug use, never as the main camera.
 
@@ -94,7 +96,8 @@ Before downloading or committing it, complete the rights review in [ASSET_ATTRIB
 
 ## Acceptance tests
 
-- DDA returns the nearest wall cell, stable hit side, correct texture coordinate and expected distance.
+- DDA returns the nearest wall cell, stable hit side, correct texture coordinate and expected horizontal distance.
+- A 3D aim ray hits the nearest cylindrical target and does not hit a target at or behind the supplied DDA wall distance, including when aim pitch is non-zero.
 - Wall depth correctly hides actors and props; no sprite appears through a nearer wall.
 - Camera yaw/pitch and Android touch-look respond without visible action delay.
 - Weapon viewmodel stays stable while the world camera turns and does not cover the primary aim corridor.
