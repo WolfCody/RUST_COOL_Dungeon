@@ -14,7 +14,7 @@ fn throw_illegal_argument(env: &mut JNIEnv<'_>, message: impl AsRef<str>) {
 }
 
 fn read_java_string<'local>(
-    env: &JNIEnv<'local>,
+    env: &mut JNIEnv<'local>,
     value: &JString<'local>,
 ) -> Result<String, jni::errors::Error> {
     Ok(env.get_string(value)?.into())
@@ -37,7 +37,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_Dunge
     _class: JClass<'local>,
     code: JString<'local>,
 ) -> jlong {
-    let code = match read_java_string(&env, &code) {
+    let code = match read_java_string(&mut env, &code) {
         Ok(value) => value,
         Err(error) => {
             throw_illegal_argument(&mut env, error.to_string());
@@ -83,7 +83,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_Dunge
     _class: JClass<'local>,
     input: JString<'local>,
 ) -> jlong {
-    let input = match read_java_string(&env, &input) {
+    let input = match read_java_string(&mut env, &input) {
         Ok(value) => value,
         Err(error) => {
             throw_illegal_argument(&mut env, error.to_string());
@@ -104,7 +104,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_Dunge
     _class: JClass<'local>,
     input: JString<'local>,
 ) -> jstring {
-    let input = match read_java_string(&env, &input) {
+    let input = match read_java_string(&mut env, &input) {
         Ok(value) => value,
         Err(error) => {
             throw_illegal_argument(&mut env, error.to_string());
