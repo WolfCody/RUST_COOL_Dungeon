@@ -10,7 +10,6 @@ import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.shatteredpixel.shatteredpixeldungeon.fps.RustFpsBridge;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustGameModeBridge;
-import com.shatteredpixel.shatteredpixeldungeon.Chrome;
 import com.shatteredpixel.shatteredpixeldungeon.ShatteredPixelDungeon;
 import com.watabou.input.PointerEvent;
 import com.watabou.noosa.Camera;
@@ -120,10 +119,9 @@ public final class RustFpsScene extends PixelScene {
             bridge.step(Game.elapsed, forward, right,
                     lookDeltaX, lookDeltaY, sprint, fire, reload);
             bridge.castColumns(FIELD_OF_VIEW, MAX_VIEW_DISTANCE);
-            float[] state = bridge.state();
-            bridge.renderAk47(Gdx.graphics.getWidth(), Gdx.graphics.getHeight(),
-                    state[RustFpsBridge.RECOIL], state[RustFpsBridge.BOB_PHASE],
-                    state[RustFpsBridge.PLAYER_PITCH], lookDeltaX);
+            bridge.renderAkViewmodel(
+                    Gdx.graphics.getWidth(),
+                    Gdx.graphics.getHeight());
         } catch (RuntimeException error) {
             runtimeFailure = error;
         }
@@ -366,7 +364,7 @@ public final class RustFpsScene extends PixelScene {
         }
 
         private void drawWeapon() {
-            float[] triangles = bridge.ak47Triangles();
+            float[] triangles = bridge.viewmodelTriangles();
             for (int i = 0; i + 8 < triangles.length; i += 9) {
                 shapes.setColor(triangles[i + 6], triangles[i + 7], triangles[i + 8], 1.0f);
                 shapes.triangle(
