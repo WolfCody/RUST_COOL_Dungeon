@@ -9,7 +9,7 @@ package com.shatteredpixel.shatteredpixeldungeon.utils;
  */
 public final class RustFpsBridge implements AutoCloseable {
 
-    public static final int STATE_FLOATS = 19;
+    public static final int STATE_FLOATS = 20;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
@@ -29,6 +29,7 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int ENEMY_ALIVE = 16;
     public static final int RELOADING = 17;
     public static final int WEAPON_EMPTY = 18;
+    public static final int BOB_PHASE = 19;
 
     public static final int RAY_STRIDE = 3;
     public static final int RAY_DISTANCE = 0;

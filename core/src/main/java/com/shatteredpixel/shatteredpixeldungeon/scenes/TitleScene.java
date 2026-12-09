@@ -26,6 +26,7 @@ import com.shatteredpixel.shatteredpixeldungeon.Badges;
 import com.shatteredpixel.shatteredpixeldungeon.Chrome;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.GamesInProgress;
+import com.shatteredpixel.shatteredpixeldungeon.fps.RustGameModeBridge;
 import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
 import com.shatteredpixel.shatteredpixeldungeon.ShatteredPixelDungeon;
 import com.shatteredpixel.shatteredpixeldungeon.effects.BannerSprites;
@@ -40,6 +41,7 @@ import com.shatteredpixel.shatteredpixeldungeon.ui.ExitButton;
 import com.shatteredpixel.shatteredpixeldungeon.ui.IconButton;
 import com.shatteredpixel.shatteredpixeldungeon.ui.Icons;
 import com.shatteredpixel.shatteredpixeldungeon.ui.StyledButton;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RustGameModeBridge;
 import com.shatteredpixel.shatteredpixeldungeon.ui.TitleBackground;
 import com.shatteredpixel.shatteredpixeldungeon.ui.Window;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndOptions;
@@ -70,6 +72,7 @@ public class TitleScene extends PixelScene {
 
 	private StyledButton btnPlay;
 	private StyledButton btnFps;
+	private StyledButton btnFpsMode;
 	private StyledButton btnSupport;
 	private StyledButton btnRankings;
 	private StyledButton btnJournal;
@@ -179,6 +182,15 @@ public class TitleScene extends PixelScene {
 			}
 		};
 		add(btnFps);
+		btnFpsMode = new StyledButton(GREY_TR, "FPS MODE"){
+			@Override
+			protected void onClick() {
+				if (RustGameModeBridge.enterFpsMode()) {
+					ShatteredPixelDungeon.switchScene(RustFpsScene.class);
+				}
+			}
+		};
+		add(btnFpsMode);
 
 		btnSupport = new SupportButton(GREY_TR, Messages.get(this, "support"));
 		add(btnSupport);
@@ -237,6 +249,11 @@ public class TitleScene extends PixelScene {
 			align(btnPlay);
 			btnSupport.setRect(btnPlay.right()+2, btnPlay.top(), supportWidth, BTN_HEIGHT);
 			btnFps.setRect(btnSupport.right()+2, btnPlay.top(), fpsWidth, BTN_HEIGHT);
+			float firstRowWidth = (buttonAreaWidth - 4) / 3f;
+			btnPlay.setRect(btnAreaLeft, insets.top + topRegion+GAP, firstRowWidth, BTN_HEIGHT);
+			align(btnPlay);
+			btnFpsMode.setRect(btnPlay.right()+2, btnPlay.top(), firstRowWidth, BTN_HEIGHT);
+			btnSupport.setRect(btnFpsMode.right()+2, btnPlay.top(), firstRowWidth, BTN_HEIGHT);
 			btnRankings.setRect(btnPlay.left(), btnPlay.bottom()+ GAP, (float) (Math.floor(buttonAreaWidth/3f)-1), BTN_HEIGHT);
 			btnJournal.setRect(btnRankings.right()+2, btnRankings.top(), btnRankings.width(), BTN_HEIGHT);
 			btnNews.setRect(btnJournal.right()+2, btnJournal.top(), btnRankings.width(), BTN_HEIGHT);
@@ -244,12 +261,15 @@ public class TitleScene extends PixelScene {
 			btnChanges.setRect(btnSettings.right()+2, btnSettings.top(), btnRankings.width(), BTN_HEIGHT);
 			btnAbout.setRect(btnChanges.right()+2, btnSettings.top(), btnRankings.width(), BTN_HEIGHT);
 		} else {
-			btnPlay.setRect(btnAreaLeft, insets.top + topRegion+GAP, buttonAreaWidth, BTN_HEIGHT);
+			float firstRowWidth = (buttonAreaWidth - 2) / 2f;
+			btnPlay.setRect(btnAreaLeft, insets.top + topRegion+GAP, firstRowWidth, BTN_HEIGHT);
 			align(btnPlay);
 			float supportWidth = buttonAreaWidth * 0.66f;
 			btnSupport.setRect(btnAreaLeft, btnPlay.bottom()+ GAP, supportWidth, BTN_HEIGHT);
 			btnFps.setRect(btnSupport.right()+2, btnSupport.top(),
 					buttonAreaWidth - supportWidth - 2, BTN_HEIGHT);
+			btnFpsMode.setRect(btnPlay.right()+2, btnPlay.top(), firstRowWidth, BTN_HEIGHT);
+			btnSupport.setRect(btnPlay.left(), btnPlay.bottom()+ GAP, buttonAreaWidth, BTN_HEIGHT);
 			btnRankings.setRect(btnPlay.left(), btnSupport.bottom()+ GAP, (buttonAreaWidth/2)-1, BTN_HEIGHT);
 			btnJournal.setRect(btnRankings.right()+2, btnRankings.top(), btnRankings.width(), BTN_HEIGHT);
 			btnNews.setRect(btnRankings.left(), btnRankings.bottom()+ GAP, btnRankings.width(), BTN_HEIGHT);
@@ -330,6 +350,7 @@ public class TitleScene extends PixelScene {
 		//signs.am = alpha; handles this itself
 
 		btnPlay.enable(alpha != 0);
+		btnFpsMode.enable(alpha != 0);
 		btnSupport.enable(alpha != 0);
 		btnRankings.enable(alpha != 0);
 		btnJournal.enable(alpha != 0);
@@ -339,6 +360,7 @@ public class TitleScene extends PixelScene {
 		btnAbout.enable(alpha != 0);
 
 		btnPlay.alpha(alpha);
+		btnFpsMode.alpha(alpha);
 		btnSupport.alpha(alpha);
 		btnRankings.alpha(alpha);
 		btnJournal.alpha(alpha);

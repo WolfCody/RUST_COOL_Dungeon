@@ -16,6 +16,7 @@ use jni::objects::{JClass, JFloatArray};
 use jni::sys::{jboolean, jfloat, jint, jlong};
 use jni::JNIEnv;
 use std::collections::HashMap;
+use core::f32::consts::TAU;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
@@ -26,7 +27,7 @@ const MAX_MAP_CELLS: usize = 65_536;
 const MAX_RAY_DISTANCE: f32 = 64.0;
 const ENEMY_SIGHT_RANGE: f32 = 8.0;
 const ENEMY_RADIUS: f32 = 0.4;
-const OUTPUT_FLOATS: usize = 19;
+const OUTPUT_FLOATS: usize = 20;
 const COLUMN_FLOATS: usize = 3;
 
 static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
@@ -45,6 +46,7 @@ struct AndroidFpsSession {
     interpolation_alpha: f32,
     dropped_seconds: f32,
     last_step_count: f32,
+    viewmodel_bob_phase: f32,
 }
 
 #[derive(Clone, Copy)]
@@ -140,6 +142,7 @@ impl AndroidFpsSession {
             interpolation_alpha: 0.0,
             dropped_seconds: 0.0,
             last_step_count: 0.0,
+            viewmodel_bob_phase: 0.0,
         })
     }
 
@@ -216,6 +219,10 @@ impl AndroidFpsSession {
         self.interpolation_alpha = advance.interpolation_alpha;
         self.dropped_seconds = advance.dropped_seconds as f32;
         self.last_step_count = advance.fixed_steps as f32;
+        let movement = controls.move_forward.hypot(controls.move_right).clamp(0.0, 1.0);
+        self.viewmodel_bob_phase = (self.viewmodel_bob_phase
+            + self.clock.step_seconds() as f32 * advance.fixed_steps as f32 * movement * 8.2)
+            .rem_euclid(TAU);
 
         let accumulated_look_x = self.pending_look_x + controls.look_x;
         let accumulated_look_y = self.pending_look_y + controls.look_y;
@@ -224,6 +231,17 @@ impl AndroidFpsSession {
             self.pending_look_y = accumulated_look_y;
             return Ok(());
         }
+
+        let movement_intensity = controls
+            .move_forward
+            .hypot(controls.move_right)
+            .clamp(0.0, 1.0);
+        self.viewmodel_bob_phase = (self.viewmodel_bob_phase
+            + self.clock.step_seconds() as f32
+                * advance.fixed_steps as f32
+                * movement_intensity
+                * 8.2)
+            .rem_euclid(core::f32::consts::TAU);
 
         let look_x_per_step = accumulated_look_x / advance.fixed_steps as f32;
         let look_y_per_step = accumulated_look_y / advance.fixed_steps as f32;
@@ -304,6 +322,7 @@ impl AndroidFpsSession {
             enemy_alive as u8 as f32,
             frame.is_some_and(|value| value.weapon.reloading) as u8 as f32,
             frame.is_some_and(|value| value.weapon.empty) as u8 as f32,
+            self.viewmodel_bob_phase,
         ]
     }
 }
@@ -388,7 +407,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     handle
 }
 
-/// Advance the authoritative FPS simulation and fill a reusable 19-float state array.
+/// Advance the authoritative FPS simulation and fill a reusable 20-float state array.
 #[allow(unsafe_code)]
 #[no_mangle]
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeStep(
@@ -414,6 +433,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             &mut env,
             "FPS state output array must contain exactly 19 floats",
         );
+        throw_argument(&mut env, "FPS state output array must contain exactly 20 floats");
         return 0;
     }
 
@@ -676,7 +696,7 @@ mod tests {
     #[test]
     fn render_column_output_contains_three_floats_per_ray() {
         assert_eq!(COLUMN_FLOATS, 3);
-        assert_eq!(OUTPUT_FLOATS, 19);
+        assert_eq!(OUTPUT_FLOATS, 20);
     }
 
     #[test]
