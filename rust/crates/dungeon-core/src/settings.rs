@@ -126,7 +126,10 @@ impl SettingsStore {
                 self.put_string(key, default);
                 default.to_owned()
             }
-            Some(_) => default.to_owned(),
+            Some(_) => {
+                self.put_string(key, default);
+                default.to_owned()
+            }
         }
     }
 }
@@ -183,13 +186,13 @@ mod tests {
     }
 
     #[test]
-    fn wrong_string_type_uses_default_without_overwriting_value() {
+    fn wrong_string_type_uses_default_and_repairs_value() {
         let mut settings = SettingsStore::new();
         settings.put_int("language", 3);
         assert_eq!(settings.get_string("language", "en"), "en");
         assert_eq!(
             settings.value("language"),
-            Some(&PreferenceValue::Integer(3))
+            Some(&PreferenceValue::String("en".to_owned()))
         );
     }
 }
