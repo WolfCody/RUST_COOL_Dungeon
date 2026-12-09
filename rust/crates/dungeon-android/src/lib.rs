@@ -1318,7 +1318,7 @@ mod corrosion_jni_tests {
 
     #[test]
     fn dead_corrosion_target_packs_detach_without_spending_or_mutating_state() {
-        let state = CorrosionState::from_saved_state(4.25, 2.5);
+        let mut state = CorrosionState::from_saved_state(4.25, 2.5);
         let outcome = state.tick(false, 10);
         let packed = pack_corrosion_tick(state, outcome);
 
