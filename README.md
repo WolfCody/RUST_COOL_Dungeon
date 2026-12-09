@@ -38,17 +38,26 @@ Dungeon code while the independent replacement is being built; see the
   - [Compiling for Android](docs/compiling-for-android.md)
   - [Compiling for Desktop Platforms](docs/compiling-for-desktop.md)
 - [Recommended changes for making your own version](docs/recommended-changes.md)
+- [Standalone Apache Rust core](standalone/README.md)
 
-## Rust workspace
+## Rust workspaces
 
-The platform-independent Rust workspace is under `rust/`. From the repository
-root:
+The existing migration workspace is under `rust/`. From the repository root:
 
 ```sh
 cargo fmt --manifest-path rust/Cargo.toml --all -- --check
 cargo test --manifest-path rust/Cargo.toml --workspace --all-targets
 cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
 python3 tools/rust_migration_metrics.py
+```
+
+The independent clean-room package lives under `standalone/` and has its own
+Apache-2.0 license boundary:
+
+```sh
+cargo fmt --manifest-path standalone/Cargo.toml --all -- --check
+cargo test --manifest-path standalone/Cargo.toml --all-targets
+cargo clippy --manifest-path standalone/Cargo.toml --all-targets -- -D warnings
 ```
 
 The SLOC report measures source volume, not runtime integration. Check the
@@ -60,8 +69,9 @@ been achieved.
 **The repository is not currently Apache-2.0 licensed as a whole.** It contains
 inherited GPL-3.0-or-later material, so [LICENSE.txt](LICENSE.txt), upstream
 copyright notices and applicable attribution must remain intact while that
-material remains. New independently authored components may move to Apache
-License 2.0 only after provenance and rights review. See
+material remains. The new `standalone/` package is separately marked Apache
+License 2.0 and is authored independently; its license does not relicense the
+legacy application. See
 [LICENSING_AND_CLEAN_REWRITE.md](docs/LICENSING_AND_CLEAN_REWRITE.md) for the
 transition gates. Do not remove or relabel third-party notices to make the
 project appear independent.
