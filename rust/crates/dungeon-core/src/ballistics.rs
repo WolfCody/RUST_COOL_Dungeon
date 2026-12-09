@@ -206,11 +206,7 @@ impl Ballistica {
                 }
             }
 
-            if first_collision.is_none()
-                && index != source
-                && stop_chars
-                && characters[index]
-            {
+            if first_collision.is_none() && index != source && stop_chars && characters[index] {
                 first_collision = Some(index);
             }
 
@@ -261,11 +257,7 @@ impl Ballistica {
     }
 }
 
-fn checked_index(
-    grid: GridSize,
-    point: PointI,
-    is_source: bool,
-) -> Result<usize, BallisticaError> {
+fn checked_index(grid: GridSize, point: PointI, is_source: bool) -> Result<usize, BallisticaError> {
     let index = usize::try_from(point.x)
         .ok()
         .zip(usize::try_from(point.y).ok())
@@ -322,8 +314,14 @@ mod tests {
     fn horizontal_line_contains_tiles_in_order() {
         let (grid, passable, avoid, solid, characters) = open_map(7, 3);
         let line = Ballistica::build(
-            grid, PointI::new(1, 1), PointI::new(5, 1),
-            &passable, &avoid, &solid, &characters, BallisticaParams::WONT_STOP,
+            grid,
+            PointI::new(1, 1),
+            PointI::new(5, 1),
+            &passable,
+            &avoid,
+            &solid,
+            &characters,
+            BallisticaParams::WONT_STOP,
         ).unwrap();
 
         assert_eq!(line.path, vec![8, 9, 10, 11, 12]);
@@ -336,8 +334,14 @@ mod tests {
     fn diagonal_line_uses_legacy_major_axis_tie_rule() {
         let (grid, passable, avoid, solid, characters) = open_map(6, 6);
         let line = Ballistica::build(
-            grid, PointI::new(1, 1), PointI::new(4, 4),
-            &passable, &avoid, &solid, &characters, BallisticaParams::WONT_STOP,
+            grid,
+            PointI::new(1, 1),
+            PointI::new(4, 4),
+            &passable,
+            &avoid,
+            &solid,
+            &characters,
+            BallisticaParams::WONT_STOP,
         ).unwrap();
 
         assert_eq!(line.path, vec![7, 14, 21, 28]);
@@ -347,8 +351,14 @@ mod tests {
     fn target_collision_keeps_the_full_trajectory() {
         let (grid, passable, avoid, solid, characters) = open_map(8, 3);
         let line = Ballistica::build(
-            grid, PointI::new(1, 1), PointI::new(5, 1),
-            &passable, &avoid, &solid, &characters, BallisticaParams::STOP_TARGET,
+            grid,
+            PointI::new(1, 1),
+            PointI::new(5, 1),
+            &passable,
+            &avoid,
+            &solid,
+            &characters,
+            BallisticaParams::STOP_TARGET,
         ).unwrap();
 
         assert_eq!(line.collision_pos, at(grid, 5, 1));
@@ -361,8 +371,14 @@ mod tests {
         let (grid, mut passable, avoid, solid, characters) = open_map(7, 3);
         passable[at(grid, 3, 1)] = false;
         let line = Ballistica::build(
-            grid, PointI::new(1, 1), PointI::new(5, 1),
-            &passable, &avoid, &solid, &characters, BallisticaParams::STOP_SOLID,
+            grid,
+            PointI::new(1, 1),
+            PointI::new(5, 1),
+            &passable,
+            &avoid,
+            &solid,
+            &characters,
+            BallisticaParams::STOP_SOLID,
         ).unwrap();
 
         assert_eq!(line.collision_pos, at(grid, 2, 1));
@@ -377,8 +393,13 @@ mod tests {
         solid[occupied] = true;
         characters[occupied] = true;
         let line = Ballistica::build(
-            grid, PointI::new(1, 1), PointI::new(5, 1),
-            &passable, &avoid, &solid, &characters,
+            grid,
+            PointI::new(1, 1),
+            PointI::new(5, 1),
+            &passable,
+            &avoid,
+            &solid,
+            &characters,
             BallisticaParams::STOP_SOLID | BallisticaParams::STOP_CHARS,
         ).unwrap();
 
@@ -387,17 +408,23 @@ mod tests {
 
     #[test]
     fn ignore_soft_solid_skips_passable_or_avoidable_solids() {
-        let (grid, passable, mut avoid, mut solid, mut characters) = open_map(7, 3);
+        let (grid, mut passable, mut avoid, mut solid, mut characters) = open_map(7, 3);
         solid[at(grid, 2, 1)] = true;
         avoid[at(grid, 3, 1)] = true;
         solid[at(grid, 3, 1)] = true;
         let hard_wall = at(grid, 4, 1);
+        passable[hard_wall] = false;
         characters[hard_wall] = true;
         solid[hard_wall] = true;
 
         let line = Ballistica::build(
-            grid, PointI::new(1, 1), PointI::new(5, 1),
-            &passable, &avoid, &solid, &characters,
+            grid,
+            PointI::new(1, 1),
+            PointI::new(5, 1),
+            &passable,
+            &avoid,
+            &solid,
+            &characters,
             BallisticaParams::STOP_SOLID | BallisticaParams::IGNORE_SOFT_SOLID,
         ).unwrap();
 
@@ -408,8 +435,14 @@ mod tests {
     fn sub_path_is_inclusive_and_invalid_ranges_are_empty() {
         let (grid, passable, avoid, solid, characters) = open_map(8, 3);
         let line = Ballistica::build(
-            grid, PointI::new(1, 1), PointI::new(5, 1),
-            &passable, &avoid, &solid, &characters, BallisticaParams::WONT_STOP,
+            grid,
+            PointI::new(1, 1),
+            PointI::new(5, 1),
+            &passable,
+            &avoid,
+            &solid,
+            &characters,
+            BallisticaParams::WONT_STOP,
         ).unwrap();
 
         assert_eq!(line.sub_path(1, 2), vec![10, 11]);
@@ -422,8 +455,14 @@ mod tests {
     fn same_source_and_target_is_one_cell() {
         let (grid, passable, avoid, solid, characters) = open_map(3, 3);
         let line = Ballistica::build(
-            grid, PointI::new(1, 1), PointI::new(1, 1),
-            &passable, &avoid, &solid, &characters, BallisticaParams::PROJECTILE,
+            grid,
+            PointI::new(1, 1),
+            PointI::new(1, 1),
+            &passable,
+            &avoid,
+            &solid,
+            &characters,
+            BallisticaParams::PROJECTILE,
         ).unwrap();
 
         assert_eq!(line.path, vec![4]);
@@ -437,22 +476,43 @@ mod tests {
 
         assert_eq!(
             Ballistica::build(
-                grid, PointI::new(0, 0), PointI::new(1, 1),
-                &passable[..8], &avoid, &solid, &characters, BallisticaParams::WONT_STOP,
+                grid,
+                PointI::new(0, 0),
+                PointI::new(1, 1),
+                &passable[..8],
+                &avoid,
+                &solid,
+                &characters,
+                BallisticaParams::WONT_STOP,
             ),
-            Err(BallisticaError::PassabilityLengthMismatch { expected: 9, actual: 8 })
+            Err(BallisticaError::PassabilityLengthMismatch {
+                expected: 9,
+                actual: 8,
+            })
         );
         assert_eq!(
             Ballistica::build(
-                grid, PointI::new(-1, 0), PointI::new(1, 1),
-                &passable, &avoid, &solid, &characters, BallisticaParams::WONT_STOP,
+                grid,
+                PointI::new(-1, 0),
+                PointI::new(1, 1),
+                &passable,
+                &avoid,
+                &solid,
+                &characters,
+                BallisticaParams::WONT_STOP,
             ),
             Err(BallisticaError::SourceOutOfBounds { x: -1, y: 0 })
         );
         assert_eq!(
             Ballistica::build(
-                grid, PointI::new(0, 0), PointI::new(4, 1),
-                &passable, &avoid, &solid, &characters, BallisticaParams::WONT_STOP,
+                grid,
+                PointI::new(0, 0),
+                PointI::new(4, 1),
+                &passable,
+                &avoid,
+                &solid,
+                &characters,
+                BallisticaParams::WONT_STOP,
             ),
             Err(BallisticaError::TargetOutOfBounds { x: 4, y: 1 })
         );
