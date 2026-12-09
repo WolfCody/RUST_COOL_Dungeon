@@ -44,6 +44,7 @@ public class Poison extends Buff implements Hero.Doom, Buff.DOTbuff {
 	private static final int POISON_TICK_SPEND = 1 << 1;
 	private static final int POISON_TICK_DETACH = 1 << 2;
 
+	// JNI result layout: remaining float bits, tick damage, then action flags.
 	private final int[] rustTickState = new int[3];
 
 	private static native boolean nativeAdvanceTick(
