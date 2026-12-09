@@ -367,9 +367,7 @@ pub fn choose_enemy(context: &MobAiContext<'_>) -> MobEnemySelection {
 
         if (candidate.can_attack && !closest.can_attack)
             || candidate.approach_distance < closest_distance
-        {
-            closest = candidate;
-        } else if (candidate.is_hero && candidate.approach_distance == closest_distance)
+            || (candidate.is_hero && candidate.approach_distance == closest_distance)
             || (candidate.can_attack && closest.can_attack)
         {
             closest = candidate;
