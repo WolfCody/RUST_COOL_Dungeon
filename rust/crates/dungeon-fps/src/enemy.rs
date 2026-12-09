@@ -206,11 +206,6 @@ impl EnemyBrain {
             self.memory_remaining = 0.0;
             self.timer_remaining = 0.0;
             self.windup_target_id = None;
-            self.velocity = move_towards(
-                self.velocity,
-                Vec2::default(),
-                self.config.acceleration * delta_seconds,
-            );
             self.advance_position(delta_seconds, None, 0.0, collision);
             return Ok(self.frame(false, None));
         }
@@ -230,9 +225,9 @@ impl EnemyBrain {
         };
 
         if player_visible {
-            self.remember(perception.player_position, perception.player_id);
+            self.remember(perception.player_position);
         } else if let Some(noise) = heard_noise {
-            self.remember(noise.position, noise.source_id);
+            self.remember(noise.position);
         } else {
             self.memory_remaining = (self.memory_remaining - delta_seconds).max(0.0);
             if self.memory_remaining <= 0.0 {
@@ -316,7 +311,7 @@ impl EnemyBrain {
         Ok(self.frame(attack_windup_started, attack))
     }
 
-    fn remember(&mut self, position: Vec2, target_id: u64) {
+    fn remember(&mut self, position: Vec2) {
         self.last_known_target = Some(position);
         self.memory_remaining = self.config.memory_seconds;
     }
