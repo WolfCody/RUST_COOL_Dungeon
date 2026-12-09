@@ -6,7 +6,7 @@ The fork is a Gradle-based, multi-platform Shattered Pixel Dungeon derivative. S
 
 The Rust workspace under rust/ now contains two platform-independent crates:
 
-- **dungeon-core:** GameMath speed/gate equivalents, safe BArray slice operations, PointI/PointF/RectI geometry, checked row-major grid primitives, eight-neighbour distance maps, and recursive ShadowCaster field-of-view.
+- **dungeon-core:** safe BArray slice operations, deterministic math helpers, PointI/PointF/RectI geometry, checked row-major grid primitives, grid distance maps, recursive ShadowCaster field-of-view, and canonical projectile tracing/collision selection (`ballistics`).
 - **dungeon-pathfinding:** legacy-ordered eight-neighbour distance maps, shortest-path reconstruction, first-step lookup, finite distance limits, blocked-start handling, and the retreat/step-back operation.
 
 The Rust modules have host-side tests, but they are not yet the authoritative game runtime. No 75% completion claim is made. Legacy Java code must remain until Rust callers are integrated and behavior parity is demonstrated against fixtures and supported platforms.
@@ -15,16 +15,16 @@ The Rust modules have host-side tests, but they are not yet the authoritative ga
 
 ## Verified production-SLOC baseline
 
-The latest successful full Rust workflow on 2026-12-09, for the code merged as commit 6d0a651acad365b8140d3697fb15b35d67650b34, reported:
+The latest successful full Rust workflow on the cleanup PR (the same source tree as master commit `3eb4b059631b1d4221b97f4ccbe8460cc6ceedf5`) reported:
 
 | Measure | Verified value |
 |---|---:|
-| Rust production SLOC | 1,028 |
+| Rust production SLOC | 1,534 |
 | Non-Rust production SLOC | 166,103 |
-| Total eligible production SLOC | 167,131 |
-| Rust share | **0.62%** |
+| Total eligible production SLOC | 167,637 |
+| Rust share | **0.92%** |
 | Target | **75.00%** |
-| Remaining gap | **74.38 percentage points** |
+| Remaining gap | **74.08 percentage points** |
 
 This is a source-line measurement, not a file-count estimate. Reproduce it from the repository root:
 
@@ -63,14 +63,19 @@ The goal remains at least 75% of maintained production source lines in Rust. Eve
 ## Next migration slice
 
 1. **Create golden fixtures from the existing Java implementations.** For PathFinder, cover distance maps, route tie-breaking, blocked destinations, occupied starts, finite limits, and getStepBack retreat behavior. For ShadowCaster, cover open rooms, walls, corners, narrow corridors, map edges, and distances from 0 to the legacy maximum.
-2. **Port the Level-level visibility composition.** The Java Level.updateFieldOfView pipeline also applies blindness/shadows, grass transparency for specific classes, smoke blocking, MindVision/MagicalSight, allies, and other entity rules. The new Rust ShadowCaster only ports the geometric field-of-view algorithm; those gameplay rules are not yet migrated.
-3. **Introduce a narrow runtime boundary.** Call whole Rust subsystem operations from the game rather than crossing JNI for every tiny helper. Keep Java callers until the Rust path is proven on real levels.
-4. **Move the deterministic simulation foundations.** Port RNG, actor identity, turn scheduling, and event ordering before combat, items, buffs, and dungeon generation.
-5. **Retire Java subsystem-by-subsystem.** Remove old Java logic only after all callers use the Rust implementation and parity tests pass.
+2. **Validate projectile and visibility parity.** Capture Java `Ballistica` and `ShadowCaster` golden fixtures for edge cells, collision precedence, target continuation, open rooms, walls, corners, and map borders. The Rust Ballistica port now uses the actual `Level.insideMap` interior bounds; callers are not yet switched to it.
+3. **Port the Level-level visibility composition.** The Java Level.updateFieldOfView pipeline also applies blindness/shadows, grass transparency for specific classes, smoke blocking, MindVision/MagicalSight, allies, and other entity rules. The new Rust ShadowCaster only ports the geometric field-of-view algorithm; those gameplay rules are not yet migrated.
+4. **Introduce a narrow runtime boundary.** Call whole Rust subsystem operations from the game rather than crossing JNI for every tiny helper. Keep Java callers until the Rust path is proven on real levels.
+5. **Move the deterministic simulation foundations.** Port RNG, actor identity, turn scheduling, and event ordering before combat, items, buffs, and dungeon generation.
+6. **Retire Java subsystem-by-subsystem.** Remove old Java logic only after all callers use the Rust implementation and parity tests pass.
 
 The dedicated dungeon-pathfinding crate is the single path/retreat implementation. dungeon-core retains generic grid primitives and a basic distance-map facility; do not reintroduce a second full PathFinder module in dungeon-core.
 
 ## Build and quality gates
+
+The current maintained Rust source tree contains **9 Rust source files** alongside **1,324 Java source files**. File counts are inventory-only and do not measure migration progress.
+
+The canonical `dungeon-core::ballistics` module is the single projectile-tracing implementation. An accidentally duplicated, unexported `ballistica.rs` implementation was removed so the SLOC report does not count dead duplicate code.
 
 The Rust GitHub Actions workflow checks:
 
@@ -79,7 +84,7 @@ The Rust GitHub Actions workflow checks:
 - cargo clippy --workspace --all-targets -- -D warnings;
 - the production-SLOC migration inventory.
 
-The latest successful full run passed formatting, **39 Rust tests** (27 in dungeon-core and 12 in dungeon-pathfinding), Clippy with warnings denied, and the SLOC report. These are host-side Rust checks. Android, desktop, iOS Gradle builds, app launch smoke tests, and save compatibility are still separate gates and must not be inferred from the host workflow.
+The latest successful full run passed formatting, **49 Rust tests** (37 in dungeon-core and 12 in dungeon-pathfinding), Clippy with warnings denied, and the SLOC report. These are host-side Rust checks. Android, desktop, iOS Gradle builds, app launch smoke tests, and save compatibility are still separate gates and must not be inferred from the host workflow.
 
 ## Pseudo-3D direction
 
