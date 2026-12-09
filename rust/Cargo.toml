@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/dungeon-core",
     "crates/dungeon-pathfinding",
+    "crates/dungeon-render",
 ]
 
 [workspace.package]
