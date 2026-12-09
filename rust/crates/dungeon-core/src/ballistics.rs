@@ -145,8 +145,13 @@ impl Ballistica {
             BallisticaError::CharactersLengthMismatch { expected, actual }
         })?;
 
-        // The legacy zero-length case steps outside its source because its
-        // major axis is zero. Define the natural single-cell trajectory.
+        // Match Level.insideMap: the outer tile ring is not traversable
+        // by Ballistica and must not be included in a projectile trajectory.
+        if !inside_map(grid, source) {
+            return Err(BallisticaError::EmptyTrajectory);
+        }
+
+        // Define a zero-length ray as a one-cell trajectory.
         if source == target {
             return Ok(Self {
                 path: vec![source],
@@ -181,7 +186,7 @@ impl Ballistica {
         let mut error = major / 2;
         let area_i64 = i64::try_from(area).unwrap_or(i64::MAX);
 
-        while cell >= 0 && cell < area_i64 {
+        while cell >= 0 && cell < area_i64 && inside_map(grid, cell as usize) {
             let index = cell as usize;
 
             // Impassable, non-avoidable terrain without a character collides
@@ -257,6 +262,18 @@ impl Ballistica {
     }
 }
 
+fn inside_map(grid: GridSize, index: usize) -> bool {
+    let width = grid.width();
+    let height = grid.height();
+    if width < 3 || height < 3 {
+        return false;
+    }
+
+    let x = index % width;
+    let y = index / width;
+    x > 0 && x < width - 1 && y > 0 && y < height - 1
+}
+
 fn checked_index(grid: GridSize, point: PointI, is_source: bool) -> Result<usize, BallisticaError> {
     let index = usize::try_from(point.x)
         .ok()
@@ -325,10 +342,10 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(line.path, (8..=20).collect::<Vec<_>>());
+        assert_eq!(line.path, (8..=12).collect::<Vec<_>>());
         assert_eq!(line.source_pos, 8);
-        assert_eq!(line.collision_pos, 20);
-        assert_eq!(line.distance, 12);
+        assert_eq!(line.collision_pos, 12);
+        assert_eq!(line.distance, 4);
     }
 
     #[test]
@@ -346,16 +363,16 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(line.path, vec![7, 14, 21, 28, 35]);
+        assert_eq!(line.path, vec![7, 14, 21, 28]);
     }
 
     #[test]
     fn target_collision_keeps_the_full_trajectory() {
-        let (grid, passable, avoid, solid, characters) = open_map(8, 3);
+        let (grid, passable, avoid, solid, characters) = open_map(7, 3);
         let line = Ballistica::build(
             grid,
             PointI::new(1, 1),
-            PointI::new(5, 1),
+            PointI::new(3, 1),
             &passable,
             &avoid,
             &solid,
@@ -364,9 +381,9 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(line.collision_pos, at(grid, 5, 1));
-        assert_eq!(line.path, (9..=23).collect::<Vec<_>>());
-        assert_eq!(line.path_to_collision(), vec![9, 10, 11, 12, 13]);
+        assert_eq!(line.collision_pos, at(grid, 3, 1));
+        assert_eq!(line.path, (8..=12).collect::<Vec<_>>());
+        assert_eq!(line.path_to_collision(), vec![8, 9, 10]);
     }
 
     #[test]
@@ -453,7 +470,7 @@ mod tests {
         .unwrap();
 
         assert_eq!(line.sub_path(1, 2), vec![10, 11]);
-        assert_eq!(line.sub_path(3, 99), (12..=23).collect::<Vec<_>>());
+        assert_eq!(line.sub_path(3, 99), vec![12, 13, 14]);
         assert!(line.sub_path(15, 16).is_empty());
         assert!(line.sub_path(2, 1).is_empty());
     }
@@ -525,4 +542,22 @@ mod tests {
             Err(BallisticaError::TargetOutOfBounds { x: 4, y: 1 })
         );
     }
+    #[test]
+    fn outer_border_is_excluded_from_projectile_paths() {
+        let (grid, passable, avoid, solid, characters) = open_map(5, 5);
+        assert_eq!(
+            Ballistica::build(
+                grid,
+                PointI::new(0, 2),
+                PointI::new(3, 2),
+                &passable,
+                &avoid,
+                &solid,
+                &characters,
+                BallisticaParams::PROJECTILE,
+            ),
+            Err(BallisticaError::EmptyTrajectory)
+        );
+    }
+
 }
