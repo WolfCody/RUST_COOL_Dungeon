@@ -367,7 +367,7 @@ pub fn get_step_back(
     let cur_index = shape.index_of(cur)?;
     let from_index = shape.index_of(from)?;
 
-    let (mut escape_distances, mut target_distance) =
+    let (escape_distances, mut target_distance) =
         build_escape_distance_map(shape, passable, cur_index, from_index, lookahead)?;
 
     if target_distance == 0 {
