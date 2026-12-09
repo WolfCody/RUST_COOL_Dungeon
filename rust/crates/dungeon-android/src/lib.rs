@@ -9,6 +9,7 @@ mod game_mode;
 mod viewmodel_jni;
 
 use dungeon_core::{
+    bleeding,
     blob_effects::{
         self, FireCellInput, FireCellOutcome, FreezingCellOutcome, FreezingCharacterInput,
         FreezingCharacterOutcome,
@@ -266,6 +267,39 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_buff
 ) -> jint {
     let mut state = BurningState::from_saved_state(left, false, 0, next_hit);
     state.total_incoming_damage(scaling_depth, 0)
+}
+
+/// Resolve the positive damage from one Bleeding tick using Java rounding.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_buffs_Bleeding_nativeTickDamage(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    level: jfloat,
+) -> jint {
+    bleeding::tick_damage(level).unwrap_or(0)
+}
+
+/// Check the post-random-roll Bleeding expiry threshold using Java rounding.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_buffs_Bleeding_nativeShouldDetach(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    next_level: jfloat,
+) -> jboolean {
+    bleeding::should_detach_after_tick(next_level) as jboolean
+}
+
+/// Calculate Bleeding's average incoming damage with legacy multiply/round order.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_buffs_Bleeding_nativeTotalIncomingDamage(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    level: jfloat,
+) -> jint {
+    bleeding::total_incoming_damage(level)
 }
 
 /// Decide whether a ConfusionGas cell requests the legacy Vertigo duration.

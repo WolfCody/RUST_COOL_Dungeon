@@ -31,11 +31,20 @@ import com.shatteredpixel.shatteredpixeldungeon.levels.features.Chasm;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.ui.BuffIndicator;
 import com.shatteredpixel.shatteredpixeldungeon.utils.GLog;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RustLibrary;
 import com.watabou.utils.Bundle;
 import com.watabou.utils.PointF;
 import com.watabou.utils.Random;
 
 public class Bleeding extends Buff implements Buff.DOTbuff {
+
+	static {
+		RustLibrary.ensureLoaded();
+	}
+
+	private static native int nativeTickDamage(float level);
+	private static native boolean nativeShouldDetach(float nextLevel);
+	private static native int nativeTotalIncomingDamage(float level);
 
 	{
 		type = buffType.NEGATIVE;
@@ -103,7 +112,7 @@ public class Bleeding extends Buff implements Buff.DOTbuff {
 	public boolean act() {
 		if (target.isAlive()) {
 
-			int dmg = Math.round(level);
+			int dmg = nativeTickDamage(level);
 			if (dmg > 0) {
 				
 				target.damage( dmg, this );
@@ -130,7 +139,7 @@ public class Bleeding extends Buff implements Buff.DOTbuff {
 			}
 
 			level = Random.NormalFloat(level / 2f, level);
-			if (Math.round(level) <= 0){
+			if (nativeShouldDetach(level)){
 				detach();
 			}
 			target.needsIncomingDOTUpdate = true;
@@ -159,6 +168,6 @@ public class Bleeding extends Buff implements Buff.DOTbuff {
 	public int totalIncomingDMG() {
 		//we reduce level after applying damage, otherwise this would be level*3
 		//note that we also reduce level when applying bleed initially, to simulate old behaviour
-		return Math.round(level*4f); //average damage
+		return nativeTotalIncomingDamage(level); //average damage
 	}
 }
