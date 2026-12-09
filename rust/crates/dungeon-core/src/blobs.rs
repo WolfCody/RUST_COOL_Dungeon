@@ -74,6 +74,24 @@ pub struct BlobField {
     area: RectI,
 }
 
+/// A value in the terrain blocking mask consumed by blob evolution.
+pub trait SolidMaskValue {
+    /// Returns whether this cell blocks blob diffusion.
+    fn is_solid(self) -> bool;
+}
+
+impl SolidMaskValue for bool {
+    fn is_solid(self) -> bool {
+        self
+    }
+}
+
+impl SolidMaskValue for u8 {
+    fn is_solid(self) -> bool {
+        self != 0
+    }
+}
+
 /// Evolves the shared Blob diffusion rule directly over caller-owned buffers.
 ///
 /// The function performs one complete field tick without allocating or
@@ -84,11 +102,11 @@ pub struct BlobField {
 /// The active rectangle expands while scanning, matching Java's mutable
 /// `Rect` loops. When the supplied rectangle is empty, it is rebuilt from
 /// non-zero current cells just as `Blob.setupArea()` does before evolution.
-pub fn evolve_blob_buffers(
+pub fn evolve_blob_buffers<S: SolidMaskValue>(
     grid: Grid,
     current: &[i32],
     next: &mut [i32],
-    solid: &[bool],
+    solid: &[S],
     mut area: RectI,
 ) -> Result<BlobTick, BlobError> {
     if current.len() != grid.area() || next.len() != grid.area() {
@@ -120,23 +138,23 @@ pub fn evolve_blob_buffers(
             if x >= 0 && y >= 0 && x < width && y < height {
                 let cell = y as usize * grid.width() + x as usize;
                 if BlobField::inside_map(grid, cell) {
-                    if !solid[cell] {
+                    if !solid[cell].is_solid() {
                         let mut count = 1_i32;
                         let mut sum = current[cell];
 
-                        if x > area.left && !solid[cell - 1] {
+                        if x > area.left && !solid[cell - 1].is_solid() {
                             sum = sum.wrapping_add(current[cell - 1]);
                             count += 1;
                         }
-                        if x < area.right && !solid[cell + 1] {
+                        if x < area.right && !solid[cell + 1].is_solid() {
                             sum = sum.wrapping_add(current[cell + 1]);
                             count += 1;
                         }
-                        if y > area.top && !solid[cell - grid.width()] {
+                        if y > area.top && !solid[cell - grid.width()].is_solid() {
                             sum = sum.wrapping_add(current[cell - grid.width()]);
                             count += 1;
                         }
-                        if y < area.bottom && !solid[cell + grid.width()] {
+                        if y < area.bottom && !solid[cell + grid.width()].is_solid() {
                             sum = sum.wrapping_add(current[cell + grid.width()]);
                             count += 1;
                         }
@@ -441,6 +459,40 @@ mod tests {
 
         assert_eq!(report, expected_report);
         assert_eq!(next, expected.current());
+    }
+
+    #[test]
+    fn jni_byte_blocking_mask_matches_rust_boolean_mask() {
+        let grid = grid();
+        let mut field = BlobField::new(grid);
+        field.seed(grid, 3 * 7 + 3, 24).unwrap();
+
+        let mut bool_mask = [false; 49];
+        bool_mask[3 * 7 + 4] = true;
+        let mut jni_mask = [0_u8; 49];
+        jni_mask[3 * 7 + 4] = 1;
+
+        let mut bool_next = vec![0; grid.area()];
+        let mut jni_next = vec![0; grid.area()];
+        let bool_tick = evolve_blob_buffers(
+            grid,
+            field.current(),
+            &mut bool_next,
+            &bool_mask,
+            field.area(),
+        )
+        .unwrap();
+        let jni_tick = evolve_blob_buffers(
+            grid,
+            field.current(),
+            &mut jni_next,
+            &jni_mask,
+            field.area(),
+        )
+        .unwrap();
+
+        assert_eq!(jni_tick, bool_tick);
+        assert_eq!(jni_next, bool_next);
     }
 
     #[test]
