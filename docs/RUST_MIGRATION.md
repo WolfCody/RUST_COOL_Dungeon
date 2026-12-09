@@ -15,7 +15,7 @@ The Rust modules build and run on the host and are covered by unit tests. They a
 
 ## Verified production-SLOC baseline
 
-The latest successful Rust workflow is [run #48398352682](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48396931874), on `main0` commit `1e83ecb0e9c0a406322f39e96c7803f2fbb212df`. Formatting, all workspace tests, Clippy with warnings denied, and the production source-line inventory passed.
+The latest successful Rust workflow is [run #48398352682](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48398352682), on `main0` commit `1e83ecb0e9c0a406322f39e96c7803f2fbb212df`. Formatting, all workspace tests, Clippy with warnings denied, and the production source-line inventory passed.
 
 | Measure | Verified value |
 |---|---:|
@@ -55,7 +55,7 @@ The scanner counts non-empty, non-comment-only production lines in the maintaine
 | Character combat | Hit-roll/RNG order, armor/weapon formulas, CharacterVitals, LifeLink share calculation, ordered damage modifiers, immunity/resistance, Champion ceilings, flat reductions, shields and HP/deathMarked result; Hero.attackSkill, Hero.defenseSkill, Hero.damageRoll and Hero.drRoll numeric rules | Connect real Char/Hero callers; move live ring/equipment/talent/buff lookup, random rolls/procs, LifeLink traversal, riposte callbacks, death hooks and save migration |
 | Firearms | Typed firearm profile, magazine/reload/recoil state and tile-based shot resolution | Add game content/entities, balancing, UI, persistence and gameplay integration |
 | Blob fields | Shared Blob volume, active-area tracking, Java-order diffusion, solid-cell blocking, border exclusion, double-buffer evolution and compact start/length/value snapshot model | Port concrete gas/fire/blob subclasses, terrain effects, cell-flag updates, Actor scheduling and Bundle adapter; add Java golden-map fixtures |
-| Elemental Blob effects | Fire/freezing precedence, fire decay and spread decisions, gas immunity gates and ToxicGas depth-scaling result | Connect actual Blob cell callbacks to character/buff/terrain adapters and persistence; verify full effects against Java golden fixtures |
+| Elemental Blob effects | Shared Blob fields; fire/freezing precedence; ToxicGas depth-scaled damage and active-cell immunity gate; ParalyticGas active-cell gate and legacy 10-unit duration | Connect cell callbacks to character/buff/terrain adapters and verify full Java golden fixtures |
 | Inventory and bags | Recursive bag containers, item stacking/similarity, equipment slots and iteration order, lost-inventory rules, bag cycle prevention and item lookup | Integrate actual Item/Bag/Belongings callers, activation/quickslots, content IDs and Bundle/save compatibility; add Java golden fixtures |
 | Room layout | Inclusive room bounds, interior/edge checks, reciprocal neighbour graph, connection limits, entrance/exit rules, door ordering/type changes and legacy Bundle values | Integrate with real level-generation callers and save/load adapters; add full generator golden fixtures |
 | Room placement | Builder.findFreeSpace, room-angle calculations and Builder.placeRoom positioning/connection flow; Java rounding and RNG tie/dimension decisions injected through callbacks | Verify placement against full Java generated-layout fixtures and connect the runtime Builder adapter |
