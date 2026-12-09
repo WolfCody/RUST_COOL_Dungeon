@@ -1,5 +1,7 @@
 use crate::{GridPos, Tile, TileMap};
 
+const DEFAULT_PLAYER_HIT_POINTS: u32 = 20;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PlayerState {
     pub position: GridPos,
@@ -34,6 +36,14 @@ impl EnemyState {
     pub const fn is_alive(&self) -> bool {
         self.hit_points > 0
     }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct EnemyAttackEvent {
+    pub enemy_id: u64,
+    pub damage_dealt: u32,
+    pub remaining_player_hit_points: u32,
+    pub player_defeated: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -73,6 +83,7 @@ pub enum MoveResult {
 pub struct GameState {
     map: TileMap,
     player: PlayerState,
+    player_hit_points: u32,
     enemies: Vec<EnemyState>,
     turn: u64,
 }
@@ -87,6 +98,7 @@ impl GameState {
             player: PlayerState {
                 position: player_start,
             },
+            player_hit_points: DEFAULT_PLAYER_HIT_POINTS,
             enemies: Vec::new(),
             turn: 0,
         })
@@ -94,6 +106,14 @@ impl GameState {
 
     pub const fn player(&self) -> PlayerState {
         self.player
+    }
+
+    pub const fn player_hit_points(&self) -> u32 {
+        self.player_hit_points
+    }
+
+    pub const fn player_is_alive(&self) -> bool {
+        self.player_hit_points > 0
     }
 
     pub const fn turn(&self) -> u64 {
@@ -182,6 +202,60 @@ impl GameState {
             remaining_hit_points,
             defeated,
         }
+    }
+
+    /// Resolve one enemy response phase in stable spawn order.
+    ///
+    /// Only living enemies at an adjacent tile can strike. Diagonal attacks
+    /// require both side cells to be open, so enemies cannot hit through a
+    /// blocked corner. The phase is a consequence of the player's action and
+    /// therefore does not increment the player's turn counter a second time.
+    pub fn resolve_enemy_phase(&mut self) -> Vec<EnemyAttackEvent> {
+        let mut events = Vec::new();
+
+        for index in 0..self.enemies.len() {
+            if !self.player_is_alive() {
+                break;
+            }
+
+            let enemy = self.enemies[index];
+            if !enemy.is_alive() || !self.enemy_can_attack_from(enemy.position) {
+                continue;
+            }
+
+            let damage_dealt = enemy.attack_power.min(self.player_hit_points);
+            self.player_hit_points -= damage_dealt;
+            events.push(EnemyAttackEvent {
+                enemy_id: enemy.id,
+                damage_dealt,
+                remaining_player_hit_points: self.player_hit_points,
+                player_defeated: self.player_hit_points == 0,
+            });
+        }
+
+        events
+    }
+
+    fn enemy_can_attack_from(&self, enemy_position: GridPos) -> bool {
+        let player_position = self.player.position;
+        if player_position.chebyshev_distance(enemy_position) != 1 {
+            return false;
+        }
+
+        let dx = enemy_position.x - player_position.x;
+        let dy = enemy_position.y - player_position.y;
+        if dx == 0 || dy == 0 {
+            return true;
+        }
+
+        let Some(horizontal) = player_position.offset(dx, 0) else {
+            return false;
+        };
+        let Some(vertical) = player_position.offset(0, dy) else {
+            return false;
+        };
+
+        self.map.can_enter(horizontal) && self.map.can_enter(vertical)
     }
 
     /// Apply one orthogonal or diagonal step.
@@ -427,5 +501,64 @@ mod tests {
             MoveResult::Moved { to, .. } if to == enemy_position
         ));
         assert_eq!(game.turn(), 2);
+    }
+
+    #[test]
+    fn adjacent_enemy_phase_applies_damage_without_double_counting_the_turn() {
+        let mut game = open_game();
+        game.spawn_enemy(9, GridPos::new(3, 2), 4, 3).unwrap();
+
+        let events = game.resolve_enemy_phase();
+
+        assert_eq!(
+            events,
+            vec![EnemyAttackEvent {
+                enemy_id: 9,
+                damage_dealt: 3,
+                remaining_player_hit_points: 17,
+                player_defeated: false,
+            }]
+        );
+        assert_eq!(game.player_hit_points(), 17);
+        assert!(game.player_is_alive());
+        assert_eq!(game.turn(), 0);
+    }
+
+    #[test]
+    fn enemies_cannot_attack_diagonally_through_a_blocked_corner() {
+        let mut map = TileMap::new(5, 5, Tile::Floor).unwrap();
+        map.set(GridPos::new(3, 2), Tile::Wall).unwrap();
+        let mut game = GameState::new(map, GridPos::new(2, 2)).unwrap();
+        game.spawn_enemy(10, GridPos::new(3, 3), 4, 3).unwrap();
+
+        assert!(game.resolve_enemy_phase().is_empty());
+        assert_eq!(game.player_hit_points(), DEFAULT_PLAYER_HIT_POINTS);
+    }
+
+    #[test]
+    fn defeated_enemies_do_not_attack_and_multiple_enemies_stop_at_player_defeat() {
+        let mut game = open_game();
+        let first = GridPos::new(3, 2);
+        let second = GridPos::new(2, 3);
+        game.spawn_enemy(1, first, 1, 30).unwrap();
+        game.spawn_enemy(2, second, 1, 5).unwrap();
+        assert!(matches!(
+            game.attack(first, 1),
+            AttackResult::Hit { defeated: true, .. }
+        ));
+
+        let events = game.resolve_enemy_phase();
+
+        assert_eq!(
+            events,
+            vec![EnemyAttackEvent {
+                enemy_id: 2,
+                damage_dealt: DEFAULT_PLAYER_HIT_POINTS,
+                remaining_player_hit_points: 0,
+                player_defeated: true,
+            }]
+        );
+        assert_eq!(game.player_hit_points(), 0);
+        assert!(!game.player_is_alive());
     }
 }
