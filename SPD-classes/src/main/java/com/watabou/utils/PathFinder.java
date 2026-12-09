@@ -84,7 +84,19 @@ public class PathFinder {
 		CIRCLE8 = new int[]{-width-1, -width, -width+1, +1, +width+1, +width, +width-1, -1};
 	}
 
-	public static Path find( int from, int to, boolean[] passable ) {
+	private static boolean buildDistanceMap( int from, int to, boolean[] passable ) {
+        return nativeBuildDistanceMap(
+                width,
+                size / width,
+                to,
+                from,
+                passable,
+                distance,
+                queue,
+                Integer.MAX_VALUE);
+    }
+
+    public static Path find( int from, int to, boolean[] passable ) {
 
 		if (!buildDistanceMap( from, to, passable )) {
 			return null;
@@ -142,6 +154,18 @@ public class PathFinder {
 	public static int getStepBack( int cur, int from, int lookahead, boolean[] passable, boolean canApproachFromPos ) {
         return nativeGetStepBack(
                 width, size / width, cur, from, lookahead, passable, canApproachFromPos);
+    }
+
+    public static void buildDistanceMap( int to, boolean[] passable, int limit ) {
+        nativeBuildDistanceMap(
+                width,
+                size / width,
+                to,
+                -1,
+                passable,
+                distance,
+                queue,
+                limit);
     }
 
     public static void buildDistanceMap( int to, boolean[] passable ) {
