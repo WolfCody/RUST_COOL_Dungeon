@@ -7,8 +7,19 @@ Android is the only supported application target for RUST COOL Dungeon. Desktop 
 - Android Studio with the Android SDK and Android Gradle Plugin support.
 - A JDK version compatible with the Gradle wrapper.
 - A physical Android device or emulator for testing.
+- Rust stable toolchain with the Android targets listed below.
+- Android NDK `27.2.12479018` and `cargo-ndk` (`cargo install cargo-ndk --locked`).
 
-Open the repository root in Android Studio and allow Gradle to sync. Install any missing SDK components through the SDK Manager.
+Open the repository root in Android Studio and allow Gradle to sync. Install any missing SDK components through the SDK Manager, including NDK `27.2.12479018`.
+
+Install the Rust Android targets and `cargo-ndk` once:
+
+```sh
+rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+cargo install cargo-ndk --locked
+```
+
+Gradle builds `dungeon-android` as a Rust shared library for all four Android ABIs and packages it from the generated `jniLibs` directory.
 
 ## Build from the command line
 

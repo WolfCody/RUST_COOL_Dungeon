@@ -3,6 +3,7 @@ apply plugin: 'com.android.application'
 android {
     namespace 'com.shatteredpixel.shatteredpixeldungeon.android'
     compileSdk appAndroidCompileSDK
+    ndkVersion '27.2.12479018'
     compileOptions.sourceCompatibility = compileOptions.targetCompatibility = appJavaCompatibility
 
     sourceSets.main.assets.srcDirs = [new File(project(':core').projectDir, "/src/main/assets")]
@@ -51,7 +52,7 @@ android {
 
     sourceSets {
         main {
-            jniLibs.srcDirs = ['libs']
+            jniLibs.srcDirs = ['libs', "$buildDir/generated/rust-jni-libs"]
         }
     }
 }
@@ -101,39 +102,33 @@ task copyAndroidNatives() {
     }
 }
 
-// Build the Rust JNI library for every ABI supported by the Android app.
-def rustAndroidAbis = ['armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64']
 
-tasks.register('buildRustAndroidLibrary', Exec) {
-    group = 'build'
-    description = 'Build the Rust gameplay JNI library for Android.'
+def rustJniLibsDir = layout.buildDirectory.dir("generated/rust-jni-libs")
 
+// Build the Rust JNI bridge for every ABI shipped by the Android application.
+tasks.register('buildRustAndroid', Exec) {
     workingDir rootProject.projectDir
-    inputs.files(fileTree(rootProject.file('rust')) {
-        exclude 'target/**'
-    })
-    outputs.files(rustAndroidAbis.collect { abi ->
-        file("libs/${abi}/libdungeon_android.so")
-    })
+    inputs.files fileTree("${rootProject.projectDir}/rust") {
+        include "**/*.rs", "**/Cargo.toml", "Cargo.lock"
+    }
+    outputs.dir rustJniLibsDir
+
+    doFirst {
+        rustJniLibsDir.get().asFile.mkdirs()
+    }
 
     commandLine 'cargo', 'ndk',
-            '-t', 'armeabi-v7a',
-            '-t', 'arm64-v8a',
-            '-t', 'x86',
-            '-t', 'x86_64',
-            '-p', '21',
-            '-o', file('libs').absolutePath,
-            'build',
-            '--manifest-path', 'rust/Cargo.toml',
-            '--package', 'dungeon-android',
-            '--release'
-}
-
-// Ensure the Rust library exists before native libraries are packaged.
-tasks.named('copyAndroidNatives').configure {
-    dependsOn tasks.named('buildRustAndroidLibrary')
+        '-t', 'armeabi-v7a',
+        '-t', 'arm64-v8a',
+        '-t', 'x86',
+        '-t', 'x86_64',
+        '-o', rustJniLibsDir.get().asFile.absolutePath,
+        'build',
+        '--manifest-path', file("${rootProject.projectDir}/rust/Cargo.toml").absolutePath,
+        '--package', 'dungeon-android',
+        '--release'
 }
 
 tasks.matching { it.name.contains("merge") && it.name.contains("JniLibFolders") }.configureEach { packageTask ->
-    packageTask.dependsOn 'copyAndroidNatives'
+    packageTask.dependsOn 'copyAndroidNatives', 'buildRustAndroid'
 }
