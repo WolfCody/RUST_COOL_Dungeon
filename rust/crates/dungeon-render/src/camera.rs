@@ -434,7 +434,10 @@ mod tests {
             enabled: false,
             ..CameraEffects::bodycam()
         };
-        assert_eq!(effects.distorted_column_bounds(24, 96).unwrap(), (0.25, 25.0 / 96.0));
+        assert_eq!(
+            effects.distorted_column_bounds(24, 96).unwrap(),
+            (0.25, 25.0 / 96.0)
+        );
     }
 
     #[test]
