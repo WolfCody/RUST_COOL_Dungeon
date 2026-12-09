@@ -251,7 +251,10 @@ mod tests {
             PROFILE,
         );
 
-        assert_eq!(result, Err(CombatError::Hitscan(HitscanError::ZeroDirection)));
+        assert_eq!(
+            result,
+            Err(CombatError::Hitscan(HitscanError::ZeroDirection))
+        );
         assert_eq!(gun, before);
     }
 
