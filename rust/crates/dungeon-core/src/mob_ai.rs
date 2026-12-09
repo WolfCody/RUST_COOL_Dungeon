@@ -119,11 +119,7 @@ pub struct MobEnemySelection {
 }
 
 impl MobEnemySelection {
-    fn selected(
-        enemy_id: ActorId,
-        state: MobAiState,
-        reason: MobSelectionReason,
-    ) -> Self {
+    fn selected(enemy_id: ActorId, state: MobAiState, reason: MobSelectionReason) -> Self {
         Self {
             enemy_id: Some(enemy_id),
             state,
@@ -145,10 +141,7 @@ fn source_exists(actors: &[MobAiCandidate], source_id: Option<ActorId>) -> Optio
     actors.iter().any(|actor| actor.id == id).then_some(id)
 }
 
-fn apply_legacy_tie_order(
-    candidates: &mut [MobAiCandidate],
-    tie_order: &[ActorId],
-) {
+fn apply_legacy_tie_order(candidates: &mut [MobAiCandidate], tie_order: &[ActorId]) {
     if tie_order.is_empty() {
         return;
     }
@@ -183,9 +176,7 @@ fn push_mobs_with_alignment(
         if require_targetable && mob.invulnerable {
             continue;
         }
-        if intelligent_ally
-            && matches!(mob.state, MobAiState::Sleeping | MobAiState::Wandering)
-        {
+        if intelligent_ally && matches!(mob.state, MobAiState::Sleeping | MobAiState::Wandering) {
             continue;
         }
         if exclude_passive && mob.state == MobAiState::Passive {
@@ -206,18 +197,10 @@ pub fn choose_enemy(context: &MobAiContext<'_>) -> MobEnemySelection {
     // Dread takes precedence over Terror, but only while its actor reference
     // still resolves through Actor.findById.
     if let Some(id) = source_exists(context.actors_in_registry_order, context.dread_source_id) {
-        return MobEnemySelection::selected(
-            id,
-            context.state,
-            MobSelectionReason::ForcedDread,
-        );
+        return MobEnemySelection::selected(id, context.state, MobSelectionReason::ForcedDread);
     }
     if let Some(id) = source_exists(context.actors_in_registry_order, context.terror_source_id) {
-        return MobEnemySelection::selected(
-            id,
-            context.state,
-            MobSelectionReason::ForcedTerror,
-        );
+        return MobEnemySelection::selected(id, context.state, MobSelectionReason::ForcedTerror);
     }
 
     // Alert enemies and Amok characters first honor an already aggressive
@@ -235,11 +218,9 @@ pub fn choose_enemy(context: &MobAiContext<'_>) -> MobEnemySelection {
             }
         }
 
-        if let Some(target) = context
-            .actors_in_registry_order
-            .iter()
-            .find(|actor| actor.id != context.self_id && actor.in_field_of_view && actor.has_aggression)
-        {
+        if let Some(target) = context.actors_in_registry_order.iter().find(|actor| {
+            actor.id != context.self_id && actor.in_field_of_view && actor.has_aggression
+        }) {
             return MobEnemySelection::selected(
                 target.id,
                 MobAiState::Hunting,
@@ -252,7 +233,9 @@ pub fn choose_enemy(context: &MobAiContext<'_>) -> MobEnemySelection {
     let mut new_enemy = match current {
         None => true,
         Some(enemy) => {
-            !enemy.alive || !context.current_enemy_registered || context.state == MobAiState::Wandering
+            !enemy.alive
+                || !context.current_enemy_registered
+                || context.state == MobAiState::Wandering
         }
     };
 
@@ -401,11 +384,7 @@ pub fn choose_enemy(context: &MobAiContext<'_>) -> MobEnemySelection {
         }
     }
 
-    MobEnemySelection::selected(
-        closest.id,
-        context.state,
-        MobSelectionReason::NewTarget,
-    )
+    MobEnemySelection::selected(closest.id, context.state, MobSelectionReason::NewTarget)
 }
 
 #[cfg(test)]
@@ -429,10 +408,7 @@ mod tests {
         }
     }
 
-    fn context<'a>(
-        actors: &'a [MobAiCandidate],
-        mobs: &'a [MobAiCandidate],
-    ) -> MobAiContext<'a> {
+    fn context<'a>(actors: &'a [MobAiCandidate], mobs: &'a [MobAiCandidate]) -> MobAiContext<'a> {
         MobAiContext {
             self_id: 1,
             alignment: MobAlignment::Enemy,
@@ -538,7 +514,10 @@ mod tests {
         assert_eq!(result.reason, MobSelectionReason::NewTarget);
 
         let input = context(&actors, &[ally]);
-        let mut amok = MobAiContext { amok: true, ..input };
+        let mut amok = MobAiContext {
+            amok: true,
+            ..input
+        };
         let result = choose_enemy(&amok);
         selected(result, 21);
 
