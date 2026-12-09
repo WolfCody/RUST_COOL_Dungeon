@@ -446,7 +446,6 @@ mod tests {
             has_liquid_agility: true,
             liquid_agility_points: 1,
             liquid_agility_tracker: true,
-            liquid_agility_tracker_uses: 2,
             ..attack_input()
         };
 
