@@ -423,7 +423,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_blob
 }
 
 /// Calculate Hero.attackSkill from a resolved Android equipment/talent snapshot.
-#[allow(unsafe_code)]
+#[allow(clippy::too_many_arguments, unsafe_code)]
 #[no_mangle]
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_hero_Hero_nativeAttackSkill(
     _env: JNIEnv<'_>,
