@@ -184,14 +184,12 @@ pub fn freezing_character_effect(input: FreezingCharacterInput) -> FreezingChara
     } else {
         input.chill_cooldown
     };
-    let frost_duration = if input.already_chilled
-        && cooldown_after_chill >= 10.0
-        && !input.frost_immune
-    {
-        Some(10.0)
-    } else {
-        None
-    };
+    let frost_duration =
+        if input.already_chilled && cooldown_after_chill >= 10.0 && !input.frost_immune {
+            Some(10.0)
+        } else {
+            None
+        };
 
     FreezingCharacterOutcome {
         frost_duration,
