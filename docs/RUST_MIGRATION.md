@@ -1,51 +1,76 @@
 # Rust migration roadmap
 
-## Current baseline
+## Current state
 
-The fork starts from the Shattered Pixel Dungeon 4.0.3 codebase. The current tree contains approximately 1,324 Java source files and no Rust source files. The application is a multi-platform Gradle project with shared gameplay code in core, rendering/input utilities in SPD-classes, and Android, desktop, and iOS launchers.
+The fork is a Gradle-based, multi-platform Shattered Pixel Dungeon derivative. The legacy application is still primarily Java: shared gameplay lives in core, framework utilities and rendering support live in SPD-classes, and platform launchers live in android, desktop, and ios.
 
-The first Rust slice is an independent, platform-neutral crate under rust/crates/dungeon-core. It ports small deterministic utility behavior from the legacy GameMath and BArray helpers and adds unit tests. The legacy Java classes remain in place until a Rust consumer is integrated and parity is demonstrated; this avoids breaking existing platform builds.
+A Rust workspace now exists under rust/, with the platform-independent dungeon-core crate. Its first ports cover:
 
-## Target
+- GameMath.speed and GameMath.gate equivalents in dungeon_core::math;
+- safe slice-based equivalents of the legacy BArray boolean operations;
+- checked row-major tile-grid coordinates, eight-neighbour traversal, and breadth-first distance maps in dungeon_core::grid.
 
-**Migration goal: at least 75% of in-scope production logic implemented in Rust.**
+These modules are the beginning of the migration, not a replacement for the Java game. No 75% completion claim is made yet, and legacy Java code must remain until Rust callers are integrated and behavior parity is demonstrated.
 
-The percentage must be measured honestly, not inferred from the number of Rust files. The metric will use production source lines of code (SLOC), excluding generated code, vendored dependencies, assets, documentation, build scripts, and tests. The report must show both:
-- Rust production SLOC;
-- remaining non-Rust production SLOC;
-- Rust share = Rust SLOC / (Rust SLOC + non-Rust production SLOC).
+## Target and measurement
 
-Platform-specific launchers and unavoidable OS integration can remain thin platform adapters. The gameplay model, turn scheduler, dungeon generation, pathfinding, combat rules, inventory, status effects, and deterministic simulation should move into Rust.
+**Goal: at least 75% of maintained production source lines implemented in Rust.**
 
-## Migration rules
+Measure source lines rather than counting files or relying on GitHub's language estimate. The reproducible inventory is:
 
-1. Keep the existing game playable at every milestone.
-2. Port one cohesive subsystem at a time; do not perform a blind Java-to-Rust text translation.
-3. Define stable data types and serialization contracts before moving save-game logic.
-4. Add parity tests that compare old and new behavior for deterministic inputs.
-5. Keep rendering and platform adapters separate from gameplay rules.
-6. Do not remove a Java implementation until all callers have moved and platform builds pass.
-7. Keep the Rust core safe by default; any future unsafe code requires a documented, measured reason and isolated review.
-8. Preserve GPL-3.0-or-later licensing and retain required upstream notices and attribution.
+~~~sh
+python3 tools/rust_migration_metrics.py
+~~~
 
-## Suggested phases
+The scanner counts non-empty, non-comment-only lines in the maintained production roots: rust, core/src, SPD-classes/src, android/src, desktop/src, ios/src, and services. It excludes generated code, build output, vendored dependencies, tests, assets, translations, and documentation. Keep the same roots and exclusions for every report.
 
-| Phase | Scope | Exit criteria |
+~~~
+Rust share = Rust production SLOC / (Rust production SLOC + non-Rust production SLOC) * 100
+~~~
+
+Every progress report should include Rust SLOC, non-Rust SLOC, total eligible SLOC, and the resulting percentage. Platform-specific launchers and unavoidable operating-system integration may remain as thin adapters, but they still count in the non-Rust denominator until the project explicitly defines a narrower in-scope production boundary.
+
+## Migration principles
+
+1. Keep the game playable after every milestone.
+2. Port one cohesive subsystem at a time; avoid blind Java-to-Rust text translation.
+3. Preserve gameplay rules and deterministic behavior with golden/parity tests.
+4. Keep simulation state independent from rendering and platform APIs.
+5. Define versioned serialization contracts before migrating save-game ownership.
+6. Do not delete legacy code while any caller still depends on it.
+7. Keep Rust safe by default; isolate and justify any future unsafe code.
+8. Preserve GPL-3.0-or-later terms, upstream notices, and attribution.
+
+## Phased plan
+
+| Phase | Scope | Required exit criteria |
 |---|---|---|
-| 0 | Inventory, baseline, build reproducibility | Source inventory and baseline builds recorded |
-| 1 | Pure utility primitives | Rust workspace builds; unit and parity tests pass |
-| 2 | Grid, geometry, pathfinding, deterministic RNG | Golden tests match legacy behavior |
-| 3 | Turn scheduler, actors, buffs, combat | Simulation parity tests pass |
-| 4 | Dungeon generation, items, levels, persistence | Save/load compatibility and generation tests pass |
-| 5 | Rendering-facing models and event boundary | Platform clients consume Rust-owned state |
-| 6 | Remove migrated Java logic | No stale callers; Android/desktop/iOS builds verified |
-| 7 | 75% target audit | Reproducible SLOC report shows >=75% Rust |
+| 0 | Inventory and reproducible baseline | Source roots, SLOC report, platform build status, save format and package map recorded |
+| 1 | Utility and grid primitives | Rust workspace checks pass; deterministic helper and grid tests pass |
+| 2 | Pathfinding and visibility | Distance maps, path selection, line of sight and field-of-view match legacy fixtures |
+| 3 | Simulation foundations | Coordinate ownership, deterministic RNG, actor IDs, turn queue and events have stable Rust APIs |
+| 4 | Gameplay rules | Combat, buffs, status effects, inventory and item behavior pass parity tests |
+| 5 | Dungeon generation and persistence | Generated-level fixtures match; old saves round-trip without data loss |
+| 6 | Rendering and platform boundary | Rendering consumes immutable Rust-owned snapshots; platform builds remain functional |
+| 7 | Legacy retirement and 75% gate | At least 75% Rust production SLOC; required tests, save compatibility, and platform builds pass |
 
-## First migration slice
+### Next migration slice
 
-- GameMath.speed and GameMath.gate are represented in dungeon_core::math.
-- BArray boolean and integer-mask helpers are represented in dungeon_core::bool_array.
-- The Rust versions use explicit elapsed time and caller-owned output slices.
-- Length and range errors are explicit instead of relying on Java array bounds failures.
+The current dungeon-core::grid module establishes the shared tile topology used by later algorithms. The next code milestones should port the legacy PathFinder distance-map and step-selection APIs, followed by field-of-view/visibility primitives. Keep border handling explicit: a linear array neighbour must never wrap from the last column into the next row.
 
-This is a foundation, not a claim that the project is already 75% Rust. The initial Rust share remains small until major gameplay subsystems are migrated and integrated.
+## Build and quality gates
+
+The Rust checks GitHub Actions workflow runs on Rust changes and checks:
+
+- cargo fmt --all -- --check;
+- cargo test --workspace --all-targets;
+- cargo clippy --workspace --all-targets -- -D warnings;
+- the source-line migration inventory.
+
+Until each legacy platform has a Rust integration, continue checking the existing Gradle targets on changes that affect shared Java code or platform startup. Do not claim a platform is migrated based only on a crate compiling on the host.
+
+## Pseudo-3D direction
+
+Pseudo-3D is a separate, optional rendering project. The authoritative world remains a 2D integer grid; movement, collision, line of sight, pathfinding, turn scheduling, combat, and saves remain grid-based. A future renderer may project the grid into an oblique/2.5D view with tile elevation, depth sorting, wall occlusion, shadows, and lightweight lighting. It must not modify logical tile occupancy or input targeting.
+
+See [Pseudo-3D rendering concept](PSEUDO_3D_DESIGN.md) for the visual model, render pipeline, prototype milestones, and performance safeguards. The concept is documentation only until a tested renderer prototype is implemented.

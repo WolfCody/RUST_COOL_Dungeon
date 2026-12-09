@@ -4,4 +4,5 @@
 //! Android, Gradle, LibGDX, or JNI so its logic can be tested on a host machine.
 
 pub mod bool_array;
+pub mod grid;
 pub mod math;
