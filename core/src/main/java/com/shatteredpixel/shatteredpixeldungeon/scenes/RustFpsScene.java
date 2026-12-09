@@ -226,6 +226,7 @@ public final class RustFpsScene extends PixelScene {
         private final SpriteBatch batch = new SpriteBatch();
         private final BitmapFont font = new BitmapFont();
         private final OrthographicCamera renderCamera = new OrthographicCamera();
+        private final OrthographicCamera hudCamera = new OrthographicCamera();
         private int grainFrame;
 
         FpsFrameLayer() {
@@ -260,6 +261,8 @@ public final class RustFpsScene extends PixelScene {
                 return;
             }
 
+            Gdx.gl.glEnable(GL20.GL_BLEND);
+            Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
             shapes.begin(ShapeRenderer.ShapeType.Filled);
             drawRoom(width, height);
             drawEnemy(width, height);
@@ -270,6 +273,7 @@ public final class RustFpsScene extends PixelScene {
             drawVignette(width, height);
             drawBodycamArtifacts(width, height);
             shapes.end();
+            Gdx.gl.glDisable(GL20.GL_BLEND);
 
             drawHud(width, height);
         }
@@ -479,6 +483,8 @@ public final class RustFpsScene extends PixelScene {
 
         private void drawHud(float width, float height) {
             float[] state = bridge.state();
+            hudCamera.setToOrtho(false, width, height);
+            batch.setProjectionMatrix(hudCamera.combined);
             batch.begin();
             font.setColor(new Color(0.83f, 0.82f, 0.76f, 1.0f));
             font.draw(batch, "HP  " + (int)state[RustFpsBridge.PLAYER_HP], 18.0f, height - 26.0f);
