@@ -10,12 +10,14 @@ pub mod combat;
 pub mod controller;
 pub mod enemy;
 pub mod hitscan;
+pub mod navigation;
 pub mod ray;
 pub mod target_damage;
 pub mod weapon;
 
 pub use combat::{advance_combat, CombatError, CombatFrame, CombatProfile, ShotImpact};
 pub use controller::{ControlInput, ControllerConfig, GridCollision, PlayerController, Vec2};
+pub use navigation::{find_navigation_path, NavigationError};
 pub use enemy::{
     EnemyAttackEvent, EnemyBrain, EnemyConfig, EnemyError, EnemyFrame, EnemyMode, EnemyPerception,
     NoiseStimulus,
