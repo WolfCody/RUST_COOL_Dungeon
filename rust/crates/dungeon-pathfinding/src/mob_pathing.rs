@@ -177,25 +177,32 @@ fn inside_playable_map(width: usize, height: usize, cell: usize) -> bool {
     x > 0 && y > 0 && x < width - 1 && y < height - 1
 }
 
-/// Mob.cellIsPathable, with the actor/buff facts and cell maps resolved by the
-/// adapter. Flying or Amok mobs may enter avoid cells, but not arbitrary solids.
-pub fn mob_cell_is_pathable(
-    cell: usize,
-    passable: &[bool],
-    avoid: &[bool],
-    open_space: &[bool],
-    occupied: &[bool],
-    flying: bool,
-    amok: bool,
-    large: bool,
-) -> bool {
-    let area = passable.len();
-    if cell >= area || avoid.len() != area || open_space.len() != area || occupied.len() != area {
+/// Resolved terrain and actor facts required by Mob.cellIsPathable.
+#[derive(Clone, Copy)]
+pub struct MobCellPathability<'a> {
+    pub passable: &'a [bool],
+    pub avoid: &'a [bool],
+    pub open_space: &'a [bool],
+    pub occupied: &'a [bool],
+    pub flying: bool,
+    pub amok: bool,
+    pub large: bool,
+}
+
+/// Flying or Amok mobs may enter avoid cells, but not arbitrary solids.
+pub fn mob_cell_is_pathable(cell: usize, state: MobCellPathability<'_>) -> bool {
+    let area = state.passable.len();
+    if cell >= area
+        || state.avoid.len() != area
+        || state.open_space.len() != area
+        || state.occupied.len() != area
+    {
         return false;
     }
 
-    let can_enter_terrain = passable[cell] || ((flying || amok) && avoid[cell]);
-    can_enter_terrain && (!large || open_space[cell]) && !occupied[cell]
+    let can_enter_terrain =
+        state.passable[cell] || ((state.flying || state.amok) && state.avoid[cell]);
+    can_enter_terrain && (!state.large || state.open_space[cell]) && !state.occupied[cell]
 }
 
 fn validate_context(context: &MobPathContext<'_>) -> Result<usize, MobPathError> {
@@ -262,13 +269,15 @@ fn path_cells(
 fn pathable(context: &MobPathContext<'_>, cell: usize) -> bool {
     mob_cell_is_pathable(
         cell,
-        context.passable,
-        context.avoid,
-        context.open_space,
-        context.occupied,
-        context.flying,
-        context.amok,
-        context.large,
+        MobCellPathability {
+            passable: context.passable,
+            avoid: context.avoid,
+            open_space: context.open_space,
+            occupied: context.occupied,
+            flying: context.flying,
+            amok: context.amok,
+            large: context.large,
+        },
     )
 }
 
@@ -358,7 +367,7 @@ pub fn get_closer(context: &MobPathContext<'_>) -> Result<MobPathPlan, MobPathEr
     let mut path: Option<VecDeque<usize>> = context
         .current_path
         .map(|cells| cells.iter().copied().collect());
-    let mut new_path = path.as_ref().is_none_or(|cached| {
+    let mut new_path = path.as_ref().map_or(true, |cached| {
         cached.is_empty()
             || !adjacent(
                 context.width,
@@ -461,7 +470,7 @@ pub fn get_closer(context: &MobPathContext<'_>) -> Result<MobPathPlan, MobPathEr
             let prefer_ignore_characters = ignore_characters_path.as_ref().is_some_and(|ignore| {
                 full_path
                     .as_ref()
-                    .is_none_or(|full| full.len() > ignore.len().saturating_mul(2))
+                    .map_or(true, |full| full.len() > ignore.len().saturating_mul(2))
             });
 
             if prefer_ignore_characters {
@@ -514,17 +523,41 @@ pub fn get_closer(context: &MobPathContext<'_>) -> Result<MobPathPlan, MobPathEr
 mod tests {
     use super::*;
 
-    fn context<'a>(
-        position: usize,
-        target: usize,
-        state: MobPathState,
-        current_path: Option<&'a [usize]>,
+    fn cell_pathability<'a>(
+        passable: &'a [bool],
+        avoid: &'a [bool],
+        open_space: &'a [bool],
+        occupied: &'a [bool],
+        flying: bool,
+        amok: bool,
+        large: bool,
+    ) -> MobCellPathability<'a> {
+        MobCellPathability {
+            passable,
+            avoid,
+            open_space,
+            occupied,
+            flying,
+            amok,
+            large,
+        }
+    }
+
+    struct TestMaps<'a> {
         full_passable: &'a [bool],
         ignore_characters_passable: &'a [bool],
         passable: &'a [bool],
         avoid: &'a [bool],
         open_space: &'a [bool],
         occupied: &'a [bool],
+    }
+
+    fn context<'a>(
+        position: usize,
+        target: usize,
+        state: MobPathState,
+        current_path: Option<&'a [usize]>,
+        maps: TestMaps<'a>,
     ) -> MobPathContext<'a> {
         MobPathContext {
             width: 7,
@@ -534,12 +567,12 @@ mod tests {
             rooted: false,
             state,
             current_path,
-            full_passable,
-            ignore_characters_passable,
-            passable,
-            avoid,
-            open_space,
-            occupied,
+            full_passable: maps.full_passable,
+            ignore_characters_passable: maps.ignore_characters_passable,
+            passable: maps.passable,
+            avoid: maps.avoid,
+            open_space: maps.open_space,
+            occupied: maps.occupied,
             flying: false,
             amok: false,
             large: false,
@@ -565,66 +598,30 @@ mod tests {
         avoid[0] = true;
         assert!(mob_cell_is_pathable(
             0,
-            &passable,
-            &avoid,
-            &open_space,
-            &occupied,
-            true,
-            false,
-            false
+            cell_pathability(&passable, &avoid, &open_space, &occupied, true, false, false)
         ));
         assert!(mob_cell_is_pathable(
             0,
-            &passable,
-            &avoid,
-            &open_space,
-            &occupied,
-            false,
-            true,
-            false
+            cell_pathability(&passable, &avoid, &open_space, &occupied, false, true, false)
         ));
         assert!(!mob_cell_is_pathable(
             0,
-            &passable,
-            &avoid,
-            &open_space,
-            &occupied,
-            false,
-            false,
-            false
+            cell_pathability(&passable, &avoid, &open_space, &occupied, false, false, false)
         ));
         assert!(!mob_cell_is_pathable(
             2,
-            &passable,
-            &avoid,
-            &open_space,
-            &occupied,
-            true,
-            false,
-            true
+            cell_pathability(&passable, &avoid, &open_space, &occupied, true, false, true)
         ));
 
         passable[1] = true;
         occupied[1] = true;
         assert!(!mob_cell_is_pathable(
             1,
-            &passable,
-            &avoid,
-            &open_space,
-            &occupied,
-            false,
-            false,
-            false
+            cell_pathability(&passable, &avoid, &open_space, &occupied, false, false, false)
         ));
         assert!(!mob_cell_is_pathable(
             4,
-            &passable,
-            &avoid,
-            &open_space,
-            &occupied,
-            true,
-            false,
-            false
+            cell_pathability(&passable, &avoid, &open_space, &occupied, true, false, false)
         ));
     }
 
@@ -638,12 +635,14 @@ mod tests {
             10,
             MobPathState::Hunting,
             Some(&current_path),
-            &full,
-            &full,
-            &passable,
-            &avoid,
-            &open,
-            &occupied,
+            TestMaps {
+                full_passable: &full,
+                ignore_characters_passable: &full,
+                passable: &passable,
+                avoid: &avoid,
+                open_space: &open,
+                occupied: &occupied,
+            },
         );
         input.rooted = true;
         let result = get_closer(&input).unwrap();
@@ -672,12 +671,14 @@ mod tests {
             9,
             MobPathState::Hunting,
             Some(&cached),
-            &full,
-            &full,
-            &passable,
-            &avoid,
-            &open,
-            &occupied,
+            TestMaps {
+                full_passable: &full,
+                ignore_characters_passable: &full,
+                passable: &passable,
+                avoid: &avoid,
+                open_space: &open,
+                occupied: &occupied,
+            },
         );
         let result = get_closer(&input).unwrap();
         assert_eq!(result.next_step, Some(9));
@@ -690,12 +691,14 @@ mod tests {
             9,
             MobPathState::Hunting,
             Some(&cached),
-            &full,
-            &full,
-            &passable,
-            &avoid,
-            &open,
-            &occupied,
+            TestMaps {
+                full_passable: &full,
+                ignore_characters_passable: &full,
+                passable: &passable,
+                avoid: &avoid,
+                open_space: &open,
+                occupied: &occupied,
+            },
         );
         let result = get_closer(&blocked).unwrap();
         assert_eq!(result.next_step, None);
@@ -714,12 +717,14 @@ mod tests {
             10,
             MobPathState::Wandering,
             Some(&cached),
-            &none,
-            &none,
-            &passable,
-            &avoid,
-            &open,
-            &occupied,
+            TestMaps {
+                full_passable: &none,
+                ignore_characters_passable: &none,
+                passable: &passable,
+                avoid: &avoid,
+                open_space: &open,
+                occupied: &occupied,
+            },
         );
 
         let result = get_closer(&input).unwrap();
@@ -739,12 +744,14 @@ mod tests {
             10,
             MobPathState::Hunting,
             Some(&cached),
-            &full,
-            &full,
-            &passable,
-            &avoid,
-            &open,
-            &occupied,
+            TestMaps {
+                full_passable: &full,
+                ignore_characters_passable: &full,
+                passable: &passable,
+                avoid: &avoid,
+                open_space: &open,
+                occupied: &occupied,
+            },
         );
 
         let result = get_closer(&input).unwrap();
@@ -764,12 +771,14 @@ mod tests {
             17,
             MobPathState::Wandering,
             Some(&cached),
-            &full,
-            &full,
-            &passable,
-            &avoid,
-            &open,
-            &occupied,
+            TestMaps {
+                full_passable: &full,
+                ignore_characters_passable: &full,
+                passable: &passable,
+                avoid: &avoid,
+                open_space: &open,
+                occupied: &occupied,
+            },
         );
 
         let result = get_closer(&input).unwrap();
@@ -788,12 +797,14 @@ mod tests {
             40,
             MobPathState::Hunting,
             None,
-            &no_path,
-            &open_map,
-            &passable,
-            &avoid,
-            &open,
-            &occupied,
+            TestMaps {
+                full_passable: &no_path,
+                ignore_characters_passable: &open_map,
+                passable: &passable,
+                avoid: &avoid,
+                open_space: &open,
+                occupied: &occupied,
+            },
         );
 
         let result = get_closer(&input).unwrap();
@@ -814,12 +825,14 @@ mod tests {
             40,
             MobPathState::Hunting,
             None,
-            &no_path,
-            &open_map,
-            &passable,
-            &avoid,
-            &open,
-            &occupied,
+            TestMaps {
+                full_passable: &no_path,
+                ignore_characters_passable: &open_map,
+                passable: &passable,
+                avoid: &avoid,
+                open_space: &open,
+                occupied: &occupied,
+            },
         );
 
         let result = get_closer(&input).unwrap();
@@ -838,12 +851,14 @@ mod tests {
             40,
             MobPathState::Wandering,
             None,
-            &no_path,
-            &open_map,
-            &passable,
-            &avoid,
-            &open,
-            &occupied,
+            TestMaps {
+                full_passable: &no_path,
+                ignore_characters_passable: &open_map,
+                passable: &passable,
+                avoid: &avoid,
+                open_space: &open,
+                occupied: &occupied,
+            },
         );
 
         let result = get_closer(&input).unwrap();
@@ -861,12 +876,14 @@ mod tests {
             40,
             MobPathState::Hunting,
             None,
-            &open_map,
-            &open_map,
-            &passable,
-            &avoid,
-            &open,
-            &occupied,
+            TestMaps {
+                full_passable: &open_map,
+                ignore_characters_passable: &open_map,
+                passable: &passable,
+                avoid: &avoid,
+                open_space: &open,
+                occupied: &occupied,
+            },
         );
 
         let result = get_closer(&input).unwrap();
@@ -883,12 +900,14 @@ mod tests {
             40,
             MobPathState::Hunting,
             None,
-            &valid,
-            &valid,
-            &passable,
-            &avoid,
-            &open,
-            &occupied,
+            TestMaps {
+                full_passable: &valid,
+                ignore_characters_passable: &valid,
+                passable: &passable,
+                avoid: &avoid,
+                open_space: &open,
+                occupied: &occupied,
+            },
         );
 
         input.target = 49;
