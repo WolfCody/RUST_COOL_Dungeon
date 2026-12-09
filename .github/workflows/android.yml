@@ -7,6 +7,8 @@ on:
       - "core/**"
       - "SPD-classes/**"
       - "services/**"
+      - "rust/**"
+      - "rust/**"
       - "build.gradle"
       - "settings.gradle"
       - "gradle/**"
@@ -54,6 +56,19 @@ jobs:
 
       - name: Install compile SDK and build tools
         run: sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
+
+      - name: Install Android NDK
+        run: |
+          sdkmanager "ndk;27.2.12479018"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Set up Rust Android targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --version 3.5.4 --locked
 
       - name: Build Android debug APK
         shell: bash
