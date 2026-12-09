@@ -534,6 +534,24 @@ mod tests {
     }
 
     #[test]
+    fn changing_target_during_windup_cancels_the_previous_attack() {
+        let map = vec![false; 12 * 12];
+        let collision = GridCollision::new(12, 12, &map).unwrap();
+        let mut ai = enemy();
+        ai.advance(0.01, perception(2.5, 2.0, true), collision)
+            .unwrap();
+
+        let mut replacement = perception(2.75, 2.0, true);
+        replacement.player_id = 8;
+        let frame = ai.advance(0.25, replacement, collision).unwrap();
+
+        assert_eq!(frame.mode, EnemyMode::Chasing);
+        assert!(!frame.attack_windup_started);
+        assert!(frame.attack.is_none());
+        assert_eq!(frame.target_position, Some(replacement.player_position));
+    }
+
+    #[test]
     fn full_windup_emits_one_attack_event_and_enters_recovery() {
         let map = vec![false; 12 * 12];
         let collision = GridCollision::new(12, 12, &map).unwrap();
