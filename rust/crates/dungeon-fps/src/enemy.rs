@@ -290,10 +290,12 @@ impl EnemyBrain {
             }
         }
 
-        let target_position = match self.mode {
-            EnemyMode::Chasing | EnemyMode::Investigating => self.last_known_target,
-            EnemyMode::WindingUp | EnemyMode::Recovering => self.last_known_target,
-            EnemyMode::Idle | EnemyMode::Dead => None,
+        let target_position = self.last_known_target;
+        let movement_target = match self.mode {
+            EnemyMode::Chasing | EnemyMode::Investigating => target_position,
+            EnemyMode::Idle | EnemyMode::WindingUp | EnemyMode::Recovering | EnemyMode::Dead => {
+                None
+            }
         };
 
         let stop_distance = match self.mode {
@@ -306,7 +308,7 @@ impl EnemyBrain {
         } else if player_visible {
             self.face_towards(perception.player_position);
         }
-        self.advance_position(delta_seconds, target_position, stop_distance, collision);
+        self.advance_position(delta_seconds, movement_target, stop_distance, collision);
 
         Ok(self.frame(attack_windup_started, attack))
     }
@@ -509,6 +511,25 @@ mod tests {
 
         assert_eq!(frame.mode, EnemyMode::WindingUp);
         assert!(frame.attack_windup_started);
+        assert!(frame.attack.is_none());
+        assert_eq!(frame.position, Vec2::new(2.0, 2.0));
+        assert_eq!(frame.velocity, Vec2::default());
+    }
+
+    #[test]
+    fn losing_sight_during_windup_cancels_the_pending_attack() {
+        let map = vec![false; 12 * 12];
+        let collision = GridCollision::new(12, 12, &map).unwrap();
+        let mut ai = enemy();
+        ai.advance(0.01, perception(2.5, 2.0, true), collision)
+            .unwrap();
+
+        let frame = ai
+            .advance(0.05, perception(2.5, 2.0, false), collision)
+            .unwrap();
+
+        assert_eq!(frame.mode, EnemyMode::Investigating);
+        assert!(!frame.attack_windup_started);
         assert!(frame.attack.is_none());
     }
 
