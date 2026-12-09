@@ -18,7 +18,6 @@ pub fn tick_damage(left: f32) -> i32 {
     (((left - 1.0_f32) / 3.0_f32) as i32).wrapping_add(1)
 }
 
-
 /// Complete deterministic state transition for one Poison actor tick.
 ///
 /// The Android adapter still performs the scheduler, damage callback and
@@ -166,5 +165,4 @@ mod tests {
         assert!(outcome.should_spend);
         assert!(!outcome.should_detach);
     }
-
 }

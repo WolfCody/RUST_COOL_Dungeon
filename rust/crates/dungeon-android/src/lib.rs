@@ -211,7 +211,10 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_buff
     output: JIntArray<'_>,
 ) -> jboolean {
     if env.get_array_length(&output).unwrap_or(-1) != 3 {
-        throw_illegal_argument(&mut env, "Poison tick output must contain exactly 3 integers");
+        throw_illegal_argument(
+            &mut env,
+            "Poison tick output must contain exactly 3 integers",
+        );
         return 0;
     }
 
