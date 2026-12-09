@@ -4,7 +4,7 @@
 
 RUST COOL Dungeon is a fan-made fork derived from Shattered Pixel Dungeon. The application still uses the existing Gradle Java runtime. Shared gameplay remains primarily in core, framework utilities remain in SPD-classes, and Android/desktop are the maintained launchers. The unused iOS launcher has been retired from this fork.
 
-The Rust workspace currently contains three platform-independent crates: (the following modules are pure Rust kernels; the Java application remains authoritative until runtime adapters switch callers.)
+The Rust workspace currently contains three platform-independent crates. The following modules are pure Rust kernels; the Java application remains authoritative until runtime adapters switch callers.
 
 - **dungeon-core:** safe BArray-style boolean operations; deterministic math; PointI/PointF/RectI geometry; checked grid primitives; Java-compatible RNG and nested random streams; recursive ShadowCaster; Level-level visibility composition; Ballistica projectile tracing and collision rules; actor turn scheduler; timed/counter/shield buff state; character HP/HT/deathMarked state; hit resolution; armor/weapon combat arithmetic; incoming damage processing; firearm state; shared Blob field evolution and compact snapshots; fire/freezing cell precedence and gas-effect gates; room geometry, graph connections, free-space and angle placement; character movement, interaction, Ally Warp and Vertigo decisions.
 - **dungeon-pathfinding:** legacy-ordered eight-neighbour distance maps, shortest-path reconstruction, first-step lookup, finite distance limits, occupied-start handling, and retreat/step-back behavior.
@@ -22,12 +22,12 @@ The latest successful full Rust workflow ran on 2026-12-09 for main0 commit 4252
 | Non-Rust production SLOC | 165,776 |
 | Total eligible production SLOC | 170,207 |
 | Rust share | **2.60%** |
-| Target | **75.00%** |
-| Remaining gap | **72.40 percentage points** |
+| Target | **100.00%** |
+| Remaining gap | **97.40 percentage points** |
 
 The workflow ran **166 Rust tests**: 148 in dungeon-core, 12 in dungeon-pathfinding, and 6 in dungeon-render. All passed.
 
-The recursive source inventory at this snapshot contains 1,223 Java files and 23 Rust files. File counts are descriptive only; they are **not** a migration percentage.
+The recursive source inventory at this snapshot contains 1,322 Java files and 23 Rust files. File counts are descriptive only; they are **not** a migration percentage.
 
 Reproduce the SLOC report from the repository root:
 
@@ -83,7 +83,7 @@ There must be one canonical implementation for each subsystem. The actor schedul
 | 5 | Items and content | Move item behavior, equipment, inventory operations and content registries behind explicit Rust APIs; retain legacy IDs |
 | 6 | Dungeon generation and persistence | Port level generation and versioned save models; round-trip existing saves without data loss |
 | 7 | Rendering and platform boundary | Connect Rust-owned world snapshots to rendering; verify pseudo-3D and classic 2D on Android and desktop |
-| 8 | Legacy retirement and 75% gate | At least 75% Rust production SLOC; all in-scope callers switched; parity tests, save compatibility, platform builds and smoke tests pass |
+| 8 | Legacy retirement and 100% gate | 100% Rust production SLOC; all in-scope callers switched; parity tests, save compatibility, platform builds and smoke tests pass |
 
 ## Next migration slice
 
@@ -95,7 +95,7 @@ Recommended sequence:
 2. Add Java/Rust golden fixtures for movement legality, blob diffusion, room connections, line of sight, hit resolution and damage outcomes.
 3. Connect complete operations across one coarse-grained boundary. Avoid a JNI crossing for every small calculation.
 4. Switch one production caller path at a time, retaining the Java implementation as a rollback adapter until parity and Android/desktop smoke tests pass.
-5. Then move inventory/equipment and dungeon generation/save state, which are larger sources of maintained production logic and will move the SLOC ratio meaningfully toward 75%.
+5. Then move inventory/equipment and dungeon generation/save state, which are larger sources of maintained production logic and will move the SLOC ratio meaningfully toward 100%.
 
 The existing character_damage module deliberately leaves class/buff lookup, random AntiMagic/ArcaneArmor rolls, LifeLink target traversal, bleed conversion, proc callbacks, death hooks, UI and Bundle persistence in the application adapter. Those interfaces must be mapped before deleting any Java code.
 
@@ -111,7 +111,7 @@ Host-side Rust CI is necessary but insufficient. Every subsystem migration must 
 - app-launch smoke tests pass on supported platforms;
 - the production-SLOC report is regenerated on the merged commit.
 
-Do not count a Rust reimplementation as a migrated subsystem until its production callers use it. Do not report 75% until the same measured SLOC scope and all runtime gates agree.
+Do not count a Rust reimplementation as a migrated subsystem until its production callers use it. Do not report 100% until the same measured SLOC scope and all runtime gates agree.
 
 ## Build and quality gates
 

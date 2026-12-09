@@ -7,7 +7,7 @@ The inherited game is an open-source traditional roguelike based on the [Pixel D
 ## Project direction
 
 - **Absurd humor:** strange items, chaotic events, unusual enemies, silly traps, and reactive dungeon jokes. See the [mod concept](docs/MOD_CONCEPT.md); these are proposals until implemented.
-- **Rust migration:** move at least 75% of maintained production source lines to Rust, measured by the repository's repeatable SLOC report. The migration is incremental; legacy Java remains until each Rust replacement is integrated and parity-tested.
+- **Rust migration:** move 100% of maintained production source lines to Rust, measured by the repository's repeatable SLOC report. The migration is incremental; legacy Java remains until each Rust replacement is integrated and parity-tested.
 - **Pseudo-3D:** explore an optional 2.5D presentation layer while keeping the tactical dungeon grid authoritative for movement, collision, combat, and saves.
 - **Compatibility:** preserve existing game behaviour, save compatibility, and platform support throughout the transition.
 
@@ -35,7 +35,7 @@ cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D war
 python3 tools/rust_migration_metrics.py
 ~~~
 
-The SLOC report measures source volume, not runtime integration. The 75% target is not yet achieved; check the roadmap for the latest verified count.
+The SLOC report measures source volume, not runtime integration. The 100% target is not yet achieved; check the roadmap for the latest verified count.
 
 ## Licensing and attribution
 
