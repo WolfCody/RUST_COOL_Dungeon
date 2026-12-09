@@ -559,5 +559,4 @@ mod tests {
             Err(BallisticaError::EmptyTrajectory)
         );
     }
-
 }
