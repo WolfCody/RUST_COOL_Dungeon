@@ -32,10 +32,7 @@ impl core::fmt::Display for ShadowCastError {
                 f,
                 "field-of-view buffer has {actual} cells; expected {expected}"
             ),
-            Self::BlockingLengthMismatch { expected, actual } => write!(
-                f,
-                "blocking map has {actual} cells; expected {expected}"
-            ),
+            Self::BlockingLengthMismatch { expected, actual } => write!(f, "blocking map has {actual} cells; expected {expected}"),
             Self::OriginOutOfBounds { x, y } => {
                 write!(f, "field-of-view origin ({x}, {y}) is outside the map")
             }
@@ -302,7 +299,10 @@ mod tests {
         cast_shadow(grid, PointI::new(5, 5), &mut fov, &blocking, 4).unwrap();
 
         assert!(fov[index(grid, 6, 5)], "the wall itself remains visible");
-        assert!(!fov[index(grid, 7, 5)], "the wall occludes the tile behind it");
+        assert!(
+            !fov[index(grid, 7, 5)],
+            "the wall occludes the tile behind it"
+        );
     }
 
     #[test]
