@@ -43,6 +43,9 @@
 -keep class com.shatteredpixel.shatteredpixeldungeon.actors.blobs.Freezing {
     native <methods>;
 }
+-keep class com.shatteredpixel.shatteredpixeldungeon.actors.blobs.Blob {
+    native <methods>;
+}
 -keep class com.shatteredpixel.shatteredpixeldungeon.actors.blobs.Fire {
     native <methods>;
 }
