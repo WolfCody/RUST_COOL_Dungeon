@@ -6,7 +6,7 @@ The fork is derived from Shattered Pixel Dungeon and still uses the original Gra
 
 The Rust workspace contains three platform-independent crates:
 
-- **\`dungeon-core\`:** safe BArray-style slice operations; deterministic math helpers; PointI/PointF/RectI geometry; checked grid primitives; Java-compatible deterministic RNG; recursive ShadowCaster field-of-view; canonical Ballistica projectile tracing and collision selection; deterministic actor turn scheduling; base buff/timed-buff/counter-buff state; shield absorption and shield-priority processing; firearm state and balance logic.
+- **\`dungeon-core\`:** safe BArray-style slice operations; deterministic math helpers; PointI/PointF/RectI geometry; checked grid primitives; Java-compatible deterministic RNG; recursive ShadowCaster field-of-view; canonical Ballistica projectile tracing and collision selection; deterministic actor turn scheduling; base buff/timed-buff/counter-buff state; shield absorption and shield-priority processing; character hit resolution with Java-compatible random consumption; armor/weapon combat arithmetic; firearm state and balance logic.
 - **\`dungeon-pathfinding\`:** legacy-ordered eight-neighbour distance maps, shortest-path reconstruction, first-step lookup, finite distance limits, occupied-start handling, and retreat/step-back behavior.
 - **\`dungeon-render\`:** oblique 2.5D projection, inverse ground-plane mapping, and stable draw-order helpers. It is rendering mathematics only; it does not yet issue graphics commands or replace the Java renderer.
 
@@ -35,7 +35,7 @@ python3 tools/rust_migration_metrics.py
 
 The scanner counts non-empty, non-comment-only production lines in the maintained roots: \`rust\`, \`core/src\`, \`SPD-classes/src\`, \`android/src\`, \`desktop/src\`, and \`services\`. It excludes generated code, build output, vendored dependencies, tests, assets, translations, documentation, and inline Rust test modules marked with \`#[cfg(test)]\`. Keep these roots and exclusions stable when comparing future reports.
 
-The same snapshot contains 1,322 Java source files and 14 Rust source files. File counts are inventory information only; they are **not** a migration percentage.
+The same snapshot contains 1,322 Java source files and 16 Rust source files. File counts are inventory information only; they are **not** a migration percentage.
 
 ## What has been ported so far
 
