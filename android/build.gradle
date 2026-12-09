@@ -107,7 +107,9 @@ def rustJniLibsDir = layout.buildDirectory.dir("generated/rust-jni-libs")
 
 // Build the Rust JNI bridge for every ABI shipped by the Android application.
 tasks.register('buildRustAndroid', Exec) {
-    workingDir rootProject.projectDir
+    // cargo-ndk runs `cargo metadata` before forwarding Cargo arguments, so
+    // its working directory must contain the workspace Cargo.toml.
+    workingDir file("${rootProject.projectDir}/rust")
     inputs.files fileTree("${rootProject.projectDir}/rust") {
         include "**/*.rs", "**/Cargo.toml", "Cargo.lock"
     }
