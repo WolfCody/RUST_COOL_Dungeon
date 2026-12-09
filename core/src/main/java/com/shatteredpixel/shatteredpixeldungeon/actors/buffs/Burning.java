@@ -217,7 +217,7 @@ public class Burning extends Buff implements Hero.Doom, Buff.DOTbuff {
 		if (left <= 0 || submerged) {
 			detach();
 		}
-		target.needsIncomingDotUpdate = true;
+		target.needsIncomingDOTUpdate = true;
 
 		return true;
 	}
