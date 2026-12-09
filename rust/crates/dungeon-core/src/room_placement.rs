@@ -616,4 +616,173 @@ mod tests {
     fn coincident_points_keep_the_legacy_nan_result() {
         assert!(angle_between_points([1.0, 1.0], [1.0, 1.0]).is_nan());
     }
+ 
+    fn add_room(
+        graph: &mut RoomGraph,
+        id: RoomId,
+        bounds: RoomBounds,
+        entrance: bool,
+        exit: bool,
+    ) {
+        let mut room = crate::room_layout::Room::new(id, bounds);
+        room.is_entrance = entrance;
+        room.is_exit = exit;
+        assert!(graph.add_room(room));
+    }
+
+    #[test]
+    fn place_room_to_the_right_preserves_dimensions_and_connection_graph() {
+        let mut graph = RoomGraph::new();
+        add_room(&mut graph, 1, RoomBounds::new(0, 0, 4, 4), false, false);
+        add_room(&mut graph, 2, RoomBounds::default(), false, false);
+        let limits = RoomSizeLimits::new(5, 5, 5, 5);
+        let mut sampled = 0;
+
+        let angle = place_room(
+            &mut graph,
+            1,
+            2,
+            limits,
+            90.0,
+            || panic!("no tie expected in this placement"),
+            || {
+                sampled += 1;
+                (5, 5)
+            },
+        )
+        .unwrap();
+
+        assert_eq!(sampled, 1);
+        assert!((angle - 90.0).abs() < 0.001);
+        assert_eq!(
+            graph.room(2).unwrap().bounds,
+            RoomBounds::new(4, 0, 8, 4)
+        );
+        assert!(graph.room(1).unwrap().is_connected_to(2));
+        assert!(graph.room(2).unwrap().is_connected_to(1));
+    }
+
+    #[test]
+    fn place_room_above_previous_room_uses_the_legacy_zero_angle() {
+        let mut graph = RoomGraph::new();
+        add_room(&mut graph, 1, RoomBounds::new(0, 0, 4, 4), false, false);
+        add_room(&mut graph, 2, RoomBounds::default(), false, false);
+
+        let angle = place_room(
+            &mut graph,
+            1,
+            2,
+            RoomSizeLimits::new(5, 5, 5, 5),
+            0.0,
+            || panic!("no tie expected in this placement"),
+            || (5, 5),
+        )
+        .unwrap();
+
+        assert!(angle.abs() < 0.001);
+        assert_eq!(
+            graph.room(2).unwrap().bounds,
+            RoomBounds::new(0, -4, 4, 0)
+        );
+        assert!(graph.room(1).unwrap().is_connected_to(2));
+    }
+
+    #[test]
+    fn failed_entrance_exit_connection_keeps_the_candidate_and_neighbour_side_effect() {
+        let mut graph = RoomGraph::new();
+        add_room(&mut graph, 1, RoomBounds::new(0, 0, 4, 4), true, false);
+        add_room(&mut graph, 2, RoomBounds::default(), false, true);
+
+        let result = place_room(
+            &mut graph,
+            1,
+            2,
+            RoomSizeLimits::new(5, 5, 5, 5),
+            90.0,
+            || panic!("no tie expected in this placement"),
+            || (5, 5),
+        )
+        .unwrap();
+
+        assert_eq!(result, -1.0);
+        assert_eq!(
+            graph.room(2).unwrap().bounds,
+            RoomBounds::new(4, 0, 8, 4)
+        );
+        assert!(graph.room(1).unwrap().has_neighbour(2));
+        assert!(graph.room(2).unwrap().has_neighbour(1));
+        assert!(!graph.room(1).unwrap().is_connected_to(2));
+    }
+
+    #[test]
+    fn insufficient_free_space_does_not_sample_room_dimensions() {
+        let mut graph = RoomGraph::new();
+        add_room(&mut graph, 1, RoomBounds::new(0, 0, 4, 4), false, false);
+        add_room(&mut graph, 2, RoomBounds::default(), false, false);
+        add_room(&mut graph, 3, RoomBounds::new(7, 0, 11, 4), false, false);
+
+        let result = place_room(
+            &mut graph,
+            1,
+            2,
+            RoomSizeLimits::new(5, 5, 5, 5),
+            90.0,
+            || panic!("no tie expected in this placement"),
+            || panic!("size sampling must not occur when minimum size cannot fit"),
+        )
+        .unwrap();
+
+        assert_eq!(result, -1.0);
+        assert_eq!(graph.room(2).unwrap().bounds, RoomBounds::default());
+    }
+
+    #[test]
+    fn sampled_dimensions_are_validated_before_mutating_the_candidate() {
+        let mut graph = RoomGraph::new();
+        add_room(&mut graph, 1, RoomBounds::new(0, 0, 4, 4), false, false);
+        add_room(&mut graph, 2, RoomBounds::default(), false, false);
+
+        let result = place_room(
+            &mut graph,
+            1,
+            2,
+            RoomSizeLimits::new(5, 7, 5, 7),
+            90.0,
+            || panic!("no tie expected in this placement"),
+            || (4, 6),
+        );
+
+        assert_eq!(result, Err(RoomPlacementError::SampledSizeOutsideLimits));
+        assert_eq!(graph.room(2).unwrap().bounds, RoomBounds::default());
+    }
+
+    #[test]
+    fn invalid_room_profiles_and_missing_rooms_are_rejected() {
+        let mut graph = RoomGraph::new();
+        add_room(&mut graph, 1, RoomBounds::new(0, 0, 4, 4), false, false);
+        add_room(&mut graph, 2, RoomBounds::default(), false, false);
+
+        let invalid = place_room(
+            &mut graph,
+            1,
+            2,
+            RoomSizeLimits::new(0, 5, 5, 5),
+            90.0,
+            || false,
+            || (5, 5),
+        );
+        assert_eq!(invalid, Err(RoomPlacementError::InvalidSizeLimits));
+
+        let missing = place_room(
+            &mut graph,
+            1,
+            99,
+            RoomSizeLimits::new(5, 5, 5, 5),
+            90.0,
+            || false,
+            || (5, 5),
+        );
+        assert_eq!(missing, Err(RoomPlacementError::MissingRoom(99)));
+    }
+
 }
