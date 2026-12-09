@@ -5,4 +5,5 @@
 
 pub mod bool_array;
 pub mod grid;
+pub mod geometry;
 pub mod math;
