@@ -10,13 +10,13 @@ mod viewmodel_jni;
 
 use dungeon_core::{
     bleeding,
-    corrosion::{CorrosionState, CorrosionTickOutcome},
     blob_effects::{
         self, FireCellInput, FireCellOutcome, FreezingCellOutcome, FreezingCharacterInput,
         FreezingCharacterOutcome,
     },
     blobs::{evolve_blob_buffers, BlobTick},
     burning::{BurningState, BurningTickInput},
+    corrosion::{CorrosionState, CorrosionTickOutcome},
     dungeon_seed,
     geometry::PointI,
     geometry::RectI,
@@ -54,10 +54,7 @@ const CORROSION_SPEND_TICK: jint = 1 << 1;
 const CORROSION_DETACH: jint = 1 << 2;
 const CORROSION_UPDATE_INCOMING_DOT: jint = 1 << 3;
 
-fn pack_corrosion_tick(
-    state: CorrosionState,
-    outcome: CorrosionTickOutcome,
-) -> [jint; 4] {
+fn pack_corrosion_tick(state: CorrosionState, outcome: CorrosionTickOutcome) -> [jint; 4] {
     let mut flags = 0;
     if outcome.damage.is_some() {
         flags |= CORROSION_HAS_DAMAGE | CORROSION_SPEND_TICK;
@@ -249,7 +246,10 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_buff
     output: JIntArray<'_>,
 ) -> jboolean {
     if env.get_array_length(&output).unwrap_or(-1) != 4 {
-        throw_illegal_argument(&mut env, "Corrosion tick output must contain exactly 4 integers");
+        throw_illegal_argument(
+            &mut env,
+            "Corrosion tick output must contain exactly 4 integers",
+        );
         return 0;
     }
 
@@ -272,8 +272,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_buff
     remaining: jfloat,
     scaling_depth: jint,
 ) -> jint {
-    CorrosionState::from_saved_state(damage, remaining)
-        .total_incoming_damage(scaling_depth)
+    CorrosionState::from_saved_state(damage, remaining).total_incoming_damage(scaling_depth)
 }
 
 /// Advance one Poison tick and return [remainingBits, damage, actionFlags].
@@ -1295,9 +1294,8 @@ pub extern "system" fn Java_com_watabou_utils_PathFinder_nativeGetStepBack(
 #[cfg(test)]
 mod corrosion_jni_tests {
     use super::{
-        pack_corrosion_tick, CorrosionState, CorrosionTickOutcome,
-        CORROSION_DETACH, CORROSION_HAS_DAMAGE, CORROSION_SPEND_TICK,
-        CORROSION_UPDATE_INCOMING_DOT,
+        pack_corrosion_tick, CorrosionState, CorrosionTickOutcome, CORROSION_DETACH,
+        CORROSION_HAS_DAMAGE, CORROSION_SPEND_TICK, CORROSION_UPDATE_INCOMING_DOT,
     };
 
     #[test]
@@ -1311,7 +1309,9 @@ mod corrosion_jni_tests {
         assert_eq!(packed[2], 5);
         assert_eq!(
             packed[3],
-            CORROSION_HAS_DAMAGE | CORROSION_SPEND_TICK | CORROSION_DETACH
+            CORROSION_HAS_DAMAGE
+                | CORROSION_SPEND_TICK
+                | CORROSION_DETACH
                 | CORROSION_UPDATE_INCOMING_DOT
         );
     }
@@ -1345,7 +1345,6 @@ mod corrosion_jni_tests {
     }
 }
 
-
 /// Build the legacy distance map and select the first lower-distance neighbour in Rust.
 #[allow(unsafe_code, clippy::too_many_arguments)]
 #[no_mangle]
@@ -1370,10 +1369,16 @@ pub extern "system" fn Java_com_watabou_utils_PathFinder_nativeGetStep(
         throw_illegal_argument(&mut env, "PathFinder grid dimensions overflow");
         return -1;
     };
-    if area > i32::MAX as usize || from < 0 || to < 0
-        || from as usize >= area || to as usize >= area
+    if area > i32::MAX as usize
+        || from < 0
+        || to < 0
+        || from as usize >= area
+        || to as usize >= area
     {
-        throw_illegal_argument(&mut env, "PathFinder start or destination is outside the grid");
+        throw_illegal_argument(
+            &mut env,
+            "PathFinder start or destination is outside the grid",
+        );
         return -1;
     }
 
@@ -1429,10 +1434,8 @@ pub extern "system" fn Java_com_watabou_utils_PathFinder_nativeGetStep(
     let result = unsafe {
         let passable_slice =
             std::slice::from_raw_parts(passable_elements.as_ptr(), passable_elements.len());
-        let distance_slice = std::slice::from_raw_parts_mut(
-            distance_elements.as_mut_ptr(),
-            distance_elements.len(),
-        );
+        let distance_slice =
+            std::slice::from_raw_parts_mut(distance_elements.as_mut_ptr(), distance_elements.len());
         let queue_slice =
             std::slice::from_raw_parts_mut(queue_elements.as_mut_ptr(), queue_elements.len());
 
