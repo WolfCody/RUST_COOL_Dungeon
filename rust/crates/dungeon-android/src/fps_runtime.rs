@@ -34,6 +34,17 @@ const COLUMN_FLOATS: usize = 3;
 static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
 static SESSIONS: OnceLock<Mutex<HashMap<jlong, AndroidFpsSession>>> = OnceLock::new();
 
+struct FpsSessionConfig {
+    width: usize,
+    height: usize,
+    solid: Vec<bool>,
+    player_position: Vec2,
+    player_yaw: f32,
+    enemy_position: Vec2,
+    player_hp: i32,
+    enemy_hp: i32,
+}
+
 struct AndroidFpsSession {
     width: usize,
     height: usize,
@@ -76,16 +87,17 @@ fn throw_state(env: &mut JNIEnv<'_>, message: impl AsRef<str>) {
 }
 
 impl AndroidFpsSession {
-    fn new(
-        width: usize,
-        height: usize,
-        solid: Vec<bool>,
-        player_position: Vec2,
-        player_yaw: f32,
-        enemy_position: Vec2,
-        player_hp: i32,
-        enemy_hp: i32,
-    ) -> Result<Self, String> {
+    fn new(config: FpsSessionConfig) -> Result<Self, String> {
+        let FpsSessionConfig {
+            width,
+            height,
+            solid,
+            player_position,
+            player_yaw,
+            enemy_position,
+            player_hp,
+            enemy_hp,
+        } = config;
         let collision =
             GridCollision::new(width, height, &solid).map_err(|error| error.to_string())?;
         if !collision.can_occupy(player_position, 0.22) {
@@ -332,11 +344,21 @@ fn get_session_mut(
         .ok_or("FPS session handle is invalid or closed")
 }
 
-fn build_demo_arena(width: usize, height: usize) -> Vec<bool> {
+fn checked_map_area(width: usize, height: usize) -> Result<usize, &'static str> {
+    if width < 10 || height < 10 {
+        return Err("FPS demo arena dimensions must be at least 10 by 10");
+    }
     let area = width
         .checked_mul(height)
-        .filter(|area| *area <= MAX_MAP_CELLS)
-        .expect("FPS demo arena dimensions exceed the supported map size");
+        .ok_or("FPS demo arena dimensions overflow")?;
+    if area > MAX_MAP_CELLS {
+        return Err("FPS demo arena exceeds the supported map size");
+    }
+    Ok(area)
+}
+
+fn build_demo_arena(width: usize, height: usize) -> Result<Vec<bool>, &'static str> {
+    let area = checked_map_area(width, height)?;
     let mut solid = vec![false; area];
     for y in 0..height {
         for x in 0..width {
@@ -361,7 +383,7 @@ fn build_demo_arena(width: usize, height: usize) -> Vec<bool> {
         solid[3 * width + cover_x - 1] = true;
         solid[(height - 4) * width + 2] = true;
     }
-    solid
+    Ok(solid)
 }
 
 /// Create a bounded FPS world with one player and one AI enemy.
@@ -376,17 +398,23 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     // collision map, player/enemy spawns, weapon parameters or combat state.
     const WIDTH: usize = 12;
     const HEIGHT: usize = 12;
-    let solid = build_demo_arena(WIDTH, HEIGHT);
-    let session = match AndroidFpsSession::new(
-        WIDTH,
-        HEIGHT,
+    let solid = match build_demo_arena(WIDTH, HEIGHT) {
+        Ok(map) => map,
+        Err(error) => {
+            throw_argument(&mut env, error);
+            return 0;
+        }
+    };
+    let session = match AndroidFpsSession::new(FpsSessionConfig {
+        width: WIDTH,
+        height: HEIGHT,
         solid,
-        Vec2::new(2.5, 2.5),
-        0.0,
-        Vec2::new(2.5, 7.5),
-        100,
-        60,
-    ) {
+        player_position: Vec2::new(2.5, 2.5),
+        player_yaw: 0.0,
+        enemy_position: Vec2::new(2.5, 7.5),
+        player_hp: 100,
+        enemy_hp: 60,
+    }) {
         Ok(session) => session,
         Err(error) => {
             throw_argument(&mut env, error);
@@ -617,16 +645,16 @@ mod tests {
     }
 
     fn test_session() -> AndroidFpsSession {
-        AndroidFpsSession::new(
-            12,
-            12,
-            open_test_map(),
-            Vec2::new(2.5, 2.5),
-            0.0,
-            Vec2::new(2.5, 7.5),
-            100,
-            60,
-        )
+        AndroidFpsSession::new(FpsSessionConfig {
+            width: 12,
+            height: 12,
+            solid: open_test_map(),
+            player_position: Vec2::new(2.5, 2.5),
+            player_yaw: 0.0,
+            enemy_position: Vec2::new(2.5, 7.5),
+            player_hp: 100,
+            enemy_hp: 60,
+        })
         .unwrap()
     }
 
@@ -696,9 +724,19 @@ mod tests {
     }
 
     #[test]
-    fn map_size_is_bounded_before_buffer_allocation() {
-        assert!(MAX_MAP_CELLS >= 12 * 12);
-        assert_eq!(12_usize.checked_mul(12), Some(144));
-        assert_eq!(MAX_MAP_CELLS, 65_536);
+    fn map_size_validation_accepts_test_arena_and_rejects_invalid_dimensions() {
+        assert_eq!(checked_map_area(12, 12), Ok(144));
+        assert_eq!(
+            checked_map_area(0, 12),
+            Err("FPS demo arena dimensions must be at least 10 by 10")
+        );
+        assert_eq!(
+            checked_map_area(12, usize::MAX),
+            Err("FPS demo arena dimensions overflow")
+        );
+        assert_eq!(
+            checked_map_area(257, 256),
+            Err("FPS demo arena exceeds the supported map size")
+        );
     }
 }
