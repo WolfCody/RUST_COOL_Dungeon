@@ -10,29 +10,39 @@
 - Introduce pseudo-3D as an optional visual presentation layer while retaining the existing tile/grid simulation as the source of truth.
 - Give the fork its own humorous, chaotic identity without obscuring upstream attribution.
 
-## Repository baseline
+## Verified repository status — 2026-12-09
 
-The upstream starting snapshot is Shattered Pixel Dungeon 4.0.3, whose application logic is primarily Java and whose platform builds are driven by Gradle. The fork is migrating incrementally rather than replacing the runnable game in one risky rewrite.
+The upstream starting snapshot is Shattered Pixel Dungeon 4.0.3. The fork remains a Gradle-based Java application. Android, desktop, and iOS continue to launch the legacy Java game; Rust has not yet replaced the application's runtime gameplay logic.
 
-### Current fork snapshot — 2026-12-09
+The current source inventory contains **1,324 Java files and 6 Rust files**. File counts are useful for inventory only and are not a valid migration percentage.
 
-Before the Rust migration foundation, the fork contained 1,324 Java source files and 3 Rust source files. The initial foundation added the checked grid module; the phase-2 work added shared geometry and the dedicated pathfinding crate, resulting in 1,324 Java source files and 6 Rust source files at this snapshot. These are file counts for inventory only; they are not a migration percentage.
+### Production-SLOC measurement
 
-The current Rust workspace contains:
-- dungeon-core: safe boolean-array helpers, deterministic math helpers, checked grid primitives, and integer/floating-point geometry primitives.
-- dungeon-pathfinding: legacy-ordered eight-neighbour distance maps, shortest-path reconstruction, and first-step lookup.
+The verified master baseline after the pathfinding cleanup reported:
 
-The pathfinding port preserves the legacy neighbour traversal order, diagonal movement rule, finite movement limit, and the ability to start from an occupied (non-passable) cell. The legacy getStepBack behavior and golden parity fixtures remain outstanding.
+| Metric | SLOC |
+|---|---:|
+| Rust production source | 705 |
+| Non-Rust production source (currently Java) | 166,103 |
+| Total eligible source | 166,808 |
+| Rust share | **0.42%** |
+| Target | **75.00%** |
+| Remaining gap | **74.58 percentage points** |
 
-**Runtime integration is not complete.** The Rust crates currently build independently; Gradle, Android, desktop, and iOS still launch and run the legacy Java game. No Java source has been removed. Do not describe the game as 75% Rust until Rust owns and is used by the corresponding production runtime logic.
+Reproduce it with `python3 tools/rust_migration_metrics.py`. The scanner counts non-empty, non-comment-only source lines in maintained production roots and excludes inline unit tests, other tests, generated/build output, vendored dependencies, assets, translations, and documentation. Use the same path filters for every comparison.
 
-The exact Rust share is reported by the repository's repeatable SLOC scanner. Count maintained production source lines, not files. Exclude generated code, vendored dependencies, tests, assets, translations, build output, documentation, and build scripts. Report both Rust production SLOC and non-Rust production SLOC:
+The 75% target is **not yet reached**. The Rust libraries are foundational building blocks, not a replacement for the Java application runtime. The lower count relative to the earlier 0.50% snapshot reflects removal of a duplicate pathfinding implementation, not loss of the retained implementation.
 
-~~~
-Rust share = Rust production SLOC / (Rust production SLOC + non-Rust production SLOC) * 100
-~~~
+### Rust code currently present
 
-Use the same counting tool and path filters for every report. The 75% goal is not yet achieved or claimed.
+- `dungeon-core`: safe boolean-array helpers, deterministic math, `PointI`/`PointF`/`RectI` geometry, and a checked row-major grid with stable neighbour order and distance-map support.
+- `dungeon-pathfinding`: legacy-ordered eight-neighbour distance maps, shortest-path reconstruction, first-step lookup, finite distance limits, and blocked-start handling.
+
+The duplicate pathfinding module previously present in `dungeon-core` has been removed. Keep the dedicated pathfinding crate as the single implementation so the two APIs cannot drift. The remaining legacy `PathFinder.getStepBack` behavior and golden parity fixtures are still outstanding.
+
+The Rust workspace currently has **28 unit tests**: 20 in `dungeon-core` and 8 in `dungeon-pathfinding`. The master Rust workflow passes formatting, tests, Clippy with warnings denied, and the production-SLOC report.
+
+**Runtime integration:** Rust crates currently compile and test independently. Gradle, Android, desktop, and iOS still use the legacy Java runtime. No Java gameplay implementation has been removed, and platform smoke tests remain a later gate.
 
 ## Target architecture
 
