@@ -41,7 +41,6 @@ import com.shatteredpixel.shatteredpixeldungeon.ui.ExitButton;
 import com.shatteredpixel.shatteredpixeldungeon.ui.IconButton;
 import com.shatteredpixel.shatteredpixeldungeon.ui.Icons;
 import com.shatteredpixel.shatteredpixeldungeon.ui.StyledButton;
-import com.shatteredpixel.shatteredpixeldungeon.utils.RustGameModeBridge;
 import com.shatteredpixel.shatteredpixeldungeon.ui.TitleBackground;
 import com.shatteredpixel.shatteredpixeldungeon.ui.Window;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndOptions;
@@ -71,7 +70,6 @@ public class TitleScene extends PixelScene {
 	private Image signs;
 
 	private StyledButton btnPlay;
-	private StyledButton btnFps;
 	private StyledButton btnFpsMode;
 	private StyledButton btnSupport;
 	private StyledButton btnRankings;
@@ -175,19 +173,10 @@ public class TitleScene extends PixelScene {
 		btnPlay.icon(Icons.get(Icons.ENTER));
 		add(btnPlay);
 
-		btnFps = new StyledButton(GREY_TR, Messages.get(this, "fps_mode")){
-			@Override
-			protected void onClick() {
-				ShatteredPixelDungeon.switchNoFade(RustFpsScene.class);
-			}
-		};
-		add(btnFps);
 		btnFpsMode = new StyledButton(GREY_TR, "FPS MODE"){
 			@Override
 			protected void onClick() {
-				if (RustGameModeBridge.enterFpsMode()) {
-					ShatteredPixelDungeon.switchScene(RustFpsScene.class);
-				}
+				ShatteredPixelDungeon.switchNoFade(RustFpsScene.class);
 			}
 		};
 		add(btnFpsMode);
@@ -243,17 +232,12 @@ public class TitleScene extends PixelScene {
 		float btnAreaLeft = insets.left + (w - buttonAreaWidth) / 2f;
 		if (landscape()) {
 			float playWidth = buttonAreaWidth * 0.50f;
-			float supportWidth = buttonAreaWidth * 0.34f;
-			float fpsWidth = buttonAreaWidth - playWidth - supportWidth - 4;
+			float fpsWidth = buttonAreaWidth * 0.27f;
+			float supportWidth = buttonAreaWidth - playWidth - fpsWidth - 4;
 			btnPlay.setRect(btnAreaLeft, insets.top + topRegion+GAP, playWidth, BTN_HEIGHT);
 			align(btnPlay);
-			btnSupport.setRect(btnPlay.right()+2, btnPlay.top(), supportWidth, BTN_HEIGHT);
-			btnFps.setRect(btnSupport.right()+2, btnPlay.top(), fpsWidth, BTN_HEIGHT);
-			float firstRowWidth = (buttonAreaWidth - 4) / 3f;
-			btnPlay.setRect(btnAreaLeft, insets.top + topRegion+GAP, firstRowWidth, BTN_HEIGHT);
-			align(btnPlay);
-			btnFpsMode.setRect(btnPlay.right()+2, btnPlay.top(), firstRowWidth, BTN_HEIGHT);
-			btnSupport.setRect(btnFpsMode.right()+2, btnPlay.top(), firstRowWidth, BTN_HEIGHT);
+			btnFpsMode.setRect(btnPlay.right()+2, btnPlay.top(), fpsWidth, BTN_HEIGHT);
+			btnSupport.setRect(btnFpsMode.right()+2, btnPlay.top(), supportWidth, BTN_HEIGHT);
 			btnRankings.setRect(btnPlay.left(), btnPlay.bottom()+ GAP, (float) (Math.floor(buttonAreaWidth/3f)-1), BTN_HEIGHT);
 			btnJournal.setRect(btnRankings.right()+2, btnRankings.top(), btnRankings.width(), BTN_HEIGHT);
 			btnNews.setRect(btnJournal.right()+2, btnJournal.top(), btnRankings.width(), BTN_HEIGHT);
@@ -261,15 +245,12 @@ public class TitleScene extends PixelScene {
 			btnChanges.setRect(btnSettings.right()+2, btnSettings.top(), btnRankings.width(), BTN_HEIGHT);
 			btnAbout.setRect(btnChanges.right()+2, btnSettings.top(), btnRankings.width(), BTN_HEIGHT);
 		} else {
-			float firstRowWidth = (buttonAreaWidth - 2) / 2f;
-			btnPlay.setRect(btnAreaLeft, insets.top + topRegion+GAP, firstRowWidth, BTN_HEIGHT);
+			btnPlay.setRect(btnAreaLeft, insets.top + topRegion+GAP, buttonAreaWidth, BTN_HEIGHT);
 			align(btnPlay);
-			float supportWidth = buttonAreaWidth * 0.66f;
-			btnSupport.setRect(btnAreaLeft, btnPlay.bottom()+ GAP, supportWidth, BTN_HEIGHT);
-			btnFps.setRect(btnSupport.right()+2, btnSupport.top(),
-					buttonAreaWidth - supportWidth - 2, BTN_HEIGHT);
-			btnFpsMode.setRect(btnPlay.right()+2, btnPlay.top(), firstRowWidth, BTN_HEIGHT);
-			btnSupport.setRect(btnPlay.left(), btnPlay.bottom()+ GAP, buttonAreaWidth, BTN_HEIGHT);
+			float fpsWidth = buttonAreaWidth * 0.34f;
+			btnFpsMode.setRect(btnAreaLeft, btnPlay.bottom()+ GAP, fpsWidth, BTN_HEIGHT);
+			btnSupport.setRect(btnFpsMode.right()+2, btnFpsMode.top(),
+					buttonAreaWidth - fpsWidth - 2, BTN_HEIGHT);
 			btnRankings.setRect(btnPlay.left(), btnSupport.bottom()+ GAP, (buttonAreaWidth/2)-1, BTN_HEIGHT);
 			btnJournal.setRect(btnRankings.right()+2, btnRankings.top(), btnRankings.width(), BTN_HEIGHT);
 			btnNews.setRect(btnRankings.left(), btnRankings.bottom()+ GAP, btnRankings.width(), BTN_HEIGHT);
