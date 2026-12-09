@@ -8,7 +8,7 @@ import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
-import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
+import com.shatteredpixel.shatteredpixeldungeon.fps.RustFpsBridge;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustGameModeBridge;
 import com.shatteredpixel.shatteredpixeldungeon.Chrome;
 import com.shatteredpixel.shatteredpixeldungeon.ShatteredPixelDungeon;
@@ -63,7 +63,7 @@ public final class RustFpsScene extends PixelScene {
             throw new IllegalStateException("Rust refused the FPS mode transition");
         }
 
-        bridge = new RustFpsBridge(VIEW_COLUMNS);
+        bridge = new RustFpsBridge(MAP_WIDTH, MAP_HEIGHT, VIEW_COLUMNS);
 
         frameLayer = new FpsFrameLayer();
         frameLayer.camera = Camera.main;
@@ -103,7 +103,7 @@ public final class RustFpsScene extends PixelScene {
 
     private void leaveMode() {
         RustGameModeBridge.leaveFpsMode();
-        ShatteredPixelDungeon.switchScene(TitleScene.class);
+        ShatteredPixelDungeon.switchNoFade(TitleScene.class);
     }
 
     @Override
