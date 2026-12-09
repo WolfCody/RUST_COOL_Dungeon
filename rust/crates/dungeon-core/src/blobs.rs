@@ -214,7 +214,10 @@ impl BlobField {
         let Some(end) = snapshot.start.checked_add(snapshot.values.len()) else {
             return Err(BlobError::GridSizeMismatch);
         };
-        if snapshot.length != grid.area() || snapshot.start > snapshot.length || end > snapshot.length {
+        if snapshot.length != grid.area()
+            || snapshot.start > snapshot.length
+            || end > snapshot.length
+        {
             return Err(BlobError::GridSizeMismatch);
         }
 
@@ -402,6 +405,7 @@ mod tests {
             field.tick(grid, &[false; 48]),
             Err(BlobError::BlockingMaskLengthMismatch)
         );
+        field.seed(grid, 0, 1).unwrap();
         assert_eq!(field.clear(49), Err(BlobError::CellOutOfBounds));
     }
 }
