@@ -1,48 +1,38 @@
-# Shattered Pixel Dungeon
+# Shattered Pixel Dungeon — WolfCody fork
 
-[Shattered Pixel Dungeon](https://shatteredpixel.com/shatteredpd/) is an open-source traditional roguelike dungeon crawler with randomized levels and enemies, and hundreds of items to collect and use. It's based on the [source code of Pixel Dungeon](https://github.com/00-Evan/pixel-dungeon-gradle), by [Watabou](https://watabou.itch.io/).
+This repository is a personal mod/fork of [Shattered Pixel Dungeon](https://shatteredpixel.com/shatteredpd/), with a planned Rust-first gameplay core and an optional pseudo-3D visual direction.
 
-Shattered Pixel Dungeon currently compiles for Android, iOS, and Desktop platforms. You can find official releases of the game on:
+The inherited game is an open-source traditional roguelike dungeon crawler based on the [Pixel Dungeon source code](https://github.com/00-Evan/pixel-dungeon-gradle), by [Watabou](https://watabou.itch.io/). The existing Gradle application currently provides Android, iOS, and desktop launchers.
 
-[![Get it on Google Play](https://shatteredpixel.com/assets/images/badges/gplay.png)](https://play.google.com/store/apps/details?id=com.shatteredpixel.shatteredpixeldungeon)
-[![Download on the App Store](https://shatteredpixel.com/assets/images/badges/appstore.png)](https://apps.apple.com/app/shattered-pixel-dungeon/id1563121109)
-[![Steam](https://shatteredpixel.com/assets/images/badges/steam.png)](https://store.steampowered.com/app/1769170/Shattered_Pixel_Dungeon/)<br>
-[![GOG.com](https://shatteredpixel.com/assets/images/badges/gog.png)](https://www.gog.com/game/shattered_pixel_dungeon)
-[![Itch.io](https://shatteredpixel.com/assets/images/badges/itch.png)](https://shattered-pixel.itch.io/shattered-pixel-dungeon)
-[![Github Releases](https://shatteredpixel.com/assets/images/badges/github.png)](https://github.com/00-Evan/shattered-pixel-dungeon/releases)
+## Project direction
 
-- If you like this game, please consider [supporting me on Patreon](https://www.patreon.com/ShatteredPixel)!
-- There is an official blog for this project at [ShatteredPixel.com](https://www.shatteredpixel.com/blog/).
-- The game also has a translation project hosted on [Transifex](https://explore.transifex.com/shattered-pixel/shattered-pixel-dungeon/).
+- **Rust migration:** move at least 75% of maintained production source lines to Rust, measured by the repository's repeatable SLOC report. The migration is incremental; legacy Java remains until each Rust replacement is integrated and parity-tested.
+- **Pseudo-3D:** investigate an optional 2.5D presentation layer while keeping the tactical dungeon grid and gameplay rules authoritative.
+- **Compatibility:** preserve existing game behavior, save compatibility, and platform support throughout the transition.
 
-## Notes for Developers:
+## Documentation
 
-(Last Updated November 2026)
-
-### Contributing
-
-Thank you for the interest, but **this repository does not accept pull requests!** The code here is provided in hopes that others may find it useful for their own projects, not to allow community contribution. 
-
-Issue reports of all kinds (bug reports, feature requests, etc.) are welcome.
-
-### Use of Generative AI
-
-Shattered Pixel Dungeon is made by humans (me, I'm the human), for humans. Generative AI in its current form is privately owned technology built on mass-theft, which is actively attempting to replace the very people it has stolen from. **This project does not use genAI/LLMs in ANY way.**
-
-If you are considering using genAI when making your own Pixel Dungeon version, **DON'T**. If you do use AI, do not message me asking for help, advice, permission, etc. I don't want anything to do with you.
-
-### Documentation
-
-If you'd like to work with the code, you can find the following guides in `/docs`:
-- [Quick Setup (desktop only)](docs/quick-setup.md)
+- [Rust migration roadmap](docs/RUST_MIGRATION.md)
+- [Pseudo-3D rendering concept](docs/PSEUDO_3D_DESIGN.md)
+- [Combined migration and pseudo-3D direction](docs/rust-migration-and-pseudo-3d.md)
+- [Quick Setup](docs/quick-setup.md)
 - [Getting Started](docs/getting-started.md)
   - [Compiling for Android](docs/compiling-for-android.md)
   - [Compiling for Desktop Platforms](docs/compiling-for-desktop.md)
   - [Compiling for iOS](docs/compiling-for-ios.md)
 - [Recommended changes for making your own version](docs/recommended-changes.md)
-- [Rust migration and pseudo-3D roadmap](docs/rust-migration-and-pseudo-3d.md)
-  - [Detailed Rust migration status](docs/RUST_MIGRATION.md)
-  - [Pseudo-3D rendering concept](docs/PSEUDO_3D_DESIGN.md)
-  - **This section has important details If you plan to distribute your PD version on storefronts like Google Play!**
 
-Please also feel free to message me if you'd like any help/advice working with the code, or have suggestions for other things you'd like to see explained here! I am actively trying to make Shattered's codebase easier for humans (not AI) to work with, and so I hope to expand these docs soon.
+## Rust workspace
+
+The platform-independent Rust workspace is under rust/. From the repository root:
+
+~~~sh
+cargo fmt --manifest-path rust/Cargo.toml --all -- --check
+cargo test --manifest-path rust/Cargo.toml --workspace --all-targets
+cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
+python3 tools/rust_migration_metrics.py
+~~~
+
+## Licensing and attribution
+
+This fork is derived from Shattered Pixel Dungeon and retains its GPL-3.0 licensing and applicable upstream notices. Review [LICENSE.txt](LICENSE.txt) and preserve the required attribution and source-distribution obligations when modifying or distributing the project.
