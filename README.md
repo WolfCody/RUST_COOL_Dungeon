@@ -1,17 +1,19 @@
-# Shattered Pixel Dungeon — WolfCody fork
+# RUST COOL Dungeon — WolfCody mod fork
 
-This repository is a personal mod/fork of [Shattered Pixel Dungeon](https://shatteredpixel.com/shatteredpd/), with a planned Rust-first gameplay core and an optional pseudo-3D visual direction.
+An unofficial, fan-made mod fork of [Shattered Pixel Dungeon](https://shatteredpixel.com/shatteredpd/), developed under the working title **RUST COOL Dungeon**. The project combines absurd, chaotic humor with a gradual Rust-first gameplay migration and an optional pseudo-3D visual direction.
 
 The inherited game is an open-source traditional roguelike dungeon crawler based on the [Pixel Dungeon source code](https://github.com/00-Evan/pixel-dungeon-gradle), by [Watabou](https://watabou.itch.io/). The existing Gradle application currently provides Android, iOS, and desktop launchers.
 
 ## Project direction
 
+- **Absurd humor:** strange items, chaotic events, unusual enemies, silly traps, and reactive dungeon jokes. See the [mod concept](docs/MOD_CONCEPT.md); these are proposals until implemented.
 - **Rust migration:** move at least 75% of maintained production source lines to Rust, measured by the repository's repeatable SLOC report. The migration is incremental; legacy Java remains until each Rust replacement is integrated and parity-tested.
 - **Pseudo-3D:** investigate an optional 2.5D presentation layer while keeping the tactical dungeon grid and gameplay rules authoritative.
 - **Compatibility:** preserve existing game behavior, save compatibility, and platform support throughout the transition.
 
 ## Documentation
 
+- [Mod concept and humor direction](docs/MOD_CONCEPT.md)
 - [Rust migration roadmap](docs/RUST_MIGRATION.md)
 - [Pseudo-3D rendering concept](docs/PSEUDO_3D_DESIGN.md)
 - [Combined migration and pseudo-3D direction](docs/rust-migration-and-pseudo-3d.md)

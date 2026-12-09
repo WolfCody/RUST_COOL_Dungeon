@@ -4,13 +4,12 @@
 
 The fork is a Gradle-based, multi-platform Shattered Pixel Dungeon derivative. The legacy application is still primarily Java: shared gameplay lives in core, framework utilities and rendering support live in SPD-classes, and platform launchers live in android, desktop, and ios.
 
-A Rust workspace now exists under rust/, with the platform-independent dungeon-core crate. Its first ports cover:
+The Rust workspace under rust/ now contains two platform-independent crates:
 
-- GameMath.speed and GameMath.gate equivalents in dungeon_core::math;
-- safe slice-based equivalents of the legacy BArray boolean operations;
-- checked row-major tile-grid coordinates, eight-neighbour traversal, and breadth-first distance maps in dungeon_core::grid.
+- dungeon-core: GameMath.speed and GameMath.gate equivalents; safe slice-based BArray boolean operations; PointI, PointF, and RectI geometry; checked row-major tile-grid coordinates and eight-neighbour distance maps.
+- dungeon-pathfinding: legacy-ordered eight-neighbour distance maps, shortest-path reconstruction, first-step lookup, finite distance limits, and blocked-start handling.
 
-These modules are the beginning of the migration, not a replacement for the Java game. No 75% completion claim is made yet, and legacy Java code must remain until Rust callers are integrated and behavior parity is demonstrated.
+These modules are the beginning of the migration, not a replacement for the Java game. The Rust crates have host-side tests, but they are not yet the authoritative runtime implementation. No 75% completion claim is made, and legacy Java code must remain until Rust callers are integrated and behavior parity is demonstrated on game fixtures and supported platforms.
 
 ## Target and measurement
 
@@ -56,7 +55,7 @@ Every progress report should include Rust SLOC, non-Rust SLOC, total eligible SL
 
 ### Next migration slice
 
-The current dungeon-core::grid module establishes the shared tile topology used by later algorithms. The next code milestones should port the legacy PathFinder distance-map and step-selection APIs, followed by field-of-view/visibility primitives. Keep border handling explicit: a linear array neighbour must never wrap from the last column into the next row.
+The dedicated dungeon-pathfinding crate now contains the initial Rust port of the legacy PathFinder distance-map, shortest-path, and first-step APIs. Before replacing Java callers, add golden fixtures captured from the legacy implementation for tie-breaking, blocked destinations, occupied starts, movement limits, and map borders. The next isolated algorithmic slice is line of sight and field of view. After the fixtures pass, introduce a narrow runtime boundary so complete pathfinding operations can be called from the game without a per-cell JNI bridge.
 
 ## Build and quality gates
 
