@@ -22,7 +22,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustG
     _class: JClass<'_>,
     mode: jint,
 ) -> jboolean {
-    if !(0..=1).contains(&mode) {
+    if mode != i32::from(MODE_DUNGEON) && mode != i32::from(MODE_FPS) {
         throw_argument(&mut env, "Unknown Rust game mode");
         return 0;
     }
