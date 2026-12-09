@@ -10,14 +10,14 @@ import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustGameModeBridge;
-import com.shatteredpixel.shatteredpixeldungeon.ui.Chrome;
+import com.shatteredpixel.shatteredpixeldungeon.Chrome;
+import com.shatteredpixel.shatteredpixeldungeon.ShatteredPixelDungeon;
 import com.shatteredpixel.shatteredpixeldungeon.ui.StyledButton;
 import com.watabou.input.PointerEvent;
 import com.watabou.noosa.Camera;
 import com.watabou.noosa.Game;
 import com.watabou.noosa.PointerArea;
 import com.watabou.noosa.Visual;
-import com.watabou.utils.PointF;
 
 /**
  * Android FPS test mode.
@@ -63,7 +63,7 @@ public final class RustFpsScene extends PixelScene {
             throw new IllegalStateException("Rust refused the FPS mode transition");
         }
 
-        bridge = new RustFpsBridge(MAP_WIDTH, MAP_HEIGHT, VIEW_COLUMNS);
+        bridge = new RustFpsBridge(VIEW_COLUMNS);
 
         frameLayer = new FpsFrameLayer();
         frameLayer.camera = Camera.main;
@@ -137,7 +137,10 @@ public final class RustFpsScene extends PixelScene {
             bridge.step(Game.elapsed, forward, right,
                     lookDeltaX, lookDeltaY, sprint, fire, reload);
             bridge.castColumns(FIELD_OF_VIEW, MAX_VIEW_DISTANCE);
-            bridge.renderAkViewmodel(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+            float[] state = bridge.state();
+            bridge.renderAk47(Gdx.graphics.getWidth(), Gdx.graphics.getHeight(),
+                    state[RustFpsBridge.RECOIL], state[RustFpsBridge.BOB_PHASE],
+                    state[RustFpsBridge.PLAYER_PITCH], lookDeltaX);
         } catch (RuntimeException error) {
             runtimeFailure = error;
         }
@@ -358,7 +361,7 @@ public final class RustFpsScene extends PixelScene {
         }
 
         private void drawWeapon() {
-            float[] triangles = bridge.viewmodelTriangles();
+            float[] triangles = bridge.ak47Triangles();
             for (int i = 0; i + 8 < triangles.length; i += 9) {
                 shapes.setColor(triangles[i + 6], triangles[i + 7], triangles[i + 8], 1.0f);
                 shapes.triangle(
