@@ -4,9 +4,13 @@
 //! runtime and does not expose legacy save or source-level APIs.
 
 mod grid;
+mod pathfinding;
 mod projection;
+mod render_order;
 mod world;
 
 pub use grid::{GridError, GridPos, Tile, TileMap};
+pub use pathfinding::{find_path, PathError};
 pub use projection::{IsoProjection, ScreenPoint};
+pub use render_order::{sort_back_to_front, RenderItem};
 pub use world::{GameState, MoveResult, PlayerState};
