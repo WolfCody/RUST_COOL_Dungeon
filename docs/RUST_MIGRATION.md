@@ -4,9 +4,9 @@
 
 RUST COOL Dungeon is a fan-made fork derived from Shattered Pixel Dungeon. The application still uses the existing Gradle Java runtime. Shared gameplay remains primarily in core, framework utilities remain in SPD-classes, and Android/desktop are the maintained launchers. The unused iOS launcher has been retired from this fork.
 
-The Rust workspace currently contains three platform-independent crates:
+The Rust workspace currently contains three platform-independent crates: (the following modules are pure Rust kernels; the Java application remains authoritative until runtime adapters switch callers.)
 
-- **dungeon-core:** safe BArray-style boolean operations; deterministic math; PointI/PointF/RectI geometry; checked grid primitives; Java-compatible RNG and nested random streams; recursive ShadowCaster; Level-level visibility composition; Ballistica projectile tracing and collision rules; actor turn scheduler; timed/counter/shield buff state; character HP/HT/deathMarked state; hit resolution; armor/weapon combat arithmetic; incoming damage processing; firearm state; logical room bounds, doors and reciprocal room connections; shared Blob-field buffers/evolution/snapshots; character movement, interaction and Vertigo decision kernels.
+- **dungeon-core:** safe BArray-style boolean operations; deterministic math; PointI/PointF/RectI geometry; checked grid primitives; Java-compatible RNG and nested random streams; recursive ShadowCaster; Level-level visibility composition; Ballistica projectile tracing and collision rules; actor turn scheduler; timed/counter/shield buff state; character HP/HT/deathMarked state; hit resolution; armor/weapon combat arithmetic; incoming damage processing; firearm state; shared Blob field evolution and compact snapshots; room geometry/connection graphs and door contracts; character movement, interaction, Ally Warp and Vertigo decisions.
 - **dungeon-pathfinding:** legacy-ordered eight-neighbour distance maps, shortest-path reconstruction, first-step lookup, finite distance limits, occupied-start handling, and retreat/step-back behavior.
 - **dungeon-render:** oblique 2.5D projection, inverse ground-plane mapping, and stable draw ordering. This is rendering mathematics only, not a finished renderer.
 
@@ -14,7 +14,7 @@ The Rust modules build and run on the host and are covered by unit tests. They a
 
 ## Verified production-SLOC baseline
 
-The latest successful full Rust workflow ran on 2026-12-09 for main0 commit 8e10ae7ea5e64db9e10a532db41a66e393dff33f ([run #48381661458](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48381661458)). It completed formatting, all Rust tests, Clippy with warnings denied, and the production source-line inventory.
+The latest successful full Rust workflow ran on 2026-12-09 for main0 commit 8e10ae7ea5e64db9e10a532db41a66e393dff33f ([run #48381661458](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48381661458)). It completed formatting, all workspace tests, Clippy with warnings denied, and the production source-line inventory. It completed formatting, all Rust tests, Clippy with warnings denied, and the production source-line inventory.
 
 | Measure | Verified value |
 |---|---:|
@@ -27,7 +27,7 @@ The latest successful full Rust workflow ran on 2026-12-09 for main0 commit 8e10
 
 The workflow ran **148 Rust tests**: 130 in dungeon-core, 12 in dungeon-pathfinding, and 6 in dungeon-render. All passed.
 
-The recursive source inventory at this snapshot contains 1,223 Java files and 21 Rust files. File counts are descriptive only; they are **not** a migration percentage.
+The recursive source inventory at this snapshot contains 1,322 Java files and 21 Rust files. File counts are descriptive only; they are **not** a migration percentage.
 
 Reproduce the SLOC report from the repository root:
 
@@ -52,9 +52,9 @@ The scanner counts non-empty, non-comment-only production lines in the maintaine
 | Buffs/shields | Buff state, timed detach, counters, shield priorities and damage absorption | Attach to Char, implement class-specific effects, UI and save-bundle integration |
 | Character combat | Hit-roll/RNG order, armor/weapon formulas, CharacterVitals, LifeLink share calculation, ordered damage modifiers, immunity/resistance, Champion ceilings, flat reductions, shields and HP/deathMarked result | Connect real Char callers; move class/buff lookup, random procs, LifeLink traversal, death hooks and save migration |
 | Firearms | Typed firearm profile, magazine/reload/recoil state and tile-based shot resolution | Add game content/entities, balancing, UI, persistence and gameplay integration |
-| Room layout | RoomBounds, legacy-ordered DoorType, Door state, reciprocal RoomGraph links, per-side/total connection limits and traversable-edge filtering | Connect the existing Java room builders/generator through an ID and save adapter; add end-to-end generation parity fixtures |
-| Blob fields | Shared buffers, area tracking, deterministic tick/evolution, blocking-cell handling, outer-border exclusion and compact snapshot/restore values | Port concrete Blob subclass effects and their Bundle/runtime adapters; verify Java save payloads and per-tick golden fixtures |
-| Character movement | Chebyshev distance/adjacency, canInteract range rules, swap/Ally Warp decisions and injected Vertigo destination selection | Connect Char.move/Char.interact to Rust; integrate real Actor/Level state and verify deterministic RNG/turn consumption |
+| Blob fields | Shared Blob volume, active-area tracking, Java-order diffusion, solid-cell blocking, border exclusion, double-buffer evolution and compact start/length/value snapshot model | Port concrete gas/fire/blob subclasses, terrain effects, cell-flag updates, Actor scheduling and Bundle adapter; add Java golden-map fixtures |
+| Room layout | Inclusive room bounds, interior/edge checks, reciprocal neighbour graph, connection limits, entrance/exit rules, door ordering/type changes and legacy Bundle values | Integrate with real level-generation callers and save/load adapters; add full generator golden fixtures |
+| Character movement | Chebyshev adjacency, Ally Warp range/priority, interaction eligibility, Vertigo rerolls and previous-position semantics | Connect Char/Level callers, occupancy updates, movement animation, doors, teleport effects and turn spending through one runtime boundary |
 | Pseudo-3D | Projection/inverse mapping and stable draw-order math in dungeon-render | Actual renderer, elevation snapshots, wall occlusion, lighting, pointer mapping and performance tests |
 
 There must be one canonical implementation for each subsystem. The actor scheduler is dungeon-core/scheduler.rs; shadowcasting is dungeon-core/shadow_casting.rs; Level visibility composition is dungeon-core/visibility.rs; projectile tracing is dungeon-core/ballistics.rs; character health/damage is dungeon-core/character_damage.rs; room graph rules are dungeon-core/room_layout.rs; shared field simulation is dungeon-core/blobs.rs; movement predicates are dungeon-core/movement.rs. Duplicate implementations have been removed during integration.
@@ -78,7 +78,7 @@ There must be one canonical implementation for each subsystem. The actor schedul
 | 1 | Utilities, geometry, grid, pathfinding and RNG | Pure Rust implementations and host tests exist; Java golden fixtures and runtime call-site migration remain |
 | 2 | Visibility and projectiles | ShadowCaster, Level-level FOV composition and Ballistica are ported; full Java golden-map coverage and runtime use remain |
 | 3 | Actor scheduling and buffs | Canonical scheduler, buff timers/counters and shield processing exist; actual Actor/Char ownership and action-loop integration remain |
-| 4 | Character/combat | Hit resolution, equipment arithmetic, damage/health kernels and movement/interaction decision kernels exist; class modifiers and live runtime integration remain |
+| 4 | Character/combat | Hit resolution, equipment arithmetic, damage/health kernels, and deterministic movement/interaction decisions exist; class modifiers and live runtime integration remain |
 | 5 | Items and content | Move item behavior, equipment, inventory operations and content registries behind explicit Rust APIs; retain legacy IDs |
 | 6 | Dungeon generation and persistence | Port level generation and versioned save models; round-trip existing saves without data loss |
 | 7 | Rendering and platform boundary | Connect Rust-owned world snapshots to rendering; verify pseudo-3D and classic 2D on Android and desktop |
@@ -86,12 +86,12 @@ There must be one canonical implementation for each subsystem. The actor schedul
 
 ## Next migration slice
 
-The next priority is **runtime integration and generation parity**, not another disconnected kernel. Pure Rust decision/simulation modules now cover room topology, shared Blob-field evolution, character movement, visibility, pathfinding and damage, but the application still uses Java. The next milestone should create a narrow, versioned boundary for one complete subsystem and switch actual production callers.
+The next priority is **runtime integration**, not another isolated utility crate. Pure Rust kernels now exist for hit resolution, damage, health state, visibility, pathfinding, blob fields, room layout and character movement; the application still uses Java. The next milestone should create a narrow, versioned boundary for one complete subsystem and switch actual production callers.
 
 Recommended sequence:
 
-1. Define stable Rust-owned character IDs, tile position, health state and action events.
-2. Add Java/Rust golden fixtures for movement legality, line of sight, hit resolution and damage outcomes.
+1. Define a versioned runtime adapter for one complete subsystem, with stable character IDs, tile positions, health state and action events.
+2. Add Java/Rust golden fixtures for movement legality, blob diffusion, room connections, line of sight, hit resolution and damage outcomes.
 3. Connect complete operations across one coarse-grained boundary. Avoid a JNI crossing for every small calculation.
 4. Switch one production caller path at a time, retaining the Java implementation as a rollback adapter until parity and Android/desktop smoke tests pass.
 5. Then move inventory/equipment and dungeon generation/save state, which are larger sources of maintained production logic and will move the SLOC ratio meaningfully toward 75%.
