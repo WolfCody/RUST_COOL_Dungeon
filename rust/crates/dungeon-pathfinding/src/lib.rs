@@ -523,6 +523,54 @@ pub fn get_step(
         .and_then(|path| path.first().copied()))
 }
 
+/// Return the first movement step while preserving caller-owned legacy work buffers.
+///
+/// This is the adapter equivalent of Java `PathFinder.getStep`: it writes the
+/// complete/early-stopped distance map and BFS queue into the supplied arrays,
+/// then applies the original neighbour-priority order to select the next cell.
+pub fn get_step_into<P: PathMaskValue>(
+    width: usize,
+    height: usize,
+    passable: &[P],
+    start: PointI,
+    destination: PointI,
+    distances: &mut [i32],
+    queue: &mut [i32],
+) -> Result<Option<PointI>, PathError> {
+    let found = build_distance_map_into(
+        DistanceMapRequest {
+            width,
+            height,
+            destination,
+            limit: None,
+            stop_at: Some(start),
+        },
+        passable,
+        distances,
+        queue,
+    )?;
+    if !found {
+        return Ok(None);
+    }
+
+    let shape = GridShape::new(width, height)?;
+    let start_index = shape.index_of(start)?;
+    let mut best_distance = distances[start_index];
+    let mut best_step = start_index;
+
+    for (dx, dy) in DESCENT_DIRECTIONS {
+        let Some(next) = shape.neighbour(start_index, dx, dy) else {
+            continue;
+        };
+        if distances[next] < best_distance {
+            best_distance = distances[next];
+            best_step = next;
+        }
+    }
+
+    Ok(Some(shape.point_at(best_step)))
+}
+
 /// Build the legacy escape-distance field from the threat position.
 ///
 /// Unreachable tiles retain `u32::MAX`, mirroring Java's
@@ -987,6 +1035,66 @@ mod tests {
             path.first().copied()
         );
     }
+    #[test]
+    fn get_step_into_preserves_legacy_distance_and_queue_buffers() {
+        let passable = [true; 5];
+        let mut distances = [77; 5];
+        let mut queue = [-1; 5];
+
+        let step = get_step_into(
+            5,
+            1,
+            &passable,
+            PointI::new(2, 0),
+            PointI::new(0, 0),
+            &mut distances,
+            &mut queue,
+        )
+        .unwrap();
+
+        assert_eq!(step, Some(PointI::new(1, 0)));
+        assert_eq!(distances, [0, 1, 2, 3, 4]);
+        assert_eq!(queue, [0, 1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn get_step_into_allows_a_blocked_start_and_returns_none_when_unreachable() {
+        let passable = [true, true, true, true, false];
+        let mut distances = [i32::MAX; 5];
+        let mut queue = [-1; 5];
+
+        let step = get_step_into(
+            5,
+            1,
+            &passable,
+            PointI::new(4, 0),
+            PointI::new(0, 0),
+            &mut distances,
+            &mut queue,
+        )
+        .unwrap();
+
+        assert_eq!(step, Some(PointI::new(3, 0)));
+        assert_eq!(distances, [0, 1, 2, 3, 4]);
+
+        let blocked = [true, true, false, true, true];
+        let mut distances = [i32::MAX; 5];
+        let mut queue = [-1; 5];
+        let step = get_step_into(
+            5,
+            1,
+            &blocked,
+            PointI::new(4, 0),
+            PointI::new(0, 0),
+            &mut distances,
+            &mut queue,
+        )
+        .unwrap();
+
+        assert_eq!(step, None);
+        assert_eq!(distances, [0, 1, i32::MAX, i32::MAX, i32::MAX]);
+    }
+
     #[test]
     fn step_back_moves_toward_the_requested_escape_ring() {
         let mut passable = [true; 5];
