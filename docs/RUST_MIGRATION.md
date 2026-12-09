@@ -14,20 +14,20 @@ The Rust modules build and run on the host and are covered by unit tests. They a
 
 ## Verified production-SLOC baseline
 
-The latest successful full Rust migration workflow ran on 2026-12-09 for main0 commit f0e92369aca084a20c9012fed810a8a6c86d0179 ([run #48385001663](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48385001663)). It completed formatting, all workspace tests, Clippy with warnings denied, and the production source-line inventory.
+The latest successful full Rust migration workflow ran on 2026-12-09 for main0 commit f76903776a3a8e5432741131f64a58a43f6a3784 ([run #48386363821](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48386363821)). It completed formatting, all workspace tests, Clippy with warnings denied, and the production source-line inventory.
 
 | Measure | Verified value |
 |---|---:|
-| Rust production SLOC | 5,156 |
+| Rust production SLOC | 5,260 |
 | Non-Rust production SLOC | 165,776 |
-| Total eligible production SLOC | 170,932 |
-| Rust share | **3.02%** |
+| Total eligible production SLOC | 171,036 |
+| Rust share | **3.08%** |
 | Target | **100.00%** |
-| Remaining gap | **96.98 percentage points** |
+| Remaining gap | **96.92 percentage points** |
 
-The workflow ran **183 Rust tests**: 165 in dungeon-core, 12 in dungeon-pathfinding, and 6 in dungeon-render. All passed.
+The workflow ran **189 Rust tests**: 171 in dungeon-core, 12 in dungeon-pathfinding, and 6 in dungeon-render. All passed.
 
-The recursive source inventory contains 1,322 Java files and 30 Rust files: 24 in the migration workspace under `rust/` and 6 in the separate `standalone/` workspace. The SLOC migration scanner intentionally counts `rust/` but excludes `standalone/`, which is a separate clean-room package rather than a port of the inherited runtime. File counts are descriptive only; they are **not** a migration percentage.
+The recursive source inventory at this snapshot contains 1,223 Java files and 32 Rust files: 25 in the migration workspace under `rust/` and 7 in the separate `standalone/` workspace. The SLOC migration scanner intentionally counts `rust/` but excludes `standalone/`, which is a separate clean-room package rather than a port of the inherited runtime. File counts are descriptive only; they are **not** a migration percentage.
 
 Reproduce the SLOC report from the repository root:
 
@@ -56,10 +56,12 @@ The scanner counts non-empty, non-comment-only production lines in the maintaine
 | Elemental Blob effects | Fire/freezing precedence, fire decay and spread decisions, gas immunity gates and ToxicGas depth-scaling result | Connect actual Blob cell callbacks to character/buff/terrain adapters and persistence; verify full effects against Java golden fixtures |
 | Inventory and bags | Recursive bag containers, item stacking/similarity, equipment slots and iteration order, lost-inventory rules, bag cycle prevention and item lookup | Integrate actual Item/Bag/Belongings callers, activation/quickslots, content IDs and Bundle/save compatibility; add Java golden fixtures |
 | Room layout | Inclusive room bounds, interior/edge checks, reciprocal neighbour graph, connection limits, entrance/exit rules, door ordering/type changes and legacy Bundle values | Integrate with real level-generation callers and save/load adapters; add full generator golden fixtures |
+| Room placement | Builder.findFreeSpace, room-angle calculations and Builder.placeRoom positioning/connection flow; Java rounding and RNG tie/dimension decisions injected through callbacks | Verify placement against full Java generated-layout fixtures and connect the runtime Builder adapter |
+| Regular builder setup | RegularBuilder.setupRooms classification, weighted room duplication, stable LinkedHashSet-style deduplication, two shuffles, jitter and main-path budget | Connect concrete room subtype descriptors and Java RNG adapter; port createBranches/tunnel logic and validate complete generation fixtures |
 | Character movement | Chebyshev adjacency, Ally Warp range/priority, interaction eligibility, Vertigo rerolls and previous-position semantics | Connect Char/Level callers, occupancy updates, movement animation, doors, teleport effects and turn spending through one runtime boundary |
 | Pseudo-3D | Projection/inverse mapping and stable draw-order math in dungeon-render | Actual renderer, elevation snapshots, wall occlusion, lighting, pointer mapping and performance tests |
 
-There must be one canonical implementation for each subsystem. The actor scheduler is dungeon-core/scheduler.rs; shadowcasting is dungeon-core/shadow_casting.rs; Level visibility composition is dungeon-core/visibility.rs; projectile tracing is dungeon-core/ballistics.rs; character health/damage is dungeon-core/character_damage.rs; room graph rules are dungeon-core/room_layout.rs; room free-space/angle helpers are dungeon-core/room_placement.rs; shared field simulation is dungeon-core/blobs.rs; elemental cell decisions are dungeon-core/blob_effects.rs; movement predicates are dungeon-core/movement.rs. Duplicate implementations have been removed during integration.
+There must be one canonical implementation for each subsystem. The actor scheduler is dungeon-core/scheduler.rs; shadowcasting is dungeon-core/shadow_casting.rs; Level visibility composition is dungeon-core/visibility.rs; projectile tracing is dungeon-core/ballistics.rs; character health/damage is dungeon-core/character_damage.rs; room graph rules are dungeon-core/room_layout.rs; room free-space/angle/placeRoom helpers are dungeon-core/room_placement.rs; RegularBuilder.setupRooms is dungeon-core/regular_builder.rs; shared field simulation is dungeon-core/blobs.rs; elemental cell decisions are dungeon-core/blob_effects.rs; movement predicates are dungeon-core/movement.rs. Duplicate implementations have been removed during integration.
 
 ## Migration principles
 
@@ -88,7 +90,7 @@ There must be one canonical implementation for each subsystem. The actor schedul
 
 ## Next migration slice
 
-The next priority is **runtime integration**, not another isolated utility crate. Pure Rust kernels now exist for hit resolution, damage, health state, visibility, pathfinding, shared blob fields, elemental blob decisions, room layout/placement, inventory/bags and character movement; the application still uses Java. The next milestone should create a narrow, versioned boundary for one complete subsystem and switch actual production callers.
+The next priority is **runtime integration**, not another isolated utility crate. Pure Rust kernels now exist for hit resolution, damage, health state, visibility, pathfinding, shared blob fields, elemental blob decisions, room layout/placement, RegularBuilder setup, inventory/bags and character movement; the application still uses Java. The next milestone should create a narrow, versioned boundary for one complete subsystem and switch actual production callers. For generation, use the existing descriptor/callback boundary in `regular_builder.rs` as a stepping stone, then port `createBranches` and replace the Java builder only after seeded layout fixtures match.
 
 Recommended sequence:
 
