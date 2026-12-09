@@ -173,6 +173,7 @@ fn push_mobs_with_alignment(
     alignment: MobAlignment,
     selecting_mob_id: ActorId,
     require_targetable: bool,
+    exclude_passive: bool,
     intelligent_ally: bool,
 ) {
     for mob in mobs {
@@ -187,7 +188,7 @@ fn push_mobs_with_alignment(
         {
             continue;
         }
-        if alignment == MobAlignment::Enemy && mob.state == MobAiState::Passive {
+        if exclude_passive && mob.state == MobAiState::Passive {
             continue;
         }
         candidates.push(*mob);
@@ -293,6 +294,7 @@ pub fn choose_enemy(context: &MobAiContext<'_>) -> MobEnemySelection {
             context.self_id,
             false,
             false,
+            false,
         );
 
         // Tier 2: allied mobs, only if no hostile mobs were found.
@@ -302,6 +304,7 @@ pub fn choose_enemy(context: &MobAiContext<'_>) -> MobEnemySelection {
                 context.level_mobs,
                 MobAlignment::Ally,
                 context.self_id,
+                false,
                 false,
                 false,
             );
@@ -327,6 +330,7 @@ pub fn choose_enemy(context: &MobAiContext<'_>) -> MobEnemySelection {
                     MobAlignment::Enemy,
                     context.self_id,
                     true,
+                    true,
                     context.intelligent_ally,
                 );
             }
@@ -337,6 +341,7 @@ pub fn choose_enemy(context: &MobAiContext<'_>) -> MobEnemySelection {
                     context.level_mobs,
                     MobAlignment::Ally,
                     context.self_id,
+                    false,
                     false,
                     false,
                 );
@@ -579,7 +584,8 @@ mod tests {
         let mut hero = candidate(2, MobAlignment::Ally);
         hero.is_hero = true;
         hero.approach_distance = 4;
-        let ally = candidate(20, MobAlignment::Ally);
+        let mut ally = candidate(20, MobAlignment::Ally);
+        ally.approach_distance = 4;
         let actors = [hero];
         let mobs = [ally];
         let input = context(&actors, &mobs);
@@ -697,6 +703,34 @@ mod tests {
 
         let result = choose_enemy(&input);
         selected(result, 21);
+    }
+
+    #[test]
+    fn amok_can_choose_passive_enemy_mobs() {
+        let mut passive_enemy = candidate(20, MobAlignment::Enemy);
+        passive_enemy.state = MobAiState::Passive;
+        let mut input = context(&[], &[passive_enemy]);
+        input.amok = true;
+
+        let result = choose_enemy(&input);
+
+        selected(result, 20);
+    }
+
+    #[test]
+    fn amok_retargets_hero_even_when_current_target_is_still_valid() {
+        let mut hero = candidate(2, MobAlignment::Ally);
+        hero.is_hero = true;
+        let ally = candidate(21, MobAlignment::Ally);
+        let mut input = context(&[hero], &[ally]);
+        input.current_enemy = Some(hero);
+        input.current_enemy_registered = true;
+        input.amok = true;
+
+        let result = choose_enemy(&input);
+
+        selected(result, 21);
+        assert_eq!(result.reason, MobSelectionReason::NewTarget);
     }
 
     #[test]
