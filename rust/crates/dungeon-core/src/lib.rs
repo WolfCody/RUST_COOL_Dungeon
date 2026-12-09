@@ -4,8 +4,8 @@
 //! LibGDX, or JNI, so its algorithms can be tested on a host machine.
 
 pub mod ballistics;
-pub mod bool_array;
 pub mod blobs;
+pub mod bool_array;
 pub mod buffs;
 pub mod character_damage;
 pub mod combat_math;
