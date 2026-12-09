@@ -278,6 +278,8 @@ where
 ///
 /// The function does not allocate and validates all lengths/coordinates
 /// before mutating the output buffers.
+/// Uses caller-owned distance and queue buffers to avoid per-search allocations.
+#[allow(clippy::too_many_arguments)]
 pub fn build_distance_map_into<P: PathMaskValue>(
     width: usize,
     height: usize,
