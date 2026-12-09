@@ -49,7 +49,7 @@ pub fn distance_map(
         validate_index(grid, goal)?;
     }
 
-    let mut distances = vec![None; grid.cell_count()];
+    let mut distances: Vec<Option<usize>> = vec![None; grid.cell_count()];
     let mut queue = VecDeque::with_capacity(grid.cell_count());
 
     for &goal in goals {
