@@ -138,7 +138,6 @@ pub fn toxic_gas_damage(scaling_depth: i32) -> i32 {
     1_i32.wrapping_add(scaling_depth / 5)
 }
 
-
 /// Duration applied by ParalyticGas.prolong, in legacy game-time units.
 pub const PARALYSIS_GAS_DURATION: f32 = 10.0;
 
@@ -147,11 +146,7 @@ pub const PARALYSIS_GAS_DURATION: f32 = 10.0;
 /// The Java caller first checks positive cell volume and class immunity,
 /// then applies the depth-scaled damage. Returning None preserves that gate
 /// for adapters without performing character lookup here.
-pub fn toxic_gas_damage_at_cell(
-    volume: i32,
-    immune: bool,
-    scaling_depth: i32,
-) -> Option<i32> {
+pub fn toxic_gas_damage_at_cell(volume: i32, immune: bool, scaling_depth: i32) -> Option<i32> {
     if gas_affects_character(volume, immune) {
         Some(toxic_gas_damage(scaling_depth))
     } else {
