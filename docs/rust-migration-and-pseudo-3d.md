@@ -16,16 +16,16 @@ The fork is a Gradle-based Shattered Pixel Dungeon derivative. Android, desktop,
 
 ### Production-SLOC measurement
 
-The latest successful full Rust workflow, for the code merged as commit 6d0a651acad365b8140d3697fb15b35d67650b34, reported:
+The latest successful full Rust workflow for the cleanup source tree (merged as master commit `3eb4b059631b1d4221b97f4ccbe8460cc6ceedf5`) reported:
 
 | Metric | SLOC |
 |---|---:|
-| Rust production source | 1,028 |
+| Rust production source | 1,534 |
 | Non-Rust production source | 166,103 |
-| Total eligible source | 167,131 |
-| Rust share | **0.62%** |
+| Total eligible source | 167,637 |
+| Rust share | **0.92%** |
 | Target | **75.00%** |
-| Remaining gap | **74.38 percentage points** |
+| Remaining gap | **74.08 percentage points** |
 
 Reproduce it with:
 
@@ -35,18 +35,20 @@ python3 tools/rust_migration_metrics.py
 
 The scanner counts non-empty, non-comment-only source lines in maintained production roots. It excludes tests, inline Rust cfg(test) modules, generated/build output, vendored dependencies, assets, translations, and documentation. Keep the same filters for every comparison.
 
-The 75% target is **not yet reached**. This measured 0.62% is an early algorithm foundation, not a nearly completed rewrite.
+The current tree has **9 Rust source files and 1,324 Java source files**; file counts are only an inventory, not a progress measure. The duplicate unexported `ballistica.rs` implementation was removed; `ballistics.rs` is the single canonical projectile-tracing implementation.
+
+The 75% target is **not yet reached**. This measured 0.92% is an early algorithm foundation, not a nearly completed rewrite.
 
 ### Rust code currently present
 
-- **dungeon-core:** safe boolean-array helpers, deterministic math, PointI/PointF/RectI geometry, checked grid coordinates and neighbours, generic distance maps, and recursive shadowcasting field-of-view.
+- **dungeon-core:** safe boolean-array helpers, deterministic math, PointI/PointF/RectI geometry, checked grid coordinates and neighbours, generic distance maps, recursive shadowcasting field-of-view, and projectile tracing/collision selection through `ballistics`.
 - **dungeon-pathfinding:** deterministic eight-neighbour distance maps, shortest-path reconstruction, first-step lookup, finite movement limits, blocked-start support, and getStepBack retreat selection.
 
 The duplicate full pathfinding module previously added to dungeon-core was removed. Keep dungeon-pathfinding as the sole path/retreat API; dungeon-core owns shared grid primitives and the generic grid-distance utility.
 
-The latest successful Rust workflow passed formatting, **39 unit tests** (27 in dungeon-core and 12 in dungeon-pathfinding), Clippy with warnings denied, and the SLOC inventory.
+The latest successful Rust workflow passed formatting, **49 unit tests** (37 in dungeon-core and 12 in dungeon-pathfinding), Clippy with warnings denied, and the SLOC inventory.
 
-**Still outstanding:** Java parity fixtures for the PathFinder and ShadowCaster ports; migrating the entity-specific Level field-of-view rules; wiring Rust operations into the application runtime; save compatibility; and Android, desktop, and iOS build/smoke tests.
+**Still outstanding:** Java parity fixtures for PathFinder, ShadowCaster, and Ballistica; migrating entity-specific Level field-of-view rules; wiring Rust operations into the application runtime; save compatibility; and Android, desktop, and iOS build/smoke tests.
 
 ## Target architecture
 
