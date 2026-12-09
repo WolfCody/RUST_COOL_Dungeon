@@ -1594,7 +1594,7 @@ pub extern "system" fn Java_com_watabou_utils_PathFinder_nativeFindPath(
             if env.set_int_array_region(&path_array, 0, &flattened).is_err() {
                 return std::ptr::null_mut();
             }
-            path_array.into_raw()
+            path_array.into_raw() as jni::sys::jintArray
         }
         Ok(None) => std::ptr::null_mut(),
         Err(error) => {
