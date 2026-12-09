@@ -3,12 +3,14 @@
 //! This crate is a new implementation. It does not import the legacy game
 //! runtime and does not expose legacy save or source-level APIs.
 
+mod generation;
 mod grid;
 mod pathfinding;
 mod projection;
 mod render_order;
 mod world;
 
+pub use generation::{Dungeon, GenerationConfig, GenerationError, Room};
 pub use grid::{GridError, GridPos, Tile, TileMap};
 pub use pathfinding::{find_path, PathError};
 pub use projection::{IsoProjection, ScreenPoint};
