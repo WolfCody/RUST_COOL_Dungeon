@@ -47,10 +47,7 @@ impl core::fmt::Display for RegularBuilderError {
 
 impl std::error::Error for RegularBuilderError {}
 
-fn descriptor(
-    descriptors: &[RegularRoomDescriptor],
-    id: RoomId,
-) -> Option<&RegularRoomDescriptor> {
+fn descriptor(descriptors: &[RegularRoomDescriptor], id: RoomId) -> Option<&RegularRoomDescriptor> {
     descriptors.iter().find(|room| room.id == id)
 }
 
@@ -107,8 +104,8 @@ pub fn setup_regular_builder(
     // after all originals. The first shuffle sees this exact list.
     let original_multi_connections = setup.multi_connections.clone();
     for id in original_multi_connections {
-        let room_descriptor = descriptor(descriptors, id)
-            .expect("every classified room has a descriptor");
+        let room_descriptor =
+            descriptor(descriptors, id).expect("every classified room has a descriptor");
         if room_descriptor.is_standard {
             for _ in 1..room_descriptor.connection_weight {
                 setup.multi_connections.push(id);
@@ -130,15 +127,14 @@ pub fn setup_regular_builder(
     // The second shuffle randomizes the actual path order after weighting.
     shuffle(&mut setup.multi_connections);
 
-    let base_path_count =
-        (setup.multi_connections.len() as f32 * path_length) as i32;
+    let base_path_count = (setup.multi_connections.len() as f32 * path_length) as i32;
     let jitter = choose_chances(path_length_jitter_chances);
     let mut rooms_on_main_path = base_path_count.wrapping_add(jitter);
 
     while rooms_on_main_path > 0 && !setup.multi_connections.is_empty() {
         let id = setup.multi_connections.remove(0);
-        let room_descriptor = descriptor(descriptors, id)
-            .expect("every selected room has a descriptor");
+        let room_descriptor =
+            descriptor(descriptors, id).expect("every selected room has a descriptor");
         let path_cost = if room_descriptor.is_standard {
             room_descriptor.size_factor
         } else {
