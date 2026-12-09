@@ -58,14 +58,29 @@ public class Fire extends Blob {
 			for (int j = area.top-1; j <= area.bottom; j++) {
 				cell = i + j * width;
 				int freezing = freeze != null && freeze.volume > 0 ? freeze.cur[cell] : 0;
+				int currentFire = cur[cell];
+
+				// The legacy short-circuit checks neighbours only for an empty,
+				// unfrozen, flammable cell. Keep border reads inside the map.
+				int northFire = 0;
+				int westFire = 0;
+				int eastFire = 0;
+				int southFire = 0;
+				if (currentFire <= 0 && freezing <= 0 && flamable[cell]) {
+					if (j > 0) northFire = cur[cell - width];
+					if (i > 0) westFire = cur[cell - 1];
+					if (i + 1 < width) eastFire = cur[cell + 1];
+					if (j + 1 < Dungeon.level.height()) southFire = cur[cell + width];
+				}
+
 				long outcome = nativeEvolveCell(
-						cur[cell],
+						currentFire,
 						freezing,
 						flamable[cell],
-						cur[cell - width],
-						cur[cell - 1],
-						cur[cell + 1],
-						cur[cell + width]);
+						northFire,
+						westFire,
+						eastFire,
+						southFire);
 				long flags = outcome >>> 32;
 				int nextFire = (int)outcome;
 
