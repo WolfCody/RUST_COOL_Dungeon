@@ -29,7 +29,7 @@ pub struct StenchGasCellInput {
 }
 
 /// Side effects requested by one occupied StenchGas cell.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StenchGasCellOutcome {
     /// Duration to add to Paralysis, or None when no effect applies.
     pub paralysis_duration: Option<f32>,
