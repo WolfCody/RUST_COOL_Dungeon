@@ -65,6 +65,16 @@ impl<'a> GridCollision<'a> {
         })
     }
 
+    /// Returns the horizontal cell count in the collision snapshot.
+    pub const fn width(self) -> usize {
+        self.width
+    }
+
+    /// Returns the vertical cell count in the collision snapshot.
+    pub const fn height(self) -> usize {
+        self.height
+    }
+
     pub fn can_occupy(self, center: Vec2, radius: f32) -> bool {
         if !center.x.is_finite() || !center.y.is_finite() || !radius.is_finite() || radius <= 0.0 {
             return false;
