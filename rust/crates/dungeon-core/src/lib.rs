@@ -8,6 +8,7 @@ pub mod blob_effects;
 pub mod blobs;
 pub mod bool_array;
 pub mod buffs;
+pub mod burning;
 pub mod character_damage;
 pub mod combat_math;
 pub mod dungeon_seed;
