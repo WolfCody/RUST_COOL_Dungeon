@@ -31,7 +31,10 @@ pub struct CorrosiveGasApplication {
 impl CorrosiveGasState {
     /// Construct the state from values decoded by the platform save adapter.
     pub fn from_saved_state(strength: i32, source_key: Option<String>) -> Self {
-        Self { strength, source_key }
+        Self {
+            strength,
+            source_key,
+        }
     }
 
     pub const fn strength(&self) -> i32 {
