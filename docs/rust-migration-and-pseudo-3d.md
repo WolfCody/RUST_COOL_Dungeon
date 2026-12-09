@@ -68,7 +68,7 @@ Expand the Cargo workspace incrementally. Suggested boundaries:
 
 The first three crates exist. The remaining rows describe planned boundaries, not crates already implemented.
 
-A separate `standalone/` Apache-2.0 clean-room package is also under development. It now has grid-based dungeon generation, pathfinding, a playable turn loop, a basic actor/combat model and deterministic enemy response rules. It is not part of the legacy-runtime SLOC numerator or denominator.
+A separate `standalone/` Apache-2.0 clean-room package is also under development. It now has grid-based dungeon generation, pathfinding, a playable turn loop, a basic actor/combat model and deterministic enemy response rules. Its dedicated workflow passed formatting, all **46 tests**, and Clippy with warnings denied ([run #48388275194](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48388275194)). It is not part of the legacy-runtime SLOC numerator or denominator.
 
 Keep platform-specific APIs behind small interfaces. Rust should own gameplay rules and shared systems; Java/Gradle should initially remain as a compatibility shell for platform startup and APIs that have not yet been replaced. Avoid a large Java-to-Rust bridge for every tiny method.
 
