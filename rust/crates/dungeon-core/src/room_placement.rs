@@ -179,12 +179,7 @@ pub struct RoomSizeLimits {
 }
 
 impl RoomSizeLimits {
-    pub const fn new(
-        min_width: i32,
-        max_width: i32,
-        min_height: i32,
-        max_height: i32,
-    ) -> Self {
+    pub const fn new(min_width: i32, max_width: i32, min_height: i32, max_height: i32) -> Self {
         Self {
             min_width,
             max_width,
@@ -312,9 +307,7 @@ pub fn place_room(
     let prev_center_y = prev.top.wrapping_add(prev.bottom) as f32 / 2.0;
 
     // Builder.java promotes the f32 angle to f64 before dividing by A.
-    let slope = (f64::from(angle) / DEGREES_PER_RADIAN
-        + core::f64::consts::FRAC_PI_2)
-        .tan();
+    let slope = (f64::from(angle) / DEGREES_PER_RADIAN + core::f64::consts::FRAC_PI_2).tan();
     let intercept = f64::from(prev_center_y) - slope * f64::from(prev_center_x);
 
     let (mut start, direction) = if slope.abs() >= 1.0 {
@@ -442,17 +435,11 @@ pub fn place_room(
     match direction {
         PlacementDirection::Top | PlacementDirection::Bottom => {
             if next_right < prev.left.wrapping_add(2) {
-                let shift = prev
-                    .left
-                    .wrapping_add(2)
-                    .wrapping_sub(next_right);
+                let shift = prev.left.wrapping_add(2).wrapping_sub(next_right);
                 next_left = next_left.wrapping_add(shift);
                 next_right = next_right.wrapping_add(shift);
             } else if next_left > prev.right.wrapping_sub(2) {
-                let shift = prev
-                    .right
-                    .wrapping_sub(2)
-                    .wrapping_sub(next_left);
+                let shift = prev.right.wrapping_sub(2).wrapping_sub(next_left);
                 next_left = next_left.wrapping_add(shift);
                 next_right = next_right.wrapping_add(shift);
             }
@@ -469,17 +456,11 @@ pub fn place_room(
         }
         PlacementDirection::Left | PlacementDirection::Right => {
             if next_bottom < prev.top.wrapping_add(2) {
-                let shift = prev
-                    .top
-                    .wrapping_add(2)
-                    .wrapping_sub(next_bottom);
+                let shift = prev.top.wrapping_add(2).wrapping_sub(next_bottom);
                 next_top = next_top.wrapping_add(shift);
                 next_bottom = next_bottom.wrapping_add(shift);
             } else if next_top > prev.bottom.wrapping_sub(2) {
-                let shift = prev
-                    .bottom
-                    .wrapping_sub(2)
-                    .wrapping_sub(next_top);
+                let shift = prev.bottom.wrapping_sub(2).wrapping_sub(next_top);
                 next_top = next_top.wrapping_add(shift);
                 next_bottom = next_bottom.wrapping_add(shift);
             }
@@ -617,13 +598,7 @@ mod tests {
         assert!(angle_between_points([1.0, 1.0], [1.0, 1.0]).is_nan());
     }
  
-    fn add_room(
-        graph: &mut RoomGraph,
-        id: RoomId,
-        bounds: RoomBounds,
-        entrance: bool,
-        exit: bool,
-    ) {
+    fn add_room(graph: &mut RoomGraph, id: RoomId, bounds: RoomBounds, entrance: bool, exit: bool) {
         let mut room = crate::room_layout::Room::new(id, bounds);
         room.is_entrance = entrance;
         room.is_exit = exit;
@@ -654,10 +629,7 @@ mod tests {
 
         assert_eq!(sampled, 1);
         assert!((angle - 90.0).abs() < 0.001);
-        assert_eq!(
-            graph.room(2).unwrap().bounds,
-            RoomBounds::new(4, 0, 8, 4)
-        );
+        assert_eq!(graph.room(2).unwrap().bounds, RoomBounds::new(4, 0, 8, 4));
         assert!(graph.room(1).unwrap().is_connected_to(2));
         assert!(graph.room(2).unwrap().is_connected_to(1));
     }
@@ -680,10 +652,7 @@ mod tests {
         .unwrap();
 
         assert!(angle.abs() < 0.001);
-        assert_eq!(
-            graph.room(2).unwrap().bounds,
-            RoomBounds::new(0, -4, 4, 0)
-        );
+        assert_eq!(graph.room(2).unwrap().bounds, RoomBounds::new(0, -4, 4, 0));
         assert!(graph.room(1).unwrap().is_connected_to(2));
     }
 
