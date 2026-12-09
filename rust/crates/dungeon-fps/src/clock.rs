@@ -88,7 +88,7 @@ impl core::fmt::Display for ClockError {
             Self::InvalidRate => f.write_str("simulation update rate must be greater than zero"),
             Self::InvalidLimits => {
                 f.write_str("fixed-step clock limits must be finite and positive")
-            },
+            }
             Self::InvalidDelta => f.write_str("frame delta must be finite and non-negative"),
         }
     }
