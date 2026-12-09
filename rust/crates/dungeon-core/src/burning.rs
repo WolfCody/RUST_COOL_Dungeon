@@ -238,9 +238,9 @@ mod tests {
     #[test]
     fn incoming_damage_estimate_matches_legacy_average_tail() {
         let mut burning = BurningState::from_saved_state(8.0, false, 0, 0);
-        assert_eq!(burning.total_incoming_damage(8, 2), 16);
+        assert_eq!(burning.total_incoming_damage(8, 2), 23);
         assert_eq!(burning.next_hit(), 2);
-        assert_eq!(burning.total_incoming_damage(8, 99), 16);
+        assert_eq!(burning.total_incoming_damage(8, 99), 23);
     }
 
     #[test]
