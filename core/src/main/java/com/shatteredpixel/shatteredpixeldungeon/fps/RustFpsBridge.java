@@ -1,158 +1,139 @@
 package com.shatteredpixel.shatteredpixeldungeon.fps;
 
-import com.shatteredpixel.shatteredpixeldungeon.utils.RustLibrary;
-
 /**
- * Thin Android presentation/input boundary for the Rust-owned FPS runtime.
- * The world, fixed-step simulation, weapon, AI, hitscan, health, camera pose,
- * viewmodel mesh projection and active mode all live on the Rust side.
+ * Scene-facing FPS facade.
+ *
+ * The single JNI boundary is utils.RustFpsBridge, whose symbols and reusable
+ * buffers are implemented by dungeon-android. This class exposes the scene API
+ * without declaring duplicate JNI entry points under the fps package.
  */
 public final class RustFpsBridge implements AutoCloseable {
 
-    public static final int STATE_FLOATS = 20;
-    public static final int PLAYER_X = 0;
-    public static final int PLAYER_Y = 1;
-    public static final int PLAYER_YAW = 2;
-    public static final int PLAYER_PITCH = 3;
-    public static final int PLAYER_HP = 4;
-    public static final int MAGAZINE = 5;
-    public static final int RESERVE_AMMO = 6;
-    public static final int RECOIL = 7;
-    public static final int ENEMY_X = 8;
-    public static final int ENEMY_Y = 9;
-    public static final int ENEMY_HP = 10;
-    public static final int INTERPOLATION_ALPHA = 11;
-    public static final int DROPPED_SECONDS = 12;
-    public static final int FIXED_STEPS = 13;
-    public static final int SHOT_FIRED = 14;
-    public static final int PLAYER_ALIVE = 15;
-    public static final int ENEMY_ALIVE = 16;
-    public static final int RELOADING = 17;
-    public static final int WEAPON_EMPTY = 18;
-    public static final int BOB_PHASE = 19;
+    public static final int STATE_FLOATS =
+            com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.STATE_FLOATS;
+    public static final int PLAYER_X =
+            com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.PLAYER_X;
+    public static final int PLAYER_Y =
+            com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.PLAYER_Y;
+    public static final int PLAYER_YAW =
+            com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.PLAYER_YAW;
+    public static final int PLAYER_PITCH =
+            com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.PLAYER_PITCH;
+    public static final int PLAYER_HP =
+            com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.PLAYER_HP;
+    public static final int MAGAZINE =
+            com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.MAGAZINE;
+    public static final int RESERVE_AMMO =
+            com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.RESERVE_AMMO;
+    public static final int RECOIL =
+            com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.RECOIL;
+    public static final int ENEMY_X =
+            com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.ENEMY_X;
+    public static final int ENEMY_Y =
+            com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.ENEMY_Y;
+    public static final int ENEMY_HP =
+            com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.ENEMY_HP;
+    public static final int INTERPOLATION_ALPHA =
+            com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.INTERPOLATION_ALPHA;
+    public static final int DROPPED_SECONDS =
+            com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.DROPPED_SECONDS;
+    public static final int FIXED_STEPS =
+            com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.FIXED_STEPS;
+    public static final int SHOT_FIRED =
+            com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.SHOT_FIRED;
+    public static final int PLAYER_ALIVE =
+            com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.PLAYER_ALIVE;
+    public static final int ENEMY_ALIVE =
+            com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.ENEMY_ALIVE;
+    public static final int RELOADING =
+            com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.RELOADING;
+    public static final int WEAPON_EMPTY =
+            com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.WEAPON_EMPTY;
+    public static final int BOB_PHASE =
+            com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.BOB_PHASE;
 
-    public static final int RAY_STRIDE = 3;
-    public static final int RAY_DISTANCE = 0;
-    public static final int RAY_TEXTURE_U = 1;
-    public static final int RAY_SIDE = 2;
+    public static final int RAY_STRIDE =
+            com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.RAY_STRIDE;
+    public static final int RAY_DISTANCE =
+            com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.RAY_DISTANCE;
+    public static final int RAY_TEXTURE_U =
+            com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.RAY_TEXTURE_U;
+    public static final int RAY_SIDE =
+            com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.RAY_SIDE;
+    public static final int VIEWMODEL_FLOATS_PER_TRIANGLE =
+            com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.VIEWMODEL_FLOATS_PER_TRIANGLE;
 
-    private static final int VIEWMODEL_FLOATS_PER_TRIANGLE = 9;
-
-    private final float[] state = new float[STATE_FLOATS];
-    private final float[] columns;
-    private final float[] viewmodelTriangles;
-    private final int expectedViewmodelTriangles;
-    private long handle;
+    private final com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge delegate;
+    private float previousYaw;
+    private boolean hasPreviousYaw;
 
     public RustFpsBridge(int width, int height, int renderColumns) {
-        if (renderColumns <= 0 || renderColumns > 1024) {
-            throw new IllegalArgumentException("FPS render column count must be between 1 and 1024");
+        if (width != 12 || height != 12) {
+            throw new IllegalArgumentException(
+                    "The Rust FPS test arena currently uses a 12x12 map");
         }
-        RustLibrary.ensureLoaded();
-        columns = new float[renderColumns * RAY_STRIDE];
-        expectedViewmodelTriangles = nativeViewmodelTriangleCount();
-        if (expectedViewmodelTriangles <= 0 || expectedViewmodelTriangles > 4096) {
-            throw new IllegalStateException("Rust AK viewmodel mesh has an invalid triangle count");
-        }
-        viewmodelTriangles = new float[expectedViewmodelTriangles * VIEWMODEL_FLOATS_PER_TRIANGLE];
-
-        handle = nativeCreate(width, height);
-        if (handle == 0L) {
-            throw new IllegalStateException("Rust FPS runtime did not create a session");
-        }
+        delegate = new com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge(renderColumns);
     }
 
     public float[] state() {
-        return state;
+        return delegate.state();
     }
 
     public float[] columns() {
-        return columns;
+        return delegate.columns();
     }
 
     public float[] viewmodelTriangles() {
-        return viewmodelTriangles;
+        return delegate.ak47Triangles();
     }
 
     public int columnCount() {
-        return columns.length / RAY_STRIDE;
+        return delegate.columnCount();
     }
 
     public int viewmodelTriangleCount() {
-        return expectedViewmodelTriangles;
+        return delegate.ak47TriangleCount();
     }
 
     public void step(float deltaSeconds, float moveForward, float moveRight,
                      float lookX, float lookY, boolean sprint,
                      boolean triggerHeld, boolean reloadPressed) {
-        requireOpen();
-        if (!nativeStep(handle, deltaSeconds, moveForward, moveRight, lookX, lookY,
-                sprint, triggerHeld, reloadPressed, state)) {
-            throw new IllegalStateException("Rust FPS simulation step failed");
-        }
+        delegate.step(deltaSeconds, moveForward, moveRight, lookX, lookY,
+                sprint, triggerHeld, reloadPressed);
     }
 
     public void castColumns(float fieldOfViewRadians, float maxDistance) {
-        requireOpen();
-        if (!nativeCastColumns(handle, fieldOfViewRadians, maxDistance, columns)) {
-            throw new IllegalStateException("Rust FPS raycast failed");
-        }
+        delegate.castColumns(fieldOfViewRadians, maxDistance);
     }
 
     public void renderAkViewmodel(float viewportWidth, float viewportHeight) {
-        requireOpen();
-        int written = nativeRenderViewmodel(
-                viewportWidth,
-                viewportHeight,
-                state[RECOIL],
-                state[BOB_PHASE],
-                state[PLAYER_PITCH],
-                state[PLAYER_YAW],
-                viewmodelTriangles);
-        if (written != expectedViewmodelTriangles) {
-            throw new IllegalStateException("Rust AK viewmodel returned an incomplete triangle set");
-        }
+        float[] state = delegate.state();
+        float yaw = state[PLAYER_YAW];
+        float yawDelta = hasPreviousYaw ? normalizeAngle(yaw - previousYaw) : 0.0f;
+        previousYaw = yaw;
+        hasPreviousYaw = true;
+
+        float yawSway = clamp(yawDelta * 3.5f, -0.4f, 0.4f);
+        float recoil = clamp(state[RECOIL] / 0.30f, 0.0f, 1.0f);
+        delegate.renderAk47(viewportWidth, viewportHeight, recoil,
+                state[BOB_PHASE], state[PLAYER_PITCH], yawSway);
     }
 
     public void resetClock() {
-        if (handle != 0L && !nativeResetClock(handle)) {
-            throw new IllegalStateException("Rust FPS clock reset failed");
-        }
+        delegate.resetClock();
+        hasPreviousYaw = false;
     }
 
-    private void requireOpen() {
-        if (handle == 0L) {
-            throw new IllegalStateException("Rust FPS session is closed");
-        }
+    private static float normalizeAngle(float angle) {
+        return (float) Math.atan2(Math.sin(angle), Math.cos(angle));
+    }
+
+    private static float clamp(float value, float min, float max) {
+        return Math.max(min, Math.min(max, value));
     }
 
     @Override
     public void close() {
-        if (handle != 0L) {
-            nativeDestroy(handle);
-            handle = 0L;
-        }
+        delegate.close();
     }
-
-    private static native long nativeCreate(int width, int height);
-
-    private static native boolean nativeStep(long handle, float frameSeconds,
-                                             float moveForward, float moveRight,
-                                             float lookX, float lookY,
-                                             boolean sprint, boolean triggerHeld,
-                                             boolean reloadPressed, float[] output);
-
-    private static native boolean nativeCastColumns(long handle, float fieldOfView,
-                                                     float maxDistance, float[] output);
-
-    private static native boolean nativeResetClock(long handle);
-
-    private static native void nativeDestroy(long handle);
-
-    private static native int nativeViewmodelTriangleCount();
-
-    private static native int nativeRenderViewmodel(float width, float height,
-                                                    float recoil, float bobPhase,
-                                                    float cameraPitch, float cameraYaw,
-                                                    float[] output);
 }

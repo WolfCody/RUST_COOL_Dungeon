@@ -40,7 +40,6 @@ import com.shatteredpixel.shatteredpixeldungeon.ui.ExitButton;
 import com.shatteredpixel.shatteredpixeldungeon.ui.IconButton;
 import com.shatteredpixel.shatteredpixeldungeon.ui.Icons;
 import com.shatteredpixel.shatteredpixeldungeon.ui.StyledButton;
-import com.shatteredpixel.shatteredpixeldungeon.utils.RustGameModeBridge;
 import com.shatteredpixel.shatteredpixeldungeon.ui.TitleBackground;
 import com.shatteredpixel.shatteredpixeldungeon.ui.Window;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndOptions;
@@ -173,12 +172,10 @@ public class TitleScene extends PixelScene {
 		btnPlay.icon(Icons.get(Icons.ENTER));
 		add(btnPlay);
 
-		btnFpsMode = new StyledButton(GREY_TR, Messages.get(this, "fps_mode")){
+		btnFpsMode = new StyledButton(GREY_TR, "FPS MODE"){
 			@Override
 			protected void onClick() {
-				if (RustGameModeBridge.enterFpsMode()) {
-					ShatteredPixelDungeon.switchScene(RustFpsScene.class);
-				}
+				ShatteredPixelDungeon.switchNoFade(RustFpsScene.class);
 			}
 		};
 		add(btnFpsMode);
