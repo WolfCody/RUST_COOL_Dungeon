@@ -216,3 +216,41 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_blob
 
     i32::from(outcome.effect_flags())
 }
+
+fn toxic_gas_damage_for_depth(scaling_depth: jint) -> jint {
+    blob_effects::toxic_gas_damage(scaling_depth)
+}
+
+/// Compute legacy ToxicGas damage once per blob evolution tick.
+///
+/// Cell selection, immunity checks and authoritative damage application stay
+/// in the Android adapter; only deterministic depth scaling crosses JNI.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_blobs_ToxicGas_nativeDamageAtDepth(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    scaling_depth: jint,
+) -> jint {
+    toxic_gas_damage_for_depth(scaling_depth)
+}
+
+#[cfg(test)]
+mod toxic_gas_jni_tests {
+    use super::toxic_gas_damage_for_depth;
+
+    #[test]
+    fn toxic_gas_damage_bridge_preserves_legacy_depth_steps() {
+        assert_eq!(toxic_gas_damage_for_depth(0), 1);
+        assert_eq!(toxic_gas_damage_for_depth(4), 1);
+        assert_eq!(toxic_gas_damage_for_depth(5), 2);
+        assert_eq!(toxic_gas_damage_for_depth(14), 3);
+        assert_eq!(toxic_gas_damage_for_depth(15), 4);
+    }
+
+    #[test]
+    fn toxic_gas_damage_bridge_preserves_java_integer_division_for_negative_input() {
+        assert_eq!(toxic_gas_damage_for_depth(-4), 1);
+        assert_eq!(toxic_gas_damage_for_depth(-5), 0);
+    }
+}
