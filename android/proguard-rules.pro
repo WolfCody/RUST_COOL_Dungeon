@@ -40,3 +40,6 @@
 -keep class com.shatteredpixel.shatteredpixeldungeon.actors.blobs.StenchGas {
     native <methods>;
 }
+-keep class com.shatteredpixel.shatteredpixeldungeon.actors.blobs.Freezing {
+    native <methods>;
+}
