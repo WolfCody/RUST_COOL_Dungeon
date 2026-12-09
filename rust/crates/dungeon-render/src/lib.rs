@@ -7,3 +7,4 @@
 pub mod camera;
 pub mod projection;
 pub mod raycast;
+pub mod viewmodel;
