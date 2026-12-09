@@ -245,8 +245,6 @@ mod tests {
     fn reload_completes_after_elapsed_seconds_and_transfers_only_available_ammo() {
         let mut gun = WeaponState::new(AK47_GAMEPLAY_PROFILE, 28, 3).unwrap();
         gun.start_reload().unwrap();
-        // Exceed the 2.1-second reload duration by one fixed step so
-        // accumulated f32 countdown rounding cannot leave a tiny positive remainder.
         for _ in 0..253 {
             gun.advance(1.0 / 120.0, WeaponInput::default()).unwrap();
         }
