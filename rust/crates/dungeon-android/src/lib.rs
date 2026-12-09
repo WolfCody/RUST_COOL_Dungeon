@@ -22,7 +22,6 @@ use dungeon_core::{
     poison,
     stench_gas::{stench_gas_cell_effect, StenchGasCellInput},
 };
-mod fps_runtime;
 
 use dungeon_pathfinding::{
     build_distance_map_into, build_distance_map_to_any_into, DistanceMapRequest,
