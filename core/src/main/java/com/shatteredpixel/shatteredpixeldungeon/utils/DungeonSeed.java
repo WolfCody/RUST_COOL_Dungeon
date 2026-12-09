@@ -29,7 +29,7 @@ public class DungeonSeed {
 	public static long TOTAL_SEEDS = 5429503678976L; //larges possible seed has a value of 26^9
 
 	static {
-		System.loadLibrary("dungeon_android");
+		RustGameplay.ensureLoaded();
 	}
 
 	private static native long nativeConvertFromCode(String code);
