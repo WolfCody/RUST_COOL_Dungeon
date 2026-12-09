@@ -5,17 +5,19 @@ An independent fan-made game project in development: a **fast, hardcore, real-ti
 ## Project direction
 
 - **First-person real-time FPS:** continuous movement, responsive Android touch/gyro aiming, automatic and semi-automatic firearms, real-time reloads and enemies that act continuously. No turn-based player/enemy action queue.
-- **Pseudo-3D world:** perspective first-person camera, grid DDA wall raycasting, depth-aware low-poly props/enemies and a dedicated 3D weapon viewmodel. The broad gritty retro-3D visual language of *Buckshot Roulette* is a reference, not an asset source.
+- **Pseudo-3D world:** perspective first-person camera, grid DDA wall raycasting, depth-aware low-poly props/enemies and a dedicated 3D weapon viewmodel. The mandatory art direction is gritty, low-resolution retro-horror 3D inspired by the visual treatment of *Buckshot Roulette* (not its protected content); every contributor must follow the [Visual Style Guide](docs/VISUAL_STYLE_GUIDE.md).
 - **Android-only:** Gradle application target is `:android`; desktop and iOS application targets are not supported.
 - **Rust-first simulation:** the new Rust runtime is intended to own controller, weapon state, collision, enemy behavior, hit resolution and authoritative gameplay state.
 - **Migration targets:** at least **75% Rust production SLOC** is the interim milestone; **100%** is the final goal. The repeatable SLOC report is the source of truth.
 - **Original identity and content:** create original enemies, items, events, environments, UI, models, audio and narrative. Do not present this project as the official upstream game.
+- **3D asset status:** no committed 3D source mesh or integrated AK-47 currently exists in `main0`. The Astrien Sketchfab model is an external candidate pending independent source-page and licence verification; a pre-rendered sprite atlas is only a fallback derivative, not proof of live 3D-model integration. See [Asset Attribution](docs/ASSET_ATTRIBUTION.md).
 - **Incremental transition:** retain Java/LibGDX compatibility code only while it has active Android production callers. Do not mechanically port the legacy turn scheduler into the FPS loop.
 
 ## Documentation
 
 - [Real-time FPS gameplay and Rust architecture](docs/FPS_GAMEPLAY_DESIGN.md)
 - [Android first-person pseudo-3D rendering and weapon assets](docs/PSEUDO_3D_DESIGN.md)
+- [Mandatory visual style guide — Buckshot Roulette-inspired retro pseudo-3D](docs/VISUAL_STYLE_GUIDE.md)
 - [Rust migration roadmap and 75%/100% gates](docs/RUST_MIGRATION.md)
 - [Asset attribution and licensing register](docs/ASSET_ATTRIBUTION.md)
 - [Licensing and clean-room rewrite plan](docs/LICENSING_AND_CLEAN_REWRITE.md)
