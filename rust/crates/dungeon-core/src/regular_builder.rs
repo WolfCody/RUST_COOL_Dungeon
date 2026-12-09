@@ -53,7 +53,10 @@ impl core::fmt::Display for RegularBuilderError {
             Self::DuplicateRoom(id) => write!(f, "room {id} has more than one descriptor"),
             Self::BranchableEmpty => f.write_str("branchable room list is empty"),
             Self::RandomIndexOutOfBounds { index, length } => {
-                write!(f, "random index {index} is outside a list of length {length}")
+                write!(
+                    f,
+                    "random index {index} is outside a list of length {length}"
+                )
             }
             Self::InvalidChanceIndex(index) => {
                 write!(f, "random chance selector returned invalid index {index}")
@@ -284,9 +287,8 @@ pub fn create_regular_branches<R: RegularBuilderRandom>(
         let mut current_id = current_id;
         let mut connectors_placed = true;
         for _ in 0..desired_connectors {
-            let (connection_room, connection_descriptor) = random
-                .borrow_mut()
-                .create_connection_room(target.is_secret);
+            let (connection_room, connection_descriptor) =
+                random.borrow_mut().create_connection_room(target.is_secret);
             if connection_room.id != connection_descriptor.id
                 || !connection_descriptor.is_connection_room
                 || descriptor_copy(descriptors, connection_room.id).is_some()
@@ -426,7 +428,9 @@ mod tests {
 
         fn create_connection_room(&mut self, maze: bool) -> (Room, RegularRoomDescriptor) {
             self.maze_flags.push(maze);
-            self.connection_room.clone().expect("test connection room configured")
+            self.connection_room
+                .clone()
+                .expect("test connection room configured")
         }
 
         fn random_branch_angle(&mut self, from_room: RoomId) -> f32 {
