@@ -1,6 +1,6 @@
 use std::fmt;
 
-use crate::{GridError, GridPos, Tile, TileMap};
+use crate::{GameState, GridError, GridPos, Tile, TileMap};
 
 const MAX_MAP_CELLS: usize = 1_048_576;
 const MAX_ROOMS: usize = 64;
@@ -164,6 +164,15 @@ impl Dungeon {
     pub const fn seed(&self) -> u64 {
         self.seed
     }
+
+    /// Consume this generated floor and create a playable turn-based state.
+    ///
+    /// Generation guarantees that the entrance is a walkable cell, so the
+    /// resulting game state is valid.
+    pub fn into_game(self) -> GameState {
+        GameState::new(self.map, self.start)
+            .expect("generated dungeon entrance must be walkable")
+    }
 }
 
 /// Errors produced while validating or building a generated level.
@@ -301,7 +310,7 @@ impl SeededRng {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::find_path;
+    use crate::{find_path, MoveResult};
 
     fn config() -> GenerationConfig {
         GenerationConfig {
@@ -345,6 +354,38 @@ mod tests {
 
         assert!(!path.is_empty());
         assert_eq!(path.last(), Some(&dungeon.exit()));
+    }
+
+
+    #[test]
+    fn generated_dungeon_can_be_played_through_to_the_exit() {
+        let dungeon = Dungeon::generate(config(), 0xCAFE_BABE).unwrap();
+        let start = dungeon.start();
+        let exit = dungeon.exit();
+        let route = find_path(dungeon.map(), start, exit).unwrap().unwrap();
+        let mut game = dungeon.into_game();
+        let mut current = start;
+
+        for next in route {
+            let movement = game.move_player(next.x - current.x, next.y - current.y);
+            assert!(matches!(
+                movement,
+                MoveResult::Moved { to, .. } if to == next
+            ));
+
+            if next == exit {
+                assert!(matches!(
+                    movement,
+                    MoveResult::Moved {
+                        reached_exit: true,
+                        ..
+                    }
+                ));
+            }
+            current = next;
+        }
+
+        assert_eq!(game.player().position, exit);
     }
 
     #[test]
