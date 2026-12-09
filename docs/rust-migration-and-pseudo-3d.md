@@ -20,13 +20,13 @@ The fork is a Gradle-based Shattered Pixel Dungeon derivative. Android and deskt
 
 ### Production-SLOC measurement
 
-The latest successful full Rust workflow is [run #48396931874](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48396931874), on `main0` code commit `719e6958d9565e26095aa1f014d78b7ec2281d28`. The current `main0` head is `c0bd68a1f3c5e5f73193e815f7c5475e55ae2a0c`; commits after the validated code snapshot changed only migration documentation and Rust formatting. Formatting, all workspace tests, Clippy with warnings denied, and the production source-line inventory passed.
+The latest successful full Rust workflow is [run #48398352682](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48396931874), on `main0` code commit `1e83ecb0e9c0a406322f39e96c7803f2fbb212df`. The current `main0` head is `1e83ecb0e9c0a406322f39e96c7803f2fbb212df`; commits after the validated code snapshot changed only migration documentation and Rust formatting. Formatting, all workspace tests, Clippy with warnings denied, and the production source-line inventory passed.
 
 | Metric | SLOC |
 |---|---:|
-| Rust production source | 7,585 |
+| Rust production source | 7,600 |
 | Non-Rust production source | 165,776 |
-| Total eligible source | 173,361 |
+| Total eligible source | 173,376 |
 | Rust share | **4.38%** |
 | Interim milestone | **75.00%** |
 | Gap to interim milestone | **70.62 percentage points** |
@@ -52,7 +52,7 @@ The 75% interim milestone and 100% final migration target are both **not yet rea
 
 The duplicate full pathfinding module previously added to dungeon-core was removed. Keep dungeon-pathfinding as the sole path/retreat API; dungeon-core owns shared grid primitives and the generic grid-distance utility.
 
-The latest successful Rust migration workflow passed formatting, **297 unit tests** (251 in dungeon-core, 17 in dungeon-fps, 23 in dungeon-pathfinding, and 6 in dungeon-render), Clippy with warnings denied, and the SLOC inventory.
+The latest successful Rust migration workflow passed formatting, **299 unit tests** (253 in dungeon-core, 17 in dungeon-fps, 23 in dungeon-pathfinding, and 6 in dungeon-render), Clippy with warnings denied, and the SLOC inventory.
 
 **Still outstanding:** Java parity fixtures for PathFinder, ShadowCaster, Ballistica, Mob target-selection/HashSet tie ordering, Mob state-machine transitions and stealth detection formulas, Mob path-cache decisions, and Hero combat calculations; wiring Rust operations into the application runtime (including real Actor/Level/Buff/RNG/PathFinder and Hero equipment/buff snapshots); save compatibility; and Android and desktop build/smoke tests.
 
