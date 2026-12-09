@@ -533,9 +533,9 @@ pub fn update_field_of_view(
 
                     let visible_from_viewer =
                         chebyshev_distance(grid, viewer.position, mob.position)
-                            <= mind_vision_range as usize;
+                            <= mind_vision_range;
                     let visible_from_ally = ally_position.is_some_and(|ally| {
-                        chebyshev_distance(grid, ally, mob.position) <= mind_vision_range as usize
+                        chebyshev_distance(grid, ally, mob.position) <= mind_vision_range
                     });
                     if visible_from_viewer || visible_from_ally {
                         reveal_neighbourhood(grid, &mut mind_vision_fov, mob.position)?;
