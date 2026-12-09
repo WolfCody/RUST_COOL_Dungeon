@@ -10,6 +10,7 @@ pub mod combat_math;
 pub mod firearms;
 pub mod geometry;
 pub mod grid;
+pub mod hit_resolution;
 pub mod math;
 pub mod rng;
 pub mod scheduler;
