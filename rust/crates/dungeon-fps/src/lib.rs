@@ -1,0 +1,15 @@
+//! Platform-independent real-time FPS simulation primitives.
+//!
+//! This crate is independent of LibGDX, Android, JNI and any graphics API.
+//! It owns fixed-step time, continuous player movement/look and weapon timers.
+//! Rendering consumes its state; it must never become the source of hit or
+//! collision decisions.
+
+pub mod clock;
+pub mod controller;
+pub mod ray;
+pub mod weapon;
+
+pub use controller::{ControllerConfig, ControlInput, GridCollision, PlayerController, Vec2};
+pub use ray::{AimRay, Vec3};
+pub use weapon::{WeaponFrame, WeaponInput, WeaponSpec, WeaponState, AK47_GAMEPLAY_PROFILE};

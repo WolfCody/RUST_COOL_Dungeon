@@ -4,6 +4,7 @@ members = [
     "crates/dungeon-core",
     "crates/dungeon-pathfinding",
     "crates/dungeon-render",
+    "crates/dungeon-fps",
 ]
 
 [workspace.package]
