@@ -1345,7 +1345,6 @@ mod corrosion_jni_tests {
     }
 }
 
-
 /// Build the legacy distance map and select the first lower-distance neighbour in Rust.
 #[allow(unsafe_code, clippy::too_many_arguments)]
 #[no_mangle]
@@ -1370,10 +1369,16 @@ pub extern "system" fn Java_com_watabou_utils_PathFinder_nativeGetStep(
         throw_illegal_argument(&mut env, "PathFinder grid dimensions overflow");
         return -1;
     };
-    if area > i32::MAX as usize || from < 0 || to < 0
-        || from as usize >= area || to as usize >= area
+    if area > i32::MAX as usize
+        || from < 0
+        || to < 0
+        || from as usize >= area
+        || to as usize >= area
     {
-        throw_illegal_argument(&mut env, "PathFinder start or destination is outside the grid");
+        throw_illegal_argument(
+            &mut env,
+            "PathFinder start or destination is outside the grid",
+        );
         return -1;
     }
 
@@ -1429,10 +1434,8 @@ pub extern "system" fn Java_com_watabou_utils_PathFinder_nativeGetStep(
     let result = unsafe {
         let passable_slice =
             std::slice::from_raw_parts(passable_elements.as_ptr(), passable_elements.len());
-        let distance_slice = std::slice::from_raw_parts_mut(
-            distance_elements.as_mut_ptr(),
-            distance_elements.len(),
-        );
+        let distance_slice =
+            std::slice::from_raw_parts_mut(distance_elements.as_mut_ptr(), distance_elements.len());
         let queue_slice =
             std::slice::from_raw_parts_mut(queue_elements.as_mut_ptr(), queue_elements.len());
 
