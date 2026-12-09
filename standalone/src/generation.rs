@@ -356,13 +356,13 @@ mod tests {
         assert_eq!(path.last(), Some(&dungeon.exit()));
     }
 
-
     #[test]
     fn generated_dungeon_can_be_played_through_to_the_exit() {
         let dungeon = Dungeon::generate(config(), 0xCAFE_BABE).unwrap();
         let start = dungeon.start();
         let exit = dungeon.exit();
         let route = find_path(dungeon.map(), start, exit).unwrap().unwrap();
+        assert!(!route.is_empty());
         let mut game = dungeon.into_game();
         let mut current = start;
 
