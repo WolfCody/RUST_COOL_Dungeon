@@ -75,8 +75,8 @@ Enemy movement, perception and attacks run in continuous simulation time. Heavy 
 
 - Android is the only supported application platform. Do not reintroduce desktop or iOS application modules.
 - Rust owns the new real-time player controller, weapon simulation, collision, raycasts, enemy runtime, health/damage and authoritative gameplay state as each vertical slice is integrated.
-- The `dungeon-fps` crate is the initial foundation: fixed-step clock, movement, look input, aim ray and real-time weapon timers.
-- The `dungeon-render` crate includes CPU-side DDA wall queries; GPU rendering and Android integration remain planned.
+- The `dungeon-fps` crate contains fixed-step movement/look, aim-ray and weapon timing primitives plus a tested 3D cylinder-hitscan resolver with nearest-target selection and wall occlusion. Damage application, shot-event wiring and continuous enemy runtime remain to be integrated.
+- The `dungeon-render` crate includes CPU-side DDA wall queries; GPU rendering, depth-aware scene drawing and Android runtime integration remain planned.
 - The inherited Java/LibGDX Android application remains a compatibility runtime until Rust replacements are integrated and verified.
 - Do not mechanically port the old Java `Actor.act()` turn scheduler into the FPS game loop. Reuse room, inventory, item and content data through tested interfaces.
 - Preserve inherited upstream notices and asset licenses; Rust migration does not remove existing obligations.
