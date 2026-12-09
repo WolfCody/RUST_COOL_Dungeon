@@ -153,8 +153,8 @@ fn decide_sleeping(
     input: MobBehaviorInput,
     mut decision: MobBehaviorDecision,
 ) -> MobBehaviorDecision {
-    let can_detect_enemy = input.enemy_in_field_of_view
-        || (input.enemy_id.is_some() && input.enemy_invisible);
+    let can_detect_enemy =
+        input.enemy_in_field_of_view || (input.enemy_id.is_some() && input.enemy_invisible);
     let detected = can_detect_enemy
         && input
             .sleeping_detection_chance
@@ -803,9 +803,7 @@ mod tests {
         assert_eq!(wandering_detection_chance(2.0, 1.0), 0.5);
         assert_eq!(stealth_sleeping_detection_chance(2.0, 1.0), 1.0 / 9.0);
         assert_eq!(stealth_sleeping_detection_chance(4.0, 0.0), 0.0);
-        assert!(
-            (stealth_investigating_detection_chance(2.0, 1.0, 1) - 0.17).abs() < 0.0001
-        );
+        assert!((stealth_investigating_detection_chance(2.0, 1.0, 1) - 0.17).abs() < 0.0001);
         assert_eq!(stealth_investigating_detection_chance(2.0, 1.0, 2), 0.5);
     }
 
