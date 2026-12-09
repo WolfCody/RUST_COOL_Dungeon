@@ -18,8 +18,8 @@ use dungeon_core::{
     dungeon_seed,
     geometry::PointI,
     geometry::RectI,
-    hero_combat::{self, HeroAttackSkillInput, HeroAttackSkillResult},
     grid::Grid,
+    hero_combat::{self, HeroAttackSkillInput, HeroAttackSkillResult},
     poison,
     stench_gas::{stench_gas_cell_effect, StenchGasCellInput},
 };
