@@ -203,7 +203,7 @@ impl RandomStack {
         if self.generators.len() == 1 {
             return Err(RandomError::CannotPopBaseGenerator);
         }
-        self.generators.pop();
+        self.generators.truncate(self.generators.len() - 1);
         Ok(())
     }
 
@@ -409,12 +409,13 @@ mod tests {
     #[test]
     fn random_stack_uses_lifo_streams_and_preserves_the_base() {
         let mut stack = RandomStack::new(0);
+        let expected_base_first = JavaRandom::new(0).next_i32();
         let mut expected_base = JavaRandom::new(0);
 
         stack.push_generator(42);
         assert_eq!(stack.generator_count(), 2);
         let nested_first = stack.int(true);
-        assert_ne!(nested_first, expected_base);
+        assert_ne!(nested_first, expected_base_first);
 
         // Selecting the base does not consume the nested generator.
         let base_value = stack.int(false);
