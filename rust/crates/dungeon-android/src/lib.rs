@@ -135,6 +135,22 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_blob
     dungeon_core::confusion_gas::confusion_gas_duration_at_cell(volume, immune != 0).unwrap_or(0.0)
 }
 
+fn encode_stench_gas_outcome(outcome: stench_gas::StenchGasCellOutcome) -> jlong {
+    const QUEST_PENALTY_FLAG: u64 = 1_u64 << 63;
+
+    let duration_millis = outcome
+        .paralysis_duration
+        .map(|duration| (duration * 1_000.0).round() as u64)
+        .unwrap_or(0);
+    let quest_penalty = if outcome.apply_quest_score_penalty {
+        QUEST_PENALTY_FLAG
+    } else {
+        0
+    };
+
+    (duration_millis | quest_penalty) as jlong
+}
+
 /// Evaluate StenchGas cell effects in the Rust gameplay core.
 ///
 /// The low 63 bits store the requested Paralysis duration in milliseconds;
@@ -150,8 +166,6 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_blob
     already_paralysed: jboolean,
     fetid_rat_present: jboolean,
 ) -> jlong {
-    const QUEST_PENALTY_FLAG: u64 = 1_u64 << 63;
-
     let outcome = stench_gas::stench_gas_cell_effect(stench_gas::StenchGasCellInput {
         volume,
         immune: immune != 0,
@@ -159,17 +173,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_blob
         already_paralysed: already_paralysed != 0,
         fetid_rat_present: fetid_rat_present != 0,
     });
-    let duration_millis = outcome
-        .paralysis_duration
-        .map(|duration| (duration * 1_000.0).round() as u64)
-        .unwrap_or(0);
-    let quest_penalty = if outcome.apply_quest_score_penalty {
-        QUEST_PENALTY_FLAG
-    } else {
-        0
-    };
-
-    (duration_millis | quest_penalty) as jlong
+    encode_stench_gas_outcome(outcome)
 }
 
 /// Canonicalize valid seed codes while returning arbitrary text unchanged.
@@ -192,4 +196,30 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_Dunge
 
     let formatted = dungeon_seed::format_text(&input);
     make_java_string(&mut env, &formatted)
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stench_gas_jni_encoding_preserves_paralysis_duration() {
+        let encoded = encode_stench_gas_outcome(stench_gas::StenchGasCellOutcome {
+            paralysis_duration: Some(2.0),
+            apply_quest_score_penalty: false,
+        });
+
+        assert_eq!(encoded, 2_000);
+    }
+
+    #[test]
+    fn stench_gas_jni_encoding_sets_the_quest_penalty_flag() {
+        let encoded = encode_stench_gas_outcome(stench_gas::StenchGasCellOutcome {
+            paralysis_duration: None,
+            apply_quest_score_penalty: true,
+        });
+
+        assert_eq!(encoded as u64, 1_u64 << 63);
+    }
 }
