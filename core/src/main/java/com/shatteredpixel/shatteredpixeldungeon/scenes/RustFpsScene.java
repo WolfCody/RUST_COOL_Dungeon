@@ -83,6 +83,11 @@ public final class RustFpsScene extends PixelScene {
     @Override
     public void update() {
         super.update();
+        int screenWidth = Gdx.graphics.getWidth();
+        int screenHeight = Gdx.graphics.getHeight();
+        if (screenWidth != (int) viewportWidth || screenHeight != (int) viewportHeight) {
+            resize(screenWidth, screenHeight);
+        }
         if (runtimeFailure != null || bridge == null) {
             return;
         }
@@ -414,8 +419,11 @@ public final class RustFpsScene extends PixelScene {
         batch.end();
     }
 
-    @Override
-    public void resize(int width, int height) {
+    /**
+     * Refresh the screen-space projection when the device rotates or the
+     * Android surface changes size. Scene itself has no resize callback.
+     */
+    private void resize(int width, int height) {
         viewportWidth = Math.max(1, width);
         viewportHeight = Math.max(1, height);
         if (screenCamera != null) {
