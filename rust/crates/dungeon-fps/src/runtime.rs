@@ -7,17 +7,13 @@
 //! dependency, making it suitable for a coarse-grained platform bridge.
 
 use crate::combat::{advance_combat, CombatError, CombatProfile, ShotImpact};
-use crate::controller::{
-    ControlInput, ControllerError, GridCollision, PlayerController, Vec2,
-};
+use crate::controller::{ControlInput, ControllerError, GridCollision, PlayerController, Vec2};
 use crate::enemy::{
     EnemyAttackEvent, EnemyBrain, EnemyError, EnemyFrame, EnemyPerception, NoiseStimulus,
 };
 use crate::hitscan::CylinderHitbox;
-use crate::ray::AimRay;
-use crate::target_damage::{
-    FpsDamageEvent, FpsTargetState, TargetDamageError,
-};
+use crate::ray::{AimRay, Vec3};
+use crate::target_damage::{FpsDamageEvent, FpsTargetState, TargetDamageError};
 use crate::weapon::{WeaponError, WeaponFrame, WeaponInput, WeaponState};
 use dungeon_core::character_damage::{DamageModifiers, DamageResolution};
 
@@ -56,7 +52,7 @@ pub struct FpsEnemyUnit {
 
 impl FpsEnemyUnit {
     pub fn new(
-        brain: EnemyBrain,
+        mut brain: EnemyBrain,
         health: FpsTargetState,
         hitbox_radius: f32,
         hitbox_half_height: f32,
@@ -77,6 +73,10 @@ impl FpsEnemyUnit {
             return Err(FpsRuntimeError::InvalidHitbox {
                 target_id: brain.id(),
             });
+        }
+
+        if !health.vitals().is_alive() {
+            brain.mark_dead();
         }
 
         Ok(Self {
@@ -108,11 +108,7 @@ impl FpsEnemyUnit {
         let position = self.brain.position();
         CylinderHitbox {
             target_id: self.id(),
-            center: crate::ray::Vec3::new(
-                position.x,
-                position.y,
-                self.hitbox_center_height,
-            ),
+            center: Vec3::new(position.x, position.y, self.hitbox_center_height),
             radius: self.hitbox_radius,
             half_height: self.hitbox_half_height,
         }
@@ -173,6 +169,7 @@ pub enum FpsRuntimeError {
     InvalidHitbox { target_id: u64 },
     EnemyHealthIdMismatch { enemy_id: u64, health_id: u64 },
     DuplicateEntityId { entity_id: u64 },
+    MissingHitTarget { target_id: u64 },
     UnknownEnemySense { enemy_id: u64 },
     DuplicateEnemySense { enemy_id: u64 },
     Controller(ControllerError),
@@ -209,7 +206,9 @@ impl FpsRuntime {
         let player_id = player_health.target_id();
         for (index, enemy) in enemies.iter().enumerate() {
             if enemy.id() == player_id
-                || enemies[..index].iter().any(|previous| previous.id() == enemy.id())
+                || enemies[..index]
+                    .iter()
+                    .any(|previous| previous.id() == enemy.id())
             {
                 return Err(FpsRuntimeError::DuplicateEntityId {
                     entity_id: enemy.id(),
@@ -242,6 +241,11 @@ impl FpsRuntime {
         self.weapon
     }
 
+    /// Start a reload; ammunition transfers only when the reload timer elapses.
+    pub fn start_reload(&mut self) -> Result<(), WeaponError> {
+        self.weapon.start_reload()
+    }
+
     pub fn enemies(&self) -> &[FpsEnemyUnit] {
         &self.enemies
     }
@@ -272,12 +276,14 @@ impl FpsRuntime {
         self.player
             .update(input.delta_seconds, input.controls, collision)
             .map_err(FpsRuntimeError::Controller)?;
-        let aim_ray = self
-            .player
-            .aim_ray()
-            .map_err(FpsRuntimeError::Controller)?;
+        let aim_ray = self.player.aim_ray().map_err(FpsRuntimeError::Controller)?;
 
-        let hitboxes: Vec<_> = self.enemies.iter().map(FpsEnemyUnit::hitbox).collect();
+        let hitboxes: Vec<_> = self
+            .enemies
+            .iter()
+            .filter(|enemy| enemy.health.vitals().is_alive())
+            .map(FpsEnemyUnit::hitbox)
+            .collect();
         let combat = advance_combat(
             &mut self.weapon,
             input.delta_seconds,
@@ -295,8 +301,8 @@ impl FpsRuntime {
                 .enemies
                 .iter_mut()
                 .find(|enemy| enemy.id() == impact.hit.target_id)
-                .ok_or(FpsRuntimeError::DuplicateEntityId {
-                    entity_id: impact.hit.target_id,
+                .ok_or(FpsRuntimeError::MissingHitTarget {
+                    target_id: impact.hit.target_id,
                 })?;
             let event = FpsDamageEvent {
                 source_id: self.player_health.target_id(),
@@ -401,12 +407,18 @@ impl core::fmt::Display for FpsRuntimeError {
             Self::InvalidHitbox { target_id } => {
                 write!(f, "enemy {target_id} has an invalid FPS hitbox")
             }
-            Self::EnemyHealthIdMismatch { enemy_id, health_id } => write!(
+            Self::EnemyHealthIdMismatch {
+                enemy_id,
+                health_id,
+            } => write!(
                 f,
                 "enemy brain ID {enemy_id} does not match health target ID {health_id}"
             ),
             Self::DuplicateEntityId { entity_id } => {
                 write!(f, "FPS world contains duplicate entity ID {entity_id}")
+            }
+            Self::MissingHitTarget { target_id } => {
+                write!(f, "hitscan resolved unknown enemy target {target_id}")
             }
             Self::UnknownEnemySense { enemy_id } => {
                 write!(f, "perception snapshot references unknown enemy {enemy_id}")
@@ -429,9 +441,8 @@ mod tests {
     use super::*;
     use crate::controller::{ControllerConfig, Vec2};
     use crate::enemy::{EnemyConfig, EnemyMode};
-    use crate::ray::Vec3;
     use crate::target_damage::FpsTargetState;
-    use crate::weapon::{WeaponSpec, AK47_GAMEPLAY_PROFILE};
+    use crate::weapon::AK47_GAMEPLAY_PROFILE;
     use dungeon_core::character_damage::CharacterVitals;
 
     const STEP: f32 = 1.0 / 120.0;
@@ -441,14 +452,9 @@ mod tests {
     };
 
     fn runtime(enemy_position: Vec2) -> FpsRuntime {
-        let player = PlayerController::new(
-            Vec2::new(10.0, 10.0),
-            0.0,
-            ControllerConfig::default(),
-        )
-        .unwrap();
-        let player_health =
-            FpsTargetState::new(1, CharacterVitals::new(100, 100));
+        let player =
+            PlayerController::new(Vec2::new(10.0, 10.0), 0.0, ControllerConfig::default()).unwrap();
+        let player_health = FpsTargetState::new(1, CharacterVitals::new(100, 100));
         let weapon = WeaponState::new(AK47_GAMEPLAY_PROFILE, 3, 30).unwrap();
         let brain = EnemyBrain::new(7, enemy_position, EnemyConfig::default()).unwrap();
         let health = FpsTargetState::new(7, CharacterVitals::new(40, 40));
@@ -476,7 +482,7 @@ mod tests {
     }
 
     #[test]
-    fn one_step_moves_and_fires_and_applies_damage_to_the_hit_enemy() {
+    fn one_step_resolves_weapon_hits_and_applies_damage_to_the_hit_enemy() {
         let map = open_collision();
         let collision = GridCollision::new(20, 20, &map).unwrap();
         let mut game = runtime(Vec2::new(10.0, 13.0));
@@ -606,8 +612,10 @@ mod tests {
             })
         ));
 
-        let enemy = FpsEnemyUnit::new(
-            brain,
+        let duplicate_brain =
+            EnemyBrain::new(1, Vec2::new(10.0, 13.0), EnemyConfig::default()).unwrap();
+        let duplicate_enemy = FpsEnemyUnit::new(
+            duplicate_brain,
             FpsTargetState::new(1, CharacterVitals::new(40, 40)),
             0.4,
             0.5,
@@ -615,9 +623,53 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            FpsRuntime::new(player, player_health, weapon, COMBAT, vec![enemy]),
+            FpsRuntime::new(player, player_health, weapon, COMBAT, vec![duplicate_enemy]),
             Err(FpsRuntimeError::DuplicateEntityId { entity_id: 1 })
         );
+    }
+
+    #[test]
+    fn dead_enemy_starts_out_of_the_hitscan_target_set() {
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let player = PlayerController::new(
+            Vec2::new(10.0, 10.0),
+            0.0,
+            ControllerConfig::default(),
+        )
+        .unwrap();
+        let player_health = FpsTargetState::new(1, CharacterVitals::new(100, 100));
+        let weapon = WeaponState::new(AK47_GAMEPLAY_PROFILE, 3, 30).unwrap();
+        let brain = EnemyBrain::new(7, Vec2::new(10.0, 13.0), EnemyConfig::default()).unwrap();
+        let dead_health = FpsTargetState::new(7, CharacterVitals::new(0, 40));
+        let enemy = FpsEnemyUnit::new(brain, dead_health, 0.4, 0.5, 0.8).unwrap();
+        let mut game = FpsRuntime::new(player, player_health, weapon, COMBAT, vec![enemy]).unwrap();
+
+        let frame = game
+            .step(input(STEP, true, &[], None), collision)
+            .unwrap();
+
+        assert!(frame.shot.is_none());
+        assert_eq!(frame.weapon.magazine, 2);
+        assert_eq!(frame.enemies[0].brain.mode, EnemyMode::Dead);
+        assert!(!frame.enemies[0].alive);
+    }
+
+    #[test]
+    fn player_movement_is_part_of_the_same_fixed_step_runtime() {
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let mut game = runtime(Vec2::new(15.0, 15.0));
+        let mut frame_input = input(STEP, false, &[], None);
+        frame_input.controls = ControlInput {
+            move_forward: 1.0,
+            ..ControlInput::default()
+        };
+
+        let frame = game.step(frame_input, collision).unwrap();
+
+        assert!(frame.player_position.y > 10.0);
+        assert_eq!(frame.player_position, game.player_controller().position());
     }
 
     #[test]
@@ -625,7 +677,7 @@ mod tests {
         let map = open_collision();
         let collision = GridCollision::new(20, 20, &map).unwrap();
         let mut game = runtime(Vec2::new(10.0, 13.0));
-        game.weapon.start_reload().unwrap();
+        game.start_reload().unwrap();
         let senses = [FpsEnemySense {
             enemy_id: 7,
             player_visible: false,
