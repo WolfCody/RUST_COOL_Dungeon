@@ -358,10 +358,10 @@ fn blob_tick_metadata(tick: BlobTick) -> [jint; 5] {
 }
 
 /// Evolve a complete Blob field in Rust over the Java-owned buffers.
- ///
- /// Primitive array elements are borrowed for the duration of this synchronous
- /// simulation-thread call. The core kernel does not allocate or copy map vectors;
- /// only the five-int metadata is copied back into the reusable Java result array.
+///
+/// Primitive array elements are borrowed for the duration of this synchronous
+/// simulation-thread call. The core kernel does not allocate or copy map vectors;
+/// only the five-int metadata is copied back into the reusable Java result array.
 #[allow(unsafe_code)]
 #[no_mangle]
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_blobs_Blob_nativeEvolveField(
@@ -417,7 +417,10 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_blob
         || blocking_len != expected_len
         || metadata_len != 5
     {
-        throw_illegal_argument(&mut env, "Blob JNI arrays do not match the level dimensions");
+        throw_illegal_argument(
+            &mut env,
+            "Blob JNI arrays do not match the level dimensions",
+        );
         return 0;
     }
 
@@ -434,31 +437,30 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_blob
         _ => return 0,
     };
     if arrays_alias {
-        throw_illegal_argument(&mut env, "Blob current, next, and metadata arrays must be distinct");
+        throw_illegal_argument(
+            &mut env,
+            "Blob current, next, and metadata arrays must be distinct",
+        );
         return 0;
     }
 
     // SAFETY: Actor.act() invokes this method synchronously on the simulation
     // thread, and current/next/metadata are distinct arrays as checked above.
     // No JNI calls occur until all guards have been dropped.
-    let current_elements = match unsafe {
-        env.get_array_elements(&current, ReleaseMode::NoCopyBack)
-    } {
+    let current_elements =
+        match unsafe { env.get_array_elements(&current, ReleaseMode::NoCopyBack) } {
+            Ok(elements) => elements,
+            Err(_) => return 0,
+        };
+    let mut next_elements = match unsafe { env.get_array_elements(&next, ReleaseMode::CopyBack) } {
         Ok(elements) => elements,
         Err(_) => return 0,
     };
-    let mut next_elements = match unsafe {
-        env.get_array_elements(&next, ReleaseMode::CopyBack)
-    } {
-        Ok(elements) => elements,
-        Err(_) => return 0,
-    };
-    let blocking_elements = match unsafe {
-        env.get_array_elements(&blocking, ReleaseMode::NoCopyBack)
-    } {
-        Ok(elements) => elements,
-        Err(_) => return 0,
-    };
+    let blocking_elements =
+        match unsafe { env.get_array_elements(&blocking, ReleaseMode::NoCopyBack) } {
+            Ok(elements) => elements,
+            Err(_) => return 0,
+        };
 
     let tick_result = {
         // SAFETY: the guards own live JNI array element pointers for their
@@ -468,9 +470,8 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_blob
         };
         // SAFETY: next is a distinct Java array with exclusive mutable access
         // through its CopyBack guard for this entire scope.
-        let next_slice = unsafe {
-            std::slice::from_raw_parts_mut(next_elements.as_ptr(), next_elements.len())
-        };
+        let next_slice =
+            unsafe { std::slice::from_raw_parts_mut(next_elements.as_ptr(), next_elements.len()) };
         // SAFETY: the boolean array has a separate primitive type and its JNI
         // guard remains alive until after the core kernel returns.
         let blocking_slice = unsafe {

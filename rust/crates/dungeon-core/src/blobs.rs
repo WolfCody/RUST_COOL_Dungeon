@@ -461,7 +461,6 @@ mod tests {
         assert_eq!(next, expected.current());
     }
 
-
     #[test]
     fn jni_byte_blocking_mask_matches_rust_boolean_mask() {
         let grid = grid();
