@@ -50,7 +50,7 @@ The duplicate full pathfinding module previously added to dungeon-core was remov
 
 The latest successful Rust migration workflow passed formatting, **222 unit tests** (204 in dungeon-core, 12 in dungeon-pathfinding, and 6 in dungeon-render), Clippy with warnings denied, and the SLOC inventory.
 
-**Still outstanding:** Java parity fixtures for PathFinder, ShadowCaster, and Ballistica; migrating entity-specific Level field-of-view rules; wiring Rust operations into the application runtime; save compatibility; and Android and desktop build/smoke tests.
+**Still outstanding:** Java parity fixtures for PathFinder, ShadowCaster, Ballistica, and Mob target selection (including legacy HashSet tie ordering); connecting the Level visibility snapshot to real game state; wiring Rust operations into the application runtime; save compatibility; and Android and desktop build/smoke tests.
 
 ## Target architecture
 
