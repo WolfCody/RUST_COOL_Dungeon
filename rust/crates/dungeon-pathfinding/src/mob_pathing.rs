@@ -355,7 +355,7 @@ pub fn get_closer(context: &MobPathContext<'_>) -> Result<MobPathPlan, MobPathEr
     } else {
         1.33_f32
     };
-    let mut path = context
+    let mut path: Option<VecDeque<usize>> = context
         .current_path
         .map(|cells| cells.iter().copied().collect());
     let mut new_path = path.as_ref().is_none_or(|cached| {
