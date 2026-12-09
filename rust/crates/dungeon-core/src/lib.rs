@@ -14,6 +14,7 @@ pub mod grid;
 pub mod hit_resolution;
 pub mod math;
 pub mod rng;
+pub mod room_layout;
 pub mod scheduler;
 pub mod shadow_casting;
 pub mod visibility;
