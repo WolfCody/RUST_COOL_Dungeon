@@ -7,7 +7,11 @@ pub struct PlayerState {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MoveResult {
-    Moved { from: GridPos, to: GridPos, reached_exit: bool },
+    Moved {
+        from: GridPos,
+        to: GridPos,
+        reached_exit: bool,
+    },
     Blocked,
     OutsideMap,
 }
@@ -24,12 +28,24 @@ impl GameState {
         if !map.can_enter(player_start) {
             return None;
         }
-        Some(Self { map, player: PlayerState { position: player_start }, turn: 0 })
+        Some(Self {
+            map,
+            player: PlayerState {
+                position: player_start,
+            },
+            turn: 0,
+        })
     }
 
-    pub const fn player(&self) -> PlayerState { self.player }
-    pub const fn turn(&self) -> u64 { self.turn }
-    pub fn map(&self) -> &TileMap { &self.map }
+    pub const fn player(&self) -> PlayerState {
+        self.player
+    }
+    pub const fn turn(&self) -> u64 {
+        self.turn
+    }
+    pub fn map(&self) -> &TileMap {
+        &self.map
+    }
 
     /// Apply one orthogonal or diagonal step. Failed moves do not consume a turn.
     pub fn move_player(&mut self, dx: i32, dy: i32) -> MoveResult {
@@ -49,7 +65,11 @@ impl GameState {
         let from = self.player.position;
         self.player.position = next;
         self.turn = self.turn.saturating_add(1);
-        MoveResult::Moved { from, to: next, reached_exit: tile == Tile::Exit }
+        MoveResult::Moved {
+            from,
+            to: next,
+            reached_exit: tile == Tile::Exit,
+        }
     }
 }
 
@@ -64,7 +84,11 @@ mod tests {
         let mut game = GameState::new(map, GridPos::new(0, 0)).unwrap();
         assert_eq!(
             game.move_player(1, 0),
-            MoveResult::Moved { from: GridPos::new(0, 0), to: GridPos::new(1, 0), reached_exit: false }
+            MoveResult::Moved {
+                from: GridPos::new(0, 0),
+                to: GridPos::new(1, 0),
+                reached_exit: false,
+            }
         );
         assert_eq!(game.turn(), 1);
     }
@@ -73,9 +97,14 @@ mod tests {
     fn blocked_move_does_not_consume_turn() {
         let map = TileMap::new(2, 1, Tile::Floor).unwrap();
         let mut game = GameState::new(map, GridPos::new(0, 0)).unwrap();
-        assert_eq!(game.move_player(1, 0), MoveResult::Moved {
-            from: GridPos::new(0, 0), to: GridPos::new(1, 0), reached_exit: false
-        });
+        assert_eq!(
+            game.move_player(1, 0),
+            MoveResult::Moved {
+                from: GridPos::new(0, 0),
+                to: GridPos::new(1, 0),
+                reached_exit: false,
+            }
+        );
         assert_eq!(game.move_player(1, 0), MoveResult::OutsideMap);
         assert_eq!(game.turn(), 1);
     }
