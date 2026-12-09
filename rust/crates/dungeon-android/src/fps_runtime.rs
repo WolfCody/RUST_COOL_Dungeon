@@ -192,7 +192,7 @@ impl AndroidFpsSession {
                         distance + ENEMY_RADIUS,
                     )
                     .map_err(|error| error.to_string())?;
-                wall.is_none_or(|hit| hit.distance + ENEMY_RADIUS >= distance)
+                wall.map_or(true, |hit| hit.distance + ENEMY_RADIUS >= distance)
             };
 
             senses.push(FpsEnemySense {
