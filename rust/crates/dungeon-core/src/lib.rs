@@ -10,6 +10,7 @@ pub mod bool_array;
 pub mod buffs;
 pub mod character_damage;
 pub mod combat_math;
+pub mod dungeon_seed;
 pub mod firearms;
 pub mod geometry;
 pub mod grid;
