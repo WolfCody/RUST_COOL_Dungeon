@@ -132,7 +132,6 @@ pub struct EnemyBrain {
     config: EnemyConfig,
     mode: EnemyMode,
     last_known_target: Option<Vec2>,
-    last_known_target_id: Option<u64>,
     memory_remaining: f32,
     timer_remaining: f32,
     windup_target_id: Option<u64>,
@@ -156,7 +155,6 @@ impl EnemyBrain {
             config,
             mode: EnemyMode::Idle,
             last_known_target: None,
-            last_known_target_id: None,
             memory_remaining: 0.0,
             timer_remaining: 0.0,
             windup_target_id: None,
@@ -188,7 +186,6 @@ impl EnemyBrain {
         self.mode = EnemyMode::Dead;
         self.velocity = Vec2::default();
         self.last_known_target = None;
-        self.last_known_target_id = None;
         self.memory_remaining = 0.0;
         self.timer_remaining = 0.0;
         self.windup_target_id = None;
@@ -210,8 +207,7 @@ impl EnemyBrain {
         if !perception.player_alive {
             self.mode = EnemyMode::Idle;
             self.last_known_target = None;
-            self.last_known_target_id = None;
-            self.memory_remaining = 0.0;
+                self.memory_remaining = 0.0;
             self.timer_remaining = 0.0;
             self.windup_target_id = None;
             self.velocity = move_towards(self.velocity, Vec2::default(), self.config.acceleration * delta_seconds);
@@ -227,8 +223,9 @@ impl EnemyBrain {
             None
         } else {
             perception.noise.filter(|noise| {
-                distance(self.position, noise.position)
-                    <= self.config.hearing_range * noise.intensity
+                noise.intensity > 0.0
+                    && distance(self.position, noise.position)
+                        <= self.config.hearing_range * noise.intensity
             })
         };
 
@@ -240,8 +237,7 @@ impl EnemyBrain {
             self.memory_remaining = (self.memory_remaining - delta_seconds).max(0.0);
             if self.memory_remaining <= 0.0 {
                 self.last_known_target = None;
-                self.last_known_target_id = None;
-            }
+                    }
         }
 
         let mut attack_windup_started = false;
@@ -321,7 +317,6 @@ impl EnemyBrain {
 
     fn remember(&mut self, position: Vec2, target_id: u64) {
         self.last_known_target = Some(position);
-        self.last_known_target_id = Some(target_id);
         self.memory_remaining = self.config.memory_seconds;
     }
 
@@ -491,13 +486,6 @@ mod tests {
         }
     }
 
-    fn open_collision() -> (Vec<bool>, GridCollision<'static>) {
-        let map = vec![false; 12 * 12];
-        // This helper's returned view cannot borrow the moved local vector.
-        // Tests construct the collision map in their own scope instead.
-        (map, GridCollision::new(12, 12, &[]).unwrap_or_else(|_| unreachable!()))
-    }
-
     #[test]
     fn visible_player_outside_attack_range_starts_continuous_pursuit() {
         let map = vec![false; 12 * 12];
@@ -627,6 +615,17 @@ mod tests {
         });
         let mut idle = enemy();
         let ignored = idle.advance(0.1, far_noise, collision).unwrap();
+        assert_eq!(ignored.mode, EnemyMode::Idle);
+        assert_eq!(ignored.target_position, None);
+
+        let mut silent = perception(10.0, 10.0, false);
+        silent.noise = Some(NoiseStimulus {
+            source_id: 99,
+            position: Vec2::new(2.0, 2.0),
+            intensity: 0.0,
+        });
+        let mut idle = enemy();
+        let ignored = idle.advance(0.1, silent, collision).unwrap();
         assert_eq!(ignored.mode, EnemyMode::Idle);
         assert_eq!(ignored.target_position, None);
     }
