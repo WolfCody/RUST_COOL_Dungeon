@@ -26,7 +26,8 @@ use dungeon_core::{
     stench_gas::{stench_gas_cell_effect, StenchGasCellInput},
 };
 use dungeon_pathfinding::{
-    build_distance_map_into, build_distance_map_to_any_into, get_step_back, DistanceMapRequest,
+    build_distance_map_into, build_distance_map_to_any_into, get_step_back, get_step_into,
+    DistanceMapRequest,
 };
 use jni::objects::{JBooleanArray, JClass, JIntArray, JString, ReleaseMode};
 use jni::sys::{jboolean, jfloat, jint, jlong, jstring};
@@ -1344,3 +1345,122 @@ mod corrosion_jni_tests {
     }
 }
 
+
+/// Build the legacy distance map and select the first lower-distance neighbour in Rust.
+#[allow(unsafe_code, clippy::too_many_arguments)]
+#[no_mangle]
+pub extern "system" fn Java_com_watabou_utils_PathFinder_nativeGetStep(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    width: jint,
+    height: jint,
+    from: jint,
+    to: jint,
+    passable: JBooleanArray<'_>,
+    distances: JIntArray<'_>,
+    queue: JIntArray<'_>,
+) -> jint {
+    if width <= 0 || height <= 0 {
+        throw_illegal_argument(&mut env, "PathFinder dimensions must be positive");
+        return -1;
+    }
+    let width_usize = width as usize;
+    let height_usize = height as usize;
+    let Some(area) = width_usize.checked_mul(height_usize) else {
+        throw_illegal_argument(&mut env, "PathFinder grid dimensions overflow");
+        return -1;
+    };
+    if area > i32::MAX as usize || from < 0 || to < 0
+        || from as usize >= area || to as usize >= area
+    {
+        throw_illegal_argument(&mut env, "PathFinder start or destination is outside the grid");
+        return -1;
+    }
+
+    let passable_len = match env.get_array_length(&passable) {
+        Ok(length) => length as usize,
+        Err(_) => return -1,
+    };
+    let distances_len = match env.get_array_length(&distances) {
+        Ok(length) => length as usize,
+        Err(_) => return -1,
+    };
+    let queue_len = match env.get_array_length(&queue) {
+        Ok(length) => length as usize,
+        Err(_) => return -1,
+    };
+    if passable_len != area || distances_len != area || queue_len != area {
+        throw_illegal_argument(&mut env, "PathFinder arrays must each match width * height");
+        return -1;
+    }
+    match env.is_same_object(&distances, &queue) {
+        Ok(true) => {
+            throw_illegal_argument(
+                &mut env,
+                "PathFinder distance and queue arrays must be distinct",
+            );
+            return -1;
+        }
+        Err(_) => return -1,
+        Ok(false) => {}
+    }
+
+    let passable_elements =
+        match unsafe { env.get_array_elements(&passable, ReleaseMode::NoCopyBack) } {
+            Ok(elements) => elements,
+            Err(_) => return -1,
+        };
+    let mut distance_elements =
+        match unsafe { env.get_array_elements(&distances, ReleaseMode::CopyBack) } {
+            Ok(elements) => elements,
+            Err(_) => return -1,
+        };
+    let mut queue_elements = match unsafe { env.get_array_elements(&queue, ReleaseMode::CopyBack) }
+    {
+        Ok(elements) => elements,
+        Err(_) => {
+            distance_elements.discard();
+            return -1;
+        }
+    };
+
+    // SAFETY: each guard owns a valid primitive-array pointer for its length.
+    // The distance and queue Java arrays were checked to be distinct; passability is read-only.
+    let result = unsafe {
+        let passable_slice =
+            std::slice::from_raw_parts(passable_elements.as_ptr(), passable_elements.len());
+        let distance_slice = std::slice::from_raw_parts_mut(
+            distance_elements.as_mut_ptr(),
+            distance_elements.len(),
+        );
+        let queue_slice =
+            std::slice::from_raw_parts_mut(queue_elements.as_mut_ptr(), queue_elements.len());
+
+        get_step_into(
+            width_usize,
+            height_usize,
+            passable_slice,
+            PointI::new(from % width, from / width),
+            PointI::new(to % width, to / width),
+            distance_slice,
+            queue_slice,
+        )
+    };
+
+    drop(passable_elements);
+    if result.is_err() {
+        distance_elements.discard();
+        queue_elements.discard();
+    }
+    drop(distance_elements);
+    drop(queue_elements);
+
+    match result {
+        Ok(Some(point)) => point.y * width + point.x,
+        Ok(None) => -1,
+        Err(error) => {
+            throw_illegal_argument(&mut env, error.to_string());
+            -1
+        }
+    }
+}

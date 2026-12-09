@@ -42,6 +42,10 @@ public class PathFinder {
     private static native int nativeGetStepBack(
             int width, int height, int current, int from, int lookahead,
             boolean[] passable, boolean canApproachFromPos);
+
+    private static native int nativeGetStep(
+            int width, int height, int from, int to, boolean[] passable,
+            int[] distance, int[] queue);
 	
 	public static int[] distance;
 	
@@ -129,28 +133,10 @@ public class PathFinder {
 	}
 	
 	public static int getStep( int from, int to, boolean[] passable ) {
-		
-		if (!buildDistanceMap( from, to, passable )) {
-			return -1;
-		}
-		
-		// From the starting position we are making one step downwards
-		int minD = distance[from];
-		int best = from;
-		
-		int step, stepD;
-		
-		for (int i=0; i < dir.length; i++) {
-
-			if ((stepD = distance[step = from + dir[i]]) < minD) {
-				minD = stepD;
-				best = step;
-			}
-		}
-
-		return best;
-	}
-	
+        return nativeGetStep(
+                width, size / width, from, to, passable, distance, queue);
+    }
+    
 	public static int getStepBack( int cur, int from, int lookahead, boolean[] passable, boolean canApproachFromPos ) {
         return nativeGetStepBack(
                 width, size / width, cur, from, lookahead, passable, canApproachFromPos);
