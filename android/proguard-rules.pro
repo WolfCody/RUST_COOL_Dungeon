@@ -34,3 +34,8 @@
 -keep class com.shatteredpixel.shatteredpixeldungeon.utils.DungeonSeed {
     native <methods>;
 }
+
+# keep the Rust gameplay JNI entry points and their symbol names
+-keep class com.shatteredpixel.shatteredpixeldungeon.utils.RustGameplay {
+    native <methods>;
+}
