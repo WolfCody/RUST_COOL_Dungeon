@@ -5,6 +5,7 @@
 
 pub mod ballistics;
 pub mod blobs;
+pub mod blob_effects;
 pub mod bool_array;
 pub mod buffs;
 pub mod character_damage;
