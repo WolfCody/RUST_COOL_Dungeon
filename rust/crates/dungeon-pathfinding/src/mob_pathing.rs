@@ -177,18 +177,30 @@ fn inside_playable_map(width: usize, height: usize, cell: usize) -> bool {
     x > 0 && y > 0 && x < width - 1 && y < height - 1
 }
 
+/// Resolved logical cell maps and mob capabilities used by Mob.cellIsPathable.
+#[derive(Clone, Copy, Debug)]
+pub struct MobCellPathability<'a> {
+    pub passable: &'a [bool],
+    pub avoid: &'a [bool],
+    pub open_space: &'a [bool],
+    pub occupied: &'a [bool],
+    pub flying: bool,
+    pub amok: bool,
+    pub large: bool,
+}
+
 /// Mob.cellIsPathable, with the actor/buff facts and cell maps resolved by the
 /// adapter. Flying or Amok mobs may enter avoid cells, but not arbitrary solids.
-pub fn mob_cell_is_pathable(
-    cell: usize,
-    passable: &[bool],
-    avoid: &[bool],
-    open_space: &[bool],
-    occupied: &[bool],
-    flying: bool,
-    amok: bool,
-    large: bool,
-) -> bool {
+pub fn mob_cell_is_pathable(cell: usize, context: &MobCellPathability<'_>) -> bool {
+    let MobCellPathability {
+        passable,
+        avoid,
+        open_space,
+        occupied,
+        flying,
+        amok,
+        large,
+    } = *context;
     let area = passable.len();
     if cell >= area || avoid.len() != area || open_space.len() != area || occupied.len() != area {
         return false;
@@ -262,13 +274,15 @@ fn path_cells(
 fn pathable(context: &MobPathContext<'_>, cell: usize) -> bool {
     mob_cell_is_pathable(
         cell,
-        context.passable,
-        context.avoid,
-        context.open_space,
-        context.occupied,
-        context.flying,
-        context.amok,
-        context.large,
+        &MobCellPathability {
+            passable: context.passable,
+            avoid: context.avoid,
+            open_space: context.open_space,
+            occupied: context.occupied,
+            flying: context.flying,
+            amok: context.amok,
+            large: context.large,
+        },
     )
 }
 
@@ -358,15 +372,18 @@ pub fn get_closer(context: &MobPathContext<'_>) -> Result<MobPathPlan, MobPathEr
     let mut path: Option<VecDeque<usize>> = context
         .current_path
         .map(|cells| cells.iter().copied().collect());
-    let mut new_path = path.as_ref().is_none_or(|cached| {
-        cached.is_empty()
-            || !adjacent(
-                context.width,
-                context.position,
-                *cached.front().expect("non-empty"),
-            )
-            || (cached.len() as f32) > long_factor * (distance as f32)
-    });
+    let mut new_path = match path.as_ref() {
+        None => true,
+        Some(cached) => {
+            cached.is_empty()
+                || !adjacent(
+                    context.width,
+                    context.position,
+                    *cached.front().expect("non-empty"),
+                )
+                || (cached.len() as f32) > long_factor * (distance as f32)
+        }
+    };
     let mut reason = MobPathReason::ReusedCachedPath;
 
     // Adjust a cached path's tail when the new target is adjacent to it. This
@@ -458,11 +475,13 @@ pub fn get_closer(context: &MobPathContext<'_>) -> Result<MobPathPlan, MobPathEr
                 context.target,
             )?;
 
-            let prefer_ignore_characters = ignore_characters_path.as_ref().is_some_and(|ignore| {
-                full_path
-                    .as_ref()
-                    .is_none_or(|full| full.len() > ignore.len().saturating_mul(2))
-            });
+            let prefer_ignore_characters = match ignore_characters_path.as_ref() {
+                None => false,
+                Some(ignore) => match full_path.as_ref() {
+                    None => true,
+                    Some(full) => full.len() > ignore.len().saturating_mul(2),
+                },
+            };
 
             if prefer_ignore_characters {
                 path = ignore_characters_path;
@@ -514,6 +533,7 @@ pub fn get_closer(context: &MobPathContext<'_>) -> Result<MobPathPlan, MobPathEr
 mod tests {
     use super::*;
 
+    #[allow(clippy::too_many_arguments)]
     fn context<'a>(
         position: usize,
         target: usize,
@@ -565,66 +585,78 @@ mod tests {
         avoid[0] = true;
         assert!(mob_cell_is_pathable(
             0,
-            &passable,
-            &avoid,
-            &open_space,
-            &occupied,
-            true,
-            false,
-            false
+            &MobCellPathability {
+                passable: &passable,
+                avoid: &avoid,
+                open_space: &open_space,
+                occupied: &occupied,
+                flying: true,
+                amok: false,
+                large: false,
+            },
         ));
         assert!(mob_cell_is_pathable(
             0,
-            &passable,
-            &avoid,
-            &open_space,
-            &occupied,
-            false,
-            true,
-            false
+            &MobCellPathability {
+                passable: &passable,
+                avoid: &avoid,
+                open_space: &open_space,
+                occupied: &occupied,
+                flying: false,
+                amok: true,
+                large: false,
+            },
         ));
         assert!(!mob_cell_is_pathable(
             0,
-            &passable,
-            &avoid,
-            &open_space,
-            &occupied,
-            false,
-            false,
-            false
+            &MobCellPathability {
+                passable: &passable,
+                avoid: &avoid,
+                open_space: &open_space,
+                occupied: &occupied,
+                flying: false,
+                amok: false,
+                large: false,
+            },
         ));
         assert!(!mob_cell_is_pathable(
             2,
-            &passable,
-            &avoid,
-            &open_space,
-            &occupied,
-            true,
-            false,
-            true
+            &MobCellPathability {
+                passable: &passable,
+                avoid: &avoid,
+                open_space: &open_space,
+                occupied: &occupied,
+                flying: true,
+                amok: false,
+                large: true,
+            },
         ));
 
         passable[1] = true;
         occupied[1] = true;
         assert!(!mob_cell_is_pathable(
             1,
-            &passable,
-            &avoid,
-            &open_space,
-            &occupied,
-            false,
-            false,
-            false
+            &MobCellPathability {
+                passable: &passable,
+                avoid: &avoid,
+                open_space: &open_space,
+                occupied: &occupied,
+                flying: false,
+                amok: false,
+                large: false,
+            },
         ));
         assert!(!mob_cell_is_pathable(
             4,
-            &passable,
-            &avoid,
-            &open_space,
-            &occupied,
-            true,
-            false,
-            false
+            &MobCellPathability {
+                passable: &passable,
+                avoid: &avoid,
+                open_space: &open_space,
+                occupied: &occupied,
+                flying: true,
+                amok: false,
+                large: false,
+            },
         ));
     }
 
