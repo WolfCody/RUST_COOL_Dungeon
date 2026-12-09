@@ -1,8 +1,8 @@
 //! Rust-owned game-mode selection state exposed to Android menu adapters.
-use std::sync::atomic::{AtomicU8, Ordering};
-use jni::objects::{JClass};
+use jni::objects::JClass;
 use jni::sys::{jboolean, jint};
 use jni::JNIEnv;
+use std::sync::atomic::{AtomicU8, Ordering};
 
 pub const MODE_DUNGEON: u8 = 0;
 pub const MODE_FPS: u8 = 1;
