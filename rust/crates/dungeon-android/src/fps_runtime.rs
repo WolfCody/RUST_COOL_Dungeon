@@ -662,6 +662,8 @@ mod tests {
 
         assert!(session.runtime.player_controller().position().y > 2.5);
         assert!(session.last_step_count >= 1.0);
+        let expected_bob = (2.0_f32 / SIMULATION_HZ as f32) * 8.2;
+        assert!((session.viewmodel_bob_phase - expected_bob).abs() < 0.0001);
     }
 
     #[test]
