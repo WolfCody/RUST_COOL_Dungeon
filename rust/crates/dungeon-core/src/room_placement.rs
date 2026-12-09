@@ -597,7 +597,7 @@ mod tests {
     fn coincident_points_keep_the_legacy_nan_result() {
         assert!(angle_between_points([1.0, 1.0], [1.0, 1.0]).is_nan());
     }
- 
+
     fn add_room(graph: &mut RoomGraph, id: RoomId, bounds: RoomBounds, entrance: bool, exit: bool) {
         let mut room = crate::room_layout::Room::new(id, bounds);
         room.is_entrance = entrance;
@@ -674,10 +674,7 @@ mod tests {
         .unwrap();
 
         assert_eq!(result, -1.0);
-        assert_eq!(
-            graph.room(2).unwrap().bounds,
-            RoomBounds::new(4, 0, 8, 4)
-        );
+        assert_eq!(graph.room(2).unwrap().bounds, RoomBounds::new(4, 0, 8, 4));
         assert!(graph.room(1).unwrap().has_neighbour(2));
         assert!(graph.room(2).unwrap().has_neighbour(1));
         assert!(!graph.room(1).unwrap().is_connected_to(2));
