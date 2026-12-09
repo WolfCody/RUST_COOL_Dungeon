@@ -10,6 +10,13 @@ Do not use an isometric or oblique overhead camera for the main gameplay view. E
 
 ## Verified implementation status
 
+- `dungeon-fps` owns the 120 Hz fixed-step test runtime: player movement/collision/look, AK-profile weapon timing and recoil, wall-occluded hitscan, test-enemy AI/perception and health/damage.
+- `dungeon-render` contains first-person camera math, CPU-side grid DDA raycasting and the low-poly AK viewmodel pipeline.
+- The original AK-pattern OBJ/MTL asset is loaded and triangulated in Rust. Rust applies per-face material shading, perspective depth, viewmodel placement, camera sway and recoil; Android only rasterizes the returned triangles.
+- The Android title screen has an opt-in FPS test-mode entry. The original Shattered Pixel Dungeon launcher and turn-based mode remain intact.
+- The current FPS scene deliberately uses a Rust-generated test arena and one synthetic enemy. It does not yet import live `Dungeon.level`, player inventory, production `Mob` actors, campaign saves or level transitions.
+- The renderer remains a pseudo-3D vertical slice: walls use Rust DDA column queries, while the weapon is a true low-poly mesh projected into a separate foreground pass. Full world depth buffering, floor/ceiling geometry, textured materials, advanced lighting/post-processing and device-level profiling remain future work.
+
 - `dungeon-fps` runs through a Rust-owned JNI session: bounded 120 Hz movement/collision, weapon/reload/recoil timing, wall-occluded hitscan, one enemy's AI/perception and authoritative HP/damage. Rust generates the demo arena and owns player/enemy spawn defaults.
 - `dungeon-fps::hitscan` selects the nearest target and rejects targets at or behind a supplied wall-occlusion distance; it does not yet apply damage or connect to production weapon shot events.
 - `dungeon-render` contains oblique projection math and CPU-side grid DDA raycasting for first-person wall queries.

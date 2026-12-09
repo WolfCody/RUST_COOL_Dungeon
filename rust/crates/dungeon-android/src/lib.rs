@@ -20,13 +20,15 @@ use dungeon_core::{
     blobs::{evolve_blob_buffers, BlobTick},
     burning::{BurningState, BurningTickInput},
     dungeon_seed,
-    geometry::RectI,
     geometry::PointI,
+    geometry::RectI,
     grid::Grid,
     poison,
     stench_gas::{stench_gas_cell_effect, StenchGasCellInput},
 };
-use dungeon_pathfinding::{build_distance_map_into, build_distance_map_to_any_into, DistanceMapRequest};
+use dungeon_pathfinding::{
+    build_distance_map_into, build_distance_map_to_any_into, DistanceMapRequest,
+};
 use jni::objects::{JBooleanArray, JClass, JIntArray, JString, ReleaseMode};
 use jni::sys::{jboolean, jfloat, jint, jlong, jstring};
 use jni::JNIEnv;
@@ -727,7 +729,10 @@ pub extern "system" fn Java_com_watabou_utils_PathFinder_nativeBuildDistanceMap(
     }
     match env.is_same_object(&distances, &queue) {
         Ok(true) => {
-            throw_illegal_argument(&mut env, "PathFinder distance and queue arrays must be distinct");
+            throw_illegal_argument(
+                &mut env,
+                "PathFinder distance and queue arrays must be distinct",
+            );
             return 0;
         }
         Err(_) => return 0,
@@ -744,14 +749,14 @@ pub extern "system" fn Java_com_watabou_utils_PathFinder_nativeBuildDistanceMap(
             Ok(elements) => elements,
             Err(_) => return 0,
         };
-    let mut queue_elements =
-        match unsafe { env.get_array_elements(&queue, ReleaseMode::CopyBack) } {
-            Ok(elements) => elements,
-            Err(_) => {
-                distance_elements.discard();
-                return 0;
-            }
-        };
+    let mut queue_elements = match unsafe { env.get_array_elements(&queue, ReleaseMode::CopyBack) }
+    {
+        Ok(elements) => elements,
+        Err(_) => {
+            distance_elements.discard();
+            return 0;
+        }
+    };
 
     // SAFETY: each guard owns a valid primitive-array pointer for its length.
     // The distance and queue Java arrays were checked to be distinct, and
@@ -759,16 +764,11 @@ pub extern "system" fn Java_com_watabou_utils_PathFinder_nativeBuildDistanceMap(
     let result = unsafe {
         let passable_slice =
             std::slice::from_raw_parts(passable_elements.as_ptr(), passable_elements.len());
-        let distance_slice = std::slice::from_raw_parts_mut(
-            distance_elements.as_mut_ptr(),
-            distance_elements.len(),
-        );
+        let distance_slice =
+            std::slice::from_raw_parts_mut(distance_elements.as_mut_ptr(), distance_elements.len());
         let queue_slice =
             std::slice::from_raw_parts_mut(queue_elements.as_mut_ptr(), queue_elements.len());
-        let destination = PointI::new(
-            destination % width,
-            destination / width,
-        );
+        let destination = PointI::new(destination % width, destination / width);
         let stop = if stop_at < 0 {
             None
         } else {
@@ -852,23 +852,28 @@ pub extern "system" fn Java_com_watabou_utils_PathFinder_nativeBuildDistanceMapT
         Err(_) => return 0,
     };
     if goals_len != area || passable_len != area || distances_len != area || queue_len != area {
-        throw_illegal_argument(&mut env, "PathFinder goal, passability, and work arrays must match width * height");
+        throw_illegal_argument(
+            &mut env,
+            "PathFinder goal, passability, and work arrays must match width * height",
+        );
         return 0;
     }
     match env.is_same_object(&distances, &queue) {
         Ok(true) => {
-            throw_illegal_argument(&mut env, "PathFinder distance and queue arrays must be distinct");
+            throw_illegal_argument(
+                &mut env,
+                "PathFinder distance and queue arrays must be distinct",
+            );
             return 0;
         }
         Err(_) => return 0,
         Ok(false) => {}
     }
 
-    let goals_elements =
-        match unsafe { env.get_array_elements(&goals, ReleaseMode::NoCopyBack) } {
-            Ok(elements) => elements,
-            Err(_) => return 0,
-        };
+    let goals_elements = match unsafe { env.get_array_elements(&goals, ReleaseMode::NoCopyBack) } {
+        Ok(elements) => elements,
+        Err(_) => return 0,
+    };
     let passable_elements =
         match unsafe { env.get_array_elements(&passable, ReleaseMode::NoCopyBack) } {
             Ok(elements) => elements,
@@ -879,14 +884,14 @@ pub extern "system" fn Java_com_watabou_utils_PathFinder_nativeBuildDistanceMapT
             Ok(elements) => elements,
             Err(_) => return 0,
         };
-    let mut queue_elements =
-        match unsafe { env.get_array_elements(&queue, ReleaseMode::CopyBack) } {
-            Ok(elements) => elements,
-            Err(_) => {
-                distance_elements.discard();
-                return 0;
-            }
-        };
+    let mut queue_elements = match unsafe { env.get_array_elements(&queue, ReleaseMode::CopyBack) }
+    {
+        Ok(elements) => elements,
+        Err(_) => {
+            distance_elements.discard();
+            return 0;
+        }
+    };
 
     // SAFETY: the three read/write JNI guards expose distinct Java objects;
     // immutable goal/passability slices may safely be read during the BFS.
@@ -894,10 +899,8 @@ pub extern "system" fn Java_com_watabou_utils_PathFinder_nativeBuildDistanceMapT
         let goals_slice = std::slice::from_raw_parts(goals_elements.as_ptr(), goals_elements.len());
         let passable_slice =
             std::slice::from_raw_parts(passable_elements.as_ptr(), passable_elements.len());
-        let distance_slice = std::slice::from_raw_parts_mut(
-            distance_elements.as_mut_ptr(),
-            distance_elements.len(),
-        );
+        let distance_slice =
+            std::slice::from_raw_parts_mut(distance_elements.as_mut_ptr(), distance_elements.len());
         let queue_slice =
             std::slice::from_raw_parts_mut(queue_elements.as_mut_ptr(), queue_elements.len());
 

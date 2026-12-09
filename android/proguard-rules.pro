@@ -67,3 +67,8 @@
 -keep class com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Burning {
     native <methods>;
 }
+
+# JNI entry points for Rust-owned FPS simulation and AK viewmodel.
+-keep class com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge {
+    native <methods>;
+}
