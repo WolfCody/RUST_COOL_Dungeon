@@ -118,7 +118,6 @@ def main() -> None:
     print("Production source-line inventory (non-empty, non-comment-only lines)")
     for language in sorted(counts):
         print(f"  {language:14} {counts[language]:>10,}")
-    print(f"  {'Rust':14} {rust_sloc:>10,}")
     print(f"  {'Non-Rust':14} {non_rust_sloc:>10,}")
     print(f"  {'Total':14} {total_sloc:>10,}")
     print(f"Rust share: {rust_share:.2f}% (target: 75.00%)")
