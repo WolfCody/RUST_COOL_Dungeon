@@ -592,14 +592,9 @@ mod tests {
 
     #[test]
     fn constructor_rejects_mismatched_or_duplicate_entity_ids() {
-        let player = PlayerController::new(
-            Vec2::new(10.0, 10.0),
-            0.0,
-            ControllerConfig::default(),
-        )
-        .unwrap();
-        let player_health =
-            FpsTargetState::new(1, CharacterVitals::new(100, 100));
+        let player =
+            PlayerController::new(Vec2::new(10.0, 10.0), 0.0, ControllerConfig::default()).unwrap();
+        let player_health = FpsTargetState::new(1, CharacterVitals::new(100, 100));
         let weapon = WeaponState::new(AK47_GAMEPLAY_PROFILE, 3, 30).unwrap();
         let brain = EnemyBrain::new(7, Vec2::new(10.0, 13.0), EnemyConfig::default()).unwrap();
         let wrong_health = FpsTargetState::new(8, CharacterVitals::new(40, 40));
