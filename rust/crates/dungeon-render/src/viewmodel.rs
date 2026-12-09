@@ -104,8 +104,14 @@ fn parse_mtl(source: &str) -> Result<std::collections::HashMap<String, [f32; 3]>
                         .next()
                         .and_then(|v| v.parse::<f32>().ok())
                         .ok_or(ViewmodelError::InvalidMaterial)?,
-                    fields.next().and_then(|v| v.parse::<f32>().ok()).ok_or(ViewmodelError::InvalidMaterial)?,
-                    fields.next().and_then(|v| v.parse::<f32>().ok()).ok_or(ViewmodelError::InvalidMaterial)?,
+                    fields
+                        .next()
+                        .and_then(|v| v.parse::<f32>().ok())
+                        .ok_or(ViewmodelError::InvalidMaterial)?,
+                    fields
+                        .next()
+                        .and_then(|v| v.parse::<f32>().ok())
+                        .ok_or(ViewmodelError::InvalidMaterial)?,
                 ];
                 if color
                     .iter()
@@ -138,8 +144,14 @@ fn parse_obj(obj: &str, mtl: &str) -> Result<ViewmodelMesh, ViewmodelError> {
                         .next()
                         .and_then(|v| v.parse::<f32>().ok())
                         .ok_or(ViewmodelError::InvalidObjVertex)?,
-                    fields.next().and_then(|v| v.parse::<f32>().ok()).ok_or(ViewmodelError::InvalidObjVertex)?,
-                    fields.next().and_then(|v| v.parse::<f32>().ok()).ok_or(ViewmodelError::InvalidObjVertex)?,
+                    fields
+                        .next()
+                        .and_then(|v| v.parse::<f32>().ok())
+                        .ok_or(ViewmodelError::InvalidObjVertex)?,
+                    fields
+                        .next()
+                        .and_then(|v| v.parse::<f32>().ok())
+                        .ok_or(ViewmodelError::InvalidObjVertex)?,
                 ];
                 if point.iter().any(|value| !value.is_finite()) {
                     return Err(ViewmodelError::InvalidObjVertex);
