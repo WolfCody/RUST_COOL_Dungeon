@@ -159,22 +159,10 @@ impl Ballistica {
         // due to its tie handling, which was an accidental degenerate case.
         if from == to {
             path.push(from);
-            let hit_target = collision_properties & STOP_TARGET != 0;
-            let hit_solid = collision_properties & STOP_SOLID != 0
-                && map.solid[from]
-                && !(collision_properties & IGNORE_SOFT_SOLID != 0
-                    && (map.passable[from] || map.avoid[from]));
-            let hit_character =
-                collision_properties & STOP_CHARS != 0 && map.characters[from];
-            let collision_pos = if hit_target || hit_solid || hit_character {
-                from
-            } else {
-                from
-            };
             return Ok(Self {
                 path,
                 source_pos: from,
-                collision_pos,
+                collision_pos: from,
                 collision_properties,
                 dist: 0,
             });
@@ -288,14 +276,12 @@ fn validate_map(
 mod tests {
     use super::*;
 
-    fn open_map(area: usize) -> BallisticaMap<'static> {
-        // The arrays below are only used by helpers with small fixed grids.
-        let _ = area;
+    fn open_map<const N: usize>() -> BallisticaMap<'static> {
         BallisticaMap {
-            passable: &[true; 64],
-            avoid: &[false; 64],
-            solid: &[false; 64],
-            characters: &[false; 64],
+            passable: &[true; N],
+            avoid: &[false; N],
+            solid: &[false; N],
+            characters: &[false; N],
         }
     }
 
@@ -307,7 +293,7 @@ mod tests {
             0,
             13, // (3, 2)
             STOP_TARGET,
-            open_map(25),
+            open_map::<25>(),
         )
         .unwrap();
 
