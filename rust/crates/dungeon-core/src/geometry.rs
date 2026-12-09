@@ -309,6 +309,35 @@ impl RectI {
             self.bottom.wrapping_mul(factor),
         )
     }
+
+    /// Enumerate grid points in the same x-major order as the legacy Java helper.
+    ///
+    /// Unlike contains(), this deliberately treats right and bottom as inclusive.
+    pub fn points_inclusive(self) -> Vec<PointI> {
+        let mut points = Vec::new();
+        if self.left > self.right || self.top > self.bottom {
+            return points;
+        }
+
+        let mut x = self.left;
+        loop {
+            let mut y = self.top;
+            loop {
+                points.push(PointI::new(x, y));
+                if y == self.bottom {
+                    break;
+                }
+                y += 1;
+            }
+
+            if x == self.right {
+                break;
+            }
+            x += 1;
+        }
+
+        points
+    }
 }
 
 #[cfg(test)]
@@ -351,6 +380,30 @@ mod tests {
         assert!(!rect.contains(PointI::new(4, 6)));
         rect.include_point(PointI::new(5, 7));
         assert_eq!(rect, RectI::new(1, 2, 6, 8));
+    }
+
+    #[test]
+    fn inclusive_rectangle_points_match_legacy_order_and_bounds() {
+        let rect = RectI::new(2, 3, 3, 4);
+        assert_eq!(
+            rect.points_inclusive(),
+            vec![
+                PointI::new(2, 3),
+                PointI::new(2, 4),
+                PointI::new(3, 3),
+                PointI::new(3, 4),
+            ]
+        );
+    }
+
+    #[test]
+    fn inclusive_rectangle_points_handle_empty_and_inverted_ranges() {
+        assert_eq!(
+            RectI::new(5, 7, 5, 7).points_inclusive(),
+            vec![PointI::new(5, 7)]
+        );
+        assert!(RectI::new(4, 0, 3, 2).points_inclusive().is_empty());
+        assert!(RectI::new(0, 4, 2, 3).points_inclusive().is_empty());
     }
 
     #[test]
