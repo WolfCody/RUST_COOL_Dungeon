@@ -576,7 +576,7 @@ mod tests {
         let mut rooms = vec![1, 2];
         let mut branchable = vec![1];
         let mut random = ScriptedRandom::new();
-        random.chance_indices.extend(std::iter::repeat_n(1, 101));
+        random.chance_indices.extend((0..101).map(|_| 1));
         random.connection_room = Some(connection_template(3, true));
 
         let result = create_regular_branches(
