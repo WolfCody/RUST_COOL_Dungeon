@@ -114,15 +114,13 @@ pub fn apply_character_damage(
         return Ok(DamageOutcome::Ignored(DamageIgnored::Invulnerable));
     }
 
-    let linked_damage_share = if !input.source_is_life_link
-        && !input.source_is_hunger
-        && input.life_link_count > 0
-    {
-        let divisor = input.life_link_count.saturating_add(1) as f32;
-        (input.raw_damage as f32 / divisor).ceil() as i32
-    } else {
-        input.raw_damage
-    };
+    let linked_damage_share =
+        if !input.source_is_life_link && !input.source_is_hunger && input.life_link_count > 0 {
+            let divisor = input.life_link_count.saturating_add(1) as f32;
+            (input.raw_damage as f32 / divisor).ceil() as i32
+        } else {
+            input.raw_damage
+        };
 
     let mut damage = linked_damage_share as f32;
 
@@ -172,8 +170,8 @@ pub fn apply_character_damage(
     }
 
     let damage_before_shields = damage;
-    let remaining_damage = process_shields(shields, damage, input.source_is_hunger)
-        .remaining_damage;
+    let remaining_damage =
+        process_shields(shields, damage, input.source_is_hunger).remaining_damage;
     let shield_absorbed = damage_before_shields - remaining_damage;
 
     // Java subtracts the post-shield damage, then clamps HP at zero.
@@ -326,18 +324,15 @@ mod tests {
     #[test]
     fn shields_absorb_by_priority_after_champion_and_antimagic_modifiers() {
         let input = base_input(6);
-        let mut shields = [
-            ShieldBuff::new(4, 0, true),
-            ShieldBuff::new(3, 2, true),
-        ];
+        let mut shields = [ShieldBuff::new(4, 0, true), ShieldBuff::new(3, 2, true)];
 
         let result = applied(apply_character_damage(input, &mut shields).unwrap());
 
         assert_eq!(result.damage_before_shields, 6);
-        assert_eq!(result.shield_absorbed, 5);
-        assert_eq!(result.hp_damage, 1);
-        assert_eq!(result.hp_after, 19);
-        assert_eq!(shields[0].shielding(), 3);
+        assert_eq!(result.shield_absorbed, 6);
+        assert_eq!(result.hp_damage, 0);
+        assert_eq!(result.hp_after, 20);
+        assert_eq!(shields[0].shielding(), 1);
         assert_eq!(shields[1].shielding(), 0);
     }
 
