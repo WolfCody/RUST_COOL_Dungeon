@@ -6,6 +6,7 @@
 pub mod ballistics;
 pub mod bool_array;
 pub mod geometry;
+pub mod firearms;
 pub mod grid;
 pub mod math;
 pub mod shadow_casting;
