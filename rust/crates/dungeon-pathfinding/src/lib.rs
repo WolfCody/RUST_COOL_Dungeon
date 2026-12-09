@@ -278,24 +278,40 @@ where
 ///
 /// The function does not allocate and validates all lengths/coordinates
 /// before mutating the output buffers.
-/// Uses caller-owned distance and queue buffers to avoid per-search allocations.
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DistanceMapRequest {
+    pub width: usize,
+    pub height: usize,
+    pub destination: PointI,
+    pub limit: Option<i32>,
+    pub stop_at: Option<PointI>,
+}
+
+/// Build a legacy-compatible distance map directly into caller-owned buffers.
+///
+/// Distances use Java's `Integer.MAX_VALUE` sentinel. The destination is
+/// seeded even when it is blocked. When `stop_at` is supplied, the search
+/// stops as soon as that cell is removed from the queue, as in PathFinder's
+/// private path-search overload. A blocked `stop_at` cell is still admitted
+/// as the terminal actor position.
+///
+/// The request struct groups scalar search options while keeping the passability
+/// mask and output work buffers borrowed and allocation-free.
 pub fn build_distance_map_into<P: PathMaskValue>(
-    width: usize,
-    height: usize,
+    request: DistanceMapRequest,
     passable: &[P],
-    destination: PointI,
     distances: &mut [i32],
     queue: &mut [i32],
-    limit: Option<i32>,
-    stop_at: Option<PointI>,
 ) -> Result<bool, PathError> {
-    let shape = GridShape::new(width, height)?;
+    let shape = GridShape::new(request.width, request.height)?;
     validate_passability(shape, passable)?;
     validate_work_buffers(shape, distances, queue)?;
 
-    let destination_index = shape.index_of(destination)?;
-    let stop_index = stop_at.map(|point| shape.index_of(point)).transpose()?;
+    let destination_index = shape.index_of(request.destination)?;
+    let stop_index = request
+        .stop_at
+        .map(|point| shape.index_of(point))
+        .transpose()?;
     if stop_index == Some(destination_index) {
         // Legacy PathFinder returns false without resetting its existing map.
         return Ok(false);
@@ -307,7 +323,7 @@ pub fn build_distance_map_into<P: PathMaskValue>(
         distances,
         queue,
         core::iter::once(destination_index),
-        limit,
+        request.limit,
         stop_index,
     )
 }
@@ -703,14 +719,16 @@ mod tests {
         let mut queue = [-1; 9];
 
         assert!(build_distance_map_into(
-            3,
-            3,
+            DistanceMapRequest {
+                width: 3,
+                height: 3,
+                destination: PointI::new(1, 1),
+                limit: None,
+                stop_at: None,
+            },
             &passable,
-            PointI::new(1, 1),
             &mut distances,
             &mut queue,
-            None,
-            None,
         )
         .unwrap());
 
@@ -725,27 +743,31 @@ mod tests {
         let mut queue = [0; 5];
 
         build_distance_map_into(
-            5,
-            1,
+            DistanceMapRequest {
+                width: 5,
+                height: 1,
+                destination: PointI::new(2, 0),
+                limit: Some(1),
+                stop_at: None,
+            },
             &passable,
-            PointI::new(2, 0),
             &mut distances,
             &mut queue,
-            Some(1),
-            None,
         )
         .unwrap();
         assert_eq!(distances, [i32::MAX, 1, 0, 1, i32::MAX]);
 
         build_distance_map_into(
-            5,
-            1,
+            DistanceMapRequest {
+                width: 5,
+                height: 1,
+                destination: PointI::new(2, 0),
+                limit: Some(-1),
+                stop_at: None,
+            },
             &passable,
-            PointI::new(2, 0),
             &mut distances,
             &mut queue,
-            Some(-1),
-            None,
         )
         .unwrap();
         assert_eq!(distances, [i32::MAX, i32::MAX, 0, i32::MAX, i32::MAX]);
@@ -758,14 +780,16 @@ mod tests {
         let mut queue = [0; 5];
 
         let found = build_distance_map_into(
-            5,
-            1,
+            DistanceMapRequest {
+                width: 5,
+                height: 1,
+                destination: PointI::new(0, 0),
+                limit: None,
+                stop_at: Some(PointI::new(2, 0)),
+            },
             &passable,
-            PointI::new(0, 0),
             &mut distances,
             &mut queue,
-            None,
-            Some(PointI::new(2, 0)),
         )
         .unwrap();
 
@@ -827,14 +851,16 @@ mod tests {
 
         assert_eq!(
             build_distance_map_into(
-                2,
-                2,
+                DistanceMapRequest {
+                    width: 2,
+                    height: 2,
+                    destination: PointI::new(0, 0),
+                    limit: None,
+                    stop_at: None,
+                },
                 &passable,
-                PointI::new(0, 0),
                 &mut distances,
                 &mut short_queue,
-                None,
-                None,
             ),
             Err(PathError::QueueBufferLengthMismatch {
                 expected: 4,
@@ -851,14 +877,16 @@ mod tests {
         let mut queue = [0; 6];
 
         build_distance_map_into(
-            3,
-            2,
+            DistanceMapRequest {
+                width: 3,
+                height: 2,
+                destination: PointI::new(0, 0),
+                limit: None,
+                stop_at: None,
+            },
             &passable,
-            PointI::new(0, 0),
             &mut distances,
             &mut queue,
-            None,
-            None,
         )
         .unwrap();
         assert_eq!(distances[1], i32::MAX);

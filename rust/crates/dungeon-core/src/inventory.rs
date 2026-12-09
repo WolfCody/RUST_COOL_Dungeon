@@ -602,6 +602,172 @@ impl Inventory {
     }
 }
 
+/// Current version of the platform-neutral inventory save snapshot.
+pub const INVENTORY_SAVE_SCHEMA_VERSION: u16 = 1;
+
+/// Versioned inventory data transfer object for the Android Bundle adapter.
+///
+/// The adapter maps legacy Bundle fields to this type and writes the returned
+/// snapshot back without changing legacy item class names or IDs. Unknown item
+/// payloads remain the adapter's responsibility; this type never discards
+/// fields it does not own.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct InventorySaveV1 {
+    pub schema_version: u16,
+    pub equipment: [Option<ItemSaveV1>; 6],
+    pub backpack: BagSaveV1,
+    pub lost_inventory: bool,
+}
+
+/// Serializable data shape for one item instance.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ItemSaveV1 {
+    pub instance_id: ItemInstanceId,
+    pub type_id: ItemTypeId,
+    pub similarity_key: ItemSimilarityKey,
+    pub quantity: i32,
+    pub stackable: bool,
+    pub unique: bool,
+    pub kept_through_lost_inventory: bool,
+    pub bag: Option<BagSaveV1>,
+}
+
+/// Serializable data shape for one bag, preserving insertion order and capacity.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BagSaveV1 {
+    pub id: BagId,
+    pub base_capacity: usize,
+    pub is_backpack: bool,
+    pub items: Vec<ItemSaveV1>,
+}
+
+/// Errors that prevent a snapshot from being restored without ambiguity.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum InventorySaveError {
+    UnsupportedVersion(u16),
+    RootIsNotBackpack,
+    DuplicateItemInstance(ItemInstanceId),
+    DuplicateBagId(BagId),
+}
+
+impl ItemSaveV1 {
+    fn from_item(item: &ItemStack) -> Self {
+        Self {
+            instance_id: item.instance_id,
+            type_id: item.type_id,
+            similarity_key: item.similarity_key,
+            quantity: item.quantity,
+            stackable: item.stackable,
+            unique: item.unique,
+            kept_through_lost_inventory: item.kept_through_lost_inventory,
+            bag: item.bag.as_deref().map(BagSaveV1::from_bag),
+        }
+    }
+
+    fn into_item(self) -> ItemStack {
+        ItemStack {
+            instance_id: self.instance_id,
+            type_id: self.type_id,
+            similarity_key: self.similarity_key,
+            quantity: self.quantity,
+            stackable: self.stackable,
+            unique: self.unique,
+            kept_through_lost_inventory: self.kept_through_lost_inventory,
+            bag: self.bag.map(|bag| Box::new(bag.into_bag())),
+        }
+    }
+}
+
+impl BagSaveV1 {
+    fn from_bag(bag: &Bag) -> Self {
+        Self {
+            id: bag.id,
+            base_capacity: bag.base_capacity,
+            is_backpack: bag.is_backpack,
+            items: bag.items.iter().map(ItemSaveV1::from_item).collect(),
+        }
+    }
+
+    fn into_bag(self) -> Bag {
+        Bag {
+            id: self.id,
+            base_capacity: self.base_capacity,
+            is_backpack: self.is_backpack,
+            items: self.items.into_iter().map(ItemSaveV1::into_item).collect(),
+        }
+    }
+
+    fn validate_ids(
+        &self,
+        item_ids: &mut std::collections::HashSet<ItemInstanceId>,
+        bag_ids: &mut std::collections::HashSet<BagId>,
+    ) -> Result<(), InventorySaveError> {
+        if !bag_ids.insert(self.id) {
+            return Err(InventorySaveError::DuplicateBagId(self.id));
+        }
+
+        for item in &self.items {
+            if !item_ids.insert(item.instance_id) {
+                return Err(InventorySaveError::DuplicateItemInstance(item.instance_id));
+            }
+            if let Some(nested) = &item.bag {
+                nested.validate_ids(item_ids, bag_ids)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Inventory {
+    /// Capture equipment, nested bags, item metadata and insertion order.
+    pub fn save_snapshot_v1(&self) -> InventorySaveV1 {
+        InventorySaveV1 {
+            schema_version: INVENTORY_SAVE_SCHEMA_VERSION,
+            equipment: std::array::from_fn(|index| {
+                self.equipment[index].as_ref().map(ItemSaveV1::from_item)
+            }),
+            backpack: BagSaveV1::from_bag(&self.backpack),
+            lost_inventory: self.lost_inventory,
+        }
+    }
+
+    /// Restore a validated snapshot. The live owner is reattached by the
+    /// application adapter after loading; runtime callbacks are not serialized.
+    pub fn restore_snapshot(snapshot: InventorySaveV1) -> Result<Self, InventorySaveError> {
+        if snapshot.schema_version != INVENTORY_SAVE_SCHEMA_VERSION {
+            return Err(InventorySaveError::UnsupportedVersion(
+                snapshot.schema_version,
+            ));
+        }
+        if !snapshot.backpack.is_backpack {
+            return Err(InventorySaveError::RootIsNotBackpack);
+        }
+
+        let mut item_ids = std::collections::HashSet::new();
+        let mut bag_ids = std::collections::HashSet::new();
+        for item in snapshot.equipment.iter().flatten() {
+            if !item_ids.insert(item.instance_id) {
+                return Err(InventorySaveError::DuplicateItemInstance(item.instance_id));
+            }
+            if let Some(bag) = &item.bag {
+                bag.validate_ids(&mut item_ids, &mut bag_ids)?;
+            }
+        }
+        snapshot
+            .backpack
+            .validate_ids(&mut item_ids, &mut bag_ids)?;
+
+        Ok(Self {
+            equipment: snapshot
+                .equipment
+                .map(|item| item.map(ItemSaveV1::into_item)),
+            backpack: snapshot.backpack.into_bag(),
+            lost_inventory: snapshot.lost_inventory,
+            owner_attached: true,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -612,6 +778,71 @@ mod tests {
 
     fn bag_item(id: u64, kind: u64, capacity: usize) -> ItemStack {
         ItemStack::new_bag(id, kind, kind, capacity)
+    }
+
+    #[test]
+    fn versioned_snapshot_round_trips_equipment_nested_bags_and_metadata() {
+        let mut inventory = Inventory::new(100);
+        let mut equipped = item(1, 10, 1, false);
+        equipped.unique = true;
+        inventory.equip(EquipmentSlot::Armor, Some(equipped));
+
+        let mut outer = bag_item(20, 50, 7);
+        outer.kept_through_lost_inventory = true;
+        outer
+            .bag
+            .as_mut()
+            .unwrap()
+            .collect(item(21, 60, 4, true), InventoryContext::default())
+            .unwrap();
+        inventory.collect(outer).unwrap();
+        inventory.set_lost_inventory(true);
+
+        let snapshot = inventory.save_snapshot_v1();
+        assert_eq!(snapshot.schema_version, INVENTORY_SAVE_SCHEMA_VERSION);
+        let restored = Inventory::restore_snapshot(snapshot).unwrap();
+        assert_eq!(restored, inventory);
+        assert_eq!(restored.backpack_capacity(), inventory.backpack_capacity());
+    }
+
+    #[test]
+    fn snapshot_restore_rejects_unknown_versions_and_non_backpack_roots() {
+        let mut snapshot = Inventory::new(100).save_snapshot_v1();
+        snapshot.schema_version = INVENTORY_SAVE_SCHEMA_VERSION + 1;
+        assert_eq!(
+            Inventory::restore_snapshot(snapshot),
+            Err(InventorySaveError::UnsupportedVersion(
+                INVENTORY_SAVE_SCHEMA_VERSION + 1
+            ))
+        );
+
+        let mut snapshot = Inventory::new(100).save_snapshot_v1();
+        snapshot.backpack.is_backpack = false;
+        assert_eq!(
+            Inventory::restore_snapshot(snapshot),
+            Err(InventorySaveError::RootIsNotBackpack)
+        );
+    }
+
+    #[test]
+    fn snapshot_restore_rejects_duplicate_item_and_bag_ids() {
+        let mut inventory = Inventory::new(100);
+        inventory.collect(item(1, 10, 1, false)).unwrap();
+        let mut snapshot = inventory.save_snapshot_v1();
+        snapshot.equipment[EquipmentSlot::Armor.index()] = snapshot.backpack.items.first().cloned();
+        assert_eq!(
+            Inventory::restore_snapshot(snapshot),
+            Err(InventorySaveError::DuplicateItemInstance(1))
+        );
+
+        let mut inventory = Inventory::new(100);
+        inventory.collect(bag_item(10, 50, 2)).unwrap();
+        let mut snapshot = inventory.save_snapshot_v1();
+        snapshot.backpack.items[0].bag.as_mut().unwrap().id = snapshot.backpack.id;
+        assert_eq!(
+            Inventory::restore_snapshot(snapshot),
+            Err(InventorySaveError::DuplicateBagId(100))
+        );
     }
 
     #[test]
