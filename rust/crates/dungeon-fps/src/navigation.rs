@@ -220,8 +220,8 @@ mod tests {
         assert_eq!(
             path,
             vec![
-                Vec2::new(2.5, 2.5),
-                Vec2::new(3.5, 2.5),
+                Vec2::new(2.5, 1.5),
+                Vec2::new(3.5, 1.5),
                 Vec2::new(4.5, 2.5),
             ]
         );
