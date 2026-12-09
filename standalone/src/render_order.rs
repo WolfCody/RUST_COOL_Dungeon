@@ -33,13 +33,7 @@ mod tests {
     use crate::ScreenPoint;
 
     fn projection() -> IsoProjection {
-        IsoProjection::new(
-            ScreenPoint { x: 0.0, y: 0.0 },
-            64.0,
-            32.0,
-            8.0,
-        )
-        .unwrap()
+        IsoProjection::new(ScreenPoint { x: 0.0, y: 0.0 }, 64.0, 32.0, 8.0).unwrap()
     }
 
     #[test]
