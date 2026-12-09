@@ -154,10 +154,14 @@ pub struct CameraEffects {
     pub vignette: f32,
     /// Sensor grain intensity, in the range 0..=1.
     pub sensor_grain: f32,
-    /// Lens distortion amount, in the range -1..=1.
+    /// Barrel/fisheye lens distortion amount, in the range -1..=1.
     pub lens_distortion: f32,
     /// Exposure adaptation speed in inverse seconds.
     pub exposure_response: f32,
+    /// Chromatic edge fringing intensity, in the range 0..=1.
+    pub chromatic_aberration: f32,
+    /// Horizontal sensor/codec line intensity, in the range 0..=1.
+    pub scanline_strength: f32,
     /// Enables all optional presentation effects when true.
     pub enabled: bool,
 }
@@ -165,27 +169,73 @@ pub struct CameraEffects {
 impl Default for CameraEffects {
     fn default() -> Self {
         Self {
-            vignette: 0.12,
-            sensor_grain: 0.04,
-            lens_distortion: 0.0,
-            exposure_response: 2.0,
+            vignette: 0.32,
+            sensor_grain: 0.035,
+            lens_distortion: 0.18,
+            exposure_response: 2.8,
+            chromatic_aberration: 0.018,
+            scanline_strength: 0.035,
             enabled: true,
         }
     }
 }
 
 impl CameraEffects {
+    /// Tuned bodycam preset: restrained fisheye, sensor noise and edge fringing.
+    pub const fn bodycam() -> Self {
+        Self {
+            vignette: 0.32,
+            sensor_grain: 0.035,
+            lens_distortion: 0.18,
+            exposure_response: 2.8,
+            chromatic_aberration: 0.018,
+            scanline_strength: 0.035,
+            enabled: true,
+        }
+    }
+
+    /// Converts a linear view-column interval to its barrel-distorted screen bounds.
+    /// The returned normalized coordinates remain in [0, 1] and are monotonic.
+    pub fn distorted_column_bounds(
+        self,
+        column: usize,
+        column_count: usize,
+    ) -> Result<(f32, f32), CameraError> {
+        let effects = self.validate()?;
+        if column_count == 0 || column >= column_count {
+            return Err(CameraError::InvalidConfiguration);
+        }
+        let map = |u: f32| {
+            if !effects.enabled {
+                return u;
+            }
+            let x = u.mul_add(2.0, -1.0);
+            let warped = x * (1.0 + effects.lens_distortion * (x * x - 1.0));
+            ((warped + 1.0) * 0.5).clamp(0.0, 1.0)
+        };
+        let left = map(column as f32 / column_count as f32);
+        let right = map((column + 1) as f32 / column_count as f32);
+        if !left.is_finite() || !right.is_finite() || right <= left {
+            return Err(CameraError::InvalidConfiguration);
+        }
+        Ok((left, right))
+    }
+
     pub fn validate(self) -> Result<Self, CameraError> {
         if !self.vignette.is_finite()
             || !self.sensor_grain.is_finite()
             || !self.lens_distortion.is_finite()
             || !self.exposure_response.is_finite()
+            || !self.chromatic_aberration.is_finite()
+            || !self.scanline_strength.is_finite()
         {
             return Err(CameraError::NonFiniteInput);
         }
         if !(0.0..=1.0).contains(&self.vignette)
             || !(0.0..=1.0).contains(&self.sensor_grain)
             || !(-1.0..=1.0).contains(&self.lens_distortion)
+            || !(0.0..=1.0).contains(&self.chromatic_aberration)
+            || !(0.0..=1.0).contains(&self.scanline_strength)
             || self.exposure_response < 0.0
         {
             return Err(CameraError::InvalidConfiguration);
@@ -359,6 +409,32 @@ mod tests {
             rig.advance_towards(pose(1.0, 0.0), f32::NAN),
             Err(CameraError::InvalidDeltaTime)
         );
+    }
+
+    #[test]
+    fn bodycam_column_mapping_is_monotonic_and_preserves_frame_edges() {
+        let effects = CameraEffects::bodycam();
+        assert_eq!(effects.distorted_column_bounds(0, 192).unwrap().0, 0.0);
+        assert_eq!(effects.distorted_column_bounds(191, 192).unwrap().1, 1.0);
+        let mut previous = 0.0;
+        for column in 0..192 {
+            let (left, right) = effects.distorted_column_bounds(column, 192).unwrap();
+            assert!(left >= previous);
+            assert!(right > left);
+            assert!(right <= 1.0);
+            previous = right;
+        }
+        assert!(effects.distorted_column_bounds(192, 192).is_err());
+        assert!(effects.distorted_column_bounds(0, 0).is_err());
+    }
+
+    #[test]
+    fn disabled_effects_keep_a_linear_camera_projection() {
+        let effects = CameraEffects {
+            enabled: false,
+            ..CameraEffects::bodycam()
+        };
+        assert_eq!(effects.distorted_column_bounds(24, 96).unwrap(), (0.25, 25.0 / 96.0));
     }
 
     #[test]
