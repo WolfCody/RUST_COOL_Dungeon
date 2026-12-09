@@ -9,6 +9,7 @@ mod game_mode;
 mod viewmodel_jni;
 
 use dungeon_core::{
+    character_damage::{calculate_pre_shield_damage, DamageModifiers},
     bleeding,
     blob_effects::{
         self, FireCellInput, FireCellOutcome, FreezingCellOutcome, FreezingCharacterInput,
@@ -29,7 +30,7 @@ use dungeon_pathfinding::{
     build_distance_map_into, build_distance_map_to_any_into, find_path_into, get_step_back,
     get_step_into, DistanceMapRequest,
 };
-use jni::objects::{JBooleanArray, JClass, JIntArray, JString, ReleaseMode};
+use jni::objects::{JBooleanArray, JClass, JFloatArray, JIntArray, JString, ReleaseMode};
 use jni::sys::{jboolean, jfloat, jint, jlong, jstring};
 use jni::JNIEnv;
 
@@ -1605,4 +1606,78 @@ pub extern "system" fn Java_com_watabou_utils_PathFinder_nativeFindPath(
             std::ptr::null_mut()
         }
     }
+}
+
+/// Apply the ordered numeric pre-shield damage modifiers used by `Char.damage`.
+///
+/// Java resolves live buffs and consumes random rolls; Rust performs the float
+/// multiplication order, Java-compatible rounding, champion ceilings and reductions.
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_Char_nativeCalculatePreShieldDamage(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    raw_damage: jint,
+    pre_resistance_multipliers: JFloatArray<'_>,
+    pre_resistance_count: jint,
+    immune: jboolean,
+    resistance_multiplier: jfloat,
+    champion_damage_factors: JFloatArray<'_>,
+    post_champion_reductions: JIntArray<'_>,
+    reduction_count: jint,
+) -> jint {
+    if pre_resistance_count < 0 || reduction_count < 0 {
+        throw_illegal_argument(&mut env, "Damage modifier counts must be non-negative");
+        return 0;
+    }
+
+    let pre_len = match env.get_array_length(&pre_resistance_multipliers) {
+        Ok(length) => length as usize,
+        Err(_) => return 0,
+    };
+    let champion_len = match env.get_array_length(&champion_damage_factors) {
+        Ok(length) => length as usize,
+        Err(_) => return 0,
+    };
+    let reduction_len = match env.get_array_length(&post_champion_reductions) {
+        Ok(length) => length as usize,
+        Err(_) => return 0,
+    };
+    if pre_resistance_count as usize > pre_len || reduction_count as usize > reduction_len {
+        throw_illegal_argument(&mut env, "Damage modifier count exceeds its array length");
+        return 0;
+    }
+
+    let mut pre_resistance = vec![0.0_f32; pre_resistance_count as usize];
+    if env
+        .get_float_array_region(&pre_resistance_multipliers, 0, &mut pre_resistance)
+        .is_err()
+    {
+        return 0;
+    }
+    let mut champion_factors = vec![0.0_f32; champion_len];
+    if env
+        .get_float_array_region(&champion_damage_factors, 0, &mut champion_factors)
+        .is_err()
+    {
+        return 0;
+    }
+    let mut reductions = vec![0_i32; reduction_count as usize];
+    if env
+        .get_int_array_region(&post_champion_reductions, 0, &mut reductions)
+        .is_err()
+    {
+        return 0;
+    }
+
+    calculate_pre_shield_damage(
+        raw_damage,
+        DamageModifiers {
+            pre_resistance_multipliers: &pre_resistance,
+            immune: immune != 0,
+            resistance_multiplier,
+            champion_damage_factors: &champion_factors,
+            post_champion_reductions: &reductions,
+        },
+    )
 }
