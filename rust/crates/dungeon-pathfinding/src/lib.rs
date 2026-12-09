@@ -1036,6 +1036,7 @@ mod tests {
         );
     }
     #[test]
+    fn get_step_into_preserves_legacy_early_stop_buffers() {
     fn get_step_into_preserves_legacy_early_stopped_buffers() {
         let passable = [true; 5];
         let mut distances = [77; 5];
@@ -1053,6 +1054,8 @@ mod tests {
         .unwrap();
 
         assert_eq!(step, Some(PointI::new(1, 0)));
+        // Legacy getStep calls buildDistanceMap(from, to), which stops when
+        // the start cell is dequeued. Remaining array slots keep their values.
         assert_eq!(distances, [0, 1, 2, i32::MAX, i32::MAX]);
         assert_eq!(queue, [0, 1, 2, -1, -1]);
     }
