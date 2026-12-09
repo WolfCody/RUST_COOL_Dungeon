@@ -163,7 +163,7 @@ pub fn freezing_character_effect(input: FreezingCharacterInput) -> FreezingChara
         };
     }
 
-    let mut chill_to_add = if input.in_water { 5.0 } else { 3.0 };
+    let mut chill_to_add: f32 = if input.in_water { 5.0 } else { 3.0 };
     if input.already_chilled {
         let chill_to_cap = (10.0 - input.chill_cooldown) / input.chill_resistance;
         chill_to_add = chill_to_add.min(chill_to_cap);
