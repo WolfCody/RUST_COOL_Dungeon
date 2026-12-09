@@ -78,3 +78,17 @@ The renderer must consume immutable world snapshots. Visual code must not decide
 ## Relationship to the technical specification
 
 This file defines the art direction. The rendering architecture, coordinate conventions and implementation status live in [PSEUDO_3D_DESIGN.md](PSEUDO_3D_DESIGN.md). The asset provenance and licence register lives in [ASSET_ATTRIBUTION.md](ASSET_ATTRIBUTION.md).
+
+## Mandatory contributor brief: Buckshot Roulette-inspired visual treatment
+
+This is a required art-direction gate for every new environment, prop, enemy, weapon, material, lighting setup and rendered gameplay screenshot. It describes an original interpretation of the reference's **visual treatment**, not a recreation of its content.
+
+- **Image character:** gritty retro 3D, visibly low-resolution textures, chunky faceted silhouettes, restrained pixelation and ordered dithering/posterization. Do not use clean glossy showroom PBR as the default.
+- **Palette:** near-black charcoal, dirty brown, muted maroon, olive, tarnished metal and dirty cream. Reserve small saturated accents (for example, warning red or instrument green) for gameplay signals.
+- **Surface:** worn concrete, scratched or oxidized metal, faded paint, dust, stains and imperfect industrial props. Keep texture detail coherent and readable at the target mobile render size.
+- **Lighting:** hard practical overhead/local lights, strong pools of light, deep but readable shadows and a few restrained emissive indicators. Important paths, enemies, pickups and weapon sights must remain visible.
+- **Camera and motion:** a freely moving perspective first-person camera with continuous yaw/pitch and responsive real-time control. The reference's fixed/tabletop staging is not a gameplay camera template; isometric or oblique projection is never the main view.
+- **Pass separation:** render the world at a configurable reduced resolution and upscale with nearest-neighbour filtering. Keep the reticle, touch controls, text, ammo and critical hit feedback crisp in a separate screen-space pass.
+- **Originality:** do not copy the reference's room layout, props, weapon meshes, characters, UI, textures, composition, effects or audio. Create original dungeon assets that follow the mood and rendering rules.
+
+A scene is art-direction compliant only when a gameplay screenshot from the Android runtime visibly demonstrates the low-resolution textured 3D treatment, hard practical lighting, restrained dirty palette, legible silhouettes and sharp HUD. A concept image or editor viewport alone is not renderer integration.
