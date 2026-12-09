@@ -176,7 +176,15 @@ impl Ballistica {
         // Match Level.insideMap: the outer tile ring is not traversable
         // by Ballistica and must not be included in a projectile trajectory.
         if !inside_map(grid, source) {
-            return Err(BallisticaError::EmptyTrajectory);
+            // Java Ballistica skips the traversal when the source is outside
+            // Level.insideMap, then its constructor falls back to [source].
+            return Ok(Self {
+                path: vec![source],
+                source_pos: source,
+                collision_pos: source,
+                collision_properties: params,
+                distance: 0,
+            });
         }
 
         // Define a zero-length ray as a one-cell trajectory.
@@ -541,17 +549,41 @@ mod tests {
         );
     }
     #[test]
-    fn outer_border_is_excluded_from_projectile_paths() {
+    fn projectile_path_excludes_outer_border_and_stops_before_border_target() {
         let (grid, passable, avoid, solid, characters) = open_map(5, 5);
+        let line = Ballistica::build(
+            grid,
+            PointI::new(1, 2),
+            PointI::new(4, 2),
+            ProjectileMap::new(&passable, &avoid, &solid, &characters),
+            BallisticaParams::STOP_TARGET,
+        )
+        .unwrap();
+
         assert_eq!(
-            Ballistica::build(
-                grid,
-                PointI::new(0, 2),
-                PointI::new(3, 2),
-                ProjectileMap::new(&passable, &avoid, &solid, &characters),
-                BallisticaParams::PROJECTILE,
-            ),
-            Err(BallisticaError::EmptyTrajectory)
+            line.path,
+            vec![at(grid, 1, 2), at(grid, 2, 2), at(grid, 3, 2)]
         );
+        assert_eq!(line.collision_pos, at(grid, 3, 2));
+        assert_eq!(line.distance, 2);
+    }
+
+    #[test]
+    fn source_on_outer_border_matches_java_single_cell_fallback() {
+        let (grid, passable, avoid, solid, characters) = open_map(5, 5);
+        let source = at(grid, 0, 2);
+        let line = Ballistica::build(
+            grid,
+            PointI::new(0, 2),
+            PointI::new(3, 2),
+            ProjectileMap::new(&passable, &avoid, &solid, &characters),
+            BallisticaParams::PROJECTILE,
+        )
+        .unwrap();
+
+        assert_eq!(line.path, vec![source]);
+        assert_eq!(line.source_pos, source);
+        assert_eq!(line.collision_pos, source);
+        assert_eq!(line.distance, 0);
     }
 }
