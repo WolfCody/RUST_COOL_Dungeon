@@ -1,15 +1,29 @@
-# RUST COOL Dungeon — WolfCody mod fork
+# RUST COOL Dungeon
 
-An unofficial, fan-made mod fork of [Shattered Pixel Dungeon](https://shatteredpixel.com/shatteredpd/), developed under the working title **RUST COOL Dungeon**. The project combines absurd, chaotic humor with a gradual Rust-first gameplay migration and an optional pseudo-3D visual direction.
-
-The inherited game is an open-source traditional roguelike based on the [Pixel Dungeon source code](https://github.com/00-Evan/pixel-dungeon-gradle), originally created by [Watabou](https://watabou.itch.io/). The maintained Gradle application targets Android and desktop. The unused iOS launcher has been retired from this fork.
+An independent game project in development, combining a Rust-first dungeon
+simulation, original chaotic humor, and an optional gritty pseudo-3D
+presentation. The current repository still contains inherited Shattered Pixel
+Dungeon code while the independent replacement is being built; see the
+[licensing and clean-rewrite plan](docs/LICENSING_AND_CLEAN_REWRITE.md).
 
 ## Project direction
 
-- **Absurd humor:** strange items, chaotic events, unusual enemies, silly traps, and reactive dungeon jokes. See the [mod concept](docs/MOD_CONCEPT.md); these are proposals until implemented.
-- **Rust migration:** move at least 75% of maintained production source lines to Rust, measured by the repository's repeatable SLOC report. The migration is incremental; legacy Java remains until each Rust replacement is integrated and parity-tested.
-- **Pseudo-3D:** explore an optional 2.5D presentation layer while keeping the tactical dungeon grid authoritative for movement, collision, combat, and saves.
-- **Compatibility:** preserve existing game behaviour, save compatibility, and platform support throughout the transition.
+- **Original identity and content:** develop original enemies, items, events,
+  environments, UI, models, audio and narrative. Do not present this project as
+  the official upstream game.
+- **Rust-first simulation:** replace inherited gameplay in cohesive,
+  independently specified subsystems. The long-term target is at least 75% of
+  maintained production source lines in Rust, measured by the repeatable SLOC
+  report. A Rust translation is not considered a clean-room rewrite merely
+  because it uses a different language.
+- **Pseudo-3D presentation:** build an original optional 2.5D renderer while
+  keeping the logical dungeon grid authoritative for movement, collision,
+  combat and saves.
+- **Contributor-friendly development:** welcome reviewed contributions to
+  independently authored project components. Require tests and provenance
+  records; do not submit code or assets without redistribution rights.
+- **Compatibility during transition:** keep the current application usable
+  until replacement systems pass parity, save-compatibility and platform tests.
 
 ## Documentation
 
@@ -17,26 +31,36 @@ The inherited game is an open-source traditional roguelike based on the [Pixel D
 - [Rust migration roadmap](docs/RUST_MIGRATION.md)
 - [Pseudo-3D rendering concept](docs/PSEUDO_3D_DESIGN.md)
 - [Combined Rust migration and pseudo-3D architecture](docs/rust-migration-and-pseudo-3d.md)
+- [Licensing and clean-room rewrite plan](docs/LICENSING_AND_CLEAN_REWRITE.md)
 - [Asset attribution and licensing register](docs/ASSET_ATTRIBUTION.md)
 - [Quick Setup](docs/quick-setup.md)
 - [Getting Started](docs/getting-started.md)
   - [Compiling for Android](docs/compiling-for-android.md)
   - [Compiling for Desktop Platforms](docs/compiling-for-desktop.md)
-- [Recommended changes for making your own version](docs/recommended-changes.md)
 
 ## Rust workspace
 
-The platform-independent Rust workspace is under rust/. From the repository root:
+The platform-independent Rust workspace is under `rust/`. From the repository
+root:
 
-~~~
+```sh
 cargo fmt --manifest-path rust/Cargo.toml --all -- --check
 cargo test --manifest-path rust/Cargo.toml --workspace --all-targets
 cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
 python3 tools/rust_migration_metrics.py
-~~~
+```
 
-The SLOC report measures source volume, not runtime integration. The 75% target is not yet achieved; check the roadmap for the latest verified count.
+The SLOC report measures source volume, not runtime integration. Check the
+migration roadmap for the latest verified count; the 75% target has not yet
+been achieved.
 
-## Licensing and attribution
+## Licensing status
 
-This fork is derived from Shattered Pixel Dungeon and retains its GPL-3.0 licensing and applicable upstream notices. Review [LICENSE.txt](LICENSE.txt) and preserve the required attribution and source-distribution obligations when modifying or distributing the project. This is an independent fan project, not the official upstream game.
+**The repository is not currently Apache-2.0 licensed as a whole.** It contains
+inherited GPL-3.0-or-later material, so [LICENSE.txt](LICENSE.txt), upstream
+copyright notices and applicable attribution must remain intact while that
+material remains. New independently authored components may move to Apache
+License 2.0 only after provenance and rights review. See
+[LICENSING_AND_CLEAN_REWRITE.md](docs/LICENSING_AND_CLEAN_REWRITE.md) for the
+transition gates. Do not remove or relabel third-party notices to make the
+project appear independent.
