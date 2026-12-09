@@ -159,8 +159,8 @@ fn decide_sleeping(
     input: MobBehaviorInput,
     mut decision: MobBehaviorDecision,
 ) -> MobBehaviorDecision {
-    let can_detect_enemy = input.enemy_in_field_of_view
-        || (input.enemy_id.is_some() && input.enemy_invisible);
+    let can_detect_enemy =
+        input.enemy_in_field_of_view || (input.enemy_id.is_some() && input.enemy_invisible);
     let detected = can_detect_enemy
         && input
             .sleeping_detection_chance
@@ -216,9 +216,8 @@ fn decide_wandering(
         decision.alerted = !(input.stealth_gameplay && !investigating);
         decision.show_investigate = input.stealth_gameplay && !investigating;
         decision.reset_investigating_turns = input.stealth_gameplay && !investigating;
-        decision.notify_hero_awareness = input.stealth_gameplay
-            && !investigating
-            && !input.hero_can_see_mob;
+        decision.notify_hero_awareness =
+            input.stealth_gameplay && !investigating && !input.hero_can_see_mob;
         decision.action = MobBehaviorAction::NoticeEnemy;
         decision.time_cost = if input.stealth_gameplay && !investigating {
             MobTimeCost::Tick
@@ -458,7 +457,6 @@ pub fn stealth_wandering_detection_chance(
         }
     }
 }
-
 
 /// Next deterministic waypoint in the stealth-gameplay wander list.
 ///
@@ -859,7 +857,6 @@ mod tests {
         assert_eq!(result.state, MobAiState::Passive);
     }
 
-
     #[test]
     fn stealth_wander_waypoints_advance_once_and_wrap() {
         assert_eq!(
@@ -899,9 +896,7 @@ mod tests {
         assert_eq!(wandering_detection_chance(2.0, 1.0), 0.5);
         assert_eq!(stealth_sleeping_detection_chance(2.0, 1.0), 1.0 / 9.0);
         assert_eq!(stealth_sleeping_detection_chance(4.0, 0.0), 0.0);
-        assert!(
-            (stealth_investigating_detection_chance(2.0, 1.0, 1) - 0.17).abs() < 0.0001
-        );
+        assert!((stealth_investigating_detection_chance(2.0, 1.0, 1) - 0.17).abs() < 0.0001);
         assert_eq!(stealth_investigating_detection_chance(2.0, 1.0, 2), 0.5);
     }
 
