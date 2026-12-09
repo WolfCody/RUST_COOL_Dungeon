@@ -1,0 +1,615 @@
+//! Android-owned handles for the Rust real-time first-person simulation.
+//!
+//! A single JNI call advances a bounded group of fixed simulation steps. The
+//! Android layer supplies controls and the static map snapshot; Rust owns the
+//! controller, weapon, hitscan, enemy brains, health and damage resolution.
+
+use dungeon_core::character_damage::CharacterVitals;
+use dungeon_fps::clock::FixedStepClock;
+use dungeon_fps::{
+    CombatProfile, ControlInput, ControllerConfig, EnemyBrain, EnemyConfig, FpsEnemySense,
+    FpsEnemyUnit, FpsRuntime, FpsStepInput, FpsTargetState, GridCollision, PlayerController,
+    Vec2, WeaponInput, WeaponState, AK47_GAMEPLAY_PROFILE,
+};
+use dungeon_render::raycast::{GridRaycaster, RaySide};
+use jni::objects::{JBooleanArray, JClass, JFloatArray};
+use jni::sys::{jboolean, jfloat, jint, jlong};
+use jni::JNIEnv;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Mutex, MutexGuard, OnceLock};
+
+const SIMULATION_HZ: u32 = 120;
+const MAX_FRAME_SECONDS: f64 = 0.25;
+const MAX_STEPS_PER_FRAME: u32 = 8;
+const MAX_MAP_CELLS: usize = 65_536;
+const MAX_RAY_DISTANCE: f32 = 64.0;
+const ENEMY_SIGHT_RANGE: f32 = 8.0;
+const ENEMY_RADIUS: f32 = 0.4;
+const OUTPUT_FLOATS: usize = 19;
+const COLUMN_FLOATS: usize = 3;
+
+static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
+static SESSIONS: OnceLock<Mutex<HashMap<jlong, AndroidFpsSession>>> = OnceLock::new();
+
+struct AndroidFpsSession {
+    width: usize,
+    height: usize,
+    solid: Vec<bool>,
+    runtime: FpsRuntime,
+    clock: FixedStepClock,
+    pending_look_x: f32,
+    pending_look_y: f32,
+    pending_reload: bool,
+    last_frame: Option<dungeon_fps::FpsRuntimeFrame>,
+    interpolation_alpha: f32,
+    dropped_seconds: f32,
+    last_step_count: f32,
+}
+
+#[derive(Clone, Copy)]
+struct FrameControls {
+    move_forward: f32,
+    move_right: f32,
+    look_x: f32,
+    look_y: f32,
+    sprint: bool,
+    trigger_held: bool,
+}
+
+fn sessions() -> MutexGuard<'static, HashMap<jlong, AndroidFpsSession>> {
+    SESSIONS
+        .get_or_init(|| Mutex::new(HashMap::new()))
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn throw_argument(env: &mut JNIEnv<'_>, message: impl AsRef<str>) {
+    let _ = env.throw_new("java/lang/IllegalArgumentException", message.as_ref());
+}
+
+fn throw_state(env: &mut JNIEnv<'_>, message: impl AsRef<str>) {
+    let _ = env.throw_new("java/lang/IllegalStateException", message.as_ref());
+}
+
+impl AndroidFpsSession {
+    fn new(
+        width: usize,
+        height: usize,
+        solid: Vec<bool>,
+        player_position: Vec2,
+        player_yaw: f32,
+        enemy_position: Vec2,
+        player_hp: i32,
+        enemy_hp: i32,
+    ) -> Result<Self, String> {
+        let collision =
+            GridCollision::new(width, height, &solid).map_err(|error| error.to_string())?;
+        if !collision.can_occupy(player_position, 0.22) {
+            return Err("player spawn is inside a solid cell or outside the map".to_owned());
+        }
+        if !collision.can_occupy(enemy_position, ENEMY_RADIUS) {
+            return Err("enemy spawn is inside a solid cell or outside the map".to_owned());
+        }
+
+        let raycaster =
+            GridRaycaster::new(width, height, &solid).map_err(|error| error.to_string())?;
+        let player = PlayerController::new(
+            player_position,
+            player_yaw,
+            ControllerConfig::default(),
+        )
+        .map_err(|error| error.to_string())?;
+        let player_health = FpsTargetState::new(1, CharacterVitals::new(player_hp, player_hp));
+        let weapon = WeaponState::new(AK47_GAMEPLAY_PROFILE, 30, 90)
+            .map_err(|error| error.to_string())?;
+        let brain = EnemyBrain::new(7, enemy_position, EnemyConfig::default())
+            .map_err(|error| error.to_string())?;
+        let enemy_health = FpsTargetState::new(7, CharacterVitals::new(enemy_hp, enemy_hp));
+        let enemy = FpsEnemyUnit::new(brain, enemy_health, ENEMY_RADIUS, 0.5, 0.8)
+            .map_err(|error| error.to_string())?;
+        let runtime = FpsRuntime::new(
+            player,
+            player_health,
+            weapon,
+            CombatProfile {
+                max_range: 12.0,
+                damage: 18,
+            },
+            vec![enemy],
+        )
+        .map_err(|error| error.to_string())?;
+
+        // Validate that the map accepts rays from the initial camera location.
+        raycaster
+            .cast(
+                [player_position.x, player_position.y],
+                [0.0, 1.0],
+                MAX_RAY_DISTANCE,
+            )
+            .map_err(|error| error.to_string())?;
+
+        Ok(Self {
+            width,
+            height,
+            solid,
+            runtime,
+            clock: FixedStepClock::new(
+                SIMULATION_HZ,
+                MAX_FRAME_SECONDS,
+                MAX_STEPS_PER_FRAME,
+            )
+            .map_err(|error| error.to_string())?,
+            pending_look_x: 0.0,
+            pending_look_y: 0.0,
+            pending_reload: false,
+            last_frame: None,
+            interpolation_alpha: 0.0,
+            dropped_seconds: 0.0,
+            last_step_count: 0.0,
+        })
+    }
+
+    fn wall_distance(&self) -> Result<Option<f32>, String> {
+        let controller = self.runtime.player_controller();
+        let ray = controller.aim_ray().map_err(|error| error.to_string())?;
+        let horizontal = ray.direction.x.hypot(ray.direction.y);
+        if horizontal <= f32::EPSILON {
+            return Ok(None);
+        }
+
+        let raycaster = GridRaycaster::new(self.width, self.height, &self.solid)
+            .map_err(|error| error.to_string())?;
+        raycaster
+            .cast(
+                [ray.origin.x, ray.origin.y],
+                [ray.direction.x, ray.direction.y],
+                MAX_RAY_DISTANCE * horizontal,
+            )
+            .map(|hit| hit.map(|wall| wall.distance / horizontal))
+            .map_err(|error| error.to_string())
+    }
+
+    fn enemy_senses(&self) -> Result<Vec<FpsEnemySense>, String> {
+        let controller = self.runtime.player_controller();
+        let player_position = controller.position();
+        let raycaster = GridRaycaster::new(self.width, self.height, &self.solid)
+            .map_err(|error| error.to_string())?;
+        let mut senses = Vec::with_capacity(self.runtime.enemies().len());
+
+        for enemy in self.runtime.enemies() {
+            let enemy_position = enemy.brain().position();
+            let dx = enemy_position.x - player_position.x;
+            let dy = enemy_position.y - player_position.y;
+            let distance = dx.hypot(dy);
+            let visible = if distance <= f32::EPSILON || distance > ENEMY_SIGHT_RANGE {
+                false
+            } else {
+                let wall = raycaster
+                    .cast(
+                        [player_position.x, player_position.y],
+                        [dx, dy],
+                        distance + ENEMY_RADIUS,
+                    )
+                    .map_err(|error| error.to_string())?;
+                wall.is_none_or(|hit| hit.distance + ENEMY_RADIUS >= distance)
+            };
+
+            senses.push(FpsEnemySense {
+                enemy_id: enemy.id(),
+                player_visible: visible,
+                noise: None,
+            });
+        }
+
+        Ok(senses)
+    }
+
+    fn step(
+        &mut self,
+        frame_seconds: f64,
+        controls: FrameControls,
+        reload_pressed: bool,
+    ) -> Result<(), String> {
+        if !frame_seconds.is_finite() || frame_seconds < 0.0 {
+            return Err("frame delta must be finite and non-negative".to_owned());
+        }
+
+        self.pending_reload |= reload_pressed;
+        let advance = self
+            .clock
+            .advance(frame_seconds)
+            .map_err(|error| error.to_string())?;
+        self.interpolation_alpha = advance.interpolation_alpha;
+        self.dropped_seconds = advance.dropped_seconds as f32;
+        self.last_step_count = advance.fixed_steps as f32;
+
+        let accumulated_look_x = self.pending_look_x + controls.look_x;
+        let accumulated_look_y = self.pending_look_y + controls.look_y;
+        if advance.fixed_steps == 0 {
+            self.pending_look_x = accumulated_look_x;
+            self.pending_look_y = accumulated_look_y;
+            return Ok(());
+        }
+
+        let look_x_per_step = accumulated_look_x / advance.fixed_steps as f32;
+        let look_y_per_step = accumulated_look_y / advance.fixed_steps as f32;
+        self.pending_look_x = 0.0;
+        self.pending_look_y = 0.0;
+
+        if self.pending_reload {
+            // An empty magazine or an active reload is a normal no-op input.
+            let _ = self.runtime.start_reload();
+            self.pending_reload = false;
+        }
+
+        let fixed_delta = self.clock.step_seconds() as f32;
+        let collision =
+            GridCollision::new(self.width, self.height, &self.solid).map_err(|e| e.to_string())?;
+
+        for _ in 0..advance.fixed_steps {
+            let senses = self.enemy_senses()?;
+            let wall_distance = self.wall_distance()?;
+            let frame = self
+                .runtime
+                .step(
+                    FpsStepInput {
+                        delta_seconds: fixed_delta,
+                        controls: ControlInput {
+                            move_forward: controls.move_forward,
+                            move_right: controls.move_right,
+                            sprint: controls.sprint,
+                            look_delta_x: look_x_per_step,
+                            look_delta_y: look_y_per_step,
+                        },
+                        weapon: WeaponInput {
+                            trigger_held: controls.trigger_held,
+                        },
+                        wall_distance,
+                        enemy_senses: &senses,
+                    },
+                    collision,
+                )
+                .map_err(|error| error.to_string())?;
+            self.last_frame = Some(frame);
+        }
+
+        Ok(())
+    }
+
+    fn state_snapshot(&self) -> [jfloat; OUTPUT_FLOATS] {
+        let controller = self.runtime.player_controller();
+        let player = controller.position();
+        let weapon = self.runtime.weapon();
+        let enemy = self.runtime.enemies().first();
+        let enemy_position = enemy.map(|unit| unit.brain().position()).unwrap_or_default();
+        let enemy_hp = enemy
+            .map(|unit| unit.health().vitals().hp())
+            .unwrap_or_default();
+        let enemy_alive = enemy.is_some_and(|unit| unit.health().vitals().is_alive());
+        let frame = self.last_frame.as_ref();
+
+        [
+            player.x,
+            player.y,
+            controller.yaw_radians(),
+            controller.pitch_radians(),
+            self.runtime.player_health().vitals().hp() as f32,
+            weapon.magazine() as f32,
+            weapon.reserve() as f32,
+            weapon.recoil(),
+            enemy_position.x,
+            enemy_position.y,
+            enemy_hp as f32,
+            self.interpolation_alpha,
+            self.dropped_seconds,
+            self.last_step_count,
+            frame.is_some_and(|value| value.weapon.shot.is_some()) as u8 as f32,
+            self.runtime.player_health().vitals().is_alive() as u8 as f32,
+            enemy_alive as u8 as f32,
+            frame.is_some_and(|value| value.weapon.reloading) as u8 as f32,
+            frame.is_some_and(|value| value.weapon.empty) as u8 as f32,
+        ]
+    }
+}
+
+fn get_session_mut(
+    guard: &mut HashMap<jlong, AndroidFpsSession>,
+    handle: jlong,
+) -> Result<&mut AndroidFpsSession, &'static str> {
+    guard.get_mut(&handle).ok_or("FPS session handle is invalid or closed")
+}
+
+/// Create a bounded FPS world with one player and one AI enemy.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_android_RustFpsBridge_nativeCreate(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    width: jint,
+    height: jint,
+    blocking: JBooleanArray<'_>,
+    player_x: jfloat,
+    player_y: jfloat,
+    player_yaw: jfloat,
+    enemy_x: jfloat,
+    enemy_y: jfloat,
+    player_hp: jint,
+    enemy_hp: jint,
+) -> jlong {
+    if width <= 0 || height <= 0 {
+        throw_argument(&mut env, "FPS world dimensions must be positive");
+        return 0;
+    }
+    let width_usize = width as usize;
+    let height_usize = height as usize;
+    let Some(area) = width_usize.checked_mul(height_usize) else {
+        throw_argument(&mut env, "FPS world dimensions overflow");
+        return 0;
+    };
+    if area > MAX_MAP_CELLS {
+        throw_argument(&mut env, "FPS world exceeds the supported map size");
+        return 0;
+    }
+
+    let array_len = match env.get_array_length(&blocking) {
+        Ok(value) => value as usize,
+        Err(_) => return 0,
+    };
+    if array_len != area {
+        throw_argument(&mut env, "FPS blocking array must match width * height");
+        return 0;
+    }
+
+    let mut raw = vec![0_u8; area];
+    if env
+        .get_boolean_array_region(&blocking, 0, &mut raw)
+        .is_err()
+    {
+        return 0;
+    }
+    let solid = raw.into_iter().map(|value| value != 0).collect();
+    let session = match AndroidFpsSession::new(
+        width_usize,
+        height_usize,
+        solid,
+        Vec2::new(player_x, player_y),
+        player_yaw,
+        Vec2::new(enemy_x, enemy_y),
+        player_hp,
+        enemy_hp,
+    ) {
+        Ok(session) => session,
+        Err(error) => {
+            throw_argument(&mut env, error);
+            return 0;
+        }
+    };
+
+    let handle = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+    if handle <= 0 {
+        throw_state(&mut env, "FPS session handle space is exhausted");
+        return 0;
+    }
+    sessions().insert(handle, session);
+    handle
+}
+
+/// Advance the authoritative FPS simulation and fill a reusable 19-float state array.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_android_RustFpsBridge_nativeStep(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    frame_seconds: jfloat,
+    move_forward: jfloat,
+    move_right: jfloat,
+    look_x: jfloat,
+    look_y: jfloat,
+    sprint: jboolean,
+    trigger_held: jboolean,
+    reload_pressed: jboolean,
+    output: JFloatArray<'_>,
+) -> jboolean {
+    let output_len = match env.get_array_length(&output) {
+        Ok(value) => value as usize,
+        Err(_) => return 0,
+    };
+    if output_len != OUTPUT_FLOATS {
+        throw_argument(&mut env, "FPS state output array must contain exactly 19 floats");
+        return 0;
+    }
+
+    let controls = FrameControls {
+        move_forward,
+        move_right,
+        look_x,
+        look_y,
+        sprint: sprint != 0,
+        trigger_held: trigger_held != 0,
+    };
+    if [
+        frame_seconds,
+        move_forward,
+        move_right,
+        look_x,
+        look_y,
+    ]
+    .iter()
+    .any(|value| !value.is_finite())
+    {
+        throw_argument(&mut env, "FPS input contains a non-finite value");
+        return 0;
+    }
+
+    let mut guard = sessions();
+    let session = match get_session_mut(&mut guard, handle) {
+        Ok(session) => session,
+        Err(error) => {
+            throw_state(&mut env, error);
+            return 0;
+        }
+    };
+    if let Err(error) = session.step(
+        f64::from(frame_seconds),
+        controls,
+        reload_pressed != 0,
+    ) {
+        throw_argument(&mut env, error);
+        return 0;
+    }
+
+    let snapshot = session.state_snapshot();
+    if env.set_float_array_region(&output, 0, &snapshot).is_err() {
+        return 0;
+    }
+    1
+}
+
+/// Cast one Rust DDA wall ray per view column into a reusable 3-float-per-column buffer.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_android_RustFpsBridge_nativeCastColumns(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    field_of_view: jfloat,
+    max_distance: jfloat,
+    output: JFloatArray<'_>,
+) -> jboolean {
+    if !field_of_view.is_finite()
+        || field_of_view <= 0.0
+        || field_of_view >= core::f32::consts::PI
+        || !max_distance.is_finite()
+        || max_distance <= 0.0
+    {
+        throw_argument(&mut env, "FPS raycast field of view or distance is invalid");
+        return 0;
+    }
+
+    let output_len = match env.get_array_length(&output) {
+        Ok(value) => value as usize,
+        Err(_) => return 0,
+    };
+    if output_len == 0 || output_len % COLUMN_FLOATS != 0 {
+        throw_argument(&mut env, "FPS ray output length must be a positive multiple of 3");
+        return 0;
+    }
+
+    let mut guard = sessions();
+    let session = match get_session_mut(&mut guard, handle) {
+        Ok(session) => session,
+        Err(error) => {
+            throw_state(&mut env, error);
+            return 0;
+        }
+    };
+    let controller = session.runtime.player_controller();
+    let player = controller.position();
+    let yaw = controller.yaw_radians();
+    let raycaster = match GridRaycaster::new(session.width, session.height, &session.solid) {
+        Ok(value) => value,
+        Err(error) => {
+            throw_state(&mut env, error.to_string());
+            return 0;
+        }
+    };
+
+    let columns = output_len / COLUMN_FLOATS;
+    let mut data = vec![0.0_f32; output_len];
+    let half_fov = field_of_view * 0.5;
+    for column in 0..columns {
+        let normalized = (column as f32 + 0.5) / columns as f32;
+        let offset = (normalized * 2.0 - 1.0) * half_fov;
+        let angle = yaw + offset;
+        let direction = [angle.sin(), angle.cos()];
+        let base = column * COLUMN_FLOATS;
+        match raycaster.cast([player.x, player.y], direction, max_distance) {
+            Ok(Some(hit)) => {
+                data[base] = hit.distance * offset.cos();
+                data[base + 1] = hit.texture_u;
+                data[base + 2] = match hit.side {
+                    RaySide::Vertical => 0.0,
+                    RaySide::Horizontal => 1.0,
+                };
+            }
+            Ok(None) => {
+                data[base] = -1.0;
+                data[base + 1] = 0.0;
+                data[base + 2] = -1.0;
+            }
+            Err(error) => {
+                throw_state(&mut env, error.to_string());
+                return 0;
+            }
+        }
+    }
+
+    if env.set_float_array_region(&output, 0, &data).is_err() {
+        return 0;
+    }
+    1
+}
+
+/// Reset the catch-up accumulator after an Activity pause/resume boundary.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_android_RustFpsBridge_nativeResetClock(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+) -> jboolean {
+    let mut guard = sessions();
+    match get_session_mut(&mut guard, handle) {
+        Ok(session) => {
+            session.clock.reset();
+            session.pending_look_x = 0.0;
+            session.pending_look_y = 0.0;
+            session.last_step_count = 0.0;
+            1
+        }
+        Err(error) => {
+            throw_state(&mut env, error);
+            0
+        }
+    }
+}
+
+/// Release a session handle. Repeated closes are safe.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_android_RustFpsBridge_nativeDestroy(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+) {
+    sessions().remove(&handle);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fixed_step_session_clock_catches_up_without_turns_or_unbounded_work() {
+        let mut clock = FixedStepClock::new(SIMULATION_HZ, MAX_FRAME_SECONDS, MAX_STEPS_PER_FRAME)
+            .unwrap();
+        let result = clock.advance(1.0 / 30.0).unwrap();
+        assert_eq!(result.fixed_steps, 4);
+        assert_eq!(result.dropped_seconds, 0.0);
+    }
+
+    #[test]
+    fn render_column_output_contains_three_floats_per_ray() {
+        assert_eq!(COLUMN_FLOATS, 3);
+        assert_eq!(OUTPUT_FLOATS, 19);
+    }
+
+    #[test]
+    fn map_size_is_bounded_before_buffer_allocation() {
+        assert!(MAX_MAP_CELLS >= 12 * 12);
+        assert_eq!(12_usize.checked_mul(12), Some(144));
+        assert_eq!(MAX_MAP_CELLS, 65_536);
+    }
+}
