@@ -48,7 +48,6 @@ pub struct HeroAttackSkillInput {
     pub liquid_agility_points: i32,
     pub precise_assault_tracker: bool,
     pub liquid_agility_tracker: bool,
-    pub liquid_agility_tracker_uses: i32,
     pub flail_spin_active: bool,
     pub crossbow_charged_shot_active: bool,
     pub momentum_free_running: bool,
@@ -115,12 +114,20 @@ pub fn hero_attack_skill(input: HeroAttackSkillInput) -> HeroAttackSkillResult {
         accuracy *= 1.50_f32;
     }
 
-    let mut final_accuracy = accuracy;
-    if !input.fighting_unarmed {
-        final_accuracy *= input.weapon_accuracy_factor;
-    }
-
-    let attack_skill = java_round_to_i32(input.base_attack_skill as f32 * final_accuracy).max(1);
+    // Match Java evaluation order exactly: (attackSkill * accuracy) is
+    // rounded to f32 before the optional weapon accuracy factor is applied.
+    let scaled_attack = input.base_attack_skill as f32 * accuracy;
+    let attack_value = if input.fighting_unarmed {
+        scaled_attack
+    } else {
+        scaled_attack * input.weapon_accuracy_factor
+    };
+    let final_accuracy = if input.fighting_unarmed {
+        accuracy
+    } else {
+        accuracy * input.weapon_accuracy_factor
+    };
+    let attack_skill = java_round_to_i32(attack_value).max(1);
 
     HeroAttackSkillResult {
         attack_skill,
@@ -324,17 +331,19 @@ pub fn hero_damage_roll(input: HeroDamageRollInput) -> HeroDamageRollResult {
             ring_force_bonus,
             ring_force_bonus_augment,
         } => {
-            let bonus = ring_force_bonus_augment
-                .map(|augment| augment.damage_factor_int(ring_force_bonus))
-                .unwrap_or(ring_force_bonus);
+            let bonus = match ring_force_bonus_augment {
+                Some(augment) => augment.damage_factor_int(ring_force_bonus),
+                None => ring_force_bonus,
+            };
             weapon_damage.wrapping_add(bonus)
         }
         HeroDamageRollSource::Unarmed {
             ring_force_damage,
             weapon_augment,
-        } => weapon_augment
-            .map(|augment| augment.damage_factor_int(ring_force_damage))
-            .unwrap_or(ring_force_damage),
+        } => match weapon_augment {
+            Some(augment) => augment.damage_factor_int(ring_force_damage),
+            None => ring_force_damage,
+        },
     };
 
     let consumed_physical_empowerment = input.physical_empower_bonus.is_some();
@@ -375,7 +384,6 @@ mod tests {
             liquid_agility_points: 0,
             precise_assault_tracker: false,
             liquid_agility_tracker: false,
-            liquid_agility_tracker_uses: 1,
             flail_spin_active: false,
             crossbow_charged_shot_active: false,
             momentum_free_running: false,
@@ -514,6 +522,25 @@ mod tests {
 
         assert_eq!(result.attack_skill, 30);
         assert_eq!(result.accuracy_multiplier, 3.0);
+    }
+
+    #[test]
+    fn attack_skill_preserves_java_float_multiplication_order() {
+        let input = HeroAttackSkillInput {
+            base_attack_skill: 16_777_217,
+            ring_accuracy_multiplier: 1.000_000_1,
+            weapon_accuracy_factor: 0.9,
+            ..attack_input()
+        };
+
+        let result = hero_attack_skill(input);
+        let expected = java_round_to_i32(
+            (input.base_attack_skill as f32 * input.ring_accuracy_multiplier)
+                * input.weapon_accuracy_factor,
+        )
+        .max(1);
+
+        assert_eq!(result.attack_skill, expected);
     }
 
     #[test]
