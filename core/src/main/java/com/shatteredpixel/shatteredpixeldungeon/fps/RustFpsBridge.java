@@ -44,9 +44,7 @@ public final class RustFpsBridge implements AutoCloseable {
     private final int expectedViewmodelTriangles;
     private long handle;
 
-    public RustFpsBridge(int width, int height, float playerX, float playerY, float playerYaw,
-                         float enemyX, float enemyY, int playerHp, int enemyHp,
-                         int renderColumns) {
+    public RustFpsBridge(int width, int height, int renderColumns) {
         if (renderColumns <= 0 || renderColumns > 1024) {
             throw new IllegalArgumentException("FPS render column count must be between 1 and 1024");
         }
@@ -58,8 +56,7 @@ public final class RustFpsBridge implements AutoCloseable {
         }
         viewmodelTriangles = new float[expectedViewmodelTriangles * VIEWMODEL_FLOATS_PER_TRIANGLE];
 
-        handle = nativeCreate(width, height, playerX, playerY, playerYaw,
-                enemyX, enemyY, playerHp, enemyHp);
+        handle = nativeCreate(width, height);
         if (handle == 0L) {
             throw new IllegalStateException("Rust FPS runtime did not create a session");
         }
@@ -137,10 +134,7 @@ public final class RustFpsBridge implements AutoCloseable {
         }
     }
 
-    private static native long nativeCreate(int width, int height,
-                                            float playerX, float playerY, float playerYaw,
-                                            float enemyX, float enemyY,
-                                            int playerHp, int enemyHp);
+    private static native long nativeCreate(int width, int height);
 
     private static native boolean nativeStep(long handle, float frameSeconds,
                                              float moveForward, float moveRight,
