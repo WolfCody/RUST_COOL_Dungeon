@@ -828,7 +828,7 @@ mod tests {
     }
 
     #[test]
-    fn mind_vision_reveals_enemies_and_records_only_mind_only_targets() {
+    fn mind_vision_records_mobs_inside_revealed_neighbourhoods() {
         let grid = grid();
         let blocking = vec![false; grid.area()];
         let terrain = vec![TerrainKind::Other; grid.area()];
@@ -882,9 +882,12 @@ mod tests {
         let result = update_field_of_view(&context).unwrap();
         assert!(result.field_of_view[enemy_position]);
         assert!(result.field_of_view[grid.index_of(7, 4).unwrap()]);
-        assert_eq!(result.mind_vision_enemies, vec![10]);
-        assert!(!result.field_of_view[grid.index_of(5, 5).unwrap()]);
-        assert!(!result.field_of_view[grid.index_of(5, 3).unwrap()]);
+        // Mimics and objects are not MindVision seeds, but Java's final
+        // mind-vision pass records any mob whose cell was revealed by the
+        // 3x3 neighbourhood around another eligible target.
+        assert_eq!(result.mind_vision_enemies, vec![10, 11, 12]);
+        assert!(result.field_of_view[grid.index_of(5, 5).unwrap()]);
+        assert!(result.field_of_view[grid.index_of(5, 3).unwrap()]);
     }
 
     #[test]
@@ -954,7 +957,8 @@ mod tests {
             &mobs,
             &[],
         );
-        context.hero_eagle_eye_points = 3;
+        // Java uses range = 1 + (points - 2), so 4 points reveal at distance 3.
+        context.hero_eagle_eye_points = 4;
 
         let result = update_field_of_view(&context).unwrap();
         assert!(result.field_of_view[grid.index_of(5, 4).unwrap()]);
