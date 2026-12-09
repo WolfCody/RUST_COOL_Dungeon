@@ -39,7 +39,7 @@ The scanner counts non-empty, non-comment-only source lines in maintained produc
 
 The current tree has **30 Rust source files and 1,322 Java source files** (24 under `rust/`, 6 under the separate `standalone/` workspace). The migration SLOC scanner excludes `standalone/` because it is an independent package, not a port of the inherited runtime; file counts are only an inventory, not a progress measure. The duplicate unexported `ballistica.rs` implementation was removed; `ballistics.rs` is the single canonical projectile-tracing implementation.
 
-The 100% target is **not yet reached**. The current 2.60% represents tested algorithm kernels, not a completed runtime migration.
+The 100% target is **not yet reached**. The current 3.02% represents tested algorithm kernels, not a completed runtime migration.
 
 ### Rust code currently present
 
