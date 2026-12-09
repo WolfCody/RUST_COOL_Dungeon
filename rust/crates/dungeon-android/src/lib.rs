@@ -505,18 +505,15 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_blob
         }
     };
 
-    let metadata = blob_tick_metadata(tick);
-    let metadata_array = match env.new_int_array(metadata.len() as jint) {
-        Ok(array) => array,
-        Err(_) => return std::ptr::null_mut(),
-    };
+    let metadata_values = blob_tick_metadata(tick);
     if env
-        .set_int_array_region(&metadata_array, 0, &metadata)
+        .set_int_array_region(&metadata, 0, &metadata_values)
         .is_err()
-        || env.set_int_array_region(&next, 0, &next_values).is_err()
     {
-        return std::ptr::null_mut();
+        return 0;
     }
+
+    1
 }
 
 #[cfg(test)]
