@@ -31,9 +31,6 @@
     <init>(com.badlogic.gdx.Application, android.content.Context, java.lang.Object, com.badlogic.gdx.backends.android.AndroidApplicationConfiguration);
 }
 # JNI symbol names are resolved by the Rust library at runtime.
--keep class com.shatteredpixel.shatteredpixeldungeon.android.RustFpsBridge {
-    native <methods>;
-}
 -keep class com.shatteredpixel.shatteredpixeldungeon.utils.DungeonSeed {
     native <methods>;
 }
