@@ -784,5 +784,4 @@ mod tests {
         );
         assert_eq!(missing, Err(RoomPlacementError::MissingRoom(99)));
     }
-
 }
