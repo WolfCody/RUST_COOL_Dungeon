@@ -31,6 +31,12 @@
     <init>(com.badlogic.gdx.Application, android.content.Context, java.lang.Object, com.badlogic.gdx.backends.android.AndroidApplicationConfiguration);
 }
 # JNI symbol names are resolved by the Rust library at runtime.
+-keep class com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge {
+    native <methods>;
+}
+-keep class com.shatteredpixel.shatteredpixeldungeon.utils.RustGameModeBridge {
+    native <methods>;
+}
 -keep class com.shatteredpixel.shatteredpixeldungeon.fps.RustFpsBridge {
     native <methods>;
 }
@@ -70,5 +76,8 @@
 
 # JNI entry points for Rust-owned FPS simulation and AK viewmodel.
 -keep class com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge {
+    native <methods>;
+}
+-keep class com.shatteredpixel.shatteredpixeldungeon.utils.RustGameModeBridge {
     native <methods>;
 }
