@@ -35,6 +35,15 @@ impl core::fmt::Display for GridError {
 
 impl std::error::Error for GridError {}
 
+/// Connectivity mode for movement and pathfinding.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Connectivity {
+    /// Only north, west, east and south neighbours are considered.
+    FourWay,
+    /// All eight surrounding cells are considered.
+    EightWay,
+}
+
 /// A checked, row-major, rectangular tile grid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Grid {
@@ -42,6 +51,9 @@ pub struct Grid {
     height: usize,
     area: usize,
 }
+
+/// Backwards-compatible name used by pathfinding and simulation APIs.
+pub type GridSize = Grid;
 
 impl Grid {
     /// Creates a grid whose cells are indexed as y * width + x.
@@ -74,6 +86,31 @@ impl Grid {
     #[inline]
     pub const fn area(self) -> usize {
         self.area
+    }
+
+    /// Returns the total number of cells, as expected by pathfinding APIs.
+    #[inline]
+    pub const fn cell_count(self) -> usize {
+        self.area
+    }
+
+    /// Returns valid neighbouring cell indices in stable legacy traversal order.
+    ///
+    /// Four-way order is north, west, east, south. Eight-way order follows
+    /// northwest, north, northeast, west, east, southwest, south, southeast.
+    /// Invalid source indices return None; edge neighbours are omitted.
+    pub fn neighbors(self, index: usize, connectivity: Connectivity) -> Option<Vec<usize>> {
+        let neighbors = self.neighbors8(index)?;
+        let valid = match connectivity {
+            Connectivity::FourWay => {
+                [neighbors[1], neighbors[3], neighbors[4], neighbors[6]]
+                    .into_iter()
+                    .flatten()
+                    .collect()
+            }
+            Connectivity::EightWay => neighbors.into_iter().flatten().collect(),
+        };
+        Some(valid)
     }
 
     /// Converts tile coordinates to a row-major cell index.
@@ -221,6 +258,21 @@ mod tests {
 
         // (2, 0) and (0, 1) are not adjacent across the row boundary.
         assert_eq!(distances[3], Some(2));
+    }
+
+    #[test]
+    fn pathfinding_grid_api_supports_four_and_eight_way_connectivity() {
+        let grid = GridSize::new(3, 3).unwrap();
+        assert_eq!(grid.cell_count(), 9);
+        assert_eq!(
+            grid.neighbors(4, Connectivity::FourWay),
+            Some(vec![1, 3, 5, 7])
+        );
+        assert_eq!(
+            grid.neighbors(4, Connectivity::EightWay),
+            Some(vec![0, 1, 2, 3, 5, 6, 7, 8])
+        );
+        assert_eq!(grid.neighbors(9, Connectivity::EightWay), None);
     }
 
     #[test]
