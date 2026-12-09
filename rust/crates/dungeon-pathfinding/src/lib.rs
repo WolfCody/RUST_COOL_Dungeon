@@ -637,3 +637,5 @@ mod tests {
         assert_eq!(passable, before);
     }
 }
+
+pub mod mob_pathing;

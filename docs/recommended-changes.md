@@ -6,7 +6,7 @@ This guide covers a few changes developers will likely want to make when creatin
 
 There are a number of variables defined in the root [build.gradle](../build.gradle) file that you may want to change:
 - `appName` defines the user-visible name of your app. You must change this to whatever you wish to call your game.
-- `appPackageName` defines the internal name of your app. Android and iOS use this name to distinguish your app from others and Desktop uses it and appName to determine the game's save directory. You must change this from its initial value. You should use the format `com.<dev name>.<game name>`
+- `appPackageName` defines the internal name of your app. Android uses this name to distinguish your app from other installed applications. You must change this from its initial value. You should use the format `com.<dev name>.<game name>`
 - `appVersionCode` defines the internal version number of your app. You want to increment this whenever releasing a new update. Read the next section for more details on this one.
 - `appVersionName` defines the user-visible version name of your app. Change this to whatever you like, and increment it whenever you release a new update. The industry standard format is `<major update>.<minor update>.<patch>`
 
@@ -22,7 +22,7 @@ For the name, modify `appName` (as mentioned above) to whatever you like. "X Pix
 
 For the title screen, you can find the game's title graphic and separate glow layer [Here](../core/src/main/assets/interfaces/banners.png). Consider modifying this to match your changed name.
 
-For icons, you can find the icons for each platform here: [Android(debug)](../android/src/debug/res), [Android(release)](../android/src/main/res), [Desktop](../desktop/src/main/assets/icons), [iOS](../ios/assets/Assets.xcassets). These should also be modified, ideally more than a recolor.
+For icons, use the Android resources in [android/src/debug/res](../android/src/debug/res) and [android/src/main/res](../android/src/main/res). These should also be modified, ideally more than a recolor.
 
 If you just want to make a version to share on PD communities then changes here can be minimal, but **if you plan to release your version on storefronts such as Google Play, then larger changes here are NECESSARY!** Google Play in particular has a history of taking down PD versions for 'impersonating' Shattered, and so making changes to the name and core visuals to sufficiently differentiate your version is important. Google also has a mechanism to give them [advanced notice](https://support.google.com/googleplay/android-developer/answer/6320428) that you have permission to use Shattered's code/assets under the GPLv3 license. Sadly, currently it seems that removing "Pixel Dungeon" from your app name is the most consistent way to avoid trouble here.
 
@@ -48,7 +48,7 @@ Note that due to the GPLv3 license, any edits you make to the credits scene must
 
 Shattered Pixel Dungeon includes a github-based update notification which likely will not be useful unless it is modified.
 
-To simply disable the notification change `:services:updates:githubUpdates` to `:services:updates:debugUpdates` for the release configurations in the build.gradle files in the [desktop](../desktop/build.gradle) and [android](../android/build.gradle) modules. The debug updates module does nothing by default and so works just fine in release builds.
+To simply disable the notification change `:services:updates:githubUpdates` to `:services:updates:debugUpdates` for the release configuration in [android/build.gradle](../android/build.gradle). The debug updates module does nothing by default and so works just fine in release builds.
 
 To modify the notification to point to your own github releases, go to [GitHubUpdates.java](../services/updates/githubUpdates/src/main/java/com/shatteredpixel/shatteredpixeldungeon/services/updates/GitHubUpdates.java) and change the line: `httpGet.setUrl("https://api.github.com/repos/00-Evan/shattered-pixel-dungeon/releases");` to match your own username and repository name. The github updater looks for a title, body of text followed by three dashes, and the phrase \` internal version number: # \` in your release.
 

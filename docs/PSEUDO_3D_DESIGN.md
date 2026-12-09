@@ -1,198 +1,104 @@
-# Pseudo-3D rendering concept
+# Android first-person pseudo-3D rendering design
 
-## Status
+## Product direction
 
-**Design proposal only.** This document records a possible visual direction for the fork. It does not enable a 3D renderer, change the current camera, or alter gameplay. The existing 2D presentation remains the default until a prototype proves that the visual gain is worth the performance and compatibility cost.
+The game is **Android-only**, **first-person** and **real-time**. The main view must feel like a compact, gritty retro-3D horror shooter. Use the broad visual language of *Buckshot Roulette* as a reference: low-poly silhouettes, coarse industrial surfaces, oppressive localized lighting, strong shadow shapes and restrained retro post-processing.
 
-## Goal
+This is a visual reference, not a request to reproduce another game's protected content. Do not copy its room layouts, table composition, models, characters, UI, textures, audio, animations or scenes. All shipped content must be original or correctly licensed.
 
-Explore a restrained pseudo-3D look while preserving the readable grid-based roguelike structure, pixel-art identity, and predictable tactical visibility. The first implementation should be an optional rendering layer, not a rewrite of dungeon simulation.
+Do not use an isometric or oblique overhead camera for the main gameplay view. Existing oblique projection code may remain for a minimap, editor or debug overlay only. The actual game camera is perspective first-person with continuous yaw and pitch.
 
-## Proposed visual model
+## Verified implementation status
 
-### 1. Grid remains authoritative
+- `dungeon-fps` contains an initial Rust real-time controller, collision, look input, aim ray and weapon timing.
+- `dungeon-render` contains oblique projection math and CPU-side grid DDA raycasting for first-person wall queries.
+- DDA is rendering math only. There is not yet a GPU renderer, complete scene pipeline, asset loader or integrated 3D model.
+- The repository contains **no committed 3D mesh or AK-47 model**. The Sketchfab reference is an external candidate only; see [ASSET_ATTRIBUTION.md](ASSET_ATTRIBUTION.md).
+- The Android application still launches the inherited Java/LibGDX runtime. The new Rust FPS simulation and renderer are not yet connected to a playable Android application.
 
-Gameplay continues to use integer tile coordinates. Movement, collision, line of sight, pathfinding, and turn scheduling remain two-dimensional and deterministic. A render transform may add apparent height and depth, but must never change logical tile occupancy.
+## Visual language
 
-### 2. Depth and draw ordering
+### Geometry and silhouettes
 
-Each renderable object can expose:
-- logical tile position (x, y);
-- optional elevation z for stairs, platforms, flying effects, and decorative props;
-- a stable layer/category;
-- a depth key derived from the projected foot point.
+- Use low-poly rooms, corridors, doors, industrial machinery, props, enemies and firearms with deliberate polygon budgets.
+- Prefer broad readable facets, strong silhouettes and simple geometry over smooth high-poly detail.
+- Keep scale consistent across walls, doors, props, weapon sights and collision volumes.
+- Use original industrial-dungeon shapes: concrete, dark painted metal, battered panels, utility piping, heavy doors, warning lights and improvised machinery.
+- Keep weapons clearly readable against the lower part of the view without blocking the center aiming corridor.
 
-The renderer should sort by projected foot position (typically increasing screen-space Y), then by explicit layer and stable object ID. Stable tie-breaking prevents flicker when entities share a depth coordinate.
+### Materials, light and color
 
-### 3. Perspective scaling
+- Use compact low-resolution texture atlases and crisp sampling. Reuse materials where practical to reduce Android memory use and draw calls.
+- Materials should look worn: dust, scratches, oxidized metal, old paint, grime and rough surfaces. Avoid spotless glossy PBR as the default.
+- Use hard localized practical lights and deep but controlled shadows. Enemy silhouettes, sights, pickups, exits and hit feedback must remain readable.
+- Use a restrained palette of charcoal, dirty brown, rust, dark maroon, olive and aged cream. Reserve bright accents for warnings and combat feedback.
 
-Use a bounded scale function based on distance from a virtual camera horizon. Keep the scale range deliberately narrow so nearby and distant tiles remain legible. The grid and hit-testing continue to use unscaled world coordinates.
+### Retro presentation
 
-### 4. Parallax backgrounds
+- Render the world into a deliberately low-resolution off-screen target and upscale with nearest-neighbour filtering or a stable integer scale.
+- Optional restrained effects: palette quantization, posterization, ordered dithering, pixelation, subtle film grain and slight color separation.
+- Post-processing must not hide enemy silhouettes, the reticle, hit feedback or aim direction.
+- Keep camera motion and effects adjustable; no effect may add input latency or obscure a threat.
 
-Optional background planes may move at different fractions of camera displacement:
-- distant architecture: very low parallax;
-- mid-distance structures: moderate parallax;
-- foreground decoration: stronger parallax.
+## Camera and first-person composition
 
-Parallax must be cosmetic and must not affect map navigation or screen-space input mapping.
+- Use a perspective camera with configurable vertical FOV; begin near 90 degrees as a tuning default.
+- Store player position in continuous world coordinates. Yaw and pitch are continuous; clamp pitch before the view direction becomes singular.
+- Use an independent foreground weapon-viewmodel projection/camera. Do not let weapon geometry distort the world camera or obscure the crosshair.
+- Keep the firearm in the lower frame and preserve a clear aiming corridor.
+- Android input uses a left movement zone/stick and right look/aim zone/stick.
+- Support configurable placement, size, dead zones, sensitivity curves and optional gyroscope aiming.
+- Test portrait and landscape layouts; prevent accidental firing while the player adjusts aim.
 
-### 5. Pseudo-volume and lighting
+## Rendering architecture
 
-Candidate techniques:
-- wall side faces generated from existing wall tiles;
-- top/side shading with a small fixed palette;
-- contact shadows beneath characters and props;
-- subtle ambient occlusion at corners;
-- directional light masks with a strict sprite-budget;
-- height offsets for projectiles and flying entities.
+Combine inexpensive pseudo-3D world rendering with true 3D weapon geometry where it materially improves the first-person view.
 
-Avoid expensive per-pixel effects on mobile devices. Prefer batched geometry, cached masks, and palette-aware shading.
+1. **Rust world snapshot:** publish immutable room geometry, wall flags, visible actors, props and lighting. Rendering consumes snapshots but never decides damage, ammunition, hit confirmation or collision.
+2. **DDA wall traversal:** cast one ray per screen column through the 2D occupancy grid. Use nearest wall hit, side, distance and texture coordinate to build perspective-correct vertical wall spans.
+3. **Perspective correction:** use perpendicular camera-space distance for wall height/depth, not raw off-axis ray length. Keep depth per column or pixel for occlusion.
+4. **Floor and ceiling:** start with floor/ceiling spans or plane casting. Add raised geometry only after wall projection is stable.
+5. **Actors and props:** use camera-facing billboards or low-poly meshes with depth testing. Enemies and objects must not draw through nearer walls.
+6. **Lighting:** begin with baked/static room lighting and inexpensive distance/side shading. Add muzzle flashes, impacts, alarms and moving threat lights only after the base renderer is stable.
+7. **Weapon viewmodel:** draw the active firearm in a separate foreground pass with its own depth buffer and camera transform; keep position, scale and FOV independent of the world camera.
+8. **HUD:** draw crosshair, ammunition, health, hit markers, interaction cues and touch controls in a final screen-space pass.
 
-## Projection and coordinate contract
+The oblique projection stays available for minimap/debug use, never as the main camera.
 
-The first prototype should use a fixed oblique/isometric projection with no perspective distortion. A grid cell at logical coordinate `(x, y)` and elevation `z` is projected as:
+## Weapon and 3D asset pipeline
 
-```
-screen_x = origin_x + (x - y) * tile_width / 2
-screen_y = origin_y + (x + y) * tile_height / 2 - z * elevation_pixels
-```
+### First candidate: Low Poly AK-47
 
-Here, `tile_width` and `tile_height` are the full dimensions of a floor diamond. The projection is a presentation transform only: the simulation continues to store integer `(x, y)` cells, and save data does not store projected screen coordinates.
+The first model candidate is [Low Poly AK-47 by Astrien on Sketchfab](https://sketchfab.com/3d-models/low-poly-ak-47-9ee0f5c01dfe4f09a61d60b450ec5117). The reported 4.8k triangles and CC BY-NC license were supplied by the project owner and must be independently verified. **The mesh is not currently in the repository.** Do not represent it as integrated.
 
-Pointer handling must apply the inverse ground-plane transform and then test candidate elevated surfaces from the topmost visual layer downward. The selected result must resolve to one logical cell before gameplay input is dispatched. Never infer collision, reachability, or attack range from projected pixel overlap.
+Before downloading or committing it, complete the rights review in [ASSET_ATTRIBUTION.md](ASSET_ATTRIBUTION.md). A NonCommercial license may conflict with monetization, distribution or inherited repository licensing; a rendered sprite or converted GLB remains a derivative and does not bypass the license.
 
-Use a stable draw-order key such as:
+### Integration stages
 
-```
-(projected_foot_y, explicit_layer_priority, stable_entity_id)
-```
+1. **Greybox first:** create a placeholder weapon from simple renderer geometry. Verify camera composition, reticle clearance, depth separation and touch aiming before importing an external asset.
+2. **Asset intake:** after rights approval, obtain the source file and record SHA-256, exact license/version, attribution, retrieval date and modification history. Keep the untouched source master separately from runtime exports.
+3. **Blender validation:** normalize scale and axes; inspect normals, material slots, pivots and mesh parts. Add explicit muzzle, magazine, grip and stock anchors. Remove hidden geometry and unused materials.
+4. **Android optimization:** retain a low-poly silhouette, merge materials into a compact atlas, use compressed textures and validate memory/draw-call cost. Preserve attribution in the asset manifest and in-game credits.
+5. **Viewmodel integration:** load the approved optimized mesh into the Android renderer; use a dedicated camera and depth buffer. If live mesh rendering is not ready, generate a 16–32-angle view-aligned sprite atlas as a temporary fallback. Mark it as a baked derivative, not as a live 3D model.
+6. **Animation:** drive idle, aim, recoil, bolt movement, magazine removal/insertion and reload from weapon-state events. Rust gameplay timing and ammunition remain authoritative.
+7. **Weapon family:** use a shared asset contract for each firearm: model, scale, forward/up axes, sockets, texture atlas, animation clips, viewmodel offsets, gameplay specification and license record.
 
-The actor's foot point, not the top of its sprite, controls depth order. Elevation affects screen placement and occlusion, while the stable layer and ID break ties deterministically. The first prototype should not add camera rotation until inverse hit-testing is proven.
+### Android performance rules
 
-## Prototype acceptance tests
+- Start with one weapon model and one test room. Do not import a full model catalogue before profiling.
+- Keep world geometry and viewmodel passes separate.
+- Use texture atlases, instancing/batching where supported, frustum culling and bounded dynamic lights.
+- Target stable 60 FPS on the minimum supported Android device; evaluate 90/120 Hz only on devices that sustain them.
+- Track frame time, thermal throttling, memory, texture residency and touch-to-view latency.
+- Provide scalable resolution/effects, but never downgrade to an isometric or turn-based presentation.
 
-- Project known grid coordinates and compare them against fixed expected pixel coordinates.
-- Invert the projection for cells at multiple elevations and verify that hit-testing resolves the expected logical cell.
-- Render two actors crossing each other and assert stable, flicker-free draw ordering.
-- Test wall occlusion while preserving a readable actor silhouette and a way to reveal a hidden player.
-- Compare the same gameplay actions in flat 2D and pseudo-3D modes; the selected tile and simulation result must be identical.
+## Acceptance tests
 
-## Rust architecture direction
-
-Keep the future renderer isolated from gameplay:
-- dungeon_core: authoritative grid, entities, and simulation state;
-- dungeon_render: projection, depth keys, draw lists, lighting data, and render interpolation;
-- platform adapter: graphics context, texture upload, input conversion, and lifecycle.
-
-A future render item could carry world_x, world_y, elevation, layer, and a stable ID. Projection converts this into screen coordinates and a sortable depth key. No renderer should mutate the simulation state.
-
-## Prototype milestones
-
-1. Add unit-tested projection and depth-sort math using synthetic scenes.
-2. Render one room with optional wall side faces and contact shadows.
-3. Add a toggle to compare the current 2D renderer and pseudo-3D prototype.
-4. Test readability at small phone resolutions and on low-end Android hardware.
-5. Profile frame time, memory, overdraw, and battery impact before expanding the effect.
-6. Only then decide whether pseudo-3D should become a default visual mode.
-
-## Risks and safeguards
-
-- **Readability:** maintain clear tile boundaries, silhouettes, and attack ranges.
-- **Input mismatch:** hit testing must invert the camera transform.
-- **Performance:** cache static geometry and keep dynamic lighting bounded.
-- **Accessibility:** preserve a flat 2D mode and avoid camera motion that can cause discomfort.
-- **Scope creep:** do not mix renderer work into the first gameplay-logic migration milestones.
-
-
-## Art direction: gritty retro-3D, not a game clone
-
-The visual target takes inspiration from broad rendering techniques associated
-with *Buckshot Roulette*, not its game design, layout, scenes, characters,
-props, audio, UI, screenshots, textures, or other protected assets. All dungeon
-rooms, models, UI and effects must be original to this project.
-
-Target visual language:
-- low-poly silhouettes and deliberately low-resolution, nearest-filtered
-  textures;
-- restrained, dirty palette: charcoal, deep maroon, olive, rust and aged cream;
-- hard localized spotlights, deep shadow regions and strong readable highlights;
-- optional ordered dithering, coarse posterization, subtle grain and restrained
-  color banding;
-- worn industrial surfaces, scratches and stains rather than clean modern PBR;
-- silhouette contrast, rim light and contact shadows instead of mandatory
-  cartoon outlines.
-
-Translate this rendering language into the roguelike's room-scale view; do not
-copy the first-person tabletop composition. The tile world must remain readable.
-Enemies, doors, loot, floor hazards, target cells and projectile traces need
-strong contrast even in dark scenes. Grain and dithering are optional post-
-processing effects and must never obscure targeting, status icons or attack
-telegraphs. Keep the original flat 2D renderer as an accessibility and
-performance fallback.
-
-## Weapon asset integration plan
-
-The initial candidate model and its rights-review checklist are recorded in
-[ASSET_ATTRIBUTION.md](ASSET_ATTRIBUTION.md). The reported Astrien authorship,
-approximately 4.8k triangle count and CC BY-NC terms are project-owner supplied
-metadata awaiting verification. Do not commit the model or baked derivatives
-until license and GPL compatibility have been reviewed.
-
-### Stage A — prepare and validate the source
-
-1. Import a legally cleared source into Blender and inspect scale, origin,
-   pivot, normals, UVs, material slots and forward/up orientation.
-2. Inspect the mesh before deciding whether receiver, barrel, stock, handguard,
-   magazine, trigger or bolt can be animated as separate parts. A static mesh
-   must not be assumed to contain a rig.
-3. Define a documented game-unit scale, muzzle socket and magazine socket.
-4. Create a low-resolution material variant using a compact palette and baked
-   ambient occlusion; retain the untouched source master.
-5. Produce an asset manifest with license evidence, pivot and sockets,
-   animation states, source hash, triangle count and output hashes.
-
-### Stage B — first runtime path: pre-rendered sprite atlases
-
-Start with this path because the inherited app uses a 2D LibGDX renderer:
-- bake 8 facing directions first; expand to 16 only if aiming tests show a
-  meaningful readability benefit;
-- render consistent states: world/inventory icon, idle, raised/aiming, firing,
-  reload start, magazine removal, magazine insertion and reload finish;
-- hold camera framing, orthographic scale, pixel density, lighting, muzzle
-  anchor and foot/bottom anchor constant across directions;
-- export atlases with machine-readable frame rectangles, pivots, durations,
-  direction, muzzle socket and magazine socket;
-- animate recoil, bolt movement, muzzle flash, shell ejection, tracer and reload
-  cues with sprites;
-- keep all hit, damage, ammunition and collision decisions in Rust.
-
-### Stage C — optional lightweight 3D presentation layer
-
-Only after the Rust game-state boundary and Android/desktop rendering path are
-stable:
-- evaluate a compact glTF/GLB loader behind a renderer adapter;
-- render the weapon as an isolated overlay using a shared camera/lighting
-  contract;
-- animate only parts that exist in the source topology, using authored curves
-  or small procedural transforms;
-- keep mesh presentation independent from tile collision and combat state;
-- profile GPU time, memory, shader cost and battery impact on target Android
-  hardware before enabling this path by default.
-
-Do not add a second graphics backend to the current LibGDX app only to display
-one weapon. A future Rust-owned renderer may evaluate wgpu, but sprite baking
-is the lower-risk first path.
-
-## Firearm simulation / rendering contract
-
-The dungeon-core firearms module owns deterministic magazine and reserve
-ammunition, reload completion, fire cadence, recoverable recoil, range checks
-and game damage falloff. It delegates grid collision to dungeon-core ballistics.
-The separate dungeon-render crate owns projection and draw-order mathematics.
-A future runtime adapter converts player input into weapon commands and accepted
-shot events into animation events.
-
-The renderer must never decide whether a shot hits, consume ammunition or
-modify health. Gameplay must never infer a hit from projected screen-space
-overlap.
+- DDA returns the nearest wall cell, stable hit side, correct texture coordinate and expected distance.
+- Wall depth correctly hides actors and props; no sprite appears through a nearer wall.
+- Camera yaw/pitch and Android touch-look respond without visible action delay.
+- Weapon viewmodel stays stable while the world camera turns and does not cover the primary aim corridor.
+- Firing, reload and recoil animations match Rust weapon events and never determine shot damage.
+- The same timestamped input sequence produces the same player and weapon simulation state.
+- Profile frame pacing, memory and heat on real Android devices and emulators.
+- Do not mark renderer or AK-47 integration complete until code, asset files, tests and license evidence are present.

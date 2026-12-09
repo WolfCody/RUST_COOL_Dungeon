@@ -1,0 +1,302 @@
+//! Real-time weapon timers and recoil state. Values are game-balance units.
+
+/// Example game-balance profile for the first AK-style weapon presentation.
+pub const AK47_GAMEPLAY_PROFILE: WeaponSpec = WeaponSpec {
+    magazine_capacity: 30,
+    rounds_per_minute: 600,
+    reload_seconds: 2.1,
+    recoil_per_shot: 0.045,
+    max_recoil: 0.30,
+    recoil_recovery_per_second: 0.75,
+};
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WeaponSpec {
+    pub magazine_capacity: u16,
+    pub rounds_per_minute: u16,
+    pub reload_seconds: f32,
+    /// Abstract camera/weapon kick in radians, not a real-world measurement.
+    pub recoil_per_shot: f32,
+    pub max_recoil: f32,
+    pub recoil_recovery_per_second: f32,
+}
+
+impl WeaponSpec {
+    pub fn validate(self) -> Result<(), WeaponError> {
+        if self.magazine_capacity == 0
+            || self.rounds_per_minute == 0
+            || !self.reload_seconds.is_finite()
+            || self.reload_seconds <= 0.0
+            || !self.recoil_per_shot.is_finite()
+            || self.recoil_per_shot < 0.0
+            || !self.max_recoil.is_finite()
+            || self.max_recoil < self.recoil_per_shot
+            || !self.recoil_recovery_per_second.is_finite()
+            || self.recoil_recovery_per_second < 0.0
+        {
+            return Err(WeaponError::InvalidSpecification);
+        }
+        Ok(())
+    }
+
+    pub fn fire_interval_seconds(self) -> Result<f32, WeaponError> {
+        self.validate()?;
+        Ok(60.0 / f32::from(self.rounds_per_minute))
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct WeaponInput {
+    pub trigger_held: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WeaponState {
+    spec: WeaponSpec,
+    magazine: u16,
+    reserve: u16,
+    fire_cooldown: f32,
+    reload_remaining: Option<f32>,
+    recoil: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ShotEvent {
+    pub magazine_after: u16,
+    pub recoil_after: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WeaponFrame {
+    pub shot: Option<ShotEvent>,
+    pub reloaded_rounds: u16,
+    pub reload_finished: bool,
+    pub magazine: u16,
+    pub reserve: u16,
+    pub recoil: f32,
+    pub reloading: bool,
+    pub empty: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WeaponError {
+    InvalidSpecification,
+    InvalidDelta,
+    MagazineExceedsCapacity { loaded: u16, capacity: u16 },
+    AlreadyReloading,
+    MagazineFull,
+    NoReserveAmmo,
+}
+
+impl WeaponState {
+    pub fn new(spec: WeaponSpec, magazine: u16, reserve: u16) -> Result<Self, WeaponError> {
+        spec.validate()?;
+        if magazine > spec.magazine_capacity {
+            return Err(WeaponError::MagazineExceedsCapacity {
+                loaded: magazine,
+                capacity: spec.magazine_capacity,
+            });
+        }
+        Ok(Self {
+            spec,
+            magazine,
+            reserve,
+            fire_cooldown: 0.0,
+            reload_remaining: None,
+            recoil: 0.0,
+        })
+    }
+
+    pub const fn magazine(self) -> u16 {
+        self.magazine
+    }
+
+    pub const fn reserve(self) -> u16 {
+        self.reserve
+    }
+
+    pub const fn recoil(self) -> f32 {
+        self.recoil
+    }
+
+    pub const fn is_reloading(self) -> bool {
+        self.reload_remaining.is_some()
+    }
+
+    /// Begin a reload. Ammo is transferred only after the full reload timer.
+    pub fn start_reload(&mut self) -> Result<(), WeaponError> {
+        if self.reload_remaining.is_some() {
+            return Err(WeaponError::AlreadyReloading);
+        }
+        if self.magazine >= self.spec.magazine_capacity {
+            return Err(WeaponError::MagazineFull);
+        }
+        if self.reserve == 0 {
+            return Err(WeaponError::NoReserveAmmo);
+        }
+        self.reload_remaining = Some(self.spec.reload_seconds);
+        Ok(())
+    }
+
+    /// Update timers and process a held trigger. Call from each fixed step.
+    pub fn advance(
+        &mut self,
+        delta_seconds: f32,
+        input: WeaponInput,
+    ) -> Result<WeaponFrame, WeaponError> {
+        if !delta_seconds.is_finite() || delta_seconds <= 0.0 {
+            return Err(WeaponError::InvalidDelta);
+        }
+
+        self.fire_cooldown = (self.fire_cooldown - delta_seconds).max(0.0);
+        self.recoil = (self.recoil - self.spec.recoil_recovery_per_second * delta_seconds).max(0.0);
+
+        let mut reload_finished = false;
+        let mut reloaded_rounds = 0;
+        if let Some(remaining) = self.reload_remaining {
+            let updated = remaining - delta_seconds;
+            if updated <= 0.0 {
+                let missing = self.spec.magazine_capacity - self.magazine;
+                reloaded_rounds = missing.min(self.reserve);
+                self.magazine += reloaded_rounds;
+                self.reserve -= reloaded_rounds;
+                self.reload_remaining = None;
+                reload_finished = true;
+            } else {
+                self.reload_remaining = Some(updated);
+            }
+        }
+
+        let shot = if input.trigger_held
+            && self.reload_remaining.is_none()
+            && self.fire_cooldown <= f32::EPSILON
+            && self.magazine > 0
+        {
+            self.magazine -= 1;
+            self.fire_cooldown = self.spec.fire_interval_seconds()?;
+            self.recoil = (self.recoil + self.spec.recoil_per_shot).min(self.spec.max_recoil);
+            Some(ShotEvent {
+                magazine_after: self.magazine,
+                recoil_after: self.recoil,
+            })
+        } else {
+            None
+        };
+
+        Ok(WeaponFrame {
+            shot,
+            reloaded_rounds,
+            reload_finished,
+            magazine: self.magazine,
+            reserve: self.reserve,
+            recoil: self.recoil,
+            reloading: self.reload_remaining.is_some(),
+            empty: self.magazine == 0,
+        })
+    }
+}
+
+impl core::fmt::Display for WeaponError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::InvalidSpecification => f.write_str("invalid weapon gameplay specification"),
+            Self::InvalidDelta => f.write_str("weapon delta must be finite and positive"),
+            Self::MagazineExceedsCapacity { loaded, capacity } => {
+                write!(f, "magazine has {loaded} rounds; capacity is {capacity}")
+            }
+            Self::AlreadyReloading => f.write_str("weapon is already reloading"),
+            Self::MagazineFull => f.write_str("magazine is already full"),
+            Self::NoReserveAmmo => f.write_str("no reserve ammunition remains"),
+        }
+    }
+}
+
+impl std::error::Error for WeaponError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn weapon() -> WeaponState {
+        WeaponState::new(AK47_GAMEPLAY_PROFILE, 30, 60).unwrap()
+    }
+
+    #[test]
+    fn trigger_fires_immediately_then_obeys_real_time_cadence() {
+        let mut gun = weapon();
+        let first = gun
+            .advance(1.0 / 120.0, WeaponInput { trigger_held: true })
+            .unwrap();
+        assert!(first.shot.is_some());
+        assert_eq!(first.magazine, 29);
+
+        let mut later_shots = 0;
+        for _ in 0..24 {
+            let frame = gun
+                .advance(1.0 / 120.0, WeaponInput { trigger_held: true })
+                .unwrap();
+            later_shots += u32::from(frame.shot.is_some());
+        }
+        assert_eq!(later_shots, 2);
+        assert_eq!(gun.magazine(), 27);
+    }
+
+    #[test]
+    fn reload_completes_after_elapsed_seconds_and_transfers_only_available_ammo() {
+        let mut gun = WeaponState::new(AK47_GAMEPLAY_PROFILE, 28, 3).unwrap();
+        gun.start_reload().unwrap();
+        for _ in 0..253 {
+            gun.advance(1.0 / 120.0, WeaponInput::default()).unwrap();
+        }
+        assert_eq!(gun.magazine(), 30);
+        assert_eq!(gun.reserve(), 1);
+        assert!(!gun.is_reloading());
+    }
+
+    #[test]
+    fn reload_blocks_fire_until_complete() {
+        let mut gun = WeaponState::new(AK47_GAMEPLAY_PROFILE, 10, 10).unwrap();
+        gun.start_reload().unwrap();
+        let frame = gun
+            .advance(1.0 / 120.0, WeaponInput { trigger_held: true })
+            .unwrap();
+        assert!(frame.shot.is_none());
+        assert!(frame.reloading);
+    }
+
+    #[test]
+    fn empty_magazine_does_not_fire() {
+        let mut gun = WeaponState::new(AK47_GAMEPLAY_PROFILE, 0, 10).unwrap();
+        let frame = gun
+            .advance(1.0 / 120.0, WeaponInput { trigger_held: true })
+            .unwrap();
+        assert!(frame.shot.is_none());
+        assert!(frame.empty);
+    }
+
+    #[test]
+    fn recoil_is_accumulated_and_recovers_with_time() {
+        let mut gun = weapon();
+        gun.advance(1.0 / 120.0, WeaponInput { trigger_held: true })
+            .unwrap();
+        let before = gun.recoil();
+        for _ in 0..120 {
+            gun.advance(1.0 / 120.0, WeaponInput::default()).unwrap();
+        }
+        assert!(gun.recoil() < before);
+    }
+
+    #[test]
+    fn validates_magazine_and_reload_inputs() {
+        assert!(matches!(
+            WeaponState::new(AK47_GAMEPLAY_PROFILE, 31, 0),
+            Err(WeaponError::MagazineExceedsCapacity { .. })
+        ));
+        let mut gun = weapon();
+        assert_eq!(gun.start_reload(), Err(WeaponError::MagazineFull));
+        assert_eq!(
+            gun.advance(0.0, WeaponInput::default()),
+            Err(WeaponError::InvalidDelta)
+        );
+    }
+}

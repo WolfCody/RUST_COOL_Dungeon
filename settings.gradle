@@ -1,16 +1,13 @@
-//core game code modules
+// Shared game and framework modules
 include ':SPD-classes'
 include ':core'
 
-//platform modules
+// Supported application platform: Android only.
 include ':android'
-include ':desktop'
 
-//service modules
+// Shared service modules
 include ':services'
-    //updates
-    include ':services:updates:debugUpdates'
-    include ':services:updates:githubUpdates'
-    //news
-    include ':services:news:debugNews'
-    include ':services:news:shatteredNews'
+include ':services:updates:debugUpdates'
+include ':services:updates:githubUpdates'
+include ':services:news:debugNews'
+include ':services:news:shatteredNews'

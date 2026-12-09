@@ -1,33 +1,42 @@
-# Rust migration and pseudo-3D direction
+# Current Rust migration and pseudo-3D direction
 
-> Status: incremental Rust migration with tested host-side algorithm ports. The game runtime and pseudo-3D renderer have not yet been ported wholesale.
+> This file is an index to the canonical specifications. Older text in its Git history proposed optional isometric rendering and turn-based gameplay; those proposals are superseded and must not be used for new implementation work.
 
-## Goals
+## Binding project decisions
 
-- Move 100% of maintained production source lines to Rust, measured by production source lines of code (SLOC).
+- **Platform:** Android only. Do not restore the removed desktop or iOS application targets.
+- **Game:** real-time first-person FPS, not a faster turn-based roguelike. Player movement, looking, aiming, firing, reloading and enemy combat run continuously.
+- **Visuals:** gritty retro-horror pseudo-3D in the broad visual spirit of *Buckshot Roulette*: low-poly forms, industrial materials, strong localized light/shadow and restrained retro post-processing. Use original or properly licensed content; do not copy protected game assets.
+- **Rendering:** perspective first-person camera, Rust DDA wall queries, depth-aware world rendering and a separate 3D firearm viewmodel. Oblique projection is reserved for minimap/debug use.
+- **Rust migration:** reach at least 75% of maintained production SLOC as the interim milestone and 100% as the final goal. Measure with `tools/rust_migration_metrics.py`; do not treat file counts or disconnected parallel implementations as migrated code.
+- **AK-47:** the Astrien Sketchfab Low Poly AK-47 is an external candidate only. It is not committed or integrated; verify its exact CC BY-NC terms and compatibility before downloading, converting or bundling it.
+
+- Reach the requested 75% interim Rust production-SLOC milestone, then move 100% of maintained production source lines to Rust.
 - Preserve recognizable grid-based roguelike gameplay, save data, content, and supported platform behavior during the transition.
 - Keep the game playable after every migration milestone; avoid an all-at-once rewrite.
 - Introduce pseudo-3D as an optional visual presentation layer while retaining the existing tile/grid simulation as the source of truth.
 - Give the fork its own humorous, chaotic identity without obscuring upstream attribution.
 
-## Verified repository status — 2026-12-09
+## Verified repository status — 2026-12-10
 
-For the canonical, continuously updated SLOC baseline, module inventory, and runtime-integration status, see [RUST_MIGRATION.md](RUST_MIGRATION.md). Rerun the repository metric script for a newer snapshot.
+## Non-negotiable engineering constraints
 
 The fork is a Gradle-based Shattered Pixel Dungeon derivative. Android and desktop still launch the legacy Java game. The unused iOS launcher has been retired from this fork. Rust is not yet the authoritative application runtime, and no Java gameplay subsystem has been removed.
 
 ### Production-SLOC measurement
 
-The latest successful Rust migration workflow ran on `main0` commit `f0e92369aca084a20c9012fed810a8a6c86d0179` ([run #48385001663](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48385001663)) and reported:
+The latest successful full Rust workflow is [run #48398352682](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48398352682), on `main0` code commit `1e83ecb0e9c0a406322f39e96c7803f2fbb212df`. The current `main0` head is `1e83ecb0e9c0a406322f39e96c7803f2fbb212df`; commits after the validated code snapshot changed only migration documentation and Rust formatting. Formatting, all workspace tests, Clippy with warnings denied, and the production source-line inventory passed.
 
 | Metric | SLOC |
 |---|---:|
-| Rust production source | 5,156 |
+| Rust production source | 7,600 |
 | Non-Rust production source | 165,776 |
-| Total eligible source | 170,932 |
-| Rust share | **3.02%** |
-| Target | **100.00%** |
-| Remaining gap | **96.98 percentage points** |
+| Total eligible source | 173,376 |
+| Rust share | **4.38%** |
+| Interim milestone | **75.00%** |
+| Gap to interim milestone | **70.62 percentage points** |
+| Final completion target | **100.00%** |
+| Remaining gap to final target | **95.62 percentage points** |
 
 Reproduce it with:
 
@@ -37,20 +46,20 @@ python3 tools/rust_migration_metrics.py
 
 The scanner counts non-empty, non-comment-only source lines in maintained production roots. It excludes tests, inline Rust cfg(test) modules, generated/build output, vendored dependencies, assets, translations, and documentation. Keep the same filters for every comparison.
 
-The current tree has **30 Rust source files and 1,322 Java source files** (24 under `rust/`, 6 under the separate `standalone/` workspace). The migration SLOC scanner excludes `standalone/` because it is an independent package, not a port of the inherited runtime; file counts are only an inventory, not a progress measure. The duplicate unexported `ballistica.rs` implementation was removed; `ballistics.rs` is the single canonical projectile-tracing implementation.
+The current tree has **43 Rust source files and 1,322 Java source files** (35 under `rust/`, 8 under the separate `standalone/` workspace). The migration SLOC scanner excludes `standalone/` because it is an independent package, not a port of the inherited runtime; file counts are only an inventory, not a progress measure. The duplicate unexported `ballistica.rs` implementation was removed; `ballistics.rs` is the single canonical projectile-tracing implementation.
 
-The 100% target is **not yet reached**. The current 3.02% represents tested algorithm kernels, not a completed runtime migration.
+The 75% interim milestone and 100% final migration target are both **not yet reached**. The current 4.38% represents tested algorithm kernels, not a completed runtime migration.
 
 ### Rust code currently present
 
-- **dungeon-core:** platform-independent kernels for deterministic RNG, geometry/grid, visibility, projectiles, actor scheduling, buffs, combat/health, firearms, Blob fields and elemental effects, room layout/placement, recursive inventory/bags, and character movement. See [RUST_MIGRATION.md](RUST_MIGRATION.md) for the full module inventory and remaining adapter work.
-- **dungeon-pathfinding:** deterministic eight-neighbour distance maps, shortest-path reconstruction, first-step lookup, finite movement limits, blocked-start support, and getStepBack retreat selection.
+- **dungeon-core:** platform-independent kernels for deterministic RNG, geometry/grid, visibility, projectiles, actor scheduling, buffs, Hero attack/defense/damage calculations, combat/health, firearms, Blob fields and elemental effects, room layout/placement, RegularBuilder setup/branch creation, recursive inventory/bags, character movement, Mob.chooseEnemy target selection and platform-independent Mob state decisions. See [RUST_MIGRATION.md](RUST_MIGRATION.md) for the full module inventory and remaining adapter work.
+- **dungeon-pathfinding:** deterministic eight-neighbour distance maps, shortest-path reconstruction, first-step lookup, finite movement limits, blocked-start support, getStepBack retreat selection, and the cached Mob.getCloser route policy.
 
 The duplicate full pathfinding module previously added to dungeon-core was removed. Keep dungeon-pathfinding as the sole path/retreat API; dungeon-core owns shared grid primitives and the generic grid-distance utility.
 
-The latest successful Rust migration workflow passed formatting, **183 unit tests** (165 in dungeon-core, 12 in dungeon-pathfinding, and 6 in dungeon-render), Clippy with warnings denied, and the SLOC inventory.
+The latest successful Rust migration workflow passed formatting, **299 unit tests** (253 in dungeon-core, 17 in dungeon-fps, 23 in dungeon-pathfinding, and 6 in dungeon-render), Clippy with warnings denied, and the SLOC inventory.
 
-**Still outstanding:** Java parity fixtures for PathFinder, ShadowCaster, and Ballistica; migrating entity-specific Level field-of-view rules; wiring Rust operations into the application runtime; save compatibility; and Android and desktop build/smoke tests.
+**Still outstanding:** Java parity fixtures for PathFinder, ShadowCaster, Ballistica, Mob target-selection/HashSet tie ordering, Mob state-machine transitions and stealth detection formulas, Mob path-cache decisions, and Hero combat calculations; wiring Rust operations into the application runtime (including real Actor/Level/Buff/RNG/PathFinder and Hero equipment/buff snapshots); save compatibility; and Android and desktop build/smoke tests.
 
 ## Target architecture
 
@@ -67,6 +76,8 @@ Expand the Cargo workspace incrementally. Suggested boundaries:
 | dungeon-app | Application orchestration and platform entry points |
 
 The first three crates exist. The remaining rows describe planned boundaries, not crates already implemented.
+
+A separate `standalone/` Apache-2.0 clean-room package is also under development. It now has grid-based dungeon generation, pathfinding, a playable turn loop, a basic actor/combat model and deterministic enemy response rules. Its dedicated workflow passed formatting, all **46 tests**, and Clippy with warnings denied ([run #48388275194](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48388275194)). It is not part of the legacy-runtime SLOC numerator or denominator.
 
 Keep platform-specific APIs behind small interfaces. Rust should own gameplay rules and shared systems; Java/Gradle should initially remain as a compatibility shell for platform startup and APIs that have not yet been replaced. Avoid a large Java-to-Rust bridge for every tiny method.
 
