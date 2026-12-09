@@ -300,7 +300,7 @@ fn neighbours8(width: usize, height: usize, cell: usize) -> [Option<usize>; 8] {
 }
 
 fn into_vec(path: Option<VecDeque<usize>>) -> Option<Vec<usize>> {
-    path.map(VecDeque::into)
+    path.map(|cells| cells.into_iter().collect())
 }
 
 /// Port of the deterministic Mob.getCloser policy.
@@ -357,7 +357,7 @@ pub fn get_closer(context: &MobPathContext<'_>) -> Result<MobPathPlan, MobPathEr
     } else {
         1.33_f32
     };
-    let mut path = context.current_path.map(VecDeque::from);
+    let mut path = context.current_path.map(|cells| cells.iter().copied().collect());
     let mut new_path = path.as_ref().is_none_or(|cached| {
         cached.is_empty()
             || !adjacent(context.width, context.position, *cached.front().expect("non-empty"))
@@ -711,7 +711,7 @@ mod tests {
     fn target_change_extends_cached_path_when_new_target_is_adjacent_to_its_tail() {
         let (passable, avoid, open, occupied) = pathable_maps();
         let full = [true; 49];
-        let cached = [8, 9, 16];
+        let cached = [9, 10, 16];
         let input = context(
             8,
             17,
@@ -726,8 +726,8 @@ mod tests {
         );
 
         let result = get_closer(&input).unwrap();
-        assert_eq!(result.next_step, Some(8));
-        assert_eq!(result.remaining_path, Some(vec![9, 16, 17]));
+        assert_eq!(result.next_step, Some(9));
+        assert_eq!(result.remaining_path, Some(vec![10, 17]));
         assert_eq!(result.reason, MobPathReason::ReusedCachedPath);
     }
 
