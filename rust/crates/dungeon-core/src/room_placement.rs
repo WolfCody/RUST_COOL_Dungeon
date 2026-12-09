@@ -75,9 +75,7 @@ pub fn find_free_space(
 
             // Legacy Point.length multiplies and adds signed i32 values before
             // converting the result to f64 for sqrt.
-            let squared = dx
-                .wrapping_mul(dx)
-                .wrapping_add(dy.wrapping_mul(dy));
+            let squared = dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy));
             let distance = (f64::from(squared).sqrt()) as f32;
             if distance < closest_distance {
                 closest_distance = distance;
@@ -147,8 +145,7 @@ pub fn angle_between_points(from: [f32; 2], to: [f32; 2]) -> f32 {
     let dy = to[1] - from[1];
     let slope = f64::from(dy / dx);
 
-    let mut angle =
-        (DEGREES_PER_RADIAN * (slope.atan() + core::f64::consts::FRAC_PI_2)) as f32;
+    let mut angle = (DEGREES_PER_RADIAN * (slope.atan() + core::f64::consts::FRAC_PI_2)) as f32;
     if from[0] > to[0] {
         angle -= 180.0;
     }
@@ -200,10 +197,7 @@ mod tests {
 
     #[test]
     fn clips_multiple_obstacles_until_space_is_clear() {
-        let obstacles = [
-            RoomBounds::new(2, -1, 6, 1),
-            RoomBounds::new(-5, -1, -2, 1),
-        ];
+        let obstacles = [RoomBounds::new(2, -1, 6, 1), RoomBounds::new(-5, -1, -2, 1)];
         let space = find_free_space(PointI::new(0, 0), &obstacles, 4, || {
             panic!("no width/height tie expected")
         });
