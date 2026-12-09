@@ -58,15 +58,15 @@ impl<'a> GridCollision<'a> {
                 actual: solid.len(),
             });
         }
-        Ok(Self { width, height, solid })
+        Ok(Self {
+            width,
+            height,
+            solid,
+        })
     }
 
     pub fn can_occupy(self, center: Vec2, radius: f32) -> bool {
-        if !center.x.is_finite()
-            || !center.y.is_finite()
-            || !radius.is_finite()
-            || radius <= 0.0
-        {
+        if !center.x.is_finite() || !center.y.is_finite() || !radius.is_finite() || radius <= 0.0 {
             return false;
         }
 
@@ -142,7 +142,9 @@ impl ControllerConfig {
             self.collision_radius,
             self.eye_height,
         ];
-        if positive.iter().any(|value| !value.is_finite() || *value <= 0.0)
+        if positive
+            .iter()
+            .any(|value| !value.is_finite() || *value <= 0.0)
             || self.max_pitch_radians >= FRAC_PI_2
             || self.sprint_speed < self.walk_speed
         {
@@ -244,16 +246,14 @@ impl PlayerController {
             return Err(ControllerError::NonFiniteInput);
         }
 
-        self.yaw_radians =
-            (self.yaw_radians + input.mouse_delta_x * self.config.mouse_sensitivity)
-                .rem_euclid(TAU);
+        self.yaw_radians = (self.yaw_radians + input.mouse_delta_x * self.config.mouse_sensitivity)
+            .rem_euclid(TAU);
         let vertical_look = if self.config.invert_y {
             input.mouse_delta_y
         } else {
             -input.mouse_delta_y
         };
-        self.pitch_radians = (self.pitch_radians
-            + vertical_look * self.config.mouse_sensitivity)
+        self.pitch_radians = (self.pitch_radians + vertical_look * self.config.mouse_sensitivity)
             .clamp(
                 -self.config.max_pitch_radians,
                 self.config.max_pitch_radians,
@@ -263,9 +263,7 @@ impl PlayerController {
         let right_axis = input.move_right.clamp(-1.0, 1.0);
         let forward = Vec2::new(self.yaw_radians.sin(), self.yaw_radians.cos());
         let right = Vec2::new(self.yaw_radians.cos(), -self.yaw_radians.sin());
-        let mut desired_direction = forward
-            .scaled(forward_axis)
-            .plus(right.scaled(right_axis));
+        let mut desired_direction = forward.scaled(forward_axis).plus(right.scaled(right_axis));
         let direction_length = desired_direction.length();
         if direction_length > 1.0 {
             desired_direction = desired_direction.scaled(1.0 / direction_length);
@@ -287,11 +285,7 @@ impl PlayerController {
         } else {
             self.config.ground_friction
         };
-        self.velocity = move_towards(
-            self.velocity,
-            target_velocity,
-            acceleration * delta_seconds,
-        );
+        self.velocity = move_towards(self.velocity, target_velocity, acceleration * delta_seconds);
 
         let next_x = Vec2::new(
             self.position.x + self.velocity.x * delta_seconds,
@@ -342,7 +336,9 @@ impl std::error::Error for CollisionError {}
 impl core::fmt::Display for ControllerError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::InvalidConfiguration => f.write_str("invalid first-person controller configuration"),
+            Self::InvalidConfiguration => {
+                f.write_str("invalid first-person controller configuration")
+            }
             Self::InvalidDelta => f.write_str("controller delta must be finite and positive"),
             Self::NonFiniteInput => f.write_str("controller input contains a non-finite value"),
             Self::AimRay(error) => write!(f, "could not create aim ray: {error}"),
@@ -367,12 +363,8 @@ mod tests {
     #[test]
     fn mouse_look_updates_yaw_and_clamps_pitch() {
         let map = open_map();
-        let mut player = PlayerController::new(
-            Vec2::new(10.0, 10.0),
-            0.0,
-            ControllerConfig::default(),
-        )
-        .unwrap();
+        let mut player =
+            PlayerController::new(Vec2::new(10.0, 10.0), 0.0, ControllerConfig::default()).unwrap();
         player
             .update(
                 1.0 / 120.0,
@@ -430,12 +422,8 @@ mod tests {
         for y in 0..20 {
             map[y * 20 + 11] = true;
         }
-        let mut player = PlayerController::new(
-            Vec2::new(10.0, 5.0),
-            0.0,
-            ControllerConfig::default(),
-        )
-        .unwrap();
+        let mut player =
+            PlayerController::new(Vec2::new(10.0, 5.0), 0.0, ControllerConfig::default()).unwrap();
         for _ in 0..120 {
             player
                 .update(
@@ -487,11 +475,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            player.update(
-                0.0,
-                ControlInput::default(),
-                collision(&map)
-            ),
+            player.update(0.0, ControlInput::default(), collision(&map)),
             Err(ControllerError::InvalidDelta)
         );
     }
