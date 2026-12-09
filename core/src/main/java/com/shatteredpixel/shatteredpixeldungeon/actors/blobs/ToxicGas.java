@@ -53,12 +53,8 @@ public class ToxicGas extends Blob implements Hero.Doom {
 			for (int j = area.top; j < area.bottom; j++){
 				cell = i + j*Dungeon.level.width();
 				if (cur[cell] > 0 && (ch = Actor.findChar( cell )) != null) {
-					long damage = nativeDamageAtCell(
-							cur[cell],
-							ch.isImmune(this.getClass()),
-							scalingDepth);
-					if ((damage >>> 32) != 0L) {
-						ch.damage((int)damage, this);
+					if (!ch.isImmune(this.getClass())) {
+						ch.damage(damage, this);
 					}
 				}
 			}
