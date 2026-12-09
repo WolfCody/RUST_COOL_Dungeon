@@ -33,8 +33,16 @@ import com.shatteredpixel.shatteredpixeldungeon.effects.particles.SnowParticle;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.levels.rooms.special.MagicalFireRoom;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RustLibrary;
 
 public class Freezing extends Blob {
+
+    static {
+        RustLibrary.ensureLoaded();
+    }
+
+    private static native long nativeCharacterEffect(boolean alreadyFrosted, boolean alreadyChilled,
+            float chillCooldown, float chillResistance, boolean inWater, boolean frostImmune);
 	
 	@Override
 	protected void evolve() {
@@ -68,27 +76,26 @@ public class Freezing extends Blob {
 	public static void freeze( int cell ){
 		Char ch = Actor.findChar( cell );
 		if (ch != null && !ch.isImmune(Freezing.class)) {
-			if (ch.buff(Frost.class) != null){
-				Buff.affect(ch, Frost.class, 2f);
-			} else {
-				Chill chill = ch.buff(Chill.class);
-				float turnsToAdd = Dungeon.level.water[cell] ? 5f : 3f;
-				if (chill != null){
-					float chillToCap = Chill.DURATION - chill.cooldown();
-					chillToCap /= ch.resist(Chill.class); //account for resistance to chill
-					turnsToAdd = Math.min(turnsToAdd, chillToCap);
-				}
-				if (turnsToAdd > 0f) {
-					Buff.affect(ch, Chill.class, turnsToAdd);
-				}
-				if (chill != null
-						&& chill.cooldown() >= Chill.DURATION &&
-						!ch.isImmune(Frost.class)){
-					Buff.affect(ch, Frost.class, Frost.DURATION);
-				}
+			boolean alreadyFrosted = ch.buff(Frost.class) != null;
+			Chill chill = alreadyFrosted ? null : ch.buff(Chill.class);
+			long effects = nativeCharacterEffect(
+					alreadyFrosted,
+					chill != null,
+					chill != null ? chill.cooldown() : 0f,
+					chill != null ? ch.resist(Chill.class) : 1f,
+					Dungeon.level.water[cell],
+					chill != null && ch.isImmune(Frost.class)
+			);
+			float chillDuration = Float.intBitsToFloat((int)effects);
+			float frostDuration = Float.intBitsToFloat((int)(effects >>> 32));
+			if (chillDuration > 0f) {
+				Buff.affect(ch, Chill.class, chillDuration);
+			}
+			if (frostDuration > 0f) {
+				Buff.affect(ch, Frost.class, frostDuration);
 			}
 		}
-		
+
 		Heap heap = Dungeon.level.heaps.get( cell );
 		if (heap != null) heap.freeze();
 	}
