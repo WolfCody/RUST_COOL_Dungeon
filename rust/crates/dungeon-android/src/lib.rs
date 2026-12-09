@@ -10,13 +10,13 @@ mod viewmodel_jni;
 
 use dungeon_core::{
     bleeding,
-    corrosion::{CorrosionState, CorrosionTickOutcome},
     blob_effects::{
         self, FireCellInput, FireCellOutcome, FreezingCellOutcome, FreezingCharacterInput,
         FreezingCharacterOutcome,
     },
     blobs::{evolve_blob_buffers, BlobTick},
     burning::{BurningState, BurningTickInput},
+    corrosion::{CorrosionState, CorrosionTickOutcome},
     dungeon_seed,
     geometry::PointI,
     geometry::RectI,
@@ -54,10 +54,7 @@ const CORROSION_SPEND_TICK: jint = 1 << 1;
 const CORROSION_DETACH: jint = 1 << 2;
 const CORROSION_UPDATE_INCOMING_DOT: jint = 1 << 3;
 
-fn pack_corrosion_tick(
-    state: CorrosionState,
-    outcome: CorrosionTickOutcome,
-) -> [jint; 4] {
+fn pack_corrosion_tick(state: CorrosionState, outcome: CorrosionTickOutcome) -> [jint; 4] {
     let mut flags = 0;
     if outcome.damage.is_some() {
         flags |= CORROSION_HAS_DAMAGE | CORROSION_SPEND_TICK;
@@ -249,7 +246,10 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_buff
     output: JIntArray<'_>,
 ) -> jboolean {
     if env.get_array_length(&output).unwrap_or(-1) != 4 {
-        throw_illegal_argument(&mut env, "Corrosion tick output must contain exactly 4 integers");
+        throw_illegal_argument(
+            &mut env,
+            "Corrosion tick output must contain exactly 4 integers",
+        );
         return 0;
     }
 
@@ -272,8 +272,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_buff
     remaining: jfloat,
     scaling_depth: jint,
 ) -> jint {
-    CorrosionState::from_saved_state(damage, remaining)
-        .total_incoming_damage(scaling_depth)
+    CorrosionState::from_saved_state(damage, remaining).total_incoming_damage(scaling_depth)
 }
 
 /// Advance one Poison tick and return [remainingBits, damage, actionFlags].
@@ -1295,9 +1294,8 @@ pub extern "system" fn Java_com_watabou_utils_PathFinder_nativeGetStepBack(
 #[cfg(test)]
 mod corrosion_jni_tests {
     use super::{
-        pack_corrosion_tick, CorrosionState, CorrosionTickOutcome,
-        CORROSION_DETACH, CORROSION_HAS_DAMAGE, CORROSION_SPEND_TICK,
-        CORROSION_UPDATE_INCOMING_DOT,
+        pack_corrosion_tick, CorrosionState, CorrosionTickOutcome, CORROSION_DETACH,
+        CORROSION_HAS_DAMAGE, CORROSION_SPEND_TICK, CORROSION_UPDATE_INCOMING_DOT,
     };
 
     #[test]
@@ -1311,14 +1309,16 @@ mod corrosion_jni_tests {
         assert_eq!(packed[2], 5);
         assert_eq!(
             packed[3],
-            CORROSION_HAS_DAMAGE | CORROSION_SPEND_TICK | CORROSION_DETACH
+            CORROSION_HAS_DAMAGE
+                | CORROSION_SPEND_TICK
+                | CORROSION_DETACH
                 | CORROSION_UPDATE_INCOMING_DOT
         );
     }
 
     #[test]
     fn dead_corrosion_target_packs_detach_without_spending_or_mutating_state() {
-        let state = CorrosionState::from_saved_state(4.25, 2.5);
+        let mut state = CorrosionState::from_saved_state(4.25, 2.5);
         let outcome = state.tick(false, 10);
         let packed = pack_corrosion_tick(state, outcome);
 
