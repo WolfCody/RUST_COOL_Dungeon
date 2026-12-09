@@ -133,7 +133,8 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_blob
     volume: jint,
     immune: jboolean,
 ) -> jfloat {
-    dungeon_core::confusion_gas::confusion_gas_duration_at_cell(volume, immune != 0).unwrap_or(0.0)
+    dungeon_core::confusion_gas::confusion_gas_duration_at_cell(volume, immune != 0)
+        .unwrap_or(0.0)
 }
 
 /// Canonicalize valid seed codes while returning arbitrary text unchanged.
