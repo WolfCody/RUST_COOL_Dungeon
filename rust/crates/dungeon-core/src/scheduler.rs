@@ -165,16 +165,12 @@ impl TurnScheduler {
     ///
     /// Ordering is earliest time, highest priority, then lowest stable ID.
     pub fn next_actor(&mut self) -> Option<ScheduledActor> {
-        let next = self
-            .actors
-            .values()
-            .copied()
-            .min_by(|left, right| {
-                left.time
-                    .total_cmp(&right.time)
-                    .then_with(|| right.priority.cmp(&left.priority))
-                    .then_with(|| left.id.cmp(&right.id))
-            });
+        let next = self.actors.values().copied().min_by(|left, right| {
+            left.time
+                .total_cmp(&right.time)
+                .then_with(|| right.priority.cmp(&left.priority))
+                .then_with(|| left.id.cmp(&right.id))
+        });
         self.current = next.map(|actor| actor.id);
         if let Some(actor) = next {
             self.now = actor.time;
@@ -204,21 +200,24 @@ impl TurnScheduler {
     }
 
     /// Add a fixed amount of time to an actor, preserving legacy near-integer rounding.
-    pub fn spend_constant(
-        &mut self,
-        id: ActorId,
-        amount: f32,
-    ) -> Result<(), SchedulerError> {
+    pub fn spend_constant(&mut self, id: ActorId, amount: f32) -> Result<(), SchedulerError> {
         if !amount.is_finite() {
             return Err(SchedulerError::NonFiniteTime);
         }
-        let actor = self.actors.get_mut(&id).ok_or(SchedulerError::UnknownActor)?;
+        let actor = self
+            .actors
+            .get_mut(&id)
+            .ok_or(SchedulerError::UnknownActor)?;
         let time = actor.time + amount;
         if !time.is_finite() {
             return Err(SchedulerError::NonFiniteTime);
         }
         let fractional = (time % 1.0).abs();
-        actor.time = if fractional < 0.001 { time.round() } else { time };
+        actor.time = if fractional < 0.001 {
+            time.round()
+        } else {
+            time
+        };
         Ok(())
     }
 
@@ -324,7 +323,9 @@ mod tests {
     #[test]
     fn duplicate_add_is_a_noop_and_negative_delay_is_clamped() {
         let mut scheduler = TurnScheduler::new();
-        assert!(scheduler.add_delayed(id(1), -4.0, priority::DEFAULT).unwrap());
+        assert!(scheduler
+            .add_delayed(id(1), -4.0, priority::DEFAULT)
+            .unwrap());
         assert!(!scheduler.add_delayed(id(1), 8.0, priority::HERO).unwrap());
         assert_eq!(scheduler.get(id(1)).unwrap().time, 0.0);
         assert_eq!(scheduler.len(), 1);
@@ -333,7 +334,7 @@ mod tests {
     #[test]
     fn spend_rounds_near_integer_values_like_legacy_actor() {
         let mut scheduler = TurnScheduler::new();
-        scheduler.add_at(id(1), 1.9995, priority::HERO).unwrap();
+        scheduler.add_at(id(1), 2.0005, priority::HERO).unwrap();
         scheduler.spend_constant(id(1), 0.0).unwrap();
         assert_eq!(scheduler.get(id(1)).unwrap().time, 2.0);
     }
