@@ -400,7 +400,10 @@ mod tests {
         let grid = grid();
         let mut field = BlobField::new(grid);
         assert_eq!(field.seed(grid, 49, 1), Err(BlobError::CellOutOfBounds));
-        assert_eq!(field.tick(grid, &[false; 48]), Err(BlobError::BlockingMaskLengthMismatch));
+        assert_eq!(
+            field.tick(grid, &[false; 48]),
+            Err(BlobError::BlockingMaskLengthMismatch)
+        );
         assert_eq!(field.clear(49), Err(BlobError::CellOutOfBounds));
     }
 }
