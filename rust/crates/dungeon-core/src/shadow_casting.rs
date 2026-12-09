@@ -32,7 +32,9 @@ impl core::fmt::Display for ShadowCastError {
                 f,
                 "field-of-view buffer has {actual} cells; expected {expected}"
             ),
-            Self::BlockingLengthMismatch { expected, actual } => write!(f, "blocking map has {actual} cells; expected {expected}"),
+            Self::BlockingLengthMismatch { expected, actual } => {
+                write!(f, "blocking map has {actual} cells; expected {expected}")
+            }
             Self::OriginOutOfBounds { x, y } => {
                 write!(f, "field-of-view origin ({x}, {y}) is outside the map")
             }
