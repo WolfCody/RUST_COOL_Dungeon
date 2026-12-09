@@ -68,7 +68,10 @@ impl core::fmt::Display for PathError {
                 write!(f, "goal mask has length {actual}, expected {expected}")
             }
             Self::DistanceBufferLengthMismatch { expected, actual } => {
-                write!(f, "distance buffer has length {actual}, expected {expected}")
+                write!(
+                    f,
+                    "distance buffer has length {actual}, expected {expected}"
+                )
             }
             Self::QueueBufferLengthMismatch { expected, actual } => {
                 write!(f, "queue buffer has length {actual}, expected {expected}")
@@ -158,7 +161,6 @@ impl GridShape {
         Some(next_y * self.width + next_x)
     }
 }
-
 
 /// A value used by the legacy passability/goal masks.
 ///
@@ -254,8 +256,7 @@ where
 
             // The starting actor cell is a permitted terminal even when it
             // is blocked; this matches both legacy single- and multi-goal BFS.
-            if (passable[next].is_set() || stop_at == Some(next))
-                && distances[next] > next_distance
+            if (passable[next].is_set() || stop_at == Some(next)) && distances[next] > next_distance
             {
                 distances[next] = next_distance;
                 queue[tail] = next as i32;
@@ -693,17 +694,25 @@ pub fn get_step_back(
 mod tests {
     use super::*;
 
-
     #[test]
     fn caller_owned_distance_map_matches_java_neighbour_order() {
         let passable = [true; 9];
         let mut distances = [i32::MAX; 9];
         let mut queue = [-1; 9];
 
-        assert!(build_distance_map_into(
-            3, 3, &passable, PointI::new(1, 1),
-            &mut distances, &mut queue, None, None,
-        ).unwrap());
+        assert!(
+            build_distance_map_into(
+                3,
+                3,
+                &passable,
+                PointI::new(1, 1),
+                &mut distances,
+                &mut queue,
+                None,
+                None,
+            )
+            .unwrap()
+        );
 
         assert_eq!(distances, [1, 1, 1, 1, 0, 1, 1, 1, 1]);
         assert_eq!(&queue, &[4, 0, 3, 6, 1, 7, 2, 5, 8]);
@@ -716,15 +725,29 @@ mod tests {
         let mut queue = [0; 5];
 
         build_distance_map_into(
-            5, 1, &passable, PointI::new(2, 0),
-            &mut distances, &mut queue, Some(1), None,
-        ).unwrap();
+            5,
+            1,
+            &passable,
+            PointI::new(2, 0),
+            &mut distances,
+            &mut queue,
+            Some(1),
+            None,
+        )
+        .unwrap();
         assert_eq!(distances, [i32::MAX, 1, 0, 1, i32::MAX]);
 
         build_distance_map_into(
-            5, 1, &passable, PointI::new(2, 0),
-            &mut distances, &mut queue, Some(-1), None,
-        ).unwrap();
+            5,
+            1,
+            &passable,
+            PointI::new(2, 0),
+            &mut distances,
+            &mut queue,
+            Some(-1),
+            None,
+        )
+        .unwrap();
         assert_eq!(distances, [i32::MAX, i32::MAX, 0, i32::MAX, i32::MAX]);
     }
 
@@ -735,9 +758,16 @@ mod tests {
         let mut queue = [0; 5];
 
         let found = build_distance_map_into(
-            5, 1, &passable, PointI::new(0, 0),
-            &mut distances, &mut queue, None, Some(PointI::new(2, 0)),
-        ).unwrap();
+            5,
+            1,
+            &passable,
+            PointI::new(0, 0),
+            &mut distances,
+            &mut queue,
+            None,
+            Some(PointI::new(2, 0)),
+        )
+        .unwrap();
 
         assert!(found);
         assert_eq!(distances, [0, 1, 2, i32::MAX, i32::MAX]);
@@ -754,9 +784,15 @@ mod tests {
         let mut queue = [0; 9];
 
         assert!(build_distance_map_to_any_into(
-            3, 3, &passable, &goals, &mut distances, &mut queue,
+            3,
+            3,
+            &passable,
+            &goals,
+            &mut distances,
+            &mut queue,
             Some(PointI::new(1, 1)),
-        ).unwrap());
+        )
+        .unwrap());
         assert_eq!(&queue[..2], &[2, 6]);
         assert_eq!(distances[4], 1);
     }
@@ -770,9 +806,15 @@ mod tests {
         let mut queue = [23; 4];
 
         assert!(!build_distance_map_to_any_into(
-            2, 2, &passable, &goals, &mut distances, &mut queue,
+            2,
+            2,
+            &passable,
+            &goals,
+            &mut distances,
+            &mut queue,
             Some(PointI::new(0, 0)),
-        ).unwrap());
+        )
+        .unwrap());
         assert_eq!(distances, [17; 4]);
         assert_eq!(queue, [23; 4]);
     }
@@ -785,10 +827,19 @@ mod tests {
 
         assert_eq!(
             build_distance_map_into(
-                2, 2, &passable, PointI::new(0, 0),
-                &mut distances, &mut short_queue, None, None,
+                2,
+                2,
+                &passable,
+                PointI::new(0, 0),
+                &mut distances,
+                &mut short_queue,
+                None,
+                None,
             ),
-            Err(PathError::QueueBufferLengthMismatch { expected: 4, actual: 3 }),
+            Err(PathError::QueueBufferLengthMismatch {
+                expected: 4,
+                actual: 3
+            }),
         );
         assert_eq!(distances, [17; 4]);
     }
@@ -800,9 +851,16 @@ mod tests {
         let mut queue = [0; 6];
 
         build_distance_map_into(
-            3, 2, &passable, PointI::new(0, 0),
-            &mut distances, &mut queue, None, None,
-        ).unwrap();
+            3,
+            2,
+            &passable,
+            PointI::new(0, 0),
+            &mut distances,
+            &mut queue,
+            None,
+            None,
+        )
+        .unwrap();
         assert_eq!(distances[1], i32::MAX);
         assert_eq!(distances[5], 2);
     }
