@@ -360,7 +360,7 @@ fn build_demo_arena(width: usize, height: usize) -> Vec<bool> {
 /// Create a bounded FPS world with one player and one AI enemy.
 #[allow(unsafe_code)]
 #[no_mangle]
-pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_android_RustFpsBridge_nativeCreate(
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_fps_RustFpsBridge_nativeCreate(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
     width: jint,
@@ -425,7 +425,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_android_Rus
 /// Advance the authoritative FPS simulation and fill a reusable 20-float state array.
 #[allow(unsafe_code)]
 #[no_mangle]
-pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_android_RustFpsBridge_nativeStep(
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_fps_RustFpsBridge_nativeStep(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
     handle: jlong,
@@ -497,7 +497,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_android_Rus
 /// Cast one Rust DDA wall ray per view column into a reusable 3-float-per-column buffer.
 #[allow(unsafe_code)]
 #[no_mangle]
-pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_android_RustFpsBridge_nativeCastColumns(
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_fps_RustFpsBridge_nativeCastColumns(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
     handle: jlong,
@@ -582,7 +582,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_android_Rus
 /// Reset the catch-up accumulator after an Activity pause/resume boundary.
 #[allow(unsafe_code)]
 #[no_mangle]
-pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_android_RustFpsBridge_nativeResetClock(
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_fps_RustFpsBridge_nativeResetClock(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
     handle: jlong,
@@ -606,7 +606,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_android_Rus
 /// Release a session handle. Repeated closes are safe.
 #[allow(unsafe_code)]
 #[no_mangle]
-pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_android_RustFpsBridge_nativeDestroy(
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_fps_RustFpsBridge_nativeDestroy(
     _env: JNIEnv<'_>,
     _class: JClass<'_>,
     handle: jlong,
