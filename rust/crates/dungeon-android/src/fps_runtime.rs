@@ -239,6 +239,17 @@ impl AndroidFpsSession {
             return Ok(());
         }
 
+        let movement_intensity = controls
+            .move_forward
+            .hypot(controls.move_right)
+            .clamp(0.0, 1.0);
+        self.viewmodel_bob_phase = (self.viewmodel_bob_phase
+            + self.clock.step_seconds() as f32
+                * advance.fixed_steps as f32
+                * movement_intensity
+                * 8.2)
+            .rem_euclid(core::f32::consts::TAU);
+
         let look_x_per_step = accumulated_look_x / advance.fixed_steps as f32;
         let look_y_per_step = accumulated_look_y / advance.fixed_steps as f32;
         self.pending_look_x = 0.0;

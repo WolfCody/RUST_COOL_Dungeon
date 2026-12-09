@@ -9,6 +9,7 @@ mod viewmodel_jni;
 //! deterministic compatibility tests.
 
 mod fps_runtime;
+mod game_mode;
 mod viewmodel_jni;
 
 use dungeon_core::{
