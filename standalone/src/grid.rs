@@ -51,7 +51,9 @@ impl fmt::Display for GridError {
         match self {
             Self::EmptyDimensions => write!(f, "grid dimensions must be non-zero"),
             Self::DimensionOverflow => write!(f, "grid dimensions exceed addressable memory"),
-            Self::OutOfBounds(pos) => write!(f, "grid coordinate out of bounds: ({}, {})", pos.x, pos.y),
+            Self::OutOfBounds(pos) => {
+                write!(f, "grid coordinate out of bounds: ({}, {})", pos.x, pos.y)
+            },
             Self::WrongCellCount { expected, actual } => {
                 write!(f, "expected {expected} cells, received {actual}")
             }
@@ -73,23 +75,42 @@ impl TileMap {
         if width == 0 || height == 0 {
             return Err(GridError::EmptyDimensions);
         }
-        let len = width.checked_mul(height).ok_or(GridError::DimensionOverflow)?;
-        Ok(Self { width, height, cells: vec![fill; len] })
+        let len = width
+            .checked_mul(height)
+            .ok_or(GridError::DimensionOverflow)?;
+        Ok(Self {
+            width,
+            height,
+            cells: vec![fill; len],
+        })
     }
 
     pub fn from_cells(width: usize, height: usize, cells: Vec<Tile>) -> Result<Self, GridError> {
         if width == 0 || height == 0 {
             return Err(GridError::EmptyDimensions);
         }
-        let expected = width.checked_mul(height).ok_or(GridError::DimensionOverflow)?;
+        let expected = width
+            .checked_mul(height)
+            .ok_or(GridError::DimensionOverflow)?;
         if cells.len() != expected {
-            return Err(GridError::WrongCellCount { expected, actual: cells.len() });
+            return Err(GridError::WrongCellCount {
+                expected,
+                actual: cells.len(),
+            });
         }
-        Ok(Self { width, height, cells })
+        Ok(Self {
+            width,
+            height,
+            cells,
+        })
     }
 
-    pub const fn width(&self) -> usize { self.width }
-    pub const fn height(&self) -> usize { self.height }
+    pub const fn width(&self) -> usize {
+        self.width
+    }
+    pub const fn height(&self) -> usize {
+        self.height
+    }
 
     fn index(&self, pos: GridPos) -> Result<usize, GridError> {
         if pos.x < 0 || pos.y < 0 || pos.x as usize >= self.width || pos.y as usize >= self.height {
@@ -122,7 +143,10 @@ mod tests {
         let mut map = TileMap::new(3, 2, Tile::Wall).unwrap();
         map.set(GridPos::new(2, 1), Tile::Exit).unwrap();
         assert_eq!(map.get(GridPos::new(2, 1)), Ok(Tile::Exit));
-        assert_eq!(map.get(GridPos::new(-1, 0)), Err(GridError::OutOfBounds(GridPos::new(-1, 0))));
+        assert_eq!(
+            map.get(GridPos::new(-1, 0)),
+            Err(GridError::OutOfBounds(GridPos::new(-1, 0)))
+        );
     }
 
     #[test]
@@ -135,10 +159,16 @@ mod tests {
 
     #[test]
     fn dimensions_and_cell_count_are_validated() {
-        assert_eq!(TileMap::new(0, 1, Tile::Floor), Err(GridError::EmptyDimensions));
+        assert_eq!(
+            TileMap::new(0, 1, Tile::Floor),
+            Err(GridError::EmptyDimensions)
+        );
         assert_eq!(
             TileMap::from_cells(2, 2, vec![Tile::Floor]),
-            Err(GridError::WrongCellCount { expected: 4, actual: 1 })
+            Err(GridError::WrongCellCount {
+                expected: 4,
+                actual: 1
+            })
         );
     }
 
