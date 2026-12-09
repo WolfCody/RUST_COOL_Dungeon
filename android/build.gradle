@@ -3,6 +3,7 @@ apply plugin: 'com.android.application'
 android {
     namespace 'com.shatteredpixel.shatteredpixeldungeon.android'
     compileSdk appAndroidCompileSDK
+    ndkVersion '27.2.12479018'
     compileOptions.sourceCompatibility = compileOptions.targetCompatibility = appJavaCompatibility
 
     sourceSets.main.assets.srcDirs = [new File(project(':core').projectDir, "/src/main/assets")]
@@ -51,7 +52,7 @@ android {
 
     sourceSets {
         main {
-            jniLibs.srcDirs = ['libs']
+            jniLibs.srcDirs = ['libs', "$buildDir/generated/rust-jni-libs"]
         }
     }
 }
@@ -101,6 +102,33 @@ task copyAndroidNatives() {
     }
 }
 
+
+def rustJniLibsDir = layout.buildDirectory.dir("generated/rust-jni-libs")
+
+// Build the Rust JNI bridge for every ABI shipped by the Android application.
+tasks.register('buildRustAndroid', Exec) {
+    workingDir rootProject.projectDir
+    inputs.files fileTree("${rootProject.projectDir}/rust") {
+        include "**/*.rs", "**/Cargo.toml", "Cargo.lock"
+    }
+    outputs.dir rustJniLibsDir
+
+    doFirst {
+        rustJniLibsDir.get().asFile.mkdirs()
+    }
+
+    commandLine 'cargo', 'ndk',
+        '-t', 'armeabi-v7a',
+        '-t', 'arm64-v8a',
+        '-t', 'x86',
+        '-t', 'x86_64',
+        '-o', rustJniLibsDir.get().asFile.absolutePath,
+        'build',
+        '--manifest-path', file("${rootProject.projectDir}/rust/Cargo.toml").absolutePath,
+        '--package', 'dungeon-android',
+        '--release'
+}
+
 tasks.matching { it.name.contains("merge") && it.name.contains("JniLibFolders") }.configureEach { packageTask ->
-    packageTask.dependsOn 'copyAndroidNatives'
+    packageTask.dependsOn 'copyAndroidNatives', 'buildRustAndroid'
 }
