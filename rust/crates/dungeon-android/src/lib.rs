@@ -231,8 +231,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_buff
     initial_damage_roll: jint,
     next_damage_roll: jint,
 ) -> jlong {
-    let mut state =
-        BurningState::from_saved_state(left, acted != 0, burn_increment, next_hit);
+    let mut state = BurningState::from_saved_state(left, acted != 0, burn_increment, next_hit);
     let outcome = state.tick(BurningTickInput {
         target_alive: target_alive != 0,
         immune: immune != 0,
@@ -466,10 +465,7 @@ mod burning_jni_tests {
         })) as u64;
 
         assert_eq!(packed as u32, 0);
-        assert_eq!(
-            (packed >> 32) as u32,
-            BURNING_IGNITE_FIRE | BURNING_DETACH
-        );
+        assert_eq!((packed >> 32) as u32, BURNING_IGNITE_FIRE | BURNING_DETACH);
         assert_eq!(state.next_hit(), 3);
     }
 

@@ -700,19 +700,17 @@ mod tests {
         let mut distances = [i32::MAX; 9];
         let mut queue = [-1; 9];
 
-        assert!(
-            build_distance_map_into(
-                3,
-                3,
-                &passable,
-                PointI::new(1, 1),
-                &mut distances,
-                &mut queue,
-                None,
-                None,
-            )
-            .unwrap()
-        );
+        assert!(build_distance_map_into(
+            3,
+            3,
+            &passable,
+            PointI::new(1, 1),
+            &mut distances,
+            &mut queue,
+            None,
+            None,
+        )
+        .unwrap());
 
         assert_eq!(distances, [1, 1, 1, 1, 0, 1, 1, 1, 1]);
         assert_eq!(&queue, &[4, 0, 3, 6, 1, 7, 2, 5, 8]);
