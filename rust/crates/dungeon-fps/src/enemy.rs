@@ -138,11 +138,7 @@ pub struct EnemyBrain {
 }
 
 impl EnemyBrain {
-    pub fn new(
-        id: u64,
-        position: Vec2,
-        config: EnemyConfig,
-    ) -> Result<Self, EnemyError> {
+    pub fn new(id: u64, position: Vec2, config: EnemyConfig) -> Result<Self, EnemyError> {
         config.validate()?;
         if !finite_vec(position) {
             return Err(EnemyError::NonFinitePosition);
@@ -207,17 +203,21 @@ impl EnemyBrain {
         if !perception.player_alive {
             self.mode = EnemyMode::Idle;
             self.last_known_target = None;
-                self.memory_remaining = 0.0;
+            self.memory_remaining = 0.0;
             self.timer_remaining = 0.0;
             self.windup_target_id = None;
-            self.velocity = move_towards(self.velocity, Vec2::default(), self.config.acceleration * delta_seconds);
+            self.velocity = move_towards(
+                self.velocity,
+                Vec2::default(),
+                self.config.acceleration * delta_seconds,
+            );
             self.advance_position(delta_seconds, None, 0.0, collision);
             return Ok(self.frame(false, None));
         }
 
         let distance_to_player = distance(self.position, perception.player_position);
-        let player_visible = perception.player_visible
-            && distance_to_player <= self.config.sight_range;
+        let player_visible =
+            perception.player_visible && distance_to_player <= self.config.sight_range;
 
         let heard_noise = if player_visible {
             None
@@ -237,7 +237,7 @@ impl EnemyBrain {
             self.memory_remaining = (self.memory_remaining - delta_seconds).max(0.0);
             if self.memory_remaining <= 0.0 {
                 self.last_known_target = None;
-                    }
+            }
         }
 
         let mut attack_windup_started = false;
@@ -246,7 +246,8 @@ impl EnemyBrain {
         match self.mode {
             EnemyMode::WindingUp => {
                 let same_target = self.windup_target_id == Some(perception.player_id);
-                if !player_visible || !same_target || distance_to_player > self.config.attack_range {
+                if !player_visible || !same_target || distance_to_player > self.config.attack_range
+                {
                     self.cancel_windup(player_visible);
                 } else {
                     self.timer_remaining -= delta_seconds;
@@ -389,11 +390,7 @@ impl EnemyBrain {
         }
     }
 
-    fn frame(
-        self,
-        attack_windup_started: bool,
-        attack: Option<EnemyAttackEvent>,
-    ) -> EnemyFrame {
+    fn frame(self, attack_windup_started: bool, attack: Option<EnemyAttackEvent>) -> EnemyFrame {
         EnemyFrame {
             mode: self.mode,
             position: self.position,
@@ -458,7 +455,9 @@ impl core::fmt::Display for EnemyError {
         match self {
             Self::InvalidConfiguration => f.write_str("invalid real-time enemy configuration"),
             Self::InvalidDelta => f.write_str("enemy delta must be finite and positive"),
-            Self::NonFinitePosition => f.write_str("enemy perception contains a non-finite position"),
+            Self::NonFinitePosition => {
+                f.write_str("enemy perception contains a non-finite position")
+            }
             Self::InvalidNoise => f.write_str("noise stimulus has invalid position or intensity"),
         }
     }
