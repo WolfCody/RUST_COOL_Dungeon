@@ -52,12 +52,11 @@ public class Freezing extends Blob {
 		int width = Dungeon.level.width();
 
 		Fire fire = (Fire)Dungeon.level.blobs.get( Fire.class );
-		boolean hasFire = fire != null && fire.volume > 0;
 
 		for (int i = area.left-1; i <= area.right; i++) {
 			for (int j = area.top-1; j <= area.bottom; j++) {
 				cell = i + j * width;
-				int fireVolume = hasFire ? fire.cur[cell] : 0;
+				int fireVolume = fire != null && fire.volume > 0 ? fire.cur[cell] : 0;
 				long outcome = nativeEvolveCell(cur[cell], fireVolume);
 				long flags = outcome >>> 32;
 
