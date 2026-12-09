@@ -74,6 +74,108 @@ pub struct BlobField {
     area: RectI,
 }
 
+
+/// Evolves the shared Blob diffusion rule directly over caller-owned buffers.
+///
+/// The function performs one complete field tick without allocating or
+/// copying the current/next cell maps. It is intended for coarse-grained
+/// platform adapters: pass the current map, next map, solid mask and active
+/// rectangle once, then keep actor/terrain side effects in the game layer.
+///
+/// The active rectangle expands while scanning, matching Java's mutable
+/// `Rect` loops. When the supplied rectangle is empty, it is rebuilt from
+/// non-zero current cells just as `Blob.setupArea()` does before evolution.
+pub fn evolve_blob_buffers(
+    grid: Grid,
+    current: &[i32],
+    next: &mut [i32],
+    solid: &[bool],
+    mut area: RectI,
+) -> Result<BlobTick, BlobError> {
+    if current.len() != grid.area() || next.len() != grid.area() {
+        return Err(BlobError::GridSizeMismatch);
+    }
+    if solid.len() != grid.area() {
+        return Err(BlobError::BlockingMaskLengthMismatch);
+    }
+
+    if area.is_empty() {
+        for (cell, value) in current.iter().enumerate() {
+            if *value != 0 {
+                area.include_point(PointI::new(
+                    (cell % grid.width()) as i32,
+                    (cell / grid.width()) as i32,
+                ));
+            }
+        }
+    }
+
+    let width = grid.width() as i32;
+    let height = grid.height() as i32;
+    let mut volume = 0_i32;
+    let mut y = area.top.wrapping_sub(1);
+
+    while y <= area.bottom {
+        let mut x = area.left.wrapping_sub(1);
+        while x <= area.right {
+            if x >= 0 && y >= 0 && x < width && y < height {
+                let cell = y as usize * grid.width() + x as usize;
+                if BlobField::inside_map(grid, cell) {
+                    if !solid[cell] {
+                        let mut count = 1_i32;
+                        let mut sum = current[cell];
+
+                        if x > area.left && !solid[cell - 1] {
+                            sum = sum.wrapping_add(current[cell - 1]);
+                            count += 1;
+                        }
+                        if x < area.right && !solid[cell + 1] {
+                            sum = sum.wrapping_add(current[cell + 1]);
+                            count += 1;
+                        }
+                        if y > area.top && !solid[cell - grid.width()] {
+                            sum = sum.wrapping_add(current[cell - grid.width()]);
+                            count += 1;
+                        }
+                        if y < area.bottom && !solid[cell + grid.width()] {
+                            sum = sum.wrapping_add(current[cell + grid.width()]);
+                            count += 1;
+                        }
+
+                        let value = if sum >= count { sum / count - 1 } else { 0 };
+                        next[cell] = value;
+
+                        if value > 0 {
+                            if y < area.top {
+                                area.top = y;
+                            } else if y >= area.bottom {
+                                area.bottom = y + 1;
+                            }
+                            if x < area.left {
+                                area.left = x;
+                            } else if x >= area.right {
+                                area.right = x + 1;
+                            }
+                        }
+
+                        volume = volume.wrapping_add(value);
+                    } else {
+                        next[cell] = 0;
+                    }
+                }
+            }
+            x = x.wrapping_add(1);
+        }
+        y = y.wrapping_add(1);
+    }
+
+    Ok(BlobTick {
+        volume,
+        area,
+        cleared: false,
+    })
+}
+
 impl BlobField {
     /// Creates an empty field with buffers sized for grid.
     pub fn new(grid: Grid) -> Self {
@@ -168,17 +270,12 @@ impl BlobField {
         }
 
         if self.volume > 0 {
-            if self.area.is_empty() {
-                self.setup_area(grid)?;
-            }
-            self.volume = 0;
-            self.evolve(grid, solid);
+            let report =
+                evolve_blob_buffers(grid, &self.current, &mut self.next, solid, self.area)?;
+            self.volume = report.volume;
+            self.area = report.area;
             core::mem::swap(&mut self.current, &mut self.next);
-            Ok(BlobTick {
-                volume: self.volume,
-                area: self.area,
-                cleared: false,
-            })
+            Ok(report)
         } else {
             let cleared = !self.area.is_empty();
             if cleared {
@@ -245,65 +342,6 @@ impl BlobField {
         x > 0 && x + 1 < grid.width() && y > 0 && y + 1 < grid.height()
     }
 
-    fn evolve(&mut self, grid: Grid, solid: &[bool]) {
-        let width = grid.width() as i32;
-        let height = grid.height() as i32;
-        let mut y = self.area.top - 1;
-
-        while y <= self.area.bottom {
-            let mut x = self.area.left - 1;
-            while x <= self.area.right {
-                if x >= 0 && y >= 0 && x < width && y < height {
-                    let cell = y as usize * grid.width() + x as usize;
-                    if Self::inside_map(grid, cell) {
-                        if !solid[cell] {
-                            let mut count = 1_i32;
-                            let mut sum = self.current[cell];
-
-                            if x > self.area.left && !solid[cell - 1] {
-                                sum = sum.wrapping_add(self.current[cell - 1]);
-                                count += 1;
-                            }
-                            if x < self.area.right && !solid[cell + 1] {
-                                sum = sum.wrapping_add(self.current[cell + 1]);
-                                count += 1;
-                            }
-                            if y > self.area.top && !solid[cell - grid.width()] {
-                                sum = sum.wrapping_add(self.current[cell - grid.width()]);
-                                count += 1;
-                            }
-                            if y < self.area.bottom && !solid[cell + grid.width()] {
-                                sum = sum.wrapping_add(self.current[cell + grid.width()]);
-                                count += 1;
-                            }
-
-                            let value = if sum >= count { sum / count - 1 } else { 0 };
-                            self.next[cell] = value;
-
-                            if value > 0 {
-                                if y < self.area.top {
-                                    self.area.top = y;
-                                } else if y >= self.area.bottom {
-                                    self.area.bottom = y + 1;
-                                }
-                                if x < self.area.left {
-                                    self.area.left = x;
-                                } else if x >= self.area.right {
-                                    self.area.right = x + 1;
-                                }
-                            }
-
-                            self.volume = self.volume.wrapping_add(value);
-                        } else {
-                            self.next[cell] = 0;
-                        }
-                    }
-                }
-                x += 1;
-            }
-            y += 1;
-        }
-    }
 }
 
 #[cfg(test)]
@@ -362,6 +400,58 @@ mod tests {
         assert_eq!(field.current()[1], 0);
         assert_eq!(field.current()[8], 5);
         assert_eq!(field.volume(), 5);
+    }
+
+    #[test]
+    fn caller_owned_buffers_match_blob_field_tick_without_full_map_copy() {
+        let grid = grid();
+        let mut field = BlobField::new(grid);
+        field.seed(grid, 3 * 7 + 3, 9).unwrap();
+        field.next.fill(37);
+
+        let mut expected = field.clone();
+        let expected_report = expected.tick(grid, &[false; 49]).unwrap();
+
+        let mut next = vec![37; grid.area()];
+        let report =
+            evolve_blob_buffers(grid, field.current(), &mut next, &[false; 49], field.area())
+                .unwrap();
+
+        assert_eq!(report, expected_report);
+        assert_eq!(next, expected.current());
+    }
+
+    #[test]
+    fn caller_owned_buffers_rebuild_an_empty_active_area_before_evolution() {
+        let grid = grid();
+        let mut field = BlobField::new(grid);
+        field.seed(grid, 3 * 7 + 3, 9).unwrap();
+        field.area.clear();
+
+        let mut expected = field.clone();
+        let expected_report = expected.tick(grid, &[false; 49]).unwrap();
+
+        let mut next = vec![0; grid.area()];
+        let report =
+            evolve_blob_buffers(grid, field.current(), &mut next, &[false; 49], RectI::default())
+                .unwrap();
+
+        assert_eq!(report, expected_report);
+        assert_eq!(next, expected.current());
+    }
+
+    #[test]
+    fn caller_owned_buffers_reject_mismatched_storage() {
+        let grid = grid();
+        let mut next = vec![0; grid.area()];
+        assert_eq!(
+            evolve_blob_buffers(grid, &[0; 48], &mut next, &[false; 49], RectI::default()),
+            Err(BlobError::GridSizeMismatch)
+        );
+        assert_eq!(
+            evolve_blob_buffers(grid, &[0; 49], &mut next, &[false; 48], RectI::default()),
+            Err(BlobError::BlockingMaskLengthMismatch)
+        );
     }
 
     #[test]

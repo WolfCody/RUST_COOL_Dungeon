@@ -43,36 +43,40 @@ public class Freezing extends Blob {
 
     private static native long nativeCharacterEffect(boolean alreadyFrosted, boolean alreadyChilled,
             float chillCooldown, float chillResistance, boolean inWater, boolean frostImmune);
+    private static native long nativeEvolveCell(int freezing, int fire);
 	
 	@Override
 	protected void evolve() {
-		
+
 		int cell;
-		
+		int width = Dungeon.level.width();
+
 		Fire fire = (Fire)Dungeon.level.blobs.get( Fire.class );
-		
+
 		for (int i = area.left-1; i <= area.right; i++) {
 			for (int j = area.top-1; j <= area.bottom; j++) {
-				cell = i + j*Dungeon.level.width();
-				if (cur[cell] > 0) {
-					
-					if (fire != null && fire.volume > 0 && fire.cur[cell] > 0){
-						fire.clear(cell);
-						off[cell] = cur[cell] = 0;
-						continue;
-					}
-					
-					Freezing.freeze(cell);
-					
-					off[cell] = cur[cell] - 1;
-					volume += off[cell];
-				} else {
-					off[cell] = 0;
+				cell = i + j * width;
+				int fireVolume = fire != null && fire.volume > 0 ? fire.cur[cell] : 0;
+				long outcome = nativeEvolveCell(cur[cell], fireVolume);
+				long flags = outcome >>> 32;
+
+				if ((flags & 1L) != 0L) {
+					fire.clear(cell);
+					off[cell] = cur[cell] = 0;
+					continue;
 				}
+
+				if ((flags & 2L) != 0L) {
+					freeze(cell);
+				}
+
+				int nextFreezing = (int)outcome;
+				volume += (off[cell] = nextFreezing);
 			}
 		}
 	}
 	
+
 	public static void freeze( int cell ){
 		Char ch = Actor.findChar( cell );
 		if (ch != null && !ch.isImmune(Freezing.class)) {

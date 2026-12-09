@@ -5,13 +5,32 @@
 //! deterministic compatibility tests.
 
 use dungeon_core::{
-    blob_effects::{self, FreezingCharacterInput, FreezingCharacterOutcome},
+    blob_effects::{
+        self, FireCellInput, FireCellOutcome, FreezingCellOutcome, FreezingCharacterInput,
+        FreezingCharacterOutcome,
+    },
     dungeon_seed,
     stench_gas::{stench_gas_cell_effect, StenchGasCellInput},
 };
 use jni::objects::{JClass, JString};
 use jni::sys::{jboolean, jfloat, jint, jlong, jstring};
 use jni::JNIEnv;
+
+fn pack_fire_cell_outcome(outcome: FireCellOutcome) -> jlong {
+    let mut flags = 0_u64;
+    flags |= outcome.clear_freezing as u64;
+    flags |= outcome.apply_burning as u64 << 1;
+    flags |= outcome.destroy_terrain as u64 << 2;
+    flags |= outcome.spread as u64 << 3;
+    ((flags << 32) | u64::from(outcome.next_fire as u32)) as jlong
+}
+
+fn pack_freezing_cell_outcome(outcome: FreezingCellOutcome) -> jlong {
+    let mut flags = 0_u64;
+    flags |= outcome.clear_fire as u64;
+    flags |= outcome.apply_freezing as u64 << 1;
+    ((flags << 32) | u64::from(outcome.next_freezing as u32)) as jlong
+}
 
 fn pack_optional_damage(damage: Option<i32>) -> jlong {
     match damage {
@@ -250,6 +269,62 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_blob
     i32::from(outcome.effect_flags())
 }
 
+/// Evaluate one Fire.evolve cell in Rust. Low 32 bits are next volume;
+/// high-word bits 0..3 are clear-freezing, burn, destroy-terrain, and spread.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_blobs_Fire_nativeEvolveCell(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    fire: jint,
+    freezing: jint,
+    flammable: jboolean,
+    north_fire: jint,
+    west_fire: jint,
+    east_fire: jint,
+    south_fire: jint,
+) -> jlong {
+    let outcome = blob_effects::evolve_fire_cell(FireCellInput {
+        fire,
+        freezing,
+        flammable: flammable != 0,
+        orthogonal_fire: [north_fire, west_fire, east_fire, south_fire],
+    });
+    pack_fire_cell_outcome(outcome)
+}
+
+/// Evaluate one Freezing.evolve cell in Rust. Low 32 bits are next volume;
+/// high-word bits 0..1 are clear-fire and apply-freezing.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_blobs_Freezing_nativeEvolveCell(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    freezing: jint,
+    fire: jint,
+) -> jlong {
+    let outcome = blob_effects::evolve_freezing_cell(freezing, fire);
+    pack_freezing_cell_outcome(outcome)
+}
+
+fn toxic_gas_damage_for_depth(scaling_depth: jint) -> jint {
+    blob_effects::toxic_gas_damage(scaling_depth)
+}
+
+/// Compute legacy ToxicGas damage once per blob evolution tick.
+///
+/// Cell selection, immunity checks and authoritative damage application stay
+/// in the Android adapter; only deterministic depth scaling crosses JNI.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_blobs_ToxicGas_nativeDamageAtDepth(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    scaling_depth: jint,
+) -> jint {
+    toxic_gas_damage_for_depth(scaling_depth)
+}
+
 #[cfg(test)]
 mod gas_effect_jni_tests {
     use super::pack_optional_damage;
@@ -266,5 +341,38 @@ mod gas_effect_jni_tests {
     #[test]
     fn absent_damage_packing_uses_a_zero_presence_flag() {
         assert_eq!(pack_optional_damage(None), 0);
+    }
+}
+
+
+#[cfg(test)]
+mod fire_freezing_jni_tests {
+    use super::{pack_fire_cell_outcome, pack_freezing_cell_outcome};
+    use dungeon_core::blob_effects::{FireCellOutcome, FreezingCellOutcome};
+
+    #[test]
+    fn fire_packing_preserves_signed_volume_and_all_effect_flags() {
+        let packed = pack_fire_cell_outcome(FireCellOutcome {
+            next_fire: -7,
+            clear_freezing: true,
+            apply_burning: false,
+            destroy_terrain: true,
+            spread: true,
+        }) as u64;
+
+        assert_eq!(packed as u32, (-7_i32) as u32);
+        assert_eq!(packed >> 32, 0b1101);
+    }
+
+    #[test]
+    fn freezing_packing_preserves_signed_volume_and_effect_flags() {
+        let packed = pack_freezing_cell_outcome(FreezingCellOutcome {
+            next_freezing: i32::MIN,
+            clear_fire: true,
+            apply_freezing: true,
+        }) as u64;
+
+        assert_eq!(packed as u32, i32::MIN as u32);
+        assert_eq!(packed >> 32, 0b11);
     }
 }
