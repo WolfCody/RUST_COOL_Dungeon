@@ -35,7 +35,10 @@ fn read_java_string<'local>(
 fn reject_java_string(env: &mut JNIEnv<'_>, error: JavaStringError) {
     match error {
         JavaStringError::Null => {
-            let _ = env.throw_new("java/lang/NullPointerException", "String argument must not be null");
+            let _ = env.throw_new(
+                "java/lang/NullPointerException",
+                "String argument must not be null",
+            );
         }
         JavaStringError::Jni(error) => {
             // Preserve an exception already raised by the JVM instead of replacing it.
