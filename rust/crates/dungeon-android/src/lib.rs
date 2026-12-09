@@ -4,7 +4,7 @@
 //! seed parser remains platform-independent and is exercised by its own
 //! deterministic compatibility tests.
 
-use dungeon_core::dungeon_seed;
+use dungeon_core::{dungeon_seed, stench_gas};
 use jni::objects::{JClass, JString};
 use jni::sys::{jboolean, jfloat, jint, jlong, jstring};
 use jni::JNIEnv;
@@ -133,6 +133,43 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_blob
     immune: jboolean,
 ) -> jfloat {
     dungeon_core::confusion_gas::confusion_gas_duration_at_cell(volume, immune != 0).unwrap_or(0.0)
+}
+
+/// Evaluate StenchGas cell effects in the Rust gameplay core.
+///
+/// The low 63 bits store the requested Paralysis duration in milliseconds;
+/// the top bit requests the legacy Fetid Rat quest-score penalty.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_blobs_StenchGas_nativeCellEffect(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    volume: jint,
+    immune: jboolean,
+    is_hero: jboolean,
+    already_paralysed: jboolean,
+    fetid_rat_present: jboolean,
+) -> jlong {
+    const QUEST_PENALTY_FLAG: u64 = 1_u64 << 63;
+
+    let outcome = stench_gas::stench_gas_cell_effect(stench_gas::StenchGasCellInput {
+        volume,
+        immune: immune != 0,
+        is_hero: is_hero != 0,
+        already_paralysed: already_paralysed != 0,
+        fetid_rat_present: fetid_rat_present != 0,
+    });
+    let duration_millis = outcome
+        .paralysis_duration
+        .map(|duration| (duration * 1_000.0).round() as u64)
+        .unwrap_or(0);
+    let quest_penalty = if outcome.apply_quest_score_penalty {
+        QUEST_PENALTY_FLAG
+    } else {
+        0
+    };
+
+    (duration_millis | quest_penalty) as jlong
 }
 
 /// Canonicalize valid seed codes while returning arbitrary text unchanged.
