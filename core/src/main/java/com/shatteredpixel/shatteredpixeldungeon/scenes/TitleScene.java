@@ -230,11 +230,13 @@ public class TitleScene extends PixelScene {
 		float buttonAreaWidth = landscape() ? PixelScene.MIN_WIDTH_L-6 : PixelScene.MIN_WIDTH_P-2;
 		float btnAreaLeft = insets.left + (w - buttonAreaWidth) / 2f;
 		if (landscape()) {
-			float firstRowWidth = (buttonAreaWidth - 4) / 3f;
-			btnPlay.setRect(btnAreaLeft, insets.top + topRegion+GAP, firstRowWidth, BTN_HEIGHT);
+			float playWidth = buttonAreaWidth * 0.50f;
+			float supportWidth = buttonAreaWidth * 0.34f;
+			float fpsWidth = buttonAreaWidth - playWidth - supportWidth - 4;
+			btnPlay.setRect(btnAreaLeft, insets.top + topRegion+GAP, playWidth, BTN_HEIGHT);
 			align(btnPlay);
-			btnSupport.setRect(btnPlay.right()+2, btnPlay.top(), firstRowWidth, BTN_HEIGHT);
-			btnFps.setRect(btnSupport.right()+2, btnPlay.top(), firstRowWidth, BTN_HEIGHT);
+			btnSupport.setRect(btnPlay.right()+2, btnPlay.top(), supportWidth, BTN_HEIGHT);
+			btnFps.setRect(btnSupport.right()+2, btnPlay.top(), fpsWidth, BTN_HEIGHT);
 			btnRankings.setRect(btnPlay.left(), btnPlay.bottom()+ GAP, (float) (Math.floor(buttonAreaWidth/3f)-1), BTN_HEIGHT);
 			btnJournal.setRect(btnRankings.right()+2, btnRankings.top(), btnRankings.width(), BTN_HEIGHT);
 			btnNews.setRect(btnJournal.right()+2, btnJournal.top(), btnRankings.width(), BTN_HEIGHT);
@@ -242,15 +244,16 @@ public class TitleScene extends PixelScene {
 			btnChanges.setRect(btnSettings.right()+2, btnSettings.top(), btnRankings.width(), BTN_HEIGHT);
 			btnAbout.setRect(btnChanges.right()+2, btnSettings.top(), btnRankings.width(), BTN_HEIGHT);
 		} else {
-			float firstRowWidth = (buttonAreaWidth - 2) / 2f;
-			btnPlay.setRect(btnAreaLeft, insets.top + topRegion+GAP, firstRowWidth, BTN_HEIGHT);
+			btnPlay.setRect(btnAreaLeft, insets.top + topRegion+GAP, buttonAreaWidth, BTN_HEIGHT);
 			align(btnPlay);
-			btnFps.setRect(btnPlay.right()+2, btnPlay.top(), firstRowWidth, BTN_HEIGHT);
-			btnSupport.setRect(btnAreaLeft, btnPlay.bottom()+ GAP, buttonAreaWidth, BTN_HEIGHT);
-			btnRankings.setRect(btnPlay.left(), btnSupport.bottom()+ GAP, (btnPlay.width()/2)-1, BTN_HEIGHT);
+			float supportWidth = buttonAreaWidth * 0.66f;
+			btnSupport.setRect(btnAreaLeft, btnPlay.bottom()+ GAP, supportWidth, BTN_HEIGHT);
+			btnFps.setRect(btnSupport.right()+2, btnSupport.top(),
+					buttonAreaWidth - supportWidth - 2, BTN_HEIGHT);
+			btnRankings.setRect(btnPlay.left(), btnSupport.bottom()+ GAP, (buttonAreaWidth/2)-1, BTN_HEIGHT);
 			btnJournal.setRect(btnRankings.right()+2, btnRankings.top(), btnRankings.width(), BTN_HEIGHT);
 			btnNews.setRect(btnRankings.left(), btnRankings.bottom()+ GAP, btnRankings.width(), BTN_HEIGHT);
-			btnChanges.setRect(btnNews.right()+2, btnNews.top(), btnRankings.width(), BTN_HEIGHT);
+			btnChanges.setRect(btnNews.right()+2, btnNews.top(), btnNews.width(), BTN_HEIGHT);
 			btnSettings.setRect(btnNews.left(), btnNews.bottom()+GAP, btnRankings.width(), BTN_HEIGHT);
 			btnAbout.setRect(btnSettings.right()+2, btnSettings.top(), btnRankings.width(), BTN_HEIGHT);
 		}
