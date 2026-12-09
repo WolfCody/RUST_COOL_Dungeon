@@ -221,10 +221,7 @@ mod tests {
 
     #[test]
     fn resolves_the_nearest_target_in_world_distance() {
-        let aim = ray(
-            Vec3::new(0.0, 1.0, 0.8),
-            Vec3::new(0.0, 8.0, 0.0),
-        );
+        let aim = ray(Vec3::new(0.0, 1.0, 0.8), Vec3::new(0.0, 8.0, 0.0));
         let targets = [target(20, 5.0), target(10, 3.0)];
         let hit = resolve_hitscan(aim, &targets, 20.0, None).unwrap().unwrap();
 
@@ -235,10 +232,7 @@ mod tests {
 
     #[test]
     fn equal_distance_hits_use_target_id_as_a_stable_tie_breaker() {
-        let aim = ray(
-            Vec3::new(0.0, 1.0, 0.8),
-            Vec3::new(0.0, 1.0, 0.0),
-        );
+        let aim = ray(Vec3::new(0.0, 1.0, 0.8), Vec3::new(0.0, 1.0, 0.0));
         let targets = [target(30, 3.0), target(12, 3.0)];
         let hit = resolve_hitscan(aim, &targets, 10.0, None).unwrap().unwrap();
 
@@ -247,10 +241,7 @@ mod tests {
 
     #[test]
     fn wall_occludes_targets_at_or_behind_its_distance() {
-        let aim = ray(
-            Vec3::new(0.0, 1.0, 0.8),
-            Vec3::new(0.0, 1.0, 0.0),
-        );
+        let aim = ray(Vec3::new(0.0, 1.0, 0.8), Vec3::new(0.0, 1.0, 0.0));
         let targets = [target(1, 3.0)];
 
         assert!(resolve_hitscan(aim, &targets, 10.0, Some(1.5))
@@ -270,10 +261,7 @@ mod tests {
 
     #[test]
     fn maximum_distance_is_enforced_before_returning_a_hit() {
-        let aim = ray(
-            Vec3::new(0.0, 1.0, 0.8),
-            Vec3::new(0.0, 1.0, 0.0),
-        );
+        let aim = ray(Vec3::new(0.0, 1.0, 0.8), Vec3::new(0.0, 1.0, 0.0));
         assert!(resolve_hitscan(aim, &[target(1, 3.0)], 1.5, None)
             .unwrap()
             .is_none());
@@ -284,14 +272,8 @@ mod tests {
 
     #[test]
     fn finite_height_prevents_hits_above_or_below_the_target() {
-        let above = ray(
-            Vec3::new(0.0, 1.0, 2.0),
-            Vec3::new(0.0, 1.0, 0.0),
-        );
-        let below = ray(
-            Vec3::new(0.0, 1.0, -1.0),
-            Vec3::new(0.0, 1.0, 0.0),
-        );
+        let above = ray(Vec3::new(0.0, 1.0, 2.0), Vec3::new(0.0, 1.0, 0.0));
+        let below = ray(Vec3::new(0.0, 1.0, -1.0), Vec3::new(0.0, 1.0, 0.0));
         let hitboxes = [target(1, 3.0)];
 
         assert!(resolve_hitscan(above, &hitboxes, 10.0, None)
@@ -304,10 +286,7 @@ mod tests {
 
     #[test]
     fn vertical_rays_intersect_the_flat_caps_of_a_target() {
-        let aim = ray(
-            Vec3::new(0.0, 3.0, 3.0),
-            Vec3::new(0.0, 0.0, -2.0),
-        );
+        let aim = ray(Vec3::new(0.0, 3.0, 3.0), Vec3::new(0.0, 0.0, -2.0));
         let hit = resolve_hitscan(aim, &[target(7, 3.0)], 10.0, None)
             .unwrap()
             .unwrap();
@@ -319,10 +298,7 @@ mod tests {
 
     #[test]
     fn starting_inside_a_hitbox_returns_an_immediate_hit() {
-        let aim = ray(
-            Vec3::new(0.0, 3.0, 0.8),
-            Vec3::new(1.0, 0.0, 0.0),
-        );
+        let aim = ray(Vec3::new(0.0, 3.0, 0.8), Vec3::new(1.0, 0.0, 0.0));
         let hit = resolve_hitscan(aim, &[target(5, 3.0)], 10.0, None)
             .unwrap()
             .unwrap();
@@ -332,10 +308,7 @@ mod tests {
 
     #[test]
     fn rejects_invalid_ray_distance_occlusion_and_hitbox_values() {
-        let valid_ray = ray(
-            Vec3::new(0.0, 1.0, 0.8),
-            Vec3::new(0.0, 1.0, 0.0),
-        );
+        let valid_ray = ray(Vec3::new(0.0, 1.0, 0.8), Vec3::new(0.0, 1.0, 0.0));
         assert_eq!(
             resolve_hitscan(valid_ray, &[], f32::NAN, None),
             Err(HitscanError::InvalidMaximumDistance)
@@ -345,12 +318,7 @@ mod tests {
             Err(HitscanError::InvalidOcclusionDistance)
         );
         assert_eq!(
-            resolve_hitscan(
-                ray(Vec3::default(), Vec3::default()),
-                &[],
-                10.0,
-                None
-            ),
+            resolve_hitscan(ray(Vec3::default(), Vec3::default()), &[], 10.0, None),
             Err(HitscanError::ZeroDirection)
         );
         let invalid = CylinderHitbox {
