@@ -265,7 +265,9 @@ impl Ballistica {
         }
 
         let collision_pos = first_collision.unwrap_or_else(|| {
-            *path.last().expect("the source fallback keeps the path non-empty")
+            *path
+                .last()
+                .expect("the source fallback keeps the path non-empty")
         });
         let distance = path
             .iter()
