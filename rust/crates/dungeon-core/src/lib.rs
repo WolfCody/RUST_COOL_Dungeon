@@ -11,6 +11,7 @@ pub mod buffs;
 pub mod burning;
 pub mod character_damage;
 pub mod combat_math;
+pub mod confusion_gas;
 pub mod corrosion;
 pub mod dungeon_seed;
 pub mod firearms;
