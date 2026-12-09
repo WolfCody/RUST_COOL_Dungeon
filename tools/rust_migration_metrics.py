@@ -18,7 +18,6 @@ SOURCE_ROOTS = (
     "SPD-classes/src",
     "android/src",
     "desktop/src",
-    "ios/src",
     "services",
 )
 EXTENSIONS = {
