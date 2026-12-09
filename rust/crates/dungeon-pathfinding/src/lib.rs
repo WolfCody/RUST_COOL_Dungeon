@@ -88,11 +88,7 @@ impl GridShape {
         let len = width
             .checked_mul(height)
             .ok_or(PathError::DimensionOverflow)?;
-        Ok(Self {
-            width,
-            height,
-            len,
-        })
+        Ok(Self { width, height, len })
     }
 
     fn index_of(self, point: PointI) -> Result<usize, PathError> {
@@ -110,10 +106,7 @@ impl GridShape {
     }
 
     fn point_at(self, index: usize) -> PointI {
-        PointI::new(
-            (index % self.width) as i32,
-            (index / self.width) as i32,
-        )
+        PointI::new((index % self.width) as i32, (index / self.width) as i32)
     }
 
     fn neighbour(self, index: usize, dx: i8, dy: i8) -> Option<usize> {
@@ -240,13 +233,8 @@ pub fn find_path(
         return Ok(None);
     }
 
-    let distances = build_distance_map_internal(
-        shape,
-        passable,
-        destination,
-        None,
-        Some(start_index),
-    )?;
+    let distances =
+        build_distance_map_internal(shape, passable, destination, None, Some(start_index))?;
 
     if distances[start_index].is_none() {
         return Ok(None);
@@ -301,15 +289,9 @@ mod tests {
     #[test]
     fn path_excludes_start_and_includes_destination() {
         let passable = [true; 15];
-        let path = find_path(
-            5,
-            3,
-            &passable,
-            PointI::new(0, 1),
-            PointI::new(4, 1),
-        )
-        .unwrap()
-        .unwrap();
+        let path = find_path(5, 3, &passable, PointI::new(0, 1), PointI::new(4, 1))
+            .unwrap()
+            .unwrap();
 
         assert_eq!(path.first(), Some(&PointI::new(1, 1)));
         assert_eq!(path.last(), Some(&PointI::new(4, 1)));
@@ -319,35 +301,19 @@ mod tests {
     #[test]
     fn blocked_start_can_still_leave_its_occupied_cell() {
         let passable = [false, true, true];
-        let path = find_path(
-            3,
-            1,
-            &passable,
-            PointI::new(0, 0),
-            PointI::new(2, 0),
-        )
-        .unwrap()
-        .unwrap();
+        let path = find_path(3, 1, &passable, PointI::new(0, 0), PointI::new(2, 0))
+            .unwrap()
+            .unwrap();
 
         assert_eq!(path, vec![PointI::new(1, 0), PointI::new(2, 0)]);
     }
 
     #[test]
     fn blocked_cells_are_avoided_but_diagonal_moves_remain_allowed() {
-        let passable = [
-            true, false, true,
-            true, true, true,
-            true, true, true,
-        ];
-        let path = find_path(
-            3,
-            3,
-            &passable,
-            PointI::new(0, 0),
-            PointI::new(2, 0),
-        )
-        .unwrap()
-        .unwrap();
+        let passable = [true, false, true, true, true, true, true, true, true];
+        let path = find_path(3, 3, &passable, PointI::new(0, 0), PointI::new(2, 0))
+            .unwrap()
+            .unwrap();
 
         assert_eq!(path.len(), 2);
         assert!(!path.contains(&PointI::new(1, 0)));
@@ -356,14 +322,7 @@ mod tests {
     #[test]
     fn distance_map_does_not_wrap_across_row_edges() {
         let passable = [true; 6];
-        let distances = build_distance_map(
-            3,
-            2,
-            &passable,
-            PointI::new(0, 0),
-            None,
-        )
-        .unwrap();
+        let distances = build_distance_map(3, 2, &passable, PointI::new(0, 0), None).unwrap();
 
         assert_eq!(distances[5], Some(2));
     }
@@ -371,14 +330,7 @@ mod tests {
     #[test]
     fn finite_distance_limit_keeps_farther_cells_unvisited() {
         let passable = [true; 5];
-        let distances = build_distance_map(
-            5,
-            1,
-            &passable,
-            PointI::new(2, 0),
-            Some(1),
-        )
-        .unwrap();
+        let distances = build_distance_map(5, 1, &passable, PointI::new(2, 0), Some(1)).unwrap();
 
         assert_eq!(distances, vec![None, Some(1), Some(0), Some(1), None]);
     }
