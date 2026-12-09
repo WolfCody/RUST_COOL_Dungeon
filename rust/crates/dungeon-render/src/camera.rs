@@ -87,12 +87,11 @@ impl CameraPose {
         let (sin_pitch, cos_pitch) = self.pitch_radians.sin_cos();
         let forward = Vec3::new(cos_pitch * cos_yaw, cos_pitch * sin_yaw, sin_pitch);
         let right = Vec3::new(-sin_yaw, cos_yaw, 0.0);
-        let up = forward.cross(right).normalized().unwrap_or(Vec3::new(0.0, 0.0, 1.0));
-        CameraBasis {
-            forward,
-            right,
-            up,
-        }
+        let up = forward
+            .cross(right)
+            .normalized()
+            .unwrap_or(Vec3::new(0.0, 0.0, 1.0));
+        CameraBasis { forward, right, up }
     }
 }
 
@@ -243,7 +242,10 @@ impl CameraRig {
             1.0 - (-self.config.interpolation_rate * delta_seconds).exp()
         };
         self.pose.position = self.pose.position.add(
-            target.position.add(self.pose.position.scale(-1.0)).scale(alpha),
+            target
+                .position
+                .add(self.pose.position.scale(-1.0))
+                .scale(alpha),
         );
         self.pose.yaw_radians = wrap_angle(
             self.pose.yaw_radians
@@ -264,9 +266,13 @@ pub enum CameraError {
 impl core::fmt::Display for CameraError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::InvalidConfiguration => f.write_str("camera configuration is outside supported bounds"),
+            Self::InvalidConfiguration => {
+                f.write_str("camera configuration is outside supported bounds")
+            }
             Self::NonFiniteInput => f.write_str("camera input contains a non-finite value"),
-            Self::InvalidDeltaTime => f.write_str("camera delta time must be finite and non-negative"),
+            Self::InvalidDeltaTime => {
+                f.write_str("camera delta time must be finite and non-negative")
+            }
         }
     }
 }
@@ -333,11 +339,19 @@ mod tests {
     #[test]
     fn rejects_invalid_config_effects_and_delta_time() {
         assert_eq!(
-            CameraConfig { vertical_fov_degrees: 0.0, ..CameraConfig::default() }.validate(),
+            CameraConfig {
+                vertical_fov_degrees: 0.0,
+                ..CameraConfig::default()
+            }
+            .validate(),
             Err(CameraError::InvalidConfiguration)
         );
         assert_eq!(
-            CameraEffects { vignette: 2.0, ..CameraEffects::default() }.validate(),
+            CameraEffects {
+                vignette: 2.0,
+                ..CameraEffects::default()
+            }
+            .validate(),
             Err(CameraError::InvalidConfiguration)
         );
         let mut rig = CameraRig::new(CameraConfig::default(), pose(0.0, 0.0)).unwrap();
@@ -349,7 +363,10 @@ mod tests {
 
     #[test]
     fn disabled_effects_remain_an_explicit_renderer_choice() {
-        let effects = CameraEffects { enabled: false, ..CameraEffects::default() };
+        let effects = CameraEffects {
+            enabled: false,
+            ..CameraEffects::default()
+        };
         assert!(!effects.validate().unwrap().enabled);
     }
 }
