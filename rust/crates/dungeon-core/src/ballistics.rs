@@ -59,6 +59,31 @@ impl core::ops::BitOrAssign for BallisticaParams {
     }
 }
 
+/// Immutable map-state snapshots required for projectile collision checks.
+#[derive(Debug, Clone, Copy)]
+pub struct ProjectileMap<'a> {
+    pub passable: &'a [bool],
+    pub avoid: &'a [bool],
+    pub solid: &'a [bool],
+    pub characters: &'a [bool],
+}
+
+impl<'a> ProjectileMap<'a> {
+    pub const fn new(
+        passable: &'a [bool],
+        avoid: &'a [bool],
+        solid: &'a [bool],
+        characters: &'a [bool],
+    ) -> Self {
+        Self {
+            passable,
+            avoid,
+            solid,
+            characters,
+        }
+    }
+}
+
 /// Errors detected before a trajectory is generated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BallisticaError {
@@ -122,12 +147,15 @@ impl Ballistica {
         grid: GridSize,
         from: PointI,
         to: PointI,
-        passable: &[bool],
-        avoid: &[bool],
-        solid: &[bool],
-        characters: &[bool],
+        map: ProjectileMap<'_>,
         params: BallisticaParams,
     ) -> Result<Self, BallisticaError> {
+        let ProjectileMap {
+            passable,
+            avoid,
+            solid,
+            characters,
+        } = map;
         let source = checked_index(grid, from, true)?;
         let target = checked_index(grid, to, false)?;
         let area = grid.area();
@@ -205,10 +233,13 @@ impl Ballistica {
 
             path.push(index);
 
-            if first_collision.is_none() && stop_solid && index != source && solid[index] {
-                if !(ignore_soft_solid && (passable[index] || avoid[index])) {
-                    first_collision = Some(index);
-                }
+            if first_collision.is_none()
+                && stop_solid
+                && index != source
+                && solid[index]
+                && !(ignore_soft_solid && (passable[index] || avoid[index]))
+            {
+                first_collision = Some(index);
             }
 
             if first_collision.is_none() && index != source && stop_chars && characters[index] {
@@ -334,10 +365,7 @@ mod tests {
             grid,
             PointI::new(1, 1),
             PointI::new(5, 1),
-            &passable,
-            &avoid,
-            &solid,
-            &characters,
+            ProjectileMap::new(&passable, &avoid, &solid, &characters),
             BallisticaParams::WONT_STOP,
         )
         .unwrap();
@@ -355,10 +383,7 @@ mod tests {
             grid,
             PointI::new(1, 1),
             PointI::new(4, 4),
-            &passable,
-            &avoid,
-            &solid,
-            &characters,
+            ProjectileMap::new(&passable, &avoid, &solid, &characters),
             BallisticaParams::WONT_STOP,
         )
         .unwrap();
@@ -373,10 +398,7 @@ mod tests {
             grid,
             PointI::new(1, 1),
             PointI::new(3, 1),
-            &passable,
-            &avoid,
-            &solid,
-            &characters,
+            ProjectileMap::new(&passable, &avoid, &solid, &characters),
             BallisticaParams::STOP_TARGET,
         )
         .unwrap();
@@ -394,10 +416,7 @@ mod tests {
             grid,
             PointI::new(1, 1),
             PointI::new(5, 1),
-            &passable,
-            &avoid,
-            &solid,
-            &characters,
+            ProjectileMap::new(&passable, &avoid, &solid, &characters),
             BallisticaParams::STOP_SOLID,
         )
         .unwrap();
@@ -417,10 +436,7 @@ mod tests {
             grid,
             PointI::new(1, 1),
             PointI::new(5, 1),
-            &passable,
-            &avoid,
-            &solid,
-            &characters,
+            ProjectileMap::new(&passable, &avoid, &solid, &characters),
             BallisticaParams::STOP_SOLID | BallisticaParams::STOP_CHARS,
         )
         .unwrap();
@@ -443,10 +459,7 @@ mod tests {
             grid,
             PointI::new(1, 1),
             PointI::new(5, 1),
-            &passable,
-            &avoid,
-            &solid,
-            &characters,
+            ProjectileMap::new(&passable, &avoid, &solid, &characters),
             BallisticaParams::STOP_SOLID | BallisticaParams::IGNORE_SOFT_SOLID,
         )
         .unwrap();
@@ -461,10 +474,7 @@ mod tests {
             grid,
             PointI::new(1, 1),
             PointI::new(5, 1),
-            &passable,
-            &avoid,
-            &solid,
-            &characters,
+            ProjectileMap::new(&passable, &avoid, &solid, &characters),
             BallisticaParams::WONT_STOP,
         )
         .unwrap();
@@ -482,10 +492,7 @@ mod tests {
             grid,
             PointI::new(1, 1),
             PointI::new(1, 1),
-            &passable,
-            &avoid,
-            &solid,
-            &characters,
+            ProjectileMap::new(&passable, &avoid, &solid, &characters),
             BallisticaParams::PROJECTILE,
         )
         .unwrap();
@@ -504,10 +511,7 @@ mod tests {
                 grid,
                 PointI::new(0, 0),
                 PointI::new(1, 1),
-                &passable[..8],
-                &avoid,
-                &solid,
-                &characters,
+                ProjectileMap::new(&passable[..8], &avoid, &solid, &characters),
                 BallisticaParams::WONT_STOP,
             ),
             Err(BallisticaError::PassabilityLengthMismatch {
@@ -520,10 +524,7 @@ mod tests {
                 grid,
                 PointI::new(-1, 0),
                 PointI::new(1, 1),
-                &passable,
-                &avoid,
-                &solid,
-                &characters,
+                ProjectileMap::new(&passable, &avoid, &solid, &characters),
                 BallisticaParams::WONT_STOP,
             ),
             Err(BallisticaError::SourceOutOfBounds { x: -1, y: 0 })
@@ -533,10 +534,7 @@ mod tests {
                 grid,
                 PointI::new(0, 0),
                 PointI::new(4, 1),
-                &passable,
-                &avoid,
-                &solid,
-                &characters,
+                ProjectileMap::new(&passable, &avoid, &solid, &characters),
                 BallisticaParams::WONT_STOP,
             ),
             Err(BallisticaError::TargetOutOfBounds { x: 4, y: 1 })
@@ -550,10 +548,7 @@ mod tests {
                 grid,
                 PointI::new(0, 2),
                 PointI::new(3, 2),
-                &passable,
-                &avoid,
-                &solid,
-                &characters,
+                ProjectileMap::new(&passable, &avoid, &solid, &characters),
                 BallisticaParams::PROJECTILE,
             ),
             Err(BallisticaError::EmptyTrajectory)
