@@ -122,7 +122,6 @@ pub fn evolve_freezing_cell(freezing: i32, fire: i32) -> FreezingCellOutcome {
     }
 }
 
-
 /// Inputs for the character-side chill/frost decision made by Freezing.freeze.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FreezingCharacterInput {
@@ -175,14 +174,12 @@ pub fn freezing_character_effect(input: FreezingCharacterInput) -> FreezingChara
     } else {
         None
     };
-    let frost_duration = if input.already_chilled
-        && input.chill_cooldown >= 10.0
-        && !input.frost_immune
-    {
-        Some(10.0)
-    } else {
-        None
-    };
+    let frost_duration =
+        if input.already_chilled && input.chill_cooldown >= 10.0 && !input.frost_immune {
+            Some(10.0)
+        } else {
+            None
+        };
 
     FreezingCharacterOutcome {
         frost_duration,
