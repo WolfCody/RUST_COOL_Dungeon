@@ -12,7 +12,7 @@
 
 ## Verified repository status — 2026-12-09
 
-The fork is a Gradle-based Shattered Pixel Dungeon derivative. Android, desktop, and iOS still launch the legacy Java game. Rust is not yet the authoritative application runtime, and no Java gameplay subsystem has been removed.
+The fork is a Gradle-based Shattered Pixel Dungeon derivative. Android and desktop still launch the legacy Java game. The unused iOS launcher has been retired from this fork. Rust is not yet the authoritative application runtime, and no Java gameplay subsystem has been removed.
 
 ### Production-SLOC measurement
 
@@ -48,7 +48,7 @@ The duplicate full pathfinding module previously added to dungeon-core was remov
 
 The latest successful Rust workflow passed formatting, **49 unit tests** (37 in dungeon-core and 12 in dungeon-pathfinding), Clippy with warnings denied, and the SLOC inventory.
 
-**Still outstanding:** Java parity fixtures for PathFinder, ShadowCaster, and Ballistica; migrating entity-specific Level field-of-view rules; wiring Rust operations into the application runtime; save compatibility; and Android, desktop, and iOS build/smoke tests.
+**Still outstanding:** Java parity fixtures for PathFinder, ShadowCaster, and Ballistica; migrating entity-specific Level field-of-view rules; wiring Rust operations into the application runtime; save compatibility; and Android and desktop build/smoke tests.
 
 ## Target architecture
 
@@ -75,7 +75,7 @@ Keep platform-specific APIs behind small interfaces. Rust should own gameplay ru
 3. Pure algorithms: port isolated deterministic helpers, geometry, grid traversal, distance calculations, pathfinding/retreat, and field-of-view. Compare outputs against legacy fixtures and property tests.
 4. Gameplay core: move turn resolution, actor state, combat calculations, status effects, item rules, and level simulation into Rust modules. Keep a narrow adapter while old Java callers still exist.
 5. Persistence and content: implement versioned Rust save models and explicit import/export compatibility tests. Never silently discard unknown fields or overwrite a user's save during migration.
-6. Rendering and platform boundary: port reusable rendering/math pieces after the game core is stable. Preserve Android, desktop, and iOS behavior with platform-specific smoke tests.
+6. Rendering and platform boundary: port reusable rendering/math pieces after the game core is stable. Preserve Android and desktop behavior with platform-specific smoke tests.
 7. Remove legacy implementation: delete Java gameplay modules only when their Rust replacements are integrated, tests pass, and all callers have migrated.
 8. 75% gate: require at least 75% Rust production SLOC, passing tests, platform builds, save compatibility checks, and no critical gameplay regressions before calling the target achieved.
 
