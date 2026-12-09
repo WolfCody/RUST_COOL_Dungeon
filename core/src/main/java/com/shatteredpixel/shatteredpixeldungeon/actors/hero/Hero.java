@@ -175,6 +175,7 @@ import com.shatteredpixel.shatteredpixeldungeon.ui.BuffIndicator;
 import com.shatteredpixel.shatteredpixeldungeon.ui.QuickSlotButton;
 import com.shatteredpixel.shatteredpixeldungeon.ui.StatusPane;
 import com.shatteredpixel.shatteredpixeldungeon.utils.GLog;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RustLibrary;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndHero;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndOptions;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndResurrect;
@@ -195,6 +196,31 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 
 public class Hero extends Char {
+
+	static {
+		RustLibrary.ensureLoaded();
+	}
+
+	private static native long nativeAttackSkill(
+			int baseAttackSkill, float ringAccuracyMultiplier, float weaponAccuracyFactor,
+			boolean weaponIsMissile, boolean fightingUnarmed, boolean abilityWeaponIsCurrent,
+			boolean monkUnarmedAbilityActive, boolean duelist, boolean hasPreciseAssault,
+			int preciseAssaultPoints, boolean hasLiquidAgility, int liquidAgilityPoints,
+			boolean preciseAssaultTracker, boolean liquidAgilityTracker,
+			boolean flailSpinActive, boolean crossbowChargedShotActive,
+			boolean momentumFreeRunning, int projectileMomentumPoints, boolean swordDanceActive);
+
+	private static native int nativeDamageRoll(
+			boolean unarmed, int baseDamage, int ringForceBonus, int augmentCode,
+			boolean hasPhysicalEmpowerment, int physicalEmpowerBonus, int weaponRechargingPoints);
+
+	private static int rustWeaponAugmentCode(Weapon.Augment augment) {
+		if (augment == null) return -1;
+		if (augment == Weapon.Augment.SPEED) return 0;
+		if (augment == Weapon.Augment.DAMAGE) return 1;
+		return 2; // Weapon.Augment.NONE
+	}
+
 
 	{
 		actPriority = HERO_PRIO;
@@ -514,60 +540,39 @@ public class Hero extends Char {
 	@Override
 	public int attackSkill( Char target ) {
 		KindOfWeapon wep = belongings.attackingWeapon();
-		
-		float accuracy = 1;
-		accuracy *= RingOfAccuracy.accuracyMultiplier( this );
-		
-		//precise assault and liquid agility
-		if (!(wep instanceof MissileWeapon)) {
-			if ((hasTalent(Talent.PRECISE_ASSAULT) || hasTalent(Talent.LIQUID_AGILITY))
-					//does not trigger on ability attacks
-					&& belongings.abilityWeapon != wep && buff(MonkEnergy.MonkAbility.UnarmedAbilityTracker.class) == null){
+		boolean fightingUnarmed = RingOfForce.fightingUnarmed(this);
+		boolean weaponIsMissile = wep instanceof MissileWeapon;
+		Momentum momentum = buff(Momentum.class);
+		Talent.LiquidAgilACCTracker liquidAgilityTracker = buff(Talent.LiquidAgilACCTracker.class);
 
-				//non-duelist benefit for precise assault, can stack with liquid agility
-				if (heroClass != HeroClass.DUELIST) {
-					//persistent +10%/20%/30% ACC for other heroes
-					accuracy *= 1f + 0.1f * pointsInTalent(Talent.PRECISE_ASSAULT);
-				}
+		long result = nativeAttackSkill(
+				attackSkill,
+				RingOfAccuracy.accuracyMultiplier(this),
+				fightingUnarmed ? 1f : wep.accuracyFactor(this, target),
+				weaponIsMissile,
+				fightingUnarmed,
+				belongings.abilityWeapon == wep,
+				buff(MonkEnergy.MonkAbility.UnarmedAbilityTracker.class) != null,
+				heroClass == HeroClass.DUELIST,
+				hasTalent(Talent.PRECISE_ASSAULT),
+				pointsInTalent(Talent.PRECISE_ASSAULT),
+				hasTalent(Talent.LIQUID_AGILITY),
+				pointsInTalent(Talent.LIQUID_AGILITY),
+				buff(Talent.PreciseAssaultTracker.class) != null,
+				liquidAgilityTracker != null,
+				wep instanceof Flail && buff(Flail.SpinAbilityTracker.class) != null,
+				wep instanceof Crossbow && buff(Crossbow.ChargedShot.class) != null,
+				momentum != null && momentum.freerunning(),
+				pointsInTalent(Talent.PROJECTILE_MOMENTUM),
+				buff(Scimitar.SwordDance.class) != null);
 
-				if (wep instanceof Flail && buff(Flail.SpinAbilityTracker.class) != null){
-					//do nothing, this is not a regular attack so don't consume talent fx
-				} else if (wep instanceof Crossbow && buff(Crossbow.ChargedShot.class) != null){
-					//do nothing, this is not a regular attack so don't consume talent fx
-				} else if (buff(Talent.PreciseAssaultTracker.class) != null) {
-					// 2x/5x/inf. ACC for duelist if she just used a weapon ability
-					switch (pointsInTalent(Talent.PRECISE_ASSAULT)){
-						default: case 1:
-							accuracy *= 2; break;
-						case 2:
-							accuracy *= 5; break;
-						case 3:
-							accuracy *= Float.POSITIVE_INFINITY; break;
-					}
-				} else if (buff(Talent.LiquidAgilACCTracker.class) != null){
-					// 3x/inf. ACC, depending on talent level
-					accuracy *= pointsInTalent(Talent.LIQUID_AGILITY) == 2 ? Float.POSITIVE_INFINITY : 3f;
-					Talent.LiquidAgilACCTracker buff = buff(Talent.LiquidAgilACCTracker.class);
-					buff.uses--;
-				}
-			}
-		} else {
-			if (buff(Momentum.class) != null && buff(Momentum.class).freerunning()){
-				accuracy *= 1f + pointsInTalent(Talent.PROJECTILE_MOMENTUM)/2f;
-			}
+		if ((result >>> 32) != 0L) {
+			liquidAgilityTracker.uses--;
 		}
 
-		if (buff(Scimitar.SwordDance.class) != null){
-			accuracy *= 1.50f;
-		}
-		
-		if (!RingOfForce.fightingUnarmed(this)) {
-			return Math.max(1, Math.round(attackSkill * accuracy * wep.accuracyFactor( this, target )));
-		} else {
-			return Math.max(1, Math.round(attackSkill * accuracy));
-		}
+		return (int)result;
 	}
-	
+
 	@Override
 	public int defenseSkill( Char enemy ) {
 
@@ -672,26 +677,38 @@ public class Hero extends Char {
 	@Override
 	public int damageRoll() {
 		KindOfWeapon wep = belongings.attackingWeapon();
-		int dmg;
+		boolean unarmed = RingOfForce.fightingUnarmed(this);
 
-		if (!RingOfForce.fightingUnarmed(this)) {
-			dmg = wep.damageRoll( this );
-
-			int forceDmg = RingOfForce.armedDamageBonus(this, wep);
-			if (wep instanceof MeleeWeapon && ((MeleeWeapon) wep).augment != null){
-				forceDmg = ((MeleeWeapon) wep).augment.damageFactor(forceDmg);
+		int baseDamage;
+		int ringForceBonus = 0;
+		int augmentCode = -1;
+		if (!unarmed) {
+			baseDamage = wep.damageRoll(this);
+			ringForceBonus = RingOfForce.armedDamageBonus(this, wep);
+			if (wep instanceof MeleeWeapon && ((MeleeWeapon) wep).augment != null) {
+				augmentCode = rustWeaponAugmentCode(((MeleeWeapon) wep).augment);
 			}
-			dmg += forceDmg;
 		} else {
-			dmg = RingOfForce.damageRoll(this);
-			if (RingOfForce.unarmedGetsWeaponAugment(this)){
-				dmg = ((Weapon)belongings.attackingWeapon()).augment.damageFactor(dmg);
+			baseDamage = RingOfForce.damageRoll(this);
+			if (RingOfForce.unarmedGetsWeaponAugment(this)) {
+				augmentCode = rustWeaponAugmentCode(((Weapon) belongings.attackingWeapon()).augment);
 			}
 		}
 
 		PhysicalEmpower emp = buff(PhysicalEmpower.class);
-		if (emp != null){
-			dmg += emp.dmgBoost;
+		int physicalEmpowerBonus = emp == null ? 0 : emp.dmgBoost;
+		int weaponRechargingPoints = -1;
+		if (heroClass != HeroClass.DUELIST
+				&& hasTalent(Talent.WEAPON_RECHARGING)
+				&& (buff(Recharging.class) != null || buff(ArtifactRecharge.class) != null)) {
+			weaponRechargingPoints = pointsInTalent(Talent.WEAPON_RECHARGING);
+		}
+
+		int damage = nativeDamageRoll(
+				unarmed, baseDamage, ringForceBonus, augmentCode,
+				emp != null, physicalEmpowerBonus, weaponRechargingPoints);
+
+		if (emp != null) {
 			emp.left--;
 			if (emp.left <= 0) {
 				emp.detach();
@@ -699,14 +716,7 @@ public class Hero extends Char {
 			Sample.INSTANCE.play(Assets.Sounds.HIT_STRONG, 0.75f, 1.2f);
 		}
 
-		if (heroClass != HeroClass.DUELIST
-				&& hasTalent(Talent.WEAPON_RECHARGING)
-				&& (buff(Recharging.class) != null || buff(ArtifactRecharge.class) != null)){
-			dmg = Math.round(dmg * (1.025f + .025f*pointsInTalent(Talent.WEAPON_RECHARGING)));
-		}
-
-		if (dmg < 0) dmg = 0;
-		return dmg;
+		return damage;
 	}
 
 	//damage rolls that come from the hero can have their RNG influenced by clover

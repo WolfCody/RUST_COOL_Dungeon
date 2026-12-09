@@ -9,23 +9,32 @@ mod game_mode;
 mod viewmodel_jni;
 
 use dungeon_core::{
+    bleeding,
     blob_effects::{
         self, FireCellInput, FireCellOutcome, FreezingCellOutcome, FreezingCharacterInput,
         FreezingCharacterOutcome,
     },
     blobs::{evolve_blob_buffers, BlobTick},
     burning::{BurningState, BurningTickInput},
+    character_damage::{calculate_pre_shield_damage, DamageModifiers},
+    combat_math::WeaponAugment,
+    corrosion::{CorrosionState, CorrosionTickOutcome},
     dungeon_seed,
     geometry::PointI,
     geometry::RectI,
     grid::Grid,
+    hero_combat::{
+        self, HeroAttackSkillInput, HeroAttackSkillResult, HeroDamageRollInput,
+        HeroDamageRollSource,
+    },
     poison,
     stench_gas::{stench_gas_cell_effect, StenchGasCellInput},
 };
 use dungeon_pathfinding::{
-    build_distance_map_into, build_distance_map_to_any_into, DistanceMapRequest,
+    build_distance_map_into, build_distance_map_to_any_into, find_path_into, get_step_back,
+    get_step_into, DistanceMapRequest,
 };
-use jni::objects::{JBooleanArray, JClass, JIntArray, JString, ReleaseMode};
+use jni::objects::{JBooleanArray, JClass, JFloatArray, JIntArray, JString, ReleaseMode};
 use jni::sys::{jboolean, jfloat, jint, jlong, jstring};
 use jni::JNIEnv;
 
@@ -45,11 +54,91 @@ fn pack_freezing_cell_outcome(outcome: FreezingCellOutcome) -> jlong {
     ((flags << 32) | u64::from(outcome.next_freezing as u32)) as jlong
 }
 
+const CORROSION_HAS_DAMAGE: jint = 1 << 0;
+const CORROSION_SPEND_TICK: jint = 1 << 1;
+const CORROSION_DETACH: jint = 1 << 2;
+const CORROSION_UPDATE_INCOMING_DOT: jint = 1 << 3;
+
+fn pack_corrosion_tick(state: CorrosionState, outcome: CorrosionTickOutcome) -> [jint; 4] {
+    let mut flags = 0;
+    if outcome.damage.is_some() {
+        flags |= CORROSION_HAS_DAMAGE | CORROSION_SPEND_TICK;
+    }
+    if outcome.detach {
+        flags |= CORROSION_DETACH;
+    }
+    if outcome.needs_incoming_dot_update {
+        flags |= CORROSION_UPDATE_INCOMING_DOT;
+    }
+
+    [
+        state.damage().to_bits() as jint,
+        state.remaining().to_bits() as jint,
+        outcome.damage.unwrap_or(0),
+        flags,
+    ]
+}
+
 fn pack_optional_damage(damage: Option<i32>) -> jlong {
     match damage {
         Some(damage) => ((1_u64 << 32) | u64::from(damage as u32)) as jlong,
         None => 0,
     }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct HeroDamageRollSnapshot {
+    unarmed: bool,
+    base_damage: jint,
+    ring_force_bonus: jint,
+    augment_code: jint,
+    has_physical_empowerment: bool,
+    physical_empower_bonus: jint,
+    weapon_recharging_points: jint,
+}
+
+fn hero_damage_roll_from_snapshot(snapshot: HeroDamageRollSnapshot) -> Option<jint> {
+    let weapon_augment = match snapshot.augment_code {
+        -1 => None,
+        0 => Some(WeaponAugment::Speed),
+        1 => Some(WeaponAugment::Damage),
+        2 => Some(WeaponAugment::None),
+        _ => return None,
+    };
+    let weapon_recharging_points = match snapshot.weapon_recharging_points {
+        -1 => None,
+        points if points >= 0 => Some(points),
+        _ => return None,
+    };
+
+    let source = if snapshot.unarmed {
+        HeroDamageRollSource::Unarmed {
+            ring_force_damage: snapshot.base_damage,
+            weapon_augment,
+        }
+    } else {
+        HeroDamageRollSource::EquippedWeapon {
+            weapon_damage: snapshot.base_damage,
+            ring_force_bonus: snapshot.ring_force_bonus,
+            ring_force_bonus_augment: weapon_augment,
+        }
+    };
+
+    Some(
+        hero_combat::hero_damage_roll(HeroDamageRollInput {
+            source,
+            physical_empower_bonus: snapshot
+                .has_physical_empowerment
+                .then_some(snapshot.physical_empower_bonus),
+            weapon_recharging_points,
+        })
+        .damage,
+    )
+}
+
+fn pack_hero_attack_skill(result: HeroAttackSkillResult) -> jlong {
+    let consume_tracker = u64::from(result.consume_liquid_agility_use);
+    ((consume_tracker << 32) | u64::from(result.attack_skill as u32)) as jlong
 }
 
 fn pack_freezing_effects(outcome: FreezingCharacterOutcome) -> jlong {
@@ -196,15 +285,86 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_Dunge
     dungeon_seed::convert_from_text(&input)
 }
 
-/// Calculate one Poison tick's damage with Java-compatible float casts.
+/// Advance one Corrosion tick and return [damageBits, remainingBits, hitDamage, flags].
+///
+/// Java performs target.damage(), Actor.spend() and Buff.detach(); Rust owns
+/// the deterministic damage ramp, duration decrement and side-effect decision.
 #[allow(unsafe_code)]
 #[no_mangle]
-pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_buffs_Poison_nativeTickDamage(
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_buffs_Corrosion_nativeTick(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    damage: jfloat,
+    remaining: jfloat,
+    target_alive: jboolean,
+    scaling_depth: jint,
+    output: JIntArray<'_>,
+) -> jboolean {
+    if env.get_array_length(&output).unwrap_or(-1) != 4 {
+        throw_illegal_argument(
+            &mut env,
+            "Corrosion tick output must contain exactly 4 integers",
+        );
+        return 0;
+    }
+
+    let mut state = CorrosionState::from_saved_state(damage, remaining);
+    let outcome = state.tick(target_alive != 0, scaling_depth);
+    let result = pack_corrosion_tick(state, outcome);
+    if env.set_int_array_region(&output, 0, &result).is_err() {
+        return 0;
+    }
+    1
+}
+
+/// Estimate Corrosion's remaining damage with the Rust legacy-compatible ramp.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_buffs_Corrosion_nativeTotalIncomingDamage(
     _env: JNIEnv<'_>,
     _class: JClass<'_>,
+    damage: jfloat,
     remaining: jfloat,
+    scaling_depth: jint,
 ) -> jint {
-    poison::tick_damage(remaining)
+    CorrosionState::from_saved_state(damage, remaining).total_incoming_damage(scaling_depth)
+}
+
+/// Advance one Poison tick and return [remainingBits, damage, actionFlags].
+///
+/// Flag bit 0 means damage is present, bit 1 requests Actor.spend, and bit 2
+/// requests Buff.detach. Java remains responsible for invoking those effects.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_buffs_Poison_nativeAdvanceTick(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    remaining: jfloat,
+    tick: jfloat,
+    target_alive: jboolean,
+    output: JIntArray<'_>,
+) -> jboolean {
+    if env.get_array_length(&output).unwrap_or(-1) != 3 {
+        throw_illegal_argument(
+            &mut env,
+            "Poison tick output must contain exactly 3 integers",
+        );
+        return 0;
+    }
+
+    let outcome = poison::advance_tick(remaining, tick, target_alive != 0);
+    let flags = (outcome.damage.is_some() as jint)
+        | ((outcome.should_spend as jint) << 1)
+        | ((outcome.should_detach as jint) << 2);
+    let result = [
+        outcome.remaining.to_bits() as jint,
+        outcome.damage.unwrap_or(0),
+        flags,
+    ];
+    if env.set_int_array_region(&output, 0, &result).is_err() {
+        return 0;
+    }
+    1
 }
 
 /// Calculate Poison's complete incoming-damage estimate in constant time.
@@ -266,6 +426,39 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_buff
 ) -> jint {
     let mut state = BurningState::from_saved_state(left, false, 0, next_hit);
     state.total_incoming_damage(scaling_depth, 0)
+}
+
+/// Resolve the positive damage from one Bleeding tick using Java rounding.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_buffs_Bleeding_nativeTickDamage(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    level: jfloat,
+) -> jint {
+    bleeding::tick_damage(level).unwrap_or(0)
+}
+
+/// Check the post-random-roll Bleeding expiry threshold using Java rounding.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_buffs_Bleeding_nativeShouldDetach(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    next_level: jfloat,
+) -> jboolean {
+    bleeding::should_detach_after_tick(next_level) as jboolean
+}
+
+/// Calculate Bleeding's average incoming damage with legacy multiply/round order.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_buffs_Bleeding_nativeTotalIncomingDamage(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    level: jfloat,
+) -> jint {
+    bleeding::total_incoming_damage(level)
 }
 
 /// Decide whether a ConfusionGas cell requests the legacy Vertigo duration.
@@ -414,6 +607,91 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_blob
 ) -> jlong {
     let outcome = blob_effects::evolve_freezing_cell(freezing, fire);
     pack_freezing_cell_outcome(outcome)
+}
+
+/// Resolve Hero.damageRoll after Java has performed all legacy RNG rolls.
+///
+/// Rust applies the correct Ring of Force augment scope, Physical Empower
+/// addition, Weapon Recharging multiplier and final non-negative clamp.
+/// Java retains weapon/ring RNG, buff lifecycle and audio side effects.
+#[allow(clippy::too_many_arguments, unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_hero_Hero_nativeDamageRoll(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    unarmed: jboolean,
+    base_damage: jint,
+    ring_force_bonus: jint,
+    augment_code: jint,
+    has_physical_empowerment: jboolean,
+    physical_empower_bonus: jint,
+    weapon_recharging_points: jint,
+) -> jint {
+    match hero_damage_roll_from_snapshot(HeroDamageRollSnapshot {
+        unarmed: unarmed != 0,
+        base_damage,
+        ring_force_bonus,
+        augment_code,
+        has_physical_empowerment: has_physical_empowerment != 0,
+        physical_empower_bonus,
+        weapon_recharging_points,
+    }) {
+        Some(damage) => damage,
+        None => {
+            throw_illegal_argument(&mut env, "Invalid Hero damage-roll adapter snapshot");
+            0
+        }
+    }
+}
+
+/// Calculate Hero.attackSkill from a resolved Android equipment/talent snapshot.
+#[allow(clippy::too_many_arguments, unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_hero_Hero_nativeAttackSkill(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    base_attack_skill: jint,
+    ring_accuracy_multiplier: jfloat,
+    weapon_accuracy_factor: jfloat,
+    weapon_is_missile: jboolean,
+    fighting_unarmed: jboolean,
+    ability_weapon_is_current: jboolean,
+    monk_unarmed_ability_active: jboolean,
+    duelist: jboolean,
+    has_precise_assault: jboolean,
+    precise_assault_points: jint,
+    has_liquid_agility: jboolean,
+    liquid_agility_points: jint,
+    precise_assault_tracker: jboolean,
+    liquid_agility_tracker: jboolean,
+    flail_spin_active: jboolean,
+    crossbow_charged_shot_active: jboolean,
+    momentum_free_running: jboolean,
+    projectile_momentum_points: jint,
+    sword_dance_active: jboolean,
+) -> jlong {
+    let result = hero_combat::hero_attack_skill(HeroAttackSkillInput {
+        base_attack_skill,
+        ring_accuracy_multiplier,
+        weapon_accuracy_factor,
+        weapon_is_missile: weapon_is_missile != 0,
+        fighting_unarmed: fighting_unarmed != 0,
+        ability_weapon_is_current: ability_weapon_is_current != 0,
+        monk_unarmed_ability_active: monk_unarmed_ability_active != 0,
+        duelist: duelist != 0,
+        has_precise_assault: has_precise_assault != 0,
+        precise_assault_points,
+        has_liquid_agility: has_liquid_agility != 0,
+        liquid_agility_points,
+        precise_assault_tracker: precise_assault_tracker != 0,
+        liquid_agility_tracker: liquid_agility_tracker != 0,
+        flail_spin_active: flail_spin_active != 0,
+        crossbow_charged_shot_active: crossbow_charged_shot_active != 0,
+        momentum_free_running: momentum_free_running != 0,
+        projectile_momentum_points,
+        sword_dance_active: sword_dance_active != 0,
+    });
+    pack_hero_attack_skill(result)
 }
 
 fn toxic_gas_damage_for_depth(scaling_depth: jint) -> jint {
@@ -930,6 +1208,36 @@ pub extern "system" fn Java_com_watabou_utils_PathFinder_nativeBuildDistanceMapT
 }
 
 #[cfg(test)]
+mod hero_attack_skill_jni_tests {
+    use super::pack_hero_attack_skill;
+    use dungeon_core::hero_combat::HeroAttackSkillResult;
+
+    #[test]
+    fn attack_skill_packing_preserves_value_and_tracker_consumption() {
+        let packed = pack_hero_attack_skill(HeroAttackSkillResult {
+            attack_skill: 37,
+            accuracy_multiplier: 2.5,
+            consume_liquid_agility_use: true,
+        }) as u64;
+
+        assert_eq!(packed as u32, 37);
+        assert_eq!(packed >> 32, 1);
+    }
+
+    #[test]
+    fn attack_skill_packing_leaves_tracker_unchanged_when_not_consumed() {
+        let packed = pack_hero_attack_skill(HeroAttackSkillResult {
+            attack_skill: 1,
+            accuracy_multiplier: f32::INFINITY,
+            consume_liquid_agility_use: false,
+        }) as u64;
+
+        assert_eq!(packed as u32, 1);
+        assert_eq!(packed >> 32, 0);
+    }
+}
+
+#[cfg(test)]
 mod blob_field_jni_tests {
     use super::blob_tick_metadata;
     use dungeon_core::blobs::BlobTick;
@@ -975,5 +1283,571 @@ mod fire_freezing_jni_tests {
 
         assert_eq!(packed as u32, i32::MIN as u32);
         assert_eq!(packed >> 32, 0b11);
+    }
+}
+
+/// Select the next retreat tile using the Rust legacy-compatible escape-distance algorithm.
+///
+/// The passability array is written back because the original Java implementation marks
+/// cells that approach the threat as blocked when `can_approach_from_pos` is false.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_watabou_utils_PathFinder_nativeGetStepBack(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    width: jint,
+    height: jint,
+    current: jint,
+    from: jint,
+    lookahead: jint,
+    passable: JBooleanArray<'_>,
+    can_approach_from_pos: jboolean,
+) -> jint {
+    if width <= 0 || height <= 0 {
+        throw_illegal_argument(&mut env, "PathFinder dimensions must be positive");
+        return -1;
+    }
+    if current < 0 || from < 0 || lookahead < 0 {
+        throw_illegal_argument(
+            &mut env,
+            "PathFinder retreat indices and lookahead must be non-negative",
+        );
+        return -1;
+    }
+
+    let width_usize = width as usize;
+    let height_usize = height as usize;
+    let Some(area) = width_usize.checked_mul(height_usize) else {
+        throw_illegal_argument(&mut env, "PathFinder grid dimensions overflow");
+        return -1;
+    };
+    if area > i32::MAX as usize || current as usize >= area || from as usize >= area {
+        throw_illegal_argument(&mut env, "PathFinder retreat index is outside the grid");
+        return -1;
+    }
+
+    let passable_len = match env.get_array_length(&passable) {
+        Ok(length) => length as usize,
+        Err(_) => return -1,
+    };
+    if passable_len != area {
+        throw_illegal_argument(
+            &mut env,
+            "PathFinder passability array must match width * height",
+        );
+        return -1;
+    }
+
+    let mut raw_passable = vec![0_u8; area];
+    if env
+        .get_boolean_array_region(&passable, 0, &mut raw_passable)
+        .is_err()
+    {
+        return -1;
+    }
+    let mut passable_values = raw_passable
+        .into_iter()
+        .map(|value| value != 0)
+        .collect::<Vec<_>>();
+
+    let result = get_step_back(
+        width_usize,
+        height_usize,
+        &mut passable_values,
+        PointI::new(current % width, current / width),
+        PointI::new(from % width, from / width),
+        lookahead as u32,
+        can_approach_from_pos != 0,
+    );
+
+    let updated_passable = passable_values
+        .iter()
+        .map(|value| u8::from(*value))
+        .collect::<Vec<_>>();
+    if env
+        .set_boolean_array_region(&passable, 0, &updated_passable)
+        .is_err()
+    {
+        return -1;
+    }
+
+    match result {
+        Ok(Some(point)) => point.y * width + point.x,
+        Ok(None) => -1,
+        Err(error) => {
+            throw_illegal_argument(&mut env, error.to_string());
+            -1
+        }
+    }
+}
+
+#[cfg(test)]
+mod corrosion_jni_tests {
+    use super::{
+        pack_corrosion_tick, CorrosionState, CorrosionTickOutcome, CORROSION_DETACH,
+        CORROSION_HAS_DAMAGE, CORROSION_SPEND_TICK, CORROSION_UPDATE_INCOMING_DOT,
+    };
+
+    #[test]
+    fn alive_corrosion_tick_packs_ramped_state_damage_and_engine_actions() {
+        let mut state = CorrosionState::from_saved_state(5.5, 1.0);
+        let outcome = state.tick(true, 8);
+        let packed = pack_corrosion_tick(state, outcome);
+
+        assert_eq!(packed[0] as u32, 6.5_f32.to_bits());
+        assert_eq!(packed[1] as u32, 0.0_f32.to_bits());
+        assert_eq!(packed[2], 5);
+        assert_eq!(
+            packed[3],
+            CORROSION_HAS_DAMAGE
+                | CORROSION_SPEND_TICK
+                | CORROSION_DETACH
+                | CORROSION_UPDATE_INCOMING_DOT
+        );
+    }
+
+    #[test]
+    fn dead_corrosion_target_packs_detach_without_spending_or_mutating_state() {
+        let mut state = CorrosionState::from_saved_state(4.25, 2.5);
+        let outcome = state.tick(false, 10);
+        let packed = pack_corrosion_tick(state, outcome);
+
+        assert_eq!(packed[0] as u32, 4.25_f32.to_bits());
+        assert_eq!(packed[1] as u32, 2.5_f32.to_bits());
+        assert_eq!(packed[2], 0);
+        assert_eq!(packed[3], CORROSION_DETACH | CORROSION_UPDATE_INCOMING_DOT);
+    }
+
+    #[test]
+    fn corrosion_outcome_contract_remains_explicit_for_jni_adapter() {
+        let outcome = CorrosionTickOutcome {
+            damage: Some(0),
+            detach: false,
+            needs_incoming_dot_update: true,
+        };
+        let state = CorrosionState::from_saved_state(2.5, 3.0);
+        let packed = pack_corrosion_tick(state, outcome);
+        assert_eq!(packed[2], 0);
+        assert_eq!(
+            packed[3],
+            CORROSION_HAS_DAMAGE | CORROSION_SPEND_TICK | CORROSION_UPDATE_INCOMING_DOT
+        );
+    }
+}
+
+/// Build the legacy distance map and select the first lower-distance neighbour in Rust.
+#[allow(unsafe_code, clippy::too_many_arguments)]
+#[no_mangle]
+pub extern "system" fn Java_com_watabou_utils_PathFinder_nativeGetStep(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    width: jint,
+    height: jint,
+    from: jint,
+    to: jint,
+    passable: JBooleanArray<'_>,
+    distances: JIntArray<'_>,
+    queue: JIntArray<'_>,
+) -> jint {
+    if width <= 0 || height <= 0 {
+        throw_illegal_argument(&mut env, "PathFinder dimensions must be positive");
+        return -1;
+    }
+    let width_usize = width as usize;
+    let height_usize = height as usize;
+    let Some(area) = width_usize.checked_mul(height_usize) else {
+        throw_illegal_argument(&mut env, "PathFinder grid dimensions overflow");
+        return -1;
+    };
+    if area > i32::MAX as usize
+        || from < 0
+        || to < 0
+        || from as usize >= area
+        || to as usize >= area
+    {
+        throw_illegal_argument(
+            &mut env,
+            "PathFinder start or destination is outside the grid",
+        );
+        return -1;
+    }
+
+    let passable_len = match env.get_array_length(&passable) {
+        Ok(length) => length as usize,
+        Err(_) => return -1,
+    };
+    let distances_len = match env.get_array_length(&distances) {
+        Ok(length) => length as usize,
+        Err(_) => return -1,
+    };
+    let queue_len = match env.get_array_length(&queue) {
+        Ok(length) => length as usize,
+        Err(_) => return -1,
+    };
+    if passable_len != area || distances_len != area || queue_len != area {
+        throw_illegal_argument(&mut env, "PathFinder arrays must each match width * height");
+        return -1;
+    }
+    match env.is_same_object(&distances, &queue) {
+        Ok(true) => {
+            throw_illegal_argument(
+                &mut env,
+                "PathFinder distance and queue arrays must be distinct",
+            );
+            return -1;
+        }
+        Err(_) => return -1,
+        Ok(false) => {}
+    }
+
+    let passable_elements =
+        match unsafe { env.get_array_elements(&passable, ReleaseMode::NoCopyBack) } {
+            Ok(elements) => elements,
+            Err(_) => return -1,
+        };
+    let mut distance_elements =
+        match unsafe { env.get_array_elements(&distances, ReleaseMode::CopyBack) } {
+            Ok(elements) => elements,
+            Err(_) => return -1,
+        };
+    let mut queue_elements = match unsafe { env.get_array_elements(&queue, ReleaseMode::CopyBack) }
+    {
+        Ok(elements) => elements,
+        Err(_) => {
+            distance_elements.discard();
+            return -1;
+        }
+    };
+
+    // SAFETY: each guard owns a valid primitive-array pointer for its length.
+    // The distance and queue Java arrays were checked to be distinct; passability is read-only.
+    let result = unsafe {
+        let passable_slice =
+            std::slice::from_raw_parts(passable_elements.as_ptr(), passable_elements.len());
+        let distance_slice =
+            std::slice::from_raw_parts_mut(distance_elements.as_mut_ptr(), distance_elements.len());
+        let queue_slice =
+            std::slice::from_raw_parts_mut(queue_elements.as_mut_ptr(), queue_elements.len());
+
+        get_step_into(
+            width_usize,
+            height_usize,
+            passable_slice,
+            PointI::new(from % width, from / width),
+            PointI::new(to % width, to / width),
+            distance_slice,
+            queue_slice,
+        )
+    };
+
+    drop(passable_elements);
+    if result.is_err() {
+        distance_elements.discard();
+        queue_elements.discard();
+    }
+    drop(distance_elements);
+    drop(queue_elements);
+
+    match result {
+        Ok(Some(point)) => point.y * width + point.x,
+        Ok(None) => -1,
+        Err(error) => {
+            throw_illegal_argument(&mut env, error.to_string());
+            -1
+        }
+    }
+}
+
+/// Build the legacy distance map and return the complete path as flattened cell indices.
+#[allow(unsafe_code, clippy::too_many_arguments)]
+#[no_mangle]
+pub extern "system" fn Java_com_watabou_utils_PathFinder_nativeFindPath(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    width: jint,
+    height: jint,
+    from: jint,
+    to: jint,
+    passable: JBooleanArray<'_>,
+    distances: JIntArray<'_>,
+    queue: JIntArray<'_>,
+) -> jni::sys::jintArray {
+    if width <= 0 || height <= 0 {
+        throw_illegal_argument(&mut env, "PathFinder dimensions must be positive");
+        return std::ptr::null_mut();
+    }
+    let width_usize = width as usize;
+    let height_usize = height as usize;
+    let Some(area) = width_usize.checked_mul(height_usize) else {
+        throw_illegal_argument(&mut env, "PathFinder grid dimensions overflow");
+        return std::ptr::null_mut();
+    };
+    if area > i32::MAX as usize
+        || from < 0
+        || to < 0
+        || from as usize >= area
+        || to as usize >= area
+    {
+        throw_illegal_argument(
+            &mut env,
+            "PathFinder start or destination is outside the grid",
+        );
+        return std::ptr::null_mut();
+    }
+
+    let passable_len = match env.get_array_length(&passable) {
+        Ok(length) => length as usize,
+        Err(_) => return std::ptr::null_mut(),
+    };
+    let distances_len = match env.get_array_length(&distances) {
+        Ok(length) => length as usize,
+        Err(_) => return std::ptr::null_mut(),
+    };
+    let queue_len = match env.get_array_length(&queue) {
+        Ok(length) => length as usize,
+        Err(_) => return std::ptr::null_mut(),
+    };
+    if passable_len != area || distances_len != area || queue_len != area {
+        throw_illegal_argument(&mut env, "PathFinder arrays must each match width * height");
+        return std::ptr::null_mut();
+    }
+    match env.is_same_object(&distances, &queue) {
+        Ok(true) => {
+            throw_illegal_argument(
+                &mut env,
+                "PathFinder distance and queue arrays must be distinct",
+            );
+            return std::ptr::null_mut();
+        }
+        Err(_) => return std::ptr::null_mut(),
+        Ok(false) => {}
+    }
+
+    let passable_elements =
+        match unsafe { env.get_array_elements(&passable, ReleaseMode::NoCopyBack) } {
+            Ok(elements) => elements,
+            Err(_) => return std::ptr::null_mut(),
+        };
+    let mut distance_elements =
+        match unsafe { env.get_array_elements(&distances, ReleaseMode::CopyBack) } {
+            Ok(elements) => elements,
+            Err(_) => return std::ptr::null_mut(),
+        };
+    let mut queue_elements = match unsafe { env.get_array_elements(&queue, ReleaseMode::CopyBack) }
+    {
+        Ok(elements) => elements,
+        Err(_) => {
+            distance_elements.discard();
+            return std::ptr::null_mut();
+        }
+    };
+
+    // SAFETY: each guard owns a valid primitive-array pointer for its length.
+    // The distance and queue Java arrays were checked to be distinct; passability is read-only.
+    let result = unsafe {
+        let passable_slice =
+            std::slice::from_raw_parts(passable_elements.as_ptr(), passable_elements.len());
+        let distance_slice =
+            std::slice::from_raw_parts_mut(distance_elements.as_mut_ptr(), distance_elements.len());
+        let queue_slice =
+            std::slice::from_raw_parts_mut(queue_elements.as_mut_ptr(), queue_elements.len());
+
+        find_path_into(
+            width_usize,
+            height_usize,
+            passable_slice,
+            PointI::new(from % width, from / width),
+            PointI::new(to % width, to / width),
+            distance_slice,
+            queue_slice,
+        )
+    };
+
+    drop(passable_elements);
+    if result.is_err() {
+        distance_elements.discard();
+        queue_elements.discard();
+    }
+    drop(distance_elements);
+    drop(queue_elements);
+
+    match result {
+        Ok(Some(path)) => {
+            let flattened = path
+                .into_iter()
+                .map(|point| point.y * width + point.x)
+                .collect::<Vec<jint>>();
+            let path_array = match env.new_int_array(flattened.len() as jint) {
+                Ok(array) => array,
+                Err(_) => return std::ptr::null_mut(),
+            };
+            if env
+                .set_int_array_region(&path_array, 0, &flattened)
+                .is_err()
+            {
+                return std::ptr::null_mut();
+            }
+            path_array.into_raw() as jni::sys::jintArray
+        }
+        Ok(None) => std::ptr::null_mut(),
+        Err(error) => {
+            throw_illegal_argument(&mut env, error.to_string());
+            std::ptr::null_mut()
+        }
+    }
+}
+
+/// Apply the ordered numeric pre-shield damage modifiers used by `Char.damage`.
+///
+/// Java resolves live buffs and consumes random rolls; Rust performs the float
+/// multiplication order, Java-compatible rounding, champion ceilings and reductions.
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_Char_nativeCalculatePreShieldDamage(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    raw_damage: jint,
+    pre_resistance_multipliers: JFloatArray<'_>,
+    pre_resistance_count: jint,
+    immune: jboolean,
+    resistance_multiplier: jfloat,
+    champion_damage_factors: JFloatArray<'_>,
+    post_champion_reductions: JIntArray<'_>,
+    reduction_count: jint,
+) -> jint {
+    if pre_resistance_count < 0 || reduction_count < 0 {
+        throw_illegal_argument(&mut env, "Damage modifier counts must be non-negative");
+        return 0;
+    }
+
+    let pre_len = match env.get_array_length(&pre_resistance_multipliers) {
+        Ok(length) => length as usize,
+        Err(_) => return 0,
+    };
+    let champion_len = match env.get_array_length(&champion_damage_factors) {
+        Ok(length) => length as usize,
+        Err(_) => return 0,
+    };
+    let reduction_len = match env.get_array_length(&post_champion_reductions) {
+        Ok(length) => length as usize,
+        Err(_) => return 0,
+    };
+    if pre_resistance_count as usize > pre_len || reduction_count as usize > reduction_len {
+        throw_illegal_argument(&mut env, "Damage modifier count exceeds its array length");
+        return 0;
+    }
+
+    let mut pre_resistance = vec![0.0_f32; pre_resistance_count as usize];
+    if env
+        .get_float_array_region(&pre_resistance_multipliers, 0, &mut pre_resistance)
+        .is_err()
+    {
+        return 0;
+    }
+    let mut champion_factors = vec![0.0_f32; champion_len];
+    if env
+        .get_float_array_region(&champion_damage_factors, 0, &mut champion_factors)
+        .is_err()
+    {
+        return 0;
+    }
+    let mut reductions = vec![0_i32; reduction_count as usize];
+    if env
+        .get_int_array_region(&post_champion_reductions, 0, &mut reductions)
+        .is_err()
+    {
+        return 0;
+    }
+
+    calculate_pre_shield_damage(
+        raw_damage,
+        DamageModifiers {
+            pre_resistance_multipliers: &pre_resistance,
+            immune: immune != 0,
+            resistance_multiplier,
+            champion_damage_factors: &champion_factors,
+            post_champion_reductions: &reductions,
+        },
+    )
+}
+
+#[cfg(test)]
+mod hero_damage_roll_jni_tests {
+    use super::{hero_damage_roll_from_snapshot, HeroDamageRollSnapshot};
+
+    fn snapshot(unarmed: bool, base_damage: i32) -> HeroDamageRollSnapshot {
+        HeroDamageRollSnapshot {
+            unarmed,
+            base_damage,
+            ring_force_bonus: 0,
+            augment_code: -1,
+            has_physical_empowerment: false,
+            physical_empower_bonus: 0,
+            weapon_recharging_points: -1,
+        }
+    }
+
+    #[test]
+    fn equipped_weapon_augments_only_ring_force_bonus() {
+        let result = hero_damage_roll_from_snapshot(HeroDamageRollSnapshot {
+            ring_force_bonus: 4,
+            augment_code: 1,
+            ..snapshot(false, 10)
+        });
+        assert_eq!(result, Some(16));
+    }
+
+    #[test]
+    fn unarmed_weapon_augment_applies_to_complete_ring_force_roll() {
+        let result = hero_damage_roll_from_snapshot(HeroDamageRollSnapshot {
+            augment_code: 0,
+            ..snapshot(true, 11)
+        });
+        assert_eq!(result, Some(8));
+    }
+
+    #[test]
+    fn physical_empower_is_added_before_weapon_recharging() {
+        let result = hero_damage_roll_from_snapshot(HeroDamageRollSnapshot {
+            has_physical_empowerment: true,
+            physical_empower_bonus: 5,
+            weapon_recharging_points: 2,
+            ..snapshot(false, 10)
+        });
+        assert_eq!(result, Some(16));
+    }
+
+    #[test]
+    fn no_augment_and_no_recharging_keep_weapon_damage_unchanged() {
+        assert_eq!(
+            hero_damage_roll_from_snapshot(snapshot(false, 10)),
+            Some(10)
+        );
+    }
+
+    #[test]
+    fn invalid_augment_and_recharging_values_are_rejected() {
+        assert_eq!(
+            hero_damage_roll_from_snapshot(HeroDamageRollSnapshot {
+                augment_code: 3,
+                ..snapshot(false, 10)
+            }),
+            None
+        );
+        assert_eq!(
+            hero_damage_roll_from_snapshot(HeroDamageRollSnapshot {
+                weapon_recharging_points: -2,
+                ..snapshot(false, 10)
+            }),
+            None
+        );
+    }
+
+    #[test]
+    fn negative_final_damage_is_clamped_to_zero() {
+        assert_eq!(
+            hero_damage_roll_from_snapshot(snapshot(false, -10)),
+            Some(0)
+        );
     }
 }

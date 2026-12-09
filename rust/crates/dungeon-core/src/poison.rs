@@ -18,6 +18,38 @@ pub fn tick_damage(left: f32) -> i32 {
     (((left - 1.0_f32) / 3.0_f32) as i32).wrapping_add(1)
 }
 
+/// Complete deterministic state transition for one Poison actor tick.
+///
+/// The Android adapter still performs the scheduler, damage callback and
+/// buff detach; Rust decides the damage, next duration and required actions.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PoisonTickOutcome {
+    pub damage: Option<i32>,
+    pub remaining: f32,
+    pub should_spend: bool,
+    pub should_detach: bool,
+}
+
+/// Advance Poison once, preserving the legacy Java branch and float order.
+pub fn advance_tick(left: f32, tick: f32, target_alive: bool) -> PoisonTickOutcome {
+    if target_alive {
+        let remaining = left - tick;
+        PoisonTickOutcome {
+            damage: Some(tick_damage(left)),
+            remaining,
+            should_spend: true,
+            should_detach: remaining <= 0.0,
+        }
+    } else {
+        PoisonTickOutcome {
+            damage: None,
+            remaining: left,
+            should_spend: false,
+            should_detach: true,
+        }
+    }
+}
+
 /// Sum of all future Poison tick damage for the remaining duration.
 ///
 /// Java starts at (int) Math.ceil(left) and accumulates i / 3 + 1 while
@@ -97,5 +129,40 @@ mod tests {
     #[test]
     fn huge_duration_uses_bounded_closed_form_with_java_int_overflow() {
         assert_eq!(total_incoming_damage(f32::MAX), -357_913_942);
+    }
+    #[test]
+    fn alive_tick_returns_damage_remaining_and_engine_actions() {
+        let outcome = advance_tick(4.0, 1.0, true);
+        assert_eq!(outcome.damage, Some(2));
+        assert_eq!(outcome.remaining, 3.0);
+        assert!(outcome.should_spend);
+        assert!(!outcome.should_detach);
+    }
+
+    #[test]
+    fn final_alive_tick_requests_detach_after_spending() {
+        let outcome = advance_tick(0.5, 1.0, true);
+        assert_eq!(outcome.damage, Some(1));
+        assert_eq!(outcome.remaining, -0.5);
+        assert!(outcome.should_spend);
+        assert!(outcome.should_detach);
+    }
+
+    #[test]
+    fn dead_target_detaches_without_damage_or_scheduler_spend() {
+        let outcome = advance_tick(7.25, 1.0, false);
+        assert_eq!(outcome.damage, None);
+        assert_eq!(outcome.remaining, 7.25);
+        assert!(!outcome.should_spend);
+        assert!(outcome.should_detach);
+    }
+
+    #[test]
+    fn tick_transition_preserves_java_nan_comparison_behavior() {
+        let outcome = advance_tick(f32::NAN, 1.0, true);
+        assert_eq!(outcome.damage, Some(1));
+        assert!(outcome.remaining.is_nan());
+        assert!(outcome.should_spend);
+        assert!(!outcome.should_detach);
     }
 }

@@ -523,6 +523,118 @@ pub fn get_step(
         .and_then(|path| path.first().copied()))
 }
 
+/// Return the first movement step while preserving caller-owned legacy work buffers.
+///
+/// This is the adapter equivalent of Java `PathFinder.getStep`: it writes the
+/// complete/early-stopped distance map and BFS queue into the supplied arrays,
+/// then applies the original neighbour-priority order to select the next cell.
+pub fn get_step_into<P: PathMaskValue>(
+    width: usize,
+    height: usize,
+    passable: &[P],
+    start: PointI,
+    destination: PointI,
+    distances: &mut [i32],
+    queue: &mut [i32],
+) -> Result<Option<PointI>, PathError> {
+    let found = build_distance_map_into(
+        DistanceMapRequest {
+            width,
+            height,
+            destination,
+            limit: None,
+            stop_at: Some(start),
+        },
+        passable,
+        distances,
+        queue,
+    )?;
+    if !found {
+        return Ok(None);
+    }
+
+    let shape = GridShape::new(width, height)?;
+    let start_index = shape.index_of(start)?;
+    let mut best_distance = distances[start_index];
+    let mut best_step = start_index;
+
+    for (dx, dy) in DESCENT_DIRECTIONS {
+        let Some(next) = shape.neighbour(start_index, dx, dy) else {
+            continue;
+        };
+        if distances[next] < best_distance {
+            best_distance = distances[next];
+            best_step = next;
+        }
+    }
+
+    Ok(Some(shape.point_at(best_step)))
+}
+
+/// Reconstruct a complete legacy-compatible path into the existing work buffers.
+///
+/// The distance map and queue are populated by the same early-stopping BFS used
+/// by Java `PathFinder.find`. The returned path excludes the start cell and
+/// includes the destination; unreachable or identical endpoints return None.
+pub fn find_path_into<P: PathMaskValue>(
+    width: usize,
+    height: usize,
+    passable: &[P],
+    start: PointI,
+    destination: PointI,
+    distances: &mut [i32],
+    queue: &mut [i32],
+) -> Result<Option<Vec<PointI>>, PathError> {
+    let found = build_distance_map_into(
+        DistanceMapRequest {
+            width,
+            height,
+            destination,
+            limit: None,
+            stop_at: Some(start),
+        },
+        passable,
+        distances,
+        queue,
+    )?;
+    if !found {
+        return Ok(None);
+    }
+
+    let shape = GridShape::new(width, height)?;
+    let mut current = shape.index_of(start)?;
+    let destination_index = shape.index_of(destination)?;
+    let mut path = Vec::new();
+
+    while current != destination_index {
+        let mut best_distance = distances[current];
+        let mut best_step = current;
+
+        for (dx, dy) in DESCENT_DIRECTIONS {
+            let Some(next) = shape.neighbour(current, dx, dy) else {
+                continue;
+            };
+            if distances[next] < best_distance {
+                best_distance = distances[next];
+                best_step = next;
+            }
+        }
+
+        if best_step == current {
+            return Ok(None);
+        }
+
+        current = best_step;
+        path.push(shape.point_at(current));
+        if path.len() > shape.len {
+            // Strictly decreasing distances should make this unreachable.
+            return Ok(None);
+        }
+    }
+
+    Ok(Some(path))
+}
+
 /// Build the legacy escape-distance field from the threat position.
 ///
 /// Unreachable tiles retain `u32::MAX`, mirroring Java's
@@ -987,6 +1099,141 @@ mod tests {
             path.first().copied()
         );
     }
+    #[test]
+    fn find_path_into_reconstructs_path_and_preserves_legacy_work_buffers() {
+        let passable = [true; 5];
+        let mut distances = [77; 5];
+        let mut queue = [-1; 5];
+
+        let path = find_path_into(
+            5,
+            1,
+            &passable,
+            PointI::new(0, 0),
+            PointI::new(4, 0),
+            &mut distances,
+            &mut queue,
+        )
+        .unwrap()
+        .unwrap();
+
+        assert_eq!(
+            path,
+            vec![
+                PointI::new(1, 0),
+                PointI::new(2, 0),
+                PointI::new(3, 0),
+                PointI::new(4, 0),
+            ]
+        );
+        assert_eq!(distances, [4, 3, 2, 1, 0]);
+        assert_eq!(queue, [4, 3, 2, 1, 0]);
+    }
+
+    #[test]
+    fn find_path_into_preserves_null_results_for_same_and_unreachable_endpoints() {
+        let passable = [true; 3];
+        let mut distances = [17; 3];
+        let mut queue = [23; 3];
+
+        assert_eq!(
+            find_path_into(
+                3,
+                1,
+                &passable,
+                PointI::new(1, 0),
+                PointI::new(1, 0),
+                &mut distances,
+                &mut queue,
+            )
+            .unwrap(),
+            None
+        );
+        assert_eq!(distances, [17; 3]);
+        assert_eq!(queue, [23; 3]);
+
+        let blocked = [true, false, true];
+        let mut distances = [i32::MAX; 3];
+        let mut queue = [-1; 3];
+        assert_eq!(
+            find_path_into(
+                3,
+                1,
+                &blocked,
+                PointI::new(0, 0),
+                PointI::new(2, 0),
+                &mut distances,
+                &mut queue,
+            )
+            .unwrap(),
+            None
+        );
+        assert_eq!(distances, [i32::MAX, i32::MAX, 0]);
+        assert_eq!(queue, [2, -1, -1]);
+    }
+
+    #[test]
+    fn get_step_into_preserves_legacy_early_stopped_buffers() {
+        let passable = [true; 5];
+        let mut distances = [77; 5];
+        let mut queue = [-1; 5];
+
+        let step = get_step_into(
+            5,
+            1,
+            &passable,
+            PointI::new(2, 0),
+            PointI::new(0, 0),
+            &mut distances,
+            &mut queue,
+        )
+        .unwrap();
+
+        assert_eq!(step, Some(PointI::new(1, 0)));
+        // Legacy getStep calls buildDistanceMap(from, to), which stops when
+        // the start cell is dequeued. Remaining array slots keep their values.
+        assert_eq!(distances, [0, 1, 2, i32::MAX, i32::MAX]);
+        assert_eq!(queue, [0, 1, 2, -1, -1]);
+    }
+
+    #[test]
+    fn get_step_into_allows_a_blocked_start_and_returns_none_when_unreachable() {
+        let passable = [true, true, true, true, false];
+        let mut distances = [i32::MAX; 5];
+        let mut queue = [-1; 5];
+
+        let step = get_step_into(
+            5,
+            1,
+            &passable,
+            PointI::new(4, 0),
+            PointI::new(0, 0),
+            &mut distances,
+            &mut queue,
+        )
+        .unwrap();
+
+        assert_eq!(step, Some(PointI::new(3, 0)));
+        assert_eq!(distances, [0, 1, 2, 3, 4]);
+
+        let blocked = [true, true, false, true, true];
+        let mut distances = [i32::MAX; 5];
+        let mut queue = [-1; 5];
+        let step = get_step_into(
+            5,
+            1,
+            &blocked,
+            PointI::new(4, 0),
+            PointI::new(0, 0),
+            &mut distances,
+            &mut queue,
+        )
+        .unwrap();
+
+        assert_eq!(step, None);
+        assert_eq!(distances, [0, 1, i32::MAX, i32::MAX, i32::MAX]);
+    }
+
     #[test]
     fn step_back_moves_toward_the_requested_escape_ring() {
         let mut passable = [true; 5];
