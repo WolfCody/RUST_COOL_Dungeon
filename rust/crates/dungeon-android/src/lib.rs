@@ -20,6 +20,7 @@ use dungeon_core::{
     geometry::PointI,
     geometry::RectI,
     grid::Grid,
+    hero_combat::{self, HeroAttackSkillInput, HeroAttackSkillResult},
     poison,
     stench_gas::{stench_gas_cell_effect, StenchGasCellInput},
 };
@@ -51,6 +52,11 @@ fn pack_optional_damage(damage: Option<i32>) -> jlong {
         Some(damage) => ((1_u64 << 32) | u64::from(damage as u32)) as jlong,
         None => 0,
     }
+}
+
+fn pack_hero_attack_skill(result: HeroAttackSkillResult) -> jlong {
+    let consume_tracker = u64::from(result.consume_liquid_agility_use);
+    ((consume_tracker << 32) | u64::from(result.attack_skill as u32)) as jlong
 }
 
 fn pack_freezing_effects(outcome: FreezingCharacterOutcome) -> jlong {
@@ -474,6 +480,56 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_blob
 ) -> jlong {
     let outcome = blob_effects::evolve_freezing_cell(freezing, fire);
     pack_freezing_cell_outcome(outcome)
+}
+
+/// Calculate Hero.attackSkill from a resolved Android equipment/talent snapshot.
+#[allow(clippy::too_many_arguments, unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_hero_Hero_nativeAttackSkill(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    base_attack_skill: jint,
+    ring_accuracy_multiplier: jfloat,
+    weapon_accuracy_factor: jfloat,
+    weapon_is_missile: jboolean,
+    fighting_unarmed: jboolean,
+    ability_weapon_is_current: jboolean,
+    monk_unarmed_ability_active: jboolean,
+    duelist: jboolean,
+    has_precise_assault: jboolean,
+    precise_assault_points: jint,
+    has_liquid_agility: jboolean,
+    liquid_agility_points: jint,
+    precise_assault_tracker: jboolean,
+    liquid_agility_tracker: jboolean,
+    flail_spin_active: jboolean,
+    crossbow_charged_shot_active: jboolean,
+    momentum_free_running: jboolean,
+    projectile_momentum_points: jint,
+    sword_dance_active: jboolean,
+) -> jlong {
+    let result = hero_combat::hero_attack_skill(HeroAttackSkillInput {
+        base_attack_skill,
+        ring_accuracy_multiplier,
+        weapon_accuracy_factor,
+        weapon_is_missile: weapon_is_missile != 0,
+        fighting_unarmed: fighting_unarmed != 0,
+        ability_weapon_is_current: ability_weapon_is_current != 0,
+        monk_unarmed_ability_active: monk_unarmed_ability_active != 0,
+        duelist: duelist != 0,
+        has_precise_assault: has_precise_assault != 0,
+        precise_assault_points,
+        has_liquid_agility: has_liquid_agility != 0,
+        liquid_agility_points,
+        precise_assault_tracker: precise_assault_tracker != 0,
+        liquid_agility_tracker: liquid_agility_tracker != 0,
+        flail_spin_active: flail_spin_active != 0,
+        crossbow_charged_shot_active: crossbow_charged_shot_active != 0,
+        momentum_free_running: momentum_free_running != 0,
+        projectile_momentum_points,
+        sword_dance_active: sword_dance_active != 0,
+    });
+    pack_hero_attack_skill(result)
 }
 
 fn toxic_gas_damage_for_depth(scaling_depth: jint) -> jint {
@@ -986,6 +1042,36 @@ pub extern "system" fn Java_com_watabou_utils_PathFinder_nativeBuildDistanceMapT
             throw_illegal_argument(&mut env, error.to_string());
             0
         }
+    }
+}
+
+#[cfg(test)]
+mod hero_attack_skill_jni_tests {
+    use super::pack_hero_attack_skill;
+    use dungeon_core::hero_combat::HeroAttackSkillResult;
+
+    #[test]
+    fn attack_skill_packing_preserves_value_and_tracker_consumption() {
+        let packed = pack_hero_attack_skill(HeroAttackSkillResult {
+            attack_skill: 37,
+            accuracy_multiplier: 2.5,
+            consume_liquid_agility_use: true,
+        }) as u64;
+
+        assert_eq!(packed as u32, 37);
+        assert_eq!(packed >> 32, 1);
+    }
+
+    #[test]
+    fn attack_skill_packing_leaves_tracker_unchanged_when_not_consumed() {
+        let packed = pack_hero_attack_skill(HeroAttackSkillResult {
+            attack_skill: 1,
+            accuracy_multiplier: f32::INFINITY,
+            consume_liquid_agility_use: false,
+        }) as u64;
+
+        assert_eq!(packed as u32, 1);
+        assert_eq!(packed >> 32, 0);
     }
 }
 

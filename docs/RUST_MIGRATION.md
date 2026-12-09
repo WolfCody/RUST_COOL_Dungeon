@@ -105,6 +105,10 @@ There must be one canonical implementation for each subsystem. Hero combat numer
 | 7 | Rendering and platform boundary | Connect Rust-owned world snapshots to rendering; verify the first-person pseudo-3D renderer on Android devices |
 | 8 | Legacy retirement and 100% gate | 100% Rust production SLOC; all in-scope callers switched; parity tests, save compatibility, platform builds and smoke tests pass |
 
+## Recently connected production calculations
+
+- `Hero.attackSkill` now sends one resolved equipment/talent/buff snapshot through JNI to `dungeon_core::hero_combat::hero_attack_skill`. Java still owns equipment and buff lookup plus the `LiquidAgilACCTracker` use decrement; Rust owns the deterministic multiplier order and final rounded attack value.
+
 ## Current FPS migration slice
 
 The new target is not a turn-based game with a faster scheduler. The first real-time Rust slice is `rust/crates/dungeon-fps/`: fixed-step timing, continuous movement, touch/gyro-compatible look input, aim-ray generation and real-time automatic-fire/reload/recoil state. It has unit tests in each module. CI verification is required before merge. The next FPS slices are wiring weapon shot events to `resolve_hitscan`, applying authoritative health/damage events, adding continuously updated enemy behavior, implementing the GPU first-person renderer and connecting the Android touch/gyro input/runtime adapter. The DDA-to-3D ray-distance conversion must be tested for non-zero camera pitch.

@@ -74,6 +74,11 @@
     native <methods>;
 }
 
+# Hero.attackSkill is invoked through the Rust gameplay JNI bridge.
+-keep class com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero {
+    native <methods>;
+}
+
 # JNI entry points for Rust-owned FPS simulation and AK viewmodel.
 -keep class com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge {
     native <methods>;
