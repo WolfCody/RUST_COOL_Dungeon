@@ -802,7 +802,8 @@ mod tests {
             stackable: false,
             unique: true,
             kept_through_lost_inventory: false,
-            bag: Some(Box::new(Bag::new(100, 5))),
+            // The incoming bag already contains the destination bag ID.
+            bag: Some(Box::new(Bag::new(10, 5))),
         };
         assert_eq!(
             nested
