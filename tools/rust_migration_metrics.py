@@ -12,6 +12,7 @@ from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+TARGET_SHARE = 100.0
 SOURCE_ROOTS = (
     "rust",
     "core/src",
@@ -119,9 +120,9 @@ def main() -> None:
         print(f"  {language:14} {counts[language]:>10,}")
     print(f"  {'Non-Rust':14} {non_rust_sloc:>10,}")
     print(f"  {'Total':14} {total_sloc:>10,}")
-    print(f"Rust share: {rust_share:.2f}% (target: 75.00%)")
-    if rust_share < 75.0:
-        print(f"Remaining gap: {75.0 - rust_share:.2f} percentage points")
+    print(f"Rust share: {rust_share:.2f}% (target: {TARGET_SHARE:.2f}%)")
+    if rust_share < TARGET_SHARE:
+        print(f"Remaining gap: {TARGET_SHARE - rust_share:.2f} percentage points")
 
 
 if __name__ == "__main__":

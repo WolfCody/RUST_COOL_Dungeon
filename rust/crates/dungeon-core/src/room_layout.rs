@@ -516,6 +516,13 @@ impl RoomGraph {
             .collect()
     }
 
+    /// Remove a room after clearing all reciprocal neighbour and connection links.
+    pub fn remove_room(&mut self, room_id: RoomId) -> Option<Room> {
+        let index = self.index_of(room_id)?;
+        self.clear_connections(room_id);
+        Some(self.rooms.remove(index))
+    }
+
     /// Remove every neighbour and connection on this room and reciprocally.
     pub fn clear_connections(&mut self, room_id: RoomId) -> bool {
         let Some(index) = self.index_of(room_id) else {
@@ -650,6 +657,21 @@ mod tests {
             graph.room(1).unwrap().connected_rooms().collect::<Vec<_>>(),
             vec![2, 3]
         );
+    }
+
+    #[test]
+    fn remove_room_clears_reciprocal_links_and_allows_id_reuse() {
+        let mut graph = RoomGraph::new();
+        graph.add_room(room(1, RoomBounds::new(0, 0, 4, 8)));
+        graph.add_room(room(2, RoomBounds::new(4, 1, 8, 3)));
+        assert!(graph.connect(1, 2));
+
+        let removed = graph.remove_room(1).unwrap();
+        assert_eq!(removed.id, 1);
+        assert!(graph.room(1).is_none());
+        assert!(graph.room(2).unwrap().neighbours().is_empty());
+        assert!(graph.room(2).unwrap().connected_rooms().next().is_none());
+        assert!(graph.add_room(room(1, RoomBounds::default())));
     }
 
     #[test]
