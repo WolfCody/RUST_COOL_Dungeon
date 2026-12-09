@@ -13,6 +13,7 @@ pub mod character_damage;
 pub mod combat_math;
 pub mod confusion_gas;
 pub mod corrosion;
+pub mod corrosive_gas;
 pub mod dungeon_seed;
 pub mod firearms;
 pub mod geometry;
