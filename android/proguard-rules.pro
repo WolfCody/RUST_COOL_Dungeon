@@ -72,3 +72,6 @@
 -keep class com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge {
     native <methods>;
 }
+-keep class com.shatteredpixel.shatteredpixeldungeon.utils.RustGameModeBridge {
+    native <methods>;
+}
