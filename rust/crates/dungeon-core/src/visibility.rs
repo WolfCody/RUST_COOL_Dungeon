@@ -234,10 +234,7 @@ impl core::fmt::Display for VisibilityError {
                 buffer,
                 expected,
                 actual,
-            } => write!(
-                f,
-                "{buffer} has {actual} cells; expected {expected}"
-            ),
+            } => write!(f, "{buffer} has {actual} cells; expected {expected}"),
             Self::PositionOutOfBounds { field, position } => {
                 write!(f, "{field} position {position} is outside the grid")
             }
@@ -358,7 +355,10 @@ fn reveal_neighbourhood(
 fn validate_lengths(context: &VisibilityContext<'_>) -> Result<(), VisibilityError> {
     let expected = context.grid.area();
     for (name, actual) in [
-        ("line-of-sight blocking", context.line_of_sight_blocking.len()),
+        (
+            "line-of-sight blocking",
+            context.line_of_sight_blocking.len(),
+        ),
         ("terrain", context.terrain.len()),
         ("smoke volume", context.smoke_volume.len()),
         ("discoverable", context.discoverable.len()),
@@ -414,25 +414,18 @@ pub fn update_field_of_view(
         let can_see_through_grass = (!context.mining_level || !context.fungi_quest)
             && matches!(
                 viewer.kind,
-                CharacterKind::Warden
-                    | CharacterKind::SoiledFist
-                    | CharacterKind::GnollGeomancer
+                CharacterKind::Warden | CharacterKind::SoiledFist | CharacterKind::GnollGeomancer
             );
         if can_see_through_grass {
             for (index, terrain) in context.terrain.iter().enumerate() {
-                if matches!(
-                    terrain,
-                    TerrainKind::HighGrass | TerrainKind::FurrowedGrass
-                ) {
+                if matches!(terrain, TerrainKind::HighGrass | TerrainKind::FurrowedGrass) {
                     blocking[index] = false;
                 }
             }
         }
 
         // Allies and Gnoll Geomancers can see through the shrouding smoke.
-        if viewer.alignment != Alignment::Ally
-            && viewer.kind != CharacterKind::GnollGeomancer
-        {
+        if viewer.alignment != Alignment::Ally && viewer.kind != CharacterKind::GnollGeomancer {
             for (index, volume) in context.smoke_volume.iter().enumerate() {
                 if !blocking[index] && *volume > 0 {
                     blocking[index] = true;
@@ -542,8 +535,7 @@ pub fn update_field_of_view(
                         chebyshev_distance(grid, viewer.position, mob.position)
                             <= mind_vision_range as usize;
                     let visible_from_ally = ally_position.is_some_and(|ally| {
-                        chebyshev_distance(grid, ally, mob.position)
-                            <= mind_vision_range as usize
+                        chebyshev_distance(grid, ally, mob.position) <= mind_vision_range as usize
                     });
                     if visible_from_viewer || visible_from_ally {
                         reveal_neighbourhood(grid, &mut mind_vision_fov, mob.position)?;
@@ -566,11 +558,7 @@ pub fn update_field_of_view(
                     .find(|character| character.id == awareness.character_id)
                 {
                     if character.alive && !character.object {
-                        reveal_neighbourhood(
-                            grid,
-                            &mut mind_vision_fov,
-                            character.position,
-                        )?;
+                        reveal_neighbourhood(grid, &mut mind_vision_fov, character.position)?;
                     }
                 }
             }
@@ -579,11 +567,7 @@ pub fn update_field_of_view(
                 if awareness.depth == context.current_depth
                     && awareness.branch == context.current_branch
                 {
-                    reveal_neighbourhood(
-                        grid,
-                        &mut mind_vision_fov,
-                        awareness.position,
-                    )?;
+                    reveal_neighbourhood(grid, &mut mind_vision_fov, awareness.position)?;
                 }
             }
 
@@ -592,9 +576,7 @@ pub fn update_field_of_view(
                     .shared_field_of_view
                     .iter()
                     .find(|source| source.actor_id == mob.id)
-                    .ok_or(VisibilityError::MissingSharedFieldOfView {
-                        actor_id: mob.id,
-                    })?;
+                    .ok_or(VisibilityError::MissingSharedFieldOfView { actor_id: mob.id })?;
                 if source.cells.len() != expected {
                     return Err(VisibilityError::SharedFieldOfViewLengthMismatch {
                         actor_id: mob.id,
@@ -608,9 +590,7 @@ pub fn update_field_of_view(
             }
 
             for area in context.revealed_areas {
-                if area.depth == context.current_depth
-                    && area.branch == context.current_branch
-                {
+                if area.depth == context.current_depth && area.branch == context.current_branch {
                     reveal_neighbourhood(grid, &mut mind_vision_fov, area.position)?;
                 }
             }
