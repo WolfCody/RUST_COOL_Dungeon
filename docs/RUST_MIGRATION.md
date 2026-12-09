@@ -2,34 +2,39 @@
 
 ## Current state
 
-The fork is a Gradle-based, multi-platform Shattered Pixel Dungeon derivative. The legacy application is still primarily Java: shared gameplay lives in `core`, framework utilities and rendering support live in `SPD-classes`, and platform launchers live in `android`, `desktop`, and `ios`.
+The fork is a Gradle-based, multi-platform Shattered Pixel Dungeon derivative. Shared gameplay and platform launchers are still primarily Java: core gameplay lives in core, framework utilities live in SPD-classes, and the Android, desktop, and iOS launchers remain in their existing Gradle projects.
 
-The Rust workspace under `rust/` now contains two platform-independent crates:
+The Rust workspace under rust/ now contains two platform-independent crates:
 
-- `dungeon-core`: `GameMath.speed` and `GameMath.gate` equivalents; safe slice-based `BArray` boolean operations; `PointI`, `PointF`, and `RectI` geometry; checked row-major tile-grid coordinates and eight-neighbour distance maps.
-- `dungeon-pathfinding`: legacy-ordered eight-neighbour distance maps, shortest-path reconstruction, first-step lookup, finite distance limits, and blocked-start handling.
+- **dungeon-core:** GameMath speed/gate equivalents, safe BArray slice operations, PointI/PointF/RectI geometry, checked row-major grid primitives, eight-neighbour distance maps, and recursive ShadowCaster field-of-view.
+- **dungeon-pathfinding:** legacy-ordered eight-neighbour distance maps, shortest-path reconstruction, first-step lookup, finite distance limits, blocked-start handling, and the retreat/step-back operation.
 
-These modules are the beginning of the migration, not a replacement for the Java game. The Rust crates have host-side tests, but they are not yet the authoritative runtime implementation. No 75% completion claim is made, and legacy Java code must remain until Rust callers are integrated and behavior parity is demonstrated on game fixtures and supported platforms.
+The Rust modules have host-side tests, but they are not yet the authoritative game runtime. No 75% completion claim is made. Legacy Java code must remain until Rust callers are integrated and behavior parity is demonstrated against fixtures and supported platforms.
 
-## Target and measurement
+**Runtime integration is not complete.** Gradle, Android, desktop, and iOS still launch and run the legacy Java game. No Java gameplay implementation has been removed. A Rust crate compiling in CI does not mean the corresponding subsystem is already running through Rust in the application.
 
-**Goal: at least 75% of maintained production source lines implemented in Rust.**
+## Verified production-SLOC baseline
 
-Measure source lines rather than counting files or relying on GitHub's language estimate. The reproducible inventory is:
+The latest successful full Rust workflow on 2026-12-09, for the code merged as commit 6d0a651acad365b8140d3697fb15b35d67650b34, reported:
+
+| Measure | Verified value |
+|---|---:|
+| Rust production SLOC | 1,028 |
+| Non-Rust production SLOC | 166,103 |
+| Total eligible production SLOC | 167,131 |
+| Rust share | **0.62%** |
+| Target | **75.00%** |
+| Remaining gap | **74.38 percentage points** |
+
+This is a source-line measurement, not a file-count estimate. Reproduce it from the repository root:
 
 ~~~sh
 python3 tools/rust_migration_metrics.py
 ~~~
 
-The scanner counts non-empty, non-comment-only lines in the maintained production roots: `rust`, `core/src`, `SPD-classes/src`, `android/src`, `desktop/src`, `ios/src`, and `services`. It excludes generated code, build output, vendored dependencies, tests, assets, translations, and documentation. Inline Rust `#[cfg(test)]` modules are excluded from production SLOC. Keep the same roots and exclusions for every report.
+The scanner counts non-empty, non-comment-only lines in maintained production roots: rust, core/src, SPD-classes/src, android/src, desktop/src, ios/src, and services. It excludes generated code, build output, vendored dependencies, tests, assets, translations, documentation, and inline Rust test modules marked with cfg(test). Keep these roots and exclusions stable when comparing future reports.
 
-~~~text
-Rust share = Rust production SLOC / (Rust production SLOC + non-Rust production SLOC) * 100
-~~~
-
-**Measured baseline on 2026-12-09:** 705 Rust production SLOC, 166,103 non-Rust production SLOC, 166,808 total eligible SLOC, or **0.42% Rust**. The remaining gap to the 75% target is 74.58 percentage points. This snapshot follows removal of a duplicate pathfinding implementation; the lower count reflects deduplication, not a regression in the retained implementation.
-
-Every progress report should include Rust SLOC, non-Rust SLOC, total eligible SLOC, and the resulting percentage. Platform-specific launchers and unavoidable operating-system integration may remain as thin adapters, but they still count in the non-Rust denominator until the project explicitly defines a narrower in-scope production boundary.
+The goal remains at least 75% of maintained production source lines in Rust. Every progress report should include Rust SLOC, non-Rust SLOC, total eligible SLOC, and the measured percentage. Platform-specific launchers still count as non-Rust until they are migrated or explicitly excluded by a documented scope decision.
 
 ## Migration principles
 
@@ -44,34 +49,40 @@ Every progress report should include Rust SLOC, non-Rust SLOC, total eligible SL
 
 ## Phased plan
 
-| Phase | Scope | Required exit criteria |
+| Phase | Scope | Current status / exit criteria |
 |---|---|---|
-| 0 | Inventory and reproducible baseline | Source roots, SLOC report, platform build status, save format and package map recorded |
-| 1 | Utility, geometry, grid and pathfinding foundations | Rust workspace checks pass; helper, geometry, grid and pathfinding tests pass |
-| 2 | Visibility and line of sight | Field-of-view and visibility results match legacy golden fixtures |
-| 3 | Simulation foundations | Coordinate ownership, deterministic RNG, actor IDs, turn queue and events have stable Rust APIs |
-| 4 | Gameplay rules | Combat, buffs, status effects, inventory and item behavior pass parity tests |
-| 5 | Dungeon generation and persistence | Generated-level fixtures match; old saves round-trip without data loss |
-| 6 | Rendering and platform boundary | Rendering consumes immutable Rust-owned snapshots; platform builds remain functional |
-| 7 | Legacy retirement and 75% gate | At least 75% Rust production SLOC; required tests, save compatibility, and platform builds pass |
+| 0 | Inventory and reproducible baseline | SLOC tool and CI report exist; Gradle/platform baseline still needs to be recorded. |
+| 1 | Utility, geometry, grid and pathfinding foundations | Rust implementations and unit tests exist; full Java parity fixtures and runtime integration remain. |
+| 2 | Visibility and line of sight | Recursive shadowcasting is ported; compare full output against Java fixtures and port the Level-level visibility rules. |
+| 3 | Simulation foundations | Coordinate ownership, deterministic RNG, actor IDs, turn queue and events need stable Rust APIs and parity tests. |
+| 4 | Gameplay rules | Move combat, buffs, status effects, inventory and item behavior with deterministic parity tests. |
+| 5 | Dungeon generation and persistence | Match generated-level fixtures and round-trip existing saves without data loss. |
+| 6 | Rendering and platform boundary | Rendering consumes immutable Rust-owned snapshots; Android, desktop and iOS builds remain functional. |
+| 7 | Legacy retirement and 75% gate | At least 75% Rust production SLOC, all required tests, save compatibility and platform builds pass. |
 
-### Next migration slice
+## Next migration slice
 
-The dedicated `dungeon-pathfinding` crate now contains the initial Rust port of the legacy PathFinder distance-map, shortest-path, and first-step APIs. Before replacing Java callers, add golden fixtures captured from the legacy implementation for tie-breaking, blocked destinations, occupied starts, movement limits, and map borders. The next isolated algorithmic slice is line of sight and field of view. After the fixtures pass, introduce a narrow runtime boundary so complete pathfinding operations can be called from the game without a per-cell JNI bridge.
+1. **Create golden fixtures from the existing Java implementations.** For PathFinder, cover distance maps, route tie-breaking, blocked destinations, occupied starts, finite limits, and getStepBack retreat behavior. For ShadowCaster, cover open rooms, walls, corners, narrow corridors, map edges, and distances from 0 to the legacy maximum.
+2. **Port the Level-level visibility composition.** The Java Level.updateFieldOfView pipeline also applies blindness/shadows, grass transparency for specific classes, smoke blocking, MindVision/MagicalSight, allies, and other entity rules. The new Rust ShadowCaster only ports the geometric field-of-view algorithm; those gameplay rules are not yet migrated.
+3. **Introduce a narrow runtime boundary.** Call whole Rust subsystem operations from the game rather than crossing JNI for every tiny helper. Keep Java callers until the Rust path is proven on real levels.
+4. **Move the deterministic simulation foundations.** Port RNG, actor identity, turn scheduling, and event ordering before combat, items, buffs, and dungeon generation.
+5. **Retire Java subsystem-by-subsystem.** Remove old Java logic only after all callers use the Rust implementation and parity tests pass.
+
+The dedicated dungeon-pathfinding crate is the single path/retreat implementation. dungeon-core retains generic grid primitives and a basic distance-map facility; do not reintroduce a second full PathFinder module in dungeon-core.
 
 ## Build and quality gates
 
-The Rust checks GitHub Actions workflow runs on Rust changes and checks:
+The Rust GitHub Actions workflow checks:
 
-- `cargo fmt --all -- --check`;
-- `cargo test --workspace --all-targets`;
-- `cargo clippy --workspace --all-targets -- -D warnings`;
-- the source-line migration inventory.
+- cargo fmt --all -- --check;
+- cargo test --workspace --all-targets;
+- cargo clippy --workspace --all-targets -- -D warnings;
+- the production-SLOC migration inventory.
 
-The Rust workspace checks passed on the current migration baseline: formatting, 28 unit tests (20 in `dungeon-core` and 8 in `dungeon-pathfinding`), Clippy with warnings denied, and the source-line report. Until each legacy platform has a Rust integration, continue checking the existing Gradle targets on changes that affect shared Java code or platform startup. Do not claim a platform is migrated based only on a crate compiling on the host.
+The latest successful full run passed formatting, **39 Rust tests** (27 in dungeon-core and 12 in dungeon-pathfinding), Clippy with warnings denied, and the SLOC report. These are host-side Rust checks. Android, desktop, iOS Gradle builds, app launch smoke tests, and save compatibility are still separate gates and must not be inferred from the host workflow.
 
 ## Pseudo-3D direction
 
 Pseudo-3D is a separate, optional rendering project. The authoritative world remains a 2D integer grid; movement, collision, line of sight, pathfinding, turn scheduling, combat, and saves remain grid-based. A future renderer may project the grid into an oblique/2.5D view with tile elevation, depth sorting, wall occlusion, shadows, and lightweight lighting. It must not modify logical tile occupancy or input targeting.
 
-See [Pseudo-3D rendering concept](PSEUDO_3D_DESIGN.md) for the visual model, render pipeline, prototype milestones, and performance safeguards. The concept is documentation only until a tested renderer prototype is implemented.
+See [Pseudo-3D rendering concept](PSEUDO_3D_DESIGN.md) for the projection contract, rendering pipeline, prototype milestones, and acceptance tests. The concept is documentation only until a tested renderer prototype is implemented.
