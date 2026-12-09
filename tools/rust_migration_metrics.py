@@ -81,6 +81,10 @@ def count_sloc(path: Path) -> int:
     total = 0
     in_block_comment = False
     for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        # Rust unit tests commonly live in an inline #[cfg(test)] module.
+        # Stop at that module so test-only lines do not inflate Rust's share.
+        if path.suffix.lower() == ".rs" and line.strip() == "#[cfg(test)]":
+            break
         is_comment, in_block_comment = is_comment_only(line, in_block_comment)
         if not is_comment:
             total += 1
