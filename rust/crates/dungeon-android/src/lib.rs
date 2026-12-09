@@ -344,7 +344,6 @@ mod gas_effect_jni_tests {
     }
 }
 
-
 #[cfg(test)]
 mod fire_freezing_jni_tests {
     use super::{pack_fire_cell_outcome, pack_freezing_cell_outcome};
