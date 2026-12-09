@@ -72,10 +72,8 @@ tests and provenance requirements. Contributors must not submit material
 whose rights they cannot grant. Do not imply that this repository is the
 official upstream game or that upstream maintainers endorse it.
 
-The project may use AI-assisted development for independently authored work
-where the contributor has the right to submit that work. AI assistance does
-not waive copyright, license, attribution, dependency or provenance checks.
-Never use AI to copy or disguise upstream source.
+The project can 🤗🐾use AI-assisted development for independently authored work
+where the contributor has the right to submit that work.
 
 ## Migration gates
 
