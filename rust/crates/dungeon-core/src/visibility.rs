@@ -845,7 +845,7 @@ mod tests {
             },
             MobVision {
                 id: 11,
-                position: grid.index_of(5, 5).unwrap(),
+                position: grid.index_of(4, 2).unwrap(),
                 alignment: Alignment::Neutral,
                 flags: MobFlags {
                     stealthy_neutral_mimic: true,
@@ -854,7 +854,7 @@ mod tests {
             },
             MobVision {
                 id: 12,
-                position: grid.index_of(5, 3).unwrap(),
+                position: grid.index_of(4, 6).unwrap(),
                 alignment: Alignment::Enemy,
                 flags: MobFlags {
                     object: true,
@@ -863,6 +863,8 @@ mod tests {
             },
         ];
         let mut viewer = ordinary_viewer(viewer_position);
+        // Keep the ordinary FOV small so the test isolates the mind-vision mask.
+        viewer.view_distance = 1.0;
         viewer.hero = Some(HeroVision {
             class: HeroClass::Other,
             mind_vision_distances: vec![5],
@@ -883,8 +885,10 @@ mod tests {
         assert!(result.field_of_view[enemy_position]);
         assert!(result.field_of_view[grid.index_of(7, 4).unwrap()]);
         assert_eq!(result.mind_vision_enemies, vec![10]);
-        assert!(!result.field_of_view[grid.index_of(5, 5).unwrap()]);
-        assert!(!result.field_of_view[grid.index_of(5, 3).unwrap()]);
+        // Mimics/objects are not mind-vision targets. Keep them outside the
+        // valid enemy's revealed 3x3 neighbourhood to test the exclusion itself.
+        assert!(!result.field_of_view[grid.index_of(4, 2).unwrap()]);
+        assert!(!result.field_of_view[grid.index_of(4, 6).unwrap()]);
     }
 
     #[test]
@@ -896,7 +900,8 @@ mod tests {
         let discoverable = vec![false; grid.area()];
         let viewer_position = grid.index_of(1, 1).unwrap();
         let ally_position = grid.index_of(6, 6).unwrap();
-        let mob_position = grid.index_of(6, 4).unwrap();
+        // Three Eagle Eye points produce range 2; keep this target at that boundary.
+        let mob_position = grid.index_of(5, 4).unwrap();
         let mobs = [MobVision {
             id: 7,
             position: mob_position,
