@@ -66,6 +66,10 @@ const EVENT_RELOAD_STARTED: u32 = 2;
 const EVENT_MAGAZINE_INSERTED: u32 = 4;
 const EVENT_BOLT_RELEASED: u32 = 8;
 const EVENT_EXIT_REACHED: u32 = 16;
+const EVENT_SAIGA_SHOT: u32 = 32;
+const EVENT_RIFLE_CASING: u32 = 64;
+const EVENT_SHOTGUN_HULL: u32 = 128;
+const EVENT_FOOTSTEP: u32 = 256;
 const MAGAZINE_INSERT_PROGRESS: f32 = 0.52;
 
 static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
@@ -150,6 +154,12 @@ struct AndroidFpsSession {
     camera_yaw_sway: f32,
     /// Decaying body-worn camera impulse from the most recent shot.
     camera_impact: f32,
+    /// Smoothed manual shoulder lean, negative left and positive right.
+    manual_lean: f32,
+    manual_lean_target: f32,
+    /// Pending ejection/landing events retain their original weapon type.
+    casing_events: Vec<(f32, u32)>,
+    footstep_remaining: f32,
     frame_event_flags: u32,
     last_reload_progress: f32,
     bolt_cycle_remaining: f32,
@@ -387,6 +397,10 @@ impl AndroidFpsSession {
             viewmodel_bob_phase: 0.0,
             camera_yaw_sway: 0.0,
             camera_impact: 0.0,
+            manual_lean: 0.0,
+            manual_lean_target: 0.0,
+            casing_events: Vec::with_capacity(4),
+            footstep_remaining: 0.08,
             frame_event_flags: 0,
             last_reload_progress: 0.0,
             bolt_cycle_remaining: 0.0,
@@ -643,6 +657,10 @@ impl AndroidFpsSession {
                 (-look_x_per_step * LOOK_SENSITIVITY_RADIANS_PER_PIXEL * 0.36).clamp(-0.075, 0.075);
             let sway_response = 1.0 - (-18.0 * fixed_delta).exp();
             self.camera_yaw_sway += (desired_camera_sway - self.camera_yaw_sway) * sway_response;
+            // Body lean is a camera-space spring. It never changes collision,
+            // player position or the authoritative aim ray.
+            let lean_response = 1.0 - (-13.5 * fixed_delta).exp();
+            self.manual_lean += (self.manual_lean_target - self.manual_lean) * lean_response;
 
             let senses = self.enemy_senses()?;
             let wall_distance = self.wall_distance()?;
@@ -668,7 +686,15 @@ impl AndroidFpsSession {
                 )
                 .map_err(|error| error.to_string())?;
             if let Some(shot) = frame.weapon.shot {
-                self.frame_event_flags |= EVENT_SHOT;
+                self.frame_event_flags |= if self.active_weapon_saiga {
+                    EVENT_SAIGA_SHOT
+                } else {
+                    EVENT_SHOT
+                };
+                self.casing_events.push((
+                    if self.active_weapon_saiga { 0.205 } else { 0.155 },
+                    if self.active_weapon_saiga { EVENT_SHOTGUN_HULL } else { EVENT_RIFLE_CASING },
+                ));
                 self.camera_impact = 1.0;
                 self.camera_yaw_sway =
                     (self.camera_yaw_sway + shot.camera_yaw_kick * 1.8).clamp(-0.085, 0.085);
@@ -707,6 +733,29 @@ impl AndroidFpsSession {
             self.viewmodel_bob_phase = (self.viewmodel_bob_phase
                 + fixed_delta * movement_intensity * 8.2)
                 .rem_euclid(core::f32::consts::TAU);
+
+            // Delay shell/hull audio until the casing has left the receiver.
+            self.casing_events.retain_mut(|event| {
+                event.0 -= fixed_delta;
+                if event.0 <= 0.0 {
+                    self.frame_event_flags |= event.1;
+                    false
+                } else {
+                    true
+                }
+            });
+
+            // Cadence follows actual post-collision movement, so pushing into a
+            // wall does not produce phantom footsteps. Sprinting shortens the gait.
+            if movement_intensity > 0.10 {
+                self.footstep_remaining -= fixed_delta;
+                if self.footstep_remaining <= 0.0 {
+                    self.frame_event_flags |= EVENT_FOOTSTEP;
+                    self.footstep_remaining = if controls.sprint { 0.34 } else { 0.49 };
+                }
+            } else {
+                self.footstep_remaining = self.footstep_remaining.max(0.08).min(0.14);
+            }
         }
 
         Ok(())
@@ -749,13 +798,18 @@ impl AndroidFpsSession {
             scanline_strength: (base_effects.scanline_strength + impact * 0.025).clamp(0.0, 1.0),
             enabled: base_effects.enabled,
         };
-        let camera_roll = (-lateral_speed * 0.010 + self.camera_yaw_sway * 0.34 + impact * 0.034)
-            .clamp(-0.095, 0.095);
+        let camera_roll = (-lateral_speed * 0.010
+            + self.camera_yaw_sway * 0.34
+            + self.manual_lean * 0.13
+            + impact * 0.034)
+            .clamp(-0.17, 0.17);
         let camera_offset_x = self.viewmodel_bob_phase.sin() * movement_strength * 0.0032
             + self.camera_yaw_sway * 0.015
+            + self.manual_lean * 0.026
             + impact * 0.0012;
         let camera_offset_y =
             (self.viewmodel_bob_phase * 2.0).sin().abs() * movement_strength * 0.0055
+                - self.manual_lean.abs() * 0.0035
                 + impact * 0.006;
 
         let mut snapshot = [0.0_f32; OUTPUT_FLOATS];
@@ -1485,6 +1539,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     move_right: jfloat,
     look_x: jfloat,
     look_y: jfloat,
+    lean_axis: jfloat,
     sprint: jboolean,
     trigger_held: jboolean,
     reload_pressed: jboolean,
@@ -1521,7 +1576,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         sprint: sprint != 0,
         trigger_held: trigger_held != 0,
     };
-    if [frame_seconds, move_forward, move_right, look_x, look_y]
+    if [frame_seconds, move_forward, move_right, look_x, look_y, lean_axis]
         .iter()
         .any(|value| !value.is_finite())
     {
@@ -1537,6 +1592,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             return 0;
         }
     };
+    session.manual_lean_target = lean_axis.clamp(-1.0, 1.0);
     if let Err(error) = session.step(
         f64::from(frame_seconds),
         controls,
