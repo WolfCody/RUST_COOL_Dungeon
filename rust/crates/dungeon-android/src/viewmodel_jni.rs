@@ -1,8 +1,7 @@
 //! JNI adapter for Rust-owned low-poly firearm viewmodel projection.
 
 use dungeon_render::viewmodel::{
-    ak47_viewmodel_triangle_count, render_ak47_viewmodel, ViewmodelPose,
-    VIEWMODEL_METADATA_FLOATS,
+    ak47_viewmodel_triangle_count, render_ak47_viewmodel, ViewmodelPose, VIEWMODEL_METADATA_FLOATS,
 };
 use jni::objects::{JClass, JFloatArray};
 use jni::sys::{jfloat, jint};
