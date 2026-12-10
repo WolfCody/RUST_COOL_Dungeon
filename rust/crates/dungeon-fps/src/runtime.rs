@@ -519,7 +519,7 @@ mod tests {
         }
         let settled = game.player_controller();
         assert!(settled.pitch_radians().abs() < kicked_pitch.abs() * 0.15);
-        assert!(settled.yaw_radians() < kicked_yaw + 0.02);
+        assert!(settled.yaw_radians().abs() < kicked_yaw.abs() * 0.15 + 0.0005);
     }
 
     #[test]
