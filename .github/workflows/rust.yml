@@ -43,3 +43,13 @@ jobs:
 
       - name: Report Rust migration progress
         run: python3 tools/rust_migration_metrics.py
+
+      # Temporary deterministic lockfile capture: Cargo resolves the full
+      # Android-only Kira/CPAL graph even when running on the Linux host.
+      - name: Resolve and print complete Rust workspace lockfile
+        shell: bash
+        run: |
+          cargo generate-lockfile --manifest-path rust/Cargo.toml
+          echo "BEGIN_RESOLVED_CARGO_LOCK"
+          cat rust/Cargo.lock
+          echo "END_RESOLVED_CARGO_LOCK"
