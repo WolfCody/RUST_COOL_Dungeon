@@ -1064,11 +1064,23 @@ mod tests {
         solid
     }
 
+    fn neutral_tile_types(solid: &[bool]) -> Vec<i32> {
+        solid
+            .iter()
+            .map(|is_solid| if *is_solid { 4 } else { 1 })
+            .collect()
+    }
+
     fn test_session() -> AndroidFpsSession {
+        let solid = open_test_map();
+        let tile_types = neutral_tile_types(&solid);
         AndroidFpsSession::new(FpsSessionConfig {
             width: 12,
             height: 12,
-            solid: open_test_map(),
+            entrance_cell: 2 * 12 + 2,
+            exit_cell: None,
+            solid,
+            tile_types,
             player_position: Vec2::new(2.5, 2.5),
             player_yaw: 0.0,
             enemy_spawns: vec![(7, Vec2::new(2.5, 7.5), 60, EnemyConfig::default())],
@@ -1079,10 +1091,15 @@ mod tests {
 
     #[test]
     fn campaign_floor_can_spawn_eight_rust_enemy_actors_across_connected_rooms() {
+        let solid = build_fps_floor(20, 18).unwrap();
+        let tile_types = neutral_tile_types(&solid);
         let session = AndroidFpsSession::new(FpsSessionConfig {
             width: 20,
             height: 18,
-            solid: build_fps_floor(20, 18).unwrap(),
+            entrance_cell: 4 * 20 + 4,
+            exit_cell: None,
+            solid,
+            tile_types,
             player_position: Vec2::new(4.5, 4.5),
             player_yaw: 0.0,
             enemy_spawns: vec![
@@ -1099,9 +1116,9 @@ mod tests {
         })
         .unwrap();
 
-        assert_eq!(session.runtime.enemies().len(), MAX_RENDERED_ENEMIES);
+        assert_eq!(session.runtime.enemies().len(), 8);
         let snapshot = session.state_snapshot();
-        assert_eq!(snapshot[ENEMY_COUNT_INDEX], MAX_RENDERED_ENEMIES as f32);
+        assert_eq!(snapshot[ENEMY_COUNT_INDEX], 8.0);
         assert_eq!(snapshot[ENEMY_DATA_START], 7.5);
         assert_eq!(snapshot[ENEMY_DATA_START + ENEMY_DATA_STRIDE], 14.5);
         assert_eq!(snapshot[ENEMY_DATA_START + ENEMY_DATA_STRIDE * 7], 12.5);
@@ -1111,10 +1128,15 @@ mod tests {
 
     #[test]
     fn campaign_floor_snapshot_can_create_a_valid_session_without_live_mobs() {
+        let solid = build_fps_floor(20, 18).unwrap();
+        let tile_types = neutral_tile_types(&solid);
         let session = AndroidFpsSession::new(FpsSessionConfig {
             width: 20,
             height: 18,
-            solid: build_fps_floor(20, 18).unwrap(),
+            entrance_cell: 4 * 20 + 4,
+            exit_cell: None,
+            solid,
+            tile_types,
             player_position: Vec2::new(4.5, 4.5),
             player_yaw: 0.0,
             enemy_spawns: Vec::new(),
@@ -1179,10 +1201,14 @@ mod tests {
         // Player faces +Y. Put a wall just ahead of the spawn while leaving
         // the initial collision radius valid.
         solid[3 * 12 + 2] = true;
+        let tile_types = neutral_tile_types(&solid);
         let mut session = AndroidFpsSession::new(FpsSessionConfig {
             width: 12,
             height: 12,
+            entrance_cell: 2 * 12 + 2,
+            exit_cell: None,
             solid,
+            tile_types,
             player_position: Vec2::new(2.5, 2.779),
             player_yaw: 0.0,
             enemy_spawns: vec![(7, Vec2::new(2.5, 7.5), 60, EnemyConfig::default())],
