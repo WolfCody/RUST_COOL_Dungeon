@@ -935,13 +935,40 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
     const FUR_LIGHT: [f32; 3] = [0.050, 0.055, 0.064];
     const FUR_DARK: [f32; 3] = [0.020, 0.023, 0.028];
     const CLAW: [f32; 3] = [0.082, 0.090, 0.102];
+    const CAMO_BASE: [f32; 3] = [0.105, 0.118, 0.080];
+    const CAMO_MID: [f32; 3] = [0.135, 0.145, 0.100];
+    const CAMO_DARK: [f32; 3] = [0.058, 0.068, 0.050];
+    const CAMO_LIGHT: [f32; 3] = [0.165, 0.170, 0.118];
 
-    // Right forearm follows the stock-side underside and ends at the pistol grip.
+    // Right sleeve: olive woodland fabric over the forearm, ending in a
+    // black-fur wrist and paw that closes around the AK pistol grip.
     append_tapered_segment(
         triangles,
         [-0.98, -1.32, -0.16],
+        [-0.72, -0.87, -0.22],
+        0.180,
+        0.148,
+        CAMO_BASE,
+    );
+    append_ellipsoid(
+        triangles,
+        [-0.87, -1.10, -0.19],
+        [0.182, 0.245, 0.145],
+        CAMO_BASE,
+    );
+    // Angular fabric patches keep the sleeve recognizably field-camouflage
+    // at the deliberately low resolution of the bodycam view.
+    append_ellipsoid(triangles, [-0.94, -1.04, -0.326], [0.055, 0.090, 0.014], CAMO_DARK);
+    append_ellipsoid(triangles, [-0.82, -1.20, -0.326], [0.070, 0.050, 0.014], CAMO_MID);
+    append_ellipsoid(triangles, [-0.78, -0.98, -0.322], [0.045, 0.075, 0.014], CAMO_LIGHT);
+    append_ellipsoid(triangles, [-0.97, -1.24, -0.316], [0.040, 0.050, 0.014], CAMO_MID);
+
+    // Exposed black wrist, rounded palm, fingers and claws.
+    append_tapered_segment(
+        triangles,
+        [-0.72, -0.87, -0.22],
         [-0.57, -0.62, -0.24],
-        0.165,
+        0.148,
         0.126,
         FUR,
     );
@@ -988,12 +1015,32 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
         CLAW,
     );
 
-    // Left forearm rises from the bottom-left and supports the handguard.
+    // Left sleeve rises from the lower-left and supports the handguard.
     append_tapered_segment(
         triangles,
         [1.19, -1.30, -0.15],
+        [1.03, -0.82, -0.19],
+        0.180,
+        0.148,
+        CAMO_BASE,
+    );
+    append_ellipsoid(
+        triangles,
+        [1.12, -1.07, -0.19],
+        [0.185, 0.245, 0.145],
+        CAMO_BASE,
+    );
+    append_ellipsoid(triangles, [1.08, -1.12, -0.326], [0.055, 0.085, 0.014], CAMO_DARK);
+    append_ellipsoid(triangles, [1.19, -0.98, -0.326], [0.060, 0.055, 0.014], CAMO_MID);
+    append_ellipsoid(triangles, [1.20, -1.20, -0.322], [0.042, 0.075, 0.014], CAMO_LIGHT);
+    append_ellipsoid(triangles, [1.02, -1.00, -0.316], [0.038, 0.050, 0.014], CAMO_MID);
+
+    // Exposed black-fur wrist and support paw.
+    append_tapered_segment(
+        triangles,
+        [1.03, -0.82, -0.19],
         [0.88, -0.43, -0.23],
-        0.165,
+        0.148,
         0.126,
         FUR,
     );
@@ -1578,6 +1625,7 @@ mod tests {
             .collect::<Vec<_>>();
         assert!(paw_colors.iter().all(|component| *component <= 0.18));
         assert!(paw_colors.iter().any(|component| *component > 0.08));
+        assert!(paw_colors.iter().any(|component| *component > 0.10));
         let imported_black_finish = mesh
             .triangles
             .iter()
