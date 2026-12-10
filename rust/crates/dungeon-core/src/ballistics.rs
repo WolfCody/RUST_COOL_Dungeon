@@ -187,17 +187,8 @@ impl Ballistica {
             });
         }
 
-        // Define a zero-length ray as a one-cell trajectory.
-        if source == target {
-            return Ok(Self {
-                path: vec![source],
-                source_pos: source,
-                collision_pos: source,
-                collision_properties: params,
-                distance: 0,
-            });
-        }
-
+        // As in Java, source == target is not special-cased: with both deltas
+        // zero the line keeps stepping up-left until it leaves the map.
         let dx_signed = i64::from(to.x) - i64::from(from.x);
         let dy_signed = i64::from(to.y) - i64::from(from.y);
         let dx = dx_signed.abs();
