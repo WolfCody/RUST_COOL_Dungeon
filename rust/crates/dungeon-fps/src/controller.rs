@@ -219,6 +219,12 @@ impl PlayerController {
         self.position
     }
 
+    /// Height of the camera/aim origin above the current flat floor.
+    /// Rendering reads this from the same Rust controller state as the aim ray.
+    pub const fn eye_height(self) -> f32 {
+        self.config.eye_height
+    }
+
     /// Synchronize a position changed by an authoritative legacy campaign callback.
     /// Teleports clear velocity so the next fixed step cannot carry stale momentum.
     pub fn sync_campaign_position(&mut self, position: Vec2) -> Result<(), ControllerError> {
