@@ -13,7 +13,7 @@ use crate::enemy::{
 };
 use crate::hitscan::CylinderHitbox;
 use crate::ray::AimRay;
-use crate::target_damage::{FpsDamageEvent, FpsTargetState, TargetDamageError};
+use crate::target_damage::{FpsDamageEvent, FpsDamageKind, FpsTargetState, TargetDamageError};
 use crate::weapon::{WeaponError, WeaponFrame, WeaponInput, WeaponState};
 use dungeon_core::character_damage::{DamageModifiers, DamageResolution};
 
@@ -365,6 +365,7 @@ impl FpsRuntime {
                 source_id: self.player_health.target_id(),
                 target_id: impact.hit.target_id,
                 damage: impact.damage,
+                kind: FpsDamageKind::PlayerFirearm,
             };
             let resolution = enemy
                 .health
@@ -501,8 +502,8 @@ impl std::error::Error for FpsRuntimeError {}
 mod tests {
     use super::*;
     use crate::controller::{ControllerConfig, Vec2};
-    use crate::enemy::{EnemyConfig, EnemyMode};
-    use crate::target_damage::FpsTargetState;
+    use crate::enemy::{EnemyAttackStyle, EnemyConfig, EnemyMode};
+    use crate::target_damage::{FpsDamageKind, FpsTargetState};
     use crate::weapon::AK47_GAMEPLAY_PROFILE;
     use dungeon_core::character_damage::CharacterVitals;
 
@@ -562,6 +563,7 @@ mod tests {
         assert_eq!(frame.damage.len(), 1);
         assert_eq!(frame.damage[0].hp_before, 40);
         assert_eq!(frame.damage[0].hp_after, 22);
+        assert_eq!(frame.damage[0].event.kind, FpsDamageKind::PlayerFirearm);
         assert_eq!(game.enemies()[0].health().vitals().hp(), 22);
         assert_eq!(frame.enemies[0].brain.mode, EnemyMode::Chasing);
     }
@@ -589,8 +591,61 @@ mod tests {
         assert_eq!(attack.damage.len(), 1);
         assert_eq!(attack.damage[0].event.source_id, 7);
         assert_eq!(attack.damage[0].event.target_id, 1);
+        assert_eq!(attack.damage[0].event.kind, FpsDamageKind::EnemyMelee);
         assert_eq!(attack.player_hp, 88);
         assert!(attack.player_alive);
+    }
+
+    #[test]
+    fn dm100_magic_bolt_telegraphs_then_damages_from_ranged_distance() {
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let player =
+            PlayerController::new(Vec2::new(10.0, 10.0), 0.0, ControllerConfig::default()).unwrap();
+        let player_health = FpsTargetState::new(1, CharacterVitals::new(100, 100));
+        let weapon = WeaponState::new(AK47_GAMEPLAY_PROFILE, 3, 30).unwrap();
+        let config = EnemyConfig {
+            sight_range: 10.0,
+            attack_range: 7.0,
+            move_speed: 1.4,
+            attack_windup_seconds: 1.0,
+            attack_recovery_seconds: 0.75,
+            attack_damage: 7,
+            attack_style: EnemyAttackStyle::MagicBolt,
+            ..EnemyConfig::default()
+        };
+        let brain = EnemyBrain::new(7, Vec2::new(10.0, 16.0), config).unwrap();
+        let health = FpsTargetState::new(7, CharacterVitals::new(40, 40));
+        let enemy = FpsEnemyUnit::new(brain, health, 0.4, 0.5, 0.8).unwrap();
+        let mut game = FpsRuntime::new(player, player_health, weapon, COMBAT, vec![enemy]).unwrap();
+        let senses = [FpsEnemySense {
+            enemy_id: 7,
+            player_visible: true,
+            noise: None,
+        }];
+
+        let telegraph = game
+            .step(input(0.01, false, &senses, None), collision)
+            .unwrap();
+        assert!(telegraph.damage.is_empty());
+        assert_eq!(telegraph.enemies[0].brain.mode, EnemyMode::WindingUp);
+        assert_eq!(telegraph.player_hp, 100);
+
+        let charging = game
+            .step(input(0.90, false, &senses, None), collision)
+            .unwrap();
+        assert!(charging.damage.is_empty());
+        assert_eq!(charging.player_hp, 100);
+
+        let fired = game
+            .step(input(0.10, false, &senses, None), collision)
+            .unwrap();
+        assert_eq!(fired.damage.len(), 1);
+        assert_eq!(fired.damage[0].event.source_id, 7);
+        assert_eq!(fired.damage[0].event.target_id, 1);
+        assert_eq!(fired.damage[0].event.kind, FpsDamageKind::EnemyMagicBolt);
+        assert_eq!(fired.damage[0].event.damage, 7);
+        assert_eq!(fired.player_hp, 93);
     }
 
     #[test]
