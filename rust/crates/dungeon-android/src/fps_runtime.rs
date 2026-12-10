@@ -1226,17 +1226,21 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     let backpack_names = if backpack_names_text.is_empty() {
         Vec::new()
     } else {
-        backpack_names_text.split('\n').map(str::to_owned).collect::<Vec<_>>()
+        backpack_names_text
+            .split('\n')
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
     };
     if backpack_names.len() != raw_backpack.len() / 8 {
-        throw_argument(&mut env, "FPS backpack labels do not match its item records");
+        throw_argument(
+            &mut env,
+            "FPS backpack labels do not match its item records",
+        );
         return 0;
     }
     let mut backpack_items = Vec::with_capacity(raw_backpack.len() / 8);
     for values in raw_backpack.chunks_exact(8) {
-        if values[0] <= 0 || values[1] <= 0 || values[2] <= 0 || values[3] <= 0
-            || values[7] < 0
-        {
+        if values[0] <= 0 || values[1] <= 0 || values[2] <= 0 || values[3] <= 0 || values[7] < 0 {
             throw_argument(&mut env, "FPS backpack contains an invalid item record");
             return 0;
         }
@@ -1751,7 +1755,7 @@ mod tests {
                         trigger_held: false,
                     },
                     false,
-                false,
+                    false,
                 )
                 .unwrap();
             let speed_fraction =
@@ -1804,7 +1808,7 @@ mod tests {
                     trigger_held: false,
                 },
                 false,
-            false,
+                false,
             )
             .unwrap();
 
@@ -1834,7 +1838,7 @@ mod tests {
                     ..idle
                 },
                 false,
-            false,
+                false,
             )
             .unwrap();
         assert_eq!(session.runtime.weapon().magazine(), 29);
@@ -1899,7 +1903,7 @@ mod tests {
                     trigger_held: false,
                 },
                 false,
-            false,
+                false,
             )
             .unwrap();
 
@@ -1923,7 +1927,7 @@ mod tests {
                     trigger_held: false,
                 },
                 false,
-            false,
+                false,
             )
             .unwrap();
 
@@ -1951,7 +1955,7 @@ mod tests {
                     trigger_held: true,
                 },
                 false,
-            false,
+                false,
             )
             .unwrap();
 
@@ -1992,7 +1996,7 @@ mod tests {
                     trigger_held: true,
                 },
                 false,
-            false,
+                false,
             )
             .unwrap();
 
@@ -2017,7 +2021,7 @@ mod tests {
                     trigger_held: false,
                 },
                 false,
-            false,
+                false,
             )
             .unwrap();
         let state = session.state_snapshot();
