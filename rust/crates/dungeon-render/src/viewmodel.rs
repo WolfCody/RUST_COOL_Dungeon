@@ -20,7 +20,6 @@ enum MeshPart {
     Magazine,
 }
 
-const MUZZLE_SOCKET: [f32; 3] = [2.245, 0.02, 0.0];
 pub const VIEWMODEL_METADATA_FLOATS: usize = 3;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -92,6 +91,7 @@ struct MeshTriangle {
 #[derive(Debug)]
 struct ViewmodelMesh {
     triangles: Vec<MeshTriangle>,
+    muzzle_socket: [f32; 3],
 }
 
 static AK47_MESH: OnceLock<Result<ViewmodelMesh, ViewmodelError>> = OnceLock::new();
@@ -117,6 +117,7 @@ fn parse_glb(bytes: &[u8]) -> Result<ViewmodelMesh, ViewmodelError> {
     let gltf = gltf::Gltf::from_slice(bytes).map_err(|_| ViewmodelError::InvalidGlb)?;
     let blob = gltf.blob.as_deref().ok_or(ViewmodelError::MissingGlbBlob)?;
     let mut triangles = Vec::new();
+    let mut muzzle_socket = None;
     let mut seen_parts = [false; 3];
 
     for node in gltf.document.nodes() {
@@ -130,6 +131,28 @@ fn parse_glb(bytes: &[u8]) -> Result<ViewmodelMesh, ViewmodelError> {
         };
         let mesh = node.mesh().ok_or(ViewmodelError::InvalidGlbMesh)?;
         seen_parts[part_index] = true;
+        if part == MeshPart::Receiver {
+            let raw_extras = node
+                .extras()
+                .as_ref()
+                .ok_or(ViewmodelError::InvalidGlbMesh)?;
+            let extras: serde_json::Value =
+                serde_json::from_str(raw_extras.get()).map_err(|_| ViewmodelError::InvalidGlbMesh)?;
+            let socket = extras
+                .get("muzzle_socket")
+                .and_then(serde_json::Value::as_array)
+                .filter(|values| values.len() == 3)
+                .ok_or(ViewmodelError::InvalidGlbMesh)?;
+            let mut coordinates = [0.0_f32; 3];
+            for (index, value) in socket.iter().enumerate() {
+                coordinates[index] = value
+                    .as_f64()
+                    .map(|value| value as f32)
+                    .filter(|value| value.is_finite())
+                    .ok_or(ViewmodelError::InvalidGlbMesh)?;
+            }
+            muzzle_socket = Some(coordinates);
+        }
         let matrix = node.transform().matrix();
 
         for primitive in mesh.primitives() {
@@ -229,7 +252,11 @@ fn parse_glb(bytes: &[u8]) -> Result<ViewmodelMesh, ViewmodelError> {
     if triangles.is_empty() || seen_parts.iter().any(|seen| !seen) {
         return Err(ViewmodelError::InvalidGlbMesh);
     }
-    Ok(ViewmodelMesh { triangles })
+    let muzzle_socket = muzzle_socket.ok_or(ViewmodelError::InvalidGlbMesh)?;
+    Ok(ViewmodelMesh {
+        triangles,
+        muzzle_socket,
+    })
 }
 
 fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
@@ -469,7 +496,7 @@ pub fn render_ak47_viewmodel(
 
     // The metadata trailer is consumed by Android's muzzle-flash pass. Its
     // position is projected from the same authored muzzle socket and pose.
-    let (muzzle, _) = transform_vertex(MUZZLE_SOCKET, width, height, pose);
+    let (muzzle, _) = transform_vertex(mesh.muzzle_socket, width, height, pose);
     output[triangle_floats] = muzzle.x;
     output[triangle_floats + 1] = muzzle.y;
     output[triangle_floats + 2] = pose.muzzle_flash.clamp(0.0, 1.0);
@@ -502,6 +529,10 @@ mod tests {
         let mesh = ak47_mesh().unwrap();
         assert!(mesh.triangles.len() > 500);
         assert!(mesh.triangles.len() < 2_000);
+        assert!(mesh
+            .muzzle_socket
+            .iter()
+            .all(|coordinate| coordinate.is_finite()));
         assert!(
             mesh.triangles
                 .iter()
