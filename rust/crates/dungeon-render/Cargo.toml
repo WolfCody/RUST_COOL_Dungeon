@@ -9,5 +9,8 @@ description = "Platform-independent pseudo-3D projection and depth-ordering prim
 [lib]
 path = "src/lib.rs"
 
+[dependencies]
+gltf = { version = "1.4.1", default-features = false, features = ["utils", "names"] }
+
 [lints]
 workspace = true
