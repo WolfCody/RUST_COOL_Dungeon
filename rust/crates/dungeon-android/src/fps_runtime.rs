@@ -424,6 +424,78 @@ impl AndroidFpsSession {
         Ok(())
     }
 
+    fn sync_campaign_snapshot(
+        &mut self,
+        player_position: Vec2,
+        player_hp: i32,
+        player_alive: bool,
+        tile_types: Vec<i32>,
+        solid: Vec<bool>,
+        enemy_states: Vec<(Vec2, i32, bool)>,
+        enemy_visual_kinds: Vec<i32>,
+        item_snapshots: Vec<FpsItemSnapshot>,
+    ) -> Result<(), String> {
+        let area = self
+            .width
+            .checked_mul(self.height)
+            .ok_or_else(|| "FPS campaign dimensions overflow".to_owned())?;
+        if tile_types.len() != area || solid.len() != area {
+            return Err("FPS campaign terrain snapshot has an invalid length".to_owned());
+        }
+        let enemy_count = self.runtime.enemies().len();
+        if enemy_states.len() != enemy_count || enemy_visual_kinds.len() != enemy_count {
+            return Err("FPS campaign enemy snapshot changed its stable actor count".to_owned());
+        }
+        if enemy_states
+            .iter()
+            .any(|(position, hp, _)| {
+                !position.x.is_finite()
+                    || !position.y.is_finite()
+                    || position.x < 0.0
+                    || position.y < 0.0
+                    || position.x >= self.width as f32
+                    || position.y >= self.height as f32
+                    || *hp < 0
+            })
+        {
+            return Err("FPS campaign enemy snapshot contains invalid actor state".to_owned());
+        }
+        if enemy_visual_kinds.iter().any(|kind| !(0..=23).contains(kind)) {
+            return Err("FPS campaign snapshot contains an unknown visual archetype".to_owned());
+        }
+        if item_snapshots.len() > MAX_RENDERED_ITEMS
+            || item_snapshots.iter().any(|item| {
+                item.cell_x < 0
+                    || item.cell_y < 0
+                    || item.cell_x as usize >= self.width
+                    || item.cell_y as usize >= self.height
+                    || !(0..=7).contains(&item.kind)
+                    || item.count <= 0
+            })
+        {
+            return Err("FPS campaign item snapshot is invalid".to_owned());
+        }
+
+        let collision =
+            GridCollision::new(self.width, self.height, &solid).map_err(|e| e.to_string())?;
+        if player_alive && !collision.can_occupy(player_position, 0.22) {
+            return Err("Campaign callbacks placed the FPS player inside a blocked cell".to_owned());
+        }
+
+        let terrain_changed = self.tile_types != tile_types || self.solid != solid;
+        self.runtime
+            .sync_campaign_snapshot(player_position, player_hp, player_alive, &enemy_states)
+            .map_err(|error| error.to_string())?;
+        self.enemy_visual_kinds = enemy_visual_kinds;
+        self.item_snapshots = item_snapshots;
+        if terrain_changed {
+            self.tile_types = tile_types;
+            self.solid = solid;
+            self.rebuild_world_mesh()?;
+        }
+        Ok(())
+    }
+
     fn wall_distance(&self) -> Result<Option<f32>, String> {
         let controller = self.runtime.player_controller();
         let ray = controller.aim_ray().map_err(|error| error.to_string())?;
