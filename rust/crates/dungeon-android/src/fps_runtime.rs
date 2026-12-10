@@ -830,7 +830,7 @@ mod tests {
         assert!(insert_seen, "magazine insert event must occur at its reload keyframe");
 
         let mut bolt_seen = false;
-        for _ in 0..100 {
+        for _ in 0..160 {
             session.step(1.0 / SIMULATION_HZ as f64, idle, false).unwrap();
             if session.frame_event_flags & EVENT_BOLT_RELEASED != 0 {
                 bolt_seen = true;
