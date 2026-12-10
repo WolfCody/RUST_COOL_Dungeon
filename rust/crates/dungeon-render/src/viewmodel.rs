@@ -1735,7 +1735,7 @@ mod tests {
             .collect::<Vec<_>>();
         assert!(paw_colors.iter().all(|component| *component <= 0.18));
         assert!(paw_colors.iter().any(|component| *component > 0.08));
-'        assert!(
+        assert!(
             mesh.triangles
                 .iter()
                 .filter(|triangle| triangle.part == MeshPart::Paws)
