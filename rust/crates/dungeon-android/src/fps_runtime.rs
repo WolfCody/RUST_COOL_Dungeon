@@ -9,9 +9,9 @@ use dungeon_core::inventory::{Inventory, ItemStack};
 use dungeon_fps::clock::FixedStepClock;
 use dungeon_fps::weapon::AK102_GAMEPLAY_PROFILE;
 use dungeon_fps::{
-    CombatProfile, ControlInput, ControllerConfig, EnemyBrain, EnemyConfig, FpsEnemySense,
-    FpsEnemyUnit, FpsRuntime, FpsStepInput, FpsTargetState, GridCollision, PlayerController, Vec2,
-    WeaponInput, WeaponState,
+    CombatProfile, ControlInput, ControllerConfig, EnemyAttackStyle, EnemyBrain, EnemyConfig,
+    FpsEnemySense, FpsEnemyUnit, FpsRuntime, FpsStepInput, FpsTargetState, GridCollision,
+    PlayerController, Vec2, WeaponInput, WeaponState,
 };
 use dungeon_render::camera::CameraEffects;
 use dungeon_render::raycast::GridRaycaster;
@@ -971,6 +971,21 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
 /// loot, progression and turn-based behavior when the FPS scene is closed.
 fn enemy_config_from_snapshot(profile: i32, visual_kind: i32) -> EnemyConfig {
     match profile {
+        // Original DM100 uses a one-second MAGIC_BOLT zap at range rather than a melee hit.
+        // Damage is deterministic here; the original hit roll and 3..=10 RNG roll remain to port.
+        3 => EnemyConfig {
+            sight_range: 10.0,
+            attack_range: 7.0,
+            move_speed: 1.4,
+            acceleration: 13.0,
+            collision_radius: 0.34,
+            attack_windup_seconds: 1.0,
+            attack_recovery_seconds: 0.9,
+            memory_seconds: 1.5,
+            attack_damage: 7,
+            attack_style: EnemyAttackStyle::MagicBolt,
+            ..EnemyConfig::default()
+        },
         1 => EnemyConfig {
             move_speed: 2.8,
             acceleration: 24.0,
@@ -1383,6 +1398,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             || enemy_x as usize >= width
             || enemy_y as usize >= height
             || enemy_hp <= 0
+            || !(0..=3).contains(&profile)
             || !(0..=23).contains(&visual_kind)
         {
             throw_argument(&mut env, "FPS level contains an invalid enemy spawn");
@@ -1653,7 +1669,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             || cell_x as usize >= session.width
             || cell_y as usize >= session.height
             || hp < 0
-            || !(0..=2).contains(&profile)
+            || !(0..=3).contains(&profile)
             || !(0..=23).contains(&visual_kind)
         {
             throw_argument(&mut env, "Campaign enemy record contains invalid data");
@@ -1887,6 +1903,7 @@ mod tests {
         let gnoll = enemy_config_from_snapshot(0, 3);
         let brute = enemy_config_from_snapshot(0, 7);
         let machine = enemy_config_from_snapshot(0, 9);
+        let dm100 = enemy_config_from_snapshot(3, 9);
         let boss = enemy_config_from_snapshot(0, 22);
         let fungal = enemy_config_from_snapshot(0, 19);
         let swarm = enemy_config_from_snapshot(0, 23);
@@ -1895,6 +1912,10 @@ mod tests {
         assert!(rat.collision_radius < brute.collision_radius);
         assert!(snake.attack_range > gnoll.attack_range);
         assert!(machine.attack_damage > gnoll.attack_damage);
+        assert_eq!(dm100.attack_style, EnemyAttackStyle::MagicBolt);
+        assert_eq!(dm100.attack_range, 7.0);
+        assert_eq!(dm100.attack_windup_seconds, 1.0);
+        assert_eq!(dm100.attack_damage, 7);
         assert!(brute.attack_recovery_seconds > rat.attack_recovery_seconds);
         assert!(boss.attack_damage > fungal.attack_damage);
         assert!(swarm.move_speed > fungal.move_speed);

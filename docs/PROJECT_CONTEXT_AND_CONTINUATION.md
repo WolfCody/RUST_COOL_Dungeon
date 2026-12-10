@@ -52,6 +52,15 @@ This is a **seed-preserving adapter**, not yet a Rust replacement for all dungeo
 - Do not replace the Java generator until deterministic golden fixtures prove parity for the same seed, depth, branch and challenge flags: room graph/bounds, tile map, doors/transitions, traps/plants/blobs/custom tiles, mob classes/positions, generated loot and final RNG stream state.
 - The fastest safe conversion is to mesh the existing `Level.map` directly. Do not roll a second RNG stream to build the visual copy.
 
+### Floor identity and Chasm/fall hand-off
+
+Each live `FpsLevelSnapshot` now retains the exact generated Java `Level` object it captured, in addition to `Dungeon.seed`, `Dungeon.depth` and `Dungeon.branch`. Before refreshing tile, collision, Mob or Heap data, `isCurrentFloor()` checks object identity and all three campaign identity fields. A same-sized next floor is never accepted as an update to the old Rust session.
+
+When the original `Chasm.heroFall()` requests `InterlevelScene.Mode.FALL`, it notifies the active campaign FPS scene. The old Rust session is handed off without restoring the player's pre-fall position, the original `InterlevelScene` still owns fall damage/destination/seed progression and floor load, and its existing one-shot transition hook starts a fresh FPS snapshot after the next original floor is ready.
+
+This preserves the original fall path; it does not make blocked pit cells walkable. Normal pit traversal still needs a dedicated height-aware player collision/fall model shared consistently with enemy navigation before ordinary movement into chasms can be enabled.
+
+
 ### Current world conversion boundary
 
 - `dungeon-render::world_mesh::build_grid_mesh` generates triangle geometry for floors, ceilings, walls/boundaries, height transitions, chasms and selected low-poly tile props.
@@ -373,3 +382,35 @@ The latest fully successful Rust-check metric step available in the recovered hi
 | Total | 183,941 |
 
 **Measured Rust share: 8.01%.** The interim 75% milestone is still 66.99 percentage points away; 100% remains the final target. Do not infer a higher percentage from the number of migrated subsystems or PRs. This report is a source-volume metric, not proof of behavioral parity or production integration. Re-run the script on the exact candidate commit before every future percentage claim.
+
+---
+
+## 14. Latest follow-up after documentation recovery — 2026-12-10
+
+This section is the latest operational state after documentation PRs #400, #404, #405 and #407 were merged.
+
+### Current branch and documentation
+
+- Current `main0` head at this check: `39c031aa490a73afc9f7b275638759edcabd3323`.
+- PR #400 merged the verified continuation addendum into this document.
+- PR #404 merged the measured 8.01% Rust SLOC baseline.
+- PR #405 reconciled `FPS_GAMEPLAY_DESIGN.md` with the implemented GLES3 renderer and clarified the current generic melee AI limit.
+- PR #407 reconciled `RUST_MIGRATION.md`: the JNI state is 551 floats, DDA column transfer is removed, the original campaign snapshot is the active production path, and the metric baseline is 8.01%.
+- These were documentation-only merges. They do not include the duplicate Java source fix described below.
+
+### Android duplicate-class fix — validated on branch, not merged
+
+- Mainline Android workflow #587 failed at `:core:compileJava` because both `core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/scenes/RustFpsScene.java` and the stale `core/src/main/java/com/shatteredpixeldungeon/scenes/RustFpsScene.java` declared the same fully qualified class `com.shatteredpixel.shatteredpixeldungeon.scenes.RustFpsScene`.
+- The focused fix removed only the stale file from the incorrect source root, retaining the canonical current scene under `com/shatteredpixel/shatteredpixeldungeon/scenes/`.
+- The fix branch is `fix/remove-duplicate-rust-fps-scene-20261210`, commit `f40b6dea3b951b0d7755a3ecbf297d7aa4902f3a`. PR #403 was closed unmerged by repository owner `WolfCody` at `2026-12-10T07:14:57Z`. Do not reopen or recreate this PR without explicit direction from the repository owner.
+- Importantly, Android Actions #591 on that branch completed successfully: `Build Android debug APK`, `Verify APK output and Rust JNI libraries`, and `Upload Android debug APK` all passed. This proves the deletion resolves the Android compilation/packaging failure on that branch.
+- The stale duplicate still exists on `main0` at the head above, because PR #403 was not merged. Therefore mainline Android #587 remains the last verified mainline Android result, and the duplicate-class fix must not be described as merged.
+- Before broad gameplay work, resolve this source-tree regression with the repository owner and rerun Android build/ABI packaging checks on the resulting mainline candidate.
+
+### Current validated gates
+
+- Rust checks #762 passed format, workspace tests, Clippy and migration metrics on source commit `0b07a6eaea3e7ee7fff33691defe05513b9f1a3c`.
+- Android build #591 passed on fix-branch commit `f40b6dea3b951b0d7755a3ecbf297d7aa4902f3a`; this is not a `main0` build.
+- Mainline Android build #587 failed on the duplicate Java class and did not reach APK/JNI verification.
+- The last measured Rust share remains 8.01% on the exact #762 metric commit. Recalculate after any code merge; the deletion of a Java duplicate changes the denominator.
+
