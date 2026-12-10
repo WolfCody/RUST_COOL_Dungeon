@@ -20,26 +20,65 @@ public final class FpsAudio implements AutoCloseable {
     // with the bundled CC0 field recording and current reload samples.
     private static final String CACHE_DIRECTORY = "fps-audio-v4/";
 
+    private final RustFpsBridge bridge;
+    private final boolean nativeMixer;
     private final Sound shot;
     private final Sound magazineRelease;
+    private final Sound magazineInsert;
     private final Sound boltRelease;
 
-    public FpsAudio() {
-        shot = loadBundledSound("ak47-report.wav",
-                "fps_audio/ak47_shot_22k.wav.b64", synthesizeShot());
-        // Use the CC0 close-miked AK magazine handling recording instead of
-        // synthetic click layers. The full 1.57 s take starts with reload animation.
-        magazineRelease = loadAssetSound("fps_audio/ak47_reload.ogg",
-                "ak47-mag-release.wav", synthesizeMechanic(0));
-        boltRelease = loadSound("ak47-bolt-release.wav", synthesizeMechanic(2));
+    public FpsAudio(RustFpsBridge bridge) {
+        this.bridge = bridge;
+        boolean initialized = false;
+        try {
+            byte[] shotWave = readBundledShot();
+            byte[] reloadTake = Gdx.files.internal("fps_audio/ak47_reload.ogg").readBytes();
+            byte[] insertWave = synthesizeMechanic(1);
+            byte[] boltWave = synthesizeMechanic(2);
+            initialized = bridge.initializeNativeAudio(
+                    Gdx.app, shotWave, reloadTake, insertWave, boltWave);
+        } catch (RuntimeException ignored) {
+            // Keep the proven LibGDX Sound fallback if an asset or native device is unavailable.
+        }
+        nativeMixer = initialized;
+
+        if (nativeMixer) {
+            // Playback is owned by the Rust Kira mixer; don't keep duplicate OpenAL samples.
+            shot = null;
+            magazineRelease = null;
+            magazineInsert = null;
+            boltRelease = null;
+        } else {
+            shot = loadBundledSound("ak47-report.wav",
+                    "fps_audio/ak47_shot_22k.wav.b64", synthesizeShot());
+            magazineRelease = loadAssetSound("fps_audio/ak47_reload.ogg",
+                    "ak47-mag-release.wav", synthesizeMechanic(0));
+            magazineInsert = loadSound("ak47-mag-insert.wav", synthesizeMechanic(1));
+            boltRelease = loadSound("ak47-bolt-release.wav", synthesizeMechanic(2));
+        }
+    }
+
+    private static byte[] readBundledShot() {
+        try {
+            String encoded = Gdx.files.internal("fps_audio/ak47_shot_22k.wav.b64")
+                    .readString("UTF-8").trim();
+            return normalizePcmWave(Base64Coder.decode(encoded));
+        } catch (RuntimeException ignored) {
+            return synthesizeShot();
+        }
     }
 
     /** Play only the one-shot events newly emitted by the Rust simulation. */
     public void playEvents(int flags) {
         float volume = SPDSettings.soundFx()
                 ? SPDSettings.SFXVol() * SPDSettings.SFXVol() / 100.0f : 0.0f;
+        if (nativeMixer) {
+            bridge.playNativeAudioEvents(flags, volume);
+            return;
+        }
         play(shot, flags, RustFpsBridge.EVENT_SHOT, volume);
         play(magazineRelease, flags, RustFpsBridge.EVENT_RELOAD_STARTED, volume);
+        play(magazineInsert, flags, RustFpsBridge.EVENT_MAGAZINE_INSERTED, volume);
         play(boltRelease, flags, RustFpsBridge.EVENT_BOLT_RELEASED, volume);
     }
 
@@ -282,8 +321,13 @@ public final class FpsAudio implements AutoCloseable {
 
     @Override
     public void close() {
+        if (nativeMixer) {
+            bridge.shutdownNativeAudio();
+            return;
+        }
         dispose(shot);
         dispose(magazineRelease);
+        dispose(magazineInsert);
         dispose(boltRelease);
     }
 
