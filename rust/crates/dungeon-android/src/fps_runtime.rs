@@ -769,11 +769,35 @@ mod tests {
             solid: open_test_map(),
             player_position: Vec2::new(2.5, 2.5),
             player_yaw: 0.0,
-            enemy_position: Vec2::new(2.5, 7.5),
+            enemy_spawns: vec![(7, Vec2::new(2.5, 7.5), 60)],
             player_hp: 100,
-            enemy_hp: 60,
         })
         .unwrap()
+    }
+
+    #[test]
+    fn fps_arena_supports_three_independent_rust_enemy_actors() {
+        let session = AndroidFpsSession::new(FpsSessionConfig {
+            width: 12,
+            height: 12,
+            solid: build_demo_arena(12, 12).unwrap(),
+            player_position: Vec2::new(2.5, 2.5),
+            player_yaw: 0.0,
+            enemy_spawns: vec![
+                (7, Vec2::new(2.5, 7.5), 60),
+                (8, Vec2::new(4.5, 5.5), 55),
+                (9, Vec2::new(3.5, 9.5), 70),
+            ],
+            player_hp: 100,
+        })
+        .unwrap();
+
+        assert_eq!(session.runtime.enemies().len(), 3);
+        let snapshot = session.state_snapshot();
+        assert_eq!(snapshot[ENEMY_COUNT_INDEX], 3.0);
+        assert_eq!(snapshot[ENEMY_DATA_START], 2.5);
+        assert_eq!(snapshot[ENEMY_DATA_START + ENEMY_DATA_STRIDE], 4.5);
+        assert_eq!(snapshot[ENEMY_DATA_START + ENEMY_DATA_STRIDE * 2], 3.5);
     }
 
     #[test]
@@ -829,9 +853,8 @@ mod tests {
             solid,
             player_position: Vec2::new(2.5, 2.779),
             player_yaw: 0.0,
-            enemy_position: Vec2::new(2.5, 7.5),
+            enemy_spawns: vec![(7, Vec2::new(2.5, 7.5), 60)],
             player_hp: 100,
-            enemy_hp: 60,
         })
         .unwrap();
 
@@ -1002,7 +1025,7 @@ mod tests {
     #[test]
     fn render_column_output_contains_bodycam_projection_bounds_per_ray() {
         assert_eq!(COLUMN_FLOATS, 5);
-        assert_eq!(OUTPUT_FLOATS, 31);
+        assert_eq!(OUTPUT_FLOATS, 44);
     }
 
     #[test]
