@@ -730,22 +730,39 @@ public final class FpsGpuRenderer implements AutoCloseable {
         beamUp.set(beamRight).crs(direction).nor();
 
         int offset = 0;
+        final float sliceLength = 0.96f;
         for (int slice = 0; slice < BEAM_SLICES; slice++) {
-            float distance = 0.75f + slice * 0.96f;
-            float nearFade = smoothStep(0.20f, 1.35f, distance);
-            float farFade = 1.0f - smoothStep(6.7f, 8.35f, distance);
-            float longitudinalFade = nearFade * farFade;
-            float radius = distance * 0.19f;
-            float alphaBase = 0.018f * longitudinalFade * intensity;
-            float centreX = origin.x + direction.x * distance;
-            float centreY = origin.y + direction.y * distance;
-            float centreZ = origin.z + direction.z * distance;
+            // Build a continuous tapered shell between adjacent cross-sections.
+            // The old implementation emitted isolated annular discs at each
+            // distance, which stacked into a large glowing oval in front of
+            // the camera instead of reading as a flashlight beam.
+            float distanceA = 0.65f + slice * sliceLength;
+            float distanceB = distanceA + sliceLength;
+            float fadeA = smoothStep(0.20f, 1.35f, distanceA)
+                    * (1.0f - smoothStep(6.7f, 8.35f, distanceA));
+            float fadeB = smoothStep(0.20f, 1.35f, distanceB)
+                    * (1.0f - smoothStep(6.7f, 8.35f, distanceB));
+            float radiusA = distanceA * 0.13f;
+            float radiusB = distanceB * 0.13f;
+            float alphaBaseA = 0.012f * fadeA * intensity;
+            float alphaBaseB = 0.012f * fadeB * intensity;
+            float centreAX = origin.x + direction.x * distanceA;
+            float centreAY = origin.y + direction.y * distanceA;
+            float centreAZ = origin.z + direction.z * distanceA;
+            float centreBX = origin.x + direction.x * distanceB;
+            float centreBY = origin.y + direction.y * distanceB;
+            float centreBZ = origin.z + direction.z * distanceB;
 
             for (int band = 0; band < BEAM_RADIAL_BANDS; band++) {
-                float innerRadius = radius * BEAM_RADII[band];
-                float outerRadius = radius * BEAM_RADII[band + 1];
-                float innerAlpha = alphaBase * BEAM_ALPHA[band];
-                float outerAlpha = alphaBase * BEAM_ALPHA[band + 1];
+                float innerRadiusA = radiusA * BEAM_RADII[band];
+                float outerRadiusA = radiusA * BEAM_RADII[band + 1];
+                float innerRadiusB = radiusB * BEAM_RADII[band];
+                float outerRadiusB = radiusB * BEAM_RADII[band + 1];
+                float innerAlphaA = alphaBaseA * BEAM_ALPHA[band];
+                float outerAlphaA = alphaBaseA * BEAM_ALPHA[band + 1];
+                float innerAlphaB = alphaBaseB * BEAM_ALPHA[band];
+                float outerAlphaB = alphaBaseB * BEAM_ALPHA[band + 1];
+
                 for (int segment = 0; segment < BEAM_SEGMENTS; segment++) {
                     float angleA = (float)(Math.PI * 2.0 * segment / BEAM_SEGMENTS);
                     float angleB = (float)(Math.PI * 2.0 * (segment + 1) / BEAM_SEGMENTS);
@@ -754,31 +771,53 @@ public final class FpsGpuRenderer implements AutoCloseable {
                     float cosB = (float)Math.cos(angleB);
                     float sinB = (float)Math.sin(angleB);
 
-                    float ax0 = centreX + (beamRight.x * cosA + beamUp.x * sinA) * innerRadius;
-                    float ay0 = centreY + (beamRight.y * cosA + beamUp.y * sinA) * innerRadius;
-                    float az0 = centreZ + (beamRight.z * cosA + beamUp.z * sinA) * innerRadius;
-                    float bx0 = centreX + (beamRight.x * cosB + beamUp.x * sinB) * innerRadius;
-                    float by0 = centreY + (beamRight.y * cosB + beamUp.y * sinB) * innerRadius;
-                    float bz0 = centreZ + (beamRight.z * cosB + beamUp.z * sinB) * innerRadius;
-                    float ax1 = centreX + (beamRight.x * cosA + beamUp.x * sinA) * outerRadius;
-                    float ay1 = centreY + (beamRight.y * cosA + beamUp.y * sinA) * outerRadius;
-                    float az1 = centreZ + (beamRight.z * cosA + beamUp.z * sinA) * outerRadius;
-                    float bx1 = centreX + (beamRight.x * cosB + beamUp.x * sinB) * outerRadius;
-                    float by1 = centreY + (beamRight.y * cosB + beamUp.y * sinB) * outerRadius;
-                    float bz1 = centreZ + (beamRight.z * cosB + beamUp.z * sinB) * outerRadius;
+                    float radialAx = beamRight.x * cosA + beamUp.x * sinA;
+                    float radialAy = beamRight.y * cosA + beamUp.y * sinA;
+                    float radialAz = beamRight.z * cosA + beamUp.z * sinA;
+                    float radialBx = beamRight.x * cosB + beamUp.x * sinB;
+                    float radialBy = beamRight.y * cosB + beamUp.y * sinB;
+                    float radialBz = beamRight.z * cosB + beamUp.z * sinB;
 
+                    float aix = centreAX + radialAx * innerRadiusA;
+                    float aiy = centreAY + radialAy * innerRadiusA;
+                    float aiz = centreAZ + radialAz * innerRadiusA;
+                    float aox = centreAX + radialAx * outerRadiusA;
+                    float aoy = centreAY + radialAy * outerRadiusA;
+                    float aoz = centreAZ + radialAz * outerRadiusA;
+                    float bix = centreBX + radialAx * innerRadiusB;
+                    float biy = centreBY + radialAy * innerRadiusB;
+                    float biz = centreBZ + radialAz * innerRadiusB;
+                    float box = centreBX + radialAx * outerRadiusB;
+                    float boy = centreBY + radialAy * outerRadiusB;
+                    float boz = centreBZ + radialAz * outerRadiusB;
+                    float aixNext = centreAX + radialBx * innerRadiusA;
+                    float aiyNext = centreAY + radialBy * innerRadiusA;
+                    float aizNext = centreAZ + radialBz * innerRadiusA;
+                    float aoxNext = centreAX + radialBx * outerRadiusA;
+                    float aoyNext = centreAY + radialBy * outerRadiusA;
+                    float aozNext = centreAZ + radialBz * outerRadiusA;
+                    float bixNext = centreBX + radialBx * innerRadiusB;
+                    float biyNext = centreBY + radialBy * innerRadiusB;
+                    float bizNext = centreBZ + radialBz * innerRadiusB;
+                    float boxNext = centreBX + radialBx * outerRadiusB;
+                    float boyNext = centreBY + radialBy * outerRadiusB;
+                    float bozNext = centreBZ + radialBz * outerRadiusB;
+
+                    // Connect both radial bands and both angular edges across
+                    // the full slice. Every triangle lies on the cone wall;
+                    // no cross-section disc is left stacked in front of the camera.
                     offset = putBeamVertex(flashlightBeamVertices, offset,
-                            ax0, ay0, az0, innerAlpha);
+                            aix, aiy, aiz, innerAlphaA);
                     offset = putBeamVertex(flashlightBeamVertices, offset,
-                            ax1, ay1, az1, outerAlpha);
+                            aox, aoy, aoz, outerAlphaA);
                     offset = putBeamVertex(flashlightBeamVertices, offset,
-                            bx1, by1, bz1, outerAlpha);
+                            boxNext, boyNext, bozNext, outerAlphaB);
                     offset = putBeamVertex(flashlightBeamVertices, offset,
-                            ax0, ay0, az0, innerAlpha);
+                            aix, aiy, aiz, innerAlphaA);
                     offset = putBeamVertex(flashlightBeamVertices, offset,
-                            bx1, by1, bz1, outerAlpha);
+                            boxNext, boyNext, bozNext, outerAlphaB);
                     offset = putBeamVertex(flashlightBeamVertices, offset,
-                            bx0, by0, bz0, innerAlpha);
+                            bixNext, biyNext, bizNext, innerAlphaB);
                 }
             }
         }
