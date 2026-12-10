@@ -62,7 +62,7 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int RAY_SIDE = 2;
     public static final int RAY_SCREEN_LEFT = 3;
     public static final int RAY_SCREEN_RIGHT = 4;
-    public static final int VIEWMODEL_FLOATS_PER_TRIANGLE = 9;
+    public static final int VIEWMODEL_FLOATS_PER_TRIANGLE = 12;
     public static final int VIEWMODEL_METADATA_FLOATS = 3;
 
     private final float[] state = new float[STATE_FLOATS];
@@ -81,8 +81,8 @@ public final class RustFpsBridge implements AutoCloseable {
 
         RustLibrary.ensureLoaded();
         int triangleCount = nativeAk47TriangleCount();
-        if (triangleCount <= 0 || triangleCount > 2_000) {
-            throw new IllegalStateException("Rust AK-47 viewmodel asset failed validation");
+        if (triangleCount <= 0 || triangleCount > 2_400) {
+            throw new IllegalStateException("Rust AK + wolf-paw viewmodel asset failed validation");
         }
 
         columns = new float[renderColumns * RAY_STRIDE];
