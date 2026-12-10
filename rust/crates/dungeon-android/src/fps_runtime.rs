@@ -17,7 +17,7 @@ use dungeon_render::camera::CameraEffects;
 use dungeon_render::raycast::GridRaycaster;
 use dungeon_render::viewmodel::{
     ak47_viewmodel_triangle_count, render_ak47_viewmodel_gpu, ViewmodelPose,
-    GPU_VIEWMODEL_METADATA_FLOATS,
+    GPU_VIEWMODEL_METADATA_FLOATS, GPU_VIEWMODEL_VERTEX_STRIDE,
 };
 use dungeon_render::world_mesh::{build_grid_mesh, WorldMesh};
 use jni::objects::{JBooleanArray, JClass, JFloatArray, JIntArray, JString};
@@ -232,7 +232,7 @@ impl AndroidFpsSession {
                 .map_err(|error| error.to_string())?;
         let player_health = FpsTargetState::new(1, CharacterVitals::new(player_hp, player_hp));
         let weapon =
-            WeaponState::new(AK102_GAMEPLAY_PROFILE, 30, 90).map_err(|error| error.to_string())?;
+            WeaponState::new(AK102_GAMEPLAY_PROFILE, 30, u16::MAX).map_err(|error| error.to_string())?;
         if enemy_spawns.len() > MAX_RENDERED_ENEMIES {
             return Err(format!(
                 "FPS arena supports at most {MAX_RENDERED_ENEMIES} enemies"
@@ -1445,6 +1445,16 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     handle
 }
 
+/// The GPU weapon buffer contains three vertices per triangle, twelve floats
+/// per vertex, then three muzzle-socket coordinates. Its length is therefore
+/// (triangle_count * 3 * vertex_stride) + metadata, not a multiple of 12.
+fn is_valid_gpu_weapon_output_len(output_len: usize) -> bool {
+    let triangle_stride = 3 * GPU_VIEWMODEL_VERTEX_STRIDE;
+    output_len > GPU_VIEWMODEL_METADATA_FLOATS
+        && output_len <= 140_000
+        && (output_len - GPU_VIEWMODEL_METADATA_FLOATS) % triangle_stride == 0
+}
+
 /// Advance Rust gameplay and publish a fixed-size snapshot with up to three enemy billboards.
 #[allow(unsafe_code)]
 #[no_mangle]
@@ -1476,7 +1486,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         Ok(value) => value as usize,
         Err(_) => return 0,
     };
-    if weapon_output_len == 0 || weapon_output_len > 140_000 || weapon_output_len % 12 != 0 {
+    if !is_valid_gpu_weapon_output_len(weapon_output_len) {
         throw_argument(
             &mut env,
             "FPS GPU weapon output array has an invalid length",
@@ -1843,6 +1853,30 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gpu_weapon_output_length_matches_triangle_stream_plus_muzzle_metadata() {
+        let triangles = 1_024_usize;
+        let expected = triangles * 3 * GPU_VIEWMODEL_VERTEX_STRIDE + GPU_VIEWMODEL_METADATA_FLOATS;
+        assert_eq!(
+            expected % GPU_VIEWMODEL_VERTEX_STRIDE,
+            GPU_VIEWMODEL_METADATA_FLOATS
+        );
+        assert!(is_valid_gpu_weapon_output_len(expected));
+        assert!(is_valid_gpu_weapon_output_len(
+            3 * GPU_VIEWMODEL_VERTEX_STRIDE + GPU_VIEWMODEL_METADATA_FLOATS
+        ));
+        assert!(!is_valid_gpu_weapon_output_len(0));
+        assert!(!is_valid_gpu_weapon_output_len(
+            GPU_VIEWMODEL_METADATA_FLOATS
+        ));
+        assert!(!is_valid_gpu_weapon_output_len(expected - 1));
+        assert!(!is_valid_gpu_weapon_output_len(expected + 1));
+        assert!(!is_valid_gpu_weapon_output_len(140_001));
+        assert!(!is_valid_gpu_weapon_output_len(
+            1_024 * 3 * GPU_VIEWMODEL_VERTEX_STRIDE
+        ));
+    }
 
     #[test]
     fn fixed_step_session_clock_catches_up_without_turns_or_unbounded_work() {

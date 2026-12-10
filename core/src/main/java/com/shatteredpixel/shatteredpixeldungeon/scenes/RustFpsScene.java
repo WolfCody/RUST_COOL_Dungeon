@@ -1005,8 +1005,10 @@ public final class RustFpsScene extends PixelScene {
             font.setColor(new Color(0.90f, 0.89f, 0.84f, 1.0f));
             font.draw(batch, "HP  " + hp + " / " + maxHp, barX, height - 27.0f);
             font.setColor(new Color(0.83f, 0.82f, 0.76f, 1.0f));
+            int reserveAmmo = (int)state[RustFpsBridge.RESERVE_AMMO];
+            String reserveLabel = reserveAmmo >= 65_000 ? "INF" : Integer.toString(reserveAmmo);
             font.draw(batch, "AK-102  " + (int)state[RustFpsBridge.MAGAZINE]
-                    + " / " + (int)state[RustFpsBridge.RESERVE_AMMO], barX, height - 76.0f);
+                    + " / " + reserveLabel, barX, height - 76.0f);
             font.setColor(new Color(0.76f, 0.73f, 0.64f, 0.92f));
             font.draw(batch, state[RustFpsBridge.FLASHLIGHT_ON] > 0.5f
                     ? "WEAPON LIGHT  ON" : "WEAPON LIGHT  OFF",

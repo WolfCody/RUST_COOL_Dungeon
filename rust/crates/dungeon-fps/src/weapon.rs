@@ -240,7 +240,11 @@ impl WeaponState {
                 let missing = self.spec.magazine_capacity - self.magazine;
                 reloaded_rounds = missing.min(self.reserve);
                 self.magazine += reloaded_rounds;
-                self.reserve -= reloaded_rounds;
+                // u16::MAX is the explicit unlimited-reserve sentinel used by
+                // the Wolf Operator FPS loadout. Reloads never consume it.
+                if self.reserve != u16::MAX {
+                    self.reserve -= reloaded_rounds;
+                }
                 self.reload_remaining = None;
                 reload_finished = true;
             } else {
@@ -350,6 +354,25 @@ mod tests {
         assert_eq!(gun.magazine(), 30);
         assert_eq!(gun.reserve(), 1);
         assert!(!gun.is_reloading());
+    }
+
+    #[test]
+    fn unlimited_reserve_survives_repeated_full_magazine_reloads() {
+        let mut gun = WeaponState::new(AK102_GAMEPLAY_PROFILE, 30, u16::MAX).unwrap();
+
+        for _ in 0..3 {
+            // Fire one round, then complete a normal reload.
+            let fired = gun
+                .advance(1.0 / 120.0, WeaponInput { trigger_held: true })
+                .unwrap();
+            assert!(fired.shot.is_some());
+            gun.start_reload().unwrap();
+            for _ in 0..253 {
+                gun.advance(1.0 / 120.0, WeaponInput::default()).unwrap();
+            }
+            assert_eq!(gun.magazine(), 30);
+            assert_eq!(gun.reserve(), u16::MAX);
+        }
     }
 
     #[test]
