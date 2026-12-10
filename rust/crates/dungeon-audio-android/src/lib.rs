@@ -5,9 +5,8 @@
 mod audio_engine;
 
 /// Pick a small deterministic playback-rate variation for repeated firearm reports.
- ///
- /// Kira's playback rate changes both speed and pitch. Keep it within +/-3%
- /// so repeated takes do not sound like a different weapon or caliber.
+/// Kira's playback rate changes both speed and pitch. Keep it within +/-3%
+/// so repeated takes do not sound like a different weapon or caliber.
 #[inline]
 pub fn next_shot_pitch_variation(state: &mut u32) -> f64 {
     *state ^= *state << 13;
@@ -15,6 +14,47 @@ pub fn next_shot_pitch_variation(state: &mut u32) -> f64 {
     *state ^= *state << 5;
     let unit = f64::from(*state) / f64::from(u32::MAX);
     0.97 + unit * 0.06
+}
+
+
+/// Per-shot gains and propagation data for a source in the 3D world.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ShotMix {
+    pub mech: f32,
+    pub blast: f32,
+    pub tail: f32,
+    pub lowpass_hz: f32,
+    pub delay_s: f32,
+}
+
+/// Estimate a firearm report mix from source distance and broad environment flags.
+///
+/// Distance is measured in metres. The player's own muzzle is close to the
+/// listener and should be passed as a small real distance, not clamped to 1 m.
+/// The propagation delay is intended for remote sources; local muzzle events
+/// should remain immediate to preserve input/weapon synchronization.
+pub fn shot_mix(distance_m: f32, indoor: bool, blocked: bool) -> ShotMix {
+    let distance = if distance_m.is_finite() {
+        distance_m.max(0.0)
+    } else {
+        0.0
+    };
+    let far = (distance / 150.0).clamp(0.0, 1.0);
+    let wall_gain = if blocked { 0.42 } else { 1.0 };
+    let distance_cutoff = 18_000.0 * (1.0 - far) + 1_200.0 * far;
+    let cutoff = if blocked {
+        distance_cutoff.min(900.0)
+    } else {
+        distance_cutoff
+    };
+
+    ShotMix {
+        mech: (1.0 - distance / 10.0).clamp(0.0, 1.0) * wall_gain,
+        blast: (1.0 / (1.0 + distance / 25.0)) * wall_gain,
+        tail: if indoor { 0.8 } else { 0.4 + 0.4 * far } * wall_gain,
+        lowpass_hz: cutoff,
+        delay_s: distance / 343.0,
+    }
 }
 
 /// Select a pre-decoded shot take without allocating or touching the audio mixer.
@@ -52,6 +92,35 @@ mod tests {
         assert!(selected.iter().all(|seen| *seen));
     }
 
+
+
+    #[test]
+    fn spatial_shot_mix_keeps_local_muzzle_immediate_and_full_range() {
+        let mix = super::shot_mix(0.6, true, false);
+        assert!(mix.mech > 0.9);
+        assert!(mix.blast > 0.9);
+        assert!(mix.lowpass_hz > 17_000.0);
+        assert!(mix.delay_s < 0.002);
+    }
+
+    #[test]
+    fn spatial_shot_mix_muffles_and_attenuates_distant_blocked_sources() {
+        let clear = super::shot_mix(343.0, false, false);
+        let blocked = super::shot_mix(343.0, false, true);
+        assert!((clear.delay_s - 1.0).abs() < 0.001);
+        assert!(blocked.blast < clear.blast);
+        assert!(blocked.lowpass_hz <= 900.0);
+        assert!(blocked.tail < clear.tail);
+        assert_eq!(clear.mech, 0.0);
+    }
+
+    #[test]
+    fn spatial_shot_mix_changes_room_tail_for_indoor_and_outdoor() {
+        let indoor = super::shot_mix(20.0, true, false);
+        let outdoor = super::shot_mix(20.0, false, false);
+        assert!(indoor.tail > outdoor.tail);
+        assert!(indoor.delay_s > 0.0);
+    }
 
     #[test]
     fn shot_pitch_variation_stays_within_three_percent() {
