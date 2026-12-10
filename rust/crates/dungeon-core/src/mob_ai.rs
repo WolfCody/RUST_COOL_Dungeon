@@ -365,10 +365,11 @@ pub fn choose_enemy(context: &MobAiContext<'_>) -> MobEnemySelection {
             continue;
         }
 
-        if (candidate.can_attack && !closest.can_attack)
+        // After the check above, an attackable candidate always replaces
+        // `closest` (both Java `canAttack` branches reduce to this).
+        if candidate.can_attack
             || candidate.approach_distance < closest_distance
             || (candidate.is_hero && candidate.approach_distance == closest_distance)
-            || (candidate.can_attack && closest.can_attack)
         {
             closest = candidate;
         }
