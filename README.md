@@ -12,7 +12,7 @@ An independent fan-made game project in development: a **fast, hardcore, real-ti
 - **Migration targets:** at least **75% Rust production SLOC** is the interim milestone; **100%** is the final goal. The repeatable SLOC report is the source of truth. A subsystem only counts as migrated after its Android production path uses Rust and parity/integration tests pass.
 - **Seed-preserving campaign:** the original generated Java campaign floor remains authoritative. Each FPS snapshot is bound to its exact `Level` object and seed/depth/branch identity; stale-floor state cannot overwrite the next floor. FPS movement invokes original `Level.occupyCell(hero)` callbacks, and Chasm falls resume FPS only after the original `InterlevelScene` has loaded the next floor. This preserves the original fall/seed path; blocked pit cells are not yet ordinary walkable FPS space. See [Seed Preservation and 3D Levels](docs/SEED_PRESERVATION_AND_3D_LEVELS.md).
 - **Original identity and content:** create original enemies, items, events, environments, UI, models, audio and narrative. Do not present this project as the official upstream game.
-- **AK-102-style viewmodel:** Rust processes the repository's low-poly glTF weapon asset into model-space foreground geometry, with a matte-black finish, attached wolf paws and a mounted tactical light. Its provenance and redistribution permission remain under review; technical integration does not imply license clearance. See [Asset Attribution](docs/ASSET_ATTRIBUTION.md).
+- **Original weapon viewmodels:** Rust builds independent low-poly AK-102 and Saiga-12 meshes from original primitives, with separate animated bolt/magazine groups, graphite wolf paws and a mounted tactical light. No unverified imported firearm model is used by the runtime. See [Weapon Viewmodel Rebuild](docs/WEAPON_VIEWMODEL_REBUILD.md) and [Asset Attribution](docs/ASSET_ATTRIBUTION.md).
 - **Incremental transition:** retain Java/LibGDX compatibility code only while it has active Android production callers. Do not mechanically port the legacy turn scheduler into the FPS loop.
 
 ## Documentation
@@ -24,6 +24,7 @@ An independent fan-made game project in development: a **fast, hardcore, real-ti
 - [Real-time FPS gameplay and Rust architecture](docs/FPS_GAMEPLAY_DESIGN.md)
 - [Android first-person pseudo-3D rendering and weapon assets](docs/PSEUDO_3D_DESIGN.md)
 - [Mandatory visual style guide](docs/VISUAL_STYLE_GUIDE.md)
+- [Weapon viewmodel rebuild](docs/WEAPON_VIEWMODEL_REBUILD.md)
 - [Rust migration roadmap and 75%/100% gates](docs/RUST_MIGRATION.md)
 - [Asset attribution and licensing register](docs/ASSET_ATTRIBUTION.md)
 - [Licensing and clean-room rewrite plan](docs/LICENSING_AND_CLEAN_REWRITE.md)
