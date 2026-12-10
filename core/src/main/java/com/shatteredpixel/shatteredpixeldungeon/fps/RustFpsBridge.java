@@ -151,6 +151,18 @@ public final class RustFpsBridge implements AutoCloseable {
         return delegate.ak47TriangleCount();
     }
 
+    public float muzzleFlashX() {
+        return delegate.muzzleFlashX();
+    }
+
+    public float muzzleFlashY() {
+        return delegate.muzzleFlashY();
+    }
+
+    public float muzzleFlashIntensity() {
+        return delegate.muzzleFlashIntensity();
+    }
+
     public void step(float deltaSeconds, float moveForward, float moveRight,
                      float lookX, float lookY, boolean sprint,
                      boolean triggerHeld, boolean reloadPressed) {
