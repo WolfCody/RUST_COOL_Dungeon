@@ -11,16 +11,23 @@ The recursive Git tree for the pre-cleanup `main0` snapshot was inspected in ful
 - **Renderer: not a completed 3D renderer.** `rust/crates/dungeon-render/` contains oblique projection math and CPU-side grid DDA raycasting. It does not yet load mesh assets, create GPU geometry or call a graphics API.
 - **iOS directory: absent.** No `ios/` path was found. The supported application target is Android only.
 
-This is a source-control inventory snapshot, not a claim that no assets exist outside the repository or in unsupported binary locations. Repeat the audit whenever a model or rendering pipeline is added.
+This is a source-control inventory snapshot from before the current FPS asset integration, not a claim that no assets exist outside the repository or in unsupported binary locations.
 
-## First firearm reference: Low Poly AK-47
+## Current integrated FPS assets — 2026-12-10
+
+- **AK-47 viewmodel:** `core/src/main/assets/models/ak47_lowpoly.obj` and `ak47_lowpoly.mtl` are now present. Rust parses the mesh/material data and projects its triangles into a separate screen-space viewmodel pass. The original model's upstream provenance and redistribution permission still require a separate review; do not infer its license from the unrelated firearm audio license below.
+- **Dungeon wall texture:** the FPS raycaster now samples the existing `environment/tiles_prison.png` atlas. The base 16×16 flat-wall cell is sampled using each Rust ray's horizontal texture coordinate and distance shading; other dungeon atlases remain available for later room/biome mapping.
+- **AK-47 report:** `core/src/main/assets/fps_audio/ak47_shot_22k.wav.b64` is a trimmed mono WAV recording, Base64-encoded as a text asset for Android packaging. Original source: `AK-47/C_27P.wav` from the Prepared SFX Library in [petroulacl/fps-asset-kit](https://github.com/petroulacl/fps-asset-kit), which mirrors [The Free Firearm Sound Library](https://opengameart.org/content/the-free-firearm-sound-library). OpenGameArt lists this library as **CC0** and credits Ben Jaszczak, Brian Nelson, Kevin Heras, and Matthew Nanney. The included copy was trimmed to a 0.5-second segment and converted from stereo 96 kHz/24-bit PCM to mono 22.05 kHz/16-bit PCM. This is a format conversion/trim, not a new recording.
+- **Audio fallback:** generated firing sound remains as a runtime fallback; the magazine release, insertion and charging-handle sounds are still procedural until suitable separately licensed recordings are integrated.
+
+## External firearm reference: Low Poly AK-47
 
 - Source: [Low Poly AK-47 — Sketchfab](https://sketchfab.com/3d-models/low-poly-ak-47-9ee0f5c01dfe4f09a61d60b450ec5117)
 - Author: Astrien (project-owner supplied metadata; verify on the source page).
 - Polygon count: approximately 4.8k triangles (project-owner supplied metadata; verify against the downloaded original).
 - License: CC BY-NC (project-owner supplied metadata; exact version and download terms must be verified).
-- Intended role: first technical reference and candidate test asset for the Android first-person weapon-viewmodel pipeline, subject to the licensing gate below.
-- Repository status: **external candidate only; the model is not included or integrated in this repository.**
+- Intended role: external reference only; this listing is not asserted to be the source of the currently committed OBJ.
+- Repository status: the AK OBJ is integrated separately, but the exact origin/license of that local mesh must be verified independently.
 
 The Sketchfab page and exact downloadable license terms were not independently verified during this documentation pass. Therefore, the author, triangle count and license above are explicitly unverified and must not be treated as a completed rights review. The model must not be described in release notes or screenshots as an integrated in-game asset until an approved copy and runtime presentation are committed.
 
