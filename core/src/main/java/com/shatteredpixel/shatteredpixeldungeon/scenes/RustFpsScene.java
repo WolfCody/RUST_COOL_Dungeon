@@ -84,6 +84,7 @@ public final class RustFpsScene extends PixelScene {
 
     /** Start a fresh run and switch to FPS after the real first floor is generated. */
     public static void startNewRunFromTitle() {
+        launchFpsAfterGeneratedFloor = false;
         if (GamesInProgress.checkAll().isEmpty()) {
             GamesInProgress.selectedClass = null;
             GamesInProgress.curSlot = 1;
@@ -99,6 +100,7 @@ public final class RustFpsScene extends PixelScene {
 
     /** Start in a free slot; never overwrite an existing save. */
     public static void startNewRunFromSlotPicker() {
+        launchFpsAfterGeneratedFloor = false;
         int slot = GamesInProgress.firstEmpty();
         if (slot <= 0) {
             // Keep the old arena preview available when every save slot is occupied.
