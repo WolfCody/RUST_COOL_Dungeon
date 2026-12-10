@@ -89,9 +89,7 @@ pub fn next_shot_variant(state: &mut u32, take_count: usize) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        next_footstep_variant, next_shot_pitch_variation, next_shot_variant,
-    };
+    use super::{next_footstep_variant, next_shot_pitch_variation, next_shot_variant};
 
     #[test]
     fn shot_selector_handles_empty_and_single_take_sets() {
