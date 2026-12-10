@@ -5,7 +5,7 @@
 //! runtime adapter applies that event to its authoritative character state.
 
 use crate::hitscan::{resolve_hitscan, CylinderHitbox, HitscanError, HitscanHit};
-use crate::ray::AimRay;
+use crate::ray::{AimRay, Vec3};
 use crate::weapon::{WeaponError, WeaponFrame, WeaponInput, WeaponState};
 
 /// Gameplay-only damage and range values for one hitscan weapon.
@@ -34,7 +34,7 @@ pub struct ShotImpact {
 }
 
 /// One simulation-step result for a weapon and its hitscan query.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct CombatFrame {
     /// Ammo, recoil and reload state after this simulation step.
     pub weapon: WeaponFrame,
@@ -166,7 +166,7 @@ impl std::error::Error for CombatError {}
 mod tests {
     use super::*;
     use crate::ray::Vec3;
-    use crate::weapon::AK47_GAMEPLAY_PROFILE;
+    use crate::weapon::{AK47_GAMEPLAY_PROFILE, SAIGA12_GAMEPLAY_PROFILE};
 
     const STEP: f32 = 1.0 / 120.0;
     const PROFILE: CombatProfile = CombatProfile {
@@ -213,6 +213,31 @@ mod tests {
         assert_eq!(impact.hit.target_id, 7);
         assert_eq!(impact.damage, 18);
         assert_eq!(gun.magazine(), 2);
+    }
+
+    #[test]
+    fn saiga12_pellets_aggregate_damage_on_a_centered_target() {
+        let mut gun = WeaponState::new(SAIGA12_GAMEPLAY_PROFILE, 8, 40).unwrap();
+        let profile = CombatProfile {
+            max_range: 10.0,
+            damage: 5,
+        };
+        let frame = advance_combat(
+            &mut gun,
+            STEP,
+            WeaponInput { trigger_held: true },
+            aim(),
+            &[target(11, 3.0)],
+            None,
+            profile,
+        )
+        .unwrap();
+
+        assert_eq!(frame.weapon.shot.unwrap().pellet_count, 8);
+        assert_eq!(frame.impacts.len(), 1);
+        assert_eq!(frame.impacts[0].hit.target_id, 11);
+        assert_eq!(frame.impacts[0].damage, 40);
+        assert_eq!(frame.impact.unwrap().damage, 40);
     }
 
     #[test]

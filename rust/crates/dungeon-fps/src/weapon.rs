@@ -15,20 +15,19 @@ pub const AK102_GAMEPLAY_PROFILE: WeaponSpec = WeaponSpec {
     shell_by_shell_reload: false,
 };
 
-/// Saiga-12 semi-automatic shotgun. The reserve is finite in FPS mode; each
-/// trigger press emits a compact pellet cone and reload inserts shells one at
-/// a time so the reload can be interrupted naturally.
+/// Saiga-12 semi-automatic shotgun with a detachable 8-round magazine.
+/// Each trigger press emits a compact pellet cone; reloading swaps the magazine.
 pub const SAIGA12_GAMEPLAY_PROFILE: WeaponSpec = WeaponSpec {
     magazine_capacity: 8,
     rounds_per_minute: 180,
-    reload_seconds: 0.46,
+    reload_seconds: 2.3,
     recoil_per_shot: 0.18,
     max_recoil: 0.72,
     recoil_recovery_per_second: 0.52,
     semi_automatic: true,
     pellets_per_shot: 8,
     spread_radians: 0.092,
-    shell_by_shell_reload: true,
+    shell_by_shell_reload: false,
 };
 
 /// Compatibility name retained for existing AK-pattern callers.
@@ -270,6 +269,16 @@ impl WeaponState {
         self.recoil = (self.recoil - self.spec.recoil_recovery_per_second * delta_seconds).max(0.0);
         self.advance_camera_spring(delta_seconds);
 
+        // A tube-fed shotgun may be topped off one shell at a time. Firing
+        // while shells are being inserted cancels the reload immediately.
+        if self.spec.shell_by_shell_reload
+            && self.reload_remaining.is_some()
+            && input.trigger_held
+            && self.magazine > 0
+        {
+            self.reload_remaining = None;
+        }
+
         let mut reload_finished = false;
         let mut reloaded_rounds = 0;
         if let Some(remaining) = self.reload_remaining {
@@ -401,6 +410,39 @@ mod tests {
         }
         assert_eq!(later_shots, 2);
         assert_eq!(gun.magazine(), 27);
+    }
+
+    #[test]
+    fn saiga12_is_semi_automatic_and_fires_once_per_trigger_press() {
+        let mut gun = WeaponState::new(SAIGA12_GAMEPLAY_PROFILE, 8, 40).unwrap();
+        let first = gun.advance(STEP, WeaponInput { trigger_held: true }).unwrap();
+        let shot = first.shot.expect("first press fires");
+        assert_eq!(shot.pellet_count, 8);
+        assert!((shot.spread_radians - 0.092).abs() < f32::EPSILON);
+
+        for _ in 0..48 {
+            let held = gun.advance(STEP, WeaponInput { trigger_held: true }).unwrap();
+            assert!(held.shot.is_none(), "semi-auto must not repeat while held");
+        }
+
+        gun.advance(0.5, WeaponInput::default()).unwrap();
+        let second = gun.advance(STEP, WeaponInput { trigger_held: true }).unwrap();
+        assert!(second.shot.is_some(), "a new press after release fires again");
+        assert_eq!(gun.magazine(), 6);
+    }
+
+    #[test]
+    fn saiga12_reloads_its_detachable_eight_round_magazine() {
+        let mut gun = WeaponState::new(SAIGA12_GAMEPLAY_PROFILE, 5, 5).unwrap();
+        gun.start_reload().unwrap();
+
+        for _ in 0..277 {
+            gun.advance(STEP, WeaponInput::default()).unwrap();
+        }
+
+        assert_eq!(gun.magazine(), 8);
+        assert_eq!(gun.reserve(), 2);
+        assert!(!gun.is_reloading());
     }
 
     #[test]

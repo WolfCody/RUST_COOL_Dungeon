@@ -1,12 +1,12 @@
 package com.shatteredpixel.shatteredpixeldungeon.actors.hero.abilities.wolfoperator;
 
 import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
-import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
+import com.shatteredpixel.shatteredpixeldungeon.sprites.CharSprite;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Talent;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.abilities.ArmorAbility;
 import com.shatteredpixel.shatteredpixeldungeon.items.armor.ClassArmor;
-import com.shatteredpixel.shatteredpixeldungeon.scenes.Invisibility;
+import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Invisibility;
 import com.shatteredpixel.shatteredpixeldungeon.ui.HeroIcon;
 import com.shatteredpixel.shatteredpixeldungeon.utils.GLog;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
@@ -27,7 +27,7 @@ public class FieldDressing extends ArmorAbility {
         int healed = Math.min(hero.HT - hero.HP, Math.max(1, hero.HT / 3));
         hero.HP += healed;
         hero.sprite.operate(hero.pos);
-        hero.sprite.showStatus(Char.POSITIVE, "+" + healed);
+        hero.sprite.showStatus(CharSprite.POSITIVE, "+" + healed);
         armor.charge -= chargeUse(hero);
         armor.updateQuickslot();
         Invisibility.dispel();

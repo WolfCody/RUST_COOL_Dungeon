@@ -2,6 +2,7 @@ package com.shatteredpixel.shatteredpixeldungeon.items.weapon;
 
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.items.rings.RingOfSharpshooting;
+import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
 
 /**
@@ -36,5 +37,19 @@ public class AK102 extends SpiritBow {
     @Override
     public int STRReq(int lvl) {
         return 10;
+    }
+
+    @Override
+    public String info() {
+        String info = super.info();
+        String oldStats = Messages.get(SpiritBow.class, "stats",
+                Math.round(augment.damageFactor(min())),
+                Math.round(augment.damageFactor(max())),
+                STRReq());
+        String rifleStats = Messages.get(AK102.class, "stats",
+                Math.round(augment.damageFactor(min())),
+                Math.round(augment.damageFactor(max())),
+                STRReq());
+        return info.replace(oldStats, rifleStats);
     }
 }
