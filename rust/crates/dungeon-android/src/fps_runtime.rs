@@ -13,10 +13,10 @@ use dungeon_fps::{
 };
 use dungeon_render::camera::CameraEffects;
 use dungeon_render::raycast::{GridRaycaster, RaySide};
-use dungeon_render::world_mesh::{build_grid_mesh, WorldMesh};
 use dungeon_render::viewmodel::{
     ak47_viewmodel_triangle_count, render_ak47_viewmodel_gpu, ViewmodelPose,
 };
+use dungeon_render::world_mesh::{build_grid_mesh, WorldMesh};
 use jni::objects::{JBooleanArray, JClass, JFloatArray, JIntArray};
 use jni::sys::{jboolean, jfloat, jint, jlong};
 use jni::JNIEnv;
