@@ -85,7 +85,6 @@ struct FpsSessionConfig {
     enemy_visual_kinds: Vec<i32>,
     item_snapshots: Vec<FpsItemSnapshot>,
     backpack_items: Vec<FpsBackpackItemSnapshot>,
-    backpack_names: Vec<String>,
     player_hp: i32,
 }
 
@@ -120,7 +119,6 @@ struct AndroidFpsSession {
     enemy_visual_kinds: Vec<i32>,
     item_snapshots: Vec<FpsItemSnapshot>,
     inventory: Inventory,
-    backpack_names: Vec<String>,
     flashlight_on: bool,
     exit_cell: Option<usize>,
     exit_triggered: bool,
@@ -191,7 +189,6 @@ impl AndroidFpsSession {
             enemy_visual_kinds,
             item_snapshots,
             backpack_items,
-            backpack_names,
             player_hp,
         } = config;
         let area = width
@@ -354,7 +351,6 @@ impl AndroidFpsSession {
             enemy_visual_kinds,
             item_snapshots,
             inventory,
-            backpack_names,
             flashlight_on: false,
             exit_cell,
             exit_triggered: false,
@@ -693,7 +689,7 @@ impl AndroidFpsSession {
         snapshot[MUZZLE_FLASH_INDEX] = muzzle_flash;
         snapshot[WORLD_MESH_REVISION_INDEX] = self.world_mesh_revision as f32;
         snapshot[FLASHLIGHT_ON_INDEX] = self.flashlight_on as u8 as f32;
-        let backpack_items = self.inventory.backpack().items();
+        let backpack_items = self.inventory.iter_items();
         let backpack_count = backpack_items.len().min(MAX_BACKPACK_ITEMS);
         snapshot[BACKPACK_COUNT_INDEX] = backpack_count as f32;
         snapshot[BACKPACK_CAPACITY_INDEX] = self.inventory.backpack_capacity() as f32;
@@ -1134,7 +1130,6 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         enemy_visual_kinds,
         item_snapshots,
         backpack_items,
-        backpack_names,
         player_hp,
     }) {
         Ok(session) => session,
@@ -1523,7 +1518,6 @@ mod tests {
             enemy_visual_kinds: vec![0],
             item_snapshots: Vec::new(),
             backpack_items: Vec::new(),
-            backpack_names: Vec::new(),
             player_hp: 100,
         })
         .unwrap()
@@ -1558,7 +1552,6 @@ mod tests {
             enemy_visual_kinds: vec![1, 2, 3, 4, 5, 6, 7, 8],
             item_snapshots: Vec::new(),
             backpack_items: Vec::new(),
-            backpack_names: Vec::new(),
             player_hp: 100,
         })
         .unwrap();
@@ -1595,7 +1588,6 @@ mod tests {
             enemy_visual_kinds: Vec::new(),
             item_snapshots: Vec::new(),
             backpack_items: Vec::new(),
-            backpack_names: Vec::new(),
             player_hp: 100,
         })
         .unwrap();
@@ -1692,7 +1684,6 @@ mod tests {
             enemy_visual_kinds: vec![0],
             item_snapshots: Vec::new(),
             backpack_items: Vec::new(),
-            backpack_names: Vec::new(),
             player_hp: 100,
         })
         .unwrap();
