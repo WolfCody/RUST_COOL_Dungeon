@@ -162,7 +162,7 @@ fn visit_glb_node(
             MeshPart::Magazine => 2,
             MeshPart::Paws | MeshPart::Flashlight => {
                 unreachable!("procedural viewmodel parts are not glTF nodes")
-            },
+            }
         };
         let mesh = node.mesh().ok_or(ViewmodelError::InvalidGlbMesh)?;
         seen_parts[part_index] = true;
