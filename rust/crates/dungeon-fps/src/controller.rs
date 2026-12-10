@@ -230,8 +230,10 @@ impl PlayerController {
 
     /// Effective pitch includes the upward weapon impulse.
     pub fn pitch_radians(self) -> f32 {
-        (self.pitch_radians + self.recoil_pitch_offset)
-            .clamp(-self.config.max_pitch_radians, self.config.max_pitch_radians)
+        (self.pitch_radians + self.recoil_pitch_offset).clamp(
+            -self.config.max_pitch_radians,
+            self.config.max_pitch_radians,
+        )
     }
 
     /// Apply the same decaying impulse to the view direction and authoritative aim ray.
@@ -243,8 +245,7 @@ impl PlayerController {
         if !pitch_radians.is_finite() || !yaw_radians.is_finite() {
             return Err(ControllerError::NonFiniteInput);
         }
-        self.recoil_pitch_offset =
-            (self.recoil_pitch_offset + pitch_radians).clamp(-0.22, 0.42);
+        self.recoil_pitch_offset = (self.recoil_pitch_offset + pitch_radians).clamp(-0.22, 0.42);
         self.recoil_yaw_offset = (self.recoil_yaw_offset + yaw_radians).clamp(-0.12, 0.12);
         Ok(())
     }
