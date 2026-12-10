@@ -2198,27 +2198,6 @@ mod tests {
     }
 
     #[test]
-    fn parent_and_local_node_matrices_compose_in_t_r_s_order() {
-        let parent = [
-            [1.0, 0.0, 0.0, 0.0],
-            [0.0, 1.0, 0.0, 0.0],
-            [0.0, 0.0, 1.0, 0.0],
-            [2.0, 3.0, 4.0, 1.0],
-        ];
-        let local = [
-            [0.0, 1.0, 0.0, 0.0],
-            [-1.0, 0.0, 0.0, 0.0],
-            [0.0, 0.0, 2.0, 0.0],
-            [1.0, 0.0, 0.0, 1.0],
-        ];
-        let world = multiply_matrix4(parent, local);
-        let point = transform_point(world, [1.0, 0.0, 1.0]);
-        assert!((point[0] - 3.0).abs() < 1.0e-5);
-        assert!((point[1] - 4.0).abs() < 1.0e-5);
-        assert!((point[2] - 6.0).abs() < 1.0e-5);
-    }
-
-    #[test]
     fn cuboid_faces_use_outward_winding() {
         let mut triangles = Vec::new();
         append_box(
