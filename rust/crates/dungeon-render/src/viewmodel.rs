@@ -422,6 +422,39 @@ fn append_oriented_triangle(
 
 /// Rounded low-poly palm/joint volume. Winding is corrected from the ellipsoid
 /// centre so the mesh remains valid under the viewmodel's GL_CCW convention.
+/// Add a two-triangle, irregular woodland-camo patch to the visible
+/// forearm surface. Flat patches keep the operator detail low-poly and bounded.
+fn append_camo_patch(
+    triangles: &mut Vec<MeshTriangle>,
+    center: [f32; 3],
+    half_extents: [f32; 2],
+    color: [f32; 3],
+    interior_reference: [f32; 3],
+) {
+    let [x, y, z] = center;
+    let [half_width, half_height] = half_extents;
+    let points = [
+        [x - half_width, y - half_height * 0.55, z],
+        [x + half_width * 0.72, y - half_height, z],
+        [x + half_width, y + half_height * 0.62, z],
+        [x - half_width * 0.68, y + half_height, z],
+    ];
+    append_part_triangle(
+        triangles,
+        [points[0], points[1], points[2]],
+        color,
+        interior_reference,
+        MeshPart::Paws,
+    );
+    append_part_triangle(
+        triangles,
+        [points[0], points[2], points[3]],
+        color,
+        interior_reference,
+        MeshPart::Paws,
+    );
+}
+
 fn append_ellipsoid(
     triangles: &mut Vec<MeshTriangle>,
     center: [f32; 3],
@@ -935,6 +968,19 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
     const FUR_LIGHT: [f32; 3] = [0.050, 0.055, 0.064];
     const FUR_DARK: [f32; 3] = [0.020, 0.023, 0.028];
     const CLAW: [f32; 3] = [0.082, 0.090, 0.102];
+    const CAMO_BASE: [f32; 3] = [0.075, 0.088, 0.055];
+    const CAMO_OLIVE: [f32; 3] = [0.125, 0.135, 0.075];
+    const CAMO_DARK: [f32; 3] = [0.043, 0.058, 0.038];
+    const CAMO_KHAKI: [f32; 3] = [0.155, 0.142, 0.090];
+
+    // Woodland sleeves cover the proximal forearms; the fur wrists, palms,
+    // digits and claws remain visible so the hands still read as wolf paws.
+    append_tapered_segment(
+        triangles,
+        [-1.00, -1.34, -0.17],
+        [-0.65, -0.79, -0.24],
+        0.188,
+        0.137,
     const CAMO_BASE: [f32; 3] = [0.105, 0.118, 0.080];
     const CAMO_MID: [f32; 3] = [0.135, 0.145, 0.100];
     const CAMO_DARK: [f32; 3] = [0.058, 0.068, 0.050];
@@ -950,11 +996,36 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
         0.148,
         CAMO_BASE,
     );
-    append_ellipsoid(
+    append_camo_patch(
         triangles,
+        [-0.94, -1.04, -0.326],
+        [0.055, 0.090],
+        CAMO_DARK,
         [-0.87, -1.10, -0.19],
-        [0.182, 0.245, 0.145],
-        CAMO_BASE,
+    );
+    append_camo_patch(
+        triangles,
+        [-0.82, -1.20, -0.326],
+        [0.070, 0.050],
+        CAMO_MID,
+        [-0.87, -1.10, -0.19],
+    );
+    append_camo_patch(
+        triangles,
+        [-0.78, -0.98, -0.322],
+        [0.045, 0.075],
+        CAMO_LIGHT,
+        [-0.87, -1.10, -0.19],
+    );
+    append_camo_patch(
+        triangles,
+        [-0.97, -1.24, -0.316],
+        [0.040, 0.050],
+        CAMO_MID,
+        [-0.88, -1.16, -0.315],
+        [0.085, 0.135, 0.020],
+        CAMO_OLIVE,
+        [-0.87, -1.10, -0.19],
     );
     append_ellipsoid(
         triangles,
@@ -991,9 +1062,25 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
     );
     append_ellipsoid(
         triangles,
-        [-0.78, -1.05, -0.20],
-        [0.17, 0.23, 0.13],
-        FUR_DARK,
+        [-0.76, -1.00, -0.318],
+        [0.060, 0.090, 0.018],
+        CAMO_DARK,
+    );
+    append_ellipsoid(
+        triangles,
+        [-0.91, -0.96, -0.316],
+        [0.050, 0.075, 0.017],
+        CAMO_KHAKI,
+    );
+
+    // Right black-fur wrist continues into the stock-side pistol grip.
+    append_tapered_segment(
+        triangles,
+        [-0.67, -0.82, -0.245],
+        [-0.57, -0.62, -0.24],
+        0.136,
+        0.126,
+        FUR,
     );
     append_ellipsoid(
         triangles,
@@ -1032,6 +1119,14 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
         CLAW,
     );
 
+    // Woodland sleeve on the support arm, with dark olive fabric patches.
+    append_tapered_segment(
+        triangles,
+        [1.19, -1.30, -0.15],
+        [1.02, -0.80, -0.23],
+        0.188,
+        0.137,
+        CAMO_BASE,
     // Left sleeve rises from the lower-left and supports the handguard.
     append_tapered_segment(
         triangles,
@@ -1041,11 +1136,33 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
         0.148,
         CAMO_BASE,
     );
-    append_ellipsoid(
+    append_camo_patch(
         triangles,
+        [1.08, -1.12, -0.326],
+        [0.055, 0.085],
+        CAMO_DARK,
         [1.12, -1.07, -0.19],
-        [0.185, 0.245, 0.145],
-        CAMO_BASE,
+    );
+    append_camo_patch(
+        triangles,
+        [1.19, -0.98, -0.326],
+        [0.060, 0.055],
+        CAMO_MID,
+        [1.12, -1.07, -0.19],
+    );
+    append_camo_patch(
+        triangles,
+        [1.20, -1.20, -0.322],
+        [0.042, 0.075],
+        CAMO_LIGHT,
+        [1.12, -1.07, -0.19],
+    );
+    append_camo_patch(
+        triangles,
+        [1.02, -1.00, -0.316],
+        [0.038, 0.050],
+        CAMO_MID,
+        [1.12, -1.07, -0.19],
     );
     append_ellipsoid(
         triangles,
@@ -1082,9 +1199,29 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
     );
     append_ellipsoid(
         triangles,
-        [1.04, -1.02, -0.19],
-        [0.17, 0.23, 0.13],
-        FUR_DARK,
+        [1.12, -1.13, -0.300],
+        [0.070, 0.125, 0.020],
+        CAMO_DARK,
+    );
+    append_ellipsoid(
+        triangles,
+        [1.04, -0.98, -0.310],
+        [0.055, 0.085, 0.018],
+        CAMO_KHAKI,
+    );
+    append_ellipsoid(
+        triangles,
+        [1.13, -0.92, -0.303],
+        [0.052, 0.075, 0.017],
+        CAMO_OLIVE,
+    );
+    append_tapered_segment(
+        triangles,
+        [1.03, -0.84, -0.24],
+        [0.88, -0.43, -0.23],
+        0.136,
+        0.126,
+        FUR,
     );
     append_ellipsoid(
         triangles,
@@ -1123,7 +1260,6 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
         CLAW,
     );
 }
-
 /// Apply a compact AK-102-style profile and matte-black finish to the imported
 /// AK pattern receiver, bolt and magazine before procedural details are attached.
 fn convert_imported_ak_to_ak102(triangles: &mut [MeshTriangle]) {
@@ -1141,19 +1277,6 @@ fn convert_imported_ak_to_ak102(triangles: &mut [MeshTriangle]) {
         let graphite = (0.035 + luminance * 0.15).clamp(0.035, 0.13);
         triangle.base_color = [graphite * 0.72, graphite * 0.84, graphite];
     }
-}
-
-/// A compact rail-mounted tactical light, kept in the same Rust-owned viewmodel mesh.
-fn append_ak102_flashlight(triangles: &mut Vec<MeshTriangle>) {
-    const BODY: [f32; 3] = [0.020, 0.025, 0.031];
-    const RING: [f32; 3] = [0.070, 0.078, 0.085];
-    const LENS: [f32; 3] = [0.16, 0.17, 0.16];
-
-    // Short body under the forward handguard, with the lens facing +X.
-    append_flashlight_box(triangles, [0.79, 0.105, 0.19], [0.18, 0.050, 0.055], BODY);
-    append_flashlight_box(triangles, [0.60, 0.160, 0.19], [0.13, 0.025, 0.074], BODY);
-    append_flashlight_box(triangles, [0.965, 0.105, 0.19], [0.025, 0.061, 0.067], RING);
-    append_flashlight_box(triangles, [0.995, 0.105, 0.19], [0.008, 0.043, 0.047], LENS);
 }
 
 /// Read and hierarchically transform the embedded GLB, then attach the wolf paws.
@@ -1195,7 +1318,6 @@ fn parse_glb(bytes: &[u8]) -> Result<ViewmodelMesh, ViewmodelError> {
 
     convert_imported_ak_to_ak102(&mut triangles);
     append_ak102_detail_geometry(&mut triangles);
-    append_ak102_flashlight(&mut triangles);
     append_wolf_paws(&mut triangles);
     Ok(ViewmodelMesh {
         triangles,
@@ -1661,6 +1783,14 @@ mod tests {
             .collect::<Vec<_>>();
         assert!(paw_colors.iter().all(|component| *component <= 0.18));
         assert!(paw_colors.iter().any(|component| *component > 0.08));
+'        assert!(
+            mesh.triangles
+                .iter()
+                .filter(|triangle| triangle.part == MeshPart::Paws)
+                .count()
+                >= 600,
+            "wolf paws must include the new woodland sleeves and pattern patches"
+        );
         assert!(paw_colors.iter().any(|component| *component > 0.10));
         let imported_black_finish = mesh
             .triangles
