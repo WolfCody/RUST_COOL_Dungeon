@@ -1224,10 +1224,20 @@ public final class RustFpsScene extends PixelScene {
                     float forwardY = (float)Math.cos(yaw) * (float)Math.cos(pitch);
                     float forwardDot = distance > 0.0001f
                             ? (dx * forwardX + dy * forwardY) / distance : 0.0f;
+                    float targetBearing = (float)Math.atan2(dx, dy);
+                    float relativeBearing = targetBearing - yaw;
+                    while (relativeBearing > Math.PI) relativeBearing -= (float)(Math.PI * 2.0);
+                    while (relativeBearing < -Math.PI) relativeBearing += (float)(Math.PI * 2.0);
+                    float bearingDegrees = (float)Math.toDegrees(targetBearing);
+                    if (bearingDegrees < 0.0f) bearingDegrees += 360.0f;
+                    float relativeDegrees = (float)Math.toDegrees(relativeBearing);
+                    // The previous "AHEAD" threshold of dot>0.25 admitted targets
+                    // up to ~75 degrees off-axis, outside the actual 100-degree FOV.
+                    boolean insideHorizontalFov = Math.abs(relativeDegrees) <= 50.0f;
                     targetLabel = String.format(java.util.Locale.ROOT,
-                            "NEAR %d D %.1f DX %.1f DY %.1f DOT %.2f %s",
-                            (int)state[nearestBase + 4], distance, dx, dy, forwardDot,
-                            forwardDot > 0.25f ? "AHEAD" : "BEHIND");
+                            "TGT %d D%.1f BRG%.0f REL%+.0f %s",
+                            (int)state[nearestBase + 4], distance, bearingDegrees, relativeDegrees,
+                            insideHorizontalFov ? "IN FOV" : "OUT FOV");
                 }
                 font.setColor(new Color(0.58f, 0.72f, 0.68f, 0.88f));
                 font.draw(batch, String.format(java.util.Locale.ROOT,
