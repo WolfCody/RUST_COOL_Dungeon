@@ -28,7 +28,7 @@ public final class FpsAudio implements AutoCloseable {
                 shotWaves[take] = readBundledShot(take);
             }
 
-            byte[] saigaShotWave = bridge.generateSaigaShot();
+            byte[] saigaShotWave = readBundledMp3("fps_audio/saiga12_report.mp3.b64");
             byte[][] rifleCasingTakes = new byte[5][];
             for (int take = 0; take < rifleCasingTakes.length; take++) {
                 rifleCasingTakes[take] = readBundledMp3(
