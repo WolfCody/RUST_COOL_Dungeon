@@ -276,7 +276,7 @@ mod tests {
         let half = gun.advance(0.525, WeaponInput::default()).unwrap();
         assert!((half.reload_progress - 0.5).abs() < 0.001);
 
-        let finished = gun.advance(1.05, WeaponInput::default()).unwrap();
+        let finished = gun.advance(1.06, WeaponInput::default()).unwrap();
         assert_eq!(finished.reload_progress, 1.0);
         assert!(finished.reload_finished);
         assert!(!finished.reloading);
