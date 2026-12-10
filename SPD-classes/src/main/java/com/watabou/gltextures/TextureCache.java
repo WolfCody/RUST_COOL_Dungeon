@@ -22,9 +22,10 @@
 package com.watabou.gltextures;
 
 import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.Pixmap;
+import com.badlogic.gdx.utils.GdxRuntimeException;
 import com.watabou.glwrap.Texture;
-import com.watabou.noosa.Game;
 
 import java.util.HashMap;
 
@@ -143,33 +144,43 @@ public class TextureCache {
 	}
 	
 	public static Pixmap getBitmap( Object src ) {
-		
-		try {
-			if (src instanceof Integer){
-				
-				//libGDX does not support android resource integer handles, and they were
-				//never used by the game anyway, should probably remove this entirely
-				return null;
-				
-			} else if (src instanceof String) {
-				
-				return new Pixmap(Gdx.files.internal((String)src));
-				
-			} else if (src instanceof Pixmap) {
-				
-				return (Pixmap)src;
-				
-			} else {
-				
-				return null;
-				
-			}
-		} catch (Exception e) {
-			
-			Game.reportException(e);
-			return null;
-			
+
+		if (src instanceof Integer) {
+			// libGDX does not support Android resource integer handles.
+			throw new GdxRuntimeException(
+					"Cannot load texture from unsupported Android resource id: " + src);
 		}
+
+		if (src instanceof String) {
+			String path = (String) src;
+			if (path.isEmpty()) {
+				throw new GdxRuntimeException("Cannot load texture from an empty asset path");
+			}
+			if (Gdx.files == null) {
+				throw new GdxRuntimeException(
+						"Cannot load internal texture asset '" + path
+								+ "': libGDX file system is not initialized");
+			}
+
+			FileHandle file = Gdx.files.internal(path);
+			if (!file.exists()) {
+				throw new GdxRuntimeException(
+						"Internal texture asset is missing: '" + path + "'");
+			}
+			try {
+				return new Pixmap(file);
+			} catch (RuntimeException e) {
+				throw new GdxRuntimeException(
+						"Failed to decode internal texture asset '" + path + "'", e);
+			}
+		}
+
+		if (src instanceof Pixmap) {
+			return (Pixmap) src;
+		}
+
+		throw new GdxRuntimeException(
+				"Unsupported texture source: " + (src == null ? "null" : src.getClass().getName()));
 	}
 	
 	public synchronized static boolean contains( Object key ) {
