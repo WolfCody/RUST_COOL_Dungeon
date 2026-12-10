@@ -22,6 +22,8 @@
 package com.shatteredpixel.shatteredpixeldungeon.actors.hero;
 
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.graphics.Pixmap;
 import com.shatteredpixel.shatteredpixeldungeon.Badges;
 import com.shatteredpixel.shatteredpixeldungeon.Challenges;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
@@ -95,6 +97,30 @@ public enum HeroClass {
 	DUELIST( HeroSubClass.CHAMPION, HeroSubClass.MONK ),
 	CLERIC( HeroSubClass.PRIEST, HeroSubClass.PALADIN ),
 	WOLF_OPERATOR( HeroSubClass.BERSERKER, HeroSubClass.GLADIATOR );
+
+	// The custom Wolf Operator sheet is optional until a valid 256x128 PNG is present.
+	// Keep the class playable when a bad/partially-written asset slips into an Android build.
+	private static Boolean wolfOperatorSpritesheetValid;
+
+	private static String wolfOperatorSpritesheet() {
+		if (wolfOperatorSpritesheetValid == null) {
+			Pixmap probe = null;
+			try {
+				probe = new Pixmap(Gdx.files.internal(Assets.Sprites.WOLF_OPERATOR));
+				wolfOperatorSpritesheetValid = probe.getWidth() == 256 && probe.getHeight() == 128;
+				if (!wolfOperatorSpritesheetValid) {
+					com.watabou.noosa.Game.reportException(new IllegalStateException(
+							"Wolf Operator spritesheet must be 256x128; found " + probe.getWidth() + "x" + probe.getHeight()));
+				}
+			} catch (Exception e) {
+				wolfOperatorSpritesheetValid = false;
+				com.watabou.noosa.Game.reportException(e);
+			} finally {
+				if (probe != null) probe.dispose();
+			}
+		}
+		return wolfOperatorSpritesheetValid ? Assets.Sprites.WOLF_OPERATOR : Assets.Sprites.WARRIOR;
+	}
 
 	private HeroSubClass[] subClasses;
 
@@ -330,7 +356,7 @@ public enum HeroClass {
 			case CLERIC:
 				return Assets.Sprites.CLERIC;
 			case WOLF_OPERATOR:
-				return Assets.Sprites.WOLF_OPERATOR;
+				return wolfOperatorSpritesheet();
 		}
 	}
 
