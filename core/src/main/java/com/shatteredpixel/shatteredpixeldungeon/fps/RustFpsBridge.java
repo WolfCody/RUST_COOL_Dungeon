@@ -11,6 +11,12 @@ public final class RustFpsBridge implements AutoCloseable {
 
     public static final int STATE_FLOATS =
             com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.STATE_FLOATS;
+    public static final int BOLT_CYCLE =
+            com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.BOLT_CYCLE;
+    public static final int MUZZLE_FLASH =
+            com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.MUZZLE_FLASH;
+    public static final int VIEWMODEL_METADATA_FLOATS =
+            com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.VIEWMODEL_METADATA_FLOATS;
     public static final int PLAYER_X =
             com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.PLAYER_X;
     public static final int PLAYER_Y =
@@ -160,15 +166,22 @@ public final class RustFpsBridge implements AutoCloseable {
     public void renderAk47(float viewportWidth, float viewportHeight, float recoil,
                            float bobPhase, float cameraPitch, float cameraYawSway) {
         renderAk47(viewportWidth, viewportHeight, recoil, bobPhase,
-                cameraPitch, cameraYawSway, 0.0f);
+                cameraPitch, cameraYawSway, 0.0f, 0.0f, 0.0f);
     }
 
-    /** Render the Rust viewmodel with the Rust-owned reload timeline. */
+    /** Render the Rust viewmodel with reload, firing-bolt and muzzle-flash state. */
     public void renderAk47(float viewportWidth, float viewportHeight, float recoil,
                            float bobPhase, float cameraPitch, float cameraYawSway,
                            float reloadProgress) {
+        renderAk47(viewportWidth, viewportHeight, recoil, bobPhase, cameraPitch,
+                cameraYawSway, reloadProgress, 0.0f, 0.0f);
+    }
+
+    public void renderAk47(float viewportWidth, float viewportHeight, float recoil,
+                           float bobPhase, float cameraPitch, float cameraYawSway,
+                           float reloadProgress, float boltCycle, float muzzleFlash) {
         delegate.renderAk47(viewportWidth, viewportHeight, recoil, bobPhase,
-                cameraPitch, cameraYawSway, reloadProgress);
+                cameraPitch, cameraYawSway, reloadProgress, boltCycle, muzzleFlash);
     }
 
     public void renderAkViewmodel(float viewportWidth, float viewportHeight) {
@@ -182,7 +195,7 @@ public final class RustFpsBridge implements AutoCloseable {
         float recoil = clamp(state[RECOIL] / 0.30f, 0.0f, 1.0f);
         delegate.renderAk47(viewportWidth, viewportHeight, recoil,
                 state[BOB_PHASE], state[PLAYER_PITCH], yawSway,
-                state[RELOAD_PROGRESS]);
+                state[RELOAD_PROGRESS], state[BOLT_CYCLE], state[MUZZLE_FLASH]);
     }
 
     public void resetClock() {
