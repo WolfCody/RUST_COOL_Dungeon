@@ -51,9 +51,11 @@ Door opening mutates the authoritative collision snapshot, rebuilds the cached m
 
 ### Weapon and wolf paws
 
-The GPU viewmodel uses the existing embedded `ak47_lowpoly.glb` and the Rust-generated tactical detail geometry. Receiver, bolt and magazine remain named GLB parts; bolt and magazine transforms are animated using the authoritative reload/fire timeline. Two black-wolf forearms/paws, palms, four digits per paw, thumbs and graphite claws are generated in the same weapon-local coordinates. The exported data is model-space position, flat normal, UV placeholder and RGBA; no CPU screen projection is used by the active render path.
+The GPU viewmodel starts from the embedded `ak47_lowpoly.glb`, which is converted by the Rust mesh adapter into a compact black AK-102-style profile. Receiver, bolt and magazine remain separate animated parts; matte graphite replaces the original bright/wooden accent palette, and the forward detail geometry is shortened to suggest the AK-102 handguard/barrel proportions. This is a visual conversion of the existing low-poly AK asset, not a claim of exact real-world AK-102 manufacturing dimensions.
 
-The weapon model matrix mirrors the rifle's local forward axis to place the muzzle at the reticle-side of the screen, while the same transform carries both paws. The weapon camera follows the full world yaw/pitch/roll. The image-space fisheye is applied only after world and viewmodel composition, so camera lens distortion affects them together.
+Two black-wolf forearms/paws, palms, four digits per paw, thumbs and graphite claws remain attached in the same weapon-local coordinates. The under-handguard tactical flashlight is part of the same Rust-authored mesh (mount, body, bezel and lens). The exported data is model-space position, flat normal, UV placeholder and RGBA; no CPU screen projection is used by the active render path.
+
+The model matrix places the rifle close to the camera in a lower-centre/right bodycam composition. The local stock-to-muzzle +X axis is rotated forward and slightly toward screen-left; +Y follows camera-up and +Z supplies the visible weapon side. The same transform carries both wolf paws and the flashlight. The weapon camera follows the full world yaw/pitch/roll. Back-face culling is disabled only during the foreground viewmodel draw because source GLB nodes have mixed winding; depth testing remains enabled. The image-space fisheye is applied after world and viewmodel composition, so camera lens distortion affects them together.
 
 ### Enemies
 
@@ -61,7 +63,13 @@ The first hardware pass uses procedural low-poly proxies assembled from torso, h
 
 ## Lighting and atmosphere
 
-The world fragment shader uses hard directional diffuse response, a low ambient floor and exponential distance fog. A short-radius point light follows the AK muzzle during the Rust muzzle-flash envelope. The retro pass quantizes the palette, adds screen-space dithering/noise and a restrained fisheye/vignette. Multiple torch lights and explosion lights, shadows, material texture sampling and clustered/tiled light culling are future work.
+The world fragment shader uses hard directional diffuse response, a low ambient floor and exponential distance fog. A short-radius point light follows the AK muzzle during the Rust muzzle-flash envelope. The AK-102 flashlight has a separate narrow cone light whose origin is transformed from the actual under-handguard lens and whose direction follows the attached +X lamp axis. Its on/off state is owned by the Rust FPS session and is toggled by the F key or the touch-screen LIGHT control. The retro pass quantizes the palette, adds screen-space dithering/noise and a restrained fisheye/vignette; those global presentation settings are unchanged. Multiple torch lights and explosion lights, shadows, material texture sampling and clustered/tiled light culling are future work.
+
+## Field pack and Android controls
+
+The FPS session now owns a Rust `dungeon_core::inventory::Bag` with a 20-slot backpack model. The first field-pack snapshot contains an AK-102, 5.56 NATO ammunition, medkits and a flashlight cell; each rendered frame publishes the backpack capacity, item count and (type, quantity) pairs alongside the camera/weapon state. Android draws a restrained 4×5 pack panel from that Rust snapshot. The F / LIGHT control toggles the Rust-owned flashlight state through the same per-frame JNI input boundary.
+
+This first field pack is intentionally session-local. It is not yet connected to the legacy Java `Heap` / `Belongings` pickup, equipment, quickslot or Bundle save callbacks. Existing campaign loot remains authoritative in the original campaign model and is not silently removed or copied into the FPS field pack. Live pickup, item activation, equipment changes, campaign synchronization and persistent pack saves require a versioned adapter and parity tests before they can replace those callers.
 
 ## Known limitations and follow-up milestones
 
@@ -70,7 +78,8 @@ The world fragment shader uses hard directional diffuse response, a low ambient 
 - Jumping and vertical player velocity have not been added to `dungeon-fps`.
 - Enemy meshes are procedural proxies; props, pickups, separate glTF enemies, rigs and animation remain outstanding.
 - Shell casings, blood, debris and dismemberment are not yet GPU-instanced; there is no particle ballistic/collision system in this milestone.
-- The current muzzle flash is one point light. Torch arrays, explosion lights, shadows and physically based material response are not implemented.
+- The current muzzle flash is one point light plus one player-controlled AK flashlight cone. Torch arrays, explosion lights, shadows and physically based material response are not implemented.
+- The Rust field pack is a session-local starter inventory; it does not yet collect live campaign heaps or persist back to legacy saves.
 - No physical Android device FPS/thermal/battery profiling has been recorded. Validate the target 60 FPS on low/mid-tier devices before increasing render resolution, light count or particle count.
 - The old DDA ray query remains required for gameplay LOS/hitscan/collision. Only its screen-column rendering role is disconnected; do not delete the gameplay raycaster.
 
