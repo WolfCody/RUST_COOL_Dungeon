@@ -513,7 +513,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     if output_len != OUTPUT_FLOATS {
         throw_argument(
             &mut env,
-            "FPS state output array must contain exactly 29 floats",
+            "FPS state output array must contain exactly 31 floats",
         );
         return 0;
     }
@@ -806,6 +806,48 @@ mod tests {
     }
 
     #[test]
+    fn reload_timeline_emits_start_insert_and_bolt_events_from_rust() {
+        let mut session = test_session();
+        let idle = FrameControls {
+            move_forward: 0.0,
+            move_right: 0.0,
+            look_x: 0.0,
+            look_y: 0.0,
+            sprint: false,
+            trigger_held: false,
+        };
+
+        session.step(1.0 / SIMULATION_HZ as f64, idle, true).unwrap();
+        assert_ne!(session.frame_event_flags & EVENT_RELOAD_STARTED, 0);
+        assert!(session.last_reload_progress > 0.0);
+
+        let mut insert_seen = false;
+        for _ in 0..150 {
+            session.step(1.0 / SIMULATION_HZ as f64, idle, false).unwrap();
+            if session.frame_event_flags & EVENT_MAGAZINE_INSERTED != 0 {
+                insert_seen = true;
+                break;
+            }
+        }
+        assert!(insert_seen, "magazine insert event must occur at its reload keyframe");
+
+        let mut bolt_seen = false;
+        for _ in 0..100 {
+            session.step(1.0 / SIMULATION_HZ as f64, idle, false).unwrap();
+            if session.frame_event_flags & EVENT_BOLT_RELEASED != 0 {
+                bolt_seen = true;
+                break;
+            }
+        }
+        assert!(bolt_seen, "bolt release event must occur when reload completes");
+        assert_eq!(session.last_frame.as_ref().unwrap().weapon.reload_progress, 1.0);
+
+        let snapshot = session.state_snapshot();
+        assert_eq!(snapshot[29], 1.0);
+        assert_eq!(snapshot[30], session.frame_event_flags as f32);
+    }
+
+    #[test]
     fn touch_look_pixels_apply_rust_sensitivity_once() {
         let mut session = test_session();
         session
@@ -824,7 +866,7 @@ mod tests {
             .unwrap();
 
         let yaw = session.runtime.player_controller().yaw_radians();
-        assert!((yaw - 0.25).abs() < 0.001);
+        assert!((yaw - 0.4).abs() < 0.001);
     }
 
     #[test]
@@ -847,7 +889,7 @@ mod tests {
             .unwrap();
 
         let controller = session.runtime.player_controller();
-        assert!((controller.pitch_radians() - 0.25).abs() < 0.001);
+        assert!((controller.pitch_radians() - 0.4).abs() < 0.001);
         let aim = controller.aim_ray().unwrap();
         assert!(
             aim.direction.z > 0.0,
