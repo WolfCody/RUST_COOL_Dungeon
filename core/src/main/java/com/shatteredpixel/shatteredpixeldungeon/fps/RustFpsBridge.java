@@ -52,25 +52,6 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int BOB_PHASE =
             com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.BOB_PHASE;
 
-    public static final int CAMERA_ROLL =
-            com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.CAMERA_ROLL;
-    public static final int CAMERA_OFFSET_X =
-            com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.CAMERA_OFFSET_X;
-    public static final int CAMERA_OFFSET_Y =
-            com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.CAMERA_OFFSET_Y;
-    public static final int CAMERA_YAW_SWAY =
-            com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.CAMERA_YAW_SWAY;
-    public static final int LENS_DISTORTION =
-            com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.LENS_DISTORTION;
-    public static final int VIGNETTE =
-            com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.VIGNETTE;
-    public static final int SENSOR_GRAIN =
-            com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.SENSOR_GRAIN;
-    public static final int CHROMATIC_ABERRATION =
-            com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.CHROMATIC_ABERRATION;
-    public static final int SCANLINE_STRENGTH =
-            com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.SCANLINE_STRENGTH;
-
     public static final int RAY_STRIDE =
             com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.RAY_STRIDE;
     public static final int RAY_DISTANCE =
@@ -79,21 +60,12 @@ public final class RustFpsBridge implements AutoCloseable {
             com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.RAY_TEXTURE_U;
     public static final int RAY_SIDE =
             com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.RAY_SIDE;
-    public static final int RAY_SCREEN_LEFT =
-            com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.RAY_SCREEN_LEFT;
-    public static final int RAY_SCREEN_RIGHT =
-            com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.RAY_SCREEN_RIGHT;
     public static final int VIEWMODEL_FLOATS_PER_TRIANGLE =
             com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.VIEWMODEL_FLOATS_PER_TRIANGLE;
 
     private final com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge delegate;
     private float previousYaw;
     private boolean hasPreviousYaw;
-
-    /** Compatibility constructor for the scene's fixed Rust-generated 12x12 test arena. */
-    public RustFpsBridge(int renderColumns) {
-        this(12, 12, renderColumns);
-    }
 
     public RustFpsBridge(int width, int height, int renderColumns) {
         if (width != 12 || height != 12) {
@@ -123,15 +95,6 @@ public final class RustFpsBridge implements AutoCloseable {
         return delegate.ak47TriangleCount();
     }
 
-    /** Legacy scene-facing name for the Rust-projected AK viewmodel buffer. */
-    public float[] ak47Triangles() {
-        return delegate.ak47Triangles();
-    }
-
-    public int ak47TriangleCount() {
-        return delegate.ak47TriangleCount();
-    }
-
     public void step(float deltaSeconds, float moveForward, float moveRight,
                      float lookX, float lookY, boolean sprint,
                      boolean triggerHeld, boolean reloadPressed) {
@@ -141,13 +104,6 @@ public final class RustFpsBridge implements AutoCloseable {
 
     public void castColumns(float fieldOfViewRadians, float maxDistance) {
         delegate.castColumns(fieldOfViewRadians, maxDistance);
-    }
-
-    /** Direct parameterized render entry point used by RustFpsScene. */
-    public void renderAk47(float viewportWidth, float viewportHeight, float recoil,
-                           float bobPhase, float cameraPitch, float cameraYawSway) {
-        delegate.renderAk47(viewportWidth, viewportHeight, recoil, bobPhase,
-                cameraPitch, cameraYawSway);
     }
 
     public void renderAkViewmodel(float viewportWidth, float viewportHeight) {
