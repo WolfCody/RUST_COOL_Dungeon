@@ -89,14 +89,14 @@ impl WeaponAudioEngine {
 
         // These flags are edge-triggered by the Rust fixed-step simulation.
         // Every event is pre-decoded, avoiding decode work on the fire event.
-        if flags & 0x01 != 0 && !self.shots.is_empty() {
-            // Deterministic xorshift chooses between independently recorded
-            // reports without allocating or decoding anything during combat.
-            self.shot_rng ^= self.shot_rng << 13;
-            self.shot_rng ^= self.shot_rng >> 17;
-            self.shot_rng ^= self.shot_rng << 5;
-            let selected = (self.shot_rng as usize) % self.shots.len();
-            let _ = self.manager.play(self.shots[selected].clone());
+        if flags & 0x01 != 0 {
+            // Select among independently recorded reports without allocating
+            // or decoding anything during the firing event.
+            if let Some(selected) =
+                crate::next_shot_variant(&mut self.shot_rng, self.shots.len())
+            {
+                let _ = self.manager.play(self.shots[selected].clone());
+            }
         }
         if flags & 0x02 != 0 {
             let _ = self.manager.play(self.magazine_release.clone());
