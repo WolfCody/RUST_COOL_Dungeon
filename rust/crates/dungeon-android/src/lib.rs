@@ -26,8 +26,8 @@ use dungeon_core::{
     grid::Grid,
     hero_combat::{
         self, HeroArmorEvasionAugment, HeroArmorEvasionInput, HeroAttackSkillInput,
-        HeroAttackSkillResult, HeroDamageReductionInput, HeroDamageRollInput,
-        HeroDamageRollSource, HeroDefenseRoll, HeroDefenseSkillInput, HeroDefenseSkillResult,
+        HeroAttackSkillResult, HeroDamageReductionInput, HeroDamageRollInput, HeroDamageRollSource,
+        HeroDefenseRoll, HeroDefenseSkillInput, HeroDefenseSkillResult,
     },
     poison,
     stench_gas::{stench_gas_cell_effect, StenchGasCellInput},
@@ -2193,7 +2193,6 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_buff
     }
     result_array.into_raw() as jni::sys::jintArray
 }
-
 
 #[cfg(test)]
 mod hero_defense_skill_jni_tests {
