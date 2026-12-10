@@ -58,6 +58,12 @@ pub struct WeaponState {
     fire_cooldown: f32,
     reload_remaining: Option<f32>,
     recoil: f32,
+    recoil_pitch: f32,
+    recoil_pitch_velocity: f32,
+    recoil_yaw: f32,
+    recoil_yaw_velocity: f32,
+    recoil_roll: f32,
+    shot_sequence: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -74,6 +80,12 @@ pub struct WeaponFrame {
     pub magazine: u16,
     pub reserve: u16,
     pub recoil: f32,
+    /// Camera-space vertical kick, positive pitches the aim upward.
+    pub recoil_pitch: f32,
+    /// Camera-space horizontal kick, positive yaws the aim to the right.
+    pub recoil_yaw: f32,
+    /// Small roll component for the handheld bodycam/weapon silhouette.
+    pub recoil_roll: f32,
     /// Normalized reload animation progress in [0, 1].
     pub reload_progress: f32,
     pub reloading: bool,
@@ -106,6 +118,12 @@ impl WeaponState {
             fire_cooldown: 0.0,
             reload_remaining: None,
             recoil: 0.0,
+            recoil_pitch: 0.0,
+            recoil_pitch_velocity: 0.0,
+            recoil_yaw: 0.0,
+            recoil_yaw_velocity: 0.0,
+            recoil_roll: 0.0,
+            shot_sequence: 0,
         })
     }
 
@@ -140,6 +158,54 @@ impl WeaponState {
         Ok(())
     }
 
+    fn apply_camera_kick(&mut self) {
+        // A tuned, deterministic AK-style impulse pattern. Small alternating
+        // horizontal corrections keep automatic fire readable instead of
+        // applying a constant unbounded drift.
+        const YAW_PATTERN: [f32; 8] = [
+            0.0018, -0.0028, 0.0022, -0.0032, 0.0015, -0.0024, 0.0028, -0.0016,
+        ];
+        const PITCH_STEP: f32 = 0.017;
+        const YAW_STEP: f32 = 0.0035;
+        const ROLL_STEP: f32 = 0.0022;
+        let pattern = YAW_PATTERN[(self.shot_sequence as usize) % YAW_PATTERN.len()];
+        self.shot_sequence = self.shot_sequence.wrapping_add(1);
+        self.recoil_pitch = (self.recoil_pitch + PITCH_STEP).min(0.22);
+        self.recoil_pitch_velocity += 1.15;
+        self.recoil_yaw = (self.recoil_yaw + pattern).clamp(-0.075, 0.075);
+        self.recoil_yaw_velocity += pattern.signum() * 0.20;
+        self.recoil_roll = (self.recoil_roll + pattern.signum() * ROLL_STEP).clamp(-0.035, 0.035);
+    }
+
+    fn advance_camera_spring(&mut self, delta_seconds: f32) {
+        // Semi-implicit damped spring, stable at the runtime's 120 Hz step.
+        const OMEGA: f32 = 15.0;
+        const DAMPING_RATIO: f32 = 0.88;
+        let damping = 2.0 * DAMPING_RATIO * OMEGA;
+        let spring = OMEGA * OMEGA;
+
+        self.recoil_pitch_velocity +=
+            (-spring * self.recoil_pitch - damping * self.recoil_pitch_velocity) * delta_seconds;
+        self.recoil_pitch += self.recoil_pitch_velocity * delta_seconds;
+        self.recoil_pitch = self.recoil_pitch.clamp(0.0, 0.22);
+
+        self.recoil_yaw_velocity +=
+            (-spring * self.recoil_yaw - damping * self.recoil_yaw_velocity) * delta_seconds;
+        self.recoil_yaw += self.recoil_yaw_velocity * delta_seconds;
+        self.recoil_yaw = self.recoil_yaw.clamp(-0.075, 0.075);
+
+        self.recoil_roll = (self.recoil_yaw * 0.46).clamp(-0.035, 0.035);
+        if self.recoil_pitch.abs() < 0.000_01 && self.recoil_pitch_velocity.abs() < 0.000_1 {
+            self.recoil_pitch = 0.0;
+            self.recoil_pitch_velocity = 0.0;
+        }
+        if self.recoil_yaw.abs() < 0.000_01 && self.recoil_yaw_velocity.abs() < 0.000_1 {
+            self.recoil_yaw = 0.0;
+            self.recoil_yaw_velocity = 0.0;
+            self.recoil_roll = 0.0;
+        }
+    }
+
     /// Update timers and process a held trigger. Call from each fixed step.
     pub fn advance(
         &mut self,
@@ -152,6 +218,7 @@ impl WeaponState {
 
         self.fire_cooldown = (self.fire_cooldown - delta_seconds).max(0.0);
         self.recoil = (self.recoil - self.spec.recoil_recovery_per_second * delta_seconds).max(0.0);
+        self.advance_camera_spring(delta_seconds);
 
         let mut reload_finished = false;
         let mut reloaded_rounds = 0;
@@ -185,6 +252,7 @@ impl WeaponState {
             self.magazine -= 1;
             self.fire_cooldown = self.spec.fire_interval_seconds()?;
             self.recoil = (self.recoil + self.spec.recoil_per_shot).min(self.spec.max_recoil);
+            self.apply_camera_kick();
             Some(ShotEvent {
                 magazine_after: self.magazine,
                 recoil_after: self.recoil,
@@ -200,6 +268,9 @@ impl WeaponState {
             magazine: self.magazine,
             reserve: self.reserve,
             recoil: self.recoil,
+            recoil_pitch: self.recoil_pitch,
+            recoil_yaw: self.recoil_yaw,
+            recoil_roll: self.recoil_roll,
             reload_progress,
             reloading: self.reload_remaining.is_some(),
             empty: self.magazine == 0,
