@@ -10,47 +10,40 @@ use std::sync::OnceLock;
 
 use crate::camera::{CameraPose, Vec3};
 
-const AK47_OBJ: &str = include_str!("../../../../core/src/main/assets/models/ak47_lowpoly.obj");
-const AK47_MTL: &str = include_str!("../../../../core/src/main/assets/models/ak47_lowpoly.mtl");
+const AK47_GLB: &[u8] =
+    include_bytes!("../../../../core/src/main/assets/models/ak47_lowpoly.glb");
 const FLOATS_PER_TRIANGLE: usize = 9;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MeshPart { Receiver, Bolt, Magazine }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct ViewmodelPose {
-    /// Weapon kick from 0 (settled) to 1 (maximum shot impulse).
     pub recoil: f32,
-    /// Normalized movement phase in radians.
     pub bob_phase: f32,
-    /// Camera pitch in radians.
     pub camera_pitch: f32,
-    /// Small horizontal look sway in radians.
     pub camera_yaw_sway: f32,
-    /// Normalized reload timeline supplied by the Rust weapon simulation.
     pub reload_progress: f32,
+    /// Remaining 50 ms firing bolt cycle, normalized to [0, 1].
+    pub bolt_cycle: f32,
+    /// Muzzle flash envelope, normalized to [0, 1].
+    pub muzzle_flash: f32,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct ScreenVertex {
-    pub x: f32,
-    pub y: f32,
-}
+pub struct ScreenVertex { pub x: f32, pub y: f32 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ProjectedTriangle {
     pub vertices: [ScreenVertex; 3],
     pub color: [f32; 3],
-    /// Larger values are farther from the camera and are drawn first.
     pub depth: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ViewmodelError {
-    InvalidViewport,
-    NonFinitePose,
-    InvalidObjVertex,
-    InvalidFaceIndex,
-    MissingMaterial,
-    InvalidMaterial,
-    OutputBufferTooSmall,
+    InvalidViewport, NonFinitePose, InvalidGlb, MissingGlbBlob,
+    InvalidGlbMesh, InvalidMaterial, OutputBufferTooSmall,
 }
 
 impl core::fmt::Display for ViewmodelError {
@@ -58,172 +51,117 @@ impl core::fmt::Display for ViewmodelError {
         match self {
             Self::InvalidViewport => f.write_str("viewmodel viewport must be positive"),
             Self::NonFinitePose => f.write_str("viewmodel pose contains a non-finite value"),
-            Self::InvalidObjVertex => f.write_str("AK OBJ contains an invalid vertex"),
-            Self::InvalidFaceIndex => f.write_str("AK OBJ contains an invalid face index"),
-            Self::MissingMaterial => f.write_str("AK OBJ refers to an undefined material"),
-            Self::InvalidMaterial => f.write_str("AK MTL contains an invalid diffuse color"),
+            Self::InvalidGlb => f.write_str("AK glTF asset is invalid"),
+            Self::MissingGlbBlob => f.write_str("AK glTF asset has no embedded binary buffer"),
+            Self::InvalidGlbMesh => f.write_str("AK glTF mesh is missing or malformed"),
+            Self::InvalidMaterial => f.write_str("AK glTF contains invalid vertex colors"),
             Self::OutputBufferTooSmall => f.write_str("viewmodel output buffer is too small"),
         }
     }
 }
-
 impl std::error::Error for ViewmodelError {}
 
 #[derive(Debug, Clone, Copy)]
 struct MeshTriangle {
     points: [[f32; 3]; 3],
     base_color: [f32; 3],
-    is_magazine: bool,
-    is_charging_handle: bool,
+    part: MeshPart,
 }
-
 #[derive(Debug)]
-struct ViewmodelMesh {
-    triangles: Vec<MeshTriangle>,
-}
+struct ViewmodelMesh { triangles: Vec<MeshTriangle> }
 
 static AK47_MESH: OnceLock<Result<ViewmodelMesh, ViewmodelError>> = OnceLock::new();
 
 fn ak47_mesh() -> Result<&'static ViewmodelMesh, ViewmodelError> {
-    match AK47_MESH.get_or_init(|| parse_obj(AK47_OBJ, AK47_MTL)) {
+    match AK47_MESH.get_or_init(|| parse_glb(AK47_GLB)) {
         Ok(mesh) => Ok(mesh),
         Err(error) => Err(*error),
     }
 }
 
-fn parse_mtl(source: &str) -> Result<std::collections::HashMap<String, [f32; 3]>, ViewmodelError> {
-    let mut materials = std::collections::HashMap::new();
-    let mut current: Option<String> = None;
-
-    for line in source.lines() {
-        let mut fields = line.split_whitespace();
-        match fields.next() {
-            Some("newmtl") => {
-                let name = fields.next().ok_or(ViewmodelError::InvalidMaterial)?;
-                current = Some(name.to_owned());
-            }
-            Some("Kd") => {
-                let color = [
-                    fields
-                        .next()
-                        .and_then(|v| v.parse::<f32>().ok())
-                        .ok_or(ViewmodelError::InvalidMaterial)?,
-                    fields
-                        .next()
-                        .and_then(|v| v.parse::<f32>().ok())
-                        .ok_or(ViewmodelError::InvalidMaterial)?,
-                    fields
-                        .next()
-                        .and_then(|v| v.parse::<f32>().ok())
-                        .ok_or(ViewmodelError::InvalidMaterial)?,
-                ];
-                if color
-                    .iter()
-                    .any(|value| !value.is_finite() || !(0.0..=1.0).contains(value))
-                {
-                    return Err(ViewmodelError::InvalidMaterial);
-                }
-                let name = current.as_ref().ok_or(ViewmodelError::InvalidMaterial)?;
-                materials.insert(name.clone(), color);
-            }
-            _ => {}
-        }
+fn node_part(name: &str) -> Option<MeshPart> {
+    match name {
+        "Receiver" => Some(MeshPart::Receiver),
+        "Bolt" => Some(MeshPart::Bolt),
+        "Magazine" => Some(MeshPart::Magazine),
+        _ => None,
     }
-
-    Ok(materials)
 }
 
-fn parse_obj(obj: &str, mtl: &str) -> Result<ViewmodelMesh, ViewmodelError> {
-    let materials = parse_mtl(mtl)?;
-    let mut vertices: Vec<[f32; 3]> = Vec::new();
+/// Read the embedded GLB without enabling image import, OS APIs or a GPU backend.
+fn parse_glb(bytes: &[u8]) -> Result<ViewmodelMesh, ViewmodelError> {
+    let gltf = gltf::Gltf::from_slice(bytes).map_err(|_| ViewmodelError::InvalidGlb)?;
+    let blob = gltf.blob.as_deref().ok_or(ViewmodelError::MissingGlbBlob)?;
     let mut triangles = Vec::new();
-    let mut active_material: Option<[f32; 3]> = None;
-    let mut magazine_group = false;
-    let mut charging_handle_group = false;
+    let mut seen_parts = [false; 3];
 
-    for line in obj.lines() {
-        let mut fields = line.split_whitespace();
-        match fields.next() {
-            Some("v") => {
-                let point = [
-                    fields
-                        .next()
-                        .and_then(|v| v.parse::<f32>().ok())
-                        .ok_or(ViewmodelError::InvalidObjVertex)?,
-                    fields
-                        .next()
-                        .and_then(|v| v.parse::<f32>().ok())
-                        .ok_or(ViewmodelError::InvalidObjVertex)?,
-                    fields
-                        .next()
-                        .and_then(|v| v.parse::<f32>().ok())
-                        .ok_or(ViewmodelError::InvalidObjVertex)?,
+    for node in gltf.document.nodes() {
+        let Some(part) = node.name().and_then(node_part) else { continue };
+        let part_index = match part {
+            MeshPart::Receiver => 0,
+            MeshPart::Bolt => 1,
+            MeshPart::Magazine => 2,
+        };
+        let mesh = node.mesh().ok_or(ViewmodelError::InvalidGlbMesh)?;
+        seen_parts[part_index] = true;
+        let matrix = node.transform().matrix();
+
+        for primitive in mesh.primitives() {
+            if primitive.mode() != gltf::mesh::Mode::Triangles {
+                return Err(ViewmodelError::InvalidGlbMesh);
+            }
+            let reader = primitive.reader(|buffer| {
+                if buffer.index() == 0 { Some(blob) } else { None }
+            });
+            let positions = reader.read_positions()
+                .ok_or(ViewmodelError::InvalidGlbMesh)?.collect::<Vec<_>>();
+            if positions.is_empty() { return Err(ViewmodelError::InvalidGlbMesh); }
+            let colors = reader.read_colors(0).map(|values| {
+                values.into_rgba_f32()
+                    .map(|v| [v[0], v[1], v[2]])
+                    .collect::<Vec<_>>()
+            });
+            let indices = reader.read_indices()
+                .map(|values| values.into_u32().collect::<Vec<_>>())
+                .unwrap_or_else(|| (0..positions.len() as u32).collect());
+
+            if indices.len() % 3 != 0
+                || colors.as_ref().is_some_and(|v| v.len() != positions.len())
+                || indices.iter().any(|i| *i as usize >= positions.len())
+            {
+                return Err(ViewmodelError::InvalidGlbMesh);
+            }
+
+            for face in indices.chunks_exact(3) {
+                let mut points = [[0.0; 3]; 3];
+                let mut face_colors = [[0.78; 3]; 3];
+                for (corner, index) in face.iter().enumerate() {
+                    let p = positions[*index as usize];
+                    points[corner] = [
+                        matrix[0][0]*p[0] + matrix[1][0]*p[1] + matrix[2][0]*p[2] + matrix[3][0],
+                        matrix[0][1]*p[0] + matrix[1][1]*p[1] + matrix[2][1]*p[2] + matrix[3][1],
+                        matrix[0][2]*p[0] + matrix[1][2]*p[1] + matrix[2][2]*p[2] + matrix[3][2],
+                    ];
+                    if let Some(values) = &colors { face_colors[corner] = values[*index as usize]; }
+                }
+                if face_colors.iter().flatten().any(|v| !v.is_finite() || !(0.0..=1.0).contains(v)) {
+                    return Err(ViewmodelError::InvalidMaterial);
+                }
+                if points.iter().flatten().any(|v| !v.is_finite()) {
+                    return Err(ViewmodelError::InvalidGlbMesh);
+                }
+                let base_color = [
+                    (face_colors[0][0]+face_colors[1][0]+face_colors[2][0])/3.0,
+                    (face_colors[0][1]+face_colors[1][1]+face_colors[2][1])/3.0,
+                    (face_colors[0][2]+face_colors[1][2]+face_colors[2][2])/3.0,
                 ];
-                if point.iter().any(|value| !value.is_finite()) {
-                    return Err(ViewmodelError::InvalidObjVertex);
-                }
-                vertices.push(point);
+                triangles.push(MeshTriangle { points, base_color, part });
             }
-            Some("g") => {
-                let group = fields.next().unwrap_or_default();
-                magazine_group = group == "magazine";
-                charging_handle_group = group == "charging_handle";
-            }
-            Some("usemtl") => {
-                let name = fields.next().ok_or(ViewmodelError::MissingMaterial)?;
-                active_material =
-                    Some(*materials.get(name).ok_or(ViewmodelError::MissingMaterial)?);
-            }
-            Some("f") => {
-                let color = active_material.ok_or(ViewmodelError::MissingMaterial)?;
-                let mut indices = Vec::new();
-                for field in fields {
-                    let raw = field
-                        .split('/')
-                        .next()
-                        .ok_or(ViewmodelError::InvalidFaceIndex)?;
-                    let index = raw
-                        .parse::<isize>()
-                        .map_err(|_| ViewmodelError::InvalidFaceIndex)?;
-                    let resolved = if index > 0 {
-                        usize::try_from(index - 1).map_err(|_| ViewmodelError::InvalidFaceIndex)?
-                    } else {
-                        let offset = index.unsigned_abs();
-                        vertices
-                            .len()
-                            .checked_sub(offset)
-                            .ok_or(ViewmodelError::InvalidFaceIndex)?
-                    };
-                    if resolved >= vertices.len() {
-                        return Err(ViewmodelError::InvalidFaceIndex);
-                    }
-                    indices.push(resolved);
-                }
-
-                if indices.len() < 3 {
-                    return Err(ViewmodelError::InvalidFaceIndex);
-                }
-                for index in 1..indices.len() - 1 {
-                    triangles.push(MeshTriangle {
-                        points: [
-                            vertices[indices[0]],
-                            vertices[indices[index]],
-                            vertices[indices[index + 1]],
-                        ],
-                        base_color: color,
-                        is_magazine: magazine_group,
-                        is_charging_handle: charging_handle_group,
-                    });
-                }
-            }
-            _ => {}
         }
     }
-
-    if triangles.is_empty() {
-        return Err(ViewmodelError::InvalidFaceIndex);
+    if triangles.is_empty() || seen_parts.iter().any(|seen| !seen) {
+        return Err(ViewmodelError::InvalidGlbMesh);
     }
-
     Ok(ViewmodelMesh { triangles })
 }
 
@@ -390,6 +328,8 @@ pub fn render_ak47_viewmodel(
         || !pose.camera_pitch.is_finite()
         || !pose.camera_yaw_sway.is_finite()
         || !pose.reload_progress.is_finite()
+        || !pose.bolt_cycle.is_finite()
+        || !pose.muzzle_flash.is_finite()
     {
         return Err(ViewmodelError::NonFinitePose);
     }
@@ -406,19 +346,20 @@ pub fn render_ak47_viewmodel(
 
     let mut projected = Vec::with_capacity(mesh.triangles.len());
     for triangle in &mesh.triangles {
-        let mut points = if triangle.is_magazine {
-            [
-                animate_magazine(triangle.points[0], pose.reload_progress),
-                animate_magazine(triangle.points[1], pose.reload_progress),
-                animate_magazine(triangle.points[2], pose.reload_progress),
-            ]
-        } else {
-            triangle.points
-        };
-        if triangle.is_charging_handle {
-            for point in &mut points {
-                *point = animate_charging_handle(*point, pose.reload_progress);
+        let mut points = triangle.points;
+        match triangle.part {
+            MeshPart::Magazine => {
+                for point in &mut points {
+                    *point = animate_magazine(*point, pose.reload_progress);
+                }
             }
+            MeshPart::Bolt => {
+                for point in &mut points {
+                    *point = animate_charging_handle(*point, pose.reload_progress);
+                    *point = animate_firing_bolt(*point, pose.bolt_cycle);
+                }
+            }
+            MeshPart::Receiver => {}
         }
         let (a, depth_a) = transform_vertex(points[0], width, height, pose);
         let (b, depth_b) = transform_vertex(points[1], width, height, pose);
