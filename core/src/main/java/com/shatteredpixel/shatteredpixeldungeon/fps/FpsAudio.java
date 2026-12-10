@@ -110,7 +110,8 @@ public final class FpsAudio implements AutoCloseable {
                 byte[] wave = fallbackWave;
                 if (assetPath != null) {
                     try {
-                        String encoded = Gdx.files.internal(assetPath).readString("UTF-8").trim();
+                        String encoded = Gdx.files.internal(assetPath)
+                                .readString("UTF-8").replaceAll("\\s", "");
                         wave = Base64Coder.decode(encoded);
                     } catch (RuntimeException ignored) {
                         // Retain the generated fallback if the bundled recording cannot be read.
