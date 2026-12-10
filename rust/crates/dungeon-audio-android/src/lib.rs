@@ -3,3 +3,51 @@
 
 #[cfg(target_os = "android")]
 mod audio_engine;
+
+/// Select a pre-decoded shot take without allocating or touching the audio mixer.
+#[inline]
+pub fn next_shot_variant(state: &mut u32, take_count: usize) -> Option<usize> {
+    if take_count == 0 {
+        return None;
+    }
+    *state ^= *state << 13;
+    *state ^= *state >> 17;
+    *state ^= *state << 5;
+    Some((*state as usize) % take_count)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::next_shot_variant;
+
+    #[test]
+    fn shot_selector_handles_empty_and_single_take_sets() {
+        let mut state = 0xA341_316C;
+        assert_eq!(next_shot_variant(&mut state, 0), None);
+        assert_eq!(next_shot_variant(&mut state, 1), Some(0));
+    }
+
+    #[test]
+    fn shot_selector_stays_in_range_and_changes_recordings() {
+        let mut state = 0xA341_316C;
+        let mut selected = [false; 4];
+        for _ in 0..64 {
+            let index = next_shot_variant(&mut state, selected.len()).unwrap();
+            assert!(index < selected.len());
+            selected[index] = true;
+        }
+        assert!(selected.iter().all(|seen| *seen));
+    }
+
+    #[test]
+    fn shot_selector_is_deterministic_for_reproducible_tests() {
+        let mut left = 0xA341_316C;
+        let mut right = 0xA341_316C;
+        for _ in 0..32 {
+            assert_eq!(
+                next_shot_variant(&mut left, 4),
+                next_shot_variant(&mut right, 4)
+            );
+        }
+    }
+}
