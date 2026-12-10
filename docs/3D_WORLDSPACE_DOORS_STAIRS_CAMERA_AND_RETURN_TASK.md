@@ -101,3 +101,33 @@ Therefore a set of decorative stair triangles would not implement traversal. The
 - `1019501`: the world camera used a 100° horizontal FOV while the weapon camera used a separate 60° horizontal FOV, despite sharing the same position and orientation. This could make the rifle/paws appear detached from the bodycam perspective and distort their screen-space framing.
 - The weapon camera now reuses `worldCamera.fieldOfView`. This changes only viewmodel projection; the world camera, player transforms, Rust aim ray, hitscan and collision are not modified.
 - Device review is still required to judge the final AK size and lower-screen framing; no screenshot after this adjustment is available yet.
+
+
+## Owner device-test report — 2026-12-10 (screenshots 1002804385.jpg / 1002804384.jpg)
+
+### Confirmed successful behavior
+
+- The owner opened a campaign door while in the 3D/FPS view, then used **RETURN 2D**. On returning to the 2D campaign, the same door was still open.
+- This is direct device-test evidence that at least this door interaction is not merely a transient 3D visual: the open state survives the FPS-to-2D view transition and is reflected by the 2D campaign scene. Preserve this shared-state behavior in future renderer and scene changes.
+- The 2D screenshot shows the campaign room with its central stair/transition tile and the green serpent-like enemy/character in the room. The FPS screenshot shows a highly corrupted/obscured central 3D view; the screenshots do not establish the camera's actual world-space height or prove that the player is on the ceiling.
+
+### 2D interface restoration issue — reproducible owner workaround
+
+- After returning from 3D to 2D, the world is visible but the full 2D interface does not restore correctly immediately.
+- The owner reports that the interface becomes available after leaving the game and launching it again quickly, **without force-stopping/fully closing the application** (specifically, do not use the system's close-all-apps action).
+- Treat this as an unresolved Android lifecycle / scene / GL-resource restoration bug. The workaround is diagnostic evidence only, not a fix and not an acceptable final UX.
+- Reproduce and investigate the distinction between returning to the 2D scene in the same running session versus re-entering the game while the app process remains alive. Instrument scene creation/destruction, renderer ownership, GL surface/context recreation, and HUD initialization. Do not claim the interface bug fixed until the 2D HUD is restored immediately after pressing RETURN 2D on device.
+
+### Vertical alignment: observation versus conclusion
+
+- The owner suspects that the 3D camera/player may have been at ceiling height because the 3D view of the green serpent-like object and its 2D counterpart appear confusingly aligned.
+- This is a useful hypothesis to test, not proof. The 2D screenshot alone cannot reveal the FPS camera's Z coordinate; the current Rust movement/collision path remains planar and the Android adapter still supplies uniform floor/ceiling heights as documented above.
+- Next diagnostic: log or overlay the actual player/camera world Z, floor height, ceiling height, and target/entity Z in the same frame; compare these values at the stair/transition tile and near the green serpent. Verify coordinate-system conventions (world up axis, floor origin, camera eye height) before changing offsets. Do not blindly lower the camera or move the player based only on these screenshots.
+
+### Next acceptance tests
+
+1. Open a door in FPS, return to 2D, and verify the same door remains open (already passed once by owner; retain as regression test).
+2. Press RETURN 2D and verify the entire 2D HUD/interface is visible immediately, without leaving/re-entering the game.
+3. Repeat the transition after moving to different room tiles and after interacting with another door.
+4. Capture camera/player Z, floor/ceiling Z, and target Z while looking at the green serpent and while standing on/near the stair tile.
+5. Only after height telemetry confirms a mismatch, implement a shared camera/player elevation correction; do not treat the planar controller as true vertical traversal.
