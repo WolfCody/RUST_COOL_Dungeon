@@ -665,6 +665,128 @@ public final class FpsGpuRenderer implements AutoCloseable {
                         0.62f, 0.025f, 0.025f, 0.22f,
                         fx, fy, rx, ry, 0.32f, 0.30f, 0.25f);
                 break;
+            case 16: // Elemental families: floating core with angular flame shards.
+                appendEnemyOctahedron(out, x, y, 1.02f, 0.23f, 0.25f,
+                        fx, fy, rx, ry, 0.37f, 0.31f, 0.22f);
+                appendEnemyOctahedron(out, x + fx * 0.05f, y + fy * 0.05f,
+                        1.05f, 0.11f, 0.12f, fx, fy, rx, ry,
+                        0.80f, 0.32f, 0.10f);
+                for (int side : new int[] {-1, 1}) {
+                    appendEnemyBox(out, x + rx * side * 0.20f, y + ry * side * 0.20f,
+                            1.34f, 0.055f, 0.07f, 0.21f,
+                            fx, fy, rx, ry, 0.70f, 0.31f, 0.10f);
+                    appendEnemyOctahedron(out, x + fx * side * 0.14f,
+                            y + fy * side * 0.14f, 0.67f, 0.08f, 0.12f,
+                            fx, fy, rx, ry, 0.48f, 0.39f, 0.28f);
+                }
+                break;
+            case 17: // Necromancers, shamans and warlocks: robe, hood and staff.
+                appendEnemyBox(out, x, y, 0.76f, 0.23f, 0.25f, 0.50f,
+                        fx, fy, rx, ry, 0.12f, 0.12f, 0.15f);
+                appendEnemyOctahedron(out, x, y, 1.43f, 0.17f, 0.18f,
+                        fx, fy, rx, ry, 0.18f, 0.17f, 0.20f);
+                appendEnemyBox(out, x + rx * 0.30f, y + ry * 0.30f,
+                        0.82f, 0.035f, 0.035f, 0.72f,
+                        fx, fy, rx, ry, 0.34f, 0.25f, 0.15f);
+                appendEnemyOctahedron(out, x + rx * 0.30f, y + ry * 0.30f,
+                        1.54f, 0.10f, 0.11f, fx, fy, rx, ry,
+                        0.42f, 0.30f, 0.18f);
+                break;
+            case 18: // Guards, monks and elite humanoids: plated chest and bracers.
+                appendEnemyBox(out, x, y, 0.95f, 0.22f, 0.21f, 0.40f,
+                        fx, fy, rx, ry, 0.23f, 0.22f, 0.18f);
+                appendEnemyBox(out, x, y, 1.27f, 0.24f, 0.23f, 0.12f,
+                        fx, fy, rx, ry, 0.39f, 0.35f, 0.27f);
+                appendEnemyOctahedron(out, x + fx * 0.05f, y + fy * 0.05f,
+                        1.52f, 0.15f, 0.16f, fx, fy, rx, ry,
+                        0.54f, 0.43f, 0.30f);
+                for (int side : new int[] {-1, 1}) {
+                    appendEnemyBox(out, x + rx * side * 0.27f, y + ry * side * 0.27f,
+                            0.80f, 0.09f, 0.11f, 0.31f,
+                            fx, fy, rx, ry, 0.17f, 0.16f, 0.13f);
+                    appendEnemyBox(out, x + rx * side * 0.12f, y + ry * side * 0.12f,
+                            0.24f, 0.11f, 0.11f, 0.23f,
+                            fx, fy, rx, ry, 0.18f, 0.16f, 0.13f);
+                }
+                break;
+            case 19: // Fungal and rot-family mobs: stalk, cap and lateral tendrils.
+                appendEnemyBox(out, x, y, 0.72f, 0.15f, 0.15f, 0.40f,
+                        fx, fy, rx, ry, 0.28f, 0.22f, 0.15f);
+                appendEnemyOctahedron(out, x + fx * 0.04f, y + fy * 0.04f,
+                        1.25f, 0.27f, 0.30f, fx, fy, rx, ry,
+                        0.32f, 0.39f, 0.20f);
+                for (int side : new int[] {-1, 1}) {
+                    appendEnemyBox(out, x + rx * side * 0.28f, y + ry * side * 0.28f,
+                            0.72f, 0.12f, 0.045f, 0.23f,
+                            fx, fy, rx, ry, 0.18f, 0.25f, 0.13f);
+                    appendEnemyOctahedron(out, x + rx * side * 0.31f,
+                            y + ry * side * 0.31f, 1.02f, 0.10f, 0.12f,
+                            fx, fy, rx, ry, 0.40f, 0.48f, 0.22f);
+                }
+                break;
+            case 20: // Crystal guardians, spires and statues: faceted stone/crystal.
+                appendEnemyOctahedron(out, x, y, 0.95f, 0.28f, 0.31f,
+                        fx, fy, rx, ry, 0.27f, 0.34f, 0.36f);
+                appendEnemyOctahedron(out, x, y, 1.48f, 0.23f, 0.25f,
+                        fx, fy, rx, ry, 0.40f, 0.56f, 0.60f);
+                for (int side : new int[] {-1, 1}) {
+                    appendEnemyOctahedron(out, x + rx * side * 0.30f,
+                            y + ry * side * 0.30f, 1.02f, 0.13f, 0.16f,
+                            fx, fy, rx, ry, 0.25f, 0.43f, 0.48f);
+                    appendEnemyBox(out, x + rx * side * 0.16f,
+                            y + ry * side * 0.16f, 0.28f,
+                            0.14f, 0.14f, 0.26f,
+                            fx, fy, rx, ry, 0.24f, 0.28f, 0.29f);
+                }
+                appendEnemyOctahedron(out, x, y, 1.90f, 0.09f, 0.10f,
+                        fx, fy, rx, ry, 0.48f, 0.67f, 0.70f);
+                break;
+            case 21: // Demons: heavy torso, horned skull, wings and a rear tail.
+                appendEnemyBox(out, x, y, 0.93f, 0.23f, 0.24f, 0.43f,
+                        fx, fy, rx, ry, 0.24f, 0.10f, 0.075f);
+                appendEnemyOctahedron(out, x + fx * 0.05f, y + fy * 0.05f,
+                        1.52f, 0.18f, 0.19f, fx, fy, rx, ry,
+                        0.35f, 0.14f, 0.10f);
+                for (int side : new int[] {-1, 1}) {
+                    appendEnemyBox(out, x + rx * side * 0.42f, y + ry * side * 0.42f,
+                            1.12f, 0.12f, 0.27f, 0.065f,
+                            fx, fy, rx, ry, 0.17f, 0.075f, 0.07f);
+                    appendEnemyOctahedron(out, x + rx * side * 0.20f,
+                            y + ry * side * 0.20f, 1.80f, 0.08f, 0.10f,
+                            fx, fy, rx, ry, 0.48f, 0.19f, 0.12f);
+                }
+                appendEnemyBox(out, x - fx * 0.35f, y - fy * 0.35f,
+                        0.45f, 0.22f, 0.05f, 0.05f,
+                        fx, fy, rx, ry, 0.28f, 0.10f, 0.07f);
+                break;
+            case 22: // Named bosses: oversized armored humanoid with crown and pauldrons.
+                appendEnemyBox(out, x, y, 1.10f, 0.34f, 0.32f, 0.58f,
+                        fx, fy, rx, ry, 0.24f + hpFraction * 0.10f, 0.18f, 0.13f);
+                appendEnemyBox(out, x, y, 1.67f, 0.25f, 0.24f, 0.13f,
+                        fx, fy, rx, ry, 0.37f, 0.27f, 0.17f);
+                appendEnemyOctahedron(out, x + fx * 0.06f, y + fy * 0.06f,
+                        2.02f, 0.19f, 0.21f, fx, fy, rx, ry,
+                        0.47f, 0.34f, 0.21f);
+                for (int side : new int[] {-1, 1}) {
+                    appendEnemyBox(out, x + rx * side * 0.40f, y + ry * side * 0.40f,
+                            1.44f, 0.15f, 0.19f, 0.44f,
+                            fx, fy, rx, ry, 0.28f, 0.20f, 0.13f);
+                    appendEnemyOctahedron(out, x + rx * side * 0.30f,
+                            y + ry * side * 0.30f, 2.13f, 0.09f, 0.11f,
+                            fx, fy, rx, ry, 0.63f, 0.47f, 0.24f);
+                }
+                break;
+            case 23: // Swarm/spinner: several small fast moving creatures in one cluster.
+                for (int segment = 0; segment < 4; segment++) {
+                    float offsetX = (segment % 2 == 0 ? -1.0f : 1.0f) * 0.13f;
+                    float offsetY = (segment < 2 ? -1.0f : 1.0f) * 0.13f;
+                    appendEnemyOctahedron(out, x + rx * offsetX + fx * offsetY,
+                            y + ry * offsetX + fy * offsetY,
+                            0.65f + (segment % 2) * 0.18f,
+                            0.10f, 0.12f, fx, fy, rx, ry,
+                            0.25f, 0.20f, 0.16f);
+                }
+                break;
             default: // Generic living mob: the existing biped placeholder.
                 appendEnemyBox(out, x, y, 0.78f, 0.22f, 0.18f, 0.38f,
                         fx, fy, rx, ry,
