@@ -172,70 +172,11 @@ pub fn synthesize_footstep(variation: u8) -> Vec<u8> {
     to_wave(&samples)
 }
 
-/// Generate magazine release (0), magazine insertion (1), or bolt release (2).
-pub fn synthesize_weapon_mechanic(kind: u8) -> Option<Vec<u8>> {
-    if kind > 2 {
-        return None;
-    }
-
-    let duration = if kind == 1 { 0.29 } else { 0.24 };
-    let count = (SAMPLE_RATE as f32 * duration) as usize;
-    let mut samples = Vec::with_capacity(count);
-    let mut random = 0x6D2B_79F5_u32 ^ u32::from(kind).wrapping_mul(0x9E37_79B9);
-
-    for index in 0..count {
-        let time = index as f32 / SAMPLE_RATE as f32;
-        let noise = noise(&mut random);
-        let value = match kind {
-            0 => {
-                // Springy latch click followed by a short metallic scrape.
-                let mut value = click(time, 0.012, 0.070, 0.22, 1_650.0)
-                    + click(time, 0.105, 0.045, 0.16, 920.0);
-                if (0.025..0.115).contains(&time) {
-                    let phase = (time - 0.025) / 0.09;
-                    let envelope = (core::f32::consts::PI * phase).sin();
-                    value += noise * 0.12 * envelope;
-                    value += (core::f32::consts::TAU * (1_050.0 - 480.0 * phase) * time).sin()
-                        * 0.075
-                        * envelope;
-                }
-                value
-            }
-            1 => {
-                // Fresh magazine seating with a polymer thud and retaining clicks.
-                let mut value = click(time, 0.018, 0.075, 0.22, 138.0)
-                    + click(time, 0.105, 0.050, 0.20, 1_320.0)
-                    + click(time, 0.168, 0.035, 0.10, 2_050.0);
-                value += noise * 0.075 * (-(time - 0.12).abs() * 45.0).exp();
-                value
-            }
-            2 => {
-                // Charging-handle travel followed by a hard mechanical release.
-                let mut value = 0.0;
-                if (0.015..0.135).contains(&time) {
-                    let phase = (time - 0.015) / 0.12;
-                    let envelope = (core::f32::consts::PI * phase).sin();
-                    let sweep = 470.0 + phase * 1_050.0;
-                    value += noise * 0.15 * envelope;
-                    value += (core::f32::consts::TAU * sweep * time).sin() * 0.09 * envelope;
-                }
-                value += click(time, 0.148, 0.060, 0.24, 1_480.0);
-                value += click(time, 0.194, 0.035, 0.08, 2_100.0);
-                value
-            }
-            _ => unreachable!("mechanic kind was validated above"),
-        };
-        samples.push(to_pcm(value));
-    }
-
-    Some(to_wave(&samples))
-}
-
 #[cfg(test)]
 mod tests {
     use super::{
         synthesize_footstep, synthesize_saiga12_shot, synthesize_shell_casing,
-        synthesize_weapon_mechanic, SAMPLE_RATE,
+        SAMPLE_RATE,
     };
 
     fn assert_pcm_wave(wave: &[u8], expected_frames: usize) {
@@ -255,20 +196,6 @@ mod tests {
             u32::from_le_bytes(wave[40..44].try_into().unwrap()) as usize,
             expected_frames * 2
         );
-    }
-
-    #[test]
-    fn all_mechanical_fallbacks_have_valid_headers_and_distinct_content() {
-        let release = synthesize_weapon_mechanic(0).unwrap();
-        let insert = synthesize_weapon_mechanic(1).unwrap();
-        let bolt = synthesize_weapon_mechanic(2).unwrap();
-        assert_pcm_wave(&release, (SAMPLE_RATE as f32 * 0.24) as usize);
-        assert_pcm_wave(&insert, (SAMPLE_RATE as f32 * 0.29) as usize);
-        assert_pcm_wave(&bolt, (SAMPLE_RATE as f32 * 0.24) as usize);
-        assert_ne!(release, insert);
-        assert_ne!(release, bolt);
-        assert_ne!(insert, bolt);
-        assert!(synthesize_weapon_mechanic(3).is_none());
     }
 
     #[test]
@@ -295,9 +222,9 @@ mod tests {
     #[test]
     fn generated_pcm_never_contains_an_invalid_header_or_empty_data() {
         let samples = [
-            synthesize_weapon_mechanic(0).unwrap(),
-            synthesize_weapon_mechanic(1).unwrap(),
-            synthesize_weapon_mechanic(2).unwrap(),
+            synthesize_saiga12_shot(),
+            synthesize_shell_casing(0).unwrap(),
+            synthesize_footstep(0),
         ];
         for sample in samples {
             assert!(sample.len() > 44);
