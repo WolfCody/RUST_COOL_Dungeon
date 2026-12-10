@@ -334,9 +334,20 @@ public final class RustFpsScene extends PixelScene {
 
             Gdx.gl.glEnable(GL20.GL_BLEND);
             Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+
+            // World geometry follows the bodycam camera, but the AK viewmodel
+            // and all HUD elements are already projected by Rust into pixel
+            // coordinates. Draw them with a stable screen-space camera so
+            // camera roll/translation can never push the rifle off-screen.
+            shapes.setProjectionMatrix(renderCamera.combined);
             shapes.begin(ShapeRenderer.ShapeType.Filled);
             drawRoom(width, height);
             drawEnemy(width, height);
+            shapes.end();
+
+            hudCamera.setToOrtho(false, width, height);
+            shapes.setProjectionMatrix(hudCamera.combined);
+            shapes.begin(ShapeRenderer.ShapeType.Filled);
             drawWeapon();
             drawMuzzleFlash(width, height);
             drawCrosshair(width, height);
@@ -344,8 +355,8 @@ public final class RustFpsScene extends PixelScene {
             drawVignette(width, height);
             drawBodycamArtifacts(width, height);
             shapes.end();
-            Gdx.gl.glDisable(GL20.GL_BLEND);
 
+            Gdx.gl.glDisable(GL20.GL_BLEND);
             drawHud(width, height);
         }
 
