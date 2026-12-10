@@ -414,3 +414,56 @@ This section is the latest operational state after documentation PRs #400, #404,
 - Mainline Android build #587 failed on the duplicate Java class and did not reach APK/JNI verification.
 - The last measured Rust share remains 8.01% on the exact #762 metric commit. Recalculate after any code merge; the deletion of a Java duplicate changes the denominator.
 
+---
+
+## 15. Current mainline continuation — 2026-12-10 (supersedes older PR/CI notes)
+
+### Mainline and verified merges
+
+- The source duplicate that caused Android #587 is now fixed in `main0`. PR #403 was reopened with repository-owner approval and **merged** on 2026-12-10 as `85bce3180c56b532f5274cb33098a6a99184b46a`. It removes only the stale `core/src/main/java/com/shatteredpixeldungeon/scenes/RustFpsScene.java`; the canonical `com.shatteredpixel.shatteredpixeldungeon.scenes.RustFpsScene` remains.
+- Android workflow #591 on the deletion fix commit passed APK compilation, Rust JNI library verification and artifact upload. Mainline Android validation was then triggered again on later commits.
+- PR #411, `feat(fps): restore DM100 ranged magic-bolt attack`, was merged by repository owner `WolfCody` on 2026-12-10 as merge commit `d87c8964ba450c9424656bc17ccc654936ed9dcd`.
+- The merged PR adds `docs/MOB_BEHAVIOR_INVENTORY.md`, a source-inspected behavior inventory for DM100, Warlock, Shaman variants, Eye, Scorpio, DM200, DM201 and Necromancer. Read it before implementing the next Mob vertical slice.
+- Latest observed `main0` head at this context update: `433a6a049b81bfdcd926b91205236ff430a1d56b`. Fetch branch head again before subsequent code edits.
+
+### DM100: first class-specific ranged attack slice
+
+- Java `FpsLevelSnapshot.enemyProfile(Mob)` now assigns gameplay profile **3** only to the exact `DM100` class. Its procedural visual archetype remains **9** (DM machines).
+- The existing five-integer Mob snapshot is unchanged. The 551-float frame-state ABI, stable Mob identity order, 32-enemy transport cap, 64-heap cap and seed/campaign adapters are unchanged.
+- Rust adds `EnemyAttackStyle::{Melee, MagicBolt}`; the telegraphed attack event preserves the style and the shared damage event preserves `FpsDamageKind::{PlayerFirearm, EnemyMelee, EnemyMagicBolt}`.
+- DM100 profile 3 currently uses sight=10 cells, maximum ranged attack distance=7 cells, 1.0-second wind-up, 0.9-second recovery and deterministic 7 damage. At close range it falls back to a melee-style event. A lost LOS or changed target cancels the wind-up.
+- Rust checks workflow on merge commit `d87c8964ba450c9424656bc17ccc654936ed9dcd` passed formatting, the full Rust workspace tests, Clippy and the migration metric step (run #? use Actions lookup for exact run number; run ID `48496711769`).
+- The first implementation is intentionally **not full DM100 parity**. The original Java `hit()` accuracy/RNG and 3–10 damage distribution are not yet ported; 7 is a deterministic placeholder. Electrical resistance modifiers, exact `Ballistica.MAGIC_BOLT` path semantics, visible traveling bolt/projectile collision, zap particles/audio/animation and original Java death badge/failure callbacks remain outstanding. The completed event currently applies damage when the telegraph expires; do not call it a fully animated projectile.
+- Keep the generic health/shield damage pipeline. Add electric resistance as a typed modifier through that pipeline rather than branching around target health.
+
+### Latest measured Rust migration baseline
+
+The successful Rust checks on the PR #411 merge commit `d87c8964ba450c9424656bc17ccc654936ed9dcd` ran the production source-line inventory and reported:
+
+| Measure | Verified value |
+|---|---:|
+| Rust production SLOC | 14,793 |
+| Non-Rust production SLOC | 168,680 |
+| Total eligible production SLOC | 183,473 |
+| Rust share | **8.06%** |
+| Interim milestone | **75.00%** |
+| Gap to interim milestone | **66.94 percentage points** |
+| Final target | **100.00%** |
+
+The earlier 8.01% measurement on `0b07a6e` remains historical only. Recalculate on the exact candidate commit before future percentage claims. Source-volume share does not establish behavioral parity.
+
+### Android validation status at this update
+
+- The Android build workflow triggered for PR #411's feature head `948142f8d1f66d21d9760e20e91ea187136f0c0c` and the new mainline run for merge commit `d87c8964...` were still in progress at the time of this documentation update. Re-query Actions; do not claim the latest DM100 APK/JNI package is verified until `Verify APK output and Rust JNI libraries` succeeds on mainline.
+- The previous Android fix-branch run #591 did pass, and the stale duplicate is now merged out of main.
+
+### Next gameplay priorities
+
+1. Complete DM100 original hit/RNG, electric damage modifier, exact magic-bolt path, visible projectile and audio/VFX integration.
+2. Extend the shared typed attack-event system to Warlock and the Red/Blue/Purple Shaman variants, then implement Degrade, Weakness, Vulnerable and Hex as explicit timed effects.
+3. Implement Scorpio's projectile path, close-melee fallback, keep-distance behavior and Cripple effect.
+4. Implement Eye's charged beam as a multi-target line event with charge/recovery/cooldown, terrain destruction and damage reduction while charging.
+5. Implement DM200/DM201 gas fields as typed area/terrain events with cooldowns and stationary/threatened rules.
+6. Implement Necromancer-owned summons only together with dynamic Rust actor registration, minion identity/ownership, heal/adrenaline events and death cleanup.
+7. Preserve the original generated campaign map/seed, stable Mob refs, death/loot hooks and the gameplay `GridRaycaster`. Do not touch the GLES3 renderer or widen the JNI ABI without a separately versioned, tested contract.
+
