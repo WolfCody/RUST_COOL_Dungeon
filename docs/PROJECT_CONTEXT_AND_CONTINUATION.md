@@ -584,6 +584,15 @@ The fast conversion route is already implemented and should remain the default:
 - Documentation-only PR #417 subsequently advanced `main0` to `214c1f2feb4d1e2f306c1a6f5f9185354659fec4`; it did not change production code or the measured 8.06% Rust source share.
 - The nested-Shaman visual-kind fix is being prepared as a separate source PR. Do not call it merged or CI-green until its own workflow steps pass.
 
+## FPS viewmodel, landscape and multitouch correction (2026-12-10)
+
+- AK-102 and Saiga-12 share local +X as stock-to-muzzle in Rust model space. Rust exports the selected mesh; FpsGpuRenderer.buildWeaponModelMatrix() applies the final world transform. Map local +X directly to camera-forward. Lower-right placement is a separate camera-right/camera-up translation and must not skew barrel aim.
+- Recoil rotates local forward/up axes around camera-right. The world-space model matrix is passed once through weaponCamera.combined; do not apply a second camera view transform to model-space vertices.
+- Android orientation is enforced by the merged manifest and AndroidLauncher onCreate/onResume. SPDSettings.landscape cannot request portrait. Intermediate portrait resize events are ignored until landscape dimensions arrive; FPS HUD and GLES3 renderer do not build portrait aspect ratios.
+- RustFpsScene is inserted at the front of Game.inputHandler's LibGDX InputMultiplexer. It captures complete touch sequences so inherited Noosa UI cannot steal FPS input. RELOAD, WEAPON, PACK and weapon-light hitboxes use the same normalized top-left bounds as HUD drawing; no extra Y inversion is applied.
+- Movement, look and fire use separate pointer indices. When a second pointer temporarily owns look while the fire pointer remains held, look returns to the fire pointer's latest position when the second finger lifts. onPause/onResume clear all active and held states.
+- Validation requires Rust formatting/tests/Clippy and Android APK build, followed by physical-device checks of aim alignment, orientation, move/look/fire multitouch, all HUD buttons, cancellation and pause/resume. CI cannot confirm visible camera alignment or physical touch feel.
+
 ## FPS landscape HUD/touch scale follow-up (2026-12-10)
 
 - Keep the existing dark low-poly retro-horror art direction, palette, texture treatment, lens warp, pixel upscale and restrained post-processing unchanged.

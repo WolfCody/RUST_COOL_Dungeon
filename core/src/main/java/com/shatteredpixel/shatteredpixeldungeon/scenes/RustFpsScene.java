@@ -72,10 +72,6 @@ public final class RustFpsScene extends PixelScene {
     private FpsFrameLayer frameLayer;
     private FpsTouchInput touchInput;
     private BackArea backArea;
-    private ReloadArea reloadArea;
-    private WeaponArea weaponArea;
-    private FlashlightArea flashlightArea;
-    private BackpackArea backpackArea;
 
     private float moveForward;
     private float moveRight;
@@ -189,30 +185,42 @@ public final class RustFpsScene extends PixelScene {
         frameLayer.camera = Camera.main;
         addToBack(frameLayer);
 
-        float viewWidth = Camera.main.width;
-        float viewHeight = Camera.main.height;
-
         touchInput = new FpsTouchInput();
+        // InputHandler owns LibGDX's InputMultiplexer; insert FPS first so it
+        // captures each complete touch sequence before inherited Noosa input.
         Game.inputHandler.addInputProcessor(touchInput);
 
         backArea = new BackArea(5.0f, 5.0f, 43.0f, 17.0f);
-        // Keep the reload touch box well clear of the fire/aim zone on tall screens.
-        reloadArea = new ReloadArea(viewWidth * RELOAD_X, viewHeight * RELOAD_TOP,
-                viewWidth * RELOAD_WIDTH, viewHeight * RELOAD_HEIGHT);
-        weaponArea = new WeaponArea(viewWidth * WEAPON_X, viewHeight * WEAPON_TOP,
-                viewWidth * WEAPON_WIDTH, viewHeight * WEAPON_HEIGHT);
-        flashlightArea = new FlashlightArea(viewWidth * FLASHLIGHT_X, viewHeight * FLASHLIGHT_TOP,
-                viewWidth * FLASHLIGHT_WIDTH, viewHeight * FLASHLIGHT_HEIGHT);
-        backpackArea = new BackpackArea(viewWidth * BACKPACK_X, viewHeight * BACKPACK_TOP,
-                viewWidth * BACKPACK_WIDTH, viewHeight * BACKPACK_HEIGHT);
         add(backArea);
-        add(reloadArea);
-        add(weaponArea);
-        add(flashlightArea);
-        add(backpackArea);
 
         // The GLES3 world pass now draws the AK and attached wolf paws together
         // in camera space with their own foreground depth clear.
+    }
+
+    private void clearInputState() {
+        moveForward = 0.0f;
+        moveRight = 0.0f;
+        lookDeltaX = 0.0f;
+        lookDeltaY = 0.0f;
+        triggerHeld = false;
+        reloadPressed = false;
+        weaponSwitchPressed = false;
+        flashlightTogglePressed = false;
+        if (touchInput != null) {
+            touchInput.clearPointers();
+        }
+    }
+
+    @Override
+    public void onPause() {
+        clearInputState();
+        super.onPause();
+    }
+
+    @Override
+    public void onResume() {
+        clearInputState();
+        super.onResume();
     }
 
     /**
@@ -478,6 +486,7 @@ public final class RustFpsScene extends PixelScene {
     }
 
     private void leaveMode() {
+        clearInputState();
         syncCampaignStateBack();
         RustGameModeBridge.leaveFpsMode();
         if (activeLevelSnapshot != null) {
@@ -513,9 +522,7 @@ public final class RustFpsScene extends PixelScene {
                 || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT);
         if (Gdx.input.isKeyJustPressed(Input.Keys.I)) {
             inventoryOpen = !inventoryOpen;
-            if (touchInput != null) {
-                touchInput.reset();
-            }
+            clearInputState();
         }
         boolean flashlightToggle = flashlightTogglePressed
                 || Gdx.input.isKeyJustPressed(Input.Keys.F);
@@ -658,88 +665,85 @@ public final class RustFpsScene extends PixelScene {
         }
     }
 
-    private final class ReloadArea extends PointerArea {
-        ReloadArea(float x, float y, float width, float height) {
-            super(x, y, width, height);
-        }
-
-        @Override
-        protected void onPointerDown(PointerEvent event) {
-            reloadPressed = true;
-        }
-    }
-
-    private final class WeaponArea extends PointerArea {
-        WeaponArea(float x, float y, float width, float height) {
-            super(x, y, width, height);
-        }
-
-        @Override
-        protected void onPointerDown(PointerEvent event) {
-            weaponSwitchPressed = true;
-        }
-    }
-
-    private final class FlashlightArea extends PointerArea {
-        FlashlightArea(float x, float y, float width, float height) {
-            super(x, y, width, height);
-        }
-
-        @Override
-        protected void onPointerDown(PointerEvent event) {
-            flashlightTogglePressed = true;
-        }
-    }
-
-    private final class BackpackArea extends PointerArea {
-        BackpackArea(float x, float y, float width, float height) {
-            super(x, y, width, height);
-        }
-
-        @Override
-        protected void onPointerDown(PointerEvent event) {
-            inventoryOpen = !inventoryOpen;
-            if (touchInput != null) {
-                touchInput.reset();
-            }
-        }
-    }
-
     private final class FpsTouchInput extends InputAdapter {
+        private static final int MAX_POINTERS = 20;
+        private final boolean[] consumedPointers = new boolean[MAX_POINTERS];
         private int movementPointer = -1;
         private int lookPointer = -1;
         private int firePointer = -1;
-        private float movementOriginX;
-        private float movementOriginY;
-        private float lookLastX;
-        private float lookLastY;
+        private float movementOriginX, movementOriginY;
+        private float lookLastX, lookLastY;
+        private float fireLastX, fireLastY;
+
+        private void consumePointer(int pointer) {
+            if (pointer >= 0 && pointer < consumedPointers.length) consumedPointers[pointer] = true;
+        }
+
+        private boolean isConsumedPointer(int pointer) {
+            return pointer >= 0 && pointer < consumedPointers.length && consumedPointers[pointer];
+        }
+
+        private boolean hitHudButton(int sx, int sy, float sw, float sh,
+                                     float left, float top, float w, float h) {
+            if (sw <= 0.0f || sh <= 0.0f) return false;
+            // Gdx touch coords originate top-left; HUD draw positions are bottom-left.
+            float nx = sx / sw;
+            float ny = sy / sh;
+            return nx >= left && nx < left + w && ny >= top && ny < top + h;
+        }
 
         @Override
         public boolean touchDown(int screenX, int screenY, int pointer, int button) {
-            if (bridge == null || inventoryOpen) {
-                return false;
-            }
+            if (pointer < 0 || pointer >= MAX_POINTERS) return true;
+            consumedPointers[pointer] = false;
 
-            // Let the Noosa pointer areas handle all fixed action buttons.
-            if ((backArea != null && backArea.overlapsScreenPoint(screenX, screenY))
-                    || (reloadArea != null && reloadArea.overlapsScreenPoint(screenX, screenY))
-                    || (weaponArea != null && weaponArea.overlapsScreenPoint(screenX, screenY))
-                    || (flashlightArea != null && flashlightArea.overlapsScreenPoint(screenX, screenY))
-                    || (backpackArea != null && backpackArea.overlapsScreenPoint(screenX, screenY))) {
-                return false;
+            if (backArea != null && backArea.overlapsScreenPoint(screenX, screenY)) {
+                consumePointer(pointer);
+                leaveMode();
+                return true;
+            }
+            if (bridge == null) {
+                consumePointer(pointer);
+                return true;
             }
 
             float width = Math.max(1.0f, Gdx.graphics.getWidth());
             float height = Math.max(1.0f, Gdx.graphics.getHeight());
-            float density = Math.max(1.0f, Gdx.graphics.getDensity());
 
-            boolean leftMovementZone = screenX < width * 0.43f
-                    && screenY > height * 0.20f;
+            if (hitHudButton(screenX, screenY, width, height,
+                    BACKPACK_X, BACKPACK_TOP, BACKPACK_WIDTH, BACKPACK_HEIGHT)) {
+                inventoryOpen = !inventoryOpen;
+                clearInputState();
+                consumePointer(pointer);
+                return true;
+            }
+            if (inventoryOpen) {
+                consumePointer(pointer);
+                return true;
+            }
+            if (hitHudButton(screenX, screenY, width, height,
+                    FLASHLIGHT_X, FLASHLIGHT_TOP, FLASHLIGHT_WIDTH, FLASHLIGHT_HEIGHT)) {
+                flashlightTogglePressed = true;
+                consumePointer(pointer);
+                return true;
+            }
+            if (hitHudButton(screenX, screenY, width, height,
+                    WEAPON_X, WEAPON_TOP, WEAPON_WIDTH, WEAPON_HEIGHT)) {
+                weaponSwitchPressed = true;
+                consumePointer(pointer);
+                return true;
+            }
+            if (hitHudButton(screenX, screenY, width, height,
+                    RELOAD_X, RELOAD_TOP, RELOAD_WIDTH, RELOAD_HEIGHT)) {
+                reloadPressed = true;
+                consumePointer(pointer);
+                return true;
+            }
+
+            boolean leftMovementZone = screenX < width * 0.43f && screenY > height * 0.50f;
             boolean rightLookZone = screenX >= width * 0.43f
-                    && screenY > height * 0.08f
-                    && screenY < height * 0.96f;
-            boolean rightFireZone = screenX >= width * 0.77f
-                    && screenY > height * 0.67f;
+                    && screenY > height * 0.08f && screenY < height * 0.96f;
+            boolean rightFireZone = screenX >= width * 0.77f && screenY > height * 0.67f;
 
             if (leftMovementZone && movementPointer == -1) {
                 movementPointer = pointer;
@@ -749,12 +753,11 @@ public final class RustFpsScene extends PixelScene {
                 moveRight = 0.0f;
                 return true;
             }
-
             if (rightFireZone && firePointer == -1) {
                 firePointer = pointer;
+                fireLastX = screenX;
+                fireLastY = screenY;
                 triggerHeld = true;
-                // One right thumb can aim and fire. A second right-side touch
-                // can take over aiming while the first continues holding fire.
                 if (lookPointer == -1) {
                     lookPointer = pointer;
                     lookLastX = screenX;
@@ -762,9 +765,7 @@ public final class RustFpsScene extends PixelScene {
                 }
                 return true;
             }
-
-            if (rightLookZone
-                    && (lookPointer == -1
+            if (rightLookZone && (lookPointer == -1
                     || (lookPointer == firePointer && pointer != firePointer))) {
                 lookPointer = pointer;
                 lookLastX = screenX;
@@ -772,11 +773,13 @@ public final class RustFpsScene extends PixelScene {
                 return true;
             }
 
-            return false;
+            consumePointer(pointer);
+            return true;
         }
 
         @Override
         public boolean touchDragged(int screenX, int screenY, int pointer) {
+            if (pointer < 0 || pointer >= MAX_POINTERS || isConsumedPointer(pointer)) return true;
             boolean handled = false;
             float screenHeight = Math.max(1.0f, Gdx.graphics.getHeight());
             float uiScale = Math.max(1.0f, screenHeight / 360.0f);
@@ -787,7 +790,11 @@ public final class RustFpsScene extends PixelScene {
                 moveForward = clamp((movementOriginY - screenY) / radius, -1.0f, 1.0f);
                 handled = true;
             }
-
+            if (pointer == firePointer) {
+                fireLastX = screenX;
+                fireLastY = screenY;
+                handled = true;
+            }
             if (pointer == lookPointer) {
                 lookDeltaX += screenX - lookLastX;
                 lookDeltaY += screenY - lookLastY;
@@ -795,8 +802,7 @@ public final class RustFpsScene extends PixelScene {
                 lookLastY = screenY;
                 handled = true;
             }
-
-            return handled || pointer == firePointer;
+            return handled;
         }
 
         @Override
@@ -810,6 +816,11 @@ public final class RustFpsScene extends PixelScene {
         }
 
         private boolean releasePointer(int pointer) {
+            if (pointer < 0 || pointer >= MAX_POINTERS) return true;
+            if (isConsumedPointer(pointer)) {
+                consumedPointers[pointer] = false;
+                return true;
+            }
             boolean handled = false;
             if (pointer == movementPointer) {
                 movementPointer = -1;
@@ -818,27 +829,32 @@ public final class RustFpsScene extends PixelScene {
                 handled = true;
             }
             if (pointer == lookPointer) {
-                lookPointer = -1;
+                if (firePointer != -1 && firePointer != pointer) {
+                    lookPointer = firePointer;
+                    lookLastX = fireLastX;
+                    lookLastY = fireLastY;
+                } else {
+                    lookPointer = -1;
+                }
                 handled = true;
             }
             if (pointer == firePointer) {
                 firePointer = -1;
                 triggerHeld = false;
+                if (lookPointer == pointer) lookPointer = -1;
                 handled = true;
             }
             return handled;
         }
 
-        void reset() {
+        private void clearPointers() {
             movementPointer = -1;
             lookPointer = -1;
             firePointer = -1;
-            moveForward = 0.0f;
-            moveRight = 0.0f;
-            lookDeltaX = 0.0f;
-            lookDeltaY = 0.0f;
-            triggerHeld = false;
-            flashlightTogglePressed = false;
+            movementOriginX = movementOriginY = 0.0f;
+            lookLastX = lookLastY = 0.0f;
+            fireLastX = fireLastY = 0.0f;
+            for (int i = 0; i < consumedPointers.length; i++) consumedPointers[i] = true;
         }
     }
 
@@ -876,6 +892,9 @@ public final class RustFpsScene extends PixelScene {
 
             float width = Math.max(1.0f, Gdx.graphics.getWidth());
             float height = Math.max(1.0f, Gdx.graphics.getHeight());
+            if (width <= height) {
+                return;
+            }
             float uiScale = Math.max(1.0f, height / 360.0f);
             // The virtual 360 px baseline keeps the original restrained HUD design
             // readable on high-density landscape displays without changing its style.
@@ -964,7 +983,7 @@ public final class RustFpsScene extends PixelScene {
             drawActionButton(width, height, WEAPON_X, WEAPON_TOP,
                     WEAPON_WIDTH, WEAPON_HEIGHT);
 
-            // Visible reload target; its hitbox is the matching ReloadArea above.
+            // Visible reload target; touch uses the same normalized HUD rectangle.
             float buttonX = width * RELOAD_X;
             float buttonY = height * (1.0f - RELOAD_TOP - RELOAD_HEIGHT);
             float buttonWidth = width * RELOAD_WIDTH;
@@ -1203,8 +1222,8 @@ public final class RustFpsScene extends PixelScene {
         if (activeCampaignScene == this) {
             activeCampaignScene = null;
         }
+        clearInputState();
         if (touchInput != null) {
-            touchInput.reset();
             Game.inputHandler.removeInputProcessor(touchInput);
             touchInput = null;
         }

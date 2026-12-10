@@ -329,6 +329,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
         int screenWidth = Math.max(1, Gdx.graphics.getWidth());
         int screenHeight = Math.max(1, Gdx.graphics.getHeight());
+        // Ignore transient portrait surface callbacks until Android applies landscape.
+        if (screenWidth <= screenHeight) {
+            return;
+        }
         int[] targetSize = chooseLowResolutionSize(screenWidth, screenHeight);
         ensureSceneBuffer(targetSize[0], targetSize[1]);
 
@@ -546,15 +550,18 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 .mulAdd(right, 0.42f + bobX + sway * 0.12f)
                 .mulAdd(up, (saiga12 ? -0.355f : -0.34f) + bobY - recoil * 0.065f);
 
-        // Local +X is stock-to-muzzle. Rotate the complete held silhouette
-        // across the sight line, then add a spring-like barrel rise on firing.
-        barrelForward.set(weaponCamera.direction).scl(0.82f)
-                .mulAdd(right, -0.57f).nor();
+        // AK and Saiga meshes share local +X as stock-to-muzzle.
+        // Map +X directly to camera-forward: a permanent camera-right component
+        // would make both barrels point across the reticle instead of at the aim ray.
+        // The lower-right hold offset remains a separate camera-space translation.
+        // Recoil rotates the local forward/up axes around camera-right.
+        barrelForward.set(weaponCamera.direction).nor();
         float kickAngle = recoil * 0.47f;
         float kickCos = (float)Math.cos(kickAngle);
         float kickSin = (float)Math.sin(kickAngle);
         axisX.set(barrelForward).scl(kickCos).mulAdd(up, kickSin).scl(modelScale);
         axisY.set(up).scl(kickCos).mulAdd(barrelForward, -kickSin).scl(modelScale);
+        // Right-handed camera basis: forward x up = camera-right.
         axisZ.set(axisX).crs(axisY).nor().scl(modelScale);
 
         modelMatrix.idt();
@@ -1361,13 +1368,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
     }
 
     private static int[] chooseLowResolutionSize(int width, int height) {
-        float aspect = (float)width / Math.max(height, 1);
-        if (aspect >= 1.0f) {
-            return new int[] {WORLD_WIDTH, Math.max(1, Math.round(WORLD_WIDTH / aspect))};
-        }
-        // Preserve the actual screen aspect in portrait mode rather than
-        // stretching a landscape-sized pixel grid into a narrow viewport.
-        return new int[] {Math.max(1, Math.round(WORLD_WIDTH * aspect)), WORLD_WIDTH};
+        float aspect = Math.max(1.0f, (float)width / Math.max(height, 1));
+        return new int[] {WORLD_WIDTH, Math.max(1, Math.round(WORLD_WIDTH / aspect))};
     }
 
     private static Mesh createWorldMesh(int vertexCount) {
