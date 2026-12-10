@@ -157,7 +157,9 @@ public final class RustFpsScene extends PixelScene {
 
     @Override
     public void create() {
+        com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.create: begin");
         super.create();
+        com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.create: after super.create");
 
         // FPS uses only weapon and world audio. Disable the music service itself
         // so no scene callback can restart a dungeon track while this mode is active.
@@ -166,6 +168,7 @@ public final class RustFpsScene extends PixelScene {
         Music.INSTANCE.end();
         Music.INSTANCE.enable(false);
 
+        com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.create: Rust game mode transition");
         if (RustGameModeBridge.currentMode() != RustGameModeBridge.MODE_FPS
                 && !RustGameModeBridge.enterFpsMode()) {
             throw new IllegalStateException("Rust refused the FPS mode transition");
@@ -173,8 +176,11 @@ public final class RustFpsScene extends PixelScene {
 
         activeLevelSnapshot = pendingLevelSnapshot;
         pendingLevelSnapshot = null;
+        com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.create: constructing RustFpsBridge");
         bridge = new RustFpsBridge(activeLevelSnapshot);
+        com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.create: initializing FPS audio");
         audio = new FpsAudio(bridge);
+        com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.create: FPS audio initialized");
 
         // The FPS renderer draws heaps directly from Level data; the normal
         // GameScene ItemSprites are not part of this scene. Replace stale or
@@ -193,7 +199,9 @@ public final class RustFpsScene extends PixelScene {
             campaignPositionInitialized = true;
         }
 
+        com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.create: constructing GPU frame layer");
         frameLayer = new FpsFrameLayer();
+        com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.create: GPU frame layer ready");
         frameLayer.camera = Camera.main;
         addToBack(frameLayer);
 
@@ -883,6 +891,7 @@ public final class RustFpsScene extends PixelScene {
 
         FpsFrameLayer() {
             super(0.0f, 0.0f, Camera.main.width, Camera.main.height);
+            com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.FpsFrameLayer: begin");
 
             Texture healthIcon = null;
             try {
@@ -892,7 +901,9 @@ public final class RustFpsScene extends PixelScene {
                 // Text HUD remains usable if the optional operator portrait cannot be loaded.
             }
             wolfHealthIcon = healthIcon;
+            com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.FpsFrameLayer: constructing FpsGpuRenderer");
             gpuRenderer = new FpsGpuRenderer();
+            com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.FpsFrameLayer: FpsGpuRenderer ready");
             // FpsGpuRenderer owns the only world target and shared fisheye pass.
         }
 

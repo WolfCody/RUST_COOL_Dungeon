@@ -28,7 +28,9 @@ public class PathFinder {
     static {
         // Android is the only supported runtime; the Rust cdylib is packaged
         // for every configured Android ABI.
+        RuntimeDiagnostics.mark("PathFinder: loading dungeon_android");
         System.loadLibrary("dungeon_android");
+        RuntimeDiagnostics.mark("PathFinder: dungeon_android loaded");
     }
 
     private static native boolean nativeBuildDistanceMap(
@@ -93,6 +95,7 @@ public class PathFinder {
 	}
 
 	private static boolean buildDistanceMap( int from, int to, boolean[] passable ) {
+        RuntimeDiagnostics.mark("PathFinder: nativeBuildDistanceMap private search");
         return nativeBuildDistanceMap(
                 width,
                 size / width,
@@ -105,6 +108,7 @@ public class PathFinder {
     }
 
     public static Path find( int from, int to, boolean[] passable ) {
+        RuntimeDiagnostics.mark("PathFinder: nativeFindPath");
         int[] pathCells = nativeFindPath(
                 width, size / width, from, to, passable, distance, queue);
         if (pathCells == null) {
@@ -119,16 +123,19 @@ public class PathFinder {
     }
 
     public static int getStep( int from, int to, boolean[] passable ) {
+        RuntimeDiagnostics.mark("PathFinder: nativeGetStep");
         return nativeGetStep(
                 width, size / width, from, to, passable, distance, queue);
     }
     
 	public static int getStepBack( int cur, int from, int lookahead, boolean[] passable, boolean canApproachFromPos ) {
+        RuntimeDiagnostics.mark("PathFinder: nativeGetStepBack");
         return nativeGetStepBack(
                 width, size / width, cur, from, lookahead, passable, canApproachFromPos);
     }
 
     public static void buildDistanceMap( int to, boolean[] passable, int limit ) {
+        RuntimeDiagnostics.mark("PathFinder: nativeBuildDistanceMap limited");
         nativeBuildDistanceMap(
                 width,
                 size / width,
@@ -141,6 +148,7 @@ public class PathFinder {
     }
 
     public static void buildDistanceMap( int to, boolean[] passable ) {
+		RuntimeDiagnostics.mark("PathFinder: nativeBuildDistanceMap");
 		nativeBuildDistanceMap(
 				width,
 				size / width,
