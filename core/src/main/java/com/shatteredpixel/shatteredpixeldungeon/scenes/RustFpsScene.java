@@ -6,9 +6,11 @@ import com.badlogic.gdx.InputAdapter;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.OrthographicCamera;
+import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
+import com.shatteredpixel.shatteredpixeldungeon.Assets;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsAudio;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustGameModeBridge;
@@ -298,10 +300,20 @@ public final class RustFpsScene extends PixelScene {
         private final BitmapFont font = new BitmapFont();
         private final OrthographicCamera renderCamera = new OrthographicCamera();
         private final OrthographicCamera hudCamera = new OrthographicCamera();
+        private final Texture wallAtlas;
         private int grainFrame;
 
         FpsFrameLayer() {
             super(0.0f, 0.0f, Camera.main.width, Camera.main.height);
+
+            Texture atlas = null;
+            try {
+                atlas = new Texture(Gdx.files.internal(Assets.Environment.TILES_PRISON));
+                atlas.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+            } catch (RuntimeException ignored) {
+                // Keep the solid-color fallback if an optional texture cannot be loaded.
+            }
+            wallAtlas = atlas;
         }
 
         @Override
@@ -342,6 +354,15 @@ public final class RustFpsScene extends PixelScene {
             shapes.setProjectionMatrix(renderCamera.combined);
             shapes.begin(ShapeRenderer.ShapeType.Filled);
             drawRoom(width, height);
+            shapes.end();
+
+            // Reuse the original dungeon's 16x16 prison-wall atlas as real
+            // wall material. Rust supplies the hit coordinate for each ray;
+            // the renderer samples a narrow atlas strip and perspective-scales it.
+            drawWallTextures(width, height);
+
+            shapes.setProjectionMatrix(renderCamera.combined);
+            shapes.begin(ShapeRenderer.ShapeType.Filled);
             drawEnemy(width, height);
             shapes.end();
 
@@ -410,6 +431,50 @@ public final class RustFpsScene extends PixelScene {
                     shapes.rect(left, bottom, Math.max(1.0f, columnWidth * 0.20f), wallHeight);
                 }
             }
+        }
+
+        private void drawWallTextures(float width, float height) {
+            if (wallAtlas == null) {
+                return;
+            }
+
+            float[] rays = bridge.columns();
+            int columns = bridge.columnCount();
+            float pitch = bridge.state()[RustFpsBridge.PLAYER_PITCH];
+            float horizon = cameraHorizon(height, pitch);
+
+            batch.setProjectionMatrix(renderCamera.combined);
+            batch.begin();
+            for (int column = 0; column < columns; column++) {
+                int base = column * RustFpsBridge.RAY_STRIDE;
+                float distance = rays[base + RustFpsBridge.RAY_DISTANCE];
+                if (distance < 0.0f) {
+                    continue;
+                }
+
+                float corrected = Math.max(0.14f, distance);
+                float wallHeight = Math.min(height * 1.8f, height * 0.76f / corrected);
+                float left = rays[base + RustFpsBridge.RAY_SCREEN_LEFT] * width;
+                float right = rays[base + RustFpsBridge.RAY_SCREEN_RIGHT] * width;
+                float columnWidth = Math.max(1.0f, right - left);
+                float bottom = horizon - wallHeight * 0.5f;
+
+                float shade = clamp(1.0f - corrected / MAX_VIEW_DISTANCE, 0.13f, 0.92f);
+                if (rays[base + RustFpsBridge.RAY_SIDE] > 0.5f) {
+                    shade *= 0.76f;
+                }
+
+                float u = rays[base + RustFpsBridge.RAY_TEXTURE_U];
+                int sourceX = 1 + Math.min(13, Math.max(0, (int)(u * 14.0f)));
+                // DungeonTileSheet.FLAT_WALL is atlas cell (0, 3), each cell 16px.
+                batch.setColor(shade * 0.92f, shade * 0.90f, shade * 0.86f, 0.94f);
+                batch.draw(wallAtlas, left, bottom, columnWidth + 0.8f, wallHeight,
+                        sourceX, 48, 2, 16, false, false);
+            }
+            batch.end();
+            batch.setColor(Color.WHITE);
+            Gdx.gl.glEnable(GL20.GL_BLEND);
+            Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
         }
 
         private void drawEnemy(float width, float height) {
@@ -622,6 +687,9 @@ public final class RustFpsScene extends PixelScene {
             font.dispose();
             batch.dispose();
             shapes.dispose();
+            if (wallAtlas != null) {
+                wallAtlas.dispose();
+            }
             super.destroy();
         }
     }
