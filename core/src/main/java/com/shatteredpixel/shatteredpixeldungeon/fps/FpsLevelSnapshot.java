@@ -4,6 +4,7 @@ import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
+import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
 
 import java.util.ArrayList;
@@ -19,6 +20,8 @@ public final class FpsLevelSnapshot {
 
     public static final int ENEMY_STRIDE = 4;
     public static final int MAX_ENEMIES = 32;
+    public static final int ITEM_STRIDE = 4;
+    public static final int MAX_ITEMS = 64;
 
     public final int width;
     public final int height;
@@ -33,11 +36,15 @@ public final class FpsLevelSnapshot {
     public final boolean[] solid;
     public final int[] enemyData;
     public final int totalEnemies;
+    /** [cellX, cellY, Heap.Type ordinal, stack count] for each visible heap. */
+    public final int[] itemData;
+    public final int totalItemHeaps;
 
     private FpsLevelSnapshot(int width, int height, int entranceCell, int exitCell,
                              int[] tileTypes, String wallTexturePath,
                              float playerX, float playerY, int playerHp,
-                             boolean[] solid, int[] enemyData, int totalEnemies) {
+                             boolean[] solid, int[] enemyData, int totalEnemies,
+                             int[] itemData, int totalItemHeaps) {
         this.width = width;
         this.height = height;
         this.entranceCell = entranceCell;
@@ -51,6 +58,8 @@ public final class FpsLevelSnapshot {
         this.solid = solid;
         this.enemyData = enemyData;
         this.totalEnemies = totalEnemies;
+        this.itemData = itemData;
+        this.totalItemHeaps = totalItemHeaps;
     }
 
     public static FpsLevelSnapshot captureCurrentFloor() {
@@ -116,6 +125,28 @@ public final class FpsLevelSnapshot {
             enemyData[offset + 3] = enemyProfile(mob);
         }
 
+        ArrayList<Heap> itemCandidates = new ArrayList<>();
+        for (int cell = 0; cell < solid.length; cell++) {
+            Heap heap = level.heaps.get(cell);
+            if (heap != null && !heap.hidden && heap.size() > 0) {
+                itemCandidates.add(heap);
+            }
+        }
+        itemCandidates.sort(Comparator.comparingLong(heap -> distanceSquared(
+                heap.pos % width, heap.pos / width,
+                entranceCell % width, entranceCell / width)));
+
+        int selectedItems = Math.min(MAX_ITEMS, itemCandidates.size());
+        int[] itemData = new int[selectedItems * ITEM_STRIDE];
+        for (int i = 0; i < selectedItems; i++) {
+            Heap heap = itemCandidates.get(i);
+            int offset = i * ITEM_STRIDE;
+            itemData[offset] = heap.pos % width;
+            itemData[offset + 1] = heap.pos / width;
+            itemData[offset + 2] = heap.type.ordinal();
+            itemData[offset + 3] = heap.size();
+        }
+
         return new FpsLevelSnapshot(
                 width,
                 height,
@@ -128,7 +159,9 @@ public final class FpsLevelSnapshot {
                 Math.max(1, hero.HP),
                 solid,
                 enemyData,
-                candidates.size());
+                candidates.size(),
+                itemData,
+                itemCandidates.size());
     }
 
     private static int nearestWalkableCell(int origin, int width, int height, boolean[] solid) {

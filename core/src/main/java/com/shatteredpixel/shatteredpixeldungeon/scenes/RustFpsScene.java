@@ -509,6 +509,7 @@ public final class RustFpsScene extends PixelScene {
 
             shapes.setProjectionMatrix(renderCamera.combined);
             shapes.begin(ShapeRenderer.ShapeType.Filled);
+            drawFloorItems(width, height);
             drawEnemy(width, height);
             shapes.end();
 
@@ -706,6 +707,80 @@ public final class RustFpsScene extends PixelScene {
             batch.setColor(Color.WHITE);
             Gdx.gl.glEnable(GL20.GL_BLEND);
             Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+        }
+
+        private void drawFloorItems(float width, float height) {
+            if (activeLevelSnapshot == null || activeLevelSnapshot.itemData == null) {
+                return;
+            }
+            int[] items = activeLevelSnapshot.itemData;
+            float[] state = bridge.state();
+            float[] rays = bridge.columns();
+            int count = Math.min(activeLevelSnapshot.totalItemHeaps,
+                    items.length / FpsLevelSnapshot.ITEM_STRIDE);
+
+            for (int index = 0; index < count; index++) {
+                int base = index * FpsLevelSnapshot.ITEM_STRIDE;
+                float itemX = items[base] + 0.5f;
+                float itemY = items[base + 1] + 0.5f;
+                float dx = itemX - state[RustFpsBridge.PLAYER_X];
+                float dy = itemY - state[RustFpsBridge.PLAYER_Y];
+                float distance = (float)Math.sqrt(dx * dx + dy * dy);
+                if (distance < 0.12f || distance > MAX_VIEW_DISTANCE) {
+                    continue;
+                }
+
+                float angle = (float)Math.atan2(dx, dy) - state[RustFpsBridge.PLAYER_YAW];
+                angle = (float)Math.atan2(Math.sin(angle), Math.cos(angle));
+                if (Math.abs(angle) >= FIELD_OF_VIEW * 0.5f) {
+                    continue;
+                }
+                int column = clampToColumn((int)((angle / FIELD_OF_VIEW + 0.5f)
+                        * bridge.columnCount()));
+                float wallDistance = rays[column * RustFpsBridge.RAY_STRIDE
+                        + RustFpsBridge.RAY_DISTANCE];
+                if (wallDistance >= 0.0f && distance >= wallDistance) {
+                    continue;
+                }
+
+                float centerX = width * (0.5f
+                        + (float)Math.tan(angle) / (float)Math.tan(FIELD_OF_VIEW * 0.5f) * 0.5f);
+                float size = clamp(height * 0.11f / distance, 2.0f, height * 0.16f);
+                float horizon = cameraHorizon(height, state[RustFpsBridge.PLAYER_PITCH]);
+                float groundY = horizon - height * 0.20f / distance;
+                int heapType = items[base + 2];
+                int amount = Math.max(1, items[base + 3]);
+
+                if (heapType >= 2 && heapType <= 4) {
+                    shapes.setColor(0.28f, 0.20f, 0.10f, 1.0f);
+                    shapes.rect(centerX - size * 0.48f, groundY,
+                            size * 0.96f, size * 0.62f);
+                    if (heapType == 4) {
+                        shapes.setColor(0.28f, 0.58f, 0.68f, 1.0f);
+                    } else {
+                        shapes.setColor(0.12f, 0.09f, 0.07f, 1.0f);
+                    }
+                    shapes.rect(centerX - size * 0.38f, groundY + size * 0.10f,
+                            size * 0.76f, size * 0.40f);
+                } else if (heapType >= 5) {
+                    shapes.setColor(0.22f, 0.20f, 0.16f, 1.0f);
+                    shapes.circle(centerX, groundY + size * 0.20f, size * 0.38f, 7);
+                    shapes.setColor(0.44f, 0.36f, 0.25f, 1.0f);
+                    shapes.rect(centerX - size * 0.30f, groundY + size * 0.10f,
+                            size * 0.60f, size * 0.16f);
+                } else {
+                    shapes.setColor(0.30f, 0.23f, 0.13f, 1.0f);
+                    shapes.rect(centerX - size * 0.32f, groundY,
+                            size * 0.64f, size * 0.34f);
+                    shapes.setColor(0.62f, 0.47f, 0.24f, 1.0f);
+                    shapes.circle(centerX, groundY + size * 0.36f, size * 0.16f, 8);
+                }
+                if (amount > 1) {
+                    shapes.setColor(0.82f, 0.76f, 0.60f, 0.95f);
+                    shapes.circle(centerX + size * 0.38f, groundY + size * 0.46f,
+                            Math.max(1.0f, size * 0.08f), 6);
+                }
+            }
         }
 
         private void drawEnemy(float width, float height) {
