@@ -7,10 +7,11 @@
 use dungeon_core::character_damage::CharacterVitals;
 use dungeon_core::inventory::{Inventory, ItemStack};
 use dungeon_fps::clock::FixedStepClock;
+use dungeon_fps::weapon::AK102_GAMEPLAY_PROFILE;
 use dungeon_fps::{
     CombatProfile, ControlInput, ControllerConfig, EnemyBrain, EnemyConfig, FpsEnemySense,
     FpsEnemyUnit, FpsRuntime, FpsStepInput, FpsTargetState, GridCollision, PlayerController, Vec2,
-    WeaponInput, WeaponState, AK102_GAMEPLAY_PROFILE,
+    WeaponInput, WeaponState,
 };
 use dungeon_render::camera::CameraEffects;
 use dungeon_render::raycast::GridRaycaster;
