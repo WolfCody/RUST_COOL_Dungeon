@@ -74,6 +74,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "uniform vec3 u_flashColor;",
             "uniform float u_flashRadius;",
             "uniform float u_flashIntensity;",
+            "uniform vec3 u_flashlightPos;",
+            "uniform vec3 u_flashlightDirection;",
+            "uniform float u_flashlightEnabled;",
             "out vec4 fragColor;",
             "void main() {",
             "  vec3 normal = normalize(v_normal);",
@@ -87,6 +90,13 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  float attenuation = max(1.0 - flashDistance / max(u_flashRadius, 0.001), 0.0);",
             "  float flashDiffuse = max(dot(normal, normalize(toFlash + vec3(0.0001))), 0.0);",
             "  lit += u_flashColor * attenuation * attenuation * flashDiffuse * u_flashIntensity * 1.8;",
+            "  vec3 spotlightVector = v_worldPos - u_flashlightPos;",
+            "  float spotlightDistance = length(spotlightVector);",
+            "  vec3 spotlightRay = spotlightVector / max(spotlightDistance, 0.0001);",
+            "  float spotlightCone = smoothstep(0.82, 0.95, dot(normalize(u_flashlightDirection), spotlightRay));",
+            "  float spotlightRange = max(1.0 - spotlightDistance / 10.0, 0.0);",
+            "  float spotlightDiffuse = max(dot(normal, -spotlightRay), 0.0);",
+            "  lit += vec3(0.62, 0.66, 0.68) * spotlightCone * spotlightRange * spotlightRange * spotlightDiffuse * u_flashlightEnabled * 1.45;",
             "  float fog = exp(-u_fogDensity * v_viewDepth);",
             "  vec3 colour = mix(u_fogColor, lit, clamp(fog, 0.0, 1.0));",
             "  fragColor = vec4(colour, v_color.a);",
@@ -151,6 +161,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private final Vector3 right = new Vector3();
     private final Vector3 up = new Vector3();
     private final Vector3 weaponPosition = new Vector3();
+    private final Vector3 flashlightPosition = new Vector3();
     private final Vector3 axisX = new Vector3();
     private final Vector3 axisY = new Vector3();
     private final Vector3 axisZ = new Vector3();
@@ -167,6 +178,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private int sceneWidth = -1;
     private int sceneHeight = -1;
     private float postTime;
+    private float flashlightEnabled;
 
     public FpsGpuRenderer() {
         ShaderProgram.pedantic = false;
@@ -215,6 +227,11 @@ public final class FpsGpuRenderer implements AutoCloseable {
         ensureSceneBuffer(targetSize[0], targetSize[1]);
 
         updateCamera(state, targetSize[0], targetSize[1]);
+        flashlightEnabled = clamp(state[RustFpsBridge.FLASHLIGHT_ENABLED], 0.0f, 1.0f);
+        flashlightPosition.set(worldCamera.position)
+                .mulAdd(worldCamera.direction, 0.72f)
+                .mulAdd(right, 0.12f)
+                .mulAdd(up, -0.10f);
         sceneBuffer.begin();
         try {
             GL30 gl = Gdx.gl30;
@@ -286,12 +303,21 @@ public final class FpsGpuRenderer implements AutoCloseable {
     }
 
     private void drawWeaponMesh(int vertexCount, Vector3 flashPosition, float flash) {
+        GL30 gl = Gdx.gl30;
+        boolean cullingWasEnabled = gl.glIsEnabled(GL30.GL_CULL_FACE);
+        // GLB source winding varies between nodes; keep depth testing but make
+        // this close viewmodel double-sided so the rifle and attached paws remain visible.
+        gl.glDisable(GL30.GL_CULL_FACE);
         worldShader.begin();
         try {
             setWorldUniforms(weaponCamera, flashPosition, flash, 0.0f, modelMatrix);
+            worldShader.setUniformf("u_flashlightEnabled", 0.0f);
             weaponMesh.render(worldShader, GL20.GL_TRIANGLES, 0, vertexCount);
         } finally {
             worldShader.end();
+            if (cullingWasEnabled) {
+                gl.glEnable(GL30.GL_CULL_FACE);
+            }
         }
     }
 
@@ -310,6 +336,11 @@ public final class FpsGpuRenderer implements AutoCloseable {
         worldShader.setUniformf("u_flashColor", 1.0f, 0.34f, 0.12f);
         worldShader.setUniformf("u_flashRadius", 4.6f);
         worldShader.setUniformf("u_flashIntensity", flash);
+        worldShader.setUniformf("u_flashlightPos",
+                flashlightPosition.x, flashlightPosition.y, flashlightPosition.z);
+        worldShader.setUniformf("u_flashlightDirection",
+                camera.direction.x, camera.direction.y, camera.direction.z);
+        worldShader.setUniformf("u_flashlightEnabled", flashlightEnabled);
     }
 
     private void updateCamera(float[] state, int width, int height) {
@@ -356,7 +387,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
     }
 
     private void configureWeaponCamera(int width, int height, float[] state) {
-        weaponCamera.fieldOfView = 72.0f;
+        float aspect = (float)width / Math.max(height, 1);
+        // Keep a stable horizontal viewmodel FOV on portrait and landscape screens.
+        weaponCamera.fieldOfView = (float)Math.toDegrees(
+                2.0 * Math.atan(Math.tan(Math.toRadians(35.0)) / aspect));
         weaponCamera.viewportWidth = width;
         weaponCamera.viewportHeight = height;
         weaponCamera.near = 0.05f;
@@ -372,18 +406,22 @@ public final class FpsGpuRenderer implements AutoCloseable {
         float bobX = (float)Math.sin(state[RustFpsBridge.BOB_PHASE]) * 0.025f;
         float bobY = (float)Math.cos(state[RustFpsBridge.BOB_PHASE]) * 0.020f;
         float sway = state[RustFpsBridge.CAMERA_YAW_SWAY];
+        float modelScale = 0.50f;
 
+        // Bodycam composition: stock low/right, shortened muzzle toward the
+        // reticle, and both wolf forearms below the handguard. The former
+        // transform pushed the complete rifle far right and below the frustum.
         weaponPosition.set(weaponCamera.position)
-                .mulAdd(weaponCamera.direction, 4.65f)
-                .mulAdd(right, 2.25f + bobX + sway * 0.40f)
-                .mulAdd(up, -1.30f + bobY - recoil * 0.10f);
+                .mulAdd(weaponCamera.direction, 2.20f)
+                .mulAdd(right, 0.55f + bobX + sway * 0.16f)
+                .mulAdd(up, -0.27f + bobY - recoil * 0.08f);
 
-        // The embedded GLB is authored as a side-on AK: +X points to the muzzle,
-        // +Y is up, +Z is thickness. Mirroring X places the muzzle left and the
-        // stock right, while both original black-wolf paws remain attached.
-        axisX.set(right).scl(-0.68f);
-        axisY.set(up).scl(0.68f);
-        axisZ.set(weaponCamera.direction).scl(0.68f);
+        // The Rust mesh's +X runs from stock to muzzle. Cant it forward and
+        // screen-left; +Y follows camera-up and +Z exposes the weapon's side.
+        axisX.set(weaponCamera.direction).scl(0.82f)
+                .mulAdd(right, -0.57f).nor().scl(modelScale);
+        axisY.set(up).scl(modelScale);
+        axisZ.set(axisX).crs(axisY).nor().scl(modelScale);
 
         modelMatrix.idt();
         float[] values = modelMatrix.val;
