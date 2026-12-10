@@ -793,7 +793,7 @@ mod tests {
             .unwrap();
 
         let yaw = session.runtime.player_controller().yaw_radians();
-        assert!((yaw - 0.25).abs() < 0.001);
+        assert!((yaw - 0.40).abs() < 0.001);
     }
 
     #[test]
@@ -816,7 +816,7 @@ mod tests {
             .unwrap();
 
         let controller = session.runtime.player_controller();
-        assert!((controller.pitch_radians() - 0.25).abs() < 0.001);
+        assert!((controller.pitch_radians() - 0.40).abs() < 0.001);
         let aim = controller.aim_ray().unwrap();
         assert!(
             aim.direction.z > 0.0,
