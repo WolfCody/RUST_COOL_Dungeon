@@ -204,7 +204,7 @@ public final class RustFpsBridge implements AutoCloseable {
         hasPreviousYaw = true;
 
         float yawSway = clamp(yawDelta * 3.5f, -0.4f, 0.4f);
-        float recoil = clamp(state[RECOIL] / 0.30f, 0.0f, 1.0f);
+        float recoil = clamp(state[RECOIL] / 0.045f, 0.0f, 1.0f);
         delegate.renderAk47(viewportWidth, viewportHeight, recoil,
                 state[BOB_PHASE], state[PLAYER_PITCH], yawSway,
                 state[RELOAD_PROGRESS], state[BOLT_CYCLE], state[MUZZLE_FLASH]);
