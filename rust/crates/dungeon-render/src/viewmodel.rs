@@ -1955,7 +1955,9 @@ mod tests {
         let graphite_sleeve_patches = mesh
             .triangles
             .iter()
-            .filter(|triangle| is_paw_part(triangle.part) && triangle.base_color[2] > triangle.base_color[0] * 1.25)
+            .filter(|triangle| {
+                is_paw_part(triangle.part) && triangle.base_color[2] > triangle.base_color[0] * 1.25
+            })
             .count();
         assert!(
             graphite_sleeve_patches >= 16,
