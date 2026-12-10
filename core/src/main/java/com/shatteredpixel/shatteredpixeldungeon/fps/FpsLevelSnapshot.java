@@ -75,7 +75,10 @@ public final class FpsLevelSnapshot {
         this.wallTexturePath = wallTexturePath;
         this.playerX = playerX;
         this.playerY = playerY;
-        this.playerYaw = 0.0f;
+        // A turn-based 2D Hero has no persistent facing direction. Start the
+        // FPS camera toward the nearest living campaign enemy instead of always
+        // looking along +Y (which points toward increasing map rows).
+        this.playerYaw = initialCampaignYaw(playerX, playerY, enemyData);
         this.playerHp = playerHp;
         this.playerMaxHp = Math.max(1, playerMaxHp);
         this.solid = solid;
@@ -86,6 +89,34 @@ public final class FpsLevelSnapshot {
         this.totalItemHeaps = totalItemHeaps;
         this.backpackData = backpackData;
         this.backpackNames = backpackNames;
+    }
+
+    private static float initialCampaignYaw(float playerX, float playerY, int[] enemyData) {
+        if (enemyData == null || enemyData.length < ENEMY_STRIDE) {
+            // In the 2D map, smaller row indices are visually toward the top.
+            return (float)Math.PI;
+        }
+        float nearestDistance2 = Float.MAX_VALUE;
+        float targetX = playerX;
+        float targetY = playerY - 1.0f;
+        for (int offset = 0; offset + ENEMY_STRIDE <= enemyData.length; offset += ENEMY_STRIDE) {
+            if (enemyData[offset + 3] <= 0) continue;
+            float dx = enemyData[offset] + 0.5f - playerX;
+            float dy = enemyData[offset + 1] + 0.5f - playerY;
+            float distance2 = dx * dx + dy * dy;
+            if (distance2 < nearestDistance2) {
+                nearestDistance2 = distance2;
+                targetX = playerX + dx;
+                targetY = playerY + dy;
+            }
+        }
+        float dx = targetX - playerX;
+        float dy = targetY - playerY;
+        if (nearestDistance2 == Float.MAX_VALUE || (Math.abs(dx) + Math.abs(dy)) < 0.0001f) {
+            return (float)Math.PI;
+        }
+        // Rust and the renderer define yaw=0 as +Y and yaw=PI as -Y.
+        return (float)Math.atan2(dx, dy);
     }
 
     public static FpsLevelSnapshot captureCurrentFloor() {
