@@ -437,11 +437,7 @@ fn append_tapered_segment(
 ) {
     const SIDES: usize = 8;
     const RING_T: [f32; 5] = [0.0, 0.18, 0.50, 0.82, 1.0];
-    let axis = normalize([
-        end[0] - start[0],
-        end[1] - start[1],
-        end[2] - start[2],
-    ]);
+    let axis = normalize([end[0] - start[0], end[1] - start[1], end[2] - start[2]]);
     let reference = if axis[2].abs() > 0.86 {
         [1.0, 0.0, 0.0]
     } else {
