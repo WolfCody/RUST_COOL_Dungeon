@@ -427,7 +427,8 @@ mod tests {
         assert!(peak <= (i16::MAX as f32 * 0.941) as u16);
         assert!(process_recorded_weapon_wave(b"not a wave").is_none());
     }
-\n    #[test]
+
+    #[test]
     fn generated_pcm_never_contains_an_invalid_header_or_empty_data() {
         let samples = [
             synthesize_weapon_shot(),
