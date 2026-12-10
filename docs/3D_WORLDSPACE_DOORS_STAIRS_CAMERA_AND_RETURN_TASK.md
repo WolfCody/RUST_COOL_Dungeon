@@ -202,3 +202,38 @@ Code inspection found a high-confidence null-sprite crash path during FPS campai
 
 
 - `7d3e229` extends the temporary target telemetry to print target `DX`, `DY`, and the normalized camera-forward dot product. This allows the next device capture to distinguish a yaw/basis sign error from a target-coordinate conversion error; it still does not alter gameplay or enemy placement.
+
+
+## Owner screenshot analysis — rat / suspected ceiling (2026-12-10)
+
+Screenshots: `1002804403.jpg` (FPS) and `1002804402.jpg` (2D).
+
+### Observed numeric telemetry
+
+- Player world/grid position: approximately `(34.5, 13.5)`.
+- Camera yaw/pitch: `190° / -5°`.
+- Camera eye Z: `1.36`; nominal floor Z: `0.0`; nominal ceiling Z: `2.8`.
+- Nearest target: visual kind `1` (Rat), range approximately `6.3`, relative displacement `DX=-6.0, DY=-2.0`.
+- The 2D screenshot places the rat toward the upper-left of the player in the same long room/corridor composition.
+
+### Geometric interpretation
+
+- The target bearing under the renderer convention (`yaw=0` looks along world `+Y`, `yaw=90°` along `+X`) is `atan2(-6,-2) ≈ -108.4°`, normalized to `251.6°`.
+- Current camera yaw is `190°`, so the target is about `+61.6°` away from the camera centreline.
+- The renderer uses a 100° horizontal FOV (±50°). Therefore the target is outside the horizontal view frustum in this exact screenshot, even though the previous coarse diagnostic called it `AHEAD`.
+- The old `AHEAD` rule used forward-dot > 0.25, which admits bearings up to about 75° off-axis and was therefore too permissive. Do not interpret `AHEAD` as "visible".
+- Camera Z=1.36 is between the nominal floor 0.0 and ceiling 2.8, near mid-room height. The screenshot does not prove the player is on the ceiling. Per-cell elevations remain unavailable, so local height offsets are still unverified.
+- The dark/bright central shape may combine nearby geometry, flashlight/post-process and the overlarge viewmodel; the current screenshot alone cannot identify it as a ceiling mesh.
+
+### Diagnostic change
+
+- `a3d1d5d` replaces the ambiguous `AHEAD/BEHIND` label with the target's true bearing, relative yaw offset and `IN FOV / OUT FOV`, using the same ±50° horizontal limit as the renderer.
+- For this screenshot the next diagnostic should report approximately `BRG252 REL+62 OUT FOV`.
+- This change is diagnostic only. It does not rotate the camera, move the player/enemy, alter the aim ray or collision.
+
+### Next checks
+
+1. Use a new APK to verify that the rat reports `OUT FOV` at the shown yaw, then rotate toward the reported bearing (about 252°) and check whether the rat becomes visible.
+2. If the target reports `IN FOV` but remains invisible, test enemy mesh upload, face winding/culling, model height, world occlusion and lighting.
+3. Compare the exact 2D rat cell with the Rust enemy `(x,y)` and a world-space marker. Do not change the global Y axis or floor height until this mapping is verified.
+4. Fix the AK/viewmodel independently after obtaining target visibility, since its current foreground silhouette is still oversized and fragmented.
