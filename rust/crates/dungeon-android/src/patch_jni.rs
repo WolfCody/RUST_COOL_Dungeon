@@ -20,7 +20,9 @@ impl PatchRandom for JavaGameRandom<'_, '_> {
 
     fn int_between(&mut self, min: i32, max: i32) -> jni::errors::Result<i32> {
         let args = [JValue::Int(min), JValue::Int(max)];
-        self.0.call_static_method(RANDOM, "Int", "(II)I", &args)?.i()
+        self.0
+            .call_static_method(RANDOM, "Int", "(II)I", &args)?
+            .i()
     }
 }
 
