@@ -13,8 +13,11 @@ use crate::camera::{CameraPose, Vec3};
 
 const AK47_GLB: &[u8] = include_bytes!("../../../../core/src/main/assets/models/ak47_lowpoly.glb");
 pub const VIEWMODEL_FLOATS_PER_TRIANGLE: usize = 12;
-/// AK and Saiga viewmodels use local +X from stock to muzzle.
+/// Shared local-axis contract for the AK/Saiga viewmodel and attached wolf paws.
+/// +X runs stock-to-muzzle, +Y is up, and +Z is weapon width.
 pub const VIEWMODEL_FORWARD_AXIS: [f32; 3] = [1.0, 0.0, 0.0];
+pub const VIEWMODEL_UP_AXIS: [f32; 3] = [0.0, 1.0, 0.0];
+pub const VIEWMODEL_WIDTH_AXIS: [f32; 3] = [0.0, 0.0, 1.0];
 const FLOATS_PER_TRIANGLE: usize = VIEWMODEL_FLOATS_PER_TRIANGLE;
 const VIEWMODEL_NEAR_PLANE: f32 = 1.0;
 const VIEWMODEL_FAR_PLANE: f32 = 10.0;
@@ -1791,6 +1794,20 @@ mod tests {
         let saiga = saiga12_mesh().unwrap();
         assert!(ak.muzzle_socket[0] > 0.0);
         assert!(saiga.muzzle_socket[0] > 0.0);
+    }
+
+    #[test]
+    fn weapon_and_attached_paws_use_a_right_handed_local_basis() {
+        let camera_right = cross(VIEWMODEL_FORWARD_AXIS, VIEWMODEL_UP_AXIS);
+        assert_eq!(camera_right, VIEWMODEL_WIDTH_AXIS);
+
+        let determinant = camera_right[0] * VIEWMODEL_WIDTH_AXIS[0]
+            + camera_right[1] * VIEWMODEL_WIDTH_AXIS[1]
+            + camera_right[2] * VIEWMODEL_WIDTH_AXIS[2];
+        assert!(
+            determinant > 0.999,
+            "local forward/up/width axes must not contain a mirrored basis"
+        );
     }
 
     #[test]

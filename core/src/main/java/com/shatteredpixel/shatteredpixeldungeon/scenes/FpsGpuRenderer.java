@@ -237,11 +237,18 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private final Vector3 right = new Vector3();
     private final Vector3 up = new Vector3();
     private final Vector3 weaponPosition = new Vector3();
+    private final Vector3 weaponForward = new Vector3();
+    private final Vector3 weaponUp = new Vector3();
     private final Vector3 axisX = new Vector3();
     private final Vector3 axisY = new Vector3();
     private final Vector3 axisZ = new Vector3();
     private final Vector3 barrelForward = new Vector3();
     private final Vector3 flashlightPosition = new Vector3();
+    private final SpringDamper yawLagSpring = new SpringDamper();
+    private final SpringDamper pitchLagSpring = new SpringDamper();
+    private final SpringDamper rollLagSpring = new SpringDamper();
+    private final SpringDamper lateralLagSpring = new SpringDamper();
+    private final SpringDamper verticalLagSpring = new SpringDamper();
     private final Vector3 flashlightDirection = new Vector3();
     private final Vector3 flashPosition = new Vector3();
     private final Vector3 muzzleFlashCenter = new Vector3();
@@ -266,6 +273,37 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private int sceneHeight = -1;
     private float postTime;
     private boolean firstRenderCheckpointed;
+    private boolean viewmodelPoseInitialized;
+    private float previousViewYaw;
+    private float previousViewPitch;
+
+    /**
+     * Spring-damper state for the held viewmodel. The camera and Rust aim ray
+     * remain immediate and authoritative; only the weapon rig eases into pose.
+     */
+    private static final class SpringDamper {
+        private float position;
+        private float velocity;
+
+        float update(float target, float delta, float stiffness, float damping, float limit) {
+            float acceleration = (target - position) * stiffness - velocity * damping;
+            velocity += acceleration * delta;
+            position += velocity * delta;
+            if (position > limit) {
+                position = limit;
+                velocity = 0.0f;
+            } else if (position < -limit) {
+                position = -limit;
+                velocity = 0.0f;
+            }
+            return position;
+        }
+
+        void reset() {
+            position = 0.0f;
+            velocity = 0.0f;
+        }
+    }
 
     public FpsGpuRenderer() {
         com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: creating world shader");
@@ -540,9 +578,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
         weaponCamera.viewportWidth = width;
         weaponCamera.viewportHeight = height;
         float aspect = (float)width / Math.max(height, 1);
-        // Keep a stable 70-degree horizontal FOV in portrait and landscape.
+        // A narrower 60-degree horizontal view reduces close-up edge stretching
+        // before the shared post-process applies the bodycam lens distortion.
         weaponCamera.fieldOfView = (float)Math.toDegrees(
-                2.0 * Math.atan(Math.tan(Math.toRadians(35.0)) / aspect));
+                2.0 * Math.atan(Math.tan(Math.toRadians(30.0)) / aspect));
         weaponCamera.near = 0.05f;
         weaponCamera.far = 12.0f;
         weaponCamera.position.set(worldCamera.position);
@@ -555,30 +594,84 @@ public final class FpsGpuRenderer implements AutoCloseable {
         boolean saiga12 = state[RustFpsBridge.ACTIVE_WEAPON] > 0.5f;
         float maxRecoil = saiga12 ? 0.72f : 0.42f;
         float recoil = clamp(state[RustFpsBridge.RECOIL] / maxRecoil, 0.0f, 1.0f);
-        float bobX = (float)Math.sin(state[RustFpsBridge.BOB_PHASE]) * 0.025f;
-        float bobY = (float)Math.cos(state[RustFpsBridge.BOB_PHASE]) * 0.020f;
+        float phase = state[RustFpsBridge.BOB_PHASE];
+        // Small Lissajous-style step path: lateral figure-eight plus vertical
+        // pulse. Rust advances this phase only from actual post-collision motion.
+        float bobX = (float)Math.sin(phase) * 0.022f;
+        float bobY = (float)Math.sin(2.0f * phase) * 0.018f;
         float sway = state[RustFpsBridge.CAMERA_YAW_SWAY];
         float modelScale = saiga12 ? 0.515f : 0.50f;
 
-        // Shared bodycam hold transform for both firearms and the same wolf paws.
-        // The Saiga sits fractionally lower/heavier, with its own Rust-built mesh.
-        weaponPosition.set(weaponCamera.position)
-                .mulAdd(weaponCamera.direction, (saiga12 ? 1.88f : 1.92f) - recoil * 0.18f)
-                .mulAdd(right, 0.42f + bobX + sway * 0.12f)
-                .mulAdd(up, (saiga12 ? -0.355f : -0.34f) + bobY - recoil * 0.065f);
+        // Measure camera angular velocity, but never delay the actual camera or
+        // Rust aim ray. Only this viewmodel presentation rig receives spring lag.
+        float yaw = state[RustFpsBridge.PLAYER_YAW];
+        float pitch = state[RustFpsBridge.PLAYER_PITCH];
+        float delta = Gdx.graphics.getDeltaTime();
+        if (Float.isNaN(delta) || Float.isInfinite(delta)) {
+            delta = 1.0f / 60.0f;
+        }
+        delta = clamp(delta, 1.0f / 240.0f, 0.05f);
+        if (!viewmodelPoseInitialized) {
+            previousViewYaw = yaw;
+            previousViewPitch = pitch;
+            viewmodelPoseInitialized = true;
+            yawLagSpring.reset();
+            pitchLagSpring.reset();
+            rollLagSpring.reset();
+            lateralLagSpring.reset();
+            verticalLagSpring.reset();
+        }
+        float yawDelta = yaw - previousViewYaw;
+        while (yawDelta > Math.PI) yawDelta -= (float)(Math.PI * 2.0);
+        while (yawDelta < -Math.PI) yawDelta += (float)(Math.PI * 2.0);
+        float pitchDelta = pitch - previousViewPitch;
+        previousViewYaw = yaw;
+        previousViewPitch = pitch;
 
-        // AK and Saiga meshes share local +X as stock-to-muzzle.
-        // Map +X directly to camera-forward: a permanent camera-right component
-        // would make both barrels point across the reticle instead of at the aim ray.
-        // The lower-right hold offset remains a separate camera-space translation.
-        // Recoil rotates the local forward/up axes around camera-right.
-        barrelForward.set(weaponCamera.direction).nor();
+        float yawRate = yawDelta / delta;
+        float pitchRate = pitchDelta / delta;
+        float targetYawLag = clamp(-yawRate * 0.028f, -0.105f, 0.105f);
+        float targetPitchLag = clamp(-pitchRate * 0.024f, -0.075f, 0.075f);
+        float targetRollLag = clamp(-yawRate * 0.014f, -0.055f, 0.055f);
+        float targetLateralLag = clamp(-yawRate * 0.0045f, -0.035f, 0.035f);
+        float targetVerticalLag = clamp(-pitchRate * 0.0035f, -0.025f, 0.025f);
+        float lagYaw = yawLagSpring.update(targetYawLag, delta, 118.0f, 21.0f, 0.105f);
+        float lagPitch = pitchLagSpring.update(targetPitchLag, delta, 108.0f, 19.0f, 0.075f);
+        float lagRoll = rollLagSpring.update(targetRollLag, delta, 92.0f, 17.0f, 0.055f);
+        float lagX = lateralLagSpring.update(targetLateralLag, delta, 96.0f, 18.0f, 0.035f);
+        float lagY = verticalLagSpring.update(targetVerticalLag, delta, 96.0f, 18.0f, 0.025f);
+
+        // Chest-mounted anchor: lower and slightly right of camera centre.
+        // Recoil shortens forward reach (back toward the chest) and raises the
+        // muzzle without disturbing the neutral model basis.
+        weaponPosition.set(weaponCamera.position)
+                .mulAdd(weaponCamera.direction, (saiga12 ? 1.82f : 1.86f) - recoil * 0.20f)
+                .mulAdd(right, 0.38f + bobX + sway * 0.10f + lagX)
+                .mulAdd(up, (saiga12 ? -0.405f : -0.390f) + bobY
+                        - recoil * 0.070f + lagY);
+
+        // Local +X is stock-to-muzzle, +Y is up and +Z is weapon width.
+        // Keep a modest three-quarter bodycam cant so the rifle/paws read as a
+        // held object rather than a view straight down the barrel.
+        weaponForward.set(weaponCamera.direction)
+                .rotate(up, (float)Math.toDegrees(lagYaw))
+                .rotate(right, (float)Math.toDegrees(lagPitch)).nor();
+        weaponUp.set(up)
+                .rotate(right, (float)Math.toDegrees(lagPitch))
+                .rotate(weaponForward, (float)Math.toDegrees(lagRoll))
+                .mulAdd(weaponForward, -weaponUp.dot(weaponForward)).nor();
+        barrelForward.set(weaponForward).mulAdd(right, -0.18f).nor();
+        // Gram-Schmidt after the bodycam cant keeps local X/Y perpendicular.
+        weaponUp.mulAdd(barrelForward, -weaponUp.dot(barrelForward)).nor();
+
+        // Recoil pivots the barrel upward about camera-right; both paws and the
+        // rifle share this exact orthonormal, positive-determinant transform.
         float kickAngle = recoil * 0.47f;
         float kickCos = (float)Math.cos(kickAngle);
         float kickSin = (float)Math.sin(kickAngle);
-        axisX.set(barrelForward).scl(kickCos).mulAdd(up, kickSin).scl(modelScale);
-        axisY.set(up).scl(kickCos).mulAdd(barrelForward, -kickSin).scl(modelScale);
-        // Right-handed camera basis: forward x up = camera-right.
+        axisX.set(barrelForward).scl(kickCos).mulAdd(weaponUp, kickSin).scl(modelScale);
+        axisY.set(weaponUp).scl(kickCos).mulAdd(barrelForward, -kickSin).scl(modelScale);
+        // +X forward cross +Y up = +Z width; no negative scale or handedness flip.
         axisZ.set(axisX).crs(axisY).nor().scl(modelScale);
 
         modelMatrix.idt();
