@@ -95,6 +95,8 @@ public class PixelScene extends Scene {
 
 	@Override
 	public void create() {
+		com.watabou.utils.RuntimeDiagnostics.mark(
+				"PixelScene.create: " + getClass().getSimpleName());
 
 		super.create();
 
