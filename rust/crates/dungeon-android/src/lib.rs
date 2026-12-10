@@ -38,7 +38,7 @@ use dungeon_pathfinding::{
     get_step_into, DistanceMapRequest,
 };
 use jni::objects::{
-    JBooleanArray, JByteArray, JClass, JFloatArray, JIntArray, JString, ReleaseMode,
+    JBooleanArray, JClass, JFloatArray, JIntArray, JString, ReleaseMode,
 };
 use jni::sys::{jboolean, jbyte, jbyteArray, jfloat, jint, jlong, jstring};
 use jni::JNIEnv;
