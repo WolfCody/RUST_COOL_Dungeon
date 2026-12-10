@@ -20,6 +20,8 @@ import com.badlogic.gdx.utils.Base64Coder;
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.GamesInProgress;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
 import com.shatteredpixel.shatteredpixeldungeon.levels.features.LevelTransition;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsAudio;
@@ -77,6 +79,7 @@ public final class RustFpsScene extends PixelScene {
     private RuntimeException runtimeFailure;
     private boolean previousMusicEnabled;
     private boolean musicStateCaptured;
+    private boolean campaignStateSynced;
 
     /** Start a fresh run and switch to FPS after the real first floor is generated. */
     public static void startNewRunFromTitle() {
@@ -169,7 +172,126 @@ public final class RustFpsScene extends PixelScene {
         // in camera space with their own foreground depth clear.
     }
 
+    /**
+     * Return the Rust-owned FPS simulation delta to the original campaign
+     * actors before switching back to the turn-based GameScene.
+     *
+     * The original Level, its seed, loot tables, Mob subclasses and Heap objects
+     * remain authoritative. Killed original mobs go through Mob.die(hero), so
+     * normal XP, loot rolls, badges and death effects are retained.
+     */
+    private void syncCampaignStateBack() {
+        if (campaignStateSynced || bridge == null || activeLevelSnapshot == null
+                || Dungeon.level == null || Dungeon.hero == null) {
+            return;
+        }
+        campaignStateSynced = true;
+
+        float[] state = bridge.state();
+        if (state == null || state.length < RustFpsBridge.STATE_FLOATS) {
+            return;
+        }
+
+        Hero hero = Dungeon.hero;
+        int heroCell = nearestCampaignWalkableCell(
+                state[RustFpsBridge.PLAYER_X], state[RustFpsBridge.PLAYER_Y]);
+        if (heroCell >= 0) {
+            hero.pos = heroCell;
+            if (hero.sprite != null) {
+                hero.sprite.place(heroCell);
+            }
+        }
+
+        int restoredHp = Math.max(0, Math.min(hero.HT,
+                Math.round(state[RustFpsBridge.PLAYER_HP])));
+        if (state[RustFpsBridge.PLAYER_ALIVE] < 0.5f || restoredHp <= 0) {
+            hero.HP = 0;
+            hero.die(hero);
+            return;
+        }
+        hero.HP = restoredHp;
+
+        Mob[] originalMobs = activeLevelSnapshot.enemyRefs;
+        if (originalMobs == null) {
+            return;
+        }
+        int enemyCount = Math.max(0, Math.min(RustFpsBridge.MAX_ENEMIES,
+                (int)state[RustFpsBridge.ENEMY_COUNT]));
+        int restoreCount = Math.min(enemyCount, originalMobs.length);
+        for (int index = 0; index < restoreCount; index++) {
+            Mob mob = originalMobs[index];
+            if (mob == null || !mob.isAlive()) {
+                continue;
+            }
+
+            int base = RustFpsBridge.ENEMY_DATA_START
+                    + index * RustFpsBridge.ENEMY_DATA_STRIDE;
+            int mobCell = nearestCampaignWalkableCell(state[base], state[base + 1]);
+            if (mobCell >= 0) {
+                mob.pos = mobCell;
+                if (mob.sprite != null) {
+                    mob.sprite.place(mobCell);
+                }
+            }
+
+            int restoredMobHp = Math.max(0, Math.min(mob.HT, Math.round(state[base + 2])));
+            if (state[base + 3] < 0.5f || restoredMobHp <= 0) {
+                mob.HP = 0;
+                mob.die(hero);
+            } else {
+                mob.HP = restoredMobHp;
+            }
+        }
+    }
+
+    private int nearestCampaignWalkableCell(float worldX, float worldY) {
+        if (!isFinite(worldX) || !isFinite(worldY) || activeLevelSnapshot == null) {
+            return -1;
+        }
+        int width = activeLevelSnapshot.width;
+        int height = activeLevelSnapshot.height;
+        boolean[] solid = activeLevelSnapshot.solid;
+        int originX = (int)Math.floor(worldX);
+        int originY = (int)Math.floor(worldY);
+        if (originX >= 0 && originY >= 0 && originX < width && originY < height) {
+            int origin = originY * width + originX;
+            if (!solid[origin]) {
+                return origin;
+            }
+        }
+
+        int bestCell = -1;
+        float bestDistance = Float.MAX_VALUE;
+        int maxRadius = Math.max(width, height);
+        for (int radius = 1; radius < maxRadius; radius++) {
+            int minX = Math.max(0, originX - radius);
+            int maxX = Math.min(width - 1, originX + radius);
+            int minY = Math.max(0, originY - radius);
+            int maxY = Math.min(height - 1, originY + radius);
+            for (int y = minY; y <= maxY; y++) {
+                for (int x = minX; x <= maxX; x++) {
+                    int cell = y * width + x;
+                    if (solid[cell]) {
+                        continue;
+                    }
+                    float dx = x + 0.5f - worldX;
+                    float dy = y + 0.5f - worldY;
+                    float distance = dx * dx + dy * dy;
+                    if (distance < bestDistance) {
+                        bestDistance = distance;
+                        bestCell = cell;
+                    }
+                }
+            }
+            if (bestCell >= 0) {
+                return bestCell;
+            }
+        }
+        return -1;
+    }
+
     private void leaveMode() {
+        syncCampaignStateBack();
         RustGameModeBridge.leaveFpsMode();
         if (activeLevelSnapshot != null) {
             ShatteredPixelDungeon.switchNoFade(GameScene.class);
@@ -235,6 +357,7 @@ public final class RustFpsScene extends PixelScene {
     }
 
     private void transitionThroughDungeonExit() {
+        syncCampaignStateBack();
         if (Dungeon.level == null || Dungeon.hero == null || activeLevelSnapshot == null) {
             runtimeFailure = new IllegalStateException("The active dungeon floor is no longer available");
             return;
@@ -249,7 +372,11 @@ public final class RustFpsScene extends PixelScene {
         }
 
         RustGameModeBridge.leaveFpsMode();
+        if (!Dungeon.hero.isAlive()) {
+            return;
+        }
         if (!Dungeon.level.activateTransition(Dungeon.hero, transition)) {
+            campaignStateSynced = false;
             RustGameModeBridge.enterFpsMode();
             runtimeFailure = new IllegalStateException("The dungeon exit is currently locked");
             return;
@@ -1492,6 +1619,7 @@ public final class RustFpsScene extends PixelScene {
 
     @Override
     public void destroy() {
+        syncCampaignStateBack();
         if (touchInput != null) {
             touchInput.reset();
             Game.inputHandler.removeInputProcessor(touchInput);
