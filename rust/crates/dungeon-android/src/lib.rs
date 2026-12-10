@@ -335,25 +335,6 @@ fn make_java_byte_array(env: &mut JNIEnv<'_>, value: &[u8]) -> jbyteArray {
     array.into_raw()
 }
 
-/// Generate a deterministic mechanical WAV: 0 magazine release, 1 insertion, 2 bolt release.
-#[allow(unsafe_code)]
-#[no_mangle]
-pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeGenerateFallbackMechanic(
-    mut env: JNIEnv<'_>,
-    _class: JClass<'_>,
-    kind: jint,
-) -> jbyteArray {
-    let Ok(kind) = u8::try_from(kind) else {
-        throw_illegal_argument(&mut env, "Weapon audio mechanic kind must be 0, 1 or 2");
-        return std::ptr::null_mut();
-    };
-    let Some(sample) = dungeon_audio::synthesize_weapon_mechanic(kind) else {
-        throw_illegal_argument(&mut env, "Weapon audio mechanic kind must be 0, 1 or 2");
-        return std::ptr::null_mut();
-    };
-    make_java_byte_array(&mut env, &sample)
-}
-
 /// Generate a dedicated Saiga-12 procedural report in Rust.
 #[allow(unsafe_code)]
 #[no_mangle]
