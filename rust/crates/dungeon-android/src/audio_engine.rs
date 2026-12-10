@@ -70,10 +70,10 @@ impl WeaponAudioEngine {
 
     fn play_events(&mut self, flags: u32, volume: f32) {
         let volume = volume.clamp(0.0, 1.0);
-        let decibels = if volume <= 0.000_001 {
+        let decibels: f32 = if volume <= 0.000_001 {
             -72.0
         } else {
-            20.0 * f64::from(volume).log10()
+            20.0 * volume.log10()
         };
         self.manager
             .main_track()
@@ -212,6 +212,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
 }
 
 /// Play Rust simulation events through the native Kira mixer.
+#[allow(unsafe_code)]
 #[no_mangle]
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativePlayAudioEvents(
     _env: JNIEnv<'_>,
@@ -225,6 +226,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
 }
 
 /// Stop and release all sounds when the FPS scene is left.
+#[allow(unsafe_code)]
 #[no_mangle]
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeShutdownAudio(
     _env: JNIEnv<'_>,
