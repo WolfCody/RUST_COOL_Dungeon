@@ -31,7 +31,11 @@ const MAX_RENDERED_ENEMIES: usize = 3;
 const ENEMY_COUNT_INDEX: usize = 31;
 const ENEMY_DATA_START: usize = 32;
 const ENEMY_DATA_STRIDE: usize = 4;
-const OUTPUT_FLOATS: usize = ENEMY_DATA_START + MAX_RENDERED_ENEMIES * ENEMY_DATA_STRIDE;
+const BOLT_CYCLE_INDEX: usize = ENEMY_DATA_START + MAX_RENDERED_ENEMIES * ENEMY_DATA_STRIDE;
+const MUZZLE_FLASH_INDEX: usize = BOLT_CYCLE_INDEX + 1;
+const OUTPUT_FLOATS: usize = MUZZLE_FLASH_INDEX + 1;
+const BOLT_CYCLE_SECONDS: f32 = 0.05;
+const MUZZLE_FLASH_SECONDS: f32 = 0.045;
 const COLUMN_FLOATS: usize = 5;
 const LOOK_SENSITIVITY_RADIANS_PER_PIXEL: f32 = 0.0040;
 
@@ -73,6 +77,8 @@ struct AndroidFpsSession {
     camera_impact: f32,
     frame_event_flags: u32,
     last_reload_progress: f32,
+    bolt_cycle_remaining: f32,
+    muzzle_flash_remaining: f32,
 }
 
 #[derive(Clone, Copy)]
@@ -184,6 +190,8 @@ impl AndroidFpsSession {
             camera_impact: 0.0,
             frame_event_flags: 0,
             last_reload_progress: 0.0,
+            bolt_cycle_remaining: 0.0,
+            muzzle_flash_remaining: 0.0,
         })
     }
 
@@ -292,6 +300,10 @@ impl AndroidFpsSession {
             // The camera impact follows simulation time, not render-frame time,
             // so high and low frame rates produce the same recovery curve.
             self.camera_impact *= (-14.0 * fixed_delta).exp();
+            self.bolt_cycle_remaining =
+                (self.bolt_cycle_remaining - fixed_delta).max(0.0);
+            self.muzzle_flash_remaining =
+                (self.muzzle_flash_remaining - fixed_delta).max(0.0);
 
             let desired_camera_sway =
                 (-look_x_per_step * LOOK_SENSITIVITY_RADIANS_PER_PIXEL * 0.36).clamp(-0.075, 0.075);
@@ -324,6 +336,8 @@ impl AndroidFpsSession {
             if frame.weapon.shot.is_some() {
                 self.frame_event_flags |= EVENT_SHOT;
                 self.camera_impact = 1.0;
+                self.bolt_cycle_remaining = BOLT_CYCLE_SECONDS;
+                self.muzzle_flash_remaining = MUZZLE_FLASH_SECONDS;
             }
             if self.last_reload_progress < MAGAZINE_INSERT_PROGRESS
                 && frame.weapon.reload_progress >= MAGAZINE_INSERT_PROGRESS
@@ -366,7 +380,10 @@ impl AndroidFpsSession {
         let right = Vec2::new(yaw.cos(), -yaw.sin());
         let lateral_speed = velocity.x * right.x + velocity.y * right.y;
         let movement_strength = (velocity.length() / 6.5).clamp(0.0, 1.0);
-        let shot_fired = frame.is_some_and(|value| value.shot.is_some());
+        let muzzle_flash = (self.muzzle_flash_remaining / MUZZLE_FLASH_SECONDS)
+            .clamp(0.0, 1.0);
+        let bolt_cycle = (self.bolt_cycle_remaining / BOLT_CYCLE_SECONDS)
+            .clamp(0.0, 1.0);
         let impact = self.camera_impact.clamp(0.0, 1.0);
         let base_effects = CameraEffects::bodycam();
         let effects = CameraEffects {
@@ -408,7 +425,7 @@ impl AndroidFpsSession {
             self.interpolation_alpha,
             self.dropped_seconds,
             self.last_step_count,
-            shot_fired as u8 as f32,
+            muzzle_flash,
             self.runtime.player_health().vitals().is_alive() as u8 as f32,
             enemy_alive as u8 as f32,
             frame.is_some_and(|value| value.weapon.reloading) as u8 as f32,
@@ -428,6 +445,8 @@ impl AndroidFpsSession {
                 .unwrap_or(0.0),
             self.frame_event_flags as f32,
         ]);
+        snapshot[BOLT_CYCLE_INDEX] = bolt_cycle;
+        snapshot[MUZZLE_FLASH_INDEX] = muzzle_flash;
         let enemies = self.runtime.enemies();
         let rendered_count = enemies.len().min(MAX_RENDERED_ENEMIES);
         snapshot[ENEMY_COUNT_INDEX] = rendered_count as f32;
