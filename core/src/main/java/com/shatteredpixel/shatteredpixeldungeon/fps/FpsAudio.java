@@ -35,11 +35,13 @@ public final class FpsAudio implements AutoCloseable {
             byte[] footstepTwoWave = bridge.generateFootstep(1);
             byte[] footstepThreeWave = bridge.generateFootstep(2);
             byte[] reloadTake = Gdx.files.internal("fps_audio/ak47_reload.ogg").readBytes();
+            byte[] mechanicalClick = readBundledOgg("fps_audio/ak47_click.ogg.b64");
 
             initialized = bridge.initializeNativeAudio(
                     Gdx.app, shotWaves[0], shotWaves[1], shotWaves[2], shotWaves[3],
                     saigaShotWave, rifleCasingWave, shotgunCasingWave,
-                    footstepOneWave, footstepTwoWave, footstepThreeWave, reloadTake);
+                    footstepOneWave, footstepTwoWave, footstepThreeWave,
+                    reloadTake, mechanicalClick);
         } catch (RuntimeException error) {
             logNativeAudioUnavailable(error);
         }
@@ -66,6 +68,22 @@ public final class FpsAudio implements AutoCloseable {
         } catch (RuntimeException error) {
             String message = "Required AK recording could not be loaded: " + assetPath;
             throw new IllegalStateException(message, error);
+        }
+    }
+
+    private byte[] readBundledOgg(String assetPath) {
+        try {
+            String encoded = Gdx.files.internal(assetPath)
+                    .readString("UTF-8").replaceAll("\\s", "");
+            byte[] sample = Base64Coder.decode(encoded);
+            if (sample.length < 32 || sample[0] != 'O' || sample[1] != 'g'
+                    || sample[2] != 'g' || sample[3] != 'S') {
+                throw new IllegalStateException("The approved mechanical recording is not OGG data");
+            }
+            return sample;
+        } catch (RuntimeException error) {
+            throw new IllegalStateException(
+                    "Required AK mechanical recording could not be loaded: " + assetPath, error);
         }
     }
 
