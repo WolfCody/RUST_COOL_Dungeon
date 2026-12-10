@@ -121,7 +121,7 @@ public final class AndroidCrashDiagnostics {
             return;
         }
 
-        new AlertDialog.Builder(activity)
+        activity.runOnUiThread(() -> new AlertDialog.Builder(activity)
                 .setTitle("Previous run stopped unexpectedly")
                 .setMessage(report)
                 .setPositiveButton("Copy report", (dialog, which) -> {
@@ -146,7 +146,7 @@ public final class AndroidCrashDiagnostics {
                     deleteQuietly(reportFile);
                     deleteQuietly(new File(context.getFilesDir(), NATIVE_TRACE_FILE));
                 })
-                .show();
+                .show());
     }
 
     private static void writeJavaCrash(Thread thread, Throwable error) {
