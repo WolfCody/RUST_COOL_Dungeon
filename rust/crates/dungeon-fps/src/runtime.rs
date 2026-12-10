@@ -638,7 +638,7 @@ mod tests {
         assert_eq!(charging.player_hp, 100);
 
         let fired = game
-            .step(input(0.10, false, &senses, None), collision)
+            .step(input(0.12, false, &senses, None), collision)
             .unwrap();
         assert_eq!(fired.damage.len(), 1);
         assert_eq!(fired.damage[0].event.source_id, 7);
