@@ -238,7 +238,11 @@ impl PlayerController {
 
     /// Apply a small camera-space weapon impulse without changing movement.
     /// Positive pitch lifts the muzzle; yaw is wrapped to one revolution.
-    pub fn apply_recoil(&mut self, pitch_delta: f32, yaw_delta: f32) -> Result<(), ControllerError> {
+    pub fn apply_recoil(
+        &mut self,
+        pitch_delta: f32,
+        yaw_delta: f32,
+    ) -> Result<(), ControllerError> {
         if !pitch_delta.is_finite() || !yaw_delta.is_finite() {
             return Err(ControllerError::NonFiniteInput);
         }
