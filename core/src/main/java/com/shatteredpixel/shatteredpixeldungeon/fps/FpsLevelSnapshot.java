@@ -25,6 +25,10 @@ public final class FpsLevelSnapshot {
 
     public final int width;
     public final int height;
+    /** Original campaign identity; the Java generator remains authoritative. */
+    public final long worldSeed;
+    public final int depth;
+    public final int branch;
     public final int entranceCell;
     public final int exitCell;
     public final int[] tileTypes;
@@ -36,18 +40,23 @@ public final class FpsLevelSnapshot {
     public final int playerMaxHp;
     public final boolean[] solid;
     public final int[] enemyData;
+    /** Live original Mob references in the same order as enemyData. */
+    public final Mob[] enemyRefs;
     public final int totalEnemies;
     /** [cellX, cellY, Heap.Type ordinal, stack count] for each visible heap. */
     public final int[] itemData;
     public final int totalItemHeaps;
 
-    private FpsLevelSnapshot(int width, int height, int entranceCell, int exitCell,
-                             int[] tileTypes, String wallTexturePath,
+    private FpsLevelSnapshot(int width, int height, long worldSeed, int depth, int branch,
+                             int entranceCell, int exitCell, int[] tileTypes, String wallTexturePath,
                              float playerX, float playerY, int playerHp, int playerMaxHp,
-                             boolean[] solid, int[] enemyData, int totalEnemies,
+                             boolean[] solid, int[] enemyData, Mob[] enemyRefs, int totalEnemies,
                              int[] itemData, int totalItemHeaps) {
         this.width = width;
         this.height = height;
+        this.worldSeed = worldSeed;
+        this.depth = depth;
+        this.branch = branch;
         this.entranceCell = entranceCell;
         this.exitCell = exitCell;
         this.tileTypes = tileTypes;
@@ -59,6 +68,7 @@ public final class FpsLevelSnapshot {
         this.playerMaxHp = Math.max(1, playerMaxHp);
         this.solid = solid;
         this.enemyData = enemyData;
+        this.enemyRefs = enemyRefs;
         this.totalEnemies = totalEnemies;
         this.itemData = itemData;
         this.totalItemHeaps = totalItemHeaps;
@@ -89,8 +99,10 @@ public final class FpsLevelSnapshot {
                     || (level.pit != null && level.pit.length == solid.length && level.pit[cell]);
         }
 
-        int requestedEntrance = level.entrance >= 0 && level.entrance < solid.length
-                ? level.entrance : hero.pos;
+        // Resume the exact active floor at the Hero's current cell. The map,
+        // mobs, heaps and deterministic seed still come from the original Level.
+        int requestedEntrance = hero.pos >= 0 && hero.pos < solid.length
+                ? hero.pos : level.entrance;
         int entranceCell = nearestWalkableCell(requestedEntrance, width, height, solid);
         if (entranceCell < 0) {
             entranceCell = nearestWalkableCell(hero.pos, width, height, solid);
@@ -118,8 +130,10 @@ public final class FpsLevelSnapshot {
 
         int selectedCount = Math.min(MAX_ENEMIES, candidates.size());
         int[] enemyData = new int[selectedCount * ENEMY_STRIDE];
+        Mob[] enemyRefs = new Mob[selectedCount];
         for (int i = 0; i < selectedCount; i++) {
             Mob mob = candidates.get(i);
+            enemyRefs[i] = mob;
             int offset = i * ENEMY_STRIDE;
             enemyData[offset] = mob.pos % width;
             enemyData[offset + 1] = mob.pos / width;
@@ -154,6 +168,9 @@ public final class FpsLevelSnapshot {
         return new FpsLevelSnapshot(
                 width,
                 height,
+                Dungeon.seed,
+                Dungeon.depth,
+                Dungeon.branch,
                 entranceCell,
                 exitCell,
                 tileTypes,
@@ -164,6 +181,7 @@ public final class FpsLevelSnapshot {
                 Math.max(1, hero.HT),
                 solid,
                 enemyData,
+                enemyRefs,
                 candidates.size(),
                 itemData,
                 itemCandidates.size());
