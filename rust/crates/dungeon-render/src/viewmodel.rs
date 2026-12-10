@@ -9,8 +9,7 @@ use std::sync::OnceLock;
 
 use crate::camera::{CameraPose, Vec3};
 
-const AK47_GLB: &[u8] =
-    include_bytes!("../../../../core/src/main/assets/models/ak47_lowpoly.glb");
+const AK47_GLB: &[u8] = include_bytes!("../../../../core/src/main/assets/models/ak47_lowpoly.glb");
 const FLOATS_PER_TRIANGLE: usize = 9;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -136,8 +135,8 @@ fn parse_glb(bytes: &[u8]) -> Result<ViewmodelMesh, ViewmodelError> {
                 .extras()
                 .as_ref()
                 .ok_or(ViewmodelError::InvalidGlbMesh)?;
-            let extras: serde_json::Value =
-                serde_json::from_str(raw_extras.get()).map_err(|_| ViewmodelError::InvalidGlbMesh)?;
+            let extras: serde_json::Value = serde_json::from_str(raw_extras.get())
+                .map_err(|_| ViewmodelError::InvalidGlbMesh)?;
             let socket = extras
                 .get("muzzle_socket")
                 .and_then(serde_json::Value::as_array)
@@ -369,9 +368,7 @@ fn transform_vertex(
     let bob_x = pose.bob_phase.sin() * 0.018;
     let bob_y = pose.bob_phase.cos() * 0.014;
     let sway_roll = pose.camera_yaw_sway.clamp(-0.4, 0.4) * 0.08;
-    let reload_roll = (core::f32::consts::PI * pose.reload_progress.clamp(0.0, 1.0))
-        .sin()
-        * 0.11;
+    let reload_roll = (core::f32::consts::PI * pose.reload_progress.clamp(0.0, 1.0)).sin() * 0.11;
     let pitch_kick = pose.recoil.clamp(0.0, 1.0) * 0.075;
     let pitch_lift = pose.camera_pitch.clamp(-1.35, 1.35) * 0.12;
 
@@ -387,9 +384,8 @@ fn transform_vertex(
 
     // Recoil moves the viewmodel slightly away from the camera rather than
     // only translating its 2D screen-space silhouette.
-    let depth = (4.2 + point[0] * 0.24 + point[2] * 0.60
-        + pose.recoil.clamp(0.0, 1.0) * 0.16)
-        .max(0.1);
+    let depth =
+        (4.2 + point[0] * 0.24 + point[2] * 0.60 + pose.recoil.clamp(0.0, 1.0) * 0.16).max(0.1);
     let focal_length = width.min(height) * 0.95;
     let perspective = focal_length / depth;
     // Slightly left of the extreme screen edge and lower in the frame:
@@ -600,7 +596,10 @@ mod tests {
         ];
         let written =
             render_ak47_viewmodel(1080.0, 2400.0, ViewmodelPose::default(), &mut output).unwrap();
-        assert_eq!(written * FLOATS_PER_TRIANGLE + VIEWMODEL_METADATA_FLOATS, output.len());
+        assert_eq!(
+            written * FLOATS_PER_TRIANGLE + VIEWMODEL_METADATA_FLOATS,
+            output.len()
+        );
         assert!(output.iter().all(|value| value.is_finite()));
         let xs = output
             .chunks_exact(FLOATS_PER_TRIANGLE)
@@ -750,7 +749,11 @@ mod tests {
             render_ak47_viewmodel(800.0, 600.0, ViewmodelPose::default(), &mut small),
             Err(ViewmodelError::OutputBufferTooSmall)
         );
-        let mut output = vec![0.0; ak47_viewmodel_triangle_count().unwrap() * FLOATS_PER_TRIANGLE + VIEWMODEL_METADATA_FLOATS];
+        let mut output = vec![
+            0.0;
+            ak47_viewmodel_triangle_count().unwrap() * FLOATS_PER_TRIANGLE
+                + VIEWMODEL_METADATA_FLOATS
+        ];
         assert_eq!(
             render_ak47_viewmodel(
                 800.0,
