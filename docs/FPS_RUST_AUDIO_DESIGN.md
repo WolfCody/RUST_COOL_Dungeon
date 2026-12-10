@@ -93,6 +93,25 @@ The desired impression is weight and pressure, not unrestricted digital clipping
 7. Add actual remote-source audio only when the relevant Rust gameplay event exposes a stable source position and wall-query result. Do not fake propagation delay for the player's own muzzle.
 8. Run Rust formatting, workspace tests, Clippy with warnings denied, and the Android APK/JNI workflow. Then verify report, bass, tail and wall filtering on a physical Android device before calling the sound realistic.
 
+
+## Implementation progress — branch `feature/rust-spatial-firearm-audio`
+
+The following source changes are present in the current draft implementation:
+
+- FPS 3D audio no longer creates or plays LibGDX `Sound` instances. Java only loads/forwards assets, reads the existing master SFX preference and calls the Rust JNI API. If the native backend or required audio assets fail, the 3D scene stays playable but FPS SFX are silent; the 2D game's audio is unaffected.
+- Four approved CC0 AK report takes remain the primary AK shot recordings. Rust selects a take and applies a deterministic playback-rate variation from 0.97 to 1.03.
+- A pure Rust `ShotMix` model and tests cover near-field local shots, distance attenuation, indoor/outdoor tail scaling, wall attenuation/filter cutoff and the `distance / 343` propagation-delay rule.
+- The Kira engine routes each gun report into separate direct, low-pass bass-body and reverberation-tail subtracks. Each layer is an independent Kira sound instance, so later shots do not cancel the previous tail.
+- The master Kira track uses conservative peak-control compression. This is not a mathematically brick-wall true-peak limiter; final peak safety still requires audio-loopback/device measurements.
+
+### Remaining work before calling the audio realistic
+
+- The current muzzle event is still a local player weapon event with a fixed close-range indoor profile. Enemy/remote source coordinates, listener yaw and source bearing, and wall-ray occlusion have not yet been connected to the JNI event payload.
+- The room profile is currently a fixed stone-interior starting point. It must be selected from actual region/room metadata and tuned for small rooms, large halls and outdoor spaces.
+- The low-frequency layer is currently derived from the same approved report take through a low-pass filter; it is not a separately recorded pressure-wave stem. The mechanical/bolt layer also still needs independently licensed recordings synchronized to the Rust weapon animation.
+- The generated Saiga/casing/footstep audio remains procedural. Replace weak-sounding placeholders with properly licensed/recorded material and source-specific mixing as each layer is addressed.
+- CI must verify the Kira code for all Android ABIs, and the final output must be listened to on an actual Android device at moderate volume. The sound cannot be certified from source code alone.
+
 ## Acceptance checks
 
 - No FPS-world `Sound.play`/LibGDX fallback path exists.
