@@ -11,12 +11,12 @@ use std::{
     time::{Duration, Instant},
 };
 
+use glam::{Quat, Vec3};
 use jni::{
     objects::{GlobalRef, JByteArray, JClass, JObject},
     sys::{jboolean, jfloat, jint},
     JNIEnv,
 };
-use glam::{Quat, Vec3};
 use kira::{
     effect::{compressor::CompressorBuilder, filter::FilterBuilder, reverb::ReverbBuilder},
     listener::ListenerHandle,
@@ -173,10 +173,8 @@ impl WeaponAudioEngine {
             .set_position(Vec3::from_array(pose.listener), Tween::default());
         // Game yaw zero faces +Y; after mapping world (X,Y,Z) to Kira
         // (X,Z,-Y), the unrotated listener correctly faces -Z.
-        self.listener.set_orientation(
-            Quat::from_rotation_y(-yaw_radians),
-            Tween::default(),
-        );
+        self.listener
+            .set_orientation(Quat::from_rotation_y(-yaw_radians), Tween::default());
     }
 
     /// Give every gun report a fixed world-space emitter. The direct crack,
@@ -209,19 +207,21 @@ impl WeaponAudioEngine {
             Err(_) => return,
         };
 
-        let mut bass = match spatial.add_sub_track(
-            TrackBuilder::new().with_effect(FilterBuilder::new().cutoff(155.0)),
-        ) {
+        let mut bass = match spatial
+            .add_sub_track(TrackBuilder::new().with_effect(FilterBuilder::new().cutoff(155.0)))
+        {
             Ok(track) => track,
             Err(_) => return,
         };
-        let mut tail = match spatial.add_sub_track(TrackBuilder::new().with_effect(
-            ReverbBuilder::new()
-                .feedback(0.38)
-                .damping(0.72)
-                .stereo_width(0.42)
-                .mix(1.0),
-        )) {
+        let mut tail = match spatial.add_sub_track(
+            TrackBuilder::new().with_effect(
+                ReverbBuilder::new()
+                    .feedback(0.38)
+                    .damping(0.72)
+                    .stereo_width(0.42)
+                    .mix(1.0),
+            ),
+        ) {
             Ok(track) => track,
             Err(_) => return,
         };
@@ -249,8 +249,7 @@ impl WeaponAudioEngine {
         let _ = bass.play(sample.clone().with_settings(bass_settings));
         let _ = tail.play(sample.with_settings(tail_settings));
         if let Some(mechanical_sample) = mechanical {
-            let settings = StaticSoundSettings::new()
-                .volume(gain_to_decibels(mix.mech * 0.28));
+            let settings = StaticSoundSettings::new().volume(gain_to_decibels(mix.mech * 0.28));
             let _ = mechanical_track.play(mechanical_sample.with_settings(settings));
         }
 
@@ -294,7 +293,8 @@ impl WeaponAudioEngine {
         };
         self.update_listener(pose, player_yaw);
         let now = Instant::now();
-        self.shot_emitters.retain(|emitter| emitter.expires_at > now);
+        self.shot_emitters
+            .retain(|emitter| emitter.expires_at > now);
 
         // These flags are edge-triggered by the Rust fixed-step simulation.
         // Every event carries one listener pose; no per-render-frame JNI work.
@@ -313,10 +313,7 @@ impl WeaponAudioEngine {
         if flags & 0x02 != 0 {
             self.reload_track
                 .set_position(Vec3::from_array(pose.reload), Tween::default());
-            let reload = self
-                .magazine_release
-                .clone()
-                .volume(gain_to_decibels(0.78));
+            let reload = self.magazine_release.clone().volume(gain_to_decibels(0.78));
             let _ = self.reload_track.play(reload);
         }
         // The Rust reload timeline emits these at the magazine insertion and
@@ -353,10 +350,7 @@ impl WeaponAudioEngine {
         if flags & 0x80 != 0 {
             self.casing_track
                 .set_position(Vec3::from_array(pose.casing), Tween::default());
-            let hull = self
-                .shotgun_casing
-                .clone()
-                .volume(gain_to_decibels(0.42));
+            let hull = self.shotgun_casing.clone().volume(gain_to_decibels(0.42));
             let _ = self.casing_track.play(hull);
         }
         if flags & 0x100 != 0 {
@@ -375,7 +369,6 @@ impl WeaponAudioEngine {
             }
         }
     }
-
 }
 
 fn decode_sound(bytes: Vec<u8>) -> Result<StaticSoundData, String> {
