@@ -1508,38 +1508,38 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
     @Override
     public void close() {
-        if (worldMesh != null) {
-            worldMesh.dispose();
+        try {
+            if (worldMesh != null) {
+                worldMesh.dispose();
+            }
+            if (enemyMesh != null) {
+                enemyMesh.dispose();
+            }
+            if (itemMesh != null) {
+                itemMesh.dispose();
+            }
+            if (weaponMesh != null) {
+                weaponMesh.dispose();
+            }
+            if (sceneBuffer != null) {
+                sceneBuffer.dispose();
+            }
+            fullscreenQuad.dispose();
+            flashlightBeamMesh.dispose();
+            muzzleFlashMesh.dispose();
+            worldShader.dispose();
+            beamShader.dispose();
+            flashShader.dispose();
+            postShader.dispose();
+        } finally {
+            // Always release FPS GL state even if one GPU resource reports a
+            // disposal error. The owning scene repeats this after all child
+            // visuals are destroyed, making the hand-off order-independent.
+            restoreCampaign2DGlState();
         }
-        if (enemyMesh != null) {
-            enemyMesh.dispose();
-        }
-        if (itemMesh != null) {
-            itemMesh.dispose();
-        }
-        if (weaponMesh != null) {
-            weaponMesh.dispose();
-        }
-        if (sceneBuffer != null) {
-            sceneBuffer.dispose();
-        }
-        fullscreenQuad.dispose();
-        flashlightBeamMesh.dispose();
-        muzzleFlashMesh.dispose();
-        worldShader.dispose();
-        beamShader.dispose();
-        flashShader.dispose();
-        postShader.dispose();
-
-        // FpsGpuRenderer runs after the normal Noosa/LibGDX scene renderer and
-        // changes framebuffer, viewport, shader, texture, depth, culling,
-        // scissor and blend state. Restore a predictable 2D baseline after
-        // releasing the FPS resources; otherwise the next GameScene can inherit
-        // a stale render target or state and appear completely black.
-        restoreCampaign2DGlState();
     }
 
-    private static void restoreCampaign2DGlState() {
+    static void restoreCampaign2DGlState() {
         if (Gdx.gl30 == null || Gdx.graphics == null) {
             // A lost EGL context cannot be repaired here. LibGDX will recreate
             // its GL resources on the next context lifecycle callback.
