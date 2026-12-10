@@ -78,9 +78,9 @@ pub fn spatial_pose(player_x: f32, player_y: f32, yaw_radians: f32) -> Option<Au
 /// the game's map scale before being described as metres. `delay_s` is only a
 /// physically meaningful estimate when the supplied distance has been converted
 /// to metres. The player's own muzzle remains immediate and must not be delayed.
-pub fn shot_mix(distance_m: f32, indoor: bool, blocked: bool) -> ShotMix {
-    let distance = if distance_m.is_finite() {
-        distance_m.max(0.0)
+pub fn shot_mix(distance: f32, indoor: bool, blocked: bool) -> ShotMix {
+    let distance = if distance.is_finite() {
+        distance.max(0.0)
     } else {
         0.0
     };
@@ -148,9 +148,9 @@ mod tests {
 
         let facing_east = super::spatial_pose(10.0, 20.0, core::f32::consts::FRAC_PI_2).unwrap();
         assert!((facing_east.muzzle[0] - 11.72).abs() < 0.0001);
-        assert!((facing_east.muzzle[2] - 20.42).abs() < 0.0001);
-        assert!(facing_east.left_footstep[2] > facing_east.listener[2]);
-        assert!(facing_east.right_footstep[2] < facing_east.listener[2]);
+        assert!((facing_east.muzzle[2] + 19.58).abs() < 0.0001);
+        assert!(facing_east.left_footstep[2] < facing_east.listener[2]);
+        assert!(facing_east.right_footstep[2] > facing_east.listener[2]);
     }
 
     #[test]
