@@ -181,6 +181,8 @@ pub struct PlayerController {
     velocity: Vec2,
     yaw_radians: f32,
     pitch_radians: f32,
+    recoil_yaw_offset: f32,
+    recoil_pitch_offset: f32,
     config: ControllerConfig,
 }
 
@@ -207,6 +209,8 @@ impl PlayerController {
             velocity: Vec2::default(),
             yaw_radians: yaw_radians.rem_euclid(TAU),
             pitch_radians: 0.0,
+            recoil_yaw_offset: 0.0,
+            recoil_pitch_offset: 0.0,
             config,
         })
     }
@@ -219,19 +223,37 @@ impl PlayerController {
         self.velocity
     }
 
-    pub const fn yaw_radians(self) -> f32 {
-        self.yaw_radians
+    /// Effective yaw includes the decaying lateral impulse from the weapon.
+    pub fn yaw_radians(self) -> f32 {
+        (self.yaw_radians + self.recoil_yaw_offset).rem_euclid(TAU)
     }
 
-    pub const fn pitch_radians(self) -> f32 {
-        self.pitch_radians
+    /// Effective pitch includes the upward weapon impulse.
+    pub fn pitch_radians(self) -> f32 {
+        (self.pitch_radians + self.recoil_pitch_offset)
+            .clamp(-self.config.max_pitch_radians, self.config.max_pitch_radians)
+    }
+
+    /// Apply the same decaying impulse to the view direction and authoritative aim ray.
+    pub fn apply_recoil_impulse(
+        &mut self,
+        pitch_radians: f32,
+        yaw_radians: f32,
+    ) -> Result<(), ControllerError> {
+        if !pitch_radians.is_finite() || !yaw_radians.is_finite() {
+            return Err(ControllerError::NonFiniteInput);
+        }
+        self.recoil_pitch_offset =
+            (self.recoil_pitch_offset + pitch_radians).clamp(-0.22, 0.42);
+        self.recoil_yaw_offset = (self.recoil_yaw_offset + yaw_radians).clamp(-0.12, 0.12);
+        Ok(())
     }
 
     pub fn aim_ray(self) -> Result<AimRay, ControllerError> {
         AimRay::from_angles(
             Vec3::new(self.position.x, self.position.y, self.config.eye_height),
-            self.yaw_radians,
-            self.pitch_radians,
+            self.yaw_radians(),
+            self.pitch_radians(),
         )
         .map_err(ControllerError::AimRay)
     }
@@ -256,6 +278,10 @@ impl PlayerController {
             return Err(ControllerError::NonFiniteInput);
         }
 
+        // Exponential settling is independent of render frame rate at the fixed-step rate.
+        self.recoil_pitch_offset *= (-6.5 * delta_seconds).exp();
+        self.recoil_yaw_offset *= (-9.0 * delta_seconds).exp();
+
         self.yaw_radians =
             (self.yaw_radians + input.look_delta_x * self.config.look_sensitivity).rem_euclid(TAU);
         let vertical_look = if self.config.invert_y {
@@ -271,8 +297,9 @@ impl PlayerController {
 
         let forward_axis = input.move_forward.clamp(-1.0, 1.0);
         let right_axis = input.move_right.clamp(-1.0, 1.0);
-        let forward = Vec2::new(self.yaw_radians.sin(), self.yaw_radians.cos());
-        let right = Vec2::new(self.yaw_radians.cos(), -self.yaw_radians.sin());
+        let effective_yaw = self.yaw_radians();
+        let forward = Vec2::new(effective_yaw.sin(), effective_yaw.cos());
+        let right = Vec2::new(effective_yaw.cos(), -effective_yaw.sin());
         let mut desired_direction = forward.scaled(forward_axis).plus(right.scaled(right_axis));
         let direction_length = desired_direction.length();
         if direction_length > 1.0 {
@@ -388,6 +415,28 @@ mod tests {
             .unwrap();
         assert!(player.yaw_radians() > 0.0);
         assert!((player.pitch_radians() - 1.45).abs() < 0.0001);
+    }
+
+    #[test]
+    fn recoil_impulse_moves_shared_aim_ray_and_springs_back() {
+        let map = open_map();
+        let mut player =
+            PlayerController::new(Vec2::new(10.0, 10.0), 0.0, ControllerConfig::default()).unwrap();
+        let baseline = player.aim_ray().unwrap().direction;
+        player.apply_recoil_impulse(0.08, 0.018).unwrap();
+        let kicked = player.aim_ray().unwrap().direction;
+        assert!(kicked.z > baseline.z);
+        assert!(player.yaw_radians() > 0.0);
+
+        for _ in 0..120 {
+            player
+                .update(1.0 / 120.0, ControlInput::default(), collision(&map))
+                .unwrap();
+        }
+        let settled = player.aim_ray().unwrap().direction;
+        assert!(settled.z < kicked.z);
+        assert!(player.pitch_radians().abs() < 0.002);
+        assert!(player.yaw_radians() < 0.002 || player.yaw_radians() > TAU - 0.002);
     }
 
     #[test]
