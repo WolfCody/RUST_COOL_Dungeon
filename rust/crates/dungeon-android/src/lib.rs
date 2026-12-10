@@ -10,12 +10,12 @@ mod viewmodel_jni;
 
 use dungeon_core::{
     bleeding,
-    buffs::{process_shields, ShieldBuff as CoreShieldBuff},
     blob_effects::{
         self, FireCellInput, FireCellOutcome, FreezingCellOutcome, FreezingCharacterInput,
         FreezingCharacterOutcome,
     },
     blobs::{evolve_blob_buffers, BlobTick},
+    buffs::{process_shields, ShieldBuff as CoreShieldBuff},
     burning::{BurningState, BurningTickInput},
     character_damage::{calculate_pre_shield_damage, DamageModifiers},
     combat_math::WeaponAugment,
@@ -1966,7 +1966,6 @@ mod hero_damage_reduction_jni_tests {
     }
 }
 
-
 /// Apply shield priorities and absorption using the shared Rust gameplay model.
 ///
 /// Mutates `shielding` in place and returns `[remaining_damage, processed_index...]`
@@ -2059,10 +2058,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_buff
         Ok(array) => array,
         Err(_) => return std::ptr::null_mut(),
     };
-    if env
-        .set_int_array_region(&result_array, 0, &result)
-        .is_err()
-    {
+    if env.set_int_array_region(&result_array, 0, &result).is_err() {
         return std::ptr::null_mut();
     }
     result_array.into_raw() as jni::sys::jintArray
