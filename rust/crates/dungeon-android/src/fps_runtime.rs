@@ -2242,6 +2242,27 @@ mod tests {
     }
 
     #[test]
+    fn saiga12_weapon_swap_preserves_both_magazines_and_changes_snapshot_id() {
+        let mut session = test_session();
+        let ak_before = session.runtime.weapon();
+        assert_eq!(ak_before.magazine(), 30);
+        assert_eq!(ak_before.reserve(), u16::MAX);
+        assert_eq!(session.state_snapshot()[ACTIVE_WEAPON_INDEX], 0.0);
+
+        session.switch_weapon();
+        let saiga = session.runtime.weapon();
+        assert_eq!(saiga.magazine(), 8);
+        assert_eq!(saiga.reserve(), 40);
+        assert_eq!(session.state_snapshot()[ACTIVE_WEAPON_INDEX], 1.0);
+
+        session.switch_weapon();
+        let ak_after = session.runtime.weapon();
+        assert_eq!(ak_after.magazine(), 30);
+        assert_eq!(ak_after.reserve(), u16::MAX);
+        assert_eq!(session.state_snapshot()[ACTIVE_WEAPON_INDEX], 0.0);
+    }
+
+    #[test]
     fn touch_look_pixels_apply_rust_sensitivity_once() {
         let mut session = test_session();
         session
@@ -2334,7 +2355,7 @@ mod tests {
         assert_eq!(BACKPACK_ITEMS_START, 455);
         assert_eq!(BACKPACK_ITEM_STRIDE, 3);
         assert_eq!(BACKPACK_MAX_SLOTS, 32);
-        assert_eq!(OUTPUT_FLOATS, 551);
+        assert_eq!(OUTPUT_FLOATS, 552);
     }
 
     #[test]
