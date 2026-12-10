@@ -18,7 +18,7 @@ use dungeon_render::viewmodel::{
     ak47_viewmodel_triangle_count, render_ak47_viewmodel_gpu, ViewmodelPose,
 };
 use dungeon_render::world_mesh::{build_grid_mesh, WorldMesh};
-use jni::objects::{JBooleanArray, JClass, JFloatArray, JIntArray};
+use jni::objects::{JBooleanArray, JClass, JFloatArray, JIntArray, JString};
 use jni::sys::{jboolean, jfloat, jint, jlong};
 use jni::JNIEnv;
 use std::collections::HashMap;
@@ -1743,7 +1743,7 @@ mod tests {
         assert_eq!(session.runtime.weapon().magazine(), 29);
 
         session
-            .step(1.0 / SIMULATION_HZ as f64, idle, true)
+            .step(1.0 / SIMULATION_HZ as f64, idle, true, false)
             .unwrap();
         assert_ne!(session.frame_event_flags & EVENT_RELOAD_STARTED, 0);
         assert!(session.last_reload_progress > 0.0);
@@ -1751,7 +1751,7 @@ mod tests {
         let mut insert_seen = false;
         for _ in 0..150 {
             session
-                .step(1.0 / SIMULATION_HZ as f64, idle, false)
+                .step(1.0 / SIMULATION_HZ as f64, idle, false, false)
                 .unwrap();
             if session.frame_event_flags & EVENT_MAGAZINE_INSERTED != 0 {
                 insert_seen = true;
@@ -1766,7 +1766,7 @@ mod tests {
         let mut bolt_seen = false;
         for _ in 0..160 {
             session
-                .step(1.0 / SIMULATION_HZ as f64, idle, false)
+                .step(1.0 / SIMULATION_HZ as f64, idle, false, false)
                 .unwrap();
             if session.frame_event_flags & EVENT_BOLT_RELEASED != 0 {
                 bolt_seen = true;
@@ -1946,7 +1946,7 @@ mod tests {
         };
 
         session
-            .step(1.0 / SIMULATION_HZ as f64, controls, false)
+            .step(1.0 / SIMULATION_HZ as f64, controls, false, false)
             .unwrap();
         let impact_state = session.state_snapshot();
         assert!(session.camera_impact > 0.99);
@@ -1961,7 +1961,7 @@ mod tests {
         };
         for _ in 0..SIMULATION_HZ {
             session
-                .step(1.0 / SIMULATION_HZ as f64, idle, false)
+                .step(1.0 / SIMULATION_HZ as f64, idle, false, false)
                 .unwrap();
         }
 
