@@ -240,7 +240,7 @@ impl AndroidFpsSession {
         {
             return Err("FPS level contains an invalid item-heap snapshot".to_owned());
         }
-        if backpack_items.len() > MAX_BACKPACK_ITEMS
+        if backpack_items.len() > BACKPACK_MAX_SLOTS
             || backpack_items.iter().any(|item| {
                 item.instance_id == 0
                     || item.type_id == 0
@@ -2010,9 +2010,11 @@ mod tests {
             .unwrap();
 
         assert_eq!(session.state_snapshot()[FLASHLIGHT_ENABLED_INDEX], 1.0);
-        assert_eq!(FLASHLIGHT_ON_INDEX, 452);
-        assert_eq!(BACKPACK_COUNT_INDEX, 453);
-        assert_eq!(BACKPACK_DATA_START, 455);
+        assert_eq!(FLASHLIGHT_ENABLED_INDEX, 452);
+        assert_eq!(BACKPACK_CAPACITY_INDEX, 453);
+        assert_eq!(BACKPACK_ITEM_COUNT_INDEX, 454);
+        assert_eq!(BACKPACK_ITEMS_START, 455);
+        assert_eq!(BACKPACK_ITEM_STRIDE, 3);
         assert_eq!(OUTPUT_FLOATS, 551);
     }
 
