@@ -160,7 +160,9 @@ fn visit_glb_node(
             MeshPart::Receiver => 0,
             MeshPart::Bolt => 1,
             MeshPart::Magazine => 2,
-            MeshPart::Paws => unreachable!("procedural paws are not glTF nodes"),
+            MeshPart::Paws | MeshPart::Flashlight => {
+                unreachable!("procedural viewmodel parts are not glTF nodes")
+            },
         };
         let mesh = node.mesh().ok_or(ViewmodelError::InvalidGlbMesh)?;
         seen_parts[part_index] = true;
@@ -261,6 +263,7 @@ fn visit_glb_node(
                     MeshPart::Bolt => [0.42, 0.46, 0.50],
                     MeshPart::Magazine => [0.27, 0.31, 0.35],
                     MeshPart::Paws => [1.0, 1.0, 1.0],
+                    MeshPart::Flashlight => [0.72, 0.78, 0.84],
                 };
                 let base_color = [
                     (luminance * finish[0]).clamp(0.0, 1.0),
@@ -747,7 +750,6 @@ fn append_ak102_detail_geometry(triangles: &mut Vec<MeshTriangle>) {
             triangles,
             [x, 0.214, 0.0],
             [0.021, 0.012, 0.135],
-            [0.035, 0.041, 0.049],
             [0.052, 0.059, 0.066],
         );
     }

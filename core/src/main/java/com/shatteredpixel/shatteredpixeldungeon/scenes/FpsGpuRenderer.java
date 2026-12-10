@@ -316,6 +316,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
                                 Vector3 lampPosition, Vector3 lampDirection, float lampIntensity) {
         GL30 gl = Gdx.gl30;
         boolean cullingWasEnabled = gl.glIsEnabled(GL30.GL_CULL_FACE);
+        // The imported GLB contains per-node winding differences. Render this
+        // foreground-only viewmodel double-sided while retaining Z testing.
         // Imported GLB nodes contain mixed winding. Keep depth testing, but
         // draw the close viewmodel double-sided so the rifle and paws stay solid.
         gl.glDisable(GL30.GL_CULL_FACE);
@@ -419,6 +421,22 @@ public final class FpsGpuRenderer implements AutoCloseable {
         float bobX = (float)Math.sin(state[RustFpsBridge.BOB_PHASE]) * 0.025f;
         float bobY = (float)Math.cos(state[RustFpsBridge.BOB_PHASE]) * 0.020f;
         float sway = state[RustFpsBridge.CAMERA_YAW_SWAY];
+
+        float modelScale = 0.42f;
+
+        // Bodycam hold: the rifle sits close enough to read, with the stock and
+        // right paw on screen-right while the muzzle points across the frame
+        // toward the reticle. The paws remain inside the lower landscape frustum.
+        weaponPosition.set(weaponCamera.position)
+                .mulAdd(weaponCamera.direction, 2.0f)
+                .mulAdd(right, 0.43f + bobX + sway * 0.10f)
+                .mulAdd(up, -0.025f + bobY - recoil * 0.08f);
+
+        // Local +X is stock-to-muzzle. Rotate it forward and screen-left;
+        // +Y follows camera-up and +Z exposes the side of the rifle/paws.
+        axisX.set(weaponCamera.direction).mulAdd(right, -0.50f).nor().scl(modelScale);
+        axisY.set(up).scl(modelScale);
+        axisZ.set(axisX).crs(axisY).nor().scl(modelScale);
 
         // The glTF's local +X axis is the barrel/muzzle. Aim it forward and
         // slightly across the view so the muzzle sits near the reticle while
