@@ -93,7 +93,8 @@ public final class FpsAudio implements AutoCloseable {
             return;
         }
         if ((flags & RustFpsBridge.EVENT_SHOT) != 0 && shots != null && shots.length > 0) {
-            Sound selected = shots[shotSequence++ % shots.length];
+            Sound selected = shots[shotSequence];
+            shotSequence = (shotSequence + 1) % shots.length;
             play(selected, flags, RustFpsBridge.EVENT_SHOT, volume);
         }
         play(magazineRelease, flags, RustFpsBridge.EVENT_RELOAD_STARTED, volume);
