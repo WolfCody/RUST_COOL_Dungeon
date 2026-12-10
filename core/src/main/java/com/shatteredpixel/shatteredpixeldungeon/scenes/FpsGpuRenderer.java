@@ -109,6 +109,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "uniform sampler2D u_scene;",
             "uniform vec2 u_resolution;",
             "uniform float u_lens;",
+            "uniform float u_chroma;",
             "uniform float u_vignette;",
             "uniform float u_grain;",
             "uniform float u_scanlines;",
@@ -123,8 +124,13 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  float radius2 = dot(centred, centred);",
             "  vec2 warped = centred * (1.0 + u_lens * radius2);",
             "  vec2 uv = 0.5 + warped / vec2(aspect, 1.0);",
+            "  vec2 radial = normalize(centred + vec2(0.00001));",
+            "  vec2 fringe = radial * (u_chroma * radius2) / vec2(aspect, 1.0);",
             "  float inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);",
-            "  vec3 colour = texture(u_scene, clamp(uv, 0.0, 1.0)).rgb;",
+            "  float red = texture(u_scene, clamp(uv + fringe, 0.0, 1.0)).r;",
+            "  float green = texture(u_scene, clamp(uv, 0.0, 1.0)).g;",
+            "  float blue = texture(u_scene, clamp(uv - fringe, 0.0, 1.0)).b;",
+            "  vec3 colour = vec3(red, green, blue);
             "  float vignette = 1.0 - u_vignette * smoothstep(0.08, 0.90, radius2);",
             "  float grain = (noise(gl_FragCoord.xy) - 0.5) * u_grain;",
             "  float scan = 1.0 - u_scanlines * (0.5 + 0.5 * sin(gl_FragCoord.y * 3.14159265));",
@@ -530,9 +536,11 @@ public final class FpsGpuRenderer implements AutoCloseable {
             // Radial barrel warp is the camera lens itself: the whole rendered
             // world and the held AK/paws bend together, while the HUD stays sharp.
             postShader.setUniformf("u_lens",
-                    clamp(state[RustFpsBridge.LENS_DISTORTION] * 0.50f, 0.0f, 0.16f));
+                    clamp(state[RustFpsBridge.LENS_DISTORTION] * 1.0f, 0.0f, 0.24f));
+            postShader.setUniformf("u_chroma",
+                    clamp(state[RustFpsBridge.CHROMATIC_ABERRATION] * 0.30f, 0.0f, 0.055f));
             postShader.setUniformf("u_vignette",
-                    clamp(state[RustFpsBridge.VIGNETTE] * 1.12f, 0.0f, 0.80f));
+                    clamp(state[RustFpsBridge.VIGNETTE] * 2.2f, 0.0f, 0.92f));
             postShader.setUniformf("u_grain",
                     clamp(state[RustFpsBridge.SENSOR_GRAIN] * 0.85f, 0.0f, 0.12f));
             postShader.setUniformf("u_scanlines",
