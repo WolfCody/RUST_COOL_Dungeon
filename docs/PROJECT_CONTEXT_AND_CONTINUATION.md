@@ -361,3 +361,15 @@ This addendum supersedes the older CI snapshot and records the recovered state a
 7. Re-run the Android build on PR #403 and verify the APK contains the expected Rust JNI libraries; fix any next Android compile/package error without weakening CI.
 8. Recalculate Rust production SLOC only from the current commit. Treat the metric as source-volume evidence, not proof that gameplay parity is complete.
 
+### Measured Rust production SLOC baseline — 2026-12-10
+
+The latest fully successful Rust-check metric step available in the recovered history is workflow **#762** on source commit `0b07a6eaea3e7ee7fff33691defe05513b9f1a3c`. Its `tools/rust_migration_metrics.py` output reports:
+
+| Production source | Non-empty, non-comment-only lines |
+|---|---:|
+| Java | 169,211 |
+| Rust | 14,730 |
+| Non-Rust total | 169,211 |
+| Total | 183,941 |
+
+**Measured Rust share: 8.01%.** The interim 75% milestone is still 66.99 percentage points away; 100% remains the final target. Do not infer a higher percentage from the number of migrated subsystems or PRs. This report is a source-volume metric, not proof of behavioral parity or production integration. Re-run the script on the exact candidate commit before every future percentage claim.
