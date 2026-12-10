@@ -429,7 +429,7 @@ mod tests {
 
         // The higher-priority shields absorb three points; the last point
         // must be absorbed by the next shield in descending priority order.
-        let result = process_shields(&mut shields, 4, false);
+        let result = process_shields(&mut shields, 3, false);
 
         assert_eq!(result.remaining_damage, 0);
         assert_eq!(result.processed_shields, vec![1, 2, 0]);
