@@ -20,11 +20,13 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int ITEM_DATA_START = 193;
     public static final int ITEM_DATA_STRIDE = 4;
     public static final int MAX_ITEMS = 64;
-    public static final int STATE_FLOATS = 495;
     public static final int FLASHLIGHT_ON = 452;
-    public static final int BACKPACK_COUNT = 453;
-    public static final int BACKPACK_CAPACITY = 454;
+    public static final int FLASHLIGHT_ENABLED = FLASHLIGHT_ON;
+    public static final int BACKPACK_CAPACITY = 453;
+    public static final int BACKPACK_COUNT = 454;
+    public static final int BACKPACK_ITEM_COUNT = BACKPACK_COUNT;
     public static final int BACKPACK_DATA_START = 455;
+    public static final int BACKPACK_ITEMS_START = BACKPACK_DATA_START;
     public static final int BACKPACK_ITEM_STRIDE = 3;
     public static final int MAX_BACKPACK_ITEMS = 32;
     public static final int STATE_FLOATS = BACKPACK_DATA_START + MAX_BACKPACK_ITEMS * BACKPACK_ITEM_STRIDE;
@@ -69,12 +71,6 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int BOLT_CYCLE = 449;
     public static final int MUZZLE_FLASH = 450;
     public static final int WORLD_MESH_REVISION = 451;
-    public static final int FLASHLIGHT_ENABLED = 452;
-    public static final int BACKPACK_CAPACITY = 453;
-    public static final int BACKPACK_ITEM_COUNT = 454;
-    public static final int BACKPACK_ITEMS_START = 455;
-    public static final int BACKPACK_ITEM_STRIDE = 2;
-    public static final int MAX_BACKPACK_ITEMS = 20;
     public static final int GPU_VERTEX_STRIDE = 12;
 
     private final float[] state = new float[STATE_FLOATS];
@@ -145,31 +141,7 @@ public final class RustFpsBridge implements AutoCloseable {
         return ak47GpuVertices;
     }
 
-    public int columnCount() {
-        return columns.length / RAY_STRIDE;
-    }
-
-    public float[] ak47Triangles() {
-        return ak47Triangles;
-    }
-
-    public int ak47TriangleCount() {
-        return (ak47Triangles.length - VIEWMODEL_METADATA_FLOATS)
-                / VIEWMODEL_FLOATS_PER_TRIANGLE;
-    }
-
-    public float muzzleFlashX() {
-        return ak47Triangles[ak47TriangleCount() * VIEWMODEL_FLOATS_PER_TRIANGLE];
-    }
-
-    public float muzzleFlashY() {
-        return ak47Triangles[ak47TriangleCount() * VIEWMODEL_FLOATS_PER_TRIANGLE + 1];
-    }
-
-    public float muzzleFlashIntensity() {
-        return ak47Triangles[ak47TriangleCount() * VIEWMODEL_FLOATS_PER_TRIANGLE + 2];
-    }
-
+    /** One JNI call advances Rust simulation and returns all per-frame GPU state. */
     public void step(float deltaSeconds, float moveForward, float moveRight,
                      float lookX, float lookY, boolean sprint,
                      boolean triggerHeld, boolean reloadPressed,
@@ -200,23 +172,6 @@ public final class RustFpsBridge implements AutoCloseable {
         worldMeshRevision = revision;
     }
 
-    public void castColumns(float fieldOfViewRadians, float maxDistance) {
-        requireOpen();
-        if (!nativeCastColumns(handle, fieldOfViewRadians, maxDistance, columns)) {
-            throw new IllegalStateException("Rust FPS raycast failed");
-        }
-    }
-
-    public void renderAk47(float width, float height, float recoil,
-                           float bobPhase, float cameraPitch, float cameraYawSway,
-                           float reloadProgress, float boltCycle, float muzzleFlash) {
-        requireOpen();
-        int written = nativeRenderAk47Viewmodel(width, height, recoil, bobPhase,
-                cameraPitch, cameraYawSway, reloadProgress, boltCycle, muzzleFlash,
-                ak47Triangles);
-        if (written != ak47TriangleCount()) {
-            throw new IllegalStateException("Rust AK-47 viewmodel projection failed");
-        }
     public String backpackNameForId(int instanceId) {
         int index = instanceId - 1;
         return index >= 0 && index < backpackNames.length
@@ -359,8 +314,6 @@ public final class RustFpsBridge implements AutoCloseable {
             float moveForward, float moveRight, float lookX, float lookY,
             boolean sprint, boolean triggerHeld, boolean reloadPressed,
             boolean flashlightTogglePressed, float[] output, float[] weaponOutput);
-    private static native boolean nativeCastColumns(long handle, float fieldOfView,
-            float maxDistance, float[] output);
     private static native boolean nativeResetClock(long handle);
     private static native void nativeDestroy(long handle);
 }
