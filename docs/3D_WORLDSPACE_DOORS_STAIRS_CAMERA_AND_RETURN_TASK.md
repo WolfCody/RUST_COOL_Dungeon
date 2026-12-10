@@ -159,3 +159,43 @@ Therefore a set of decorative stair triangles would not implement traversal. The
 
 
 - Follow-up correction in `824675c`: the captured enemy array contains only living enemies, and its fourth slot is a combat profile, not an alive flag. Profile 0 is valid for passive/other enemies, so the initial-bearing helper now considers every captured enemy instead of incorrectly skipping profile-0 targets.
+
+
+## Owner device report — FPS target visibility and CharSprite crash (2026-12-10)
+
+### Screenshot telemetry
+
+The owner supplied two FPS screenshots while looking for the green campaign snakes:
+
+- Screenshot A: player XY approximately (10.5, 3.3), yaw 178°, pitch -4°, camera eye Z 1.36, nominal floor 0 / ceiling 2.8; nearest target kind 1 at distance 10.0, classified BEHIND.
+- Screenshot B: player XY approximately (9.3, 2.2), yaw 174°, pitch -3°, camera eye Z 1.36, nominal floor 0 / ceiling 2.8; nearest target kind 2 at distance 10.3, classified BEHIND.
+- The center of the rendered world is dominated by dense blue/black noisy geometry; the target silhouettes are not legible. The held AK-102 is also not recognizable in the foreground.
+- Since pitch is close to horizontal, these two captures do not support the earlier simple theory that the camera is looking straight at the ceiling. The repeated BEHIND result is more actionable: validate map-row/world-Y conversion, enemy center coordinates, camera yaw sign/forward basis, and the telemetry's ahead/behind dot against the actual renderer basis. Do not invert yaw or move enemies until that contract is proven.
+- Next diagnostic should expose target delta X/Y and the computed forward dot (not just the BEHIND label), and optionally draw a small world-space marker at the nearest enemy's exact Rust coordinates. Compare it with the target's 2D tile and camera direction.
+
+### Runtime error: likely detached campaign sprite
+
+The owner reported a truncated message beginning:
+
+`RUST FPS ERROR: Attempt to invoke virtual method 'void com.shatteredpixel.shatteredpixeldungeon.sprites.CharSp...`
+
+Code inspection found a high-confidence null-sprite crash path during FPS campaign kill finalization:
+
+1. `RustFpsScene.syncRustActorsToCampaign()` finalizes a Rust-killed original `Mob` by calling `mob.die(hero)`.
+2. `Mob.destroy()` awards XP and unconditionally called `Dungeon.hero.sprite.showStatusWithIcon(...)`.
+3. The FPS scene may run without an attached 2D Noosa Hero sprite. In that case the gameplay death/XP callback can throw a NullPointerException even though the actual XP award should still proceed.
+4. Base `Char.die()` also unconditionally called `sprite.die()`, which is unsafe for any campaign actor whose visual sprite is detached.
+
+### Defensive fixes committed
+
+- `bc52d64`: guard optional XP/healing floating-text calls in `Mob` when `Dungeon.hero.sprite == null`. XP and healing state still update; only the optional visual popup is skipped.
+- `5b618e0`: guard `Char.die()` against a null actor sprite while preserving the gameplay death/destroy path.
+- These changes address the identified null-sprite paths, but the exact user crash is not fully confirmed because the supplied error text is truncated. Obtain the complete exception message and stack trace if it persists; search for any additional caller identified by the exact failing CharSprite method.
+
+### Acceptance tests
+
+1. Kill a campaign enemy in FPS with its 2D sprite detached. Confirm no CharSprite exception, XP is awarded once, loot/death callbacks run once, and the dead enemy stays dead after returning to 2D.
+2. Trigger a campaign effect that kills an actor with a null sprite; confirm safe cleanup.
+3. Confirm no XP/healing floating-text popup is expected during FPS; normal 2D popup behavior remains unchanged.
+4. Verify the target direction marker and numeric delta agree with the snake's 2D tile before changing yaw or enemy transforms.
+5. Confirm the noisy world pass is investigated independently (mesh/material upload, texture sampling, depth/normal/fog and framebuffer scaling); do not mistake flashlight grain for a world-space elevation measurement.
