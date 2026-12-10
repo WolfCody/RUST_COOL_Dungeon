@@ -41,7 +41,7 @@ public final class FpsAudio implements AutoCloseable {
         byte[] saigaShotWave = bridge.generateSaigaShot();
         byte[] rifleCasingWave = bridge.generateCasing(0);
         byte[] shotgunCasingWave = bridge.generateCasing(1);
-        byte[][] footstepWaves = new byte[] {
+        byte[][] footstepWaves = new byte[][] {
                 bridge.generateFootstep(0),
                 bridge.generateFootstep(1),
                 bridge.generateFootstep(2)
@@ -99,7 +99,7 @@ public final class FpsAudio implements AutoCloseable {
                     "fps_audio/ak47_near_take_0" + (take + 1) + ".wav.b64")
                     .readString("UTF-8").replaceAll("\\s", "");
             byte[] sample = Base64Coder.decode(encoded);
-            return isPcmWave(sample) ? sample : bridge.generateFallbackShot();
+            return isPcmWave(sample) ? bridge.prepareRecordedShot(sample) : bridge.generateFallbackShot();
         } catch (RuntimeException ignored) {
             return bridge.generateFallbackShot();
         }
