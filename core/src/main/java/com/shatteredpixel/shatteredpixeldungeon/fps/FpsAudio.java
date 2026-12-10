@@ -5,7 +5,7 @@ import com.badlogic.gdx.audio.Sound;
 import com.badlogic.gdx.files.FileHandle;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
 
-import java.util.Base64;
+import com.badlogic.gdx.utils.Base64Coder;
 
 /**
  * Local procedural audio for the Rust-owned FPS weapon events.
@@ -54,7 +54,7 @@ public final class FpsAudio implements AutoCloseable {
                 if (assetPath != null) {
                     try {
                         String encoded = Gdx.files.internal(assetPath).readString("UTF-8").trim();
-                        wave = Base64.getDecoder().decode(encoded);
+                        wave = Base64Coder.decode(encoded);
                     } catch (RuntimeException ignored) {
                         // Retain the generated fallback if the bundled recording cannot be read.
                     }
