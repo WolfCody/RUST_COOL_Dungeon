@@ -98,110 +98,61 @@ pub fn build_grid_mesh(
         }
     }
 
+    let full_walls = (0..area)
+        .map(|index| solid[index] && is_full_height_wall(tile_types[index]))
+        .collect::<Vec<_>>();
+    let pits = tile_types.iter().map(|tile| *tile == 0).collect::<Vec<_>>();
     let mut vertices = Vec::with_capacity(area.min(8_192) * 24 * WORLD_VERTEX_STRIDE);
     for y in 0..height {
         for x in 0..width {
             let index = y * width + x;
-            if solid[index] {
+            if full_walls[index] {
                 continue;
             }
 
+            let tile = tile_types[index];
             let floor = floor_heights[index];
             let ceiling = ceiling_heights[index];
-            let floor_color = floor_color(tile_types[index]);
-            let ceiling_color = ceiling_color(tile_types[index]);
-            let wall_color = wall_color(tile_types[index]);
+            let ceiling_tint = ceiling_color(tile);
+            let surface_tint = floor_color(tile);
 
-            // Floor faces up (+Z); ceiling faces down (-Z).
-            append_quad(
-                &mut vertices,
-                [
-                    [x as f32, y as f32, floor],
-                    [x as f32 + 1.0, y as f32, floor],
-                    [x as f32 + 1.0, y as f32 + 1.0, floor],
-                    [x as f32, y as f32 + 1.0, floor],
-                ],
-                [0.0, 0.0, 1.0],
-                floor_color,
-                [
-                    [x as f32, y as f32],
-                    [x as f32 + 1.0, y as f32],
-                    [x as f32 + 1.0, y as f32 + 1.0],
-                    [x as f32, y as f32 + 1.0],
-                ],
+            // A chasm retains the room ceiling but has no walkable floor.
+            // Its dark lower basin and vertical sides make the opening visible.
+            if pits[index] {
+                append_ceiling(&mut vertices, x, y, ceiling, ceiling_tint)?;
+                append_pit_volume(&mut vertices, x, y, floor, tile)?;
+                continue;
+            }
+
+            append_floor(&mut vertices, x, y, floor, surface_tint)?;
+            append_ceiling(&mut vertices, x, y, ceiling, ceiling_tint)?;
+
+            // Legacy Level.solid includes furniture and obstacles. Render
+            // those as low props while keeping their collision cells blocked.
+            if solid[index] {
+                append_obstacle_box(&mut vertices, x, y, floor, prop_height(tile), tile)?;
+            }
+
+            let material = wall_color(tile);
+            append_edge(
+                &mut vertices, width, height, &full_walls,
+                x, y, floor, ceiling, -1, 0, material,
             )?;
-            append_quad(
-                &mut vertices,
-                [
-                    [x as f32, y as f32, ceiling],
-                    [x as f32 + 1.0, y as f32, ceiling],
-                    [x as f32 + 1.0, y as f32 + 1.0, ceiling],
-                    [x as f32, y as f32 + 1.0, ceiling],
-                ],
-                [0.0, 0.0, -1.0],
-                ceiling_color,
-                [
-                    [x as f32, y as f32],
-                    [x as f32 + 1.0, y as f32],
-                    [x as f32 + 1.0, y as f32 + 1.0],
-                    [x as f32, y as f32 + 1.0],
-                ],
+            append_edge(
+                &mut vertices, width, height, &full_walls,
+                x, y, floor, ceiling, 1, 0, material,
+            )?;
+            append_edge(
+                &mut vertices, width, height, &full_walls,
+                x, y, floor, ceiling, 0, -1, material,
+            )?;
+            append_edge(
+                &mut vertices, width, height, &full_walls,
+                x, y, floor, ceiling, 0, 1, material,
             )?;
 
-            append_edge(
-                &mut vertices,
-                width,
-                height,
-                solid,
-                x,
-                y,
-                floor,
-                ceiling,
-                -1,
-                0,
-                wall_color,
-            )?;
-            append_edge(
-                &mut vertices,
-                width,
-                height,
-                solid,
-                x,
-                y,
-                floor,
-                ceiling,
-                1,
-                0,
-                wall_color,
-            )?;
-            append_edge(
-                &mut vertices,
-                width,
-                height,
-                solid,
-                x,
-                y,
-                floor,
-                ceiling,
-                0,
-                -1,
-                wall_color,
-            )?;
-            append_edge(
-                &mut vertices,
-                width,
-                height,
-                solid,
-                x,
-                y,
-                floor,
-                ceiling,
-                0,
-                1,
-                wall_color,
-            )?;
-
-            // Emit step faces only from the lower-floor/lower-ceiling side.
+            // Emit height transitions only between open floor cells. Solid
+            // props and pits own their geometry and must not gain full walls.
             for (dx, dy) in [(-1_i32, 0_i32), (1, 0), (0, -1), (0, 1)] {
                 let nx = x as i32 + dx;
                 let ny = y as i32 + dy;
@@ -209,7 +160,7 @@ pub fn build_grid_mesh(
                     continue;
                 }
                 let neighbour = ny as usize * width + nx as usize;
-                if solid[neighbour] {
+                if full_walls[neighbour] || solid[neighbour] || pits[neighbour] {
                     continue;
                 }
 
@@ -218,28 +169,14 @@ pub fn build_grid_mesh(
                 let face_normal = [-(dx as f32), -(dy as f32), 0.0];
                 if neighbour_floor > floor + 0.001 {
                     append_wall_segment(
-                        &mut vertices,
-                        x,
-                        y,
-                        dx,
-                        dy,
-                        floor,
-                        neighbour_floor,
-                        face_normal,
-                        wall_color,
+                        &mut vertices, x, y, dx, dy, floor, neighbour_floor,
+                        face_normal, material,
                     )?;
                 }
                 if neighbour_ceiling < ceiling - 0.001 {
                     append_wall_segment(
-                        &mut vertices,
-                        x,
-                        y,
-                        dx,
-                        dy,
-                        neighbour_ceiling,
-                        ceiling,
-                        face_normal,
-                        ceiling_color,
+                        &mut vertices, x, y, dx, dy, neighbour_ceiling, ceiling,
+                        face_normal, ceiling_tint,
                     )?;
                 }
             }
@@ -249,12 +186,204 @@ pub fn build_grid_mesh(
     Ok(WorldMesh { vertices })
 }
 
+
+fn is_full_height_wall(tile: i32) -> bool {
+    // Shattered Pixel Dungeon Terrain IDs: wall, doors, wall-decoration,
+    // secret door, locked exit, crystal door and skeleton-key door.
+    matches!(tile, 4 | 5 | 10 | 12 | 16 | 21 | 31 | 38)
+}
+
+fn prop_height(tile: i32) -> f32 {
+    match tile {
+        13 => 0.88,               // barricade
+        27 => 1.82,               // bookshelf
+        23 | 39 => 0.95,          // custom solid decoration
+        25 | 26 | 33 | 34 => 1.35, // statues and region decorations
+        28 => 0.92,               // alchemy station
+        35 => 1.22,               // mine crystal
+        36 => 0.78,               // mine boulder
+        _ => 0.72,
+    }
+}
+
+fn append_floor(
+    vertices: &mut Vec<f32>,
+    x: usize,
+    y: usize,
+    height: f32,
+    color: [f32; 4],
+) -> Result<(), WorldMeshError> {
+    let x0 = x as f32;
+    let y0 = y as f32;
+    append_quad(
+        vertices,
+        [
+            [x0, y0, height],
+            [x0 + 1.0, y0, height],
+            [x0 + 1.0, y0 + 1.0, height],
+            [x0, y0 + 1.0, height],
+        ],
+        [0.0, 0.0, 1.0],
+        color,
+        [[x0, y0], [x0 + 1.0, y0], [x0 + 1.0, y0 + 1.0], [x0, y0 + 1.0]],
+    )
+}
+
+fn append_ceiling(
+    vertices: &mut Vec<f32>,
+    x: usize,
+    y: usize,
+    height: f32,
+    color: [f32; 4],
+) -> Result<(), WorldMeshError> {
+    let x0 = x as f32;
+    let y0 = y as f32;
+    append_quad(
+        vertices,
+        [
+            [x0, y0, height],
+            [x0 + 1.0, y0, height],
+            [x0 + 1.0, y0 + 1.0, height],
+            [x0, y0 + 1.0, height],
+        ],
+        [0.0, 0.0, -1.0],
+        color,
+        [[x0, y0], [x0 + 1.0, y0], [x0 + 1.0, y0 + 1.0], [x0, y0 + 1.0]],
+    )
+}
+
+fn append_pit_volume(
+    vertices: &mut Vec<f32>,
+    x: usize,
+    y: usize,
+    rim: f32,
+    tile: i32,
+) -> Result<(), WorldMeshError> {
+    const PIT_DEPTH: f32 = 3.5;
+    let bottom = rim - PIT_DEPTH;
+    let x0 = x as f32;
+    let y0 = y as f32;
+    let dark = if tile == 0 {
+        [0.010, 0.015, 0.018, 1.0]
+    } else {
+        [0.016, 0.020, 0.022, 1.0]
+    };
+    append_quad(
+        vertices,
+        [
+            [x0, y0, bottom],
+            [x0 + 1.0, y0, bottom],
+            [x0 + 1.0, y0 + 1.0, bottom],
+            [x0, y0 + 1.0, bottom],
+        ],
+        [0.0, 0.0, 1.0],
+        dark,
+        [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+    )?;
+    for (dx, dy) in [(-1_i32, 0_i32), (1, 0), (0, -1), (0, 1)] {
+        append_wall_segment(
+            vertices,
+            x,
+            y,
+            dx,
+            dy,
+            bottom,
+            rim,
+            [-(dx as f32), -(dy as f32), 0.0],
+            [0.028, 0.032, 0.034, 1.0],
+        )?;
+    }
+    Ok(())
+}
+
+fn append_obstacle_box(
+    vertices: &mut Vec<f32>,
+    x: usize,
+    y: usize,
+    floor: f32,
+    height: f32,
+    tile: i32,
+) -> Result<(), WorldMeshError> {
+    let inset = match tile {
+        27 => 0.12,
+        13 => 0.08,
+        35 | 36 => 0.20,
+        _ => 0.18,
+    };
+    let x0 = x as f32 + inset;
+    let x1 = x as f32 + 1.0 - inset;
+    let y0 = y as f32 + inset;
+    let y1 = y as f32 + 1.0 - inset;
+    let top = floor + height;
+    let color = prop_color(tile);
+    let top_color = [
+        (color[0] * 1.14).min(1.0),
+        (color[1] * 1.14).min(1.0),
+        (color[2] * 1.14).min(1.0),
+        1.0,
+    ];
+
+    append_quad(
+        vertices,
+        [
+            [x0, y0, top],
+            [x1, y0, top],
+            [x1, y1, top],
+            [x0, y1, top],
+        ],
+        [0.0, 0.0, 1.0],
+        top_color,
+        [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+    )?;
+    append_quad(
+        vertices,
+        [[x0, y0, floor], [x0, y0, top], [x1, y0, top], [x1, y0, floor]],
+        [0.0, -1.0, 0.0],
+        color,
+        [[0.0, 0.0], [0.0, height], [1.0, height], [1.0, 0.0]],
+    )?;
+    append_quad(
+        vertices,
+        [[x1, y0, floor], [x1, y0, top], [x1, y1, top], [x1, y1, floor]],
+        [1.0, 0.0, 0.0],
+        color,
+        [[0.0, 0.0], [0.0, height], [1.0, height], [1.0, 0.0]],
+    )?;
+    append_quad(
+        vertices,
+        [[x1, y1, floor], [x1, y1, top], [x0, y1, top], [x0, y1, floor]],
+        [0.0, 1.0, 0.0],
+        color,
+        [[0.0, 0.0], [0.0, height], [1.0, height], [1.0, 0.0]],
+    )?;
+    append_quad(
+        vertices,
+        [[x0, y1, floor], [x0, y1, top], [x0, y0, top], [x0, y0, floor]],
+        [-1.0, 0.0, 0.0],
+        color,
+        [[0.0, 0.0], [0.0, height], [1.0, height], [1.0, 0.0]],
+    )
+}
+
+fn prop_color(tile: i32) -> [f32; 4] {
+    match tile {
+        13 => [0.24, 0.12, 0.075, 1.0],
+        27 => [0.19, 0.12, 0.075, 1.0],
+        25 | 26 => [0.26, 0.25, 0.22, 1.0],
+        33 | 34 => [0.17, 0.18, 0.19, 1.0],
+        28 => [0.20, 0.17, 0.10, 1.0],
+        35 => [0.18, 0.30, 0.33, 1.0],
+        36 => [0.30, 0.27, 0.22, 1.0],
+        _ => [0.21, 0.20, 0.18, 1.0],
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn append_edge(
     vertices: &mut Vec<f32>,
     width: usize,
     height: usize,
-    solid: &[bool],
+    full_walls: &[bool],
     x: usize,
     y: usize,
     floor: f32,
@@ -266,7 +395,7 @@ fn append_edge(
     let nx = x as i32 + dx;
     let ny = y as i32 + dy;
     let outside = nx < 0 || ny < 0 || nx >= width as i32 || ny >= height as i32;
-    let blocked = outside || solid[ny.max(0) as usize * width + nx.max(0) as usize];
+    let blocked = outside || full_walls[ny.max(0) as usize * width + nx.max(0) as usize];
     if blocked {
         append_wall_segment(
             vertices,
@@ -445,7 +574,12 @@ mod tests {
         let width = 5;
         let height = 5;
         let solid = open_room(width, height);
-        let tiles = vec![1; width * height];
+        let mut tiles = vec![1; width * height];
+        for cell in 0..tiles.len() {
+            if solid[cell] {
+                tiles[cell] = 4;
+            }
+        }
         let floors = vec![0.0; width * height];
         let ceilings = vec![2.8; width * height];
         let mesh = build_grid_mesh(width, height, &solid, &tiles, &floors, &ceilings).unwrap();
@@ -463,13 +597,54 @@ mod tests {
         let mut solid = vec![true; width * height];
         solid[4] = false;
         solid[5] = false;
-        let tiles = vec![1; width * height];
+        let mut tiles = vec![1; width * height];
+        for cell in 0..tiles.len() {
+            if solid[cell] {
+                tiles[cell] = 4;
+            }
+        }
         let floors = vec![0.0, 0.0, 0.0, 0.0, 0.0, 0.75, 0.0, 0.0, 0.0];
         let ceilings = vec![2.8; width * height];
         let mesh = build_grid_mesh(width, height, &solid, &tiles, &floors, &ceilings).unwrap();
 
         // Two floor/ceiling pairs, six outer walls and one unique step face.
         assert_eq!(mesh.vertex_count(), 11 * 6);
+    }
+
+    #[test]
+    fn chasm_tiles_have_a_dark_pit_basin_instead_of_a_walkable_surface() {
+        let width = 3;
+        let height = 3;
+        let mut solid = vec![true; width * height];
+        solid[4] = true;
+        let mut tiles = vec![4; width * height];
+        tiles[4] = 0;
+        let floors = vec![0.0; width * height];
+        let ceilings = vec![2.8; width * height];
+        let mesh = build_grid_mesh(width, height, &solid, &tiles, &floors, &ceilings).unwrap();
+
+        assert!(!mesh.vertices.chunks_exact(WORLD_VERTEX_STRIDE).any(|vertex| {
+            (vertex[0] - 1.5).abs() < 0.001
+                && (vertex[1] - 1.5).abs() < 0.001
+                && vertex[2].abs() < 0.001
+                && vertex[5] > 0.9
+        }));
+        assert!(mesh.vertices.iter().any(|value| *value < -3.0));
+    }
+
+    #[test]
+    fn solid_barricades_are_low_props_not_full_height_room_walls() {
+        let width = 3;
+        let height = 3;
+        let solid = vec![true; width * height];
+        let mut tiles = vec![4; width * height];
+        tiles[4] = 13;
+        let floors = vec![0.0; width * height];
+        let ceilings = vec![2.8; width * height];
+        let mesh = build_grid_mesh(width, height, &solid, &tiles, &floors, &ceilings).unwrap();
+
+        assert!(mesh.vertices.iter().any(|value| (*value - 0.88).abs() < 0.001));
+        assert!(!mesh.vertices.iter().any(|value| (*value - 2.8).abs() < 0.001));
     }
 
     #[test]
