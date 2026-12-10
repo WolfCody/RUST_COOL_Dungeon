@@ -70,7 +70,7 @@ public final class FpsAudio implements AutoCloseable {
             float noise = ((random & 0xffff) / 32767.5f) - 1.0f;
 
             // A sharp muzzle crack over a heavier receiver/body impulse.
-            float transient = noise * 0.48f * (float)Math.exp(-time * 92.0f);
+            float crackTransient = noise * 0.48f * (float)Math.exp(-time * 92.0f);
             float bodyEnvelope = (float)Math.exp(-time * 8.8f);
             float body = (float)Math.sin(2.0 * Math.PI * 92.0 * time) * 0.43f * bodyEnvelope;
             float receiver = (float)Math.sin(2.0 * Math.PI * 178.0 * time) * 0.18f
@@ -91,7 +91,7 @@ public final class FpsAudio implements AutoCloseable {
                         * (float)Math.exp(-delay * 18.0f);
             }
 
-            samples[i] = toPcm(transient + body + receiver + metallic + roomNoise + echo);
+            samples[i] = toPcm(crackTransient + body + receiver + metallic + roomNoise + echo);
         }
         return toWave(samples);
     }
