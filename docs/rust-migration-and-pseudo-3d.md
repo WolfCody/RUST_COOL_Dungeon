@@ -14,39 +14,31 @@
 
 ## Verified repository status
 
-The following inventory was checked against the complete recursive `main0` Git tree at commit `f9cbd323fe9976a079fd8a31420df2b2cd508cad` (before the documentation-only commits that add this index and the visual guide):
+The status below reflects `main0` at the time of this update:
 
-- **No committed 3D mesh/model file was found.** No `.glb`, `.gltf`, `.obj`, `.fbx`, `.blend`, `.dae`, `.ply`, `.stl` or equivalent scene/model file appears in the tree.
-- The repository does contain 2D PNG sprite sheets, textures and interface assets. Those are not 3D models.
-- **No `ios/` directory exists.** Android is the only supported application target.
-- `dungeon-render` contains projection math and CPU-side DDA grid raycasting. It is not yet a complete GPU renderer, mesh loader or Android scene pipeline.
-- The Android application still starts the inherited Java/LibGDX runtime. The newer Rust gameplay/rendering foundations are not yet the authoritative Android runtime.
-
-Repeat the inventory when original mesh assets or the Android renderer are added. Do not mark 3D integration complete until source assets, a runtime loading path, rendering tests and provenance records are present.
+- Android is the only supported application target; no iOS or desktop application target is maintained.
+- The inherited Dungeon remains the default. `FPS MODE` opens the separate `RustFpsScene` test arena.
+- The Rust FPS runtime is connected to Android through a handle-based JNI session. Rust owns movement/collision, camera yaw/pitch, weapon state, hitscan/occlusion, enemy AI, HP/damage and AK viewmodel projection/animation state.
+- The repository contains an original low-poly AK-pattern OBJ/MTL viewmodel which is loaded and projected by Rust. Android rasterizes returned triangles and DDA wall data.
+- `dungeon-render` currently provides CPU-side DDA wall queries and viewmodel projection, not a complete GPU renderer. Floor/ceiling casting, general depth buffer/actor occlusion, material atlases, localized GPU lighting and physical-device profiling remain open tasks.
+- Android touch input is multi-pointer: movement, look and held fire are tracked independently, supporting simultaneous aim/fire and second-pointer aim handoff.
+- The FPS arena still contains a Rust-generated synthetic map and one synthetic enemy. Live campaign levels, production `Char`/`Mob` snapshots, campaign persistence and level transitions have not been integrated.
 
 ## Production-SLOC status
 
-The latest successful full Rust workflow verified in the current history is [run #48401433964](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48401433964), on commit `c54ee457a99211f4b7d8c731690b6629f9605c56`. It passed formatting, workspace tests, Clippy with warnings denied and the migration metrics script. That commit's recorded Rust share was **4.60%**.
+The latest successful measured Rust workflow in the feature sequence is [run #48439198465](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48439198465), on commit `ec6301af07ad84019d27008989fd379dbd66e255`:
 
-Since that validated baseline, the `main0` code diff added **74 production SLOC** in `dungeon-fps/src/combat.rs` and **4 production SLOC** in `dungeon-fps/src/lib.rs`; no non-Rust production source changed, and the metrics script itself is unchanged. Applying its existing counting rules gives the current source-tree estimate:
-
-| Measure | Current `main0` estimate |
+| Measure | Verified value |
 |---|---:|
-| Rust production SLOC | 8,058 |
-| Non-Rust production SLOC | 165,437 |
-| Total eligible production SLOC | 173,495 |
-| Rust share | **4.64%** |
+| Rust production SLOC | 12,316 |
+| Non-Rust production SLOC | 166,279 |
+| Total eligible production SLOC | 178,595 |
+| Rust share | **6.90%** |
 | Interim milestone | **75.00%** |
-| Gap to interim milestone | **70.36 percentage points** |
+| Gap to interim milestone | **68.10 percentage points** |
 | Final target | **100.00%** |
 
-This 4.64% value is recalculated from the last passing metrics baseline and the complete subsequent source diff; it is not a claim that a newer full workflow has already passed on the current head. Re-run the metric script on the exact commit before publishing the next report:
-
-```sh
-python3 tools/rust_migration_metrics.py
-```
-
-The 75% interim milestone and 100% final goal remain future targets. File counts, documentation and unconnected Rust kernels do not count as production integration.
+This is a measured baseline from that exact successful commit, not a claim that later multi-touch sensitivity changes have already passed Rust CI. Those changes alter a numeric default, not the number of production lines; the updated Rust look tests must pass before treating that latest change as verified.
 
 ## Required checks for Rust changes
 
