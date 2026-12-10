@@ -22,7 +22,7 @@ RUST COOL Dungeon is an **Android-only**, fast, hardcore, real-time first-person
 
 ## Verified production-SLOC baseline
 
-The latest fully successful Rust-check metric available on mainline is [workflow #772](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48496711769), measured on merge commit `d87c8964ba450c9424656bc17ccc654936ed9dcd` (PR #411). Formatting, the complete Rust workspace tests, Clippy with warnings denied, and the migration metric step all passed.
+The latest fully successful Rust-check metric available on mainline is [workflow #777](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48497678372), measured on merge commit `b8b1770d857a905b584ababd0a3100e9bbf28741` after PR #415 repaired the syntax regressions from PR #413. Formatting, the complete Rust workspace tests, Clippy with warnings denied, and the migration metric step all passed.
 
 | Measure | Verified value |
 |---|---:|
@@ -34,7 +34,7 @@ The latest fully successful Rust-check metric available on mainline is [workflow
 | Long-term target | **100.00%** |
 | Gap to interim milestone | **66.94 percentage points** |
 
-This baseline is tied to the exact merge commit above. The previous 8.01% measurement on `0b07a6e` is historical only. Re-run the scanner on the exact candidate commit before every future percentage claim. A source-volume percentage is not evidence of behavior parity or complete production caller migration.
+This baseline is tied to the exact mainline merge commit above. Re-run the scanner on the exact candidate commit before every future percentage claim. A source-volume percentage is not evidence of behavior parity or complete production caller migration.
 
 The scanner counts non-empty, non-comment-only production source lines in maintained roots `rust/`, `core/src/`, `SPD-classes/src/`, `android/src/` and `services/`. It excludes tests, generated output, build folders, vendored dependencies, assets, translations, documentation and inline Rust test modules marked with `cfg(test)`. Keep the same roots and exclusions when comparing future reports. File counts are descriptive only; they are **not** a migration percentage.
 
