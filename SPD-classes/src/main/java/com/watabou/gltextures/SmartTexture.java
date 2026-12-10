@@ -22,6 +22,7 @@
 package com.watabou.gltextures;
 
 import com.badlogic.gdx.graphics.Pixmap;
+import com.badlogic.gdx.utils.GdxRuntimeException;
 import com.watabou.glwrap.Texture;
 import com.watabou.utils.RectF;
 
@@ -45,6 +46,11 @@ public class SmartTexture extends Texture {
 	}
 
 	public SmartTexture( Pixmap bitmap, int filtering, int wrapping, boolean premultiplied ) {
+
+		if (bitmap == null) {
+			throw new GdxRuntimeException(
+					"SmartTexture requires a non-null Pixmap; inspect the texture source and asset-loading error");
+		}
 
 		this.bitmap = bitmap;
 		width = bitmap.getWidth();
