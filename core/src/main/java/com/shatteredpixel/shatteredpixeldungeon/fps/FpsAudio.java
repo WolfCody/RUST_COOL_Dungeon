@@ -21,10 +21,15 @@ public final class FpsAudio implements AutoCloseable {
     private final RustFpsBridge bridge;
     private final boolean nativeMixer;
     private final Sound[] shots;
+    private final Sound saigaShot;
+    private final Sound rifleCasing;
+    private final Sound shotgunCasing;
+    private final Sound[] footsteps;
     private final Sound magazineRelease;
     private final Sound magazineInsert;
     private final Sound boltRelease;
     private int shotSequence;
+    private int footstepSequence;
 
     public FpsAudio(RustFpsBridge bridge) {
         this.bridge = bridge;
@@ -33,6 +38,15 @@ public final class FpsAudio implements AutoCloseable {
             shotWaves[take] = readBundledShot(take);
         }
 
+        byte[] saigaShotWave = bridge.generateSaigaShot();
+        byte[] rifleCasingWave = bridge.generateCasing(0);
+        byte[] shotgunCasingWave = bridge.generateCasing(1);
+        byte[][] footstepWaves = new byte[] {
+                bridge.generateFootstep(0),
+                bridge.generateFootstep(1),
+                bridge.generateFootstep(2)
+        };
+
         boolean initialized = false;
         try {
             byte[] reloadTake = Gdx.files.internal("fps_audio/ak47_reload.ogg").readBytes();
@@ -40,6 +54,8 @@ public final class FpsAudio implements AutoCloseable {
             byte[] boltWave = bridge.generateFallbackMechanic(2);
             initialized = bridge.initializeNativeAudio(
                     Gdx.app, shotWaves[0], shotWaves[1], shotWaves[2], shotWaves[3],
+                    saigaShotWave, rifleCasingWave, shotgunCasingWave,
+                    footstepWaves[0], footstepWaves[1], footstepWaves[2],
                     reloadTake, insertWave, boltWave);
         } catch (RuntimeException ignored) {
             // Keep the LibGDX Sound fallback if an asset or native device is unavailable.
@@ -49,15 +65,26 @@ public final class FpsAudio implements AutoCloseable {
         if (nativeMixer) {
             // Playback is owned by the Rust Kira mixer; don't keep duplicate OpenAL samples.
             shots = null;
+            saigaShot = null;
+            rifleCasing = null;
+            shotgunCasing = null;
+            footsteps = null;
             magazineRelease = null;
             magazineInsert = null;
             boltRelease = null;
         } else {
             shots = new Sound[4];
             for (int take = 0; take < shots.length; take++) {
-                shots[take] = loadBundledSound("ak47-near-take-" + (take + 1) + ".wav",
+                shots[take] = loadBundledSound("ak102-near-take-" + (take + 1) + ".wav",
                         "fps_audio/ak47_near_take_0" + (take + 1) + ".wav.b64",
                         shotWaves[take]);
+            }
+            saigaShot = loadSound("saiga12-shot.wav", saigaShotWave);
+            rifleCasing = loadSound("rifle-casing.wav", rifleCasingWave);
+            shotgunCasing = loadSound("shotgun-hull.wav", shotgunCasingWave);
+            footsteps = new Sound[footstepWaves.length];
+            for (int index = 0; index < footsteps.length; index++) {
+                footsteps[index] = loadSound("stone-footstep-" + index + ".wav", footstepWaves[index]);
             }
             magazineRelease = loadAssetSound("fps_audio/ak47_reload.ogg",
                     "ak47-mag-release.wav", bridge.generateFallbackMechanic(0));
@@ -72,7 +99,7 @@ public final class FpsAudio implements AutoCloseable {
                     "fps_audio/ak47_near_take_0" + (take + 1) + ".wav.b64")
                     .readString("UTF-8").replaceAll("\\s", "");
             byte[] sample = Base64Coder.decode(encoded);
-            return isPcmWave(sample) ? enhanceShotWave(sample) : bridge.generateFallbackShot();
+            return isPcmWave(sample) ? sample : bridge.generateFallbackShot();
         } catch (RuntimeException ignored) {
             return bridge.generateFallbackShot();
         }
@@ -82,111 +109,6 @@ public final class FpsAudio implements AutoCloseable {
         return wave != null && wave.length > 44
                 && wave[0] == 'R' && wave[1] == 'I' && wave[2] == 'F' && wave[3] == 'F'
                 && wave[8] == 'W' && wave[9] == 'A' && wave[10] == 'V' && wave[11] == 'E';
-    }
-
-    /**
-     * Gently raises the perceived level of the bundled rifle recordings without
-     * hard clipping their report transient. A restrained low shelf adds body,
-     * followed by soft-knee peak compression and a true-peak safety ceiling.
-     * Non-PCM or unsupported WAV formats are passed through unchanged.
-     */
-    private static byte[] enhanceShotWave(byte[] source) {
-        if (!isPcmWave(source)) {
-            return source;
-        }
-
-        int format = 0;
-        int channels = 0;
-        int sampleRate = 0;
-        int bitsPerSample = 0;
-        int dataOffset = -1;
-        int dataLength = 0;
-        int cursor = 12;
-
-        while (cursor + 8 <= source.length) {
-            int chunkLength = readInt32Le(source, cursor + 4);
-            if (chunkLength < 0 || (long)cursor + 8L + chunkLength > source.length) {
-                return source;
-            }
-            if (source[cursor] == 'f' && source[cursor + 1] == 'm'
-                    && source[cursor + 2] == 't' && source[cursor + 3] == ' ') {
-                if (chunkLength < 16) {
-                    return source;
-                }
-                format = readUInt16Le(source, cursor + 8);
-                channels = readUInt16Le(source, cursor + 10);
-                sampleRate = readInt32Le(source, cursor + 12);
-                bitsPerSample = readUInt16Le(source, cursor + 22);
-            } else if (source[cursor] == 'd' && source[cursor + 1] == 'a'
-                    && source[cursor + 2] == 't' && source[cursor + 3] == 'a') {
-                dataOffset = cursor + 8;
-                dataLength = chunkLength;
-            }
-            cursor += 8 + chunkLength + (chunkLength & 1);
-        }
-
-        if (format != 1 || channels < 1 || sampleRate < 8_000
-                || bitsPerSample != 16 || dataOffset < 0 || dataLength < 2) {
-            return source;
-        }
-
-        int sampleCount = dataLength / 2;
-        if ((long)dataOffset + sampleCount * 2L > source.length) {
-            return source;
-        }
-
-        byte[] enhanced = source.clone();
-        float[] processed = new float[sampleCount];
-        float[] lowPass = new float[channels];
-        float lowShelfAlpha = 1.0f - (float)Math.exp(
-                -2.0 * Math.PI * 125.0 / sampleRate);
-        float peak = 0.0f;
-        final float compressorThreshold = 0.14f;
-        final float compressorRatio = 2.4f;
-        final float lowShelfAmount = 0.18f;
-
-        for (int index = 0; index < sampleCount; index++) {
-            int channel = index % channels;
-            int offset = dataOffset + index * 2;
-            int raw = (short)((enhanced[offset] & 0xff)
-                    | ((enhanced[offset + 1] & 0xff) << 8));
-            float sample = raw / 32768.0f;
-
-            lowPass[channel] += lowShelfAlpha * (sample - lowPass[channel]);
-            float withBody = sample + lowPass[channel] * lowShelfAmount;
-            float magnitude = Math.abs(withBody);
-            float compressed = magnitude > compressorThreshold
-                    ? compressorThreshold
-                            + (magnitude - compressorThreshold) / compressorRatio
-                    : magnitude;
-            processed[index] = Math.copySign(compressed, withBody);
-            peak = Math.max(peak, compressed);
-        }
-
-        if (!Float.isFinite(peak) || peak <= 0.000001f) {
-            return source;
-        }
-
-        float makeupGain = Math.min(2.75f, 0.94f / peak);
-        for (int index = 0; index < sampleCount; index++) {
-            int value = Math.round(processed[index] * makeupGain * 32767.0f);
-            value = Math.max(-32768, Math.min(32767, value));
-            int offset = dataOffset + index * 2;
-            enhanced[offset] = (byte)(value & 0xff);
-            enhanced[offset + 1] = (byte)((value >>> 8) & 0xff);
-        }
-        return enhanced;
-    }
-
-    private static int readUInt16Le(byte[] data, int offset) {
-        return (data[offset] & 0xff) | ((data[offset + 1] & 0xff) << 8);
-    }
-
-    private static int readInt32Le(byte[] data, int offset) {
-        return (data[offset] & 0xff)
-                | ((data[offset + 1] & 0xff) << 8)
-                | ((data[offset + 2] & 0xff) << 16)
-                | (data[offset + 3] << 24);
     }
 
     /** Play only the one-shot events newly emitted by the Rust simulation. */
@@ -203,6 +125,15 @@ public final class FpsAudio implements AutoCloseable {
             Sound selected = shots[shotSequence];
             shotSequence = (shotSequence + 1) % shots.length;
             play(selected, flags, RustFpsBridge.EVENT_SHOT, volume);
+        }
+        play(saigaShot, flags, RustFpsBridge.EVENT_SAIGA_SHOT, volume);
+        play(rifleCasing, flags, RustFpsBridge.EVENT_RIFLE_CASING, volume);
+        play(shotgunCasing, flags, RustFpsBridge.EVENT_SHOTGUN_HULL, volume);
+        if (footsteps != null && footsteps.length > 0
+                && (flags & RustFpsBridge.EVENT_FOOTSTEP) != 0) {
+            Sound selectedStep = footsteps[footstepSequence];
+            footstepSequence = (footstepSequence + 1) % footsteps.length;
+            play(selectedStep, flags, RustFpsBridge.EVENT_FOOTSTEP, volume);
         }
         play(magazineRelease, flags, RustFpsBridge.EVENT_RELOAD_STARTED, volume);
         play(magazineInsert, flags, RustFpsBridge.EVENT_MAGAZINE_INSERTED, volume);
@@ -226,7 +157,7 @@ public final class FpsAudio implements AutoCloseable {
                         String encoded = Gdx.files.internal(assetPath)
                                 .readString("UTF-8").replaceAll("\\s", "");
                         byte[] decoded = Base64Coder.decode(encoded);
-                        wave = isPcmWave(decoded) ? enhanceShotWave(decoded) : fallbackWave;
+                        wave = isPcmWave(decoded) ? decoded : fallbackWave;
                     } catch (RuntimeException ignored) {
                         // Retain the generated fallback if the bundled recording cannot be read.
                     }
@@ -272,6 +203,14 @@ public final class FpsAudio implements AutoCloseable {
         }
         if (shots != null) {
             for (Sound sound : shots) {
+                dispose(sound);
+            }
+        }
+        dispose(saigaShot);
+        dispose(rifleCasing);
+        dispose(shotgunCasing);
+        if (footsteps != null) {
+            for (Sound sound : footsteps) {
                 dispose(sound);
             }
         }
