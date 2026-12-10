@@ -301,3 +301,63 @@ Proceed autonomously in small, independently verifiable commits/PRs. Do not stop
 - Update this document after every significant merged milestone with commit/PR references, measured status and outstanding limits.
 
 **North-star acceptance test:** the same campaign save and seed opens in the first-person GLES3 world with the same floor layout, terrain, progression, relevant mobs and loot; the player can traverse and fight through the floor; original campaign rewards and state survive returning to campaign mode; and every next floor remains the same seeded campaign while the FPS presentation continues.
+
+---
+
+## 13. Verified continuation addendum — 2026-12-10
+
+This addendum supersedes the older CI snapshot and records the recovered state after PRs #379–#398. Keep the historical notes above for context, but use this section and a fresh Actions query when continuing.
+
+### Exact repository and validation state
+
+- Reference branch: `main0`.
+- Current `main0` head verified after merge of PR #398: `6d120f0fa2c499b1f098cacfd18121c0df32bca0`.
+- Rust checks workflow #762 passed on tree commit `0b07a6eaea3e7ee7fff33691defe05513b9f1a3c`: `cargo fmt --check`, the full Rust workspace tests, Clippy with warnings denied, and the Rust migration metrics step all completed successfully.
+- Android build workflow #587 for the same source tree failed at `:core:compileJava`: two Java source files declared the same fully qualified `com.shatteredpixel.shatteredpixeldungeon.scenes.RustFpsScene`. The stale duplicate was under the incorrect source root `core/src/main/java/com/shatteredpixeldungeon/scenes/`; the canonical active source remains under `core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/scenes/`. PR #403 removes only the stale duplicate. APK/JNI verification in #587 was skipped; require a fresh successful Android build on PR #403 before calling the APK verified.
+- PR #398 (campaign snapshot rustfmt signature) is merged. The failed Rust check #760 was only the exact rustfmt difference in `fps_runtime.rs`; it was repaired and the subsequent #762 run is green.
+- PR #403 removes the obsolete duplicate `RustFpsScene.java` source that broke Android build #587. The canonical active FPS scene is retained; the PR must pass Android CI before merge.
+- Do not carry forward the older run #710 / #532 baseline as the current CI status.
+
+### Recovered completed implementation — do not recreate
+
+- PR #366 delivered the active Android GLES3 perspective/depth renderer, cached Rust world-mesh data and procedural low-poly enemy/world/viewmodel GPU meshes.
+- PRs #368–#377 reconciled bodycam camera offset, AK-102 side-on view, wolf paws, flashlight cone, backpack snapshot, GPU draw order and the Rust/Java frame bridge.
+- PR #379 created this durable continuation guide and refreshed the README architecture description.
+- PR #382 audited the Mob source tree: 96 files under the Mob directory comprise 77 concrete ordinary/variant/quest/boss candidates, 16 NPC-package files, and 3 base/tool files. All 77 candidates are mapped into visual IDs 1–23; unknown classes keep visual kind 0. See `MOB_ARCHETYPE_COVERAGE.md`.
+- PR #388 is the merged campaign cell-entry bridge (PR #386 was its earlier iteration): continuous FPS movement invokes the original `Level.occupyCell(hero)` callbacks and reconciles changed terrain, collision, selected mobs and heaps back into the live Rust session. Rust-killed original mobs still complete through their normal `Mob.die(hero)` hooks.
+- PR #392 records the cell callback integration. PR #393 adds the operator portrait. PRs #394–#396 reconcile the bounded woodland sleeve mesh and repair its regression test. PR #397 groups the campaign sync payload into `CampaignSyncSnapshot`; PR #398 applies the exact rustfmt signature.
+- Important rollback lesson: the prototype PR #258 replaced the original application entry point with a synthetic 12×12 arena and one dummy enemy; PR #260 restored the original Dungeon entry point. Never replace the real campaign start/save/generator with a synthetic demo map as a production migration.
+
+### Seed-preserving world conversion — current contract
+
+- The original Java campaign generator remains authoritative. `FpsLevelSnapshot.captureCurrentFloor()` clones the currently active `Level.map`, collision/pit mask and selected actor/item state, and records `Dungeon.seed`, depth and branch.
+- The Rust runtime builds `WorldMesh` directly from those original tile IDs. This is already the fast seed-preserving conversion path: existing generated campaign map → Rust triangle mesh → GLES3 GPU mesh. It does not reroll or regenerate a floor to display it in 3D.
+- Seed-code parsing/formatting and Java-compatible UTF-16 hash semantics exist in Rust; that is not yet a fully parity-tested Rust floor generator.
+- The current bridge supplies uniform floor height 0.0 and ceiling height 2.8 for ordinary walkable cells. Chasms and selected tile props have distinct geometry, but complete per-cell elevation, stairs/ramps, vertical traversal, and matching collision/navigation are still outstanding.
+- Never replace the Java generator until deterministic golden fixtures prove equivalent room graph, tile map, transitions, trap/plant/blob/custom-tile placement, mob spawns, loot and final RNG state for the same seed/depth/branch/challenges.
+
+### Enemy and boss state — distinguish visuals from gameplay
+
+- The Java mapping covers the 77 audited concrete Mob candidates with 23 visual IDs. The Rust renderer has corresponding distinct low-poly procedural silhouette branches and `enemy_config_from_snapshot` provides family-specific baseline movement/size/attack-timing/damage profiles (with the legacy fast/heavy profile overrides).
+- The core Rust `EnemyBrain` is still a shared real-time state machine: Idle, Investigating, Chasing, WindingUp, Recovering and Dead. It currently resolves one generic telegraphed attack event. The 23 IDs/profiles do **not** mean that 77 original scripts, projectiles, status effects, summons, resistances, movement exceptions or named boss phases have been restored.
+- At most 32 selected living enemies and 64 heap snapshots enter one FPS session. Original Java Mob references are kept in stable order; do not change the snapshot order/count without a versioned JNI contract and tests. Newly spawned mobs are not dynamically registered into the active Rust session yet.
+- Next enemy milestone: inventory source behavior class-by-class; separate melee, ranged/projectile and special-ability events; start with verified ranged classes; then add status effects/summons/boss phases with Java/Rust golden fixtures and original death/loot synchronization.
+
+### Renderer and DDA cleanup state
+
+- The active path is `RustFpsScene` → `RustFpsBridge` → `dungeon-android` Rust runtime for simulation/state/mesh data → `FpsGpuRenderer` for GLES3 commands in the existing LibGDX EGL context.
+- The CPU DDA screen-column presentation path and JNI column-transfer path are already absent from the active sources. Repository code searches returned no `nativeCastColumns`, `drawRoom` or `drawFloorAndCeiling` symbols; `RustFpsBridge` transfers the cached world mesh and does not pass screen-column buffers.
+- **Keep** `dungeon-render::raycast::GridRaycaster`: it remains gameplay math for hitscan, wall occlusion and enemy line-of-sight. Do not remove or rewrite it as part of renderer cleanup.
+- The Rust frame-state contract is 551 floats. The regression test in `fps_runtime.rs` pins the current indexes, ending with the 32-slot backpack snapshot. Update Java and Rust together only when intentionally changing this ABI.
+
+### Ordered next work
+
+1. Re-query Actions on the exact current `main0` head and finish Android APK/JNI verification before adding broad changes.
+2. Preserve this GLES3 path; do not attempt a second EGL context or replace the real campaign entry point.
+3. Extend the read-only level snapshot with versioned per-cell elevation/region/material metadata and deterministic snapshot fixtures. Implement height-aware mesh, collision and navigation together; do not add visual-only stairs that the player cannot traverse.
+4. Build the concrete Mob behavior registry from actual source behavior. Keep the 23 visual registry separate from gameplay ability IDs. Add ranged/projectile events and first verified ranged enemy vertical slice before porting every special ability.
+5. Add dynamic actor registration for mobs spawned after FPS session creation, preserving stable identity and safe bounds.
+6. Continue original item/heap/trap/plant/blob/quest interactions and bidirectional inventory/save synchronization through explicit adapter contracts.
+7. Re-run the Android build on PR #403 and verify the APK contains the expected Rust JNI libraries; fix any next Android compile/package error without weakening CI.
+8. Recalculate Rust production SLOC only from the current commit. Treat the metric as source-volume evidence, not proof that gameplay parity is complete.
+
