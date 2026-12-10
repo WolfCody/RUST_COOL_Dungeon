@@ -10,8 +10,8 @@ import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
 /**
  * Recorded AK-47 shot and reload samples for Rust-owned FPS events.
  *
- * Rust decides event timing and generates fallback PCM samples. This class only loads
- * and plays samples; it contains no weapon timers, rules or waveform synthesis.
+ * Rust decides event timing and owns non-approved procedural placeholder events.
+ * Owner-approved AK firing and reload recordings are loaded and played without source processing.
  */
 public final class FpsAudio implements AutoCloseable {
 
