@@ -491,6 +491,11 @@ public final class FpsLevelSnapshot {
 
     private static int enemyProfile(Mob mob) {
         String name = mob.getClass().getSimpleName();
+        // Profile 3 is a gameplay ability selector, separate from visual kind 9:
+        // DM100 uses a ranged, one-second MAGIC_BOLT zap in the original game.
+        if ("DM100".equals(name)) {
+            return 3;
+        }
         if ("Rat".equals(name) || "Snake".equals(name) || "Gnoll".equals(name)
                 || "Crab".equals(name) || "Thief".equals(name)) {
             return 1;

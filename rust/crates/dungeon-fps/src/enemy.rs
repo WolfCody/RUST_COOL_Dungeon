@@ -6,11 +6,20 @@
 
 use crate::controller::{GridCollision, Vec2};
 
+/// Gameplay delivery style for a telegraphed enemy attack.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EnemyAttackStyle {
+    Melee,
+    MagicBolt,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EnemyConfig {
     pub sight_range: f32,
     pub hearing_range: f32,
     pub attack_range: f32,
+    /// Close-range fallback radius for ranged styles that also support melee.
+    pub melee_range: f32,
     pub move_speed: f32,
     pub acceleration: f32,
     pub collision_radius: f32,
@@ -18,6 +27,7 @@ pub struct EnemyConfig {
     pub attack_recovery_seconds: f32,
     pub memory_seconds: f32,
     pub attack_damage: u16,
+    pub attack_style: EnemyAttackStyle,
 }
 
 impl Default for EnemyConfig {
@@ -26,6 +36,7 @@ impl Default for EnemyConfig {
             sight_range: 8.0,
             hearing_range: 6.0,
             attack_range: 1.0,
+            melee_range: 1.0,
             move_speed: 2.0,
             acceleration: 20.0,
             collision_radius: 0.2,
@@ -33,6 +44,7 @@ impl Default for EnemyConfig {
             attack_recovery_seconds: 0.5,
             memory_seconds: 1.5,
             attack_damage: 12,
+            attack_style: EnemyAttackStyle::Melee,
         }
     }
 }
@@ -43,6 +55,7 @@ impl EnemyConfig {
             self.sight_range,
             self.hearing_range,
             self.attack_range,
+            self.melee_range,
             self.move_speed,
             self.acceleration,
             self.collision_radius,
@@ -95,6 +108,7 @@ pub struct EnemyAttackEvent {
     pub enemy_id: u64,
     pub target_id: u64,
     pub damage: u16,
+    pub style: EnemyAttackStyle,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -266,6 +280,13 @@ impl EnemyBrain {
                             enemy_id: self.id,
                             target_id,
                             damage: self.config.attack_damage,
+                            style: if self.config.attack_style == EnemyAttackStyle::MagicBolt
+                                && distance_to_player <= self.config.melee_range
+                            {
+                                EnemyAttackStyle::Melee
+                            } else {
+                                self.config.attack_style
+                            },
                         });
                         self.windup_target_id = None;
                         self.mode = EnemyMode::Recovering;
@@ -585,7 +606,72 @@ mod tests {
                 enemy_id: 42,
                 target_id: 7,
                 damage: 12,
+                style: EnemyAttackStyle::Melee,
             })
+        );
+    }
+
+    #[test]
+    fn magic_bolt_uses_a_ranged_band_and_full_one_second_telegraph() {
+        let map = vec![false; 12 * 12];
+        let collision = GridCollision::new(12, 12, &map).unwrap();
+        let config = EnemyConfig {
+            sight_range: 10.0,
+            attack_range: 7.0,
+            move_speed: 1.4,
+            attack_windup_seconds: 1.0,
+            attack_recovery_seconds: 0.75,
+            attack_damage: 7,
+            attack_style: EnemyAttackStyle::MagicBolt,
+            ..EnemyConfig::default()
+        };
+        let mut ai = EnemyBrain::new(42, Vec2::new(2.0, 2.0), config).unwrap();
+        let target = perception(8.0, 2.0, true);
+
+        let started = ai.advance(0.01, target, collision).unwrap();
+        assert_eq!(started.mode, EnemyMode::WindingUp);
+        assert!(started.attack_windup_started);
+        assert!(started.attack.is_none());
+        assert_eq!(started.position, Vec2::new(2.0, 2.0));
+
+        let charging = ai.advance(0.90, target, collision).unwrap();
+        assert_eq!(charging.mode, EnemyMode::WindingUp);
+        assert!(charging.attack.is_none());
+
+        let fired = ai.advance(0.12, target, collision).unwrap();
+        assert_eq!(fired.mode, EnemyMode::Recovering);
+        assert_eq!(
+            fired.attack,
+            Some(EnemyAttackEvent {
+                enemy_id: 42,
+                target_id: 7,
+                damage: 7,
+                style: EnemyAttackStyle::MagicBolt,
+            })
+        );
+    }
+
+    #[test]
+    fn magic_bolt_profile_falls_back_to_melee_at_close_range() {
+        let map = vec![false; 12 * 12];
+        let collision = GridCollision::new(12, 12, &map).unwrap();
+        let config = EnemyConfig {
+            sight_range: 10.0,
+            attack_range: 7.0,
+            melee_range: 1.0,
+            attack_windup_seconds: 0.25,
+            attack_style: EnemyAttackStyle::MagicBolt,
+            ..EnemyConfig::default()
+        };
+        let mut ai = EnemyBrain::new(42, Vec2::new(2.0, 2.0), config).unwrap();
+        let target = perception(2.5, 2.0, true);
+
+        ai.advance(0.01, target, collision).unwrap();
+        let fired = ai.advance(0.25, target, collision).unwrap();
+
+        assert_eq!(
+            fired.attack.map(|event| event.style),
+            Some(EnemyAttackStyle::Melee)
         );
     }
 
