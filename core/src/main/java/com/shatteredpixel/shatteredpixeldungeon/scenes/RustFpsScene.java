@@ -1332,5 +1332,9 @@ public final class RustFpsScene extends PixelScene {
             musicStateCaptured = false;
         }
         super.destroy();
+        // Reset once more after every Noosa child has been disposed. This is
+        // the final operation before GameScene draws, so child cleanup cannot
+        // leave a stale framebuffer, viewport or shader bound for the 2D HUD.
+        FpsGpuRenderer.restoreCampaign2DGlState();
     }
 }
