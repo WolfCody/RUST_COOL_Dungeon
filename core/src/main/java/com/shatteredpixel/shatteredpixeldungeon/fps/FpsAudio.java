@@ -99,7 +99,7 @@ public final class FpsAudio implements AutoCloseable {
                     "fps_audio/ak47_near_take_0" + (take + 1) + ".wav.b64")
                     .readString("UTF-8").replaceAll("\\s", "");
             byte[] sample = Base64Coder.decode(encoded);
-            return isPcmWave(sample) ? sample : bridge.generateFallbackShot();
+            return isPcmWave(sample) ? bridge.prepareRecordedShot(sample) : bridge.generateFallbackShot();
         } catch (RuntimeException ignored) {
             return bridge.generateFallbackShot();
         }
