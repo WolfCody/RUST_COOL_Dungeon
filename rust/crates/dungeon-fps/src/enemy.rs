@@ -165,6 +165,21 @@ impl EnemyBrain {
         self.position
     }
 
+    /// Apply a campaign-owned relocation without retaining an obsolete velocity.
+    pub fn sync_campaign_position(&mut self, position: Vec2) -> Result<(), EnemyError> {
+        if !finite_vec(position) {
+            return Err(EnemyError::NonFinitePosition);
+        }
+        self.position = position;
+        self.velocity = Vec2::default();
+        self.last_known_target = None;
+        self.memory_remaining = 0.0;
+        if self.mode != EnemyMode::Dead {
+            self.mode = EnemyMode::Idle;
+        }
+        Ok(())
+    }
+
     pub const fn velocity(self) -> Vec2 {
         self.velocity
     }
