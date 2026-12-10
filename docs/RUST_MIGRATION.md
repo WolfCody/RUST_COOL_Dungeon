@@ -14,27 +14,27 @@ RUST COOL Dungeon is an **Android-only**, fast, hardcore, real-time first-person
 - **dungeon-render:** oblique projection/inverse mapping for debug/minimap use; DDA grid queries retained for gameplay visibility/hitscan; a tile-grid static world-mesh generator (floor, ceiling, wall boundaries and height transitions); and a model-space black AK-102 / black-wolf-paw / mounted-flashlight viewmodel exporter for hardware view/projection. The 3D geometry contract is renderer-independent and feeds the Android GLES 3.0 backend.
 - **dungeon-fps:** bounded 120 Hz fixed-step runtime, continuous movement/collision/look, weapon cadence/reload/recoil, wall-occluded hitscan, multi-enemy AI/perception and authoritative HP/damage. The Android JNI session owns the runtime and is advanced by one frame-input snapshot per rendered frame. DDA remains for gameplay LOS and wall-occluded hitscan, not scene rasterization.
 
-- **dungeon-android:** a narrow JNI `cdylib` is built for all four Android ABIs. `RustFpsBridge` owns a checked session handle; `nativeStep` advances the bounded 120 Hz Rust session and returns a 495-float player/weapon/camera/world/item/flashlight/backpack snapshot, up to 32 enemy records, and the animated model-space AK-102/black-wolf-paw/flashlight vertex buffer in the same call. Separate initialization/revision calls upload the cached static world mesh only when it changes (for example, when a door opens). The legacy DDA column JNI export remains available but is no longer used by the active renderer; DDA itself remains in Rust gameplay for collision, hitscan and line-of-sight.
-- **Android mode entry:** the inherited Dungeon remains the default. Its title screen exposes an opt-in `FPS MODE` entry that opens `RustFpsScene`. The title-screen FPS entry uses a Rust-authored 20×18 training floor with three independently simulated enemy units. The in-run menu also exposes a read-only snapshot bridge for the active generated `Level`: Java serializes passability/pit cells, hero spawn/HP and up to eight nearest living enemy `Mob` placements into JNI arrays; Rust validates the snapshot and owns the resulting FPS session. Returning recreates the original turn-based scene without writing FPS combat changes back. Full legacy Mob behavior, loot, all-enemy conversion and campaign-state synchronization remain outstanding.
+- **dungeon-android:** a narrow JNI `cdylib` is built for all four Android ABIs. `RustFpsBridge` owns a checked session handle; `nativeStep` advances the bounded 120 Hz Rust session and returns the current 551-float player/weapon/camera/world/enemy/item/flashlight/backpack state snapshot plus a separate animated model-space AK-102/black-wolf-paw/flashlight vertex buffer. The state array carries up to 32 enemy records and 64 item-heap records. Separate initialization/revision calls upload the cached static world mesh only when it changes (for example, when a door or campaign cell callback changes terrain). The old CPU DDA screen-column JNI transfer has been removed from the active source; `GridRaycaster` remains in Rust gameplay for wall distance, hitscan occlusion and enemy line-of-sight.
+- **Android mode entry:** the inherited Dungeon remains the default and the title screen offers an opt-in FPS entry. Production campaign FPS mode uses the original generated Java floor: `FpsLevelSnapshot.captureCurrentFloor()` records `Dungeon.seed`, depth and branch, clones the existing `Level.map` and collision/pit mask, starts from the current Hero cell, and captures the live Hero state, up to 32 nearest living enemy Mob records, up to 64 visible heap records and a backpack snapshot. It does not generate a replacement 20×18 training floor or reroll the seed. Java retains the matching original Mob references in stable order. During FPS play, Rust owns selected actor simulation; the adapter reconciles player/Mob position and HP back into the original campaign objects, finalizes Rust-caused deaths through `Mob.die(hero)`, and invokes original `Level.occupyCell(hero)` callbacks on crossed cells. Exiting through a dungeon transition returns to the original `InterlevelScene`; after the original generator creates the next seeded floor, the FPS scene is re-entered. The selected 32-Mob/64-heap limits and the unported unique Mob scripts, full item actions, buffs and all campaign turn ticks remain explicit limitations.
 - **Runtime ownership:** Rust owns FPS movement, collision, yaw/pitch, aim ray, weapon cadence/ammunition/reload/recoil, hitscan/occlusion, enemy AI, HP/damage, static world-mesh construction, AK-102/paw/flashlight geometry and animation, flashlight on/off state, and the session-local field-pack model. Java gathers multi-pointer movement/look/fire/flashlight input and handles Android/LibGDX lifecycle; the GLES3 renderer uses a low-resolution depth framebuffer, full perspective matrices, mesh buffers, muzzle-flash and flashlight-cone lighting, fog and retro post-process. The AK/paws are drawn in a separate depth-cleared foreground pass to keep the viewmodel stable and readable.
 - **Camera presentation:** Rust computes camera pose, sway, bob, roll and bodycam effect parameters. Android renders the world into a reusable framebuffer and applies a radial fisheye lens warp, chromatic fringe, vignette, sensor grain and scanlines in a shader pass; the HUD, reticle and touch controls are drawn afterwards to remain sharp. Right-side touch look works independently from held fire.
 - **Rendering boundary:** `dungeon-render` supplies CPU DDA gameplay queries, the static tile-grid world mesh and a model-space matte-black AK-102-style / black-wolf-paw / mounted-flashlight viewmodel. The tactical AK-102 detail geometry, flashlight mount/body/lens and two rounded black-wolf forearms/paws are authored in Rust and uploaded together. `FpsGpuRenderer` uses GLES 3.0 through the Android process's existing LibGDX EGL context; Android manifest/runtime now require GLES 3.0 and a 24-bit depth buffer. The active world pass has shared depth for walls, floor/ceiling and procedural low-poly enemy proxies. Current floor/ceiling heights are uniform placeholders; GPU instancing, effect particles, jump/vertical physics, multiple torch lights, imported animated enemies, and physical-device profiling remain outstanding. This is not yet a finished 100% GPU/100% Rust renderer.
 
 ## Verified production-SLOC baseline
 
-The latest successful Rust workflow on the current feature sequence is [run #48439198465](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48439198465), on commit `ec6301af07ad84019d27008989fd379dbd66e255`. It passed Rust formatting, all workspace tests, Clippy with warnings denied, and the production source-line inventory.
+The latest fully successful Rust-check metric available in the recovered project history is [workflow #762](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48492886538), measured on source commit `0b07a6eaea3e7ee7fff33691defe05513b9f1a3c`. Formatting, the complete Rust workspace tests, Clippy with warnings denied, and the migration metric step all passed.
 
 | Measure | Verified value |
 |---|---:|
-| Rust production SLOC | 12,316 |
-| Non-Rust production SLOC | 166,279 |
-| Total eligible production SLOC | 178,595 |
-| Rust share | **6.90%** |
+| Rust production SLOC | 14,730 |
+| Non-Rust production SLOC | 169,211 |
+| Total eligible production SLOC | 183,941 |
+| Rust share | **8.01%** |
 | Interim milestone | **75.00%** |
 | Long-term target | **100.00%** |
-| Gap to interim milestone | **68.10 percentage points** |
+| Gap to interim milestone | **66.99 percentage points** |
 
-This is the latest successful exact-commit inventory, not a claim that the subsequent multi-touch sensitivity change has already passed Rust CI. The new sensitivity value changes no source-line count; the associated regression assertions are being updated to the new configured value and must pass before that change is considered verified.
+This baseline is tied to the exact commit above. It predates the later documentation-only PRs and the pending duplicate-source deletion PR #403; re-run the scanner on the exact candidate commit before making any updated percentage claim. A source-volume percentage is not evidence of behavior parity or complete production caller migration.
 
 The scanner counts non-empty, non-comment-only production source lines in maintained roots `rust/`, `core/src/`, `SPD-classes/src/`, `android/src/` and `services/`. It excludes tests, generated output, build folders, vendored dependencies, assets, translations, documentation and inline Rust test modules marked with `cfg(test)`. Keep the same roots and exclusions when comparing future reports. File counts are descriptive only; they are **not** a migration percentage.
 
@@ -164,14 +164,14 @@ The report shows the current Rust share, the gap to the 75% interim milestone an
 - Hit volumes, deterministic hit resolution, health and damage events.
 
 ### B — First playable Android vertical slice
-- One small room with DDA wall queries and first-person wall visibility.
-- One player, up to eight simultaneous enemies in the FPS bridge, one weapon and real-time damage.
+- The original campaign Level snapshot converted to the cached Rust world mesh and rendered through the GLES3 perspective/depth path.
+- One player, up to 32 selected simultaneous enemies and up to 64 heap records in the FPS bridge, one weapon and real-time damage.
 - Android touch controls, HUD, sound and lifecycle handling.
 - Deterministic replay tests and a physical-device smoke test.
 
 ### C — Pseudo-3D renderer and content
-- Perspective first-person camera; DDA wall projection and depth buffer.
-- Floor/ceiling, low-poly props/enemies, occlusion and localized lighting.
+- Active GLES3 perspective camera, shared world/enemy depth buffer, cached tile mesh and separate foreground weapon pass (integrated baseline).
+- Continue with per-cell terrain/elevation metadata, traversable stairs/ramps, low-poly props/enemies, occlusion and localized lighting.
 - Dedicated weapon viewmodel pass; first model candidate only after licensing approval.
 - Android performance, memory, heat and touch-to-view latency tests.
 
