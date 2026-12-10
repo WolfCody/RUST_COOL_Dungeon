@@ -373,3 +373,35 @@ All five `user-attachments` images embedded in the issue were downloaded and vis
 3. Face a green snake and verify its segmented body and raised head remain visible from multiple yaw angles.
 4. Rotate around each enemy: no entire sides should disappear as the view changes; silhouettes and lighting should remain coherent.
 5. Confirm world walls still occlude enemies correctly and `GL_BACK` culling remains enabled for the normal world pass.
+
+
+## Issue #464 — AK-102 bodycam framing and black 2D return (2026-12-10)
+
+Source: https://github.com/WolfCody/RUST_COOL_Dungeon/issues/464
+
+The issue contains five screenshots and the owner's annotation "мне кажется мы ходим по потолку" / "видишь оружие снова вот так". The issue text also explicitly reports the black-screen problem when returning from 3D to 2D.
+
+### Visual/source analysis — AK-102
+
+- Rust's procedural AK mesh has a clear local-space contract: `+X` stock-to-muzzle, `+Y` up, `+Z` weapon width.
+- The legacy Rust screen-space projection already has a tested bodycam composition: muzzle in the central aiming lane (roughly 59% screen width) and stock at the lower-right (roughly 81%); see tests `muzzle_projects_left_of_stock_toward_the_aim_corridor` and `model_projection_remains_inside_portrait_and_landscape_viewports`.
+- The Java GLES path had drifted from that contract: it mapped model `+X` almost directly along camera-forward and anchored the model at forward=2.16, right=0.50, up=-0.78, scale=0.45. This made the rifle appear nearly end-on, enlarged the close receiver, and pushed much of the buttstock/magazine down toward or below the bottom of the frame.
+- Matching Rust's screen-space reference at a common 100° horizontal FOV gives a practical GPU framing: smaller model scale (~0.43), camera-forward offset ~2.25, lateral offset ~0.98, and up offset ~-0.42. A modest ~15° cant toward screen-left makes the muzzle stay near the central lane while the stock shifts right. This is a presentation transform only; Rust hitscan/aim remains camera-forward and is not modified.
+- The flashlight beam must remain tied to the authoritative camera direction rather than the viewmodel's cosmetic cant. The new rig therefore points the world flashlight along `weaponCamera.direction`, not the model's canted local +X axis.
+- Commit `f8ecc4c` applies this calibrated anchor, scale and side-profile cant. It is intended to restore a readable AK side silhouette in the lower-right bodycam composition rather than showing the receiver almost straight down its barrel. Physical-device review is still required.
+
+### Exact black 2D return root cause
+
+- `FpsGpuRenderer.restoreCampaign2DGlState()` intentionally calls `glUseProgram(0)` after the FPS renderer has used its own libGDX `ShaderProgram` objects.
+- Noosa's `com.watabou.glscripts.Script` has a static `curScriptClass` / `curScript` cache. `Script.use(NoosaScript.class)` skips calling `NoosaScript.use()` when that class is already cached as current.
+- The FPS renderer previously reset the actual GL program to 0 without invalidating this Noosa-side cache. If `NoosaScript` had been the last cached Noosa script before entering FPS, the next 2D draw could skip rebinding it, leaving the 2D campaign/HUD without its shader. This directly explains why the world/HUD could remain black until a later lifecycle/context reset.
+- Commit `ce6921f` now calls `Script.unuse()` after restoring the GL baseline. The next 2D draw must therefore run `NoosaScript.use()` and bind its program/attributes again. This is a source-confirmed fix for the identified cache mismatch; immediate same-session Android verification remains required.
+
+### Device acceptance for issue #464
+
+1. Enter FPS, move/look, then press RETURN 2D. The original campaign scene and full HUD must render immediately in that same app session, without leaving/re-entering the game or restarting the EGL context.
+2. Repeat this transition at least three times, including after toggling the flashlight and firing.
+3. Confirm the AK is a recognizable side/three-quarter profile in the lower-right, with stock/magazine fully inside the viewport and muzzle near the aiming lane.
+4. Confirm the AK's visual cant does not change Rust hitscan direction, crosshair, flashlight direction or campaign collision.
+5. Compare flashlight ON/OFF: the AK should remain readable in both states and must not turn into an overexposed white shape.
+6. Preserve already verified campaign invariants: Hero tile, HP and opened door state survive FPS → 2D.
