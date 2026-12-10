@@ -13,9 +13,11 @@ import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsAudio;
+import com.shatteredpixel.shatteredpixeldungeon.fps.FpsLevelSnapshot;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustGameModeBridge;
 import com.shatteredpixel.shatteredpixeldungeon.Chrome;
 import com.shatteredpixel.shatteredpixeldungeon.ShatteredPixelDungeon;
+import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.ui.StyledButton;
 import com.watabou.input.PointerEvent;
 import com.watabou.noosa.Camera;
@@ -38,6 +40,9 @@ public final class RustFpsScene extends PixelScene {
     private static final float MAX_VIEW_DISTANCE = 24.0f;
     private static final float MOVE_RADIUS = 58.0f;
 
+    private static FpsLevelSnapshot pendingLevelSnapshot;
+
+    private FpsLevelSnapshot activeLevelSnapshot;
     private RustFpsBridge bridge;
     private FpsAudio audio;
     private int lastAudioEventFlags;
@@ -54,6 +59,12 @@ public final class RustFpsScene extends PixelScene {
     private boolean reloadPressed;
     private RuntimeException runtimeFailure;
 
+    /** Open an FPS preview built from the active campaign floor. */
+    public static void enterFromCurrentLevel() {
+        pendingLevelSnapshot = FpsLevelSnapshot.captureCurrentFloor();
+        ShatteredPixelDungeon.switchNoFade(RustFpsScene.class);
+    }
+
     @Override
     public void create() {
         super.create();
@@ -63,7 +74,9 @@ public final class RustFpsScene extends PixelScene {
             throw new IllegalStateException("Rust refused the FPS mode transition");
         }
 
-        bridge = new RustFpsBridge(VIEW_COLUMNS);
+        activeLevelSnapshot = pendingLevelSnapshot;
+        pendingLevelSnapshot = null;
+        bridge = new RustFpsBridge(VIEW_COLUMNS, activeLevelSnapshot);
         audio = new FpsAudio();
 
         frameLayer = new FpsFrameLayer();
@@ -85,7 +98,11 @@ public final class RustFpsScene extends PixelScene {
 
     private void leaveMode() {
         RustGameModeBridge.leaveFpsMode();
-        ShatteredPixelDungeon.switchNoFade(TitleScene.class);
+        if (activeLevelSnapshot != null) {
+            ShatteredPixelDungeon.switchNoFade(GameScene.class);
+        } else {
+            ShatteredPixelDungeon.switchNoFade(TitleScene.class);
+        }
     }
 
     @Override
@@ -721,7 +738,9 @@ public final class RustFpsScene extends PixelScene {
             font.draw(batch, "AK  " + (int)state[RustFpsBridge.MAGAZINE]
                     + " / " + (int)state[RustFpsBridge.RESERVE_AMMO], 18.0f, height - 52.0f);
             font.setColor(new Color(0.50f, 0.50f, 0.46f, 1.0f));
-            font.draw(batch, "DUNGEON FLOOR 01 / STONE HALLS", 18.0f, height - 78.0f);
+            font.draw(batch, activeLevelSnapshot == null
+                    ? "FPS TRAINING / STONE HALLS"
+                    : "CAMPAIGN FLOOR / FPS PREVIEW", 18.0f, height - 78.0f);
             int hostilesRemaining = 0;
             int enemyCount = Math.max(0, Math.min(RustFpsBridge.MAX_ENEMIES,
                     (int)state[RustFpsBridge.ENEMY_COUNT]));
