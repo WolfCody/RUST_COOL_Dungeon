@@ -200,11 +200,7 @@ impl WeaponAudioEngine {
                 // speed/pitch slightly per shot to avoid automatic-fire repetition.
                 let playback_rate = crate::next_shot_pitch_variation(&mut self.pitch_rng);
                 let shot = self.shots[selected].clone();
-                self.play_layered_report(
-                    shot,
-                    playback_rate,
-                    Some(self.ak47_mechanical.clone()),
-                );
+                self.play_layered_report(shot, playback_rate, Some(self.ak47_mechanical.clone()));
             }
         }
         if flags & 0x02 != 0 {
