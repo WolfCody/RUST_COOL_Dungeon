@@ -210,7 +210,7 @@ pub fn synthesize_saiga12_shot() -> Vec<u8> {
     let duration = 0.92_f32;
     let count = (SAMPLE_RATE as f32 * duration) as usize;
     let mut samples = Vec::with_capacity(count);
-    let mut random = 0x12A6_5A1_u32;
+    let mut random = 0x012A_65A1_u32;
 
     for index in 0..count {
         let time = index as f32 / SAMPLE_RATE as f32;
