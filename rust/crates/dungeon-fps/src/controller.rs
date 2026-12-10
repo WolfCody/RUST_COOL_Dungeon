@@ -236,6 +236,20 @@ impl PlayerController {
         .map_err(ControllerError::AimRay)
     }
 
+    /// Apply a small camera-space weapon impulse without changing movement.
+    /// Positive pitch lifts the muzzle; yaw is wrapped to one revolution.
+    pub fn apply_recoil(&mut self, pitch_delta: f32, yaw_delta: f32) -> Result<(), ControllerError> {
+        if !pitch_delta.is_finite() || !yaw_delta.is_finite() {
+            return Err(ControllerError::NonFiniteInput);
+        }
+        self.pitch_radians = (self.pitch_radians + pitch_delta).clamp(
+            -self.config.max_pitch_radians,
+            self.config.max_pitch_radians,
+        );
+        self.yaw_radians = (self.yaw_radians + yaw_delta).rem_euclid(TAU);
+        Ok(())
+    }
+
     /// Advance continuous movement and view using one fixed simulation step.
     /// Collision resolves X and Y independently, allowing the player to slide
     /// along walls rather than becoming stuck on a diagonal corner.
@@ -445,6 +459,18 @@ mod tests {
         }
         assert!(player.position().x < 11.0);
         assert!(player.position().y > 5.0);
+    }
+
+    #[test]
+    fn recoil_changes_aim_angles_without_changing_player_position() {
+        let mut player =
+            PlayerController::new(Vec2::new(10.0, 10.0), 0.0, ControllerConfig::default()).unwrap();
+        let position = player.position();
+        player.apply_recoil(0.08, 0.025).unwrap();
+        assert!((player.pitch_radians() - 0.08).abs() < 0.0001);
+        assert!((player.yaw_radians() - 0.025).abs() < 0.0001);
+        assert_eq!(player.position(), position);
+        assert!(player.apply_recoil(f32::NAN, 0.0).is_err());
     }
 
     #[test]
