@@ -47,6 +47,10 @@ const FLASHLIGHT_ENABLED_INDEX: usize = WORLD_MESH_REVISION_INDEX + 1;
 const BACKPACK_CAPACITY_INDEX: usize = FLASHLIGHT_ENABLED_INDEX + 1;
 const BACKPACK_ITEM_COUNT_INDEX: usize = BACKPACK_CAPACITY_INDEX + 1;
 const BACKPACK_ITEMS_START: usize = BACKPACK_ITEM_COUNT_INDEX + 1;
+const FLASHLIGHT_ON_INDEX: usize = WORLD_MESH_REVISION_INDEX + 1;
+const BACKPACK_COUNT_INDEX: usize = FLASHLIGHT_ON_INDEX + 1;
+const BACKPACK_CAPACITY_INDEX: usize = BACKPACK_COUNT_INDEX + 1;
+const BACKPACK_DATA_START: usize = BACKPACK_CAPACITY_INDEX + 1;
 const BACKPACK_ITEM_STRIDE: usize = 3;
 const BACKPACK_MAX_SLOTS: usize = 32;
 const OUTPUT_FLOATS: usize = BACKPACK_ITEMS_START + BACKPACK_MAX_SLOTS * BACKPACK_ITEM_STRIDE;
@@ -490,6 +494,7 @@ impl AndroidFpsSession {
         self.pending_reload |= reload_pressed;
         if flashlight_toggle_pressed {
             self.flashlight_enabled = !self.flashlight_enabled;
+            self.flashlight_on = !self.flashlight_on;
         }
         let advance = self
             .clock
@@ -691,6 +696,10 @@ impl AndroidFpsSession {
         let backpack_items = self.inventory.iter_items();
         let backpack_count = backpack_items.len().min(BACKPACK_MAX_SLOTS);
         snapshot[BACKPACK_ITEM_COUNT_INDEX] = backpack_count as f32;
+        snapshot[FLASHLIGHT_ON_INDEX] = self.flashlight_on as u8 as f32;
+        let backpack_items = self.inventory.iter_items();
+        let backpack_count = backpack_items.len().min(MAX_BACKPACK_ITEMS);
+        snapshot[BACKPACK_COUNT_INDEX] = backpack_count as f32;
         snapshot[BACKPACK_CAPACITY_INDEX] = self.inventory.backpack_capacity() as f32;
         for (index, item) in backpack_items.iter().take(backpack_count).enumerate() {
             let base = BACKPACK_ITEMS_START + index * BACKPACK_ITEM_STRIDE;
@@ -2015,6 +2024,9 @@ mod tests {
         assert_eq!(BACKPACK_ITEM_COUNT_INDEX, 454);
         assert_eq!(BACKPACK_ITEMS_START, 455);
         assert_eq!(BACKPACK_ITEM_STRIDE, 3);
+        assert_eq!(FLASHLIGHT_ON_INDEX, 452);
+        assert_eq!(BACKPACK_COUNT_INDEX, 453);
+        assert_eq!(BACKPACK_DATA_START, 455);
         assert_eq!(OUTPUT_FLOATS, 551);
     }
 
