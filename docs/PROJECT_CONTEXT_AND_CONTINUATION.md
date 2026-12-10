@@ -574,7 +574,7 @@ The fast conversion route is already implemented and should remain the default:
 
 ### Mob coverage interpretation
 
-- The audited **77** count is the concrete non-NPC top-level source-file candidate list. Nested concrete Shaman colour variants (`Shaman.RedShaman`, `Shaman.BlueShaman`, `Shaman.PurpleShaman`) are declared inside `Shaman.java`, not separate files. They must be mapped explicitly as visual kind **17**; the current continuation fix adds these names to `enemyVisualKind(Mob)`.
+- The audited **77** count is the non-NPC top-level source-file candidate list, not a count of every concrete Java type declared inside those files. Nested concrete Shaman colour variants (`Shaman.RedShaman`, `Shaman.BlueShaman`, `Shaman.PurpleShaman`) are declared inside `Shaman.java`, not separate files. They must be mapped explicitly as visual kind **17**; the current continuation fix adds these names to `enemyVisualKind(Mob)`.
 - The 23 IDs are procedural low-poly visual families, not 77 restored original scripts. The continuous FPS brain still has a shared movement/perception/telegraph state machine and only a small number of class-specific attack profiles. Ranged projectiles, per-class status effects, summons, resistances, boss phases and full death/loot parity remain separate work.
 - Preserve the current snapshot limits (32 selected enemies, 64 heap records), stable Mob reference ordering, five-integer Mob record and 551-float state contract unless a separately versioned bridge change is necessary and tested.
 
