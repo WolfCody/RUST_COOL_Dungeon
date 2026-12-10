@@ -15,7 +15,11 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int ENEMY_DATA_START = 32;
     public static final int ENEMY_DATA_STRIDE = 5;
     public static final int MAX_ENEMIES = 32;
-    public static final int STATE_FLOATS = 195;
+    public static final int ITEM_COUNT = 192;
+    public static final int ITEM_DATA_START = 193;
+    public static final int ITEM_DATA_STRIDE = 4;
+    public static final int MAX_ITEMS = 64;
+    public static final int STATE_FLOATS = 452;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
@@ -54,9 +58,9 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int EVENT_BOLT_RELEASED = 8;
     public static final int EVENT_EXIT_REACHED = 16;
 
-    public static final int BOLT_CYCLE = 192;
-    public static final int MUZZLE_FLASH = 193;
-    public static final int WORLD_MESH_REVISION = 194;
+    public static final int BOLT_CYCLE = 449;
+    public static final int MUZZLE_FLASH = 450;
+    public static final int WORLD_MESH_REVISION = 451;
     public static final int GPU_VERTEX_STRIDE = 12;
 
     public static final int RAY_STRIDE = 6;
@@ -109,7 +113,8 @@ public final class RustFpsBridge implements AutoCloseable {
                     levelSnapshot.playerHp,
                     levelSnapshot.solid,
                     levelSnapshot.tileTypes,
-                    levelSnapshot.enemyData);
+                    levelSnapshot.enemyData,
+                    levelSnapshot.itemData);
         }
         if (handle == 0L) {
             throw new IllegalStateException("Rust FPS runtime did not create a session");
@@ -344,7 +349,7 @@ public final class RustFpsBridge implements AutoCloseable {
     private static native long nativeCreateFromLevel(int width, int height,
             int entranceCell, int exitCell,
             float playerX, float playerY, float playerYaw, int playerHp,
-            boolean[] solid, int[] tileTypes, int[] enemyData);
+            boolean[] solid, int[] tileTypes, int[] enemyData, int[] itemData);
     private static native int nativeAk47TriangleCount();
     private static native int nativeWorldMeshVertexCount(long handle);
     private static native boolean nativeCopyWorldMesh(long handle, float[] output);
