@@ -1253,22 +1253,29 @@ public final class RustFpsScene extends PixelScene {
                             targetTopZ = Float.NaN;
                             break;
                     }
-                    float targetCenterZ = isFinite(targetFloorZ) && isFinite(targetTopZ)
-                            ? (targetFloorZ + targetTopZ) * 0.5f : 0.0f;
-                    float targetElevation = (float)Math.toDegrees(
-                            Math.atan2(targetCenterZ - 1.36f, Math.max(distance, 0.001f)));
-                    float relativeElevation = targetElevation - (float)Math.toDegrees(pitch);
-                    boolean insideVerticalFov = Math.abs(relativeElevation) <= verticalHalfFov;
-                    String targetZLabel = isFinite(targetFloorZ)
+                    boolean knownTargetHeight = isFinite(targetFloorZ) && isFinite(targetTopZ);
+                    float targetCenterZ = knownTargetHeight
+                            ? (targetFloorZ + targetTopZ) * 0.5f : Float.NaN;
+                    float relativeElevation = knownTargetHeight
+                            ? (float)Math.toDegrees(Math.atan2(
+                                    targetCenterZ - 1.36f, Math.max(distance, 0.001f)))
+                                    - (float)Math.toDegrees(pitch)
+                            : Float.NaN;
+                    boolean insideVerticalFov = knownTargetHeight
+                            && Math.abs(relativeElevation) <= verticalHalfFov;
+                    String targetZLabel = knownTargetHeight
                             ? String.format(java.util.Locale.ROOT, "Z%.2f-%.2f",
                                     targetFloorZ, targetTopZ)
                             : "ZUNKNOWN";
+                    String verticalLabel = knownTargetHeight
+                            ? String.format(java.util.Locale.ROOT, "V%+.0f %s",
+                                    relativeElevation, insideVerticalFov ? "V-IN" : "V-OUT")
+                            : "V?";
                     targetLabel = String.format(java.util.Locale.ROOT,
-                            "TGT %d D%.1f BRG%.0f REL%+.0f V%+.0f %s %s %s",
+                            "TGT %d D%.1f BRG%.0f REL%+.0f %s %s %s",
                             (int)state[nearestBase + 4], distance, bearingDegrees, relativeDegrees,
-                            relativeElevation, targetZLabel,
-                            insideHorizontalFov ? "H-IN" : "H-OUT",
-                            insideVerticalFov ? "V-IN" : "V-OUT");
+                            verticalLabel, targetZLabel,
+                            insideHorizontalFov ? "H-IN" : "H-OUT");
                 }
                 font.setColor(new Color(0.58f, 0.72f, 0.68f, 0.88f));
                 font.draw(batch, String.format(java.util.Locale.ROOT,
