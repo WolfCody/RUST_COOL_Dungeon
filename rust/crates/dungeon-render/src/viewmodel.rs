@@ -983,12 +983,6 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
         0.148,
         CAMO_BASE,
     );
-    append_ellipsoid(
-        triangles,
-        [-0.87, -1.10, -0.19],
-        [0.182, 0.245, 0.145],
-        CAMO_BASE,
-    );
     append_camo_patch(
         triangles,
         [-0.94, -1.04, -0.326],
@@ -1076,12 +1070,6 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
         [1.03, -0.82, -0.19],
         0.180,
         0.148,
-        CAMO_BASE,
-    );
-    append_ellipsoid(
-        triangles,
-        [1.12, -1.07, -0.19],
-        [0.185, 0.245, 0.145],
         CAMO_BASE,
     );
     append_camo_patch(
@@ -1184,19 +1172,6 @@ fn convert_imported_ak_to_ak102(triangles: &mut [MeshTriangle]) {
     }
 }
 
-/// A compact rail-mounted tactical light, kept in the same Rust-owned viewmodel mesh.
-fn append_ak102_flashlight(triangles: &mut Vec<MeshTriangle>) {
-    const BODY: [f32; 3] = [0.020, 0.025, 0.031];
-    const RING: [f32; 3] = [0.070, 0.078, 0.085];
-    const LENS: [f32; 3] = [0.16, 0.17, 0.16];
-
-    // Short body under the forward handguard, with the lens facing +X.
-    append_flashlight_box(triangles, [0.79, 0.105, 0.19], [0.18, 0.050, 0.055], BODY);
-    append_flashlight_box(triangles, [0.60, 0.160, 0.19], [0.13, 0.025, 0.074], BODY);
-    append_flashlight_box(triangles, [0.965, 0.105, 0.19], [0.025, 0.061, 0.067], RING);
-    append_flashlight_box(triangles, [0.995, 0.105, 0.19], [0.008, 0.043, 0.047], LENS);
-}
-
 /// Read and hierarchically transform the embedded GLB, then attach the wolf paws.
 fn parse_glb(bytes: &[u8]) -> Result<ViewmodelMesh, ViewmodelError> {
     let gltf = gltf::Gltf::from_slice(bytes).map_err(|_| ViewmodelError::InvalidGlb)?;
@@ -1236,7 +1211,6 @@ fn parse_glb(bytes: &[u8]) -> Result<ViewmodelMesh, ViewmodelError> {
 
     convert_imported_ak_to_ak102(&mut triangles);
     append_ak102_detail_geometry(&mut triangles);
-    append_ak102_flashlight(&mut triangles);
     append_wolf_paws(&mut triangles);
     Ok(ViewmodelMesh {
         triangles,
