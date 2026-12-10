@@ -273,6 +273,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private final Vector3 right = new Vector3();
     private final Vector3 up = new Vector3();
     private final Vector3 weaponPosition = new Vector3();
+    private final Vector3 axisX = new Vector3();
+    private final Vector3 axisY = new Vector3();
+    private final Vector3 axisZ = new Vector3();
     private final Vector3 flashlightPosition = new Vector3();
     private final Vector3 flashlightDirection = new Vector3();
     private final Vector3 flashPosition = new Vector3();
@@ -301,9 +304,6 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private int sceneHeight = -1;
     private float postTime;
     private boolean firstRenderCheckpointed;
-    private boolean viewmodelPoseInitialized;
-    private float previousViewYaw;
-    private float previousViewPitch;
 
     public FpsGpuRenderer() {
         com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: creating world shader");
