@@ -5,7 +5,18 @@
 //! native AAudio is unavailable. No platform or third-party audio dependency
 //! is required.
 
-const SAMPLE_RATE: u32 = 22_050;
+const SAMPLE_RATE: u32 = 44_100;
+const SHOT_DURATION_SECONDS: f32 = 0.72;
+
+#[inline]
+fn early_reflection(time: f32, delay: f32, frequency: f32, gain: f32, decay: f32) -> f32 {
+    let local_time = time - delay;
+    if local_time <= 0.0 {
+        return 0.0;
+    }
+    let envelope = (-local_time / decay.max(0.001)).exp();
+    (core::f32::consts::TAU * frequency * local_time).sin() * gain * envelope
+}
 
 #[inline]
 fn noise(random: &mut u32) -> f32 {
@@ -47,34 +58,54 @@ fn to_wave(samples: &[i16]) -> Vec<u8> {
 
 /// Generate the layered synthetic fallback for an AK-profile rifle report.
 pub fn synthesize_weapon_shot() -> Vec<u8> {
-    let count = (SAMPLE_RATE as f32 * 0.43) as usize;
+    let count = (SAMPLE_RATE as f32 * SHOT_DURATION_SECONDS) as usize;
     let mut samples = Vec::with_capacity(count);
     let mut random = 0x41C6_4E6D_u32;
 
     for index in 0..count {
         let time = index as f32 / SAMPLE_RATE as f32;
-        let noise = noise(&mut random);
-        let crack_transient = noise * 0.48 * (-time * 92.0).exp();
-        let body_envelope = (-time * 8.8).exp();
-        let body = (core::f32::consts::TAU * 92.0 * time).sin() * 0.43 * body_envelope;
-        let receiver = (core::f32::consts::TAU * 178.0 * time).sin() * 0.18 * (-time * 17.0).exp();
-        let metallic =
-            (core::f32::consts::TAU * 1_180.0 * time).sin() * 0.095 * (-time * 24.0).exp();
-        let room_noise = noise * 0.10 * (-time * 21.0).exp();
+        let broadband = noise(&mut random);
 
-        let mut echo = 0.0;
-        if time > 0.085 {
-            let delay = time - 0.085;
-            echo += (core::f32::consts::TAU * 112.0 * delay).sin() * 0.16 * (-delay * 15.0).exp();
-        }
-        if time > 0.175 {
-            let delay = time - 0.175;
-            echo += (core::f32::consts::TAU * 78.0 * delay).sin() * 0.085 * (-delay * 18.0).exp();
-        }
+        // A short broadband muzzle crack, a compact low-frequency pressure
+        // body and a restrained receiver/bolt ring form the direct report.
+        let muzzle_crack = broadband * 0.58 * (-time * 155.0).exp();
+        let pressure_body = (core::f32::consts::TAU * 58.0 * time).sin()
+            * 0.34
+            * (-time * 5.8).exp();
+        let body_harmonic = (core::f32::consts::TAU * 94.0 * time).sin()
+            * 0.19
+            * (-time * 8.2).exp();
+        let pressure_edge = (core::f32::consts::TAU * 318.0 * time).sin()
+            * 0.075
+            * (-time * 32.0).exp();
+        let receiver_ring = (core::f32::consts::TAU * 1_180.0 * time).sin()
+            * 0.085
+            * (-time * 27.0).exp();
+        let mechanism_tick = click(time, 0.010, 0.028, 0.105, 1_860.0);
 
-        samples.push(to_pcm(
-            crack_transient + body + receiver + metallic + room_noise + echo,
-        ));
+        // Fixed early-reflection taps suggest nearby stone surfaces. The
+        // decreasing, differently tuned taps avoid a single obvious delay.
+        let early = early_reflection(time, 0.052, 118.0, 0.14, 0.105)
+            + early_reflection(time, 0.108, 86.0, 0.105, 0.135)
+            + early_reflection(time, 0.184, 64.0, 0.075, 0.175)
+            + early_reflection(time, 0.286, 52.0, 0.048, 0.205);
+
+        // A colored late tail and small casing-like metallic ticks keep the
+        // fallback alive after the initial transient without hard clipping.
+        let late_room = broadband * 0.045 * (-(time - 0.19).max(0.0) * 4.2).exp();
+        let casing_tick = click(time, 0.245, 0.024, 0.065, 2_360.0)
+            + click(time, 0.273, 0.031, 0.042, 1_720.0);
+
+        let sample = muzzle_crack
+            + pressure_body
+            + body_harmonic
+            + pressure_edge
+            + receiver_ring
+            + mechanism_tick
+            + early
+            + late_room
+            + casing_tick;
+        samples.push(to_pcm(sample));
     }
 
     to_wave(&samples)
@@ -154,7 +185,7 @@ pub fn synthesize_weapon_mechanic(kind: u8) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{synthesize_weapon_mechanic, synthesize_weapon_shot, SAMPLE_RATE};
+    use super::{synthesize_weapon_mechanic, synthesize_weapon_shot, SAMPLE_RATE, SHOT_DURATION_SECONDS};
 
     fn assert_pcm_wave(wave: &[u8], expected_frames: usize) {
         assert_eq!(&wave[0..4], b"RIFF");
@@ -176,10 +207,10 @@ mod tests {
     }
 
     #[test]
-    fn rifle_report_is_deterministic_mono_pcm_with_expected_duration() {
+    fn rifle_report_is_deterministic_mono_pcm_with_room_tail_and_expected_duration() {
         let first = synthesize_weapon_shot();
         let second = synthesize_weapon_shot();
-        let frames = (SAMPLE_RATE as f32 * 0.43) as usize;
+        let frames = (SAMPLE_RATE as f32 * SHOT_DURATION_SECONDS) as usize;
         assert_pcm_wave(&first, frames);
         assert_eq!(first, second);
     }

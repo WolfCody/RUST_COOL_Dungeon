@@ -104,12 +104,12 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  float lampDistance = length(fromLamp);",
             "  vec3 lampRay = normalize(fromLamp + vec3(0.00001));",
             "  float lampCosine = dot(lampRay, normalize(u_flashlightDirection));",
-            "  float lampCone = smoothstep(0.91, 0.972, lampCosine);",
-            "  float lampHotspot = smoothstep(0.972, 0.991, lampCosine);",
-            "  float lampRangeFade = 1.0 - smoothstep(9.0, 11.0, lampDistance);",
-            "  float lampAttenuation = lampRangeFade / (1.0 + 0.075 * lampDistance + 0.025 * lampDistance * lampDistance);",
+            "  float lampCone = smoothstep(0.84, 0.955, lampCosine);",
+            "  float lampHotspot = smoothstep(0.955, 0.992, lampCosine);",
+            "  float lampRangeFade = 1.0 - smoothstep(10.5, 14.0, lampDistance);",
+            "  float lampAttenuation = lampRangeFade / (1.0 + 0.055 * lampDistance + 0.018 * lampDistance * lampDistance);",
             "  float lampDiffuse = max(dot(normal, normalize(-fromLamp + vec3(0.00001))), 0.0);",
-            "  float lampSpot = lampCone * 0.82 + lampHotspot * 0.18;",
+            "  float lampSpot = lampCone * 0.76 + lampHotspot * 0.24;",
             "  lit += u_flashlightColor * lampAttenuation * lampSpot * lampDiffuse * u_flashlightIntensity * 3.6;",
             "  float fog = exp(-u_fogDensity * v_viewDepth);",
             "  vec3 colour = mix(u_fogColor, lit, clamp(fog, 0.0, 1.0));",
@@ -597,10 +597,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
         float phase = state[RustFpsBridge.BOB_PHASE];
         // Small Lissajous-style step path: lateral figure-eight plus vertical
         // pulse. Rust advances this phase only from actual post-collision motion.
-        float bobX = (float)Math.sin(phase) * 0.022f;
-        float bobY = (float)Math.sin(2.0f * phase) * 0.018f;
+        float bobX = (float)Math.sin(phase) * 0.027f;
+        float bobY = (float)Math.sin(2.0f * phase) * 0.022f;
         float sway = state[RustFpsBridge.CAMERA_YAW_SWAY];
-        float modelScale = saiga12 ? 0.515f : 0.50f;
+        float modelScale = saiga12 ? 0.49f : 0.48f;
 
         // Measure camera angular velocity, but never delay the actual camera or
         // Rust aim ray. Only this viewmodel presentation rig receives spring lag.
@@ -648,9 +648,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
         // Recoil shortens forward reach (back toward the chest) and raises the
         // muzzle without disturbing the neutral model basis.
         weaponPosition.set(weaponCamera.position)
-                .mulAdd(weaponCamera.direction, (saiga12 ? 1.82f : 1.86f) - recoil * 0.20f)
-                .mulAdd(right, 0.38f + bobX + sway * 0.10f + lagX)
-                .mulAdd(up, (saiga12 ? -0.405f : -0.390f) + bobY
+                .mulAdd(weaponCamera.direction, (saiga12 ? 2.00f : 2.04f) - recoil * 0.20f)
+                .mulAdd(right, 0.47f + bobX + sway * 0.10f + lagX)
+                .mulAdd(up, (saiga12 ? -0.625f : -0.605f) + bobY
                         - recoil * 0.070f + lagY);
 
         // Local +X is stock-to-muzzle, +Y is up and +Z is weapon width.
@@ -734,8 +734,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
             float nearFade = smoothStep(0.20f, 1.35f, distance);
             float farFade = 1.0f - smoothStep(6.7f, 8.35f, distance);
             float longitudinalFade = nearFade * farFade;
-            float radius = distance * 0.17f;
-            float alphaBase = 0.022f * longitudinalFade * intensity;
+            float radius = distance * 0.19f;
+            float alphaBase = 0.018f * longitudinalFade * intensity;
             float centreX = origin.x + direction.x * distance;
             float centreY = origin.y + direction.y * distance;
             float centreZ = origin.z + direction.z * distance;
