@@ -667,7 +667,8 @@ public class Hero extends Char {
 			armorStrengthRequirement = armor.STRReq();
 		}
 
-		Weapon weapon = belongings.weapon();
+		KindOfWeapon equippedWeapon = belongings.weapon();
+		Weapon weapon = equippedWeapon instanceof Weapon ? (Weapon) equippedWeapon : null;
 		boolean hasWeaponRoll = weapon != null && !RingOfForce.fightingUnarmed(this);
 		int weaponRoll = 0;
 		int weaponStrengthRequirement = 0;
