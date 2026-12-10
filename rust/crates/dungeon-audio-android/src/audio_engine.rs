@@ -133,7 +133,6 @@ impl WeaponAudioEngine {
             )
             .map_err(|error| format!("Kira could not create reload emitter: {error}"))?;
 
-
         Ok(Self {
             manager,
             listener,
