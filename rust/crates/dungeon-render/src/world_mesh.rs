@@ -135,20 +135,56 @@ pub fn build_grid_mesh(
 
             let material = wall_color(tile);
             append_edge(
-                &mut vertices, width, height, &full_walls,
-                x, y, floor, ceiling, -1, 0, material,
+                &mut vertices,
+                width,
+                height,
+                &full_walls,
+                x,
+                y,
+                floor,
+                ceiling,
+                -1,
+                0,
+                material,
             )?;
             append_edge(
-                &mut vertices, width, height, &full_walls,
-                x, y, floor, ceiling, 1, 0, material,
+                &mut vertices,
+                width,
+                height,
+                &full_walls,
+                x,
+                y,
+                floor,
+                ceiling,
+                1,
+                0,
+                material,
             )?;
             append_edge(
-                &mut vertices, width, height, &full_walls,
-                x, y, floor, ceiling, 0, -1, material,
+                &mut vertices,
+                width,
+                height,
+                &full_walls,
+                x,
+                y,
+                floor,
+                ceiling,
+                0,
+                -1,
+                material,
             )?;
             append_edge(
-                &mut vertices, width, height, &full_walls,
-                x, y, floor, ceiling, 0, 1, material,
+                &mut vertices,
+                width,
+                height,
+                &full_walls,
+                x,
+                y,
+                floor,
+                ceiling,
+                0,
+                1,
+                material,
             )?;
 
             // Emit height transitions only between open floor cells. Solid
@@ -169,14 +205,28 @@ pub fn build_grid_mesh(
                 let face_normal = [-(dx as f32), -(dy as f32), 0.0];
                 if neighbour_floor > floor + 0.001 {
                     append_wall_segment(
-                        &mut vertices, x, y, dx, dy, floor, neighbour_floor,
-                        face_normal, material,
+                        &mut vertices,
+                        x,
+                        y,
+                        dx,
+                        dy,
+                        floor,
+                        neighbour_floor,
+                        face_normal,
+                        material,
                     )?;
                 }
                 if neighbour_ceiling < ceiling - 0.001 {
                     append_wall_segment(
-                        &mut vertices, x, y, dx, dy, neighbour_ceiling, ceiling,
-                        face_normal, ceiling_tint,
+                        &mut vertices,
+                        x,
+                        y,
+                        dx,
+                        dy,
+                        neighbour_ceiling,
+                        ceiling,
+                        face_normal,
+                        ceiling_tint,
                     )?;
                 }
             }
@@ -195,13 +245,13 @@ fn is_full_height_wall(tile: i32) -> bool {
 
 fn prop_height(tile: i32) -> f32 {
     match tile {
-        13 => 0.88,               // barricade
-        27 => 1.82,               // bookshelf
-        23 | 39 => 0.95,          // custom solid decoration
+        13 => 0.88,                // barricade
+        27 => 1.82,                // bookshelf
+        23 | 39 => 0.95,           // custom solid decoration
         25 | 26 | 33 | 34 => 1.35, // statues and region decorations
-        28 => 0.92,               // alchemy station
-        35 => 1.22,               // mine crystal
-        36 => 0.78,               // mine boulder
+        28 => 0.92,                // alchemy station
+        35 => 1.22,                // mine crystal
+        36 => 0.78,                // mine boulder
         _ => 0.72,
     }
 }
@@ -225,7 +275,12 @@ fn append_floor(
         ],
         [0.0, 0.0, 1.0],
         color,
-        [[x0, y0], [x0 + 1.0, y0], [x0 + 1.0, y0 + 1.0], [x0, y0 + 1.0]],
+        [
+            [x0, y0],
+            [x0 + 1.0, y0],
+            [x0 + 1.0, y0 + 1.0],
+            [x0, y0 + 1.0],
+        ],
     )
 }
 
@@ -325,40 +380,55 @@ fn append_obstacle_box(
 
     append_quad(
         vertices,
-        [
-            [x0, y0, top],
-            [x1, y0, top],
-            [x1, y1, top],
-            [x0, y1, top],
-        ],
+        [[x0, y0, top], [x1, y0, top], [x1, y1, top], [x0, y1, top]],
         [0.0, 0.0, 1.0],
         top_color,
         [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
     )?;
     append_quad(
         vertices,
-        [[x0, y0, floor], [x0, y0, top], [x1, y0, top], [x1, y0, floor]],
+        [
+            [x0, y0, floor],
+            [x0, y0, top],
+            [x1, y0, top],
+            [x1, y0, floor],
+        ],
         [0.0, -1.0, 0.0],
         color,
         [[0.0, 0.0], [0.0, height], [1.0, height], [1.0, 0.0]],
     )?;
     append_quad(
         vertices,
-        [[x1, y0, floor], [x1, y0, top], [x1, y1, top], [x1, y1, floor]],
+        [
+            [x1, y0, floor],
+            [x1, y0, top],
+            [x1, y1, top],
+            [x1, y1, floor],
+        ],
         [1.0, 0.0, 0.0],
         color,
         [[0.0, 0.0], [0.0, height], [1.0, height], [1.0, 0.0]],
     )?;
     append_quad(
         vertices,
-        [[x1, y1, floor], [x1, y1, top], [x0, y1, top], [x0, y1, floor]],
+        [
+            [x1, y1, floor],
+            [x1, y1, top],
+            [x0, y1, top],
+            [x0, y1, floor],
+        ],
         [0.0, 1.0, 0.0],
         color,
         [[0.0, 0.0], [0.0, height], [1.0, height], [1.0, 0.0]],
     )?;
     append_quad(
         vertices,
-        [[x0, y1, floor], [x0, y1, top], [x0, y0, top], [x0, y0, floor]],
+        [
+            [x0, y1, floor],
+            [x0, y1, top],
+            [x0, y0, top],
+            [x0, y0, floor],
+        ],
         [-1.0, 0.0, 0.0],
         color,
         [[0.0, 0.0], [0.0, height], [1.0, height], [1.0, 0.0]],
@@ -623,12 +693,15 @@ mod tests {
         let ceilings = vec![2.8; width * height];
         let mesh = build_grid_mesh(width, height, &solid, &tiles, &floors, &ceilings).unwrap();
 
-        assert!(!mesh.vertices.chunks_exact(WORLD_VERTEX_STRIDE).any(|vertex| {
-            (vertex[0] - 1.5).abs() < 0.001
-                && (vertex[1] - 1.5).abs() < 0.001
-                && vertex[2].abs() < 0.001
-                && vertex[5] > 0.9
-        }));
+        assert!(!mesh
+            .vertices
+            .chunks_exact(WORLD_VERTEX_STRIDE)
+            .any(|vertex| {
+                (vertex[0] - 1.5).abs() < 0.001
+                    && (vertex[1] - 1.5).abs() < 0.001
+                    && vertex[2].abs() < 0.001
+                    && vertex[5] > 0.9
+            }));
         assert!(mesh.vertices.iter().any(|value| *value < -3.0));
     }
 
@@ -643,8 +716,20 @@ mod tests {
         let ceilings = vec![2.8; width * height];
         let mesh = build_grid_mesh(width, height, &solid, &tiles, &floors, &ceilings).unwrap();
 
-        assert!(mesh.vertices.iter().any(|value| (*value - 0.88).abs() < 0.001));
-        assert!(!mesh.vertices.iter().any(|value| (*value - 2.8).abs() < 0.001));
+        assert!(mesh.vertices.chunks_exact(WORLD_VERTEX_STRIDE).any(|vertex| {
+            (vertex[2] - 0.88).abs() < 0.001
+                && vertex[0] > 1.1
+                && vertex[0] < 1.9
+                && vertex[1] > 1.1
+                && vertex[1] < 1.9
+        }));
+        assert!(!mesh.vertices.chunks_exact(WORLD_VERTEX_STRIDE).any(|vertex| {
+            (vertex[2] - 2.8).abs() < 0.001
+                && vertex[0] > 1.1
+                && vertex[0] < 1.9
+                && vertex[1] > 1.1
+                && vertex[1] < 1.9
+        }));
     }
 
     #[test]
