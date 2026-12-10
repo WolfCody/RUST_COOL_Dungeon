@@ -136,7 +136,6 @@ fn hero_damage_roll_from_snapshot(snapshot: HeroDamageRollSnapshot) -> Option<ji
     )
 }
 
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct HeroDamageReductionSnapshot {
     base_damage_reduction: jint,
@@ -1914,7 +1913,6 @@ mod hero_damage_roll_jni_tests {
     }
 }
 
-
 #[cfg(test)]
 mod hero_damage_reduction_jni_tests {
     use super::{hero_damage_reduction_from_snapshot, HeroDamageReductionSnapshot};
@@ -1991,4 +1989,3 @@ mod hero_damage_reduction_jni_tests {
         assert_eq!(result, i32::MIN);
     }
 }
-
