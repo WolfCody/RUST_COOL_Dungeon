@@ -10,7 +10,15 @@ use dungeon_core::character_damage::{
 };
 
 use crate::combat::ShotImpact;
-use crate::enemy::EnemyAttackEvent;
+use crate::enemy::{EnemyAttackEvent, EnemyAttackStyle};
+
+/// Origin/type metadata retained with a resolved FPS damage event.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FpsDamageKind {
+    PlayerFirearm,
+    EnemyMelee,
+    EnemyMagicBolt,
+}
 
 /// A target-addressed damage event emitted by any real-time gameplay source.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,6 +26,7 @@ pub struct FpsDamageEvent {
     pub source_id: u64,
     pub target_id: u64,
     pub damage: u16,
+    pub kind: FpsDamageKind,
 }
 
 impl From<EnemyAttackEvent> for FpsDamageEvent {
@@ -26,6 +35,10 @@ impl From<EnemyAttackEvent> for FpsDamageEvent {
             source_id: event.enemy_id,
             target_id: event.target_id,
             damage: event.damage,
+            kind: match event.style {
+                EnemyAttackStyle::Melee => FpsDamageKind::EnemyMelee,
+                EnemyAttackStyle::MagicBolt => FpsDamageKind::EnemyMagicBolt,
+            },
         }
     }
 }
@@ -180,9 +193,11 @@ mod tests {
             enemy_id: 42,
             target_id: 7,
             damage: 12,
+            style: EnemyAttackStyle::Melee,
         });
 
         assert_eq!(event.source_id, 42);
+        assert_eq!(event.kind, FpsDamageKind::EnemyMelee);
         let result = player
             .apply_damage_event(event, DamageModifiers::neutral())
             .unwrap();
@@ -191,6 +206,21 @@ mod tests {
         assert_eq!(result.damage_after_shields, 8);
         assert_eq!(player.vitals().hp(), 32);
         assert_eq!(player.shields()[0].shielding(), 0);
+    }
+
+    #[test]
+    fn magic_bolt_event_keeps_its_distinct_damage_kind() {
+        let event = FpsDamageEvent::from(EnemyAttackEvent {
+            enemy_id: 42,
+            target_id: 7,
+            damage: 7,
+            style: EnemyAttackStyle::MagicBolt,
+        });
+
+        assert_eq!(event.kind, FpsDamageKind::EnemyMagicBolt);
+        assert_eq!(event.source_id, 42);
+        assert_eq!(event.target_id, 7);
+        assert_eq!(event.damage, 7);
     }
 
     #[test]
