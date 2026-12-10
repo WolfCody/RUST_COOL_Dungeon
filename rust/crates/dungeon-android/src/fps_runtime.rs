@@ -27,9 +27,15 @@ const MAX_MAP_CELLS: usize = 65_536;
 const MAX_RAY_DISTANCE: f32 = 64.0;
 const ENEMY_SIGHT_RANGE: f32 = 8.0;
 const ENEMY_RADIUS: f32 = 0.4;
-const OUTPUT_FLOATS: usize = 29;
+const OUTPUT_FLOATS: usize = 31;
 const COLUMN_FLOATS: usize = 5;
-const LOOK_SENSITIVITY_RADIANS_PER_PIXEL: f32 = 0.0025;
+const LOOK_SENSITIVITY_RADIANS_PER_PIXEL: f32 = 0.0040;
+
+const EVENT_SHOT: u32 = 1;
+const EVENT_RELOAD_STARTED: u32 = 2;
+const EVENT_MAGAZINE_INSERTED: u32 = 4;
+const EVENT_BOLT_RELEASED: u32 = 8;
+const MAGAZINE_INSERT_PROGRESS: f32 = 0.52;
 
 static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
 static SESSIONS: OnceLock<Mutex<HashMap<jlong, AndroidFpsSession>>> = OnceLock::new();
@@ -60,6 +66,8 @@ struct AndroidFpsSession {
     last_step_count: f32,
     viewmodel_bob_phase: f32,
     camera_yaw_sway: f32,
+    frame_event_flags: u32,
+    last_reload_progress: f32,
 }
 
 #[derive(Clone, Copy)]
@@ -158,6 +166,8 @@ impl AndroidFpsSession {
             last_step_count: 0.0,
             viewmodel_bob_phase: 0.0,
             camera_yaw_sway: 0.0,
+            frame_event_flags: 0,
+            last_reload_progress: 0.0,
         })
     }
 
@@ -247,9 +257,15 @@ impl AndroidFpsSession {
         self.pending_look_x = 0.0;
         self.pending_look_y = 0.0;
 
+        self.frame_event_flags = 0;
+
         if self.pending_reload {
-            // An empty magazine or an active reload is a normal no-op input.
-            let _ = self.runtime.start_reload();
+            // The reload decision stays authoritative in Rust. The event is
+            // presentation-only and is emitted only when the weapon accepts it.
+            if self.runtime.start_reload().is_ok() {
+                self.frame_event_flags |= EVENT_RELOAD_STARTED;
+                self.last_reload_progress = 0.0;
+            }
             self.pending_reload = false;
         }
 
@@ -286,6 +302,18 @@ impl AndroidFpsSession {
                     collision,
                 )
                 .map_err(|error| error.to_string())?;
+            if frame.weapon.shot.is_some() {
+                self.frame_event_flags |= EVENT_SHOT;
+            }
+            if self.last_reload_progress < MAGAZINE_INSERT_PROGRESS
+                && frame.weapon.reload_progress >= MAGAZINE_INSERT_PROGRESS
+            {
+                self.frame_event_flags |= EVENT_MAGAZINE_INSERTED;
+            }
+            if frame.weapon.reload_finished {
+                self.frame_event_flags |= EVENT_BOLT_RELEASED;
+            }
+            self.last_reload_progress = frame.weapon.reload_progress;
             self.last_frame = Some(frame);
 
             // Advance the weapon bob only from post-collision velocity. Pushing into
@@ -359,6 +387,8 @@ impl AndroidFpsSession {
             effects.sensor_grain,
             effects.chromatic_aberration,
             effects.scanline_strength,
+            frame.map(|value| value.weapon.reload_progress).unwrap_or(0.0),
+            self.frame_event_flags as f32,
         ]
     }
 }
@@ -637,6 +667,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             session.pending_look_x = 0.0;
             session.pending_look_y = 0.0;
             session.last_step_count = 0.0;
+            session.frame_event_flags = 0;
             1
         }
         Err(error) => {
@@ -851,7 +882,7 @@ mod tests {
     #[test]
     fn render_column_output_contains_bodycam_projection_bounds_per_ray() {
         assert_eq!(COLUMN_FLOATS, 5);
-        assert_eq!(OUTPUT_FLOATS, 29);
+        assert_eq!(OUTPUT_FLOATS, 31);
     }
 
     #[test]
