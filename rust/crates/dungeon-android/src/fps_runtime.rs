@@ -358,9 +358,7 @@ impl AndroidFpsSession {
         let base_effects = CameraEffects::bodycam();
         let effects = CameraEffects {
             vignette: (base_effects.vignette + impact * 0.12).clamp(0.0, 1.0),
-            sensor_grain: (base_effects.sensor_grain
-                + movement_strength * 0.014
-                + impact * 0.065)
+            sensor_grain: (base_effects.sensor_grain + movement_strength * 0.014 + impact * 0.065)
                 .clamp(0.0, 1.0),
             lens_distortion: (base_effects.lens_distortion
                 + movement_strength * 0.035
@@ -369,21 +367,17 @@ impl AndroidFpsSession {
             exposure_response: base_effects.exposure_response,
             chromatic_aberration: (base_effects.chromatic_aberration + impact * 0.12)
                 .clamp(0.0, 1.0),
-            scanline_strength: (base_effects.scanline_strength + impact * 0.025)
-                .clamp(0.0, 1.0),
+            scanline_strength: (base_effects.scanline_strength + impact * 0.025).clamp(0.0, 1.0),
             enabled: base_effects.enabled,
         };
-        let camera_roll = (-lateral_speed * 0.010
-            + self.camera_yaw_sway * 0.34
-            + impact * 0.022)
+        let camera_roll = (-lateral_speed * 0.010 + self.camera_yaw_sway * 0.34 + impact * 0.022)
             .clamp(-0.075, 0.075);
         let camera_offset_x = self.viewmodel_bob_phase.sin() * movement_strength * 0.0032
             + self.camera_yaw_sway * 0.015
             + impact * 0.0012;
-        let camera_offset_y = (self.viewmodel_bob_phase * 2.0).sin().abs()
-            * movement_strength
-            * 0.0055
-            + impact * 0.006;
+        let camera_offset_y =
+            (self.viewmodel_bob_phase * 2.0).sin().abs() * movement_strength * 0.0055
+                + impact * 0.006;
 
         [
             player.x,
@@ -1035,9 +1029,7 @@ mod tests {
         assert!(impact_state[20].abs() > 0.015);
         assert!(impact_state[22] > 0.005);
         assert!(impact_state[26] > CameraEffects::bodycam().sensor_grain + 0.05);
-        assert!(
-            impact_state[27] > CameraEffects::bodycam().chromatic_aberration + 0.10
-        );
+        assert!(impact_state[27] > CameraEffects::bodycam().chromatic_aberration + 0.10);
 
         let idle = FrameControls {
             trigger_held: false,
@@ -1051,12 +1043,8 @@ mod tests {
 
         let settled = session.state_snapshot();
         assert!(session.camera_impact < 0.001);
-        assert!(
-            (settled[26] - CameraEffects::bodycam().sensor_grain).abs() < 0.001
-        );
-        assert!(
-            (settled[27] - CameraEffects::bodycam().chromatic_aberration).abs() < 0.001
-        );
+        assert!((settled[26] - CameraEffects::bodycam().sensor_grain).abs() < 0.001);
+        assert!((settled[27] - CameraEffects::bodycam().chromatic_aberration).abs() < 0.001);
     }
 
     #[test]
