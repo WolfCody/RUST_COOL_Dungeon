@@ -37,9 +37,7 @@ use dungeon_pathfinding::{
     build_distance_map_into, build_distance_map_to_any_into, find_path_into, get_step_back,
     get_step_into, DistanceMapRequest,
 };
-use jni::objects::{
-    JBooleanArray, JByteArray, JClass, JFloatArray, JIntArray, JString, ReleaseMode,
-};
+use jni::objects::{JBooleanArray, JClass, JFloatArray, JIntArray, JString, ReleaseMode};
 use jni::sys::{jboolean, jbyte, jbyteArray, jfloat, jint, jlong, jstring};
 use jni::JNIEnv;
 
@@ -335,74 +333,6 @@ fn make_java_byte_array(env: &mut JNIEnv<'_>, value: &[u8]) -> jbyteArray {
         return std::ptr::null_mut();
     }
     array.into_raw()
-}
-
-/// Generate the mono PCM fallback shot waveform in Rust for legacy Android audio.
-#[allow(unsafe_code)]
-#[no_mangle]
-pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeGenerateFallbackShot(
-    mut env: JNIEnv<'_>,
-    _class: JClass<'_>,
-) -> jbyteArray {
-    let sample = dungeon_audio::synthesize_weapon_shot();
-    make_java_byte_array(&mut env, &sample)
-}
-
-/// Apply the recorded-shot EQ, dynamic control and soft ceiling in Rust.
-#[allow(unsafe_code)]
-#[no_mangle]
-pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativePrepareRecordedShot(
-    mut env: JNIEnv<'_>,
-    _class: JClass<'_>,
-    wave: JByteArray<'_>,
-) -> jbyteArray {
-    let Ok(length) = env.get_array_length(&wave) else {
-        throw_illegal_argument(&mut env, "Recorded weapon WAV length could not be read");
-        return std::ptr::null_mut();
-    };
-    if length <= 44 || length > 8 * 1024 * 1024 {
-        throw_illegal_argument(
-            &mut env,
-            "Recorded weapon WAV size is outside the supported range",
-        );
-        return std::ptr::null_mut();
-    }
-    let mut signed_bytes = vec![0_i8; length as usize];
-    if env
-        .get_byte_array_region(&wave, 0, &mut signed_bytes)
-        .is_err()
-    {
-        throw_illegal_argument(&mut env, "Recorded weapon WAV bytes could not be read");
-        return std::ptr::null_mut();
-    }
-    let bytes = signed_bytes
-        .iter()
-        .map(|byte| *byte as u8)
-        .collect::<Vec<_>>();
-    let Some(processed) = dungeon_audio::process_recorded_weapon_wave(&bytes) else {
-        throw_illegal_argument(&mut env, "Recorded weapon WAV is not supported 16-bit PCM");
-        return std::ptr::null_mut();
-    };
-    make_java_byte_array(&mut env, &processed)
-}
-
-/// Generate a deterministic mechanical WAV: 0 magazine release, 1 insertion, 2 bolt release.
-#[allow(unsafe_code)]
-#[no_mangle]
-pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeGenerateFallbackMechanic(
-    mut env: JNIEnv<'_>,
-    _class: JClass<'_>,
-    kind: jint,
-) -> jbyteArray {
-    let Ok(kind) = u8::try_from(kind) else {
-        throw_illegal_argument(&mut env, "Weapon audio mechanic kind must be 0, 1 or 2");
-        return std::ptr::null_mut();
-    };
-    let Some(sample) = dungeon_audio::synthesize_weapon_mechanic(kind) else {
-        throw_illegal_argument(&mut env, "Weapon audio mechanic kind must be 0, 1 or 2");
-        return std::ptr::null_mut();
-    };
-    make_java_byte_array(&mut env, &sample)
 }
 
 /// Generate a dedicated Saiga-12 procedural report in Rust.

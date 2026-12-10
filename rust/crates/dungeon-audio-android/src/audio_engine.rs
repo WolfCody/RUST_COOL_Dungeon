@@ -17,7 +17,7 @@ use jni::{
 };
 use kira::{
     effect::reverb::ReverbBuilder, sound::static_sound::StaticSoundData, track::MainTrackBuilder,
-    AudioManager, AudioManagerSettings, DefaultBackend, PlaybackRate, Tween,
+    AudioManager, AudioManagerSettings, DefaultBackend, Tween,
 };
 
 static ANDROID_CONTEXT: OnceLock<GlobalRef> = OnceLock::new();
@@ -29,8 +29,6 @@ struct WeaponAudioEngine {
     shots: Vec<StaticSoundData>,
     shot_rng: u32,
     magazine_release: StaticSoundData,
-    magazine_insert: StaticSoundData,
-    bolt_release: StaticSoundData,
     saiga_shot: StaticSoundData,
     rifle_casing: StaticSoundData,
     shotgun_casing: StaticSoundData,
@@ -46,16 +44,12 @@ impl WeaponAudioEngine {
         shotgun_casing_bytes: Vec<u8>,
         footstep_takes: [Vec<u8>; 3],
         reload_bytes: Vec<u8>,
-        insert_bytes: Vec<u8>,
-        bolt_bytes: Vec<u8>,
     ) -> Result<Self, String> {
         let shots = shot_takes
             .into_iter()
             .map(decode_sound)
             .collect::<Result<Vec<_>, _>>()?;
         let magazine_release = decode_sound(reload_bytes)?;
-        let magazine_insert = decode_sound(insert_bytes)?;
-        let bolt_release = decode_sound(bolt_bytes)?;
         let saiga_shot = decode_sound(saiga_shot_bytes)?;
         let rifle_casing = decode_sound(rifle_casing_bytes)?;
         let shotgun_casing = decode_sound(shotgun_casing_bytes)?;
@@ -86,8 +80,6 @@ impl WeaponAudioEngine {
             shots,
             shot_rng: 0xA341_316C,
             magazine_release,
-            magazine_insert,
-            bolt_release,
             saiga_shot,
             rifle_casing,
             shotgun_casing,
@@ -116,25 +108,14 @@ impl WeaponAudioEngine {
             // Select among independently recorded reports without allocating
             // or decoding anything during the firing event.
             if let Some(selected) = crate::next_shot_variant(&mut self.shot_rng, self.shots.len()) {
-                // Keep the real recorded report as the main sound. Tiny, bounded
-                // pitch and gain differences stop automatic fire sounding like a
-                // repeated sample, without boosting the source above its authored peak.
-                let playback_rate = 1.0 + crate::next_shot_variation(&mut self.shot_rng) * 0.008;
-                let gain_db = -0.30 + crate::next_shot_variation(&mut self.shot_rng) * 0.30;
-                let shot = self.shots[selected]
-                    .playback_rate(PlaybackRate(playback_rate as f64))
-                    .volume(gain_db);
+                // Play the selected owner-approved take without pitch, rate,
+                // EQ or per-shot gain variation.
+                let shot = self.shots[selected].clone();
                 let _ = self.manager.play(shot);
             }
         }
         if flags & 0x02 != 0 {
             let _ = self.manager.play(self.magazine_release.clone());
-        }
-        if flags & 0x04 != 0 {
-            let _ = self.manager.play(self.magazine_insert.clone());
-        }
-        if flags & 0x08 != 0 {
-            let _ = self.manager.play(self.bolt_release.clone());
         }
         // Separate firearm profiles: AK-102 uses four recorded near-field
         // takes; Saiga-12 has its own heavier procedural 12-gauge response.
@@ -232,8 +213,6 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     footstep_two: JByteArray<'_>,
     footstep_three: JByteArray<'_>,
     reload: JByteArray<'_>,
-    insert: JByteArray<'_>,
-    bolt: JByteArray<'_>,
 ) -> jboolean {
     if let Err(error) = initialize_context(&mut env, &context) {
         let _ = env.throw_new("java/lang/IllegalStateException", error);
@@ -318,20 +297,6 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             return 0;
         }
     };
-    let insert_bytes = match byte_array(&mut env, &insert) {
-        Ok(value) => value,
-        Err(error) => {
-            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
-            return 0;
-        }
-    };
-    let bolt_bytes = match byte_array(&mut env, &bolt) {
-        Ok(value) => value,
-        Err(error) => {
-            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
-            return 0;
-        }
-    };
 
     let engine = match WeaponAudioEngine::new(
         [
@@ -345,8 +310,6 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         shotgun_casing_bytes,
         [footstep_one_bytes, footstep_two_bytes, footstep_three_bytes],
         reload_bytes,
-        insert_bytes,
-        bolt_bytes,
     ) {
         Ok(value) => value,
         Err(error) => {

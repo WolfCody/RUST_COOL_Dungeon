@@ -16,19 +16,9 @@ pub fn next_shot_variant(state: &mut u32, take_count: usize) -> Option<usize> {
     Some((*state as usize) % take_count)
 }
 
-/// Deterministic [-1, 1] variation for subtle sample-to-sample shot differences.
-#[inline]
-pub fn next_shot_variation(state: &mut u32) -> f32 {
-    *state ^= *state << 13;
-    *state ^= *state >> 17;
-    *state ^= *state << 5;
-    let unit = (*state as f64 / u32::MAX as f64) as f32;
-    unit.mul_add(2.0, -1.0)
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{next_shot_variant, next_shot_variation};
+    use super::next_shot_variant;
 
     #[test]
     fn shot_selector_handles_empty_and_single_take_sets() {
@@ -58,17 +48,6 @@ mod tests {
                 next_shot_variant(&mut left, 4),
                 next_shot_variant(&mut right, 4)
             );
-        }
-    }
-
-    #[test]
-    fn shot_variation_is_deterministic_and_bounded() {
-        let mut left = 0xA341_316C;
-        let mut right = 0xA341_316C;
-        for _ in 0..128 {
-            let value = next_shot_variation(&mut left);
-            assert!((-1.0..=1.0).contains(&value));
-            assert_eq!(value, next_shot_variation(&mut right));
         }
     }
 }

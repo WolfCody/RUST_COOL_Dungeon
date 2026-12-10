@@ -263,30 +263,6 @@ public final class RustFpsBridge implements AutoCloseable {
         }
     }
 
-    /** Generate a deterministic AK-profile fallback WAV in Rust. */
-    public byte[] generateFallbackShot() {
-        requireOpen();
-        byte[] sample = nativeGenerateFallbackShot();
-        if (sample == null || sample.length <= 44) {
-            throw new IllegalStateException("Rust fallback shot sample generation failed");
-        }
-        return sample;
-    }
-
-    /** Apply firearm recording EQ and peak control in Rust, preserving its WAV container. */
-    public byte[] prepareRecordedShot(byte[] source) {
-        requireOpen();
-        if (source == null || source.length <= 44) {
-            return generateFallbackShot();
-        }
-        try {
-            byte[] processed = nativePrepareRecordedShot(source);
-            return processed != null && processed.length > 44 ? processed : source;
-        } catch (LinkageError | RuntimeException error) {
-            return source;
-        }
-    }
-
     /** Generate the dedicated Saiga-12 report in Rust. */
     public byte[] generateSaigaShot() {
         requireOpen();
@@ -317,16 +293,6 @@ public final class RustFpsBridge implements AutoCloseable {
         return sample;
     }
 
-    /** 0 = magazine release, 1 = insertion, 2 = bolt release. */
-    public byte[] generateFallbackMechanic(int kind) {
-        requireOpen();
-        byte[] sample = nativeGenerateFallbackMechanic(kind);
-        if (sample == null || sample.length <= 44) {
-            throw new IllegalStateException("Rust fallback mechanic sample generation failed");
-        }
-        return sample;
-    }
-
     /** Initialize the API 26+ native Kira/AAudio mixer; false selects LibGDX. */
     public boolean initializeNativeAudio(Object androidContext,
                                           byte[] shotOne, byte[] shotTwo,
@@ -334,14 +300,14 @@ public final class RustFpsBridge implements AutoCloseable {
                                           byte[] saigaShot, byte[] rifleCasing,
                                           byte[] shotgunCasing, byte[] footstepOne,
                                           byte[] footstepTwo, byte[] footstepThree,
-                                          byte[] reload, byte[] insert, byte[] bolt) {
+                                          byte[] reload) {
         if (!ensureNativeAudioLibraryLoaded()) {
             return false;
         }
         try {
             return nativeInitializeAudio(androidContext, shotOne, shotTwo, shotThree, shotFour,
                     saigaShot, rifleCasing, shotgunCasing, footstepOne, footstepTwo,
-                    footstepThree, reload, insert, bolt);
+                    footstepThree, reload);
         } catch (LinkageError | RuntimeException error) {
             nativeAudioAvailable = false;
             return false;
@@ -384,9 +350,6 @@ public final class RustFpsBridge implements AutoCloseable {
         }
     }
 
-    private static native byte[] nativeGenerateFallbackShot();
-    private static native byte[] nativePrepareRecordedShot(byte[] wave);
-    private static native byte[] nativeGenerateFallbackMechanic(int kind);
     private static native byte[] nativeGenerateSaigaShot();
     private static native byte[] nativeGenerateCasing(int kind);
     private static native byte[] nativeGenerateFootstep(int variation);
@@ -394,7 +357,7 @@ public final class RustFpsBridge implements AutoCloseable {
             byte[] shotOne, byte[] shotTwo, byte[] shotThree, byte[] shotFour,
             byte[] saigaShot, byte[] rifleCasing, byte[] shotgunCasing,
             byte[] footstepOne, byte[] footstepTwo, byte[] footstepThree,
-            byte[] reload, byte[] insert, byte[] bolt);
+            byte[] reload);
     private static native void nativePlayAudioEvents(int flags, float volume);
     private static native void nativeShutdownAudio();
     private static native long nativeCreate();
