@@ -1234,10 +1234,41 @@ public final class RustFpsScene extends PixelScene {
                     // The previous "AHEAD" threshold of dot>0.25 admitted targets
                     // up to ~75 degrees off-axis, outside the actual 100-degree FOV.
                     boolean insideHorizontalFov = Math.abs(relativeDegrees) <= 50.0f;
+                    float aspect = width / Math.max(height, 1.0f);
+                    float verticalHalfFov = (float)Math.toDegrees(
+                            Math.atan(Math.tan(Math.toRadians(50.0)) / aspect));
+                    float targetFloorZ = 0.0f;
+                    float targetTopZ = 0.0f;
+                    switch ((int)state[nearestBase + 4]) {
+                        case 1: // Rat model bounds from appendEnemyArchetype().
+                            targetFloorZ = 0.04f;
+                            targetTopZ = 0.61f;
+                            break;
+                        case 2: // Snake model bounds from appendEnemyArchetype().
+                            targetFloorZ = 0.095f;
+                            targetTopZ = 0.60f;
+                            break;
+                        default:
+                            targetFloorZ = Float.NaN;
+                            targetTopZ = Float.NaN;
+                            break;
+                    }
+                    float targetCenterZ = isFinite(targetFloorZ) && isFinite(targetTopZ)
+                            ? (targetFloorZ + targetTopZ) * 0.5f : 0.0f;
+                    float targetElevation = (float)Math.toDegrees(
+                            Math.atan2(targetCenterZ - 1.36f, Math.max(distance, 0.001f)));
+                    float relativeElevation = targetElevation - (float)Math.toDegrees(pitch);
+                    boolean insideVerticalFov = Math.abs(relativeElevation) <= verticalHalfFov;
+                    String targetZLabel = isFinite(targetFloorZ)
+                            ? String.format(java.util.Locale.ROOT, "Z%.2f-%.2f",
+                                    targetFloorZ, targetTopZ)
+                            : "ZUNKNOWN";
                     targetLabel = String.format(java.util.Locale.ROOT,
-                            "TGT %d D%.1f BRG%.0f REL%+.0f %s",
+                            "TGT %d D%.1f BRG%.0f REL%+.0f V%+.0f %s %s %s",
                             (int)state[nearestBase + 4], distance, bearingDegrees, relativeDegrees,
-                            insideHorizontalFov ? "IN FOV" : "OUT FOV");
+                            relativeElevation, targetZLabel,
+                            insideHorizontalFov ? "H-IN" : "H-OUT",
+                            insideVerticalFov ? "V-IN" : "V-OUT");
                 }
                 font.setColor(new Color(0.58f, 0.72f, 0.68f, 0.88f));
                 font.draw(batch, String.format(java.util.Locale.ROOT,
