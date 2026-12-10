@@ -24,8 +24,8 @@ use dungeon_core::{
     geometry::RectI,
     grid::Grid,
     hero_combat::{
-        self, HeroAttackSkillInput, HeroAttackSkillResult, HeroDamageRollInput,
-        HeroDamageRollSource,
+        self, HeroAttackSkillInput, HeroAttackSkillResult, HeroDamageReductionInput,
+        HeroDamageRollInput, HeroDamageRollSource, HeroDefenseRoll,
     },
     poison,
     stench_gas::{stench_gas_cell_effect, StenchGasCellInput},
@@ -97,6 +97,19 @@ struct HeroDamageRollSnapshot {
     weapon_recharging_points: jint,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct HeroDamageReductionSnapshot {
+    base_damage_reduction: jint,
+    has_armor_roll: bool,
+    armor_roll: jint,
+    armor_strength_requirement: jint,
+    has_weapon_roll: bool,
+    weapon_roll: jint,
+    weapon_strength_requirement: jint,
+    strength: jint,
+    hold_fast_bonus: jint,
+}
+
 fn hero_damage_roll_from_snapshot(snapshot: HeroDamageRollSnapshot) -> Option<jint> {
     let weapon_augment = match snapshot.augment_code {
         -1 => None,
@@ -134,6 +147,22 @@ fn hero_damage_roll_from_snapshot(snapshot: HeroDamageRollSnapshot) -> Option<ji
         })
         .damage,
     )
+}
+
+fn hero_damage_reduction_from_snapshot(snapshot: HeroDamageReductionSnapshot) -> jint {
+    hero_combat::hero_damage_reduction(HeroDamageReductionInput {
+        base_damage_reduction: snapshot.base_damage_reduction,
+        armor_roll: snapshot.has_armor_roll.then_some(HeroDefenseRoll {
+            rolled_defense: snapshot.armor_roll,
+            strength_requirement: snapshot.armor_strength_requirement,
+        }),
+        weapon_roll: snapshot.has_weapon_roll.then_some(HeroDefenseRoll {
+            rolled_defense: snapshot.weapon_roll,
+            strength_requirement: snapshot.weapon_strength_requirement,
+        }),
+        strength: snapshot.strength,
+        hold_fast_bonus: snapshot.hold_fast_bonus,
+    })
 }
 
 fn pack_hero_attack_skill(result: HeroAttackSkillResult) -> jlong {
@@ -642,6 +671,35 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_hero
             0
         }
     }
+}
+
+/// Apply Hero.drRoll arithmetic to already-rolled equipment contributions.
+#[allow(clippy::too_many_arguments, unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_hero_Hero_nativeDamageReductionRoll(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    base_damage_reduction: jint,
+    has_armor_roll: jboolean,
+    armor_roll: jint,
+    armor_strength_requirement: jint,
+    has_weapon_roll: jboolean,
+    weapon_roll: jint,
+    weapon_strength_requirement: jint,
+    strength: jint,
+    hold_fast_bonus: jint,
+) -> jint {
+    hero_damage_reduction_from_snapshot(HeroDamageReductionSnapshot {
+        base_damage_reduction,
+        has_armor_roll: has_armor_roll != 0,
+        armor_roll,
+        armor_strength_requirement,
+        has_weapon_roll: has_weapon_roll != 0,
+        weapon_roll,
+        weapon_strength_requirement,
+        strength,
+        hold_fast_bonus,
+    })
 }
 
 /// Calculate Hero.attackSkill from a resolved Android equipment/talent snapshot.
@@ -1849,5 +1907,60 @@ mod hero_damage_roll_jni_tests {
             hero_damage_roll_from_snapshot(snapshot(false, -10)),
             Some(0)
         );
+    }
+}
+
+#[cfg(test)]
+mod hero_damage_reduction_jni_tests {
+    use super::{hero_damage_reduction_from_snapshot, HeroDamageReductionSnapshot};
+
+    fn snapshot() -> HeroDamageReductionSnapshot {
+        HeroDamageReductionSnapshot {
+            base_damage_reduction: 2,
+            has_armor_roll: true,
+            armor_roll: 8,
+            armor_strength_requirement: 14,
+            has_weapon_roll: true,
+            weapon_roll: 6,
+            weapon_strength_requirement: 12,
+            strength: 10,
+            hold_fast_bonus: 3,
+        }
+    }
+
+    #[test]
+    fn equipment_strength_penalties_and_hold_fast_match_the_core_kernel() {
+        // Armor: 8 - 2*(14-10) = 0; weapon: 6 - 2*(12-10) = 2.
+        assert_eq!(hero_damage_reduction_from_snapshot(snapshot()), 7);
+    }
+
+    #[test]
+    fn absent_equipment_rolls_are_not_applied() {
+        let result = hero_damage_reduction_from_snapshot(HeroDamageReductionSnapshot {
+            has_armor_roll: false,
+            armor_roll: 50,
+            has_weapon_roll: false,
+            weapon_roll: 70,
+            base_damage_reduction: 4,
+            hold_fast_bonus: 3,
+            ..snapshot()
+        });
+        assert_eq!(result, 7);
+    }
+
+    #[test]
+    fn non_positive_strength_adjusted_rolls_do_not_reduce_base_value() {
+        let result = hero_damage_reduction_from_snapshot(HeroDamageReductionSnapshot {
+            base_damage_reduction: 4,
+            has_armor_roll: true,
+            armor_roll: 2,
+            armor_strength_requirement: 15,
+            has_weapon_roll: true,
+            weapon_roll: -1,
+            weapon_strength_requirement: 10,
+            strength: 5,
+            hold_fast_bonus: 0,
+        });
+        assert_eq!(result, 4);
     }
 }

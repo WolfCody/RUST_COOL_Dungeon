@@ -109,6 +109,7 @@ There must be one canonical implementation for each subsystem. Hero combat numer
 
 - `Hero.attackSkill` now sends one resolved equipment/talent/buff snapshot through JNI to `dungeon_core::hero_combat::hero_attack_skill`. Java still owns equipment and buff lookup plus the `LiquidAgilACCTracker` use decrement; Rust owns the deterministic multiplier order and final rounded attack value.
 - `Hero.damageRoll` now sends already-rolled weapon/Ring of Force values, augment scope, Physical Empower bonus and Weapon Recharging points through JNI to `hero_combat::hero_damage_roll`. Rust owns augmentation arithmetic, additive ordering, talent scaling and the final non-negative clamp; Java retains RNG, equipment/buff lookup, buff consumption and sound playback.
+- `Hero.drRoll` now sends already-rolled armor and weapon defense values, Strength requirements and HoldFast bonus through JNI to `hero_combat::hero_damage_reduction`. Java retains `super.drRoll()` and the armor/weapon RNG calls in their legacy order; Rust applies Strength penalties, ignores non-positive equipment contributions and adds HoldFast after both rolls.
 
 ## Current FPS migration slice
 
