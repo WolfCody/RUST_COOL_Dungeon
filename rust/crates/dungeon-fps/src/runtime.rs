@@ -233,6 +233,17 @@ impl FpsRuntime {
         self.player
     }
 
+    /// Apply a successful shot's kick to the authoritative view and hitscan direction.
+    pub fn apply_camera_recoil(
+        &mut self,
+        pitch_radians: f32,
+        yaw_radians: f32,
+    ) -> Result<(), FpsRuntimeError> {
+        self.player
+            .apply_recoil_impulse(pitch_radians, yaw_radians)
+            .map_err(FpsRuntimeError::Controller)
+    }
+
     pub const fn player_health(&self) -> &FpsTargetState {
         &self.player_health
     }
