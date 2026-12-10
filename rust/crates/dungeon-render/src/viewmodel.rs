@@ -1120,8 +1120,12 @@ fn transform_vertex(
     // Use orthogonal screen axes; Z must not shear the rifle sideways and X
     // must not tilt its barrel. The mirrored horizontal axis puts the muzzle
     // toward the reticle and the stock at the lower-right.
+    // Keep the rifle and both paws as one physically held silhouette. On a
+    // portrait screen the stock sits toward the lower-right while the muzzle
+    // converges on the centre aiming lane. Landscape uses a tighter horizontal
+    // composition so the weapon does not drift toward the right edge.
     let viewmodel_scale = 1.05;
-    let local_x = -point[0] * 0.68 * viewmodel_scale;
+    let local_x = -point[0] * 0.62 * viewmodel_scale;
     let local_y = point[1] * 0.66 * viewmodel_scale;
 
     // T * R * S in the screen plane: roll is applied after local scale.
@@ -1134,8 +1138,9 @@ fn transform_vertex(
     let view_depth = (4.6 + point[2] * 0.78 + recoil * 0.12).max(VIEWMODEL_NEAR_PLANE);
     let focal_length = width.min(height) * 0.90;
     let perspective = focal_length / view_depth;
-    let center_x = width * 0.735;
-    let center_y = height * if width > height * 1.15 { 0.275 } else { 0.225 };
+    let is_landscape = width > height * 1.15;
+    let center_x = width * if is_landscape { 0.69 } else { 0.775 };
+    let center_y = height * if is_landscape { 0.24 } else { 0.195 };
     let recoil_x = -recoil * width * 0.014;
     let recoil_y = recoil * height * 0.016;
 
@@ -1442,7 +1447,32 @@ mod tests {
             muzzle.x < stock.x,
             "barrel must point left toward the reticle"
         );
-        assert!(muzzle.x > 1080.0 * 0.25 && muzzle.x < 1080.0 * 0.70);
+        assert!(muzzle.x > 1080.0 * 0.38 && muzzle.x < 1080.0 * 0.62);
+        assert!(stock.x > 1080.0 * 0.82 && stock.x < 1080.0 * 1.02);
+    }
+
+    #[test]
+    fn bodycam_viewmodel_keeps_the_support_paw_and_grip_paw_in_the_lower_frame() {
+        let mesh = ak47_mesh().unwrap();
+        let pose = ViewmodelPose::default();
+        let mut paw_min_y = f32::INFINITY;
+        let mut paw_max_y = f32::NEG_INFINITY;
+        let mut paw_min_x = f32::INFINITY;
+        let mut paw_max_x = f32::NEG_INFINITY;
+
+        for triangle in mesh.triangles.iter().filter(|item| item.part == MeshPart::Paws) {
+            for point in triangle.points {
+                let vertex = transform_vertex(point, 1080.0, 2400.0, pose).0;
+                paw_min_y = paw_min_y.min(vertex.y);
+                paw_max_y = paw_max_y.max(vertex.y);
+                paw_min_x = paw_min_x.min(vertex.x);
+                paw_max_x = paw_max_x.max(vertex.x);
+            }
+        }
+
+        assert!(paw_max_y < 2400.0 * 0.45, "hands must remain below the aim corridor");
+        assert!(paw_min_y > -240.0, "forearms must not disappear far below the frame");
+        assert!(paw_max_x - paw_min_x > 1080.0 * 0.15, "both paws must read as one held pose");
     }
 
     #[test]
