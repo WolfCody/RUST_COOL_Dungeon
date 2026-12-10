@@ -415,19 +415,28 @@ mod tests {
     #[test]
     fn saiga12_is_semi_automatic_and_fires_once_per_trigger_press() {
         let mut gun = WeaponState::new(SAIGA12_GAMEPLAY_PROFILE, 8, 40).unwrap();
-        let first = gun.advance(STEP, WeaponInput { trigger_held: true }).unwrap();
+        let first = gun
+            .advance(STEP, WeaponInput { trigger_held: true })
+            .unwrap();
         let shot = first.shot.expect("first press fires");
         assert_eq!(shot.pellet_count, 8);
         assert!((shot.spread_radians - 0.092).abs() < f32::EPSILON);
 
         for _ in 0..48 {
-            let held = gun.advance(STEP, WeaponInput { trigger_held: true }).unwrap();
+            let held = gun
+                .advance(STEP, WeaponInput { trigger_held: true })
+                .unwrap();
             assert!(held.shot.is_none(), "semi-auto must not repeat while held");
         }
 
         gun.advance(0.5, WeaponInput::default()).unwrap();
-        let second = gun.advance(STEP, WeaponInput { trigger_held: true }).unwrap();
-        assert!(second.shot.is_some(), "a new press after release fires again");
+        let second = gun
+            .advance(STEP, WeaponInput { trigger_held: true })
+            .unwrap();
+        assert!(
+            second.shot.is_some(),
+            "a new press after release fires again"
+        );
         assert_eq!(gun.magazine(), 6);
     }
 
