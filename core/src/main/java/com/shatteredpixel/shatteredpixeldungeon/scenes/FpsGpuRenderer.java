@@ -577,11 +577,12 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private void configureWeaponCamera(int width, int height, float[] state) {
         weaponCamera.viewportWidth = width;
         weaponCamera.viewportHeight = height;
-        float aspect = (float)width / Math.max(height, 1);
-        // A narrower 60-degree horizontal view reduces close-up edge stretching
-        // before the shared post-process applies the bodycam lens distortion.
-        weaponCamera.fieldOfView = (float)Math.toDegrees(
-                2.0 * Math.atan(Math.tan(Math.toRadians(30.0)) / aspect));
+        // The rifle and the world are seen through the same body-mounted lens.
+        // A separate narrow weapon FOV made the hands/rifle use a different
+        // perspective from the room, causing a detached, oversized viewmodel.
+        // updateCamera() has already configured the authoritative world FOV.
+        // Sharing it is presentation-only; Rust movement and the aim ray are unchanged.
+        weaponCamera.fieldOfView = worldCamera.fieldOfView;
         weaponCamera.near = 0.05f;
         weaponCamera.far = 12.0f;
         weaponCamera.position.set(worldCamera.position);
