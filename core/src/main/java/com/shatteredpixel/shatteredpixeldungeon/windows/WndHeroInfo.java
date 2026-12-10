@@ -21,6 +21,7 @@
 
 package com.shatteredpixel.shatteredpixeldungeon.windows;
 
+import com.shatteredpixel.shatteredpixeldungeon.Assets;
 import com.shatteredpixel.shatteredpixeldungeon.Badges;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroClass;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroSubClass;
@@ -77,7 +78,7 @@ public class WndHeroInfo extends WndTabbed {
 				tabIcon = new ItemSprite(ItemSpriteSheet.ARTIFACT_TOME, null);
 				break;
 			case WOLF_OPERATOR:
-				tabIcon = new ItemSprite(ItemSpriteSheet.CROSSBOW, null);
+				tabIcon = new Image(Assets.Sprites.AK102_ITEM);
 				break;
 		}
 
@@ -211,7 +212,7 @@ public class WndHeroInfo extends WndTabbed {
 							new ItemSprite(ItemSpriteSheet.SCROLL_ISAZ)};
 					break;
 				case WOLF_OPERATOR:
-					icons = new Image[]{ new ItemSprite(ItemSpriteSheet.CROSSBOW),
+					icons = new Image[]{ new Image(Assets.Sprites.AK102_ITEM),
 							new ItemSprite(ItemSpriteSheet.Icons.POTION_HEALING),
 							new ItemSprite(ItemSpriteSheet.Icons.SCROLL_RAGE)};
 					break;
