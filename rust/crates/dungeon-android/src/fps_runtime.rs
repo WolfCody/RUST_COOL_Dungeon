@@ -43,13 +43,17 @@ const ITEM_DATA_STRIDE: usize = 4;
 const BOLT_CYCLE_INDEX: usize = ITEM_DATA_START + MAX_RENDERED_ITEMS * ITEM_DATA_STRIDE;
 const MUZZLE_FLASH_INDEX: usize = BOLT_CYCLE_INDEX + 1;
 const WORLD_MESH_REVISION_INDEX: usize = MUZZLE_FLASH_INDEX + 1;
+const FLASHLIGHT_ENABLED_INDEX: usize = WORLD_MESH_REVISION_INDEX + 1;
+const BACKPACK_CAPACITY_INDEX: usize = FLASHLIGHT_ENABLED_INDEX + 1;
+const BACKPACK_ITEM_COUNT_INDEX: usize = BACKPACK_CAPACITY_INDEX + 1;
+const BACKPACK_ITEMS_START: usize = BACKPACK_ITEM_COUNT_INDEX + 1;
 const FLASHLIGHT_ON_INDEX: usize = WORLD_MESH_REVISION_INDEX + 1;
 const BACKPACK_COUNT_INDEX: usize = FLASHLIGHT_ON_INDEX + 1;
 const BACKPACK_CAPACITY_INDEX: usize = BACKPACK_COUNT_INDEX + 1;
 const BACKPACK_DATA_START: usize = BACKPACK_CAPACITY_INDEX + 1;
 const BACKPACK_ITEM_STRIDE: usize = 3;
-const MAX_BACKPACK_ITEMS: usize = 32;
-const OUTPUT_FLOATS: usize = BACKPACK_DATA_START + MAX_BACKPACK_ITEMS * BACKPACK_ITEM_STRIDE;
+const BACKPACK_MAX_SLOTS: usize = 32;
+const OUTPUT_FLOATS: usize = BACKPACK_ITEMS_START + BACKPACK_MAX_SLOTS * BACKPACK_ITEM_STRIDE;
 const BOLT_CYCLE_SECONDS: f32 = 0.05;
 const MUZZLE_FLASH_SECONDS: f32 = 0.045;
 const DOOR_TILE: i32 = 5;
@@ -118,7 +122,6 @@ struct AndroidFpsSession {
     enemy_visual_kinds: Vec<i32>,
     item_snapshots: Vec<FpsItemSnapshot>,
     inventory: Inventory,
-    flashlight_on: bool,
     exit_cell: Option<usize>,
     exit_triggered: bool,
     runtime: FpsRuntime,
@@ -143,6 +146,7 @@ struct AndroidFpsSession {
     world_mesh: WorldMesh,
     world_mesh_revision: u64,
     gpu_weapon_vertices: Vec<f32>,
+    flashlight_enabled: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -240,7 +244,7 @@ impl AndroidFpsSession {
         {
             return Err("FPS level contains an invalid item-heap snapshot".to_owned());
         }
-        if backpack_items.len() > MAX_BACKPACK_ITEMS
+        if backpack_items.len() > BACKPACK_MAX_SLOTS
             || backpack_items.iter().any(|item| {
                 item.instance_id == 0
                     || item.type_id == 0
@@ -350,7 +354,6 @@ impl AndroidFpsSession {
             enemy_visual_kinds,
             item_snapshots,
             inventory,
-            flashlight_on: false,
             exit_cell,
             exit_triggered: false,
             runtime,
@@ -375,6 +378,7 @@ impl AndroidFpsSession {
             world_mesh,
             world_mesh_revision: 1,
             gpu_weapon_vertices: vec![0.0; gpu_weapon_floats],
+            flashlight_enabled: false,
         })
     }
 
@@ -489,6 +493,7 @@ impl AndroidFpsSession {
 
         self.pending_reload |= reload_pressed;
         if flashlight_toggle_pressed {
+            self.flashlight_enabled = !self.flashlight_enabled;
             self.flashlight_on = !self.flashlight_on;
         }
         let advance = self
@@ -687,13 +692,17 @@ impl AndroidFpsSession {
         snapshot[BOLT_CYCLE_INDEX] = bolt_cycle;
         snapshot[MUZZLE_FLASH_INDEX] = muzzle_flash;
         snapshot[WORLD_MESH_REVISION_INDEX] = self.world_mesh_revision as f32;
+        snapshot[FLASHLIGHT_ENABLED_INDEX] = self.flashlight_enabled as u8 as f32;
+        let backpack_items = self.inventory.iter_items();
+        let backpack_count = backpack_items.len().min(BACKPACK_MAX_SLOTS);
+        snapshot[BACKPACK_ITEM_COUNT_INDEX] = backpack_count as f32;
         snapshot[FLASHLIGHT_ON_INDEX] = self.flashlight_on as u8 as f32;
         let backpack_items = self.inventory.iter_items();
         let backpack_count = backpack_items.len().min(MAX_BACKPACK_ITEMS);
         snapshot[BACKPACK_COUNT_INDEX] = backpack_count as f32;
         snapshot[BACKPACK_CAPACITY_INDEX] = self.inventory.backpack_capacity() as f32;
         for (index, item) in backpack_items.iter().take(backpack_count).enumerate() {
-            let base = BACKPACK_DATA_START + index * BACKPACK_ITEM_STRIDE;
+            let base = BACKPACK_ITEMS_START + index * BACKPACK_ITEM_STRIDE;
             snapshot[base] = item.instance_id as f32;
             snapshot[base + 1] = item.quantity as f32;
             snapshot[base + 2] = item.is_bag() as u8 as f32;
@@ -1169,7 +1178,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         || item_len as usize > MAX_RENDERED_ITEMS * ITEM_DATA_STRIDE
         || item_len as usize % ITEM_DATA_STRIDE != 0
         || backpack_len < 0
-        || backpack_len as usize > MAX_BACKPACK_ITEMS * 8
+        || backpack_len as usize > BACKPACK_MAX_SLOTS * 8
         || backpack_len as usize % 8 != 0
     {
         throw_argument(
@@ -1975,6 +1984,46 @@ mod tests {
         assert_eq!(BOLT_CYCLE_INDEX, 449);
         assert_eq!(MUZZLE_FLASH_INDEX, 450);
         assert_eq!(WORLD_MESH_REVISION_INDEX, 451);
+        assert_eq!(FLASHLIGHT_ENABLED_INDEX, 452);
+        assert_eq!(BACKPACK_CAPACITY_INDEX, 453);
+        assert_eq!(BACKPACK_ITEM_COUNT_INDEX, 454);
+        assert_eq!(BACKPACK_ITEMS_START, 455);
+        assert_eq!(BACKPACK_ITEM_STRIDE, 3);
+        assert_eq!(BACKPACK_MAX_SLOTS, 32);
+        assert_eq!(OUTPUT_FLOATS, 551);
+    }
+
+    #[test]
+    fn flashlight_toggle_and_field_pack_are_owned_by_the_rust_frame_snapshot() {
+        let mut session = test_session();
+        let before = session.state_snapshot();
+
+        assert_eq!(before[FLASHLIGHT_ENABLED_INDEX], 0.0);
+        assert!(before[BACKPACK_CAPACITY_INDEX].is_finite());
+        assert_eq!(before[BACKPACK_ITEM_COUNT_INDEX], 0.0);
+
+        session
+            .step(
+                1.0 / SIMULATION_HZ as f64,
+                FrameControls {
+                    move_forward: 0.0,
+                    move_right: 0.0,
+                    look_x: 0.0,
+                    look_y: 0.0,
+                    sprint: false,
+                    trigger_held: false,
+                },
+                false,
+                true,
+            )
+            .unwrap();
+
+        assert_eq!(session.state_snapshot()[FLASHLIGHT_ENABLED_INDEX], 1.0);
+        assert_eq!(FLASHLIGHT_ENABLED_INDEX, 452);
+        assert_eq!(BACKPACK_CAPACITY_INDEX, 453);
+        assert_eq!(BACKPACK_ITEM_COUNT_INDEX, 454);
+        assert_eq!(BACKPACK_ITEMS_START, 455);
+        assert_eq!(BACKPACK_ITEM_STRIDE, 3);
         assert_eq!(FLASHLIGHT_ON_INDEX, 452);
         assert_eq!(BACKPACK_COUNT_INDEX, 453);
         assert_eq!(BACKPACK_DATA_START, 455);

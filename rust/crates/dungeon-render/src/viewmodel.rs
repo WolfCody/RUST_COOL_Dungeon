@@ -1581,6 +1581,9 @@ mod tests {
         assert!(imported_black_finish
             .iter()
             .all(|component| *component <= 0.23));
+        assert!(mesh.triangles.iter().any(
+            |triangle| triangle.part == MeshPart::Flashlight && triangle.base_color[0] >= 0.15
+        ));
         assert!(mesh
             .triangles
             .iter()
