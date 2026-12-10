@@ -73,3 +73,61 @@ The world fragment shader uses hard directional diffuse response, a low ambient 
 - The current muzzle flash is one point light. Torch arrays, explosion lights, shadows and physically based material response are not implemented.
 - No physical Android device FPS/thermal/battery profiling has been recorded. Validate the target 60 FPS on low/mid-tier devices before increasing render resolution, light count or particle count.
 - The old DDA ray query remains required for gameplay LOS/hitscan/collision. Only its screen-column rendering role is disconnected; do not delete the gameplay raycaster.
+
+## Original seeded campaign integration
+
+The FPS campaign does not generate a replacement dungeon. The original Java
+Dungeon and Level remain the source of truth for the run seed, floor number,
+branch, generated terrain, original Mob instances and Heap contents.
+
+When FPS mode is entered from a live floor, FpsLevelSnapshot.captureCurrentFloor
+copies the already-generated grid and records Dungeon.seed, Dungeon.depth
+and Dungeon.branch. The player starts at the current Hero cell, not at the
+floor entrance. Rust builds the GPU mesh once from this immutable tile snapshot;
+it does not call a second RNG or attempt to recreate RegularLevel room layouts.
+The mesh build is linear in the number of level cells, and the resulting vertex
+stream is uploaded once per mesh revision.
+
+The snapshot currently transfers:
+- Terrain IDs and the original solid/pit mask.
+- Up to 32 living Mob placements, health, a lightweight combat profile and a
+  stable visual archetype ID. The Java snapshot retains the corresponding
+  original Mob references in the same order.
+- Up to 64 visible item heaps as [cellX, cellY, Heap.Type ordinal, stackCount].
+  These become 3D world props (loose heaps, sale piles, normal/locked/crystal
+  chests, tombs, skeleton piles and remains).
+- Campaign seed/depth/branch identity for diagnostics and session ownership.
+
+The 3D renderer uses distinct low-poly silhouettes for common legacy families:
+rats, snakes, gnolls, crabs, bats, bees, brutes/golems, skeletons/wraiths,
+DM machines, slimes, mimics, piranhas, scorpions, floating eyes/wisps and
+thieves/bandits. Rust also maps these families to different movement, radius,
+wind-up, recovery and damage profiles. They are real-time FPS proxies, not
+the original turn-based AI or imported skeletal GLB animations.
+
+When leaving FPS mode, the current player position and health are copied back
+to the original Hero; selected Mob positions/health are copied to their original
+Java actors. Killed original mobs are finalized through Mob.die(hero) so the
+campaign keeps its original loot rolls, XP and death callbacks. The next-floor
+transition sets a one-shot flag consumed by InterlevelScene only after the
+original Java level has finished generating; the newly generated floor is then
+captured and rendered in GLES3 again.
+
+### Campaign bridge boundaries
+
+- The seed is preserved as identity and the generated level is reused directly;
+  Rust does not yet implement a second seeded dungeon generator.
+- Current regular-floor heights use a common floor/ceiling pair, with explicit
+  low chasm basins and height-aware mesh inputs reserved for future level
+  metadata. Original pits and several solid decorations are already rendered
+  as pits or low props rather than full-height walls.
+- The first FPS snapshot carries at most 32 living mobs and 64 item heaps.
+  Additional mobs/heaps remain in the original Java level but are not currently
+  represented in the FPS scene.
+- Item heaps and chests now have 3D visuals. Opening, buying and picking up
+  those heaps from the FPS touch controls still need a bridge into the original
+  Hero/Heap action handlers.
+- Buffs, talents, equipment modifiers, traps, ranged mob abilities, boss
+  mechanics and all other turn-based systems are not automatically translated
+  into Rust combat yet. The exit/return bridge preserves selected actor state,
+  but it is not a complete port of every original rule.
