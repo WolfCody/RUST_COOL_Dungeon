@@ -357,20 +357,10 @@ impl WeaponAudioEngine {
             self.play_layered_report(shot, playback_rate, None, pose);
         }
         if flags & 0x40 != 0 {
-            if let Some(index) =
-                crate::next_shot_variant(&mut self.casing_rng, self.rifle_casings.len())
-            {
-                let casing = self.rifle_casings[index]
-                    .clone()
-                    .volume(gain_to_decibels(0.34));
-                self.play_spatial_transient(
-                    pose.casing,
-                    casing,
-                    (0.85, 10.0),
-                    0.92,
-                    Duration::from_millis(950),
-                );
-            }
+            // Brass-on-tile recordings produced a bell-like ring after rifle
+            // shots on phone speakers. Keep event/RNG progression deterministic,
+            // but intentionally do not emit this metallic casing sound.
+            let _ = crate::next_shot_variant(&mut self.casing_rng, self.rifle_casings.len());
         }
         if flags & 0x80 != 0 {
             let hull = self.shotgun_casing.clone().volume(gain_to_decibels(0.42));
