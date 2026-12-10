@@ -1169,7 +1169,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         || item_len as usize > MAX_RENDERED_ITEMS * ITEM_DATA_STRIDE
         || item_len as usize % ITEM_DATA_STRIDE != 0
         || backpack_len < 0
-        || backpack_len as usize > MAX_BACKPACK_ITEMS * 8
+        || backpack_len as usize > BACKPACK_MAX_SLOTS * 8
         || backpack_len as usize % 8 != 0
     {
         throw_argument(
