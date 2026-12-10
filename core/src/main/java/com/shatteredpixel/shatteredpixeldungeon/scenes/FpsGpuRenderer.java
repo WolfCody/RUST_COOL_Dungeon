@@ -569,7 +569,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
         worldCamera.position.set(
                 state[RustFpsBridge.PLAYER_X],
                 state[RustFpsBridge.PLAYER_Y],
-                1.36f + state[RustFpsBridge.CAMERA_OFFSET_Y])
+                state[RustFpsBridge.PLAYER_EYE_HEIGHT]
+                        + state[RustFpsBridge.CAMERA_OFFSET_Y])
                 .mulAdd(right, state[RustFpsBridge.CAMERA_OFFSET_X]);
         worldCamera.direction.set(direction);
         worldCamera.up.set(cameraUp);
