@@ -11,6 +11,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 dungeon-core = { path = "../dungeon-core" }
+dungeon-audio = { path = "../dungeon-audio" }
 dungeon-fps = { path = "../dungeon-fps" }
 dungeon-pathfinding = { path = "../dungeon-pathfinding" }
 dungeon-render = { path = "../dungeon-render" }
