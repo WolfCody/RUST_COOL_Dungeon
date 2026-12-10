@@ -43,6 +43,7 @@ struct WeaponAudioEngine {
     shotgun_casing: StaticSoundData,
     footsteps: Vec<StaticSoundData>,
     footstep_rng: u32,
+    footstep_left: bool,
 }
 
 impl WeaponAudioEngine {
@@ -51,7 +52,7 @@ impl WeaponAudioEngine {
         saiga_shot_bytes: Vec<u8>,
         rifle_casing_bytes: Vec<u8>,
         shotgun_casing_bytes: Vec<u8>,
-        footstep_takes: [Vec<u8>; 3],
+        footstep_takes: [Vec<u8>; 6],
         reload_bytes: Vec<u8>,
         mechanical_click_bytes: Vec<u8>,
     ) -> Result<Self, String> {
@@ -126,6 +127,7 @@ impl WeaponAudioEngine {
             shotgun_casing,
             footsteps,
             footstep_rng: 0xF007_5700,
+            footstep_left: true,
         })
     }
 
@@ -219,9 +221,11 @@ impl WeaponAudioEngine {
             let _ = self.manager.play(self.shotgun_casing.clone());
         }
         if flags & 0x100 != 0 {
-            if let Some(index) =
-                crate::next_shot_variant(&mut self.footstep_rng, self.footsteps.len())
-            {
+            if let Some(index) = crate::next_footstep_variant(
+                &mut self.footstep_rng,
+                &mut self.footstep_left,
+                3,
+            ) {
                 let step = self.footsteps[index].clone();
                 let _ = self.manager.play(step);
             }
@@ -300,6 +304,9 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     footstep_one: JByteArray<'_>,
     footstep_two: JByteArray<'_>,
     footstep_three: JByteArray<'_>,
+    footstep_four: JByteArray<'_>,
+    footstep_five: JByteArray<'_>,
+    footstep_six: JByteArray<'_>,
     reload: JByteArray<'_>,
     mechanical_click: JByteArray<'_>,
 ) -> jboolean {
@@ -379,6 +386,28 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         }
     };
 
+    let footstep_four_bytes = match byte_array(&mut env, &footstep_four) {
+        Ok(value) => value,
+        Err(error) => {
+            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
+            return 0;
+        }
+    };
+    let footstep_five_bytes = match byte_array(&mut env, &footstep_five) {
+        Ok(value) => value,
+        Err(error) => {
+            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
+            return 0;
+        }
+    };
+    let footstep_six_bytes = match byte_array(&mut env, &footstep_six) {
+        Ok(value) => value,
+        Err(error) => {
+            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
+            return 0;
+        }
+    };
+
     let reload_bytes = match byte_array(&mut env, &reload) {
         Ok(value) => value,
         Err(error) => {
@@ -405,7 +434,14 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         saiga_shot_bytes,
         rifle_casing_bytes,
         shotgun_casing_bytes,
-        [footstep_one_bytes, footstep_two_bytes, footstep_three_bytes],
+        [
+            footstep_one_bytes,
+            footstep_two_bytes,
+            footstep_three_bytes,
+            footstep_four_bytes,
+            footstep_five_bytes,
+            footstep_six_bytes,
+        ],
         reload_bytes,
         mechanical_click_bytes,
     ) {
