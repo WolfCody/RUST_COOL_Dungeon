@@ -584,3 +584,11 @@ The fast conversion route is already implemented and should remain the default:
 - Documentation-only PR #417 subsequently advanced `main0` to `214c1f2feb4d1e2f306c1a6f5f9185354659fec4`; it did not change production code or the measured 8.06% Rust source share.
 - The nested-Shaman visual-kind fix is being prepared as a separate source PR. Do not call it merged or CI-green until its own workflow steps pass.
 
+## FPS landscape HUD/touch scale follow-up (2026-12-10)
+
+- Keep the existing dark low-poly retro-horror art direction, palette, texture treatment, lens warp, pixel upscale and restrained post-processing unchanged.
+- The Android manifest and platform orientation override are already fixed on `main0`: `AndroidLauncher` uses `sensorLandscape`, configuration changes include orientation/screen size/layout, and `AndroidPlatformSupport.updateDisplaySize()` always requests `SCREEN_ORIENTATION_SENSOR_LANDSCAPE`.
+- The GLES3 renderer already derives its low-resolution target and camera projection from the current LibGDX surface aspect on each frame; its depth-enabled framebuffer is recreated when target dimensions change. Keep the established horizontal bodycam FOV and fisheye look.
+- The renderer's light-only adjustments on `main0` are deliberately modest: ambient floor 0.20, softer/wider flashlight cone, longer 9–11 unit falloff and lower quadratic attenuation. Dither amplitude is 0.018; grain, palette quantization, scanlines, vignette and lens distortion remain.
+- The FPS HUD uses `uiScale = max(1, screenHeight / 360)` for font, health bar, button outlines and margins. This follow-up applies the same scale to virtual-stick travel radius and backpack panel padding/row spacing. Visible action buttons and their existing proportional pointer areas remain in sync.
+- Remaining verification: Rust workspace checks and Android Gradle APK build; then test cold launch, app resume, touch areas, 16:9/wider landscape, death/restart, flashlight on/off and low-light readability on a real Android device. Do not claim a build or device test passed until actually run.

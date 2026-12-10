@@ -754,7 +754,9 @@ public final class RustFpsScene extends PixelScene {
         @Override
         public boolean touchDragged(int screenX, int screenY, int pointer) {
             boolean handled = false;
-            float radius = MOVE_RADIUS * Math.max(1.0f, Gdx.graphics.getDensity());
+            float screenHeight = Math.max(1.0f, Gdx.graphics.getHeight());
+            float uiScale = Math.max(1.0f, screenHeight / 360.0f);
+            float radius = MOVE_RADIUS * Math.max(uiScale, Gdx.graphics.getDensity());
 
             if (pointer == movementPointer) {
                 moveRight = clamp((screenX - movementOriginX) / radius, -1.0f, 1.0f);
@@ -1074,8 +1076,9 @@ public final class RustFpsScene extends PixelScene {
             int count = Math.max(0, Math.min(RustFpsBridge.MAX_BACKPACK_ITEMS,
                     (int)state[RustFpsBridge.BACKPACK_COUNT]));
             int capacity = Math.max(0, (int)state[RustFpsBridge.BACKPACK_CAPACITY]);
-            float panelWidth = Math.min(width * 0.66f, 520.0f);
-            float panelHeight = Math.min(height * 0.68f, 560.0f);
+            float uiScale = Math.max(1.0f, height / 360.0f);
+            float panelWidth = Math.min(width * 0.66f, 520.0f * uiScale);
+            float panelHeight = Math.min(height * 0.68f, 560.0f * uiScale);
             float panelX = (width - panelWidth) * 0.5f;
             float panelY = (height - panelHeight) * 0.5f;
 
@@ -1094,10 +1097,10 @@ public final class RustFpsScene extends PixelScene {
             batch.begin();
             font.setColor(new Color(0.86f, 0.83f, 0.74f, 1.0f));
             font.draw(batch, "FIELD PACK   " + count + " / " + capacity,
-                    panelX + 22.0f, panelY + panelHeight - 28.0f);
+                    panelX + 22.0f * uiScale, panelY + panelHeight - 28.0f * uiScale);
             font.setColor(new Color(0.51f, 0.52f, 0.50f, 1.0f));
             font.draw(batch, "RUST INVENTORY   /   TAP PACK OR PRESS I TO CLOSE",
-                    panelX + 22.0f, panelY + panelHeight - 52.0f);
+                    panelX + 22.0f * uiScale, panelY + panelHeight - 52.0f * uiScale);
             for (int i = 0; i < count; i++) {
                 int base = RustFpsBridge.BACKPACK_DATA_START
                         + i * RustFpsBridge.BACKPACK_ITEM_STRIDE;
@@ -1107,21 +1110,22 @@ public final class RustFpsScene extends PixelScene {
                 }
                 int quantity = Math.max(1, (int)state[base + 1]);
                 boolean bag = state[base + 2] > 0.5f;
-                float rowY = panelY + panelHeight - 84.0f - i * 22.0f;
-                if (rowY < panelY + 18.0f) {
+                float rowY = panelY + panelHeight - 84.0f * uiScale - i * 22.0f * uiScale;
+                if (rowY < panelY + 18.0f * uiScale) {
                     break;
                 }
                 font.setColor(new Color(0.75f, 0.75f, 0.70f, 0.94f));
                 font.draw(batch, String.format(java.util.Locale.ROOT, "%02d", i + 1),
-                        panelX + 22.0f, rowY);
+                        panelX + 22.0f * uiScale, rowY);
                 font.setColor(new Color(0.84f, 0.82f, 0.76f, 1.0f));
                 font.draw(batch, name + (bag ? "  [BAG]" : "")
                         + (quantity > 1 ? "  x" + quantity : ""),
-                        panelX + 62.0f, rowY);
+                        panelX + 62.0f * uiScale, rowY);
             }
             if (count == 0) {
                 font.setColor(new Color(0.58f, 0.59f, 0.56f, 0.92f));
-                font.draw(batch, "EMPTY", panelX + 22.0f, panelY + panelHeight - 88.0f);
+                font.draw(batch, "EMPTY", panelX + 22.0f * uiScale,
+                        panelY + panelHeight - 88.0f * uiScale);
             }
             batch.end();
         }
