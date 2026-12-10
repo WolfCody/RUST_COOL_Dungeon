@@ -186,7 +186,8 @@ public final class RustFpsScene extends PixelScene {
                 viewWidth * RELOAD_WIDTH, viewHeight * RELOAD_HEIGHT);
         flashlightArea = new FlashlightArea(viewWidth * LIGHT_X, viewHeight * LIGHT_TOP,
                 viewWidth * LIGHT_WIDTH, viewHeight * LIGHT_HEIGHT);
-        backpackArea = new BackpackArea(viewWidth * PACK_X, viewHeight * PACK_TOP,
+        backpackArea = new BackpackArea(viewWidth * PACK_X,
+                viewHeight * (1.0f - PACK_TOP - PACK_HEIGHT),
                 viewWidth * PACK_WIDTH, viewHeight * PACK_HEIGHT);
         add(backArea);
         add(reloadArea);
@@ -1287,18 +1288,7 @@ public final class RustFpsScene extends PixelScene {
             drawActionButton(width * PACK_X, height * (1.0f - PACK_TOP - PACK_HEIGHT),
                     width * PACK_WIDTH, height * PACK_HEIGHT, backpackOpen);
 
-            // Visible reload target; its hitbox is the matching ReloadArea above.
-            float buttonX = width * RELOAD_X;
-            float buttonY = height * (1.0f - RELOAD_TOP - RELOAD_HEIGHT);
-            float buttonWidth = width * RELOAD_WIDTH;
-            float buttonHeight = height * RELOAD_HEIGHT;
-            shapes.setColor(0.62f, 0.58f, 0.48f, 0.52f);
-            shapes.rect(buttonX - 2.0f, buttonY - 2.0f,
-                    buttonWidth + 4.0f, buttonHeight + 4.0f);
-            shapes.setColor(0.045f, 0.047f, 0.048f, 0.86f);
-            shapes.rect(buttonX, buttonY, buttonWidth, buttonHeight);
-            shapes.setColor(0.72f, 0.66f, 0.52f, 0.66f);
-            shapes.rect(buttonX, buttonY + buttonHeight - 2.0f, buttonWidth, 2.0f);
+            // All action targets above use the same button renderer as their hitboxes.
         }
 
         private void drawActionButton(float x, float y, float width, float height, boolean active) {
@@ -1444,7 +1434,7 @@ public final class RustFpsScene extends PixelScene {
                     height * (1.0f - LIGHT_TOP - LIGHT_HEIGHT * 0.35f));
             font.draw(batch, backpackOpen ? "CLOSE PACK" : "PACK",
                     width * (PACK_X + 0.012f),
-                    height * (PACK_TOP + PACK_HEIGHT * 0.68f));
+                    height * (1.0f - PACK_TOP - PACK_HEIGHT * 0.35f));
             if (state[RustFpsBridge.RELOADING] > 0.5f) {
                 font.draw(batch, "RELOADING  "
                         + (int)(state[RustFpsBridge.RELOAD_PROGRESS] * 100.0f) + "%",
