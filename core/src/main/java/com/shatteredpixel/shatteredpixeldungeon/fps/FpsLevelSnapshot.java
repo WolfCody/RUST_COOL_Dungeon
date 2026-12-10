@@ -217,6 +217,88 @@ public final class FpsLevelSnapshot {
                 backpackNames);
     }
 
+    /**
+     * Re-copy the current legacy terrain after a trap, door, plant or other
+     * original campaign cell callback changes the active floor.
+     */
+    public int[] captureCurrentTileTypes() {
+        Level level = Dungeon.level;
+        if (level == null || level.width() != width || level.height() != height
+                || level.map == null || level.map.length != width * height) {
+            throw new IllegalStateException("The active campaign floor no longer matches the FPS snapshot");
+        }
+        return level.map.clone();
+    }
+
+    /** Re-copy the legacy collision flags after campaign interactions. */
+    public boolean[] captureCurrentSolid() {
+        Level level = Dungeon.level;
+        if (level == null || level.width() != width || level.height() != height
+                || level.solid == null || level.solid.length != width * height) {
+            throw new IllegalStateException("The active campaign collision map is unavailable");
+        }
+        boolean[] current = new boolean[level.solid.length];
+        for (int cell = 0; cell < current.length; cell++) {
+            current[cell] = level.solid[cell]
+                    || (level.pit != null && level.pit.length == current.length && level.pit[cell]);
+        }
+        return current;
+    }
+
+    /**
+     * Refresh the selected original Mob references without changing their
+     * stable order or Rust actor identities. Dead originals remain as zero-HP
+     * records so campaign death hooks cannot resurrect a Rust-killed actor.
+     */
+    public int[] captureCurrentEnemyData() {
+        int[] result = new int[enemyRefs.length * ENEMY_STRIDE];
+        for (int index = 0; index < enemyRefs.length; index++) {
+            int offset = index * ENEMY_STRIDE;
+            Mob mob = enemyRefs[index];
+            int fallbackCell = enemyData[offset + 1] * width + enemyData[offset];
+            int cell = mob != null && mob.pos >= 0 && mob.pos < width * height
+                    ? mob.pos : fallbackCell;
+            result[offset] = cell % width;
+            result[offset + 1] = cell / width;
+            result[offset + 2] = mob != null && mob.isAlive()
+                    ? Math.max(1, mob.HP) : 0;
+            result[offset + 3] = enemyData[offset + 3];
+            result[offset + 4] = enemyData[offset + 4];
+        }
+        return result;
+    }
+
+    /** Refresh world item piles after original traps, deaths or loot callbacks. */
+    public int[] captureCurrentItemData() {
+        Level level = Dungeon.level;
+        Hero hero = Dungeon.hero;
+        if (level == null || hero == null || level.width() != width || level.height() != height) {
+            throw new IllegalStateException("The active campaign floor is unavailable for item refresh");
+        }
+        ArrayList<Heap> candidates = new ArrayList<>();
+        for (int cell = 0; cell < width * height; cell++) {
+            Heap heap = level.heaps.get(cell);
+            if (heap != null && !heap.hidden && heap.size() > 0) {
+                candidates.add(heap);
+            }
+        }
+        int origin = hero.pos >= 0 && hero.pos < width * height ? hero.pos : level.entrance;
+        candidates.sort(Comparator.comparingLong(heap -> distanceSquared(
+                heap.pos % width, heap.pos / width,
+                origin % width, origin / width)));
+        int count = Math.min(MAX_ITEMS, candidates.size());
+        int[] result = new int[count * ITEM_STRIDE];
+        for (int index = 0; index < count; index++) {
+            Heap heap = candidates.get(index);
+            int offset = index * ITEM_STRIDE;
+            result[offset] = heap.pos % width;
+            result[offset + 1] = heap.pos / width;
+            result[offset + 2] = heap.type.ordinal();
+            result[offset + 3] = heap.size();
+        }
+        return result;
+    }
+
     private static int nearestWalkableCell(int origin, int width, int height, boolean[] solid) {
         if (origin >= 0 && origin < solid.length && !solid[origin]) {
             return origin;

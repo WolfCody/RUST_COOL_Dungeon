@@ -219,6 +219,17 @@ impl PlayerController {
         self.position
     }
 
+    /// Synchronize a position changed by an authoritative legacy campaign callback.
+    /// Teleports clear velocity so the next fixed step cannot carry stale momentum.
+    pub fn sync_campaign_position(&mut self, position: Vec2) -> Result<(), ControllerError> {
+        if !position.x.is_finite() || !position.y.is_finite() {
+            return Err(ControllerError::NonFiniteInput);
+        }
+        self.position = position;
+        self.velocity = Vec2::default();
+        Ok(())
+    }
+
     pub const fn velocity(self) -> Vec2 {
         self.velocity
     }
@@ -230,8 +241,10 @@ impl PlayerController {
 
     /// Effective pitch includes the upward weapon impulse.
     pub fn pitch_radians(self) -> f32 {
-        (self.pitch_radians + self.recoil_pitch_offset)
-            .clamp(-self.config.max_pitch_radians, self.config.max_pitch_radians)
+        (self.pitch_radians + self.recoil_pitch_offset).clamp(
+            -self.config.max_pitch_radians,
+            self.config.max_pitch_radians,
+        )
     }
 
     /// Apply the same decaying impulse to the view direction and authoritative aim ray.
@@ -243,8 +256,7 @@ impl PlayerController {
         if !pitch_radians.is_finite() || !yaw_radians.is_finite() {
             return Err(ControllerError::NonFiniteInput);
         }
-        self.recoil_pitch_offset =
-            (self.recoil_pitch_offset + pitch_radians).clamp(-0.22, 0.42);
+        self.recoil_pitch_offset = (self.recoil_pitch_offset + pitch_radians).clamp(-0.22, 0.42);
         self.recoil_yaw_offset = (self.recoil_yaw_offset + yaw_radians).clamp(-0.12, 0.12);
         Ok(())
     }

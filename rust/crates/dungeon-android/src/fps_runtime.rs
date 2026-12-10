@@ -7,10 +7,11 @@
 use dungeon_core::character_damage::CharacterVitals;
 use dungeon_core::inventory::{Inventory, ItemStack};
 use dungeon_fps::clock::FixedStepClock;
+use dungeon_fps::weapon::AK102_GAMEPLAY_PROFILE;
 use dungeon_fps::{
     CombatProfile, ControlInput, ControllerConfig, EnemyBrain, EnemyConfig, FpsEnemySense,
     FpsEnemyUnit, FpsRuntime, FpsStepInput, FpsTargetState, GridCollision, PlayerController, Vec2,
-    WeaponInput, WeaponState, AK102_GAMEPLAY_PROFILE,
+    WeaponInput, WeaponState,
 };
 use dungeon_render::camera::CameraEffects;
 use dungeon_render::raycast::GridRaycaster;
@@ -423,6 +424,78 @@ impl AndroidFpsSession {
         Ok(())
     }
 
+    fn sync_campaign_snapshot(
+        &mut self,
+        player_position: Vec2,
+        player_hp: i32,
+        player_alive: bool,
+        tile_types: Vec<i32>,
+        solid: Vec<bool>,
+        enemy_states: Vec<(Vec2, i32, bool)>,
+        enemy_visual_kinds: Vec<i32>,
+        item_snapshots: Vec<FpsItemSnapshot>,
+    ) -> Result<(), String> {
+        let area = self
+            .width
+            .checked_mul(self.height)
+            .ok_or_else(|| "FPS campaign dimensions overflow".to_owned())?;
+        if tile_types.len() != area || solid.len() != area {
+            return Err("FPS campaign terrain snapshot has an invalid length".to_owned());
+        }
+        let enemy_count = self.runtime.enemies().len();
+        if enemy_states.len() != enemy_count || enemy_visual_kinds.len() != enemy_count {
+            return Err("FPS campaign enemy snapshot changed its stable actor count".to_owned());
+        }
+        if enemy_states
+            .iter()
+            .any(|(position, hp, _)| {
+                !position.x.is_finite()
+                    || !position.y.is_finite()
+                    || position.x < 0.0
+                    || position.y < 0.0
+                    || position.x >= self.width as f32
+                    || position.y >= self.height as f32
+                    || *hp < 0
+            })
+        {
+            return Err("FPS campaign enemy snapshot contains invalid actor state".to_owned());
+        }
+        if enemy_visual_kinds.iter().any(|kind| !(0..=23).contains(kind)) {
+            return Err("FPS campaign snapshot contains an unknown visual archetype".to_owned());
+        }
+        if item_snapshots.len() > MAX_RENDERED_ITEMS
+            || item_snapshots.iter().any(|item| {
+                item.cell_x < 0
+                    || item.cell_y < 0
+                    || item.cell_x as usize >= self.width
+                    || item.cell_y as usize >= self.height
+                    || !(0..=7).contains(&item.kind)
+                    || item.count <= 0
+            })
+        {
+            return Err("FPS campaign item snapshot is invalid".to_owned());
+        }
+
+        let collision =
+            GridCollision::new(self.width, self.height, &solid).map_err(|e| e.to_string())?;
+        if player_alive && !collision.can_occupy(player_position, 0.22) {
+            return Err("Campaign callbacks placed the FPS player inside a blocked cell".to_owned());
+        }
+
+        let terrain_changed = self.tile_types != tile_types || self.solid != solid;
+        self.runtime
+            .sync_campaign_snapshot(player_position, player_hp, player_alive, &enemy_states)
+            .map_err(|error| error.to_string())?;
+        self.enemy_visual_kinds = enemy_visual_kinds;
+        self.item_snapshots = item_snapshots;
+        if terrain_changed {
+            self.tile_types = tile_types;
+            self.solid = solid;
+            self.rebuild_world_mesh()?;
+        }
+        Ok(())
+    }
+
     fn wall_distance(&self) -> Result<Option<f32>, String> {
         let controller = self.runtime.player_controller();
         let ray = controller.aim_ray().map_err(|error| error.to_string())?;
@@ -568,8 +641,8 @@ impl AndroidFpsSession {
                 self.frame_event_flags |= EVENT_SHOT;
                 self.camera_impact = 1.0;
                 self.recoil_yaw_sign = -self.recoil_yaw_sign;
-                self.camera_yaw_sway = (self.camera_yaw_sway
-                    + self.recoil_yaw_sign * 0.018).clamp(-0.085, 0.085);
+                self.camera_yaw_sway =
+                    (self.camera_yaw_sway + self.recoil_yaw_sign * 0.018).clamp(-0.085, 0.085);
                 self.runtime
                     .apply_camera_recoil(0.055, self.recoil_yaw_sign * 0.010)
                     .map_err(|error| error.to_string())?;
@@ -1443,6 +1516,165 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             .set_float_array_region(&weapon_output, 0, &session.gpu_weapon_vertices)
             .is_err()
     {
+        return 0;
+    }
+    1
+}
+
+/// Reconcile original campaign cell effects back into the active FPS session.
+///
+/// Called only when the player enters one or more new legacy cells. The Java
+/// adapter owns trap/plant/door callbacks; Rust receives the resulting map,
+/// player, selected Mob and Heap state as one validated snapshot.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeSyncCampaignSnapshot(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    player_x: jfloat,
+    player_y: jfloat,
+    player_hp: jint,
+    player_alive: jboolean,
+    tile_types: JIntArray<'_>,
+    solid: JBooleanArray<'_>,
+    enemy_data: JIntArray<'_>,
+    item_data: JIntArray<'_>,
+    output: JFloatArray<'_>,
+) -> jboolean {
+    if !player_x.is_finite() || !player_y.is_finite() || player_hp < 0 {
+        throw_argument(&mut env, "Campaign player snapshot contains invalid values");
+        return 0;
+    }
+
+    let output_len = match env.get_array_length(&output) {
+        Ok(length) => length as usize,
+        Err(_) => return 0,
+    };
+    if output_len != OUTPUT_FLOATS {
+        throw_argument(&mut env, "Campaign sync output array has an invalid length");
+        return 0;
+    }
+
+    let tile_len = match env.get_array_length(&tile_types) {
+        Ok(length) => length as usize,
+        Err(_) => return 0,
+    };
+    let solid_len = match env.get_array_length(&solid) {
+        Ok(length) => length as usize,
+        Err(_) => return 0,
+    };
+    let enemy_len = match env.get_array_length(&enemy_data) {
+        Ok(length) => length as usize,
+        Err(_) => return 0,
+    };
+    let item_len = match env.get_array_length(&item_data) {
+        Ok(length) => length as usize,
+        Err(_) => return 0,
+    };
+
+    let mut guard = sessions();
+    let session = match get_session_mut(&mut guard, handle) {
+        Ok(session) => session,
+        Err(error) => {
+            throw_state(&mut env, error);
+            return 0;
+        }
+    };
+    let area = session.width * session.height;
+    if tile_len != area
+        || solid_len != area
+        || enemy_len != session.runtime.enemies().len() * ENEMY_DATA_STRIDE
+        || item_len > MAX_RENDERED_ITEMS * ITEM_DATA_STRIDE
+        || item_len % ITEM_DATA_STRIDE != 0
+    {
+        throw_argument(&mut env, "Campaign sync snapshot dimensions do not match the active FPS session");
+        return 0;
+    }
+
+    let mut raw_tiles = vec![0_i32; tile_len];
+    if env.get_int_array_region(&tile_types, 0, &mut raw_tiles).is_err() {
+        return 0;
+    }
+    let mut raw_solid = vec![0_u8; solid_len];
+    if env.get_boolean_array_region(&solid, 0, &mut raw_solid).is_err() {
+        return 0;
+    }
+    let mut raw_enemies = vec![0_i32; enemy_len];
+    if env.get_int_array_region(&enemy_data, 0, &mut raw_enemies).is_err() {
+        return 0;
+    }
+    let mut raw_items = vec![0_i32; item_len];
+    if env.get_int_array_region(&item_data, 0, &mut raw_items).is_err() {
+        return 0;
+    }
+
+    let updated_solid = raw_solid.into_iter().map(|value| value != 0).collect::<Vec<_>>();
+    let mut enemy_states = Vec::with_capacity(enemy_len / ENEMY_DATA_STRIDE);
+    let mut enemy_visual_kinds = Vec::with_capacity(enemy_len / ENEMY_DATA_STRIDE);
+    for record in raw_enemies.chunks_exact(ENEMY_DATA_STRIDE) {
+        let cell_x = record[0];
+        let cell_y = record[1];
+        let hp = record[2];
+        let profile = record[3];
+        let visual_kind = record[4];
+        if cell_x < 0
+            || cell_y < 0
+            || cell_x as usize >= session.width
+            || cell_y as usize >= session.height
+            || hp < 0
+            || !(0..=2).contains(&profile)
+            || !(0..=23).contains(&visual_kind)
+        {
+            throw_argument(&mut env, "Campaign enemy record contains invalid data");
+            return 0;
+        }
+        enemy_states.push((
+            Vec2::new(cell_x as f32 + 0.5, cell_y as f32 + 0.5),
+            hp,
+            hp > 0,
+        ));
+        enemy_visual_kinds.push(visual_kind);
+    }
+
+    let mut updated_items = Vec::with_capacity(item_len / ITEM_DATA_STRIDE);
+    for record in raw_items.chunks_exact(ITEM_DATA_STRIDE) {
+        let item = FpsItemSnapshot {
+            cell_x: record[0],
+            cell_y: record[1],
+            kind: record[2],
+            count: record[3],
+        };
+        if item.cell_x < 0
+            || item.cell_y < 0
+            || item.cell_x as usize >= session.width
+            || item.cell_y as usize >= session.height
+            || !(0..=7).contains(&item.kind)
+            || item.count <= 0
+        {
+            throw_argument(&mut env, "Campaign item record contains invalid data");
+            return 0;
+        }
+        updated_items.push(item);
+    }
+
+    let player_position = Vec2::new(player_x, player_y);
+    if let Err(error) = session.sync_campaign_snapshot(
+        player_position,
+        player_hp,
+        player_alive != 0,
+        raw_tiles,
+        updated_solid,
+        enemy_states,
+        enemy_visual_kinds,
+        updated_items,
+    ) {
+        throw_argument(&mut env, error);
+        return 0;
+    }
+
+    let snapshot = session.state_snapshot();
+    if env.set_float_array_region(&output, 0, &snapshot).is_err() {
         return 0;
     }
     1
