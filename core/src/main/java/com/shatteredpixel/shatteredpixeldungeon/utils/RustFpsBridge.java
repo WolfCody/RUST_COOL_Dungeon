@@ -54,8 +54,8 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int EVENT_BOLT_RELEASED = 8;
     public static final int EVENT_EXIT_REACHED = 16;
 
-    public static final int BOLT_CYCLE = 64;
-    public static final int MUZZLE_FLASH = 65;
+    public static final int BOLT_CYCLE = 160;
+    public static final int MUZZLE_FLASH = 161;
 
     public static final int RAY_STRIDE = 6;
     public static final int RAY_DISTANCE = 0;
