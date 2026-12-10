@@ -14,6 +14,7 @@ import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.GamesInProgress;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
+import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
 import com.shatteredpixel.shatteredpixeldungeon.levels.features.LevelTransition;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsAudio;
@@ -82,6 +83,10 @@ public final class RustFpsScene extends PixelScene {
     private boolean previousMusicEnabled;
     private boolean musicStateCaptured;
     private boolean campaignStateSynced;
+    private float lastCampaignWorldX;
+    private float lastCampaignWorldY;
+    private boolean campaignPositionInitialized;
+    private boolean campaignCellTeleported;
 
     /** Start a fresh run and switch to FPS after the real first floor is generated. */
     public static void startNewRunFromTitle() {
@@ -158,6 +163,11 @@ public final class RustFpsScene extends PixelScene {
         pendingLevelSnapshot = null;
         bridge = new RustFpsBridge(activeLevelSnapshot);
         audio = new FpsAudio(bridge);
+        if (activeLevelSnapshot != null) {
+            lastCampaignWorldX = activeLevelSnapshot.playerX;
+            lastCampaignWorldY = activeLevelSnapshot.playerY;
+            campaignPositionInitialized = true;
+        }
 
         frameLayer = new FpsFrameLayer();
         frameLayer.camera = Camera.main;
@@ -200,13 +210,69 @@ public final class RustFpsScene extends PixelScene {
             return;
         }
         campaignStateSynced = true;
+        syncRustActorsToCampaign(bridge.state());
+    }
 
-        float[] state = bridge.state();
-        if (state == null || state.length < RustFpsBridge.STATE_FLOATS) {
-            return;
+    /**
+     * Apply the Rust-owned actor snapshot to the original campaign objects.
+     * Dead mobs are finalized through Mob.die(hero) exactly once, preserving
+     * their XP, loot, badge and death callbacks while FPS is still active.
+     */
+    private boolean syncRustActorsToCampaign(float[] state) {
+        if (state == null || state.length < RustFpsBridge.STATE_FLOATS
+                || activeLevelSnapshot == null || Dungeon.level == null
+                || Dungeon.hero == null) {
+            return false;
         }
 
         Hero hero = Dungeon.hero;
+        boolean campaignContentChanged = false;
+        Mob[] originalMobs = activeLevelSnapshot.enemyRefs;
+        if (originalMobs != null) {
+            int enemyCount = Math.max(0, Math.min(RustFpsBridge.MAX_ENEMIES,
+                    (int)state[RustFpsBridge.ENEMY_COUNT]));
+            int restoreCount = Math.min(enemyCount, originalMobs.length);
+            for (int index = 0; index < restoreCount; index++) {
+                Mob mob = originalMobs[index];
+                if (mob == null || !mob.isAlive()) {
+                    continue;
+                }
+
+                int base = RustFpsBridge.ENEMY_DATA_START
+                        + index * RustFpsBridge.ENEMY_DATA_STRIDE;
+                int restoredMobHp = Math.max(0, Math.min(mob.HT,
+                        Math.round(state[base + 2])));
+                if (state[base + 3] < 0.5f || restoredMobHp <= 0) {
+                    mob.HP = 0;
+                    mob.die(hero);
+                    campaignContentChanged = true;
+                    continue;
+                }
+
+                int mobCell = nearestCampaignWalkableCell(state[base], state[base + 1]);
+                if (mobCell >= 0) {
+                    mob.pos = mobCell;
+                    if (mob.sprite != null) {
+                        mob.sprite.place(mobCell);
+                    }
+                }
+                mob.HP = restoredMobHp;
+            }
+        }
+
+        int restoredHp = Math.max(0, Math.min(hero.HT,
+                Math.round(state[RustFpsBridge.PLAYER_HP])));
+        boolean rustPlayerAlive = state[RustFpsBridge.PLAYER_ALIVE] >= 0.5f
+                && restoredHp > 0;
+        if (!rustPlayerAlive) {
+            boolean wasAlive = hero.isAlive();
+            hero.HP = 0;
+            if (wasAlive) {
+                hero.die(hero);
+            }
+            return campaignContentChanged;
+        }
+
         int heroCell = nearestCampaignWalkableCell(
                 state[RustFpsBridge.PLAYER_X], state[RustFpsBridge.PLAYER_Y]);
         if (heroCell >= 0) {
@@ -215,47 +281,8 @@ public final class RustFpsScene extends PixelScene {
                 hero.sprite.place(heroCell);
             }
         }
-
-        int restoredHp = Math.max(0, Math.min(hero.HT,
-                Math.round(state[RustFpsBridge.PLAYER_HP])));
-        if (state[RustFpsBridge.PLAYER_ALIVE] < 0.5f || restoredHp <= 0) {
-            hero.HP = 0;
-            hero.die(hero);
-            return;
-        }
         hero.HP = restoredHp;
-
-        Mob[] originalMobs = activeLevelSnapshot.enemyRefs;
-        if (originalMobs == null) {
-            return;
-        }
-        int enemyCount = Math.max(0, Math.min(RustFpsBridge.MAX_ENEMIES,
-                (int)state[RustFpsBridge.ENEMY_COUNT]));
-        int restoreCount = Math.min(enemyCount, originalMobs.length);
-        for (int index = 0; index < restoreCount; index++) {
-            Mob mob = originalMobs[index];
-            if (mob == null || !mob.isAlive()) {
-                continue;
-            }
-
-            int base = RustFpsBridge.ENEMY_DATA_START
-                    + index * RustFpsBridge.ENEMY_DATA_STRIDE;
-            int mobCell = nearestCampaignWalkableCell(state[base], state[base + 1]);
-            if (mobCell >= 0) {
-                mob.pos = mobCell;
-                if (mob.sprite != null) {
-                    mob.sprite.place(mobCell);
-                }
-            }
-
-            int restoredMobHp = Math.max(0, Math.min(mob.HT, Math.round(state[base + 2])));
-            if (state[base + 3] < 0.5f || restoredMobHp <= 0) {
-                mob.HP = 0;
-                mob.die(hero);
-            } else {
-                mob.HP = restoredMobHp;
-            }
-        }
+        return campaignContentChanged;
     }
 
     private int nearestCampaignWalkableCell(float worldX, float worldY) {
@@ -302,6 +329,114 @@ public final class RustFpsScene extends PixelScene {
             }
         }
         return -1;
+    }
+
+    /**
+     * Walk every grid cell crossed by the continuous Rust movement segment and
+     * invoke the original campaign cell-entry callback once per newly entered cell.
+     * This restores trap, plant, web, water, grass, well and door interactions
+     * without copying their legacy gameplay rules into the FPS runtime.
+     */
+    private boolean processCampaignCellEntries(float startX, float startY,
+                                               float endX, float endY) {
+        Level level = Dungeon.level;
+        Hero hero = Dungeon.hero;
+        if (level == null || hero == null || !hero.isAlive()
+                || !isFinite(startX) || !isFinite(startY)
+                || !isFinite(endX) || !isFinite(endY)) {
+            return false;
+        }
+
+        int width = level.width();
+        int height = level.height();
+        int cellX = (int)Math.floor(startX);
+        int cellY = (int)Math.floor(startY);
+        int endCellX = (int)Math.floor(endX);
+        int endCellY = (int)Math.floor(endY);
+        if (cellX < 0 || cellY < 0 || cellX >= width || cellY >= height
+                || endCellX < 0 || endCellY < 0
+                || endCellX >= width || endCellY >= height) {
+            return false;
+        }
+        if (cellX == endCellX && cellY == endCellY) {
+            return false;
+        }
+
+        double deltaX = endX - startX;
+        double deltaY = endY - startY;
+        int stepX = deltaX > 0.0 ? 1 : deltaX < 0.0 ? -1 : 0;
+        int stepY = deltaY > 0.0 ? 1 : deltaY < 0.0 ? -1 : 0;
+        double infinity = Double.POSITIVE_INFINITY;
+        double deltaTimeX = stepX == 0 ? infinity : Math.abs(1.0 / deltaX);
+        double deltaTimeY = stepY == 0 ? infinity : Math.abs(1.0 / deltaY);
+        double boundaryX = stepX > 0 ? cellX + 1.0 : cellX;
+        double boundaryY = stepY > 0 ? cellY + 1.0 : cellY;
+        double maxTimeX = stepX == 0 ? infinity : (boundaryX - startX) / deltaX;
+        double maxTimeY = stepY == 0 ? infinity : (boundaryY - startY) / deltaY;
+
+        boolean enteredCell = false;
+        campaignCellTeleported = false;
+        int maxSteps = width + height + 4;
+        for (int step = 0; step < maxSteps
+                && (cellX != endCellX || cellY != endCellY); step++) {
+            if (maxTimeX < maxTimeY) {
+                cellX += stepX;
+                maxTimeX += deltaTimeX;
+            } else if (maxTimeY < maxTimeX) {
+                cellY += stepY;
+                maxTimeY += deltaTimeY;
+            } else {
+                // A corner crossing enters the diagonal cell directly; it does
+                // not synthesize visits to the two side-adjacent cells.
+                cellX += stepX;
+                cellY += stepY;
+                maxTimeX += deltaTimeX;
+                maxTimeY += deltaTimeY;
+            }
+
+            if (cellX < 0 || cellY < 0 || cellX >= width || cellY >= height) {
+                break;
+            }
+
+            int cell = cellY * width + cellX;
+            hero.pos = cell;
+            if (hero.sprite != null) {
+                hero.sprite.place(cell);
+            }
+            level.occupyCell(hero);
+            enteredCell = true;
+
+            if (!hero.isAlive()) {
+                break;
+            }
+            if (hero.pos != cell) {
+                // Original traps/plant effects may relocate the Hero. Stop
+                // walking the stale segment and let Rust adopt the new cell.
+                campaignCellTeleported = true;
+                break;
+            }
+        }
+        return enteredCell;
+    }
+
+    /** Transfer all changes made by the original Level callbacks back to Rust. */
+    private void syncCampaignChangesToRust(float playerX, float playerY) {
+        if (bridge == null || activeLevelSnapshot == null
+                || Dungeon.level == null || Dungeon.hero == null) {
+            return;
+        }
+        int[] tileTypes = activeLevelSnapshot.captureCurrentTileTypes();
+        boolean[] solid = activeLevelSnapshot.captureCurrentSolid();
+        int[] enemyData = activeLevelSnapshot.captureCurrentEnemyData();
+        int[] itemData = activeLevelSnapshot.captureCurrentItemData();
+
+        // Keep the adapter's walkability cache current for the next actor sync.
+        System.arraycopy(tileTypes, 0, activeLevelSnapshot.tileTypes, 0, tileTypes.length);
+        System.arraycopy(solid, 0, activeLevelSnapshot.solid, 0, solid.length);
+
+        Hero hero = Dungeon.hero;
+        bridge.syncCampaignSnapshot(playerX, playerY, Math.max(0, hero.HP),
+                hero.isAlive(), tileTypes, solid, enemyData, itemData);
     }
 
     private void leaveMode() {
@@ -361,8 +496,53 @@ public final class RustFpsScene extends PixelScene {
             bridge.step(Game.elapsed, forward, right,
                     lookDeltaX, lookDeltaY, sprint, fire, reload, flashlightToggle);
             float[] state = bridge.state();
+
+            if (activeLevelSnapshot != null && Dungeon.level != null && Dungeon.hero != null) {
+                // Mirror Rust-owned combat results into the original actor objects
+                // before invoking a legacy cell callback. This allows traps/plants
+                // to see the current HP and position of nearby campaign mobs.
+                boolean campaignContentChanged = syncRustActorsToCampaign(state);
+                float endX = state[RustFpsBridge.PLAYER_X];
+                float endY = state[RustFpsBridge.PLAYER_Y];
+
+                if (campaignPositionInitialized && Dungeon.hero.isAlive()) {
+                    boolean enteredCell = processCampaignCellEntries(
+                            lastCampaignWorldX, lastCampaignWorldY, endX, endY);
+                    if (enteredCell) {
+                        float syncX = endX;
+                        float syncY = endY;
+                        if (campaignCellTeleported && Dungeon.hero.pos >= 0
+                                && Dungeon.hero.pos < activeLevelSnapshot.width
+                                * activeLevelSnapshot.height) {
+                            syncX = Dungeon.hero.pos % activeLevelSnapshot.width + 0.5f;
+                            syncY = Dungeon.hero.pos / activeLevelSnapshot.width + 0.5f;
+                        }
+                        syncCampaignChangesToRust(syncX, syncY);
+                        state = bridge.state();
+                        endX = state[RustFpsBridge.PLAYER_X];
+                        endY = state[RustFpsBridge.PLAYER_Y];
+                        campaignContentChanged = false;
+                    }
+                }
+
+                // A Rust kill invokes the original Mob.die hook above. Refresh
+                // Rust's heap/enemy snapshot even when the player did not enter
+                // another cell during this frame.
+                if (campaignContentChanged) {
+                    syncCampaignChangesToRust(endX, endY);
+                    state = bridge.state();
+                    endX = state[RustFpsBridge.PLAYER_X];
+                    endY = state[RustFpsBridge.PLAYER_Y];
+                }
+
+                lastCampaignWorldX = endX;
+                lastCampaignWorldY = endY;
+                campaignPositionInitialized = true;
+            }
+
             int eventFlags = (int)state[RustFpsBridge.EVENT_FLAGS];
             if (activeLevelSnapshot != null
+                    && Dungeon.hero != null && Dungeon.hero.isAlive()
                     && (eventFlags & RustFpsBridge.EVENT_EXIT_REACHED) != 0) {
                 transitionThroughDungeonExit();
                 return;
