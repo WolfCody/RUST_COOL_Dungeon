@@ -2434,7 +2434,9 @@ mod tests {
         assert_eq!(BACKPACK_ITEMS_START, 455);
         assert_eq!(BACKPACK_ITEM_STRIDE, 3);
         assert_eq!(BACKPACK_MAX_SLOTS, 32);
-        assert_eq!(OUTPUT_FLOATS, 552);
+        assert_eq!(ACTIVE_WEAPON_INDEX, 551);
+        assert_eq!(PLAYER_EYE_HEIGHT_INDEX, 552);
+        assert_eq!(OUTPUT_FLOATS, 553);
     }
 
     #[test]
@@ -2445,6 +2447,7 @@ mod tests {
         assert_eq!(before[FLASHLIGHT_ENABLED_INDEX], 0.0);
         assert!(before[BACKPACK_CAPACITY_INDEX].is_finite());
         assert_eq!(before[BACKPACK_ITEM_COUNT_INDEX], 0.0);
+        assert!((before[PLAYER_EYE_HEIGHT_INDEX] - 0.68).abs() < 0.0001);
 
         session
             .step(
@@ -2469,8 +2472,10 @@ mod tests {
         assert_eq!(BACKPACK_ITEMS_START, 455);
         assert_eq!(BACKPACK_ITEM_STRIDE, 3);
         assert_eq!(ACTIVE_WEAPON_INDEX, 551);
+        assert_eq!(PLAYER_EYE_HEIGHT_INDEX, 552);
         assert_eq!(before[ACTIVE_WEAPON_INDEX], 0.0);
-        assert_eq!(OUTPUT_FLOATS, 552);
+        assert!((before[PLAYER_EYE_HEIGHT_INDEX] - 0.68).abs() < 0.0001);
+        assert_eq!(OUTPUT_FLOATS, 553);
     }
 
     #[test]
