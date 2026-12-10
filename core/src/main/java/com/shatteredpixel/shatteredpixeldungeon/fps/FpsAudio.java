@@ -31,9 +31,12 @@ public final class FpsAudio implements AutoCloseable {
             byte[] saigaShotWave = bridge.generateSaigaShot();
             byte[] rifleCasingWave = bridge.generateCasing(0);
             byte[] shotgunCasingWave = bridge.generateCasing(1);
-            byte[] footstepOneWave = bridge.generateFootstep(0);
-            byte[] footstepTwoWave = bridge.generateFootstep(1);
-            byte[] footstepThreeWave = bridge.generateFootstep(2);
+            byte[] footstepOneWave = readBundledOgg("fps_audio/fantozzi_stonel1.ogg.b64");
+            byte[] footstepTwoWave = readBundledOgg("fps_audio/fantozzi_stonel2.ogg.b64");
+            byte[] footstepThreeWave = readBundledOgg("fps_audio/fantozzi_stonel3.ogg.b64");
+            byte[] footstepFourWave = readBundledOgg("fps_audio/fantozzi_stoner1.ogg.b64");
+            byte[] footstepFiveWave = readBundledOgg("fps_audio/fantozzi_stoner2.ogg.b64");
+            byte[] footstepSixWave = readBundledOgg("fps_audio/fantozzi_stoner3.ogg.b64");
             byte[] reloadTake = Gdx.files.internal("fps_audio/ak47_reload.ogg").readBytes();
             byte[] mechanicalClick = readBundledOgg("fps_audio/ak47_click.ogg.b64");
 
@@ -41,6 +44,7 @@ public final class FpsAudio implements AutoCloseable {
                     Gdx.app, shotWaves[0], shotWaves[1], shotWaves[2], shotWaves[3],
                     saigaShotWave, rifleCasingWave, shotgunCasingWave,
                     footstepOneWave, footstepTwoWave, footstepThreeWave,
+                    footstepFourWave, footstepFiveWave, footstepSixWave,
                     reloadTake, mechanicalClick);
         } catch (RuntimeException error) {
             logNativeAudioUnavailable(error);
