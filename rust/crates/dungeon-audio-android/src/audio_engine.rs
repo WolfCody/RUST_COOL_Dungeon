@@ -163,6 +163,14 @@ impl WeaponAudioEngine {
             .set_orientation(Quat::from_rotation_y(-yaw_radians), Tween::default());
     }
 
+    /// Follow the live player camera even while previously emitted sounds are
+    /// still playing and no new one-shot event has occurred.
+    fn update_listener_pose(&mut self, player_x: f32, player_y: f32, player_yaw: f32) {
+        if let Some(pose) = crate::spatial_pose(player_x, player_y, player_yaw) {
+            self.update_listener(pose, player_yaw);
+        }
+    }
+
     /// Play a short sound from an immutable world position. Casings and
     /// footfalls must not jump to the next event's position while still ringing.
     fn play_spatial_transient(
@@ -653,6 +661,23 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
 
     *lock_audio_engine() = Some(engine);
     1
+}
+
+/// Update only the spatial listener. This is a compact three-float JNI call,
+/// separate from event playback, so moving the player continues to pan active
+/// source tails even during frames with no new sound events.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeUpdateAudioListenerPose(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    player_x: jfloat,
+    player_y: jfloat,
+    player_yaw: jfloat,
+) {
+    if let Some(engine) = lock_audio_engine().as_mut() {
+        engine.update_listener_pose(player_x, player_y, player_yaw);
+    }
 }
 
 /// Play Rust simulation events through the native Kira mixer.
