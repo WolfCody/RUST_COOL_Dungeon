@@ -4,6 +4,8 @@
 //! seed parser remains platform-independent and is exercised by its own
 //! deterministic compatibility tests.
 
+#[cfg(target_os = "android")]
+mod audio_engine;
 mod fps_runtime;
 mod game_mode;
 mod patch_jni;
