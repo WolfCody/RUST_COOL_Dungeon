@@ -435,10 +435,7 @@ impl AndroidFpsSession {
         Ok(())
     }
 
-    fn sync_campaign_snapshot(
-        &mut self,
-        snapshot: CampaignSyncSnapshot,
-    ) -> Result<(), String> {
+    fn sync_campaign_snapshot(&mut self, snapshot: CampaignSyncSnapshot) -> Result<(), String> {
         let CampaignSyncSnapshot {
             player_position,
             player_hp,
