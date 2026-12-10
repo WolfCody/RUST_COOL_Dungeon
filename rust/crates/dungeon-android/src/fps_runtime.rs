@@ -13,7 +13,7 @@ use dungeon_fps::{
     WeaponInput, WeaponState, AK47_GAMEPLAY_PROFILE,
 };
 use dungeon_render::camera::CameraEffects;
-use dungeon_render::raycast::{GridRaycaster, RaySide};
+use dungeon_render::raycast::GridRaycaster;
 use dungeon_render::viewmodel::{
     ak47_viewmodel_triangle_count, render_ak47_viewmodel_gpu, ViewmodelPose,
 };
@@ -52,7 +52,6 @@ const MAX_BACKPACK_ITEMS: usize = 32;
 const OUTPUT_FLOATS: usize = BACKPACK_DATA_START + MAX_BACKPACK_ITEMS * BACKPACK_ITEM_STRIDE;
 const BOLT_CYCLE_SECONDS: f32 = 0.05;
 const MUZZLE_FLASH_SECONDS: f32 = 0.045;
-const COLUMN_FLOATS: usize = 6;
 const DOOR_TILE: i32 = 5;
 const OPEN_DOOR_TILE: i32 = 6;
 const DOOR_OPEN_RADIUS: f32 = 1.35;
@@ -1516,107 +1515,6 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     }
 }
 
-/// Cast one Rust DDA wall ray per view column into a reusable 5-float-per-column buffer.
-#[allow(unsafe_code)]
-#[no_mangle]
-pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeCastColumns(
-    mut env: JNIEnv<'_>,
-    _class: JClass<'_>,
-    handle: jlong,
-    field_of_view: jfloat,
-    max_distance: jfloat,
-    output: JFloatArray<'_>,
-) -> jboolean {
-    if !field_of_view.is_finite()
-        || field_of_view <= 0.0
-        || field_of_view >= core::f32::consts::PI
-        || !max_distance.is_finite()
-        || max_distance <= 0.0
-    {
-        throw_argument(&mut env, "FPS raycast field of view or distance is invalid");
-        return 0;
-    }
-
-    let output_len = match env.get_array_length(&output) {
-        Ok(value) => value as usize,
-        Err(_) => return 0,
-    };
-    if output_len == 0 || output_len % COLUMN_FLOATS != 0 {
-        throw_argument(
-            &mut env,
-            "FPS ray output length must be a positive multiple of 5",
-        );
-        return 0;
-    }
-
-    let mut guard = sessions();
-    let session = match get_session_mut(&mut guard, handle) {
-        Ok(session) => session,
-        Err(error) => {
-            throw_state(&mut env, error);
-            return 0;
-        }
-    };
-    let controller = session.runtime.player_controller();
-    let player = controller.position();
-    let yaw = controller.yaw_radians();
-    let raycaster = match GridRaycaster::new(session.width, session.height, &session.solid) {
-        Ok(value) => value,
-        Err(error) => {
-            throw_state(&mut env, error.to_string());
-            return 0;
-        }
-    };
-
-    let columns = output_len / COLUMN_FLOATS;
-    let mut data = vec![0.0_f32; output_len];
-    let effects = CameraEffects::bodycam();
-    let half_fov = field_of_view * 0.5;
-    for column in 0..columns {
-        let normalized = (column as f32 + 0.5) / columns as f32;
-        let offset = (normalized * 2.0 - 1.0) * half_fov;
-        let angle = yaw + offset;
-        let direction = [angle.sin(), angle.cos()];
-        let base = column * COLUMN_FLOATS;
-        let (screen_left, screen_right) = match effects.distorted_column_bounds(column, columns) {
-            Ok(bounds) => bounds,
-            Err(error) => {
-                throw_argument(&mut env, error.to_string());
-                return 0;
-            }
-        };
-        data[base + 3] = screen_left;
-        data[base + 4] = screen_right;
-        match raycaster.cast([player.x, player.y], direction, max_distance) {
-            Ok(Some(hit)) => {
-                data[base] = hit.distance * offset.cos();
-                data[base + 1] = hit.texture_u;
-                data[base + 2] = match hit.side {
-                    RaySide::Vertical => 0.0,
-                    RaySide::Horizontal => 1.0,
-                };
-                let cell_index = hit.cell_y * session.width + hit.cell_x;
-                data[base + 5] = session.tile_types[cell_index] as f32;
-            }
-            Ok(None) => {
-                data[base] = -1.0;
-                data[base + 1] = 0.0;
-                data[base + 2] = -1.0;
-                data[base + 5] = -1.0;
-            }
-            Err(error) => {
-                throw_state(&mut env, error.to_string());
-                return 0;
-            }
-        }
-    }
-
-    if env.set_float_array_region(&output, 0, &data).is_err() {
-        return 0;
-    }
-    1
-}
-
 /// Reset the catch-up accumulator after an Activity pause/resume boundary.
 #[allow(unsafe_code)]
 #[no_mangle]
@@ -2065,10 +1963,8 @@ mod tests {
 
     #[test]
     fn gpu_frame_snapshot_includes_heap_data_between_enemies_and_weapon_events() {
-        assert_eq!(
-            COLUMN_FLOATS, 6,
-            "DDA records remain available for gameplay ray queries"
-        );
+        // DDA is now restricted to gameplay LOS/hitscan; no screen columns
+        // are carried through the JNI render snapshot.
         assert_eq!(ENEMY_DATA_STRIDE, 5);
         assert_eq!(ITEM_COUNT_INDEX, 192);
         assert_eq!(ITEM_DATA_START, 193);
