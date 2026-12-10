@@ -584,6 +584,29 @@ The fast conversion route is already implemented and should remain the default:
 - Documentation-only PR #417 subsequently advanced `main0` to `214c1f2feb4d1e2f306c1a6f5f9185354659fec4`; it did not change production code or the measured 8.06% Rust source share.
 - The nested-Shaman visual-kind fix is being prepared as a separate source PR. Do not call it merged or CI-green until its own workflow steps pass.
 
+## Android landscape, FPS projection and HUD readability fix (2026-12-10)
+
+Work is being tracked on `fix/android-landscape-hud-lighting-20261210`, based on `main0`. Keep this work isolated until device validation is complete.
+
+### Non-negotiable visual direction
+- Preserve the existing gritty low-poly retro-horror art direction, palette, textures, intentional bodycam fisheye/lens warp, pixelation, nearest-neighbour upscale, vignette and overall rendering character.
+- Do not redesign the graphics or replace the visual style. Lighting-only adjustments must remain restrained: slightly softer/wider flashlight, more usable falloff, a little more ambient readability, and reduced excessive dither amplitude while retaining visible retro grain.
+- Do not remove or flatten the stylized post-processing.
+
+### Findings and implementation
+- `AndroidLauncher` is the main activity. The manifest now declares `sensorLandscape` and handles `keyboardHidden|orientation|screenSize|screenLayout` changes. The secondary missing-native handler is also landscape-locked.
+- `AndroidPlatformSupport.updateDisplaySize()` no longer consults the legacy `SPDSettings.landscape()` toggle; it always requests `SCREEN_ORIENTATION_SENSOR_LANDSCAPE`.
+- The FPS renderer is Java/LibGDX GLES3, not a Rust framebuffer implementation. Rust supplies gameplay state and mesh buffers; Java creates the off-screen RGBA framebuffer with a depth attachment.
+- `FpsGpuRenderer.render()` reads current LibGDX surface dimensions every frame, recomputes an aspect-adapted low-resolution target, recreates the framebuffer when dimensions change, and updates both world and weapon perspective cameras with the current aspect. The FBO constructor's depth flag recreates the Z attachment together with the colour target. The existing 100-degree horizontal bodycam FOV conversion is intentional and must not be casually changed; it preserves the authored camera look while deriving the vertical FOV from aspect.
+- Lighting shader adjustments are intentionally small: ambient floor raised from 0.16 to 0.20; flashlight cone widened and softened; useful range extended to 9–11 world units with gentler attenuation. Retro dither amplitude reduced from 0.035 to 0.018; palette quantization, grain, scanlines, lens warp and vignette remain in place.
+- `RustFpsScene.FpsFrameLayer` uses a 360px virtual-height scale for HUD font size, health panel offsets, button outlines, crosshair thickness, backpack panel spacing and touch-stick travel radius. Action-button drawing remains unconditional during the active FPS frame path; the Noosa pointer areas continue to use the same proportional rectangles as the visible buttons.
+
+### Validation still required
+- Run Rust formatting/tests/clippy and Android Gradle debug APK build on the exact branch head.
+- Confirm the Android toolchain/NDK targets available in CI before claiming Android Rust cross-compilation.
+- Device-test on an actual landscape Android phone: cold launch, app background/restore, rotation sensor changes, framebuffer resize, touch hitboxes, death/restart, flashlight on/off and visibility in dark corridors.
+- Check HUD text and button placement on both 16:9 and wider/taller landscape aspect ratios. If touch coordinates differ due to Noosa's virtual coordinate conversion, fix both visual rectangles and PointerArea rectangles together.
+- Do not merge until CI and device validation are green. The repository's style guide remains authoritative.
 ## FPS viewmodel, landscape and multitouch correction (2026-12-10)
 
 - AK-102 and Saiga-12 share local +X as stock-to-muzzle in Rust model space. Rust exports the selected mesh; FpsGpuRenderer.buildWeaponModelMatrix() applies the final world transform. Map local +X directly to camera-forward. Lower-right placement is a separate camera-right/camera-up translation and must not skew barrel aim.
