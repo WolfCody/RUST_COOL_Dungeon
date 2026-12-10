@@ -69,3 +69,13 @@ The owner reports the following issues in the Android campaign FPS / pseudo-3D m
 - `408d2e0`: added dedicated door frame and leaf geometry for closed, open and locked campaign door terrain IDs, plus two Rust regression tests.
 - Not yet verified: Rust formatting/tests/Clippy and Android debug APK. The repository CI is expected to run from the draft PR.
 - Not yet verified on device: 2D return, door visibility, lighting, weapon framing, and full campaign traversal.
+
+
+### 2026-12-10 — renderer hand-off hardening and screenshot-derived flashlight fix
+
+- `de83a4c`: make FPS GPU resource disposal exception-safe; restore the default 2D GL baseline in a `finally` block.
+- `2c4d697`: repeat the GL-state restoration after `RustFpsScene.super.destroy()`, so the reset is the final operation after all Noosa child visuals have been destroyed.
+- Screenshot review (`1002804354.jpg`, supplied by the owner): the flashlight effect appears as a large blue-grey elliptical mass that obscures the central view. The beam builder was emitting separate annular cross-section discs rather than joining adjacent cross-sections.
+- `0df9567`, refined in `55327c4`: replace the stacked disc geometry with connected, tapered cone-shell surfaces. This is a visual-only change; Rust gameplay aim, flashlight range checks and collision are unchanged.
+- Rust CI passed on `109735a`: `cargo fmt`, full workspace tests, Clippy and migration metrics.
+- Android debug APK CI passed on `109735a`; a fresh Android CI run is triggered for the latest Java renderer teardown changes and cone-shell update.
