@@ -17,7 +17,6 @@ pub use grid::{GridError, GridPos, Tile, TileMap};
 pub use pathfinding::{find_path, PathError};
 pub use projection::{IsoProjection, ScreenPoint};
 pub use render_order::{sort_back_to_front, RenderItem};
-pub use world::{AttackResult, EnemyState, GameState, MoveResult, PlayerState, SpawnEnemyError};
 pub use world::{
     AttackResult, EnemyAttackEvent, EnemyState, GameState, MoveResult, PlayerState, SpawnEnemyError,
 };
