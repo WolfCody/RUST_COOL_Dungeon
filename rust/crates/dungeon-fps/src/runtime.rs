@@ -191,6 +191,8 @@ pub struct FpsRuntime {
     weapon: WeaponState,
     combat_profile: CombatProfile,
     enemies: Vec<FpsEnemyUnit>,
+    applied_recoil_pitch: f32,
+    applied_recoil_yaw: f32,
 }
 
 impl FpsRuntime {
@@ -222,6 +224,8 @@ impl FpsRuntime {
             weapon,
             combat_profile,
             enemies,
+            applied_recoil_pitch: 0.0,
+            applied_recoil_yaw: 0.0,
         })
     }
 
@@ -294,6 +298,17 @@ impl FpsRuntime {
             self.combat_profile,
         )
         .map_err(FpsRuntimeError::Combat)?;
+
+        // The shot itself uses the pre-kick aim ray. Apply the resulting
+        // weapon impulse to the player's view for the next simulation step;
+        // spring recovery is fed back as the weapon offsets decay.
+        let recoil_pitch_delta = combat.weapon.recoil_pitch - self.applied_recoil_pitch;
+        let recoil_yaw_delta = combat.weapon.recoil_yaw - self.applied_recoil_yaw;
+        self.player
+            .apply_recoil(recoil_pitch_delta, recoil_yaw_delta)
+            .map_err(FpsRuntimeError::Controller)?;
+        self.applied_recoil_pitch = combat.weapon.recoil_pitch;
+        self.applied_recoil_yaw = combat.weapon.recoil_yaw;
 
         let mut damage = Vec::new();
         if let Some(impact) = combat.impact {
@@ -479,6 +494,32 @@ mod tests {
             wall_distance,
             enemy_senses: senses,
         }
+    }
+
+    #[test]
+    fn ak_fire_kicks_camera_aim_and_spring_returns_toward_center() {
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let mut game = runtime(Vec2::new(10.0, 13.0));
+        let senses = [FpsEnemySense {
+            enemy_id: 7,
+            player_visible: true,
+            noise: None,
+        }];
+
+        let first = game.step(input(STEP, true, &senses, None), collision).unwrap();
+        let kicked_pitch = first.player_pitch_radians;
+        let kicked_yaw = first.player_yaw_radians;
+        assert!(kicked_pitch > 0.01, "AK firing should lift the camera aim");
+        assert!(kicked_yaw > 0.0, "the first shot should add a small rightward impulse");
+        assert!(first.weapon.recoil_roll.abs() > 0.0);
+
+        for _ in 0..180 {
+            game.step(input(STEP, false, &senses, None), collision).unwrap();
+        }
+        let settled = game.player_controller();
+        assert!(settled.pitch_radians().abs() < kicked_pitch.abs() * 0.15);
+        assert!(settled.yaw_radians() < kicked_yaw + 0.02);
     }
 
     #[test]
