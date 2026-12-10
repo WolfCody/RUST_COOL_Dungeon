@@ -14,41 +14,35 @@ RUST COOL Dungeon is an **Android-only**, fast, hardcore, real-time first-person
 - **dungeon-render:** oblique projection/inverse mapping for debug/minimap use plus CPU-side DDA grid raycasting for first-person wall queries. GPU scene rendering, floor/ceiling, depth buffer, occlusion and Android surface integration are still missing.
 - **dungeon-fps:** bounded 120 Hz fixed-step runtime, continuous movement/collision/look, weapon cadence/reload/recoil, wall-occluded hitscan, one enemy AI/perception loop and authoritative HP/damage. The Android JNI session owns the runtime and is advanced by one frame-input snapshot per rendered frame. `dungeon-render` DDA supplies wall columns and the wall-occlusion query.
 
-- **dungeon-android:** narrow JNI `cdylib` built by Gradle for all four Android ABIs. Legacy production callers delegate seed and selected gas/freezing rules to Rust; shared Blob evolution is one batch JNI call per field tick with borrowed Java buffers and reusable metadata. The new `RustFpsBridge` owns a checked session handle and sends frame inputs to the Rust 120 Hz controller/weapon/hitscan/enemy/health runtime, while `RustFpsGame` obtains DDA wall columns for rendering. Java remains the input/presentation/lifecycle adapter, not the FPS authority.
-
-`AndroidLauncher` now starts the Rust-backed `RustFpsGame` rather than the inherited turn-based LibGDX application. The first Android FPS vertical slice sends input through `RustFpsBridge` and renders Rust DDA wall columns; the Rust FPS runtime owns movement, collision, weapon timers, hitscan, one enemy's AI and health/damage. Java still owns input collection, drawing, HUD, touch layout, session lifecycle and the current static test-map definition. The old Java game implementation remains in the repository for compatibility but is no longer the launcher entry point. Do not count unrelated legacy subsystems as migrated until production call sites are actually removed or routed to Rust.
-- **dungeon-android:** four-ABI JNI `cdylib` with production callers for seed and selected gas/freezing rules, plus one batch JNI call per Blob field tick using scoped Java primitive-array guards. `utils.RustFpsBridge` creates checked session handles; `nativeStep` advances the Rust 120 Hz FPS runtime and fills a reusable 20-float state array, `nativeCastColumns` fills reusable three-float DDA records, and `nativeRenderAk47Viewmodel` fills reusable 9-float-per-triangle screen geometry for the embedded AK OBJ. `utils.RustGameModeBridge` delegates mode selection/state to Rust. Java owns menu/navigation, touch/keyboard collection and rasterization only; Rust owns the test arena, spawn defaults, game mode, weapon, hitscan, AI, health and viewmodel projection.
-
-The original Dungeon remains the default application. Its title screen offers `FPS MODE`, which opens `RustFpsScene` through the existing `utils.RustFpsBridge` and `utils.RustGameModeBridge`. Rust generates the 12×12 test arena and spawn defaults, owns the 120 Hz simulation, AK weapon, hitscan, one enemy AI, health and low-poly viewmodel projection; Java sends input and rasterizes the returned DDA/triangle buffers. This is an FPS test arena, not a full replacement for the inherited Dungeon engine: live generated levels, `Char`/`Mob` snapshots, persistence, audio, complete GPU floor/ceiling rendering and device profiling remain outstanding.
-- **dungeon-android:** four-ABI JNI `cdylib` with production callers for seed and selected gas/freezing rules, plus one batch JNI call per Blob field tick using scoped Java primitive-array guards. `utils.RustFpsBridge` creates checked session handles; `nativeStep` advances the Rust 120 Hz FPS runtime and fills a reusable 20-float state array, `nativeCastColumns` fills reusable 3-float DDA records, and `nativeRenderAk47Viewmodel` fills reusable 9-float-per-triangle screen geometry for the embedded AK OBJ. `utils.RustGameModeBridge` delegates mode selection/state to Rust. Java owns the menu event, touch/keyboard input collection, UI scene navigation and final rasterization only; the FPS test arena, spawn defaults, game mode, weapon, hitscan, AI and HP/damage are Rust-owned.
-
-The original Dungeon remains the default application. Its title screen now offers `FPS MODE`, which opens `RustFpsScene` using the existing Rust JNI session and AK viewmodel bridge. Rust generates the 12×12 test arena and spawn defaults, owns the 120 Hz simulation, weapon, hitscan, one enemy AI, health and viewmodel projection; Java sends input and rasterizes the returned DDA/triangle buffers. This is an FPS test arena, not yet a full replacement for the inherited Dungeon engine: live generated levels, `Char`/`Mob` snapshots, persistence, sound, complete GPU scene rendering and device profiling remain outstanding.
+- **dungeon-android:** a narrow JNI `cdylib` is built for all four Android ABIs. `RustFpsBridge` owns a checked session handle; `nativeStep` advances the bounded 120 Hz Rust session and returns a 29-float state snapshot. `nativeCastColumns` returns five floats per DDA ray, and `nativeRenderAk47Viewmodel` returns nine floats per projected triangle. The existing seed, Blob and selected elemental-effect adapters also call Rust through coarse-grained JNI boundaries.
+- **Android mode entry:** the inherited Dungeon remains the default. Its title screen exposes an opt-in `FPS MODE` entry that opens `RustFpsScene`. The FPS scene is a separate Rust-generated 12×12 test arena with one synthetic enemy; it is not yet connected to generated campaign levels, live `Char`/`Mob` snapshots, campaign persistence or level transitions.
+- **Runtime ownership:** Rust owns FPS movement, collision, yaw/pitch, aim ray, weapon cadence/ammunition/reload/recoil, hitscan/occlusion, enemy AI, HP/damage and the AK viewmodel projection/animation state. Java gathers multi-pointer movement/look/fire intent, forwards input, handles Android/LibGDX scene lifecycle, and rasterizes Rust-returned wall columns and model triangles with the HUD.
+- **Camera presentation:** Rust computes the camera state, sway, movement bob, roll and bodycam effect parameters. The Android scene draws the resulting world/UI presentation, including vignette and restrained sensor/grain/scanline artifacts. Right-side touch look works independently from held fire; a second pointer may take over aiming while another holds the trigger.
+- **Rendering boundary:** `dungeon-render` supplies CPU DDA wall queries and the Rust-side low-poly AK viewmodel pipeline. The current renderer remains a pseudo-3D vertical slice: full floor/ceiling plane casting, world depth buffer, general actor/prop occlusion, texture atlases, GPU lighting and device profiling remain outstanding. Java rendering code is presentation, not gameplay authority.
 
 ## Verified production-SLOC baseline
 
-The latest successful Rust workflow is [run #48411715968](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48411715968), on commit `219cd1be7eee4b2ef4e409bc588f6623d34980ea`. Formatting, all workspace tests, Clippy with warnings denied, and the production source-line inventory passed.
+The latest successful Rust workflow on the current feature sequence is [run #48439198465](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48439198465), on commit `ec6301af07ad84019d27008989fd379dbd66e255`. It passed Rust formatting, all workspace tests, Clippy with warnings denied, and the production source-line inventory.
 
 | Measure | Verified value |
 |---|---:|
-| Rust production SLOC | 9,762 |
-| Non-Rust production SLOC | 165,448 |
-| Total eligible production SLOC | 175,210 |
-| Rust share | **5.57%** |
+| Rust production SLOC | 12,316 |
+| Non-Rust production SLOC | 166,279 |
+| Total eligible production SLOC | 178,595 |
+| Rust share | **6.90%** |
 | Interim milestone | **75.00%** |
 | Long-term target | **100.00%** |
-| Gap to interim milestone | **69.43 percentage points** |
+| Gap to interim milestone | **68.10 percentage points** |
 
-The workflow ran **404 Rust tests**: 2 in dungeon-android JNI adapters, 295 in dungeon-core, 70 in dungeon-fps, 23 in dungeon-pathfinding, and 14 in dungeon-render. All passed. The same workflow also completed `cargo fmt`, Clippy with `-D warnings`, and the SLOC inventory successfully.
+This is the latest successful exact-commit inventory, not a claim that the subsequent multi-touch sensitivity change has already passed Rust CI. The new sensitivity value changes no source-line count; the associated regression assertions are being updated to the new configured value and must pass before that change is considered verified.
 
-The inventory is the measured baseline for the validated FPS foundation, not evidence that the Rust runtime has replaced Java. The SLOC migration scanner intentionally counts `rust/` but excludes `standalone/`, which is a separate clean-room package rather than a port of the inherited runtime. File counts are descriptive only; they are **not** a migration percentage.
+The scanner counts non-empty, non-comment-only production source lines in maintained roots `rust/`, `core/src/`, `SPD-classes/src/`, `android/src/` and `services/`. It excludes tests, generated output, build folders, vendored dependencies, assets, translations, documentation and inline Rust test modules marked with `cfg(test)`. Keep the same roots and exclusions when comparing future reports. File counts are descriptive only; they are **not** a migration percentage.
 
-Reproduce the SLOC report from the repository root:
+Reproduce the report from the repository root:
 
-~~~
+~~~sh
 python3 tools/rust_migration_metrics.py
 ~~~
-
-The scanner counts non-empty, non-comment-only production lines in the maintained roots: `rust/`, `core/src/`, `SPD-classes/src/`, `android/src/`, and `services/`. The removed desktop module is no longer part of the product or measurement denominator. It excludes generated code, build output, vendored dependencies, tests, assets, translations, documentation, and inline Rust test modules marked with cfg(test). Keep the same roots and exclusions when comparing future reports.
 
 ## What has been ported
 
@@ -113,9 +107,15 @@ There must be one canonical implementation for each subsystem. Hero combat numer
 
 ## Current FPS migration slice
 
-The new target is not a turn-based game with a faster scheduler. The first real-time Rust slice is `rust/crates/dungeon-fps/`: fixed-step timing, continuous movement, touch/gyro-compatible look input, aim-ray generation and real-time automatic-fire/reload/recoil state. It has unit tests in each module. CI verification is required before merge. The next FPS slices are wiring weapon shot events to `resolve_hitscan`, applying authoritative health/damage events, adding continuously updated enemy behavior, implementing the GPU first-person renderer and connecting the Android touch/gyro input/runtime adapter. The DDA-to-3D ray-distance conversion must be tested for non-zero camera pitch.
+The Android FPS test mode is now a playable vertical slice driven by the Rust-owned session in `dungeon-android`/`dungeon-fps`:
 
-Keep simulation code independent of LibGDX, Android APIs and JNI. Connect it to Android through a narrow, coarse-grained boundary; do not make one JNI call per movement or weapon field.
+- A bounded 120 Hz fixed-step simulation owns continuous movement, collision, yaw/pitch, aim-ray generation, AK-profile fire cadence, magazine/reload/recoil, wall-occluded hitscan, enemy perception/AI and authoritative HP/damage.
+- The Rust viewmodel pipeline loads the committed low-poly AK-pattern OBJ/MTL, computes triangle projection/material shading and returns screen-space geometry to Android. Weapon bob advances from post-collision player velocity, so pushing into a wall does not animate footsteps.
+- The Android touch adapter tracks movement, look and held fire as separate pointers. A second right-side pointer can aim while another holds fire. Rust applies camera sensitivity, pitch limits, and simulation state; Java only forwards touch intent.
+- Rust DDA provides wall columns and the wall-distance query used for hitscan occlusion. The enemy billboard shares the same camera-horizon projection as the room, keeping it aligned when the player looks up/down.
+- Bodycam-style camera roll/sway, vignette and restrained sensor artifacts are present as presentation effects; they do not affect collision or hit resolution.
+
+This remains a **test arena**, not a completed campaign. The arena and single enemy are synthetic Rust-owned fixtures; live generated dungeon levels, production `Char`/`Mob` actor snapshots, level transitions, campaign saves, multiple enemy content definitions, sound and device-level latency/frame-time profiling remain outstanding. The renderer still needs floor/ceiling plane casting, a general scene depth/occlusion solution, textured environment materials and a scalable lighting/post-processing pipeline.
 
 ## SLOC measurement and milestones
 
