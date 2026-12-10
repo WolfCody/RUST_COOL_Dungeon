@@ -236,7 +236,6 @@ pub fn build_grid_mesh(
     Ok(WorldMesh { vertices })
 }
 
-
 fn is_full_height_wall(tile: i32) -> bool {
     // Shattered Pixel Dungeon Terrain IDs: wall, doors, wall-decoration,
     // secret door, locked exit, crystal door and skeleton-key door.
@@ -721,20 +720,26 @@ mod tests {
         let ceilings = vec![2.8; width * height];
         let mesh = build_grid_mesh(width, height, &solid, &tiles, &floors, &ceilings).unwrap();
 
-        assert!(mesh.vertices.chunks_exact(WORLD_VERTEX_STRIDE).any(|vertex| {
-            (vertex[2] - 0.88).abs() < 0.001
-                && vertex[0] > 1.1
-                && vertex[0] < 1.9
-                && vertex[1] > 1.1
-                && vertex[1] < 1.9
-        }));
-        assert!(!mesh.vertices.chunks_exact(WORLD_VERTEX_STRIDE).any(|vertex| {
-            (vertex[2] - 2.8).abs() < 0.001
-                && vertex[0] > 1.1
-                && vertex[0] < 1.9
-                && vertex[1] > 1.1
-                && vertex[1] < 1.9
-        }));
+        assert!(mesh
+            .vertices
+            .chunks_exact(WORLD_VERTEX_STRIDE)
+            .any(|vertex| {
+                (vertex[2] - 0.88).abs() < 0.001
+                    && vertex[0] > 1.1
+                    && vertex[0] < 1.9
+                    && vertex[1] > 1.1
+                    && vertex[1] < 1.9
+            }));
+        assert!(!mesh
+            .vertices
+            .chunks_exact(WORLD_VERTEX_STRIDE)
+            .any(|vertex| {
+                (vertex[2] - 2.8).abs() < 0.001
+                    && vertex[0] > 1.1
+                    && vertex[0] < 1.9
+                    && vertex[1] > 1.1
+                    && vertex[1] < 1.9
+            }));
     }
 
     #[test]
