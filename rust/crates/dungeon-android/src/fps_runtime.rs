@@ -10,7 +10,7 @@ use dungeon_fps::clock::FixedStepClock;
 use dungeon_fps::{
     CombatProfile, ControlInput, ControllerConfig, EnemyBrain, EnemyConfig, FpsEnemySense,
     FpsEnemyUnit, FpsRuntime, FpsStepInput, FpsTargetState, GridCollision, PlayerController, Vec2,
-    WeaponInput, WeaponState, AK47_GAMEPLAY_PROFILE,
+    WeaponInput, WeaponState, AK102_GAMEPLAY_PROFILE,
 };
 use dungeon_render::camera::CameraEffects;
 use dungeon_render::raycast::GridRaycaster;
@@ -133,6 +133,7 @@ struct AndroidFpsSession {
     camera_yaw_sway: f32,
     /// Decaying body-worn camera impulse from the most recent shot.
     camera_impact: f32,
+    recoil_yaw_sign: f32,
     frame_event_flags: u32,
     last_reload_progress: f32,
     bolt_cycle_remaining: f32,
@@ -219,7 +220,7 @@ impl AndroidFpsSession {
                 .map_err(|error| error.to_string())?;
         let player_health = FpsTargetState::new(1, CharacterVitals::new(player_hp, player_hp));
         let weapon =
-            WeaponState::new(AK47_GAMEPLAY_PROFILE, 30, 90).map_err(|error| error.to_string())?;
+            WeaponState::new(AK102_GAMEPLAY_PROFILE, 30, 90).map_err(|error| error.to_string())?;
         if enemy_spawns.len() > MAX_RENDERED_ENEMIES {
             return Err(format!(
                 "FPS arena supports at most {MAX_RENDERED_ENEMIES} enemies"
@@ -365,6 +366,7 @@ impl AndroidFpsSession {
             viewmodel_bob_phase: 0.0,
             camera_yaw_sway: 0.0,
             camera_impact: 0.0,
+            recoil_yaw_sign: 1.0,
             frame_event_flags: 0,
             last_reload_progress: 0.0,
             bolt_cycle_remaining: 0.0,
@@ -565,6 +567,12 @@ impl AndroidFpsSession {
             if frame.weapon.shot.is_some() {
                 self.frame_event_flags |= EVENT_SHOT;
                 self.camera_impact = 1.0;
+                self.recoil_yaw_sign = -self.recoil_yaw_sign;
+                self.camera_yaw_sway = (self.camera_yaw_sway
+                    + self.recoil_yaw_sign * 0.018).clamp(-0.085, 0.085);
+                self.runtime
+                    .apply_camera_recoil(0.055, self.recoil_yaw_sign * 0.010)
+                    .map_err(|error| error.to_string())?;
                 self.bolt_cycle_remaining = BOLT_CYCLE_SECONDS;
                 self.muzzle_flash_remaining = MUZZLE_FLASH_SECONDS;
             }
@@ -639,8 +647,8 @@ impl AndroidFpsSession {
             scanline_strength: (base_effects.scanline_strength + impact * 0.025).clamp(0.0, 1.0),
             enabled: base_effects.enabled,
         };
-        let camera_roll = (-lateral_speed * 0.010 + self.camera_yaw_sway * 0.34 + impact * 0.022)
-            .clamp(-0.075, 0.075);
+        let camera_roll = (-lateral_speed * 0.010 + self.camera_yaw_sway * 0.34 + impact * 0.034)
+            .clamp(-0.095, 0.095);
         let camera_offset_x = self.viewmodel_bob_phase.sin() * movement_strength * 0.0032
             + self.camera_yaw_sway * 0.015
             + impact * 0.0012;
@@ -1418,7 +1426,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     }
     let snapshot = session.state_snapshot();
     let pose = ViewmodelPose {
-        recoil: snapshot[7] / 0.045,
+        recoil: snapshot[7] / 0.42,
         bob_phase: snapshot[19],
         camera_pitch: snapshot[3],
         camera_yaw_sway: snapshot[23],
