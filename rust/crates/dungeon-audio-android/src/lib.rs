@@ -56,6 +56,25 @@ pub fn shot_mix(distance_m: f32, indoor: bool, blocked: bool) -> ShotMix {
     }
 }
 
+/// Select one of three variants while alternating left/right footfall recordings.
+#[inline]
+pub fn next_footstep_variant(
+    state: &mut u32,
+    left_step: &mut bool,
+    takes_per_side: usize,
+) -> Option<usize> {
+    if takes_per_side == 0 {
+        return None;
+    }
+    *state ^= *state << 13;
+    *state ^= *state >> 17;
+    *state ^= *state << 5;
+    let variation = (*state as usize) % takes_per_side;
+    let side_offset = if *left_step { 0 } else { takes_per_side };
+    *left_step = !*left_step;
+    Some(side_offset + variation)
+}
+
 /// Select a pre-decoded shot take without allocating or touching the audio mixer.
 #[inline]
 pub fn next_shot_variant(state: &mut u32, take_count: usize) -> Option<usize> {
@@ -70,7 +89,9 @@ pub fn next_shot_variant(state: &mut u32, take_count: usize) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::{next_shot_pitch_variation, next_shot_variant};
+    use super::{
+        next_footstep_variant, next_shot_pitch_variation, next_shot_variant,
+    };
 
     #[test]
     fn shot_selector_handles_empty_and_single_take_sets() {
@@ -117,6 +138,29 @@ mod tests {
         let outdoor = super::shot_mix(20.0, false, false);
         assert!(indoor.tail > outdoor.tail);
         assert!(indoor.delay_s > 0.0);
+    }
+
+    #[test]
+    fn footsteps_alternate_left_and_right_and_stay_in_their_variant_groups() {
+        let mut state = 0xA341_316C;
+        let mut left_step = true;
+        let mut side_sequence = Vec::new();
+        for _ in 0..24 {
+            let index = next_footstep_variant(&mut state, &mut left_step, 3).unwrap();
+            assert!(index < 6);
+            side_sequence.push(index / 3);
+        }
+        for pair in side_sequence.windows(2) {
+            assert_ne!(pair[0], pair[1]);
+        }
+    }
+
+    #[test]
+    fn footsteps_handle_empty_variant_groups() {
+        let mut state = 0xA341_316C;
+        let mut left_step = true;
+        assert_eq!(next_footstep_variant(&mut state, &mut left_step, 0), None);
+        assert!(left_step);
     }
 
     #[test]
