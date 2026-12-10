@@ -162,7 +162,7 @@ fn visit_glb_node(
             MeshPart::Magazine => 2,
             MeshPart::Paws | MeshPart::Flashlight => {
                 unreachable!("procedural viewmodel parts are not glTF nodes")
-            },
+            }
         };
         let mesh = node.mesh().ok_or(ViewmodelError::InvalidGlbMesh)?;
         seen_parts[part_index] = true;
@@ -265,10 +265,13 @@ fn visit_glb_node(
                     MeshPart::Paws => [1.0, 1.0, 1.0],
                     MeshPart::Flashlight => [0.72, 0.78, 0.84],
                 };
+                // Keep every imported receiver/bolt/magazine face inside
+                // the matte-black value range; preserve source luminance as
+                // shape detail without allowing bright GLB pixels to turn grey.
                 let base_color = [
-                    (luminance * finish[0]).clamp(0.0, 1.0),
-                    (luminance * finish[1]).clamp(0.0, 1.0),
-                    (luminance * finish[2]).clamp(0.0, 1.0),
+                    (luminance * finish[0]).clamp(0.0, 0.23),
+                    (luminance * finish[1]).clamp(0.0, 0.23),
+                    (luminance * finish[2]).clamp(0.0, 0.23),
                 ];
                 triangles.push(MeshTriangle {
                     points,
@@ -688,12 +691,19 @@ fn append_weapon_tube_x(triangles: &mut Vec<MeshTriangle>, tube: WeaponTubeX) {
     }
 }
 
+fn append_flashlight_tube_x(triangles: &mut Vec<MeshTriangle>, tube: WeaponTubeX) {
+    let first_triangle = triangles.len();
+    append_weapon_tube_x(triangles, tube);
+    for triangle in &mut triangles[first_triangle..] {
+        triangle.part = MeshPart::Flashlight;
+    }
+}
+
 fn append_ak102_detail_geometry(triangles: &mut Vec<MeshTriangle>) {
     const STEEL: [f32; 3] = [0.105, 0.120, 0.132];
     const DARK_STEEL: [f32; 3] = [0.045, 0.054, 0.061];
     const EDGE_STEEL: [f32; 3] = [0.175, 0.188, 0.196];
     const BLACK: [f32; 3] = [0.024, 0.028, 0.032];
-    const WOOD: [f32; 3] = [0.028, 0.033, 0.040];
     const POLYMER: [f32; 3] = [0.026, 0.030, 0.035];
 
     // Dust cover step and the raised top rail.
@@ -843,9 +853,9 @@ fn append_ak102_detail_geometry(triangles: &mut Vec<MeshTriangle>) {
     append_weapon_box(triangles, [-1.42, -0.045, 0.0], [0.11, 0.025, 0.13], BLACK);
 
     // Side-mounted tactical weapon light: clamp, matte tube, bezel and lens.
-    append_weapon_box(triangles, [0.79, 0.255, 0.176], [0.10, 0.032, 0.060], BLACK);
-    append_weapon_box(triangles, [0.93, 0.120, 0.185], [0.19, 0.052, 0.052], BLACK);
-    append_weapon_tube_x(
+    append_flashlight_box(triangles, [0.79, 0.255, 0.176], [0.10, 0.032, 0.060], BLACK);
+    append_flashlight_box(triangles, [0.93, 0.120, 0.185], [0.19, 0.052, 0.052], BLACK);
+    append_flashlight_tube_x(
         triangles,
         WeaponTubeX {
             start_x: 0.99,
@@ -857,7 +867,7 @@ fn append_ak102_detail_geometry(triangles: &mut Vec<MeshTriangle>) {
             color: DARK_STEEL,
         },
     );
-    append_weapon_tube_x(
+    append_flashlight_tube_x(
         triangles,
         WeaponTubeX {
             start_x: 1.18,
@@ -869,7 +879,7 @@ fn append_ak102_detail_geometry(triangles: &mut Vec<MeshTriangle>) {
             color: EDGE_STEEL,
         },
     );
-    append_weapon_tube_x(
+    append_flashlight_tube_x(
         triangles,
         WeaponTubeX {
             start_x: 1.226,
