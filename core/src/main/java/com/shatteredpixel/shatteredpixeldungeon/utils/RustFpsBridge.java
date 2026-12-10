@@ -320,6 +320,18 @@ public final class RustFpsBridge implements AutoCloseable {
         }
     }
 
+    /** Refresh Kira's listener independently from one-shot sound events. */
+    public void updateNativeAudioListenerPose(float playerX, float playerY, float playerYaw) {
+        if (!nativeAudioAvailable) {
+            return;
+        }
+        try {
+            nativeUpdateAudioListenerPose(playerX, playerY, playerYaw);
+        } catch (LinkageError ignored) {
+            nativeAudioAvailable = false;
+        }
+    }
+
     public void playNativeAudioEvents(int flags, float volume,
                                       float playerX, float playerY, float playerYaw) {
         if (!nativeAudioAvailable) {
@@ -367,6 +379,8 @@ public final class RustFpsBridge implements AutoCloseable {
             byte[] shotgunCasing, byte[] footstepOne, byte[] footstepTwo, byte[] footstepThree,
             byte[] footstepFour, byte[] footstepFive, byte[] footstepSix,
             byte[] reload, byte[] mechanicalClick);
+    private static native void nativeUpdateAudioListenerPose(
+            float playerX, float playerY, float playerYaw);
     private static native void nativePlayAudioEvents(int flags, float volume,
             float playerX, float playerY, float playerYaw);
     private static native void nativeShutdownAudio();
