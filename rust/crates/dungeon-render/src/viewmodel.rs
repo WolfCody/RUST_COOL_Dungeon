@@ -346,108 +346,270 @@ fn append_box(
 /// Two articulated-looking, low-poly black-wolf paws built in the weapon's local space.
 /// They are deliberately part of the same viewmodel mesh, so every camera/recoil/reload
 /// transform is shared with the rifle. No outline or white material is generated.
-fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
-    const FUR: [f32; 3] = [0.040, 0.045, 0.052];
-    const FUR_LIGHT: [f32; 3] = [0.062, 0.068, 0.078];
-    const FUR_DARK: [f32; 3] = [0.025, 0.028, 0.033];
-    const CLAW: [f32; 3] = [0.105, 0.114, 0.128];
+fn append_oriented_triangle(
+    triangles: &mut Vec<MeshTriangle>,
+    mut points: [[f32; 3]; 3],
+    color: [f32; 3],
+    interior_reference: [f32; 3],
+) {
+    let edge_a = [
+        points[1][0] - points[0][0],
+        points[1][1] - points[0][1],
+        points[1][2] - points[0][2],
+    ];
+    let edge_b = [
+        points[2][0] - points[0][0],
+        points[2][1] - points[0][1],
+        points[2][2] - points[0][2],
+    ];
+    let normal = cross(edge_a, edge_b);
+    let face_center = [
+        (points[0][0] + points[1][0] + points[2][0]) / 3.0,
+        (points[0][1] + points[1][1] + points[2][1]) / 3.0,
+        (points[0][2] + points[1][2] + points[2][2]) / 3.0,
+    ];
+    let outward = [
+        face_center[0] - interior_reference[0],
+        face_center[1] - interior_reference[1],
+        face_center[2] - interior_reference[2],
+    ];
+    let dot = normal[0] * outward[0] + normal[1] * outward[1] + normal[2] * outward[2];
+    if dot < 0.0 {
+        points.swap(1, 2);
+    }
+    if normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2] <= 1.0e-10 {
+        return;
+    }
+    triangles.push(MeshTriangle {
+        points,
+        base_color: color,
+        part: MeshPart::Paws,
+    });
+}
 
-    // RIGHT PAW: forearm enters from the lower-right and wraps the pistol grip.
-    append_box(
+/// Rounded low-poly palm/joint volume. Winding is corrected from the ellipsoid
+/// centre so the mesh remains valid under the viewmodel's GL_CCW convention.
+fn append_ellipsoid(
+    triangles: &mut Vec<MeshTriangle>,
+    center: [f32; 3],
+    radii: [f32; 3],
+    color: [f32; 3],
+) {
+    const LATITUDE_SEGMENTS: usize = 6;
+    const LONGITUDE_SEGMENTS: usize = 10;
+    let mut rings = vec![[[0.0_f32; 3]; LONGITUDE_SEGMENTS]; LATITUDE_SEGMENTS + 1];
+
+    for latitude in 0..=LATITUDE_SEGMENTS {
+        let phi = core::f32::consts::PI * latitude as f32 / LATITUDE_SEGMENTS as f32;
+        let sin_phi = phi.sin();
+        let cos_phi = phi.cos();
+        for longitude in 0..LONGITUDE_SEGMENTS {
+            let theta = core::f32::consts::TAU * longitude as f32 / LONGITUDE_SEGMENTS as f32;
+            rings[latitude][longitude] = [
+                center[0] + radii[0] * sin_phi * theta.cos(),
+                center[1] + radii[1] * cos_phi,
+                center[2] + radii[2] * sin_phi * theta.sin(),
+            ];
+        }
+    }
+
+    for latitude in 0..LATITUDE_SEGMENTS {
+        for longitude in 0..LONGITUDE_SEGMENTS {
+            let next = (longitude + 1) % LONGITUDE_SEGMENTS;
+            let a = rings[latitude][longitude];
+            let b = rings[latitude + 1][longitude];
+            let c = rings[latitude + 1][next];
+            let d = rings[latitude][next];
+            append_oriented_triangle(triangles, [a, b, c], color, center);
+            append_oriented_triangle(triangles, [a, c, d], color, center);
+        }
+    }
+}
+
+/// A gently tapered, eight-sided low-poly segment with rounded joints.
+fn append_tapered_segment(
+    triangles: &mut Vec<MeshTriangle>,
+    start: [f32; 3],
+    end: [f32; 3],
+    start_radius: f32,
+    end_radius: f32,
+    color: [f32; 3],
+) {
+    const SIDES: usize = 8;
+    const RING_T: [f32; 5] = [0.0, 0.18, 0.50, 0.82, 1.0];
+    let axis = normalize([
+        end[0] - start[0],
+        end[1] - start[1],
+        end[2] - start[2],
+    ]);
+    let reference = if axis[2].abs() > 0.86 {
+        [1.0, 0.0, 0.0]
+    } else {
+        [0.0, 0.0, 1.0]
+    };
+    let basis_u = normalize(cross(axis, reference));
+    let basis_v = normalize(cross(axis, basis_u));
+    let mut rings = vec![[[0.0_f32; 3]; SIDES]; RING_T.len()];
+
+    for (ring_index, t) in RING_T.iter().copied().enumerate() {
+        let radius = start_radius + (end_radius - start_radius) * t;
+        for side in 0..SIDES {
+            let angle = core::f32::consts::TAU * side as f32 / SIDES as f32;
+            let center = [
+                start[0] + (end[0] - start[0]) * t,
+                start[1] + (end[1] - start[1]) * t,
+                start[2] + (end[2] - start[2]) * t,
+            ];
+            rings[ring_index][side] = [
+                center[0] + (basis_u[0] * angle.cos() + basis_v[0] * angle.sin()) * radius,
+                center[1] + (basis_u[1] * angle.cos() + basis_v[1] * angle.sin()) * radius,
+                center[2] + (basis_u[2] * angle.cos() + basis_v[2] * angle.sin()) * radius,
+            ];
+        }
+    }
+
+    for ring in 0..RING_T.len() - 1 {
+        let middle_t = (RING_T[ring] + RING_T[ring + 1]) * 0.5;
+        let interior = [
+            start[0] + (end[0] - start[0]) * middle_t,
+            start[1] + (end[1] - start[1]) * middle_t,
+            start[2] + (end[2] - start[2]) * middle_t,
+        ];
+        for side in 0..SIDES {
+            let next = (side + 1) % SIDES;
+            let a = rings[ring][side];
+            let b = rings[ring + 1][side];
+            let c = rings[ring + 1][next];
+            let d = rings[ring][next];
+            append_oriented_triangle(triangles, [a, b, c], color, interior);
+            append_oriented_triangle(triangles, [a, c, d], color, interior);
+        }
+    }
+
+    append_ellipsoid(
         triangles,
-        [-0.86, -1.12, -0.19],
-        [0.205, 0.68, 0.165],
-        -0.10,
+        start,
+        [start_radius, start_radius * 0.90, start_radius * 0.82],
+        color,
+    );
+    append_ellipsoid(
+        triangles,
+        end,
+        [end_radius, end_radius * 0.90, end_radius * 0.82],
+        color,
+    );
+}
+
+/// Two low-poly black-wolf paws built in the rifle's local space.
+/// Rounded forearms and palms replace the block-shaped first pass; all digits
+/// and claws are tapered segments, with no white outline or bright materials.
+fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
+    const FUR: [f32; 3] = [0.032, 0.036, 0.043];
+    const FUR_LIGHT: [f32; 3] = [0.050, 0.055, 0.064];
+    const FUR_DARK: [f32; 3] = [0.020, 0.023, 0.028];
+    const CLAW: [f32; 3] = [0.082, 0.090, 0.102];
+
+    // Right forearm follows the stock-side underside and ends at the pistol grip.
+    append_tapered_segment(
+        triangles,
+        [-0.98, -1.32, -0.16],
+        [-0.57, -0.62, -0.24],
+        0.165,
+        0.126,
         FUR,
     );
-    append_box(
+    append_ellipsoid(
         triangles,
-        [-0.58, -0.67, -0.25],
-        [0.205, 0.235, 0.18],
-        -0.08,
+        [-0.78, -1.05, -0.20],
+        [0.17, 0.23, 0.13],
         FUR_DARK,
     );
-    append_box(
+    append_ellipsoid(
         triangles,
-        [-0.32, -0.48, -0.28],
-        [0.265, 0.235, 0.205],
-        0.06,
+        [-0.34, -0.46, -0.30],
+        [0.235, 0.190, 0.132],
         FUR_LIGHT,
     );
-    // Four short digits curl around the grip, each with a dark graphite claw.
     for digit in 0..4 {
-        let x = -0.49 + digit as f32 * 0.125;
-        let y = -0.64 - (digit as f32 * 0.018);
-        append_box(triangles, [x, y, -0.435], [0.058, 0.175, 0.064], -0.10, FUR);
-        append_box(
+        let x = -0.50 + digit as f32 * 0.105;
+        let start = [x, -0.53, -0.405];
+        let end = [x + 0.026, -0.76, -0.392];
+        append_tapered_segment(triangles, start, end, 0.054, 0.034, FUR);
+        append_tapered_segment(
             triangles,
-            [x + 0.008, y - 0.205, -0.448],
-            [0.038, 0.052, 0.043],
-            -0.04,
+            end,
+            [end[0] + 0.012, end[1] - 0.070, end[2] - 0.008],
+            0.030,
+            0.010,
             CLAW,
         );
     }
-    append_box(
+    append_tapered_segment(
         triangles,
-        [-0.58, -0.48, -0.43],
-        [0.095, 0.17, 0.066],
-        -0.52,
+        [-0.59, -0.43, -0.39],
+        [-0.43, -0.30, -0.425],
+        0.075,
+        0.052,
         FUR_LIGHT,
     );
-    append_box(
+    append_tapered_segment(
         triangles,
-        [-0.63, -0.65, -0.455],
-        [0.052, 0.052, 0.042],
-        -0.28,
+        [-0.43, -0.30, -0.425],
+        [-0.39, -0.25, -0.435],
+        0.034,
+        0.010,
         CLAW,
     );
 
-    // LEFT PAW: forearm rises from the bottom-left to support the handguard.
-    append_box(
+    // Left forearm rises from the bottom-left and supports the handguard.
+    append_tapered_segment(
         triangles,
-        [1.13, -0.96, -0.18],
-        [0.205, 0.60, 0.165],
-        0.12,
+        [1.19, -1.30, -0.15],
+        [0.88, -0.43, -0.23],
+        0.165,
+        0.126,
         FUR,
     );
-    append_box(
+    append_ellipsoid(
         triangles,
-        [0.88, -0.40, -0.24],
-        [0.195, 0.22, 0.18],
-        0.10,
+        [1.04, -1.02, -0.19],
+        [0.17, 0.23, 0.13],
         FUR_DARK,
     );
-    append_box(
+    append_ellipsoid(
         triangles,
-        [0.66, -0.11, -0.28],
-        [0.285, 0.17, 0.205],
-        -0.04,
+        [0.65, -0.22, -0.30],
+        [0.245, 0.180, 0.135],
         FUR_LIGHT,
     );
     for digit in 0..4 {
-        let x = 0.43 + digit as f32 * 0.145;
-        let y = -0.22 + digit as f32 * 0.012;
-        append_box(triangles, [x, y, -0.445], [0.064, 0.12, 0.062], 0.13, FUR);
-        append_box(
+        let x = 0.43 + digit as f32 * 0.128;
+        let start = [x, -0.30, -0.410];
+        let end = [x + 0.012, -0.060, -0.408];
+        append_tapered_segment(triangles, start, end, 0.052, 0.034, FUR);
+        append_tapered_segment(
             triangles,
-            [x + 0.010, y - 0.145, -0.458],
-            [0.040, 0.042, 0.041],
-            0.08,
+            end,
+            [end[0] + 0.018, end[1] + 0.058, end[2] - 0.010],
+            0.029,
+            0.010,
             CLAW,
         );
     }
-    append_box(
+    append_tapered_segment(
         triangles,
-        [0.94, -0.08, -0.43],
-        [0.105, 0.14, 0.068],
-        0.55,
+        [0.91, -0.23, -0.40],
+        [0.81, -0.055, -0.432],
+        0.072,
+        0.050,
         FUR_LIGHT,
     );
-    append_box(
+    append_tapered_segment(
         triangles,
-        [1.00, -0.22, -0.455],
-        [0.052, 0.045, 0.042],
-        0.42,
+        [0.81, -0.055, -0.432],
+        [0.77, -0.010, -0.442],
+        0.032,
+        0.010,
         CLAW,
     );
 }
@@ -548,8 +710,8 @@ fn is_front_facing(points: [[f32; 3]; 3]) -> bool {
         points[2][2] - points[0][2],
     ];
     let normal = cross(edge_a, edge_b);
-    // The viewmodel camera sits on the negative X / negative Z side of model space.
-    normal[0] * -0.37139067 + normal[2] * -0.9284767 > 1.0e-7
+    // The side-on viewmodel camera looks from negative Z along the model's XY plane.
+    normal[2] < -1.0e-7
 }
 
 fn animate_magazine(mut point: [f32; 3], progress: f32) -> [f32; 3] {
@@ -624,11 +786,13 @@ fn transform_vertex(
     let pitch_kick = recoil * 0.075;
     let pitch_lift = pose.camera_pitch.clamp(-1.35, 1.35) * 0.12;
 
-    // OBJ forward is +X. Mirroring that axis in the view plane places the
-    // muzzle toward the reticle and the stock toward the lower-right corner.
-    let viewmodel_scale = 1.22;
-    let local_x = (-point[0] * 0.48 + point[2] * 0.66) * viewmodel_scale;
-    let local_y = (point[1] * 0.58 + point[0] * 0.12) * viewmodel_scale;
+    // glTF/OBJ side view: +X is the muzzle, +Y is up, and Z is depth.
+    // Use orthogonal screen axes; Z must not shear the rifle sideways and X
+    // must not tilt its barrel. The mirrored horizontal axis puts the muzzle
+    // toward the reticle and the stock at the lower-right.
+    let viewmodel_scale = 0.95;
+    let local_x = -point[0] * 0.68 * viewmodel_scale;
+    let local_y = point[1] * 0.66 * viewmodel_scale;
 
     // T * R * S in the screen plane: roll is applied after local scale.
     let roll = sway_roll + reload_roll + pitch_kick;
@@ -636,12 +800,12 @@ fn transform_vertex(
     let rotated_x = local_x * roll_cos - local_y * roll_sin;
     let rotated_y = local_x * roll_sin + local_y * roll_cos;
 
-    let view_depth =
-        (4.2 + point[0] * 0.24 + point[2] * 0.60 + recoil * 0.16).max(VIEWMODEL_NEAR_PLANE);
-    let focal_length = width.min(height) * 0.95;
+    // Camera looks along model +Z from the near side (-Z).
+    let view_depth = (4.6 + point[2] * 0.78 + recoil * 0.12).max(VIEWMODEL_NEAR_PLANE);
+    let focal_length = width.min(height) * 0.90;
     let perspective = focal_length / view_depth;
-    let center_x = width * 0.70;
-    let center_y = height * if width > height * 1.15 { 0.40 } else { 0.24 };
+    let center_x = width * 0.78;
+    let center_y = height * if width > height * 1.15 { 0.25 } else { 0.20 };
     let recoil_x = -recoil * width * 0.014;
     let recoil_y = recoil * height * 0.016;
 
@@ -873,8 +1037,23 @@ mod tests {
                 .iter()
                 .filter(|triangle| is_front_facing(triangle.points))
                 .count(),
-            4
+            2
         );
+    }
+
+    #[test]
+    fn viewmodel_projection_keeps_the_rifle_axis_straight_and_depth_separate() {
+        let pose = ViewmodelPose::default();
+        let width = 1536.0;
+        let height = 691.0;
+        let (muzzle_low, _) = transform_vertex([2.2, -0.10, -0.15], width, height, pose);
+        let (muzzle_high, _) = transform_vertex([2.2, -0.10, 0.15], width, height, pose);
+        let (stock, _) = transform_vertex([-1.5, -0.10, 0.0], width, height, pose);
+
+        assert!(muzzle_low.x < stock.x);
+        assert!((muzzle_low.y - muzzle_high.y).abs() < 0.1);
+        assert!(muzzle_low.depth < muzzle_high.depth);
+        assert!(muzzle_low.x > width * 0.55 && stock.x < width * 0.96);
     }
 
     #[test]
