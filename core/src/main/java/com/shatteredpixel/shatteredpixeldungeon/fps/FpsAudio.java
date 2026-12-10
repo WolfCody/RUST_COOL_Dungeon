@@ -87,12 +87,12 @@ public final class FpsAudio implements AutoCloseable {
             byte[] sample = Base64Coder.decode(encoded);
             if (sample.length < 128 || sample[0] != 'I'
                     || sample[1] != 'D' || sample[2] != '3') {
-                throw new IllegalStateException("The casing recording is not MP3 data");
+                throw new IllegalStateException("The bundled recording is not MP3 data");
             }
             return sample;
         } catch (RuntimeException error) {
             throw new IllegalStateException(
-                    "Required casing recording could not be loaded: " + assetPath, error);
+                    "Required MP3 recording could not be loaded: " + assetPath, error);
         }
     }
 
