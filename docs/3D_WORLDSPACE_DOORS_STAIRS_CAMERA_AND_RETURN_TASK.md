@@ -79,3 +79,6 @@ The owner reports the following issues in the Android campaign FPS / pseudo-3D m
 - `0df9567`, refined in `55327c4`: replace the stacked disc geometry with connected, tapered cone-shell surfaces. This is a visual-only change; Rust gameplay aim, flashlight range checks and collision are unchanged.
 - Rust CI passed on `109735a`: `cargo fmt`, full workspace tests, Clippy and migration metrics.
 - Android debug APK CI passed on `109735a`; a fresh Android CI run is triggered for the latest Java renderer teardown changes and cone-shell update.
+
+
+- `e44cb84`: narrow the rendered flashlight cone and tighten the world-light falloff; shift the LED tint from saturated blue toward cool white. This remains presentation-only and does not alter the Rust aim ray or gameplay light/range checks.
