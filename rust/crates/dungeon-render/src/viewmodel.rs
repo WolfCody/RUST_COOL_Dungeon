@@ -1610,6 +1610,14 @@ mod tests {
             .collect::<Vec<_>>();
         assert!(paw_colors.iter().all(|component| *component <= 0.18));
         assert!(paw_colors.iter().any(|component| *component > 0.08));
+        assert!(
+            mesh.triangles
+                .iter()
+                .filter(|triangle| triangle.part == MeshPart::Paws)
+                .count()
+                >= 600,
+            "wolf paws must include the new woodland sleeves and pattern patches"
+        );
         let imported_black_finish = mesh
             .triangles
             .iter()
