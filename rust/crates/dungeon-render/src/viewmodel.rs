@@ -956,10 +956,30 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
         [0.182, 0.245, 0.145],
         CAMO_BASE,
     );
-    append_ellipsoid(triangles, [-0.94, -1.04, -0.326], [0.055, 0.090, 0.014], CAMO_DARK);
-    append_ellipsoid(triangles, [-0.82, -1.20, -0.326], [0.070, 0.050, 0.014], CAMO_MID);
-    append_ellipsoid(triangles, [-0.78, -0.98, -0.322], [0.045, 0.075, 0.014], CAMO_LIGHT);
-    append_ellipsoid(triangles, [-0.97, -1.24, -0.316], [0.040, 0.050, 0.014], CAMO_MID);
+    append_ellipsoid(
+        triangles,
+        [-0.94, -1.04, -0.326],
+        [0.055, 0.090, 0.014],
+        CAMO_DARK,
+    );
+    append_ellipsoid(
+        triangles,
+        [-0.82, -1.20, -0.326],
+        [0.070, 0.050, 0.014],
+        CAMO_MID,
+    );
+    append_ellipsoid(
+        triangles,
+        [-0.78, -0.98, -0.322],
+        [0.045, 0.075, 0.014],
+        CAMO_LIGHT,
+    );
+    append_ellipsoid(
+        triangles,
+        [-0.97, -1.24, -0.316],
+        [0.040, 0.050, 0.014],
+        CAMO_MID,
+    );
 
     append_tapered_segment(
         triangles,
@@ -1027,10 +1047,30 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
         [0.185, 0.245, 0.145],
         CAMO_BASE,
     );
-    append_ellipsoid(triangles, [1.08, -1.12, -0.326], [0.055, 0.085, 0.014], CAMO_DARK);
-    append_ellipsoid(triangles, [1.19, -0.98, -0.326], [0.060, 0.055, 0.014], CAMO_MID);
-    append_ellipsoid(triangles, [1.20, -1.20, -0.322], [0.042, 0.075, 0.014], CAMO_LIGHT);
-    append_ellipsoid(triangles, [1.02, -1.00, -0.316], [0.038, 0.050, 0.014], CAMO_MID);
+    append_ellipsoid(
+        triangles,
+        [1.08, -1.12, -0.326],
+        [0.055, 0.085, 0.014],
+        CAMO_DARK,
+    );
+    append_ellipsoid(
+        triangles,
+        [1.19, -0.98, -0.326],
+        [0.060, 0.055, 0.014],
+        CAMO_MID,
+    );
+    append_ellipsoid(
+        triangles,
+        [1.20, -1.20, -0.322],
+        [0.042, 0.075, 0.014],
+        CAMO_LIGHT,
+    );
+    append_ellipsoid(
+        triangles,
+        [1.02, -1.00, -0.316],
+        [0.038, 0.050, 0.014],
+        CAMO_MID,
+    );
 
     append_tapered_segment(
         triangles,
