@@ -113,7 +113,7 @@ Only retire a legacy method when no active production caller uses it. Before rem
 
 ## 5. Camera, weapon and audio baseline
 
-- The viewmodel is built from the repository's low-poly AK glTF asset and Rust mesh logic. Its current presentation is a matte-black AK-102-style weapon, attached wolf forearms/paws and an under-handguard tactical flashlight.
+- The AK-102 and Saiga-12 viewmodels are authored from independent low-poly Rust primitives. Their receiver, bolt and magazine parts are animated separately; original graphite wolf forearms/paws and the under-handguard tactical flashlight share the same model transform. The former unverified OBJ/MTL/GLB firearm asset was removed from the Android asset tree.
 - The rifle, paws and light must share the same camera/model transform. The bodycam composition is lower-right/lower-centre and exposes the weapon's broad side; avoid an edge-on rifle.
 - The Rust flashlight state drives a directional light cone whose position/direction should follow the mounted lamp lens and local axis.
 - Movement bob should follow actual post-collision velocity. Camera sway/roll/impact are presentation signals and must not change movement, collision or hitscan.
