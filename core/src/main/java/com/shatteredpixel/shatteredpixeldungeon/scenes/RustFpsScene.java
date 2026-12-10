@@ -1212,7 +1212,7 @@ public final class RustFpsScene extends PixelScene {
         private void drawHud(float width, float height) {
             float[] state = bridge.state();
             int hp = Math.max(0, (int)state[RustFpsBridge.PLAYER_HP]);
-            int maxHp = activeLevelSnapshot == null ? 100 : Math.max(1, activeLevelSnapshot.playerHp);
+            int maxHp = activeLevelSnapshot == null ? 100 : activeLevelSnapshot.playerMaxHp;
             float healthRatio = clamp(hp / (float)maxHp, 0.0f, 1.0f);
             float barWidth = Math.min(150.0f, Math.max(104.0f, width * 0.22f));
             float barX = 78.0f;
