@@ -692,8 +692,16 @@ impl AndroidFpsSession {
                     EVENT_SHOT
                 };
                 self.casing_events.push((
-                    if self.active_weapon_saiga { 0.205 } else { 0.155 },
-                    if self.active_weapon_saiga { EVENT_SHOTGUN_HULL } else { EVENT_RIFLE_CASING },
+                    if self.active_weapon_saiga {
+                        0.205
+                    } else {
+                        0.155
+                    },
+                    if self.active_weapon_saiga {
+                        EVENT_SHOTGUN_HULL
+                    } else {
+                        EVENT_RIFLE_CASING
+                    },
                 ));
                 self.camera_impact = 1.0;
                 self.camera_yaw_sway =
@@ -1577,9 +1585,16 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         sprint: sprint != 0,
         trigger_held: trigger_held != 0,
     };
-    if [frame_seconds, move_forward, move_right, look_x, look_y, lean_axis]
-        .iter()
-        .any(|value| !value.is_finite())
+    if [
+        frame_seconds,
+        move_forward,
+        move_right,
+        look_x,
+        look_y,
+        lean_axis,
+    ]
+    .iter()
+    .any(|value| !value.is_finite())
     {
         throw_argument(&mut env, "FPS input contains a non-finite value");
         return 0;
