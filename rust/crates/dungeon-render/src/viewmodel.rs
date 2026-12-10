@@ -1,19 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Low-poly first-person weapon viewmodel loading and perspective projection.
 //!
-//! The AK glTF asset is embedded at build time. Rust owns glTF parsing,
-//! three-part animation, hierarchical transforms, black-wolf paw generation, flat
-//! shading, face culling and per-vertex perspective depth. Android uploads the
-//! screen-space mesh to a dedicated depth-tested GLES foreground pass.
+//! AK-102 and Saiga-12 geometry are authored from original low-poly primitives.
+//! Rust owns the receiver/bolt/magazine parts, reload motion, black-wolf paws,
+//! flat shading, face culling and per-vertex perspective depth. Android uploads
+//! the model-space mesh to a dedicated depth-tested GLES foreground pass.
 
-#[cfg(test)]
-use std::collections::HashSet;
 use std::sync::OnceLock;
 
 use crate::camera::{CameraPose, Vec3};
 
-#[cfg(test)]
-const AK47_GLB: &[u8] = include_bytes!("../../../../core/src/main/assets/models/ak47_lowpoly.glb");
 pub const VIEWMODEL_FLOATS_PER_TRIANGLE: usize = 12;
 /// Shared local-axis contract for the AK/Saiga viewmodel and attached wolf paws.
 /// +X runs stock-to-muzzle, +Y is up, and +Z is weapon width.
@@ -133,194 +129,6 @@ fn saiga12_mesh() -> Result<&'static ViewmodelMesh, ViewmodelError> {
 }
 
 
-#[cfg(test)]
-fn node_part(name: &str) -> Option<MeshPart> {
-    match name {
-        "Receiver" => Some(MeshPart::Receiver),
-        "Bolt" => Some(MeshPart::Bolt),
-        "Magazine" => Some(MeshPart::Magazine),
-        _ => None,
-    }
-}
-
-/// Compose glTF column-major transforms as parent * local (T * R * S).
-#[cfg(test)]
-fn multiply_matrix4(parent: [[f32; 4]; 4], local: [[f32; 4]; 4]) -> [[f32; 4]; 4] {
-    let mut result = [[0.0_f32; 4]; 4];
-    for (result_column, local_column) in result.iter_mut().zip(local.iter()) {
-        for (row, result_value) in result_column.iter_mut().enumerate() {
-            for (parent_column, local_component) in parent.iter().zip(local_column.iter()) {
-                *result_value += parent_column[row] * local_component;
-            }
-        }
-    }
-    result
-}
-
-#[cfg(test)]
-fn transform_point(matrix: [[f32; 4]; 4], point: [f32; 3]) -> [f32; 3] {
-    [
-        matrix[0][0] * point[0] + matrix[1][0] * point[1] + matrix[2][0] * point[2] + matrix[3][0],
-        matrix[0][1] * point[0] + matrix[1][1] * point[1] + matrix[2][1] * point[2] + matrix[3][1],
-        matrix[0][2] * point[0] + matrix[1][2] * point[1] + matrix[2][2] * point[2] + matrix[3][2],
-    ]
-}
-
-#[cfg(test)]
-fn visit_glb_node(
-    node: gltf::Node<'_>,
-    parent_matrix: [[f32; 4]; 4],
-    blob: &[u8],
-    triangles: &mut Vec<MeshTriangle>,
-    muzzle_socket: &mut Option<[f32; 3]>,
-    seen_parts: &mut [bool; 3],
-    visited_nodes: &mut HashSet<usize>,
-) -> Result<(), ViewmodelError> {
-    if !visited_nodes.insert(node.index()) {
-        return Ok(());
-    }
-
-    let matrix = multiply_matrix4(parent_matrix, node.transform().matrix());
-    if let Some(part) = node.name().and_then(node_part) {
-        let part_index = match part {
-            MeshPart::Receiver => 0,
-            MeshPart::Bolt => 1,
-            MeshPart::Magazine => 2,
-            MeshPart::Paws | MeshPart::GripPaw | MeshPart::SupportPaw | MeshPart::Flashlight => {
-                unreachable!("procedural viewmodel parts are not glTF nodes")
-            }
-        };
-        let mesh = node.mesh().ok_or(ViewmodelError::InvalidGlbMesh)?;
-        seen_parts[part_index] = true;
-
-        if part == MeshPart::Receiver {
-            let raw_extras = node
-                .extras()
-                .as_ref()
-                .ok_or(ViewmodelError::InvalidGlbMesh)?;
-            let extras: serde_json::Value = serde_json::from_str(raw_extras.get())
-                .map_err(|_| ViewmodelError::InvalidGlbMesh)?;
-            let socket = extras
-                .get("muzzle_socket")
-                .and_then(serde_json::Value::as_array)
-                .filter(|values| values.len() == 3)
-                .ok_or(ViewmodelError::InvalidGlbMesh)?;
-            let mut coordinates = [0.0_f32; 3];
-            for (index, value) in socket.iter().enumerate() {
-                coordinates[index] = value
-                    .as_f64()
-                    .map(|value| value as f32)
-                    .filter(|value| value.is_finite())
-                    .ok_or(ViewmodelError::InvalidGlbMesh)?;
-            }
-            *muzzle_socket = Some(transform_point(matrix, coordinates));
-        }
-
-        for primitive in mesh.primitives() {
-            if primitive.mode() != gltf::mesh::Mode::Triangles {
-                return Err(ViewmodelError::InvalidGlbMesh);
-            }
-            let reader = primitive.reader(|buffer| {
-                if buffer.index() == 0 {
-                    Some(blob)
-                } else {
-                    None
-                }
-            });
-            let positions = reader
-                .read_positions()
-                .ok_or(ViewmodelError::InvalidGlbMesh)?
-                .collect::<Vec<_>>();
-            if positions.is_empty() {
-                return Err(ViewmodelError::InvalidGlbMesh);
-            }
-            let colors = reader.read_colors(0).map(|values| {
-                values
-                    .into_rgba_f32()
-                    .map(|color| [color[0], color[1], color[2]])
-                    .collect::<Vec<_>>()
-            });
-            let indices = reader
-                .read_indices()
-                .map(|values| values.into_u32().collect::<Vec<_>>())
-                .unwrap_or_else(|| (0..positions.len() as u32).collect());
-
-            if indices.len() % 3 != 0
-                || colors
-                    .as_ref()
-                    .is_some_and(|values| values.len() != positions.len())
-                || indices
-                    .iter()
-                    .any(|index| *index as usize >= positions.len())
-            {
-                return Err(ViewmodelError::InvalidGlbMesh);
-            }
-
-            for face in indices.chunks_exact(3) {
-                let mut points = [[0.0; 3]; 3];
-                let mut face_colors = [[0.78; 3]; 3];
-                for (corner, index) in face.iter().enumerate() {
-                    points[corner] = transform_point(matrix, positions[*index as usize]);
-                    if let Some(values) = &colors {
-                        face_colors[corner] = values[*index as usize];
-                    }
-                }
-                if face_colors
-                    .iter()
-                    .flatten()
-                    .any(|value| !value.is_finite() || !(0.0..=1.0).contains(value))
-                {
-                    return Err(ViewmodelError::InvalidMaterial);
-                }
-                if points.iter().flatten().any(|value| !value.is_finite()) {
-                    return Err(ViewmodelError::InvalidGlbMesh);
-                }
-                let source_color = [
-                    (face_colors[0][0] + face_colors[1][0] + face_colors[2][0]) / 3.0,
-                    (face_colors[0][1] + face_colors[1][1] + face_colors[2][1]) / 3.0,
-                    (face_colors[0][2] + face_colors[1][2] + face_colors[2][2]) / 3.0,
-                ];
-                // Refinish the inherited AK furniture as matte black AK-102
-                // polymer while preserving luminance differences for metal parts.
-                let luminance =
-                    source_color[0] * 0.299 + source_color[1] * 0.587 + source_color[2] * 0.114;
-                let finish = match part {
-                    MeshPart::Receiver => [0.34, 0.38, 0.42],
-                    MeshPart::Bolt => [0.42, 0.46, 0.50],
-                    MeshPart::Magazine => [0.27, 0.31, 0.35],
-                    MeshPart::Paws | MeshPart::GripPaw | MeshPart::SupportPaw => [1.0, 1.0, 1.0],
-                    MeshPart::Flashlight => [0.72, 0.78, 0.84],
-                };
-                // Keep every imported receiver/bolt/magazine face inside
-                // the matte-black value range; preserve source luminance as
-                // shape detail without allowing bright GLB pixels to turn grey.
-                let base_color = [
-                    (luminance * finish[0]).clamp(0.0, 0.23),
-                    (luminance * finish[1]).clamp(0.0, 0.23),
-                    (luminance * finish[2]).clamp(0.0, 0.23),
-                ];
-                triangles.push(MeshTriangle {
-                    points,
-                    base_color,
-                    part,
-                });
-            }
-        }
-    }
-
-    for child in node.children() {
-        visit_glb_node(
-            child,
-            matrix,
-            blob,
-            triangles,
-            muzzle_socket,
-            seen_parts,
-            visited_nodes,
-        )?;
-    }
-    Ok(())
-}
 
 /// Append a box using T * Rz * S. The face indices are outward-facing CCW.
 #[cfg(test)]
@@ -1242,33 +1050,6 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
 
 /// Apply a compact AK-102-style profile and matte-black finish to the imported
 /// AK pattern receiver, bolt and magazine before procedural details are attached.
-#[cfg(test)]
-fn convert_ak102_point(point: &mut [f32; 3]) {
-    if point[0] > 0.72 {
-        point[0] = 0.72 + (point[0] - 0.72) * 0.76;
-    } else if point[0] < -0.62 {
-        point[0] = -0.62 + (point[0] + 0.62) * 0.82;
-    }
-}
-
-/// Apply the compact AK-102 profile to both imported geometry and its muzzle
-/// socket, so effects stay attached to the same barrel tip as the rendered mesh.
-#[cfg(test)]
-fn convert_imported_ak_to_ak102(triangles: &mut [MeshTriangle], muzzle_socket: &mut [f32; 3]) {
-    convert_ak102_point(muzzle_socket);
-    for triangle in triangles {
-        for point in &mut triangle.points {
-            convert_ak102_point(point);
-        }
-        let luminance = triangle.base_color[0] * 0.25
-            + triangle.base_color[1] * 0.55
-            + triangle.base_color[2] * 0.20;
-        let graphite = (0.035 + luminance * 0.15).clamp(0.035, 0.13);
-        triangle.base_color = [graphite * 0.72, graphite * 0.84, graphite];
-    }
-}
-
-/// Read and hierarchically transform the embedded GLB, then attach the wolf paws.
 
 /// Build a self-contained AK-102-style viewmodel from original low-poly primitives.
 /// Local +X points from stock to muzzle, +Y is up, and +Z is weapon width.
@@ -1542,51 +1323,6 @@ fn build_saiga12_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
     })
 }
 
-#[cfg(test)]
-fn parse_glb(bytes: &[u8]) -> Result<ViewmodelMesh, ViewmodelError> {
-    let gltf = gltf::Gltf::from_slice(bytes).map_err(|_| ViewmodelError::InvalidGlb)?;
-    let blob = gltf.blob.as_deref().ok_or(ViewmodelError::MissingGlbBlob)?;
-    let mut triangles = Vec::new();
-    let mut muzzle_socket = None;
-    let mut seen_parts = [false; 3];
-    let mut visited_nodes = HashSet::new();
-    let identity = [
-        [1.0, 0.0, 0.0, 0.0],
-        [0.0, 1.0, 0.0, 0.0],
-        [0.0, 0.0, 1.0, 0.0],
-        [0.0, 0.0, 0.0, 1.0],
-    ];
-
-    for scene in gltf.document.scenes() {
-        for root in scene.nodes() {
-            visit_glb_node(
-                root,
-                identity,
-                blob,
-                &mut triangles,
-                &mut muzzle_socket,
-                &mut seen_parts,
-                &mut visited_nodes,
-            )?;
-        }
-    }
-
-    if triangles.is_empty() || seen_parts.iter().any(|seen| !seen) {
-        return Err(ViewmodelError::InvalidGlbMesh);
-    }
-    let mut muzzle_socket = muzzle_socket.ok_or(ViewmodelError::InvalidGlbMesh)?;
-    if muzzle_socket.iter().any(|value| !value.is_finite()) {
-        return Err(ViewmodelError::InvalidGlbMesh);
-    }
-
-    convert_imported_ak_to_ak102(&mut triangles, &mut muzzle_socket);
-    append_ak102_detail_geometry(&mut triangles);
-    append_wolf_paws(&mut triangles);
-    Ok(ViewmodelMesh {
-        triangles,
-        muzzle_socket,
-    })
-}
 
 fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [
@@ -2117,6 +1853,46 @@ mod tests {
     }
 
     #[test]
+    fn ak102_and_saiga_have_independent_receiver_and_barrel_geometry() {
+        let ak = ak47_mesh().unwrap();
+        let saiga = saiga12_mesh().unwrap();
+        assert_ne!(
+            ak.triangles.len(),
+            saiga.triangles.len(),
+            "the shotgun must not be a deformed clone of the AK"
+        );
+        assert!((ak.muzzle_socket[1] - saiga.muzzle_socket[1]).abs() > 0.02);
+
+        let muzzle_extent = |mesh: &ViewmodelMesh| {
+            mesh.triangles
+                .iter()
+                .filter(|triangle| triangle.part == MeshPart::Receiver)
+                .flat_map(|triangle| triangle.points)
+                .filter(|point| point[0] > 2.30 && point[0] < 2.48)
+                .map(|point| point[2].abs())
+                .fold(0.0_f32, f32::max)
+        };
+        let ak_bore_extent = muzzle_extent(&ak);
+        let saiga_bore_extent = muzzle_extent(&saiga);
+        assert!(ak_bore_extent > 0.0);
+        assert!(
+            saiga_bore_extent > ak_bore_extent * 1.30,
+            "Saiga barrel must have its own visibly wider bore"
+        );
+
+        for mesh in [&ak, &saiga] {
+            assert!(mesh.triangles.iter().any(|triangle| triangle.part == MeshPart::Bolt));
+            assert!(mesh.triangles.iter().any(|triangle| triangle.part == MeshPart::Magazine));
+            assert!(mesh.triangles.iter().any(|triangle| triangle.part == MeshPart::GripPaw));
+            assert!(mesh.triangles.iter().any(|triangle| triangle.part == MeshPart::SupportPaw));
+            assert!(
+                mesh.triangles.len() < MAX_VIEWMODEL_TRIANGLES,
+                "weapon and paws must remain under the shared Android buffer budget"
+            );
+        }
+    }
+
+    #[test]
     fn weapon_and_attached_paws_use_a_right_handed_local_basis() {
         let camera_right = cross(VIEWMODEL_FORWARD_AXIS, VIEWMODEL_UP_AXIS);
         assert_eq!(camera_right, VIEWMODEL_WIDTH_AXIS);
@@ -2341,18 +2117,27 @@ mod tests {
     }
 
     #[test]
-    fn support_paw_reaches_magazine_and_bolt_then_returns_to_handguard() {
-        let rest = [0.65, -0.22, -0.30];
-        let magazine = animate_support_paw(rest, 0.35);
-        let charging_handle = animate_support_paw(rest, 0.82);
-        let returned = animate_support_paw(rest, 1.0);
+    fn support_paw_reaches_magazine_and_charging_handle_then_returns_to_handguard() {
+        let fingertip = [0.65, -0.12, -0.41];
+        let magazine_contact = animate_support_paw(fingertip, 0.35);
+        let charging_contact = animate_support_paw(fingertip, 0.82);
+        let returned = animate_support_paw(fingertip, 1.0);
 
-        assert_eq!(animate_support_paw(rest, 0.0), rest);
-        assert!(magazine[0] < rest[0] - 0.30);
-        assert!(magazine[1] < rest[1] - 0.15);
-        assert!(charging_handle[1] > rest[1] + 0.08);
+        assert_eq!(animate_support_paw(fingertip, 0.0), fingertip);
+        let magazine_error = ((magazine_contact[0] - 0.04).powi(2)
+            + (magazine_contact[1] + 0.365).powi(2)).sqrt();
+        let charging_handle_error = ((charging_contact[0] + 0.405).powi(2)
+            + (charging_contact[1] - 0.292).powi(2)).sqrt();
+        assert!(
+            magazine_error < 0.15,
+            "support paw must reach the magazine body; contact error={magazine_error}"
+        );
+        assert!(
+            charging_handle_error < 0.15,
+            "support paw must reach the charging handle; contact error={charging_handle_error}"
+        );
         for axis in 0..3 {
-            assert!((returned[axis] - rest[axis]).abs() < 1.0e-5);
+            assert!((returned[axis] - fingertip[axis]).abs() < 1.0e-5);
         }
     }
 
