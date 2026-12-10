@@ -56,29 +56,20 @@ pub fn synthesize_weapon_shot() -> Vec<u8> {
         let noise = noise(&mut random);
         let crack_transient = noise * 0.48 * (-time * 92.0).exp();
         let body_envelope = (-time * 8.8).exp();
-        let body = (core::f32::consts::TAU * 92.0 * time).sin()
-            * 0.43
-            * body_envelope;
-        let receiver = (core::f32::consts::TAU * 178.0 * time).sin()
-            * 0.18
-            * (-time * 17.0).exp();
-        let metallic = (core::f32::consts::TAU * 1_180.0 * time).sin()
-            * 0.095
-            * (-time * 24.0).exp();
+        let body = (core::f32::consts::TAU * 92.0 * time).sin() * 0.43 * body_envelope;
+        let receiver = (core::f32::consts::TAU * 178.0 * time).sin() * 0.18 * (-time * 17.0).exp();
+        let metallic =
+            (core::f32::consts::TAU * 1_180.0 * time).sin() * 0.095 * (-time * 24.0).exp();
         let room_noise = noise * 0.10 * (-time * 21.0).exp();
 
         let mut echo = 0.0;
         if time > 0.085 {
             let delay = time - 0.085;
-            echo += (core::f32::consts::TAU * 112.0 * delay).sin()
-                * 0.16
-                * (-delay * 15.0).exp();
+            echo += (core::f32::consts::TAU * 112.0 * delay).sin() * 0.16 * (-delay * 15.0).exp();
         }
         if time > 0.175 {
             let delay = time - 0.175;
-            echo += (core::f32::consts::TAU * 78.0 * delay).sin()
-                * 0.085
-                * (-delay * 18.0).exp();
+            echo += (core::f32::consts::TAU * 78.0 * delay).sin() * 0.085 * (-delay * 18.0).exp();
         }
 
         samples.push(to_pcm(
@@ -125,8 +116,7 @@ pub fn synthesize_weapon_mechanic(kind: u8) -> Option<Vec<u8>> {
                     let phase = (time - 0.025) / 0.09;
                     let envelope = (core::f32::consts::PI * phase).sin();
                     value += noise * 0.12 * envelope;
-                    value += (core::f32::consts::TAU * (1_050.0 - 480.0 * phase) * time)
-                        .sin()
+                    value += (core::f32::consts::TAU * (1_050.0 - 480.0 * phase) * time).sin()
                         * 0.075
                         * envelope;
                 }
@@ -148,9 +138,7 @@ pub fn synthesize_weapon_mechanic(kind: u8) -> Option<Vec<u8>> {
                     let envelope = (core::f32::consts::PI * phase).sin();
                     let sweep = 470.0 + phase * 1_050.0;
                     value += noise * 0.15 * envelope;
-                    value += (core::f32::consts::TAU * sweep * time).sin()
-                        * 0.09
-                        * envelope;
+                    value += (core::f32::consts::TAU * sweep * time).sin() * 0.09 * envelope;
                 }
                 value += click(time, 0.148, 0.060, 0.24, 1_480.0);
                 value += click(time, 0.194, 0.035, 0.08, 2_100.0);
