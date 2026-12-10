@@ -568,8 +568,8 @@ impl AndroidFpsSession {
                 self.frame_event_flags |= EVENT_SHOT;
                 self.camera_impact = 1.0;
                 self.recoil_yaw_sign = -self.recoil_yaw_sign;
-                self.camera_yaw_sway = (self.camera_yaw_sway
-                    + self.recoil_yaw_sign * 0.018).clamp(-0.085, 0.085);
+                self.camera_yaw_sway =
+                    (self.camera_yaw_sway + self.recoil_yaw_sign * 0.018).clamp(-0.085, 0.085);
                 self.runtime
                     .apply_camera_recoil(0.055, self.recoil_yaw_sign * 0.010)
                     .map_err(|error| error.to_string())?;
