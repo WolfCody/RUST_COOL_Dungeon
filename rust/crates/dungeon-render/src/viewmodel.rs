@@ -15,7 +15,14 @@ const AK47_GLB: &[u8] =
 const FLOATS_PER_TRIANGLE: usize = 9;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum MeshPart { Receiver, Bolt, Magazine }
+enum MeshPart {
+    Receiver,
+    Bolt,
+    Magazine,
+}
+
+const MUZZLE_SOCKET: [f32; 3] = [2.245, 0.02, 0.0];
+pub const VIEWMODEL_METADATA_FLOATS: usize = 3;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct ViewmodelPose {
@@ -31,7 +38,10 @@ pub struct ViewmodelPose {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct ScreenVertex { pub x: f32, pub y: f32 }
+pub struct ScreenVertex {
+    pub x: f32,
+    pub y: f32,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ProjectedTriangle {
@@ -256,6 +266,15 @@ fn animate_charging_handle(mut point: [f32; 3], progress: f32) -> [f32; 3] {
     point
 }
 
+fn animate_firing_bolt(mut point: [f32; 3], remaining: f32) -> [f32; 3] {
+    // A 50 ms return cycle: maximum rearward travel happens halfway through.
+    // remaining is 1.0 at the shot and decays to zero in the Rust simulation.
+    let phase = remaining.clamp(0.0, 1.0);
+    let travel = (core::f32::consts::PI * phase).sin().max(0.0) * 0.17;
+    point[0] -= travel;
+    point
+}
+
 fn transform_vertex(
     point: [f32; 3],
     width: f32,
@@ -265,26 +284,28 @@ fn transform_vertex(
     let recoil = pose.recoil.clamp(0.0, 1.0);
     let bob_x = pose.bob_phase.sin() * 0.018;
     let bob_y = pose.bob_phase.cos() * 0.014;
-    let yaw_roll = pose.camera_yaw_sway.clamp(-0.4, 0.4) * 0.08;
+    let sway_roll = pose.camera_yaw_sway.clamp(-0.4, 0.4) * 0.08;
+    let reload_roll = (core::f32::consts::PI * pose.reload_progress.clamp(0.0, 1.0))
+        .sin()
+        * 0.11;
+    let pitch_kick = pose.recoil.clamp(0.0, 1.0) * 0.075;
     let pitch_lift = pose.camera_pitch.clamp(-1.35, 1.35) * 0.12;
 
-    // The OBJ uses +X for the barrel, +Y for height and +Z for rifle width.
-    // Keep the weapon anchored in the lower-right view while giving every
-    // vertex its own camera-space depth: near stock parts appear larger than
-    // the barrel and front sight, instead of flattening the mesh to a sprite.
+    // The source model uses +X for the barrel, +Y for height and +/-Z for width.
+    // Sway, reload roll and recoil are applied as real angular transforms.
     let viewmodel_scale = 1.22;
-    let mut local_x = (point[0] * 0.48 + point[2] * 0.66) * viewmodel_scale;
-    let mut local_y = (point[1] * 0.58 + point[2] * 0.24) * viewmodel_scale;
-    // Apply a real 2D rotation. Multiplying by the angle itself collapses
-    // every vertex to the weapon origin when the camera is steady (angle = 0),
-    // which made the AK disappear in normal first-person play.
-    let (roll_sin, roll_cos) = yaw_roll.sin_cos();
+    let local_x = (point[0] * 0.48 + point[2] * 0.66) * viewmodel_scale;
+    let local_y = (point[1] * 0.58 + point[2] * 0.24) * viewmodel_scale;
+    let roll = sway_roll + reload_roll - pitch_kick;
+    let (roll_sin, roll_cos) = roll.sin_cos();
     let rotated_x = local_x * roll_cos - local_y * roll_sin;
     let rotated_y = local_x * roll_sin + local_y * roll_cos;
-    local_x = rotated_x;
-    local_y = rotated_y;
 
-    let depth = (4.2 + point[0] * 0.24 + point[2] * 0.60).max(0.1);
+    // Recoil moves the viewmodel slightly away from the camera rather than
+    // only translating its 2D screen-space silhouette.
+    let depth = (4.2 + point[0] * 0.24 + point[2] * 0.60
+        + pose.recoil.clamp(0.0, 1.0) * 0.16)
+        .max(0.1);
     let focal_length = width.min(height) * 0.95;
     let perspective = focal_length / depth;
     // Slightly left of the extreme screen edge and lower in the frame:
@@ -297,8 +318,8 @@ fn transform_vertex(
 
     (
         ScreenVertex {
-            x: center_x + local_x * perspective + bob_x * width + recoil_x,
-            y: center_y - local_y * perspective + pitch_lift * height + bob_y * height + recoil_y,
+            x: center_x + rotated_x * perspective + bob_x * width + recoil_x,
+            y: center_y - rotated_y * perspective + pitch_lift * height + bob_y * height + recoil_y,
         },
         depth,
     )
@@ -335,10 +356,13 @@ pub fn render_ak47_viewmodel(
     }
 
     let mesh = ak47_mesh()?;
-    let required = mesh
+    let triangle_floats = mesh
         .triangles
         .len()
         .checked_mul(FLOATS_PER_TRIANGLE)
+        .ok_or(ViewmodelError::OutputBufferTooSmall)?;
+    let required = triangle_floats
+        .checked_add(VIEWMODEL_METADATA_FLOATS)
         .ok_or(ViewmodelError::OutputBufferTooSmall)?;
     if output.len() < required {
         return Err(ViewmodelError::OutputBufferTooSmall);
@@ -387,6 +411,13 @@ pub fn render_ak47_viewmodel(
         output[base + 8] = triangle.color[2];
     }
 
+    // The metadata trailer is consumed by Android's muzzle-flash pass. Its
+    // position is projected from the same authored muzzle socket and pose.
+    let (muzzle, _) = transform_vertex(MUZZLE_SOCKET, width, height, pose);
+    output[triangle_floats] = muzzle.x;
+    output[triangle_floats + 1] = muzzle.y;
+    output[triangle_floats + 2] = pose.muzzle_flash.clamp(0.0, 1.0);
+
     Ok(projected.len())
 }
 
@@ -418,14 +449,14 @@ mod tests {
         assert!(
             mesh.triangles
                 .iter()
-                .filter(|triangle| triangle.is_magazine)
+                .filter(|triangle| triangle.part == MeshPart::Magazine)
                 .count()
                 > 10
         );
         assert!(
             mesh.triangles
                 .iter()
-                .filter(|triangle| triangle.is_charging_handle)
+                .filter(|triangle| triangle.part == MeshPart::Bolt)
                 .count()
                 >= 12
         );
@@ -439,7 +470,7 @@ mod tests {
     #[test]
     fn idle_model_keeps_real_geometry_when_camera_sway_is_zero() {
         let count = ak47_viewmodel_triangle_count().unwrap();
-        let mut output = vec![0.0; count * FLOATS_PER_TRIANGLE];
+        let mut output = vec![0.0; count * FLOATS_PER_TRIANGLE + VIEWMODEL_METADATA_FLOATS];
         render_ak47_viewmodel(1080.0, 2400.0, ViewmodelPose::default(), &mut output).unwrap();
 
         let mut min_x = f32::INFINITY;
@@ -473,10 +504,10 @@ mod tests {
 
     #[test]
     fn model_projection_is_finite_and_fits_the_lower_right_view() {
-        let mut output = vec![0.0; ak47_viewmodel_triangle_count().unwrap() * FLOATS_PER_TRIANGLE];
+        let mut output = vec![0.0; ak47_viewmodel_triangle_count().unwrap() * FLOATS_PER_TRIANGLE + VIEWMODEL_METADATA_FLOATS];
         let written =
             render_ak47_viewmodel(1080.0, 2400.0, ViewmodelPose::default(), &mut output).unwrap();
-        assert_eq!(written * FLOATS_PER_TRIANGLE, output.len());
+        assert_eq!(written * FLOATS_PER_TRIANGLE + VIEWMODEL_METADATA_FLOATS, output.len());
         assert!(output.iter().all(|value| value.is_finite()));
         let xs = output
             .chunks_exact(FLOATS_PER_TRIANGLE)
@@ -489,7 +520,7 @@ mod tests {
     fn model_projection_remains_inside_portrait_and_landscape_viewports() {
         let count = ak47_viewmodel_triangle_count().unwrap();
         for (width, height) in [(1080.0, 2400.0), (2400.0, 1080.0)] {
-            let mut output = vec![0.0; count * FLOATS_PER_TRIANGLE];
+            let mut output = vec![0.0; count * FLOATS_PER_TRIANGLE + VIEWMODEL_METADATA_FLOATS];
             let written =
                 render_ak47_viewmodel(width, height, ViewmodelPose::default(), &mut output)
                     .unwrap();
@@ -541,6 +572,7 @@ mod tests {
                 camera_pitch: 0.2,
                 camera_yaw_sway: 0.1,
                 reload_progress: 0.0,
+                ..ViewmodelPose::default()
             },
             &mut moving,
         )
@@ -599,7 +631,7 @@ mod tests {
             render_ak47_viewmodel(800.0, 600.0, ViewmodelPose::default(), &mut small),
             Err(ViewmodelError::OutputBufferTooSmall)
         );
-        let mut output = vec![0.0; ak47_viewmodel_triangle_count().unwrap() * FLOATS_PER_TRIANGLE];
+        let mut output = vec![0.0; ak47_viewmodel_triangle_count().unwrap() * FLOATS_PER_TRIANGLE + VIEWMODEL_METADATA_FLOATS];
         assert_eq!(
             render_ak47_viewmodel(
                 800.0,
