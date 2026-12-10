@@ -146,7 +146,7 @@ public final class RustFpsScene extends PixelScene {
         activeLevelSnapshot = pendingLevelSnapshot;
         pendingLevelSnapshot = null;
         bridge = new RustFpsBridge(VIEW_COLUMNS, activeLevelSnapshot);
-        audio = new FpsAudio();
+        audio = new FpsAudio(bridge);
 
         frameLayer = new FpsFrameLayer();
         frameLayer.camera = Camera.main;
