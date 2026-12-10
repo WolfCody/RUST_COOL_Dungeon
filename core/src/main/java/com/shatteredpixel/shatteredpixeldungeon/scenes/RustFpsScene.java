@@ -641,7 +641,10 @@ public final class RustFpsScene extends PixelScene {
             }
             int newEvents = eventFlags & ~lastAudioEventFlags;
             if (audio != null && newEvents != 0) {
-                audio.playEvents(newEvents);
+                audio.playEvents(newEvents,
+                        state[RustFpsBridge.PLAYER_X],
+                        state[RustFpsBridge.PLAYER_Y],
+                        state[RustFpsBridge.PLAYER_YAW]);
             }
             lastAudioEventFlags = eventFlags;
             if (eventFlags == 0) {
