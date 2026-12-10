@@ -465,3 +465,11 @@ Source screenshots: https://github.com/WolfCody/TrashTest/issues/35
 4. Fire/reload and verify the AK remains in the intended lower-right bodycam composition after the camera height change.
 5. Return to 2D immediately; verify the existing Noosa shader-cache fix, Hero tile, HP and open-door state remain correct.
 6. Re-test after turning and moving through a doorway; confirm no camera-height discontinuity.
+
+
+### State-contract regression fix and CI validation
+
+- The state snapshot originally ended at the active weapon field (`OUTPUT_FLOATS=552`). Exporting the authoritative eye height appends one final float at index `552`, so the new total is `553`.
+- The first CI attempt correctly caught two unit tests that still asserted the old array length. Commit `7c6748c` updates those contract assertions and explicitly verifies that the snapshot eye-height field is `0.68`.
+- Rust CI on `7c6748c` passed completely: formatting, all workspace tests, Clippy and migration metrics.
+- The Android debug APK build for `7c6748c` is currently running. Do not distribute or install an earlier artifact as containing this eye-height correction.
