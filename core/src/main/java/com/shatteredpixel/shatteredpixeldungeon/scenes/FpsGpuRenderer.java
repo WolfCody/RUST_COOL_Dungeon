@@ -30,6 +30,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private static final int WORLD_HEIGHT = 270;
     private static final int STRIDE = RustFpsBridge.GPU_VERTEX_STRIDE;
     private static final int MAX_ENEMY_VERTICES = 16_384;
+    private static final int MAX_ITEM_VERTICES = 8_192;
 
     private static final String WORLD_VERTEX = String.join("\n",
             "#version 300 es",
@@ -156,11 +157,13 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
     private Mesh worldMesh;
     private Mesh enemyMesh;
+    private Mesh itemMesh;
     private Mesh weaponMesh;
     private FrameBuffer sceneBuffer;
     private float[] uploadedWorldData;
     private int worldVertexCount;
     private int enemyVertexCount;
+    private int itemVertexCount;
     private int sceneWidth = -1;
     private int sceneHeight = -1;
     private float postTime;
@@ -189,6 +192,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         });
 
         enemyMesh = createDynamicWorldMesh(MAX_ENEMY_VERTICES);
+        itemMesh = createDynamicWorldMesh(MAX_ITEM_VERTICES);
         ensureSceneBuffer(WORLD_WIDTH, WORLD_HEIGHT);
     }
 
@@ -199,6 +203,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
         uploadWorldIfChanged(worldVertices);
         updateDynamicEnemies(state);
+        updateDynamicItems(state);
         if (weaponMesh == null) {
             weaponMesh = createDynamicWorldMesh(weaponVertices.length / STRIDE);
         }
@@ -234,6 +239,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
             drawWorldMesh(worldMesh, worldVertexCount, worldCamera, flashPosition, flash, 0.075f);
             drawWorldMesh(enemyMesh, enemyVertexCount, worldCamera, flashPosition, flash, 0.075f);
+            drawWorldMesh(itemMesh, itemVertexCount, worldCamera, flashPosition, flash, 0.075f);
 
             // A separate foreground depth pass: retain world colour, clear only
             // depth, then depth-test the rifle and attached wolf paws together.
@@ -681,6 +687,103 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
     }
 
+    /** Restore the original Shattered Pixel Dungeon floor heaps as world-space props. */
+    private void updateDynamicItems(float[] state) {
+        FloatBuilder builder = new FloatBuilder(1_024);
+        int count = Math.max(0, Math.min(RustFpsBridge.MAX_ITEMS,
+                (int)state[RustFpsBridge.ITEM_COUNT]));
+        for (int index = 0; index < count; index++) {
+            int base = RustFpsBridge.ITEM_DATA_START + index * RustFpsBridge.ITEM_DATA_STRIDE;
+            float x = state[base] + 0.5f;
+            float y = state[base + 1] + 0.5f;
+            int kind = Math.max(0, Math.min(7, (int)state[base + 2]));
+            int stack = Math.max(1, (int)state[base + 3]);
+            float fx = 0.0f;
+            float fy = 1.0f;
+            float rx = 1.0f;
+            float ry = 0.0f;
+
+            switch (kind) {
+                case 1: // FOR_SALE: a normal heap with a small brass sale marker.
+                    appendEnemyOctahedron(builder, x, y, 0.18f, 0.12f, 0.14f,
+                            fx, fy, rx, ry, 0.27f, 0.22f, 0.12f);
+                    appendEnemyBox(builder, x, y, 0.29f, 0.045f, 0.045f, 0.045f,
+                            fx, fy, rx, ry, 0.62f, 0.47f, 0.16f);
+                    break;
+                case 2: // CHEST.
+                    appendEnemyBox(builder, x, y, 0.26f, 0.24f, 0.23f, 0.20f,
+                            fx, fy, rx, ry, 0.30f, 0.17f, 0.075f);
+                    appendEnemyBox(builder, x, y, 0.49f, 0.24f, 0.23f, 0.065f,
+                            fx, fy, rx, ry, 0.40f, 0.23f, 0.095f);
+                    appendEnemyBox(builder, x + fx * 0.245f, y + fy * 0.245f,
+                            0.38f, 0.025f, 0.045f, 0.075f,
+                            fx, fy, rx, ry, 0.60f, 0.42f, 0.15f);
+                    break;
+                case 3: // LOCKED_CHEST: reinforced bands and a visible lock plate.
+                    appendEnemyBox(builder, x, y, 0.26f, 0.24f, 0.23f, 0.20f,
+                            fx, fy, rx, ry, 0.18f, 0.15f, 0.13f);
+                    appendEnemyBox(builder, x, y, 0.49f, 0.24f, 0.23f, 0.065f,
+                            fx, fy, rx, ry, 0.25f, 0.20f, 0.16f);
+                    appendEnemyBox(builder, x + fx * 0.25f, y + fy * 0.25f,
+                            0.37f, 0.028f, 0.065f, 0.085f,
+                            fx, fy, rx, ry, 0.72f, 0.55f, 0.18f);
+                    break;
+                case 4: // CRYSTAL_CHEST.
+                    appendEnemyBox(builder, x, y, 0.25f, 0.22f, 0.22f, 0.18f,
+                            fx, fy, rx, ry, 0.10f, 0.20f, 0.24f);
+                    appendEnemyOctahedron(builder, x, y, 0.51f, 0.22f, 0.24f,
+                            fx, fy, rx, ry, 0.25f, 0.47f, 0.54f);
+                    appendEnemyOctahedron(builder, x, y, 0.57f, 0.10f, 0.12f,
+                            fx, fy, rx, ry, 0.39f, 0.66f, 0.72f);
+                    break;
+                case 5: // TOMB: long stone sarcophagus.
+                    appendEnemyBox(builder, x, y, 0.22f, 0.38f, 0.24f, 0.18f,
+                            fx, fy, rx, ry, 0.30f, 0.29f, 0.26f);
+                    appendEnemyBox(builder, x, y, 0.43f, 0.39f, 0.25f, 0.055f,
+                            fx, fy, rx, ry, 0.43f, 0.42f, 0.37f);
+                    break;
+                case 6: // SKELETON: scattered pale bones.
+                    appendEnemyBox(builder, x, y, 0.07f, 0.24f, 0.045f, 0.035f,
+                            fx, fy, rx, ry, 0.64f, 0.58f, 0.43f);
+                    appendEnemyBox(builder, x, y, 0.08f, 0.045f, 0.23f, 0.035f,
+                            fx, fy, rx, ry, 0.64f, 0.58f, 0.43f);
+                    appendEnemyOctahedron(builder, x + 0.10f, y - 0.10f,
+                            0.09f, 0.08f, 0.09f, fx, fy, rx, ry,
+                            0.72f, 0.65f, 0.49f);
+                    break;
+                case 7: // REMAINS: a small heap of bones and scraps.
+                    appendEnemyOctahedron(builder, x, y, 0.12f, 0.11f, 0.17f,
+                            fx, fy, rx, ry, 0.43f, 0.37f, 0.28f);
+                    appendEnemyBox(builder, x - 0.10f, y + 0.06f, 0.08f,
+                            0.16f, 0.025f, 0.025f,
+                            fx, fy, rx, ry, 0.69f, 0.62f, 0.48f);
+                    break;
+                default: // HEAP: dropped items; stack size affects the pile silhouette.
+                    appendEnemyOctahedron(builder, x, y, 0.15f, 0.12f, 0.14f,
+                            fx, fy, rx, ry, 0.32f, 0.25f, 0.16f);
+                    if (stack > 1) {
+                        appendEnemyOctahedron(builder, x + 0.10f, y - 0.06f,
+                                0.21f, 0.10f, 0.11f, fx, fy, rx, ry,
+                                0.43f, 0.34f, 0.19f);
+                    }
+                    if (stack > 4) {
+                        appendEnemyOctahedron(builder, x - 0.10f, y + 0.06f,
+                                0.19f, 0.09f, 0.10f, fx, fy, rx, ry,
+                                0.38f, 0.30f, 0.17f);
+                    }
+                    break;
+            }
+        }
+
+        itemVertexCount = builder.size / STRIDE;
+        if (itemVertexCount > MAX_ITEM_VERTICES) {
+            throw new IllegalStateException("FPS item mesh exceeded its bounded vertex budget");
+        }
+        if (itemVertexCount > 0) {
+            itemMesh.setVertices(builder.data, 0, builder.size);
+        }
+    }
+
     private static void appendEnemyBox(FloatBuilder out, float centerX, float centerY,
                                        float centerZ, float halfForward, float halfRight,
                                        float halfHeight, float forwardX, float forwardY,
@@ -840,6 +943,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
         if (enemyMesh != null) {
             enemyMesh.dispose();
+        }
+        if (itemMesh != null) {
+            itemMesh.dispose();
         }
         if (weaponMesh != null) {
             weaponMesh.dispose();
