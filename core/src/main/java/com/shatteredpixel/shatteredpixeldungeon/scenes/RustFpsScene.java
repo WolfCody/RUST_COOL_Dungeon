@@ -497,8 +497,53 @@ public final class RustFpsScene extends PixelScene {
             bridge.step(Game.elapsed, forward, right,
                     lookDeltaX, lookDeltaY, sprint, fire, reload, flashlightToggle);
             float[] state = bridge.state();
+
+            if (activeLevelSnapshot != null && Dungeon.level != null && Dungeon.hero != null) {
+                // Mirror Rust-owned combat results into the original actor objects
+                // before invoking a legacy cell callback. This allows traps/plants
+                // to see the current HP and position of nearby campaign mobs.
+                boolean campaignContentChanged = syncRustActorsToCampaign(state);
+                float endX = state[RustFpsBridge.PLAYER_X];
+                float endY = state[RustFpsBridge.PLAYER_Y];
+
+                if (campaignPositionInitialized && Dungeon.hero.isAlive()) {
+                    boolean enteredCell = processCampaignCellEntries(
+                            lastCampaignWorldX, lastCampaignWorldY, endX, endY);
+                    if (enteredCell) {
+                        float syncX = endX;
+                        float syncY = endY;
+                        if (campaignCellTeleported && Dungeon.hero.pos >= 0
+                                && Dungeon.hero.pos < activeLevelSnapshot.width
+                                * activeLevelSnapshot.height) {
+                            syncX = Dungeon.hero.pos % activeLevelSnapshot.width + 0.5f;
+                            syncY = Dungeon.hero.pos / activeLevelSnapshot.width + 0.5f;
+                        }
+                        syncCampaignChangesToRust(syncX, syncY);
+                        state = bridge.state();
+                        endX = state[RustFpsBridge.PLAYER_X];
+                        endY = state[RustFpsBridge.PLAYER_Y];
+                        campaignContentChanged = false;
+                    }
+                }
+
+                // A Rust kill invokes the original Mob.die hook above. Refresh
+                // Rust's heap/enemy snapshot even when the player did not enter
+                // another cell during this frame.
+                if (campaignContentChanged) {
+                    syncCampaignChangesToRust(endX, endY);
+                    state = bridge.state();
+                    endX = state[RustFpsBridge.PLAYER_X];
+                    endY = state[RustFpsBridge.PLAYER_Y];
+                }
+
+                lastCampaignWorldX = endX;
+                lastCampaignWorldY = endY;
+                campaignPositionInitialized = true;
+            }
+
             int eventFlags = (int)state[RustFpsBridge.EVENT_FLAGS];
             if (activeLevelSnapshot != null
+                    && Dungeon.hero != null && Dungeon.hero.isAlive()
                     && (eventFlags & RustFpsBridge.EVENT_EXIT_REACHED) != 0) {
                 transitionThroughDungeonExit();
                 return;
