@@ -527,3 +527,13 @@ The issue explicitly limits this change to the first-person weapon and hands. It
 
 - Source implementation and documentation are committed; Android compilation and physical-device visual verification are still required.
 - Do not call the AK fixed until the next APK passes the above pitch/yaw/position checks on device.
+
+
+### Final overlay ordering refinement
+
+- Commit `8812ae4` moves the AK/paw pass out of the low-resolution world framebuffer entirely. The sequence is now: 3D world + world-space flashlight → bodycam retro/lens post-process to the native display framebuffer → fixed orthographic AK/paw overlay → native-resolution Noosa crosshair/HUD/buttons.
+- The viewmodel orthographic camera and scale now use the actual display width/height, rather than the 480-pixel world render target. Thus the 0.13 × screen-height model scale targets a real 40–50% of display height and is independent of low-resolution framebuffer scaling.
+- The weapon and muzzle flash are not affected by world vignette, sensor grain, lens warp, world light, fog or flashlight illumination. The separate world flashlight still follows the authoritative camera direction.
+- Commit `7be6d79` updates the scene-layer comment to reflect the actual ordering: crosshair, touch hints and HUD are drawn after the screen-space overlay.
+- Source-derived projection target for the AK muzzle remains `(53% width, 48% height)`, just right/below the centred crosshair; model local +X points up-left, the stock remains lower-right and wolf forearms extend toward the bottom edge.
+- The new ordering is source-verified but still requires Android build success and physical-device acceptance tests from this section.
