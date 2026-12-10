@@ -1966,6 +1966,7 @@ mod tests {
                     trigger_held: true,
                 },
                 false,
+                false,
             )
             .unwrap();
 
@@ -1987,7 +1988,47 @@ mod tests {
         assert_eq!(BOLT_CYCLE_INDEX, 449);
         assert_eq!(MUZZLE_FLASH_INDEX, 450);
         assert_eq!(WORLD_MESH_REVISION_INDEX, 451);
-        assert_eq!(OUTPUT_FLOATS, 452);
+        assert_eq!(FLASHLIGHT_ENABLED_INDEX, 452);
+        assert_eq!(BACKPACK_CAPACITY_INDEX, 453);
+        assert_eq!(BACKPACK_ITEM_COUNT_INDEX, 454);
+        assert_eq!(BACKPACK_ITEMS_START, 455);
+        assert_eq!(BACKPACK_ITEM_STRIDE, 2);
+        assert_eq!(BACKPACK_MAX_SLOTS, 20);
+        assert_eq!(OUTPUT_FLOATS, 495);
+    }
+
+    #[test]
+    fn flashlight_toggle_and_field_pack_are_owned_by_the_rust_frame_snapshot() {
+        let mut session = test_session();
+        let before = session.state_snapshot();
+
+        assert_eq!(before[FLASHLIGHT_ENABLED_INDEX], 0.0);
+        assert_eq!(before[BACKPACK_CAPACITY_INDEX], 20.0);
+        assert_eq!(before[BACKPACK_ITEM_COUNT_INDEX], 4.0);
+        assert_eq!(before[BACKPACK_ITEMS_START], ITEM_TYPE_AK102 as f32);
+        assert_eq!(before[BACKPACK_ITEMS_START + BACKPACK_ITEM_STRIDE], 1.0);
+        assert_eq!(
+            before[BACKPACK_ITEMS_START + BACKPACK_ITEM_STRIDE * 3],
+            ITEM_TYPE_FLASHLIGHT_CELL as f32
+        );
+
+        session
+            .step(
+                1.0 / SIMULATION_HZ as f64,
+                FrameControls {
+                    move_forward: 0.0,
+                    move_right: 0.0,
+                    look_x: 0.0,
+                    look_y: 0.0,
+                    sprint: false,
+                    trigger_held: false,
+                },
+                false,
+                true,
+            )
+            .unwrap();
+
+        assert_eq!(session.state_snapshot()[FLASHLIGHT_ENABLED_INDEX], 1.0);
     }
 
     #[test]
