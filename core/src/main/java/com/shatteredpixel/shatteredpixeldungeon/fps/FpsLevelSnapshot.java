@@ -27,6 +27,8 @@ public final class FpsLevelSnapshot {
     public static final int BACKPACK_STRIDE = 8;
     public static final int MAX_BACKPACK_ITEMS = 32;
 
+    /** Exact generated Level instance whose campaign snapshot this FPS session owns. */
+    private final Level sourceLevel;
     public final int width;
     public final int height;
     /** Original campaign identity; the Java generator remains authoritative. */
@@ -54,12 +56,14 @@ public final class FpsLevelSnapshot {
     public final int[] backpackData;
     public final String[] backpackNames;
 
-    private FpsLevelSnapshot(int width, int height, long worldSeed, int depth, int branch,
+    private FpsLevelSnapshot(Level sourceLevel, int width, int height,
+                             long worldSeed, int depth, int branch,
                              int entranceCell, int exitCell, int[] tileTypes, String wallTexturePath,
                              float playerX, float playerY, int playerHp, int playerMaxHp,
                              boolean[] solid, int[] enemyData, Mob[] enemyRefs, int totalEnemies,
                              int[] itemData, int totalItemHeaps,
                              int[] backpackData, String[] backpackNames) {
+        this.sourceLevel = sourceLevel;
         this.width = width;
         this.height = height;
         this.worldSeed = worldSeed;
@@ -194,6 +198,7 @@ public final class FpsLevelSnapshot {
         }
 
         return new FpsLevelSnapshot(
+                level,
                 width,
                 height,
                 Dungeon.seed,
@@ -218,11 +223,31 @@ public final class FpsLevelSnapshot {
     }
 
     /**
+     * True only while the exact generated campaign Level and its identity are
+     * still active. Matching dimensions alone are insufficient: adjacent floors
+     * can share dimensions and must never overwrite the previous Rust session.
+     */
+    public boolean isCurrentFloor() {
+        return Dungeon.level == sourceLevel
+                && Dungeon.seed == worldSeed
+                && Dungeon.depth == depth
+                && Dungeon.branch == branch;
+    }
+
+    private Level requireCurrentFloor() {
+        if (!isCurrentFloor()) {
+            throw new IllegalStateException(
+                    "The active campaign floor no longer matches the FPS session identity");
+        }
+        return sourceLevel;
+    }
+
+    /**
      * Re-copy the current legacy terrain after a trap, door, plant or other
      * original campaign cell callback changes the active floor.
      */
     public int[] captureCurrentTileTypes() {
-        Level level = Dungeon.level;
+        Level level = requireCurrentFloor();
         if (level == null || level.width() != width || level.height() != height
                 || level.map == null || level.map.length != width * height) {
             throw new IllegalStateException("The active campaign floor no longer matches the FPS snapshot");
@@ -232,8 +257,8 @@ public final class FpsLevelSnapshot {
 
     /** Re-copy the legacy collision flags after campaign interactions. */
     public boolean[] captureCurrentSolid() {
-        Level level = Dungeon.level;
-        if (level == null || level.width() != width || level.height() != height
+        Level level = requireCurrentFloor();
+        if (level.width() != width || level.height() != height
                 || level.solid == null || level.solid.length != width * height) {
             throw new IllegalStateException("The active campaign collision map is unavailable");
         }
@@ -251,6 +276,7 @@ public final class FpsLevelSnapshot {
      * records so campaign death hooks cannot resurrect a Rust-killed actor.
      */
     public int[] captureCurrentEnemyData() {
+        requireCurrentFloor();
         int[] result = new int[enemyRefs.length * ENEMY_STRIDE];
         for (int index = 0; index < enemyRefs.length; index++) {
             int offset = index * ENEMY_STRIDE;
@@ -270,9 +296,9 @@ public final class FpsLevelSnapshot {
 
     /** Refresh world item piles after original traps, deaths or loot callbacks. */
     public int[] captureCurrentItemData() {
-        Level level = Dungeon.level;
+        Level level = requireCurrentFloor();
         Hero hero = Dungeon.hero;
-        if (level == null || hero == null || level.width() != width || level.height() != height) {
+        if (hero == null || level.width() != width || level.height() != height) {
             throw new IllegalStateException("The active campaign floor is unavailable for item refresh");
         }
         ArrayList<Heap> candidates = new ArrayList<>();
