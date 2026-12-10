@@ -2565,4 +2565,88 @@ mod tests {
             Err("FPS demo arena exceeds the supported map size")
         );
     }
+
+    #[test]
+    fn shot_events_keep_weapon_identity_and_schedule_separate_casing_drops() {
+        for (use_saiga, shot_flag, casing_flag) in [
+            (false, EVENT_SHOT, EVENT_RIFLE_CASING),
+            (true, EVENT_SAIGA_SHOT, EVENT_SHOTGUN_HULL),
+        ] {
+            let mut session = test_session();
+            if use_saiga {
+                session.switch_weapon();
+            }
+            let controls = FrameControls {
+                move_forward: 0.0,
+                move_right: 0.0,
+                look_x: 0.0,
+                look_y: 0.0,
+                sprint: false,
+                trigger_held: true,
+            };
+            session
+                .step(1.0 / SIMULATION_HZ as f64, controls, false, false)
+                .unwrap();
+            assert_ne!(session.frame_event_flags & shot_flag, 0);
+            assert_eq!(session.frame_event_flags & casing_flag, 0);
+            assert_eq!(session.casing_events.len(), 1);
+
+            let neutral = FrameControls { trigger_held: false, ..controls };
+            let mut casing_seen = false;
+            for _ in 0..(SIMULATION_HZ / 2) {
+                session
+                    .step(1.0 / SIMULATION_HZ as f64, neutral, false, false)
+                    .unwrap();
+                casing_seen |= session.frame_event_flags & casing_flag != 0;
+                if casing_seen {
+                    break;
+                }
+            }
+            assert!(casing_seen, "the matching casing event must follow its shot");
+            assert!(session.casing_events.is_empty());
+        }
+    }
+
+    #[test]
+    fn footsteps_follow_actual_velocity_and_manual_lean_returns_to_center() {
+        let mut session = test_session();
+        let moving = FrameControls {
+            move_forward: 1.0,
+            move_right: 0.0,
+            look_x: 0.0,
+            look_y: 0.0,
+            sprint: false,
+            trigger_held: false,
+        };
+        let mut footstep_seen = false;
+        for _ in 0..(SIMULATION_HZ / 2) {
+            session
+                .step(1.0 / SIMULATION_HZ as f64, moving, false, false)
+                .unwrap();
+            footstep_seen |= session.frame_event_flags & EVENT_FOOTSTEP != 0;
+            if footstep_seen { break; }
+        }
+        assert!(footstep_seen, "walking should emit a cadence-based footstep");
+
+        let neutral = FrameControls { move_forward: 0.0, ..moving };
+        let centered_roll = session.state_snapshot()[20];
+        session.manual_lean_target = 1.0;
+        for _ in 0..(SIMULATION_HZ / 3) {
+            session
+                .step(1.0 / SIMULATION_HZ as f64, neutral, false, false)
+                .unwrap();
+        }
+        let leaned_roll = session.state_snapshot()[20];
+        assert!(leaned_roll > centered_roll + 0.02);
+        assert!(session.state_snapshot()[21] > 0.0);
+
+        session.manual_lean_target = 0.0;
+        for _ in 0..SIMULATION_HZ {
+            session
+                .step(1.0 / SIMULATION_HZ as f64, neutral, false, false)
+                .unwrap();
+        }
+        assert!(session.state_snapshot()[20].abs() < leaned_roll.abs());
+    }
+
 }
