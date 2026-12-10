@@ -967,6 +967,8 @@ public final class RustFpsScene extends PixelScene {
             if (wolfHealthIcon != null) {
                 batch.draw(wolfHealthIcon, 14.0f, height - 72.0f, 56.0f, 56.0f);
             }
+            font.setColor(new Color(0.78f, 0.80f, 0.69f, 0.96f));
+            font.draw(batch, "WOLF OPERATIVE", barX, height - 12.0f);
             font.setColor(new Color(0.90f, 0.89f, 0.84f, 1.0f));
             font.draw(batch, "HP  " + hp + " / " + maxHp, barX, height - 27.0f);
             font.setColor(new Color(0.83f, 0.82f, 0.76f, 1.0f));
