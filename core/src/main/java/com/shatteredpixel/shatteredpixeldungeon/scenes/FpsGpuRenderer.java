@@ -732,10 +732,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
         int offset = 0;
         final float sliceLength = 0.96f;
         for (int slice = 0; slice < BEAM_SLICES; slice++) {
-            // Build a continuous tapered shell between adjacent cross-sections.
-            // The old implementation emitted isolated annular discs at each
-            // distance, which stacked into a large glowing oval in front of
-            // the camera instead of reading as a flashlight beam.
+            // Connect neighbouring cross-sections into continuous conical
+            // surfaces. Independent discs at each distance stacked into a
+            // large glowing oval instead of reading as a forward beam.
             float distanceA = 0.65f + slice * sliceLength;
             float distanceB = distanceA + sliceLength;
             float fadeA = smoothStep(0.20f, 1.35f, distanceA)
@@ -744,8 +743,6 @@ public final class FpsGpuRenderer implements AutoCloseable {
                     * (1.0f - smoothStep(6.7f, 8.35f, distanceB));
             float radiusA = distanceA * 0.13f;
             float radiusB = distanceB * 0.13f;
-            float alphaBaseA = 0.012f * fadeA * intensity;
-            float alphaBaseB = 0.012f * fadeB * intensity;
             float centreAX = origin.x + direction.x * distanceA;
             float centreAY = origin.y + direction.y * distanceA;
             float centreAZ = origin.z + direction.z * distanceA;
@@ -754,14 +751,12 @@ public final class FpsGpuRenderer implements AutoCloseable {
             float centreBZ = origin.z + direction.z * distanceB;
 
             for (int band = 0; band < BEAM_RADIAL_BANDS; band++) {
-                float innerRadiusA = radiusA * BEAM_RADII[band];
-                float outerRadiusA = radiusA * BEAM_RADII[band + 1];
-                float innerRadiusB = radiusB * BEAM_RADII[band];
-                float outerRadiusB = radiusB * BEAM_RADII[band + 1];
-                float innerAlphaA = alphaBaseA * BEAM_ALPHA[band];
-                float outerAlphaA = alphaBaseA * BEAM_ALPHA[band + 1];
-                float innerAlphaB = alphaBaseB * BEAM_ALPHA[band];
-                float outerAlphaB = alphaBaseB * BEAM_ALPHA[band + 1];
+                // Nested cone shells provide a soft centre and feathered edge.
+                float ringScale = BEAM_RADII[band + 1];
+                float ringRadiusA = radiusA * ringScale;
+                float ringRadiusB = radiusB * ringScale;
+                float alphaA = 0.014f * fadeA * BEAM_ALPHA[band + 1] * intensity;
+                float alphaB = 0.014f * fadeB * BEAM_ALPHA[band + 1] * intensity;
 
                 for (int segment = 0; segment < BEAM_SEGMENTS; segment++) {
                     float angleA = (float)(Math.PI * 2.0 * segment / BEAM_SEGMENTS);
@@ -778,46 +773,33 @@ public final class FpsGpuRenderer implements AutoCloseable {
                     float radialBy = beamRight.y * cosB + beamUp.y * sinB;
                     float radialBz = beamRight.z * cosB + beamUp.z * sinB;
 
-                    float aix = centreAX + radialAx * innerRadiusA;
-                    float aiy = centreAY + radialAy * innerRadiusA;
-                    float aiz = centreAZ + radialAz * innerRadiusA;
-                    float aox = centreAX + radialAx * outerRadiusA;
-                    float aoy = centreAY + radialAy * outerRadiusA;
-                    float aoz = centreAZ + radialAz * outerRadiusA;
-                    float bix = centreBX + radialAx * innerRadiusB;
-                    float biy = centreBY + radialAy * innerRadiusB;
-                    float biz = centreBZ + radialAz * innerRadiusB;
-                    float box = centreBX + radialAx * outerRadiusB;
-                    float boy = centreBY + radialAy * outerRadiusB;
-                    float boz = centreBZ + radialAz * outerRadiusB;
-                    float aixNext = centreAX + radialBx * innerRadiusA;
-                    float aiyNext = centreAY + radialBy * innerRadiusA;
-                    float aizNext = centreAZ + radialBz * innerRadiusA;
-                    float aoxNext = centreAX + radialBx * outerRadiusA;
-                    float aoyNext = centreAY + radialBy * outerRadiusA;
-                    float aozNext = centreAZ + radialBz * outerRadiusA;
-                    float bixNext = centreBX + radialBx * innerRadiusB;
-                    float biyNext = centreBY + radialBy * innerRadiusB;
-                    float bizNext = centreBZ + radialBz * innerRadiusB;
-                    float boxNext = centreBX + radialBx * outerRadiusB;
-                    float boyNext = centreBY + radialBy * outerRadiusB;
-                    float bozNext = centreBZ + radialBz * outerRadiusB;
+                    float ax = centreAX + radialAx * ringRadiusA;
+                    float ay = centreAY + radialAy * ringRadiusA;
+                    float az = centreAZ + radialAz * ringRadiusA;
+                    float aNextX = centreAX + radialBx * ringRadiusA;
+                    float aNextY = centreAY + radialBy * ringRadiusA;
+                    float aNextZ = centreAZ + radialBz * ringRadiusA;
+                    float bNextX = centreBX + radialBx * ringRadiusB;
+                    float bNextY = centreBY + radialBy * ringRadiusB;
+                    float bNextZ = centreBZ + radialBz * ringRadiusB;
+                    float bx = centreBX + radialAx * ringRadiusB;
+                    float by = centreBY + radialAy * ringRadiusB;
+                    float bz = centreBZ + radialAz * ringRadiusB;
 
-                    // Connect both radial bands and both angular edges across
-                    // the full slice. Every triangle lies on the cone wall;
-                    // no cross-section disc is left stacked in front of the camera.
+                    // Two triangles form one frustum patch between adjacent
+                    // longitudinal slices; there are no stacked cross-section discs.
                     offset = putBeamVertex(flashlightBeamVertices, offset,
-                            aix, aiy, aiz, innerAlphaA);
+                            ax, ay, az, alphaA);
                     offset = putBeamVertex(flashlightBeamVertices, offset,
-                            aox, aoy, aoz, outerAlphaA);
+                            aNextX, aNextY, aNextZ, alphaA);
                     offset = putBeamVertex(flashlightBeamVertices, offset,
-                            boxNext, boyNext, bozNext, outerAlphaB);
+                            bNextX, bNextY, bNextZ, alphaB);
                     offset = putBeamVertex(flashlightBeamVertices, offset,
-                            aix, aiy, aiz, innerAlphaA);
+                            ax, ay, az, alphaA);
                     offset = putBeamVertex(flashlightBeamVertices, offset,
-                            boxNext, boyNext, bozNext, outerAlphaB);
+                            bNextX, bNextY, bNextZ, alphaB);
                     offset = putBeamVertex(flashlightBeamVertices, offset,
-                            bixNext, biyNext, bizNext, innerAlphaB);
+                            bx, by, bz, alphaB);
                 }
             }
         }
