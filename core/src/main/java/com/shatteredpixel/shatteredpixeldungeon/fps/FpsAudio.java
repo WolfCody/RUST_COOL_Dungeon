@@ -22,7 +22,6 @@ public final class FpsAudio implements AutoCloseable {
 
     private final Sound shot;
     private final Sound magazineRelease;
-    private final Sound magazineInsert;
     private final Sound boltRelease;
 
     public FpsAudio() {
@@ -32,7 +31,6 @@ public final class FpsAudio implements AutoCloseable {
         // synthetic click layers. The full 1.57 s take starts with reload animation.
         magazineRelease = loadAssetSound("fps_audio/ak47_reload.ogg",
                 "ak47-mag-release.wav", synthesizeMechanic(0));
-        magazineInsert = null;
         boltRelease = loadSound("ak47-bolt-release.wav", synthesizeMechanic(2));
     }
 
