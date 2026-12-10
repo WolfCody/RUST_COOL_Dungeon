@@ -98,12 +98,15 @@ The snapshot currently transfers:
   chests, tombs, skeleton piles and remains).
 - Campaign seed/depth/branch identity for diagnostics and session ownership.
 
-The 3D renderer uses distinct low-poly silhouettes for common legacy families:
-rats, snakes, gnolls, crabs, bats, bees, brutes/golems, skeletons/wraiths,
-DM machines, slimes, mimics, piranhas, scorpions, floating eyes/wisps and
-thieves/bandits. Rust also maps these families to different movement, radius,
-wind-up, recovery and damage profiles. They are real-time FPS proxies, not
-the original turn-based AI or imported skeletal GLB animations.
+The 3D renderer has 23 low-poly archetype IDs covering common legacy
+families: rats, snakes, gnolls, crabs, bats, bees, brutes/golems,
+skeletons/wraiths, DM machines, slimes, mimics, piranhas, scorpions,
+floating eyes/wisps, thieves/bandits, elementals, necromancers/shamans/warlocks,
+guards/monks/succubi, fungal/rot creatures, crystal guardians/statues, demons,
+named bosses and swarms. Rust maps these families to different movement,
+collision radius, attack wind-up/recovery and damage profiles. They are
+real-time FPS proxies, not the original turn-based AI or imported skeletal GLB
+animations.
 
 When leaving FPS mode, the current player position and health are copied back
 to the original Hero; selected Mob positions/health are copied to their original
@@ -111,7 +114,8 @@ Java actors. Killed original mobs are finalized through Mob.die(hero) so the
 campaign keeps its original loot rolls, XP and death callbacks. The next-floor
 transition sets a one-shot flag consumed by InterlevelScene only after the
 original Java level has finished generating; the newly generated floor is then
-captured and rendered in GLES3 again.
+captured and rendered in GLES3 again, so the FPS mode continues across the
+campaign instead of falling back to the turn-based GameScene after each exit.
 
 ### Campaign bridge boundaries
 
