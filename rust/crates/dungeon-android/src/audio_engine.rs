@@ -16,9 +16,7 @@ use jni::{
     JNIEnv,
 };
 use kira::{
-    effect::reverb::ReverbBuilder,
-    sound::static_sound::StaticSoundData,
-    track::MainTrackBuilder,
+    effect::reverb::ReverbBuilder, sound::static_sound::StaticSoundData, track::MainTrackBuilder,
     AudioManager, AudioManagerSettings, DefaultBackend, Tween,
 };
 
@@ -77,7 +75,9 @@ impl WeaponAudioEngine {
         } else {
             20.0 * f64::from(volume).log10()
         };
-        self.manager.main_track().set_volume(decibels, Tween::default());
+        self.manager
+            .main_track()
+            .set_volume(decibels, Tween::default());
         if volume <= 0.000_001 {
             return;
         }
@@ -123,10 +123,7 @@ fn byte_array(env: &mut JNIEnv<'_>, bytes: &JByteArray<'_>) -> Result<Vec<u8>, S
 }
 
 #[allow(unsafe_code)]
-fn initialize_context(
-    env: &mut JNIEnv<'_>,
-    context: &JObject<'_>,
-) -> Result<(), String> {
+fn initialize_context(env: &mut JNIEnv<'_>, context: &JObject<'_>) -> Result<(), String> {
     let _guard = AUDIO_INIT_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -202,12 +199,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         }
     };
 
-    let engine = match WeaponAudioEngine::new(
-        shot_bytes,
-        reload_bytes,
-        insert_bytes,
-        bolt_bytes,
-    ) {
+    let engine = match WeaponAudioEngine::new(shot_bytes, reload_bytes, insert_bytes, bolt_bytes) {
         Ok(value) => value,
         Err(error) => {
             let _ = env.throw_new("java/lang/IllegalStateException", error);
