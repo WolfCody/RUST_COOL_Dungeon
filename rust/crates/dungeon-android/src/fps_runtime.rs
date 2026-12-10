@@ -817,6 +817,20 @@ mod tests {
             trigger_held: false,
         };
 
+        // The test arena starts with a full magazine; fire once so the
+        // authoritative Rust weapon state allows a reload to begin.
+        session
+            .step(
+                1.0 / SIMULATION_HZ as f64,
+                FrameControls {
+                    trigger_held: true,
+                    ..idle
+                },
+                false,
+            )
+            .unwrap();
+        assert_eq!(session.runtime.weapon().magazine(), 29);
+
         session
             .step(1.0 / SIMULATION_HZ as f64, idle, true)
             .unwrap();
