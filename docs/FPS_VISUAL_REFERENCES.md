@@ -1,0 +1,52 @@
+# FPS camera and Wolf Operator references
+
+This document preserves the user's four supplied images as project **Reference** assets. These are authoritative visual targets for the FPS camera framing and the Wolf Operator character. The images are stored under `docs/references/` so the repository retains the references with the design notes.
+
+## FPS camera references
+
+### Reference 01 — Bodycam first-person weapon framing
+
+![Reference 01 — Bodycam first-person weapon framing](references/fps-bodycam-reference-01.jpg)
+
+Target: natural operator POV, weapon held low-right, visible furry forearm/paw supporting the weapon, clear corridor read, physically plausible muzzle flash and shell casing. Use the image for composition and camera feel only.
+
+### Reference 02 — Fisheye and body-worn camera aiming
+
+![Reference 02 — Fisheye and body-worn camera aiming](references/fps-fisheye-aim-reference-02.jpg)
+
+Target: wide-angle bodycam/FOV impression, peripheral distortion, subtle handheld roll and a strong feeling of depth. Keep camera up direction and horizon mathematically stable; fish-eye distortion must never cause a permanently rotated or inverted world.
+
+### Reference 03 — First-person environment and weapon framing
+
+![Reference 03 — First-person environment and weapon framing](references/fps-pov-framing-reference-03.jpg)
+
+Target: strong sense of room scale, weapon silhouette in lower-right, arms/paws aligned with the view, enough center-screen room to read navigation and enemies. Mobile controls should be ergonomic and visually unobtrusive.
+
+## Wolf Operator
+
+### Reference 04 — User's original character
+
+![Reference 04 — Wolf Operator character reference](references/wolf-operator-character-reference-01.jpg)
+
+Identity markers to preserve:
+- dark charcoal/black anthropomorphic wolf with pointed ears, dark muzzle and shaggy mane;
+- narrowed vivid red eyes;
+- large bushy tail and dark wolf paws;
+- olive camouflage shirt/trousers and dark tactical boots.
+
+## Current implementation and next milestone
+
+The FPS loadout uses the AK-102 with unlimited reserve; the HUD displays `INF`. The FPS viewmodel already has wolf-themed forearms/paws. The 96x96 portrait asset is at `core/src/main/assets/sprites/wolf_operator_portrait.png`.
+
+The full Wolf Operator still needs to be integrated into the **ordinary turn-based mode**. That mode uses 2D pixel-art sprite sheets, not a free-standing 3D scene. The correct implementation is an original animated pixel-art sprite sheet for normal gameplay, plus the portrait in the class-selection/character UI. A future FPS milestone can continue toward a complete low-poly 3D body/rig. Do not describe the portrait or first-person arms as a completed full-body 3D model.
+
+## Signature equipment and abilities
+
+- Ordinary-mode starting weapon: a game-balanced AK-102-themed ranged weapon abstraction. Preserve the project's normal turn-based rules; it is not intended to turn the dungeon mode into a real-time shooter.
+- FPS mode: retain the current AK-102 and infinite reserve.
+- Future weapon progression: AK-12 remains a later signature-weapon milestone, not a silent replacement for the current AK-102.
+- Proposed operator identity abilities: **Combat Focus** (brief accuracy/aim stability bonus after waiting/holding position), **Tactical Sprint** (short burst of movement speed with a hunger/energy trade-off), and **Field Dressing** (limited self-recovery with a cooldown/resource cost). Tune these to existing balance conventions and expose them through the normal ability/talent systems.
+
+## Visual compatibility rules
+
+These references guide the camera framing, control ergonomics and character silhouette. They do not authorize a wholesale visual redesign. Preserve the existing dungeon textures, materials, lighting, shaders, render resolution, grain, colour grading, lens/post-processing values and established HUD styling. Do not copy third-party game content; create original models, spritework, effects and audio.

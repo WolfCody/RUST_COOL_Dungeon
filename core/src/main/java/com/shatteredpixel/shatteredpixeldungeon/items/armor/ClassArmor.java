@@ -103,6 +103,9 @@ abstract public class ClassArmor extends Armor {
 			case WARRIOR:
 				classArmor = new WarriorArmor();
 				break;
+			case WOLF_OPERATOR:
+				classArmor = new WarriorArmor();
+				break;
 			case ROGUE:
 				classArmor = new RogueArmor();
 				break;

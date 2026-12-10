@@ -47,6 +47,10 @@ public final class RustFpsScene extends PixelScene {
     private static final float RELOAD_TOP = 0.46f;
     private static final float RELOAD_WIDTH = 0.18f;
     private static final float RELOAD_HEIGHT = 0.075f;
+    private static final float WEAPON_X = 0.50f;
+    private static final float WEAPON_TOP = 0.46f;
+    private static final float WEAPON_WIDTH = 0.15f;
+    private static final float WEAPON_HEIGHT = 0.075f;
     private static final float FLASHLIGHT_X = 0.82f;
     private static final float FLASHLIGHT_TOP = 0.60f;
     private static final float FLASHLIGHT_WIDTH = 0.12f;
@@ -69,6 +73,7 @@ public final class RustFpsScene extends PixelScene {
     private FpsTouchInput touchInput;
     private BackArea backArea;
     private ReloadArea reloadArea;
+    private WeaponArea weaponArea;
     private FlashlightArea flashlightArea;
     private BackpackArea backpackArea;
 
@@ -78,6 +83,7 @@ public final class RustFpsScene extends PixelScene {
     private float lookDeltaY;
     private boolean triggerHeld;
     private boolean reloadPressed;
+    private boolean weaponSwitchPressed;
     private boolean flashlightTogglePressed;
     private boolean inventoryOpen;
     private RuntimeException runtimeFailure;
@@ -193,12 +199,15 @@ public final class RustFpsScene extends PixelScene {
         // Keep the reload touch box well clear of the fire/aim zone on tall screens.
         reloadArea = new ReloadArea(viewWidth * RELOAD_X, viewHeight * RELOAD_TOP,
                 viewWidth * RELOAD_WIDTH, viewHeight * RELOAD_HEIGHT);
+        weaponArea = new WeaponArea(viewWidth * WEAPON_X, viewHeight * WEAPON_TOP,
+                viewWidth * WEAPON_WIDTH, viewHeight * WEAPON_HEIGHT);
         flashlightArea = new FlashlightArea(viewWidth * FLASHLIGHT_X, viewHeight * FLASHLIGHT_TOP,
                 viewWidth * FLASHLIGHT_WIDTH, viewHeight * FLASHLIGHT_HEIGHT);
         backpackArea = new BackpackArea(viewWidth * BACKPACK_X, viewHeight * BACKPACK_TOP,
                 viewWidth * BACKPACK_WIDTH, viewHeight * BACKPACK_HEIGHT);
         add(backArea);
         add(reloadArea);
+        add(weaponArea);
         add(flashlightArea);
         add(backpackArea);
 
@@ -514,6 +523,8 @@ public final class RustFpsScene extends PixelScene {
                 && (triggerHeld || Gdx.input.isKeyPressed(Input.Keys.SPACE));
         boolean reload = !inventoryOpen
                 && (reloadPressed || Gdx.input.isKeyJustPressed(Input.Keys.R));
+        boolean weaponSwitch = !inventoryOpen
+                && (weaponSwitchPressed || Gdx.input.isKeyJustPressed(Input.Keys.T));
         if (inventoryOpen) {
             forward = 0.0f;
             right = 0.0f;
@@ -523,7 +534,7 @@ public final class RustFpsScene extends PixelScene {
 
         try {
             bridge.step(Game.elapsed, forward, right,
-                    lookDeltaX, lookDeltaY, sprint, fire, reload, flashlightToggle);
+                    lookDeltaX, lookDeltaY, sprint, fire, reload, flashlightToggle, weaponSwitch);
             float[] state = bridge.state();
 
             if (activeLevelSnapshot != null && Dungeon.level != null && Dungeon.hero != null) {
@@ -597,6 +608,7 @@ public final class RustFpsScene extends PixelScene {
         lookDeltaX = 0.0f;
         lookDeltaY = 0.0f;
         reloadPressed = false;
+        weaponSwitchPressed = false;
         flashlightTogglePressed = false;
     }
 
@@ -657,6 +669,17 @@ public final class RustFpsScene extends PixelScene {
         }
     }
 
+    private final class WeaponArea extends PointerArea {
+        WeaponArea(float x, float y, float width, float height) {
+            super(x, y, width, height);
+        }
+
+        @Override
+        protected void onPointerDown(PointerEvent event) {
+            weaponSwitchPressed = true;
+        }
+    }
+
     private final class FlashlightArea extends PointerArea {
         FlashlightArea(float x, float y, float width, float height) {
             super(x, y, width, height);
@@ -700,6 +723,7 @@ public final class RustFpsScene extends PixelScene {
             // Let the Noosa pointer areas handle all fixed action buttons.
             if ((backArea != null && backArea.overlapsScreenPoint(screenX, screenY))
                     || (reloadArea != null && reloadArea.overlapsScreenPoint(screenX, screenY))
+                    || (weaponArea != null && weaponArea.overlapsScreenPoint(screenX, screenY))
                     || (flashlightArea != null && flashlightArea.overlapsScreenPoint(screenX, screenY))
                     || (backpackArea != null && backpackArea.overlapsScreenPoint(screenX, screenY))) {
                 return false;
@@ -937,6 +961,8 @@ public final class RustFpsScene extends PixelScene {
                     BACKPACK_WIDTH, BACKPACK_HEIGHT);
             drawActionButton(width, height, FLASHLIGHT_X, FLASHLIGHT_TOP,
                     FLASHLIGHT_WIDTH, FLASHLIGHT_HEIGHT);
+            drawActionButton(width, height, WEAPON_X, WEAPON_TOP,
+                    WEAPON_WIDTH, WEAPON_HEIGHT);
 
             // Visible reload target; its hitbox is the matching ReloadArea above.
             float buttonX = width * RELOAD_X;
@@ -1020,7 +1046,9 @@ public final class RustFpsScene extends PixelScene {
             font.setColor(new Color(0.83f, 0.82f, 0.76f, 1.0f));
             int reserveAmmo = (int)state[RustFpsBridge.RESERVE_AMMO];
             String reserveLabel = reserveAmmo >= 65_000 ? "INF" : Integer.toString(reserveAmmo);
-            font.draw(batch, "AK-102  " + (int)state[RustFpsBridge.MAGAZINE]
+            boolean saiga12 = state[RustFpsBridge.ACTIVE_WEAPON] > 0.5f;
+            String weaponName = saiga12 ? "SAIGA-12" : "AK-102";
+            font.draw(batch, weaponName + "  " + (int)state[RustFpsBridge.MAGAZINE]
                     + " / " + reserveLabel, barX, height - 76.0f * uiScale);
             font.setColor(new Color(0.76f, 0.73f, 0.64f, 0.92f));
             font.draw(batch, state[RustFpsBridge.FLASHLIGHT_ON] > 0.5f
@@ -1055,6 +1083,10 @@ public final class RustFpsScene extends PixelScene {
             font.draw(batch, state[RustFpsBridge.RELOADING] > 0.5f ? "RELOADING" : "RELOAD",
                     width * (RELOAD_X + 0.015f),
                     height * (1.0f - RELOAD_TOP - RELOAD_HEIGHT * 0.35f));
+            font.setColor(new Color(0.82f, 0.79f, 0.69f, 0.96f));
+            font.draw(batch, "WEAPON",
+                    width * (WEAPON_X + 0.018f),
+                    height * (1.0f - WEAPON_TOP - WEAPON_HEIGHT * 0.35f));
             if (state[RustFpsBridge.RELOADING] > 0.5f) {
                 font.draw(batch, "RELOADING  "
                         + (int)(state[RustFpsBridge.RELOAD_PROGRESS] * 100.0f) + "%",
