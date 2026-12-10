@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Low-poly first-person weapon viewmodel loading and perspective projection.
 //!
-//! The AK mesh and material palette are authored assets under the Android
-//! asset tree and embedded at build time. Rust owns OBJ parsing, material
-//! selection, viewmodel transforms, hard flat-shading and triangle ordering.
+//! The AK glTF asset is embedded at build time. Rust owns glTF parsing,
+//! three-part animation, viewmodel transforms, flat shading and triangle ordering.
 //! The Android adapter only rasterizes the returned screen-space triangles.
 
 use std::sync::OnceLock;
@@ -26,10 +25,15 @@ pub const VIEWMODEL_METADATA_FLOATS: usize = 3;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct ViewmodelPose {
+    /// Weapon kick from 0 (settled) to 1 (maximum shot impulse).
     pub recoil: f32,
+    /// Normalized movement phase in radians.
     pub bob_phase: f32,
+    /// Camera pitch in radians.
     pub camera_pitch: f32,
+    /// Small horizontal look sway in radians.
     pub camera_yaw_sway: f32,
+    /// Normalized reload timeline supplied by the Rust weapon simulation.
     pub reload_progress: f32,
     /// Remaining 50 ms firing bolt cycle, normalized to [0, 1].
     pub bolt_cycle: f32,
@@ -47,13 +51,19 @@ pub struct ScreenVertex {
 pub struct ProjectedTriangle {
     pub vertices: [ScreenVertex; 3],
     pub color: [f32; 3],
+    /// Larger values are farther from the camera and are drawn first.
     pub depth: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ViewmodelError {
-    InvalidViewport, NonFinitePose, InvalidGlb, MissingGlbBlob,
-    InvalidGlbMesh, InvalidMaterial, OutputBufferTooSmall,
+    InvalidViewport,
+    NonFinitePose,
+    InvalidGlb,
+    MissingGlbBlob,
+    InvalidGlbMesh,
+    InvalidMaterial,
+    OutputBufferTooSmall,
 }
 
 impl core::fmt::Display for ViewmodelError {
@@ -69,6 +79,7 @@ impl core::fmt::Display for ViewmodelError {
         }
     }
 }
+
 impl std::error::Error for ViewmodelError {}
 
 #[derive(Debug, Clone, Copy)]
@@ -77,8 +88,11 @@ struct MeshTriangle {
     base_color: [f32; 3],
     part: MeshPart,
 }
+
 #[derive(Debug)]
-struct ViewmodelMesh { triangles: Vec<MeshTriangle> }
+struct ViewmodelMesh {
+    triangles: Vec<MeshTriangle>,
+}
 
 static AK47_MESH: OnceLock<Result<ViewmodelMesh, ViewmodelError>> = OnceLock::new();
 
@@ -106,7 +120,9 @@ fn parse_glb(bytes: &[u8]) -> Result<ViewmodelMesh, ViewmodelError> {
     let mut seen_parts = [false; 3];
 
     for node in gltf.document.nodes() {
-        let Some(part) = node.name().and_then(node_part) else { continue };
+        let Some(part) = node.name().and_then(node_part) else {
+            continue;
+        };
         let part_index = match part {
             MeshPart::Receiver => 0,
             MeshPart::Bolt => 1,
@@ -120,24 +136,40 @@ fn parse_glb(bytes: &[u8]) -> Result<ViewmodelMesh, ViewmodelError> {
             if primitive.mode() != gltf::mesh::Mode::Triangles {
                 return Err(ViewmodelError::InvalidGlbMesh);
             }
+
             let reader = primitive.reader(|buffer| {
-                if buffer.index() == 0 { Some(blob) } else { None }
+                if buffer.index() == 0 {
+                    Some(blob)
+                } else {
+                    None
+                }
             });
-            let positions = reader.read_positions()
-                .ok_or(ViewmodelError::InvalidGlbMesh)?.collect::<Vec<_>>();
-            if positions.is_empty() { return Err(ViewmodelError::InvalidGlbMesh); }
+            let positions = reader
+                .read_positions()
+                .ok_or(ViewmodelError::InvalidGlbMesh)?
+                .collect::<Vec<_>>();
+            if positions.is_empty() {
+                return Err(ViewmodelError::InvalidGlbMesh);
+            }
+
             let colors = reader.read_colors(0).map(|values| {
-                values.into_rgba_f32()
-                    .map(|v| [v[0], v[1], v[2]])
+                values
+                    .into_rgba_f32()
+                    .map(|color| [color[0], color[1], color[2]])
                     .collect::<Vec<_>>()
             });
-            let indices = reader.read_indices()
+            let indices = reader
+                .read_indices()
                 .map(|values| values.into_u32().collect::<Vec<_>>())
                 .unwrap_or_else(|| (0..positions.len() as u32).collect());
 
             if indices.len() % 3 != 0
-                || colors.as_ref().is_some_and(|v| v.len() != positions.len())
-                || indices.iter().any(|i| *i as usize >= positions.len())
+                || colors
+                    .as_ref()
+                    .is_some_and(|values| values.len() != positions.len())
+                || indices
+                    .iter()
+                    .any(|index| *index as usize >= positions.len())
             {
                 return Err(ViewmodelError::InvalidGlbMesh);
             }
@@ -145,30 +177,55 @@ fn parse_glb(bytes: &[u8]) -> Result<ViewmodelMesh, ViewmodelError> {
             for face in indices.chunks_exact(3) {
                 let mut points = [[0.0; 3]; 3];
                 let mut face_colors = [[0.78; 3]; 3];
+
                 for (corner, index) in face.iter().enumerate() {
-                    let p = positions[*index as usize];
+                    let point = positions[*index as usize];
                     points[corner] = [
-                        matrix[0][0]*p[0] + matrix[1][0]*p[1] + matrix[2][0]*p[2] + matrix[3][0],
-                        matrix[0][1]*p[0] + matrix[1][1]*p[1] + matrix[2][1]*p[2] + matrix[3][1],
-                        matrix[0][2]*p[0] + matrix[1][2]*p[1] + matrix[2][2]*p[2] + matrix[3][2],
+                        matrix[0][0] * point[0]
+                            + matrix[1][0] * point[1]
+                            + matrix[2][0] * point[2]
+                            + matrix[3][0],
+                        matrix[0][1] * point[0]
+                            + matrix[1][1] * point[1]
+                            + matrix[2][1] * point[2]
+                            + matrix[3][1],
+                        matrix[0][2] * point[0]
+                            + matrix[1][2] * point[1]
+                            + matrix[2][2] * point[2]
+                            + matrix[3][2],
                     ];
-                    if let Some(values) = &colors { face_colors[corner] = values[*index as usize]; }
+                    if let Some(values) = &colors {
+                        face_colors[corner] = values[*index as usize];
+                    }
                 }
-                if face_colors.iter().flatten().any(|v| !v.is_finite() || !(0.0..=1.0).contains(v)) {
+
+                if face_colors
+                    .iter()
+                    .flatten()
+                    .any(|value| !value.is_finite() || !(0.0..=1.0).contains(value))
+                {
                     return Err(ViewmodelError::InvalidMaterial);
                 }
-                if points.iter().flatten().any(|v| !v.is_finite()) {
+                if points.iter().flatten().any(|value| !value.is_finite()) {
                     return Err(ViewmodelError::InvalidGlbMesh);
                 }
+
+                // The source mesh is deliberately faceted. Averaging per-face
+                // vertex colors keeps its authored industrial palette intact.
                 let base_color = [
-                    (face_colors[0][0]+face_colors[1][0]+face_colors[2][0])/3.0,
-                    (face_colors[0][1]+face_colors[1][1]+face_colors[2][1])/3.0,
-                    (face_colors[0][2]+face_colors[1][2]+face_colors[2][2])/3.0,
+                    (face_colors[0][0] + face_colors[1][0] + face_colors[2][0]) / 3.0,
+                    (face_colors[0][1] + face_colors[1][1] + face_colors[2][1]) / 3.0,
+                    (face_colors[0][2] + face_colors[1][2] + face_colors[2][2]) / 3.0,
                 ];
-                triangles.push(MeshTriangle { points, base_color, part });
+                triangles.push(MeshTriangle {
+                    points,
+                    base_color,
+                    part,
+                });
             }
         }
     }
+
     if triangles.is_empty() || seen_parts.iter().any(|seen| !seen) {
         return Err(ViewmodelError::InvalidGlbMesh);
     }
@@ -325,16 +382,15 @@ fn transform_vertex(
     )
 }
 
-/// Number of triangles in the embedded AK-47 mesh after OBJ polygon triangulation.
+/// Number of triangles in the embedded three-node glTF AK-47 mesh.
 pub fn ak47_viewmodel_triangle_count() -> Result<usize, ViewmodelError> {
     Ok(ak47_mesh()?.triangles.len())
 }
 
 /// Project the low-poly AK mesh into screen-space triangle data.
 ///
-/// Each output record consists of nine floats:
-/// `x1, y1, x2, y2, x3, y3, red, green, blue`.
-/// Triangles are ordered far-to-near for a no-depth-buffer Android overlay.
+/// Each triangle occupies nine floats: three 2D vertices and RGB color.
+/// The final three floats contain the projected muzzle socket and flash strength.
 pub fn render_ak47_viewmodel(
     width: f32,
     height: f32,
