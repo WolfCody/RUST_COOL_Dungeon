@@ -125,6 +125,7 @@ pub fn build_grid_mesh(
             }
 
             append_floor(&mut vertices, x, y, floor, surface_tint)?;
+            append_floor_detail(&mut vertices, x, y, floor, tile)?;
             append_ceiling(&mut vertices, x, y, ceiling, ceiling_tint)?;
 
             // Legacy Level.solid includes furniture and obstacles. Render
@@ -244,7 +245,9 @@ fn is_full_height_wall(tile: i32) -> bool {
 
 fn prop_height(tile: i32) -> f32 {
     match tile {
+        11 => 0.52,                // pedestal
         13 => 0.88,                // barricade
+        24 => 0.62,                // well
         27 => 1.82,                // bookshelf
         23 | 39 => 0.95,           // custom solid decoration
         25 | 26 | 33 | 34 => 1.35, // statues and region decorations
@@ -253,6 +256,54 @@ fn prop_height(tile: i32) -> f32 {
         36 => 0.78,                // mine boulder
         _ => 0.72,
     }
+}
+
+/// Add small, static terrain details without changing the source tile grid.
+/// These are deliberately low-poly overlays: the original tile ID remains the
+/// authoritative source for collision, traps and gameplay interactions.
+fn append_floor_detail(
+    vertices: &mut Vec<f32>,
+    x: usize,
+    y: usize,
+    floor: f32,
+    tile: i32,
+) -> Result<(), WorldMeshError> {
+    let x0 = x as f32;
+    let y0 = y as f32;
+    let center_x = x0 + 0.5;
+    let center_y = y0 + 0.5;
+    let decal_z = floor + 0.012;
+    let color = match tile {
+        2 | 15 | 30 => [0.12, 0.20, 0.095, 1.0], // grass / tall / furrowed grass
+        9 => [0.34, 0.12, 0.035, 1.0],           // embers
+        17 | 18 => [0.30, 0.075, 0.045, 1.0],    // hidden / active trap
+        19 => [0.16, 0.12, 0.085, 1.0],          // inactive trap
+        29 => [0.055, 0.15, 0.19, 1.0],          // water
+        7 | 37 => [0.20, 0.25, 0.17, 1.0],       // entrance
+        8 | 22 => [0.24, 0.20, 0.12, 1.0],       // exit
+        11 => [0.23, 0.20, 0.15, 1.0],           // pedestal
+        24 => [0.025, 0.035, 0.04, 1.0],         // well opening
+        _ => return Ok(()),
+    };
+
+    let half = match tile {
+        9 | 17 | 18 | 19 => 0.22,
+        29 | 24 => 0.38,
+        7 | 8 | 11 | 22 | 37 => 0.30,
+        _ => 0.42,
+    };
+    append_quad(
+        vertices,
+        [
+            [center_x - half, center_y - half, decal_z],
+            [center_x + half, center_y - half, decal_z],
+            [center_x + half, center_y + half, decal_z],
+            [center_x - half, center_y + half, decal_z],
+        ],
+        [0.0, 0.0, 1.0],
+        color,
+        [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+    )
 }
 
 fn append_floor(
@@ -615,10 +666,13 @@ fn wall_color(tile: i32) -> [f32; 4] {
 }
 
 fn floor_color(tile: i32) -> [f32; 4] {
-    if matches!(tile, 5 | 6 | 10 | 21 | 22 | 31 | 38) {
-        [0.13, 0.105, 0.085, 1.0]
-    } else {
-        FLOOR_STONE
+    match tile {
+        5 | 6 | 10 | 21 | 22 | 31 | 38 => [0.13, 0.105, 0.085, 1.0],
+        2 | 15 | 30 => [0.085, 0.105, 0.072, 1.0],
+        29 => [0.075, 0.105, 0.12, 1.0],
+        9 => [0.15, 0.095, 0.065, 1.0],
+        17 | 18 | 19 => [0.12, 0.095, 0.075, 1.0],
+        _ => FLOOR_STONE,
     }
 }
 
