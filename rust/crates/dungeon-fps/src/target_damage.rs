@@ -232,6 +232,7 @@ mod tests {
             source_id: 42,
             target_id: 8,
             damage: 12,
+            kind: FpsDamageKind::EnemyMelee,
         };
 
         assert_eq!(
