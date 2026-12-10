@@ -13,8 +13,8 @@ use dungeon_fps::{
 };
 use dungeon_render::camera::CameraEffects;
 use dungeon_render::raycast::{GridRaycaster, RaySide};
-use jni::objects::{JClass, JFloatArray};
-use jni::sys::{jboolean, jfloat, jlong};
+use jni::objects::{JBooleanArray, JClass, JFloatArray, JIntArray};
+use jni::sys::{jboolean, jfloat, jint, jlong};
 use jni::JNIEnv;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -124,9 +124,9 @@ impl AndroidFpsSession {
         let player_health = FpsTargetState::new(1, CharacterVitals::new(player_hp, player_hp));
         let weapon =
             WeaponState::new(AK47_GAMEPLAY_PROFILE, 30, 90).map_err(|error| error.to_string())?;
-        if enemy_spawns.is_empty() || enemy_spawns.len() > MAX_RENDERED_ENEMIES {
+        if enemy_spawns.len() > MAX_RENDERED_ENEMIES {
             return Err(format!(
-                "FPS arena must contain between 1 and {MAX_RENDERED_ENEMIES} enemies"
+                "FPS arena supports at most {MAX_RENDERED_ENEMIES} enemies"
             ));
         }
         let mut enemies = Vec::with_capacity(enemy_spawns.len());
@@ -563,6 +563,146 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             ),
         ],
         player_hp: 100,
+    }) {
+        Ok(session) => session,
+        Err(error) => {
+            throw_argument(&mut env, error);
+            return 0;
+        }
+    };
+
+    let handle = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+    if handle <= 0 {
+        throw_state(&mut env, "FPS session handle space is exhausted");
+        return 0;
+    }
+    sessions().insert(handle, session);
+    handle
+}
+
+/// Convert a legacy campaign level's passability and selected living mobs into a
+/// Rust-owned real-time FPS session. The Java caller supplies data snapshots only.
+#[allow(unsafe_code, clippy::too_many_arguments)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeCreateFromLevel(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    width: jint,
+    height: jint,
+    player_x: jfloat,
+    player_y: jfloat,
+    player_yaw: jfloat,
+    player_hp: jint,
+    solid: JBooleanArray<'_>,
+    enemy_data: JIntArray<'_>,
+) -> jlong {
+    if width <= 0 || height <= 0 {
+        throw_argument(&mut env, "FPS level dimensions must be positive");
+        return 0;
+    }
+    let width = width as usize;
+    let height = height as usize;
+    let area = match checked_map_area(width, height) {
+        Ok(area) => area,
+        Err(error) => {
+            throw_argument(&mut env, error);
+            return 0;
+        }
+    };
+
+    if !player_x.is_finite() || !player_y.is_finite() || !player_yaw.is_finite() || player_hp <= 0 {
+        throw_argument(&mut env, "FPS level player snapshot is invalid");
+        return 0;
+    }
+
+    let solid_len = match env.get_array_length(&solid) {
+        Ok(length) => length,
+        Err(_) => return 0,
+    };
+    let enemy_len = match env.get_array_length(&enemy_data) {
+        Ok(length) => length,
+        Err(_) => return 0,
+    };
+    if solid_len != area as jint
+        || enemy_len < 0
+        || enemy_len as usize > MAX_RENDERED_ENEMIES * 4
+        || enemy_len % 4 != 0
+    {
+        throw_argument(&mut env, "FPS level map or enemy snapshot has an invalid length");
+        return 0;
+    }
+
+    let mut raw_solid = vec![0_u8; area];
+    if env
+        .get_boolean_array_region(&solid, 0, &mut raw_solid)
+        .is_err()
+    {
+        return 0;
+    }
+    let solid = raw_solid
+        .into_iter()
+        .map(|value| value != 0)
+        .collect::<Vec<_>>();
+
+    let mut raw_enemies = vec![0_i32; enemy_len as usize];
+    if env
+        .get_int_array_region(&enemy_data, 0, &mut raw_enemies)
+        .is_err()
+    {
+        return 0;
+    }
+
+    let mut enemy_spawns = Vec::with_capacity(raw_enemies.len() / 4);
+    for (index, values) in raw_enemies.chunks_exact(4).enumerate() {
+        let enemy_x = values[0];
+        let enemy_y = values[1];
+        let enemy_hp = values[2];
+        let profile = values[3];
+        if enemy_x < 0
+            || enemy_y < 0
+            || enemy_x as usize >= width
+            || enemy_y as usize >= height
+            || enemy_hp <= 0
+        {
+            throw_argument(&mut env, "FPS level contains an invalid enemy spawn");
+            return 0;
+        }
+
+        let position = Vec2::new(enemy_x as f32 + 0.5, enemy_y as f32 + 0.5);
+        let config = match profile {
+            1 => EnemyConfig {
+                move_speed: 2.8,
+                acceleration: 24.0,
+                attack_windup_seconds: 0.18,
+                attack_recovery_seconds: 0.36,
+                attack_damage: 8,
+                ..EnemyConfig::default()
+            },
+            2 => EnemyConfig {
+                sight_range: 9.0,
+                attack_range: 1.2,
+                move_speed: 1.45,
+                acceleration: 14.0,
+                collision_radius: 0.25,
+                attack_windup_seconds: 0.42,
+                attack_recovery_seconds: 0.82,
+                memory_seconds: 2.2,
+                attack_damage: 17,
+                ..EnemyConfig::default()
+            },
+            _ => EnemyConfig::default(),
+        };
+        enemy_spawns.push((7 + index as u64, position, enemy_hp, config));
+    }
+
+    let session = match AndroidFpsSession::new(FpsSessionConfig {
+        width,
+        height,
+        solid,
+        player_position: Vec2::new(player_x, player_y),
+        player_yaw,
+        enemy_spawns,
+        player_hp,
     }) {
         Ok(session) => session,
         Err(error) => {
