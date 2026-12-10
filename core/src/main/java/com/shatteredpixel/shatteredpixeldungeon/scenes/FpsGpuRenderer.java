@@ -420,6 +420,22 @@ public final class FpsGpuRenderer implements AutoCloseable {
         float bobY = (float)Math.cos(state[RustFpsBridge.BOB_PHASE]) * 0.020f;
         float sway = state[RustFpsBridge.CAMERA_YAW_SWAY];
 
+        float modelScale = 0.42f;
+
+        // Bodycam hold: the rifle sits close enough to read, with the stock and
+        // right paw on screen-right while the muzzle points across the frame
+        // toward the reticle. The paws remain inside the lower landscape frustum.
+        weaponPosition.set(weaponCamera.position)
+                .mulAdd(weaponCamera.direction, 2.0f)
+                .mulAdd(right, 0.43f + bobX + sway * 0.10f)
+                .mulAdd(up, -0.025f + bobY - recoil * 0.08f);
+
+        // Local +X is stock-to-muzzle. Rotate it forward and screen-left;
+        // +Y follows camera-up and +Z exposes the side of the rifle/paws.
+        axisX.set(weaponCamera.direction).mulAdd(right, -0.50f).nor().scl(modelScale);
+        axisY.set(up).scl(modelScale);
+        axisZ.set(axisX).crs(axisY).nor().scl(modelScale);
+
         // The glTF's local +X axis is the barrel/muzzle. Aim it forward and
         // slightly across the view so the muzzle sits near the reticle while
         // the stock and rear paw remain in the lower-right Bodycam frame.
