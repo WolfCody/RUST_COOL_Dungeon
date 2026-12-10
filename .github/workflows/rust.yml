@@ -36,20 +36,11 @@ jobs:
         run: cargo fmt --manifest-path rust/Cargo.toml --all -- --check
 
       - name: Run Rust tests
-        run: cargo test --manifest-path rust/Cargo.toml --workspace --all-targets
+        run: cargo test --locked --manifest-path rust/Cargo.toml --workspace --all-targets
 
       - name: Run Clippy
-        run: cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
+        run: cargo clippy --locked --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
 
       - name: Report Rust migration progress
         run: python3 tools/rust_migration_metrics.py
 
-      # Temporary deterministic lockfile capture: Cargo resolves the full
-      # Android-only Kira/CPAL graph even when running on the Linux host.
-      - name: Resolve and print complete Rust workspace lockfile
-        shell: bash
-        run: |
-          cargo generate-lockfile --manifest-path rust/Cargo.toml
-          echo "BEGIN_RESOLVED_CARGO_LOCK"
-          cat rust/Cargo.lock
-          echo "END_RESOLVED_CARGO_LOCK"
