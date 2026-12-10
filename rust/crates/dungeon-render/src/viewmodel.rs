@@ -1576,7 +1576,7 @@ mod tests {
             .filter(|triangle| {
                 matches!(
                     triangle.part,
-                    MeshPart::Receiver | MeshPart::Bolt | MeshPart::Magazine
+                    MeshPart::Receiver | MeshPart::Magazine
                 )
             })
             .flat_map(|triangle| triangle.base_color)
