@@ -162,6 +162,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private final Vector3 up = new Vector3();
     private final Vector3 weaponPosition = new Vector3();
     private final Vector3 flashlightPosition = new Vector3();
+    private final Vector3 flashlightDirection = new Vector3();
     private final Vector3 axisX = new Vector3();
     private final Vector3 axisY = new Vector3();
     private final Vector3 axisZ = new Vector3();
@@ -227,11 +228,16 @@ public final class FpsGpuRenderer implements AutoCloseable {
         ensureSceneBuffer(targetSize[0], targetSize[1]);
 
         updateCamera(state, targetSize[0], targetSize[1]);
+        configureWeaponCamera(targetSize[0], targetSize[1], state);
+        buildWeaponModelMatrix(state);
         flashlightEnabled = clamp(state[RustFpsBridge.FLASHLIGHT_ENABLED], 0.0f, 1.0f);
-        flashlightPosition.set(worldCamera.position)
-                .mulAdd(worldCamera.direction, 0.72f)
-                .mulAdd(right, 0.12f)
-                .mulAdd(up, -0.10f);
+        // The beam starts at the actual lamp lens on the Rust-authored AK-102
+        // attachment and follows that attachment's barrel axis.
+        flashlightPosition.set(weaponPosition)
+                .mulAdd(axisX, 0.995f)
+                .mulAdd(axisY, 0.105f)
+                .mulAdd(axisZ, 0.19f);
+        flashlightDirection.set(axisX).nor();
         sceneBuffer.begin();
         try {
             GL30 gl = Gdx.gl30;
@@ -261,8 +267,6 @@ public final class FpsGpuRenderer implements AutoCloseable {
             // A separate foreground depth pass: retain world colour, clear only
             // depth, then depth-test the rifle and attached wolf paws together.
             gl.glClear(GL30.GL_DEPTH_BUFFER_BIT);
-            configureWeaponCamera(targetSize[0], targetSize[1], state);
-            buildWeaponModelMatrix(state);
             drawWeaponMesh(weaponVertices.length / STRIDE, flashPosition, flash);
         } finally {
             sceneBuffer.end();
@@ -339,7 +343,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         worldShader.setUniformf("u_flashlightPos",
                 flashlightPosition.x, flashlightPosition.y, flashlightPosition.z);
         worldShader.setUniformf("u_flashlightDirection",
-                camera.direction.x, camera.direction.y, camera.direction.z);
+                flashlightDirection.x, flashlightDirection.y, flashlightDirection.z);
         worldShader.setUniformf("u_flashlightEnabled", flashlightEnabled);
     }
 
