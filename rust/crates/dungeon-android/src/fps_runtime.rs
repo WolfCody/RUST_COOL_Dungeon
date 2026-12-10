@@ -446,21 +446,21 @@ impl AndroidFpsSession {
         if enemy_states.len() != enemy_count || enemy_visual_kinds.len() != enemy_count {
             return Err("FPS campaign enemy snapshot changed its stable actor count".to_owned());
         }
-        if enemy_states
-            .iter()
-            .any(|(position, hp, _)| {
-                !position.x.is_finite()
-                    || !position.y.is_finite()
-                    || position.x < 0.0
-                    || position.y < 0.0
-                    || position.x >= self.width as f32
-                    || position.y >= self.height as f32
-                    || *hp < 0
-            })
-        {
+        if enemy_states.iter().any(|(position, hp, _)| {
+            !position.x.is_finite()
+                || !position.y.is_finite()
+                || position.x < 0.0
+                || position.y < 0.0
+                || position.x >= self.width as f32
+                || position.y >= self.height as f32
+                || *hp < 0
+        }) {
             return Err("FPS campaign enemy snapshot contains invalid actor state".to_owned());
         }
-        if enemy_visual_kinds.iter().any(|kind| !(0..=23).contains(kind)) {
+        if enemy_visual_kinds
+            .iter()
+            .any(|kind| !(0..=23).contains(kind))
+        {
             return Err("FPS campaign snapshot contains an unknown visual archetype".to_owned());
         }
         if item_snapshots.len() > MAX_RENDERED_ITEMS
@@ -479,7 +479,9 @@ impl AndroidFpsSession {
         let collision =
             GridCollision::new(self.width, self.height, &solid).map_err(|e| e.to_string())?;
         if player_alive && !collision.can_occupy(player_position, 0.22) {
-            return Err("Campaign callbacks placed the FPS player inside a blocked cell".to_owned());
+            return Err(
+                "Campaign callbacks placed the FPS player inside a blocked cell".to_owned(),
+            );
         }
 
         let terrain_changed = self.tile_types != tile_types || self.solid != solid;
@@ -1588,28 +1590,46 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         || item_len > MAX_RENDERED_ITEMS * ITEM_DATA_STRIDE
         || item_len % ITEM_DATA_STRIDE != 0
     {
-        throw_argument(&mut env, "Campaign sync snapshot dimensions do not match the active FPS session");
+        throw_argument(
+            &mut env,
+            "Campaign sync snapshot dimensions do not match the active FPS session",
+        );
         return 0;
     }
 
     let mut raw_tiles = vec![0_i32; tile_len];
-    if env.get_int_array_region(&tile_types, 0, &mut raw_tiles).is_err() {
+    if env
+        .get_int_array_region(&tile_types, 0, &mut raw_tiles)
+        .is_err()
+    {
         return 0;
     }
     let mut raw_solid = vec![0_u8; solid_len];
-    if env.get_boolean_array_region(&solid, 0, &mut raw_solid).is_err() {
+    if env
+        .get_boolean_array_region(&solid, 0, &mut raw_solid)
+        .is_err()
+    {
         return 0;
     }
     let mut raw_enemies = vec![0_i32; enemy_len];
-    if env.get_int_array_region(&enemy_data, 0, &mut raw_enemies).is_err() {
+    if env
+        .get_int_array_region(&enemy_data, 0, &mut raw_enemies)
+        .is_err()
+    {
         return 0;
     }
     let mut raw_items = vec![0_i32; item_len];
-    if env.get_int_array_region(&item_data, 0, &mut raw_items).is_err() {
+    if env
+        .get_int_array_region(&item_data, 0, &mut raw_items)
+        .is_err()
+    {
         return 0;
     }
 
-    let updated_solid = raw_solid.into_iter().map(|value| value != 0).collect::<Vec<_>>();
+    let updated_solid = raw_solid
+        .into_iter()
+        .map(|value| value != 0)
+        .collect::<Vec<_>>();
     let mut enemy_states = Vec::with_capacity(enemy_len / ENEMY_DATA_STRIDE);
     let mut enemy_visual_kinds = Vec::with_capacity(enemy_len / ENEMY_DATA_STRIDE);
     for record in raw_enemies.chunks_exact(ENEMY_DATA_STRIDE) {
