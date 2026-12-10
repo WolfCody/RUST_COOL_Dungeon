@@ -22,19 +22,19 @@ RUST COOL Dungeon is an **Android-only**, fast, hardcore, real-time first-person
 
 ## Verified production-SLOC baseline
 
-The latest fully successful Rust-check metric available in the recovered project history is [workflow #762](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48492886538), measured on source commit `0b07a6eaea3e7ee7fff33691defe05513b9f1a3c`. Formatting, the complete Rust workspace tests, Clippy with warnings denied, and the migration metric step all passed.
+The latest fully successful Rust-check metric available on mainline is [workflow #772](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48496711769), measured on merge commit `d87c8964ba450c9424656bc17ccc654936ed9dcd` (PR #411). Formatting, the complete Rust workspace tests, Clippy with warnings denied, and the migration metric step all passed.
 
 | Measure | Verified value |
 |---|---:|
-| Rust production SLOC | 14,730 |
-| Non-Rust production SLOC | 169,211 |
-| Total eligible production SLOC | 183,941 |
-| Rust share | **8.01%** |
+| Rust production SLOC | 14,793 |
+| Non-Rust production SLOC | 168,680 |
+| Total eligible production SLOC | 183,473 |
+| Rust share | **8.06%** |
 | Interim milestone | **75.00%** |
 | Long-term target | **100.00%** |
-| Gap to interim milestone | **66.99 percentage points** |
+| Gap to interim milestone | **66.94 percentage points** |
 
-This baseline is tied to the exact commit above. It predates the later documentation-only PRs and the pending duplicate-source deletion PR #403; re-run the scanner on the exact candidate commit before making any updated percentage claim. A source-volume percentage is not evidence of behavior parity or complete production caller migration.
+This baseline is tied to the exact merge commit above. The previous 8.01% measurement on `0b07a6e` is historical only. Re-run the scanner on the exact candidate commit before every future percentage claim. A source-volume percentage is not evidence of behavior parity or complete production caller migration.
 
 The scanner counts non-empty, non-comment-only production source lines in maintained roots `rust/`, `core/src/`, `SPD-classes/src/`, `android/src/` and `services/`. It excludes tests, generated output, build folders, vendored dependencies, assets, translations, documentation and inline Rust test modules marked with `cfg(test)`. Keep the same roots and exclusions when comparing future reports. File counts are descriptive only; they are **not** a migration percentage.
 
