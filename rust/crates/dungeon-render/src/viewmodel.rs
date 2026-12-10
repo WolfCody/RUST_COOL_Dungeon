@@ -1910,7 +1910,11 @@ mod tests {
     fn embedded_ak_loads_and_procedural_wolf_paws_are_dark() {
         let mesh = ak47_mesh().unwrap();
         assert!(mesh.triangles.len() > 700);
-        assert!(mesh.triangles.len() < 3_200);
+        assert!(
+            mesh.triangles.len() < 4_000,
+            "AK-102 and both wolf paws must stay within the 4,000-triangle mobile viewmodel budget; got {}",
+            mesh.triangles.len()
+        );
         assert!(
             mesh.triangles
                 .iter()
