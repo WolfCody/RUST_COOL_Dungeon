@@ -2,6 +2,7 @@ package com.shatteredpixel.shatteredpixeldungeon.scenes;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
+import com.badlogic.gdx.InputAdapter;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.OrthographicCamera;
@@ -36,9 +37,7 @@ public final class RustFpsScene extends PixelScene {
 
     private RustFpsBridge bridge;
     private FpsFrameLayer frameLayer;
-    private MoveArea moveArea;
-    private LookArea lookArea;
-    private FireArea fireArea;
+    private FpsTouchInput touchInput;
     private BackArea backArea;
     private ReloadArea reloadArea;
 
@@ -68,15 +67,8 @@ public final class RustFpsScene extends PixelScene {
         float viewWidth = Camera.main.width;
         float viewHeight = Camera.main.height;
 
-        moveArea = new MoveArea(0.0f, viewHeight * 0.22f,
-                viewWidth * 0.43f, viewHeight * 0.78f);
-        lookArea = new LookArea(viewWidth * 0.43f, 0.0f,
-                viewWidth * 0.57f, viewHeight);
-        fireArea = new FireArea(viewWidth * 0.77f, viewHeight * 0.67f,
-                viewWidth * 0.23f, viewHeight * 0.33f);
-        add(moveArea);
-        add(lookArea);
-        add(fireArea);
+        touchInput = new FpsTouchInput();
+        Game.inputHandler.addInputProcessor(touchInput);
 
         backArea = new BackArea(5.0f, 5.0f, 43.0f, 17.0f);
         reloadArea = new ReloadArea(viewWidth * 0.62f, viewHeight - 25.0f, 54.0f, 17.0f);
@@ -155,79 +147,139 @@ public final class RustFpsScene extends PixelScene {
         }
     }
 
-    private final class MoveArea extends PointerArea {
-        private float originX;
-        private float originY;
+    /**
+     * Multi-pointer FPS controls. PointerArea intentionally owns only one
+     * active pointer, which is unsuitable for a simultaneous move/aim/fire HUD.
+     * This adapter tracks the independent touch roles without moving gameplay
+     * state out of Rust.
+     */
+    private final class FpsTouchInput extends InputAdapter {
+        private int movementPointer = -1;
+        private int lookPointer = -1;
+        private int firePointer = -1;
+        private float movementOriginX;
+        private float movementOriginY;
+        private float lookLastX;
+        private float lookLastY;
 
-        MoveArea(float x, float y, float width, float height) {
-            super(x, y, width, height);
-            blockLevel = NEVER_BLOCK;
+        @Override
+        public boolean touchDown(int screenX, int screenY, int pointer, int button) {
+            if (bridge == null) {
+                return false;
+            }
+
+            // Let the existing Noosa button areas process the Back and Reload controls.
+            if ((backArea != null && backArea.overlapsScreenPoint(screenX, screenY))
+                    || (reloadArea != null && reloadArea.overlapsScreenPoint(screenX, screenY))) {
+                return false;
+            }
+
+            float width = Math.max(1.0f, Gdx.graphics.getWidth());
+            float height = Math.max(1.0f, Gdx.graphics.getHeight());
+            float density = Math.max(1.0f, Gdx.graphics.getDensity());
+
+            boolean leftMovementZone = screenX < width * 0.43f
+                    && screenY > height * 0.20f;
+            boolean rightLookZone = screenX >= width * 0.43f
+                    && screenY > height * 0.08f
+                    && screenY < height * 0.96f;
+            boolean rightFireZone = screenX >= width * 0.77f
+                    && screenY > height * 0.67f;
+
+            if (leftMovementZone && movementPointer == -1) {
+                movementPointer = pointer;
+                movementOriginX = screenX;
+                movementOriginY = screenY;
+                moveForward = 0.0f;
+                moveRight = 0.0f;
+                return true;
+            }
+
+            if (rightFireZone && firePointer == -1) {
+                firePointer = pointer;
+                triggerHeld = true;
+                // One right thumb can aim and fire. A second right-side touch
+                // can take over aiming while the first continues holding fire.
+                if (lookPointer == -1) {
+                    lookPointer = pointer;
+                    lookLastX = screenX;
+                    lookLastY = screenY;
+                }
+                return true;
+            }
+
+            if (rightLookZone
+                    && (lookPointer == -1
+                    || (lookPointer == firePointer && pointer != firePointer))) {
+                lookPointer = pointer;
+                lookLastX = screenX;
+                lookLastY = screenY;
+                return true;
+            }
+
+            return false;
         }
 
         @Override
-        protected void onPointerDown(PointerEvent event) {
-            originX = event.current.x;
-            originY = event.current.y;
+        public boolean touchDragged(int screenX, int screenY, int pointer) {
+            boolean handled = false;
+            float radius = MOVE_RADIUS * Math.max(1.0f, Gdx.graphics.getDensity());
+
+            if (pointer == movementPointer) {
+                moveRight = clamp((screenX - movementOriginX) / radius, -1.0f, 1.0f);
+                moveForward = clamp((movementOriginY - screenY) / radius, -1.0f, 1.0f);
+                handled = true;
+            }
+
+            if (pointer == lookPointer) {
+                lookDeltaX += screenX - lookLastX;
+                lookDeltaY += screenY - lookLastY;
+                lookLastX = screenX;
+                lookLastY = screenY;
+                handled = true;
+            }
+
+            return handled || pointer == firePointer;
+        }
+
+        @Override
+        public boolean touchUp(int screenX, int screenY, int pointer, int button) {
+            return releasePointer(pointer);
+        }
+
+        @Override
+        public boolean touchCancelled(int screenX, int screenY, int pointer, int button) {
+            return releasePointer(pointer);
+        }
+
+        private boolean releasePointer(int pointer) {
+            boolean handled = false;
+            if (pointer == movementPointer) {
+                movementPointer = -1;
+                moveForward = 0.0f;
+                moveRight = 0.0f;
+                handled = true;
+            }
+            if (pointer == lookPointer) {
+                lookPointer = -1;
+                handled = true;
+            }
+            if (pointer == firePointer) {
+                firePointer = -1;
+                triggerHeld = false;
+                handled = true;
+            }
+            return handled;
+        }
+
+        void reset() {
+            movementPointer = -1;
+            lookPointer = -1;
+            firePointer = -1;
             moveForward = 0.0f;
             moveRight = 0.0f;
-        }
-
-        @Override
-        protected void onDrag(PointerEvent event) {
-            moveRight = clamp((event.current.x - originX) / MOVE_RADIUS, -1.0f, 1.0f);
-            moveForward = clamp((originY - event.current.y) / MOVE_RADIUS, -1.0f, 1.0f);
-        }
-
-        @Override
-        protected void onPointerUp(PointerEvent event) {
-            moveForward = 0.0f;
-            moveRight = 0.0f;
-        }
-    }
-
-    private final class LookArea extends PointerArea {
-        private float lastX;
-        private float lastY;
-
-        LookArea(float x, float y, float width, float height) {
-            super(x, y, width, height);
-            blockLevel = NEVER_BLOCK;
-        }
-
-        @Override
-        protected void onPointerDown(PointerEvent event) {
-            lastX = event.current.x;
-            lastY = event.current.y;
-        }
-
-        @Override
-        protected void onDrag(PointerEvent event) {
-            float dx = event.current.x - lastX;
-            float dy = event.current.y - lastY;
-            // PointerEvent carries LibGDX screen coordinates (Y increases downward).
-            // Pass raw deltas; Rust flips vertical sign and applies sensitivity once.
-            lookDeltaX += dx;
-            lookDeltaY += dy;
-            lastX = event.current.x;
-            lastY = event.current.y;
-        }
-    }
-
-    private final class FireArea extends PointerArea {
-        FireArea(float x, float y, float width, float height) {
-            super(x, y, width, height);
-            // Keep the look listener behind this overlapping fire zone active:
-            // the same right-thumb drag can aim while holding the trigger.
-            blockLevel = NEVER_BLOCK;
-        }
-
-        @Override
-        protected void onPointerDown(PointerEvent event) {
-            triggerHeld = true;
-        }
-
-        @Override
-        protected void onPointerUp(PointerEvent event) {
+            lookDeltaX = 0.0f;
+            lookDeltaY = 0.0f;
             triggerHeld = false;
         }
     }
@@ -549,6 +601,11 @@ public final class RustFpsScene extends PixelScene {
 
     @Override
     public void destroy() {
+        if (touchInput != null) {
+            touchInput.reset();
+            Game.inputHandler.removeInputProcessor(touchInput);
+            touchInput = null;
+        }
         if (bridge != null) {
             bridge.close();
             bridge = null;
