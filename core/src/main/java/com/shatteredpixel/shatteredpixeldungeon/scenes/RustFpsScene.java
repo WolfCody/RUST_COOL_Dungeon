@@ -11,9 +11,11 @@ import com.badlogic.gdx.graphics.VertexAttribute;
 import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
+import com.badlogic.gdx.utils.Base64Coder;
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsAudio;
@@ -340,6 +342,65 @@ public final class RustFpsScene extends PixelScene {
     }
 
     private final class FpsFrameLayer extends Visual {
+        private static final String WOLF_HEALTH_ICON_BASE64 =
+                "iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAJt0lEQVR42u1Za3BV1RX+1j7n3EduLnmbJ6Qp5oZEZGrEyKMa"
+                + "kMCMrTPF2utEdOqPolhtcULHGWzBm+jUGVtnqlN/EPuro1BMIMOUIjAC4QI+iJRRICCPECBP8iISSEjOvefrD85xLohIIAV+"
+                + "uGbOnHv33XeftfZea33fWgf4Qb4lQlJiB+zvCoDc9torpRylVYzyAgAit6n+zo7v379//PZt2/9CMgMA9uzZYwBQJNWuXbtC"
+                + "4XD457HG3TYSCoV0AAiHw/Nmz57NJUuW7CCZbivrWrlyZeVDs2fz1Vdf/Vvs/LGQMVlo+/btAIBPPvlk6oEDB7hnz54HEhIS"
+                + "3v3oo4+a6+rqCitDoYeOHjtmjZ/wo2KSmohESYqI8HZxHyGpLV68eG1CQgIBXEhNTWUgEGBeXh4BRESEc+fObSWZP5ZuNFZH"
+                + "SQBxvX19SV+fPQsRUT09PVZPT49lB7ZYloXe3l7fyZMn00geq62tHZOIvuFdqK2tddbI8cV5f4KLvqHkomgiotm7HXG73f7B"
+                + "wcFiEWFtbS1uCwOCwSBJujdt2nT3qVMtvhgsgHM50tvbo+3cuTP/wIEDyUVFRXLLccFJnyQzX3nllVZd1wnAFBELwCWXUioC"
+                + "ILJgwQI2NzfPt43X/q8K1tfX66FQSL8SspJUMXdt796G0ueff779SkYokSgAzp07l+vWrXuJpJ+kFrvO5c+uqanRqqurjSv9"
+                + "dq07G+teqqamRguFQrp9Ob+JndN1ANi3b9/vy8vLz8TFxUXkotKWiFiapkWLi4utlStX1pB0A0B1dbUR8wwJBoNaaWmps2Ha"
+                + "ZfqoUbuFruv4eMfH87ds2fKoy+W6ZI7L5QLJDJIGAPjifSBZtHfv3hkNDQ3hmTNnEkBE0zQLQDQhIYHvvfdeT3Nz84KOjo4S"
+                + "kl4AcLvdIJnuGBUrra2t96xfv/4ZkvE2+F3RCLkMUVVVVZXV0tKSs2P79j+t/uCD37S0tqkXX1xcHQgEdh48cHDC4IVBf1dX"
+                + "9z0d7e0FkWikyzCM1sjISNr5waE7jxw5kjY4NIjOzk73uXPnICIgCU3TkJmZmfpr9fisnJ+d8dnZ2E8lWTWlxF4YvTMzIyDi"
+                + "TnZ39qdfr7UpLS+vMzMxMeOONN/5w+vTp7CeffHLb1KlTq2bMmLGzsrJSqqqqrKv6PADs3r174f33308AEQDDbreb6enp9Pv"
+                + "99Hq9tPM+AdDlctEwDOe7ad+tK1zOetR1nW6XizYSf7OO3+9nSkoKk5OTnTUG09PT+fbbb6/2eDxXzJqXANmsWbMIAElJSf3"
+                + "OHzKzMrXJd03u1nX9uGVFvYbhEpI5fX19SR6Ppys5Ofm4aZoRn8+XePjw4clffPEFSRKEEBdTqH0SkdzcXL24uLhT1/UjkUj"
+                + "EME0zpbu7O+Dz+Uyfz3c8EhkZtiwO67ox7vjx5oJDhw56DcNAfHx8fyQSwbWmXSHpe+utt1bNf3T+2XdXvPtXkneRTLL9PqO"
+                + "vr+/utWvXzt23b98kkikkE0kGGvc3/v2xXz72NQA6QayUsgBECycVWhs/3Li+v79/HskEkqkkx69Zs2b2l19+OY1kjh0PKSS"
+                + "zN2/esuiJJ544XFFRcYhk0dXi4LuC2U0ywzCMay5kNE1DOBx+rqCgIAogopSyRMT0+Xz88+uvryHpGmU29JNMjk0u14TENlM"
+                + "cFpFO0zRVTU2Nk7OFpIRCIRUMBrXY8fr6ei0ajWLatGk709PTIwA023WYmpKCjPT0XSIyEgwGXVdaJxQKqcvHRWRARPoueuF"
+                + "1MNfRgEh1dbVRX1+v19bW/jErK8thoJaImEopLn1p6VaSoyWP8n06XHXBa7XaPrEoAOv999/3mGADRhDWjvX/c0aNHa5OTVw"
+                + "xLkqSM9/U1DVCNRqOyfPnykQ8++MBORAnTHQ34NAthKCAg4M7Q0OAcj8dDnPOJNAZer1d1Op0mg8EwAsBFRKygoICemK/6D2"
+                + "gBb29vfy8rK4v8wuDXDlELg6tXr6arV6/+iojmPM6807X4MZ2SntPbbDZBd1zaYQAgENGG0tJS17Jly0hX9dGqD0CNjY1Vio"
+                + "uLRzwez3YAvKGhwaiPZbVavzL+WO/glz6zqVr4g/KUiIz6/crKStFqtYrahHySY337008/7U1JSSHG2AN/wBhTOefqkiVL1N"
+                + "/97veDRJT+COYrWK1W8ejRowa/eYyTLb8nJSlJknD79u0fHDl85EcJyxK/yMnZ8jZj7Kb+3Gg0wuPxGAAsBbAQQBeAawCMAC"
+                + "wDAwOZFf9dsbq3rzckOjo648iRI3EXL15UOedMj/9ERM899xx78803e/r6+qqCgoL6srKyGhYsWHAGwD0AbgDfArAIwE0AN0"
+                + "wmk8vj8fgLOOT8+fM/vfzllxt37tr1m6VLl/5seHgY/5AArFYrP3jwoNrd3b381KlThY0NDetLDh8OioqKxr59P7Zv2rTpV3"
+                + "a7PcIz4gkfGBywDA0NLWxpaV1xs6vLyDjzxcXFOZxOp0mR5eC79+4FXrlyBV6vF06nEzR+HGTBwcEwGo1ITExEdHT0MABnWN"
+                + "jcoa5OR8yI2z0nOjrat2TJkutms/laYGCgy2w2301ISLhZV1e37d13301vbm7G3r173SkrV1ateeGFwoSEhGp9PZNWfT0Ht9"
+                + "vt+1988UUCIIuiKAPwGY1Gio2NpdDQULJYLGQymQgAafbsA6Bo16T9dgPw+D0bLxQqGp8HwIgfvz6WrI8vSRIFBVkoJCSEYm"
+                + "NjKSAggAD4BEGQAXiTkpLo0qVLJf4l+SOnwkTER0ZGSBRFRVEUAQCTZRkulwtEBEEQYDabYTKZ0N/fzwCIoigiPDxcT20551"
+                + "zq7e0ln8+nTmRyjDFGRIxzLkZFRd0vpFQVBODu3btcV/ng4GCIggACQVUJLpcLXq8XAJiiKDAYDOrw8LAqy/KE4XNMAWRmZq"
+                + "oAMG/evPr09PTh+vr6AIPBgOeffx45OTn1iYmJn/T19c3hnBndbo8oSVJEe3t7Wnt7uyUqKqo5OTm5yufzuRVFofj4ePXcuc"
+                + "9+eOb02bl/qfmL4vV6+VhWwBgDY0xNTU0VsrKyPNu2bfvP1tZWcM6Z0WgUGhoa1rW1tSXGxMQMLV68uE6WZYfBYFAFQfCEhF"
+                + "iG29o6/qW8vHxtdXU13G63sHbtWvmZZ56pBYDExMRHzyP0kNLc3Pzv3//X77sPHTpU43K5dhBR4GheQRBARAFENG8sMKOlpW"
+                + "WHy+kqzc7OJq3u/4rqa9dy+ovp1NXZ9bHD4fjB6DEsFgu08QMNBsNY2mogolffe++9qp07d7rra2uLRVGcMItkk3CSRETxAP"
+                + "7OGPPoPuJ+pVeFqirg888/1xeD0TZ369YtVlZW5pMkCadPn/nl66/n7+7q6pIZYwIR6VFACQ0NFX9x7Ngnr27d+j3G2PBouz"
+                + "148KDs/14ZGRmCpq3IzMzE+vXrZb/QHSeIYpuqKEzzH1NDlZWV4sMyLb/k52vPGxoajBpPYm5urs8PANG/vrLxpZeIiLIAoK"
+                + "KiQhpvjnFg90eG0sRJJjFMs1N5gspvTGpqalIAsI6OjgSHwyHchwRU7lcdqo7OTl5dXZ0AQuVg+aD8qHMAIMaYogliIt5HE8"
+                + "BkB3sYNTY2kiiKZLfbc5qbm7+ilrpDdHQ40Pq/rTm0hkpZ3mOVweQPrvxT8QDdJpuamkSfz8eGh4YepqJMURUMjQzxKbXZf7"
+                + "YAiIgxxtTy8nJvREQE3evvnzs0NPQ1YIQxBo/Hg44OR7D2TjTdSNC0YoJExPLy8jhjTLl9+/bqmpqaTT09PSnHjx9P93q9xD"
+                + "kXVFUdnQDRjebmBAAJABr0CDRjoXDt96K6urq/p6amjk6ZxyqHvbGxsVRVVfUOMHNbY3rpHFZTU1O0Z8+evoULFyoAvAB8ox"
+                + "OgUUKQGWO0f//+JiKSZioKzLu7u79TVFTUoIEfNIkC6Kv5wMaNKhGt+6a0gE/V4gsKCpjBYFDv3bv36xMnTiQ2NTV5RVFU2T"
+                + "gxyR8j1Jyicv36dXbu3LkMLXyyGWX3RLSyqKioJywszCcIwoQo8Bja4TOZTFTyfsknc+bMmTpo6xsASxkRRb3zzjttWgN0Qr"
+                + "UXBEHduHEjSZLkbwYKANqzZ4+DiIKmDeScSrLZbALnHBUVFYcjIyMJgHeC7o8KQA0LDVX++tfazoULF3r0+4IgKABoy9YtPi"
+                + "JaPjqqPHE+wGq18ry8PEVRlJg///niTpfLRXqVN4Hds5SUle5Vq1b+cMWK5AEAjHOuJz/q3Tt3BQDRAFBeXv7ktsb8Gham73"
+                + "43uz84OEQrRPhD6wgiUkRRpMzMzEYAJzMyMv8mSRKp/58ZqU6nk3V0dMx94lNhfXEWi6Wlqqqqpbv7Fu6ruKp/aYWIuO7tOe"
+                + "dQVZUlJyez13e+/l+MMTU/P/+3q1atYlra/CA1njGxX8fif/JvP7FrAvFp4KXPaDTSoUOHBtatW+cFQJxz2WKxUElJyRdEFJ"
+                + "CbmysQkam0tPTzkJAQ4pzLANRNmzapRLT2ifcB2oIZAF9UTNQtIlLDw8PFuXPDhLS0NPH9998/c+DAgZ8r9zcHqKqqqlGRkX"
+                + "j55ZfPM8aG0tPTRcaYe+vWrZ8sWrQImhmozv5+5nA4ln0TPmBKUCIAuHDhwn+89tprdPr0mTqbzXapvr5+74IFC1BUVFRhNB"
+                + "pJS4UVALRv374bfr0/sbCw8EvOuZ4O+zjnVFhYWEdEohZip00Ij10NZmZmKgCQlJT0m2PHjg2YzeYyaBshiIgXFhbO93q9pC"
+                + "2EOOMICwsbBiBrgCWFh4cPGwwGpnWQmaqq6O/vN2saKmMmbqK02WxGzjlOfXrqSFRUlJ4fKDt27BggomwAqK2tNWhakLZ379"
+                + "4eTUO88+fPp5N/OHlUFMWZs19QK4YE/7a4dv5Ofn7+AABFEAR66623uohonh8PIyJTcXHx/2gls5yTkzNMRClPvBMc7RC1rq"
+                + "8e9/Vzq8ViGQDAFUWRz507F+PxeNYCQF1dnaDxrTh79uxyt9tNAITAwEvgBujxplZkFhBQYFut0sdDkekthAhPj7eJUnS3wC"
+                + "gtbVVT36aFy9efFOzdcXhcAQDWKFFAT4jBZCZmcmtViu/1tiY0tHeLgDwmkwmlpqaWm02m1sBsLy8PMVqtXKDwXAnLS2tMjg"
+                + "4GAB8LS0t+Oyzz1ZbrVY+b968mbmLXHdeH3/88a9DQkIIwMiiRYvo4sWL+7U6QvQPoy0tLbuTk5MJgFuSJCopKbkg3t9ZPvO"
+                + "2y/o5wvVvvPFGD9Nq/82bN8tElDrKSeq88fn5+UM6TrB9+/ZBItqqbaqeOVqgw1g9PT3bdu/erRqNRhIEQeGcy+vWrVM7Ozv"
+                + "z/fn0MxFteOWVV9ycc0UURcVgMCjb8/Lx...";
+
         private final ShapeRenderer shapes = new ShapeRenderer();
         private final SpriteBatch batch = new SpriteBatch();
         private final BitmapFont font = new BitmapFont();
@@ -362,11 +423,18 @@ public final class RustFpsScene extends PixelScene {
             wallAtlas = atlas;
 
             Texture healthIcon = null;
+            Pixmap healthPixmap = null;
             try {
-                healthIcon = new Texture(Gdx.files.internal("ui/wolf_health_icon.png"));
+                byte[] encoded = Base64Coder.decode(WOLF_HEALTH_ICON_BASE64);
+                healthPixmap = new Pixmap(encoded, 0, encoded.length);
+                healthIcon = new Texture(healthPixmap);
                 healthIcon.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
             } catch (RuntimeException ignored) {
-                // The textual HP value and bar remain usable if the optional wolf icon is absent.
+                // The textual HP value and bar remain usable if icon decoding fails.
+            } finally {
+                if (healthPixmap != null) {
+                    healthPixmap.dispose();
+                }
             }
             wolfHealthIcon = healthIcon;
         }
