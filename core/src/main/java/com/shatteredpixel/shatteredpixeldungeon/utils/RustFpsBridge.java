@@ -307,7 +307,7 @@ public final class RustFpsBridge implements AutoCloseable {
         try {
             return nativeInitializeAudio(androidContext, shotOne, shotTwo, shotThree, shotFour,
                     saigaShot, rifleCasing, shotgunCasing, footstepOne, footstepTwo,
-                    footstepThree, reload);
+                    footstepThree, reload, mechanicalClick);
         } catch (LinkageError | RuntimeException error) {
             nativeAudioAvailable = false;
             return false;
@@ -357,7 +357,7 @@ public final class RustFpsBridge implements AutoCloseable {
             byte[] shotOne, byte[] shotTwo, byte[] shotThree, byte[] shotFour,
             byte[] saigaShot, byte[] rifleCasing, byte[] shotgunCasing,
             byte[] footstepOne, byte[] footstepTwo, byte[] footstepThree,
-            byte[] reload);
+            byte[] reload, byte[] mechanicalClick);
     private static native void nativePlayAudioEvents(int flags, float volume);
     private static native void nativeShutdownAudio();
     private static native long nativeCreate();
