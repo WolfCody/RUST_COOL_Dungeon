@@ -1530,6 +1530,37 @@ public final class FpsGpuRenderer implements AutoCloseable {
         beamShader.dispose();
         flashShader.dispose();
         postShader.dispose();
+
+        // FpsGpuRenderer runs after the normal Noosa/LibGDX scene renderer and
+        // changes framebuffer, viewport, shader, texture, depth, culling,
+        // scissor and blend state. Restore a predictable 2D baseline after
+        // releasing the FPS resources; otherwise the next GameScene can inherit
+        // a stale render target or state and appear completely black.
+        restoreCampaign2DGlState();
+    }
+
+    private static void restoreCampaign2DGlState() {
+        if (Gdx.gl30 == null || Gdx.graphics == null) {
+            // A lost EGL context cannot be repaired here. LibGDX will recreate
+            // its GL resources on the next context lifecycle callback.
+            return;
+        }
+
+        GL30 gl = Gdx.gl30;
+        gl.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
+        gl.glViewport(0, 0,
+                Math.max(1, Gdx.graphics.getWidth()),
+                Math.max(1, Gdx.graphics.getHeight()));
+        gl.glUseProgram(0);
+        gl.glActiveTexture(GL20.GL_TEXTURE0);
+        gl.glBindTexture(GL20.GL_TEXTURE_2D, 0);
+        gl.glDepthMask(true);
+        gl.glColorMask(true, true, true, true);
+        gl.glDisable(GL30.GL_DEPTH_TEST);
+        gl.glDisable(GL30.GL_CULL_FACE);
+        gl.glDisable(GL30.GL_SCISSOR_TEST);
+        gl.glEnable(GL30.GL_BLEND);
+        gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
     }
 
     private static final class FloatBuilder {
