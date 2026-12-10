@@ -537,3 +537,12 @@ The issue explicitly limits this change to the first-person weapon and hands. It
 - Commit `7be6d79` updates the scene-layer comment to reflect the actual ordering: crosshair, touch hints and HUD are drawn after the screen-space overlay.
 - Source-derived projection target for the AK muzzle remains `(53% width, 48% height)`, just right/below the centred crosshair; model local +X points up-left, the stock remains lower-right and wolf forearms extend toward the bottom edge.
 - The new ordering is source-verified but still requires Android build success and physical-device acceptance tests from this section.
+
+
+### Native-resolution final compositor pass (issue #465)
+
+- `8812ae4` moves the AK/paw draw completely outside the low-resolution world framebuffer. The final order is now: render 3D world + world flashlight into low-res scene buffer → upscale/apply world-only bodycam post-process onto the native display framebuffer → draw AK/paws with the fixed orthographic overlay camera → draw muzzle flash at the exact overlay muzzle socket → the owning `FpsFrameLayer` draws crosshair, touch hints and HUD at native resolution.
+- This is stricter than merely drawing after the world inside its framebuffer: the overlay no longer receives the world fisheye warp, vignette, sensor grain, scanlines, quantization, fog, flashlight or world lighting. It also uses actual `Gdx.graphics.getWidth()/getHeight()` dimensions for its orthographic viewport and scale.
+- The overlay camera remains a fixed screen camera (`direction=(0,0,-1)`, `up=(0,1,0)`) with position derived only from screen dimensions. The fixed model basis is a proper rotation with determinant +1, so the AK is not mirrored even though the visible side is the local -Z side.
+- The actual muzzle socket is placed at 53% of screen width and 48% of screen height. The model scale is 13% of native screen height. For the authored muzzle/stock/paw coordinates this produces a diagonal side-profile from the lower-right stock toward the up-left muzzle, with forearms extending to the lower edge.
+- HUD render-order comments in `RustFpsScene.FpsFrameLayer.draw()` were updated in `7be6d79`: crosshair and HUD are drawn after the renderer's weapon overlay, so they remain on top.
