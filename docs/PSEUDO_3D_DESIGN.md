@@ -11,7 +11,7 @@ Do not use an isometric or oblique overhead camera for the main gameplay view. E
 ## Verified implementation status
 
 - The inherited Dungeon remains the default application mode. The title screen exposes an opt-in `FPS MODE` button that opens `RustFpsScene` without replacing the normal dungeon entry.
-- The FPS scene uses a Rust-owned JNI session and a synthetic 12×12 arena with three independently simulated enemy units. It is not connected to generated campaign levels, production `Char`/`Mob` snapshots, campaign saves or level transitions.
+- The FPS scene uses a Rust-owned JNI session and a Rust-authored 20×18 three-room floor with three independently simulated enemy units. It is not connected to generated campaign levels, production `Char`/`Mob` snapshots, campaign saves or level transitions.
 - `dungeon-fps` owns bounded 120 Hz movement/collision, continuous yaw/pitch and aim ray, AK-profile fire cadence/ammunition/reload/recoil, wall-occluded hitscan, enemy AI/perception and HP/damage. The Rust core also supplies camera sway/roll and post-collision movement bob.
 - The repository contains an original low-poly AK-pattern OBJ/MTL viewmodel (608 vertices, approximately 1,000 triangulated faces). `dungeon-render::viewmodel` loads and projects the mesh in Rust; Android rasterizes the returned per-triangle screen geometry in a separate foreground pass.
 - Rust DDA returns five-float records for each of 192 screen columns. The Android scene draws wall spans and a simple floor/ceiling greybox; full perspective floor/ceiling casting, a world depth buffer and general actor/prop occlusion are not implemented yet.
