@@ -29,17 +29,17 @@ static ANDROID_CONTEXT: OnceLock<GlobalRef> = OnceLock::new();
 static AUDIO_ENGINE: OnceLock<Mutex<Option<WeaponAudioEngine>>> = OnceLock::new();
 static AUDIO_INIT_LOCK: Mutex<()> = Mutex::new(());
 
-const MAX_LIVE_SPATIAL_SHOTS: usize = 28;
+const MAX_LIVE_SPATIAL_SHOTS: usize = 42;
 const SHOT_TAIL_RETENTION: Duration = Duration::from_millis(3_250);
 
 /// Handles retained while one shot's direct, bass and reverberation paths finish.
 /// The source position is immutable for this shot, so a later shot cannot pull
 /// an already-playing report tail along with the player's moving listener.
 struct SpatialShotEmitter {
-    bass: TrackHandle,
-    tail: TrackHandle,
-    mechanical: TrackHandle,
-    spatial: SpatialTrackHandle,
+    _bass: TrackHandle,
+    _tail: TrackHandle,
+    _mechanical: TrackHandle,
+    _spatial: SpatialTrackHandle,
     expires_at: Instant,
 }
 
@@ -95,6 +95,12 @@ impl WeaponAudioEngine {
         // layers. Spatial panning and distance attenuation are handled by
         // Kira emitters below, not by stereo-pan constants in the samples.
         let settings = AudioManagerSettings {
+            capacities: kira::Capacities {
+                // 42 concurrent shot emitters × (spatial parent + 3 effect
+                // paths), plus the reload/casing/footstep emitters.
+                sub_track_capacity: 192,
+                ..kira::Capacities::default()
+            },
             main_track_builder: MainTrackBuilder::new().with_effect(
                 CompressorBuilder::new()
                     .threshold(-3.0)
@@ -254,10 +260,10 @@ impl WeaponAudioEngine {
             self.shot_emitters.remove(0);
         }
         self.shot_emitters.push(SpatialShotEmitter {
-            bass,
-            tail,
-            mechanical: mechanical_track,
-            spatial,
+            _bass: bass,
+            _tail: tail,
+            _mechanical: mechanical_track,
+            _spatial: spatial,
             expires_at: Instant::now() + SHOT_TAIL_RETENTION,
         });
     }
