@@ -27,7 +27,7 @@ const MAX_MAP_CELLS: usize = 65_536;
 const MAX_RAY_DISTANCE: f32 = 64.0;
 const ENEMY_SIGHT_RANGE: f32 = 10.0;
 const ENEMY_RADIUS: f32 = 0.4;
-const MAX_RENDERED_ENEMIES: usize = 3;
+const MAX_RENDERED_ENEMIES: usize = 8;
 const ENEMY_COUNT_INDEX: usize = 31;
 const ENEMY_DATA_START: usize = 32;
 const ENEMY_DATA_STRIDE: usize = 4;
@@ -1244,7 +1244,7 @@ mod tests {
     #[test]
     fn render_column_output_contains_bodycam_projection_bounds_per_ray() {
         assert_eq!(COLUMN_FLOATS, 5);
-        assert_eq!(OUTPUT_FLOATS, 46);
+        assert_eq!(OUTPUT_FLOATS, 66);
     }
 
     #[test]
