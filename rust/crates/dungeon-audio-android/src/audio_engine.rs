@@ -8,6 +8,7 @@
 use std::{
     io::Cursor,
     sync::{Mutex, MutexGuard, OnceLock},
+    time::Duration,
 };
 
 use jni::{
@@ -16,7 +17,9 @@ use jni::{
     JNIEnv,
 };
 use kira::{
-    effect::{filter::FilterBuilder, reverb::ReverbBuilder},
+    effect::{
+        compressor::CompressorBuilder, filter::FilterBuilder, reverb::ReverbBuilder,
+    },
     sound::static_sound::{StaticSoundData, StaticSoundSettings},
     track::{MainTrackBuilder, TrackBuilder, TrackHandle},
     AudioManager, AudioManagerSettings, DefaultBackend, Tween,
@@ -68,7 +71,18 @@ impl WeaponAudioEngine {
         // direct, low-frequency body and room-tail tracks so the transient
         // remains readable while the bass and reflections overlap naturally.
         let settings = AudioManagerSettings {
-            main_track_builder: MainTrackBuilder::new(),
+            main_track_builder: MainTrackBuilder::new().with_effect(
+                // Peak-control compression, not aggressive loudness maximization.
+                // A fast attack keeps the stacked report layers from overloading
+                // the Android output while the release lets each shot breathe.
+                CompressorBuilder::new()
+                    .threshold(-3.0)
+                    .ratio(20.0)
+                    .attack_duration(Duration::from_millis(2))
+                    .release_duration(Duration::from_millis(120))
+                    .makeup_gain(-1.0)
+                    .mix(1.0),
+            ),
             ..AudioManagerSettings::default()
         };
         let mut manager = AudioManager::<DefaultBackend>::new(settings)
@@ -127,13 +141,21 @@ impl WeaponAudioEngine {
             .playback_rate(playback_rate)
             .volume(gain_to_decibels(mix.tail * 0.13));
 
-        let _ = self
-            .direct_shot_track
-            .play(sample.clone().with_settings(direct_settings));
-        let _ = self
-            .bass_shot_track
-            .play(sample.clone().with_settings(bass_settings));
-        let _ = self.tail_shot_track.play(sample.with_settings(tail_settings));
+        let direct = sample
+            .clone()
+            .with_settings(direct_settings)
+            .output_destination(&self.direct_shot_track);
+        let bass = sample
+            .clone()
+            .with_settings(bass_settings)
+            .output_destination(&self.bass_shot_track);
+        let tail = sample
+            .with_settings(tail_settings)
+            .output_destination(&self.tail_shot_track);
+
+        let _ = self.manager.play(direct);
+        let _ = self.manager.play(bass);
+        let _ = self.manager.play(tail);
     }
 
     fn play_events(&mut self, flags: u32, volume: f32) {
