@@ -1,0 +1,169 @@
+package com.shatteredpixel.shatteredpixeldungeon.fps;
+
+import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
+import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
+import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
+/**
+ * Read-only adapter from the active turn-based dungeon floor to the Rust FPS runtime.
+ *
+ * The legacy level remains authoritative and untouched. Rust receives a compact
+ * collision and enemy-placement snapshot, then owns all real-time FPS behavior.
+ */
+public final class FpsLevelSnapshot {
+
+    public static final int ENEMY_STRIDE = 4;
+    public static final int MAX_ENEMIES = 3;
+
+    public final int width;
+    public final int height;
+    public final float playerX;
+    public final float playerY;
+    public final float playerYaw;
+    public final int playerHp;
+    public final boolean[] solid;
+    public final int[] enemyData;
+    public final int totalEnemies;
+
+    private FpsLevelSnapshot(int width, int height, float playerX, float playerY,
+                             int playerHp, boolean[] solid, int[] enemyData,
+                             int totalEnemies) {
+        this.width = width;
+        this.height = height;
+        this.playerX = playerX;
+        this.playerY = playerY;
+        this.playerYaw = 0.0f;
+        this.playerHp = playerHp;
+        this.solid = solid;
+        this.enemyData = enemyData;
+        this.totalEnemies = totalEnemies;
+    }
+
+    public static FpsLevelSnapshot captureCurrentFloor() {
+        Level level = Dungeon.level;
+        Hero hero = Dungeon.hero;
+        if (level == null || hero == null || !hero.isAlive()) {
+            throw new IllegalStateException("An active living dungeon floor is required for FPS preview");
+        }
+
+        int width = level.width();
+        int height = level.height();
+        long area = (long)width * height;
+        if (width < 10 || height < 10 || area > 65_536L
+                || level.passable == null || level.passable.length != area) {
+            throw new IllegalStateException("The current dungeon floor is outside the supported FPS map bounds");
+        }
+
+        boolean[] solid = new boolean[(int)area];
+        for (int cell = 0; cell < solid.length; cell++) {
+            solid[cell] = !level.passable[cell]
+                    || (level.pit != null && level.pit.length == solid.length && level.pit[cell]);
+        }
+
+        int heroCell = nearestWalkableCell(hero.pos, width, height, solid);
+        if (heroCell < 0) {
+            throw new IllegalStateException("No safe FPS spawn cell exists near the hero");
+        }
+
+        ArrayList<Mob> candidates = new ArrayList<>();
+        for (Mob mob : level.mobs) {
+            if (mob == null || mob.alignment != Char.Alignment.ENEMY || !mob.isAlive()) {
+                continue;
+            }
+            if (mob.pos < 0 || mob.pos >= solid.length || solid[mob.pos]) {
+                continue;
+            }
+            candidates.add(mob);
+        }
+
+        final int spawnCell = heroCell;
+        candidates.sort(Comparator.comparingLong(mob -> distanceSquared(
+                mob.pos % width, mob.pos / width,
+                spawnCell % width, spawnCell / width)));
+
+        int selectedCount = Math.min(MAX_ENEMIES, candidates.size());
+        int[] enemyData = new int[selectedCount * ENEMY_STRIDE];
+        for (int i = 0; i < selectedCount; i++) {
+            Mob mob = candidates.get(i);
+            int offset = i * ENEMY_STRIDE;
+            enemyData[offset] = mob.pos % width;
+            enemyData[offset + 1] = mob.pos / width;
+            enemyData[offset + 2] = Math.max(1, mob.HP);
+            enemyData[offset + 3] = enemyProfile(mob);
+        }
+
+        return new FpsLevelSnapshot(
+                width,
+                height,
+                heroCell % width + 0.5f,
+                heroCell / width + 0.5f,
+                Math.max(1, hero.HP),
+                solid,
+                enemyData,
+                candidates.size());
+    }
+
+    private static int nearestWalkableCell(int origin, int width, int height, boolean[] solid) {
+        if (origin >= 0 && origin < solid.length && !solid[origin]) {
+            return origin;
+        }
+
+        int originX = Math.max(0, Math.min(width - 1, origin % width));
+        int originY = Math.max(0, Math.min(height - 1, origin / width));
+        int bestCell = -1;
+        long bestDistance = Long.MAX_VALUE;
+        int maxRadius = Math.max(width, height);
+        for (int radius = 1; radius < maxRadius; radius++) {
+            int minX = Math.max(0, originX - radius);
+            int maxX = Math.min(width - 1, originX + radius);
+            int minY = Math.max(0, originY - radius);
+            int maxY = Math.min(height - 1, originY + radius);
+            for (int y = minY; y <= maxY; y++) {
+                for (int x = minX; x <= maxX; x++) {
+                    int cell = y * width + x;
+                    if (solid[cell]) {
+                        continue;
+                    }
+                    long distance = distanceSquared(x, y, originX, originY);
+                    if (distance < bestDistance) {
+                        bestDistance = distance;
+                        bestCell = cell;
+                    }
+                }
+            }
+            if (bestCell >= 0) {
+                return bestCell;
+            }
+        }
+        return bestCell;
+    }
+
+    private static long distanceSquared(int x1, int y1, int x2, int y2) {
+        long dx = x1 - x2;
+        long dy = y1 - y2;
+        return dx * dx + dy * dy;
+    }
+
+    /**
+     * Map common small/basic enemies to the fast profile and durable bruisers
+     * to the heavy profile. Unknown legacy Mob subclasses use the balanced AI.
+     */
+    private static int enemyProfile(Mob mob) {
+        String name = mob.getClass().getSimpleName();
+        if ("Rat".equals(name) || "Snake".equals(name) || "Gnoll".equals(name)
+                || "Crab".equals(name) || "Thief".equals(name)) {
+            return 1;
+        }
+        if ("Brute".equals(name) || "Guard".equals(name) || "ArmoredBrute".equals(name)
+                || "DM300".equals(name) || mob.HT >= 60) {
+            return 2;
+        }
+        return 0;
+    }
+}
