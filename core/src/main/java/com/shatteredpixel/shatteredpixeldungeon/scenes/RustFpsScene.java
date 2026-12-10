@@ -167,8 +167,9 @@ public final class RustFpsScene extends PixelScene {
                 lastAudioEventFlags = 0;
             }
             bridge.castColumns(FIELD_OF_VIEW, MAX_VIEW_DISTANCE);
+            float viewmodelRecoil = clamp(state[RustFpsBridge.RECOIL] / 0.30f, 0.0f, 1.0f);
             bridge.renderAk47(Gdx.graphics.getWidth(), Gdx.graphics.getHeight(),
-                    state[RustFpsBridge.RECOIL], state[RustFpsBridge.BOB_PHASE],
+                    viewmodelRecoil, state[RustFpsBridge.BOB_PHASE],
                     state[RustFpsBridge.PLAYER_PITCH], state[RustFpsBridge.CAMERA_YAW_SWAY],
                     state[RustFpsBridge.RELOAD_PROGRESS], state[RustFpsBridge.BOLT_CYCLE],
                     state[RustFpsBridge.MUZZLE_FLASH]);
