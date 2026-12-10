@@ -12,6 +12,7 @@ import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.Pixmap;
+import com.badlogic.gdx.graphics.glutils.FrameBuffer;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
@@ -417,6 +418,58 @@ public final class RustFpsScene extends PixelScene {
     }
 
     private final class FpsFrameLayer extends Visual {
+        private static final String BODYCAM_VERTEX_SHADER =
+                "attribute vec4 a_position;\n"
+                + "attribute vec4 a_color;\n"
+                + "attribute vec2 a_texCoord0;\n"
+                + "uniform mat4 u_projTrans;\n"
+                + "varying vec4 v_color;\n"
+                + "varying vec2 v_texCoords;\n"
+                + "void main() {\n"
+                + "  v_color = a_color;\n"
+                + "  v_texCoords = a_texCoord0;\n"
+                + "  gl_Position = u_projTrans * a_position;\n"
+                + "}\n";
+
+        private static final String BODYCAM_FRAGMENT_SHADER =
+                "#ifdef GL_ES\n"
+                + "precision mediump float;\n"
+                + "#endif\n"
+                + "uniform sampler2D u_texture;\n"
+                + "uniform vec2 u_resolution;\n"
+                + "uniform float u_lens;\n"
+                + "uniform float u_chroma;\n"
+                + "uniform float u_vignette;\n"
+                + "uniform float u_grain;\n"
+                + "uniform float u_scanlines;\n"
+                + "uniform float u_time;\n"
+                + "varying vec4 v_color;\n"
+                + "varying vec2 v_texCoords;\n"
+                + "float hash(vec2 p) {\n"
+                + "  p = fract(p * vec2(123.34, 456.21));\n"
+                + "  p += dot(p, p + 45.32);\n"
+                + "  return fract(p.x * p.y);\n"
+                + "}\n"
+                + "void main() {\n"
+                + "  float aspect = u_resolution.x / max(1.0, u_resolution.y);\n"
+                + "  vec2 centred = (v_texCoords - 0.5) * vec2(aspect, 1.0);\n"
+                + "  float radius2 = dot(centred, centred);\n"
+                + "  vec2 warped = centred * (1.0 + u_lens * radius2);\n"
+                + "  vec2 uv = 0.5 + warped / vec2(aspect, 1.0);\n"
+                + "  vec2 direction = normalize(centred + vec2(0.00001));\n"
+                + "  vec2 fringe = direction * (u_chroma * radius2) / vec2(aspect, 1.0);\n"
+                + "  float red = texture2D(u_texture, uv + fringe).r;\n"
+                + "  float green = texture2D(u_texture, uv).g;\n"
+                + "  float blue = texture2D(u_texture, uv - fringe).b;\n"
+                + "  float inside = step(0.0, uv.x) * step(uv.x, 1.0)\n"
+                + "      * step(0.0, uv.y) * step(uv.y, 1.0);\n"
+                + "  float vignette = 1.0 - u_vignette * smoothstep(0.08, 0.82, radius2);\n"
+                + "  float grain = (hash(gl_FragCoord.xy + u_time) - 0.5) * u_grain;\n"
+                + "  float scan = 1.0 - u_scanlines * (0.5 + 0.5 * sin(gl_FragCoord.y * 3.14159));\n"
+                + "  vec3 colour = vec3(red, green, blue) * vignette * scan + grain;\n"
+                + "  gl_FragColor = vec4(max(colour, vec3(0.0)) * inside, 1.0) * v_color;\n"
+                + "}\n";
+
         private static final String WOLF_HEALTH_ICON_BASE64 =
                 "iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAYAAACM/rhtAAAIKElEQVR42u1YbUxU2Rl+zrkfM/cOCFrRHVQYHAQF2SLRrdpW"
                 + "1sS4iT+U1A71c/3o6ibGBLX90bTRO2iq1jbp+qNpxI9fNTXQhjW4uk1YwcSPpiqLWRcXVKCIgBWUkZlh5s695+2PnTFo/ECI"
@@ -460,6 +513,11 @@ public final class RustFpsScene extends PixelScene {
         private final Texture floorCastTexture;
         private final Pixmap floorCastPixmap;
         private final Texture wolfHealthIcon;
+        private final Color healthColor = new Color();
+        private FrameBuffer bodycamBuffer;
+        private ShaderProgram bodycamShader;
+        private int bodycamWidth = -1;
+        private int bodycamHeight = -1;
         private int grainFrame;
 
         FpsFrameLayer() {
@@ -497,6 +555,14 @@ public final class RustFpsScene extends PixelScene {
                 }
             }
             wolfHealthIcon = healthIcon;
+            bodycamShader = new ShaderProgram(BODYCAM_VERTEX_SHADER, BODYCAM_FRAGMENT_SHADER);
+            if (!bodycamShader.isCompiled()) {
+                Gdx.app.error("RustFpsScene", "Bodycam post-process shader failed: "
+                        + bodycamShader.getLog());
+                bodycamShader.dispose();
+                bodycamShader = null;
+            }
+            ensureBodycamBuffer(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
         }
 
         @Override
@@ -520,16 +586,25 @@ public final class RustFpsScene extends PixelScene {
             batch.setProjectionMatrix(renderCamera.combined);
 
             Gdx.gl.glClearColor(0.025f, 0.026f, 0.028f, 1.0f);
-            Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
 
             if (runtimeFailure != null) {
+                Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
                 drawFailure(width, height);
                 return;
             }
 
-            // The world and HUD use painter-ordered pseudo-3D/screen-space drawing.
-            // The weapon overlay runs later with its own depth buffer; keeping the
-            // world's depth state disabled prevents stale values rejecting wall spans.
+            // Render world geometry into a reusable target, then apply a real
+            // wide-angle bodycam lens pass. HUD, reticle and touch controls stay
+            // outside the target so they remain geometrically sharp.
+            FrameBuffer target = ensureBodycamBuffer((int)width, (int)height);
+            boolean postProcess = target != null && bodycamShader != null;
+            if (postProcess) {
+                target.begin();
+            }
+            Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
+
+            // The world uses painter-ordered pseudo-3D; the weapon has its own
+            // dedicated depth buffer and foreground mesh pass.
             boolean depthTestWasEnabled = Gdx.gl.glIsEnabled(GL20.GL_DEPTH_TEST);
             Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
             Gdx.gl.glEnable(GL20.GL_BLEND);
@@ -555,12 +630,19 @@ public final class RustFpsScene extends PixelScene {
             drawEnemy(width, height);
             shapes.end();
 
-            hudCamera.setToOrtho(false, width, height);
-            shapes.setProjectionMatrix(hudCamera.combined);
-            shapes.begin(ShapeRenderer.ShapeType.Filled);
-            drawVignette(width, height);
-            drawBodycamArtifacts(width, height);
-            shapes.end();
+            if (postProcess) {
+                target.end();
+                drawBodycamPostProcess(width, height, cameraState);
+            } else {
+                // Conservative fallback for devices where framebuffer/shader
+                // creation is unavailable.
+                hudCamera.setToOrtho(false, width, height);
+                shapes.setProjectionMatrix(hudCamera.combined);
+                shapes.begin(ShapeRenderer.ShapeType.Filled);
+                drawVignette(width, height);
+                drawBodycamArtifacts(width, height);
+                shapes.end();
+            }
 
             shapes.setProjectionMatrix(hudCamera.combined);
             shapes.begin(ShapeRenderer.ShapeType.Filled);
@@ -574,6 +656,59 @@ public final class RustFpsScene extends PixelScene {
             if (depthTestWasEnabled) {
                 Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);
             }
+        }
+
+        private FrameBuffer ensureBodycamBuffer(int width, int height) {
+            if (width <= 0 || height <= 0) {
+                return null;
+            }
+            if (bodycamBuffer != null && width == bodycamWidth && height == bodycamHeight) {
+                return bodycamBuffer;
+            }
+            if (bodycamBuffer != null) {
+                bodycamBuffer.dispose();
+                bodycamBuffer = null;
+            }
+            try {
+                bodycamBuffer = new FrameBuffer(Pixmap.Format.RGBA8888, width, height, false);
+                bodycamWidth = width;
+                bodycamHeight = height;
+                bodycamBuffer.getColorBufferTexture().setFilter(
+                        Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+                return bodycamBuffer;
+            } catch (RuntimeException error) {
+                Gdx.app.error("RustFpsScene", "Unable to allocate bodycam framebuffer", error);
+                bodycamWidth = -1;
+                bodycamHeight = -1;
+                return null;
+            }
+        }
+
+        private void drawBodycamPostProcess(float width, float height, float[] state) {
+            hudCamera.setToOrtho(false, width, height);
+            batch.setProjectionMatrix(hudCamera.combined);
+            batch.setShader(bodycamShader);
+            batch.disableBlending();
+            batch.begin();
+            bodycamShader.setUniformi("u_texture", 0);
+            bodycamShader.setUniformf("u_resolution", width, height);
+            bodycamShader.setUniformf("u_lens",
+                    clamp(state[RustFpsBridge.LENS_DISTORTION] * 0.50f, -0.15f, 0.22f));
+            bodycamShader.setUniformf("u_chroma",
+                    clamp(state[RustFpsBridge.CHROMATIC_ABERRATION] * 1.65f, 0.0f, 0.06f));
+            bodycamShader.setUniformf("u_vignette",
+                    clamp(state[RustFpsBridge.VIGNETTE] * 1.15f, 0.0f, 0.72f));
+            bodycamShader.setUniformf("u_grain",
+                    clamp(state[RustFpsBridge.SENSOR_GRAIN] * 0.72f, 0.0f, 0.08f));
+            bodycamShader.setUniformf("u_scanlines",
+                    clamp(state[RustFpsBridge.SCANLINE_STRENGTH] * 0.52f, 0.0f, 0.035f));
+            bodycamShader.setUniformf("u_time", ++grainFrame * 0.016f);
+            // FrameBuffer textures are vertically inverted relative to screen space.
+            batch.draw(bodycamBuffer.getColorBufferTexture(), 0.0f, 0.0f, width, height,
+                    0.0f, 1.0f, 1.0f, 0.0f);
+            batch.end();
+            batch.setShader(null);
+            batch.enableBlending();
         }
 
         private void drawFloorAndCeiling(float width, float height) {
@@ -1085,13 +1220,18 @@ public final class RustFpsScene extends PixelScene {
             shapes.begin(ShapeRenderer.ShapeType.Filled);
             shapes.setColor(0.025f, 0.028f, 0.032f, 0.96f);
             shapes.rect(barX, barY, barWidth, 9.0f);
-            if (healthRatio > 0.55f) {
-                shapes.setColor(0.16f, 0.34f, 0.23f, 1.0f);
-            } else if (healthRatio > 0.25f) {
-                shapes.setColor(0.43f, 0.31f, 0.13f, 1.0f);
+            // Smooth green -> amber -> red gradient. Full health is green;
+            // damage changes colour continuously instead of stepping at thresholds.
+            if (healthRatio >= 0.5f) {
+                float blend = (healthRatio - 0.5f) * 2.0f;
+                healthColor.set(0.68f, 0.45f, 0.09f, 1.0f)
+                        .lerp(0.13f, 0.42f, 0.24f, 1.0f, blend);
             } else {
-                shapes.setColor(0.48f, 0.13f, 0.12f, 1.0f);
+                float blend = healthRatio * 2.0f;
+                healthColor.set(0.66f, 0.095f, 0.085f, 1.0f)
+                        .lerp(0.68f, 0.45f, 0.09f, 1.0f, blend);
             }
+            shapes.setColor(healthColor);
             shapes.rect(barX + 1.0f, barY + 1.0f,
                     Math.max(0.0f, (barWidth - 2.0f) * healthRatio), 7.0f);
             shapes.end();
@@ -1174,6 +1314,14 @@ public final class RustFpsScene extends PixelScene {
             floorCastPixmap.dispose();
             if (wolfHealthIcon != null) {
                 wolfHealthIcon.dispose();
+            }
+            if (bodycamBuffer != null) {
+                bodycamBuffer.dispose();
+                bodycamBuffer = null;
+            }
+            if (bodycamShader != null) {
+                bodycamShader.dispose();
+                bodycamShader = null;
             }
             super.destroy();
         }
