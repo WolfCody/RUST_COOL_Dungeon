@@ -8,15 +8,20 @@
 use std::{
     io::Cursor,
     sync::{Mutex, MutexGuard, OnceLock},
+    time::{Duration, Instant},
 };
 
+use glam::{Quat, Vec3};
 use jni::{
     objects::{GlobalRef, JByteArray, JClass, JObject},
     sys::{jboolean, jfloat, jint},
     JNIEnv,
 };
 use kira::{
-    effect::reverb::ReverbBuilder, sound::static_sound::StaticSoundData, track::MainTrackBuilder,
+    effect::{compressor::CompressorBuilder, filter::FilterBuilder, reverb::ReverbBuilder},
+    listener::ListenerHandle,
+    sound::static_sound::{StaticSoundData, StaticSoundSettings},
+    track::{MainTrackBuilder, SpatialTrackBuilder, SpatialTrackHandle, TrackBuilder, TrackHandle},
     AudioManager, AudioManagerSettings, DefaultBackend, Tween,
 };
 
@@ -24,71 +29,281 @@ static ANDROID_CONTEXT: OnceLock<GlobalRef> = OnceLock::new();
 static AUDIO_ENGINE: OnceLock<Mutex<Option<WeaponAudioEngine>>> = OnceLock::new();
 static AUDIO_INIT_LOCK: Mutex<()> = Mutex::new(());
 
+const MAX_LIVE_SPATIAL_SHOTS: usize = 42;
+const SHOT_TAIL_RETENTION: Duration = Duration::from_millis(3_250);
+const MAX_LIVE_TRANSIENT_EMITTERS: usize = 20;
+
+/// Handles retained while one shot's direct, bass and reverberation paths finish.
+/// The source position is immutable for this shot, so a later shot cannot pull
+/// an already-playing report tail along with the player's moving listener.
+struct SpatialShotEmitter {
+    _bass: TrackHandle,
+    _tail: TrackHandle,
+    _mechanical: TrackHandle,
+    _spatial: SpatialTrackHandle,
+    expires_at: Instant,
+}
+
+struct TransientSpatialEmitter {
+    _spatial: SpatialTrackHandle,
+    expires_at: Instant,
+}
+
 struct WeaponAudioEngine {
     manager: AudioManager<DefaultBackend>,
+    listener: ListenerHandle,
+    reload_track: SpatialTrackHandle,
+    shot_emitters: Vec<SpatialShotEmitter>,
+    transient_emitters: Vec<TransientSpatialEmitter>,
     shots: Vec<StaticSoundData>,
+    ak47_mechanical: StaticSoundData,
     shot_rng: u32,
+    pitch_rng: u32,
     magazine_release: StaticSoundData,
     saiga_shot: StaticSoundData,
-    rifle_casing: StaticSoundData,
+    rifle_casings: Vec<StaticSoundData>,
+    casing_rng: u32,
     shotgun_casing: StaticSoundData,
     footsteps: Vec<StaticSoundData>,
     footstep_rng: u32,
+    footstep_left: bool,
 }
 
 impl WeaponAudioEngine {
     fn new(
         shot_takes: [Vec<u8>; 4],
         saiga_shot_bytes: Vec<u8>,
-        rifle_casing_bytes: Vec<u8>,
+        rifle_casing_takes: [Vec<u8>; 5],
         shotgun_casing_bytes: Vec<u8>,
-        footstep_takes: [Vec<u8>; 3],
+        footstep_takes: [Vec<u8>; 6],
         reload_bytes: Vec<u8>,
+        mechanical_click_bytes: Vec<u8>,
     ) -> Result<Self, String> {
         let shots = shot_takes
             .into_iter()
             .map(decode_sound)
             .collect::<Result<Vec<_>, _>>()?;
         let magazine_release = decode_sound(reload_bytes)?;
+        let ak47_mechanical = decode_sound(mechanical_click_bytes)?;
         let saiga_shot = decode_sound(saiga_shot_bytes)?;
-        let rifle_casing = decode_sound(rifle_casing_bytes)?;
+        let rifle_casings = rifle_casing_takes
+            .into_iter()
+            .map(decode_sound)
+            .collect::<Result<Vec<_>, _>>()?;
         let shotgun_casing = decode_sound(shotgun_casing_bytes)?;
         let footsteps = footstep_takes
             .into_iter()
             .map(decode_sound)
             .collect::<Result<Vec<_>, _>>()?;
 
-        // A restrained early-reflection tail gives the training stone halls
-        // room presence without washing out the mechanical transient.
+        // A conservative compressor contains peaks from overlapping shot
+        // layers. Spatial panning and distance attenuation are handled by
+        // Kira emitters below, not by stereo-pan constants in the samples.
         let settings = AudioManagerSettings {
+            capacities: kira::Capacities {
+                // 42 shot emitters × (spatial parent + 3 effect paths),
+                // 20 short-lived casings/footsteps, and one reload emitter.
+                sub_track_capacity: 192,
+                ..kira::Capacities::default()
+            },
             main_track_builder: MainTrackBuilder::new().with_effect(
-                ReverbBuilder::new()
-                    // More audible but still controlled stone-hall reflections:
-                    // preserve the close crack while extending the low-mid decay.
-                    .feedback(0.56)
-                    .damping(0.54)
-                    .stereo_width(0.68)
-                    .mix(0.20),
+                CompressorBuilder::new()
+                    .threshold(-3.0)
+                    .ratio(20.0)
+                    .attack_duration(Duration::from_millis(2))
+                    .release_duration(Duration::from_millis(120))
+                    .makeup_gain(-1.0)
+                    .mix(1.0),
             ),
             ..AudioManagerSettings::default()
         };
-        let manager = AudioManager::<DefaultBackend>::new(settings)
+        let mut manager = AudioManager::<DefaultBackend>::new(settings)
             .map_err(|error| format!("Kira could not open the Android audio output: {error}"))?;
+        let listener = manager
+            .add_listener(Vec3::ZERO, Quat::IDENTITY)
+            .map_err(|error| format!("Kira could not create the FPS listener: {error}"))?;
+
+        let reload_track = manager
+            .add_spatial_sub_track(
+                &listener,
+                Vec3::ZERO,
+                SpatialTrackBuilder::new()
+                    .distances((0.55, 7.0))
+                    .spatialization_strength(0.58),
+            )
+            .map_err(|error| format!("Kira could not create reload emitter: {error}"))?;
 
         Ok(Self {
             manager,
+            listener,
+            reload_track,
+            shot_emitters: Vec::with_capacity(MAX_LIVE_SPATIAL_SHOTS),
+            transient_emitters: Vec::with_capacity(MAX_LIVE_TRANSIENT_EMITTERS),
             shots,
+            ak47_mechanical,
             shot_rng: 0xA341_316C,
+            pitch_rng: 0x51A7_2026,
             magazine_release,
             saiga_shot,
-            rifle_casing,
+            rifle_casings,
+            casing_rng: 0xCA51_6E01,
             shotgun_casing,
             footsteps,
             footstep_rng: 0xF007_5700,
+            footstep_left: true,
         })
     }
 
-    fn play_events(&mut self, flags: u32, volume: f32) {
+    fn update_listener(&mut self, pose: crate::AudioSpatialPose, yaw_radians: f32) {
+        self.listener
+            .set_position(Vec3::from_array(pose.listener), Tween::default());
+        // Game yaw zero faces +Y; after mapping world (X,Y,Z) to Kira
+        // (X,Z,-Y), the unrotated listener correctly faces -Z.
+        self.listener
+            .set_orientation(Quat::from_rotation_y(-yaw_radians), Tween::default());
+    }
+
+    /// Follow the live player camera even while previously emitted sounds are
+    /// still playing and no new one-shot event has occurred.
+    fn update_listener_pose(&mut self, player_x: f32, player_y: f32, player_yaw: f32) {
+        if let Some(pose) = crate::spatial_pose(player_x, player_y, player_yaw) {
+            self.update_listener(pose, player_yaw);
+        }
+    }
+
+    /// Play a short sound from an immutable world position. Casings and
+    /// footfalls must not jump to the next event's position while still ringing.
+    fn play_spatial_transient(
+        &mut self,
+        position: [f32; 3],
+        sample: StaticSoundData,
+        distances: (f32, f32),
+        spatialization: f32,
+        retention: Duration,
+    ) {
+        let listener_id = self.listener.id();
+        let mut spatial = match self.manager.add_spatial_sub_track(
+            listener_id,
+            Vec3::from_array(position),
+            SpatialTrackBuilder::new()
+                .distances(distances)
+                .spatialization_strength(spatialization)
+                .persist_until_sounds_finish(true),
+        ) {
+            Ok(track) => track,
+            Err(_) => return,
+        };
+        if spatial.play(sample).is_err() {
+            return;
+        }
+
+        if self.transient_emitters.len() >= MAX_LIVE_TRANSIENT_EMITTERS {
+            self.transient_emitters.remove(0);
+        }
+        self.transient_emitters.push(TransientSpatialEmitter {
+            _spatial: spatial,
+            expires_at: Instant::now() + retention,
+        });
+    }
+
+    /// Give every gun report a fixed world-space emitter. The direct crack,
+    /// filtered body, room tail and mechanism transient are mixed underneath
+    /// the same Kira spatial parent, but later shots never move earlier tails.
+    fn play_layered_report(
+        &mut self,
+        sample: StaticSoundData,
+        playback_rate: f64,
+        mechanical: Option<StaticSoundData>,
+        pose: crate::AudioSpatialPose,
+    ) {
+        let dx = pose.muzzle[0] - pose.listener[0];
+        let dy = pose.muzzle[1] - pose.listener[1];
+        let dz = pose.muzzle[2] - pose.listener[2];
+        let source_distance = (dx * dx + dy * dy + dz * dz).sqrt();
+        let mix = crate::shot_mix(source_distance, true, false);
+        let listener_id = self.listener.id();
+
+        let mut spatial = match self.manager.add_spatial_sub_track(
+            listener_id,
+            Vec3::from_array(pose.muzzle),
+            SpatialTrackBuilder::new()
+                .distances((1.35, 18.0))
+                .spatialization_strength(0.94)
+                .persist_until_sounds_finish(true)
+                .sub_track_capacity(3),
+        ) {
+            Ok(track) => track,
+            Err(_) => return,
+        };
+
+        let mut bass = match spatial
+            .add_sub_track(TrackBuilder::new().with_effect(FilterBuilder::new().cutoff(155.0)))
+        {
+            Ok(track) => track,
+            Err(_) => return,
+        };
+        let mut tail = match spatial.add_sub_track(
+            TrackBuilder::new().with_effect(
+                ReverbBuilder::new()
+                    .feedback(0.38)
+                    .damping(0.72)
+                    .stereo_width(0.42)
+                    .mix(1.0),
+            ),
+        ) {
+            Ok(track) => track,
+            Err(_) => return,
+        };
+        let mut mechanical_track = match spatial.add_sub_track(TrackBuilder::new()) {
+            Ok(track) => track,
+            Err(_) => return,
+        };
+
+        let direct_settings = StaticSoundSettings::new()
+            .playback_rate(playback_rate)
+            .volume(gain_to_decibels(mix.blast));
+        let bass_settings = StaticSoundSettings::new()
+            .playback_rate(playback_rate)
+            .volume(gain_to_decibels(mix.blast * 0.24));
+        let tail_settings = StaticSoundSettings::new()
+            .playback_rate(playback_rate)
+            .volume(gain_to_decibels(mix.tail * 0.13));
+
+        if spatial
+            .play(sample.clone().with_settings(direct_settings))
+            .is_err()
+        {
+            return;
+        }
+        let _ = bass.play(sample.clone().with_settings(bass_settings));
+        let _ = tail.play(sample.with_settings(tail_settings));
+        if let Some(mechanical_sample) = mechanical {
+            let settings = StaticSoundSettings::new().volume(gain_to_decibels(mix.mech * 0.28));
+            let _ = mechanical_track.play(mechanical_sample.with_settings(settings));
+        }
+
+        // At 10 rounds/sec this retains approximately three seconds of spatial
+        // shot history within Kira's default global track budget.
+        if self.shot_emitters.len() >= MAX_LIVE_SPATIAL_SHOTS {
+            self.shot_emitters.remove(0);
+        }
+        self.shot_emitters.push(SpatialShotEmitter {
+            _bass: bass,
+            _tail: tail,
+            _mechanical: mechanical_track,
+            _spatial: spatial,
+            expires_at: Instant::now() + SHOT_TAIL_RETENTION,
+        });
+    }
+
+    fn play_events(
+        &mut self,
+        flags: u32,
+        volume: f32,
+        player_x: f32,
+        player_y: f32,
+        player_yaw: f32,
+    ) {
         let volume = volume.clamp(0.0, 1.0);
         let decibels: f32 = if volume <= 0.000_001 {
             -72.0
@@ -102,40 +317,86 @@ impl WeaponAudioEngine {
             return;
         }
 
+        let Some(pose) = crate::spatial_pose(player_x, player_y, player_yaw) else {
+            return;
+        };
+        self.update_listener(pose, player_yaw);
+        let now = Instant::now();
+        self.shot_emitters
+            .retain(|emitter| emitter.expires_at > now);
+        self.transient_emitters
+            .retain(|emitter| emitter.expires_at > now);
+
         // These flags are edge-triggered by the Rust fixed-step simulation.
-        // Every event is pre-decoded, avoiding decode work on the fire event.
+        // The listener pose is also refreshed independently on every FPS frame.
         if flags & 0x01 != 0 {
-            // Select among independently recorded reports without allocating
-            // or decoding anything during the firing event.
             if let Some(selected) = crate::next_shot_variant(&mut self.shot_rng, self.shots.len()) {
-                // Play the selected owner-approved take without pitch, rate,
-                // EQ or per-shot gain variation.
+                let playback_rate = crate::next_shot_pitch_variation(&mut self.pitch_rng);
                 let shot = self.shots[selected].clone();
-                let _ = self.manager.play(shot);
+                // Do not layer the metallic click on top of every muzzle report:
+                // it rings like a small bell on the phone speaker. Keep the
+                // recorded mechanism sample for the explicit reload keyframes.
+                self.play_layered_report(shot, playback_rate, None, pose);
             }
         }
         if flags & 0x02 != 0 {
-            let _ = self.manager.play(self.magazine_release.clone());
+            self.reload_track
+                .set_position(Vec3::from_array(pose.reload), Tween::default());
+            let reload = self.magazine_release.clone().volume(gain_to_decibels(0.78));
+            let _ = self.reload_track.play(reload);
         }
-        // Separate firearm profiles: AK-102 uses four recorded near-field
-        // takes; Saiga-12 has its own heavier procedural 12-gauge response.
+        // The Rust reload timeline emits these at the magazine insertion and
+        // bolt-release keyframes. Keep their source attached to the hands.
+        if flags & 0x04 != 0 {
+            self.reload_track
+                .set_position(Vec3::from_array(pose.reload), Tween::default());
+            let click = self.ak47_mechanical.clone().volume(gain_to_decibels(0.22));
+            let _ = self.reload_track.play(click);
+        }
+        if flags & 0x08 != 0 {
+            self.reload_track
+                .set_position(Vec3::from_array(pose.reload), Tween::default());
+            let click = self.ak47_mechanical.clone().volume(gain_to_decibels(0.34));
+            let _ = self.reload_track.play(click);
+        }
         if flags & 0x20 != 0 {
-            let _ = self.manager.play(self.saiga_shot.clone());
+            let playback_rate = crate::next_shot_pitch_variation(&mut self.pitch_rng);
+            let shot = self.saiga_shot.clone();
+            self.play_layered_report(shot, playback_rate, None, pose);
         }
-        // Casing events are emitted later by the Rust fixed-step scheduler,
-        // after the action of the bolt/ejector, not baked into the gunshot.
         if flags & 0x40 != 0 {
-            let _ = self.manager.play(self.rifle_casing.clone());
+            // Brass-on-tile recordings produced a bell-like ring after rifle
+            // shots on phone speakers. Keep event/RNG progression deterministic,
+            // but intentionally do not emit this metallic casing sound.
+            let _ = crate::next_shot_variant(&mut self.casing_rng, self.rifle_casings.len());
         }
         if flags & 0x80 != 0 {
-            let _ = self.manager.play(self.shotgun_casing.clone());
+            let hull = self.shotgun_casing.clone().volume(gain_to_decibels(0.42));
+            self.play_spatial_transient(
+                pose.casing,
+                hull,
+                (0.85, 10.0),
+                0.92,
+                Duration::from_millis(950),
+            );
         }
         if flags & 0x100 != 0 {
             if let Some(index) =
-                crate::next_shot_variant(&mut self.footstep_rng, self.footsteps.len())
+                crate::next_footstep_variant(&mut self.footstep_rng, &mut self.footstep_left, 3)
             {
-                let step = self.footsteps[index].clone();
-                let _ = self.manager.play(step);
+                let step_position = if index < 3 {
+                    pose.left_footstep
+                } else {
+                    pose.right_footstep
+                };
+                let step = self.footsteps[index].clone().volume(gain_to_decibels(0.48));
+                self.play_spatial_transient(
+                    step_position,
+                    step,
+                    (1.35, 8.0),
+                    0.90,
+                    Duration::from_millis(650),
+                );
             }
         }
     }
@@ -207,12 +468,20 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     shot_three: JByteArray<'_>,
     shot_four: JByteArray<'_>,
     saiga_shot: JByteArray<'_>,
-    rifle_casing: JByteArray<'_>,
+    casing_one: JByteArray<'_>,
+    casing_two: JByteArray<'_>,
+    casing_three: JByteArray<'_>,
+    casing_four: JByteArray<'_>,
+    casing_five: JByteArray<'_>,
     shotgun_casing: JByteArray<'_>,
     footstep_one: JByteArray<'_>,
     footstep_two: JByteArray<'_>,
     footstep_three: JByteArray<'_>,
+    footstep_four: JByteArray<'_>,
+    footstep_five: JByteArray<'_>,
+    footstep_six: JByteArray<'_>,
     reload: JByteArray<'_>,
+    mechanical_click: JByteArray<'_>,
 ) -> jboolean {
     if let Err(error) = initialize_context(&mut env, &context) {
         let _ = env.throw_new("java/lang/IllegalStateException", error);
@@ -254,7 +523,35 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             return 0;
         }
     };
-    let rifle_casing_bytes = match byte_array(&mut env, &rifle_casing) {
+    let casing_one_bytes = match byte_array(&mut env, &casing_one) {
+        Ok(value) => value,
+        Err(error) => {
+            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
+            return 0;
+        }
+    };
+    let casing_two_bytes = match byte_array(&mut env, &casing_two) {
+        Ok(value) => value,
+        Err(error) => {
+            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
+            return 0;
+        }
+    };
+    let casing_three_bytes = match byte_array(&mut env, &casing_three) {
+        Ok(value) => value,
+        Err(error) => {
+            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
+            return 0;
+        }
+    };
+    let casing_four_bytes = match byte_array(&mut env, &casing_four) {
+        Ok(value) => value,
+        Err(error) => {
+            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
+            return 0;
+        }
+    };
+    let casing_five_bytes = match byte_array(&mut env, &casing_five) {
         Ok(value) => value,
         Err(error) => {
             let _ = env.throw_new("java/lang/IllegalArgumentException", error);
@@ -290,7 +587,37 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         }
     };
 
+    let footstep_four_bytes = match byte_array(&mut env, &footstep_four) {
+        Ok(value) => value,
+        Err(error) => {
+            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
+            return 0;
+        }
+    };
+    let footstep_five_bytes = match byte_array(&mut env, &footstep_five) {
+        Ok(value) => value,
+        Err(error) => {
+            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
+            return 0;
+        }
+    };
+    let footstep_six_bytes = match byte_array(&mut env, &footstep_six) {
+        Ok(value) => value,
+        Err(error) => {
+            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
+            return 0;
+        }
+    };
+
     let reload_bytes = match byte_array(&mut env, &reload) {
+        Ok(value) => value,
+        Err(error) => {
+            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
+            return 0;
+        }
+    };
+
+    let mechanical_click_bytes = match byte_array(&mut env, &mechanical_click) {
         Ok(value) => value,
         Err(error) => {
             let _ = env.throw_new("java/lang/IllegalArgumentException", error);
@@ -306,10 +633,24 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             shot_four_bytes,
         ],
         saiga_shot_bytes,
-        rifle_casing_bytes,
+        [
+            casing_one_bytes,
+            casing_two_bytes,
+            casing_three_bytes,
+            casing_four_bytes,
+            casing_five_bytes,
+        ],
         shotgun_casing_bytes,
-        [footstep_one_bytes, footstep_two_bytes, footstep_three_bytes],
+        [
+            footstep_one_bytes,
+            footstep_two_bytes,
+            footstep_three_bytes,
+            footstep_four_bytes,
+            footstep_five_bytes,
+            footstep_six_bytes,
+        ],
         reload_bytes,
+        mechanical_click_bytes,
     ) {
         Ok(value) => value,
         Err(error) => {
@@ -322,6 +663,23 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     1
 }
 
+/// Update only the spatial listener. This is a compact three-float JNI call,
+/// separate from event playback, so moving the player continues to pan active
+/// source tails even during frames with no new sound events.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeUpdateAudioListenerPose(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    player_x: jfloat,
+    player_y: jfloat,
+    player_yaw: jfloat,
+) {
+    if let Some(engine) = lock_audio_engine().as_mut() {
+        engine.update_listener_pose(player_x, player_y, player_yaw);
+    }
+}
+
 /// Play Rust simulation events through the native Kira mixer.
 #[allow(unsafe_code)]
 #[no_mangle]
@@ -330,9 +688,12 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     _class: JClass<'_>,
     flags: jint,
     volume: jfloat,
+    player_x: jfloat,
+    player_y: jfloat,
+    player_yaw: jfloat,
 ) {
     if let Some(engine) = lock_audio_engine().as_mut() {
-        engine.play_events(flags as u32, volume);
+        engine.play_events(flags as u32, volume, player_x, player_y, player_yaw);
     }
 }
 
@@ -367,5 +728,14 @@ mod tests {
         };
         assert!(gain_db.is_finite());
         assert_eq!(gain_db, -72.0);
+    }
+}
+
+/// Convert a linear layer gain to decibels without ever producing -infinity.
+fn gain_to_decibels(gain: f32) -> f32 {
+    if !gain.is_finite() || gain <= 0.000_001 {
+        -72.0
+    } else {
+        20.0 * gain.clamp(0.0, 1.0).log10()
     }
 }

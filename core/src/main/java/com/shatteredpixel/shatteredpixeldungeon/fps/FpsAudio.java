@@ -1,86 +1,65 @@
 package com.shatteredpixel.shatteredpixeldungeon.fps;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.audio.Sound;
-import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.utils.Base64Coder;
 import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
 
 /**
- * Recorded AK-47 shot and reload samples for Rust-owned FPS events.
+ * Rust-only sound event adapter for the first-person 3D world.
  *
- * Rust decides event timing and owns non-approved procedural placeholder events.
- * Owner-approved AK firing and reload recordings are loaded and played without source processing.
+ * Java may read packaged recordings and forward them through JNI, but it never
+ * creates or plays LibGDX Sound instances for FPS-world events. If the native
+ * Kira/AAudio backend is unavailable, FPS SFX remain silent while gameplay
+ * continues; the ordinary 2D game's audio path is unaffected.
  */
 public final class FpsAudio implements AutoCloseable {
 
-    // v10 separates unchanged owner-approved recordings from earlier processed caches.
-    private static final String CACHE_DIRECTORY = "fps-audio-v10/";
-
     private final RustFpsBridge bridge;
     private final boolean nativeMixer;
-    private final Sound[] shots;
-    private final Sound saigaShot;
-    private final Sound rifleCasing;
-    private final Sound shotgunCasing;
-    private final Sound[] footsteps;
-    private final Sound magazineRelease;
-    private int shotSequence;
-    private int footstepSequence;
 
     public FpsAudio(RustFpsBridge bridge) {
         this.bridge = bridge;
-        byte[][] shotWaves = new byte[4][];
-        for (int take = 0; take < shotWaves.length; take++) {
-            shotWaves[take] = readBundledShot(take);
-        }
-
-        byte[] saigaShotWave = bridge.generateSaigaShot();
-        byte[] rifleCasingWave = bridge.generateCasing(0);
-        byte[] shotgunCasingWave = bridge.generateCasing(1);
-        byte[][] footstepWaves = new byte[][] {
-                bridge.generateFootstep(0),
-                bridge.generateFootstep(1),
-                bridge.generateFootstep(2)
-        };
 
         boolean initialized = false;
         try {
+            byte[][] shotWaves = new byte[4][];
+            for (int take = 0; take < shotWaves.length; take++) {
+                shotWaves[take] = readBundledShot(take);
+            }
+
+            byte[] saigaShotWave = readBundledMp3("fps_audio/saiga12_report.mp3.b64");
+            byte[][] rifleCasingTakes = new byte[5][];
+            for (int take = 0; take < rifleCasingTakes.length; take++) {
+                rifleCasingTakes[take] = readBundledMp3(
+                        "fps_audio/casing_drop_0" + (take + 1) + ".mp3.b64");
+            }
+            byte[] shotgunCasingWave = bridge.generateCasing(1);
+            byte[] footstepOneWave = readBundledOgg("fps_audio/fantozzi_stonel1.ogg.b64");
+            byte[] footstepTwoWave = readBundledOgg("fps_audio/fantozzi_stonel2.ogg.b64");
+            byte[] footstepThreeWave = readBundledOgg("fps_audio/fantozzi_stonel3.ogg.b64");
+            byte[] footstepFourWave = readBundledOgg("fps_audio/fantozzi_stoner1.ogg.b64");
+            byte[] footstepFiveWave = readBundledOgg("fps_audio/fantozzi_stoner2.ogg.b64");
+            byte[] footstepSixWave = readBundledOgg("fps_audio/fantozzi_stoner3.ogg.b64");
             byte[] reloadTake = Gdx.files.internal("fps_audio/ak47_reload.ogg").readBytes();
+            byte[] mechanicalClick = readBundledOgg("fps_audio/ak47_click.ogg.b64");
+
             initialized = bridge.initializeNativeAudio(
                     Gdx.app, shotWaves[0], shotWaves[1], shotWaves[2], shotWaves[3],
-                    saigaShotWave, rifleCasingWave, shotgunCasingWave,
-                    footstepWaves[0], footstepWaves[1], footstepWaves[2],
-                    reloadTake);
-        } catch (RuntimeException ignored) {
-            // Keep the LibGDX Sound fallback if an asset or native device is unavailable.
+                    saigaShotWave, rifleCasingTakes[0], rifleCasingTakes[1],
+                    rifleCasingTakes[2], rifleCasingTakes[3], rifleCasingTakes[4],
+                    shotgunCasingWave, footstepOneWave, footstepTwoWave, footstepThreeWave,
+                    footstepFourWave, footstepFiveWave, footstepSixWave,
+                    reloadTake, mechanicalClick);
+        } catch (RuntimeException error) {
+            logNativeAudioUnavailable(error);
         }
         nativeMixer = initialized;
 
-        if (nativeMixer) {
-            // Playback is owned by the Rust Kira mixer; don't keep duplicate OpenAL samples.
-            shots = null;
-            saigaShot = null;
-            rifleCasing = null;
-            shotgunCasing = null;
-            footsteps = null;
-            magazineRelease = null;
-        } else {
-            shots = new Sound[4];
-            for (int take = 0; take < shots.length; take++) {
-                shots[take] = loadBundledSound("ak102-near-take-" + (take + 1) + ".wav",
-                        "fps_audio/ak47_near_take_0" + (take + 1) + ".wav.b64",
-                        shotWaves[take]);
-            }
-            saigaShot = loadSound("saiga12-shot.wav", saigaShotWave);
-            rifleCasing = loadSound("rifle-casing.wav", rifleCasingWave);
-            shotgunCasing = loadSound("shotgun-hull.wav", shotgunCasingWave);
-            footsteps = new Sound[footstepWaves.length];
-            for (int index = 0; index < footsteps.length; index++) {
-                footsteps[index] = loadSound("stone-footstep-" + index + ".wav", footstepWaves[index]);
-            }
-            magazineRelease = loadAssetSound("fps_audio/ak47_reload.ogg");
+        if (!nativeMixer) {
+            // Deliberately do not fall back to LibGDX/OpenAL for the 3D world.
+            // A silent, playable scene is preferable to a second cartoonish mixer.
+            logNativeAudioUnavailable(null);
         }
     }
 
@@ -93,15 +72,43 @@ public final class FpsAudio implements AutoCloseable {
             if (!isPcmWave(sample)) {
                 throw new IllegalStateException("The approved AK recording is not a valid PCM WAV");
             }
-            // Owner-approved source bytes must reach the mixer unchanged.
+            // Preserve the attributed CC0 recording bytes; processing belongs in Rust/Kira.
             return sample;
         } catch (RuntimeException error) {
-            String message = "Required AK recording could not be loaded: " + assetPath
-                    + ". A synthesized replacement is intentionally disabled.";
-            if (Gdx.app != null) {
-                Gdx.app.error("FpsAudio", message, error);
-            }
+            String message = "Required AK recording could not be loaded: " + assetPath;
             throw new IllegalStateException(message, error);
+        }
+    }
+
+    private byte[] readBundledMp3(String assetPath) {
+        try {
+            String encoded = Gdx.files.internal(assetPath)
+                    .readString("UTF-8").replaceAll("\\s", "");
+            byte[] sample = Base64Coder.decode(encoded);
+            if (sample.length < 128 || sample[0] != 'I'
+                    || sample[1] != 'D' || sample[2] != '3') {
+                throw new IllegalStateException("The bundled recording is not MP3 data");
+            }
+            return sample;
+        } catch (RuntimeException error) {
+            throw new IllegalStateException(
+                    "Required MP3 recording could not be loaded: " + assetPath, error);
+        }
+    }
+
+    private byte[] readBundledOgg(String assetPath) {
+        try {
+            String encoded = Gdx.files.internal(assetPath)
+                    .readString("UTF-8").replaceAll("\\s", "");
+            byte[] sample = Base64Coder.decode(encoded);
+            if (sample.length < 32 || sample[0] != 'O' || sample[1] != 'g'
+                    || sample[2] != 'g' || sample[3] != 'S') {
+                throw new IllegalStateException("The approved mechanical recording is not OGG data");
+            }
+            return sample;
+        } catch (RuntimeException error) {
+            throw new IllegalStateException(
+                    "Required AK mechanical recording could not be loaded: " + assetPath, error);
         }
     }
 
@@ -111,116 +118,43 @@ public final class FpsAudio implements AutoCloseable {
                 && wave[8] == 'W' && wave[9] == 'A' && wave[10] == 'V' && wave[11] == 'E';
     }
 
-    /** Play only the one-shot events newly emitted by the Rust simulation. */
-    public void playEvents(int flags) {
-        // FPS gunshots need a linear master-fader response. The legacy
-        // square curve made mid-range SFX settings unnecessarily quiet.
-        float volume = SPDSettings.soundFx()
-                ? Math.max(0, Math.min(10, SPDSettings.SFXVol())) / 10.0f : 0.0f;
-        if (nativeMixer) {
-            bridge.playNativeAudioEvents(flags, volume);
+    private static void logNativeAudioUnavailable(RuntimeException error) {
+        if (Gdx.app == null) {
             return;
         }
-        if ((flags & RustFpsBridge.EVENT_SHOT) != 0 && shots != null && shots.length > 0) {
-            Sound selected = shots[shotSequence];
-            shotSequence = (shotSequence + 1) % shots.length;
-            play(selected, flags, RustFpsBridge.EVENT_SHOT, volume);
-        }
-        play(saigaShot, flags, RustFpsBridge.EVENT_SAIGA_SHOT, volume);
-        play(rifleCasing, flags, RustFpsBridge.EVENT_RIFLE_CASING, volume);
-        play(shotgunCasing, flags, RustFpsBridge.EVENT_SHOTGUN_HULL, volume);
-        if (footsteps != null && footsteps.length > 0
-                && (flags & RustFpsBridge.EVENT_FOOTSTEP) != 0) {
-            Sound selectedStep = footsteps[footstepSequence];
-            footstepSequence = (footstepSequence + 1) % footsteps.length;
-            play(selectedStep, flags, RustFpsBridge.EVENT_FOOTSTEP, volume);
-        }
-        play(magazineRelease, flags, RustFpsBridge.EVENT_RELOAD_STARTED, volume);
-    }
-
-    private static void play(Sound sound, int flags, int event, float volume) {
-        if (sound != null && volume > 0.0f && (flags & event) != 0) {
-            sound.play(volume);
+        String message = "Rust/Kira FPS audio is unavailable; 3D-world sounds are disabled "
+                + "instead of falling back to LibGDX.";
+        if (error == null) {
+            Gdx.app.error("FpsAudio", message);
+        } else {
+            Gdx.app.error("FpsAudio", message, error);
         }
     }
 
-    private static Sound loadBundledSound(String name, String assetPath, byte[] fallbackWave) {
-        try {
-            FileHandle file = Gdx.files.local(CACHE_DIRECTORY + name);
-            file.parent().mkdirs();
-            if (!file.exists()) {
-                byte[] wave = fallbackWave;
-                if (assetPath != null) {
-                    try {
-                        String encoded = Gdx.files.internal(assetPath)
-                                .readString("UTF-8").replaceAll("\\s", "");
-                        byte[] decoded = Base64Coder.decode(encoded);
-                        wave = isPcmWave(decoded) ? decoded : fallbackWave;
-                    } catch (RuntimeException ignored) {
-                        // Retain the generated fallback if the bundled recording cannot be read.
-                    }
-                }
-                file.writeBytes(wave, false);
-            }
-            return Gdx.audio.newSound(file);
-        } catch (RuntimeException error) {
-            // Missing audio support must not prevent the FPS scene from starting.
-            return null;
+    /**
+     * Keep the spatial listener attached to the current first-person camera.
+     * This does not start sounds and is safe to call on frames with no events.
+     */
+    public void updateListenerPose(float playerX, float playerY, float playerYaw) {
+        if (nativeMixer) {
+            bridge.updateNativeAudioListenerPose(playerX, playerY, playerYaw);
         }
     }
 
-
-    private static Sound loadAssetSound(String assetPath) {
-        try {
-            return Gdx.audio.newSound(Gdx.files.internal(assetPath));
-        } catch (RuntimeException error) {
-            String message = "Required owner-approved reload recording could not be loaded: " + assetPath;
-            if (Gdx.app != null) {
-                Gdx.app.error("FpsAudio", message, error);
-            }
-            throw new IllegalStateException(message, error);
+    /** Play only the one-shot events emitted by the Rust simulation. */
+    public void playEvents(int flags, float playerX, float playerY, float playerYaw) {
+        if (!nativeMixer || flags == 0) {
+            return;
         }
-    }
-
-    private static Sound loadSound(String name, byte[] generatedWave) {
-        try {
-            FileHandle file = Gdx.files.local(CACHE_DIRECTORY + name);
-            file.parent().mkdirs();
-            if (!file.exists()) {
-                file.writeBytes(generatedWave, false);
-            }
-            return Gdx.audio.newSound(file);
-        } catch (RuntimeException error) {
-            // Missing audio support must not prevent the FPS scene from starting.
-            return null;
-        }
+        float volume = SPDSettings.soundFx()
+                ? Math.max(0, Math.min(10, SPDSettings.SFXVol())) / 10.0f : 0.0f;
+        bridge.playNativeAudioEvents(flags, volume, playerX, playerY, playerYaw);
     }
 
     @Override
     public void close() {
         if (nativeMixer) {
             bridge.shutdownNativeAudio();
-            return;
-        }
-        if (shots != null) {
-            for (Sound sound : shots) {
-                dispose(sound);
-            }
-        }
-        dispose(saigaShot);
-        dispose(rifleCasing);
-        dispose(shotgunCasing);
-        if (footsteps != null) {
-            for (Sound sound : footsteps) {
-                dispose(sound);
-            }
-        }
-        dispose(magazineRelease);
-    }
-
-    private static void dispose(Sound sound) {
-        if (sound != null) {
-            sound.dispose();
         }
     }
 }

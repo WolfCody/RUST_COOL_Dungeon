@@ -293,33 +293,52 @@ public final class RustFpsBridge implements AutoCloseable {
         return sample;
     }
 
-    /** Initialize the API 26+ native Kira/AAudio mixer; false selects LibGDX. */
+    /** Initialize the API 26+ native Kira/AAudio mixer; false leaves FPS SFX silent. */
     public boolean initializeNativeAudio(Object androidContext,
                                           byte[] shotOne, byte[] shotTwo,
                                           byte[] shotThree, byte[] shotFour,
-                                          byte[] saigaShot, byte[] rifleCasing,
-                                          byte[] shotgunCasing, byte[] footstepOne,
+                                          byte[] saigaShot,
+                                          byte[] casingOne, byte[] casingTwo,
+                                          byte[] casingThree, byte[] casingFour,
+                                          byte[] casingFive, byte[] shotgunCasing,
+                                          byte[] footstepOne,
                                           byte[] footstepTwo, byte[] footstepThree,
-                                          byte[] reload) {
+                                          byte[] footstepFour, byte[] footstepFive,
+                                          byte[] footstepSix, byte[] reload,
+                                          byte[] mechanicalClick) {
         if (!ensureNativeAudioLibraryLoaded()) {
             return false;
         }
         try {
             return nativeInitializeAudio(androidContext, shotOne, shotTwo, shotThree, shotFour,
-                    saigaShot, rifleCasing, shotgunCasing, footstepOne, footstepTwo,
-                    footstepThree, reload);
+                    saigaShot, casingOne, casingTwo, casingThree, casingFour, casingFive,
+                    shotgunCasing, footstepOne, footstepTwo, footstepThree, footstepFour,
+                    footstepFive, footstepSix, reload, mechanicalClick);
         } catch (LinkageError | RuntimeException error) {
             nativeAudioAvailable = false;
             return false;
         }
     }
 
-    public void playNativeAudioEvents(int flags, float volume) {
+    /** Refresh Kira's listener independently from one-shot sound events. */
+    public void updateNativeAudioListenerPose(float playerX, float playerY, float playerYaw) {
         if (!nativeAudioAvailable) {
             return;
         }
         try {
-            nativePlayAudioEvents(flags, volume);
+            nativeUpdateAudioListenerPose(playerX, playerY, playerYaw);
+        } catch (LinkageError ignored) {
+            nativeAudioAvailable = false;
+        }
+    }
+
+    public void playNativeAudioEvents(int flags, float volume,
+                                      float playerX, float playerY, float playerYaw) {
+        if (!nativeAudioAvailable) {
+            return;
+        }
+        try {
+            nativePlayAudioEvents(flags, volume, playerX, playerY, playerYaw);
         } catch (LinkageError ignored) {
             nativeAudioAvailable = false;
         }
@@ -355,10 +374,15 @@ public final class RustFpsBridge implements AutoCloseable {
     private static native byte[] nativeGenerateFootstep(int variation);
     private static native boolean nativeInitializeAudio(Object context,
             byte[] shotOne, byte[] shotTwo, byte[] shotThree, byte[] shotFour,
-            byte[] saigaShot, byte[] rifleCasing, byte[] shotgunCasing,
-            byte[] footstepOne, byte[] footstepTwo, byte[] footstepThree,
-            byte[] reload);
-    private static native void nativePlayAudioEvents(int flags, float volume);
+            byte[] saigaShot, byte[] casingOne, byte[] casingTwo,
+            byte[] casingThree, byte[] casingFour, byte[] casingFive,
+            byte[] shotgunCasing, byte[] footstepOne, byte[] footstepTwo, byte[] footstepThree,
+            byte[] footstepFour, byte[] footstepFive, byte[] footstepSix,
+            byte[] reload, byte[] mechanicalClick);
+    private static native void nativeUpdateAudioListenerPose(
+            float playerX, float playerY, float playerYaw);
+    private static native void nativePlayAudioEvents(int flags, float volume,
+            float playerX, float playerY, float playerYaw);
     private static native void nativeShutdownAudio();
     private static native long nativeCreate();
     private static native long nativeCreateFromLevel(int width, int height,
