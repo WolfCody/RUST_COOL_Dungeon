@@ -25,7 +25,7 @@ const MAX_FRAME_SECONDS: f64 = 0.25;
 const MAX_STEPS_PER_FRAME: u32 = 8;
 const MAX_MAP_CELLS: usize = 65_536;
 const MAX_RAY_DISTANCE: f32 = 64.0;
-const ENEMY_SIGHT_RANGE: f32 = 8.0;
+const ENEMY_SIGHT_RANGE: f32 = 10.0;
 const ENEMY_RADIUS: f32 = 0.4;
 const MAX_RENDERED_ENEMIES: usize = 3;
 const ENEMY_COUNT_INDEX: usize = 31;
@@ -50,7 +50,7 @@ struct FpsSessionConfig {
     solid: Vec<bool>,
     player_position: Vec2,
     player_yaw: f32,
-    enemy_spawns: Vec<(u64, Vec2, i32)>,
+    enemy_spawns: Vec<(u64, Vec2, i32, EnemyConfig)>,
     player_hp: i32,
 }
 
@@ -130,13 +130,13 @@ impl AndroidFpsSession {
             ));
         }
         let mut enemies = Vec::with_capacity(enemy_spawns.len());
-        for (enemy_id, enemy_position, enemy_hp) in enemy_spawns {
+        for (enemy_id, enemy_position, enemy_hp, enemy_config) in enemy_spawns {
             if !collision.can_occupy(enemy_position, ENEMY_RADIUS) {
                 return Err(format!(
                     "enemy {enemy_id} spawn is inside a solid cell or outside the map"
                 ));
             }
-            let brain = EnemyBrain::new(enemy_id, enemy_position, EnemyConfig::default())
+            let brain = EnemyBrain::new(enemy_id, enemy_position, enemy_config)
                 .map_err(|error| error.to_string())?;
             let enemy_health =
                 FpsTargetState::new(enemy_id, CharacterVitals::new(enemy_hp, enemy_hp));
@@ -527,9 +527,40 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         player_position: Vec2::new(4.5, 4.5),
         player_yaw: 0.0,
         enemy_spawns: vec![
-            (7, Vec2::new(7.5, 7.5), 46),
-            (8, Vec2::new(14.5, 5.5), 60),
-            (9, Vec2::new(14.5, 13.5), 72),
+            // Fast skirmisher: low damage, quick approach and short recovery.
+            (
+                7,
+                Vec2::new(7.5, 7.5),
+                46,
+                EnemyConfig {
+                    move_speed: 2.8,
+                    acceleration: 24.0,
+                    attack_windup_seconds: 0.18,
+                    attack_recovery_seconds: 0.36,
+                    attack_damage: 8,
+                    ..EnemyConfig::default()
+                },
+            ),
+            // Standard stalker: the balanced baseline profile.
+            (8, Vec2::new(14.5, 5.5), 60, EnemyConfig::default()),
+            // Heavy bruiser: slower movement, longer wind-up and higher damage.
+            (
+                9,
+                Vec2::new(14.5, 13.5),
+                72,
+                EnemyConfig {
+                    sight_range: 9.0,
+                    attack_range: 1.2,
+                    move_speed: 1.45,
+                    acceleration: 14.0,
+                    collision_radius: 0.25,
+                    attack_windup_seconds: 0.42,
+                    attack_recovery_seconds: 0.82,
+                    memory_seconds: 2.2,
+                    attack_damage: 17,
+                    ..EnemyConfig::default()
+                },
+            ),
         ],
         player_hp: 100,
     }) {
@@ -776,7 +807,7 @@ mod tests {
             solid: open_test_map(),
             player_position: Vec2::new(2.5, 2.5),
             player_yaw: 0.0,
-            enemy_spawns: vec![(7, Vec2::new(2.5, 7.5), 60)],
+            enemy_spawns: vec![(7, Vec2::new(2.5, 7.5), 60, EnemyConfig::default())],
             player_hp: 100,
         })
         .unwrap()
@@ -791,9 +822,9 @@ mod tests {
             player_position: Vec2::new(4.5, 4.5),
             player_yaw: 0.0,
             enemy_spawns: vec![
-                (7, Vec2::new(7.5, 7.5), 46),
-                (8, Vec2::new(14.5, 5.5), 60),
-                (9, Vec2::new(14.5, 13.5), 72),
+                (7, Vec2::new(7.5, 7.5), 46, EnemyConfig::default()),
+                (8, Vec2::new(14.5, 5.5), 60, EnemyConfig::default()),
+                (9, Vec2::new(14.5, 13.5), 72, EnemyConfig::default()),
             ],
             player_hp: 100,
         })
@@ -866,7 +897,7 @@ mod tests {
             solid,
             player_position: Vec2::new(2.5, 2.779),
             player_yaw: 0.0,
-            enemy_spawns: vec![(7, Vec2::new(2.5, 7.5), 60)],
+            enemy_spawns: vec![(7, Vec2::new(2.5, 7.5), 60, EnemyConfig::default())],
             player_hp: 100,
         })
         .unwrap();
