@@ -166,7 +166,6 @@ impl WeaponState {
             0.0018, -0.0028, 0.0022, -0.0032, 0.0015, -0.0024, 0.0028, -0.0016,
         ];
         const PITCH_STEP: f32 = 0.017;
-        const YAW_STEP: f32 = 0.0035;
         const ROLL_STEP: f32 = 0.0022;
         let pattern = YAW_PATTERN[(self.shot_sequence as usize) % YAW_PATTERN.len()];
         self.shot_sequence = self.shot_sequence.wrapping_add(1);
@@ -375,6 +374,29 @@ mod tests {
             .unwrap();
         assert!(frame.shot.is_none());
         assert!(frame.empty);
+    }
+
+    #[test]
+    fn camera_recoil_has_pitch_yaw_and_damped_return() {
+        let mut gun = weapon();
+        let first = gun
+            .advance(1.0 / 120.0, WeaponInput { trigger_held: true })
+            .unwrap();
+        assert!(first.recoil_pitch >= 0.017);
+        assert!(first.recoil_yaw > 0.0);
+        assert!(first.recoil_roll > 0.0);
+
+        let peak_pitch = first.recoil_pitch;
+        let peak_yaw = first.recoil_yaw;
+        for _ in 0..180 {
+            gun.advance(1.0 / 120.0, WeaponInput::default()).unwrap();
+        }
+        let settled = gun
+            .advance(1.0 / 120.0, WeaponInput::default())
+            .unwrap();
+        assert!(settled.recoil_pitch.abs() < peak_pitch * 0.05);
+        assert!(settled.recoil_yaw.abs() < peak_yaw * 0.05);
+        assert!(settled.recoil_roll.abs() < 0.001);
     }
 
     #[test]
