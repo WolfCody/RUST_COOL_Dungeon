@@ -320,12 +320,13 @@ public final class RustFpsBridge implements AutoCloseable {
         }
     }
 
-    public void playNativeAudioEvents(int flags, float volume) {
+    public void playNativeAudioEvents(int flags, float volume,
+                                      float playerX, float playerY, float playerYaw) {
         if (!nativeAudioAvailable) {
             return;
         }
         try {
-            nativePlayAudioEvents(flags, volume);
+            nativePlayAudioEvents(flags, volume, playerX, playerY, playerYaw);
         } catch (LinkageError ignored) {
             nativeAudioAvailable = false;
         }
@@ -366,7 +367,8 @@ public final class RustFpsBridge implements AutoCloseable {
             byte[] shotgunCasing, byte[] footstepOne, byte[] footstepTwo, byte[] footstepThree,
             byte[] footstepFour, byte[] footstepFive, byte[] footstepSix,
             byte[] reload, byte[] mechanicalClick);
-    private static native void nativePlayAudioEvents(int flags, float volume);
+    private static native void nativePlayAudioEvents(int flags, float volume,
+            float playerX, float playerY, float playerYaw);
     private static native void nativeShutdownAudio();
     private static native long nativeCreate();
     private static native long nativeCreateFromLevel(int width, int height,
