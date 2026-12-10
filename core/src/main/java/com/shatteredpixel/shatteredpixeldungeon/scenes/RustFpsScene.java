@@ -77,7 +77,8 @@ public final class RustFpsScene extends PixelScene {
         Game.inputHandler.addInputProcessor(touchInput);
 
         backArea = new BackArea(5.0f, 5.0f, 43.0f, 17.0f);
-        reloadArea = new ReloadArea(viewWidth * 0.62f, viewHeight - 25.0f, 54.0f, 17.0f);
+        reloadArea = new ReloadArea(viewWidth * 0.63f, viewHeight - 82.0f,
+                viewWidth * 0.16f, 62.0f);
         add(backArea);
         add(reloadArea);
     }
@@ -344,6 +345,11 @@ public final class RustFpsScene extends PixelScene {
                 return;
             }
 
+            // This renderer is a painter-ordered pseudo-3D pipeline. The world,
+            // weapon triangles and HUD are screen-space overlays, not a depth-buffered
+            // 3D scene; leaving depth testing enabled can reject the foreground rifle.
+            boolean depthTestWasEnabled = Gdx.gl.glIsEnabled(GL20.GL_DEPTH_TEST);
+            Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
             Gdx.gl.glEnable(GL20.GL_BLEND);
             Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
 
@@ -379,6 +385,9 @@ public final class RustFpsScene extends PixelScene {
 
             Gdx.gl.glDisable(GL20.GL_BLEND);
             drawHud(width, height);
+            if (depthTestWasEnabled) {
+                Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);
+            }
         }
 
         private void drawRoom(float width, float height) {
@@ -479,12 +488,47 @@ public final class RustFpsScene extends PixelScene {
 
         private void drawEnemy(float width, float height) {
             float[] state = bridge.state();
-            if (state[RustFpsBridge.ENEMY_ALIVE] < 0.5f) {
+            int enemyCount = Math.max(0, Math.min(RustFpsBridge.MAX_ENEMIES,
+                    (int)state[RustFpsBridge.ENEMY_COUNT]));
+            int[] drawOrder = new int[enemyCount];
+            float[] distances = new float[enemyCount];
+
+            for (int i = 0; i < enemyCount; i++) {
+                int base = RustFpsBridge.ENEMY_DATA_START + i * RustFpsBridge.ENEMY_DATA_STRIDE;
+                float dx = state[base] - state[RustFpsBridge.PLAYER_X];
+                float dy = state[base + 1] - state[RustFpsBridge.PLAYER_Y];
+                distances[i] = dx * dx + dy * dy;
+                drawOrder[i] = i;
+            }
+
+            // Painter order: distant billboards first, near ones last.
+            for (int i = 0; i < enemyCount - 1; i++) {
+                for (int j = i + 1; j < enemyCount; j++) {
+                    if (distances[drawOrder[i]] < distances[drawOrder[j]]) {
+                        int swap = drawOrder[i];
+                        drawOrder[i] = drawOrder[j];
+                        drawOrder[j] = swap;
+                    }
+                }
+            }
+
+            for (int index : drawOrder) {
+                int base = RustFpsBridge.ENEMY_DATA_START
+                        + index * RustFpsBridge.ENEMY_DATA_STRIDE;
+                drawEnemyBillboard(width, height, state, state[base], state[base + 1],
+                        state[base + 2], state[base + 3] > 0.5f, index);
+            }
+        }
+
+        private void drawEnemyBillboard(float width, float height, float[] state,
+                                        float enemyX, float enemyY, float enemyHp,
+                                        boolean alive, int variant) {
+            if (!alive) {
                 return;
             }
 
-            float dx = state[RustFpsBridge.ENEMY_X] - state[RustFpsBridge.PLAYER_X];
-            float dy = state[RustFpsBridge.ENEMY_Y] - state[RustFpsBridge.PLAYER_Y];
+            float dx = enemyX - state[RustFpsBridge.PLAYER_X];
+            float dy = enemyY - state[RustFpsBridge.PLAYER_Y];
             float distance = (float)Math.sqrt(dx * dx + dy * dy);
             if (distance < 0.10f) {
                 return;
@@ -510,18 +554,27 @@ public final class RustFpsScene extends PixelScene {
             float distortion = state[RustFpsBridge.LENS_DISTORTION];
             normalizedX *= 1.0f + distortion * (normalizedX * normalizedX - 1.0f);
             centerX = (normalizedX + 1.0f) * width * 0.5f;
-            // Keep the billboard in the same camera-space vertical frame as the DDA horizon.
             float horizon = cameraHorizon(height, state[RustFpsBridge.PLAYER_PITCH]);
             float bottom = horizon - enemyHeight * 0.5f;
 
-            shapes.setColor(0.035f, 0.033f, 0.030f, 1.0f);
-            shapes.rect(centerX - enemyWidth * 0.28f, bottom, enemyWidth * 0.56f, enemyHeight * 0.68f);
+            float shade = variant == 0 ? 0.0f : (variant == 1 ? 0.025f : 0.045f);
+            shapes.setColor(0.035f + shade, 0.033f + shade * 0.72f,
+                    0.030f + shade * 0.45f, 1.0f);
+            shapes.rect(centerX - enemyWidth * 0.28f, bottom,
+                    enemyWidth * 0.56f, enemyHeight * 0.68f);
             shapes.triangle(centerX - enemyWidth * 0.28f, bottom + enemyHeight * 0.68f,
                     centerX + enemyWidth * 0.28f, bottom + enemyHeight * 0.68f,
                     centerX, bottom + enemyHeight);
-            shapes.setColor(0.20f, 0.16f, 0.12f, 1.0f);
+            shapes.setColor(0.20f + shade, 0.16f + shade * 0.8f,
+                    0.12f + shade * 0.55f, 1.0f);
             shapes.circle(centerX, bottom + enemyHeight * 0.82f, enemyWidth * 0.22f, 8);
-            shapes.setColor(0.52f, 0.07f, 0.035f, 1.0f);
+            if (variant == 0) {
+                shapes.setColor(0.52f, 0.07f, 0.035f, 1.0f);
+            } else if (variant == 1) {
+                shapes.setColor(0.50f, 0.30f, 0.06f, 1.0f);
+            } else {
+                shapes.setColor(0.32f, 0.34f, 0.20f, 1.0f);
+            }
             shapes.rect(centerX - enemyWidth * 0.09f, bottom + enemyHeight * 0.82f,
                     enemyWidth * 0.18f, Math.max(2.0f, enemyHeight * 0.018f));
         }
@@ -586,6 +639,19 @@ public final class RustFpsScene extends PixelScene {
                     height * 0.024f, 16);
             shapes.setColor(0.58f, 0.58f, 0.52f, 0.24f);
             shapes.circle(width * 0.88f, height * 0.16f, height * 0.052f, 24);
+
+            // Visible reload target; its hitbox is the matching ReloadArea above.
+            float buttonX = width * 0.63f;
+            float buttonY = height * 0.075f;
+            float buttonWidth = width * 0.16f;
+            float buttonHeight = height * 0.075f;
+            shapes.setColor(0.62f, 0.58f, 0.48f, 0.52f);
+            shapes.rect(buttonX - 2.0f, buttonY - 2.0f,
+                    buttonWidth + 4.0f, buttonHeight + 4.0f);
+            shapes.setColor(0.045f, 0.047f, 0.048f, 0.86f);
+            shapes.rect(buttonX, buttonY, buttonWidth, buttonHeight);
+            shapes.setColor(0.72f, 0.66f, 0.52f, 0.66f);
+            shapes.rect(buttonX, buttonY + buttonHeight - 2.0f, buttonWidth, 2.0f);
         }
 
         private void drawVignette(float width, float height) {
@@ -656,6 +722,9 @@ public final class RustFpsScene extends PixelScene {
                     + " / " + (int)state[RustFpsBridge.RESERVE_AMMO], 18.0f, height - 52.0f);
             font.setColor(new Color(0.50f, 0.50f, 0.46f, 1.0f));
             font.draw(batch, "RUST FPS TEST ARENA", 18.0f, height - 78.0f);
+            font.setColor(new Color(0.88f, 0.83f, 0.70f, 0.96f));
+            font.draw(batch, state[RustFpsBridge.RELOADING] > 0.5f ? "RELOADING" : "RELOAD",
+                    width * 0.65f, height * 0.12f);
             if (state[RustFpsBridge.RELOADING] > 0.5f) {
                 font.draw(batch, "RELOADING  "
                         + (int)(state[RustFpsBridge.RELOAD_PROGRESS] * 100.0f) + "%",

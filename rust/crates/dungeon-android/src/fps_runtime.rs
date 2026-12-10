@@ -27,7 +27,11 @@ const MAX_MAP_CELLS: usize = 65_536;
 const MAX_RAY_DISTANCE: f32 = 64.0;
 const ENEMY_SIGHT_RANGE: f32 = 8.0;
 const ENEMY_RADIUS: f32 = 0.4;
-const OUTPUT_FLOATS: usize = 31;
+const MAX_RENDERED_ENEMIES: usize = 3;
+const ENEMY_COUNT_INDEX: usize = 31;
+const ENEMY_DATA_START: usize = 32;
+const ENEMY_DATA_STRIDE: usize = 4;
+const OUTPUT_FLOATS: usize = ENEMY_DATA_START + MAX_RENDERED_ENEMIES * ENEMY_DATA_STRIDE;
 const COLUMN_FLOATS: usize = 5;
 const LOOK_SENSITIVITY_RADIANS_PER_PIXEL: f32 = 0.0040;
 
@@ -46,9 +50,8 @@ struct FpsSessionConfig {
     solid: Vec<bool>,
     player_position: Vec2,
     player_yaw: f32,
-    enemy_position: Vec2,
+    enemy_spawns: Vec<(u64, Vec2, i32)>,
     player_hp: i32,
-    enemy_hp: i32,
 }
 
 struct AndroidFpsSession {
@@ -105,19 +108,14 @@ impl AndroidFpsSession {
             solid,
             player_position,
             player_yaw,
-            enemy_position,
+            enemy_spawns,
             player_hp,
-            enemy_hp,
         } = config;
         let collision =
             GridCollision::new(width, height, &solid).map_err(|error| error.to_string())?;
         if !collision.can_occupy(player_position, 0.22) {
             return Err("player spawn is inside a solid cell or outside the map".to_owned());
         }
-        if !collision.can_occupy(enemy_position, ENEMY_RADIUS) {
-            return Err("enemy spawn is inside a solid cell or outside the map".to_owned());
-        }
-
         let raycaster =
             GridRaycaster::new(width, height, &solid).map_err(|error| error.to_string())?;
         let player =
@@ -126,11 +124,24 @@ impl AndroidFpsSession {
         let player_health = FpsTargetState::new(1, CharacterVitals::new(player_hp, player_hp));
         let weapon =
             WeaponState::new(AK47_GAMEPLAY_PROFILE, 30, 90).map_err(|error| error.to_string())?;
-        let brain = EnemyBrain::new(7, enemy_position, EnemyConfig::default())
-            .map_err(|error| error.to_string())?;
-        let enemy_health = FpsTargetState::new(7, CharacterVitals::new(enemy_hp, enemy_hp));
-        let enemy = FpsEnemyUnit::new(brain, enemy_health, ENEMY_RADIUS, 0.5, 0.8)
-            .map_err(|error| error.to_string())?;
+        if enemy_spawns.is_empty() || enemy_spawns.len() > MAX_RENDERED_ENEMIES {
+            return Err(format!("FPS arena must contain between 1 and {MAX_RENDERED_ENEMIES} enemies"));
+        }
+        let mut enemies = Vec::with_capacity(enemy_spawns.len());
+        for (enemy_id, enemy_position, enemy_hp) in enemy_spawns {
+            if !collision.can_occupy(enemy_position, ENEMY_RADIUS) {
+                return Err(format!("enemy {enemy_id} spawn is inside a solid cell or outside the map"));
+            }
+            let brain = EnemyBrain::new(enemy_id, enemy_position, EnemyConfig::default())
+                .map_err(|error| error.to_string())?;
+            let enemy_health = FpsTargetState::new(
+                enemy_id,
+                CharacterVitals::new(enemy_hp, enemy_hp),
+            );
+            let enemy = FpsEnemyUnit::new(brain, enemy_health, ENEMY_RADIUS, 0.5, 0.8)
+                .map_err(|error| error.to_string())?;
+            enemies.push(enemy);
+        }
         let runtime = FpsRuntime::new(
             player,
             player_health,
@@ -139,7 +150,7 @@ impl AndroidFpsSession {
                 max_range: 12.0,
                 damage: 18,
             },
-            vec![enemy],
+            enemies,
         )
         .map_err(|error| error.to_string())?;
 
@@ -379,7 +390,8 @@ impl AndroidFpsSession {
             (self.viewmodel_bob_phase * 2.0).sin().abs() * movement_strength * 0.0055
                 + impact * 0.006;
 
-        [
+        let mut snapshot = [0.0_f32; OUTPUT_FLOATS];
+        snapshot[..ENEMY_COUNT_INDEX].copy_from_slice(&[
             player.x,
             player.y,
             controller.yaw_radians(),
@@ -413,7 +425,19 @@ impl AndroidFpsSession {
                 .map(|value| value.weapon.reload_progress)
                 .unwrap_or(0.0),
             self.frame_event_flags as f32,
-        ]
+        ]);
+        let enemies = self.runtime.enemies();
+        let rendered_count = enemies.len().min(MAX_RENDERED_ENEMIES);
+        snapshot[ENEMY_COUNT_INDEX] = rendered_count as f32;
+        for (index, unit) in enemies.iter().take(rendered_count).enumerate() {
+            let base = ENEMY_DATA_START + index * ENEMY_DATA_STRIDE;
+            let position = unit.brain().position();
+            snapshot[base] = position.x;
+            snapshot[base + 1] = position.y;
+            snapshot[base + 2] = unit.health().vitals().hp() as f32;
+            snapshot[base + 3] = unit.health().vitals().is_alive() as u8 as f32;
+        }
+        snapshot
     }
 }
 
@@ -468,16 +492,15 @@ fn build_demo_arena(width: usize, height: usize) -> Result<Vec<bool>, &'static s
     Ok(solid)
 }
 
-/// Create a bounded FPS world with one player and one AI enemy.
+/// Create a bounded FPS test level with one player and three independently simulated enemies.
 #[allow(unsafe_code)]
 #[no_mangle]
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeCreate(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
 ) -> jlong {
-    // This deliberately isolated test arena is generated here in Rust.
-    // The Android scene submits only input snapshots; it does not author the
-    // collision map, player/enemy spawns, weapon parameters or combat state.
+    // This first combat room is deliberately authored in Rust. The Android
+    // scene submits only input snapshots; it does not author collision or AI state.
     const WIDTH: usize = 12;
     const HEIGHT: usize = 12;
     let solid = match build_demo_arena(WIDTH, HEIGHT) {
@@ -493,9 +516,12 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         solid,
         player_position: Vec2::new(2.5, 2.5),
         player_yaw: 0.0,
-        enemy_position: Vec2::new(2.5, 7.5),
+        enemy_spawns: vec![
+            (7, Vec2::new(2.5, 7.5), 60),
+            (8, Vec2::new(4.5, 5.5), 55),
+            (9, Vec2::new(3.5, 9.5), 70),
+        ],
         player_hp: 100,
-        enemy_hp: 60,
     }) {
         Ok(session) => session,
         Err(error) => {
@@ -513,7 +539,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     handle
 }
 
-/// Advance the authoritative FPS simulation and fill a reusable 29-float state array.
+/// Advance Rust gameplay and publish a fixed-size snapshot with up to three enemy billboards.
 #[allow(unsafe_code)]
 #[no_mangle]
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeStep(
@@ -537,7 +563,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     if output_len != OUTPUT_FLOATS {
         throw_argument(
             &mut env,
-            "FPS state output array must contain exactly 31 floats",
+            "FPS state output array has an invalid length",
         );
         return 0;
     }
@@ -743,11 +769,35 @@ mod tests {
             solid: open_test_map(),
             player_position: Vec2::new(2.5, 2.5),
             player_yaw: 0.0,
-            enemy_position: Vec2::new(2.5, 7.5),
+            enemy_spawns: vec![(7, Vec2::new(2.5, 7.5), 60)],
             player_hp: 100,
-            enemy_hp: 60,
         })
         .unwrap()
+    }
+
+    #[test]
+    fn fps_arena_supports_three_independent_rust_enemy_actors() {
+        let session = AndroidFpsSession::new(FpsSessionConfig {
+            width: 12,
+            height: 12,
+            solid: build_demo_arena(12, 12).unwrap(),
+            player_position: Vec2::new(2.5, 2.5),
+            player_yaw: 0.0,
+            enemy_spawns: vec![
+                (7, Vec2::new(2.5, 7.5), 60),
+                (8, Vec2::new(4.5, 5.5), 55),
+                (9, Vec2::new(3.5, 9.5), 70),
+            ],
+            player_hp: 100,
+        })
+        .unwrap();
+
+        assert_eq!(session.runtime.enemies().len(), 3);
+        let snapshot = session.state_snapshot();
+        assert_eq!(snapshot[ENEMY_COUNT_INDEX], 3.0);
+        assert_eq!(snapshot[ENEMY_DATA_START], 2.5);
+        assert_eq!(snapshot[ENEMY_DATA_START + ENEMY_DATA_STRIDE], 4.5);
+        assert_eq!(snapshot[ENEMY_DATA_START + ENEMY_DATA_STRIDE * 2], 3.5);
     }
 
     #[test]
@@ -803,9 +853,8 @@ mod tests {
             solid,
             player_position: Vec2::new(2.5, 2.779),
             player_yaw: 0.0,
-            enemy_position: Vec2::new(2.5, 7.5),
+            enemy_spawns: vec![(7, Vec2::new(2.5, 7.5), 60)],
             player_hp: 100,
-            enemy_hp: 60,
         })
         .unwrap();
 
@@ -976,7 +1025,7 @@ mod tests {
     #[test]
     fn render_column_output_contains_bodycam_projection_bounds_per_ray() {
         assert_eq!(COLUMN_FLOATS, 5);
-        assert_eq!(OUTPUT_FLOATS, 31);
+        assert_eq!(OUTPUT_FLOATS, 44);
     }
 
     #[test]
