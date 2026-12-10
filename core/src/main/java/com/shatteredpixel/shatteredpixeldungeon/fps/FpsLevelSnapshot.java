@@ -132,9 +132,10 @@ public final class FpsLevelSnapshot {
                 itemCandidates.add(heap);
             }
         }
+        final int entranceForItemSort = entranceCell;
         itemCandidates.sort(Comparator.comparingLong(heap -> distanceSquared(
                 heap.pos % width, heap.pos / width,
-                entranceCell % width, entranceCell / width)));
+                entranceForItemSort % width, entranceForItemSort / width)));
 
         int selectedItems = Math.min(MAX_ITEMS, itemCandidates.size());
         int[] itemData = new int[selectedItems * ITEM_STRIDE];
