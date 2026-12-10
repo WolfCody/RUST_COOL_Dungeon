@@ -8,3 +8,5 @@ The FPS weapon audio uses redistributable recordings rather than audio extracted
   - The OGG packaging copy is from Deases/GunLib, whose repository is marked CC0-1.0: https://github.com/Deases/GunLib
 
 The source recording is CC0. The game should keep the shot, reload and mechanical event levels under the user's global SFX volume setting. Do not increase output gain beyond normalized peak merely to make the sound seem louder; preserve transient dynamics and avoid clipping.
+
+When a recorded sample is unavailable, `rust/crates/dungeon-audio` generates the same deterministic mono 22.05 kHz PCM WAV fallbacks for the rifle report, magazine release, magazine insertion and charging-handle release. The Android gameplay JNI exposes these buffers to the LibGDX fallback path, so Java does not synthesize audio.
