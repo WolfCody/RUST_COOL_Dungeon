@@ -142,6 +142,30 @@ pub fn hero_attack_skill(input: HeroAttackSkillInput) -> HeroAttackSkillResult {
 /// armor's evasionFactor for the current wearer, divided into a multiplier.
 /// Stone glyph is represented separately because Java returns zero immediately,
 /// before Math.max(1, Math.round(...)).
+/// Armor augmentation applied by Armor.evasionFactor().
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HeroArmorEvasionAugment {
+    Evasion,
+    Defense,
+    None,
+}
+
+/// Resolved inputs used by Armor.evasionFactor() for a Hero.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct HeroArmorEvasionInput {
+    pub strength_requirement: i32,
+    pub hero_strength: i32,
+    pub momentum_freerunning: bool,
+    pub hero_level: i32,
+    pub evasive_armor_talent_points: i32,
+    pub augment: HeroArmorEvasionAugment,
+    pub buffed_level: i32,
+    /// Armor.testingNoArmDefSkill bypasses every armor modifier, but the
+    /// Hero-level Stone glyph check still runs afterwards.
+    pub testing_no_armor_def_skill: bool,
+}
+
+/// A resolved Hero.defenseSkill input snapshot.
 #[derive(Clone, Copy, Debug)]
 pub struct HeroDefenseSkillInput {
     pub base_defense_skill: f32,
@@ -154,7 +178,7 @@ pub struct HeroDefenseSkillInput {
     pub liquid_agility_points: Option<i32>,
     pub quarterstaff_defensive_stance: bool,
     pub paralyzed: bool,
-    pub armor_evasion_multiplier: Option<f32>,
+    pub armor: Option<HeroArmorEvasionInput>,
     pub stone_glyph_guaranteed_hit: bool,
 }
 
@@ -168,8 +192,10 @@ pub struct HeroDefenseSkillResult {
 
 /// Calculate Hero.defenseSkill in legacy operation order.
 ///
-/// Parry takes precedence over Guard. A Parry tracker schedules Riposte only
-/// when the target is attackable and is not the character charming the hero.
+/// Armor modifiers intentionally remain separate from a multiplier: the
+/// strength penalty is exponential, Momentum is additive, and armor augment
+/// rounding occurs after both. Parry/Guard/Liquid Agility preserve their
+/// legacy early-return precedence.
 pub fn hero_defense_skill(input: HeroDefenseSkillInput) -> HeroDefenseSkillResult {
     if input.parry_tracker {
         return HeroDefenseSkillResult {
@@ -209,10 +235,49 @@ pub fn hero_defense_skill(input: HeroDefenseSkillInput) -> HeroDefenseSkillResul
         evasion /= 2.0_f32;
     }
 
-    if let Some(armor_multiplier) = input.armor_evasion_multiplier {
-        evasion *= armor_multiplier;
+    if let Some(armor) = input.armor {
+        if !armor.testing_no_armor_def_skill {
+            // Armor.evasionFactor checks Stone before any strength, Momentum
+            // or augment calculation. Hero then repeats this check outside
+            // the armor method; both paths produce a guaranteed hit.
+            if input.stone_glyph_guaranteed_hit {
+                return HeroDefenseSkillResult {
+                    defense_skill: 0,
+                    schedule_riposte: false,
+                    stone_forced_hit: true,
+                };
+            }
+
+            let armor_strength_encumbrance =
+                armor.strength_requirement.wrapping_sub(armor.hero_strength);
+            if armor_strength_encumbrance > 0 {
+                // Java compound assignment divides in double precision and
+                // casts the result back to float.
+                evasion = (f64::from(evasion)
+                    / 1.5_f64.powi(armor_strength_encumbrance)) as f32;
+            }
+
+            if armor.momentum_freerunning {
+                let excess_armor_strength = armor_strength_encumbrance.wrapping_neg().max(0);
+                let momentum_bonus = (armor.hero_level / 2).wrapping_add(
+                    excess_armor_strength.wrapping_mul(armor.evasive_armor_talent_points),
+                );
+                evasion += momentum_bonus as f32;
+            }
+
+            let augment_factor = match armor.augment {
+                HeroArmorEvasionAugment::Evasion => 2.0_f32,
+                HeroArmorEvasionAugment::Defense => -2.0_f32,
+                HeroArmorEvasionAugment::None => 0.0_f32,
+            };
+            let augment_level = 2_i32.wrapping_add(armor.buffed_level);
+            let augment_bonus = java_round_to_i32(augment_level as f32 * augment_factor);
+            evasion += augment_bonus as f32;
+        }
     }
 
+    // Hero.defenseSkill checks Stone after Armor.evasionFactor even when
+    // Armor.testingNoArmDefSkill short-circuits the armor method.
     if input.stone_glyph_guaranteed_hit {
         return HeroDefenseSkillResult {
             defense_skill: 0,
@@ -556,11 +621,38 @@ mod tests {
         assert_eq!(result.attack_skill, 12);
     }
 
+    fn defense_input() -> HeroDefenseSkillInput {
+        HeroDefenseSkillInput {
+            base_defense_skill: 10.0,
+            ring_evasion_multiplier: 1.0,
+            parry_tracker: false,
+            guard_tracker: false,
+            can_attack_enemy: false,
+            charmed_by_enemy: false,
+            liquid_agility_points: None,
+            quarterstaff_defensive_stance: false,
+            paralyzed: false,
+            armor: None,
+            stone_glyph_guaranteed_hit: false,
+        }
+    }
+
+    fn armor_input(augment: HeroArmorEvasionAugment) -> HeroArmorEvasionInput {
+        HeroArmorEvasionInput {
+            strength_requirement: 10,
+            hero_strength: 10,
+            momentum_freerunning: false,
+            hero_level: 0,
+            evasive_armor_talent_points: 0,
+            augment,
+            buffed_level: 0,
+            testing_no_armor_def_skill: false,
+        }
+    }
+
     #[test]
     fn parry_and_guard_return_infinite_evasion_before_other_modifiers() {
         let parry = HeroDefenseSkillInput {
-            base_defense_skill: 5.0,
-            ring_evasion_multiplier: 4.0,
             parry_tracker: true,
             guard_tracker: true,
             can_attack_enemy: true,
@@ -568,8 +660,8 @@ mod tests {
             liquid_agility_points: Some(2),
             quarterstaff_defensive_stance: true,
             paralyzed: true,
-            armor_evasion_multiplier: Some(0.1),
             stone_glyph_guaranteed_hit: true,
+            ..defense_input()
         };
         let result = hero_defense_skill(parry);
         assert_eq!(result.defense_skill, INFINITE_EVASION);
@@ -589,17 +681,10 @@ mod tests {
     #[test]
     fn parry_only_schedules_riposte_when_target_is_attackable_and_not_charmer() {
         let input = HeroDefenseSkillInput {
-            base_defense_skill: 5.0,
-            ring_evasion_multiplier: 1.0,
             parry_tracker: true,
-            guard_tracker: false,
             can_attack_enemy: false,
             charmed_by_enemy: true,
-            liquid_agility_points: None,
-            quarterstaff_defensive_stance: false,
-            paralyzed: false,
-            armor_evasion_multiplier: None,
-            stone_glyph_guaranteed_hit: false,
+            ..defense_input()
         };
 
         let result = hero_defense_skill(input);
@@ -609,42 +694,85 @@ mod tests {
     }
 
     #[test]
-    fn defense_multipliers_follow_ring_talent_staff_paralysis_and_armor_order() {
+    fn defense_multipliers_preserve_armor_strength_momentum_and_augment_order() {
         let input = HeroDefenseSkillInput {
-            base_defense_skill: 10.0,
             ring_evasion_multiplier: 1.125,
-            parry_tracker: false,
-            guard_tracker: false,
-            can_attack_enemy: false,
-            charmed_by_enemy: false,
             liquid_agility_points: Some(1),
             quarterstaff_defensive_stance: true,
             paralyzed: true,
-            armor_evasion_multiplier: Some(0.9),
-            stone_glyph_guaranteed_hit: false,
+            armor: Some(HeroArmorEvasionInput {
+                strength_requirement: 11,
+                hero_strength: 10,
+                momentum_freerunning: true,
+                hero_level: 11,
+                evasive_armor_talent_points: 3,
+                augment: HeroArmorEvasionAugment::Evasion,
+                buffed_level: 0,
+                testing_no_armor_def_skill: false,
+            }),
+            ..defense_input()
         };
 
         let result = hero_defense_skill(input);
 
-        // 10 * 1.125 * 3 * 3 / 2 * .9 = 45.5625 => 46.
-        assert_eq!(result.defense_skill, 46);
+        // 10 * 1.125 * 3 * 3 / 2 = 50.625; armor Strength divides by
+        // 1.5, Momentum adds 5, and the EVASION augment adds 4: 42.75 => 43.
+        assert_eq!(result.defense_skill, 43);
         assert!(!result.schedule_riposte);
+    }
+
+    #[test]
+    fn momentum_uses_excess_armor_strength_and_defense_augment_is_negative() {
+        let input = HeroDefenseSkillInput {
+            armor: Some(HeroArmorEvasionInput {
+                strength_requirement: 10,
+                hero_strength: 14,
+                momentum_freerunning: true,
+                hero_level: 8,
+                evasive_armor_talent_points: 2,
+                augment: HeroArmorEvasionAugment::Defense,
+                buffed_level: 0,
+                testing_no_armor_def_skill: false,
+            }),
+            ..defense_input()
+        };
+
+        // Momentum: 8/2 + (14-10)*2 = 12; DEFENSE augment: -4.
+        assert_eq!(hero_defense_skill(input).defense_skill, 18);
+    }
+
+    #[test]
+    fn testing_no_armor_def_skill_bypasses_armor_but_stone_still_forces_a_hit() {
+        let input = HeroDefenseSkillInput {
+            armor: Some(HeroArmorEvasionInput {
+                strength_requirement: 30,
+                hero_strength: 1,
+                momentum_freerunning: true,
+                hero_level: 20,
+                evasive_armor_talent_points: 3,
+                augment: HeroArmorEvasionAugment::Evasion,
+                buffed_level: 3,
+                testing_no_armor_def_skill: true,
+            }),
+            ..defense_input()
+        };
+        assert_eq!(hero_defense_skill(input).defense_skill, 10);
+
+        let stone = HeroDefenseSkillInput {
+            stone_glyph_guaranteed_hit: true,
+            ..input
+        };
+        let result = hero_defense_skill(stone);
+        assert_eq!(result.defense_skill, 0);
+        assert!(result.stone_forced_hit);
     }
 
     #[test]
     fn stone_glyph_forces_a_hit_before_minimum_evasion_clamp() {
         let input = HeroDefenseSkillInput {
-            base_defense_skill: 10.0,
-            ring_evasion_multiplier: 2.0,
-            parry_tracker: false,
-            guard_tracker: false,
-            can_attack_enemy: false,
-            charmed_by_enemy: false,
-            liquid_agility_points: None,
-            quarterstaff_defensive_stance: false,
-            paralyzed: false,
-            armor_evasion_multiplier: Some(0.1),
+            armor: Some(armor_input(HeroArmorEvasionAugment::Evasion)),
             stone_glyph_guaranteed_hit: true,
+            ..defense_input()
         };
 
         let result = hero_defense_skill(input);
@@ -654,19 +782,24 @@ mod tests {
     }
 
     #[test]
+    fn second_liquid_agility_point_returns_infinite_before_stone_glyph() {
+        let input = HeroDefenseSkillInput {
+            liquid_agility_points: Some(2),
+            stone_glyph_guaranteed_hit: true,
+            ..defense_input()
+        };
+
+        let result = hero_defense_skill(input);
+
+        assert_eq!(result.defense_skill, INFINITE_EVASION);
+        assert!(!result.stone_forced_hit);
+    }
+
+    #[test]
     fn defense_minimum_is_one_after_java_rounding() {
         let input = HeroDefenseSkillInput {
             base_defense_skill: 0.0,
-            ring_evasion_multiplier: 1.0,
-            parry_tracker: false,
-            guard_tracker: false,
-            can_attack_enemy: false,
-            charmed_by_enemy: false,
-            liquid_agility_points: None,
-            quarterstaff_defensive_stance: false,
-            paralyzed: false,
-            armor_evasion_multiplier: None,
-            stone_glyph_guaranteed_hit: false,
+            ..defense_input()
         };
 
         assert_eq!(hero_defense_skill(input).defense_skill, 1);
