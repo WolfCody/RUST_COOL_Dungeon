@@ -337,10 +337,14 @@ fn transform_vertex(
     let viewmodel_scale = 1.22;
     let mut local_x = (point[0] * 0.48 + point[2] * 0.66) * viewmodel_scale;
     let mut local_y = (point[1] * 0.58 + point[2] * 0.24) * viewmodel_scale;
-    let roll_x = local_x * yaw_roll - local_y * yaw_roll * 0.14;
-    let roll_y = local_y * yaw_roll + local_x * yaw_roll * 0.14;
-    local_x = roll_x;
-    local_y = roll_y;
+    // Apply a real 2D rotation. Multiplying by the angle itself collapses
+    // every vertex to the weapon origin when the camera is steady (angle = 0),
+    // which made the AK disappear in normal first-person play.
+    let (roll_sin, roll_cos) = yaw_roll.sin_cos();
+    let rotated_x = local_x * roll_cos - local_y * roll_sin;
+    let rotated_y = local_x * roll_sin + local_y * roll_cos;
+    local_x = rotated_x;
+    local_y = rotated_y;
 
     let depth = (4.2 + point[0] * 0.24 + point[2] * 0.60).max(0.1);
     let focal_length = width.min(height) * 0.95;
@@ -489,6 +493,41 @@ mod tests {
             .iter()
             .any(|t| t.base_color[0] > t.base_color[1] * 1.35));
         assert!(mesh.triangles.iter().any(|t| t.base_color[0] < 0.2));
+    }
+
+    #[test]
+    fn idle_model_keeps_real_geometry_when_camera_sway_is_zero() {
+        let count = ak47_viewmodel_triangle_count().unwrap();
+        let mut output = vec![0.0; count * FLOATS_PER_TRIANGLE];
+        render_ak47_viewmodel(1080.0, 2400.0, ViewmodelPose::default(), &mut output).unwrap();
+
+        let mut min_x = f32::INFINITY;
+        let mut max_x = f32::NEG_INFINITY;
+        let mut min_y = f32::INFINITY;
+        let mut max_y = f32::NEG_INFINITY;
+        let mut visible_triangles = 0usize;
+        for triangle in output.chunks_exact(FLOATS_PER_TRIANGLE) {
+            let [(x1, y1), (x2, y2), (x3, y3)] = [
+                (triangle[0], triangle[1]),
+                (triangle[2], triangle[3]),
+                (triangle[4], triangle[5]),
+            ];
+            min_x = min_x.min(x1).min(x2).min(x3);
+            max_x = max_x.max(x1).max(x2).max(x3);
+            min_y = min_y.min(y1).min(y2).min(y3);
+            max_y = max_y.max(y1).max(y2).max(y3);
+            let area = (x2 - x1) * (y3 - y1) - (y2 - y1) * (x3 - x1);
+            if area.abs() >= 0.1 {
+                visible_triangles += 1;
+            }
+        }
+
+        assert!(max_x - min_x > 1080.0 * 0.25, "AK width collapsed at rest");
+        assert!(max_y - min_y > 2400.0 * 0.04, "AK height collapsed at rest");
+        assert!(
+            visible_triangles > count * 3 / 4,
+            "most AK faces are degenerate at zero camera sway"
+        );
     }
 
     #[test]
