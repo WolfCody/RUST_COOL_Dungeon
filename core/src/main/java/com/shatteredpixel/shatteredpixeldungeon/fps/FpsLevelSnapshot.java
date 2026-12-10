@@ -18,7 +18,7 @@ import java.util.Comparator;
 public final class FpsLevelSnapshot {
 
     public static final int ENEMY_STRIDE = 4;
-    public static final int MAX_ENEMIES = 3;
+    public static final int MAX_ENEMIES = 8;
 
     public final int width;
     public final int height;
