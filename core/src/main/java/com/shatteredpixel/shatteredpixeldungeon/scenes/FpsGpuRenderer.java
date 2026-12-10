@@ -104,8 +104,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  float lampDistance = length(fromLamp);",
             "  vec3 lampRay = normalize(fromLamp + vec3(0.00001));",
             "  float lampCosine = dot(lampRay, normalize(u_flashlightDirection));",
-            "  float lampCone = smoothstep(0.84, 0.955, lampCosine);",
-            "  float lampHotspot = smoothstep(0.955, 0.992, lampCosine);",
+            "  float lampCone = smoothstep(0.90, 0.980, lampCosine);",
+            "  float lampHotspot = smoothstep(0.980, 0.997, lampCosine);",
             "  float lampRangeFade = 1.0 - smoothstep(10.5, 14.0, lampDistance);",
             "  float lampAttenuation = lampRangeFade / (1.0 + 0.055 * lampDistance + 0.018 * lampDistance * lampDistance);",
             "  float lampDiffuse = max(dot(normal, normalize(-fromLamp + vec3(0.00001))), 0.0);",
@@ -526,7 +526,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 lampPosition.x, lampPosition.y, lampPosition.z);
         worldShader.setUniformf("u_flashlightDirection",
                 lampDirection.x, lampDirection.y, lampDirection.z);
-        worldShader.setUniformf("u_flashlightColor", 0.80f, 0.87f, 1.00f);
+        worldShader.setUniformf("u_flashlightColor", 0.88f, 0.92f, 1.00f);
         worldShader.setUniformf("u_flashlightIntensity", lampIntensity);
     }
 
@@ -811,9 +811,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
         output[offset] = x;
         output[offset + 1] = y;
         output[offset + 2] = z;
-        output[offset + 3] = 0.60f;
-        output[offset + 4] = 0.72f;
-        output[offset + 5] = 0.92f;
+        output[offset + 3] = 0.70f;
+        output[offset + 4] = 0.78f;
+        output[offset + 5] = 0.88f;
         output[offset + 6] = alpha;
         return offset + BEAM_VERTEX_STRIDE;
     }
