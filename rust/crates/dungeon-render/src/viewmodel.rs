@@ -691,6 +691,14 @@ fn append_weapon_tube_x(triangles: &mut Vec<MeshTriangle>, tube: WeaponTubeX) {
     }
 }
 
+fn append_flashlight_tube_x(triangles: &mut Vec<MeshTriangle>, tube: WeaponTubeX) {
+    let first_triangle = triangles.len();
+    append_weapon_tube_x(triangles, tube);
+    for triangle in &mut triangles[first_triangle..] {
+        triangle.part = MeshPart::Flashlight;
+    }
+}
+
 fn append_ak102_detail_geometry(triangles: &mut Vec<MeshTriangle>) {
     const STEEL: [f32; 3] = [0.105, 0.120, 0.132];
     const DARK_STEEL: [f32; 3] = [0.045, 0.054, 0.061];
@@ -845,9 +853,9 @@ fn append_ak102_detail_geometry(triangles: &mut Vec<MeshTriangle>) {
     append_weapon_box(triangles, [-1.42, -0.045, 0.0], [0.11, 0.025, 0.13], BLACK);
 
     // Side-mounted tactical weapon light: clamp, matte tube, bezel and lens.
-    append_weapon_box(triangles, [0.79, 0.255, 0.176], [0.10, 0.032, 0.060], BLACK);
-    append_weapon_box(triangles, [0.93, 0.120, 0.185], [0.19, 0.052, 0.052], BLACK);
-    append_weapon_tube_x(
+    append_flashlight_box(triangles, [0.79, 0.255, 0.176], [0.10, 0.032, 0.060], BLACK);
+    append_flashlight_box(triangles, [0.93, 0.120, 0.185], [0.19, 0.052, 0.052], BLACK);
+    append_flashlight_tube_x(
         triangles,
         WeaponTubeX {
             start_x: 0.99,
@@ -859,7 +867,7 @@ fn append_ak102_detail_geometry(triangles: &mut Vec<MeshTriangle>) {
             color: DARK_STEEL,
         },
     );
-    append_weapon_tube_x(
+    append_flashlight_tube_x(
         triangles,
         WeaponTubeX {
             start_x: 1.18,
@@ -871,7 +879,7 @@ fn append_ak102_detail_geometry(triangles: &mut Vec<MeshTriangle>) {
             color: EDGE_STEEL,
         },
     );
-    append_weapon_tube_x(
+    append_flashlight_tube_x(
         triangles,
         WeaponTubeX {
             start_x: 1.226,
