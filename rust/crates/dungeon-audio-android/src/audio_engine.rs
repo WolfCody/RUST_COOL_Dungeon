@@ -33,13 +33,15 @@ struct WeaponAudioEngine {
     bass_shot_track: TrackHandle,
     tail_shot_track: TrackHandle,
     mechanical_track: TrackHandle,
+    casing_track: TrackHandle,
     shots: Vec<StaticSoundData>,
     ak47_mechanical: StaticSoundData,
     shot_rng: u32,
     pitch_rng: u32,
     magazine_release: StaticSoundData,
     saiga_shot: StaticSoundData,
-    rifle_casing: StaticSoundData,
+    rifle_casings: Vec<StaticSoundData>,
+    casing_rng: u32,
     shotgun_casing: StaticSoundData,
     footsteps: Vec<StaticSoundData>,
     footstep_rng: u32,
@@ -50,7 +52,7 @@ impl WeaponAudioEngine {
     fn new(
         shot_takes: [Vec<u8>; 4],
         saiga_shot_bytes: Vec<u8>,
-        rifle_casing_bytes: Vec<u8>,
+        rifle_casing_takes: [Vec<u8>; 5],
         shotgun_casing_bytes: Vec<u8>,
         footstep_takes: [Vec<u8>; 6],
         reload_bytes: Vec<u8>,
@@ -63,7 +65,10 @@ impl WeaponAudioEngine {
         let magazine_release = decode_sound(reload_bytes)?;
         let ak47_mechanical = decode_sound(mechanical_click_bytes)?;
         let saiga_shot = decode_sound(saiga_shot_bytes)?;
-        let rifle_casing = decode_sound(rifle_casing_bytes)?;
+        let rifle_casings = rifle_casing_takes
+            .into_iter()
+            .map(decode_sound)
+            .collect::<Result<Vec<_>, _>>()?;
         let shotgun_casing = decode_sound(shotgun_casing_bytes)?;
         let footsteps = footstep_takes
             .into_iter()
@@ -110,6 +115,9 @@ impl WeaponAudioEngine {
         let mechanical_track = manager
             .add_sub_track(TrackBuilder::new())
             .map_err(|error| format!("Kira could not create mechanical track: {error}"))?;
+        let casing_track = manager
+            .add_sub_track(TrackBuilder::new())
+            .map_err(|error| format!("Kira could not create casing track: {error}"))?;
 
         Ok(Self {
             manager,
@@ -117,13 +125,15 @@ impl WeaponAudioEngine {
             bass_shot_track,
             tail_shot_track,
             mechanical_track,
+            casing_track,
             shots,
             ak47_mechanical,
             shot_rng: 0xA341_316C,
             pitch_rng: 0x51A7_2026,
             magazine_release,
             saiga_shot,
-            rifle_casing,
+            rifle_casings,
+            casing_rng: 0xCA51_6E01,
             shotgun_casing,
             footsteps,
             footstep_rng: 0xF007_5700,
@@ -224,7 +234,18 @@ impl WeaponAudioEngine {
         // Casing events are emitted later by the Rust fixed-step scheduler,
         // after the action of the bolt/ejector, not baked into the gunshot.
         if flags & 0x40 != 0 {
-            let _ = self.manager.play(self.rifle_casing.clone());
+            if let Some(index) =
+                crate::next_shot_variant(&mut self.casing_rng, self.rifle_casings.len())
+            {
+                // Real recorded brass-on-tile impacts replace the synthetic
+                // casing chirp. Small right-biased panning follows the AK's
+                // ejection side but remains comfortably inside the stereo field.
+                let casing = self.rifle_casings[index]
+                    .clone()
+                    .volume(gain_to_decibels(0.34))
+                    .panning(0.18);
+                let _ = self.casing_track.play(casing);
+            }
         }
         if flags & 0x80 != 0 {
             let _ = self.manager.play(self.shotgun_casing.clone());
