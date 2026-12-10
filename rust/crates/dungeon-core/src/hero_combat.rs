@@ -253,8 +253,7 @@ pub fn hero_defense_skill(input: HeroDefenseSkillInput) -> HeroDefenseSkillResul
             if armor_strength_encumbrance > 0 {
                 // Java compound assignment divides in double precision and
                 // casts the result back to float.
-                evasion = (f64::from(evasion)
-                    / 1.5_f64.powi(armor_strength_encumbrance)) as f32;
+                evasion = (f64::from(evasion) / 1.5_f64.powi(armor_strength_encumbrance)) as f32;
             }
 
             if armor.momentum_freerunning {
