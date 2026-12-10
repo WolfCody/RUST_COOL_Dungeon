@@ -32,7 +32,8 @@
 		android:backupAgent=".AndroidBackupHandler">
 		<activity
 			android:name=".AndroidLauncher"
-			android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize"
+			android:screenOrientation="sensorLandscape"
+			android:configChanges="keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize"
 			android:exported="true">
 			<intent-filter>
 				<action android:name="android.intent.action.MAIN" />
@@ -40,7 +41,8 @@
 			</intent-filter>
 		</activity>
 		<activity
-			android:name=".AndroidMissingNativesHandler">
+			android:name=".AndroidMissingNativesHandler"
+			android:screenOrientation="sensorLandscape">
 		</activity>
 	</application>
 
