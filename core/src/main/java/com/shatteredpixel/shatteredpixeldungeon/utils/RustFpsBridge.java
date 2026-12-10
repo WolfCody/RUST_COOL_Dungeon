@@ -69,11 +69,7 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int WORLD_MESH_REVISION = 451;
     public static final int GPU_VERTEX_STRIDE = 12;
 
-    public static final int VIEWMODEL_FLOATS_PER_TRIANGLE = 12;
-    public static final int VIEWMODEL_METADATA_FLOATS = 3;
-
     private final float[] state = new float[STATE_FLOATS];
-    private final float[] ak47Triangles;
     private float[] worldMeshVertices;
     private long worldMeshRevision;
     private final float[] ak47GpuVertices;
@@ -87,8 +83,6 @@ public final class RustFpsBridge implements AutoCloseable {
             throw new IllegalStateException("Rust AK + wolf-paw viewmodel asset failed validation");
         }
 
-        ak47Triangles = new float[triangleCount * VIEWMODEL_FLOATS_PER_TRIANGLE
-                + VIEWMODEL_METADATA_FLOATS];
         if (levelSnapshot == null) {
             backpackNames = new String[0];
             handle = nativeCreate();
@@ -147,69 +141,6 @@ public final class RustFpsBridge implements AutoCloseable {
         int index = instanceId - 1;
         return index >= 0 && index < backpackNames.length
                 ? backpackNames[index] : "Unknown item";
-    }
-
-    public float[] ak47Triangles() {
-        return ak47Triangles;
-    }
-
-    public int ak47TriangleCount() {
-        return (ak47Triangles.length - VIEWMODEL_METADATA_FLOATS)
-                / VIEWMODEL_FLOATS_PER_TRIANGLE;
-    }
-
-    public float muzzleFlashX() {
-        return ak47Triangles[ak47TriangleCount() * VIEWMODEL_FLOATS_PER_TRIANGLE];
-    }
-
-    public float muzzleFlashY() {
-        return ak47Triangles[ak47TriangleCount() * VIEWMODEL_FLOATS_PER_TRIANGLE + 1];
-    }
-
-    public float muzzleFlashIntensity() {
-        return ak47Triangles[ak47TriangleCount() * VIEWMODEL_FLOATS_PER_TRIANGLE + 2];
-    }
-
-    public void step(float deltaSeconds, float moveForward, float moveRight,
-                     float lookX, float lookY, boolean sprint,
-                     boolean triggerHeld, boolean reloadPressed,
-                     boolean flashlightTogglePressed) {
-        requireOpen();
-        if (!nativeStep(handle, deltaSeconds, moveForward, moveRight, lookX, lookY,
-                sprint, triggerHeld, reloadPressed, flashlightTogglePressed,
-                state, ak47GpuVertices)) {
-            throw new IllegalStateException("Rust FPS simulation step failed");
-        }
-        refreshWorldMeshIfChanged(state);
-    }
-
-    private void refreshWorldMeshIfChanged(float[] frameState) {
-        long revision = (long)frameState[WORLD_MESH_REVISION];
-        if (revision == 0L || revision == worldMeshRevision) {
-            return;
-        }
-        int vertexCount = nativeWorldMeshVertexCount(handle);
-        if (vertexCount <= 0 || vertexCount > 500_000) {
-            throw new IllegalStateException("Updated Rust world mesh exceeds the GPU vertex budget");
-        }
-        float[] updated = new float[vertexCount * GPU_VERTEX_STRIDE];
-        if (!nativeCopyWorldMesh(handle, updated)) {
-            throw new IllegalStateException("Updated Rust world mesh copy failed");
-        }
-        worldMeshVertices = updated;
-        worldMeshRevision = revision;
-    }
-
-    public void renderAk47(float width, float height, float recoil,
-                           float bobPhase, float cameraPitch, float cameraYawSway,
-                           float reloadProgress, float boltCycle, float muzzleFlash) {
-        requireOpen();
-        int written = nativeRenderAk47Viewmodel(width, height, recoil, bobPhase,
-                cameraPitch, cameraYawSway, reloadProgress, boltCycle, muzzleFlash,
-                ak47Triangles);
-        if (written != ak47TriangleCount()) {
-            throw new IllegalStateException("Rust AK-47 viewmodel projection failed");
-        }
     }
 
     public void resetClock() {
@@ -344,10 +275,6 @@ public final class RustFpsBridge implements AutoCloseable {
     private static native int nativeAk47TriangleCount();
     private static native int nativeWorldMeshVertexCount(long handle);
     private static native boolean nativeCopyWorldMesh(long handle, float[] output);
-    private static native int nativeRenderAk47Viewmodel(float width, float height,
-            float recoil, float bobPhase, float cameraPitch, float cameraYawSway,
-            float reloadProgress, float boltCycle, float muzzleFlash,
-            float[] output);
     private static native boolean nativeStep(long handle, float frameSeconds,
             float moveForward, float moveRight, float lookX, float lookY,
             boolean sprint, boolean triggerHeld, boolean reloadPressed,
