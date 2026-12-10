@@ -9,7 +9,7 @@ package com.shatteredpixel.shatteredpixeldungeon.utils;
  */
 public final class RustFpsBridge implements AutoCloseable {
 
-    public static final int STATE_FLOATS = 29;
+    public static final int STATE_FLOATS = 31;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
@@ -39,6 +39,13 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int SENSOR_GRAIN = 26;
     public static final int CHROMATIC_ABERRATION = 27;
     public static final int SCANLINE_STRENGTH = 28;
+    public static final int RELOAD_PROGRESS = 29;
+    public static final int EVENT_FLAGS = 30;
+
+    public static final int EVENT_SHOT = 1;
+    public static final int EVENT_RELOAD_STARTED = 2;
+    public static final int EVENT_MAGAZINE_INSERTED = 4;
+    public static final int EVENT_BOLT_RELEASED = 8;
 
     public static final int RAY_STRIDE = 5;
     public static final int RAY_DISTANCE = 0;
@@ -110,10 +117,11 @@ public final class RustFpsBridge implements AutoCloseable {
     }
 
     public void renderAk47(float width, float height, float recoil,
-                           float bobPhase, float cameraPitch, float cameraYawSway) {
+                           float bobPhase, float cameraPitch, float cameraYawSway,
+                           float reloadProgress) {
         requireOpen();
         int written = nativeRenderAk47Viewmodel(width, height, recoil, bobPhase,
-                cameraPitch, cameraYawSway, ak47Triangles);
+                cameraPitch, cameraYawSway, reloadProgress, ak47Triangles);
         if (written != ak47TriangleCount()) {
             throw new IllegalStateException("Rust AK-47 viewmodel projection failed");
         }
@@ -143,7 +151,7 @@ public final class RustFpsBridge implements AutoCloseable {
     private static native int nativeAk47TriangleCount();
     private static native int nativeRenderAk47Viewmodel(float width, float height,
             float recoil, float bobPhase, float cameraPitch, float cameraYawSway,
-            float[] output);
+            float reloadProgress, float[] output);
     private static native boolean nativeStep(long handle, float frameSeconds,
             float moveForward, float moveRight, float lookX, float lookY,
             boolean sprint, boolean triggerHeld, boolean reloadPressed, float[] output);
