@@ -398,7 +398,9 @@ fn transform_vertex(
     let center_x = width * 0.66;
     let center_y = height * 0.20;
     let recoil_x = -recoil * width * 0.014;
-    let recoil_y = -recoil * height * 0.020;
+    // In the bottom-left screen coordinate system, positive Y is an
+    // upward kick; the barrel also pitches upward through the roll transform.
+    let recoil_y = recoil * height * 0.016;
 
     (
         ScreenVertex {
@@ -591,7 +593,11 @@ mod tests {
 
     #[test]
     fn model_projection_is_finite_and_fits_the_lower_right_view() {
-        let mut output = vec![0.0; ak47_viewmodel_triangle_count().unwrap() * FLOATS_PER_TRIANGLE + VIEWMODEL_METADATA_FLOATS];
+        let mut output = vec![
+            0.0;
+            ak47_viewmodel_triangle_count().unwrap() * FLOATS_PER_TRIANGLE
+                + VIEWMODEL_METADATA_FLOATS
+        ];
         let written =
             render_ak47_viewmodel(1080.0, 2400.0, ViewmodelPose::default(), &mut output).unwrap();
         assert_eq!(written * FLOATS_PER_TRIANGLE + VIEWMODEL_METADATA_FLOATS, output.len());
