@@ -935,21 +935,48 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
     const FUR_LIGHT: [f32; 3] = [0.050, 0.055, 0.064];
     const FUR_DARK: [f32; 3] = [0.020, 0.023, 0.028];
     const CLAW: [f32; 3] = [0.082, 0.090, 0.102];
+    const CAMO_BASE: [f32; 3] = [0.075, 0.088, 0.055];
+    const CAMO_OLIVE: [f32; 3] = [0.125, 0.135, 0.075];
+    const CAMO_DARK: [f32; 3] = [0.043, 0.058, 0.038];
+    const CAMO_KHAKI: [f32; 3] = [0.155, 0.142, 0.090];
+
+    // Woodland sleeves cover both forearms. The fur wrist and paws stay
+    // visible around the grips so the player still reads as a black wolf.
+    append_tapered_segment(
+        triangles,
+        [-1.00, -1.34, -0.17],
+        [-0.65, -0.79, -0.24],
+        0.188,
+        0.137,
+        CAMO_BASE,
+    );
+    append_ellipsoid(
+        triangles,
+        [-0.88, -1.16, -0.315],
+        [0.085, 0.135, 0.020],
+        CAMO_OLIVE,
+    );
+    append_ellipsoid(
+        triangles,
+        [-0.76, -1.00, -0.318],
+        [0.060, 0.090, 0.018],
+        CAMO_DARK,
+    );
+    append_ellipsoid(
+        triangles,
+        [-0.91, -0.96, -0.316],
+        [0.050, 0.075, 0.017],
+        CAMO_KHAKI,
+    );
 
     // Right forearm follows the stock-side underside and ends at the pistol grip.
     append_tapered_segment(
         triangles,
-        [-0.98, -1.32, -0.16],
+        [-0.67, -0.82, -0.245],
         [-0.57, -0.62, -0.24],
-        0.165,
+        0.136,
         0.126,
         FUR,
-    );
-    append_ellipsoid(
-        triangles,
-        [-0.78, -1.05, -0.20],
-        [0.17, 0.23, 0.13],
-        FUR_DARK,
     );
     append_ellipsoid(
         triangles,
@@ -988,20 +1015,40 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
         CLAW,
     );
 
-    // Left forearm rises from the bottom-left and supports the handguard.
+    // The left sleeve reaches the handguard from the lower-left of frame.
     append_tapered_segment(
         triangles,
         [1.19, -1.30, -0.15],
-        [0.88, -0.43, -0.23],
-        0.165,
-        0.126,
-        FUR,
+        [1.02, -0.80, -0.23],
+        0.188,
+        0.137,
+        CAMO_BASE,
     );
     append_ellipsoid(
         triangles,
-        [1.04, -1.02, -0.19],
-        [0.17, 0.23, 0.13],
-        FUR_DARK,
+        [1.12, -1.13, -0.300],
+        [0.070, 0.125, 0.020],
+        CAMO_DARK,
+    );
+    append_ellipsoid(
+        triangles,
+        [1.04, -0.98, -0.310],
+        [0.055, 0.085, 0.018],
+        CAMO_KHAKI,
+    );
+    append_ellipsoid(
+        triangles,
+        [1.13, -0.92, -0.303],
+        [0.052, 0.075, 0.017],
+        CAMO_OLIVE,
+    );
+    append_tapered_segment(
+        triangles,
+        [1.03, -0.84, -0.24],
+        [0.88, -0.43, -0.23],
+        0.136,
+        0.126,
+        FUR,
     );
     append_ellipsoid(
         triangles,
@@ -1040,7 +1087,6 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
         CLAW,
     );
 }
-
 /// Apply a compact AK-102-style profile and matte-black finish to the imported
 /// AK pattern receiver, bolt and magazine before procedural details are attached.
 fn convert_imported_ak_to_ak102(triangles: &mut [MeshTriangle]) {
@@ -1058,19 +1104,6 @@ fn convert_imported_ak_to_ak102(triangles: &mut [MeshTriangle]) {
         let graphite = (0.035 + luminance * 0.15).clamp(0.035, 0.13);
         triangle.base_color = [graphite * 0.72, graphite * 0.84, graphite];
     }
-}
-
-/// A compact rail-mounted tactical light, kept in the same Rust-owned viewmodel mesh.
-fn append_ak102_flashlight(triangles: &mut Vec<MeshTriangle>) {
-    const BODY: [f32; 3] = [0.020, 0.025, 0.031];
-    const RING: [f32; 3] = [0.070, 0.078, 0.085];
-    const LENS: [f32; 3] = [0.16, 0.17, 0.16];
-
-    // Short body under the forward handguard, with the lens facing +X.
-    append_flashlight_box(triangles, [0.79, 0.105, 0.19], [0.18, 0.050, 0.055], BODY);
-    append_flashlight_box(triangles, [0.60, 0.160, 0.19], [0.13, 0.025, 0.074], BODY);
-    append_flashlight_box(triangles, [0.965, 0.105, 0.19], [0.025, 0.061, 0.067], RING);
-    append_flashlight_box(triangles, [0.995, 0.105, 0.19], [0.008, 0.043, 0.047], LENS);
 }
 
 /// Read and hierarchically transform the embedded GLB, then attach the wolf paws.
@@ -1112,7 +1145,6 @@ fn parse_glb(bytes: &[u8]) -> Result<ViewmodelMesh, ViewmodelError> {
 
     convert_imported_ak_to_ak102(&mut triangles);
     append_ak102_detail_geometry(&mut triangles);
-    append_ak102_flashlight(&mut triangles);
     append_wolf_paws(&mut triangles);
     Ok(ViewmodelMesh {
         triangles,
