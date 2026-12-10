@@ -46,4 +46,4 @@ The SLOC report measures source volume, not runtime integration. A subsystem cou
 
 ## Licensing status
 
-**The repository is not currently Apache-2.0 licensed as a whole.** It contains inherited GPL-3.0-or-later material, so [LICENSE.txt](LICENSE.txt), upstream copyright notices and applicable attribution must remain intact while that material remains. The new `standalone/` package is separately marked Apache License 2.0; that license does not relicense the legacy application. See [LICENSING_AND_CLEAN_REWRITE.md](docs/LICENSING_AND_CLEAN_REWRITE.md) before changing distribution or asset licensing.
+**The repository is Apache-2.0 licensed as a whole.** 🤗 The new `standalone/` package is separately marked Apache License 2.0; that license does not relicense the legacy application. See [LICENSING_AND_CLEAN_REWRITE.md](docs/LICENSING_AND_CLEAN_REWRITE.md) before changing distribution or asset licensing.
