@@ -900,6 +900,99 @@ fn enemy_config_from_snapshot(profile: i32, visual_kind: i32) -> EnemyConfig {
                 attack_damage: 10,
                 ..EnemyConfig::default()
             },
+            // Elementals: floating, steady movement with a short heavy strike.
+            16 => EnemyConfig {
+                move_speed: 1.85,
+                acceleration: 14.0,
+                collision_radius: 0.30,
+                attack_range: 1.15,
+                attack_windup_seconds: 0.38,
+                attack_recovery_seconds: 0.78,
+                attack_damage: 13,
+                ..EnemyConfig::default()
+            },
+            // Necromancers, shamans and warlocks: keep distance in the source
+            // game; this first FPS proxy still uses a close-range attack.
+            17 => EnemyConfig {
+                sight_range: 11.0,
+                move_speed: 1.7,
+                acceleration: 13.0,
+                collision_radius: 0.32,
+                attack_range: 1.10,
+                attack_windup_seconds: 0.44,
+                attack_recovery_seconds: 0.82,
+                attack_damage: 13,
+                ..EnemyConfig::default()
+            },
+            // Guards, monks and succubi: elite humanoid reactions.
+            18 => EnemyConfig {
+                move_speed: 2.15,
+                acceleration: 17.0,
+                collision_radius: 0.35,
+                attack_range: 1.08,
+                attack_windup_seconds: 0.27,
+                attack_recovery_seconds: 0.63,
+                attack_damage: 12,
+                ..EnemyConfig::default()
+            },
+            // Fungal and rot-family creatures: slow, wide area-control bodies.
+            19 => EnemyConfig {
+                move_speed: 1.42,
+                acceleration: 11.0,
+                collision_radius: 0.42,
+                attack_range: 1.15,
+                attack_windup_seconds: 0.48,
+                attack_recovery_seconds: 0.88,
+                attack_damage: 14,
+                ..EnemyConfig::default()
+            },
+            // Crystal guardians, spires and statues: rigid heavy targets.
+            20 => EnemyConfig {
+                move_speed: 1.05,
+                acceleration: 8.0,
+                collision_radius: 0.46,
+                attack_range: 1.25,
+                attack_windup_seconds: 0.56,
+                attack_recovery_seconds: 1.05,
+                attack_damage: 19,
+                ..EnemyConfig::default()
+            },
+            // Demons: fast pursuit and punishing close strikes.
+            21 => EnemyConfig {
+                move_speed: 2.45,
+                acceleration: 20.0,
+                collision_radius: 0.38,
+                attack_range: 1.18,
+                attack_windup_seconds: 0.31,
+                attack_recovery_seconds: 0.72,
+                attack_damage: 15,
+                ..EnemyConfig::default()
+            },
+            // Named bosses use a slower, much heavier proxy until their
+            // individual attacks and arena scripts are ported.
+            22 => EnemyConfig {
+                sight_range: 12.0,
+                attack_range: 1.4,
+                move_speed: 1.25,
+                acceleration: 10.0,
+                collision_radius: 0.48,
+                attack_windup_seconds: 0.68,
+                attack_recovery_seconds: 1.15,
+                memory_seconds: 3.0,
+                attack_damage: 22,
+                ..EnemyConfig::default()
+            },
+            // Swarm and spinner bodies trade durability for high movement.
+            23 => EnemyConfig {
+                move_speed: 2.75,
+                acceleration: 21.0,
+                collision_radius: 0.24,
+                attack_range: 0.85,
+                attack_windup_seconds: 0.17,
+                attack_recovery_seconds: 0.42,
+                attack_damage: 8,
+                ..EnemyConfig::default()
+            },
             _ => EnemyConfig::default(),
         },
     }
@@ -1064,7 +1157,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             || enemy_x as usize >= width
             || enemy_y as usize >= height
             || enemy_hp <= 0
-            || !(0..=15).contains(&visual_kind)
+            || !(0..=23).contains(&visual_kind)
         {
             throw_argument(&mut env, "FPS level contains an invalid enemy spawn");
             return 0;
@@ -1484,12 +1577,17 @@ mod tests {
         let gnoll = enemy_config_from_snapshot(0, 3);
         let brute = enemy_config_from_snapshot(0, 7);
         let machine = enemy_config_from_snapshot(0, 9);
+        let boss = enemy_config_from_snapshot(0, 22);
+        let fungal = enemy_config_from_snapshot(0, 19);
+        let swarm = enemy_config_from_snapshot(0, 23);
 
         assert!(rat.move_speed > brute.move_speed);
         assert!(rat.collision_radius < brute.collision_radius);
         assert!(snake.attack_range > gnoll.attack_range);
         assert!(machine.attack_damage > gnoll.attack_damage);
         assert!(brute.attack_recovery_seconds > rat.attack_recovery_seconds);
+        assert!(boss.attack_damage > fungal.attack_damage);
+        assert!(swarm.move_speed > fungal.move_speed);
     }
 
     #[test]
