@@ -326,12 +326,10 @@ impl WeaponAudioEngine {
             if let Some(selected) = crate::next_shot_variant(&mut self.shot_rng, self.shots.len()) {
                 let playback_rate = crate::next_shot_pitch_variation(&mut self.pitch_rng);
                 let shot = self.shots[selected].clone();
-                self.play_layered_report(
-                    shot,
-                    playback_rate,
-                    Some(self.ak47_mechanical.clone()),
-                    pose,
-                );
+                // Do not layer the metallic click on top of every muzzle report:
+                // it rings like a small bell on the phone speaker. Keep the
+                // recorded mechanism sample for the explicit reload keyframes.
+                self.play_layered_report(shot, playback_rate, None, pose);
             }
         }
         if flags & 0x02 != 0 {
