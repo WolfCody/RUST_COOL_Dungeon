@@ -57,6 +57,13 @@ impl FpsTargetState {
         self.vitals
     }
 
+    /// Synchronize HP and death state after an original campaign callback.
+    pub fn sync_campaign_health(&mut self, hp: i32, alive: bool) {
+        let maximum = self.vitals.max_hp().max(0);
+        self.vitals.set_hp(hp.clamp(0, maximum));
+        self.vitals.set_death_marked(alive && hp <= 0);
+    }
+
     pub fn shields(&self) -> &[ShieldBuff] {
         &self.shields
     }
