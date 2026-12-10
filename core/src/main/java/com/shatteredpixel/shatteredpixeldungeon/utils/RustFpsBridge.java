@@ -293,7 +293,7 @@ public final class RustFpsBridge implements AutoCloseable {
         return sample;
     }
 
-    /** Initialize the API 26+ native Kira/AAudio mixer; false selects LibGDX. */
+    /** Initialize the API 26+ native Kira/AAudio mixer; false leaves FPS SFX silent. */
     public boolean initializeNativeAudio(Object androidContext,
                                           byte[] shotOne, byte[] shotTwo,
                                           byte[] shotThree, byte[] shotFour,
