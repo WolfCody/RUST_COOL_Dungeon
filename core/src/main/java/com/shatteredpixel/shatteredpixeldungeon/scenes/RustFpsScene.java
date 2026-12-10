@@ -40,6 +40,10 @@ public final class RustFpsScene extends PixelScene {
     private static final float FIELD_OF_VIEW = (float)Math.toRadians(100.0);
     private static final float MAX_VIEW_DISTANCE = 24.0f;
     private static final float MOVE_RADIUS = 58.0f;
+    private static final float RELOAD_X = 0.68f;
+    private static final float RELOAD_TOP = 0.46f;
+    private static final float RELOAD_WIDTH = 0.18f;
+    private static final float RELOAD_HEIGHT = 0.075f;
 
     private static FpsLevelSnapshot pendingLevelSnapshot;
 
@@ -48,6 +52,7 @@ public final class RustFpsScene extends PixelScene {
     private FpsAudio audio;
     private int lastAudioEventFlags;
     private FpsFrameLayer frameLayer;
+    private FpsWeaponOverlay weaponOverlay;
     private FpsTouchInput touchInput;
     private BackArea backArea;
     private ReloadArea reloadArea;
@@ -59,6 +64,8 @@ public final class RustFpsScene extends PixelScene {
     private boolean triggerHeld;
     private boolean reloadPressed;
     private RuntimeException runtimeFailure;
+    private boolean previousMusicEnabled;
+    private boolean musicStateCaptured;
 
     /** Open an FPS preview built from the active campaign floor. */
     public static void enterFromCurrentLevel() {
@@ -70,9 +77,12 @@ public final class RustFpsScene extends PixelScene {
     public void create() {
         super.create();
 
-        // The FPS mode is intentionally quiet: stop the previous dungeon/title
-        // soundtrack without changing the user's global music preference.
+        // FPS uses only weapon and world audio. Disable the music service itself
+        // so no scene callback can restart a dungeon track while this mode is active.
+        previousMusicEnabled = Music.INSTANCE.isEnabled();
+        musicStateCaptured = true;
         Music.INSTANCE.end();
+        Music.INSTANCE.enable(false);
 
         if (RustGameModeBridge.currentMode() != RustGameModeBridge.MODE_FPS
                 && !RustGameModeBridge.enterFpsMode()) {
@@ -96,10 +106,15 @@ public final class RustFpsScene extends PixelScene {
 
         backArea = new BackArea(5.0f, 5.0f, 43.0f, 17.0f);
         // Keep the reload touch box well clear of the fire/aim zone on tall screens.
-        reloadArea = new ReloadArea(viewWidth * 0.36f, viewHeight * 0.85f,
-                viewWidth * 0.22f, viewHeight * 0.075f);
+        reloadArea = new ReloadArea(viewWidth * RELOAD_X, viewHeight * RELOAD_TOP,
+                viewWidth * RELOAD_WIDTH, viewHeight * RELOAD_HEIGHT);
         add(backArea);
         add(reloadArea);
+
+        // Draw the AK after the world layer and HUD in an isolated screen-space pass.
+        weaponOverlay = new FpsWeaponOverlay();
+        weaponOverlay.camera = Camera.main;
+        add(weaponOverlay);
     }
 
     private void leaveMode() {
@@ -402,11 +417,6 @@ public final class RustFpsScene extends PixelScene {
             drawBodycamArtifacts(width, height);
             shapes.end();
 
-            // Render the AK mesh in its own pass. This prevents scanline/grain
-            // overdraw and HUD geometry from exhausting the shared ShapeRenderer
-            // vertex batch, and makes the firearm double-sided on mobile GL drivers.
-            drawWeaponPass();
-
             shapes.setProjectionMatrix(hudCamera.combined);
             shapes.begin(ShapeRenderer.ShapeType.Filled);
             drawMuzzleFlash(width, height);
@@ -610,30 +620,6 @@ public final class RustFpsScene extends PixelScene {
                     enemyWidth * 0.18f, Math.max(2.0f, enemyHeight * 0.018f));
         }
 
-        private void drawWeaponPass() {
-            boolean cullingWasEnabled = Gdx.gl.glIsEnabled(GL20.GL_CULL_FACE);
-            Gdx.gl.glDisable(GL20.GL_CULL_FACE);
-            Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
-            shapes.setProjectionMatrix(hudCamera.combined);
-            shapes.begin(ShapeRenderer.ShapeType.Filled);
-            drawWeapon();
-            shapes.end();
-            if (cullingWasEnabled) {
-                Gdx.gl.glEnable(GL20.GL_CULL_FACE);
-            }
-        }
-
-        private void drawWeapon() {
-            float[] triangles = bridge.ak47Triangles();
-            for (int i = 0; i + 8 < triangles.length; i += 9) {
-                shapes.setColor(triangles[i + 6], triangles[i + 7], triangles[i + 8], 1.0f);
-                shapes.triangle(
-                        triangles[i], triangles[i + 1],
-                        triangles[i + 2], triangles[i + 3],
-                        triangles[i + 4], triangles[i + 5]);
-            }
-        }
-
         private void drawMuzzleFlash(float width, float height) {
             float[] state = bridge.state();
             if (state[RustFpsBridge.SHOT_FIRED] < 0.5f) {
@@ -685,10 +671,10 @@ public final class RustFpsScene extends PixelScene {
             shapes.circle(width * 0.88f, height * 0.16f, height * 0.052f, 24);
 
             // Visible reload target; its hitbox is the matching ReloadArea above.
-            float buttonX = width * 0.36f;
-            float buttonY = height * 0.075f;
-            float buttonWidth = width * 0.22f;
-            float buttonHeight = height * 0.075f;
+            float buttonX = width * RELOAD_X;
+            float buttonY = height * (1.0f - RELOAD_TOP - RELOAD_HEIGHT);
+            float buttonWidth = width * RELOAD_WIDTH;
+            float buttonHeight = height * RELOAD_HEIGHT;
             shapes.setColor(0.62f, 0.58f, 0.48f, 0.52f);
             shapes.rect(buttonX - 2.0f, buttonY - 2.0f,
                     buttonWidth + 4.0f, buttonHeight + 4.0f);
@@ -785,11 +771,13 @@ public final class RustFpsScene extends PixelScene {
             font.draw(batch, hostileLabel, width * 0.68f, height - 26.0f);
             font.setColor(new Color(0.88f, 0.83f, 0.70f, 0.96f));
             font.draw(batch, state[RustFpsBridge.RELOADING] > 0.5f ? "RELOADING" : "RELOAD",
-                    width * 0.40f, height * 0.12f);
+                    width * (RELOAD_X + 0.015f),
+                    height * (1.0f - RELOAD_TOP - RELOAD_HEIGHT * 0.35f));
             if (state[RustFpsBridge.RELOADING] > 0.5f) {
                 font.draw(batch, "RELOADING  "
                         + (int)(state[RustFpsBridge.RELOAD_PROGRESS] * 100.0f) + "%",
-                        width * 0.43f, height * 0.34f);
+                        width * (RELOAD_X - 0.015f),
+                        height * (1.0f - RELOAD_TOP - RELOAD_HEIGHT - 0.04f));
             }
             if (state[RustFpsBridge.PLAYER_ALIVE] < 0.5f) {
                 font.setColor(Color.WHITE);
@@ -824,6 +812,101 @@ public final class RustFpsScene extends PixelScene {
         }
     }
 
+    /**
+     * Foreground-only AK renderer. Keeping the viewmodel in a final scene layer
+     * prevents world, vignette, sensor and HUD passes from covering the weapon.
+     */
+    private final class FpsWeaponOverlay extends Visual {
+        private final ShapeRenderer weaponShapes = new ShapeRenderer();
+        private final OrthographicCamera weaponCamera = new OrthographicCamera();
+
+        FpsWeaponOverlay() {
+            super(0.0f, 0.0f, Camera.main.width, Camera.main.height);
+        }
+
+        @Override
+        public void draw() {
+            if (bridge == null) {
+                return;
+            }
+
+            float width = Gdx.graphics.getWidth();
+            float height = Gdx.graphics.getHeight();
+            if (width <= 0.0f || height <= 0.0f) {
+                return;
+            }
+
+            weaponCamera.setToOrtho(false, width, height);
+            weaponShapes.setProjectionMatrix(weaponCamera.combined);
+
+            boolean depthWasEnabled = Gdx.gl.glIsEnabled(GL20.GL_DEPTH_TEST);
+            boolean cullWasEnabled = Gdx.gl.glIsEnabled(GL20.GL_CULL_FACE);
+            boolean blendWasEnabled = Gdx.gl.glIsEnabled(GL20.GL_BLEND);
+            boolean scissorWasEnabled = Gdx.gl.glIsEnabled(GL20.GL_SCISSOR_TEST);
+            Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
+            Gdx.gl.glDisable(GL20.GL_CULL_FACE);
+            Gdx.gl.glDisable(GL20.GL_BLEND);
+            Gdx.gl.glDisable(GL20.GL_SCISSOR_TEST);
+
+            try {
+                float[] triangles = bridge.ak47Triangles();
+                boolean renderedMesh = false;
+                weaponShapes.begin(ShapeRenderer.ShapeType.Filled);
+                for (int i = 0; i + 8 < triangles.length; i += 9) {
+                    float x1 = triangles[i];
+                    float y1 = triangles[i + 1];
+                    float x2 = triangles[i + 2];
+                    float y2 = triangles[i + 3];
+                    float x3 = triangles[i + 4];
+                    float y3 = triangles[i + 5];
+                    float red = triangles[i + 6];
+                    float green = triangles[i + 7];
+                    float blue = triangles[i + 8];
+                    if (!Float.isFinite(x1) || !Float.isFinite(y1)
+                            || !Float.isFinite(x2) || !Float.isFinite(y2)
+                            || !Float.isFinite(x3) || !Float.isFinite(y3)
+                            || !Float.isFinite(red) || !Float.isFinite(green)
+                            || !Float.isFinite(blue)) {
+                        continue;
+                    }
+                    float area = (x2 - x1) * (y3 - y1) - (y2 - y1) * (x3 - x1);
+                    if (Math.abs(area) < 0.1f) {
+                        continue;
+                    }
+                    weaponShapes.setColor(clamp(red, 0.0f, 1.0f),
+                            clamp(green, 0.0f, 1.0f), clamp(blue, 0.0f, 1.0f), 1.0f);
+                    weaponShapes.triangle(x1, y1, x2, y2, x3, y3);
+                    renderedMesh = true;
+                }
+                if (!renderedMesh) {
+                    drawFallbackWeapon(width, height);
+                }
+                weaponShapes.end();
+            } finally {
+                if (depthWasEnabled) Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);
+                if (cullWasEnabled) Gdx.gl.glEnable(GL20.GL_CULL_FACE);
+                if (blendWasEnabled) Gdx.gl.glEnable(GL20.GL_BLEND);
+                if (scissorWasEnabled) Gdx.gl.glEnable(GL20.GL_SCISSOR_TEST);
+            }
+        }
+
+        /** Keep a readable weapon silhouette if a device returns an empty mesh buffer. */
+        private void drawFallbackWeapon(float width, float height) {
+            weaponShapes.setColor(0.10f, 0.11f, 0.11f, 1.0f);
+            weaponShapes.rect(width * 0.43f, height * 0.18f, width * 0.34f, height * 0.045f);
+            weaponShapes.rect(width * 0.69f, height * 0.195f, width * 0.23f, height * 0.012f);
+            weaponShapes.rect(width * 0.45f, height * 0.12f, width * 0.075f, height * 0.075f);
+            weaponShapes.setColor(0.31f, 0.18f, 0.09f, 1.0f);
+            weaponShapes.rect(width * 0.38f, height * 0.19f, width * 0.09f, height * 0.035f);
+        }
+
+        @Override
+        public void destroy() {
+            weaponShapes.dispose();
+            super.destroy();
+        }
+    }
+
     private static float cameraHorizon(float height, float pitchRadians) {
         // Match the room's pitch projection so actors shift with the world when the player looks up/down.
         return height * (0.54f - pitchRadians * 0.10f);
@@ -849,6 +932,10 @@ public final class RustFpsScene extends PixelScene {
             bridge = null;
         }
         RustGameModeBridge.leaveFpsMode();
+        if (musicStateCaptured) {
+            Music.INSTANCE.enable(previousMusicEnabled);
+            musicStateCaptured = false;
+        }
         super.destroy();
     }
 }
