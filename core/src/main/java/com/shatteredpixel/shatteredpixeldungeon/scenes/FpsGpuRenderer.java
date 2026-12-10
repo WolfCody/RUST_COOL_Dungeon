@@ -417,25 +417,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
             float rightX = (float)Math.cos(yaw);
             float rightY = -(float)Math.sin(yaw);
             float hpFraction = clamp(state[base + 2] / 80.0f, 0.0f, 1.0f);
+            int visualKind = Math.max(0, Math.min(15, (int)state[base + 4]));
 
-            appendEnemyBox(builder, x, y, 0.78f, 0.22f, 0.18f, 0.38f,
-                    forwardX, forwardY, rightX, rightY,
-                    0.075f + hpFraction * 0.025f, 0.060f, 0.052f);
-            appendEnemyOctahedron(builder, x, y, 1.40f, 0.17f, 0.20f,
-                    forwardX, forwardY, rightX, rightY,
-                    0.19f, 0.135f, 0.095f);
-            appendEnemyBox(builder, x + rightX * 0.27f, y + rightY * 0.27f,
-                    0.73f, 0.09f, 0.12f, 0.30f,
-                    forwardX, forwardY, rightX, rightY, 0.045f, 0.043f, 0.042f);
-            appendEnemyBox(builder, x - rightX * 0.27f, y - rightY * 0.27f,
-                    0.73f, 0.09f, 0.12f, 0.30f,
-                    forwardX, forwardY, rightX, rightY, 0.045f, 0.043f, 0.042f);
-            appendEnemyBox(builder, x + rightX * 0.12f, y + rightY * 0.12f,
-                    0.22f, 0.10f, 0.13f, 0.22f,
-                    forwardX, forwardY, rightX, rightY, 0.034f, 0.033f, 0.032f);
-            appendEnemyBox(builder, x - rightX * 0.12f, y - rightY * 0.12f,
-                    0.22f, 0.10f, 0.13f, 0.22f,
-                    forwardX, forwardY, rightX, rightY, 0.034f, 0.033f, 0.032f);
+            appendEnemyArchetype(builder, visualKind, x, y,
+                    forwardX, forwardY, rightX, rightY, hpFraction);
         }
 
         enemyVertexCount = builder.size / STRIDE;
@@ -444,6 +429,255 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
         if (enemyVertexCount > 0) {
             enemyMesh.setVertices(builder.data, 0, builder.size);
+        }
+    }
+
+    /** Distinct low-poly silhouettes for original Shattered Pixel Dungeon Mob classes. */
+    private static void appendEnemyArchetype(FloatBuilder out, int kind, float x, float y,
+                                             float fx, float fy, float rx, float ry,
+                                             float hpFraction) {
+        switch (kind) {
+            case 1: // Rat, albino rat and fetid rat: quadruped with a long tail.
+                appendEnemyBox(out, x, y, 0.43f, 0.29f, 0.16f, 0.13f,
+                        fx, fy, rx, ry, 0.18f, 0.16f, 0.13f);
+                appendEnemyOctahedron(out, x + fx * 0.25f, y + fy * 0.25f,
+                        0.47f, 0.14f, 0.16f, fx, fy, rx, ry, 0.25f, 0.21f, 0.17f);
+                for (int side : new int[] {-1, 1}) {
+                    appendEnemyBox(out, x + fx * 0.18f + rx * side * 0.10f,
+                            y + fy * 0.18f + ry * side * 0.10f,
+                            0.20f, 0.10f, 0.045f, 0.16f,
+                            fx, fy, rx, ry, 0.12f, 0.105f, 0.09f);
+                    appendEnemyBox(out, x - fx * 0.17f + rx * side * 0.10f,
+                            y - fy * 0.17f + ry * side * 0.10f,
+                            0.20f, 0.09f, 0.04f, 0.15f,
+                            fx, fy, rx, ry, 0.12f, 0.105f, 0.09f);
+                }
+                appendEnemyBox(out, x - fx * 0.39f, y - fy * 0.39f,
+                        0.33f, 0.22f, 0.035f, 0.035f,
+                        fx, fy, rx, ry, 0.22f, 0.18f, 0.14f);
+                break;
+            case 2: // Snake: segmented body, raised neck and pointed head.
+                for (int segment = 0; segment < 4; segment++) {
+                    float distance = 0.30f - segment * 0.15f;
+                    float height = 0.20f + segment * 0.045f;
+                    appendEnemyOctahedron(out, x - fx * distance, y - fy * distance,
+                            height, 0.105f - segment * 0.008f, 0.14f,
+                            fx, fy, rx, ry, 0.24f, 0.19f, 0.12f);
+                }
+                appendEnemyOctahedron(out, x + fx * 0.24f, y + fy * 0.24f,
+                        0.48f, 0.12f, 0.17f, fx, fy, rx, ry,
+                        0.31f, 0.25f, 0.15f);
+                break;
+            case 3: // Gnoll family: hunched humanoid, long muzzle and ears.
+                appendEnemyBox(out, x, y, 0.88f, 0.21f, 0.19f, 0.39f,
+                        fx, fy, rx, ry, 0.20f, 0.14f, 0.095f);
+                appendEnemyOctahedron(out, x + fx * 0.08f, y + fy * 0.08f,
+                        1.43f, 0.17f, 0.20f, fx, fy, rx, ry,
+                        0.33f, 0.22f, 0.13f);
+                appendEnemyBox(out, x + fx * 0.26f, y + fy * 0.26f,
+                        1.36f, 0.15f, 0.075f, 0.075f,
+                        fx, fy, rx, ry, 0.30f, 0.18f, 0.11f);
+                for (int side : new int[] {-1, 1}) {
+                    appendEnemyBox(out, x + rx * side * 0.22f, y + ry * side * 0.22f,
+                            1.49f, 0.055f, 0.055f, 0.17f,
+                            fx, fy, rx, ry, 0.28f, 0.18f, 0.11f);
+                    appendEnemyBox(out, x + rx * side * 0.27f, y + ry * side * 0.27f,
+                            0.75f, 0.085f, 0.11f, 0.30f,
+                            fx, fy, rx, ry, 0.09f, 0.07f, 0.055f);
+                }
+                appendEnemyBox(out, x, y, 0.25f, 0.13f, 0.15f, 0.23f,
+                        fx, fy, rx, ry, 0.13f, 0.09f, 0.065f);
+                break;
+            case 4: // Crab family: wide shell, six legs and two claws.
+                appendEnemyOctahedron(out, x, y, 0.51f, 0.28f, 0.42f,
+                        fx, fy, rx, ry, 0.28f, 0.19f, 0.12f);
+                for (int side : new int[] {-1, 1}) {
+                    for (int leg = 0; leg < 3; leg++) {
+                        float distance = 0.12f - leg * 0.18f;
+                        appendEnemyBox(out,
+                                x + fx * distance + rx * side * 0.34f,
+                                y + fy * distance + ry * side * 0.34f,
+                                0.27f, 0.15f, 0.07f, 0.055f,
+                                fx, fy, rx, ry, 0.19f, 0.12f, 0.08f);
+                    }
+                    appendEnemyOctahedron(out, x + rx * side * 0.43f + fx * 0.24f,
+                            y + ry * side * 0.43f + fy * 0.24f,
+                            0.40f, 0.13f, 0.15f, fx, fy, rx, ry,
+                            0.36f, 0.20f, 0.12f);
+                }
+                break;
+            case 5: // Bat: small body and broad folded wings.
+                appendEnemyOctahedron(out, x, y, 0.90f, 0.16f, 0.18f,
+                        fx, fy, rx, ry, 0.12f, 0.10f, 0.095f);
+                appendEnemyOctahedron(out, x + fx * 0.16f, y + fy * 0.16f,
+                        1.08f, 0.10f, 0.12f, fx, fy, rx, ry,
+                        0.18f, 0.13f, 0.12f);
+                appendEnemyBox(out, x + rx * 0.27f, y + ry * 0.27f,
+                        0.92f, 0.10f, 0.29f, 0.045f,
+                        fx, fy, rx, ry, 0.12f, 0.09f, 0.075f);
+                appendEnemyBox(out, x - rx * 0.27f, y - ry * 0.27f,
+                        0.92f, 0.10f, 0.29f, 0.045f,
+                        fx, fy, rx, ry, 0.12f, 0.09f, 0.075f);
+                break;
+            case 6: // Bee: striped abdomen and two thin wings.
+                appendEnemyOctahedron(out, x - fx * 0.10f, y - fy * 0.10f,
+                        0.74f, 0.19f, 0.30f, fx, fy, rx, ry,
+                        0.63f, 0.39f, 0.10f);
+                appendEnemyBox(out, x + fx * 0.20f, y + fy * 0.20f,
+                        0.78f, 0.12f, 0.12f, 0.12f,
+                        fx, fy, rx, ry, 0.16f, 0.12f, 0.075f);
+                appendEnemyBox(out, x - fx * 0.22f, y - fy * 0.22f,
+                        0.74f, 0.07f, 0.07f, 0.14f,
+                        fx, fy, rx, ry, 0.11f, 0.085f, 0.04f);
+                appendEnemyBox(out, x + rx * 0.18f, y + ry * 0.18f,
+                        0.98f, 0.15f, 0.23f, 0.025f,
+                        fx, fy, rx, ry, 0.45f, 0.50f, 0.48f);
+                appendEnemyBox(out, x - rx * 0.18f, y - ry * 0.18f,
+                        0.98f, 0.15f, 0.23f, 0.025f,
+                        fx, fy, rx, ry, 0.45f, 0.50f, 0.48f);
+                break;
+            case 7: // Brute/golem: oversized shoulders, torso and heavy legs.
+                appendEnemyBox(out, x, y, 1.00f, 0.29f, 0.29f, 0.48f,
+                        fx, fy, rx, ry, 0.20f + hpFraction * 0.08f, 0.16f, 0.12f);
+                appendEnemyOctahedron(out, x + fx * 0.05f, y + fy * 0.05f,
+                        1.65f, 0.20f, 0.22f, fx, fy, rx, ry,
+                        0.28f, 0.20f, 0.15f);
+                for (int side : new int[] {-1, 1}) {
+                    appendEnemyBox(out, x + rx * side * 0.35f, y + ry * side * 0.35f,
+                            0.96f, 0.12f, 0.14f, 0.42f,
+                            fx, fy, rx, ry, 0.25f, 0.18f, 0.13f);
+                    appendEnemyBox(out, x + rx * side * 0.16f, y + ry * side * 0.16f,
+                            0.30f, 0.14f, 0.14f, 0.28f,
+                            fx, fy, rx, ry, 0.11f, 0.09f, 0.075f);
+                }
+                break;
+            case 8: // Skeleton/wraith/ghoul: narrow rib cage and bone limbs.
+                appendEnemyBox(out, x, y, 0.93f, 0.15f, 0.13f, 0.34f,
+                        fx, fy, rx, ry, 0.54f, 0.48f, 0.34f);
+                for (int rib = 0; rib < 3; rib++) {
+                    appendEnemyBox(out, x, y, 0.80f + rib * 0.12f,
+                            0.16f, 0.16f, 0.035f, fx, fy, rx, ry,
+                            0.68f, 0.62f, 0.46f);
+                }
+                appendEnemyOctahedron(out, x, y, 1.45f, 0.15f, 0.17f,
+                        fx, fy, rx, ry, 0.72f, 0.66f, 0.50f);
+                for (int side : new int[] {-1, 1}) {
+                    appendEnemyBox(out, x + rx * side * 0.25f, y + ry * side * 0.25f,
+                            0.73f, 0.07f, 0.07f, 0.30f,
+                            fx, fy, rx, ry, 0.53f, 0.48f, 0.35f);
+                    appendEnemyBox(out, x + rx * side * 0.09f, y + ry * side * 0.09f,
+                            0.24f, 0.07f, 0.07f, 0.20f,
+                            fx, fy, rx, ry, 0.53f, 0.48f, 0.35f);
+                }
+                break;
+            case 9: // DM machines: squat armored chassis and glowing core.
+                appendEnemyBox(out, x, y, 0.84f, 0.30f, 0.30f, 0.36f,
+                        fx, fy, rx, ry, 0.15f, 0.18f, 0.19f);
+                appendEnemyBox(out, x, y, 1.22f, 0.22f, 0.24f, 0.10f,
+                        fx, fy, rx, ry, 0.24f, 0.26f, 0.24f);
+                appendEnemyOctahedron(out, x + fx * 0.29f, y + fy * 0.29f,
+                        0.91f, 0.09f, 0.12f, fx, fy, rx, ry,
+                        0.60f, 0.18f, 0.08f);
+                for (int side : new int[] {-1, 1}) {
+                    appendEnemyBox(out, x + rx * side * 0.32f, y + ry * side * 0.32f,
+                            0.38f, 0.09f, 0.10f, 0.35f,
+                            fx, fy, rx, ry, 0.12f, 0.14f, 0.15f);
+                }
+                break;
+            case 10: // Goo/slime: low, wide, uneven blob.
+                appendEnemyOctahedron(out, x, y, 0.38f, 0.29f, 0.43f,
+                        fx, fy, rx, ry, 0.20f, 0.34f, 0.18f);
+                appendEnemyOctahedron(out, x + fx * 0.10f, y + fy * 0.10f,
+                        0.57f, 0.16f, 0.22f, fx, fy, rx, ry,
+                        0.27f, 0.43f, 0.23f);
+                appendEnemyBox(out, x + fx * 0.32f, y + fy * 0.32f,
+                        0.49f, 0.045f, 0.07f, 0.025f,
+                        fx, fy, rx, ry, 0.025f, 0.04f, 0.02f);
+                break;
+            case 11: // Mimic: chest body with a raised jaw/lid.
+                appendEnemyBox(out, x, y, 0.38f, 0.33f, 0.34f, 0.22f,
+                        fx, fy, rx, ry, 0.28f, 0.16f, 0.07f);
+                appendEnemyBox(out, x + fx * 0.05f, y + fy * 0.05f,
+                        0.69f, 0.33f, 0.34f, 0.10f,
+                        fx, fy, rx, ry, 0.34f, 0.20f, 0.08f);
+                appendEnemyOctahedron(out, x + fx * 0.30f, y + fy * 0.30f,
+                        0.62f, 0.12f, 0.12f, fx, fy, rx, ry,
+                        0.86f, 0.72f, 0.45f);
+                break;
+            case 12: // Piranha: horizontal fish with tail.
+                appendEnemyOctahedron(out, x, y, 0.54f, 0.17f, 0.40f,
+                        fx, fy, rx, ry, 0.40f, 0.30f, 0.20f);
+                appendEnemyOctahedron(out, x + fx * 0.34f, y + fy * 0.34f,
+                        0.54f, 0.12f, 0.16f, fx, fy, rx, ry,
+                        0.48f, 0.36f, 0.22f);
+                appendEnemyBox(out, x - fx * 0.43f, y - fy * 0.43f,
+                        0.54f, 0.055f, 0.15f, 0.11f,
+                        fx, fy, rx, ry, 0.33f, 0.24f, 0.14f);
+                break;
+            case 13: // Scorpio: armored body with a raised segmented tail.
+                appendEnemyOctahedron(out, x, y, 0.45f, 0.20f, 0.29f,
+                        fx, fy, rx, ry, 0.18f, 0.15f, 0.11f);
+                appendEnemyBox(out, x + rx * 0.25f, y + ry * 0.25f,
+                        0.31f, 0.09f, 0.12f, 0.06f,
+                        fx, fy, rx, ry, 0.16f, 0.13f, 0.09f);
+                appendEnemyBox(out, x - rx * 0.25f, y - ry * 0.25f,
+                        0.31f, 0.09f, 0.12f, 0.06f,
+                        fx, fy, rx, ry, 0.16f, 0.13f, 0.09f);
+                for (int segment = 0; segment < 3; segment++) {
+                    appendEnemyOctahedron(out, x - fx * (0.19f + segment * 0.10f),
+                            y - fy * (0.19f + segment * 0.10f),
+                            0.63f + segment * 0.16f, 0.09f, 0.11f,
+                            fx, fy, rx, ry, 0.22f, 0.17f, 0.12f);
+                }
+                break;
+            case 14: // Floating eye/wisp: orb with short radial spikes.
+                appendEnemyOctahedron(out, x, y, 1.10f, 0.27f, 0.30f,
+                        fx, fy, rx, ry, 0.29f, 0.18f, 0.13f);
+                appendEnemyOctahedron(out, x + fx * 0.20f, y + fy * 0.20f,
+                        1.10f, 0.10f, 0.10f, fx, fy, rx, ry,
+                        0.75f, 0.20f, 0.10f);
+                for (int side : new int[] {-1, 1}) {
+                    appendEnemyBox(out, x + rx * side * 0.30f, y + ry * side * 0.30f,
+                            1.10f, 0.09f, 0.11f, 0.035f,
+                            fx, fy, rx, ry, 0.22f, 0.15f, 0.11f);
+                }
+                break;
+            case 15: // Thief/bandit: hooded, lighter humanoid.
+                appendEnemyBox(out, x, y, 0.84f, 0.17f, 0.15f, 0.34f,
+                        fx, fy, rx, ry, 0.105f, 0.11f, 0.12f);
+                appendEnemyOctahedron(out, x + fx * 0.04f, y + fy * 0.04f,
+                        1.38f, 0.14f, 0.16f, fx, fy, rx, ry,
+                        0.12f, 0.13f, 0.15f);
+                appendEnemyBox(out, x + rx * 0.20f, y + ry * 0.20f,
+                        0.67f, 0.07f, 0.08f, 0.27f,
+                        fx, fy, rx, ry, 0.09f, 0.09f, 0.10f);
+                appendEnemyBox(out, x - rx * 0.20f, y - ry * 0.20f,
+                        0.67f, 0.07f, 0.08f, 0.27f,
+                        fx, fy, rx, ry, 0.09f, 0.09f, 0.10f);
+                appendEnemyBox(out, x + rx * 0.16f + fx * 0.23f,
+                        y + ry * 0.16f + fy * 0.23f,
+                        0.62f, 0.025f, 0.025f, 0.22f,
+                        fx, fy, rx, ry, 0.32f, 0.30f, 0.25f);
+                break;
+            default: // Generic living mob: the existing biped placeholder.
+                appendEnemyBox(out, x, y, 0.78f, 0.22f, 0.18f, 0.38f,
+                        fx, fy, rx, ry,
+                        0.075f + hpFraction * 0.025f, 0.060f, 0.052f);
+                appendEnemyOctahedron(out, x, y, 1.40f, 0.17f, 0.20f,
+                        fx, fy, rx, ry, 0.19f, 0.135f, 0.095f);
+                appendEnemyBox(out, x + rx * 0.27f, y + ry * 0.27f,
+                        0.73f, 0.09f, 0.12f, 0.30f,
+                        fx, fy, rx, ry, 0.045f, 0.043f, 0.042f);
+                appendEnemyBox(out, x - rx * 0.27f, y - ry * 0.27f,
+                        0.73f, 0.09f, 0.12f, 0.30f,
+                        fx, fy, rx, ry, 0.045f, 0.043f, 0.042f);
+                appendEnemyBox(out, x + rx * 0.12f, y + ry * 0.12f,
+                        0.22f, 0.10f, 0.13f, 0.22f,
+                        fx, fy, rx, ry, 0.034f, 0.033f, 0.032f);
+                appendEnemyBox(out, x - rx * 0.12f, y - ry * 0.12f,
+                        0.22f, 0.10f, 0.13f, 0.22f,
+                        fx, fy, rx, ry, 0.034f, 0.033f, 0.032f);
+                break;
         }
     }
 
