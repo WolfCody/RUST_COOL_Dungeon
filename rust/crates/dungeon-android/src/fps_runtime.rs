@@ -628,7 +628,10 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         || enemy_len as usize > MAX_RENDERED_ENEMIES * 4
         || enemy_len % 4 != 0
     {
-        throw_argument(&mut env, "FPS level map or enemy snapshot has an invalid length");
+        throw_argument(
+            &mut env,
+            "FPS level map or enemy snapshot has an invalid length",
+        );
         return 0;
     }
 
