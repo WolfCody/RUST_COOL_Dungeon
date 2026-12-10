@@ -347,11 +347,12 @@ fn append_box(
 /// Two articulated-looking, low-poly black-wolf paws built in the weapon's local space.
 /// They are deliberately part of the same viewmodel mesh, so every camera/recoil/reload
 /// transform is shared with the rifle. No outline or white material is generated.
-fn append_oriented_triangle(
+fn append_part_triangle(
     triangles: &mut Vec<MeshTriangle>,
     mut points: [[f32; 3]; 3],
     color: [f32; 3],
     interior_reference: [f32; 3],
+    part: MeshPart,
 ) {
     let edge_a = [
         points[1][0] - points[0][0],
@@ -384,8 +385,23 @@ fn append_oriented_triangle(
     triangles.push(MeshTriangle {
         points,
         base_color: color,
-        part: MeshPart::Paws,
+        part,
     });
+}
+
+fn append_oriented_triangle(
+    triangles: &mut Vec<MeshTriangle>,
+    points: [[f32; 3]; 3],
+    color: [f32; 3],
+    interior_reference: [f32; 3],
+) {
+    append_part_triangle(
+        triangles,
+        points,
+        color,
+        interior_reference,
+        MeshPart::Paws,
+    );
 }
 
 /// Rounded low-poly palm/joint volume. Winding is corrected from the ellipsoid
@@ -511,6 +527,192 @@ fn append_tapered_segment(
             end_inside,
         );
     }
+}
+
+/// Add the small, recognizable mechanical features that define a tactical AK:
+/// stepped dust cover, receiver pins, ribbed handguard, iron sights, gas tube,
+/// front sight block and a vented muzzle brake. The mesh remains intentionally
+/// low-poly and authored from the receiver's shared +X/+Y/+Z local axes.
+fn append_weapon_box(
+    triangles: &mut Vec<MeshTriangle>,
+    center: [f32; 3],
+    half: [f32; 3],
+    color: [f32; 3],
+) {
+    let signs = [
+        [-1.0, -1.0, -1.0],
+        [1.0, -1.0, -1.0],
+        [1.0, 1.0, -1.0],
+        [-1.0, 1.0, -1.0],
+        [-1.0, -1.0, 1.0],
+        [1.0, -1.0, 1.0],
+        [1.0, 1.0, 1.0],
+        [-1.0, 1.0, 1.0],
+    ];
+    let corners = signs.map(|sign| [
+        center[0] + sign[0] * half[0],
+        center[1] + sign[1] * half[1],
+        center[2] + sign[2] * half[2],
+    ]);
+    const FACES: [[usize; 3]; 12] = [
+        [0, 2, 1], [0, 3, 2],
+        [4, 5, 6], [4, 6, 7],
+        [0, 4, 7], [0, 7, 3],
+        [1, 2, 6], [1, 6, 5],
+        [0, 1, 5], [0, 5, 4],
+        [3, 7, 6], [3, 6, 2],
+    ];
+    for (face_index, face) in FACES.iter().enumerate() {
+        let shade = match face_index / 2 {
+            1 => 1.14,
+            4 => 0.78,
+            5 => 0.88,
+            _ => 0.98,
+        };
+        let shaded = [
+            (color[0] * shade).clamp(0.0, 1.0),
+            (color[1] * shade).clamp(0.0, 1.0),
+            (color[2] * shade).clamp(0.0, 1.0),
+        ];
+        append_part_triangle(
+            triangles,
+            [corners[face[0]], corners[face[1]], corners[face[2]]],
+            shaded,
+            center,
+            MeshPart::Receiver,
+        );
+    }
+}
+
+fn append_weapon_tube_x(
+    triangles: &mut Vec<MeshTriangle>,
+    start_x: f32,
+    end_x: f32,
+    center_y: f32,
+    center_z: f32,
+    radius_y: f32,
+    radius_z: f32,
+    color: [f32; 3],
+) {
+    const SIDES: usize = 8;
+    let mut start = [[0.0_f32; 3]; SIDES];
+    let mut end = [[0.0_f32; 3]; SIDES];
+    for side in 0..SIDES {
+        let angle = core::f32::consts::TAU * side as f32 / SIDES as f32;
+        let y = angle.cos();
+        let z = angle.sin();
+        start[side] = [start_x, center_y + y * radius_y, center_z + z * radius_z];
+        end[side] = [end_x, center_y + y * radius_y, center_z + z * radius_z];
+    }
+    let center = [
+        (start_x + end_x) * 0.5,
+        center_y,
+        center_z,
+    ];
+    for side in 0..SIDES {
+        let next = (side + 1) % SIDES;
+        append_part_triangle(
+            triangles,
+            [start[side], end[side], end[next]],
+            color,
+            center,
+            MeshPart::Receiver,
+        );
+        append_part_triangle(
+            triangles,
+            [start[side], end[next], start[next]],
+            color,
+            center,
+            MeshPart::Receiver,
+        );
+    }
+    let start_inside = [start_x + 0.01, center_y, center_z];
+    let end_inside = [end_x - 0.01, center_y, center_z];
+    for side in 0..SIDES {
+        let next = (side + 1) % SIDES;
+        append_part_triangle(
+            triangles,
+            [[start_x, center_y, center_z], start[next], start[side]],
+            color,
+            start_inside,
+            MeshPart::Receiver,
+        );
+        append_part_triangle(
+            triangles,
+            [[end_x, center_y, center_z], end[side], end[next]],
+            color,
+            end_inside,
+            MeshPart::Receiver,
+        );
+    }
+}
+
+fn append_ak47_detail_geometry(triangles: &mut Vec<MeshTriangle>) {
+    const STEEL: [f32; 3] = [0.105, 0.120, 0.132];
+    const DARK_STEEL: [f32; 3] = [0.045, 0.054, 0.061];
+    const EDGE_STEEL: [f32; 3] = [0.175, 0.188, 0.196];
+    const BLACK: [f32; 3] = [0.024, 0.028, 0.032];
+    const WOOD: [f32; 3] = [0.29, 0.155, 0.075];
+
+    // Dust cover step and the raised top rail.
+    append_weapon_box(triangles, [-0.18, 0.285, 0.0], [0.48, 0.035, 0.145], DARK_STEEL);
+    append_weapon_box(triangles, [-0.08, 0.335, 0.0], [0.42, 0.018, 0.105], STEEL);
+    for rib in 0..9 {
+        let x = -0.43 + rib as f32 * 0.085;
+        append_weapon_box(triangles, [x, 0.361, 0.0], [0.018, 0.012, 0.112], EDGE_STEEL);
+    }
+
+    // Rear tangent sight: two ears and a narrow central notch.
+    append_weapon_box(triangles, [-0.56, 0.345, -0.105], [0.060, 0.105, 0.026], DARK_STEEL);
+    append_weapon_box(triangles, [-0.56, 0.345, 0.105], [0.060, 0.105, 0.026], DARK_STEEL);
+    append_weapon_box(triangles, [-0.56, 0.445, 0.0], [0.065, 0.018, 0.13], STEEL);
+    append_weapon_box(triangles, [-0.56, 0.455, 0.0], [0.032, 0.008, 0.038], BLACK);
+
+    // Gas tube and upper handguard retain the same axis as the original barrel.
+    append_weapon_tube_x(triangles, 0.40, 1.27, 0.335, 0.0, 0.035, 0.044, DARK_STEEL);
+    append_weapon_box(triangles, [0.69, 0.185, 0.0], [0.42, 0.026, 0.128], WOOD);
+    for rib in 0..7 {
+        let x = 0.38 + rib as f32 * 0.095;
+        append_weapon_box(triangles, [x, 0.214, 0.0], [0.021, 0.012, 0.135], [0.20, 0.105, 0.052]);
+    }
+
+    // Front sight block and protective ears.
+    append_weapon_box(triangles, [1.245, 0.335, 0.0], [0.085, 0.125, 0.092], DARK_STEEL);
+    append_weapon_box(triangles, [1.245, 0.465, -0.078], [0.030, 0.085, 0.024], STEEL);
+    append_weapon_box(triangles, [1.245, 0.465, 0.078], [0.030, 0.085, 0.024], STEEL);
+    append_weapon_box(triangles, [1.245, 0.545, 0.0], [0.018, 0.040, 0.018], EDGE_STEEL);
+    append_weapon_box(triangles, [1.245, 0.579, 0.0], [0.027, 0.009, 0.027], BLACK);
+
+    // A distinct stepped muzzle brake with side ports and a dark bore.
+    append_weapon_tube_x(triangles, 2.13, 2.31, 0.235, 0.0, 0.073, 0.073, DARK_STEEL);
+    append_weapon_tube_x(triangles, 2.31, 2.39, 0.235, 0.0, 0.061, 0.061, EDGE_STEEL);
+    append_weapon_tube_x(triangles, 2.392, 2.397, 0.235, 0.0, 0.038, 0.038, BLACK);
+    for side in [-1.0_f32, 1.0_f32] {
+        append_weapon_box(
+            triangles,
+            [2.235, 0.245, side * 0.072],
+            [0.052, 0.022, 0.008],
+            BLACK,
+        );
+    }
+
+    // Receiver pins, selector lever and safety markings add a readable side profile.
+    for z in [-0.164_f32, 0.164_f32] {
+        for (x, y, radius) in [(-0.39, 0.035, 0.028), (0.25, 0.018, 0.026), (-0.13, -0.12, 0.021)] {
+            append_weapon_tube_x(
+                triangles,
+                x - radius,
+                x + radius,
+                y,
+                z,
+                radius * 0.42,
+                radius * 0.42,
+                EDGE_STEEL,
+            );
+        }
+    }
+    append_weapon_box(triangles, [-0.36, -0.015, -0.178], [0.085, 0.018, 0.012], STEEL);
+    append_weapon_box(triangles, [-0.32, -0.055, -0.185], [0.013, 0.060, 0.009], EDGE_STEEL);
 }
 
 /// Two low-poly black-wolf paws built in the rifle's local space.
@@ -664,6 +866,7 @@ fn parse_glb(bytes: &[u8]) -> Result<ViewmodelMesh, ViewmodelError> {
         return Err(ViewmodelError::InvalidGlbMesh);
     }
 
+    append_ak47_detail_geometry(&mut triangles);
     append_wolf_paws(&mut triangles);
     Ok(ViewmodelMesh {
         triangles,
@@ -803,7 +1006,7 @@ fn transform_vertex(
     // Use orthogonal screen axes; Z must not shear the rifle sideways and X
     // must not tilt its barrel. The mirrored horizontal axis puts the muzzle
     // toward the reticle and the stock at the lower-right.
-    let viewmodel_scale = 0.95;
+    let viewmodel_scale = 1.12;
     let local_x = -point[0] * 0.68 * viewmodel_scale;
     let local_y = point[1] * 0.66 * viewmodel_scale;
 
@@ -817,8 +1020,8 @@ fn transform_vertex(
     let view_depth = (4.6 + point[2] * 0.78 + recoil * 0.12).max(VIEWMODEL_NEAR_PLANE);
     let focal_length = width.min(height) * 0.90;
     let perspective = focal_length / view_depth;
-    let center_x = width * 0.78;
-    let center_y = height * if width > height * 1.15 { 0.25 } else { 0.20 };
+    let center_x = width * 0.755;
+    let center_y = height * if width > height * 1.15 { 0.275 } else { 0.225 };
     let recoil_x = -recoil * width * 0.014;
     let recoil_y = recoil * height * 0.016;
 
@@ -980,7 +1183,7 @@ mod tests {
     fn embedded_ak_loads_and_procedural_wolf_paws_are_dark() {
         let mesh = ak47_mesh().unwrap();
         assert!(mesh.triangles.len() > 700);
-        assert!(mesh.triangles.len() < 2_400);
+        assert!(mesh.triangles.len() < 3_200);
         assert!(mesh
             .muzzle_socket
             .iter()
