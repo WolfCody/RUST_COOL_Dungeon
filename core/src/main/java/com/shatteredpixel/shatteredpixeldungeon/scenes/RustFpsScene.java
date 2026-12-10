@@ -84,6 +84,10 @@ public final class RustFpsScene extends PixelScene {
     private boolean previousMusicEnabled;
     private boolean musicStateCaptured;
     private boolean campaignStateSynced;
+    private float lastCampaignWorldX;
+    private float lastCampaignWorldY;
+    private boolean campaignPositionInitialized;
+    private boolean campaignCellTeleported;
 
     /** Start a fresh run and switch to FPS after the real first floor is generated. */
     public static void startNewRunFromTitle() {
@@ -160,6 +164,11 @@ public final class RustFpsScene extends PixelScene {
         pendingLevelSnapshot = null;
         bridge = new RustFpsBridge(activeLevelSnapshot);
         audio = new FpsAudio(bridge);
+        if (activeLevelSnapshot != null) {
+            lastCampaignWorldX = activeLevelSnapshot.playerX;
+            lastCampaignWorldY = activeLevelSnapshot.playerY;
+            campaignPositionInitialized = true;
+        }
 
         frameLayer = new FpsFrameLayer();
         frameLayer.camera = Camera.main;
