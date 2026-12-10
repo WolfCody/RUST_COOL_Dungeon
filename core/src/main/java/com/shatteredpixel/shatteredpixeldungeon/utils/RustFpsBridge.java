@@ -310,14 +310,14 @@ public final class RustFpsBridge implements AutoCloseable {
                                           byte[] saigaShot, byte[] rifleCasing,
                                           byte[] shotgunCasing, byte[] footstepOne,
                                           byte[] footstepTwo, byte[] footstepThree,
-                                          byte[] reload, byte[] insert, byte[] bolt) {
+                                          byte[] reload) {
         if (!ensureNativeAudioLibraryLoaded()) {
             return false;
         }
         try {
             return nativeInitializeAudio(androidContext, shotOne, shotTwo, shotThree, shotFour,
                     saigaShot, rifleCasing, shotgunCasing, footstepOne, footstepTwo,
-                    footstepThree, reload, insert, bolt);
+                    footstepThree, reload);
         } catch (LinkageError | RuntimeException error) {
             nativeAudioAvailable = false;
             return false;
@@ -360,7 +360,6 @@ public final class RustFpsBridge implements AutoCloseable {
         }
     }
 
-    private static native byte[] nativeGenerateFallbackMechanic(int kind);
     private static native byte[] nativeGenerateSaigaShot();
     private static native byte[] nativeGenerateCasing(int kind);
     private static native byte[] nativeGenerateFootstep(int variation);
@@ -368,7 +367,7 @@ public final class RustFpsBridge implements AutoCloseable {
             byte[] shotOne, byte[] shotTwo, byte[] shotThree, byte[] shotFour,
             byte[] saigaShot, byte[] rifleCasing, byte[] shotgunCasing,
             byte[] footstepOne, byte[] footstepTwo, byte[] footstepThree,
-            byte[] reload, byte[] insert, byte[] bolt);
+            byte[] reload);
     private static native void nativePlayAudioEvents(int flags, float volume);
     private static native void nativeShutdownAudio();
     private static native long nativeCreate();
