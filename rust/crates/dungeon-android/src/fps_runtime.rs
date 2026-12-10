@@ -231,8 +231,8 @@ impl AndroidFpsSession {
             PlayerController::new(player_position, player_yaw, ControllerConfig::default())
                 .map_err(|error| error.to_string())?;
         let player_health = FpsTargetState::new(1, CharacterVitals::new(player_hp, player_hp));
-        let weapon =
-            WeaponState::new(AK102_GAMEPLAY_PROFILE, 30, u16::MAX).map_err(|error| error.to_string())?;
+        let weapon = WeaponState::new(AK102_GAMEPLAY_PROFILE, 30, u16::MAX)
+            .map_err(|error| error.to_string())?;
         if enemy_spawns.len() > MAX_RENDERED_ENEMIES {
             return Err(format!(
                 "FPS arena supports at most {MAX_RENDERED_ENEMIES} enemies"
