@@ -63,6 +63,7 @@ public class AndroidLauncher extends AndroidApplication {
 	protected void onCreate (Bundle savedInstanceState) {
 		super.onCreate(savedInstanceState);
 		AndroidCrashDiagnostics.install(this);
+		AndroidCrashDiagnostics.showPreviousReport(this);
 		AndroidCrashDiagnostics.markStage("AndroidLauncher.onCreate: requesting landscape");
 		setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
 
@@ -179,12 +180,6 @@ public class AndroidLauncher extends AndroidApplication {
 		AndroidCrashDiagnostics.markStage("AndroidLauncher: creating LibGDX application");
 		initialize(new ShatteredPixelDungeon(support), config);
 		AndroidCrashDiagnostics.markStage("AndroidLauncher: LibGDX initialize returned");
-		runnables.add(new Runnable() {
-			@Override
-			public void run() {
-				AndroidCrashDiagnostics.showPreviousReport(AndroidLauncher.this);
-			}
-		});
 		
 	}
 
