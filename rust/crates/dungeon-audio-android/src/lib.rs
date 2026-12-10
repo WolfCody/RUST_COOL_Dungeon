@@ -16,7 +16,6 @@ pub fn next_shot_pitch_variation(state: &mut u32) -> f64 {
     0.97 + unit * 0.06
 }
 
-
 /// Per-shot gains and propagation data for a source in the 3D world.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ShotMix {
@@ -91,8 +90,6 @@ mod tests {
         }
         assert!(selected.iter().all(|seen| *seen));
     }
-
-
 
     #[test]
     fn spatial_shot_mix_keeps_local_muzzle_immediate_and_full_range() {
