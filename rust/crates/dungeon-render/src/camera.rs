@@ -85,10 +85,13 @@ impl CameraPose {
     pub fn basis(self) -> CameraBasis {
         let (sin_yaw, cos_yaw) = self.yaw_radians.sin_cos();
         let (sin_pitch, cos_pitch) = self.pitch_radians.sin_cos();
-        let forward = Vec3::new(cos_pitch * cos_yaw, cos_pitch * sin_yaw, sin_pitch);
-        let right = Vec3::new(-sin_yaw, cos_yaw, 0.0);
-        let up = forward
-            .cross(right)
+        // Match the FPS controller and hitscan convention: yaw zero faces +Y,
+        // +X is camera-right, and +Z is world-up. The right x forward cross
+        // product is intentional; forward x right would invert the camera up axis.
+        let forward = Vec3::new(sin_yaw * cos_pitch, cos_yaw * cos_pitch, sin_pitch);
+        let right = Vec3::new(cos_yaw, -sin_yaw, 0.0);
+        let up = right
+            .cross(forward)
             .normalized()
             .unwrap_or(Vec3::new(0.0, 0.0, 1.0));
         CameraBasis { forward, right, up }
@@ -361,6 +364,20 @@ mod tests {
         assert!(dot(basis.forward, basis.right).abs() < 0.0001);
         assert!(dot(basis.forward, basis.up).abs() < 0.0001);
         assert!(dot(basis.right, basis.up).abs() < 0.0001);
+    }
+
+    #[test]
+    fn zero_yaw_basis_faces_positive_y_and_keeps_z_up() {
+        let basis = pose(0.0, 0.0).basis();
+        assert!(basis.forward.x.abs() < 0.0001);
+        assert!((basis.forward.y - 1.0).abs() < 0.0001);
+        assert!(basis.forward.z.abs() < 0.0001);
+        assert!((basis.right.x - 1.0).abs() < 0.0001);
+        assert!(basis.right.y.abs() < 0.0001);
+        assert!(basis.right.z.abs() < 0.0001);
+        assert!(basis.up.x.abs() < 0.0001);
+        assert!(basis.up.y.abs() < 0.0001);
+        assert!((basis.up.z - 1.0).abs() < 0.0001);
     }
 
     #[test]
