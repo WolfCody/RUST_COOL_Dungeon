@@ -862,11 +862,11 @@ public final class RustFpsScene extends PixelScene {
                     float red = triangles[i + 6];
                     float green = triangles[i + 7];
                     float blue = triangles[i + 8];
-                    if (!Float.isFinite(x1) || !Float.isFinite(y1)
-                            || !Float.isFinite(x2) || !Float.isFinite(y2)
-                            || !Float.isFinite(x3) || !Float.isFinite(y3)
-                            || !Float.isFinite(red) || !Float.isFinite(green)
-                            || !Float.isFinite(blue)) {
+                    if (!isFinite(x1) || !isFinite(y1)
+                            || !isFinite(x2) || !isFinite(y2)
+                            || !isFinite(x3) || !isFinite(y3)
+                            || !isFinite(red) || !isFinite(green)
+                            || !isFinite(blue)) {
                         continue;
                     }
                     float area = (x2 - x1) * (y3 - y1) - (y2 - y1) * (x3 - x1);
@@ -910,6 +910,10 @@ public final class RustFpsScene extends PixelScene {
     private static float cameraHorizon(float height, float pitchRadians) {
         // Match the room's pitch projection so actors shift with the world when the player looks up/down.
         return height * (0.54f - pitchRadians * 0.10f);
+    }
+
+    private static boolean isFinite(float value) {
+        return !Float.isNaN(value) && !Float.isInfinite(value);
     }
 
     private static float clamp(float value, float min, float max) {
