@@ -172,6 +172,22 @@ public final class RustFpsBridge implements AutoCloseable {
         worldMeshRevision = revision;
     }
 
+    /**
+     * Merge cell-entry effects resolved by the original campaign into Rust.
+     * This is intentionally called only after Java's Level.occupyCell callbacks,
+     * never once per rendered frame.
+     */
+    public void syncCampaignSnapshot(float playerX, float playerY, int playerHp,
+                                     boolean playerAlive, int[] tileTypes, boolean[] solid,
+                                     int[] enemyData, int[] itemData) {
+        requireOpen();
+        if (!nativeSyncCampaignSnapshot(handle, playerX, playerY, playerHp, playerAlive,
+                tileTypes, solid, enemyData, itemData, state)) {
+            throw new IllegalStateException("Rust FPS campaign snapshot reconciliation failed");
+        }
+        refreshWorldMeshIfChanged(state);
+    }
+
     public String backpackNameForId(int instanceId) {
         int index = instanceId - 1;
         return index >= 0 && index < backpackNames.length
@@ -314,6 +330,10 @@ public final class RustFpsBridge implements AutoCloseable {
             float moveForward, float moveRight, float lookX, float lookY,
             boolean sprint, boolean triggerHeld, boolean reloadPressed,
             boolean flashlightTogglePressed, float[] output, float[] weaponOutput);
+    private static native boolean nativeSyncCampaignSnapshot(long handle,
+            float playerX, float playerY, int playerHp, boolean playerAlive,
+            int[] tileTypes, boolean[] solid, int[] enemyData, int[] itemData,
+            float[] output);
     private static native boolean nativeResetClock(long handle);
     private static native void nativeDestroy(long handle);
 }
