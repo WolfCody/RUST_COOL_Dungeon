@@ -213,7 +213,7 @@ fn decide_wandering(
         } else {
             MobAiState::Hunting
         };
-        decision.alerted = !(input.stealth_gameplay && !investigating);
+        decision.alerted = !input.stealth_gameplay || investigating;
         decision.show_investigate = input.stealth_gameplay && !investigating;
         decision.reset_investigating_turns = input.stealth_gameplay && !investigating;
         decision.notify_hero_awareness =
