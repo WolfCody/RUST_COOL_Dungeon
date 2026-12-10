@@ -386,7 +386,9 @@ impl AndroidFpsSession {
             effects.sensor_grain,
             effects.chromatic_aberration,
             effects.scanline_strength,
-            frame.map(|value| value.weapon.reload_progress).unwrap_or(0.0),
+            frame
+                .map(|value| value.weapon.reload_progress)
+                .unwrap_or(0.0),
             self.frame_event_flags as f32,
         ]
     }
@@ -815,19 +817,26 @@ mod tests {
             trigger_held: false,
         };
 
-        session.step(1.0 / SIMULATION_HZ as f64, idle, true).unwrap();
+        session
+            .step(1.0 / SIMULATION_HZ as f64, idle, true)
+            .unwrap();
         assert_ne!(session.frame_event_flags & EVENT_RELOAD_STARTED, 0);
         assert!(session.last_reload_progress > 0.0);
 
         let mut insert_seen = false;
         for _ in 0..150 {
-            session.step(1.0 / SIMULATION_HZ as f64, idle, false).unwrap();
+            session
+                .step(1.0 / SIMULATION_HZ as f64, idle, false)
+                .unwrap();
             if session.frame_event_flags & EVENT_MAGAZINE_INSERTED != 0 {
                 insert_seen = true;
                 break;
             }
         }
-        assert!(insert_seen, "magazine insert event must occur at its reload keyframe");
+        assert!(
+            insert_seen,
+            "magazine insert event must occur at its reload keyframe"
+        );
 
         let mut bolt_seen = false;
         for _ in 0..160 {
@@ -837,8 +846,14 @@ mod tests {
                 break;
             }
         }
-        assert!(bolt_seen, "bolt release event must occur when reload completes");
-        assert_eq!(session.last_frame.as_ref().unwrap().weapon.reload_progress, 1.0);
+        assert!(
+            bolt_seen,
+            "bolt release event must occur when reload completes"
+        );
+        assert_eq!(
+            session.last_frame.as_ref().unwrap().weapon.reload_progress,
+            1.0
+        );
 
         let snapshot = session.state_snapshot();
         assert_eq!(snapshot[29], 1.0);
