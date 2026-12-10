@@ -26,7 +26,8 @@ static AUDIO_INIT_LOCK: Mutex<()> = Mutex::new(());
 
 struct WeaponAudioEngine {
     manager: AudioManager<DefaultBackend>,
-    shot: StaticSoundData,
+    shots: Vec<StaticSoundData>,
+    shot_rng: u32,
     magazine_release: StaticSoundData,
     magazine_insert: StaticSoundData,
     bolt_release: StaticSoundData,
@@ -34,12 +35,15 @@ struct WeaponAudioEngine {
 
 impl WeaponAudioEngine {
     fn new(
-        shot_bytes: Vec<u8>,
+        shot_takes: [Vec<u8>; 4],
         reload_bytes: Vec<u8>,
         insert_bytes: Vec<u8>,
         bolt_bytes: Vec<u8>,
     ) -> Result<Self, String> {
-        let shot = decode_sound(shot_bytes)?;
+        let shots = shot_takes
+            .into_iter()
+            .map(decode_sound)
+            .collect::<Result<Vec<_>, _>>()?;
         let magazine_release = decode_sound(reload_bytes)?;
         let magazine_insert = decode_sound(insert_bytes)?;
         let bolt_release = decode_sound(bolt_bytes)?;
@@ -61,7 +65,8 @@ impl WeaponAudioEngine {
 
         Ok(Self {
             manager,
-            shot,
+            shots,
+            shot_rng: 0xA341_316C,
             magazine_release,
             magazine_insert,
             bolt_release,
@@ -84,8 +89,14 @@ impl WeaponAudioEngine {
 
         // These flags are edge-triggered by the Rust fixed-step simulation.
         // Every event is pre-decoded, avoiding decode work on the fire event.
-        if flags & 0x01 != 0 {
-            let _ = self.manager.play(self.shot.clone());
+        if flags & 0x01 != 0 && !self.shots.is_empty() {
+            // Deterministic xorshift chooses between independently recorded
+            // reports without allocating or decoding anything during combat.
+            self.shot_rng ^= self.shot_rng << 13;
+            self.shot_rng ^= self.shot_rng >> 17;
+            self.shot_rng ^= self.shot_rng << 5;
+            let selected = (self.shot_rng as usize) % self.shots.len();
+            let _ = self.manager.play(self.shots[selected].clone());
         }
         if flags & 0x02 != 0 {
             let _ = self.manager.play(self.magazine_release.clone());
@@ -160,7 +171,10 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
     context: JObject<'_>,
-    shot: JByteArray<'_>,
+    shot_one: JByteArray<'_>,
+    shot_two: JByteArray<'_>,
+    shot_three: JByteArray<'_>,
+    shot_four: JByteArray<'_>,
     reload: JByteArray<'_>,
     insert: JByteArray<'_>,
     bolt: JByteArray<'_>,
@@ -170,7 +184,28 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         return 0;
     }
 
-    let shot_bytes = match byte_array(&mut env, &shot) {
+    let shot_one_bytes = match byte_array(&mut env, &shot_one) {
+        Ok(value) => value,
+        Err(error) => {
+            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
+            return 0;
+        }
+    };
+    let shot_two_bytes = match byte_array(&mut env, &shot_two) {
+        Ok(value) => value,
+        Err(error) => {
+            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
+            return 0;
+        }
+    };
+    let shot_three_bytes = match byte_array(&mut env, &shot_three) {
+        Ok(value) => value,
+        Err(error) => {
+            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
+            return 0;
+        }
+    };
+    let shot_four_bytes = match byte_array(&mut env, &shot_four) {
         Ok(value) => value,
         Err(error) => {
             let _ = env.throw_new("java/lang/IllegalArgumentException", error);
@@ -199,7 +234,17 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         }
     };
 
-    let engine = match WeaponAudioEngine::new(shot_bytes, reload_bytes, insert_bytes, bolt_bytes) {
+    let engine = match WeaponAudioEngine::new(
+        [
+            shot_one_bytes,
+            shot_two_bytes,
+            shot_three_bytes,
+            shot_four_bytes,
+        ],
+        reload_bytes,
+        insert_bytes,
+        bolt_bytes,
+    ) {
         Ok(value) => value,
         Err(error) => {
             let _ = env.throw_new("java/lang/IllegalStateException", error);
