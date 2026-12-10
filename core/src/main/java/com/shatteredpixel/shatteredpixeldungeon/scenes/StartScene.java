@@ -156,6 +156,20 @@ public class StartScene extends PixelScene {
 		}
 		if (games.size() >= 2) add(btnSort);
 
+		// Keep the FPS test mode reachable from the save-slot screen too.
+		// This screen is the first menu shown when saved runs already exist.
+		StyledButton btnFpsMode = new StyledButton(Chrome.Type.GREY_BUTTON_TR, "FPS MODE") {
+			@Override
+			protected void onClick() {
+				super.onClick();
+				ShatteredPixelDungeon.switchNoFade(RustFpsScene.class);
+			}
+		};
+		float fpsButtonWidth = Math.max(58, btnFpsMode.reqWidth() + 6);
+		btnFpsMode.setRect(Camera.main.width - insets.right - fpsButtonWidth - 4,
+				Camera.main.height - insets.bottom - 19, fpsButtonWidth, 16);
+		add(btnFpsMode);
+
 		fadeIn();
 		
 	}
