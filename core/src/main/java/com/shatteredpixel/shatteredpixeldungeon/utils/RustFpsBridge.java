@@ -191,7 +191,7 @@ public final class RustFpsBridge implements AutoCloseable {
             return nativeAudioAvailable;
         }
         nativeAudioLoadAttempted = true;
-        if (android.os.Build.VERSION.SDK_INT < 26) {
+        if (!supportsNativeAndroidAudio()) {
             return false;
         }
         try {
@@ -201,6 +201,19 @@ public final class RustFpsBridge implements AutoCloseable {
             nativeAudioAvailable = false;
         }
         return nativeAudioAvailable;
+    }
+
+    /**
+     * core is also compiled by the desktop Java module, so keep Android SDK
+     * references reflective and select the native backend only on API 26+.
+     */
+    private static boolean supportsNativeAndroidAudio() {
+        try {
+            Class<?> version = Class.forName("android.os.Build$VERSION");
+            return version.getField("SDK_INT").getInt(null) >= 26;
+        } catch (ReflectiveOperationException | LinkageError error) {
+            return false;
+        }
     }
 
     /** Initialize the API 26+ native Kira/AAudio mixer; false selects LibGDX. */
