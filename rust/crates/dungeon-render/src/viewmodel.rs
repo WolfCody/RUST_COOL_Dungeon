@@ -551,12 +551,18 @@ fn append_weapon_box(
         ]
     });
     const FACES: [[usize; 3]; 12] = [
-        [0, 2, 1], [0, 3, 2],
-        [4, 5, 6], [4, 6, 7],
-        [0, 4, 7], [0, 7, 3],
-        [1, 2, 6], [1, 6, 5],
-        [0, 1, 5], [0, 5, 4],
-        [3, 7, 6], [3, 6, 2],
+        [0, 2, 1],
+        [0, 3, 2],
+        [4, 5, 6],
+        [4, 6, 7],
+        [0, 4, 7],
+        [0, 7, 3],
+        [1, 2, 6],
+        [1, 6, 5],
+        [0, 1, 5],
+        [0, 5, 4],
+        [3, 7, 6],
+        [3, 6, 2],
     ];
     for (face_index, face) in FACES.iter().enumerate() {
         let shade = match face_index / 2 {
@@ -600,11 +606,7 @@ fn append_weapon_tube_x(
         start[side] = [start_x, center_y + y * radius_y, center_z + z * radius_z];
         end[side] = [end_x, center_y + y * radius_y, center_z + z * radius_z];
     }
-    let center = [
-        (start_x + end_x) * 0.5,
-        center_y,
-        center_z,
-    ];
+    let center = [(start_x + end_x) * 0.5, center_y, center_z];
     for side in 0..SIDES {
         let next = (side + 1) % SIDES;
         append_part_triangle(
@@ -651,16 +653,36 @@ fn append_ak47_detail_geometry(triangles: &mut Vec<MeshTriangle>) {
     const WOOD: [f32; 3] = [0.29, 0.155, 0.075];
 
     // Dust cover step and the raised top rail.
-    append_weapon_box(triangles, [-0.18, 0.285, 0.0], [0.48, 0.035, 0.145], DARK_STEEL);
+    append_weapon_box(
+        triangles,
+        [-0.18, 0.285, 0.0],
+        [0.48, 0.035, 0.145],
+        DARK_STEEL,
+    );
     append_weapon_box(triangles, [-0.08, 0.335, 0.0], [0.42, 0.018, 0.105], STEEL);
     for rib in 0..9 {
         let x = -0.43 + rib as f32 * 0.085;
-        append_weapon_box(triangles, [x, 0.361, 0.0], [0.018, 0.012, 0.112], EDGE_STEEL);
+        append_weapon_box(
+            triangles,
+            [x, 0.361, 0.0],
+            [0.018, 0.012, 0.112],
+            EDGE_STEEL,
+        );
     }
 
     // Rear tangent sight: two ears and a narrow central notch.
-    append_weapon_box(triangles, [-0.56, 0.345, -0.105], [0.060, 0.105, 0.026], DARK_STEEL);
-    append_weapon_box(triangles, [-0.56, 0.345, 0.105], [0.060, 0.105, 0.026], DARK_STEEL);
+    append_weapon_box(
+        triangles,
+        [-0.56, 0.345, -0.105],
+        [0.060, 0.105, 0.026],
+        DARK_STEEL,
+    );
+    append_weapon_box(
+        triangles,
+        [-0.56, 0.345, 0.105],
+        [0.060, 0.105, 0.026],
+        DARK_STEEL,
+    );
     append_weapon_box(triangles, [-0.56, 0.445, 0.0], [0.065, 0.018, 0.13], STEEL);
     append_weapon_box(triangles, [-0.56, 0.455, 0.0], [0.032, 0.008, 0.038], BLACK);
 
@@ -669,14 +691,39 @@ fn append_ak47_detail_geometry(triangles: &mut Vec<MeshTriangle>) {
     append_weapon_box(triangles, [0.69, 0.185, 0.0], [0.42, 0.026, 0.128], WOOD);
     for rib in 0..7 {
         let x = 0.38 + rib as f32 * 0.095;
-        append_weapon_box(triangles, [x, 0.214, 0.0], [0.021, 0.012, 0.135], [0.20, 0.105, 0.052]);
+        append_weapon_box(
+            triangles,
+            [x, 0.214, 0.0],
+            [0.021, 0.012, 0.135],
+            [0.20, 0.105, 0.052],
+        );
     }
 
     // Front sight block and protective ears.
-    append_weapon_box(triangles, [1.245, 0.335, 0.0], [0.085, 0.125, 0.092], DARK_STEEL);
-    append_weapon_box(triangles, [1.245, 0.465, -0.078], [0.030, 0.085, 0.024], STEEL);
-    append_weapon_box(triangles, [1.245, 0.465, 0.078], [0.030, 0.085, 0.024], STEEL);
-    append_weapon_box(triangles, [1.245, 0.545, 0.0], [0.018, 0.040, 0.018], EDGE_STEEL);
+    append_weapon_box(
+        triangles,
+        [1.245, 0.335, 0.0],
+        [0.085, 0.125, 0.092],
+        DARK_STEEL,
+    );
+    append_weapon_box(
+        triangles,
+        [1.245, 0.465, -0.078],
+        [0.030, 0.085, 0.024],
+        STEEL,
+    );
+    append_weapon_box(
+        triangles,
+        [1.245, 0.465, 0.078],
+        [0.030, 0.085, 0.024],
+        STEEL,
+    );
+    append_weapon_box(
+        triangles,
+        [1.245, 0.545, 0.0],
+        [0.018, 0.040, 0.018],
+        EDGE_STEEL,
+    );
     append_weapon_box(triangles, [1.245, 0.579, 0.0], [0.027, 0.009, 0.027], BLACK);
 
     // A distinct stepped muzzle brake with side ports and a dark bore.
@@ -694,7 +741,11 @@ fn append_ak47_detail_geometry(triangles: &mut Vec<MeshTriangle>) {
 
     // Receiver pins, selector lever and safety markings add a readable side profile.
     for z in [-0.164_f32, 0.164_f32] {
-        for (x, y, radius) in [(-0.39, 0.035, 0.028), (0.25, 0.018, 0.026), (-0.13, -0.12, 0.021)] {
+        for (x, y, radius) in [
+            (-0.39, 0.035, 0.028),
+            (0.25, 0.018, 0.026),
+            (-0.13, -0.12, 0.021),
+        ] {
             append_weapon_tube_x(
                 triangles,
                 x - radius,
@@ -707,8 +758,18 @@ fn append_ak47_detail_geometry(triangles: &mut Vec<MeshTriangle>) {
             );
         }
     }
-    append_weapon_box(triangles, [-0.36, -0.015, -0.178], [0.085, 0.018, 0.012], STEEL);
-    append_weapon_box(triangles, [-0.32, -0.055, -0.185], [0.013, 0.060, 0.009], EDGE_STEEL);
+    append_weapon_box(
+        triangles,
+        [-0.36, -0.015, -0.178],
+        [0.085, 0.018, 0.012],
+        STEEL,
+    );
+    append_weapon_box(
+        triangles,
+        [-0.32, -0.055, -0.185],
+        [0.013, 0.060, 0.009],
+        EDGE_STEEL,
+    );
 }
 
 /// Two low-poly black-wolf paws built in the rifle's local space.
