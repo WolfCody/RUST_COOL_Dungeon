@@ -418,6 +418,8 @@ public class HeroSelectScene extends PixelScene {
 		try {
 			//loading these big jpgs fails sometimes, so we have a catch for it
 			background.texture(cl.splashArt());
+			background.scale.set(Camera.main.height / background.height);
+			background.y = (Camera.main.height - background.height()) / 2f;
 		} catch (Exception e){
 			Game.reportException(e);
 			background.texture(TextureCache.createSolid(0xFF2d2f31));
