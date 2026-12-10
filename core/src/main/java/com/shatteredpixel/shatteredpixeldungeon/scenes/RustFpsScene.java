@@ -33,12 +33,13 @@ import com.watabou.noosa.Visual;
 import com.watabou.noosa.audio.Music;
 
 /**
- * Android first-person renderer for real dungeon floors.
+ * Android first-person scene for the original seeded campaign.
  *
- * Java is deliberately limited to LibGDX input collection, screen navigation
- * and rasterizing screen-space data. Rust owns the demo arena, fixed-step
- * simulation, camera state, collision, AK mesh/material parsing, viewmodel
- * projection, weapon, enemy AI and damage.
+ * The original Java Level remains the generator and campaign authority.
+ * Rust owns the fixed-step FPS simulation, collision, weapon, hitscan, enemy
+ * profiles, item snapshot, world mesh and animated model-space AK viewmodel.
+ * FpsGpuRenderer submits the resulting meshes through the existing LibGDX
+ * GLES3/EGL context; this scene owns input, HUD and campaign hand-off.
  */
 public final class RustFpsScene extends PixelScene {
 
