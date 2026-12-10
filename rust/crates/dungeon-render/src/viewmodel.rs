@@ -502,7 +502,11 @@ fn append_tapered_segment(
         );
         append_oriented_triangle(
             triangles,
-            [end, rings[RING_T.len() - 1][next], rings[RING_T.len() - 1][side]],
+            [
+                end,
+                rings[RING_T.len() - 1][next],
+                rings[RING_T.len() - 1][side],
+            ],
             color,
             end_inside,
         );
@@ -1055,9 +1059,9 @@ mod tests {
         let pose = ViewmodelPose::default();
         let width = 1536.0;
         let height = 691.0;
-        let (muzzle_low, _) = transform_vertex([2.2, -0.10, -0.15], width, height, pose);
-        let (muzzle_high, _) = transform_vertex([2.2, -0.10, 0.15], width, height, pose);
-        let (stock, _) = transform_vertex([-1.5, -0.10, 0.0], width, height, pose);
+        let (muzzle_low, _) = transform_vertex([2.2, 0.0, -0.15], width, height, pose);
+        let (muzzle_high, _) = transform_vertex([2.2, 0.0, 0.15], width, height, pose);
+        let (stock, _) = transform_vertex([-1.5, 0.0, 0.0], width, height, pose);
 
         assert!(muzzle_low.x < stock.x);
         assert!((muzzle_low.y - muzzle_high.y).abs() < 0.1);
