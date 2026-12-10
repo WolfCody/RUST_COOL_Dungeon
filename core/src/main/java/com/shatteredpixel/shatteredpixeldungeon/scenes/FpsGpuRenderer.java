@@ -247,6 +247,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private final SpringDamper yawLagSpring = new SpringDamper();
     private final SpringDamper pitchLagSpring = new SpringDamper();
     private final SpringDamper rollLagSpring = new SpringDamper();
+    private final SpringDamper lateralLagSpring = new SpringDamper();
+    private final SpringDamper verticalLagSpring = new SpringDamper();
     private final Vector3 flashlightDirection = new Vector3();
     private final Vector3 flashPosition = new Vector3();
     private final Vector3 muzzleFlashCenter = new Vector3();
@@ -616,6 +618,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
             yawLagSpring.reset();
             pitchLagSpring.reset();
             rollLagSpring.reset();
+            lateralLagSpring.reset();
+            verticalLagSpring.reset();
         }
         float yawDelta = yaw - previousViewYaw;
         while (yawDelta > Math.PI) yawDelta -= (float)(Math.PI * 2.0);
@@ -629,18 +633,22 @@ public final class FpsGpuRenderer implements AutoCloseable {
         float targetYawLag = clamp(-yawRate * 0.028f, -0.105f, 0.105f);
         float targetPitchLag = clamp(-pitchRate * 0.024f, -0.075f, 0.075f);
         float targetRollLag = clamp(-yawRate * 0.014f, -0.055f, 0.055f);
+        float targetLateralLag = clamp(-yawRate * 0.0045f, -0.035f, 0.035f);
+        float targetVerticalLag = clamp(-pitchRate * 0.0035f, -0.025f, 0.025f);
         float lagYaw = yawLagSpring.update(targetYawLag, delta, 118.0f, 21.0f, 0.105f);
         float lagPitch = pitchLagSpring.update(targetPitchLag, delta, 108.0f, 19.0f, 0.075f);
         float lagRoll = rollLagSpring.update(targetRollLag, delta, 92.0f, 17.0f, 0.055f);
+        float lagX = lateralLagSpring.update(targetLateralLag, delta, 96.0f, 18.0f, 0.035f);
+        float lagY = verticalLagSpring.update(targetVerticalLag, delta, 96.0f, 18.0f, 0.025f);
 
         // Chest-mounted anchor: lower and slightly right of camera centre.
         // Recoil shortens forward reach (back toward the chest) and raises the
         // muzzle without disturbing the neutral model basis.
         weaponPosition.set(weaponCamera.position)
                 .mulAdd(weaponCamera.direction, (saiga12 ? 1.82f : 1.86f) - recoil * 0.20f)
-                .mulAdd(right, 0.38f + bobX + sway * 0.10f - lagYaw * 0.10f)
+                .mulAdd(right, 0.38f + bobX + sway * 0.10f + lagX)
                 .mulAdd(up, (saiga12 ? -0.405f : -0.390f) + bobY
-                        - recoil * 0.070f + lagPitch * 0.045f);
+                        - recoil * 0.070f + lagY);
 
         // Local +X is stock-to-muzzle, +Y is up and +Z is weapon width.
         // Keep a modest three-quarter bodycam cant so the rifle/paws read as a
