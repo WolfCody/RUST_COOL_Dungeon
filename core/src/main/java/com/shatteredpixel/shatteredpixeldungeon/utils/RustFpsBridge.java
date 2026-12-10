@@ -1,6 +1,7 @@
 package com.shatteredpixel.shatteredpixeldungeon.utils;
 
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsLevelSnapshot;
+import com.watabou.utils.RuntimeDiagnostics;
 
 /**
  * Narrow Android/JNI boundary for the Rust-owned FPS simulation and GPU data.
@@ -82,9 +83,12 @@ public final class RustFpsBridge implements AutoCloseable {
     private final float[] ak47GpuVertices;
     private final String[] backpackNames;
     private long handle;
+    private boolean firstStepCheckpointed;
 
     public RustFpsBridge(FpsLevelSnapshot levelSnapshot) {
+        RuntimeDiagnostics.mark("RustFpsBridge: ensure Rust library loaded");
         RustLibrary.ensureLoaded();
+        RuntimeDiagnostics.mark("RustFpsBridge: native viewmodel triangle count");
         int triangleCount = nativeAk47TriangleCount();
         if (triangleCount <= 0 || triangleCount > 3_200) {
             throw new IllegalStateException("Rust AK-102/Saiga-12 + wolf-paw viewmodel assets failed validation");
@@ -92,9 +96,11 @@ public final class RustFpsBridge implements AutoCloseable {
 
         if (levelSnapshot == null) {
             backpackNames = new String[0];
+            RuntimeDiagnostics.mark("RustFpsBridge: nativeCreate training arena");
             handle = nativeCreate();
         } else {
             backpackNames = levelSnapshot.backpackNames.clone();
+            RuntimeDiagnostics.mark("RustFpsBridge: nativeCreateFromLevel campaign snapshot");
             handle = nativeCreateFromLevel(
                     levelSnapshot.width,
                     levelSnapshot.height,
@@ -118,12 +124,14 @@ public final class RustFpsBridge implements AutoCloseable {
             throw new IllegalStateException("Rust FPS runtime did not create a session");
         }
 
+        RuntimeDiagnostics.mark("RustFpsBridge: native world mesh vertex count");
         int worldVertexCount = nativeWorldMeshVertexCount(handle);
         if (worldVertexCount <= 0 || worldVertexCount > 500_000) {
             close();
             throw new IllegalStateException("Rust world mesh is empty or exceeds the GPU vertex budget");
         }
         worldMeshVertices = new float[worldVertexCount * GPU_VERTEX_STRIDE];
+        RuntimeDiagnostics.mark("RustFpsBridge: copy initial world mesh");
         if (!nativeCopyWorldMesh(handle, worldMeshVertices)) {
             close();
             throw new IllegalStateException("Rust world mesh upload snapshot failed");
@@ -151,6 +159,10 @@ public final class RustFpsBridge implements AutoCloseable {
                      boolean triggerHeld, boolean reloadPressed,
                      boolean flashlightTogglePressed, boolean weaponSwitchPressed) {
         requireOpen();
+        if (!firstStepCheckpointed) {
+            RuntimeDiagnostics.mark("RustFpsBridge: first nativeStep");
+            firstStepCheckpointed = true;
+        }
         if (!nativeStep(handle, deltaSeconds, moveForward, moveRight, lookX, lookY,
                 sprint, triggerHeld, reloadPressed, flashlightTogglePressed,
                 weaponSwitchPressed, state, ak47GpuVertices)) {
@@ -185,6 +197,7 @@ public final class RustFpsBridge implements AutoCloseable {
                                      boolean playerAlive, int[] tileTypes, boolean[] solid,
                                      int[] enemyData, int[] itemData) {
         requireOpen();
+        RuntimeDiagnostics.mark("RustFpsBridge: nativeSyncCampaignSnapshot");
         if (!nativeSyncCampaignSnapshot(handle, playerX, playerY, playerHp, playerAlive,
                 tileTypes, solid, enemyData, itemData, state)) {
             throw new IllegalStateException("Rust FPS campaign snapshot reconciliation failed");
