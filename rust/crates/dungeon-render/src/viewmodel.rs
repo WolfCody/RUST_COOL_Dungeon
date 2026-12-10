@@ -399,13 +399,13 @@ fn append_ellipsoid(
     const LONGITUDE_SEGMENTS: usize = 8;
     let mut rings = vec![[[0.0_f32; 3]; LONGITUDE_SEGMENTS]; LATITUDE_SEGMENTS + 1];
 
-    for latitude in 0..=LATITUDE_SEGMENTS {
+    for (latitude, ring) in rings.iter_mut().enumerate() {
         let phi = core::f32::consts::PI * latitude as f32 / LATITUDE_SEGMENTS as f32;
         let sin_phi = phi.sin();
         let cos_phi = phi.cos();
-        for longitude in 0..LONGITUDE_SEGMENTS {
+        for (longitude, vertex) in ring.iter_mut().enumerate() {
             let theta = core::f32::consts::TAU * longitude as f32 / LONGITUDE_SEGMENTS as f32;
-            rings[latitude][longitude] = [
+            *vertex = [
                 center[0] + radii[0] * sin_phi * theta.cos(),
                 center[1] + radii[1] * cos_phi,
                 center[2] + radii[2] * sin_phi * theta.sin(),
@@ -447,16 +447,16 @@ fn append_tapered_segment(
     let basis_v = normalize(cross(axis, basis_u));
     let mut rings = vec![[[0.0_f32; 3]; SIDES]; RING_T.len()];
 
-    for (ring_index, t) in RING_T.iter().copied().enumerate() {
+    for (ring, t) in rings.iter_mut().zip(RING_T.iter().copied()) {
         let radius = start_radius + (end_radius - start_radius) * t;
-        for side in 0..SIDES {
+        let center = [
+            start[0] + (end[0] - start[0]) * t,
+            start[1] + (end[1] - start[1]) * t,
+            start[2] + (end[2] - start[2]) * t,
+        ];
+        for (side, vertex) in ring.iter_mut().enumerate() {
             let angle = core::f32::consts::TAU * side as f32 / SIDES as f32;
-            let center = [
-                start[0] + (end[0] - start[0]) * t,
-                start[1] + (end[1] - start[1]) * t,
-                start[2] + (end[2] - start[2]) * t,
-            ];
-            rings[ring_index][side] = [
+            *vertex = [
                 center[0] + (basis_u[0] * angle.cos() + basis_v[0] * angle.sin()) * radius,
                 center[1] + (basis_u[1] * angle.cos() + basis_v[1] * angle.sin()) * radius,
                 center[2] + (basis_u[2] * angle.cos() + basis_v[2] * angle.sin()) * radius,
@@ -464,19 +464,18 @@ fn append_tapered_segment(
         }
     }
 
-    for ring in 0..RING_T.len() - 1 {
+    for (ring, next_ring) in rings.windows(2).enumerate() {
         let middle_t = (RING_T[ring] + RING_T[ring + 1]) * 0.5;
         let interior = [
             start[0] + (end[0] - start[0]) * middle_t,
             start[1] + (end[1] - start[1]) * middle_t,
             start[2] + (end[2] - start[2]) * middle_t,
         ];
-        for side in 0..SIDES {
+        for (side, a) in next_ring[0].iter().copied().enumerate() {
             let next = (side + 1) % SIDES;
-            let a = rings[ring][side];
-            let b = rings[ring + 1][side];
-            let c = rings[ring + 1][next];
-            let d = rings[ring][next];
+            let b = next_ring[1][side];
+            let c = next_ring[1][next];
+            let d = next_ring[0][next];
             append_oriented_triangle(triangles, [a, b, c], color, interior);
             append_oriented_triangle(triangles, [a, c, d], color, interior);
         }
