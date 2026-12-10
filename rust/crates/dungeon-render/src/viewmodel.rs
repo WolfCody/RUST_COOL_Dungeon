@@ -1421,6 +1421,7 @@ fn is_front_facing(points: [[f32; 3]; 3]) -> bool {
     normal[2] < -1.0e-7
 }
 
+#[cfg(test)]
 fn is_paw_part(part: MeshPart) -> bool {
     matches!(
         part,
