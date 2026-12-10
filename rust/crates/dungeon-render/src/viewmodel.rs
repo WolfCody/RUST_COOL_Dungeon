@@ -1460,7 +1460,11 @@ mod tests {
         let mut paw_min_x = f32::INFINITY;
         let mut paw_max_x = f32::NEG_INFINITY;
 
-        for triangle in mesh.triangles.iter().filter(|item| item.part == MeshPart::Paws) {
+        for triangle in mesh
+            .triangles
+            .iter()
+            .filter(|item| item.part == MeshPart::Paws)
+        {
             for point in triangle.points {
                 let vertex = transform_vertex(point, 1080.0, 2400.0, pose).0;
                 paw_min_y = paw_min_y.min(vertex.y);
@@ -1470,9 +1474,18 @@ mod tests {
             }
         }
 
-        assert!(paw_max_y < 2400.0 * 0.45, "hands must remain below the aim corridor");
-        assert!(paw_min_y > -240.0, "forearms must not disappear far below the frame");
-        assert!(paw_max_x - paw_min_x > 1080.0 * 0.15, "both paws must read as one held pose");
+        assert!(
+            paw_max_y < 2400.0 * 0.45,
+            "hands must remain below the aim corridor"
+        );
+        assert!(
+            paw_min_y > -240.0,
+            "forearms must not disappear far below the frame"
+        );
+        assert!(
+            paw_max_x - paw_min_x > 1080.0 * 0.15,
+            "both paws must read as one held pose"
+        );
     }
 
     #[test]
