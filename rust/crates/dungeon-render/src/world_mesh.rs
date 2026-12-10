@@ -136,22 +136,8 @@ pub fn build_grid_mesh(
             append_ceiling(&mut vertices, x, y, ceiling, ceiling_tint)?;
 
             if is_door_tile(tile) {
-                let span_along_x = door_span_along_x(
-                    width,
-                    height,
-                    &full_walls,
-                    x,
-                    y,
-                );
-                append_door_geometry(
-                    &mut vertices,
-                    x,
-                    y,
-                    floor,
-                    ceiling,
-                    tile,
-                    span_along_x,
-                )?;
+                let span_along_x = door_span_along_x(width, height, &full_walls, x, y);
+                append_door_geometry(&mut vertices, x, y, floor, ceiling, tile, span_along_x)?;
             }
 
             // Legacy Level.solid includes furniture and obstacles. Doors have
@@ -298,13 +284,7 @@ fn door_neighbour_is_wall(
 /// corridor (open east/west, walls north/south) uses a Y-directed leaf; a
 /// vertical corridor uses an X-directed leaf. Ambiguous intersections use
 /// the east/west wall pair as the stable tie-breaker.
-fn door_span_along_x(
-    width: usize,
-    height: usize,
-    full_walls: &[bool],
-    x: usize,
-    y: usize,
-) -> bool {
+fn door_span_along_x(width: usize, height: usize, full_walls: &[bool], x: usize, y: usize) -> bool {
     let west = door_neighbour_is_wall(width, height, full_walls, x, y, -1, 0);
     let east = door_neighbour_is_wall(width, height, full_walls, x, y, 1, 0);
     let north = door_neighbour_is_wall(width, height, full_walls, x, y, 0, -1);
@@ -327,8 +307,8 @@ fn append_box_prism(
     max: [f32; 3],
     color: [f32; 4],
 ) -> Result<(), WorldMeshError> {
-    if (0..3).any(|axis| !min[axis].is_finite() || !max[axis].is_finite()
-        || max[axis] <= min[axis]) {
+    if (0..3).any(|axis| !min[axis].is_finite() || !max[axis].is_finite() || max[axis] <= min[axis])
+    {
         return Ok(());
     }
     let [x0, y0, z0] = min;
@@ -1170,15 +1150,18 @@ mod tests {
 
         let mesh = build_grid_mesh(width, height, &solid, &tiles, &floors, &ceilings).unwrap();
         assert!(!is_full_height_wall(5));
-        assert!(mesh.vertices.chunks_exact(WORLD_VERTEX_STRIDE).any(|vertex| {
-            (vertex[8] - 0.245).abs() < 0.001
-                && vertex[0] > 2.46
-                && vertex[0] < 2.54
-                && vertex[1] > 2.18
-                && vertex[1] < 2.82
-                && vertex[2] > 0.05
-                && vertex[2] < 2.7
-        }));
+        assert!(mesh
+            .vertices
+            .chunks_exact(WORLD_VERTEX_STRIDE)
+            .any(|vertex| {
+                (vertex[8] - 0.245).abs() < 0.001
+                    && vertex[0] > 2.46
+                    && vertex[0] < 2.54
+                    && vertex[1] > 2.18
+                    && vertex[1] < 2.82
+                    && vertex[2] > 0.05
+                    && vertex[2] < 2.7
+            }));
     }
 
     #[test]
@@ -1198,15 +1181,18 @@ mod tests {
         let ceilings = vec![2.8; width * height];
 
         let mesh = build_grid_mesh(width, height, &solid, &tiles, &floors, &ceilings).unwrap();
-        assert!(mesh.vertices.chunks_exact(WORLD_VERTEX_STRIDE).any(|vertex| {
-            (vertex[8] - 0.245).abs() < 0.001
-                && vertex[0] > 2.49
-                && vertex[0] < 2.87
-                && vertex[1] > 2.12
-                && vertex[1] < 2.22
-                && vertex[2] > 0.05
-                && vertex[2] < 2.7
-        }));
+        assert!(mesh
+            .vertices
+            .chunks_exact(WORLD_VERTEX_STRIDE)
+            .any(|vertex| {
+                (vertex[8] - 0.245).abs() < 0.001
+                    && vertex[0] > 2.49
+                    && vertex[0] < 2.87
+                    && vertex[1] > 2.12
+                    && vertex[1] < 2.22
+                    && vertex[2] > 0.05
+                    && vertex[2] < 2.7
+            }));
     }
 
 }
