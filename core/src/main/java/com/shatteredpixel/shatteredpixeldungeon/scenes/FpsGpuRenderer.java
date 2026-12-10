@@ -608,7 +608,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         // Keep the GPU rig at the same visual scale as the original Rust
         // screen-space projection (about 0.14 screen units per model unit).
         // The previous 0.45 / 2.16 anchor made the close receiver dominate.
-        float modelScale = saiga12 ? 0.43f : 0.43f;
+        float modelScale = 0.43f;
 
         // Measure camera angular velocity, but never delay the actual camera or
         // Rust aim ray. Only this viewmodel presentation rig receives spring lag.
@@ -662,9 +662,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
         // stock and magazine below the frame and viewed the +X rifle axis almost
         // straight down its bore, leaving only a compressed front silhouette.
         weaponPosition.set(weaponCamera.position)
-                .mulAdd(weaponCamera.direction, (saiga12 ? 2.25f : 2.25f) - recoil * 0.12f)
+                .mulAdd(weaponCamera.direction, 2.25f - recoil * 0.12f)
                 .mulAdd(right, 0.98f + bobX + sway * 0.10f + lagX)
-                .mulAdd(up, (saiga12 ? -0.42f : -0.42f) + bobY
+                .mulAdd(up, -0.42f + bobY
                         - recoil * 0.055f + lagY);
 
         // Rust's mesh contract is +X stock-to-muzzle, +Y up, +Z width.
