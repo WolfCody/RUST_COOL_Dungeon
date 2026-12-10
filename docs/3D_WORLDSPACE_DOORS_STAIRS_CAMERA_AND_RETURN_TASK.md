@@ -199,3 +199,6 @@ Code inspection found a high-confidence null-sprite crash path during FPS campai
 3. Confirm no XP/healing floating-text popup is expected during FPS; normal 2D popup behavior remains unchanged.
 4. Verify the target direction marker and numeric delta agree with the snake's 2D tile before changing yaw or enemy transforms.
 5. Confirm the noisy world pass is investigated independently (mesh/material upload, texture sampling, depth/normal/fog and framebuffer scaling); do not mistake flashlight grain for a world-space elevation measurement.
+
+
+- `7d3e229` extends the temporary target telemetry to print target `DX`, `DY`, and the normalized camera-forward dot product. This allows the next device capture to distinguish a yaw/basis sign error from a target-coordinate conversion error; it still does not alter gameplay or enemy placement.
