@@ -414,18 +414,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
             // The flash loses its hot core quickly, leaving only a short amber afterglow.
             flash *= flash;
 
-            // Rust supplies the selected weapon's exact muzzle socket after the vertex stream.
-            // The viewmodel matrix maps that socket directly into low-resolution screen pixels.
-            int metadata = weaponFloatCount;
-            float muzzleSocketX = weaponVertices[metadata];
-            float muzzleSocketY = weaponVertices[metadata + 1];
-            configureViewmodelCamera(targetSize[0], targetSize[1]);
-            buildWeaponModelMatrix(state, targetSize[0], targetSize[1],
-                    muzzleSocketX, muzzleSocketY);
-            muzzleOverlayPosition.set(muzzleSocketX, muzzleSocketY, 0.0f).mul(modelMatrix);
-
-            // World lighting stays in world space and on the authoritative bodycam.
-            // The AK itself is now a screen-space overlay and is not used as a world light anchor.
+            // The weapon is not part of the low-resolution world framebuffer.
+            // Keep world muzzle illumination and the body-mounted flashlight in world space.
             flashPosition.set(worldCamera.position).mulAdd(worldCamera.direction, 0.82f);
             flashlightPosition.set(worldCamera.position)
                     .mulAdd(worldCamera.direction, 0.55f)
@@ -447,17 +437,27 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 drawFlashlightBeam(gl, flashlightPosition, flashlightDirection, flashlightIntensity);
             }
 
-            // Draw the weapon as a true screen-space layer after the 3D world.
-            // It is not depth-tested against, lit by, or transformed with the world.
-            drawWeaponMesh(weaponVertexCount);
-            if (flash > 0.015f) {
-                drawMuzzleFlash(gl, muzzleOverlayPosition, flash);
-            }
         } finally {
             sceneBuffer.end();
         }
 
         drawRetroOutput(screenWidth, screenHeight, state);
+
+        // The world and its bodycam post-process are complete. Draw the AK/paws
+        // directly on the native screen framebuffer so world vignette, grain,
+        // lens warp, lighting and camera pose cannot move or darken the overlay.
+        int metadata = weaponFloatCount;
+        float muzzleSocketX = weaponVertices[metadata];
+        float muzzleSocketY = weaponVertices[metadata + 1];
+        configureViewmodelCamera(screenWidth, screenHeight);
+        buildWeaponModelMatrix(state, screenWidth, screenHeight,
+                muzzleSocketX, muzzleSocketY);
+        muzzleOverlayPosition.set(muzzleSocketX, muzzleSocketY, 0.0f).mul(modelMatrix);
+        drawWeaponMesh(weaponVertexCount);
+        if (flash > 0.015f) {
+            drawMuzzleFlash(Gdx.gl30, muzzleOverlayPosition, flash);
+        }
+
         if (firstRenderCheckpointed) {
             com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer.render: first frame completed");
             firstRenderCheckpointed = false;
@@ -787,7 +787,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private void drawMuzzleFlash(GL30 gl, Vector3 muzzlePosition, float intensity) {
         // Muzzle flash is rendered in the same screen-space layer as the weapon.
         muzzleFlashCenter.set(muzzlePosition);
-        float size = sceneHeight * 0.012f * (0.88f + intensity * 0.12f);
+        float size = viewmodelCamera.viewportHeight * 0.012f * (0.88f + intensity * 0.12f);
         buildMuzzleFlashQuad(muzzleFlashCenter, size, size * 0.72f);
         muzzleFlashMesh.setVertices(muzzleFlashVertices);
 
