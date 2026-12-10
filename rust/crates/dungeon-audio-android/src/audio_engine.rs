@@ -92,9 +92,7 @@ impl WeaponAudioEngine {
         if flags & 0x01 != 0 {
             // Select among independently recorded reports without allocating
             // or decoding anything during the firing event.
-            if let Some(selected) =
-                crate::next_shot_variant(&mut self.shot_rng, self.shots.len())
-            {
+            if let Some(selected) = crate::next_shot_variant(&mut self.shot_rng, self.shots.len()) {
                 let _ = self.manager.play(self.shots[selected].clone());
             }
         }
