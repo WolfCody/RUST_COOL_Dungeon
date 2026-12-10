@@ -421,6 +421,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         float bobX = (float)Math.sin(state[RustFpsBridge.BOB_PHASE]) * 0.025f;
         float bobY = (float)Math.cos(state[RustFpsBridge.BOB_PHASE]) * 0.020f;
         float sway = state[RustFpsBridge.CAMERA_YAW_SWAY];
+
         float modelScale = 0.42f;
 
         // Bodycam hold: the rifle sits close enough to read, with the stock and

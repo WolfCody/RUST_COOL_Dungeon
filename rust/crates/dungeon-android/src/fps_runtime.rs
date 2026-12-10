@@ -698,8 +698,8 @@ impl AndroidFpsSession {
         snapshot[BACKPACK_ITEM_COUNT_INDEX] = backpack_count as f32;
         snapshot[FLASHLIGHT_ON_INDEX] = self.flashlight_on as u8 as f32;
         let backpack_items = self.inventory.iter_items();
-        let backpack_count = backpack_items.len().min(MAX_BACKPACK_ITEMS);
-        snapshot[BACKPACK_COUNT_INDEX] = backpack_count as f32;
+        let backpack_count = backpack_items.len().min(BACKPACK_MAX_SLOTS);
+        snapshot[BACKPACK_ITEM_COUNT_INDEX] = backpack_count as f32;
         snapshot[BACKPACK_CAPACITY_INDEX] = self.inventory.backpack_capacity() as f32;
         for (index, item) in backpack_items.iter().take(backpack_count).enumerate() {
             let base = BACKPACK_ITEMS_START + index * BACKPACK_ITEM_STRIDE;
