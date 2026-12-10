@@ -5,6 +5,7 @@
 //! controller, weapon, hitscan, enemy brains, health and damage resolution.
 
 use dungeon_core::character_damage::CharacterVitals;
+use dungeon_core::inventory::{Inventory, ItemStack};
 use dungeon_fps::clock::FixedStepClock;
 use dungeon_fps::{
     CombatProfile, ControlInput, ControllerConfig, EnemyBrain, EnemyConfig, FpsEnemySense,
@@ -17,7 +18,7 @@ use dungeon_render::viewmodel::{
     ak47_viewmodel_triangle_count, render_ak47_viewmodel_gpu, ViewmodelPose,
 };
 use dungeon_render::world_mesh::{build_grid_mesh, WorldMesh};
-use jni::objects::{JBooleanArray, JClass, JFloatArray, JIntArray};
+use jni::objects::{JBooleanArray, JClass, JFloatArray, JIntArray, JString};
 use jni::sys::{jboolean, jfloat, jint, jlong};
 use jni::JNIEnv;
 use std::collections::HashMap;
@@ -42,7 +43,13 @@ const ITEM_DATA_STRIDE: usize = 4;
 const BOLT_CYCLE_INDEX: usize = ITEM_DATA_START + MAX_RENDERED_ITEMS * ITEM_DATA_STRIDE;
 const MUZZLE_FLASH_INDEX: usize = BOLT_CYCLE_INDEX + 1;
 const WORLD_MESH_REVISION_INDEX: usize = MUZZLE_FLASH_INDEX + 1;
-const OUTPUT_FLOATS: usize = WORLD_MESH_REVISION_INDEX + 1;
+const FLASHLIGHT_ON_INDEX: usize = WORLD_MESH_REVISION_INDEX + 1;
+const BACKPACK_COUNT_INDEX: usize = FLASHLIGHT_ON_INDEX + 1;
+const BACKPACK_CAPACITY_INDEX: usize = BACKPACK_COUNT_INDEX + 1;
+const BACKPACK_DATA_START: usize = BACKPACK_CAPACITY_INDEX + 1;
+const BACKPACK_ITEM_STRIDE: usize = 3;
+const MAX_BACKPACK_ITEMS: usize = 32;
+const OUTPUT_FLOATS: usize = BACKPACK_DATA_START + MAX_BACKPACK_ITEMS * BACKPACK_ITEM_STRIDE;
 const BOLT_CYCLE_SECONDS: f32 = 0.05;
 const MUZZLE_FLASH_SECONDS: f32 = 0.045;
 const COLUMN_FLOATS: usize = 6;
@@ -77,6 +84,7 @@ struct FpsSessionConfig {
     enemy_spawns: Vec<(u64, Vec2, i32, EnemyConfig)>,
     enemy_visual_kinds: Vec<i32>,
     item_snapshots: Vec<FpsItemSnapshot>,
+    backpack_items: Vec<FpsBackpackItemSnapshot>,
     player_hp: i32,
 }
 
@@ -86,6 +94,18 @@ struct FpsItemSnapshot {
     cell_y: i32,
     kind: i32,
     count: i32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct FpsBackpackItemSnapshot {
+    instance_id: u64,
+    type_id: u64,
+    similarity_key: u64,
+    quantity: i32,
+    stackable: bool,
+    unique: bool,
+    kept_through_lost_inventory: bool,
+    bag_capacity: usize,
 }
 
 struct AndroidFpsSession {
@@ -98,6 +118,8 @@ struct AndroidFpsSession {
     tile_types: Vec<i32>,
     enemy_visual_kinds: Vec<i32>,
     item_snapshots: Vec<FpsItemSnapshot>,
+    inventory: Inventory,
+    flashlight_on: bool,
     exit_cell: Option<usize>,
     exit_triggered: bool,
     runtime: FpsRuntime,
@@ -166,6 +188,7 @@ impl AndroidFpsSession {
             enemy_spawns,
             enemy_visual_kinds,
             item_snapshots,
+            backpack_items,
             player_hp,
         } = config;
         let area = width
@@ -218,6 +241,48 @@ impl AndroidFpsSession {
         {
             return Err("FPS level contains an invalid item-heap snapshot".to_owned());
         }
+        if backpack_items.len() > MAX_BACKPACK_ITEMS
+            || backpack_names.len() != backpack_items.len()
+            || backpack_items.iter().any(|item| {
+                item.instance_id == 0
+                    || item.type_id == 0
+                    || item.similarity_key == 0
+                    || item.quantity <= 0
+                    || (item.bag_capacity > 0 && item.quantity != 1)
+            })
+        {
+            return Err("FPS backpack snapshot is invalid".to_owned());
+        }
+        // Reserve a distinct container identity; item instance IDs start at one.
+        let mut inventory = Inventory::new(u64::MAX);
+        for item in backpack_items {
+            let mut stack = if item.bag_capacity > 0 {
+                ItemStack::new_bag(
+                    item.instance_id,
+                    item.type_id,
+                    item.similarity_key,
+                    item.bag_capacity,
+                )
+            } else {
+                ItemStack::new(
+                    item.instance_id,
+                    item.type_id,
+                    item.similarity_key,
+                    item.quantity,
+                    item.stackable,
+                    item.unique,
+                    item.kept_through_lost_inventory,
+                )
+            };
+            stack.quantity = item.quantity;
+            stack.stackable = item.stackable;
+            stack.unique = item.unique || item.bag_capacity > 0;
+            stack.kept_through_lost_inventory = item.kept_through_lost_inventory;
+            inventory
+                .collect(stack)
+                .map_err(|failure| format!("FPS backpack restore failed: {:?}", failure.reason))?;
+        }
+
         let mut enemies = Vec::with_capacity(enemy_spawns.len());
         for (enemy_id, enemy_position, enemy_hp, enemy_config) in enemy_spawns {
             if !collision.can_occupy(enemy_position, ENEMY_RADIUS) {
@@ -286,6 +351,8 @@ impl AndroidFpsSession {
             tile_types,
             enemy_visual_kinds,
             item_snapshots,
+            inventory,
+            flashlight_on: false,
             exit_cell,
             exit_triggered: false,
             runtime,
@@ -416,12 +483,16 @@ impl AndroidFpsSession {
         frame_seconds: f64,
         controls: FrameControls,
         reload_pressed: bool,
+        flashlight_toggle_pressed: bool,
     ) -> Result<(), String> {
         if !frame_seconds.is_finite() || frame_seconds < 0.0 {
             return Err("frame delta must be finite and non-negative".to_owned());
         }
 
         self.pending_reload |= reload_pressed;
+        if flashlight_toggle_pressed {
+            self.flashlight_on = !self.flashlight_on;
+        }
         let advance = self
             .clock
             .advance(frame_seconds)
@@ -618,6 +689,17 @@ impl AndroidFpsSession {
         snapshot[BOLT_CYCLE_INDEX] = bolt_cycle;
         snapshot[MUZZLE_FLASH_INDEX] = muzzle_flash;
         snapshot[WORLD_MESH_REVISION_INDEX] = self.world_mesh_revision as f32;
+        snapshot[FLASHLIGHT_ON_INDEX] = self.flashlight_on as u8 as f32;
+        let backpack_items = self.inventory.iter_items();
+        let backpack_count = backpack_items.len().min(MAX_BACKPACK_ITEMS);
+        snapshot[BACKPACK_COUNT_INDEX] = backpack_count as f32;
+        snapshot[BACKPACK_CAPACITY_INDEX] = self.inventory.backpack_capacity() as f32;
+        for (index, item) in backpack_items.iter().take(backpack_count).enumerate() {
+            let base = BACKPACK_DATA_START + index * BACKPACK_ITEM_STRIDE;
+            snapshot[base] = item.instance_id as f32;
+            snapshot[base + 1] = item.quantity as f32;
+            snapshot[base + 2] = item.is_bag() as u8 as f32;
+        }
         let enemies = self.runtime.enemies();
         let rendered_count = enemies.len().min(MAX_RENDERED_ENEMIES);
         snapshot[ENEMY_COUNT_INDEX] = rendered_count as f32;
@@ -1020,6 +1102,8 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     tile_types: JIntArray<'_>,
     enemy_data: JIntArray<'_>,
     item_data: JIntArray<'_>,
+    backpack_data: JIntArray<'_>,
+    backpack_names: JString<'_>,
 ) -> jlong {
     if width <= 0 || height <= 0 {
         throw_argument(&mut env, "FPS level dimensions must be positive");
@@ -1073,6 +1157,10 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         Ok(length) => length,
         Err(_) => return 0,
     };
+    let backpack_len = match env.get_array_length(&backpack_data) {
+        Ok(length) => length,
+        Err(_) => return 0,
+    };
     if solid_len != area as jint
         || tile_len != area as jint
         || enemy_len < 0
@@ -1081,6 +1169,9 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         || item_len < 0
         || item_len as usize > MAX_RENDERED_ITEMS * ITEM_DATA_STRIDE
         || item_len as usize % ITEM_DATA_STRIDE != 0
+        || backpack_len < 0
+        || backpack_len as usize > MAX_BACKPACK_ITEMS * 8
+        || backpack_len as usize % 8 != 0
     {
         throw_argument(
             &mut env,
@@ -1121,6 +1212,45 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         .is_err()
     {
         return 0;
+    }
+    let mut raw_backpack = vec![0_i32; backpack_len as usize];
+    if env
+        .get_int_array_region(&backpack_data, 0, &mut raw_backpack)
+        .is_err()
+    {
+        return 0;
+    }
+    let backpack_names_text = match env.get_string(&backpack_names) {
+        Ok(value) => value.to_string_lossy().into_owned(),
+        Err(_) => return 0,
+    };
+    let backpack_names = if backpack_names_text.is_empty() {
+        Vec::new()
+    } else {
+        backpack_names_text.split('\n').map(str::to_owned).collect::<Vec<_>>()
+    };
+    if backpack_names.len() != raw_backpack.len() / 8 {
+        throw_argument(&mut env, "FPS backpack labels do not match its item records");
+        return 0;
+    }
+    let mut backpack_items = Vec::with_capacity(raw_backpack.len() / 8);
+    for values in raw_backpack.chunks_exact(8) {
+        if values[0] <= 0 || values[1] <= 0 || values[2] <= 0 || values[3] <= 0
+            || values[7] < 0
+        {
+            throw_argument(&mut env, "FPS backpack contains an invalid item record");
+            return 0;
+        }
+        backpack_items.push(FpsBackpackItemSnapshot {
+            instance_id: values[0] as u64,
+            type_id: values[1] as u64,
+            similarity_key: values[2] as u64,
+            quantity: values[3],
+            stackable: values[4] != 0,
+            unique: values[5] != 0,
+            kept_through_lost_inventory: values[6] != 0,
+            bag_capacity: values[7] as usize,
+        });
     }
 
     let mut item_snapshots = Vec::with_capacity(raw_items.len() / ITEM_DATA_STRIDE);
@@ -1184,6 +1314,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         enemy_spawns,
         enemy_visual_kinds,
         item_snapshots,
+        backpack_items,
         player_hp,
     }) {
         Ok(session) => session,
@@ -1217,6 +1348,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     sprint: jboolean,
     trigger_held: jboolean,
     reload_pressed: jboolean,
+    flashlight_toggle_pressed: jboolean,
     output: JFloatArray<'_>,
     weapon_output: JFloatArray<'_>,
 ) -> jboolean {
@@ -1264,7 +1396,12 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             return 0;
         }
     };
-    if let Err(error) = session.step(f64::from(frame_seconds), controls, reload_pressed != 0) {
+    if let Err(error) = session.step(
+        f64::from(frame_seconds),
+        controls,
+        reload_pressed != 0,
+        flashlight_toggle_pressed != 0,
+    ) {
         throw_argument(&mut env, error);
         return 0;
     }
@@ -1565,6 +1702,7 @@ mod tests {
             enemy_spawns: vec![(7, Vec2::new(2.5, 7.5), 60, EnemyConfig::default())],
             enemy_visual_kinds: vec![0],
             item_snapshots: Vec::new(),
+            backpack_items: Vec::new(),
             player_hp: 100,
         })
         .unwrap()
@@ -1618,6 +1756,7 @@ mod tests {
             ],
             enemy_visual_kinds: vec![1, 2, 3, 4, 5, 6, 7, 8],
             item_snapshots: Vec::new(),
+            backpack_items: Vec::new(),
             player_hp: 100,
         })
         .unwrap();
@@ -1653,6 +1792,7 @@ mod tests {
             enemy_spawns: Vec::new(),
             enemy_visual_kinds: Vec::new(),
             item_snapshots: Vec::new(),
+            backpack_items: Vec::new(),
             player_hp: 100,
         })
         .unwrap();
@@ -1713,6 +1853,7 @@ mod tests {
                         trigger_held: false,
                     },
                     false,
+                false,
                 )
                 .unwrap();
             let speed_fraction =
@@ -1748,6 +1889,7 @@ mod tests {
             enemy_spawns: vec![(7, Vec2::new(2.5, 7.5), 60, EnemyConfig::default())],
             enemy_visual_kinds: vec![0],
             item_snapshots: Vec::new(),
+            backpack_items: Vec::new(),
             player_hp: 100,
         })
         .unwrap();
@@ -1764,6 +1906,7 @@ mod tests {
                     trigger_held: false,
                 },
                 false,
+            false,
             )
             .unwrap();
 
@@ -1793,12 +1936,13 @@ mod tests {
                     ..idle
                 },
                 false,
+            false,
             )
             .unwrap();
         assert_eq!(session.runtime.weapon().magazine(), 29);
 
         session
-            .step(1.0 / SIMULATION_HZ as f64, idle, true)
+            .step(1.0 / SIMULATION_HZ as f64, idle, true, false)
             .unwrap();
         assert_ne!(session.frame_event_flags & EVENT_RELOAD_STARTED, 0);
         assert!(session.last_reload_progress > 0.0);
@@ -1806,7 +1950,7 @@ mod tests {
         let mut insert_seen = false;
         for _ in 0..150 {
             session
-                .step(1.0 / SIMULATION_HZ as f64, idle, false)
+                .step(1.0 / SIMULATION_HZ as f64, idle, false, false)
                 .unwrap();
             if session.frame_event_flags & EVENT_MAGAZINE_INSERTED != 0 {
                 insert_seen = true;
@@ -1821,7 +1965,7 @@ mod tests {
         let mut bolt_seen = false;
         for _ in 0..160 {
             session
-                .step(1.0 / SIMULATION_HZ as f64, idle, false)
+                .step(1.0 / SIMULATION_HZ as f64, idle, false, false)
                 .unwrap();
             if session.frame_event_flags & EVENT_BOLT_RELEASED != 0 {
                 bolt_seen = true;
@@ -1857,6 +2001,7 @@ mod tests {
                     trigger_held: false,
                 },
                 false,
+            false,
             )
             .unwrap();
 
@@ -1880,6 +2025,7 @@ mod tests {
                     trigger_held: false,
                 },
                 false,
+            false,
             )
             .unwrap();
 
@@ -1907,6 +2053,7 @@ mod tests {
                     trigger_held: true,
                 },
                 false,
+            false,
             )
             .unwrap();
 
@@ -1928,7 +2075,10 @@ mod tests {
         assert_eq!(BOLT_CYCLE_INDEX, 449);
         assert_eq!(MUZZLE_FLASH_INDEX, 450);
         assert_eq!(WORLD_MESH_REVISION_INDEX, 451);
-        assert_eq!(OUTPUT_FLOATS, 452);
+        assert_eq!(FLASHLIGHT_ON_INDEX, 452);
+        assert_eq!(BACKPACK_COUNT_INDEX, 453);
+        assert_eq!(BACKPACK_DATA_START, 455);
+        assert_eq!(OUTPUT_FLOATS, 551);
     }
 
     #[test]
@@ -1946,6 +2096,7 @@ mod tests {
                     trigger_held: true,
                 },
                 false,
+            false,
             )
             .unwrap();
 
@@ -1970,6 +2121,7 @@ mod tests {
                     trigger_held: false,
                 },
                 false,
+            false,
             )
             .unwrap();
         let state = session.state_snapshot();
@@ -1998,7 +2150,7 @@ mod tests {
         };
 
         session
-            .step(1.0 / SIMULATION_HZ as f64, controls, false)
+            .step(1.0 / SIMULATION_HZ as f64, controls, false, false)
             .unwrap();
         let impact_state = session.state_snapshot();
         assert!(session.camera_impact > 0.99);
@@ -2013,7 +2165,7 @@ mod tests {
         };
         for _ in 0..SIMULATION_HZ {
             session
-                .step(1.0 / SIMULATION_HZ as f64, idle, false)
+                .step(1.0 / SIMULATION_HZ as f64, idle, false, false)
                 .unwrap();
         }
 

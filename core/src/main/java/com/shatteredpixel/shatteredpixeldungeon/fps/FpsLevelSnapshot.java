@@ -5,6 +5,8 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
+import com.shatteredpixel.shatteredpixeldungeon.items.Item;
+import com.shatteredpixel.shatteredpixeldungeon.items.bags.Bag;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
 
 import java.util.ArrayList;
@@ -22,6 +24,8 @@ public final class FpsLevelSnapshot {
     public static final int MAX_ENEMIES = 32;
     public static final int ITEM_STRIDE = 4;
     public static final int MAX_ITEMS = 64;
+    public static final int BACKPACK_STRIDE = 8;
+    public static final int MAX_BACKPACK_ITEMS = 32;
 
     public final int width;
     public final int height;
@@ -46,12 +50,16 @@ public final class FpsLevelSnapshot {
     /** [cellX, cellY, Heap.Type ordinal, stack count] for each visible heap. */
     public final int[] itemData;
     public final int totalItemHeaps;
+    /** [instance id, type id, similarity key, qty, stackable, unique, kept, bag capacity]. */
+    public final int[] backpackData;
+    public final String[] backpackNames;
 
     private FpsLevelSnapshot(int width, int height, long worldSeed, int depth, int branch,
                              int entranceCell, int exitCell, int[] tileTypes, String wallTexturePath,
                              float playerX, float playerY, int playerHp, int playerMaxHp,
                              boolean[] solid, int[] enemyData, Mob[] enemyRefs, int totalEnemies,
-                             int[] itemData, int totalItemHeaps) {
+                             int[] itemData, int totalItemHeaps,
+                             int[] backpackData, String[] backpackNames) {
         this.width = width;
         this.height = height;
         this.worldSeed = worldSeed;
@@ -72,6 +80,8 @@ public final class FpsLevelSnapshot {
         this.totalEnemies = totalEnemies;
         this.itemData = itemData;
         this.totalItemHeaps = totalItemHeaps;
+        this.backpackData = backpackData;
+        this.backpackNames = backpackNames;
     }
 
     public static FpsLevelSnapshot captureCurrentFloor() {
@@ -165,6 +175,24 @@ public final class FpsLevelSnapshot {
             itemData[offset + 3] = heap.size();
         }
 
+        int selectedBackpack = Math.min(MAX_BACKPACK_ITEMS, hero.belongings.backpack.items.size());
+        int[] backpackData = new int[selectedBackpack * BACKPACK_STRIDE];
+        String[] backpackNames = new String[selectedBackpack];
+        for (int i = 0; i < selectedBackpack; i++) {
+            Item item = hero.belongings.backpack.items.get(i);
+            int offset = i * BACKPACK_STRIDE;
+            int classId = Math.max(1, item.getClass().getName().hashCode() & 0x7fffffff);
+            backpackData[offset] = i + 1;
+            backpackData[offset + 1] = classId;
+            backpackData[offset + 2] = classId;
+            backpackData[offset + 3] = Math.max(1, item.quantity());
+            backpackData[offset + 4] = item.stackable ? 1 : 0;
+            backpackData[offset + 5] = item.unique ? 1 : 0;
+            backpackData[offset + 6] = item.keptThroughLostInventory() ? 1 : 0;
+            backpackData[offset + 7] = item instanceof Bag ? ((Bag)item).capacity() : 0;
+            backpackNames[i] = item.name();
+        }
+
         return new FpsLevelSnapshot(
                 width,
                 height,
@@ -184,7 +212,9 @@ public final class FpsLevelSnapshot {
                 enemyRefs,
                 candidates.size(),
                 itemData,
-                itemCandidates.size());
+                itemCandidates.size(),
+                backpackData,
+                backpackNames);
     }
 
     private static int nearestWalkableCell(int origin, int width, int height, boolean[] solid) {
