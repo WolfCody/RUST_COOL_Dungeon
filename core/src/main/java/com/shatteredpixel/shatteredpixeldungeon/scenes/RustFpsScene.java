@@ -171,7 +171,6 @@ public final class RustFpsScene extends PixelScene {
 
             float width = Math.max(1.0f, Gdx.graphics.getWidth());
             float height = Math.max(1.0f, Gdx.graphics.getHeight());
-            float density = Math.max(1.0f, Gdx.graphics.getDensity());
 
             boolean leftMovementZone = screenX < width * 0.43f
                     && screenY > height * 0.20f;
