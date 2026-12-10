@@ -4,6 +4,7 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.audio.Sound;
 import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.utils.Base64Coder;
+import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
 
 /**
@@ -15,7 +16,9 @@ import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
 public final class FpsAudio implements AutoCloseable {
 
     private static final int SAMPLE_RATE = 22_050;
-    private static final String CACHE_DIRECTORY = "fps-audio-v3/";
+    // v4 forces old installs to replace previously cached synthesized fallbacks
+    // with the bundled CC0 field recording and current reload samples.
+    private static final String CACHE_DIRECTORY = "fps-audio-v4/";
 
     private final Sound shot;
     private final Sound magazineRelease;
@@ -32,14 +35,16 @@ public final class FpsAudio implements AutoCloseable {
 
     /** Play only the one-shot events newly emitted by the Rust simulation. */
     public void playEvents(int flags) {
-        play(shot, flags, RustFpsBridge.EVENT_SHOT, 1.0f);
-        play(magazineRelease, flags, RustFpsBridge.EVENT_RELOAD_STARTED, 1.0f);
-        play(magazineInsert, flags, RustFpsBridge.EVENT_MAGAZINE_INSERTED, 1.0f);
-        play(boltRelease, flags, RustFpsBridge.EVENT_BOLT_RELEASED, 1.0f);
+        float volume = SPDSettings.soundFx()
+                ? SPDSettings.SFXVol() * SPDSettings.SFXVol() / 100.0f : 0.0f;
+        play(shot, flags, RustFpsBridge.EVENT_SHOT, volume);
+        play(magazineRelease, flags, RustFpsBridge.EVENT_RELOAD_STARTED, volume);
+        play(magazineInsert, flags, RustFpsBridge.EVENT_MAGAZINE_INSERTED, volume);
+        play(boltRelease, flags, RustFpsBridge.EVENT_BOLT_RELEASED, volume);
     }
 
     private static void play(Sound sound, int flags, int event, float volume) {
-        if (sound != null && (flags & event) != 0) {
+        if (sound != null && volume > 0.0f && (flags & event) != 0) {
             sound.play(volume);
         }
     }
