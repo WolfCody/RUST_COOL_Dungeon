@@ -334,15 +334,18 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 2.0 * Math.atan(Math.tan(Math.toRadians(50.0)) / aspect));
         worldCamera.near = 0.05f;
         worldCamera.far = 48.0f;
+        // Apply Rust's bodycam lateral sway along the actual camera-right
+        // basis so the world and the attached AK/paws share the same offset.
+        right.set(direction).crs(cameraUp).nor();
         worldCamera.position.set(
                 state[RustFpsBridge.PLAYER_X],
                 state[RustFpsBridge.PLAYER_Y],
-                1.36f + state[RustFpsBridge.CAMERA_OFFSET_Y]);
+                1.36f + state[RustFpsBridge.CAMERA_OFFSET_Y])
+                .mulAdd(right, state[RustFpsBridge.CAMERA_OFFSET_X]);
         worldCamera.direction.set(direction);
         worldCamera.up.set(cameraUp);
         worldCamera.update();
 
-        right.set(direction).crs(cameraUp).nor();
         up.set(cameraUp);
     }
 
