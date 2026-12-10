@@ -74,10 +74,6 @@ pub struct ProjectedTriangle {
 pub enum ViewmodelError {
     InvalidViewport,
     NonFinitePose,
-    InvalidGlb,
-    MissingGlbBlob,
-    InvalidGlbMesh,
-    InvalidMaterial,
     OutputBufferTooSmall,
 }
 
@@ -86,10 +82,6 @@ impl core::fmt::Display for ViewmodelError {
         match self {
             Self::InvalidViewport => f.write_str("viewmodel viewport must be positive"),
             Self::NonFinitePose => f.write_str("viewmodel pose contains a non-finite value"),
-            Self::InvalidGlb => f.write_str("AK glTF asset is invalid"),
-            Self::MissingGlbBlob => f.write_str("AK glTF asset has no embedded binary buffer"),
-            Self::InvalidGlbMesh => f.write_str("AK glTF mesh is missing or malformed"),
-            Self::InvalidMaterial => f.write_str("AK glTF contains invalid vertex colors"),
             Self::OutputBufferTooSmall => f.write_str("viewmodel output buffer is too small"),
         }
     }
@@ -1924,7 +1916,7 @@ mod tests {
     }
 
     #[test]
-    fn embedded_ak_loads_and_procedural_wolf_paws_are_dark() {
+    fn procedural_ak102_and_wolf_paws_are_dark() {
         let mesh = ak47_mesh().unwrap();
         assert!(mesh.triangles.len() > 700);
         assert!(
@@ -1984,7 +1976,7 @@ mod tests {
             graphite_sleeve_patches >= 16,
             "wolf paws must retain graphite sleeve facets and dark-fur contrast"
         );
-        let imported_black_finish = mesh
+        let weapon_finish = mesh
             .triangles
             .iter()
             .filter(|triangle| {
@@ -1995,8 +1987,8 @@ mod tests {
             })
             .flat_map(|triangle| triangle.base_color)
             .collect::<Vec<_>>();
-        assert!(!imported_black_finish.is_empty());
-        assert!(imported_black_finish
+        assert!(!weapon_finish.is_empty());
+        assert!(weapon_finish
             .iter()
             .all(|component| *component <= 0.23));
         assert!(mesh.triangles.iter().any(
