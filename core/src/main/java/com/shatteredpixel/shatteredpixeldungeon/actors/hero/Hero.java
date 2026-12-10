@@ -666,6 +666,7 @@ public class Hero extends Char {
 					}
 			}
 		}
+		}
 
 		long result = nativeDefenseSkill(
 				defenseSkill, ringEvasionMultiplier,
