@@ -11,14 +11,14 @@ Do not use an isometric or oblique overhead camera for the main gameplay view. E
 ## Verified implementation status
 
 - The inherited Dungeon remains the default application mode. The title screen exposes an opt-in `FPS MODE` button that opens `RustFpsScene` without replacing the normal dungeon entry.
-- The FPS scene uses a Rust-owned JNI session and a synthetic 12×12 arena with one test enemy. It is not connected to generated campaign levels, production `Char`/`Mob` snapshots, campaign saves or level transitions.
+- The FPS scene uses a Rust-owned JNI session and a synthetic 12×12 arena with three independently simulated enemy units. It is not connected to generated campaign levels, production `Char`/`Mob` snapshots, campaign saves or level transitions.
 - `dungeon-fps` owns bounded 120 Hz movement/collision, continuous yaw/pitch and aim ray, AK-profile fire cadence/ammunition/reload/recoil, wall-occluded hitscan, enemy AI/perception and HP/damage. The Rust core also supplies camera sway/roll and post-collision movement bob.
 - The repository contains an original low-poly AK-pattern OBJ/MTL viewmodel (608 vertices, approximately 1,000 triangulated faces). `dungeon-render::viewmodel` loads and projects the mesh in Rust; Android rasterizes the returned per-triangle screen geometry in a separate foreground pass.
 - Rust DDA returns five-float records for each of 192 screen columns. The Android scene draws wall spans and a simple floor/ceiling greybox; full perspective floor/ceiling casting, a world depth buffer and general actor/prop occlusion are not implemented yet.
-- The enemy remains a stylized billboard, but it now shares the camera-horizon calculation used by the room so vertical look does not detach the target from the world.
+- Enemies remain stylized billboards, but each is projected against the same camera horizon and wall depth so vertical look and cover do not detach targets from the world.
 - Android input uses separate movement/look/fire pointer tracking. Looking and firing can happen simultaneously, and a second pointer can take over right-side aiming while another holds the trigger. Camera yaw/pitch and the authoritative aim ray remain Rust-owned.
 - The bodycam-style presentation includes camera roll/sway, vignette and restrained grain/scanline artifacts. These are visual-only; no post-processing effect changes aim, collision or damage.
-- This is a pseudo-3D vertical slice, not a finished GPU renderer. Texture atlases, general depth-aware scene rendering, floor/ceiling geometry, localized GPU lighting, production sound, multiple live enemy types and physical-device performance profiling remain future work.
+- This is a pseudo-3D vertical slice, not a finished GPU renderer. Texture atlases, general depth-aware scene rendering, floor/ceiling geometry, localized GPU lighting, recorded reload-mechanic audio, distinct enemy archetypes/legacy Mob imports, the generated campaign level adapter and physical-device performance profiling remain future work.
 
 ## Visual language
 
@@ -113,15 +113,15 @@ The oblique projection stays available for minimap/debug use, never as the main 
 
 ### First candidate: Low Poly AK-47
 
-The first model candidate is [Low Poly AK-47 by Astrien on Sketchfab](https://sketchfab.com/3d-models/low-poly-ak-47-9ee0f5c01dfe4f09a61d60b450ec5117). The reported 4.8k triangles and CC BY-NC license were supplied by the project owner and must be independently verified. **The mesh is not currently in the repository.** Do not represent it as integrated.
+The current test viewmodel is the low-poly AK-pattern OBJ/MTL stored under `core/src/main/assets/models/` and embedded into Rust at build time. It is approximately 608 source vertices and about 1,000 triangulated faces. Its exact upstream provenance and redistribution permission are still under review; do not infer a license from the unrelated CC0 firearm audio recording. The Sketchfab listing below is an external reference only and is not asserted to be the source of the committed mesh. Do not represent it as integrated.
 
 Before downloading or committing it, complete the rights review in [ASSET_ATTRIBUTION.md](ASSET_ATTRIBUTION.md). A NonCommercial license may conflict with monetization, distribution or inherited repository licensing; a rendered sprite or converted GLB remains a derivative and does not bypass the license.
 
 ### Integration stages
 
-1. **Greybox first:** create a placeholder weapon from simple renderer geometry. Verify camera composition, reticle clearance, depth separation and touch aiming before importing an external asset.
+1. **Greybox first:** verify camera composition, reticle clearance, foreground depth-state isolation and touch aiming using the integrated low-poly test mesh.
 2. **Asset intake:** after rights approval, obtain the source file and record SHA-256, exact license/version, attribution, retrieval date and modification history. Keep the untouched source master separately from runtime exports.
-3. **Blender validation:** normalize scale and axes; inspect normals, material slots, pivots and mesh parts. Add explicit muzzle, magazine, grip and stock anchors. Remove hidden geometry and unused materials.
+3. **Asset validation:** inspect scale, axes, normals, material slots, pivots and mesh parts; verify muzzle, magazine, grip and stock anchors before any production asset approval.
 4. **Android optimization:** retain a low-poly silhouette, merge materials into a compact atlas, use compressed textures and validate memory/draw-call cost. Preserve attribution in the asset manifest and in-game credits.
 5. **Viewmodel integration:** load the approved optimized mesh into the Android renderer; use a dedicated camera and depth buffer. If live mesh rendering is not ready, generate a 16–32-angle view-aligned sprite atlas as a temporary fallback. Mark it as a baked derivative, not as a live 3D model.
 6. **Animation:** drive idle, aim, recoil, bolt movement, magazine removal/insertion and reload from weapon-state events. Rust gameplay timing and ammunition remain authoritative.
