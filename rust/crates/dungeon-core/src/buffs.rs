@@ -401,7 +401,7 @@ mod tests {
     }
 
     #[test]
-        fn shield_processing_reports_priority_order_for_java_side_effects() {
+    fn shield_processing_reports_priority_order_for_java_side_effects() {
         let mut shields = [
             ShieldBuff::new(3, 0, true),
             ShieldBuff::new(2, 2, true),
