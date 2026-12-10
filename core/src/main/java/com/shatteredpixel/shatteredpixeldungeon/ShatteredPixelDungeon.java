@@ -57,7 +57,9 @@ public class ShatteredPixelDungeon extends Game {
 	
 	@Override
 	public void create() {
+		com.watabou.utils.RuntimeDiagnostics.mark("ShatteredPixelDungeon.create: begin");
 		super.create();
+		com.watabou.utils.RuntimeDiagnostics.mark("ShatteredPixelDungeon.create: after super.create");
 
 		updateSystemUI();
 		SPDAction.loadBindings();
