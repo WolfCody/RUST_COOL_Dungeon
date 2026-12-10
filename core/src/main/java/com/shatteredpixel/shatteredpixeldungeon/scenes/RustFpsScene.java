@@ -115,7 +115,8 @@ public final class RustFpsScene extends PixelScene {
             float[] state = bridge.state();
             bridge.renderAk47(Gdx.graphics.getWidth(), Gdx.graphics.getHeight(),
                     state[RustFpsBridge.RECOIL], state[RustFpsBridge.BOB_PHASE],
-                    state[RustFpsBridge.PLAYER_PITCH], state[RustFpsBridge.CAMERA_YAW_SWAY]);
+                    state[RustFpsBridge.PLAYER_PITCH], state[RustFpsBridge.CAMERA_YAW_SWAY],
+                    state[RustFpsBridge.RELOAD_PROGRESS]);
         } catch (RuntimeException error) {
             runtimeFailure = error;
         }
@@ -552,7 +553,9 @@ public final class RustFpsScene extends PixelScene {
             font.setColor(new Color(0.50f, 0.50f, 0.46f, 1.0f));
             font.draw(batch, "RUST FPS TEST ARENA", 18.0f, height - 78.0f);
             if (state[RustFpsBridge.RELOADING] > 0.5f) {
-                font.draw(batch, "RELOADING", width * 0.47f, height * 0.34f);
+                font.draw(batch, "RELOADING  "
+                        + (int)(state[RustFpsBridge.RELOAD_PROGRESS] * 100.0f) + "%",
+                        width * 0.43f, height * 0.34f);
             }
             if (state[RustFpsBridge.PLAYER_ALIVE] < 0.5f) {
                 font.setColor(Color.WHITE);
