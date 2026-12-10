@@ -261,14 +261,9 @@ public class WndSettings extends WndTabbed {
 			add(chkFullscreen);
 
 			if (DeviceCompat.isAndroid()) {
-				chkLandscape = new CheckBox(Messages.get(this, "landscape")) {
-					@Override
-					protected void onClick() {
-						super.onClick();
-						SPDSettings.landscape(checked());
-					}
-				};
-				chkLandscape.checked(SPDSettings.landscape());
+				chkLandscape = new CheckBox(Messages.get(this, "landscape"));
+				chkLandscape.checked(true);
+				chkLandscape.enable(false);
 				add(chkLandscape);
 			}
 

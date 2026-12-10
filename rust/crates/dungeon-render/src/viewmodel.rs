@@ -13,6 +13,8 @@ use crate::camera::{CameraPose, Vec3};
 
 const AK47_GLB: &[u8] = include_bytes!("../../../../core/src/main/assets/models/ak47_lowpoly.glb");
 pub const VIEWMODEL_FLOATS_PER_TRIANGLE: usize = 12;
+/// AK and Saiga viewmodels use local +X from stock to muzzle.
+pub const VIEWMODEL_FORWARD_AXIS: [f32; 3] = [1.0, 0.0, 0.0];
 const FLOATS_PER_TRIANGLE: usize = VIEWMODEL_FLOATS_PER_TRIANGLE;
 const VIEWMODEL_NEAR_PLANE: f32 = 1.0;
 const VIEWMODEL_FAR_PLANE: f32 = 10.0;
@@ -1779,6 +1781,15 @@ mod tests {
             .fold(f32::INFINITY, f32::min);
         assert!(max_x - min_x < 8.0 && max_x - min_x > 2.0);
         assert!(min_y > -3.0 && min_y < -0.5);
+    }
+
+    #[test]
+    fn selected_weapon_meshes_share_positive_x_muzzle_forward_axis() {
+        assert_eq!(VIEWMODEL_FORWARD_AXIS, [1.0, 0.0, 0.0]);
+        let ak = ak47_mesh().unwrap();
+        let saiga = saiga12_mesh().unwrap();
+        assert!(ak.muzzle_socket[0] > 0.0);
+        assert!(saiga.muzzle_socket[0] > 0.0);
     }
 
     #[test]
