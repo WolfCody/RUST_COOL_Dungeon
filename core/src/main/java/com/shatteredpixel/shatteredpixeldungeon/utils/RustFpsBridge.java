@@ -107,6 +107,9 @@ public final class RustFpsBridge implements AutoCloseable {
                     levelSnapshot.height,
                     levelSnapshot.entranceCell,
                     levelSnapshot.exitCell,
+                    levelSnapshot.worldSeed,
+                    levelSnapshot.depth,
+                    levelSnapshot.branch,
                     levelSnapshot.playerX,
                     levelSnapshot.playerY,
                     levelSnapshot.playerYaw,
@@ -347,7 +350,7 @@ public final class RustFpsBridge implements AutoCloseable {
     private static native void nativeShutdownAudio();
     private static native long nativeCreate();
     private static native long nativeCreateFromLevel(int width, int height,
-            int entranceCell, int exitCell,
+            int entranceCell, int exitCell, long worldSeed, int depth, int branch,
             float playerX, float playerY, float playerYaw, int playerHp,
             boolean[] solid, int[] tileTypes, int[] enemyData, int[] itemData);
     private static native int nativeAk47TriangleCount();
