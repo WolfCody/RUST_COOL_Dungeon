@@ -15,7 +15,7 @@ import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
 public final class FpsAudio implements AutoCloseable {
 
     private static final int SAMPLE_RATE = 22_050;
-    private static final String CACHE_DIRECTORY = "fps-audio-v2/";
+    private static final String CACHE_DIRECTORY = "fps-audio-v3/";
 
     private final Sound shot;
     private final Sound magazineRelease;
@@ -32,10 +32,10 @@ public final class FpsAudio implements AutoCloseable {
 
     /** Play only the one-shot events newly emitted by the Rust simulation. */
     public void playEvents(int flags) {
-        play(shot, flags, RustFpsBridge.EVENT_SHOT, 0.92f);
-        play(magazineRelease, flags, RustFpsBridge.EVENT_RELOAD_STARTED, 0.82f);
-        play(magazineInsert, flags, RustFpsBridge.EVENT_MAGAZINE_INSERTED, 0.88f);
-        play(boltRelease, flags, RustFpsBridge.EVENT_BOLT_RELEASED, 0.86f);
+        play(shot, flags, RustFpsBridge.EVENT_SHOT, 1.0f);
+        play(magazineRelease, flags, RustFpsBridge.EVENT_RELOAD_STARTED, 1.0f);
+        play(magazineInsert, flags, RustFpsBridge.EVENT_MAGAZINE_INSERTED, 1.0f);
+        play(boltRelease, flags, RustFpsBridge.EVENT_BOLT_RELEASED, 1.0f);
     }
 
     private static void play(Sound sound, int flags, int event, float volume) {
@@ -53,7 +53,7 @@ public final class FpsAudio implements AutoCloseable {
                 if (assetPath != null) {
                     try {
                         String encoded = Gdx.files.internal(assetPath).readString("UTF-8").trim();
-                        wave = Base64Coder.decode(encoded);
+                        wave = normalizePcmWave(Base64Coder.decode(encoded));
                     } catch (RuntimeException ignored) {
                         // Retain the generated fallback if the bundled recording cannot be read.
                     }
@@ -65,6 +65,39 @@ public final class FpsAudio implements AutoCloseable {
             // Missing audio support must not prevent the FPS scene from starting.
             return null;
         }
+    }
+
+    /** Raise the bundled 16-bit PCM field recording close to full digital range
+     * without changing its timing or flattening its transient dynamics. */
+    private static byte[] normalizePcmWave(byte[] wave) {
+        if (wave == null || wave.length <= 44
+                || wave[0] != 'R' || wave[1] != 'I' || wave[2] != 'F' || wave[3] != 'F'
+                || wave[22] != 1 || wave[23] != 0 || wave[34] != 16 || wave[35] != 0) {
+            return wave;
+        }
+
+        int peak = 0;
+        for (int i = 44; i + 1 < wave.length; i += 2) {
+            int sample = (short)((wave[i] & 0xff) | (wave[i + 1] << 8));
+            peak = Math.max(peak, Math.abs(sample));
+        }
+        if (peak == 0) {
+            return wave;
+        }
+
+        float gain = Math.min(1.55f, 31_100.0f / peak);
+        if (gain <= 1.001f) {
+            return wave;
+        }
+        byte[] normalized = wave.clone();
+        for (int i = 44; i + 1 < normalized.length; i += 2) {
+            int sample = (short)((normalized[i] & 0xff) | (normalized[i + 1] << 8));
+            int amplified = Math.max(Short.MIN_VALUE,
+                    Math.min(Short.MAX_VALUE, Math.round(sample * gain)));
+            normalized[i] = (byte)(amplified & 0xff);
+            normalized[i + 1] = (byte)((amplified >>> 8) & 0xff);
+        }
+        return normalized;
     }
 
     private static Sound loadSound(String name, byte[] generatedWave) {
