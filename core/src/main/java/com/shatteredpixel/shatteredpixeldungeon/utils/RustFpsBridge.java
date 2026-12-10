@@ -19,7 +19,7 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int ITEM_DATA_START = 193;
     public static final int ITEM_DATA_STRIDE = 4;
     public static final int MAX_ITEMS = 64;
-    public static final int STATE_FLOATS = 452;
+    public static final int STATE_FLOATS = 495;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
@@ -61,6 +61,12 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int BOLT_CYCLE = 449;
     public static final int MUZZLE_FLASH = 450;
     public static final int WORLD_MESH_REVISION = 451;
+    public static final int FLASHLIGHT_ENABLED = 452;
+    public static final int BACKPACK_CAPACITY = 453;
+    public static final int BACKPACK_ITEM_COUNT = 454;
+    public static final int BACKPACK_ITEMS_START = 455;
+    public static final int BACKPACK_ITEM_STRIDE = 2;
+    public static final int MAX_BACKPACK_ITEMS = 20;
     public static final int GPU_VERTEX_STRIDE = 12;
 
     public static final int RAY_STRIDE = 6;
@@ -180,10 +186,12 @@ public final class RustFpsBridge implements AutoCloseable {
 
     public void step(float deltaSeconds, float moveForward, float moveRight,
                      float lookX, float lookY, boolean sprint,
-                     boolean triggerHeld, boolean reloadPressed) {
+                     boolean triggerHeld, boolean reloadPressed,
+                     boolean flashlightTogglePressed) {
         requireOpen();
         if (!nativeStep(handle, deltaSeconds, moveForward, moveRight, lookX, lookY,
-                sprint, triggerHeld, reloadPressed, state, ak47GpuVertices)) {
+                sprint, triggerHeld, reloadPressed, flashlightTogglePressed,
+                state, ak47GpuVertices)) {
             throw new IllegalStateException("Rust FPS simulation step failed");
         }
         refreshWorldMeshIfChanged(state);
@@ -363,7 +371,7 @@ public final class RustFpsBridge implements AutoCloseable {
     private static native boolean nativeStep(long handle, float frameSeconds,
             float moveForward, float moveRight, float lookX, float lookY,
             boolean sprint, boolean triggerHeld, boolean reloadPressed,
-            float[] output, float[] weaponOutput);
+            boolean flashlightTogglePressed, float[] output, float[] weaponOutput);
     private static native boolean nativeCastColumns(long handle, float fieldOfView,
             float maxDistance, float[] output);
     private static native boolean nativeResetClock(long handle);
