@@ -152,7 +152,8 @@ public class AndroidLauncher extends AndroidApplication {
 		}
 
 		AndroidApplicationConfiguration config = new AndroidApplicationConfiguration();
-		config.depth = 0;
+		config.useGL30 = true;
+		config.depth = 24;
 
 		//we manage this ourselves
 		config.useImmersiveMode = false;

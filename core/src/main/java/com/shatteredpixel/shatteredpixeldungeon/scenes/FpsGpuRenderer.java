@@ -1,0 +1,636 @@
+package com.shatteredpixel.shatteredpixeldungeon.scenes;
+
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.graphics.GL20;
+import com.badlogic.gdx.graphics.GL30;
+import com.badlogic.gdx.graphics.Mesh;
+import com.badlogic.gdx.graphics.PerspectiveCamera;
+import com.badlogic.gdx.graphics.Pixmap;
+import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.VertexAttribute;
+import com.badlogic.gdx.graphics.VertexAttributes;
+import com.badlogic.gdx.graphics.glutils.FrameBuffer;
+import com.badlogic.gdx.graphics.glutils.ShaderProgram;
+import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Vector3;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
+
+/**
+ * Android GLES 3.0 hardware renderer for the Rust-owned FPS scene.
+ *
+ * LibGDX owns the EGL context and Android Surface lifecycle. This renderer
+ * intentionally reuses that current context rather than creating a competing
+ * ANativeWindow/EGL context from Rust. Rust supplies immutable world triangles
+ * and animated model-space AK/paw triangles; GLES performs perspective,
+ * depth testing, back-face culling, lighting and low-resolution post-process.
+ */
+public final class FpsGpuRenderer implements AutoCloseable {
+
+    private static final int WORLD_WIDTH = 480;
+    private static final int WORLD_HEIGHT = 270;
+    private static final int STRIDE = RustFpsBridge.GPU_VERTEX_STRIDE;
+    private static final int MAX_ENEMY_VERTICES = 16_384;
+
+    private static final String WORLD_VERTEX = String.join("\n",
+            "#version 300 es",
+            "precision highp float;",
+            "in vec3 a_position;",
+            "in vec3 a_normal;",
+            "in vec2 a_texCoord0;",
+            "in vec4 a_color;",
+            "uniform mat4 u_projViewTrans;",
+            "uniform mat4 u_view;",
+            "uniform mat4 u_model;",
+            "uniform vec3 u_cameraPos;",
+            "out vec3 v_worldPos;",
+            "out vec3 v_normal;",
+            "out vec2 v_uv;",
+            "out vec4 v_color;",
+            "out float v_viewDepth;",
+            "void main() {",
+            "  vec4 world = u_model * vec4(a_position, 1.0);",
+            "  v_worldPos = world.xyz;",
+            "  v_normal = normalize(mat3(u_model) * a_normal);",
+            "  v_uv = a_texCoord0;",
+            "  v_color = a_color;",
+            "  v_viewDepth = length((u_view * world).xyz);",
+            "  gl_Position = u_projViewTrans * world;",
+            "}");
+
+    private static final String WORLD_FRAGMENT = String.join("\n",
+            "#version 300 es",
+            "precision highp float;",
+            "in vec3 v_worldPos;",
+            "in vec3 v_normal;",
+            "in vec2 v_uv;",
+            "in vec4 v_color;",
+            "in float v_viewDepth;",
+            "uniform vec3 u_cameraPos;",
+            "uniform vec3 u_sunDirection;",
+            "uniform vec3 u_fogColor;",
+            "uniform float u_fogDensity;",
+            "uniform vec3 u_flashPos;",
+            "uniform vec3 u_flashColor;",
+            "uniform float u_flashRadius;",
+            "uniform float u_flashIntensity;",
+            "out vec4 fragColor;",
+            "void main() {",
+            "  vec3 normal = normalize(v_normal);",
+            "  vec3 sunDir = normalize(u_sunDirection);",
+            "  float diffuse = max(dot(normal, sunDir), 0.0);",
+            "  float hardLight = 0.16 + diffuse * 0.86;",
+            "  float stoneGrain = 0.965 + 0.035 * fract(sin(dot(floor(v_uv * 8.0), vec2(12.9898, 78.233))) * 43758.5453);",
+            "  vec3 lit = v_color.rgb * hardLight * stoneGrain;",
+            "  vec3 toFlash = u_flashPos - v_worldPos;",
+            "  float flashDistance = length(toFlash);",
+            "  float attenuation = max(1.0 - flashDistance / max(u_flashRadius, 0.001), 0.0);",
+            "  float flashDiffuse = max(dot(normal, normalize(toFlash + vec3(0.0001))), 0.0);",
+            "  lit += u_flashColor * attenuation * attenuation * flashDiffuse * u_flashIntensity * 1.8;",
+            "  float fog = exp(-u_fogDensity * v_viewDepth);",
+            "  vec3 colour = mix(u_fogColor, lit, clamp(fog, 0.0, 1.0));",
+            "  fragColor = vec4(colour, v_color.a);",
+            "}");
+
+    private static final String QUAD_VERTEX = String.join("\n",
+            "#version 300 es",
+            "precision highp float;",
+            "in vec2 a_position;",
+            "in vec2 a_texCoord0;",
+            "out vec2 v_uv;",
+            "void main() {",
+            "  v_uv = a_texCoord0;",
+            "  gl_Position = vec4(a_position, 0.0, 1.0);",
+            "}");
+
+    private static final String POST_FRAGMENT = String.join("\n",
+            "#version 300 es",
+            "precision highp float;",
+            "in vec2 v_uv;",
+            "uniform sampler2D u_scene;",
+            "uniform vec2 u_resolution;",
+            "uniform float u_lens;",
+            "uniform float u_vignette;",
+            "uniform float u_grain;",
+            "uniform float u_scanlines;",
+            "uniform float u_time;",
+            "out vec4 fragColor;",
+            "float noise(vec2 p) {",
+            "  return fract(sin(dot(p, vec2(12.9898, 78.233)) + u_time * 17.0) * 43758.5453);",
+            "}",
+            "void main() {",
+            "  float aspect = u_resolution.x / max(u_resolution.y, 1.0);",
+            "  vec2 centred = (v_uv - 0.5) * vec2(aspect, 1.0);",
+            "  float radius2 = dot(centred, centred);",
+            "  vec2 warped = centred * (1.0 + u_lens * radius2);",
+            "  vec2 uv = 0.5 + warped / vec2(aspect, 1.0);",
+            "  float inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);",
+            "  vec3 colour = texture(u_scene, clamp(uv, 0.0, 1.0)).rgb;",
+            "  float vignette = 1.0 - u_vignette * smoothstep(0.08, 0.90, radius2);",
+            "  float grain = (noise(gl_FragCoord.xy) - 0.5) * u_grain;",
+            "  float scan = 1.0 - u_scanlines * (0.5 + 0.5 * sin(gl_FragCoord.y * 3.14159265));",
+            "  float dither = (noise(floor(gl_FragCoord.xy * 0.25)) - 0.5) * 0.035;",
+            "  colour = max(colour * vignette * scan + grain + dither, vec3(0.0));",
+            "  colour = floor(clamp(colour, 0.0, 1.0) * 4.0 + 0.5) / 4.0;",
+            "  fragColor = vec4(colour * inside, 1.0);",
+            "}");
+
+    private final ShaderProgram worldShader;
+    private final ShaderProgram postShader;
+    private final Mesh fullscreenQuad;
+    private final PerspectiveCamera worldCamera = new PerspectiveCamera();
+    private final PerspectiveCamera weaponCamera = new PerspectiveCamera();
+    private final Matrix4 modelMatrix = new Matrix4();
+    private final Matrix4 identityMatrix = new Matrix4();
+    private final Vector3 right = new Vector3();
+    private final Vector3 up = new Vector3();
+    private final Vector3 weaponPosition = new Vector3();
+    private final Vector3 axisX = new Vector3();
+    private final Vector3 axisY = new Vector3();
+    private final Vector3 axisZ = new Vector3();
+
+    private Mesh worldMesh;
+    private Mesh enemyMesh;
+    private Mesh weaponMesh;
+    private FrameBuffer sceneBuffer;
+    private float[] uploadedWorldData;
+    private int worldVertexCount;
+    private int enemyVertexCount;
+    private int sceneWidth = -1;
+    private int sceneHeight = -1;
+    private float postTime;
+
+    public FpsGpuRenderer() {
+        ShaderProgram.pedantic = false;
+        worldShader = new ShaderProgram(WORLD_VERTEX, WORLD_FRAGMENT);
+        postShader = new ShaderProgram(QUAD_VERTEX, POST_FRAGMENT);
+        if (!worldShader.isCompiled()) {
+            throw new IllegalStateException("GLES3 world shader failed: " + worldShader.getLog());
+        }
+        if (!postShader.isCompiled()) {
+            throw new IllegalStateException("GLES3 retro post shader failed: " + postShader.getLog());
+        }
+
+        fullscreenQuad = new Mesh(true, 6, 0,
+                new VertexAttribute(VertexAttributes.Usage.Position, 2, "a_position"),
+                new VertexAttribute(VertexAttributes.Usage.TextureCoordinates, 2, "a_texCoord0"));
+        fullscreenQuad.setVertices(new float[] {
+                -1.0f, -1.0f, 0.0f, 1.0f,
+                 1.0f, -1.0f, 1.0f, 1.0f,
+                 1.0f,  1.0f, 1.0f, 0.0f,
+                -1.0f, -1.0f, 0.0f, 1.0f,
+                 1.0f,  1.0f, 1.0f, 0.0f,
+                -1.0f,  1.0f, 0.0f, 0.0f
+        });
+
+        enemyMesh = createDynamicWorldMesh(MAX_ENEMY_VERTICES);
+        ensureSceneBuffer(WORLD_WIDTH, WORLD_HEIGHT);
+    }
+
+    public void render(float[] state, float[] worldVertices, float[] weaponVertices) {
+        if (state == null || state.length < RustFpsBridge.STATE_FLOATS
+                || worldVertices == null || weaponVertices == null) {
+            throw new IllegalArgumentException("FPS GPU frame data is incomplete");
+        }
+        uploadWorldIfChanged(worldVertices);
+        updateDynamicEnemies(state);
+        if (weaponMesh == null) {
+            weaponMesh = createDynamicWorldMesh(weaponVertices.length / STRIDE);
+        }
+        weaponMesh.setVertices(weaponVertices, 0, weaponVertices.length);
+
+        int screenWidth = Math.max(1, Gdx.graphics.getWidth());
+        int screenHeight = Math.max(1, Gdx.graphics.getHeight());
+        int[] targetSize = chooseLowResolutionSize(screenWidth, screenHeight);
+        ensureSceneBuffer(targetSize[0], targetSize[1]);
+
+        updateCamera(state, targetSize[0], targetSize[1]);
+        sceneBuffer.begin();
+        try {
+            GL30 gl = Gdx.gl30;
+            gl.glViewport(0, 0, sceneWidth, sceneHeight);
+            gl.glClearColor(0.008f, 0.010f, 0.013f, 1.0f);
+            gl.glClearDepthf(1.0f);
+            gl.glEnable(GL30.GL_DEPTH_TEST);
+            gl.glDepthFunc(GL30.GL_LEQUAL);
+            gl.glDepthMask(true);
+            gl.glEnable(GL30.GL_CULL_FACE);
+            gl.glCullFace(GL30.GL_BACK);
+            gl.glFrontFace(GL30.GL_CCW);
+            gl.glDisable(GL30.GL_BLEND);
+            gl.glClear(GL30.GL_COLOR_BUFFER_BIT | GL30.GL_DEPTH_BUFFER_BIT);
+
+            Vector3 cameraPosition = worldCamera.position;
+            Vector3 flashPosition = new Vector3(cameraPosition)
+                    .mulAdd(worldCamera.direction, 2.35f)
+                    .mulAdd(right, 0.75f)
+                    .mulAdd(up, -1.20f);
+            float flash = clamp(state[RustFpsBridge.MUZZLE_FLASH], 0.0f, 1.0f);
+
+            drawWorldMesh(worldMesh, worldVertexCount, worldCamera, flashPosition, flash, 0.075f);
+            drawWorldMesh(enemyMesh, enemyVertexCount, worldCamera, flashPosition, flash, 0.075f);
+
+            // A separate foreground depth pass: retain world colour, clear only
+            // depth, then depth-test the rifle and attached wolf paws together.
+            gl.glClear(GL30.GL_DEPTH_BUFFER_BIT);
+            configureWeaponCamera(targetSize[0], targetSize[1], state);
+            buildWeaponModelMatrix(state);
+            drawWeaponMesh(weaponVertices.length / STRIDE, flashPosition, flash);
+        } finally {
+            sceneBuffer.end();
+        }
+
+        drawRetroOutput(screenWidth, screenHeight, state);
+    }
+
+    private void uploadWorldIfChanged(float[] worldVertices) {
+        if (uploadedWorldData == worldVertices && worldMesh != null) {
+            return;
+        }
+        int vertexCount = worldVertices.length / STRIDE;
+        if (vertexCount <= 0 || vertexCount > 500_000 || worldVertices.length % STRIDE != 0) {
+            throw new IllegalArgumentException("Rust world mesh has an invalid vertex layout");
+        }
+        if (worldMesh != null) {
+            worldMesh.dispose();
+        }
+        worldMesh = createWorldMesh(vertexCount);
+        worldMesh.setVertices(worldVertices);
+        uploadedWorldData = worldVertices;
+        worldVertexCount = vertexCount;
+    }
+
+    private void drawWorldMesh(Mesh mesh, int vertexCount, PerspectiveCamera camera,
+                               Vector3 flashPosition, float flash, float fogDensity) {
+        if (mesh == null || vertexCount <= 0) {
+            return;
+        }
+        worldShader.begin();
+        try {
+            setWorldUniforms(camera, flashPosition, flash, fogDensity, identityMatrix);
+            mesh.render(worldShader, GL20.GL_TRIANGLES, 0, vertexCount);
+        } finally {
+            worldShader.end();
+        }
+    }
+
+    private void drawWeaponMesh(int vertexCount, Vector3 flashPosition, float flash) {
+        worldShader.begin();
+        try {
+            setWorldUniforms(weaponCamera, flashPosition, flash, 0.0f, modelMatrix);
+            weaponMesh.render(worldShader, GL20.GL_TRIANGLES, 0, vertexCount);
+        } finally {
+            worldShader.end();
+        }
+    }
+
+    private void setWorldUniforms(PerspectiveCamera camera, Vector3 flashPosition,
+                                  float flash, float fogDensity, Matrix4 model) {
+        worldShader.setUniformMatrix("u_projViewTrans", camera.combined);
+        worldShader.setUniformMatrix("u_view", camera.view);
+        worldShader.setUniformMatrix("u_model", model);
+        worldShader.setUniformf("u_cameraPos",
+                camera.position.x, camera.position.y, camera.position.z);
+        worldShader.setUniformf("u_sunDirection", -0.34f, 0.46f, 0.82f);
+        worldShader.setUniformf("u_fogColor", 0.008f, 0.010f, 0.014f);
+        worldShader.setUniformf("u_fogDensity", fogDensity);
+        worldShader.setUniformf("u_flashPos",
+                flashPosition.x, flashPosition.y, flashPosition.z);
+        worldShader.setUniformf("u_flashColor", 1.0f, 0.34f, 0.12f);
+        worldShader.setUniformf("u_flashRadius", 4.6f);
+        worldShader.setUniformf("u_flashIntensity", flash);
+    }
+
+    private void updateCamera(float[] state, int width, int height) {
+        float yaw = state[RustFpsBridge.PLAYER_YAW];
+        float pitch = clamp(state[RustFpsBridge.PLAYER_PITCH], -1.48f, 1.48f);
+        float sinYaw = (float)Math.sin(yaw);
+        float cosYaw = (float)Math.cos(yaw);
+        float sinPitch = (float)Math.sin(pitch);
+        float cosPitch = (float)Math.cos(pitch);
+
+        Vector3 direction = new Vector3(
+                sinYaw * cosPitch,
+                cosYaw * cosPitch,
+                sinPitch).nor();
+        Vector3 cameraUp = new Vector3(
+                -sinYaw * sinPitch,
+                -cosYaw * sinPitch,
+                cosPitch).nor();
+        float roll = state[RustFpsBridge.CAMERA_ROLL];
+        cameraUp.rotate(direction, (float)Math.toDegrees(roll)).nor();
+
+        worldCamera.viewportWidth = width;
+        worldCamera.viewportHeight = height;
+        // Keep a 100-degree horizontal FOV in both portrait and landscape;
+        // PerspectiveCamera expects the vertical angle.
+        float aspect = (float)width / Math.max(height, 1);
+        worldCamera.fieldOfView = (float)Math.toDegrees(
+                2.0 * Math.atan(Math.tan(Math.toRadians(50.0)) / aspect));
+        worldCamera.near = 0.05f;
+        worldCamera.far = 48.0f;
+        worldCamera.position.set(
+                state[RustFpsBridge.PLAYER_X],
+                state[RustFpsBridge.PLAYER_Y],
+                1.36f + state[RustFpsBridge.CAMERA_OFFSET_Y]);
+        worldCamera.direction.set(direction);
+        worldCamera.up.set(cameraUp);
+        worldCamera.update();
+
+        right.set(direction).crs(cameraUp).nor();
+        up.set(cameraUp);
+    }
+
+    private void configureWeaponCamera(int width, int height, float[] state) {
+        weaponCamera.fieldOfView = 72.0f;
+        weaponCamera.viewportWidth = width;
+        weaponCamera.viewportHeight = height;
+        weaponCamera.near = 0.05f;
+        weaponCamera.far = 12.0f;
+        weaponCamera.position.set(worldCamera.position);
+        weaponCamera.direction.set(worldCamera.direction);
+        weaponCamera.up.set(worldCamera.up);
+        weaponCamera.update();
+    }
+
+    private void buildWeaponModelMatrix(float[] state) {
+        float recoil = clamp(state[RustFpsBridge.RECOIL] / 0.045f, 0.0f, 1.0f);
+        float bobX = (float)Math.sin(state[RustFpsBridge.BOB_PHASE]) * 0.025f;
+        float bobY = (float)Math.cos(state[RustFpsBridge.BOB_PHASE]) * 0.020f;
+        float sway = state[RustFpsBridge.CAMERA_YAW_SWAY];
+
+        weaponPosition.set(weaponCamera.position)
+                .mulAdd(weaponCamera.direction, 4.65f)
+                .mulAdd(right, 2.25f + bobX + sway * 0.40f)
+                .mulAdd(up, -1.30f + bobY - recoil * 0.10f);
+
+        // The embedded GLB is authored as a side-on AK: +X points to the muzzle,
+        // +Y is up, +Z is thickness. Mirroring X places the muzzle left and the
+        // stock right, while both original black-wolf paws remain attached.
+        axisX.set(right).scl(-0.68f);
+        axisY.set(up).scl(0.68f);
+        axisZ.set(weaponCamera.direction).scl(0.68f);
+
+        modelMatrix.idt();
+        float[] values = modelMatrix.val;
+        values[Matrix4.M00] = axisX.x;
+        values[Matrix4.M10] = axisX.y;
+        values[Matrix4.M20] = axisX.z;
+        values[Matrix4.M01] = axisY.x;
+        values[Matrix4.M11] = axisY.y;
+        values[Matrix4.M21] = axisY.z;
+        values[Matrix4.M02] = axisZ.x;
+        values[Matrix4.M12] = axisZ.y;
+        values[Matrix4.M22] = axisZ.z;
+        values[Matrix4.M03] = weaponPosition.x;
+        values[Matrix4.M13] = weaponPosition.y;
+        values[Matrix4.M23] = weaponPosition.z;
+    }
+
+    private void updateDynamicEnemies(float[] state) {
+        FloatBuilder builder = new FloatBuilder(2_048);
+        int count = Math.max(0, Math.min(RustFpsBridge.MAX_ENEMIES,
+                (int)state[RustFpsBridge.ENEMY_COUNT]));
+        float playerX = state[RustFpsBridge.PLAYER_X];
+        float playerY = state[RustFpsBridge.PLAYER_Y];
+
+        for (int index = 0; index < count; index++) {
+            int base = RustFpsBridge.ENEMY_DATA_START + index * RustFpsBridge.ENEMY_DATA_STRIDE;
+            if (state[base + 3] < 0.5f) {
+                continue;
+            }
+            float x = state[base];
+            float y = state[base + 1];
+            float dx = playerX - x;
+            float dy = playerY - y;
+            float yaw = (float)Math.atan2(dx, dy);
+            float forwardX = (float)Math.sin(yaw);
+            float forwardY = (float)Math.cos(yaw);
+            float rightX = (float)Math.cos(yaw);
+            float rightY = -(float)Math.sin(yaw);
+            float hpFraction = clamp(state[base + 2] / 80.0f, 0.0f, 1.0f);
+
+            appendEnemyBox(builder, x, y, 0.78f, 0.22f, 0.18f, 0.38f,
+                    forwardX, forwardY, rightX, rightY,
+                    0.075f + hpFraction * 0.025f, 0.060f, 0.052f);
+            appendEnemyOctahedron(builder, x, y, 1.40f, 0.17f, 0.20f,
+                    forwardX, forwardY, rightX, rightY,
+                    0.19f, 0.135f, 0.095f);
+            appendEnemyBox(builder, x + rightX * 0.27f, y + rightY * 0.27f,
+                    0.73f, 0.09f, 0.12f, 0.30f,
+                    forwardX, forwardY, rightX, rightY, 0.045f, 0.043f, 0.042f);
+            appendEnemyBox(builder, x - rightX * 0.27f, y - rightY * 0.27f,
+                    0.73f, 0.09f, 0.12f, 0.30f,
+                    forwardX, forwardY, rightX, rightY, 0.045f, 0.043f, 0.042f);
+            appendEnemyBox(builder, x + rightX * 0.12f, y + rightY * 0.12f,
+                    0.22f, 0.10f, 0.13f, 0.22f,
+                    forwardX, forwardY, rightX, rightY, 0.034f, 0.033f, 0.032f);
+            appendEnemyBox(builder, x - rightX * 0.12f, y - rightY * 0.12f,
+                    0.22f, 0.10f, 0.13f, 0.22f,
+                    forwardX, forwardY, rightX, rightY, 0.034f, 0.033f, 0.032f);
+        }
+
+        enemyVertexCount = builder.size / STRIDE;
+        if (enemyVertexCount > MAX_ENEMY_VERTICES) {
+            throw new IllegalStateException("FPS enemy mesh exceeded its bounded vertex budget");
+        }
+        if (enemyVertexCount > 0) {
+            enemyMesh.setVertices(builder.data, 0, builder.size);
+        }
+    }
+
+    private static void appendEnemyBox(FloatBuilder out, float centerX, float centerY,
+                                       float centerZ, float halfForward, float halfRight,
+                                       float halfHeight, float forwardX, float forwardY,
+                                       float rightX, float rightY, float red, float green,
+                                       float blue) {
+        float[][] signs = {
+                {-1, -1, -1}, {1, -1, -1}, {1, 1, -1}, {-1, 1, -1},
+                {-1, -1, 1}, {1, -1, 1}, {1, 1, 1}, {-1, 1, 1}
+        };
+        float[][] points = new float[8][3];
+        for (int i = 0; i < signs.length; i++) {
+            float localForward = signs[i][0] * halfForward;
+            float localRight = signs[i][1] * halfRight;
+            points[i][0] = centerX + forwardX * localForward + rightX * localRight;
+            points[i][1] = centerY + forwardY * localForward + rightY * localRight;
+            points[i][2] = centerZ + signs[i][2] * halfHeight;
+        }
+        int[][] faces = {
+                {0, 2, 1}, {0, 3, 2}, {4, 5, 6}, {4, 6, 7},
+                {0, 4, 7}, {0, 7, 3}, {1, 2, 6}, {1, 6, 5},
+                {0, 1, 5}, {0, 5, 4}, {3, 7, 6}, {3, 6, 2}
+        };
+        for (int[] face : faces) {
+            appendEnemyTriangle(out, points[face[0]], points[face[1]], points[face[2]],
+                    red, green, blue);
+        }
+    }
+
+    private static void appendEnemyOctahedron(FloatBuilder out, float x, float y, float z,
+                                              float radius, float depth, float forwardX,
+                                              float forwardY, float rightX, float rightY,
+                                              float red, float green, float blue) {
+        float[][] p = {
+                {x, y, z + radius},
+                {x, y, z - radius},
+                {x + forwardX * depth, y + forwardY * depth, z},
+                {x - forwardX * depth, y - forwardY * depth, z},
+                {x + rightX * depth, y + rightY * depth, z},
+                {x - rightX * depth, y - rightY * depth, z}
+        };
+        int[][] faces = {
+                {0, 2, 4}, {0, 4, 3}, {0, 3, 5}, {0, 5, 2},
+                {1, 4, 2}, {1, 3, 4}, {1, 5, 3}, {1, 2, 5}
+        };
+        for (int[] face : faces) {
+            appendEnemyTriangle(out, p[face[0]], p[face[1]], p[face[2]],
+                    red, green, blue);
+        }
+    }
+
+    private static void appendEnemyTriangle(FloatBuilder out, float[] a, float[] b, float[] c,
+                                            float red, float green, float blue) {
+        float ax = b[0] - a[0];
+        float ay = b[1] - a[1];
+        float az = b[2] - a[2];
+        float bx = c[0] - a[0];
+        float by = c[1] - a[1];
+        float bz = c[2] - a[2];
+        float nx = ay * bz - az * by;
+        float ny = az * bx - ax * bz;
+        float nz = ax * by - ay * bx;
+        float length = (float)Math.sqrt(nx * nx + ny * ny + nz * nz);
+        if (length <= 0.000001f) {
+            return;
+        }
+        nx /= length;
+        ny /= length;
+        nz /= length;
+        out.vertex(a[0], a[1], a[2], nx, ny, nz, 0.0f, 0.0f, red, green, blue, 1.0f);
+        out.vertex(b[0], b[1], b[2], nx, ny, nz, 0.0f, 0.0f, red, green, blue, 1.0f);
+        out.vertex(c[0], c[1], c[2], nx, ny, nz, 0.0f, 0.0f, red, green, blue, 1.0f);
+    }
+
+    private void drawRetroOutput(int width, int height, float[] state) {
+        GL30 gl = Gdx.gl30;
+        gl.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
+        gl.glViewport(0, 0, width, height);
+        gl.glDisable(GL30.GL_DEPTH_TEST);
+        gl.glDisable(GL30.GL_CULL_FACE);
+        gl.glDisable(GL30.GL_BLEND);
+        gl.glClearColor(0.008f, 0.010f, 0.013f, 1.0f);
+        gl.glClear(GL30.GL_COLOR_BUFFER_BIT);
+
+        Texture sceneTexture = sceneBuffer.getColorBufferTexture();
+        sceneTexture.bind(0);
+        postShader.begin();
+        try {
+            postShader.setUniformi("u_scene", 0);
+            postShader.setUniformf("u_resolution", (float)width, (float)height);
+            // Radial barrel warp is the camera lens itself: the whole rendered
+            // world and the held AK/paws bend together, while the HUD stays sharp.
+            postShader.setUniformf("u_lens",
+                    clamp(state[RustFpsBridge.LENS_DISTORTION] * 0.50f, 0.0f, 0.16f));
+            postShader.setUniformf("u_vignette",
+                    clamp(state[RustFpsBridge.VIGNETTE] * 1.12f, 0.0f, 0.80f));
+            postShader.setUniformf("u_grain",
+                    clamp(state[RustFpsBridge.SENSOR_GRAIN] * 0.85f, 0.0f, 0.12f));
+            postShader.setUniformf("u_scanlines",
+                    clamp(state[RustFpsBridge.SCANLINE_STRENGTH] * 0.60f, 0.0f, 0.08f));
+            postShader.setUniformf("u_time", postTime += Gdx.graphics.getDeltaTime());
+            fullscreenQuad.render(postShader, GL20.GL_TRIANGLES);
+        } finally {
+            postShader.end();
+        }
+    }
+
+    private void ensureSceneBuffer(int width, int height) {
+        if (sceneBuffer != null && sceneWidth == width && sceneHeight == height) {
+            return;
+        }
+        if (sceneBuffer != null) {
+            sceneBuffer.dispose();
+        }
+        sceneBuffer = new FrameBuffer(Pixmap.Format.RGBA8888, width, height, true);
+        sceneBuffer.getColorBufferTexture().setFilter(
+                Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+        sceneWidth = width;
+        sceneHeight = height;
+    }
+
+    private static int[] chooseLowResolutionSize(int width, int height) {
+        float aspect = (float)width / Math.max(height, 1);
+        if (aspect >= 1.0f) {
+            return new int[] {WORLD_WIDTH, Math.max(1, Math.round(WORLD_WIDTH / aspect))};
+        }
+        // Preserve the actual screen aspect in portrait mode rather than
+        // stretching a landscape-sized pixel grid into a narrow viewport.
+        return new int[] {Math.max(1, Math.round(WORLD_WIDTH * aspect)), WORLD_WIDTH};
+    }
+
+    private static Mesh createWorldMesh(int vertexCount) {
+        return createMesh(true, vertexCount);
+    }
+
+    private static Mesh createDynamicWorldMesh(int vertexCount) {
+        return createMesh(false, vertexCount);
+    }
+
+    private static Mesh createMesh(boolean isStatic, int vertexCount) {
+        return new Mesh(isStatic, Math.max(1, vertexCount), 0,
+                new VertexAttribute(VertexAttributes.Usage.Position, 3, "a_position"),
+                new VertexAttribute(VertexAttributes.Usage.Normal, 3, "a_normal"),
+                new VertexAttribute(VertexAttributes.Usage.TextureCoordinates, 2, "a_texCoord0"),
+                new VertexAttribute(VertexAttributes.Usage.ColorUnpacked, 4, "a_color"));
+    }
+
+    private static float clamp(float value, float min, float max) {
+        return Math.max(min, Math.min(max, value));
+    }
+
+    @Override
+    public void close() {
+        if (worldMesh != null) {
+            worldMesh.dispose();
+        }
+        if (enemyMesh != null) {
+            enemyMesh.dispose();
+        }
+        if (weaponMesh != null) {
+            weaponMesh.dispose();
+        }
+        if (sceneBuffer != null) {
+            sceneBuffer.dispose();
+        }
+        fullscreenQuad.dispose();
+        worldShader.dispose();
+        postShader.dispose();
+    }
+
+    private static final class FloatBuilder {
+        private float[] data;
+        private int size;
+
+        FloatBuilder(int capacity) {
+            data = new float[Math.max(capacity, STRIDE * 36)];
+        }
+
+        void vertex(float... values) {
+            if (values.length != STRIDE) {
+                throw new IllegalArgumentException("GPU vertex has an invalid stride");
+            }
+            ensure(size + STRIDE);
+            System.arraycopy(values, 0, data, size, STRIDE);
+            size += STRIDE;
+        }
+
+        private void ensure(int required) {
+            if (required > data.length) {
+                int next = Math.max(required, data.length * 2);
+                float[] expanded = new float[next];
+                System.arraycopy(data, 0, expanded, 0, size);
+                data = expanded;
+            }
+        }
+    }
+}

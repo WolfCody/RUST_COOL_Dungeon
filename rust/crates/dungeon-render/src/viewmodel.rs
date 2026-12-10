@@ -1280,6 +1280,84 @@ pub fn render_ak47_viewmodel(
     Ok(mesh.triangles.len())
 }
 
+/// Build the animated AK and wolf-paw mesh in model space for hardware projection.
+///
+/// Each output vertex is position(3), flat normal(3), UV(2), RGBA(4).
+/// Camera pose, perspective and screen placement are deliberately left to the
+/// GPU matrix pipeline; the magazine and charging group remain Rust-animated.
+pub const GPU_VIEWMODEL_VERTEX_STRIDE: usize = 12;
+
+pub fn render_ak47_viewmodel_gpu(
+    pose: ViewmodelPose,
+    output: &mut [f32],
+) -> Result<usize, ViewmodelError> {
+    if !pose.recoil.is_finite()
+        || !pose.bob_phase.is_finite()
+        || !pose.camera_pitch.is_finite()
+        || !pose.camera_yaw_sway.is_finite()
+        || !pose.reload_progress.is_finite()
+        || !pose.bolt_cycle.is_finite()
+        || !pose.muzzle_flash.is_finite()
+    {
+        return Err(ViewmodelError::NonFinitePose);
+    }
+
+    let mesh = ak47_mesh()?;
+    let required = mesh
+        .triangles
+        .len()
+        .checked_mul(3)
+        .and_then(|count| count.checked_mul(GPU_VIEWMODEL_VERTEX_STRIDE))
+        .ok_or(ViewmodelError::OutputBufferTooSmall)?;
+    if output.len() != required {
+        return Err(ViewmodelError::OutputBufferTooSmall);
+    }
+
+    for (triangle_index, triangle) in mesh.triangles.iter().enumerate() {
+        let mut points = triangle.points;
+        match triangle.part {
+            MeshPart::Magazine => {
+                for point in &mut points {
+                    *point = animate_magazine(*point, pose.reload_progress);
+                }
+            }
+            MeshPart::Bolt => {
+                for point in &mut points {
+                    *point = animate_charging_handle(*point, pose.reload_progress);
+                    *point = animate_firing_bolt(*point, pose.bolt_cycle);
+                }
+            }
+            MeshPart::Receiver | MeshPart::Paws => {}
+        }
+
+        let edge_a = [
+            points[1][0] - points[0][0],
+            points[1][1] - points[0][1],
+            points[1][2] - points[0][2],
+        ];
+        let edge_b = [
+            points[2][0] - points[0][0],
+            points[2][1] - points[0][1],
+            points[2][2] - points[0][2],
+        ];
+        let normal = normalize(cross(edge_a, edge_b));
+        let base = triangle_index * 3 * GPU_VIEWMODEL_VERTEX_STRIDE;
+        for (corner, point) in points.iter().enumerate() {
+            let offset = base + corner * GPU_VIEWMODEL_VERTEX_STRIDE;
+            output[offset..offset + 3].copy_from_slice(point);
+            output[offset + 3..offset + 6].copy_from_slice(&normal);
+            output[offset + 6] = 0.0;
+            output[offset + 7] = 0.0;
+            output[offset + 8] = triangle.base_color[0];
+            output[offset + 9] = triangle.base_color[1];
+            output[offset + 10] = triangle.base_color[2];
+            output[offset + 11] = 1.0;
+        }
+    }
+
+    Ok(mesh.triangles.len())
+}
+
 /// Create the FPS camera pose from the authoritative player snapshot.
 pub fn camera_pose_from_fps(
     position: [f32; 3],
@@ -1297,6 +1375,33 @@ pub fn camera_pose_from_fps(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gpu_viewmodel_exports_model_space_geometry_with_attached_dark_wolf_paws() {
+        let triangle_count = ak47_viewmodel_triangle_count().unwrap();
+        let mut output = vec![0.0_f32; triangle_count * 3 * GPU_VIEWMODEL_VERTEX_STRIDE];
+        let written = render_ak47_viewmodel_gpu(ViewmodelPose::default(), &mut output).unwrap();
+        assert_eq!(written, triangle_count);
+        assert_eq!(output.len(), written * 3 * GPU_VIEWMODEL_VERTEX_STRIDE);
+        assert!(output.iter().all(|value| value.is_finite()));
+
+        let vertices = output.chunks_exact(GPU_VIEWMODEL_VERTEX_STRIDE).collect::<Vec<_>>();
+        assert!(vertices.len() > 2_100);
+        let paw_vertex_count = vertices
+            .iter()
+            .filter(|vertex| {
+                vertex[8] <= 0.06 && vertex[9] <= 0.065 && vertex[10] <= 0.075
+            })
+            .count();
+        assert!(paw_vertex_count >= 600, "black wolf paws must be part of the uploaded mesh");
+
+        // GPU payload stays in weapon-local units, not screen pixels or clip space.
+        let min_x = vertices.iter().map(|vertex| vertex[0]).fold(f32::INFINITY, f32::min);
+        let max_x = vertices.iter().map(|vertex| vertex[0]).fold(f32::NEG_INFINITY, f32::max);
+        let min_y = vertices.iter().map(|vertex| vertex[1]).fold(f32::INFINITY, f32::min);
+        assert!(max_x - min_x < 8.0 && max_x - min_x > 2.0);
+        assert!(min_y > -3.0 && min_y < -0.5);
+    }
 
     #[test]
     fn embedded_ak_loads_and_procedural_wolf_paws_are_dark() {
