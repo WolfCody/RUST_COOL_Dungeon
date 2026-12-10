@@ -2393,7 +2393,7 @@ mod tests {
         assert_eq!(BACKPACK_ITEM_COUNT_INDEX, 454);
         assert_eq!(BACKPACK_ITEMS_START, 455);
         assert_eq!(BACKPACK_ITEM_STRIDE, 3);
-        assert_eq!(OUTPUT_FLOATS, 551);
+        assert_eq!(OUTPUT_FLOATS, 552);
     }
 
     #[test]
