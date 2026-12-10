@@ -10,6 +10,7 @@ import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
+import com.watabou.glscripts.Script;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.GamesInProgress;
@@ -1294,10 +1295,17 @@ public final class RustFpsScene extends PixelScene {
 
         @Override
         public void destroy() {
-            gpuRenderer.close();
-            // Scene changes can happen between draw callbacks; restore the shared
-            // LibGDX context again after releasing the FPS framebuffer/resources.
-            restore2DRendererState();
+            try {
+                gpuRenderer.close();
+            } finally {
+                // Scene changes can happen between draw callbacks; restore the shared
+                // LibGDX context again after releasing the FPS framebuffer/resources.
+                restore2DRendererState();
+                // LibGDX ShaderProgram.end() unbinds the GL program directly. Noosa
+                // caches its active Script separately, so invalidate that cache before
+                // the next 2D scene asks for its shader.
+                Script.unuse();
+            }
             font.dispose();
             batch.dispose();
             shapes.dispose();
