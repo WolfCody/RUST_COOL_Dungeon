@@ -1584,6 +1584,9 @@ mod tests {
             .iter()
             .any(|triangle| triangle.part == MeshPart::Flashlight
                 && triangle.base_color[0] >= 0.15));
+        assert!(mesh
+            .triangles
+            .iter()
             .filter(|triangle| triangle.part != MeshPart::Paws)
             .all(|triangle| triangle.base_color[0] <= triangle.base_color[1] * 1.25));
         assert!(mesh.triangles.iter().any(|triangle| {
