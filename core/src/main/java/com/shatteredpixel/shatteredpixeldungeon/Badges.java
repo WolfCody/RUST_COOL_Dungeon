@@ -962,6 +962,9 @@ public class Badges {
 			case CLERIC:
 				badge = Badge.MASTERY_CLERIC;
 				break;
+			case WOLF_OPERATOR:
+				badge = Badge.MASTERY_WARRIOR;
+				break;
 		}
 		
 		unlock(badge);
