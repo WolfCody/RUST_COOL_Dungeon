@@ -1,0 +1,60 @@
+# 3D Campaign World-Space, Doors, Stairs, Bodycam View and 2D Return
+
+> Owner request captured on 2026-12-10 before implementation.
+>
+> Repository: [WolfCody/RUST_COOL_Dungeon](https://github.com/WolfCody/RUST_COOL_Dungeon)
+> Base branch: `main0`
+> Work branch: `fix/3d-worldspace-doors-return-20261210`
+
+## Owner's request
+
+The owner reports the following issues in the Android campaign FPS / pseudo-3D mode:
+
+1. The converted 3D level is visually confusing: from the current screenshot it is not clear whether the player, enemies, or geometry are at the wrong height, or whether the camera is looking at an unintended ceiling/roof surface. Do not guess from the screenshot; inspect the world-space transforms, camera basis, floor/ceiling mesh, depth buffer and collision together.
+2. The weapon/viewmodel sits too high and is uncomfortable to use. Rework its composition toward a chest-mounted body-camera perspective, inspired by the visual language of **Unrecord**: the camera leads, while the weapon and hands have restrained independent inertia. Keep the crosshair/aim ray authoritative and do not move gameplay aiming merely to make the model look aligned.
+3. Doors look fused into walls or are not visibly represented in 3D, despite being present and openable in the original 2D campaign. Preserve the original door state and render distinguishable closed, locked and open door geometry. Keep collision, raycasts, mesh and original Java door callbacks consistent.
+4. The long-term goal remains a traversable 3D campaign: stairs and other height transitions must be represented as real geometry and must agree with player/enemy collision, navigation and fall/transition rules. Do not fake stairs as decorative meshes over flat collision.
+5. Returning from 3D to the original 2D campaign can produce a completely black screen, including the interface. Fix the renderer/scene hand-off so the normal 2D scene and HUD are fully restored after leaving FPS mode, including after an error, pause/resume or repeated mode switches.
+6. Preserve the original generated floor and seed. 2D and 3D must refer to the same active campaign floor and campaign actors. Do not regenerate a level when changing the render mode. Kills, health, positions, opened doors and supported world changes made in FPS must survive the round trip.
+7. Keep the implementation in Rust wherever the runtime/gameplay subsystem already has a Rust owner. Keep Android/Java code as the platform and legacy-campaign adapter where required. Preserve useful progress in Git with small, isolated commits and regression tests.
+
+## Engineering constraints
+
+- The original active Java `Level` remains authoritative for generation, seed, terrain IDs, original Mob/Heap instances and legacy gameplay callbacks until a Rust replacement is proven equivalent.
+- A 3D session must remain bound to the exact captured level instance and its seed/depth/branch identity.
+- Do not change aim rays, hitscan, collision or campaign progression as a side effect of viewmodel-only presentation changes.
+- Do not remove depth testing, remove the ceiling, or hide geometry to disguise a coordinate or mesh defect.
+- Every height transition must have matching render geometry, walkable/collision surfaces, navigation connectivity and fall/landing semantics.
+- Doors must be visibly represented for all relevant terrain IDs, and the visual leaf/frame state must match the same terrain/collision state used by Rust and the Java campaign.
+- Restore a known-safe LibGDX/OpenGL baseline before handing rendering back to the 2D scene. Resource disposal alone is not a graphics-state reset.
+- Do not claim a physical Android validation unless the APK has actually been installed and tested on a device.
+
+## Initial repository findings (2026-12-10)
+
+- `rust/crates/dungeon-android/src/fps_runtime.rs` currently creates per-cell floor heights as all `0.0` and ceiling heights as all `2.8`. The mesh API accepts non-uniform heights, but campaign metadata is not yet supplying them.
+- `rust/crates/dungeon-render/src/world_mesh.rs` treats terrain IDs `4, 5, 10, 12, 16, 21, 31, 38` as full-height walls. ID `5` is the ordinary closed door, and there is currently no dedicated door-leaf/frame assembly in the grid mesh path. This is a concrete visual defect candidate for the reported wall-fused doors.
+- The world mesh and FPS collision are built from the same tile/collision snapshot, but a complete multi-level height-aware collision/navigation system is not present yet.
+- `FpsGpuRenderer.drawRetroOutput()` binds the default framebuffer and changes viewport, depth, culling and blending state. `FpsGpuRenderer.close()` disposes GPU resources but does not explicitly restore a 2D-safe GL state. This is a concrete hand-off risk to investigate for the black 2D screen; it is not yet proven to be the only cause.
+- The current viewmodel already has a chest-mounted offset and spring-lag. The next adjustment must be based on the actual projected screen-space bounds and must not regress the independent aim ray.
+
+## Work order
+
+1. Record this task and preserve the original seed/campaign hand-off contract.
+2. Fix and test the FPS-to-2D renderer/GL-state restoration path first, because it blocks normal use of the original game.
+3. Add explicit 3D door frame/leaf geometry for closed, locked and open states, with tests for visual and collision agreement.
+4. Instrument and test the world-space basis and height convention (X/Y floor plane, +Z up), then add explicit per-cell floor/ceiling elevation metadata.
+5. Implement real stairs/ramps and vertical movement only when geometry, collision, navigation, enemy movement, raycasting and transitions agree; add seeded fixtures.
+6. Tune the weapon/paws using measured screen-space framing, preserve the camera/aim ray and add deterministic pose tests where practical.
+7. Run Rust formatting, tests, Clippy and Android CI. Mark physical-device checks separately.
+8. Commit every independently verified milestone to this work branch and open a PR against `main0`.
+
+## Acceptance checklist
+
+- [ ] Leaving FPS restores a working 2D scene and complete HUD; repeated 2D ↔ 3D switches do not leave stale FBO/viewport/GL state.
+- [ ] Closed/locked/open doors have clear 3D silhouettes and match original campaign terrain/collision state.
+- [ ] Camera, player, enemies, floor, ceiling and collision use the same documented world-space convention.
+- [ ] Stair/ramp traversal has matching mesh, collision and navigation; no decorative-only stairs.
+- [ ] The campaign seed, floor identity, actors, door states and supported changes survive 2D ↔ 3D round trips.
+- [ ] The firearm and dark graphite wolf paws sit lower in a chest-mounted frame without changing the Rust aim ray.
+- [ ] Rust tests, formatting, Clippy and Android CI pass; physical Android review is explicitly recorded.
+
