@@ -86,3 +86,12 @@
 -keep class com.shatteredpixel.shatteredpixeldungeon.utils.RustGameModeBridge {
     native <methods>;
 }
+
+-keep class com.shatteredpixel.shatteredpixeldungeon.levels.Patch {
+    native <methods>;
+}
+# called from Rust through JNI
+-keep class com.watabou.utils.Random {
+    public static float Float();
+    public static int Int(int, int);
+}
