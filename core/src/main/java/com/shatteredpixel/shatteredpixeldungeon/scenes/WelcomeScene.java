@@ -175,6 +175,15 @@ public class WelcomeScene extends PixelScene {
 
 		float buttonAreaWidth = landscape() ? PixelScene.MIN_WIDTH_L-6 : PixelScene.MIN_WIDTH_P-2;
 		float btnAreaLeft = insets.left + (w - buttonAreaWidth) / 2f;
+
+		StyledButton fpsMode = new StyledButton(Chrome.Type.GREY_BUTTON_TR, "FPS MODE"){
+			@Override
+			protected void onClick() {
+				super.onClick();
+				ShatteredPixelDungeon.switchNoFade(RustFpsScene.class);
+			}
+		};
+
 		if (previousVersion != 0 && !SPDSettings.intro()){
 			StyledButton changes = new StyledButton(Chrome.Type.GREY_BUTTON_TR, Messages.get(TitleScene.class, "changes")){
 				@Override
@@ -184,17 +193,27 @@ public class WelcomeScene extends PixelScene {
 					ShatteredPixelDungeon.switchScene(ChangesScene.class);
 				}
 			};
-			okay.setRect(btnAreaLeft, buttonY, (buttonAreaWidth/2)-1, 20);
+			float continueWidth = buttonAreaWidth * 0.38f;
+			float changesWidth = buttonAreaWidth * 0.28f;
+			float fpsWidth = buttonAreaWidth - continueWidth - changesWidth - 4;
+			okay.setRect(btnAreaLeft, buttonY, continueWidth, 20);
 			add(okay);
 
-			changes.setRect(okay.right()+1, buttonY, okay.width(), 20);
+			changes.setRect(okay.right()+2, buttonY, changesWidth, 20);
 			changes.icon(Icons.get(Icons.CHANGES));
 			add(changes);
+
+			fpsMode.setRect(changes.right()+2, buttonY, fpsWidth, 20);
+			add(fpsMode);
 		} else {
 			okay.text(Messages.get(TitleScene.class, "enter"));
-			okay.setRect(btnAreaLeft, buttonY, buttonAreaWidth, 20);
+			float continueWidth = buttonAreaWidth * 0.58f;
+			okay.setRect(btnAreaLeft, buttonY, continueWidth, 20);
 			okay.icon(Icons.get(Icons.ENTER));
 			add(okay);
+
+			fpsMode.setRect(okay.right()+2, buttonY, buttonAreaWidth - continueWidth - 2, 20);
+			add(fpsMode);
 		}
 
 		RenderedTextBlock text = PixelScene.renderTextBlock(6);
