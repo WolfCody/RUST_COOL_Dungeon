@@ -174,7 +174,7 @@ impl WeaponAudioEngine {
         retention: Duration,
     ) {
         let listener_id = self.listener.id();
-        let spatial = match self.manager.add_spatial_sub_track(
+        let mut spatial = match self.manager.add_spatial_sub_track(
             listener_id,
             Vec3::from_array(position),
             SpatialTrackBuilder::new()
