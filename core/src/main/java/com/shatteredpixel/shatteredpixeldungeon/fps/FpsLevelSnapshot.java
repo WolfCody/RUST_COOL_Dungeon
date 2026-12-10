@@ -99,8 +99,9 @@ public final class FpsLevelSnapshot {
         float nearestDistance2 = Float.MAX_VALUE;
         float targetX = playerX;
         float targetY = playerY - 1.0f;
+        // captureCurrentFloor() has already filtered this array to living enemies;
+        // slot +3 is a combat profile, not an alive flag (profile 0 is valid).
         for (int offset = 0; offset + ENEMY_STRIDE <= enemyData.length; offset += ENEMY_STRIDE) {
-            if (enemyData[offset + 3] <= 0) continue;
             float dx = enemyData[offset] + 0.5f - playerX;
             float dy = enemyData[offset + 1] + 0.5f - playerY;
             float distance2 = dx * dx + dy * dy;
