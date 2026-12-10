@@ -8,10 +8,10 @@ import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
 
 /**
- * Recorded AK-47 report plus procedural reload samples for Rust-owned FPS events.
+ * Recorded AK-47 shot and reload samples for Rust-owned FPS events.
  *
- * Rust decides when a shot or reload phase occurs. This class only decodes,
- * synthesizes fallbacks and plays samples; it contains no weapon timers or rules.
+ * Rust decides when a shot or reload phase occurs. This class only loads,
+ * synthesizes safe fallbacks and plays samples; it contains no weapon timers or rules.
  */
 public final class FpsAudio implements AutoCloseable {
 
@@ -22,14 +22,15 @@ public final class FpsAudio implements AutoCloseable {
 
     private final Sound shot;
     private final Sound magazineRelease;
-    private final Sound magazineInsert;
     private final Sound boltRelease;
 
     public FpsAudio() {
         shot = loadBundledSound("ak47-report.wav",
                 "fps_audio/ak47_shot_22k.wav.b64", synthesizeShot());
-        magazineRelease = loadSound("ak47-mag-release.wav", synthesizeMechanic(0));
-        magazineInsert = loadSound("ak47-mag-insert.wav", synthesizeMechanic(1));
+        // Use the CC0 close-miked AK magazine handling recording instead of
+        // synthetic click layers. The full 1.57 s take starts with reload animation.
+        magazineRelease = loadAssetSound("fps_audio/ak47_reload.ogg",
+                "ak47-mag-release.wav", synthesizeMechanic(0));
         boltRelease = loadSound("ak47-bolt-release.wav", synthesizeMechanic(2));
     }
 
@@ -39,7 +40,6 @@ public final class FpsAudio implements AutoCloseable {
                 ? SPDSettings.SFXVol() * SPDSettings.SFXVol() / 100.0f : 0.0f;
         play(shot, flags, RustFpsBridge.EVENT_SHOT, volume);
         play(magazineRelease, flags, RustFpsBridge.EVENT_RELOAD_STARTED, volume);
-        play(magazineInsert, flags, RustFpsBridge.EVENT_MAGAZINE_INSERTED, volume);
         play(boltRelease, flags, RustFpsBridge.EVENT_BOLT_RELEASED, volume);
     }
 
@@ -103,6 +103,15 @@ public final class FpsAudio implements AutoCloseable {
             normalized[i + 1] = (byte)((amplified >>> 8) & 0xff);
         }
         return normalized;
+    }
+
+    private static Sound loadAssetSound(String assetPath, String fallbackName, byte[] fallbackWave) {
+        try {
+            return Gdx.audio.newSound(Gdx.files.internal(assetPath));
+        } catch (RuntimeException error) {
+            // Preserve a working reload sound if the packaged OGG is unavailable.
+            return loadSound(fallbackName, fallbackWave);
+        }
     }
 
     private static Sound loadSound(String name, byte[] generatedWave) {
@@ -275,7 +284,6 @@ public final class FpsAudio implements AutoCloseable {
     public void close() {
         dispose(shot);
         dispose(magazineRelease);
-        dispose(magazineInsert);
         dispose(boltRelease);
     }
 
