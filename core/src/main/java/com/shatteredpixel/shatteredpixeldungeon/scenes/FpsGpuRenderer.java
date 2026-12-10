@@ -164,6 +164,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private final Vector3 axisX = new Vector3();
     private final Vector3 axisY = new Vector3();
     private final Vector3 axisZ = new Vector3();
+    private final Vector3 barrelForward = new Vector3();
     private final Vector3 flashlightPosition = new Vector3();
     private final Vector3 flashlightDirection = new Vector3();
 
@@ -415,41 +416,30 @@ public final class FpsGpuRenderer implements AutoCloseable {
     }
 
     private void buildWeaponModelMatrix(float[] state) {
-        float recoil = clamp(state[RustFpsBridge.RECOIL] / 0.045f, 0.0f, 1.0f);
+        float recoil = clamp(state[RustFpsBridge.RECOIL] / 0.42f, 0.0f, 1.0f);
         float bobX = (float)Math.sin(state[RustFpsBridge.BOB_PHASE]) * 0.025f;
         float bobY = (float)Math.cos(state[RustFpsBridge.BOB_PHASE]) * 0.020f;
         float sway = state[RustFpsBridge.CAMERA_YAW_SWAY];
+        float modelScale = 0.50f;
 
-        float modelScale = 0.42f;
-
-        // Bodycam hold: the rifle sits close enough to read, with the stock and
-        // right paw on screen-right while the muzzle points across the frame
-        // toward the reticle. The paws remain inside the lower landscape frustum.
+        // Keep one coherent bodycam hold transform for the AK-102 and both paws.
+        // A shot pulls the rifle rearward while its muzzle snaps upward around
+        // the handguard. Rust applies the matching camera/aim impulse separately.
         weaponPosition.set(weaponCamera.position)
-                .mulAdd(weaponCamera.direction, 2.0f)
-                .mulAdd(right, 0.43f + bobX + sway * 0.10f)
-                .mulAdd(up, -0.025f + bobY - recoil * 0.08f);
+                .mulAdd(weaponCamera.direction, 1.92f - recoil * 0.14f)
+                .mulAdd(right, 0.42f + bobX + sway * 0.12f)
+                .mulAdd(up, -0.34f + bobY - recoil * 0.045f);
 
-        // Local +X is stock-to-muzzle. Rotate it forward and screen-left;
-        // +Y follows camera-up and +Z exposes the side of the rifle/paws.
-        axisX.set(weaponCamera.direction).mulAdd(right, -0.50f).nor().scl(modelScale);
-        axisY.set(up).scl(modelScale);
+        // Local +X is stock-to-muzzle. Rotate the complete held silhouette
+        // across the sight line, then add a spring-like barrel rise on firing.
+        barrelForward.set(weaponCamera.direction).scl(0.82f)
+                .mulAdd(right, -0.57f).nor();
+        float kickAngle = recoil * 0.40f;
+        float kickCos = (float)Math.cos(kickAngle);
+        float kickSin = (float)Math.sin(kickAngle);
+        axisX.set(barrelForward).scl(kickCos).mulAdd(up, kickSin).scl(modelScale);
+        axisY.set(up).scl(kickCos).mulAdd(barrelForward, -kickSin).scl(modelScale);
         axisZ.set(axisX).crs(axisY).nor().scl(modelScale);
-
-        // The glTF's local +X axis is the barrel/muzzle. Aim it forward and
-        // slightly across the view so the muzzle sits near the reticle while
-        // the stock and rear paw remain in the lower-right Bodycam frame.
-        weaponPosition.set(weaponCamera.position)
-                .mulAdd(weaponCamera.direction, 2.20f)
-                .mulAdd(right, 0.55f + bobX + sway * 0.12f)
-                .mulAdd(up, -0.27f + bobY - recoil * 0.10f);
-
-        // Local +X is the AK-102 barrel. Angle it across the Bodycam frame so
-        // the muzzle tracks near the reticle and the stock is visible on right.
-        axisX.set(weaponCamera.direction).scl(0.82f)
-                .mulAdd(right, -0.57f).nor().scl(0.50f);
-        axisY.set(up).scl(0.50f);
-        axisZ.set(axisX).crs(up).nor().scl(0.50f);
 
         modelMatrix.idt();
         float[] values = modelMatrix.val;

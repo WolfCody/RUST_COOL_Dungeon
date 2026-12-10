@@ -1,14 +1,18 @@
 //! Real-time weapon timers and recoil state. Values are game-balance units.
 
-/// Example game-balance profile for the first AK-style weapon presentation.
-pub const AK47_GAMEPLAY_PROFILE: WeaponSpec = WeaponSpec {
+/// Bodycam-style AK-102 profile: sharp per-shot impulse, sustained automatic
+/// climb and a deliberately damped return to the sight line.
+pub const AK102_GAMEPLAY_PROFILE: WeaponSpec = WeaponSpec {
     magazine_capacity: 30,
     rounds_per_minute: 600,
     reload_seconds: 2.1,
-    recoil_per_shot: 0.045,
-    max_recoil: 0.30,
-    recoil_recovery_per_second: 0.75,
+    recoil_per_shot: 0.075,
+    max_recoil: 0.42,
+    recoil_recovery_per_second: 0.60,
 };
+
+/// Compatibility name retained for existing AK-pattern callers.
+pub const AK47_GAMEPLAY_PROFILE: WeaponSpec = AK102_GAMEPLAY_PROFILE;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WeaponSpec {
