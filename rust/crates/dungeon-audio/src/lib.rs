@@ -175,8 +175,7 @@ pub fn synthesize_footstep(variation: u8) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::{
-        synthesize_footstep, synthesize_saiga12_shot, synthesize_shell_casing,
-        SAMPLE_RATE,
+        synthesize_footstep, synthesize_saiga12_shot, synthesize_shell_casing, SAMPLE_RATE,
     };
 
     fn assert_pcm_wave(wave: &[u8], expected_frames: usize) {
