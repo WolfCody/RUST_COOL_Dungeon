@@ -16,8 +16,8 @@ import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
 public final class FpsAudio implements AutoCloseable {
 
     private static final int SAMPLE_RATE = 22_050;
-    // v4 forces old installs to replace previously cached synthesized fallbacks
-    // with the bundled CC0 field recording and current reload samples.
+    // v5 replaces the old burst sample with four independently recorded
+    // near-field AK reports so each semi/auto shot gets natural variation.
     private static final String CACHE_DIRECTORY = "fps-audio-v5/";
 
     private final RustFpsBridge bridge;
@@ -31,10 +31,8 @@ public final class FpsAudio implements AutoCloseable {
     public FpsAudio(RustFpsBridge bridge) {
         this.bridge = bridge;
         byte[][] shotWaves = new byte[4][];
-        boolean loadedRecordings = true;
         for (int take = 0; take < shotWaves.length; take++) {
             shotWaves[take] = readBundledShot(take);
-            loadedRecordings &= shotWaves[take] != null;
         }
 
         boolean initialized = false;
@@ -42,7 +40,7 @@ public final class FpsAudio implements AutoCloseable {
             byte[] reloadTake = Gdx.files.internal("fps_audio/ak47_reload.ogg").readBytes();
             byte[] insertWave = synthesizeMechanic(1);
             byte[] boltWave = synthesizeMechanic(2);
-            initialized = loadedRecordings && bridge.initializeNativeAudio(
+            initialized = bridge.initializeNativeAudio(
                     Gdx.app, shotWaves[0], shotWaves[1], shotWaves[2], shotWaves[3],
                     reloadTake, insertWave, boltWave);
         } catch (RuntimeException ignored) {
@@ -127,38 +125,6 @@ public final class FpsAudio implements AutoCloseable {
         }
     }
 
-    /** Raise the bundled 16-bit PCM field recording close to full digital range
-     * without changing its timing or flattening its transient dynamics. */
-    private static byte[] normalizePcmWave(byte[] wave) {
-        if (wave == null || wave.length <= 44
-                || wave[0] != 'R' || wave[1] != 'I' || wave[2] != 'F' || wave[3] != 'F'
-                || wave[22] != 1 || wave[23] != 0 || wave[34] != 16 || wave[35] != 0) {
-            return wave;
-        }
-
-        int peak = 0;
-        for (int i = 44; i + 1 < wave.length; i += 2) {
-            int sample = (short)((wave[i] & 0xff) | (wave[i + 1] << 8));
-            peak = Math.max(peak, Math.abs(sample));
-        }
-        if (peak == 0) {
-            return wave;
-        }
-
-        float gain = Math.min(1.55f, 31_100.0f / peak);
-        if (gain <= 1.001f) {
-            return wave;
-        }
-        byte[] normalized = wave.clone();
-        for (int i = 44; i + 1 < normalized.length; i += 2) {
-            int sample = (short)((normalized[i] & 0xff) | (normalized[i + 1] << 8));
-            int amplified = Math.max(Short.MIN_VALUE,
-                    Math.min(Short.MAX_VALUE, Math.round(sample * gain)));
-            normalized[i] = (byte)(amplified & 0xff);
-            normalized[i + 1] = (byte)((amplified >>> 8) & 0xff);
-        }
-        return normalized;
-    }
 
     private static Sound loadAssetSound(String assetPath, String fallbackName, byte[] fallbackWave) {
         try {
