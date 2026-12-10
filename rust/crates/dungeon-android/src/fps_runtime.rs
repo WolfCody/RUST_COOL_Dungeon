@@ -1419,6 +1419,24 @@ mod tests {
     }
 
     #[test]
+    fn original_item_heap_snapshot_survives_the_frame_state_contract() {
+        let mut session = test_session();
+        session.item_snapshots = vec![FpsItemSnapshot {
+            cell_x: 4,
+            cell_y: 5,
+            kind: 3,
+            count: 2,
+        }];
+
+        let snapshot = session.state_snapshot();
+        assert_eq!(snapshot[ITEM_COUNT_INDEX], 1.0);
+        assert_eq!(snapshot[ITEM_DATA_START], 4.0);
+        assert_eq!(snapshot[ITEM_DATA_START + 1], 5.0);
+        assert_eq!(snapshot[ITEM_DATA_START + 2], 3.0);
+        assert_eq!(snapshot[ITEM_DATA_START + 3], 2.0);
+    }
+
+    #[test]
     fn fps_floor_has_boundary_walls_connected_rooms_passages_and_cover() {
         let width = 20;
         let height = 18;
@@ -1483,6 +1501,7 @@ mod tests {
             player_yaw: 0.0,
             enemy_spawns: vec![(7, Vec2::new(2.5, 7.5), 60, EnemyConfig::default())],
             enemy_visual_kinds: vec![0],
+            item_snapshots: Vec::new(),
             player_hp: 100,
         })
         .unwrap();
