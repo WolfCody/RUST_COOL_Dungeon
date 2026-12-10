@@ -401,14 +401,15 @@ mod tests {
     }
 
     #[test]
-    fn shield_processing_reports_priority_order_for_java_side_effects() {
+        fn shield_processing_reports_priority_order_for_java_side_effects() {
         let mut shields = [
             ShieldBuff::new(3, 0, true),
             ShieldBuff::new(2, 2, true),
             ShieldBuff::new(1, 2, true),
         ];
 
-        let result = process_shields(&mut shields, 4, false);
+        // Higher-priority shields absorb all three points; lower priority stays untouched.
+        let result = process_shields(&mut shields, 3, false);
 
         assert_eq!(result.remaining_damage, 0);
         assert_eq!(result.processed_shields, vec![1, 2]);
@@ -416,6 +417,26 @@ mod tests {
         assert_eq!(shields[1].shielding(), 0);
         assert_eq!(shields[2].shielding(), 0);
         assert_eq!(shields[0].shielding(), 3);
+    }
+
+    #[test]
+    fn remaining_shield_damage_spills_into_next_lower_priority() {
+        let mut shields = [
+            ShieldBuff::new(3, 0, true),
+            ShieldBuff::new(2, 2, true),
+            ShieldBuff::new(1, 2, true),
+        ];
+
+        // The higher-priority shields absorb three points; the last point
+        // must be absorbed by the next shield in descending priority order.
+        let result = process_shields(&mut shields, 4, false);
+
+        assert_eq!(result.remaining_damage, 0);
+        assert_eq!(result.processed_shields, vec![1, 2, 0]);
+        assert_eq!(result.depleted_shields, vec![1, 2]);
+        assert_eq!(shields[1].shielding(), 0);
+        assert_eq!(shields[2].shielding(), 0);
+        assert_eq!(shields[0].shielding(), 2);
     }
 
     #[test]
