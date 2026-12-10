@@ -423,7 +423,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             float rightX = (float)Math.cos(yaw);
             float rightY = -(float)Math.sin(yaw);
             float hpFraction = clamp(state[base + 2] / 80.0f, 0.0f, 1.0f);
-            int visualKind = Math.max(0, Math.min(15, (int)state[base + 4]));
+            int visualKind = Math.max(0, Math.min(23, (int)state[base + 4]));
 
             appendEnemyArchetype(builder, visualKind, x, y,
                     forwardX, forwardY, rightX, rightY, hpFraction);
