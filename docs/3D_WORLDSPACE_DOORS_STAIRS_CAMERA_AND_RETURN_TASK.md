@@ -281,3 +281,12 @@ In `FpsGpuRenderer.appendEnemyArchetype()`, current rat and snake geometry uses 
 4. Validate the view matrix's world-up axis (+Z), camera up vector, vertical FOV and framebuffer aspect using known points: player floor point, enemy foot point, wall top and ceiling plane.
 5. Do not raise/lower all enemies or invert the world axes to compensate for an apparent screen-space offset. Only change enemy Z after telemetry proves the model base is not on the corresponding floor height.
 6. Re-test the full return-to-2D interface immediately in the same application session; matching position/HP does not by itself prove that the HUD lifecycle defect is resolved.
+
+
+### Follow-up height/frustum telemetry
+
+- `712c879`, refined by `82127f7`, adds a vertical check for the nearest enemy in addition to the horizontal bearing.
+- For the current rat and snake archetypes, the overlay displays their model-space Z bounds (rat approximately `0.04–0.61`, snake approximately `0.095–0.60`), the predicted relative vertical angle from the camera, and horizontal/vertical frustum membership.
+- For other enemy kinds the overlay prints `ZUNKNOWN` / `V?` rather than inventing an elevation.
+- This remains a diagnostic estimate under the present flat campaign floor (Z=0). It does not claim support for non-uniform floor heights and does not modify enemy geometry or gameplay.
+- Next test: when a rat or snake looks like it is overhead, read both `H-IN/H-OUT` and `V-IN/V-OUT`. If both are in-frustum but the model is still rendered above the floor, inspect the exact projection and depth/floor contact; if it is out vertically, compare the computed elevation with the observed screen location before changing the camera.
