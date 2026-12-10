@@ -170,6 +170,9 @@ public final class RustFpsBridge implements AutoCloseable {
     }
 
     private static native long nativeCreate();
+    private static native long nativeCreateFromLevel(int width, int height,
+            float playerX, float playerY, float playerYaw, int playerHp,
+            boolean[] solid, int[] enemyData);
     private static native int nativeAk47TriangleCount();
     private static native int nativeRenderAk47Viewmodel(float width, float height,
             float recoil, float bobPhase, float cameraPitch, float cameraYawSway,
