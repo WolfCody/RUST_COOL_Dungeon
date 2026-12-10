@@ -329,6 +329,7 @@ fn animate_magazine(mut point: [f32; 3], progress: f32) -> [f32; 3] {
 
 fn animate_charging_handle(mut point: [f32; 3], progress: f32) -> [f32; 3] {
     let progress = progress.clamp(0.0, 1.0);
+    #[allow(clippy::manual_range_contains)]
     let travel = if progress < 0.72 || progress >= 0.98 {
         0.0
     } else if progress < 0.84 {
