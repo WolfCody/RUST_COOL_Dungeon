@@ -996,8 +996,9 @@ public final class RustFpsScene extends PixelScene {
                 return;
             }
 
-            // HUD remains crisp at native display resolution after the shared
-            // camera lens warp has been applied to the world and viewmodel.
+            // HUD and touch controls are drawn at native display resolution
+            // above the world and fixed screen-space weapon overlay. Only the
+            // 3D world receives the bodycam lens warp.
             hudCamera.setToOrtho(false, width, height);
             shapes.setProjectionMatrix(hudCamera.combined);
             Gdx.gl.glEnable(GL20.GL_BLEND);
