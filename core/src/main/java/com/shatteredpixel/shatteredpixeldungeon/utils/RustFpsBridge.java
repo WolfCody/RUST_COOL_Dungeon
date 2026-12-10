@@ -179,6 +179,32 @@ public final class RustFpsBridge implements AutoCloseable {
         }
     }
 
+    /** Initialize the native Kira/AAudio mixer; false selects the LibGDX fallback. */
+    public boolean initializeNativeAudio(Object androidContext, byte[] shot,
+                                          byte[] reload, byte[] insert, byte[] bolt) {
+        try {
+            return nativeInitializeAudio(androidContext, shot, reload, insert, bolt);
+        } catch (LinkageError | RuntimeException error) {
+            return false;
+        }
+    }
+
+    public void playNativeAudioEvents(int flags, float volume) {
+        try {
+            nativePlayAudioEvents(flags, volume);
+        } catch (LinkageError ignored) {
+            // The scene falls back to LibGDX Sound when native audio is unavailable.
+        }
+    }
+
+    public void shutdownNativeAudio() {
+        try {
+            nativeShutdownAudio();
+        } catch (LinkageError ignored) {
+            // No native audio engine was initialized on this platform.
+        }
+    }
+
     private void requireOpen() {
         if (handle == 0L) {
             throw new IllegalStateException("Rust FPS session is closed");
@@ -193,6 +219,10 @@ public final class RustFpsBridge implements AutoCloseable {
         }
     }
 
+    private static native boolean nativeInitializeAudio(Object context,
+            byte[] shot, byte[] reload, byte[] insert, byte[] bolt);
+    private static native void nativePlayAudioEvents(int flags, float volume);
+    private static native void nativeShutdownAudio();
     private static native long nativeCreate();
     private static native long nativeCreateFromLevel(int width, int height,
             int entranceCell, int exitCell,
