@@ -17,9 +17,7 @@ use jni::{
     JNIEnv,
 };
 use kira::{
-    effect::{
-        compressor::CompressorBuilder, filter::FilterBuilder, reverb::ReverbBuilder,
-    },
+    effect::{compressor::CompressorBuilder, filter::FilterBuilder, reverb::ReverbBuilder},
     sound::static_sound::{StaticSoundData, StaticSoundSettings},
     track::{MainTrackBuilder, TrackBuilder, TrackHandle},
     AudioManager, AudioManagerSettings, DefaultBackend, Tween,
@@ -91,10 +89,7 @@ impl WeaponAudioEngine {
             .add_sub_track(TrackBuilder::new())
             .map_err(|error| format!("Kira could not create direct shot track: {error}"))?;
         let bass_shot_track = manager
-            .add_sub_track(
-                TrackBuilder::new()
-                    .with_effect(FilterBuilder::new().cutoff(155.0))
-            )
+            .add_sub_track(TrackBuilder::new().with_effect(FilterBuilder::new().cutoff(155.0)))
             .map_err(|error| format!("Kira could not create shot body track: {error}"))?;
         let tail_shot_track = manager
             .add_sub_track(
@@ -124,7 +119,6 @@ impl WeaponAudioEngine {
             footstep_rng: 0xF007_5700,
         })
     }
-
 
     /// Play one report through independent direct, bass-body and room-tail paths.
     /// The current FPS weapon is a close player-owned source in a stone interior;
