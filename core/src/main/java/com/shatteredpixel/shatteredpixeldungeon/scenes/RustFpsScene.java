@@ -848,8 +848,12 @@ public final class RustFpsScene extends PixelScene {
                 return;
             }
 
-            float width = Gdx.graphics.getWidth();
-            float height = Gdx.graphics.getHeight();
+            float width = Math.max(1.0f, Gdx.graphics.getWidth());
+            float height = Math.max(1.0f, Gdx.graphics.getHeight());
+            float uiScale = Math.max(1.0f, height / 360.0f);
+            // The virtual 360 px baseline keeps the original restrained HUD design
+            // readable on high-density landscape displays without changing its style.
+            font.getData().setScale(uiScale);
             if (runtimeFailure != null) {
                 Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
                 drawFailure(width, height);
@@ -907,12 +911,14 @@ public final class RustFpsScene extends PixelScene {
             shapes.setColor(0.83f, 0.80f, 0.70f, 0.88f);
             float x = width * 0.5f;
             float y = height * 0.54f;
+            float uiScale = Math.max(1.0f, height / 360.0f);
             float gap = Math.max(3.0f, width * 0.004f);
             float arm = Math.max(7.0f, width * 0.009f);
-            shapes.rect(x - gap - arm, y, arm, 1.7f);
-            shapes.rect(x + gap, y, arm, 1.7f);
-            shapes.rect(x, y - gap - arm, 1.7f, arm);
-            shapes.rect(x, y + gap, 1.7f, arm);
+            float line = 1.7f * uiScale;
+            shapes.rect(x - gap - arm, y, arm, line);
+            shapes.rect(x + gap, y, arm, line);
+            shapes.rect(x, y - gap - arm, line, arm);
+            shapes.rect(x, y + gap, line, arm);
         }
 
         private void drawTouchHints(float width, float height) {
@@ -936,12 +942,14 @@ public final class RustFpsScene extends PixelScene {
             float buttonWidth = width * RELOAD_WIDTH;
             float buttonHeight = height * RELOAD_HEIGHT;
             shapes.setColor(0.62f, 0.58f, 0.48f, 0.52f);
-            shapes.rect(buttonX - 2.0f, buttonY - 2.0f,
-                    buttonWidth + 4.0f, buttonHeight + 4.0f);
+            float uiScale = Math.max(1.0f, height / 360.0f);
+            float border = 2.0f * uiScale;
+            shapes.rect(buttonX - border, buttonY - border,
+                    buttonWidth + border * 2.0f, buttonHeight + border * 2.0f);
             shapes.setColor(0.045f, 0.047f, 0.048f, 0.86f);
             shapes.rect(buttonX, buttonY, buttonWidth, buttonHeight);
             shapes.setColor(0.72f, 0.66f, 0.52f, 0.66f);
-            shapes.rect(buttonX, buttonY + buttonHeight - 2.0f, buttonWidth, 2.0f);
+            shapes.rect(buttonX, buttonY + buttonHeight - border, buttonWidth, border);
         }
 
         private void drawActionButton(float width, float height, float left, float top,
@@ -951,7 +959,8 @@ public final class RustFpsScene extends PixelScene {
             float w = width * widthRatio;
             float h = height * heightRatio;
             shapes.setColor(0.54f, 0.52f, 0.46f, 0.48f);
-            shapes.rect(x - 1.5f, y - 1.5f, w + 3.0f, h + 3.0f);
+            float border = 1.5f * Math.max(1.0f, height / 360.0f);
+            shapes.rect(x - border, y - border, w + border * 2.0f, h + border * 2.0f);
             shapes.setColor(0.035f, 0.038f, 0.040f, 0.88f);
             shapes.rect(x, y, w, h);
         }
@@ -965,15 +974,16 @@ public final class RustFpsScene extends PixelScene {
             int hp = Math.max(0, (int)state[RustFpsBridge.PLAYER_HP]);
             int maxHp = activeLevelSnapshot == null ? 100 : activeLevelSnapshot.playerMaxHp;
             float healthRatio = clamp(hp / (float)maxHp, 0.0f, 1.0f);
-            float barWidth = Math.min(150.0f, Math.max(104.0f, width * 0.22f));
-            float barX = 78.0f;
-            float barY = height - 52.0f;
+            float uiScale = Math.max(1.0f, height / 360.0f);
+            float barWidth = Math.min(150.0f * uiScale, Math.max(104.0f * uiScale, width * 0.22f));
+            float barX = 78.0f * uiScale;
+            float barY = height - 52.0f * uiScale;
 
             hudCamera.setToOrtho(false, width, height);
             shapes.setProjectionMatrix(hudCamera.combined);
             shapes.begin(ShapeRenderer.ShapeType.Filled);
             shapes.setColor(0.025f, 0.028f, 0.032f, 0.96f);
-            shapes.rect(barX, barY, barWidth, 9.0f);
+            shapes.rect(barX, barY, barWidth, 9.0f * uiScale);
             // Smooth green -> amber -> red gradient. Full health is green;
             // damage changes colour continuously instead of stepping at thresholds.
             if (healthRatio >= 0.5f) {
@@ -986,29 +996,30 @@ public final class RustFpsScene extends PixelScene {
                         .lerp(0.68f, 0.45f, 0.09f, 1.0f, blend);
             }
             shapes.setColor(healthColor);
-            shapes.rect(barX + 1.0f, barY + 1.0f,
-                    Math.max(0.0f, (barWidth - 2.0f) * healthRatio), 7.0f);
+            shapes.rect(barX + uiScale, barY + uiScale,
+                    Math.max(0.0f, (barWidth - 2.0f * uiScale) * healthRatio), 7.0f * uiScale);
             shapes.end();
 
             shapes.begin(ShapeRenderer.ShapeType.Line);
             shapes.setColor(0.48f, 0.49f, 0.47f, 0.92f);
-            shapes.rect(barX, barY, barWidth, 9.0f);
+            shapes.rect(barX, barY, barWidth, 9.0f * uiScale);
             shapes.end();
 
             batch.setProjectionMatrix(hudCamera.combined);
             batch.begin();
             if (wolfHealthIcon != null) {
-                batch.draw(wolfHealthIcon, 14.0f, height - 72.0f, 56.0f, 56.0f);
+                batch.draw(wolfHealthIcon, 14.0f * uiScale, height - 72.0f * uiScale,
+                        56.0f * uiScale, 56.0f * uiScale);
             }
             font.setColor(new Color(0.78f, 0.80f, 0.69f, 0.96f));
-            font.draw(batch, "WOLF OPERATIVE", barX, height - 12.0f);
+            font.draw(batch, "WOLF OPERATIVE", barX, height - 12.0f * uiScale);
             font.setColor(new Color(0.90f, 0.89f, 0.84f, 1.0f));
-            font.draw(batch, "HP  " + hp + " / " + maxHp, barX, height - 27.0f);
+            font.draw(batch, "HP  " + hp + " / " + maxHp, barX, height - 27.0f * uiScale);
             font.setColor(new Color(0.83f, 0.82f, 0.76f, 1.0f));
             int reserveAmmo = (int)state[RustFpsBridge.RESERVE_AMMO];
             String reserveLabel = reserveAmmo >= 65_000 ? "INF" : Integer.toString(reserveAmmo);
             font.draw(batch, "AK-102  " + (int)state[RustFpsBridge.MAGAZINE]
-                    + " / " + reserveLabel, barX, height - 76.0f);
+                    + " / " + reserveLabel, barX, height - 76.0f * uiScale);
             font.setColor(new Color(0.76f, 0.73f, 0.64f, 0.92f));
             font.draw(batch, state[RustFpsBridge.FLASHLIGHT_ON] > 0.5f
                     ? "WEAPON LIGHT  ON" : "WEAPON LIGHT  OFF",
@@ -1021,7 +1032,7 @@ public final class RustFpsScene extends PixelScene {
             font.setColor(new Color(0.50f, 0.50f, 0.46f, 1.0f));
             font.draw(batch, activeLevelSnapshot == null
                     ? "WOLF OPERATOR / FPS TRAINING"
-                    : "WOLF OPERATOR / CAMPAIGN FPS", barX, height - 100.0f);
+                    : "WOLF OPERATOR / CAMPAIGN FPS", barX, height - 100.0f * uiScale);
 
             int hostilesRemaining = 0;
             int enemyCount = Math.max(0, Math.min(RustFpsBridge.MAX_ENEMIES,
@@ -1037,7 +1048,7 @@ public final class RustFpsScene extends PixelScene {
                     ? "HOSTILES  " + hostilesRemaining
                     : "TRACKED  " + hostilesRemaining + " / "
                             + activeLevelSnapshot.totalEnemies;
-            font.draw(batch, hostileLabel, width * 0.68f, height - 26.0f);
+            font.draw(batch, hostileLabel, width * 0.68f, height - 26.0f * uiScale);
             font.setColor(new Color(0.88f, 0.83f, 0.70f, 0.96f));
             font.draw(batch, state[RustFpsBridge.RELOADING] > 0.5f ? "RELOADING" : "RELOAD",
                     width * (RELOAD_X + 0.015f),
@@ -1046,7 +1057,7 @@ public final class RustFpsScene extends PixelScene {
                 font.draw(batch, "RELOADING  "
                         + (int)(state[RustFpsBridge.RELOAD_PROGRESS] * 100.0f) + "%",
                         width * (RELOAD_X - 0.015f),
-                        height * (1.0f - RELOAD_TOP - RELOAD_HEIGHT - 0.04f));
+                        height * (1.0f - RELOAD_TOP - RELOAD_HEIGHT) - 0.04f * uiScale);
             }
             if (state[RustFpsBridge.PLAYER_ALIVE] < 0.5f) {
                 font.setColor(Color.WHITE);
