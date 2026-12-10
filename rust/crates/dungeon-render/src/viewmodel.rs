@@ -951,8 +951,7 @@ mod tests {
                 triangle.part == MeshPart::Receiver && is_front_facing(triangle.points)
             })
             .unwrap();
-        let idle_paw =
-            transform_vertex(paw.points[0], 1080.0, 2400.0, ViewmodelPose::default()).0;
+        let idle_paw = transform_vertex(paw.points[0], 1080.0, 2400.0, ViewmodelPose::default()).0;
         let moving_paw = transform_vertex(
             paw.points[0],
             1080.0,
