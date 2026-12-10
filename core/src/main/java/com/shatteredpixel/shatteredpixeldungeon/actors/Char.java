@@ -1148,7 +1148,10 @@ public abstract class Char extends Actor {
 		}
 		destroy();
 		if (src != Chasm.class) {
-			sprite.die();
+			// Rust FPS can finalize campaign actors while their Noosa sprites are detached.
+			if (sprite != null) {
+				sprite.die();
+			}
 			if (!flying && Dungeon.level != null && sprite instanceof MobSprite && Dungeon.level.map[pos] == Terrain.CHASM){
 				((MobSprite) sprite).fall();
 			}
