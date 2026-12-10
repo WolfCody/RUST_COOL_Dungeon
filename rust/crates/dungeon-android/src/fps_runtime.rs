@@ -624,6 +624,9 @@ impl AndroidFpsSession {
         let muzzle_flash = (self.muzzle_flash_remaining / MUZZLE_FLASH_SECONDS).clamp(0.0, 1.0);
         let bolt_cycle = (self.bolt_cycle_remaining / BOLT_CYCLE_SECONDS).clamp(0.0, 1.0);
         let impact = self.camera_impact.clamp(0.0, 1.0);
+        let weapon_recoil_roll = frame
+            .map(|value| value.weapon.recoil_roll)
+            .unwrap_or(0.0);
         let base_effects = CameraEffects::bodycam();
         let effects = CameraEffects {
             vignette: (base_effects.vignette + impact * 0.12).clamp(0.0, 1.0),
@@ -639,7 +642,10 @@ impl AndroidFpsSession {
             scanline_strength: (base_effects.scanline_strength + impact * 0.025).clamp(0.0, 1.0),
             enabled: base_effects.enabled,
         };
-        let camera_roll = (-lateral_speed * 0.010 + self.camera_yaw_sway * 0.34 + impact * 0.022)
+        let camera_roll = (-lateral_speed * 0.010
+            + self.camera_yaw_sway * 0.34
+            + impact * 0.022
+            + weapon_recoil_roll * 1.4)
             .clamp(-0.075, 0.075);
         let camera_offset_x = self.viewmodel_bob_phase.sin() * movement_strength * 0.0032
             + self.camera_yaw_sway * 0.015
