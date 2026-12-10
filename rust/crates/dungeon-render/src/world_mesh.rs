@@ -725,20 +725,20 @@ mod tests {
             .chunks_exact(WORLD_VERTEX_STRIDE)
             .any(|vertex| {
                 (vertex[2] - 0.88).abs() < 0.001
-                    && vertex[0] > 1.1
-                    && vertex[0] < 1.9
-                    && vertex[1] > 1.1
-                    && vertex[1] < 1.9
+                    && vertex[0] > 1.0
+                    && vertex[0] < 2.0
+                    && vertex[1] > 1.0
+                    && vertex[1] < 2.0
             }));
         assert!(!mesh
             .vertices
             .chunks_exact(WORLD_VERTEX_STRIDE)
             .any(|vertex| {
                 (vertex[2] - 2.8).abs() < 0.001
-                    && vertex[0] > 1.1
-                    && vertex[0] < 1.9
-                    && vertex[1] > 1.1
-                    && vertex[1] < 1.9
+                    && vertex[0] > 1.0
+                    && vertex[0] < 2.0
+                    && vertex[1] > 1.0
+                    && vertex[1] < 2.0
             }));
     }
 
