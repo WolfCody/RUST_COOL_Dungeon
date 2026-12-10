@@ -83,7 +83,7 @@ public final class RustFpsBridge implements AutoCloseable {
 
         RustLibrary.ensureLoaded();
         int triangleCount = nativeAk47TriangleCount();
-        if (triangleCount <= 0 || triangleCount > 2_400) {
+        if (triangleCount <= 0 || triangleCount > 3_200) {
             throw new IllegalStateException("Rust AK + wolf-paw viewmodel asset failed validation");
         }
 
