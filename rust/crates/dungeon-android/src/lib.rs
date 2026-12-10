@@ -38,7 +38,7 @@ use dungeon_pathfinding::{
     get_step_into, DistanceMapRequest,
 };
 use jni::objects::{JBooleanArray, JClass, JFloatArray, JIntArray, JString, ReleaseMode};
-use jni::sys::{jboolean, jfloat, jint, jlong, jstring};
+use jni::sys::{jboolean, jbyte, jbyteArray, jfloat, jint, jlong, jstring};
 use jni::JNIEnv;
 
 fn pack_fire_cell_outcome(outcome: FireCellOutcome) -> jlong {
@@ -318,6 +318,51 @@ fn make_java_string(env: &mut JNIEnv<'_>, value: &str) -> jstring {
         Ok(value) => value.into_raw(),
         Err(_) => std::ptr::null_mut(),
     }
+}
+
+fn make_java_byte_array(env: &mut JNIEnv<'_>, value: &[u8]) -> jbyteArray {
+    let Ok(length) = jint::try_from(value.len()) else {
+        return std::ptr::null_mut();
+    };
+    let array = match env.new_byte_array(length) {
+        Ok(array) => array,
+        Err(_) => return std::ptr::null_mut(),
+    };
+    let bytes = value.iter().map(|byte| *byte as jbyte).collect::<Vec<_>>();
+    if env.set_byte_array_region(&array, 0, &bytes).is_err() {
+        return std::ptr::null_mut();
+    }
+    array.into_raw()
+}
+
+/// Generate the mono PCM fallback shot waveform in Rust for legacy Android audio.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeGenerateFallbackShot(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+) -> jbyteArray {
+    let sample = dungeon_audio::synthesize_weapon_shot();
+    make_java_byte_array(&mut env, &sample)
+}
+
+/// Generate a deterministic mechanical WAV: 0 magazine release, 1 insertion, 2 bolt release.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeGenerateFallbackMechanic(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    kind: jint,
+) -> jbyteArray {
+    let Ok(kind) = u8::try_from(kind) else {
+        throw_illegal_argument(&mut env, "Weapon audio mechanic kind must be 0, 1 or 2");
+        return std::ptr::null_mut();
+    };
+    let Some(sample) = dungeon_audio::synthesize_weapon_mechanic(kind) else {
+        throw_illegal_argument(&mut env, "Weapon audio mechanic kind must be 0, 1 or 2");
+        return std::ptr::null_mut();
+    };
+    make_java_byte_array(&mut env, &sample)
 }
 
 /// Parse a nine-letter seed code using the Rust compatibility implementation.
