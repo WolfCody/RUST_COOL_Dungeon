@@ -57,6 +57,7 @@ public final class RustFpsScene extends PixelScene {
     private static final float BACKPACK_HEIGHT = 0.065f;
 
     private static FpsLevelSnapshot pendingLevelSnapshot;
+    private static RustFpsScene activeCampaignScene;
     private static boolean launchNewRunOnFirstFloor;
     private static boolean launchFpsAfterGeneratedFloor;
 
@@ -124,6 +125,14 @@ public final class RustFpsScene extends PixelScene {
         launchFpsAfterGeneratedFloor = false;
     }
 
+    /** Preserve FPS mode when the original campaign transitions through a Chasm fall. */
+    public static void notifyCampaignFloorFall() {
+        RustFpsScene scene = activeCampaignScene;
+        if (scene != null && scene.bridge != null && scene.activeLevelSnapshot != null) {
+            launchFpsAfterGeneratedFloor = true;
+        }
+    }
+
     /** Called once the real dungeon floor has completed generation. */
     public static boolean consumePendingNewRun() {
         if (!launchNewRunOnFirstFloor && !launchFpsAfterGeneratedFloor) {
@@ -164,6 +173,7 @@ public final class RustFpsScene extends PixelScene {
         bridge = new RustFpsBridge(activeLevelSnapshot);
         audio = new FpsAudio(bridge);
         if (activeLevelSnapshot != null) {
+            activeCampaignScene = this;
             lastCampaignWorldX = activeLevelSnapshot.playerX;
             lastCampaignWorldY = activeLevelSnapshot.playerY;
             campaignPositionInitialized = true;
@@ -206,7 +216,7 @@ public final class RustFpsScene extends PixelScene {
      */
     private void syncCampaignStateBack() {
         if (campaignStateSynced || bridge == null || activeLevelSnapshot == null
-                || Dungeon.level == null || Dungeon.hero == null) {
+                || !activeLevelSnapshot.isCurrentFloor() || Dungeon.hero == null) {
             return;
         }
         campaignStateSynced = true;
@@ -220,7 +230,7 @@ public final class RustFpsScene extends PixelScene {
      */
     private boolean syncRustActorsToCampaign(float[] state) {
         if (state == null || state.length < RustFpsBridge.STATE_FLOATS
-                || activeLevelSnapshot == null || Dungeon.level == null
+                || activeLevelSnapshot == null || !activeLevelSnapshot.isCurrentFloor()
                 || Dungeon.hero == null) {
             return false;
         }
@@ -406,6 +416,11 @@ public final class RustFpsScene extends PixelScene {
             level.occupyCell(hero);
             enteredCell = true;
 
+            if (launchFpsAfterGeneratedFloor) {
+                // The original Chasm transition owns the next floor generation.
+                // Do not send this old-floor state to the next Rust session.
+                break;
+            }
             if (!hero.isAlive()) {
                 break;
             }
@@ -419,10 +434,24 @@ public final class RustFpsScene extends PixelScene {
         return enteredCell;
     }
 
+    /**
+     * Release the current Rust session after the original campaign requested a
+     * floor transition. InterlevelScene will create/load the next original floor
+     * and consume the one-shot FPS hand-off flag.
+     */
+    private void handoffToGeneratedCampaignFloor() {
+        campaignStateSynced = true;
+        RustGameModeBridge.leaveFpsMode();
+        if (bridge != null) {
+            bridge.close();
+            bridge = null;
+        }
+    }
+
     /** Transfer all changes made by the original Level callbacks back to Rust. */
     private void syncCampaignChangesToRust(float playerX, float playerY) {
         if (bridge == null || activeLevelSnapshot == null
-                || Dungeon.level == null || Dungeon.hero == null) {
+                || !activeLevelSnapshot.isCurrentFloor() || Dungeon.hero == null) {
             return;
         }
         int[] tileTypes = activeLevelSnapshot.captureCurrentTileTypes();
@@ -508,6 +537,10 @@ public final class RustFpsScene extends PixelScene {
                 if (campaignPositionInitialized && Dungeon.hero.isAlive()) {
                     boolean enteredCell = processCampaignCellEntries(
                             lastCampaignWorldX, lastCampaignWorldY, endX, endY);
+                    if (launchFpsAfterGeneratedFloor) {
+                        handoffToGeneratedCampaignFloor();
+                        return;
+                    }
                     if (enteredCell) {
                         float syncX = endX;
                         float syncY = endY;
@@ -1118,6 +1151,9 @@ public final class RustFpsScene extends PixelScene {
     @Override
     public void destroy() {
         syncCampaignStateBack();
+        if (activeCampaignScene == this) {
+            activeCampaignScene = null;
+        }
         if (touchInput != null) {
             touchInput.reset();
             Game.inputHandler.removeInputProcessor(touchInput);
