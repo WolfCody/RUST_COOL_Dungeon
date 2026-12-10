@@ -979,6 +979,23 @@ mod tests {
     }
 
     #[test]
+    fn campaign_floor_snapshot_can_create_a_valid_session_without_live_mobs() {
+        let session = AndroidFpsSession::new(FpsSessionConfig {
+            width: 20,
+            height: 18,
+            solid: build_fps_floor(20, 18).unwrap(),
+            player_position: Vec2::new(4.5, 4.5),
+            player_yaw: 0.0,
+            enemy_spawns: Vec::new(),
+            player_hp: 100,
+        })
+        .unwrap();
+
+        assert!(session.runtime.enemies().is_empty());
+        assert_eq!(session.state_snapshot()[ENEMY_COUNT_INDEX], 0.0);
+    }
+
+    #[test]
     fn fps_floor_has_boundary_walls_connected_rooms_passages_and_cover() {
         let width = 20;
         let height = 18;
