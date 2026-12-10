@@ -8,7 +8,8 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.hero.abilities.ArmorAbili
 import com.shatteredpixel.shatteredpixeldungeon.items.armor.ClassArmor;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.Invisibility;
 import com.shatteredpixel.shatteredpixeldungeon.ui.HeroIcon;
-import com.watabou.noosa.Game;
+import com.shatteredpixel.shatteredpixeldungeon.utils.GLog;
+import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 
 public class FieldDressing extends ArmorAbility {
 
@@ -19,7 +20,7 @@ public class FieldDressing extends ArmorAbility {
     @Override
     protected void activate(ClassArmor armor, Hero hero, Integer target) {
         if (hero.HP >= hero.HT) {
-            Game.log("Field dressing is not needed at full health.");
+            GLog.w(Messages.get(this, "full_hp"));
             return;
         }
 
