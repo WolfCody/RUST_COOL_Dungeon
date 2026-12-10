@@ -1695,6 +1695,7 @@ mod tests {
                 .count()
                 >= 600,
             "wolf paws must include the new woodland sleeves and pattern patches"
+        );
         let woodland_patches = mesh
             .triangles
             .iter()
