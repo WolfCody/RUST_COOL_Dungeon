@@ -7,11 +7,9 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
-import com.badlogic.gdx.utils.Base64Coder;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.GamesInProgress;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
@@ -608,38 +606,6 @@ public final class RustFpsScene extends PixelScene {
     private final class FpsFrameLayer extends Visual {
 
 
-        private static final String WOLF_HEALTH_ICON_BASE64 =
-                "iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAYAAACM/rhtAAAIKElEQVR42u1YbUxU2Rl+zrkfM/cOCFrRHVQYHAQF2SLRrdpW"
-                + "1sS4iT+U1A71c/3o6ibGBLX90bTRO2iq1jbp+qNpxI9fNTXQhjW4uk1YwcSPpiqLWRcXVKCIgBWUkZlh5s695+2PnTFo/ECI"
-                + "tE36JpObOfee+z73eZ/zvu85wCjNMAxeWVkpDR0jIvb82H/ciIgnwP1XAGLsWxzt7e1ZRJQJADdv3lQBcCLSg8Fg0dmzZx1D"
-                + "nx1rkxRFwb59+36xffv2rxsbG3MAwOl04tcHDvx2186d/7h+/Xp6QgYjdSKPlEAAwjRN56pVq777+d8+z3v48OEfLl++XHfz"
-                + "q6/e3bNnj29i2qRw7syZ0wB0AeAAxJhRl2CktrZ28tIPPrgBwHa5XHZubi5lZmYSACszM1Ps379/kyRJ8Pl80lgzCABQVXXy"
-                + "YDj8DgAWDoft5uZmxJkSg4ODEoDplmVxxhiN1AcfDUDOuUdRlEkAhCRJnDHGOOcSAAghwDnLBeAAIMZsdSccEdF3duzYcU3T"
-                + "NOKcW4wxkWAv/t9csmTJk7q6utWjIeOFIa6srJRKS0sTensanvz8fOb3+9nWrVsZgFBOTs6fCwsL51y5coVzzgURcc45hBDk"
-                + "druVgoKCuszMzIbi4mI5NzeXud1u3tTURHl5eQQATU1NrKqqCoZhkN/vp+FKIcHQa4Wt6zrq6+sPLVq0KMY5tzjnAoA1adIk"
-                + "8vv9XxNR9nAjMtQ3XjZAREyWZWpoaCiqOV3zUdK4lItlZdvPxHWkn6s55+nu6U526I5/RoJBRzASySei2c3NzVtOnDiRYlmW"
-                + "EELQ3Llz+fr162tDodDZCRMmfKPreqcZDk9QNG38okWLWjweTz+AAQDTdu/evc3r9TZu3LixkjEWAkDx37MA42G1GxoaFh7+"
-                + "5JM/na+rz3I6nUGvd/rfA48DmmmZKVbM8kSjUY1AfYxIG4xGkx8/foxgMEhCPJvmHA4HS01NRUpKis2APptId6iqrmnaPc75"
-                + "Q5fL9TgWi029ffv2rOzsbHvVqlW/KSsr+5Vt22xoqJ9qMC0tLQE288sbN7Lu3esQ6enpSZ2dnT+0rFiMc0kyTVMzTRNJSUkK"
-                + "5/xxqqZZgUBgvBACjDEQUeJKsViMJScnW5qm9di2LVmRiDMUCnHLsqZyjomhUBCWZbt6e/vw4MEDqbi4uEiSJDyvQ/YCTaTs"
-                + "+vmuqtY7rbk+n+9ATk5OXXd3tzxt2rS5ra1teldXl1xQUPBNLBYL5eTkeGtO1/zy0O8Ovd/R0SEkSYIQgjjn0uqfrO4u21l2"
-                + "OBqNfqqqKu7cuTOlv79/yuzZs1tt2w6Ew2EzLS3NffTo0Z0DA08Wbt78041Lly49axgGLy8vF68Trk5EEzjnw0k74zZv3vyZ"
-                + "pmnEGIsCEIWFhf319fXLJEkaznyFiCa+zJf8olXFGAsDCAPghmE8vVdeXg6fz8fy8vIoPz+flZaWcgCmEOKRqqqIRCLEGIMq"
-                + "KyFd0R/atg3DMFQAViKtJFJM/H2MMRYD0BuPJr1xQn6ZJRpSIkovKSlpAECc8ygAy+v10uHfH94cz6PyaHzxV/R79Io+UCot"
-                + "LbWJiPX19eU/evRofPweA0CxWIy67ne5AODMmTOvLXGjqdWv+mp3RUXF6aKion/pui4AiHi5MzVNo7WrV39KREkA2Gj6wTcK"
-                + "uWEYMhGpJ0+eXLty5co7brc7kVQTNVhwzmMAaN578x5Vnqx8D8Co2q1h25EjRxQA6O3t/dGKFSvsODCTMWYlAAKwGGM2AHPq"
-                + "1KlkGMZ2WZZRXFwsv1Vw8QXBW1pa0rZs2XIxNTVVcM4j8dorGGOCMSamTJlCDoeDAESTk5Npw4cbjhORPJq2blgTq6qqQETs"
-                + "+PHjZTU1Nd/v7++3AKiJysEYIyJi69ata8vK8gwC4IODgwgMBGa0t7cnARAj1SEfjvaqqqpsAI7JkyfPIQJxzm0hyE4AFEKI"
-                + "rKwsLFy4cK/Xm30TgGxZFoIDwbT79+/ro2qKh5kCOIBo863mjkCg3xZCQNc1edasWTFZli1FUeTvzZt3efny5dXz588/5fF4"
-                + "LACkOZ1RXddjbxXgULOEhenTp8v5+fmyz+er3bp16wUAclpaGubOnVurqmpg8eLF571e7xMAICH0aDTqGg3AYa0un8/HJEmy"
-                + "T506daaoqEhKT0//oqSk5Itly5Z9ZpomGxgYwK1bzTmKouDu3buTe3t7JwCwWtvbZ1y9erUIQHtTU9Nb3ZM87bKdTufTwW3b"
-                + "tv2Fc05z5swZqPhjxY855wgGg+5NmzbVqqoqFixYcK+6urpwNHuS4U6iuB7tSCQibdiwwUlEvKCg4K/p6emIRqOy0+UMCCHg"
-                + "crmCpmmGOecsIyPjy5KSkttD3/FWNUhEjIiEx+MxAVBPT09Wf38/JEkatCwrFH9MqKoasiwLfX19GZcuXUoxDIMbhjG2BzTj"
-                + "xo3Dx1u2nFMUhdauXVtDROMS5zXHjh1bm5GREZs5c2akpaWleDTnM/KbMpg4ODp48ODPKioqfqCoqnC5XL0AggDkWCxmR6PR"
-                + "LpfLZba2tqp79+71NzY2flxYWNgS7zXprYXY7/dLcQczLl68WN7d05OkyDIPBAJzALwDwHI4HAgEAvMB6ADka9euvV9/vv6j"
-                + "xPwRrc43/CBx69at5AsXLnzY0dGRrzgcyMnOvrRmzZpKALYkSaK6uvrdtra29Z2dnUlut/uR2+2uXrNmzbWRMDhi4XLOkdhH"
-                + "2LYNomf9xndo3yZ4yxrz414WZzNx5c997NBxPiYN6//tf9X+DUm52FAS1+fHAAAAAElFTkSuQmCC";
-
         private final ShapeRenderer shapes = new ShapeRenderer();
         private final SpriteBatch batch = new SpriteBatch();
         private final BitmapFont font = new BitmapFont();
@@ -652,18 +618,11 @@ public final class RustFpsScene extends PixelScene {
             super(0.0f, 0.0f, Camera.main.width, Camera.main.height);
 
             Texture healthIcon = null;
-            Pixmap healthPixmap = null;
             try {
-                byte[] encoded = Base64Coder.decode(WOLF_HEALTH_ICON_BASE64);
-                healthPixmap = new Pixmap(encoded, 0, encoded.length);
-                healthIcon = new Texture(healthPixmap);
+                healthIcon = new Texture(Gdx.files.internal("sprites/wolf_operator_portrait.png"));
                 healthIcon.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
             } catch (RuntimeException ignored) {
-                // The textual HP value and bar remain usable if icon decoding fails.
-            } finally {
-                if (healthPixmap != null) {
-                    healthPixmap.dispose();
-                }
+                // Text HUD remains usable if the optional operator portrait cannot be loaded.
             }
             wolfHealthIcon = healthIcon;
             gpuRenderer = new FpsGpuRenderer();
@@ -844,8 +803,8 @@ public final class RustFpsScene extends PixelScene {
                     height * (1.0f - BACKPACK_TOP - BACKPACK_HEIGHT * 0.34f));
             font.setColor(new Color(0.50f, 0.50f, 0.46f, 1.0f));
             font.draw(batch, activeLevelSnapshot == null
-                    ? "FPS TRAINING / STONE HALLS"
-                    : "CAMPAIGN FLOOR / FPS PREVIEW", barX, height - 100.0f);
+                    ? "WOLF OPERATOR / FPS TRAINING"
+                    : "WOLF OPERATOR / CAMPAIGN FPS", barX, height - 100.0f);
 
             int hostilesRemaining = 0;
             int enemyCount = Math.max(0, Math.min(RustFpsBridge.MAX_ENEMIES,
