@@ -1522,6 +1522,8 @@ mod tests {
             enemy_spawns: vec![(7, Vec2::new(2.5, 7.5), 60, EnemyConfig::default())],
             enemy_visual_kinds: vec![0],
             item_snapshots: Vec::new(),
+            backpack_items: Vec::new(),
+            backpack_names: Vec::new(),
             player_hp: 100,
         })
         .unwrap()
@@ -1555,6 +1557,8 @@ mod tests {
             ],
             enemy_visual_kinds: vec![1, 2, 3, 4, 5, 6, 7, 8],
             item_snapshots: Vec::new(),
+            backpack_items: Vec::new(),
+            backpack_names: Vec::new(),
             player_hp: 100,
         })
         .unwrap();
@@ -1590,6 +1594,8 @@ mod tests {
             enemy_spawns: Vec::new(),
             enemy_visual_kinds: Vec::new(),
             item_snapshots: Vec::new(),
+            backpack_items: Vec::new(),
+            backpack_names: Vec::new(),
             player_hp: 100,
         })
         .unwrap();
@@ -1685,6 +1691,8 @@ mod tests {
             enemy_spawns: vec![(7, Vec2::new(2.5, 7.5), 60, EnemyConfig::default())],
             enemy_visual_kinds: vec![0],
             item_snapshots: Vec::new(),
+            backpack_items: Vec::new(),
+            backpack_names: Vec::new(),
             player_hp: 100,
         })
         .unwrap();
@@ -1865,7 +1873,10 @@ mod tests {
         assert_eq!(BOLT_CYCLE_INDEX, 449);
         assert_eq!(MUZZLE_FLASH_INDEX, 450);
         assert_eq!(WORLD_MESH_REVISION_INDEX, 451);
-        assert_eq!(OUTPUT_FLOATS, 452);
+        assert_eq!(FLASHLIGHT_ON_INDEX, 452);
+        assert_eq!(BACKPACK_COUNT_INDEX, 453);
+        assert_eq!(BACKPACK_DATA_START, 455);
+        assert_eq!(OUTPUT_FLOATS, 551);
     }
 
     #[test]
