@@ -6,6 +6,7 @@ members = [
     "crates/dungeon-render",
     "crates/dungeon-fps",
     "crates/dungeon-android",
+    "crates/dungeon-audio-android",
 ]
 
 [workspace.package]
