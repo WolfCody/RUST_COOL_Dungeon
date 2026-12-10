@@ -59,9 +59,8 @@ import java.util.regex.Pattern;
 public class AndroidPlatformSupport extends PlatformSupport {
 	
 	public void updateDisplaySize(){
-		AndroidLauncher.instance.setRequestedOrientation( SPDSettings.landscape() ?
-				ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE :
-				ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED );
+		AndroidLauncher.instance.setRequestedOrientation(
+				ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
 
 		ShatteredPixelDungeon.seamlessResetScene();
 	}
