@@ -150,7 +150,9 @@ impl WeaponAudioEngine {
             let _ = self.manager.play(self.shotgun_casing.clone());
         }
         if flags & 0x100 != 0 {
-            if let Some(index) = crate::next_shot_variant(&mut self.footstep_rng, self.footsteps.len()) {
+            if let Some(index) =
+                crate::next_shot_variant(&mut self.footstep_rng, self.footsteps.len())
+            {
                 let step = self.footsteps[index].clone();
                 let _ = self.manager.play(step);
             }
