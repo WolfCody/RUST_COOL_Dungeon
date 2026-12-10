@@ -385,6 +385,8 @@ impl std::error::Error for WeaponError {}
 mod tests {
     use super::*;
 
+    const STEP: f32 = 1.0 / 120.0;
+
     fn weapon() -> WeaponState {
         WeaponState::new(AK47_GAMEPLAY_PROFILE, 30, 60).unwrap()
     }
