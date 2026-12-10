@@ -77,7 +77,8 @@ public final class RustFpsScene extends PixelScene {
         Game.inputHandler.addInputProcessor(touchInput);
 
         backArea = new BackArea(5.0f, 5.0f, 43.0f, 17.0f);
-        reloadArea = new ReloadArea(viewWidth * 0.62f, viewHeight - 25.0f, 54.0f, 17.0f);
+        reloadArea = new ReloadArea(viewWidth * 0.63f, viewHeight - 82.0f,
+                viewWidth * 0.16f, 62.0f);
         add(backArea);
         add(reloadArea);
     }
@@ -344,6 +345,11 @@ public final class RustFpsScene extends PixelScene {
                 return;
             }
 
+            // This renderer is a painter-ordered pseudo-3D pipeline. The world,
+            // weapon triangles and HUD are screen-space overlays, not a depth-buffered
+            // 3D scene; leaving depth testing enabled can reject the foreground rifle.
+            boolean depthTestWasEnabled = Gdx.gl.glIsEnabled(GL20.GL_DEPTH_TEST);
+            Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
             Gdx.gl.glEnable(GL20.GL_BLEND);
             Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
 
@@ -379,6 +385,9 @@ public final class RustFpsScene extends PixelScene {
 
             Gdx.gl.glDisable(GL20.GL_BLEND);
             drawHud(width, height);
+            if (depthTestWasEnabled) {
+                Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);
+            }
         }
 
         private void drawRoom(float width, float height) {
@@ -586,6 +595,19 @@ public final class RustFpsScene extends PixelScene {
                     height * 0.024f, 16);
             shapes.setColor(0.58f, 0.58f, 0.52f, 0.24f);
             shapes.circle(width * 0.88f, height * 0.16f, height * 0.052f, 24);
+
+            // Visible reload target; its hitbox is the matching ReloadArea above.
+            float buttonX = width * 0.63f;
+            float buttonY = height * 0.075f;
+            float buttonWidth = width * 0.16f;
+            float buttonHeight = height * 0.075f;
+            shapes.setColor(0.62f, 0.58f, 0.48f, 0.52f);
+            shapes.rect(buttonX - 2.0f, buttonY - 2.0f,
+                    buttonWidth + 4.0f, buttonHeight + 4.0f);
+            shapes.setColor(0.045f, 0.047f, 0.048f, 0.86f);
+            shapes.rect(buttonX, buttonY, buttonWidth, buttonHeight);
+            shapes.setColor(0.72f, 0.66f, 0.52f, 0.66f);
+            shapes.rect(buttonX, buttonY + buttonHeight - 2.0f, buttonWidth, 2.0f);
         }
 
         private void drawVignette(float width, float height) {
@@ -656,6 +678,9 @@ public final class RustFpsScene extends PixelScene {
                     + " / " + (int)state[RustFpsBridge.RESERVE_AMMO], 18.0f, height - 52.0f);
             font.setColor(new Color(0.50f, 0.50f, 0.46f, 1.0f));
             font.draw(batch, "RUST FPS TEST ARENA", 18.0f, height - 78.0f);
+            font.setColor(new Color(0.88f, 0.83f, 0.70f, 0.96f));
+            font.draw(batch, state[RustFpsBridge.RELOADING] > 0.5f ? "RELOADING" : "RELOAD",
+                    width * 0.65f, height * 0.12f);
             if (state[RustFpsBridge.RELOADING] > 0.5f) {
                 font.draw(batch, "RELOADING  "
                         + (int)(state[RustFpsBridge.RELOAD_PROGRESS] * 100.0f) + "%",
