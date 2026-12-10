@@ -1581,7 +1581,12 @@ mod tests {
         let imported_black_finish = mesh
             .triangles
             .iter()
-            .filter(|triangle| matches!(triangle.part, MeshPart::Receiver | MeshPart::Bolt | MeshPart::Magazine))
+            .filter(|triangle| {
+                matches!(
+                    triangle.part,
+                    MeshPart::Receiver | MeshPart::Bolt | MeshPart::Magazine
+                )
+            })
             .flat_map(|triangle| triangle.base_color)
             .collect::<Vec<_>>();
         assert!(!imported_black_finish.is_empty());
