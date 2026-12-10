@@ -260,11 +260,13 @@ fn shade_triangle(points: [[f32; 3]; 3], base: [f32; 3]) -> [f32; 3] {
     // hard material blocks without turning the weapon into a flat silhouette.
     let light = normalize([-0.38, 0.72, 0.58]);
     let diffuse = (normal[0] * light[0] + normal[1] * light[1] + normal[2] * light[2]).abs();
-    let intensity = 0.25 + diffuse * 0.68;
+    // Lift the dark wood/receiver materials enough to remain readable against
+    // the nearly-black dungeon, while preserving the original material palette.
+    let intensity = 0.42 + diffuse * 0.58;
     [
-        (base[0] * intensity + 0.012).clamp(0.0, 1.0),
-        (base[1] * intensity + 0.014).clamp(0.0, 1.0),
-        (base[2] * intensity + 0.018).clamp(0.0, 1.0),
+        (base[0] * intensity * 1.16 + 0.020).clamp(0.0, 1.0),
+        (base[1] * intensity * 1.16 + 0.022).clamp(0.0, 1.0),
+        (base[2] * intensity * 1.16 + 0.026).clamp(0.0, 1.0),
     ]
 }
 
@@ -332,8 +334,9 @@ fn transform_vertex(
     // Keep the weapon anchored in the lower-right view while giving every
     // vertex its own camera-space depth: near stock parts appear larger than
     // the barrel and front sight, instead of flattening the mesh to a sprite.
-    let mut local_x = point[0] * 0.48 + point[2] * 0.66;
-    let mut local_y = point[1] * 0.58 + point[2] * 0.24;
+    let viewmodel_scale = 1.22;
+    let mut local_x = (point[0] * 0.48 + point[2] * 0.66) * viewmodel_scale;
+    let mut local_y = (point[1] * 0.58 + point[2] * 0.24) * viewmodel_scale;
     let roll_x = local_x * yaw_roll - local_y * yaw_roll * 0.14;
     let roll_y = local_y * yaw_roll + local_x * yaw_roll * 0.14;
     local_x = roll_x;
@@ -342,8 +345,11 @@ fn transform_vertex(
     let depth = (4.2 + point[0] * 0.24 + point[2] * 0.60).max(0.1);
     let focal_length = width.min(height) * 0.95;
     let perspective = focal_length / depth;
-    let center_x = width * 0.70;
-    let center_y = height * 0.22;
+    // Slightly left of the extreme screen edge and lower in the frame:
+    // this keeps the complete rifle visible on tall phone aspect ratios and
+    // leaves the lower-right fire control unobstructed.
+    let center_x = width * 0.66;
+    let center_y = height * 0.20;
     let recoil_x = -recoil * width * 0.014;
     let recoil_y = -recoil * height * 0.020;
 
@@ -497,6 +503,45 @@ mod tests {
             .flat_map(|triangle| [triangle[0], triangle[2], triangle[4]]);
         let min_x = xs.fold(f32::INFINITY, f32::min);
         assert!(min_x > 300.0 && min_x < 800.0);
+    }
+
+    #[test]
+    fn model_projection_remains_inside_portrait_and_landscape_viewports() {
+        let count = ak47_viewmodel_triangle_count().unwrap();
+        for (width, height) in [(1080.0, 2400.0), (2400.0, 1080.0)] {
+            let mut output = vec![0.0; count * FLOATS_PER_TRIANGLE];
+            let written =
+                render_ak47_viewmodel(width, height, ViewmodelPose::default(), &mut output)
+                    .unwrap();
+            assert_eq!(written, count);
+
+            let vertices = output.chunks_exact(FLOATS_PER_TRIANGLE).flat_map(|triangle| {
+                [
+                    (triangle[0], triangle[1]),
+                    (triangle[2], triangle[3]),
+                    (triangle[4], triangle[5]),
+                ]
+            });
+            let mut min_x = f32::INFINITY;
+            let mut max_x = f32::NEG_INFINITY;
+            let mut min_y = f32::INFINITY;
+            let mut max_y = f32::NEG_INFINITY;
+            let mut visible_vertices = 0usize;
+            for (x, y) in vertices {
+                assert!(x.is_finite() && y.is_finite());
+                min_x = min_x.min(x);
+                max_x = max_x.max(x);
+                min_y = min_y.min(y);
+                max_y = max_y.max(y);
+                if (0.0..=width).contains(&x) && (0.0..=height).contains(&y) {
+                    visible_vertices += 1;
+                }
+            }
+
+            assert!(min_x > width * 0.28 && max_x < width * 0.99);
+            assert!(min_y > height * 0.05 && max_y < height * 0.42);
+            assert!(visible_vertices > count * 3 * 95 / 100);
+        }
     }
 
     #[test]

@@ -24,6 +24,7 @@ import com.watabou.noosa.Camera;
 import com.watabou.noosa.Game;
 import com.watabou.noosa.PointerArea;
 import com.watabou.noosa.Visual;
+import com.watabou.noosa.audio.Music;
 
 /**
  * Android FPS test mode.
@@ -69,6 +70,10 @@ public final class RustFpsScene extends PixelScene {
     public void create() {
         super.create();
 
+        // The FPS mode is intentionally quiet: stop the previous dungeon/title
+        // soundtrack without changing the user's global music preference.
+        Music.INSTANCE.end();
+
         if (RustGameModeBridge.currentMode() != RustGameModeBridge.MODE_FPS
                 && !RustGameModeBridge.enterFpsMode()) {
             throw new IllegalStateException("Rust refused the FPS mode transition");
@@ -90,8 +95,9 @@ public final class RustFpsScene extends PixelScene {
         Game.inputHandler.addInputProcessor(touchInput);
 
         backArea = new BackArea(5.0f, 5.0f, 43.0f, 17.0f);
-        reloadArea = new ReloadArea(viewWidth * 0.63f, viewHeight * 0.85f,
-                viewWidth * 0.16f, viewHeight * 0.075f);
+        // Keep the reload touch box well clear of the fire/aim zone on tall screens.
+        reloadArea = new ReloadArea(viewWidth * 0.36f, viewHeight * 0.85f,
+                viewWidth * 0.22f, viewHeight * 0.075f);
         add(backArea);
         add(reloadArea);
     }
@@ -392,12 +398,20 @@ public final class RustFpsScene extends PixelScene {
             hudCamera.setToOrtho(false, width, height);
             shapes.setProjectionMatrix(hudCamera.combined);
             shapes.begin(ShapeRenderer.ShapeType.Filled);
-            drawWeapon();
+            drawVignette(width, height);
+            drawBodycamArtifacts(width, height);
+            shapes.end();
+
+            // Render the AK mesh in its own pass. This prevents scanline/grain
+            // overdraw and HUD geometry from exhausting the shared ShapeRenderer
+            // vertex batch, and makes the firearm double-sided on mobile GL drivers.
+            drawWeaponPass();
+
+            shapes.setProjectionMatrix(hudCamera.combined);
+            shapes.begin(ShapeRenderer.ShapeType.Filled);
             drawMuzzleFlash(width, height);
             drawCrosshair(width, height);
             drawTouchHints(width, height);
-            drawVignette(width, height);
-            drawBodycamArtifacts(width, height);
             shapes.end();
 
             Gdx.gl.glDisable(GL20.GL_BLEND);
@@ -596,6 +610,19 @@ public final class RustFpsScene extends PixelScene {
                     enemyWidth * 0.18f, Math.max(2.0f, enemyHeight * 0.018f));
         }
 
+        private void drawWeaponPass() {
+            boolean cullingWasEnabled = Gdx.gl.glIsEnabled(GL20.GL_CULL_FACE);
+            Gdx.gl.glDisable(GL20.GL_CULL_FACE);
+            Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
+            shapes.setProjectionMatrix(hudCamera.combined);
+            shapes.begin(ShapeRenderer.ShapeType.Filled);
+            drawWeapon();
+            shapes.end();
+            if (cullingWasEnabled) {
+                Gdx.gl.glEnable(GL20.GL_CULL_FACE);
+            }
+        }
+
         private void drawWeapon() {
             float[] triangles = bridge.ak47Triangles();
             for (int i = 0; i + 8 < triangles.length; i += 9) {
@@ -658,9 +685,9 @@ public final class RustFpsScene extends PixelScene {
             shapes.circle(width * 0.88f, height * 0.16f, height * 0.052f, 24);
 
             // Visible reload target; its hitbox is the matching ReloadArea above.
-            float buttonX = width * 0.63f;
+            float buttonX = width * 0.36f;
             float buttonY = height * 0.075f;
-            float buttonWidth = width * 0.16f;
+            float buttonWidth = width * 0.22f;
             float buttonHeight = height * 0.075f;
             shapes.setColor(0.62f, 0.58f, 0.48f, 0.52f);
             shapes.rect(buttonX - 2.0f, buttonY - 2.0f,
@@ -758,7 +785,7 @@ public final class RustFpsScene extends PixelScene {
             font.draw(batch, hostileLabel, width * 0.68f, height - 26.0f);
             font.setColor(new Color(0.88f, 0.83f, 0.70f, 0.96f));
             font.draw(batch, state[RustFpsBridge.RELOADING] > 0.5f ? "RELOADING" : "RELOAD",
-                    width * 0.65f, height * 0.12f);
+                    width * 0.40f, height * 0.12f);
             if (state[RustFpsBridge.RELOADING] > 0.5f) {
                 font.draw(batch, "RELOADING  "
                         + (int)(state[RustFpsBridge.RELOAD_PROGRESS] * 100.0f) + "%",
