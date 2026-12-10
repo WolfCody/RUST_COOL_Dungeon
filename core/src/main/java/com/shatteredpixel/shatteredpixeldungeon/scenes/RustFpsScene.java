@@ -721,7 +721,18 @@ public final class RustFpsScene extends PixelScene {
             font.draw(batch, "AK  " + (int)state[RustFpsBridge.MAGAZINE]
                     + " / " + (int)state[RustFpsBridge.RESERVE_AMMO], 18.0f, height - 52.0f);
             font.setColor(new Color(0.50f, 0.50f, 0.46f, 1.0f));
-            font.draw(batch, "RUST FPS TEST ARENA", 18.0f, height - 78.0f);
+            font.draw(batch, "DUNGEON FLOOR 01 / STONE HALLS", 18.0f, height - 78.0f);
+            int hostilesRemaining = 0;
+            int enemyCount = Math.max(0, Math.min(RustFpsBridge.MAX_ENEMIES,
+                    (int)state[RustFpsBridge.ENEMY_COUNT]));
+            for (int i = 0; i < enemyCount; i++) {
+                int base = RustFpsBridge.ENEMY_DATA_START
+                        + i * RustFpsBridge.ENEMY_DATA_STRIDE;
+                if (state[base + 3] > 0.5f) {
+                    hostilesRemaining++;
+                }
+            }
+            font.draw(batch, "HOSTILES  " + hostilesRemaining, width * 0.70f, height - 26.0f);
             font.setColor(new Color(0.88f, 0.83f, 0.70f, 0.96f));
             font.draw(batch, state[RustFpsBridge.RELOADING] > 0.5f ? "RELOADING" : "RELOAD",
                     width * 0.65f, height * 0.12f);
