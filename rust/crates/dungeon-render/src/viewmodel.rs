@@ -395,8 +395,8 @@ fn append_ellipsoid(
     radii: [f32; 3],
     color: [f32; 3],
 ) {
-    const LATITUDE_SEGMENTS: usize = 6;
-    const LONGITUDE_SEGMENTS: usize = 10;
+    const LATITUDE_SEGMENTS: usize = 4;
+    const LONGITUDE_SEGMENTS: usize = 8;
     let mut rings = vec![[[0.0_f32; 3]; LONGITUDE_SEGMENTS]; LATITUDE_SEGMENTS + 1];
 
     for latitude in 0..=LATITUDE_SEGMENTS {
@@ -435,8 +435,8 @@ fn append_tapered_segment(
     end_radius: f32,
     color: [f32; 3],
 ) {
-    const SIDES: usize = 8;
-    const RING_T: [f32; 5] = [0.0, 0.18, 0.50, 0.82, 1.0];
+    const SIDES: usize = 6;
+    const RING_T: [f32; 3] = [0.0, 0.5, 1.0];
     let axis = normalize([end[0] - start[0], end[1] - start[1], end[2] - start[2]]);
     let reference = if axis[2].abs() > 0.86 {
         [1.0, 0.0, 0.0]
@@ -482,18 +482,31 @@ fn append_tapered_segment(
         }
     }
 
-    append_ellipsoid(
-        triangles,
-        start,
-        [start_radius, start_radius * 0.90, start_radius * 0.82],
-        color,
-    );
-    append_ellipsoid(
-        triangles,
-        end,
-        [end_radius, end_radius * 0.90, end_radius * 0.82],
-        color,
-    );
+    let start_inside = [
+        start[0] + axis[0] * 0.01,
+        start[1] + axis[1] * 0.01,
+        start[2] + axis[2] * 0.01,
+    ];
+    let end_inside = [
+        end[0] - axis[0] * 0.01,
+        end[1] - axis[1] * 0.01,
+        end[2] - axis[2] * 0.01,
+    ];
+    for side in 0..SIDES {
+        let next = (side + 1) % SIDES;
+        append_oriented_triangle(
+            triangles,
+            [start, rings[0][side], rings[0][next]],
+            color,
+            start_inside,
+        );
+        append_oriented_triangle(
+            triangles,
+            [end, rings[RING_T.len() - 1][next], rings[RING_T.len() - 1][side]],
+            color,
+            end_inside,
+        );
+    }
 }
 
 /// Two low-poly black-wolf paws built in the rifle's local space.
