@@ -116,13 +116,9 @@ pub fn advance_combat(
                 origin: aim_ray.origin,
                 direction: pellet_direction,
             };
-            if let Some(hit) = resolve_hitscan(
-                pellet_ray,
-                targets,
-                profile.max_range,
-                wall_distance,
-            )
-            .map_err(CombatError::Hitscan)?
+            if let Some(hit) =
+                resolve_hitscan(pellet_ray, targets, profile.max_range, wall_distance)
+                    .map_err(CombatError::Hitscan)?
             {
                 if let Some(existing) = impacts
                     .iter_mut()

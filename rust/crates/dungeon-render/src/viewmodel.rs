@@ -120,7 +120,8 @@ fn ak47_mesh() -> Result<&'static ViewmodelMesh, ViewmodelError> {
 fn saiga12_mesh() -> Result<&'static ViewmodelMesh, ViewmodelError> {
     match SAIGA12_MESH.get_or_init(|| {
         let mut mesh = ak47_mesh()?.clone();
-        mesh.triangles.retain(|triangle| triangle.part != MeshPart::Magazine);
+        mesh.triangles
+            .retain(|triangle| triangle.part != MeshPart::Magazine);
 
         for triangle in &mut mesh.triangles {
             if triangle.part == MeshPart::Receiver {
