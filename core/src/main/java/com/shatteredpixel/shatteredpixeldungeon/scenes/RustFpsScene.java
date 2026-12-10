@@ -346,6 +346,7 @@ public final class RustFpsScene extends PixelScene {
         private final OrthographicCamera renderCamera = new OrthographicCamera();
         private final OrthographicCamera hudCamera = new OrthographicCamera();
         private final Texture wallAtlas;
+        private final Texture wolfHealthIcon;
         private int grainFrame;
 
         FpsFrameLayer() {
@@ -359,6 +360,15 @@ public final class RustFpsScene extends PixelScene {
                 // Keep the solid-color fallback if an optional texture cannot be loaded.
             }
             wallAtlas = atlas;
+
+            Texture healthIcon = null;
+            try {
+                healthIcon = new Texture(Gdx.files.internal("ui/wolf_health_icon.png"));
+                healthIcon.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+            } catch (RuntimeException ignored) {
+                // The textual HP value and bar remain usable if the optional wolf icon is absent.
+            }
+            wolfHealthIcon = healthIcon;
         }
 
         @Override
@@ -759,17 +769,49 @@ public final class RustFpsScene extends PixelScene {
 
         private void drawHud(float width, float height) {
             float[] state = bridge.state();
+            int hp = Math.max(0, (int)state[RustFpsBridge.PLAYER_HP]);
+            int maxHp = activeLevelSnapshot == null ? 100 : Math.max(1, activeLevelSnapshot.playerHp);
+            float healthRatio = clamp(hp / (float)maxHp, 0.0f, 1.0f);
+            float barWidth = Math.min(150.0f, Math.max(104.0f, width * 0.22f));
+            float barX = 78.0f;
+            float barY = height - 52.0f;
+
             hudCamera.setToOrtho(false, width, height);
+            shapes.setProjectionMatrix(hudCamera.combined);
+            shapes.begin(ShapeRenderer.ShapeType.Filled);
+            shapes.setColor(0.025f, 0.028f, 0.032f, 0.96f);
+            shapes.rect(barX, barY, barWidth, 9.0f);
+            if (healthRatio > 0.55f) {
+                shapes.setColor(0.16f, 0.34f, 0.23f, 1.0f);
+            } else if (healthRatio > 0.25f) {
+                shapes.setColor(0.43f, 0.31f, 0.13f, 1.0f);
+            } else {
+                shapes.setColor(0.48f, 0.13f, 0.12f, 1.0f);
+            }
+            shapes.rect(barX + 1.0f, barY + 1.0f,
+                    Math.max(0.0f, (barWidth - 2.0f) * healthRatio), 7.0f);
+            shapes.end();
+
+            shapes.begin(ShapeRenderer.ShapeType.Line);
+            shapes.setColor(0.48f, 0.49f, 0.47f, 0.92f);
+            shapes.rect(barX, barY, barWidth, 9.0f);
+            shapes.end();
+
             batch.setProjectionMatrix(hudCamera.combined);
             batch.begin();
+            if (wolfHealthIcon != null) {
+                batch.draw(wolfHealthIcon, 14.0f, height - 72.0f, 56.0f, 56.0f);
+            }
+            font.setColor(new Color(0.90f, 0.89f, 0.84f, 1.0f));
+            font.draw(batch, "HP  " + hp + " / " + maxHp, barX, height - 27.0f);
             font.setColor(new Color(0.83f, 0.82f, 0.76f, 1.0f));
-            font.draw(batch, "HP  " + (int)state[RustFpsBridge.PLAYER_HP], 18.0f, height - 26.0f);
             font.draw(batch, "AK  " + (int)state[RustFpsBridge.MAGAZINE]
-                    + " / " + (int)state[RustFpsBridge.RESERVE_AMMO], 18.0f, height - 52.0f);
+                    + " / " + (int)state[RustFpsBridge.RESERVE_AMMO], barX, height - 76.0f);
             font.setColor(new Color(0.50f, 0.50f, 0.46f, 1.0f));
             font.draw(batch, activeLevelSnapshot == null
                     ? "FPS TRAINING / STONE HALLS"
-                    : "CAMPAIGN FLOOR / FPS PREVIEW", 18.0f, height - 78.0f);
+                    : "CAMPAIGN FLOOR / FPS PREVIEW", barX, height - 100.0f);
+
             int hostilesRemaining = 0;
             int enemyCount = Math.max(0, Math.min(RustFpsBridge.MAX_ENEMIES,
                     (int)state[RustFpsBridge.ENEMY_COUNT]));
@@ -823,6 +865,9 @@ public final class RustFpsScene extends PixelScene {
             shapes.dispose();
             if (wallAtlas != null) {
                 wallAtlas.dispose();
+            }
+            if (wolfHealthIcon != null) {
+                wolfHealthIcon.dispose();
             }
             super.destroy();
         }
