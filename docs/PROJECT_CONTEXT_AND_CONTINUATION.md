@@ -52,6 +52,15 @@ This is a **seed-preserving adapter**, not yet a Rust replacement for all dungeo
 - Do not replace the Java generator until deterministic golden fixtures prove parity for the same seed, depth, branch and challenge flags: room graph/bounds, tile map, doors/transitions, traps/plants/blobs/custom tiles, mob classes/positions, generated loot and final RNG stream state.
 - The fastest safe conversion is to mesh the existing `Level.map` directly. Do not roll a second RNG stream to build the visual copy.
 
+### Floor identity and Chasm/fall hand-off
+
+Each live `FpsLevelSnapshot` now retains the exact generated Java `Level` object it captured, in addition to `Dungeon.seed`, `Dungeon.depth` and `Dungeon.branch`. Before refreshing tile, collision, Mob or Heap data, `isCurrentFloor()` checks object identity and all three campaign identity fields. A same-sized next floor is never accepted as an update to the old Rust session.
+
+When the original `Chasm.heroFall()` requests `InterlevelScene.Mode.FALL`, it notifies the active campaign FPS scene. The old Rust session is handed off without restoring the player's pre-fall position, the original `InterlevelScene` still owns fall damage/destination/seed progression and floor load, and its existing one-shot transition hook starts a fresh FPS snapshot after the next original floor is ready.
+
+This preserves the original fall path; it does not make blocked pit cells walkable. Normal pit traversal still needs a dedicated height-aware player collision/fall model shared consistently with enemy navigation before ordinary movement into chasms can be enabled.
+
+
 ### Current world conversion boundary
 
 - `dungeon-render::world_mesh::build_grid_mesh` generates triangle geometry for floors, ceilings, walls/boundaries, height transitions, chasms and selected low-poly tile props.
