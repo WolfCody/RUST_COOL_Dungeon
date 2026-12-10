@@ -16,7 +16,9 @@ use jni::{
     JNIEnv,
 };
 use kira::{
-    effect::reverb::ReverbBuilder, sound::static_sound::StaticSoundData, track::MainTrackBuilder,
+    effect::reverb::ReverbBuilder,
+    sound::static_sound::{StaticSoundData, StaticSoundSettings},
+    track::MainTrackBuilder,
     AudioManager, AudioManagerSettings, DefaultBackend, Tween,
 };
 
@@ -28,6 +30,7 @@ struct WeaponAudioEngine {
     manager: AudioManager<DefaultBackend>,
     shots: Vec<StaticSoundData>,
     shot_rng: u32,
+    pitch_rng: u32,
     magazine_release: StaticSoundData,
     saiga_shot: StaticSoundData,
     rifle_casing: StaticSoundData,
@@ -79,6 +82,7 @@ impl WeaponAudioEngine {
             manager,
             shots,
             shot_rng: 0xA341_316C,
+            pitch_rng: 0x51A7_2026,
             magazine_release,
             saiga_shot,
             rifle_casing,
@@ -108,9 +112,12 @@ impl WeaponAudioEngine {
             // Select among independently recorded reports without allocating
             // or decoding anything during the firing event.
             if let Some(selected) = crate::next_shot_variant(&mut self.shot_rng, self.shots.len()) {
-                // Play the selected owner-approved take without pitch, rate,
-                // EQ or per-shot gain variation.
-                let shot = self.shots[selected].clone();
+                // Keep the original CC0 recording intact and vary playback
+                // speed/pitch slightly per shot to avoid automatic-fire repetition.
+                let playback_rate = crate::next_shot_pitch_variation(&mut self.pitch_rng);
+                let shot = self.shots[selected].with_settings(
+                    StaticSoundSettings::new().playback_rate(playback_rate),
+                );
                 let _ = self.manager.play(shot);
             }
         }
