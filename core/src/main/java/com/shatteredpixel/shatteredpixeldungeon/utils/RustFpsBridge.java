@@ -3,11 +3,12 @@ package com.shatteredpixel.shatteredpixeldungeon.utils;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsLevelSnapshot;
 
 /**
- * Narrow Android/JNI presentation boundary for the Rust-owned FPS test arena.
+ * Narrow Android/JNI boundary for the Rust-owned FPS simulation and GPU data.
  *
- * Gameplay simulation, arena generation, collision, DDA queries, weapon state,
- * damage and AK mesh parsing/projection are owned by Rust. This class only
- * transfers one input snapshot and reusable render buffers per frame.
+ * The original Java Level supplies its generated campaign snapshot. Rust owns
+ * fixed-step simulation, collision, gameplay DDA queries, weapon state, enemy
+ * brains, item snapshots and GPU-ready world/AK vertex streams. Android sends
+ * one input snapshot per frame and uploads mesh revisions only when needed.
  */
 public final class RustFpsBridge implements AutoCloseable {
 
