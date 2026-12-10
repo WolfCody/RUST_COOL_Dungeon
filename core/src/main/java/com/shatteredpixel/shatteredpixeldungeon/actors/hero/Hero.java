@@ -1257,7 +1257,9 @@ public class Hero extends Char {
 					if (Dungeon.level.getTransition(pos) != null){
 						throwItems();
 					} else {
-						heap.sprite.drop();
+						if (heap.hasRenderSprite()) {
+							heap.sprite.drop();
+						}
 					}
 
 					if (item instanceof Dewdrop

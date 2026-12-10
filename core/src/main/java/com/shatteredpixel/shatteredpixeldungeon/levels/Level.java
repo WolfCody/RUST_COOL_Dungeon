@@ -1014,8 +1014,12 @@ public abstract class Level implements Bundlable {
 			//create a dummy heap, give it a dummy sprite, don't add it to the game, and return it.
 			//effectively nullifies whatever the logic calling this wants to do, including dropping items.
 			Heap heap = new Heap();
-			ItemSprite sprite = heap.sprite = new ItemSprite();
-			sprite.link(heap);
+			if (ShatteredPixelDungeon.scene() instanceof GameScene) {
+				ItemSprite sprite = heap.sprite = new ItemSprite();
+				sprite.link(heap);
+			} else {
+				heap.sprite = new Heap.NoopItemSprite(heap);
+			}
 			return heap;
 
 		}
@@ -1047,10 +1051,16 @@ public abstract class Level implements Bundlable {
 			heap.drop(item);
 		}
 		
-		if (Dungeon.level != null && ShatteredPixelDungeon.scene() instanceof GameScene) {
-			pressCell( cell );
+		if (ShatteredPixelDungeon.scene() instanceof GameScene) {
+			if (Dungeon.level != null) {
+				pressCell( cell );
+			}
+		} else if (!(heap.sprite instanceof Heap.NoopItemSprite)) {
+			// Keep legacy .sprite.drop() call sites safe while the FPS renderer
+			// owns world items and no GameScene ItemSprite is allocated.
+			heap.sprite = new Heap.NoopItemSprite(heap);
 		}
-		
+
 		return heap;
 	}
 	

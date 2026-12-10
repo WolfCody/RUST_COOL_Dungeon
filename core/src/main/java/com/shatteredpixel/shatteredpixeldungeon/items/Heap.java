@@ -23,6 +23,7 @@ package com.shatteredpixel.shatteredpixeldungeon.items;
 
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
+import com.shatteredpixel.shatteredpixeldungeon.ShatteredPixelDungeon;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Wraith;
@@ -47,6 +48,7 @@ import com.shatteredpixel.shatteredpixeldungeon.items.weapon.missiles.darts.Tipp
 import com.shatteredpixel.shatteredpixeldungeon.journal.Document;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSprite;
+import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.utils.GLog;
 import com.watabou.noosa.audio.Sample;
 import com.watabou.utils.Bundlable;
@@ -80,7 +82,37 @@ public class Heap implements Bundlable {
 	public boolean hidden = false; //sets alpha to 15%
 	
 	public LinkedList<Item> items = new LinkedList<>();
+
+	/**
+	 * A no-render placeholder for heaps that exist while the custom FPS scene is
+	 * active. Normal GameScene heaps use pooled ItemSprites; FPS mode renders
+	 * world loot itself and must not call pixel-scene animation methods.
+	 */
+	public static class NoopItemSprite extends ItemSprite {
+
+		public NoopItemSprite(Heap heap) {
+			super();
+			this.heap = heap;
+		}
+
+		@Override public void link() {}
+		@Override public void link(Heap heap) { this.heap = heap; }
+		@Override public void drop() {}
+		@Override public void drop(int from) {}
+		@Override public ItemSprite view(Item item) { return this; }
+		@Override public ItemSprite view(Heap heap) { this.heap = heap; return this; }
+		@Override public void place(int cell) {}
+		@Override public void kill() {}
+		@Override public void visible(boolean value) {}
+	}
+
 	
+	public boolean hasRenderSprite() {
+		return sprite != null
+				&& !(sprite instanceof NoopItemSprite)
+				&& ShatteredPixelDungeon.scene() instanceof GameScene;
+	}
+
 	public void open( Hero hero ) {
 		switch (type) {
 		case TOMB:
@@ -109,10 +141,14 @@ public class Heap implements Bundlable {
 		ArrayList<Item> bonus = RingOfWealth.tryForBonusDrop(hero, 1);
 		if (bonus != null && !bonus.isEmpty()) {
 			items.addAll(0, bonus);
-			RingOfWealth.showFlareForBonusDrop(sprite);
+			if (hasRenderSprite()) {
+				RingOfWealth.showFlareForBonusDrop(sprite);
+			}
 		}
-		sprite.link();
-		sprite.drop();
+		if (hasRenderSprite()) {
+			sprite.link();
+			sprite.drop();
+		}
 	}
 	
 	public Heap setHauntedIfCursed(){
@@ -139,7 +175,7 @@ public class Heap implements Bundlable {
 		Item item = items.removeFirst();
 		if (items.isEmpty()) {
 			destroy();
-		} else if (sprite != null) {
+		} else if (hasRenderSprite()) {
 			sprite.view(this).place( pos );
 		}
 		
@@ -175,7 +211,7 @@ public class Heap implements Bundlable {
 			items.addFirst( item );
 		}
 		
-		if (sprite != null) {
+		if (hasRenderSprite()) {
 			sprite.view(this).place( pos );
 		}
 
@@ -207,7 +243,7 @@ public class Heap implements Bundlable {
 		items.remove(a);
 		if (items.isEmpty()){
 			destroy();
-		} else if (sprite != null) {
+		} else if (hasRenderSprite()) {
 			sprite.view(this).place( pos );
 		}
 	}
@@ -256,7 +292,7 @@ public class Heap implements Bundlable {
 			
 			if (isEmpty()) {
 				destroy();
-			} else if (sprite != null) {
+			} else if (hasRenderSprite()) {
 				sprite.view(this).place( pos );
 			}
 			
@@ -270,8 +306,10 @@ public class Heap implements Bundlable {
 		//breaks open most standard containers, mimics die.
 		if (type == Type.CHEST || type == Type.SKELETON) {
 			type = Type.HEAP;
-			sprite.link();
-			sprite.drop();
+			if (hasRenderSprite()) {
+				sprite.link();
+				sprite.drop();
+			}
 			return;
 		}
 
@@ -312,7 +350,7 @@ public class Heap implements Bundlable {
 
 			if (isEmpty()){
 				destroy();
-			} else if (sprite != null) {
+			} else if (hasRenderSprite()) {
 				sprite.view(this).place( pos );
 			}
 		}
@@ -341,7 +379,7 @@ public class Heap implements Bundlable {
 		if (frozen) {
 			if (isEmpty()) {
 				destroy();
-			} else if (sprite != null) {
+			} else if (hasRenderSprite()) {
 				sprite.view(this).place( pos );
 			}
 		}
@@ -362,7 +400,7 @@ public class Heap implements Bundlable {
 	
 	public void destroy() {
 		Dungeon.level.heaps.remove( this.pos );
-		if (sprite != null) {
+		if (hasRenderSprite()) {
 			sprite.kill();
 		}
 		items.clear();
