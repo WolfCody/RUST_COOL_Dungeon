@@ -28,7 +28,7 @@ pub fn next_shot_variation(state: &mut u32) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::next_shot_variant;
+    use super::{next_shot_variant, next_shot_variation};
 
     #[test]
     fn shot_selector_handles_empty_and_single_take_sets() {
