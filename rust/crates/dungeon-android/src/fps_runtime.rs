@@ -1437,6 +1437,9 @@ mod tests {
         let session = AndroidFpsSession::new(FpsSessionConfig {
             width: 20,
             height: 18,
+            world_seed: 0,
+            depth: 0,
+            branch: 0,
             entrance_cell: 4 * 20 + 4,
             exit_cell: None,
             solid,
