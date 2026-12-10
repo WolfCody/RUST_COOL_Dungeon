@@ -1639,7 +1639,8 @@ mod tests {
         let triangle_count = ak47_viewmodel_triangle_count().unwrap();
         let mut output = vec![
             0.0_f32;
-            triangle_count * 3 * GPU_VIEWMODEL_VERTEX_STRIDE + GPU_VIEWMODEL_METADATA_FLOATS
+            triangle_count * 3 * GPU_VIEWMODEL_VERTEX_STRIDE
+                + GPU_VIEWMODEL_METADATA_FLOATS
         ];
         let written = render_ak47_viewmodel_gpu(ViewmodelPose::default(), &mut output).unwrap();
         assert_eq!(written, triangle_count);
