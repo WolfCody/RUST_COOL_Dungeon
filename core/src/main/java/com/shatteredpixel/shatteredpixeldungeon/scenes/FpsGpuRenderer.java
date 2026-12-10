@@ -418,7 +418,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
                     .mulAdd(axisX, 1.23f)
                     .mulAdd(axisY, 0.12f)
                     .mulAdd(axisZ, 0.185f);
-            flashlightDirection.set(axisX).nor();
+            // Keep the body-mounted lamp aimed along the authoritative look
+            // direction; the viewmodel's small visual cant must not steer the
+            // world flashlight or the Rust gameplay aim ray.
+            flashlightDirection.set(weaponCamera.direction).nor();
             float flashlightIntensity = clamp(state[RustFpsBridge.FLASHLIGHT_ON], 0.0f, 1.0f);
 
             drawWorldMesh(worldMesh, worldVertexCount, worldCamera, flashPosition, flash,
@@ -601,7 +604,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
         float bobX = (float)Math.sin(phase) * 0.027f;
         float bobY = (float)Math.sin(2.0f * phase) * 0.022f;
         float sway = state[RustFpsBridge.CAMERA_YAW_SWAY];
-        float modelScale = saiga12 ? 0.46f : 0.45f;
+        // Keep the GPU rig at the same visual scale as the original Rust
+        // screen-space projection (about 0.14 screen units per model unit).
+        // The previous 0.45 / 2.16 anchor made the close receiver dominate.
+        float modelScale = saiga12 ? 0.43f : 0.43f;
 
         // Measure camera angular velocity, but never delay the actual camera or
         // Rust aim ray. Only this viewmodel presentation rig receives spring lag.
@@ -649,15 +655,20 @@ public final class FpsGpuRenderer implements AutoCloseable {
         // paws farther down and slightly right, while moving them a little farther
         // from the camera so the hands stay inside the landscape frame.
         // Recoil remains presentation-only; the camera and Rust aim ray are untouched.
+        // Body-camera composition is calibrated against the Rust viewmodel's
+        // tested side-profile projection: muzzle near the aiming lane, receiver
+        // and stock lower-right. The old 2.16 / +0.50 / -0.78 anchor pushed the
+        // stock and magazine below the frame and viewed the +X rifle axis almost
+        // straight down its bore, leaving only a compressed front silhouette.
         weaponPosition.set(weaponCamera.position)
-                .mulAdd(weaponCamera.direction, (saiga12 ? 2.12f : 2.16f) - recoil * 0.18f)
-                .mulAdd(right, 0.50f + bobX + sway * 0.10f + lagX)
-                .mulAdd(up, (saiga12 ? -0.80f : -0.78f) + bobY
-                        - recoil * 0.070f + lagY);
+                .mulAdd(weaponCamera.direction, (saiga12 ? 2.25f : 2.25f) - recoil * 0.12f)
+                .mulAdd(right, 0.98f + bobX + sway * 0.10f + lagX)
+                .mulAdd(up, (saiga12 ? -0.42f : -0.42f) + bobY
+                        - recoil * 0.055f + lagY);
 
-        // Local +X is stock-to-muzzle, +Y is up and +Z is weapon width.
-        // Keep a modest three-quarter bodycam cant so the rifle/paws read as a
-        // held object rather than a view straight down the barrel.
+        // Rust's mesh contract is +X stock-to-muzzle, +Y up, +Z width.
+        // Keep the rifle slightly canted away from a pure end-on view so its
+        // receiver, magazine and stock remain legible in the landscape frame.
         weaponForward.set(weaponCamera.direction)
                 .rotate(up, (float)Math.toDegrees(lagYaw))
                 .rotate(right, (float)Math.toDegrees(lagPitch)).nor();
@@ -665,7 +676,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 .rotate(right, (float)Math.toDegrees(lagPitch))
                 .rotate(weaponForward, (float)Math.toDegrees(lagRoll))
                 .mulAdd(weaponForward, -weaponUp.dot(weaponForward)).nor();
-        barrelForward.set(weaponForward).mulAdd(right, -0.18f).nor();
+        barrelForward.set(weaponForward).mulAdd(right, -0.26f).nor();
         // Gram-Schmidt after the bodycam cant keeps local X/Y perpendicular.
         weaponUp.mulAdd(barrelForward, -weaponUp.dot(barrelForward)).nor();
 
