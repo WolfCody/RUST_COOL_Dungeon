@@ -239,7 +239,10 @@ dependencies = [
 [[package]]
 name = "dungeon-render"
 version = "0.1.0"
-dependencies = []
+dependencies = [
+ "gltf",
+ "serde_json",
+]
 
 [[package]]
 name = "equivalent"
