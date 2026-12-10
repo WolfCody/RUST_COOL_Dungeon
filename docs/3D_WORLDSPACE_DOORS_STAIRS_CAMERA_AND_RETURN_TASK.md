@@ -94,3 +94,10 @@ The current Rust gameplay path is still planar, not height-aware:
 - The original campaign's entrance/exit are inter-floor transitions, not a per-cell elevation field. The Java `Level` terrain map does not currently provide arbitrary room-floor Z values.
 
 Therefore a set of decorative stair triangles would not implement traversal. The next real stairs milestone requires one shared height contract across: per-cell elevation/ceiling metadata, Rust player vertical position and step/fall rules, collision, enemy navigation and hitboxes, raycasts, world mesh, and Android snapshot synchronization. Until that contract exists, the current exit-cell transition remains the campaign floor change and no fake in-place vertical traversal should be advertised.
+
+
+### 2026-12-10 — shared bodycam projection for the weapon
+
+- `1019501`: the world camera used a 100° horizontal FOV while the weapon camera used a separate 60° horizontal FOV, despite sharing the same position and orientation. This could make the rifle/paws appear detached from the bodycam perspective and distort their screen-space framing.
+- The weapon camera now reuses `worldCamera.fieldOfView`. This changes only viewmodel projection; the world camera, player transforms, Rust aim ray, hitscan and collision are not modified.
+- Device review is still required to judge the final AK size and lower-screen framing; no screenshot after this adjustment is available yet.
