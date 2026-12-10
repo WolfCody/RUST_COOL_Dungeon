@@ -16,9 +16,6 @@ dungeon-pathfinding = { path = "../dungeon-pathfinding" }
 dungeon-render = { path = "../dungeon-render" }
 jni = "=0.21.1"
 
-[target.'cfg(target_os = "android")'.dependencies]
-kira = "=0.12.6"
-ndk-context = "=0.1.1"
 
 [lints]
 workspace = true
