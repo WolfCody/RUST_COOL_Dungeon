@@ -69,18 +69,10 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int WORLD_MESH_REVISION = 451;
     public static final int GPU_VERTEX_STRIDE = 12;
 
-    public static final int RAY_STRIDE = 6;
-    public static final int RAY_DISTANCE = 0;
-    public static final int RAY_TEXTURE_U = 1;
-    public static final int RAY_SIDE = 2;
-    public static final int RAY_SCREEN_LEFT = 3;
-    public static final int RAY_SCREEN_RIGHT = 4;
-    public static final int RAY_MATERIAL = 5;
     public static final int VIEWMODEL_FLOATS_PER_TRIANGLE = 12;
     public static final int VIEWMODEL_METADATA_FLOATS = 3;
 
     private final float[] state = new float[STATE_FLOATS];
-    private final float[] columns;
     private final float[] ak47Triangles;
     private float[] worldMeshVertices;
     private long worldMeshRevision;
@@ -88,22 +80,13 @@ public final class RustFpsBridge implements AutoCloseable {
     private final String[] backpackNames;
     private long handle;
 
-    public RustFpsBridge(int renderColumns) {
-        this(renderColumns, null);
-    }
-
-    public RustFpsBridge(int renderColumns, FpsLevelSnapshot levelSnapshot) {
-        if (renderColumns <= 0 || renderColumns > 1024) {
-            throw new IllegalArgumentException("FPS render columns must be between 1 and 1024");
-        }
-
+    public RustFpsBridge(FpsLevelSnapshot levelSnapshot) {
         RustLibrary.ensureLoaded();
         int triangleCount = nativeAk47TriangleCount();
         if (triangleCount <= 0 || triangleCount > 3_200) {
             throw new IllegalStateException("Rust AK + wolf-paw viewmodel asset failed validation");
         }
 
-        columns = new float[renderColumns * RAY_STRIDE];
         ak47Triangles = new float[triangleCount * VIEWMODEL_FLOATS_PER_TRIANGLE
                 + VIEWMODEL_METADATA_FLOATS];
         if (levelSnapshot == null) {
@@ -152,10 +135,6 @@ public final class RustFpsBridge implements AutoCloseable {
         return state;
     }
 
-    public float[] columns() {
-        return columns;
-    }
-
     public float[] worldMeshVertices() {
         return worldMeshVertices;
     }
@@ -168,10 +147,6 @@ public final class RustFpsBridge implements AutoCloseable {
         int index = instanceId - 1;
         return index >= 0 && index < backpackNames.length
                 ? backpackNames[index] : "Unknown item";
-    }
-
-    public int columnCount() {
-        return columns.length / RAY_STRIDE;
     }
 
     public float[] ak47Triangles() {
@@ -223,13 +198,6 @@ public final class RustFpsBridge implements AutoCloseable {
         }
         worldMeshVertices = updated;
         worldMeshRevision = revision;
-    }
-
-    public void castColumns(float fieldOfViewRadians, float maxDistance) {
-        requireOpen();
-        if (!nativeCastColumns(handle, fieldOfViewRadians, maxDistance, columns)) {
-            throw new IllegalStateException("Rust FPS raycast failed");
-        }
     }
 
     public void renderAk47(float width, float height, float recoil,
@@ -384,8 +352,6 @@ public final class RustFpsBridge implements AutoCloseable {
             float moveForward, float moveRight, float lookX, float lookY,
             boolean sprint, boolean triggerHeld, boolean reloadPressed,
             boolean flashlightTogglePressed, float[] output, float[] weaponOutput);
-    private static native boolean nativeCastColumns(long handle, float fieldOfView,
-            float maxDistance, float[] output);
     private static native boolean nativeResetClock(long handle);
     private static native void nativeDestroy(long handle);
 }
