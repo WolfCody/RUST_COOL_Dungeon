@@ -164,7 +164,8 @@ public final class RustFpsBridge implements AutoCloseable {
         return ak47GpuVertices;
     }
 
-    public String backpackName(int index) {
+    public String backpackNameForId(int instanceId) {
+        int index = instanceId - 1;
         return index >= 0 && index < backpackNames.length
                 ? backpackNames[index] : "Unknown item";
     }
