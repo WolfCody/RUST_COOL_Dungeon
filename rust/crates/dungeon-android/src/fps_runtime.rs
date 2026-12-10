@@ -792,6 +792,119 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     handle
 }
 
+/// Reconstruct a lightweight real-time combat profile from the original
+/// Shattered Pixel Dungeon mob family. The original class still owns campaign
+/// loot, progression and turn-based behavior when the FPS scene is closed.
+fn enemy_config_from_snapshot(profile: i32, visual_kind: i32) -> EnemyConfig {
+    match profile {
+        1 => EnemyConfig {
+            move_speed: 2.8,
+            acceleration: 24.0,
+            attack_windup_seconds: 0.18,
+            attack_recovery_seconds: 0.36,
+            attack_damage: 8,
+            ..EnemyConfig::default()
+        },
+        2 => EnemyConfig {
+            sight_range: 9.0,
+            attack_range: 1.2,
+            move_speed: 1.45,
+            acceleration: 14.0,
+            collision_radius: 0.25,
+            attack_windup_seconds: 0.42,
+            attack_recovery_seconds: 0.82,
+            memory_seconds: 2.2,
+            attack_damage: 17,
+            ..EnemyConfig::default()
+        },
+        _ => match visual_kind {
+            // Rats, bats and bees: quick, fragile creatures with short attacks.
+            1 | 5 | 6 => EnemyConfig {
+                move_speed: 2.95,
+                acceleration: 23.0,
+                collision_radius: 0.22,
+                attack_range: 0.82,
+                attack_windup_seconds: 0.16,
+                attack_recovery_seconds: 0.40,
+                attack_damage: 7,
+                ..EnemyConfig::default()
+            },
+            // Snakes and scorpions: deliberate lunges with a little extra reach.
+            2 | 13 => EnemyConfig {
+                move_speed: 2.15,
+                acceleration: 18.0,
+                collision_radius: 0.30,
+                attack_range: 1.25,
+                attack_windup_seconds: 0.25,
+                attack_recovery_seconds: 0.58,
+                attack_damage: 11,
+                ..EnemyConfig::default()
+            },
+            // Gnolls and thieves: mobile humanoids that keep pressure on the player.
+            3 | 15 => EnemyConfig {
+                move_speed: 2.35,
+                acceleration: 19.0,
+                collision_radius: 0.34,
+                attack_range: 1.05,
+                attack_windup_seconds: 0.30,
+                attack_recovery_seconds: 0.60,
+                attack_damage: 10,
+                ..EnemyConfig::default()
+            },
+            // Crabs, brutes and golems: broad, slow and hard-hitting.
+            4 | 7 => EnemyConfig {
+                sight_range: 9.0,
+                attack_range: 1.25,
+                move_speed: 1.32,
+                acceleration: 11.0,
+                collision_radius: 0.44,
+                attack_windup_seconds: 0.48,
+                attack_recovery_seconds: 0.92,
+                memory_seconds: 2.4,
+                attack_damage: 18,
+                ..EnemyConfig::default()
+            },
+            // DM machines: heavy chassis with a long, telegraphed strike.
+            9 => EnemyConfig {
+                sight_range: 10.0,
+                attack_range: 1.4,
+                move_speed: 1.12,
+                acceleration: 9.0,
+                collision_radius: 0.46,
+                attack_windup_seconds: 0.62,
+                attack_recovery_seconds: 1.05,
+                memory_seconds: 2.8,
+                attack_damage: 20,
+                ..EnemyConfig::default()
+            },
+            // Slimes and mimics: short bursts and close-range ambushes.
+            10 | 11 => EnemyConfig {
+                move_speed: 1.8,
+                acceleration: 16.0,
+                collision_radius: 0.38,
+                attack_range: 1.05,
+                attack_windup_seconds: 0.36,
+                attack_recovery_seconds: 0.72,
+                attack_damage: 12,
+                ..EnemyConfig::default()
+            },
+            // Piranhas and floating eyes keep a modest radius; true ranged
+            // projectile behavior remains a separate combat milestone.
+            12 | 14 => EnemyConfig {
+                move_speed: 2.0,
+                acceleration: 15.0,
+                collision_radius: 0.28,
+                attack_range: 1.10,
+                attack_windup_seconds: 0.32,
+                attack_recovery_seconds: 0.70,
+                attack_damage: 10,
+                ..EnemyConfig::default()
+            },
+            _ => EnemyConfig::default(),
+        },
+    }
+}
+
 /// Convert a legacy campaign level's passability and selected living mobs into a
 /// Rust-owned real-time FPS session. The Java caller supplies data snapshots only.
 #[allow(unsafe_code, clippy::too_many_arguments)]
@@ -958,29 +1071,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         }
 
         let position = Vec2::new(enemy_x as f32 + 0.5, enemy_y as f32 + 0.5);
-        let config = match profile {
-            1 => EnemyConfig {
-                move_speed: 2.8,
-                acceleration: 24.0,
-                attack_windup_seconds: 0.18,
-                attack_recovery_seconds: 0.36,
-                attack_damage: 8,
-                ..EnemyConfig::default()
-            },
-            2 => EnemyConfig {
-                sight_range: 9.0,
-                attack_range: 1.2,
-                move_speed: 1.45,
-                acceleration: 14.0,
-                collision_radius: 0.25,
-                attack_windup_seconds: 0.42,
-                attack_recovery_seconds: 0.82,
-                memory_seconds: 2.2,
-                attack_damage: 17,
-                ..EnemyConfig::default()
-            },
-            _ => EnemyConfig::default(),
-        };
+        let config = enemy_config_from_snapshot(profile, visual_kind);
         enemy_spawns.push((7 + index as u64, position, enemy_hp, config));
         enemy_visual_kinds.push(visual_kind);
     }
@@ -1384,6 +1475,21 @@ mod tests {
             player_hp: 100,
         })
         .unwrap()
+    }
+
+    #[test]
+    fn legacy_mob_families_receive_distinct_rust_combat_profiles() {
+        let rat = enemy_config_from_snapshot(0, 1);
+        let snake = enemy_config_from_snapshot(0, 2);
+        let gnoll = enemy_config_from_snapshot(0, 3);
+        let brute = enemy_config_from_snapshot(0, 7);
+        let machine = enemy_config_from_snapshot(0, 9);
+
+        assert!(rat.move_speed > brute.move_speed);
+        assert!(rat.collision_radius < brute.collision_radius);
+        assert!(snake.attack_range > gnoll.attack_range);
+        assert!(machine.attack_damage > gnoll.attack_damage);
+        assert!(brute.attack_recovery_seconds > rat.attack_recovery_seconds);
     }
 
     #[test]
