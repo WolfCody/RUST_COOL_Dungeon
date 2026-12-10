@@ -349,7 +349,7 @@ public enum HeroClass {
 			case CLERIC:
 				return Assets.Splashes.CLERIC;
 			case WOLF_OPERATOR:
-				return Assets.Splashes.WARRIOR;
+				return Assets.Splashes.WOLF_OPERATOR;
 		}
 	}
 	
