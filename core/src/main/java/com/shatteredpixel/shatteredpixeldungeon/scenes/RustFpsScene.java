@@ -44,27 +44,29 @@ import com.watabou.noosa.audio.Music;
 public final class RustFpsScene extends PixelScene {
 
     private static final float MOVE_RADIUS = 58.0f;
-    private static final float RELOAD_X = 0.68f;
-    private static final float RELOAD_TOP = 0.46f;
-    private static final float RELOAD_WIDTH = 0.18f;
-    private static final float RELOAD_HEIGHT = 0.075f;
-    private static final float WEAPON_X = 0.50f;
-    private static final float WEAPON_TOP = 0.46f;
-    private static final float WEAPON_WIDTH = 0.15f;
-    private static final float WEAPON_HEIGHT = 0.075f;
-    private static final float FLASHLIGHT_X = 0.82f;
-    private static final float FLASHLIGHT_TOP = 0.60f;
-    private static final float FLASHLIGHT_WIDTH = 0.12f;
-    private static final float FLASHLIGHT_HEIGHT = 0.065f;
-    private static final float BACKPACK_X = 0.055f;
-    private static final float BACKPACK_TOP = 0.60f;
-    private static final float BACKPACK_WIDTH = 0.14f;
-    private static final float BACKPACK_HEIGHT = 0.065f;
-    private static final float LEAN_LEFT_X = 0.31f;
-    private static final float LEAN_RIGHT_X = 0.40f;
-    private static final float LEAN_TOP = 0.46f;
-    private static final float LEAN_WIDTH = 0.08f;
-    private static final float LEAN_HEIGHT = 0.075f;
+    // Keep action controls in the side margins so the centre of the FPS view
+    // remains clear. These same normalized bounds drive drawing and touch input.
+    private static final float RELOAD_X = 0.845f;
+    private static final float RELOAD_TOP = 0.565f;
+    private static final float RELOAD_WIDTH = 0.115f;
+    private static final float RELOAD_HEIGHT = 0.060f;
+    private static final float WEAPON_X = 0.705f;
+    private static final float WEAPON_TOP = 0.565f;
+    private static final float WEAPON_WIDTH = 0.115f;
+    private static final float WEAPON_HEIGHT = 0.060f;
+    private static final float FLASHLIGHT_X = 0.845f;
+    private static final float FLASHLIGHT_TOP = 0.455f;
+    private static final float FLASHLIGHT_WIDTH = 0.115f;
+    private static final float FLASHLIGHT_HEIGHT = 0.055f;
+    private static final float BACKPACK_X = 0.035f;
+    private static final float BACKPACK_TOP = 0.355f;
+    private static final float BACKPACK_WIDTH = 0.105f;
+    private static final float BACKPACK_HEIGHT = 0.055f;
+    private static final float LEAN_LEFT_X = 0.035f;
+    private static final float LEAN_RIGHT_X = 0.125f;
+    private static final float LEAN_TOP = 0.485f;
+    private static final float LEAN_WIDTH = 0.075f;
+    private static final float LEAN_HEIGHT = 0.060f;
 
     private static FpsLevelSnapshot pendingLevelSnapshot;
     private static RustFpsScene activeCampaignScene;
@@ -1142,8 +1144,8 @@ public final class RustFpsScene extends PixelScene {
                     + " / " + reserveLabel, barX, height - 76.0f * uiScale);
             font.setColor(new Color(0.76f, 0.73f, 0.64f, 0.92f));
             font.draw(batch, state[RustFpsBridge.FLASHLIGHT_ON] > 0.5f
-                    ? "WEAPON LIGHT  ON" : "WEAPON LIGHT  OFF",
-                    width * (FLASHLIGHT_X + 0.005f),
+                    ? "LIGHT ON" : "LIGHT OFF",
+                    width * (FLASHLIGHT_X + 0.012f),
                     height * (1.0f - FLASHLIGHT_TOP - FLASHLIGHT_HEIGHT * 0.34f));
             font.setColor(new Color(0.76f, 0.73f, 0.64f, 0.92f));
             font.draw(batch, "PACK",
@@ -1168,7 +1170,7 @@ public final class RustFpsScene extends PixelScene {
                     ? "HOSTILES  " + hostilesRemaining
                     : "TRACKED  " + hostilesRemaining + " / "
                             + activeLevelSnapshot.totalEnemies;
-            font.draw(batch, hostileLabel, width * 0.68f, height - 26.0f * uiScale);
+            font.draw(batch, hostileLabel, width * 0.80f, height - 26.0f * uiScale);
             font.setColor(new Color(0.88f, 0.83f, 0.70f, 0.96f));
             font.draw(batch, state[RustFpsBridge.RELOADING] > 0.5f ? "RELOADING" : "RELOAD",
                     width * (RELOAD_X + 0.015f),
