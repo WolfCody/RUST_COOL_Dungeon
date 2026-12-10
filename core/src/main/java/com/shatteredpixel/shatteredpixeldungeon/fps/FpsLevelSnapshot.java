@@ -295,6 +295,54 @@ public final class FpsLevelSnapshot {
             case "Thief":
             case "Bandit":
                 return 15;
+            case "Elemental":
+            case "VaultElemental":
+            case "VaultBossElemental":
+                return 16;
+            case "Necromancer":
+            case "SpectralNecromancer":
+            case "Shaman":
+            case "Warlock":
+                return 17;
+            case "Guard":
+            case "Monk":
+            case "Senior":
+            case "Succubus":
+                return 18;
+            case "FungalSentry":
+            case "FungalSpinner":
+            case "RotHeart":
+            case "RotLasher":
+                return 19;
+            case "CrystalGuardian":
+            case "CrystalSpire":
+            case "Pylon":
+            case "Statue":
+                return 20;
+            case "RipperDemon":
+            case "DemonSpawner":
+            case "TormentedSpirit":
+                return 21;
+            case "DwarfKing":
+            case "Tengu":
+            case "YogDzewa":
+            case "YogFist":
+                return 22;
+            case "Swarm":
+            case "Spinner":
+                return 23;
+            case "VaultRat":
+                return 1;
+            case "VaultGhoul":
+            case "VaultSkeleton":
+                return 8;
+            case "VaultGolem":
+                return 7;
+            case "VaultDM100":
+            case "VaultDM200":
+                return 9;
+            case "Acidic":
+                return 10;
             default:
                 return 0;
         }
