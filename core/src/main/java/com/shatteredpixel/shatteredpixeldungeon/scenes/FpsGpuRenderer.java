@@ -417,7 +417,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 .mulAdd(right, 0.34f + bobX + sway * 0.08f)
                 .mulAdd(up, -0.38f + bobY - recoil * 0.10f);
 
-        axisX.set(weaponCamera.direction).mulAdd(right, -0.28f).nor().scl(0.32f);
+        // Keep +X as the barrel axis, but yaw the rifle across the frame.
+        // This exposes the model's broad side to the bodycam instead of looking
+        // almost along its thickness; the negative-X stock stays to screen-right.
+        axisX.set(weaponCamera.direction).mulAdd(right, -0.65f).nor().scl(0.32f);
         axisY.set(up).scl(0.32f);
         axisZ.set(axisX).crs(up).nor().scl(0.32f);
 
