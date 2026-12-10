@@ -439,6 +439,10 @@ public final class FpsLevelSnapshot {
             case "Necromancer":
             case "SpectralNecromancer":
             case "Shaman":
+            // Shaman concrete colour variants are nested classes in Shaman.java.
+            case "RedShaman":
+            case "BlueShaman":
+            case "PurpleShaman":
             case "Warlock":
                 return 17;
             case "Guard":
