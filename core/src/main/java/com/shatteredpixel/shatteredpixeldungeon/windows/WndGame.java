@@ -30,6 +30,7 @@ import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.HeroSelectScene;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.InterlevelScene;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.RankingsScene;
+import com.shatteredpixel.shatteredpixeldungeon.scenes.RustFpsScene;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.TitleScene;
 import com.shatteredpixel.shatteredpixeldungeon.ui.Icons;
 import com.shatteredpixel.shatteredpixeldungeon.ui.RedButton;
@@ -72,6 +73,19 @@ public class WndGame extends Window {
 			} );
 			curBtn.icon(Icons.get(Icons.CHALLENGE_COLOR));
 		}
+
+        // Enter a separate Rust FPS simulation using a read-only snapshot
+        // of the current floor. Returning to the menu restores the turn-based scene.
+        if (Dungeon.level != null && Dungeon.hero != null && Dungeon.hero.isAlive()) {
+            addButton(curBtn = new RedButton("FPS MODE") {
+                @Override
+                protected void onClick() {
+                    hide();
+                    RustFpsScene.enterFromCurrentLevel();
+                }
+            });
+            curBtn.textColor(Window.TITLE_COLOR);
+        }
 
 		// Restart
 		if (Dungeon.hero == null || !Dungeon.hero.isAlive()) {
