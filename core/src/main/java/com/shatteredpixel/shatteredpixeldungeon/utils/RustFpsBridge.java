@@ -13,9 +13,9 @@ public final class RustFpsBridge implements AutoCloseable {
 
     public static final int ENEMY_COUNT = 31;
     public static final int ENEMY_DATA_START = 32;
-    public static final int ENEMY_DATA_STRIDE = 4;
+    public static final int ENEMY_DATA_STRIDE = 5;
     public static final int MAX_ENEMIES = 32;
-    public static final int STATE_FLOATS = 163;
+    public static final int STATE_FLOATS = 195;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
@@ -54,9 +54,9 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int EVENT_BOLT_RELEASED = 8;
     public static final int EVENT_EXIT_REACHED = 16;
 
-    public static final int BOLT_CYCLE = 160;
-    public static final int MUZZLE_FLASH = 161;
-    public static final int WORLD_MESH_REVISION = 162;
+    public static final int BOLT_CYCLE = 192;
+    public static final int MUZZLE_FLASH = 193;
+    public static final int WORLD_MESH_REVISION = 194;
     public static final int GPU_VERTEX_STRIDE = 12;
 
     public static final int RAY_STRIDE = 6;
