@@ -1225,8 +1225,8 @@ public final class RustFpsScene extends PixelScene {
                     float forwardDot = distance > 0.0001f
                             ? (dx * forwardX + dy * forwardY) / distance : 0.0f;
                     targetLabel = String.format(java.util.Locale.ROOT,
-                            "NEAR %d  D %.1f  %s",
-                            (int)state[nearestBase + 4], distance,
+                            "NEAR %d D %.1f DX %.1f DY %.1f DOT %.2f %s",
+                            (int)state[nearestBase + 4], distance, dx, dy, forwardDot,
                             forwardDot > 0.25f ? "AHEAD" : "BEHIND");
                 }
                 font.setColor(new Color(0.58f, 0.72f, 0.68f, 0.88f));
