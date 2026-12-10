@@ -9,7 +9,7 @@ use jni::sys::{jfloat, jint};
 use jni::JNIEnv;
 
 const FLOATS_PER_TRIANGLE: usize = VIEWMODEL_FLOATS_PER_TRIANGLE;
-const MAX_VIEWMODEL_FLOATS: usize = 32_768;
+const MAX_VIEWMODEL_FLOATS: usize = 65_536;
 
 fn throw_viewmodel_error(env: &mut JNIEnv<'_>, message: impl AsRef<str>) {
     let _ = env.throw_new("java/lang/IllegalStateException", message.as_ref());
