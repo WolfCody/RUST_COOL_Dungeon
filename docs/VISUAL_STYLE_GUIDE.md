@@ -92,3 +92,8 @@ This is a required art-direction gate for every new environment, prop, enemy, we
 - **Originality:** do not copy the reference's room layout, props, weapon meshes, characters, UI, textures, composition, effects or audio. Create original dungeon assets that follow the mood and rendering rules.
 
 A scene is art-direction compliant only when a gameplay screenshot from the Android runtime visibly demonstrates the low-resolution textured 3D treatment, hard practical lighting, restrained dirty palette, legible silhouettes and sharp HUD. A concept image or editor viewport alone is not renderer integration.
+
+
+## Preserved FPS and Wolf Operator reference material
+
+See [FPS camera and Wolf Operator references](FPS_VISUAL_REFERENCES.md). The reference images document camera framing, fish-eye/bodycam perspective, mobile control layout and the user's original wolf operator. They are guidance only; keep the existing renderer art direction and visual effects unchanged.
