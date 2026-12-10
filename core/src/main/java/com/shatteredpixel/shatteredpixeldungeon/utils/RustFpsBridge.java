@@ -293,16 +293,6 @@ public final class RustFpsBridge implements AutoCloseable {
         return sample;
     }
 
-    /** 0 = magazine release, 1 = insertion, 2 = bolt release. */
-    public byte[] generateFallbackMechanic(int kind) {
-        requireOpen();
-        byte[] sample = nativeGenerateFallbackMechanic(kind);
-        if (sample == null || sample.length <= 44) {
-            throw new IllegalStateException("Rust fallback mechanic sample generation failed");
-        }
-        return sample;
-    }
-
     /** Initialize the API 26+ native Kira/AAudio mixer; false selects LibGDX. */
     public boolean initializeNativeAudio(Object androidContext,
                                           byte[] shotOne, byte[] shotTwo,
