@@ -405,3 +405,17 @@ The issue contains five screenshots and the owner's annotation "мне каже�
 4. Confirm the AK's visual cant does not change Rust hitscan direction, crosshair, flashlight direction or campaign collision.
 5. Compare flashlight ON/OFF: the AK should remain readable in both states and must not turn into an overexposed white shape.
 6. Preserve already verified campaign invariants: Hero tile, HP and opened door state survive FPS → 2D.
+
+
+### GPU framing calibration details
+
+- Follow-up commit `a0c03f7` simplifies the shared AK/Saiga rig constants without changing the calibrated transform from `f8ecc4c`.
+- With horizontal FOV 100°, aspect ratio about 2.22, scale 0.43, camera-forward offset 2.25, right offset 0.98, up offset -0.42 and local-X cant of about 15° toward screen-left, the AK muzzle socket projects to approximately `x=59%` of the screen and a representative stock point to approximately `x=80%`. Their vertical positions are approximately `41%` and `21%` from the bottom, respectively.
+- These are calculated projection estimates from the source geometry and camera basis, not physical-device measurements. The next APK must be checked for the rifle being fully visible, readable and in the intended lower-right bodycam position.
+- The visual cant does not change the Rust camera ray/hitscan. The flashlight remains aligned with camera-forward rather than following the cosmetic cant.
+
+### Noosa shader-cache handoff patch
+
+- Commit `ce6921f` adds `com.watabou.glscripts.Script.unuse()` to the final 2D-safe GL restoration method.
+- This invalidates Noosa's cached current-script class after the FPS renderer unbinds the libGDX program, forcing the next 2D draw to re-run `NoosaScript.use()`.
+- A final constant cleanup is committed as `a0c03f7`; it leaves the calibrated AK matrix values unchanged.
