@@ -23,6 +23,13 @@ dungeon-core::dungeon_seed already ports the legacy seed-code conversion rules: 
 
 Do not replace the active Java generator with a new Rust generator until golden fixtures prove parity for the same seed/depth/branch/challenge flags; identical room graph and bounds; identical terrain map, doors and transitions; identical trap/plant/blob/custom-tile placement; identical mob class, spawn cell and generated loot; and identical RNG stream state after generation.
 
+Every `FpsLevelSnapshot` is also bound to the exact Java `Level` instance captured at session creation. Before campaign terrain, collision, enemy or item records are refreshed, the adapter verifies both reference identity and `Dungeon.seed/depth/branch`. Matching dimensions alone are not sufficient to accept a new floor.
+
+The original `Chasm.heroFall()` notifies the active FPS scene before requesting the existing `InterlevelScene.Mode.FALL`. The FPS session releases its Rust state without copying the pre-fall player coordinates back over the original campaign actor. The original interlevel flow still owns fall damage, landing/destination, save/seed progression and floor generation/loading; after that floor is ready, the existing one-shot FPS transition captures it into a fresh Rust session.
+
+This handles original Chasm-triggered floor transitions; it does not make pit cells walkable or implement vertical locomotion. Chasms remain blocked in the current collision snapshot until a height-aware collision/fall model is implemented and tested for players and enemies together.
+
+
 Until then, the quickest and safest 3D conversion is to mesh the generated legacy Level.map directly. This preserves the seed exactly and avoids expensive or risky regeneration.
 
 ## 3D terrain conversion
