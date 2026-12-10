@@ -515,13 +515,15 @@ mod tests {
                     .unwrap();
             assert_eq!(written, count);
 
-            let vertices = output.chunks_exact(FLOATS_PER_TRIANGLE).flat_map(|triangle| {
-                [
-                    (triangle[0], triangle[1]),
-                    (triangle[2], triangle[3]),
-                    (triangle[4], triangle[5]),
-                ]
-            });
+            let vertices = output
+                .chunks_exact(FLOATS_PER_TRIANGLE)
+                .flat_map(|triangle| {
+                    [
+                        (triangle[0], triangle[1]),
+                        (triangle[2], triangle[3]),
+                        (triangle[4], triangle[5]),
+                    ]
+                });
             let mut min_x = f32::INFINITY;
             let mut max_x = f32::NEG_INFINITY;
             let mut min_y = f32::INFINITY;
