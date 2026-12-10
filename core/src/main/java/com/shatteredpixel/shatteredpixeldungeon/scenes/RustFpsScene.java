@@ -47,6 +47,10 @@ public final class RustFpsScene extends PixelScene {
     private static final float RELOAD_TOP = 0.46f;
     private static final float RELOAD_WIDTH = 0.18f;
     private static final float RELOAD_HEIGHT = 0.075f;
+    private static final float WEAPON_X = 0.50f;
+    private static final float WEAPON_TOP = 0.46f;
+    private static final float WEAPON_WIDTH = 0.15f;
+    private static final float WEAPON_HEIGHT = 0.075f;
     private static final float FLASHLIGHT_X = 0.82f;
     private static final float FLASHLIGHT_TOP = 0.60f;
     private static final float FLASHLIGHT_WIDTH = 0.12f;
@@ -68,9 +72,6 @@ public final class RustFpsScene extends PixelScene {
     private FpsFrameLayer frameLayer;
     private FpsTouchInput touchInput;
     private BackArea backArea;
-    private ReloadArea reloadArea;
-    private FlashlightArea flashlightArea;
-    private BackpackArea backpackArea;
 
     private float moveForward;
     private float moveRight;
@@ -78,6 +79,7 @@ public final class RustFpsScene extends PixelScene {
     private float lookDeltaY;
     private boolean triggerHeld;
     private boolean reloadPressed;
+    private boolean weaponSwitchPressed;
     private boolean flashlightTogglePressed;
     private boolean inventoryOpen;
     private RuntimeException runtimeFailure;
@@ -183,27 +185,42 @@ public final class RustFpsScene extends PixelScene {
         frameLayer.camera = Camera.main;
         addToBack(frameLayer);
 
-        float viewWidth = Camera.main.width;
-        float viewHeight = Camera.main.height;
-
         touchInput = new FpsTouchInput();
+        // InputHandler owns LibGDX's InputMultiplexer; insert FPS first so it
+        // captures each complete touch sequence before inherited Noosa input.
         Game.inputHandler.addInputProcessor(touchInput);
 
         backArea = new BackArea(5.0f, 5.0f, 43.0f, 17.0f);
-        // Keep the reload touch box well clear of the fire/aim zone on tall screens.
-        reloadArea = new ReloadArea(viewWidth * RELOAD_X, viewHeight * RELOAD_TOP,
-                viewWidth * RELOAD_WIDTH, viewHeight * RELOAD_HEIGHT);
-        flashlightArea = new FlashlightArea(viewWidth * FLASHLIGHT_X, viewHeight * FLASHLIGHT_TOP,
-                viewWidth * FLASHLIGHT_WIDTH, viewHeight * FLASHLIGHT_HEIGHT);
-        backpackArea = new BackpackArea(viewWidth * BACKPACK_X, viewHeight * BACKPACK_TOP,
-                viewWidth * BACKPACK_WIDTH, viewHeight * BACKPACK_HEIGHT);
         add(backArea);
-        add(reloadArea);
-        add(flashlightArea);
-        add(backpackArea);
 
         // The GLES3 world pass now draws the AK and attached wolf paws together
         // in camera space with their own foreground depth clear.
+    }
+
+    private void clearInputState() {
+        moveForward = 0.0f;
+        moveRight = 0.0f;
+        lookDeltaX = 0.0f;
+        lookDeltaY = 0.0f;
+        triggerHeld = false;
+        reloadPressed = false;
+        weaponSwitchPressed = false;
+        flashlightTogglePressed = false;
+        if (touchInput != null) {
+            touchInput.clearPointers();
+        }
+    }
+
+    @Override
+    public void onPause() {
+        clearInputState();
+        super.onPause();
+    }
+
+    @Override
+    public void onResume() {
+        clearInputState();
+        super.onResume();
     }
 
     /**
@@ -469,6 +486,7 @@ public final class RustFpsScene extends PixelScene {
     }
 
     private void leaveMode() {
+        clearInputState();
         syncCampaignStateBack();
         RustGameModeBridge.leaveFpsMode();
         if (activeLevelSnapshot != null) {
@@ -504,9 +522,7 @@ public final class RustFpsScene extends PixelScene {
                 || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT);
         if (Gdx.input.isKeyJustPressed(Input.Keys.I)) {
             inventoryOpen = !inventoryOpen;
-            if (touchInput != null) {
-                touchInput.reset();
-            }
+            clearInputState();
         }
         boolean flashlightToggle = flashlightTogglePressed
                 || Gdx.input.isKeyJustPressed(Input.Keys.F);
@@ -514,6 +530,8 @@ public final class RustFpsScene extends PixelScene {
                 && (triggerHeld || Gdx.input.isKeyPressed(Input.Keys.SPACE));
         boolean reload = !inventoryOpen
                 && (reloadPressed || Gdx.input.isKeyJustPressed(Input.Keys.R));
+        boolean weaponSwitch = !inventoryOpen
+                && (weaponSwitchPressed || Gdx.input.isKeyJustPressed(Input.Keys.T));
         if (inventoryOpen) {
             forward = 0.0f;
             right = 0.0f;
@@ -523,7 +541,7 @@ public final class RustFpsScene extends PixelScene {
 
         try {
             bridge.step(Game.elapsed, forward, right,
-                    lookDeltaX, lookDeltaY, sprint, fire, reload, flashlightToggle);
+                    lookDeltaX, lookDeltaY, sprint, fire, reload, flashlightToggle, weaponSwitch);
             float[] state = bridge.state();
 
             if (activeLevelSnapshot != null && Dungeon.level != null && Dungeon.hero != null) {
@@ -597,6 +615,7 @@ public final class RustFpsScene extends PixelScene {
         lookDeltaX = 0.0f;
         lookDeltaY = 0.0f;
         reloadPressed = false;
+        weaponSwitchPressed = false;
         flashlightTogglePressed = false;
     }
 
@@ -646,76 +665,85 @@ public final class RustFpsScene extends PixelScene {
         }
     }
 
-    private final class ReloadArea extends PointerArea {
-        ReloadArea(float x, float y, float width, float height) {
-            super(x, y, width, height);
-        }
-
-        @Override
-        protected void onPointerDown(PointerEvent event) {
-            reloadPressed = true;
-        }
-    }
-
-    private final class FlashlightArea extends PointerArea {
-        FlashlightArea(float x, float y, float width, float height) {
-            super(x, y, width, height);
-        }
-
-        @Override
-        protected void onPointerDown(PointerEvent event) {
-            flashlightTogglePressed = true;
-        }
-    }
-
-    private final class BackpackArea extends PointerArea {
-        BackpackArea(float x, float y, float width, float height) {
-            super(x, y, width, height);
-        }
-
-        @Override
-        protected void onPointerDown(PointerEvent event) {
-            inventoryOpen = !inventoryOpen;
-            if (touchInput != null) {
-                touchInput.reset();
-            }
-        }
-    }
-
     private final class FpsTouchInput extends InputAdapter {
+        private static final int MAX_POINTERS = 20;
+        private final boolean[] consumedPointers = new boolean[MAX_POINTERS];
         private int movementPointer = -1;
         private int lookPointer = -1;
         private int firePointer = -1;
-        private float movementOriginX;
-        private float movementOriginY;
-        private float lookLastX;
-        private float lookLastY;
+        private float movementOriginX, movementOriginY;
+        private float lookLastX, lookLastY;
+        private float fireLastX, fireLastY;
+
+        private void consumePointer(int pointer) {
+            if (pointer >= 0 && pointer < consumedPointers.length) consumedPointers[pointer] = true;
+        }
+
+        private boolean isConsumedPointer(int pointer) {
+            return pointer >= 0 && pointer < consumedPointers.length && consumedPointers[pointer];
+        }
+
+        private boolean hitHudButton(int sx, int sy, float sw, float sh,
+                                     float left, float top, float w, float h) {
+            if (sw <= 0.0f || sh <= 0.0f) return false;
+            // Gdx touch coords originate top-left; HUD draw positions are bottom-left.
+            float nx = sx / sw;
+            float ny = sy / sh;
+            return nx >= left && nx < left + w && ny >= top && ny < top + h;
+        }
 
         @Override
         public boolean touchDown(int screenX, int screenY, int pointer, int button) {
-            if (bridge == null || inventoryOpen) {
-                return false;
-            }
+            if (pointer < 0 || pointer >= MAX_POINTERS) return true;
+            consumedPointers[pointer] = false;
 
-            // Let the Noosa pointer areas handle all fixed action buttons.
-            if ((backArea != null && backArea.overlapsScreenPoint(screenX, screenY))
-                    || (reloadArea != null && reloadArea.overlapsScreenPoint(screenX, screenY))
-                    || (flashlightArea != null && flashlightArea.overlapsScreenPoint(screenX, screenY))
-                    || (backpackArea != null && backpackArea.overlapsScreenPoint(screenX, screenY))) {
-                return false;
+            if (backArea != null && backArea.overlapsScreenPoint(screenX, screenY)) {
+                consumePointer(pointer);
+                leaveMode();
+                return true;
+            }
+            if (bridge == null) {
+                consumePointer(pointer);
+                return true;
             }
 
             float width = Math.max(1.0f, Gdx.graphics.getWidth());
             float height = Math.max(1.0f, Gdx.graphics.getHeight());
-            float density = Math.max(1.0f, Gdx.graphics.getDensity());
 
-            boolean leftMovementZone = screenX < width * 0.43f
-                    && screenY > height * 0.20f;
+            if (hitHudButton(screenX, screenY, width, height,
+                    BACKPACK_X, BACKPACK_TOP, BACKPACK_WIDTH, BACKPACK_HEIGHT)) {
+                inventoryOpen = !inventoryOpen;
+                clearInputState();
+                consumePointer(pointer);
+                return true;
+            }
+            if (inventoryOpen) {
+                consumePointer(pointer);
+                return true;
+            }
+            if (hitHudButton(screenX, screenY, width, height,
+                    FLASHLIGHT_X, FLASHLIGHT_TOP, FLASHLIGHT_WIDTH, FLASHLIGHT_HEIGHT)) {
+                flashlightTogglePressed = true;
+                consumePointer(pointer);
+                return true;
+            }
+            if (hitHudButton(screenX, screenY, width, height,
+                    WEAPON_X, WEAPON_TOP, WEAPON_WIDTH, WEAPON_HEIGHT)) {
+                weaponSwitchPressed = true;
+                consumePointer(pointer);
+                return true;
+            }
+            if (hitHudButton(screenX, screenY, width, height,
+                    RELOAD_X, RELOAD_TOP, RELOAD_WIDTH, RELOAD_HEIGHT)) {
+                reloadPressed = true;
+                consumePointer(pointer);
+                return true;
+            }
+
+            boolean leftMovementZone = screenX < width * 0.43f && screenY > height * 0.50f;
             boolean rightLookZone = screenX >= width * 0.43f
-                    && screenY > height * 0.08f
-                    && screenY < height * 0.96f;
-            boolean rightFireZone = screenX >= width * 0.77f
-                    && screenY > height * 0.67f;
+                    && screenY > height * 0.08f && screenY < height * 0.96f;
+            boolean rightFireZone = screenX >= width * 0.77f && screenY > height * 0.67f;
 
             if (leftMovementZone && movementPointer == -1) {
                 movementPointer = pointer;
@@ -725,12 +753,11 @@ public final class RustFpsScene extends PixelScene {
                 moveRight = 0.0f;
                 return true;
             }
-
             if (rightFireZone && firePointer == -1) {
                 firePointer = pointer;
+                fireLastX = screenX;
+                fireLastY = screenY;
                 triggerHeld = true;
-                // One right thumb can aim and fire. A second right-side touch
-                // can take over aiming while the first continues holding fire.
                 if (lookPointer == -1) {
                     lookPointer = pointer;
                     lookLastX = screenX;
@@ -738,9 +765,7 @@ public final class RustFpsScene extends PixelScene {
                 }
                 return true;
             }
-
-            if (rightLookZone
-                    && (lookPointer == -1
+            if (rightLookZone && (lookPointer == -1
                     || (lookPointer == firePointer && pointer != firePointer))) {
                 lookPointer = pointer;
                 lookLastX = screenX;
@@ -748,20 +773,28 @@ public final class RustFpsScene extends PixelScene {
                 return true;
             }
 
-            return false;
+            consumePointer(pointer);
+            return true;
         }
 
         @Override
         public boolean touchDragged(int screenX, int screenY, int pointer) {
+            if (pointer < 0 || pointer >= MAX_POINTERS || isConsumedPointer(pointer)) return true;
             boolean handled = false;
-            float radius = MOVE_RADIUS * Math.max(1.0f, Gdx.graphics.getDensity());
+            float screenHeight = Math.max(1.0f, Gdx.graphics.getHeight());
+            float uiScale = Math.max(1.0f, screenHeight / 360.0f);
+            float radius = MOVE_RADIUS * Math.max(uiScale, Gdx.graphics.getDensity());
 
             if (pointer == movementPointer) {
                 moveRight = clamp((screenX - movementOriginX) / radius, -1.0f, 1.0f);
                 moveForward = clamp((movementOriginY - screenY) / radius, -1.0f, 1.0f);
                 handled = true;
             }
-
+            if (pointer == firePointer) {
+                fireLastX = screenX;
+                fireLastY = screenY;
+                handled = true;
+            }
             if (pointer == lookPointer) {
                 lookDeltaX += screenX - lookLastX;
                 lookDeltaY += screenY - lookLastY;
@@ -769,8 +802,7 @@ public final class RustFpsScene extends PixelScene {
                 lookLastY = screenY;
                 handled = true;
             }
-
-            return handled || pointer == firePointer;
+            return handled;
         }
 
         @Override
@@ -784,6 +816,11 @@ public final class RustFpsScene extends PixelScene {
         }
 
         private boolean releasePointer(int pointer) {
+            if (pointer < 0 || pointer >= MAX_POINTERS) return true;
+            if (isConsumedPointer(pointer)) {
+                consumedPointers[pointer] = false;
+                return true;
+            }
             boolean handled = false;
             if (pointer == movementPointer) {
                 movementPointer = -1;
@@ -792,27 +829,32 @@ public final class RustFpsScene extends PixelScene {
                 handled = true;
             }
             if (pointer == lookPointer) {
-                lookPointer = -1;
+                if (firePointer != -1 && firePointer != pointer) {
+                    lookPointer = firePointer;
+                    lookLastX = fireLastX;
+                    lookLastY = fireLastY;
+                } else {
+                    lookPointer = -1;
+                }
                 handled = true;
             }
             if (pointer == firePointer) {
                 firePointer = -1;
                 triggerHeld = false;
+                if (lookPointer == pointer) lookPointer = -1;
                 handled = true;
             }
             return handled;
         }
 
-        void reset() {
+        private void clearPointers() {
             movementPointer = -1;
             lookPointer = -1;
             firePointer = -1;
-            moveForward = 0.0f;
-            moveRight = 0.0f;
-            lookDeltaX = 0.0f;
-            lookDeltaY = 0.0f;
-            triggerHeld = false;
-            flashlightTogglePressed = false;
+            movementOriginX = movementOriginY = 0.0f;
+            lookLastX = lookLastY = 0.0f;
+            fireLastX = fireLastY = 0.0f;
+            for (int i = 0; i < consumedPointers.length; i++) consumedPointers[i] = true;
         }
     }
 
@@ -848,8 +890,15 @@ public final class RustFpsScene extends PixelScene {
                 return;
             }
 
-            float width = Gdx.graphics.getWidth();
-            float height = Gdx.graphics.getHeight();
+            float width = Math.max(1.0f, Gdx.graphics.getWidth());
+            float height = Math.max(1.0f, Gdx.graphics.getHeight());
+            if (width <= height) {
+                return;
+            }
+            float uiScale = Math.max(1.0f, height / 360.0f);
+            // The virtual 360 px baseline keeps the original restrained HUD design
+            // readable on high-density landscape displays without changing its style.
+            font.getData().setScale(uiScale);
             if (runtimeFailure != null) {
                 Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
                 drawFailure(width, height);
@@ -907,12 +956,14 @@ public final class RustFpsScene extends PixelScene {
             shapes.setColor(0.83f, 0.80f, 0.70f, 0.88f);
             float x = width * 0.5f;
             float y = height * 0.54f;
+            float uiScale = Math.max(1.0f, height / 360.0f);
             float gap = Math.max(3.0f, width * 0.004f);
             float arm = Math.max(7.0f, width * 0.009f);
-            shapes.rect(x - gap - arm, y, arm, 1.7f);
-            shapes.rect(x + gap, y, arm, 1.7f);
-            shapes.rect(x, y - gap - arm, 1.7f, arm);
-            shapes.rect(x, y + gap, 1.7f, arm);
+            float line = 1.7f * uiScale;
+            shapes.rect(x - gap - arm, y, arm, line);
+            shapes.rect(x + gap, y, arm, line);
+            shapes.rect(x, y - gap - arm, line, arm);
+            shapes.rect(x, y + gap, line, arm);
         }
 
         private void drawTouchHints(float width, float height) {
@@ -929,19 +980,23 @@ public final class RustFpsScene extends PixelScene {
                     BACKPACK_WIDTH, BACKPACK_HEIGHT);
             drawActionButton(width, height, FLASHLIGHT_X, FLASHLIGHT_TOP,
                     FLASHLIGHT_WIDTH, FLASHLIGHT_HEIGHT);
+            drawActionButton(width, height, WEAPON_X, WEAPON_TOP,
+                    WEAPON_WIDTH, WEAPON_HEIGHT);
 
-            // Visible reload target; its hitbox is the matching ReloadArea above.
+            // Visible reload target; touch uses the same normalized HUD rectangle.
             float buttonX = width * RELOAD_X;
             float buttonY = height * (1.0f - RELOAD_TOP - RELOAD_HEIGHT);
             float buttonWidth = width * RELOAD_WIDTH;
             float buttonHeight = height * RELOAD_HEIGHT;
             shapes.setColor(0.62f, 0.58f, 0.48f, 0.52f);
-            shapes.rect(buttonX - 2.0f, buttonY - 2.0f,
-                    buttonWidth + 4.0f, buttonHeight + 4.0f);
+            float uiScale = Math.max(1.0f, height / 360.0f);
+            float border = 2.0f * uiScale;
+            shapes.rect(buttonX - border, buttonY - border,
+                    buttonWidth + border * 2.0f, buttonHeight + border * 2.0f);
             shapes.setColor(0.045f, 0.047f, 0.048f, 0.86f);
             shapes.rect(buttonX, buttonY, buttonWidth, buttonHeight);
             shapes.setColor(0.72f, 0.66f, 0.52f, 0.66f);
-            shapes.rect(buttonX, buttonY + buttonHeight - 2.0f, buttonWidth, 2.0f);
+            shapes.rect(buttonX, buttonY + buttonHeight - border, buttonWidth, border);
         }
 
         private void drawActionButton(float width, float height, float left, float top,
@@ -951,7 +1006,8 @@ public final class RustFpsScene extends PixelScene {
             float w = width * widthRatio;
             float h = height * heightRatio;
             shapes.setColor(0.54f, 0.52f, 0.46f, 0.48f);
-            shapes.rect(x - 1.5f, y - 1.5f, w + 3.0f, h + 3.0f);
+            float border = 1.5f * Math.max(1.0f, height / 360.0f);
+            shapes.rect(x - border, y - border, w + border * 2.0f, h + border * 2.0f);
             shapes.setColor(0.035f, 0.038f, 0.040f, 0.88f);
             shapes.rect(x, y, w, h);
         }
@@ -965,15 +1021,16 @@ public final class RustFpsScene extends PixelScene {
             int hp = Math.max(0, (int)state[RustFpsBridge.PLAYER_HP]);
             int maxHp = activeLevelSnapshot == null ? 100 : activeLevelSnapshot.playerMaxHp;
             float healthRatio = clamp(hp / (float)maxHp, 0.0f, 1.0f);
-            float barWidth = Math.min(150.0f, Math.max(104.0f, width * 0.22f));
-            float barX = 78.0f;
-            float barY = height - 52.0f;
+            float uiScale = Math.max(1.0f, height / 360.0f);
+            float barWidth = Math.min(150.0f * uiScale, Math.max(104.0f * uiScale, width * 0.22f));
+            float barX = 78.0f * uiScale;
+            float barY = height - 52.0f * uiScale;
 
             hudCamera.setToOrtho(false, width, height);
             shapes.setProjectionMatrix(hudCamera.combined);
             shapes.begin(ShapeRenderer.ShapeType.Filled);
             shapes.setColor(0.025f, 0.028f, 0.032f, 0.96f);
-            shapes.rect(barX, barY, barWidth, 9.0f);
+            shapes.rect(barX, barY, barWidth, 9.0f * uiScale);
             // Smooth green -> amber -> red gradient. Full health is green;
             // damage changes colour continuously instead of stepping at thresholds.
             if (healthRatio >= 0.5f) {
@@ -986,29 +1043,32 @@ public final class RustFpsScene extends PixelScene {
                         .lerp(0.68f, 0.45f, 0.09f, 1.0f, blend);
             }
             shapes.setColor(healthColor);
-            shapes.rect(barX + 1.0f, barY + 1.0f,
-                    Math.max(0.0f, (barWidth - 2.0f) * healthRatio), 7.0f);
+            shapes.rect(barX + uiScale, barY + uiScale,
+                    Math.max(0.0f, (barWidth - 2.0f * uiScale) * healthRatio), 7.0f * uiScale);
             shapes.end();
 
             shapes.begin(ShapeRenderer.ShapeType.Line);
             shapes.setColor(0.48f, 0.49f, 0.47f, 0.92f);
-            shapes.rect(barX, barY, barWidth, 9.0f);
+            shapes.rect(barX, barY, barWidth, 9.0f * uiScale);
             shapes.end();
 
             batch.setProjectionMatrix(hudCamera.combined);
             batch.begin();
             if (wolfHealthIcon != null) {
-                batch.draw(wolfHealthIcon, 14.0f, height - 72.0f, 56.0f, 56.0f);
+                batch.draw(wolfHealthIcon, 14.0f * uiScale, height - 72.0f * uiScale,
+                        56.0f * uiScale, 56.0f * uiScale);
             }
             font.setColor(new Color(0.78f, 0.80f, 0.69f, 0.96f));
-            font.draw(batch, "WOLF OPERATIVE", barX, height - 12.0f);
+            font.draw(batch, "WOLF OPERATIVE", barX, height - 12.0f * uiScale);
             font.setColor(new Color(0.90f, 0.89f, 0.84f, 1.0f));
-            font.draw(batch, "HP  " + hp + " / " + maxHp, barX, height - 27.0f);
+            font.draw(batch, "HP  " + hp + " / " + maxHp, barX, height - 27.0f * uiScale);
             font.setColor(new Color(0.83f, 0.82f, 0.76f, 1.0f));
             int reserveAmmo = (int)state[RustFpsBridge.RESERVE_AMMO];
             String reserveLabel = reserveAmmo >= 65_000 ? "INF" : Integer.toString(reserveAmmo);
-            font.draw(batch, "AK-102  " + (int)state[RustFpsBridge.MAGAZINE]
-                    + " / " + reserveLabel, barX, height - 76.0f);
+            boolean saiga12 = state[RustFpsBridge.ACTIVE_WEAPON] > 0.5f;
+            String weaponName = saiga12 ? "SAIGA-12" : "AK-102";
+            font.draw(batch, weaponName + "  " + (int)state[RustFpsBridge.MAGAZINE]
+                    + " / " + reserveLabel, barX, height - 76.0f * uiScale);
             font.setColor(new Color(0.76f, 0.73f, 0.64f, 0.92f));
             font.draw(batch, state[RustFpsBridge.FLASHLIGHT_ON] > 0.5f
                     ? "WEAPON LIGHT  ON" : "WEAPON LIGHT  OFF",
@@ -1021,7 +1081,7 @@ public final class RustFpsScene extends PixelScene {
             font.setColor(new Color(0.50f, 0.50f, 0.46f, 1.0f));
             font.draw(batch, activeLevelSnapshot == null
                     ? "WOLF OPERATOR / FPS TRAINING"
-                    : "WOLF OPERATOR / CAMPAIGN FPS", barX, height - 100.0f);
+                    : "WOLF OPERATOR / CAMPAIGN FPS", barX, height - 100.0f * uiScale);
 
             int hostilesRemaining = 0;
             int enemyCount = Math.max(0, Math.min(RustFpsBridge.MAX_ENEMIES,
@@ -1037,16 +1097,20 @@ public final class RustFpsScene extends PixelScene {
                     ? "HOSTILES  " + hostilesRemaining
                     : "TRACKED  " + hostilesRemaining + " / "
                             + activeLevelSnapshot.totalEnemies;
-            font.draw(batch, hostileLabel, width * 0.68f, height - 26.0f);
+            font.draw(batch, hostileLabel, width * 0.68f, height - 26.0f * uiScale);
             font.setColor(new Color(0.88f, 0.83f, 0.70f, 0.96f));
             font.draw(batch, state[RustFpsBridge.RELOADING] > 0.5f ? "RELOADING" : "RELOAD",
                     width * (RELOAD_X + 0.015f),
                     height * (1.0f - RELOAD_TOP - RELOAD_HEIGHT * 0.35f));
+            font.setColor(new Color(0.82f, 0.79f, 0.69f, 0.96f));
+            font.draw(batch, "WEAPON",
+                    width * (WEAPON_X + 0.018f),
+                    height * (1.0f - WEAPON_TOP - WEAPON_HEIGHT * 0.35f));
             if (state[RustFpsBridge.RELOADING] > 0.5f) {
                 font.draw(batch, "RELOADING  "
                         + (int)(state[RustFpsBridge.RELOAD_PROGRESS] * 100.0f) + "%",
                         width * (RELOAD_X - 0.015f),
-                        height * (1.0f - RELOAD_TOP - RELOAD_HEIGHT - 0.04f));
+                        height * (1.0f - RELOAD_TOP - RELOAD_HEIGHT) - 0.04f * uiScale);
             }
             if (state[RustFpsBridge.PLAYER_ALIVE] < 0.5f) {
                 font.setColor(Color.WHITE);
@@ -1063,8 +1127,9 @@ public final class RustFpsScene extends PixelScene {
             int count = Math.max(0, Math.min(RustFpsBridge.MAX_BACKPACK_ITEMS,
                     (int)state[RustFpsBridge.BACKPACK_COUNT]));
             int capacity = Math.max(0, (int)state[RustFpsBridge.BACKPACK_CAPACITY]);
-            float panelWidth = Math.min(width * 0.66f, 520.0f);
-            float panelHeight = Math.min(height * 0.68f, 560.0f);
+            float uiScale = Math.max(1.0f, height / 360.0f);
+            float panelWidth = Math.min(width * 0.66f, 520.0f * uiScale);
+            float panelHeight = Math.min(height * 0.68f, 560.0f * uiScale);
             float panelX = (width - panelWidth) * 0.5f;
             float panelY = (height - panelHeight) * 0.5f;
 
@@ -1083,10 +1148,10 @@ public final class RustFpsScene extends PixelScene {
             batch.begin();
             font.setColor(new Color(0.86f, 0.83f, 0.74f, 1.0f));
             font.draw(batch, "FIELD PACK   " + count + " / " + capacity,
-                    panelX + 22.0f, panelY + panelHeight - 28.0f);
+                    panelX + 22.0f * uiScale, panelY + panelHeight - 28.0f * uiScale);
             font.setColor(new Color(0.51f, 0.52f, 0.50f, 1.0f));
             font.draw(batch, "RUST INVENTORY   /   TAP PACK OR PRESS I TO CLOSE",
-                    panelX + 22.0f, panelY + panelHeight - 52.0f);
+                    panelX + 22.0f * uiScale, panelY + panelHeight - 52.0f * uiScale);
             for (int i = 0; i < count; i++) {
                 int base = RustFpsBridge.BACKPACK_DATA_START
                         + i * RustFpsBridge.BACKPACK_ITEM_STRIDE;
@@ -1096,21 +1161,22 @@ public final class RustFpsScene extends PixelScene {
                 }
                 int quantity = Math.max(1, (int)state[base + 1]);
                 boolean bag = state[base + 2] > 0.5f;
-                float rowY = panelY + panelHeight - 84.0f - i * 22.0f;
-                if (rowY < panelY + 18.0f) {
+                float rowY = panelY + panelHeight - 84.0f * uiScale - i * 22.0f * uiScale;
+                if (rowY < panelY + 18.0f * uiScale) {
                     break;
                 }
                 font.setColor(new Color(0.75f, 0.75f, 0.70f, 0.94f));
                 font.draw(batch, String.format(java.util.Locale.ROOT, "%02d", i + 1),
-                        panelX + 22.0f, rowY);
+                        panelX + 22.0f * uiScale, rowY);
                 font.setColor(new Color(0.84f, 0.82f, 0.76f, 1.0f));
                 font.draw(batch, name + (bag ? "  [BAG]" : "")
                         + (quantity > 1 ? "  x" + quantity : ""),
-                        panelX + 62.0f, rowY);
+                        panelX + 62.0f * uiScale, rowY);
             }
             if (count == 0) {
                 font.setColor(new Color(0.58f, 0.59f, 0.56f, 0.92f));
-                font.draw(batch, "EMPTY", panelX + 22.0f, panelY + panelHeight - 88.0f);
+                font.draw(batch, "EMPTY", panelX + 22.0f * uiScale,
+                        panelY + panelHeight - 88.0f * uiScale);
             }
             batch.end();
         }
@@ -1156,8 +1222,8 @@ public final class RustFpsScene extends PixelScene {
         if (activeCampaignScene == this) {
             activeCampaignScene = null;
         }
+        clearInputState();
         if (touchInput != null) {
-            touchInput.reset();
             Game.inputHandler.removeInputProcessor(touchInput);
             touchInput = null;
         }

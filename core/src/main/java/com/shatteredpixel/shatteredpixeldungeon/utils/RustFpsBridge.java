@@ -29,7 +29,8 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int BACKPACK_ITEMS_START = BACKPACK_DATA_START;
     public static final int BACKPACK_ITEM_STRIDE = 3;
     public static final int MAX_BACKPACK_ITEMS = 32;
-    public static final int STATE_FLOATS = BACKPACK_DATA_START + MAX_BACKPACK_ITEMS * BACKPACK_ITEM_STRIDE;
+    public static final int ACTIVE_WEAPON = BACKPACK_DATA_START + MAX_BACKPACK_ITEMS * BACKPACK_ITEM_STRIDE;
+    public static final int STATE_FLOATS = ACTIVE_WEAPON + 1;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
@@ -86,7 +87,7 @@ public final class RustFpsBridge implements AutoCloseable {
         RustLibrary.ensureLoaded();
         int triangleCount = nativeAk47TriangleCount();
         if (triangleCount <= 0 || triangleCount > 3_200) {
-            throw new IllegalStateException("Rust AK + wolf-paw viewmodel asset failed validation");
+            throw new IllegalStateException("Rust AK-102/Saiga-12 + wolf-paw viewmodel assets failed validation");
         }
 
         if (levelSnapshot == null) {
@@ -148,11 +149,11 @@ public final class RustFpsBridge implements AutoCloseable {
     public void step(float deltaSeconds, float moveForward, float moveRight,
                      float lookX, float lookY, boolean sprint,
                      boolean triggerHeld, boolean reloadPressed,
-                     boolean flashlightTogglePressed) {
+                     boolean flashlightTogglePressed, boolean weaponSwitchPressed) {
         requireOpen();
         if (!nativeStep(handle, deltaSeconds, moveForward, moveRight, lookX, lookY,
                 sprint, triggerHeld, reloadPressed, flashlightTogglePressed,
-                state, ak47GpuVertices)) {
+                weaponSwitchPressed, state, ak47GpuVertices)) {
             throw new IllegalStateException("Rust FPS simulation step failed");
         }
         refreshWorldMeshIfChanged(state);
@@ -332,7 +333,8 @@ public final class RustFpsBridge implements AutoCloseable {
     private static native boolean nativeStep(long handle, float frameSeconds,
             float moveForward, float moveRight, float lookX, float lookY,
             boolean sprint, boolean triggerHeld, boolean reloadPressed,
-            boolean flashlightTogglePressed, float[] output, float[] weaponOutput);
+            boolean flashlightTogglePressed, boolean weaponSwitchPressed,
+            float[] output, float[] weaponOutput);
     private static native boolean nativeSyncCampaignSnapshot(long handle,
             float playerX, float playerY, int playerHp, boolean playerAlive,
             int[] tileTypes, boolean[] solid, int[] enemyData, int[] itemData,

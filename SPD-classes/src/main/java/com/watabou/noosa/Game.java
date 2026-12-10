@@ -123,6 +123,9 @@ public class Game implements ApplicationListener {
 		if (width == 0 || height == 0){
 			return;
 		}
+		if (DeviceCompat.isAndroid() && width < height) {
+			return;
+		}
 
 		//If the EGL context was destroyed, we need to refresh some data stored on the GPU.
 		// This checks that by seeing if GLVersion has a new object reference

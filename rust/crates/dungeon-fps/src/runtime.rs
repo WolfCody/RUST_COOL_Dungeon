@@ -298,6 +298,11 @@ impl FpsRuntime {
         self.weapon
     }
 
+    /// Replace the active weapon and return the previous state (including its magazine).
+    pub fn replace_weapon(&mut self, weapon: WeaponState) -> WeaponState {
+        core::mem::replace(&mut self.weapon, weapon)
+    }
+
     /// Start a reload; ammunition transfers only when the reload timer elapses.
     pub fn start_reload(&mut self) -> Result<(), WeaponError> {
         self.weapon.start_reload()
@@ -353,7 +358,7 @@ impl FpsRuntime {
         .map_err(FpsRuntimeError::Combat)?;
 
         let mut damage = Vec::new();
-        if let Some(impact) = combat.impact {
+        for impact in combat.impacts {
             let enemy = self
                 .enemies
                 .iter_mut()

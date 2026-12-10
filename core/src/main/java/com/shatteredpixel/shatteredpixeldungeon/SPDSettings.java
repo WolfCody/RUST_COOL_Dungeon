@@ -68,12 +68,11 @@ public class SPDSettings extends GameSettings {
 	}
 
 	public static void landscape( boolean value ){
-		put( KEY_LANDSCAPE, value );
-		((ShatteredPixelDungeon)ShatteredPixelDungeon.instance).updateDisplaySize();
+		put( KEY_LANDSCAPE, true );
 	}
 
 	public static boolean landscape(){
-		return getBoolean(KEY_LANDSCAPE, false);
+		return true;
 	}
 	
 	public static void zoom( int value ) {

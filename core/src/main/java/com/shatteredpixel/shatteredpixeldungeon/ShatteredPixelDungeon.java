@@ -116,6 +116,10 @@ public class ShatteredPixelDungeon extends Game {
 		if (width == 0 || height == 0){
 			return;
 		}
+		if (DeviceCompat.isAndroid() && width < height) {
+			updateDisplaySize();
+			return;
+		}
 
 		if (scene instanceof PixelScene &&
 				(height != Game.height || width != Game.width)) {

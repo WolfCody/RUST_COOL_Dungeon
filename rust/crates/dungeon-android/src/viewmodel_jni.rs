@@ -1,6 +1,6 @@
 //! JNI adapter for Rust-owned low-poly firearm viewmodel projection.
 
-use dungeon_render::viewmodel::ak47_viewmodel_triangle_count;
+use dungeon_render::viewmodel::fps_viewmodel_triangle_count;
 use jni::objects::JClass;
 use jni::sys::jint;
 use jni::JNIEnv;
@@ -16,11 +16,11 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
 ) -> jint {
-    match ak47_viewmodel_triangle_count() {
+    match fps_viewmodel_triangle_count() {
         Ok(count) => match jint::try_from(count) {
             Ok(value) => value,
             Err(_) => {
-                throw_viewmodel_error(&mut env, "AK viewmodel triangle count exceeds JNI limits");
+                throw_viewmodel_error(&mut env, "FPS viewmodel triangle count exceeds JNI limits");
                 0
             }
         },

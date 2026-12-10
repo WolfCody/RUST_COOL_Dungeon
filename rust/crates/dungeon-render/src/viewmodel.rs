@@ -13,6 +13,8 @@ use crate::camera::{CameraPose, Vec3};
 
 const AK47_GLB: &[u8] = include_bytes!("../../../../core/src/main/assets/models/ak47_lowpoly.glb");
 pub const VIEWMODEL_FLOATS_PER_TRIANGLE: usize = 12;
+/// AK and Saiga viewmodels use local +X from stock to muzzle.
+pub const VIEWMODEL_FORWARD_AXIS: [f32; 3] = [1.0, 0.0, 0.0];
 const FLOATS_PER_TRIANGLE: usize = VIEWMODEL_FLOATS_PER_TRIANGLE;
 const VIEWMODEL_NEAR_PLANE: f32 = 1.0;
 const VIEWMODEL_FAR_PLANE: f32 = 10.0;
@@ -96,16 +98,92 @@ struct MeshTriangle {
     part: MeshPart,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct ViewmodelMesh {
     triangles: Vec<MeshTriangle>,
     muzzle_socket: [f32; 3],
 }
 
 static AK47_MESH: OnceLock<Result<ViewmodelMesh, ViewmodelError>> = OnceLock::new();
+static SAIGA12_MESH: OnceLock<Result<ViewmodelMesh, ViewmodelError>> = OnceLock::new();
 
 fn ak47_mesh() -> Result<&'static ViewmodelMesh, ViewmodelError> {
     match AK47_MESH.get_or_init(|| parse_glb(AK47_GLB)) {
+        Ok(mesh) => Ok(mesh),
+        Err(error) => Err(*error),
+    }
+}
+
+/// Build a Saiga-12-specific silhouette on the shared low-poly operator/paw rig.
+/// The receiver keeps the AK-family layout, while the shotgun gets a wider
+/// 12-gauge barrel and its own straight 8-round magazine.
+fn saiga12_mesh() -> Result<&'static ViewmodelMesh, ViewmodelError> {
+    match SAIGA12_MESH.get_or_init(|| {
+        let mut mesh = ak47_mesh()?.clone();
+        mesh.triangles.retain(|triangle| triangle.part != MeshPart::Magazine);
+
+        for triangle in &mut mesh.triangles {
+            if triangle.part == MeshPart::Receiver {
+                for point in &mut triangle.points {
+                    if point[0] > 1.05 {
+                        point[1] *= 1.18;
+                        point[2] *= 1.18;
+                    }
+                }
+            }
+            if triangle.part == MeshPart::Bolt {
+                triangle.base_color = [0.105, 0.118, 0.126];
+            }
+        }
+
+        const SHOTGUN_STEEL: [f32; 3] = [0.14, 0.155, 0.165];
+        const MAGAZINE_POLYMER: [f32; 3] = [0.035, 0.042, 0.048];
+        // A broader receiver block and taller 8-round detachable box magazine.
+        let magazine_start = mesh.triangles.len();
+        append_weapon_box(
+            &mut mesh.triangles,
+            [0.10, -0.34, 0.0],
+            [0.23, 0.28, 0.18],
+            MAGAZINE_POLYMER,
+        );
+        for triangle in &mut mesh.triangles[magazine_start..] {
+            triangle.part = MeshPart::Magazine;
+        }
+        append_weapon_box(
+            &mut mesh.triangles,
+            [0.02, 0.315, 0.0],
+            [0.58, 0.045, 0.16],
+            SHOTGUN_STEEL,
+        );
+        // The larger bore and short muzzle sleeve distinguish the shotgun
+        // from the AK-102 silhouette while preserving the same camera rig.
+        append_weapon_tube_x(
+            &mut mesh.triangles,
+            WeaponTubeX {
+                start_x: 1.40,
+                end_x: 2.43,
+                center_y: 0.205,
+                center_z: 0.0,
+                radius_y: 0.082,
+                radius_z: 0.082,
+                color: [0.105, 0.12, 0.13],
+            },
+        );
+        append_weapon_tube_x(
+            &mut mesh.triangles,
+            WeaponTubeX {
+                start_x: 2.32,
+                end_x: 2.47,
+                center_y: 0.205,
+                center_z: 0.0,
+                radius_y: 0.098,
+                radius_z: 0.098,
+                color: [0.055, 0.064, 0.07],
+            },
+        );
+        mesh.muzzle_socket = [2.47, 0.205, 0.0];
+        Ok(mesh)
+    }) {
         Ok(mesh) => Ok(mesh),
         Err(error) => Err(*error),
     }
@@ -1412,6 +1490,14 @@ pub fn ak47_viewmodel_triangle_count() -> Result<usize, ViewmodelError> {
     Ok(ak47_mesh()?.triangles.len())
 }
 
+pub fn saiga12_viewmodel_triangle_count() -> Result<usize, ViewmodelError> {
+    Ok(saiga12_mesh()?.triangles.len())
+}
+
+pub fn fps_viewmodel_triangle_count() -> Result<usize, ViewmodelError> {
+    Ok(ak47_viewmodel_triangle_count()?.max(saiga12_viewmodel_triangle_count()?))
+}
+
 /// Project the AK and attached wolf paws into a depth-tested screen-space mesh.
 ///
 /// Each triangle occupies twelve floats: (x, y, depth) for three vertices,
@@ -1542,6 +1628,21 @@ pub fn render_ak47_viewmodel_gpu(
     pose: ViewmodelPose,
     output: &mut [f32],
 ) -> Result<usize, ViewmodelError> {
+    render_mesh_viewmodel_gpu(ak47_mesh()?, pose, output)
+}
+
+pub fn render_saiga12_viewmodel_gpu(
+    pose: ViewmodelPose,
+    output: &mut [f32],
+) -> Result<usize, ViewmodelError> {
+    render_mesh_viewmodel_gpu(saiga12_mesh()?, pose, output)
+}
+
+fn render_mesh_viewmodel_gpu(
+    mesh: &ViewmodelMesh,
+    pose: ViewmodelPose,
+    output: &mut [f32],
+) -> Result<usize, ViewmodelError> {
     if !pose.recoil.is_finite()
         || !pose.bob_phase.is_finite()
         || !pose.camera_pitch.is_finite()
@@ -1553,7 +1654,6 @@ pub fn render_ak47_viewmodel_gpu(
         return Err(ViewmodelError::NonFinitePose);
     }
 
-    let mesh = ak47_mesh()?;
     let required = mesh
         .triangles
         .len()
@@ -1563,9 +1663,10 @@ pub fn render_ak47_viewmodel_gpu(
     let required_with_metadata = required
         .checked_add(GPU_VIEWMODEL_METADATA_FLOATS)
         .ok_or(ViewmodelError::OutputBufferTooSmall)?;
-    if output.len() != required_with_metadata {
+    if output.len() < required_with_metadata {
         return Err(ViewmodelError::OutputBufferTooSmall);
     }
+    output.fill(0.0);
 
     for (triangle_index, triangle) in mesh.triangles.iter().enumerate() {
         let mut points = triangle.points;
@@ -1609,10 +1710,10 @@ pub fn render_ak47_viewmodel_gpu(
         }
     }
 
-    // Export the exact GLB muzzle socket after the same compact-AK conversion
-    // as the receiver. Android applies the current weapon model matrix to it.
-    output[required..required + GPU_VIEWMODEL_METADATA_FLOATS].copy_from_slice(&mesh.muzzle_socket);
-
+    // Muzzle socket metadata always occupies the last three floats, even when
+    // the other weapon needs a larger shared GPU buffer.
+    let metadata = output.len() - GPU_VIEWMODEL_METADATA_FLOATS;
+    output[metadata..].copy_from_slice(&mesh.muzzle_socket);
     Ok(mesh.triangles.len())
 }
 
@@ -1680,6 +1781,15 @@ mod tests {
             .fold(f32::INFINITY, f32::min);
         assert!(max_x - min_x < 8.0 && max_x - min_x > 2.0);
         assert!(min_y > -3.0 && min_y < -0.5);
+    }
+
+    #[test]
+    fn selected_weapon_meshes_share_positive_x_muzzle_forward_axis() {
+        assert_eq!(VIEWMODEL_FORWARD_AXIS, [1.0, 0.0, 0.0]);
+        let ak = ak47_mesh().unwrap();
+        let saiga = saiga12_mesh().unwrap();
+        assert!(ak.muzzle_socket[0] > 0.0);
+        assert!(saiga.muzzle_socket[0] > 0.0);
     }
 
     #[test]

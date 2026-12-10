@@ -91,7 +91,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  vec3 normal = normalize(v_normal);",
             "  vec3 sunDir = normalize(u_sunDirection);",
             "  float diffuse = max(dot(normal, sunDir), 0.0);",
-            "  float hardLight = 0.16 + diffuse * 0.86;",
+            "  float hardLight = 0.20 + diffuse * 0.86;",
             "  float stoneGrain = 0.965 + 0.035 * fract(sin(dot(floor(v_uv * 8.0), vec2(12.9898, 78.233))) * 43758.5453);",
             "  vec3 lit = v_color.rgb * hardLight * stoneGrain;",
             "  vec3 toFlash = u_flashPos - v_worldPos;",
@@ -104,10 +104,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  float lampDistance = length(fromLamp);",
             "  vec3 lampRay = normalize(fromLamp + vec3(0.00001));",
             "  float lampCosine = dot(lampRay, normalize(u_flashlightDirection));",
-            "  float lampCone = smoothstep(0.9455, 0.9816, lampCosine);",
-            "  float lampHotspot = smoothstep(0.9816, 0.9950, lampCosine);",
-            "  float lampRangeFade = 1.0 - smoothstep(7.0, 8.5, lampDistance);",
-            "  float lampAttenuation = lampRangeFade / (1.0 + 0.11 * lampDistance + 0.045 * lampDistance * lampDistance);",
+            "  float lampCone = smoothstep(0.91, 0.972, lampCosine);",
+            "  float lampHotspot = smoothstep(0.972, 0.991, lampCosine);",
+            "  float lampRangeFade = 1.0 - smoothstep(9.0, 11.0, lampDistance);",
+            "  float lampAttenuation = lampRangeFade / (1.0 + 0.075 * lampDistance + 0.025 * lampDistance * lampDistance);",
             "  float lampDiffuse = max(dot(normal, normalize(-fromLamp + vec3(0.00001))), 0.0);",
             "  float lampSpot = lampCone * 0.82 + lampHotspot * 0.18;",
             "  lit += u_flashlightColor * lampAttenuation * lampSpot * lampDiffuse * u_flashlightIntensity * 3.6;",
@@ -217,7 +217,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  float vignette = 1.0 - u_vignette * smoothstep(0.08, 0.90, radius2);",
             "  float grain = (noise(gl_FragCoord.xy) - 0.5) * u_grain;",
             "  float scan = 1.0 - u_scanlines * (0.5 + 0.5 * sin(gl_FragCoord.y * 3.14159265));",
-            "  float dither = (noise(floor(gl_FragCoord.xy * 0.25)) - 0.5) * 0.035;",
+            "  float dither = (noise(floor(gl_FragCoord.xy * 0.25)) - 0.5) * 0.018;",
             "  colour = max(colour * vignette * scan + grain + dither, vec3(0.0));",
             "  colour = floor(clamp(colour, 0.0, 1.0) * 4.0 + 0.5) / 4.0;",
             "  fragColor = vec4(colour * inside, 1.0);",
@@ -329,6 +329,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
         int screenWidth = Math.max(1, Gdx.graphics.getWidth());
         int screenHeight = Math.max(1, Gdx.graphics.getHeight());
+        // Ignore transient portrait surface callbacks until Android applies landscape.
+        if (screenWidth <= screenHeight) {
+            return;
+        }
         int[] targetSize = chooseLowResolutionSize(screenWidth, screenHeight);
         ensureSceneBuffer(targetSize[0], targetSize[1]);
 
@@ -353,7 +357,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             flash *= flash;
 
             // The exact GLB muzzle socket is appended after the Rust vertex stream.
-            // Transform it with the same matrix used for the AK-102 and both wolf paws.
+            // Transform it with the same matrix used for the selected firearm and wolf paws.
             configureWeaponCamera(targetSize[0], targetSize[1], state);
             buildWeaponModelMatrix(state);
             int metadata = weaponFloatCount;
@@ -531,29 +535,33 @@ public final class FpsGpuRenderer implements AutoCloseable {
     }
 
     private void buildWeaponModelMatrix(float[] state) {
-        float recoil = clamp(state[RustFpsBridge.RECOIL] / 0.42f, 0.0f, 1.0f);
+        boolean saiga12 = state[RustFpsBridge.ACTIVE_WEAPON] > 0.5f;
+        float maxRecoil = saiga12 ? 0.72f : 0.42f;
+        float recoil = clamp(state[RustFpsBridge.RECOIL] / maxRecoil, 0.0f, 1.0f);
         float bobX = (float)Math.sin(state[RustFpsBridge.BOB_PHASE]) * 0.025f;
         float bobY = (float)Math.cos(state[RustFpsBridge.BOB_PHASE]) * 0.020f;
         float sway = state[RustFpsBridge.CAMERA_YAW_SWAY];
-        float modelScale = 0.50f;
+        float modelScale = saiga12 ? 0.515f : 0.50f;
 
-        // Keep one coherent bodycam hold transform for the AK-102 and both paws.
-        // A shot pulls the rifle rearward while its muzzle snaps upward around
-        // the handguard. Rust applies the matching camera/aim impulse separately.
+        // Shared bodycam hold transform for both firearms and the same wolf paws.
+        // The Saiga sits fractionally lower/heavier, with its own Rust-built mesh.
         weaponPosition.set(weaponCamera.position)
-                .mulAdd(weaponCamera.direction, 1.92f - recoil * 0.18f)
+                .mulAdd(weaponCamera.direction, (saiga12 ? 1.88f : 1.92f) - recoil * 0.18f)
                 .mulAdd(right, 0.42f + bobX + sway * 0.12f)
-                .mulAdd(up, -0.34f + bobY - recoil * 0.065f);
+                .mulAdd(up, (saiga12 ? -0.355f : -0.34f) + bobY - recoil * 0.065f);
 
-        // Local +X is stock-to-muzzle. Rotate the complete held silhouette
-        // across the sight line, then add a spring-like barrel rise on firing.
-        barrelForward.set(weaponCamera.direction).scl(0.82f)
-                .mulAdd(right, -0.57f).nor();
+        // AK and Saiga meshes share local +X as stock-to-muzzle.
+        // Map +X directly to camera-forward: a permanent camera-right component
+        // would make both barrels point across the reticle instead of at the aim ray.
+        // The lower-right hold offset remains a separate camera-space translation.
+        // Recoil rotates the local forward/up axes around camera-right.
+        barrelForward.set(weaponCamera.direction).nor();
         float kickAngle = recoil * 0.47f;
         float kickCos = (float)Math.cos(kickAngle);
         float kickSin = (float)Math.sin(kickAngle);
         axisX.set(barrelForward).scl(kickCos).mulAdd(up, kickSin).scl(modelScale);
         axisY.set(up).scl(kickCos).mulAdd(barrelForward, -kickSin).scl(modelScale);
+        // Right-handed camera basis: forward x up = camera-right.
         axisZ.set(axisX).crs(axisY).nor().scl(modelScale);
 
         modelMatrix.idt();
@@ -1360,13 +1368,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
     }
 
     private static int[] chooseLowResolutionSize(int width, int height) {
-        float aspect = (float)width / Math.max(height, 1);
-        if (aspect >= 1.0f) {
-            return new int[] {WORLD_WIDTH, Math.max(1, Math.round(WORLD_WIDTH / aspect))};
-        }
-        // Preserve the actual screen aspect in portrait mode rather than
-        // stretching a landscape-sized pixel grid into a narrow viewport.
-        return new int[] {Math.max(1, Math.round(WORLD_WIDTH * aspect)), WORLD_WIDTH};
+        float aspect = Math.max(1.0f, (float)width / Math.max(height, 1));
+        return new int[] {WORLD_WIDTH, Math.max(1, Math.round(WORLD_WIDTH / aspect))};
     }
 
     private static Mesh createWorldMesh(int vertexCount) {

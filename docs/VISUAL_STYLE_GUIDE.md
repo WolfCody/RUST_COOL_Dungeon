@@ -102,3 +102,6 @@ The screenshots in [FPS visual references](FPS_VISUAL_REFERENCES.md) are **Refer
 - Do not change textures, materials, lighting, shaders, render resolution, grain, colour grading, lens/post-processing values, or HUD styling while implementing the requested camera and input improvements.
 - Camera work is limited to geometric correctness, stable horizon/up direction, first-person placement, input mapping and restrained camera motion consistent with the references.
 - The user's black wolf operator is a separate original character. His reference art informs the model silhouette and clothing only; it does not authorize copying any third-party character or game asset.
+## Preserved FPS and Wolf Operator reference material
+
+See [FPS camera and Wolf Operator references](FPS_VISUAL_REFERENCES.md). The reference images document camera framing, fish-eye/bodycam perspective, mobile control layout and the user's original wolf operator. They are guidance only; keep the existing renderer art direction and visual effects unchanged.
