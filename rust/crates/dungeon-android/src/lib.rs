@@ -25,8 +25,9 @@ use dungeon_core::{
     geometry::RectI,
     grid::Grid,
     hero_combat::{
-        self, HeroAttackSkillInput, HeroAttackSkillResult, HeroDamageReductionInput,
-        HeroDamageRollInput, HeroDamageRollSource, HeroDefenseRoll,
+        self, HeroArmorEvasionAugment, HeroArmorEvasionInput, HeroAttackSkillInput,
+        HeroAttackSkillResult, HeroDamageReductionInput, HeroDamageRollInput,
+        HeroDamageRollSource, HeroDefenseRoll, HeroDefenseSkillInput, HeroDefenseSkillResult,
     },
     poison,
     stench_gas::{stench_gas_cell_effect, StenchGasCellInput},
@@ -111,6 +112,30 @@ struct HeroDamageReductionSnapshot {
     hold_fast_bonus: jint,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct HeroDefenseSkillSnapshot {
+    base_defense_skill: jfloat,
+    ring_evasion_multiplier: jfloat,
+    parry_tracker: bool,
+    guard_tracker: bool,
+    can_attack_enemy: bool,
+    charmed_by_enemy: bool,
+    has_liquid_agility_tracker: bool,
+    liquid_agility_points: jint,
+    quarterstaff_defensive_stance: bool,
+    paralyzed: bool,
+    has_armor: bool,
+    armor_strength_requirement: jint,
+    hero_strength: jint,
+    momentum_freerunning: bool,
+    hero_level: jint,
+    evasive_armor_talent_points: jint,
+    armor_augment_code: jint,
+    armor_buffed_level: jint,
+    testing_no_armor_def_skill: bool,
+    stone_glyph_guaranteed_hit: bool,
+}
+
 fn hero_damage_roll_from_snapshot(snapshot: HeroDamageRollSnapshot) -> Option<jint> {
     let weapon_augment = match snapshot.augment_code {
         -1 => None,
@@ -164,6 +189,52 @@ fn hero_damage_reduction_from_snapshot(snapshot: HeroDamageReductionSnapshot) ->
         strength: snapshot.strength,
         hold_fast_bonus: snapshot.hold_fast_bonus,
     })
+}
+
+fn hero_defense_skill_from_snapshot(
+    snapshot: HeroDefenseSkillSnapshot,
+) -> Option<HeroDefenseSkillResult> {
+    let armor = if snapshot.has_armor {
+        let augment = match snapshot.armor_augment_code {
+            0 => HeroArmorEvasionAugment::Evasion,
+            1 => HeroArmorEvasionAugment::Defense,
+            2 => HeroArmorEvasionAugment::None,
+            _ => return None,
+        };
+        Some(HeroArmorEvasionInput {
+            strength_requirement: snapshot.armor_strength_requirement,
+            hero_strength: snapshot.hero_strength,
+            momentum_freerunning: snapshot.momentum_freerunning,
+            hero_level: snapshot.hero_level,
+            evasive_armor_talent_points: snapshot.evasive_armor_talent_points,
+            augment,
+            buffed_level: snapshot.armor_buffed_level,
+            testing_no_armor_def_skill: snapshot.testing_no_armor_def_skill,
+        })
+    } else {
+        None
+    };
+
+    Some(hero_combat::hero_defense_skill(HeroDefenseSkillInput {
+        base_defense_skill: snapshot.base_defense_skill,
+        ring_evasion_multiplier: snapshot.ring_evasion_multiplier,
+        parry_tracker: snapshot.parry_tracker,
+        guard_tracker: snapshot.guard_tracker,
+        can_attack_enemy: snapshot.can_attack_enemy,
+        charmed_by_enemy: snapshot.charmed_by_enemy,
+        liquid_agility_points: snapshot
+            .has_liquid_agility_tracker
+            .then_some(snapshot.liquid_agility_points),
+        quarterstaff_defensive_stance: snapshot.quarterstaff_defensive_stance,
+        paralyzed: snapshot.paralyzed,
+        armor,
+        stone_glyph_guaranteed_hit: snapshot.stone_glyph_guaranteed_hit,
+    }))
+}
+
+fn pack_hero_defense_skill(result: HeroDefenseSkillResult) -> jlong {
+    let flags = u64::from(result.schedule_riposte) | (u64::from(result.stone_forced_hit) << 1);
+    ((flags << 32) | u64::from(result.defense_skill as u32)) as jlong
 }
 
 fn pack_hero_attack_skill(result: HeroAttackSkillResult) -> jlong {
@@ -669,6 +740,65 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_hero
         Some(damage) => damage,
         None => {
             throw_illegal_argument(&mut env, "Invalid Hero damage-roll adapter snapshot");
+            0
+        }
+    }
+}
+
+/// Resolve Hero.defenseSkill from Android-owned state through the Rust combat kernel.
+#[allow(clippy::too_many_arguments, unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_hero_Hero_nativeDefenseSkill(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    base_defense_skill: jfloat,
+    ring_evasion_multiplier: jfloat,
+    parry_tracker: jboolean,
+    guard_tracker: jboolean,
+    can_attack_enemy: jboolean,
+    charmed_by_enemy: jboolean,
+    has_liquid_agility_tracker: jboolean,
+    liquid_agility_points: jint,
+    quarterstaff_defensive_stance: jboolean,
+    paralyzed: jboolean,
+    has_armor: jboolean,
+    armor_strength_requirement: jint,
+    hero_strength: jint,
+    momentum_freerunning: jboolean,
+    hero_level: jint,
+    evasive_armor_talent_points: jint,
+    armor_augment_code: jint,
+    armor_buffed_level: jint,
+    testing_no_armor_def_skill: jboolean,
+    stone_glyph_guaranteed_hit: jboolean,
+) -> jlong {
+    let snapshot = HeroDefenseSkillSnapshot {
+        base_defense_skill,
+        ring_evasion_multiplier,
+        parry_tracker: parry_tracker != 0,
+        guard_tracker: guard_tracker != 0,
+        can_attack_enemy: can_attack_enemy != 0,
+        charmed_by_enemy: charmed_by_enemy != 0,
+        has_liquid_agility_tracker: has_liquid_agility_tracker != 0,
+        liquid_agility_points,
+        quarterstaff_defensive_stance: quarterstaff_defensive_stance != 0,
+        paralyzed: paralyzed != 0,
+        has_armor: has_armor != 0,
+        armor_strength_requirement,
+        hero_strength,
+        momentum_freerunning: momentum_freerunning != 0,
+        hero_level,
+        evasive_armor_talent_points,
+        armor_augment_code,
+        armor_buffed_level,
+        testing_no_armor_def_skill: testing_no_armor_def_skill != 0,
+        stone_glyph_guaranteed_hit: stone_glyph_guaranteed_hit != 0,
+    };
+
+    match hero_defense_skill_from_snapshot(snapshot) {
+        Some(result) => pack_hero_defense_skill(result),
+        None => {
+            throw_illegal_argument(&mut env, "Invalid Hero defense-skill armor augment code");
             0
         }
     }
@@ -2062,4 +2192,75 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_buff
         return std::ptr::null_mut();
     }
     result_array.into_raw() as jni::sys::jintArray
+}
+
+
+#[cfg(test)]
+mod hero_defense_skill_jni_tests {
+    use super::{
+        hero_defense_skill_from_snapshot, pack_hero_defense_skill, HeroDefenseSkillSnapshot,
+    };
+
+    fn snapshot() -> HeroDefenseSkillSnapshot {
+        HeroDefenseSkillSnapshot {
+            base_defense_skill: 10.0,
+            ring_evasion_multiplier: 1.125,
+            parry_tracker: false,
+            guard_tracker: false,
+            can_attack_enemy: false,
+            charmed_by_enemy: false,
+            has_liquid_agility_tracker: true,
+            liquid_agility_points: 1,
+            quarterstaff_defensive_stance: true,
+            paralyzed: true,
+            has_armor: true,
+            armor_strength_requirement: 11,
+            hero_strength: 10,
+            momentum_freerunning: true,
+            hero_level: 11,
+            evasive_armor_talent_points: 3,
+            armor_augment_code: 0,
+            armor_buffed_level: 0,
+            testing_no_armor_def_skill: false,
+            stone_glyph_guaranteed_hit: false,
+        }
+    }
+
+    #[test]
+    fn defense_snapshot_runs_the_production_kernel_with_legacy_armor_order() {
+        let result = hero_defense_skill_from_snapshot(snapshot()).unwrap();
+        assert_eq!(result.defense_skill, 43);
+        assert!(!result.schedule_riposte);
+        assert!(!result.stone_forced_hit);
+    }
+
+    #[test]
+    fn parry_result_packs_the_riposte_side_effect_for_java() {
+        let result = hero_defense_skill_from_snapshot(HeroDefenseSkillSnapshot {
+            parry_tracker: true,
+            can_attack_enemy: true,
+            ..snapshot()
+        })
+        .unwrap();
+
+        let packed = pack_hero_defense_skill(result) as u64;
+        assert_eq!(packed as u32 as i32, 1_000_000);
+        assert_eq!(packed >> 32, 1);
+    }
+
+    #[test]
+    fn invalid_armor_augment_codes_are_rejected_only_when_armor_is_present() {
+        assert!(hero_defense_skill_from_snapshot(HeroDefenseSkillSnapshot {
+            armor_augment_code: 99,
+            ..snapshot()
+        })
+        .is_none());
+
+        assert!(hero_defense_skill_from_snapshot(HeroDefenseSkillSnapshot {
+            has_armor: false,
+            armor_augment_code: 99,
+            ..snapshot()
+        })
+        .is_some());
+    }
 }

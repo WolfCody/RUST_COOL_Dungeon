@@ -201,6 +201,15 @@ public class Hero extends Char {
 		RustLibrary.ensureLoaded();
 	}
 
+	private static native long nativeDefenseSkill(
+			float baseDefenseSkill, float ringEvasionMultiplier,
+			boolean parryTracker, boolean guardTracker, boolean canAttackEnemy,
+			boolean charmedByEnemy, boolean hasLiquidAgilityTracker, int liquidAgilityPoints,
+			boolean quarterstaffDefensiveStance, boolean paralyzed, boolean hasArmor,
+			int armorStrengthRequirement, int heroStrength, boolean momentumFreerunning,
+			int heroLevel, int evasiveArmorTalentPoints, int armorAugmentCode,
+			int armorBuffedLevel, boolean testingNoArmorDefSkill, boolean stoneGlyphGuaranteedHit);
+
 	private static native long nativeAttackSkill(
 			int baseAttackSkill, float ringAccuracyMultiplier, float weaponAccuracyFactor,
 			boolean weaponIsMissile, boolean fightingUnarmed, boolean abilityWeaponIsCurrent,
@@ -225,6 +234,12 @@ public class Hero extends Char {
 		if (augment == Weapon.Augment.SPEED) return 0;
 		if (augment == Weapon.Augment.DAMAGE) return 1;
 		return 2; // Weapon.Augment.NONE
+	}
+
+	private static int rustArmorEvasionAugmentCode(Armor.Augment augment) {
+		if (augment == Armor.Augment.EVASION) return 0;
+		if (augment == Armor.Augment.DEFENSE) return 1;
+		return 2; // Armor.Augment.NONE
 	}
 
 
@@ -582,47 +597,90 @@ public class Hero extends Char {
 	@Override
 	public int defenseSkill( Char enemy ) {
 
-		if (buff(Combo.ParryTracker.class) != null){
-			if (canAttack(enemy) && !isCharmedBy(enemy)){
-				Buff.affect(this, Combo.RiposteTracker.class).enemy = enemy;
+		Combo.ParryTracker parry = buff(Combo.ParryTracker.class);
+		boolean parryTracker = parry != null;
+		boolean guardTracker = false;
+		boolean canAttackEnemy = false;
+		boolean charmedByEnemy = false;
+
+		if (parryTracker) {
+			canAttackEnemy = canAttack(enemy);
+			if (canAttackEnemy) charmedByEnemy = isCharmedBy(enemy);
+		} else {
+			guardTracker = buff(RoundShield.GuardTracker.class) != null;
+		}
+
+		float ringEvasionMultiplier = 1f;
+		boolean hasLiquidAgilityTracker = false;
+		int liquidAgilityPoints = 0;
+		boolean quarterstaffDefensiveStance = false;
+		boolean paralyzed = false;
+		boolean hasArmor = false;
+		int armorStrengthRequirement = 0;
+		int heroStrength = 0;
+		boolean momentumFreerunning = false;
+		int heroLevel = 0;
+		int evasiveArmorTalentPoints = 0;
+		int armorAugmentCode = 2;
+		int armorBuffedLevel = 0;
+		boolean testingNoArmorDefSkill = false;
+		boolean stoneGlyphGuaranteedHit = false;
+
+		if (!parryTracker && !guardTracker) {
+			ringEvasionMultiplier = RingOfEvasion.evasionMultiplier(this);
+
+			hasLiquidAgilityTracker = buff(Talent.LiquidAgilEVATracker.class) != null;
+			if (hasLiquidAgilityTracker) {
+				liquidAgilityPoints = pointsInTalent(Talent.LIQUID_AGILITY);
 			}
-			return INFINITE_EVASION;
-		}
 
-		if (buff(RoundShield.GuardTracker.class) != null){
-			return INFINITE_EVASION;
-		}
-		
-		float evasion = defenseSkill;
-		
-		evasion *= RingOfEvasion.evasionMultiplier( this );
+			// The second Liquid Agility point returns before staff, paralysis or
+			// armor processing in the legacy method.
+			if (!(hasLiquidAgilityTracker && liquidAgilityPoints == 2)) {
+				quarterstaffDefensiveStance = buff(Quarterstaff.DefensiveStance.class) != null;
+				paralyzed = paralysed > 0;
 
-		if (buff(Talent.LiquidAgilEVATracker.class) != null){
-			if (pointsInTalent(Talent.LIQUID_AGILITY) == 1){
-				evasion *= 3f;
-			} else if (pointsInTalent(Talent.LIQUID_AGILITY) == 2){
-				return INFINITE_EVASION;
+				Armor armor = belongings.armor();
+				hasArmor = armor != null;
+				if (hasArmor) {
+					testingNoArmorDefSkill = Armor.testingNoArmDefSkill;
+					stoneGlyphGuaranteedHit = armor.hasGlyph(Stone.class, this) && !Stone.testingEvasion();
+
+					// Armor.evasionFactor short-circuits before Strength, Momentum
+					// and augment work while testing or while Stone guarantees a hit.
+					if (!testingNoArmorDefSkill && !stoneGlyphGuaranteedHit) {
+						armorStrengthRequirement = armor.STRReq();
+						heroStrength = STR();
+
+						Momentum momentum = buff(Momentum.class);
+						if (momentum != null) {
+							momentumFreerunning = momentum.freerunning();
+							if (momentumFreerunning) {
+								heroLevel = lvl;
+								evasiveArmorTalentPoints = pointsInTalent(Talent.EVASIVE_ARMOR);
+							}
+						}
+
+						armorAugmentCode = rustArmorEvasionAugmentCode(armor.augment);
+						armorBuffedLevel = armor.buffedLvl();
+					}
 			}
 		}
 
-		if (buff(Quarterstaff.DefensiveStance.class) != null){
-			evasion *= 3;
-		}
-		
-		if (paralysed > 0) {
-			evasion /= 2;
-		}
+		long result = nativeDefenseSkill(
+				defenseSkill, ringEvasionMultiplier,
+				parryTracker, guardTracker, canAttackEnemy, charmedByEnemy,
+				hasLiquidAgilityTracker, liquidAgilityPoints,
+				quarterstaffDefensiveStance, paralyzed, hasArmor,
+				armorStrengthRequirement, heroStrength, momentumFreerunning,
+				heroLevel, evasiveArmorTalentPoints, armorAugmentCode,
+				armorBuffedLevel, testingNoArmorDefSkill, stoneGlyphGuaranteedHit);
 
-		if (belongings.armor() != null) {
-			evasion = belongings.armor().evasionFactor(this, evasion);
-
-			//stone specifically overrides to 0 always, guaranteed hit
-			if (belongings.armor().hasGlyph(Stone.class, this) && !Stone.testingEvasion()){
-				return 0;
-			}
+		if (((result >>> 32) & 1L) != 0L) {
+			Buff.affect(this, Combo.RiposteTracker.class).enemy = enemy;
 		}
 
-		return Math.max(1, Math.round(evasion));
+		return (int)result;
 	}
 
 	@Override
