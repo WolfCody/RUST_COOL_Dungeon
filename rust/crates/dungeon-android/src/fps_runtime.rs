@@ -465,47 +465,55 @@ fn checked_map_area(width: usize, height: usize) -> Result<usize, &'static str> 
     Ok(area)
 }
 
-fn build_demo_arena(width: usize, height: usize) -> Result<Vec<bool>, &'static str> {
+fn carve_room(solid: &mut [bool], width: usize, x0: usize, y0: usize, x1: usize, y1: usize) {
+    for y in y0..y1 {
+        for x in x0..x1 {
+            solid[y * width + x] = false;
+        }
+    }
+}
+
+/// Build the first connected FPS floor from three rooms, two corridors and
+/// small cover obstacles. The map remains owned by Rust and feeds DDA/AI LOS.
+fn build_fps_floor(width: usize, height: usize) -> Result<Vec<bool>, &'static str> {
     let area = checked_map_area(width, height)?;
-    let mut solid = vec![false; area];
-    for y in 0..height {
-        for x in 0..width {
-            solid[y * width + x] = x == 0 || y == 0 || x + 1 == width || y + 1 == height;
-        }
+    if width < 20 || height < 18 {
+        return Err("FPS floor must be at least 20 by 18 cells");
     }
 
-    // A short concrete divider with a deliberately offset doorway gives the
-    // first-person test room readable cover without blocking the spawn lane.
-    let divider_x = width / 2;
-    let doorway_y = height / 2 + 1;
-    for y in 3..height.saturating_sub(2) {
-        if y != doorway_y {
-            solid[y * width + divider_x] = true;
-        }
-    }
+    // Start with solid stone. Carved interior cells are walkable.
+    let mut solid = vec![true; area];
 
-    // A pair of low cover blocks creates useful DDA edges and AI line-of-sight changes.
-    let cover_x = width.saturating_sub(4);
-    if height > 8 && cover_x > 1 {
-        solid[3 * width + cover_x] = true;
-        solid[3 * width + cover_x - 1] = true;
-        solid[(height - 4) * width + 2] = true;
-    }
+    // Spawn chamber, central guard chamber and lower side chamber.
+    carve_room(&mut solid, width, 2, 2, 9, 9);
+    carve_room(&mut solid, width, 11, 2, 18, 9);
+    carve_room(&mut solid, width, 11, 11, 18, 16);
+
+    // Two-cell-wide passages keep movement fluid while preserving corners.
+    carve_room(&mut solid, width, 9, 5, 11, 7);
+    carve_room(&mut solid, width, 14, 9, 16, 11);
+
+    // Broken pillars and stone cover create useful sight-line changes.
+    solid[4 * width + 5] = true;
+    solid[6 * width + 7] = true;
+    solid[4 * width + 15] = true;
+    solid[13 * width + 12] = true;
+
     Ok(solid)
 }
 
-/// Create a bounded FPS test level with one player and three independently simulated enemies.
+/// Create a connected three-room FPS floor with one player and three Rust-controlled enemies.
 #[allow(unsafe_code)]
 #[no_mangle]
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeCreate(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
 ) -> jlong {
-    // This first combat room is deliberately authored in Rust. The Android
-    // scene submits only input snapshots; it does not author collision or AI state.
-    const WIDTH: usize = 12;
-    const HEIGHT: usize = 12;
-    let solid = match build_demo_arena(WIDTH, HEIGHT) {
+    // The floor geometry, cover and three enemy spawns are authored in Rust.
+    // Android submits only input snapshots; collision and AI remain native.
+    const WIDTH: usize = 20;
+    const HEIGHT: usize = 18;
+    let solid = match build_fps_floor(WIDTH, HEIGHT) {
         Ok(map) => map,
         Err(error) => {
             throw_argument(&mut env, error);
@@ -516,12 +524,12 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         width: WIDTH,
         height: HEIGHT,
         solid,
-        player_position: Vec2::new(2.5, 2.5),
+        player_position: Vec2::new(4.5, 4.5),
         player_yaw: 0.0,
         enemy_spawns: vec![
-            (7, Vec2::new(2.5, 7.5), 60),
-            (8, Vec2::new(4.5, 5.5), 55),
-            (9, Vec2::new(3.5, 9.5), 70),
+            (7, Vec2::new(7.5, 7.5), 46),
+            (8, Vec2::new(14.5, 5.5), 60),
+            (9, Vec2::new(14.5, 13.5), 72),
         ],
         player_hp: 100,
     }) {
@@ -775,17 +783,17 @@ mod tests {
     }
 
     #[test]
-    fn fps_arena_supports_three_independent_rust_enemy_actors() {
+    fn connected_fps_floor_spawns_three_rust_enemy_actors_in_separate_rooms() {
         let session = AndroidFpsSession::new(FpsSessionConfig {
-            width: 12,
-            height: 12,
-            solid: build_demo_arena(12, 12).unwrap(),
-            player_position: Vec2::new(2.5, 2.5),
+            width: 20,
+            height: 18,
+            solid: build_fps_floor(20, 18).unwrap(),
+            player_position: Vec2::new(4.5, 4.5),
             player_yaw: 0.0,
             enemy_spawns: vec![
-                (7, Vec2::new(2.5, 7.5), 60),
-                (8, Vec2::new(4.5, 5.5), 55),
-                (9, Vec2::new(3.5, 9.5), 70),
+                (7, Vec2::new(7.5, 7.5), 46),
+                (8, Vec2::new(14.5, 5.5), 60),
+                (9, Vec2::new(14.5, 13.5), 72),
             ],
             player_hp: 100,
         })
@@ -794,20 +802,26 @@ mod tests {
         assert_eq!(session.runtime.enemies().len(), 3);
         let snapshot = session.state_snapshot();
         assert_eq!(snapshot[ENEMY_COUNT_INDEX], 3.0);
-        assert_eq!(snapshot[ENEMY_DATA_START], 2.5);
-        assert_eq!(snapshot[ENEMY_DATA_START + ENEMY_DATA_STRIDE], 4.5);
-        assert_eq!(snapshot[ENEMY_DATA_START + ENEMY_DATA_STRIDE * 2], 3.5);
+        assert_eq!(snapshot[ENEMY_DATA_START], 7.5);
+        assert_eq!(snapshot[ENEMY_DATA_START + ENEMY_DATA_STRIDE], 14.5);
+        assert_eq!(snapshot[ENEMY_DATA_START + ENEMY_DATA_STRIDE * 2], 14.5);
     }
 
     #[test]
-    fn demo_arena_is_generated_in_rust_with_boundary_walls_and_doorway() {
-        let map = build_demo_arena(12, 12).unwrap();
-        assert_eq!(map.len(), 144);
+    fn fps_floor_has_boundary_walls_connected_rooms_passages_and_cover() {
+        let width = 20;
+        let height = 18;
+        let map = build_fps_floor(width, height).unwrap();
+        assert_eq!(map.len(), width * height);
         assert!(map[0]);
-        assert!(map[11]);
-        assert!(map[6 * 12 + 6]);
-        assert!(!map[7 * 12 + 6]);
-        assert!(!map[2 * 12 + 2]);
+        assert!(map[width - 1]);
+        assert!(map[(height - 1) * width]);
+        assert!(!map[4 * width + 4]); // Spawn chamber.
+        assert!(!map[5 * width + 9]); // Passage between the first two rooms.
+        assert!(!map[10 * width + 14]); // Passage into the lower chamber.
+        assert!(!map[5 * width + 14]); // Central chamber.
+        assert!(!map[13 * width + 14]); // Lower chamber.
+        assert!(map[4 * width + 5]); // Stone cover in the spawn chamber.
     }
 
     #[test]
