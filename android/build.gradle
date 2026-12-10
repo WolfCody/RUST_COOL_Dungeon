@@ -52,7 +52,7 @@ android {
 
     sourceSets {
         main {
-            jniLibs.srcDirs = ['libs', "$buildDir/generated/rust-jni-libs"]
+            jniLibs.srcDirs = ['libs', "$buildDir/generated/rust-jni-libs", "$buildDir/generated/rust-audio-jni-libs"]
         }
     }
 }
@@ -130,6 +130,39 @@ tasks.register('buildRustAndroid', Exec) {
         '--release'
 }
 
+// Kira/CPAL links AAudio, which exists from Android API 26. Keep it in a
+// separate shared library so devices below API 26 can still load the main Rust
+// gameplay bridge and use the LibGDX audio fallback.
+def rustAudioJniLibsDir = layout.buildDirectory.dir("generated/rust-audio-jni-libs")
+
+tasks.register('buildRustAudioAndroid', Exec) {
+    workingDir file("${rootProject.projectDir}/rust")
+    inputs.files fileTree("${rootProject.projectDir}/rust") {
+        include "**/*.rs", "**/Cargo.toml", "Cargo.lock"
+    }
+    outputs.dir rustAudioJniLibsDir
+
+    doFirst {
+        rustAudioJniLibsDir.get().asFile.mkdirs()
+    }
+
+    commandLine 'cargo', 'ndk',
+        '--platform', '26',
+        '-t', 'armeabi-v7a',
+        '-t', 'arm64-v8a',
+        '-t', 'x86',
+        '-t', 'x86_64',
+        '-o', rustAudioJniLibsDir.get().asFile.absolutePath,
+        'build',
+        '--manifest-path', file("${rootProject.projectDir}/rust/Cargo.toml").absolutePath,
+        '--package', 'dungeon-audio-android',
+        '--release'
+}
+
+tasks.named('buildRustAudioAndroid').configure {
+    mustRunAfter 'buildRustAndroid'
+}
+
 tasks.matching { it.name.contains("merge") && it.name.contains("JniLibFolders") }.configureEach { packageTask ->
-    packageTask.dependsOn 'copyAndroidNatives', 'buildRustAndroid'
+    packageTask.dependsOn 'copyAndroidNatives', 'buildRustAndroid', 'buildRustAudioAndroid'
 }
