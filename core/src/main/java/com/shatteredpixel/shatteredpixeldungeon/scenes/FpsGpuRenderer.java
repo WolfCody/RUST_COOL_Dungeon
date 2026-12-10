@@ -316,8 +316,6 @@ public final class FpsGpuRenderer implements AutoCloseable {
                                 Vector3 lampPosition, Vector3 lampDirection, float lampIntensity) {
         GL30 gl = Gdx.gl30;
         boolean cullingWasEnabled = gl.glIsEnabled(GL30.GL_CULL_FACE);
-        // The imported GLB contains per-node winding differences. Render this
-        // foreground-only viewmodel double-sided while retaining Z testing.
         // Imported GLB nodes contain mixed winding. Keep depth testing, but
         // draw the close viewmodel double-sided so the rifle and paws stay solid.
         gl.glDisable(GL30.GL_CULL_FACE);
