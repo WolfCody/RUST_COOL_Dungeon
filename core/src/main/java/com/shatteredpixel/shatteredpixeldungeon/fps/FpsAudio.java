@@ -16,7 +16,7 @@ import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
 public final class FpsAudio implements AutoCloseable {
 
     // v9 stores distinct AK/Saiga reports, casing drops and stone footsteps.
-    private static final String CACHE_DIRECTORY = "fps-audio-v9/";
+    private static final String CACHE_DIRECTORY = "fps-audio-v10/";
 
     private final RustFpsBridge bridge;
     private final boolean nativeMixer;
@@ -94,14 +94,23 @@ public final class FpsAudio implements AutoCloseable {
     }
 
     private byte[] readBundledShot(int take) {
+        String assetPath = "fps_audio/ak47_near_take_0" + (take + 1) + ".wav.b64";
         try {
-            String encoded = Gdx.files.internal(
-                    "fps_audio/ak47_near_take_0" + (take + 1) + ".wav.b64")
+            String encoded = Gdx.files.internal(assetPath)
                     .readString("UTF-8").replaceAll("\\s", "");
             byte[] sample = Base64Coder.decode(encoded);
-            return isPcmWave(sample) ? bridge.prepareRecordedShot(sample) : bridge.generateFallbackShot();
-        } catch (RuntimeException ignored) {
-            return bridge.generateFallbackShot();
+            if (!isPcmWave(sample)) {
+                throw new IllegalStateException("The approved AK recording is not a valid PCM WAV");
+            }
+            // Owner-approved source bytes must reach the mixer unchanged.
+            return sample;
+        } catch (RuntimeException error) {
+            String message = "Required AK recording could not be loaded: " + assetPath
+                    + ". A synthesized replacement is intentionally disabled.";
+            if (Gdx.app != null) {
+                Gdx.app.error("FpsAudio", message, error);
+            }
+            throw new IllegalStateException(message, error);
         }
     }
 
