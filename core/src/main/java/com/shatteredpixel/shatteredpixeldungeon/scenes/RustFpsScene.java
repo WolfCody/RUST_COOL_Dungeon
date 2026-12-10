@@ -211,13 +211,69 @@ public final class RustFpsScene extends PixelScene {
             return;
         }
         campaignStateSynced = true;
+        syncRustActorsToCampaign(bridge.state());
+    }
 
-        float[] state = bridge.state();
-        if (state == null || state.length < RustFpsBridge.STATE_FLOATS) {
-            return;
+    /**
+     * Apply the Rust-owned actor snapshot to the original campaign objects.
+     * Dead mobs are finalized through Mob.die(hero) exactly once, preserving
+     * their XP, loot, badge and death callbacks while FPS is still active.
+     */
+    private boolean syncRustActorsToCampaign(float[] state) {
+        if (state == null || state.length < RustFpsBridge.STATE_FLOATS
+                || activeLevelSnapshot == null || Dungeon.level == null
+                || Dungeon.hero == null) {
+            return false;
         }
 
         Hero hero = Dungeon.hero;
+        boolean campaignContentChanged = false;
+        Mob[] originalMobs = activeLevelSnapshot.enemyRefs;
+        if (originalMobs != null) {
+            int enemyCount = Math.max(0, Math.min(RustFpsBridge.MAX_ENEMIES,
+                    (int)state[RustFpsBridge.ENEMY_COUNT]));
+            int restoreCount = Math.min(enemyCount, originalMobs.length);
+            for (int index = 0; index < restoreCount; index++) {
+                Mob mob = originalMobs[index];
+                if (mob == null || !mob.isAlive()) {
+                    continue;
+                }
+
+                int base = RustFpsBridge.ENEMY_DATA_START
+                        + index * RustFpsBridge.ENEMY_DATA_STRIDE;
+                int restoredMobHp = Math.max(0, Math.min(mob.HT,
+                        Math.round(state[base + 2])));
+                if (state[base + 3] < 0.5f || restoredMobHp <= 0) {
+                    mob.HP = 0;
+                    mob.die(hero);
+                    campaignContentChanged = true;
+                    continue;
+                }
+
+                int mobCell = nearestCampaignWalkableCell(state[base], state[base + 1]);
+                if (mobCell >= 0) {
+                    mob.pos = mobCell;
+                    if (mob.sprite != null) {
+                        mob.sprite.place(mobCell);
+                    }
+                }
+                mob.HP = restoredMobHp;
+            }
+        }
+
+        int restoredHp = Math.max(0, Math.min(hero.HT,
+                Math.round(state[RustFpsBridge.PLAYER_HP])));
+        boolean rustPlayerAlive = state[RustFpsBridge.PLAYER_ALIVE] >= 0.5f
+                && restoredHp > 0;
+        if (!rustPlayerAlive) {
+            boolean wasAlive = hero.isAlive();
+            hero.HP = 0;
+            if (wasAlive) {
+                hero.die(hero);
+            }
+            return campaignContentChanged;
+        }
+
         int heroCell = nearestCampaignWalkableCell(
                 state[RustFpsBridge.PLAYER_X], state[RustFpsBridge.PLAYER_Y]);
         if (heroCell >= 0) {
@@ -226,47 +282,8 @@ public final class RustFpsScene extends PixelScene {
                 hero.sprite.place(heroCell);
             }
         }
-
-        int restoredHp = Math.max(0, Math.min(hero.HT,
-                Math.round(state[RustFpsBridge.PLAYER_HP])));
-        if (state[RustFpsBridge.PLAYER_ALIVE] < 0.5f || restoredHp <= 0) {
-            hero.HP = 0;
-            hero.die(hero);
-            return;
-        }
         hero.HP = restoredHp;
-
-        Mob[] originalMobs = activeLevelSnapshot.enemyRefs;
-        if (originalMobs == null) {
-            return;
-        }
-        int enemyCount = Math.max(0, Math.min(RustFpsBridge.MAX_ENEMIES,
-                (int)state[RustFpsBridge.ENEMY_COUNT]));
-        int restoreCount = Math.min(enemyCount, originalMobs.length);
-        for (int index = 0; index < restoreCount; index++) {
-            Mob mob = originalMobs[index];
-            if (mob == null || !mob.isAlive()) {
-                continue;
-            }
-
-            int base = RustFpsBridge.ENEMY_DATA_START
-                    + index * RustFpsBridge.ENEMY_DATA_STRIDE;
-            int mobCell = nearestCampaignWalkableCell(state[base], state[base + 1]);
-            if (mobCell >= 0) {
-                mob.pos = mobCell;
-                if (mob.sprite != null) {
-                    mob.sprite.place(mobCell);
-                }
-            }
-
-            int restoredMobHp = Math.max(0, Math.min(mob.HT, Math.round(state[base + 2])));
-            if (state[base + 3] < 0.5f || restoredMobHp <= 0) {
-                mob.HP = 0;
-                mob.die(hero);
-            } else {
-                mob.HP = restoredMobHp;
-            }
-        }
+        return campaignContentChanged;
     }
 
     private int nearestCampaignWalkableCell(float worldX, float worldY) {
