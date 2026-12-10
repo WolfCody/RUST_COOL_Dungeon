@@ -297,8 +297,11 @@ public final class RustFpsBridge implements AutoCloseable {
     public boolean initializeNativeAudio(Object androidContext,
                                           byte[] shotOne, byte[] shotTwo,
                                           byte[] shotThree, byte[] shotFour,
-                                          byte[] saigaShot, byte[] rifleCasing,
-                                          byte[] shotgunCasing, byte[] footstepOne,
+                                          byte[] saigaShot,
+                                          byte[] casingOne, byte[] casingTwo,
+                                          byte[] casingThree, byte[] casingFour,
+                                          byte[] casingFive, byte[] shotgunCasing,
+                                          byte[] footstepOne,
                                           byte[] footstepTwo, byte[] footstepThree,
                                           byte[] footstepFour, byte[] footstepFive,
                                           byte[] footstepSix, byte[] reload,
@@ -308,8 +311,9 @@ public final class RustFpsBridge implements AutoCloseable {
         }
         try {
             return nativeInitializeAudio(androidContext, shotOne, shotTwo, shotThree, shotFour,
-                    saigaShot, rifleCasing, shotgunCasing, footstepOne, footstepTwo,
-                    footstepThree, footstepFour, footstepFive, footstepSix, reload, mechanicalClick);
+                    saigaShot, casingOne, casingTwo, casingThree, casingFour, casingFive,
+                    shotgunCasing, footstepOne, footstepTwo, footstepThree, footstepFour,
+                    footstepFive, footstepSix, reload, mechanicalClick);
         } catch (LinkageError | RuntimeException error) {
             nativeAudioAvailable = false;
             return false;
@@ -357,8 +361,9 @@ public final class RustFpsBridge implements AutoCloseable {
     private static native byte[] nativeGenerateFootstep(int variation);
     private static native boolean nativeInitializeAudio(Object context,
             byte[] shotOne, byte[] shotTwo, byte[] shotThree, byte[] shotFour,
-            byte[] saigaShot, byte[] rifleCasing, byte[] shotgunCasing,
-            byte[] footstepOne, byte[] footstepTwo, byte[] footstepThree,
+            byte[] saigaShot, byte[] casingOne, byte[] casingTwo,
+            byte[] casingThree, byte[] casingFour, byte[] casingFive,
+            byte[] shotgunCasing, byte[] footstepOne, byte[] footstepTwo, byte[] footstepThree,
             byte[] footstepFour, byte[] footstepFive, byte[] footstepSix,
             byte[] reload, byte[] mechanicalClick);
     private static native void nativePlayAudioEvents(int flags, float volume);
