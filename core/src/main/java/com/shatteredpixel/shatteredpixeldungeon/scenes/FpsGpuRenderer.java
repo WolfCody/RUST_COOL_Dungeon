@@ -334,18 +334,13 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
     }
 
-    private void drawWeaponMesh(int vertexCount, Vector3 flashPosition, float flash) {
-        GL30 gl = Gdx.gl30;
-        boolean cullingWasEnabled = gl.glIsEnabled(GL30.GL_CULL_FACE);
-        // GLB source winding varies between nodes; keep depth testing but make
-        // this close viewmodel double-sided so the rifle and attached paws remain visible.
-        gl.glDisable(GL30.GL_CULL_FACE);
-        worldShader.begin();
-        try {
-            setWorldUniforms(weaponCamera, flashPosition, flash, 0.0f, modelMatrix);
-            worldShader.setUniformf("u_flashlightEnabled", 0.0f);
     private void drawWeaponMesh(int vertexCount, Vector3 flashPosition, float flash,
                                 Vector3 lampPosition, Vector3 lampDirection, float lampIntensity) {
+        GL30 gl = Gdx.gl30;
+        boolean cullingWasEnabled = gl.glIsEnabled(GL30.GL_CULL_FACE);
+        // The imported GLB contains per-node winding differences. Render this
+        // foreground-only viewmodel double-sided while retaining Z testing.
+        gl.glDisable(GL30.GL_CULL_FACE);
         worldShader.begin();
         try {
             setWorldUniforms(weaponCamera, flashPosition, flash, lampPosition, lampDirection,
@@ -376,10 +371,6 @@ public final class FpsGpuRenderer implements AutoCloseable {
         worldShader.setUniformf("u_flashRadius", 4.6f);
         worldShader.setUniformf("u_flashIntensity", flash);
         worldShader.setUniformf("u_flashlightPos",
-                flashlightPosition.x, flashlightPosition.y, flashlightPosition.z);
-        worldShader.setUniformf("u_flashlightDirection",
-                flashlightDirection.x, flashlightDirection.y, flashlightDirection.z);
-        worldShader.setUniformf("u_flashlightEnabled", flashlightEnabled);
                 lampPosition.x, lampPosition.y, lampPosition.z);
         worldShader.setUniformf("u_flashlightDirection",
                 lampDirection.x, lampDirection.y, lampDirection.z);
@@ -450,36 +441,21 @@ public final class FpsGpuRenderer implements AutoCloseable {
         float bobX = (float)Math.sin(state[RustFpsBridge.BOB_PHASE]) * 0.025f;
         float bobY = (float)Math.cos(state[RustFpsBridge.BOB_PHASE]) * 0.020f;
         float sway = state[RustFpsBridge.CAMERA_YAW_SWAY];
-        float modelScale = 0.50f;
+        float modelScale = 0.42f;
 
-        // Bodycam composition: stock low/right, shortened muzzle toward the
-        // reticle, and both wolf forearms below the handguard. The former
-        // transform pushed the complete rifle far right and below the frustum.
+        // Bodycam hold: the rifle sits close enough to read, with the stock and
+        // right paw on screen-right while the muzzle points across the frame
+        // toward the reticle. The paws remain inside the lower landscape frustum.
         weaponPosition.set(weaponCamera.position)
-                .mulAdd(weaponCamera.direction, 2.20f)
-                .mulAdd(right, 0.55f + bobX + sway * 0.16f)
-                .mulAdd(up, -0.27f + bobY - recoil * 0.08f);
+                .mulAdd(weaponCamera.direction, 2.0f)
+                .mulAdd(right, 0.43f + bobX + sway * 0.10f)
+                .mulAdd(up, -0.025f + bobY - recoil * 0.08f);
 
-        // The Rust mesh's +X runs from stock to muzzle. Cant it forward and
-        // screen-left; +Y follows camera-up and +Z exposes the weapon's side.
-        axisX.set(weaponCamera.direction).scl(0.82f)
-                .mulAdd(right, -0.57f).nor().scl(modelScale);
+        // Local +X is stock-to-muzzle. Rotate it forward and screen-left;
+        // +Y follows camera-up and +Z exposes the side of the rifle/paws.
+        axisX.set(weaponCamera.direction).mulAdd(right, -0.50f).nor().scl(modelScale);
         axisY.set(up).scl(modelScale);
         axisZ.set(axisX).crs(axisY).nor().scl(modelScale);
-        // The glTF's local +X axis is the barrel/muzzle. Aim it forward and
-        // slightly across the view so the muzzle sits near the reticle while
-        // the stock and rear paw remain in the lower-right Bodycam frame.
-        weaponPosition.set(weaponCamera.position)
-                .mulAdd(weaponCamera.direction, 0.78f)
-                .mulAdd(right, 0.34f + bobX + sway * 0.08f)
-                .mulAdd(up, -0.38f + bobY - recoil * 0.10f);
-
-        // Keep +X as the barrel axis, but yaw the rifle across the frame.
-        // This exposes the model's broad side to the bodycam instead of looking
-        // almost along its thickness; the negative-X stock stays to screen-right.
-        axisX.set(weaponCamera.direction).mulAdd(right, -0.65f).nor().scl(0.32f);
-        axisY.set(up).scl(0.32f);
-        axisZ.set(axisX).crs(up).nor().scl(0.32f);
 
         modelMatrix.idt();
         float[] values = modelMatrix.val;
