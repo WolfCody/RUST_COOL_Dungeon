@@ -125,19 +125,21 @@ impl AndroidFpsSession {
         let weapon =
             WeaponState::new(AK47_GAMEPLAY_PROFILE, 30, 90).map_err(|error| error.to_string())?;
         if enemy_spawns.is_empty() || enemy_spawns.len() > MAX_RENDERED_ENEMIES {
-            return Err(format!("FPS arena must contain between 1 and {MAX_RENDERED_ENEMIES} enemies"));
+            return Err(format!(
+                "FPS arena must contain between 1 and {MAX_RENDERED_ENEMIES} enemies"
+            ));
         }
         let mut enemies = Vec::with_capacity(enemy_spawns.len());
         for (enemy_id, enemy_position, enemy_hp) in enemy_spawns {
             if !collision.can_occupy(enemy_position, ENEMY_RADIUS) {
-                return Err(format!("enemy {enemy_id} spawn is inside a solid cell or outside the map"));
+                return Err(format!(
+                    "enemy {enemy_id} spawn is inside a solid cell or outside the map"
+                ));
             }
             let brain = EnemyBrain::new(enemy_id, enemy_position, EnemyConfig::default())
                 .map_err(|error| error.to_string())?;
-            let enemy_health = FpsTargetState::new(
-                enemy_id,
-                CharacterVitals::new(enemy_hp, enemy_hp),
-            );
+            let enemy_health =
+                FpsTargetState::new(enemy_id, CharacterVitals::new(enemy_hp, enemy_hp));
             let enemy = FpsEnemyUnit::new(brain, enemy_health, ENEMY_RADIUS, 0.5, 0.8)
                 .map_err(|error| error.to_string())?;
             enemies.push(enemy);
@@ -561,10 +563,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         Err(_) => return 0,
     };
     if output_len != OUTPUT_FLOATS {
-        throw_argument(
-            &mut env,
-            "FPS state output array has an invalid length",
-        );
+        throw_argument(&mut env, "FPS state output array has an invalid length");
         return 0;
     }
 
