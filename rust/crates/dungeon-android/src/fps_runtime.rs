@@ -778,7 +778,10 @@ mod tests {
         let controller = session.runtime.player_controller();
         assert!((controller.pitch_radians() - 0.25).abs() < 0.001);
         let aim = controller.aim_ray().unwrap();
-        assert!(aim.direction.z > 0.0, "upward finger motion must aim above the horizon");
+        assert!(
+            aim.direction.z > 0.0,
+            "upward finger motion must aim above the horizon"
+        );
     }
 
     #[test]
