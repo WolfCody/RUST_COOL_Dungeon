@@ -253,9 +253,8 @@ fn visit_glb_node(
                 ];
                 // Refinish the inherited AK furniture as matte black AK-102
                 // polymer while preserving luminance differences for metal parts.
-                let luminance = source_color[0] * 0.299
-                    + source_color[1] * 0.587
-                    + source_color[2] * 0.114;
+                let luminance =
+                    source_color[0] * 0.299 + source_color[1] * 0.587 + source_color[2] * 0.114;
                 let finish = match part {
                     MeshPart::Receiver => [0.34, 0.38, 0.42],
                     MeshPart::Bolt => [0.42, 0.46, 0.50],
@@ -811,8 +810,18 @@ fn append_ak47_detail_geometry(triangles: &mut Vec<MeshTriangle>) {
     }
 
     // Compact adjustable black polymer stock and butt pad complete the AK-102 finish.
-    append_weapon_box(triangles, [-1.34, -0.17, 0.0], [0.20, 0.105, 0.135], POLYMER);
-    append_weapon_box(triangles, [-1.55, -0.17, 0.0], [0.055, 0.145, 0.145], DARK_STEEL);
+    append_weapon_box(
+        triangles,
+        [-1.34, -0.17, 0.0],
+        [0.20, 0.105, 0.135],
+        POLYMER,
+    );
+    append_weapon_box(
+        triangles,
+        [-1.55, -0.17, 0.0],
+        [0.055, 0.145, 0.145],
+        DARK_STEEL,
+    );
     append_weapon_box(triangles, [-1.42, -0.045, 0.0], [0.11, 0.025, 0.13], BLACK);
 
     // Side-mounted tactical weapon light: clamp, matte tube, bezel and lens.
@@ -1506,7 +1515,10 @@ mod tests {
             .collect::<Vec<_>>();
         assert!(paw_colors.iter().all(|component| *component <= 0.18));
         assert!(paw_colors.iter().any(|component| *component > 0.08));
-        assert!(mesh.triangles.iter().filter(|triangle| triangle.part != MeshPart::Paws)
+        assert!(mesh
+            .triangles
+            .iter()
+            .filter(|triangle| triangle.part != MeshPart::Paws)
             .all(|triangle| triangle.base_color[0] <= triangle.base_color[1] * 1.25));
         assert!(mesh.triangles.iter().any(|triangle| {
             triangle.part == MeshPart::Receiver
