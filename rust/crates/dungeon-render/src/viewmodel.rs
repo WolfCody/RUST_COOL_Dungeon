@@ -120,8 +120,6 @@ fn saiga12_mesh() -> Result<&'static ViewmodelMesh, ViewmodelError> {
     }
 }
 
-
-
 /// Append a box using T * Rz * S. The face indices are outward-facing CCW.
 #[cfg(test)]
 fn append_box(
@@ -482,7 +480,6 @@ fn append_weapon_box(
     append_weapon_box_part(triangles, center, half, 0.0, color, MeshPart::Receiver);
 }
 
-
 fn append_flashlight_box(
     triangles: &mut Vec<MeshTriangle>,
     center: [f32; 3],
@@ -711,8 +708,6 @@ fn append_ak102_detail_geometry(triangles: &mut Vec<MeshTriangle>) {
             BLACK,
         );
     }
-
-
 
     // Side-mounted tactical weapon light: clamp, matte tube, bezel and lens.
     append_flashlight_box(triangles, [0.79, 0.255, 0.176], [0.10, 0.032, 0.060], BLACK);
@@ -1058,108 +1053,197 @@ fn build_ak102_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
     // Forged lower receiver and raised dust-cover shoulder. Overlapping
     // primitives are deliberate: each component has a stable, readable silhouette.
     append_weapon_box_part(
-        &mut triangles, [-0.08, 0.055, 0.0], [0.69, 0.165, 0.155],
-        0.0, RECEIVER, MeshPart::Receiver,
+        &mut triangles,
+        [-0.08, 0.055, 0.0],
+        [0.69, 0.165, 0.155],
+        0.0,
+        RECEIVER,
+        MeshPart::Receiver,
     );
     append_weapon_box_part(
-        &mut triangles, [-0.10, 0.235, 0.0], [0.57, 0.070, 0.142],
-        0.0, UPPER_STEEL, MeshPart::Receiver,
+        &mut triangles,
+        [-0.10, 0.235, 0.0],
+        [0.57, 0.070, 0.142],
+        0.0,
+        UPPER_STEEL,
+        MeshPart::Receiver,
     );
     append_weapon_box_part(
-        &mut triangles, [0.54, 0.125, 0.0], [0.31, 0.102, 0.145],
-        0.0, RECEIVER, MeshPart::Receiver,
+        &mut triangles,
+        [0.54, 0.125, 0.0],
+        [0.31, 0.102, 0.145],
+        0.0,
+        RECEIVER,
+        MeshPart::Receiver,
     );
     append_weapon_box_part(
-        &mut triangles, [-0.66, 0.105, 0.0], [0.23, 0.155, 0.142],
-        0.0, RECEIVER, MeshPart::Receiver,
+        &mut triangles,
+        [-0.66, 0.105, 0.0],
+        [0.23, 0.155, 0.142],
+        0.0,
+        RECEIVER,
+        MeshPart::Receiver,
     );
     append_weapon_box_part(
-        &mut triangles, [-0.10, -0.105, 0.0], [0.45, 0.052, 0.132],
-        0.0, DARK, MeshPart::Receiver,
+        &mut triangles,
+        [-0.10, -0.105, 0.0],
+        [0.45, 0.052, 0.132],
+        0.0,
+        DARK,
+        MeshPart::Receiver,
     );
 
     // Barrel sits on the receiver axis and terminates exactly at the muzzle socket.
     append_weapon_tube_x(
         &mut triangles,
         WeaponTubeX {
-            start_x: 0.70, end_x: 2.13, center_y: 0.235, center_z: 0.0,
-            radius_y: 0.039, radius_z: 0.039, color: UPPER_STEEL,
+            start_x: 0.70,
+            end_x: 2.13,
+            center_y: 0.235,
+            center_z: 0.0,
+            radius_y: 0.039,
+            radius_z: 0.039,
+            color: UPPER_STEEL,
         },
     );
 
     // Pistol grip, stippled side panels and a guarded trigger opening.
     append_weapon_box_part(
-        &mut triangles, [-0.405, -0.315, 0.0], [0.118, 0.225, 0.108],
-        -0.22, POLYMER, MeshPart::Receiver,
+        &mut triangles,
+        [-0.405, -0.315, 0.0],
+        [0.118, 0.225, 0.108],
+        -0.22,
+        POLYMER,
+        MeshPart::Receiver,
     );
     for side in [-1.0_f32, 1.0_f32] {
         append_weapon_box_part(
-            &mut triangles, [-0.405, -0.325, side * 0.111], [0.078, 0.145, 0.009],
-            -0.22, DARK, MeshPart::Receiver,
+            &mut triangles,
+            [-0.405, -0.325, side * 0.111],
+            [0.078, 0.145, 0.009],
+            -0.22,
+            DARK,
+            MeshPart::Receiver,
         );
     }
     append_weapon_box_part(
-        &mut triangles, [-0.235, -0.205, -0.133], [0.145, 0.018, 0.010],
-        0.0, DARK, MeshPart::Receiver,
+        &mut triangles,
+        [-0.235, -0.205, -0.133],
+        [0.145, 0.018, 0.010],
+        0.0,
+        DARK,
+        MeshPart::Receiver,
     );
     append_weapon_box_part(
-        &mut triangles, [-0.105, -0.285, -0.133], [0.018, 0.082, 0.010],
-        0.0, DARK, MeshPart::Receiver,
+        &mut triangles,
+        [-0.105, -0.285, -0.133],
+        [0.018, 0.082, 0.010],
+        0.0,
+        DARK,
+        MeshPart::Receiver,
     );
     append_weapon_box_part(
-        &mut triangles, [-0.365, -0.365, -0.133], [0.018, 0.082, 0.010],
-        0.0, DARK, MeshPart::Receiver,
+        &mut triangles,
+        [-0.365, -0.365, -0.133],
+        [0.018, 0.082, 0.010],
+        0.0,
+        DARK,
+        MeshPart::Receiver,
     );
 
     // Continuous stock tang, adjustable polymer stock and butt pad.
     append_weapon_box_part(
-        &mut triangles, [-0.98, -0.025, 0.0], [0.33, 0.072, 0.080],
-        0.12, DARK, MeshPart::Receiver,
+        &mut triangles,
+        [-0.98, -0.025, 0.0],
+        [0.33, 0.072, 0.080],
+        0.12,
+        DARK,
+        MeshPart::Receiver,
     );
     append_weapon_box_part(
-        &mut triangles, [-1.33, -0.115, 0.0], [0.23, 0.132, 0.132],
-        0.0, POLYMER, MeshPart::Receiver,
+        &mut triangles,
+        [-1.33, -0.115, 0.0],
+        [0.23, 0.132, 0.132],
+        0.0,
+        POLYMER,
+        MeshPart::Receiver,
     );
     append_weapon_box_part(
-        &mut triangles, [-1.575, -0.115, 0.0], [0.045, 0.158, 0.142],
-        0.0, DARK, MeshPart::Receiver,
+        &mut triangles,
+        [-1.575, -0.115, 0.0],
+        [0.045, 0.158, 0.142],
+        0.0,
+        DARK,
+        MeshPart::Receiver,
     );
     append_weapon_box_part(
-        &mut triangles, [-1.33, 0.032, 0.0], [0.14, 0.025, 0.105],
-        0.0, POLYMER, MeshPart::Receiver,
+        &mut triangles,
+        [-1.33, 0.032, 0.0],
+        [0.14, 0.025, 0.105],
+        0.0,
+        POLYMER,
+        MeshPart::Receiver,
     );
 
     // Curved 30-round polymer magazine: three overlapping sections form a
     // shallow rearward curve while remaining one independently animated part.
     append_weapon_box_part(
-        &mut triangles, [0.040, -0.365, 0.0], [0.184, 0.112, 0.126],
-        -0.015, MAGAZINE, MeshPart::Magazine,
+        &mut triangles,
+        [0.040, -0.365, 0.0],
+        [0.184, 0.112, 0.126],
+        -0.015,
+        MAGAZINE,
+        MeshPart::Magazine,
     );
     append_weapon_box_part(
-        &mut triangles, [0.005, -0.555, 0.0], [0.169, 0.122, 0.116],
-        -0.105, POLYMER, MeshPart::Magazine,
+        &mut triangles,
+        [0.005, -0.555, 0.0],
+        [0.169, 0.122, 0.116],
+        -0.105,
+        POLYMER,
+        MeshPart::Magazine,
     );
     append_weapon_box_part(
-        &mut triangles, [-0.050, -0.735, 0.0], [0.145, 0.052, 0.109],
-        -0.105, DARK, MeshPart::Magazine,
+        &mut triangles,
+        [-0.050, -0.735, 0.0],
+        [0.145, 0.052, 0.109],
+        -0.105,
+        DARK,
+        MeshPart::Magazine,
     );
     append_weapon_box_part(
-        &mut triangles, [0.045, -0.255, 0.0], [0.155, 0.026, 0.118],
-        0.0, UPPER_STEEL, MeshPart::Magazine,
+        &mut triangles,
+        [0.045, -0.255, 0.0],
+        [0.155, 0.026, 0.118],
+        0.0,
+        UPPER_STEEL,
+        MeshPart::Magazine,
     );
 
     // Separate bolt carrier and left-side charging handle for reload/fire animation.
     append_weapon_box_part(
-        &mut triangles, [-0.145, 0.305, 0.0], [0.315, 0.026, 0.091],
-        0.0, BOLT, MeshPart::Bolt,
+        &mut triangles,
+        [-0.145, 0.305, 0.0],
+        [0.315, 0.026, 0.091],
+        0.0,
+        BOLT,
+        MeshPart::Bolt,
     );
     append_weapon_box_part(
-        &mut triangles, [-0.405, 0.292, -0.150], [0.070, 0.035, 0.050],
-        0.0, UPPER_STEEL, MeshPart::Bolt,
+        &mut triangles,
+        [-0.405, 0.292, -0.150],
+        [0.070, 0.035, 0.050],
+        0.0,
+        UPPER_STEEL,
+        MeshPart::Bolt,
     );
     append_weapon_box_part(
-        &mut triangles, [-0.405, 0.292, -0.196], [0.035, 0.028, 0.026],
-        0.0, DARK, MeshPart::Bolt,
+        &mut triangles,
+        [-0.405, 0.292, -0.196],
+        [0.035, 0.028, 0.026],
+        0.0,
+        DARK,
+        MeshPart::Bolt,
     );
 
     append_ak102_detail_geometry(&mut triangles);
@@ -1183,128 +1267,226 @@ fn build_saiga12_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
 
     // Wider shotgun receiver and raised cover.
     append_weapon_box_part(
-        &mut triangles, [-0.08, 0.075, 0.0], [0.73, 0.190, 0.174],
-        0.0, RECEIVER, MeshPart::Receiver,
+        &mut triangles,
+        [-0.08, 0.075, 0.0],
+        [0.73, 0.190, 0.174],
+        0.0,
+        RECEIVER,
+        MeshPart::Receiver,
     );
     append_weapon_box_part(
-        &mut triangles, [-0.12, 0.292, 0.0], [0.58, 0.074, 0.156],
-        0.0, STEEL, MeshPart::Receiver,
+        &mut triangles,
+        [-0.12, 0.292, 0.0],
+        [0.58, 0.074, 0.156],
+        0.0,
+        STEEL,
+        MeshPart::Receiver,
     );
     append_weapon_box_part(
-        &mut triangles, [0.58, 0.105, 0.0], [0.33, 0.135, 0.170],
-        0.0, RECEIVER, MeshPart::Receiver,
+        &mut triangles,
+        [0.58, 0.105, 0.0],
+        [0.33, 0.135, 0.170],
+        0.0,
+        RECEIVER,
+        MeshPart::Receiver,
     );
     append_weapon_box_part(
-        &mut triangles, [-0.67, 0.105, 0.0], [0.22, 0.165, 0.150],
-        0.0, RECEIVER, MeshPart::Receiver,
+        &mut triangles,
+        [-0.67, 0.105, 0.0],
+        [0.22, 0.165, 0.150],
+        0.0,
+        RECEIVER,
+        MeshPart::Receiver,
     );
 
     // Saiga's visibly heavier barrel and short gas block.
     append_weapon_tube_x(
         &mut triangles,
         WeaponTubeX {
-            start_x: 0.92, end_x: 2.32, center_y: 0.205, center_z: 0.0,
-            radius_y: 0.080, radius_z: 0.080, color: STEEL,
+            start_x: 0.92,
+            end_x: 2.32,
+            center_y: 0.205,
+            center_z: 0.0,
+            radius_y: 0.080,
+            radius_z: 0.080,
+            color: STEEL,
         },
     );
     append_weapon_box_part(
-        &mut triangles, [1.20, 0.205, 0.0], [0.12, 0.125, 0.108],
-        0.0, DARK, MeshPart::Receiver,
+        &mut triangles,
+        [1.20, 0.205, 0.0],
+        [0.12, 0.125, 0.108],
+        0.0,
+        DARK,
+        MeshPart::Receiver,
     );
     append_weapon_tube_x(
         &mut triangles,
         WeaponTubeX {
-            start_x: 2.31, end_x: 2.47, center_y: 0.205, center_z: 0.0,
-            radius_y: 0.098, radius_z: 0.098, color: DARK,
+            start_x: 2.31,
+            end_x: 2.47,
+            center_y: 0.205,
+            center_z: 0.0,
+            radius_y: 0.098,
+            radius_z: 0.098,
+            color: DARK,
         },
     );
 
     // Long AK-pattern furniture adapted for a 12-gauge fore-end.
     append_weapon_box_part(
-        &mut triangles, [0.70, 0.135, 0.0], [0.48, 0.125, 0.182],
-        0.0, POLYMER, MeshPart::Receiver,
+        &mut triangles,
+        [0.70, 0.135, 0.0],
+        [0.48, 0.125, 0.182],
+        0.0,
+        POLYMER,
+        MeshPart::Receiver,
     );
     for rib in 0..8 {
         let x = 0.36 + rib as f32 * 0.095;
         append_weapon_box_part(
-            &mut triangles, [x, 0.270, 0.0], [0.020, 0.012, 0.174],
-            0.0, STEEL, MeshPart::Receiver,
+            &mut triangles,
+            [x, 0.270, 0.0],
+            [0.020, 0.012, 0.174],
+            0.0,
+            STEEL,
+            MeshPart::Receiver,
         );
     }
     append_weapon_box_part(
-        &mut triangles, [1.38, 0.345, 0.0], [0.075, 0.105, 0.095],
-        0.0, DARK, MeshPart::Receiver,
+        &mut triangles,
+        [1.38, 0.345, 0.0],
+        [0.075, 0.105, 0.095],
+        0.0,
+        DARK,
+        MeshPart::Receiver,
     );
     append_weapon_box_part(
-        &mut triangles, [1.38, 0.455, 0.0], [0.018, 0.038, 0.018],
-        0.0, STEEL, MeshPart::Receiver,
+        &mut triangles,
+        [1.38, 0.455, 0.0],
+        [0.018, 0.038, 0.018],
+        0.0,
+        STEEL,
+        MeshPart::Receiver,
     );
 
     // Distinct straight 8-round detachable magazine.
     append_weapon_box_part(
-        &mut triangles, [0.025, -0.405, 0.0], [0.184, 0.245, 0.145],
-        0.0, MAGAZINE, MeshPart::Magazine,
+        &mut triangles,
+        [0.025, -0.405, 0.0],
+        [0.184, 0.245, 0.145],
+        0.0,
+        MAGAZINE,
+        MeshPart::Magazine,
     );
     append_weapon_box_part(
-        &mut triangles, [0.025, -0.665, 0.0], [0.174, 0.035, 0.140],
-        0.0, DARK, MeshPart::Magazine,
+        &mut triangles,
+        [0.025, -0.665, 0.0],
+        [0.174, 0.035, 0.140],
+        0.0,
+        DARK,
+        MeshPart::Magazine,
     );
     append_weapon_box_part(
-        &mut triangles, [0.025, -0.150, 0.0], [0.160, 0.025, 0.132],
-        0.0, STEEL, MeshPart::Magazine,
+        &mut triangles,
+        [0.025, -0.150, 0.0],
+        [0.160, 0.025, 0.132],
+        0.0,
+        STEEL,
+        MeshPart::Magazine,
     );
 
     // Oversized bolt carrier and side charging handle.
     append_weapon_box_part(
-        &mut triangles, [-0.135, 0.342, 0.0], [0.335, 0.030, 0.105],
-        0.0, STEEL, MeshPart::Bolt,
+        &mut triangles,
+        [-0.135, 0.342, 0.0],
+        [0.335, 0.030, 0.105],
+        0.0,
+        STEEL,
+        MeshPart::Bolt,
     );
     append_weapon_box_part(
-        &mut triangles, [-0.405, 0.326, -0.170], [0.075, 0.040, 0.054],
-        0.0, STEEL, MeshPart::Bolt,
+        &mut triangles,
+        [-0.405, 0.326, -0.170],
+        [0.075, 0.040, 0.054],
+        0.0,
+        STEEL,
+        MeshPart::Bolt,
     );
 
     // Shared grip, stock and compact weapon light. All attach to the same
     // receiver axis and move with the same bodycam transform as both paws.
     append_weapon_box_part(
-        &mut triangles, [-0.405, -0.315, 0.0], [0.118, 0.225, 0.108],
-        -0.22, POLYMER, MeshPart::Receiver,
+        &mut triangles,
+        [-0.405, -0.315, 0.0],
+        [0.118, 0.225, 0.108],
+        -0.22,
+        POLYMER,
+        MeshPart::Receiver,
     );
     for side in [-1.0_f32, 1.0_f32] {
         append_weapon_box_part(
-            &mut triangles, [-0.405, -0.325, side * 0.111], [0.078, 0.145, 0.009],
-            -0.22, DARK, MeshPart::Receiver,
+            &mut triangles,
+            [-0.405, -0.325, side * 0.111],
+            [0.078, 0.145, 0.009],
+            -0.22,
+            DARK,
+            MeshPart::Receiver,
         );
     }
     append_weapon_box_part(
-        &mut triangles, [-0.98, -0.025, 0.0], [0.33, 0.072, 0.080],
-        0.12, DARK, MeshPart::Receiver,
+        &mut triangles,
+        [-0.98, -0.025, 0.0],
+        [0.33, 0.072, 0.080],
+        0.12,
+        DARK,
+        MeshPart::Receiver,
     );
     append_weapon_box_part(
-        &mut triangles, [-1.33, -0.115, 0.0], [0.23, 0.132, 0.132],
-        0.0, POLYMER, MeshPart::Receiver,
+        &mut triangles,
+        [-1.33, -0.115, 0.0],
+        [0.23, 0.132, 0.132],
+        0.0,
+        POLYMER,
+        MeshPart::Receiver,
     );
     append_weapon_box_part(
-        &mut triangles, [-1.575, -0.115, 0.0], [0.045, 0.158, 0.142],
-        0.0, DARK, MeshPart::Receiver,
+        &mut triangles,
+        [-1.575, -0.115, 0.0],
+        [0.045, 0.158, 0.142],
+        0.0,
+        DARK,
+        MeshPart::Receiver,
     );
 
     append_flashlight_box(
-        &mut triangles, [0.88, 0.105, 0.190], [0.11, 0.032, 0.060],
+        &mut triangles,
+        [0.88, 0.105, 0.190],
+        [0.11, 0.032, 0.060],
         [0.024, 0.029, 0.034],
     );
     append_flashlight_tube_x(
         &mut triangles,
         WeaponTubeX {
-            start_x: 0.98, end_x: 1.22, center_y: 0.105, center_z: 0.205,
-            radius_y: 0.047, radius_z: 0.047, color: DARK,
+            start_x: 0.98,
+            end_x: 1.22,
+            center_y: 0.105,
+            center_z: 0.205,
+            radius_y: 0.047,
+            radius_z: 0.047,
+            color: DARK,
         },
     );
     append_flashlight_tube_x(
         &mut triangles,
         WeaponTubeX {
-            start_x: 1.22, end_x: 1.26, center_y: 0.105, center_z: 0.205,
-            radius_y: 0.040, radius_z: 0.040, color: STEEL,
+            start_x: 1.22,
+            end_x: 1.26,
+            center_y: 0.105,
+            center_z: 0.205,
+            radius_y: 0.040,
+            radius_z: 0.040,
+            color: STEEL,
         },
     );
 
@@ -1314,7 +1496,6 @@ fn build_saiga12_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
         muzzle_socket: [2.47, 0.205, 0.0],
     })
 }
-
 
 fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [
@@ -1873,10 +2054,22 @@ mod tests {
         );
 
         for mesh in [&ak, &saiga] {
-            assert!(mesh.triangles.iter().any(|triangle| triangle.part == MeshPart::Bolt));
-            assert!(mesh.triangles.iter().any(|triangle| triangle.part == MeshPart::Magazine));
-            assert!(mesh.triangles.iter().any(|triangle| triangle.part == MeshPart::GripPaw));
-            assert!(mesh.triangles.iter().any(|triangle| triangle.part == MeshPart::SupportPaw));
+            assert!(mesh
+                .triangles
+                .iter()
+                .any(|triangle| triangle.part == MeshPart::Bolt));
+            assert!(mesh
+                .triangles
+                .iter()
+                .any(|triangle| triangle.part == MeshPart::Magazine));
+            assert!(mesh
+                .triangles
+                .iter()
+                .any(|triangle| triangle.part == MeshPart::GripPaw));
+            assert!(mesh
+                .triangles
+                .iter()
+                .any(|triangle| triangle.part == MeshPart::SupportPaw));
             assert!(
                 mesh.triangles.len() < MAX_VIEWMODEL_TRIANGLES,
                 "weapon and paws must remain under the shared Android buffer budget"
@@ -1988,9 +2181,7 @@ mod tests {
             .flat_map(|triangle| triangle.base_color)
             .collect::<Vec<_>>();
         assert!(!weapon_finish.is_empty());
-        assert!(weapon_finish
-            .iter()
-            .all(|component| *component <= 0.23));
+        assert!(weapon_finish.iter().all(|component| *component <= 0.23));
         assert!(mesh.triangles.iter().any(
             |triangle| triangle.part == MeshPart::Flashlight && triangle.base_color[0] >= 0.15
         ));
@@ -2116,10 +2307,10 @@ mod tests {
         let returned = animate_support_paw(fingertip, 1.0);
 
         assert_eq!(animate_support_paw(fingertip, 0.0), fingertip);
-        let magazine_error = ((magazine_contact[0] - 0.04).powi(2)
-            + (magazine_contact[1] + 0.365).powi(2)).sqrt();
-        let charging_handle_error = ((charging_contact[0] + 0.405).powi(2)
-            + (charging_contact[1] - 0.292).powi(2)).sqrt();
+        let magazine_error =
+            ((magazine_contact[0] - 0.04).powi(2) + (magazine_contact[1] + 0.365).powi(2)).sqrt();
+        let charging_handle_error =
+            ((charging_contact[0] + 0.405).powi(2) + (charging_contact[1] - 0.292).powi(2)).sqrt();
         assert!(
             magazine_error < 0.15,
             "support paw must reach the magazine body; contact error={magazine_error}"
