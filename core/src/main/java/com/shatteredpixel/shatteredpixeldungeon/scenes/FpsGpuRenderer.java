@@ -479,14 +479,15 @@ public final class FpsGpuRenderer implements AutoCloseable {
         float sinPitch = (float)Math.sin(pitch);
         float cosPitch = (float)Math.cos(pitch);
 
+        // Keep the render basis identical to the Rust controller convention:
+        // yaw zero looks along +Y, camera-right is +X, and world-up is +Z.
+        // Derive up from right x forward so it cannot accidentally point down.
         Vector3 direction = new Vector3(
                 sinYaw * cosPitch,
                 cosYaw * cosPitch,
                 sinPitch).nor();
-        Vector3 cameraUp = new Vector3(
-                -sinYaw * sinPitch,
-                -cosYaw * sinPitch,
-                cosPitch).nor();
+        right.set(cosYaw, -sinYaw, 0.0f).nor();
+        Vector3 cameraUp = new Vector3(right).crs(direction).nor();
         float roll = state[RustFpsBridge.CAMERA_ROLL];
         cameraUp.rotate(direction, (float)Math.toDegrees(roll)).nor();
 
