@@ -546,3 +546,11 @@ The issue explicitly limits this change to the first-person weapon and hands. It
 - The overlay camera remains a fixed screen camera (`direction=(0,0,-1)`, `up=(0,1,0)`) with position derived only from screen dimensions. The fixed model basis is a proper rotation with determinant +1, so the AK is not mirrored even though the visible side is the local -Z side.
 - The actual muzzle socket is placed at 53% of screen width and 48% of screen height. The model scale is 13% of native screen height. For the authored muzzle/stock/paw coordinates this produces a diagonal side-profile from the lower-right stock toward the up-left muzzle, with forearms extending to the lower edge.
 - HUD render-order comments in `RustFpsScene.FpsFrameLayer.draw()` were updated in `7be6d79`: crosshair and HUD are drawn after the renderer's weapon overlay, so they remain on top.
+
+
+### Viewmodel brightness and Android compile correction
+
+- `83d0c70` lifts the dedicated screen-space studio shader's graphite palette (multiply authored RGB by 1.85 with a minimum of `[0.075, 0.082, 0.090]`). This is intentionally isolated to the overlay; it does not brighten the 3D world or HUD.
+- The first Android build after moving the viewmodel out of the world framebuffer found a Java scope error: the muzzle-flash envelope `flash` was declared inside the FBO try block but read by the screen-space overlay after that block. This was the only reported Java compiler error in those builds (`FpsGpuRenderer.java:457–458`, missing symbol `flash`).
+- `801b634` moves the flash-envelope calculation to the outer frame scope before beginning the world framebuffer, so both world muzzle illumination and the native-resolution muzzle overlay can read the same bounded per-frame value.
+- Rust CI and Android CI have been triggered again for `801b634`. Do not install the earlier failed APK attempts; wait for the current run to complete its compile, JNI verification and artifact upload.
