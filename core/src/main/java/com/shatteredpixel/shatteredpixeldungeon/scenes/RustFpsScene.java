@@ -1298,13 +1298,16 @@ public final class RustFpsScene extends PixelScene {
             try {
                 gpuRenderer.close();
             } finally {
-                // Scene changes can happen between draw callbacks; restore the shared
-                // LibGDX context again after releasing the FPS framebuffer/resources.
-                restore2DRendererState();
-                // LibGDX ShaderProgram.end() unbinds the GL program directly. Noosa
-                // caches its active Script separately, so invalidate that cache before
-                // the next 2D scene asks for its shader.
-                Script.unuse();
+                try {
+                    // Scene changes can happen between draw callbacks; restore the shared
+                    // LibGDX context again after releasing the FPS framebuffer/resources.
+                    restore2DRendererState();
+                } finally {
+                    // LibGDX ShaderProgram.end() unbinds the GL program directly. Noosa
+                    // caches its active Script separately, so invalidate that cache before
+                    // the next 2D scene asks for its shader even if GL restoration fails.
+                    Script.unuse();
+                }
             }
             font.dispose();
             batch.dispose();
