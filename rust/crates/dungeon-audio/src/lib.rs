@@ -69,18 +69,14 @@ pub fn synthesize_weapon_shot() -> Vec<u8> {
         // A short broadband muzzle crack, a compact low-frequency pressure
         // body and a restrained receiver/bolt ring form the direct report.
         let muzzle_crack = broadband * 0.58 * (-time * 155.0).exp();
-        let pressure_body = (core::f32::consts::TAU * 58.0 * time).sin()
-            * 0.34
-            * (-time * 5.8).exp();
-        let body_harmonic = (core::f32::consts::TAU * 94.0 * time).sin()
-            * 0.19
-            * (-time * 8.2).exp();
-        let pressure_edge = (core::f32::consts::TAU * 318.0 * time).sin()
-            * 0.075
-            * (-time * 32.0).exp();
-        let receiver_ring = (core::f32::consts::TAU * 1_180.0 * time).sin()
-            * 0.085
-            * (-time * 27.0).exp();
+        let pressure_body =
+            (core::f32::consts::TAU * 58.0 * time).sin() * 0.34 * (-time * 5.8).exp();
+        let body_harmonic =
+            (core::f32::consts::TAU * 94.0 * time).sin() * 0.19 * (-time * 8.2).exp();
+        let pressure_edge =
+            (core::f32::consts::TAU * 318.0 * time).sin() * 0.075 * (-time * 32.0).exp();
+        let receiver_ring =
+            (core::f32::consts::TAU * 1_180.0 * time).sin() * 0.085 * (-time * 27.0).exp();
         let mechanism_tick = click(time, 0.010, 0.028, 0.105, 1_860.0);
 
         // Fixed early-reflection taps suggest nearby stone surfaces. The
@@ -98,8 +94,8 @@ pub fn synthesize_weapon_shot() -> Vec<u8> {
             0.0
         };
         let late_room = broadband * 0.045 * late_envelope;
-        let casing_tick = click(time, 0.245, 0.024, 0.065, 2_360.0)
-            + click(time, 0.273, 0.031, 0.042, 1_720.0);
+        let casing_tick =
+            click(time, 0.245, 0.024, 0.065, 2_360.0) + click(time, 0.273, 0.031, 0.042, 1_720.0);
 
         let sample = muzzle_crack
             + pressure_body

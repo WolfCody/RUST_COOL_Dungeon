@@ -1155,7 +1155,6 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
         CLAW,
     );
 
-
     // Subtle graphite paw pads on the gripping palm and toe tips.
     append_ellipsoid(
         &mut grip_paw,
@@ -1423,7 +1422,10 @@ fn is_front_facing(points: [[f32; 3]; 3]) -> bool {
 }
 
 fn is_paw_part(part: MeshPart) -> bool {
-    matches!(part, MeshPart::Paws | MeshPart::GripPaw | MeshPart::SupportPaw)
+    matches!(
+        part,
+        MeshPart::Paws | MeshPart::GripPaw | MeshPart::SupportPaw
+    )
 }
 
 #[inline]
@@ -1436,10 +1438,10 @@ fn smooth_reload_edge(start: f32, end: f32, progress: f32) -> f32 {
 /// reach. The firing/grip paw remains planted on the pistol grip throughout.
 fn animate_support_paw(mut point: [f32; 3], progress: f32) -> [f32; 3] {
     let progress = progress.clamp(0.0, 1.0);
-    let magazine_reach = smooth_reload_edge(0.04, 0.20, progress)
-        * (1.0 - smooth_reload_edge(0.53, 0.70, progress));
-    let bolt_reach = smooth_reload_edge(0.70, 0.80, progress)
-        * (1.0 - smooth_reload_edge(0.87, 0.97, progress));
+    let magazine_reach =
+        smooth_reload_edge(0.04, 0.20, progress) * (1.0 - smooth_reload_edge(0.53, 0.70, progress));
+    let bolt_reach =
+        smooth_reload_edge(0.70, 0.80, progress) * (1.0 - smooth_reload_edge(0.87, 0.97, progress));
 
     // The wrist rolls inward as the paw leaves the handguard, seats the new
     // magazine, then briefly reaches the charging handle before returning.
@@ -1449,10 +1451,12 @@ fn animate_support_paw(mut point: [f32; 3], progress: f32) -> [f32; 3] {
     let pivot_y = -0.44;
     let relative_x = point[0] - pivot_x;
     let relative_y = point[1] - pivot_y;
-    point[0] = pivot_x + relative_x * cosine - relative_y * sine
-        - 0.46 * magazine_reach - 0.15 * bolt_reach;
-    point[1] = pivot_y + relative_x * sine + relative_y * cosine
-        - 0.27 * magazine_reach + 0.17 * bolt_reach;
+    point[0] = pivot_x + relative_x * cosine
+        - relative_y * sine
+        - 0.46 * magazine_reach
+        - 0.15 * bolt_reach;
+    point[1] = pivot_y + relative_x * sine + relative_y * cosine - 0.27 * magazine_reach
+        + 0.17 * bolt_reach;
     point[2] += -0.055 * magazine_reach + 0.025 * bolt_reach;
     point
 }
@@ -1908,7 +1912,9 @@ mod tests {
         assert!(mesh.triangles.len() > 700);
         assert!(mesh.triangles.len() < 3_200);
         assert!(
-            mesh.triangles.iter().all(|triangle| triangle.part != MeshPart::Paws),
+            mesh.triangles
+                .iter()
+                .all(|triangle| triangle.part != MeshPart::Paws),
             "temporary paw helper tags must be converted to the independent grip/support groups"
         );
         assert!(mesh
@@ -1949,10 +1955,7 @@ mod tests {
         let graphite_sleeve_patches = mesh
             .triangles
             .iter()
-            .filter(|triangle| {
-                is_paw_part(triangle.part)
-                    && triangle.base_color[2] > triangle.base_color[0] * 1.25
-            })
+            .filter(|triangle| is_paw_part(triangle.part) && triangle.base_color[2] > triangle.base_color[0] * 1.25)
             .count();
         assert!(
             graphite_sleeve_patches >= 16,
@@ -2129,11 +2132,7 @@ mod tests {
         let mut paw_min_x = f32::INFINITY;
         let mut paw_max_x = f32::NEG_INFINITY;
 
-        for triangle in mesh
-            .triangles
-            .iter()
-            .filter(|item| is_paw_part(item.part))
-        {
+        for triangle in mesh.triangles.iter().filter(|item| is_paw_part(item.part)) {
             for point in triangle.points {
                 let vertex = transform_vertex(point, 1080.0, 2400.0, pose).0;
                 paw_min_y = paw_min_y.min(vertex.y);
