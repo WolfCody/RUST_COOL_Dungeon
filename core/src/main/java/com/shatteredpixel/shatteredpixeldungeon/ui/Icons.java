@@ -480,7 +480,7 @@ public enum Icons {
 			case CLERIC:
 				return new ItemSprite(ItemSpriteSheet.ARTIFACT_TOME);
 			case WOLF_OPERATOR:
-				return new ItemSprite(ItemSpriteSheet.CROSSBOW);
+				return new Image(Assets.Sprites.AK102_ITEM);
 			default:
 				return null;
 		}

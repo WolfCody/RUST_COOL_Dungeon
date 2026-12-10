@@ -15,7 +15,7 @@ import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
 public class AK102 extends SpiritBow {
 
     {
-        image = ItemSpriteSheet.CROSSBOW;
+        image = ItemSpriteSheet.AK102;
         unique = true;
         bones = false;
         defaultAction = AC_SHOOT;
