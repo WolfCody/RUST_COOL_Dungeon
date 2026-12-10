@@ -59,6 +59,7 @@ public final class RustFpsScene extends PixelScene {
 
     private static FpsLevelSnapshot pendingLevelSnapshot;
     private static boolean launchNewRunOnFirstFloor;
+    private static boolean launchFpsAfterGeneratedFloor;
 
     private FpsLevelSnapshot activeLevelSnapshot;
     private RustFpsBridge bridge;
@@ -112,20 +113,24 @@ public final class RustFpsScene extends PixelScene {
 
     public static void cancelPendingNewRun() {
         launchNewRunOnFirstFloor = false;
+        launchFpsAfterGeneratedFloor = false;
     }
 
     /** Called once the real dungeon floor has completed generation. */
     public static boolean consumePendingNewRun() {
-        if (!launchNewRunOnFirstFloor) {
+        if (!launchNewRunOnFirstFloor && !launchFpsAfterGeneratedFloor) {
             return false;
         }
         launchNewRunOnFirstFloor = false;
+        launchFpsAfterGeneratedFloor = false;
         enterFromCurrentLevel();
         return true;
     }
 
     /** Open an FPS preview built from the active campaign floor. */
     public static void enterFromCurrentLevel() {
+        launchNewRunOnFirstFloor = false;
+        launchFpsAfterGeneratedFloor = false;
         pendingLevelSnapshot = FpsLevelSnapshot.captureCurrentFloor();
         ShatteredPixelDungeon.switchNoFade(RustFpsScene.class);
     }
@@ -375,7 +380,11 @@ public final class RustFpsScene extends PixelScene {
         if (!Dungeon.hero.isAlive()) {
             return;
         }
+        // InterlevelScene consumes this after the original seeded Java level
+        // has finished generating, then rebuilds the next floor's 3D snapshot.
+        launchFpsAfterGeneratedFloor = true;
         if (!Dungeon.level.activateTransition(Dungeon.hero, transition)) {
+            launchFpsAfterGeneratedFloor = false;
             campaignStateSynced = false;
             RustGameModeBridge.enterFpsMode();
             runtimeFailure = new IllegalStateException("The dungeon exit is currently locked");
