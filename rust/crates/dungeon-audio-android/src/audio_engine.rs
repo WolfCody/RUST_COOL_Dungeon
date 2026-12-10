@@ -96,10 +96,8 @@ impl WeaponAudioEngine {
                 // Keep the real recorded report as the main sound. Tiny, bounded
                 // pitch and gain differences stop automatic fire sounding like a
                 // repeated sample, without boosting the source above its authored peak.
-                let playback_rate = 1.0
-                    + crate::next_shot_variation(&mut self.shot_rng) * 0.008;
-                let gain_db = -0.30
-                    + crate::next_shot_variation(&mut self.shot_rng) * 0.30;
+                let playback_rate = 1.0 + crate::next_shot_variation(&mut self.shot_rng) * 0.008;
+                let gain_db = -0.30 + crate::next_shot_variation(&mut self.shot_rng) * 0.30;
                 let shot = self.shots[selected]
                     .playback_rate(playback_rate)
                     .volume(gain_db);
