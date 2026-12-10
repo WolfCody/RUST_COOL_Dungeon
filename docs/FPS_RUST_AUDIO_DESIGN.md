@@ -11,8 +11,8 @@ If the native Rust mixer cannot start on a device, FPS-world SFX should be clear
 ## Current source audit (2026-12-10)
 
 - `core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/fps/FpsAudio.java` loads the approved AK reports, the recorded Saiga-12 report, casing variants, mechanical and footstep assets, plus the procedural shotgun-hull placeholder, then calls Rust JNI to initialize Kira. It does not create or play LibGDX `Sound` objects for FPS events; native-audio failure leaves FPS-world SFX silent.
-- `core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/utils/RustFpsBridge.java` currently sends only event flags and master volume to `nativePlayAudioEvents`. It does not yet send source position, listener orientation, distance, environment class, or wall occlusion.
-- `rust/crates/dungeon-audio-android/src/audio_engine.rs` owns Kira/CPAL/AAudio, decoded AK reports, reload/mechanical/casing/footstep samples, and separate direct, low-pass bass, reverb-tail, mechanical and casing tracks. The AK report selector varies take and playback rate; casing events select among five CC0 recorded drops.
+- `core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/utils/RustFpsBridge.java` sends event flags, master volume and the current Rust player position/yaw to `nativePlayAudioEvents` once per new event batch. It does not send a payload every rendered frame.
+- `rust/crates/dungeon-audio-android/src/audio_engine.rs` owns Kira/CPAL/AAudio, the spatial listener, decoded assets and event playback. Kira spatial tracks now attenuate and pan local muzzle reports, reload sounds, casing drops and alternating footfalls from their event-time world positions. Each shot gets its own fixed-position spatial parent with independent direct, low-pass bass, reverb-tail and mechanical child tracks; active tails therefore do not move when a later shot updates the listener. The AK report selector varies take and playback rate; casing events select among five CC0 recorded drops.
 - `rust/crates/dungeon-audio/src/lib.rs` still contains deterministic procedural generators for the legacy Saiga-12 and shotgun-hull effects. The active FPS mixer now loads the actual Saiga-12 firing report from the dedicated CC0 recording; only the shotgun-hull effect remains procedural in the active sound path.
 - `docs/ASSET_ATTRIBUTION.md` records the four CC0 firearm report takes and their conversion provenance. Keep that license/provenance record current when adding or replacing audio.
 
@@ -62,10 +62,10 @@ pub fn shot_mix(dist: f32, indoor: bool, blocked: bool) -> ShotMix {
 
 These values are only tuning seeds, not calibrated acoustics. Validate and improve them with controlled playback tests. Important corrections when integrating:
 
-- `dist` is the actual source-to-listener distance in metres. The player's own muzzle is close to the listener (not 1 m by definition); do not apply a one-second delay to the player's own shot. The `dist / 343` propagation delay is mainly meaningful for remote sound sources.
+- The pure `ShotMix` helper accepts the caller's world-distance unit. The current game grid has not been calibrated to metres, so its returned `delay_s = dist / 343` remains a physical model/test value and is not yet scheduled. Kira's local attenuation uses world coordinates and tuned game-unit ranges. Do not apply artificial propagation delay to the player's own muzzle.
 - A blocked shot should be filtered and attenuated, not merely multiplied by one constant. The wall query must use the same Rust world/grid data that the FPS runtime uses for collision and line-of-sight.
-- Panning must use the source bearing relative to listener yaw, not the sound's distance alone.
-- A near-field weapon event should retain a sharp transient and strong direct component. At distance, reduce mechanics/high frequencies first; preserve a lower, softer report and environmental tail.
+- Kira now pans the local muzzle, reload, casing and footstep emitters from their source positions relative to the event-time listener yaw. Remote enemy panning still needs a real enemy source position.
+- A near-field weapon event should retain a sharp transient and strong direct component. Local Kira attenuation/panning is active; remote-source filtering and attenuation from actual wall rays remain unconnected.
 - Indoor/outdoor state should come from explicit level/region metadata. Do not infer it from a generic tile color or assume every floor uses the same room response.
 - Reverb must be tied to a source/room send or appropriate track, not compounded blindly on the master bus. Keep old tails alive when subsequent shots arrive.
 
@@ -87,9 +87,9 @@ The desired impression is weight and pressure, not unrestricted digital clipping
 1. Keep the verified framebuffer orientation fix untouched.
 2. Store this design and keep asset credits complete.
 3. Make the FPS audio path Rust-only; remove LibGDX sound playback as an FPS fallback. If native initialization fails, log the cause and keep the game playable without FPS SFX.
-4. Extend the Rust/JNI event payload with the minimum source/listener/environment data needed for spatialization. Avoid per-frame JNI audio chatter; send data only for new one-shot events.
-5. Add a pure Rust spatial mix calculation and tests for near/far, indoor/outdoor and blocked/unblocked cases.
-6. Add independent Kira tracks/effects for direct report, mechanical transient and room tail; vary approved takes by ±3%; ensure overlapping tails survive automatic fire.
+4. [x] Extend the Rust/JNI event payload with the player listener position/yaw on each new one-shot event batch. Keep it event-driven, not per rendered frame. Remote enemy sources, room metadata and wall-query results are a later payload extension.
+5. [x] Add a pure Rust spatial pose/mix calculation and tests for coordinate conversion, listener facing, left/right footfall placement, finite inputs, near/far, indoor/outdoor and blocked/unblocked cases.
+6. [x] Add Kira's spatial listener and source tracks; keep direct report, bass body, mechanical transient and room tail on independent paths, vary approved takes by ±3%, and retain per-shot emitter positions while tails overlap.
 7. Add actual remote-source audio only when the relevant Rust gameplay event exposes a stable source position and wall-query result. Do not fake propagation delay for the player's own muzzle.
 8. Run Rust formatting, workspace tests, Clippy with warnings denied, and the Android APK/JNI workflow. Then verify report, bass, tail and wall filtering on a physical Android device before calling the sound realistic.
 
@@ -106,8 +106,8 @@ The following source changes are present in the current draft implementation:
 
 ### Remaining work before calling the audio realistic
 
-- The current muzzle event is still a local player weapon event with a fixed close-range indoor profile. Enemy/remote source coordinates, listener yaw and source bearing, and wall-ray occlusion have not yet been connected to the JNI event payload.
-- The room profile is currently a fixed stone-interior starting point. It must be selected from actual region/room metadata and tuned for small rooms, large halls and outdoor spaces.
+- The current spatial event set covers player-attached sources only. Enemy/remote source coordinates, per-enemy listener-relative bearing, wall-ray occlusion and propagation delay have not yet been connected to gameplay events. Kira's map-unit attenuation ranges still require calibration against real level scale/device listening.
+- The room profile is still a fixed stone-interior starting point. It must be selected from actual region/room metadata and tuned for small rooms, large halls and outdoor spaces; the current code does not yet vary reverb by room geometry.
 - The low-frequency layer is currently derived from the same approved report take through a low-pass filter; it is not a separately recorded pressure-wave stem. The mechanical/bolt layer also still needs independently licensed recordings synchronized to the Rust weapon animation.
 - The Saiga-12 report and rifle casing impacts now use matching CC0 recordings. The shotgun-hull drop remains procedural and needs a suitable licensed recording. Footsteps are recorded for stone only; sand and other surface sets remain unwired.
 - CI must verify the Kira code for all Android ABIs, and the final output must be listened to on an actual Android device at moderate volume. The sound cannot be certified from source code alone.
@@ -119,6 +119,6 @@ The following source changes are present in the current draft implementation:
 - AK report variants differ slightly but remain recognizably the same firearm.
 - The immediate muzzle report is sharp and weighty without clipping; mechanical parts are distinct but not exaggerated.
 - Indoor and outdoor responses differ audibly; blocked remote sounds are attenuated and muffled.
-- Remote propagation delay is distance-based; local weapon sounds remain immediate.
+- The propagation-delay model is unit-tested but not yet wired to remote events; local weapon sounds remain immediate.
 - Rapid follow-up shots do not truncate previous tails.
 - The Android debug APK packages the Rust audio JNI library, and playback is verified on a real device.
