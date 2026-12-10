@@ -242,17 +242,6 @@ impl AndroidFpsSession {
             return Ok(());
         }
 
-        let movement_intensity = controls
-            .move_forward
-            .hypot(controls.move_right)
-            .clamp(0.0, 1.0);
-        self.viewmodel_bob_phase = (self.viewmodel_bob_phase
-            + self.clock.step_seconds() as f32
-                * advance.fixed_steps as f32
-                * movement_intensity
-                * 8.2)
-            .rem_euclid(core::f32::consts::TAU);
-
         let look_x_per_step = accumulated_look_x / advance.fixed_steps as f32;
         let look_y_per_step = accumulated_look_y / advance.fixed_steps as f32;
         self.pending_look_x = 0.0;
@@ -298,6 +287,14 @@ impl AndroidFpsSession {
                 )
                 .map_err(|error| error.to_string())?;
             self.last_frame = Some(frame);
+
+            // Advance the weapon bob only from post-collision velocity. Pushing into
+            // a wall must not animate footsteps when the player is not moving.
+            let movement_intensity =
+                (self.runtime.player_controller().velocity().length() / 6.5).clamp(0.0, 1.0);
+            self.viewmodel_bob_phase = (self.viewmodel_bob_phase
+                + fixed_delta * movement_intensity * 8.2)
+                .rem_euclid(core::f32::consts::TAU);
         }
 
         Ok(())
@@ -713,9 +710,54 @@ mod tests {
     #[test]
     fn runtime_session_advances_continuous_movement_on_fixed_steps() {
         let mut session = test_session();
+        let mut expected_bob = 0.0_f32;
+        for _ in 0..2 {
+            session
+                .step(
+                    1.0 / SIMULATION_HZ as f64,
+                    FrameControls {
+                        move_forward: 1.0,
+                        move_right: 0.0,
+                        look_x: 0.0,
+                        look_y: 0.0,
+                        sprint: false,
+                        trigger_held: false,
+                    },
+                    false,
+                )
+                .unwrap();
+            let speed_fraction =
+                (session.runtime.player_controller().velocity().length() / 6.5).clamp(0.0, 1.0);
+            expected_bob += (1.0 / SIMULATION_HZ as f32) * speed_fraction * 8.2;
+        }
+
+        assert!(session.runtime.player_controller().position().y > 2.5);
+        assert!(session.last_step_count >= 1.0);
+        assert!(session.viewmodel_bob_phase > 0.0);
+        assert!((session.viewmodel_bob_phase - expected_bob).abs() < 0.0001);
+    }
+
+    #[test]
+    fn viewmodel_bob_stays_still_when_player_is_blocked_by_wall() {
+        let mut solid = open_test_map();
+        // Player faces +Y. Put a wall just ahead of the spawn while leaving
+        // the initial collision radius valid.
+        solid[3 * 12 + 2] = true;
+        let mut session = AndroidFpsSession::new(FpsSessionConfig {
+            width: 12,
+            height: 12,
+            solid,
+            player_position: Vec2::new(2.5, 2.779),
+            player_yaw: 0.0,
+            enemy_position: Vec2::new(2.5, 7.5),
+            player_hp: 100,
+            enemy_hp: 60,
+        })
+        .unwrap();
+
         session
             .step(
-                1.0 / 60.0,
+                1.0 / SIMULATION_HZ as f64,
                 FrameControls {
                     move_forward: 1.0,
                     move_right: 0.0,
@@ -728,10 +770,8 @@ mod tests {
             )
             .unwrap();
 
-        assert!(session.runtime.player_controller().position().y > 2.5);
-        assert!(session.last_step_count >= 1.0);
-        let expected_bob = (2.0_f32 / SIMULATION_HZ as f32) * 8.2;
-        assert!((session.viewmodel_bob_phase - expected_bob).abs() < 0.0001);
+        assert_eq!(session.runtime.player_controller().velocity().length(), 0.0);
+        assert_eq!(session.viewmodel_bob_phase, 0.0);
     }
 
     #[test]
