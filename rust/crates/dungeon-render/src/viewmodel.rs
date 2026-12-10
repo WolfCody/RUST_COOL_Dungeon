@@ -377,7 +377,9 @@ fn transform_vertex(
     let viewmodel_scale = 1.22;
     let local_x = (point[0] * 0.48 + point[2] * 0.66) * viewmodel_scale;
     let local_y = (point[1] * 0.58 + point[2] * 0.24) * viewmodel_scale;
-    let roll = sway_roll + reload_roll - pitch_kick;
+    // Positive model X points down the barrel; a positive rotation around
+    // screen Z raises the muzzle while the stock settles slightly lower.
+    let roll = sway_roll + reload_roll + pitch_kick;
     let (roll_sin, roll_cos) = roll.sin_cos();
     let rotated_x = local_x * roll_cos - local_y * roll_sin;
     let rotated_y = local_x * roll_sin + local_y * roll_cos;
@@ -401,7 +403,8 @@ fn transform_vertex(
     (
         ScreenVertex {
             x: center_x + rotated_x * perspective + bob_x * width + recoil_x,
-            y: center_y - rotated_y * perspective + pitch_lift * height + bob_y * height + recoil_y,
+            // Model +Y is up and LibGDX uses a bottom-left screen origin.
+            y: center_y + rotated_y * perspective + pitch_lift * height + bob_y * height + recoil_y,
         },
         depth,
     )
