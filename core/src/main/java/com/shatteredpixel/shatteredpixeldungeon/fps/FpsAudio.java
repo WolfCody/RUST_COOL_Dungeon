@@ -16,7 +16,7 @@ import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
 public final class FpsAudio implements AutoCloseable {
 
     // v6 stores four independently recorded near-field takes and Rust-generated fallbacks.
-    private static final String CACHE_DIRECTORY = "fps-audio-v7/";
+    private static final String CACHE_DIRECTORY = "fps-audio-v8/";
 
     private final RustFpsBridge bridge;
     private final boolean nativeMixer;

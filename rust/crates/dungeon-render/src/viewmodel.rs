@@ -28,6 +28,8 @@ enum MeshPart {
     Bolt,
     Magazine,
     Paws,
+    GripPaw,
+    SupportPaw,
     Flashlight,
 }
 
@@ -242,7 +244,7 @@ fn visit_glb_node(
             MeshPart::Receiver => 0,
             MeshPart::Bolt => 1,
             MeshPart::Magazine => 2,
-            MeshPart::Paws | MeshPart::Flashlight => {
+            MeshPart::Paws | MeshPart::GripPaw | MeshPart::SupportPaw | MeshPart::Flashlight => {
                 unreachable!("procedural viewmodel parts are not glTF nodes")
             }
         };
@@ -344,7 +346,7 @@ fn visit_glb_node(
                     MeshPart::Receiver => [0.34, 0.38, 0.42],
                     MeshPart::Bolt => [0.42, 0.46, 0.50],
                     MeshPart::Magazine => [0.27, 0.31, 0.35],
-                    MeshPart::Paws => [1.0, 1.0, 1.0],
+                    MeshPart::Paws | MeshPart::GripPaw | MeshPart::SupportPaw => [1.0, 1.0, 1.0],
                     MeshPart::Flashlight => [0.72, 0.78, 0.84],
                 };
                 // Keep every imported receiver/bolt/magazine face inside
@@ -504,9 +506,9 @@ fn append_oriented_triangle(
 
 /// Rounded low-poly palm/joint volume. Winding is corrected from the ellipsoid
 /// centre so the mesh remains valid under the viewmodel's GL_CCW convention.
-/// Add a two-triangle, irregular woodland-camo patch to the visible
+/// Add a two-triangle, irregular graphite surface patch to the visible
 /// forearm surface. Flat patches keep the operator detail low-poly and bounded.
-fn append_camo_patch(
+fn append_surface_patch(
     triangles: &mut Vec<MeshTriangle>,
     center: [f32; 3],
     half_extents: [f32; 2],
@@ -1050,58 +1052,60 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
     const FUR_LIGHT: [f32; 3] = [0.050, 0.055, 0.064];
     const FUR_DARK: [f32; 3] = [0.020, 0.023, 0.028];
     const CLAW: [f32; 3] = [0.082, 0.090, 0.102];
-    const CAMO_BASE: [f32; 3] = [0.105, 0.118, 0.080];
-    const CAMO_MID: [f32; 3] = [0.135, 0.145, 0.100];
-    const CAMO_DARK: [f32; 3] = [0.058, 0.068, 0.050];
-    const CAMO_LIGHT: [f32; 3] = [0.165, 0.170, 0.118];
+    const GRAPHITE_SLEEVE: [f32; 3] = [0.035, 0.041, 0.050];
+    const GRAPHITE_MID: [f32; 3] = [0.046, 0.054, 0.065];
+    const GRAPHITE_DARK: [f32; 3] = [0.020, 0.024, 0.030];
+    const GRAPHITE_LIGHT: [f32; 3] = [0.062, 0.071, 0.084];
 
-    // Right sleeve: olive woodland fabric over the forearm, ending in a
+    let mut grip_paw = Vec::new();
+
+    // Right forearm: graphite fabric over the forearm, ending in a
     // black-fur wrist and paw that closes around the AK pistol grip.
     append_tapered_segment(
-        triangles,
+        &mut grip_paw,
         [-0.98, -1.32, -0.16],
         [-0.72, -0.87, -0.22],
         0.180,
         0.148,
-        CAMO_BASE,
+        GRAPHITE_SLEEVE,
     );
     append_ellipsoid(
-        triangles,
+        &mut grip_paw,
         [-0.87, -1.10, -0.19],
         [0.182, 0.245, 0.145],
-        CAMO_BASE,
+        GRAPHITE_SLEEVE,
     );
-    append_camo_patch(
-        triangles,
+    append_surface_patch(
+        &mut grip_paw,
         [-0.94, -1.04, -0.326],
         [0.055, 0.090],
-        CAMO_DARK,
+        GRAPHITE_DARK,
         [-0.87, -1.10, -0.19],
     );
-    append_camo_patch(
-        triangles,
+    append_surface_patch(
+        &mut grip_paw,
         [-0.82, -1.20, -0.326],
         [0.070, 0.050],
-        CAMO_MID,
+        GRAPHITE_MID,
         [-0.87, -1.10, -0.19],
     );
-    append_camo_patch(
-        triangles,
+    append_surface_patch(
+        &mut grip_paw,
         [-0.78, -0.98, -0.322],
         [0.045, 0.075],
-        CAMO_LIGHT,
+        GRAPHITE_LIGHT,
         [-0.87, -1.10, -0.19],
     );
-    append_camo_patch(
-        triangles,
+    append_surface_patch(
+        &mut grip_paw,
         [-0.97, -1.24, -0.316],
         [0.040, 0.050],
-        CAMO_MID,
+        GRAPHITE_MID,
         [-0.87, -1.10, -0.19],
     );
 
     append_tapered_segment(
-        triangles,
+        &mut grip_paw,
         [-0.72, -0.87, -0.22],
         [-0.57, -0.62, -0.24],
         0.148,
@@ -1109,13 +1113,13 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
         FUR,
     );
     append_ellipsoid(
-        triangles,
+        &mut grip_paw,
         [-0.78, -1.05, -0.20],
         [0.17, 0.23, 0.13],
         FUR_DARK,
     );
     append_ellipsoid(
-        triangles,
+        &mut grip_paw,
         [-0.34, -0.46, -0.30],
         [0.235, 0.190, 0.132],
         FUR_LIGHT,
@@ -1124,9 +1128,9 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
         let x = -0.50 + digit as f32 * 0.105;
         let start = [x, -0.53, -0.405];
         let end = [x + 0.026, -0.76, -0.392];
-        append_tapered_segment(triangles, start, end, 0.054, 0.034, FUR);
+        append_tapered_segment(&mut grip_paw, start, end, 0.054, 0.034, FUR);
         append_tapered_segment(
-            triangles,
+            &mut grip_paw,
             end,
             [end[0] + 0.012, end[1] - 0.070, end[2] - 0.008],
             0.030,
@@ -1135,7 +1139,7 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
         );
     }
     append_tapered_segment(
-        triangles,
+        &mut grip_paw,
         [-0.59, -0.43, -0.39],
         [-0.43, -0.30, -0.425],
         0.075,
@@ -1143,7 +1147,7 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
         FUR_LIGHT,
     );
     append_tapered_segment(
-        triangles,
+        &mut grip_paw,
         [-0.43, -0.30, -0.425],
         [-0.39, -0.25, -0.435],
         0.034,
@@ -1151,52 +1155,75 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
         CLAW,
     );
 
-    // Left woodland sleeve rises from the lower-left and supports the handguard.
+    // Subtle graphite paw pads on the gripping palm and toe tips.
+    append_ellipsoid(
+        &mut grip_paw,
+        [-0.34, -0.49, -0.432],
+        [0.088, 0.050, 0.018],
+        FUR_DARK,
+    );
+    for digit in 0..4 {
+        let x = -0.50 + digit as f32 * 0.105;
+        append_ellipsoid(
+            &mut grip_paw,
+            [x + 0.015, -0.715, -0.437],
+            [0.021, 0.026, 0.012],
+            FUR_DARK,
+        );
+    }
+    for triangle in &mut grip_paw {
+        triangle.part = MeshPart::GripPaw;
+    }
+    triangles.extend(grip_paw);
+
+    let mut support_paw = Vec::new();
+
+    // Left graphite forearm rises from the lower-left and supports the handguard.
     append_tapered_segment(
-        triangles,
+        &mut support_paw,
         [1.19, -1.30, -0.15],
         [1.03, -0.82, -0.19],
         0.180,
         0.148,
-        CAMO_BASE,
+        GRAPHITE_SLEEVE,
     );
     append_ellipsoid(
-        triangles,
+        &mut support_paw,
         [1.12, -1.07, -0.19],
         [0.185, 0.245, 0.145],
-        CAMO_BASE,
+        GRAPHITE_SLEEVE,
     );
-    append_camo_patch(
-        triangles,
+    append_surface_patch(
+        &mut support_paw,
         [1.08, -1.12, -0.326],
         [0.055, 0.085],
-        CAMO_DARK,
+        GRAPHITE_DARK,
         [1.12, -1.07, -0.19],
     );
-    append_camo_patch(
-        triangles,
+    append_surface_patch(
+        &mut support_paw,
         [1.19, -0.98, -0.326],
         [0.060, 0.055],
-        CAMO_MID,
+        GRAPHITE_MID,
         [1.12, -1.07, -0.19],
     );
-    append_camo_patch(
-        triangles,
+    append_surface_patch(
+        &mut support_paw,
         [1.20, -1.20, -0.322],
         [0.042, 0.075],
-        CAMO_LIGHT,
+        GRAPHITE_LIGHT,
         [1.12, -1.07, -0.19],
     );
-    append_camo_patch(
-        triangles,
+    append_surface_patch(
+        &mut support_paw,
         [1.02, -1.00, -0.316],
         [0.038, 0.050],
-        CAMO_MID,
+        GRAPHITE_MID,
         [1.12, -1.07, -0.19],
     );
 
     append_tapered_segment(
-        triangles,
+        &mut support_paw,
         [1.03, -0.82, -0.19],
         [0.88, -0.43, -0.23],
         0.148,
@@ -1204,13 +1231,13 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
         FUR,
     );
     append_ellipsoid(
-        triangles,
+        &mut support_paw,
         [1.04, -1.02, -0.19],
         [0.17, 0.23, 0.13],
         FUR_DARK,
     );
     append_ellipsoid(
-        triangles,
+        &mut support_paw,
         [0.65, -0.22, -0.30],
         [0.245, 0.180, 0.135],
         FUR_LIGHT,
@@ -1219,9 +1246,9 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
         let x = 0.43 + digit as f32 * 0.128;
         let start = [x, -0.30, -0.410];
         let end = [x + 0.012, -0.060, -0.408];
-        append_tapered_segment(triangles, start, end, 0.052, 0.034, FUR);
+        append_tapered_segment(&mut support_paw, start, end, 0.052, 0.034, FUR);
         append_tapered_segment(
-            triangles,
+            &mut support_paw,
             end,
             [end[0] + 0.018, end[1] + 0.058, end[2] - 0.010],
             0.029,
@@ -1230,7 +1257,7 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
         );
     }
     append_tapered_segment(
-        triangles,
+        &mut support_paw,
         [0.91, -0.23, -0.40],
         [0.81, -0.055, -0.432],
         0.072,
@@ -1238,13 +1265,32 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
         FUR_LIGHT,
     );
     append_tapered_segment(
-        triangles,
+        &mut support_paw,
         [0.81, -0.055, -0.432],
         [0.77, -0.010, -0.442],
         0.032,
         0.010,
         CLAW,
     );
+    append_ellipsoid(
+        &mut support_paw,
+        [0.65, -0.25, -0.435],
+        [0.090, 0.048, 0.018],
+        FUR_DARK,
+    );
+    for digit in 0..4 {
+        let x = 0.43 + digit as f32 * 0.128;
+        append_ellipsoid(
+            &mut support_paw,
+            [x + 0.012, -0.12, -0.438],
+            [0.020, 0.025, 0.012],
+            FUR_DARK,
+        );
+    }
+    for triangle in &mut support_paw {
+        triangle.part = MeshPart::SupportPaw;
+    }
+    triangles.extend(support_paw);
 }
 
 /// Apply a compact AK-102-style profile and matte-black finish to the imported
@@ -1373,6 +1419,47 @@ fn is_front_facing(points: [[f32; 3]; 3]) -> bool {
     let normal = cross(edge_a, edge_b);
     // The side-on viewmodel camera looks from negative Z along the model's XY plane.
     normal[2] < -1.0e-7
+}
+
+#[cfg(test)]
+fn is_paw_part(part: MeshPart) -> bool {
+    matches!(
+        part,
+        MeshPart::Paws | MeshPart::GripPaw | MeshPart::SupportPaw
+    )
+}
+
+#[inline]
+fn smooth_reload_edge(start: f32, end: f32, progress: f32) -> f32 {
+    let value = ((progress - start) / (end - start).max(0.000_1)).clamp(0.0, 1.0);
+    value * value * (3.0 - 2.0 * value)
+}
+
+/// Animate the support paw through magazine handling and the final charging-handle
+/// reach. The firing/grip paw remains planted on the pistol grip throughout.
+fn animate_support_paw(mut point: [f32; 3], progress: f32) -> [f32; 3] {
+    let progress = progress.clamp(0.0, 1.0);
+    let magazine_reach =
+        smooth_reload_edge(0.04, 0.20, progress) * (1.0 - smooth_reload_edge(0.53, 0.70, progress));
+    let bolt_reach =
+        smooth_reload_edge(0.70, 0.80, progress) * (1.0 - smooth_reload_edge(0.87, 0.97, progress));
+
+    // The wrist rolls inward as the paw leaves the handguard, seats the new
+    // magazine, then briefly reaches the charging handle before returning.
+    let angle = -0.34 * magazine_reach + 0.22 * bolt_reach;
+    let (sine, cosine) = angle.sin_cos();
+    let pivot_x = 0.92;
+    let pivot_y = -0.44;
+    let relative_x = point[0] - pivot_x;
+    let relative_y = point[1] - pivot_y;
+    point[0] = pivot_x + relative_x * cosine
+        - relative_y * sine
+        - 0.46 * magazine_reach
+        - 0.15 * bolt_reach;
+    point[1] = pivot_y + relative_x * sine + relative_y * cosine - 0.27 * magazine_reach
+        + 0.17 * bolt_reach;
+    point[2] += -0.055 * magazine_reach + 0.025 * bolt_reach;
+    point
 }
 
 fn animate_magazine(mut point: [f32; 3], progress: f32) -> [f32; 3] {
@@ -1554,7 +1641,12 @@ pub fn render_ak47_viewmodel(
                     *point = animate_firing_bolt(*point, pose.bolt_cycle);
                 }
             }
-            MeshPart::Receiver | MeshPart::Paws | MeshPart::Flashlight => {}
+            MeshPart::Receiver | MeshPart::Paws | MeshPart::GripPaw | MeshPart::Flashlight => {}
+            MeshPart::SupportPaw => {
+                for point in &mut points {
+                    *point = animate_support_paw(*point, pose.reload_progress);
+                }
+            }
         }
 
         // Cull triangles facing away from the viewmodel camera before projection.
@@ -1686,7 +1778,12 @@ fn render_mesh_viewmodel_gpu(
                     *point = animate_firing_bolt(*point, pose.bolt_cycle);
                 }
             }
-            MeshPart::Receiver | MeshPart::Paws | MeshPart::Flashlight => {}
+            MeshPart::Receiver | MeshPart::Paws | MeshPart::GripPaw | MeshPart::Flashlight => {}
+            MeshPart::SupportPaw => {
+                for point in &mut points {
+                    *point = animate_support_paw(*point, pose.reload_progress);
+                }
+            }
         }
 
         let edge_a = [
@@ -1814,7 +1911,17 @@ mod tests {
     fn embedded_ak_loads_and_procedural_wolf_paws_are_dark() {
         let mesh = ak47_mesh().unwrap();
         assert!(mesh.triangles.len() > 700);
-        assert!(mesh.triangles.len() < 3_200);
+        assert!(
+            mesh.triangles.len() < 4_000,
+            "AK-102 and both wolf paws must stay within the 4,000-triangle mobile viewmodel budget; got {}",
+            mesh.triangles.len()
+        );
+        assert!(
+            mesh.triangles
+                .iter()
+                .all(|triangle| triangle.part != MeshPart::Paws),
+            "temporary paw helper tags must be converted to the independent grip/support groups"
+        );
         assert!(mesh
             .muzzle_socket
             .iter()
@@ -1822,7 +1929,8 @@ mod tests {
         for (part, minimum) in [
             (MeshPart::Magazine, 10),
             (MeshPart::Bolt, 12),
-            (MeshPart::Paws, 200),
+            (MeshPart::GripPaw, 200),
+            (MeshPart::SupportPaw, 200),
             (MeshPart::Flashlight, 36),
         ] {
             assert!(
@@ -1836,7 +1944,7 @@ mod tests {
         let paw_colors = mesh
             .triangles
             .iter()
-            .filter(|triangle| triangle.part == MeshPart::Paws)
+            .filter(|triangle| is_paw_part(triangle.part))
             .flat_map(|triangle| triangle.base_color)
             .collect::<Vec<_>>();
         assert!(paw_colors.iter().all(|component| *component <= 0.18));
@@ -1844,23 +1952,21 @@ mod tests {
         assert!(
             mesh.triangles
                 .iter()
-                .filter(|triangle| triangle.part == MeshPart::Paws)
+                .filter(|triangle| is_paw_part(triangle.part))
                 .count()
                 >= 600,
-            "wolf paws must include the new woodland sleeves and pattern patches"
+            "wolf paws must include graphite sleeves and articulated paw details"
         );
-        let woodland_patches = mesh
+        let graphite_sleeve_patches = mesh
             .triangles
             .iter()
             .filter(|triangle| {
-                triangle.part == MeshPart::Paws
-                    && triangle.base_color[1] > triangle.base_color[0]
-                    && triangle.base_color[1] > triangle.base_color[2]
+                is_paw_part(triangle.part) && triangle.base_color[2] > triangle.base_color[0] * 1.25
             })
             .count();
         assert!(
-            woodland_patches >= 16,
-            "wolf paws must retain the low-poly woodland sleeve and camo patches"
+            graphite_sleeve_patches >= 16,
+            "wolf paws must retain graphite sleeve facets and dark-fur contrast"
         );
         let imported_black_finish = mesh
             .triangles
@@ -1883,7 +1989,7 @@ mod tests {
         assert!(mesh
             .triangles
             .iter()
-            .filter(|triangle| triangle.part != MeshPart::Paws)
+            .filter(|triangle| !is_paw_part(triangle.part))
             .all(|triangle| triangle.base_color[0] <= triangle.base_color[1] * 1.25));
         assert!(mesh.triangles.iter().any(|triangle| {
             triangle.part == MeshPart::Receiver
@@ -1995,6 +2101,22 @@ mod tests {
     }
 
     #[test]
+    fn support_paw_reaches_magazine_and_bolt_then_returns_to_handguard() {
+        let rest = [0.65, -0.22, -0.30];
+        let magazine = animate_support_paw(rest, 0.35);
+        let charging_handle = animate_support_paw(rest, 0.82);
+        let returned = animate_support_paw(rest, 1.0);
+
+        assert_eq!(animate_support_paw(rest, 0.0), rest);
+        assert!(magazine[0] < rest[0] - 0.30);
+        assert!(magazine[1] < rest[1] - 0.15);
+        assert!(charging_handle[1] > rest[1] + 0.08);
+        for axis in 0..3 {
+            assert!((returned[axis] - rest[axis]).abs() < 1.0e-5);
+        }
+    }
+
+    #[test]
     fn muzzle_projects_left_of_stock_toward_the_aim_corridor() {
         let mesh = ak47_mesh().unwrap();
         let pose = ViewmodelPose::default();
@@ -2017,11 +2139,7 @@ mod tests {
         let mut paw_min_x = f32::INFINITY;
         let mut paw_max_x = f32::NEG_INFINITY;
 
-        for triangle in mesh
-            .triangles
-            .iter()
-            .filter(|item| item.part == MeshPart::Paws)
-        {
+        for triangle in mesh.triangles.iter().filter(|item| is_paw_part(item.part)) {
             for point in triangle.points {
                 let vertex = transform_vertex(point, 1080.0, 2400.0, pose).0;
                 paw_min_y = paw_min_y.min(vertex.y);
@@ -2051,7 +2169,7 @@ mod tests {
         let paw = mesh
             .triangles
             .iter()
-            .find(|triangle| triangle.part == MeshPart::Paws && is_front_facing(triangle.points))
+            .find(|triangle| is_paw_part(triangle.part) && is_front_facing(triangle.points))
             .unwrap();
         let weapon = mesh
             .triangles
