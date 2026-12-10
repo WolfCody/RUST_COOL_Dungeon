@@ -1578,7 +1578,9 @@ mod tests {
             .flat_map(|triangle| triangle.base_color)
             .collect::<Vec<_>>();
         assert!(!imported_black_finish.is_empty());
-        assert!(imported_black_finish.iter().all(|component| *component <= 0.23));
+        assert!(imported_black_finish
+            .iter()
+            .all(|component| *component <= 0.23));
         assert!(mesh
             .triangles
             .iter()
