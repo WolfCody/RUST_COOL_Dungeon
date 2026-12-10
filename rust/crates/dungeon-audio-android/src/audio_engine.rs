@@ -330,7 +330,11 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     shot_three: JByteArray<'_>,
     shot_four: JByteArray<'_>,
     saiga_shot: JByteArray<'_>,
-    rifle_casing: JByteArray<'_>,
+    casing_one: JByteArray<'_>,
+    casing_two: JByteArray<'_>,
+    casing_three: JByteArray<'_>,
+    casing_four: JByteArray<'_>,
+    casing_five: JByteArray<'_>,
     shotgun_casing: JByteArray<'_>,
     footstep_one: JByteArray<'_>,
     footstep_two: JByteArray<'_>,
@@ -381,7 +385,35 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             return 0;
         }
     };
-    let rifle_casing_bytes = match byte_array(&mut env, &rifle_casing) {
+    let casing_one_bytes = match byte_array(&mut env, &casing_one) {
+        Ok(value) => value,
+        Err(error) => {
+            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
+            return 0;
+        }
+    };
+    let casing_two_bytes = match byte_array(&mut env, &casing_two) {
+        Ok(value) => value,
+        Err(error) => {
+            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
+            return 0;
+        }
+    };
+    let casing_three_bytes = match byte_array(&mut env, &casing_three) {
+        Ok(value) => value,
+        Err(error) => {
+            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
+            return 0;
+        }
+    };
+    let casing_four_bytes = match byte_array(&mut env, &casing_four) {
+        Ok(value) => value,
+        Err(error) => {
+            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
+            return 0;
+        }
+    };
+    let casing_five_bytes = match byte_array(&mut env, &casing_five) {
         Ok(value) => value,
         Err(error) => {
             let _ = env.throw_new("java/lang/IllegalArgumentException", error);
@@ -463,7 +495,13 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             shot_four_bytes,
         ],
         saiga_shot_bytes,
-        rifle_casing_bytes,
+        [
+            casing_one_bytes,
+            casing_two_bytes,
+            casing_three_bytes,
+            casing_four_bytes,
+            casing_five_bytes,
+        ],
         shotgun_casing_bytes,
         [
             footstep_one_bytes,
