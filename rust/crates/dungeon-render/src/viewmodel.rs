@@ -275,6 +275,7 @@ fn visit_glb_node(
 }
 
 /// Append a box using T * Rz * S. The face indices are outward-facing CCW.
+#[cfg(test)]
 fn append_box(
     triangles: &mut Vec<MeshTriangle>,
     center: [f32; 3],
