@@ -56,7 +56,7 @@ impl WeaponAudioEngine {
                     .feedback(0.56)
                     .damping(0.54)
                     .stereo_width(0.68)
-                    .mix(0.15),
+                    .mix(0.20),
             ),
             ..AudioManagerSettings::default()
         };
