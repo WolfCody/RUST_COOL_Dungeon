@@ -735,15 +735,16 @@ impl AndroidFpsSession {
                 .rem_euclid(core::f32::consts::TAU);
 
             // Delay shell/hull audio until the casing has left the receiver.
-            self.casing_events.retain_mut(|event| {
-                event.0 -= fixed_delta;
-                if event.0 <= 0.0 {
-                    self.frame_event_flags |= event.1;
-                    false
+            let mut casing_index = 0;
+            while casing_index < self.casing_events.len() {
+                self.casing_events[casing_index].0 -= fixed_delta;
+                if self.casing_events[casing_index].0 <= 0.0 {
+                    let (_, event_flag) = self.casing_events.remove(casing_index);
+                    self.frame_event_flags |= event_flag;
                 } else {
-                    true
+                    casing_index += 1;
                 }
-            });
+            }
 
             // Cadence follows actual post-collision movement, so pushing into a
             // wall does not produce phantom footsteps. Sprinting shortens the gait.
