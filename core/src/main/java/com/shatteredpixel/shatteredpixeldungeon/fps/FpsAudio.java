@@ -26,8 +26,6 @@ public final class FpsAudio implements AutoCloseable {
     private final Sound shotgunCasing;
     private final Sound[] footsteps;
     private final Sound magazineRelease;
-    private final Sound magazineInsert;
-    private final Sound boltRelease;
     private int shotSequence;
     private int footstepSequence;
 
@@ -50,13 +48,11 @@ public final class FpsAudio implements AutoCloseable {
         boolean initialized = false;
         try {
             byte[] reloadTake = Gdx.files.internal("fps_audio/ak47_reload.ogg").readBytes();
-            byte[] insertWave = bridge.generateFallbackMechanic(1);
-            byte[] boltWave = bridge.generateFallbackMechanic(2);
             initialized = bridge.initializeNativeAudio(
                     Gdx.app, shotWaves[0], shotWaves[1], shotWaves[2], shotWaves[3],
                     saigaShotWave, rifleCasingWave, shotgunCasingWave,
                     footstepWaves[0], footstepWaves[1], footstepWaves[2],
-                    reloadTake, insertWave, boltWave);
+                    reloadTake);
         } catch (RuntimeException ignored) {
             // Keep the LibGDX Sound fallback if an asset or native device is unavailable.
         }
@@ -70,8 +66,6 @@ public final class FpsAudio implements AutoCloseable {
             shotgunCasing = null;
             footsteps = null;
             magazineRelease = null;
-            magazineInsert = null;
-            boltRelease = null;
         } else {
             shots = new Sound[4];
             for (int take = 0; take < shots.length; take++) {
@@ -86,10 +80,7 @@ public final class FpsAudio implements AutoCloseable {
             for (int index = 0; index < footsteps.length; index++) {
                 footsteps[index] = loadSound("stone-footstep-" + index + ".wav", footstepWaves[index]);
             }
-            magazineRelease = loadAssetSound("fps_audio/ak47_reload.ogg",
-                    "ak47-mag-release.wav", bridge.generateFallbackMechanic(0));
-            magazineInsert = loadSound("ak47-mag-insert.wav", bridge.generateFallbackMechanic(1));
-            boltRelease = loadSound("ak47-bolt-release.wav", bridge.generateFallbackMechanic(2));
+            magazineRelease = loadAssetSound("fps_audio/ak47_reload.ogg");
         }
     }
 
@@ -145,8 +136,6 @@ public final class FpsAudio implements AutoCloseable {
             play(selectedStep, flags, RustFpsBridge.EVENT_FOOTSTEP, volume);
         }
         play(magazineRelease, flags, RustFpsBridge.EVENT_RELOAD_STARTED, volume);
-        play(magazineInsert, flags, RustFpsBridge.EVENT_MAGAZINE_INSERTED, volume);
-        play(boltRelease, flags, RustFpsBridge.EVENT_BOLT_RELEASED, volume);
     }
 
     private static void play(Sound sound, int flags, int event, float volume) {
@@ -181,12 +170,15 @@ public final class FpsAudio implements AutoCloseable {
     }
 
 
-    private static Sound loadAssetSound(String assetPath, String fallbackName, byte[] fallbackWave) {
+    private static Sound loadAssetSound(String assetPath) {
         try {
             return Gdx.audio.newSound(Gdx.files.internal(assetPath));
         } catch (RuntimeException error) {
-            // Preserve a working reload sound if the packaged OGG is unavailable.
-            return loadSound(fallbackName, fallbackWave);
+            String message = "Required owner-approved reload recording could not be loaded: " + assetPath;
+            if (Gdx.app != null) {
+                Gdx.app.error("FpsAudio", message, error);
+            }
+            throw new IllegalStateException(message, error);
         }
     }
 
@@ -224,8 +216,6 @@ public final class FpsAudio implements AutoCloseable {
             }
         }
         dispose(magazineRelease);
-        dispose(magazineInsert);
-        dispose(boltRelease);
     }
 
     private static void dispose(Sound sound) {
