@@ -31,6 +31,7 @@ static AUDIO_INIT_LOCK: Mutex<()> = Mutex::new(());
 
 const MAX_LIVE_SPATIAL_SHOTS: usize = 42;
 const SHOT_TAIL_RETENTION: Duration = Duration::from_millis(3_250);
+const MAX_LIVE_TRANSIENT_EMITTERS: usize = 20;
 
 /// Handles retained while one shot's direct, bass and reverberation paths finish.
 /// The source position is immutable for this shot, so a later shot cannot pull
@@ -43,13 +44,17 @@ struct SpatialShotEmitter {
     expires_at: Instant,
 }
 
+struct TransientSpatialEmitter {
+    _spatial: SpatialTrackHandle,
+    expires_at: Instant,
+}
+
 struct WeaponAudioEngine {
     manager: AudioManager<DefaultBackend>,
     listener: ListenerHandle,
     reload_track: SpatialTrackHandle,
-    casing_track: SpatialTrackHandle,
-    footstep_track: SpatialTrackHandle,
     shot_emitters: Vec<SpatialShotEmitter>,
+    transient_emitters: Vec<TransientSpatialEmitter>,
     shots: Vec<StaticSoundData>,
     ak47_mechanical: StaticSoundData,
     shot_rng: u32,
@@ -96,8 +101,8 @@ impl WeaponAudioEngine {
         // Kira emitters below, not by stereo-pan constants in the samples.
         let settings = AudioManagerSettings {
             capacities: kira::Capacities {
-                // 42 concurrent shot emitters × (spatial parent + 3 effect
-                // paths), plus the reload/casing/footstep emitters.
+                // 42 shot emitters × (spatial parent + 3 effect paths),
+                // 20 short-lived casings/footsteps, and one reload emitter.
                 sub_track_capacity: 192,
                 ..kira::Capacities::default()
             },
@@ -127,32 +132,14 @@ impl WeaponAudioEngine {
                     .spatialization_strength(0.58),
             )
             .map_err(|error| format!("Kira could not create reload emitter: {error}"))?;
-        let casing_track = manager
-            .add_spatial_sub_track(
-                &listener,
-                Vec3::ZERO,
-                SpatialTrackBuilder::new()
-                    .distances((0.85, 10.0))
-                    .spatialization_strength(0.92),
-            )
-            .map_err(|error| format!("Kira could not create casing emitter: {error}"))?;
-        let footstep_track = manager
-            .add_spatial_sub_track(
-                &listener,
-                Vec3::ZERO,
-                SpatialTrackBuilder::new()
-                    .distances((1.35, 8.0))
-                    .spatialization_strength(0.90),
-            )
-            .map_err(|error| format!("Kira could not create footstep emitter: {error}"))?;
+
 
         Ok(Self {
             manager,
             listener,
             reload_track,
-            casing_track,
-            footstep_track,
             shot_emitters: Vec::with_capacity(MAX_LIVE_SPATIAL_SHOTS),
+            transient_emitters: Vec::with_capacity(MAX_LIVE_TRANSIENT_EMITTERS),
             shots,
             ak47_mechanical,
             shot_rng: 0xA341_316C,
@@ -175,6 +162,41 @@ impl WeaponAudioEngine {
         // (X,Z,-Y), the unrotated listener correctly faces -Z.
         self.listener
             .set_orientation(Quat::from_rotation_y(-yaw_radians), Tween::default());
+    }
+
+    /// Play a short sound from an immutable world position. Casings and
+    /// footfalls must not jump to the next event's position while still ringing.
+    fn play_spatial_transient(
+        &mut self,
+        position: [f32; 3],
+        sample: StaticSoundData,
+        distances: (f32, f32),
+        spatialization: f32,
+        retention: Duration,
+    ) {
+        let listener_id = self.listener.id();
+        let spatial = match self.manager.add_spatial_sub_track(
+            listener_id,
+            Vec3::from_array(position),
+            SpatialTrackBuilder::new()
+                .distances(distances)
+                .spatialization_strength(spatialization)
+                .persist_until_sounds_finish(true),
+        ) {
+            Ok(track) => track,
+            Err(_) => return,
+        };
+        if spatial.play(sample).is_err() {
+            return;
+        }
+
+        if self.transient_emitters.len() >= MAX_LIVE_TRANSIENT_EMITTERS {
+            self.transient_emitters.remove(0);
+        }
+        self.transient_emitters.push(TransientSpatialEmitter {
+            _spatial: spatial,
+            expires_at: Instant::now() + retention,
+        });
     }
 
     /// Give every gun report a fixed world-space emitter. The direct crack,
@@ -295,6 +317,8 @@ impl WeaponAudioEngine {
         let now = Instant::now();
         self.shot_emitters
             .retain(|emitter| emitter.expires_at > now);
+        self.transient_emitters
+            .retain(|emitter| emitter.expires_at > now);
 
         // These flags are edge-triggered by the Rust fixed-step simulation.
         // Every event carries one listener pose; no per-render-frame JNI work.
@@ -339,19 +363,27 @@ impl WeaponAudioEngine {
             if let Some(index) =
                 crate::next_shot_variant(&mut self.casing_rng, self.rifle_casings.len())
             {
-                self.casing_track
-                    .set_position(Vec3::from_array(pose.casing), Tween::default());
                 let casing = self.rifle_casings[index]
                     .clone()
                     .volume(gain_to_decibels(0.34));
-                let _ = self.casing_track.play(casing);
+                self.play_spatial_transient(
+                    pose.casing,
+                    casing,
+                    (0.85, 10.0),
+                    0.92,
+                    Duration::from_millis(950),
+                );
             }
         }
         if flags & 0x80 != 0 {
-            self.casing_track
-                .set_position(Vec3::from_array(pose.casing), Tween::default());
             let hull = self.shotgun_casing.clone().volume(gain_to_decibels(0.42));
-            let _ = self.casing_track.play(hull);
+            self.play_spatial_transient(
+                pose.casing,
+                hull,
+                (0.85, 10.0),
+                0.92,
+                Duration::from_millis(950),
+            );
         }
         if flags & 0x100 != 0 {
             if let Some(index) =
@@ -362,10 +394,14 @@ impl WeaponAudioEngine {
                 } else {
                     pose.right_footstep
                 };
-                self.footstep_track
-                    .set_position(Vec3::from_array(step_position), Tween::default());
                 let step = self.footsteps[index].clone().volume(gain_to_decibels(0.48));
-                let _ = self.footstep_track.play(step);
+                self.play_spatial_transient(
+                    step_position,
+                    step,
+                    (1.35, 8.0),
+                    0.90,
+                    Duration::from_millis(650),
+                );
             }
         }
     }
