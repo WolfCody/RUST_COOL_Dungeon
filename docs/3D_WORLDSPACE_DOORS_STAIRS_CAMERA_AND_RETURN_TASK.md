@@ -473,3 +473,57 @@ Source screenshots: https://github.com/WolfCody/TrashTest/issues/35
 - The first CI attempt correctly caught two unit tests that still asserted the old array length. Commit `7c6748c` updates those contract assertions and explicitly verifies that the snapshot eye-height field is `0.68`.
 - Rust CI on `7c6748c` passed completely: formatting, all workspace tests, Clippy and migration metrics.
 - The Android debug APK build for `7c6748c` is currently running. Do not distribute or install an earlier artifact as containing this eye-height correction.
+
+
+## Issue #465 — AK-102 and wolf paws must be a fixed screen-space overlay (2026-12-10)
+
+Source: https://github.com/WolfCody/RUST_COOL_Dungeon/issues/465
+
+The issue explicitly limits this change to the first-person weapon and hands. It requires a bottom/right-of-centre screen anchor, barrel up-left toward the crosshair, muzzle just below/right of the crosshair, 40–50% screen-height size, no mirroring/upside-down orientation, independence from world camera yaw/pitch/position/CAMZ, lighting independent from world darkness, and HUD/buttons drawn afterwards.
+
+### Visual review of all issue attachments
+
+- The portrait screenshot from the other assistant is a prompt/summary image, not a separate game frame. It repeats the same requirements and includes thumbnails of the game captures.
+- Game frame `becf69c7-f564-475e-b382-3e06f83ecadb.jpg`: HUD shows yaw `153°`, pitch `-10°`, CAMZ `1.36`; the weapon/paw silhouette is dark and clipped at the top-right of the rendered world rather than resting at the lower-right.
+- Game frame `b5e0aecf-9a8b-456f-9b84-3a12d9d3cd80.jpg`: yaw `106°`, pitch `-83°`, CAMZ `1.36`; the same upper-edge weapon/paw cluster remains visible while the view is steeply pitched down.
+- Game frame `154bffa8-5ec5-4ea8-8e78-637e46adb4ef.jpg`: yaw `295°`, pitch `-82°`, CAMZ `1.36`; the dark weapon/hands remain near the upper edge while the camera orientation is very different.
+- Across these frames the viewmodel is visibly misplaced, dark and detached. Its screen position/orientation does not match a stable body-mounted screen overlay.
+
+### Why the previous Java path failed
+
+- The renderer used a second `PerspectiveCamera` for the weapon, but `configureWeaponCamera()` copied `worldCamera.position`, `worldCamera.direction` and `worldCamera.up`. That was a separate pass, not a screen-space overlay.
+- `buildWeaponModelMatrix()` anchored `weaponPosition` from the copied camera position and camera direction/right/up vectors. It also calculated camera yaw/pitch deltas and added spring lag to `weaponForward` / `weaponUp`. Therefore yaw, pitch, camera position and CAMZ all affected the weapon transform; near-vertical pitch could send the rifle/hands toward the top edge or rotate them away from the intended bodycam pose.
+- `drawWeaponMesh()` used the world shader and `setWorldUniforms()`, so the viewmodel inherited world sun direction, world fog, muzzle/flash and flashlight lighting. In the dark bodycam scene this could make the dark AK/paws nearly black.
+- The weapon was drawn after the world and the depth buffer was cleared, but it still used a perspective camera and world-space transform. "Drawn last" alone did not make it screen-space.
+- The old muzzle/flashlight mount was derived from the same world-attached weapon matrix, coupling the world lamp to viewmodel presentation. These responsibilities are now separated.
+
+### Fixed screen-space overlay implemented
+
+- Commit `bd4e117` replaces the perspective weapon camera with a dedicated `OrthographicCamera`. It is configured only from the low-resolution render target width/height and a fixed screen-facing direction; it never reads world yaw, pitch, player XYZ or CAMZ.
+- The weapon model matrix is a fixed proper 3D rotation (positive determinant, no negative scale/mirror):
+  - Local `+X` (stock-to-muzzle) projects up-left: `(-0.80, +0.60)`.
+  - Local `+Y` projects up-right: `(+0.60, +0.80)`.
+  - Local `+Z` faces the overlay camera.
+- The actual Rust muzzle socket from the current weapon vertex stream is used to calculate the anchor. The target muzzle position is `53% width / 48% height`: just right and slightly below the crosshair. The stock projects lower-right; grip/support forearms extend toward the bottom edge.
+- Model scale is `0.13 * renderTargetHeight`, not a fixed pixel size. With the current AK socket and the authored paw endpoints, the intended full composition is approximately 42–46% of target height. This is a source-derived layout estimate, not a measured handset result.
+- A dedicated viewmodel shader applies only a stable, mild studio light and a minimum graphite visibility floor. It does not sample the world flashlight, fog, world sun, world muzzle flash or world darkness.
+- Render order is now opaque world → world-space flashlight beam → screen-space AK/paws → screen-space muzzle flash → retro output. The Noosa FPS scene draws the HUD/buttons after the renderer output, so controls remain above the weapon.
+- Only small Rust movement bob, recoil offset and reload dip affect the overlay anchor. Rust still animates magazine/bolt geometry. Camera yaw/pitch/position/CAMZ and camera angular velocity do not affect the overlay transform.
+- The world flashlight stays a world-space effect: its source is derived near the authoritative world camera/body position and its direction remains `worldCamera.direction`. The visual AK cant cannot steer the flashlight or Rust hitscan.
+
+### Acceptance tests for the next Android build
+
+1. Look straight ahead, then pitch fully up and fully down. The AK and hands must remain in the same lower-right screen-space composition; only small bob/recoil/reload motions are allowed.
+2. Rotate through 0°, 90°, 180° and 270° yaw. The weapon must not rotate or slide with the camera.
+3. Move around, lean and verify world position/CAMZ changes do not move the overlay anchor.
+4. Check the muzzle stays near `(53%,48%)`, just below/right of crosshair; the crosshair remains fully visible.
+5. Check the rifle is not upside down or mirrored: muzzle points up-left, stock is lower-right, receiver is readable, magazine is below the receiver, both wolf forearms enter from the bottom.
+6. Confirm total viewmodel height is 40–50% of the rendered screen height and that all paws/stock remain inside the frame on the POCO F6 landscape aspect ratio.
+7. Toggle flashlight and rotate the camera. World beam direction must follow camera aim, while the AK remains screen-locked and legible; world lighting must not black out the viewmodel.
+8. HUD, touch controls and reload/weapon buttons must remain drawn on top of the viewmodel.
+9. Confirm Rust aim ray, hitscan, crosshair, movement and collision are unchanged. Confirm 2D return/Noosa shader restoration still works.
+
+### Current validation status
+
+- Source implementation and documentation are committed; Android compilation and physical-device visual verification are still required.
+- Do not call the AK fixed until the next APK passes the above pitch/yaw/position checks on device.
