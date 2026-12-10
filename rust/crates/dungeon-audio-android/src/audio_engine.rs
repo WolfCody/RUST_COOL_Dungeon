@@ -16,9 +16,9 @@ use jni::{
     JNIEnv,
 };
 use kira::{
-    effect::reverb::ReverbBuilder,
+    effect::{filter::FilterBuilder, reverb::ReverbBuilder},
     sound::static_sound::{StaticSoundData, StaticSoundSettings},
-    track::MainTrackBuilder,
+    track::{MainTrackBuilder, TrackBuilder, TrackHandle},
     AudioManager, AudioManagerSettings, DefaultBackend, Tween,
 };
 
@@ -28,6 +28,9 @@ static AUDIO_INIT_LOCK: Mutex<()> = Mutex::new(());
 
 struct WeaponAudioEngine {
     manager: AudioManager<DefaultBackend>,
+    direct_shot_track: TrackHandle,
+    bass_shot_track: TrackHandle,
+    tail_shot_track: TrackHandle,
     shots: Vec<StaticSoundData>,
     shot_rng: u32,
     pitch_rng: u32,
@@ -61,25 +64,41 @@ impl WeaponAudioEngine {
             .map(decode_sound)
             .collect::<Result<Vec<_>, _>>()?;
 
-        // A restrained early-reflection tail gives the training stone halls
-        // room presence without washing out the mechanical transient.
+        // Keep the master path dry. The AK report is split into independent
+        // direct, low-frequency body and room-tail tracks so the transient
+        // remains readable while the bass and reflections overlap naturally.
         let settings = AudioManagerSettings {
-            main_track_builder: MainTrackBuilder::new().with_effect(
-                ReverbBuilder::new()
-                    // More audible but still controlled stone-hall reflections:
-                    // preserve the close crack while extending the low-mid decay.
-                    .feedback(0.56)
-                    .damping(0.54)
-                    .stereo_width(0.68)
-                    .mix(0.20),
-            ),
+            main_track_builder: MainTrackBuilder::new(),
             ..AudioManagerSettings::default()
         };
-        let manager = AudioManager::<DefaultBackend>::new(settings)
+        let mut manager = AudioManager::<DefaultBackend>::new(settings)
             .map_err(|error| format!("Kira could not open the Android audio output: {error}"))?;
+        let direct_shot_track = manager
+            .add_sub_track(TrackBuilder::new())
+            .map_err(|error| format!("Kira could not create direct shot track: {error}"))?;
+        let bass_shot_track = manager
+            .add_sub_track(
+                TrackBuilder::new()
+                    .with_effect(FilterBuilder::new().cutoff(155.0))
+            )
+            .map_err(|error| format!("Kira could not create shot body track: {error}"))?;
+        let tail_shot_track = manager
+            .add_sub_track(
+                TrackBuilder::new().with_effect(
+                    ReverbBuilder::new()
+                        .feedback(0.38)
+                        .damping(0.72)
+                        .stereo_width(0.42)
+                        .mix(1.0),
+                ),
+            )
+            .map_err(|error| format!("Kira could not create room tail track: {error}"))?;
 
         Ok(Self {
             manager,
+            direct_shot_track,
+            bass_shot_track,
+            tail_shot_track,
             shots,
             shot_rng: 0xA341_316C,
             pitch_rng: 0x51A7_2026,
@@ -90,6 +109,31 @@ impl WeaponAudioEngine {
             footsteps,
             footstep_rng: 0xF007_5700,
         })
+    }
+
+
+    /// Play one report through independent direct, bass-body and room-tail paths.
+    /// The current FPS weapon is a close player-owned source in a stone interior;
+    /// remote emitter positions and per-region room metadata are added separately.
+    fn play_layered_report(&mut self, sample: StaticSoundData, playback_rate: f64) {
+        let mix = crate::shot_mix(0.6, true, false);
+        let direct_settings = StaticSoundSettings::new()
+            .playback_rate(playback_rate)
+            .volume(gain_to_decibels(mix.blast));
+        let bass_settings = StaticSoundSettings::new()
+            .playback_rate(playback_rate)
+            .volume(gain_to_decibels(mix.blast * 0.24));
+        let tail_settings = StaticSoundSettings::new()
+            .playback_rate(playback_rate)
+            .volume(gain_to_decibels(mix.tail * 0.13));
+
+        let _ = self
+            .direct_shot_track
+            .play(sample.clone().with_settings(direct_settings));
+        let _ = self
+            .bass_shot_track
+            .play(sample.clone().with_settings(bass_settings));
+        let _ = self.tail_shot_track.play(sample.with_settings(tail_settings));
     }
 
     fn play_events(&mut self, flags: u32, volume: f32) {
@@ -115,10 +159,8 @@ impl WeaponAudioEngine {
                 // Keep the original CC0 recording intact and vary playback
                 // speed/pitch slightly per shot to avoid automatic-fire repetition.
                 let playback_rate = crate::next_shot_pitch_variation(&mut self.pitch_rng);
-                let shot = self.shots[selected].with_settings(
-                    StaticSoundSettings::new().playback_rate(playback_rate),
-                );
-                let _ = self.manager.play(shot);
+                let shot = self.shots[selected].clone();
+                self.play_layered_report(shot, playback_rate);
             }
         }
         if flags & 0x02 != 0 {
@@ -127,7 +169,9 @@ impl WeaponAudioEngine {
         // Separate firearm profiles: AK-102 uses four recorded near-field
         // takes; Saiga-12 has its own heavier procedural 12-gauge response.
         if flags & 0x20 != 0 {
-            let _ = self.manager.play(self.saiga_shot.clone());
+            let playback_rate = crate::next_shot_pitch_variation(&mut self.pitch_rng);
+            let shot = self.saiga_shot.clone();
+            self.play_layered_report(shot, playback_rate);
         }
         // Casing events are emitted later by the Rust fixed-step scheduler,
         // after the action of the bolt/ejector, not baked into the gunshot.
@@ -374,5 +418,14 @@ mod tests {
         };
         assert!(gain_db.is_finite());
         assert_eq!(gain_db, -72.0);
+    }
+}
+
+/// Convert a linear layer gain to decibels without ever producing -infinity.
+fn gain_to_decibels(gain: f32) -> f64 {
+    if !gain.is_finite() || gain <= 0.000_001 {
+        -72.0
+    } else {
+        f64::from(20.0 * gain.clamp(0.0, 1.0).log10())
     }
 }
