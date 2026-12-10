@@ -134,18 +134,9 @@ fn multiply_matrix4(parent: [[f32; 4]; 4], local: [[f32; 4]; 4]) -> [[f32; 4]; 4
 
 fn transform_point(matrix: [[f32; 4]; 4], point: [f32; 3]) -> [f32; 3] {
     [
-        matrix[0][0] * point[0]
-            + matrix[1][0] * point[1]
-            + matrix[2][0] * point[2]
-            + matrix[3][0],
-        matrix[0][1] * point[0]
-            + matrix[1][1] * point[1]
-            + matrix[2][1] * point[2]
-            + matrix[3][1],
-        matrix[0][2] * point[0]
-            + matrix[1][2] * point[1]
-            + matrix[2][2] * point[2]
-            + matrix[3][2],
+        matrix[0][0] * point[0] + matrix[1][0] * point[1] + matrix[2][0] * point[2] + matrix[3][0],
+        matrix[0][1] * point[0] + matrix[1][1] * point[1] + matrix[2][1] * point[2] + matrix[3][1],
+        matrix[0][2] * point[0] + matrix[1][2] * point[1] + matrix[2][2] * point[2] + matrix[3][2],
     ]
 }
 
@@ -318,15 +309,27 @@ fn append_box(
     }
 
     const FACES: [[usize; 3]; 12] = [
-        [0, 2, 1], [0, 3, 2], // -Z
-        [4, 5, 6], [4, 6, 7], // +Z
-        [0, 4, 7], [0, 7, 3], // -X
-        [1, 2, 6], [1, 6, 5], // +X
-        [0, 1, 5], [0, 5, 4], // -Y
-        [3, 7, 6], [3, 6, 2], // +Y
+        [0, 2, 1],
+        [0, 3, 2], // -Z
+        [4, 5, 6],
+        [4, 6, 7], // +Z
+        [0, 4, 7],
+        [0, 7, 3], // -X
+        [1, 2, 6],
+        [1, 6, 5], // +X
+        [0, 1, 5],
+        [0, 5, 4], // -Y
+        [3, 7, 6],
+        [3, 6, 2], // +Y
     ];
     for (index, face) in FACES.iter().enumerate() {
-        let shade = if index / 2 == 1 { 1.08 } else if index / 2 == 4 { 0.78 } else { 0.92 };
+        let shade = if index / 2 == 1 {
+            1.08
+        } else if index / 2 == 4 {
+            0.78
+        } else {
+            0.92
+        };
         let face_color = [
             (color[0] * shade).min(0.18),
             (color[1] * shade).min(0.18),
@@ -350,9 +353,27 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
     const CLAW: [f32; 3] = [0.105, 0.114, 0.128];
 
     // RIGHT PAW: forearm enters from the lower-right and wraps the pistol grip.
-    append_box(triangles, [-0.86, -1.12, -0.19], [0.205, 0.68, 0.165], -0.10, FUR);
-    append_box(triangles, [-0.58, -0.67, -0.25], [0.205, 0.235, 0.18], -0.08, FUR_DARK);
-    append_box(triangles, [-0.32, -0.48, -0.28], [0.265, 0.235, 0.205], 0.06, FUR_LIGHT);
+    append_box(
+        triangles,
+        [-0.86, -1.12, -0.19],
+        [0.205, 0.68, 0.165],
+        -0.10,
+        FUR,
+    );
+    append_box(
+        triangles,
+        [-0.58, -0.67, -0.25],
+        [0.205, 0.235, 0.18],
+        -0.08,
+        FUR_DARK,
+    );
+    append_box(
+        triangles,
+        [-0.32, -0.48, -0.28],
+        [0.265, 0.235, 0.205],
+        0.06,
+        FUR_LIGHT,
+    );
     // Four short digits curl around the grip, each with a dark graphite claw.
     for digit in 0..4 {
         let x = -0.49 + digit as f32 * 0.125;
@@ -366,13 +387,43 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
             CLAW,
         );
     }
-    append_box(triangles, [-0.58, -0.48, -0.43], [0.095, 0.17, 0.066], -0.52, FUR_LIGHT);
-    append_box(triangles, [-0.63, -0.65, -0.455], [0.052, 0.052, 0.042], -0.28, CLAW);
+    append_box(
+        triangles,
+        [-0.58, -0.48, -0.43],
+        [0.095, 0.17, 0.066],
+        -0.52,
+        FUR_LIGHT,
+    );
+    append_box(
+        triangles,
+        [-0.63, -0.65, -0.455],
+        [0.052, 0.052, 0.042],
+        -0.28,
+        CLAW,
+    );
 
     // LEFT PAW: forearm rises from the bottom-left to support the handguard.
-    append_box(triangles, [1.13, -0.96, -0.18], [0.205, 0.60, 0.165], 0.12, FUR);
-    append_box(triangles, [0.88, -0.40, -0.24], [0.195, 0.22, 0.18], 0.10, FUR_DARK);
-    append_box(triangles, [0.66, -0.11, -0.28], [0.285, 0.17, 0.205], -0.04, FUR_LIGHT);
+    append_box(
+        triangles,
+        [1.13, -0.96, -0.18],
+        [0.205, 0.60, 0.165],
+        0.12,
+        FUR,
+    );
+    append_box(
+        triangles,
+        [0.88, -0.40, -0.24],
+        [0.195, 0.22, 0.18],
+        0.10,
+        FUR_DARK,
+    );
+    append_box(
+        triangles,
+        [0.66, -0.11, -0.28],
+        [0.285, 0.17, 0.205],
+        -0.04,
+        FUR_LIGHT,
+    );
     for digit in 0..4 {
         let x = 0.43 + digit as f32 * 0.145;
         let y = -0.22 + digit as f32 * 0.012;
@@ -385,8 +436,20 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
             CLAW,
         );
     }
-    append_box(triangles, [0.94, -0.08, -0.43], [0.105, 0.14, 0.068], 0.55, FUR_LIGHT);
-    append_box(triangles, [1.00, -0.22, -0.455], [0.052, 0.045, 0.042], 0.42, CLAW);
+    append_box(
+        triangles,
+        [0.94, -0.08, -0.43],
+        [0.105, 0.14, 0.068],
+        0.55,
+        FUR_LIGHT,
+    );
+    append_box(
+        triangles,
+        [1.00, -0.22, -0.455],
+        [0.052, 0.045, 0.042],
+        0.42,
+        CLAW,
+    );
 }
 
 /// Read and hierarchically transform the embedded GLB, then attach the wolf paws.
@@ -464,8 +527,7 @@ fn shade_triangle(points: [[f32; 3]; 3], base: [f32; 3]) -> [f32; 3] {
     let normal = normalize(cross(edge_a, edge_b));
     let light = normalize([-0.38, 0.72, -0.58]);
     // Back faces are culled, so diffuse light never needs abs(dot(normal, light)).
-    let diffuse = (normal[0] * light[0] + normal[1] * light[1] + normal[2] * light[2])
-        .max(0.0);
+    let diffuse = (normal[0] * light[0] + normal[1] * light[1] + normal[2] * light[2]).max(0.0);
     let intensity = 0.40 + diffuse * 0.60;
     [
         (base[0] * intensity * 1.16 + 0.010).clamp(0.0, 1.0),
@@ -558,8 +620,7 @@ fn transform_vertex(
     let bob_x = pose.bob_phase.sin() * 0.018;
     let bob_y = pose.bob_phase.cos() * 0.014;
     let sway_roll = pose.camera_yaw_sway.clamp(-0.4, 0.4) * 0.08;
-    let reload_roll =
-        (core::f32::consts::PI * pose.reload_progress.clamp(0.0, 1.0)).sin() * 0.11;
+    let reload_roll = (core::f32::consts::PI * pose.reload_progress.clamp(0.0, 1.0)).sin() * 0.11;
     let pitch_kick = recoil * 0.075;
     let pitch_lift = pose.camera_pitch.clamp(-1.35, 1.35) * 0.12;
 
@@ -720,6 +781,20 @@ pub fn render_ak47_viewmodel(
     Ok(mesh.triangles.len())
 }
 
+/// Create the FPS camera pose from the authoritative player snapshot.
+pub fn camera_pose_from_fps(
+    position: [f32; 3],
+    yaw: f32,
+    pitch: f32,
+) -> Result<CameraPose, crate::camera::CameraError> {
+    CameraPose::new(
+        Vec3::new(position[0], position[1], position[2]),
+        yaw,
+        pitch,
+        1.52,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -729,23 +804,36 @@ mod tests {
         let mesh = ak47_mesh().unwrap();
         assert!(mesh.triangles.len() > 700);
         assert!(mesh.triangles.len() < 2_400);
-        assert!(mesh.muzzle_socket.iter().all(|coordinate| coordinate.is_finite()));
+        assert!(mesh
+            .muzzle_socket
+            .iter()
+            .all(|coordinate| coordinate.is_finite()));
         for (part, minimum) in [
             (MeshPart::Magazine, 10),
             (MeshPart::Bolt, 12),
             (MeshPart::Paws, 200),
         ] {
-            assert!(mesh.triangles.iter().filter(|triangle| triangle.part == part).count() >= minimum);
+            assert!(
+                mesh.triangles
+                    .iter()
+                    .filter(|triangle| triangle.part == part)
+                    .count()
+                    >= minimum
+            );
         }
-        let paw_colors = mesh.triangles
+        let paw_colors = mesh
+            .triangles
             .iter()
             .filter(|triangle| triangle.part == MeshPart::Paws)
             .flat_map(|triangle| triangle.base_color)
             .collect::<Vec<_>>();
         assert!(paw_colors.iter().all(|component| *component <= 0.18));
         assert!(paw_colors.iter().any(|component| *component > 0.08));
-        assert!(mesh.triangles.iter().any(|triangle| triangle.part != MeshPart::Paws
-            && triangle.base_color[0] > triangle.base_color[1] * 1.35));
+        assert!(mesh
+            .triangles
+            .iter()
+            .any(|triangle| triangle.part != MeshPart::Paws
+                && triangle.base_color[0] > triangle.base_color[1] * 1.35));
     }
 
     #[test]
@@ -780,14 +868,21 @@ mod tests {
             [0.04, 0.05, 0.06],
         );
         assert_eq!(triangles.len(), 12);
-        assert_eq!(triangles.iter().filter(|triangle| is_front_facing(triangle.points)).count(), 4);
+        assert_eq!(
+            triangles
+                .iter()
+                .filter(|triangle| is_front_facing(triangle.points))
+                .count(),
+            4
+        );
     }
 
     #[test]
     fn idle_model_keeps_real_geometry_and_ccw_faces_without_sway() {
         let count = ak47_viewmodel_triangle_count().unwrap();
         let mut output = vec![0.0; count * FLOATS_PER_TRIANGLE + VIEWMODEL_METADATA_FLOATS];
-        let written = render_ak47_viewmodel(1080.0, 2400.0, ViewmodelPose::default(), &mut output).unwrap();
+        let written =
+            render_ak47_viewmodel(1080.0, 2400.0, ViewmodelPose::default(), &mut output).unwrap();
         assert_eq!(written, count);
 
         let mut min_x = f32::INFINITY;
@@ -821,7 +916,10 @@ mod tests {
 
         assert!(max_x - min_x > 1080.0 * 0.20, "AK/paws width collapsed");
         assert!(max_y - min_y > 2400.0 * 0.04, "AK/paws height collapsed");
-        assert!(visible_triangles > count / 4, "too few front-facing triangles survived");
+        assert!(
+            visible_triangles > count / 4,
+            "too few front-facing triangles survived"
+        );
         assert_eq!(output[written * FLOATS_PER_TRIANGLE + 2], 0.0);
     }
 
@@ -831,37 +929,60 @@ mod tests {
         let pose = ViewmodelPose::default();
         let (muzzle, _) = transform_vertex(mesh.muzzle_socket, 1080.0, 2400.0, pose);
         let (stock, _) = transform_vertex([-1.57, -0.17, 0.0], 1080.0, 2400.0, pose);
-        assert!(muzzle.x < stock.x, "barrel must point left toward the reticle");
+        assert!(
+            muzzle.x < stock.x,
+            "barrel must point left toward the reticle"
+        );
         assert!(muzzle.x > 1080.0 * 0.25 && muzzle.x < 1080.0 * 0.70);
     }
 
     #[test]
     fn both_paws_share_weapon_bob_sway_and_recoil_transform() {
         let mesh = ak47_mesh().unwrap();
-        let paw = mesh.triangles.iter()
+        let paw = mesh
+            .triangles
+            .iter()
             .find(|triangle| triangle.part == MeshPart::Paws && is_front_facing(triangle.points))
             .unwrap();
-        let weapon = mesh.triangles.iter()
-            .find(|triangle| triangle.part == MeshPart::Receiver && is_front_facing(triangle.points))
+        let weapon = mesh
+            .triangles
+            .iter()
+            .find(|triangle| {
+                triangle.part == MeshPart::Receiver && is_front_facing(triangle.points)
+            })
             .unwrap();
-        let idle_paw = transform_vertex(paw.points[0], 1080.0, 2400.0, ViewmodelPose::default()).0;
-        let moving_paw = transform_vertex(paw.points[0], 1080.0, 2400.0, ViewmodelPose {
-            recoil: 0.8,
-            bob_phase: 1.2,
-            camera_pitch: 0.2,
-            camera_yaw_sway: 0.1,
-            reload_progress: 0.4,
-            ..ViewmodelPose::default()
-        }).0;
-        let idle_weapon = transform_vertex(weapon.points[0], 1080.0, 2400.0, ViewmodelPose::default()).0;
-        let moving_weapon = transform_vertex(weapon.points[0], 1080.0, 2400.0, ViewmodelPose {
-            recoil: 0.8,
-            bob_phase: 1.2,
-            camera_pitch: 0.2,
-            camera_yaw_sway: 0.1,
-            reload_progress: 0.4,
-            ..ViewmodelPose::default()
-        }).0;
+        let idle_paw =
+            transform_vertex(paw.points[0], 1080.0, 2400.0, ViewmodelPose::default()).0;
+        let moving_paw = transform_vertex(
+            paw.points[0],
+            1080.0,
+            2400.0,
+            ViewmodelPose {
+                recoil: 0.8,
+                bob_phase: 1.2,
+                camera_pitch: 0.2,
+                camera_yaw_sway: 0.1,
+                reload_progress: 0.4,
+                ..ViewmodelPose::default()
+            },
+        )
+        .0;
+        let idle_weapon =
+            transform_vertex(weapon.points[0], 1080.0, 2400.0, ViewmodelPose::default()).0;
+        let moving_weapon = transform_vertex(
+            weapon.points[0],
+            1080.0,
+            2400.0,
+            ViewmodelPose {
+                recoil: 0.8,
+                bob_phase: 1.2,
+                camera_pitch: 0.2,
+                camera_yaw_sway: 0.1,
+                reload_progress: 0.4,
+                ..ViewmodelPose::default()
+            },
+        )
+        .0;
         assert_ne!(idle_paw.x, moving_paw.x);
         assert_ne!(idle_paw.y, moving_paw.y);
         assert_ne!(idle_weapon.x, moving_weapon.x);
@@ -873,7 +994,9 @@ mod tests {
         let count = ak47_viewmodel_triangle_count().unwrap();
         for (width, height) in [(1080.0, 2400.0), (2400.0, 1080.0)] {
             let mut output = vec![0.0; count * FLOATS_PER_TRIANGLE + VIEWMODEL_METADATA_FLOATS];
-            let written = render_ak47_viewmodel(width, height, ViewmodelPose::default(), &mut output).unwrap();
+            let written =
+                render_ak47_viewmodel(width, height, ViewmodelPose::default(), &mut output)
+                    .unwrap();
             assert_eq!(written, count);
             assert!(output.iter().all(|value| value.is_finite()));
 
@@ -882,7 +1005,9 @@ mod tests {
             let mut min_y = f32::INFINITY;
             let mut max_y = f32::NEG_INFINITY;
             let mut visible_vertices = 0usize;
-            for triangle in output[..written * FLOATS_PER_TRIANGLE].chunks_exact(FLOATS_PER_TRIANGLE) {
+            for triangle in
+                output[..written * FLOATS_PER_TRIANGLE].chunks_exact(FLOATS_PER_TRIANGLE)
+            {
                 let points = [
                     (triangle[0], triangle[1]),
                     (triangle[3], triangle[4]),
@@ -916,14 +1041,20 @@ mod tests {
         let mut idle = vec![0.0; count];
         let mut moving = vec![0.0; count];
         render_ak47_viewmodel(1080.0, 2400.0, ViewmodelPose::default(), &mut idle).unwrap();
-        render_ak47_viewmodel(1080.0, 2400.0, ViewmodelPose {
-            recoil: 0.8,
-            bob_phase: 1.2,
-            camera_pitch: 0.2,
-            camera_yaw_sway: 0.1,
-            reload_progress: 0.0,
-            ..ViewmodelPose::default()
-        }, &mut moving).unwrap();
+        render_ak47_viewmodel(
+            1080.0,
+            2400.0,
+            ViewmodelPose {
+                recoil: 0.8,
+                bob_phase: 1.2,
+                camera_pitch: 0.2,
+                camera_yaw_sway: 0.1,
+                reload_progress: 0.0,
+                ..ViewmodelPose::default()
+            },
+            &mut moving,
+        )
+        .unwrap();
         assert_ne!(idle, moving);
     }
 
@@ -934,10 +1065,16 @@ mod tests {
         let mut idle = vec![0.0; count];
         let mut reload = vec![0.0; count];
         render_ak47_viewmodel(1080.0, 2400.0, ViewmodelPose::default(), &mut idle).unwrap();
-        render_ak47_viewmodel(1080.0, 2400.0, ViewmodelPose {
-            reload_progress: 0.86,
-            ..ViewmodelPose::default()
-        }, &mut reload).unwrap();
+        render_ak47_viewmodel(
+            1080.0,
+            2400.0,
+            ViewmodelPose {
+                reload_progress: 0.86,
+                ..ViewmodelPose::default()
+            },
+            &mut reload,
+        )
+        .unwrap();
         assert_ne!(idle, reload);
     }
 
@@ -947,11 +1084,18 @@ mod tests {
         let output_len = triangle_count * FLOATS_PER_TRIANGLE + VIEWMODEL_METADATA_FLOATS;
         let mut idle = vec![0.0; output_len];
         let mut firing = vec![0.0; output_len];
-        let written_idle = render_ak47_viewmodel(1080.0, 2400.0, ViewmodelPose::default(), &mut idle).unwrap();
-        let written_firing = render_ak47_viewmodel(1080.0, 2400.0, ViewmodelPose {
-            bolt_cycle: 0.5,
-            ..ViewmodelPose::default()
-        }, &mut firing).unwrap();
+        let written_idle =
+            render_ak47_viewmodel(1080.0, 2400.0, ViewmodelPose::default(), &mut idle).unwrap();
+        let written_firing = render_ak47_viewmodel(
+            1080.0,
+            2400.0,
+            ViewmodelPose {
+                bolt_cycle: 0.5,
+                ..ViewmodelPose::default()
+            },
+            &mut firing,
+        )
+        .unwrap();
         assert_eq!(written_idle, triangle_count); // stable full-capacity triangle contract
         assert_eq!(written_firing, triangle_count);
         assert_ne!(idle, firing);
@@ -972,9 +1116,17 @@ mod tests {
         );
         let count = ak47_viewmodel_triangle_count().unwrap();
         let mut output = vec![0.0; count * FLOATS_PER_TRIANGLE + VIEWMODEL_METADATA_FLOATS];
-        assert_eq!(render_ak47_viewmodel(800.0, 600.0, ViewmodelPose {
-            recoil: f32::NAN,
-            ..ViewmodelPose::default()
-        }, &mut output), Err(ViewmodelError::NonFinitePose));
+        assert_eq!(
+            render_ak47_viewmodel(
+                800.0,
+                600.0,
+                ViewmodelPose {
+                    recoil: f32::NAN,
+                    ..ViewmodelPose::default()
+                },
+                &mut output
+            ),
+            Err(ViewmodelError::NonFinitePose)
+        );
     }
 }
