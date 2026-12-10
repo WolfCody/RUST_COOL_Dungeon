@@ -763,7 +763,7 @@ impl AndroidFpsSession {
                     self.footstep_remaining = if controls.sprint { 0.34 } else { 0.49 };
                 }
             } else {
-                self.footstep_remaining = self.footstep_remaining.max(0.08).min(0.14);
+                self.footstep_remaining = self.footstep_remaining.clamp(0.08, 0.14);
             }
         }
 
