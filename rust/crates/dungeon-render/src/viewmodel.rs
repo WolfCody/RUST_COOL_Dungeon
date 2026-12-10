@@ -1845,8 +1845,10 @@ pub fn render_ak47_viewmodel(
 /// Build the animated AK and wolf-paw mesh in model space for hardware projection.
 ///
 /// Each output vertex is position(3), flat normal(3), UV(2), RGBA(4).
-/// Camera pose, perspective and screen placement are deliberately left to the
-/// GPU matrix pipeline; the magazine and charging group remain Rust-animated.
+/// Fixed screen-space orientation, orthographic projection and placement are
+/// owned by the Android overlay matrix. The mesh does not follow world-camera
+/// yaw, pitch, position or floor height; the magazine and charging group remain
+/// Rust-animated.
 pub const GPU_VIEWMODEL_VERTEX_STRIDE: usize = 12;
 /// Three model-space coordinates appended after the GPU vertex stream: muzzle socket XYZ.
 pub const GPU_VIEWMODEL_METADATA_FLOATS: usize = 3;
