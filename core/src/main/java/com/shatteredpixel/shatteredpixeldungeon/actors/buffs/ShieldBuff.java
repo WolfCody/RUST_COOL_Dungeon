@@ -25,12 +25,18 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Talent;
 import com.watabou.utils.Bundle;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RustLibrary;
 
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
 
 public abstract class ShieldBuff extends Buff {
+
+    static {
+        RustLibrary.ensureLoaded();
+    }
+
+    private static native int[] nativeProcessDamage(
+            int damage, int[] shielding, int[] priorities, boolean[] detachesAtZero);
 	
 	private int shielding;
 
@@ -106,6 +112,15 @@ public abstract class ShieldBuff extends Buff {
 		return dmg;
 	}
 
+	// Apply the state calculated by Rust while preserving Java-owned detach/UI effects.
+	private void applyRustShielding( int newShielding ){
+		shielding = newShielding;
+		if (shielding <= 0 && detachesAtZero){
+			detach();
+		}
+		if (target != null) target.needsShieldUpdate = true;
+	}
+
 	public static int processDamage( Char target, int damage, Object src ){
 		//hunger damage is not affected by shielding
 		if (src instanceof Hunger){
@@ -113,29 +128,45 @@ public abstract class ShieldBuff extends Buff {
 		}
 
 		ArrayList<ShieldBuff> buffs = new ArrayList<>(target.buffs(ShieldBuff.class));
-		if (!buffs.isEmpty()){
-			//sort in descending order based on shield use priority
-			Collections.sort(buffs, new Comparator<ShieldBuff>() {
-				@Override
-				public int compare(ShieldBuff a, ShieldBuff b) {
-					return b.shieldUsePriority - a.shieldUsePriority;
+		if (buffs.isEmpty()){
+			return damage;
+		}
+
+		int size = buffs.size();
+		int[] shielding = new int[size];
+		int[] priorities = new int[size];
+		boolean[] detachesAtZero = new boolean[size];
+		for (int i = 0; i < size; i++){
+			ShieldBuff buff = buffs.get(i);
+			shielding[i] = buff.shielding;
+			priorities[i] = buff.shieldUsePriority;
+			detachesAtZero[i] = buff.detachesAtZero;
+		}
+
+		// Rust applies descending priority with stable tie ordering and returns
+		// processed indices in that same order for Java side effects.
+		int[] result = nativeProcessDamage(damage, shielding, priorities, detachesAtZero);
+		if (result == null || result.length == 0){
+			throw new IllegalStateException("Rust shield damage resolver returned no result");
+		}
+
+		for (int i = 1; i < result.length; i++){
+			int index = result[i];
+			if (index < 0 || index >= size){
+				throw new IllegalStateException("Rust shield damage resolver returned an invalid index");
+			}
+			ShieldBuff buff = buffs.get(index);
+			buff.applyRustShielding(shielding[index]);
+			if (buff.shielding() <= 0){
+				if (target instanceof Hero && ((Hero) target).hasTalent(Talent.PROVOKED_ANGER)){
+					Buff.affect(target, Talent.ProvokedAngerTracker.class, 5f);
 				}
-			});
-			for (ShieldBuff buff : buffs){
-				if (buff.shielding() <= 0) continue;
-				damage = buff.absorbDamage(damage);
-				if (buff.shielding() <= 0){
-					if (target instanceof Hero && ((Hero) target).hasTalent(Talent.PROVOKED_ANGER)){
-						Buff.affect(target, Talent.ProvokedAngerTracker.class, 5f);
-					}
-				}
-				if (damage == 0) break;
 			}
 		}
 
-		return damage;
+		return result[0];
 	}
-	
+
 	private static final String SHIELDING = "shielding";
 	
 	@Override

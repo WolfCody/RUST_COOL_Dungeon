@@ -10,6 +10,7 @@ mod viewmodel_jni;
 
 use dungeon_core::{
     bleeding,
+    buffs::{process_shields, ShieldBuff as CoreShieldBuff},
     blob_effects::{
         self, FireCellInput, FireCellOutcome, FreezingCellOutcome, FreezingCharacterInput,
         FreezingCharacterOutcome,
@@ -1963,4 +1964,106 @@ mod hero_damage_reduction_jni_tests {
         });
         assert_eq!(result, 4);
     }
+}
+
+
+/// Apply shield priorities and absorption using the shared Rust gameplay model.
+///
+/// Mutates `shielding` in place and returns `[remaining_damage, processed_index...]`
+/// so Java can apply detach, UI and Provoked Anger side effects in the same order.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_buffs_ShieldBuff_nativeProcessDamage(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    damage: jint,
+    shielding: JIntArray<'_>,
+    priorities: JIntArray<'_>,
+    detaches_at_zero: JBooleanArray<'_>,
+) -> jni::sys::jintArray {
+    let shielding_len = match env.get_array_length(&shielding) {
+        Ok(length) => length as usize,
+        Err(_) => return std::ptr::null_mut(),
+    };
+    let priorities_len = match env.get_array_length(&priorities) {
+        Ok(length) => length as usize,
+        Err(_) => return std::ptr::null_mut(),
+    };
+    let detaches_len = match env.get_array_length(&detaches_at_zero) {
+        Ok(length) => length as usize,
+        Err(_) => return std::ptr::null_mut(),
+    };
+    if shielding_len != priorities_len || shielding_len != detaches_len {
+        throw_illegal_argument(&mut env, "Shield arrays must have matching lengths");
+        return std::ptr::null_mut();
+    }
+    if shielding_len > i32::MAX as usize {
+        throw_illegal_argument(&mut env, "Shield array length exceeds JNI index capacity");
+        return std::ptr::null_mut();
+    }
+
+    let mut shielding_values = vec![0_i32; shielding_len];
+    if env
+        .get_int_array_region(&shielding, 0, &mut shielding_values)
+        .is_err()
+    {
+        return std::ptr::null_mut();
+    }
+    let mut priority_values = vec![0_i32; shielding_len];
+    if env
+        .get_int_array_region(&priorities, 0, &mut priority_values)
+        .is_err()
+    {
+        return std::ptr::null_mut();
+    }
+    let mut raw_detaches = vec![0_u8; shielding_len];
+    if env
+        .get_boolean_array_region(&detaches_at_zero, 0, &mut raw_detaches)
+        .is_err()
+    {
+        return std::ptr::null_mut();
+    }
+
+    let mut shields = (0..shielding_len)
+        .map(|index| {
+            CoreShieldBuff::new(
+                shielding_values[index],
+                priority_values[index],
+                raw_detaches[index] != 0,
+            )
+        })
+        .collect::<Vec<_>>();
+    let outcome = process_shields(&mut shields, damage, false);
+
+    for (index, shield) in shields.iter().enumerate() {
+        shielding_values[index] = shield.shielding();
+    }
+    if env
+        .set_int_array_region(&shielding, 0, &shielding_values)
+        .is_err()
+    {
+        return std::ptr::null_mut();
+    }
+
+    let mut result = Vec::<jint>::with_capacity(outcome.processed_shields.len() + 1);
+    result.push(outcome.remaining_damage);
+    for index in outcome.processed_shields {
+        let Ok(index) = jint::try_from(index) else {
+            throw_illegal_argument(&mut env, "Processed shield index exceeds JNI capacity");
+            return std::ptr::null_mut();
+        };
+        result.push(index);
+    }
+
+    let result_array = match env.new_int_array(result.len() as jint) {
+        Ok(array) => array,
+        Err(_) => return std::ptr::null_mut(),
+    };
+    if env
+        .set_int_array_region(&result_array, 0, &result)
+        .is_err()
+    {
+        return std::ptr::null_mut();
+    }
+    result_array.into_raw() as jni::sys::jintArray
 }
