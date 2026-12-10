@@ -1554,9 +1554,12 @@ mod tests {
     }
 
     #[test]
-    fn render_column_output_contains_bodycam_projection_bounds_per_ray() {
-        assert_eq!(COLUMN_FLOATS, 6);
-        assert_eq!(OUTPUT_FLOATS, 162);
+    fn gpu_frame_snapshot_includes_world_mesh_revision_after_enemy_data() {
+        assert_eq!(COLUMN_FLOATS, 6, "DDA records remain available for gameplay ray queries");
+        assert_eq!(BOLT_CYCLE_INDEX, 160);
+        assert_eq!(MUZZLE_FLASH_INDEX, 161);
+        assert_eq!(WORLD_MESH_REVISION_INDEX, 162);
+        assert_eq!(OUTPUT_FLOATS, 163);
     }
 
     #[test]
