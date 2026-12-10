@@ -1040,9 +1040,8 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
     triangles.extend(support_paw);
 }
 
-/// Apply a compact AK-102-style profile and matte-black finish to the imported
-/// AK pattern receiver, bolt and magazine before procedural details are attached.
-
+// Apply a compact AK-102-style profile and matte-black finish to the imported
+// AK pattern receiver, bolt and magazine before procedural details are attached.
 /// Build a self-contained AK-102-style viewmodel from original low-poly primitives.
 /// Local +X points from stock to muzzle, +Y is up, and +Z is weapon width.
 fn build_ak102_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
@@ -1864,8 +1863,8 @@ mod tests {
                 .map(|point| point[2].abs())
                 .fold(0.0_f32, f32::max)
         };
-        let ak_bore_extent = muzzle_extent(&ak);
-        let saiga_bore_extent = muzzle_extent(&saiga);
+        let ak_bore_extent = muzzle_extent(ak);
+        let saiga_bore_extent = muzzle_extent(saiga);
         assert!(ak_bore_extent > 0.0);
         assert!(
             saiga_bore_extent > ak_bore_extent * 1.30,
