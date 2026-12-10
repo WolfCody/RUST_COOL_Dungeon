@@ -19,6 +19,7 @@ An independent fan-made game project in development: a **fast, hardcore, real-ti
 
 - **[Project context and continuation guide](docs/PROJECT_CONTEXT_AND_CONTINUATION.md)** — read first; current architecture, key decisions, verified state, limitations, PR history and ordered work plan.
 - [Seed preservation and 3D level conversion](docs/SEED_PRESERVATION_AND_3D_LEVELS.md)
+- [Original Mob class to 23 visual archetype coverage](docs/MOB_ARCHETYPE_COVERAGE.md)
 - [Android GLES3 renderer design](docs/GPU_RENDERER_DESIGN.md)
 - [Real-time FPS gameplay and Rust architecture](docs/FPS_GAMEPLAY_DESIGN.md)
 - [Android first-person pseudo-3D rendering and weapon assets](docs/PSEUDO_3D_DESIGN.md)
