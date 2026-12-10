@@ -630,7 +630,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
         float yawRate = yawDelta / delta;
         float pitchRate = pitchDelta / delta;
-        float targetYawLag = clamp(-yawRate * 0.028f, -0.105f, 0.105f);
+        // Positive controller yaw turns camera-forward toward world +X. A
+        // positive right-handed rotation around world-up brings the held rig
+        // back toward its previous heading, so yaw lag follows yawRate's sign.
+        float targetYawLag = clamp(yawRate * 0.028f, -0.105f, 0.105f);
         float targetPitchLag = clamp(-pitchRate * 0.024f, -0.075f, 0.075f);
         float targetRollLag = clamp(-yawRate * 0.014f, -0.055f, 0.055f);
         float targetLateralLag = clamp(-yawRate * 0.0045f, -0.035f, 0.035f);
