@@ -840,7 +840,9 @@ mod tests {
 
         let mut bolt_seen = false;
         for _ in 0..160 {
-            session.step(1.0 / SIMULATION_HZ as f64, idle, false).unwrap();
+            session
+                .step(1.0 / SIMULATION_HZ as f64, idle, false)
+                .unwrap();
             if session.frame_event_flags & EVENT_BOLT_RELEASED != 0 {
                 bolt_seen = true;
                 break;
