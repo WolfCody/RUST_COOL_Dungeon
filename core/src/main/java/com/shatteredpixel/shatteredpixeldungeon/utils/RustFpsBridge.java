@@ -31,7 +31,9 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int BACKPACK_ITEM_STRIDE = 3;
     public static final int MAX_BACKPACK_ITEMS = 32;
     public static final int ACTIVE_WEAPON = BACKPACK_DATA_START + MAX_BACKPACK_ITEMS * BACKPACK_ITEM_STRIDE;
-    public static final int STATE_FLOATS = ACTIVE_WEAPON + 1;
+    /** Camera/aim origin above the active flat floor; exported by the Rust controller. */
+    public static final int PLAYER_EYE_HEIGHT = ACTIVE_WEAPON + 1;
+    public static final int STATE_FLOATS = PLAYER_EYE_HEIGHT + 1;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
