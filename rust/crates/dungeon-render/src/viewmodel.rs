@@ -1177,10 +1177,7 @@ fn convert_ak102_point(point: &mut [f32; 3]) {
 
 /// Apply the compact AK-102 profile to both imported geometry and its muzzle
 /// socket, so effects stay attached to the same barrel tip as the rendered mesh.
-fn convert_imported_ak_to_ak102(
-    triangles: &mut [MeshTriangle],
-    muzzle_socket: &mut [f32; 3],
-) {
+fn convert_imported_ak_to_ak102(triangles: &mut [MeshTriangle], muzzle_socket: &mut [f32; 3]) {
     convert_ak102_point(muzzle_socket);
     for triangle in triangles {
         for point in &mut triangle.points {
@@ -1614,8 +1611,7 @@ pub fn render_ak47_viewmodel_gpu(
 
     // Export the exact GLB muzzle socket after the same compact-AK conversion
     // as the receiver. Android applies the current weapon model matrix to it.
-    output[required..required + GPU_VIEWMODEL_METADATA_FLOATS]
-        .copy_from_slice(&mesh.muzzle_socket);
+    output[required..required + GPU_VIEWMODEL_METADATA_FLOATS].copy_from_slice(&mesh.muzzle_socket);
 
     Ok(mesh.triangles.len())
 }
@@ -1641,7 +1637,10 @@ mod tests {
     #[test]
     fn gpu_viewmodel_exports_model_space_geometry_with_attached_dark_wolf_paws() {
         let triangle_count = ak47_viewmodel_triangle_count().unwrap();
-        let mut output = vec![0.0_f32; triangle_count * 3 * GPU_VIEWMODEL_VERTEX_STRIDE + GPU_VIEWMODEL_METADATA_FLOATS];
+        let mut output = vec![
+            0.0_f32;
+            triangle_count * 3 * GPU_VIEWMODEL_VERTEX_STRIDE + GPU_VIEWMODEL_METADATA_FLOATS
+        ];
         let written = render_ak47_viewmodel_gpu(ViewmodelPose::default(), &mut output).unwrap();
         assert_eq!(written, triangle_count);
         let vertex_floats = written * 3 * GPU_VIEWMODEL_VERTEX_STRIDE;
