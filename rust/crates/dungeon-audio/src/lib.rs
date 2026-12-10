@@ -56,7 +56,6 @@ fn to_wave(samples: &[i16]) -> Vec<u8> {
     wave
 }
 
-
 /// Apply a restrained Rust-side loudness and low-frequency treatment to a
 /// bundled 16-bit PCM WAV while preserving its original rate, channels and tail.
 /// The soft ceiling protects sharp transients from digital clipping.
@@ -204,7 +203,6 @@ fn click(time: f32, start: f32, decay: f32, amplitude: f32, frequency: f32) -> f
     let overtone = (phase * 2.37).sin();
     amplitude * envelope * (0.72 * fundamental + 0.28 * overtone)
 }
-
 
 /// Generate a distinct, heavier synthetic 12-gauge Saiga-style report.
 /// This is a procedural fallback, not a claim to be an authentic field recording.
@@ -419,7 +417,6 @@ mod tests {
         assert!(synthesize_weapon_mechanic(3).is_none());
     }
 
-
     #[test]
     fn saiga_shot_shells_and_footsteps_are_valid_distinct_pcm_assets() {
         let saiga = synthesize_saiga12_shot();
@@ -440,7 +437,6 @@ mod tests {
         assert_ne!(step_a, step_b);
         assert_ne!(step_b, step_c);
     }
-
 
     #[test]
     fn recorded_weapon_processing_preserves_wav_layout_and_limits_peaks() {

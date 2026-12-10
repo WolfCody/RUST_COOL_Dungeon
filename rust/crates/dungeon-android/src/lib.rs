@@ -346,7 +346,6 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     make_java_byte_array(&mut env, &sample)
 }
 
-
 /// Apply the recorded-shot EQ, dynamic control and soft ceiling in Rust.
 #[allow(unsafe_code)]
 #[no_mangle]
@@ -403,7 +402,6 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     };
     make_java_byte_array(&mut env, &sample)
 }
-
 
 /// Generate a dedicated Saiga-12 procedural report in Rust.
 #[allow(unsafe_code)]
