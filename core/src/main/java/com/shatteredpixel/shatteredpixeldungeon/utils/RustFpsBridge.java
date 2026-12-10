@@ -179,29 +179,63 @@ public final class RustFpsBridge implements AutoCloseable {
         }
     }
 
-    /** Initialize the native Kira/AAudio mixer; false selects the LibGDX fallback. */
+    private static volatile boolean nativeAudioLoadAttempted;
+    private static volatile boolean nativeAudioAvailable;
+
+    /**
+     * Kira's Android CPAL backend uses AAudio (API 26+). Load it dynamically so
+     * the main gameplay library continues to support the app's API 21 minimum.
+     */
+    private static synchronized boolean ensureNativeAudioLibraryLoaded() {
+        if (nativeAudioLoadAttempted) {
+            return nativeAudioAvailable;
+        }
+        nativeAudioLoadAttempted = true;
+        if (android.os.Build.VERSION.SDK_INT < 26) {
+            return false;
+        }
+        try {
+            System.loadLibrary("dungeon_audio_android");
+            nativeAudioAvailable = true;
+        } catch (LinkageError | RuntimeException error) {
+            nativeAudioAvailable = false;
+        }
+        return nativeAudioAvailable;
+    }
+
+    /** Initialize the API 26+ native Kira/AAudio mixer; false selects LibGDX. */
     public boolean initializeNativeAudio(Object androidContext, byte[] shot,
                                           byte[] reload, byte[] insert, byte[] bolt) {
+        if (!ensureNativeAudioLibraryLoaded()) {
+            return false;
+        }
         try {
             return nativeInitializeAudio(androidContext, shot, reload, insert, bolt);
         } catch (LinkageError | RuntimeException error) {
+            nativeAudioAvailable = false;
             return false;
         }
     }
 
     public void playNativeAudioEvents(int flags, float volume) {
+        if (!nativeAudioAvailable) {
+            return;
+        }
         try {
             nativePlayAudioEvents(flags, volume);
         } catch (LinkageError ignored) {
-            // The scene falls back to LibGDX Sound when native audio is unavailable.
+            nativeAudioAvailable = false;
         }
     }
 
     public void shutdownNativeAudio() {
+        if (!nativeAudioAvailable) {
+            return;
+        }
         try {
             nativeShutdownAudio();
         } catch (LinkageError ignored) {
-            // No native audio engine was initialized on this platform.
+            nativeAudioAvailable = false;
         }
     }
 
