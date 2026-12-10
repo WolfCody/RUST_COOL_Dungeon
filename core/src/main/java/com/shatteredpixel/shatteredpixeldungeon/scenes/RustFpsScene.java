@@ -11,6 +11,7 @@ import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
+import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.GamesInProgress;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
@@ -174,6 +175,17 @@ public final class RustFpsScene extends PixelScene {
         pendingLevelSnapshot = null;
         bridge = new RustFpsBridge(activeLevelSnapshot);
         audio = new FpsAudio(bridge);
+
+        // The FPS renderer draws heaps directly from Level data; the normal
+        // GameScene ItemSprites are not part of this scene. Replace stale or
+        // missing UI sprites with safe no-op handles before gameplay.
+        if (Dungeon.level != null && Dungeon.level.heaps != null) {
+            for (Heap heap : Dungeon.level.heaps.valueList()) {
+                if (heap != null) {
+                    heap.sprite = new Heap.NoopItemSprite(heap);
+                }
+            }
+        }
         if (activeLevelSnapshot != null) {
             activeCampaignScene = this;
             lastCampaignWorldX = activeLevelSnapshot.playerX;
