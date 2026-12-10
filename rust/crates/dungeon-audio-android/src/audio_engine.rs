@@ -17,7 +17,7 @@ use jni::{
 };
 use kira::{
     effect::reverb::ReverbBuilder, sound::static_sound::StaticSoundData, track::MainTrackBuilder,
-    AudioManager, AudioManagerSettings, DefaultBackend, Tween,
+    AudioManager, AudioManagerSettings, DefaultBackend, PlaybackRate, Tween,
 };
 
 static ANDROID_CONTEXT: OnceLock<GlobalRef> = OnceLock::new();
@@ -99,7 +99,7 @@ impl WeaponAudioEngine {
                 let playback_rate = 1.0 + crate::next_shot_variation(&mut self.shot_rng) * 0.008;
                 let gain_db = -0.30 + crate::next_shot_variation(&mut self.shot_rng) * 0.30;
                 let shot = self.shots[selected]
-                    .playback_rate(playback_rate)
+                    .playback_rate(PlaybackRate(playback_rate as f64))
                     .volume(gain_db);
                 let _ = self.manager.play(shot);
             }
