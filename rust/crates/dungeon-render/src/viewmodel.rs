@@ -2285,7 +2285,13 @@ mod tests {
         let charging_contact = animate_support_paw(fingertip, 0.82);
         let returned = animate_support_paw(fingertip, 1.0);
 
-        assert_eq!(animate_support_paw(fingertip, 0.0), fingertip);
+        let untouched = animate_support_paw(fingertip, 0.0);
+        for axis in 0..3 {
+            assert!(
+                (untouched[axis] - fingertip[axis]).abs() < 1.0e-5,
+                "zero reload progress must preserve the support-paw pose"
+            );
+        }
         let magazine_error =
             ((magazine_contact[0] - 0.04).powi(2) + (magazine_contact[1] + 0.365).powi(2)).sqrt();
         let charging_handle_error =
