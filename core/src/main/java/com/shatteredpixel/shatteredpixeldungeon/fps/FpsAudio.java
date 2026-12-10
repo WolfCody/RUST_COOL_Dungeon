@@ -5,6 +5,8 @@ import com.badlogic.gdx.audio.Sound;
 import com.badlogic.gdx.files.FileHandle;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
 
+import java.util.Base64;
+
 /**
  * Local procedural audio for the Rust-owned FPS weapon events.
  *
@@ -14,7 +16,7 @@ import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
 public final class FpsAudio implements AutoCloseable {
 
     private static final int SAMPLE_RATE = 22_050;
-    private static final String CACHE_DIRECTORY = "fps-audio-v1/";
+    private static final String CACHE_DIRECTORY = "fps-audio-v2/";
 
     private final Sound shot;
     private final Sound magazineRelease;
@@ -22,7 +24,8 @@ public final class FpsAudio implements AutoCloseable {
     private final Sound boltRelease;
 
     public FpsAudio() {
-        shot = loadSound("ak47-report.wav", synthesizeShot());
+        shot = loadBundledSound("ak47-report.wav",
+                "fps_audio/ak47_shot_22k.wav.b64", synthesizeShot());
         magazineRelease = loadSound("ak47-mag-release.wav", synthesizeMechanic(0));
         magazineInsert = loadSound("ak47-mag-insert.wav", synthesizeMechanic(1));
         boltRelease = loadSound("ak47-bolt-release.wav", synthesizeMechanic(2));
@@ -39,6 +42,29 @@ public final class FpsAudio implements AutoCloseable {
     private static void play(Sound sound, int flags, int event, float volume) {
         if (sound != null && (flags & event) != 0) {
             sound.play(volume);
+        }
+    }
+
+    private static Sound loadBundledSound(String name, String assetPath, byte[] fallbackWave) {
+        try {
+            FileHandle file = Gdx.files.local(CACHE_DIRECTORY + name);
+            file.parent().mkdirs();
+            if (!file.exists()) {
+                byte[] wave = fallbackWave;
+                if (assetPath != null) {
+                    try {
+                        String encoded = Gdx.files.internal(assetPath).readString("UTF-8").trim();
+                        wave = Base64.getDecoder().decode(encoded);
+                    } catch (RuntimeException ignored) {
+                        // Retain the generated fallback if the bundled recording cannot be read.
+                    }
+                }
+                file.writeBytes(wave, false);
+            }
+            return Gdx.audio.newSound(file);
+        } catch (RuntimeException error) {
+            // Missing audio support must not prevent the FPS scene from starting.
+            return null;
         }
     }
 
