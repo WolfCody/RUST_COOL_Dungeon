@@ -15,7 +15,7 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int ENEMY_DATA_START = 32;
     public static final int ENEMY_DATA_STRIDE = 4;
     public static final int MAX_ENEMIES = 3;
-    public static final int STATE_FLOATS = 44;
+    public static final int STATE_FLOATS = 46;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
@@ -53,6 +53,9 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int EVENT_MAGAZINE_INSERTED = 4;
     public static final int EVENT_BOLT_RELEASED = 8;
 
+    public static final int BOLT_CYCLE = 44;
+    public static final int MUZZLE_FLASH = 45;
+
     public static final int RAY_STRIDE = 5;
     public static final int RAY_DISTANCE = 0;
     public static final int RAY_TEXTURE_U = 1;
@@ -60,6 +63,7 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int RAY_SCREEN_LEFT = 3;
     public static final int RAY_SCREEN_RIGHT = 4;
     public static final int VIEWMODEL_FLOATS_PER_TRIANGLE = 9;
+    public static final int VIEWMODEL_METADATA_FLOATS = 3;
 
     private final float[] state = new float[STATE_FLOATS];
     private final float[] columns;
@@ -82,7 +86,8 @@ public final class RustFpsBridge implements AutoCloseable {
         }
 
         columns = new float[renderColumns * RAY_STRIDE];
-        ak47Triangles = new float[triangleCount * VIEWMODEL_FLOATS_PER_TRIANGLE];
+        ak47Triangles = new float[triangleCount * VIEWMODEL_FLOATS_PER_TRIANGLE
+                + VIEWMODEL_METADATA_FLOATS];
         if (levelSnapshot == null) {
             handle = nativeCreate();
         } else {
@@ -118,7 +123,20 @@ public final class RustFpsBridge implements AutoCloseable {
     }
 
     public int ak47TriangleCount() {
-        return ak47Triangles.length / VIEWMODEL_FLOATS_PER_TRIANGLE;
+        return (ak47Triangles.length - VIEWMODEL_METADATA_FLOATS)
+                / VIEWMODEL_FLOATS_PER_TRIANGLE;
+    }
+
+    public float muzzleFlashX() {
+        return ak47Triangles[ak47TriangleCount() * VIEWMODEL_FLOATS_PER_TRIANGLE];
+    }
+
+    public float muzzleFlashY() {
+        return ak47Triangles[ak47TriangleCount() * VIEWMODEL_FLOATS_PER_TRIANGLE + 1];
+    }
+
+    public float muzzleFlashIntensity() {
+        return ak47Triangles[ak47TriangleCount() * VIEWMODEL_FLOATS_PER_TRIANGLE + 2];
     }
 
     public void step(float deltaSeconds, float moveForward, float moveRight,
@@ -140,10 +158,11 @@ public final class RustFpsBridge implements AutoCloseable {
 
     public void renderAk47(float width, float height, float recoil,
                            float bobPhase, float cameraPitch, float cameraYawSway,
-                           float reloadProgress) {
+                           float reloadProgress, float boltCycle, float muzzleFlash) {
         requireOpen();
         int written = nativeRenderAk47Viewmodel(width, height, recoil, bobPhase,
-                cameraPitch, cameraYawSway, reloadProgress, ak47Triangles);
+                cameraPitch, cameraYawSway, reloadProgress, boltCycle, muzzleFlash,
+                ak47Triangles);
         if (written != ak47TriangleCount()) {
             throw new IllegalStateException("Rust AK-47 viewmodel projection failed");
         }
@@ -176,7 +195,8 @@ public final class RustFpsBridge implements AutoCloseable {
     private static native int nativeAk47TriangleCount();
     private static native int nativeRenderAk47Viewmodel(float width, float height,
             float recoil, float bobPhase, float cameraPitch, float cameraYawSway,
-            float reloadProgress, float[] output);
+            float reloadProgress, float boltCycle, float muzzleFlash,
+            float[] output);
     private static native boolean nativeStep(long handle, float frameSeconds,
             float moveForward, float moveRight, float lookX, float lookY,
             boolean sprint, boolean triggerHeld, boolean reloadPressed, float[] output);

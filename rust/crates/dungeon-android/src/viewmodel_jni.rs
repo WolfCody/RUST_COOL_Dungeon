@@ -1,7 +1,7 @@
 //! JNI adapter for Rust-owned low-poly firearm viewmodel projection.
 
 use dungeon_render::viewmodel::{
-    ak47_viewmodel_triangle_count, render_ak47_viewmodel, ViewmodelPose,
+    ak47_viewmodel_triangle_count, render_ak47_viewmodel, ViewmodelPose, VIEWMODEL_METADATA_FLOATS,
 };
 use jni::objects::{JClass, JFloatArray};
 use jni::sys::{jfloat, jint};
@@ -36,8 +36,8 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     }
 }
 
-/// Project the full 3D OBJ mesh in Rust, including perspective, faceted material
-/// shading, weapon sway and recoil. Android only rasterizes the returned triangles.
+/// Project the three-part glTF mesh in Rust. The output contains screen-space
+/// triangles followed by muzzle-socket x/y and a normalized flash envelope.
 #[allow(clippy::too_many_arguments)]
 #[allow(unsafe_code)]
 #[no_mangle]
@@ -51,13 +51,17 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     camera_pitch: jfloat,
     camera_yaw_sway: jfloat,
     reload_progress: jfloat,
+    bolt_cycle: jfloat,
+    muzzle_flash: jfloat,
     output: JFloatArray<'_>,
 ) -> jint {
     let output_len = match env.get_array_length(&output) {
         Ok(length) => length as usize,
         Err(_) => return -1,
     };
-    if output_len == 0 || output_len % FLOATS_PER_TRIANGLE != 0 || output_len > MAX_VIEWMODEL_FLOATS
+    if output_len <= VIEWMODEL_METADATA_FLOATS
+        || (output_len - VIEWMODEL_METADATA_FLOATS) % FLOATS_PER_TRIANGLE != 0
+        || output_len > MAX_VIEWMODEL_FLOATS
     {
         let _ = env.throw_new(
             "java/lang/IllegalArgumentException",
@@ -72,6 +76,8 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         camera_pitch,
         camera_yaw_sway,
         reload_progress,
+        bolt_cycle,
+        muzzle_flash,
     };
     let mut vertices = vec![0.0_f32; output_len];
     let written = match render_ak47_viewmodel(width, height, pose, &mut vertices) {

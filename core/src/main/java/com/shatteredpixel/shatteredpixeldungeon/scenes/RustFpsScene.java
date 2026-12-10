@@ -167,10 +167,12 @@ public final class RustFpsScene extends PixelScene {
                 lastAudioEventFlags = 0;
             }
             bridge.castColumns(FIELD_OF_VIEW, MAX_VIEW_DISTANCE);
+            float viewmodelRecoil = clamp(state[RustFpsBridge.RECOIL] / 0.045f, 0.0f, 1.0f);
             bridge.renderAk47(Gdx.graphics.getWidth(), Gdx.graphics.getHeight(),
-                    state[RustFpsBridge.RECOIL], state[RustFpsBridge.BOB_PHASE],
+                    viewmodelRecoil, state[RustFpsBridge.BOB_PHASE],
                     state[RustFpsBridge.PLAYER_PITCH], state[RustFpsBridge.CAMERA_YAW_SWAY],
-                    state[RustFpsBridge.RELOAD_PROGRESS]);
+                    state[RustFpsBridge.RELOAD_PROGRESS], state[RustFpsBridge.BOLT_CYCLE],
+                    state[RustFpsBridge.MUZZLE_FLASH]);
         } catch (RuntimeException error) {
             runtimeFailure = error;
         }
@@ -621,31 +623,42 @@ public final class RustFpsScene extends PixelScene {
         }
 
         private void drawMuzzleFlash(float width, float height) {
-            float[] state = bridge.state();
-            if (state[RustFpsBridge.SHOT_FIRED] < 0.5f) {
+            // The muzzle position is projected by Rust from the glTF
+            // muzzle_socket. The flash lasts 45 ms and follows recoil/sway.
+            float intensity = bridge.muzzleFlashIntensity();
+            if (intensity <= 0.01f) {
                 return;
             }
 
-            float recoil = clamp(state[RustFpsBridge.RECOIL] / 0.30f, 0.0f, 1.0f);
-            float scale = 0.82f + recoil * 0.42f;
-            float x = width * 0.92f;
-            float y = height * 0.34f;
-            float bloom = height * 0.030f * scale;
+            float x = bridge.muzzleFlashX();
+            float y = bridge.muzzleFlashY();
+            if (!isFinite(x) || !isFinite(y)) {
+                return;
+            }
+            x = clamp(x, width * 0.74f, width * 0.99f);
+            y = clamp(y, height * 0.10f, height * 0.42f);
+            float scale = 0.82f + intensity * 0.42f;
+            float bloom = Math.max(width, height) * 0.022f * scale;
 
-            // A brief sensor bloom around the muzzle, with a hot core and
-            // two irregular tongues rather than a static HUD-like spark.
-            shapes.setColor(0.96f, 0.53f, 0.19f, 0.13f);
-            shapes.circle(x, y + bloom * 0.92f, bloom * 1.85f, 12);
-            shapes.setColor(0.95f, 0.61f, 0.22f, 0.82f);
-            shapes.triangle(x, y, x + width * 0.040f * scale, y + height * 0.058f * scale,
-                    x - width * 0.012f, y + height * 0.085f * scale);
-            shapes.triangle(x + width * 0.006f, y + height * 0.012f,
-                    x + width * 0.016f * scale, y + height * 0.105f * scale,
-                    x - width * 0.016f, y + height * 0.070f * scale);
-            shapes.setColor(1.0f, 0.86f, 0.58f, 0.78f);
-            shapes.circle(x, y + bloom, bloom * 0.52f, 9);
-            shapes.setColor(1.0f, 0.97f, 0.86f, 0.72f);
-            shapes.circle(x, y + bloom, bloom * 0.20f, 8);
+            // Layered translucent discs act as a compact point-light bloom
+            // on the nearby wall while retaining the crisp, low-poly core.
+            shapes.setColor(0.96f, 0.39f, 0.12f, 0.045f * intensity);
+            shapes.circle(x, y, bloom * 2.6f, 14);
+            shapes.setColor(0.98f, 0.56f, 0.20f, 0.085f * intensity);
+            shapes.circle(x, y, bloom * 1.55f, 12);
+            shapes.setColor(1.0f, 0.69f, 0.31f, 0.20f * intensity);
+            shapes.circle(x, y, bloom * 0.82f, 10);
+
+            // Cross-shaped pair of planar triangles creates the hot muzzle flash.
+            shapes.setColor(1.0f, 0.70f, 0.28f, 0.88f * intensity);
+            shapes.triangle(x - bloom * 0.20f, y - bloom * 0.15f,
+                    x + bloom * 1.40f, y + bloom * 0.46f,
+                    x + bloom * 0.12f, y + bloom * 1.72f);
+            shapes.triangle(x - bloom * 0.16f, y - bloom * 0.08f,
+                    x - bloom * 0.58f, y + bloom * 1.62f,
+                    x - bloom * 1.45f, y + bloom * 0.48f);
+            shapes.setColor(1.0f, 0.94f, 0.73f, 0.92f * intensity);
+            shapes.circle(x, y, bloom * 0.34f, 8);
         }
 
         private void drawCrosshair(float width, float height) {

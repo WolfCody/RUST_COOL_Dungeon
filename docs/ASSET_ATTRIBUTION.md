@@ -6,16 +6,16 @@ This register identifies candidate material and the conditions that must be sati
 
 The recursive Git tree for the pre-cleanup `main0` snapshot was inspected in full (2,186 entries; the API reported `truncated: false`).
 
-- **Integrated 3D models: none found.** No `.glb`, `.gltf`, `.obj`, `.fbx`, `.blend`, `.dae`, `.ply`, `.stl` or equivalent 3D source/scene files were present.
-- **AK-47 model: not present.** The Astrien Sketchfab listing below is an external candidate/reference only; no original mesh, converted GLB, rendered sprite sheet or baked derivative is committed.
-- **Renderer: not a completed 3D renderer.** `rust/crates/dungeon-render/` contains oblique projection math and CPU-side grid DDA raycasting. It does not yet load mesh assets, create GPU geometry or call a graphics API.
+- **Pre-integration audit:** at the time of the initial audit no 3D model files were found. That inventory was superseded by the AK asset integration recorded below.
+- **Current integrated model:** `ak47_lowpoly.obj`, `ak47_lowpoly.mtl` and `ak47_lowpoly.glb` are committed. The GLB is the runtime format and contains `Receiver`, `Bolt` and `Magazine` nodes.
+- **Renderer:** `dungeon-render::viewmodel` now parses the embedded GLB in Rust and produces perspective-projected triangles. Android draws them in a dedicated foreground pass; this is not yet a hardware-accelerated mesh renderer or general GPU scene pipeline.
 - **iOS directory: absent.** No `ios/` path was found. The supported application target is Android only.
 
 This is a source-control inventory snapshot from before the current FPS asset integration, not a claim that no assets exist outside the repository or in unsupported binary locations.
 
 ## Current integrated FPS assets — 2026-12-10
 
-- **AK-47 viewmodel:** `core/src/main/assets/models/ak47_lowpoly.obj` and `ak47_lowpoly.mtl` are now present. Rust parses the mesh/material data and projects its triangles into a separate screen-space viewmodel pass. The original model's upstream provenance and redistribution permission still require a separate review; do not infer its license from the unrelated firearm audio license below.
+- **AK-47 viewmodel:** the source OBJ/MTL and runtime `core/src/main/assets/models/ak47_lowpoly.glb` are present. The GLB has three independently animated nodes and a receiver `muzzle_socket` extra. Rust loads and projects its triangles; the Android overlay renders the mesh plus a short socket-anchored flash. The local model's upstream provenance and redistribution permission still require separate review; do not infer its license from the unrelated firearm audio license below.
 - **Dungeon wall texture:** the FPS raycaster now samples the existing `environment/tiles_prison.png` atlas. The base 16×16 flat-wall cell is sampled using each Rust ray's horizontal texture coordinate and distance shading; other dungeon atlases remain available for later room/biome mapping.
 - **AK-47 report:** `core/src/main/assets/fps_audio/ak47_shot_22k.wav.b64` is a trimmed mono WAV recording, Base64-encoded as a text asset for Android packaging. Original source: `AK-47/C_27P.wav` from the Prepared SFX Library in [petroulacl/fps-asset-kit](https://github.com/petroulacl/fps-asset-kit), which mirrors [The Free Firearm Sound Library](https://opengameart.org/content/the-free-firearm-sound-library). OpenGameArt lists this library as **CC0** and credits Ben Jaszczak, Brian Nelson, Kevin Heras, and Matthew Nanney. The included copy was trimmed to a 0.5-second segment and converted from stereo 96 kHz/24-bit PCM to mono 22.05 kHz/16-bit PCM. This is a format conversion/trim, not a new recording.
 - **Audio fallback:** generated firing sound remains as a runtime fallback; the magazine release, insertion and charging-handle sounds are still procedural until suitable separately licensed recordings are integrated.
@@ -29,13 +29,13 @@ This is a source-control inventory snapshot from before the current FPS asset in
 - Intended role: external reference only; this listing is not asserted to be the source of the currently committed OBJ.
 - Repository status: the AK OBJ is integrated separately, but the exact origin/license of that local mesh must be verified independently.
 
-The Sketchfab page and exact downloadable license terms were not independently verified during this documentation pass. Therefore, the author, triangle count and license above are explicitly unverified and must not be treated as a completed rights review. The model must not be described in release notes or screenshots as an integrated in-game asset until an approved copy and runtime presentation are committed.
+The Sketchfab page and exact downloadable license terms were not independently verified during this documentation pass. Therefore, the author, triangle count and license above are explicitly unverified and must not be treated as a completed rights review. Runtime integration is now committed in the working branch, but that does not constitute rights approval. Do not distribute the model in a public APK or commercial build, or describe its provenance as cleared, until the local source mesh receives a separate documented rights review.
 
 ## Mandatory asset intake and licensing gate
 
 1. Re-open the source page and confirm author, exact Creative Commons license/version, downloadable file terms and triangle count.
 2. Record license URL, exact attribution text, retrieval date, source file SHA-256 hash and every modification.
-3. Keep the original download outside the repository until review is complete. Do not add raw model, textures, baked sprites, renders or derivative atlas to a public release before approval.
+3. Keep any new external download outside the repository until review is complete. The currently integrated local mesh remains under review; do not include it in distributed public APKs or commercial releases before its source and license are verified.
 4. The reported NonCommercial restriction excludes uses primarily intended for or directed toward commercial advantage or monetary compensation. Do not use this candidate in paid builds, commercial distribution, sponsorship deliverables or other commercial contexts unless the rights holder grants separate permission.
 5. A rendered sprite sheet, material bake or texture atlas remains derived from the source asset; rendering it does not automatically remove attribution or license obligations.
 6. This repository still contains inherited GPL-3.0-or-later material. Review whether the exact asset license and planned distribution can coexist with the repository's licensing and packaging model. Do not assume that "free to download" or "non-commercial fan project" settles the question. If terms conflict or remain unclear, do not bundle the asset; obtain separate written permission or use an original/verified compatible asset.
