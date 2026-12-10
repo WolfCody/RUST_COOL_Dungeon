@@ -60,6 +60,11 @@ public final class RustFpsScene extends PixelScene {
     private static final float BACKPACK_TOP = 0.60f;
     private static final float BACKPACK_WIDTH = 0.14f;
     private static final float BACKPACK_HEIGHT = 0.065f;
+    private static final float LEAN_LEFT_X = 0.31f;
+    private static final float LEAN_RIGHT_X = 0.40f;
+    private static final float LEAN_TOP = 0.46f;
+    private static final float LEAN_WIDTH = 0.08f;
+    private static final float LEAN_HEIGHT = 0.075f;
 
     private static FpsLevelSnapshot pendingLevelSnapshot;
     private static RustFpsScene activeCampaignScene;
@@ -82,6 +87,8 @@ public final class RustFpsScene extends PixelScene {
     private boolean reloadPressed;
     private boolean weaponSwitchPressed;
     private boolean flashlightTogglePressed;
+    private boolean leanLeftHeld;
+    private boolean leanRightHeld;
     private boolean inventoryOpen;
     private RuntimeException runtimeFailure;
     private boolean previousMusicEnabled;
@@ -226,6 +233,8 @@ public final class RustFpsScene extends PixelScene {
         reloadPressed = false;
         weaponSwitchPressed = false;
         flashlightTogglePressed = false;
+        leanLeftHeld = false;
+        leanRightHeld = false;
         if (touchInput != null) {
             touchInput.clearPointers();
         }
@@ -552,6 +561,11 @@ public final class RustFpsScene extends PixelScene {
                 && (reloadPressed || Gdx.input.isKeyJustPressed(Input.Keys.R));
         boolean weaponSwitch = !inventoryOpen
                 && (weaponSwitchPressed || Gdx.input.isKeyJustPressed(Input.Keys.T));
+        boolean leanLeft = !inventoryOpen
+                && (leanLeftHeld || Gdx.input.isKeyPressed(Input.Keys.Q));
+        boolean leanRight = !inventoryOpen
+                && (leanRightHeld || Gdx.input.isKeyPressed(Input.Keys.E));
+        float leanAxis = (leanRight ? 1.0f : 0.0f) - (leanLeft ? 1.0f : 0.0f);
         if (inventoryOpen) {
             forward = 0.0f;
             right = 0.0f;
@@ -561,7 +575,7 @@ public final class RustFpsScene extends PixelScene {
 
         try {
             bridge.step(Game.elapsed, forward, right,
-                    lookDeltaX, lookDeltaY, sprint, fire, reload, flashlightToggle, weaponSwitch);
+                    lookDeltaX, lookDeltaY, leanAxis, sprint, fire, reload, flashlightToggle, weaponSwitch);
             float[] state = bridge.state();
 
             if (activeLevelSnapshot != null && Dungeon.level != null && Dungeon.hero != null) {
@@ -694,6 +708,8 @@ public final class RustFpsScene extends PixelScene {
         private float movementOriginX, movementOriginY;
         private float lookLastX, lookLastY;
         private float fireLastX, fireLastY;
+        private int leanLeftPointer = -1;
+        private int leanRightPointer = -1;
 
         private void consumePointer(int pointer) {
             if (pointer >= 0 && pointer < consumedPointers.length) consumedPointers[pointer] = true;
@@ -738,6 +754,20 @@ public final class RustFpsScene extends PixelScene {
                 return true;
             }
             if (inventoryOpen) {
+                consumePointer(pointer);
+                return true;
+            }
+            if (hitHudButton(screenX, screenY, width, height,
+                    LEAN_LEFT_X, LEAN_TOP, LEAN_WIDTH, LEAN_HEIGHT)) {
+                leanLeftHeld = true;
+                leanLeftPointer = pointer;
+                consumePointer(pointer);
+                return true;
+            }
+            if (hitHudButton(screenX, screenY, width, height,
+                    LEAN_RIGHT_X, LEAN_TOP, LEAN_WIDTH, LEAN_HEIGHT)) {
+                leanRightHeld = true;
+                leanRightPointer = pointer;
                 consumePointer(pointer);
                 return true;
             }
@@ -837,6 +867,14 @@ public final class RustFpsScene extends PixelScene {
 
         private boolean releasePointer(int pointer) {
             if (pointer < 0 || pointer >= MAX_POINTERS) return true;
+            if (pointer == leanLeftPointer) {
+                leanLeftPointer = -1;
+                leanLeftHeld = false;
+            }
+            if (pointer == leanRightPointer) {
+                leanRightPointer = -1;
+                leanRightHeld = false;
+            }
             if (isConsumedPointer(pointer)) {
                 consumedPointers[pointer] = false;
                 return true;
@@ -874,6 +912,7 @@ public final class RustFpsScene extends PixelScene {
             movementOriginX = movementOriginY = 0.0f;
             lookLastX = lookLastY = 0.0f;
             fireLastX = fireLastY = 0.0f;
+            leanLeftPointer = leanRightPointer = -1;
             for (int i = 0; i < consumedPointers.length; i++) consumedPointers[i] = true;
         }
     }
@@ -1075,6 +1114,11 @@ public final class RustFpsScene extends PixelScene {
             shapes.rect(barX, barY, barWidth, 9.0f * uiScale);
             shapes.end();
 
+            shapes.begin(ShapeRenderer.ShapeType.Filled);
+            drawActionButton(width, height, LEAN_LEFT_X, LEAN_TOP, LEAN_WIDTH, LEAN_HEIGHT);
+            drawActionButton(width, height, LEAN_RIGHT_X, LEAN_TOP, LEAN_WIDTH, LEAN_HEIGHT);
+            shapes.end();
+
             batch.setProjectionMatrix(hudCamera.combined);
             batch.begin();
             if (wolfHealthIcon != null) {
@@ -1086,6 +1130,10 @@ public final class RustFpsScene extends PixelScene {
             font.setColor(new Color(0.90f, 0.89f, 0.84f, 1.0f));
             font.draw(batch, "HP  " + hp + " / " + maxHp, barX, height - 27.0f * uiScale);
             font.setColor(new Color(0.83f, 0.82f, 0.76f, 1.0f));
+            font.draw(batch, "LEAN L", width * (LEAN_LEFT_X + 0.007f),
+                    height * (1.0f - LEAN_TOP - LEAN_HEIGHT * 0.35f));
+            font.draw(batch, "LEAN R", width * (LEAN_RIGHT_X + 0.007f),
+                    height * (1.0f - LEAN_TOP - LEAN_HEIGHT * 0.35f));
             int reserveAmmo = (int)state[RustFpsBridge.RESERVE_AMMO];
             String reserveLabel = reserveAmmo >= 65_000 ? "INF" : Integer.toString(reserveAmmo);
             boolean saiga12 = state[RustFpsBridge.ACTIVE_WEAPON] > 0.5f;
