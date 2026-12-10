@@ -290,3 +290,58 @@ In `FpsGpuRenderer.appendEnemyArchetype()`, current rat and snake geometry uses 
 - For other enemy kinds the overlay prints `ZUNKNOWN` / `V?` rather than inventing an elevation.
 - This remains a diagnostic estimate under the present flat campaign floor (Z=0). It does not claim support for non-uniform floor heights and does not modify enemy geometry or gameplay.
 - Next test: when a rat or snake looks like it is overhead, read both `H-IN/H-OUT` and `V-IN/V-OUT`. If both are in-frustum but the model is still rendered above the floor, inspect the exact projection and depth/floor contact; if it is out vertically, compare the computed elevation with the observed screen location before changing the camera.
+
+
+## Full visual review of GitHub issue #463 — five owner screenshots (2026-12-10)
+
+Source issue: https://github.com/WolfCody/RUST_COOL_Dungeon/issues/463
+
+All five `user-attachments` images embedded in the issue were downloaded and visually inspected. The issue body contains no additional text beyond "Yo do you see it??" and the five screenshots; there are no comments.
+
+### Screenshot-by-screenshot findings
+
+1. **2D rat location** — `23a0c658-702c-4d76-82dd-d800b227534c.png`
+   - Original 2D campaign room is visible with the Hero, a rat, a heap and surrounding water/stone terrain.
+   - The owner's red annotation identifies the rat; a separate black/green campaign character is visible near the doorway.
+   - This is the reference image for mapping the rat's original 2D cell to its FPS world-space centre.
+
+2. **FPS rat on-axis** — `f1e94a6a-d1d2-494d-a00d-2a35c361dea9.png`
+   - HUD: player approximately `(27.5,14.5)`, yaw `296°`, pitch `-9°`, camera Z `1.36`.
+   - Target: rat kind `1`, distance `4.5`, bearing `297°`, relative yaw `0°`, relative vertical angle `-4°`, model Z bounds `0.04–0.61`, `H-IN`, `V-IN`.
+   - Therefore the rat is numerically centred in both horizontal and vertical camera frusta in this capture. This disproves the earlier explanation that this particular frame is simply looking away from the rat.
+   - The central visible shape is the owner's annotated rat, but it appears as an oversized, bright, fragmented/poorly readable silhouette rather than a recognizable low-poly rat standing on the floor.
+   - Next investigation for this state: exact projected model bounds, camera-to-target distance and scale, mesh triangle winding/culling, face normals, shader lighting/exposure, and the ground-contact point. Do not change yaw for this capture; `REL 0` already confirms alignment.
+
+3. **FPS view away from target / pale surface** — `e1d884b7-0cf8-4cd7-8b25-36b9d6542cc4.png`
+   - HUD: player approximately `(18.7,18.2)`, yaw `9°`, pitch `+17°`.
+   - Target rat: distance `4.8`, bearing `298°`, relative yaw `-71°`, relative vertical angle `-30°`, `H-OUT`, `V-OUT`.
+   - This target is outside the frustum. The image is not valid evidence for rat mesh visibility in that frame.
+   - The owner's annotation explicitly says the pale surface underfoot is a floor, not water. Compare this with the corresponding original 2D tile/material; do not relabel the tile from its screenshot colour alone.
+
+4. **FPS view of blue/green surfaces** — `d0df7537-deed-4902-9793-57fd9c3684c5.png`
+   - HUD: player approximately `(19.8,19.7)`, yaw `270°`, pitch `-63°`.
+   - Target rat: distance `3.3`, bearing `266°`, relative yaw `-3°`, relative vertical angle `+45°`, `H-IN`, `V-OUT`.
+   - Important camera convention confirmed in `FpsGpuRenderer.updateCamera()`: world direction is `(sin(yaw)*cos(pitch), cos(yaw)*cos(pitch), sin(pitch))`. Thus pitch `-63°` gives a strong negative Z component: this camera is looking steeply **down**, not up.
+   - The nearest rat is almost centred horizontally but approximately 45° above the downward-pointing camera axis and outside the vertical frustum. It should not be expected to appear in the centre of this frame.
+   - The broad blue/green visible patches in this capture are therefore consistent with looking down onto floor/water/terrain surfaces; the screenshot does not demonstrate that the player stands on a ceiling. Match the visible patches to the actual 2D cell materials before assigning them as water or stone.
+
+5. **Original 2D muddy-water tile** — `7bc4d76f-289d-4e29-ae23-84bfa9a8de85.png`
+   - The original game shows the tooltip `Мутная вода` over the highlighted water tile.
+   - The owner's annotation marks the water location. This is the campaign reference for checking FPS water-floor colour and placement.
+   - Rust currently renders terrain ID `29` as a floor tile with blue-green tint `[0.075, 0.105, 0.12]` and a small water detail/decal `[0.055, 0.15, 0.19]`; the geometry is at the cell's floor height, not ceiling height.
+
+### Updated diagnosis
+
+- **The owner is not proven to be on the ceiling.** The `-63°` capture explicitly looks down under the current camera convention. The `-9°` capture shows the rat on-axis and in both frusta.
+- The primary confirmed visual defect is now clearer: when the rat is on-axis, its 3D representation is rendered in the central image but is abnormally bright/fragmented/poorly readable and lacks convincing floor contact. Treat this as an enemy mesh/material/projection/scale issue, not a simple yaw issue.
+- The surface-material issue must be tested by mapping each FPS floor patch back to its source terrain ID. The 2D muddy-water tooltip is a trustworthy tile-type reference; visual blue/white colour by itself is not.
+- Do not move the whole world, raise enemies to the ceiling, invert the global Y axis, or randomly rotate the camera based on these screenshots.
+
+### Concrete next engineering steps
+
+1. Add a debug marker at the rat's exact Rust `(x,y)` centre and a second marker at the floor contact point, with a small scale-independent axis cross (X red, Y green, Z blue) to validate +Z world up.
+2. Add optional wireframe/bounds rendering around the rat. Compare the actual triangle bounds to the expected `~0.58`-unit body length and `Z=0.04–0.61` height at the measured 4.5-unit range.
+3. Temporarily render the rat with unlit flat material and disable flashlight/post-process only for this debug mode. If the silhouette becomes correct, investigate normals, light uniforms, exposure and post-process; if not, investigate vertex transforms, FOV and scale.
+4. Verify rat mesh face winding and normals with back-face culling enabled. Keep the production depth test/culling behavior; use a debug-only comparison to isolate the issue, not a permanent global culling disable.
+5. Validate water/stone floor tiles by showing their original terrain IDs in the debug overlay and comparing them against the 2D map/tooltips.
+6. Keep the tested campaign invariants: FPS-to-2D preserves Hero tile and HP; an opened door remains open. These are owner-confirmed successes and must not regress.
