@@ -167,10 +167,7 @@ impl WeaponAudioEngine {
 
         if let Some(mechanical_sample) = mechanical {
             let mechanical = mechanical_sample
-                .with_settings(
-                    StaticSoundSettings::new()
-                        .volume(gain_to_decibels(mix.mech * 0.28)),
-                )
+                .with_settings(StaticSoundSettings::new().volume(gain_to_decibels(mix.mech * 0.28)))
                 .output_destination(&self.mechanical_track);
             let _ = self.manager.play(mechanical);
         }
