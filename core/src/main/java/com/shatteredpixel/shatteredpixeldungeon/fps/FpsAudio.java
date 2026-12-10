@@ -29,7 +29,11 @@ public final class FpsAudio implements AutoCloseable {
             }
 
             byte[] saigaShotWave = bridge.generateSaigaShot();
-            byte[] rifleCasingWave = bridge.generateCasing(0);
+            byte[][] rifleCasingTakes = new byte[5][];
+            for (int take = 0; take < rifleCasingTakes.length; take++) {
+                rifleCasingTakes[take] = readBundledMp3(
+                        "fps_audio/casing_drop_0" + (take + 1) + ".mp3.b64");
+            }
             byte[] shotgunCasingWave = bridge.generateCasing(1);
             byte[] footstepOneWave = readBundledOgg("fps_audio/fantozzi_stonel1.ogg.b64");
             byte[] footstepTwoWave = readBundledOgg("fps_audio/fantozzi_stonel2.ogg.b64");
@@ -42,8 +46,9 @@ public final class FpsAudio implements AutoCloseable {
 
             initialized = bridge.initializeNativeAudio(
                     Gdx.app, shotWaves[0], shotWaves[1], shotWaves[2], shotWaves[3],
-                    saigaShotWave, rifleCasingWave, shotgunCasingWave,
-                    footstepOneWave, footstepTwoWave, footstepThreeWave,
+                    saigaShotWave, rifleCasingTakes[0], rifleCasingTakes[1],
+                    rifleCasingTakes[2], rifleCasingTakes[3], rifleCasingTakes[4],
+                    shotgunCasingWave, footstepOneWave, footstepTwoWave, footstepThreeWave,
                     footstepFourWave, footstepFiveWave, footstepSixWave,
                     reloadTake, mechanicalClick);
         } catch (RuntimeException error) {
@@ -72,6 +77,22 @@ public final class FpsAudio implements AutoCloseable {
         } catch (RuntimeException error) {
             String message = "Required AK recording could not be loaded: " + assetPath;
             throw new IllegalStateException(message, error);
+        }
+    }
+
+    private byte[] readBundledMp3(String assetPath) {
+        try {
+            String encoded = Gdx.files.internal(assetPath)
+                    .readString("UTF-8").replaceAll("\\s", "");
+            byte[] sample = Base64Coder.decode(encoded);
+            if (sample.length < 128 || sample[0] != 'I'
+                    || sample[1] != 'D' || sample[2] != '3') {
+                throw new IllegalStateException("The casing recording is not MP3 data");
+            }
+            return sample;
+        } catch (RuntimeException error) {
+            throw new IllegalStateException(
+                    "Required casing recording could not be loaded: " + assetPath, error);
         }
     }
 
