@@ -26,12 +26,58 @@ pub struct ShotMix {
     pub delay_s: f32,
 }
 
+/// Listener and player-attached emitter positions in Kira's Y-up coordinate system.
+///
+/// The gameplay grid uses X/Y as its horizontal plane and +Z as up. Kira's
+/// spatial listener faces -Z, so map coordinates are converted to (X, Z, -Y).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AudioSpatialPose {
+    pub listener: [f32; 3],
+    pub muzzle: [f32; 3],
+    pub reload: [f32; 3],
+    pub casing: [f32; 3],
+    pub left_footstep: [f32; 3],
+    pub right_footstep: [f32; 3],
+}
+
+/// Build one event-time spatial snapshot. It is sent only when Rust emits a
+/// one-shot event, never once per rendered frame.
+pub fn spatial_pose(player_x: f32, player_y: f32, yaw_radians: f32) -> Option<AudioSpatialPose> {
+    if !player_x.is_finite() || !player_y.is_finite() || !yaw_radians.is_finite() {
+        return None;
+    }
+
+    // Rust controller convention: yaw zero faces +Y and positive yaw turns +X.
+    let (sin_yaw, cos_yaw) = yaw_radians.sin_cos();
+    let forward = (sin_yaw, cos_yaw);
+    let right = (cos_yaw, -sin_yaw);
+    let point = |forward_offset: f32, right_offset: f32, height: f32| {
+        let x = player_x + forward.0 * forward_offset + right.0 * right_offset;
+        let y = player_y + forward.1 * forward_offset + right.1 * right_offset;
+        [x, height, -y]
+    };
+
+    Some(AudioSpatialPose {
+        listener: [player_x, 1.52, -player_y],
+        // AK/Saiga emitter is placed at the forward barrel, slightly right of
+        // the listener, rather than at an arbitrary fixed 0.6-unit distance.
+        muzzle: point(1.72, 0.42, 1.16),
+        reload: point(0.42, 0.28, 1.02),
+        // Ejected brass starts right of the weapon and lower than the muzzle.
+        casing: point(0.55, 0.72, 0.62),
+        // Footfalls originate on alternating sides close to floor height.
+        left_footstep: point(0.0, -0.18, 0.05),
+        right_footstep: point(0.0, 0.18, 0.05),
+    })
+}
+
 /// Estimate a firearm report mix from source distance and broad environment flags.
 ///
-/// Distance is measured in metres. The player's own muzzle is close to the
-/// listener and should be passed as a small real distance, not clamped to 1 m.
-/// The propagation delay is intended for remote sources; local muzzle events
-/// should remain immediate to preserve input/weapon synchronization.
+/// Distance is measured in the caller's chosen world-distance unit. Gain and
+/// cutoff curves are unitless tuning inputs; they still need calibration against
+/// the game's map scale before being described as metres. `delay_s` is only a
+/// physically meaningful estimate when the supplied distance has been converted
+/// to metres. The player's own muzzle remains immediate and must not be delayed.
 pub fn shot_mix(distance_m: f32, indoor: bool, blocked: bool) -> ShotMix {
     let distance = if distance_m.is_finite() {
         distance_m.max(0.0)
@@ -90,6 +136,29 @@ pub fn next_shot_variant(state: &mut u32, take_count: usize) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::{next_footstep_variant, next_shot_pitch_variation, next_shot_variant};
+
+    #[test]
+    fn spatial_pose_maps_forward_right_and_footsteps_to_kira_axes() {
+        let facing_north = super::spatial_pose(10.0, 20.0, 0.0).unwrap();
+        assert_eq!(facing_north.listener, [10.0, 1.52, -20.0]);
+        assert!((facing_north.muzzle[0] - 10.42).abs() < 0.0001);
+        assert!((facing_north.muzzle[2] + 21.72).abs() < 0.0001);
+        assert!(facing_north.right_footstep[0] > facing_north.listener[0]);
+        assert!(facing_north.left_footstep[0] < facing_north.listener[0]);
+
+        let facing_east = super::spatial_pose(10.0, 20.0, core::f32::consts::FRAC_PI_2).unwrap();
+        assert!((facing_east.muzzle[0] - 11.72).abs() < 0.0001);
+        assert!((facing_east.muzzle[2] - 20.42).abs() < 0.0001);
+        assert!(facing_east.left_footstep[2] > facing_east.listener[2]);
+        assert!(facing_east.right_footstep[2] < facing_east.listener[2]);
+    }
+
+    #[test]
+    fn spatial_pose_rejects_non_finite_listener_input() {
+        assert!(super::spatial_pose(f32::NAN, 0.0, 0.0).is_none());
+        assert!(super::spatial_pose(0.0, f32::INFINITY, 0.0).is_none());
+        assert!(super::spatial_pose(0.0, 0.0, f32::NEG_INFINITY).is_none());
+    }
 
     #[test]
     fn shot_selector_handles_empty_and_single_take_sets() {
