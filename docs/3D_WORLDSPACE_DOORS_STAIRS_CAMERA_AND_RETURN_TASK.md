@@ -58,3 +58,14 @@ The owner reports the following issues in the Android campaign FPS / pseudo-3D m
 - [ ] The firearm and dark graphite wolf paws sit lower in a chest-mounted frame without changing the Rust aim ray.
 - [ ] Rust tests, formatting, Clippy and Android CI pass; physical Android review is explicitly recorded.
 
+
+
+## Implementation log
+
+### 2026-12-10 — first committed checkpoint
+
+- `d7f1bab`: captured this request in the repository before implementation.
+- `d349cdd`: added explicit framebuffer, viewport, shader, texture, depth, culling, scissor and alpha-blend restoration when the FPS renderer is disposed.
+- `408d2e0`: added dedicated door frame and leaf geometry for closed, open and locked campaign door terrain IDs, plus two Rust regression tests.
+- Not yet verified: Rust formatting/tests/Clippy and Android debug APK. The repository CI is expected to run from the draft PR.
+- Not yet verified on device: 2D return, door visibility, lighting, weapon framing, and full campaign traversal.
