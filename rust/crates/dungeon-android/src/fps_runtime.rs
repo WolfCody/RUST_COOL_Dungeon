@@ -96,6 +96,17 @@ struct FpsItemSnapshot {
     count: i32,
 }
 
+struct CampaignSyncSnapshot {
+    player_position: Vec2,
+    player_hp: i32,
+    player_alive: bool,
+    tile_types: Vec<i32>,
+    solid: Vec<bool>,
+    enemy_states: Vec<(Vec2, i32, bool)>,
+    enemy_visual_kinds: Vec<i32>,
+    item_snapshots: Vec<FpsItemSnapshot>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct FpsBackpackItemSnapshot {
     instance_id: u64,
@@ -426,15 +437,18 @@ impl AndroidFpsSession {
 
     fn sync_campaign_snapshot(
         &mut self,
-        player_position: Vec2,
-        player_hp: i32,
-        player_alive: bool,
-        tile_types: Vec<i32>,
-        solid: Vec<bool>,
-        enemy_states: Vec<(Vec2, i32, bool)>,
-        enemy_visual_kinds: Vec<i32>,
-        item_snapshots: Vec<FpsItemSnapshot>,
+        snapshot: CampaignSyncSnapshot,
     ) -> Result<(), String> {
+        let CampaignSyncSnapshot {
+            player_position,
+            player_hp,
+            player_alive,
+            tile_types,
+            solid,
+            enemy_states,
+            enemy_visual_kinds,
+            item_snapshots,
+        } = snapshot;
         let area = self
             .width
             .checked_mul(self.height)
@@ -1679,16 +1693,16 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     }
 
     let player_position = Vec2::new(player_x, player_y);
-    if let Err(error) = session.sync_campaign_snapshot(
+    if let Err(error) = session.sync_campaign_snapshot(CampaignSyncSnapshot {
         player_position,
         player_hp,
-        player_alive != 0,
-        raw_tiles,
-        updated_solid,
+        player_alive: player_alive != 0,
+        tile_types: raw_tiles,
+        solid: updated_solid,
         enemy_states,
         enemy_visual_kinds,
-        updated_items,
-    ) {
+        item_snapshots: updated_items,
+    }) {
         throw_argument(&mut env, error);
         return 0;
     }
