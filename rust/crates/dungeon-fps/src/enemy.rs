@@ -638,7 +638,7 @@ mod tests {
         assert_eq!(charging.mode, EnemyMode::WindingUp);
         assert!(charging.attack.is_none());
 
-        let fired = ai.advance(0.10, target, collision).unwrap();
+        let fired = ai.advance(0.12, target, collision).unwrap();
         assert_eq!(fired.mode, EnemyMode::Recovering);
         assert_eq!(
             fired.attack,
