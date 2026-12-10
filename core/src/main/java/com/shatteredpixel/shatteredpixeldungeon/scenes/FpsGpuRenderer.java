@@ -353,7 +353,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             flash *= flash;
 
             // The exact GLB muzzle socket is appended after the Rust vertex stream.
-            // Transform it with the same matrix used for the AK-102 and both wolf paws.
+            // Transform it with the same matrix used for the selected firearm and wolf paws.
             configureWeaponCamera(targetSize[0], targetSize[1], state);
             buildWeaponModelMatrix(state);
             int metadata = weaponFloatCount;
@@ -531,19 +531,20 @@ public final class FpsGpuRenderer implements AutoCloseable {
     }
 
     private void buildWeaponModelMatrix(float[] state) {
-        float recoil = clamp(state[RustFpsBridge.RECOIL] / 0.42f, 0.0f, 1.0f);
+        boolean saiga12 = state[RustFpsBridge.ACTIVE_WEAPON] > 0.5f;
+        float maxRecoil = saiga12 ? 0.72f : 0.42f;
+        float recoil = clamp(state[RustFpsBridge.RECOIL] / maxRecoil, 0.0f, 1.0f);
         float bobX = (float)Math.sin(state[RustFpsBridge.BOB_PHASE]) * 0.025f;
         float bobY = (float)Math.cos(state[RustFpsBridge.BOB_PHASE]) * 0.020f;
         float sway = state[RustFpsBridge.CAMERA_YAW_SWAY];
-        float modelScale = 0.50f;
+        float modelScale = saiga12 ? 0.515f : 0.50f;
 
-        // Keep one coherent bodycam hold transform for the AK-102 and both paws.
-        // A shot pulls the rifle rearward while its muzzle snaps upward around
-        // the handguard. Rust applies the matching camera/aim impulse separately.
+        // Shared bodycam hold transform for both firearms and the same wolf paws.
+        // The Saiga sits fractionally lower/heavier, with its own Rust-built mesh.
         weaponPosition.set(weaponCamera.position)
-                .mulAdd(weaponCamera.direction, 1.92f - recoil * 0.18f)
+                .mulAdd(weaponCamera.direction, (saiga12 ? 1.88f : 1.92f) - recoil * 0.18f)
                 .mulAdd(right, 0.42f + bobX + sway * 0.12f)
-                .mulAdd(up, -0.34f + bobY - recoil * 0.065f);
+                .mulAdd(up, (saiga12 ? -0.355f : -0.34f) + bobY - recoil * 0.065f);
 
         // Local +X is stock-to-muzzle. Rotate the complete held silhouette
         // across the sight line, then add a spring-like barrel rise on firing.
