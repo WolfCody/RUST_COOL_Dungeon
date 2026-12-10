@@ -71,10 +71,10 @@ impl WeaponAudioEngine {
                 ReverbBuilder::new()
                     // More audible but still controlled stone-hall reflections:
                     // preserve the close crack while extending the low-mid decay.
-                    .feedback(0.62)
-                    .damping(0.46)
-                    .stereo_width(0.82)
-                    .mix(0.28),
+                    .feedback(0.56)
+                    .damping(0.54)
+                    .stereo_width(0.68)
+                    .mix(0.20),
             ),
             ..AudioManagerSettings::default()
         };

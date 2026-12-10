@@ -67,6 +67,11 @@ public final class RustFpsScene extends PixelScene {
     private static final float LEAN_TOP = 0.485f;
     private static final float LEAN_WIDTH = 0.075f;
     private static final float LEAN_HEIGHT = 0.060f;
+    // Explicit, visible exit for returning to the same legacy 2D campaign floor.
+    private static final float RETURN_2D_X = 0.035f;
+    private static final float RETURN_2D_TOP = 0.585f;
+    private static final float RETURN_2D_WIDTH = 0.115f;
+    private static final float RETURN_2D_HEIGHT = 0.055f;
 
     private static FpsLevelSnapshot pendingLevelSnapshot;
     private static RustFpsScene activeCampaignScene;
@@ -740,6 +745,13 @@ public final class RustFpsScene extends PixelScene {
                 leaveMode();
                 return true;
             }
+            if (hitHudButton(screenX, screenY, Math.max(1.0f, Gdx.graphics.getWidth()),
+                    Math.max(1.0f, Gdx.graphics.getHeight()),
+                    RETURN_2D_X, RETURN_2D_TOP, RETURN_2D_WIDTH, RETURN_2D_HEIGHT)) {
+                consumePointer(pointer);
+                leaveMode();
+                return true;
+            }
             if (bridge == null) {
                 consumePointer(pointer);
                 return true;
@@ -1042,6 +1054,8 @@ public final class RustFpsScene extends PixelScene {
 
             drawActionButton(width, height, BACKPACK_X, BACKPACK_TOP,
                     BACKPACK_WIDTH, BACKPACK_HEIGHT);
+            drawActionButton(width, height, RETURN_2D_X, RETURN_2D_TOP,
+                    RETURN_2D_WIDTH, RETURN_2D_HEIGHT);
             drawActionButton(width, height, FLASHLIGHT_X, FLASHLIGHT_TOP,
                     FLASHLIGHT_WIDTH, FLASHLIGHT_HEIGHT);
             drawActionButton(width, height, WEAPON_X, WEAPON_TOP,
@@ -1151,6 +1165,10 @@ public final class RustFpsScene extends PixelScene {
             font.draw(batch, "PACK",
                     width * (BACKPACK_X + 0.012f),
                     height * (1.0f - BACKPACK_TOP - BACKPACK_HEIGHT * 0.34f));
+            font.setColor(new Color(0.76f, 0.73f, 0.64f, 0.92f));
+            font.draw(batch, "RETURN 2D",
+                    width * (RETURN_2D_X + 0.009f),
+                    height * (1.0f - RETURN_2D_TOP - RETURN_2D_HEIGHT * 0.34f));
             font.setColor(new Color(0.50f, 0.50f, 0.46f, 1.0f));
             font.draw(batch, activeLevelSnapshot == null
                     ? "WOLF OPERATOR / FPS TRAINING"

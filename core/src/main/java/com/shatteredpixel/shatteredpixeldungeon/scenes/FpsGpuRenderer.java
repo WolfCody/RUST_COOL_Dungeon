@@ -651,7 +651,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         weaponPosition.set(weaponCamera.position)
                 .mulAdd(weaponCamera.direction, (saiga12 ? 2.12f : 2.16f) - recoil * 0.18f)
                 .mulAdd(right, 0.50f + bobX + sway * 0.10f + lagX)
-                .mulAdd(up, (saiga12 ? -0.70f : -0.68f) + bobY
+                .mulAdd(up, (saiga12 ? -0.80f : -0.78f) + bobY
                         - recoil * 0.070f + lagY);
 
         // Local +X is stock-to-muzzle, +Y is up and +Z is weapon width.
