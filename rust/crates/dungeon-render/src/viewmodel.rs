@@ -696,7 +696,6 @@ fn append_ak102_detail_geometry(triangles: &mut Vec<MeshTriangle>) {
     const DARK_STEEL: [f32; 3] = [0.045, 0.054, 0.061];
     const EDGE_STEEL: [f32; 3] = [0.175, 0.188, 0.196];
     const BLACK: [f32; 3] = [0.024, 0.028, 0.032];
-    const WOOD: [f32; 3] = [0.028, 0.033, 0.040];
     const POLYMER: [f32; 3] = [0.026, 0.030, 0.035];
 
     // Dust cover step and the raised top rail.
