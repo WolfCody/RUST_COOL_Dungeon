@@ -432,7 +432,13 @@ mod tests {
         let mesh = ak47_mesh().unwrap();
         assert!(mesh.triangles.len() > 500);
         assert!(mesh.triangles.len() < 2_000);
-        assert!(mesh.triangles.iter().filter(|triangle| triangle.is_magazine).count() > 10);
+        assert!(
+            mesh.triangles
+                .iter()
+                .filter(|triangle| triangle.is_magazine)
+                .count()
+                > 10
+        );
         assert!(mesh
             .triangles
             .iter()
