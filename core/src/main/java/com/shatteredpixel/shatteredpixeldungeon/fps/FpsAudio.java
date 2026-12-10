@@ -21,13 +21,13 @@ public final class FpsAudio implements AutoCloseable {
     public FpsAudio(RustFpsBridge bridge) {
         this.bridge = bridge;
 
-        byte[][] shotWaves = new byte[4][];
-        for (int take = 0; take < shotWaves.length; take++) {
-            shotWaves[take] = readBundledShot(take);
-        }
-
         boolean initialized = false;
         try {
+            byte[][] shotWaves = new byte[4][];
+            for (int take = 0; take < shotWaves.length; take++) {
+                shotWaves[take] = readBundledShot(take);
+            }
+
             byte[] saigaShotWave = bridge.generateSaigaShot();
             byte[] rifleCasingWave = bridge.generateCasing(0);
             byte[] shotgunCasingWave = bridge.generateCasing(1);
@@ -65,9 +65,6 @@ public final class FpsAudio implements AutoCloseable {
             return sample;
         } catch (RuntimeException error) {
             String message = "Required AK recording could not be loaded: " + assetPath;
-            if (Gdx.app != null) {
-                Gdx.app.error("FpsAudio", message, error);
-            }
             throw new IllegalStateException(message, error);
         }
     }
