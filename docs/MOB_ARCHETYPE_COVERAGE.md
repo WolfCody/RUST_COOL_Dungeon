@@ -12,7 +12,7 @@ The source tree contains 96 Java files under `core/src/main/java/com/shatteredpi
 - 16 files under `npcs/`, which represent NPCs, allies or special vault actors rather than the ordinary-enemy class inventory. Runtime selection still checks `Char.Alignment.ENEMY`; the package path alone is not the runtime selector.
 - 3 base/tool classes excluded from the concrete class count: `Mob`, `MobSpawner` and `DelayedRockFall`.
 
-**All 77 concrete non-NPC candidate classes are explicitly covered by the current 23 visual IDs.** No class from this scoped list was unrecognized in the source audit. Unknown, modded or future classes still fall back to visual kind 0.
+**All 77 concrete non-NPC top-level candidate classes are explicitly covered by the current 23 visual IDs.** In addition, the three concrete nested variants `Shaman.RedShaman`, `Shaman.BlueShaman` and `Shaman.PurpleShaman` are explicitly mapped to visual kind 17. They live in `Shaman.java` rather than separate source files, so they were not separate rows in the 77-file inventory. Unknown, modded or future classes still fall back to visual kind 0.
 
 This is a source-name/visual-registry coverage result only. It does not prove every actor is spawned, selected into a particular session, rendered at all times or behaviorally restored.
 
