@@ -632,6 +632,15 @@ public final class RustFpsScene extends PixelScene {
                 campaignPositionInitialized = true;
             }
 
+            // The listener must keep following camera motion while old shot
+            // tails are still audible, even when this frame emitted no SFX.
+            if (audio != null) {
+                audio.updateListenerPose(
+                        state[RustFpsBridge.PLAYER_X],
+                        state[RustFpsBridge.PLAYER_Y],
+                        state[RustFpsBridge.PLAYER_YAW]);
+            }
+
             int eventFlags = (int)state[RustFpsBridge.EVENT_FLAGS];
             if (activeLevelSnapshot != null
                     && Dungeon.hero != null && Dungeon.hero.isAlive()
