@@ -14,8 +14,8 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int ENEMY_COUNT = 31;
     public static final int ENEMY_DATA_START = 32;
     public static final int ENEMY_DATA_STRIDE = 4;
-    public static final int MAX_ENEMIES = 8;
-    public static final int STATE_FLOATS = 66;
+    public static final int MAX_ENEMIES = 32;
+    public static final int STATE_FLOATS = 162;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
@@ -52,16 +52,18 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int EVENT_RELOAD_STARTED = 2;
     public static final int EVENT_MAGAZINE_INSERTED = 4;
     public static final int EVENT_BOLT_RELEASED = 8;
+    public static final int EVENT_EXIT_REACHED = 16;
 
     public static final int BOLT_CYCLE = 64;
     public static final int MUZZLE_FLASH = 65;
 
-    public static final int RAY_STRIDE = 5;
+    public static final int RAY_STRIDE = 6;
     public static final int RAY_DISTANCE = 0;
     public static final int RAY_TEXTURE_U = 1;
     public static final int RAY_SIDE = 2;
     public static final int RAY_SCREEN_LEFT = 3;
     public static final int RAY_SCREEN_RIGHT = 4;
+    public static final int RAY_MATERIAL = 5;
     public static final int VIEWMODEL_FLOATS_PER_TRIANGLE = 12;
     public static final int VIEWMODEL_METADATA_FLOATS = 3;
 
@@ -94,11 +96,14 @@ public final class RustFpsBridge implements AutoCloseable {
             handle = nativeCreateFromLevel(
                     levelSnapshot.width,
                     levelSnapshot.height,
+                    levelSnapshot.entranceCell,
+                    levelSnapshot.exitCell,
                     levelSnapshot.playerX,
                     levelSnapshot.playerY,
                     levelSnapshot.playerYaw,
                     levelSnapshot.playerHp,
                     levelSnapshot.solid,
+                    levelSnapshot.tileTypes,
                     levelSnapshot.enemyData);
         }
         if (handle == 0L) {
@@ -190,8 +195,9 @@ public final class RustFpsBridge implements AutoCloseable {
 
     private static native long nativeCreate();
     private static native long nativeCreateFromLevel(int width, int height,
+            int entranceCell, int exitCell,
             float playerX, float playerY, float playerYaw, int playerHp,
-            boolean[] solid, int[] enemyData);
+            boolean[] solid, int[] tileTypes, int[] enemyData);
     private static native int nativeAk47TriangleCount();
     private static native int nativeRenderAk47Viewmodel(float width, float height,
             float recoil, float bobPhase, float cameraPitch, float cameraYawSway,

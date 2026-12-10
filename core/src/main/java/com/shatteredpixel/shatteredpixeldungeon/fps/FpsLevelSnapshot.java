@@ -18,10 +18,14 @@ import java.util.Comparator;
 public final class FpsLevelSnapshot {
 
     public static final int ENEMY_STRIDE = 4;
-    public static final int MAX_ENEMIES = 8;
+    public static final int MAX_ENEMIES = 32;
 
     public final int width;
     public final int height;
+    public final int entranceCell;
+    public final int exitCell;
+    public final int[] tileTypes;
+    public final String wallTexturePath;
     public final float playerX;
     public final float playerY;
     public final float playerYaw;
@@ -30,11 +34,16 @@ public final class FpsLevelSnapshot {
     public final int[] enemyData;
     public final int totalEnemies;
 
-    private FpsLevelSnapshot(int width, int height, float playerX, float playerY,
-                             int playerHp, boolean[] solid, int[] enemyData,
-                             int totalEnemies) {
+    private FpsLevelSnapshot(int width, int height, int entranceCell, int exitCell,
+                             int[] tileTypes, String wallTexturePath,
+                             float playerX, float playerY, int playerHp,
+                             boolean[] solid, int[] enemyData, int totalEnemies) {
         this.width = width;
         this.height = height;
+        this.entranceCell = entranceCell;
+        this.exitCell = exitCell;
+        this.tileTypes = tileTypes;
+        this.wallTexturePath = wallTexturePath;
         this.playerX = playerX;
         this.playerY = playerY;
         this.playerYaw = 0.0f;
@@ -55,20 +64,30 @@ public final class FpsLevelSnapshot {
         int height = level.height();
         long area = (long)width * height;
         if (width < 10 || height < 10 || area > 65_536L
-                || level.passable == null || level.passable.length != area) {
+                || level.map == null || level.map.length != area
+                || level.solid == null || level.solid.length != area) {
             throw new IllegalStateException("The current dungeon floor is outside the supported FPS map bounds");
         }
 
+        int[] tileTypes = level.map.clone();
         boolean[] solid = new boolean[(int)area];
         for (int cell = 0; cell < solid.length; cell++) {
-            solid[cell] = !level.passable[cell]
+            // Level.solid includes closed doors and blocking decorations even
+            // where passability alone would incorrectly treat a door as open.
+            solid[cell] = level.solid[cell]
                     || (level.pit != null && level.pit.length == solid.length && level.pit[cell]);
         }
 
-        int heroCell = nearestWalkableCell(hero.pos, width, height, solid);
-        if (heroCell < 0) {
-            throw new IllegalStateException("No safe FPS spawn cell exists near the hero");
+        int requestedEntrance = level.entrance >= 0 && level.entrance < solid.length
+                ? level.entrance : hero.pos;
+        int entranceCell = nearestWalkableCell(requestedEntrance, width, height, solid);
+        if (entranceCell < 0) {
+            entranceCell = nearestWalkableCell(hero.pos, width, height, solid);
         }
+        if (entranceCell < 0) {
+            throw new IllegalStateException("No safe FPS spawn cell exists near the level entrance");
+        }
+        int exitCell = level.exit >= 0 && level.exit < solid.length ? level.exit : -1;
 
         ArrayList<Mob> candidates = new ArrayList<>();
         for (Mob mob : level.mobs) {
@@ -81,7 +100,7 @@ public final class FpsLevelSnapshot {
             candidates.add(mob);
         }
 
-        final int spawnCell = heroCell;
+        final int spawnCell = entranceCell;
         candidates.sort(Comparator.comparingLong(mob -> distanceSquared(
                 mob.pos % width, mob.pos / width,
                 spawnCell % width, spawnCell / width)));
@@ -100,8 +119,12 @@ public final class FpsLevelSnapshot {
         return new FpsLevelSnapshot(
                 width,
                 height,
-                heroCell % width + 0.5f,
-                heroCell / width + 0.5f,
+                entranceCell,
+                exitCell,
+                tileTypes,
+                level.tilesTex(),
+                entranceCell % width + 0.5f,
+                entranceCell / width + 0.5f,
                 Math.max(1, hero.HP),
                 solid,
                 enemyData,

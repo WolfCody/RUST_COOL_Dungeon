@@ -17,6 +17,8 @@ import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.utils.Base64Coder;
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
+import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
+import com.shatteredpixel.shatteredpixeldungeon.levels.features.LevelTransition;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsAudio;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsLevelSnapshot;
@@ -33,7 +35,7 @@ import com.watabou.noosa.Visual;
 import com.watabou.noosa.audio.Music;
 
 /**
- * Android FPS test mode.
+ * Android first-person renderer for real dungeon floors.
  *
  * Java is deliberately limited to LibGDX input collection, screen navigation
  * and rasterizing screen-space data. Rust owns the demo arena, fixed-step
@@ -164,6 +166,11 @@ public final class RustFpsScene extends PixelScene {
                     lookDeltaX, lookDeltaY, sprint, fire, reload);
             float[] state = bridge.state();
             int eventFlags = (int)state[RustFpsBridge.EVENT_FLAGS];
+            if (activeLevelSnapshot != null
+                    && (eventFlags & RustFpsBridge.EVENT_EXIT_REACHED) != 0) {
+                transitionThroughDungeonExit();
+                return;
+            }
             int newEvents = eventFlags & ~lastAudioEventFlags;
             if (audio != null && newEvents != 0) {
                 audio.playEvents(newEvents);
@@ -186,6 +193,32 @@ public final class RustFpsScene extends PixelScene {
         lookDeltaX = 0.0f;
         lookDeltaY = 0.0f;
         reloadPressed = false;
+    }
+
+    private void transitionThroughDungeonExit() {
+        if (Dungeon.level == null || Dungeon.hero == null || activeLevelSnapshot == null) {
+            runtimeFailure = new IllegalStateException("The active dungeon floor is no longer available");
+            return;
+        }
+        LevelTransition transition = Dungeon.level.getTransition(activeLevelSnapshot.exitCell);
+        if (transition == null) {
+            transition = Dungeon.level.getTransition(LevelTransition.Type.REGULAR_EXIT);
+        }
+        if (transition == null) {
+            runtimeFailure = new IllegalStateException("This floor has no usable exit transition");
+            return;
+        }
+
+        RustGameModeBridge.leaveFpsMode();
+        if (!Dungeon.level.activateTransition(Dungeon.hero, transition)) {
+            RustGameModeBridge.enterFpsMode();
+            runtimeFailure = new IllegalStateException("The dungeon exit is currently locked");
+            return;
+        }
+        if (bridge != null) {
+            bridge.close();
+            bridge = null;
+        }
     }
 
     private final class BackArea extends PointerArea {
@@ -379,7 +412,11 @@ public final class RustFpsScene extends PixelScene {
         private final BitmapFont font = new BitmapFont();
         private final OrthographicCamera renderCamera = new OrthographicCamera();
         private final OrthographicCamera hudCamera = new OrthographicCamera();
+        private static final int FLOOR_CAST_WIDTH = 192;
+        private static final int FLOOR_CAST_HEIGHT = 144;
         private final Texture wallAtlas;
+        private final Texture floorCastTexture;
+        private final Pixmap floorCastPixmap;
         private final Texture wolfHealthIcon;
         private int grainFrame;
 
@@ -388,12 +425,20 @@ public final class RustFpsScene extends PixelScene {
 
             Texture atlas = null;
             try {
-                atlas = new Texture(Gdx.files.internal(Assets.Environment.TILES_PRISON));
+                String atlasPath = activeLevelSnapshot != null
+                        && activeLevelSnapshot.wallTexturePath != null
+                        ? activeLevelSnapshot.wallTexturePath : Assets.Environment.TILES_PRISON;
+                atlas = new Texture(Gdx.files.internal(atlasPath));
                 atlas.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
             } catch (RuntimeException ignored) {
                 // Keep the solid-color fallback if an optional texture cannot be loaded.
             }
             wallAtlas = atlas;
+            floorCastPixmap = new Pixmap(FLOOR_CAST_WIDTH, FLOOR_CAST_HEIGHT,
+                    Pixmap.Format.RGBA8888);
+            floorCastTexture = new Texture(floorCastPixmap);
+            floorCastTexture.setFilter(Texture.TextureFilter.Nearest,
+                    Texture.TextureFilter.Nearest);
 
             Texture healthIcon = null;
             Pixmap healthPixmap = null;
@@ -451,6 +496,7 @@ public final class RustFpsScene extends PixelScene {
             // World geometry follows the bodycam camera. Rust returns the AK and
             // attached wolf paws in pixel coordinates; the later weapon pass maps
             // them to clip space while preserving per-vertex depth and a stable anchor.
+            drawFloorAndCeiling(width, height);
             shapes.setProjectionMatrix(renderCamera.combined);
             shapes.begin(ShapeRenderer.ShapeType.Filled);
             drawRoom(width, height);
@@ -487,23 +533,90 @@ public final class RustFpsScene extends PixelScene {
             }
         }
 
+        private void drawFloorAndCeiling(float width, float height) {
+            float[] state = bridge.state();
+            float playerX = state[RustFpsBridge.PLAYER_X];
+            float playerY = state[RustFpsBridge.PLAYER_Y];
+            float yaw = state[RustFpsBridge.PLAYER_YAW];
+            float horizon = cameraHorizon(height, state[RustFpsBridge.PLAYER_PITCH]);
+            int[] tiles = activeLevelSnapshot == null ? null : activeLevelSnapshot.tileTypes;
+
+            for (int py = 0; py < FLOOR_CAST_HEIGHT; py++) {
+                float screenY = (py + 0.5f) * height / FLOOR_CAST_HEIGHT;
+                float verticalOffset = Math.abs(screenY - horizon);
+                boolean floor = screenY < horizon;
+                float rowDistance = Math.min(MAX_VIEW_DISTANCE,
+                        0.38f * height / Math.max(1.0f, verticalOffset));
+                for (int px = 0; px < FLOOR_CAST_WIDTH; px++) {
+                    float normalized = (px + 0.5f) / FLOOR_CAST_WIDTH;
+                    float angle = yaw + (normalized - 0.5f) * FIELD_OF_VIEW;
+                    float worldX = playerX + (float)Math.sin(angle) * rowDistance;
+                    float worldY = playerY + (float)Math.cos(angle) * rowDistance;
+                    float fx = worldX - (float)Math.floor(worldX);
+                    float fy = worldY - (float)Math.floor(worldY);
+                    int cellX = (int)Math.floor(worldX);
+                    int cellY = (int)Math.floor(worldY);
+                    int tile = -1;
+                    if (tiles != null && cellX >= 0 && cellY >= 0
+                            && cellX < activeLevelSnapshot.width
+                            && cellY < activeLevelSnapshot.height) {
+                        tile = tiles[cellY * activeLevelSnapshot.width + cellX];
+                    }
+
+                    float grain = ((int)(Math.floor(worldX * 11.0f)
+                            + Math.floor(worldY * 7.0f)) & 1) == 0 ? 0.94f : 1.0f;
+                    float mortar = (fx < 0.035f || fy < 0.035f) ? 0.60f : 1.0f;
+                    float red;
+                    float green;
+                    float blue;
+                    if (floor) {
+                        if (tile == 29) {
+                            red = 0.035f; green = 0.095f; blue = 0.105f;
+                        } else if (tile == 2 || tile == 15 || tile == 30) {
+                            red = 0.055f; green = 0.105f; blue = 0.060f;
+                        } else {
+                            red = 0.105f; green = 0.095f; blue = 0.075f;
+                        }
+                        float puddle = (float)Math.sin(worldX * 2.7f + worldY * 1.9f);
+                        if (tile == 29) {
+                            blue += Math.max(0.0f, puddle) * 0.025f;
+                            green += Math.max(0.0f, puddle) * 0.018f;
+                        } else if (puddle > 0.72f) {
+                            green += 0.018f;
+                        }
+                    } else {
+                        float seam = (fx < 0.045f || fy < 0.045f) ? 0.58f : 1.0f;
+                        red = 0.080f * seam;
+                        green = 0.078f * seam;
+                        blue = 0.065f * seam;
+                        if (((int)Math.floor(worldX * 0.5f)
+                                + (int)Math.floor(worldY * 0.5f)) % 3 == 0) {
+                            green *= 1.12f;
+                        }
+                    }
+
+                    float fog = clamp(1.0f - rowDistance / 30.0f, 0.10f, 1.0f);
+                    float ambient = floor ? 1.0f : 0.82f;
+                    floorCastPixmap.setColor(
+                            clamp(red * grain * mortar * fog * ambient, 0.0f, 1.0f),
+                            clamp(green * grain * mortar * fog * ambient, 0.0f, 1.0f),
+                            clamp(blue * grain * mortar * fog * ambient, 0.0f, 1.0f),
+                            1.0f);
+                    floorCastPixmap.drawPixel(px, py);
+                }
+            }
+
+            floorCastTexture.draw(floorCastPixmap, 0, 0);
+            batch.setProjectionMatrix(renderCamera.combined);
+            batch.setColor(Color.WHITE);
+            batch.begin();
+            batch.draw(floorCastTexture, 0.0f, 0.0f, width, height);
+            batch.end();
+        }
+
         private void drawRoom(float width, float height) {
             float pitch = bridge.state()[RustFpsBridge.PLAYER_PITCH];
             float horizon = cameraHorizon(height, pitch);
-
-            shapes.setColor(0.045f, 0.046f, 0.050f, 1.0f);
-            shapes.rect(0.0f, horizon, width, height - horizon);
-            shapes.setColor(0.075f, 0.067f, 0.056f, 1.0f);
-            shapes.rect(0.0f, 0.0f, width, horizon);
-
-            // Low-contrast floor seams and ceiling ribs create a restrained,
-            // dirty industrial room rather than a bright arcade corridor.
-            for (int i = 1; i <= 8; i++) {
-                float y = horizon * (i / 9.0f);
-                float alpha = 0.025f + i * 0.003f;
-                shapes.setColor(0.28f, 0.25f, 0.20f, alpha);
-                shapes.rect(0.0f, y, width, Math.max(1.0f, height * 0.0012f));
-            }
 
             float[] rays = bridge.columns();
             int columns = bridge.columnCount();
@@ -571,9 +684,21 @@ public final class RustFpsScene extends PixelScene {
                 }
 
                 float u = rays[base + RustFpsBridge.RAY_TEXTURE_U];
+                int material = (int)rays[base + RustFpsBridge.RAY_MATERIAL];
                 int sourceX = 1 + Math.min(13, Math.max(0, (int)(u * 14.0f)));
-                // DungeonTileSheet.FLAT_WALL is atlas cell (0, 3), each cell 16px.
-                batch.setColor(shade * 0.92f, shade * 0.90f, shade * 0.86f, 0.94f);
+                float red = shade * 0.92f;
+                float green = shade * 0.90f;
+                float blue = shade * 0.86f;
+                if (material == 12 || material == 33 || material == 34) {
+                    red *= 0.72f; green *= 1.02f; blue *= 0.68f;
+                } else if (material == 5 || material == 10 || material == 38) {
+                    red *= 0.82f; green *= 0.76f; blue *= 0.62f;
+                } else if (material == 13 || material == 27) {
+                    red *= 0.88f; green *= 0.72f; blue *= 0.55f;
+                } else if (material == 31 || material == 35 || material == 36) {
+                    red *= 0.72f; green *= 0.84f; blue *= 1.08f;
+                }
+                batch.setColor(red, green, blue, 0.97f);
                 batch.draw(wallAtlas, left, bottom, columnWidth + 0.8f, wallHeight,
                         sourceX, 48, 2, 16, false, false);
             }
@@ -907,6 +1032,8 @@ public final class RustFpsScene extends PixelScene {
             if (wallAtlas != null) {
                 wallAtlas.dispose();
             }
+            floorCastTexture.dispose();
+            floorCastPixmap.dispose();
             if (wolfHealthIcon != null) {
                 wolfHealthIcon.dispose();
             }

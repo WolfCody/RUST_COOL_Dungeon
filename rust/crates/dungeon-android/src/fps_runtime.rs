@@ -27,7 +27,7 @@ const MAX_MAP_CELLS: usize = 65_536;
 const MAX_RAY_DISTANCE: f32 = 64.0;
 const ENEMY_SIGHT_RANGE: f32 = 10.0;
 const ENEMY_RADIUS: f32 = 0.4;
-const MAX_RENDERED_ENEMIES: usize = 8;
+const MAX_RENDERED_ENEMIES: usize = 32;
 const ENEMY_COUNT_INDEX: usize = 31;
 const ENEMY_DATA_START: usize = 32;
 const ENEMY_DATA_STRIDE: usize = 4;
@@ -36,13 +36,18 @@ const MUZZLE_FLASH_INDEX: usize = BOLT_CYCLE_INDEX + 1;
 const OUTPUT_FLOATS: usize = MUZZLE_FLASH_INDEX + 1;
 const BOLT_CYCLE_SECONDS: f32 = 0.05;
 const MUZZLE_FLASH_SECONDS: f32 = 0.045;
-const COLUMN_FLOATS: usize = 5;
+const COLUMN_FLOATS: usize = 6;
+const DOOR_TILE: i32 = 5;
+const OPEN_DOOR_TILE: i32 = 6;
+const DOOR_OPEN_RADIUS: f32 = 1.35;
+const EXIT_EVENT_RADIUS: f32 = 0.62;
 const LOOK_SENSITIVITY_RADIANS_PER_PIXEL: f32 = 0.0040;
 
 const EVENT_SHOT: u32 = 1;
 const EVENT_RELOAD_STARTED: u32 = 2;
 const EVENT_MAGAZINE_INSERTED: u32 = 4;
 const EVENT_BOLT_RELEASED: u32 = 8;
+const EVENT_EXIT_REACHED: u32 = 16;
 const MAGAZINE_INSERT_PROGRESS: f32 = 0.52;
 
 static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
@@ -51,7 +56,10 @@ static SESSIONS: OnceLock<Mutex<HashMap<jlong, AndroidFpsSession>>> = OnceLock::
 struct FpsSessionConfig {
     width: usize,
     height: usize,
+    entrance_cell: usize,
+    exit_cell: Option<usize>,
     solid: Vec<bool>,
+    tile_types: Vec<i32>,
     player_position: Vec2,
     player_yaw: f32,
     enemy_spawns: Vec<(u64, Vec2, i32, EnemyConfig)>,
@@ -62,6 +70,9 @@ struct AndroidFpsSession {
     width: usize,
     height: usize,
     solid: Vec<bool>,
+    tile_types: Vec<i32>,
+    exit_cell: Option<usize>,
+    exit_triggered: bool,
     runtime: FpsRuntime,
     clock: FixedStepClock,
     pending_look_x: f32,
@@ -111,12 +122,26 @@ impl AndroidFpsSession {
         let FpsSessionConfig {
             width,
             height,
+            entrance_cell,
+            exit_cell,
             solid,
+            tile_types,
             player_position,
             player_yaw,
             enemy_spawns,
             player_hp,
         } = config;
+        let area = width.checked_mul(height)
+            .ok_or_else(|| "FPS level dimensions overflow".to_owned())?;
+        if solid.len() != area || tile_types.len() != area || entrance_cell >= area
+            || exit_cell.is_some_and(|cell| cell >= area) {
+            return Err("FPS level terrain, entrance or exit data is invalid".to_owned());
+        }
+        let spawn_cell = (player_position.y.floor() as usize) * width
+            + player_position.x.floor() as usize;
+        if spawn_cell != entrance_cell {
+            return Err("FPS player must spawn at the supplied entrance cell".to_owned());
+        }
         let collision =
             GridCollision::new(width, height, &solid).map_err(|error| error.to_string())?;
         if !collision.can_occupy(player_position, 0.22) {
@@ -175,6 +200,9 @@ impl AndroidFpsSession {
             width,
             height,
             solid,
+            tile_types,
+            exit_cell,
+            exit_triggered: false,
             runtime,
             clock: FixedStepClock::new(SIMULATION_HZ, MAX_FRAME_SECONDS, MAX_STEPS_PER_FRAME)
                 .map_err(|error| error.to_string())?,
@@ -193,6 +221,29 @@ impl AndroidFpsSession {
             bolt_cycle_remaining: 0.0,
             muzzle_flash_remaining: 0.0,
         })
+    }
+
+    fn open_nearby_doors(&mut self) {
+        let player = self.runtime.player_controller().position();
+        let radius_squared = DOOR_OPEN_RADIUS * DOOR_OPEN_RADIUS;
+        let min_x = (player.x.floor() as isize - 2).max(0) as usize;
+        let min_y = (player.y.floor() as isize - 2).max(0) as usize;
+        let max_x = (player.x.floor() as usize + 2).min(self.width - 1);
+        let max_y = (player.y.floor() as usize + 2).min(self.height - 1);
+        for y in min_y..=max_y {
+            for x in min_x..=max_x {
+                let index = y * self.width + x;
+                if self.tile_types[index] != DOOR_TILE || !self.solid[index] {
+                    continue;
+                }
+                let dx = player.x - (x as f32 + 0.5);
+                let dy = player.y - (y as f32 + 0.5);
+                if dx * dx + dy * dy <= radius_squared {
+                    self.solid[index] = false;
+                    self.tile_types[index] = OPEN_DOOR_TILE;
+                }
+            }
+        }
     }
 
     fn wall_distance(&self) -> Result<Option<f32>, String> {
@@ -293,10 +344,11 @@ impl AndroidFpsSession {
         }
 
         let fixed_delta = self.clock.step_seconds() as f32;
-        let collision =
-            GridCollision::new(self.width, self.height, &self.solid).map_err(|e| e.to_string())?;
 
         for _ in 0..advance.fixed_steps {
+            self.open_nearby_doors();
+            let collision = GridCollision::new(self.width, self.height, &self.solid)
+                .map_err(|error| error.to_string())?;
             // The camera impact follows simulation time, not render-frame time,
             // so high and low frame rates produce the same recovery curve.
             self.camera_impact *= (-14.0 * fixed_delta).exp();
@@ -346,6 +398,17 @@ impl AndroidFpsSession {
                 self.frame_event_flags |= EVENT_BOLT_RELEASED;
             }
             self.last_reload_progress = frame.weapon.reload_progress;
+            if !self.exit_triggered {
+                if let Some(exit_cell) = self.exit_cell {
+                    let exit_x = (exit_cell % self.width) as f32 + 0.5;
+                    let exit_y = (exit_cell / self.width) as f32 + 0.5;
+                    let player = self.runtime.player_controller().position();
+                    if (player.x - exit_x).hypot(player.y - exit_y) <= EXIT_EVENT_RADIUS {
+                        self.frame_event_flags |= EVENT_EXIT_REACHED;
+                        self.exit_triggered = true;
+                    }
+                }
+            }
             self.last_frame = Some(frame);
 
             // Advance the weapon bob only from post-collision velocity. Pushing into
@@ -535,10 +598,16 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             return 0;
         }
     };
+    let tile_types = solid.iter()
+        .map(|is_solid| if *is_solid { 4 } else { 1 })
+        .collect();
     let session = match AndroidFpsSession::new(FpsSessionConfig {
         width: WIDTH,
         height: HEIGHT,
+        entrance_cell: 4 * WIDTH + 4,
+        exit_cell: None,
         solid,
+        tile_types,
         player_position: Vec2::new(4.5, 4.5),
         player_yaw: 0.0,
         enemy_spawns: vec![
@@ -604,11 +673,14 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     _class: JClass<'_>,
     width: jint,
     height: jint,
+    entrance_cell: jint,
+    exit_cell: jint,
     player_x: jfloat,
     player_y: jfloat,
     player_yaw: jfloat,
     player_hp: jint,
     solid: JBooleanArray<'_>,
+    tile_types: JIntArray<'_>,
     enemy_data: JIntArray<'_>,
 ) -> jlong {
     if width <= 0 || height <= 0 {
@@ -629,8 +701,19 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         throw_argument(&mut env, "FPS level player snapshot is invalid");
         return 0;
     }
+    if entrance_cell < 0 || entrance_cell as usize >= area
+        || (exit_cell >= 0 && exit_cell as usize >= area)
+        || player_x.floor() as usize + (player_y.floor() as usize) * width
+            != entrance_cell as usize {
+        throw_argument(&mut env, "FPS level entrance or exit coordinates are invalid");
+        return 0;
+    }
 
     let solid_len = match env.get_array_length(&solid) {
+        Ok(length) => length,
+        Err(_) => return 0,
+    };
+    let tile_len = match env.get_array_length(&tile_types) {
         Ok(length) => length,
         Err(_) => return 0,
     };
@@ -638,14 +721,14 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         Ok(length) => length,
         Err(_) => return 0,
     };
-    if solid_len != area as jint
+    if solid_len != area as jint || tile_len != area as jint
         || enemy_len < 0
         || enemy_len as usize > MAX_RENDERED_ENEMIES * 4
         || enemy_len % 4 != 0
     {
         throw_argument(
             &mut env,
-            "FPS level map or enemy snapshot has an invalid length",
+            "FPS level map, tile or enemy snapshot has an invalid length",
         );
         return 0;
     }
@@ -662,6 +745,13 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         .map(|value| value != 0)
         .collect::<Vec<_>>();
 
+    let mut raw_tile_types = vec![0_i32; area];
+    if env
+        .get_int_array_region(&tile_types, 0, &mut raw_tile_types)
+        .is_err()
+    {
+        return 0;
+    }
     let mut raw_enemies = vec![0_i32; enemy_len as usize];
     if env
         .get_int_array_region(&enemy_data, 0, &mut raw_enemies)
@@ -716,7 +806,10 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     let session = match AndroidFpsSession::new(FpsSessionConfig {
         width,
         height,
+        entrance_cell: entrance_cell as usize,
+        exit_cell: (exit_cell >= 0).then_some(exit_cell as usize),
         solid,
+        tile_types: raw_tile_types,
         player_position: Vec2::new(player_x, player_y),
         player_yaw,
         enemy_spawns,
@@ -879,11 +972,14 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
                     RaySide::Vertical => 0.0,
                     RaySide::Horizontal => 1.0,
                 };
+                let cell_index = hit.cell_y * session.width + hit.cell_x;
+                data[base + 5] = session.tile_types[cell_index] as f32;
             }
             Ok(None) => {
                 data[base] = -1.0;
                 data[base + 1] = 0.0;
                 data[base + 2] = -1.0;
+                data[base + 5] = -1.0;
             }
             Err(error) => {
                 throw_state(&mut env, error.to_string());

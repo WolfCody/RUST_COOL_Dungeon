@@ -89,6 +89,8 @@ public final class RustFpsBridge implements AutoCloseable {
             com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.EVENT_MAGAZINE_INSERTED;
     public static final int EVENT_BOLT_RELEASED =
             com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.EVENT_BOLT_RELEASED;
+    public static final int EVENT_EXIT_REACHED =
+            com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.EVENT_EXIT_REACHED;
 
     public static final int RAY_STRIDE =
             com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.RAY_STRIDE;
@@ -102,6 +104,8 @@ public final class RustFpsBridge implements AutoCloseable {
             com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.RAY_SCREEN_LEFT;
     public static final int RAY_SCREEN_RIGHT =
             com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.RAY_SCREEN_RIGHT;
+    public static final int RAY_MATERIAL =
+            com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.RAY_MATERIAL;
     public static final int VIEWMODEL_FLOATS_PER_TRIANGLE =
             com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge.VIEWMODEL_FLOATS_PER_TRIANGLE;
 
