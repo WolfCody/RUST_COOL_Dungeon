@@ -3,11 +3,12 @@ package com.shatteredpixel.shatteredpixeldungeon.utils;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsLevelSnapshot;
 
 /**
- * Narrow Android/JNI presentation boundary for the Rust-owned FPS test arena.
+ * Narrow Android/JNI boundary for the Rust-owned FPS simulation and GPU data.
  *
- * Gameplay simulation, arena generation, collision, DDA queries, weapon state,
- * damage and AK mesh parsing/projection are owned by Rust. This class only
- * transfers one input snapshot and reusable render buffers per frame.
+ * The original Java Level supplies its generated campaign snapshot. Rust owns
+ * fixed-step simulation, collision, gameplay DDA queries, weapon state, enemy
+ * brains, item snapshots and GPU-ready world/AK vertex streams. Android sends
+ * one input snapshot per frame and uploads mesh revisions only when needed.
  */
 public final class RustFpsBridge implements AutoCloseable {
 
@@ -20,6 +21,13 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int ITEM_DATA_STRIDE = 4;
     public static final int MAX_ITEMS = 64;
     public static final int STATE_FLOATS = 495;
+    public static final int FLASHLIGHT_ON = 452;
+    public static final int BACKPACK_COUNT = 453;
+    public static final int BACKPACK_CAPACITY = 454;
+    public static final int BACKPACK_DATA_START = 455;
+    public static final int BACKPACK_ITEM_STRIDE = 3;
+    public static final int MAX_BACKPACK_ITEMS = 32;
+    public static final int STATE_FLOATS = BACKPACK_DATA_START + MAX_BACKPACK_ITEMS * BACKPACK_ITEM_STRIDE;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
@@ -69,45 +77,25 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int MAX_BACKPACK_ITEMS = 20;
     public static final int GPU_VERTEX_STRIDE = 12;
 
-    public static final int RAY_STRIDE = 6;
-    public static final int RAY_DISTANCE = 0;
-    public static final int RAY_TEXTURE_U = 1;
-    public static final int RAY_SIDE = 2;
-    public static final int RAY_SCREEN_LEFT = 3;
-    public static final int RAY_SCREEN_RIGHT = 4;
-    public static final int RAY_MATERIAL = 5;
-    public static final int VIEWMODEL_FLOATS_PER_TRIANGLE = 12;
-    public static final int VIEWMODEL_METADATA_FLOATS = 3;
-
     private final float[] state = new float[STATE_FLOATS];
-    private final float[] columns;
-    private final float[] ak47Triangles;
     private float[] worldMeshVertices;
     private long worldMeshRevision;
     private final float[] ak47GpuVertices;
+    private final String[] backpackNames;
     private long handle;
 
-    public RustFpsBridge(int renderColumns) {
-        this(renderColumns, null);
-    }
-
-    public RustFpsBridge(int renderColumns, FpsLevelSnapshot levelSnapshot) {
-        if (renderColumns <= 0 || renderColumns > 1024) {
-            throw new IllegalArgumentException("FPS render columns must be between 1 and 1024");
-        }
-
+    public RustFpsBridge(FpsLevelSnapshot levelSnapshot) {
         RustLibrary.ensureLoaded();
         int triangleCount = nativeAk47TriangleCount();
         if (triangleCount <= 0 || triangleCount > 3_200) {
             throw new IllegalStateException("Rust AK + wolf-paw viewmodel asset failed validation");
         }
 
-        columns = new float[renderColumns * RAY_STRIDE];
-        ak47Triangles = new float[triangleCount * VIEWMODEL_FLOATS_PER_TRIANGLE
-                + VIEWMODEL_METADATA_FLOATS];
         if (levelSnapshot == null) {
+            backpackNames = new String[0];
             handle = nativeCreate();
         } else {
+            backpackNames = levelSnapshot.backpackNames.clone();
             handle = nativeCreateFromLevel(
                     levelSnapshot.width,
                     levelSnapshot.height,
@@ -123,7 +111,9 @@ public final class RustFpsBridge implements AutoCloseable {
                     levelSnapshot.solid,
                     levelSnapshot.tileTypes,
                     levelSnapshot.enemyData,
-                    levelSnapshot.itemData);
+                    levelSnapshot.itemData,
+                    levelSnapshot.backpackData,
+                    String.join("\n", levelSnapshot.backpackNames));
         }
         if (handle == 0L) {
             throw new IllegalStateException("Rust FPS runtime did not create a session");
@@ -145,10 +135,6 @@ public final class RustFpsBridge implements AutoCloseable {
 
     public float[] state() {
         return state;
-    }
-
-    public float[] columns() {
-        return columns;
     }
 
     public float[] worldMeshVertices() {
@@ -231,6 +217,10 @@ public final class RustFpsBridge implements AutoCloseable {
         if (written != ak47TriangleCount()) {
             throw new IllegalStateException("Rust AK-47 viewmodel projection failed");
         }
+    public String backpackNameForId(int instanceId) {
+        int index = instanceId - 1;
+        return index >= 0 && index < backpackNames.length
+                ? backpackNames[index] : "Unknown item";
     }
 
     public void resetClock() {
@@ -360,14 +350,11 @@ public final class RustFpsBridge implements AutoCloseable {
     private static native long nativeCreateFromLevel(int width, int height,
             int entranceCell, int exitCell, long worldSeed, int depth, int branch,
             float playerX, float playerY, float playerYaw, int playerHp,
-            boolean[] solid, int[] tileTypes, int[] enemyData, int[] itemData);
+            boolean[] solid, int[] tileTypes, int[] enemyData, int[] itemData,
+            int[] backpackData, String backpackNames);
     private static native int nativeAk47TriangleCount();
     private static native int nativeWorldMeshVertexCount(long handle);
     private static native boolean nativeCopyWorldMesh(long handle, float[] output);
-    private static native int nativeRenderAk47Viewmodel(float width, float height,
-            float recoil, float bobPhase, float cameraPitch, float cameraYawSway,
-            float reloadProgress, float boltCycle, float muzzleFlash,
-            float[] output);
     private static native boolean nativeStep(long handle, float frameSeconds,
             float moveForward, float moveRight, float lookX, float lookY,
             boolean sprint, boolean triggerHeld, boolean reloadPressed,

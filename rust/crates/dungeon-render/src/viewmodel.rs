@@ -247,10 +247,25 @@ fn visit_glb_node(
                 if points.iter().flatten().any(|value| !value.is_finite()) {
                     return Err(ViewmodelError::InvalidGlbMesh);
                 }
-                let base_color = [
+                let source_color = [
                     (face_colors[0][0] + face_colors[1][0] + face_colors[2][0]) / 3.0,
                     (face_colors[0][1] + face_colors[1][1] + face_colors[2][1]) / 3.0,
                     (face_colors[0][2] + face_colors[1][2] + face_colors[2][2]) / 3.0,
+                ];
+                // Refinish the inherited AK furniture as matte black AK-102
+                // polymer while preserving luminance differences for metal parts.
+                let luminance =
+                    source_color[0] * 0.299 + source_color[1] * 0.587 + source_color[2] * 0.114;
+                let finish = match part {
+                    MeshPart::Receiver => [0.34, 0.38, 0.42],
+                    MeshPart::Bolt => [0.42, 0.46, 0.50],
+                    MeshPart::Magazine => [0.27, 0.31, 0.35],
+                    MeshPart::Paws => [1.0, 1.0, 1.0],
+                };
+                let base_color = [
+                    (luminance * finish[0]).clamp(0.0, 1.0),
+                    (luminance * finish[1]).clamp(0.0, 1.0),
+                    (luminance * finish[2]).clamp(0.0, 1.0),
                 ];
                 triangles.push(MeshTriangle {
                     points,
@@ -676,6 +691,7 @@ fn append_ak102_detail_geometry(triangles: &mut Vec<MeshTriangle>) {
     const EDGE_STEEL: [f32; 3] = [0.175, 0.188, 0.196];
     const BLACK: [f32; 3] = [0.024, 0.028, 0.032];
     const WOOD: [f32; 3] = [0.028, 0.033, 0.040];
+    const POLYMER: [f32; 3] = [0.026, 0.030, 0.035];
 
     // Dust cover step and the raised top rail.
     append_weapon_box(
@@ -724,7 +740,7 @@ fn append_ak102_detail_geometry(triangles: &mut Vec<MeshTriangle>) {
             color: DARK_STEEL,
         },
     );
-    append_weapon_box(triangles, [0.69, 0.185, 0.0], [0.42, 0.026, 0.128], WOOD);
+    append_weapon_box(triangles, [0.69, 0.185, 0.0], [0.42, 0.026, 0.128], POLYMER);
     for rib in 0..7 {
         let x = 0.38 + rib as f32 * 0.095;
         append_weapon_box(
@@ -732,6 +748,7 @@ fn append_ak102_detail_geometry(triangles: &mut Vec<MeshTriangle>) {
             [x, 0.214, 0.0],
             [0.021, 0.012, 0.135],
             [0.035, 0.041, 0.049],
+            [0.052, 0.059, 0.066],
         );
     }
 
@@ -807,6 +824,61 @@ fn append_ak102_detail_geometry(triangles: &mut Vec<MeshTriangle>) {
             BLACK,
         );
     }
+
+    // Compact adjustable black polymer stock and butt pad complete the AK-102 finish.
+    append_weapon_box(
+        triangles,
+        [-1.34, -0.17, 0.0],
+        [0.20, 0.105, 0.135],
+        POLYMER,
+    );
+    append_weapon_box(
+        triangles,
+        [-1.55, -0.17, 0.0],
+        [0.055, 0.145, 0.145],
+        DARK_STEEL,
+    );
+    append_weapon_box(triangles, [-1.42, -0.045, 0.0], [0.11, 0.025, 0.13], BLACK);
+
+    // Side-mounted tactical weapon light: clamp, matte tube, bezel and lens.
+    append_weapon_box(triangles, [0.79, 0.255, 0.176], [0.10, 0.032, 0.060], BLACK);
+    append_weapon_box(triangles, [0.93, 0.120, 0.185], [0.19, 0.052, 0.052], BLACK);
+    append_weapon_tube_x(
+        triangles,
+        WeaponTubeX {
+            start_x: 0.99,
+            end_x: 1.18,
+            center_y: 0.12,
+            center_z: 0.185,
+            radius_y: 0.048,
+            radius_z: 0.048,
+            color: DARK_STEEL,
+        },
+    );
+    append_weapon_tube_x(
+        triangles,
+        WeaponTubeX {
+            start_x: 1.18,
+            end_x: 1.225,
+            center_y: 0.12,
+            center_z: 0.185,
+            radius_y: 0.044,
+            radius_z: 0.044,
+            color: EDGE_STEEL,
+        },
+    );
+    append_weapon_tube_x(
+        triangles,
+        WeaponTubeX {
+            start_x: 1.226,
+            end_x: 1.230,
+            center_y: 0.12,
+            center_z: 0.185,
+            radius_y: 0.031,
+            radius_z: 0.031,
+            color: [0.23, 0.26, 0.25],
+        },
+    );
 
     // Receiver pins, selector lever and safety markings add a readable side profile.
     for z in [-0.164_f32, 0.164_f32] {
@@ -1512,6 +1584,13 @@ mod tests {
             .iter()
             .any(|triangle| triangle.part == MeshPart::Flashlight
                 && triangle.base_color[0] >= 0.15));
+            .filter(|triangle| triangle.part != MeshPart::Paws)
+            .all(|triangle| triangle.base_color[0] <= triangle.base_color[1] * 1.25));
+        assert!(mesh.triangles.iter().any(|triangle| {
+            triangle.part == MeshPart::Receiver
+                && triangle.base_color[0] < 0.12
+                && triangle.base_color[1] < 0.14
+        }));
     }
 
     #[test]

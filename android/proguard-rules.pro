@@ -37,9 +37,6 @@
 -keep class com.shatteredpixel.shatteredpixeldungeon.utils.RustGameModeBridge {
     native <methods>;
 }
--keep class com.shatteredpixel.shatteredpixeldungeon.fps.RustFpsBridge {
-    native <methods>;
-}
 -keep class com.shatteredpixel.shatteredpixeldungeon.fps.RustGameModeBridge {
     native <methods>;
 }
@@ -79,7 +76,7 @@
     native <methods>;
 }
 
-# JNI entry points for Rust-owned FPS simulation and AK viewmodel.
+# JNI entry points for Rust-owned FPS simulation and GPU viewmodel mesh data.
 -keep class com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge {
     native <methods>;
 }

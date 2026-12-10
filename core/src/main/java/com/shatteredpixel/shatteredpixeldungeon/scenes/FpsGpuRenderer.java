@@ -77,6 +77,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "uniform vec3 u_flashlightPos;",
             "uniform vec3 u_flashlightDirection;",
             "uniform float u_flashlightEnabled;",
+            "uniform vec3 u_flashlightColor;",
+            "uniform float u_flashlightIntensity;",
             "out vec4 fragColor;",
             "void main() {",
             "  vec3 normal = normalize(v_normal);",
@@ -97,6 +99,12 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  float spotlightRange = max(1.0 - spotlightDistance / 10.0, 0.0);",
             "  float spotlightDiffuse = max(dot(normal, -spotlightRay), 0.0);",
             "  lit += vec3(0.62, 0.66, 0.68) * spotlightCone * spotlightRange * spotlightRange * spotlightDiffuse * u_flashlightEnabled * 1.45;",
+            "  vec3 fromLamp = v_worldPos - u_flashlightPos;",
+            "  float lampDistance = length(fromLamp);",
+            "  float lampAttenuation = max(1.0 - lampDistance / 8.5, 0.0);",
+            "  float lampCone = smoothstep(0.72, 0.91, dot(normalize(fromLamp + vec3(0.00001)), normalize(u_flashlightDirection)));",
+            "  float lampDiffuse = max(dot(normal, normalize(-fromLamp + vec3(0.00001))), 0.0);",
+            "  lit += u_flashlightColor * lampAttenuation * lampAttenuation * lampCone * lampDiffuse * u_flashlightIntensity * 2.4;",
             "  float fog = exp(-u_fogDensity * v_viewDepth);",
             "  vec3 colour = mix(u_fogColor, lit, clamp(fog, 0.0, 1.0));",
             "  fragColor = vec4(colour, v_color.a);",
@@ -166,6 +174,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private final Vector3 axisX = new Vector3();
     private final Vector3 axisY = new Vector3();
     private final Vector3 axisZ = new Vector3();
+    private final Vector3 flashlightPosition = new Vector3();
+    private final Vector3 flashlightDirection = new Vector3();
 
     private Mesh worldMesh;
     private Mesh enemyMesh;
@@ -260,14 +270,30 @@ public final class FpsGpuRenderer implements AutoCloseable {
                     .mulAdd(up, -1.20f);
             float flash = clamp(state[RustFpsBridge.MUZZLE_FLASH], 0.0f, 1.0f);
 
-            drawWorldMesh(worldMesh, worldVertexCount, worldCamera, flashPosition, flash, 0.075f);
-            drawWorldMesh(enemyMesh, enemyVertexCount, worldCamera, flashPosition, flash, 0.075f);
-            drawWorldMesh(itemMesh, itemVertexCount, worldCamera, flashPosition, flash, 0.075f);
+            // Calculate the exact mounted-light transform from the same AK-102
+            // model matrix used for the weapon and both attached wolf paws.
+            configureWeaponCamera(targetSize[0], targetSize[1], state);
+            buildWeaponModelMatrix(state);
+            flashlightPosition.set(weaponPosition)
+                    .mulAdd(axisX, 1.23f)
+                    .mulAdd(axisY, 0.12f)
+                    .mulAdd(axisZ, 0.185f);
+            flashlightDirection.set(axisX).nor();
+            float flashlightIntensity = clamp(state[RustFpsBridge.FLASHLIGHT_ON], 0.0f, 1.0f);
+
+            drawWorldMesh(worldMesh, worldVertexCount, worldCamera, flashPosition, flash,
+                    flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f);
+            drawWorldMesh(enemyMesh, enemyVertexCount, worldCamera, flashPosition, flash,
+                    flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f);
+            drawWorldMesh(itemMesh, itemVertexCount, worldCamera, flashPosition, flash,
+                    flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f);
 
             // A separate foreground depth pass: retain world colour, clear only
             // depth, then depth-test the rifle and attached wolf paws together.
             gl.glClear(GL30.GL_DEPTH_BUFFER_BIT);
             drawWeaponMesh(weaponVertices.length / STRIDE, flashPosition, flash);
+            drawWeaponMesh(weaponVertices.length / STRIDE, flashPosition, flash,
+                    flashlightPosition, flashlightDirection, flashlightIntensity);
         } finally {
             sceneBuffer.end();
         }
@@ -293,13 +319,15 @@ public final class FpsGpuRenderer implements AutoCloseable {
     }
 
     private void drawWorldMesh(Mesh mesh, int vertexCount, PerspectiveCamera camera,
-                               Vector3 flashPosition, float flash, float fogDensity) {
+                               Vector3 flashPosition, float flash, Vector3 lampPosition,
+                               Vector3 lampDirection, float lampIntensity, float fogDensity) {
         if (mesh == null || vertexCount <= 0) {
             return;
         }
         worldShader.begin();
         try {
-            setWorldUniforms(camera, flashPosition, flash, fogDensity, identityMatrix);
+            setWorldUniforms(camera, flashPosition, flash, lampPosition, lampDirection,
+                    lampIntensity, fogDensity, identityMatrix);
             mesh.render(worldShader, GL20.GL_TRIANGLES, 0, vertexCount);
         } finally {
             worldShader.end();
@@ -316,6 +344,12 @@ public final class FpsGpuRenderer implements AutoCloseable {
         try {
             setWorldUniforms(weaponCamera, flashPosition, flash, 0.0f, modelMatrix);
             worldShader.setUniformf("u_flashlightEnabled", 0.0f);
+    private void drawWeaponMesh(int vertexCount, Vector3 flashPosition, float flash,
+                                Vector3 lampPosition, Vector3 lampDirection, float lampIntensity) {
+        worldShader.begin();
+        try {
+            setWorldUniforms(weaponCamera, flashPosition, flash, lampPosition, lampDirection,
+                    lampIntensity, 0.0f, modelMatrix);
             weaponMesh.render(worldShader, GL20.GL_TRIANGLES, 0, vertexCount);
         } finally {
             worldShader.end();
@@ -326,7 +360,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
     }
 
     private void setWorldUniforms(PerspectiveCamera camera, Vector3 flashPosition,
-                                  float flash, float fogDensity, Matrix4 model) {
+                                  float flash, Vector3 lampPosition, Vector3 lampDirection,
+                                  float lampIntensity, float fogDensity, Matrix4 model) {
         worldShader.setUniformMatrix("u_projViewTrans", camera.combined);
         worldShader.setUniformMatrix("u_view", camera.view);
         worldShader.setUniformMatrix("u_model", model);
@@ -345,6 +380,11 @@ public final class FpsGpuRenderer implements AutoCloseable {
         worldShader.setUniformf("u_flashlightDirection",
                 flashlightDirection.x, flashlightDirection.y, flashlightDirection.z);
         worldShader.setUniformf("u_flashlightEnabled", flashlightEnabled);
+                lampPosition.x, lampPosition.y, lampPosition.z);
+        worldShader.setUniformf("u_flashlightDirection",
+                lampDirection.x, lampDirection.y, lampDirection.z);
+        worldShader.setUniformf("u_flashlightColor", 0.72f, 0.78f, 0.72f);
+        worldShader.setUniformf("u_flashlightIntensity", lampIntensity);
     }
 
     private void updateCamera(float[] state, int width, int height) {
@@ -426,6 +466,17 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 .mulAdd(right, -0.57f).nor().scl(modelScale);
         axisY.set(up).scl(modelScale);
         axisZ.set(axisX).crs(axisY).nor().scl(modelScale);
+        // The glTF's local +X axis is the barrel/muzzle. Aim it forward and
+        // slightly across the view so the muzzle sits near the reticle while
+        // the stock and rear paw remain in the lower-right Bodycam frame.
+        weaponPosition.set(weaponCamera.position)
+                .mulAdd(weaponCamera.direction, 0.78f)
+                .mulAdd(right, 0.34f + bobX + sway * 0.08f)
+                .mulAdd(up, -0.38f + bobY - recoil * 0.10f);
+
+        axisX.set(weaponCamera.direction).mulAdd(right, -0.28f).nor().scl(0.32f);
+        axisY.set(up).scl(0.32f);
+        axisZ.set(axisX).crs(up).nor().scl(0.32f);
 
         modelMatrix.idt();
         float[] values = modelMatrix.val;
@@ -465,7 +516,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             float rightX = (float)Math.cos(yaw);
             float rightY = -(float)Math.sin(yaw);
             float hpFraction = clamp(state[base + 2] / 80.0f, 0.0f, 1.0f);
-            int visualKind = Math.max(0, Math.min(15, (int)state[base + 4]));
+            int visualKind = Math.max(0, Math.min(23, (int)state[base + 4]));
 
             appendEnemyArchetype(builder, visualKind, x, y,
                     forwardX, forwardY, rightX, rightY, hpFraction);

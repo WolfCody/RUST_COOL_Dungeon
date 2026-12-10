@@ -5,19 +5,13 @@ import com.badlogic.gdx.Input;
 import com.badlogic.gdx.InputAdapter;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.OrthographicCamera;
-import com.badlogic.gdx.graphics.VertexAttribute;
-import com.badlogic.gdx.graphics.VertexAttributes;
-import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.Pixmap;
-import com.badlogic.gdx.graphics.glutils.FrameBuffer;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.utils.Base64Coder;
-import com.shatteredpixel.shatteredpixeldungeon.Assets;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.GamesInProgress;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
@@ -39,18 +33,16 @@ import com.watabou.noosa.Visual;
 import com.watabou.noosa.audio.Music;
 
 /**
- * Android first-person renderer for real dungeon floors.
+ * Android first-person scene for the original seeded campaign.
  *
- * Java is deliberately limited to LibGDX input collection, screen navigation
- * and rasterizing screen-space data. Rust owns the demo arena, fixed-step
- * simulation, camera state, collision, AK mesh/material parsing, viewmodel
- * projection, weapon, enemy AI and damage.
+ * The original Java Level remains the generator and campaign authority.
+ * Rust owns the fixed-step FPS simulation, collision, weapon, hitscan, enemy
+ * profiles, item snapshot, world mesh and animated model-space AK viewmodel.
+ * FpsGpuRenderer submits the resulting meshes through the existing LibGDX
+ * GLES3/EGL context; this scene owns input, HUD and campaign hand-off.
  */
 public final class RustFpsScene extends PixelScene {
 
-    private static final int VIEW_COLUMNS = 192;
-    private static final float FIELD_OF_VIEW = (float)Math.toRadians(100.0);
-    private static final float MAX_VIEW_DISTANCE = 24.0f;
     private static final float MOVE_RADIUS = 58.0f;
     private static final float RELOAD_X = 0.68f;
     private static final float RELOAD_TOP = 0.46f;
@@ -64,6 +56,14 @@ public final class RustFpsScene extends PixelScene {
     private static final float PACK_TOP = 0.08f;
     private static final float PACK_WIDTH = 0.14f;
     private static final float PACK_HEIGHT = 0.055f;
+    private static final float FLASHLIGHT_X = 0.82f;
+    private static final float FLASHLIGHT_TOP = 0.60f;
+    private static final float FLASHLIGHT_WIDTH = 0.12f;
+    private static final float FLASHLIGHT_HEIGHT = 0.065f;
+    private static final float BACKPACK_X = 0.055f;
+    private static final float BACKPACK_TOP = 0.60f;
+    private static final float BACKPACK_WIDTH = 0.14f;
+    private static final float BACKPACK_HEIGHT = 0.065f;
 
     private static FpsLevelSnapshot pendingLevelSnapshot;
     private static boolean launchNewRunOnFirstFloor;
@@ -74,7 +74,6 @@ public final class RustFpsScene extends PixelScene {
     private FpsAudio audio;
     private int lastAudioEventFlags;
     private FpsFrameLayer frameLayer;
-    private FpsWeaponOverlay weaponOverlay;
     private FpsTouchInput touchInput;
     private BackArea backArea;
     private ReloadArea reloadArea;
@@ -89,6 +88,7 @@ public final class RustFpsScene extends PixelScene {
     private boolean reloadPressed;
     private boolean flashlightTogglePressed;
     private boolean backpackOpen;
+    private boolean inventoryOpen;
     private RuntimeException runtimeFailure;
     private boolean previousMusicEnabled;
     private boolean musicStateCaptured;
@@ -167,7 +167,7 @@ public final class RustFpsScene extends PixelScene {
 
         activeLevelSnapshot = pendingLevelSnapshot;
         pendingLevelSnapshot = null;
-        bridge = new RustFpsBridge(VIEW_COLUMNS, activeLevelSnapshot);
+        bridge = new RustFpsBridge(activeLevelSnapshot);
         audio = new FpsAudio(bridge);
 
         frameLayer = new FpsFrameLayer();
@@ -189,6 +189,10 @@ public final class RustFpsScene extends PixelScene {
         backpackArea = new BackpackArea(viewWidth * PACK_X,
                 viewHeight * (1.0f - PACK_TOP - PACK_HEIGHT),
                 viewWidth * PACK_WIDTH, viewHeight * PACK_HEIGHT);
+        flashlightArea = new FlashlightArea(viewWidth * FLASHLIGHT_X, viewHeight * FLASHLIGHT_TOP,
+                viewWidth * FLASHLIGHT_WIDTH, viewHeight * FLASHLIGHT_HEIGHT);
+        backpackArea = new BackpackArea(viewWidth * BACKPACK_X, viewHeight * BACKPACK_TOP,
+                viewWidth * BACKPACK_WIDTH, viewHeight * BACKPACK_HEIGHT);
         add(backArea);
         add(reloadArea);
         add(flashlightArea);
@@ -365,6 +369,12 @@ public final class RustFpsScene extends PixelScene {
             right = 0.0f;
             lookDeltaX = 0.0f;
             lookDeltaY = 0.0f;
+        boolean fire = triggerHeld || Gdx.input.isKeyPressed(Input.Keys.SPACE);
+        boolean reload = reloadPressed || Gdx.input.isKeyJustPressed(Input.Keys.R);
+        boolean flashlightToggle = flashlightTogglePressed
+                || Gdx.input.isKeyJustPressed(Input.Keys.F);
+        if (Gdx.input.isKeyJustPressed(Input.Keys.I)) {
+            inventoryOpen = !inventoryOpen;
         }
 
         try {
@@ -476,6 +486,7 @@ public final class RustFpsScene extends PixelScene {
             if (touchInput != null) {
                 touchInput.reset();
             }
+            inventoryOpen = !inventoryOpen;
         }
     }
 
@@ -496,6 +507,7 @@ public final class RustFpsScene extends PixelScene {
 
             // Noosa handles the action buttons; the touch adapter only owns
             // movement, look and fire. The backpack panel blocks world controls.
+            // Let the Noosa pointer areas handle all fixed action buttons.
             if ((backArea != null && backArea.overlapsScreenPoint(screenX, screenY))
                     || (reloadArea != null && reloadArea.overlapsScreenPoint(screenX, screenY))
                     || (flashlightArea != null && flashlightArea.overlapsScreenPoint(screenX, screenY))
@@ -618,57 +630,7 @@ public final class RustFpsScene extends PixelScene {
     }
 
     private final class FpsFrameLayer extends Visual {
-        private static final String BODYCAM_VERTEX_SHADER =
-                "attribute vec4 a_position;\n"
-                + "attribute vec4 a_color;\n"
-                + "attribute vec2 a_texCoord0;\n"
-                + "uniform mat4 u_projTrans;\n"
-                + "varying vec4 v_color;\n"
-                + "varying vec2 v_texCoords;\n"
-                + "void main() {\n"
-                + "  v_color = a_color;\n"
-                + "  v_texCoords = a_texCoord0;\n"
-                + "  gl_Position = u_projTrans * a_position;\n"
-                + "}\n";
 
-        private static final String BODYCAM_FRAGMENT_SHADER =
-                "#ifdef GL_ES\n"
-                + "precision mediump float;\n"
-                + "#endif\n"
-                + "uniform sampler2D u_texture;\n"
-                + "uniform vec2 u_resolution;\n"
-                + "uniform float u_lens;\n"
-                + "uniform float u_chroma;\n"
-                + "uniform float u_vignette;\n"
-                + "uniform float u_grain;\n"
-                + "uniform float u_scanlines;\n"
-                + "uniform float u_time;\n"
-                + "varying vec4 v_color;\n"
-                + "varying vec2 v_texCoords;\n"
-                + "float hash(vec2 p) {\n"
-                + "  p = fract(p * vec2(123.34, 456.21));\n"
-                + "  p += dot(p, p + 45.32);\n"
-                + "  return fract(p.x * p.y);\n"
-                + "}\n"
-                + "void main() {\n"
-                + "  float aspect = u_resolution.x / max(1.0, u_resolution.y);\n"
-                + "  vec2 centred = (v_texCoords - 0.5) * vec2(aspect, 1.0);\n"
-                + "  float radius2 = dot(centred, centred);\n"
-                + "  vec2 warped = centred * (1.0 + u_lens * radius2);\n"
-                + "  vec2 uv = 0.5 + warped / vec2(aspect, 1.0);\n"
-                + "  vec2 direction = normalize(centred + vec2(0.00001));\n"
-                + "  vec2 fringe = direction * (u_chroma * radius2) / vec2(aspect, 1.0);\n"
-                + "  float red = texture2D(u_texture, uv + fringe).r;\n"
-                + "  float green = texture2D(u_texture, uv).g;\n"
-                + "  float blue = texture2D(u_texture, uv - fringe).b;\n"
-                + "  float inside = step(0.0, uv.x) * step(uv.x, 1.0)\n"
-                + "      * step(0.0, uv.y) * step(uv.y, 1.0);\n"
-                + "  float vignette = 1.0 - u_vignette * smoothstep(0.08, 0.82, radius2);\n"
-                + "  float grain = (hash(gl_FragCoord.xy + u_time) - 0.5) * u_grain;\n"
-                + "  float scan = 1.0 - u_scanlines * (0.5 + 0.5 * sin(gl_FragCoord.y * 3.14159));\n"
-                + "  vec3 colour = vec3(red, green, blue) * vignette * scan + grain;\n"
-                + "  gl_FragColor = vec4(max(colour, vec3(0.0)) * inside, 1.0) * v_color;\n"
-                + "}\n";
 
         private static final String WOLF_HEALTH_ICON_BASE64 =
                 "iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAYAAACM/rhtAAAIKElEQVR42u1YbUxU2Rl+zrkfM/cOCFrRHVQYHAQF2SLRrdpW"
@@ -705,41 +667,13 @@ public final class RustFpsScene extends PixelScene {
         private final ShapeRenderer shapes = new ShapeRenderer();
         private final SpriteBatch batch = new SpriteBatch();
         private final BitmapFont font = new BitmapFont();
-        private final OrthographicCamera renderCamera = new OrthographicCamera();
         private final OrthographicCamera hudCamera = new OrthographicCamera();
-        private static final int FLOOR_CAST_WIDTH = 192;
-        private static final int FLOOR_CAST_HEIGHT = 144;
-        private final Texture wallAtlas;
-        private final Texture floorCastTexture;
-        private final Pixmap floorCastPixmap;
         private final Texture wolfHealthIcon;
         private final Color healthColor = new Color();
         private final FpsGpuRenderer gpuRenderer;
-        private FrameBuffer bodycamBuffer;
-        private ShaderProgram bodycamShader;
-        private int bodycamWidth = -1;
-        private int bodycamHeight = -1;
-        private int grainFrame;
 
         FpsFrameLayer() {
             super(0.0f, 0.0f, Camera.main.width, Camera.main.height);
-
-            Texture atlas = null;
-            try {
-                String atlasPath = activeLevelSnapshot != null
-                        && activeLevelSnapshot.wallTexturePath != null
-                        ? activeLevelSnapshot.wallTexturePath : Assets.Environment.TILES_PRISON;
-                atlas = new Texture(Gdx.files.internal(atlasPath));
-                atlas.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
-            } catch (RuntimeException ignored) {
-                // Keep the solid-color fallback if an optional texture cannot be loaded.
-            }
-            wallAtlas = atlas;
-            floorCastPixmap = new Pixmap(FLOOR_CAST_WIDTH, FLOOR_CAST_HEIGHT,
-                    Pixmap.Format.RGBA8888);
-            floorCastTexture = new Texture(floorCastPixmap);
-            floorCastTexture.setFilter(Texture.TextureFilter.Nearest,
-                    Texture.TextureFilter.Nearest);
 
             Texture healthIcon = null;
             Pixmap healthPixmap = null;
@@ -797,463 +731,29 @@ public final class RustFpsScene extends PixelScene {
             shapes.end();
 
             drawHud(width, height);
+            drawBackpackPanel(width, height);
             Gdx.gl.glDisable(GL20.GL_BLEND);
         }
 
-        private FrameBuffer ensureBodycamBuffer(int width, int height) {
-            if (width <= 0 || height <= 0) {
-                return null;
-            }
-            if (bodycamBuffer != null && width == bodycamWidth && height == bodycamHeight) {
-                return bodycamBuffer;
-            }
-            if (bodycamBuffer != null) {
-                bodycamBuffer.dispose();
-                bodycamBuffer = null;
-            }
-            try {
-                bodycamBuffer = new FrameBuffer(Pixmap.Format.RGBA8888, width, height, false);
-                bodycamWidth = width;
-                bodycamHeight = height;
-                bodycamBuffer.getColorBufferTexture().setFilter(
-                        Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
-                return bodycamBuffer;
-            } catch (RuntimeException error) {
-                Gdx.app.error("RustFpsScene", "Unable to allocate bodycam framebuffer", error);
-                bodycamWidth = -1;
-                bodycamHeight = -1;
-                return null;
-            }
-        }
+        
 
-        private void drawBodycamPostProcess(float width, float height, float[] state) {
-            hudCamera.setToOrtho(false, width, height);
-            batch.setProjectionMatrix(hudCamera.combined);
-            batch.setShader(bodycamShader);
-            batch.disableBlending();
-            batch.begin();
-            bodycamShader.setUniformi("u_texture", 0);
-            bodycamShader.setUniformf("u_resolution", width, height);
-            bodycamShader.setUniformf("u_lens",
-                    clamp(state[RustFpsBridge.LENS_DISTORTION] * 0.50f, -0.15f, 0.22f));
-            bodycamShader.setUniformf("u_chroma",
-                    clamp(state[RustFpsBridge.CHROMATIC_ABERRATION] * 1.65f, 0.0f, 0.06f));
-            bodycamShader.setUniformf("u_vignette",
-                    clamp(state[RustFpsBridge.VIGNETTE] * 1.15f, 0.0f, 0.72f));
-            bodycamShader.setUniformf("u_grain",
-                    clamp(state[RustFpsBridge.SENSOR_GRAIN] * 0.72f, 0.0f, 0.08f));
-            bodycamShader.setUniformf("u_scanlines",
-                    clamp(state[RustFpsBridge.SCANLINE_STRENGTH] * 0.52f, 0.0f, 0.035f));
-            bodycamShader.setUniformf("u_time", ++grainFrame * 0.016f);
-            // FrameBuffer textures are vertically inverted relative to screen space.
-            batch.draw(bodycamBuffer.getColorBufferTexture(), 0.0f, 0.0f, width, height,
-                    0.0f, 1.0f, 1.0f, 0.0f);
-            batch.end();
-            batch.setShader(null);
-            batch.enableBlending();
-        }
+        
 
-        private void drawFloorAndCeiling(float width, float height) {
-            float[] state = bridge.state();
-            float playerX = state[RustFpsBridge.PLAYER_X];
-            float playerY = state[RustFpsBridge.PLAYER_Y];
-            float yaw = state[RustFpsBridge.PLAYER_YAW];
-            float horizon = cameraHorizon(height, state[RustFpsBridge.PLAYER_PITCH]);
-            int[] tiles = activeLevelSnapshot == null ? null : activeLevelSnapshot.tileTypes;
+        
 
-            for (int py = 0; py < FLOOR_CAST_HEIGHT; py++) {
-                float screenY = (py + 0.5f) * height / FLOOR_CAST_HEIGHT;
-                float verticalOffset = Math.abs(screenY - horizon);
-                boolean floor = screenY < horizon;
-                float rowDistance = Math.min(MAX_VIEW_DISTANCE,
-                        0.38f * height / Math.max(1.0f, verticalOffset));
-                for (int px = 0; px < FLOOR_CAST_WIDTH; px++) {
-                    float normalized = (px + 0.5f) / FLOOR_CAST_WIDTH;
-                    float angle = yaw + (normalized - 0.5f) * FIELD_OF_VIEW;
-                    float worldX = playerX + (float)Math.sin(angle) * rowDistance;
-                    float worldY = playerY + (float)Math.cos(angle) * rowDistance;
-                    float fx = worldX - (float)Math.floor(worldX);
-                    float fy = worldY - (float)Math.floor(worldY);
-                    int cellX = (int)Math.floor(worldX);
-                    int cellY = (int)Math.floor(worldY);
-                    int tile = -1;
-                    if (tiles != null && cellX >= 0 && cellY >= 0
-                            && cellX < activeLevelSnapshot.width
-                            && cellY < activeLevelSnapshot.height) {
-                        tile = tiles[cellY * activeLevelSnapshot.width + cellX];
-                    }
+        
 
-                    float grain = ((int)(Math.floor(worldX * 11.0f)
-                            + Math.floor(worldY * 7.0f)) & 1) == 0 ? 0.94f : 1.0f;
-                    float mortar = (fx < 0.035f || fy < 0.035f) ? 0.60f : 1.0f;
-                    float red;
-                    float green;
-                    float blue;
-                    if (floor) {
-                        if (tile == 29) {
-                            red = 0.035f; green = 0.095f; blue = 0.105f;
-                        } else if (tile == 2 || tile == 15 || tile == 30) {
-                            red = 0.055f; green = 0.105f; blue = 0.060f;
-                        } else {
-                            red = 0.105f; green = 0.095f; blue = 0.075f;
-                        }
-                        float puddle = (float)Math.sin(worldX * 2.7f + worldY * 1.9f);
-                        if (tile == 29) {
-                            blue += Math.max(0.0f, puddle) * 0.025f;
-                            green += Math.max(0.0f, puddle) * 0.018f;
-                        } else if (puddle > 0.72f) {
-                            green += 0.018f;
-                        }
-                    } else {
-                        float seam = (fx < 0.045f || fy < 0.045f) ? 0.58f : 1.0f;
-                        red = 0.080f * seam;
-                        green = 0.078f * seam;
-                        blue = 0.065f * seam;
-                        if (((int)Math.floor(worldX * 0.5f)
-                                + (int)Math.floor(worldY * 0.5f)) % 3 == 0) {
-                            green *= 1.12f;
-                        }
-                    }
+        
 
-                    float fog = clamp(1.0f - rowDistance / 30.0f, 0.10f, 1.0f);
-                    float ambient = floor ? 1.0f : 0.82f;
-                    floorCastPixmap.setColor(
-                            clamp(red * grain * mortar * fog * ambient, 0.0f, 1.0f),
-                            clamp(green * grain * mortar * fog * ambient, 0.0f, 1.0f),
-                            clamp(blue * grain * mortar * fog * ambient, 0.0f, 1.0f),
-                            1.0f);
-                    floorCastPixmap.drawPixel(px, py);
-                }
-            }
+        
 
-            floorCastTexture.draw(floorCastPixmap, 0, 0);
-            batch.setProjectionMatrix(renderCamera.combined);
-            batch.setColor(Color.WHITE);
-            batch.begin();
-            batch.draw(floorCastTexture, 0.0f, 0.0f, width, height);
-            batch.end();
-        }
+        
 
-        private void drawRoom(float width, float height) {
-            float pitch = bridge.state()[RustFpsBridge.PLAYER_PITCH];
-            float horizon = cameraHorizon(height, pitch);
+        
 
-            float[] rays = bridge.columns();
-            int columns = bridge.columnCount();
-            for (int column = 0; column < columns; column++) {
-                int base = column * RustFpsBridge.RAY_STRIDE;
-                float distance = rays[base + RustFpsBridge.RAY_DISTANCE];
-                if (distance < 0.0f) {
-                    continue;
-                }
+        
 
-                float corrected = Math.max(0.14f, distance);
-                float wallHeight = Math.min(height * 1.8f, height * 0.76f / corrected);
-                float shade = clamp(1.0f - corrected / 24.0f, 0.10f, 0.90f);
-                float side = rays[base + RustFpsBridge.RAY_SIDE];
-                float textureU = rays[base + RustFpsBridge.RAY_TEXTURE_U];
-                float mortar = ((int)(textureU * 10.0f) % 4 == 0) ? 0.76f : 1.0f;
-                float sideShade = side > 0.5f ? 0.72f : 1.0f;
-                float red = (0.18f + shade * 0.10f) * shade * sideShade * mortar;
-                float green = (0.17f + shade * 0.09f) * shade * sideShade * mortar;
-                float blue = (0.15f + shade * 0.08f) * shade * sideShade * mortar;
-                float left = rays[base + RustFpsBridge.RAY_SCREEN_LEFT] * width;
-                float right = rays[base + RustFpsBridge.RAY_SCREEN_RIGHT] * width;
-                float columnWidth = Math.max(1.0f, right - left);
-                float bottom = horizon - wallHeight * 0.5f;
-
-                shapes.setColor(red, green, blue, 1.0f);
-                shapes.rect(left, bottom, columnWidth + 1.0f, wallHeight);
-
-                if (((int)(textureU * 18.0f) % 5) == 0) {
-                    shapes.setColor(0.018f, 0.020f, 0.021f, 0.52f);
-                    shapes.rect(left, bottom, Math.max(1.0f, columnWidth * 0.20f), wallHeight);
-                }
-            }
-        }
-
-        private void drawWallTextures(float width, float height) {
-            if (wallAtlas == null) {
-                return;
-            }
-
-            float[] rays = bridge.columns();
-            int columns = bridge.columnCount();
-            float pitch = bridge.state()[RustFpsBridge.PLAYER_PITCH];
-            float horizon = cameraHorizon(height, pitch);
-
-            batch.setProjectionMatrix(renderCamera.combined);
-            batch.begin();
-            for (int column = 0; column < columns; column++) {
-                int base = column * RustFpsBridge.RAY_STRIDE;
-                float distance = rays[base + RustFpsBridge.RAY_DISTANCE];
-                if (distance < 0.0f) {
-                    continue;
-                }
-
-                float corrected = Math.max(0.14f, distance);
-                float wallHeight = Math.min(height * 1.8f, height * 0.76f / corrected);
-                float left = rays[base + RustFpsBridge.RAY_SCREEN_LEFT] * width;
-                float right = rays[base + RustFpsBridge.RAY_SCREEN_RIGHT] * width;
-                float columnWidth = Math.max(1.0f, right - left);
-                float bottom = horizon - wallHeight * 0.5f;
-
-                float shade = clamp(1.0f - corrected / MAX_VIEW_DISTANCE, 0.13f, 0.92f);
-                if (rays[base + RustFpsBridge.RAY_SIDE] > 0.5f) {
-                    shade *= 0.76f;
-                }
-
-                float u = rays[base + RustFpsBridge.RAY_TEXTURE_U];
-                int material = (int)rays[base + RustFpsBridge.RAY_MATERIAL];
-                int atlasTile = wallAtlasTileIndex(material);
-                int sourceX = (atlasTile % 16) * 16
-                        + 1 + Math.min(13, Math.max(0, (int)(u * 14.0f)));
-                int sourceY = (atlasTile / 16) * 16;
-                float materialShade = material == 12 || material == 33 || material == 34
-                        ? 0.78f : (material == 10 || material == 31 || material == 38
-                        ? 0.84f : 0.96f);
-                batch.setColor(shade * materialShade, shade * materialShade,
-                        shade * materialShade, 0.98f);
-                batch.draw(wallAtlas, left, bottom, columnWidth + 0.8f, wallHeight,
-                        sourceX, sourceY, 2, 16, false, false);
-            }
-            batch.end();
-            batch.setColor(Color.WHITE);
-            Gdx.gl.glEnable(GL20.GL_BLEND);
-            Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
-        }
-
-        private void drawFloorItems(float width, float height) {
-            if (activeLevelSnapshot == null || activeLevelSnapshot.itemData == null) {
-                return;
-            }
-            int[] items = activeLevelSnapshot.itemData;
-            float[] state = bridge.state();
-            float[] rays = bridge.columns();
-            int count = Math.min(activeLevelSnapshot.totalItemHeaps,
-                    items.length / FpsLevelSnapshot.ITEM_STRIDE);
-
-            for (int index = 0; index < count; index++) {
-                int base = index * FpsLevelSnapshot.ITEM_STRIDE;
-                float itemX = items[base] + 0.5f;
-                float itemY = items[base + 1] + 0.5f;
-                float dx = itemX - state[RustFpsBridge.PLAYER_X];
-                float dy = itemY - state[RustFpsBridge.PLAYER_Y];
-                float distance = (float)Math.sqrt(dx * dx + dy * dy);
-                if (distance < 0.12f || distance > MAX_VIEW_DISTANCE) {
-                    continue;
-                }
-
-                float angle = (float)Math.atan2(dx, dy) - state[RustFpsBridge.PLAYER_YAW];
-                angle = (float)Math.atan2(Math.sin(angle), Math.cos(angle));
-                if (Math.abs(angle) >= FIELD_OF_VIEW * 0.5f) {
-                    continue;
-                }
-                int column = clampToColumn((int)((angle / FIELD_OF_VIEW + 0.5f)
-                        * bridge.columnCount()));
-                float wallDistance = rays[column * RustFpsBridge.RAY_STRIDE
-                        + RustFpsBridge.RAY_DISTANCE];
-                if (wallDistance >= 0.0f && distance >= wallDistance) {
-                    continue;
-                }
-
-                float centerX = width * (0.5f
-                        + (float)Math.tan(angle) / (float)Math.tan(FIELD_OF_VIEW * 0.5f) * 0.5f);
-                float size = clamp(height * 0.11f / distance, 2.0f, height * 0.16f);
-                float horizon = cameraHorizon(height, state[RustFpsBridge.PLAYER_PITCH]);
-                float groundY = horizon - height * 0.20f / distance;
-                int heapType = items[base + 2];
-                int amount = Math.max(1, items[base + 3]);
-
-                if (heapType >= 2 && heapType <= 4) {
-                    shapes.setColor(0.28f, 0.20f, 0.10f, 1.0f);
-                    shapes.rect(centerX - size * 0.48f, groundY,
-                            size * 0.96f, size * 0.62f);
-                    if (heapType == 4) {
-                        shapes.setColor(0.28f, 0.58f, 0.68f, 1.0f);
-                    } else {
-                        shapes.setColor(0.12f, 0.09f, 0.07f, 1.0f);
-                    }
-                    shapes.rect(centerX - size * 0.38f, groundY + size * 0.10f,
-                            size * 0.76f, size * 0.40f);
-                } else if (heapType >= 5) {
-                    shapes.setColor(0.22f, 0.20f, 0.16f, 1.0f);
-                    shapes.circle(centerX, groundY + size * 0.20f, size * 0.38f, 7);
-                    shapes.setColor(0.44f, 0.36f, 0.25f, 1.0f);
-                    shapes.rect(centerX - size * 0.30f, groundY + size * 0.10f,
-                            size * 0.60f, size * 0.16f);
-                } else {
-                    shapes.setColor(0.30f, 0.23f, 0.13f, 1.0f);
-                    shapes.rect(centerX - size * 0.32f, groundY,
-                            size * 0.64f, size * 0.34f);
-                    shapes.setColor(0.62f, 0.47f, 0.24f, 1.0f);
-                    shapes.circle(centerX, groundY + size * 0.36f, size * 0.16f, 8);
-                }
-                if (amount > 1) {
-                    shapes.setColor(0.82f, 0.76f, 0.60f, 0.95f);
-                    shapes.circle(centerX + size * 0.38f, groundY + size * 0.46f,
-                            Math.max(1.0f, size * 0.08f), 6);
-                }
-            }
-        }
-
-        /**
-         * Resolve a Terrain ID to the corresponding 16x16 flat-wall tile in
-         * the region's active DungeonTileSheet atlas.
-         */
-        private int wallAtlasTileIndex(int terrain) {
-            switch (terrain) {
-                case 12: return 49; // WALL_DECO
-                case 13: return 65; // BARRICADE
-                case 27: return 50; // BOOKSHELF
-                case 5: return 56;  // DOOR
-                case 6: return 57;  // OPEN_DOOR
-                case 10:
-                case 38: return 58; // LOCKED_DOOR / HERO_LKD_DR
-                case 31: return 59; // CRYSTAL_DOOR
-                case 21: return 61; // LOCKED_EXIT
-                case 22: return 60; // UNLOCKED_EXIT
-                case 25: return 72; // STATUE
-                case 26: return 73; // STATUE_SP
-                case 33: return 74; // REGION_DECO
-                case 34: return 75; // REGION_DECO_ALT
-                case 35:
-                case 36: return 76; // MINE_CRYSTAL / MINE_BOULDER
-                default: return 48; // WALL / SECRET_DOOR and fallback
-            }
-        }
-
-        private void drawEnemy(float width, float height) {
-            float[] state = bridge.state();
-            int enemyCount = Math.max(0, Math.min(RustFpsBridge.MAX_ENEMIES,
-                    (int)state[RustFpsBridge.ENEMY_COUNT]));
-            int[] drawOrder = new int[enemyCount];
-            float[] distances = new float[enemyCount];
-
-            for (int i = 0; i < enemyCount; i++) {
-                int base = RustFpsBridge.ENEMY_DATA_START + i * RustFpsBridge.ENEMY_DATA_STRIDE;
-                float dx = state[base] - state[RustFpsBridge.PLAYER_X];
-                float dy = state[base + 1] - state[RustFpsBridge.PLAYER_Y];
-                distances[i] = dx * dx + dy * dy;
-                drawOrder[i] = i;
-            }
-
-            // Painter order: distant billboards first, near ones last.
-            for (int i = 0; i < enemyCount - 1; i++) {
-                for (int j = i + 1; j < enemyCount; j++) {
-                    if (distances[drawOrder[i]] < distances[drawOrder[j]]) {
-                        int swap = drawOrder[i];
-                        drawOrder[i] = drawOrder[j];
-                        drawOrder[j] = swap;
-                    }
-                }
-            }
-
-            for (int index : drawOrder) {
-                int base = RustFpsBridge.ENEMY_DATA_START
-                        + index * RustFpsBridge.ENEMY_DATA_STRIDE;
-                drawEnemyBillboard(width, height, state, state[base], state[base + 1],
-                        state[base + 2], state[base + 3] > 0.5f, index);
-            }
-        }
-
-        private void drawEnemyBillboard(float width, float height, float[] state,
-                                        float enemyX, float enemyY, float enemyHp,
-                                        boolean alive, int variant) {
-            if (!alive) {
-                return;
-            }
-
-            float dx = enemyX - state[RustFpsBridge.PLAYER_X];
-            float dy = enemyY - state[RustFpsBridge.PLAYER_Y];
-            float distance = (float)Math.sqrt(dx * dx + dy * dy);
-            if (distance < 0.10f) {
-                return;
-            }
-
-            float angle = (float)Math.atan2(dx, dy) - state[RustFpsBridge.PLAYER_YAW];
-            angle = (float)Math.atan2(Math.sin(angle), Math.cos(angle));
-            if (Math.abs(angle) >= FIELD_OF_VIEW * 0.5f) {
-                return;
-            }
-
-            int column = clampToColumn((int)((angle / FIELD_OF_VIEW + 0.5f) * bridge.columnCount()));
-            float wallDistance = bridge.columns()[column * RustFpsBridge.RAY_STRIDE];
-            if (wallDistance >= 0.0f && distance >= wallDistance) {
-                return;
-            }
-
-            float enemyHeight = Math.min(height * 0.70f, height * 0.58f / distance);
-            float enemyWidth = enemyHeight * 0.40f;
-            float centerX = width * (0.5f
-                    + (float)Math.tan(angle) / (float)Math.tan(FIELD_OF_VIEW * 0.5f) * 0.5f);
-            float normalizedX = centerX / width * 2.0f - 1.0f;
-            float distortion = state[RustFpsBridge.LENS_DISTORTION];
-            normalizedX *= 1.0f + distortion * (normalizedX * normalizedX - 1.0f);
-            centerX = (normalizedX + 1.0f) * width * 0.5f;
-            float horizon = cameraHorizon(height, state[RustFpsBridge.PLAYER_PITCH]);
-            float bottom = horizon - enemyHeight * 0.5f;
-
-            float shade = variant == 0 ? 0.0f : (variant == 1 ? 0.025f : 0.045f);
-            shapes.setColor(0.035f + shade, 0.033f + shade * 0.72f,
-                    0.030f + shade * 0.45f, 1.0f);
-            shapes.rect(centerX - enemyWidth * 0.28f, bottom,
-                    enemyWidth * 0.56f, enemyHeight * 0.68f);
-            shapes.triangle(centerX - enemyWidth * 0.28f, bottom + enemyHeight * 0.68f,
-                    centerX + enemyWidth * 0.28f, bottom + enemyHeight * 0.68f,
-                    centerX, bottom + enemyHeight);
-            shapes.setColor(0.20f + shade, 0.16f + shade * 0.8f,
-                    0.12f + shade * 0.55f, 1.0f);
-            shapes.circle(centerX, bottom + enemyHeight * 0.82f, enemyWidth * 0.22f, 8);
-            if (variant == 0) {
-                shapes.setColor(0.52f, 0.07f, 0.035f, 1.0f);
-            } else if (variant == 1) {
-                shapes.setColor(0.50f, 0.30f, 0.06f, 1.0f);
-            } else {
-                shapes.setColor(0.32f, 0.34f, 0.20f, 1.0f);
-            }
-            shapes.rect(centerX - enemyWidth * 0.09f, bottom + enemyHeight * 0.82f,
-                    enemyWidth * 0.18f, Math.max(2.0f, enemyHeight * 0.018f));
-        }
-
-        private void drawMuzzleFlash(float width, float height) {
-            // The muzzle position is projected by Rust from the glTF
-            // muzzle_socket. The flash lasts 45 ms and follows recoil/sway.
-            float intensity = bridge.muzzleFlashIntensity();
-            if (intensity <= 0.01f) {
-                return;
-            }
-
-            float x = bridge.muzzleFlashX();
-            float y = bridge.muzzleFlashY();
-            if (!isFinite(x) || !isFinite(y)) {
-                return;
-            }
-            x = clamp(x, width * 0.74f, width * 0.99f);
-            y = clamp(y, height * 0.10f, height * 0.42f);
-            float scale = 0.82f + intensity * 0.42f;
-            float bloom = Math.max(width, height) * 0.022f * scale;
-
-            // Layered translucent discs act as a compact point-light bloom
-            // on the nearby wall while retaining the crisp, low-poly core.
-            shapes.setColor(0.96f, 0.39f, 0.12f, 0.045f * intensity);
-            shapes.circle(x, y, bloom * 2.6f, 14);
-            shapes.setColor(0.98f, 0.56f, 0.20f, 0.085f * intensity);
-            shapes.circle(x, y, bloom * 1.55f, 12);
-            shapes.setColor(1.0f, 0.69f, 0.31f, 0.20f * intensity);
-            shapes.circle(x, y, bloom * 0.82f, 10);
-
-            // Cross-shaped pair of planar triangles creates the hot muzzle flash.
-            shapes.setColor(1.0f, 0.70f, 0.28f, 0.88f * intensity);
-            shapes.triangle(x - bloom * 0.20f, y - bloom * 0.15f,
-                    x + bloom * 1.40f, y + bloom * 0.46f,
-                    x + bloom * 0.12f, y + bloom * 1.72f);
-            shapes.triangle(x - bloom * 0.16f, y - bloom * 0.08f,
-                    x - bloom * 0.58f, y + bloom * 1.62f,
-                    x - bloom * 1.45f, y + bloom * 0.48f);
-            shapes.setColor(1.0f, 0.94f, 0.73f, 0.92f * intensity);
-            shapes.circle(x, y, bloom * 0.34f, 8);
-        }
+        
 
         private void drawCrosshair(float width, float height) {
             shapes.setColor(0.83f, 0.80f, 0.70f, 0.88f);
@@ -1301,64 +801,40 @@ public final class RustFpsScene extends PixelScene {
             shapes.setColor(active ? 0.82f : 0.62f, active ? 0.72f : 0.58f,
                     active ? 0.48f : 0.48f, 0.78f);
             shapes.rect(x, y + height - 2.0f, width, 2.0f);
+            drawActionButton(width, height, BACKPACK_X, BACKPACK_TOP,
+                    BACKPACK_WIDTH, BACKPACK_HEIGHT);
+            drawActionButton(width, height, FLASHLIGHT_X, FLASHLIGHT_TOP,
+                    FLASHLIGHT_WIDTH, FLASHLIGHT_HEIGHT);
+
+            // Visible reload target; its hitbox is the matching ReloadArea above.
+            float buttonX = width * RELOAD_X;
+            float buttonY = height * (1.0f - RELOAD_TOP - RELOAD_HEIGHT);
+            float buttonWidth = width * RELOAD_WIDTH;
+            float buttonHeight = height * RELOAD_HEIGHT;
+            shapes.setColor(0.62f, 0.58f, 0.48f, 0.52f);
+            shapes.rect(buttonX - 2.0f, buttonY - 2.0f,
+                    buttonWidth + 4.0f, buttonHeight + 4.0f);
+            shapes.setColor(0.045f, 0.047f, 0.048f, 0.86f);
+            shapes.rect(buttonX, buttonY, buttonWidth, buttonHeight);
+            shapes.setColor(0.72f, 0.66f, 0.52f, 0.66f);
+            shapes.rect(buttonX, buttonY + buttonHeight - 2.0f, buttonWidth, 2.0f);
         }
 
-        private void drawVignette(float width, float height) {
-            float strength = bridge.state()[RustFpsBridge.VIGNETTE];
-            for (int layer = 0; layer < 7; layer++) {
-                float falloff = (7.0f - layer) / 7.0f;
-                float alpha = strength * falloff * 0.12f;
-                float horizontal = width * (0.008f + layer * 0.007f);
-                float vertical = height * (0.010f + layer * 0.008f);
-                shapes.setColor(0.0f, 0.0f, 0.0f, alpha);
-                shapes.rect(0.0f, 0.0f, horizontal, height);
-                shapes.rect(width - horizontal, 0.0f, horizontal, height);
-                shapes.rect(0.0f, 0.0f, width, vertical);
-                shapes.rect(0.0f, height - vertical, width, vertical);
-            }
+        private void drawActionButton(float width, float height, float left, float top,
+                                      float widthRatio, float heightRatio) {
+            float x = width * left;
+            float y = height * (1.0f - top - heightRatio);
+            float w = width * widthRatio;
+            float h = height * heightRatio;
+            shapes.setColor(0.54f, 0.52f, 0.46f, 0.48f);
+            shapes.rect(x - 1.5f, y - 1.5f, w + 3.0f, h + 3.0f);
+            shapes.setColor(0.035f, 0.038f, 0.040f, 0.88f);
+            shapes.rect(x, y, w, h);
         }
 
-        private void drawBodycamArtifacts(float width, float height) {
-            float[] state = bridge.state();
-            float grain = state[RustFpsBridge.SENSOR_GRAIN];
-            float chromatic = state[RustFpsBridge.CHROMATIC_ABERRATION];
-            float scanlines = state[RustFpsBridge.SCANLINE_STRENGTH];
+        
 
-            // Fine scanlines stay intentionally subtle so the image remains sharp.
-            shapes.setColor(0.72f, 0.74f, 0.75f, scanlines * 0.24f);
-            int lineCount = Math.max(20, (int)(height / 28.0f));
-            for (int line = 0; line < lineCount; line++) {
-                float y = line * height / lineCount;
-                shapes.rect(0.0f, y, width, 1.0f);
-            }
-
-            // Red/blue edge separation imitates a small wide-angle sensor fringe.
-            float fringeWidth = Math.max(1.0f, width * 0.006f);
-            shapes.setColor(0.18f, 0.39f, 0.56f, chromatic * 0.75f);
-            shapes.rect(0.0f, height * 0.08f, fringeWidth, height * 0.84f);
-            shapes.setColor(0.58f, 0.24f, 0.18f, chromatic * 0.75f);
-            shapes.rect(width - fringeWidth, height * 0.08f, fringeWidth, height * 0.84f);
-
-            // Deterministic low-amplitude sensor grain, refreshed per frame.
-            int seed = 0x6D2B79F5 ^ (++grainFrame * 0x9E3779B9);
-            for (int dot = 0; dot < 112; dot++) {
-                seed ^= seed << 13;
-                seed ^= seed >>> 17;
-                seed ^= seed << 5;
-                float x = (seed & 0x7fffffff) % Math.max(1, (int)width);
-                seed ^= seed << 13;
-                seed ^= seed >>> 17;
-                seed ^= seed << 5;
-                float y = (seed & 0x7fffffff) % Math.max(1, (int)height);
-                float alpha = grain * (0.18f + ((seed >>> 8) & 0xff) / 255.0f * 0.42f);
-                if ((seed & 1) == 0) {
-                    shapes.setColor(0.92f, 0.88f, 0.78f, alpha);
-                } else {
-                    shapes.setColor(0.12f, 0.14f, 0.17f, alpha);
-                }
-                shapes.rect(x, y, 1.5f, 1.5f);
-            }
-        }
+        
 
         private void drawHud(float width, float height) {
             float[] state = bridge.state();
@@ -1405,6 +881,15 @@ public final class RustFpsScene extends PixelScene {
             font.setColor(new Color(0.83f, 0.82f, 0.76f, 1.0f));
             font.draw(batch, "AK-102  " + (int)state[RustFpsBridge.MAGAZINE]
                     + " / " + (int)state[RustFpsBridge.RESERVE_AMMO], barX, height - 76.0f);
+            font.setColor(new Color(0.76f, 0.73f, 0.64f, 0.92f));
+            font.draw(batch, state[RustFpsBridge.FLASHLIGHT_ON] > 0.5f
+                    ? "WEAPON LIGHT  ON" : "WEAPON LIGHT  OFF",
+                    width * (FLASHLIGHT_X + 0.005f),
+                    height * (1.0f - FLASHLIGHT_TOP - FLASHLIGHT_HEIGHT * 0.34f));
+            font.setColor(new Color(0.76f, 0.73f, 0.64f, 0.92f));
+            font.draw(batch, "PACK",
+                    width * (BACKPACK_X + 0.012f),
+                    height * (1.0f - BACKPACK_TOP - BACKPACK_HEIGHT * 0.34f));
             font.setColor(new Color(0.50f, 0.50f, 0.46f, 1.0f));
             font.draw(batch, activeLevelSnapshot == null
                     ? "FPS TRAINING / STONE HALLS"
@@ -1525,6 +1010,66 @@ public final class RustFpsScene extends PixelScene {
             }
         }
 
+        private void drawBackpackPanel(float width, float height) {
+            if (!inventoryOpen || bridge == null) {
+                return;
+            }
+            float[] state = bridge.state();
+            int count = Math.max(0, Math.min(RustFpsBridge.MAX_BACKPACK_ITEMS,
+                    (int)state[RustFpsBridge.BACKPACK_COUNT]));
+            int capacity = Math.max(0, (int)state[RustFpsBridge.BACKPACK_CAPACITY]);
+            float panelWidth = Math.min(width * 0.66f, 520.0f);
+            float panelHeight = Math.min(height * 0.68f, 560.0f);
+            float panelX = (width - panelWidth) * 0.5f;
+            float panelY = (height - panelHeight) * 0.5f;
+
+            hudCamera.setToOrtho(false, width, height);
+            shapes.setProjectionMatrix(hudCamera.combined);
+            shapes.begin(ShapeRenderer.ShapeType.Filled);
+            shapes.setColor(0.012f, 0.014f, 0.016f, 0.94f);
+            shapes.rect(panelX, panelY, panelWidth, panelHeight);
+            shapes.end();
+            shapes.begin(ShapeRenderer.ShapeType.Line);
+            shapes.setColor(0.47f, 0.45f, 0.39f, 0.90f);
+            shapes.rect(panelX, panelY, panelWidth, panelHeight);
+            shapes.end();
+
+            batch.setProjectionMatrix(hudCamera.combined);
+            batch.begin();
+            font.setColor(new Color(0.86f, 0.83f, 0.74f, 1.0f));
+            font.draw(batch, "FIELD PACK   " + count + " / " + capacity,
+                    panelX + 22.0f, panelY + panelHeight - 28.0f);
+            font.setColor(new Color(0.51f, 0.52f, 0.50f, 1.0f));
+            font.draw(batch, "RUST INVENTORY   /   TAP PACK OR PRESS I TO CLOSE",
+                    panelX + 22.0f, panelY + panelHeight - 52.0f);
+            for (int i = 0; i < count; i++) {
+                int base = RustFpsBridge.BACKPACK_DATA_START
+                        + i * RustFpsBridge.BACKPACK_ITEM_STRIDE;
+                String name = bridge.backpackNameForId((int)state[base]);
+                if (name.length() > 30) {
+                    name = name.substring(0, 27) + "...";
+                }
+                int quantity = Math.max(1, (int)state[base + 1]);
+                boolean bag = state[base + 2] > 0.5f;
+                float rowY = panelY + panelHeight - 84.0f - i * 22.0f;
+                if (rowY < panelY + 18.0f) {
+                    break;
+                }
+                font.setColor(new Color(0.75f, 0.75f, 0.70f, 0.94f));
+                font.draw(batch, String.format(java.util.Locale.ROOT, "%02d", i + 1),
+                        panelX + 22.0f, rowY);
+                font.setColor(new Color(0.84f, 0.82f, 0.76f, 1.0f));
+                font.draw(batch, name + (bag ? "  [BAG]" : "")
+                        + (quantity > 1 ? "  x" + quantity : ""),
+                        panelX + 62.0f, rowY);
+            }
+            if (count == 0) {
+                font.setColor(new Color(0.58f, 0.59f, 0.56f, 0.92f));
+                font.draw(batch, "EMPTY", panelX + 22.0f, panelY + panelHeight - 88.0f);
+            }
+            batch.end();
+        }
+
         private void drawFailure(float width, float height) {
             Gdx.gl.glClearColor(0.075f, 0.018f, 0.018f, 1.0f);
             Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
@@ -1535,9 +1080,7 @@ public final class RustFpsScene extends PixelScene {
             batch.end();
         }
 
-        private int clampToColumn(int value) {
-            return Math.max(0, Math.min(bridge.columnCount() - 1, value));
-        }
+        
 
         @Override
         public void destroy() {
@@ -1545,241 +1088,14 @@ public final class RustFpsScene extends PixelScene {
             font.dispose();
             batch.dispose();
             shapes.dispose();
-            if (wallAtlas != null) {
-                wallAtlas.dispose();
-            }
-            floorCastTexture.dispose();
-            floorCastPixmap.dispose();
             if (wolfHealthIcon != null) {
                 wolfHealthIcon.dispose();
             }
-            if (bodycamBuffer != null) {
-                bodycamBuffer.dispose();
-                bodycamBuffer = null;
-            }
-            if (bodycamShader != null) {
-                bodycamShader.dispose();
-                bodycamShader = null;
-            }
             super.destroy();
         }
     }
 
-    /**
-     * Foreground-only AK renderer. Keeping the viewmodel in a final scene layer
-     * prevents world, vignette, sensor and HUD passes from covering the weapon.
-     */
-    /**
-     * Foreground AK + black-wolf paw renderer. Rust supplies screen-space
-     * vertices with per-vertex perspective depth; this pass owns a fresh depth
-     * buffer and uses a minimal GLES2 mesh shader, independent of world/HUD state.
-     */
-    private final class FpsWeaponOverlay extends Visual {
-        private static final String WEAPON_VERTEX_SHADER =
-                "attribute vec3 a_position;\n"
-                + "attribute vec4 a_color;\n"
-                + "varying vec4 v_color;\n"
-                + "void main() {\n"
-                + "  gl_Position = vec4(a_position, 1.0);\n"
-                + "  v_color = a_color;\n"
-                + "}\n";
-
-        private static final String WEAPON_FRAGMENT_SHADER =
-                "#ifdef GL_ES\n"
-                + "precision mediump float;\n"
-                + "#endif\n"
-                + "varying vec4 v_color;\n"
-                + "void main() { gl_FragColor = v_color; }\n";
-
-        private static final int RUST_TRIANGLE_STRIDE = 12;
-        private static final int FLOATS_PER_VERTEX = 7;
-
-        private final ShapeRenderer weaponShapes = new ShapeRenderer();
-        private final OrthographicCamera fallbackCamera = new OrthographicCamera();
-        private final Mesh weaponMesh;
-        private final ShaderProgram weaponShader;
-        private final float[] meshVertices;
-
-        FpsWeaponOverlay() {
-            super(0.0f, 0.0f, Camera.main.width, Camera.main.height);
-            int triangleCapacity = Math.max(1, bridge == null ? 1 : bridge.ak47TriangleCount());
-            weaponMesh = new Mesh(
-                    false,
-                    triangleCapacity * 3,
-                    0,
-                    new VertexAttribute(
-                            VertexAttributes.Usage.Position, 3, ShaderProgram.POSITION_ATTRIBUTE),
-                    new VertexAttribute(
-                            VertexAttributes.Usage.ColorUnpacked, 4, ShaderProgram.COLOR_ATTRIBUTE));
-            meshVertices = new float[triangleCapacity * 3 * FLOATS_PER_VERTEX];
-            weaponShader = new ShaderProgram(WEAPON_VERTEX_SHADER, WEAPON_FRAGMENT_SHADER);
-        }
-
-        @Override
-        public void draw() {
-            if (bridge == null) {
-                return;
-            }
-
-            float width = Gdx.graphics.getWidth();
-            float height = Gdx.graphics.getHeight();
-            if (width <= 0.0f || height <= 0.0f) {
-                return;
-            }
-
-            fallbackCamera.setToOrtho(false, width, height);
-            weaponShapes.setProjectionMatrix(fallbackCamera.combined);
-
-            boolean depthWasEnabled = Gdx.gl.glIsEnabled(GL20.GL_DEPTH_TEST);
-            boolean cullWasEnabled = Gdx.gl.glIsEnabled(GL20.GL_CULL_FACE);
-            boolean blendWasEnabled = Gdx.gl.glIsEnabled(GL20.GL_BLEND);
-            boolean scissorWasEnabled = Gdx.gl.glIsEnabled(GL20.GL_SCISSOR_TEST);
-
-            try {
-                int vertexCount = buildMeshVertices(width, height);
-                if (vertexCount == 0 || !weaponShader.isCompiled()) {
-                    drawFallbackWeapon(width, height);
-                    return;
-                }
-
-                // The world is painter-ordered pseudo-3D, so its depth values
-                // must not leak into the independent weapon viewmodel.
-                Gdx.gl.glDisable(GL20.GL_BLEND);
-                Gdx.gl.glDisable(GL20.GL_SCISSOR_TEST);
-                Gdx.gl.glDepthMask(true);
-                Gdx.gl.glClearDepthf(1.0f);
-                Gdx.gl.glClear(GL20.GL_DEPTH_BUFFER_BIT);
-                Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);
-                Gdx.gl.glDepthFunc(GL20.GL_LEQUAL);
-                Gdx.gl.glEnable(GL20.GL_CULL_FACE);
-                Gdx.gl.glCullFace(GL20.GL_BACK);
-                Gdx.gl.glFrontFace(GL20.GL_CCW);
-
-                weaponMesh.setVertices(meshVertices, 0, vertexCount * FLOATS_PER_VERTEX);
-                weaponShader.begin();
-                try {
-                    weaponMesh.render(weaponShader, GL20.GL_TRIANGLES, 0, vertexCount);
-                } finally {
-                    weaponShader.end();
-                }
-            } finally {
-                Gdx.gl.glDepthMask(true);
-                Gdx.gl.glDepthFunc(GL20.GL_LESS);
-                Gdx.gl.glFrontFace(GL20.GL_CCW);
-                Gdx.gl.glCullFace(GL20.GL_BACK);
-                restoreGlState(GL20.GL_DEPTH_TEST, depthWasEnabled);
-                restoreGlState(GL20.GL_CULL_FACE, cullWasEnabled);
-                restoreGlState(GL20.GL_BLEND, blendWasEnabled);
-                restoreGlState(GL20.GL_SCISSOR_TEST, scissorWasEnabled);
-            }
-        }
-
-        /**
-         * Convert Rust's (x, y, depth) x3 + RGB record to interleaved
-         * clip-space position/color vertices. Rust already culls back faces
-         * and normalizes the surviving screen winding to CCW.
-         */
-        private int buildMeshVertices(float width, float height) {
-            float[] triangles = bridge.ak47Triangles();
-            float[] cameraState = bridge.state();
-            int triangleCount = Math.min(
-                    bridge.ak47TriangleCount(), triangles.length / RUST_TRIANGLE_STRIDE);
-            float lens = clamp(
-                    cameraState[RustFpsBridge.LENS_DISTORTION] * 0.50f, -0.15f, 0.22f);
-            float aspect = width / Math.max(1.0f, height);
-            int vertexCount = 0;
-
-            for (int triangleIndex = 0; triangleIndex < triangleCount; triangleIndex++) {
-                int source = triangleIndex * RUST_TRIANGLE_STRIDE;
-                float x1 = triangles[source];
-                float y1 = triangles[source + 1];
-                float x2 = triangles[source + 3];
-                float y2 = triangles[source + 4];
-                float x3 = triangles[source + 6];
-                float y3 = triangles[source + 7];
-                float red = triangles[source + 9];
-                float green = triangles[source + 10];
-                float blue = triangles[source + 11];
-                float depth0 = triangles[source + 2];
-                float depth1 = triangles[source + 5];
-                float depth2 = triangles[source + 8];
-                if (!isFinite(x1) || !isFinite(y1)
-                        || !isFinite(x2) || !isFinite(y2)
-                        || !isFinite(x3) || !isFinite(y3)
-                        || !isFinite(red) || !isFinite(green) || !isFinite(blue)
-                        || !isFinite(depth0) || !isFinite(depth1) || !isFinite(depth2)) {
-                    continue;
-                }
-
-                float area = (x2 - x1) * (y3 - y1) - (y2 - y1) * (x3 - x1);
-                if (area < 0.1f) {
-                    continue;
-                }
-
-                for (int corner = 0; corner < 3; corner++) {
-                    float x = corner == 0 ? x1 : (corner == 1 ? x2 : x3);
-                    float y = corner == 0 ? y1 : (corner == 1 ? y2 : y3);
-                    float depth = corner == 0 ? depth0 : (corner == 1 ? depth1 : depth2);
-                    // Match the bodycam post-process radial lens warp so the
-                    // first-person weapon is not an unwarped overlay on the world.
-                    float centredX = x / width - 0.5f;
-                    float centredY = y / height - 0.5f;
-                    float radius2 = centredX * centredX * aspect * aspect
-                            + centredY * centredY;
-                    float lensScale = 1.0f + lens * radius2;
-                    float warpedX = (0.5f + centredX * lensScale) * width;
-                    float warpedY = (0.5f + centredY * lensScale) * height;
-
-                    int target = vertexCount * FLOATS_PER_VERTEX;
-                    meshVertices[target] = warpedX / width * 2.0f - 1.0f;
-                    meshVertices[target + 1] = warpedY / height * 2.0f - 1.0f;
-                    meshVertices[target + 2] = clamp(depth, 0.0f, 1.0f) * 2.0f - 1.0f;
-                    meshVertices[target + 3] = clamp(red, 0.0f, 1.0f);
-                    meshVertices[target + 4] = clamp(green, 0.0f, 1.0f);
-                    meshVertices[target + 5] = clamp(blue, 0.0f, 1.0f);
-                    meshVertices[target + 6] = 1.0f;
-                    vertexCount++;
-                }
-            }
-            return vertexCount;
-        }
-
-        private void restoreGlState(int capability, boolean wasEnabled) {
-            if (wasEnabled) {
-                Gdx.gl.glEnable(capability);
-            } else {
-                Gdx.gl.glDisable(capability);
-            }
-        }
-
-        /** Keep a readable silhouette if the GLES shader cannot be created. */
-        private void drawFallbackWeapon(float width, float height) {
-            weaponShapes.begin(ShapeRenderer.ShapeType.Filled);
-            weaponShapes.setColor(0.10f, 0.11f, 0.11f, 1.0f);
-            weaponShapes.rect(width * 0.43f, height * 0.18f, width * 0.34f, height * 0.045f);
-            weaponShapes.rect(width * 0.69f, height * 0.195f, width * 0.23f, height * 0.012f);
-            weaponShapes.rect(width * 0.45f, height * 0.12f, width * 0.075f, height * 0.075f);
-            weaponShapes.setColor(0.31f, 0.18f, 0.09f, 1.0f);
-            weaponShapes.rect(width * 0.38f, height * 0.19f, width * 0.09f, height * 0.035f);
-            weaponShapes.setColor(0.025f, 0.028f, 0.033f, 1.0f);
-            weaponShapes.rect(width * 0.64f, height * 0.05f, width * 0.075f, height * 0.14f);
-            weaponShapes.rect(width * 0.48f, height * 0.05f, width * 0.075f, height * 0.14f);
-            weaponShapes.end();
-        }
-
-        @Override
-        public void destroy() {
-            weaponMesh.dispose();
-            weaponShader.dispose();
-            weaponShapes.dispose();
-            super.destroy();
-        }
-    }
-
-    private static float cameraHorizon(float height, float pitchRadians) {
-        // Match the room's pitch projection so actors shift with the world when the player looks up/down.
-        return height * (0.54f - pitchRadians * 0.10f);
-    }
+    
 
     private static boolean isFinite(float value) {
         return !Float.isNaN(value) && !Float.isInfinite(value);
