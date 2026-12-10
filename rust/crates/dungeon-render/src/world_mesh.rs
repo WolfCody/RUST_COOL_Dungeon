@@ -46,8 +46,12 @@ impl core::fmt::Display for WorldMeshError {
             Self::DimensionsTooLarge => f.write_str("world mesh dimensions overflow"),
             Self::CellCountMismatch => f.write_str("world mesh cell arrays have different lengths"),
             Self::NonFiniteHeight => f.write_str("world mesh contains a non-finite height"),
-            Self::InvalidHeightRange => f.write_str("every open tile needs ceiling height above floor height"),
-            Self::VertexLimitExceeded => f.write_str("world mesh exceeds the configured vertex budget"),
+            Self::InvalidHeightRange => {
+                f.write_str("every open tile needs ceiling height above floor height")
+            }
+            Self::VertexLimitExceeded => {
+                f.write_str("world mesh exceeds the configured vertex budget")
+            }
         }
     }
 }
@@ -144,10 +148,58 @@ pub fn build_grid_mesh(
                 ],
             )?;
 
-            append_edge(&mut vertices, width, height, solid, x, y, floor, ceiling, -1, 0, wall_color)?;
-            append_edge(&mut vertices, width, height, solid, x, y, floor, ceiling, 1, 0, wall_color)?;
-            append_edge(&mut vertices, width, height, solid, x, y, floor, ceiling, 0, -1, wall_color)?;
-            append_edge(&mut vertices, width, height, solid, x, y, floor, ceiling, 0, 1, wall_color)?;
+            append_edge(
+                &mut vertices,
+                width,
+                height,
+                solid,
+                x,
+                y,
+                floor,
+                ceiling,
+                -1,
+                0,
+                wall_color,
+            )?;
+            append_edge(
+                &mut vertices,
+                width,
+                height,
+                solid,
+                x,
+                y,
+                floor,
+                ceiling,
+                1,
+                0,
+                wall_color,
+            )?;
+            append_edge(
+                &mut vertices,
+                width,
+                height,
+                solid,
+                x,
+                y,
+                floor,
+                ceiling,
+                0,
+                -1,
+                wall_color,
+            )?;
+            append_edge(
+                &mut vertices,
+                width,
+                height,
+                solid,
+                x,
+                y,
+                floor,
+                ceiling,
+                0,
+                1,
+                wall_color,
+            )?;
 
             // Emit step faces only from the lower-floor/lower-ceiling side.
             for (dx, dy) in [(-1_i32, 0_i32), (1, 0), (0, -1), (0, 1)] {
@@ -166,14 +218,28 @@ pub fn build_grid_mesh(
                 let face_normal = [-(dx as f32), -(dy as f32), 0.0];
                 if neighbour_floor > floor + 0.001 {
                     append_wall_segment(
-                        &mut vertices, x, y, dx, dy, floor, neighbour_floor,
-                        face_normal, wall_color,
+                        &mut vertices,
+                        x,
+                        y,
+                        dx,
+                        dy,
+                        floor,
+                        neighbour_floor,
+                        face_normal,
+                        wall_color,
                     )?;
                 }
                 if neighbour_ceiling < ceiling - 0.001 {
                     append_wall_segment(
-                        &mut vertices, x, y, dx, dy, neighbour_ceiling, ceiling,
-                        face_normal, ceiling_color,
+                        &mut vertices,
+                        x,
+                        y,
+                        dx,
+                        dy,
+                        neighbour_ceiling,
+                        ceiling,
+                        face_normal,
+                        ceiling_color,
                     )?;
                 }
             }
@@ -305,10 +371,18 @@ fn append_vertex(
         return Err(WorldMeshError::VertexLimitExceeded);
     }
     vertices.extend_from_slice(&[
-        position[0], position[1], position[2],
-        normal[0], normal[1], normal[2],
-        uv[0], uv[1],
-        color[0], color[1], color[2], color[3],
+        position[0],
+        position[1],
+        position[2],
+        normal[0],
+        normal[1],
+        normal[2],
+        uv[0],
+        uv[1],
+        color[0],
+        color[1],
+        color[2],
+        color[3],
     ]);
     Ok(())
 }

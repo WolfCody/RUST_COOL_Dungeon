@@ -14,7 +14,9 @@ use dungeon_fps::{
 use dungeon_render::camera::CameraEffects;
 use dungeon_render::raycast::{GridRaycaster, RaySide};
 use dungeon_render::world_mesh::{build_grid_mesh, WorldMesh};
-use dungeon_render::viewmodel::{ak47_viewmodel_triangle_count, render_ak47_viewmodel_gpu, ViewmodelPose};
+use dungeon_render::viewmodel::{
+    ak47_viewmodel_triangle_count, render_ak47_viewmodel_gpu, ViewmodelPose,
+};
 use jni::objects::{JBooleanArray, JClass, JFloatArray, JIntArray};
 use jni::sys::{jboolean, jfloat, jint, jlong};
 use jni::JNIEnv;
@@ -928,7 +930,10 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         Err(_) => return 0,
     };
     if weapon_output_len == 0 || weapon_output_len > 140_000 || weapon_output_len % 12 != 0 {
-        throw_argument(&mut env, "FPS GPU weapon output array has an invalid length");
+        throw_argument(
+            &mut env,
+            "FPS GPU weapon output array has an invalid length",
+        );
         return 0;
     }
 
@@ -962,7 +967,10 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     }
 
     if weapon_output_len != session.gpu_weapon_vertices.len() {
-        throw_argument(&mut env, "FPS GPU weapon output array does not match the loaded AK asset");
+        throw_argument(
+            &mut env,
+            "FPS GPU weapon output array does not match the loaded AK asset",
+        );
         return 0;
     }
     let snapshot = session.state_snapshot();
@@ -980,7 +988,9 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         return 0;
     }
     if env.set_float_array_region(&output, 0, &snapshot).is_err()
-        || env.set_float_array_region(&weapon_output, 0, &session.gpu_weapon_vertices).is_err()
+        || env
+            .set_float_array_region(&weapon_output, 0, &session.gpu_weapon_vertices)
+            .is_err()
     {
         return 0;
     }
@@ -1033,7 +1043,10 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         Err(_) => return 0,
     };
     if output_len != session.world_mesh.vertices.len() {
-        throw_argument(&mut env, "FPS world mesh output array has an invalid length");
+        throw_argument(
+            &mut env,
+            "FPS world mesh output array has an invalid length",
+        );
         return 0;
     }
     if env

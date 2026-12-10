@@ -1385,20 +1385,32 @@ mod tests {
         assert_eq!(output.len(), written * 3 * GPU_VIEWMODEL_VERTEX_STRIDE);
         assert!(output.iter().all(|value| value.is_finite()));
 
-        let vertices = output.chunks_exact(GPU_VIEWMODEL_VERTEX_STRIDE).collect::<Vec<_>>();
+        let vertices = output
+            .chunks_exact(GPU_VIEWMODEL_VERTEX_STRIDE)
+            .collect::<Vec<_>>();
         assert!(vertices.len() > 2_100);
         let paw_vertex_count = vertices
             .iter()
-            .filter(|vertex| {
-                vertex[8] <= 0.06 && vertex[9] <= 0.065 && vertex[10] <= 0.075
-            })
+            .filter(|vertex| vertex[8] <= 0.06 && vertex[9] <= 0.065 && vertex[10] <= 0.075)
             .count();
-        assert!(paw_vertex_count >= 600, "black wolf paws must be part of the uploaded mesh");
+        assert!(
+            paw_vertex_count >= 600,
+            "black wolf paws must be part of the uploaded mesh"
+        );
 
         // GPU payload stays in weapon-local units, not screen pixels or clip space.
-        let min_x = vertices.iter().map(|vertex| vertex[0]).fold(f32::INFINITY, f32::min);
-        let max_x = vertices.iter().map(|vertex| vertex[0]).fold(f32::NEG_INFINITY, f32::max);
-        let min_y = vertices.iter().map(|vertex| vertex[1]).fold(f32::INFINITY, f32::min);
+        let min_x = vertices
+            .iter()
+            .map(|vertex| vertex[0])
+            .fold(f32::INFINITY, f32::min);
+        let max_x = vertices
+            .iter()
+            .map(|vertex| vertex[0])
+            .fold(f32::NEG_INFINITY, f32::max);
+        let min_y = vertices
+            .iter()
+            .map(|vertex| vertex[1])
+            .fold(f32::INFINITY, f32::min);
         assert!(max_x - min_x < 8.0 && max_x - min_x > 2.0);
         assert!(min_y > -3.0 && min_y < -0.5);
     }
