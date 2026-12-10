@@ -156,3 +156,6 @@ Therefore a set of decorative stair triangles would not implement traversal. The
 - This addresses a concrete coordinate convention mismatch: the renderer defines yaw 0 as world +Y, while 2D map row indices increase downward on screen. A hard-coded zero therefore initially points toward the lower rows, not toward the top of the displayed map.
 - This changes only the initial FPS view direction when entering a campaign floor. It does not move the Hero, alter the Rust aim ray after entry, change enemy positions, or introduce vertical movement.
 - Verify on device that the initial view faces the nearest snake in the supplied room screenshot. The temporary telemetry remains enabled to confirm target bearing.
+
+
+- Follow-up correction in `824675c`: the captured enemy array contains only living enemies, and its fourth slot is a combat profile, not an alive flag. Profile 0 is valid for passive/other enemies, so the initial-bearing helper now considers every captured enemy instead of incorrectly skipping profile-0 targets.
