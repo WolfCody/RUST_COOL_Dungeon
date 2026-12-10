@@ -1554,9 +1554,11 @@ mod tests {
     }
 
     #[test]
-    fn render_column_output_contains_bodycam_projection_bounds_per_ray() {
+    fn frame_snapshot_includes_world_mesh_revision_after_bodycam_state() {
         assert_eq!(COLUMN_FLOATS, 6);
-        assert_eq!(OUTPUT_FLOATS, 162);
+        assert_eq!(WORLD_MESH_REVISION_INDEX, 162);
+        assert_eq!(OUTPUT_FLOATS, WORLD_MESH_REVISION_INDEX + 1);
+        assert_eq!(OUTPUT_FLOATS, 163);
     }
 
     #[test]
