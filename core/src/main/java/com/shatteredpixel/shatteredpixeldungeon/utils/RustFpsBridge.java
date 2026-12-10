@@ -72,6 +72,8 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int MUZZLE_FLASH = 450;
     public static final int WORLD_MESH_REVISION = 451;
     public static final int GPU_VERTEX_STRIDE = 12;
+    /** Three model-space floats follow the GPU vertices: the exact AK muzzle socket XYZ. */
+    public static final int GPU_VIEWMODEL_METADATA_FLOATS = 3;
 
     private final float[] state = new float[STATE_FLOATS];
     private float[] worldMeshVertices;
@@ -126,7 +128,8 @@ public final class RustFpsBridge implements AutoCloseable {
             throw new IllegalStateException("Rust world mesh upload snapshot failed");
         }
         worldMeshRevision = 1L;
-        ak47GpuVertices = new float[triangleCount * 3 * GPU_VERTEX_STRIDE];
+        ak47GpuVertices = new float[
+                triangleCount * 3 * GPU_VERTEX_STRIDE + GPU_VIEWMODEL_METADATA_FLOATS];
     }
 
     public float[] state() {

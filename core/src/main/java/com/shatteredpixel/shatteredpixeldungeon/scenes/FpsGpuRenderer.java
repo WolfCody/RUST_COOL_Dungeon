@@ -31,6 +31,14 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private static final int STRIDE = RustFpsBridge.GPU_VERTEX_STRIDE;
     private static final int MAX_ENEMY_VERTICES = 16_384;
     private static final int MAX_ITEM_VERTICES = 8_192;
+    private static final int BEAM_SLICES = 8;
+    private static final int BEAM_SEGMENTS = 24;
+    private static final int BEAM_RADIAL_BANDS = 3;
+    private static final int BEAM_VERTEX_STRIDE = 7;
+    private static final int MAX_BEAM_VERTICES = BEAM_SLICES * BEAM_RADIAL_BANDS
+            * BEAM_SEGMENTS * 6;
+    private static final float[] BEAM_RADII = {0.0f, 0.44f, 0.82f, 1.0f};
+    private static final float[] BEAM_ALPHA = {1.0f, 0.76f, 0.30f, 0.0f};
 
     private static final String WORLD_VERTEX = String.join("\n",
             "#version 300 es",
@@ -88,20 +96,84 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  vec3 lit = v_color.rgb * hardLight * stoneGrain;",
             "  vec3 toFlash = u_flashPos - v_worldPos;",
             "  float flashDistance = length(toFlash);",
-            "  float attenuation = max(1.0 - flashDistance / max(u_flashRadius, 0.001), 0.0);",
+            "  float flashRangeFade = 1.0 - smoothstep(u_flashRadius * 0.55, u_flashRadius, flashDistance);",
+            "  float flashAttenuation = flashRangeFade / (1.0 + 0.55 * flashDistance + 0.18 * flashDistance * flashDistance);",
             "  float flashDiffuse = max(dot(normal, normalize(toFlash + vec3(0.0001))), 0.0);",
-            "  lit += u_flashColor * attenuation * attenuation * flashDiffuse * u_flashIntensity * 1.8;",
+            "  lit += u_flashColor * flashAttenuation * flashDiffuse * u_flashIntensity * 3.2;",
             "  vec3 fromLamp = v_worldPos - u_flashlightPos;",
             "  float lampDistance = length(fromLamp);",
-            "  float lampAttenuation = max(1.0 - lampDistance / 8.5, 0.0);",
-            "  float lampCone = smoothstep(0.72, 0.91, dot(normalize(fromLamp + vec3(0.00001)), normalize(u_flashlightDirection)));",
+            "  vec3 lampRay = normalize(fromLamp + vec3(0.00001));",
+            "  float lampCosine = dot(lampRay, normalize(u_flashlightDirection));",
+            "  float lampCone = smoothstep(0.9455, 0.9816, lampCosine);",
+            "  float lampHotspot = smoothstep(0.9816, 0.9950, lampCosine);",
+            "  float lampRangeFade = 1.0 - smoothstep(7.0, 8.5, lampDistance);",
+            "  float lampAttenuation = lampRangeFade / (1.0 + 0.11 * lampDistance + 0.045 * lampDistance * lampDistance);",
             "  float lampDiffuse = max(dot(normal, normalize(-fromLamp + vec3(0.00001))), 0.0);",
-            "  lit += u_flashlightColor * lampAttenuation * lampAttenuation * lampCone * lampDiffuse * u_flashlightIntensity * 2.4;",
+            "  float lampSpot = lampCone * 0.82 + lampHotspot * 0.18;",
+            "  lit += u_flashlightColor * lampAttenuation * lampSpot * lampDiffuse * u_flashlightIntensity * 3.6;",
             "  float fog = exp(-u_fogDensity * v_viewDepth);",
             "  vec3 colour = mix(u_fogColor, lit, clamp(fog, 0.0, 1.0));",
             "  fragColor = vec4(colour, v_color.a);",
             "}");
 
+    private static final String BEAM_VERTEX = String.join("\n",
+            "#version 300 es",
+            "precision highp float;",
+            "in vec3 a_position;",
+            "in vec4 a_color;",
+            "uniform mat4 u_projViewTrans;",
+            "out vec4 v_color;",
+            "void main() {",
+            "  v_color = a_color;",
+            "  gl_Position = u_projViewTrans * vec4(a_position, 1.0);",
+            "}");
+
+    private static final String BEAM_FRAGMENT = String.join("\n",
+            "#version 300 es",
+            "precision highp float;",
+            "in vec4 v_color;",
+            "uniform float u_intensity;",
+            "out vec4 fragColor;",
+            "void main() {",
+            "  fragColor = vec4(v_color.rgb, v_color.a * u_intensity);",
+            "}");
+
+    private static final String FLASH_VERTEX = String.join("\n",
+            "#version 300 es",
+            "precision highp float;",
+            "in vec3 a_position;",
+            "in vec2 a_texCoord0;",
+            "uniform mat4 u_projViewTrans;",
+            "out vec2 v_uv;",
+            "void main() {",
+            "  v_uv = a_texCoord0;",
+            "  gl_Position = u_projViewTrans * vec4(a_position, 1.0);",
+            "}");
+
+    private static final String FLASH_FRAGMENT = String.join("\n",
+            "#version 300 es",
+            "precision highp float;",
+            "in vec2 v_uv;",
+            "uniform float u_flashIntensity;",
+            "uniform float u_time;",
+            "out vec4 fragColor;",
+            "void main() {",
+            "  vec2 p = (v_uv - vec2(0.5)) * 2.0;",
+            "  float radius = length(vec2(p.x * 0.78, p.y * 1.18));",
+            "  float core = exp(-radius * radius * 15.0);",
+            "  float plume = exp(-abs(p.x) * 3.0) * exp(-abs(p.y) * 1.55)",
+            "      * (1.0 - smoothstep(0.15, 1.0, abs(p.y)));",
+            "  float forkX = 0.18 * sin(u_time * 71.0 + p.y * 8.0);",
+            "  float fork = exp(-abs(p.x - forkX) * 13.0) * exp(-abs(p.y) * 3.1);",
+            "  float flicker = 0.88 + 0.12 * sin(u_time * 89.0 + p.x * 17.0 + p.y * 9.0);",
+            "  float alpha = clamp((core * 1.10 + plume * 0.34 + fork * 0.16)",
+            "      * u_flashIntensity * flicker, 0.0, 1.0);",
+            "  vec3 colour = mix(vec3(1.0, 0.15, 0.015), vec3(1.0, 0.52, 0.10),",
+            "      clamp(core * 1.8, 0.0, 1.0));",
+            "  colour = mix(colour, vec3(1.0, 0.94, 0.76), clamp(core * 1.35, 0.0, 1.0));",
+            "  fragColor = vec4(colour, alpha);",
+            "}");
+    
     private static final String QUAD_VERTEX = String.join("\n",
             "#version 300 es",
             "precision highp float;",
@@ -152,8 +224,12 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "}");
 
     private final ShaderProgram worldShader;
+    private final ShaderProgram beamShader;
+    private final ShaderProgram flashShader;
     private final ShaderProgram postShader;
     private final Mesh fullscreenQuad;
+    private final Mesh flashlightBeamMesh;
+    private final Mesh muzzleFlashMesh;
     private final PerspectiveCamera worldCamera = new PerspectiveCamera();
     private final PerspectiveCamera weaponCamera = new PerspectiveCamera();
     private final Matrix4 modelMatrix = new Matrix4();
@@ -167,6 +243,15 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private final Vector3 barrelForward = new Vector3();
     private final Vector3 flashlightPosition = new Vector3();
     private final Vector3 flashlightDirection = new Vector3();
+    private final Vector3 flashPosition = new Vector3();
+    private final Vector3 muzzleFlashCenter = new Vector3();
+    private final Vector3 muzzleFlashForward = new Vector3();
+    private final Vector3 beamRight = new Vector3();
+    private final Vector3 beamUp = new Vector3();
+    private final Vector3 beamWorldUp = new Vector3(0.0f, 0.0f, 1.0f);
+    private final float[] flashlightBeamVertices =
+            new float[MAX_BEAM_VERTICES * BEAM_VERTEX_STRIDE];
+    private final float[] muzzleFlashVertices = new float[6 * 5];
 
     private Mesh worldMesh;
     private Mesh enemyMesh;
@@ -184,13 +269,28 @@ public final class FpsGpuRenderer implements AutoCloseable {
     public FpsGpuRenderer() {
         ShaderProgram.pedantic = false;
         worldShader = new ShaderProgram(WORLD_VERTEX, WORLD_FRAGMENT);
+        beamShader = new ShaderProgram(BEAM_VERTEX, BEAM_FRAGMENT);
+        flashShader = new ShaderProgram(FLASH_VERTEX, FLASH_FRAGMENT);
         postShader = new ShaderProgram(QUAD_VERTEX, POST_FRAGMENT);
         if (!worldShader.isCompiled()) {
             throw new IllegalStateException("GLES3 world shader failed: " + worldShader.getLog());
         }
+        if (!beamShader.isCompiled()) {
+            throw new IllegalStateException("GLES3 flashlight beam shader failed: " + beamShader.getLog());
+        }
+        if (!flashShader.isCompiled()) {
+            throw new IllegalStateException("GLES3 muzzle flash shader failed: " + flashShader.getLog());
+        }
         if (!postShader.isCompiled()) {
             throw new IllegalStateException("GLES3 retro post shader failed: " + postShader.getLog());
         }
+
+        flashlightBeamMesh = new Mesh(false, MAX_BEAM_VERTICES, 0,
+                new VertexAttribute(VertexAttributes.Usage.Position, 3, "a_position"),
+                new VertexAttribute(VertexAttributes.Usage.ColorUnpacked, 4, "a_color"));
+        muzzleFlashMesh = new Mesh(false, 6, 0,
+                new VertexAttribute(VertexAttributes.Usage.Position, 3, "a_position"),
+                new VertexAttribute(VertexAttributes.Usage.TextureCoordinates, 2, "a_texCoord0"));
 
         fullscreenQuad = new Mesh(true, 6, 0,
                 new VertexAttribute(VertexAttributes.Usage.Position, 2, "a_position"),
@@ -214,13 +314,18 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 || worldVertices == null || weaponVertices == null) {
             throw new IllegalArgumentException("FPS GPU frame data is incomplete");
         }
+        int weaponFloatCount = weaponVertices.length - RustFpsBridge.GPU_VIEWMODEL_METADATA_FLOATS;
+        if (weaponFloatCount <= 0 || weaponFloatCount % STRIDE != 0) {
+            throw new IllegalArgumentException("Rust AK viewmodel has invalid vertex or muzzle metadata");
+        }
+        int weaponVertexCount = weaponFloatCount / STRIDE;
         uploadWorldIfChanged(worldVertices);
         updateDynamicEnemies(state);
         updateDynamicItems(state);
         if (weaponMesh == null) {
-            weaponMesh = createDynamicWorldMesh(weaponVertices.length / STRIDE);
+            weaponMesh = createDynamicWorldMesh(weaponVertexCount);
         }
-        weaponMesh.setVertices(weaponVertices, 0, weaponVertices.length);
+        weaponMesh.setVertices(weaponVertices, 0, weaponFloatCount);
 
         int screenWidth = Math.max(1, Gdx.graphics.getWidth());
         int screenHeight = Math.max(1, Gdx.graphics.getHeight());
@@ -243,17 +348,17 @@ public final class FpsGpuRenderer implements AutoCloseable {
             gl.glDisable(GL30.GL_BLEND);
             gl.glClear(GL30.GL_COLOR_BUFFER_BIT | GL30.GL_DEPTH_BUFFER_BIT);
 
-            Vector3 cameraPosition = worldCamera.position;
-            Vector3 flashPosition = new Vector3(cameraPosition)
-                    .mulAdd(worldCamera.direction, 2.35f)
-                    .mulAdd(right, 0.75f)
-                    .mulAdd(up, -1.20f);
             float flash = clamp(state[RustFpsBridge.MUZZLE_FLASH], 0.0f, 1.0f);
+            // The flash loses its hot core quickly, leaving only a short amber afterglow.
+            flash *= flash;
 
-            // Calculate the exact mounted-light transform from the same AK-102
-            // model matrix used for the weapon and both attached wolf paws.
+            // The exact GLB muzzle socket is appended after the Rust vertex stream.
+            // Transform it with the same matrix used for the AK-102 and both wolf paws.
             configureWeaponCamera(targetSize[0], targetSize[1], state);
             buildWeaponModelMatrix(state);
+            int metadata = weaponFloatCount;
+            flashPosition.set(weaponVertices[metadata],
+                    weaponVertices[metadata + 1], weaponVertices[metadata + 2]).mul(modelMatrix);
             flashlightPosition.set(weaponPosition)
                     .mulAdd(axisX, 1.23f)
                     .mulAdd(axisY, 0.12f)
@@ -268,11 +373,20 @@ public final class FpsGpuRenderer implements AutoCloseable {
             drawWorldMesh(itemMesh, itemVertexCount, worldCamera, flashPosition, flash,
                     flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f);
 
+            // Translucent volumetric slices are depth-tested against the opaque
+            // world, so masonry blocks the beam instead of letting it shine through.
+            if (flashlightIntensity > 0.01f) {
+                drawFlashlightBeam(gl, flashlightPosition, flashlightDirection, flashlightIntensity);
+            }
+
             // A separate foreground depth pass: retain world colour, clear only
             // depth, then depth-test the rifle and attached wolf paws together.
             gl.glClear(GL30.GL_DEPTH_BUFFER_BIT);
-            drawWeaponMesh(weaponVertices.length / STRIDE, flashPosition, flash,
+            drawWeaponMesh(weaponVertexCount, flashPosition, flash,
                     flashlightPosition, flashlightDirection, flashlightIntensity);
+            if (flash > 0.015f) {
+                drawMuzzleFlash(gl, flashPosition, flash);
+            }
         } finally {
             sceneBuffer.end();
         }
@@ -347,13 +461,13 @@ public final class FpsGpuRenderer implements AutoCloseable {
         worldShader.setUniformf("u_flashPos",
                 flashPosition.x, flashPosition.y, flashPosition.z);
         worldShader.setUniformf("u_flashColor", 1.0f, 0.34f, 0.12f);
-        worldShader.setUniformf("u_flashRadius", 4.6f);
+        worldShader.setUniformf("u_flashRadius", 3.8f);
         worldShader.setUniformf("u_flashIntensity", flash);
         worldShader.setUniformf("u_flashlightPos",
                 lampPosition.x, lampPosition.y, lampPosition.z);
         worldShader.setUniformf("u_flashlightDirection",
                 lampDirection.x, lampDirection.y, lampDirection.z);
-        worldShader.setUniformf("u_flashlightColor", 0.72f, 0.78f, 0.72f);
+        worldShader.setUniformf("u_flashlightColor", 0.80f, 0.87f, 1.00f);
         worldShader.setUniformf("u_flashlightIntensity", lampIntensity);
     }
 
@@ -426,15 +540,15 @@ public final class FpsGpuRenderer implements AutoCloseable {
         // A shot pulls the rifle rearward while its muzzle snaps upward around
         // the handguard. Rust applies the matching camera/aim impulse separately.
         weaponPosition.set(weaponCamera.position)
-                .mulAdd(weaponCamera.direction, 1.92f - recoil * 0.14f)
+                .mulAdd(weaponCamera.direction, 1.92f - recoil * 0.18f)
                 .mulAdd(right, 0.42f + bobX + sway * 0.12f)
-                .mulAdd(up, -0.34f + bobY - recoil * 0.045f);
+                .mulAdd(up, -0.34f + bobY - recoil * 0.065f);
 
         // Local +X is stock-to-muzzle. Rotate the complete held silhouette
         // across the sight line, then add a spring-like barrel rise on firing.
         barrelForward.set(weaponCamera.direction).scl(0.82f)
                 .mulAdd(right, -0.57f).nor();
-        float kickAngle = recoil * 0.40f;
+        float kickAngle = recoil * 0.47f;
         float kickCos = (float)Math.cos(kickAngle);
         float kickSin = (float)Math.sin(kickAngle);
         axisX.set(barrelForward).scl(kickCos).mulAdd(up, kickSin).scl(modelScale);
@@ -455,6 +569,166 @@ public final class FpsGpuRenderer implements AutoCloseable {
         values[Matrix4.M03] = weaponPosition.x;
         values[Matrix4.M13] = weaponPosition.y;
         values[Matrix4.M23] = weaponPosition.z;
+    }
+
+    private void drawFlashlightBeam(GL30 gl, Vector3 origin, Vector3 direction, float intensity) {
+        int floatCount = buildFlashlightBeamVertices(origin, direction, intensity);
+        if (floatCount <= 0) {
+            return;
+        }
+        flashlightBeamMesh.setVertices(flashlightBeamVertices, 0, floatCount);
+        boolean cullingWasEnabled = gl.glIsEnabled(GL30.GL_CULL_FACE);
+        gl.glEnable(GL30.GL_BLEND);
+        gl.glBlendFunc(GL30.GL_SRC_ALPHA, GL30.GL_ONE);
+        gl.glDepthMask(false);
+        gl.glDisable(GL30.GL_CULL_FACE);
+        beamShader.begin();
+        try {
+            beamShader.setUniformMatrix("u_projViewTrans", worldCamera.combined);
+            beamShader.setUniformf("u_intensity", 1.0f);
+            flashlightBeamMesh.render(beamShader, GL20.GL_TRIANGLES,
+                    0, floatCount / BEAM_VERTEX_STRIDE);
+        } finally {
+            beamShader.end();
+            gl.glDepthMask(true);
+            gl.glDisable(GL30.GL_BLEND);
+            if (cullingWasEnabled) {
+                gl.glEnable(GL30.GL_CULL_FACE);
+            }
+        }
+    }
+
+    private int buildFlashlightBeamVertices(Vector3 origin, Vector3 direction, float intensity) {
+        beamRight.set(direction).crs(beamWorldUp);
+        if (beamRight.len2() < 0.000001f) {
+            beamRight.set(1.0f, 0.0f, 0.0f);
+        }
+        beamRight.nor();
+        beamUp.set(beamRight).crs(direction).nor();
+
+        int offset = 0;
+        for (int slice = 0; slice < BEAM_SLICES; slice++) {
+            float distance = 0.75f + slice * 0.96f;
+            float nearFade = smoothStep(0.20f, 1.35f, distance);
+            float farFade = 1.0f - smoothStep(6.7f, 8.35f, distance);
+            float longitudinalFade = nearFade * farFade;
+            float radius = distance * 0.17f;
+            float alphaBase = 0.022f * longitudinalFade * intensity;
+            float centreX = origin.x + direction.x * distance;
+            float centreY = origin.y + direction.y * distance;
+            float centreZ = origin.z + direction.z * distance;
+
+            for (int band = 0; band < BEAM_RADIAL_BANDS; band++) {
+                float innerRadius = radius * BEAM_RADII[band];
+                float outerRadius = radius * BEAM_RADII[band + 1];
+                float innerAlpha = alphaBase * BEAM_ALPHA[band];
+                float outerAlpha = alphaBase * BEAM_ALPHA[band + 1];
+                for (int segment = 0; segment < BEAM_SEGMENTS; segment++) {
+                    float angleA = (float)(Math.PI * 2.0 * segment / BEAM_SEGMENTS);
+                    float angleB = (float)(Math.PI * 2.0 * (segment + 1) / BEAM_SEGMENTS);
+                    float cosA = (float)Math.cos(angleA);
+                    float sinA = (float)Math.sin(angleA);
+                    float cosB = (float)Math.cos(angleB);
+                    float sinB = (float)Math.sin(angleB);
+
+                    float ax0 = centreX + (beamRight.x * cosA + beamUp.x * sinA) * innerRadius;
+                    float ay0 = centreY + (beamRight.y * cosA + beamUp.y * sinA) * innerRadius;
+                    float az0 = centreZ + (beamRight.z * cosA + beamUp.z * sinA) * innerRadius;
+                    float bx0 = centreX + (beamRight.x * cosB + beamUp.x * sinB) * innerRadius;
+                    float by0 = centreY + (beamRight.y * cosB + beamUp.y * sinB) * innerRadius;
+                    float bz0 = centreZ + (beamRight.z * cosB + beamUp.z * sinB) * innerRadius;
+                    float ax1 = centreX + (beamRight.x * cosA + beamUp.x * sinA) * outerRadius;
+                    float ay1 = centreY + (beamRight.y * cosA + beamUp.y * sinA) * outerRadius;
+                    float az1 = centreZ + (beamRight.z * cosA + beamUp.z * sinA) * outerRadius;
+                    float bx1 = centreX + (beamRight.x * cosB + beamUp.x * sinB) * outerRadius;
+                    float by1 = centreY + (beamRight.y * cosB + beamUp.y * sinB) * outerRadius;
+                    float bz1 = centreZ + (beamRight.z * cosB + beamUp.z * sinB) * outerRadius;
+
+                    offset = putBeamVertex(flashlightBeamVertices, offset,
+                            ax0, ay0, az0, innerAlpha);
+                    offset = putBeamVertex(flashlightBeamVertices, offset,
+                            ax1, ay1, az1, outerAlpha);
+                    offset = putBeamVertex(flashlightBeamVertices, offset,
+                            bx1, by1, bz1, outerAlpha);
+                    offset = putBeamVertex(flashlightBeamVertices, offset,
+                            ax0, ay0, az0, innerAlpha);
+                    offset = putBeamVertex(flashlightBeamVertices, offset,
+                            bx1, by1, bz1, outerAlpha);
+                    offset = putBeamVertex(flashlightBeamVertices, offset,
+                            bx0, by0, bz0, innerAlpha);
+                }
+            }
+        }
+        return offset;
+    }
+
+    private static int putBeamVertex(float[] output, int offset,
+                                     float x, float y, float z, float alpha) {
+        output[offset] = x;
+        output[offset + 1] = y;
+        output[offset + 2] = z;
+        output[offset + 3] = 0.60f;
+        output[offset + 4] = 0.72f;
+        output[offset + 5] = 0.92f;
+        output[offset + 6] = alpha;
+        return offset + BEAM_VERTEX_STRIDE;
+    }
+
+    private void drawMuzzleFlash(GL30 gl, Vector3 muzzlePosition, float intensity) {
+        // A small camera-facing flame is anchored at the transformed GLB muzzle
+        // socket, not at a guessed offset from the camera.
+        muzzleFlashCenter.set(muzzlePosition).mulAdd(axisX, 0.18f);
+        float width = 0.21f * (0.88f + intensity * 0.12f);
+        float height = 0.15f * (0.88f + intensity * 0.12f);
+        buildMuzzleFlashQuad(muzzleFlashCenter, width, height);
+        muzzleFlashMesh.setVertices(muzzleFlashVertices);
+
+        boolean cullingWasEnabled = gl.glIsEnabled(GL30.GL_CULL_FACE);
+        gl.glEnable(GL30.GL_BLEND);
+        gl.glBlendFunc(GL30.GL_SRC_ALPHA, GL30.GL_ONE);
+        gl.glDepthMask(false);
+        gl.glDisable(GL30.GL_CULL_FACE);
+        flashShader.begin();
+        try {
+            flashShader.setUniformMatrix("u_projViewTrans", weaponCamera.combined);
+            flashShader.setUniformf("u_flashIntensity", intensity);
+            flashShader.setUniformf("u_time", postTime);
+            muzzleFlashMesh.render(flashShader, GL20.GL_TRIANGLES);
+        } finally {
+            flashShader.end();
+            gl.glDepthMask(true);
+            gl.glDisable(GL30.GL_BLEND);
+            if (cullingWasEnabled) {
+                gl.glEnable(GL30.GL_CULL_FACE);
+            }
+        }
+    }
+
+    private void buildMuzzleFlashQuad(Vector3 centre, float width, float height) {
+        // Two triangles, with UVs chosen so the shader keeps the white-hot core
+        // in the centre and the orange flame at the feathered edge.
+        int offset = 0;
+        offset = putFlashVertex(offset, centre, -width, -height, 0.0f, 0.0f);
+        offset = putFlashVertex(offset, centre, width, -height, 1.0f, 0.0f);
+        offset = putFlashVertex(offset, centre, width, height, 1.0f, 1.0f);
+        offset = putFlashVertex(offset, centre, -width, -height, 0.0f, 0.0f);
+        offset = putFlashVertex(offset, centre, width, height, 1.0f, 1.0f);
+        putFlashVertex(offset, centre, -width, height, 0.0f, 1.0f);
+    }
+
+    private int putFlashVertex(int offset, Vector3 centre,
+                               float rightOffset, float upOffset, float u, float v) {
+        muzzleFlashVertices[offset] = centre.x + right.x * rightOffset + up.x * upOffset;
+        muzzleFlashVertices[offset + 1] = centre.y + right.y * rightOffset + up.y * upOffset;
+        muzzleFlashVertices[offset + 2] = centre.z + right.z * rightOffset + up.z * upOffset;
+        muzzleFlashVertices[offset + 3] = u;
+        muzzleFlashVertices[offset + 4] = v;
+        return offset + 5;
+    }
+
+    private static float smoothStep(float edge0, float edge1, float value) {
+        float t = clamp((value - edge0) / Math.max(edge1 - edge0, 0.000001f), 0.0f, 1.0f);
+        return t * t * (3.0f - 2.0f * t);
     }
 
     private void updateDynamicEnemies(float[] state) {
@@ -1132,7 +1406,11 @@ public final class FpsGpuRenderer implements AutoCloseable {
             sceneBuffer.dispose();
         }
         fullscreenQuad.dispose();
+        flashlightBeamMesh.dispose();
+        muzzleFlashMesh.dispose();
         worldShader.dispose();
+        beamShader.dispose();
+        flashShader.dispose();
         postShader.dispose();
     }
 

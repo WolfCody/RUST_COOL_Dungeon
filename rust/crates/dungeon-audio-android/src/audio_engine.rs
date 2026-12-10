@@ -17,7 +17,7 @@ use jni::{
 };
 use kira::{
     effect::reverb::ReverbBuilder, sound::static_sound::StaticSoundData, track::MainTrackBuilder,
-    AudioManager, AudioManagerSettings, DefaultBackend, Tween,
+    AudioManager, AudioManagerSettings, DefaultBackend, PlaybackRate, Tween,
 };
 
 static ANDROID_CONTEXT: OnceLock<GlobalRef> = OnceLock::new();
@@ -53,10 +53,10 @@ impl WeaponAudioEngine {
         let settings = AudioManagerSettings {
             main_track_builder: MainTrackBuilder::new().with_effect(
                 ReverbBuilder::new()
-                    .feedback(0.54)
-                    .damping(0.58)
-                    .stereo_width(0.62)
-                    .mix(0.13),
+                    .feedback(0.56)
+                    .damping(0.54)
+                    .stereo_width(0.68)
+                    .mix(0.15),
             ),
             ..AudioManagerSettings::default()
         };
@@ -93,7 +93,15 @@ impl WeaponAudioEngine {
             // Select among independently recorded reports without allocating
             // or decoding anything during the firing event.
             if let Some(selected) = crate::next_shot_variant(&mut self.shot_rng, self.shots.len()) {
-                let _ = self.manager.play(self.shots[selected].clone());
+                // Keep the real recorded report as the main sound. Tiny, bounded
+                // pitch and gain differences stop automatic fire sounding like a
+                // repeated sample, without boosting the source above its authored peak.
+                let playback_rate = 1.0 + crate::next_shot_variation(&mut self.shot_rng) * 0.008;
+                let gain_db = -0.30 + crate::next_shot_variation(&mut self.shot_rng) * 0.30;
+                let shot = self.shots[selected]
+                    .playback_rate(PlaybackRate(playback_rate as f64))
+                    .volume(gain_db);
+                let _ = self.manager.play(shot);
             }
         }
         if flags & 0x02 != 0 {

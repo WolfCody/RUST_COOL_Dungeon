@@ -74,6 +74,10 @@ pub struct WeaponState {
 pub struct ShotEvent {
     pub magazine_after: u16,
     pub recoil_after: f32,
+    /// Per-shot camera impulse, consumed once by the Android presentation layer.
+    pub camera_pitch_kick: f32,
+    /// Deterministic left/right compensation for the current shot in the burst.
+    pub camera_yaw_kick: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -162,7 +166,7 @@ impl WeaponState {
         Ok(())
     }
 
-    fn apply_camera_kick(&mut self) {
+    fn apply_camera_kick(&mut self) -> (f32, f32) {
         // A tuned, deterministic AK-style impulse pattern. Small alternating
         // horizontal corrections keep automatic fire readable instead of
         // applying a constant unbounded drift.
@@ -171,6 +175,10 @@ impl WeaponState {
         ];
         const PITCH_STEP: f32 = 0.017;
         const ROLL_STEP: f32 = 0.0022;
+        // A firm, immediate first-person kick; the controller's damped recoil
+        // spring settles it between shots rather than snapping the camera back.
+        const CAMERA_PITCH_IMPULSE: f32 = 0.064;
+        const CAMERA_YAW_SCALE: f32 = 2.8;
         let pattern = YAW_PATTERN[(self.shot_sequence as usize) % YAW_PATTERN.len()];
         self.shot_sequence = self.shot_sequence.wrapping_add(1);
         self.recoil_pitch = (self.recoil_pitch + PITCH_STEP).min(0.22);
@@ -178,6 +186,7 @@ impl WeaponState {
         self.recoil_yaw = (self.recoil_yaw + pattern).clamp(-0.075, 0.075);
         self.recoil_yaw_velocity += pattern.signum() * 0.20;
         self.recoil_roll = (self.recoil_roll + pattern.signum() * ROLL_STEP).clamp(-0.035, 0.035);
+        (CAMERA_PITCH_IMPULSE, pattern * CAMERA_YAW_SCALE)
     }
 
     fn advance_camera_spring(&mut self, delta_seconds: f32) {
@@ -255,10 +264,12 @@ impl WeaponState {
             self.magazine -= 1;
             self.fire_cooldown = self.spec.fire_interval_seconds()?;
             self.recoil = (self.recoil + self.spec.recoil_per_shot).min(self.spec.max_recoil);
-            self.apply_camera_kick();
+            let (camera_pitch_kick, camera_yaw_kick) = self.apply_camera_kick();
             Some(ShotEvent {
                 magazine_after: self.magazine,
                 recoil_after: self.recoil,
+                camera_pitch_kick,
+                camera_yaw_kick,
             })
         } else {
             None
@@ -312,8 +323,11 @@ mod tests {
         let first = gun
             .advance(1.0 / 120.0, WeaponInput { trigger_held: true })
             .unwrap();
-        assert!(first.shot.is_some());
+        let shot = first.shot.expect("the first held-trigger step fires");
         assert_eq!(first.magazine, 29);
+        assert!((shot.camera_pitch_kick - 0.064).abs() < f32::EPSILON);
+        assert!(shot.camera_yaw_kick.is_finite());
+        assert!(shot.camera_yaw_kick.abs() <= 0.009);
 
         let mut later_shots = 0;
         for _ in 0..24 {
