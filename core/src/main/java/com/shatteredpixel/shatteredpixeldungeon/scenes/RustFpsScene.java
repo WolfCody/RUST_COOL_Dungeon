@@ -10,6 +10,7 @@ import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
+import com.shatteredpixel.shatteredpixeldungeon.fps.FpsAudio;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustGameModeBridge;
 import com.shatteredpixel.shatteredpixeldungeon.Chrome;
 import com.shatteredpixel.shatteredpixeldungeon.ShatteredPixelDungeon;
@@ -36,6 +37,8 @@ public final class RustFpsScene extends PixelScene {
     private static final float MOVE_RADIUS = 58.0f;
 
     private RustFpsBridge bridge;
+    private FpsAudio audio;
+    private int lastAudioEventFlags;
     private FpsFrameLayer frameLayer;
     private FpsTouchInput touchInput;
     private BackArea backArea;
@@ -59,6 +62,7 @@ public final class RustFpsScene extends PixelScene {
         }
 
         bridge = new RustFpsBridge(VIEW_COLUMNS);
+        audio = new FpsAudio();
 
         frameLayer = new FpsFrameLayer();
         frameLayer.camera = Camera.main;
@@ -111,11 +115,21 @@ public final class RustFpsScene extends PixelScene {
         try {
             bridge.step(Game.elapsed, forward, right,
                     lookDeltaX, lookDeltaY, sprint, fire, reload);
-            bridge.castColumns(FIELD_OF_VIEW, MAX_VIEW_DISTANCE);
             float[] state = bridge.state();
+            int eventFlags = (int)state[RustFpsBridge.EVENT_FLAGS];
+            int newEvents = eventFlags & ~lastAudioEventFlags;
+            if (audio != null && newEvents != 0) {
+                audio.playEvents(newEvents);
+            }
+            lastAudioEventFlags = eventFlags;
+            if (eventFlags == 0) {
+                lastAudioEventFlags = 0;
+            }
+            bridge.castColumns(FIELD_OF_VIEW, MAX_VIEW_DISTANCE);
             bridge.renderAk47(Gdx.graphics.getWidth(), Gdx.graphics.getHeight(),
                     state[RustFpsBridge.RECOIL], state[RustFpsBridge.BOB_PHASE],
-                    state[RustFpsBridge.PLAYER_PITCH], state[RustFpsBridge.CAMERA_YAW_SWAY]);
+                    state[RustFpsBridge.PLAYER_PITCH], state[RustFpsBridge.CAMERA_YAW_SWAY],
+                    state[RustFpsBridge.RELOAD_PROGRESS]);
         } catch (RuntimeException error) {
             runtimeFailure = error;
         }
@@ -552,7 +566,9 @@ public final class RustFpsScene extends PixelScene {
             font.setColor(new Color(0.50f, 0.50f, 0.46f, 1.0f));
             font.draw(batch, "RUST FPS TEST ARENA", 18.0f, height - 78.0f);
             if (state[RustFpsBridge.RELOADING] > 0.5f) {
-                font.draw(batch, "RELOADING", width * 0.47f, height * 0.34f);
+                font.draw(batch, "RELOADING  "
+                        + (int)(state[RustFpsBridge.RELOAD_PROGRESS] * 100.0f) + "%",
+                        width * 0.43f, height * 0.34f);
             }
             if (state[RustFpsBridge.PLAYER_ALIVE] < 0.5f) {
                 font.setColor(Color.WHITE);
@@ -599,6 +615,10 @@ public final class RustFpsScene extends PixelScene {
             touchInput.reset();
             Game.inputHandler.removeInputProcessor(touchInput);
             touchInput = null;
+        }
+        if (audio != null) {
+            audio.close();
+            audio = null;
         }
         if (bridge != null) {
             bridge.close();
