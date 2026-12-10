@@ -148,3 +148,11 @@ Therefore a set of decorative stair triangles would not implement traversal. The
 - This is intentionally diagnostic only. It does not change camera transforms, enemy positions, aim, collision, or gameplay. It does not yet report per-cell elevation because the Android campaign snapshot has no elevation metadata.
 - Use the overlay while facing the two green snakes. If the nearest target reports BEHIND, investigate campaign yaw / coordinate mapping. If it reports AHEAD but no snake is visible, investigate mesh upload, world occlusion, vertical camera pitch, and enemy Z placement. If the target kind is not the snake visual kind, record that value before drawing conclusions.
 - Remove or gate `SHOW_WORLD_DIAGNOSTICS` behind a developer setting after the alignment issue is resolved.
+
+
+### Campaign entry orientation fix
+
+- `fb3e1da` replaces the hard-coded campaign FPS entry yaw of `0` with a deterministic bearing toward the nearest living enemy in the captured campaign snapshot. If no enemy is available, the fallback faces toward decreasing map-row Y (the top of the 2D map).
+- This addresses a concrete coordinate convention mismatch: the renderer defines yaw 0 as world +Y, while 2D map row indices increase downward on screen. A hard-coded zero therefore initially points toward the lower rows, not toward the top of the displayed map.
+- This changes only the initial FPS view direction when entering a campaign floor. It does not move the Hero, alter the Rust aim ray after entry, change enemy positions, or introduce vertical movement.
+- Verify on device that the initial view faces the nearest snake in the supplied room screenshot. The temporary telemetry remains enabled to confirm target bearing.
