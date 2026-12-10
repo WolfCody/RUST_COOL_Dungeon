@@ -1244,7 +1244,31 @@ mod tests {
     #[test]
     fn render_column_output_contains_bodycam_projection_bounds_per_ray() {
         assert_eq!(COLUMN_FLOATS, 5);
-        assert_eq!(OUTPUT_FLOATS, 44);
+        assert_eq!(OUTPUT_FLOATS, 46);
+    }
+
+    #[test]
+    fn firing_starts_bolt_cycle_and_muzzle_flash_windows() {
+        let mut session = test_session();
+        session
+            .step(
+                1.0 / SIMULATION_HZ as f64,
+                FrameControls {
+                    move_forward: 0.0,
+                    move_right: 0.0,
+                    look_x: 0.0,
+                    look_y: 0.0,
+                    sprint: false,
+                    trigger_held: true,
+                },
+                false,
+            )
+            .unwrap();
+
+        let state = session.state_snapshot();
+        assert_eq!(state[BOLT_CYCLE_INDEX], 1.0);
+        assert_eq!(state[MUZZLE_FLASH_INDEX], 1.0);
+        assert_eq!(state[14], 1.0);
     }
 
     #[test]
