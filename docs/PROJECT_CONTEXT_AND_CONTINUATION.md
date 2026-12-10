@@ -537,3 +537,50 @@ Use the original source semantics in [MOB_BEHAVIOR_INVENTORY.md](MOB_BEHAVIOR_IN
 - Current Rust SLOC baseline remains 14,793 Rust / 183,473 total = **8.06%** on that exact code merge commit. The documentation-only merge to `d99d03c` does not change production SLOC.
 - The CI debug APK does not replace device smoke testing, rendering/thermal profiling, camera calibration or a play-through of the seeded campaign.
 
+---
+
+## 18. Recovered PR archaeology and authoritative engine state — 2026-12-10
+
+This section consolidates the older implementation sequence checked directly against merged PRs and the current source tree. It supplements the detailed contracts above; it does not replace them.
+
+### Verified implementation sequence
+
+- **Seeded generation foundations — PRs #85, #88, #91 and #96.** PR #85 added seeded procedural room generation in the separate `standalone/` prototype; #88 made those generated floors traversable in its standalone GameState; #91 added RegularBuilder branches. PR #96 ported a bounded set of `RegularLevel` rules into `dungeon-core` (room-count adjustments, mob/respawn eligibility, item counts and selected progression/loot rules). These are real Rust foundations, but they are **not** a complete replacement for the live Android Java `Dungeon` / `RegularLevel` generator. The PR #96 adapter deliberately accepts sampled RNG values/lazy callbacks to preserve Java random draw order.
+- **FPS simulation — PRs #106, #126, #143 and #153.** #106 established fixed-step Rust FPS movement, camera, weapon cadence/reload/recoil and aiming. #126 made Android the supported application target and introduced the Android first-person direction. #143 added the continuous enemy brain (Idle, Investigating, Chasing, WindingUp, Recovering, Dead). #153 joined controller, weapon, hitscan, enemy AI and health into one transactional `FpsRuntime`.
+- **Important production-entry-point lesson — PRs #258 and #260.** #258 was a synthetic 12×12 arena experiment with a dummy enemy, not the original campaign. #260 restored the original `ShatteredPixelDungeon` application entry point. Never replace the live campaign launcher/generator with a synthetic arena as a migration shortcut.
+- **Active Android 3D renderer — PRs #366 and #368–#377.** #366 delivered the GLES 3.0 perspective/depth world renderer in the existing LibGDX EGL context and a cached Rust tile-to-triangle world mesh. The follow-up PRs aligned the bodycam camera, AK-102 viewmodel, wolf paws, flashlight, backpack snapshot and frame/JNI bridge. This is an active Android GPU-rendering path, not merely a wall-column pseudo-3D demo.
+- **Enemy visuals and campaign interaction — PRs #382 and #388.** #382 audited 77 concrete non-NPC top-level Mob candidates against 23 procedural visual archetypes. #388 connected crossed-cell movement to the original `Level.occupyCell(hero)` callback and reconciled changed terrain, collision, selected Mob states and Heap snapshots back into Rust.
+- **Campaign transition and class-specific attacks — PRs #409 and #411.** #409 preserved the exact Java Level/seed/depth/branch identity across original Chasm/`InterlevelScene` floor transitions. #411 added the first class-specific ranged attack slice for DM100, while explicitly leaving its original accuracy/RNG, full projectile and electrical resistance parity outstanding.
+- **Latest repairs and validation — PRs #415 and #417.** #415 repaired Rust syntax regressions introduced by #413 without reverting the intended AK-102/audio work. #417 recorded successful Android and Rust CI results and the source-verified Shaman behavior target.
+
+### Seed-preserving 3D conversion: what is active now
+
+The fast conversion route is already implemented and should remain the default:
+
+1. The original Android campaign generator creates the floor with its original Java-compatible seed and RNG sequence.
+2. `FpsLevelSnapshot.captureCurrentFloor()` captures the currently active Java `Level.map`, collision/pit state, player/Mob/Heap snapshots, and `Dungeon.seed`, depth and branch. The snapshot is bound to that exact `Level` object.
+3. Rust builds a cached `WorldMesh` from the captured tile IDs; `FpsGpuRenderer` uploads/draws it through GLES3.
+4. When campaign cell effects change terrain/collision, the adapter reconciles one snapshot and the mesh is rebuilt only when its revision changes.
+5. On an original floor transition, Java `InterlevelScene` remains responsible for generating/loading the next floor; a fresh FPS snapshot is created for that floor.
+
+**Do not regenerate a floor just to display it in 3D.** The current route converts the already-generated map and preserves its seed identity. The Rust seed parser/hash and PR #96 rule port are not yet a full, golden-tested replacement for every legacy floor-generation RNG call. The `standalone/` generator is not the active Android campaign generator.
+
+### Current renderer and geometry boundaries
+
+- GLES3 perspective/depth rendering is active inside the app's existing LibGDX EGL context. Rust owns simulation, ray queries and cached mesh data; Java/LibGDX submits GLES commands. Do not create a second EGL context or replace the real campaign entry point.
+- The ordinary walkable-cell mesh currently receives floor height **0.0** and ceiling height **2.8** from the Android adapter. Chasms and selected props have special geometry, but full per-cell elevation, traversable stairs/ramps, vertical collision and navigation parity are still incomplete.
+- The old CPU DDA screen-column presentation/JNI transfer was removed before this continuation. A fresh source audit found no active `nativeCastColumns`, `drawRoom` or `drawFloorAndCeiling` path in `RustFpsScene`, `RustFpsBridge` or the Android Rust entrypoint. Do not create a cleanup patch for code that is already absent.
+- Keep `dungeon_render::raycast::GridRaycaster` in Rust. The current FPS runtime still uses it for wall distance and enemy LOS/occlusion; it is gameplay math, not the retired screen renderer.
+
+### Mob coverage interpretation
+
+- The audited **77** count is the non-NPC top-level source-file candidate list, not a count of every concrete Java type declared inside those files. Nested concrete Shaman colour variants (`Shaman.RedShaman`, `Shaman.BlueShaman`, `Shaman.PurpleShaman`) are declared inside `Shaman.java`, not separate files. They must be mapped explicitly as visual kind **17**; the current continuation fix adds these names to `enemyVisualKind(Mob)`.
+- The 23 IDs are procedural low-poly visual families, not 77 restored original scripts. The continuous FPS brain still has a shared movement/perception/telegraph state machine and only a small number of class-specific attack profiles. Ranged projectiles, per-class status effects, summons, resistances, boss phases and full death/loot parity remain separate work.
+- Preserve the current snapshot limits (32 selected enemies, 64 heap records), stable Mob reference ordering, five-integer Mob record and 551-float state contract unless a separately versioned bridge change is necessary and tested.
+
+### Exact CI baseline recovered from Actions
+
+- Code commit `b8b1770d857a905b584ababd0a3100e9bbf28741`: Android build #611 passed APK compilation, Rust JNI library verification and artifact upload; Rust checks #777 passed formatting, workspace tests, Clippy and migration metrics.
+- Documentation-only PR #417 subsequently advanced `main0` to `214c1f2feb4d1e2f306c1a6f5f9185354659fec4`; it did not change production code or the measured 8.06% Rust source share.
+- The nested-Shaman visual-kind fix is being prepared as a separate source PR. Do not call it merged or CI-green until its own workflow steps pass.
+

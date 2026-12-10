@@ -8,11 +8,11 @@
 
 The source tree contains 96 Java files under `core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/actors/mobs/` at the time of this audit:
 
-- 77 concrete ordinary/variant/quest/boss-related Mob candidate classes outside the `npcs/` subdirectory.
+- 77 non-NPC Mob source-file entries outside the `npcs/` subdirectory, forming the ordinary/variant/quest/boss candidate inventory.
 - 16 files under `npcs/`, which represent NPCs, allies or special vault actors rather than the ordinary-enemy class inventory. Runtime selection still checks `Char.Alignment.ENEMY`; the package path alone is not the runtime selector.
-- 3 base/tool classes excluded from the concrete class count: `Mob`, `MobSpawner` and `DelayedRockFall`.
+- 3 base/tool source files excluded from the candidate inventory: `Mob`, `MobSpawner` and `DelayedRockFall`.
 
-**All 77 concrete non-NPC candidate classes are explicitly covered by the current 23 visual IDs.** No class from this scoped list was unrecognized in the source audit. Unknown, modded or future classes still fall back to visual kind 0.
+**All 77 non-NPC top-level source-file candidate entries are explicitly covered by the current 23 visual IDs.** In addition, the three concrete nested variants `Shaman.RedShaman`, `Shaman.BlueShaman` and `Shaman.PurpleShaman` are explicitly mapped to visual kind 17. They live in `Shaman.java` rather than separate source files, so they were not separate rows in the 77-file inventory. Unknown, modded or future classes still fall back to visual kind 0.
 
 This is a source-name/visual-registry coverage result only. It does not prove every actor is spawned, selected into a particular session, rendered at all times or behaviorally restored.
 
@@ -43,13 +43,13 @@ This is a source-name/visual-registry coverage result only. It does not prove ev
 | 21 | Demons and tormented spirits | `DemonSpawner`, `RipperDemon`, `TormentedSpirit` | 3 |
 | 22 | Named bosses | `DwarfKing`, `Tengu`, `YogDzewa`, `YogFist` | 4 |
 | 23 | Swarms and spinners | `Spinner`, `Swarm` | 2 |
-| | **Total** | **77 classes** | **77** |
+| | **Total** | **77 source-file entries** | **77** |
 
 ## What is and is not restored
 
 ### Verified by source inspection
 
-- The Java adapter has an explicit simple-class-name mapping for all 77 candidate classes listed above.
+- The Java adapter has an explicit simple-class-name mapping for the top-level class entries listed above, plus the three nested concrete Shaman variants noted in the scope section.
 - The Rust/renderer side accepts visual IDs 0 through 23.
 - Kind 0 remains the generic fallback for unknown classes.
 - The scene has distinct procedural low-poly silhouette branches for the 23 nonzero IDs.
