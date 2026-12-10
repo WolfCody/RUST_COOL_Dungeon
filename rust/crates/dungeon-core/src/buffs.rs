@@ -411,11 +411,12 @@ mod tests {
         let result = process_shields(&mut shields, 4, false);
 
         assert_eq!(result.remaining_damage, 0);
-        assert_eq!(result.processed_shields, vec![1, 2]);
+        // The final point of damage must continue into the next lower-priority shield.
+        assert_eq!(result.processed_shields, vec![1, 2, 0]);
         assert_eq!(result.depleted_shields, vec![1, 2]);
         assert_eq!(shields[1].shielding(), 0);
         assert_eq!(shields[2].shielding(), 0);
-        assert_eq!(shields[0].shielding(), 3);
+        assert_eq!(shields[0].shielding(), 2);
     }
 
     #[test]
