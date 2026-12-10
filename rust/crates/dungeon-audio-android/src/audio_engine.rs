@@ -165,8 +165,8 @@ impl WeaponAudioEngine {
             .play(sample.with_settings(tail_settings));
 
         if let Some(mechanical_sample) = mechanical {
-            let mechanical_settings = StaticSoundSettings::new()
-                .volume(gain_to_decibels(mix.mech * 0.28));
+            let mechanical_settings =
+                StaticSoundSettings::new().volume(gain_to_decibels(mix.mech * 0.28));
             let _ = self
                 .mechanical_track
                 .play(mechanical_sample.with_settings(mechanical_settings));
@@ -207,17 +207,11 @@ impl WeaponAudioEngine {
         // bolt-release keyframes. Use the separate recorded AK mechanism click
         // instead of dropping those authored weapon-animation events.
         if flags & 0x04 != 0 {
-            let click = self
-                .ak47_mechanical
-                .clone()
-                .volume(gain_to_decibels(0.22));
+            let click = self.ak47_mechanical.clone().volume(gain_to_decibels(0.22));
             let _ = self.mechanical_track.play(click);
         }
         if flags & 0x08 != 0 {
-            let click = self
-                .ak47_mechanical
-                .clone()
-                .volume(gain_to_decibels(0.34));
+            let click = self.ak47_mechanical.clone().volume(gain_to_decibels(0.34));
             let _ = self.mechanical_track.play(click);
         }
         // Separate firearm profiles: AK-102 uses four recorded near-field
