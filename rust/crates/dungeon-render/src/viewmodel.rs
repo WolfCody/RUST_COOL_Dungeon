@@ -506,9 +506,9 @@ fn append_oriented_triangle(
 
 /// Rounded low-poly palm/joint volume. Winding is corrected from the ellipsoid
 /// centre so the mesh remains valid under the viewmodel's GL_CCW convention.
-/// Add a two-triangle, irregular woodland-camo patch to the visible
+/// Add a two-triangle, irregular graphite surface patch to the visible
 /// forearm surface. Flat patches keep the operator detail low-poly and bounded.
-fn append_camo_patch(
+fn append_surface_patch(
     triangles: &mut Vec<MeshTriangle>,
     center: [f32; 3],
     half_extents: [f32; 2],
@@ -1059,7 +1059,7 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
 
     let mut grip_paw = Vec::new();
 
-    // Right sleeve: olive woodland fabric over the forearm, ending in a
+    // Right forearm: graphite fabric over the forearm, ending in a
     // black-fur wrist and paw that closes around the AK pistol grip.
     append_tapered_segment(
         &mut grip_paw,
@@ -1075,28 +1075,28 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
         [0.182, 0.245, 0.145],
         GRAPHITE_SLEEVE,
     );
-    append_camo_patch(
+    append_surface_patch(
         &mut grip_paw,
         [-0.94, -1.04, -0.326],
         [0.055, 0.090],
         GRAPHITE_DARK,
         [-0.87, -1.10, -0.19],
     );
-    append_camo_patch(
+    append_surface_patch(
         &mut grip_paw,
         [-0.82, -1.20, -0.326],
         [0.070, 0.050],
         GRAPHITE_MID,
         [-0.87, -1.10, -0.19],
     );
-    append_camo_patch(
+    append_surface_patch(
         &mut grip_paw,
         [-0.78, -0.98, -0.322],
         [0.045, 0.075],
         GRAPHITE_LIGHT,
         [-0.87, -1.10, -0.19],
     );
-    append_camo_patch(
+    append_surface_patch(
         &mut grip_paw,
         [-0.97, -1.24, -0.316],
         [0.040, 0.050],
@@ -1179,7 +1179,7 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
 
     let mut support_paw = Vec::new();
 
-    // Left woodland sleeve rises from the lower-left and supports the handguard.
+    // Left graphite forearm rises from the lower-left and supports the handguard.
     append_tapered_segment(
         &mut support_paw,
         [1.19, -1.30, -0.15],
@@ -1194,28 +1194,28 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
         [0.185, 0.245, 0.145],
         GRAPHITE_SLEEVE,
     );
-    append_camo_patch(
+    append_surface_patch(
         &mut support_paw,
         [1.08, -1.12, -0.326],
         [0.055, 0.085],
         GRAPHITE_DARK,
         [1.12, -1.07, -0.19],
     );
-    append_camo_patch(
+    append_surface_patch(
         &mut support_paw,
         [1.19, -0.98, -0.326],
         [0.060, 0.055],
         GRAPHITE_MID,
         [1.12, -1.07, -0.19],
     );
-    append_camo_patch(
+    append_surface_patch(
         &mut support_paw,
         [1.20, -1.20, -0.322],
         [0.042, 0.075],
         GRAPHITE_LIGHT,
         [1.12, -1.07, -0.19],
     );
-    append_camo_patch(
+    append_surface_patch(
         &mut support_paw,
         [1.02, -1.00, -0.316],
         [0.038, 0.050],
@@ -1907,6 +1907,10 @@ mod tests {
         let mesh = ak47_mesh().unwrap();
         assert!(mesh.triangles.len() > 700);
         assert!(mesh.triangles.len() < 3_200);
+        assert!(
+            mesh.triangles.iter().all(|triangle| triangle.part != MeshPart::Paws),
+            "temporary paw helper tags must be converted to the independent grip/support groups"
+        );
         assert!(mesh
             .muzzle_socket
             .iter()
@@ -1942,7 +1946,7 @@ mod tests {
                 >= 600,
             "wolf paws must include graphite sleeves and articulated paw details"
         );
-        let woodland_patches = mesh
+        let graphite_sleeve_patches = mesh
             .triangles
             .iter()
             .filter(|triangle| {
@@ -1951,7 +1955,7 @@ mod tests {
             })
             .count();
         assert!(
-            woodland_patches >= 16,
+            graphite_sleeve_patches >= 16,
             "wolf paws must retain graphite sleeve facets and dark-fur contrast"
         );
         let imported_black_finish = mesh
