@@ -148,7 +148,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  vec3 studioDirection = normalize(vec3(-0.38, 0.62, 0.68));",
             "  float diffuse = max(dot(normalize(v_normal), studioDirection), 0.0);",
             "  float studioLight = 0.78 + diffuse * 0.42;",
-            "  vec3 colour = max(v_color.rgb * studioLight, vec3(0.026, 0.030, 0.036));",
+            // Lift only the dedicated viewmodel palette; the world shader/post-process
+            // never touches this native-resolution overlay.
+            "  vec3 colour = max(v_color.rgb * studioLight * 1.85, vec3(0.075, 0.082, 0.090));",
             "  fragColor = vec4(colour, v_color.a);",
             "}");
 
