@@ -624,3 +624,12 @@ Work is being tracked on `fix/android-landscape-hud-lighting-20261210`, based on
 - The renderer's light-only adjustments on `main0` are deliberately modest: ambient floor 0.20, softer/wider flashlight cone, longer 9–11 unit falloff and lower quadratic attenuation. Dither amplitude is 0.018; grain, palette quantization, scanlines, vignette and lens distortion remain.
 - The FPS HUD uses `uiScale = max(1, screenHeight / 360)` for font, health bar, button outlines and margins. This follow-up applies the same scale to virtual-stick travel radius and backpack panel padding/row spacing. Visible action buttons and their existing proportional pointer areas remain in sync.
 - Remaining verification: Rust workspace checks and Android Gradle APK build; then test cold launch, app resume, touch areas, 16:9/wider landscape, death/restart, flashlight on/off and low-light readability on a real Android device. Do not claim a build or device test passed until actually run.
+
+
+## FPS HUD edge layout and lower viewmodel anchor (2026-12-10)
+
+- Keep PACK and lean controls in the left screen margin; keep LIGHT, WEAPON and RELOAD in the right screen margin. The normalized top-left rectangles remain the single source of truth for both HUD drawing and `FpsTouchInput.hitHudButton()`.
+- Do not place large action buttons across the middle third of the world view. Keep the centre crosshair and the central field of view unobstructed.
+- The chest-mounted AK-102/Saiga-12 rig is presented slightly smaller, lower and farther right/down in camera space. Both wolf paws, the flashlight socket and muzzle metadata share the same model matrix.
+- Presentation changes are isolated to `FpsGpuRenderer.buildWeaponModelMatrix()`; never modify the world camera, player yaw/pitch, Rust movement, recoil state, or hitscan aim to reposition the visible weapon.
+- Physical landscape-device review is required to confirm both paws remain visible above the bottom edge and that every relocated button is comfortably reachable without overlapping the movement and fire touch zones.

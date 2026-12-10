@@ -600,7 +600,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         float bobX = (float)Math.sin(phase) * 0.027f;
         float bobY = (float)Math.sin(2.0f * phase) * 0.022f;
         float sway = state[RustFpsBridge.CAMERA_YAW_SWAY];
-        float modelScale = saiga12 ? 0.49f : 0.48f;
+        float modelScale = saiga12 ? 0.46f : 0.45f;
 
         // Measure camera angular velocity, but never delay the actual camera or
         // Rust aim ray. Only this viewmodel presentation rig receives spring lag.
@@ -644,13 +644,14 @@ public final class FpsGpuRenderer implements AutoCloseable {
         float lagX = lateralLagSpring.update(targetLateralLag, delta, 96.0f, 18.0f, 0.035f);
         float lagY = verticalLagSpring.update(targetVerticalLag, delta, 96.0f, 18.0f, 0.025f);
 
-        // Chest-mounted anchor: lower and slightly right of camera centre.
-        // Recoil shortens forward reach (back toward the chest) and raises the
-        // muzzle without disturbing the neutral model basis.
+        // Lower chest-mounted anchor: place the rifle and both attached wolf
+        // paws farther down and slightly right, while moving them a little farther
+        // from the camera so the hands stay inside the landscape frame.
+        // Recoil remains presentation-only; the camera and Rust aim ray are untouched.
         weaponPosition.set(weaponCamera.position)
-                .mulAdd(weaponCamera.direction, (saiga12 ? 2.00f : 2.04f) - recoil * 0.20f)
-                .mulAdd(right, 0.47f + bobX + sway * 0.10f + lagX)
-                .mulAdd(up, (saiga12 ? -0.625f : -0.605f) + bobY
+                .mulAdd(weaponCamera.direction, (saiga12 ? 2.12f : 2.16f) - recoil * 0.18f)
+                .mulAdd(right, 0.50f + bobX + sway * 0.10f + lagX)
+                .mulAdd(up, (saiga12 ? -0.70f : -0.68f) + bobY
                         - recoil * 0.070f + lagY);
 
         // Local +X is stock-to-muzzle, +Y is up and +Z is weapon width.
