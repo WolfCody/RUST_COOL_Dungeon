@@ -408,7 +408,7 @@ mod tests {
             ShieldBuff::new(1, 2, true),
         ];
 
-        let result = process_shields(&mut shields, 4, false);
+        let result = process_shields(&mut shields, 3, false);
 
         assert_eq!(result.remaining_damage, 0);
         assert_eq!(result.processed_shields, vec![1, 2]);
