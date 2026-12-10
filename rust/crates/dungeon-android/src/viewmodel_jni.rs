@@ -50,6 +50,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     bob_phase: jfloat,
     camera_pitch: jfloat,
     camera_yaw_sway: jfloat,
+    reload_progress: jfloat,
     output: JFloatArray<'_>,
 ) -> jint {
     let output_len = match env.get_array_length(&output) {
@@ -70,6 +71,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         bob_phase,
         camera_pitch,
         camera_yaw_sway,
+        reload_progress,
     };
     let mut vertices = vec![0.0_f32; output_len];
     let written = match render_ak47_viewmodel(width, height, pose, &mut vertices) {
