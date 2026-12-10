@@ -78,15 +78,16 @@ Preserve useful dungeon data: room layouts, corridors, doors, loot locations, sp
 
 The map grid remains a level-authoring and broad-phase structure. It is not the player's movement unit, aiming unit or real-time combat clock. Each cell/edge must expose geometry and properties required by the first-person renderer and collision/raycast queries.
 
-The first-person renderer should:
+The active first-person renderer is a GLES 3.0 perspective/depth pipeline hosted inside the existing LibGDX EGL context:
 
-- Cast screen-column rays through the 2D grid using DDA to find nearest wall boundaries.
-- Use perpendicular camera-space distance for perspective-correct wall projection.
-- Produce texture coordinates, wall side and depth for each hit.
-- Render floor/ceiling spans or inexpensive plane casting.
-- Draw enemies/props as billboards or low-poly meshes with depth testing/occlusion.
-- Render the active firearm as a dedicated 3D viewmodel in a separate foreground pass.
-- Keep HUD and touch controls in a screen-space pass.
+- The original generated Java `Level` remains authoritative for the seeded floor, tile IDs, transitions and campaign state.
+- `dungeon-render::world_mesh::build_grid_mesh` converts the captured tile/collision snapshot into a cached 12-float-per-vertex triangle mesh. The Rust bridge exposes the mesh and revision; Java does not rebuild geometry every frame.
+- `FpsGpuRenderer` uploads and draws world, enemy and heap meshes with perspective projection, depth testing, fog, directional flashlight lighting and the shared low-resolution fisheye/post-process. The HUD remains a crisp screen-space layer.
+- The AK-102 and attached wolf paws use a separate foreground depth pass; their transform and flashlight position must stay aligned with the bodycam camera.
+- Rust DDA is retained only for gameplay queries such as player wall distance, hitscan occlusion and enemy line-of-sight. It is not the active screen-column renderer.
+- When FPS movement crosses campaign cells, the scene invokes original `Level.occupyCell(hero)` callbacks and reconciles changed map/collision data. A changed terrain snapshot rebuilds the cached mesh and increments its revision.
+- The current Android adapter supplies uniform floor height 0.0 and ceiling height 2.8 on walkable cells. Chasms and selected props have special geometry, but full per-cell elevation, stairs/ramps and matching vertical collision/navigation are still incomplete.
+- Do not introduce a second EGL context or replace the original campaign entry point with a synthetic test arena. Moving GLES command submission from Java/LibGDX into a Rust-owned backend is a later milestone, not a prerequisite for using the current renderer.
 
 The oblique grid projection is for minimap/debug use only, never the main gameplay camera.
 
@@ -94,10 +95,10 @@ The oblique grid projection is for minimap/debug use only, never the main gamepl
 
 | Component | Responsibility | Status |
 | --- | --- | --- |
-| `dungeon-fps` | Continuous 120 Hz controller/collision, look, weapon/reload/recoil, wall-occluded hitscan, enemy AI/perception and authoritative health/damage; called by the Android FPS session bridge | Add multiple enemy/content definitions, projectile/hazard systems, persistence and device profiling; keep the render loop independent of simulation |
-| `dungeon-core` | Health, inventory, deterministic RNG, room/world data, enemy/damage rules and reusable gameplay kernels | Many Rust kernels exist; production caller migration remains |
+| `dungeon-fps` | Integrated 120 Hz controller/collision, look, weapon/reload/recoil, wall-occluded hitscan, enemy perception/AI and authoritative health/damage; called by the Android FPS session bridge | The shared enemy brain currently has Idle/Investigating/Chasing/WindingUp/Recovering/Dead states and one generic telegraphed close attack. The 23 Mob visual families have coarse movement/size/damage profiles, not 77 complete original behaviors. Add real ranged/projectile events, special abilities, status effects, summons, boss phases, dynamic actor registration and device profiling. |
+| `dungeon-core` | Health, inventory, deterministic RNG, room/world data, enemy/damage rules and reusable gameplay kernels | Many Rust kernels exist; production caller migration and parity coverage remain |
 | `dungeon-pathfinding` | Pathfinding and mob-pathing algorithms | Rust kernels exist; application adapter/parity work remains |
-| `dungeon-render` | Oblique debug projection, CPU-side DDA grid raycasting, glTF-backed three-part AK viewmodel loading/projection and muzzle-socket metadata | No hardware-accelerated world renderer, world depth buffer or general scene-occlusion pipeline yet |
+| `dungeon-render` | Gameplay DDA queries, cached Rust grid-to-triangle world-mesh generation, glTF-backed AK viewmodel mesh processing and camera math | Active Android scene uses `FpsGpuRenderer` for GLES3 perspective/depth submission in the existing LibGDX EGL context. Improve height-aware terrain/props/lighting and device performance; a Rust-owned GLES command backend is future work. |
 | `dungeon-content` (planned) | Weapon/enemy/item definitions, balance and spawn configuration | Planned |
 | `dungeon-save` (planned) | Versioned saves for continuous player/world/weapon state and legacy save import | Planned |
 | `dungeon-platform` (planned) | Android touch/gyro input, Activity/surface lifecycle, audio and device capabilities | Planned |
@@ -121,8 +122,8 @@ The current repository is a Shattered Pixel Dungeon derivative, not an existing 
 
 - **Stage 1 — controller:** continuous movement, collision slide, look input, yaw/pitch limits, aim ray.
 - **Stage 2 — combat simulation:** authoritative weapon state, fire cadence, reload, recoil, health/damage and deterministic hit resolution.
-- **Stage 3 — enemy runtime:** continuous enemy perception, navigation, attack tells, projectiles and damage events.
-- **Stage 4 — pseudo-3D rendering:** DDA wall projection, floor/ceiling, depth buffer, occlusion, lights and HUD.
+- **Stage 3 — enemy runtime (partially integrated):** shared continuous perception/pursuit and telegraphed melee attacks plus coarse profiles for the 23 visual families. Remaining work is real ranged/projectile attacks, per-class movement and abilities, status effects, summons and unique boss phases.
+- **Stage 4 — GLES3 world rendering (baseline integrated):** perspective/depth world, low-poly enemy/heap meshes, foreground weapon pass and bodycam/fisheye post-process are already active. Remaining work is seed-snapshot golden tests, full terrain/elevation metadata, traversable stairs/ramps, collision/navigation parity, more props/lights and Android-device profiling.
 - **Stage 5 — firearm viewmodel:** approved low-poly model pipeline, weapon socket transforms and animation events.
 - **Stage 6 — Android integration:** Activity/surface lifecycle, touch/gyro controls, audio, APK build and device testing.
 - **Stage 7 — legacy migration:** inventory, content, level generation, status effects, saves and remaining caller paths.
