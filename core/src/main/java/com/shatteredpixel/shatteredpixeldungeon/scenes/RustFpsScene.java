@@ -5,7 +5,11 @@ import com.badlogic.gdx.Input;
 import com.badlogic.gdx.InputAdapter;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
+import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.OrthographicCamera;
+import com.badlogic.gdx.graphics.VertexAttribute;
+import com.badlogic.gdx.graphics.VertexAttributes;
+import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
@@ -385,18 +389,17 @@ public final class RustFpsScene extends PixelScene {
                 return;
             }
 
-            // This renderer is a painter-ordered pseudo-3D pipeline. The world,
-            // weapon triangles and HUD are screen-space overlays, not a depth-buffered
-            // 3D scene; leaving depth testing enabled can reject the foreground rifle.
+            // The world and HUD use painter-ordered pseudo-3D/screen-space drawing.
+            // The weapon overlay runs later with its own depth buffer; keeping the
+            // world's depth state disabled prevents stale values rejecting wall spans.
             boolean depthTestWasEnabled = Gdx.gl.glIsEnabled(GL20.GL_DEPTH_TEST);
             Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
             Gdx.gl.glEnable(GL20.GL_BLEND);
             Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
 
-            // World geometry follows the bodycam camera, but the AK viewmodel
-            // and all HUD elements are already projected by Rust into pixel
-            // coordinates. Draw them with a stable screen-space camera so
-            // camera roll/translation can never push the rifle off-screen.
+            // World geometry follows the bodycam camera. Rust returns the AK and
+            // attached wolf paws in pixel coordinates; the later weapon pass maps
+            // them to clip space while preserving per-vertex depth and a stable anchor.
             shapes.setProjectionMatrix(renderCamera.combined);
             shapes.begin(ShapeRenderer.ShapeType.Filled);
             drawRoom(width, height);
@@ -829,12 +832,50 @@ public final class RustFpsScene extends PixelScene {
      * Foreground-only AK renderer. Keeping the viewmodel in a final scene layer
      * prevents world, vignette, sensor and HUD passes from covering the weapon.
      */
+    /**
+     * Foreground AK + black-wolf paw renderer. Rust supplies screen-space
+     * vertices with per-vertex perspective depth; this pass owns a fresh depth
+     * buffer and uses a minimal GLES2 mesh shader, independent of world/HUD state.
+     */
     private final class FpsWeaponOverlay extends Visual {
+        private static final String WEAPON_VERTEX_SHADER =
+                "attribute vec3 a_position;\n"
+                + "attribute vec4 a_color;\n"
+                + "varying vec4 v_color;\n"
+                + "void main() {\n"
+                + "  gl_Position = vec4(a_position, 1.0);\n"
+                + "  v_color = a_color;\n"
+                + "}\n";
+
+        private static final String WEAPON_FRAGMENT_SHADER =
+                "#ifdef GL_ES\n"
+                + "precision mediump float;\n"
+                + "#endif\n"
+                + "varying vec4 v_color;\n"
+                + "void main() { gl_FragColor = v_color; }\n";
+
+        private static final int RUST_TRIANGLE_STRIDE = 12;
+        private static final int FLOATS_PER_VERTEX = 7;
+
         private final ShapeRenderer weaponShapes = new ShapeRenderer();
-        private final OrthographicCamera weaponCamera = new OrthographicCamera();
+        private final OrthographicCamera fallbackCamera = new OrthographicCamera();
+        private final Mesh weaponMesh;
+        private final ShaderProgram weaponShader;
+        private final float[] meshVertices;
 
         FpsWeaponOverlay() {
             super(0.0f, 0.0f, Camera.main.width, Camera.main.height);
+            int triangleCapacity = Math.max(1, bridge == null ? 1 : bridge.ak47TriangleCount());
+            weaponMesh = new Mesh(
+                    false,
+                    triangleCapacity * 3,
+                    0,
+                    new VertexAttribute(
+                            VertexAttributes.Usage.Position, 3, ShaderProgram.POSITION_ATTRIBUTE),
+                    new VertexAttribute(
+                            VertexAttributes.Usage.ColorUnpacked, 4, ShaderProgram.COLOR_ATTRIBUTE));
+            meshVertices = new float[triangleCapacity * 3 * FLOATS_PER_VERTEX];
+            weaponShader = new ShaderProgram(WEAPON_VERTEX_SHADER, WEAPON_FRAGMENT_SHADER);
         }
 
         @Override
@@ -849,72 +890,136 @@ public final class RustFpsScene extends PixelScene {
                 return;
             }
 
-            weaponCamera.setToOrtho(false, width, height);
-            weaponShapes.setProjectionMatrix(weaponCamera.combined);
+            fallbackCamera.setToOrtho(false, width, height);
+            weaponShapes.setProjectionMatrix(fallbackCamera.combined);
 
             boolean depthWasEnabled = Gdx.gl.glIsEnabled(GL20.GL_DEPTH_TEST);
             boolean cullWasEnabled = Gdx.gl.glIsEnabled(GL20.GL_CULL_FACE);
             boolean blendWasEnabled = Gdx.gl.glIsEnabled(GL20.GL_BLEND);
             boolean scissorWasEnabled = Gdx.gl.glIsEnabled(GL20.GL_SCISSOR_TEST);
-            Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
-            Gdx.gl.glDisable(GL20.GL_CULL_FACE);
-            Gdx.gl.glDisable(GL20.GL_BLEND);
-            Gdx.gl.glDisable(GL20.GL_SCISSOR_TEST);
 
             try {
-                float[] triangles = bridge.ak47Triangles();
-                boolean renderedMesh = false;
-                weaponShapes.begin(ShapeRenderer.ShapeType.Filled);
-                for (int i = 0; i + 8 < triangles.length; i += 9) {
-                    float x1 = triangles[i];
-                    float y1 = triangles[i + 1];
-                    float x2 = triangles[i + 2];
-                    float y2 = triangles[i + 3];
-                    float x3 = triangles[i + 4];
-                    float y3 = triangles[i + 5];
-                    float red = triangles[i + 6];
-                    float green = triangles[i + 7];
-                    float blue = triangles[i + 8];
-                    if (!isFinite(x1) || !isFinite(y1)
-                            || !isFinite(x2) || !isFinite(y2)
-                            || !isFinite(x3) || !isFinite(y3)
-                            || !isFinite(red) || !isFinite(green)
-                            || !isFinite(blue)) {
-                        continue;
-                    }
-                    float area = (x2 - x1) * (y3 - y1) - (y2 - y1) * (x3 - x1);
-                    if (Math.abs(area) < 0.1f) {
-                        continue;
-                    }
-                    weaponShapes.setColor(clamp(red, 0.0f, 1.0f),
-                            clamp(green, 0.0f, 1.0f), clamp(blue, 0.0f, 1.0f), 1.0f);
-                    weaponShapes.triangle(x1, y1, x2, y2, x3, y3);
-                    renderedMesh = true;
-                }
-                if (!renderedMesh) {
+                int vertexCount = buildMeshVertices(width, height);
+                if (vertexCount == 0 || !weaponShader.isCompiled()) {
                     drawFallbackWeapon(width, height);
+                    return;
                 }
-                weaponShapes.end();
+
+                // The world is painter-ordered pseudo-3D, so its depth values
+                // must not leak into the independent weapon viewmodel.
+                Gdx.gl.glDisable(GL20.GL_BLEND);
+                Gdx.gl.glDisable(GL20.GL_SCISSOR_TEST);
+                Gdx.gl.glDepthMask(true);
+                Gdx.gl.glClearDepthf(1.0f);
+                Gdx.gl.glClear(GL20.GL_DEPTH_BUFFER_BIT);
+                Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);
+                Gdx.gl.glDepthFunc(GL20.GL_LEQUAL);
+                Gdx.gl.glEnable(GL20.GL_CULL_FACE);
+                Gdx.gl.glCullFace(GL20.GL_BACK);
+                Gdx.gl.glFrontFace(GL20.GL_CCW);
+
+                weaponMesh.setVertices(meshVertices, 0, vertexCount * FLOATS_PER_VERTEX);
+                weaponShader.begin();
+                try {
+                    weaponMesh.render(weaponShader, GL20.GL_TRIANGLES, 0, vertexCount);
+                } finally {
+                    weaponShader.end();
+                }
             } finally {
-                if (depthWasEnabled) Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);
-                if (cullWasEnabled) Gdx.gl.glEnable(GL20.GL_CULL_FACE);
-                if (blendWasEnabled) Gdx.gl.glEnable(GL20.GL_BLEND);
-                if (scissorWasEnabled) Gdx.gl.glEnable(GL20.GL_SCISSOR_TEST);
+                Gdx.gl.glDepthMask(true);
+                Gdx.gl.glDepthFunc(GL20.GL_LESS);
+                Gdx.gl.glFrontFace(GL20.GL_CCW);
+                Gdx.gl.glCullFace(GL20.GL_BACK);
+                restoreGlState(GL20.GL_DEPTH_TEST, depthWasEnabled);
+                restoreGlState(GL20.GL_CULL_FACE, cullWasEnabled);
+                restoreGlState(GL20.GL_BLEND, blendWasEnabled);
+                restoreGlState(GL20.GL_SCISSOR_TEST, scissorWasEnabled);
             }
         }
 
-        /** Keep a readable weapon silhouette if a device returns an empty mesh buffer. */
+        /**
+         * Convert Rust's (x, y, depth) x3 + RGB record to interleaved
+         * clip-space position/color vertices. Rust already culls back faces
+         * and normalizes the surviving screen winding to CCW.
+         */
+        private int buildMeshVertices(float width, float height) {
+            float[] triangles = bridge.ak47Triangles();
+            int triangleCount = Math.min(
+                    bridge.ak47TriangleCount(), triangles.length / RUST_TRIANGLE_STRIDE);
+            int vertexCount = 0;
+
+            for (int triangleIndex = 0; triangleIndex < triangleCount; triangleIndex++) {
+                int source = triangleIndex * RUST_TRIANGLE_STRIDE;
+                float x1 = triangles[source];
+                float y1 = triangles[source + 1];
+                float x2 = triangles[source + 3];
+                float y2 = triangles[source + 4];
+                float x3 = triangles[source + 6];
+                float y3 = triangles[source + 7];
+                float red = triangles[source + 9];
+                float green = triangles[source + 10];
+                float blue = triangles[source + 11];
+                float depth0 = triangles[source + 2];
+                float depth1 = triangles[source + 5];
+                float depth2 = triangles[source + 8];
+                if (!isFinite(x1) || !isFinite(y1)
+                        || !isFinite(x2) || !isFinite(y2)
+                        || !isFinite(x3) || !isFinite(y3)
+                        || !isFinite(red) || !isFinite(green) || !isFinite(blue)
+                        || !isFinite(depth0) || !isFinite(depth1) || !isFinite(depth2)) {
+                    continue;
+                }
+
+                float area = (x2 - x1) * (y3 - y1) - (y2 - y1) * (x3 - x1);
+                if (area < 0.1f) {
+                    continue;
+                }
+
+                for (int corner = 0; corner < 3; corner++) {
+                    float x = corner == 0 ? x1 : (corner == 1 ? x2 : x3);
+                    float y = corner == 0 ? y1 : (corner == 1 ? y2 : y3);
+                    float depth = corner == 0 ? depth0 : (corner == 1 ? depth1 : depth2);
+                    int target = vertexCount * FLOATS_PER_VERTEX;
+                    meshVertices[target] = x / width * 2.0f - 1.0f;
+                    meshVertices[target + 1] = y / height * 2.0f - 1.0f;
+                    meshVertices[target + 2] = clamp(depth, 0.0f, 1.0f) * 2.0f - 1.0f;
+                    meshVertices[target + 3] = clamp(red, 0.0f, 1.0f);
+                    meshVertices[target + 4] = clamp(green, 0.0f, 1.0f);
+                    meshVertices[target + 5] = clamp(blue, 0.0f, 1.0f);
+                    meshVertices[target + 6] = 1.0f;
+                    vertexCount++;
+                }
+            }
+            return vertexCount;
+        }
+
+        private void restoreGlState(int capability, boolean wasEnabled) {
+            if (wasEnabled) {
+                Gdx.gl.glEnable(capability);
+            } else {
+                Gdx.gl.glDisable(capability);
+            }
+        }
+
+        /** Keep a readable silhouette if the GLES shader cannot be created. */
         private void drawFallbackWeapon(float width, float height) {
+            weaponShapes.begin(ShapeRenderer.ShapeType.Filled);
             weaponShapes.setColor(0.10f, 0.11f, 0.11f, 1.0f);
             weaponShapes.rect(width * 0.43f, height * 0.18f, width * 0.34f, height * 0.045f);
             weaponShapes.rect(width * 0.69f, height * 0.195f, width * 0.23f, height * 0.012f);
             weaponShapes.rect(width * 0.45f, height * 0.12f, width * 0.075f, height * 0.075f);
             weaponShapes.setColor(0.31f, 0.18f, 0.09f, 1.0f);
             weaponShapes.rect(width * 0.38f, height * 0.19f, width * 0.09f, height * 0.035f);
+            weaponShapes.setColor(0.025f, 0.028f, 0.033f, 1.0f);
+            weaponShapes.rect(width * 0.64f, height * 0.05f, width * 0.075f, height * 0.14f);
+            weaponShapes.rect(width * 0.48f, height * 0.05f, width * 0.075f, height * 0.14f);
+            weaponShapes.end();
         }
 
         @Override
         public void destroy() {
+            weaponMesh.dispose();
+            weaponShader.dispose();
             weaponShapes.dispose();
             super.destroy();
         }

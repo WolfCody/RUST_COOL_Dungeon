@@ -19,8 +19,8 @@ The status below reflects `main0` at the time of this update:
 - Android is the only supported application target; no iOS or desktop application target is maintained.
 - The inherited Dungeon remains the default. `FPS MODE` opens the separate `RustFpsScene` test arena.
 - The Rust FPS runtime is connected to Android through a handle-based JNI session. Rust owns movement/collision, camera yaw/pitch, weapon state, hitscan/occlusion, enemy AI, HP/damage and AK viewmodel projection/animation state.
-- The repository contains an original low-poly AK-pattern OBJ/MTL viewmodel which is loaded and projected by Rust. Android rasterizes returned triangles and DDA wall data.
-- `dungeon-render` currently provides CPU-side DDA wall queries and viewmodel projection, not a complete GPU renderer. Floor/ceiling casting, general depth buffer/actor occlusion, material atlases, localized GPU lighting and physical-device profiling remain open tasks.
+- The repository contains a low-poly AK-pattern OBJ/MTL viewmodel loaded and projected by Rust, plus two procedural black-wolf paws (dark fur, digits and graphite claws) generated in Rust. Android renders the 12-float-per-triangle viewmodel stream through an isolated GLES depth-tested mesh pass and draws DDA wall data separately.
+- `dungeon-render` provides CPU-side DDA wall queries and Rust viewmodel projection. The AK and paws now use a separate GLES2 foreground mesh with its own cleared depth buffer, per-vertex perspective depth and CCW back-face culling. This is not a complete world GPU renderer: floor/ceiling casting, shared wall/actor depth occlusion, material atlases, localized GPU lighting and physical-device profiling remain open tasks.
 - Android touch input is multi-pointer: movement, look and held fire are tracked independently, supporting simultaneous aim/fire and second-pointer aim handoff.
 - The FPS arena still contains a Rust-generated synthetic map and one synthetic enemy. Live campaign levels, production `Char`/`Mob` snapshots, campaign persistence and level transitions have not been integrated.
 
