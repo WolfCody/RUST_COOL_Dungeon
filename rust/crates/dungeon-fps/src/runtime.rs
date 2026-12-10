@@ -104,6 +104,25 @@ impl FpsEnemyUnit {
         &mut self.health
     }
 
+    /// Reconcile this FPS actor with an original campaign Mob after a legacy
+    /// trap, plant, or other cell-entry callback has changed its state.
+    pub fn sync_campaign_state(
+        &mut self,
+        position: Vec2,
+        hp: i32,
+        alive: bool,
+    ) -> Result<(), FpsRuntimeError> {
+        self.health.sync_campaign_health(hp, alive);
+        if alive {
+            self.brain
+                .sync_campaign_position(position)
+                .map_err(FpsRuntimeError::Enemy)?;
+        } else {
+            self.brain.mark_dead();
+        }
+        Ok(())
+    }
+
     fn hitbox(&self) -> CylinderHitbox {
         let position = self.brain.position();
         CylinderHitbox {
@@ -172,6 +191,7 @@ pub enum FpsRuntimeError {
     MissingHitTarget { target_id: u64 },
     UnknownEnemySense { enemy_id: u64 },
     DuplicateEnemySense { enemy_id: u64 },
+    CampaignSnapshotMismatch { expected: usize, actual: usize },
     Controller(ControllerError),
     Combat(CombatError),
     Enemy(EnemyError),
@@ -231,6 +251,32 @@ impl FpsRuntime {
 
     pub const fn player_controller(&self) -> PlayerController {
         self.player
+    }
+
+    /// Reconcile campaign-owned actor effects and world position into the
+    /// running FPS session. The adapter validates and supplies stable enemy order.
+    pub fn sync_campaign_snapshot(
+        &mut self,
+        player_position: Vec2,
+        player_hp: i32,
+        player_alive: bool,
+        enemies: &[(Vec2, i32, bool)],
+    ) -> Result<(), FpsRuntimeError> {
+        if enemies.len() != self.enemies.len() {
+            return Err(FpsRuntimeError::CampaignSnapshotMismatch {
+                expected: self.enemies.len(),
+                actual: enemies.len(),
+            });
+        }
+        self.player
+            .sync_campaign_position(player_position)
+            .map_err(FpsRuntimeError::Controller)?;
+        self.player_health
+            .sync_campaign_health(player_hp, player_alive);
+        for (enemy, (position, hp, alive)) in self.enemies.iter_mut().zip(enemies.iter().copied()) {
+            enemy.sync_campaign_state(position, hp, alive)?;
+        }
+        Ok(())
     }
 
     /// Apply a successful shot's kick to the authoritative view and hitscan direction.
@@ -437,6 +483,10 @@ impl core::fmt::Display for FpsRuntimeError {
             Self::DuplicateEnemySense { enemy_id } => {
                 write!(f, "perception snapshot contains duplicate enemy {enemy_id}")
             }
+            Self::CampaignSnapshotMismatch { expected, actual } => write!(
+                f,
+                "campaign sync supplied {actual} enemy records for {expected} FPS actors"
+            ),
             Self::Controller(error) => write!(f, "player update failed: {error}"),
             Self::Combat(error) => write!(f, "combat update failed: {error}"),
             Self::Enemy(error) => write!(f, "enemy update failed: {error}"),
