@@ -13,6 +13,10 @@ use dungeon_fps::{
 };
 use dungeon_render::camera::CameraEffects;
 use dungeon_render::raycast::{GridRaycaster, RaySide};
+use dungeon_render::viewmodel::{
+    ak47_viewmodel_triangle_count, render_ak47_viewmodel_gpu, ViewmodelPose,
+};
+use dungeon_render::world_mesh::{build_grid_mesh, WorldMesh};
 use jni::objects::{JBooleanArray, JClass, JFloatArray, JIntArray};
 use jni::sys::{jboolean, jfloat, jint, jlong};
 use jni::JNIEnv;
@@ -33,7 +37,8 @@ const ENEMY_DATA_START: usize = 32;
 const ENEMY_DATA_STRIDE: usize = 4;
 const BOLT_CYCLE_INDEX: usize = ENEMY_DATA_START + MAX_RENDERED_ENEMIES * ENEMY_DATA_STRIDE;
 const MUZZLE_FLASH_INDEX: usize = BOLT_CYCLE_INDEX + 1;
-const OUTPUT_FLOATS: usize = MUZZLE_FLASH_INDEX + 1;
+const WORLD_MESH_REVISION_INDEX: usize = MUZZLE_FLASH_INDEX + 1;
+const OUTPUT_FLOATS: usize = WORLD_MESH_REVISION_INDEX + 1;
 const BOLT_CYCLE_SECONDS: f32 = 0.05;
 const MUZZLE_FLASH_SECONDS: f32 = 0.045;
 const COLUMN_FLOATS: usize = 6;
@@ -90,6 +95,11 @@ struct AndroidFpsSession {
     last_reload_progress: f32,
     bolt_cycle_remaining: f32,
     muzzle_flash_remaining: f32,
+    floor_heights: Vec<f32>,
+    ceiling_heights: Vec<f32>,
+    world_mesh: WorldMesh,
+    world_mesh_revision: u64,
+    gpu_weapon_vertices: Vec<f32>,
 }
 
 #[derive(Clone, Copy)]
@@ -191,6 +201,28 @@ impl AndroidFpsSession {
         )
         .map_err(|error| error.to_string())?;
 
+        // Build immutable GPU-ready geometry once per level. The default
+        // floor/ceiling heights are explicit so later level metadata can feed
+        // non-uniform elevations without changing the mesh contract.
+        let floor_heights = vec![0.0_f32; area];
+        let ceiling_heights = vec![2.8_f32; area];
+        let world_mesh = build_grid_mesh(
+            width,
+            height,
+            &solid,
+            &tile_types,
+            &floor_heights,
+            &ceiling_heights,
+        )
+        .map_err(|error| error.to_string())?;
+        let gpu_weapon_floats = ak47_viewmodel_triangle_count()
+            .map_err(|error| error.to_string())?
+            .checked_mul(3 * 12)
+            .ok_or_else(|| "FPS GPU viewmodel vertex buffer size overflow".to_owned())?;
+        if gpu_weapon_floats == 0 || gpu_weapon_floats > 140_000 {
+            return Err("FPS GPU viewmodel exceeds its vertex budget".to_owned());
+        }
+
         // Validate that the map accepts rays from the initial camera location.
         raycaster
             .cast(
@@ -224,11 +256,17 @@ impl AndroidFpsSession {
             last_reload_progress: 0.0,
             bolt_cycle_remaining: 0.0,
             muzzle_flash_remaining: 0.0,
+            floor_heights,
+            ceiling_heights,
+            world_mesh,
+            world_mesh_revision: 1,
+            gpu_weapon_vertices: vec![0.0; gpu_weapon_floats],
         })
     }
 
-    fn open_nearby_doors(&mut self) {
+    fn open_nearby_doors(&mut self) -> Result<(), String> {
         let player = self.runtime.player_controller().position();
+        let mut changed = false;
         let radius_squared = DOOR_OPEN_RADIUS * DOOR_OPEN_RADIUS;
         let min_x = (player.x.floor() as isize - 2).max(0) as usize;
         let min_y = (player.y.floor() as isize - 2).max(0) as usize;
@@ -245,9 +283,28 @@ impl AndroidFpsSession {
                 if dx * dx + dy * dy <= radius_squared {
                     self.solid[index] = false;
                     self.tile_types[index] = OPEN_DOOR_TILE;
+                    changed = true;
                 }
             }
         }
+        if changed {
+            self.rebuild_world_mesh()?;
+        }
+        Ok(())
+    }
+
+    fn rebuild_world_mesh(&mut self) -> Result<(), String> {
+        self.world_mesh = build_grid_mesh(
+            self.width,
+            self.height,
+            &self.solid,
+            &self.tile_types,
+            &self.floor_heights,
+            &self.ceiling_heights,
+        )
+        .map_err(|error| error.to_string())?;
+        self.world_mesh_revision = self.world_mesh_revision.wrapping_add(1).max(1);
+        Ok(())
     }
 
     fn wall_distance(&self) -> Result<Option<f32>, String> {
@@ -350,7 +407,7 @@ impl AndroidFpsSession {
         let fixed_delta = self.clock.step_seconds() as f32;
 
         for _ in 0..advance.fixed_steps {
-            self.open_nearby_doors();
+            self.open_nearby_doors()?;
             let collision = GridCollision::new(self.width, self.height, &self.solid)
                 .map_err(|error| error.to_string())?;
             // The camera impact follows simulation time, not render-frame time,
@@ -510,6 +567,7 @@ impl AndroidFpsSession {
         ]);
         snapshot[BOLT_CYCLE_INDEX] = bolt_cycle;
         snapshot[MUZZLE_FLASH_INDEX] = muzzle_flash;
+        snapshot[WORLD_MESH_REVISION_INDEX] = self.world_mesh_revision as f32;
         let enemies = self.runtime.enemies();
         let rendered_count = enemies.len().min(MAX_RENDERED_ENEMIES);
         snapshot[ENEMY_COUNT_INDEX] = rendered_count as f32;
@@ -857,6 +915,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     trigger_held: jboolean,
     reload_pressed: jboolean,
     output: JFloatArray<'_>,
+    weapon_output: JFloatArray<'_>,
 ) -> jboolean {
     let output_len = match env.get_array_length(&output) {
         Ok(value) => value as usize,
@@ -864,6 +923,17 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     };
     if output_len != OUTPUT_FLOATS {
         throw_argument(&mut env, "FPS state output array has an invalid length");
+        return 0;
+    }
+    let weapon_output_len = match env.get_array_length(&weapon_output) {
+        Ok(value) => value as usize,
+        Err(_) => return 0,
+    };
+    if weapon_output_len == 0 || weapon_output_len > 140_000 || weapon_output_len % 12 != 0 {
+        throw_argument(
+            &mut env,
+            "FPS GPU weapon output array has an invalid length",
+        );
         return 0;
     }
 
@@ -896,11 +966,114 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         return 0;
     }
 
+    if weapon_output_len != session.gpu_weapon_vertices.len() {
+        throw_argument(
+            &mut env,
+            "FPS GPU weapon output array does not match the loaded AK asset",
+        );
+        return 0;
+    }
     let snapshot = session.state_snapshot();
-    if env.set_float_array_region(&output, 0, &snapshot).is_err() {
+    let pose = ViewmodelPose {
+        recoil: snapshot[7] / 0.045,
+        bob_phase: snapshot[19],
+        camera_pitch: snapshot[3],
+        camera_yaw_sway: snapshot[23],
+        reload_progress: snapshot[29],
+        bolt_cycle: snapshot[BOLT_CYCLE_INDEX],
+        muzzle_flash: snapshot[MUZZLE_FLASH_INDEX],
+    };
+    if let Err(error) = render_ak47_viewmodel_gpu(pose, &mut session.gpu_weapon_vertices) {
+        throw_state(&mut env, error.to_string());
+        return 0;
+    }
+    if env.set_float_array_region(&output, 0, &snapshot).is_err()
+        || env
+            .set_float_array_region(&weapon_output, 0, &session.gpu_weapon_vertices)
+            .is_err()
+    {
         return 0;
     }
     1
+}
+
+/// Return the cached static world-mesh vertex count for a live FPS session.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeWorldMeshVertexCount(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+) -> jint {
+    let mut guard = sessions();
+    match get_session_mut(&mut guard, handle) {
+        Ok(session) => match jint::try_from(session.world_mesh.vertex_count()) {
+            Ok(count) => count,
+            Err(_) => {
+                throw_state(&mut env, "FPS world mesh exceeds JNI vertex limits");
+                -1
+            }
+        },
+        Err(error) => {
+            throw_state(&mut env, error);
+            -1
+        }
+    }
+}
+
+/// Copy the cached interleaved position/normal/UV/RGBA triangle list to Android.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeCopyWorldMesh(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    output: JFloatArray<'_>,
+) -> jboolean {
+    let mut guard = sessions();
+    let session = match get_session_mut(&mut guard, handle) {
+        Ok(session) => session,
+        Err(error) => {
+            throw_state(&mut env, error);
+            return 0;
+        }
+    };
+    let output_len = match env.get_array_length(&output) {
+        Ok(length) => length as usize,
+        Err(_) => return 0,
+    };
+    if output_len != session.world_mesh.vertices.len() {
+        throw_argument(
+            &mut env,
+            "FPS world mesh output array has an invalid length",
+        );
+        return 0;
+    }
+    if env
+        .set_float_array_region(&output, 0, &session.world_mesh.vertices)
+        .is_err()
+    {
+        return 0;
+    }
+    1
+}
+
+/// Monotonic geometry revision; Android only re-uploads the mesh after door changes.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeWorldMeshRevision(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+) -> jlong {
+    let mut guard = sessions();
+    match get_session_mut(&mut guard, handle) {
+        Ok(session) => session.world_mesh_revision as jlong,
+        Err(error) => {
+            throw_state(&mut env, error);
+            0
+        }
+    }
 }
 
 /// Cast one Rust DDA wall ray per view column into a reusable 5-float-per-column buffer.

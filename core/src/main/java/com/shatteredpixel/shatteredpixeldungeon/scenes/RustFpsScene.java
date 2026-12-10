@@ -165,10 +165,8 @@ public final class RustFpsScene extends PixelScene {
         add(backArea);
         add(reloadArea);
 
-        // Draw the AK after the world layer and HUD in an isolated screen-space pass.
-        weaponOverlay = new FpsWeaponOverlay();
-        weaponOverlay.camera = Camera.main;
-        add(weaponOverlay);
+        // The GLES3 world pass now draws the AK and attached wolf paws together
+        // in camera space with their own foreground depth clear.
     }
 
     private void leaveMode() {
@@ -225,13 +223,8 @@ public final class RustFpsScene extends PixelScene {
             if (eventFlags == 0) {
                 lastAudioEventFlags = 0;
             }
-            bridge.castColumns(FIELD_OF_VIEW, MAX_VIEW_DISTANCE);
-            float viewmodelRecoil = clamp(state[RustFpsBridge.RECOIL] / 0.045f, 0.0f, 1.0f);
-            bridge.renderAk47(Gdx.graphics.getWidth(), Gdx.graphics.getHeight(),
-                    viewmodelRecoil, state[RustFpsBridge.BOB_PHASE],
-                    state[RustFpsBridge.PLAYER_PITCH], state[RustFpsBridge.CAMERA_YAW_SWAY],
-                    state[RustFpsBridge.RELOAD_PROGRESS], state[RustFpsBridge.BOLT_CYCLE],
-                    state[RustFpsBridge.MUZZLE_FLASH]);
+            // The GPU renderer uses full perspective geometry. DDA remains in
+            // Rust for gameplay collision, hitscan and enemy line-of-sight only.
         } catch (RuntimeException error) {
             runtimeFailure = error;
         }
@@ -517,6 +510,7 @@ public final class RustFpsScene extends PixelScene {
         private final Pixmap floorCastPixmap;
         private final Texture wolfHealthIcon;
         private final Color healthColor = new Color();
+        private final FpsGpuRenderer gpuRenderer;
         private FrameBuffer bodycamBuffer;
         private ShaderProgram bodycamShader;
         private int bodycamWidth = -1;
@@ -558,14 +552,8 @@ public final class RustFpsScene extends PixelScene {
                 }
             }
             wolfHealthIcon = healthIcon;
-            bodycamShader = new ShaderProgram(BODYCAM_VERTEX_SHADER, BODYCAM_FRAGMENT_SHADER);
-            if (!bodycamShader.isCompiled()) {
-                Gdx.app.error("RustFpsScene", "Bodycam post-process shader failed: "
-                        + bodycamShader.getLog());
-                bodycamShader.dispose();
-                bodycamShader = null;
-            }
-            ensureBodycamBuffer(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+            gpuRenderer = new FpsGpuRenderer();
+            // FpsGpuRenderer owns the only world target and shared fisheye pass.
         }
 
         @Override
@@ -576,89 +564,36 @@ public final class RustFpsScene extends PixelScene {
 
             float width = Gdx.graphics.getWidth();
             float height = Gdx.graphics.getHeight();
-            float[] cameraState = bridge.state();
-            renderCamera.setToOrtho(false, width, height);
-            renderCamera.position.set(
-                    width * 0.5f + cameraState[RustFpsBridge.CAMERA_OFFSET_X] * width,
-                    height * 0.5f + cameraState[RustFpsBridge.CAMERA_OFFSET_Y] * height,
-                    0.0f);
-            float roll = cameraState[RustFpsBridge.CAMERA_ROLL];
-            renderCamera.up.set(-(float)Math.sin(roll), (float)Math.cos(roll), 0.0f);
-            renderCamera.update();
-            shapes.setProjectionMatrix(renderCamera.combined);
-            batch.setProjectionMatrix(renderCamera.combined);
-
-            Gdx.gl.glClearColor(0.025f, 0.026f, 0.028f, 1.0f);
-
             if (runtimeFailure != null) {
                 Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
                 drawFailure(width, height);
                 return;
             }
 
-            // Render world geometry into a reusable target, then apply a real
-            // wide-angle bodycam lens pass. HUD, reticle and touch controls stay
-            // outside the target so they remain geometrically sharp.
-            FrameBuffer target = ensureBodycamBuffer((int)width, (int)height);
-            boolean postProcess = target != null && bodycamShader != null;
-            if (postProcess) {
-                target.begin();
+            try {
+                float[] state = bridge.state();
+                // nativeStep already produced the camera snapshot and animated
+                // model-space AK + attached wolf-paw vertex stream together.
+                gpuRenderer.render(state, bridge.worldMeshVertices(), bridge.ak47GpuVertices());
+            } catch (RuntimeException error) {
+                runtimeFailure = error;
+                drawFailure(width, height);
+                return;
             }
-            Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
 
-            // The world uses painter-ordered pseudo-3D; the weapon has its own
-            // dedicated depth buffer and foreground mesh pass.
-            boolean depthTestWasEnabled = Gdx.gl.glIsEnabled(GL20.GL_DEPTH_TEST);
-            Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
+            // HUD remains crisp at native display resolution after the shared
+            // camera lens warp has been applied to the world and viewmodel.
+            hudCamera.setToOrtho(false, width, height);
+            shapes.setProjectionMatrix(hudCamera.combined);
             Gdx.gl.glEnable(GL20.GL_BLEND);
             Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
-
-            // World geometry follows the bodycam camera. Rust returns the AK and
-            // attached wolf paws in pixel coordinates; the later weapon pass maps
-            // them to clip space while preserving per-vertex depth and a stable anchor.
-            drawFloorAndCeiling(width, height);
-            shapes.setProjectionMatrix(renderCamera.combined);
             shapes.begin(ShapeRenderer.ShapeType.Filled);
-            drawRoom(width, height);
-            shapes.end();
-
-            // Reuse the original dungeon's 16x16 prison-wall atlas as real
-            // wall material. Rust supplies the hit coordinate for each ray;
-            // the renderer samples a narrow atlas strip and perspective-scales it.
-            drawWallTextures(width, height);
-
-            shapes.setProjectionMatrix(renderCamera.combined);
-            shapes.begin(ShapeRenderer.ShapeType.Filled);
-            drawFloorItems(width, height);
-            drawEnemy(width, height);
-            shapes.end();
-
-            if (postProcess) {
-                target.end();
-                drawBodycamPostProcess(width, height, cameraState);
-            } else {
-                // Conservative fallback for devices where framebuffer/shader
-                // creation is unavailable.
-                hudCamera.setToOrtho(false, width, height);
-                shapes.setProjectionMatrix(hudCamera.combined);
-                shapes.begin(ShapeRenderer.ShapeType.Filled);
-                drawVignette(width, height);
-                drawBodycamArtifacts(width, height);
-                shapes.end();
-            }
-
-            shapes.setProjectionMatrix(hudCamera.combined);
-            shapes.begin(ShapeRenderer.ShapeType.Filled);
-            drawMuzzleFlash(width, height);
             drawCrosshair(width, height);
             drawTouchHints(width, height);
             shapes.end();
 
-            Gdx.gl.glDisable(GL20.GL_BLEND);
             drawHud(width, height);
-            if (depthTestWasEnabled) {
-                Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);
-            }
+            Gdx.gl.glDisable(GL20.GL_BLEND);
         }
 
         private FrameBuffer ensureBodycamBuffer(int width, int height) {
@@ -1307,6 +1242,7 @@ public final class RustFpsScene extends PixelScene {
 
         @Override
         public void destroy() {
+            gpuRenderer.close();
             font.dispose();
             batch.dispose();
             shapes.dispose();

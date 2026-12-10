@@ -15,7 +15,7 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int ENEMY_DATA_START = 32;
     public static final int ENEMY_DATA_STRIDE = 4;
     public static final int MAX_ENEMIES = 32;
-    public static final int STATE_FLOATS = 162;
+    public static final int STATE_FLOATS = 163;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
@@ -56,6 +56,8 @@ public final class RustFpsBridge implements AutoCloseable {
 
     public static final int BOLT_CYCLE = 160;
     public static final int MUZZLE_FLASH = 161;
+    public static final int WORLD_MESH_REVISION = 162;
+    public static final int GPU_VERTEX_STRIDE = 12;
 
     public static final int RAY_STRIDE = 6;
     public static final int RAY_DISTANCE = 0;
@@ -70,6 +72,9 @@ public final class RustFpsBridge implements AutoCloseable {
     private final float[] state = new float[STATE_FLOATS];
     private final float[] columns;
     private final float[] ak47Triangles;
+    private float[] worldMeshVertices;
+    private long worldMeshRevision;
+    private final float[] ak47GpuVertices;
     private long handle;
 
     public RustFpsBridge(int renderColumns) {
@@ -109,6 +114,19 @@ public final class RustFpsBridge implements AutoCloseable {
         if (handle == 0L) {
             throw new IllegalStateException("Rust FPS runtime did not create a session");
         }
+
+        int worldVertexCount = nativeWorldMeshVertexCount(handle);
+        if (worldVertexCount <= 0 || worldVertexCount > 500_000) {
+            close();
+            throw new IllegalStateException("Rust world mesh is empty or exceeds the GPU vertex budget");
+        }
+        worldMeshVertices = new float[worldVertexCount * GPU_VERTEX_STRIDE];
+        if (!nativeCopyWorldMesh(handle, worldMeshVertices)) {
+            close();
+            throw new IllegalStateException("Rust world mesh upload snapshot failed");
+        }
+        worldMeshRevision = 1L;
+        ak47GpuVertices = new float[triangleCount * 3 * GPU_VERTEX_STRIDE];
     }
 
     public float[] state() {
@@ -117,6 +135,14 @@ public final class RustFpsBridge implements AutoCloseable {
 
     public float[] columns() {
         return columns;
+    }
+
+    public float[] worldMeshVertices() {
+        return worldMeshVertices;
+    }
+
+    public float[] ak47GpuVertices() {
+        return ak47GpuVertices;
     }
 
     public int columnCount() {
@@ -149,9 +175,27 @@ public final class RustFpsBridge implements AutoCloseable {
                      boolean triggerHeld, boolean reloadPressed) {
         requireOpen();
         if (!nativeStep(handle, deltaSeconds, moveForward, moveRight, lookX, lookY,
-                sprint, triggerHeld, reloadPressed, state)) {
+                sprint, triggerHeld, reloadPressed, state, ak47GpuVertices)) {
             throw new IllegalStateException("Rust FPS simulation step failed");
         }
+        refreshWorldMeshIfChanged(state);
+    }
+
+    private void refreshWorldMeshIfChanged(float[] frameState) {
+        long revision = (long)frameState[WORLD_MESH_REVISION];
+        if (revision == 0L || revision == worldMeshRevision) {
+            return;
+        }
+        int vertexCount = nativeWorldMeshVertexCount(handle);
+        if (vertexCount <= 0 || vertexCount > 500_000) {
+            throw new IllegalStateException("Updated Rust world mesh exceeds the GPU vertex budget");
+        }
+        float[] updated = new float[vertexCount * GPU_VERTEX_STRIDE];
+        if (!nativeCopyWorldMesh(handle, updated)) {
+            throw new IllegalStateException("Updated Rust world mesh copy failed");
+        }
+        worldMeshVertices = updated;
+        worldMeshRevision = revision;
     }
 
     public void castColumns(float fieldOfViewRadians, float maxDistance) {
@@ -302,13 +346,16 @@ public final class RustFpsBridge implements AutoCloseable {
             float playerX, float playerY, float playerYaw, int playerHp,
             boolean[] solid, int[] tileTypes, int[] enemyData);
     private static native int nativeAk47TriangleCount();
+    private static native int nativeWorldMeshVertexCount(long handle);
+    private static native boolean nativeCopyWorldMesh(long handle, float[] output);
     private static native int nativeRenderAk47Viewmodel(float width, float height,
             float recoil, float bobPhase, float cameraPitch, float cameraYawSway,
             float reloadProgress, float boltCycle, float muzzleFlash,
             float[] output);
     private static native boolean nativeStep(long handle, float frameSeconds,
             float moveForward, float moveRight, float lookX, float lookY,
-            boolean sprint, boolean triggerHeld, boolean reloadPressed, float[] output);
+            boolean sprint, boolean triggerHeld, boolean reloadPressed,
+            float[] output, float[] weaponOutput);
     private static native boolean nativeCastColumns(long handle, float fieldOfView,
             float maxDistance, float[] output);
     private static native boolean nativeResetClock(long handle);
