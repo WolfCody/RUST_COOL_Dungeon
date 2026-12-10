@@ -1556,7 +1556,8 @@ mod tests {
     #[test]
     fn render_column_output_contains_bodycam_projection_bounds_per_ray() {
         assert_eq!(COLUMN_FLOATS, 6);
-        assert_eq!(OUTPUT_FLOATS, 162);
+        assert_eq!(WORLD_MESH_REVISION_INDEX, 162);
+        assert_eq!(OUTPUT_FLOATS, WORLD_MESH_REVISION_INDEX + 1);
     }
 
     #[test]
