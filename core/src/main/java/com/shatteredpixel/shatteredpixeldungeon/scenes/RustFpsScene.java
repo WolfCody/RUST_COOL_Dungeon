@@ -751,7 +751,11 @@ public final class RustFpsScene extends PixelScene {
                     hostilesRemaining++;
                 }
             }
-            font.draw(batch, "HOSTILES  " + hostilesRemaining, width * 0.70f, height - 26.0f);
+            String hostileLabel = activeLevelSnapshot == null
+                    ? "HOSTILES  " + hostilesRemaining
+                    : "TRACKED  " + hostilesRemaining + " / "
+                            + activeLevelSnapshot.totalEnemies;
+            font.draw(batch, hostileLabel, width * 0.68f, height - 26.0f);
             font.setColor(new Color(0.88f, 0.83f, 0.70f, 0.96f));
             font.draw(batch, state[RustFpsBridge.RELOADING] > 0.5f ? "RELOADING" : "RELOAD",
                     width * 0.65f, height * 0.12f);
