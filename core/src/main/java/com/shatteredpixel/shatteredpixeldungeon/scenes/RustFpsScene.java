@@ -46,16 +46,8 @@ public final class RustFpsScene extends PixelScene {
     private static final float MOVE_RADIUS = 58.0f;
     private static final float RELOAD_X = 0.68f;
     private static final float RELOAD_TOP = 0.46f;
-    private static final float RELOAD_WIDTH = 0.17f;
+    private static final float RELOAD_WIDTH = 0.18f;
     private static final float RELOAD_HEIGHT = 0.075f;
-    private static final float LIGHT_X = 0.87f;
-    private static final float LIGHT_TOP = 0.46f;
-    private static final float LIGHT_WIDTH = 0.11f;
-    private static final float LIGHT_HEIGHT = 0.075f;
-    private static final float PACK_X = 0.84f;
-    private static final float PACK_TOP = 0.08f;
-    private static final float PACK_WIDTH = 0.14f;
-    private static final float PACK_HEIGHT = 0.055f;
     private static final float FLASHLIGHT_X = 0.82f;
     private static final float FLASHLIGHT_TOP = 0.60f;
     private static final float FLASHLIGHT_WIDTH = 0.12f;
@@ -87,7 +79,6 @@ public final class RustFpsScene extends PixelScene {
     private boolean triggerHeld;
     private boolean reloadPressed;
     private boolean flashlightTogglePressed;
-    private boolean backpackOpen;
     private boolean inventoryOpen;
     private RuntimeException runtimeFailure;
     private boolean previousMusicEnabled;
@@ -184,11 +175,6 @@ public final class RustFpsScene extends PixelScene {
         // Keep the reload touch box well clear of the fire/aim zone on tall screens.
         reloadArea = new ReloadArea(viewWidth * RELOAD_X, viewHeight * RELOAD_TOP,
                 viewWidth * RELOAD_WIDTH, viewHeight * RELOAD_HEIGHT);
-        flashlightArea = new FlashlightArea(viewWidth * LIGHT_X, viewHeight * LIGHT_TOP,
-                viewWidth * LIGHT_WIDTH, viewHeight * LIGHT_HEIGHT);
-        backpackArea = new BackpackArea(viewWidth * PACK_X,
-                viewHeight * (1.0f - PACK_TOP - PACK_HEIGHT),
-                viewWidth * PACK_WIDTH, viewHeight * PACK_HEIGHT);
         flashlightArea = new FlashlightArea(viewWidth * FLASHLIGHT_X, viewHeight * FLASHLIGHT_TOP,
                 viewWidth * FLASHLIGHT_WIDTH, viewHeight * FLASHLIGHT_HEIGHT);
         backpackArea = new BackpackArea(viewWidth * BACKPACK_X, viewHeight * BACKPACK_TOP,
@@ -352,29 +338,25 @@ public final class RustFpsScene extends PixelScene {
             right = -1.0f;
         }
 
+        boolean sprint = Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT)
+                || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT);
         if (Gdx.input.isKeyJustPressed(Input.Keys.I)) {
-            backpackOpen = !backpackOpen;
+            inventoryOpen = !inventoryOpen;
             if (touchInput != null) {
                 touchInput.reset();
             }
         }
         boolean flashlightToggle = flashlightTogglePressed
                 || Gdx.input.isKeyJustPressed(Input.Keys.F);
-        boolean sprint = Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT)
-                || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT);
-        boolean fire = !backpackOpen && (triggerHeld || Gdx.input.isKeyPressed(Input.Keys.SPACE));
-        boolean reload = !backpackOpen && (reloadPressed || Gdx.input.isKeyJustPressed(Input.Keys.R));
-        if (backpackOpen) {
+        boolean fire = !inventoryOpen
+                && (triggerHeld || Gdx.input.isKeyPressed(Input.Keys.SPACE));
+        boolean reload = !inventoryOpen
+                && (reloadPressed || Gdx.input.isKeyJustPressed(Input.Keys.R));
+        if (inventoryOpen) {
             forward = 0.0f;
             right = 0.0f;
             lookDeltaX = 0.0f;
             lookDeltaY = 0.0f;
-        boolean fire = triggerHeld || Gdx.input.isKeyPressed(Input.Keys.SPACE);
-        boolean reload = reloadPressed || Gdx.input.isKeyJustPressed(Input.Keys.R);
-        boolean flashlightToggle = flashlightTogglePressed
-                || Gdx.input.isKeyJustPressed(Input.Keys.F);
-        if (Gdx.input.isKeyJustPressed(Input.Keys.I)) {
-            inventoryOpen = !inventoryOpen;
         }
 
         try {
@@ -482,11 +464,10 @@ public final class RustFpsScene extends PixelScene {
 
         @Override
         protected void onPointerDown(PointerEvent event) {
-            backpackOpen = !backpackOpen;
+            inventoryOpen = !inventoryOpen;
             if (touchInput != null) {
                 touchInput.reset();
             }
-            inventoryOpen = !inventoryOpen;
         }
     }
 
@@ -501,21 +482,16 @@ public final class RustFpsScene extends PixelScene {
 
         @Override
         public boolean touchDown(int screenX, int screenY, int pointer, int button) {
-            if (bridge == null) {
+            if (bridge == null || inventoryOpen) {
                 return false;
             }
 
-            // Noosa handles the action buttons; the touch adapter only owns
-            // movement, look and fire. The backpack panel blocks world controls.
             // Let the Noosa pointer areas handle all fixed action buttons.
             if ((backArea != null && backArea.overlapsScreenPoint(screenX, screenY))
                     || (reloadArea != null && reloadArea.overlapsScreenPoint(screenX, screenY))
                     || (flashlightArea != null && flashlightArea.overlapsScreenPoint(screenX, screenY))
                     || (backpackArea != null && backpackArea.overlapsScreenPoint(screenX, screenY))) {
                 return false;
-            }
-            if (backpackOpen) {
-                return true;
             }
 
             float width = Math.max(1.0f, Gdx.graphics.getWidth());
@@ -777,30 +753,6 @@ public final class RustFpsScene extends PixelScene {
             shapes.setColor(0.58f, 0.58f, 0.52f, 0.24f);
             shapes.circle(width * 0.88f, height * 0.16f, height * 0.052f, 24);
 
-            // Reload, flashlight and field-pack buttons use the same muted
-            // bodycam panel treatment without changing the world post-process.
-            float[] state = bridge.state();
-            drawActionButton(width * RELOAD_X, height * (1.0f - RELOAD_TOP - RELOAD_HEIGHT),
-                    width * RELOAD_WIDTH, height * RELOAD_HEIGHT, false);
-            drawActionButton(width * LIGHT_X, height * (1.0f - LIGHT_TOP - LIGHT_HEIGHT),
-                    width * LIGHT_WIDTH, height * LIGHT_HEIGHT,
-                    state[RustFpsBridge.FLASHLIGHT_ENABLED] > 0.5f);
-            drawActionButton(width * PACK_X, height * (1.0f - PACK_TOP - PACK_HEIGHT),
-                    width * PACK_WIDTH, height * PACK_HEIGHT, backpackOpen);
-
-            // All action targets above use the same button renderer as their hitboxes.
-        }
-
-        private void drawActionButton(float x, float y, float width, float height, boolean active) {
-            shapes.setColor(active ? 0.66f : 0.43f, active ? 0.58f : 0.43f,
-                    active ? 0.38f : 0.37f, active ? 0.82f : 0.50f);
-            shapes.rect(x - 2.0f, y - 2.0f, width + 4.0f, height + 4.0f);
-            shapes.setColor(active ? 0.075f : 0.045f, active ? 0.073f : 0.047f,
-                    active ? 0.060f : 0.048f, 0.90f);
-            shapes.rect(x, y, width, height);
-            shapes.setColor(active ? 0.82f : 0.62f, active ? 0.72f : 0.58f,
-                    active ? 0.48f : 0.48f, 0.78f);
-            shapes.rect(x, y + height - 2.0f, width, 2.0f);
             drawActionButton(width, height, BACKPACK_X, BACKPACK_TOP,
                     BACKPACK_WIDTH, BACKPACK_HEIGHT);
             drawActionButton(width, height, FLASHLIGHT_X, FLASHLIGHT_TOP,
@@ -912,14 +864,8 @@ public final class RustFpsScene extends PixelScene {
             font.draw(batch, hostileLabel, width * 0.68f, height - 26.0f);
             font.setColor(new Color(0.88f, 0.83f, 0.70f, 0.96f));
             font.draw(batch, state[RustFpsBridge.RELOADING] > 0.5f ? "RELOADING" : "RELOAD",
-                    width * (RELOAD_X + 0.012f),
+                    width * (RELOAD_X + 0.015f),
                     height * (1.0f - RELOAD_TOP - RELOAD_HEIGHT * 0.35f));
-            font.draw(batch, state[RustFpsBridge.FLASHLIGHT_ENABLED] > 0.5f ? "LIGHT  ON" : "LIGHT",
-                    width * (LIGHT_X + 0.012f),
-                    height * (1.0f - LIGHT_TOP - LIGHT_HEIGHT * 0.35f));
-            font.draw(batch, backpackOpen ? "CLOSE PACK" : "PACK",
-                    width * (PACK_X + 0.012f),
-                    height * (1.0f - PACK_TOP - PACK_HEIGHT * 0.35f));
             if (state[RustFpsBridge.RELOADING] > 0.5f) {
                 font.draw(batch, "RELOADING  "
                         + (int)(state[RustFpsBridge.RELOAD_PROGRESS] * 100.0f) + "%",
@@ -931,83 +877,6 @@ public final class RustFpsScene extends PixelScene {
                 font.draw(batch, "YOU DIED  -  BACK TO MENU", width * 0.35f, height * 0.48f);
             }
             batch.end();
-
-            if (backpackOpen) {
-                drawBackpackPanel(width, height, state);
-            }
-        }
-
-        private void drawBackpackPanel(float width, float height, float[] state) {
-            final int columns = 4;
-            final int rows = 5;
-            int count = Math.max(0, Math.min(RustFpsBridge.MAX_BACKPACK_ITEMS,
-                    (int)state[RustFpsBridge.BACKPACK_ITEM_COUNT]));
-            int capacity = Math.max(0, (int)state[RustFpsBridge.BACKPACK_CAPACITY]);
-            float panelWidth = width * 0.62f;
-            float panelHeight = height * 0.70f;
-            float panelX = (width - panelWidth) * 0.5f;
-            float panelY = height * 0.15f;
-            float padding = Math.max(8.0f, width * 0.012f);
-            float headerHeight = Math.max(32.0f, panelHeight * 0.12f);
-            float gap = Math.max(5.0f, width * 0.006f);
-            float cellWidth = (panelWidth - padding * 2.0f - gap * (columns - 1)) / columns;
-            float cellHeight = (panelHeight - headerHeight - padding * 2.0f - gap * (rows - 1)) / rows;
-
-            shapes.setProjectionMatrix(hudCamera.combined);
-            shapes.begin(ShapeRenderer.ShapeType.Filled);
-            shapes.setColor(0.014f, 0.016f, 0.018f, 0.94f);
-            shapes.rect(panelX, panelY, panelWidth, panelHeight);
-            shapes.setColor(0.18f, 0.18f, 0.16f, 0.92f);
-            shapes.rect(panelX, panelY + panelHeight - 2.0f, panelWidth, 2.0f);
-            for (int index = 0; index < columns * rows; index++) {
-                int column = index % columns;
-                int row = index / columns;
-                float x = panelX + padding + column * (cellWidth + gap);
-                float y = panelY + padding + row * (cellHeight + gap);
-                shapes.setColor(index < count ? 0.055f : 0.030f,
-                        index < count ? 0.058f : 0.032f,
-                        index < count ? 0.060f : 0.034f, 0.96f);
-                shapes.rect(x, y, cellWidth, cellHeight);
-                shapes.setColor(0.19f, 0.19f, 0.17f, 0.85f);
-                shapes.rect(x, y, cellWidth, 1.0f);
-            }
-            shapes.end();
-
-            batch.setProjectionMatrix(hudCamera.combined);
-            batch.begin();
-            font.setColor(new Color(0.82f, 0.78f, 0.68f, 1.0f));
-            font.draw(batch, "FIELD PACK   " + count + " / " + capacity,
-                    panelX + padding, panelY + panelHeight - padding);
-            font.setColor(new Color(0.50f, 0.51f, 0.48f, 1.0f));
-            font.draw(batch, "Rust-owned session inventory  /  I to close",
-                    panelX + padding, panelY + panelHeight - headerHeight * 0.55f);
-            for (int index = 0; index < count; index++) {
-                int column = index % columns;
-                int row = index / columns;
-                float x = panelX + padding + column * (cellWidth + gap);
-                float y = panelY + padding + (rows - 1 - row) * (cellHeight + gap);
-                int base = RustFpsBridge.BACKPACK_ITEMS_START
-                        + index * RustFpsBridge.BACKPACK_ITEM_STRIDE;
-                int type = (int)state[base];
-                int quantity = (int)state[base + 1];
-                font.setColor(new Color(0.86f, 0.84f, 0.78f, 1.0f));
-                font.draw(batch, backpackItemLabel(type), x + 7.0f,
-                        y + cellHeight * 0.62f);
-                font.setColor(new Color(0.57f, 0.58f, 0.54f, 1.0f));
-                font.draw(batch, "QTY  " + quantity, x + 7.0f,
-                        y + cellHeight * 0.30f);
-            }
-            batch.end();
-        }
-
-        private String backpackItemLabel(int type) {
-            switch (type) {
-                case 1: return "AK-102";
-                case 2: return "5.56 NATO";
-                case 3: return "MEDKIT";
-                case 4: return "LIGHT CELL";
-                default: return "UNKNOWN";
-            }
         }
 
         private void drawBackpackPanel(float width, float height) {

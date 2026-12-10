@@ -371,6 +371,10 @@ public final class FpsLevelSnapshot {
             case "VaultDM100":
             case "VaultDM200":
                 return 9;
+            case "VaultShaman":
+                return 17;
+            case "VaultSentry":
+                return 20;
             case "Acidic":
                 return 10;
             default:

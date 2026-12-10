@@ -76,7 +76,6 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "uniform float u_flashIntensity;",
             "uniform vec3 u_flashlightPos;",
             "uniform vec3 u_flashlightDirection;",
-            "uniform float u_flashlightEnabled;",
             "uniform vec3 u_flashlightColor;",
             "uniform float u_flashlightIntensity;",
             "out vec4 fragColor;",
@@ -92,13 +91,6 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  float attenuation = max(1.0 - flashDistance / max(u_flashRadius, 0.001), 0.0);",
             "  float flashDiffuse = max(dot(normal, normalize(toFlash + vec3(0.0001))), 0.0);",
             "  lit += u_flashColor * attenuation * attenuation * flashDiffuse * u_flashIntensity * 1.8;",
-            "  vec3 spotlightVector = v_worldPos - u_flashlightPos;",
-            "  float spotlightDistance = length(spotlightVector);",
-            "  vec3 spotlightRay = spotlightVector / max(spotlightDistance, 0.0001);",
-            "  float spotlightCone = smoothstep(0.82, 0.95, dot(normalize(u_flashlightDirection), spotlightRay));",
-            "  float spotlightRange = max(1.0 - spotlightDistance / 10.0, 0.0);",
-            "  float spotlightDiffuse = max(dot(normal, -spotlightRay), 0.0);",
-            "  lit += vec3(0.62, 0.66, 0.68) * spotlightCone * spotlightRange * spotlightRange * spotlightDiffuse * u_flashlightEnabled * 1.45;",
             "  vec3 fromLamp = v_worldPos - u_flashlightPos;",
             "  float lampDistance = length(fromLamp);",
             "  float lampAttenuation = max(1.0 - lampDistance / 8.5, 0.0);",
@@ -169,8 +161,6 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private final Vector3 right = new Vector3();
     private final Vector3 up = new Vector3();
     private final Vector3 weaponPosition = new Vector3();
-    private final Vector3 flashlightPosition = new Vector3();
-    private final Vector3 flashlightDirection = new Vector3();
     private final Vector3 axisX = new Vector3();
     private final Vector3 axisY = new Vector3();
     private final Vector3 axisZ = new Vector3();
@@ -189,7 +179,6 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private int sceneWidth = -1;
     private int sceneHeight = -1;
     private float postTime;
-    private float flashlightEnabled;
 
     public FpsGpuRenderer() {
         ShaderProgram.pedantic = false;
@@ -238,16 +227,6 @@ public final class FpsGpuRenderer implements AutoCloseable {
         ensureSceneBuffer(targetSize[0], targetSize[1]);
 
         updateCamera(state, targetSize[0], targetSize[1]);
-        configureWeaponCamera(targetSize[0], targetSize[1], state);
-        buildWeaponModelMatrix(state);
-        flashlightEnabled = clamp(state[RustFpsBridge.FLASHLIGHT_ENABLED], 0.0f, 1.0f);
-        // The beam starts at the actual lamp lens on the Rust-authored AK-102
-        // attachment and follows that attachment's barrel axis.
-        flashlightPosition.set(weaponPosition)
-                .mulAdd(axisX, 0.995f)
-                .mulAdd(axisY, 0.105f)
-                .mulAdd(axisZ, 0.19f);
-        flashlightDirection.set(axisX).nor();
         sceneBuffer.begin();
         try {
             GL30 gl = Gdx.gl30;
@@ -291,7 +270,6 @@ public final class FpsGpuRenderer implements AutoCloseable {
             // A separate foreground depth pass: retain world colour, clear only
             // depth, then depth-test the rifle and attached wolf paws together.
             gl.glClear(GL30.GL_DEPTH_BUFFER_BIT);
-            drawWeaponMesh(weaponVertices.length / STRIDE, flashPosition, flash);
             drawWeaponMesh(weaponVertices.length / STRIDE, flashPosition, flash,
                     flashlightPosition, flashlightDirection, flashlightIntensity);
         } finally {
@@ -340,6 +318,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
         boolean cullingWasEnabled = gl.glIsEnabled(GL30.GL_CULL_FACE);
         // The imported GLB contains per-node winding differences. Render this
         // foreground-only viewmodel double-sided while retaining Z testing.
+        // Imported GLB nodes contain mixed winding. Keep depth testing, but
+        // draw the close viewmodel double-sided so the rifle and paws stay solid.
         gl.glDisable(GL30.GL_CULL_FACE);
         worldShader.begin();
         try {
@@ -422,12 +402,12 @@ public final class FpsGpuRenderer implements AutoCloseable {
     }
 
     private void configureWeaponCamera(int width, int height, float[] state) {
-        float aspect = (float)width / Math.max(height, 1);
-        // Keep a stable horizontal viewmodel FOV on portrait and landscape screens.
-        weaponCamera.fieldOfView = (float)Math.toDegrees(
-                2.0 * Math.atan(Math.tan(Math.toRadians(35.0)) / aspect));
         weaponCamera.viewportWidth = width;
         weaponCamera.viewportHeight = height;
+        float aspect = (float)width / Math.max(height, 1);
+        // Keep a stable 70-degree horizontal FOV in portrait and landscape.
+        weaponCamera.fieldOfView = (float)Math.toDegrees(
+                2.0 * Math.atan(Math.tan(Math.toRadians(35.0)) / aspect));
         weaponCamera.near = 0.05f;
         weaponCamera.far = 12.0f;
         weaponCamera.position.set(worldCamera.position);
@@ -456,6 +436,21 @@ public final class FpsGpuRenderer implements AutoCloseable {
         axisX.set(weaponCamera.direction).mulAdd(right, -0.50f).nor().scl(modelScale);
         axisY.set(up).scl(modelScale);
         axisZ.set(axisX).crs(axisY).nor().scl(modelScale);
+
+        // The glTF's local +X axis is the barrel/muzzle. Aim it forward and
+        // slightly across the view so the muzzle sits near the reticle while
+        // the stock and rear paw remain in the lower-right Bodycam frame.
+        weaponPosition.set(weaponCamera.position)
+                .mulAdd(weaponCamera.direction, 2.20f)
+                .mulAdd(right, 0.55f + bobX + sway * 0.12f)
+                .mulAdd(up, -0.27f + bobY - recoil * 0.10f);
+
+        // Local +X is the AK-102 barrel. Angle it across the Bodycam frame so
+        // the muzzle tracks near the reticle and the stock is visible on right.
+        axisX.set(weaponCamera.direction).scl(0.82f)
+                .mulAdd(right, -0.57f).nor().scl(0.50f);
+        axisY.set(up).scl(0.50f);
+        axisZ.set(axisX).crs(up).nor().scl(0.50f);
 
         modelMatrix.idt();
         float[] values = modelMatrix.val;

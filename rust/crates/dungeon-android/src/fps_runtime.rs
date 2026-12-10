@@ -5,7 +5,6 @@
 //! controller, weapon, hitscan, enemy brains, health and damage resolution.
 
 use dungeon_core::character_damage::CharacterVitals;
-use dungeon_core::inventory::{Bag, InventoryContext, ItemStack};
 use dungeon_core::inventory::{Inventory, ItemStack};
 use dungeon_fps::clock::FixedStepClock;
 use dungeon_fps::{
@@ -48,21 +47,13 @@ const FLASHLIGHT_ENABLED_INDEX: usize = WORLD_MESH_REVISION_INDEX + 1;
 const BACKPACK_CAPACITY_INDEX: usize = FLASHLIGHT_ENABLED_INDEX + 1;
 const BACKPACK_ITEM_COUNT_INDEX: usize = BACKPACK_CAPACITY_INDEX + 1;
 const BACKPACK_ITEMS_START: usize = BACKPACK_ITEM_COUNT_INDEX + 1;
-const BACKPACK_ITEM_STRIDE: usize = 2;
-const BACKPACK_MAX_SLOTS: usize = 20;
-const OUTPUT_FLOATS: usize = BACKPACK_ITEMS_START + BACKPACK_MAX_SLOTS * BACKPACK_ITEM_STRIDE;
-
-const ITEM_TYPE_AK102: u64 = 1;
-const ITEM_TYPE_AMMO_556: u64 = 2;
-const ITEM_TYPE_MEDKIT: u64 = 3;
-const ITEM_TYPE_FLASHLIGHT_CELL: u64 = 4;
 const FLASHLIGHT_ON_INDEX: usize = WORLD_MESH_REVISION_INDEX + 1;
 const BACKPACK_COUNT_INDEX: usize = FLASHLIGHT_ON_INDEX + 1;
 const BACKPACK_CAPACITY_INDEX: usize = BACKPACK_COUNT_INDEX + 1;
 const BACKPACK_DATA_START: usize = BACKPACK_CAPACITY_INDEX + 1;
 const BACKPACK_ITEM_STRIDE: usize = 3;
-const MAX_BACKPACK_ITEMS: usize = 32;
-const OUTPUT_FLOATS: usize = BACKPACK_DATA_START + MAX_BACKPACK_ITEMS * BACKPACK_ITEM_STRIDE;
+const BACKPACK_MAX_SLOTS: usize = 32;
+const OUTPUT_FLOATS: usize = BACKPACK_ITEMS_START + BACKPACK_MAX_SLOTS * BACKPACK_ITEM_STRIDE;
 const BOLT_CYCLE_SECONDS: f32 = 0.05;
 const MUZZLE_FLASH_SECONDS: f32 = 0.045;
 const DOOR_TILE: i32 = 5;
@@ -131,7 +122,6 @@ struct AndroidFpsSession {
     enemy_visual_kinds: Vec<i32>,
     item_snapshots: Vec<FpsItemSnapshot>,
     inventory: Inventory,
-    flashlight_on: bool,
     exit_cell: Option<usize>,
     exit_triggered: bool,
     runtime: FpsRuntime,
@@ -157,7 +147,6 @@ struct AndroidFpsSession {
     world_mesh_revision: u64,
     gpu_weapon_vertices: Vec<f32>,
     flashlight_enabled: bool,
-    backpack: Bag,
 }
 
 #[derive(Clone, Copy)]
@@ -255,7 +244,7 @@ impl AndroidFpsSession {
         {
             return Err("FPS level contains an invalid item-heap snapshot".to_owned());
         }
-        if backpack_items.len() > MAX_BACKPACK_ITEMS
+        if backpack_items.len() > BACKPACK_MAX_SLOTS
             || backpack_items.iter().any(|item| {
                 item.instance_id == 0
                     || item.type_id == 0
@@ -354,29 +343,6 @@ impl AndroidFpsSession {
             )
             .map_err(|error| error.to_string())?;
 
-        // The FPS session owns its field pack in Rust. It starts with a compact
-        // AK-102 loadout; campaign item heaps remain read-only until the legacy
-        // pickup/equipment callbacks are migrated without losing special items.
-        let mut backpack = Bag::backpack(u64::MAX - 1);
-        for item in [
-            ItemStack::new(1, ITEM_TYPE_AK102, ITEM_TYPE_AK102, 1, false, true, false),
-            ItemStack::new(2, ITEM_TYPE_AMMO_556, ITEM_TYPE_AMMO_556, 90, true, false, false),
-            ItemStack::new(3, ITEM_TYPE_MEDKIT, ITEM_TYPE_MEDKIT, 2, true, false, false),
-            ItemStack::new(
-                4,
-                ITEM_TYPE_FLASHLIGHT_CELL,
-                ITEM_TYPE_FLASHLIGHT_CELL,
-                1,
-                false,
-                true,
-                false,
-            ),
-        ] {
-            backpack
-                .collect(item, InventoryContext::default())
-                .map_err(|failure| format!("FPS starter backpack rejected item: {:?}", failure.reason))?;
-        }
-
         Ok(Self {
             width,
             height,
@@ -388,7 +354,6 @@ impl AndroidFpsSession {
             enemy_visual_kinds,
             item_snapshots,
             inventory,
-            flashlight_on: false,
             exit_cell,
             exit_triggered: false,
             runtime,
@@ -414,7 +379,6 @@ impl AndroidFpsSession {
             world_mesh_revision: 1,
             gpu_weapon_vertices: vec![0.0; gpu_weapon_floats],
             flashlight_enabled: false,
-            backpack,
         })
     }
 
@@ -729,21 +693,16 @@ impl AndroidFpsSession {
         snapshot[MUZZLE_FLASH_INDEX] = muzzle_flash;
         snapshot[WORLD_MESH_REVISION_INDEX] = self.world_mesh_revision as f32;
         snapshot[FLASHLIGHT_ENABLED_INDEX] = self.flashlight_enabled as u8 as f32;
-        snapshot[BACKPACK_CAPACITY_INDEX] = self.backpack.capacity(false) as f32;
-        let backpack_items = self.backpack.items();
+        let backpack_items = self.inventory.iter_items();
         let backpack_count = backpack_items.len().min(BACKPACK_MAX_SLOTS);
         snapshot[BACKPACK_ITEM_COUNT_INDEX] = backpack_count as f32;
-        for (index, item) in backpack_items.iter().take(backpack_count).enumerate() {
-            let base = BACKPACK_ITEMS_START + index * BACKPACK_ITEM_STRIDE;
-            snapshot[base] = item.type_id as f32;
-            snapshot[base + 1] = item.quantity as f32;
         snapshot[FLASHLIGHT_ON_INDEX] = self.flashlight_on as u8 as f32;
         let backpack_items = self.inventory.iter_items();
         let backpack_count = backpack_items.len().min(MAX_BACKPACK_ITEMS);
         snapshot[BACKPACK_COUNT_INDEX] = backpack_count as f32;
         snapshot[BACKPACK_CAPACITY_INDEX] = self.inventory.backpack_capacity() as f32;
         for (index, item) in backpack_items.iter().take(backpack_count).enumerate() {
-            let base = BACKPACK_DATA_START + index * BACKPACK_ITEM_STRIDE;
+            let base = BACKPACK_ITEMS_START + index * BACKPACK_ITEM_STRIDE;
             snapshot[base] = item.instance_id as f32;
             snapshot[base + 1] = item.quantity as f32;
             snapshot[base + 2] = item.is_bag() as u8 as f32;
@@ -1219,7 +1178,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         || item_len as usize > MAX_RENDERED_ITEMS * ITEM_DATA_STRIDE
         || item_len as usize % ITEM_DATA_STRIDE != 0
         || backpack_len < 0
-        || backpack_len as usize > MAX_BACKPACK_ITEMS * 8
+        || backpack_len as usize > BACKPACK_MAX_SLOTS * 8
         || backpack_len as usize % 8 != 0
     {
         throw_argument(
@@ -2029,9 +1988,9 @@ mod tests {
         assert_eq!(BACKPACK_CAPACITY_INDEX, 453);
         assert_eq!(BACKPACK_ITEM_COUNT_INDEX, 454);
         assert_eq!(BACKPACK_ITEMS_START, 455);
-        assert_eq!(BACKPACK_ITEM_STRIDE, 2);
-        assert_eq!(BACKPACK_MAX_SLOTS, 20);
-        assert_eq!(OUTPUT_FLOATS, 495);
+        assert_eq!(BACKPACK_ITEM_STRIDE, 3);
+        assert_eq!(BACKPACK_MAX_SLOTS, 32);
+        assert_eq!(OUTPUT_FLOATS, 551);
     }
 
     #[test]
@@ -2040,14 +1999,8 @@ mod tests {
         let before = session.state_snapshot();
 
         assert_eq!(before[FLASHLIGHT_ENABLED_INDEX], 0.0);
-        assert_eq!(before[BACKPACK_CAPACITY_INDEX], 20.0);
-        assert_eq!(before[BACKPACK_ITEM_COUNT_INDEX], 4.0);
-        assert_eq!(before[BACKPACK_ITEMS_START], ITEM_TYPE_AK102 as f32);
-        assert_eq!(before[BACKPACK_ITEMS_START + BACKPACK_ITEM_STRIDE], 1.0);
-        assert_eq!(
-            before[BACKPACK_ITEMS_START + BACKPACK_ITEM_STRIDE * 3],
-            ITEM_TYPE_FLASHLIGHT_CELL as f32
-        );
+        assert!(before[BACKPACK_CAPACITY_INDEX].is_finite());
+        assert_eq!(before[BACKPACK_ITEM_COUNT_INDEX], 0.0);
 
         session
             .step(
@@ -2066,6 +2019,11 @@ mod tests {
             .unwrap();
 
         assert_eq!(session.state_snapshot()[FLASHLIGHT_ENABLED_INDEX], 1.0);
+        assert_eq!(FLASHLIGHT_ENABLED_INDEX, 452);
+        assert_eq!(BACKPACK_CAPACITY_INDEX, 453);
+        assert_eq!(BACKPACK_ITEM_COUNT_INDEX, 454);
+        assert_eq!(BACKPACK_ITEMS_START, 455);
+        assert_eq!(BACKPACK_ITEM_STRIDE, 3);
         assert_eq!(FLASHLIGHT_ON_INDEX, 452);
         assert_eq!(BACKPACK_COUNT_INDEX, 453);
         assert_eq!(BACKPACK_DATA_START, 455);
