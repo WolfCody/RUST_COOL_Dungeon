@@ -732,7 +732,9 @@ public class Hero extends Char {
 		int weaponStrengthRequirement = 0;
 		if (hasWeaponRoll) {
 			weaponRoll = Random.NormalIntRange(0, weapon.defenseFactor(this));
-			weaponStrengthRequirement = weapon.STRReq();
+			weaponStrengthRequirement = weapon instanceof com.shatteredpixel.shatteredpixeldungeon.items.weapon.Weapon
+				? ((com.shatteredpixel.shatteredpixeldungeon.items.weapon.Weapon) weapon).STRReq()
+				: 0;
 		}
 
 		int strength = (hasArmorRoll || hasWeaponRoll) ? STR() : 0;
