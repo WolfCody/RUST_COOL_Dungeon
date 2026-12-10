@@ -328,7 +328,7 @@ impl WeaponAudioEngine {
             .retain(|emitter| emitter.expires_at > now);
 
         // These flags are edge-triggered by the Rust fixed-step simulation.
-        // Every event carries one listener pose; no per-render-frame JNI work.
+        // The listener pose is also refreshed independently on every FPS frame.
         if flags & 0x01 != 0 {
             if let Some(selected) = crate::next_shot_variant(&mut self.shot_rng, self.shots.len()) {
                 let playback_rate = crate::next_shot_pitch_variation(&mut self.pitch_rng);
