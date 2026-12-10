@@ -32,7 +32,9 @@ struct WeaponAudioEngine {
     direct_shot_track: TrackHandle,
     bass_shot_track: TrackHandle,
     tail_shot_track: TrackHandle,
+    mechanical_track: TrackHandle,
     shots: Vec<StaticSoundData>,
+    ak47_mechanical: StaticSoundData,
     shot_rng: u32,
     pitch_rng: u32,
     magazine_release: StaticSoundData,
@@ -51,12 +53,14 @@ impl WeaponAudioEngine {
         shotgun_casing_bytes: Vec<u8>,
         footstep_takes: [Vec<u8>; 3],
         reload_bytes: Vec<u8>,
+        mechanical_click_bytes: Vec<u8>,
     ) -> Result<Self, String> {
         let shots = shot_takes
             .into_iter()
             .map(decode_sound)
             .collect::<Result<Vec<_>, _>>()?;
         let magazine_release = decode_sound(reload_bytes)?;
+        let ak47_mechanical = decode_sound(mechanical_click_bytes)?;
         let saiga_shot = decode_sound(saiga_shot_bytes)?;
         let rifle_casing = decode_sound(rifle_casing_bytes)?;
         let shotgun_casing = decode_sound(shotgun_casing_bytes)?;
@@ -102,13 +106,18 @@ impl WeaponAudioEngine {
                 ),
             )
             .map_err(|error| format!("Kira could not create room tail track: {error}"))?;
+        let mechanical_track = manager
+            .add_sub_track(TrackBuilder::new())
+            .map_err(|error| format!("Kira could not create mechanical track: {error}"))?;
 
         Ok(Self {
             manager,
             direct_shot_track,
             bass_shot_track,
             tail_shot_track,
+            mechanical_track,
             shots,
+            ak47_mechanical,
             shot_rng: 0xA341_316C,
             pitch_rng: 0x51A7_2026,
             magazine_release,
@@ -123,7 +132,12 @@ impl WeaponAudioEngine {
     /// Play one report through independent direct, bass-body and room-tail paths.
     /// The current FPS weapon is a close player-owned source in a stone interior;
     /// remote emitter positions and per-region room metadata are added separately.
-    fn play_layered_report(&mut self, sample: StaticSoundData, playback_rate: f64) {
+    fn play_layered_report(
+        &mut self,
+        sample: StaticSoundData,
+        playback_rate: f64,
+        mechanical: Option<StaticSoundData>,
+    ) {
         let mix = crate::shot_mix(0.6, true, false);
         let direct_settings = StaticSoundSettings::new()
             .playback_rate(playback_rate)
@@ -150,6 +164,16 @@ impl WeaponAudioEngine {
         let _ = self.manager.play(direct);
         let _ = self.manager.play(bass);
         let _ = self.manager.play(tail);
+
+        if let Some(mechanical_sample) = mechanical {
+            let mechanical = mechanical_sample
+                .with_settings(
+                    StaticSoundSettings::new()
+                        .volume(gain_to_decibels(mix.mech * 0.28)),
+                )
+                .output_destination(&self.mechanical_track);
+            let _ = self.manager.play(mechanical);
+        }
     }
 
     fn play_events(&mut self, flags: u32, volume: f32) {
@@ -176,7 +200,11 @@ impl WeaponAudioEngine {
                 // speed/pitch slightly per shot to avoid automatic-fire repetition.
                 let playback_rate = crate::next_shot_pitch_variation(&mut self.pitch_rng);
                 let shot = self.shots[selected].clone();
-                self.play_layered_report(shot, playback_rate);
+                self.play_layered_report(
+                    shot,
+                    playback_rate,
+                    Some(self.ak47_mechanical.clone()),
+                );
             }
         }
         if flags & 0x02 != 0 {
@@ -187,7 +215,7 @@ impl WeaponAudioEngine {
         if flags & 0x20 != 0 {
             let playback_rate = crate::next_shot_pitch_variation(&mut self.pitch_rng);
             let shot = self.saiga_shot.clone();
-            self.play_layered_report(shot, playback_rate);
+            self.play_layered_report(shot, playback_rate, None);
         }
         // Casing events are emitted later by the Rust fixed-step scheduler,
         // after the action of the bolt/ejector, not baked into the gunshot.
@@ -280,6 +308,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     footstep_two: JByteArray<'_>,
     footstep_three: JByteArray<'_>,
     reload: JByteArray<'_>,
+    mechanical_click: JByteArray<'_>,
 ) -> jboolean {
     if let Err(error) = initialize_context(&mut env, &context) {
         let _ = env.throw_new("java/lang/IllegalStateException", error);
@@ -365,6 +394,14 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         }
     };
 
+    let mechanical_click_bytes = match byte_array(&mut env, &mechanical_click) {
+        Ok(value) => value,
+        Err(error) => {
+            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
+            return 0;
+        }
+    };
+
     let engine = match WeaponAudioEngine::new(
         [
             shot_one_bytes,
@@ -377,6 +414,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         shotgun_casing_bytes,
         [footstep_one_bytes, footstep_two_bytes, footstep_three_bytes],
         reload_bytes,
+        mechanical_click_bytes,
     ) {
         Ok(value) => value,
         Err(error) => {
