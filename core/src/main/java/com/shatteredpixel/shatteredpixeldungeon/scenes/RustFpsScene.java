@@ -291,7 +291,7 @@ public final class RustFpsScene extends PixelScene {
 
         private void drawRoom(float width, float height) {
             float pitch = bridge.state()[RustFpsBridge.PLAYER_PITCH];
-            float horizon = height * (0.54f - pitch * 0.10f);
+            float horizon = cameraHorizon(height, pitch);
 
             shapes.setColor(0.045f, 0.046f, 0.050f, 1.0f);
             shapes.rect(0.0f, horizon, width, height - horizon);
@@ -374,7 +374,9 @@ public final class RustFpsScene extends PixelScene {
             float distortion = state[RustFpsBridge.LENS_DISTORTION];
             normalizedX *= 1.0f + distortion * (normalizedX * normalizedX - 1.0f);
             centerX = (normalizedX + 1.0f) * width * 0.5f;
-            float bottom = height * 0.51f - enemyHeight * 0.5f;
+            // Keep the billboard in the same camera-space vertical frame as the DDA horizon.
+            float horizon = cameraHorizon(height, state[RustFpsBridge.PLAYER_PITCH]);
+            float bottom = horizon - enemyHeight * 0.5f;
 
             shapes.setColor(0.035f, 0.033f, 0.030f, 1.0f);
             shapes.rect(centerX - enemyWidth * 0.28f, bottom, enemyWidth * 0.56f, enemyHeight * 0.68f);
@@ -534,6 +536,11 @@ public final class RustFpsScene extends PixelScene {
             shapes.dispose();
             super.destroy();
         }
+    }
+
+    private static float cameraHorizon(float height, float pitchRadians) {
+        // Match the room's pitch projection so actors shift with the world when the player looks up/down.
+        return height * (0.54f - pitchRadians * 0.10f);
     }
 
     private static float clamp(float value, float min, float max) {
