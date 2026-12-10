@@ -1,17 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Low-poly first-person weapon viewmodel loading and perspective projection.
 //!
-//! The AK glTF asset is embedded at build time. Rust owns glTF parsing,
-//! three-part animation, hierarchical transforms, black-wolf paw generation, flat
-//! shading, face culling and per-vertex perspective depth. Android uploads the
-//! screen-space mesh to a dedicated depth-tested GLES foreground pass.
+//! AK-102 and Saiga-12 geometry are authored from original low-poly primitives.
+//! Rust owns the receiver/bolt/magazine parts, reload motion, black-wolf paws,
+//! flat shading, face culling and per-vertex perspective depth. Android uploads
+//! the model-space mesh to a dedicated depth-tested GLES foreground pass.
 
-use std::collections::HashSet;
 use std::sync::OnceLock;
 
 use crate::camera::{CameraPose, Vec3};
 
-const AK47_GLB: &[u8] = include_bytes!("../../../../core/src/main/assets/models/ak47_lowpoly.glb");
 pub const VIEWMODEL_FLOATS_PER_TRIANGLE: usize = 12;
 /// Shared local-axis contract for the AK/Saiga viewmodel and attached wolf paws.
 /// +X runs stock-to-muzzle, +Y is up, and +Z is weapon width.
@@ -76,10 +74,6 @@ pub struct ProjectedTriangle {
 pub enum ViewmodelError {
     InvalidViewport,
     NonFinitePose,
-    InvalidGlb,
-    MissingGlbBlob,
-    InvalidGlbMesh,
-    InvalidMaterial,
     OutputBufferTooSmall,
 }
 
@@ -88,10 +82,6 @@ impl core::fmt::Display for ViewmodelError {
         match self {
             Self::InvalidViewport => f.write_str("viewmodel viewport must be positive"),
             Self::NonFinitePose => f.write_str("viewmodel pose contains a non-finite value"),
-            Self::InvalidGlb => f.write_str("AK glTF asset is invalid"),
-            Self::MissingGlbBlob => f.write_str("AK glTF asset has no embedded binary buffer"),
-            Self::InvalidGlbMesh => f.write_str("AK glTF mesh is missing or malformed"),
-            Self::InvalidMaterial => f.write_str("AK glTF contains invalid vertex colors"),
             Self::OutputBufferTooSmall => f.write_str("viewmodel output buffer is too small"),
         }
     }
@@ -116,272 +106,21 @@ static AK47_MESH: OnceLock<Result<ViewmodelMesh, ViewmodelError>> = OnceLock::ne
 static SAIGA12_MESH: OnceLock<Result<ViewmodelMesh, ViewmodelError>> = OnceLock::new();
 
 fn ak47_mesh() -> Result<&'static ViewmodelMesh, ViewmodelError> {
-    match AK47_MESH.get_or_init(|| parse_glb(AK47_GLB)) {
+    match AK47_MESH.get_or_init(build_ak102_mesh) {
         Ok(mesh) => Ok(mesh),
         Err(error) => Err(*error),
     }
 }
 
-/// Build a Saiga-12-specific silhouette on the shared low-poly operator/paw rig.
-/// The receiver keeps the AK-family layout, while the shotgun gets a wider
-/// 12-gauge barrel and its own straight 8-round magazine.
+/// Build the Saiga-12 from its own receiver, barrel, handguard and box magazine.
 fn saiga12_mesh() -> Result<&'static ViewmodelMesh, ViewmodelError> {
-    match SAIGA12_MESH.get_or_init(|| {
-        let mut mesh = ak47_mesh()?.clone();
-        mesh.triangles
-            .retain(|triangle| triangle.part != MeshPart::Magazine);
-
-        for triangle in &mut mesh.triangles {
-            if triangle.part == MeshPart::Receiver {
-                for point in &mut triangle.points {
-                    if point[0] > 1.05 {
-                        point[1] *= 1.18;
-                        point[2] *= 1.18;
-                    }
-                }
-            }
-            if triangle.part == MeshPart::Bolt {
-                triangle.base_color = [0.105, 0.118, 0.126];
-            }
-        }
-
-        const SHOTGUN_STEEL: [f32; 3] = [0.14, 0.155, 0.165];
-        const MAGAZINE_POLYMER: [f32; 3] = [0.035, 0.042, 0.048];
-        // A broader receiver block and taller 8-round detachable box magazine.
-        let magazine_start = mesh.triangles.len();
-        append_weapon_box(
-            &mut mesh.triangles,
-            [0.10, -0.34, 0.0],
-            [0.23, 0.28, 0.18],
-            MAGAZINE_POLYMER,
-        );
-        for triangle in &mut mesh.triangles[magazine_start..] {
-            triangle.part = MeshPart::Magazine;
-        }
-        append_weapon_box(
-            &mut mesh.triangles,
-            [0.02, 0.315, 0.0],
-            [0.58, 0.045, 0.16],
-            SHOTGUN_STEEL,
-        );
-        // The larger bore and short muzzle sleeve distinguish the shotgun
-        // from the AK-102 silhouette while preserving the same camera rig.
-        append_weapon_tube_x(
-            &mut mesh.triangles,
-            WeaponTubeX {
-                start_x: 1.40,
-                end_x: 2.43,
-                center_y: 0.205,
-                center_z: 0.0,
-                radius_y: 0.082,
-                radius_z: 0.082,
-                color: [0.105, 0.12, 0.13],
-            },
-        );
-        append_weapon_tube_x(
-            &mut mesh.triangles,
-            WeaponTubeX {
-                start_x: 2.32,
-                end_x: 2.47,
-                center_y: 0.205,
-                center_z: 0.0,
-                radius_y: 0.098,
-                radius_z: 0.098,
-                color: [0.055, 0.064, 0.07],
-            },
-        );
-        mesh.muzzle_socket = [2.47, 0.205, 0.0];
-        Ok(mesh)
-    }) {
+    match SAIGA12_MESH.get_or_init(build_saiga12_mesh) {
         Ok(mesh) => Ok(mesh),
         Err(error) => Err(*error),
     }
 }
 
-fn node_part(name: &str) -> Option<MeshPart> {
-    match name {
-        "Receiver" => Some(MeshPart::Receiver),
-        "Bolt" => Some(MeshPart::Bolt),
-        "Magazine" => Some(MeshPart::Magazine),
-        _ => None,
-    }
-}
 
-/// Compose glTF column-major transforms as parent * local (T * R * S).
-fn multiply_matrix4(parent: [[f32; 4]; 4], local: [[f32; 4]; 4]) -> [[f32; 4]; 4] {
-    let mut result = [[0.0_f32; 4]; 4];
-    for (result_column, local_column) in result.iter_mut().zip(local.iter()) {
-        for (row, result_value) in result_column.iter_mut().enumerate() {
-            for (parent_column, local_component) in parent.iter().zip(local_column.iter()) {
-                *result_value += parent_column[row] * local_component;
-            }
-        }
-    }
-    result
-}
-
-fn transform_point(matrix: [[f32; 4]; 4], point: [f32; 3]) -> [f32; 3] {
-    [
-        matrix[0][0] * point[0] + matrix[1][0] * point[1] + matrix[2][0] * point[2] + matrix[3][0],
-        matrix[0][1] * point[0] + matrix[1][1] * point[1] + matrix[2][1] * point[2] + matrix[3][1],
-        matrix[0][2] * point[0] + matrix[1][2] * point[1] + matrix[2][2] * point[2] + matrix[3][2],
-    ]
-}
-
-fn visit_glb_node(
-    node: gltf::Node<'_>,
-    parent_matrix: [[f32; 4]; 4],
-    blob: &[u8],
-    triangles: &mut Vec<MeshTriangle>,
-    muzzle_socket: &mut Option<[f32; 3]>,
-    seen_parts: &mut [bool; 3],
-    visited_nodes: &mut HashSet<usize>,
-) -> Result<(), ViewmodelError> {
-    if !visited_nodes.insert(node.index()) {
-        return Ok(());
-    }
-
-    let matrix = multiply_matrix4(parent_matrix, node.transform().matrix());
-    if let Some(part) = node.name().and_then(node_part) {
-        let part_index = match part {
-            MeshPart::Receiver => 0,
-            MeshPart::Bolt => 1,
-            MeshPart::Magazine => 2,
-            MeshPart::Paws | MeshPart::GripPaw | MeshPart::SupportPaw | MeshPart::Flashlight => {
-                unreachable!("procedural viewmodel parts are not glTF nodes")
-            }
-        };
-        let mesh = node.mesh().ok_or(ViewmodelError::InvalidGlbMesh)?;
-        seen_parts[part_index] = true;
-
-        if part == MeshPart::Receiver {
-            let raw_extras = node
-                .extras()
-                .as_ref()
-                .ok_or(ViewmodelError::InvalidGlbMesh)?;
-            let extras: serde_json::Value = serde_json::from_str(raw_extras.get())
-                .map_err(|_| ViewmodelError::InvalidGlbMesh)?;
-            let socket = extras
-                .get("muzzle_socket")
-                .and_then(serde_json::Value::as_array)
-                .filter(|values| values.len() == 3)
-                .ok_or(ViewmodelError::InvalidGlbMesh)?;
-            let mut coordinates = [0.0_f32; 3];
-            for (index, value) in socket.iter().enumerate() {
-                coordinates[index] = value
-                    .as_f64()
-                    .map(|value| value as f32)
-                    .filter(|value| value.is_finite())
-                    .ok_or(ViewmodelError::InvalidGlbMesh)?;
-            }
-            *muzzle_socket = Some(transform_point(matrix, coordinates));
-        }
-
-        for primitive in mesh.primitives() {
-            if primitive.mode() != gltf::mesh::Mode::Triangles {
-                return Err(ViewmodelError::InvalidGlbMesh);
-            }
-            let reader = primitive.reader(|buffer| {
-                if buffer.index() == 0 {
-                    Some(blob)
-                } else {
-                    None
-                }
-            });
-            let positions = reader
-                .read_positions()
-                .ok_or(ViewmodelError::InvalidGlbMesh)?
-                .collect::<Vec<_>>();
-            if positions.is_empty() {
-                return Err(ViewmodelError::InvalidGlbMesh);
-            }
-            let colors = reader.read_colors(0).map(|values| {
-                values
-                    .into_rgba_f32()
-                    .map(|color| [color[0], color[1], color[2]])
-                    .collect::<Vec<_>>()
-            });
-            let indices = reader
-                .read_indices()
-                .map(|values| values.into_u32().collect::<Vec<_>>())
-                .unwrap_or_else(|| (0..positions.len() as u32).collect());
-
-            if indices.len() % 3 != 0
-                || colors
-                    .as_ref()
-                    .is_some_and(|values| values.len() != positions.len())
-                || indices
-                    .iter()
-                    .any(|index| *index as usize >= positions.len())
-            {
-                return Err(ViewmodelError::InvalidGlbMesh);
-            }
-
-            for face in indices.chunks_exact(3) {
-                let mut points = [[0.0; 3]; 3];
-                let mut face_colors = [[0.78; 3]; 3];
-                for (corner, index) in face.iter().enumerate() {
-                    points[corner] = transform_point(matrix, positions[*index as usize]);
-                    if let Some(values) = &colors {
-                        face_colors[corner] = values[*index as usize];
-                    }
-                }
-                if face_colors
-                    .iter()
-                    .flatten()
-                    .any(|value| !value.is_finite() || !(0.0..=1.0).contains(value))
-                {
-                    return Err(ViewmodelError::InvalidMaterial);
-                }
-                if points.iter().flatten().any(|value| !value.is_finite()) {
-                    return Err(ViewmodelError::InvalidGlbMesh);
-                }
-                let source_color = [
-                    (face_colors[0][0] + face_colors[1][0] + face_colors[2][0]) / 3.0,
-                    (face_colors[0][1] + face_colors[1][1] + face_colors[2][1]) / 3.0,
-                    (face_colors[0][2] + face_colors[1][2] + face_colors[2][2]) / 3.0,
-                ];
-                // Refinish the inherited AK furniture as matte black AK-102
-                // polymer while preserving luminance differences for metal parts.
-                let luminance =
-                    source_color[0] * 0.299 + source_color[1] * 0.587 + source_color[2] * 0.114;
-                let finish = match part {
-                    MeshPart::Receiver => [0.34, 0.38, 0.42],
-                    MeshPart::Bolt => [0.42, 0.46, 0.50],
-                    MeshPart::Magazine => [0.27, 0.31, 0.35],
-                    MeshPart::Paws | MeshPart::GripPaw | MeshPart::SupportPaw => [1.0, 1.0, 1.0],
-                    MeshPart::Flashlight => [0.72, 0.78, 0.84],
-                };
-                // Keep every imported receiver/bolt/magazine face inside
-                // the matte-black value range; preserve source luminance as
-                // shape detail without allowing bright GLB pixels to turn grey.
-                let base_color = [
-                    (luminance * finish[0]).clamp(0.0, 0.23),
-                    (luminance * finish[1]).clamp(0.0, 0.23),
-                    (luminance * finish[2]).clamp(0.0, 0.23),
-                ];
-                triangles.push(MeshTriangle {
-                    points,
-                    base_color,
-                    part,
-                });
-            }
-        }
-    }
-
-    for child in node.children() {
-        visit_glb_node(
-            child,
-            matrix,
-            blob,
-            triangles,
-            muzzle_socket,
-            seen_parts,
-            visited_nodes,
-        )?;
-    }
-    Ok(())
-}
 
 /// Append a box using T * Rz * S. The face indices are outward-facing CCW.
 #[cfg(test)]
@@ -669,11 +408,13 @@ fn append_tapered_segment(
 /// stepped dust cover, receiver pins, ribbed handguard, iron sights, gas tube,
 /// front sight block and a vented muzzle brake. The mesh remains intentionally
 /// low-poly and authored from the receiver's shared +X/+Y/+Z local axes.
-fn append_weapon_box(
+fn append_weapon_box_part(
     triangles: &mut Vec<MeshTriangle>,
     center: [f32; 3],
     half: [f32; 3],
+    rotation_z: f32,
     color: [f32; 3],
+    part: MeshPart,
 ) {
     let signs = [
         [-1.0, -1.0, -1.0],
@@ -685,10 +426,13 @@ fn append_weapon_box(
         [1.0, 1.0, 1.0],
         [-1.0, 1.0, 1.0],
     ];
+    let (sin, cos) = rotation_z.sin_cos();
     let corners = signs.map(|sign| {
+        let x = sign[0] * half[0];
+        let y = sign[1] * half[1];
         [
-            center[0] + sign[0] * half[0],
-            center[1] + sign[1] * half[1],
+            center[0] + x * cos - y * sin,
+            center[1] + x * sin + y * cos,
             center[2] + sign[2] * half[2],
         ]
     });
@@ -723,10 +467,21 @@ fn append_weapon_box(
             [corners[face[0]], corners[face[1]], corners[face[2]]],
             shaded,
             center,
-            MeshPart::Receiver,
+            part,
         );
     }
 }
+
+/// Append a receiver-detail box using the shared AK local coordinate frame.
+fn append_weapon_box(
+    triangles: &mut Vec<MeshTriangle>,
+    center: [f32; 3],
+    half: [f32; 3],
+    color: [f32; 3],
+) {
+    append_weapon_box_part(triangles, center, half, 0.0, color, MeshPart::Receiver);
+}
+
 
 fn append_flashlight_box(
     triangles: &mut Vec<MeshTriangle>,
@@ -957,20 +712,7 @@ fn append_ak102_detail_geometry(triangles: &mut Vec<MeshTriangle>) {
         );
     }
 
-    // Compact adjustable black polymer stock and butt pad complete the AK-102 finish.
-    append_weapon_box(
-        triangles,
-        [-1.34, -0.17, 0.0],
-        [0.20, 0.105, 0.135],
-        POLYMER,
-    );
-    append_weapon_box(
-        triangles,
-        [-1.55, -0.17, 0.0],
-        [0.055, 0.145, 0.145],
-        DARK_STEEL,
-    );
-    append_weapon_box(triangles, [-1.42, -0.045, 0.0], [0.11, 0.025, 0.13], BLACK);
+
 
     // Side-mounted tactical weapon light: clamp, matte tube, bezel and lens.
     append_flashlight_box(triangles, [0.79, 0.255, 0.176], [0.10, 0.032, 0.060], BLACK);
@@ -1123,22 +865,24 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
     );
     append_ellipsoid(
         &mut grip_paw,
-        [-0.34, -0.46, -0.30],
-        [0.235, 0.190, 0.132],
+        [-0.36, -0.42, -0.30],
+        [0.225, 0.170, 0.132],
         FUR_LIGHT,
     );
+    // Four curved digits close around the pistol grip. Each digit has two
+    // tapered phalanges and a dark pad at the contact surface.
     for digit in 0..4 {
-        let x = -0.50 + digit as f32 * 0.105;
-        let start = [x, -0.53, -0.405];
-        let end = [x + 0.026, -0.76, -0.392];
-        append_tapered_segment(&mut grip_paw, start, end, 0.054, 0.034, FUR);
-        append_tapered_segment(
+        let x = -0.55 + digit as f32 * 0.092;
+        let knuckle = [x, -0.38, -0.405];
+        let middle = [x - 0.025, -0.48, -0.432];
+        let tip = [x + 0.005, -0.58, -0.425];
+        append_tapered_segment(&mut grip_paw, knuckle, middle, 0.047, 0.034, FUR);
+        append_tapered_segment(&mut grip_paw, middle, tip, 0.034, 0.018, FUR_LIGHT);
+        append_ellipsoid(
             &mut grip_paw,
-            end,
-            [end[0] + 0.012, end[1] - 0.070, end[2] - 0.008],
-            0.030,
-            0.010,
-            CLAW,
+            [tip[0], tip[1], tip[2] - 0.010],
+            [0.022, 0.028, 0.012],
+            FUR_DARK,
         );
     }
     append_tapered_segment(
@@ -1298,75 +1042,279 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
 
 /// Apply a compact AK-102-style profile and matte-black finish to the imported
 /// AK pattern receiver, bolt and magazine before procedural details are attached.
-fn convert_ak102_point(point: &mut [f32; 3]) {
-    if point[0] > 0.72 {
-        point[0] = 0.72 + (point[0] - 0.72) * 0.76;
-    } else if point[0] < -0.62 {
-        point[0] = -0.62 + (point[0] + 0.62) * 0.82;
-    }
-}
 
-/// Apply the compact AK-102 profile to both imported geometry and its muzzle
-/// socket, so effects stay attached to the same barrel tip as the rendered mesh.
-fn convert_imported_ak_to_ak102(triangles: &mut [MeshTriangle], muzzle_socket: &mut [f32; 3]) {
-    convert_ak102_point(muzzle_socket);
-    for triangle in triangles {
-        for point in &mut triangle.points {
-            convert_ak102_point(point);
-        }
-        let luminance = triangle.base_color[0] * 0.25
-            + triangle.base_color[1] * 0.55
-            + triangle.base_color[2] * 0.20;
-        let graphite = (0.035 + luminance * 0.15).clamp(0.035, 0.13);
-        triangle.base_color = [graphite * 0.72, graphite * 0.84, graphite];
-    }
-}
+/// Build a self-contained AK-102-style viewmodel from original low-poly primitives.
+/// Local +X points from stock to muzzle, +Y is up, and +Z is weapon width.
+fn build_ak102_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
+    const RECEIVER: [f32; 3] = [0.066, 0.076, 0.083];
+    const UPPER_STEEL: [f32; 3] = [0.105, 0.119, 0.130];
+    const POLYMER: [f32; 3] = [0.026, 0.030, 0.035];
+    const DARK: [f32; 3] = [0.038, 0.045, 0.052];
+    const MAGAZINE: [f32; 3] = [0.031, 0.037, 0.043];
+    const BOLT: [f32; 3] = [0.112, 0.125, 0.135];
 
-/// Read and hierarchically transform the embedded GLB, then attach the wolf paws.
-fn parse_glb(bytes: &[u8]) -> Result<ViewmodelMesh, ViewmodelError> {
-    let gltf = gltf::Gltf::from_slice(bytes).map_err(|_| ViewmodelError::InvalidGlb)?;
-    let blob = gltf.blob.as_deref().ok_or(ViewmodelError::MissingGlbBlob)?;
-    let mut triangles = Vec::new();
-    let mut muzzle_socket = None;
-    let mut seen_parts = [false; 3];
-    let mut visited_nodes = HashSet::new();
-    let identity = [
-        [1.0, 0.0, 0.0, 0.0],
-        [0.0, 1.0, 0.0, 0.0],
-        [0.0, 0.0, 1.0, 0.0],
-        [0.0, 0.0, 0.0, 1.0],
-    ];
+    let mut triangles = Vec::with_capacity(2_600);
 
-    for scene in gltf.document.scenes() {
-        for root in scene.nodes() {
-            visit_glb_node(
-                root,
-                identity,
-                blob,
-                &mut triangles,
-                &mut muzzle_socket,
-                &mut seen_parts,
-                &mut visited_nodes,
-            )?;
-        }
-    }
+    // Forged lower receiver and raised dust-cover shoulder. Overlapping
+    // primitives are deliberate: each component has a stable, readable silhouette.
+    append_weapon_box_part(
+        &mut triangles, [-0.08, 0.055, 0.0], [0.69, 0.165, 0.155],
+        0.0, RECEIVER, MeshPart::Receiver,
+    );
+    append_weapon_box_part(
+        &mut triangles, [-0.10, 0.235, 0.0], [0.57, 0.070, 0.142],
+        0.0, UPPER_STEEL, MeshPart::Receiver,
+    );
+    append_weapon_box_part(
+        &mut triangles, [0.54, 0.125, 0.0], [0.31, 0.102, 0.145],
+        0.0, RECEIVER, MeshPart::Receiver,
+    );
+    append_weapon_box_part(
+        &mut triangles, [-0.66, 0.105, 0.0], [0.23, 0.155, 0.142],
+        0.0, RECEIVER, MeshPart::Receiver,
+    );
+    append_weapon_box_part(
+        &mut triangles, [-0.10, -0.105, 0.0], [0.45, 0.052, 0.132],
+        0.0, DARK, MeshPart::Receiver,
+    );
 
-    if triangles.is_empty() || seen_parts.iter().any(|seen| !seen) {
-        return Err(ViewmodelError::InvalidGlbMesh);
-    }
-    let mut muzzle_socket = muzzle_socket.ok_or(ViewmodelError::InvalidGlbMesh)?;
-    if muzzle_socket.iter().any(|value| !value.is_finite()) {
-        return Err(ViewmodelError::InvalidGlbMesh);
-    }
+    // Barrel sits on the receiver axis and terminates exactly at the muzzle socket.
+    append_weapon_tube_x(
+        &mut triangles,
+        WeaponTubeX {
+            start_x: 0.70, end_x: 2.13, center_y: 0.235, center_z: 0.0,
+            radius_y: 0.039, radius_z: 0.039, color: UPPER_STEEL,
+        },
+    );
 
-    convert_imported_ak_to_ak102(&mut triangles, &mut muzzle_socket);
+    // Pistol grip, stippled side panels and a guarded trigger opening.
+    append_weapon_box_part(
+        &mut triangles, [-0.405, -0.315, 0.0], [0.118, 0.225, 0.108],
+        -0.22, POLYMER, MeshPart::Receiver,
+    );
+    for side in [-1.0_f32, 1.0_f32] {
+        append_weapon_box_part(
+            &mut triangles, [-0.405, -0.325, side * 0.111], [0.078, 0.145, 0.009],
+            -0.22, DARK, MeshPart::Receiver,
+        );
+    }
+    append_weapon_box_part(
+        &mut triangles, [-0.235, -0.205, -0.133], [0.145, 0.018, 0.010],
+        0.0, DARK, MeshPart::Receiver,
+    );
+    append_weapon_box_part(
+        &mut triangles, [-0.105, -0.285, -0.133], [0.018, 0.082, 0.010],
+        0.0, DARK, MeshPart::Receiver,
+    );
+    append_weapon_box_part(
+        &mut triangles, [-0.365, -0.365, -0.133], [0.018, 0.082, 0.010],
+        0.0, DARK, MeshPart::Receiver,
+    );
+
+    // Continuous stock tang, adjustable polymer stock and butt pad.
+    append_weapon_box_part(
+        &mut triangles, [-0.98, -0.025, 0.0], [0.33, 0.072, 0.080],
+        0.12, DARK, MeshPart::Receiver,
+    );
+    append_weapon_box_part(
+        &mut triangles, [-1.33, -0.115, 0.0], [0.23, 0.132, 0.132],
+        0.0, POLYMER, MeshPart::Receiver,
+    );
+    append_weapon_box_part(
+        &mut triangles, [-1.575, -0.115, 0.0], [0.045, 0.158, 0.142],
+        0.0, DARK, MeshPart::Receiver,
+    );
+    append_weapon_box_part(
+        &mut triangles, [-1.33, 0.032, 0.0], [0.14, 0.025, 0.105],
+        0.0, POLYMER, MeshPart::Receiver,
+    );
+
+    // Curved 30-round polymer magazine: three overlapping sections form a
+    // shallow rearward curve while remaining one independently animated part.
+    append_weapon_box_part(
+        &mut triangles, [0.040, -0.365, 0.0], [0.184, 0.112, 0.126],
+        -0.015, MAGAZINE, MeshPart::Magazine,
+    );
+    append_weapon_box_part(
+        &mut triangles, [0.005, -0.555, 0.0], [0.169, 0.122, 0.116],
+        -0.105, POLYMER, MeshPart::Magazine,
+    );
+    append_weapon_box_part(
+        &mut triangles, [-0.050, -0.735, 0.0], [0.145, 0.052, 0.109],
+        -0.105, DARK, MeshPart::Magazine,
+    );
+    append_weapon_box_part(
+        &mut triangles, [0.045, -0.255, 0.0], [0.155, 0.026, 0.118],
+        0.0, UPPER_STEEL, MeshPart::Magazine,
+    );
+
+    // Separate bolt carrier and left-side charging handle for reload/fire animation.
+    append_weapon_box_part(
+        &mut triangles, [-0.145, 0.305, 0.0], [0.315, 0.026, 0.091],
+        0.0, BOLT, MeshPart::Bolt,
+    );
+    append_weapon_box_part(
+        &mut triangles, [-0.405, 0.292, -0.150], [0.070, 0.035, 0.050],
+        0.0, UPPER_STEEL, MeshPart::Bolt,
+    );
+    append_weapon_box_part(
+        &mut triangles, [-0.405, 0.292, -0.196], [0.035, 0.028, 0.026],
+        0.0, DARK, MeshPart::Bolt,
+    );
+
     append_ak102_detail_geometry(&mut triangles);
     append_wolf_paws(&mut triangles);
     Ok(ViewmodelMesh {
         triangles,
-        muzzle_socket,
+        muzzle_socket: [2.397, 0.235, 0.0],
     })
 }
+
+/// Build the Saiga-12 as a separate shotgun silhouette rather than deforming
+/// the AK receiver. It shares only the operator's hand rig and local-axis contract.
+fn build_saiga12_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
+    const RECEIVER: [f32; 3] = [0.075, 0.085, 0.094];
+    const STEEL: [f32; 3] = [0.125, 0.139, 0.150];
+    const POLYMER: [f32; 3] = [0.026, 0.031, 0.037];
+    const DARK: [f32; 3] = [0.039, 0.046, 0.052];
+    const MAGAZINE: [f32; 3] = [0.030, 0.037, 0.044];
+
+    let mut triangles = Vec::with_capacity(2_600);
+
+    // Wider shotgun receiver and raised cover.
+    append_weapon_box_part(
+        &mut triangles, [-0.08, 0.075, 0.0], [0.73, 0.190, 0.174],
+        0.0, RECEIVER, MeshPart::Receiver,
+    );
+    append_weapon_box_part(
+        &mut triangles, [-0.12, 0.292, 0.0], [0.58, 0.074, 0.156],
+        0.0, STEEL, MeshPart::Receiver,
+    );
+    append_weapon_box_part(
+        &mut triangles, [0.58, 0.105, 0.0], [0.33, 0.135, 0.170],
+        0.0, RECEIVER, MeshPart::Receiver,
+    );
+    append_weapon_box_part(
+        &mut triangles, [-0.67, 0.105, 0.0], [0.22, 0.165, 0.150],
+        0.0, RECEIVER, MeshPart::Receiver,
+    );
+
+    // Saiga's visibly heavier barrel and short gas block.
+    append_weapon_tube_x(
+        &mut triangles,
+        WeaponTubeX {
+            start_x: 0.92, end_x: 2.32, center_y: 0.205, center_z: 0.0,
+            radius_y: 0.080, radius_z: 0.080, color: STEEL,
+        },
+    );
+    append_weapon_box_part(
+        &mut triangles, [1.20, 0.205, 0.0], [0.12, 0.125, 0.108],
+        0.0, DARK, MeshPart::Receiver,
+    );
+    append_weapon_tube_x(
+        &mut triangles,
+        WeaponTubeX {
+            start_x: 2.31, end_x: 2.47, center_y: 0.205, center_z: 0.0,
+            radius_y: 0.098, radius_z: 0.098, color: DARK,
+        },
+    );
+
+    // Long AK-pattern furniture adapted for a 12-gauge fore-end.
+    append_weapon_box_part(
+        &mut triangles, [0.70, 0.135, 0.0], [0.48, 0.125, 0.182],
+        0.0, POLYMER, MeshPart::Receiver,
+    );
+    for rib in 0..8 {
+        let x = 0.36 + rib as f32 * 0.095;
+        append_weapon_box_part(
+            &mut triangles, [x, 0.270, 0.0], [0.020, 0.012, 0.174],
+            0.0, STEEL, MeshPart::Receiver,
+        );
+    }
+    append_weapon_box_part(
+        &mut triangles, [1.38, 0.345, 0.0], [0.075, 0.105, 0.095],
+        0.0, DARK, MeshPart::Receiver,
+    );
+    append_weapon_box_part(
+        &mut triangles, [1.38, 0.455, 0.0], [0.018, 0.038, 0.018],
+        0.0, STEEL, MeshPart::Receiver,
+    );
+
+    // Distinct straight 8-round detachable magazine.
+    append_weapon_box_part(
+        &mut triangles, [0.025, -0.405, 0.0], [0.184, 0.245, 0.145],
+        0.0, MAGAZINE, MeshPart::Magazine,
+    );
+    append_weapon_box_part(
+        &mut triangles, [0.025, -0.665, 0.0], [0.174, 0.035, 0.140],
+        0.0, DARK, MeshPart::Magazine,
+    );
+    append_weapon_box_part(
+        &mut triangles, [0.025, -0.150, 0.0], [0.160, 0.025, 0.132],
+        0.0, STEEL, MeshPart::Magazine,
+    );
+
+    // Oversized bolt carrier and side charging handle.
+    append_weapon_box_part(
+        &mut triangles, [-0.135, 0.342, 0.0], [0.335, 0.030, 0.105],
+        0.0, STEEL, MeshPart::Bolt,
+    );
+    append_weapon_box_part(
+        &mut triangles, [-0.405, 0.326, -0.170], [0.075, 0.040, 0.054],
+        0.0, STEEL, MeshPart::Bolt,
+    );
+
+    // Shared grip, stock and compact weapon light. All attach to the same
+    // receiver axis and move with the same bodycam transform as both paws.
+    append_weapon_box_part(
+        &mut triangles, [-0.405, -0.315, 0.0], [0.118, 0.225, 0.108],
+        -0.22, POLYMER, MeshPart::Receiver,
+    );
+    for side in [-1.0_f32, 1.0_f32] {
+        append_weapon_box_part(
+            &mut triangles, [-0.405, -0.325, side * 0.111], [0.078, 0.145, 0.009],
+            -0.22, DARK, MeshPart::Receiver,
+        );
+    }
+    append_weapon_box_part(
+        &mut triangles, [-0.98, -0.025, 0.0], [0.33, 0.072, 0.080],
+        0.12, DARK, MeshPart::Receiver,
+    );
+    append_weapon_box_part(
+        &mut triangles, [-1.33, -0.115, 0.0], [0.23, 0.132, 0.132],
+        0.0, POLYMER, MeshPart::Receiver,
+    );
+    append_weapon_box_part(
+        &mut triangles, [-1.575, -0.115, 0.0], [0.045, 0.158, 0.142],
+        0.0, DARK, MeshPart::Receiver,
+    );
+
+    append_flashlight_box(
+        &mut triangles, [0.88, 0.105, 0.190], [0.11, 0.032, 0.060],
+        [0.024, 0.029, 0.034],
+    );
+    append_flashlight_tube_x(
+        &mut triangles,
+        WeaponTubeX {
+            start_x: 0.98, end_x: 1.22, center_y: 0.105, center_z: 0.205,
+            radius_y: 0.047, radius_z: 0.047, color: DARK,
+        },
+    );
+    append_flashlight_tube_x(
+        &mut triangles,
+        WeaponTubeX {
+            start_x: 1.22, end_x: 1.26, center_y: 0.105, center_z: 0.205,
+            radius_y: 0.040, radius_z: 0.040, color: STEEL,
+        },
+    );
+
+    append_wolf_paws(&mut triangles);
+    Ok(ViewmodelMesh {
+        triangles,
+        muzzle_socket: [2.47, 0.205, 0.0],
+    })
+}
+
 
 fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [
@@ -1457,10 +1405,10 @@ fn animate_support_paw(mut point: [f32; 3], progress: f32) -> [f32; 3] {
     let relative_y = point[1] - pivot_y;
     point[0] = pivot_x + relative_x * cosine
         - relative_y * sine
-        - 0.46 * magazine_reach
-        - 0.15 * bolt_reach;
-    point[1] = pivot_y + relative_x * sine + relative_y * cosine - 0.27 * magazine_reach
-        + 0.17 * bolt_reach;
+        - 0.67 * magazine_reach
+        - 0.98 * bolt_reach;
+    point[1] = pivot_y + relative_x * sine + relative_y * cosine - 0.24 * magazine_reach
+        + 0.43 * bolt_reach;
     point[2] += -0.055 * magazine_reach + 0.025 * bolt_reach;
     point
 }
@@ -1579,7 +1527,7 @@ fn transform_vertex(
     )
 }
 
-/// Number of triangles in the AK glTF mesh plus the two procedural wolf paws.
+/// Number of triangles in the original procedural AK-102 mesh and wolf paws.
 pub fn ak47_viewmodel_triangle_count() -> Result<usize, ViewmodelError> {
     Ok(ak47_mesh()?.triangles.len())
 }
@@ -1592,7 +1540,7 @@ pub fn fps_viewmodel_triangle_count() -> Result<usize, ViewmodelError> {
     Ok(ak47_viewmodel_triangle_count()?.max(saiga12_viewmodel_triangle_count()?))
 }
 
-/// Project the AK and attached wolf paws into a depth-tested screen-space mesh.
+/// Project the procedural AK-102 and attached wolf paws into a depth-tested screen-space mesh.
 ///
 /// Each triangle occupies twelve floats: (x, y, depth) for three vertices,
 /// followed by RGB. The final three floats contain the muzzle socket and flash.
@@ -1897,6 +1845,46 @@ mod tests {
     }
 
     #[test]
+    fn ak102_and_saiga_have_independent_receiver_and_barrel_geometry() {
+        let ak = ak47_mesh().unwrap();
+        let saiga = saiga12_mesh().unwrap();
+        assert_ne!(
+            ak.triangles.len(),
+            saiga.triangles.len(),
+            "the shotgun must not be a deformed clone of the AK"
+        );
+        assert!((ak.muzzle_socket[1] - saiga.muzzle_socket[1]).abs() > 0.02);
+
+        let muzzle_extent = |mesh: &ViewmodelMesh| {
+            mesh.triangles
+                .iter()
+                .filter(|triangle| triangle.part == MeshPart::Receiver)
+                .flat_map(|triangle| triangle.points)
+                .filter(|point| point[0] > 2.30 && point[0] < 2.48)
+                .map(|point| point[2].abs())
+                .fold(0.0_f32, f32::max)
+        };
+        let ak_bore_extent = muzzle_extent(&ak);
+        let saiga_bore_extent = muzzle_extent(&saiga);
+        assert!(ak_bore_extent > 0.0);
+        assert!(
+            saiga_bore_extent > ak_bore_extent * 1.30,
+            "Saiga barrel must have its own visibly wider bore"
+        );
+
+        for mesh in [&ak, &saiga] {
+            assert!(mesh.triangles.iter().any(|triangle| triangle.part == MeshPart::Bolt));
+            assert!(mesh.triangles.iter().any(|triangle| triangle.part == MeshPart::Magazine));
+            assert!(mesh.triangles.iter().any(|triangle| triangle.part == MeshPart::GripPaw));
+            assert!(mesh.triangles.iter().any(|triangle| triangle.part == MeshPart::SupportPaw));
+            assert!(
+                mesh.triangles.len() < MAX_VIEWMODEL_TRIANGLES,
+                "weapon and paws must remain under the shared Android buffer budget"
+            );
+        }
+    }
+
+    #[test]
     fn weapon_and_attached_paws_use_a_right_handed_local_basis() {
         let camera_right = cross(VIEWMODEL_FORWARD_AXIS, VIEWMODEL_UP_AXIS);
         assert_eq!(camera_right, VIEWMODEL_WIDTH_AXIS);
@@ -1928,7 +1916,7 @@ mod tests {
     }
 
     #[test]
-    fn embedded_ak_loads_and_procedural_wolf_paws_are_dark() {
+    fn procedural_ak102_and_wolf_paws_are_dark() {
         let mesh = ak47_mesh().unwrap();
         assert!(mesh.triangles.len() > 700);
         assert!(
@@ -1988,7 +1976,7 @@ mod tests {
             graphite_sleeve_patches >= 16,
             "wolf paws must retain graphite sleeve facets and dark-fur contrast"
         );
-        let imported_black_finish = mesh
+        let weapon_finish = mesh
             .triangles
             .iter()
             .filter(|triangle| {
@@ -1999,8 +1987,8 @@ mod tests {
             })
             .flat_map(|triangle| triangle.base_color)
             .collect::<Vec<_>>();
-        assert!(!imported_black_finish.is_empty());
-        assert!(imported_black_finish
+        assert!(!weapon_finish.is_empty());
+        assert!(weapon_finish
             .iter()
             .all(|component| *component <= 0.23));
         assert!(mesh.triangles.iter().any(
@@ -2121,18 +2109,27 @@ mod tests {
     }
 
     #[test]
-    fn support_paw_reaches_magazine_and_bolt_then_returns_to_handguard() {
-        let rest = [0.65, -0.22, -0.30];
-        let magazine = animate_support_paw(rest, 0.35);
-        let charging_handle = animate_support_paw(rest, 0.82);
-        let returned = animate_support_paw(rest, 1.0);
+    fn support_paw_reaches_magazine_and_charging_handle_then_returns_to_handguard() {
+        let fingertip = [0.65, -0.12, -0.41];
+        let magazine_contact = animate_support_paw(fingertip, 0.35);
+        let charging_contact = animate_support_paw(fingertip, 0.82);
+        let returned = animate_support_paw(fingertip, 1.0);
 
-        assert_eq!(animate_support_paw(rest, 0.0), rest);
-        assert!(magazine[0] < rest[0] - 0.30);
-        assert!(magazine[1] < rest[1] - 0.15);
-        assert!(charging_handle[1] > rest[1] + 0.08);
+        assert_eq!(animate_support_paw(fingertip, 0.0), fingertip);
+        let magazine_error = ((magazine_contact[0] - 0.04).powi(2)
+            + (magazine_contact[1] + 0.365).powi(2)).sqrt();
+        let charging_handle_error = ((charging_contact[0] + 0.405).powi(2)
+            + (charging_contact[1] - 0.292).powi(2)).sqrt();
+        assert!(
+            magazine_error < 0.15,
+            "support paw must reach the magazine body; contact error={magazine_error}"
+        );
+        assert!(
+            charging_handle_error < 0.15,
+            "support paw must reach the charging handle; contact error={charging_handle_error}"
+        );
         for axis in 0..3 {
-            assert!((returned[axis] - rest[axis]).abs() < 1.0e-5);
+            assert!((returned[axis] - fingertip[axis]).abs() < 1.0e-5);
         }
     }
 
