@@ -32,10 +32,14 @@ const MAX_RAY_DISTANCE: f32 = 64.0;
 const ENEMY_SIGHT_RANGE: f32 = 10.0;
 const ENEMY_RADIUS: f32 = 0.4;
 const MAX_RENDERED_ENEMIES: usize = 32;
+const MAX_RENDERED_ITEMS: usize = 64;
 const ENEMY_COUNT_INDEX: usize = 31;
 const ENEMY_DATA_START: usize = 32;
 const ENEMY_DATA_STRIDE: usize = 5;
-const BOLT_CYCLE_INDEX: usize = ENEMY_DATA_START + MAX_RENDERED_ENEMIES * ENEMY_DATA_STRIDE;
+const ITEM_COUNT_INDEX: usize = ENEMY_DATA_START + MAX_RENDERED_ENEMIES * ENEMY_DATA_STRIDE;
+const ITEM_DATA_START: usize = ITEM_COUNT_INDEX + 1;
+const ITEM_DATA_STRIDE: usize = 4;
+const BOLT_CYCLE_INDEX: usize = ITEM_DATA_START + MAX_RENDERED_ITEMS * ITEM_DATA_STRIDE;
 const MUZZLE_FLASH_INDEX: usize = BOLT_CYCLE_INDEX + 1;
 const WORLD_MESH_REVISION_INDEX: usize = MUZZLE_FLASH_INDEX + 1;
 const OUTPUT_FLOATS: usize = WORLD_MESH_REVISION_INDEX + 1;
@@ -69,7 +73,16 @@ struct FpsSessionConfig {
     player_yaw: f32,
     enemy_spawns: Vec<(u64, Vec2, i32, EnemyConfig)>,
     enemy_visual_kinds: Vec<i32>,
+    item_snapshots: Vec<FpsItemSnapshot>,
     player_hp: i32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct FpsItemSnapshot {
+    cell_x: i32,
+    cell_y: i32,
+    kind: i32,
+    count: i32,
 }
 
 struct AndroidFpsSession {
@@ -78,6 +91,7 @@ struct AndroidFpsSession {
     solid: Vec<bool>,
     tile_types: Vec<i32>,
     enemy_visual_kinds: Vec<i32>,
+    item_snapshots: Vec<FpsItemSnapshot>,
     exit_cell: Option<usize>,
     exit_triggered: bool,
     runtime: FpsRuntime,
@@ -142,6 +156,7 @@ impl AndroidFpsSession {
             player_yaw,
             enemy_spawns,
             enemy_visual_kinds,
+            item_snapshots,
             player_hp,
         } = config;
         let area = width
@@ -179,6 +194,18 @@ impl AndroidFpsSession {
         }
         if enemy_visual_kinds.len() != enemy_spawns.len() {
             return Err("FPS enemy visual-archetype count does not match enemy spawns".to_owned());
+        }
+        if item_snapshots.len() > MAX_RENDERED_ITEMS
+            || item_snapshots.iter().any(|item| {
+                item.cell_x < 0
+                    || item.cell_y < 0
+                    || item.cell_x as usize >= width
+                    || item.cell_y as usize >= height
+                    || !(0..=7).contains(&item.kind)
+                    || item.count <= 0
+            })
+        {
+            return Err("FPS level contains an invalid item-heap snapshot".to_owned());
         }
         let mut enemies = Vec::with_capacity(enemy_spawns.len());
         for (enemy_id, enemy_position, enemy_hp, enemy_config) in enemy_spawns {
@@ -244,6 +271,7 @@ impl AndroidFpsSession {
             solid,
             tile_types,
             enemy_visual_kinds,
+            item_snapshots,
             exit_cell,
             exit_triggered: false,
             runtime,
@@ -587,6 +615,15 @@ impl AndroidFpsSession {
             snapshot[base + 3] = unit.health().vitals().is_alive() as u8 as f32;
             snapshot[base + 4] = self.enemy_visual_kinds.get(index).copied().unwrap_or(0) as f32;
         }
+        let item_count = self.item_snapshots.len().min(MAX_RENDERED_ITEMS);
+        snapshot[ITEM_COUNT_INDEX] = item_count as f32;
+        for (index, item) in self.item_snapshots.iter().take(item_count).enumerate() {
+            let base = ITEM_DATA_START + index * ITEM_DATA_STRIDE;
+            snapshot[base] = item.cell_x as f32;
+            snapshot[base + 1] = item.cell_y as f32;
+            snapshot[base + 2] = item.kind as f32;
+            snapshot[base + 3] = item.count as f32;
+        }
         snapshot
     }
 }
@@ -718,6 +755,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             ),
         ],
         enemy_visual_kinds: vec![3, 0, 7],
+        item_snapshots: Vec::new(),
         player_hp: 100,
     }) {
         Ok(session) => session,
@@ -754,6 +792,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     solid: JBooleanArray<'_>,
     tile_types: JIntArray<'_>,
     enemy_data: JIntArray<'_>,
+    item_data: JIntArray<'_>,
 ) -> jlong {
     if width <= 0 || height <= 0 {
         throw_argument(&mut env, "FPS level dimensions must be positive");
@@ -797,11 +836,18 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         Ok(length) => length,
         Err(_) => return 0,
     };
+    let item_len = match env.get_array_length(&item_data) {
+        Ok(length) => length,
+        Err(_) => return 0,
+    };
     if solid_len != area as jint
         || tile_len != area as jint
         || enemy_len < 0
         || enemy_len as usize > MAX_RENDERED_ENEMIES * ENEMY_DATA_STRIDE
         || enemy_len as usize % ENEMY_DATA_STRIDE != 0
+        || item_len < 0
+        || item_len as usize > MAX_RENDERED_ITEMS * ITEM_DATA_STRIDE
+        || item_len as usize % ITEM_DATA_STRIDE != 0
     {
         throw_argument(
             &mut env,
@@ -835,6 +881,34 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         .is_err()
     {
         return 0;
+    }
+    let mut raw_items = vec![0_i32; item_len as usize];
+    if env
+        .get_int_array_region(&item_data, 0, &mut raw_items)
+        .is_err()
+    {
+        return 0;
+    }
+
+    let mut item_snapshots = Vec::with_capacity(raw_items.len() / ITEM_DATA_STRIDE);
+    for values in raw_items.chunks_exact(ITEM_DATA_STRIDE) {
+        let item = FpsItemSnapshot {
+            cell_x: values[0],
+            cell_y: values[1],
+            kind: values[2],
+            count: values[3],
+        };
+        if item.cell_x < 0
+            || item.cell_y < 0
+            || item.cell_x as usize >= width
+            || item.cell_y as usize >= height
+            || !(0..=7).contains(&item.kind)
+            || item.count <= 0
+        {
+            throw_argument(&mut env, "FPS level contains an invalid item heap");
+            return 0;
+        }
+        item_snapshots.push(item);
     }
 
     let mut enemy_spawns = Vec::with_capacity(raw_enemies.len() / ENEMY_DATA_STRIDE);
@@ -895,6 +969,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         player_yaw,
         enemy_spawns,
         enemy_visual_kinds,
+        item_snapshots,
         player_hp,
     }) {
         Ok(session) => session,
@@ -1272,6 +1347,7 @@ mod tests {
             player_yaw: 0.0,
             enemy_spawns: vec![(7, Vec2::new(2.5, 7.5), 60, EnemyConfig::default())],
             enemy_visual_kinds: vec![0],
+            item_snapshots: Vec::new(),
             player_hp: 100,
         })
         .unwrap()
@@ -1301,6 +1377,7 @@ mod tests {
                 (14, Vec2::new(12.5, 14.5), 58, EnemyConfig::default()),
             ],
             enemy_visual_kinds: vec![1, 2, 3, 4, 5, 6, 7, 8],
+            item_snapshots: Vec::new(),
             player_hp: 100,
         })
         .unwrap();
@@ -1332,6 +1409,7 @@ mod tests {
             player_yaw: 0.0,
             enemy_spawns: Vec::new(),
             enemy_visual_kinds: Vec::new(),
+            item_snapshots: Vec::new(),
             player_hp: 100,
         })
         .unwrap();
@@ -1574,16 +1652,18 @@ mod tests {
     }
 
     #[test]
-    fn gpu_frame_snapshot_includes_world_mesh_revision_after_enemy_data() {
+    fn gpu_frame_snapshot_includes_heap_data_between_enemies_and_weapon_events() {
         assert_eq!(
             COLUMN_FLOATS, 6,
             "DDA records remain available for gameplay ray queries"
         );
         assert_eq!(ENEMY_DATA_STRIDE, 5);
-        assert_eq!(BOLT_CYCLE_INDEX, 192);
-        assert_eq!(MUZZLE_FLASH_INDEX, 193);
-        assert_eq!(WORLD_MESH_REVISION_INDEX, 194);
-        assert_eq!(OUTPUT_FLOATS, 195);
+        assert_eq!(ITEM_COUNT_INDEX, 192);
+        assert_eq!(ITEM_DATA_START, 193);
+        assert_eq!(BOLT_CYCLE_INDEX, 449);
+        assert_eq!(MUZZLE_FLASH_INDEX, 450);
+        assert_eq!(WORLD_MESH_REVISION_INDEX, 451);
+        assert_eq!(OUTPUT_FLOATS, 452);
     }
 
     #[test]
