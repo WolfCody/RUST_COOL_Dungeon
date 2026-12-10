@@ -11,8 +11,7 @@ use dungeon_fps::weapon::AK102_GAMEPLAY_PROFILE;
 use dungeon_fps::{
     CombatProfile, ControlInput, ControllerConfig, EnemyAttackStyle, EnemyBrain, EnemyConfig,
     FpsEnemySense, FpsEnemyUnit, FpsRuntime, FpsStepInput, FpsTargetState, GridCollision,
-    PlayerController, Vec2,
-    WeaponInput, WeaponState,
+    PlayerController, Vec2, WeaponInput, WeaponState,
 };
 use dungeon_render::camera::CameraEffects;
 use dungeon_render::raycast::GridRaycaster;
