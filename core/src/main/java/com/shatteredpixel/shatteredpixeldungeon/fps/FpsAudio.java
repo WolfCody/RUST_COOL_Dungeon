@@ -41,7 +41,7 @@ public final class FpsAudio implements AutoCloseable {
         byte[] saigaShotWave = bridge.generateSaigaShot();
         byte[] rifleCasingWave = bridge.generateCasing(0);
         byte[] shotgunCasingWave = bridge.generateCasing(1);
-        byte[][] footstepWaves = new byte[] {
+        byte[][] footstepWaves = new byte[][] {
                 bridge.generateFootstep(0),
                 bridge.generateFootstep(1),
                 bridge.generateFootstep(2)
