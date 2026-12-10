@@ -1167,14 +1167,24 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
 
 /// Apply a compact AK-102-style profile and matte-black finish to the imported
 /// AK pattern receiver, bolt and magazine before procedural details are attached.
-fn convert_imported_ak_to_ak102(triangles: &mut [MeshTriangle]) {
+fn convert_ak102_point(point: &mut [f32; 3]) {
+    if point[0] > 0.72 {
+        point[0] = 0.72 + (point[0] - 0.72) * 0.76;
+    } else if point[0] < -0.62 {
+        point[0] = -0.62 + (point[0] + 0.62) * 0.82;
+    }
+}
+
+/// Apply the compact AK-102 profile to both imported geometry and its muzzle
+/// socket, so effects stay attached to the same barrel tip as the rendered mesh.
+fn convert_imported_ak_to_ak102(
+    triangles: &mut [MeshTriangle],
+    muzzle_socket: &mut [f32; 3],
+) {
+    convert_ak102_point(muzzle_socket);
     for triangle in triangles {
         for point in &mut triangle.points {
-            if point[0] > 0.72 {
-                point[0] = 0.72 + (point[0] - 0.72) * 0.76;
-            } else if point[0] < -0.62 {
-                point[0] = -0.62 + (point[0] + 0.62) * 0.82;
-            }
+            convert_ak102_point(point);
         }
         let luminance = triangle.base_color[0] * 0.25
             + triangle.base_color[1] * 0.55
@@ -1216,12 +1226,12 @@ fn parse_glb(bytes: &[u8]) -> Result<ViewmodelMesh, ViewmodelError> {
     if triangles.is_empty() || seen_parts.iter().any(|seen| !seen) {
         return Err(ViewmodelError::InvalidGlbMesh);
     }
-    let muzzle_socket = muzzle_socket.ok_or(ViewmodelError::InvalidGlbMesh)?;
+    let mut muzzle_socket = muzzle_socket.ok_or(ViewmodelError::InvalidGlbMesh)?;
     if muzzle_socket.iter().any(|value| !value.is_finite()) {
         return Err(ViewmodelError::InvalidGlbMesh);
     }
 
-    convert_imported_ak_to_ak102(&mut triangles);
+    convert_imported_ak_to_ak102(&mut triangles, &mut muzzle_socket);
     append_ak102_detail_geometry(&mut triangles);
     append_wolf_paws(&mut triangles);
     Ok(ViewmodelMesh {
@@ -1528,6 +1538,8 @@ pub fn render_ak47_viewmodel(
 /// Camera pose, perspective and screen placement are deliberately left to the
 /// GPU matrix pipeline; the magazine and charging group remain Rust-animated.
 pub const GPU_VIEWMODEL_VERTEX_STRIDE: usize = 12;
+/// Three model-space coordinates appended after the GPU vertex stream: muzzle socket XYZ.
+pub const GPU_VIEWMODEL_METADATA_FLOATS: usize = 3;
 
 pub fn render_ak47_viewmodel_gpu(
     pose: ViewmodelPose,
@@ -1551,7 +1563,10 @@ pub fn render_ak47_viewmodel_gpu(
         .checked_mul(3)
         .and_then(|count| count.checked_mul(GPU_VIEWMODEL_VERTEX_STRIDE))
         .ok_or(ViewmodelError::OutputBufferTooSmall)?;
-    if output.len() != required {
+    let required_with_metadata = required
+        .checked_add(GPU_VIEWMODEL_METADATA_FLOATS)
+        .ok_or(ViewmodelError::OutputBufferTooSmall)?;
+    if output.len() != required_with_metadata {
         return Err(ViewmodelError::OutputBufferTooSmall);
     }
 
@@ -1597,6 +1612,11 @@ pub fn render_ak47_viewmodel_gpu(
         }
     }
 
+    // Export the exact GLB muzzle socket after the same compact-AK conversion
+    // as the receiver. Android applies the current weapon model matrix to it.
+    output[required..required + GPU_VIEWMODEL_METADATA_FLOATS]
+        .copy_from_slice(&mesh.muzzle_socket);
+
     Ok(mesh.triangles.len())
 }
 
@@ -1621,11 +1641,16 @@ mod tests {
     #[test]
     fn gpu_viewmodel_exports_model_space_geometry_with_attached_dark_wolf_paws() {
         let triangle_count = ak47_viewmodel_triangle_count().unwrap();
-        let mut output = vec![0.0_f32; triangle_count * 3 * GPU_VIEWMODEL_VERTEX_STRIDE];
+        let mut output = vec![0.0_f32; triangle_count * 3 * GPU_VIEWMODEL_VERTEX_STRIDE + GPU_VIEWMODEL_METADATA_FLOATS];
         let written = render_ak47_viewmodel_gpu(ViewmodelPose::default(), &mut output).unwrap();
         assert_eq!(written, triangle_count);
-        assert_eq!(output.len(), written * 3 * GPU_VIEWMODEL_VERTEX_STRIDE);
+        let vertex_floats = written * 3 * GPU_VIEWMODEL_VERTEX_STRIDE;
+        assert_eq!(output.len(), vertex_floats + GPU_VIEWMODEL_METADATA_FLOATS);
         assert!(output.iter().all(|value| value.is_finite()));
+        let muzzle_socket = ak47_mesh().unwrap().muzzle_socket;
+        for axis in 0..3 {
+            assert!((output[vertex_floats + axis] - muzzle_socket[axis]).abs() < 1.0e-6);
+        }
 
         let vertices = output
             .chunks_exact(GPU_VIEWMODEL_VERTEX_STRIDE)
