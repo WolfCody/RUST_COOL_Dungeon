@@ -13,6 +13,7 @@ import com.badlogic.gdx.graphics.glutils.FrameBuffer;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
+import com.watabou.glscripts.Script;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
 
 /**
@@ -1605,6 +1606,13 @@ public final class FpsGpuRenderer implements AutoCloseable {
         gl.glDisable(GL30.GL_SCISSOR_TEST);
         gl.glEnable(GL30.GL_BLEND);
         gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+
+        // Noosa's Script keeps a static curScriptClass cache. The FPS renderer
+        // binds its own libGDX programs and then unbinds to program 0; without
+        // invalidating Noosa's cache, the next GameScene draw may believe its
+        // old NoosaScript is still active and skip NoosaScript.use(), leaving
+        // the 2D campaign/HUD with no shader bound.
+        Script.unuse();
     }
 
     private static final class FloatBuilder {
