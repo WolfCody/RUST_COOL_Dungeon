@@ -313,8 +313,9 @@ This addendum supersedes the older CI snapshot and records the recovered state a
 - Reference branch: `main0`.
 - Current `main0` head verified after merge of PR #398: `6d120f0fa2c499b1f098cacfd18121c0df32bca0`.
 - Rust checks workflow #762 passed on tree commit `0b07a6eaea3e7ee7fff33691defe05513b9f1a3c`: `cargo fmt --check`, the full Rust workspace tests, Clippy with warnings denied, and the Rust migration metrics step all completed successfully.
-- Android build workflow #587 for the same source tree was still running at the time of this addendum. Re-query Actions before claiming the APK/JNI verification passed.
+- Android build workflow #587 for the same source tree failed at `:core:compileJava`: two Java source files declared the same fully qualified `com.shatteredpixel.shatteredpixeldungeon.scenes.RustFpsScene`. The stale duplicate was under the incorrect source root `core/src/main/java/com/shatteredpixeldungeon/scenes/`; the canonical active source remains under `core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/scenes/`. PR #403 removes only the stale duplicate. APK/JNI verification in #587 was skipped; require a fresh successful Android build on PR #403 before calling the APK verified.
 - PR #398 (campaign snapshot rustfmt signature) is merged. The failed Rust check #760 was only the exact rustfmt difference in `fps_runtime.rs`; it was repaired and the subsequent #762 run is green.
+- PR #403 removes the obsolete duplicate `RustFpsScene.java` source that broke Android build #587. The canonical active FPS scene is retained; the PR must pass Android CI before merge.
 - Do not carry forward the older run #710 / #532 baseline as the current CI status.
 
 ### Recovered completed implementation — do not recreate
@@ -357,5 +358,6 @@ This addendum supersedes the older CI snapshot and records the recovered state a
 4. Build the concrete Mob behavior registry from actual source behavior. Keep the 23 visual registry separate from gameplay ability IDs. Add ranged/projectile events and first verified ranged enemy vertical slice before porting every special ability.
 5. Add dynamic actor registration for mobs spawned after FPS session creation, preserving stable identity and safe bounds.
 6. Continue original item/heap/trap/plant/blob/quest interactions and bidirectional inventory/save synchronization through explicit adapter contracts.
-7. Recalculate Rust production SLOC only from the current commit. Treat the metric as source-volume evidence, not proof that gameplay parity is complete.
+7. Re-run the Android build on PR #403 and verify the APK contains the expected Rust JNI libraries; fix any next Android compile/package error without weakening CI.
+8. Recalculate Rust production SLOC only from the current commit. Treat the metric as source-volume evidence, not proof that gameplay parity is complete.
 
