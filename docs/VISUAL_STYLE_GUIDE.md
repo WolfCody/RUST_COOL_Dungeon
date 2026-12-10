@@ -92,3 +92,13 @@ This is a required art-direction gate for every new environment, prop, enemy, we
 - **Originality:** do not copy the reference's room layout, props, weapon meshes, characters, UI, textures, composition, effects or audio. Create original dungeon assets that follow the mood and rendering rules.
 
 A scene is art-direction compliant only when a gameplay screenshot from the Android runtime visibly demonstrates the low-resolution textured 3D treatment, hard practical lighting, restrained dirty palette, legible silhouettes and sharp HUD. A concept image or editor viewport alone is not renderer integration.
+
+
+## FPS camera and character references (Reference only)
+
+The screenshots in [FPS visual references](FPS_VISUAL_REFERENCES.md) are **Reference** material for camera framing, first-person weapon presentation, controls layout and a restrained bodycam/fisheye lens. They are not replacement art assets and must not be copied one-to-one.
+
+- Preserve the established RUST COOL Dungeon visual identity and current renderer treatment.
+- Do not change textures, materials, lighting, shaders, render resolution, grain, colour grading, lens/post-processing values, or HUD styling while implementing the requested camera and input improvements.
+- Camera work is limited to geometric correctness, stable horizon/up direction, first-person placement, input mapping and restrained camera motion consistent with the references.
+- The user's black wolf operator is a separate original character. His reference art informs the model silhouette and clothing only; it does not authorize copying any third-party character or game asset.
