@@ -43,6 +43,10 @@ import com.watabou.noosa.audio.Music;
  */
 public final class RustFpsScene extends PixelScene {
 
+    // Temporary on-device diagnostic overlay for camera/elevation and enemy visibility.
+    // Remove or gate behind a developer setting once world-space alignment is verified.
+    private static final boolean SHOW_WORLD_DIAGNOSTICS = true;
+
     private static final float MOVE_RADIUS = 58.0f;
     // Keep action controls in the side margins so the centre of the FPS view
     // remains clear. These same normalized bounds drive drawing and touch input.
@@ -1189,6 +1193,49 @@ public final class RustFpsScene extends PixelScene {
                     : "TRACKED  " + hostilesRemaining + " / "
                             + activeLevelSnapshot.totalEnemies;
             font.draw(batch, hostileLabel, width * 0.80f, height - 26.0f * uiScale);
+
+            if (SHOW_WORLD_DIAGNOSTICS) {
+                float px = state[RustFpsBridge.PLAYER_X];
+                float py = state[RustFpsBridge.PLAYER_Y];
+                float yaw = state[RustFpsBridge.PLAYER_YAW];
+                float pitch = state[RustFpsBridge.PLAYER_PITCH];
+                int nearestBase = -1;
+                float nearestDistance2 = Float.MAX_VALUE;
+                int tracked = Math.max(0, Math.min(RustFpsBridge.MAX_ENEMIES,
+                        (int)state[RustFpsBridge.ENEMY_COUNT]));
+                for (int i = 0; i < tracked; i++) {
+                    int base = RustFpsBridge.ENEMY_DATA_START
+                            + i * RustFpsBridge.ENEMY_DATA_STRIDE;
+                    if (state[base + 3] < 0.5f) continue;
+                    float dx = state[base] - px;
+                    float dy = state[base + 1] - py;
+                    float distance2 = dx * dx + dy * dy;
+                    if (distance2 < nearestDistance2) {
+                        nearestDistance2 = distance2;
+                        nearestBase = base;
+                    }
+                }
+                String targetLabel = "TARGET NONE";
+                if (nearestBase >= 0) {
+                    float dx = state[nearestBase] - px;
+                    float dy = state[nearestBase + 1] - py;
+                    float distance = (float)Math.sqrt(nearestDistance2);
+                    float forwardX = (float)Math.sin(yaw) * (float)Math.cos(pitch);
+                    float forwardY = (float)Math.cos(yaw) * (float)Math.cos(pitch);
+                    float forwardDot = distance > 0.0001f
+                            ? (dx * forwardX + dy * forwardY) / distance : 0.0f;
+                    targetLabel = String.format(java.util.Locale.ROOT,
+                            "NEAR %d  D %.1f  %s",
+                            (int)state[nearestBase + 4], distance,
+                            forwardDot > 0.25f ? "AHEAD" : "BEHIND");
+                }
+                font.setColor(new Color(0.58f, 0.72f, 0.68f, 0.88f));
+                font.draw(batch, String.format(java.util.Locale.ROOT,
+                        "DBG XY %.1f %.1f  Y/P %.0f/%.0f  CAMZ 1.36  FLOOR 0  CEIL 2.8",
+                        px, py, Math.toDegrees(yaw), Math.toDegrees(pitch)),
+                        width * 0.34f, height * 0.075f);
+                font.draw(batch, targetLabel, width * 0.34f, height * 0.045f);
+            }
             font.setColor(new Color(0.88f, 0.83f, 0.70f, 0.96f));
             font.draw(batch, state[RustFpsBridge.RELOADING] > 0.5f ? "RELOADING" : "RELOAD",
                     width * (RELOAD_X + 0.015f),
