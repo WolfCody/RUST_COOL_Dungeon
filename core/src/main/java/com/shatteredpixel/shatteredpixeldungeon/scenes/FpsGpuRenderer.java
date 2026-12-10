@@ -339,13 +339,17 @@ public final class FpsGpuRenderer implements AutoCloseable {
         fullscreenQuad = new Mesh(true, 6, 0,
                 new VertexAttribute(VertexAttributes.Usage.Position, 2, "a_position"),
                 new VertexAttribute(VertexAttributes.Usage.TextureCoordinates, 2, "a_texCoord0"));
+        // The FPS world uses a +Z-up PerspectiveCamera and this raw GLES quad.
+        // Preserve the framebuffer's OpenGL lower-left origin: output bottom
+        // samples v=0 and output top samples v=1. Reversing these UVs mirrors
+        // the complete 3D frame vertically (floor overhead, ceiling underfoot).
         fullscreenQuad.setVertices(new float[] {
-                -1.0f, -1.0f, 0.0f, 1.0f,
-                 1.0f, -1.0f, 1.0f, 1.0f,
-                 1.0f,  1.0f, 1.0f, 0.0f,
-                -1.0f, -1.0f, 0.0f, 1.0f,
-                 1.0f,  1.0f, 1.0f, 0.0f,
-                -1.0f,  1.0f, 0.0f, 0.0f
+                -1.0f, -1.0f, 0.0f, 0.0f,
+                 1.0f, -1.0f, 1.0f, 0.0f,
+                 1.0f,  1.0f, 1.0f, 1.0f,
+                -1.0f, -1.0f, 0.0f, 0.0f,
+                 1.0f,  1.0f, 1.0f, 1.0f,
+                -1.0f,  1.0f, 0.0f, 1.0f
         });
 
         com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: creating GPU meshes");
