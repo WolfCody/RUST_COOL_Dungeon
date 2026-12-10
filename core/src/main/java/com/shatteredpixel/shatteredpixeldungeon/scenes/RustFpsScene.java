@@ -77,8 +77,8 @@ public final class RustFpsScene extends PixelScene {
         Game.inputHandler.addInputProcessor(touchInput);
 
         backArea = new BackArea(5.0f, 5.0f, 43.0f, 17.0f);
-        reloadArea = new ReloadArea(viewWidth * 0.63f, viewHeight - 82.0f,
-                viewWidth * 0.16f, 62.0f);
+        reloadArea = new ReloadArea(viewWidth * 0.63f, viewHeight * 0.85f,
+                viewWidth * 0.16f, viewHeight * 0.075f);
         add(backArea);
         add(reloadArea);
     }
