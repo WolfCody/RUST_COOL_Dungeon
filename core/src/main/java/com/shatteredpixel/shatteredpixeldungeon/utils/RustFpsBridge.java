@@ -204,13 +204,16 @@ public final class RustFpsBridge implements AutoCloseable {
     }
 
     /** Initialize the API 26+ native Kira/AAudio mixer; false selects LibGDX. */
-    public boolean initializeNativeAudio(Object androidContext, byte[] shot,
+    public boolean initializeNativeAudio(Object androidContext,
+                                          byte[] shotOne, byte[] shotTwo,
+                                          byte[] shotThree, byte[] shotFour,
                                           byte[] reload, byte[] insert, byte[] bolt) {
         if (!ensureNativeAudioLibraryLoaded()) {
             return false;
         }
         try {
-            return nativeInitializeAudio(androidContext, shot, reload, insert, bolt);
+            return nativeInitializeAudio(androidContext, shotOne, shotTwo, shotThree, shotFour,
+                    reload, insert, bolt);
         } catch (LinkageError | RuntimeException error) {
             nativeAudioAvailable = false;
             return false;
@@ -254,7 +257,8 @@ public final class RustFpsBridge implements AutoCloseable {
     }
 
     private static native boolean nativeInitializeAudio(Object context,
-            byte[] shot, byte[] reload, byte[] insert, byte[] bolt);
+            byte[] shotOne, byte[] shotTwo, byte[] shotThree, byte[] shotFour,
+            byte[] reload, byte[] insert, byte[] bolt);
     private static native void nativePlayAudioEvents(int flags, float volume);
     private static native void nativeShutdownAudio();
     private static native long nativeCreate();
