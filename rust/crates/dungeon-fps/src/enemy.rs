@@ -18,6 +18,8 @@ pub struct EnemyConfig {
     pub sight_range: f32,
     pub hearing_range: f32,
     pub attack_range: f32,
+    /// Close-range fallback radius for ranged styles that also support melee.
+    pub melee_range: f32,
     pub move_speed: f32,
     pub acceleration: f32,
     pub collision_radius: f32,
@@ -34,6 +36,7 @@ impl Default for EnemyConfig {
             sight_range: 8.0,
             hearing_range: 6.0,
             attack_range: 1.0,
+            melee_range: 1.0,
             move_speed: 2.0,
             acceleration: 20.0,
             collision_radius: 0.2,
@@ -52,6 +55,7 @@ impl EnemyConfig {
             self.sight_range,
             self.hearing_range,
             self.attack_range,
+            self.melee_range,
             self.move_speed,
             self.acceleration,
             self.collision_radius,
@@ -276,7 +280,13 @@ impl EnemyBrain {
                             enemy_id: self.id,
                             target_id,
                             damage: self.config.attack_damage,
-                            style: self.config.attack_style,
+                            style: if self.config.attack_style == EnemyAttackStyle::MagicBolt
+                                && distance_to_player <= self.config.melee_range
+                            {
+                                EnemyAttackStyle::Melee
+                            } else {
+                                self.config.attack_style
+                            },
                         });
                         self.windup_target_id = None;
                         self.mode = EnemyMode::Recovering;
@@ -638,6 +648,30 @@ mod tests {
                 damage: 7,
                 style: EnemyAttackStyle::MagicBolt,
             })
+        );
+    }
+
+    #[test]
+    fn magic_bolt_profile_falls_back_to_melee_at_close_range() {
+        let map = vec![false; 12 * 12];
+        let collision = GridCollision::new(12, 12, &map).unwrap();
+        let config = EnemyConfig {
+            sight_range: 10.0,
+            attack_range: 7.0,
+            melee_range: 1.0,
+            attack_windup_seconds: 0.25,
+            attack_style: EnemyAttackStyle::MagicBolt,
+            ..EnemyConfig::default()
+        };
+        let mut ai = EnemyBrain::new(42, Vec2::new(2.0, 2.0), config).unwrap();
+        let target = perception(2.5, 2.0, true);
+
+        ai.advance(0.01, target, collision).unwrap();
+        let fired = ai.advance(0.25, target, collision).unwrap();
+
+        assert_eq!(
+            fired.attack.map(|event| event.style),
+            Some(EnemyAttackStyle::Melee)
         );
     }
 
