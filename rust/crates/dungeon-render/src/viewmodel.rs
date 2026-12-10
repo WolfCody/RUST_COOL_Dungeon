@@ -559,7 +559,8 @@ mod tests {
 
     #[test]
     fn recoil_and_camera_sway_change_the_projected_mesh() {
-        let count = ak47_viewmodel_triangle_count().unwrap() * FLOATS_PER_TRIANGLE;
+        let count = ak47_viewmodel_triangle_count().unwrap() * FLOATS_PER_TRIANGLE
+            + VIEWMODEL_METADATA_FLOATS;
         let mut idle = vec![0.0; count];
         let mut moving = vec![0.0; count];
         render_ak47_viewmodel(1080.0, 2400.0, ViewmodelPose::default(), &mut idle).unwrap();
@@ -582,7 +583,8 @@ mod tests {
 
     #[test]
     fn reload_progress_moves_the_ak_magazine_mesh() {
-        let count = ak47_viewmodel_triangle_count().unwrap() * FLOATS_PER_TRIANGLE;
+        let count = ak47_viewmodel_triangle_count().unwrap() * FLOATS_PER_TRIANGLE
+            + VIEWMODEL_METADATA_FLOATS;
         let mut idle = vec![0.0; count];
         let mut reload = vec![0.0; count];
         render_ak47_viewmodel(1080.0, 2400.0, ViewmodelPose::default(), &mut idle).unwrap();
@@ -601,7 +603,8 @@ mod tests {
 
     #[test]
     fn reload_progress_moves_the_ak_charging_handle_after_magazine_seating() {
-        let count = ak47_viewmodel_triangle_count().unwrap() * FLOATS_PER_TRIANGLE;
+        let count = ak47_viewmodel_triangle_count().unwrap() * FLOATS_PER_TRIANGLE
+            + VIEWMODEL_METADATA_FLOATS;
         let mut idle = vec![0.0; count];
         let mut rack = vec![0.0; count];
 
@@ -618,6 +621,29 @@ mod tests {
         .unwrap();
 
         assert_ne!(idle, rack);
+    }
+
+    #[test]
+    fn firing_cycle_moves_only_the_bolt_part() {
+        let count = ak47_viewmodel_triangle_count().unwrap() * FLOATS_PER_TRIANGLE
+            + VIEWMODEL_METADATA_FLOATS;
+        let mut idle = vec![0.0; count];
+        let mut firing = vec![0.0; count];
+        render_ak47_viewmodel(1080.0, 2400.0, ViewmodelPose::default(), &mut idle).unwrap();
+        render_ak47_viewmodel(
+            1080.0,
+            2400.0,
+            ViewmodelPose {
+                bolt_cycle: 0.5,
+                ..ViewmodelPose::default()
+            },
+            &mut firing,
+        )
+        .unwrap();
+
+        assert_ne!(idle, firing);
+        assert_eq!(idle[idle.len() - 1], 0.0);
+        assert_eq!(firing[firing.len() - 1], 0.0);
     }
 
     #[test]
