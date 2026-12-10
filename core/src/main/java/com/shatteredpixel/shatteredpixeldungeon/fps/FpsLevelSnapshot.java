@@ -8,7 +8,6 @@ import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
 
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.List;
 
 /**
  * Read-only adapter from the active turn-based dungeon floor to the Rust FPS runtime.
