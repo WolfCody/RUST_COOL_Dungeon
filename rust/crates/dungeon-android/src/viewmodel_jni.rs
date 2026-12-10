@@ -2,7 +2,7 @@
 
 use dungeon_render::viewmodel::{
     ak47_viewmodel_triangle_count, render_ak47_viewmodel, ViewmodelPose,
-    VIEWMODEL_METADATA_FLOATS, VIEWMODEL_FLOATS_PER_TRIANGLE,
+    VIEWMODEL_FLOATS_PER_TRIANGLE, VIEWMODEL_METADATA_FLOATS,
 };
 use jni::objects::{JClass, JFloatArray};
 use jni::sys::{jfloat, jint};
