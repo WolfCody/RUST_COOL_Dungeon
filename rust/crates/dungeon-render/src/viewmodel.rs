@@ -1063,7 +1063,7 @@ fn transform_vertex(
     // Use orthogonal screen axes; Z must not shear the rifle sideways and X
     // must not tilt its barrel. The mirrored horizontal axis puts the muzzle
     // toward the reticle and the stock at the lower-right.
-    let viewmodel_scale = 1.12;
+    let viewmodel_scale = 1.05;
     let local_x = -point[0] * 0.68 * viewmodel_scale;
     let local_y = point[1] * 0.66 * viewmodel_scale;
 
@@ -1077,7 +1077,7 @@ fn transform_vertex(
     let view_depth = (4.6 + point[2] * 0.78 + recoil * 0.12).max(VIEWMODEL_NEAR_PLANE);
     let focal_length = width.min(height) * 0.90;
     let perspective = focal_length / view_depth;
-    let center_x = width * 0.755;
+    let center_x = width * 0.735;
     let center_y = height * if width > height * 1.15 { 0.275 } else { 0.225 };
     let recoil_x = -recoil * width * 0.014;
     let recoil_y = recoil * height * 0.016;
