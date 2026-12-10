@@ -242,7 +242,6 @@ impl AndroidFpsSession {
             return Err("FPS level contains an invalid item-heap snapshot".to_owned());
         }
         if backpack_items.len() > MAX_BACKPACK_ITEMS
-            || backpack_names.len() != backpack_items.len()
             || backpack_items.iter().any(|item| {
                 item.instance_id == 0
                     || item.type_id == 0
@@ -856,6 +855,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         ],
         enemy_visual_kinds: vec![3, 0, 7],
         item_snapshots: Vec::new(),
+        backpack_items: Vec::new(),
         player_hp: 100,
     }) {
         Ok(session) => session,
