@@ -422,10 +422,10 @@ mod tests {
 }
 
 /// Convert a linear layer gain to decibels without ever producing -infinity.
-fn gain_to_decibels(gain: f32) -> f64 {
+fn gain_to_decibels(gain: f32) -> f32 {
     if !gain.is_finite() || gain <= 0.000_001 {
         -72.0
     } else {
-        f64::from(20.0 * gain.clamp(0.0, 1.0).log10())
+        20.0 * gain.clamp(0.0, 1.0).log10()
     }
 }
