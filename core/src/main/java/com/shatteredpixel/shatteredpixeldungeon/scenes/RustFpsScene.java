@@ -1199,6 +1199,8 @@ public final class RustFpsScene extends PixelScene {
                 float py = state[RustFpsBridge.PLAYER_Y];
                 float yaw = state[RustFpsBridge.PLAYER_YAW];
                 float pitch = state[RustFpsBridge.PLAYER_PITCH];
+                float cameraZ = state[RustFpsBridge.PLAYER_EYE_HEIGHT]
+                        + state[RustFpsBridge.CAMERA_OFFSET_Y];
                 int nearestBase = -1;
                 float nearestDistance2 = Float.MAX_VALUE;
                 int tracked = Math.max(0, Math.min(RustFpsBridge.MAX_ENEMIES,
@@ -1258,7 +1260,7 @@ public final class RustFpsScene extends PixelScene {
                             ? (targetFloorZ + targetTopZ) * 0.5f : Float.NaN;
                     float relativeElevation = knownTargetHeight
                             ? (float)Math.toDegrees(Math.atan2(
-                                    targetCenterZ - 1.36f, Math.max(distance, 0.001f)))
+                                    targetCenterZ - cameraZ, Math.max(distance, 0.001f)))
                                     - (float)Math.toDegrees(pitch)
                             : Float.NaN;
                     boolean insideVerticalFov = knownTargetHeight
@@ -1279,8 +1281,8 @@ public final class RustFpsScene extends PixelScene {
                 }
                 font.setColor(new Color(0.58f, 0.72f, 0.68f, 0.88f));
                 font.draw(batch, String.format(java.util.Locale.ROOT,
-                        "DBG XY %.1f %.1f  Y/P %.0f/%.0f  CAMZ 1.36  FLOOR 0  CEIL 2.8",
-                        px, py, Math.toDegrees(yaw), Math.toDegrees(pitch)),
+                        "DBG XY %.1f %.1f  Y/P %.0f/%.0f  CAMZ %.2f  FLOOR 0  CEIL 2.8",
+                        px, py, Math.toDegrees(yaw), Math.toDegrees(pitch), cameraZ),
                         width * 0.34f, height * 0.075f);
                 font.draw(batch, targetLabel, width * 0.34f, height * 0.045f);
             }
