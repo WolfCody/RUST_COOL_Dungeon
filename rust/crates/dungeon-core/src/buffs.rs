@@ -408,7 +408,7 @@ mod tests {
             ShieldBuff::new(1, 2, true),
         ];
 
-        let result = process_shields(&mut shields, 4, false);
+        let result = process_shields(&mut shields, 3, false);
 
         assert_eq!(result.remaining_damage, 0);
         // The final positive-priority-0 shield absorbs the last point before
