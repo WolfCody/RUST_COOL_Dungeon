@@ -127,7 +127,7 @@ pub struct ControllerConfig {
 impl Default for ControllerConfig {
     fn default() -> Self {
         Self {
-            look_sensitivity: 0.0025,
+            look_sensitivity: 0.0040,
             invert_y: false,
             max_pitch_radians: 1.45,
             walk_speed: 4.5,
