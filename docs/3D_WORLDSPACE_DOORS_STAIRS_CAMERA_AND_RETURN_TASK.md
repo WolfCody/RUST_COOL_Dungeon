@@ -237,3 +237,10 @@ Screenshots: `1002804403.jpg` (FPS) and `1002804402.jpg` (2D).
 2. If the target reports `IN FOV` but remains invisible, test enemy mesh upload, face winding/culling, model height, world occlusion and lighting.
 3. Compare the exact 2D rat cell with the Rust enemy `(x,y)` and a world-space marker. Do not change the global Y axis or floor height until this mapping is verified.
 4. Fix the AK/viewmodel independently after obtaining target visibility, since its current foreground silhouette is still oversized and fragmented.
+
+
+### Cross-check of world-facing convention
+
+- Source inspection confirms the Rust movement controller derives horizontal forward as `(sin(yaw), cos(yaw))`, and the Java GLES renderer uses the same horizontal direction basis. The initial evidence does not justify globally flipping the world Y axis.
+- The supplied screenshot's target delta is strongly left-of-centre relative to yaw 190°; the target bearing is about 252°. The next test should align yaw to the explicit bearing and confirm whether the rat enters the camera frustum.
+- If alignment still fails with `IN FOV`, compare Rust enemy cell coordinates, Java map cell coordinates, and a temporary marker at the exact enemy centre. Only then consider coordinate transforms or view-projection changes.
