@@ -419,3 +419,49 @@ The issue contains five screenshots and the owner's annotation "мне каже�
 - Commit `ce6921f` adds `com.watabou.glscripts.Script.unuse()` to the final 2D-safe GL restoration method.
 - This invalidates Noosa's cached current-script class after the FPS renderer unbinds the libGDX program, forcing the next 2D draw to re-run `NoosaScript.use()`.
 - A final constant cleanup is committed as `a0c03f7`; it leaves the calibrated AK matrix values unchanged.
+
+
+## Root cause — FPS camera eye height was doubled above the Rust aim/player height (TrashTest#35, 2026-12-10)
+
+Source screenshots: https://github.com/WolfCody/TrashTest/issues/35
+
+### Owner evidence
+
+- The five screenshots show the original 2D Hero occupying the ordinary dungeon floor while the FPS view is dominated by overhead ceiling/upper-wall panels; the owner also reports that rats and snakes seem to be above the player and the flashlight does not illuminate the intended floor view.
+- Relevant FPS captures show `CAMZ 1.36`, with yaw/pitch around `206°/-1°`, `59°/-16°`, and `82°/-10°`. These pitch values are near horizontal or slightly downward, so the overhead-heavy view is not explained by deliberately looking sharply upward.
+- The corresponding 2D reference places the Hero and rat in a normal floor-level room. This confirms that the source campaign location is an ordinary walkable tile; the mismatch is in the FPS representation, not a campaign teleport to a ceiling tile.
+
+### Exact code mismatch found
+
+- Rust `ControllerConfig::default()` sets `eye_height = 0.68`.
+- Rust `PlayerController::aim_ray()` constructs its origin at `z = self.config.eye_height`, i.e. `Z=0.68` above the current flat floor.
+- Java `FpsGpuRenderer.updateCamera()` instead hard-coded the world camera at `Z=1.36 + CAMERA_OFFSET_Y`, exactly **twice** the Rust controller's eye height.
+- The AK/viewmodel weapon camera copies this world camera position. The flashlight mount is derived from the viewmodel's world transform, so it also inherited the elevated camera anchor.
+- Rat/snake model bounds top out around `Z=0.60–0.61`, while the room ceiling is `Z=2.8`. A camera at 1.36 sits much higher above those ground-level enemies and much closer to the ceiling than the Rust aim ray at 0.68. This is consistent with the owner seeing overhead surfaces dominate the view and the flashlight/weapon seeming detached from a normal floor-level operator position.
+- The Rust player controller stores horizontal `Vec2` position and has no vertical movement or ceiling-walking state. Thus the player was not literally being moved to a ceiling floor by Rust simulation; the rendered camera was using the wrong vertical eye height.
+
+### Fix committed
+
+- `d7f1909`: expose `PlayerController::eye_height()` as the authoritative controller camera/aim height.
+- `4c7007b`: append `PLAYER_EYE_HEIGHT_INDEX` to the Rust state snapshot and export the controller's exact configured eye height.
+- `e778125`: update the Java JNI state layout so `RustFpsBridge.PLAYER_EYE_HEIGHT` reads the appended Rust value.
+- `d217531`: remove the Java `1.36f` world-camera constant; the renderer now positions the camera at `PLAYER_EYE_HEIGHT + CAMERA_OFFSET_Y`. The weapon camera, weapon mount and flashlight derive from this corrected camera.
+- `bd9e9bd`: change vertical target-frustum diagnostics to use the same live camera Z and print the actual `CAMZ`, rather than assuming 1.36.
+- `1c65356`: add a Rust regression test asserting the exported controller eye height equals the Z origin of the authoritative aim ray.
+- The campaign world currently uses a flat floor contract (`floor=0`, `ceiling=2.8`). The change aligns the FPS camera with the existing Rust height contract; it does not yet implement per-cell elevation or real stairs.
+
+### Expected on-device result
+
+- Diagnostic should now show `CAMZ 0.68` while stationary on the current flat floor (small camera bob/lean offsets may vary it slightly).
+- The camera should sit much closer to the ground-level rat/snake models and farther from the ceiling plane; upper ceiling panels should no longer dominate the forward view at near-horizontal pitch.
+- Weapon and flashlight mount positions should follow the corrected camera automatically. The beam should originate from the operator's lower chest/weapon position while remaining aligned to the camera's forward direction.
+- Verify floor texture, water, grass and obstacle contact at several map locations. If a ceiling-looking surface remains after `CAMZ 0.68`, inspect the corresponding tile floor/ceiling winding and world mesh cell coordinates next; do not raise the camera again by guesswork.
+
+### Required device regression tests
+
+1. On the same 2D tile shown in TrashTest#35, enter FPS and verify `CAMZ` is close to 0.68.
+2. Look straight ahead with pitch near zero. Floor tiles and enemies must appear at plausible ground-level positions; the ceiling should be above the normal field of view except when intentionally looking up or very near a low ceiling.
+3. Toggle the flashlight ON/OFF and verify its hotspot lands on the floor/obstacles in front of the player, not the ceiling.
+4. Fire/reload and verify the AK remains in the intended lower-right bodycam composition after the camera height change.
+5. Return to 2D immediately; verify the existing Noosa shader-cache fix, Hero tile, HP and open-door state remain correct.
+6. Re-test after turning and moving through a doorway; confirm no camera-height discontinuity.
