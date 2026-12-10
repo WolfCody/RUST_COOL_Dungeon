@@ -197,12 +197,17 @@ dependencies = [
 name = "dungeon-android"
 version = "0.1.0"
 dependencies = [
+ "dungeon-audio",
  "dungeon-core",
  "dungeon-fps",
  "dungeon-pathfinding",
  "dungeon-render",
  "jni 0.21.1",
 ]
+
+[[package]]
+name = "dungeon-audio"
+version = "0.1.0"
 
 [[package]]
 name = "dungeon-audio-android"
