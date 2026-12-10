@@ -392,7 +392,7 @@ public final class RustFpsBridge implements AutoCloseable {
     private static native int nativeWorldMeshVertexCount(long handle);
     private static native boolean nativeCopyWorldMesh(long handle, float[] output);
     private static native boolean nativeStep(long handle, float frameSeconds,
-            float moveForward, float moveRight, float lookX, float lookY,
+            float moveForward, float moveRight, float lookX, float lookY, float leanAxis,
             boolean sprint, boolean triggerHeld, boolean reloadPressed,
             boolean flashlightTogglePressed, boolean weaponSwitchPressed,
             float[] output, float[] weaponOutput);
