@@ -8,7 +8,7 @@
 use std::{
     io::Cursor,
     sync::{Mutex, MutexGuard, OnceLock},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use jni::{
@@ -16,10 +16,12 @@ use jni::{
     sys::{jboolean, jfloat, jint},
     JNIEnv,
 };
+use glam::{Quat, Vec3};
 use kira::{
     effect::{compressor::CompressorBuilder, filter::FilterBuilder, reverb::ReverbBuilder},
+    listener::ListenerHandle,
     sound::static_sound::{StaticSoundData, StaticSoundSettings},
-    track::{MainTrackBuilder, TrackBuilder, TrackHandle},
+    track::{MainTrackBuilder, SpatialTrackBuilder, SpatialTrackHandle, TrackBuilder, TrackHandle},
     AudioManager, AudioManagerSettings, DefaultBackend, Tween,
 };
 
@@ -27,13 +29,27 @@ static ANDROID_CONTEXT: OnceLock<GlobalRef> = OnceLock::new();
 static AUDIO_ENGINE: OnceLock<Mutex<Option<WeaponAudioEngine>>> = OnceLock::new();
 static AUDIO_INIT_LOCK: Mutex<()> = Mutex::new(());
 
+const MAX_LIVE_SPATIAL_SHOTS: usize = 28;
+const SHOT_TAIL_RETENTION: Duration = Duration::from_millis(3_250);
+
+/// Handles retained while one shot's direct, bass and reverberation paths finish.
+/// The source position is immutable for this shot, so a later shot cannot pull
+/// an already-playing report tail along with the player's moving listener.
+struct SpatialShotEmitter {
+    bass: TrackHandle,
+    tail: TrackHandle,
+    mechanical: TrackHandle,
+    spatial: SpatialTrackHandle,
+    expires_at: Instant,
+}
+
 struct WeaponAudioEngine {
     manager: AudioManager<DefaultBackend>,
-    direct_shot_track: TrackHandle,
-    bass_shot_track: TrackHandle,
-    tail_shot_track: TrackHandle,
-    mechanical_track: TrackHandle,
-    casing_track: TrackHandle,
+    listener: ListenerHandle,
+    reload_track: SpatialTrackHandle,
+    casing_track: SpatialTrackHandle,
+    footstep_track: SpatialTrackHandle,
+    shot_emitters: Vec<SpatialShotEmitter>,
     shots: Vec<StaticSoundData>,
     ak47_mechanical: StaticSoundData,
     shot_rng: u32,
@@ -75,14 +91,11 @@ impl WeaponAudioEngine {
             .map(decode_sound)
             .collect::<Result<Vec<_>, _>>()?;
 
-        // Keep the master path dry. The AK report is split into independent
-        // direct, low-frequency body and room-tail tracks so the transient
-        // remains readable while the bass and reflections overlap naturally.
+        // A conservative compressor contains peaks from overlapping shot
+        // layers. Spatial panning and distance attenuation are handled by
+        // Kira emitters below, not by stereo-pan constants in the samples.
         let settings = AudioManagerSettings {
             main_track_builder: MainTrackBuilder::new().with_effect(
-                // Peak-control compression, not aggressive loudness maximization.
-                // A fast attack keeps the stacked report layers from overloading
-                // the Android output while the release lets each shot breathe.
                 CompressorBuilder::new()
                     .threshold(-3.0)
                     .ratio(20.0)
@@ -95,37 +108,45 @@ impl WeaponAudioEngine {
         };
         let mut manager = AudioManager::<DefaultBackend>::new(settings)
             .map_err(|error| format!("Kira could not open the Android audio output: {error}"))?;
-        let direct_shot_track = manager
-            .add_sub_track(TrackBuilder::new())
-            .map_err(|error| format!("Kira could not create direct shot track: {error}"))?;
-        let bass_shot_track = manager
-            .add_sub_track(TrackBuilder::new().with_effect(FilterBuilder::new().cutoff(155.0)))
-            .map_err(|error| format!("Kira could not create shot body track: {error}"))?;
-        let tail_shot_track = manager
-            .add_sub_track(
-                TrackBuilder::new().with_effect(
-                    ReverbBuilder::new()
-                        .feedback(0.38)
-                        .damping(0.72)
-                        .stereo_width(0.42)
-                        .mix(1.0),
-                ),
+        let listener = manager
+            .add_listener(Vec3::ZERO, Quat::IDENTITY)
+            .map_err(|error| format!("Kira could not create the FPS listener: {error}"))?;
+
+        let reload_track = manager
+            .add_spatial_sub_track(
+                &listener,
+                Vec3::ZERO,
+                SpatialTrackBuilder::new()
+                    .distances((0.55, 7.0))
+                    .spatialization_strength(0.58),
             )
-            .map_err(|error| format!("Kira could not create room tail track: {error}"))?;
-        let mechanical_track = manager
-            .add_sub_track(TrackBuilder::new())
-            .map_err(|error| format!("Kira could not create mechanical track: {error}"))?;
+            .map_err(|error| format!("Kira could not create reload emitter: {error}"))?;
         let casing_track = manager
-            .add_sub_track(TrackBuilder::new())
-            .map_err(|error| format!("Kira could not create casing track: {error}"))?;
+            .add_spatial_sub_track(
+                &listener,
+                Vec3::ZERO,
+                SpatialTrackBuilder::new()
+                    .distances((0.85, 10.0))
+                    .spatialization_strength(0.92),
+            )
+            .map_err(|error| format!("Kira could not create casing emitter: {error}"))?;
+        let footstep_track = manager
+            .add_spatial_sub_track(
+                &listener,
+                Vec3::ZERO,
+                SpatialTrackBuilder::new()
+                    .distances((1.35, 8.0))
+                    .spatialization_strength(0.90),
+            )
+            .map_err(|error| format!("Kira could not create footstep emitter: {error}"))?;
 
         Ok(Self {
             manager,
-            direct_shot_track,
-            bass_shot_track,
-            tail_shot_track,
-            mechanical_track,
+            listener,
+            reload_track,
             casing_track,
+            footstep_track,
+            shot_emitters: Vec::with_capacity(MAX_LIVE_SPATIAL_SHOTS),
             shots,
             ak47_mechanical,
             shot_rng: 0xA341_316C,
@@ -141,16 +162,68 @@ impl WeaponAudioEngine {
         })
     }
 
-    /// Play one report through independent direct, bass-body and room-tail paths.
-    /// The current FPS weapon is a close player-owned source in a stone interior;
-    /// remote emitter positions and per-region room metadata are added separately.
+    fn update_listener(&mut self, pose: crate::AudioSpatialPose, yaw_radians: f32) {
+        self.listener
+            .set_position(Vec3::from_array(pose.listener), Tween::default());
+        // Game yaw zero faces +Y; after mapping world (X,Y,Z) to Kira
+        // (X,Z,-Y), the unrotated listener correctly faces -Z.
+        self.listener.set_orientation(
+            Quat::from_rotation_y(-yaw_radians),
+            Tween::default(),
+        );
+    }
+
+    /// Give every gun report a fixed world-space emitter. The direct crack,
+    /// filtered body, room tail and mechanism transient are mixed underneath
+    /// the same Kira spatial parent, but later shots never move earlier tails.
     fn play_layered_report(
         &mut self,
         sample: StaticSoundData,
         playback_rate: f64,
         mechanical: Option<StaticSoundData>,
+        pose: crate::AudioSpatialPose,
     ) {
-        let mix = crate::shot_mix(0.6, true, false);
+        let dx = pose.muzzle[0] - pose.listener[0];
+        let dy = pose.muzzle[1] - pose.listener[1];
+        let dz = pose.muzzle[2] - pose.listener[2];
+        let source_distance = (dx * dx + dy * dy + dz * dz).sqrt();
+        let mix = crate::shot_mix(source_distance, true, false);
+        let listener_id = self.listener.id();
+
+        let mut spatial = match self.manager.add_spatial_sub_track(
+            listener_id,
+            Vec3::from_array(pose.muzzle),
+            SpatialTrackBuilder::new()
+                .distances((1.35, 18.0))
+                .spatialization_strength(0.94)
+                .persist_until_sounds_finish(true)
+                .sub_track_capacity(3),
+        ) {
+            Ok(track) => track,
+            Err(_) => return,
+        };
+
+        let mut bass = match spatial.add_sub_track(
+            TrackBuilder::new().with_effect(FilterBuilder::new().cutoff(155.0)),
+        ) {
+            Ok(track) => track,
+            Err(_) => return,
+        };
+        let mut tail = match spatial.add_sub_track(TrackBuilder::new().with_effect(
+            ReverbBuilder::new()
+                .feedback(0.38)
+                .damping(0.72)
+                .stereo_width(0.42)
+                .mix(1.0),
+        )) {
+            Ok(track) => track,
+            Err(_) => return,
+        };
+        let mut mechanical_track = match spatial.add_sub_track(TrackBuilder::new()) {
+            Ok(track) => track,
+            Err(_) => return,
+        };
+
         let direct_settings = StaticSoundSettings::new()
             .playback_rate(playback_rate)
             .volume(gain_to_decibels(mix.blast));
@@ -161,29 +234,42 @@ impl WeaponAudioEngine {
             .playback_rate(playback_rate)
             .volume(gain_to_decibels(mix.tail * 0.13));
 
-        // Kira 0.12.6 routes playback by calling play() on the destination
-        // TrackHandle. StaticSoundData::output_destination is not part of this
-        // version of the API.
-        let _ = self
-            .direct_shot_track
-            .play(sample.clone().with_settings(direct_settings));
-        let _ = self
-            .bass_shot_track
-            .play(sample.clone().with_settings(bass_settings));
-        let _ = self
-            .tail_shot_track
-            .play(sample.with_settings(tail_settings));
-
-        if let Some(mechanical_sample) = mechanical {
-            let mechanical_settings =
-                StaticSoundSettings::new().volume(gain_to_decibels(mix.mech * 0.28));
-            let _ = self
-                .mechanical_track
-                .play(mechanical_sample.with_settings(mechanical_settings));
+        if spatial
+            .play(sample.clone().with_settings(direct_settings))
+            .is_err()
+        {
+            return;
         }
+        let _ = bass.play(sample.clone().with_settings(bass_settings));
+        let _ = tail.play(sample.with_settings(tail_settings));
+        if let Some(mechanical_sample) = mechanical {
+            let settings = StaticSoundSettings::new()
+                .volume(gain_to_decibels(mix.mech * 0.28));
+            let _ = mechanical_track.play(mechanical_sample.with_settings(settings));
+        }
+
+        // At 10 rounds/sec this retains approximately three seconds of spatial
+        // shot history within Kira's default global track budget.
+        if self.shot_emitters.len() >= MAX_LIVE_SPATIAL_SHOTS {
+            self.shot_emitters.remove(0);
+        }
+        self.shot_emitters.push(SpatialShotEmitter {
+            bass,
+            tail,
+            mechanical: mechanical_track,
+            spatial,
+            expires_at: Instant::now() + SHOT_TAIL_RETENTION,
+        });
     }
 
-    fn play_events(&mut self, flags: u32, volume: f32) {
+    fn play_events(
+        &mut self,
+        flags: u32,
+        volume: f32,
+        player_x: f32,
+        player_y: f32,
+        player_yaw: f32,
+    ) {
         let volume = volume.clamp(0.0, 1.0);
         let decibels: f32 = if volume <= 0.000_001 {
             -72.0
@@ -197,71 +283,93 @@ impl WeaponAudioEngine {
             return;
         }
 
+        let Some(pose) = crate::spatial_pose(player_x, player_y, player_yaw) else {
+            return;
+        };
+        self.update_listener(pose, player_yaw);
+        let now = Instant::now();
+        self.shot_emitters.retain(|emitter| emitter.expires_at > now);
+
         // These flags are edge-triggered by the Rust fixed-step simulation.
-        // Every event is pre-decoded, avoiding decode work on the fire event.
+        // Every event carries one listener pose; no per-render-frame JNI work.
         if flags & 0x01 != 0 {
-            // Select among independently recorded reports without allocating
-            // or decoding anything during the firing event.
             if let Some(selected) = crate::next_shot_variant(&mut self.shot_rng, self.shots.len()) {
-                // Keep the original CC0 recording intact and vary playback
-                // speed/pitch slightly per shot to avoid automatic-fire repetition.
                 let playback_rate = crate::next_shot_pitch_variation(&mut self.pitch_rng);
                 let shot = self.shots[selected].clone();
-                self.play_layered_report(shot, playback_rate, Some(self.ak47_mechanical.clone()));
+                self.play_layered_report(
+                    shot,
+                    playback_rate,
+                    Some(self.ak47_mechanical.clone()),
+                    pose,
+                );
             }
         }
         if flags & 0x02 != 0 {
-            let _ = self.manager.play(self.magazine_release.clone());
+            self.reload_track
+                .set_position(Vec3::from_array(pose.reload), Tween::default());
+            let reload = self
+                .magazine_release
+                .clone()
+                .volume(gain_to_decibels(0.78));
+            let _ = self.reload_track.play(reload);
         }
-        // The Rust reload timeline emits these at the magazine-insertion and
-        // bolt-release keyframes. Use the separate recorded AK mechanism click
-        // instead of dropping those authored weapon-animation events.
+        // The Rust reload timeline emits these at the magazine insertion and
+        // bolt-release keyframes. Keep their source attached to the hands.
         if flags & 0x04 != 0 {
+            self.reload_track
+                .set_position(Vec3::from_array(pose.reload), Tween::default());
             let click = self.ak47_mechanical.clone().volume(gain_to_decibels(0.22));
-            let _ = self.mechanical_track.play(click);
+            let _ = self.reload_track.play(click);
         }
         if flags & 0x08 != 0 {
+            self.reload_track
+                .set_position(Vec3::from_array(pose.reload), Tween::default());
             let click = self.ak47_mechanical.clone().volume(gain_to_decibels(0.34));
-            let _ = self.mechanical_track.play(click);
+            let _ = self.reload_track.play(click);
         }
-        // Separate firearm profiles: AK-102 uses four recorded near-field
-        // takes; Saiga-12 has its own heavier procedural 12-gauge response.
         if flags & 0x20 != 0 {
             let playback_rate = crate::next_shot_pitch_variation(&mut self.pitch_rng);
             let shot = self.saiga_shot.clone();
-            self.play_layered_report(shot, playback_rate, None);
+            self.play_layered_report(shot, playback_rate, None, pose);
         }
-        // Casing events are emitted later by the Rust fixed-step scheduler,
-        // after the action of the bolt/ejector, not baked into the gunshot.
         if flags & 0x40 != 0 {
             if let Some(index) =
                 crate::next_shot_variant(&mut self.casing_rng, self.rifle_casings.len())
             {
-                // Real recorded brass-on-tile impacts replace the synthetic
-                // casing chirp. Small right-biased panning follows the AK's
-                // ejection side but remains comfortably inside the stereo field.
+                self.casing_track
+                    .set_position(Vec3::from_array(pose.casing), Tween::default());
                 let casing = self.rifle_casings[index]
                     .clone()
-                    .volume(gain_to_decibels(0.34))
-                    .panning(0.18);
+                    .volume(gain_to_decibels(0.34));
                 let _ = self.casing_track.play(casing);
             }
         }
         if flags & 0x80 != 0 {
-            let _ = self.manager.play(self.shotgun_casing.clone());
+            self.casing_track
+                .set_position(Vec3::from_array(pose.casing), Tween::default());
+            let hull = self
+                .shotgun_casing
+                .clone()
+                .volume(gain_to_decibels(0.42));
+            let _ = self.casing_track.play(hull);
         }
         if flags & 0x100 != 0 {
             if let Some(index) =
                 crate::next_footstep_variant(&mut self.footstep_rng, &mut self.footstep_left, 3)
             {
-                // A restrained left/right pan follows the alternating recorded
-                // footfall side without hard-panning or narrowing headphone mix.
-                let pan = if index < 3 { -0.12 } else { 0.12 };
-                let step = self.footsteps[index].panning(pan);
-                let _ = self.manager.play(step);
+                let step_position = if index < 3 {
+                    pose.left_footstep
+                } else {
+                    pose.right_footstep
+                };
+                self.footstep_track
+                    .set_position(Vec3::from_array(step_position), Tween::default());
+                let step = self.footsteps[index].clone().volume(gain_to_decibels(0.48));
+                let _ = self.footstep_track.play(step);
             }
         }
     }
+
 }
 
 fn decode_sound(bytes: Vec<u8>) -> Result<StaticSoundData, String> {
@@ -533,9 +641,12 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     _class: JClass<'_>,
     flags: jint,
     volume: jfloat,
+    player_x: jfloat,
+    player_y: jfloat,
+    player_yaw: jfloat,
 ) {
     if let Some(engine) = lock_audio_engine().as_mut() {
-        engine.play_events(flags as u32, volume);
+        engine.play_events(flags as u32, volume, player_x, player_y, player_yaw);
     }
 }
 
