@@ -1177,10 +1177,6 @@ fn convert_ak102_point(point: &mut [f32; 3]) {
 
 /// Apply the compact AK-102 profile to both imported geometry and its muzzle
 /// socket, so effects stay attached to the same barrel tip as the rendered mesh.
-fn convert_imported_ak_to_ak102(
-    triangles: &mut [MeshTriangle],
-    muzzle_socket: &mut [f32; 3],
-) {
 fn convert_imported_ak_to_ak102(triangles: &mut [MeshTriangle], muzzle_socket: &mut [f32; 3]) {
     convert_ak102_point(muzzle_socket);
     for triangle in triangles {
