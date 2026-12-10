@@ -434,6 +434,15 @@ mod tests {
     }
 
     #[test]
+    fn renderer_eye_height_matches_the_authoritative_aim_ray_origin() {
+        let player =
+            PlayerController::new(Vec2::new(10.0, 10.0), 0.0, ControllerConfig::default()).unwrap();
+        let ray = player.aim_ray().unwrap();
+        assert!((player.eye_height() - 0.68).abs() < 0.0001);
+        assert!((ray.origin.z - player.eye_height()).abs() < 0.0001);
+    }
+
+    #[test]
     fn mouse_look_updates_yaw_and_clamps_pitch() {
         let map = open_map();
         let mut player =
