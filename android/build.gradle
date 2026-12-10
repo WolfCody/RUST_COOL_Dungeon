@@ -125,6 +125,7 @@ tasks.register('buildRustAndroid', Exec) {
         '-t', 'x86_64',
         '-o', rustJniLibsDir.get().asFile.absolutePath,
         'build',
+        '--locked',
         '--manifest-path', file("${rootProject.projectDir}/rust/Cargo.toml").absolutePath,
         '--package', 'dungeon-android',
         '--release'
@@ -154,6 +155,7 @@ tasks.register('buildRustAudioAndroid', Exec) {
         '-t', 'x86_64',
         '-o', rustAudioJniLibsDir.get().asFile.absolutePath,
         'build',
+        '--locked',
         '--manifest-path', file("${rootProject.projectDir}/rust/Cargo.toml").absolutePath,
         '--package', 'dungeon-audio-android',
         '--release'
