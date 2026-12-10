@@ -115,7 +115,7 @@ The precise visual framing still requires physical Android-device confirmation; 
 
 ## 6. Enemy and boss content: what 23 archetypes mean
 
-The original source tree contains many concrete `Mob` subclasses (roughly 80 ordinary, variant, quest and boss-related classes according to the current source inventory). The FPS adapter currently maps them into **23 low-poly visual archetype IDs**.
+The source inventory contains **77 concrete ordinary/variant/quest/boss Mob candidate classes** outside the `npcs/` subtree, and the current Java adapter explicitly maps all 77 into **23 low-poly visual archetype IDs**. The exact class-to-ID table and counting scope are recorded in [Mob Archetype Coverage](MOB_ARCHETYPE_COVERAGE.md). This is source-name registry coverage, not proof that every unique behavior or model is restored.
 
 The current mappings cover families including:
 
