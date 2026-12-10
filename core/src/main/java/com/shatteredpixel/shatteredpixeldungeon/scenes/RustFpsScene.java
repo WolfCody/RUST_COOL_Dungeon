@@ -204,10 +204,10 @@ public final class RustFpsScene extends PixelScene {
         protected void onDrag(PointerEvent event) {
             float dx = event.current.x - lastX;
             float dy = event.current.y - lastY;
-            // Pointer deltas are passed as raw virtual-screen pixels. Rust
-            // applies the single authoritative angular sensitivity.
+            // PointerEvent carries LibGDX screen coordinates (Y increases downward).
+            // Pass raw deltas; Rust flips vertical sign and applies sensitivity once.
             lookDeltaX += dx;
-            lookDeltaY -= dy;
+            lookDeltaY += dy;
             lastX = event.current.x;
             lastY = event.current.y;
         }
