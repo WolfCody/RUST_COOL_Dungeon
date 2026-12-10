@@ -131,6 +131,16 @@ public final class FpsAudio implements AutoCloseable {
         }
     }
 
+    /**
+     * Keep the spatial listener attached to the current first-person camera.
+     * This does not start sounds and is safe to call on frames with no events.
+     */
+    public void updateListenerPose(float playerX, float playerY, float playerYaw) {
+        if (nativeMixer) {
+            bridge.updateNativeAudioListenerPose(playerX, playerY, playerYaw);
+        }
+    }
+
     /** Play only the one-shot events emitted by the Rust simulation. */
     public void playEvents(int flags, float playerX, float playerY, float playerYaw) {
         if (!nativeMixer || flags == 0) {
