@@ -300,7 +300,9 @@ public final class RustFpsBridge implements AutoCloseable {
                                           byte[] saigaShot, byte[] rifleCasing,
                                           byte[] shotgunCasing, byte[] footstepOne,
                                           byte[] footstepTwo, byte[] footstepThree,
-                                          byte[] reload, byte[] mechanicalClick) {
+                                          byte[] footstepFour, byte[] footstepFive,
+                                          byte[] footstepSix, byte[] reload,
+                                          byte[] mechanicalClick) {
         if (!ensureNativeAudioLibraryLoaded()) {
             return false;
         }
