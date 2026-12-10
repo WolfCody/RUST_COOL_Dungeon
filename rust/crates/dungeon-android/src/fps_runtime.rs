@@ -65,6 +65,9 @@ static SESSIONS: OnceLock<Mutex<HashMap<jlong, AndroidFpsSession>>> = OnceLock::
 struct FpsSessionConfig {
     width: usize,
     height: usize,
+    world_seed: i64,
+    depth: i32,
+    branch: i32,
     entrance_cell: usize,
     exit_cell: Option<usize>,
     solid: Vec<bool>,
@@ -88,6 +91,9 @@ struct FpsItemSnapshot {
 struct AndroidFpsSession {
     width: usize,
     height: usize,
+    world_seed: i64,
+    depth: i32,
+    branch: i32,
     solid: Vec<bool>,
     tile_types: Vec<i32>,
     enemy_visual_kinds: Vec<i32>,
@@ -148,6 +154,9 @@ impl AndroidFpsSession {
         let FpsSessionConfig {
             width,
             height,
+            world_seed,
+            depth,
+            branch,
             entrance_cell,
             exit_cell,
             solid,
@@ -166,6 +175,8 @@ impl AndroidFpsSession {
             || tile_types.len() != area
             || entrance_cell >= area
             || exit_cell.is_some_and(|cell| cell >= area)
+            || depth < 0
+            || branch < 0
         {
             return Err("FPS level terrain, entrance or exit data is invalid".to_owned());
         }
@@ -268,6 +279,9 @@ impl AndroidFpsSession {
         Ok(Self {
             width,
             height,
+            world_seed,
+            depth,
+            branch,
             solid,
             tile_types,
             enemy_visual_kinds,
@@ -520,6 +534,7 @@ impl AndroidFpsSession {
     }
 
     fn state_snapshot(&self) -> [jfloat; OUTPUT_FLOATS] {
+        let _world_identity = (self.world_seed, self.depth, self.branch);
         let controller = self.runtime.player_controller();
         let player = controller.position();
         let weapon = self.runtime.weapon();
@@ -712,6 +727,9 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     let session = match AndroidFpsSession::new(FpsSessionConfig {
         width: WIDTH,
         height: HEIGHT,
+        world_seed: 0,
+        depth: 0,
+        branch: 0,
         entrance_cell: 4 * WIDTH + 4,
         exit_cell: None,
         solid,
@@ -785,6 +803,9 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     height: jint,
     entrance_cell: jint,
     exit_cell: jint,
+    world_seed: jlong,
+    depth: jint,
+    branch: jint,
     player_x: jfloat,
     player_y: jfloat,
     player_yaw: jfloat,
@@ -808,7 +829,13 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         }
     };
 
-    if !player_x.is_finite() || !player_y.is_finite() || !player_yaw.is_finite() || player_hp <= 0 {
+    if !player_x.is_finite()
+        || !player_y.is_finite()
+        || !player_yaw.is_finite()
+        || player_hp <= 0
+        || depth < 0
+        || branch < 0
+    {
         throw_argument(&mut env, "FPS level player snapshot is invalid");
         return 0;
     }
@@ -961,6 +988,9 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     let session = match AndroidFpsSession::new(FpsSessionConfig {
         width,
         height,
+        world_seed,
+        depth,
+        branch,
         entrance_cell: entrance_cell as usize,
         exit_cell: (exit_cell >= 0).then_some(exit_cell as usize),
         solid,
@@ -1339,6 +1369,9 @@ mod tests {
         AndroidFpsSession::new(FpsSessionConfig {
             width: 12,
             height: 12,
+            world_seed: 0,
+            depth: 0,
+            branch: 0,
             entrance_cell: 2 * 12 + 2,
             exit_cell: None,
             solid,
@@ -1360,6 +1393,9 @@ mod tests {
         let session = AndroidFpsSession::new(FpsSessionConfig {
             width: 20,
             height: 18,
+            world_seed: 0,
+            depth: 0,
+            branch: 0,
             entrance_cell: 4 * 20 + 4,
             exit_cell: None,
             solid,
@@ -1493,6 +1529,9 @@ mod tests {
         let mut session = AndroidFpsSession::new(FpsSessionConfig {
             width: 12,
             height: 12,
+            world_seed: 0,
+            depth: 0,
+            branch: 0,
             entrance_cell: 2 * 12 + 2,
             exit_cell: None,
             solid,
