@@ -10,6 +10,7 @@ import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
+import com.watabou.glscripts.Script;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.GamesInProgress;
@@ -971,62 +972,70 @@ public final class RustFpsScene extends PixelScene {
             if (width <= height) {
                 return;
             }
-            float uiScale = Math.max(1.0f, height / 360.0f);
-            // The virtual 360 px baseline keeps the original restrained HUD design
-            // readable on high-density landscape displays without changing its style.
-            font.getData().setScale(uiScale);
-            if (runtimeFailure != null) {
-                Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
-                drawFailure(width, height);
-                return;
-            }
 
             try {
-                float[] state = bridge.state();
-                // nativeStep already produced the camera snapshot and animated
-                // model-space AK + attached wolf-paw vertex stream together.
-                gpuRenderer.render(state, bridge.worldMeshVertices(), bridge.ak47GpuVertices());
-            } catch (RuntimeException error) {
-                runtimeFailure = error;
-                drawFailure(width, height);
+                float uiScale = Math.max(1.0f, height / 360.0f);
+                // The virtual 360 px baseline keeps the original restrained HUD design
+                // readable on high-density landscape displays without changing its style.
+                font.getData().setScale(uiScale);
+                if (runtimeFailure != null) {
+                    Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
+                    drawFailure(width, height);
+                    return;
+                }
+
+                try {
+                    float[] state = bridge.state();
+                    // nativeStep already produced the camera snapshot and animated
+                    // model-space AK + attached wolf-paw vertex stream together.
+                    gpuRenderer.render(state, bridge.worldMeshVertices(), bridge.ak47GpuVertices());
+                } catch (RuntimeException error) {
+                    runtimeFailure = error;
+                    drawFailure(width, height);
+                    return;
+                }
+
+                // HUD remains crisp at native display resolution after the shared
+                // camera lens warp has been applied to the world and viewmodel.
+                hudCamera.setToOrtho(false, width, height);
+                shapes.setProjectionMatrix(hudCamera.combined);
+                Gdx.gl.glEnable(GL20.GL_BLEND);
+                Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+                shapes.begin(ShapeRenderer.ShapeType.Filled);
+                drawCrosshair(width, height);
+                drawTouchHints(width, height);
+                shapes.end();
+
+                drawHud(width, height);
+                drawBackpackPanel(width, height);
+            } finally {
+                // FpsGpuRenderer uses a private depth framebuffer and disables
+                // blending for its post-process. Noosa's 2D renderer expects the
+                // shared context to return with the normal alpha-blend baseline.
+                restore2DRendererState();
+            }
+        }
+
+        private void restore2DRendererState() {
+            GL20 gl = Gdx.gl20;
+            if (gl == null) {
                 return;
             }
 
-            // HUD remains crisp at native display resolution after the shared
-            // camera lens warp has been applied to the world and viewmodel.
-            hudCamera.setToOrtho(false, width, height);
-            shapes.setProjectionMatrix(hudCamera.combined);
-            Gdx.gl.glEnable(GL20.GL_BLEND);
-            Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
-            shapes.begin(ShapeRenderer.ShapeType.Filled);
-            drawCrosshair(width, height);
-            drawTouchHints(width, height);
-            shapes.end();
-
-            drawHud(width, height);
-            drawBackpackPanel(width, height);
-            Gdx.gl.glDisable(GL20.GL_BLEND);
+            gl.glBindFramebuffer(GL20.GL_FRAMEBUFFER, 0);
+            gl.glViewport(0, 0,
+                    Math.max(1, Gdx.graphics.getWidth()),
+                    Math.max(1, Gdx.graphics.getHeight()));
+            gl.glDisable(GL20.GL_DEPTH_TEST);
+            gl.glDepthMask(true);
+            gl.glDisable(GL20.GL_CULL_FACE);
+            gl.glColorMask(true, true, true, true);
+            gl.glDisable(GL20.GL_SCISSOR_TEST);
+            gl.glEnable(GL20.GL_BLEND);
+            gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+            // Game.render() clears the backbuffer without setting this value.
+            gl.glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
         }
-
-        
-
-        
-
-        
-
-        
-
-        
-
-        
-
-        
-
-        
-
-        
-
-        
 
         private void drawCrosshair(float width, float height) {
             shapes.setColor(0.83f, 0.80f, 0.70f, 0.88f);
@@ -1286,12 +1295,32 @@ public final class RustFpsScene extends PixelScene {
 
         @Override
         public void destroy() {
-            gpuRenderer.close();
-            font.dispose();
-            batch.dispose();
-            shapes.dispose();
-            if (wolfHealthIcon != null) {
-                wolfHealthIcon.dispose();
+            try {
+                gpuRenderer.close();
+            } finally {
+                try {
+                    font.dispose();
+                    batch.dispose();
+                    shapes.dispose();
+                    if (wolfHealthIcon != null) {
+                        wolfHealthIcon.dispose();
+                    }
+                } finally {
+                    try {
+                        // Scene changes can happen between draw callbacks; restore the shared
+                        // LibGDX context again after releasing the FPS framebuffer/resources.
+                        restore2DRendererState();
+                    } finally {
+                        // LibGDX rendering changes bindings independently of Noosa's caches.
+                        // Invalidate all affected cached state before the next 2D scene draws.
+                        Script.unuse();
+                        com.watabou.glwrap.Texture.clear();
+                        if (Gdx.gl != null) {
+                            Gdx.gl.glActiveTexture(GL20.GL_TEXTURE0);
+                            com.watabou.glwrap.Quad.bindIndices();
+                        }
+                    }
+                }
             }
             super.destroy();
         }
