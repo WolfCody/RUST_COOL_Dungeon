@@ -74,6 +74,8 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int MUZZLE_FLASH = 450;
     public static final int WORLD_MESH_REVISION = 451;
     public static final int GPU_VERTEX_STRIDE = 12;
+    /** Must match dungeon-render::viewmodel::MAX_VIEWMODEL_TRIANGLES. */
+    public static final int MAX_VIEWMODEL_TRIANGLES = 4_096;
     /** Three model-space floats follow the GPU vertices: the exact AK muzzle socket XYZ. */
     public static final int GPU_VIEWMODEL_METADATA_FLOATS = 3;
 
@@ -90,8 +92,11 @@ public final class RustFpsBridge implements AutoCloseable {
         RustLibrary.ensureLoaded();
         RuntimeDiagnostics.mark("RustFpsBridge: native viewmodel triangle count");
         int triangleCount = nativeAk47TriangleCount();
-        if (triangleCount <= 0 || triangleCount > 3_200) {
-            throw new IllegalStateException("Rust AK-102/Saiga-12 + wolf-paw viewmodel assets failed validation");
+        RuntimeDiagnostics.mark("RustFpsBridge: native viewmodel triangle count=" + triangleCount);
+        if (triangleCount <= 0 || triangleCount > MAX_VIEWMODEL_TRIANGLES) {
+            throw new IllegalStateException(
+                    "Rust AK-102/Saiga-12 + wolf-paw viewmodel triangle count is invalid: "
+                            + triangleCount + " (expected 1.." + MAX_VIEWMODEL_TRIANGLES + ")");
         }
 
         if (levelSnapshot == null) {

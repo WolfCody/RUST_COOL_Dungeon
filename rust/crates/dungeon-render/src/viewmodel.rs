@@ -19,6 +19,9 @@ pub const VIEWMODEL_FORWARD_AXIS: [f32; 3] = [1.0, 0.0, 0.0];
 pub const VIEWMODEL_UP_AXIS: [f32; 3] = [0.0, 1.0, 0.0];
 pub const VIEWMODEL_WIDTH_AXIS: [f32; 3] = [0.0, 0.0, 1.0];
 const FLOATS_PER_TRIANGLE: usize = VIEWMODEL_FLOATS_PER_TRIANGLE;
+/// Maximum foreground weapon mesh size accepted by the Android JNI/GPU buffer contract.
+/// Keep this in sync with RustFpsBridge.MAX_VIEWMODEL_TRIANGLES.
+pub const MAX_VIEWMODEL_TRIANGLES: usize = 4_096;
 const VIEWMODEL_NEAR_PLANE: f32 = 1.0;
 const VIEWMODEL_FAR_PLANE: f32 = 10.0;
 
@@ -1905,6 +1908,23 @@ mod tests {
             determinant > 0.999,
             "local forward/up/width axes must not contain a mirrored basis"
         );
+    }
+
+    #[test]
+    fn ak_and_saiga_viewmodels_fit_the_android_triangle_budget() {
+        let ak_count = ak47_viewmodel_triangle_count().unwrap();
+        let saiga_count = saiga12_viewmodel_triangle_count().unwrap();
+        let bridge_count = fps_viewmodel_triangle_count().unwrap();
+
+        assert!(
+            ak_count > 0 && ak_count <= MAX_VIEWMODEL_TRIANGLES,
+            "AK-102 viewmodel has {ak_count} triangles; Android budget is {MAX_VIEWMODEL_TRIANGLES}"
+        );
+        assert!(
+            saiga_count > 0 && saiga_count <= MAX_VIEWMODEL_TRIANGLES,
+            "Saiga-12 viewmodel has {saiga_count} triangles; Android budget is {MAX_VIEWMODEL_TRIANGLES}"
+        );
+        assert_eq!(bridge_count, ak_count.max(saiga_count));
     }
 
     #[test]
