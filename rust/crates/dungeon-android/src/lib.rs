@@ -360,15 +360,24 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         return std::ptr::null_mut();
     };
     if length <= 44 || length > 8 * 1024 * 1024 {
-        throw_illegal_argument(&mut env, "Recorded weapon WAV size is outside the supported range");
+        throw_illegal_argument(
+            &mut env,
+            "Recorded weapon WAV size is outside the supported range",
+        );
         return std::ptr::null_mut();
     }
     let mut signed_bytes = vec![0_i8; length as usize];
-    if env.get_byte_array_region(&wave, 0, &mut signed_bytes).is_err() {
+    if env
+        .get_byte_array_region(&wave, 0, &mut signed_bytes)
+        .is_err()
+    {
         throw_illegal_argument(&mut env, "Recorded weapon WAV bytes could not be read");
         return std::ptr::null_mut();
     }
-    let bytes = signed_bytes.iter().map(|byte| *byte as u8).collect::<Vec<_>>();
+    let bytes = signed_bytes
+        .iter()
+        .map(|byte| *byte as u8)
+        .collect::<Vec<_>>();
     let Some(processed) = dungeon_audio::process_recorded_weapon_wave(&bytes) else {
         throw_illegal_argument(&mut env, "Recorded weapon WAV is not supported 16-bit PCM");
         return std::ptr::null_mut();
