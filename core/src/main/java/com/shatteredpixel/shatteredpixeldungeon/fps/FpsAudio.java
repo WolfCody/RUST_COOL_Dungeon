@@ -3,15 +3,14 @@ package com.shatteredpixel.shatteredpixeldungeon.fps;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.audio.Sound;
 import com.badlogic.gdx.files.FileHandle;
+import com.badlogic.gdx.utils.Base64Coder;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
 
-import com.badlogic.gdx.utils.Base64Coder;
-
 /**
- * Local procedural audio for the Rust-owned FPS weapon events.
+ * Recorded AK-47 report plus procedural reload samples for Rust-owned FPS events.
  *
- * Rust decides when a shot or reload phase occurs. This class only synthesizes
- * and plays short presentation samples; it contains no weapon timers or rules.
+ * Rust decides when a shot or reload phase occurs. This class only decodes,
+ * synthesizes fallbacks and plays samples; it contains no weapon timers or rules.
  */
 public final class FpsAudio implements AutoCloseable {
 
