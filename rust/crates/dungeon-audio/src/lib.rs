@@ -56,6 +56,76 @@ fn to_wave(samples: &[i16]) -> Vec<u8> {
     wave
 }
 
+
+/// Apply a restrained Rust-side loudness and low-frequency treatment to a
+/// bundled 16-bit PCM WAV while preserving its original rate, channels and tail.
+/// The soft ceiling protects sharp transients from digital clipping.
+pub fn process_recorded_weapon_wave(wave: &[u8]) -> Option<Vec<u8>> {
+    if wave.len() < 44 || &wave[0..4] != b"RIFF" || &wave[8..12] != b"WAVE" {
+        return None;
+    }
+
+    let mut cursor = 12_usize;
+    let mut channels = 0_usize;
+    let mut sample_rate = 0_u32;
+    let mut bits_per_sample = 0_u16;
+    let mut format = 0_u16;
+    let mut data_range = None;
+
+    while cursor.checked_add(8)? <= wave.len() {
+        let chunk_size = u32::from_le_bytes(wave[cursor + 4..cursor + 8].try_into().ok()?) as usize;
+        let chunk_start = cursor + 8;
+        let chunk_end = chunk_start.checked_add(chunk_size)?;
+        if chunk_end > wave.len() { return None; }
+        match &wave[cursor..cursor + 4] {
+            b"fmt " if chunk_size >= 16 => {
+                format = u16::from_le_bytes(wave[chunk_start..chunk_start + 2].try_into().ok()?);
+                channels = u16::from_le_bytes(wave[chunk_start + 2..chunk_start + 4].try_into().ok()?) as usize;
+                sample_rate = u32::from_le_bytes(wave[chunk_start + 4..chunk_start + 8].try_into().ok()?);
+                bits_per_sample = u16::from_le_bytes(wave[chunk_start + 14..chunk_start + 16].try_into().ok()?);
+            }
+            b"data" => data_range = Some(chunk_start..chunk_end),
+            _ => {}
+        }
+        cursor = chunk_end.checked_add(chunk_size & 1)?;
+    }
+
+    let data = data_range?;
+    if format != 1 || !(1..=2).contains(&channels) || bits_per_sample != 16
+        || sample_rate < 8_000 || data.is_empty() || data.len() % (channels * 2) != 0
+    {
+        return None;
+    }
+
+    let mut output = wave.to_vec();
+    let alpha = 1.0 - (-core::f32::consts::TAU * 145.0 / sample_rate as f32).exp();
+    let mut low_state = [0.0_f32; 2];
+
+    for (frame_index, frame) in wave[data.clone()].chunks_exact(channels * 2).enumerate() {
+        for channel in 0..channels {
+            let offset = data.start + frame_index * channels * 2 + channel * 2;
+            let raw = i16::from_le_bytes([frame[channel * 2], frame[channel * 2 + 1]]);
+            let input = f32::from(raw) / i16::MAX as f32;
+
+            low_state[channel] += alpha * (input - low_state[channel]);
+            let low = low_state[channel];
+            let high = input - low;
+            // A small low shelf adds body without turning the shot into a bass boom.
+            let equalized = high * 1.035 + low * 1.13;
+            // Soft-knee compression keeps loud transients punchy but tames peaks.
+            let compressed = if equalized.abs() > 0.66 {
+                equalized.signum() * (0.66 + (equalized.abs() - 0.66) / 1.9)
+            } else {
+                equalized
+            };
+            let limited = (compressed * 1.055).clamp(-0.94, 0.94);
+            let pcm = (limited * i16::MAX as f32).round() as i16;
+            output[offset..offset + 2].copy_from_slice(&pcm.to_le_bytes());
+        }
+    }
+    Some(output)
+}
+
 /// Generate the layered synthetic fallback for an AK-profile rifle report.
 pub fn synthesize_weapon_shot() -> Vec<u8> {
     let count = (SAMPLE_RATE as f32 * SHOT_DURATION_SECONDS) as usize;
@@ -277,7 +347,7 @@ pub fn synthesize_weapon_mechanic(kind: u8) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::{
-        synthesize_footstep, synthesize_saiga12_shot, synthesize_shell_casing, synthesize_weapon_mechanic, synthesize_weapon_shot, SAMPLE_RATE, SHOT_DURATION_SECONDS,
+        process_recorded_weapon_wave, synthesize_footstep, synthesize_saiga12_shot, synthesize_shell_casing, synthesize_weapon_mechanic, synthesize_weapon_shot, SAMPLE_RATE, SHOT_DURATION_SECONDS,
     };
 
     fn assert_pcm_wave(wave: &[u8], expected_frames: usize) {
@@ -344,7 +414,20 @@ mod tests {
         assert_ne!(step_b, step_c);
     }
 
+
     #[test]
+    fn recorded_weapon_processing_preserves_wav_layout_and_limits_peaks() {
+        let source = synthesize_weapon_shot();
+        let processed = process_recorded_weapon_wave(&source).unwrap();
+        assert_pcm_wave(&processed, (SAMPLE_RATE as f32 * SHOT_DURATION_SECONDS) as usize);
+        assert_eq!(processed.len(), source.len());
+        let peak = processed[44..].chunks_exact(2)
+            .map(|bytes| i16::from_le_bytes([bytes[0], bytes[1]]).unsigned_abs())
+            .max().unwrap();
+        assert!(peak <= (i16::MAX as f32 * 0.941) as u16);
+        assert!(process_recorded_weapon_wave(b"not a wave").is_none());
+    }
+\n    #[test]
     fn generated_pcm_never_contains_an_invalid_header_or_empty_data() {
         let samples = [
             synthesize_weapon_shot(),
