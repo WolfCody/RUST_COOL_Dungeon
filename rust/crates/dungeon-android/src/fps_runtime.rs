@@ -131,14 +131,18 @@ impl AndroidFpsSession {
             enemy_spawns,
             player_hp,
         } = config;
-        let area = width.checked_mul(height)
+        let area = width
+            .checked_mul(height)
             .ok_or_else(|| "FPS level dimensions overflow".to_owned())?;
-        if solid.len() != area || tile_types.len() != area || entrance_cell >= area
-            || exit_cell.is_some_and(|cell| cell >= area) {
+        if solid.len() != area
+            || tile_types.len() != area
+            || entrance_cell >= area
+            || exit_cell.is_some_and(|cell| cell >= area)
+        {
             return Err("FPS level terrain, entrance or exit data is invalid".to_owned());
         }
-        let spawn_cell = (player_position.y.floor() as usize) * width
-            + player_position.x.floor() as usize;
+        let spawn_cell =
+            (player_position.y.floor() as usize) * width + player_position.x.floor() as usize;
         if spawn_cell != entrance_cell {
             return Err("FPS player must spawn at the supplied entrance cell".to_owned());
         }
@@ -598,7 +602,8 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             return 0;
         }
     };
-    let tile_types = solid.iter()
+    let tile_types = solid
+        .iter()
         .map(|is_solid| if *is_solid { 4 } else { 1 })
         .collect();
     let session = match AndroidFpsSession::new(FpsSessionConfig {
@@ -701,11 +706,15 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         throw_argument(&mut env, "FPS level player snapshot is invalid");
         return 0;
     }
-    if entrance_cell < 0 || entrance_cell as usize >= area
+    if entrance_cell < 0
+        || entrance_cell as usize >= area
         || (exit_cell >= 0 && exit_cell as usize >= area)
-        || player_x.floor() as usize + (player_y.floor() as usize) * width
-            != entrance_cell as usize {
-        throw_argument(&mut env, "FPS level entrance or exit coordinates are invalid");
+        || player_x.floor() as usize + (player_y.floor() as usize) * width != entrance_cell as usize
+    {
+        throw_argument(
+            &mut env,
+            "FPS level entrance or exit coordinates are invalid",
+        );
         return 0;
     }
 
@@ -721,7 +730,8 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         Ok(length) => length,
         Err(_) => return 0,
     };
-    if solid_len != area as jint || tile_len != area as jint
+    if solid_len != area as jint
+        || tile_len != area as jint
         || enemy_len < 0
         || enemy_len as usize > MAX_RENDERED_ENEMIES * 4
         || enemy_len % 4 != 0
