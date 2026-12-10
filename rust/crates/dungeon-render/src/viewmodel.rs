@@ -265,10 +265,13 @@ fn visit_glb_node(
                     MeshPart::Paws => [1.0, 1.0, 1.0],
                     MeshPart::Flashlight => [0.72, 0.78, 0.84],
                 };
+                // Keep every imported receiver/bolt/magazine face inside
+                // the matte-black value range; preserve source luminance as
+                // shape detail without allowing bright GLB pixels to turn grey.
                 let base_color = [
-                    (luminance * finish[0]).clamp(0.0, 1.0),
-                    (luminance * finish[1]).clamp(0.0, 1.0),
-                    (luminance * finish[2]).clamp(0.0, 1.0),
+                    (luminance * finish[0]).clamp(0.0, 0.23),
+                    (luminance * finish[1]).clamp(0.0, 0.23),
+                    (luminance * finish[2]).clamp(0.0, 0.23),
                 ];
                 triangles.push(MeshTriangle {
                     points,
