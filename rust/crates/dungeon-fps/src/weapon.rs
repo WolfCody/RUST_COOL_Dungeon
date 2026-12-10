@@ -170,7 +170,6 @@ impl WeaponState {
             0.0018, -0.0028, 0.0022, -0.0032, 0.0015, -0.0024, 0.0028, -0.0016,
         ];
         const PITCH_STEP: f32 = 0.017;
-        const YAW_STEP: f32 = 0.0035;
         const ROLL_STEP: f32 = 0.0022;
         let pattern = YAW_PATTERN[(self.shot_sequence as usize) % YAW_PATTERN.len()];
         self.shot_sequence = self.shot_sequence.wrapping_add(1);
