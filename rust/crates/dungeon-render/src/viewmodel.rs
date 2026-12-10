@@ -586,8 +586,8 @@ fn append_weapon_box(
     }
 }
 
-fn append_weapon_tube_x(
-    triangles: &mut Vec<MeshTriangle>,
+#[derive(Clone, Copy)]
+struct WeaponTubeX {
     start_x: f32,
     end_x: f32,
     center_y: f32,
@@ -595,7 +595,18 @@ fn append_weapon_tube_x(
     radius_y: f32,
     radius_z: f32,
     color: [f32; 3],
-) {
+}
+
+fn append_weapon_tube_x(triangles: &mut Vec<MeshTriangle>, tube: WeaponTubeX) {
+    let WeaponTubeX {
+        start_x,
+        end_x,
+        center_y,
+        center_z,
+        radius_y,
+        radius_z,
+        color,
+    } = tube;
     const SIDES: usize = 8;
     let mut start = [[0.0_f32; 3]; SIDES];
     let mut end = [[0.0_f32; 3]; SIDES];
@@ -687,7 +698,18 @@ fn append_ak47_detail_geometry(triangles: &mut Vec<MeshTriangle>) {
     append_weapon_box(triangles, [-0.56, 0.455, 0.0], [0.032, 0.008, 0.038], BLACK);
 
     // Gas tube and upper handguard retain the same axis as the original barrel.
-    append_weapon_tube_x(triangles, 0.40, 1.27, 0.335, 0.0, 0.035, 0.044, DARK_STEEL);
+    append_weapon_tube_x(
+        triangles,
+        WeaponTubeX {
+            start_x: 0.40,
+            end_x: 1.27,
+            center_y: 0.335,
+            center_z: 0.0,
+            radius_y: 0.035,
+            radius_z: 0.044,
+            color: DARK_STEEL,
+        },
+    );
     append_weapon_box(triangles, [0.69, 0.185, 0.0], [0.42, 0.026, 0.128], WOOD);
     for rib in 0..7 {
         let x = 0.38 + rib as f32 * 0.095;
@@ -727,9 +749,42 @@ fn append_ak47_detail_geometry(triangles: &mut Vec<MeshTriangle>) {
     append_weapon_box(triangles, [1.245, 0.579, 0.0], [0.027, 0.009, 0.027], BLACK);
 
     // A distinct stepped muzzle brake with side ports and a dark bore.
-    append_weapon_tube_x(triangles, 2.13, 2.31, 0.235, 0.0, 0.073, 0.073, DARK_STEEL);
-    append_weapon_tube_x(triangles, 2.31, 2.39, 0.235, 0.0, 0.061, 0.061, EDGE_STEEL);
-    append_weapon_tube_x(triangles, 2.392, 2.397, 0.235, 0.0, 0.038, 0.038, BLACK);
+    append_weapon_tube_x(
+        triangles,
+        WeaponTubeX {
+            start_x: 2.13,
+            end_x: 2.31,
+            center_y: 0.235,
+            center_z: 0.0,
+            radius_y: 0.073,
+            radius_z: 0.073,
+            color: DARK_STEEL,
+        },
+    );
+    append_weapon_tube_x(
+        triangles,
+        WeaponTubeX {
+            start_x: 2.31,
+            end_x: 2.39,
+            center_y: 0.235,
+            center_z: 0.0,
+            radius_y: 0.061,
+            radius_z: 0.061,
+            color: EDGE_STEEL,
+        },
+    );
+    append_weapon_tube_x(
+        triangles,
+        WeaponTubeX {
+            start_x: 2.392,
+            end_x: 2.397,
+            center_y: 0.235,
+            center_z: 0.0,
+            radius_y: 0.038,
+            radius_z: 0.038,
+            color: BLACK,
+        },
+    );
     for side in [-1.0_f32, 1.0_f32] {
         append_weapon_box(
             triangles,
@@ -748,13 +803,15 @@ fn append_ak47_detail_geometry(triangles: &mut Vec<MeshTriangle>) {
         ] {
             append_weapon_tube_x(
                 triangles,
-                x - radius,
-                x + radius,
-                y,
-                z,
-                radius * 0.42,
-                radius * 0.42,
-                EDGE_STEEL,
+                WeaponTubeX {
+                    start_x: x - radius,
+                    end_x: x + radius,
+                    center_y: y,
+                    center_z: z,
+                    radius_y: radius * 0.42,
+                    radius_z: radius * 0.42,
+                    color: EDGE_STEEL,
+                },
             );
         }
     }
