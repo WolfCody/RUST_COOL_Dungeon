@@ -213,6 +213,7 @@ version = "0.1.0"
 name = "dungeon-audio-android"
 version = "0.1.0"
 dependencies = [
+ "glam",
  "jni 0.21.1",
  "kira",
  "ndk-context",
