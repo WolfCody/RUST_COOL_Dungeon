@@ -1433,6 +1433,17 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
     private static void appendEnemyTriangle(FloatBuilder out, float[] a, float[] b, float[] c,
                                             float red, float green, float blue) {
+        // Enemy primitives are authored in local (forward, right, up) axes.
+        // The campaign camera convention is forward=(sin(yaw), cos(yaw)) and
+        // right=(cos(yaw), -sin(yaw)); therefore forward x right points toward
+        // world -Z. The face index tables below were authored for a right-handed
+        // basis and otherwise wind every outer box/octahedron face inward.
+        // Keep GL_BACK culling enabled and reverse the second/third vertex here
+        // so exterior faces and their calculated lighting normals point outward.
+        float[] swap = b;
+        b = c;
+        c = swap;
+
         float ax = b[0] - a[0];
         float ay = b[1] - a[1];
         float az = b[2] - a[2];
