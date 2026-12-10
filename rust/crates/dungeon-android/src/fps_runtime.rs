@@ -290,8 +290,8 @@ impl AndroidFpsSession {
 
             // Advance the weapon bob only from post-collision velocity. Pushing into
             // a wall must not animate footsteps when the player is not moving.
-            let movement_intensity = (self.runtime.player_controller().velocity().length() / 6.5)
-                .clamp(0.0, 1.0);
+            let movement_intensity =
+                (self.runtime.player_controller().velocity().length() / 6.5).clamp(0.0, 1.0);
             self.viewmodel_bob_phase = (self.viewmodel_bob_phase
                 + fixed_delta * movement_intensity * 8.2)
                 .rem_euclid(core::f32::consts::TAU);
