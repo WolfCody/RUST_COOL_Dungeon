@@ -98,8 +98,15 @@ pub fn build_grid_mesh(
         }
     }
 
+    // Door cells are apertures with their own frame/leaf geometry, not
+    // opaque masonry. Their gameplay collision remains controlled separately
+    // by the original solid[] snapshot.
     let full_walls = (0..area)
-        .map(|index| solid[index] && is_full_height_wall(tile_types[index]))
+        .map(|index| {
+            solid[index]
+                && is_full_height_wall(tile_types[index])
+                && !is_door_tile(tile_types[index])
+        })
         .collect::<Vec<_>>();
     let pits = tile_types.iter().map(|tile| *tile == 0).collect::<Vec<_>>();
     let mut vertices = Vec::with_capacity(area.min(8_192) * 24 * WORLD_VERTEX_STRIDE);
@@ -128,9 +135,29 @@ pub fn build_grid_mesh(
             append_floor_detail(&mut vertices, x, y, floor, tile)?;
             append_ceiling(&mut vertices, x, y, ceiling, ceiling_tint)?;
 
-            // Legacy Level.solid includes furniture and obstacles. Render
-            // those as low props while keeping their collision cells blocked.
-            if solid[index] || matches!(tile, 11 | 24) {
+            if is_door_tile(tile) {
+                let span_along_x = door_span_along_x(
+                    width,
+                    height,
+                    &full_walls,
+                    x,
+                    y,
+                );
+                append_door_geometry(
+                    &mut vertices,
+                    x,
+                    y,
+                    floor,
+                    ceiling,
+                    tile,
+                    span_along_x,
+                )?;
+            }
+
+            // Legacy Level.solid includes furniture and obstacles. Doors have
+            // their own aperture/frame assembly above and must not become a
+            // second solid prop that hides their visible leaf.
+            if (solid[index] && !is_door_tile(tile)) || matches!(tile, 11 | 24) {
                 append_obstacle_box(&mut vertices, x, y, floor, prop_height(tile), tile)?;
             }
 
@@ -237,10 +264,269 @@ pub fn build_grid_mesh(
     Ok(WorldMesh { vertices })
 }
 
+fn is_door_tile(tile: i32) -> bool {
+    // Shattered Pixel Dungeon Terrain IDs. Secret doors (16) deliberately
+    // remain indistinguishable from masonry until their original discovery
+    // callback changes the terrain ID.
+    matches!(tile, 5 | 6 | 10 | 21 | 31 | 38)
+}
+
 fn is_full_height_wall(tile: i32) -> bool {
-    // Shattered Pixel Dungeon Terrain IDs: wall, doors, wall-decoration,
-    // secret door, locked exit, crystal door and skeleton-key door.
-    matches!(tile, 4 | 5 | 10 | 12 | 16 | 21 | 31 | 38)
+    // The secret door (16) and locked exit (21) are still wall-like at the
+    // collision layer; the locked exit receives a visible door assembly.
+    matches!(tile, 4 | 12 | 16)
+}
+
+fn door_neighbour_is_wall(
+    width: usize,
+    height: usize,
+    full_walls: &[bool],
+    x: usize,
+    y: usize,
+    dx: isize,
+    dy: isize,
+) -> bool {
+    let nx = x as isize + dx;
+    let ny = y as isize + dy;
+    if nx < 0 || ny < 0 || nx >= width as isize || ny >= height as isize {
+        return true;
+    }
+    full_walls[ny as usize * width + nx as usize]
+}
+
+/// Infer the doorway plane from its neighbouring masonry. A horizontal
+/// corridor (open east/west, walls north/south) uses a Y-directed leaf; a
+/// vertical corridor uses an X-directed leaf. Ambiguous intersections use
+/// the east/west wall pair as the stable tie-breaker.
+fn door_span_along_x(
+    width: usize,
+    height: usize,
+    full_walls: &[bool],
+    x: usize,
+    y: usize,
+) -> bool {
+    let west = door_neighbour_is_wall(width, height, full_walls, x, y, -1, 0);
+    let east = door_neighbour_is_wall(width, height, full_walls, x, y, 1, 0);
+    let north = door_neighbour_is_wall(width, height, full_walls, x, y, 0, -1);
+    let south = door_neighbour_is_wall(width, height, full_walls, x, y, 0, 1);
+    let horizontal_corridor = !west && !east;
+    let vertical_corridor = !north && !south;
+
+    if horizontal_corridor && !vertical_corridor {
+        false
+    } else if vertical_corridor && !horizontal_corridor {
+        true
+    } else {
+        west && east
+    }
+}
+
+fn append_box_prism(
+    vertices: &mut Vec<f32>,
+    min: [f32; 3],
+    max: [f32; 3],
+    color: [f32; 4],
+) -> Result<(), WorldMeshError> {
+    if (0..3).any(|axis| !min[axis].is_finite() || !max[axis].is_finite()
+        || max[axis] <= min[axis]) {
+        return Ok(());
+    }
+    let [x0, y0, z0] = min;
+    let [x1, y1, z1] = max;
+    append_quad(
+        vertices,
+        [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]],
+        [0.0, 0.0, 1.0],
+        color,
+        [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+    )?;
+    append_quad(
+        vertices,
+        [[x0, y1, z0], [x1, y1, z0], [x1, y0, z0], [x0, y0, z0]],
+        [0.0, 0.0, -1.0],
+        color,
+        [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+    )?;
+    append_quad(
+        vertices,
+        [[x0, y0, z0], [x0, y0, z1], [x1, y0, z1], [x1, y0, z0]],
+        [0.0, -1.0, 0.0],
+        color,
+        [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]],
+    )?;
+    append_quad(
+        vertices,
+        [[x1, y0, z0], [x1, y0, z1], [x1, y1, z1], [x1, y1, z0]],
+        [1.0, 0.0, 0.0],
+        color,
+        [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]],
+    )?;
+    append_quad(
+        vertices,
+        [[x1, y1, z0], [x1, y1, z1], [x0, y1, z1], [x0, y1, z0]],
+        [0.0, 1.0, 0.0],
+        color,
+        [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]],
+    )?;
+    append_quad(
+        vertices,
+        [[x0, y1, z0], [x0, y1, z1], [x0, y0, z1], [x0, y0, z0]],
+        [-1.0, 0.0, 0.0],
+        color,
+        [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]],
+    )
+}
+
+/// Add a visible doorway assembly while preserving the source terrain ID.
+/// The original solid/collision mask remains authoritative for whether the
+/// player can pass through the opening.
+fn append_door_geometry(
+    vertices: &mut Vec<f32>,
+    x: usize,
+    y: usize,
+    floor: f32,
+    ceiling: f32,
+    tile: i32,
+    span_along_x: bool,
+) -> Result<(), WorldMeshError> {
+    let x0 = x as f32;
+    let y0 = y as f32;
+    let opening_bottom = floor + 0.055;
+    let opening_top = ceiling - 0.11;
+    let frame = [0.115, 0.080, 0.052, 1.0];
+    let wood = [0.245, 0.125, 0.068, 1.0];
+    let dark_wood = [0.105, 0.064, 0.041, 1.0];
+    let brass = [0.46, 0.32, 0.12, 1.0];
+    let locked = matches!(tile, 10 | 21 | 31 | 38);
+    let leaf = match tile {
+        31 => [0.075, 0.24, 0.29, 1.0],
+        10 | 21 | 38 => [0.12, 0.13, 0.14, 1.0],
+        _ => wood,
+    };
+    let frame_color = if tile == 31 {
+        [0.105, 0.19, 0.22, 1.0]
+    } else {
+        frame
+    };
+
+    if span_along_x {
+        // The closed leaf spans the X axis. Its hinge is on the low-X jamb.
+        append_box_prism(
+            vertices,
+            [x0 + 0.105, y0 + 0.425, floor],
+            [x0 + 0.185, y0 + 0.575, opening_top + 0.055],
+            frame_color,
+        )?;
+        append_box_prism(
+            vertices,
+            [x0 + 0.815, y0 + 0.425, floor],
+            [x0 + 0.895, y0 + 0.575, opening_top + 0.055],
+            frame_color,
+        )?;
+        append_box_prism(
+            vertices,
+            [x0 + 0.185, y0 + 0.425, opening_top],
+            [x0 + 0.815, y0 + 0.575, ceiling - 0.025],
+            frame_color,
+        )?;
+
+        if tile == 6 {
+            // Open leaf rotated 90 degrees against the low-X jamb.
+            append_box_prism(
+                vertices,
+                [x0 + 0.135, y0 + 0.495, opening_bottom],
+                [x0 + 0.205, y0 + 0.865, opening_top],
+                leaf,
+            )?;
+            append_box_prism(
+                vertices,
+                [x0 + 0.185, y0 + 0.515, opening_bottom + 0.10],
+                [x0 + 0.212, y0 + 0.535, opening_top - 0.10],
+                dark_wood,
+            )?;
+        } else {
+            append_box_prism(
+                vertices,
+                [x0 + 0.185, y0 + 0.462, opening_bottom],
+                [x0 + 0.815, y0 + 0.538, opening_top],
+                leaf,
+            )?;
+            if locked {
+                append_box_prism(
+                    vertices,
+                    [x0 + 0.24, y0 + 0.448, floor + 0.72],
+                    [x0 + 0.76, y0 + 0.552, floor + 0.82],
+                    dark_wood,
+                )?;
+            } else {
+                append_box_prism(
+                    vertices,
+                    [x0 + 0.69, y0 + 0.435, floor + 0.90],
+                    [x0 + 0.735, y0 + 0.565, floor + 1.02],
+                    brass,
+                )?;
+            }
+        }
+    } else {
+        // The closed leaf spans the Y axis; the opening plane is X = center.
+        append_box_prism(
+            vertices,
+            [x0 + 0.425, y0 + 0.105, floor],
+            [x0 + 0.575, y0 + 0.185, opening_top + 0.055],
+            frame_color,
+        )?;
+        append_box_prism(
+            vertices,
+            [x0 + 0.425, y0 + 0.815, floor],
+            [x0 + 0.575, y0 + 0.895, opening_top + 0.055],
+            frame_color,
+        )?;
+        append_box_prism(
+            vertices,
+            [x0 + 0.425, y0 + 0.185, opening_top],
+            [x0 + 0.575, y0 + 0.815, ceiling - 0.025],
+            frame_color,
+        )?;
+
+        if tile == 6 {
+            // Open leaf folded back along the positive-X side of the frame.
+            append_box_prism(
+                vertices,
+                [x0 + 0.495, y0 + 0.135, opening_bottom],
+                [x0 + 0.865, y0 + 0.205, opening_top],
+                leaf,
+            )?;
+            append_box_prism(
+                vertices,
+                [x0 + 0.515, y0 + 0.185, opening_bottom + 0.10],
+                [x0 + 0.535, y0 + 0.212, opening_top - 0.10],
+                dark_wood,
+            )?;
+        } else {
+            append_box_prism(
+                vertices,
+                [x0 + 0.462, y0 + 0.185, opening_bottom],
+                [x0 + 0.538, y0 + 0.815, opening_top],
+                leaf,
+            )?;
+            if locked {
+                append_box_prism(
+                    vertices,
+                    [x0 + 0.448, y0 + 0.24, floor + 0.72],
+                    [x0 + 0.552, y0 + 0.76, floor + 0.82],
+                    dark_wood,
+                )?;
+            } else {
+                append_box_prism(
+                    vertices,
+                    [x0 + 0.435, y0 + 0.69, floor + 0.90],
+                    [x0 + 0.565, y0 + 0.735, floor + 1.02],
+                    brass,
+                )?;
+            }
+        }
+    }
+    Ok(())
 }
 
 fn prop_height(tile: i32) -> f32 {
@@ -865,4 +1151,62 @@ mod tests {
             Err(WorldMeshError::InvalidHeightRange)
         );
     }
+
+    #[test]
+    fn closed_campaign_door_has_a_distinct_leaf_and_is_not_meshed_as_masonry() {
+        let width = 5;
+        let height = 5;
+        let mut solid = vec![true; width * height];
+        let mut tiles = vec![4; width * height];
+        let door = 2 * width + 2;
+        solid[door] = true;
+        tiles[door] = 5;
+        for x in [1, 3] {
+            solid[2 * width + x] = false;
+            tiles[2 * width + x] = 1;
+        }
+        let floors = vec![0.0; width * height];
+        let ceilings = vec![2.8; width * height];
+
+        let mesh = build_grid_mesh(width, height, &solid, &tiles, &floors, &ceilings).unwrap();
+        assert!(!is_full_height_wall(5));
+        assert!(mesh.vertices.chunks_exact(WORLD_VERTEX_STRIDE).any(|vertex| {
+            (vertex[8] - 0.245).abs() < 0.001
+                && vertex[0] > 2.46
+                && vertex[0] < 2.54
+                && vertex[1] > 2.18
+                && vertex[1] < 2.82
+                && vertex[2] > 0.05
+                && vertex[2] < 2.7
+        }));
+    }
+
+    #[test]
+    fn open_campaign_door_keeps_a_visible_leaf_folded_against_the_jamb() {
+        let width = 5;
+        let height = 5;
+        let mut solid = vec![true; width * height];
+        let mut tiles = vec![4; width * height];
+        let door = 2 * width + 2;
+        solid[door] = false;
+        tiles[door] = 6;
+        for x in [1, 3] {
+            solid[2 * width + x] = false;
+            tiles[2 * width + x] = 1;
+        }
+        let floors = vec![0.0; width * height];
+        let ceilings = vec![2.8; width * height];
+
+        let mesh = build_grid_mesh(width, height, &solid, &tiles, &floors, &ceilings).unwrap();
+        assert!(mesh.vertices.chunks_exact(WORLD_VERTEX_STRIDE).any(|vertex| {
+            (vertex[8] - 0.245).abs() < 0.001
+                && vertex[0] > 2.49
+                && vertex[0] < 2.87
+                && vertex[1] > 2.12
+                && vertex[1] < 2.22
+                && vertex[2] > 0.05
+                && vertex[2] < 2.7
+        }));
+    }
+
 }
