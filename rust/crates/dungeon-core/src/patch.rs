@@ -1,19 +1,42 @@
 //! Port of `levels/Patch.java`: seeded cellular-automata terrain patches.
 
+use std::convert::Infallible;
+
 use crate::rng::RandomStack;
+
+/// The two random draws patch generation needs.
+pub trait PatchRandom {
+    type Error;
+    /// A float in `[0, 1)`.
+    fn float(&mut self) -> Result<f32, Self::Error>;
+    /// An integer in `[min, max)`.
+    fn int_between(&mut self, min: i32, max: i32) -> Result<i32, Self::Error>;
+}
+
+impl PatchRandom for RandomStack {
+    type Error = Infallible;
+
+    fn float(&mut self) -> Result<f32, Infallible> {
+        Ok(RandomStack::float(self, true))
+    }
+
+    fn int_between(&mut self, min: i32, max: i32) -> Result<i32, Infallible> {
+        Ok(RandomStack::int_between(self, min, max, true))
+    }
+}
 
 /// Generate a row-major `w * h` patch mask.
 ///
 /// Consumes the active generator in exactly the same order as the Java code.
 /// As in Java, `force_fill_rate` assumes an achievable `fill` in `[0, 1]`.
-pub fn generate(
+pub fn generate<R: PatchRandom>(
     w: usize,
     h: usize,
     mut fill: f32,
     clustering: u32,
     force_fill_rate: bool,
-    random: &mut RandomStack,
-) -> Vec<bool> {
+    random: &mut R,
+) -> Result<Vec<bool>, R::Error> {
     let length = w * h;
     let mut cur = vec![false; length];
     let mut off = vec![false; length];
@@ -25,7 +48,7 @@ pub fn generate(
     }
 
     for cell in &mut off {
-        *cell = random.float(true) < fill;
+        *cell = random.float()? < fill;
         fill_diff += i64::from(*cell);
     }
 
@@ -55,8 +78,8 @@ pub fn generate(
         while fill_diff != 0 {
             let mut tries = 0;
             let cell = loop {
-                let x = random.int_between(1, w as i32 - 1, true) as usize;
-                let y = random.int_between(1, h as i32 - 1, true) as usize;
+                let x = random.int_between(1, w as i32 - 1)? as usize;
+                let y = random.int_between(1, h as i32 - 1)? as usize;
                 tries += 1;
                 let cell = x + y * w;
                 if off[cell] == growing || tries * 10 >= length {
@@ -75,7 +98,7 @@ pub fn generate(
         }
     }
 
-    off
+    Ok(off)
 }
 
 #[cfg(test)]
@@ -84,7 +107,8 @@ mod tests {
 
     #[test]
     fn forced_fill_rate_reaches_requested_cell_count() {
-        let out = generate(16, 16, 0.5, 4, true, &mut RandomStack::new(7));
+        let out = generate(16, 16, 0.5, 4, true, &mut RandomStack::new(7))
+            .unwrap_or_else(|never| match never {});
         assert_eq!(out.iter().filter(|&&c| c).count(), 128);
     }
 }
