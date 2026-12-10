@@ -1,0 +1,224 @@
+package com.shatteredpixel.shatteredpixeldungeon.fps;
+
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.audio.Sound;
+import com.badlogic.gdx.files.FileHandle;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
+
+/**
+ * Local procedural audio for the Rust-owned FPS weapon events.
+ *
+ * Rust decides when a shot or reload phase occurs. This class only synthesizes
+ * and plays short presentation samples; it contains no weapon timers or rules.
+ */
+public final class FpsAudio implements AutoCloseable {
+
+    private static final int SAMPLE_RATE = 22_050;
+    private static final String CACHE_DIRECTORY = "fps-audio-v1/";
+
+    private final Sound shot;
+    private final Sound magazineRelease;
+    private final Sound magazineInsert;
+    private final Sound boltRelease;
+
+    public FpsAudio() {
+        shot = loadSound("ak47-report.wav", synthesizeShot());
+        magazineRelease = loadSound("ak47-mag-release.wav", synthesizeMechanic(0));
+        magazineInsert = loadSound("ak47-mag-insert.wav", synthesizeMechanic(1));
+        boltRelease = loadSound("ak47-bolt-release.wav", synthesizeMechanic(2));
+    }
+
+    /** Play only the one-shot events newly emitted by the Rust simulation. */
+    public void playEvents(int flags) {
+        play(shot, flags, RustFpsBridge.EVENT_SHOT, 0.92f);
+        play(magazineRelease, flags, RustFpsBridge.EVENT_RELOAD_STARTED, 0.82f);
+        play(magazineInsert, flags, RustFpsBridge.EVENT_MAGAZINE_INSERTED, 0.88f);
+        play(boltRelease, flags, RustFpsBridge.EVENT_BOLT_RELEASED, 0.86f);
+    }
+
+    private static void play(Sound sound, int flags, int event, float volume) {
+        if (sound != null && (flags & event) != 0) {
+            sound.play(volume);
+        }
+    }
+
+    private static Sound loadSound(String name, byte[] generatedWave) {
+        try {
+            FileHandle file = Gdx.files.local(CACHE_DIRECTORY + name);
+            file.parent().mkdirs();
+            if (!file.exists()) {
+                file.writeBytes(generatedWave, false);
+            }
+            return Gdx.audio.newSound(file);
+        } catch (RuntimeException error) {
+            // Missing audio support must not prevent the FPS scene from starting.
+            return null;
+        }
+    }
+
+    private static byte[] synthesizeShot() {
+        final float duration = 0.43f;
+        final int count = Math.max(1, (int)(SAMPLE_RATE * duration));
+        final short[] samples = new short[count];
+        int random = 0x41C64E6D;
+
+        for (int i = 0; i < count; i++) {
+            float time = i / (float)SAMPLE_RATE;
+            random ^= random << 13;
+            random ^= random >>> 17;
+            random ^= random << 5;
+            float noise = ((random & 0xffff) / 32767.5f) - 1.0f;
+
+            // A sharp muzzle crack over a heavier receiver/body impulse.
+            float transient = noise * 0.48f * (float)Math.exp(-time * 92.0f);
+            float bodyEnvelope = (float)Math.exp(-time * 8.8f);
+            float body = (float)Math.sin(2.0 * Math.PI * 92.0 * time) * 0.43f * bodyEnvelope;
+            float receiver = (float)Math.sin(2.0 * Math.PI * 178.0 * time) * 0.18f
+                    * (float)Math.exp(-time * 17.0f);
+            float metallic = (float)Math.sin(2.0 * Math.PI * 1_180.0 * time) * 0.095f
+                    * (float)Math.exp(-time * 24.0f);
+            float roomNoise = noise * 0.10f * (float)Math.exp(-time * 21.0f);
+
+            float echo = 0.0f;
+            if (time > 0.085f) {
+                float delay = time - 0.085f;
+                echo += (float)Math.sin(2.0 * Math.PI * 112.0 * delay) * 0.16f
+                        * (float)Math.exp(-delay * 15.0f);
+            }
+            if (time > 0.175f) {
+                float delay = time - 0.175f;
+                echo += (float)Math.sin(2.0 * Math.PI * 78.0 * delay) * 0.085f
+                        * (float)Math.exp(-delay * 18.0f);
+            }
+
+            samples[i] = toPcm(transient + body + receiver + metallic + roomNoise + echo);
+        }
+        return toWave(samples);
+    }
+
+    /**
+     * 0 = magazine release, 1 = magazine insertion, 2 = charging-handle release.
+     * Each sample has a different click/scrape/thud envelope.
+     */
+    private static byte[] synthesizeMechanic(int kind) {
+        final float duration = kind == 1 ? 0.29f : 0.24f;
+        final int count = Math.max(1, (int)(SAMPLE_RATE * duration));
+        final short[] samples = new short[count];
+        int random = 0x6D2B79F5 ^ (kind * 0x9E3779B9);
+
+        for (int i = 0; i < count; i++) {
+            float time = i / (float)SAMPLE_RATE;
+            random ^= random << 13;
+            random ^= random >>> 17;
+            random ^= random << 5;
+            float noise = ((random & 0xffff) / 32767.5f) - 1.0f;
+            float value;
+
+            if (kind == 0) {
+                // A springy latch click, followed by a short metallic scrape.
+                value = click(time, 0.012f, 0.070f, 0.22f, 1_650.0f)
+                        + click(time, 0.105f, 0.045f, 0.16f, 920.0f);
+                if (time > 0.025f && time < 0.115f) {
+                    float phase = (time - 0.025f) / 0.09f;
+                    value += noise * 0.12f * (float)Math.sin(Math.PI * phase);
+                    value += (float)Math.sin(2.0 * Math.PI * (1_050.0f - 480.0f * phase) * time)
+                            * 0.075f * (float)Math.sin(Math.PI * phase);
+                }
+            } else if (kind == 1) {
+                // The fresh magazine seats with a low polymer/metal thud and two retaining clicks.
+                value = click(time, 0.018f, 0.075f, 0.22f, 138.0f)
+                        + click(time, 0.105f, 0.050f, 0.20f, 1_320.0f)
+                        + click(time, 0.168f, 0.035f, 0.10f, 2_050.0f);
+                value += noise * 0.075f * (float)Math.exp(-Math.abs(time - 0.12f) * 45.0f);
+            } else {
+                // Charging handle travel: short metallic sliding friction, then a hard release.
+                if (time > 0.015f && time < 0.135f) {
+                    float phase = (time - 0.015f) / 0.12f;
+                    float envelope = (float)Math.sin(Math.PI * phase);
+                    float sweep = 470.0f + phase * 1_050.0f;
+                    value = noise * 0.15f * envelope
+                            + (float)Math.sin(2.0 * Math.PI * sweep * time) * 0.09f * envelope;
+                } else {
+                    value = 0.0f;
+                }
+                value += click(time, 0.148f, 0.060f, 0.24f, 1_480.0f);
+                value += click(time, 0.194f, 0.035f, 0.08f, 2_100.0f);
+            }
+
+            samples[i] = toPcm(value);
+        }
+        return toWave(samples);
+    }
+
+    private static float click(float time, float start, float decay, float amplitude, float frequency) {
+        float local = time - start;
+        if (local < 0.0f) {
+            return 0.0f;
+        }
+        float envelope = (float)Math.exp(-local / Math.max(0.001f, decay));
+        float fundamental = (float)Math.sin(2.0 * Math.PI * frequency * local);
+        float overtone = (float)Math.sin(2.0 * Math.PI * frequency * 2.37f * local);
+        return amplitude * envelope * (0.72f * fundamental + 0.28f * overtone);
+    }
+
+    private static short toPcm(float sample) {
+        // Soft clipping keeps the transient punchy without hard digital clipping.
+        float clipped = (float)Math.tanh(sample * 1.35f) / (float)Math.tanh(1.35f);
+        return (short)Math.round(Math.max(-1.0f, Math.min(1.0f, clipped)) * 30_500.0f);
+    }
+
+    private static byte[] toWave(short[] samples) {
+        int dataLength = samples.length * 2;
+        byte[] wave = new byte[44 + dataLength];
+        ascii(wave, 0, "RIFF");
+        littleInt(wave, 4, 36 + dataLength);
+        ascii(wave, 8, "WAVE");
+        ascii(wave, 12, "fmt ");
+        littleInt(wave, 16, 16);
+        littleShort(wave, 20, 1); // PCM
+        littleShort(wave, 22, 1); // Mono
+        littleInt(wave, 24, SAMPLE_RATE);
+        littleInt(wave, 28, SAMPLE_RATE * 2);
+        littleShort(wave, 32, 2);
+        littleShort(wave, 34, 16);
+        ascii(wave, 36, "data");
+        littleInt(wave, 40, dataLength);
+
+        for (int i = 0; i < samples.length; i++) {
+            littleShort(wave, 44 + i * 2, samples[i]);
+        }
+        return wave;
+    }
+
+    private static void ascii(byte[] target, int offset, String text) {
+        for (int i = 0; i < text.length(); i++) {
+            target[offset + i] = (byte)text.charAt(i);
+        }
+    }
+
+    private static void littleInt(byte[] target, int offset, int value) {
+        target[offset] = (byte)(value & 0xff);
+        target[offset + 1] = (byte)((value >>> 8) & 0xff);
+        target[offset + 2] = (byte)((value >>> 16) & 0xff);
+        target[offset + 3] = (byte)((value >>> 24) & 0xff);
+    }
+
+    private static void littleShort(byte[] target, int offset, int value) {
+        target[offset] = (byte)(value & 0xff);
+        target[offset + 1] = (byte)((value >>> 8) & 0xff);
+    }
+
+    @Override
+    public void close() {
+        dispose(shot);
+        dispose(magazineRelease);
+        dispose(magazineInsert);
+        dispose(boltRelease);
+    }
+
+    private static void dispose(Sound sound) {
+        if (sound != null) {
+            sound.dispose();
+        }
+    }
+}

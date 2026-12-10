@@ -27,9 +27,15 @@ const MAX_MAP_CELLS: usize = 65_536;
 const MAX_RAY_DISTANCE: f32 = 64.0;
 const ENEMY_SIGHT_RANGE: f32 = 8.0;
 const ENEMY_RADIUS: f32 = 0.4;
-const OUTPUT_FLOATS: usize = 29;
+const OUTPUT_FLOATS: usize = 31;
 const COLUMN_FLOATS: usize = 5;
-const LOOK_SENSITIVITY_RADIANS_PER_PIXEL: f32 = 0.0025;
+const LOOK_SENSITIVITY_RADIANS_PER_PIXEL: f32 = 0.0040;
+
+const EVENT_SHOT: u32 = 1;
+const EVENT_RELOAD_STARTED: u32 = 2;
+const EVENT_MAGAZINE_INSERTED: u32 = 4;
+const EVENT_BOLT_RELEASED: u32 = 8;
+const MAGAZINE_INSERT_PROGRESS: f32 = 0.52;
 
 static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
 static SESSIONS: OnceLock<Mutex<HashMap<jlong, AndroidFpsSession>>> = OnceLock::new();
@@ -60,6 +66,8 @@ struct AndroidFpsSession {
     last_step_count: f32,
     viewmodel_bob_phase: f32,
     camera_yaw_sway: f32,
+    frame_event_flags: u32,
+    last_reload_progress: f32,
 }
 
 #[derive(Clone, Copy)]
@@ -158,6 +166,8 @@ impl AndroidFpsSession {
             last_step_count: 0.0,
             viewmodel_bob_phase: 0.0,
             camera_yaw_sway: 0.0,
+            frame_event_flags: 0,
+            last_reload_progress: 0.0,
         })
     }
 
@@ -247,9 +257,14 @@ impl AndroidFpsSession {
         self.pending_look_x = 0.0;
         self.pending_look_y = 0.0;
 
+        self.frame_event_flags = 0;
+
         if self.pending_reload {
-            // An empty magazine or an active reload is a normal no-op input.
-            let _ = self.runtime.start_reload();
+            // Rust accepts or rejects reloads; these flags are presentation events only.
+            if self.runtime.start_reload().is_ok() {
+                self.frame_event_flags |= EVENT_RELOAD_STARTED;
+                self.last_reload_progress = 0.0;
+            }
             self.pending_reload = false;
         }
 
@@ -286,6 +301,18 @@ impl AndroidFpsSession {
                     collision,
                 )
                 .map_err(|error| error.to_string())?;
+            if frame.weapon.shot.is_some() {
+                self.frame_event_flags |= EVENT_SHOT;
+            }
+            if self.last_reload_progress < MAGAZINE_INSERT_PROGRESS
+                && frame.weapon.reload_progress >= MAGAZINE_INSERT_PROGRESS
+            {
+                self.frame_event_flags |= EVENT_MAGAZINE_INSERTED;
+            }
+            if frame.weapon.reload_finished {
+                self.frame_event_flags |= EVENT_BOLT_RELEASED;
+            }
+            self.last_reload_progress = frame.weapon.reload_progress;
             self.last_frame = Some(frame);
 
             // Advance the weapon bob only from post-collision velocity. Pushing into
@@ -359,6 +386,10 @@ impl AndroidFpsSession {
             effects.sensor_grain,
             effects.chromatic_aberration,
             effects.scanline_strength,
+            frame
+                .map(|value| value.weapon.reload_progress)
+                .unwrap_or(0.0),
+            self.frame_event_flags as f32,
         ]
     }
 }
@@ -483,7 +514,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     if output_len != OUTPUT_FLOATS {
         throw_argument(
             &mut env,
-            "FPS state output array must contain exactly 29 floats",
+            "FPS state output array must contain exactly 31 floats",
         );
         return 0;
     }
@@ -775,6 +806,63 @@ mod tests {
     }
 
     #[test]
+    fn reload_timeline_emits_start_insert_and_bolt_events_from_rust() {
+        let mut session = test_session();
+        let idle = FrameControls {
+            move_forward: 0.0,
+            move_right: 0.0,
+            look_x: 0.0,
+            look_y: 0.0,
+            sprint: false,
+            trigger_held: false,
+        };
+
+        session
+            .step(1.0 / SIMULATION_HZ as f64, idle, true)
+            .unwrap();
+        assert_ne!(session.frame_event_flags & EVENT_RELOAD_STARTED, 0);
+        assert!(session.last_reload_progress > 0.0);
+
+        let mut insert_seen = false;
+        for _ in 0..150 {
+            session
+                .step(1.0 / SIMULATION_HZ as f64, idle, false)
+                .unwrap();
+            if session.frame_event_flags & EVENT_MAGAZINE_INSERTED != 0 {
+                insert_seen = true;
+                break;
+            }
+        }
+        assert!(
+            insert_seen,
+            "magazine insert event must occur at its reload keyframe"
+        );
+
+        let mut bolt_seen = false;
+        for _ in 0..160 {
+            session
+                .step(1.0 / SIMULATION_HZ as f64, idle, false)
+                .unwrap();
+            if session.frame_event_flags & EVENT_BOLT_RELEASED != 0 {
+                bolt_seen = true;
+                break;
+            }
+        }
+        assert!(
+            bolt_seen,
+            "bolt release event must occur when reload completes"
+        );
+        assert_eq!(
+            session.last_frame.as_ref().unwrap().weapon.reload_progress,
+            1.0
+        );
+
+        let snapshot = session.state_snapshot();
+        assert_eq!(snapshot[29], 1.0);
+        assert_eq!(snapshot[30], session.frame_event_flags as f32);
+    }
+
+    #[test]
     fn touch_look_pixels_apply_rust_sensitivity_once() {
         let mut session = test_session();
         session
@@ -851,7 +939,7 @@ mod tests {
     #[test]
     fn render_column_output_contains_bodycam_projection_bounds_per_ray() {
         assert_eq!(COLUMN_FLOATS, 5);
-        assert_eq!(OUTPUT_FLOATS, 29);
+        assert_eq!(OUTPUT_FLOATS, 31);
     }
 
     #[test]

@@ -74,6 +74,8 @@ pub struct WeaponFrame {
     pub magazine: u16,
     pub reserve: u16,
     pub recoil: f32,
+    /// Normalized reload animation progress in [0, 1].
+    pub reload_progress: f32,
     pub reloading: bool,
     pub empty: bool,
 }
@@ -167,6 +169,14 @@ impl WeaponState {
             }
         }
 
+        let reload_progress = if reload_finished {
+            1.0
+        } else {
+            self.reload_remaining
+                .map(|remaining| (1.0 - remaining / self.spec.reload_seconds).clamp(0.0, 1.0))
+                .unwrap_or(0.0)
+        };
+
         let shot = if input.trigger_held
             && self.reload_remaining.is_none()
             && self.fire_cooldown <= f32::EPSILON
@@ -190,6 +200,7 @@ impl WeaponState {
             magazine: self.magazine,
             reserve: self.reserve,
             recoil: self.recoil,
+            reload_progress,
             reloading: self.reload_remaining.is_some(),
             empty: self.magazine == 0,
         })
@@ -251,6 +262,27 @@ mod tests {
         assert_eq!(gun.magazine(), 30);
         assert_eq!(gun.reserve(), 1);
         assert!(!gun.is_reloading());
+    }
+
+    #[test]
+    fn reload_progress_tracks_the_physical_reload_timeline() {
+        let mut gun = WeaponState::new(AK47_GAMEPLAY_PROFILE, 10, 20).unwrap();
+        gun.start_reload().unwrap();
+
+        let quarter = gun.advance(0.525, WeaponInput::default()).unwrap();
+        assert!((quarter.reload_progress - 0.25).abs() < 0.001);
+        assert!(quarter.reloading);
+
+        let half = gun.advance(0.525, WeaponInput::default()).unwrap();
+        assert!((half.reload_progress - 0.5).abs() < 0.001);
+
+        let finished = gun.advance(1.06, WeaponInput::default()).unwrap();
+        assert_eq!(finished.reload_progress, 1.0);
+        assert!(finished.reload_finished);
+        assert!(!finished.reloading);
+
+        let idle = gun.advance(1.0 / 120.0, WeaponInput::default()).unwrap();
+        assert_eq!(idle.reload_progress, 0.0);
     }
 
     #[test]

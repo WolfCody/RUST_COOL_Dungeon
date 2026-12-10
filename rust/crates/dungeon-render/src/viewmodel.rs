@@ -24,6 +24,8 @@ pub struct ViewmodelPose {
     pub camera_pitch: f32,
     /// Small horizontal look sway in radians.
     pub camera_yaw_sway: f32,
+    /// Normalized reload timeline supplied by the Rust weapon simulation.
+    pub reload_progress: f32,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -71,6 +73,7 @@ impl std::error::Error for ViewmodelError {}
 struct MeshTriangle {
     points: [[f32; 3]; 3],
     base_color: [f32; 3],
+    is_magazine: bool,
 }
 
 #[derive(Debug)]
@@ -134,6 +137,7 @@ fn parse_obj(obj: &str, mtl: &str) -> Result<ViewmodelMesh, ViewmodelError> {
     let mut vertices: Vec<[f32; 3]> = Vec::new();
     let mut triangles = Vec::new();
     let mut active_material: Option<[f32; 3]> = None;
+    let mut magazine_group = false;
 
     for line in obj.lines() {
         let mut fields = line.split_whitespace();
@@ -157,6 +161,9 @@ fn parse_obj(obj: &str, mtl: &str) -> Result<ViewmodelMesh, ViewmodelError> {
                     return Err(ViewmodelError::InvalidObjVertex);
                 }
                 vertices.push(point);
+            }
+            Some("g") => {
+                magazine_group = fields.next() == Some("magazine");
             }
             Some("usemtl") => {
                 let name = fields.next().ok_or(ViewmodelError::MissingMaterial)?;
@@ -200,6 +207,7 @@ fn parse_obj(obj: &str, mtl: &str) -> Result<ViewmodelMesh, ViewmodelError> {
                             vertices[indices[index + 1]],
                         ],
                         base_color: color,
+                        is_magazine: magazine_group,
                     });
                 }
             }
@@ -253,6 +261,32 @@ fn shade_triangle(points: [[f32; 3]; 3], base: [f32; 3]) -> [f32; 3] {
         (base[1] * intensity + 0.014).clamp(0.0, 1.0),
         (base[2] * intensity + 0.018).clamp(0.0, 1.0),
     ]
+}
+
+fn animate_magazine(mut point: [f32; 3], progress: f32) -> [f32; 3] {
+    let progress = progress.clamp(0.0, 1.0);
+    let (drop, angle) = if progress < 0.28 {
+        let phase = progress / 0.28;
+        (0.24 * phase, -0.13 * phase)
+    } else if progress < 0.50 {
+        (0.24, -0.13)
+    } else if progress < 0.70 {
+        let phase = (progress - 0.50) / 0.20;
+        (0.24 * (1.0 - phase), -0.13 * (1.0 - phase))
+    } else {
+        (0.0, 0.0)
+    };
+
+    // Rock the magazine out of the magwell, lower it, then seat it again.
+    let center_x = 0.02;
+    let center_y = -0.29;
+    let relative_x = point[0] - center_x;
+    let relative_y = point[1] - center_y;
+    let cosine = angle.cos();
+    let sine = angle.sin();
+    point[0] = center_x + relative_x * cosine - relative_y * sine;
+    point[1] = center_y + relative_x * sine + relative_y * cosine - drop;
+    point
 }
 
 fn transform_vertex(
@@ -318,6 +352,7 @@ pub fn render_ak47_viewmodel(
         || !pose.bob_phase.is_finite()
         || !pose.camera_pitch.is_finite()
         || !pose.camera_yaw_sway.is_finite()
+        || !pose.reload_progress.is_finite()
     {
         return Err(ViewmodelError::NonFinitePose);
     }
@@ -334,11 +369,20 @@ pub fn render_ak47_viewmodel(
 
     let mut projected = Vec::with_capacity(mesh.triangles.len());
     for triangle in &mesh.triangles {
-        let (a, depth_a) = transform_vertex(triangle.points[0], width, height, pose);
-        let (b, depth_b) = transform_vertex(triangle.points[1], width, height, pose);
-        let (c, depth_c) = transform_vertex(triangle.points[2], width, height, pose);
+        let points = if triangle.is_magazine {
+            [
+                animate_magazine(triangle.points[0], pose.reload_progress),
+                animate_magazine(triangle.points[1], pose.reload_progress),
+                animate_magazine(triangle.points[2], pose.reload_progress),
+            ]
+        } else {
+            triangle.points
+        };
+        let (a, depth_a) = transform_vertex(points[0], width, height, pose);
+        let (b, depth_b) = transform_vertex(points[1], width, height, pose);
+        let (c, depth_c) = transform_vertex(points[2], width, height, pose);
         let depth = (depth_a + depth_b + depth_c) / 3.0;
-        let color = shade_triangle(triangle.points, triangle.base_color);
+        let color = shade_triangle(points, triangle.base_color);
         projected.push(ProjectedTriangle {
             vertices: [a, b, c],
             color,
@@ -388,6 +432,13 @@ mod tests {
         let mesh = ak47_mesh().unwrap();
         assert!(mesh.triangles.len() > 500);
         assert!(mesh.triangles.len() < 2_000);
+        assert!(
+            mesh.triangles
+                .iter()
+                .filter(|triangle| triangle.is_magazine)
+                .count()
+                > 10
+        );
         assert!(mesh
             .triangles
             .iter()
@@ -428,6 +479,25 @@ mod tests {
         )
         .unwrap();
         assert_ne!(idle, moving);
+    }
+
+    #[test]
+    fn reload_progress_moves_the_ak_magazine_mesh() {
+        let count = ak47_viewmodel_triangle_count().unwrap() * FLOATS_PER_TRIANGLE;
+        let mut idle = vec![0.0; count];
+        let mut reload = vec![0.0; count];
+        render_ak47_viewmodel(1080.0, 2400.0, ViewmodelPose::default(), &mut idle).unwrap();
+        render_ak47_viewmodel(
+            1080.0,
+            2400.0,
+            ViewmodelPose {
+                reload_progress: 0.35,
+                ..ViewmodelPose::default()
+            },
+            &mut reload,
+        )
+        .unwrap();
+        assert_ne!(idle, reload);
     }
 
     #[test]
