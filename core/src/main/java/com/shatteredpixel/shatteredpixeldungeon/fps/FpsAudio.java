@@ -15,7 +15,7 @@ import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
  */
 public final class FpsAudio implements AutoCloseable {
 
-    // v9 stores distinct AK/Saiga reports, casing drops and stone footsteps.
+    // v10 separates unchanged owner-approved recordings from earlier processed caches.
     private static final String CACHE_DIRECTORY = "fps-audio-v10/";
 
     private final RustFpsBridge bridge;
