@@ -504,3 +504,36 @@ Source inspection confirms more precise Shaman semantics than the family summary
 - Next implementation step: add typed enemy magic attack payloads plus explicit timed player status effects using existing Rust buff-clock/timed-effect kernels; keep rendering/audio separate from simulation and do not widen the five-field JNI Mob record just to carry ability details. Use existing profile integer or a versioned record only if the contract genuinely needs more data.
 - Warlock's Degrade differs: it reduces effective upgrade levels of owned/equipped items for 30 seconds. In the current session-local FPS inventory, this needs an explicit item-level parity adapter before being represented as a generic weapon-damage penalty.
 
+---
+
+## 17. Final Android verification after PR #415 — 2026-12-10
+
+This section supersedes the pending Android status in section 16.
+
+- Current `main0` head at this check: `d99d03c8066c85f3969731f1484bcc92eb15da73` (documentation PR #416 merge commit).
+- Mainline Android build workflow **#611** (run ID `48497678383`) completed successfully on code merge commit `b8b1770d857a905b584ababd0a3100e9bbf28741`.
+- All Android gates passed: JDK/SDK setup, compile SDK/build-tools/NDK install, Rust Android targets, cargo-ndk, `Build Android debug APK`, `Verify APK output and Rust JNI libraries`, and `Upload Android debug APK`.
+- Verified artifact: `rust-cool-dungeon-debug-apk`, 41,285,169 bytes, available until 2026-12-24. Treat it as a CI debug build artifact, not a release-signed package or physical-device runtime certification.
+- Rust checks **#777** (run ID `48497678372`) passed formatting, the full Rust workspace tests, Clippy and migration metrics on the exact same code merge commit `b8b1770d857a905b584ababd0a3100e9bbf28741`.
+- The merged PR #415 syntax repair restores valid source in `audio_engine.rs` and `viewmodel.rs` without reverting the intended AK-102/audio/muzzle/recoil additions from PR #413.
+- PR #416, which added section 16 and updated the Rust migration baseline, was merged by owner `WolfCody` as `d99d03c8066c85f3969731f1484bcc92eb15da73`.
+
+### Next implementation target: Shaman attack + timed effects
+
+Use the original source semantics in [MOB_BEHAVIOR_INVENTORY.md](MOB_BEHAVIOR_INVENTORY.md):
+- Shaman variants use a one-second `MAGIC_BOLT` zap; successful hit rolls 6–15 damage with a 50% debuff chance. The damage source is `EarthenBolt`, distinct from DM100's `LightningBolt`.
+- Red: Weakness 20s (attacker's outgoing damage multiplier 0.67).
+- Blue: Vulnerable 20s (defender's incoming damage multiplier 1.33 after armour).
+- Purple: Hex 30s (attacker accuracy and defender evasion rolls each receive a 0.8 multiplier).
+- VaultShaman stores a random type 0–4 in its Bundle: 0/1 Weakness, 2/3 Vulnerable, 4 Hex. Preserve this selected identity across campaign/FPS snapshots before claiming VaultShaman parity.
+- Current Rust FPS has no legacy hit-probability roll for firearm hitscan. Do not pretend Hex has exact parity by applying an arbitrary visual sway; implement and test a deterministic accuracy/spread rule or defer the gameplay modifier until that subsystem exists.
+- The existing Rust `JavaRandom` in `dungeon-core::rng` can provide seeded deterministic 50% debuff rolls. Seed/stream ownership must be explicit and reproducible.
+- Add a distinct `EarthenBolt` damage kind, explicit timed player-effect state, and the proper 50% effect roll. Keep the shared damage pipeline and do not change the five-int Mob record or 551-float frame ABI unless a separately versioned change is justified.
+
+### Current verified completion gates
+
+- Rust checks #777: success on `b8b1770d857a905b584ababd0a3100e9bbf28741`.
+- Android build #611: success on the same code merge commit; APK artifact and all Rust JNI libraries verified and uploaded.
+- Current Rust SLOC baseline remains 14,793 Rust / 183,473 total = **8.06%** on that exact code merge commit. The documentation-only merge to `d99d03c` does not change production SLOC.
+- The CI debug APK does not replace device smoke testing, rendering/thermal profiling, camera calibration or a play-through of the seeded campaign.
+
