@@ -79,9 +79,10 @@ pub fn advance_combat(
 
     let mut impacts = Vec::<ShotImpact>::new();
     if let Some(shot) = weapon_frame.shot {
-        let direction = aim_ray.direction.normalized().map_err(|_| {
-            CombatError::Hitscan(HitscanError::ZeroDirection)
-        })?;
+        let direction = aim_ray
+            .direction
+            .normalized()
+            .map_err(|_| CombatError::Hitscan(HitscanError::ZeroDirection))?;
         let right = Vec3::new(direction.y, -direction.x, 0.0)
             .normalized()
             .unwrap_or(Vec3::new(1.0, 0.0, 0.0));

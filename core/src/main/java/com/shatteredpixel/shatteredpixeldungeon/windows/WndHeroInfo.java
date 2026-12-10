@@ -212,8 +212,8 @@ public class WndHeroInfo extends WndTabbed {
 					break;
 				case WOLF_OPERATOR:
 					icons = new Image[]{ new ItemSprite(ItemSpriteSheet.CROSSBOW),
-							new ItemSprite(ItemSpriteSheet.POTION_HEALING),
-							new ItemSprite(ItemSpriteSheet.SCROLL_RAGE)};
+							new ItemSprite(ItemSpriteSheet.Icons.POTION_HEALING),
+							new ItemSprite(ItemSpriteSheet.Icons.SCROLL_RAGE)};
 					break;
 			}
 			for (Image im : icons) {

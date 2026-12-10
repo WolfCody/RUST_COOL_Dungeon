@@ -237,8 +237,8 @@ impl AndroidFpsSession {
         let player_health = FpsTargetState::new(1, CharacterVitals::new(player_hp, player_hp));
         let weapon = WeaponState::new(AK102_GAMEPLAY_PROFILE, 30, u16::MAX)
             .map_err(|error| error.to_string())?;
-        let saiga12_weapon = WeaponState::new(SAIGA12_GAMEPLAY_PROFILE, 8, 40)
-            .map_err(|error| error.to_string())?;
+        let saiga12_weapon =
+            WeaponState::new(SAIGA12_GAMEPLAY_PROFILE, 8, 40).map_err(|error| error.to_string())?;
         if enemy_spawns.len() > MAX_RENDERED_ENEMIES {
             return Err(format!(
                 "FPS arena supports at most {MAX_RENDERED_ENEMIES} enemies"
@@ -1558,7 +1558,11 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         return 0;
     }
     let snapshot = session.state_snapshot();
-    let max_recoil = if session.active_weapon_saiga { 0.72 } else { 0.42 };
+    let max_recoil = if session.active_weapon_saiga {
+        0.72
+    } else {
+        0.42
+    };
     let pose = ViewmodelPose {
         recoil: snapshot[7] / max_recoil,
         bob_phase: snapshot[19],
