@@ -9,7 +9,7 @@ The FPS weapon audio uses redistributable recordings rather than audio extracted
 
 The source recording is CC0. The game should keep the shot, reload and mechanical event levels under the user's global SFX volume setting. Do not increase output gain beyond normalized peak merely to make the sound seem louder; preserve transient dynamics and avoid clipping.
 
-When a recorded sample is unavailable, `rust/crates/dungeon-audio` generates the same deterministic mono 22.05 kHz PCM WAV fallbacks for the rifle report, magazine release, magazine insertion and charging-handle release. The Android gameplay JNI exposes these buffers to the LibGDX fallback path, so Java does not synthesize audio.
+The four approved AK recordings are required assets: they are loaded directly and no synthesized rifle-shot fallback exists. Procedural placeholders remain for some non-AK events (including the Saiga report, casing drops, footsteps and selected reload-mechanic cues); these are not authentic field recordings and are not the final audio set.
 
 
 ## Rust audio runtime extension
