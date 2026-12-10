@@ -244,3 +244,40 @@ Screenshots: `1002804403.jpg` (FPS) and `1002804402.jpg` (2D).
 - Source inspection confirms the Rust movement controller derives horizontal forward as `(sin(yaw), cos(yaw))`, and the Java GLES renderer uses the same horizontal direction basis. The initial evidence does not justify globally flipping the world Y axis.
 - The supplied screenshot's target delta is strongly left-of-centre relative to yaw 190°; the target bearing is about 252°. The next test should align yaw to the explicit bearing and confirm whether the rat enters the camera frustum.
 - If alignment still fails with `IN FOV`, compare Rust enemy cell coordinates, Java map cell coordinates, and a temporary marker at the exact enemy centre. Only then consider coordinate transforms or view-projection changes.
+
+
+## Owner device report — enemy elevation impression and round-trip position/HP sync (2026-12-10, ~21:35 local)
+
+Screenshots provided by the owner through ibb.co:
+- https://ibb.co/ZpTkBPnZ
+- https://ibb.co/MkFwS6Rb
+- Direct image URLs supplied in the chat:
+  - https://i.ibb.co/Q3m1PR25/Screenshot-2026-12-10-21-35-48-679-com-shatteredpixel-shatteredpixeldungeon-indev.jpg
+  - https://i.ibb.co/wh5GgsKT/Screenshot-2026-12-10-21-35-33-392-com-shatteredpixel-shatteredpixeldungeon-indev.jpg
+
+The external image host could not be fetched by the development environment during this pass, so the exact pixels are not independently inspected here. Record the following as owner-reported observations, not tool-verified image conclusions:
+
+### Confirmed by owner
+
+- Rats/enemies still appear visually "above" the player / near the top of the 3D view, similar to the earlier snake issue. This remains an unresolved presentation/world-space bug.
+- The owner moved through the level in 3D, returned to 2D, and found the Hero at the same campaign tile reached in 3D.
+- Player HP also matched after returning to 2D.
+- This is an additional on-device confirmation that FPS-to-campaign synchronization preserves the Hero's grid position and HP for this tested round trip. Retain it as a regression requirement, alongside the earlier confirmed open-door state synchronization.
+
+### Source inspection: enemy model Z bounds
+
+In `FpsGpuRenderer.appendEnemyArchetype()`, current rat and snake geometry uses explicit model-space Z values near the floor:
+
+- Rat body center Z=0.43 with half-height 0.13; head center Z=0.47 with radius 0.14; leg boxes extend down close to the nominal floor.
+- Snake body segment centers are roughly Z=0.20–0.335 with radii around 0.08–0.105; head center Z=0.48 with radius 0.12.
+- Consequently, the current rat/snake mesh bounds are approximately Z=0.04–0.61, while the campaign snapshot still supplies a uniform floor Z=0.0 and ceiling Z=2.8.
+- These model constants do not put either mesh near the ceiling height. The "above" appearance is therefore not explained by the explicit enemy model Z values alone.
+
+### Next investigation
+
+1. Keep the owner-confirmed round-trip guarantees: player tile, player HP, open-door terrain state, enemy deaths and supported campaign interactions must remain consistent across 3D ↔ 2D.
+2. Add a temporary exact world-space marker at each selected enemy's Rust XY coordinate and show its computed model Z range, player eye Z and floor/ceiling Z in diagnostics.
+3. Verify the 2D tile-to-world XY transform and world mesh floor surface under the enemy marker. Check whether the model base is actually over its floor tile or whether the camera projection/target bearing makes it appear at the top of the image.
+4. Validate the view matrix's world-up axis (+Z), camera up vector, vertical FOV and framebuffer aspect using known points: player floor point, enemy foot point, wall top and ceiling plane.
+5. Do not raise/lower all enemies or invert the world axes to compensate for an apparent screen-space offset. Only change enemy Z after telemetry proves the model base is not on the corresponding floor height.
+6. Re-test the full return-to-2D interface immediately in the same application session; matching position/HP does not by itself prove that the HUD lifecycle defect is resolved.
