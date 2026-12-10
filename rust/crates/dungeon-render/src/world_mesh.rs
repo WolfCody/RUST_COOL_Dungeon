@@ -823,25 +823,30 @@ mod tests {
         tiles[4] = 11;
         let floors = vec![0.0; width * height];
         let ceilings = vec![2.8; width * height];
-        let pedestal =
-            build_grid_mesh(width, height, &solid, &tiles, &floors, &ceilings).unwrap();
-        assert!(pedestal.vertices.chunks_exact(WORLD_VERTEX_STRIDE).any(|vertex| {
-            (vertex[2] - 0.52).abs() < 0.001
-                && vertex[0] > 1.0
-                && vertex[0] < 2.0
-                && vertex[1] > 1.0
-                && vertex[1] < 2.0
-        }));
+        let pedestal = build_grid_mesh(width, height, &solid, &tiles, &floors, &ceilings).unwrap();
+        assert!(pedestal
+            .vertices
+            .chunks_exact(WORLD_VERTEX_STRIDE)
+            .any(|vertex| {
+                (vertex[2] - 0.52).abs() < 0.001
+                    && vertex[0] > 1.0
+                    && vertex[0] < 2.0
+                    && vertex[1] > 1.0
+                    && vertex[1] < 2.0
+            }));
 
         tiles[4] = 24;
         let well = build_grid_mesh(width, height, &solid, &tiles, &floors, &ceilings).unwrap();
-        assert!(well.vertices.chunks_exact(WORLD_VERTEX_STRIDE).any(|vertex| {
-            (vertex[2] - 0.62).abs() < 0.001
-                && vertex[0] > 1.0
-                && vertex[0] < 2.0
-                && vertex[1] > 1.0
-                && vertex[1] < 2.0
-        }));
+        assert!(well
+            .vertices
+            .chunks_exact(WORLD_VERTEX_STRIDE)
+            .any(|vertex| {
+                (vertex[2] - 0.62).abs() < 0.001
+                    && vertex[0] > 1.0
+                    && vertex[0] < 2.0
+                    && vertex[1] > 1.0
+                    && vertex[1] < 2.0
+            }));
     }
 
     #[test]
