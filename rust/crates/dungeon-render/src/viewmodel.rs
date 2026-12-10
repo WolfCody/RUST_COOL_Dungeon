@@ -1476,6 +1476,7 @@ mod tests {
             (MeshPart::Magazine, 10),
             (MeshPart::Bolt, 12),
             (MeshPart::Paws, 200),
+            (MeshPart::Flashlight, 36),
         ] {
             assert!(
                 mesh.triangles
@@ -1493,11 +1494,24 @@ mod tests {
             .collect::<Vec<_>>();
         assert!(paw_colors.iter().all(|component| *component <= 0.18));
         assert!(paw_colors.iter().any(|component| *component > 0.08));
+        let imported_black_finish = mesh
+            .triangles
+            .iter()
+            .filter(|triangle| {
+                matches!(
+                    triangle.part,
+                    MeshPart::Receiver | MeshPart::Bolt | MeshPart::Magazine
+                )
+            })
+            .flat_map(|triangle| triangle.base_color)
+            .collect::<Vec<_>>();
+        assert!(!imported_black_finish.is_empty());
+        assert!(imported_black_finish.iter().all(|component| *component <= 0.23));
         assert!(mesh
             .triangles
             .iter()
-            .any(|triangle| triangle.part != MeshPart::Paws
-                && triangle.base_color[0] > triangle.base_color[1] * 1.35));
+            .any(|triangle| triangle.part == MeshPart::Flashlight
+                && triangle.base_color[0] >= 0.15));
     }
 
     #[test]
