@@ -345,3 +345,31 @@ All five `user-attachments` images embedded in the issue were downloaded and vis
 4. Verify rat mesh face winding and normals with back-face culling enabled. Keep the production depth test/culling behavior; use a debug-only comparison to isolate the issue, not a permanent global culling disable.
 5. Validate water/stone floor tiles by showing their original terrain IDs in the debug overlay and comparing them against the 2D map/tooltips.
 6. Keep the tested campaign invariants: FPS-to-2D preserves Hero tile and HP; an opened door remains open. These are owner-confirmed successes and must not regress.
+
+
+## Root-cause fix — enemy meshes were wound inside-out (2026-12-10)
+
+### Exact defect found in source
+
+- `FpsGpuRenderer.updateCamera()` / `updateDynamicEnemies()` use the horizontal basis:
+  - forward = `(sin(yaw), cos(yaw))`
+  - right = `(cos(yaw), -sin(yaw))`
+  - up = `(0,0,1)`
+- This basis has `cross(forward, right).z = -1`: it is left-handed when treated as local `(forward, right, up)`.
+- The face index tables in `appendEnemyBox()` and `appendEnemyOctahedron()` were copied from a right-handed local basis. A direct signed-volume check at yaw=0 found all 12 box triangles and all 8 octahedron faces had a negative outward-facing dot product (box: -4 for each face in the test cube; octahedron: -1 for each face in the test octahedron).
+- The FPS render pass enables `GL_CULL_FACE` and `GL_BACK` before drawing world and enemy meshes. Consequently, the exterior faces of the generated enemy models were back-face culled, leaving missing/interior-looking surfaces and abnormal silhouettes. This is a concrete explanation for the rat looking like a fragmented oversized bright mass even when telemetry reports `REL 0`, `H-IN` and `V-IN`.
+
+### Fix committed
+
+- `78d6121`: `appendEnemyTriangle()` now swaps its second and third vertices before calculating the face normal and emitting the triangle. This corrects the winding and normal direction for all box- and octahedron-based enemy archetypes without disabling back-face culling, changing the camera, scaling enemies, or altering gameplay.
+- The change intentionally fixes the generator at the source rather than masking it by disabling `GL_CULL_FACE` for enemies.
+- Expected result on device: rat/snake silhouettes should become closed and consistently visible, with lighting on their exterior surfaces. Their existing dimensions and floor-relative Z values remain unchanged.
+- CI and physical-device validation are required before marking the rendering issue resolved.
+
+### Suggested on-device acceptance check
+
+1. Face the rat in the issue #463 setup where diagnostics showed `REL 0`, `H-IN`, `V-IN`.
+2. Verify the rat is now a compact recognizable quadruped with visible head/body/legs and sits on the floor, not a bright broken shell.
+3. Face a green snake and verify its segmented body and raised head remain visible from multiple yaw angles.
+4. Rotate around each enemy: no entire sides should disappear as the view changes; silhouettes and lighting should remain coherent.
+5. Confirm world walls still occlude enemies correctly and `GL_BACK` culling remains enabled for the normal world pass.
