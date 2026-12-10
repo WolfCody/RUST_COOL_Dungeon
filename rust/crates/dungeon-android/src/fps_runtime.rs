@@ -300,10 +300,8 @@ impl AndroidFpsSession {
             // The camera impact follows simulation time, not render-frame time,
             // so high and low frame rates produce the same recovery curve.
             self.camera_impact *= (-14.0 * fixed_delta).exp();
-            self.bolt_cycle_remaining =
-                (self.bolt_cycle_remaining - fixed_delta).max(0.0);
-            self.muzzle_flash_remaining =
-                (self.muzzle_flash_remaining - fixed_delta).max(0.0);
+            self.bolt_cycle_remaining = (self.bolt_cycle_remaining - fixed_delta).max(0.0);
+            self.muzzle_flash_remaining = (self.muzzle_flash_remaining - fixed_delta).max(0.0);
 
             let desired_camera_sway =
                 (-look_x_per_step * LOOK_SENSITIVITY_RADIANS_PER_PIXEL * 0.36).clamp(-0.075, 0.075);
@@ -380,10 +378,8 @@ impl AndroidFpsSession {
         let right = Vec2::new(yaw.cos(), -yaw.sin());
         let lateral_speed = velocity.x * right.x + velocity.y * right.y;
         let movement_strength = (velocity.length() / 6.5).clamp(0.0, 1.0);
-        let muzzle_flash = (self.muzzle_flash_remaining / MUZZLE_FLASH_SECONDS)
-            .clamp(0.0, 1.0);
-        let bolt_cycle = (self.bolt_cycle_remaining / BOLT_CYCLE_SECONDS)
-            .clamp(0.0, 1.0);
+        let muzzle_flash = (self.muzzle_flash_remaining / MUZZLE_FLASH_SECONDS).clamp(0.0, 1.0);
+        let bolt_cycle = (self.bolt_cycle_remaining / BOLT_CYCLE_SECONDS).clamp(0.0, 1.0);
         let impact = self.camera_impact.clamp(0.0, 1.0);
         let base_effects = CameraEffects::bodycam();
         let effects = CameraEffects {
