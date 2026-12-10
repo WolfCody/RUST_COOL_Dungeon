@@ -265,13 +265,19 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private int sceneWidth = -1;
     private int sceneHeight = -1;
     private float postTime;
+    private boolean firstRenderCheckpointed;
 
     public FpsGpuRenderer() {
+        com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: creating world shader");
         ShaderProgram.pedantic = false;
         worldShader = new ShaderProgram(WORLD_VERTEX, WORLD_FRAGMENT);
+        com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: world shader created");
         beamShader = new ShaderProgram(BEAM_VERTEX, BEAM_FRAGMENT);
+        com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: beam shader created");
         flashShader = new ShaderProgram(FLASH_VERTEX, FLASH_FRAGMENT);
+        com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: muzzle shader created");
         postShader = new ShaderProgram(QUAD_VERTEX, POST_FRAGMENT);
+        com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: post-process shader created");
         if (!worldShader.isCompiled()) {
             throw new IllegalStateException("GLES3 world shader failed: " + worldShader.getLog());
         }
@@ -304,12 +310,19 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 -1.0f,  1.0f, 0.0f, 0.0f
         });
 
+        com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: creating GPU meshes");
         enemyMesh = createDynamicWorldMesh(MAX_ENEMY_VERTICES);
         itemMesh = createDynamicWorldMesh(MAX_ITEM_VERTICES);
+        com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: creating color/depth framebuffer");
         ensureSceneBuffer(WORLD_WIDTH, WORLD_HEIGHT);
+        com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: constructor complete");
     }
 
     public void render(float[] state, float[] worldVertices, float[] weaponVertices) {
+        if (!firstRenderCheckpointed) {
+            com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer.render: first frame begin");
+            firstRenderCheckpointed = true;
+        }
         if (state == null || state.length < RustFpsBridge.STATE_FLOATS
                 || worldVertices == null || weaponVertices == null) {
             throw new IllegalArgumentException("FPS GPU frame data is incomplete");
@@ -396,6 +409,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
 
         drawRetroOutput(screenWidth, screenHeight, state);
+        if (firstRenderCheckpointed) {
+            com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer.render: first frame completed");
+            firstRenderCheckpointed = false;
+        }
     }
 
     private void uploadWorldIfChanged(float[] worldVertices) {
