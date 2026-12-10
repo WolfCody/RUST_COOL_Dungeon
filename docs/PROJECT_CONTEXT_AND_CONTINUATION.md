@@ -467,3 +467,40 @@ The earlier 8.01% measurement on `0b07a6e` remains historical only. Recalculate 
 6. Implement Necromancer-owned summons only together with dynamic Rust actor registration, minion identity/ownership, heal/adrenaline events and death cleanup.
 7. Preserve the original generated campaign map/seed, stable Mob refs, death/loot hooks and the gameplay `GridRaycaster`. Do not touch the GLES3 renderer or widen the JNI ABI without a separately versioned, tested contract.
 
+---
+
+## 16. Rust syntax recovery after PR #413 — 2026-12-10
+
+### What happened
+
+- Repository owner `WolfCody` merged PR #413 (`feature/ak102-realistic-light-muzzle-audio-recoil-20261210`) after the DM100 slice. That PR improved the AK-102 muzzle/audio/recoil path, but also introduced duplicated/incomplete Rust fragments in two files.
+- Mainline Rust checks #774 on merge commit `916ac5ec9d42dae6790d0245bb9233207c14ea19` stopped at parsing before tests:
+  - `rust/crates/dungeon-audio-android/src/audio_engine.rs`: an incomplete `.playback_rate(playback_rate)` builder chain was followed by a second `let playback_rate` declaration.
+  - `rust/crates/dungeon-render/src/viewmodel.rs`: `convert_imported_ak_to_ak102` had two nested duplicate function openers.
+- The first fix attempt also removed duplicate muzzle-socket copy and duplicate viewmodel test output-buffer declarations that rustfmt surfaced in the same file.
+
+### Focused repair merged
+
+- PR #415 (`fix(rust): repair audio and AK102 viewmodel syntax after PR #413`) was merged by owner `WolfCody` on 2026-12-10 as `b8b1770d857a905b584ababd0a3100e9bbf28741`.
+- The fix retains the intended Kira `PlaybackRate(f64)` and gain expression, one AK-102 conversion function, one muzzle-socket metadata copy and one test output buffer. The AK-102 audio/mesh/recoil improvements from PR #413 are not reverted.
+- Rust checks #776 passed on fix PR head `6ec3859ab1ea8ad614292a7021d045e6dadf15e8`; mainline Rust checks #777 also passed on merge commit `b8b1770d857a905b584ababd0a3100e9bbf28741`. Both passed formatting, the full workspace tests, Clippy and migration metrics.
+- Mainline Android build #611 (run ID `48497678383`) was still in progress at the time of this documentation update. Do not claim the post-PR-415 APK/JNI package is validated until its APK build, JNI-library verification and upload steps all succeed. Android build #609 on the fix branch is an earlier candidate run; use #611 for mainline verification.
+
+### Current authoritative state and metric
+
+- Mainline head at this update: `b8b1770d857a905b584ababd0a3100e9bbf28741`.
+- Latest successful mainline Rust inventory: workflow #777, run ID `48497678372`, exact merge commit `b8b1770d857a905b584ababd0a3100e9bbf28741`.
+- Production source inventory: 14,793 Rust lines, 168,680 Java/non-Rust lines, 183,473 total; Rust share **8.06%**, gap to 75% interim milestone **66.94 percentage points**.
+- PR #403 duplicate scene deletion, PR #411 DM100 special-attack slice, PR #413 AK/audio improvements, PR #414 durable docs and PR #415 syntax repair are all merged. Re-query PRs/Actions before later work because the owner may merge additional changes independently.
+
+### Next mob behavior slice — Shaman status effects
+
+Source inspection confirms more precise Shaman semantics than the family summary above:
+- All Shaman variants spend 1 second on a `MAGIC_BOLT` zap, roll NormalIntRange 6–15 damage, and on a successful hit apply their subclass debuff with 50% chance.
+- Red Shaman applies Weakness for 20 seconds; Blue applies Vulnerable for 20 seconds; Purple applies Hex for 30 seconds.
+- The base Shaman damage type is `EarthenBolt`, distinct from melee. Preserve a distinct magic damage kind rather than treating these as DM100's electrical bolt.
+- The original `Char.attack` math shows Weakness on the attacker reduces outgoing damage to 67%; Vulnerable on the defender multiplies post-armour incoming damage by 1.33; Hex reduces attacker accuracy to 0.8. These are source-specific rules and should be ported with matching fixed-step durations and tests, not guessed from their names.
+- `VaultShaman` selects one of five debuff types and serializes that type: 0/1 Weakness, 2/3 Vulnerable, 4 Hex. Preserve the chosen type across campaign snapshot/re-entry if VaultShaman behavior is migrated.
+- Next implementation step: add typed enemy magic attack payloads plus explicit timed player status effects using existing Rust buff-clock/timed-effect kernels; keep rendering/audio separate from simulation and do not widen the five-field JNI Mob record just to carry ability details. Use existing profile integer or a versioned record only if the contract genuinely needs more data.
+- Warlock's Degrade differs: it reduces effective upgrade levels of owned/equipped items for 30 seconds. In the current session-local FPS inventory, this needs an explicit item-level parity adapter before being represented as a generic weapon-damage penalty.
+
