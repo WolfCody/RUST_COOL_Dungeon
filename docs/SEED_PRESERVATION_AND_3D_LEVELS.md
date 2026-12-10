@@ -13,6 +13,9 @@ The FPS transition is a read-only adapter: FpsLevelSnapshot.captureCurrentFloor(
 3. RustFpsBridge.nativeCreateFromLevel transfers the tile grid, collision flags, entrance/exit, mobs, heaps and backpack snapshot once.
 4. dungeon-android builds a cached WorldMesh from the original terrain IDs.
 5. GLES3 uploads the mesh once and only refreshes it when the world-mesh revision changes (for example, a door changes state).
+6. During continuous FPS movement, the scene detects each newly crossed tile and invokes the original Java `Level.occupyCell(hero)` callback. This preserves the original trap/plant/web/water/grass/well/door behavior rather than implementing a parallel approximation in Rust.
+7. After callbacks, the adapter sends the current original tile map, collision mask, player HP/position, stable selected Mob records and nearby Heap records back to the Rust session through one JNI snapshot update. Rust validates the data and rebuilds the cached WorldMesh only when terrain/collision changed.
+8. Before invoking a legacy cell callback, selected Rust actor state is copied into the original campaign Hero/Mob objects. Original mobs killed by Rust combat are finalized through `Mob.die(hero)` to preserve XP, loot, badges and death callbacks.
 
 ## Seed compatibility
 
@@ -29,6 +32,18 @@ dungeon-render::world_mesh::build_grid_mesh converts the tile map into a triangl
 The current FPS adapter still supplies a uniform floor height (0.0) and ceiling height (2.8) for walkable cells. Chasms are rendered as deep pits, but true stair/ramp elevations and multi-storey vertical traversal still require elevation metadata and matching collision/physics support.
 
 Legacy terrain material restoration now distinguishes grass, water, embers, traps, entrances/exits, pedestals and wells. Passable pedestal/well tiles receive low-poly geometry without changing their original collision flags. The original tile IDs remain authoritative for gameplay interactions.
+
+## Active FPS cell effects and campaign reconciliation
+
+The first live campaign-cell interaction bridge is connected. It deliberately reuses the original Java `Level.occupyCell(hero)` callback whenever continuous Rust movement enters a new tile. This restores the original tile-entry handling for traps, plants, webs, water/grass, wells and doors without maintaining a second implementation of those rules.
+
+The resulting original map/collision/actor/heap state is copied back into the running Rust session through one coarse-grained JNI reconciliation call. The cached world mesh is rebuilt only when the map/collision data changes.
+
+Explicit limits remain:
+- Synchronization is bounded to the stable set of up to 32 Mob references and up to 64 visible Heap records captured when the FPS session starts.
+- Newly spawned mobs are not automatically registered into the active Rust session yet.
+- This is cell-entry behavior, not a complete port of turn-based `Actor.act()`, buff timers, hunger/regen ticks, all quest callbacks or every boss phase.
+- Device validation is still needed for teleporting traps, pit/fall transitions, chained cell effects and quest/boss-specific cell interactions.
 
 ## Mob restoration
 

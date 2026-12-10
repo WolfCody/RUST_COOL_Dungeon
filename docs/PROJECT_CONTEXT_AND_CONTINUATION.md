@@ -152,10 +152,25 @@ The stable mapping is in `FpsLevelSnapshot.enemyVisualKind(Mob)`; Rust consumes 
 - At most 32 living enemy mobs are transferred to one FPS session. The adapter selects the nearest candidates to the hero/spawn cell; unselected actors remain in the original campaign.
 - Up to 64 visible item heaps are snapshotted.
 - The Java snapshot retains original `Mob` references in the same order as the Rust enemy snapshot. Preserve this stable ordering/identity contract.
-- When leaving FPS mode, copy back valid positions/health and finalize dead original mobs through original campaign death hooks. Do not silently delete them or bypass loot/XP.
+- The scene now reconciles player/selected-mob positions and HP with original campaign objects during the active FPS session and before leaving. Rust-caused deaths use original campaign death hooks. Do not silently delete original actors or bypass loot/XP.
+- Original cell-entry effects are invoked through `Level.occupyCell(hero)`; this is not a full port of all turn-based actor/buff ticks.
 - Unknown or modded mob classes must keep a generic fallback; never drop them due to an unmapped class name.
 
 **Next enemy work:** first build a complete registry/inventory of every concrete original Mob class and its key behavior (movement, target selection, attack types/range, wind-up, cooldown, status effects, summons, immunities, drops, boss stages). Then implement distinct Rust profiles/abilities and Java/Rust golden fixtures. Improve visual silhouettes/meshes/animation independently from gameplay so presentation work does not substitute for behavior migration.
+
+### Live original cell-entry callbacks (merged PR #388)
+
+The FPS scene now tracks the continuous player movement segment and visits each newly crossed tile cell. For every newly entered cell it invokes the original Java `Level.occupyCell(hero)` callback instead of reimplementing the legacy cell-effect rules in Rust.
+
+This reuses the original campaign logic for tile-entry effects such as traps, plants, webs, water/grass interactions, wells and doors. After callbacks, the adapter copies the current original `Level.map`, collision flags, player HP/position, selected Mob references and nearby item heaps back into the Rust FPS session through one coarse-grained JNI campaign-snapshot operation. A changed map/collision snapshot rebuilds the cached Rust WorldMesh and increments the mesh revision; Android only re-uploads the changed geometry.
+
+Before invoking a legacy callback, Rust-owned player and selected-mob state is copied into the original campaign actors. Rust-killed original mobs are finalized through `Mob.die(hero)`, preserving normal XP, loot, badge and death callbacks. The stable original `Mob[]` reference order is retained across the synchronization boundary.
+
+Explicit limits:
+- The callback restoration is driven by cell entry. It does not recreate every original per-turn `Actor.act()`, buff tick, hunger/regen tick, or all campaign scheduler behavior in FPS mode.
+- The FPS actor snapshot remains bounded to the original selected 32 Mob references and 64 visible heap records. New mobs spawned after session creation are not automatically added to the stable Rust actor registry yet.
+- The original Java Level remains authoritative for tile effects and campaign progression. This does not port every trap/plant/blob/item implementation to Rust, nor does it replace the Java seed generator.
+- Device-level play testing is still required for traps that teleport/fall/transition the Hero, chained cell effects, and boss/quest interactions.
 
 ## 7. Items, props and original gameplay features
 
