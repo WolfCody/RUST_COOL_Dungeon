@@ -17,6 +17,7 @@ use dungeon_render::camera::CameraEffects;
 use dungeon_render::raycast::GridRaycaster;
 use dungeon_render::viewmodel::{
     ak47_viewmodel_triangle_count, render_ak47_viewmodel_gpu, ViewmodelPose,
+    GPU_VIEWMODEL_METADATA_FLOATS,
 };
 use dungeon_render::world_mesh::{build_grid_mesh, WorldMesh};
 use jni::objects::{JBooleanArray, JClass, JFloatArray, JIntArray, JString};
@@ -145,7 +146,6 @@ struct AndroidFpsSession {
     camera_yaw_sway: f32,
     /// Decaying body-worn camera impulse from the most recent shot.
     camera_impact: f32,
-    recoil_yaw_sign: f32,
     frame_event_flags: u32,
     last_reload_progress: f32,
     bolt_cycle_remaining: f32,
@@ -338,6 +338,7 @@ impl AndroidFpsSession {
         let gpu_weapon_floats = ak47_viewmodel_triangle_count()
             .map_err(|error| error.to_string())?
             .checked_mul(3 * 12)
+            .and_then(|count| count.checked_add(GPU_VIEWMODEL_METADATA_FLOATS))
             .ok_or_else(|| "FPS GPU viewmodel vertex buffer size overflow".to_owned())?;
         if gpu_weapon_floats == 0 || gpu_weapon_floats > 140_000 {
             return Err("FPS GPU viewmodel exceeds its vertex budget".to_owned());
@@ -378,7 +379,6 @@ impl AndroidFpsSession {
             viewmodel_bob_phase: 0.0,
             camera_yaw_sway: 0.0,
             camera_impact: 0.0,
-            recoil_yaw_sign: 1.0,
             frame_event_flags: 0,
             last_reload_progress: 0.0,
             bolt_cycle_remaining: 0.0,
@@ -650,14 +650,13 @@ impl AndroidFpsSession {
                     collision,
                 )
                 .map_err(|error| error.to_string())?;
-            if frame.weapon.shot.is_some() {
+            if let Some(shot) = frame.weapon.shot {
                 self.frame_event_flags |= EVENT_SHOT;
                 self.camera_impact = 1.0;
-                self.recoil_yaw_sign = -self.recoil_yaw_sign;
                 self.camera_yaw_sway =
-                    (self.camera_yaw_sway + self.recoil_yaw_sign * 0.018).clamp(-0.085, 0.085);
+                    (self.camera_yaw_sway + shot.camera_yaw_kick * 1.8).clamp(-0.085, 0.085);
                 self.runtime
-                    .apply_camera_recoil(0.055, self.recoil_yaw_sign * 0.010)
+                    .apply_camera_recoil(shot.camera_pitch_kick, shot.camera_yaw_kick)
                     .map_err(|error| error.to_string())?;
                 self.bolt_cycle_remaining = BOLT_CYCLE_SECONDS;
                 self.muzzle_flash_remaining = MUZZLE_FLASH_SECONDS;
