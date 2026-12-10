@@ -383,7 +383,10 @@ public class SpiritBow extends Weapon {
 
 		@Override
 		public void throwSound() {
-			Sample.INSTANCE.play( Assets.Sounds.ATK_SPIRITBOW, 1, Random.Float(0.87f, 1.15f) );
+			String sound = SpiritBow.this instanceof AK102
+					? Assets.Sounds.ATK_AK102
+					: Assets.Sounds.ATK_SPIRITBOW;
+			Sample.INSTANCE.play(sound, 1, Random.Float(0.87f, 1.15f));
 		}
 
 		int flurryCount = -1;
