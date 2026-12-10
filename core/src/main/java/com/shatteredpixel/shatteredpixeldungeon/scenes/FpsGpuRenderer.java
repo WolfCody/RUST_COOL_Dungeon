@@ -23,8 +23,9 @@ import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
  * LibGDX owns the EGL context and Android Surface lifecycle. This renderer
  * intentionally reuses that current context rather than creating a competing
  * ANativeWindow/EGL context from Rust. Rust supplies immutable world triangles
- * and animated model-space AK/paw triangles; GLES performs perspective,
- * depth testing, back-face culling, lighting and low-resolution post-process.
+ * and animated model-space AK/paw triangles. GLES renders the world with
+ * perspective/depth/lighting, then draws the held weapon in a separate fixed
+ * orthographic screen-space overlay before the low-resolution post-process.
  */
 public final class FpsGpuRenderer implements AutoCloseable {
 
