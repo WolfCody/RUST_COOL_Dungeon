@@ -23,6 +23,7 @@ enum MeshPart {
     Bolt,
     Magazine,
     Paws,
+    Flashlight,
 }
 
 pub const VIEWMODEL_METADATA_FLOATS: usize = 3;
@@ -586,6 +587,19 @@ fn append_weapon_box(
     }
 }
 
+fn append_flashlight_box(
+    triangles: &mut Vec<MeshTriangle>,
+    center: [f32; 3],
+    half: [f32; 3],
+    color: [f32; 3],
+) {
+    let first_triangle = triangles.len();
+    append_weapon_box(triangles, center, half, color);
+    for triangle in &mut triangles[first_triangle..] {
+        triangle.part = MeshPart::Flashlight;
+    }
+}
+
 #[derive(Clone, Copy)]
 struct WeaponTubeX {
     start_x: f32,
@@ -656,12 +670,12 @@ fn append_weapon_tube_x(triangles: &mut Vec<MeshTriangle>, tube: WeaponTubeX) {
     }
 }
 
-fn append_ak47_detail_geometry(triangles: &mut Vec<MeshTriangle>) {
+fn append_ak102_detail_geometry(triangles: &mut Vec<MeshTriangle>) {
     const STEEL: [f32; 3] = [0.105, 0.120, 0.132];
     const DARK_STEEL: [f32; 3] = [0.045, 0.054, 0.061];
     const EDGE_STEEL: [f32; 3] = [0.175, 0.188, 0.196];
     const BLACK: [f32; 3] = [0.024, 0.028, 0.032];
-    const WOOD: [f32; 3] = [0.29, 0.155, 0.075];
+    const WOOD: [f32; 3] = [0.028, 0.033, 0.040];
 
     // Dust cover step and the raised top rail.
     append_weapon_box(
@@ -717,7 +731,7 @@ fn append_ak47_detail_geometry(triangles: &mut Vec<MeshTriangle>) {
             triangles,
             [x, 0.214, 0.0],
             [0.021, 0.012, 0.135],
-            [0.20, 0.105, 0.052],
+            [0.035, 0.041, 0.049],
         );
     }
 
@@ -943,6 +957,38 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
     );
 }
 
+/// Apply a compact AK-102-style profile and matte-black finish to the imported
+/// AK pattern receiver, bolt and magazine before procedural details are attached.
+fn convert_imported_ak_to_ak102(triangles: &mut [MeshTriangle]) {
+    for triangle in triangles {
+        for point in &mut triangle.points {
+            if point[0] > 0.72 {
+                point[0] = 0.72 + (point[0] - 0.72) * 0.76;
+            } else if point[0] < -0.62 {
+                point[0] = -0.62 + (point[0] + 0.62) * 0.82;
+            }
+        }
+        let luminance = triangle.base_color[0] * 0.25
+            + triangle.base_color[1] * 0.55
+            + triangle.base_color[2] * 0.20;
+        let graphite = (0.035 + luminance * 0.15).clamp(0.035, 0.13);
+        triangle.base_color = [graphite * 0.72, graphite * 0.84, graphite];
+    }
+}
+
+/// A compact rail-mounted tactical light, kept in the same Rust-owned viewmodel mesh.
+fn append_ak102_flashlight(triangles: &mut Vec<MeshTriangle>) {
+    const BODY: [f32; 3] = [0.020, 0.025, 0.031];
+    const RING: [f32; 3] = [0.070, 0.078, 0.085];
+    const LENS: [f32; 3] = [0.16, 0.17, 0.16];
+
+    // Short body under the forward handguard, with the lens facing +X.
+    append_flashlight_box(triangles, [0.79, 0.105, 0.19], [0.18, 0.050, 0.055], BODY);
+    append_flashlight_box(triangles, [0.60, 0.160, 0.19], [0.13, 0.025, 0.074], BODY);
+    append_flashlight_box(triangles, [0.965, 0.105, 0.19], [0.025, 0.061, 0.067], RING);
+    append_flashlight_box(triangles, [0.995, 0.105, 0.19], [0.008, 0.043, 0.047], LENS);
+}
+
 /// Read and hierarchically transform the embedded GLB, then attach the wolf paws.
 fn parse_glb(bytes: &[u8]) -> Result<ViewmodelMesh, ViewmodelError> {
     let gltf = gltf::Gltf::from_slice(bytes).map_err(|_| ViewmodelError::InvalidGlb)?;
@@ -980,7 +1026,9 @@ fn parse_glb(bytes: &[u8]) -> Result<ViewmodelMesh, ViewmodelError> {
         return Err(ViewmodelError::InvalidGlbMesh);
     }
 
-    append_ak47_detail_geometry(&mut triangles);
+    convert_imported_ak_to_ak102(&mut triangles);
+    append_ak102_detail_geometry(&mut triangles);
+    append_ak102_flashlight(&mut triangles);
     append_wolf_paws(&mut triangles);
     Ok(ViewmodelMesh {
         triangles,
@@ -1215,7 +1263,7 @@ pub fn render_ak47_viewmodel(
                     *point = animate_firing_bolt(*point, pose.bolt_cycle);
                 }
             }
-            MeshPart::Receiver | MeshPart::Paws => {}
+            MeshPart::Receiver | MeshPart::Paws | MeshPart::Flashlight => {}
         }
 
         // Cull triangles facing away from the viewmodel camera before projection.
@@ -1327,7 +1375,7 @@ pub fn render_ak47_viewmodel_gpu(
                     *point = animate_firing_bolt(*point, pose.bolt_cycle);
                 }
             }
-            MeshPart::Receiver | MeshPart::Paws => {}
+            MeshPart::Receiver | MeshPart::Paws | MeshPart::Flashlight => {}
         }
 
         let edge_a = [
