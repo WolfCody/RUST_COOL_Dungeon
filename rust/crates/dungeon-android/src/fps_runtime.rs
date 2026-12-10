@@ -462,7 +462,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     handle
 }
 
-/// Advance the authoritative FPS simulation and fill a reusable 20-float state array.
+/// Advance the authoritative FPS simulation and fill a reusable 29-float state array.
 #[allow(unsafe_code)]
 #[no_mangle]
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeStep(
@@ -486,7 +486,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     if output_len != OUTPUT_FLOATS {
         throw_argument(
             &mut env,
-            "FPS state output array must contain exactly 20 floats",
+            "FPS state output array must contain exactly 29 floats",
         );
         return 0;
     }
@@ -754,6 +754,31 @@ mod tests {
 
         let yaw = session.runtime.player_controller().yaw_radians();
         assert!((yaw - 0.25).abs() < 0.001);
+    }
+
+    #[test]
+    fn upward_touch_drag_raises_aim_pitch_with_rust_sensitivity_once() {
+        let mut session = test_session();
+        session
+            .step(
+                1.0 / SIMULATION_HZ as f64,
+                FrameControls {
+                    move_forward: 0.0,
+                    move_right: 0.0,
+                    look_x: 0.0,
+                    // Android screen Y grows downward, so an upward drag is negative.
+                    look_y: -100.0,
+                    sprint: false,
+                    trigger_held: false,
+                },
+                false,
+            )
+            .unwrap();
+
+        let controller = session.runtime.player_controller();
+        assert!((controller.pitch_radians() - 0.25).abs() < 0.001);
+        let aim = controller.aim_ray().unwrap();
+        assert!(aim.direction.z > 0.0, "upward finger motion must aim above the horizon");
     }
 
     #[test]
