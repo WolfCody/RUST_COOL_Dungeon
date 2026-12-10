@@ -1299,21 +1299,28 @@ public final class RustFpsScene extends PixelScene {
                 gpuRenderer.close();
             } finally {
                 try {
-                    // Scene changes can happen between draw callbacks; restore the shared
-                    // LibGDX context again after releasing the FPS framebuffer/resources.
-                    restore2DRendererState();
+                    font.dispose();
+                    batch.dispose();
+                    shapes.dispose();
+                    if (wolfHealthIcon != null) {
+                        wolfHealthIcon.dispose();
+                    }
                 } finally {
-                    // LibGDX ShaderProgram.end() unbinds the GL program directly. Noosa
-                    // caches its active Script separately, so invalidate that cache before
-                    // the next 2D scene asks for its shader even if GL restoration fails.
-                    Script.unuse();
+                    try {
+                        // Scene changes can happen between draw callbacks; restore the shared
+                        // LibGDX context again after releasing the FPS framebuffer/resources.
+                        restore2DRendererState();
+                    } finally {
+                        // LibGDX rendering changes bindings independently of Noosa's caches.
+                        // Invalidate all affected cached state before the next 2D scene draws.
+                        Script.unuse();
+                        com.watabou.glwrap.Texture.clear();
+                        if (Gdx.gl != null) {
+                            Gdx.gl.glActiveTexture(GL20.GL_TEXTURE0);
+                            com.watabou.glwrap.Quad.bindIndices();
+                        }
+                    }
                 }
-            }
-            font.dispose();
-            batch.dispose();
-            shapes.dispose();
-            if (wolfHealthIcon != null) {
-                wolfHealthIcon.dispose();
             }
             super.destroy();
         }
