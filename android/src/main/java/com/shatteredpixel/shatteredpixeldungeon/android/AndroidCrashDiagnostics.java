@@ -57,6 +57,7 @@ public final class AndroidCrashDiagnostics {
     private static final Object LOCK = new Object();
     private static volatile Context appContext;
     private static volatile String currentStage = "process started";
+    private static volatile String persistedStage;
     private static volatile boolean installed;
 
     private AndroidCrashDiagnostics() {
@@ -98,11 +99,15 @@ public final class AndroidCrashDiagnostics {
         if (stage == null || stage.trim().isEmpty()) {
             return;
         }
-        currentStage = stage;
-        Context context = appContext;
-        if (context == null) {
+        if (stage.equals(currentStage)) {
             return;
         }
+        currentStage = stage;
+        Context context = appContext;
+        if (context == null || stage.equals(persistedStage)) {
+            return;
+        }
+        persistedStage = stage;
         String value = timestamp(System.currentTimeMillis())
                 + "\nThread: " + Thread.currentThread().getName()
                 + "\nStage: " + stage + "\n";
