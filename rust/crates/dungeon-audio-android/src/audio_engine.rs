@@ -31,11 +31,20 @@ struct WeaponAudioEngine {
     magazine_release: StaticSoundData,
     magazine_insert: StaticSoundData,
     bolt_release: StaticSoundData,
+    saiga_shot: StaticSoundData,
+    rifle_casing: StaticSoundData,
+    shotgun_casing: StaticSoundData,
+    footsteps: Vec<StaticSoundData>,
+    footstep_rng: u32,
 }
 
 impl WeaponAudioEngine {
     fn new(
         shot_takes: [Vec<u8>; 4],
+        saiga_shot_bytes: Vec<u8>,
+        rifle_casing_bytes: Vec<u8>,
+        shotgun_casing_bytes: Vec<u8>,
+        footstep_takes: [Vec<u8>; 3],
         reload_bytes: Vec<u8>,
         insert_bytes: Vec<u8>,
         bolt_bytes: Vec<u8>,
@@ -47,6 +56,13 @@ impl WeaponAudioEngine {
         let magazine_release = decode_sound(reload_bytes)?;
         let magazine_insert = decode_sound(insert_bytes)?;
         let bolt_release = decode_sound(bolt_bytes)?;
+        let saiga_shot = decode_sound(saiga_shot_bytes)?;
+        let rifle_casing = decode_sound(rifle_casing_bytes)?;
+        let shotgun_casing = decode_sound(shotgun_casing_bytes)?;
+        let footsteps = footstep_takes
+            .into_iter()
+            .map(decode_sound)
+            .collect::<Result<Vec<_>, _>>()?;
 
         // A restrained early-reflection tail gives the training stone halls
         // room presence without washing out the mechanical transient.
@@ -72,6 +88,11 @@ impl WeaponAudioEngine {
             magazine_release,
             magazine_insert,
             bolt_release,
+            saiga_shot,
+            rifle_casing,
+            shotgun_casing,
+            footsteps,
+            footstep_rng: 0xF007_5700,
         })
     }
 
@@ -114,6 +135,25 @@ impl WeaponAudioEngine {
         }
         if flags & 0x08 != 0 {
             let _ = self.manager.play(self.bolt_release.clone());
+        }
+        // Separate firearm profiles: AK-102 uses four recorded near-field
+        // takes; Saiga-12 has its own heavier procedural 12-gauge response.
+        if flags & 0x20 != 0 {
+            let _ = self.manager.play(self.saiga_shot.clone());
+        }
+        // Casing events are emitted later by the Rust fixed-step scheduler,
+        // after the action of the bolt/ejector, not baked into the gunshot.
+        if flags & 0x40 != 0 {
+            let _ = self.manager.play(self.rifle_casing.clone());
+        }
+        if flags & 0x80 != 0 {
+            let _ = self.manager.play(self.shotgun_casing.clone());
+        }
+        if flags & 0x100 != 0 {
+            if let Some(index) = crate::next_shot_variant(&mut self.footstep_rng, self.footsteps.len()) {
+                let step = self.footsteps[index].clone();
+                let _ = self.manager.play(step);
+            }
         }
     }
 }
@@ -183,6 +223,12 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     shot_two: JByteArray<'_>,
     shot_three: JByteArray<'_>,
     shot_four: JByteArray<'_>,
+    saiga_shot: JByteArray<'_>,
+    rifle_casing: JByteArray<'_>,
+    shotgun_casing: JByteArray<'_>,
+    footstep_one: JByteArray<'_>,
+    footstep_two: JByteArray<'_>,
+    footstep_three: JByteArray<'_>,
     reload: JByteArray<'_>,
     insert: JByteArray<'_>,
     bolt: JByteArray<'_>,
@@ -220,6 +266,49 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             return 0;
         }
     };
+    let saiga_shot_bytes = match byte_array(&mut env, &saiga_shot) {
+        Ok(value) => value,
+        Err(error) => {
+            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
+            return 0;
+        }
+    };
+    let rifle_casing_bytes = match byte_array(&mut env, &rifle_casing) {
+        Ok(value) => value,
+        Err(error) => {
+            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
+            return 0;
+        }
+    };
+    let shotgun_casing_bytes = match byte_array(&mut env, &shotgun_casing) {
+        Ok(value) => value,
+        Err(error) => {
+            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
+            return 0;
+        }
+    };
+    let footstep_one_bytes = match byte_array(&mut env, &footstep_one) {
+        Ok(value) => value,
+        Err(error) => {
+            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
+            return 0;
+        }
+    };
+    let footstep_two_bytes = match byte_array(&mut env, &footstep_two) {
+        Ok(value) => value,
+        Err(error) => {
+            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
+            return 0;
+        }
+    };
+    let footstep_three_bytes = match byte_array(&mut env, &footstep_three) {
+        Ok(value) => value,
+        Err(error) => {
+            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
+            return 0;
+        }
+    };
+
     let reload_bytes = match byte_array(&mut env, &reload) {
         Ok(value) => value,
         Err(error) => {
@@ -249,6 +338,10 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             shot_three_bytes,
             shot_four_bytes,
         ],
+        saiga_shot_bytes,
+        rifle_casing_bytes,
+        shotgun_casing_bytes,
+        [footstep_one_bytes, footstep_two_bytes, footstep_three_bytes],
         reload_bytes,
         insert_bytes,
         bolt_bytes,
