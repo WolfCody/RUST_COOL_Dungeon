@@ -1,5 +1,7 @@
 package com.shatteredpixel.shatteredpixeldungeon.utils;
 
+import com.shatteredpixel.shatteredpixeldungeon.fps.FpsLevelSnapshot;
+
 /**
  * Narrow Android/JNI presentation boundary for the Rust-owned FPS test arena.
  *
@@ -65,6 +67,10 @@ public final class RustFpsBridge implements AutoCloseable {
     private long handle;
 
     public RustFpsBridge(int renderColumns) {
+        this(renderColumns, null);
+    }
+
+    public RustFpsBridge(int renderColumns, FpsLevelSnapshot levelSnapshot) {
         if (renderColumns <= 0 || renderColumns > 1024) {
             throw new IllegalArgumentException("FPS render columns must be between 1 and 1024");
         }
@@ -77,7 +83,19 @@ public final class RustFpsBridge implements AutoCloseable {
 
         columns = new float[renderColumns * RAY_STRIDE];
         ak47Triangles = new float[triangleCount * VIEWMODEL_FLOATS_PER_TRIANGLE];
-        handle = nativeCreate();
+        if (levelSnapshot == null) {
+            handle = nativeCreate();
+        } else {
+            handle = nativeCreateFromLevel(
+                    levelSnapshot.width,
+                    levelSnapshot.height,
+                    levelSnapshot.playerX,
+                    levelSnapshot.playerY,
+                    levelSnapshot.playerYaw,
+                    levelSnapshot.playerHp,
+                    levelSnapshot.solid,
+                    levelSnapshot.enemyData);
+        }
         if (handle == 0L) {
             throw new IllegalStateException("Rust FPS runtime did not create a session");
         }
