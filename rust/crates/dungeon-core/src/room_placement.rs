@@ -311,7 +311,10 @@ pub fn place_room(
     let intercept = f64::from(prev_center_y) - slope * f64::from(prev_center_x);
 
     let (mut start, direction) = if slope.abs() >= 1.0 {
-        if angle < 90.0 || angle > 270.0 {
+        // Written as in Builder.java; a range check would treat NaN differently.
+        #[allow(clippy::manual_range_contains)]
+        let top_side = angle < 90.0 || angle > 270.0;
+        if top_side {
             (
                 PointI::new(
                     java_round_f64_to_i32((f64::from(prev.top) - intercept) / slope),
