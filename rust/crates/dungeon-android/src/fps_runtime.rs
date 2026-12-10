@@ -1857,15 +1857,19 @@ mod tests {
     #[test]
     fn gpu_weapon_output_length_matches_triangle_stream_plus_muzzle_metadata() {
         let triangles = 1_024_usize;
-        let expected = triangles * 3 * GPU_VIEWMODEL_VERTEX_STRIDE
-            + GPU_VIEWMODEL_METADATA_FLOATS;
-        assert_eq!(expected % GPU_VIEWMODEL_VERTEX_STRIDE, GPU_VIEWMODEL_METADATA_FLOATS);
+        let expected = triangles * 3 * GPU_VIEWMODEL_VERTEX_STRIDE + GPU_VIEWMODEL_METADATA_FLOATS;
+        assert_eq!(
+            expected % GPU_VIEWMODEL_VERTEX_STRIDE,
+            GPU_VIEWMODEL_METADATA_FLOATS
+        );
         assert!(is_valid_gpu_weapon_output_len(expected));
         assert!(is_valid_gpu_weapon_output_len(
             3 * GPU_VIEWMODEL_VERTEX_STRIDE + GPU_VIEWMODEL_METADATA_FLOATS
         ));
         assert!(!is_valid_gpu_weapon_output_len(0));
-        assert!(!is_valid_gpu_weapon_output_len(GPU_VIEWMODEL_METADATA_FLOATS));
+        assert!(!is_valid_gpu_weapon_output_len(
+            GPU_VIEWMODEL_METADATA_FLOATS
+        ));
         assert!(!is_valid_gpu_weapon_output_len(expected - 1));
         assert!(!is_valid_gpu_weapon_output_len(expected + 1));
         assert!(!is_valid_gpu_weapon_output_len(140_001));
