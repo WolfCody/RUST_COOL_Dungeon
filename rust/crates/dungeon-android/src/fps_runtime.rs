@@ -1649,7 +1649,8 @@ mod tests {
                         trigger_held: false,
                     },
                     false,
-                , false)
+                false,
+                )
                 .unwrap();
             let speed_fraction =
                 (session.runtime.player_controller().velocity().length() / 6.5).clamp(0.0, 1.0);
@@ -1701,7 +1702,8 @@ mod tests {
                     trigger_held: false,
                 },
                 false,
-            , false)
+            false,
+            )
             .unwrap();
 
         assert_eq!(session.runtime.player_controller().velocity().length(), 0.0);
@@ -1730,7 +1732,8 @@ mod tests {
                     ..idle
                 },
                 false,
-            , false)
+            false,
+            )
             .unwrap();
         assert_eq!(session.runtime.weapon().magazine(), 29);
 
@@ -1794,7 +1797,8 @@ mod tests {
                     trigger_held: false,
                 },
                 false,
-            , false)
+            false,
+            )
             .unwrap();
 
         let yaw = session.runtime.player_controller().yaw_radians();
@@ -1817,7 +1821,8 @@ mod tests {
                     trigger_held: false,
                 },
                 false,
-            , false)
+            false,
+            )
             .unwrap();
 
         let controller = session.runtime.player_controller();
@@ -1844,7 +1849,8 @@ mod tests {
                     trigger_held: true,
                 },
                 false,
-            , false)
+            false,
+            )
             .unwrap();
 
         let frame = session.last_frame.as_ref().unwrap();
@@ -1886,7 +1892,8 @@ mod tests {
                     trigger_held: true,
                 },
                 false,
-            , false)
+            false,
+            )
             .unwrap();
 
         let state = session.state_snapshot();
@@ -1910,7 +1917,8 @@ mod tests {
                     trigger_held: false,
                 },
                 false,
-            , false)
+            false,
+            )
             .unwrap();
         let state = session.state_snapshot();
         assert!(state[20].abs() <= 0.075);
