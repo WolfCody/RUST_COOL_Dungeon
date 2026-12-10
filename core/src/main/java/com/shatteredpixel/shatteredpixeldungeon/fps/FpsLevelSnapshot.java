@@ -33,6 +33,7 @@ public final class FpsLevelSnapshot {
     public final float playerY;
     public final float playerYaw;
     public final int playerHp;
+    public final int playerMaxHp;
     public final boolean[] solid;
     public final int[] enemyData;
     public final int totalEnemies;
@@ -42,7 +43,7 @@ public final class FpsLevelSnapshot {
 
     private FpsLevelSnapshot(int width, int height, int entranceCell, int exitCell,
                              int[] tileTypes, String wallTexturePath,
-                             float playerX, float playerY, int playerHp,
+                             float playerX, float playerY, int playerHp, int playerMaxHp,
                              boolean[] solid, int[] enemyData, int totalEnemies,
                              int[] itemData, int totalItemHeaps) {
         this.width = width;
@@ -55,6 +56,7 @@ public final class FpsLevelSnapshot {
         this.playerY = playerY;
         this.playerYaw = 0.0f;
         this.playerHp = playerHp;
+        this.playerMaxHp = Math.max(1, playerMaxHp);
         this.solid = solid;
         this.enemyData = enemyData;
         this.totalEnemies = totalEnemies;
@@ -158,6 +160,7 @@ public final class FpsLevelSnapshot {
                 entranceCell % width + 0.5f,
                 entranceCell / width + 0.5f,
                 Math.max(1, hero.HP),
+                Math.max(1, hero.HT),
                 solid,
                 enemyData,
                 candidates.size(),
