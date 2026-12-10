@@ -34,7 +34,7 @@ const ENEMY_RADIUS: f32 = 0.4;
 const MAX_RENDERED_ENEMIES: usize = 32;
 const ENEMY_COUNT_INDEX: usize = 31;
 const ENEMY_DATA_START: usize = 32;
-const ENEMY_DATA_STRIDE: usize = 4;
+const ENEMY_DATA_STRIDE: usize = 5;
 const BOLT_CYCLE_INDEX: usize = ENEMY_DATA_START + MAX_RENDERED_ENEMIES * ENEMY_DATA_STRIDE;
 const MUZZLE_FLASH_INDEX: usize = BOLT_CYCLE_INDEX + 1;
 const WORLD_MESH_REVISION_INDEX: usize = MUZZLE_FLASH_INDEX + 1;
@@ -68,6 +68,7 @@ struct FpsSessionConfig {
     player_position: Vec2,
     player_yaw: f32,
     enemy_spawns: Vec<(u64, Vec2, i32, EnemyConfig)>,
+    enemy_visual_kinds: Vec<i32>,
     player_hp: i32,
 }
 
@@ -76,6 +77,7 @@ struct AndroidFpsSession {
     height: usize,
     solid: Vec<bool>,
     tile_types: Vec<i32>,
+    enemy_visual_kinds: Vec<i32>,
     exit_cell: Option<usize>,
     exit_triggered: bool,
     runtime: FpsRuntime,
@@ -139,6 +141,7 @@ impl AndroidFpsSession {
             player_position,
             player_yaw,
             enemy_spawns,
+            enemy_visual_kinds,
             player_hp,
         } = config;
         let area = width
@@ -173,6 +176,9 @@ impl AndroidFpsSession {
             return Err(format!(
                 "FPS arena supports at most {MAX_RENDERED_ENEMIES} enemies"
             ));
+        }
+        if enemy_visual_kinds.len() != enemy_spawns.len() {
+            return Err("FPS enemy visual-archetype count does not match enemy spawns".to_owned());
         }
         let mut enemies = Vec::with_capacity(enemy_spawns.len());
         for (enemy_id, enemy_position, enemy_hp, enemy_config) in enemy_spawns {
@@ -237,6 +243,7 @@ impl AndroidFpsSession {
             height,
             solid,
             tile_types,
+            enemy_visual_kinds,
             exit_cell,
             exit_triggered: false,
             runtime,
@@ -578,6 +585,7 @@ impl AndroidFpsSession {
             snapshot[base + 1] = position.y;
             snapshot[base + 2] = unit.health().vitals().hp() as f32;
             snapshot[base + 3] = unit.health().vitals().is_alive() as u8 as f32;
+            snapshot[base + 4] = self.enemy_visual_kinds.get(index).copied().unwrap_or(0) as f32;
         }
         snapshot
     }
@@ -709,6 +717,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
                 },
             ),
         ],
+        enemy_visual_kinds: vec![3, 0, 7],
         player_hp: 100,
     }) {
         Ok(session) => session,
@@ -791,8 +800,8 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     if solid_len != area as jint
         || tile_len != area as jint
         || enemy_len < 0
-        || enemy_len as usize > MAX_RENDERED_ENEMIES * 4
-        || enemy_len % 4 != 0
+        || enemy_len as usize > MAX_RENDERED_ENEMIES * ENEMY_DATA_STRIDE
+        || enemy_len as usize % ENEMY_DATA_STRIDE != 0
     {
         throw_argument(
             &mut env,
@@ -828,17 +837,20 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         return 0;
     }
 
-    let mut enemy_spawns = Vec::with_capacity(raw_enemies.len() / 4);
-    for (index, values) in raw_enemies.chunks_exact(4).enumerate() {
+    let mut enemy_spawns = Vec::with_capacity(raw_enemies.len() / ENEMY_DATA_STRIDE);
+    let mut enemy_visual_kinds = Vec::with_capacity(raw_enemies.len() / ENEMY_DATA_STRIDE);
+    for (index, values) in raw_enemies.chunks_exact(ENEMY_DATA_STRIDE).enumerate() {
         let enemy_x = values[0];
         let enemy_y = values[1];
         let enemy_hp = values[2];
         let profile = values[3];
+        let visual_kind = values[4];
         if enemy_x < 0
             || enemy_y < 0
             || enemy_x as usize >= width
             || enemy_y as usize >= height
             || enemy_hp <= 0
+            || !(0..=15).contains(&visual_kind)
         {
             throw_argument(&mut env, "FPS level contains an invalid enemy spawn");
             return 0;
@@ -869,6 +881,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             _ => EnemyConfig::default(),
         };
         enemy_spawns.push((7 + index as u64, position, enemy_hp, config));
+        enemy_visual_kinds.push(visual_kind);
     }
 
     let session = match AndroidFpsSession::new(FpsSessionConfig {
@@ -881,6 +894,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         player_position: Vec2::new(player_x, player_y),
         player_yaw,
         enemy_spawns,
+        enemy_visual_kinds,
         player_hp,
     }) {
         Ok(session) => session,
@@ -1257,6 +1271,7 @@ mod tests {
             player_position: Vec2::new(2.5, 2.5),
             player_yaw: 0.0,
             enemy_spawns: vec![(7, Vec2::new(2.5, 7.5), 60, EnemyConfig::default())],
+            enemy_visual_kinds: vec![0],
             player_hp: 100,
         })
         .unwrap()
@@ -1285,6 +1300,7 @@ mod tests {
                 (13, Vec2::new(16.5, 7.5), 52, EnemyConfig::default()),
                 (14, Vec2::new(12.5, 14.5), 58, EnemyConfig::default()),
             ],
+            enemy_visual_kinds: vec![1, 2, 3, 4, 5, 6, 7, 8],
             player_hp: 100,
         })
         .unwrap();
@@ -1295,6 +1311,8 @@ mod tests {
         assert_eq!(snapshot[ENEMY_DATA_START], 7.5);
         assert_eq!(snapshot[ENEMY_DATA_START + ENEMY_DATA_STRIDE], 14.5);
         assert_eq!(snapshot[ENEMY_DATA_START + ENEMY_DATA_STRIDE * 7], 12.5);
+        assert_eq!(snapshot[ENEMY_DATA_START + 4], 1.0);
+        assert_eq!(snapshot[ENEMY_DATA_START + ENEMY_DATA_STRIDE * 7 + 4], 8.0);
         assert_eq!(snapshot[BOLT_CYCLE_INDEX], 0.0);
         assert_eq!(snapshot[MUZZLE_FLASH_INDEX], 0.0);
     }
@@ -1313,6 +1331,7 @@ mod tests {
             player_position: Vec2::new(4.5, 4.5),
             player_yaw: 0.0,
             enemy_spawns: Vec::new(),
+            enemy_visual_kinds: Vec::new(),
             player_hp: 100,
         })
         .unwrap();
@@ -1385,6 +1404,7 @@ mod tests {
             player_position: Vec2::new(2.5, 2.779),
             player_yaw: 0.0,
             enemy_spawns: vec![(7, Vec2::new(2.5, 7.5), 60, EnemyConfig::default())],
+            enemy_visual_kinds: vec![0],
             player_hp: 100,
         })
         .unwrap();
@@ -1559,10 +1579,11 @@ mod tests {
             COLUMN_FLOATS, 6,
             "DDA records remain available for gameplay ray queries"
         );
-        assert_eq!(BOLT_CYCLE_INDEX, 160);
-        assert_eq!(MUZZLE_FLASH_INDEX, 161);
-        assert_eq!(WORLD_MESH_REVISION_INDEX, 162);
-        assert_eq!(OUTPUT_FLOATS, 163);
+        assert_eq!(ENEMY_DATA_STRIDE, 5);
+        assert_eq!(BOLT_CYCLE_INDEX, 192);
+        assert_eq!(MUZZLE_FLASH_INDEX, 193);
+        assert_eq!(WORLD_MESH_REVISION_INDEX, 194);
+        assert_eq!(OUTPUT_FLOATS, 195);
     }
 
     #[test]
