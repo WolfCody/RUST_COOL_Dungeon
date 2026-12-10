@@ -284,6 +284,7 @@ impl ShieldBuff {
 pub struct ShieldDamageResult {
     pub remaining_damage: i32,
     pub depleted_shields: Vec<usize>,
+    pub processed_shields: Vec<usize>,
 }
 
 /// Apply shields by descending priority, preserving original order for ties.
@@ -293,10 +294,11 @@ pub fn process_shields(
     damage: i32,
     is_hunger_damage: bool,
 ) -> ShieldDamageResult {
-    if is_hunger_damage || damage <= 0 {
+    if is_hunger_damage {
         return ShieldDamageResult {
             remaining_damage: damage,
             depleted_shields: Vec::new(),
+            processed_shields: Vec::new(),
         };
     }
 
@@ -305,23 +307,28 @@ pub fn process_shields(
 
     let mut remaining = damage;
     let mut depleted = Vec::new();
+    let mut processed = Vec::new();
     for index in order {
-        if remaining == 0 {
-            break;
-        }
         if shields[index].shielding <= 0 {
             continue;
         }
         let before = shields[index].shielding;
         remaining = shields[index].absorb_damage(remaining);
+        processed.push(index);
         if before > 0 && shields[index].shielding <= 0 {
             depleted.push(index);
+        }
+        // The Java loop calls absorbDamage even for a zero input and only then
+        // breaks, which marks the first positive shield for UI refresh.
+        if remaining == 0 {
+            break;
         }
     }
 
     ShieldDamageResult {
         remaining_damage: remaining,
         depleted_shields: depleted,
+        processed_shields: processed,
     }
 }
 
@@ -394,6 +401,36 @@ mod tests {
     }
 
     #[test]
+    fn shield_processing_reports_priority_order_for_java_side_effects() {
+        let mut shields = [
+            ShieldBuff::new(3, 0, true),
+            ShieldBuff::new(2, 2, true),
+            ShieldBuff::new(1, 2, true),
+        ];
+
+        let result = process_shields(&mut shields, 4, false);
+
+        assert_eq!(result.remaining_damage, 0);
+        assert_eq!(result.processed_shields, vec![1, 2]);
+        assert_eq!(result.depleted_shields, vec![1, 2]);
+        assert_eq!(shields[1].shielding(), 0);
+        assert_eq!(shields[2].shielding(), 0);
+        assert_eq!(shields[0].shielding(), 3);
+    }
+
+    #[test]
+    fn negative_damage_matches_legacy_first_shield_arithmetic() {
+        let mut shields = [ShieldBuff::new(4, 0, true)];
+
+        let result = process_shields(&mut shields, -3, false);
+
+        assert_eq!(result.remaining_damage, 0);
+        assert_eq!(result.processed_shields, vec![0]);
+        assert_eq!(shields[0].shielding(), 7);
+        assert!(!shields[0].state.is_detached());
+    }
+
+    #[test]
     fn hunger_damage_bypasses_all_shields() {
         let mut shields = [ShieldBuff::new(10, 5, true)];
         let result = process_shields(&mut shields, 7, true);
@@ -402,10 +439,16 @@ mod tests {
     }
 
     #[test]
-    fn nonpositive_damage_does_not_consume_shield() {
+    fn zero_damage_marks_first_positive_shield_for_update_without_consuming_it() {
         let mut shields = [ShieldBuff::new(10, 5, true)];
+        shields[0].clear_shield_update_flag();
+
         let result = process_shields(&mut shields, 0, false);
+
         assert_eq!(result.remaining_damage, 0);
+        assert_eq!(result.processed_shields, vec![0]);
+        assert_eq!(result.depleted_shields, Vec::<usize>::new());
         assert_eq!(shields[0].shielding(), 10);
+        assert!(shields[0].shield_update_needed());
     }
 }
