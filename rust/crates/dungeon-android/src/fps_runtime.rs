@@ -253,7 +253,8 @@ impl AndroidFpsSession {
         {
             return Err("FPS backpack snapshot is invalid".to_owned());
         }
-        let mut inventory = Inventory::new(1);
+        // Reserve a distinct container identity; item instance IDs start at one.
+        let mut inventory = Inventory::new(u64::MAX);
         for item in backpack_items {
             let mut stack = if item.bag_capacity > 0 {
                 ItemStack::new_bag(
