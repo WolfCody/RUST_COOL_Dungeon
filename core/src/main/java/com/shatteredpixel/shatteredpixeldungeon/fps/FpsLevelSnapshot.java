@@ -18,7 +18,7 @@ import java.util.Comparator;
  */
 public final class FpsLevelSnapshot {
 
-    public static final int ENEMY_STRIDE = 4;
+    public static final int ENEMY_STRIDE = 5;
     public static final int MAX_ENEMIES = 32;
     public static final int ITEM_STRIDE = 4;
     public static final int MAX_ITEMS = 64;
@@ -125,6 +125,7 @@ public final class FpsLevelSnapshot {
             enemyData[offset + 1] = mob.pos / width;
             enemyData[offset + 2] = Math.max(1, mob.HP);
             enemyData[offset + 3] = enemyProfile(mob);
+            enemyData[offset + 4] = enemyVisualKind(mob);
         }
 
         ArrayList<Heap> itemCandidates = new ArrayList<>();
@@ -213,6 +214,74 @@ public final class FpsLevelSnapshot {
      * Map common small/basic enemies to the fast profile and durable bruisers
      * to the heavy profile. Unknown legacy Mob subclasses use the balanced AI.
      */
+    /**
+     * Stable low-poly render archetypes consumed by the GLES3 scene.
+     * Unknown and mod-provided Mob subclasses retain the generic humanoid proxy.
+     */
+    private static int enemyVisualKind(Mob mob) {
+        String name = mob.getClass().getSimpleName();
+        switch (name) {
+            case "Rat":
+            case "Albino":
+            case "FetidRat":
+                return 1;
+            case "Snake":
+                return 2;
+            case "Gnoll":
+            case "GnollGuard":
+            case "GnollTrickster":
+            case "GnollSapper":
+            case "GnollGeomancer":
+            case "GnollExile":
+                return 3;
+            case "Crab":
+            case "GreatCrab":
+            case "HermitCrab":
+                return 4;
+            case "Bat":
+                return 5;
+            case "Bee":
+                return 6;
+            case "Brute":
+            case "ArmoredBrute":
+            case "ArmoredStatue":
+            case "Golem":
+                return 7;
+            case "Skeleton":
+            case "Wraith":
+            case "Ghoul":
+                return 8;
+            case "DM100":
+            case "DM200":
+            case "DM201":
+            case "DM300":
+                return 9;
+            case "Slime":
+            case "CausticSlime":
+            case "Goo":
+            case "FungalCore":
+                return 10;
+            case "Mimic":
+            case "CrystalMimic":
+            case "EbonyMimic":
+            case "GoldenMimic":
+                return 11;
+            case "Piranha":
+            case "PhantomPiranha":
+                return 12;
+            case "Scorpio":
+                return 13;
+            case "Eye":
+            case "CrystalWisp":
+                return 14;
+            case "Thief":
+            case "Bandit":
+                return 15;
+            default:
+                return 0;
+        }
+    }
+
     private static int enemyProfile(Mob mob) {
         String name = mob.getClass().getSimpleName();
         if ("Rat".equals(name) || "Snake".equals(name) || "Gnoll".equals(name)
