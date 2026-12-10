@@ -92,7 +92,12 @@ pub fn synthesize_weapon_shot() -> Vec<u8> {
 
         // A colored late tail and small casing-like metallic ticks keep the
         // fallback alive after the initial transient without hard clipping.
-        let late_room = broadband * 0.045 * (-(time - 0.19).max(0.0) * 4.2).exp();
+        let late_envelope = if time > 0.19 {
+            (-(time - 0.19) * 4.2).exp()
+        } else {
+            0.0
+        };
+        let late_room = broadband * 0.045 * late_envelope;
         let casing_tick = click(time, 0.245, 0.024, 0.065, 2_360.0)
             + click(time, 0.273, 0.031, 0.042, 1_720.0);
 
@@ -185,7 +190,9 @@ pub fn synthesize_weapon_mechanic(kind: u8) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{synthesize_weapon_mechanic, synthesize_weapon_shot, SAMPLE_RATE, SHOT_DURATION_SECONDS};
+    use super::{
+        synthesize_weapon_mechanic, synthesize_weapon_shot, SAMPLE_RATE, SHOT_DURATION_SECONDS,
+    };
 
     fn assert_pcm_wave(wave: &[u8], expected_frames: usize) {
         assert_eq!(&wave[0..4], b"RIFF");
