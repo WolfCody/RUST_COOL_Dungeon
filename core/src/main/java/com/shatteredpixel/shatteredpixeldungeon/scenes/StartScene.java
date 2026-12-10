@@ -162,7 +162,7 @@ public class StartScene extends PixelScene {
 			@Override
 			protected void onClick() {
 				super.onClick();
-				ShatteredPixelDungeon.switchNoFade(RustFpsScene.class);
+				RustFpsScene.startNewRunFromSlotPicker();
 			}
 		};
 		float fpsButtonWidth = Math.max(58, btnFpsMode.reqWidth() + 6);

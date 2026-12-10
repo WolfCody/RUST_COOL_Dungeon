@@ -18,6 +18,7 @@ import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.utils.Base64Coder;
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
+import com.shatteredpixel.shatteredpixeldungeon.GamesInProgress;
 import com.shatteredpixel.shatteredpixeldungeon.levels.features.LevelTransition;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsAudio;
@@ -54,6 +55,7 @@ public final class RustFpsScene extends PixelScene {
     private static final float RELOAD_HEIGHT = 0.075f;
 
     private static FpsLevelSnapshot pendingLevelSnapshot;
+    private static boolean launchNewRunOnFirstFloor;
 
     private FpsLevelSnapshot activeLevelSnapshot;
     private RustFpsBridge bridge;
@@ -74,6 +76,46 @@ public final class RustFpsScene extends PixelScene {
     private RuntimeException runtimeFailure;
     private boolean previousMusicEnabled;
     private boolean musicStateCaptured;
+
+    /** Start a fresh run and switch to FPS after the real first floor is generated. */
+    public static void startNewRunFromTitle() {
+        launchNewRunOnFirstFloor = true;
+        if (GamesInProgress.checkAll().isEmpty()) {
+            GamesInProgress.selectedClass = null;
+            GamesInProgress.curSlot = 1;
+            ShatteredPixelDungeon.switchScene(HeroSelectScene.class);
+        } else {
+            ShatteredPixelDungeon.switchNoFade(StartScene.class);
+        }
+    }
+
+    /** Start in a free slot; never overwrite an existing save. */
+    public static void startNewRunFromSlotPicker() {
+        int slot = GamesInProgress.firstEmpty();
+        if (slot <= 0) {
+            // Keep the old arena preview available when every save slot is occupied.
+            ShatteredPixelDungeon.switchNoFade(RustFpsScene.class);
+            return;
+        }
+        GamesInProgress.selectedClass = null;
+        GamesInProgress.curSlot = slot;
+        launchNewRunOnFirstFloor = true;
+        ShatteredPixelDungeon.switchScene(HeroSelectScene.class);
+    }
+
+    public static void cancelPendingNewRun() {
+        launchNewRunOnFirstFloor = false;
+    }
+
+    /** Called once the real dungeon floor has completed generation. */
+    public static boolean consumePendingNewRun() {
+        if (!launchNewRunOnFirstFloor) {
+            return false;
+        }
+        launchNewRunOnFirstFloor = false;
+        enterFromCurrentLevel();
+        return true;
+    }
 
     /** Open an FPS preview built from the active campaign floor. */
     public static void enterFromCurrentLevel() {

@@ -175,7 +175,7 @@ public class TitleScene extends PixelScene {
 		btnFpsMode = new StyledButton(GREY_TR, "FPS MODE"){
 			@Override
 			protected void onClick() {
-				ShatteredPixelDungeon.switchNoFade(RustFpsScene.class);
+				RustFpsScene.startNewRunFromTitle();
 			}
 		};
 		add(btnFpsMode);

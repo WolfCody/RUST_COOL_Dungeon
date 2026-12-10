@@ -180,7 +180,7 @@ public class WelcomeScene extends PixelScene {
 			@Override
 			protected void onClick() {
 				super.onClick();
-				ShatteredPixelDungeon.switchNoFade(RustFpsScene.class);
+				RustFpsScene.startNewRunFromTitle();
 			}
 		};
 

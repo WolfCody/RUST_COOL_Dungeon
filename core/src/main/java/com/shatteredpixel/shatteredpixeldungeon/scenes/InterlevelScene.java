@@ -520,7 +520,9 @@ public class InterlevelScene extends PixelScene {
 			}
 			
 			if ((timeLeft -= Game.elapsed) <= 0) {
-				Game.switchScene( GameScene.class );
+				if (!RustFpsScene.consumePendingNewRun()) {
+					Game.switchScene(GameScene.class);
+				}
 				KeyEvent.clearListeners(); //removes potential listener for continue
 				thread = null;
 				error = null;
