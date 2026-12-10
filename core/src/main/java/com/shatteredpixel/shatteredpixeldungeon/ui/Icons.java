@@ -479,6 +479,8 @@ public enum Icons {
 				return new ItemSprite(ItemSpriteSheet.RAPIER);
 			case CLERIC:
 				return new ItemSprite(ItemSpriteSheet.ARTIFACT_TOME);
+			case WOLF_OPERATOR:
+				return new ItemSprite(ItemSpriteSheet.CROSSBOW);
 			default:
 				return null;
 		}

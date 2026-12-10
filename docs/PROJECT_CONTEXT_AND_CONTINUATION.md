@@ -607,3 +607,20 @@ Work is being tracked on `fix/android-landscape-hud-lighting-20261210`, based on
 - Device-test on an actual landscape Android phone: cold launch, app background/restore, rotation sensor changes, framebuffer resize, touch hitboxes, death/restart, flashlight on/off and visibility in dark corridors.
 - Check HUD text and button placement on both 16:9 and wider/taller landscape aspect ratios. If touch coordinates differ due to Noosa's virtual coordinate conversion, fix both visual rectangles and PointerArea rectangles together.
 - Do not merge until CI and device validation are green. The repository's style guide remains authoritative.
+## FPS viewmodel, landscape and multitouch correction (2026-12-10)
+
+- AK-102 and Saiga-12 share local +X as stock-to-muzzle in Rust model space. Rust exports the selected mesh; FpsGpuRenderer.buildWeaponModelMatrix() applies the final world transform. Map local +X directly to camera-forward. Lower-right placement is a separate camera-right/camera-up translation and must not skew barrel aim.
+- Recoil rotates local forward/up axes around camera-right. The world-space model matrix is passed once through weaponCamera.combined; do not apply a second camera view transform to model-space vertices.
+- Android orientation is enforced by the merged manifest and AndroidLauncher onCreate/onResume. SPDSettings.landscape cannot request portrait. Intermediate portrait resize events are ignored until landscape dimensions arrive; FPS HUD and GLES3 renderer do not build portrait aspect ratios.
+- RustFpsScene is inserted at the front of Game.inputHandler's LibGDX InputMultiplexer. It captures complete touch sequences so inherited Noosa UI cannot steal FPS input. RELOAD, WEAPON, PACK and weapon-light hitboxes use the same normalized top-left bounds as HUD drawing; no extra Y inversion is applied.
+- Movement, look and fire use separate pointer indices. When a second pointer temporarily owns look while the fire pointer remains held, look returns to the fire pointer's latest position when the second finger lifts. onPause/onResume clear all active and held states.
+- Validation requires Rust formatting/tests/Clippy and Android APK build, followed by physical-device checks of aim alignment, orientation, move/look/fire multitouch, all HUD buttons, cancellation and pause/resume. CI cannot confirm visible camera alignment or physical touch feel.
+
+## FPS landscape HUD/touch scale follow-up (2026-12-10)
+
+- Keep the existing dark low-poly retro-horror art direction, palette, texture treatment, lens warp, pixel upscale and restrained post-processing unchanged.
+- The Android manifest and platform orientation override are already fixed on `main0`: `AndroidLauncher` uses `sensorLandscape`, configuration changes include orientation/screen size/layout, and `AndroidPlatformSupport.updateDisplaySize()` always requests `SCREEN_ORIENTATION_SENSOR_LANDSCAPE`.
+- The GLES3 renderer already derives its low-resolution target and camera projection from the current LibGDX surface aspect on each frame; its depth-enabled framebuffer is recreated when target dimensions change. Keep the established horizontal bodycam FOV and fisheye look.
+- The renderer's light-only adjustments on `main0` are deliberately modest: ambient floor 0.20, softer/wider flashlight cone, longer 9–11 unit falloff and lower quadratic attenuation. Dither amplitude is 0.018; grain, palette quantization, scanlines, vignette and lens distortion remain.
+- The FPS HUD uses `uiScale = max(1, screenHeight / 360)` for font, health bar, button outlines and margins. This follow-up applies the same scale to virtual-stick travel radius and backpack panel padding/row spacing. Visible action buttons and their existing proportional pointer areas remain in sync.
+- Remaining verification: Rust workspace checks and Android Gradle APK build; then test cold launch, app resume, touch areas, 16:9/wider landscape, death/restart, flashlight on/off and low-light readability on a real Android device. Do not claim a build or device test passed until actually run.

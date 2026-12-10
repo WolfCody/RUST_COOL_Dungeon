@@ -5,7 +5,7 @@
 //! runtime adapter applies that event to its authoritative character state.
 
 use crate::hitscan::{resolve_hitscan, CylinderHitbox, HitscanError, HitscanHit};
-use crate::ray::AimRay;
+use crate::ray::{AimRay, Vec3};
 use crate::weapon::{WeaponError, WeaponFrame, WeaponInput, WeaponState};
 
 /// Gameplay-only damage and range values for one hitscan weapon.
@@ -34,12 +34,14 @@ pub struct ShotImpact {
 }
 
 /// One simulation-step result for a weapon and its hitscan query.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct CombatFrame {
     /// Ammo, recoil and reload state after this simulation step.
     pub weapon: WeaponFrame,
-    /// Present only when this step fired and the ray intersected a target.
+    /// Nearest confirmed impact, retained for single-ray callers and HUD feedback.
     pub impact: Option<ShotImpact>,
+    /// Aggregated pellet impacts, grouped by target. A rifle shot normally has at most one.
+    pub impacts: Vec<ShotImpact>,
 }
 
 /// Failure while advancing one atomic weapon-and-hitscan simulation step.
@@ -75,21 +77,75 @@ pub fn advance_combat(
         .advance(delta_seconds, input)
         .map_err(CombatError::Weapon)?;
 
-    let impact = if weapon_frame.shot.is_some() {
-        resolve_hitscan(aim_ray, targets, profile.max_range, wall_distance)
-            .map_err(CombatError::Hitscan)?
-            .map(|hit| ShotImpact {
-                hit,
-                damage: profile.damage,
-            })
-    } else {
-        None
-    };
+    let mut impacts = Vec::<ShotImpact>::new();
+    if let Some(shot) = weapon_frame.shot {
+        let direction = aim_ray
+            .direction
+            .normalized()
+            .map_err(|_| CombatError::Hitscan(HitscanError::ZeroDirection))?;
+        let right = Vec3::new(direction.y, -direction.x, 0.0)
+            .normalized()
+            .unwrap_or(Vec3::new(1.0, 0.0, 0.0));
+        let up = Vec3::new(
+            right.y * direction.z - right.z * direction.y,
+            right.z * direction.x - right.x * direction.z,
+            right.x * direction.y - right.y * direction.x,
+        )
+        .normalized()
+        .unwrap_or(Vec3::new(0.0, 0.0, 1.0));
 
+        let pellet_count = usize::from(shot.pellet_count.max(1));
+        for pellet in 0..pellet_count {
+            let (offset_x, offset_y) = if pellet_count == 1 || shot.spread_radians <= 0.0 {
+                (0.0, 0.0)
+            } else {
+                // Deterministic sunflower distribution: stable, evenly spaced
+                // pellet cones without introducing frame-to-frame RNG jitter.
+                let fraction = (pellet as f32 + 0.5) / pellet_count as f32;
+                let radius = shot.spread_radians * fraction.sqrt();
+                let angle = pellet as f32 * 2.399_963_1;
+                (radius * angle.cos(), radius * angle.sin())
+            };
+            let pellet_direction = Vec3::new(
+                direction.x + right.x * offset_x + up.x * offset_y,
+                direction.y + right.y * offset_x + up.y * offset_y,
+                direction.z + right.z * offset_x + up.z * offset_y,
+            )
+            .normalized()
+            .map_err(|_| CombatError::Hitscan(HitscanError::ZeroDirection))?;
+            let pellet_ray = AimRay {
+                origin: aim_ray.origin,
+                direction: pellet_direction,
+            };
+            if let Some(hit) =
+                resolve_hitscan(pellet_ray, targets, profile.max_range, wall_distance)
+                    .map_err(CombatError::Hitscan)?
+            {
+                if let Some(existing) = impacts
+                    .iter_mut()
+                    .find(|impact| impact.hit.target_id == hit.target_id)
+                {
+                    existing.damage = existing.damage.saturating_add(profile.damage);
+                    if hit.distance < existing.hit.distance {
+                        existing.hit = hit;
+                    }
+                } else {
+                    impacts.push(ShotImpact {
+                        hit,
+                        damage: profile.damage,
+                    });
+                }
+            }
+        }
+        impacts.sort_by(|left, right| left.hit.distance.total_cmp(&right.hit.distance));
+    }
+
+    let impact = impacts.first().copied();
     *weapon = next_weapon;
     Ok(CombatFrame {
         weapon: weapon_frame,
         impact,
+        impacts,
     })
 }
 
@@ -111,7 +167,7 @@ impl std::error::Error for CombatError {}
 mod tests {
     use super::*;
     use crate::ray::Vec3;
-    use crate::weapon::AK47_GAMEPLAY_PROFILE;
+    use crate::weapon::{AK47_GAMEPLAY_PROFILE, SAIGA12_GAMEPLAY_PROFILE};
 
     const STEP: f32 = 1.0 / 120.0;
     const PROFILE: CombatProfile = CombatProfile {
@@ -158,6 +214,31 @@ mod tests {
         assert_eq!(impact.hit.target_id, 7);
         assert_eq!(impact.damage, 18);
         assert_eq!(gun.magazine(), 2);
+    }
+
+    #[test]
+    fn saiga12_pellets_aggregate_damage_on_a_centered_target() {
+        let mut gun = WeaponState::new(SAIGA12_GAMEPLAY_PROFILE, 8, 40).unwrap();
+        let profile = CombatProfile {
+            max_range: 10.0,
+            damage: 5,
+        };
+        let frame = advance_combat(
+            &mut gun,
+            STEP,
+            WeaponInput { trigger_held: true },
+            aim(),
+            &[target(11, 3.0)],
+            None,
+            profile,
+        )
+        .unwrap();
+
+        assert_eq!(frame.weapon.shot.unwrap().pellet_count, 8);
+        assert_eq!(frame.impacts.len(), 1);
+        assert_eq!(frame.impacts[0].hit.target_id, 11);
+        assert_eq!(frame.impacts[0].damage, 40);
+        assert_eq!(frame.impact.unwrap().damage, 40);
     }
 
     #[test]

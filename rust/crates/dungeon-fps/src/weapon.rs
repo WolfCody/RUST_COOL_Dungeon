@@ -9,6 +9,25 @@ pub const AK102_GAMEPLAY_PROFILE: WeaponSpec = WeaponSpec {
     recoil_per_shot: 0.075,
     max_recoil: 0.42,
     recoil_recovery_per_second: 0.60,
+    semi_automatic: false,
+    pellets_per_shot: 1,
+    spread_radians: 0.002,
+    shell_by_shell_reload: false,
+};
+
+/// Saiga-12 semi-automatic shotgun with a detachable 8-round magazine.
+/// Each trigger press emits a compact pellet cone; reloading swaps the magazine.
+pub const SAIGA12_GAMEPLAY_PROFILE: WeaponSpec = WeaponSpec {
+    magazine_capacity: 8,
+    rounds_per_minute: 180,
+    reload_seconds: 2.3,
+    recoil_per_shot: 0.18,
+    max_recoil: 0.72,
+    recoil_recovery_per_second: 0.52,
+    semi_automatic: true,
+    pellets_per_shot: 8,
+    spread_radians: 0.092,
+    shell_by_shell_reload: false,
 };
 
 /// Compatibility name retained for existing AK-pattern callers.
@@ -23,6 +42,14 @@ pub struct WeaponSpec {
     pub recoil_per_shot: f32,
     pub max_recoil: f32,
     pub recoil_recovery_per_second: f32,
+    /// Semi-auto weapons fire once per trigger press; automatic weapons repeat while held.
+    pub semi_automatic: bool,
+    /// Number of pellets emitted by one shot (1 for ordinary rifles).
+    pub pellets_per_shot: u8,
+    /// Maximum angular radius of a deterministic pellet cone in radians.
+    pub spread_radians: f32,
+    /// Reload inserts one round per reload_seconds rather than swapping a full magazine.
+    pub shell_by_shell_reload: bool,
 }
 
 impl WeaponSpec {
@@ -37,6 +64,10 @@ impl WeaponSpec {
             || self.max_recoil < self.recoil_per_shot
             || !self.recoil_recovery_per_second.is_finite()
             || self.recoil_recovery_per_second < 0.0
+            || self.pellets_per_shot == 0
+            || !self.spread_radians.is_finite()
+            || self.spread_radians < 0.0
+            || self.spread_radians > 0.5
         {
             return Err(WeaponError::InvalidSpecification);
         }
@@ -61,6 +92,7 @@ pub struct WeaponState {
     reserve: u16,
     fire_cooldown: f32,
     reload_remaining: Option<f32>,
+    trigger_was_held: bool,
     recoil: f32,
     recoil_pitch: f32,
     recoil_pitch_velocity: f32,
@@ -78,6 +110,10 @@ pub struct ShotEvent {
     pub camera_pitch_kick: f32,
     /// Deterministic left/right compensation for the current shot in the burst.
     pub camera_yaw_kick: f32,
+    /// Pellet count for the combat resolver (1 for a conventional rifle).
+    pub pellet_count: u8,
+    /// Angular spread radius for pellet rays.
+    pub spread_radians: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -125,6 +161,7 @@ impl WeaponState {
             reserve,
             fire_cooldown: 0.0,
             reload_remaining: None,
+            trigger_was_held: false,
             recoil: 0.0,
             recoil_pitch: 0.0,
             recoil_pitch_velocity: 0.0,
@@ -232,21 +269,47 @@ impl WeaponState {
         self.recoil = (self.recoil - self.spec.recoil_recovery_per_second * delta_seconds).max(0.0);
         self.advance_camera_spring(delta_seconds);
 
+        // A tube-fed shotgun may be topped off one shell at a time. Firing
+        // while shells are being inserted cancels the reload immediately.
+        if self.spec.shell_by_shell_reload
+            && self.reload_remaining.is_some()
+            && input.trigger_held
+            && self.magazine > 0
+        {
+            self.reload_remaining = None;
+        }
+
         let mut reload_finished = false;
         let mut reloaded_rounds = 0;
         if let Some(remaining) = self.reload_remaining {
             let updated = remaining - delta_seconds;
             if updated <= 0.0 {
-                let missing = self.spec.magazine_capacity - self.magazine;
-                reloaded_rounds = missing.min(self.reserve);
-                self.magazine += reloaded_rounds;
-                // u16::MAX is the explicit unlimited-reserve sentinel used by
-                // the Wolf Operator FPS loadout. Reloads never consume it.
-                if self.reserve != u16::MAX {
-                    self.reserve -= reloaded_rounds;
+                if self.spec.shell_by_shell_reload {
+                    if self.magazine < self.spec.magazine_capacity && self.reserve > 0 {
+                        self.magazine += 1;
+                        reloaded_rounds = 1;
+                        if self.reserve != u16::MAX {
+                            self.reserve -= 1;
+                        }
+                    }
+                    if self.magazine >= self.spec.magazine_capacity || self.reserve == 0 {
+                        self.reload_remaining = None;
+                        reload_finished = true;
+                    } else {
+                        self.reload_remaining = Some(self.spec.reload_seconds);
+                    }
+                } else {
+                    let missing = self.spec.magazine_capacity - self.magazine;
+                    reloaded_rounds = missing.min(self.reserve);
+                    self.magazine += reloaded_rounds;
+                    // u16::MAX is the explicit unlimited-reserve sentinel used by
+                    // the Wolf Operator FPS loadout. Reloads never consume it.
+                    if self.reserve != u16::MAX {
+                        self.reserve -= reloaded_rounds;
+                    }
+                    self.reload_remaining = None;
+                    reload_finished = true;
                 }
-                self.reload_remaining = None;
-                reload_finished = true;
             } else {
                 self.reload_remaining = Some(updated);
             }
@@ -260,11 +323,13 @@ impl WeaponState {
                 .unwrap_or(0.0)
         };
 
-        let shot = if input.trigger_held
+        let trigger_edge = input.trigger_held && !self.trigger_was_held;
+        let trigger_ready = input.trigger_held
+            && (!self.spec.semi_automatic || trigger_edge)
             && self.reload_remaining.is_none()
             && self.fire_cooldown <= f32::EPSILON
-            && self.magazine > 0
-        {
+            && self.magazine > 0;
+        let shot = if trigger_ready {
             self.magazine -= 1;
             self.fire_cooldown = self.spec.fire_interval_seconds()?;
             self.recoil = (self.recoil + self.spec.recoil_per_shot).min(self.spec.max_recoil);
@@ -274,10 +339,13 @@ impl WeaponState {
                 recoil_after: self.recoil,
                 camera_pitch_kick,
                 camera_yaw_kick,
+                pellet_count: self.spec.pellets_per_shot,
+                spread_radians: self.spec.spread_radians,
             })
         } else {
             None
         };
+        self.trigger_was_held = input.trigger_held;
 
         Ok(WeaponFrame {
             shot,
@@ -317,6 +385,8 @@ impl std::error::Error for WeaponError {}
 mod tests {
     use super::*;
 
+    const STEP: f32 = 1.0 / 120.0;
+
     fn weapon() -> WeaponState {
         WeaponState::new(AK47_GAMEPLAY_PROFILE, 30, 60).unwrap()
     }
@@ -342,6 +412,48 @@ mod tests {
         }
         assert_eq!(later_shots, 2);
         assert_eq!(gun.magazine(), 27);
+    }
+
+    #[test]
+    fn saiga12_is_semi_automatic_and_fires_once_per_trigger_press() {
+        let mut gun = WeaponState::new(SAIGA12_GAMEPLAY_PROFILE, 8, 40).unwrap();
+        let first = gun
+            .advance(STEP, WeaponInput { trigger_held: true })
+            .unwrap();
+        let shot = first.shot.expect("first press fires");
+        assert_eq!(shot.pellet_count, 8);
+        assert!((shot.spread_radians - 0.092).abs() < f32::EPSILON);
+
+        for _ in 0..48 {
+            let held = gun
+                .advance(STEP, WeaponInput { trigger_held: true })
+                .unwrap();
+            assert!(held.shot.is_none(), "semi-auto must not repeat while held");
+        }
+
+        gun.advance(0.5, WeaponInput::default()).unwrap();
+        let second = gun
+            .advance(STEP, WeaponInput { trigger_held: true })
+            .unwrap();
+        assert!(
+            second.shot.is_some(),
+            "a new press after release fires again"
+        );
+        assert_eq!(gun.magazine(), 6);
+    }
+
+    #[test]
+    fn saiga12_reloads_its_detachable_eight_round_magazine() {
+        let mut gun = WeaponState::new(SAIGA12_GAMEPLAY_PROFILE, 5, 5).unwrap();
+        gun.start_reload().unwrap();
+
+        for _ in 0..277 {
+            gun.advance(STEP, WeaponInput::default()).unwrap();
+        }
+
+        assert_eq!(gun.magazine(), 8);
+        assert_eq!(gun.reserve(), 2);
+        assert!(!gun.is_reloading());
     }
 
     #[test]

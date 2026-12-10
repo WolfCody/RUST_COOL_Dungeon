@@ -175,6 +175,9 @@ public class Wandmaker extends NPC {
 				case CLERIC:
 					msg1 += Messages.get(this, "intro_cleric");
 					break;
+				case WOLF_OPERATOR:
+					msg1 += Messages.get(this, "intro_wolf_operator");
+					break;
 			}
 
 			msg1 += Messages.get(this, "intro_1");

@@ -7,7 +7,7 @@
 use dungeon_core::character_damage::CharacterVitals;
 use dungeon_core::inventory::{Inventory, ItemStack};
 use dungeon_fps::clock::FixedStepClock;
-use dungeon_fps::weapon::AK102_GAMEPLAY_PROFILE;
+use dungeon_fps::weapon::{AK102_GAMEPLAY_PROFILE, SAIGA12_GAMEPLAY_PROFILE};
 use dungeon_fps::{
     CombatProfile, ControlInput, ControllerConfig, EnemyAttackStyle, EnemyBrain, EnemyConfig,
     FpsEnemySense, FpsEnemyUnit, FpsRuntime, FpsStepInput, FpsTargetState, GridCollision,
@@ -16,8 +16,8 @@ use dungeon_fps::{
 use dungeon_render::camera::CameraEffects;
 use dungeon_render::raycast::GridRaycaster;
 use dungeon_render::viewmodel::{
-    ak47_viewmodel_triangle_count, render_ak47_viewmodel_gpu, ViewmodelPose,
-    GPU_VIEWMODEL_METADATA_FLOATS, GPU_VIEWMODEL_VERTEX_STRIDE,
+    fps_viewmodel_triangle_count, render_ak47_viewmodel_gpu, render_saiga12_viewmodel_gpu,
+    ViewmodelPose, GPU_VIEWMODEL_METADATA_FLOATS, GPU_VIEWMODEL_VERTEX_STRIDE,
 };
 use dungeon_render::world_mesh::{build_grid_mesh, WorldMesh};
 use jni::objects::{JBooleanArray, JClass, JFloatArray, JIntArray, JString};
@@ -51,7 +51,8 @@ const BACKPACK_ITEM_COUNT_INDEX: usize = BACKPACK_CAPACITY_INDEX + 1;
 const BACKPACK_ITEMS_START: usize = BACKPACK_ITEM_COUNT_INDEX + 1;
 const BACKPACK_ITEM_STRIDE: usize = 3;
 const BACKPACK_MAX_SLOTS: usize = 32;
-const OUTPUT_FLOATS: usize = BACKPACK_ITEMS_START + BACKPACK_MAX_SLOTS * BACKPACK_ITEM_STRIDE;
+const ACTIVE_WEAPON_INDEX: usize = BACKPACK_ITEMS_START + BACKPACK_MAX_SLOTS * BACKPACK_ITEM_STRIDE;
+const OUTPUT_FLOATS: usize = ACTIVE_WEAPON_INDEX + 1;
 const BOLT_CYCLE_SECONDS: f32 = 0.05;
 const MUZZLE_FLASH_SECONDS: f32 = 0.045;
 const DOOR_TILE: i32 = 5;
@@ -134,6 +135,9 @@ struct AndroidFpsSession {
     exit_cell: Option<usize>,
     exit_triggered: bool,
     runtime: FpsRuntime,
+    /// Stored off-hand weapon state; magazine/reserve survive weapon swaps.
+    saiga12_weapon: WeaponState,
+    active_weapon_saiga: bool,
     clock: FixedStepClock,
     pending_look_x: f32,
     pending_look_y: f32,
@@ -233,6 +237,8 @@ impl AndroidFpsSession {
         let player_health = FpsTargetState::new(1, CharacterVitals::new(player_hp, player_hp));
         let weapon = WeaponState::new(AK102_GAMEPLAY_PROFILE, 30, u16::MAX)
             .map_err(|error| error.to_string())?;
+        let saiga12_weapon =
+            WeaponState::new(SAIGA12_GAMEPLAY_PROFILE, 8, 40).map_err(|error| error.to_string())?;
         if enemy_spawns.len() > MAX_RENDERED_ENEMIES {
             return Err(format!(
                 "FPS arena supports at most {MAX_RENDERED_ENEMIES} enemies"
@@ -335,9 +341,9 @@ impl AndroidFpsSession {
             &ceiling_heights,
         )
         .map_err(|error| error.to_string())?;
-        let gpu_weapon_floats = ak47_viewmodel_triangle_count()
+        let gpu_weapon_floats = fps_viewmodel_triangle_count()
             .map_err(|error| error.to_string())?
-            .checked_mul(3 * 12)
+            .checked_mul(3 * GPU_VIEWMODEL_VERTEX_STRIDE)
             .and_then(|count| count.checked_add(GPU_VIEWMODEL_METADATA_FLOATS))
             .ok_or_else(|| "FPS GPU viewmodel vertex buffer size overflow".to_owned())?;
         if gpu_weapon_floats == 0 || gpu_weapon_floats > 140_000 {
@@ -367,6 +373,8 @@ impl AndroidFpsSession {
             exit_cell,
             exit_triggered: false,
             runtime,
+            saiga12_weapon,
+            active_weapon_saiga: false,
             clock: FixedStepClock::new(SIMULATION_HZ, MAX_FRAME_SECONDS, MAX_STEPS_PER_FRAME)
                 .map_err(|error| error.to_string())?,
             pending_look_x: 0.0,
@@ -390,6 +398,15 @@ impl AndroidFpsSession {
             gpu_weapon_vertices: vec![0.0; gpu_weapon_floats],
             flashlight_enabled: false,
         })
+    }
+
+    fn switch_weapon(&mut self) {
+        let previous = self.runtime.replace_weapon(self.saiga12_weapon);
+        self.saiga12_weapon = previous;
+        self.active_weapon_saiga = !self.active_weapon_saiga;
+        self.pending_reload = false;
+        self.last_reload_progress = 0.0;
+        self.frame_event_flags = 0;
     }
 
     fn open_nearby_doors(&mut self) -> Result<(), String> {
@@ -779,6 +796,7 @@ impl AndroidFpsSession {
         ]);
         snapshot[BOLT_CYCLE_INDEX] = bolt_cycle;
         snapshot[MUZZLE_FLASH_INDEX] = muzzle_flash;
+        snapshot[ACTIVE_WEAPON_INDEX] = self.active_weapon_saiga as u8 as f32;
         snapshot[WORLD_MESH_REVISION_INDEX] = self.world_mesh_revision as f32;
         snapshot[FLASHLIGHT_ENABLED_INDEX] = self.flashlight_enabled as u8 as f32;
         snapshot[BACKPACK_CAPACITY_INDEX] = self.inventory.backpack_capacity() as f32;
@@ -1471,6 +1489,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     trigger_held: jboolean,
     reload_pressed: jboolean,
     flashlight_toggle_pressed: jboolean,
+    weapon_switch_pressed: jboolean,
     output: JFloatArray<'_>,
     weapon_output: JFloatArray<'_>,
 ) -> jboolean {
@@ -1527,6 +1546,9 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         throw_argument(&mut env, error);
         return 0;
     }
+    if weapon_switch_pressed != 0 {
+        session.switch_weapon();
+    }
 
     if weapon_output_len != session.gpu_weapon_vertices.len() {
         throw_argument(
@@ -1536,8 +1558,13 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         return 0;
     }
     let snapshot = session.state_snapshot();
+    let max_recoil = if session.active_weapon_saiga {
+        0.72
+    } else {
+        0.42
+    };
     let pose = ViewmodelPose {
-        recoil: snapshot[7] / 0.42,
+        recoil: snapshot[7] / max_recoil,
         bob_phase: snapshot[19],
         camera_pitch: snapshot[3],
         camera_yaw_sway: snapshot[23],
@@ -1545,7 +1572,12 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         bolt_cycle: snapshot[BOLT_CYCLE_INDEX],
         muzzle_flash: snapshot[MUZZLE_FLASH_INDEX],
     };
-    if let Err(error) = render_ak47_viewmodel_gpu(pose, &mut session.gpu_weapon_vertices) {
+    let render_result = if session.active_weapon_saiga {
+        render_saiga12_viewmodel_gpu(pose, &mut session.gpu_weapon_vertices)
+    } else {
+        render_ak47_viewmodel_gpu(pose, &mut session.gpu_weapon_vertices)
+    };
+    if let Err(error) = render_result {
         throw_state(&mut env, error.to_string());
         return 0;
     }
@@ -2214,6 +2246,27 @@ mod tests {
     }
 
     #[test]
+    fn saiga12_weapon_swap_preserves_both_magazines_and_changes_snapshot_id() {
+        let mut session = test_session();
+        let ak_before = session.runtime.weapon();
+        assert_eq!(ak_before.magazine(), 30);
+        assert_eq!(ak_before.reserve(), u16::MAX);
+        assert_eq!(session.state_snapshot()[ACTIVE_WEAPON_INDEX], 0.0);
+
+        session.switch_weapon();
+        let saiga = session.runtime.weapon();
+        assert_eq!(saiga.magazine(), 8);
+        assert_eq!(saiga.reserve(), 40);
+        assert_eq!(session.state_snapshot()[ACTIVE_WEAPON_INDEX], 1.0);
+
+        session.switch_weapon();
+        let ak_after = session.runtime.weapon();
+        assert_eq!(ak_after.magazine(), 30);
+        assert_eq!(ak_after.reserve(), u16::MAX);
+        assert_eq!(session.state_snapshot()[ACTIVE_WEAPON_INDEX], 0.0);
+    }
+
+    #[test]
     fn touch_look_pixels_apply_rust_sensitivity_once() {
         let mut session = test_session();
         session
@@ -2306,7 +2359,7 @@ mod tests {
         assert_eq!(BACKPACK_ITEMS_START, 455);
         assert_eq!(BACKPACK_ITEM_STRIDE, 3);
         assert_eq!(BACKPACK_MAX_SLOTS, 32);
-        assert_eq!(OUTPUT_FLOATS, 551);
+        assert_eq!(OUTPUT_FLOATS, 552);
     }
 
     #[test]
@@ -2340,7 +2393,9 @@ mod tests {
         assert_eq!(BACKPACK_ITEM_COUNT_INDEX, 454);
         assert_eq!(BACKPACK_ITEMS_START, 455);
         assert_eq!(BACKPACK_ITEM_STRIDE, 3);
-        assert_eq!(OUTPUT_FLOATS, 551);
+        assert_eq!(ACTIVE_WEAPON_INDEX, 551);
+        assert_eq!(before[ACTIVE_WEAPON_INDEX], 0.0);
+        assert_eq!(OUTPUT_FLOATS, 552);
     }
 
     #[test]

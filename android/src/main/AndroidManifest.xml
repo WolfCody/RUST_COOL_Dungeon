@@ -33,7 +33,7 @@
 		<activity
 			android:name=".AndroidLauncher"
 			android:screenOrientation="sensorLandscape"
-			android:configChanges="keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize"
+			android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|uiMode"
 			android:exported="true">
 			<intent-filter>
 				<action android:name="android.intent.action.MAIN" />
@@ -42,7 +42,8 @@
 		</activity>
 		<activity
 			android:name=".AndroidMissingNativesHandler"
-			android:screenOrientation="sensorLandscape">
+			android:screenOrientation="sensorLandscape"
+			android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|uiMode">
 		</activity>
 	</application>
 
