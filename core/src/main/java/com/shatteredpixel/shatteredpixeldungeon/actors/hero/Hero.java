@@ -732,7 +732,9 @@ public class Hero extends Char {
 		int weaponStrengthRequirement = 0;
 		if (hasWeaponRoll) {
 			weaponRoll = Random.NormalIntRange(0, weapon.defenseFactor(this));
-			weaponStrengthRequirement = weapon.STRReq();
+			if (weapon instanceof Weapon) {
+				weaponStrengthRequirement = ((Weapon) weapon).STRReq();
+			}
 		}
 
 		int strength = (hasArmorRoll || hasWeaponRoll) ? STR() : 0;
