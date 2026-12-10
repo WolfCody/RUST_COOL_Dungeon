@@ -176,9 +176,6 @@ public class TextureCache {
 		}
 
 		if (src instanceof Pixmap) {
-			if (src == null) {
-				throw new GdxRuntimeException("Cannot load a null Pixmap as a texture");
-			}
 			return (Pixmap) src;
 		}
 
