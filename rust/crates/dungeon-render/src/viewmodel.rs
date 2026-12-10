@@ -422,6 +422,39 @@ fn append_oriented_triangle(
 
 /// Rounded low-poly palm/joint volume. Winding is corrected from the ellipsoid
 /// centre so the mesh remains valid under the viewmodel's GL_CCW convention.
+/// Add a two-triangle, irregular woodland-camo patch to the visible
+/// forearm surface. Flat patches keep the operator detail low-poly and bounded.
+fn append_camo_patch(
+    triangles: &mut Vec<MeshTriangle>,
+    center: [f32; 3],
+    half_extents: [f32; 2],
+    color: [f32; 3],
+    interior_reference: [f32; 3],
+) {
+    let [x, y, z] = center;
+    let [half_width, half_height] = half_extents;
+    let points = [
+        [x - half_width, y - half_height * 0.55, z],
+        [x + half_width * 0.72, y - half_height, z],
+        [x + half_width, y + half_height * 0.62, z],
+        [x - half_width * 0.68, y + half_height, z],
+    ];
+    append_part_triangle(
+        triangles,
+        [points[0], points[1], points[2]],
+        color,
+        interior_reference,
+        MeshPart::Paws,
+    );
+    append_part_triangle(
+        triangles,
+        [points[0], points[2], points[3]],
+        color,
+        interior_reference,
+        MeshPart::Paws,
+    );
+}
+
 fn append_ellipsoid(
     triangles: &mut Vec<MeshTriangle>,
     center: [f32; 3],
@@ -956,29 +989,33 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
         [0.182, 0.245, 0.145],
         CAMO_BASE,
     );
-    append_ellipsoid(
+    append_camo_patch(
         triangles,
         [-0.94, -1.04, -0.326],
-        [0.055, 0.090, 0.014],
+        [0.055, 0.090],
         CAMO_DARK,
+        [-0.87, -1.10, -0.19],
     );
-    append_ellipsoid(
+    append_camo_patch(
         triangles,
         [-0.82, -1.20, -0.326],
-        [0.070, 0.050, 0.014],
+        [0.070, 0.050],
         CAMO_MID,
+        [-0.87, -1.10, -0.19],
     );
-    append_ellipsoid(
+    append_camo_patch(
         triangles,
         [-0.78, -0.98, -0.322],
-        [0.045, 0.075, 0.014],
+        [0.045, 0.075],
         CAMO_LIGHT,
+        [-0.87, -1.10, -0.19],
     );
-    append_ellipsoid(
+    append_camo_patch(
         triangles,
         [-0.97, -1.24, -0.316],
-        [0.040, 0.050, 0.014],
+        [0.040, 0.050],
         CAMO_MID,
+        [-0.87, -1.10, -0.19],
     );
 
     append_tapered_segment(
@@ -1047,29 +1084,33 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
         [0.185, 0.245, 0.145],
         CAMO_BASE,
     );
-    append_ellipsoid(
+    append_camo_patch(
         triangles,
         [1.08, -1.12, -0.326],
-        [0.055, 0.085, 0.014],
+        [0.055, 0.085],
         CAMO_DARK,
+        [1.12, -1.07, -0.19],
     );
-    append_ellipsoid(
+    append_camo_patch(
         triangles,
         [1.19, -0.98, -0.326],
-        [0.060, 0.055, 0.014],
+        [0.060, 0.055],
         CAMO_MID,
+        [1.12, -1.07, -0.19],
     );
-    append_ellipsoid(
+    append_camo_patch(
         triangles,
         [1.20, -1.20, -0.322],
-        [0.042, 0.075, 0.014],
+        [0.042, 0.075],
         CAMO_LIGHT,
+        [1.12, -1.07, -0.19],
     );
-    append_ellipsoid(
+    append_camo_patch(
         triangles,
         [1.02, -1.00, -0.316],
-        [0.038, 0.050, 0.014],
+        [0.038, 0.050],
         CAMO_MID,
+        [1.12, -1.07, -0.19],
     );
 
     append_tapered_segment(
