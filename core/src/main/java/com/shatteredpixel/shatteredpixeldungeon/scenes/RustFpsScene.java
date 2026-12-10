@@ -728,22 +728,17 @@ public final class RustFpsScene extends PixelScene {
 
                 float u = rays[base + RustFpsBridge.RAY_TEXTURE_U];
                 int material = (int)rays[base + RustFpsBridge.RAY_MATERIAL];
-                int sourceX = 1 + Math.min(13, Math.max(0, (int)(u * 14.0f)));
-                float red = shade * 0.92f;
-                float green = shade * 0.90f;
-                float blue = shade * 0.86f;
-                if (material == 12 || material == 33 || material == 34) {
-                    red *= 0.72f; green *= 1.02f; blue *= 0.68f;
-                } else if (material == 5 || material == 10 || material == 38) {
-                    red *= 0.82f; green *= 0.76f; blue *= 0.62f;
-                } else if (material == 13 || material == 27) {
-                    red *= 0.88f; green *= 0.72f; blue *= 0.55f;
-                } else if (material == 31 || material == 35 || material == 36) {
-                    red *= 0.72f; green *= 0.84f; blue *= 1.08f;
-                }
-                batch.setColor(red, green, blue, 0.97f);
+                int atlasTile = wallAtlasTileIndex(material);
+                int sourceX = (atlasTile % 16) * 16
+                        + 1 + Math.min(13, Math.max(0, (int)(u * 14.0f)));
+                int sourceY = (atlasTile / 16) * 16;
+                float materialShade = material == 12 || material == 33 || material == 34
+                        ? 0.78f : (material == 10 || material == 31 || material == 38
+                        ? 0.84f : 0.96f);
+                batch.setColor(shade * materialShade, shade * materialShade,
+                        shade * materialShade, 0.98f);
                 batch.draw(wallAtlas, left, bottom, columnWidth + 0.8f, wallHeight,
-                        sourceX, 48, 2, 16, false, false);
+                        sourceX, sourceY, 2, 16, false, false);
             }
             batch.end();
             batch.setColor(Color.WHITE);
@@ -822,6 +817,32 @@ public final class RustFpsScene extends PixelScene {
                     shapes.circle(centerX + size * 0.38f, groundY + size * 0.46f,
                             Math.max(1.0f, size * 0.08f), 6);
                 }
+            }
+        }
+
+        /**
+         * Resolve a Terrain ID to the corresponding 16x16 flat-wall tile in
+         * the region's active DungeonTileSheet atlas.
+         */
+        private int wallAtlasTileIndex(int terrain) {
+            switch (terrain) {
+                case 12: return 49; // WALL_DECO
+                case 13: return 65; // BARRICADE
+                case 27: return 50; // BOOKSHELF
+                case 5: return 56;  // DOOR
+                case 6: return 57;  // OPEN_DOOR
+                case 10:
+                case 38: return 58; // LOCKED_DOOR / HERO_LKD_DR
+                case 31: return 59; // CRYSTAL_DOOR
+                case 21: return 61; // LOCKED_EXIT
+                case 22: return 60; // UNLOCKED_EXIT
+                case 25: return 72; // STATUE
+                case 26: return 73; // STATUE_SP
+                case 33: return 74; // REGION_DECO
+                case 34: return 75; // REGION_DECO_ALT
+                case 35:
+                case 36: return 76; // MINE_CRYSTAL / MINE_BOULDER
+                default: return 48; // WALL / SECRET_DOOR and fallback
             }
         }
 
