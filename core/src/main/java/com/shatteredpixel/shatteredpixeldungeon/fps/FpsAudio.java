@@ -132,13 +132,13 @@ public final class FpsAudio implements AutoCloseable {
     }
 
     /** Play only the one-shot events emitted by the Rust simulation. */
-    public void playEvents(int flags) {
+    public void playEvents(int flags, float playerX, float playerY, float playerYaw) {
         if (!nativeMixer || flags == 0) {
             return;
         }
         float volume = SPDSettings.soundFx()
                 ? Math.max(0, Math.min(10, SPDSettings.SFXVol())) / 10.0f : 0.0f;
-        bridge.playNativeAudioEvents(flags, volume);
+        bridge.playNativeAudioEvents(flags, volume, playerX, playerY, playerYaw);
     }
 
     @Override
