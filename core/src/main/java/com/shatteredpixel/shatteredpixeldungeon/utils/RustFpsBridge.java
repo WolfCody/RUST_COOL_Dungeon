@@ -263,30 +263,6 @@ public final class RustFpsBridge implements AutoCloseable {
         }
     }
 
-    /** Generate a deterministic AK-profile fallback WAV in Rust. */
-    public byte[] generateFallbackShot() {
-        requireOpen();
-        byte[] sample = nativeGenerateFallbackShot();
-        if (sample == null || sample.length <= 44) {
-            throw new IllegalStateException("Rust fallback shot sample generation failed");
-        }
-        return sample;
-    }
-
-    /** Apply firearm recording EQ and peak control in Rust, preserving its WAV container. */
-    public byte[] prepareRecordedShot(byte[] source) {
-        requireOpen();
-        if (source == null || source.length <= 44) {
-            return generateFallbackShot();
-        }
-        try {
-            byte[] processed = nativePrepareRecordedShot(source);
-            return processed != null && processed.length > 44 ? processed : source;
-        } catch (LinkageError | RuntimeException error) {
-            return source;
-        }
-    }
-
     /** Generate the dedicated Saiga-12 report in Rust. */
     public byte[] generateSaigaShot() {
         requireOpen();
@@ -384,8 +360,6 @@ public final class RustFpsBridge implements AutoCloseable {
         }
     }
 
-    private static native byte[] nativeGenerateFallbackShot();
-    private static native byte[] nativePrepareRecordedShot(byte[] wave);
     private static native byte[] nativeGenerateFallbackMechanic(int kind);
     private static native byte[] nativeGenerateSaigaShot();
     private static native byte[] nativeGenerateCasing(int kind);
