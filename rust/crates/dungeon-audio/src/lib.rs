@@ -102,7 +102,7 @@ pub fn synthesize_weapon_mechanic(kind: u8) -> Option<Vec<u8>> {
     let duration = if kind == 1 { 0.29 } else { 0.24 };
     let count = (SAMPLE_RATE as f32 * duration) as usize;
     let mut samples = Vec::with_capacity(count);
-    let mut random = 0x6D2B_79F5_u32 ^ (u32::from(kind) * 0x9E37_79B9);
+    let mut random = 0x6D2B_79F5_u32 ^ u32::from(kind).wrapping_mul(0x9E37_79B9);
 
     for index in 0..count {
         let time = index as f32 / SAMPLE_RATE as f32;
