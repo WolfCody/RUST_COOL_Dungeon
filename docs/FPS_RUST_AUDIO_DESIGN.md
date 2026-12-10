@@ -10,10 +10,10 @@ If the native Rust mixer cannot start on a device, FPS-world SFX should be clear
 
 ## Current source audit (2026-12-10)
 
-- `core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/fps/FpsAudio.java` loads the approved AK reports, recorded mechanical/footstep/casing assets and the current Saiga/shotgun placeholders, then calls Rust JNI to initialize Kira. It does not create or play LibGDX `Sound` objects for FPS events; native-audio failure leaves FPS-world SFX silent.
+- `core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/fps/FpsAudio.java` loads the approved AK reports, the recorded Saiga-12 report, casing variants, mechanical and footstep assets, plus the procedural shotgun-hull placeholder, then calls Rust JNI to initialize Kira. It does not create or play LibGDX `Sound` objects for FPS events; native-audio failure leaves FPS-world SFX silent.
 - `core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/utils/RustFpsBridge.java` currently sends only event flags and master volume to `nativePlayAudioEvents`. It does not yet send source position, listener orientation, distance, environment class, or wall occlusion.
 - `rust/crates/dungeon-audio-android/src/audio_engine.rs` owns Kira/CPAL/AAudio, decoded AK reports, reload/mechanical/casing/footstep samples, and separate direct, low-pass bass, reverb-tail, mechanical and casing tracks. The AK report selector varies take and playback rate; casing events select among five CC0 recorded drops.
-- `rust/crates/dungeon-audio/src/lib.rs` still contains deterministic procedural sound generators used for the Saiga-12 report and shotgun-hull drop. They are placeholders and must not be mistaken for field recordings.
+- `rust/crates/dungeon-audio/src/lib.rs` still contains deterministic procedural generators for the legacy Saiga-12 and shotgun-hull effects. The active FPS mixer now loads the actual Saiga-12 firing report from the dedicated CC0 recording; only the shotgun-hull effect remains procedural in the active sound path.
 - `docs/ASSET_ATTRIBUTION.md` records the four CC0 firearm report takes and their conversion provenance. Keep that license/provenance record current when adding or replacing audio.
 
 ## Shot construction: layered, not just louder
@@ -101,7 +101,7 @@ The following source changes are present in the current draft implementation:
 - FPS 3D audio no longer creates or plays LibGDX `Sound` instances. Java only loads/forwards assets, reads the existing master SFX preference and calls the Rust JNI API. If the native backend or required audio assets fail, the 3D scene stays playable but FPS SFX are silent; the 2D game's audio is unaffected.
 - Four approved CC0 AK report takes remain the primary AK shot recordings. Rust selects a take and applies a deterministic playback-rate variation from 0.97 to 1.03.
 - A pure Rust `ShotMix` model and tests cover near-field local shots, distance attenuation, indoor/outdoor tail scaling, wall attenuation/filter cutoff and the `distance / 343` propagation-delay rule.
-- The Kira engine routes each gun report into separate direct, low-pass bass-body and reverberation-tail subtracks. Each layer is an independent Kira sound instance, so later shots do not cancel the previous tail. AK reports additionally trigger a separately loaded CC0 mechanical-click recording on its own Kira track. Rifle casing events now choose among five CC0 recorded brass drops from concrete/tile through a dedicated Kira track, with the casing event still delayed by the Rust receiver/ejection timeline. The six CC0 Fantozzi stone-footstep recordings replace the procedural stone-step samples and alternate left/right in the Rust mixer.
+- The Kira engine routes each gun report into separate direct, low-pass bass-body and reverberation-tail subtracks. Each layer is an independent Kira sound instance, so later shots do not cancel the previous tail. AK reports additionally trigger a separately loaded CC0 mechanical-click recording on its own Kira track. Saiga-12 now uses a dedicated CC0 recording of an actual Saiga 12k firing. Rifle casing events choose among five CC0 recorded brass drops from concrete/tile through a dedicated Kira track, with the casing event still delayed by the Rust receiver/ejection timeline. The six CC0 Fantozzi stone-footstep recordings replace the procedural stone-step samples and alternate left/right in the Rust mixer.
 - The master Kira track uses conservative peak-control compression. This is not a mathematically brick-wall true-peak limiter; final peak safety still requires audio-loopback/device measurements.
 
 ### Remaining work before calling the audio realistic
@@ -109,7 +109,7 @@ The following source changes are present in the current draft implementation:
 - The current muzzle event is still a local player weapon event with a fixed close-range indoor profile. Enemy/remote source coordinates, listener yaw and source bearing, and wall-ray occlusion have not yet been connected to the JNI event payload.
 - The room profile is currently a fixed stone-interior starting point. It must be selected from actual region/room metadata and tuned for small rooms, large halls and outdoor spaces.
 - The low-frequency layer is currently derived from the same approved report take through a low-pass filter; it is not a separately recorded pressure-wave stem. The mechanical/bolt layer also still needs independently licensed recordings synchronized to the Rust weapon animation.
-- The Saiga-12 report and shotgun-hull drop remain procedural and need correctly matched, licensed recordings. Footsteps are recorded for stone only; sand and other surface sets remain unwired. Rifle casing impacts are now recorded.
+- The Saiga-12 report and rifle casing impacts now use matching CC0 recordings. The shotgun-hull drop remains procedural and needs a suitable licensed recording. Footsteps are recorded for stone only; sand and other surface sets remain unwired.
 - CI must verify the Kira code for all Android ABIs, and the final output must be listened to on an actual Android device at moderate volume. The sound cannot be certified from source code alone.
 
 ## Acceptance checks
