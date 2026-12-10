@@ -397,6 +397,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
         ensureSceneBuffer(targetSize[0], targetSize[1]);
 
         updateCamera(state, targetSize[0], targetSize[1]);
+        float flash = clamp(state[RustFpsBridge.MUZZLE_FLASH], 0.0f, 1.0f);
+        // The flash loses its hot core quickly, leaving only a short amber afterglow.
+        flash *= flash;
         sceneBuffer.begin();
         try {
             GL30 gl = Gdx.gl30;
@@ -411,10 +414,6 @@ public final class FpsGpuRenderer implements AutoCloseable {
             gl.glFrontFace(GL30.GL_CCW);
             gl.glDisable(GL30.GL_BLEND);
             gl.glClear(GL30.GL_COLOR_BUFFER_BIT | GL30.GL_DEPTH_BUFFER_BIT);
-
-            float flash = clamp(state[RustFpsBridge.MUZZLE_FLASH], 0.0f, 1.0f);
-            // The flash loses its hot core quickly, leaving only a short amber afterglow.
-            flash *= flash;
 
             // The weapon is not part of the low-resolution world framebuffer.
             // Keep world muzzle illumination and the body-mounted flashlight in world space.
