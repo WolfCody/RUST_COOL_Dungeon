@@ -62,11 +62,16 @@ public class AndroidLauncher extends AndroidApplication {
 	@Override
 	protected void onCreate (Bundle savedInstanceState) {
 		super.onCreate(savedInstanceState);
+		AndroidCrashDiagnostics.install(this);
+		AndroidCrashDiagnostics.markStage("AndroidLauncher.onCreate: requesting landscape");
 		setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
 
 		try {
+			AndroidCrashDiagnostics.markStage("AndroidLauncher: loading libGDX native libraries");
 			GdxNativesLoader.load();
+			AndroidCrashDiagnostics.markStage("AndroidLauncher: libGDX native libraries loaded");
 			FreeType.initFreeType();
+			AndroidCrashDiagnostics.markStage("AndroidLauncher: FreeType initialized");
 		} catch (Exception e){
 			GdxNativesLoader.disableNativesLoading = true;
 			AndroidMissingNativesHandler.error = e;
@@ -166,11 +171,20 @@ public class AndroidLauncher extends AndroidApplication {
 		if (support == null) support = new AndroidPlatformSupport();
 		else                 support.reloadGenerators();
 		
+		AndroidCrashDiagnostics.markStage("AndroidLauncher: updating system UI");
 		support.updateSystemUI();
 
 		Button.longClick = ViewConfiguration.getLongPressTimeout()/1000f;
 		
+		AndroidCrashDiagnostics.markStage("AndroidLauncher: creating LibGDX application");
 		initialize(new ShatteredPixelDungeon(support), config);
+		AndroidCrashDiagnostics.markStage("AndroidLauncher: LibGDX initialize returned");
+		runnables.add(new Runnable() {
+			@Override
+			public void run() {
+				AndroidCrashDiagnostics.showPreviousReport(AndroidLauncher.this);
+			}
+		});
 		
 	}
 
