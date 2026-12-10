@@ -720,6 +720,22 @@ pub fn render_ak47_viewmodel(
     Ok(mesh.triangles.len())
 }
 
+/// Create the FPS camera pose from the authoritative player snapshot.
+/// The viewmodel projection remains screen-anchored and deliberately does not
+/// inherit world-camera translation.
+pub fn camera_pose_from_fps(
+    position: [f32; 3],
+    yaw: f32,
+    pitch: f32,
+) -> Result<CameraPose, crate::camera::CameraError> {
+    CameraPose::new(
+        Vec3::new(position[0], position[1], position[2]),
+        yaw,
+        pitch,
+        1.52,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
