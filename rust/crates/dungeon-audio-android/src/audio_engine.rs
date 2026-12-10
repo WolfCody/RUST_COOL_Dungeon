@@ -151,27 +151,25 @@ impl WeaponAudioEngine {
             .playback_rate(playback_rate)
             .volume(gain_to_decibels(mix.tail * 0.13));
 
-        let direct = sample
-            .clone()
-            .with_settings(direct_settings)
-            .output_destination(&self.direct_shot_track);
-        let bass = sample
-            .clone()
-            .with_settings(bass_settings)
-            .output_destination(&self.bass_shot_track);
-        let tail = sample
-            .with_settings(tail_settings)
-            .output_destination(&self.tail_shot_track);
-
-        let _ = self.manager.play(direct);
-        let _ = self.manager.play(bass);
-        let _ = self.manager.play(tail);
+        // Kira 0.12.6 routes playback by calling play() on the destination
+        // TrackHandle. StaticSoundData::output_destination is not part of this
+        // version of the API.
+        let _ = self
+            .direct_shot_track
+            .play(sample.clone().with_settings(direct_settings));
+        let _ = self
+            .bass_shot_track
+            .play(sample.clone().with_settings(bass_settings));
+        let _ = self
+            .tail_shot_track
+            .play(sample.with_settings(tail_settings));
 
         if let Some(mechanical_sample) = mechanical {
-            let mechanical = mechanical_sample
-                .with_settings(StaticSoundSettings::new().volume(gain_to_decibels(mix.mech * 0.28)))
-                .output_destination(&self.mechanical_track);
-            let _ = self.manager.play(mechanical);
+            let mechanical_settings = StaticSoundSettings::new()
+                .volume(gain_to_decibels(mix.mech * 0.28));
+            let _ = self
+                .mechanical_track
+                .play(mechanical_sample.with_settings(mechanical_settings));
         }
     }
 
@@ -205,6 +203,23 @@ impl WeaponAudioEngine {
         if flags & 0x02 != 0 {
             let _ = self.manager.play(self.magazine_release.clone());
         }
+        // The Rust reload timeline emits these at the magazine-insertion and
+        // bolt-release keyframes. Use the separate recorded AK mechanism click
+        // instead of dropping those authored weapon-animation events.
+        if flags & 0x04 != 0 {
+            let click = self
+                .ak47_mechanical
+                .clone()
+                .volume(gain_to_decibels(0.22));
+            let _ = self.mechanical_track.play(click);
+        }
+        if flags & 0x08 != 0 {
+            let click = self
+                .ak47_mechanical
+                .clone()
+                .volume(gain_to_decibels(0.34));
+            let _ = self.mechanical_track.play(click);
+        }
         // Separate firearm profiles: AK-102 uses four recorded near-field
         // takes; Saiga-12 has its own heavier procedural 12-gauge response.
         if flags & 0x20 != 0 {
@@ -224,7 +239,10 @@ impl WeaponAudioEngine {
             if let Some(index) =
                 crate::next_footstep_variant(&mut self.footstep_rng, &mut self.footstep_left, 3)
             {
-                let step = self.footsteps[index].clone();
+                // A restrained left/right pan follows the alternating recorded
+                // footfall side without hard-panning or narrowing headphone mix.
+                let pan = if index < 3 { -0.12 } else { 0.12 };
+                let step = self.footsteps[index].panning(pan);
                 let _ = self.manager.play(step);
             }
         }
