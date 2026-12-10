@@ -395,13 +395,7 @@ fn append_oriented_triangle(
     color: [f32; 3],
     interior_reference: [f32; 3],
 ) {
-    append_part_triangle(
-        triangles,
-        points,
-        color,
-        interior_reference,
-        MeshPart::Paws,
-    );
+    append_part_triangle(triangles, points, color, interior_reference, MeshPart::Paws);
 }
 
 /// Rounded low-poly palm/joint volume. Winding is corrected from the ellipsoid
@@ -549,11 +543,13 @@ fn append_weapon_box(
         [1.0, 1.0, 1.0],
         [-1.0, 1.0, 1.0],
     ];
-    let corners = signs.map(|sign| [
-        center[0] + sign[0] * half[0],
-        center[1] + sign[1] * half[1],
-        center[2] + sign[2] * half[2],
-    ]);
+    let corners = signs.map(|sign| {
+        [
+            center[0] + sign[0] * half[0],
+            center[1] + sign[1] * half[1],
+            center[2] + sign[2] * half[2],
+        ]
+    });
     const FACES: [[usize; 3]; 12] = [
         [0, 2, 1], [0, 3, 2],
         [4, 5, 6], [4, 6, 7],
