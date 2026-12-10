@@ -462,16 +462,31 @@ public final class RustFpsScene extends PixelScene {
         }
 
         private void drawMuzzleFlash(float width, float height) {
-            if (bridge.state()[RustFpsBridge.SHOT_FIRED] < 0.5f) {
+            float[] state = bridge.state();
+            if (state[RustFpsBridge.SHOT_FIRED] < 0.5f) {
                 return;
             }
-            shapes.setColor(0.95f, 0.61f, 0.22f, 0.86f);
+
+            float recoil = clamp(state[RustFpsBridge.RECOIL] / 0.30f, 0.0f, 1.0f);
+            float scale = 0.82f + recoil * 0.42f;
             float x = width * 0.92f;
             float y = height * 0.34f;
-            shapes.triangle(x, y, x + width * 0.035f, y + height * 0.06f,
-                    x - width * 0.01f, y + height * 0.08f);
-            shapes.setColor(0.95f, 0.83f, 0.52f, 0.72f);
-            shapes.circle(x, y + height * 0.035f, height * 0.012f, 7);
+            float bloom = height * 0.030f * scale;
+
+            // A brief sensor bloom around the muzzle, with a hot core and
+            // two irregular tongues rather than a static HUD-like spark.
+            shapes.setColor(0.96f, 0.53f, 0.19f, 0.13f);
+            shapes.circle(x, y + bloom * 0.92f, bloom * 1.85f, 12);
+            shapes.setColor(0.95f, 0.61f, 0.22f, 0.82f);
+            shapes.triangle(x, y, x + width * 0.040f * scale, y + height * 0.058f * scale,
+                    x - width * 0.012f, y + height * 0.085f * scale);
+            shapes.triangle(x + width * 0.006f, y + height * 0.012f,
+                    x + width * 0.016f * scale, y + height * 0.105f * scale,
+                    x - width * 0.016f, y + height * 0.070f * scale);
+            shapes.setColor(1.0f, 0.86f, 0.58f, 0.78f);
+            shapes.circle(x, y + bloom, bloom * 0.52f, 9);
+            shapes.setColor(1.0f, 0.97f, 0.86f, 0.72f);
+            shapes.circle(x, y + bloom, bloom * 0.20f, 8);
         }
 
         private void drawCrosshair(float width, float height) {

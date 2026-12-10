@@ -66,6 +66,8 @@ struct AndroidFpsSession {
     last_step_count: f32,
     viewmodel_bob_phase: f32,
     camera_yaw_sway: f32,
+    /// Decaying body-worn camera impulse from the most recent shot.
+    camera_impact: f32,
     frame_event_flags: u32,
     last_reload_progress: f32,
 }
@@ -166,6 +168,7 @@ impl AndroidFpsSession {
             last_step_count: 0.0,
             viewmodel_bob_phase: 0.0,
             camera_yaw_sway: 0.0,
+            camera_impact: 0.0,
             frame_event_flags: 0,
             last_reload_progress: 0.0,
         })
@@ -273,6 +276,10 @@ impl AndroidFpsSession {
             GridCollision::new(self.width, self.height, &self.solid).map_err(|e| e.to_string())?;
 
         for _ in 0..advance.fixed_steps {
+            // The camera impact follows simulation time, not render-frame time,
+            // so high and low frame rates produce the same recovery curve.
+            self.camera_impact *= (-14.0 * fixed_delta).exp();
+
             let desired_camera_sway =
                 (-look_x_per_step * LOOK_SENSITIVITY_RADIANS_PER_PIXEL * 0.36).clamp(-0.075, 0.075);
             let sway_response = 1.0 - (-18.0 * fixed_delta).exp();
@@ -303,6 +310,7 @@ impl AndroidFpsSession {
                 .map_err(|error| error.to_string())?;
             if frame.weapon.shot.is_some() {
                 self.frame_event_flags |= EVENT_SHOT;
+                self.camera_impact = 1.0;
             }
             if self.last_reload_progress < MAGAZINE_INSERT_PROGRESS
                 && frame.weapon.reload_progress >= MAGAZINE_INSERT_PROGRESS
@@ -346,15 +354,30 @@ impl AndroidFpsSession {
         let lateral_speed = velocity.x * right.x + velocity.y * right.y;
         let movement_strength = (velocity.length() / 6.5).clamp(0.0, 1.0);
         let shot_fired = frame.is_some_and(|value| value.shot.is_some());
-        let effects = CameraEffects::bodycam();
-        let camera_roll = (-lateral_speed * 0.010
-            + self.camera_yaw_sway * 0.34
-            + if shot_fired { 0.009 } else { 0.0 })
-        .clamp(-0.075, 0.075);
-        let camera_offset_x = self.viewmodel_bob_phase.sin() * movement_strength * 0.0032;
+        let impact = self.camera_impact.clamp(0.0, 1.0);
+        let base_effects = CameraEffects::bodycam();
+        let effects = CameraEffects {
+            vignette: (base_effects.vignette + impact * 0.12).clamp(0.0, 1.0),
+            sensor_grain: (base_effects.sensor_grain + movement_strength * 0.014 + impact * 0.065)
+                .clamp(0.0, 1.0),
+            lens_distortion: (base_effects.lens_distortion
+                + movement_strength * 0.035
+                + impact * 0.07)
+                .clamp(-1.0, 1.0),
+            exposure_response: base_effects.exposure_response,
+            chromatic_aberration: (base_effects.chromatic_aberration + impact * 0.12)
+                .clamp(0.0, 1.0),
+            scanline_strength: (base_effects.scanline_strength + impact * 0.025).clamp(0.0, 1.0),
+            enabled: base_effects.enabled,
+        };
+        let camera_roll = (-lateral_speed * 0.010 + self.camera_yaw_sway * 0.34 + impact * 0.022)
+            .clamp(-0.075, 0.075);
+        let camera_offset_x = self.viewmodel_bob_phase.sin() * movement_strength * 0.0032
+            + self.camera_yaw_sway * 0.015
+            + impact * 0.0012;
         let camera_offset_y =
             (self.viewmodel_bob_phase * 2.0).sin().abs() * movement_strength * 0.0055
-                + if shot_fired { 0.003 } else { 0.0 };
+                + impact * 0.006;
 
         [
             player.x,
@@ -979,11 +1002,49 @@ mod tests {
         assert!(state[22].is_finite());
         assert!(state[23].abs() <= 0.075);
         let effects = CameraEffects::bodycam();
-        assert_eq!(state[24], effects.lens_distortion);
+        assert!(state[24] >= effects.lens_distortion);
         assert_eq!(state[25], effects.vignette);
-        assert_eq!(state[26], effects.sensor_grain);
+        assert!(state[26] > effects.sensor_grain);
         assert_eq!(state[27], effects.chromatic_aberration);
         assert_eq!(state[28], effects.scanline_strength);
+    }
+
+    #[test]
+    fn bodycam_shot_impact_decays_with_fixed_simulation_time() {
+        let mut session = test_session();
+        let controls = FrameControls {
+            move_forward: 0.0,
+            move_right: 0.0,
+            look_x: 0.0,
+            look_y: 0.0,
+            sprint: false,
+            trigger_held: true,
+        };
+
+        session
+            .step(1.0 / SIMULATION_HZ as f64, controls, false)
+            .unwrap();
+        let impact_state = session.state_snapshot();
+        assert!(session.camera_impact > 0.99);
+        assert!(impact_state[20].abs() > 0.015);
+        assert!(impact_state[22] > 0.005);
+        assert!(impact_state[26] > CameraEffects::bodycam().sensor_grain + 0.05);
+        assert!(impact_state[27] > CameraEffects::bodycam().chromatic_aberration + 0.10);
+
+        let idle = FrameControls {
+            trigger_held: false,
+            ..controls
+        };
+        for _ in 0..SIMULATION_HZ {
+            session
+                .step(1.0 / SIMULATION_HZ as f64, idle, false)
+                .unwrap();
+        }
+
+        let settled = session.state_snapshot();
+        assert!(session.camera_impact < 0.001);
+        assert!((settled[26] - CameraEffects::bodycam().sensor_grain).abs() < 0.001);
+        assert!((settled[27] - CameraEffects::bodycam().chromatic_aberration).abs() < 0.001);
     }
 
     #[test]

@@ -74,6 +74,7 @@ struct MeshTriangle {
     points: [[f32; 3]; 3],
     base_color: [f32; 3],
     is_magazine: bool,
+    is_charging_handle: bool,
 }
 
 #[derive(Debug)]
@@ -138,6 +139,7 @@ fn parse_obj(obj: &str, mtl: &str) -> Result<ViewmodelMesh, ViewmodelError> {
     let mut triangles = Vec::new();
     let mut active_material: Option<[f32; 3]> = None;
     let mut magazine_group = false;
+    let mut charging_handle_group = false;
 
     for line in obj.lines() {
         let mut fields = line.split_whitespace();
@@ -163,7 +165,9 @@ fn parse_obj(obj: &str, mtl: &str) -> Result<ViewmodelMesh, ViewmodelError> {
                 vertices.push(point);
             }
             Some("g") => {
-                magazine_group = fields.next() == Some("magazine");
+                let group = fields.next().unwrap_or_default();
+                magazine_group = group == "magazine";
+                charging_handle_group = group == "charging_handle";
             }
             Some("usemtl") => {
                 let name = fields.next().ok_or(ViewmodelError::MissingMaterial)?;
@@ -208,6 +212,7 @@ fn parse_obj(obj: &str, mtl: &str) -> Result<ViewmodelMesh, ViewmodelError> {
                         ],
                         base_color: color,
                         is_magazine: magazine_group,
+                        is_charging_handle: charging_handle_group,
                     });
                 }
             }
@@ -286,6 +291,28 @@ fn animate_magazine(mut point: [f32; 3], progress: f32) -> [f32; 3] {
     let sine = angle.sin();
     point[0] = center_x + relative_x * cosine - relative_y * sine;
     point[1] = center_y + relative_x * sine + relative_y * cosine - drop;
+    point
+}
+
+fn animate_charging_handle(mut point: [f32; 3], progress: f32) -> [f32; 3] {
+    let progress = progress.clamp(0.0, 1.0);
+    let travel = if progress < 0.72 || progress >= 0.98 {
+        0.0
+    } else if progress < 0.84 {
+        let phase = (progress - 0.72) / 0.12;
+        let eased = phase * phase * (3.0 - 2.0 * phase);
+        -0.14 * eased
+    } else if progress < 0.90 {
+        -0.14
+    } else {
+        let phase = (progress - 0.90) / 0.08;
+        let eased = phase * phase * (3.0 - 2.0 * phase);
+        -0.14 * (1.0 - eased)
+    };
+
+    // The handle travels rearward (negative model X), stays briefly under
+    // spring tension, then snaps forward as the bolt returns to battery.
+    point[0] += travel;
     point
 }
 
@@ -369,7 +396,7 @@ pub fn render_ak47_viewmodel(
 
     let mut projected = Vec::with_capacity(mesh.triangles.len());
     for triangle in &mesh.triangles {
-        let points = if triangle.is_magazine {
+        let mut points = if triangle.is_magazine {
             [
                 animate_magazine(triangle.points[0], pose.reload_progress),
                 animate_magazine(triangle.points[1], pose.reload_progress),
@@ -378,6 +405,11 @@ pub fn render_ak47_viewmodel(
         } else {
             triangle.points
         };
+        if triangle.is_charging_handle {
+            for point in &mut points {
+                *point = animate_charging_handle(*point, pose.reload_progress);
+            }
+        }
         let (a, depth_a) = transform_vertex(points[0], width, height, pose);
         let (b, depth_b) = transform_vertex(points[1], width, height, pose);
         let (c, depth_c) = transform_vertex(points[2], width, height, pose);
@@ -439,6 +471,13 @@ mod tests {
                 .count()
                 > 10
         );
+        assert!(
+            mesh.triangles
+                .iter()
+                .filter(|triangle| triangle.is_charging_handle)
+                .count()
+                >= 12
+        );
         assert!(mesh
             .triangles
             .iter()
@@ -499,6 +538,27 @@ mod tests {
         )
         .unwrap();
         assert_ne!(idle, reload);
+    }
+
+    #[test]
+    fn reload_progress_moves_the_ak_charging_handle_after_magazine_seating() {
+        let count = ak47_viewmodel_triangle_count().unwrap() * FLOATS_PER_TRIANGLE;
+        let mut idle = vec![0.0; count];
+        let mut rack = vec![0.0; count];
+
+        render_ak47_viewmodel(1080.0, 2400.0, ViewmodelPose::default(), &mut idle).unwrap();
+        render_ak47_viewmodel(
+            1080.0,
+            2400.0,
+            ViewmodelPose {
+                reload_progress: 0.86,
+                ..ViewmodelPose::default()
+            },
+            &mut rack,
+        )
+        .unwrap();
+
+        assert_ne!(idle, rack);
     }
 
     #[test]
