@@ -19,7 +19,13 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int ITEM_DATA_START = 193;
     public static final int ITEM_DATA_STRIDE = 4;
     public static final int MAX_ITEMS = 64;
-    public static final int STATE_FLOATS = 452;
+    public static final int FLASHLIGHT_ON = 452;
+    public static final int BACKPACK_COUNT = 453;
+    public static final int BACKPACK_CAPACITY = 454;
+    public static final int BACKPACK_DATA_START = 455;
+    public static final int BACKPACK_ITEM_STRIDE = 3;
+    public static final int MAX_BACKPACK_ITEMS = 32;
+    public static final int STATE_FLOATS = BACKPACK_DATA_START + MAX_BACKPACK_ITEMS * BACKPACK_ITEM_STRIDE;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
@@ -79,6 +85,7 @@ public final class RustFpsBridge implements AutoCloseable {
     private float[] worldMeshVertices;
     private long worldMeshRevision;
     private final float[] ak47GpuVertices;
+    private final String[] backpackNames;
     private long handle;
 
     public RustFpsBridge(int renderColumns) {
@@ -100,8 +107,10 @@ public final class RustFpsBridge implements AutoCloseable {
         ak47Triangles = new float[triangleCount * VIEWMODEL_FLOATS_PER_TRIANGLE
                 + VIEWMODEL_METADATA_FLOATS];
         if (levelSnapshot == null) {
+            backpackNames = new String[0];
             handle = nativeCreate();
         } else {
+            backpackNames = levelSnapshot.backpackNames.clone();
             handle = nativeCreateFromLevel(
                     levelSnapshot.width,
                     levelSnapshot.height,
@@ -117,7 +126,9 @@ public final class RustFpsBridge implements AutoCloseable {
                     levelSnapshot.solid,
                     levelSnapshot.tileTypes,
                     levelSnapshot.enemyData,
-                    levelSnapshot.itemData);
+                    levelSnapshot.itemData,
+                    levelSnapshot.backpackData,
+                    String.join("\n", levelSnapshot.backpackNames));
         }
         if (handle == 0L) {
             throw new IllegalStateException("Rust FPS runtime did not create a session");
@@ -153,6 +164,11 @@ public final class RustFpsBridge implements AutoCloseable {
         return ak47GpuVertices;
     }
 
+    public String backpackName(int index) {
+        return index >= 0 && index < backpackNames.length
+                ? backpackNames[index] : "Unknown item";
+    }
+
     public int columnCount() {
         return columns.length / RAY_STRIDE;
     }
@@ -180,10 +196,12 @@ public final class RustFpsBridge implements AutoCloseable {
 
     public void step(float deltaSeconds, float moveForward, float moveRight,
                      float lookX, float lookY, boolean sprint,
-                     boolean triggerHeld, boolean reloadPressed) {
+                     boolean triggerHeld, boolean reloadPressed,
+                     boolean flashlightTogglePressed) {
         requireOpen();
         if (!nativeStep(handle, deltaSeconds, moveForward, moveRight, lookX, lookY,
-                sprint, triggerHeld, reloadPressed, state, ak47GpuVertices)) {
+                sprint, triggerHeld, reloadPressed, flashlightTogglePressed,
+                state, ak47GpuVertices)) {
             throw new IllegalStateException("Rust FPS simulation step failed");
         }
         refreshWorldMeshIfChanged(state);
@@ -352,7 +370,8 @@ public final class RustFpsBridge implements AutoCloseable {
     private static native long nativeCreateFromLevel(int width, int height,
             int entranceCell, int exitCell, long worldSeed, int depth, int branch,
             float playerX, float playerY, float playerYaw, int playerHp,
-            boolean[] solid, int[] tileTypes, int[] enemyData, int[] itemData);
+            boolean[] solid, int[] tileTypes, int[] enemyData, int[] itemData,
+            int[] backpackData, String backpackNames);
     private static native int nativeAk47TriangleCount();
     private static native int nativeWorldMeshVertexCount(long handle);
     private static native boolean nativeCopyWorldMesh(long handle, float[] output);
@@ -363,7 +382,7 @@ public final class RustFpsBridge implements AutoCloseable {
     private static native boolean nativeStep(long handle, float frameSeconds,
             float moveForward, float moveRight, float lookX, float lookY,
             boolean sprint, boolean triggerHeld, boolean reloadPressed,
-            float[] output, float[] weaponOutput);
+            boolean flashlightTogglePressed, float[] output, float[] weaponOutput);
     private static native boolean nativeCastColumns(long handle, float fieldOfView,
             float maxDistance, float[] output);
     private static native boolean nativeResetClock(long handle);
