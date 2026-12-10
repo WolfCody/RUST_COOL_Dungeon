@@ -108,6 +108,7 @@ jobs:
           test -n "$apk"
           for abi in armeabi-v7a arm64-v8a x86 x86_64; do
             unzip -Z1 "$apk" | grep -Fx "lib/$abi/libdungeon_android.so"
+            unzip -Z1 "$apk" | grep -Fx "lib/$abi/libdungeon_audio_android.so"
           done
 
       - name: Upload Android debug APK
