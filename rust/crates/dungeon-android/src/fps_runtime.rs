@@ -972,7 +972,7 @@ mod tests {
     }
 
     #[test]
-    fn connected_fps_floor_spawns_three_rust_enemy_actors_in_separate_rooms() {
+    fn campaign_floor_can_spawn_eight_rust_enemy_actors_across_connected_rooms() {
         let session = AndroidFpsSession::new(FpsSessionConfig {
             width: 20,
             height: 18,
@@ -983,17 +983,24 @@ mod tests {
                 (7, Vec2::new(7.5, 7.5), 46, EnemyConfig::default()),
                 (8, Vec2::new(14.5, 5.5), 60, EnemyConfig::default()),
                 (9, Vec2::new(14.5, 13.5), 72, EnemyConfig::default()),
+                (10, Vec2::new(3.5, 6.5), 42, EnemyConfig::default()),
+                (11, Vec2::new(5.5, 3.5), 44, EnemyConfig::default()),
+                (12, Vec2::new(12.5, 3.5), 48, EnemyConfig::default()),
+                (13, Vec2::new(16.5, 7.5), 52, EnemyConfig::default()),
+                (14, Vec2::new(12.5, 14.5), 58, EnemyConfig::default()),
             ],
             player_hp: 100,
         })
         .unwrap();
 
-        assert_eq!(session.runtime.enemies().len(), 3);
+        assert_eq!(session.runtime.enemies().len(), MAX_RENDERED_ENEMIES);
         let snapshot = session.state_snapshot();
-        assert_eq!(snapshot[ENEMY_COUNT_INDEX], 3.0);
+        assert_eq!(snapshot[ENEMY_COUNT_INDEX], MAX_RENDERED_ENEMIES as f32);
         assert_eq!(snapshot[ENEMY_DATA_START], 7.5);
         assert_eq!(snapshot[ENEMY_DATA_START + ENEMY_DATA_STRIDE], 14.5);
-        assert_eq!(snapshot[ENEMY_DATA_START + ENEMY_DATA_STRIDE * 2], 14.5);
+        assert_eq!(snapshot[ENEMY_DATA_START + ENEMY_DATA_STRIDE * 7], 12.5);
+        assert_eq!(snapshot[BOLT_CYCLE_INDEX], 0.0);
+        assert_eq!(snapshot[MUZZLE_FLASH_INDEX], 0.0);
     }
 
     #[test]
