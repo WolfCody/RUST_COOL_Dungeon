@@ -82,3 +82,15 @@ The owner reports the following issues in the Android campaign FPS / pseudo-3D m
 
 
 - `e44cb84`: narrow the rendered flashlight cone and tighten the world-light falloff; shift the LED tint from saturated blue toward cool white. This remains presentation-only and does not alter the Rust aim ray or gameplay light/range checks.
+
+
+## Stair and elevation blocker confirmed in code
+
+The current Rust gameplay path is still planar, not height-aware:
+
+- `PlayerController` stores a 2D `Vec2` position and uses `GridCollision` built from a single `bool solid[]` map.
+- `FpsEnemyUnit` and hitscan use fixed hitbox heights; campaign enemy rendering also uses hard-coded Z coordinates.
+- `AndroidFpsSession::new()` currently creates `floor_heights = vec![0.0; area]` and `ceiling_heights = vec![2.8; area]`.
+- The original campaign's entrance/exit are inter-floor transitions, not a per-cell elevation field. The Java `Level` terrain map does not currently provide arbitrary room-floor Z values.
+
+Therefore a set of decorative stair triangles would not implement traversal. The next real stairs milestone requires one shared height contract across: per-cell elevation/ceiling metadata, Rust player vertical position and step/fall rules, collision, enemy navigation and hitboxes, raycasts, world mesh, and Android snapshot synchronization. Until that contract exists, the current exit-cell transition remains the campaign floor change and no fake in-place vertical traversal should be advertised.
