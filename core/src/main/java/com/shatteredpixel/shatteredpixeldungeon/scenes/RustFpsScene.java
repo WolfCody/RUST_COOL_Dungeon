@@ -1446,8 +1446,12 @@ public final class RustFpsScene extends PixelScene {
          */
         private int buildMeshVertices(float width, float height) {
             float[] triangles = bridge.ak47Triangles();
+            float[] cameraState = bridge.state();
             int triangleCount = Math.min(
                     bridge.ak47TriangleCount(), triangles.length / RUST_TRIANGLE_STRIDE);
+            float lens = clamp(
+                    cameraState[RustFpsBridge.LENS_DISTORTION] * 0.50f, -0.15f, 0.22f);
+            float aspect = width / Math.max(1.0f, height);
             int vertexCount = 0;
 
             for (int triangleIndex = 0; triangleIndex < triangleCount; triangleIndex++) {
@@ -1481,9 +1485,19 @@ public final class RustFpsScene extends PixelScene {
                     float x = corner == 0 ? x1 : (corner == 1 ? x2 : x3);
                     float y = corner == 0 ? y1 : (corner == 1 ? y2 : y3);
                     float depth = corner == 0 ? depth0 : (corner == 1 ? depth1 : depth2);
+                    // Match the bodycam post-process radial lens warp so the
+                    // first-person weapon is not an unwarped overlay on the world.
+                    float centredX = x / width - 0.5f;
+                    float centredY = y / height - 0.5f;
+                    float radius2 = centredX * centredX * aspect * aspect
+                            + centredY * centredY;
+                    float lensScale = 1.0f + lens * radius2;
+                    float warpedX = (0.5f + centredX * lensScale) * width;
+                    float warpedY = (0.5f + centredY * lensScale) * height;
+
                     int target = vertexCount * FLOATS_PER_VERTEX;
-                    meshVertices[target] = x / width * 2.0f - 1.0f;
-                    meshVertices[target + 1] = y / height * 2.0f - 1.0f;
+                    meshVertices[target] = warpedX / width * 2.0f - 1.0f;
+                    meshVertices[target + 1] = warpedY / height * 2.0f - 1.0f;
                     meshVertices[target + 2] = clamp(depth, 0.0f, 1.0f) * 2.0f - 1.0f;
                     meshVertices[target + 3] = clamp(red, 0.0f, 1.0f);
                     meshVertices[target + 4] = clamp(green, 0.0f, 1.0f);
