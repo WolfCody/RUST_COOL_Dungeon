@@ -1337,7 +1337,7 @@ public final class RustFpsScene extends PixelScene {
             for (int i = 0; i < count; i++) {
                 int base = RustFpsBridge.BACKPACK_DATA_START
                         + i * RustFpsBridge.BACKPACK_ITEM_STRIDE;
-                String name = bridge.backpackName(i);
+                String name = bridge.backpackNameForId((int)state[base]);
                 if (name.length() > 30) {
                     name = name.substring(0, 27) + "...";
                 }
