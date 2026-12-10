@@ -474,6 +474,7 @@ mod tests {
                 bob_phase: 1.2,
                 camera_pitch: 0.2,
                 camera_yaw_sway: 0.1,
+                reload_progress: 0.0,
             },
             &mut moving,
         )
