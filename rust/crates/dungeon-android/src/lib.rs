@@ -6,6 +6,7 @@
 
 mod fps_runtime;
 mod game_mode;
+mod patch_jni;
 mod viewmodel_jni;
 
 use dungeon_core::{
