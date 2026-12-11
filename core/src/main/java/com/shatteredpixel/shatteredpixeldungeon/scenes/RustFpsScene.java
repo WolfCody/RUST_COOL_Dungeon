@@ -1751,7 +1751,7 @@ public final class RustFpsScene extends PixelScene {
             // the complete trace is also written to Android logcat above.
             int visibleLineCount = Math.min(14, traceLines.length);
             for (int i = 0; i < visibleLineCount; i++) {
-                visibleTrace.append(traceLines[i]).append('\\n');
+                visibleTrace.append(traceLines[i]).append('\n');
             }
             font.draw(batch, visibleTrace, width * 0.035f, height * 0.94f,
                     width * 0.93f, Align.left, true);
