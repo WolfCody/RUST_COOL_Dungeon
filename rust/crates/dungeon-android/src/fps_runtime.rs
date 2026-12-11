@@ -44,6 +44,7 @@ const ENEMY_DATA_STRIDE: usize = 5;
 const ITEM_COUNT_INDEX: usize = ENEMY_DATA_START + MAX_RENDERED_ENEMIES * ENEMY_DATA_STRIDE;
 const ITEM_DATA_START: usize = ITEM_COUNT_INDEX + 1;
 const ITEM_DATA_STRIDE: usize = 4;
+const ITEM_SNAPSHOT_STRIDE: usize = 5;
 const BOLT_CYCLE_INDEX: usize = ITEM_DATA_START + MAX_RENDERED_ITEMS * ITEM_DATA_STRIDE;
 const MUZZLE_FLASH_INDEX: usize = BOLT_CYCLE_INDEX + 1;
 const WORLD_MESH_REVISION_INDEX: usize = MUZZLE_FLASH_INDEX + 1;
@@ -64,7 +65,10 @@ const ENEMY_RENDER_DATA_STRIDE: usize = 4;
 const IMPACT_FX_DATA_START: usize =
     ENEMY_RENDER_DATA_START + MAX_RENDERED_ENEMIES * ENEMY_RENDER_DATA_STRIDE;
 const IMPACT_FX_DATA_STRIDE: usize = 4;
-const OUTPUT_FLOATS: usize = IMPACT_FX_DATA_START + IMPACT_FX_DATA_STRIDE;
+/// Per visible heap: sampled floor elevation and typed prop archetype.
+const ITEM_RENDER_DATA_START: usize = IMPACT_FX_DATA_START + IMPACT_FX_DATA_STRIDE;
+const ITEM_RENDER_DATA_STRIDE: usize = 2;
+const OUTPUT_FLOATS: usize = ITEM_RENDER_DATA_START + MAX_RENDERED_ITEMS * ITEM_RENDER_DATA_STRIDE;
 const TRACER_LIFETIME_SECONDS: f32 = 0.075;
 const IMPACT_FX_LIFETIME_SECONDS: f32 = 0.12;
 const TRACER_MAX_DISTANCE: f32 = 12.0;
@@ -148,6 +152,7 @@ struct FpsItemSnapshot {
     cell_y: i32,
     kind: i32,
     count: i32,
+    visual: i32,
 }
 
 struct CampaignSyncSnapshot {
@@ -331,6 +336,7 @@ impl AndroidFpsSession {
                     || item.cell_x as usize >= width
                     || item.cell_y as usize >= height
                     || !(0..=7).contains(&item.kind)
+                    || !(0..=13).contains(&item.visual)
                     || item.count <= 0
             })
         {
@@ -1148,6 +1154,13 @@ impl AndroidFpsSession {
             snapshot[base + 1] = item.cell_y as f32;
             snapshot[base + 2] = item.kind as f32;
             snapshot[base + 3] = item.count as f32;
+            let render_base = ITEM_RENDER_DATA_START + index * ITEM_RENDER_DATA_STRIDE;
+            let floor_z = self.height_field.floor_at(
+                item.cell_x as f32 + 0.5,
+                item.cell_y as f32 + 0.5,
+            ).map(|sample| sample.height).unwrap_or(0.0);
+            snapshot[render_base] = floor_z;
+            snapshot[render_base + 1] = item.visual as f32;
         }
         snapshot
     }
@@ -1840,8 +1853,8 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         || enemy_len as usize > MAX_RENDERED_ENEMIES * ENEMY_DATA_STRIDE
         || enemy_len as usize % ENEMY_DATA_STRIDE != 0
         || item_len < 0
-        || item_len as usize > MAX_RENDERED_ITEMS * ITEM_DATA_STRIDE
-        || item_len as usize % ITEM_DATA_STRIDE != 0
+        || item_len as usize > MAX_RENDERED_ITEMS * ITEM_SNAPSHOT_STRIDE
+        || item_len as usize % ITEM_SNAPSHOT_STRIDE != 0
         || backpack_len < 0
         || backpack_len as usize > BACKPACK_MAX_SLOTS * 8
         || backpack_len as usize % 8 != 0
@@ -2008,19 +2021,21 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         });
     }
 
-    let mut item_snapshots = Vec::with_capacity(raw_items.len() / ITEM_DATA_STRIDE);
-    for values in raw_items.chunks_exact(ITEM_DATA_STRIDE) {
+    let mut item_snapshots = Vec::with_capacity(raw_items.len() / ITEM_SNAPSHOT_STRIDE);
+    for values in raw_items.chunks_exact(ITEM_SNAPSHOT_STRIDE) {
         let item = FpsItemSnapshot {
             cell_x: values[0],
             cell_y: values[1],
             kind: values[2],
             count: values[3],
+            visual: values[4],
         };
         if item.cell_x < 0
             || item.cell_y < 0
             || item.cell_x as usize >= width
             || item.cell_y as usize >= height
             || !(0..=7).contains(&item.kind)
+            || !(0..=13).contains(&item.visual)
             || item.count <= 0
         {
             throw_argument(&mut env, "FPS level contains an invalid item heap");
@@ -2291,8 +2306,8 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     if tile_len != area
         || solid_len != area
         || enemy_len != session.runtime.enemies().len() * ENEMY_DATA_STRIDE
-        || item_len > MAX_RENDERED_ITEMS * ITEM_DATA_STRIDE
-        || item_len % ITEM_DATA_STRIDE != 0
+        || item_len > MAX_RENDERED_ITEMS * ITEM_SNAPSHOT_STRIDE
+        || item_len % ITEM_SNAPSHOT_STRIDE != 0
     {
         throw_argument(
             &mut env,
@@ -2361,19 +2376,21 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         enemy_visual_kinds.push(visual_kind);
     }
 
-    let mut updated_items = Vec::with_capacity(item_len / ITEM_DATA_STRIDE);
-    for record in raw_items.chunks_exact(ITEM_DATA_STRIDE) {
+    let mut updated_items = Vec::with_capacity(item_len / ITEM_SNAPSHOT_STRIDE);
+    for record in raw_items.chunks_exact(ITEM_SNAPSHOT_STRIDE) {
         let item = FpsItemSnapshot {
             cell_x: record[0],
             cell_y: record[1],
             kind: record[2],
             count: record[3],
+            visual: record[4],
         };
         if item.cell_x < 0
             || item.cell_y < 0
             || item.cell_x as usize >= session.width
             || item.cell_y as usize >= session.height
             || !(0..=7).contains(&item.kind)
+            || !(0..=13).contains(&item.visual)
             || item.count <= 0
         {
             throw_argument(&mut env, "Campaign item record contains invalid data");
