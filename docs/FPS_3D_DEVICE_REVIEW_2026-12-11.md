@@ -124,3 +124,15 @@ The FPS HUD now resolves one contextual target from the cell in front of the cam
 
 Physical acceptance must verify: item underfoot pickup, item one cell ahead pickup, ordinary chest reveal, closed-door opening/orientation, stair transition/rebuild, and complete absence of the contextual button in empty space. Also verify that all original inventory contents and heaps persist after leaving/re-entering the floor.
 
+
+
+### 11. Additional sprite-null audit
+
+A second pass followed the less obvious campaign callbacks that can occur around combat, item drops and mob state changes:
+- `Char.damage()` still applies HP/shield damage, deaths and buff effects when no 2D sprite is present; only damage floating text is conditional.
+- `Char.interact()`, `Char.moveSprite()`, `Char.move()` and `Char.throwItems()` no longer require presentation sprites. Positions/cell occupancy and item drops remain authoritative; a dropped heap animation is optional.
+- `Mob.defenseProc()` retains SoulMark healing and hunger effects while skipping only the healing popup if the hero sprite is absent.
+- Mob alert/lost/investigate/rage/paralysis visuals and attack animation are conditional on the relevant actor sprites; combat and AI state transitions are not skipped.
+
+This is still a source-level/CI validation. Physical campaign testing must confirm that original HP, buff, XP, inventory and heap state remain correct after FPS combat, pickups and transitions.
+
