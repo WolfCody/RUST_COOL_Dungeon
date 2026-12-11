@@ -65,6 +65,7 @@ import com.shatteredpixel.shatteredpixeldungeon.effects.Surprise;
 import com.shatteredpixel.shatteredpixeldungeon.effects.Wound;
 import com.shatteredpixel.shatteredpixeldungeon.effects.particles.ShadowParticle;
 import com.shatteredpixel.shatteredpixeldungeon.items.Generator;
+import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.items.artifacts.MasterThievesArmband;
 import com.shatteredpixel.shatteredpixeldungeon.items.artifacts.TalismanOfForesight;
@@ -1096,6 +1097,21 @@ public abstract class Mob extends Char {
 		return lootChance * dropBonus;
 	}
 	
+
+	/**
+	 * Preserve the authoritative heap insertion even when the FPS scene has
+	 * no legacy ItemSprite. The animation is optional; the item drop is not.
+	 */
+	private void dropLootWithOptionalSprite(Item item) {
+		if (Dungeon.level == null || item == null) {
+			return;
+		}
+		Heap heap = Dungeon.level.drop(item, pos);
+		if (heap != null && heap.sprite != null) {
+			heap.sprite.drop();
+		}
+	}
+
 	public void rollToDropLoot(){
 		if (Dungeon.hero.lvl > maxLvl + 2) return;
 
@@ -1104,7 +1120,7 @@ public abstract class Mob extends Char {
 			if (Random.Float() < lootChance()) {
 				Item loot = createLoot();
 				if (loot != null) {
-					Dungeon.level.drop(loot, pos).sprite.drop();
+					dropLootWithOptionalSprite(loot);
 				}
 			}
 		}
@@ -1116,7 +1132,7 @@ public abstract class Mob extends Char {
 			else if (properties.contains(Property.MINIBOSS)) rolls = 5;
 			ArrayList<Item> bonus = RingOfWealth.tryForBonusDrop(Dungeon.hero, rolls);
 			if (bonus != null && !bonus.isEmpty()) {
-				for (Item b : bonus) Dungeon.level.drop(b, pos).sprite.drop();
+				for (Item b : bonus) dropLootWithOptionalSprite(b);
 				if (sprite != null) {
 					RingOfWealth.showFlareForBonusDrop(sprite);
 				}
@@ -1125,7 +1141,7 @@ public abstract class Mob extends Char {
 		
 		//lucky enchant logic
 		if (buff(Lucky.LuckProc.class) != null){
-			Dungeon.level.drop(buff(Lucky.LuckProc.class).genLoot(), pos).sprite.drop();
+			dropLootWithOptionalSprite(buff(Lucky.LuckProc.class).genLoot());
 			if (sprite != null) {
 				Lucky.showFlare(sprite);
 			}
