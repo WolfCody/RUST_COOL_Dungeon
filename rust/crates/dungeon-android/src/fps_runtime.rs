@@ -479,7 +479,9 @@ impl AndroidFpsSession {
             }
         }
         if changed {
-            self.rebuild_world_mesh()?;
+            // The static mesh already contains the doorway frame and floor.
+            // Only movement collision and this small panel-transform buffer change.
+            self.refresh_door_panel_data();
         }
         Ok(())
     }
@@ -586,6 +588,14 @@ impl AndroidFpsSession {
                 }
             }
         }
+        let mesh_terrain_changed = (0..self.tile_types.len()).any(|cell| {
+            let old_tile = self.tile_types[cell];
+            let new_tile = tile_types[cell];
+            let door_state_only = matches!(old_tile, DOOR_TILE | OPEN_DOOR_TILE)
+                && matches!(new_tile, DOOR_TILE | OPEN_DOOR_TILE);
+            !door_state_only
+                && (old_tile != new_tile || self.solid[cell] != solid[cell])
+        });
         let terrain_changed = self.tile_types != tile_types || self.solid != solid;
         self.runtime
             .sync_campaign_snapshot(player_position, player_hp, player_alive, &enemy_states)
@@ -595,7 +605,11 @@ impl AndroidFpsSession {
         if terrain_changed {
             self.tile_types = tile_types;
             self.solid = solid;
-            self.rebuild_world_mesh()?;
+            if mesh_terrain_changed {
+                self.rebuild_world_mesh()?;
+            } else {
+                self.refresh_door_panel_data();
+            }
         }
         Ok(())
     }
@@ -2318,7 +2332,7 @@ mod tests {
     }
 
     #[test]
-    fn nearby_door_opens_before_diagonal_collision_and_rebuilds_world_mesh() {
+    fn nearby_door_opens_before_diagonal_collision_without_rebuilding_world_mesh() {
         let mut session = test_session();
         let diagonal_door = 3 * session.width + 3;
         let outside_door = 2 * session.width + 4;
@@ -2335,7 +2349,22 @@ mod tests {
         assert!(!session.solid[diagonal_door]);
         assert_eq!(session.tile_types[outside_door], DOOR_TILE);
         assert!(session.solid[outside_door]);
-        assert_ne!(session.world_mesh_revision, revision_before);
+        assert_eq!(session.world_mesh_revision, revision_before);
+        assert!(session
+            .world_mesh
+            .door_panels
+            .iter()
+            .any(|door| door.cell == diagonal_door));
+        let panel_index = session
+            .world_mesh
+            .door_panels
+            .iter()
+            .position(|door| door.cell == diagonal_door)
+            .unwrap();
+        assert_eq!(
+            session.door_panel_data[panel_index * DOOR_PANEL_FLOAT_STRIDE + 5],
+            0.0
+        );
     }
 
     #[test]
