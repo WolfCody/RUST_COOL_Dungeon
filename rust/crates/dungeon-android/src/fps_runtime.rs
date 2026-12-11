@@ -86,7 +86,7 @@ const VIEWMODEL_MATRIX_START: usize =
     RAT_SHADOW_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS;
 const VIEWMODEL_MATRIX_FLOATS: usize = 16;
 const MAX_PROJECTILE_VISUALS: usize = 16;
-const PROJECTILE_RENDER_DATA_STRIDE: usize = 4;
+const PROJECTILE_RENDER_DATA_STRIDE: usize = 7;
 const PROJECTILE_RENDER_DATA_START: usize = VIEWMODEL_MATRIX_START + VIEWMODEL_MATRIX_FLOATS;
 const OUTPUT_FLOATS: usize =
     PROJECTILE_RENDER_DATA_START + MAX_PROJECTILE_VISUALS * PROJECTILE_RENDER_DATA_STRIDE;
@@ -1226,7 +1226,10 @@ impl AndroidFpsSession {
                 snapshot[start] = projectile.position.x;
                 snapshot[start + 1] = projectile.position.y;
                 snapshot[start + 2] = projectile.position.z;
-                snapshot[start + 3] = 1.0;
+                snapshot[start + 3] = projectile.direction.x;
+                snapshot[start + 4] = projectile.direction.y;
+                snapshot[start + 5] = projectile.direction.z;
+                snapshot[start + 6] = 1.0;
             }
         }
         snapshot[BACKPACK_CAPACITY_INDEX] = self.inventory.backpack_capacity() as f32;
@@ -3533,9 +3536,9 @@ mod tests {
         assert_eq!(VIEWMODEL_MATRIX_START, 2_769);
         assert_eq!(VIEWMODEL_MATRIX_FLOATS, 16);
         assert_eq!(PROJECTILE_RENDER_DATA_START, 2_785);
-        assert_eq!(PROJECTILE_RENDER_DATA_STRIDE, 4);
+        assert_eq!(PROJECTILE_RENDER_DATA_STRIDE, 7);
         assert_eq!(MAX_PROJECTILE_VISUALS, 16);
-        assert_eq!(OUTPUT_FLOATS, 2_849);
+        assert_eq!(OUTPUT_FLOATS, 2_897);
     }
 
     #[test]
