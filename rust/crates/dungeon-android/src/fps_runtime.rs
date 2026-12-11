@@ -6,6 +6,7 @@
 
 use dungeon_core::character_damage::CharacterVitals;
 use dungeon_core::inventory::{Inventory, ItemStack};
+use dungeon_core::terrain_height::{HeightField, StairDirection, StairProfile};
 use dungeon_fps::clock::FixedStepClock;
 use dungeon_fps::weapon::{AK102_GAMEPLAY_PROFILE, SAIGA12_GAMEPLAY_PROFILE};
 use dungeon_fps::{
@@ -19,7 +20,7 @@ use dungeon_render::viewmodel::{
     fps_viewmodel_triangle_count, render_ak47_viewmodel_gpu, render_saiga12_viewmodel_gpu,
     ViewmodelPose, GPU_VIEWMODEL_METADATA_FLOATS, GPU_VIEWMODEL_VERTEX_STRIDE,
 };
-use dungeon_render::world_mesh::{build_grid_mesh, WorldMesh};
+use dungeon_render::world_mesh::{build_grid_mesh_with_stairs, WorldMesh};
 use jni::objects::{JBooleanArray, JClass, JFloatArray, JIntArray, JString};
 use jni::sys::{jboolean, jfloat, jint, jlong};
 use jni::JNIEnv;
@@ -52,7 +53,8 @@ const BACKPACK_ITEMS_START: usize = BACKPACK_ITEM_COUNT_INDEX + 1;
 const BACKPACK_ITEM_STRIDE: usize = 3;
 const BACKPACK_MAX_SLOTS: usize = 32;
 const ACTIVE_WEAPON_INDEX: usize = BACKPACK_ITEMS_START + BACKPACK_MAX_SLOTS * BACKPACK_ITEM_STRIDE;
-const OUTPUT_FLOATS: usize = ACTIVE_WEAPON_INDEX + 1;
+const PLAYER_FLOOR_HEIGHT_INDEX: usize = ACTIVE_WEAPON_INDEX + 1;
+const OUTPUT_FLOATS: usize = PLAYER_FLOOR_HEIGHT_INDEX + 1;
 const BOLT_CYCLE_SECONDS: f32 = 0.05;
 const MUZZLE_FLASH_SECONDS: f32 = 0.045;
 const DOOR_TILE: i32 = 5;
@@ -85,6 +87,7 @@ struct FpsSessionConfig {
     exit_cell: Option<usize>,
     solid: Vec<bool>,
     tile_types: Vec<i32>,
+    height_field: HeightField,
     player_position: Vec2,
     player_yaw: f32,
     enemy_spawns: Vec<(u64, Vec2, i32, EnemyConfig)>,
@@ -164,8 +167,7 @@ struct AndroidFpsSession {
     last_reload_progress: f32,
     bolt_cycle_remaining: f32,
     muzzle_flash_remaining: f32,
-    floor_heights: Vec<f32>,
-    ceiling_heights: Vec<f32>,
+    height_field: HeightField,
     world_mesh: WorldMesh,
     world_mesh_revision: u64,
     gpu_weapon_vertices: Vec<f32>,
@@ -209,6 +211,7 @@ impl AndroidFpsSession {
             exit_cell,
             solid,
             tile_types,
+            height_field,
             player_position,
             player_yaw,
             enemy_spawns,
@@ -234,16 +237,22 @@ impl AndroidFpsSession {
         if spawn_cell != entrance_cell {
             return Err("FPS player must spawn at the supplied entrance cell".to_owned());
         }
-        let collision =
-            GridCollision::new(width, height, &solid).map_err(|error| error.to_string())?;
+        let collision = GridCollision::with_height_field(width, height, &solid, &height_field)
+            .map_err(|error| error.to_string())?;
         if !collision.can_occupy(player_position, 0.22) {
             return Err("player spawn is inside a solid cell or outside the map".to_owned());
         }
         let raycaster =
             GridRaycaster::new(width, height, &solid).map_err(|error| error.to_string())?;
-        let player =
+        let mut player =
             PlayerController::new(player_position, player_yaw, ControllerConfig::default())
                 .map_err(|error| error.to_string())?;
+        let spawn_floor = height_field
+            .floor_at(player_position.x, player_position.y)
+            .ok_or_else(|| "FPS player spawn has no valid floor elevation".to_owned())?;
+        player
+            .sync_floor_height(spawn_floor.height)
+            .map_err(|error| error.to_string())?;
         let player_health = FpsTargetState::new(1, CharacterVitals::new(player_hp, player_hp));
         let weapon = WeaponState::new(AK102_GAMEPLAY_PROFILE, 30, u16::MAX)
             .map_err(|error| error.to_string())?;
@@ -337,18 +346,16 @@ impl AndroidFpsSession {
         )
         .map_err(|error| error.to_string())?;
 
-        // Build immutable GPU-ready geometry once per level. The default
-        // floor/ceiling heights are explicit so later level metadata can feed
-        // non-uniform elevations without changing the mesh contract.
-        let floor_heights = vec![0.0_f32; area];
-        let ceiling_heights = vec![2.8_f32; area];
-        let world_mesh = build_grid_mesh(
+        // Build immutable GPU-ready geometry from the exact same validated
+        // height/stair profile consumed by movement collision.
+        let world_mesh = build_grid_mesh_with_stairs(
             width,
             height,
             &solid,
             &tile_types,
-            &floor_heights,
-            &ceiling_heights,
+            height_field.floor_heights(),
+            height_field.ceiling_heights(),
+            height_field.stair_profiles(),
         )
         .map_err(|error| error.to_string())?;
         let gpu_weapon_floats = fps_viewmodel_triangle_count()
@@ -405,8 +412,7 @@ impl AndroidFpsSession {
             last_reload_progress: 0.0,
             bolt_cycle_remaining: 0.0,
             muzzle_flash_remaining: 0.0,
-            floor_heights,
-            ceiling_heights,
+            height_field,
             world_mesh,
             world_mesh_revision: 1,
             gpu_weapon_vertices: vec![0.0; gpu_weapon_floats],
@@ -453,13 +459,14 @@ impl AndroidFpsSession {
     }
 
     fn rebuild_world_mesh(&mut self) -> Result<(), String> {
-        self.world_mesh = build_grid_mesh(
+        self.world_mesh = build_grid_mesh_with_stairs(
             self.width,
             self.height,
             &self.solid,
             &self.tile_types,
-            &self.floor_heights,
-            &self.ceiling_heights,
+            self.height_field.floor_heights(),
+            self.height_field.ceiling_heights(),
+            self.height_field.stair_profiles(),
         )
         .map_err(|error| error.to_string())?;
         self.world_mesh_revision = self.world_mesh_revision.wrapping_add(1).max(1);
@@ -518,8 +525,13 @@ impl AndroidFpsSession {
             return Err("FPS campaign item snapshot is invalid".to_owned());
         }
 
-        let collision =
-            GridCollision::new(self.width, self.height, &solid).map_err(|e| e.to_string())?;
+        let collision = GridCollision::with_height_field(
+            self.width,
+            self.height,
+            &solid,
+            &self.height_field,
+        )
+        .map_err(|e| e.to_string())?;
         if player_alive && !collision.can_occupy(player_position, 0.22) {
             return Err(
                 "Campaign callbacks placed the FPS player inside a blocked cell".to_owned(),
@@ -645,8 +657,13 @@ impl AndroidFpsSession {
 
         for _ in 0..advance.fixed_steps {
             self.open_nearby_doors()?;
-            let collision = GridCollision::new(self.width, self.height, &self.solid)
-                .map_err(|error| error.to_string())?;
+            let collision = GridCollision::with_height_field(
+                self.width,
+                self.height,
+                &self.solid,
+                &self.height_field,
+            )
+            .map_err(|error| error.to_string())?;
             // The camera impact follows simulation time, not render-frame time,
             // so high and low frame rates produce the same recovery curve.
             self.camera_impact *= (-14.0 * fixed_delta).exp();
@@ -860,6 +877,7 @@ impl AndroidFpsSession {
         snapshot[BOLT_CYCLE_INDEX] = bolt_cycle;
         snapshot[MUZZLE_FLASH_INDEX] = muzzle_flash;
         snapshot[ACTIVE_WEAPON_INDEX] = self.active_weapon_saiga as u8 as f32;
+        snapshot[PLAYER_FLOOR_HEIGHT_INDEX] = controller.floor_height();
         snapshot[WORLD_MESH_REVISION_INDEX] = self.world_mesh_revision as f32;
         snapshot[FLASHLIGHT_ENABLED_INDEX] = self.flashlight_enabled as u8 as f32;
         snapshot[BACKPACK_CAPACITY_INDEX] = self.inventory.backpack_capacity() as f32;
@@ -1286,6 +1304,11 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     player_y: jfloat,
     player_yaw: jfloat,
     player_hp: jint,
+    floor_heights: JFloatArray<'_>,
+    ceiling_heights: JFloatArray<'_>,
+    stair_directions: JIntArray<'_>,
+    stair_step_counts: JIntArray<'_>,
+    stair_rise_per_steps: JFloatArray<'_>,
     solid: JBooleanArray<'_>,
     tile_types: JIntArray<'_>,
     enemy_data: JIntArray<'_>,
@@ -1329,6 +1352,26 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         return 0;
     }
 
+    let floor_len = match env.get_array_length(&floor_heights) {
+        Ok(length) => length,
+        Err(_) => return 0,
+    };
+    let ceiling_len = match env.get_array_length(&ceiling_heights) {
+        Ok(length) => length,
+        Err(_) => return 0,
+    };
+    let stair_direction_len = match env.get_array_length(&stair_directions) {
+        Ok(length) => length,
+        Err(_) => return 0,
+    };
+    let stair_count_len = match env.get_array_length(&stair_step_counts) {
+        Ok(length) => length,
+        Err(_) => return 0,
+    };
+    let stair_rise_len = match env.get_array_length(&stair_rise_per_steps) {
+        Ok(length) => length,
+        Err(_) => return 0,
+    };
     let solid_len = match env.get_array_length(&solid) {
         Ok(length) => length,
         Err(_) => return 0,
@@ -1349,7 +1392,12 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         Ok(length) => length,
         Err(_) => return 0,
     };
-    if solid_len != area as jint
+    if floor_len != area as jint
+        || ceiling_len != area as jint
+        || stair_direction_len != area as jint
+        || stair_count_len != area as jint
+        || stair_rise_len != area as jint
+        || solid_len != area as jint
         || tile_len != area as jint
         || enemy_len < 0
         || enemy_len as usize > MAX_RENDERED_ENEMIES * ENEMY_DATA_STRIDE
@@ -1367,6 +1415,84 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         );
         return 0;
     }
+
+    let mut raw_floor_heights = vec![0.0_f32; area];
+    if env
+        .get_float_array_region(&floor_heights, 0, &mut raw_floor_heights)
+        .is_err()
+    {
+        return 0;
+    }
+    let mut raw_ceiling_heights = vec![0.0_f32; area];
+    if env
+        .get_float_array_region(&ceiling_heights, 0, &mut raw_ceiling_heights)
+        .is_err()
+    {
+        return 0;
+    }
+    let mut raw_stair_directions = vec![0_i32; area];
+    if env
+        .get_int_array_region(&stair_directions, 0, &mut raw_stair_directions)
+        .is_err()
+    {
+        return 0;
+    }
+    let mut raw_stair_counts = vec![0_i32; area];
+    if env
+        .get_int_array_region(&stair_step_counts, 0, &mut raw_stair_counts)
+        .is_err()
+    {
+        return 0;
+    }
+    let mut raw_stair_rises = vec![0.0_f32; area];
+    if env
+        .get_float_array_region(&stair_rise_per_steps, 0, &mut raw_stair_rises)
+        .is_err()
+    {
+        return 0;
+    }
+    let mut stair_profiles = Vec::with_capacity(area);
+    for cell in 0..area {
+        let direction = match raw_stair_directions[cell] {
+            -1 if raw_stair_counts[cell] == 0 && raw_stair_rises[cell] == 0.0 => None,
+            0 => Some(StairDirection::PositiveX),
+            1 => Some(StairDirection::NegativeX),
+            2 => Some(StairDirection::PositiveY),
+            3 => Some(StairDirection::NegativeY),
+            _ => {
+                throw_argument(&mut env, "FPS stair direction metadata is invalid");
+                return 0;
+            }
+        };
+        let profile = match direction {
+            None => None,
+            Some(direction) => {
+                if raw_stair_counts[cell] < 1 || raw_stair_counts[cell] > 16 {
+                    throw_argument(&mut env, "FPS stair step count is invalid");
+                    return 0;
+                }
+                Some(StairProfile {
+                    direction,
+                    step_count: raw_stair_counts[cell] as u8,
+                    rise_per_step: raw_stair_rises[cell],
+                })
+            }
+        };
+        stair_profiles.push(profile);
+    }
+    let height_field = match HeightField::new(
+        width,
+        height,
+        raw_floor_heights,
+        raw_ceiling_heights,
+        stair_profiles,
+    ) {
+        Ok(field) => field,
+        Err(error) => {
+            throw_argument(&mut env, error.to_string());
+            return 0;
+        }
+    };
 
     let mut raw_solid = vec![0_u8; area];
     if env
@@ -1502,6 +1628,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         exit_cell: (exit_cell >= 0).then_some(exit_cell as usize),
         solid,
         tile_types: raw_tile_types,
+        height_field,
         player_position: Vec2::new(player_x, player_y),
         player_yaw,
         enemy_spawns,
