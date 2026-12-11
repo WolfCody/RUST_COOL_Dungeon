@@ -11,9 +11,8 @@ use dungeon_fps::clock::FixedStepClock;
 use dungeon_fps::weapon::{AK102_GAMEPLAY_PROFILE, SAIGA12_GAMEPLAY_PROFILE};
 use dungeon_fps::{
     AimRay, CombatProfile, ControlInput, ControllerConfig, EnemyAttackStyle, EnemyBrain,
-    EnemyConfig, EnemyMode, FpsEnemySense, FpsEnemyUnit, FpsRuntime, FpsStepInput,
-    FpsTargetState, GridCollision, PlayerController, ShotImpact, Vec2, Vec3, WeaponInput,
-    WeaponState,
+    EnemyConfig, EnemyMode, FpsEnemySense, FpsEnemyUnit, FpsRuntime, FpsStepInput, FpsTargetState,
+    GridCollision, PlayerController, ShotImpact, Vec2, Vec3, WeaponInput, WeaponState,
 };
 use dungeon_render::camera::CameraEffects;
 use dungeon_render::raycast::GridRaycaster;
@@ -1084,25 +1083,29 @@ impl AndroidFpsSession {
             if visual_kind == 1 {
                 let render_base = ENEMY_RENDER_DATA_START + index * ENEMY_RENDER_DATA_STRIDE;
                 let enemy_frame = frame.and_then(|value| value.enemies.get(index));
-                let facing = enemy_frame.map(|value| {
-                    let velocity = value.brain.velocity;
-                    if velocity.length() > 0.035 {
-                        velocity
-                    } else {
-                        value.brain.facing
-                    }
-                }).unwrap_or_default();
+                let facing = enemy_frame
+                    .map(|value| {
+                        let velocity = value.brain.velocity;
+                        if velocity.length() > 0.035 {
+                            velocity
+                        } else {
+                            value.brain.facing
+                        }
+                    })
+                    .unwrap_or_default();
                 let facing_right = facing.x * right.x + facing.y * right.y >= 0.0;
-                let floor_height = self.height_field
+                let floor_height = self
+                    .height_field
                     .floor_at(position.x, position.y)
                     .map(|sample| sample.height)
                     .unwrap_or(0.0);
-                snapshot[render_base] = self.rat_animations[index]
-                    .frame(self.rat_animation_elapsed[index]) as f32;
+                snapshot[render_base] =
+                    self.rat_animations[index].frame(self.rat_animation_elapsed[index]) as f32;
                 snapshot[render_base + 1] = (!facing_right) as u8 as f32;
                 snapshot[render_base + 2] = floor_height;
                 snapshot[render_base + 3] = (self.rat_animations[index] != RatAnimation::Death
-                    || self.rat_animation_elapsed[index] < 0.4) as u8 as f32;
+                    || self.rat_animation_elapsed[index] < 0.4)
+                    as u8 as f32;
             }
         }
         let item_count = self.item_snapshots.len().min(MAX_RENDERED_ITEMS);
@@ -3140,7 +3143,6 @@ mod tests {
         assert!(session.state_snapshot()[20].abs() < leaned_roll.abs());
     }
 }
-
 
 #[cfg(test)]
 mod rat_billboard_animation_tests {
