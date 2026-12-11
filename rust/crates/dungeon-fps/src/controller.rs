@@ -32,6 +32,58 @@ impl Vec2 {
     }
 }
 
+/**
+ * Resolve the grid cell 0.8 world units in front of the player.
+ *
+ * This uses the exact movement convention below: yaw 0 faces +Y and positive
+ * yaw turns toward +X. Invalid coordinates, dimensions and out-of-bounds
+ * targets are rejected before any float-to-integer conversion.
+ */
+pub fn facing_cell(
+    position: Vec2,
+    yaw_radians: f32,
+    width: usize,
+    height: usize,
+) -> Option<i32> {
+    if !position.x.is_finite()
+        || !position.y.is_finite()
+        || !yaw_radians.is_finite()
+        || width == 0
+        || height == 0
+        || width > i32::MAX as usize
+        || height > i32::MAX as usize
+    {
+        return None;
+    }
+
+    let area = width.checked_mul(height)?;
+    if area > i32::MAX as usize {
+        return None;
+    }
+
+    let (sin_yaw, cos_yaw) = yaw_radians.sin_cos();
+    let target_x = (position.x + sin_yaw * 0.8).floor();
+    let target_y = (position.y + cos_yaw * 0.8).floor();
+    if !target_x.is_finite()
+        || !target_y.is_finite()
+        || target_x < 0.0
+        || target_y < 0.0
+        || target_x >= width as f32
+        || target_y >= height as f32
+    {
+        return None;
+    }
+
+    let x = target_x as usize;
+    let y = target_y as usize;
+    let cell = y.checked_mul(width)?.checked_add(x)?;
+    if cell < area {
+        Some(cell as i32)
+    } else {
+        None
+    }
+}
+
 /// Collision map for continuous movement. Solid cells and cells outside the
 /// map are treated as walls. World units use one unit per grid cell.
 #[derive(Debug, Clone, Copy)]
@@ -534,6 +586,50 @@ mod tests {
 
     fn collision(map: &[bool]) -> GridCollision<'_> {
         GridCollision::new(20, 20, map).unwrap()
+    }
+
+    #[test]
+    fn facing_cell_uses_the_same_yaw_convention_as_player_movement() {
+        let position = Vec2::new(4.5, 4.5);
+
+        assert_eq!(facing_cell(position, 0.0, 10, 10), Some(54));
+        assert_eq!(
+            facing_cell(position, core::f32::consts::FRAC_PI_2, 10, 10),
+            Some(45)
+        );
+        assert_eq!(
+            facing_cell(position, core::f32::consts::PI, 10, 10),
+            Some(34)
+        );
+        assert_eq!(
+            facing_cell(position, 3.0 * core::f32::consts::FRAC_PI_2, 10, 10),
+            Some(43)
+        );
+        assert_eq!(
+            facing_cell(position, core::f32::consts::FRAC_PI_4, 10, 10),
+            Some(55)
+        );
+    }
+
+    #[test]
+    fn facing_cell_rejects_invalid_and_out_of_bounds_targets() {
+        assert_eq!(
+            facing_cell(Vec2::new(0.5, 0.5), core::f32::consts::PI, 10, 10),
+            None
+        );
+        assert_eq!(
+            facing_cell(Vec2::new(1.5, 1.5), f32::NAN, 10, 10),
+            None
+        );
+        assert_eq!(
+            facing_cell(Vec2::new(f32::INFINITY, 1.5), 0.0, 10, 10),
+            None
+        );
+        assert_eq!(facing_cell(Vec2::new(1.5, 1.5), 0.0, 0, 10), None);
+        assert_eq!(
+            facing_cell(Vec2::new(1.5, 1.5), 0.0, usize::MAX, 2),
+            None
+        );
     }
 
     #[test]

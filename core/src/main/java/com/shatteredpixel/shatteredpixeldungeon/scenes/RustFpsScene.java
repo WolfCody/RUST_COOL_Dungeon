@@ -707,27 +707,30 @@ public final class RustFpsScene extends PixelScene {
             return -1;
         }
 
+        int width = level.width();
+        int height = level.height();
+        long cellCount = (long)width * height;
+
+        // The Rust controller owns yaw, recoil and the exact forward-vector convention.
+        int facingCell = bridge.facingCell();
+        if (facingCell >= 0 && (long)facingCell < cellCount
+                && supportsDirectFpsTransition(level, level.getTransition(facingCell))) {
+            return facingCell;
+        }
+
+        // When no transition is ahead, allow interaction with the transition
+        // cell under the player's feet (e.g. a wide landing or a centered stair).
         float[] state = bridge.state();
         float playerX = state[RustFpsBridge.PLAYER_X];
         float playerY = state[RustFpsBridge.PLAYER_Y];
-        float yaw = state[RustFpsBridge.PLAYER_YAW];
-        if (!isFinite(playerX) || !isFinite(playerY) || !isFinite(yaw)) {
+        if (!isFinite(playerX) || !isFinite(playerY)
+                || playerX < 0.0f || playerY < 0.0f
+                || playerX >= width || playerY >= height) {
             return -1;
         }
 
-        int width = level.width();
-        int height = level.height();
         int currentX = (int)Math.floor(playerX);
         int currentY = (int)Math.floor(playerY);
-        int aheadX = (int)Math.floor(playerX + (float)Math.sin(yaw) * 0.8f);
-        int aheadY = (int)Math.floor(playerY + (float)Math.cos(yaw) * 0.8f);
-
-        if (aheadX >= 0 && aheadY >= 0 && aheadX < width && aheadY < height) {
-            int aheadCell = aheadY * width + aheadX;
-            if (supportsDirectFpsTransition(level, level.getTransition(aheadCell))) {
-                return aheadCell;
-            }
-        }
         if (currentX >= 0 && currentY >= 0 && currentX < width && currentY < height) {
             int currentCell = currentY * width + currentX;
             if (supportsDirectFpsTransition(level, level.getTransition(currentCell))) {
@@ -790,9 +793,12 @@ public final class RustFpsScene extends PixelScene {
     private void activateCampaignTransition(int cell) {
         Level level = Dungeon.level;
         Hero hero = Dungeon.hero;
+        int width = level == null ? 0 : level.width();
+        int height = level == null ? 0 : level.height();
+        long cellCount = (long)width * height;
         if (bridge == null || activeLevelSnapshot == null || level == null || hero == null
                 || !hero.isAlive() || level.locked || !activeLevelSnapshot.isCurrentFloor()
-                || cell < 0 || cell >= level.width() * level.height()) {
+                || width <= 0 || height <= 0 || cell < 0 || (long)cell >= cellCount) {
             return;
         }
 
@@ -807,12 +813,18 @@ public final class RustFpsScene extends PixelScene {
         if (!isFinite(playerWorldX) || !isFinite(playerWorldY)) {
             return;
         }
-        int playerX = (int)Math.floor(playerWorldX);
-        int playerY = (int)Math.floor(playerWorldY);
-        int targetX = cell % level.width();
-        int targetY = cell / level.width();
-        // A facing target may be at most one tile away on either axis.
-        if (Math.abs(targetX - playerX) > 1 || Math.abs(targetY - playerY) > 1) {
+        int currentCell = -1;
+        if (playerWorldX >= 0.0f && playerWorldY >= 0.0f
+                && playerWorldX < width && playerWorldY < height) {
+            int playerX = (int)Math.floor(playerWorldX);
+            int playerY = (int)Math.floor(playerWorldY);
+            currentCell = playerY * width + playerX;
+        }
+
+        // Revalidate at activation time: the selected cell must still be the
+        // Rust-computed forward tile or the tile directly under the player.
+        int facingCell = bridge.facingCell();
+        if (cell != facingCell && cell != currentCell) {
             return;
         }
 
