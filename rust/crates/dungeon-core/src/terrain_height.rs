@@ -185,8 +185,8 @@ impl HeightField {
             StairDirection::NegativeY => 1.0 - local_y,
         }
         .clamp(0.0, 1.0);
-        let step = ((progress * profile.step_count as f32).floor() as u8)
-            .min(profile.step_count - 1);
+        let step =
+            ((progress * profile.step_count as f32).floor() as u8).min(profile.step_count - 1);
         Some(FloorSample {
             height: base_height + (step as f32 + 1.0) * profile.rise_per_step,
             cell_x,
