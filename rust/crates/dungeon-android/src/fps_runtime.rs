@@ -661,22 +661,6 @@ impl AndroidFpsSession {
         Ok(())
     }
 
-    fn wall_distance(&self) -> Result<Option<f32>, String> {
-        let ray = self
-            .runtime
-            .player_controller()
-            .aim_ray()
-            .map_err(|error| error.to_string())?;
-        world_surface_distance(
-            &self.height_field,
-            self.width,
-            self.height,
-            &self.solid,
-            ray,
-            MAX_RAY_DISTANCE,
-        )
-    }
-
     fn enemy_senses(&self) -> Result<Vec<FpsEnemySense>, String> {
         let controller = self.runtime.player_controller();
         let player_position = controller.position();
@@ -793,19 +777,35 @@ impl AndroidFpsSession {
             self.manual_lean += (self.manual_lean_target - self.manual_lean) * lean_response;
 
             let senses = self.enemy_senses()?;
-            let wall_distance = self.wall_distance()?;
+            let step_controls = ControlInput {
+                move_forward: controls.move_forward,
+                move_right: controls.move_right,
+                sprint: controls.sprint,
+                look_delta_x: look_x_per_step,
+                look_delta_y: look_y_per_step,
+            };
+            // Preview the exact controller state that FpsRuntime will apply
+            // inside step(), including this frame's look, movement and stair
+            // elevation. Hitscan occlusion must use the same ray as damage.
+            let shot_ray = self
+                .runtime
+                .player_controller()
+                .preview_aim_ray(fixed_delta, step_controls, collision)
+                .map_err(|error| error.to_string())?;
+            let wall_distance = world_surface_distance(
+                &self.height_field,
+                self.width,
+                self.height,
+                &self.solid,
+                shot_ray,
+                MAX_RAY_DISTANCE,
+            )?;
             let frame = self
                 .runtime
                 .step(
                     FpsStepInput {
                         delta_seconds: fixed_delta,
-                        controls: ControlInput {
-                            move_forward: controls.move_forward,
-                            move_right: controls.move_right,
-                            sprint: controls.sprint,
-                            look_delta_x: look_x_per_step,
-                            look_delta_y: look_y_per_step,
-                        },
+                        controls: step_controls,
                         weapon: WeaponInput {
                             trigger_held: controls.trigger_held,
                         },
