@@ -102,3 +102,11 @@ The base Java crash path was verified in source:
 
 Active correction: every presentation-only `CharSprite` use in the generic damage/death path is conditional on the sprite being present. The health/buff/bleed/destroy flow still runs. Mob XP is always passed to `Dungeon.hero.earnExp()`; only the floating text is conditional. Mob's legacy flair/alert effects are conditional too. Original loot remains in `Level.heaps`: `Level.drop()` already creates a `Heap.NoopItemSprite` when the active scene is not `GameScene`, so existing `.sprite.drop()` call sites stay harmless without discarding items. No blanket catch surrounds damage or death.
 
+
+
+### 9. Follow-up null-sprite hardening
+
+The guard pass also covers optional 2D presentation in `Char.attack()`: invulnerability text, attacker/defender hit effects and miss text do not assume a legacy sprite exists. `Char.add()` already guards buff status text. The generic `Char.damage()` and `Char.die()` paths now keep damage, HP changes, buffs, actor removal and death execution independent of the render sprite.
+
+`Mob.destroy()` always calls `Dungeon.hero.earnExp()`; only the XP popup is skipped when the hero sprite is absent. Mob loot uses a small helper that calls `Level.drop(item, pos)` first and animates only when `Heap.sprite` exists. Thus the heap/item remains in the original level regardless of the 2D animation. Alert and bonus-drop flare effects are optional. No exception blanket was added.
+
