@@ -120,7 +120,9 @@ public class Heap implements Bundlable {
 			break;
 		case REMAINS:
 		case SKELETON:
-			CellEmitter.center( pos ).start(Speck.factory(Speck.RATTLE), 0.1f, 3);
+			if (GameScene.isActive()) {
+				CellEmitter.center(pos).start(Speck.factory(Speck.RATTLE), 0.1f, 3);
+			}
 			break;
 		default:
 		}
