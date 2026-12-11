@@ -808,6 +808,16 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
 
     let mut grip_paw = Vec::new();
 
+    // Upper arm continues the graphite sleeve toward the lower-right frame edge.
+    append_tapered_segment(
+        &mut grip_paw,
+        [-1.50, -1.32, -0.16],
+        [-0.98, -1.32, -0.16],
+        0.25,
+        0.18,
+        GRAPHITE_SLEEVE,
+    );
+
     // Right forearm: graphite fabric over the forearm, ending in a
     // black-fur wrist and paw that closes around the AK pistol grip.
     append_tapered_segment(
@@ -928,6 +938,16 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
     triangles.extend(grip_paw);
 
     let mut support_paw = Vec::new();
+
+    // Upper arm continues the graphite sleeve toward the lower-left frame edge.
+    append_tapered_segment(
+        &mut support_paw,
+        [0.20, -1.30, -0.15],
+        [1.19, -1.30, -0.15],
+        0.25,
+        0.18,
+        GRAPHITE_SLEEVE,
+    );
 
     // Left graphite forearm rises from the lower-left and supports the handguard.
     append_tapered_segment(
