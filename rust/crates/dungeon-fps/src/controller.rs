@@ -32,6 +32,12 @@ impl Vec2 {
     }
 }
 
+/** Shared forward direction: yaw zero is +Y, positive yaw turns toward +X. */
+fn forward_direction(yaw_radians: f32) -> Vec2 {
+    let (sin_yaw, cos_yaw) = yaw_radians.sin_cos();
+    Vec2::new(sin_yaw, cos_yaw)
+}
+
 /**
  * Resolve the grid cell 0.8 world units in front of the player.
  *
@@ -56,9 +62,9 @@ pub fn facing_cell(position: Vec2, yaw_radians: f32, width: usize, height: usize
         return None;
     }
 
-    let (sin_yaw, cos_yaw) = yaw_radians.sin_cos();
-    let target_x = (position.x + sin_yaw * 0.8).floor();
-    let target_y = (position.y + cos_yaw * 0.8).floor();
+    let forward = forward_direction(yaw_radians);
+    let target_x = (position.x + forward.x * 0.8).floor();
+    let target_y = (position.y + forward.y * 0.8).floor();
     if !target_x.is_finite()
         || !target_y.is_finite()
         || target_x < 0.0
@@ -473,8 +479,8 @@ impl PlayerController {
         let forward_axis = input.move_forward.clamp(-1.0, 1.0);
         let right_axis = input.move_right.clamp(-1.0, 1.0);
         let effective_yaw = self.yaw_radians();
-        let forward = Vec2::new(effective_yaw.sin(), effective_yaw.cos());
-        let right = Vec2::new(effective_yaw.cos(), -effective_yaw.sin());
+        let forward = forward_direction(effective_yaw);
+        let right = Vec2::new(forward.y, -forward.x);
         let mut desired_direction = forward.scaled(forward_axis).plus(right.scaled(right_axis));
         let direction_length = desired_direction.length();
         if direction_length > 1.0 {
