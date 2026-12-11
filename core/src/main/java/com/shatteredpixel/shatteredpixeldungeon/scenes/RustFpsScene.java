@@ -625,16 +625,14 @@ public final class RustFpsScene extends PixelScene {
         }
 
         Heap heap = level.heaps.get(cell);
-        if (heap != null && !heap.hidden && heap.size() > 0) {
-            if (heap.type == Heap.Type.HEAP && isFpsSafePickup(heap.peek())) {
+        if (heap != null && !heap.hidden) {
+            if (heap.type == Heap.Type.HEAP && heap.size() > 0
+                    && isFpsSafePickup(heap.peek())) {
                 return new FpsInteractionTarget(cell, INTERACTION_PICKUP, "ПОДНЯТЬ", null);
             }
-            // TOMB and haunted containers can spawn a new Wraith actor. The
-            // active Rust snapshot has a fixed actor roster, so do not expose
-            // an action that would create a Java-only enemy.
-            // Skeleton/remains opening emits CellEmitter particles through GameScene.
-            // Only ordinary chests are currently safe in the FPS scene.
-            if (!heap.haunted && heap.type == Heap.Type.CHEST) {
+            // Empty chests are still real world objects. Use Hero's original key,
+            // cursed-key and Heap.open rules; never spawn Java-only Wraiths here.
+            if (Dungeon.hero.canOpenChestForFps(cell)) {
                 return new FpsInteractionTarget(cell, INTERACTION_OPEN, "ОТКРЫТЬ", null);
             }
         }
@@ -734,12 +732,7 @@ public final class RustFpsScene extends PixelScene {
         }
 
         if (target.kind == INTERACTION_OPEN) {
-            Heap heap = Dungeon.level.heaps.get(target.cell);
-            if (heap == null || heap.haunted || heap.type != Heap.Type.CHEST) {
-                return false;
-            }
-            heap.open(Dungeon.hero);
-            return true;
+            return Dungeon.hero.openChestForFps(target.cell);
         }
 
         if (target.kind == INTERACTION_DOOR) {
@@ -1618,8 +1611,11 @@ public final class RustFpsScene extends PixelScene {
             }
             font.setColor(new Color(0.50f, 0.50f, 0.46f, 1.0f));
             font.draw(batch, activeLevelSnapshot == null
-                    ? "WOLF OPERATOR / FPS TRAINING"
-                    : "WOLF OPERATOR / CAMPAIGN FPS", barX, height - 100.0f * uiScale);
+                    ? "WOLF OPERATOR / 3D MODE"
+                    : "WOLF OPERATOR / CAMPAIGN 3D MODE", barX, height - 100.0f * uiScale);
+            font.setColor(new Color(0.40f, 0.40f, 0.38f, 0.94f));
+            font.draw(batch, "CREATED BY DzekiWolf / WolfCody",
+                    barX, height - 116.0f * uiScale);
 
             int hostilesRemaining = 0;
             int enemyCount = Math.max(0, Math.min(RustFpsBridge.MAX_ENEMIES,
@@ -1662,9 +1658,23 @@ public final class RustFpsScene extends PixelScene {
                 return;
             }
             float[] state = bridge.state();
-            int count = Math.max(0, Math.min(RustFpsBridge.MAX_BACKPACK_ITEMS,
-                    (int)state[RustFpsBridge.BACKPACK_COUNT]));
-            int capacity = Math.max(0, (int)state[RustFpsBridge.BACKPACK_CAPACITY]);
+            // Campaign inventory is owned by the original Hero/Bag model.
+            // Read it live so pickup, stack merge, drop and bag changes appear
+            // immediately instead of showing the one-time Rust startup snapshot.
+            int[] liveBackpack = activeLevelSnapshot != null
+                    ? activeLevelSnapshot.captureCurrentBackpackData() : null;
+            String[] liveBackpackNames = activeLevelSnapshot != null
+                    ? activeLevelSnapshot.captureCurrentBackpackNames() : null;
+            int count = liveBackpack != null
+                    ? Math.min(RustFpsBridge.MAX_BACKPACK_ITEMS,
+                            Math.min(liveBackpackNames.length,
+                                    liveBackpack.length / FpsLevelSnapshot.BACKPACK_STRIDE))
+                    : Math.max(0, Math.min(RustFpsBridge.MAX_BACKPACK_ITEMS,
+                            (int)state[RustFpsBridge.BACKPACK_COUNT]));
+            int capacity = Dungeon.hero != null && Dungeon.hero.belongings != null
+                    && Dungeon.hero.belongings.backpack != null
+                    ? Dungeon.hero.belongings.backpack.capacity()
+                    : Math.max(0, (int)state[RustFpsBridge.BACKPACK_CAPACITY]);
             float uiScale = Math.max(1.0f, height / 360.0f);
             float panelWidth = Math.min(width * 0.66f, 520.0f * uiScale);
             float panelHeight = Math.min(height * 0.68f, 560.0f * uiScale);
@@ -1691,14 +1701,24 @@ public final class RustFpsScene extends PixelScene {
             font.draw(batch, "RUST INVENTORY   /   TAP PACK OR PRESS I TO CLOSE",
                     panelX + 22.0f * uiScale, panelY + panelHeight - 52.0f * uiScale);
             for (int i = 0; i < count; i++) {
-                int base = RustFpsBridge.BACKPACK_DATA_START
-                        + i * RustFpsBridge.BACKPACK_ITEM_STRIDE;
-                String name = bridge.backpackNameForId((int)state[base]);
+                String name;
+                int quantity;
+                boolean bag;
+                if (liveBackpack != null) {
+                    int base = i * FpsLevelSnapshot.BACKPACK_STRIDE;
+                    name = liveBackpackNames[i];
+                    quantity = Math.max(1, liveBackpack[base + 3]);
+                    bag = liveBackpack[base + 7] > 0;
+                } else {
+                    int base = RustFpsBridge.BACKPACK_DATA_START
+                            + i * RustFpsBridge.BACKPACK_ITEM_STRIDE;
+                    name = bridge.backpackNameForId((int)state[base]);
+                    quantity = Math.max(1, (int)state[base + 1]);
+                    bag = state[base + 2] > 0.5f;
+                }
                 if (name.length() > 30) {
                     name = name.substring(0, 27) + "...";
                 }
-                int quantity = Math.max(1, (int)state[base + 1]);
-                boolean bag = state[base + 2] > 0.5f;
                 float rowY = panelY + panelHeight - 84.0f * uiScale - i * 22.0f * uiScale;
                 if (rowY < panelY + 18.0f * uiScale) {
                     break;
