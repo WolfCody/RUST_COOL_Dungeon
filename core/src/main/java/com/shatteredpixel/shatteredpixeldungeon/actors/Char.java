@@ -306,7 +306,7 @@ public abstract class Char extends Actor {
 		move( newPos );
 
 		c.pos = newPos;
-		if (c.sprite != null) {
+		if (GameScene.isGameSceneActive() && c.sprite != null) {
 			c.sprite.move(newPos, oldPos);
 		}
 		c.move( oldPos );
@@ -326,11 +326,11 @@ public abstract class Char extends Actor {
 	
 	protected boolean moveSprite( int from, int to ) {
 		
-		if (sprite != null && sprite.isVisible() && sprite.parent != null
+		if (GameScene.isGameSceneActive() && sprite != null && sprite.isVisible() && sprite.parent != null
 				&& (Dungeon.level.heroFOV[from] || Dungeon.level.heroFOV[to])) {
 			sprite.move( from, to );
 			return true;
-		} else if (sprite != null) {
+		} else if (GameScene.isGameSceneActive() && sprite != null) {
 			sprite.turnTo(from, to);
 			sprite.place(to);
 			return true;
@@ -396,7 +396,7 @@ public abstract class Char extends Actor {
 		if (enemy.isInvulnerable(getClass())) {
 
 			if (visibleFight) {
-				if (enemy.sprite != null) {
+				if (GameScene.isGameSceneActive() && enemy.sprite != null) {
 					enemy.sprite.showStatus(CharSprite.POSITIVE, Messages.get(this, "invulnerable"));
 				}
 				Sample.INSTANCE.play(Assets.Sounds.HIT_PARRY, 1f, Random.Float(0.96f, 1.05f));
@@ -545,7 +545,7 @@ public abstract class Char extends Actor {
 					enemy.damage(-1, this);
 					DeathMark.processFearTheReaper(enemy);
 				}
-				if (enemy.sprite != null) {
+				if (GameScene.isGameSceneActive() && enemy.sprite != null) {
 					enemy.sprite.showStatus(CharSprite.NEGATIVE, Messages.get(Preparation.class, "assassinated"));
 				}
 			}
@@ -566,16 +566,16 @@ public abstract class Char extends Actor {
 						enemy.damage(-1, this);
 						DeathMark.processFearTheReaper(enemy);
 					}
-					if (enemy.sprite != null) {
+					if (GameScene.isGameSceneActive() && enemy.sprite != null) {
 						enemy.sprite.showStatus(CharSprite.NEGATIVE, Messages.get(Talent.CombinedLethalityAbilityTracker.class, "executed"));
 					}
 				}
 				combinedLethality.detach();
 			}
 
-			if (enemy.sprite != null) {
+			if (GameScene.isGameSceneActive() && enemy.sprite != null) {
 				// A 3D-only attacker may not have a corresponding 2D sprite center.
-				if (sprite != null) {
+				if (GameScene.isGameSceneActive() && sprite != null) {
 					enemy.sprite.bloodBurstA(sprite.center(), effectiveDamage);
 				}
 				enemy.sprite.flash();
@@ -604,7 +604,7 @@ public abstract class Char extends Actor {
 			
 		} else if (!Char.hasProp(enemy, Property.OBJECT)) {
 
-			if (enemy.sprite != null){
+			if (GameScene.isGameSceneActive() && enemy.sprite != null){
 				if (hitMissIcon != -1){
 					//dooking is a playful sound Ferrets can make, like low pitched chirping
 					// I doubt this will translate, so it's only in English
@@ -857,7 +857,7 @@ public abstract class Char extends Actor {
 
 		if(isInvulnerable(src.getClass())){
 			// FPS mode may deliberately omit legacy CharSprite instances.
-			if (sprite != null) {
+			if (GameScene.isGameSceneActive() && sprite != null) {
 				sprite.showStatus(CharSprite.POSITIVE, Messages.get(this, "invulnerable"));
 			}
 			return;
@@ -998,7 +998,7 @@ public abstract class Char extends Actor {
 				// or the hit will reduce it to half or below
 				&& (HP <= HT/2 || HP + shielding() - dmg <= HT/2)
 				&& shield != null && !shield.coolingDown()){
-				if (sprite != null) {
+				if (GameScene.isGameSceneActive() && sprite != null) {
 					sprite.showStatusWithIcon(CharSprite.POSITIVE, Integer.toString(shield.maxShield()), FloatingText.SHIELDING);
 				}
 				shield.activate();
@@ -1018,7 +1018,7 @@ public abstract class Char extends Actor {
 			b.attachTo(this);
 			b.set(bleedAmt, bleedSrc);
 			// Bleeding remains authoritative even when the 2D actor is not rendered.
-			if (sprite != null) {
+			if (GameScene.isGameSceneActive() && sprite != null) {
 				sprite.showStatus(CharSprite.WARNING, Messages.titleCase(b.name()) + " " + dmg);
 				Splash.at(sprite.center(), -PointF.PI / 2, PointF.PI / 6, sprite.blood(), 10);
 			}
@@ -1040,7 +1040,7 @@ public abstract class Char extends Actor {
 				dmg += extraDmg;
 				HP -= extraDmg;
 
-				if (sprite != null) {
+				if (GameScene.isGameSceneActive() && sprite != null) {
 					sprite.emitter().burst(ShadowParticle.UP, 5);
 				}
 				if (!isAlive() && ((Char) src).buff(Grim.GrimTracker.class).qualifiesForBadge){
@@ -1065,7 +1065,7 @@ public abstract class Char extends Actor {
 			((Char) src).buff(Kinetic.KineticTracker.class).detach();
 		}
 		
-		if (sprite != null) {
+		if (GameScene.isGameSceneActive() && sprite != null) {
 			//defaults to normal damage icon if no other ones apply
 			int                                                         icon = FloatingText.PHYS_DMG;
 			if (NO_ARMOR_PHYSICAL_SOURCES.contains(src.getClass()))     icon = FloatingText.PHYS_DMG_NO_BLOCK;
@@ -1107,7 +1107,7 @@ public abstract class Char extends Actor {
 			hitMissIcon = -1;
 
 			// Damage and HP updates are authoritative; only the floating text is optional.
-			if (sprite != null) {
+			if (GameScene.isGameSceneActive() && sprite != null) {
 				sprite.showStatusWithIcon(CharSprite.NEGATIVE, Integer.toString(dmg + shielded), icon);
 			}
 		}
@@ -1276,14 +1276,14 @@ public abstract class Char extends Actor {
 			}
 		}
 
-		if (sprite != null && buff(Challenge.SpectatorFreeze.class) != null){
+		if (GameScene.isGameSceneActive() && sprite != null && buff(Challenge.SpectatorFreeze.class) != null){
 			return false; //can't add buffs while frozen and game is loaded
 		}
 
 		buffs.add( buff );
 		if (Actor.chars().contains(this)) Actor.add( buff );
 
-		if (sprite != null && sprite.alive && buff.announced) {
+		if (GameScene.isGameSceneActive() && sprite != null && sprite.alive && buff.announced) {
 			switch (buff.type) {
 				case POSITIVE:
 					sprite.showStatus(CharSprite.POSITIVE, Messages.titleCase(buff.name()));
@@ -1368,7 +1368,7 @@ public abstract class Char extends Actor {
 		}
 		pos = step;
 		
-		if (this != Dungeon.hero && sprite != null) {
+		if (GameScene.isGameSceneActive() && this != Dungeon.hero && sprite != null) {
 			sprite.visible = Dungeon.level.heroFOV[pos];
 		}
 		
