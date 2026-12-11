@@ -797,10 +797,10 @@ mod tests {
         let width = 5;
         let height = 5;
         let mut solid = vec![false; width * height];
-        solid[1 * width + 2] = true;
+        solid[width + 2] = true;
         solid[2 * width + 2] = true;
         let mut ceilings = vec![2.8; width * height];
-        ceilings[1 * width + 2] = 0.8;
+        ceilings[width + 2] = 0.8;
         let field = HeightField::new(
             width,
             height,
