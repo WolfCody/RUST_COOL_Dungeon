@@ -11,8 +11,9 @@ use dungeon_fps::clock::FixedStepClock;
 use dungeon_fps::weapon::{AK102_GAMEPLAY_PROFILE, SAIGA12_GAMEPLAY_PROFILE};
 use dungeon_fps::{
     AimRay, CombatProfile, ControlInput, ControllerConfig, EnemyAttackStyle, EnemyBrain,
-    EnemyConfig, FpsEnemySense, FpsEnemyUnit, FpsRuntime, FpsStepInput, FpsTargetState,
-    GridCollision, PlayerController, ShotImpact, Vec2, Vec3, WeaponInput, WeaponState,
+    EnemyConfig, EnemyMode, FpsEnemySense, FpsEnemyUnit, FpsRuntime, FpsStepInput,
+    FpsTargetState, GridCollision, PlayerController, ShotImpact, Vec2, Vec3, WeaponInput,
+    WeaponState,
 };
 use dungeon_render::camera::CameraEffects;
 use dungeon_render::raycast::GridRaycaster;
@@ -58,7 +59,10 @@ const TRACER_END_X_INDEX: usize = PLAYER_FLOOR_HEIGHT_INDEX + 1;
 const TRACER_END_Y_INDEX: usize = TRACER_END_X_INDEX + 1;
 const TRACER_END_Z_INDEX: usize = TRACER_END_Y_INDEX + 1;
 const TRACER_INTENSITY_INDEX: usize = TRACER_END_Z_INDEX + 1;
-const OUTPUT_FLOATS: usize = TRACER_INTENSITY_INDEX + 1;
+const ENEMY_RENDER_DATA_START: usize = TRACER_INTENSITY_INDEX + 1;
+const ENEMY_RENDER_DATA_STRIDE: usize = 3;
+const OUTPUT_FLOATS: usize =
+    ENEMY_RENDER_DATA_START + MAX_RENDERED_ENEMIES * ENEMY_RENDER_DATA_STRIDE;
 const TRACER_LIFETIME_SECONDS: f32 = 0.075;
 const TRACER_MAX_DISTANCE: f32 = 12.0;
 const BOLT_CYCLE_SECONDS: f32 = 0.05;
@@ -81,6 +85,36 @@ const EVENT_RIFLE_CASING: u32 = 64;
 const EVENT_SHOTGUN_HULL: u32 = 128;
 const EVENT_FOOTSTEP: u32 = 256;
 const MAGAZINE_INSERT_PROGRESS: f32 = 0.52;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RatAnimation {
+    Idle,
+    Run,
+    Attack,
+    Death,
+}
+
+impl RatAnimation {
+    fn frame(self, elapsed: f32) -> u32 {
+        const IDLE: &[u32] = &[0, 0, 0, 1];
+        const RUN: &[u32] = &[6, 7, 8, 9, 10];
+        const ATTACK: &[u32] = &[2, 3, 4, 5, 0];
+        const DEATH: &[u32] = &[11, 12, 13, 14];
+        let (frames, fps, looped) = match self {
+            Self::Idle => (IDLE, 2.0, true),
+            Self::Run => (RUN, 10.0, true),
+            Self::Attack => (ATTACK, 15.0, false),
+            Self::Death => (DEATH, 10.0, false),
+        };
+        let index = (elapsed.max(0.0) * fps).floor() as usize;
+        let index = if looped {
+            index % frames.len()
+        } else {
+            index.min(frames.len() - 1)
+        };
+        frames[index]
+    }
+}
 
 static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
 static SESSIONS: OnceLock<Mutex<HashMap<jlong, AndroidFpsSession>>> = OnceLock::new();
@@ -145,6 +179,9 @@ struct AndroidFpsSession {
     solid: Vec<bool>,
     tile_types: Vec<i32>,
     enemy_visual_kinds: Vec<i32>,
+    /// Rust-timed original RatSprite animation state, aligned to the stable enemy list.
+    rat_animations: Vec<RatAnimation>,
+    rat_animation_elapsed: Vec<f32>,
     item_snapshots: Vec<FpsItemSnapshot>,
     inventory: Inventory,
     exit_cell: Option<usize>,
@@ -234,6 +271,7 @@ impl AndroidFpsSession {
             backpack_items,
             player_hp,
         } = config;
+        let rendered_enemy_count = enemy_spawns.len();
         let area = width
             .checked_mul(height)
             .ok_or_else(|| "FPS level dimensions overflow".to_owned())?;
@@ -404,6 +442,8 @@ impl AndroidFpsSession {
             solid,
             tile_types,
             enemy_visual_kinds,
+            rat_animations: vec![RatAnimation::Idle; rendered_enemy_count],
+            rat_animation_elapsed: vec![0.0; rendered_enemy_count],
             item_snapshots,
             inventory,
             exit_cell,
@@ -770,6 +810,7 @@ impl AndroidFpsSession {
                     collision,
                 )
                 .map_err(|error| error.to_string())?;
+            self.update_enemy_animations(&frame, fixed_delta);
             self.refresh_door_panel_data();
             if let Some(shot) = frame.weapon.shot {
                 self.tracer_end = self.tracer_endpoint(frame.aim_ray, frame.shot)?;
@@ -888,6 +929,37 @@ impl AndroidFpsSession {
         ))
     }
 
+    fn update_enemy_animations(&mut self, frame: &dungeon_fps::FpsRuntimeFrame, dt: f32) {
+        for (index, enemy) in frame.enemies.iter().enumerate() {
+            if self.enemy_visual_kinds.get(index) != Some(&1) {
+                continue;
+            }
+            let current = self.rat_animations[index];
+            let animation = match enemy.brain.mode {
+                EnemyMode::Dead => RatAnimation::Death,
+                EnemyMode::WindingUp => RatAnimation::Attack,
+                EnemyMode::Recovering
+                    if current == RatAnimation::Attack
+                        && self.rat_animation_elapsed[index] < 5.0 / 15.0 =>
+                {
+                    RatAnimation::Attack
+                }
+                EnemyMode::Chasing | EnemyMode::Investigating
+                    if enemy.brain.velocity.length() > 0.035 =>
+                {
+                    RatAnimation::Run
+                }
+                _ => RatAnimation::Idle,
+            };
+            if animation != current {
+                self.rat_animations[index] = animation;
+                self.rat_animation_elapsed[index] = 0.0;
+            } else {
+                self.rat_animation_elapsed[index] += dt;
+            }
+        }
+    }
+
     fn state_snapshot(&self) -> [jfloat; OUTPUT_FLOATS] {
         let _world_identity = (self.world_seed, self.depth, self.branch);
         let controller = self.runtime.player_controller();
@@ -1002,11 +1074,34 @@ impl AndroidFpsSession {
         for (index, unit) in enemies.iter().take(rendered_count).enumerate() {
             let base = ENEMY_DATA_START + index * ENEMY_DATA_STRIDE;
             let position = unit.brain().position();
+            let visual_kind = self.enemy_visual_kinds.get(index).copied().unwrap_or(0);
             snapshot[base] = position.x;
             snapshot[base + 1] = position.y;
             snapshot[base + 2] = unit.health().vitals().hp() as f32;
             snapshot[base + 3] = unit.health().vitals().is_alive() as u8 as f32;
-            snapshot[base + 4] = self.enemy_visual_kinds.get(index).copied().unwrap_or(0) as f32;
+            snapshot[base + 4] = visual_kind as f32;
+
+            if visual_kind == 1 {
+                let render_base = ENEMY_RENDER_DATA_START + index * ENEMY_RENDER_DATA_STRIDE;
+                let enemy_frame = frame.and_then(|value| value.enemies.get(index));
+                let facing = enemy_frame.map(|value| {
+                    let velocity = value.brain.velocity;
+                    if velocity.length() > 0.035 {
+                        velocity
+                    } else {
+                        value.brain.facing
+                    }
+                }).unwrap_or_default();
+                let facing_right = facing.x * right.x + facing.y * right.y >= 0.0;
+                let floor_height = self.height_field
+                    .floor_at(position.x, position.y)
+                    .map(|sample| sample.height)
+                    .unwrap_or(0.0);
+                snapshot[render_base] = self.rat_animations[index]
+                    .frame(self.rat_animation_elapsed[index]) as f32;
+                snapshot[render_base + 1] = (!facing_right) as u8 as f32;
+                snapshot[render_base + 2] = floor_height;
+            }
         }
         let item_count = self.item_snapshots.len().min(MAX_RENDERED_ITEMS);
         snapshot[ITEM_COUNT_INDEX] = item_count as f32;
