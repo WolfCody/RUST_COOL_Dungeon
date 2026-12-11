@@ -428,7 +428,7 @@ public final class RustFpsScene extends PixelScene {
     private int quickSlotAt(int screenX, int screenY, int screenWidth, int screenHeight) {
         for (int slot = 0; slot < QuickSlot.SIZE; slot++) {
             float left = FPS_QUICKSLOT_LEFT + slot * (FPS_QUICKSLOT_WIDTH + FPS_QUICKSLOT_GAP);
-            if (isHudHit(screenX, screenY, fpsRadioTouchWidth, fpsRadioTouchHeight, left,
+            if (isHudHit(screenX, screenY, screenWidth, screenHeight, left,
                     FPS_QUICKSLOT_TOP, FPS_QUICKSLOT_WIDTH, FPS_QUICKSLOT_HEIGHT)) {
                 return slot;
             }
@@ -1299,21 +1299,21 @@ public final class RustFpsScene extends PixelScene {
                 int radioSlot = quickSlotAt(screenX, screenY, fpsRadioTouchWidth, fpsRadioTouchHeight);
                 if (radioSlot >= 0 && Dungeon.quickslot.getItem(radioSlot) instanceof OperatorRadio) {
                     closeRadioShop();
-                } else if (isHudHit(screenX, screenY, screenWidth, screenHeight,
-                        0.405f, 0.505f, 0.205f, 0.072f)) {
+                } else if (isHudHit(screenX, screenY, fpsRadioTouchWidth, fpsRadioTouchHeight,
+                        0.405f, 0.505f 0.205f, 0.072f)) {
                     buyRadioAmmo();
-                } else if (isHudHit(screenX, screenY, screenWidth, screenHeight,
-                        0.405f, 0.615f, 0.205f, 0.072f)) {
+                } else if (isHudHit(screenX, screenY, fpsRadioTouchWidth, fpsRadioTouchHeight,
+                        0.405f, 0.615f 0.205f, 0.072f)) {
                     buyRadioMedkit();
-                } else if (isHudHit(screenX, screenY, screenWidth, screenHeight,
-                        0.325f, 0.895f, 0.052f, 0.075f)) {
+                } else if (isHudHit(screenX, screenY, fpsRadioTouchWidth, fpsRadioTouchHeight,
+                        0.325f, 0.895f 0.052f, 0.075f)) {
                     closeRadioShop();
                 }
                 return true;
             }
-            int quickSlot = quickSlotAt(screenX, screenY, screenWidth, screenHeight);
+            int quickSlot = quickSlotAt(screenX, screenY, fpsRadioTouchWidth, fpsRadioTouchHeight);
             if (quickSlot >= 0) {
-                useFpsQuickSlot(fpsRadioQuickSlot);
+                useFpsQuickSlot(quickSlot);
                 return true;
             }
 
@@ -1588,7 +1588,7 @@ public final class RustFpsScene extends PixelScene {
                     // nativeStep already produced the camera snapshot and animated
                     // model-space AK + attached wolf-paw vertex stream together.
                     gpuRenderer.render(state, bridge.worldMeshVertices(), bridge.ak47GpuVertices(),
-                            bridge.doorPanelData(), activeLevelSnapshot == null ? null : activeLevelSnapshot.captureCurrentItemSpriteIds());
+                            bridge.doorPanelData());
                 } catch (RuntimeException error) {
                     runtimeFailure = error;
                     Gdx.app.error("RustFpsScene", "FPS GPU render failed", error);
