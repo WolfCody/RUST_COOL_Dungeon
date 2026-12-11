@@ -996,9 +996,11 @@ public abstract class Mob extends Char {
 					exp = Math.round(10 * spawningWeight());
 				}
 
-				if (exp > 0) {
+				if (exp > 0 && Dungeon.hero.sprite != null) {
 					Dungeon.hero.sprite.showStatusWithIcon(CharSprite.POSITIVE, Integer.toString(exp), FloatingText.EXPERIENCE);
 				}
+				// XP and kill progression are gameplay; only their floating text
+				// depends on a legacy sprite being available.
 				Dungeon.hero.earnExp(exp, getClass());
 				//in the vault level we manually progress ring IDing. 5 enemies defeated to an ID
 				if (exp == 0 && Dungeon.level instanceof VaultLevel){
@@ -1115,14 +1117,18 @@ public abstract class Mob extends Char {
 			ArrayList<Item> bonus = RingOfWealth.tryForBonusDrop(Dungeon.hero, rolls);
 			if (bonus != null && !bonus.isEmpty()) {
 				for (Item b : bonus) Dungeon.level.drop(b, pos).sprite.drop();
-				RingOfWealth.showFlareForBonusDrop(sprite);
+				if (sprite != null) {
+					RingOfWealth.showFlareForBonusDrop(sprite);
+				}
 			}
 		}
 		
 		//lucky enchant logic
 		if (buff(Lucky.LuckProc.class) != null){
 			Dungeon.level.drop(buff(Lucky.LuckProc.class).genLoot(), pos).sprite.drop();
-			Lucky.showFlare(sprite);
+			if (sprite != null) {
+				Lucky.showFlare(sprite);
+			}
 		}
 
 		//soul eater talent
@@ -1199,7 +1205,9 @@ public abstract class Mob extends Char {
 	}
 	
 	public void notice() {
-		sprite.showAlert();
+		if (sprite != null) {
+			sprite.showAlert();
+		}
 	}
 	
 	public void yell( String str ) {
