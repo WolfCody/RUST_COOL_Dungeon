@@ -17,11 +17,12 @@ use dungeon_fps::{
 use dungeon_render::billboard::{
     rat_billboard_vertices, rat_shadow_vertices, BILLBOARD_VERTEX_FLOATS,
 };
-use dungeon_render::camera::CameraEffects;
+use dungeon_render::camera::{CameraEffects, CameraPose, Vec3 as CameraVec3};
 use dungeon_render::raycast::GridRaycaster;
 use dungeon_render::viewmodel::{
-    fps_viewmodel_triangle_count, render_ak47_viewmodel_gpu, render_saiga12_viewmodel_gpu,
-    ViewmodelPose, GPU_VIEWMODEL_METADATA_FLOATS, GPU_VIEWMODEL_VERTEX_STRIDE,
+    bodycam_viewmodel_transform, fps_viewmodel_triangle_count, render_ak47_viewmodel_gpu,
+    render_saiga12_viewmodel_gpu, BodycamViewmodelLag, ViewmodelPose,
+    GPU_VIEWMODEL_METADATA_FLOATS, GPU_VIEWMODEL_VERTEX_STRIDE,
 };
 use dungeon_render::world_mesh::{build_grid_mesh_with_stairs, WorldMesh};
 use jni::objects::{JBooleanArray, JClass, JFloatArray, JIntArray, JString};
@@ -81,7 +82,10 @@ const RAT_BILLBOARD_DATA_START: usize =
     ITEM_RENDER_DATA_START + MAX_RENDERED_ITEMS * ITEM_RENDER_DATA_STRIDE;
 const RAT_SHADOW_DATA_START: usize =
     RAT_BILLBOARD_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS;
-const OUTPUT_FLOATS: usize = RAT_SHADOW_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS;
+const VIEWMODEL_MATRIX_START: usize =
+    RAT_SHADOW_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS;
+const VIEWMODEL_MATRIX_FLOATS: usize = 16;
+const OUTPUT_FLOATS: usize = VIEWMODEL_MATRIX_START + VIEWMODEL_MATRIX_FLOATS;
 const TRACER_LIFETIME_SECONDS: f32 = 0.075;
 const IMPACT_FX_LIFETIME_SECONDS: f32 = 0.12;
 const BOLT_CYCLE_SECONDS: f32 = 0.05;
@@ -254,6 +258,7 @@ struct AndroidFpsSession {
     world_mesh: WorldMesh,
     world_mesh_revision: u64,
     gpu_weapon_vertices: Vec<f32>,
+    viewmodel_lag: BodycamViewmodelLag,
     flashlight_enabled: bool,
 }
 
@@ -514,6 +519,7 @@ impl AndroidFpsSession {
             world_mesh,
             world_mesh_revision: 1,
             gpu_weapon_vertices: vec![0.0; gpu_weapon_floats],
+            viewmodel_lag: BodycamViewmodelLag::default(),
             flashlight_enabled: false,
         };
         session.refresh_door_panel_data();
@@ -884,6 +890,15 @@ impl AndroidFpsSession {
                 self.bolt_cycle_remaining = BOLT_CYCLE_SECONDS;
                 self.muzzle_flash_remaining = MUZZLE_FLASH_SECONDS;
             }
+
+            let controller = self.runtime.player_controller();
+            self.viewmodel_lag
+                .advance(
+                    controller.yaw_radians(),
+                    controller.pitch_radians(),
+                    fixed_delta,
+                )
+                .map_err(|error| error.to_string())?;
 
             // The visible projectile position is copied from Rust's authoritative
             // entity after collision simulation; it is no longer a fabricated
