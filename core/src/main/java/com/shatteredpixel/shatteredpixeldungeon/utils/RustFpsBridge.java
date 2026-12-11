@@ -203,6 +203,26 @@ public final class RustFpsBridge implements AutoCloseable {
         return nativeFacingCell(handle);
     }
 
+    /** Purchase supply ammunition for the currently active Rust weapon. */
+    public int addReserveAmmo(int amount) {
+        requireOpen();
+        int added = nativeAddReserveAmmo(handle, Math.max(0, amount));
+        if (added > 0) {
+            state[RESERVE_AMMO] += added;
+        }
+        return Math.max(0, added);
+    }
+
+    /** Heal Rust-owned player HP without reviving a dead operator. */
+    public int healPlayer(int amount) {
+        requireOpen();
+        int healed = nativeHealPlayer(handle, Math.max(0, amount));
+        if (healed > 0) {
+            state[PLAYER_HP] += healed;
+        }
+        return Math.max(0, healed);
+    }
+
     public float[] worldMeshVertices() {
         return worldMeshVertices;
     }
@@ -477,5 +497,7 @@ public final class RustFpsBridge implements AutoCloseable {
             float[] output);
     private static native boolean nativeResetClock(long handle);
     private static native int nativeFacingCell(long handle);
+    private static native int nativeAddReserveAmmo(long handle, int amount);
+    private static native int nativeHealPlayer(long handle, int amount);
     private static native void nativeDestroy(long handle);
 }
