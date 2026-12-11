@@ -15,8 +15,11 @@ import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsEnemySpriteCatalog;
+import com.shatteredpixel.shatteredpixeldungeon.fps.FpsLevelSnapshot;
+import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
 
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -93,6 +96,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "uniform vec3 u_flashlightColor;",
             "uniform float u_flashlightIntensity;",
             "uniform float u_viewmodelPass;",
+            "uniform sampler2D u_tileAtlas;",
+            "uniform float u_useTileAtlas;",
             "out vec4 fragColor;",
             "void main() {",
             "  vec3 normal = normalize(v_normal);",
@@ -102,7 +107,11 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  float diffuseGain = u_viewmodelPass > 0.5 ? 0.35 : 0.70;",
             "  float hardLight = ambient + diffuse * diffuseGain;",
             "  float stoneGrain = 0.965 + 0.035 * fract(sin(dot(floor(v_uv * 8.0), vec2(12.9898, 78.233))) * 43758.5453);",
-            "  vec3 lit = v_color.rgb * hardLight * stoneGrain;",
+            "  vec3 albedo = v_color.rgb;",
+            "  if (u_useTileAtlas > 0.5 && v_color.a > 0.45 && v_color.a < 0.55) {",
+            "    albedo = texture(u_tileAtlas, v_uv).rgb;",
+            "  }",
+            "  vec3 lit = albedo * hardLight * stoneGrain;",
             "  vec3 toFlash = u_flashPos - v_worldPos;",
             "  float flashDistance = length(toFlash);",
             "  float flashRangeFade = 1.0 - smoothstep(u_flashRadius * 0.55, u_flashRadius, flashDistance);",
@@ -123,7 +132,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  if (u_viewmodelPass > 0.5) lit = lit * 3.2 + vec3(0.025);",
             "  float fog = exp(-u_fogDensity * v_viewDepth);",
             "  vec3 colour = mix(u_fogColor, lit, clamp(fog, 0.0, 1.0));",
-            "  fragColor = vec4(colour, v_color.a);",
+            "  float outputAlpha = (u_useTileAtlas > 0.5 && v_color.a > 0.45 && v_color.a < 0.55) ? 1.0 : v_color.a;",
+            "  fragColor = vec4(colour, outputAlpha);",
             "}");
 
     private static final String RAT_BILLBOARD_VERTEX = String.join("\n",
@@ -296,6 +306,12 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private final ShaderProgram postShader;
     private final ShaderProgram ratBillboardShader;
     private final Texture ratTexture;
+    private final Texture tileAtlas;
+    private final Texture itemTexture;
+    private final Mesh itemSpriteMesh;
+    private final float[] itemSpriteVertices = new float[RustFpsBridge.MAX_ITEMS * 6 * 5];
+    private int itemSpriteVertexCount;
+    private final int terrainMapWidth;
     private final Mesh ratBillboardMesh;
     private final Mesh ratShadowMesh;
     private final Map<String, EnemySpriteBatch> enemySpriteBatches = new HashMap<>();
@@ -357,6 +373,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private Mesh weaponMesh;
     private FrameBuffer sceneBuffer;
     private float[] uploadedWorldData;
+    private int[] uploadedFloorTileVisuals;
+    private int[] uploadedWallTileVisuals;
     private int worldVertexCount;
     private int enemyVertexCount;
     private int itemVertexCount;
@@ -398,7 +416,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
     }
 
-    public FpsGpuRenderer() {
+    public FpsGpuRenderer(FpsLevelSnapshot snapshot) {
         com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: creating world shader");
         ShaderProgram.pedantic = false;
         worldShader = new ShaderProgram(WORLD_VERTEX, WORLD_FRAGMENT);
@@ -428,6 +446,20 @@ public final class FpsGpuRenderer implements AutoCloseable {
                     + ratBillboardShader.getLog());
         }
 
+        terrainMapWidth = snapshot == null ? 0 : snapshot.width;
+        String terrainAtlasPath = snapshot == null ? null : snapshot.wallTexturePath;
+        if (terrainAtlasPath == null || terrainAtlasPath.isEmpty()) {
+            terrainAtlasPath = Assets.Environment.TILES_SEWERS;
+        }
+        tileAtlas = new Texture(Gdx.files.internal(terrainAtlasPath));
+        tileAtlas.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+        tileAtlas.setWrap(Texture.TextureWrap.ClampToEdge, Texture.TextureWrap.ClampToEdge);
+        itemTexture = new Texture(Gdx.files.internal(Assets.Sprites.ITEMS));
+        itemTexture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+        itemTexture.setWrap(Texture.TextureWrap.ClampToEdge, Texture.TextureWrap.ClampToEdge);
+        itemSpriteMesh = new Mesh(false, RustFpsBridge.MAX_ITEMS * 6, 0,
+                new VertexAttribute(VertexAttributes.Usage.Position, 3, "a_position"),
+                new VertexAttribute(VertexAttributes.Usage.TextureCoordinates, 2, "a_texCoord0"));
         ratTexture = new Texture(Gdx.files.internal(Assets.Sprites.RAT));
         ratTexture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
         ratTexture.setWrap(Texture.TextureWrap.ClampToEdge, Texture.TextureWrap.ClampToEdge);
@@ -471,7 +503,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
     }
 
     public void render(float[] state, float[] worldVertices, float[] weaponVertices,
-                       float[] doorPanelData) {
+                       float[] doorPanelData, int[] floorTileVisuals,
+                       int[] wallTileVisuals, int[] itemSpriteIds) {
         if (!firstRenderCheckpointed) {
             com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer.render: first frame begin");
             firstRenderCheckpointed = true;
@@ -486,8 +519,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
             throw new IllegalArgumentException("Rust AK viewmodel has invalid vertex or muzzle metadata");
         }
         int weaponVertexCount = weaponFloatCount / STRIDE;
-        uploadWorldIfChanged(worldVertices);
-        updateDynamicItems(state);
+        uploadWorldIfChanged(worldVertices, floorTileVisuals, wallTileVisuals);
+        updateItemSprites(state, itemSpriteIds);
         if (weaponMesh == null) {
             weaponMesh = createDynamicWorldMesh(weaponVertexCount);
         }
@@ -538,13 +571,12 @@ public final class FpsGpuRenderer implements AutoCloseable {
             float flashlightIntensity = clamp(state[RustFpsBridge.FLASHLIGHT_ON], 0.0f, 1.0f);
 
             drawWorldMesh(worldMesh, worldVertexCount, worldCamera, flashPosition, flash,
-                    flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f);
+                    flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f, true);
             drawWorldMesh(enemyMesh, enemyVertexCount, worldCamera, flashPosition, flash,
                     flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f);
             drawRatBillboards(gl, flashlightPosition, flashlightDirection, flashlightIntensity);
             drawEnemySpriteBillboards(gl, flashlightPosition, flashlightDirection, flashlightIntensity);
-            drawWorldMesh(itemMesh, itemVertexCount, worldCamera, flashPosition, flash,
-                    flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f);
+            drawItemSprites(gl, flashlightPosition, flashlightDirection, flashlightIntensity);
             drawDoorPanels(gl, doorPanelData, flashPosition, flash,
                     flashlightPosition, flashlightDirection, flashlightIntensity);
 
@@ -577,26 +609,192 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
     }
 
-    private void uploadWorldIfChanged(float[] worldVertices) {
-        if (uploadedWorldData == worldVertices && worldMesh != null) {
+    private void uploadWorldIfChanged(float[] worldVertices,
+                                      int[] floorTileVisuals, int[] wallTileVisuals) {
+        if (uploadedWorldData == worldVertices && worldMesh != null
+                && Arrays.equals(uploadedFloorTileVisuals, floorTileVisuals)
+                && Arrays.equals(uploadedWallTileVisuals, wallTileVisuals)) {
             return;
         }
         int vertexCount = worldVertices.length / STRIDE;
         if (vertexCount <= 0 || vertexCount > 500_000 || worldVertices.length % STRIDE != 0) {
             throw new IllegalArgumentException("Rust world mesh has an invalid vertex layout");
         }
+        float[] textured = textureWorldVertices(worldVertices, floorTileVisuals, wallTileVisuals);
         if (worldMesh != null) {
             worldMesh.dispose();
         }
         worldMesh = createWorldMesh(vertexCount);
-        worldMesh.setVertices(worldVertices);
+        worldMesh.setVertices(textured);
         uploadedWorldData = worldVertices;
+        uploadedFloorTileVisuals = floorTileVisuals == null ? null : floorTileVisuals.clone();
+        uploadedWallTileVisuals = wallTileVisuals == null ? null : wallTileVisuals.clone();
         worldVertexCount = vertexCount;
+    }
+
+    private float[] textureWorldVertices(float[] source, int[] floorTiles, int[] wallTiles) {
+        float[] result = Arrays.copyOf(source, source.length);
+        for (int triangle = 0; triangle + 3 * STRIDE <= source.length; triangle += 3 * STRIDE) {
+            float normalX = source[triangle + 3];
+            float normalY = source[triangle + 4];
+            float normalZ = source[triangle + 5];
+            float centerX = 0.0f;
+            float centerY = 0.0f;
+            for (int vertex = 0; vertex < 3; vertex++) {
+                int offset = triangle + vertex * STRIDE;
+                centerX += source[offset] / 3.0f;
+                centerY += source[offset + 1] / 3.0f;
+            }
+
+            if (normalZ > 0.80f) {
+                int cellX = (int)Math.floor(centerX);
+                int cellY = (int)Math.floor(centerY);
+                int visual = tileAt(floorTiles, cellX, cellY);
+                if (visual < 0) continue;
+                for (int vertex = 0; vertex < 3; vertex++) {
+                    int offset = triangle + vertex * STRIDE;
+                    writeTerrainAtlasUv(result, offset, visual,
+                            source[offset] - cellX, source[offset + 1] - cellY);
+                }
+            } else if (Math.abs(normalZ) < 0.30f
+                    && Math.abs(normalX) + Math.abs(normalY) > 0.80f) {
+                // Wall normals point from the blocked tile into the open cell.
+                // Step a fraction against that normal to locate the actual wall tile.
+                int cellX = (int)Math.floor(centerX - normalX * 0.02f);
+                int cellY = (int)Math.floor(centerY - normalY * 0.02f);
+                int visual = tileAt(wallTiles, cellX, cellY);
+                if (visual < 0) continue;
+                float minWallV = Float.POSITIVE_INFINITY;
+                float maxWallV = Float.NEGATIVE_INFINITY;
+                for (int vertex = 0; vertex < 3; vertex++) {
+                    float sourceV = source[triangle + vertex * STRIDE + 7];
+                    minWallV = Math.min(minWallV, sourceV);
+                    maxWallV = Math.max(maxWallV, sourceV);
+                }
+                float wallVRange = Math.max(0.0001f, maxWallV - minWallV);
+                for (int vertex = 0; vertex < 3; vertex++) {
+                    int offset = triangle + vertex * STRIDE;
+                    float localU = source[offset + 6];
+                    float localV = (source[offset + 7] - minWallV) / wallVRange;
+                    writeTerrainAtlasUv(result, offset, visual, localU, localV);
+                }
+            }
+        }
+        return result;
+    }
+
+    private int tileAt(int[] visuals, int x, int y) {
+        int width = terrainMapWidth;
+        if (visuals == null || visuals.length == 0 || width <= 0) return -1;
+        int height = visuals.length / width;
+        if (x < 0 || y < 0 || x >= width || y >= height) return -1;
+        int visual = visuals[y * width + x];
+        return visual >= 0 && visual < 256 ? visual : -1;
+    }
+
+    private static void writeTerrainAtlasUv(float[] vertices, int offset, int visual,
+                                            float localU, float localV) {
+        int tileX = visual & 15;
+        int tileY = (visual >>> 4) & 15;
+        float u = 0.5f / 16.0f + clamp(localU, 0.0f, 1.0f) * (15.0f / 16.0f);
+        float v = 0.5f / 16.0f + clamp(localV, 0.0f, 1.0f) * (15.0f / 16.0f);
+        vertices[offset + 6] = (tileX + u) / 16.0f;
+        vertices[offset + 7] = 1.0f - (tileY + 1.0f - v) / 16.0f;
+        // Alpha 0.5 marks vertices that sample the region atlas in WORLD_FRAGMENT.
+        vertices[offset + 11] = 0.5f;
+    }
+
+    private void updateItemSprites(float[] state, int[] spriteIds) {
+        itemSpriteVertexCount = 0;
+        int count = Math.max(0, Math.min(RustFpsBridge.MAX_ITEMS,
+                (int)state[RustFpsBridge.ITEM_COUNT]));
+        if (count == 0) return;
+        for (int index = 0; index < count; index++) {
+            int base = RustFpsBridge.ITEM_DATA_START + index * RustFpsBridge.ITEM_DATA_STRIDE;
+            int renderBase = RustFpsBridge.ITEM_RENDER_DATA_START
+                    + index * RustFpsBridge.ITEM_RENDER_DATA_STRIDE;
+            int image = spriteIds != null && index < spriteIds.length
+                    ? spriteIds[index] : ItemSpriteSheet.SOMETHING;
+            if (image < 0 || image >= 512) image = ItemSpriteSheet.SOMETHING;
+            int column = image % 16;
+            int row = image / 16;
+            float u0 = (column * 16.0f + 0.5f) / 256.0f;
+            float u1 = (column * 16.0f + 15.5f) / 256.0f;
+            float vTop = 1.0f - (row * 16.0f + 0.5f) / 512.0f;
+            float vBottom = 1.0f - (row * 16.0f + 15.5f) / 512.0f;
+            float x = state[base] + 0.5f;
+            float y = state[base + 1] + 0.5f;
+            float floorZ = Float.isFinite(state[renderBase]) ? state[renderBase] : 0.0f;
+            float half = 0.27f;
+            float x0 = x - half;
+            float x1 = x + half;
+            float y0 = y - half;
+            float y1 = y + half;
+            int offset = itemSpriteVertexCount * 5;
+            offset = writeItemSpriteVertex(itemSpriteVertices, offset, x0, y0, floorZ + 0.025f, u0, vBottom);
+            offset = writeItemSpriteVertex(itemSpriteVertices, offset, x1, y0, floorZ + 0.025f, u1, vBottom);
+            offset = writeItemSpriteVertex(itemSpriteVertices, offset, x1, y1, floorZ + 0.025f, u1, vTop);
+            offset = writeItemSpriteVertex(itemSpriteVertices, offset, x0, y0, floorZ + 0.025f, u0, vBottom);
+            offset = writeItemSpriteVertex(itemSpriteVertices, offset, x1, y1, floorZ + 0.025f, u1, vTop);
+            writeItemSpriteVertex(itemSpriteVertices, offset, x0, y1, floorZ + 0.025f, u0, vTop);
+            itemSpriteVertexCount += 6;
+        }
+        if (itemSpriteVertexCount > 0) {
+            itemSpriteMesh.setVertices(itemSpriteVertices, 0, itemSpriteVertexCount * 5);
+        }
+    }
+
+    private static int writeItemSpriteVertex(float[] vertices, int offset,
+                                             float x, float y, float z, float u, float v) {
+        vertices[offset] = x;
+        vertices[offset + 1] = y;
+        vertices[offset + 2] = z;
+        vertices[offset + 3] = u;
+        vertices[offset + 4] = v;
+        return offset + 5;
+    }
+
+    private void drawItemSprites(GL30 gl, Vector3 lampPosition,
+                                 Vector3 lampDirection, float lampIntensity) {
+        if (itemSpriteVertexCount <= 0) return;
+        boolean cullingWasEnabled = gl.glIsEnabled(GL30.GL_CULL_FACE);
+        gl.glDisable(GL30.GL_CULL_FACE);
+        ratBillboardShader.begin();
+        try {
+            ratBillboardShader.setUniformMatrix("u_projViewTrans", worldCamera.combined);
+            ratBillboardShader.setUniformMatrix("u_view", worldCamera.view);
+            ratBillboardShader.setUniformf("u_flashlightPos",
+                    lampPosition.x, lampPosition.y, lampPosition.z);
+            ratBillboardShader.setUniformf("u_flashlightDirection",
+                    lampDirection.x, lampDirection.y, lampDirection.z);
+            ratBillboardShader.setUniformf("u_flashlightColor", 1.00f, 0.78f, 0.58f);
+            ratBillboardShader.setUniformf("u_flashlightIntensity", lampIntensity);
+            ratBillboardShader.setUniformf("u_fogColor", 0.008f, 0.010f, 0.014f);
+            ratBillboardShader.setUniformf("u_fogDensity", 0.075f);
+            ratBillboardShader.setUniformf("u_shadowPass", 0.0f);
+            ratBillboardShader.setUniformi("u_texture", 0);
+            gl.glDisable(GL30.GL_BLEND);
+            itemTexture.bind(0);
+            itemSpriteMesh.render(ratBillboardShader, GL20.GL_TRIANGLES, 0, itemSpriteVertexCount);
+        } finally {
+            ratBillboardShader.end();
+            if (cullingWasEnabled) gl.glEnable(GL30.GL_CULL_FACE);
+            gl.glDepthMask(true);
+            gl.glDisable(GL30.GL_BLEND);
+        }
     }
 
     private void drawWorldMesh(Mesh mesh, int vertexCount, PerspectiveCamera camera,
                                Vector3 flashPosition, float flash, Vector3 lampPosition,
                                Vector3 lampDirection, float lampIntensity, float fogDensity) {
+        drawWorldMesh(mesh, vertexCount, camera, flashPosition, flash, lampPosition,
+                lampDirection, lampIntensity, fogDensity, false);
+    }
+
+    private void drawWorldMesh(Mesh mesh, int vertexCount, PerspectiveCamera camera,
+                               Vector3 flashPosition, float flash, Vector3 lampPosition,
+                               Vector3 lampDirection, float lampIntensity, float fogDensity,
+                               boolean useTileAtlas) {
         if (mesh == null || vertexCount <= 0) {
             return;
         }
@@ -604,6 +802,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
         try {
             setWorldUniforms(camera, flashPosition, flash, lampPosition, lampDirection,
                     lampIntensity, fogDensity, identityMatrix);
+            worldShader.setUniformf("u_useTileAtlas", useTileAtlas ? 1.0f : 0.0f);
+            worldShader.setUniformi("u_tileAtlas", 0);
+            if (useTileAtlas) tileAtlas.bind(0);
             mesh.render(worldShader, GL20.GL_TRIANGLES, 0, vertexCount);
         } finally {
             worldShader.end();
@@ -698,6 +899,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
         worldShader.setUniformf("u_flashlightColor", 1.00f, 0.78f, 0.58f);
         worldShader.setUniformf("u_flashlightIntensity", lampIntensity);
         worldShader.setUniformf("u_viewmodelPass", camera == weaponCamera ? 1.0f : 0.0f);
+        worldShader.setUniformf("u_useTileAtlas", 0.0f);
+        worldShader.setUniformi("u_tileAtlas", 0);
     }
 
     private void updateCamera(float[] state, int width, int height) {
@@ -2324,7 +2527,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
         ratBillboardMesh.dispose();
         ratShadowMesh.dispose();
+        itemSpriteMesh.dispose();
         ratTexture.dispose();
+        tileAtlas.dispose();
+        itemTexture.dispose();
         for (EnemySpriteBatch batch : enemySpriteBatches.values()) {
             batch.dispose();
         }
