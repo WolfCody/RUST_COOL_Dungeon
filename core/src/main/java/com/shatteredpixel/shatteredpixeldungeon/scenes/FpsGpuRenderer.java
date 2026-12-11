@@ -460,7 +460,6 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
         int weaponVertexCount = weaponFloatCount / STRIDE;
         uploadWorldIfChanged(worldVertices);
-        updateDynamicEnemies(state);
         updateDynamicItems(state);
         if (weaponMesh == null) {
             weaponMesh = createDynamicWorldMesh(weaponVertexCount);
@@ -477,6 +476,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         ensureSceneBuffer(targetSize[0], targetSize[1]);
 
         updateCamera(state, targetSize[0], targetSize[1]);
+        updateDynamicEnemies(state);
         sceneBuffer.begin();
         try {
             GL30 gl = Gdx.gl30;
@@ -514,6 +514,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                     flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f);
             drawWorldMesh(enemyMesh, enemyVertexCount, worldCamera, flashPosition, flash,
                     flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f);
+            drawRatBillboards(gl, flashlightPosition, flashlightDirection, flashlightIntensity);
             drawWorldMesh(itemMesh, itemVertexCount, worldCamera, flashPosition, flash,
                     flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f);
             drawDoorPanels(gl, doorPanelData, flashPosition, flash,
@@ -1070,29 +1071,51 @@ public final class FpsGpuRenderer implements AutoCloseable {
     }
 
     private void updateDynamicEnemies(float[] state) {
-        FloatBuilder builder = new FloatBuilder(2_048);
+        FloatBuilder builder = enemyBuilder;
+        builder.clear();
+        ratBillboardVertexCount = 0;
+        ratShadowVertexCount = 0;
         int count = Math.max(0, Math.min(RustFpsBridge.MAX_ENEMIES,
                 (int)state[RustFpsBridge.ENEMY_COUNT]));
         float playerX = state[RustFpsBridge.PLAYER_X];
         float playerY = state[RustFpsBridge.PLAYER_Y];
+        float yaw = state[RustFpsBridge.PLAYER_YAW];
+        float cameraRightX = (float)Math.cos(yaw);
+        float cameraRightY = -(float)Math.sin(yaw);
+        float cameraForwardX = (float)Math.sin(yaw);
+        float cameraForwardY = (float)Math.cos(yaw);
 
         for (int index = 0; index < count; index++) {
             int base = RustFpsBridge.ENEMY_DATA_START + index * RustFpsBridge.ENEMY_DATA_STRIDE;
+            float x = state[base];
+            float y = state[base + 1];
+            int visualKind = Math.max(0, Math.min(23, (int)state[base + 4]));
+
+            if (visualKind == 1) {
+                int renderBase = RustFpsBridge.ENEMY_RENDER_DATA_START
+                        + index * RustFpsBridge.ENEMY_RENDER_DATA_STRIDE;
+                if (state[renderBase + 3] < 0.5f) {
+                    continue;
+                }
+                appendRatShadow(x, y, state[renderBase + 2],
+                        cameraRightX, cameraRightY, cameraForwardX, cameraForwardY);
+                appendRatBillboard(x, y, state[renderBase + 2],
+                        (int)state[renderBase], state[renderBase + 1] > 0.5f,
+                        cameraRightX, cameraRightY);
+                continue;
+            }
             if (state[base + 3] < 0.5f) {
                 continue;
             }
-            float x = state[base];
-            float y = state[base + 1];
+
             float dx = playerX - x;
             float dy = playerY - y;
-            float yaw = (float)Math.atan2(dx, dy);
-            float forwardX = (float)Math.sin(yaw);
-            float forwardY = (float)Math.cos(yaw);
-            float rightX = (float)Math.cos(yaw);
-            float rightY = -(float)Math.sin(yaw);
+            float enemyYaw = (float)Math.atan2(dx, dy);
+            float forwardX = (float)Math.sin(enemyYaw);
+            float forwardY = (float)Math.cos(enemyYaw);
+            float rightX = (float)Math.cos(enemyYaw);
+            float rightY = -(float)Math.sin(enemyYaw);
             float hpFraction = clamp(state[base + 2] / 80.0f, 0.0f, 1.0f);
-            int visualKind = Math.max(0, Math.min(23, (int)state[base + 4]));
-
             appendEnemyArchetype(builder, visualKind, x, y,
                     forwardX, forwardY, rightX, rightY, hpFraction);
         }
@@ -1103,6 +1126,132 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
         if (enemyVertexCount > 0) {
             enemyMesh.setVertices(builder.data, 0, builder.size);
+        }
+        if (ratBillboardVertexCount > 0) {
+            ratBillboardMesh.setVertices(ratBillboardVertices, 0, ratBillboardVertexCount * 5);
+        }
+        if (ratShadowVertexCount > 0) {
+            ratShadowMesh.setVertices(ratShadowVertices, 0, ratShadowVertexCount * 5);
+        }
+    }
+
+    private void appendRatBillboard(float x, float y, float floorZ, int frame,
+                                    boolean flip, float rightX, float rightY) {
+        int frameIndex = Math.max(0, Math.min(63, frame));
+        int column = frameIndex % 16;
+        int row = frameIndex / 16;
+        float uLeft = column / 16.0f;
+        float uRight = (column + 1) / 16.0f;
+        if (flip) {
+            float swap = uLeft;
+            uLeft = uRight;
+            uRight = swap;
+        }
+        float vTop = row / 4.0f;
+        float vBottom = vTop + 15.0f / 64.0f;
+        float halfWidth = 0.45f;
+        float topZ = floorZ + 0.86f;
+        float leftX = x - rightX * halfWidth;
+        float leftY = y - rightY * halfWidth;
+        float rightVertexX = x + rightX * halfWidth;
+        float rightVertexY = y + rightY * halfWidth;
+        int at = ratBillboardVertexCount * 5;
+        at = writeBillboardVertex(ratBillboardVertices, at, leftX, leftY, floorZ, uLeft, vBottom);
+        at = writeBillboardVertex(ratBillboardVertices, at, rightVertexX, rightVertexY,
+                floorZ, uRight, vBottom);
+        at = writeBillboardVertex(ratBillboardVertices, at, rightVertexX, rightVertexY,
+                topZ, uRight, vTop);
+        at = writeBillboardVertex(ratBillboardVertices, at, leftX, leftY, floorZ, uLeft, vBottom);
+        at = writeBillboardVertex(ratBillboardVertices, at, rightVertexX, rightVertexY,
+                topZ, uRight, vTop);
+        writeBillboardVertex(ratBillboardVertices, at, leftX, leftY, topZ, uLeft, vTop);
+        ratBillboardVertexCount += 6;
+    }
+
+    private void appendRatShadow(float x, float y, float floorZ,
+                                 float rightX, float rightY, float forwardX, float forwardY) {
+        float halfWidth = 0.34f;
+        float halfDepth = 0.16f;
+        float z = floorZ + 0.012f;
+        float leftX = x - rightX * halfWidth;
+        float leftY = y - rightY * halfWidth;
+        float rightVertexX = x + rightX * halfWidth;
+        float rightVertexY = y + rightY * halfWidth;
+        float backX = -forwardX * halfDepth;
+        float backY = -forwardY * halfDepth;
+        float frontX = forwardX * halfDepth;
+        float frontY = forwardY * halfDepth;
+        int at = ratShadowVertexCount * 5;
+        at = writeBillboardVertex(ratShadowVertices, at,
+                leftX + backX, leftY + backY, z, 0.0f, 0.0f);
+        at = writeBillboardVertex(ratShadowVertices, at,
+                rightVertexX + backX, rightVertexY + backY, z, 1.0f, 0.0f);
+        at = writeBillboardVertex(ratShadowVertices, at,
+                rightVertexX + frontX, rightVertexY + frontY, z, 1.0f, 1.0f);
+        at = writeBillboardVertex(ratShadowVertices, at,
+                leftX + backX, leftY + backY, z, 0.0f, 0.0f);
+        at = writeBillboardVertex(ratShadowVertices, at,
+                rightVertexX + frontX, rightVertexY + frontY, z, 1.0f, 1.0f);
+        writeBillboardVertex(ratShadowVertices, at,
+                leftX + frontX, leftY + frontY, z, 0.0f, 1.0f);
+        ratShadowVertexCount += 6;
+    }
+
+    private static int writeBillboardVertex(float[] vertices, int offset,
+                                            float x, float y, float z, float u, float v) {
+        vertices[offset] = x;
+        vertices[offset + 1] = y;
+        vertices[offset + 2] = z;
+        vertices[offset + 3] = u;
+        vertices[offset + 4] = v;
+        return offset + 5;
+    }
+
+    private void drawRatBillboards(GL30 gl, Vector3 lampPosition,
+                                   Vector3 lampDirection, float lampIntensity) {
+        if (ratBillboardVertexCount <= 0 && ratShadowVertexCount <= 0) {
+            return;
+        }
+        boolean cullingWasEnabled = gl.glIsEnabled(GL30.GL_CULL_FACE);
+        gl.glDisable(GL30.GL_CULL_FACE);
+        ratBillboardShader.begin();
+        try {
+            ratBillboardShader.setUniformMatrix("u_projViewTrans", worldCamera.combined);
+            ratBillboardShader.setUniformMatrix("u_view", worldCamera.view);
+            ratBillboardShader.setUniformf("u_flashlightPos",
+                    lampPosition.x, lampPosition.y, lampPosition.z);
+            ratBillboardShader.setUniformf("u_flashlightDirection",
+                    lampDirection.x, lampDirection.y, lampDirection.z);
+            ratBillboardShader.setUniformf("u_flashlightColor", 0.80f, 0.87f, 1.0f);
+            ratBillboardShader.setUniformf("u_flashlightIntensity", lampIntensity);
+            ratBillboardShader.setUniformf("u_fogColor", 0.008f, 0.010f, 0.014f);
+            ratBillboardShader.setUniformf("u_fogDensity", 0.075f);
+            ratBillboardShader.setUniformi("u_texture", 0);
+
+            if (ratShadowVertexCount > 0) {
+                gl.glEnable(GL30.GL_BLEND);
+                gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+                gl.glDepthMask(false);
+                ratBillboardShader.setUniformf("u_shadowPass", 1.0f);
+                ratShadowMesh.render(ratBillboardShader, GL20.GL_TRIANGLES,
+                        0, ratShadowVertexCount);
+                gl.glDepthMask(true);
+                gl.glDisable(GL30.GL_BLEND);
+            }
+
+            if (ratBillboardVertexCount > 0) {
+                ratTexture.bind(0);
+                ratBillboardShader.setUniformf("u_shadowPass", 0.0f);
+                ratBillboardMesh.render(ratBillboardShader, GL20.GL_TRIANGLES,
+                        0, ratBillboardVertexCount);
+            }
+        } finally {
+            ratBillboardShader.end();
+            if (cullingWasEnabled) {
+                gl.glEnable(GL30.GL_CULL_FACE);
+            }
+            gl.glDepthMask(true);
+            gl.glDisable(GL30.GL_BLEND);
         }
     }
 
