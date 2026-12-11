@@ -136,3 +136,13 @@ A second pass followed the less obvious campaign callbacks that can occur around
 
 This is still a source-level/CI validation. Physical campaign testing must confirm that original HP, buff, XP, inventory and heap state remain correct after FPS combat, pickups and transitions.
 
+
+
+### 12. Pickup whitelist exclusions
+
+The FPS contextual pickup allowlist deliberately excludes:
+- `CorpseDust`: its pickup attaches `DustGhostSpawner`, which later creates `DustWraith` actors. Rust currently owns a fixed campaign enemy roster and cannot yet accept this new Java-spawned actor mid-session.
+- `Noisemaker`: its active fuse calls `CellEmitter.center()` when the alarm repeats, but that emitter is backed by `GameScene`. It remains unavailable as an FPS pickup until a 3D-safe visual/alert path is supplied.
+
+Keys, guidebook/document pages, DwarfToken and the specifically guarded common pickups remain in the audited allowlist. Unlisted pickup overrides remain hidden.
+
