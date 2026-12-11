@@ -742,6 +742,68 @@ impl AndroidFpsSession {
         Ok(senses)
     }
 
+    fn muzzle_position_for_aim(&self, ray: AimRay) -> Result<Vec3, String> {
+        let controller = self.runtime.player_controller();
+        let velocity = controller.velocity();
+        let yaw = controller.yaw_radians();
+        let camera_right = Vec2::new(yaw.cos(), -yaw.sin());
+        let lateral_speed = velocity.x * camera_right.x + velocity.y * camera_right.y;
+        let movement_strength = (velocity.length() / 6.5).clamp(0.0, 1.0);
+        let impact = self.camera_impact.clamp(0.0, 1.0);
+        let camera_roll = (-lateral_speed * 0.010
+            + self.camera_yaw_sway * 0.34
+            + self.manual_lean * 0.13
+            + impact * 0.034)
+            .clamp(-0.17, 0.17);
+        let camera_offset_x = self.viewmodel_bob_phase.sin() * movement_strength * 0.0032
+            + self.camera_yaw_sway * 0.015
+            + self.manual_lean * 0.026
+            + impact * 0.0012;
+        let camera_offset_y =
+            (self.viewmodel_bob_phase * 2.0).sin().abs() * movement_strength * 0.0055
+                - self.manual_lean.abs() * 0.0035
+                + impact * 0.006;
+
+        let camera_yaw = ray.direction.x.atan2(ray.direction.y);
+        let camera_pitch = ray.direction.z.clamp(-1.0, 1.0).asin();
+        let camera = CameraPose::new(
+            CameraVec3::new(
+                ray.origin.x,
+                ray.origin.y,
+                ray.origin.z + camera_offset_y,
+            ),
+            camera_yaw,
+            camera_pitch,
+            1.52,
+        )
+        .map_err(|error| error.to_string())?;
+        let weapon = self.runtime.weapon();
+        let max_recoil = if self.active_weapon_saiga { 0.72 } else { 0.42 };
+        let pose = ViewmodelPose {
+            recoil: (weapon.recoil() / max_recoil).clamp(0.0, 1.0),
+            bob_phase: self.viewmodel_bob_phase,
+            camera_pitch,
+            camera_yaw_sway: self.camera_yaw_sway,
+            reload_progress: self.last_reload_progress,
+            bolt_cycle: (self.bolt_cycle_remaining / BOLT_CYCLE_SECONDS).clamp(0.0, 1.0),
+            muzzle_flash: (self.muzzle_flash_remaining / MUZZLE_FLASH_SECONDS).clamp(0.0, 1.0),
+        };
+        let transform = bodycam_viewmodel_transform(
+            camera,
+            camera_roll,
+            camera_offset_x,
+            self.active_weapon_saiga,
+            pose,
+            self.viewmodel_lag.offsets(),
+        )
+        .map_err(|error| error.to_string())?;
+        Ok(Vec3::new(
+            transform.muzzle_position.x,
+            transform.muzzle_position.y,
+            transform.muzzle_position.z,
+        ))
+    }
+
     fn step(
         &mut self,
         frame_seconds: f64,
@@ -846,6 +908,7 @@ impl AndroidFpsSession {
                 shot_ray,
                 MAX_RAY_DISTANCE,
             )?;
+            let muzzle_position = self.muzzle_position_for_aim(shot_ray)?;
             let frame = self
                 .runtime
                 .step(
@@ -856,6 +919,7 @@ impl AndroidFpsSession {
                             trigger_held: controls.trigger_held,
                         },
                         wall_distance,
+                        muzzle_position: Some(muzzle_position),
                         enemy_senses: &senses,
                     },
                     collision,
