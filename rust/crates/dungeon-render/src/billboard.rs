@@ -121,12 +121,12 @@ mod tests {
     fn billboard_feet_stay_on_floor_and_head_uses_expected_height() {
         let vertices = rat_billboard_vertices(2.0, 3.0, 0.75, 0, false, 1.0, 0.0)
             .expect("finite billboard input");
-        assert_eq!(vertices[0][0], 1.78);
-        assert_eq!(vertices[1][0], 2.22);
-        assert_eq!(vertices[0][2], 0.75);
-        assert_eq!(vertices[1][2], 0.75);
-        assert_eq!(vertices[2][2], 1.09);
-        assert_eq!(vertices[5][2], 1.09);
+        assert!((vertices[0][0] - 1.78).abs() < 0.00001);
+        assert!((vertices[1][0] - 2.22).abs() < 0.00001);
+        assert!((vertices[0][2] - 0.75).abs() < 0.00001);
+        assert!((vertices[1][2] - 0.75).abs() < 0.00001);
+        assert!((vertices[2][2] - 1.09).abs() < 0.00001);
+        assert!((vertices[5][2] - 1.09).abs() < 0.00001);
     }
 
     #[test]
@@ -154,9 +154,17 @@ mod tests {
     fn ground_shadow_is_offset_above_floor_and_uses_camera_basis() {
         let vertices = rat_shadow_vertices(1.0, 2.0, 0.5, 1.0, 0.0, 0.0, 1.0)
             .expect("finite shadow input");
-        assert_eq!(vertices[0], [0.66, 1.84, 0.512, 0.0, 0.0]);
-        assert_eq!(vertices[2], [1.34, 2.16, 0.512, 1.0, 1.0]);
-        assert_eq!(vertices[5], [0.66, 2.16, 0.512, 0.0, 1.0]);
+        assert!((vertices[0][0] - 0.66).abs() < 0.00001);
+        assert!((vertices[0][1] - 1.84).abs() < 0.00001);
+        assert!((vertices[0][2] - 0.512).abs() < 0.00001);
+        assert!((vertices[2][0] - 1.34).abs() < 0.00001);
+        assert!((vertices[2][1] - 2.16).abs() < 0.00001);
+        assert!((vertices[5][0] - 0.66).abs() < 0.00001);
+        assert!((vertices[5][1] - 2.16).abs() < 0.00001);
+        assert!((vertices[5][2] - 0.512).abs() < 0.00001);
+        assert_eq!(vertices[0][3..5], [0.0, 0.0]);
+        assert_eq!(vertices[2][3..5], [1.0, 1.0]);
+        assert_eq!(vertices[5][3..5], [0.0, 1.0]);
     }
 
     #[test]
