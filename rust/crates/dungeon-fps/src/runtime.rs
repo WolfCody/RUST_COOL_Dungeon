@@ -303,6 +303,28 @@ impl FpsRuntime {
         core::mem::replace(&mut self.weapon, weapon)
     }
 
+    /// Add reserve rounds to whichever weapon is currently active.
+    pub fn add_reserve_ammo(&mut self, amount: u16) -> u16 {
+        self.weapon.add_reserve_ammo(amount)
+    }
+
+    /// Restore health from a field medkit without reviving a dead operator.
+    pub fn heal_player(&mut self, amount: i32) -> i32 {
+        if amount <= 0 {
+            return 0;
+        }
+        let vitals = self.player_health.vitals();
+        let current_hp = vitals.hp();
+        if current_hp <= 0 || !vitals.is_alive() {
+            return 0;
+        }
+        let healed = amount.min((vitals.max_hp() - current_hp).max(0));
+        if healed > 0 {
+            self.player_health.sync_campaign_health(current_hp + healed, true);
+        }
+        healed
+    }
+
     /// Start a reload; ammunition transfers only when the reload timer elapses.
     pub fn start_reload(&mut self) -> Result<(), WeaponError> {
         self.weapon.start_reload()
