@@ -61,9 +61,12 @@ const TRACER_END_Z_INDEX: usize = TRACER_END_Y_INDEX + 1;
 const TRACER_INTENSITY_INDEX: usize = TRACER_END_Z_INDEX + 1;
 const ENEMY_RENDER_DATA_START: usize = TRACER_INTENSITY_INDEX + 1;
 const ENEMY_RENDER_DATA_STRIDE: usize = 4;
-const OUTPUT_FLOATS: usize =
+const IMPACT_FX_DATA_START: usize =
     ENEMY_RENDER_DATA_START + MAX_RENDERED_ENEMIES * ENEMY_RENDER_DATA_STRIDE;
+const IMPACT_FX_DATA_STRIDE: usize = 4;
+const OUTPUT_FLOATS: usize = IMPACT_FX_DATA_START + IMPACT_FX_DATA_STRIDE;
 const TRACER_LIFETIME_SECONDS: f32 = 0.075;
+const IMPACT_FX_LIFETIME_SECONDS: f32 = 0.12;
 const TRACER_MAX_DISTANCE: f32 = 12.0;
 const BOLT_CYCLE_SECONDS: f32 = 0.05;
 const MUZZLE_FLASH_SECONDS: f32 = 0.045;
@@ -215,6 +218,9 @@ struct AndroidFpsSession {
     /// Short additive world-space tracer effect, independent of hitscan damage.
     tracer_remaining: f32,
     tracer_end: Vec3,
+    /// Short visual-only spark burst at the authoritative hitscan impact/world surface.
+    impact_position: Vec3,
+    impact_remaining: f32,
     /// Per-cell opening animation; values are copied to reusable JNI frame data.
     door_progress: Vec<f32>,
     door_panel_data: Vec<f32>,
@@ -473,6 +479,8 @@ impl AndroidFpsSession {
             muzzle_flash_remaining: 0.0,
             tracer_remaining: 0.0,
             tracer_end: Vec3::default(),
+            impact_position: Vec3::default(),
+            impact_remaining: 0.0,
             door_progress,
             door_panel_data: Vec::with_capacity(door_panel_capacity),
             height_field,
@@ -767,6 +775,7 @@ impl AndroidFpsSession {
             self.bolt_cycle_remaining = (self.bolt_cycle_remaining - fixed_delta).max(0.0);
             self.muzzle_flash_remaining = (self.muzzle_flash_remaining - fixed_delta).max(0.0);
             self.tracer_remaining = (self.tracer_remaining - fixed_delta).max(0.0);
+            self.impact_remaining = (self.impact_remaining - fixed_delta).max(0.0);
             for door in &self.world_mesh.door_panels {
                 if self.tile_types[door.cell] == OPEN_DOOR_TILE {
                     self.door_progress[door.cell] =
@@ -809,8 +818,14 @@ impl AndroidFpsSession {
             self.update_enemy_animations(&frame, fixed_delta);
             self.refresh_door_panel_data();
             if let Some(shot) = frame.weapon.shot {
-                self.tracer_end = self.tracer_endpoint(frame.aim_ray, frame.shot)?;
+                let (tracer_end, impact_visible) =
+                    self.tracer_endpoint_and_surface(frame.aim_ray, frame.shot)?;
+                self.tracer_end = tracer_end;
                 self.tracer_remaining = TRACER_LIFETIME_SECONDS;
+                if impact_visible {
+                    self.impact_position = tracer_end;
+                    self.impact_remaining = IMPACT_FX_LIFETIME_SECONDS;
+                }
                 self.frame_event_flags |= if self.active_weapon_saiga {
                     EVENT_SAIGA_SHOT
                 } else {
@@ -896,10 +911,15 @@ impl AndroidFpsSession {
     }
 
     /// Resolve the tracer endpoint from authoritative hitscan first, then from
-    /// the nearest wall (or the weapon's maximum range for a clean miss).
-    fn tracer_endpoint(&self, ray: AimRay, impact: Option<ShotImpact>) -> Result<Vec3, String> {
+    /// the nearest wall/floor/ceiling (or weapon range for a clean miss).
+    /// The boolean indicates whether a real impact surface should emit sparks.
+    fn tracer_endpoint_and_surface(
+        &self,
+        ray: AimRay,
+        impact: Option<ShotImpact>,
+    ) -> Result<(Vec3, bool), String> {
         if let Some(impact) = impact {
-            return Ok(impact.hit.point);
+            return Ok((impact.hit.point, true));
         }
 
         let surface_distance = world_surface_distance(
@@ -910,11 +930,15 @@ impl AndroidFpsSession {
             ray,
             TRACER_MAX_DISTANCE,
         )?;
+        let has_surface = surface_distance.is_some();
         let distance = surface_distance.unwrap_or(TRACER_MAX_DISTANCE);
-        Ok(Vec3::new(
-            ray.origin.x + ray.direction.x * distance,
-            ray.origin.y + ray.direction.y * distance,
-            ray.origin.z + ray.direction.z * distance,
+        Ok((
+            Vec3::new(
+                ray.origin.x + ray.direction.x * distance,
+                ray.origin.y + ray.direction.y * distance,
+                ray.origin.z + ray.direction.z * distance,
+            ),
+            has_surface,
         ))
     }
 
@@ -1045,6 +1069,11 @@ impl AndroidFpsSession {
         snapshot[TRACER_END_Z_INDEX] = self.tracer_end.z;
         snapshot[TRACER_INTENSITY_INDEX] =
             (self.tracer_remaining / TRACER_LIFETIME_SECONDS).clamp(0.0, 1.0);
+        snapshot[IMPACT_FX_DATA_START] = self.impact_position.x;
+        snapshot[IMPACT_FX_DATA_START + 1] = self.impact_position.y;
+        snapshot[IMPACT_FX_DATA_START + 2] = self.impact_position.z;
+        snapshot[IMPACT_FX_DATA_START + 3] =
+            (self.impact_remaining / IMPACT_FX_LIFETIME_SECONDS).clamp(0.0, 1.0);
         snapshot[WORLD_MESH_REVISION_INDEX] = self.world_mesh_revision as f32;
         snapshot[FLASHLIGHT_ENABLED_INDEX] = self.flashlight_enabled as u8 as f32;
         snapshot[BACKPACK_CAPACITY_INDEX] = self.inventory.backpack_capacity() as f32;
@@ -3147,7 +3176,9 @@ mod tests {
         assert_eq!(TRACER_INTENSITY_INDEX, 556);
         assert_eq!(ENEMY_RENDER_DATA_START, 557);
         assert_eq!(ENEMY_RENDER_DATA_STRIDE, 4);
-        assert_eq!(OUTPUT_FLOATS, 685);
+        assert_eq!(IMPACT_FX_DATA_START, 685);
+        assert_eq!(IMPACT_FX_DATA_STRIDE, 4);
+        assert_eq!(OUTPUT_FLOATS, 689);
     }
 
     #[test]
