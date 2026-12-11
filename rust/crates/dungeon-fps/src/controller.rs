@@ -525,27 +525,35 @@ mod tests {
     #[test]
     fn height_aware_collision_allows_stair_treads_but_rejects_large_drops() {
         let stairs = HeightField::new(
-            2,
+            4,
             1,
-            vec![0.0, 1.0],
-            vec![2.8, 3.8],
+            vec![0.0, 0.0, 1.0, 1.0],
+            vec![2.8, 2.8, 3.8, 3.8],
             vec![
+                None,
                 Some(dungeon_core::terrain_height::StairProfile::five_steps(
                     dungeon_core::terrain_height::StairDirection::PositiveX,
                 )),
                 None,
+                None,
             ],
         )
         .unwrap();
-        let solid = [false, false];
-        let collision = GridCollision::with_height_field(2, 1, &solid, &stairs).unwrap();
-        assert!(collision.can_traverse(Vec2::new(0.05, 0.5), Vec2::new(0.95, 0.5), 0.22));
-        assert!(collision.can_traverse(Vec2::new(0.95, 0.5), Vec2::new(1.5, 0.5), 0.22));
+        let solid = [false; 4];
+        let collision = GridCollision::with_height_field(4, 1, &solid, &stairs).unwrap();
+        assert!(collision.can_traverse(Vec2::new(1.05, 0.5), Vec2::new(1.95, 0.5), 0.22));
+        assert!(collision.can_traverse(Vec2::new(1.95, 0.5), Vec2::new(2.5, 0.5), 0.22));
 
-        let drop_field =
-            HeightField::new(2, 1, vec![1.0, 0.0], vec![3.8, 2.8], vec![None, None]).unwrap();
-        let drop_collision = GridCollision::with_height_field(2, 1, &solid, &drop_field).unwrap();
-        assert!(!drop_collision.can_traverse(Vec2::new(0.5, 0.5), Vec2::new(1.5, 0.5), 0.22));
+        let drop_field = HeightField::new(
+            4,
+            1,
+            vec![0.0, 1.0, 0.0, 0.0],
+            vec![2.8, 3.8, 2.8, 2.8],
+            vec![None; 4],
+        )
+        .unwrap();
+        let drop_collision = GridCollision::with_height_field(4, 1, &solid, &drop_field).unwrap();
+        assert!(!drop_collision.can_traverse(Vec2::new(1.5, 0.5), Vec2::new(2.5, 0.5), 0.22));
     }
 
     #[test]
