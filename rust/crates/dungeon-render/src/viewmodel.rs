@@ -2148,6 +2148,295 @@ pub fn render_saiga12_viewmodel_gpu(
     render_mesh_viewmodel_gpu(saiga12_mesh()?, pose, output)
 }
 
+/// Fixed-step spring offsets for the held weapon rig.
+///
+/// The world camera and aim ray stay immediate. Only the rifle/arms receive
+/// this damped lag, so touch aiming never acquires hidden input latency.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct ViewmodelLagOffsets {
+    pub yaw: f32,
+    pub pitch: f32,
+    pub roll: f32,
+    pub lateral: f32,
+    pub vertical: f32,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct SpringValue {
+    position: f32,
+    velocity: f32,
+}
+
+impl SpringValue {
+    fn advance(&mut self, target: f32, dt: f32, stiffness: f32, damping: f32, limit: f32) {
+        let acceleration = (target - self.position) * stiffness - self.velocity * damping;
+        self.velocity += acceleration * dt;
+        self.position += self.velocity * dt;
+        if self.position > limit {
+            self.position = limit;
+            self.velocity = 0.0;
+        } else if self.position < -limit {
+            self.position = -limit;
+            self.velocity = 0.0;
+        }
+    }
+}
+
+/// Deterministic bodycam weapon-lag state advanced by the Rust fixed-step loop.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct BodycamViewmodelLag {
+    previous_yaw: f32,
+    previous_pitch: f32,
+    initialized: bool,
+    yaw: SpringValue,
+    pitch: SpringValue,
+    roll: SpringValue,
+    lateral: SpringValue,
+    vertical: SpringValue,
+}
+
+impl BodycamViewmodelLag {
+    pub fn advance(
+        &mut self,
+        yaw_radians: f32,
+        pitch_radians: f32,
+        delta_seconds: f32,
+    ) -> Result<(), ViewmodelError> {
+        if !yaw_radians.is_finite()
+            || !pitch_radians.is_finite()
+            || !delta_seconds.is_finite()
+            || delta_seconds <= 0.0
+        {
+            return Err(ViewmodelError::NonFinitePose);
+        }
+        if !self.initialized {
+            self.previous_yaw = yaw_radians;
+            self.previous_pitch = pitch_radians;
+            self.initialized = true;
+            return Ok(());
+        }
+
+        let mut yaw_delta = yaw_radians - self.previous_yaw;
+        while yaw_delta > core::f32::consts::PI {
+            yaw_delta -= core::f32::consts::TAU;
+        }
+        while yaw_delta < -core::f32::consts::PI {
+            yaw_delta += core::f32::consts::TAU;
+        }
+        let pitch_delta = pitch_radians - self.previous_pitch;
+        self.previous_yaw = yaw_radians;
+        self.previous_pitch = pitch_radians;
+
+        let inverse_dt = delta_seconds.recip();
+        let yaw_rate = yaw_delta * inverse_dt;
+        let pitch_rate = pitch_delta * inverse_dt;
+        self.yaw.advance((yaw_rate * 0.028).clamp(-0.105, 0.105), delta_seconds, 118.0, 21.0, 0.105);
+        self.pitch.advance((-pitch_rate * 0.024).clamp(-0.075, 0.075), delta_seconds, 108.0, 19.0, 0.075);
+        self.roll.advance((-yaw_rate * 0.014).clamp(-0.055, 0.055), delta_seconds, 92.0, 17.0, 0.055);
+        self.lateral.advance((-yaw_rate * 0.0045).clamp(-0.035, 0.035), delta_seconds, 96.0, 18.0, 0.035);
+        self.vertical.advance((-pitch_rate * 0.0035).clamp(-0.025, 0.025), delta_seconds, 96.0, 18.0, 0.025);
+        Ok(())
+    }
+
+    pub const fn offsets(self) -> ViewmodelLagOffsets {
+        ViewmodelLagOffsets {
+            yaw: self.yaw.position,
+            pitch: self.pitch.position,
+            roll: self.roll.position,
+            lateral: self.lateral.position,
+            vertical: self.vertical.position,
+        }
+    }
+}
+
+/// Shared world-space output for the foreground weapon and its muzzle/light sockets.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BodycamViewmodelTransform {
+    /// Column-major OpenGL model matrix, identical for rifle and both wolf paws.
+    pub matrix: [f32; 16],
+    pub muzzle_position: Vec3,
+    pub flashlight_position: Vec3,
+    pub flashlight_direction: Vec3,
+}
+
+/// Build the close lower-right bodycam weapon transform in Rust.
+///
+/// This is the single transform used by the renderer and the projectile muzzle
+/// socket. The Android GLES layer only uploads the resulting matrix and draws it.
+pub fn bodycam_viewmodel_transform(
+    camera: CameraPose,
+    camera_roll: f32,
+    active_saiga12: bool,
+    pose: ViewmodelPose,
+    lag: ViewmodelLagOffsets,
+) -> Result<BodycamViewmodelTransform, ViewmodelError> {
+    let values = [
+        camera.position.x,
+        camera.position.y,
+        camera.position.z,
+        camera.yaw_radians,
+        camera.pitch_radians,
+        camera_roll,
+        pose.recoil,
+        pose.bob_phase,
+        pose.camera_pitch,
+        pose.camera_yaw_sway,
+        lag.yaw,
+        lag.pitch,
+        lag.roll,
+        lag.lateral,
+        lag.vertical,
+    ];
+    if values.iter().any(|value| !value.is_finite()) {
+        return Err(ViewmodelError::NonFinitePose);
+    }
+
+    let basis = camera.basis();
+    let forward = basis.forward;
+    let up = normalize3(rotate3(basis.up, forward, camera_roll))
+        .ok_or(ViewmodelError::NonFinitePose)?;
+    let right = normalize3(cross3(forward, up)).ok_or(ViewmodelError::NonFinitePose)?;
+
+    let recoil = pose.recoil.clamp(0.0, 1.0);
+    let bob_x = pose.bob_phase.sin() * 0.027;
+    let bob_y = (pose.bob_phase * 2.0).sin() * 0.022;
+    let scale = if active_saiga12 { 0.80 } else { 0.78 };
+
+    let weapon_position = add3(
+        add3(
+            add3(
+                camera.position,
+                scale3(forward, if active_saiga12 { 1.00 } else { 1.04 } - recoil * 0.16),
+            ),
+            scale3(
+                right,
+                0.27 + bob_x + pose.camera_yaw_sway * 0.10 + lag.lateral,
+            ),
+        ),
+        scale3(
+            up,
+            (if active_saiga12 { -0.22 } else { -0.21 })
+                + bob_y
+                - recoil * 0.070
+                + lag.vertical,
+        ),
+    );
+
+    let mut weapon_forward = rotate3(rotate3(forward, up, lag.yaw), right, lag.pitch);
+    weapon_forward = normalize3(weapon_forward).ok_or(ViewmodelError::NonFinitePose)?;
+    let mut weapon_up = rotate3(up, right, lag.pitch);
+    weapon_up = rotate3(weapon_up, weapon_forward, lag.roll);
+    weapon_up = normalize3(sub3(
+        weapon_up,
+        scale3(weapon_forward, dot3(weapon_up, weapon_forward)),
+    ))
+    .ok_or(ViewmodelError::NonFinitePose)?;
+
+    let barrel_forward = normalize3(sub3(weapon_forward, scale3(right, 0.30)))
+        .ok_or(ViewmodelError::NonFinitePose)?;
+    weapon_up = normalize3(sub3(
+        weapon_up,
+        scale3(barrel_forward, dot3(weapon_up, barrel_forward)),
+    ))
+    .ok_or(ViewmodelError::NonFinitePose)?;
+
+    let kick_angle = recoil * 0.47;
+    let (kick_sin, kick_cos) = kick_angle.sin_cos();
+    let axis_x = scale3(
+        add3(scale3(barrel_forward, kick_cos), scale3(weapon_up, kick_sin)),
+        scale,
+    );
+    let axis_y = scale3(
+        sub3(scale3(weapon_up, kick_cos), scale3(barrel_forward, kick_sin)),
+        scale,
+    );
+    let axis_z = scale3(
+        normalize3(cross3(axis_x, axis_y)).ok_or(ViewmodelError::NonFinitePose)?,
+        scale,
+    );
+
+    let matrix = [
+        axis_x.x, axis_x.y, axis_x.z, 0.0,
+        axis_y.x, axis_y.y, axis_y.z, 0.0,
+        axis_z.x, axis_z.y, axis_z.z, 0.0,
+        weapon_position.x, weapon_position.y, weapon_position.z, 1.0,
+    ];
+
+    let mesh = if active_saiga12 {
+        saiga12_mesh()?
+    } else {
+        ak47_mesh()?
+    };
+    let socket = mesh.muzzle_socket;
+    let local_muzzle = Vec3::new(socket[0], socket[1], socket[2]);
+    let muzzle_position = add3(
+        add3(
+            add3(weapon_position, scale3(axis_x, local_muzzle.x)),
+            scale3(axis_y, local_muzzle.y),
+        ),
+        scale3(axis_z, local_muzzle.z),
+    );
+    let flashlight_position = add3(
+        add3(
+            add3(weapon_position, scale3(axis_x, 1.23)),
+            scale3(axis_y, 0.12),
+        ),
+        scale3(axis_z, 0.185),
+    );
+    let flashlight_direction =
+        normalize3(axis_x).ok_or(ViewmodelError::NonFinitePose)?;
+
+    Ok(BodycamViewmodelTransform {
+        matrix,
+        muzzle_position,
+        flashlight_position,
+        flashlight_direction,
+    })
+}
+
+fn add3(left: Vec3, right: Vec3) -> Vec3 {
+    Vec3::new(left.x + right.x, left.y + right.y, left.z + right.z)
+}
+
+fn sub3(left: Vec3, right: Vec3) -> Vec3 {
+    Vec3::new(left.x - right.x, left.y - right.y, left.z - right.z)
+}
+
+fn scale3(value: Vec3, amount: f32) -> Vec3 {
+    Vec3::new(value.x * amount, value.y * amount, value.z * amount)
+}
+
+fn dot3(left: Vec3, right: Vec3) -> f32 {
+    left.x * right.x + left.y * right.y + left.z * right.z
+}
+
+fn cross3(left: Vec3, right: Vec3) -> Vec3 {
+    Vec3::new(
+        left.y * right.z - left.z * right.y,
+        left.z * right.x - left.x * right.z,
+        left.x * right.y - left.y * right.x,
+    )
+}
+
+fn normalize3(value: Vec3) -> Option<Vec3> {
+    let length_squared = dot3(value, value);
+    if !length_squared.is_finite() || length_squared <= f32::EPSILON {
+        return None;
+    }
+    Some(scale3(value, length_squared.sqrt().recip()))
+}
+
+fn rotate3(value: Vec3, axis: Vec3, angle: f32) -> Vec3 {
+    let (sin_angle, cos_angle) = angle.sin_cos();
+    add3(
+        add3(
+            scale3(value, cos_angle),
+            scale3(cross3(axis, value), sin_angle),
+        ),
+        scale3(axis, dot3(axis, value) * (1.0 - cos_angle)),
+    )
+}
+
 fn render_mesh_viewmodel_gpu(
     mesh: &ViewmodelMesh,
     pose: ViewmodelPose,
