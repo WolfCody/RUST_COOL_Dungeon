@@ -1125,6 +1125,21 @@ impl AndroidFpsSession {
             snapshot[base + 3] = unit.health().vitals().is_alive() as u8 as f32;
             snapshot[base + 4] = visual_kind as f32;
 
+            let render_base = ENEMY_RENDER_DATA_START + index * ENEMY_RENDER_DATA_STRIDE;
+            if visual_kind != 1 {
+                // Non-rat mobs use their original Java sprite-sheet idle frame
+                // as a camera-facing billboard. Supply the real floor height so
+                // the sprite remains attached to stairs and raised platforms.
+                let floor_height = self
+                    .height_field
+                    .floor_at(position.x, position.y)
+                    .map(|sample| sample.height)
+                    .unwrap_or(0.0);
+                snapshot[render_base] = 0.0;
+                snapshot[render_base + 1] = 0.0;
+                snapshot[render_base + 2] = floor_height;
+                snapshot[render_base + 3] = 1.0;
+            }
             if visual_kind == 1 {
                 let render_base = ENEMY_RENDER_DATA_START + index * ENEMY_RENDER_DATA_STRIDE;
                 let enemy_frame = frame.and_then(|value| value.enemies.get(index));
