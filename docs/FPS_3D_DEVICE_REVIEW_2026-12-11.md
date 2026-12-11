@@ -110,3 +110,17 @@ The guard pass also covers optional 2D presentation in `Char.attack()`: invulner
 
 `Mob.destroy()` always calls `Dungeon.hero.earnExp()`; only the XP popup is skipped when the hero sprite is absent. Mob loot uses a small helper that calls `Level.drop(item, pos)` first and animates only when `Heap.sprite` exists. Thus the heap/item remains in the original level regardless of the 2D animation. Alert and bonus-drop flare effects are optional. No exception blanket was added.
 
+
+
+### 10. Contextual campaign interaction in FPS
+
+The FPS HUD now resolves one contextual target from the cell in front of the camera using the controller yaw convention (yaw zero faces world +Y). If there is no supported target in front, it checks `Dungeon.hero.pos`. The action control is hidden when no target exists.
+
+- `ПОДНЯТЬ`: only for heap piles whose `doPickUp(Hero,int)` implementation is audited as sprite-safe. It calls the original item pickup override, then `Heap.pickUp()`, retaining the campaign inventory, stack and special item logic. Unreviewed one-off pickup overrides are hidden rather than allowed to crash.
+- `ОТКРЫТЬ`: ordinary wooden doors use `openDoorForFps` and normal chests, skeleton piles and remains call the original `Heap.open(hero)`. Changed tile/item snapshots are sent back to Rust.
+- `ВНИЗ` / `ВВЕРХ` / `НАРУЖУ`: use the original `Level.activateTransition` path; FPS state is synchronized and the next generated campaign floor rebuilds its FPS snapshot.
+- Haunted heaps and `TOMB` containers are intentionally not exposed: opening them can create new Wraith actors, while the current Rust snapshot keeps a fixed original-Mob roster. Locked and crystal chests also remain hidden until their original key-consumption/unlock logic is integrated. This avoids bypassing keys or creating Java-only enemies.
+- The target label uses the system-font `RenderedTextBlock`, not the ASCII-only default BitmapFont, so the Russian action text can render.
+
+Physical acceptance must verify: item underfoot pickup, item one cell ahead pickup, ordinary chest reveal, closed-door opening/orientation, stair transition/rebuild, and complete absence of the contextual button in empty space. Also verify that all original inventory contents and heaps persist after leaving/re-entering the floor.
+
