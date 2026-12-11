@@ -3358,10 +3358,10 @@ mod tests {
         assert_eq!(TRACER_END_Z_INDEX, 555);
         assert_eq!(TRACER_INTENSITY_INDEX, 556);
         assert_eq!(ENEMY_RENDER_DATA_START, 557);
-        assert_eq!(ENEMY_RENDER_DATA_STRIDE, 4);
-        assert_eq!(IMPACT_FX_DATA_START, 685);
+        assert_eq!(ENEMY_RENDER_DATA_STRIDE, 5);
+        assert_eq!(IMPACT_FX_DATA_START, 717);
         assert_eq!(IMPACT_FX_DATA_STRIDE, 4);
-        assert_eq!(ITEM_RENDER_DATA_START, 689);
+        assert_eq!(ITEM_RENDER_DATA_START, 721);
         assert_eq!(ITEM_RENDER_DATA_STRIDE, 2);
         assert_eq!(
             RAT_BILLBOARD_DATA_START,
@@ -3375,9 +3375,9 @@ mod tests {
             OUTPUT_FLOATS,
             RAT_SHADOW_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS
         );
-        assert_eq!(RAT_BILLBOARD_DATA_START, 817);
-        assert_eq!(RAT_SHADOW_DATA_START, 1_777);
-        assert_eq!(OUTPUT_FLOATS, 2_737);
+        assert_eq!(RAT_BILLBOARD_DATA_START, 849);
+        assert_eq!(RAT_SHADOW_DATA_START, 1_809);
+        assert_eq!(OUTPUT_FLOATS, 2_769);
     }
 
     #[test]
@@ -3419,10 +3419,10 @@ mod tests {
         assert_eq!(TRACER_END_Z_INDEX, 555);
         assert_eq!(TRACER_INTENSITY_INDEX, 556);
         assert_eq!(ENEMY_RENDER_DATA_START, 557);
-        assert_eq!(ENEMY_RENDER_DATA_STRIDE, 4);
-        assert_eq!(IMPACT_FX_DATA_START, 685);
+        assert_eq!(ENEMY_RENDER_DATA_STRIDE, 5);
+        assert_eq!(IMPACT_FX_DATA_START, 717);
         assert_eq!(IMPACT_FX_DATA_STRIDE, 4);
-        assert_eq!(ITEM_RENDER_DATA_START, 689);
+        assert_eq!(ITEM_RENDER_DATA_START, 721);
         assert_eq!(ITEM_RENDER_DATA_STRIDE, 2);
         assert_eq!(
             RAT_BILLBOARD_DATA_START,
@@ -3436,9 +3436,9 @@ mod tests {
             OUTPUT_FLOATS,
             RAT_SHADOW_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS
         );
-        assert_eq!(RAT_BILLBOARD_DATA_START, 817);
-        assert_eq!(RAT_SHADOW_DATA_START, 1_777);
-        assert_eq!(OUTPUT_FLOATS, 2_737);
+        assert_eq!(RAT_BILLBOARD_DATA_START, 849);
+        assert_eq!(RAT_SHADOW_DATA_START, 1_809);
+        assert_eq!(OUTPUT_FLOATS, 2_769);
     }
 
     #[test]
