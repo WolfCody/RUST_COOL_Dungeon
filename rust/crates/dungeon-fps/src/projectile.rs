@@ -367,7 +367,7 @@ mod tests {
         let collision = GridCollision::new(20, 20, &map).unwrap();
         let mut system = ProjectileSystem::new();
         system
-            .spawn_shot(ray(), shot(1, 0.0), 18, 12.0, None, None)
+            .spawn_shot(ray(), shot(1, 0.0), 18, 12.0, Some(1.5), None)
             .unwrap();
         let target = CylinderHitbox {
             target_id: 7,
