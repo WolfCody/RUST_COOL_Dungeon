@@ -108,6 +108,7 @@ struct ViewmodelMesh {
     /// the magazine and charging handle at different points than the old proxy.
     support_magazine_shift_x: f32,
     support_bolt_shift_x: f32,
+    support_bolt_shift_y: f32,
 }
 
 static AK47_MESH: OnceLock<Result<ViewmodelMesh, ViewmodelError>> = OnceLock::new();
@@ -1258,6 +1259,7 @@ fn build_ak102_imported_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
         // Keep the support paw on the handguard, then lower it into the new well.
         support_magazine_shift_x: -0.05,
         support_bolt_shift_x: -0.15,
+        support_bolt_shift_y: 0.30,
     })
 }
 
@@ -1486,6 +1488,7 @@ fn build_ak102_mesh_procedural() -> Result<ViewmodelMesh, ViewmodelError> {
         magazine_pivot: [0.02, -0.29],
         support_magazine_shift_x: -0.67,
         support_bolt_shift_x: -0.98,
+        support_bolt_shift_y: 0.43,
     })
 }
 
@@ -1732,6 +1735,7 @@ fn build_saiga12_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
         magazine_pivot: [0.02, -0.29],
         support_magazine_shift_x: -0.67,
         support_bolt_shift_x: -0.98,
+        support_bolt_shift_y: 0.43,
     })
 }
 
@@ -1809,7 +1813,7 @@ fn smooth_reload_edge(start: f32, end: f32, progress: f32) -> f32 {
 /// reach. The firing/grip paw remains planted on the pistol grip throughout.
 #[cfg(test)]
 fn animate_support_paw(point: [f32; 3], progress: f32) -> [f32; 3] {
-    animate_support_paw_with_offsets(point, progress, -0.67, -0.98)
+    animate_support_paw_with_offsets(point, progress, -0.67, -0.98, 0.43)
 }
 
 fn animate_support_paw_with_offsets(
@@ -1817,6 +1821,7 @@ fn animate_support_paw_with_offsets(
     progress: f32,
     magazine_shift_x: f32,
     bolt_shift_x: f32,
+    bolt_shift_y: f32,
 ) -> [f32; 3] {
     let progress = progress.clamp(0.0, 1.0);
     let magazine_reach =
@@ -1836,7 +1841,7 @@ fn animate_support_paw_with_offsets(
         + magazine_shift_x * magazine_reach
         + bolt_shift_x * bolt_reach;
     point[1] = pivot_y + relative_x * sine + relative_y * cosine - 0.24 * magazine_reach
-        + 0.43 * bolt_reach;
+        + bolt_shift_y * bolt_reach;
     point[2] += -0.055 * magazine_reach + 0.025 * bolt_reach;
     point
 }
@@ -2032,6 +2037,7 @@ pub fn render_ak47_viewmodel(
                         pose.reload_progress,
                         mesh.support_magazine_shift_x,
                         mesh.support_bolt_shift_x,
+                        mesh.support_bolt_shift_y,
                     );
                 }
             }
@@ -2178,6 +2184,7 @@ fn render_mesh_viewmodel_gpu(
                         pose.reload_progress,
                         mesh.support_magazine_shift_x,
                         mesh.support_bolt_shift_x,
+                        mesh.support_bolt_shift_y,
                     );
                 }
             }
@@ -2232,6 +2239,34 @@ pub fn camera_pose_from_fps(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn imported_ak102_support_paw_reaches_real_magazine_and_charging_handle() {
+        let fingertip = [0.65, -0.12, -0.41];
+        let mesh = build_ak102_imported_mesh().unwrap();
+        let magazine_contact = animate_support_paw_with_offsets(
+            fingertip,
+            0.35,
+            mesh.support_magazine_shift_x,
+            mesh.support_bolt_shift_x,
+            mesh.support_bolt_shift_y,
+        );
+        let bolt_contact = animate_support_paw_with_offsets(
+            fingertip,
+            0.82,
+            mesh.support_magazine_shift_x,
+            mesh.support_bolt_shift_x,
+            mesh.support_bolt_shift_y,
+        );
+
+        // The imported magazine spans x=0.36..0.89 and y=-0.92..-0.096.
+        assert!((0.36..=0.89).contains(&magazine_contact[0]));
+        assert!((-0.92..=-0.096).contains(&magazine_contact[1]));
+
+        // The source charging handle is centered at x≈0.475, y≈0.108.
+        assert!((0.42..=0.53).contains(&bolt_contact[0]));
+        assert!((0.08..=0.16).contains(&bolt_contact[1]));
+    }
 
     #[test]
     fn imported_graphite_ak102_obj_keeps_magazine_bolt_and_muzzle_sockets_separate() {
