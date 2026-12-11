@@ -90,3 +90,15 @@ The user explicitly confirmed that the camera is still too high and the AK-102 i
 
 The first source estimate showed that merely raising the anchor to -0.45 still left a substantial portion of the OBJ's vertical bounds below the narrow 60-degree weapon camera on very wide landscape screens. The viewmodel lens is therefore widened to 72 degrees horizontal and the AK/Saiga anchor is raised to about -0.25/-0.27, with the lateral offset reduced to +0.30. World camera FOV and Rust aim ray remain unchanged. This is a screen-framing-only correction and must be validated on the actual phone.
 
+
+
+### 8. Null legacy CharSprite during FPS combat
+
+The base Java crash path was verified in source:
+- `RustFpsScene.syncRustActorsToCampaign()` sets the original Mob HP to zero and calls `mob.die(hero)` to retain campaign XP/loot/badge callbacks.
+- `Mob.die()` performs kill bookkeeping, XP and loot before `Char.die()`; the latter previously called `sprite.die()` without checking whether the 2D `CharSprite` existed.
+- `Char.damage()` also contained optional-only sprite calls for invulnerability, shield, bleeding splash/status, Grim particles and damage text.
+- `Mob.destroy()` tried to show floating XP through `Dungeon.hero.sprite` unconditionally.
+
+Active correction: every presentation-only `CharSprite` use in the generic damage/death path is conditional on the sprite being present. The health/buff/bleed/destroy flow still runs. Mob XP is always passed to `Dungeon.hero.earnExp()`; only the floating text is conditional. Mob's legacy flair/alert effects are conditional too. Original loot remains in `Level.heaps`: `Level.drop()` already creates a `Heap.NoopItemSprite` when the active scene is not `GameScene`, so existing `.sprite.drop()` call sites stay harmless without discarding items. No blanket catch surrounds damage or death.
+
