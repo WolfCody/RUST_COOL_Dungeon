@@ -6,6 +6,8 @@
 //! tiled UV(2), and linear RGBA(4). Gameplay collision remains in dungeon-fps;
 //! this module only converts an immutable level snapshot into render geometry.
 
+use dungeon_core::terrain_height::{StairDirection, StairProfile};
+
 pub const WORLD_VERTEX_STRIDE: usize = 12;
 pub const MAX_WORLD_VERTICES: usize = 500_000;
 
@@ -13,10 +15,25 @@ const DEFAULT_STONE: [f32; 4] = [0.24, 0.25, 0.26, 1.0];
 const FLOOR_STONE: [f32; 4] = [0.105, 0.112, 0.12, 1.0];
 const CEILING_STONE: [f32; 4] = [0.075, 0.080, 0.087, 1.0];
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DoorPanel {
+    /// Stable index into the original tile map.
+    pub cell: usize,
+    pub x: f32,
+    pub y: f32,
+    pub floor: f32,
+    pub top: f32,
+    /// The panel's width axis follows world Y when true, otherwise world X.
+    pub along_y: bool,
+    pub initially_open: bool,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct WorldMesh {
-    /// Interleaved triangle-list vertices using WORLD_VERTEX_STRIDE floats.
+    /// Static interleaved world vertices; animated door leaves are not baked here.
     pub vertices: Vec<f32>,
+    /// Per-door transform metadata consumed by the separate GLES panel pass.
+    pub door_panels: Vec<DoorPanel>,
 }
 
 impl WorldMesh {
@@ -36,6 +53,7 @@ pub enum WorldMeshError {
     CellCountMismatch,
     NonFiniteHeight,
     InvalidHeightRange,
+    InvalidStairProfile,
     VertexLimitExceeded,
 }
 
@@ -48,6 +66,9 @@ impl core::fmt::Display for WorldMeshError {
             Self::NonFiniteHeight => f.write_str("world mesh contains a non-finite height"),
             Self::InvalidHeightRange => {
                 f.write_str("every open tile needs ceiling height above floor height")
+            }
+            Self::InvalidStairProfile => {
+                f.write_str("world mesh contains an invalid stair profile")
             }
             Self::VertexLimitExceeded => {
                 f.write_str("world mesh exceeds the configured vertex budget")
@@ -72,6 +93,35 @@ pub fn build_grid_mesh(
     floor_heights: &[f32],
     ceiling_heights: &[f32],
 ) -> Result<WorldMesh, WorldMeshError> {
+    let area = width
+        .checked_mul(height)
+        .ok_or(WorldMeshError::DimensionsTooLarge)?;
+    let stair_profiles = vec![None; area];
+    build_grid_mesh_with_stairs(
+        width,
+        height,
+        solid,
+        tile_types,
+        floor_heights,
+        ceiling_heights,
+        &stair_profiles,
+    )
+}
+
+/// Build the world mesh with optional sub-cell stair profiles.
+///
+/// Stair profiles share the same direction and tread sampling contract as
+/// dungeon-core::terrain_height::HeightField, so gameplay and geometry can use
+/// the same floor function.
+pub fn build_grid_mesh_with_stairs(
+    width: usize,
+    height: usize,
+    solid: &[bool],
+    tile_types: &[i32],
+    floor_heights: &[f32],
+    ceiling_heights: &[f32],
+    stair_profiles: &[Option<StairProfile>],
+) -> Result<WorldMesh, WorldMeshError> {
     if width == 0 || height == 0 {
         return Err(WorldMeshError::EmptyMap);
     }
@@ -85,6 +135,7 @@ pub fn build_grid_mesh(
         || tile_types.len() != area
         || floor_heights.len() != area
         || ceiling_heights.len() != area
+        || stair_profiles.len() != area
     {
         return Err(WorldMeshError::CellCountMismatch);
     }
@@ -96,13 +147,29 @@ pub fn build_grid_mesh(
         if !solid[index] && ceiling_heights[index] <= floor_heights[index] + 0.05 {
             return Err(WorldMeshError::InvalidHeightRange);
         }
+        if let Some(profile) = stair_profiles[index] {
+            if !(1..=16).contains(&profile.step_count)
+                || !profile.rise_per_step.is_finite()
+                || profile.rise_per_step <= 0.0
+            {
+                return Err(WorldMeshError::InvalidStairProfile);
+            }
+            if floor_heights[index] + profile.total_rise() >= ceiling_heights[index] {
+                return Err(WorldMeshError::InvalidHeightRange);
+            }
+        }
     }
 
+    // A door cell is always a real opening in wall topology. Whether it blocks
+    // the player is collision state; the reusable panel alone represents the leaf.
     let full_walls = (0..area)
-        .map(|index| solid[index] && is_full_height_wall(tile_types[index]))
+        .map(|index| {
+            solid[index] && tile_types[index] != 5 && is_full_height_wall(tile_types[index])
+        })
         .collect::<Vec<_>>();
     let pits = tile_types.iter().map(|tile| *tile == 0).collect::<Vec<_>>();
     let mut vertices = Vec::with_capacity(area.min(8_192) * 24 * WORLD_VERTEX_STRIDE);
+    let mut door_panels = Vec::with_capacity(area.min(64));
     for y in 0..height {
         for x in 0..width {
             let index = y * width + x;
@@ -113,8 +180,9 @@ pub fn build_grid_mesh(
             let tile = tile_types[index];
             let floor = floor_heights[index];
             let ceiling = ceiling_heights[index];
-            let ceiling_tint = ceiling_color(tile);
-            let surface_tint = floor_color(tile);
+            let render_tile = if tile == 5 { 6 } else { tile };
+            let ceiling_tint = ceiling_color(render_tile);
+            let surface_tint = floor_color(render_tile);
 
             // A chasm retains the room ceiling but has no walkable floor.
             // Its dark lower basin and vertical sides make the opening visible.
@@ -124,17 +192,35 @@ pub fn build_grid_mesh(
                 continue;
             }
 
-            append_floor(&mut vertices, x, y, floor, surface_tint)?;
-            append_floor_detail(&mut vertices, x, y, floor, tile)?;
+            if let Some(profile) = stair_profiles[index] {
+                append_staircase(&mut vertices, x, y, floor, profile)?;
+            } else {
+                append_floor(&mut vertices, x, y, floor, surface_tint)?;
+                append_floor_detail(&mut vertices, x, y, floor, tile)?;
+            }
             append_ceiling(&mut vertices, x, y, ceiling, ceiling_tint)?;
+            if tile == 5 || tile == 6 {
+                let along_y = door_runs_along_y(&full_walls, width, height, x, y);
+                let top = (floor + 2.54).min(ceiling - 0.06);
+                append_door_frame(&mut vertices, x, y, floor, top, along_y)?;
+                door_panels.push(DoorPanel {
+                    cell: index,
+                    x: x as f32,
+                    y: y as f32,
+                    floor,
+                    top,
+                    along_y,
+                    initially_open: tile == 6,
+                });
+            }
 
             // Legacy Level.solid includes furniture and obstacles. Render
             // those as low props while keeping their collision cells blocked.
-            if solid[index] || matches!(tile, 11 | 24) {
+            if (solid[index] && tile != 5) || matches!(tile, 11 | 24) {
                 append_obstacle_box(&mut vertices, x, y, floor, prop_height(tile), tile)?;
             }
 
-            let material = wall_color(tile);
+            let material = wall_color(render_tile);
             append_edge(
                 &mut vertices,
                 width,
@@ -234,7 +320,283 @@ pub fn build_grid_mesh(
         }
     }
 
-    Ok(WorldMesh { vertices })
+    Ok(WorldMesh {
+        vertices,
+        door_panels,
+    })
+}
+
+const STAIR_STONE: [f32; 4] = [0.17, 0.18, 0.19, 1.0];
+
+/// Emit a closed five-strip-like stair volume: a top for every tread, its
+/// front riser, and both side silhouettes. The number of strips is data-driven
+/// but bounded by StairProfile validation above.
+fn append_staircase(
+    vertices: &mut Vec<f32>,
+    x: usize,
+    y: usize,
+    floor: f32,
+    profile: StairProfile,
+) -> Result<(), WorldMeshError> {
+    let x0 = x as f32;
+    let y0 = y as f32;
+    let x1 = x0 + 1.0;
+    let y1 = y0 + 1.0;
+    let steps = profile.step_count as usize;
+    let strip = 1.0 / steps as f32;
+
+    for index in 0..steps {
+        let previous = floor + index as f32 * profile.rise_per_step;
+        let top = previous + profile.rise_per_step;
+        let start = index as f32 * strip;
+        let end = (index + 1) as f32 * strip;
+
+        let (tread, riser, side_a, side_b, riser_normal, side_a_normal, side_b_normal) =
+            match profile.direction {
+                StairDirection::PositiveX => {
+                    let sx = x0 + start;
+                    let ex = x0 + end;
+                    (
+                        [[sx, y0, top], [ex, y0, top], [ex, y1, top], [sx, y1, top]],
+                        [
+                            [sx, y0, previous],
+                            [sx, y1, previous],
+                            [sx, y1, top],
+                            [sx, y0, top],
+                        ],
+                        [
+                            [sx, y0, floor],
+                            [ex, y0, floor],
+                            [ex, y0, top],
+                            [sx, y0, top],
+                        ],
+                        [
+                            [ex, y1, floor],
+                            [sx, y1, floor],
+                            [sx, y1, top],
+                            [ex, y1, top],
+                        ],
+                        [-1.0, 0.0, 0.0],
+                        [0.0, -1.0, 0.0],
+                        [0.0, 1.0, 0.0],
+                    )
+                }
+                StairDirection::NegativeX => {
+                    let sx = x1 - start;
+                    let ex = x1 - end;
+                    (
+                        [[ex, y0, top], [sx, y0, top], [sx, y1, top], [ex, y1, top]],
+                        [
+                            [sx, y0, previous],
+                            [sx, y1, previous],
+                            [sx, y1, top],
+                            [sx, y0, top],
+                        ],
+                        [
+                            [ex, y0, floor],
+                            [sx, y0, floor],
+                            [sx, y0, top],
+                            [ex, y0, top],
+                        ],
+                        [
+                            [sx, y1, floor],
+                            [ex, y1, floor],
+                            [ex, y1, top],
+                            [sx, y1, top],
+                        ],
+                        [1.0, 0.0, 0.0],
+                        [0.0, -1.0, 0.0],
+                        [0.0, 1.0, 0.0],
+                    )
+                }
+                StairDirection::PositiveY => {
+                    let sy = y0 + start;
+                    let ey = y0 + end;
+                    (
+                        [[x0, sy, top], [x1, sy, top], [x1, ey, top], [x0, ey, top]],
+                        [
+                            [x0, sy, previous],
+                            [x1, sy, previous],
+                            [x1, sy, top],
+                            [x0, sy, top],
+                        ],
+                        [
+                            [x0, ey, floor],
+                            [x0, sy, floor],
+                            [x0, sy, top],
+                            [x0, ey, top],
+                        ],
+                        [
+                            [x1, sy, floor],
+                            [x1, ey, floor],
+                            [x1, ey, top],
+                            [x1, sy, top],
+                        ],
+                        [0.0, -1.0, 0.0],
+                        [-1.0, 0.0, 0.0],
+                        [1.0, 0.0, 0.0],
+                    )
+                }
+                StairDirection::NegativeY => {
+                    let sy = y1 - start;
+                    let ey = y1 - end;
+                    (
+                        [[x0, ey, top], [x1, ey, top], [x1, sy, top], [x0, sy, top]],
+                        [
+                            [x0, sy, previous],
+                            [x1, sy, previous],
+                            [x1, sy, top],
+                            [x0, sy, top],
+                        ],
+                        [
+                            [x0, sy, floor],
+                            [x0, ey, floor],
+                            [x0, ey, top],
+                            [x0, sy, top],
+                        ],
+                        [
+                            [x1, ey, floor],
+                            [x1, sy, floor],
+                            [x1, sy, top],
+                            [x1, ey, top],
+                        ],
+                        [0.0, 1.0, 0.0],
+                        [-1.0, 0.0, 0.0],
+                        [1.0, 0.0, 0.0],
+                    )
+                }
+            };
+
+        let uv = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+        append_quad(vertices, tread, [0.0, 0.0, 1.0], STAIR_STONE, uv)?;
+        append_quad(vertices, riser, riser_normal, STAIR_STONE, uv)?;
+        append_quad(vertices, side_a, side_a_normal, STAIR_STONE, uv)?;
+        append_quad(vertices, side_b, side_b_normal, STAIR_STONE, uv)?;
+    }
+    Ok(())
+}
+
+fn door_runs_along_y(full_walls: &[bool], width: usize, height: usize, x: usize, y: usize) -> bool {
+    let west = x > 0 && full_walls[y * width + x - 1];
+    let east = x + 1 < width && full_walls[y * width + x + 1];
+    let north = y > 0 && full_walls[(y - 1) * width + x];
+    let south = y + 1 < height && full_walls[(y + 1) * width + x];
+
+    west || east || !(north || south)
+}
+
+fn append_solid_box(
+    vertices: &mut Vec<f32>,
+    min: [f32; 3],
+    max: [f32; 3],
+    color: [f32; 4],
+) -> Result<(), WorldMeshError> {
+    let [x0, y0, z0] = min;
+    let [x1, y1, z1] = max;
+    if x1 <= x0 || y1 <= y0 || z1 <= z0 {
+        return Ok(());
+    }
+    let uv = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+    append_quad(
+        vertices,
+        [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]],
+        [0.0, 0.0, 1.0],
+        color,
+        uv,
+    )?;
+    append_quad(
+        vertices,
+        [[x0, y1, z0], [x1, y1, z0], [x1, y0, z0], [x0, y0, z0]],
+        [0.0, 0.0, -1.0],
+        color,
+        uv,
+    )?;
+    append_quad(
+        vertices,
+        [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]],
+        [0.0, -1.0, 0.0],
+        color,
+        uv,
+    )?;
+    append_quad(
+        vertices,
+        [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]],
+        [1.0, 0.0, 0.0],
+        color,
+        uv,
+    )?;
+    append_quad(
+        vertices,
+        [[x1, y1, z0], [x0, y1, z0], [x0, y1, z1], [x1, y1, z1]],
+        [0.0, 1.0, 0.0],
+        color,
+        uv,
+    )?;
+    append_quad(
+        vertices,
+        [[x0, y1, z0], [x0, y0, z0], [x0, y0, z1], [x0, y1, z1]],
+        [-1.0, 0.0, 0.0],
+        color,
+        uv,
+    )
+}
+
+const DOOR_FRAME_WOOD: [f32; 4] = [0.16, 0.085, 0.045, 1.0];
+
+/// Static jambs and lintel. The movable wooden leaf is a single shared model
+/// rendered from DoorPanel transform metadata, never appended to this mesh.
+fn append_door_frame(
+    vertices: &mut Vec<f32>,
+    x: usize,
+    y: usize,
+    floor: f32,
+    top: f32,
+    along_y: bool,
+) -> Result<(), WorldMeshError> {
+    let x = x as f32;
+    let y = y as f32;
+    let bottom = floor + 0.035;
+    let post_top = top + 0.025;
+    if along_y {
+        append_solid_box(
+            vertices,
+            [x + 0.36, y + 0.035, bottom],
+            [x + 0.64, y + 0.135, post_top],
+            DOOR_FRAME_WOOD,
+        )?;
+        append_solid_box(
+            vertices,
+            [x + 0.36, y + 0.865, bottom],
+            [x + 0.64, y + 0.965, post_top],
+            DOOR_FRAME_WOOD,
+        )?;
+        append_solid_box(
+            vertices,
+            [x + 0.34, y + 0.035, top - 0.075],
+            [x + 0.66, y + 0.965, top + 0.025],
+            DOOR_FRAME_WOOD,
+        )?;
+    } else {
+        append_solid_box(
+            vertices,
+            [x + 0.035, y + 0.36, bottom],
+            [x + 0.135, y + 0.64, post_top],
+            DOOR_FRAME_WOOD,
+        )?;
+        append_solid_box(
+            vertices,
+            [x + 0.865, y + 0.36, bottom],
+            [x + 0.965, y + 0.64, post_top],
+            DOOR_FRAME_WOOD,
+        )?;
+        append_solid_box(
+            vertices,
+            [x + 0.035, y + 0.34, top - 0.075],
+            [x + 0.965, y + 0.66, top + 0.025],
+            DOOR_FRAME_WOOD,
+        )?;
+    }
+    Ok(())
 }
 
 fn is_full_height_wall(tile: i32) -> bool {
@@ -697,6 +1059,118 @@ mod tests {
             solid[y * width + width - 1] = true;
         }
         solid
+    }
+
+    #[test]
+    fn stair_profiles_emit_each_tread_riser_and_side_faces() {
+        let width = 3;
+        let height = 3;
+        let mut solid = vec![true; width * height];
+        let center = width + 1;
+        solid[center] = false;
+        let mut tiles = vec![4; width * height];
+        tiles[center] = 1;
+        let floors = vec![0.0; width * height];
+        let ceilings = vec![2.8; width * height];
+        let mut stairs = vec![None; width * height];
+        stairs[center] = Some(StairProfile {
+            direction: StairDirection::PositiveX,
+            step_count: 5,
+            rise_per_step: 0.2,
+        });
+
+        let mesh =
+            build_grid_mesh_with_stairs(width, height, &solid, &tiles, &floors, &ceilings, &stairs)
+                .expect("five-step stair mesh should build");
+        let stair_vertices = mesh
+            .vertices
+            .chunks_exact(WORLD_VERTEX_STRIDE)
+            .filter(|vertex| {
+                (vertex[8] - STAIR_STONE[0]).abs() < 0.0001
+                    && (vertex[9] - STAIR_STONE[1]).abs() < 0.0001
+                    && (vertex[10] - STAIR_STONE[2]).abs() < 0.0001
+            })
+            .collect::<Vec<_>>();
+        let treads = stair_vertices
+            .iter()
+            .filter(|vertex| vertex[5] > 0.99)
+            .count();
+        let risers = stair_vertices
+            .iter()
+            .filter(|vertex| vertex[3].abs() > 0.99)
+            .count();
+        assert_eq!(treads, 5 * 6, "each of five treads needs a top quad");
+        assert_eq!(risers, 5 * 6, "each of five treads needs a front riser");
+        assert_eq!(stair_vertices.len(), 5 * 4 * 6);
+        assert!(mesh.vertices.iter().all(|value| value.is_finite()));
+    }
+
+    #[test]
+    fn closed_and_open_door_tiles_emit_distinct_visible_wooden_panels() {
+        let width = 5;
+        let height = 5;
+        let mut solid = open_room(width, height);
+        let mut tiles = vec![1; width * height];
+        for cell in 0..tiles.len() {
+            if solid[cell] {
+                tiles[cell] = 4;
+            }
+        }
+        let door = 2 * width + 2;
+        solid[door] = true;
+        tiles[door] = 5;
+        let floors = vec![0.0; width * height];
+        let ceilings = vec![2.8; width * height];
+
+        let closed = build_grid_mesh(width, height, &solid, &tiles, &floors, &ceilings)
+            .expect("closed door mesh should build");
+        let closed_wood_vertices = closed
+            .vertices
+            .chunks_exact(WORLD_VERTEX_STRIDE)
+            .filter(|vertex| {
+                (vertex[8] - DOOR_FRAME_WOOD[0]).abs() < 0.0001
+                    && (vertex[9] - DOOR_FRAME_WOOD[1]).abs() < 0.0001
+                    && (vertex[10] - DOOR_FRAME_WOOD[2]).abs() < 0.0001
+            })
+            .count();
+        assert!(
+            closed_wood_vertices >= 36,
+            "closed door must retain static jamb and lintel geometry"
+        );
+        assert_eq!(closed.door_panels.len(), 1);
+        assert!(!closed.door_panels[0].initially_open);
+        let door_x = (door % width) as f32;
+        let door_y = (door / width) as f32;
+        let stone_faces_across_doorway = closed
+            .vertices
+            .chunks_exact(WORLD_VERTEX_STRIDE)
+            .filter(|vertex| {
+                (vertex[0] - door_x).abs() < 0.0001
+                    && vertex[3].abs() > 0.99
+                    && vertex[1] >= door_y
+                    && vertex[1] <= door_y + 1.0
+                    && vertex[2] > 0.05
+                    && vertex[2] < 2.7
+            })
+            .count();
+        assert_eq!(
+            stone_faces_across_doorway, 0,
+            "neighboring stone edges must not cover the recessed door panel"
+        );
+
+        solid[door] = false;
+        tiles[door] = 6;
+        let open = build_grid_mesh(width, height, &solid, &tiles, &floors, &ceilings)
+            .expect("open door mesh should build");
+        assert_eq!(open.door_panels.len(), 1);
+        assert!(
+            open.door_panels[0].initially_open,
+            "open door leaf remains in the independent animated-door list"
+        );
+        assert_eq!(
+            closed.vertices, open.vertices,
+            "opening a door must not change static world geometry"
+        );
     }
 
     #[test]

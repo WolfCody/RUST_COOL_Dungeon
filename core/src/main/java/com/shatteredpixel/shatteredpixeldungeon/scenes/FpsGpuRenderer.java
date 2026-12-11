@@ -13,6 +13,7 @@ import com.badlogic.gdx.graphics.glutils.FrameBuffer;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
+import com.shatteredpixel.shatteredpixeldungeon.Assets;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
 
 /**
@@ -100,21 +101,72 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  float flashAttenuation = flashRangeFade / (1.0 + 0.55 * flashDistance + 0.18 * flashDistance * flashDistance);",
             "  float flashDiffuse = max(dot(normal, normalize(toFlash + vec3(0.0001))), 0.0);",
             "  lit += u_flashColor * flashAttenuation * flashDiffuse * u_flashIntensity * 3.2;",
-            "  vec3 fromLamp = v_worldPos - u_flashlightPos;",
-            "  float lampDistance = length(fromLamp);",
-            "  vec3 lampRay = normalize(fromLamp + vec3(0.00001));",
-            "  float lampCosine = dot(lampRay, normalize(u_flashlightDirection));",
-            "  float lampCone = smoothstep(0.84, 0.955, lampCosine);",
-            "  float lampHotspot = smoothstep(0.955, 0.992, lampCosine);",
-            "  float lampRangeFade = 1.0 - smoothstep(10.5, 14.0, lampDistance);",
-            "  float lampAttenuation = lampRangeFade / (1.0 + 0.055 * lampDistance + 0.018 * lampDistance * lampDistance);",
-            "  float lampDiffuse = max(dot(normal, normalize(-fromLamp + vec3(0.00001))), 0.0);",
-            "  float lampSpot = lampCone * 0.76 + lampHotspot * 0.24;",
-            "  lit += u_flashlightColor * lampAttenuation * lampSpot * lampDiffuse * u_flashlightIntensity * 3.6;",
+            "  vec3 L = u_flashlightPos - v_worldPos;",
+            "  float d = length(L);",
+            "  vec3 l = L / max(d, 0.0001);",
+            "  float cone = smoothstep(0.906, 0.970, dot(-l, normalize(u_flashlightDirection)));",
+            "  float diff = max(dot(normal, l), 0.0);",
+            "  float rangeFade = 1.0 - smoothstep(10.5, 14.0, d);",
+            "  float flashlightLight = cone * diff * 1.5 / (1.0 + 0.1 * d * d);",
+            "  lit += u_flashlightColor * flashlightLight * rangeFade * u_flashlightIntensity;",
             "  float fog = exp(-u_fogDensity * v_viewDepth);",
             "  vec3 colour = mix(u_fogColor, lit, clamp(fog, 0.0, 1.0));",
             "  fragColor = vec4(colour, v_color.a);",
             "}");
+
+    private static final String RAT_BILLBOARD_VERTEX = String.join("\n",
+            "#version 300 es",
+            "precision highp float;",
+            "in vec3 a_position;",
+            "in vec2 a_texCoord0;",
+            "uniform mat4 u_projViewTrans;",
+            "uniform mat4 u_view;",
+            "out vec2 v_uv;",
+            "out vec3 v_worldPos;",
+            "out float v_viewDepth;",
+            "void main() {",
+            "  vec4 world = vec4(a_position, 1.0);",
+            "  v_uv = a_texCoord0;",
+            "  v_worldPos = world.xyz;",
+            "  v_viewDepth = length((u_view * world).xyz);",
+            "  gl_Position = u_projViewTrans * world;",
+            "}");
+
+    private static final String RAT_BILLBOARD_FRAGMENT = String.join("\n",
+            "#version 300 es",
+            "precision highp float;",
+            "in vec2 v_uv;",
+            "in vec3 v_worldPos;",
+            "in float v_viewDepth;",
+            "uniform sampler2D u_texture;",
+            "uniform float u_shadowPass;",
+            "uniform vec3 u_flashlightPos;",
+            "uniform vec3 u_flashlightDirection;",
+            "uniform vec3 u_flashlightColor;",
+            "uniform float u_flashlightIntensity;",
+            "uniform vec3 u_fogColor;",
+            "uniform float u_fogDensity;",
+            "out vec4 fragColor;",
+            "void main() {",
+            "  if (u_shadowPass > 0.5) {",
+            "    float radius = length((v_uv - vec2(0.5)) * vec2(1.0, 1.0));",
+            "    float alpha = (1.0 - smoothstep(0.32, 0.98, radius)) * 0.30;",
+            "    if (alpha < 0.01) discard;",
+            "    fragColor = vec4(vec3(0.008, 0.009, 0.012), alpha);",
+            "    return;",
+            "  }",
+            "  vec4 texel = texture(u_texture, v_uv);",
+            "  if (texel.a < 0.5) discard;",
+            "  vec3 L = u_flashlightPos - v_worldPos;",
+            "  float d = max(length(L), 0.0001);",
+            "  vec3 l = L / d;",
+            "  float cone = smoothstep(0.906, 0.970, dot(-l, normalize(u_flashlightDirection)));",
+            "  float light = 0.18 + cone * 1.5 / (1.0 + 0.1 * d * d) * u_flashlightIntensity;",
+            "  vec3 lit = texel.rgb * (vec3(0.18) + u_flashlightColor * (light - 0.18));",
+            "  float fog = exp(-u_fogDensity * v_viewDepth);",
+            "  vec3 colour = mix(u_fogColor, lit, clamp(fog, 0.0, 1.0));",
+            "  fragColor = vec4(colour, 1.0);",
+            "}"); 
 
     private static final String BEAM_VERTEX = String.join("\n",
             "#version 300 es",
@@ -227,15 +279,22 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private final ShaderProgram beamShader;
     private final ShaderProgram flashShader;
     private final ShaderProgram postShader;
+    private final ShaderProgram ratBillboardShader;
+    private final Texture ratTexture;
+    private final Mesh ratBillboardMesh;
+    private final Mesh ratShadowMesh;
     private final Mesh fullscreenQuad;
+    private final Mesh doorPanelMesh;
     private final Mesh flashlightBeamMesh;
     private final Mesh muzzleFlashMesh;
     private final PerspectiveCamera worldCamera = new PerspectiveCamera();
     private final PerspectiveCamera weaponCamera = new PerspectiveCamera();
     private final Matrix4 modelMatrix = new Matrix4();
+    private final Matrix4 doorModelMatrix = new Matrix4();
     private final Matrix4 identityMatrix = new Matrix4();
     private final Vector3 right = new Vector3();
     private final Vector3 up = new Vector3();
+    private final Vector3 cameraDirection = new Vector3();
     private final Vector3 weaponPosition = new Vector3();
     private final Vector3 weaponForward = new Vector3();
     private final Vector3 weaponUp = new Vector3();
@@ -255,10 +314,24 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private final Vector3 muzzleFlashForward = new Vector3();
     private final Vector3 beamRight = new Vector3();
     private final Vector3 beamUp = new Vector3();
+    private final Vector3 tracerEnd = new Vector3();
+    private final Vector3 impactSparkBasisRight = new Vector3();
+    private final Vector3 impactSparkBasisUp = new Vector3();
+    private final Vector3 impactSparkDirection = new Vector3();
+    private final Vector3 impactSparkStart = new Vector3();
+    private final Vector3 impactSparkEnd = new Vector3();
     private final Vector3 beamWorldUp = new Vector3(0.0f, 0.0f, 1.0f);
     private final float[] flashlightBeamVertices =
             new float[MAX_BEAM_VERTICES * BEAM_VERTEX_STRIDE];
     private final float[] muzzleFlashVertices = new float[6 * 5];
+    private final float[] ratBillboardVertices =
+            new float[RustFpsBridge.MAX_ENEMIES * 6 * 5];
+    private final float[] ratShadowVertices =
+            new float[RustFpsBridge.MAX_ENEMIES * 6 * 5];
+    private final FloatBuilder enemyBuilder = new FloatBuilder(2_048);
+    private final FloatBuilder itemBuilder = new FloatBuilder(1_024);
+    private int ratBillboardVertexCount;
+    private int ratShadowVertexCount;
 
     private Mesh worldMesh;
     private Mesh enemyMesh;
@@ -316,6 +389,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
         com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: muzzle shader created");
         postShader = new ShaderProgram(QUAD_VERTEX, POST_FRAGMENT);
         com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: post-process shader created");
+        ratBillboardShader = new ShaderProgram(RAT_BILLBOARD_VERTEX, RAT_BILLBOARD_FRAGMENT);
+        com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: rat billboard shader created");
         if (!worldShader.isCompiled()) {
             throw new IllegalStateException("GLES3 world shader failed: " + worldShader.getLog());
         }
@@ -328,7 +403,22 @@ public final class FpsGpuRenderer implements AutoCloseable {
         if (!postShader.isCompiled()) {
             throw new IllegalStateException("GLES3 retro post shader failed: " + postShader.getLog());
         }
+        if (!ratBillboardShader.isCompiled()) {
+            throw new IllegalStateException("GLES3 rat billboard shader failed: "
+                    + ratBillboardShader.getLog());
+        }
 
+        ratTexture = new Texture(Gdx.files.internal(Assets.Sprites.RAT));
+        ratTexture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+        ratTexture.setWrap(Texture.TextureWrap.ClampToEdge, Texture.TextureWrap.ClampToEdge);
+        ratBillboardMesh = new Mesh(false, RustFpsBridge.MAX_ENEMIES * 6, 0,
+                new VertexAttribute(VertexAttributes.Usage.Position, 3, "a_position"),
+                new VertexAttribute(VertexAttributes.Usage.TextureCoordinates, 2, "a_texCoord0"));
+        ratShadowMesh = new Mesh(false, RustFpsBridge.MAX_ENEMIES * 6, 0,
+                new VertexAttribute(VertexAttributes.Usage.Position, 3, "a_position"),
+                new VertexAttribute(VertexAttributes.Usage.TextureCoordinates, 2, "a_texCoord0"));
+
+        doorPanelMesh = createDoorPanelMesh();
         flashlightBeamMesh = new Mesh(false, MAX_BEAM_VERTICES, 0,
                 new VertexAttribute(VertexAttributes.Usage.Position, 3, "a_position"),
                 new VertexAttribute(VertexAttributes.Usage.ColorUnpacked, 4, "a_color"));
@@ -360,13 +450,15 @@ public final class FpsGpuRenderer implements AutoCloseable {
         com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: constructor complete");
     }
 
-    public void render(float[] state, float[] worldVertices, float[] weaponVertices) {
+    public void render(float[] state, float[] worldVertices, float[] weaponVertices,
+                       float[] doorPanelData) {
         if (!firstRenderCheckpointed) {
             com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer.render: first frame begin");
             firstRenderCheckpointed = true;
         }
         if (state == null || state.length < RustFpsBridge.STATE_FLOATS
-                || worldVertices == null || weaponVertices == null) {
+                || worldVertices == null || weaponVertices == null || doorPanelData == null
+                || doorPanelData.length % RustFpsBridge.DOOR_PANEL_FLOAT_STRIDE != 0) {
             throw new IllegalArgumentException("FPS GPU frame data is incomplete");
         }
         int weaponFloatCount = weaponVertices.length - RustFpsBridge.GPU_VIEWMODEL_METADATA_FLOATS;
@@ -375,7 +467,6 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
         int weaponVertexCount = weaponFloatCount / STRIDE;
         uploadWorldIfChanged(worldVertices);
-        updateDynamicEnemies(state);
         updateDynamicItems(state);
         if (weaponMesh == null) {
             weaponMesh = createDynamicWorldMesh(weaponVertexCount);
@@ -392,6 +483,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         ensureSceneBuffer(targetSize[0], targetSize[1]);
 
         updateCamera(state, targetSize[0], targetSize[1]);
+        updateDynamicEnemies(state);
         sceneBuffer.begin();
         try {
             GL30 gl = Gdx.gl30;
@@ -429,14 +521,21 @@ public final class FpsGpuRenderer implements AutoCloseable {
                     flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f);
             drawWorldMesh(enemyMesh, enemyVertexCount, worldCamera, flashPosition, flash,
                     flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f);
+            drawRatBillboards(gl, flashlightPosition, flashlightDirection, flashlightIntensity);
             drawWorldMesh(itemMesh, itemVertexCount, worldCamera, flashPosition, flash,
                     flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f);
+            drawDoorPanels(gl, doorPanelData, flashPosition, flash,
+                    flashlightPosition, flashlightDirection, flashlightIntensity);
 
             // Translucent volumetric slices are depth-tested against the opaque
             // world, so masonry blocks the beam instead of letting it shine through.
             if (flashlightIntensity > 0.01f) {
                 drawFlashlightBeam(gl, flashlightPosition, flashlightDirection, flashlightIntensity);
             }
+            // Draw the authoritative Rust shot segment before clearing depth for the
+            // foreground weapon. The world depth buffer occludes the additive tracer.
+            drawTracer(gl, flashPosition, state);
+            drawImpactSparks(gl, state);
 
             // A separate foreground depth pass: retain world colour, clear only
             // depth, then depth-test the rifle and attached wolf paws together.
@@ -487,6 +586,43 @@ public final class FpsGpuRenderer implements AutoCloseable {
             mesh.render(worldShader, GL20.GL_TRIANGLES, 0, vertexCount);
         } finally {
             worldShader.end();
+        }
+    }
+
+    private void drawDoorPanels(GL30 gl, float[] panelData, Vector3 flashPosition, float flash,
+                                Vector3 lampPosition, Vector3 lampDirection, float lampIntensity) {
+        if (panelData.length == 0) {
+            return;
+        }
+        boolean cullingWasEnabled = gl.glIsEnabled(GL30.GL_CULL_FACE);
+        gl.glDisable(GL30.GL_CULL_FACE);
+        worldShader.begin();
+        try {
+            for (int offset = 0; offset + RustFpsBridge.DOOR_PANEL_FLOAT_STRIDE <= panelData.length;
+                 offset += RustFpsBridge.DOOR_PANEL_FLOAT_STRIDE) {
+                float centerX = panelData[offset];
+                float centerY = panelData[offset + 1];
+                float bottom = panelData[offset + 2];
+                float top = panelData[offset + 3];
+                boolean alongY = panelData[offset + 4] > 0.5f;
+                float open = clamp(panelData[offset + 5], 0.0f, 1.0f);
+                float shift = 0.88f * open;
+                float x = centerX + (alongY ? 0.0f : shift);
+                float y = centerY + (alongY ? shift : 0.0f);
+                float height = Math.max(0.1f, top - bottom);
+
+                doorModelMatrix.setToTranslation(x, y, bottom);
+                doorModelMatrix.rotate(Vector3.Z, alongY ? 90.0f : 0.0f);
+                doorModelMatrix.scale(0.85f, 0.14f, height);
+                setWorldUniforms(worldCamera, flashPosition, flash, lampPosition, lampDirection,
+                        lampIntensity, 0.075f, doorModelMatrix);
+                doorPanelMesh.render(worldShader, GL20.GL_TRIANGLES);
+            }
+        } finally {
+            worldShader.end();
+            if (cullingWasEnabled) {
+                gl.glEnable(GL30.GL_CULL_FACE);
+            }
         }
     }
 
@@ -545,14 +681,14 @@ public final class FpsGpuRenderer implements AutoCloseable {
         // Keep the render basis identical to the Rust controller convention:
         // yaw zero looks along +Y, camera-right is +X, and world-up is +Z.
         // Derive up from right x forward so it cannot accidentally point down.
-        Vector3 direction = new Vector3(
+        cameraDirection.set(
                 sinYaw * cosPitch,
                 cosYaw * cosPitch,
                 sinPitch).nor();
         right.set(cosYaw, -sinYaw, 0.0f).nor();
-        Vector3 cameraUp = new Vector3(right).crs(direction).nor();
+        up.set(right).crs(cameraDirection).nor();
         float roll = state[RustFpsBridge.CAMERA_ROLL];
-        cameraUp.rotate(direction, (float)Math.toDegrees(roll)).nor();
+        up.rotate(cameraDirection, (float)Math.toDegrees(roll)).nor();
 
         worldCamera.viewportWidth = width;
         worldCamera.viewportHeight = height;
@@ -565,17 +701,17 @@ public final class FpsGpuRenderer implements AutoCloseable {
         worldCamera.far = 48.0f;
         // Apply Rust's bodycam lateral sway along the actual camera-right
         // basis so the world and the attached AK/paws share the same offset.
-        right.set(direction).crs(cameraUp).nor();
+        right.set(cameraDirection).crs(up).nor();
         worldCamera.position.set(
                 state[RustFpsBridge.PLAYER_X],
                 state[RustFpsBridge.PLAYER_Y],
-                1.36f + state[RustFpsBridge.CAMERA_OFFSET_Y])
+                1.36f + state[RustFpsBridge.PLAYER_FLOOR_HEIGHT]
+                        + state[RustFpsBridge.CAMERA_OFFSET_Y])
                 .mulAdd(right, state[RustFpsBridge.CAMERA_OFFSET_X]);
-        worldCamera.direction.set(direction);
-        worldCamera.up.set(cameraUp);
+        worldCamera.direction.set(cameraDirection);
+        worldCamera.up.set(up);
         worldCamera.update();
 
-        up.set(cameraUp);
     }
 
     private void configureWeaponCamera(int width, int height, float[] state) {
@@ -725,6 +861,167 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
     }
 
+    /**
+     * Draw a two-layer camera-facing streak from the imported AK muzzle socket
+     * to the Rust hitscan endpoint. Depth testing remains enabled; only depth
+     * writes are disabled so the additive primitive cannot occlude later draws.
+     */
+    private void drawTracer(GL30 gl, Vector3 muzzlePosition, float[] state) {
+        float intensity = clamp(state[RustFpsBridge.TRACER_INTENSITY], 0.0f, 1.0f);
+        if (intensity <= 0.01f) {
+            return;
+        }
+
+        tracerEnd.set(state[RustFpsBridge.TRACER_END_X],
+                state[RustFpsBridge.TRACER_END_Y],
+                state[RustFpsBridge.TRACER_END_Z]);
+        beamUp.set(tracerEnd).sub(muzzlePosition);
+        if (beamUp.len2() <= 0.0001f) {
+            return;
+        }
+        beamUp.nor();
+        beamRight.set(beamUp).crs(worldCamera.direction);
+        if (beamRight.len2() <= 0.000001f) {
+            beamRight.set(worldCamera.up).crs(beamUp);
+        }
+        if (beamRight.len2() <= 0.000001f) {
+            beamRight.set(1.0f, 0.0f, 0.0f);
+        }
+        beamRight.nor();
+
+        int offset = 0;
+        offset = appendTracerQuad(offset, muzzlePosition, tracerEnd, 0.012f,
+                0.60f, 0.16f, 0.035f, intensity);
+        offset = appendTracerQuad(offset, muzzlePosition, tracerEnd, 0.0035f,
+                1.0f, 0.84f, 0.52f, intensity);
+        flashlightBeamMesh.setVertices(flashlightBeamVertices, 0, offset);
+
+        boolean cullingWasEnabled = gl.glIsEnabled(GL30.GL_CULL_FACE);
+        gl.glEnable(GL30.GL_BLEND);
+        gl.glBlendEquation(GL30.GL_FUNC_ADD);
+        gl.glBlendFunc(GL30.GL_ONE, GL30.GL_ONE);
+        gl.glDepthMask(false);
+        gl.glDisable(GL30.GL_CULL_FACE);
+        beamShader.begin();
+        try {
+            beamShader.setUniformMatrix("u_projViewTrans", worldCamera.combined);
+            beamShader.setUniformf("u_intensity", 1.0f);
+            flashlightBeamMesh.render(beamShader, GL20.GL_TRIANGLES, 0, offset / BEAM_VERTEX_STRIDE);
+        } finally {
+            beamShader.end();
+            gl.glDepthMask(true);
+            gl.glDisable(GL30.GL_BLEND);
+            if (cullingWasEnabled) {
+                gl.glEnable(GL30.GL_CULL_FACE);
+            }
+        }
+    }
+
+    private void drawImpactSparks(GL30 gl, float[] state) {
+        int data = RustFpsBridge.IMPACT_FX_DATA_START;
+        float intensity = clamp(state[data + 3], 0.0f, 1.0f);
+        if (intensity <= 0.01f) {
+            return;
+        }
+
+        // The burst is a visual-only camera-facing fan at the authoritative
+        // Rust impact point. Its direction is deterministic, so it allocates
+        // nothing and remains stable across frames.
+        muzzleFlashCenter.set(state[data], state[data + 1], state[data + 2])
+                .mulAdd(worldCamera.direction, -0.008f);
+        impactSparkBasisRight.set(worldCamera.direction).crs(worldCamera.up);
+        if (impactSparkBasisRight.len2() <= 0.000001f) {
+            impactSparkBasisRight.set(1.0f, 0.0f, 0.0f);
+        }
+        impactSparkBasisRight.nor();
+        impactSparkBasisUp.set(impactSparkBasisRight).crs(worldCamera.direction).nor();
+
+        float age = 1.0f - intensity;
+        float travel = age * 0.10f;
+        float streakLength = 0.018f + intensity * 0.040f;
+        float phase = (muzzleFlashCenter.x * 0.73f + muzzleFlashCenter.y * 0.41f) * 0.37f;
+        int offset = 0;
+        for (int i = 0; i < 6; i++) {
+            float angle = phase + i * 1.04719755f;
+            float cosine = (float)Math.cos(angle);
+            float sine = (float)Math.sin(angle);
+            impactSparkDirection.set(impactSparkBasisRight).scl(cosine)
+                    .mulAdd(impactSparkBasisUp, sine);
+            impactSparkStart.set(muzzleFlashCenter)
+                    .mulAdd(impactSparkDirection, travel);
+            impactSparkEnd.set(impactSparkStart)
+                    .mulAdd(impactSparkDirection, streakLength * (0.70f + 0.30f * (i & 1)));
+
+            beamUp.set(impactSparkEnd).sub(impactSparkStart).nor();
+            beamRight.set(beamUp).crs(worldCamera.direction);
+            if (beamRight.len2() <= 0.000001f) {
+                beamRight.set(worldCamera.up).crs(beamUp);
+            }
+            if (beamRight.len2() <= 0.000001f) {
+                beamRight.set(1.0f, 0.0f, 0.0f);
+            }
+            beamRight.nor();
+
+            offset = appendTracerQuad(offset, impactSparkStart, impactSparkEnd, 0.0028f,
+                    1.0f, 0.31f, 0.045f, intensity * 0.82f);
+            offset = appendTracerQuad(offset, impactSparkStart, impactSparkEnd, 0.00075f,
+                    1.0f, 0.88f, 0.58f, intensity);
+        }
+        if (offset == 0) {
+            return;
+        }
+        flashlightBeamMesh.setVertices(flashlightBeamVertices, 0, offset);
+
+        boolean cullingWasEnabled = gl.glIsEnabled(GL30.GL_CULL_FACE);
+        gl.glEnable(GL30.GL_BLEND);
+        gl.glBlendEquation(GL30.GL_FUNC_ADD);
+        gl.glBlendFunc(GL30.GL_ONE, GL30.GL_ONE);
+        gl.glDepthMask(false);
+        gl.glDisable(GL30.GL_CULL_FACE);
+        beamShader.begin();
+        try {
+            beamShader.setUniformMatrix("u_projViewTrans", worldCamera.combined);
+            beamShader.setUniformf("u_intensity", 1.0f);
+            flashlightBeamMesh.render(beamShader, GL20.GL_TRIANGLES, 0,
+                    offset / BEAM_VERTEX_STRIDE);
+        } finally {
+            beamShader.end();
+            gl.glDepthMask(true);
+            gl.glDisable(GL30.GL_BLEND);
+            if (cullingWasEnabled) {
+                gl.glEnable(GL30.GL_CULL_FACE);
+            }
+        }
+    }
+
+    private int appendTracerQuad(int offset, Vector3 start, Vector3 end, float halfWidth,
+                                 float red, float green, float blue, float intensity) {
+        offset = putTracerVertex(offset, start, 1.0f, halfWidth,
+                red, green, blue, intensity);
+        offset = putTracerVertex(offset, end, 1.0f, halfWidth,
+                red, green, blue, intensity);
+        offset = putTracerVertex(offset, end, -1.0f, halfWidth,
+                red, green, blue, intensity);
+        offset = putTracerVertex(offset, start, 1.0f, halfWidth,
+                red, green, blue, intensity);
+        offset = putTracerVertex(offset, end, -1.0f, halfWidth,
+                red, green, blue, intensity);
+        return putTracerVertex(offset, start, -1.0f, halfWidth,
+                red, green, blue, intensity);
+    }
+
+    private int putTracerVertex(int offset, Vector3 centre, float sideSign, float halfWidth,
+                                float red, float green, float blue, float intensity) {
+        flashlightBeamVertices[offset] = centre.x + beamRight.x * sideSign * halfWidth;
+        flashlightBeamVertices[offset + 1] = centre.y + beamRight.y * sideSign * halfWidth;
+        flashlightBeamVertices[offset + 2] = centre.z + beamRight.z * sideSign * halfWidth;
+        flashlightBeamVertices[offset + 3] = red * intensity;
+        flashlightBeamVertices[offset + 4] = green * intensity;
+        flashlightBeamVertices[offset + 5] = blue * intensity;
+        flashlightBeamVertices[offset + 6] = 1.0f;
+        return offset + BEAM_VERTEX_STRIDE;
+    }
+
     private int buildFlashlightBeamVertices(Vector3 origin, Vector3 direction, float intensity) {
         beamRight.set(direction).crs(beamWorldUp);
         if (beamRight.len2() < 0.000001f) {
@@ -859,29 +1156,51 @@ public final class FpsGpuRenderer implements AutoCloseable {
     }
 
     private void updateDynamicEnemies(float[] state) {
-        FloatBuilder builder = new FloatBuilder(2_048);
+        FloatBuilder builder = enemyBuilder;
+        builder.clear();
+        ratBillboardVertexCount = 0;
+        ratShadowVertexCount = 0;
         int count = Math.max(0, Math.min(RustFpsBridge.MAX_ENEMIES,
                 (int)state[RustFpsBridge.ENEMY_COUNT]));
         float playerX = state[RustFpsBridge.PLAYER_X];
         float playerY = state[RustFpsBridge.PLAYER_Y];
+        float yaw = state[RustFpsBridge.PLAYER_YAW];
+        float cameraRightX = (float)Math.cos(yaw);
+        float cameraRightY = -(float)Math.sin(yaw);
+        float cameraForwardX = (float)Math.sin(yaw);
+        float cameraForwardY = (float)Math.cos(yaw);
 
         for (int index = 0; index < count; index++) {
             int base = RustFpsBridge.ENEMY_DATA_START + index * RustFpsBridge.ENEMY_DATA_STRIDE;
+            float x = state[base];
+            float y = state[base + 1];
+            int visualKind = Math.max(0, Math.min(23, (int)state[base + 4]));
+
+            if (visualKind == 1) {
+                int renderBase = RustFpsBridge.ENEMY_RENDER_DATA_START
+                        + index * RustFpsBridge.ENEMY_RENDER_DATA_STRIDE;
+                if (state[renderBase + 3] < 0.5f) {
+                    continue;
+                }
+                appendRatShadow(x, y, state[renderBase + 2],
+                        cameraRightX, cameraRightY, cameraForwardX, cameraForwardY);
+                appendRatBillboard(x, y, state[renderBase + 2],
+                        (int)state[renderBase], state[renderBase + 1] > 0.5f,
+                        cameraRightX, cameraRightY);
+                continue;
+            }
             if (state[base + 3] < 0.5f) {
                 continue;
             }
-            float x = state[base];
-            float y = state[base + 1];
+
             float dx = playerX - x;
             float dy = playerY - y;
-            float yaw = (float)Math.atan2(dx, dy);
-            float forwardX = (float)Math.sin(yaw);
-            float forwardY = (float)Math.cos(yaw);
-            float rightX = (float)Math.cos(yaw);
-            float rightY = -(float)Math.sin(yaw);
+            float enemyYaw = (float)Math.atan2(dx, dy);
+            float forwardX = (float)Math.sin(enemyYaw);
+            float forwardY = (float)Math.cos(enemyYaw);
+            float rightX = (float)Math.cos(enemyYaw);
+            float rightY = -(float)Math.sin(enemyYaw);
             float hpFraction = clamp(state[base + 2] / 80.0f, 0.0f, 1.0f);
-            int visualKind = Math.max(0, Math.min(23, (int)state[base + 4]));
-
             appendEnemyArchetype(builder, visualKind, x, y,
                     forwardX, forwardY, rightX, rightY, hpFraction);
         }
@@ -892,6 +1211,136 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
         if (enemyVertexCount > 0) {
             enemyMesh.setVertices(builder.data, 0, builder.size);
+        }
+        if (ratBillboardVertexCount > 0) {
+            ratBillboardMesh.setVertices(ratBillboardVertices, 0, ratBillboardVertexCount * 5);
+        }
+        if (ratShadowVertexCount > 0) {
+            ratShadowMesh.setVertices(ratShadowVertices, 0, ratShadowVertexCount * 5);
+        }
+    }
+
+    private void appendRatBillboard(float x, float y, float floorZ, int frame,
+                                    boolean flip, float rightX, float rightY) {
+        int frameIndex = Math.max(0, Math.min(63, frame));
+        int column = frameIndex % 16;
+        int row = frameIndex / 16;
+        // Sample texel centres rather than atlas cell edges; nearest filtering
+        // then cannot pull a neighbour frame into a 16x15 pixel sprite.
+        float uLeft = (column * 16.0f + 0.5f) / 256.0f;
+        float uRight = (column * 16.0f + 15.5f) / 256.0f;
+        if (flip) {
+            float swap = uLeft;
+            uLeft = uRight;
+            uRight = swap;
+        }
+        float vTop = (row * 15.0f + 0.5f) / 64.0f;
+        float vBottom = (row * 15.0f + 14.5f) / 64.0f;
+        float halfWidth = 0.45f;
+        float topZ = floorZ + 0.86f;
+        float leftX = x - rightX * halfWidth;
+        float leftY = y - rightY * halfWidth;
+        float rightVertexX = x + rightX * halfWidth;
+        float rightVertexY = y + rightY * halfWidth;
+        int at = ratBillboardVertexCount * 5;
+        // Match Noosa Image.updateFrame(): frame.top is sampled at the
+        // bottom screen vertices, while frame.bottom is sampled at the top.
+        at = writeBillboardVertex(ratBillboardVertices, at, leftX, leftY, floorZ, uLeft, vTop);
+        at = writeBillboardVertex(ratBillboardVertices, at, rightVertexX, rightVertexY,
+                floorZ, uRight, vTop);
+        at = writeBillboardVertex(ratBillboardVertices, at, rightVertexX, rightVertexY,
+                topZ, uRight, vBottom);
+        at = writeBillboardVertex(ratBillboardVertices, at, leftX, leftY, floorZ, uLeft, vTop);
+        at = writeBillboardVertex(ratBillboardVertices, at, rightVertexX, rightVertexY,
+                topZ, uRight, vBottom);
+        writeBillboardVertex(ratBillboardVertices, at, leftX, leftY, topZ, uLeft, vBottom);
+        ratBillboardVertexCount += 6;
+    }
+
+    private void appendRatShadow(float x, float y, float floorZ,
+                                 float rightX, float rightY, float forwardX, float forwardY) {
+        float halfWidth = 0.34f;
+        float halfDepth = 0.16f;
+        float z = floorZ + 0.012f;
+        float leftX = x - rightX * halfWidth;
+        float leftY = y - rightY * halfWidth;
+        float rightVertexX = x + rightX * halfWidth;
+        float rightVertexY = y + rightY * halfWidth;
+        float backX = -forwardX * halfDepth;
+        float backY = -forwardY * halfDepth;
+        float frontX = forwardX * halfDepth;
+        float frontY = forwardY * halfDepth;
+        int at = ratShadowVertexCount * 5;
+        at = writeBillboardVertex(ratShadowVertices, at,
+                leftX + backX, leftY + backY, z, 0.0f, 0.0f);
+        at = writeBillboardVertex(ratShadowVertices, at,
+                rightVertexX + backX, rightVertexY + backY, z, 1.0f, 0.0f);
+        at = writeBillboardVertex(ratShadowVertices, at,
+                rightVertexX + frontX, rightVertexY + frontY, z, 1.0f, 1.0f);
+        at = writeBillboardVertex(ratShadowVertices, at,
+                leftX + backX, leftY + backY, z, 0.0f, 0.0f);
+        at = writeBillboardVertex(ratShadowVertices, at,
+                rightVertexX + frontX, rightVertexY + frontY, z, 1.0f, 1.0f);
+        writeBillboardVertex(ratShadowVertices, at,
+                leftX + frontX, leftY + frontY, z, 0.0f, 1.0f);
+        ratShadowVertexCount += 6;
+    }
+
+    private static int writeBillboardVertex(float[] vertices, int offset,
+                                            float x, float y, float z, float u, float v) {
+        vertices[offset] = x;
+        vertices[offset + 1] = y;
+        vertices[offset + 2] = z;
+        vertices[offset + 3] = u;
+        vertices[offset + 4] = v;
+        return offset + 5;
+    }
+
+    private void drawRatBillboards(GL30 gl, Vector3 lampPosition,
+                                   Vector3 lampDirection, float lampIntensity) {
+        if (ratBillboardVertexCount <= 0 && ratShadowVertexCount <= 0) {
+            return;
+        }
+        boolean cullingWasEnabled = gl.glIsEnabled(GL30.GL_CULL_FACE);
+        gl.glDisable(GL30.GL_CULL_FACE);
+        ratBillboardShader.begin();
+        try {
+            ratBillboardShader.setUniformMatrix("u_projViewTrans", worldCamera.combined);
+            ratBillboardShader.setUniformMatrix("u_view", worldCamera.view);
+            ratBillboardShader.setUniformf("u_flashlightPos",
+                    lampPosition.x, lampPosition.y, lampPosition.z);
+            ratBillboardShader.setUniformf("u_flashlightDirection",
+                    lampDirection.x, lampDirection.y, lampDirection.z);
+            ratBillboardShader.setUniformf("u_flashlightColor", 0.80f, 0.87f, 1.0f);
+            ratBillboardShader.setUniformf("u_flashlightIntensity", lampIntensity);
+            ratBillboardShader.setUniformf("u_fogColor", 0.008f, 0.010f, 0.014f);
+            ratBillboardShader.setUniformf("u_fogDensity", 0.075f);
+            ratBillboardShader.setUniformi("u_texture", 0);
+
+            if (ratShadowVertexCount > 0) {
+                gl.glEnable(GL30.GL_BLEND);
+                gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+                gl.glDepthMask(false);
+                ratBillboardShader.setUniformf("u_shadowPass", 1.0f);
+                ratShadowMesh.render(ratBillboardShader, GL20.GL_TRIANGLES,
+                        0, ratShadowVertexCount);
+                gl.glDepthMask(true);
+                gl.glDisable(GL30.GL_BLEND);
+            }
+
+            if (ratBillboardVertexCount > 0) {
+                ratTexture.bind(0);
+                ratBillboardShader.setUniformf("u_shadowPass", 0.0f);
+                ratBillboardMesh.render(ratBillboardShader, GL20.GL_TRIANGLES,
+                        0, ratBillboardVertexCount);
+            }
+        } finally {
+            ratBillboardShader.end();
+            if (cullingWasEnabled) {
+                gl.glEnable(GL30.GL_CULL_FACE);
+            }
+            gl.glDepthMask(true);
+            gl.glDisable(GL30.GL_BLEND);
         }
     }
 
@@ -905,7 +1354,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                         fx, fy, rx, ry, 0.18f, 0.16f, 0.13f);
                 appendEnemyOctahedron(out, x + fx * 0.25f, y + fy * 0.25f,
                         0.47f, 0.14f, 0.16f, fx, fy, rx, ry, 0.25f, 0.21f, 0.17f);
-                for (int side : new int[] {-1, 1}) {
+                for (int side = -1; side <= 1; side += 2) {
                     appendEnemyBox(out, x + fx * 0.18f + rx * side * 0.10f,
                             y + fy * 0.18f + ry * side * 0.10f,
                             0.20f, 0.10f, 0.045f, 0.16f,
@@ -940,7 +1389,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 appendEnemyBox(out, x + fx * 0.26f, y + fy * 0.26f,
                         1.36f, 0.15f, 0.075f, 0.075f,
                         fx, fy, rx, ry, 0.30f, 0.18f, 0.11f);
-                for (int side : new int[] {-1, 1}) {
+                for (int side = -1; side <= 1; side += 2) {
                     appendEnemyBox(out, x + rx * side * 0.22f, y + ry * side * 0.22f,
                             1.49f, 0.055f, 0.055f, 0.17f,
                             fx, fy, rx, ry, 0.28f, 0.18f, 0.11f);
@@ -954,7 +1403,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             case 4: // Crab family: wide shell, six legs and two claws.
                 appendEnemyOctahedron(out, x, y, 0.51f, 0.28f, 0.42f,
                         fx, fy, rx, ry, 0.28f, 0.19f, 0.12f);
-                for (int side : new int[] {-1, 1}) {
+                for (int side = -1; side <= 1; side += 2) {
                     for (int leg = 0; leg < 3; leg++) {
                         float distance = 0.12f - leg * 0.18f;
                         appendEnemyBox(out,
@@ -1005,7 +1454,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 appendEnemyOctahedron(out, x + fx * 0.05f, y + fy * 0.05f,
                         1.65f, 0.20f, 0.22f, fx, fy, rx, ry,
                         0.28f, 0.20f, 0.15f);
-                for (int side : new int[] {-1, 1}) {
+                for (int side = -1; side <= 1; side += 2) {
                     appendEnemyBox(out, x + rx * side * 0.35f, y + ry * side * 0.35f,
                             0.96f, 0.12f, 0.14f, 0.42f,
                             fx, fy, rx, ry, 0.25f, 0.18f, 0.13f);
@@ -1024,7 +1473,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 }
                 appendEnemyOctahedron(out, x, y, 1.45f, 0.15f, 0.17f,
                         fx, fy, rx, ry, 0.72f, 0.66f, 0.50f);
-                for (int side : new int[] {-1, 1}) {
+                for (int side = -1; side <= 1; side += 2) {
                     appendEnemyBox(out, x + rx * side * 0.25f, y + ry * side * 0.25f,
                             0.73f, 0.07f, 0.07f, 0.30f,
                             fx, fy, rx, ry, 0.53f, 0.48f, 0.35f);
@@ -1041,7 +1490,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 appendEnemyOctahedron(out, x + fx * 0.29f, y + fy * 0.29f,
                         0.91f, 0.09f, 0.12f, fx, fy, rx, ry,
                         0.60f, 0.18f, 0.08f);
-                for (int side : new int[] {-1, 1}) {
+                for (int side = -1; side <= 1; side += 2) {
                     appendEnemyBox(out, x + rx * side * 0.32f, y + ry * side * 0.32f,
                             0.38f, 0.09f, 0.10f, 0.35f,
                             fx, fy, rx, ry, 0.12f, 0.14f, 0.15f);
@@ -1099,7 +1548,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 appendEnemyOctahedron(out, x + fx * 0.20f, y + fy * 0.20f,
                         1.10f, 0.10f, 0.10f, fx, fy, rx, ry,
                         0.75f, 0.20f, 0.10f);
-                for (int side : new int[] {-1, 1}) {
+                for (int side = -1; side <= 1; side += 2) {
                     appendEnemyBox(out, x + rx * side * 0.30f, y + ry * side * 0.30f,
                             1.10f, 0.09f, 0.11f, 0.035f,
                             fx, fy, rx, ry, 0.22f, 0.15f, 0.11f);
@@ -1128,7 +1577,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 appendEnemyOctahedron(out, x + fx * 0.05f, y + fy * 0.05f,
                         1.05f, 0.11f, 0.12f, fx, fy, rx, ry,
                         0.80f, 0.32f, 0.10f);
-                for (int side : new int[] {-1, 1}) {
+                for (int side = -1; side <= 1; side += 2) {
                     appendEnemyBox(out, x + rx * side * 0.20f, y + ry * side * 0.20f,
                             1.34f, 0.055f, 0.07f, 0.21f,
                             fx, fy, rx, ry, 0.70f, 0.31f, 0.10f);
@@ -1157,7 +1606,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 appendEnemyOctahedron(out, x + fx * 0.05f, y + fy * 0.05f,
                         1.52f, 0.15f, 0.16f, fx, fy, rx, ry,
                         0.54f, 0.43f, 0.30f);
-                for (int side : new int[] {-1, 1}) {
+                for (int side = -1; side <= 1; side += 2) {
                     appendEnemyBox(out, x + rx * side * 0.27f, y + ry * side * 0.27f,
                             0.80f, 0.09f, 0.11f, 0.31f,
                             fx, fy, rx, ry, 0.17f, 0.16f, 0.13f);
@@ -1172,7 +1621,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 appendEnemyOctahedron(out, x + fx * 0.04f, y + fy * 0.04f,
                         1.25f, 0.27f, 0.30f, fx, fy, rx, ry,
                         0.32f, 0.39f, 0.20f);
-                for (int side : new int[] {-1, 1}) {
+                for (int side = -1; side <= 1; side += 2) {
                     appendEnemyBox(out, x + rx * side * 0.28f, y + ry * side * 0.28f,
                             0.72f, 0.12f, 0.045f, 0.23f,
                             fx, fy, rx, ry, 0.18f, 0.25f, 0.13f);
@@ -1186,7 +1635,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                         fx, fy, rx, ry, 0.27f, 0.34f, 0.36f);
                 appendEnemyOctahedron(out, x, y, 1.48f, 0.23f, 0.25f,
                         fx, fy, rx, ry, 0.40f, 0.56f, 0.60f);
-                for (int side : new int[] {-1, 1}) {
+                for (int side = -1; side <= 1; side += 2) {
                     appendEnemyOctahedron(out, x + rx * side * 0.30f,
                             y + ry * side * 0.30f, 1.02f, 0.13f, 0.16f,
                             fx, fy, rx, ry, 0.25f, 0.43f, 0.48f);
@@ -1204,7 +1653,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 appendEnemyOctahedron(out, x + fx * 0.05f, y + fy * 0.05f,
                         1.52f, 0.18f, 0.19f, fx, fy, rx, ry,
                         0.35f, 0.14f, 0.10f);
-                for (int side : new int[] {-1, 1}) {
+                for (int side = -1; side <= 1; side += 2) {
                     appendEnemyBox(out, x + rx * side * 0.42f, y + ry * side * 0.42f,
                             1.12f, 0.12f, 0.27f, 0.065f,
                             fx, fy, rx, ry, 0.17f, 0.075f, 0.07f);
@@ -1224,7 +1673,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 appendEnemyOctahedron(out, x + fx * 0.06f, y + fy * 0.06f,
                         2.02f, 0.19f, 0.21f, fx, fy, rx, ry,
                         0.47f, 0.34f, 0.21f);
-                for (int side : new int[] {-1, 1}) {
+                for (int side = -1; side <= 1; side += 2) {
                     appendEnemyBox(out, x + rx * side * 0.40f, y + ry * side * 0.40f,
                             1.44f, 0.15f, 0.19f, 0.44f,
                             fx, fy, rx, ry, 0.28f, 0.20f, 0.13f);
@@ -1268,7 +1717,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
     /** Restore the original Shattered Pixel Dungeon floor heaps as world-space props. */
     private void updateDynamicItems(float[] state) {
-        FloatBuilder builder = new FloatBuilder(1_024);
+        FloatBuilder builder = itemBuilder;
+        builder.clear();
         int count = Math.max(0, Math.min(RustFpsBridge.MAX_ITEMS,
                 (int)state[RustFpsBridge.ITEM_COUNT]));
         for (int index = 0; index < count; index++) {
@@ -1494,6 +1944,65 @@ public final class FpsGpuRenderer implements AutoCloseable {
         return createMesh(true, vertexCount);
     }
 
+    private static Mesh createDoorPanelMesh() {
+        FloatBuilder vertices = new FloatBuilder(STRIDE * 60);
+        appendDoorBox(vertices);
+        appendDoorInset(vertices, -0.081f, -1.0f);
+        appendDoorInset(vertices, 0.081f, 1.0f);
+        Mesh mesh = createWorldMesh(vertices.size / STRIDE);
+        mesh.setVertices(vertices.data, 0, vertices.size);
+        return mesh;
+    }
+
+    private static void appendDoorBox(FloatBuilder out) {
+        float x0 = -0.5f, x1 = 0.5f, y0 = -0.08f, y1 = 0.08f, z0 = 0.0f, z1 = 1.0f;
+        float[] wood = {0.235f, 0.125f, 0.064f};
+        appendDoorQuad(out, x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1,
+                0, -1, 0, wood);
+        appendDoorQuad(out, x0, y1, z0, x0, y1, z1, x1, y1, z1, x1, y1, z0,
+                0, 1, 0, wood);
+        appendDoorQuad(out, x0, y1, z0, x0, y0, z0, x0, y0, z1, x0, y1, z1,
+                -1, 0, 0, wood);
+        appendDoorQuad(out, x1, y0, z0, x1, y1, z0, x1, y1, z1, x1, y0, z1,
+                1, 0, 0, wood);
+        appendDoorQuad(out, x0, y1, z0, x1, y1, z0, x1, y0, z0, x0, y0, z0,
+                0, 0, -1, wood);
+        appendDoorQuad(out, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1,
+                0, 0, 1, wood);
+    }
+
+    private static void appendDoorInset(FloatBuilder out, float faceY, float normalY) {
+        float[] inset = {0.125f, 0.065f, 0.033f};
+        float x0 = -0.38f, x1 = 0.38f;
+        appendDoorQuad(out, x0, faceY, 0.13f, x1, faceY, 0.13f,
+                x1, faceY, 0.43f, x0, faceY, 0.43f,
+                0, normalY, 0, inset);
+        appendDoorQuad(out, x0, faceY, 0.58f, x1, faceY, 0.58f,
+                x1, faceY, 0.88f, x0, faceY, 0.88f,
+                0, normalY, 0, inset);
+    }
+
+    private static void appendDoorQuad(FloatBuilder out,
+                                       float ax, float ay, float az,
+                                       float bx, float by, float bz,
+                                       float cx, float cy, float cz,
+                                       float dx, float dy, float dz,
+                                       float nx, float ny, float nz, float[] color) {
+        appendDoorVertex(out, ax, ay, az, nx, ny, nz, 0.0f, 0.0f, color);
+        appendDoorVertex(out, bx, by, bz, nx, ny, nz, 1.0f, 0.0f, color);
+        appendDoorVertex(out, cx, cy, cz, nx, ny, nz, 1.0f, 1.0f, color);
+        appendDoorVertex(out, ax, ay, az, nx, ny, nz, 0.0f, 0.0f, color);
+        appendDoorVertex(out, cx, cy, cz, nx, ny, nz, 1.0f, 1.0f, color);
+        appendDoorVertex(out, dx, dy, dz, nx, ny, nz, 0.0f, 1.0f, color);
+    }
+
+    private static void appendDoorVertex(FloatBuilder out, float x, float y, float z,
+                                         float nx, float ny, float nz, float u, float v,
+                                         float[] color) {
+        out.vertex(x, y, z, nx, ny, nz, u, v,
+                color[0], color[1], color[2], 1.0f);
+    }
+
     private static Mesh createDynamicWorldMesh(int vertexCount) {
         return createMesh(false, vertexCount);
     }
@@ -1515,6 +2024,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
         if (worldMesh != null) {
             worldMesh.dispose();
         }
+        ratBillboardMesh.dispose();
+        ratShadowMesh.dispose();
+        ratTexture.dispose();
         if (enemyMesh != null) {
             enemyMesh.dispose();
         }
@@ -1528,12 +2040,14 @@ public final class FpsGpuRenderer implements AutoCloseable {
             sceneBuffer.dispose();
         }
         fullscreenQuad.dispose();
+        doorPanelMesh.dispose();
         flashlightBeamMesh.dispose();
         muzzleFlashMesh.dispose();
         worldShader.dispose();
         beamShader.dispose();
         flashShader.dispose();
         postShader.dispose();
+        ratBillboardShader.dispose();
     }
 
     private static final class FloatBuilder {
@@ -1544,12 +2058,25 @@ public final class FpsGpuRenderer implements AutoCloseable {
             data = new float[Math.max(capacity, STRIDE * 36)];
         }
 
-        void vertex(float... values) {
-            if (values.length != STRIDE) {
-                throw new IllegalArgumentException("GPU vertex has an invalid stride");
-            }
+        void clear() {
+            size = 0;
+        }
+
+        void vertex(float x, float y, float z, float nx, float ny, float nz,
+                    float u, float v, float red, float green, float blue, float alpha) {
             ensure(size + STRIDE);
-            System.arraycopy(values, 0, data, size, STRIDE);
+            data[size] = x;
+            data[size + 1] = y;
+            data[size + 2] = z;
+            data[size + 3] = nx;
+            data[size + 4] = ny;
+            data[size + 5] = nz;
+            data[size + 6] = u;
+            data[size + 7] = v;
+            data[size + 8] = red;
+            data[size + 9] = green;
+            data[size + 10] = blue;
+            data[size + 11] = alpha;
             size += STRIDE;
         }
 

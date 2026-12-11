@@ -1,6 +1,7 @@
 package com.shatteredpixel.shatteredpixeldungeon.fps;
 
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
+import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
@@ -8,8 +9,10 @@ import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.items.bags.Bag;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
+import com.shatteredpixel.shatteredpixeldungeon.levels.Terrain;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 
 /**
@@ -45,6 +48,15 @@ public final class FpsLevelSnapshot {
     public final int playerHp;
     public final int playerMaxHp;
     public final boolean[] solid;
+    /** Per-cell floor/ceiling elevations in Rust world units. Current campaign generator supplies a flat floor. */
+    public final float[] floorHeights;
+    public final float[] ceilingHeights;
+    /** Stair direction: -1 = none, 0 = +X, 1 = -X, 2 = +Y, 3 = -Y. */
+    public final int[] stairDirections;
+    /** Stair count 0 = none; valid stair profiles use 1..16 steps. */
+    public final int[] stairStepCounts;
+    /** Positive elevation per stair tread, in Rust world units. */
+    public final float[] stairRisePerSteps;
     public final int[] enemyData;
     /** Live original Mob references in the same order as enemyData. */
     public final Mob[] enemyRefs;
@@ -79,6 +91,14 @@ public final class FpsLevelSnapshot {
         this.playerHp = playerHp;
         this.playerMaxHp = Math.max(1, playerMaxHp);
         this.solid = solid;
+        int area = width * height;
+        this.floorHeights = new float[area];
+        this.ceilingHeights = new float[area];
+        Arrays.fill(this.ceilingHeights, 2.8f);
+        this.stairDirections = new int[area];
+        Arrays.fill(this.stairDirections, -1);
+        this.stairStepCounts = new int[area];
+        this.stairRisePerSteps = new float[area];
         this.enemyData = enemyData;
         this.enemyRefs = enemyRefs;
         this.totalEnemies = totalEnemies;
@@ -102,6 +122,15 @@ public final class FpsLevelSnapshot {
                 || level.map == null || level.map.length != area
                 || level.solid == null || level.solid.length != area) {
             throw new IllegalStateException("The current dungeon floor is outside the supported FPS map bounds");
+        }
+
+        // The FPS camera may be entered while the Hero is standing in a
+        // closed doorway. Open that exact cell through Level's data/flag path
+        // only: Door.enter() also refreshes the legacy 2D CharSprite/FOV scene,
+        // which is not active while Rust owns the real-time scene.
+        if (hero.pos >= 0 && hero.pos < level.map.length
+                && level.map[hero.pos] == Terrain.DOOR) {
+            Level.set(hero.pos, Terrain.OPEN_DOOR, level);
         }
 
         int[] tileTypes = level.map.clone();
@@ -223,6 +252,41 @@ public final class FpsLevelSnapshot {
     }
 
     /**
+     * Override a cell's elevation when an authored campaign or test-level
+     * generator provides explicit 3D terrain metadata. Existing Pixel Dungeon
+     * campaign levels leave this untouched and therefore remain exactly flat.
+     */
+    public void setCellElevation(int cell, float floor, float ceiling) {
+        if (cell < 0 || cell >= floorHeights.length
+                || Float.isNaN(floor) || Float.isInfinite(floor)
+                || Float.isNaN(ceiling) || Float.isInfinite(ceiling)
+                || ceiling <= floor
+                || (stairStepCounts[cell] > 0
+                    && floor + stairStepCounts[cell] * stairRisePerSteps[cell] >= ceiling)) {
+            throw new IllegalArgumentException("Invalid FPS floor/ceiling elevation");
+        }
+        floorHeights[cell] = floor;
+        ceilingHeights[cell] = ceiling;
+    }
+
+    /**
+     * Attach a five-strip (or otherwise bounded) staircase profile to one open
+     * tile. Direction values match Rust StairDirection's stable JNI encoding.
+     */
+    public void setStairProfile(int cell, int direction, int steps, float risePerStep) {
+        if (cell < 0 || cell >= stairDirections.length || solid[cell]
+                || direction < 0 || direction > 3 || steps < 1 || steps > 16
+                || Float.isNaN(risePerStep) || Float.isInfinite(risePerStep)
+                || risePerStep <= 0.0f
+                || floorHeights[cell] + steps * risePerStep >= ceilingHeights[cell]) {
+            throw new IllegalArgumentException("Invalid FPS stair profile");
+        }
+        stairDirections[cell] = direction;
+        stairStepCounts[cell] = steps;
+        stairRisePerSteps[cell] = risePerStep;
+    }
+
+    /**
      * True only while the exact generated campaign Level and its identity are
      * still active. Equal dimensions do not make a different floor the same floor.
      */
@@ -252,6 +316,40 @@ public final class FpsLevelSnapshot {
             throw new IllegalStateException("The active campaign floor no longer matches the FPS snapshot");
         }
         return level.map.clone();
+    }
+
+    /**
+     * Open a normal wooden door without invoking the old GameScene/CharSprite
+     * presentation callbacks. Rust's world mesh receives the updated cell via
+     * the normal campaign snapshot synchronization.
+     */
+    public boolean openDoorForFps(int cell) {
+        Level level = requireCurrentFloor();
+        if (cell < 0 || cell >= level.map.length || level.map[cell] != Terrain.DOOR) {
+            return false;
+        }
+        Level.set(cell, Terrain.OPEN_DOOR, level);
+        return true;
+    }
+
+    /**
+     * Mirror Char.move()/Door.leave() when leaving an open doorway, without
+     * touching the inactive 2D sprite graph. A heap or another actor keeps the
+     * doorway open exactly as in the campaign rules.
+     */
+    public boolean closeDoorForFps(int cell) {
+        Level level = requireCurrentFloor();
+        if (cell < 0 || cell >= level.map.length || level.map[cell] != Terrain.OPEN_DOOR
+                || level.heaps.get(cell) != null) {
+            return false;
+        }
+        for (Char character : Actor.chars()) {
+            if (character != Dungeon.hero && character.pos == cell) {
+                return false;
+            }
+        }
+        Level.set(cell, Terrain.DOOR, level);
+        return true;
     }
 
     /** Re-copy the legacy collision flags after campaign interactions. */

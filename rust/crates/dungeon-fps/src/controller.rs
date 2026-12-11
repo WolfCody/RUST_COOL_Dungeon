@@ -2,6 +2,7 @@
 
 use crate::ray::{AimRay, RayError, Vec3};
 use core::f32::consts::{FRAC_PI_2, TAU};
+use dungeon_core::terrain_height::HeightField;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Vec2 {
@@ -38,12 +39,14 @@ pub struct GridCollision<'a> {
     width: usize,
     height: usize,
     solid: &'a [bool],
+    height_field: Option<&'a HeightField>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CollisionError {
     EmptyMap,
     CellCountMismatch { expected: usize, actual: usize },
+    HeightFieldMismatch,
 }
 
 impl<'a> GridCollision<'a> {
@@ -62,7 +65,67 @@ impl<'a> GridCollision<'a> {
             width,
             height,
             solid,
+            height_field: None,
         })
+    }
+
+    /// Attach the same validated floor profile used by the world-mesh builder.
+    pub fn with_height_field(
+        width: usize,
+        height: usize,
+        solid: &'a [bool],
+        height_field: &'a HeightField,
+    ) -> Result<Self, CollisionError> {
+        if height_field.width() != width || height_field.height() != height {
+            return Err(CollisionError::HeightFieldMismatch);
+        }
+        let mut collision = Self::new(width, height, solid)?;
+        collision.height_field = Some(height_field);
+        Ok(collision)
+    }
+
+    /// Returns the walkable floor elevation under a world-space position.
+    pub fn floor_height_at(self, position: Vec2) -> Option<f32> {
+        self.height_field
+            .and_then(|field| field.floor_at(position.x, position.y))
+            .map(|sample| sample.height)
+    }
+
+    /// Check a short movement segment without skipping a staircase riser.
+    /// Horizontal wall sliding remains the responsibility of can_occupy.
+    pub fn can_traverse(self, from: Vec2, to: Vec2, radius: f32) -> bool {
+        let Some(field) = self.height_field else {
+            return self.can_occupy(to, radius);
+        };
+        let distance = (to.x - from.x).hypot(to.y - from.y);
+        let samples = (distance / 0.05).ceil().max(1.0) as usize;
+        let Some(mut previous_floor) = field.floor_at(from.x, from.y).map(|sample| sample.height)
+        else {
+            return false;
+        };
+
+        for sample_index in 1..=samples {
+            let alpha = sample_index as f32 / samples as f32;
+            let position = Vec2::new(
+                from.x + (to.x - from.x) * alpha,
+                from.y + (to.y - from.y) * alpha,
+            );
+            if !self.can_occupy(position, radius) {
+                return false;
+            }
+            let Some(current_floor) = field
+                .floor_at(position.x, position.y)
+                .map(|sample| sample.height)
+            else {
+                return false;
+            };
+            let rise = current_floor - previous_floor;
+            if rise > MAX_STEP_UP || rise < -MAX_SAFE_DROP {
+                return false;
+            }
+            previous_floor = current_floor;
+        }
+        true
     }
 
     /// Returns the horizontal cell count in the collision snapshot.
@@ -135,7 +198,8 @@ impl Default for ControllerConfig {
             acceleration: 24.0,
             ground_friction: 18.0,
             collision_radius: 0.22,
-            eye_height: 0.68,
+            // Match the GLES world camera's actual eye height.
+            eye_height: 1.36,
         }
     }
 }
@@ -179,6 +243,8 @@ pub struct ControlInput {
 pub struct PlayerController {
     position: Vec2,
     velocity: Vec2,
+    /// Smoothed elevation of the player's feet; camera and aim share this value.
+    floor_height: f32,
     yaw_radians: f32,
     pitch_radians: f32,
     recoil_yaw_offset: f32,
@@ -207,6 +273,7 @@ impl PlayerController {
         Ok(Self {
             position,
             velocity: Vec2::default(),
+            floor_height: 0.0,
             yaw_radians: yaw_radians.rem_euclid(TAU),
             pitch_radians: 0.0,
             recoil_yaw_offset: 0.0,
@@ -232,6 +299,19 @@ impl PlayerController {
 
     pub const fn velocity(self) -> Vec2 {
         self.velocity
+    }
+
+    pub const fn floor_height(self) -> f32 {
+        self.floor_height
+    }
+
+    /// Set the initial floor after spawning or synchronizing to a campaign floor.
+    pub fn sync_floor_height(&mut self, floor_height: f32) -> Result<(), ControllerError> {
+        if !floor_height.is_finite() {
+            return Err(ControllerError::NonFiniteInput);
+        }
+        self.floor_height = floor_height;
+        Ok(())
     }
 
     /// Effective yaw includes the decaying lateral impulse from the weapon.
@@ -263,11 +343,29 @@ impl PlayerController {
 
     pub fn aim_ray(self) -> Result<AimRay, ControllerError> {
         AimRay::from_angles(
-            Vec3::new(self.position.x, self.position.y, self.config.eye_height),
+            Vec3::new(
+                self.position.x,
+                self.position.y,
+                self.floor_height + self.config.eye_height,
+            ),
             self.yaw_radians(),
             self.pitch_radians(),
         )
         .map_err(ControllerError::AimRay)
+    }
+
+    /// Predict the aim ray after one fixed controller step without mutating
+    /// the live player. World queries can use this exact ray before the
+    /// transaction, then pass their obstruction result into FpsRuntime::step.
+    pub fn preview_aim_ray(
+        self,
+        delta_seconds: f32,
+        input: ControlInput,
+        collision: GridCollision<'_>,
+    ) -> Result<AimRay, ControllerError> {
+        let mut preview = self;
+        preview.update(delta_seconds, input, collision)?;
+        preview.aim_ray()
     }
 
     /// Apply a small camera-space weapon impulse without changing movement.
@@ -358,7 +456,7 @@ impl PlayerController {
             self.position.x + self.velocity.x * delta_seconds,
             self.position.y,
         );
-        if collision.can_occupy(next_x, self.config.collision_radius) {
+        if collision.can_traverse(self.position, next_x, self.config.collision_radius) {
             self.position.x = next_x.x;
         } else {
             self.velocity.x = 0.0;
@@ -368,14 +466,22 @@ impl PlayerController {
             self.position.x,
             self.position.y + self.velocity.y * delta_seconds,
         );
-        if collision.can_occupy(next_y, self.config.collision_radius) {
+        if collision.can_traverse(self.position, next_y, self.config.collision_radius) {
             self.position.y = next_y.y;
         } else {
             self.velocity.y = 0.0;
         }
+
+        if let Some(target_floor) = collision.floor_height_at(self.position) {
+            let response = 1.0 - (-15.0 * delta_seconds).exp();
+            self.floor_height += (target_floor - self.floor_height) * response;
+        }
         Ok(())
     }
 }
+
+const MAX_STEP_UP: f32 = 0.22;
+const MAX_SAFE_DROP: f32 = 0.35;
 
 fn move_towards(current: Vec2, target: Vec2, max_delta: f32) -> Vec2 {
     let difference = target.minus(current);
@@ -393,6 +499,9 @@ impl core::fmt::Display for CollisionError {
             Self::EmptyMap => f.write_str("collision map dimensions must be non-zero"),
             Self::CellCountMismatch { expected, actual } => {
                 write!(f, "collision map has {actual} cells; expected {expected}")
+            }
+            Self::HeightFieldMismatch => {
+                f.write_str("height field dimensions do not match the collision map")
             }
         }
     }
@@ -425,6 +534,66 @@ mod tests {
 
     fn collision(map: &[bool]) -> GridCollision<'_> {
         GridCollision::new(20, 20, map).unwrap()
+    }
+
+    #[test]
+    fn height_aware_collision_allows_stair_treads_but_rejects_large_drops() {
+        let stairs = HeightField::new(
+            4,
+            1,
+            vec![0.0, 0.0, 1.0, 1.0],
+            vec![2.8, 2.8, 3.8, 3.8],
+            vec![
+                None,
+                Some(dungeon_core::terrain_height::StairProfile::five_steps(
+                    dungeon_core::terrain_height::StairDirection::PositiveX,
+                )),
+                None,
+                None,
+            ],
+        )
+        .unwrap();
+        let solid = [false; 4];
+        let collision = GridCollision::with_height_field(4, 1, &solid, &stairs).unwrap();
+        assert!(collision.can_traverse(Vec2::new(1.05, 0.5), Vec2::new(1.95, 0.5), 0.22));
+        assert!(collision.can_traverse(Vec2::new(1.95, 0.5), Vec2::new(2.5, 0.5), 0.22));
+
+        let drop_field = HeightField::new(
+            4,
+            1,
+            vec![0.0, 1.0, 0.0, 0.0],
+            vec![2.8, 3.8, 2.8, 2.8],
+            vec![None; 4],
+        )
+        .unwrap();
+        let drop_collision = GridCollision::with_height_field(4, 1, &solid, &drop_field).unwrap();
+        assert!(!drop_collision.can_traverse(Vec2::new(1.5, 0.5), Vec2::new(2.5, 0.5), 0.22));
+    }
+
+    #[test]
+    fn camera_and_aim_ray_smooth_toward_the_sampled_floor() {
+        let field = HeightField::flat(20, 20, 1.0, 3.8).unwrap();
+        let solid = open_map();
+        let collision = GridCollision::with_height_field(20, 20, &solid, &field).unwrap();
+        let mut player =
+            PlayerController::new(Vec2::new(10.0, 10.0), 0.0, ControllerConfig::default()).unwrap();
+        let initial = player.aim_ray().unwrap().origin.z;
+        player
+            .update(1.0 / 120.0, ControlInput::default(), collision)
+            .unwrap();
+        let after_one_step = player.aim_ray().unwrap().origin.z;
+        assert!(after_one_step > initial);
+        assert!(after_one_step < 2.36);
+        assert!((player.floor_height() - (after_one_step - 1.36)).abs() < 0.0001);
+    }
+
+    #[test]
+    fn height_field_dimensions_must_match_collision_grid() {
+        let field = HeightField::flat(2, 2, 0.0, 2.8).unwrap();
+        assert!(matches!(
+            GridCollision::with_height_field(2, 3, &[false; 6], &field),
+            Err(CollisionError::HeightFieldMismatch)
+        ));
     }
 
     #[test]
@@ -536,6 +705,28 @@ mod tests {
         assert!((player.yaw_radians() - 0.025).abs() < 0.0001);
         assert_eq!(player.position(), position);
         assert!(player.apply_recoil(f32::NAN, 0.0).is_err());
+    }
+
+    #[test]
+    fn preview_aim_ray_matches_the_next_authoritative_controller_step() {
+        let map = open_map();
+        let collision = collision(&map);
+        let mut player =
+            PlayerController::new(Vec2::new(10.0, 10.0), 0.35, ControllerConfig::default())
+                .unwrap();
+        let controls = ControlInput {
+            move_forward: 0.6,
+            move_right: -0.2,
+            look_delta_x: 38.0,
+            look_delta_y: -12.0,
+            ..ControlInput::default()
+        };
+        let predicted = player
+            .preview_aim_ray(1.0 / 120.0, controls, collision)
+            .unwrap();
+
+        player.update(1.0 / 120.0, controls, collision).unwrap();
+        assert_eq!(player.aim_ray().unwrap(), predicted);
     }
 
     #[test]

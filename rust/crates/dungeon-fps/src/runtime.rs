@@ -525,7 +525,8 @@ mod tests {
         let weapon = WeaponState::new(AK47_GAMEPLAY_PROFILE, 3, 30).unwrap();
         let brain = EnemyBrain::new(7, enemy_position, EnemyConfig::default()).unwrap();
         let health = FpsTargetState::new(7, CharacterVitals::new(40, 40));
-        let enemy = FpsEnemyUnit::new(brain, health, 0.4, 0.5, 0.8).unwrap();
+        // The enemy volume reaches the calibrated 1.36-unit horizontal eye line.
+        let enemy = FpsEnemyUnit::new(brain, health, 0.4, 0.68, 0.8).unwrap();
         FpsRuntime::new(player, player_health, weapon, COMBAT, vec![enemy]).unwrap()
     }
 
@@ -621,7 +622,8 @@ mod tests {
         };
         let brain = EnemyBrain::new(7, Vec2::new(10.0, 16.0), config).unwrap();
         let health = FpsTargetState::new(7, CharacterVitals::new(40, 40));
-        let enemy = FpsEnemyUnit::new(brain, health, 0.4, 0.5, 0.8).unwrap();
+        // The enemy volume reaches the calibrated 1.36-unit horizontal eye line.
+        let enemy = FpsEnemyUnit::new(brain, health, 0.4, 0.68, 0.8).unwrap();
         let mut game = FpsRuntime::new(player, player_health, weapon, COMBAT, vec![enemy]).unwrap();
         let senses = [FpsEnemySense {
             enemy_id: 7,

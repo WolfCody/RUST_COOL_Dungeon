@@ -6,12 +6,13 @@
 
 use dungeon_core::character_damage::CharacterVitals;
 use dungeon_core::inventory::{Inventory, ItemStack};
+use dungeon_core::terrain_height::{HeightField, StairDirection, StairProfile};
 use dungeon_fps::clock::FixedStepClock;
 use dungeon_fps::weapon::{AK102_GAMEPLAY_PROFILE, SAIGA12_GAMEPLAY_PROFILE};
 use dungeon_fps::{
-    CombatProfile, ControlInput, ControllerConfig, EnemyAttackStyle, EnemyBrain, EnemyConfig,
-    FpsEnemySense, FpsEnemyUnit, FpsRuntime, FpsStepInput, FpsTargetState, GridCollision,
-    PlayerController, Vec2, WeaponInput, WeaponState,
+    AimRay, CombatProfile, ControlInput, ControllerConfig, EnemyAttackStyle, EnemyBrain,
+    EnemyConfig, EnemyMode, FpsEnemySense, FpsEnemyUnit, FpsRuntime, FpsStepInput, FpsTargetState,
+    GridCollision, PlayerController, ShotImpact, Vec2, Vec3, WeaponInput, WeaponState,
 };
 use dungeon_render::camera::CameraEffects;
 use dungeon_render::raycast::GridRaycaster;
@@ -19,7 +20,7 @@ use dungeon_render::viewmodel::{
     fps_viewmodel_triangle_count, render_ak47_viewmodel_gpu, render_saiga12_viewmodel_gpu,
     ViewmodelPose, GPU_VIEWMODEL_METADATA_FLOATS, GPU_VIEWMODEL_VERTEX_STRIDE,
 };
-use dungeon_render::world_mesh::{build_grid_mesh, WorldMesh};
+use dungeon_render::world_mesh::{build_grid_mesh_with_stairs, WorldMesh};
 use jni::objects::{JBooleanArray, JClass, JFloatArray, JIntArray, JString};
 use jni::sys::{jboolean, jfloat, jint, jlong};
 use jni::JNIEnv;
@@ -32,6 +33,7 @@ const MAX_FRAME_SECONDS: f64 = 0.25;
 const MAX_STEPS_PER_FRAME: u32 = 8;
 const MAX_MAP_CELLS: usize = 65_536;
 const MAX_RAY_DISTANCE: f32 = 64.0;
+const VERTICAL_SURFACE_SAMPLE_STEP: f32 = 0.025;
 const ENEMY_SIGHT_RANGE: f32 = 10.0;
 const ENEMY_RADIUS: f32 = 0.4;
 const MAX_RENDERED_ENEMIES: usize = 32;
@@ -52,12 +54,27 @@ const BACKPACK_ITEMS_START: usize = BACKPACK_ITEM_COUNT_INDEX + 1;
 const BACKPACK_ITEM_STRIDE: usize = 3;
 const BACKPACK_MAX_SLOTS: usize = 32;
 const ACTIVE_WEAPON_INDEX: usize = BACKPACK_ITEMS_START + BACKPACK_MAX_SLOTS * BACKPACK_ITEM_STRIDE;
-const OUTPUT_FLOATS: usize = ACTIVE_WEAPON_INDEX + 1;
+const PLAYER_FLOOR_HEIGHT_INDEX: usize = ACTIVE_WEAPON_INDEX + 1;
+const TRACER_END_X_INDEX: usize = PLAYER_FLOOR_HEIGHT_INDEX + 1;
+const TRACER_END_Y_INDEX: usize = TRACER_END_X_INDEX + 1;
+const TRACER_END_Z_INDEX: usize = TRACER_END_Y_INDEX + 1;
+const TRACER_INTENSITY_INDEX: usize = TRACER_END_Z_INDEX + 1;
+const ENEMY_RENDER_DATA_START: usize = TRACER_INTENSITY_INDEX + 1;
+const ENEMY_RENDER_DATA_STRIDE: usize = 4;
+const IMPACT_FX_DATA_START: usize =
+    ENEMY_RENDER_DATA_START + MAX_RENDERED_ENEMIES * ENEMY_RENDER_DATA_STRIDE;
+const IMPACT_FX_DATA_STRIDE: usize = 4;
+const OUTPUT_FLOATS: usize = IMPACT_FX_DATA_START + IMPACT_FX_DATA_STRIDE;
+const TRACER_LIFETIME_SECONDS: f32 = 0.075;
+const IMPACT_FX_LIFETIME_SECONDS: f32 = 0.12;
+const TRACER_MAX_DISTANCE: f32 = 12.0;
 const BOLT_CYCLE_SECONDS: f32 = 0.05;
 const MUZZLE_FLASH_SECONDS: f32 = 0.045;
 const DOOR_TILE: i32 = 5;
 const OPEN_DOOR_TILE: i32 = 6;
-const DOOR_OPEN_RADIUS: f32 = 1.35;
+const DOOR_OPEN_RADIUS: f32 = 1.65;
+const DOOR_OPEN_SECONDS: f32 = 0.20;
+const DOOR_PANEL_FLOAT_STRIDE: usize = 6;
 const EXIT_EVENT_RADIUS: f32 = 0.62;
 const LOOK_SENSITIVITY_RADIANS_PER_PIXEL: f32 = 0.0040;
 
@@ -72,6 +89,36 @@ const EVENT_SHOTGUN_HULL: u32 = 128;
 const EVENT_FOOTSTEP: u32 = 256;
 const MAGAZINE_INSERT_PROGRESS: f32 = 0.52;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RatAnimation {
+    Idle,
+    Run,
+    Attack,
+    Death,
+}
+
+impl RatAnimation {
+    fn frame(self, elapsed: f32) -> u32 {
+        const IDLE: &[u32] = &[0, 0, 0, 1];
+        const RUN: &[u32] = &[6, 7, 8, 9, 10];
+        const ATTACK: &[u32] = &[2, 3, 4, 5, 0];
+        const DEATH: &[u32] = &[11, 12, 13, 14];
+        let (frames, fps, looped) = match self {
+            Self::Idle => (IDLE, 2.0, true),
+            Self::Run => (RUN, 10.0, true),
+            Self::Attack => (ATTACK, 15.0, false),
+            Self::Death => (DEATH, 10.0, false),
+        };
+        let index = (elapsed.max(0.0) * fps).floor() as usize;
+        let index = if looped {
+            index % frames.len()
+        } else {
+            index.min(frames.len() - 1)
+        };
+        frames[index]
+    }
+}
+
 static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
 static SESSIONS: OnceLock<Mutex<HashMap<jlong, AndroidFpsSession>>> = OnceLock::new();
 
@@ -85,6 +132,7 @@ struct FpsSessionConfig {
     exit_cell: Option<usize>,
     solid: Vec<bool>,
     tile_types: Vec<i32>,
+    height_field: HeightField,
     player_position: Vec2,
     player_yaw: f32,
     enemy_spawns: Vec<(u64, Vec2, i32, EnemyConfig)>,
@@ -134,6 +182,9 @@ struct AndroidFpsSession {
     solid: Vec<bool>,
     tile_types: Vec<i32>,
     enemy_visual_kinds: Vec<i32>,
+    /// Rust-timed original RatSprite animation state, aligned to the stable enemy list.
+    rat_animations: Vec<RatAnimation>,
+    rat_animation_elapsed: Vec<f32>,
     item_snapshots: Vec<FpsItemSnapshot>,
     inventory: Inventory,
     exit_cell: Option<usize>,
@@ -164,8 +215,16 @@ struct AndroidFpsSession {
     last_reload_progress: f32,
     bolt_cycle_remaining: f32,
     muzzle_flash_remaining: f32,
-    floor_heights: Vec<f32>,
-    ceiling_heights: Vec<f32>,
+    /// Short additive world-space tracer effect, independent of hitscan damage.
+    tracer_remaining: f32,
+    tracer_end: Vec3,
+    /// Short visual-only spark burst at the authoritative hitscan impact/world surface.
+    impact_position: Vec3,
+    impact_remaining: f32,
+    /// Per-cell opening animation; values are copied to reusable JNI frame data.
+    door_progress: Vec<f32>,
+    door_panel_data: Vec<f32>,
+    height_field: HeightField,
     world_mesh: WorldMesh,
     world_mesh_revision: u64,
     gpu_weapon_vertices: Vec<f32>,
@@ -209,6 +268,7 @@ impl AndroidFpsSession {
             exit_cell,
             solid,
             tile_types,
+            height_field,
             player_position,
             player_yaw,
             enemy_spawns,
@@ -217,6 +277,7 @@ impl AndroidFpsSession {
             backpack_items,
             player_hp,
         } = config;
+        let rendered_enemy_count = enemy_spawns.len();
         let area = width
             .checked_mul(height)
             .ok_or_else(|| "FPS level dimensions overflow".to_owned())?;
@@ -234,16 +295,22 @@ impl AndroidFpsSession {
         if spawn_cell != entrance_cell {
             return Err("FPS player must spawn at the supplied entrance cell".to_owned());
         }
-        let collision =
-            GridCollision::new(width, height, &solid).map_err(|error| error.to_string())?;
+        let collision = GridCollision::with_height_field(width, height, &solid, &height_field)
+            .map_err(|error| error.to_string())?;
         if !collision.can_occupy(player_position, 0.22) {
             return Err("player spawn is inside a solid cell or outside the map".to_owned());
         }
         let raycaster =
             GridRaycaster::new(width, height, &solid).map_err(|error| error.to_string())?;
-        let player =
+        let mut player =
             PlayerController::new(player_position, player_yaw, ControllerConfig::default())
                 .map_err(|error| error.to_string())?;
+        let spawn_floor = height_field
+            .floor_at(player_position.x, player_position.y)
+            .ok_or_else(|| "FPS player spawn has no valid floor elevation".to_owned())?;
+        player
+            .sync_floor_height(spawn_floor.height)
+            .map_err(|error| error.to_string())?;
         let player_health = FpsTargetState::new(1, CharacterVitals::new(player_hp, player_hp));
         let weapon = WeaponState::new(AK102_GAMEPLAY_PROFILE, 30, u16::MAX)
             .map_err(|error| error.to_string())?;
@@ -321,7 +388,7 @@ impl AndroidFpsSession {
                 .map_err(|error| error.to_string())?;
             let enemy_health =
                 FpsTargetState::new(enemy_id, CharacterVitals::new(enemy_hp, enemy_hp));
-            let enemy = FpsEnemyUnit::new(brain, enemy_health, ENEMY_RADIUS, 0.5, 0.8)
+            let enemy = FpsEnemyUnit::new(brain, enemy_health, ENEMY_RADIUS, 0.68, 0.8)
                 .map_err(|error| error.to_string())?;
             enemies.push(enemy);
         }
@@ -337,20 +404,23 @@ impl AndroidFpsSession {
         )
         .map_err(|error| error.to_string())?;
 
-        // Build immutable GPU-ready geometry once per level. The default
-        // floor/ceiling heights are explicit so later level metadata can feed
-        // non-uniform elevations without changing the mesh contract.
-        let floor_heights = vec![0.0_f32; area];
-        let ceiling_heights = vec![2.8_f32; area];
-        let world_mesh = build_grid_mesh(
+        // Build immutable GPU-ready geometry from the exact same validated
+        // height/stair profile consumed by movement collision.
+        let world_mesh = build_grid_mesh_with_stairs(
             width,
             height,
             &solid,
             &tile_types,
-            &floor_heights,
-            &ceiling_heights,
+            height_field.floor_heights(),
+            height_field.ceiling_heights(),
+            height_field.stair_profiles(),
         )
         .map_err(|error| error.to_string())?;
+        let mut door_progress = vec![0.0_f32; area];
+        for door in &world_mesh.door_panels {
+            door_progress[door.cell] = door.initially_open as u8 as f32;
+        }
+        let door_panel_capacity = world_mesh.door_panels.len() * DOOR_PANEL_FLOAT_STRIDE;
         let gpu_weapon_floats = fps_viewmodel_triangle_count()
             .map_err(|error| error.to_string())?
             .checked_mul(3 * GPU_VIEWMODEL_VERTEX_STRIDE)
@@ -369,7 +439,7 @@ impl AndroidFpsSession {
             )
             .map_err(|error| error.to_string())?;
 
-        Ok(Self {
+        let mut session = Self {
             width,
             height,
             world_seed,
@@ -378,6 +448,8 @@ impl AndroidFpsSession {
             solid,
             tile_types,
             enemy_visual_kinds,
+            rat_animations: vec![RatAnimation::Idle; rendered_enemy_count],
+            rat_animation_elapsed: vec![0.0; rendered_enemy_count],
             item_snapshots,
             inventory,
             exit_cell,
@@ -405,13 +477,20 @@ impl AndroidFpsSession {
             last_reload_progress: 0.0,
             bolt_cycle_remaining: 0.0,
             muzzle_flash_remaining: 0.0,
-            floor_heights,
-            ceiling_heights,
+            tracer_remaining: 0.0,
+            tracer_end: Vec3::default(),
+            impact_position: Vec3::default(),
+            impact_remaining: 0.0,
+            door_progress,
+            door_panel_data: Vec::with_capacity(door_panel_capacity),
+            height_field,
             world_mesh,
             world_mesh_revision: 1,
             gpu_weapon_vertices: vec![0.0; gpu_weapon_floats],
             flashlight_enabled: false,
-        })
+        };
+        session.refresh_door_panel_data();
+        Ok(session)
     }
 
     fn switch_weapon(&mut self) {
@@ -442,28 +521,48 @@ impl AndroidFpsSession {
                 if dx * dx + dy * dy <= radius_squared {
                     self.solid[index] = false;
                     self.tile_types[index] = OPEN_DOOR_TILE;
+                    self.door_progress[index] = 0.0;
                     changed = true;
                 }
             }
         }
         if changed {
-            self.rebuild_world_mesh()?;
+            // The static mesh already contains the doorway frame and floor.
+            // Only movement collision and this small panel-transform buffer change.
+            self.refresh_door_panel_data();
         }
         Ok(())
     }
 
     fn rebuild_world_mesh(&mut self) -> Result<(), String> {
-        self.world_mesh = build_grid_mesh(
+        self.world_mesh = build_grid_mesh_with_stairs(
             self.width,
             self.height,
             &self.solid,
             &self.tile_types,
-            &self.floor_heights,
-            &self.ceiling_heights,
+            self.height_field.floor_heights(),
+            self.height_field.ceiling_heights(),
+            self.height_field.stair_profiles(),
         )
         .map_err(|error| error.to_string())?;
         self.world_mesh_revision = self.world_mesh_revision.wrapping_add(1).max(1);
+        self.refresh_door_panel_data();
         Ok(())
+    }
+
+    fn refresh_door_panel_data(&mut self) {
+        self.door_panel_data.clear();
+        for door in &self.world_mesh.door_panels {
+            let progress = self.door_progress.get(door.cell).copied().unwrap_or(0.0);
+            self.door_panel_data.extend_from_slice(&[
+                door.x + 0.5,
+                door.y + 0.5,
+                door.floor + 0.035,
+                door.top,
+                door.along_y as u8 as f32,
+                progress.clamp(0.0, 1.0),
+            ]);
+        }
     }
 
     fn sync_campaign_snapshot(&mut self, snapshot: CampaignSyncSnapshot) -> Result<(), String> {
@@ -519,13 +618,31 @@ impl AndroidFpsSession {
         }
 
         let collision =
-            GridCollision::new(self.width, self.height, &solid).map_err(|e| e.to_string())?;
+            GridCollision::with_height_field(self.width, self.height, &solid, &self.height_field)
+                .map_err(|e| e.to_string())?;
         if player_alive && !collision.can_occupy(player_position, 0.22) {
             return Err(
                 "Campaign callbacks placed the FPS player inside a blocked cell".to_owned(),
             );
         }
 
+        for (cell, new_tile) in tile_types.iter().copied().enumerate() {
+            let previous_tile = self.tile_types[cell];
+            if previous_tile != new_tile {
+                if new_tile == OPEN_DOOR_TILE && previous_tile != DOOR_TILE {
+                    self.door_progress[cell] = 1.0;
+                } else if new_tile == DOOR_TILE {
+                    self.door_progress[cell] = 0.0;
+                }
+            }
+        }
+        let mesh_terrain_changed = (0..self.tile_types.len()).any(|cell| {
+            let old_tile = self.tile_types[cell];
+            let new_tile = tile_types[cell];
+            let door_state_only = matches!(old_tile, DOOR_TILE | OPEN_DOOR_TILE)
+                && matches!(new_tile, DOOR_TILE | OPEN_DOOR_TILE);
+            !door_state_only && (old_tile != new_tile || self.solid[cell] != solid[cell])
+        });
         let terrain_changed = self.tile_types != tile_types || self.solid != solid;
         self.runtime
             .sync_campaign_snapshot(player_position, player_hp, player_alive, &enemy_states)
@@ -535,29 +652,13 @@ impl AndroidFpsSession {
         if terrain_changed {
             self.tile_types = tile_types;
             self.solid = solid;
-            self.rebuild_world_mesh()?;
+            if mesh_terrain_changed {
+                self.rebuild_world_mesh()?;
+            } else {
+                self.refresh_door_panel_data();
+            }
         }
         Ok(())
-    }
-
-    fn wall_distance(&self) -> Result<Option<f32>, String> {
-        let controller = self.runtime.player_controller();
-        let ray = controller.aim_ray().map_err(|error| error.to_string())?;
-        let horizontal = ray.direction.x.hypot(ray.direction.y);
-        if horizontal <= f32::EPSILON {
-            return Ok(None);
-        }
-
-        let raycaster = GridRaycaster::new(self.width, self.height, &self.solid)
-            .map_err(|error| error.to_string())?;
-        raycaster
-            .cast(
-                [ray.origin.x, ray.origin.y],
-                [ray.direction.x, ray.direction.y],
-                MAX_RAY_DISTANCE * horizontal,
-            )
-            .map(|hit| hit.map(|wall| wall.distance / horizontal))
-            .map_err(|error| error.to_string())
     }
 
     fn enemy_senses(&self) -> Result<Vec<FpsEnemySense>, String> {
@@ -645,13 +746,26 @@ impl AndroidFpsSession {
 
         for _ in 0..advance.fixed_steps {
             self.open_nearby_doors()?;
-            let collision = GridCollision::new(self.width, self.height, &self.solid)
-                .map_err(|error| error.to_string())?;
+            let collision = GridCollision::with_height_field(
+                self.width,
+                self.height,
+                &self.solid,
+                &self.height_field,
+            )
+            .map_err(|error| error.to_string())?;
             // The camera impact follows simulation time, not render-frame time,
             // so high and low frame rates produce the same recovery curve.
             self.camera_impact *= (-14.0 * fixed_delta).exp();
             self.bolt_cycle_remaining = (self.bolt_cycle_remaining - fixed_delta).max(0.0);
             self.muzzle_flash_remaining = (self.muzzle_flash_remaining - fixed_delta).max(0.0);
+            self.tracer_remaining = (self.tracer_remaining - fixed_delta).max(0.0);
+            self.impact_remaining = (self.impact_remaining - fixed_delta).max(0.0);
+            for door in &self.world_mesh.door_panels {
+                if self.tile_types[door.cell] == OPEN_DOOR_TILE {
+                    self.door_progress[door.cell] =
+                        (self.door_progress[door.cell] + fixed_delta / DOOR_OPEN_SECONDS).min(1.0);
+                }
+            }
 
             let desired_camera_sway =
                 (-look_x_per_step * LOOK_SENSITIVITY_RADIANS_PER_PIXEL * 0.36).clamp(-0.075, 0.075);
@@ -663,19 +777,35 @@ impl AndroidFpsSession {
             self.manual_lean += (self.manual_lean_target - self.manual_lean) * lean_response;
 
             let senses = self.enemy_senses()?;
-            let wall_distance = self.wall_distance()?;
+            let step_controls = ControlInput {
+                move_forward: controls.move_forward,
+                move_right: controls.move_right,
+                sprint: controls.sprint,
+                look_delta_x: look_x_per_step,
+                look_delta_y: look_y_per_step,
+            };
+            // Preview the exact controller state that FpsRuntime will apply
+            // inside step(), including this frame's look, movement and stair
+            // elevation. Hitscan occlusion must use the same ray as damage.
+            let shot_ray = self
+                .runtime
+                .player_controller()
+                .preview_aim_ray(fixed_delta, step_controls, collision)
+                .map_err(|error| error.to_string())?;
+            let wall_distance = world_surface_distance(
+                &self.height_field,
+                self.width,
+                self.height,
+                &self.solid,
+                shot_ray,
+                MAX_RAY_DISTANCE,
+            )?;
             let frame = self
                 .runtime
                 .step(
                     FpsStepInput {
                         delta_seconds: fixed_delta,
-                        controls: ControlInput {
-                            move_forward: controls.move_forward,
-                            move_right: controls.move_right,
-                            sprint: controls.sprint,
-                            look_delta_x: look_x_per_step,
-                            look_delta_y: look_y_per_step,
-                        },
+                        controls: step_controls,
                         weapon: WeaponInput {
                             trigger_held: controls.trigger_held,
                         },
@@ -685,7 +815,17 @@ impl AndroidFpsSession {
                     collision,
                 )
                 .map_err(|error| error.to_string())?;
+            self.update_enemy_animations(&frame, fixed_delta);
+            self.refresh_door_panel_data();
             if let Some(shot) = frame.weapon.shot {
+                let (tracer_end, impact_visible) =
+                    self.tracer_endpoint_and_surface(frame.aim_ray, frame.shot)?;
+                self.tracer_end = tracer_end;
+                self.tracer_remaining = TRACER_LIFETIME_SECONDS;
+                if impact_visible {
+                    self.impact_position = tracer_end;
+                    self.impact_remaining = IMPACT_FX_LIFETIME_SECONDS;
+                }
                 self.frame_event_flags |= if self.active_weapon_saiga {
                     EVENT_SAIGA_SHOT
                 } else {
@@ -768,6 +908,69 @@ impl AndroidFpsSession {
         }
 
         Ok(())
+    }
+
+    /// Resolve the tracer endpoint from authoritative hitscan first, then from
+    /// the nearest wall/floor/ceiling (or weapon range for a clean miss).
+    /// The boolean indicates whether a real impact surface should emit sparks.
+    fn tracer_endpoint_and_surface(
+        &self,
+        ray: AimRay,
+        impact: Option<ShotImpact>,
+    ) -> Result<(Vec3, bool), String> {
+        if let Some(impact) = impact {
+            return Ok((impact.hit.point, true));
+        }
+
+        let surface_distance = world_surface_distance(
+            &self.height_field,
+            self.width,
+            self.height,
+            &self.solid,
+            ray,
+            TRACER_MAX_DISTANCE,
+        )?;
+        let has_surface = surface_distance.is_some();
+        let distance = surface_distance.unwrap_or(TRACER_MAX_DISTANCE);
+        Ok((
+            Vec3::new(
+                ray.origin.x + ray.direction.x * distance,
+                ray.origin.y + ray.direction.y * distance,
+                ray.origin.z + ray.direction.z * distance,
+            ),
+            has_surface,
+        ))
+    }
+
+    fn update_enemy_animations(&mut self, frame: &dungeon_fps::FpsRuntimeFrame, dt: f32) {
+        for (index, enemy) in frame.enemies.iter().enumerate() {
+            if self.enemy_visual_kinds.get(index) != Some(&1) {
+                continue;
+            }
+            let current = self.rat_animations[index];
+            let animation = match enemy.brain.mode {
+                EnemyMode::Dead => RatAnimation::Death,
+                EnemyMode::WindingUp => RatAnimation::Attack,
+                EnemyMode::Recovering
+                    if current == RatAnimation::Attack
+                        && self.rat_animation_elapsed[index] < 5.0 / 15.0 =>
+                {
+                    RatAnimation::Attack
+                }
+                EnemyMode::Chasing | EnemyMode::Investigating
+                    if enemy.brain.velocity.length() > 0.035 =>
+                {
+                    RatAnimation::Run
+                }
+                _ => RatAnimation::Idle,
+            };
+            if animation != current {
+                self.rat_animations[index] = animation;
+                self.rat_animation_elapsed[index] = 0.0;
+            } else {
+                self.rat_animation_elapsed[index] += dt;
+            }
+        }
     }
 
     fn state_snapshot(&self) -> [jfloat; OUTPUT_FLOATS] {
@@ -860,6 +1063,17 @@ impl AndroidFpsSession {
         snapshot[BOLT_CYCLE_INDEX] = bolt_cycle;
         snapshot[MUZZLE_FLASH_INDEX] = muzzle_flash;
         snapshot[ACTIVE_WEAPON_INDEX] = self.active_weapon_saiga as u8 as f32;
+        snapshot[PLAYER_FLOOR_HEIGHT_INDEX] = controller.floor_height();
+        snapshot[TRACER_END_X_INDEX] = self.tracer_end.x;
+        snapshot[TRACER_END_Y_INDEX] = self.tracer_end.y;
+        snapshot[TRACER_END_Z_INDEX] = self.tracer_end.z;
+        snapshot[TRACER_INTENSITY_INDEX] =
+            (self.tracer_remaining / TRACER_LIFETIME_SECONDS).clamp(0.0, 1.0);
+        snapshot[IMPACT_FX_DATA_START] = self.impact_position.x;
+        snapshot[IMPACT_FX_DATA_START + 1] = self.impact_position.y;
+        snapshot[IMPACT_FX_DATA_START + 2] = self.impact_position.z;
+        snapshot[IMPACT_FX_DATA_START + 3] =
+            (self.impact_remaining / IMPACT_FX_LIFETIME_SECONDS).clamp(0.0, 1.0);
         snapshot[WORLD_MESH_REVISION_INDEX] = self.world_mesh_revision as f32;
         snapshot[FLASHLIGHT_ENABLED_INDEX] = self.flashlight_enabled as u8 as f32;
         snapshot[BACKPACK_CAPACITY_INDEX] = self.inventory.backpack_capacity() as f32;
@@ -878,11 +1092,40 @@ impl AndroidFpsSession {
         for (index, unit) in enemies.iter().take(rendered_count).enumerate() {
             let base = ENEMY_DATA_START + index * ENEMY_DATA_STRIDE;
             let position = unit.brain().position();
+            let visual_kind = self.enemy_visual_kinds.get(index).copied().unwrap_or(0);
             snapshot[base] = position.x;
             snapshot[base + 1] = position.y;
             snapshot[base + 2] = unit.health().vitals().hp() as f32;
             snapshot[base + 3] = unit.health().vitals().is_alive() as u8 as f32;
-            snapshot[base + 4] = self.enemy_visual_kinds.get(index).copied().unwrap_or(0) as f32;
+            snapshot[base + 4] = visual_kind as f32;
+
+            if visual_kind == 1 {
+                let render_base = ENEMY_RENDER_DATA_START + index * ENEMY_RENDER_DATA_STRIDE;
+                let enemy_frame = frame.and_then(|value| value.enemies.get(index));
+                let facing = enemy_frame
+                    .map(|value| {
+                        let velocity = value.brain.velocity;
+                        if velocity.length() > 0.035 {
+                            velocity
+                        } else {
+                            value.brain.facing
+                        }
+                    })
+                    .unwrap_or_default();
+                let facing_right = facing.x * right.x + facing.y * right.y >= 0.0;
+                let floor_height = self
+                    .height_field
+                    .floor_at(position.x, position.y)
+                    .map(|sample| sample.height)
+                    .unwrap_or(0.0);
+                snapshot[render_base] =
+                    self.rat_animations[index].frame(self.rat_animation_elapsed[index]) as f32;
+                snapshot[render_base + 1] = (!facing_right) as u8 as f32;
+                snapshot[render_base + 2] = floor_height;
+                snapshot[render_base + 3] = (self.rat_animations[index] != RatAnimation::Death
+                    || self.rat_animation_elapsed[index] < 0.4)
+                    as u8 as f32;
+            }
         }
         let item_count = self.item_snapshots.len().min(MAX_RENDERED_ITEMS);
         snapshot[ITEM_COUNT_INDEX] = item_count as f32;
@@ -895,6 +1138,204 @@ impl AndroidFpsSession {
         }
         snapshot
     }
+}
+
+/// Return the nearest opaque world surface along a normalized 3D aim ray.
+/// Horizontal DDA handles wall cells; the same ray also tests the local floor
+/// and ceiling profile so steep shots cannot pass through the floor or roof.
+fn world_surface_distance(
+    height_field: &HeightField,
+    width: usize,
+    height: usize,
+    solid: &[bool],
+    ray: AimRay,
+    max_distance: f32,
+) -> Result<Option<f32>, String> {
+    if !max_distance.is_finite() || max_distance <= 0.0 {
+        return Err("world ray distance must be finite and positive".to_owned());
+    }
+    let direction = ray
+        .direction
+        .normalized()
+        .map_err(|error| error.to_string())?;
+    let normalized_ray = AimRay {
+        origin: ray.origin,
+        direction,
+    };
+    let vertical_distance =
+        vertical_surface_distance(height_field, width, normalized_ray, max_distance);
+    let wall_distance = vertical_wall_distance(
+        height_field,
+        width,
+        height,
+        solid,
+        normalized_ray,
+        max_distance,
+    )?;
+    Ok(match (vertical_distance, wall_distance) {
+        (Some(vertical), Some(wall)) => Some(vertical.min(wall)),
+        (Some(vertical), None) => Some(vertical),
+        (None, Some(wall)) => Some(wall),
+        (None, None) => None,
+    })
+}
+
+/// Check the first floor/ceiling intersection. HeightField::floor_at also
+/// handles each individual stair tread, so the ray meets the actual step top.
+fn vertical_surface_distance(
+    height_field: &HeightField,
+    width: usize,
+    ray: AimRay,
+    max_distance: f32,
+) -> Option<f32> {
+    if ray.direction.z.abs() <= f32::EPSILON {
+        return None;
+    }
+
+    let gap_at = |distance: f32| -> Option<f32> {
+        let x = ray.origin.x + ray.direction.x * distance;
+        let y = ray.origin.y + ray.direction.y * distance;
+        let sample = height_field.floor_at(x, y)?;
+        let cell = sample
+            .cell_y
+            .checked_mul(width)?
+            .checked_add(sample.cell_x)?;
+        let z = ray.origin.z + ray.direction.z * distance;
+        let ceiling = *height_field.ceiling_heights().get(cell)?;
+        Some(if ray.direction.z > 0.0 {
+            ceiling - z
+        } else {
+            z - sample.height
+        })
+    };
+
+    let mut previous = 0.0;
+    let initial_gap = gap_at(previous)?;
+    if initial_gap <= 0.0 {
+        return Some(0.0);
+    }
+
+    let sample_count = (max_distance / VERTICAL_SURFACE_SAMPLE_STEP)
+        .ceil()
+        .max(1.0) as usize;
+    for step in 1..=sample_count {
+        let current = (step as f32 * VERTICAL_SURFACE_SAMPLE_STEP).min(max_distance);
+        let Some(current_gap) = gap_at(current) else {
+            break;
+        };
+        if current_gap <= 0.0 {
+            // Refine the first crossing. This also converges to a stair edge
+            // when floor height changes discontinuously between adjacent treads.
+            let mut low = previous;
+            let mut high = current;
+            for _ in 0..10 {
+                let middle = (low + high) * 0.5;
+                if gap_at(middle).is_some_and(|gap| gap <= 0.0) {
+                    high = middle;
+                } else {
+                    low = middle;
+                }
+            }
+            return Some(high);
+        }
+        previous = current;
+        if current >= max_distance {
+            break;
+        }
+    }
+    None
+}
+
+/// DDA through every wall tile until the ray actually intersects the wall's
+/// vertical span. A ray above a low wall may continue to the next wall.
+fn vertical_wall_distance(
+    height_field: &HeightField,
+    width: usize,
+    height: usize,
+    solid: &[bool],
+    ray: AimRay,
+    max_distance: f32,
+) -> Result<Option<f32>, String> {
+    let horizontal = ray.direction.x.hypot(ray.direction.y);
+    if horizontal <= f32::EPSILON {
+        return Ok(None);
+    }
+    // Validate the supplied grid once, then traverse it directly so a ray
+    // passing above one wall can continue through adjacent solid cells.
+    GridRaycaster::new(width, height, solid).map_err(|error| error.to_string())?;
+    let direction_x = ray.direction.x / horizontal;
+    let direction_y = ray.direction.y / horizontal;
+    let max_horizontal_distance = max_distance * horizontal;
+    let mut cell_x = ray.origin.x.floor() as i32;
+    let mut cell_y = ray.origin.y.floor() as i32;
+    if cell_x < 0 || cell_y < 0 || cell_x >= width as i32 || cell_y >= height as i32 {
+        return Ok(None);
+    }
+    let start_index = cell_y as usize * width + cell_x as usize;
+    if solid[start_index] {
+        return Ok(Some(0.0));
+    }
+
+    let step_x = if direction_x < 0.0 { -1 } else { 1 };
+    let step_y = if direction_y < 0.0 { -1 } else { 1 };
+    let delta_x = if direction_x != 0.0 {
+        1.0 / direction_x.abs()
+    } else {
+        f32::INFINITY
+    };
+    let delta_y = if direction_y != 0.0 {
+        1.0 / direction_y.abs()
+    } else {
+        f32::INFINITY
+    };
+    let mut side_x = if direction_x < 0.0 {
+        (ray.origin.x - cell_x as f32) * delta_x
+    } else {
+        (cell_x as f32 + 1.0 - ray.origin.x) * delta_x
+    };
+    let mut side_y = if direction_y < 0.0 {
+        (ray.origin.y - cell_y as f32) * delta_y
+    } else {
+        (cell_y as f32 + 1.0 - ray.origin.y) * delta_y
+    };
+
+    for _ in 0..width.saturating_add(height).saturating_add(2) {
+        let distance_horizontal = if side_x < side_y {
+            let distance = side_x;
+            cell_x += step_x;
+            side_x += delta_x;
+            distance
+        } else {
+            let distance = side_y;
+            cell_y += step_y;
+            side_y += delta_y;
+            distance
+        };
+        if !distance_horizontal.is_finite()
+            || distance_horizontal > max_horizontal_distance
+            || cell_x < 0
+            || cell_y < 0
+            || cell_x >= width as i32
+            || cell_y >= height as i32
+        {
+            return Ok(None);
+        }
+
+        let cell = cell_y as usize * width + cell_x as usize;
+        if !solid[cell] {
+            continue;
+        }
+        let distance = distance_horizontal / horizontal;
+        let z = ray.origin.z + ray.direction.z * distance;
+        let floor = height_field.floor_heights()[cell];
+        let ceiling = height_field.ceiling_heights()[cell];
+        if z >= floor - 0.0001 && z <= ceiling + 0.0001 {
+            return Ok(Some(distance));
+        }
+        // The ray passes above or below this wall tile; continue the same DDA
+        // traversal rather than restarting inside the solid cell.
+    }
+    Ok(None)
 }
 
 fn get_session_mut(
@@ -988,6 +1429,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         exit_cell: None,
         solid,
         tile_types,
+        height_field: HeightField::flat(WIDTH, HEIGHT, 0.0, 2.8).unwrap(),
         player_position: Vec2::new(4.5, 4.5),
         player_yaw: 0.0,
         enemy_spawns: vec![
@@ -1286,6 +1728,11 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     player_y: jfloat,
     player_yaw: jfloat,
     player_hp: jint,
+    floor_heights: JFloatArray<'_>,
+    ceiling_heights: JFloatArray<'_>,
+    stair_directions: JIntArray<'_>,
+    stair_step_counts: JIntArray<'_>,
+    stair_rise_per_steps: JFloatArray<'_>,
     solid: JBooleanArray<'_>,
     tile_types: JIntArray<'_>,
     enemy_data: JIntArray<'_>,
@@ -1329,6 +1776,26 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         return 0;
     }
 
+    let floor_len = match env.get_array_length(&floor_heights) {
+        Ok(length) => length,
+        Err(_) => return 0,
+    };
+    let ceiling_len = match env.get_array_length(&ceiling_heights) {
+        Ok(length) => length,
+        Err(_) => return 0,
+    };
+    let stair_direction_len = match env.get_array_length(&stair_directions) {
+        Ok(length) => length,
+        Err(_) => return 0,
+    };
+    let stair_count_len = match env.get_array_length(&stair_step_counts) {
+        Ok(length) => length,
+        Err(_) => return 0,
+    };
+    let stair_rise_len = match env.get_array_length(&stair_rise_per_steps) {
+        Ok(length) => length,
+        Err(_) => return 0,
+    };
     let solid_len = match env.get_array_length(&solid) {
         Ok(length) => length,
         Err(_) => return 0,
@@ -1349,7 +1816,12 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         Ok(length) => length,
         Err(_) => return 0,
     };
-    if solid_len != area as jint
+    if floor_len != area as jint
+        || ceiling_len != area as jint
+        || stair_direction_len != area as jint
+        || stair_count_len != area as jint
+        || stair_rise_len != area as jint
+        || solid_len != area as jint
         || tile_len != area as jint
         || enemy_len < 0
         || enemy_len as usize > MAX_RENDERED_ENEMIES * ENEMY_DATA_STRIDE
@@ -1367,6 +1839,84 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         );
         return 0;
     }
+
+    let mut raw_floor_heights = vec![0.0_f32; area];
+    if env
+        .get_float_array_region(&floor_heights, 0, &mut raw_floor_heights)
+        .is_err()
+    {
+        return 0;
+    }
+    let mut raw_ceiling_heights = vec![0.0_f32; area];
+    if env
+        .get_float_array_region(&ceiling_heights, 0, &mut raw_ceiling_heights)
+        .is_err()
+    {
+        return 0;
+    }
+    let mut raw_stair_directions = vec![0_i32; area];
+    if env
+        .get_int_array_region(&stair_directions, 0, &mut raw_stair_directions)
+        .is_err()
+    {
+        return 0;
+    }
+    let mut raw_stair_counts = vec![0_i32; area];
+    if env
+        .get_int_array_region(&stair_step_counts, 0, &mut raw_stair_counts)
+        .is_err()
+    {
+        return 0;
+    }
+    let mut raw_stair_rises = vec![0.0_f32; area];
+    if env
+        .get_float_array_region(&stair_rise_per_steps, 0, &mut raw_stair_rises)
+        .is_err()
+    {
+        return 0;
+    }
+    let mut stair_profiles = Vec::with_capacity(area);
+    for cell in 0..area {
+        let direction = match raw_stair_directions[cell] {
+            -1 if raw_stair_counts[cell] == 0 && raw_stair_rises[cell] == 0.0 => None,
+            0 => Some(StairDirection::PositiveX),
+            1 => Some(StairDirection::NegativeX),
+            2 => Some(StairDirection::PositiveY),
+            3 => Some(StairDirection::NegativeY),
+            _ => {
+                throw_argument(&mut env, "FPS stair direction metadata is invalid");
+                return 0;
+            }
+        };
+        let profile = match direction {
+            None => None,
+            Some(direction) => {
+                if raw_stair_counts[cell] < 1 || raw_stair_counts[cell] > 16 {
+                    throw_argument(&mut env, "FPS stair step count is invalid");
+                    return 0;
+                }
+                Some(StairProfile {
+                    direction,
+                    step_count: raw_stair_counts[cell] as u8,
+                    rise_per_step: raw_stair_rises[cell],
+                })
+            }
+        };
+        stair_profiles.push(profile);
+    }
+    let height_field = match HeightField::new(
+        width,
+        height,
+        raw_floor_heights,
+        raw_ceiling_heights,
+        stair_profiles,
+    ) {
+        Ok(field) => field,
+        Err(error) => {
+            throw_argument(&mut env, error.to_string());
+            return 0;
+        }
+    };
 
     let mut raw_solid = vec![0_u8; area];
     if env
@@ -1502,6 +2052,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         exit_cell: (exit_cell >= 0).then_some(exit_cell as usize),
         solid,
         tile_types: raw_tile_types,
+        height_field,
         player_position: Vec2::new(player_x, player_y),
         player_yaw,
         enemy_spawns,
@@ -1901,6 +2452,67 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     1
 }
 
+/// Return the current number of floats in the reusable per-door transform array.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeDoorPanelFloatCount(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+) -> jint {
+    let mut guard = sessions();
+    match get_session_mut(&mut guard, handle) {
+        Ok(session) => match jint::try_from(session.door_panel_data.len()) {
+            Ok(count) => count,
+            Err(_) => {
+                throw_state(&mut env, "FPS door panel data exceeds JNI array limits");
+                -1
+            }
+        },
+        Err(error) => {
+            throw_state(&mut env, error);
+            -1
+        }
+    }
+}
+
+/// Copy per-door world transforms and fixed-step open progress into a reusable Java array.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeCopyDoorPanelData(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    output: JFloatArray<'_>,
+) -> jboolean {
+    let mut guard = sessions();
+    let session = match get_session_mut(&mut guard, handle) {
+        Ok(session) => session,
+        Err(error) => {
+            throw_state(&mut env, error);
+            return 0;
+        }
+    };
+    let output_len = match env.get_array_length(&output) {
+        Ok(length) => length as usize,
+        Err(_) => return 0,
+    };
+    if output_len != session.door_panel_data.len() {
+        throw_argument(
+            &mut env,
+            "FPS door panel output array has an invalid length",
+        );
+        return 0;
+    }
+    if env
+        .set_float_array_region(&output, 0, &session.door_panel_data)
+        .is_err()
+    {
+        return 0;
+    }
+    1
+}
+
 /// Monotonic geometry revision; Android only re-uploads the mesh after door changes.
 #[allow(unsafe_code)]
 #[no_mangle]
@@ -1952,6 +2564,74 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     handle: jlong,
 ) {
     sessions().remove(&handle);
+}
+
+#[cfg(test)]
+mod world_surface_ray_tests {
+    use super::*;
+
+    fn flat_height_field(width: usize, height: usize) -> HeightField {
+        HeightField::flat(width, height, 0.0, 2.8).unwrap()
+    }
+
+    #[test]
+    fn steep_rays_stop_at_the_floor_and_ceiling_planes() {
+        let width = 7;
+        let height = 7;
+        let solid = vec![false; width * height];
+        let field = flat_height_field(width, height);
+        let origin = Vec3::new(3.5, 3.5, 1.36);
+        let downward = AimRay::from_angles(origin, 0.0, -1.0).unwrap();
+        let upward = AimRay::from_angles(origin, 0.0, 1.0).unwrap();
+
+        let floor = world_surface_distance(&field, width, height, &solid, downward, 4.0)
+            .unwrap()
+            .unwrap();
+        let ceiling = world_surface_distance(&field, width, height, &solid, upward, 4.0)
+            .unwrap()
+            .unwrap();
+
+        assert!((floor - 1.36 / 1.0f32.sin()).abs() < 0.002);
+        assert!((ceiling - (2.8 - 1.36) / 1.0f32.sin()).abs() < 0.002);
+    }
+
+    #[test]
+    fn wall_only_occludes_a_ray_inside_its_vertical_extent() {
+        let width = 7;
+        let height = 7;
+        let mut solid = vec![false; width * height];
+        solid[3 * width + 3] = true;
+        let field = flat_height_field(width, height);
+        let inside = AimRay::from_angles(Vec3::new(3.5, 2.5, 1.36), 0.0, 0.0).unwrap();
+        let above = AimRay::from_angles(Vec3::new(3.5, 2.5, 3.0), 0.0, -0.05).unwrap();
+
+        let wall = world_surface_distance(&field, width, height, &solid, inside, 5.0).unwrap();
+        assert!((wall.unwrap() - 0.5).abs() < 0.001);
+
+        let above_wall = world_surface_distance(&field, width, height, &solid, above, 5.0).unwrap();
+        assert!(above_wall.is_none());
+    }
+
+    #[test]
+    fn ray_passes_over_a_low_wall_and_stops_at_a_later_full_height_wall() {
+        let width = 8;
+        let height = 8;
+        let mut solid = vec![false; width * height];
+        solid[3 * width + 3] = true;
+        solid[5 * width + 3] = true;
+        let mut floors = vec![0.0; width * height];
+        let ceilings = vec![2.8; width * height];
+        // The first wall is deliberately short; the second remains full height.
+        floors[3 * width + 3] = 2.0;
+        let field =
+            HeightField::new(width, height, floors, ceilings, vec![None; width * height]).unwrap();
+        let ray = AimRay::from_angles(Vec3::new(3.5, 2.5, 1.36), 0.0, 0.0).unwrap();
+
+        let hit = world_surface_distance(&field, width, height, &solid, ray, 5.0)
+            .unwrap()
+            .unwrap();
+        assert!((hit - 2.5).abs() < 0.001);
+    }
 }
 
 #[cfg(test)]
@@ -2023,6 +2703,7 @@ mod tests {
             exit_cell: None,
             solid,
             tile_types,
+            height_field: HeightField::flat(12, 12, 0.0, 2.8).unwrap(),
             player_position: Vec2::new(2.5, 2.5),
             player_yaw: 0.0,
             enemy_spawns: vec![(7, Vec2::new(2.5, 7.5), 60, EnemyConfig::default())],
@@ -2032,6 +2713,54 @@ mod tests {
             player_hp: 100,
         })
         .unwrap()
+    }
+
+    #[test]
+    fn nearby_door_opens_before_diagonal_collision_without_rebuilding_world_mesh() {
+        let mut session = test_session();
+        let diagonal_door = 3 * session.width + 3;
+        let outside_door = 2 * session.width + 4;
+        session.solid[diagonal_door] = true;
+        session.tile_types[diagonal_door] = DOOR_TILE;
+        session.solid[outside_door] = true;
+        session.tile_types[outside_door] = DOOR_TILE;
+        session.rebuild_world_mesh().unwrap();
+
+        let revision_before = session.world_mesh_revision;
+        session.open_nearby_doors().unwrap();
+
+        assert_eq!(session.tile_types[diagonal_door], OPEN_DOOR_TILE);
+        assert!(!session.solid[diagonal_door]);
+        assert_eq!(session.tile_types[outside_door], DOOR_TILE);
+        assert!(session.solid[outside_door]);
+        assert_eq!(session.world_mesh_revision, revision_before);
+        assert!(session
+            .world_mesh
+            .door_panels
+            .iter()
+            .any(|door| door.cell == diagonal_door));
+        let panel_index = session
+            .world_mesh
+            .door_panels
+            .iter()
+            .position(|door| door.cell == diagonal_door)
+            .unwrap();
+        assert_eq!(
+            session.door_panel_data[panel_index * DOOR_PANEL_FLOAT_STRIDE + 5],
+            0.0
+        );
+    }
+
+    #[test]
+    fn nearby_door_opening_keeps_distant_doors_closed() {
+        let mut session = test_session();
+        let distant_door = 2 * session.width + 4;
+        session.solid[distant_door] = true;
+        session.tile_types[distant_door] = DOOR_TILE;
+        session.open_nearby_doors().unwrap();
+
+        assert_eq!(session.tile_types[distant_door], DOOR_TILE);
+        assert!(session.solid[distant_door]);
     }
 
     #[test]
@@ -2073,6 +2802,7 @@ mod tests {
             exit_cell: None,
             solid,
             tile_types,
+            height_field: HeightField::flat(20, 18, 0.0, 2.8).unwrap(),
             player_position: Vec2::new(4.5, 4.5),
             player_yaw: 0.0,
             enemy_spawns: vec![
@@ -2118,6 +2848,7 @@ mod tests {
             exit_cell: None,
             solid,
             tile_types,
+            height_field: HeightField::flat(20, 18, 0.0, 2.8).unwrap(),
             player_position: Vec2::new(4.5, 4.5),
             player_yaw: 0.0,
             enemy_spawns: Vec::new(),
@@ -2215,6 +2946,7 @@ mod tests {
             exit_cell: None,
             solid,
             tile_types,
+            height_field: HeightField::flat(12, 12, 0.0, 2.8).unwrap(),
             player_position: Vec2::new(2.5, 2.779),
             player_yaw: 0.0,
             enemy_spawns: vec![(7, Vec2::new(2.5, 7.5), 60, EnemyConfig::default())],
@@ -2413,6 +3145,16 @@ mod tests {
         assert!(frame.shot.is_some());
         assert_eq!(session.runtime.enemies()[0].health().vitals().hp(), 42);
         assert_eq!(session.runtime.weapon().magazine(), 29);
+        let hit = frame.shot.unwrap().hit.point;
+        let snapshot = session.state_snapshot();
+        assert_eq!(snapshot[TRACER_INTENSITY_INDEX], 1.0);
+        assert!((snapshot[TRACER_END_X_INDEX] - hit.x).abs() < 0.0001);
+        assert!((snapshot[TRACER_END_Y_INDEX] - hit.y).abs() < 0.0001);
+        assert!((snapshot[TRACER_END_Z_INDEX] - hit.z).abs() < 0.0001);
+        assert!((snapshot[IMPACT_FX_DATA_START] - hit.x).abs() < 0.0001);
+        assert!((snapshot[IMPACT_FX_DATA_START + 1] - hit.y).abs() < 0.0001);
+        assert!((snapshot[IMPACT_FX_DATA_START + 2] - hit.z).abs() < 0.0001);
+        assert_eq!(snapshot[IMPACT_FX_DATA_START + 3], 1.0);
     }
 
     #[test]
@@ -2431,7 +3173,16 @@ mod tests {
         assert_eq!(BACKPACK_ITEMS_START, 455);
         assert_eq!(BACKPACK_ITEM_STRIDE, 3);
         assert_eq!(BACKPACK_MAX_SLOTS, 32);
-        assert_eq!(OUTPUT_FLOATS, 552);
+        assert_eq!(PLAYER_FLOOR_HEIGHT_INDEX, 552);
+        assert_eq!(TRACER_END_X_INDEX, 553);
+        assert_eq!(TRACER_END_Y_INDEX, 554);
+        assert_eq!(TRACER_END_Z_INDEX, 555);
+        assert_eq!(TRACER_INTENSITY_INDEX, 556);
+        assert_eq!(ENEMY_RENDER_DATA_START, 557);
+        assert_eq!(ENEMY_RENDER_DATA_STRIDE, 4);
+        assert_eq!(IMPACT_FX_DATA_START, 685);
+        assert_eq!(IMPACT_FX_DATA_STRIDE, 4);
+        assert_eq!(OUTPUT_FLOATS, 689);
     }
 
     #[test]
@@ -2467,7 +3218,16 @@ mod tests {
         assert_eq!(BACKPACK_ITEM_STRIDE, 3);
         assert_eq!(ACTIVE_WEAPON_INDEX, 551);
         assert_eq!(before[ACTIVE_WEAPON_INDEX], 0.0);
-        assert_eq!(OUTPUT_FLOATS, 552);
+        assert_eq!(PLAYER_FLOOR_HEIGHT_INDEX, 552);
+        assert_eq!(TRACER_END_X_INDEX, 553);
+        assert_eq!(TRACER_END_Y_INDEX, 554);
+        assert_eq!(TRACER_END_Z_INDEX, 555);
+        assert_eq!(TRACER_INTENSITY_INDEX, 556);
+        assert_eq!(ENEMY_RENDER_DATA_START, 557);
+        assert_eq!(ENEMY_RENDER_DATA_STRIDE, 4);
+        assert_eq!(IMPACT_FX_DATA_START, 685);
+        assert_eq!(IMPACT_FX_DATA_STRIDE, 4);
+        assert_eq!(OUTPUT_FLOATS, 689);
     }
 
     #[test]
@@ -2676,5 +3436,42 @@ mod tests {
                 .unwrap();
         }
         assert!(session.state_snapshot()[20].abs() < leaned_roll.abs());
+    }
+}
+
+#[cfg(test)]
+mod rat_billboard_animation_tests {
+    use super::RatAnimation;
+
+    #[test]
+    fn rat_idle_and_run_match_original_texture_film_frame_order() {
+        assert_eq!(RatAnimation::Idle.frame(0.0), 0);
+        assert_eq!(RatAnimation::Idle.frame(0.5), 0);
+        assert_eq!(RatAnimation::Idle.frame(1.0), 0);
+        assert_eq!(RatAnimation::Idle.frame(1.5), 1);
+        assert_eq!(RatAnimation::Idle.frame(2.0), 0);
+
+        assert_eq!(RatAnimation::Run.frame(0.0), 6);
+        assert_eq!(RatAnimation::Run.frame(0.1), 7);
+        assert_eq!(RatAnimation::Run.frame(0.2), 8);
+        assert_eq!(RatAnimation::Run.frame(0.3), 9);
+        assert_eq!(RatAnimation::Run.frame(0.4), 10);
+        assert_eq!(RatAnimation::Run.frame(0.5), 6);
+    }
+
+    #[test]
+    fn rat_attack_and_death_are_non_looping_and_hold_the_last_frame() {
+        assert_eq!(RatAnimation::Attack.frame(0.0), 2);
+        assert_eq!(RatAnimation::Attack.frame(1.0 / 15.0), 3);
+        assert_eq!(RatAnimation::Attack.frame(2.0 / 15.0), 4);
+        assert_eq!(RatAnimation::Attack.frame(3.0 / 15.0), 5);
+        assert_eq!(RatAnimation::Attack.frame(4.0 / 15.0), 0);
+        assert_eq!(RatAnimation::Attack.frame(1.0), 0);
+
+        assert_eq!(RatAnimation::Death.frame(0.0), 11);
+        assert_eq!(RatAnimation::Death.frame(0.1), 12);
+        assert_eq!(RatAnimation::Death.frame(0.2), 13);
+        assert_eq!(RatAnimation::Death.frame(0.3), 14);
+        assert_eq!(RatAnimation::Death.frame(1.0), 14);
     }
 }
