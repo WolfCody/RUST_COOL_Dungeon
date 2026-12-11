@@ -44,7 +44,10 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int IMPACT_FX_DATA_START =
             ENEMY_RENDER_DATA_START + MAX_ENEMIES * ENEMY_RENDER_DATA_STRIDE;
     public static final int IMPACT_FX_DATA_STRIDE = 4;
-    public static final int STATE_FLOATS = IMPACT_FX_DATA_START + IMPACT_FX_DATA_STRIDE;
+    /** [floor elevation, typed low-poly prop archetype] for each visible floor heap. */
+    public static final int ITEM_RENDER_DATA_START = IMPACT_FX_DATA_START + IMPACT_FX_DATA_STRIDE;
+    public static final int ITEM_RENDER_DATA_STRIDE = 2;
+    public static final int STATE_FLOATS = ITEM_RENDER_DATA_START + MAX_ITEMS * ITEM_RENDER_DATA_STRIDE;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
