@@ -91,6 +91,7 @@ impl ProjectileSystem {
         damage: u16,
         max_distance: f32,
         wall_distance: Option<f32>,
+        muzzle_position: Option<Vec3>,
     ) -> Result<(), ProjectileError> {
         if damage == 0
             || !max_distance.is_finite()
@@ -120,13 +121,17 @@ impl ProjectileSystem {
         let muzzle_forward = wall_distance
             .map(|distance| MUZZLE_FORWARD_OFFSET.min((distance - 0.035).max(0.0)))
             .unwrap_or(MUZZLE_FORWARD_OFFSET);
-        let muzzle = add(
+        let fallback_muzzle = add(
             add(
                 add(aim_ray.origin, scale(forward, muzzle_forward)),
                 scale(right, MUZZLE_RIGHT_OFFSET),
             ),
             scale(up, MUZZLE_UP_OFFSET),
         );
+        let muzzle = muzzle_position.unwrap_or(fallback_muzzle);
+        if !muzzle.x.is_finite() || !muzzle.y.is_finite() || !muzzle.z.is_finite() {
+            return Err(ProjectileError::InvalidShot);
+        }
 
         let convergence_distance = wall_distance
             .unwrap_or(AIM_CONVERGENCE_DISTANCE)
