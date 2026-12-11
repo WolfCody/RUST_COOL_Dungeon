@@ -184,19 +184,12 @@ impl<'a> GridCollision<'a> {
     /// Solid grid cells stop projectiles only while the ray is between that
     /// cell's floor and ceiling. The same height field used for movement and
     /// stairs therefore also clips projectile travel against floors/ceilings.
-    pub fn projectile_obstruction_distance(
-        self,
-        ray: AimRay,
-        max_distance: f32,
-    ) -> Option<f32> {
+    pub fn projectile_obstruction_distance(self, ray: AimRay, max_distance: f32) -> Option<f32> {
         if !max_distance.is_finite() || max_distance <= 0.0 {
             return None;
         }
         let direction = ray.direction.normalized().ok()?;
-        if !ray.origin.x.is_finite()
-            || !ray.origin.y.is_finite()
-            || !ray.origin.z.is_finite()
-        {
+        if !ray.origin.x.is_finite() || !ray.origin.y.is_finite() || !ray.origin.z.is_finite() {
             return None;
         }
 
@@ -217,21 +210,23 @@ impl<'a> GridCollision<'a> {
                 return Some(distance);
             }
             let cell = cell_y as usize * self.width + cell_x as usize;
-            if self.solid[cell] {
-                return Some(distance);
-            }
-
             if let Some(field) = self.height_field {
-                let Some(floor) = field.floor_at(x, y).map(|sample| sample.height) else {
+                let Some(floor) = field.floor_heights().get(cell).copied() else {
                     return Some(distance);
                 };
                 let Some(ceiling) = field.ceiling_heights().get(cell).copied() else {
                     return Some(distance);
                 };
-                if z <= floor + 0.005 || z >= ceiling - 0.005 {
+                if self.solid[cell] {
+                    // Low solid cells may be passed over when the ray is above
+                    // their ceiling, matching the full-height world ray query.
+                    if z >= floor - 0.005 && z <= ceiling + 0.005 {
+                        return Some(distance);
+                    }
+                } else if z <= floor + 0.005 || z >= ceiling - 0.005 {
                     return Some(distance);
                 }
-            } else if z < 0.0 {
+            } else if self.solid[cell] || z < 0.0 {
                 return Some(distance);
             }
         }
@@ -795,6 +790,33 @@ mod tests {
             GridCollision::with_height_field(2, 3, &[false; 6], &field),
             Err(CollisionError::HeightFieldMismatch)
         ));
+    }
+
+    #[test]
+    fn projectile_ray_can_pass_over_a_low_wall_and_still_hit_the_next_wall() {
+        let width = 5;
+        let height = 5;
+        let mut solid = vec![false; width * height];
+        solid[width + 2] = true;
+        solid[2 * width + 2] = true;
+        let mut ceilings = vec![2.8; width * height];
+        ceilings[width + 2] = 0.8;
+        let field = HeightField::new(
+            width,
+            height,
+            vec![0.0; width * height],
+            ceilings,
+            vec![None; width * height],
+        )
+        .unwrap();
+        let collision = GridCollision::with_height_field(width, height, &solid, &field).unwrap();
+        let ray = AimRay {
+            origin: crate::ray::Vec3::new(2.5, 0.5, 1.2),
+            direction: crate::ray::Vec3::new(0.0, 1.0, 0.0),
+        };
+
+        let obstruction = collision.projectile_obstruction_distance(ray, 4.0).unwrap();
+        assert!(obstruction > 1.45 && obstruction < 1.60);
     }
 
     #[test]

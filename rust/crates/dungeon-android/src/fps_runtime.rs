@@ -2,7 +2,7 @@
 //!
 //! A single JNI call advances a bounded group of fixed simulation steps. The
 //! Android layer supplies controls and the static map snapshot; Rust owns the
-//! controller, weapon, hitscan, enemy brains, health and damage resolution.
+//! controller, weapon/projectile entities, enemy brains, health and damage resolution.
 
 use dungeon_core::character_damage::CharacterVitals;
 use dungeon_core::inventory::{Inventory, ItemStack};
@@ -12,16 +12,17 @@ use dungeon_fps::weapon::{AK102_GAMEPLAY_PROFILE, SAIGA12_GAMEPLAY_PROFILE};
 use dungeon_fps::{
     AimRay, CombatProfile, ControlInput, ControllerConfig, EnemyAttackStyle, EnemyBrain,
     EnemyConfig, EnemyMode, FpsEnemySense, FpsEnemyUnit, FpsRuntime, FpsStepInput, FpsTargetState,
-    GridCollision, PlayerController, ShotImpact, Vec2, Vec3, WeaponInput, WeaponState,
+    GridCollision, PlayerController, Vec2, Vec3, WeaponInput, WeaponState,
 };
 use dungeon_render::billboard::{
     rat_billboard_vertices, rat_shadow_vertices, BILLBOARD_VERTEX_FLOATS,
 };
-use dungeon_render::camera::CameraEffects;
+use dungeon_render::camera::{CameraEffects, CameraPose, Vec3 as CameraVec3};
 use dungeon_render::raycast::GridRaycaster;
 use dungeon_render::viewmodel::{
-    fps_viewmodel_triangle_count, render_ak47_viewmodel_gpu, render_saiga12_viewmodel_gpu,
-    ViewmodelPose, GPU_VIEWMODEL_METADATA_FLOATS, GPU_VIEWMODEL_VERTEX_STRIDE,
+    bodycam_viewmodel_transform, fps_viewmodel_triangle_count, render_ak47_viewmodel_gpu,
+    render_saiga12_viewmodel_gpu, BodycamViewmodelLag, ViewmodelPose,
+    GPU_VIEWMODEL_METADATA_FLOATS, GPU_VIEWMODEL_VERTEX_STRIDE,
 };
 use dungeon_render::world_mesh::{build_grid_mesh_with_stairs, WorldMesh};
 use jni::objects::{JBooleanArray, JClass, JFloatArray, JIntArray, JString};
@@ -81,10 +82,16 @@ const RAT_BILLBOARD_DATA_START: usize =
     ITEM_RENDER_DATA_START + MAX_RENDERED_ITEMS * ITEM_RENDER_DATA_STRIDE;
 const RAT_SHADOW_DATA_START: usize =
     RAT_BILLBOARD_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS;
-const OUTPUT_FLOATS: usize = RAT_SHADOW_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS;
+const VIEWMODEL_MATRIX_START: usize =
+    RAT_SHADOW_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS;
+const VIEWMODEL_MATRIX_FLOATS: usize = 16;
+const MAX_PROJECTILE_VISUALS: usize = 16;
+const PROJECTILE_RENDER_DATA_STRIDE: usize = 7;
+const PROJECTILE_RENDER_DATA_START: usize = VIEWMODEL_MATRIX_START + VIEWMODEL_MATRIX_FLOATS;
+const OUTPUT_FLOATS: usize =
+    PROJECTILE_RENDER_DATA_START + MAX_PROJECTILE_VISUALS * PROJECTILE_RENDER_DATA_STRIDE;
 const TRACER_LIFETIME_SECONDS: f32 = 0.075;
 const IMPACT_FX_LIFETIME_SECONDS: f32 = 0.12;
-const TRACER_MAX_DISTANCE: f32 = 12.0;
 const BOLT_CYCLE_SECONDS: f32 = 0.05;
 const MUZZLE_FLASH_SECONDS: f32 = 0.045;
 const DOOR_TILE: i32 = 5;
@@ -255,6 +262,7 @@ struct AndroidFpsSession {
     world_mesh: WorldMesh,
     world_mesh_revision: u64,
     gpu_weapon_vertices: Vec<f32>,
+    viewmodel_lag: BodycamViewmodelLag,
     flashlight_enabled: bool,
 }
 
@@ -515,6 +523,7 @@ impl AndroidFpsSession {
             world_mesh,
             world_mesh_revision: 1,
             gpu_weapon_vertices: vec![0.0; gpu_weapon_floats],
+            viewmodel_lag: BodycamViewmodelLag::default(),
             flashlight_enabled: false,
         };
         session.refresh_door_panel_data();
@@ -737,6 +746,64 @@ impl AndroidFpsSession {
         Ok(senses)
     }
 
+    fn muzzle_position_for_aim(&self, ray: AimRay) -> Result<Vec3, String> {
+        let controller = self.runtime.player_controller();
+        let velocity = controller.velocity();
+        let yaw = controller.yaw_radians();
+        let camera_right = Vec2::new(yaw.cos(), -yaw.sin());
+        let lateral_speed = velocity.x * camera_right.x + velocity.y * camera_right.y;
+        let movement_strength = (velocity.length() / 6.5).clamp(0.0, 1.0);
+        let impact = self.camera_impact.clamp(0.0, 1.0);
+        let camera_roll = (-lateral_speed * 0.010
+            + self.camera_yaw_sway * 0.34
+            + self.manual_lean * 0.13
+            + impact * 0.034)
+            .clamp(-0.17, 0.17);
+        let camera_offset_x = self.viewmodel_bob_phase.sin() * movement_strength * 0.0032
+            + self.camera_yaw_sway * 0.015
+            + self.manual_lean * 0.026
+            + impact * 0.0012;
+        let camera_offset_y =
+            (self.viewmodel_bob_phase * 2.0).sin().abs() * movement_strength * 0.0055
+                - self.manual_lean.abs() * 0.0035
+                + impact * 0.006;
+
+        let camera_yaw = ray.direction.x.atan2(ray.direction.y);
+        let camera_pitch = ray.direction.z.clamp(-1.0, 1.0).asin();
+        let camera = CameraPose::new(
+            CameraVec3::new(ray.origin.x, ray.origin.y, ray.origin.z + camera_offset_y),
+            camera_yaw,
+            camera_pitch,
+            1.52,
+        )
+        .map_err(|error| error.to_string())?;
+        let weapon = self.runtime.weapon();
+        let max_recoil = if self.active_weapon_saiga { 0.72 } else { 0.42 };
+        let pose = ViewmodelPose {
+            recoil: (weapon.recoil() / max_recoil).clamp(0.0, 1.0),
+            bob_phase: self.viewmodel_bob_phase,
+            camera_pitch,
+            camera_yaw_sway: self.camera_yaw_sway,
+            reload_progress: self.last_reload_progress,
+            bolt_cycle: (self.bolt_cycle_remaining / BOLT_CYCLE_SECONDS).clamp(0.0, 1.0),
+            muzzle_flash: (self.muzzle_flash_remaining / MUZZLE_FLASH_SECONDS).clamp(0.0, 1.0),
+        };
+        let transform = bodycam_viewmodel_transform(
+            camera,
+            camera_roll,
+            camera_offset_x,
+            self.active_weapon_saiga,
+            pose,
+            self.viewmodel_lag.offsets(),
+        )
+        .map_err(|error| error.to_string())?;
+        Ok(Vec3::new(
+            transform.muzzle_position.x,
+            transform.muzzle_position.y,
+            transform.muzzle_position.z,
+        ))
+    }
+
     fn step(
         &mut self,
         frame_seconds: f64,
@@ -841,6 +908,7 @@ impl AndroidFpsSession {
                 shot_ray,
                 MAX_RAY_DISTANCE,
             )?;
+            let muzzle_position = self.muzzle_position_for_aim(shot_ray)?;
             let frame = self
                 .runtime
                 .step(
@@ -851,6 +919,7 @@ impl AndroidFpsSession {
                             trigger_held: controls.trigger_held,
                         },
                         wall_distance,
+                        muzzle_position: Some(muzzle_position),
                         enemy_senses: &senses,
                     },
                     collision,
@@ -859,14 +928,6 @@ impl AndroidFpsSession {
             self.update_enemy_animations(&frame, fixed_delta);
             self.refresh_door_panel_data();
             if let Some(shot) = frame.weapon.shot {
-                let (tracer_end, impact_visible) =
-                    self.tracer_endpoint_and_surface(frame.aim_ray, frame.shot)?;
-                self.tracer_end = tracer_end;
-                self.tracer_remaining = TRACER_LIFETIME_SECONDS;
-                if impact_visible {
-                    self.impact_position = tracer_end;
-                    self.impact_remaining = IMPACT_FX_LIFETIME_SECONDS;
-                }
                 self.frame_event_flags |= if self.active_weapon_saiga {
                     EVENT_SAIGA_SHOT
                 } else {
@@ -892,6 +953,30 @@ impl AndroidFpsSession {
                     .map_err(|error| error.to_string())?;
                 self.bolt_cycle_remaining = BOLT_CYCLE_SECONDS;
                 self.muzzle_flash_remaining = MUZZLE_FLASH_SECONDS;
+            }
+
+            let controller = self.runtime.player_controller();
+            self.viewmodel_lag
+                .advance(
+                    controller.yaw_radians(),
+                    controller.pitch_radians(),
+                    fixed_delta,
+                )
+                .map_err(|error| error.to_string())?;
+
+            // The visible projectile position is copied from Rust's authoritative
+            // entity after collision simulation; it is no longer a fabricated
+            // screen-space/tracer interpolation.
+            if let Some(projectile) = frame.projectiles.first() {
+                self.tracer_end = projectile.position;
+                self.tracer_remaining = TRACER_LIFETIME_SECONDS;
+            } else {
+                self.tracer_remaining = 0.0;
+            }
+
+            if let Some(impact) = frame.projectile_impacts.first() {
+                self.impact_position = impact.position;
+                self.impact_remaining = IMPACT_FX_LIFETIME_SECONDS;
             }
             if self.last_reload_progress < MAGAZINE_INSERT_PROGRESS
                 && frame.weapon.reload_progress >= MAGAZINE_INSERT_PROGRESS
@@ -949,38 +1034,6 @@ impl AndroidFpsSession {
         }
 
         Ok(())
-    }
-
-    /// Resolve the tracer endpoint from authoritative hitscan first, then from
-    /// the nearest wall/floor/ceiling (or weapon range for a clean miss).
-    /// The boolean indicates whether a real impact surface should emit sparks.
-    fn tracer_endpoint_and_surface(
-        &self,
-        ray: AimRay,
-        impact: Option<ShotImpact>,
-    ) -> Result<(Vec3, bool), String> {
-        if let Some(impact) = impact {
-            return Ok((impact.hit.point, true));
-        }
-
-        let surface_distance = world_surface_distance(
-            &self.height_field,
-            self.width,
-            self.height,
-            &self.solid,
-            ray,
-            TRACER_MAX_DISTANCE,
-        )?;
-        let has_surface = surface_distance.is_some();
-        let distance = surface_distance.unwrap_or(TRACER_MAX_DISTANCE);
-        Ok((
-            Vec3::new(
-                ray.origin.x + ray.direction.x * distance,
-                ray.origin.y + ray.direction.y * distance,
-                ray.origin.z + ray.direction.z * distance,
-            ),
-            has_surface,
-        ))
     }
 
     fn update_enemy_animations(&mut self, frame: &dungeon_fps::FpsRuntimeFrame, dt: f32) {
@@ -1120,6 +1173,65 @@ impl AndroidFpsSession {
             (self.impact_remaining / IMPACT_FX_LIFETIME_SECONDS).clamp(0.0, 1.0);
         snapshot[WORLD_MESH_REVISION_INDEX] = self.world_mesh_revision as f32;
         snapshot[FLASHLIGHT_ENABLED_INDEX] = self.flashlight_enabled as u8 as f32;
+
+        // Camera, viewmodel lag and the rifle/paw model transform all come from
+        // this Rust snapshot. Java receives only the final OpenGL matrix.
+        snapshot[VIEWMODEL_MATRIX_START] = 1.0;
+        snapshot[VIEWMODEL_MATRIX_START + 5] = 1.0;
+        snapshot[VIEWMODEL_MATRIX_START + 10] = 1.0;
+        snapshot[VIEWMODEL_MATRIX_START + 15] = 1.0;
+        let max_recoil = if self.active_weapon_saiga { 0.72 } else { 0.42 };
+        let viewmodel_pose = ViewmodelPose {
+            recoil: (weapon.recoil() / max_recoil).clamp(0.0, 1.0),
+            bob_phase: self.viewmodel_bob_phase,
+            camera_pitch: controller.pitch_radians(),
+            camera_yaw_sway: self.camera_yaw_sway,
+            reload_progress: frame
+                .map(|value| value.weapon.reload_progress)
+                .unwrap_or(0.0),
+            bolt_cycle,
+            muzzle_flash,
+        };
+        if let Ok(camera_pose) = CameraPose::new(
+            CameraVec3::new(
+                player.x,
+                player.y,
+                controller.floor_height() + 0.55 + camera_offset_y,
+            ),
+            controller.yaw_radians(),
+            controller.pitch_radians(),
+            1.52,
+        ) {
+            if let Ok(transform) = bodycam_viewmodel_transform(
+                camera_pose,
+                camera_roll,
+                camera_offset_x,
+                self.active_weapon_saiga,
+                viewmodel_pose,
+                self.viewmodel_lag.offsets(),
+            ) {
+                snapshot[VIEWMODEL_MATRIX_START..VIEWMODEL_MATRIX_START + VIEWMODEL_MATRIX_FLOATS]
+                    .copy_from_slice(&transform.matrix);
+            }
+        }
+
+        if let Some(frame) = frame {
+            for (index, projectile) in frame
+                .projectiles
+                .iter()
+                .take(MAX_PROJECTILE_VISUALS)
+                .enumerate()
+            {
+                let start = PROJECTILE_RENDER_DATA_START + index * PROJECTILE_RENDER_DATA_STRIDE;
+                snapshot[start] = projectile.position.x;
+                snapshot[start + 1] = projectile.position.y;
+                snapshot[start + 2] = projectile.position.z;
+                snapshot[start + 3] = projectile.direction.x;
+                snapshot[start + 4] = projectile.direction.y;
+                snapshot[start + 5] = projectile.direction.z;
+                snapshot[start + 6] = 1.0;
+            }
+        }
         snapshot[BACKPACK_CAPACITY_INDEX] = self.inventory.backpack_capacity() as f32;
         let backpack_items = self.inventory.iter_items();
         let backpack_count = backpack_items.len().min(BACKPACK_MAX_SLOTS);
@@ -3308,7 +3420,7 @@ mod tests {
     }
 
     #[test]
-    fn held_trigger_uses_rust_weapon_hitscan_and_enemy_health() {
+    fn held_trigger_spawns_a_rust_projectile_and_damage_waits_for_impact() {
         let mut session = test_session();
         session
             .step(
@@ -3326,16 +3438,54 @@ mod tests {
             )
             .unwrap();
 
-        let frame = session.last_frame.as_ref().unwrap();
-        assert!(frame.shot.is_some());
+        let fired = session.last_frame.as_ref().unwrap();
+        assert!(fired.shot.is_none());
+        assert_eq!(fired.projectiles.len(), 1);
+        assert!(fired.projectiles[0].position.y > 4.4);
+        assert_eq!(session.runtime.enemies()[0].health().vitals().hp(), 60);
+        assert_eq!(session.runtime.weapon().magazine(), 29);
+
+        let active_snapshot = session.state_snapshot();
+        assert_eq!(active_snapshot[TRACER_INTENSITY_INDEX], 1.0);
+        assert_eq!(active_snapshot[PROJECTILE_RENDER_DATA_START + 6], 1.0);
+        assert!(active_snapshot[PROJECTILE_RENDER_DATA_START + 1] > 4.4);
+
+        // Release the trigger: the already-fired entity continues travelling.
+        for _ in 0..16 {
+            session
+                .step(
+                    1.0 / SIMULATION_HZ as f64,
+                    FrameControls {
+                        move_forward: 0.0,
+                        move_right: 0.0,
+                        look_x: 0.0,
+                        look_y: 0.0,
+                        sprint: false,
+                        trigger_held: false,
+                    },
+                    false,
+                    false,
+                )
+                .unwrap();
+            if session
+                .last_frame
+                .as_ref()
+                .is_some_and(|frame| frame.shot.is_some())
+            {
+                break;
+            }
+        }
+
+        let impacted = session.last_frame.as_ref().unwrap();
+        assert!(impacted.projectiles.is_empty());
+        assert_eq!(impacted.projectile_impacts.len(), 1);
+        assert_eq!(impacted.shot.unwrap().hit.target_id, 7);
         assert_eq!(session.runtime.enemies()[0].health().vitals().hp(), 42);
         assert_eq!(session.runtime.weapon().magazine(), 29);
-        let hit = frame.shot.unwrap().hit.point;
+
+        let hit = impacted.shot.unwrap().hit.point;
         let snapshot = session.state_snapshot();
-        assert_eq!(snapshot[TRACER_INTENSITY_INDEX], 1.0);
-        assert!((snapshot[TRACER_END_X_INDEX] - hit.x).abs() < 0.0001);
-        assert!((snapshot[TRACER_END_Y_INDEX] - hit.y).abs() < 0.0001);
-        assert!((snapshot[TRACER_END_Z_INDEX] - hit.z).abs() < 0.0001);
+        assert_eq!(snapshot[TRACER_INTENSITY_INDEX], 0.0);
         assert!((snapshot[IMPACT_FX_DATA_START] - hit.x).abs() < 0.0001);
         assert!((snapshot[IMPACT_FX_DATA_START + 1] - hit.y).abs() < 0.0001);
         assert!((snapshot[IMPACT_FX_DATA_START + 2] - hit.z).abs() < 0.0001);
@@ -3379,11 +3529,16 @@ mod tests {
         );
         assert_eq!(
             OUTPUT_FLOATS,
-            RAT_SHADOW_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS
+            PROJECTILE_RENDER_DATA_START + MAX_PROJECTILE_VISUALS * PROJECTILE_RENDER_DATA_STRIDE
         );
         assert_eq!(RAT_BILLBOARD_DATA_START, 849);
         assert_eq!(RAT_SHADOW_DATA_START, 1_809);
-        assert_eq!(OUTPUT_FLOATS, 2_769);
+        assert_eq!(VIEWMODEL_MATRIX_START, 2_769);
+        assert_eq!(VIEWMODEL_MATRIX_FLOATS, 16);
+        assert_eq!(PROJECTILE_RENDER_DATA_START, 2_785);
+        assert_eq!(PROJECTILE_RENDER_DATA_STRIDE, 7);
+        assert_eq!(MAX_PROJECTILE_VISUALS, 16);
+        assert_eq!(OUTPUT_FLOATS, 2_897);
     }
 
     #[test]
@@ -3440,11 +3595,16 @@ mod tests {
         );
         assert_eq!(
             OUTPUT_FLOATS,
-            RAT_SHADOW_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS
+            PROJECTILE_RENDER_DATA_START + MAX_PROJECTILE_VISUALS * PROJECTILE_RENDER_DATA_STRIDE
         );
         assert_eq!(RAT_BILLBOARD_DATA_START, 849);
         assert_eq!(RAT_SHADOW_DATA_START, 1_809);
-        assert_eq!(OUTPUT_FLOATS, 2_769);
+        assert_eq!(VIEWMODEL_MATRIX_START, 2_769);
+        assert_eq!(VIEWMODEL_MATRIX_FLOATS, 16);
+        assert_eq!(PROJECTILE_RENDER_DATA_START, 2_785);
+        assert_eq!(PROJECTILE_RENDER_DATA_STRIDE, 7);
+        assert_eq!(MAX_PROJECTILE_VISUALS, 16);
+        assert_eq!(OUTPUT_FLOATS, 2_897);
     }
 
     #[test]

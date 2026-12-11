@@ -172,11 +172,11 @@ pub struct CameraEffects {
 impl Default for CameraEffects {
     fn default() -> Self {
         Self {
-            vignette: 0.32,
-            sensor_grain: 0.035,
-            lens_distortion: 0.18,
+            vignette: 0.40,
+            sensor_grain: 0.045,
+            lens_distortion: 0.40,
             exposure_response: 2.8,
-            chromatic_aberration: 0.018,
+            chromatic_aberration: 0.028,
             scanline_strength: 0.035,
             enabled: true,
         }
@@ -184,14 +184,14 @@ impl Default for CameraEffects {
 }
 
 impl CameraEffects {
-    /// Tuned bodycam preset: restrained fisheye, sensor noise and edge fringing.
+    /// Wide-angle bodycam preset: visible radial fisheye, sensor noise and edge fringing.
     pub const fn bodycam() -> Self {
         Self {
-            vignette: 0.32,
-            sensor_grain: 0.035,
-            lens_distortion: 0.18,
+            vignette: 0.40,
+            sensor_grain: 0.045,
+            lens_distortion: 0.40,
             exposure_response: 2.8,
-            chromatic_aberration: 0.018,
+            chromatic_aberration: 0.028,
             scanline_strength: 0.035,
             enabled: true,
         }

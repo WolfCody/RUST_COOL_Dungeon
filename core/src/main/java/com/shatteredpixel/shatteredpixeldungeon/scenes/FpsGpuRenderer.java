@@ -279,8 +279,11 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  float aspect = u_resolution.x / max(u_resolution.y, 1.0);",
             "  vec2 centred = (v_uv - 0.5) * vec2(aspect, 1.0);",
             "  float radius2 = dot(centred, centred);",
-            "  float fit = 1.0 + u_lens * aspect * aspect * 0.25;",
-            "  vec2 warped = centred * (1.0 + u_lens * radius2) / fit;",
+            "  float maxRadius = length(vec2(aspect * 0.5, 0.5));",
+            "  float radius = sqrt(radius2);",
+            "  float radial01 = radius / max(maxRadius, 0.0001);",
+            "  float warped01 = radial01 * (1.0 + u_lens * (radial01 * radial01 - 1.0));",
+            "  vec2 warped = radius > 0.0001 ? centred * (warped01 / radial01) : centred;",
             "  vec2 uv = 0.5 + warped / vec2(aspect, 1.0);",
             "  vec2 radial = normalize(centred + vec2(0.00001));",
             "  vec2 fringe = radial * (u_chroma * radius2) / vec2(aspect, 1.0);",
@@ -328,18 +331,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private final Vector3 up = new Vector3();
     private final Vector3 cameraDirection = new Vector3();
     private final Vector3 weaponPosition = new Vector3();
-    private final Vector3 weaponForward = new Vector3();
-    private final Vector3 weaponUp = new Vector3();
     private final Vector3 axisX = new Vector3();
     private final Vector3 axisY = new Vector3();
     private final Vector3 axisZ = new Vector3();
-    private final Vector3 barrelForward = new Vector3();
     private final Vector3 flashlightPosition = new Vector3();
-    private final SpringDamper yawLagSpring = new SpringDamper();
-    private final SpringDamper pitchLagSpring = new SpringDamper();
-    private final SpringDamper rollLagSpring = new SpringDamper();
-    private final SpringDamper lateralLagSpring = new SpringDamper();
-    private final SpringDamper verticalLagSpring = new SpringDamper();
     private final Vector3 flashlightDirection = new Vector3();
     private final Vector3 flashPosition = new Vector3();
     private final Vector3 muzzleFlashCenter = new Vector3();
@@ -381,40 +376,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private int sceneWidth = -1;
     private int sceneHeight = -1;
     private float postTime;
-    private float tracerProgress = 1.0f;
-    private float previousTracerIntensity;
     private boolean firstRenderCheckpointed;
-    private boolean viewmodelPoseInitialized;
-    private float previousViewYaw;
-    private float previousViewPitch;
-
-    /**
-     * Spring-damper state for the held viewmodel. The camera and Rust aim ray
-     * remain immediate and authoritative; only the weapon rig eases into pose.
-     */
-    private static final class SpringDamper {
-        private float position;
-        private float velocity;
-
-        float update(float target, float delta, float stiffness, float damping, float limit) {
-            float acceleration = (target - position) * stiffness - velocity * damping;
-            velocity += acceleration * delta;
-            position += velocity * delta;
-            if (position > limit) {
-                position = limit;
-                velocity = 0.0f;
-            } else if (position < -limit) {
-                position = -limit;
-                velocity = 0.0f;
-            }
-            return position;
-        }
-
-        void reset() {
-            position = 0.0f;
-            velocity = 0.0f;
-        }
-    }
 
     public FpsGpuRenderer(FpsLevelSnapshot snapshot) {
         com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: creating world shader");
@@ -559,7 +521,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             // The exact GLB muzzle socket is appended after the Rust vertex stream.
             // Transform it with the same matrix used for the selected firearm and wolf paws.
             configureWeaponCamera(targetSize[0], targetSize[1], state);
-            buildWeaponModelMatrix(state);
+            copyRustViewmodelMatrix(state);
             int metadata = weaponFloatCount;
             flashPosition.set(weaponVertices[metadata],
                     weaponVertices[metadata + 1], weaponVertices[metadata + 2]).mul(modelMatrix);
@@ -587,7 +549,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             }
             // Draw the authoritative Rust shot segment before clearing depth for the
             // foreground weapon. The world depth buffer occludes the additive tracer.
-            drawTracer(gl, flashPosition, state);
+            drawTracer(gl, state);
             drawImpactSparks(gl, state);
 
             // A separate foreground depth pass: retain world colour, clear only
@@ -958,110 +920,14 @@ public final class FpsGpuRenderer implements AutoCloseable {
         weaponCamera.update();
     }
 
-    private void buildWeaponModelMatrix(float[] state) {
-        boolean saiga12 = state[RustFpsBridge.ACTIVE_WEAPON] > 0.5f;
-        float maxRecoil = saiga12 ? 0.72f : 0.42f;
-        float recoil = clamp(state[RustFpsBridge.RECOIL] / maxRecoil, 0.0f, 1.0f);
-        float phase = state[RustFpsBridge.BOB_PHASE];
-        // Small Lissajous-style step path: lateral figure-eight plus vertical
-        // pulse. Rust advances this phase only from actual post-collision motion.
-        float bobX = (float)Math.sin(phase) * 0.027f;
-        float bobY = (float)Math.sin(2.0f * phase) * 0.022f;
-        float sway = state[RustFpsBridge.CAMERA_YAW_SWAY];
-        float modelScale = saiga12 ? 0.80f : 0.78f;
-
-        // Measure camera angular velocity, but never delay the actual camera or
-        // Rust aim ray. Only this viewmodel presentation rig receives spring lag.
-        float yaw = state[RustFpsBridge.PLAYER_YAW];
-        float pitch = state[RustFpsBridge.PLAYER_PITCH];
-        float delta = Gdx.graphics.getDeltaTime();
-        if (Float.isNaN(delta) || Float.isInfinite(delta)) {
-            delta = 1.0f / 60.0f;
-        }
-        delta = clamp(delta, 1.0f / 240.0f, 0.05f);
-        if (!viewmodelPoseInitialized) {
-            previousViewYaw = yaw;
-            previousViewPitch = pitch;
-            viewmodelPoseInitialized = true;
-            yawLagSpring.reset();
-            pitchLagSpring.reset();
-            rollLagSpring.reset();
-            lateralLagSpring.reset();
-            verticalLagSpring.reset();
-        }
-        float yawDelta = yaw - previousViewYaw;
-        while (yawDelta > Math.PI) yawDelta -= (float)(Math.PI * 2.0);
-        while (yawDelta < -Math.PI) yawDelta += (float)(Math.PI * 2.0);
-        float pitchDelta = pitch - previousViewPitch;
-        previousViewYaw = yaw;
-        previousViewPitch = pitch;
-
-        float yawRate = yawDelta / delta;
-        float pitchRate = pitchDelta / delta;
-        // Positive controller yaw turns camera-forward toward world +X. A
-        // positive right-handed rotation around world-up brings the held rig
-        // back toward its previous heading, so yaw lag follows yawRate's sign.
-        float targetYawLag = clamp(yawRate * 0.028f, -0.105f, 0.105f);
-        float targetPitchLag = clamp(-pitchRate * 0.024f, -0.075f, 0.075f);
-        float targetRollLag = clamp(-yawRate * 0.014f, -0.055f, 0.055f);
-        float targetLateralLag = clamp(-yawRate * 0.0045f, -0.035f, 0.035f);
-        float targetVerticalLag = clamp(-pitchRate * 0.0035f, -0.025f, 0.025f);
-        float lagYaw = yawLagSpring.update(targetYawLag, delta, 118.0f, 21.0f, 0.105f);
-        float lagPitch = pitchLagSpring.update(targetPitchLag, delta, 108.0f, 19.0f, 0.075f);
-        float lagRoll = rollLagSpring.update(targetRollLag, delta, 92.0f, 17.0f, 0.055f);
-        float lagX = lateralLagSpring.update(targetLateralLag, delta, 96.0f, 18.0f, 0.035f);
-        float lagY = verticalLagSpring.update(targetVerticalLag, delta, 96.0f, 18.0f, 0.025f);
-
-        // Lower chest-mounted anchor: place the rifle and both attached wolf
-        // paws farther down and slightly right, while moving them a little farther
-        // from the camera so the hands stay inside the landscape frame.
-        // Recoil remains presentation-only; the camera and Rust aim ray are untouched.
-        weaponPosition.set(weaponCamera.position)
-                // Keep the rifle and wolf paws inside the wider 72-degree
-                // foreground frustum. The former -0.78 offset clipped the model.
-                .mulAdd(weaponCamera.direction, (saiga12 ? 1.00f : 1.04f) - recoil * 0.16f)
-                .mulAdd(right, 0.27f + bobX + sway * 0.10f + lagX)
-                .mulAdd(up, (saiga12 ? -0.22f : -0.21f) + bobY
-                        - recoil * 0.070f + lagY);
-
-        // Local +X is stock-to-muzzle, +Y is up and +Z is weapon width.
-        // Keep a modest three-quarter bodycam cant so the rifle/paws read as a
-        // held object rather than a view straight down the barrel.
-        weaponForward.set(weaponCamera.direction)
-                .rotate(up, (float)Math.toDegrees(lagYaw))
-                .rotate(right, (float)Math.toDegrees(lagPitch)).nor();
-        weaponUp.set(up)
-                .rotate(right, (float)Math.toDegrees(lagPitch))
-                .rotate(weaponForward, (float)Math.toDegrees(lagRoll))
-                .mulAdd(weaponForward, -weaponUp.dot(weaponForward)).nor();
-        barrelForward.set(weaponForward).mulAdd(right, -0.30f).nor();
-        // Gram-Schmidt after the bodycam cant keeps local X/Y perpendicular.
-        weaponUp.mulAdd(barrelForward, -weaponUp.dot(barrelForward)).nor();
-
-        // Recoil pivots the barrel upward about camera-right; both paws and the
-        // rifle share this exact orthonormal, positive-determinant transform.
-        float kickAngle = recoil * 0.47f;
-        float kickCos = (float)Math.cos(kickAngle);
-        float kickSin = (float)Math.sin(kickAngle);
-        axisX.set(barrelForward).scl(kickCos).mulAdd(weaponUp, kickSin).scl(modelScale);
-        axisY.set(weaponUp).scl(kickCos).mulAdd(barrelForward, -kickSin).scl(modelScale);
-        // +X forward cross +Y up = +Z width; no negative scale or handedness flip.
-        axisZ.set(axisX).crs(axisY).nor().scl(modelScale);
-
-        modelMatrix.idt();
+    private void copyRustViewmodelMatrix(float[] state) {
+        System.arraycopy(state, RustFpsBridge.VIEWMODEL_MATRIX_START, modelMatrix.val, 0,
+                RustFpsBridge.VIEWMODEL_MATRIX_FLOATS);
         float[] values = modelMatrix.val;
-        values[Matrix4.M00] = axisX.x;
-        values[Matrix4.M10] = axisX.y;
-        values[Matrix4.M20] = axisX.z;
-        values[Matrix4.M01] = axisY.x;
-        values[Matrix4.M11] = axisY.y;
-        values[Matrix4.M21] = axisY.z;
-        values[Matrix4.M02] = axisZ.x;
-        values[Matrix4.M12] = axisZ.y;
-        values[Matrix4.M22] = axisZ.z;
-        values[Matrix4.M03] = weaponPosition.x;
-        values[Matrix4.M13] = weaponPosition.y;
-        values[Matrix4.M23] = weaponPosition.z;
+        axisX.set(values[Matrix4.M00], values[Matrix4.M10], values[Matrix4.M20]);
+        axisY.set(values[Matrix4.M01], values[Matrix4.M11], values[Matrix4.M21]);
+        axisZ.set(values[Matrix4.M02], values[Matrix4.M12], values[Matrix4.M22]);
+        weaponPosition.set(values[Matrix4.M03], values[Matrix4.M13], values[Matrix4.M23]);
     }
 
     private void drawFlashlightBeam(GL30 gl, Vector3 origin, Vector3 direction, float intensity) {
@@ -1092,61 +958,49 @@ public final class FpsGpuRenderer implements AutoCloseable {
     }
 
     /**
-     * Draw a two-layer camera-facing streak from the imported AK muzzle socket
-     * to the Rust hitscan endpoint. Depth testing remains enabled; only depth
-     * writes are disabled so the additive primitive cannot occlude later draws.
+     * Draw the currently active Rust projectile at its authoritative world
+     * position. The short glowing tail is presentation only; position, travel,
+     * wall collision and enemy damage all come from the same Rust entity.
      */
-    private void drawTracer(GL30 gl, Vector3 muzzlePosition, float[] state) {
-        float intensity = clamp(state[RustFpsBridge.TRACER_INTENSITY], 0.0f, 1.0f);
-        if (intensity <= 0.01f) {
-            previousTracerIntensity = 0.0f;
-            tracerProgress = 1.0f;
-            return;
-        }
-
-        tracerEnd.set(state[RustFpsBridge.TRACER_END_X],
-                state[RustFpsBridge.TRACER_END_Y],
-                state[RustFpsBridge.TRACER_END_Z]);
-        beamUp.set(tracerEnd).sub(muzzlePosition);
-        float distance = beamUp.len();
-        if (distance <= 0.01f) {
-            previousTracerIntensity = intensity;
-            return;
-        }
-        beamUp.scl(1.0f / distance);
-
-        // Hitscan damage is resolved immediately in Rust, but the visible tracer
-        // is a travelling projectile segment. Its world-space origin is the GLB
-        // muzzle socket, not the centre of the camera.
-        if (intensity > 0.72f && previousTracerIntensity <= 0.72f) {
-            tracerProgress = 0.0f;
-        }
-        previousTracerIntensity = intensity;
-        float delta = Gdx.graphics.getDeltaTime();
-        if (Float.isNaN(delta) || Float.isInfinite(delta)) {
-            delta = 1.0f / 60.0f;
-        }
-        delta = clamp(delta, 1.0f / 240.0f, 0.05f);
-        float flightSeconds = clamp(distance / 220.0f, 0.012f, 0.060f);
-        tracerProgress = clamp(tracerProgress + delta / flightSeconds, 0.0f, 1.0f);
-        float tailProgress = Math.max(0.0f, tracerProgress - 0.16f);
-        tracerTail.set(muzzlePosition).mulAdd(beamUp, distance * tailProgress);
-        tracerHead.set(muzzlePosition).mulAdd(beamUp, distance * tracerProgress);
-
-        beamRight.set(beamUp).crs(worldCamera.direction);
-        if (beamRight.len2() <= 0.000001f) {
-            beamRight.set(worldCamera.up).crs(beamUp);
-        }
-        if (beamRight.len2() <= 0.000001f) {
-            beamRight.set(1.0f, 0.0f, 0.0f);
-        }
-        beamRight.nor();
-
+    private void drawTracer(GL30 gl, float[] state) {
         int offset = 0;
-        offset = appendTracerQuad(offset, tracerTail, tracerHead, 0.010f,
-                0.60f, 0.16f, 0.035f, intensity);
-        offset = appendTracerQuad(offset, tracerTail, tracerHead, 0.0032f,
-                1.0f, 0.88f, 0.62f, intensity);
+        for (int index = 0; index < RustFpsBridge.MAX_PROJECTILE_VISUALS; index++) {
+            int data = RustFpsBridge.PROJECTILE_RENDER_DATA_START
+                    + index * RustFpsBridge.PROJECTILE_RENDER_DATA_STRIDE;
+            float intensity = clamp(state[data + 6], 0.0f, 1.0f);
+            if (intensity <= 0.01f) {
+                continue;
+            }
+
+            tracerEnd.set(state[data], state[data + 1], state[data + 2]);
+            beamUp.set(state[data + 3], state[data + 4], state[data + 5]);
+            if (beamUp.len2() <= 0.000001f) {
+                continue;
+            }
+            beamUp.nor();
+            tracerHead.set(tracerEnd);
+            tracerTail.set(tracerEnd).mulAdd(beamUp, -0.075f);
+
+            beamRight.set(beamUp).crs(worldCamera.direction);
+            if (beamRight.len2() <= 0.000001f) {
+                beamRight.set(worldCamera.up).crs(beamUp);
+            }
+            if (beamRight.len2() <= 0.000001f) {
+                beamRight.set(1.0f, 0.0f, 0.0f);
+            }
+            beamRight.nor();
+
+            if (offset + 12 * BEAM_VERTEX_STRIDE > flashlightBeamVertices.length) {
+                break;
+            }
+            offset = appendTracerQuad(offset, tracerTail, tracerHead, 0.010f,
+                    0.60f, 0.16f, 0.035f, intensity);
+            offset = appendTracerQuad(offset, tracerTail, tracerHead, 0.0032f,
+                    1.0f, 0.88f, 0.62f, intensity);
+        }
+        if (offset == 0) {
+            return;
+        }
         flashlightBeamMesh.setVertices(flashlightBeamVertices, 0, offset);
 
         boolean cullingWasEnabled = gl.glIsEnabled(GL30.GL_CULL_FACE);
@@ -1159,7 +1013,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
         try {
             beamShader.setUniformMatrix("u_projViewTrans", worldCamera.combined);
             beamShader.setUniformf("u_intensity", 1.0f);
-            flashlightBeamMesh.render(beamShader, GL20.GL_TRIANGLES, 0, offset / BEAM_VERTEX_STRIDE);
+            flashlightBeamMesh.render(beamShader, GL20.GL_TRIANGLES, 0,
+                    offset / BEAM_VERTEX_STRIDE);
         } finally {
             beamShader.end();
             gl.glDepthMask(true);
@@ -2403,10 +2258,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
         try {
             postShader.setUniformi("u_scene", 0);
             postShader.setUniformf("u_resolution", (float)width, (float)height);
-            // Radial barrel warp is the camera lens itself: the whole rendered
-            // world and the held AK/paws bend together, while the HUD stays sharp.
+            // Apply one radial bodycam lens to the complete world + weapon
+            // framebuffer. The native-resolution HUD is composed afterward.
             postShader.setUniformf("u_lens",
-                    clamp(state[RustFpsBridge.LENS_DISTORTION] * 1.0f, 0.0f, 0.24f));
+                    clamp(state[RustFpsBridge.LENS_DISTORTION], 0.0f, 0.48f));
             postShader.setUniformf("u_chroma",
                     clamp(state[RustFpsBridge.CHROMATIC_ABERRATION] * 0.30f, 0.0f, 0.055f));
             postShader.setUniformf("u_vignette",

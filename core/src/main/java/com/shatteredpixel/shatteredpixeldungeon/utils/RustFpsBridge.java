@@ -31,7 +31,7 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int BACKPACK_ITEM_STRIDE = 3;
     public static final int MAX_BACKPACK_ITEMS = 32;
     public static final int ACTIVE_WEAPON = BACKPACK_DATA_START + MAX_BACKPACK_ITEMS * BACKPACK_ITEM_STRIDE;
-    /** Smoothed player foot elevation; the GLES camera adds the calibrated 1.36 eye offset. */
+    /** Smoothed player foot elevation; the GLES camera adds the calibrated 0.55 bodycam height. */
     public static final int PLAYER_FLOOR_HEIGHT = ACTIVE_WEAPON + 1;
     public static final int TRACER_END_X = PLAYER_FLOOR_HEIGHT + 1;
     public static final int TRACER_END_Y = TRACER_END_X + 1;
@@ -54,8 +54,17 @@ public final class RustFpsBridge implements AutoCloseable {
     /** Matching six-vertex ground-shadow quad per rendered rat. */
     public static final int RAT_SHADOW_DATA_START =
             RAT_BILLBOARD_DATA_START + MAX_ENEMIES * RAT_BILLBOARD_VERTEX_FLOATS;
-    public static final int STATE_FLOATS =
+    /** Column-major model matrix for the AK/Saiga and both attached wolf paws, computed in Rust. */
+    public static final int VIEWMODEL_MATRIX_START =
             RAT_SHADOW_DATA_START + MAX_ENEMIES * RAT_BILLBOARD_VERTEX_FLOATS;
+    public static final int VIEWMODEL_MATRIX_FLOATS = 16;
+    /** [world position XYZ, travel direction XYZ, intensity] for up to 16 Rust-owned projectiles. */
+    public static final int MAX_PROJECTILE_VISUALS = 16;
+    public static final int PROJECTILE_RENDER_DATA_START =
+            VIEWMODEL_MATRIX_START + VIEWMODEL_MATRIX_FLOATS;
+    public static final int PROJECTILE_RENDER_DATA_STRIDE = 7;
+    public static final int STATE_FLOATS =
+            PROJECTILE_RENDER_DATA_START + MAX_PROJECTILE_VISUALS * PROJECTILE_RENDER_DATA_STRIDE;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;

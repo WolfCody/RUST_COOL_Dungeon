@@ -1,5 +1,21 @@
 # FPS 3D renderer — current context and continuation roadmap
 
+## 0.1 Bodycam + travelling projectile implementation (2026-12-12)
+
+The unmerged branch `feat/rust-bodycam-projectiles` contains the first integrated Rust-owned bodycam/projectile pass. This is source-level progress, **not yet Android/device acceptance**.
+
+- `dungeon-fps::ProjectileSystem` owns bounded active projectile entities. AK fires one entity; Saiga creates the configured pellet count. Each entity advances on the fixed simulation tick, is tested against enemy cylinder hitboxes and height-aware world obstruction, and applies damage only on impact. Projectile speed/range/spread are fictional game-balance values.
+- `GridCollision::projectile_obstruction_distance` clips the travelling entities against map boundaries, solid cells, and the current floor/ceiling profile. The same Rust runtime produces projectile impact records and the active entity snapshot.
+- The imported weapon's Rust model-space muzzle socket is transformed by the shared bodycam viewmodel transform and passed into the projectile spawn event. The muzzle origin is therefore the visible model socket rather than the centre of the camera. A fallback socket remains for platform-independent test callers.
+- `dungeon-render::viewmodel` now owns the bodycam spring-lag state and computes one column-major model matrix for the AK/Saiga plus both attached graphite wolf paws. The same function exports the exact world-space muzzle and flashlight sockets. The Android GLES adapter consumes that matrix instead of independently calculating weapon sway/rotation.
+- The camera effect preset is stronger and uses a radial wide-angle/fisheye mapping over the completed world + weapon framebuffer. The HUD remains rendered after this post-process and stays sharp. The fisheye strength still needs on-device tuning against the supplied Bodycam/Unrecord references.
+- JNI exports a fixed-size snapshot for up to 16 visible active projectiles as position XYZ, direction XYZ and intensity; GLES renders each short trail along the Rust-simulated direction. The visual tail is an effect and does not advance the projectile or decide collision/damage.
+
+### Verification status
+
+Rust unit tests were added/updated for projectile travel and delayed damage, world obstruction, pellet entity count, shared muzzle/matrix consistency and spring settling. **Formatting, workspace tests, Clippy, Android APK build, Actions results and physical-device visual acceptance are pending** until the branch CI is run and the APK is installed/tested. Do not merge this branch into `main0` before the owner reviews the APK, weapon/paw framing, muzzle-to-hit alignment, fisheye strength and mobile performance.
+
+
 **Updated:** 2026-12-11  
 **Purpose:** preserve the verified implementation context and translate the supplied floor-height, stairs, doors, flashlight and tracer guides into the architecture that is actually used by this project.
 

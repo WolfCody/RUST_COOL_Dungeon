@@ -6,12 +6,13 @@
 //! them together at one fixed simulation step. It has no Android/JNI or render
 //! dependency, making it suitable for a coarse-grained platform bridge.
 
-use crate::combat::{advance_combat, CombatError, CombatProfile, ShotImpact};
+use crate::combat::{CombatError, CombatProfile, ShotImpact};
 use crate::controller::{ControlInput, ControllerError, GridCollision, PlayerController, Vec2};
 use crate::enemy::{
     EnemyAttackEvent, EnemyBrain, EnemyError, EnemyFrame, EnemyPerception, NoiseStimulus,
 };
-use crate::hitscan::CylinderHitbox;
+use crate::hitscan::{CylinderHitbox, HitscanHit};
+use crate::projectile::{Projectile, ProjectileError, ProjectileImpact, ProjectileSystem};
 use crate::ray::AimRay;
 use crate::target_damage::{FpsDamageEvent, FpsDamageKind, FpsTargetState, TargetDamageError};
 use crate::weapon::{WeaponError, WeaponFrame, WeaponInput, WeaponState};
@@ -37,6 +38,9 @@ pub struct FpsStepInput<'a> {
     pub weapon: WeaponInput,
     /// Nearest wall distance along the player's current aim ray.
     pub wall_distance: Option<f32>,
+    /// World-space muzzle socket from the shared Rust viewmodel transform.
+    /// None keeps a calibrated camera-relative fallback for platform-independent callers.
+    pub muzzle_position: Option<crate::ray::Vec3>,
     pub enemy_senses: &'a [FpsEnemySense],
 }
 
@@ -168,7 +172,12 @@ pub struct FpsRuntimeFrame {
     pub player_alive: bool,
     pub aim_ray: AimRay,
     pub weapon: WeaponFrame,
+    /// First enemy impact resolved by a travelling projectile during this step.
     pub shot: Option<ShotImpact>,
+    /// All target and world impacts produced by the travelling projectiles.
+    pub projectile_impacts: Vec<ProjectileImpact>,
+    /// Immutable render snapshot of the still-active projectile entities.
+    pub projectiles: Vec<Projectile>,
     pub enemies: Vec<FpsEnemyFrame>,
     pub damage: Vec<FpsDamageFeedback>,
 }
@@ -194,6 +203,7 @@ pub enum FpsRuntimeError {
     CampaignSnapshotMismatch { expected: usize, actual: usize },
     Controller(ControllerError),
     Combat(CombatError),
+    Projectile(ProjectileError),
     Enemy(EnemyError),
     Damage(TargetDamageError),
 }
@@ -210,6 +220,7 @@ pub struct FpsRuntime {
     player_health: FpsTargetState,
     weapon: WeaponState,
     combat_profile: CombatProfile,
+    projectiles: ProjectileSystem,
     enemies: Vec<FpsEnemyUnit>,
 }
 
@@ -241,6 +252,7 @@ impl FpsRuntime {
             player_health,
             weapon,
             combat_profile,
+            projectiles: ProjectileSystem::new(),
             enemies,
         })
     }
@@ -335,6 +347,10 @@ impl FpsRuntime {
         &self.enemies
     }
 
+    pub fn projectiles(&self) -> &[Projectile] {
+        self.projectiles.active()
+    }
+
     /// Advance movement, weapon, hitscan, enemy AI and damage as one transaction.
     ///
     /// Enemy line-of-sight and noise are supplied by the world query system;
@@ -363,35 +379,56 @@ impl FpsRuntime {
             .map_err(FpsRuntimeError::Controller)?;
         let aim_ray = self.player.aim_ray().map_err(FpsRuntimeError::Controller)?;
 
+        let weapon_frame = self
+            .weapon
+            .advance(input.delta_seconds, input.weapon)
+            .map_err(|error| FpsRuntimeError::Combat(CombatError::Weapon(error)))?;
+        if let Some(shot) = weapon_frame.shot {
+            self.projectiles
+                .spawn_shot(
+                    aim_ray,
+                    shot,
+                    self.combat_profile.damage,
+                    self.combat_profile.max_range,
+                    input.wall_distance,
+                    input.muzzle_position,
+                )
+                .map_err(FpsRuntimeError::Projectile)?;
+        }
+
         let hitboxes: Vec<_> = self
             .enemies
             .iter()
             .filter(|enemy| enemy.health.vitals().is_alive())
             .map(FpsEnemyUnit::hitbox)
             .collect();
-        let combat = advance_combat(
-            &mut self.weapon,
-            input.delta_seconds,
-            input.weapon,
-            aim_ray,
-            &hitboxes,
-            input.wall_distance,
-            self.combat_profile,
-        )
-        .map_err(FpsRuntimeError::Combat)?;
+        let projectile_impacts = self
+            .projectiles
+            .advance(input.delta_seconds, &hitboxes, collision)
+            .map_err(FpsRuntimeError::Projectile)?;
 
         let mut damage = Vec::new();
-        for impact in combat.impacts {
+        let mut first_target_impact = None;
+        for projectile_impact in projectile_impacts.iter().copied() {
+            let Some(target_id) = projectile_impact.target_id else {
+                continue;
+            };
+            let impact = ShotImpact {
+                hit: HitscanHit {
+                    target_id,
+                    distance: projectile_impact.segment_distance,
+                    point: projectile_impact.position,
+                },
+                damage: projectile_impact.damage,
+            };
             let enemy = self
                 .enemies
                 .iter_mut()
-                .find(|enemy| enemy.id() == impact.hit.target_id)
-                .ok_or(FpsRuntimeError::MissingHitTarget {
-                    target_id: impact.hit.target_id,
-                })?;
+                .find(|enemy| enemy.id() == target_id)
+                .ok_or(FpsRuntimeError::MissingHitTarget { target_id })?;
             let event = FpsDamageEvent {
                 source_id: self.player_health.target_id(),
-                target_id: impact.hit.target_id,
+                target_id,
                 damage: impact.damage,
                 kind: FpsDamageKind::PlayerFirearm,
             };
@@ -403,6 +440,7 @@ impl FpsRuntime {
                 enemy.brain.mark_dead();
             }
             damage.push(FpsDamageFeedback::from_resolution(event, resolution));
+            first_target_impact.get_or_insert(impact);
         }
 
         let player_position = self.player.position();
@@ -457,8 +495,10 @@ impl FpsRuntime {
             player_hp: self.player_health.vitals().hp(),
             player_alive: self.player_health.vitals().is_alive(),
             aim_ray,
-            weapon: combat.weapon,
-            shot: combat.impact,
+            weapon: weapon_frame,
+            shot: first_target_impact,
+            projectile_impacts,
+            projectiles: self.projectiles.active().to_vec(),
             enemies: enemy_frames,
             damage,
         })
@@ -517,7 +557,8 @@ impl core::fmt::Display for FpsRuntimeError {
                 "campaign sync supplied {actual} enemy records for {expected} FPS actors"
             ),
             Self::Controller(error) => write!(f, "player update failed: {error}"),
-            Self::Combat(error) => write!(f, "combat update failed: {error}"),
+            Self::Combat(error) => write!(f, "weapon update failed: {error}"),
+            Self::Projectile(error) => write!(f, "projectile simulation failed: {error}"),
             Self::Enemy(error) => write!(f, "enemy update failed: {error}"),
             Self::Damage(error) => write!(f, "damage update failed: {error}"),
         }
@@ -548,7 +589,7 @@ mod tests {
         let weapon = WeaponState::new(AK47_GAMEPLAY_PROFILE, 3, 30).unwrap();
         let brain = EnemyBrain::new(7, enemy_position, EnemyConfig::default()).unwrap();
         let health = FpsTargetState::new(7, CharacterVitals::new(40, 40));
-        // The enemy volume reaches the calibrated 1.36-unit horizontal eye line.
+        // The enemy volume overlaps the calibrated 0.55-unit bodycam aim origin.
         let enemy = FpsEnemyUnit::new(brain, health, 0.4, 0.68, 0.8).unwrap();
         FpsRuntime::new(player, player_health, weapon, COMBAT, vec![enemy]).unwrap()
     }
@@ -568,12 +609,13 @@ mod tests {
             controls: ControlInput::default(),
             weapon: WeaponInput { trigger_held },
             wall_distance,
+            muzzle_position: None,
             enemy_senses: senses,
         }
     }
 
     #[test]
-    fn one_step_resolves_weapon_hits_and_applies_damage_to_the_hit_enemy() {
+    fn weapon_spawns_a_projectile_and_damage_waits_for_its_collision() {
         let map = open_collision();
         let collision = GridCollision::new(20, 20, &map).unwrap();
         let mut game = runtime(Vec2::new(10.0, 13.0));
@@ -583,18 +625,25 @@ mod tests {
             noise: None,
         }];
 
-        let frame = game
+        let fired = game
             .step(input(STEP, true, &senses, None), collision)
             .unwrap();
+        assert!(fired.shot.is_none());
+        assert!(fired.damage.is_empty());
+        assert_eq!(fired.weapon.magazine, 2);
+        assert_eq!(fired.projectiles.len(), 1);
 
-        assert_eq!(frame.shot.unwrap().hit.target_id, 7);
-        assert_eq!(frame.weapon.magazine, 2);
-        assert_eq!(frame.damage.len(), 1);
-        assert_eq!(frame.damage[0].hp_before, 40);
-        assert_eq!(frame.damage[0].hp_after, 22);
-        assert_eq!(frame.damage[0].event.kind, FpsDamageKind::PlayerFirearm);
+        let impact = game
+            .step(input(STEP, false, &senses, None), collision)
+            .unwrap();
+        assert_eq!(impact.shot.unwrap().hit.target_id, 7);
+        assert_eq!(impact.damage.len(), 1);
+        assert_eq!(impact.damage[0].hp_before, 40);
+        assert_eq!(impact.damage[0].hp_after, 22);
+        assert_eq!(impact.damage[0].event.kind, FpsDamageKind::PlayerFirearm);
         assert_eq!(game.enemies()[0].health().vitals().hp(), 22);
-        assert_eq!(frame.enemies[0].brain.mode, EnemyMode::Chasing);
+        assert!(impact.projectiles.is_empty());
+        assert_eq!(impact.enemies[0].brain.mode, EnemyMode::Chasing);
     }
 
     #[test]
@@ -696,9 +745,7 @@ mod tests {
 
         assert_eq!(
             error,
-            FpsRuntimeError::Combat(CombatError::Hitscan(
-                crate::hitscan::HitscanError::InvalidOcclusionDistance
-            ))
+            FpsRuntimeError::Projectile(ProjectileError::InvalidShot)
         );
         assert_eq!(game, before);
     }
@@ -770,7 +817,7 @@ mod tests {
     }
 
     #[test]
-    fn dead_enemy_starts_out_of_the_hitscan_target_set() {
+    fn dead_enemy_starts_out_of_the_projectile_target_set() {
         let map = open_collision();
         let collision = GridCollision::new(20, 20, &map).unwrap();
         let player =
