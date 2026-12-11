@@ -291,51 +291,57 @@ public class ScrollOfTeleportation extends Scroll {
 
 	public static void appear( Char ch, int pos ) {
 
-		ch.sprite.interruptMotion();
+		// FPS detaches legacy Noosa sprites. Keep campaign movement authoritative
+		// even when the visual sprite, its parent or its emitter is absent.
+		if (ch.sprite != null) {
+			ch.sprite.interruptMotion();
+		}
 
 		if (Dungeon.level.heroFOV[pos] || Dungeon.level.heroFOV[ch.pos]){
 			Sample.INSTANCE.play(Assets.Sounds.TELEPORT);
 		}
-
 		if (Dungeon.level.heroFOV[ch.pos] && ch != Dungeon.hero ) {
 			CellEmitter.get(ch.pos).start(Speck.factory(Speck.LIGHT), 0.2f, 3);
 		}
 
-		ch.move( pos, false );
+		ch.move(pos, false);
+		if (ch.sprite == null) {
+			return;
+		}
 		if (ch.pos == pos) {
 			ch.sprite.interruptMotion();
 			ch.sprite.place(pos);
 		}
-
 		if (ch.invisible == 0) {
-			ch.sprite.alpha( 0 );
-			ch.sprite.parent.add( new AlphaTweener( ch.sprite, 1, 0.4f ) );
-		}
-
-		if (Dungeon.level.heroFOV[pos] || ch == Dungeon.hero ) {
-			ch.sprite.emitter().start(Speck.factory(Speck.LIGHT), 0.2f, 3);
-		} else {
-			if (Camera.main.followTarget() == ch.sprite){
-				//clear the follow in this case as the teleport target is going out of vision
-				Camera.main.panFollow(null, 5f);
+			ch.sprite.alpha(0);
+			if (ch.sprite.parent != null) {
+				ch.sprite.parent.add(new AlphaTweener(ch.sprite, 1, 0.4f));
 			}
 		}
+		if (Dungeon.level.heroFOV[pos] || ch == Dungeon.hero ) {
+			if (ch.sprite.emitter() != null) {
+				ch.sprite.emitter().start(Speck.factory(Speck.LIGHT), 0.2f, 3);
+			}
+		} else if (Camera.main != null && Camera.main.followTarget() == ch.sprite) {
+			Camera.main.panFollow(null, 5f);
+		}
 	}
-
 	//just plays the VFX for teleporting, without any position changes, does re-press cells though
 	public static void appearVFX( Char ch ){
 		if (Dungeon.level.heroFOV[ch.pos]){
 			Sample.INSTANCE.play(Assets.Sounds.TELEPORT);
 		}
-
 		Dungeon.level.occupyCell(ch);
-
-		if (ch.invisible == 0) {
-			ch.sprite.alpha( 0 );
-			ch.sprite.parent.add( new AlphaTweener( ch.sprite, 1, 0.4f ) );
+		if (ch.sprite == null) {
+			return;
 		}
-
-		if (Dungeon.level.heroFOV[ch.pos]) {
+		if (ch.invisible == 0) {
+			ch.sprite.alpha(0);
+			if (ch.sprite.parent != null) {
+				ch.sprite.parent.add(new AlphaTweener(ch.sprite, 1, 0.4f));
+			}
+		}
+		if (Dungeon.level.heroFOV[ch.pos] && ch.sprite.emitter() != null) {
 			ch.sprite.emitter().start(Speck.factory(Speck.LIGHT), 0.2f, 3);
 		}
 	}
