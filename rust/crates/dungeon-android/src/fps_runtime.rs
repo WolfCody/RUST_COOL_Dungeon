@@ -3602,9 +3602,9 @@ mod tests {
         assert_eq!(VIEWMODEL_MATRIX_START, 2_769);
         assert_eq!(VIEWMODEL_MATRIX_FLOATS, 16);
         assert_eq!(PROJECTILE_RENDER_DATA_START, 2_785);
-        assert_eq!(PROJECTILE_RENDER_DATA_STRIDE, 4);
+        assert_eq!(PROJECTILE_RENDER_DATA_STRIDE, 7);
         assert_eq!(MAX_PROJECTILE_VISUALS, 16);
-        assert_eq!(OUTPUT_FLOATS, 2_849);
+        assert_eq!(OUTPUT_FLOATS, 2_897);
     }
 
     #[test]
