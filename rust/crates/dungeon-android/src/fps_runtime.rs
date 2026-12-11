@@ -3305,6 +3305,9 @@ mod tests {
             OUTPUT_FLOATS,
             RAT_SHADOW_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS
         );
+        assert_eq!(RAT_BILLBOARD_DATA_START, 817);
+        assert_eq!(RAT_SHADOW_DATA_START, 1_777);
+        assert_eq!(OUTPUT_FLOATS, 2_737);
     }
 
     #[test]
@@ -3363,6 +3366,9 @@ mod tests {
             OUTPUT_FLOATS,
             RAT_SHADOW_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS
         );
+        assert_eq!(RAT_BILLBOARD_DATA_START, 817);
+        assert_eq!(RAT_SHADOW_DATA_START, 1_777);
+        assert_eq!(OUTPUT_FLOATS, 2_737);
     }
 
     #[test]
