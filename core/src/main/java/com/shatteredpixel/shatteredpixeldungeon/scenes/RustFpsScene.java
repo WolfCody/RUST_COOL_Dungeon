@@ -121,6 +121,7 @@ public final class RustFpsScene extends PixelScene {
     private static boolean launchFpsAfterGeneratedFloor;
 
     private FpsLevelSnapshot activeLevelSnapshot;
+    private int[] currentItemSpriteIds = new int[0];
     private RustFpsBridge bridge;
     private FpsAudio audio;
     private int lastAudioEventFlags;
@@ -351,6 +352,8 @@ public final class RustFpsScene extends PixelScene {
         pendingLevelSnapshot = null;
         com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.create: constructing RustFpsBridge");
         bridge = new RustFpsBridge(activeLevelSnapshot);
+        currentItemSpriteIds = activeLevelSnapshot == null
+                ? new int[0] : activeLevelSnapshot.captureCurrentItemSpriteIds();
         com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.create: initializing FPS audio");
         audio = new FpsAudio(bridge);
         com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.create: FPS audio initialized");
@@ -727,6 +730,9 @@ public final class RustFpsScene extends PixelScene {
         boolean[] solid = activeLevelSnapshot.captureCurrentSolid();
         int[] enemyData = activeLevelSnapshot.captureCurrentEnemyData();
         int[] itemData = activeLevelSnapshot.captureCurrentItemData();
+        int[] itemSpriteIds = activeLevelSnapshot.captureCurrentItemSpriteIds();
+        activeLevelSnapshot.refreshCurrentTileVisuals();
+        currentItemSpriteIds = itemSpriteIds;
 
         // Keep the adapter's walkability cache current for the next actor sync.
         System.arraycopy(tileTypes, 0, activeLevelSnapshot.tileTypes, 0, tileTypes.length);
@@ -1582,7 +1588,7 @@ public final class RustFpsScene extends PixelScene {
             }
             wolfHealthIcon = healthIcon;
             com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.FpsFrameLayer: constructing FpsGpuRenderer");
-            gpuRenderer = new FpsGpuRenderer();
+            gpuRenderer = new FpsGpuRenderer(activeLevelSnapshot);
             com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.FpsFrameLayer: FpsGpuRenderer ready");
             // FpsGpuRenderer owns the only world target and shared fisheye pass.
         }
@@ -1614,8 +1620,12 @@ public final class RustFpsScene extends PixelScene {
                     float[] state = bridge.state();
                     // nativeStep already produced the camera snapshot and animated
                     // model-space AK + attached wolf-paw vertex stream together.
+                    int[] floorVisuals = activeLevelSnapshot == null
+                            ? new int[0] : activeLevelSnapshot.floorTileVisuals;
+                    int[] wallVisuals = activeLevelSnapshot == null
+                            ? new int[0] : activeLevelSnapshot.wallTileVisuals;
                     gpuRenderer.render(state, bridge.worldMeshVertices(), bridge.ak47GpuVertices(),
-                            bridge.doorPanelData());
+                            bridge.doorPanelData(), floorVisuals, wallVisuals, currentItemSpriteIds);
                 } catch (RuntimeException error) {
                     runtimeFailure = error;
                     Gdx.app.error("RustFpsScene", "FPS GPU render failed", error);
