@@ -2886,7 +2886,9 @@ mod tests {
         assert_eq!(TRACER_END_Y_INDEX, 554);
         assert_eq!(TRACER_END_Z_INDEX, 555);
         assert_eq!(TRACER_INTENSITY_INDEX, 556);
-        assert_eq!(OUTPUT_FLOATS, 557);
+        assert_eq!(ENEMY_RENDER_DATA_START, 557);
+        assert_eq!(ENEMY_RENDER_DATA_STRIDE, 4);
+        assert_eq!(OUTPUT_FLOATS, 685);
     }
 
     #[test]
@@ -3136,5 +3138,43 @@ mod tests {
                 .unwrap();
         }
         assert!(session.state_snapshot()[20].abs() < leaned_roll.abs());
+    }
+}
+
+
+#[cfg(test)]
+mod rat_billboard_animation_tests {
+    use super::RatAnimation;
+
+    #[test]
+    fn rat_idle_and_run_match_original_texture_film_frame_order() {
+        assert_eq!(RatAnimation::Idle.frame(0.0), 0);
+        assert_eq!(RatAnimation::Idle.frame(0.5), 0);
+        assert_eq!(RatAnimation::Idle.frame(1.0), 0);
+        assert_eq!(RatAnimation::Idle.frame(1.5), 1);
+        assert_eq!(RatAnimation::Idle.frame(2.0), 0);
+
+        assert_eq!(RatAnimation::Run.frame(0.0), 6);
+        assert_eq!(RatAnimation::Run.frame(0.1), 7);
+        assert_eq!(RatAnimation::Run.frame(0.2), 8);
+        assert_eq!(RatAnimation::Run.frame(0.3), 9);
+        assert_eq!(RatAnimation::Run.frame(0.4), 10);
+        assert_eq!(RatAnimation::Run.frame(0.5), 6);
+    }
+
+    #[test]
+    fn rat_attack_and_death_are_non_looping_and_hold_the_last_frame() {
+        assert_eq!(RatAnimation::Attack.frame(0.0), 2);
+        assert_eq!(RatAnimation::Attack.frame(1.0 / 15.0), 3);
+        assert_eq!(RatAnimation::Attack.frame(2.0 / 15.0), 4);
+        assert_eq!(RatAnimation::Attack.frame(3.0 / 15.0), 5);
+        assert_eq!(RatAnimation::Attack.frame(4.0 / 15.0), 0);
+        assert_eq!(RatAnimation::Attack.frame(1.0), 0);
+
+        assert_eq!(RatAnimation::Death.frame(0.0), 11);
+        assert_eq!(RatAnimation::Death.frame(0.1), 12);
+        assert_eq!(RatAnimation::Death.frame(0.2), 13);
+        assert_eq!(RatAnimation::Death.frame(0.3), 14);
+        assert_eq!(RatAnimation::Death.frame(1.0), 14);
     }
 }
