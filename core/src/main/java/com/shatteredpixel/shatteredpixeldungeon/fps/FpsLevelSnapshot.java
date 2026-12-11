@@ -6,6 +6,7 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
+import com.shatteredpixel.shatteredpixeldungeon.items.LostBackpack;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.items.bags.Bag;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
@@ -188,7 +189,7 @@ public final class FpsLevelSnapshot {
         ArrayList<Heap> itemCandidates = new ArrayList<>();
         for (int cell = 0; cell < solid.length; cell++) {
             Heap heap = level.heaps.get(cell);
-            if (heap != null && !heap.hidden && heap.size() > 0) {
+            if (isVisibleFpsHeap(heap)) {
                 itemCandidates.add(heap);
             }
         }
@@ -205,7 +206,7 @@ public final class FpsLevelSnapshot {
             itemData[offset] = heap.pos % width;
             itemData[offset + 1] = heap.pos / width;
             itemData[offset + 2] = heap.type.ordinal();
-            itemData[offset + 3] = heap.size();
+            itemData[offset + 3] = Math.max(1, heap.size());
             itemData[offset + 4] = fpsItemVisualKind(heap.peek());
         }
 
@@ -402,7 +403,7 @@ public final class FpsLevelSnapshot {
         ArrayList<Heap> candidates = new ArrayList<>();
         for (int cell = 0; cell < width * height; cell++) {
             Heap heap = level.heaps.get(cell);
-            if (heap != null && !heap.hidden && heap.size() > 0) {
+            if (isVisibleFpsHeap(heap)) {
                 candidates.add(heap);
             }
         }
@@ -418,7 +419,7 @@ public final class FpsLevelSnapshot {
             result[offset] = heap.pos % width;
             result[offset + 1] = heap.pos / width;
             result[offset + 2] = heap.type.ordinal();
-            result[offset + 3] = heap.size();
+            result[offset + 3] = Math.max(1, heap.size());
             result[offset + 4] = fpsItemVisualKind(heap.peek());
         }
         return result;
@@ -469,6 +470,23 @@ public final class FpsLevelSnapshot {
      * Stable renderer archetypes are deliberately separate from Java class IDs:
      * Rust receives only a small visual category, never Java class metadata.
      */
+    private static boolean isVisibleFpsHeap(Heap heap) {
+        if (heap == null || heap.hidden) return false;
+        // Empty containers are still visible and interactive before they
+        // generate their contents. Ordinary HEAP piles need at least one item.
+        switch (heap.type) {
+            case CHEST:
+            case LOCKED_CHEST:
+            case CRYSTAL_CHEST:
+            case TOMB:
+            case SKELETON:
+            case REMAINS:
+                return true;
+            default:
+                return heap.size() > 0;
+        }
+    }
+
     private static int fpsItemVisualKind(Item item) {
         if (item == null) return 0;
         if (item instanceof LostBackpack) return 1;
