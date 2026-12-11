@@ -179,6 +179,65 @@ impl<'a> GridCollision<'a> {
             .map(|sample| sample.height)
     }
 
+    /// Find the first world obstruction along a 3D projectile segment.
+    ///
+    /// Solid grid cells stop projectiles only while the ray is between that
+    /// cell's floor and ceiling. The same height field used for movement and
+    /// stairs therefore also clips projectile travel against floors/ceilings.
+    pub fn projectile_obstruction_distance(
+        self,
+        ray: AimRay,
+        max_distance: f32,
+    ) -> Option<f32> {
+        if !max_distance.is_finite() || max_distance <= 0.0 {
+            return None;
+        }
+        let direction = ray.direction.normalized().ok()?;
+        if !ray.origin.x.is_finite()
+            || !ray.origin.y.is_finite()
+            || !ray.origin.z.is_finite()
+        {
+            return None;
+        }
+
+        const SAMPLE_STEP: f32 = 0.035;
+        let sample_count = (max_distance / SAMPLE_STEP).ceil().max(1.0) as usize;
+        for sample_index in 0..=sample_count {
+            let distance = (sample_index as f32 * SAMPLE_STEP).min(max_distance);
+            let x = ray.origin.x + direction.x * distance;
+            let y = ray.origin.y + direction.y * distance;
+            let z = ray.origin.z + direction.z * distance;
+            let cell_x = x.floor() as i64;
+            let cell_y = y.floor() as i64;
+            if cell_x < 0
+                || cell_y < 0
+                || cell_x >= self.width as i64
+                || cell_y >= self.height as i64
+            {
+                return Some(distance);
+            }
+            let cell = cell_y as usize * self.width + cell_x as usize;
+            if self.solid[cell] {
+                return Some(distance);
+            }
+
+            if let Some(field) = self.height_field {
+                let Some(floor) = field.floor_at(x, y).map(|sample| sample.height) else {
+                    return Some(distance);
+                };
+                let Some(ceiling) = field.ceiling_heights().get(cell).copied() else {
+                    return Some(distance);
+                };
+                if z <= floor + 0.005 || z >= ceiling - 0.005 {
+                    return Some(distance);
+                }
+            } else if z < 0.0 {
+                return Some(distance);
+            }
+        }
+        None
+    }
+
     /// Check a short movement segment without skipping a staircase riser.
     /// Horizontal wall sliding remains the responsibility of can_occupy.
     pub fn can_traverse(self, from: Vec2, to: Vec2, radius: f32) -> bool {
