@@ -3,6 +3,7 @@ package com.shatteredpixel.shatteredpixeldungeon.scenes;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.GL30;
+import com.shatteredpixel.shatteredpixeldungeon.Assets;
 import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.PerspectiveCamera;
 import com.badlogic.gdx.graphics.Pixmap;
@@ -161,7 +162,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  vec3 l = L / d;",
             "  float cone = smoothstep(0.906, 0.970, dot(-l, normalize(u_flashlightDirection)));",
             "  float light = 0.26 + cone * 1.5 / (1.0 + 0.1 * d * d) * u_flashlightIntensity;",
-            "  vec3 lit = texel.rgb * light;",
+            "  vec3 lit = texel.rgb * (vec3(0.26) + u_flashlightColor * (light - 0.26));",
             "  float fog = exp(-u_fogDensity * v_viewDepth);",
             "  vec3 colour = mix(u_fogColor, lit, clamp(fog, 0.0, 1.0));",
             "  fragColor = vec4(colour, 1.0);",
@@ -401,7 +402,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                     + ratBillboardShader.getLog());
         }
 
-        ratTexture = new Texture(Gdx.files.internal("sprites/rat.png"));
+        ratTexture = new Texture(Gdx.files.internal(Assets.Sprites.RAT));
         ratTexture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
         ratTexture.setWrap(Texture.TextureWrap.ClampToEdge, Texture.TextureWrap.ClampToEdge);
         ratBillboardMesh = new Mesh(false, RustFpsBridge.MAX_ENEMIES * 6, 0,
@@ -1934,6 +1935,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
         if (worldMesh != null) {
             worldMesh.dispose();
         }
+        ratBillboardMesh.dispose();
+        ratShadowMesh.dispose();
+        ratTexture.dispose();
         if (enemyMesh != null) {
             enemyMesh.dispose();
         }
@@ -1954,6 +1958,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         beamShader.dispose();
         flashShader.dispose();
         postShader.dispose();
+        ratBillboardShader.dispose();
     }
 
     private static final class FloatBuilder {
@@ -1962,6 +1967,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
         FloatBuilder(int capacity) {
             data = new float[Math.max(capacity, STRIDE * 36)];
+        }
+
+        void clear() {
+            size = 0;
         }
 
         void vertex(float... values) {
