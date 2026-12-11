@@ -268,12 +268,14 @@ public abstract class Mob extends Char {
 		boolean justAlerted = alerted;
 		alerted = false;
 		
-		if (justAlerted){
-			sprite.showAlert();
-		} else {
-			sprite.hideAlert();
-			sprite.hideLost();
-			sprite.hideInvestigate();
+		if (sprite != null) {
+			if (justAlerted){
+				sprite.showAlert();
+			} else {
+				sprite.hideAlert();
+				sprite.hideLost();
+				sprite.hideInvestigate();
+			}
 		}
 		
 		if (paralysed > 0) {
@@ -1409,7 +1411,7 @@ public abstract class Mob extends Char {
 				if (enemyInFOV) {
 					target = enemy.pos;
 				} else if (enemy == null) {
-					sprite.showLost();
+					if (sprite != null) { sprite.showLost(); }
 					state = WANDERING;
 					target = ((Mob.Wandering)WANDERING).randomDestination();
 					spend( TICK );
@@ -1480,7 +1482,7 @@ public abstract class Mob extends Char {
 
 			spend( TICK );
 			if (!enemyInFOV) {
-				sprite.showLost();
+				if (sprite != null) { sprite.showLost(); }
 				state = WANDERING;
 				target = ((Mob.Wandering)WANDERING).randomDestination();
 			}
@@ -1501,7 +1503,7 @@ public abstract class Mob extends Char {
 			} else {
 				//we lose our target BEFORE reaching their last known position
 				if (Dungeon.level.distance(pos, target) <= 1){
-					sprite.showLost();
+					if (sprite != null) { sprite.showLost(); }
 					state = WANDERING;
 					target = ((Mob.Wandering)WANDERING).randomDestination();
 					spend( TICK );
@@ -1686,7 +1688,7 @@ public abstract class Mob extends Char {
 			alerted = false;
 			state = INVESTIGATING;
 			investigatingTurns = 0;
-			sprite.showInvestigate();
+			if (sprite != null) { sprite.showInvestigate(); }
 			spend(TICK);
 			//hero must know if they are detected
 			if (!Dungeon.level.heroFOV[pos]){
@@ -1714,7 +1716,7 @@ public abstract class Mob extends Char {
 				} else {
 					//reset this, representing the mob looking around in place
 					previousPos = pos;
-					sprite.idle();
+					if (sprite != null) { sprite.idle(); }
 				}
 			}
 			return wanderPos;
@@ -1739,7 +1741,7 @@ public abstract class Mob extends Char {
 				alerted = false;
 				state = INVESTIGATING;
 				investigatingTurns = 0;
-				sprite.showInvestigate();
+				if (sprite != null) { sprite.showInvestigate(); }
 				//hero must know if they are detected
 				if (!Dungeon.level.heroFOV[pos]){
 					Buff.affect(Dungeon.hero, TalismanOfForesight.CharAwareness.class, 1f).charID = id();
