@@ -1253,20 +1253,20 @@ public final class FpsGpuRenderer implements AutoCloseable {
         float rightVertexX = x + rightX * halfWidth;
         float rightVertexY = y + rightY * halfWidth;
         int at = ratBillboardVertexCount * 5;
-        // TextureFilm stores atlas rows in top-down Pixmap coordinates:
-        // row zero is the rat's head/top, not the feet. LibGDX uploads those
-        // rows without vertically reordering the pixel data, so GL V=0 samples
-        // the image's first (top) row. Map that edge to the billboard's top.
+        // Pixmap/TextureFilm frame coordinates are top-down, but OpenGL's
+        // uploaded texture rows are addressed from the lower edge: V=0 samples
+        // the bottom row of the image. Therefore the billboard's floor vertices
+        // must sample the frame's bottom and its head vertices the frame's top.
         // Keep horizontal facing flips independent from this vertical mapping.
-        at = writeBillboardVertex(ratBillboardVertices, at, leftX, leftY, floorZ, uLeft, vTop);
+        at = writeBillboardVertex(ratBillboardVertices, at, leftX, leftY, floorZ, uLeft, vBottom);
         at = writeBillboardVertex(ratBillboardVertices, at, rightVertexX, rightVertexY,
-                floorZ, uRight, vTop);
+                floorZ, uRight, vBottom);
         at = writeBillboardVertex(ratBillboardVertices, at, rightVertexX, rightVertexY,
-                topZ, uRight, vBottom);
-        at = writeBillboardVertex(ratBillboardVertices, at, leftX, leftY, floorZ, uLeft, vTop);
+                topZ, uRight, vTop);
+        at = writeBillboardVertex(ratBillboardVertices, at, leftX, leftY, floorZ, uLeft, vBottom);
         at = writeBillboardVertex(ratBillboardVertices, at, rightVertexX, rightVertexY,
-                topZ, uRight, vBottom);
-        writeBillboardVertex(ratBillboardVertices, at, leftX, leftY, topZ, uLeft, vBottom);
+                topZ, uRight, vTop);
+        writeBillboardVertex(ratBillboardVertices, at, leftX, leftY, topZ, uLeft, vTop);
         ratBillboardVertexCount += 6;
     }
 
