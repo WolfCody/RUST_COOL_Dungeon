@@ -3225,7 +3225,9 @@ mod tests {
         assert_eq!(TRACER_INTENSITY_INDEX, 556);
         assert_eq!(ENEMY_RENDER_DATA_START, 557);
         assert_eq!(ENEMY_RENDER_DATA_STRIDE, 4);
-        assert_eq!(OUTPUT_FLOATS, 685);
+        assert_eq!(IMPACT_FX_DATA_START, 685);
+        assert_eq!(IMPACT_FX_DATA_STRIDE, 4);
+        assert_eq!(OUTPUT_FLOATS, 689);
     }
 
     #[test]
