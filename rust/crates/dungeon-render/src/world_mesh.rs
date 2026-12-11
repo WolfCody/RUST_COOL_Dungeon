@@ -15,10 +15,25 @@ const DEFAULT_STONE: [f32; 4] = [0.24, 0.25, 0.26, 1.0];
 const FLOOR_STONE: [f32; 4] = [0.105, 0.112, 0.12, 1.0];
 const CEILING_STONE: [f32; 4] = [0.075, 0.080, 0.087, 1.0];
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DoorPanel {
+    /// Stable index into the original tile map.
+    pub cell: usize,
+    pub x: f32,
+    pub y: f32,
+    pub floor: f32,
+    pub top: f32,
+    /// The panel's width axis follows world Y when true, otherwise world X.
+    pub along_y: bool,
+    pub initially_open: bool,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct WorldMesh {
-    /// Interleaved triangle-list vertices using WORLD_VERTEX_STRIDE floats.
+    /// Static interleaved world vertices; animated door leaves are not baked here.
     pub vertices: Vec<f32>,
+    /// Per-door transform metadata consumed by the separate GLES panel pass.
+    pub door_panels: Vec<DoorPanel>,
 }
 
 impl WorldMesh {
@@ -148,9 +163,8 @@ pub fn build_grid_mesh_with_stairs(
     let full_walls = (0..area)
         .map(|index| solid[index] && is_full_height_wall(tile_types[index]))
         .collect::<Vec<_>>();
-    // Closed wooden doors remain collision blockers and own a panel mesh, but
-    // neighboring floor cells must not emit a stone wall face across the
-    // doorway or that face would occlude the recessed door leaf.
+    // Door cells reserve an opening in neighboring wall geometry. Their static
+    // jambs stay in the world mesh; the leaf itself is drawn by the door pass.
     let edge_walls = full_walls
         .iter()
         .enumerate()
@@ -158,21 +172,28 @@ pub fn build_grid_mesh_with_stairs(
         .collect::<Vec<_>>();
     let pits = tile_types.iter().map(|tile| *tile == 0).collect::<Vec<_>>();
     let mut vertices = Vec::with_capacity(area.min(8_192) * 24 * WORLD_VERTEX_STRIDE);
+    let mut door_panels = Vec::with_capacity(area.min(64));
     for y in 0..height {
         for x in 0..width {
             let index = y * width + x;
             if full_walls[index] {
                 if tile_types[index] == 5 {
-                    append_closed_door(
-                        &mut vertices,
-                        &full_walls,
-                        width,
-                        height,
-                        x,
-                        y,
-                        floor_heights[index],
-                        ceiling_heights[index],
-                    )?;
+                    let floor = floor_heights[index];
+                    let ceiling = ceiling_heights[index];
+                    let along_y = door_runs_along_y(&full_walls, width, height, x, y);
+                    let top = (floor + 2.54).min(ceiling - 0.06);
+                    append_floor(&mut vertices, x, y, floor, floor_color(5))?;
+                    append_ceiling(&mut vertices, x, y, ceiling, ceiling_color(5))?;
+                    append_door_frame(&mut vertices, x, y, floor, top, along_y)?;
+                    door_panels.push(DoorPanel {
+                        cell: index,
+                        x: x as f32,
+                        y: y as f32,
+                        floor,
+                        top,
+                        along_y,
+                        initially_open: false,
+                    });
                 }
                 continue;
             }
@@ -199,16 +220,18 @@ pub fn build_grid_mesh_with_stairs(
             }
             append_ceiling(&mut vertices, x, y, ceiling, ceiling_tint)?;
             if tile == 6 {
-                append_open_door(
-                    &mut vertices,
-                    &full_walls,
-                    width,
-                    height,
-                    x,
-                    y,
+                let along_y = door_runs_along_y(&full_walls, width, height, x, y);
+                let top = (floor + 2.54).min(ceiling - 0.06);
+                append_door_frame(&mut vertices, x, y, floor, top, along_y)?;
+                door_panels.push(DoorPanel {
+                    cell: index,
+                    x: x as f32,
+                    y: y as f32,
                     floor,
-                    ceiling,
-                )?;
+                    top,
+                    along_y,
+                    initially_open: true,
+                });
             }
 
             // Legacy Level.solid includes furniture and obstacles. Render
@@ -317,7 +340,10 @@ pub fn build_grid_mesh_with_stairs(
         }
     }
 
-    Ok(WorldMesh { vertices })
+    Ok(WorldMesh {
+        vertices,
+        door_panels,
+    })
 }
 
 const STAIR_STONE: [f32; 4] = [0.17, 0.18, 0.19, 1.0];
@@ -471,282 +497,59 @@ fn append_staircase(
 }
 
 const CLOSED_DOOR_WOOD: [f32; 4] = [0.235, 0.125, 0.064, 1.0];
-const OPEN_DOOR_WOOD: [f32; 4] = [0.205, 0.108, 0.055, 1.0];
-const DOOR_INSET_WOOD: [f32; 4] = [0.145, 0.075, 0.038, 1.0];
-const DOOR_HARDWARE: [f32; 4] = [0.42, 0.32, 0.16, 1.0];
+const DOOR_FRAME_WOOD: [f32; 4] = [0.16, 0.085, 0.045, 1.0];
 
-/// Choose the panel orientation from the wall pair enclosing the doorway.
-/// The door leaf runs along the axis perpendicular to the opening direction.
-fn door_runs_along_y(full_walls: &[bool], width: usize, height: usize, x: usize, y: usize) -> bool {
-    let west = x > 0 && full_walls[y * width + x - 1];
-    let east = x + 1 < width && full_walls[y * width + x + 1];
-    let north = y > 0 && full_walls[(y - 1) * width + x];
-    let south = y + 1 < height && full_walls[(y + 1) * width + x];
-
-    if west && east {
-        true
-    } else if north && south {
-        false
-    } else if west || east {
-        true
-    } else if north || south {
-        false
-    } else {
-        // An isolated door (e.g. a generated test room) uses the common
-        // north/south-facing panel orientation.
-        true
-    }
-}
-
-fn append_solid_box(
+/// Static jambs and lintel. The movable wooden leaf is a single shared model
+/// rendered from DoorPanel transform metadata, never appended to this mesh.
+fn append_door_frame(
     vertices: &mut Vec<f32>,
-    min: [f32; 3],
-    max: [f32; 3],
-    color: [f32; 4],
-) -> Result<(), WorldMeshError> {
-    let [x0, y0, z0] = min;
-    let [x1, y1, z1] = max;
-    if x1 <= x0 || y1 <= y0 || z1 <= z0 {
-        return Ok(());
-    }
-    let uv = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
-    append_quad(
-        vertices,
-        [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]],
-        [0.0, 0.0, 1.0],
-        color,
-        uv,
-    )?;
-    append_quad(
-        vertices,
-        [[x0, y1, z0], [x1, y1, z0], [x1, y0, z0], [x0, y0, z0]],
-        [0.0, 0.0, -1.0],
-        color,
-        uv,
-    )?;
-    append_quad(
-        vertices,
-        [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]],
-        [0.0, -1.0, 0.0],
-        color,
-        uv,
-    )?;
-    append_quad(
-        vertices,
-        [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]],
-        [1.0, 0.0, 0.0],
-        color,
-        uv,
-    )?;
-    append_quad(
-        vertices,
-        [[x1, y1, z0], [x0, y1, z0], [x0, y1, z1], [x1, y1, z1]],
-        [0.0, 1.0, 0.0],
-        color,
-        uv,
-    )?;
-    append_quad(
-        vertices,
-        [[x0, y1, z0], [x0, y0, z0], [x0, y0, z1], [x0, y1, z1]],
-        [-1.0, 0.0, 0.0],
-        color,
-        uv,
-    )
-}
-
-fn append_door_face_detail(
-    vertices: &mut Vec<f32>,
-    axis_along_y: bool,
-    fixed: f32,
-    min: [f32; 2],
-    max: [f32; 2],
-    normal_sign: f32,
-    color: [f32; 4],
-) -> Result<(), WorldMeshError> {
-    let points = if axis_along_y {
-        [
-            [fixed, min[0], min[1]],
-            [fixed, max[0], min[1]],
-            [fixed, max[0], max[1]],
-            [fixed, min[0], max[1]],
-        ]
-    } else {
-        [
-            [min[0], fixed, min[1]],
-            [max[0], fixed, min[1]],
-            [max[0], fixed, max[1]],
-            [min[0], fixed, max[1]],
-        ]
-    };
-    let normal = if axis_along_y {
-        [normal_sign, 0.0, 0.0]
-    } else {
-        [0.0, normal_sign, 0.0]
-    };
-    append_quad(
-        vertices,
-        points,
-        normal,
-        color,
-        [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-fn append_closed_door(
-    vertices: &mut Vec<f32>,
-    full_walls: &[bool],
-    width: usize,
-    height: usize,
     x: usize,
     y: usize,
     floor: f32,
-    ceiling: f32,
+    top: f32,
+    along_y: bool,
 ) -> Result<(), WorldMeshError> {
-    let along_y = door_runs_along_y(full_walls, width, height, x, y);
-    let top = (floor + 2.54).min(ceiling - 0.06);
+    let x = x as f32;
+    let y = y as f32;
     let bottom = floor + 0.035;
-    if top <= bottom + 0.2 {
-        return Ok(());
-    }
-
-    let (min, max) = if along_y {
-        (
-            [x as f32 + 0.43, y as f32 + 0.075, bottom],
-            [x as f32 + 0.57, y as f32 + 0.925, top],
-        )
-    } else {
-        (
-            [x as f32 + 0.075, y as f32 + 0.43, bottom],
-            [x as f32 + 0.925, y as f32 + 0.57, top],
-        )
-    };
-    append_solid_box(vertices, min, max, CLOSED_DOOR_WOOD)?;
-
-    // Two inset panels on each side make the slab read as a door rather than
-    // another unbroken stone wall face.
-    for (low, high) in [
-        (bottom + 0.18, bottom + 0.98),
-        (bottom + 1.18, (top - 0.16).max(bottom + 1.2)),
-    ] {
-        if along_y {
-            let y0 = min[1] + 0.10;
-            let y1 = max[1] - 0.10;
-            append_door_face_detail(
-                vertices,
-                true,
-                min[0] - 0.002,
-                [y0, low],
-                [y1, high],
-                -1.0,
-                DOOR_INSET_WOOD,
-            )?;
-            append_door_face_detail(
-                vertices,
-                true,
-                max[0] + 0.002,
-                [y0, low],
-                [y1, high],
-                1.0,
-                DOOR_INSET_WOOD,
-            )?;
-        } else {
-            let x0 = min[0] + 0.10;
-            let x1 = max[0] - 0.10;
-            append_door_face_detail(
-                vertices,
-                false,
-                min[1] - 0.002,
-                [x0, low],
-                [x1, high],
-                -1.0,
-                DOOR_INSET_WOOD,
-            )?;
-            append_door_face_detail(
-                vertices,
-                false,
-                max[1] + 0.002,
-                [x0, low],
-                [x1, high],
-                1.0,
-                DOOR_INSET_WOOD,
-            )?;
-        }
-    }
-
-    // A small brass handle sits off-center on both faces of the panel.
-    let handle_z = bottom + 1.08;
+    let post_top = top + 0.025;
     if along_y {
         append_solid_box(
             vertices,
-            [min[0] - 0.025, max[1] - 0.17, handle_z],
-            [min[0] - 0.004, max[1] - 0.11, handle_z + 0.06],
-            DOOR_HARDWARE,
+            [x + 0.36, y + 0.035, bottom],
+            [x + 0.64, y + 0.135, post_top],
+            DOOR_FRAME_WOOD,
         )?;
         append_solid_box(
             vertices,
-            [max[0] + 0.004, min[1] + 0.11, handle_z],
-            [max[0] + 0.025, min[1] + 0.17, handle_z + 0.06],
-            DOOR_HARDWARE,
-        )?;
-    } else {
-        append_solid_box(
-            vertices,
-            [max[0] - 0.17, min[1] - 0.025, handle_z],
-            [max[0] - 0.11, min[1] - 0.004, handle_z + 0.06],
-            DOOR_HARDWARE,
+            [x + 0.36, y + 0.865, bottom],
+            [x + 0.64, y + 0.965, post_top],
+            DOOR_FRAME_WOOD,
         )?;
         append_solid_box(
             vertices,
-            [min[0] + 0.11, max[1] + 0.004, handle_z],
-            [min[0] + 0.17, max[1] + 0.025, handle_z + 0.06],
-            DOOR_HARDWARE,
-        )?;
-    }
-    Ok(())
-}
-
-#[allow(clippy::too_many_arguments)]
-fn append_open_door(
-    vertices: &mut Vec<f32>,
-    full_walls: &[bool],
-    width: usize,
-    height: usize,
-    x: usize,
-    y: usize,
-    floor: f32,
-    ceiling: f32,
-) -> Result<(), WorldMeshError> {
-    let along_y = door_runs_along_y(full_walls, width, height, x, y);
-    let top = (floor + 2.48).min(ceiling - 0.08);
-    let bottom = floor + 0.04;
-    let (min, max) = if along_y {
-        (
-            [x as f32 + 0.08, y as f32 + 0.08, bottom],
-            [x as f32 + 0.88, y as f32 + 0.22, top],
-        )
-    } else {
-        (
-            [x as f32 + 0.08, y as f32 + 0.08, bottom],
-            [x as f32 + 0.22, y as f32 + 0.88, top],
-        )
-    };
-    append_solid_box(vertices, min, max, OPEN_DOOR_WOOD)?;
-    // The leaf is visible as a separate low-poly slab against the door jamb;
-    // its handle remains on the side facing into the passage.
-    if along_y {
-        append_solid_box(
-            vertices,
-            [min[0] + 0.04, min[1] - 0.035, bottom + 1.02],
-            [min[0] + 0.10, min[1] - 0.005, bottom + 1.08],
-            DOOR_HARDWARE,
+            [x + 0.34, y + 0.035, top - 0.075],
+            [x + 0.66, y + 0.965, top + 0.025],
+            DOOR_FRAME_WOOD,
         )?;
     } else {
         append_solid_box(
             vertices,
-            [min[0] - 0.035, min[1] + 0.04, bottom + 1.02],
-            [min[0] - 0.005, min[1] + 0.10, bottom + 1.08],
-            DOOR_HARDWARE,
+            [x + 0.035, y + 0.36, bottom],
+            [x + 0.135, y + 0.64, post_top],
+            DOOR_FRAME_WOOD,
+        )?;
+        append_solid_box(
+            vertices,
+            [x + 0.865, y + 0.36, bottom],
+            [x + 0.965, y + 0.64, post_top],
+            DOOR_FRAME_WOOD,
+        )?;
+        append_solid_box(
+            vertices,
+            [x + 0.035, y + 0.34, top - 0.075],
+            [x + 0.965, y + 0.66, top + 0.025],
+            DOOR_FRAME_WOOD,
         )?;
     }
     Ok(())
