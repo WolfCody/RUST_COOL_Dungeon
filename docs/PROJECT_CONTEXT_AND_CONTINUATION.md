@@ -661,3 +661,15 @@ Work is being tracked on `fix/android-landscape-hud-lighting-20261210`, based on
 
 
 - Follow-up framing correction: the 60-degree weapon-only FOV and initial -0.45 anchor still risked clipping the lower rifle/magazine on ultra-wide phones. The viewmodel-only horizontal FOV is now 72 degrees and the anchor is raised to about -0.25/-0.27 with +0.30 right offset. This does not change the world camera, aim ray, hitscan or damage.
+
+
+### 8. Null legacy CharSprite during FPS combat
+
+The base Java crash path was verified in source:
+- `RustFpsScene.syncRustActorsToCampaign()` sets the original Mob HP to zero and calls `mob.die(hero)` to retain campaign XP/loot/badge callbacks.
+- `Mob.die()` performs kill bookkeeping, XP and loot before `Char.die()`; the latter previously called `sprite.die()` without checking whether the 2D `CharSprite` existed.
+- `Char.damage()` also contained optional-only sprite calls for invulnerability, shield, bleeding splash/status, Grim particles and damage text.
+- `Mob.destroy()` tried to show floating XP through `Dungeon.hero.sprite` unconditionally.
+
+Active correction: every presentation-only `CharSprite` use in the generic damage/death path is conditional on the sprite being present. The health/buff/bleed/destroy flow still runs. Mob XP is always passed to `Dungeon.hero.earnExp()`; only the floating text is conditional. Mob's legacy flair/alert effects are conditional too. Original loot remains in `Level.heaps`: `Level.drop()` already creates a `Heap.NoopItemSprite` when the active scene is not `GameScene`, so existing `.sprite.drop()` call sites stay harmless without discarding items. No blanket catch surrounds damage or death.
+
