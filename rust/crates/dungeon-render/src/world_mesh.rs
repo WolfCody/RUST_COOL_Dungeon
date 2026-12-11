@@ -352,9 +352,24 @@ fn append_staircase(
                     let ex = x0 + end;
                     (
                         [[sx, y0, top], [ex, y0, top], [ex, y1, top], [sx, y1, top]],
-                        [[sx, y0, previous], [sx, y1, previous], [sx, y1, top], [sx, y0, top]],
-                        [[sx, y0, floor], [ex, y0, floor], [ex, y0, top], [sx, y0, top]],
-                        [[ex, y1, floor], [sx, y1, floor], [sx, y1, top], [ex, y1, top]],
+                        [
+                            [sx, y0, previous],
+                            [sx, y1, previous],
+                            [sx, y1, top],
+                            [sx, y0, top],
+                        ],
+                        [
+                            [sx, y0, floor],
+                            [ex, y0, floor],
+                            [ex, y0, top],
+                            [sx, y0, top],
+                        ],
+                        [
+                            [ex, y1, floor],
+                            [sx, y1, floor],
+                            [sx, y1, top],
+                            [ex, y1, top],
+                        ],
                         [-1.0, 0.0, 0.0],
                         [0.0, -1.0, 0.0],
                         [0.0, 1.0, 0.0],
@@ -365,9 +380,24 @@ fn append_staircase(
                     let ex = x1 - end;
                     (
                         [[ex, y0, top], [sx, y0, top], [sx, y1, top], [ex, y1, top]],
-                        [[sx, y0, previous], [sx, y1, previous], [sx, y1, top], [sx, y0, top]],
-                        [[ex, y0, floor], [sx, y0, floor], [sx, y0, top], [ex, y0, top]],
-                        [[sx, y1, floor], [ex, y1, floor], [ex, y1, top], [sx, y1, top]],
+                        [
+                            [sx, y0, previous],
+                            [sx, y1, previous],
+                            [sx, y1, top],
+                            [sx, y0, top],
+                        ],
+                        [
+                            [ex, y0, floor],
+                            [sx, y0, floor],
+                            [sx, y0, top],
+                            [ex, y0, top],
+                        ],
+                        [
+                            [sx, y1, floor],
+                            [ex, y1, floor],
+                            [ex, y1, top],
+                            [sx, y1, top],
+                        ],
                         [1.0, 0.0, 0.0],
                         [0.0, -1.0, 0.0],
                         [0.0, 1.0, 0.0],
@@ -378,9 +408,24 @@ fn append_staircase(
                     let ey = y0 + end;
                     (
                         [[x0, sy, top], [x1, sy, top], [x1, ey, top], [x0, ey, top]],
-                        [[x0, sy, previous], [x1, sy, previous], [x1, sy, top], [x0, sy, top]],
-                        [[x0, ey, floor], [x0, sy, floor], [x0, sy, top], [x0, ey, top]],
-                        [[x1, sy, floor], [x1, ey, floor], [x1, ey, top], [x1, sy, top]],
+                        [
+                            [x0, sy, previous],
+                            [x1, sy, previous],
+                            [x1, sy, top],
+                            [x0, sy, top],
+                        ],
+                        [
+                            [x0, ey, floor],
+                            [x0, sy, floor],
+                            [x0, sy, top],
+                            [x0, ey, top],
+                        ],
+                        [
+                            [x1, sy, floor],
+                            [x1, ey, floor],
+                            [x1, ey, top],
+                            [x1, sy, top],
+                        ],
                         [0.0, -1.0, 0.0],
                         [-1.0, 0.0, 0.0],
                         [1.0, 0.0, 0.0],
@@ -391,9 +436,24 @@ fn append_staircase(
                     let ey = y1 - end;
                     (
                         [[x0, ey, top], [x1, ey, top], [x1, sy, top], [x0, sy, top]],
-                        [[x0, sy, previous], [x1, sy, previous], [x1, sy, top], [x0, sy, top]],
-                        [[x0, sy, floor], [x0, ey, floor], [x0, ey, top], [x0, sy, top]],
-                        [[x1, ey, floor], [x1, sy, floor], [x1, sy, top], [x1, ey, top]],
+                        [
+                            [x0, sy, previous],
+                            [x1, sy, previous],
+                            [x1, sy, top],
+                            [x0, sy, top],
+                        ],
+                        [
+                            [x0, sy, floor],
+                            [x0, ey, floor],
+                            [x0, ey, top],
+                            [x0, sy, top],
+                        ],
+                        [
+                            [x1, ey, floor],
+                            [x1, sy, floor],
+                            [x1, sy, top],
+                            [x1, ey, top],
+                        ],
                         [0.0, 1.0, 0.0],
                         [-1.0, 0.0, 0.0],
                         [1.0, 0.0, 0.0],
@@ -1172,10 +1232,9 @@ mod tests {
             rise_per_step: 0.2,
         });
 
-        let mesh = build_grid_mesh_with_stairs(
-            width, height, &solid, &tiles, &floors, &ceilings, &stairs,
-        )
-        .expect("five-step stair mesh should build");
+        let mesh =
+            build_grid_mesh_with_stairs(width, height, &solid, &tiles, &floors, &ceilings, &stairs)
+                .expect("five-step stair mesh should build");
         let stair_vertices = mesh
             .vertices
             .chunks_exact(WORLD_VERTEX_STRIDE)
