@@ -619,8 +619,16 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 float height = Math.max(0.1f, top - bottom);
 
                 doorModelMatrix.setToTranslation(x, y, bottom);
-                doorModelMatrix.rotate(Vector3.Z, alongY ? 90.0f : 0.0f);
-                doorModelMatrix.scale(0.85f, 0.14f, height);
+                // The source panel mesh is authored with its width on local X
+                // and thickness on local Y. Scale directly into the selected
+                // world axis instead of rotating a non-uniformly scaled matrix:
+                // alongY=true means the leaf spans world Y, perpendicular to
+                // an east/west passage; false means it spans world X.
+                if (alongY) {
+                    doorModelMatrix.scale(0.14f, 0.85f, height);
+                } else {
+                    doorModelMatrix.scale(0.85f, 0.14f, height);
+                }
                 setWorldUniforms(worldCamera, flashPosition, flash, lampPosition, lampDirection,
                         lampIntensity, 0.075f, doorModelMatrix);
                 doorPanelMesh.render(worldShader, GL20.GL_TRIANGLES);
@@ -1225,6 +1233,85 @@ public final class FpsGpuRenderer implements AutoCloseable {
         if (ratShadowVertexCount > 0) {
             ratShadowMesh.setVertices(ratShadowVertices, 0, ratShadowVertexCount * 5);
         }
+    }
+
+    private void appendRatBillboard(float x, float y, float floorZ, int frame,
+                                    boolean flip, float rightX, float rightY) {
+        int frameIndex = Math.max(0, Math.min(63, frame));
+        int column = frameIndex % 16;
+        int row = frameIndex / 16;
+        // Sample texel centres rather than atlas cell edges; nearest filtering
+        // then cannot pull a neighbour frame into a 16x15 pixel sprite.
+        float uLeft = (column * 16.0f + 0.5f) / 256.0f;
+        float uRight = (column * 16.0f + 15.5f) / 256.0f;
+        if (flip) {
+            float swap = uLeft;
+            uLeft = uRight;
+            uRight = swap;
+        }
+        float vTop = (row * 15.0f + 0.5f) / 64.0f;
+        float vBottom = (row * 15.0f + 14.5f) / 64.0f;
+        float halfWidth = 0.45f;
+        float topZ = floorZ + 0.86f;
+        float leftX = x - rightX * halfWidth;
+        float leftY = y - rightY * halfWidth;
+        float rightVertexX = x + rightX * halfWidth;
+        float rightVertexY = y + rightY * halfWidth;
+        int at = ratBillboardVertexCount * 5;
+        // Pixmap/TextureFilm frame coordinates are top-down, but OpenGL's
+        // uploaded texture rows are addressed from the lower edge: V=0 samples
+        // the bottom row of the image. Therefore the billboard's floor vertices
+        // must sample the frame's bottom and its head vertices the frame's top.
+        // Keep horizontal facing flips independent from this vertical mapping.
+        at = writeBillboardVertex(ratBillboardVertices, at, leftX, leftY, floorZ, uLeft, vBottom);
+        at = writeBillboardVertex(ratBillboardVertices, at, rightVertexX, rightVertexY,
+                floorZ, uRight, vBottom);
+        at = writeBillboardVertex(ratBillboardVertices, at, rightVertexX, rightVertexY,
+                topZ, uRight, vTop);
+        at = writeBillboardVertex(ratBillboardVertices, at, leftX, leftY, floorZ, uLeft, vBottom);
+        at = writeBillboardVertex(ratBillboardVertices, at, rightVertexX, rightVertexY,
+                topZ, uRight, vTop);
+        writeBillboardVertex(ratBillboardVertices, at, leftX, leftY, topZ, uLeft, vTop);
+        ratBillboardVertexCount += 6;
+    }
+
+    private void appendRatShadow(float x, float y, float floorZ,
+                                 float rightX, float rightY, float forwardX, float forwardY) {
+        float halfWidth = 0.34f;
+        float halfDepth = 0.16f;
+        float z = floorZ + 0.012f;
+        float leftX = x - rightX * halfWidth;
+        float leftY = y - rightY * halfWidth;
+        float rightVertexX = x + rightX * halfWidth;
+        float rightVertexY = y + rightY * halfWidth;
+        float backX = -forwardX * halfDepth;
+        float backY = -forwardY * halfDepth;
+        float frontX = forwardX * halfDepth;
+        float frontY = forwardY * halfDepth;
+        int at = ratShadowVertexCount * 5;
+        at = writeBillboardVertex(ratShadowVertices, at,
+                leftX + backX, leftY + backY, z, 0.0f, 0.0f);
+        at = writeBillboardVertex(ratShadowVertices, at,
+                rightVertexX + backX, rightVertexY + backY, z, 1.0f, 0.0f);
+        at = writeBillboardVertex(ratShadowVertices, at,
+                rightVertexX + frontX, rightVertexY + frontY, z, 1.0f, 1.0f);
+        at = writeBillboardVertex(ratShadowVertices, at,
+                leftX + backX, leftY + backY, z, 0.0f, 0.0f);
+        at = writeBillboardVertex(ratShadowVertices, at,
+                rightVertexX + frontX, rightVertexY + frontY, z, 1.0f, 1.0f);
+        writeBillboardVertex(ratShadowVertices, at,
+                leftX + frontX, leftY + frontY, z, 0.0f, 1.0f);
+        ratShadowVertexCount += 6;
+    }
+
+    private static int writeBillboardVertex(float[] vertices, int offset,
+                                            float x, float y, float z, float u, float v) {
+        vertices[offset] = x;
+        vertices[offset + 1] = y;
+        vertices[offset + 2] = z;
+        vertices[offset + 3] = u;
+        vertices[offset + 4] = v;
+        return offset + 5;
     }
 
     private void drawRatBillboards(GL30 gl, Vector3 lampPosition,
