@@ -67,7 +67,7 @@ public class Gold extends Item {
 		Badges.validateGoldCollected();
 
 		GameScene.pickUp( this, pos );
-		if (hero.sprite != null) {
+		if (GameScene.isGameSceneActive() && hero.sprite != null) {
 			hero.sprite.showStatusWithIcon(CharSprite.NEUTRAL, Integer.toString(quantity), FloatingText.GOLD);
 		}
 		hero.spendAndNext( pickupDelay() );
