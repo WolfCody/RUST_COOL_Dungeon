@@ -63,7 +63,7 @@ public class EnergyCrystal extends Item {
 		//TODO track energy collected maybe? We do already track recipes crafted though..
 
 		GameScene.pickUp( this, pos );
-		if (hero.sprite != null) {
+		if (GameScene.isGameSceneActive() && hero.sprite != null) {
 			hero.sprite.showStatusWithIcon(0x44CCFF, Integer.toString(quantity), FloatingText.ENERGY);
 		}
 		hero.spendAndNext( pickupDelay() );
