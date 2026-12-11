@@ -721,9 +721,9 @@ mod tests {
             look_delta_y: -12.0,
             ..ControlInput::default()
         };
-        let predicted = player.preview_aim_ray(STEP, controls, collision).unwrap();
+        let predicted = player.preview_aim_ray(1.0 / 120.0, controls, collision).unwrap();
 
-        player.update(STEP, controls, collision).unwrap();
+        player.update(1.0 / 120.0, controls, collision).unwrap();
         assert_eq!(player.aim_ray().unwrap(), predicted);
     }
 
