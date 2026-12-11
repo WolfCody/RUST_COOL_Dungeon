@@ -3417,7 +3417,7 @@ mod tests {
     }
 
     #[test]
-    fn held_trigger_uses_rust_weapon_hitscan_and_enemy_health() {
+    fn held_trigger_spawns_a_rust_projectile_and_damage_waits_for_impact() {
         let mut session = test_session();
         session
             .step(
@@ -3435,16 +3435,54 @@ mod tests {
             )
             .unwrap();
 
-        let frame = session.last_frame.as_ref().unwrap();
-        assert!(frame.shot.is_some());
+        let fired = session.last_frame.as_ref().unwrap();
+        assert!(fired.shot.is_none());
+        assert_eq!(fired.projectiles.len(), 1);
+        assert!(fired.projectiles[0].position.y > 4.4);
+        assert_eq!(session.runtime.enemies()[0].health().vitals().hp(), 60);
+        assert_eq!(session.runtime.weapon().magazine(), 29);
+
+        let active_snapshot = session.state_snapshot();
+        assert_eq!(active_snapshot[TRACER_INTENSITY_INDEX], 1.0);
+        assert_eq!(active_snapshot[PROJECTILE_RENDER_DATA_START + 3], 1.0);
+        assert!(active_snapshot[PROJECTILE_RENDER_DATA_START + 1] > 4.4);
+
+        // Release the trigger: the already-fired entity continues travelling.
+        for _ in 0..16 {
+            session
+                .step(
+                    1.0 / SIMULATION_HZ as f64,
+                    FrameControls {
+                        move_forward: 0.0,
+                        move_right: 0.0,
+                        look_x: 0.0,
+                        look_y: 0.0,
+                        sprint: false,
+                        trigger_held: false,
+                    },
+                    false,
+                    false,
+                )
+                .unwrap();
+            if session
+                .last_frame
+                .as_ref()
+                .is_some_and(|frame| frame.shot.is_some())
+            {
+                break;
+            }
+        }
+
+        let impacted = session.last_frame.as_ref().unwrap();
+        assert!(impacted.projectiles.is_empty());
+        assert_eq!(impacted.projectile_impacts.len(), 1);
+        assert_eq!(impacted.shot.unwrap().hit.target_id, 7);
         assert_eq!(session.runtime.enemies()[0].health().vitals().hp(), 42);
         assert_eq!(session.runtime.weapon().magazine(), 29);
-        let hit = frame.shot.unwrap().hit.point;
+
+        let hit = impacted.shot.unwrap().hit.point;
         let snapshot = session.state_snapshot();
-        assert_eq!(snapshot[TRACER_INTENSITY_INDEX], 1.0);
-        assert!((snapshot[TRACER_END_X_INDEX] - hit.x).abs() < 0.0001);
-        assert!((snapshot[TRACER_END_Y_INDEX] - hit.y).abs() < 0.0001);
-        assert!((snapshot[TRACER_END_Z_INDEX] - hit.z).abs() < 0.0001);
+        assert_eq!(snapshot[TRACER_INTENSITY_INDEX], 0.0);
         assert!((snapshot[IMPACT_FX_DATA_START] - hit.x).abs() < 0.0001);
         assert!((snapshot[IMPACT_FX_DATA_START + 1] - hit.y).abs() < 0.0001);
         assert!((snapshot[IMPACT_FX_DATA_START + 2] - hit.z).abs() < 0.0001);
@@ -3492,7 +3530,12 @@ mod tests {
         );
         assert_eq!(RAT_BILLBOARD_DATA_START, 849);
         assert_eq!(RAT_SHADOW_DATA_START, 1_809);
-        assert_eq!(OUTPUT_FLOATS, 2_769);
+        assert_eq!(VIEWMODEL_MATRIX_START, 2_769);
+        assert_eq!(VIEWMODEL_MATRIX_FLOATS, 16);
+        assert_eq!(PROJECTILE_RENDER_DATA_START, 2_785);
+        assert_eq!(PROJECTILE_RENDER_DATA_STRIDE, 4);
+        assert_eq!(MAX_PROJECTILE_VISUALS, 16);
+        assert_eq!(OUTPUT_FLOATS, 2_849);
     }
 
     #[test]
@@ -3553,7 +3596,12 @@ mod tests {
         );
         assert_eq!(RAT_BILLBOARD_DATA_START, 849);
         assert_eq!(RAT_SHADOW_DATA_START, 1_809);
-        assert_eq!(OUTPUT_FLOATS, 2_769);
+        assert_eq!(VIEWMODEL_MATRIX_START, 2_769);
+        assert_eq!(VIEWMODEL_MATRIX_FLOATS, 16);
+        assert_eq!(PROJECTILE_RENDER_DATA_START, 2_785);
+        assert_eq!(PROJECTILE_RENDER_DATA_STRIDE, 4);
+        assert_eq!(MAX_PROJECTILE_VISUALS, 16);
+        assert_eq!(OUTPUT_FLOATS, 2_849);
     }
 
     #[test]
