@@ -1015,7 +1015,8 @@ public final class RustFpsScene extends PixelScene {
                     float[] state = bridge.state();
                     // nativeStep already produced the camera snapshot and animated
                     // model-space AK + attached wolf-paw vertex stream together.
-                    gpuRenderer.render(state, bridge.worldMeshVertices(), bridge.ak47GpuVertices());
+                    gpuRenderer.render(state, bridge.worldMeshVertices(), bridge.ak47GpuVertices(),
+                            bridge.doorPanelData());
                 } catch (RuntimeException error) {
                     runtimeFailure = error;
                     drawFailure(width, height);
