@@ -87,12 +87,15 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "uniform vec3 u_flashlightDirection;",
             "uniform vec3 u_flashlightColor;",
             "uniform float u_flashlightIntensity;",
+            "uniform float u_viewmodelPass;",
             "out vec4 fragColor;",
             "void main() {",
             "  vec3 normal = normalize(v_normal);",
             "  vec3 sunDir = normalize(u_sunDirection);",
             "  float diffuse = max(dot(normal, sunDir), 0.0);",
-            "  float hardLight = 0.15 + diffuse * 0.82;",
+            "  float ambient = u_viewmodelPass > 0.5 ? 0.58 : 0.22;",
+            "  float diffuseGain = u_viewmodelPass > 0.5 ? 0.35 : 0.70;",
+            "  float hardLight = ambient + diffuse * diffuseGain;",
             "  float stoneGrain = 0.965 + 0.035 * fract(sin(dot(floor(v_uv * 8.0), vec2(12.9898, 78.233))) * 43758.5453);",
             "  vec3 lit = v_color.rgb * hardLight * stoneGrain;",
             "  vec3 toFlash = u_flashPos - v_worldPos;",
@@ -104,10 +107,13 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  vec3 L = u_flashlightPos - v_worldPos;",
             "  float d = length(L);",
             "  vec3 l = L / max(d, 0.0001);",
-            "  float cone = smoothstep(0.82, 0.95, dot(-l, normalize(u_flashlightDirection)));",
-            "  float diff = max(dot(normal, l), 0.0);",
-            "  float rangeFade = 1.0 - smoothstep(10.5, 14.0, d);",
-            "  float flashlightLight = cone * diff * 1.55 / (1.0 + 0.10 * d + 0.12 * d * d);",
+            "  float coneDot = dot(-l, normalize(u_flashlightDirection));",
+            "  float spot = 0.35 * smoothstep(0.72, 0.88, coneDot)",
+            "             + 0.65 * smoothstep(0.88, 0.97, coneDot);",
+            "  float attenuation = 1.0 / (1.0 + 0.09 * d + 0.05 * d * d);",
+            "  float flashlightDiff = 0.25 + 0.75 * abs(dot(normal, l));",
+            "  float rangeFade = 1.0 - smoothstep(12.0, 16.0, d);",
+            "  float flashlightLight = spot * attenuation * flashlightDiff * 2.2;",
             "  lit += u_flashlightColor * flashlightLight * rangeFade * u_flashlightIntensity;",
             "  float fog = exp(-u_fogDensity * v_viewDepth);",
             "  vec3 colour = mix(u_fogColor, lit, clamp(fog, 0.0, 1.0));",
@@ -668,6 +674,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 lampDirection.x, lampDirection.y, lampDirection.z);
         worldShader.setUniformf("u_flashlightColor", 1.00f, 0.78f, 0.58f);
         worldShader.setUniformf("u_flashlightIntensity", lampIntensity);
+        worldShader.setUniformf("u_viewmodelPass", camera == weaponCamera ? 1.0f : 0.0f);
     }
 
     private void updateCamera(float[] state, int width, int height) {
@@ -694,9 +701,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
         worldCamera.viewportHeight = height;
         // Keep a 100-degree horizontal FOV in both portrait and landscape;
         // PerspectiveCamera expects the vertical angle.
-        float aspect = (float)width / Math.max(height, 1);
-        worldCamera.fieldOfView = (float)Math.toDegrees(
-                2.0 * Math.atan(Math.tan(Math.toRadians(50.0)) / aspect));
+        // The project camera convention specifies a vertical 72-degree FOV.
+        // Do not convert a horizontal angle here: that was shrinking the view
+        // on wide landscape phones and making the world feel unnaturally narrow.
+        worldCamera.fieldOfView = 72.0f;
         worldCamera.near = 0.05f;
         worldCamera.far = 48.0f;
         // Apply Rust's bodycam lateral sway along the actual camera-right
@@ -717,11 +725,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private void configureWeaponCamera(int width, int height, float[] state) {
         weaponCamera.viewportWidth = width;
         weaponCamera.viewportHeight = height;
-        float aspect = (float)width / Math.max(height, 1);
-        // A 72-degree horizontal weapon view keeps the full receiver and
-        // magazine inside the landscape frustum without changing world aim.
-        weaponCamera.fieldOfView = (float)Math.toDegrees(
-                2.0 * Math.atan(Math.tan(Math.toRadians(36.0)) / aspect));
+        // Match the requested vertical FOV for the foreground weapon camera.
+        weaponCamera.fieldOfView = 72.0f;
         weaponCamera.near = 0.05f;
         weaponCamera.far = 12.0f;
         weaponCamera.position.set(worldCamera.position);
@@ -740,7 +745,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         float bobX = (float)Math.sin(phase) * 0.027f;
         float bobY = (float)Math.sin(2.0f * phase) * 0.022f;
         float sway = state[RustFpsBridge.CAMERA_YAW_SWAY];
-        float modelScale = saiga12 ? 0.46f : 0.45f;
+        float modelScale = saiga12 ? 0.62f : 0.60f;
 
         // Measure camera angular velocity, but never delay the actual camera or
         // Rust aim ray. Only this viewmodel presentation rig receives spring lag.
@@ -791,9 +796,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
         weaponPosition.set(weaponCamera.position)
                 // Keep the rifle and wolf paws inside the wider 72-degree
                 // foreground frustum. The former -0.78 offset clipped the model.
-                .mulAdd(weaponCamera.direction, (saiga12 ? 2.08f : 2.12f) - recoil * 0.18f)
-                .mulAdd(right, 0.30f + bobX + sway * 0.10f + lagX)
-                .mulAdd(up, (saiga12 ? -0.27f : -0.25f) + bobY
+                .mulAdd(weaponCamera.direction, (saiga12 ? 1.62f : 1.66f) - recoil * 0.18f)
+                .mulAdd(right, 0.18f + bobX + sway * 0.10f + lagX)
+                .mulAdd(up, (saiga12 ? -0.16f : -0.14f) + bobY
                         - recoil * 0.070f + lagY);
 
         // Local +X is stock-to-muzzle, +Y is up and +Z is weapon width.
@@ -1238,8 +1243,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
         float vTop = (row * 15.0f + 0.5f) / 64.0f;
         float vBottom = (row * 15.0f + 14.5f) / 64.0f;
-        float halfWidth = 0.45f;
-        float topZ = floorZ + 0.86f;
+        // Rats are small floor-level quadrupeds, not human-height billboards.
+        // Keep the bottom edge exactly on the sampled floor plane.
+        float halfWidth = 0.22f;
+        float topZ = floorZ + 0.34f;
         float leftX = x - rightX * halfWidth;
         float leftY = y - rightY * halfWidth;
         float rightVertexX = x + rightX * halfWidth;
