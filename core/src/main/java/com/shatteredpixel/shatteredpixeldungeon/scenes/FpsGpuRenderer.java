@@ -462,7 +462,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
     }
 
     public void render(float[] state, float[] worldVertices, float[] weaponVertices,
-                       float[] doorPanelData) {
+                       float[] doorPanelData, int[] itemSpriteIds) {
         if (!firstRenderCheckpointed) {
             com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer.render: first frame begin");
             firstRenderCheckpointed = true;
