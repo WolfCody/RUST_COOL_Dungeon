@@ -1358,7 +1358,8 @@ public class Hero extends Char {
 	 */
 	public boolean canOpenChestForFps(int cell) {
 		if (Dungeon.level == null || !isAlive() || cell < 0
-				|| cell >= Dungeon.level.length() || !Dungeon.level.adjacent(pos, cell)) {
+				|| cell >= Dungeon.level.length()
+				|| (pos != cell && !Dungeon.level.adjacent(pos, cell))) {
 			return false;
 		}
 		Heap heap = Dungeon.level.heaps.get(cell);
