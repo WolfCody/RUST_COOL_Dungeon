@@ -658,3 +658,6 @@ Work is being tracked on `fix/android-landscape-hud-lighting-20261210`, based on
 - Current implementation bundle also addresses the confirmed rat atlas V inversion, doorway axis, warm/softer light cone and inverse-transpose normals. See `docs/FPS_3D_DEVICE_REVIEW_2026-12-11.md` for acceptance checks.
 - CI and source tests are pending on this isolated branch. No merge to `main` or `main0` before the user's APK review.
 
+
+
+- Follow-up framing correction: the 60-degree weapon-only FOV and initial -0.45 anchor still risked clipping the lower rifle/magazine on ultra-wide phones. The viewmodel-only horizontal FOV is now 72 degrees and the anchor is raised to about -0.25/-0.27 with +0.30 right offset. This does not change the world camera, aim ray, hitscan or damage.
