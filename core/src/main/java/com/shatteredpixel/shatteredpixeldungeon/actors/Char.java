@@ -1174,7 +1174,10 @@ public abstract class Char extends Actor {
 		destroy();
 		// Destruction and all gameplay callbacks must run even when the FPS
 		// renderer has intentionally not created the legacy 2D CharSprite.
-		if (src != Chasm.class && sprite != null) {
+		// Rust FPS mode deliberately has no active legacy 2D actor scene. A non-null
+		// sprite can be stale after switching scenes, so never call CharSprite animation
+		// methods unless GameScene currently owns and updates that sprite graph.
+		if (src != Chasm.class && GameScene.isGameSceneActive() && sprite != null) {
 			sprite.die();
 			if (!flying && Dungeon.level != null && sprite instanceof MobSprite && Dungeon.level.map[pos] == Terrain.CHASM){
 				((MobSprite) sprite).fall();

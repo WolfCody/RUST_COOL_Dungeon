@@ -25,7 +25,7 @@ public final class FpsLevelSnapshot {
 
     public static final int ENEMY_STRIDE = 5;
     public static final int MAX_ENEMIES = 32;
-    public static final int ITEM_STRIDE = 4;
+    public static final int ITEM_STRIDE = 5;
     public static final int MAX_ITEMS = 64;
     public static final int BACKPACK_STRIDE = 8;
     public static final int MAX_BACKPACK_ITEMS = 32;
@@ -61,7 +61,7 @@ public final class FpsLevelSnapshot {
     /** Live original Mob references in the same order as enemyData. */
     public final Mob[] enemyRefs;
     public final int totalEnemies;
-    /** [cellX, cellY, Heap.Type ordinal, stack count] for each visible heap. */
+    /** [cellX, cellY, Heap.Type ordinal, stack count, top-item visual kind] per visible heap. */
     public final int[] itemData;
     public final int totalItemHeaps;
     /** [instance id, type id, similarity key, qty, stackable, unique, kept, bag capacity]. */
@@ -206,6 +206,7 @@ public final class FpsLevelSnapshot {
             itemData[offset + 1] = heap.pos / width;
             itemData[offset + 2] = heap.type.ordinal();
             itemData[offset + 3] = heap.size();
+            itemData[offset + 4] = fpsItemVisualKind(heap.peek());
         }
 
         int selectedBackpack = Math.min(MAX_BACKPACK_ITEMS, hero.belongings.backpack.items.size());
@@ -418,8 +419,73 @@ public final class FpsLevelSnapshot {
             result[offset + 1] = heap.pos / width;
             result[offset + 2] = heap.type.ordinal();
             result[offset + 3] = heap.size();
+            result[offset + 4] = fpsItemVisualKind(heap.peek());
         }
         return result;
+    }
+
+    /** Return live bag contents after pickups, drops or item merges. */
+    public int[] captureCurrentBackpackData() {
+        Level level = requireCurrentFloor();
+        Hero hero = Dungeon.hero;
+        if (hero == null || level == null || hero.belongings == null
+                || hero.belongings.backpack == null) {
+            return new int[0];
+        }
+        int count = Math.min(MAX_BACKPACK_ITEMS, hero.belongings.backpack.items.size());
+        int[] result = new int[count * BACKPACK_STRIDE];
+        for (int i = 0; i < count; i++) {
+            Item item = hero.belongings.backpack.items.get(i);
+            int offset = i * BACKPACK_STRIDE;
+            int classId = Math.max(1, item.getClass().getName().hashCode() & 0x7fffffff);
+            result[offset] = i + 1;
+            result[offset + 1] = classId;
+            result[offset + 2] = classId;
+            result[offset + 3] = Math.max(1, item.quantity());
+            result[offset + 4] = item.stackable ? 1 : 0;
+            result[offset + 5] = item.unique ? 1 : 0;
+            result[offset + 6] = item.keptThroughLostInventory() ? 1 : 0;
+            result[offset + 7] = item instanceof Bag ? ((Bag)item).capacity() : 0;
+        }
+        return result;
+    }
+
+    /** Human-readable labels matching captureCurrentBackpackData() order. */
+    public String[] captureCurrentBackpackNames() {
+        requireCurrentFloor();
+        Hero hero = Dungeon.hero;
+        if (hero == null || hero.belongings == null || hero.belongings.backpack == null) {
+            return new String[0];
+        }
+        int count = Math.min(MAX_BACKPACK_ITEMS, hero.belongings.backpack.items.size());
+        String[] result = new String[count];
+        for (int i = 0; i < count; i++) {
+            result[i] = hero.belongings.backpack.items.get(i).name();
+        }
+        return result;
+    }
+
+    /**
+     * Stable renderer archetypes are deliberately separate from Java class IDs:
+     * Rust receives only a small visual category, never Java class metadata.
+     */
+    private static int fpsItemVisualKind(Item item) {
+        if (item == null) return 0;
+        if (item instanceof LostBackpack) return 1;
+        if (item instanceof Bag) return 2;
+        String name = item.getClass().getName().toLowerCase(java.util.Locale.ROOT);
+        if (name.contains(".weapon.")) return 3;
+        if (name.contains(".armor.")) return 4;
+        if (name.contains(".potions.")) return 5;
+        if (name.contains(".scrolls.")) return 6;
+        if (name.contains(".bombs.")) return 7;
+        if (name.contains(".keys.")) return 8;
+        if (name.contains(".food.")) return 9;
+        if (name.contains(".wands.")) return 10;
+        if (name.contains(".rings.")) return 11;
+        if (name.contains(".artifacts.")) return 12;
+        if (name.endsWith("gold") || name.contains(".gold.")) return 13;
+        return 0;
     }
 
     private static int nearestWalkableCell(int origin, int width, int height, boolean[] solid) {
