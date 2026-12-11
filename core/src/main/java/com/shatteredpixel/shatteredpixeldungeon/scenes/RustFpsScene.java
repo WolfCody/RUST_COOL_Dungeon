@@ -897,6 +897,7 @@ public final class RustFpsScene extends PixelScene {
             // Rust for gameplay collision, hitscan and enemy line-of-sight only.
         } catch (RuntimeException error) {
             runtimeFailure = error;
+            Gdx.app.error("RustFpsScene", "Campaign FPS update failed", error);
         }
 
         lookDeltaX = 0.0f;
@@ -1393,6 +1394,7 @@ public final class RustFpsScene extends PixelScene {
                             bridge.doorPanelData());
                 } catch (RuntimeException error) {
                     runtimeFailure = error;
+                    Gdx.app.error("RustFpsScene", "FPS GPU render failed", error);
                     drawFailure(width, height);
                     return;
                 }
