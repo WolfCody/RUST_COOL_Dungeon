@@ -2129,7 +2129,11 @@ fn render_mesh_viewmodel_gpu(
         match triangle.part {
             MeshPart::Magazine => {
                 for point in &mut points {
-                    *point = animate_magazine_at_pivot(*point, pose.reload_progress, mesh.magazine_pivot);
+                    *point = animate_magazine_at_pivot(
+                        *point,
+                        pose.reload_progress,
+                        mesh.magazine_pivot,
+                    );
                 }
             }
             MeshPart::Bolt => {
