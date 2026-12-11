@@ -709,27 +709,6 @@ public final class RustFpsScene extends PixelScene {
         return false;
     }
 
-    private void drawFpsInteractionButton(float width, float height, String label) {
-        float x = width * INTERACT_X;
-        float y = height * (1.0f - INTERACT_TOP - INTERACT_HEIGHT);
-        float buttonWidth = width * INTERACT_WIDTH;
-        float buttonHeight = height * INTERACT_HEIGHT;
-        float uiScale = Math.max(1.0f, height / 360.0f);
-        float border = 1.5f * uiScale;
-
-        shapes.setColor(0.62f, 0.58f, 0.48f, 0.64f);
-        shapes.rect(x - border, y - border,
-                buttonWidth + border * 2.0f, buttonHeight + border * 2.0f);
-        shapes.setColor(0.045f, 0.047f, 0.048f, 0.92f);
-        shapes.rect(x, y, buttonWidth, buttonHeight);
-
-        batch.setProjectionMatrix(hudCamera.combined);
-        batch.begin();
-        font.setColor(new Color(0.90f, 0.86f, 0.74f, 1.0f));
-        font.draw(batch, label, x + 3.0f * uiScale, y + buttonHeight * 0.66f);
-        batch.end();
-    }
-
     private void leaveMode() {
         clearInputState();
         syncCampaignStateBack();
@@ -771,6 +750,10 @@ public final class RustFpsScene extends PixelScene {
         }
         boolean flashlightToggle = flashlightTogglePressed
                 || Gdx.input.isKeyJustPressed(Input.Keys.F);
+        boolean interactionRequested = !inventoryOpen
+                && (interactPressed || Gdx.input.isKeyJustPressed(Input.Keys.G)
+                || Gdx.input.isKeyJustPressed(Input.Keys.ENTER));
+        interactPressed = false;
         boolean fire = !inventoryOpen
                 && (triggerHeld || Gdx.input.isKeyPressed(Input.Keys.SPACE));
         boolean reload = !inventoryOpen
@@ -836,6 +819,24 @@ public final class RustFpsScene extends PixelScene {
                     endY = state[RustFpsBridge.PLAYER_Y];
                 }
 
+                if (interactionRequested && Dungeon.hero.isAlive()) {
+                    FpsInteractionTarget target = currentInteractionTarget(state);
+                    if (target != null && performFpsInteraction(target)) {
+                        if (target.kind == INTERACTION_TRANSITION) {
+                            if (bridge == null || launchFpsAfterGeneratedFloor) {
+                                return;
+                            }
+                        } else {
+                            // Push heap/terrain changes through the original campaign
+                            // snapshot so Rust's world mesh and item billboards refresh.
+                            syncCampaignChangesToRust(endX, endY);
+                            state = bridge.state();
+                            endX = state[RustFpsBridge.PLAYER_X];
+                            endY = state[RustFpsBridge.PLAYER_Y];
+                        }
+                    }
+                }
+
                 lastCampaignWorldX = endX;
                 lastCampaignWorldY = endY;
                 campaignPositionInitialized = true;
@@ -879,6 +880,7 @@ public final class RustFpsScene extends PixelScene {
         reloadPressed = false;
         weaponSwitchPressed = false;
         flashlightTogglePressed = false;
+        interactPressed = false;
     }
 
     private void transitionThroughDungeonExit() {
@@ -894,12 +896,12 @@ public final class RustFpsScene extends PixelScene {
     }
 
     private void transitionThroughDungeonExit(LevelTransition transition) {
-        syncCampaignStateBack();
         if (Dungeon.level == null || Dungeon.hero == null || activeLevelSnapshot == null
                 || transition == null) {
             runtimeFailure = new IllegalStateException("The active dungeon transition is unavailable");
             return;
         }
+        syncCampaignStateBack();
 
         RustGameModeBridge.leaveFpsMode();
         if (!Dungeon.hero.isAlive()) {
