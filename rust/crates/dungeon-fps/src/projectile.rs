@@ -225,6 +225,16 @@ impl ProjectileSystem {
                 direction: projectile.direction,
             };
             let wall_distance = collision.projectile_obstruction_distance(ray, segment_distance);
+            if wall_distance.is_some_and(|distance| distance <= f32::EPSILON) {
+                impacts.push(ProjectileImpact {
+                    projectile_id: projectile.id,
+                    target_id: None,
+                    position: projectile.position,
+                    segment_distance: 0.0,
+                    damage: 0,
+                });
+                continue;
+            }
             if let Some(hit) = resolve_hitscan(ray, targets, segment_distance, wall_distance)
                 .map_err(ProjectileError::Hitscan)?
             {
@@ -386,6 +396,24 @@ mod tests {
         assert_eq!(impacts.len(), 1);
         assert_eq!(impacts[0].target_id, None);
         assert!(impacts[0].position.y < 7.1);
+    }
+
+    #[test]
+    fn projectile_spawned_inside_world_geometry_resolves_an_immediate_surface_impact() {
+        let mut map = open_map();
+        map[5 * 20 + 5] = true;
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let muzzle = Vec3::new(5.5, 5.5, 0.55);
+        let mut system = ProjectileSystem::new();
+        system
+            .spawn_shot(ray(), shot(1, 0.0), 18, 12.0, Some(0.001), Some(muzzle))
+            .unwrap();
+
+        let impacts = system.advance(1.0 / 120.0, &[], collision).unwrap();
+        assert_eq!(impacts.len(), 1);
+        assert_eq!(impacts[0].target_id, None);
+        assert_eq!(impacts[0].position, muzzle);
+        assert!(system.is_empty());
     }
 
     #[test]
