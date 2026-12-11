@@ -132,7 +132,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  if (u_viewmodelPass > 0.5) lit = lit * 3.2 + vec3(0.025);",
             "  float fog = exp(-u_fogDensity * v_viewDepth);",
             "  vec3 colour = mix(u_fogColor, lit, clamp(fog, 0.0, 1.0));",
-            "  fragColor = vec4(colour, 1.0);",
+            "  float outputAlpha = (u_useTileAtlas > 0.5 && v_color.a > 0.45 && v_color.a < 0.55) ? 1.0 : v_color.a;",
+            "  fragColor = vec4(colour, outputAlpha);",
             "}");
 
     private static final String RAT_BILLBOARD_VERTEX = String.join("\n",
