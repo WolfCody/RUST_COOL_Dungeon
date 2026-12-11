@@ -220,7 +220,7 @@ pub fn build_grid_mesh_with_stairs(
                 append_obstacle_box(&mut vertices, x, y, floor, prop_height(tile), tile)?;
             }
 
-            let material = wall_color(tile);
+            let material = wall_color(render_tile);
             append_edge(
                 &mut vertices,
                 width,
