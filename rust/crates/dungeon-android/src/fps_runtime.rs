@@ -1179,10 +1179,10 @@ fn vertical_surface_distance(
     };
 
     let mut previous = 0.0;
-    let Some(mut previous_gap) = gap_at(previous) else {
+    let Some(initial_gap) = gap_at(previous) else {
         return None;
     };
-    if previous_gap <= 0.0 {
+    if initial_gap <= 0.0 {
         return Some(0.0);
     }
 
@@ -1210,12 +1210,10 @@ fn vertical_surface_distance(
             return Some(high);
         }
         previous = current;
-        previous_gap = current_gap;
         if current >= max_distance {
             break;
         }
     }
-    let _ = previous_gap;
     None
 }
 
@@ -1233,51 +1231,80 @@ fn vertical_wall_distance(
     if horizontal <= f32::EPSILON {
         return Ok(None);
     }
-    let raycaster =
-        GridRaycaster::new(width, height, solid).map_err(|error| error.to_string())?;
+    // Validate the supplied grid once, then traverse it directly so a ray
+    // passing above one wall can continue through adjacent solid cells.
+    GridRaycaster::new(width, height, solid).map_err(|error| error.to_string())?;
     let direction_x = ray.direction.x / horizontal;
     let direction_y = ray.direction.y / horizontal;
     let max_horizontal_distance = max_distance * horizontal;
-    let mut travelled_horizontal = 0.0;
+    let mut cell_x = ray.origin.x.floor() as i32;
+    let mut cell_y = ray.origin.y.floor() as i32;
+    if cell_x < 0 || cell_y < 0 || cell_x >= width as i32 || cell_y >= height as i32 {
+        return Ok(None);
+    }
+    let start_index = cell_y as usize * width + cell_x as usize;
+    if solid[start_index] {
+        return Ok(Some(0.0));
+    }
+
+    let step_x = if direction_x < 0.0 { -1 } else { 1 };
+    let step_y = if direction_y < 0.0 { -1 } else { 1 };
+    let delta_x = if direction_x != 0.0 {
+        1.0 / direction_x.abs()
+    } else {
+        f32::INFINITY
+    };
+    let delta_y = if direction_y != 0.0 {
+        1.0 / direction_y.abs()
+    } else {
+        f32::INFINITY
+    };
+    let mut side_x = if direction_x < 0.0 {
+        (ray.origin.x - cell_x as f32) * delta_x
+    } else {
+        (cell_x as f32 + 1.0 - ray.origin.x) * delta_x
+    };
+    let mut side_y = if direction_y < 0.0 {
+        (ray.origin.y - cell_y as f32) * delta_y
+    } else {
+        (cell_y as f32 + 1.0 - ray.origin.y) * delta_y
+    };
 
     for _ in 0..width.saturating_add(height).saturating_add(2) {
-        let remaining = max_horizontal_distance - travelled_horizontal;
-        if remaining <= 0.0 {
-            break;
-        }
-        let origin_x = ray.origin.x + direction_x * travelled_horizontal;
-        let origin_y = ray.origin.y + direction_y * travelled_horizontal;
-        let hit = match raycaster.cast(
-            [origin_x, origin_y],
-            [direction_x, direction_y],
-            remaining,
-        ) {
-            Ok(Some(hit)) => hit,
-            Ok(None) => break,
-            Err(error) => return Err(error.to_string()),
+        let distance_horizontal = if side_x < side_y {
+            let distance = side_x;
+            cell_x += step_x;
+            side_x += delta_x;
+            distance
+        } else {
+            let distance = side_y;
+            cell_y += step_y;
+            side_y += delta_y;
+            distance
         };
+        if !distance_horizontal.is_finite()
+            || distance_horizontal > max_horizontal_distance
+            || cell_x < 0
+            || cell_y < 0
+            || cell_x >= width as i32
+            || cell_y >= height as i32
+        {
+            return Ok(None);
+        }
 
-        let total_horizontal = travelled_horizontal + hit.distance;
-        let distance = total_horizontal / horizontal;
+        let cell = cell_y as usize * width + cell_x as usize;
+        if !solid[cell] {
+            continue;
+        }
+        let distance = distance_horizontal / horizontal;
         let z = ray.origin.z + ray.direction.z * distance;
-        let cell = hit
-            .cell_y
-            .checked_mul(width)
-            .and_then(|index| index.checked_add(hit.cell_x))
-            .ok_or_else(|| "wall cell index overflow".to_owned())?;
-        let floor = *height_field
-            .floor_heights()
-            .get(cell)
-            .ok_or_else(|| "wall floor height is missing".to_owned())?;
-        let ceiling = *height_field
-            .ceiling_heights()
-            .get(cell)
-            .ok_or_else(|| "wall ceiling height is missing".to_owned())?;
+        let floor = height_field.floor_heights()[cell];
+        let ceiling = height_field.ceiling_heights()[cell];
         if z >= floor - 0.0001 && z <= ceiling + 0.0001 {
             return Ok(Some(distance));
         }
-
-        travelled_horizontal = total_horizontal + WALL_RAY_ADVANCE_EPSILON;
+        // The ray passes above or below this wall tile; continue the same DDA
+        // traversal rather than restarting inside the solid cell.
     }
     Ok(None)
 }
@@ -2508,6 +2535,76 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     handle: jlong,
 ) {
     sessions().remove(&handle);
+}
+
+#[cfg(test)]
+mod world_surface_ray_tests {
+    use super::*;
+
+    fn flat_height_field(width: usize, height: usize) -> HeightField {
+        HeightField::flat(width, height, 0.0, 2.8).unwrap()
+    }
+
+    #[test]
+    fn steep_rays_stop_at_the_floor_and_ceiling_planes() {
+        let width = 7;
+        let height = 7;
+        let solid = vec![false; width * height];
+        let field = flat_height_field(width, height);
+        let origin = Vec3::new(3.5, 3.5, 1.36);
+        let downward = AimRay::from_angles(origin, 0.0, -1.0).unwrap();
+        let upward = AimRay::from_angles(origin, 0.0, 1.0).unwrap();
+
+        let floor = world_surface_distance(&field, width, height, &solid, downward, 4.0)
+            .unwrap()
+            .unwrap();
+        let ceiling = world_surface_distance(&field, width, height, &solid, upward, 4.0)
+            .unwrap()
+            .unwrap();
+
+        assert!((floor - 1.36 / 1.0f32.sin()).abs() < 0.002);
+        assert!((ceiling - (2.8 - 1.36) / 1.0f32.sin()).abs() < 0.002);
+    }
+
+    #[test]
+    fn wall_only_occludes_a_ray_inside_its_vertical_extent() {
+        let width = 7;
+        let height = 7;
+        let mut solid = vec![false; width * height];
+        solid[3 * width + 3] = true;
+        let field = flat_height_field(width, height);
+        let inside = AimRay::from_angles(Vec3::new(3.5, 2.5, 1.36), 0.0, 0.0).unwrap();
+        let above = AimRay::from_angles(Vec3::new(3.5, 2.5, 3.0), 0.0, -0.05).unwrap();
+
+        let wall = world_surface_distance(&field, width, height, &solid, inside, 5.0)
+            .unwrap();
+        assert!((wall.unwrap() - 0.5).abs() < 0.001);
+
+        let above_wall = world_surface_distance(&field, width, height, &solid, above, 5.0)
+            .unwrap();
+        assert!(above_wall.is_none());
+    }
+
+    #[test]
+    fn ray_passes_over_a_low_wall_and_stops_at_a_later_full_height_wall() {
+        let width = 8;
+        let height = 8;
+        let mut solid = vec![false; width * height];
+        solid[3 * width + 3] = true;
+        solid[5 * width + 3] = true;
+        let mut floors = vec![0.0; width * height];
+        let ceilings = vec![2.8; width * height];
+        // The first wall is deliberately short; the second remains full height.
+        floors[3 * width + 3] = 2.0;
+        let field = HeightField::new(width, height, floors, ceilings, vec![None; width * height])
+            .unwrap();
+        let ray = AimRay::from_angles(Vec3::new(3.5, 2.5, 1.36), 0.0, 0.0).unwrap();
+
+        let hit = world_surface_distance(&field, width, height, &solid, ray, 5.0)
+            .unwrap()
+            .unwrap();
+        assert!((hit - 2.5).abs() < 0.001);
+    }
 }
 
 #[cfg(test)]
