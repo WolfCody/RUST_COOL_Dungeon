@@ -1729,6 +1729,14 @@ public final class FpsGpuRenderer implements AutoCloseable {
             float y = state[base + 1] + 0.5f;
             int kind = Math.max(0, Math.min(7, (int)state[base + 2]));
             int stack = Math.max(1, (int)state[base + 3]);
+            int renderBase = RustFpsBridge.ITEM_RENDER_DATA_START
+                    + index * RustFpsBridge.ITEM_RENDER_DATA_STRIDE;
+            float floorZ = Float.isFinite(state[renderBase]) ? state[renderBase] : 0.0f;
+            int visual = Math.max(0, Math.min(13, (int)state[renderBase + 1]));
+            // The Java renderer emits prop vertices relative to local Z=0.
+            // Apply Rust's per-cell floor sample to every primitive so loot and
+            // containers remain attached on stair landings and raised rooms.
+            builder.zOffset = floorZ;
             float fx = 0.0f;
             float fy = 1.0f;
             float rx = 1.0f;
@@ -1789,23 +1797,103 @@ public final class FpsGpuRenderer implements AutoCloseable {
                             0.16f, 0.025f, 0.025f,
                             fx, fy, rx, ry, 0.69f, 0.62f, 0.48f);
                     break;
-                default: // HEAP: dropped items; stack size affects the pile silhouette.
-                    appendEnemyOctahedron(builder, x, y, 0.15f, 0.12f, 0.14f,
-                            fx, fy, rx, ry, 0.32f, 0.25f, 0.16f);
-                    if (stack > 1) {
-                        appendEnemyOctahedron(builder, x + 0.10f, y - 0.06f,
-                                0.21f, 0.10f, 0.11f, fx, fy, rx, ry,
-                                0.43f, 0.34f, 0.19f);
-                    }
-                    if (stack > 4) {
-                        appendEnemyOctahedron(builder, x - 0.10f, y + 0.06f,
-                                0.19f, 0.09f, 0.10f, fx, fy, rx, ry,
-                                0.38f, 0.30f, 0.17f);
+                default: // HEAP: 3D model is selected from the actual top item's family.
+                    switch (visual) {
+                        case 1: // Lost backpack.
+                        case 2: // Bag.
+                            appendEnemyBox(builder, x, y, 0.22f, 0.17f, 0.15f, 0.19f,
+                                    fx, fy, rx, ry, 0.19f, 0.16f, 0.12f);
+                            appendEnemyBox(builder, x, y - 0.015f, 0.40f, 0.12f, 0.14f, 0.055f,
+                                    fx, fy, rx, ry, 0.29f, 0.23f, 0.16f);
+                            appendEnemyBox(builder, x, y + 0.155f, 0.25f, 0.045f, 0.018f, 0.16f,
+                                    fx, fy, rx, ry, 0.50f, 0.40f, 0.25f);
+                            appendEnemyBox(builder, x, y - 0.155f, 0.25f, 0.045f, 0.018f, 0.16f,
+                                    fx, fy, rx, ry, 0.50f, 0.40f, 0.25f);
+                            break;
+                        case 3: // Weapon.
+                            appendEnemyBox(builder, x, y, 0.16f, 0.34f, 0.035f, 0.035f,
+                                    fx, fy, rx, ry, 0.20f, 0.21f, 0.20f);
+                            appendEnemyBox(builder, x, y + 0.035f, 0.21f, 0.13f, 0.055f, 0.055f,
+                                    fx, fy, rx, ry, 0.33f, 0.34f, 0.32f);
+                            appendEnemyBox(builder, x, y - 0.13f, 0.13f, 0.11f, 0.045f, 0.035f,
+                                    fx, fy, rx, ry, 0.16f, 0.17f, 0.16f);
+                            break;
+                        case 4: // Armour.
+                            appendEnemyBox(builder, x, y, 0.22f, 0.18f, 0.18f, 0.20f,
+                                    fx, fy, rx, ry, 0.31f, 0.32f, 0.29f);
+                            appendEnemyBox(builder, x, y + 0.17f, 0.23f, 0.035f, 0.13f, 0.16f,
+                                    fx, fy, rx, ry, 0.51f, 0.45f, 0.29f);
+                            break;
+                        case 5: // Potion.
+                            appendEnemyOctahedron(builder, x, y, 0.17f, 0.13f, 0.10f,
+                                    fx, fy, rx, ry, 0.16f, 0.38f, 0.52f);
+                            appendEnemyBox(builder, x, y - 0.015f, 0.31f, 0.055f, 0.055f, 0.045f,
+                                    fx, fy, rx, ry, 0.60f, 0.56f, 0.42f);
+                            break;
+                        case 6: // Scroll.
+                            appendEnemyBox(builder, x, y, 0.13f, 0.19f, 0.13f, 0.045f,
+                                    fx, fy, rx, ry, 0.70f, 0.61f, 0.39f);
+                            appendEnemyBox(builder, x, y + 0.13f, 0.15f, 0.035f, 0.14f, 0.06f,
+                                    fx, fy, rx, ry, 0.84f, 0.76f, 0.52f);
+                            break;
+                        case 7: // Bomb.
+                            appendEnemyOctahedron(builder, x, y, 0.17f, 0.14f, 0.13f,
+                                    fx, fy, rx, ry, 0.23f, 0.20f, 0.16f);
+                            appendEnemyBox(builder, x, y, 0.32f, 0.035f, 0.035f, 0.065f,
+                                    fx, fy, rx, ry, 0.58f, 0.42f, 0.18f);
+                            break;
+                        case 8: // Key.
+                            appendEnemyBox(builder, x, y, 0.10f, 0.23f, 0.025f, 0.025f,
+                                    fx, fy, rx, ry, 0.68f, 0.56f, 0.22f);
+                            appendEnemyBox(builder, x, y + 0.18f, 0.10f, 0.08f, 0.035f, 0.035f,
+                                    fx, fy, rx, ry, 0.83f, 0.72f, 0.34f);
+                            break;
+                        case 9: // Food.
+                            appendEnemyOctahedron(builder, x, y, 0.16f, 0.13f, 0.12f,
+                                    fx, fy, rx, ry, 0.54f, 0.34f, 0.14f);
+                            break;
+                        case 10: // Wand.
+                            appendEnemyBox(builder, x, y, 0.21f, 0.27f, 0.025f, 0.025f,
+                                    fx, fy, rx, ry, 0.26f, 0.19f, 0.12f);
+                            appendEnemyOctahedron(builder, x, y + 0.22f, 0.24f, 0.055f, 0.045f,
+                                    fx, fy, rx, ry, 0.36f, 0.55f, 0.64f);
+                            break;
+                        case 11: // Ring.
+                            appendEnemyOctahedron(builder, x, y, 0.11f, 0.075f, 0.075f,
+                                    fx, fy, rx, ry, 0.75f, 0.65f, 0.28f);
+                            break;
+                        case 12: // Artifact.
+                            appendEnemyOctahedron(builder, x, y, 0.20f, 0.15f, 0.13f,
+                                    fx, fy, rx, ry, 0.37f, 0.47f, 0.40f);
+                            appendEnemyOctahedron(builder, x, y, 0.36f, 0.075f, 0.07f,
+                                    fx, fy, rx, ry, 0.68f, 0.55f, 0.24f);
+                            break;
+                        case 13: // Gold.
+                            appendEnemyBox(builder, x, y, 0.09f, 0.18f, 0.13f, 0.045f,
+                                    fx, fy, rx, ry, 0.70f, 0.53f, 0.13f);
+                            appendEnemyBox(builder, x + 0.03f, y - 0.025f, 0.17f, 0.13f, 0.12f, 0.035f,
+                                    fx, fy, rx, ry, 0.88f, 0.72f, 0.22f);
+                            break;
+                        default:
+                            appendEnemyOctahedron(builder, x, y, 0.15f, 0.12f, 0.14f,
+                                    fx, fy, rx, ry, 0.32f, 0.25f, 0.16f);
+                            if (stack > 1) {
+                                appendEnemyOctahedron(builder, x + 0.10f, y - 0.06f,
+                                        0.21f, 0.10f, 0.11f, fx, fy, rx, ry,
+                                        0.43f, 0.34f, 0.19f);
+                            }
+                            if (stack > 4) {
+                                appendEnemyOctahedron(builder, x - 0.10f, y + 0.06f,
+                                        0.19f, 0.09f, 0.10f, fx, fy, rx, ry,
+                                        0.38f, 0.30f, 0.17f);
+                            }
+                            break;
                     }
                     break;
             }
         }
 
+        builder.zOffset = 0.0f;
         itemVertexCount = builder.size / STRIDE;
         if (itemVertexCount > MAX_ITEM_VERTICES) {
             throw new IllegalStateException("FPS item mesh exceeded its bounded vertex budget");
@@ -2060,8 +2148,11 @@ public final class FpsGpuRenderer implements AutoCloseable {
             data = new float[Math.max(capacity, STRIDE * 36)];
         }
 
+        float zOffset;
+
         void clear() {
             size = 0;
+            zOffset = 0.0f;
         }
 
         void vertex(float x, float y, float z, float nx, float ny, float nz,
@@ -2069,7 +2160,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             ensure(size + STRIDE);
             data[size] = x;
             data[size + 1] = y;
-            data[size + 2] = z;
+            data[size + 2] = z + zOffset;
             data[size + 3] = nx;
             data[size + 4] = ny;
             data[size + 5] = nz;
