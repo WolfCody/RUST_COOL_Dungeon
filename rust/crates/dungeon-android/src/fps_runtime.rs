@@ -2678,9 +2678,11 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     }
     let mut guard = sessions();
     match get_session_mut(&mut guard, handle) {
-        Ok(session) => session
-            .runtime
-            .add_reserve_ammo(amount.min(i32::from(u16::MAX)) as u16) as jint,
+        Ok(session) => {
+            session
+                .runtime
+                .add_reserve_ammo(amount.min(i32::from(u16::MAX)) as u16) as jint
+        },
         Err(error) => {
             throw_state(&mut env, error);
             -1
