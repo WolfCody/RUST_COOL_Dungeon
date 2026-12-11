@@ -14,6 +14,9 @@ use dungeon_fps::{
     EnemyConfig, EnemyMode, FpsEnemySense, FpsEnemyUnit, FpsRuntime, FpsStepInput, FpsTargetState,
     GridCollision, PlayerController, ShotImpact, Vec2, Vec3, WeaponInput, WeaponState,
 };
+use dungeon_render::billboard::{
+    rat_billboard_vertices, rat_shadow_vertices, BILLBOARD_VERTEX_FLOATS,
+};
 use dungeon_render::camera::CameraEffects;
 use dungeon_render::raycast::GridRaycaster;
 use dungeon_render::viewmodel::{
@@ -44,6 +47,7 @@ const ENEMY_DATA_STRIDE: usize = 5;
 const ITEM_COUNT_INDEX: usize = ENEMY_DATA_START + MAX_RENDERED_ENEMIES * ENEMY_DATA_STRIDE;
 const ITEM_DATA_START: usize = ITEM_COUNT_INDEX + 1;
 const ITEM_DATA_STRIDE: usize = 4;
+const ITEM_SNAPSHOT_STRIDE: usize = 5;
 const BOLT_CYCLE_INDEX: usize = ITEM_DATA_START + MAX_RENDERED_ITEMS * ITEM_DATA_STRIDE;
 const MUZZLE_FLASH_INDEX: usize = BOLT_CYCLE_INDEX + 1;
 const WORLD_MESH_REVISION_INDEX: usize = MUZZLE_FLASH_INDEX + 1;
@@ -64,7 +68,14 @@ const ENEMY_RENDER_DATA_STRIDE: usize = 4;
 const IMPACT_FX_DATA_START: usize =
     ENEMY_RENDER_DATA_START + MAX_RENDERED_ENEMIES * ENEMY_RENDER_DATA_STRIDE;
 const IMPACT_FX_DATA_STRIDE: usize = 4;
-const OUTPUT_FLOATS: usize = IMPACT_FX_DATA_START + IMPACT_FX_DATA_STRIDE;
+/// Per visible heap: sampled floor elevation and typed prop archetype.
+const ITEM_RENDER_DATA_START: usize = IMPACT_FX_DATA_START + IMPACT_FX_DATA_STRIDE;
+const ITEM_RENDER_DATA_STRIDE: usize = 2;
+const RAT_BILLBOARD_DATA_START: usize =
+    ITEM_RENDER_DATA_START + MAX_RENDERED_ITEMS * ITEM_RENDER_DATA_STRIDE;
+const RAT_SHADOW_DATA_START: usize =
+    RAT_BILLBOARD_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS;
+const OUTPUT_FLOATS: usize = RAT_SHADOW_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS;
 const TRACER_LIFETIME_SECONDS: f32 = 0.075;
 const IMPACT_FX_LIFETIME_SECONDS: f32 = 0.12;
 const TRACER_MAX_DISTANCE: f32 = 12.0;
@@ -148,6 +159,7 @@ struct FpsItemSnapshot {
     cell_y: i32,
     kind: i32,
     count: i32,
+    visual: i32,
 }
 
 struct CampaignSyncSnapshot {
@@ -331,6 +343,7 @@ impl AndroidFpsSession {
                     || item.cell_x as usize >= width
                     || item.cell_y as usize >= height
                     || !(0..=7).contains(&item.kind)
+                    || !(0..=13).contains(&item.visual)
                     || item.count <= 0
             })
         {
@@ -1131,13 +1144,56 @@ impl AndroidFpsSession {
                     .floor_at(position.x, position.y)
                     .map(|sample| sample.height)
                     .unwrap_or(0.0);
-                snapshot[render_base] =
-                    self.rat_animations[index].frame(self.rat_animation_elapsed[index]) as f32;
-                snapshot[render_base + 1] = (!facing_right) as u8 as f32;
+                let frame_index =
+                    self.rat_animations[index].frame(self.rat_animation_elapsed[index]);
+                let flip = !facing_right;
+                let visible = self.rat_animations[index] != RatAnimation::Death
+                    || self.rat_animation_elapsed[index] < 0.4;
+                snapshot[render_base] = frame_index as f32;
+                snapshot[render_base + 1] = flip as u8 as f32;
                 snapshot[render_base + 2] = floor_height;
-                snapshot[render_base + 3] = (self.rat_animations[index] != RatAnimation::Death
-                    || self.rat_animation_elapsed[index] < 0.4)
-                    as u8 as f32;
+                snapshot[render_base + 3] = visible as u8 as f32;
+
+                // Build billboard and ground-shadow vertices in Rust. Android
+                // only copies these packed vertices into reusable GLES buffers.
+                if visible {
+                    let camera_forward = Vec2::new(yaw.sin(), yaw.cos());
+                    if let Some(vertices) = rat_billboard_vertices(
+                        position.x,
+                        position.y,
+                        floor_height,
+                        frame_index,
+                        flip,
+                        right.x,
+                        right.y,
+                    ) {
+                        let base = RAT_BILLBOARD_DATA_START + index * BILLBOARD_VERTEX_FLOATS;
+                        for (vertex_index, vertex) in vertices.iter().enumerate() {
+                            let offset = base + vertex_index * 5;
+                            snapshot[offset..offset + 5].copy_from_slice(vertex);
+                        }
+                    } else {
+                        snapshot[render_base + 3] = 0.0;
+                    }
+
+                    if let Some(vertices) = rat_shadow_vertices(
+                        position.x,
+                        position.y,
+                        floor_height,
+                        right.x,
+                        right.y,
+                        camera_forward.x,
+                        camera_forward.y,
+                    ) {
+                        let base = RAT_SHADOW_DATA_START + index * BILLBOARD_VERTEX_FLOATS;
+                        for (vertex_index, vertex) in vertices.iter().enumerate() {
+                            let offset = base + vertex_index * 5;
+                            snapshot[offset..offset + 5].copy_from_slice(vertex);
+                        }
+                    } else {
+                        snapshot[render_base + 3] = 0.0;
+                    }
+                }
             }
         }
         let item_count = self.item_snapshots.len().min(MAX_RENDERED_ITEMS);
@@ -1148,6 +1204,14 @@ impl AndroidFpsSession {
             snapshot[base + 1] = item.cell_y as f32;
             snapshot[base + 2] = item.kind as f32;
             snapshot[base + 3] = item.count as f32;
+            let render_base = ITEM_RENDER_DATA_START + index * ITEM_RENDER_DATA_STRIDE;
+            let floor_z = self
+                .height_field
+                .floor_at(item.cell_x as f32 + 0.5, item.cell_y as f32 + 0.5)
+                .map(|sample| sample.height)
+                .unwrap_or(0.0);
+            snapshot[render_base] = floor_z;
+            snapshot[render_base + 1] = item.visual as f32;
         }
         snapshot
     }
@@ -1840,8 +1904,8 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         || enemy_len as usize > MAX_RENDERED_ENEMIES * ENEMY_DATA_STRIDE
         || enemy_len as usize % ENEMY_DATA_STRIDE != 0
         || item_len < 0
-        || item_len as usize > MAX_RENDERED_ITEMS * ITEM_DATA_STRIDE
-        || item_len as usize % ITEM_DATA_STRIDE != 0
+        || item_len as usize > MAX_RENDERED_ITEMS * ITEM_SNAPSHOT_STRIDE
+        || item_len as usize % ITEM_SNAPSHOT_STRIDE != 0
         || backpack_len < 0
         || backpack_len as usize > BACKPACK_MAX_SLOTS * 8
         || backpack_len as usize % 8 != 0
@@ -2008,19 +2072,21 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         });
     }
 
-    let mut item_snapshots = Vec::with_capacity(raw_items.len() / ITEM_DATA_STRIDE);
-    for values in raw_items.chunks_exact(ITEM_DATA_STRIDE) {
+    let mut item_snapshots = Vec::with_capacity(raw_items.len() / ITEM_SNAPSHOT_STRIDE);
+    for values in raw_items.chunks_exact(ITEM_SNAPSHOT_STRIDE) {
         let item = FpsItemSnapshot {
             cell_x: values[0],
             cell_y: values[1],
             kind: values[2],
             count: values[3],
+            visual: values[4],
         };
         if item.cell_x < 0
             || item.cell_y < 0
             || item.cell_x as usize >= width
             || item.cell_y as usize >= height
             || !(0..=7).contains(&item.kind)
+            || !(0..=13).contains(&item.visual)
             || item.count <= 0
         {
             throw_argument(&mut env, "FPS level contains an invalid item heap");
@@ -2291,8 +2357,8 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     if tile_len != area
         || solid_len != area
         || enemy_len != session.runtime.enemies().len() * ENEMY_DATA_STRIDE
-        || item_len > MAX_RENDERED_ITEMS * ITEM_DATA_STRIDE
-        || item_len % ITEM_DATA_STRIDE != 0
+        || item_len > MAX_RENDERED_ITEMS * ITEM_SNAPSHOT_STRIDE
+        || item_len % ITEM_SNAPSHOT_STRIDE != 0
     {
         throw_argument(
             &mut env,
@@ -2361,19 +2427,21 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         enemy_visual_kinds.push(visual_kind);
     }
 
-    let mut updated_items = Vec::with_capacity(item_len / ITEM_DATA_STRIDE);
-    for record in raw_items.chunks_exact(ITEM_DATA_STRIDE) {
+    let mut updated_items = Vec::with_capacity(item_len / ITEM_SNAPSHOT_STRIDE);
+    for record in raw_items.chunks_exact(ITEM_SNAPSHOT_STRIDE) {
         let item = FpsItemSnapshot {
             cell_x: record[0],
             cell_y: record[1],
             kind: record[2],
             count: record[3],
+            visual: record[4],
         };
         if item.cell_x < 0
             || item.cell_y < 0
             || item.cell_x as usize >= session.width
             || item.cell_y as usize >= session.height
             || !(0..=7).contains(&item.kind)
+            || !(0..=13).contains(&item.visual)
             || item.count <= 0
         {
             throw_argument(&mut env, "Campaign item record contains invalid data");
@@ -2908,6 +2976,7 @@ mod tests {
             cell_y: 5,
             kind: 3,
             count: 2,
+            visual: 13,
         }];
 
         let snapshot = session.state_snapshot();
@@ -2916,6 +2985,9 @@ mod tests {
         assert_eq!(snapshot[ITEM_DATA_START + 1], 5.0);
         assert_eq!(snapshot[ITEM_DATA_START + 2], 3.0);
         assert_eq!(snapshot[ITEM_DATA_START + 3], 2.0);
+        let render_base = ITEM_RENDER_DATA_START;
+        assert_eq!(snapshot[render_base], 0.0);
+        assert_eq!(snapshot[render_base + 1], 13.0);
     }
 
     #[test]
@@ -3219,7 +3291,23 @@ mod tests {
         assert_eq!(ENEMY_RENDER_DATA_STRIDE, 4);
         assert_eq!(IMPACT_FX_DATA_START, 685);
         assert_eq!(IMPACT_FX_DATA_STRIDE, 4);
-        assert_eq!(OUTPUT_FLOATS, 689);
+        assert_eq!(ITEM_RENDER_DATA_START, 689);
+        assert_eq!(ITEM_RENDER_DATA_STRIDE, 2);
+        assert_eq!(
+            RAT_BILLBOARD_DATA_START,
+            ITEM_RENDER_DATA_START + MAX_RENDERED_ITEMS * ITEM_RENDER_DATA_STRIDE
+        );
+        assert_eq!(
+            RAT_SHADOW_DATA_START,
+            RAT_BILLBOARD_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS
+        );
+        assert_eq!(
+            OUTPUT_FLOATS,
+            RAT_SHADOW_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS
+        );
+        assert_eq!(RAT_BILLBOARD_DATA_START, 817);
+        assert_eq!(RAT_SHADOW_DATA_START, 1_777);
+        assert_eq!(OUTPUT_FLOATS, 2_737);
     }
 
     #[test]
@@ -3264,7 +3352,23 @@ mod tests {
         assert_eq!(ENEMY_RENDER_DATA_STRIDE, 4);
         assert_eq!(IMPACT_FX_DATA_START, 685);
         assert_eq!(IMPACT_FX_DATA_STRIDE, 4);
-        assert_eq!(OUTPUT_FLOATS, 689);
+        assert_eq!(ITEM_RENDER_DATA_START, 689);
+        assert_eq!(ITEM_RENDER_DATA_STRIDE, 2);
+        assert_eq!(
+            RAT_BILLBOARD_DATA_START,
+            ITEM_RENDER_DATA_START + MAX_RENDERED_ITEMS * ITEM_RENDER_DATA_STRIDE
+        );
+        assert_eq!(
+            RAT_SHADOW_DATA_START,
+            RAT_BILLBOARD_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS
+        );
+        assert_eq!(
+            OUTPUT_FLOATS,
+            RAT_SHADOW_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS
+        );
+        assert_eq!(RAT_BILLBOARD_DATA_START, 817);
+        assert_eq!(RAT_SHADOW_DATA_START, 1_777);
+        assert_eq!(OUTPUT_FLOATS, 2_737);
     }
 
     #[test]

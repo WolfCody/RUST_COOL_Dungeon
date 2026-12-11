@@ -94,7 +94,8 @@ public class Guard extends Mob {
 				final int newPosFinal = newPos;
 				this.target = newPos;
 
-				if (sprite.visible || enemy.sprite.visible) {
+				if (GameScene.isGameSceneActive() && sprite != null && enemy.sprite != null
+						&& (sprite.visible || enemy.sprite.visible)) {
 					yell(Messages.get(this, "scorpion"));
 					new Item().throwSound();
 					Sample.INSTANCE.play(Assets.Sounds.CHAINS);
@@ -122,14 +123,16 @@ public class Guard extends Mob {
 
 	private void pullEnemy( Char enemy, int pullPos ){
 		enemy.pos = pullPos;
-		enemy.sprite.place(pullPos);
+		if (GameScene.isGameSceneActive() && enemy.sprite != null) {
+			enemy.sprite.place(pullPos);
+		}
 		Dungeon.level.occupyCell(enemy);
 		Cripple.prolong(enemy, Cripple.class, 4f);
 		if (enemy == Dungeon.hero) {
 			Dungeon.hero.interrupt();
 			Dungeon.observe();
 			GameScene.updateFog();
-		} else {
+		} else if (GameScene.isGameSceneActive() && enemy.sprite != null) {
 			enemy.sprite.visible = Dungeon.level.heroFOV[pullPos];
 		}
 	}
@@ -182,7 +185,8 @@ public class Guard extends Mob {
 					&& !canAttack( enemy )
 					&& Dungeon.level.distance( pos, enemy.pos ) < 5
 					&& chain(enemy.pos)){
-				return !(sprite.visible || enemy.sprite.visible);
+				return !GameScene.isGameSceneActive() || sprite == null || enemy.sprite == null
+						|| !(sprite.visible || enemy.sprite.visible);
 			} else {
 				return super.act( enemyInFOV, justAlerted );
 			}

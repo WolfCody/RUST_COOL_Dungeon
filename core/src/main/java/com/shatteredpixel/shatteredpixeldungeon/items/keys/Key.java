@@ -59,7 +59,9 @@ public abstract class Key extends Item {
 		Notes.add(this);
 		Sample.INSTANCE.play( Assets.Sounds.ITEM );
 		hero.spendAndNext( pickupDelay() );
-		GameScene.updateKeyDisplay();
+		if (GameScene.isGameSceneActive()) {
+			GameScene.updateKeyDisplay();
+		}
 
 		if (hero.buff(SkeletonKey.KeyReplacementTracker.class) != null){
 			hero.buff(SkeletonKey.KeyReplacementTracker.class).processExcessKeys();

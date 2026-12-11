@@ -30,6 +30,7 @@ import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.items.armor.PlateArmor;
 import com.shatteredpixel.shatteredpixeldungeon.items.armor.ScaleArmor;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
+import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.CharSprite;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.ShieldedSprite;
 import com.watabou.utils.Random;
@@ -59,9 +60,11 @@ public class ArmoredBrute extends Brute {
 	@Override
 	protected void triggerEnrage () {
 		Buff.affect(this, ArmoredRage.class).setShield(HT/2 + 1);
-		sprite.showStatusWithIcon( CharSprite.POSITIVE, Integer.toString(HT/2), FloatingText.SHIELDING );
-		if (Dungeon.level.heroFOV[pos]) {
-			sprite.showStatus( CharSprite.WARNING, Messages.get(this, "enraged") );
+		if (GameScene.isGameSceneActive() && sprite != null) {
+			sprite.showStatusWithIcon(CharSprite.POSITIVE, Integer.toString(HT / 2), FloatingText.SHIELDING);
+			if (Dungeon.level.heroFOV[pos]) {
+				sprite.showStatus(CharSprite.WARNING, Messages.get(this, "enraged"));
+			}
 		}
 		spend( TICK );
 		hasRaged = true;

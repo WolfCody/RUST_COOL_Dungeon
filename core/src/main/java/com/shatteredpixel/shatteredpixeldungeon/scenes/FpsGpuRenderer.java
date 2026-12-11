@@ -31,7 +31,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private static final int WORLD_HEIGHT = 270;
     private static final int STRIDE = RustFpsBridge.GPU_VERTEX_STRIDE;
     private static final int MAX_ENEMY_VERTICES = 16_384;
-    private static final int MAX_ITEM_VERTICES = 8_192;
+    // 64 visible heaps can each need up to four 3D backpack prop boxes.
+    private static final int MAX_ITEM_VERTICES = 16_384;
     private static final int BEAM_SLICES = 12;
     private static final int BEAM_SEGMENTS = 24;
     private static final int BEAM_RADIAL_BANDS = 3;
@@ -87,12 +88,15 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "uniform vec3 u_flashlightDirection;",
             "uniform vec3 u_flashlightColor;",
             "uniform float u_flashlightIntensity;",
+            "uniform float u_viewmodelPass;",
             "out vec4 fragColor;",
             "void main() {",
             "  vec3 normal = normalize(v_normal);",
             "  vec3 sunDir = normalize(u_sunDirection);",
             "  float diffuse = max(dot(normal, sunDir), 0.0);",
-            "  float hardLight = 0.15 + diffuse * 0.82;",
+            "  float ambient = u_viewmodelPass > 0.5 ? 0.58 : 0.22;",
+            "  float diffuseGain = u_viewmodelPass > 0.5 ? 0.35 : 0.70;",
+            "  float hardLight = ambient + diffuse * diffuseGain;",
             "  float stoneGrain = 0.965 + 0.035 * fract(sin(dot(floor(v_uv * 8.0), vec2(12.9898, 78.233))) * 43758.5453);",
             "  vec3 lit = v_color.rgb * hardLight * stoneGrain;",
             "  vec3 toFlash = u_flashPos - v_worldPos;",
@@ -104,10 +108,13 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  vec3 L = u_flashlightPos - v_worldPos;",
             "  float d = length(L);",
             "  vec3 l = L / max(d, 0.0001);",
-            "  float cone = smoothstep(0.82, 0.95, dot(-l, normalize(u_flashlightDirection)));",
-            "  float diff = max(dot(normal, l), 0.0);",
-            "  float rangeFade = 1.0 - smoothstep(10.5, 14.0, d);",
-            "  float flashlightLight = cone * diff * 1.55 / (1.0 + 0.10 * d + 0.12 * d * d);",
+            "  float coneDot = dot(-l, normalize(u_flashlightDirection));",
+            "  float spot = 0.35 * smoothstep(0.72, 0.88, coneDot)",
+            "             + 0.65 * smoothstep(0.88, 0.97, coneDot);",
+            "  float attenuation = 1.0 / (1.0 + 0.09 * d + 0.05 * d * d);",
+            "  float flashlightDiff = 0.25 + 0.75 * abs(dot(normal, l));",
+            "  float rangeFade = 1.0 - smoothstep(12.0, 16.0, d);",
+            "  float flashlightLight = spot * attenuation * flashlightDiff * 2.2;",
             "  lit += u_flashlightColor * flashlightLight * rangeFade * u_flashlightIntensity;",
             "  float fog = exp(-u_fogDensity * v_viewDepth);",
             "  vec3 colour = mix(u_fogColor, lit, clamp(fog, 0.0, 1.0));",
@@ -676,6 +683,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 lampDirection.x, lampDirection.y, lampDirection.z);
         worldShader.setUniformf("u_flashlightColor", 1.00f, 0.78f, 0.58f);
         worldShader.setUniformf("u_flashlightIntensity", lampIntensity);
+        worldShader.setUniformf("u_viewmodelPass", camera == weaponCamera ? 1.0f : 0.0f);
     }
 
     private void updateCamera(float[] state, int width, int height) {
@@ -700,11 +708,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
         worldCamera.viewportWidth = width;
         worldCamera.viewportHeight = height;
-        // Keep a 100-degree horizontal FOV in both portrait and landscape;
-        // PerspectiveCamera expects the vertical angle.
-        float aspect = (float)width / Math.max(height, 1);
-        worldCamera.fieldOfView = (float)Math.toDegrees(
-                2.0 * Math.atan(Math.tan(Math.toRadians(50.0)) / aspect));
+        // The project camera convention specifies a vertical 72-degree FOV.
+        // Keep it constant across landscape aspect ratios.
+        worldCamera.fieldOfView = 72.0f;
         worldCamera.near = 0.05f;
         worldCamera.far = 48.0f;
         // Apply Rust's bodycam lateral sway along the actual camera-right
@@ -725,11 +731,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private void configureWeaponCamera(int width, int height, float[] state) {
         weaponCamera.viewportWidth = width;
         weaponCamera.viewportHeight = height;
-        float aspect = (float)width / Math.max(height, 1);
-        // A 72-degree horizontal weapon view keeps the full receiver and
-        // magazine inside the landscape frustum without changing world aim.
-        weaponCamera.fieldOfView = (float)Math.toDegrees(
-                2.0 * Math.atan(Math.tan(Math.toRadians(36.0)) / aspect));
+        // Match the requested vertical FOV for the foreground weapon camera.
+        weaponCamera.fieldOfView = 72.0f;
         weaponCamera.near = 0.05f;
         weaponCamera.far = 12.0f;
         weaponCamera.position.set(worldCamera.position);
@@ -748,7 +751,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         float bobX = (float)Math.sin(phase) * 0.027f;
         float bobY = (float)Math.sin(2.0f * phase) * 0.022f;
         float sway = state[RustFpsBridge.CAMERA_YAW_SWAY];
-        float modelScale = saiga12 ? 0.46f : 0.45f;
+        float modelScale = saiga12 ? 0.74f : 0.72f;
 
         // Measure camera angular velocity, but never delay the actual camera or
         // Rust aim ray. Only this viewmodel presentation rig receives spring lag.
@@ -799,9 +802,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
         weaponPosition.set(weaponCamera.position)
                 // Keep the rifle and wolf paws inside the wider 72-degree
                 // foreground frustum. The former -0.78 offset clipped the model.
-                .mulAdd(weaponCamera.direction, (saiga12 ? 2.08f : 2.12f) - recoil * 0.18f)
-                .mulAdd(right, 0.30f + bobX + sway * 0.10f + lagX)
-                .mulAdd(up, (saiga12 ? -0.27f : -0.25f) + bobY
+                .mulAdd(weaponCamera.direction, (saiga12 ? 0.92f : 0.96f) - recoil * 0.18f)
+                .mulAdd(right, 0.14f + bobX + sway * 0.10f + lagX)
+                .mulAdd(up, (saiga12 ? -0.09f : -0.08f) + bobY
                         - recoil * 0.070f + lagY);
 
         // Local +X is stock-to-muzzle, +Y is up and +Z is weapon width.
@@ -1174,11 +1177,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 (int)state[RustFpsBridge.ENEMY_COUNT]));
         float playerX = state[RustFpsBridge.PLAYER_X];
         float playerY = state[RustFpsBridge.PLAYER_Y];
-        float yaw = state[RustFpsBridge.PLAYER_YAW];
-        float cameraRightX = (float)Math.cos(yaw);
-        float cameraRightY = -(float)Math.sin(yaw);
-        float cameraForwardX = (float)Math.sin(yaw);
-        float cameraForwardY = (float)Math.cos(yaw);
+
 
         for (int index = 0; index < count; index++) {
             int base = RustFpsBridge.ENEMY_DATA_START + index * RustFpsBridge.ENEMY_DATA_STRIDE;
@@ -1192,11 +1191,17 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 if (state[renderBase + 3] < 0.5f) {
                     continue;
                 }
-                appendRatShadow(x, y, state[renderBase + 2],
-                        cameraRightX, cameraRightY, cameraForwardX, cameraForwardY);
-                appendRatBillboard(x, y, state[renderBase + 2],
-                        (int)state[renderBase], state[renderBase + 1] > 0.5f,
-                        cameraRightX, cameraRightY);
+                int vertexFloats = RustFpsBridge.RAT_BILLBOARD_VERTEX_FLOATS;
+                int billboardSource = RustFpsBridge.RAT_BILLBOARD_DATA_START
+                        + index * vertexFloats;
+                int shadowSource = RustFpsBridge.RAT_SHADOW_DATA_START
+                        + index * vertexFloats;
+                System.arraycopy(state, billboardSource, ratBillboardVertices,
+                        ratBillboardVertexCount * 5, vertexFloats);
+                System.arraycopy(state, shadowSource, ratShadowVertices,
+                        ratShadowVertexCount * 5, vertexFloats);
+                ratBillboardVertexCount += 6;
+                ratShadowVertexCount += 6;
                 continue;
             }
             if (state[base + 3] < 0.5f) {
@@ -1740,6 +1745,14 @@ public final class FpsGpuRenderer implements AutoCloseable {
             float y = state[base + 1] + 0.5f;
             int kind = Math.max(0, Math.min(7, (int)state[base + 2]));
             int stack = Math.max(1, (int)state[base + 3]);
+            int renderBase = RustFpsBridge.ITEM_RENDER_DATA_START
+                    + index * RustFpsBridge.ITEM_RENDER_DATA_STRIDE;
+            float floorZ = Float.isFinite(state[renderBase]) ? state[renderBase] : 0.0f;
+            int visual = Math.max(0, Math.min(13, (int)state[renderBase + 1]));
+            // The Java renderer emits prop vertices relative to local Z=0.
+            // Apply Rust's per-cell floor sample to every primitive so loot and
+            // containers remain attached on stair landings and raised rooms.
+            builder.zOffset = floorZ;
             float fx = 0.0f;
             float fy = 1.0f;
             float rx = 1.0f;
@@ -1800,23 +1813,103 @@ public final class FpsGpuRenderer implements AutoCloseable {
                             0.16f, 0.025f, 0.025f,
                             fx, fy, rx, ry, 0.69f, 0.62f, 0.48f);
                     break;
-                default: // HEAP: dropped items; stack size affects the pile silhouette.
-                    appendEnemyOctahedron(builder, x, y, 0.15f, 0.12f, 0.14f,
-                            fx, fy, rx, ry, 0.32f, 0.25f, 0.16f);
-                    if (stack > 1) {
-                        appendEnemyOctahedron(builder, x + 0.10f, y - 0.06f,
-                                0.21f, 0.10f, 0.11f, fx, fy, rx, ry,
-                                0.43f, 0.34f, 0.19f);
-                    }
-                    if (stack > 4) {
-                        appendEnemyOctahedron(builder, x - 0.10f, y + 0.06f,
-                                0.19f, 0.09f, 0.10f, fx, fy, rx, ry,
-                                0.38f, 0.30f, 0.17f);
+                default: // HEAP: 3D model is selected from the actual top item's family.
+                    switch (visual) {
+                        case 1: // Lost backpack.
+                        case 2: // Bag.
+                            appendEnemyBox(builder, x, y, 0.22f, 0.17f, 0.15f, 0.19f,
+                                    fx, fy, rx, ry, 0.19f, 0.16f, 0.12f);
+                            appendEnemyBox(builder, x, y - 0.015f, 0.40f, 0.12f, 0.14f, 0.055f,
+                                    fx, fy, rx, ry, 0.29f, 0.23f, 0.16f);
+                            appendEnemyBox(builder, x, y + 0.155f, 0.25f, 0.045f, 0.018f, 0.16f,
+                                    fx, fy, rx, ry, 0.50f, 0.40f, 0.25f);
+                            appendEnemyBox(builder, x, y - 0.155f, 0.25f, 0.045f, 0.018f, 0.16f,
+                                    fx, fy, rx, ry, 0.50f, 0.40f, 0.25f);
+                            break;
+                        case 3: // Weapon.
+                            appendEnemyBox(builder, x, y, 0.16f, 0.34f, 0.035f, 0.035f,
+                                    fx, fy, rx, ry, 0.20f, 0.21f, 0.20f);
+                            appendEnemyBox(builder, x, y + 0.035f, 0.21f, 0.13f, 0.055f, 0.055f,
+                                    fx, fy, rx, ry, 0.33f, 0.34f, 0.32f);
+                            appendEnemyBox(builder, x, y - 0.13f, 0.13f, 0.11f, 0.045f, 0.035f,
+                                    fx, fy, rx, ry, 0.16f, 0.17f, 0.16f);
+                            break;
+                        case 4: // Armour.
+                            appendEnemyBox(builder, x, y, 0.22f, 0.18f, 0.18f, 0.20f,
+                                    fx, fy, rx, ry, 0.31f, 0.32f, 0.29f);
+                            appendEnemyBox(builder, x, y + 0.17f, 0.23f, 0.035f, 0.13f, 0.16f,
+                                    fx, fy, rx, ry, 0.51f, 0.45f, 0.29f);
+                            break;
+                        case 5: // Potion.
+                            appendEnemyOctahedron(builder, x, y, 0.17f, 0.13f, 0.10f,
+                                    fx, fy, rx, ry, 0.16f, 0.38f, 0.52f);
+                            appendEnemyBox(builder, x, y - 0.015f, 0.31f, 0.055f, 0.055f, 0.045f,
+                                    fx, fy, rx, ry, 0.60f, 0.56f, 0.42f);
+                            break;
+                        case 6: // Scroll.
+                            appendEnemyBox(builder, x, y, 0.13f, 0.19f, 0.13f, 0.045f,
+                                    fx, fy, rx, ry, 0.70f, 0.61f, 0.39f);
+                            appendEnemyBox(builder, x, y + 0.13f, 0.15f, 0.035f, 0.14f, 0.06f,
+                                    fx, fy, rx, ry, 0.84f, 0.76f, 0.52f);
+                            break;
+                        case 7: // Bomb.
+                            appendEnemyOctahedron(builder, x, y, 0.17f, 0.14f, 0.13f,
+                                    fx, fy, rx, ry, 0.23f, 0.20f, 0.16f);
+                            appendEnemyBox(builder, x, y, 0.32f, 0.035f, 0.035f, 0.065f,
+                                    fx, fy, rx, ry, 0.58f, 0.42f, 0.18f);
+                            break;
+                        case 8: // Key.
+                            appendEnemyBox(builder, x, y, 0.10f, 0.23f, 0.025f, 0.025f,
+                                    fx, fy, rx, ry, 0.68f, 0.56f, 0.22f);
+                            appendEnemyBox(builder, x, y + 0.18f, 0.10f, 0.08f, 0.035f, 0.035f,
+                                    fx, fy, rx, ry, 0.83f, 0.72f, 0.34f);
+                            break;
+                        case 9: // Food.
+                            appendEnemyOctahedron(builder, x, y, 0.16f, 0.13f, 0.12f,
+                                    fx, fy, rx, ry, 0.54f, 0.34f, 0.14f);
+                            break;
+                        case 10: // Wand.
+                            appendEnemyBox(builder, x, y, 0.21f, 0.27f, 0.025f, 0.025f,
+                                    fx, fy, rx, ry, 0.26f, 0.19f, 0.12f);
+                            appendEnemyOctahedron(builder, x, y + 0.22f, 0.24f, 0.055f, 0.045f,
+                                    fx, fy, rx, ry, 0.36f, 0.55f, 0.64f);
+                            break;
+                        case 11: // Ring.
+                            appendEnemyOctahedron(builder, x, y, 0.11f, 0.075f, 0.075f,
+                                    fx, fy, rx, ry, 0.75f, 0.65f, 0.28f);
+                            break;
+                        case 12: // Artifact.
+                            appendEnemyOctahedron(builder, x, y, 0.20f, 0.15f, 0.13f,
+                                    fx, fy, rx, ry, 0.37f, 0.47f, 0.40f);
+                            appendEnemyOctahedron(builder, x, y, 0.36f, 0.075f, 0.07f,
+                                    fx, fy, rx, ry, 0.68f, 0.55f, 0.24f);
+                            break;
+                        case 13: // Gold.
+                            appendEnemyBox(builder, x, y, 0.09f, 0.18f, 0.13f, 0.045f,
+                                    fx, fy, rx, ry, 0.70f, 0.53f, 0.13f);
+                            appendEnemyBox(builder, x + 0.03f, y - 0.025f, 0.17f, 0.13f, 0.12f, 0.035f,
+                                    fx, fy, rx, ry, 0.88f, 0.72f, 0.22f);
+                            break;
+                        default:
+                            appendEnemyOctahedron(builder, x, y, 0.15f, 0.12f, 0.14f,
+                                    fx, fy, rx, ry, 0.32f, 0.25f, 0.16f);
+                            if (stack > 1) {
+                                appendEnemyOctahedron(builder, x + 0.10f, y - 0.06f,
+                                        0.21f, 0.10f, 0.11f, fx, fy, rx, ry,
+                                        0.43f, 0.34f, 0.19f);
+                            }
+                            if (stack > 4) {
+                                appendEnemyOctahedron(builder, x - 0.10f, y + 0.06f,
+                                        0.19f, 0.09f, 0.10f, fx, fy, rx, ry,
+                                        0.38f, 0.30f, 0.17f);
+                            }
+                            break;
                     }
                     break;
             }
         }
 
+        builder.zOffset = 0.0f;
         itemVertexCount = builder.size / STRIDE;
         if (itemVertexCount > MAX_ITEM_VERTICES) {
             throw new IllegalStateException("FPS item mesh exceeded its bounded vertex budget");
@@ -2071,8 +2164,11 @@ public final class FpsGpuRenderer implements AutoCloseable {
             data = new float[Math.max(capacity, STRIDE * 36)];
         }
 
+        float zOffset;
+
         void clear() {
             size = 0;
+            zOffset = 0.0f;
         }
 
         void vertex(float x, float y, float z, float nx, float ny, float nz,
@@ -2080,7 +2176,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             ensure(size + STRIDE);
             data[size] = x;
             data[size + 1] = y;
-            data[size + 2] = z;
+            data[size + 2] = z + zOffset;
             data[size + 3] = nx;
             data[size + 4] = ny;
             data[size + 5] = nz;

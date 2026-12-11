@@ -30,7 +30,9 @@ import com.shatteredpixel.shatteredpixeldungeon.items.Generator;
 import com.shatteredpixel.shatteredpixeldungeon.items.Gold;
 import com.shatteredpixel.shatteredpixeldungeon.items.Honeypot;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
+import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
+import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.ThiefSprite;
 import com.shatteredpixel.shatteredpixeldungeon.utils.GLog;
 import com.watabou.utils.Bundle;
@@ -98,7 +100,10 @@ public class Thief extends Mob {
 	@Override
 	public void rollToDropLoot() {
 		if (item != null) {
-			Dungeon.level.drop( item, pos ).sprite.drop();
+			Heap dropped = Dungeon.level.drop(item, pos);
+			if (GameScene.isGameSceneActive() && dropped != null && dropped.sprite != null) {
+				dropped.sprite.drop();
+			}
 			//updates position
 			if (item instanceof Honeypot.ShatteredPot) ((Honeypot.ShatteredPot)item).dropPot( this, pos );
 			item = null;
@@ -137,7 +142,10 @@ public class Thief extends Mob {
 	@Override
 	public int defenseProc(Char enemy, int damage) {
 		if (state == FLEEING) {
-			Dungeon.level.drop( new Gold(), pos ).sprite.drop();
+			Heap dropped = Dungeon.level.drop(new Gold(), pos);
+			if (GameScene.isGameSceneActive() && dropped != null && dropped.sprite != null) {
+				dropped.sprite.drop();
+			}
 		}
 
 		return super.defenseProc(enemy, damage);
@@ -213,8 +221,10 @@ public class Thief extends Mob {
 				if (newPos != -1) {
 
 					pos = newPos;
-					sprite.place( pos );
-					sprite.visible = Dungeon.level.heroFOV[pos];
+					if (GameScene.isGameSceneActive() && sprite != null) {
+						sprite.place(pos);
+						sprite.visible = Dungeon.level.heroFOV[pos];
+					}
 					if (Dungeon.level.heroFOV[pos]) CellEmitter.get(pos).burst(Speck.factory(Speck.WOOL), 6);
 
 				}
