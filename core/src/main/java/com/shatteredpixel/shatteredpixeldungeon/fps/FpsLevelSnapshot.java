@@ -11,6 +11,7 @@ import com.shatteredpixel.shatteredpixeldungeon.items.OperatorRadio;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.items.bags.Bag;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
+import com.shatteredpixel.shatteredpixeldungeon.levels.MiningLevel;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Terrain;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
 import com.shatteredpixel.shatteredpixeldungeon.QuickSlot;
@@ -45,6 +46,9 @@ public final class FpsLevelSnapshot {
     public final int entranceCell;
     public final int exitCell;
     public final int[] tileTypes;
+    /** Per-cell tile-atlas regions matching the original 2D terrain renderer. */
+    public final int[] floorTileVisuals;
+    public final int[] wallTileVisuals;
     public final String wallTexturePath;
     public final float playerX;
     public final float playerY;
@@ -89,6 +93,8 @@ public final class FpsLevelSnapshot {
         this.exitCell = exitCell;
         this.tileTypes = tileTypes;
         this.wallTexturePath = wallTexturePath;
+        this.floorTileVisuals = new int[width * height];
+        this.wallTileVisuals = new int[width * height];
         this.playerX = playerX;
         this.playerY = playerY;
         this.playerYaw = 0.0f;
@@ -110,6 +116,7 @@ public final class FpsLevelSnapshot {
         this.totalItemHeaps = totalItemHeaps;
         this.backpackData = backpackData;
         this.backpackNames = backpackNames;
+        refreshCurrentTileVisuals();
     }
 
     public static FpsLevelSnapshot captureCurrentFloor() {
@@ -290,6 +297,73 @@ public final class FpsLevelSnapshot {
         stairDirections[cell] = direction;
         stairStepCounts[cell] = steps;
         stairRisePerSteps[cell] = risePerStep;
+    }
+
+    /**
+     * Rebuild the original 2D atlas-region lookup for every cell. The selected
+     * wallTexturePath is the real region atlas returned by Level.tilesTex().
+     */
+    public void refreshCurrentTileVisuals() {
+        Level level = requireCurrentFloor();
+        int[] map = level.map;
+        if (map == null || map.length != width * height) {
+            throw new IllegalStateException("The active campaign terrain map is unavailable");
+        }
+        for (int cell = 0; cell < map.length; cell++) {
+            int x = cell % width;
+            int y = cell / width;
+            int tile = map[cell];
+            int above = y > 0 ? map[cell - width] : -1;
+            int right = x + 1 < width ? map[cell + 1] : -1;
+            int below = y + 1 < height ? map[cell + width] : -1;
+            int left = x > 0 ? map[cell - 1] : -1;
+
+            int floorVisual = DungeonTileSheet.directVisuals.get(tile, -1);
+            if (floorVisual >= 0) {
+                if (floorVisual == DungeonTileSheet.FLOOR_DECO
+                        && level instanceof MiningLevel
+                        && (above == Terrain.MINE_BOULDER || right == Terrain.MINE_BOULDER
+                        || below == Terrain.MINE_BOULDER || left == Terrain.MINE_BOULDER)) {
+                    floorVisual = DungeonTileSheet.MINE_FLOOR_DECO_HEAVY;
+                }
+            } else if (tile == Terrain.WATER) {
+                floorVisual = DungeonTileSheet.stitchWaterTile(above, right, below, left);
+            } else if (tile == Terrain.CHASM) {
+                floorVisual = DungeonTileSheet.stitchChasmTile(above);
+            } else {
+                floorVisual = DungeonTileSheet.directFlatVisuals.get(tile, DungeonTileSheet.FLOOR);
+            }
+            floorTileVisuals[cell] = safeTileVariation(floorVisual, cell);
+
+            int wallVisual;
+            if (DungeonTileSheet.doorTile(tile)) {
+                wallVisual = DungeonTileSheet.getRaisedDoorTile(tile, below);
+            } else if (DungeonTileSheet.wallStitcheable(tile)) {
+                wallVisual = DungeonTileSheet.getRaisedWallTile(tile, cell, right, below, left);
+                if (wallVisual < 0) {
+                    int rightBelow = x + 1 < width && y + 1 < height
+                            ? map[cell + width + 1] : -1;
+                    int leftBelow = x > 0 && y + 1 < height
+                            ? map[cell + width - 1] : -1;
+                    wallVisual = DungeonTileSheet.stitchInternalWallTile(
+                            tile, right, rightBelow, below, leftBelow, left);
+                }
+            } else {
+                wallVisual = DungeonTileSheet.directFlatVisuals.get(tile, -1);
+                if (wallVisual < 0) {
+                    wallVisual = DungeonTileSheet.directVisuals.get(tile, DungeonTileSheet.FLAT_WALL);
+                }
+            }
+            wallTileVisuals[cell] = safeTileVariation(wallVisual, cell);
+        }
+    }
+
+    private static int safeTileVariation(int visual, int cell) {
+        byte[] variance = DungeonTileSheet.tileVariance;
+        if (variance == null || cell < 0 || cell >= variance.length) {
+            return visual;
+        }
+        return DungeonTileSheet.getVisualWithAlts(visual, cell);
     }
 
     /**
