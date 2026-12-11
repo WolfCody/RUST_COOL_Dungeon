@@ -101,6 +101,14 @@ pub fn build_grid_mesh(
     let full_walls = (0..area)
         .map(|index| solid[index] && is_full_height_wall(tile_types[index]))
         .collect::<Vec<_>>();
+    // Closed wooden doors remain collision blockers and own a panel mesh, but
+    // neighboring floor cells must not emit a stone wall face across the
+    // doorway or that face would occlude the recessed door leaf.
+    let edge_walls = full_walls
+        .iter()
+        .enumerate()
+        .map(|(index, is_wall)| *is_wall && tile_types[index] != 5)
+        .collect::<Vec<_>>();
     let pits = tile_types.iter().map(|tile| *tile == 0).collect::<Vec<_>>();
     let mut vertices = Vec::with_capacity(area.min(8_192) * 24 * WORLD_VERTEX_STRIDE);
     for y in 0..height {
@@ -163,7 +171,7 @@ pub fn build_grid_mesh(
                 &mut vertices,
                 width,
                 height,
-                &full_walls,
+                &edge_walls,
                 x,
                 y,
                 floor,
