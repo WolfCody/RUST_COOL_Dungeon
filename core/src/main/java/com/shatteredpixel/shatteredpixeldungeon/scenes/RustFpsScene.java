@@ -10,6 +10,7 @@ import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
+import com.badlogic.gdx.utils.Align;
 import com.watabou.glscripts.Script;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
@@ -41,6 +42,9 @@ import com.watabou.noosa.Game;
 import com.watabou.noosa.PointerArea;
 import com.watabou.noosa.Visual;
 import com.watabou.noosa.audio.Music;
+
+import java.io.PrintWriter;
+import java.io.StringWriter;
 
 /**
  * Android first-person scene for the original seeded campaign.
@@ -897,7 +901,9 @@ public final class RustFpsScene extends PixelScene {
             // Rust for gameplay collision, hitscan and enemy line-of-sight only.
         } catch (RuntimeException error) {
             runtimeFailure = error;
-            Gdx.app.error("RustFpsScene", "Campaign FPS update failed", error);
+            if (Gdx.app != null) {
+                Gdx.app.error("RustFpsScene", "Campaign FPS update failed", error);
+            }
         }
 
         lookDeltaX = 0.0f;
@@ -1735,8 +1741,19 @@ public final class RustFpsScene extends PixelScene {
             Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
             batch.begin();
             font.setColor(Color.WHITE);
-            font.draw(batch, "RUST FPS ERROR: " + runtimeFailure.getMessage(),
-                    width * 0.06f, height * 0.5f);
+
+            StringWriter trace = new StringWriter();
+            runtimeFailure.printStackTrace(new PrintWriter(trace));
+            String[] traceLines = trace.toString().split("\\R");
+            StringBuilder visibleTrace = new StringBuilder("RUST FPS ERROR\\n");
+            // Keep the cause and the first call sites visible on a phone screen;
+            // the complete trace is also written to Android logcat above.
+            int visibleLineCount = Math.min(14, traceLines.length);
+            for (int i = 0; i < visibleLineCount; i++) {
+                visibleTrace.append(traceLines[i]).append('\\n');
+            }
+            font.draw(batch, visibleTrace, width * 0.035f, height * 0.94f,
+                    width * 0.93f, Align.left, true);
             batch.end();
         }
 
