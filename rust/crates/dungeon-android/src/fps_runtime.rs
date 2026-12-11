@@ -1132,7 +1132,7 @@ impl AndroidFpsSession {
                 // the sprite remains attached to stairs and raised platforms.
                 snapshot[render_base] = 0.0;
                 snapshot[render_base + 1] = 0.0;
-                snapshot[render_base + 2] = snapshot[PLAYER_FLOOR_HEIGHT];
+                snapshot[render_base + 2] = snapshot[PLAYER_FLOOR_HEIGHT_INDEX];
                 snapshot[render_base + 3] = 1.0;
             }
             if visual_kind == 1 {
