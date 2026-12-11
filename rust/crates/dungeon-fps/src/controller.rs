@@ -184,19 +184,12 @@ impl<'a> GridCollision<'a> {
     /// Solid grid cells stop projectiles only while the ray is between that
     /// cell's floor and ceiling. The same height field used for movement and
     /// stairs therefore also clips projectile travel against floors/ceilings.
-    pub fn projectile_obstruction_distance(
-        self,
-        ray: AimRay,
-        max_distance: f32,
-    ) -> Option<f32> {
+    pub fn projectile_obstruction_distance(self, ray: AimRay, max_distance: f32) -> Option<f32> {
         if !max_distance.is_finite() || max_distance <= 0.0 {
             return None;
         }
         let direction = ray.direction.normalized().ok()?;
-        if !ray.origin.x.is_finite()
-            || !ray.origin.y.is_finite()
-            || !ray.origin.z.is_finite()
-        {
+        if !ray.origin.x.is_finite() || !ray.origin.y.is_finite() || !ray.origin.z.is_finite() {
             return None;
         }
 
