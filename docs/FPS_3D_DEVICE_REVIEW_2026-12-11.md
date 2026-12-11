@@ -1,0 +1,73 @@
+# FPS 3D Device Review and Fix Plan — 2026-12-11
+
+## Scope and release gate
+
+This work continues from `main0` commit `ad4fb342017748458b763be89e9e7346b3e55a3d` (PR #474). Keep all changes on `fix/fps-3d-device-review-20261211`. Do not merge this branch into `main` or `main0` until the user has installed and reviewed the generated APK. CI success is necessary, not a substitute for physical-device acceptance.
+
+The user-provided source brief is `chatgpt_fix_3d.md`. It lists the sprite orientation/anchor, door orientation, chest-height camera, flashlight, AK-102, hitscan/tracer and campaign interaction requirements. Screenshots are referenced by the brief but were not included in this continuation upload; request/inspect fresh screenshots after the user tests the new APK rather than guessing at pixel-level issues.
+
+## Source audit at the base commit
+
+The world plane is X/Y and world up is +Z. This matters when translating the brief's floor/camera terminology: its floor-relative camera target is a +Z offset.
+
+### 1. Rat sprite atlas orientation
+
+In `FpsGpuRenderer.appendRatBillboard()`, the bottom quad vertices currently sample `vTop` and top vertices sample `vBottom`. This puts the head at the feet. Swap only the per-frame V assignment: floor/bottom vertices sample `vBottom`; top vertices sample `vTop`. Keep horizontal U flipping independent. Do not alter the full-screen framebuffer UVs; PR #472 fixed that different issue.
+
+Keep the lower quad edge exactly at the sampled per-cell floor height. The top is currently `floorZ + 0.86` and should remain floor-anchored unless a real device screenshot demonstrates that the rat sprite itself needs a different scale.
+
+### 2. Door axis
+
+The map uses X/Y as its floor plane. A doorway whose adjacent walls are north and south has a passage running along X, so the leaf's horizontal width must run along Y (with its height along Z). The current `door_runs_along_y()` returns false in precisely that case; reverse the orientation test and add unit tests for both horizontal and vertical corridors. Keep the Java leaf transform, Rust panel metadata and static frame aligned. Do not infer the axis from one neighbor alone when the corridor is ambiguous.
+
+### 3. Camera height / shared aim origin
+
+The current source has both:
+- Rust `ControllerConfig::default().eye_height = 1.36`, used by `PlayerController::aim_ray()`;
+- Java `FpsGpuRenderer.updateCamera()` uses `1.36 + PLAYER_FLOOR_HEIGHT + CAMERA_OFFSET_Y`.
+
+The old PR #462 note describing a Rust 0.68 / Java 1.36 mismatch is stale for this base commit. Set both camera and aim origin to the requested `floor_height + 0.55`. Keep per-frame floor height sampling and the small camera bob/sway offset separate; never accumulate the prior frame's camera height or add floor elevation twice. The weapon camera copies the world camera and should remain attached. Keep the 100-degree horizontal world FOV and independent 60-degree weapon FOV unless device review establishes a separate defect.
+
+### 4. Flashlight and normals
+
+The current spotlight is hard and cool-blue: the world and rat shaders use a narrow `smoothstep(0.906, 0.970, ...)` cone, the volumetric beam has a short terminal fade and blue vertex colour, and ambient fill is very low. Soften/widen the cone, use warm neutral light, raise ambient fill modestly, and extend/fade the volumetric beam smoothly without a visible final ring/slice. Retain depth testing so walls occlude the beam, preserve the existing gritty retro look, and avoid washing out the palette.
+
+The world shader transforms normals with `mat3(u_model)`; non-uniformly scaled door panels need an inverse-transpose normal transform. Audit face winding/normals before adding geometry: do not disable depth or invent extra faces to hide lighting errors. Keep the original campaign tiles/collision authoritative.
+
+### 5. AK-102 viewmodel
+
+PR #474 now parses the graphite OBJ from `rust/crates/dungeon-render/assets/models/ak102/ak102_v2.obj`, assigns dark graphite/polymer/steel material colours, separates the magazine and charging handle, and adds a compact light and muzzle socket. Its unit tests confirm the model and sub-parts exist; that does not prove the rendered model is legible on the phone.
+
+Do not replace the asset or alter the world camera to make the AK visible. Verify imported bounds and visible triangle coverage, keep the foreground weapon pass and single model transform, and add tests against accidental white/unbounded vertex colours or degenerate/zero-area triangles where practical. If the OBJ parses and Rust output is plausible but the Android image still shows pixels, use a screenshot plus renderer/vertex diagnostics to isolate projection, depth, transform and device GL behaviour.
+
+### 6. Hitscan, tracer and impacts
+
+The base already uses a Rust-authoritative hitscan flow. The runtime previews the exact next controller aim ray, computes the nearest wall/floor/ceiling surface through `world_surface_distance()`, then steps the Rust weapon/enemy transaction. Tracer endpoint and impact sparks are visual-only; there are no physical bullet entities. Keep this separation. Do not replace the current vertical-aware collision query with a 2D-only ray when the player pitches up/down. Preserve the 30-round magazine/reload state and original hit/damage/XP/drop behaviour.
+
+### 7. Java campaign callbacks and null sprites
+
+The original Java level remains the campaign authority. Keep cell-entry callbacks, player-cell synchronization, heap pickup/open, door state, transition hand-off and original Mob death hooks intact. A missing legacy `CharSprite` in FPS mode must never suppress health/death, XP, loot or campaign state. Guard only presentation callbacks that require a sprite; do not wrap the whole shot/damage transaction in a blanket catch or silently swallow errors. Preserve complete diagnostic stack traces for any remaining crash.
+
+## Required validation
+
+Before offering the APK:
+1. `cargo fmt --manifest-path rust/Cargo.toml --all -- --check`
+2. `cargo test --manifest-path rust/Cargo.toml --workspace --all-targets`
+3. `cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings`
+4. `python3 tools/rust_migration_metrics.py`
+5. `./gradlew :android:assembleDebug` (or the repository's currently configured Android debug task if Gradle task names have changed).
+6. Inspect the exact branch commit's GitHub Actions Rust and Android jobs, and retain the APK artifact.
+
+## Physical-device acceptance checklist
+
+- Rats stand on the floor, face upright, animate without atlas bleeding, and remain occluded by walls.
+- Doors are perpendicular to the passage, fit their frames, open/close and do not block the passage after opening.
+- Camera sits at the requested chest height on level ground and on raised floor/stairs; vertical aiming and shot hits remain aligned.
+- Flashlight has warm, soft edges, readable ambient fill, no hard circular cutoff, missing-face blackouts or light leaking through walls.
+- AK-102 reads as a complete graphite weapon rather than isolated pixels; magazine/bolt reload, muzzle flash, flashlight and both paws stay attached through aim/recoil.
+- Hitscan reaches the nearest enemy or surface in the reticle, including floor/ceiling at steep pitch; tracers begin at the muzzle and terminate at the actual hit.
+- Rat damage/death does not crash when a legacy sprite is absent; XP and drops still occur.
+- Original heap interactions, stairs/transitions, floor identity, seed, player position and campaign save state remain intact.
+- Check pause/resume, reload, empty magazine, flashlight toggle, multitouch, death/restart and both common landscape aspect ratios.
+
+Do not mark physical acceptance complete until the user has tested the APK and supplied results/screenshots.
