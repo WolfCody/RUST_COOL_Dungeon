@@ -670,9 +670,7 @@ public final class RustFpsScene extends PixelScene {
                     || name.equals("com.shatteredpixel.shatteredpixeldungeon.items.keys.Key")
                     || name.equals("com.shatteredpixel.shatteredpixeldungeon.items.journal.Guidebook")
                     || name.equals("com.shatteredpixel.shatteredpixeldungeon.items.journal.DocumentPage")
-                    || name.equals("com.shatteredpixel.shatteredpixeldungeon.items.quest.DwarfToken")
-                    || name.equals("com.shatteredpixel.shatteredpixeldungeon.items.quest.CorpseDust")
-                    || name.equals("com.shatteredpixel.shatteredpixeldungeon.items.bombs.Noisemaker");
+                    || name.equals("com.shatteredpixel.shatteredpixeldungeon.items.quest.DwarfToken");
         } catch (NoSuchMethodException error) {
             return false;
         }
