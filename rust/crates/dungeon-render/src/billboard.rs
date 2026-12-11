@@ -70,17 +70,9 @@ pub fn rat_shadow_vertices(
     camera_forward_x: f32,
     camera_forward_y: f32,
 ) -> Option<[BillboardVertex; BILLBOARD_VERTEX_COUNT]> {
-    if ![
-        x,
-        y,
-        floor_z,
-        camera_right_x,
-        camera_right_y,
-        camera_forward_x,
-        camera_forward_y,
-    ]
-    .into_iter()
-    .all(f32::is_finite)
+    if ![x, y, floor_z, camera_right_x, camera_right_y, camera_forward_x, camera_forward_y]
+        .into_iter()
+        .all(f32::is_finite)
     {
         return None;
     }
