@@ -2932,7 +2932,9 @@ mod tests {
         assert_eq!(TRACER_END_Y_INDEX, 554);
         assert_eq!(TRACER_END_Z_INDEX, 555);
         assert_eq!(TRACER_INTENSITY_INDEX, 556);
-        assert_eq!(OUTPUT_FLOATS, 557);
+        assert_eq!(ENEMY_RENDER_DATA_START, 557);
+        assert_eq!(ENEMY_RENDER_DATA_STRIDE, 4);
+        assert_eq!(OUTPUT_FLOATS, 685);
     }
 
     #[test]
