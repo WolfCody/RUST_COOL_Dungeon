@@ -1,6 +1,7 @@
 package com.shatteredpixel.shatteredpixeldungeon.fps;
 
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
+import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
@@ -8,6 +9,7 @@ import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.items.bags.Bag;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
+import com.shatteredpixel.shatteredpixeldungeon.levels.Terrain;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -102,6 +104,15 @@ public final class FpsLevelSnapshot {
                 || level.map == null || level.map.length != area
                 || level.solid == null || level.solid.length != area) {
             throw new IllegalStateException("The current dungeon floor is outside the supported FPS map bounds");
+        }
+
+        // The FPS camera may be entered while the Hero is standing in a
+        // closed doorway. Open that exact cell through Level's data/flag path
+        // only: Door.enter() also refreshes the legacy 2D CharSprite/FOV scene,
+        // which is not active while Rust owns the real-time scene.
+        if (hero.pos >= 0 && hero.pos < level.map.length
+                && level.map[hero.pos] == Terrain.DOOR) {
+            Level.set(hero.pos, Terrain.OPEN_DOOR, level);
         }
 
         int[] tileTypes = level.map.clone();
@@ -252,6 +263,40 @@ public final class FpsLevelSnapshot {
             throw new IllegalStateException("The active campaign floor no longer matches the FPS snapshot");
         }
         return level.map.clone();
+    }
+
+    /**
+     * Open a normal wooden door without invoking the old GameScene/CharSprite
+     * presentation callbacks. Rust's world mesh receives the updated cell via
+     * the normal campaign snapshot synchronization.
+     */
+    public boolean openDoorForFps(int cell) {
+        Level level = requireCurrentFloor();
+        if (cell < 0 || cell >= level.map.length || level.map[cell] != Terrain.DOOR) {
+            return false;
+        }
+        Level.set(cell, Terrain.OPEN_DOOR, level);
+        return true;
+    }
+
+    /**
+     * Mirror Char.move()/Door.leave() when leaving an open doorway, without
+     * touching the inactive 2D sprite graph. A heap or another actor keeps the
+     * doorway open exactly as in the campaign rules.
+     */
+    public boolean closeDoorForFps(int cell) {
+        Level level = requireCurrentFloor();
+        if (cell < 0 || cell >= level.map.length || level.map[cell] != Terrain.OPEN_DOOR
+                || level.heaps.get(cell) != null) {
+            return false;
+        }
+        for (Char character : Actor.chars()) {
+            if (character != Dungeon.hero && character.pos == cell) {
+                return false;
+            }
+        }
+        Level.set(cell, Terrain.DOOR, level);
+        return true;
     }
 
     /** Re-copy the legacy collision flags after campaign interactions. */
