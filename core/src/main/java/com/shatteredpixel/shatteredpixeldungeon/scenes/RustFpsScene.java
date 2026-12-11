@@ -229,15 +229,30 @@ public final class RustFpsScene extends PixelScene {
     }
 
     private void useRadioMedkitInternal(RadioMedkit medkit) {
-        if (bridge == null || Dungeon.hero == null || medkit == null || medkit.quantity() <= 0) {
+        if (medkit == null) {
+            radioShopStatus = "NO FIELD MEDKIT SELECTED";
             return;
         }
+        if (bridge == null || Dungeon.hero == null || Dungeon.hero.belongings == null
+                || Dungeon.hero.belongings.backpack == null) {
+            radioShopStatus = "MEDKIT REQUIRES AN ACTIVE FPS CAMPAIGN";
+            return;
+        }
+        if (medkit.quantity() <= 0) {
+            radioShopStatus = "FIELD MEDKIT EMPTY";
+            return;
+        }
+
         int healed = bridge.healPlayer(40);
         if (healed <= 0) {
             radioShopStatus = "MEDKIT NOT USED / HP FULL OR OPERATOR DOWN";
             return;
         }
-        Dungeon.hero.HP = (int)bridge.state()[RustFpsBridge.PLAYER_HP];
+
+        // Rust owns real-time HP during FPS play; mirror its accepted result to
+        // the original Hero before the item is detached or the next campaign tick.
+        Dungeon.hero.HP = Math.max(0, Math.min(Dungeon.hero.HT,
+                (int)bridge.state()[RustFpsBridge.PLAYER_HP]));
         if (medkit.quantity() > 1) {
             medkit.quantity(medkit.quantity() - 1);
         } else {
@@ -727,6 +742,7 @@ public final class RustFpsScene extends PixelScene {
     private static final int INTERACTION_OPEN = 2;
     private static final int INTERACTION_DOOR = 3;
     private static final int INTERACTION_TRANSITION = 4;
+    private static final int INTERACTION_UNLOCK = 5;
 
     private static final class FpsInteractionTarget {
         final int cell;
@@ -790,6 +806,13 @@ public final class RustFpsScene extends PixelScene {
             if (Dungeon.hero.canOpenChestForFps(cell)) {
                 return new FpsInteractionTarget(cell, INTERACTION_OPEN, "ОТКРЫТЬ", null);
             }
+        }
+
+        int terrain = level.map[cell];
+        if ((terrain == Terrain.LOCKED_DOOR || terrain == Terrain.HERO_LKD_DR
+                || terrain == Terrain.CRYSTAL_DOOR || terrain == Terrain.LOCKED_EXIT)
+                && Dungeon.hero.canUnlockDoorForFps(cell)) {
+            return new FpsInteractionTarget(cell, INTERACTION_UNLOCK, "ОТКРЫТЬ", null);
         }
 
         LevelTransition transition = level.getTransition(cell);
@@ -893,6 +916,10 @@ public final class RustFpsScene extends PixelScene {
 
         if (target.kind == INTERACTION_DOOR) {
             return activeLevelSnapshot.openDoorForFps(target.cell);
+        }
+
+        if (target.kind == INTERACTION_UNLOCK) {
+            return Dungeon.hero.unlockDoorForFps(target.cell);
         }
 
         if (target.kind == INTERACTION_TRANSITION) {
