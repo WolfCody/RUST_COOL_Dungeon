@@ -33,7 +33,11 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int ACTIVE_WEAPON = BACKPACK_DATA_START + MAX_BACKPACK_ITEMS * BACKPACK_ITEM_STRIDE;
     /** Smoothed player foot elevation; the GLES camera adds the calibrated 1.36 eye offset. */
     public static final int PLAYER_FLOOR_HEIGHT = ACTIVE_WEAPON + 1;
-    public static final int STATE_FLOATS = PLAYER_FLOOR_HEIGHT + 1;
+    public static final int TRACER_END_X = PLAYER_FLOOR_HEIGHT + 1;
+    public static final int TRACER_END_Y = TRACER_END_X + 1;
+    public static final int TRACER_END_Z = TRACER_END_Y + 1;
+    public static final int TRACER_INTENSITY = TRACER_END_Z + 1;
+    public static final int STATE_FLOATS = TRACER_INTENSITY + 1;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
