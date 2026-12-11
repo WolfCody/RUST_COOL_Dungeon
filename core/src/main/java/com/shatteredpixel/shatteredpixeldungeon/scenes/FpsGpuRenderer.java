@@ -3,7 +3,6 @@ package com.shatteredpixel.shatteredpixeldungeon.scenes;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.GL30;
-import com.shatteredpixel.shatteredpixeldungeon.Assets;
 import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.PerspectiveCamera;
 import com.badlogic.gdx.graphics.Pixmap;
@@ -14,6 +13,7 @@ import com.badlogic.gdx.graphics.glutils.FrameBuffer;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
+import com.shatteredpixel.shatteredpixeldungeon.Assets;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
 
 /**
@@ -324,6 +324,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private final float[] ratShadowVertices =
             new float[RustFpsBridge.MAX_ENEMIES * 6 * 5];
     private final FloatBuilder enemyBuilder = new FloatBuilder(2_048);
+    private final FloatBuilder itemBuilder = new FloatBuilder(1_024);
     private int ratBillboardVertexCount;
     private int ratShadowVertexCount;
 
@@ -1629,7 +1630,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
     /** Restore the original Shattered Pixel Dungeon floor heaps as world-space props. */
     private void updateDynamicItems(float[] state) {
-        FloatBuilder builder = new FloatBuilder(1_024);
+        FloatBuilder builder = itemBuilder;
+        builder.clear();
         int count = Math.max(0, Math.min(RustFpsBridge.MAX_ITEMS,
                 (int)state[RustFpsBridge.ITEM_COUNT]));
         for (int index = 0; index < count; index++) {
