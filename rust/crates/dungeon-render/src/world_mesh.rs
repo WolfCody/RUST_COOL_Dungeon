@@ -200,7 +200,7 @@ pub fn build_grid_mesh_with_stairs(
             }
             append_ceiling(&mut vertices, x, y, ceiling, ceiling_tint)?;
             if tile == 5 || tile == 6 {
-                let along_y = door_runs_along_y(&full_walls, width, height, x, y);
+                let along_y = door_runs_along_y(&full_walls, solid, width, height, x, y);
                 let top = (floor + 2.54).min(ceiling - 0.06);
                 append_door_frame(&mut vertices, x, y, floor, top, along_y)?;
                 door_panels.push(DoorPanel {
@@ -476,15 +476,53 @@ fn append_staircase(
     Ok(())
 }
 
-fn door_runs_along_y(full_walls: &[bool], width: usize, height: usize, x: usize, y: usize) -> bool {
-    let west = x > 0 && full_walls[y * width + x - 1];
-    let east = x + 1 < width && full_walls[y * width + x + 1];
-    let north = y > 0 && full_walls[(y - 1) * width + x];
-    let south = y + 1 < height && full_walls[(y + 1) * width + x];
+fn door_runs_along_y(
+    full_walls: &[bool],
+    solid: &[bool],
+    width: usize,
+    height: usize,
+    x: usize,
+    y: usize,
+) -> bool {
+    let west_index = (x > 0).then_some(y * width + x.saturating_sub(1));
+    let east_index = (x + 1 < width).then_some(y * width + x + 1);
+    let north_index = (y > 0).then_some(y.saturating_sub(1) * width + x);
+    let south_index = (y + 1 < height).then_some((y + 1) * width + x);
 
-    // North/south walls bound an east/west passage, so the leaf spans Y.
-    // West/east walls bound a north/south passage, so the leaf spans X.
-    north || south || !(west || east)
+    let west_wall = west_index.is_some_and(|i| full_walls[i]);
+    let east_wall = east_index.is_some_and(|i| full_walls[i]);
+    let north_wall = north_index.is_some_and(|i| full_walls[i]);
+    let south_wall = south_index.is_some_and(|i| full_walls[i]);
+
+    // Infer the passage from actual walkable neighbours first. This avoids
+    // depending on every wall decoration being classified as a full-height
+    // wall (the old rule could default to the wrong axis on decorated rooms).
+    let open_x = [west_index, east_index]
+        .into_iter()
+        .flatten()
+        .filter(|&i| !solid[i])
+        .count();
+    let open_y = [north_index, south_index]
+        .into_iter()
+        .flatten()
+        .filter(|&i| !solid[i])
+        .count();
+
+    // A corridor along X needs a leaf along Y; a corridor along Y needs
+    // a leaf along X. These are perpendicular axes by construction.
+    if open_x != open_y {
+        return open_x > open_y;
+    }
+
+    // Junctions/blocked door neighbours are ambiguous: fall back to the
+    // stronger pair of opposing wall boundaries, then retain deterministic
+    // legacy behaviour for fully open/edge cells.
+    let walls_x = west_wall as u8 + east_wall as u8;
+    let walls_y = north_wall as u8 + south_wall as u8;
+    if walls_x != walls_y {
+        return walls_y > walls_x;
+    }
+    walls_y > 0 || walls_x == 0
 }
 
 fn append_solid_box(
@@ -1070,24 +1108,51 @@ mod tests {
         let door_x = 3;
         let door_y = 3;
 
-        // North/south walls form an east/west corridor: the leaf spans Y.
+        // North/south walls form an east/west passage: the leaf spans Y.
         let mut east_west_corridor = vec![false; width * height];
         east_west_corridor[(door_y - 1) * width + door_x] = true;
         east_west_corridor[(door_y + 1) * width + door_x] = true;
+        let mut east_west_solid = vec![false; width * height];
+        east_west_solid[(door_y - 1) * width + door_x] = true;
+        east_west_solid[(door_y + 1) * width + door_x] = true;
         assert!(door_runs_along_y(
             &east_west_corridor,
+            &east_west_solid,
             width,
             height,
             door_x,
             door_y
         ));
 
-        // West/east walls form a north/south corridor: the leaf spans X.
+        // West/east walls form a north/south passage: the leaf spans X.
         let mut north_south_corridor = vec![false; width * height];
         north_south_corridor[door_y * width + door_x - 1] = true;
         north_south_corridor[door_y * width + door_x + 1] = true;
+        let mut north_south_solid = vec![false; width * height];
+        north_south_solid[door_y * width + door_x - 1] = true;
+        north_south_solid[door_y * width + door_x + 1] = true;
         assert!(!door_runs_along_y(
             &north_south_corridor,
+            &north_south_solid,
+            width,
+            height,
+            door_x,
+            door_y
+        ));
+
+        // The same decision must work when the neighbouring walls are
+        // ordinary blocking tiles that are not full-height wall materials.
+        assert!(door_runs_along_y(
+            &vec![false; width * height],
+            &east_west_solid,
+            width,
+            height,
+            door_x,
+            door_y
+        ));
+        assert!(!door_runs_along_y(
+            &vec![false; width * height],
+            &north_south_solid,
             width,
             height,
             door_x,
