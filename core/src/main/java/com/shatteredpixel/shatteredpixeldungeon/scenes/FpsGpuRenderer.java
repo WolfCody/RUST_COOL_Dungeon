@@ -322,6 +322,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private final Vector3 beamRight = new Vector3();
     private final Vector3 beamUp = new Vector3();
     private final Vector3 tracerEnd = new Vector3();
+    private final Vector3 tracerHead = new Vector3();
+    private final Vector3 tracerTail = new Vector3();
     private final Vector3 impactSparkBasisRight = new Vector3();
     private final Vector3 impactSparkBasisUp = new Vector3();
     private final Vector3 impactSparkDirection = new Vector3();
@@ -352,6 +354,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private int sceneWidth = -1;
     private int sceneHeight = -1;
     private float postTime;
+    private float tracerProgress = 1.0f;
+    private float previousTracerIntensity;
     private boolean firstRenderCheckpointed;
     private boolean viewmodelPoseInitialized;
     private float previousViewYaw;
@@ -882,6 +886,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private void drawTracer(GL30 gl, Vector3 muzzlePosition, float[] state) {
         float intensity = clamp(state[RustFpsBridge.TRACER_INTENSITY], 0.0f, 1.0f);
         if (intensity <= 0.01f) {
+            previousTracerIntensity = 0.0f;
+            tracerProgress = 1.0f;
             return;
         }
 
@@ -889,10 +895,31 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 state[RustFpsBridge.TRACER_END_Y],
                 state[RustFpsBridge.TRACER_END_Z]);
         beamUp.set(tracerEnd).sub(muzzlePosition);
-        if (beamUp.len2() <= 0.0001f) {
+        float distance = beamUp.len();
+        if (distance <= 0.01f) {
+            previousTracerIntensity = intensity;
             return;
         }
-        beamUp.nor();
+        beamUp.scl(1.0f / distance);
+
+        // Hitscan damage is resolved immediately in Rust, but the visible tracer
+        // is a travelling projectile segment. Its world-space origin is the GLB
+        // muzzle socket, not the centre of the camera.
+        if (intensity > 0.72f && previousTracerIntensity <= 0.72f) {
+            tracerProgress = 0.0f;
+        }
+        previousTracerIntensity = intensity;
+        float delta = Gdx.graphics.getDeltaTime();
+        if (Float.isNaN(delta) || Float.isInfinite(delta)) {
+            delta = 1.0f / 60.0f;
+        }
+        delta = clamp(delta, 1.0f / 240.0f, 0.05f);
+        float flightSeconds = clamp(distance / 220.0f, 0.012f, 0.060f);
+        tracerProgress = clamp(tracerProgress + delta / flightSeconds, 0.0f, 1.0f);
+        float tailProgress = Math.max(0.0f, tracerProgress - 0.16f);
+        tracerTail.set(muzzlePosition).mulAdd(beamUp, distance * tailProgress);
+        tracerHead.set(muzzlePosition).mulAdd(beamUp, distance * tracerProgress);
+
         beamRight.set(beamUp).crs(worldCamera.direction);
         if (beamRight.len2() <= 0.000001f) {
             beamRight.set(worldCamera.up).crs(beamUp);
@@ -903,10 +930,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
         beamRight.nor();
 
         int offset = 0;
-        offset = appendTracerQuad(offset, muzzlePosition, tracerEnd, 0.012f,
+        offset = appendTracerQuad(offset, tracerTail, tracerHead, 0.010f,
                 0.60f, 0.16f, 0.035f, intensity);
-        offset = appendTracerQuad(offset, muzzlePosition, tracerEnd, 0.0035f,
-                1.0f, 0.84f, 0.52f, intensity);
+        offset = appendTracerQuad(offset, tracerTail, tracerHead, 0.0032f,
+                1.0f, 0.88f, 0.62f, intensity);
         flashlightBeamMesh.setVertices(flashlightBeamVertices, 0, offset);
 
         boolean cullingWasEnabled = gl.glIsEnabled(GL30.GL_CULL_FACE);
