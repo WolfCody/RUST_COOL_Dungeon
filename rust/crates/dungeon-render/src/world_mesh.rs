@@ -6,6 +6,8 @@
 //! tiled UV(2), and linear RGBA(4). Gameplay collision remains in dungeon-fps;
 //! this module only converts an immutable level snapshot into render geometry.
 
+use dungeon_core::terrain_height::{StairDirection, StairProfile};
+
 pub const WORLD_VERTEX_STRIDE: usize = 12;
 pub const MAX_WORLD_VERTICES: usize = 500_000;
 
@@ -36,6 +38,7 @@ pub enum WorldMeshError {
     CellCountMismatch,
     NonFiniteHeight,
     InvalidHeightRange,
+    InvalidStairProfile,
     VertexLimitExceeded,
 }
 
@@ -48,6 +51,9 @@ impl core::fmt::Display for WorldMeshError {
             Self::NonFiniteHeight => f.write_str("world mesh contains a non-finite height"),
             Self::InvalidHeightRange => {
                 f.write_str("every open tile needs ceiling height above floor height")
+            }
+            Self::InvalidStairProfile => {
+                f.write_str("world mesh contains an invalid stair profile")
             }
             Self::VertexLimitExceeded => {
                 f.write_str("world mesh exceeds the configured vertex budget")
@@ -72,6 +78,35 @@ pub fn build_grid_mesh(
     floor_heights: &[f32],
     ceiling_heights: &[f32],
 ) -> Result<WorldMesh, WorldMeshError> {
+    let area = width
+        .checked_mul(height)
+        .ok_or(WorldMeshError::DimensionsTooLarge)?;
+    let stair_profiles = vec![None; area];
+    build_grid_mesh_with_stairs(
+        width,
+        height,
+        solid,
+        tile_types,
+        floor_heights,
+        ceiling_heights,
+        &stair_profiles,
+    )
+}
+
+/// Build the world mesh with optional sub-cell stair profiles.
+///
+/// Stair profiles share the same direction and tread sampling contract as
+/// dungeon-core::terrain_height::HeightField, so gameplay and geometry can use
+/// the same floor function.
+pub fn build_grid_mesh_with_stairs(
+    width: usize,
+    height: usize,
+    solid: &[bool],
+    tile_types: &[i32],
+    floor_heights: &[f32],
+    ceiling_heights: &[f32],
+    stair_profiles: &[Option<StairProfile>],
+) -> Result<WorldMesh, WorldMeshError> {
     if width == 0 || height == 0 {
         return Err(WorldMeshError::EmptyMap);
     }
@@ -85,6 +120,7 @@ pub fn build_grid_mesh(
         || tile_types.len() != area
         || floor_heights.len() != area
         || ceiling_heights.len() != area
+        || stair_profiles.len() != area
     {
         return Err(WorldMeshError::CellCountMismatch);
     }
@@ -95,6 +131,17 @@ pub fn build_grid_mesh(
         }
         if !solid[index] && ceiling_heights[index] <= floor_heights[index] + 0.05 {
             return Err(WorldMeshError::InvalidHeightRange);
+        }
+        if let Some(profile) = stair_profiles[index] {
+            if !(1..=16).contains(&profile.step_count)
+                || !profile.rise_per_step.is_finite()
+                || profile.rise_per_step <= 0.0
+            {
+                return Err(WorldMeshError::InvalidStairProfile);
+            }
+            if floor_heights[index] + profile.total_rise() >= ceiling_heights[index] {
+                return Err(WorldMeshError::InvalidHeightRange);
+            }
         }
     }
 
@@ -144,8 +191,12 @@ pub fn build_grid_mesh(
                 continue;
             }
 
-            append_floor(&mut vertices, x, y, floor, surface_tint)?;
-            append_floor_detail(&mut vertices, x, y, floor, tile)?;
+            if let Some(profile) = stair_profiles[index] {
+                append_staircase(&mut vertices, x, y, floor, profile)?;
+            } else {
+                append_floor(&mut vertices, x, y, floor, surface_tint)?;
+                append_floor_detail(&mut vertices, x, y, floor, tile)?;
+            }
             append_ceiling(&mut vertices, x, y, ceiling, ceiling_tint)?;
             if tile == 6 {
                 append_open_door(
@@ -267,6 +318,96 @@ pub fn build_grid_mesh(
     }
 
     Ok(WorldMesh { vertices })
+}
+
+const STAIR_STONE: [f32; 4] = [0.17, 0.18, 0.19, 1.0];
+
+/// Emit a closed five-strip-like stair volume: a top for every tread, its
+/// front riser, and both side silhouettes. The number of strips is data-driven
+/// but bounded by StairProfile validation above.
+fn append_staircase(
+    vertices: &mut Vec<f32>,
+    x: usize,
+    y: usize,
+    floor: f32,
+    profile: StairProfile,
+) -> Result<(), WorldMeshError> {
+    let x0 = x as f32;
+    let y0 = y as f32;
+    let x1 = x0 + 1.0;
+    let y1 = y0 + 1.0;
+    let steps = profile.step_count as usize;
+    let strip = 1.0 / steps as f32;
+
+    for index in 0..steps {
+        let previous = floor + index as f32 * profile.rise_per_step;
+        let top = previous + profile.rise_per_step;
+        let start = index as f32 * strip;
+        let end = (index + 1) as f32 * strip;
+
+        let (tread, riser, side_a, side_b, riser_normal, side_a_normal, side_b_normal) =
+            match profile.direction {
+                StairDirection::PositiveX => {
+                    let sx = x0 + start;
+                    let ex = x0 + end;
+                    (
+                        [[sx, y0, top], [ex, y0, top], [ex, y1, top], [sx, y1, top]],
+                        [[sx, y0, previous], [sx, y1, previous], [sx, y1, top], [sx, y0, top]],
+                        [[sx, y0, floor], [ex, y0, floor], [ex, y0, top], [sx, y0, top]],
+                        [[ex, y1, floor], [sx, y1, floor], [sx, y1, top], [ex, y1, top]],
+                        [-1.0, 0.0, 0.0],
+                        [0.0, -1.0, 0.0],
+                        [0.0, 1.0, 0.0],
+                    )
+                }
+                StairDirection::NegativeX => {
+                    let sx = x1 - start;
+                    let ex = x1 - end;
+                    (
+                        [[ex, y0, top], [sx, y0, top], [sx, y1, top], [ex, y1, top]],
+                        [[sx, y0, previous], [sx, y1, previous], [sx, y1, top], [sx, y0, top]],
+                        [[ex, y0, floor], [sx, y0, floor], [sx, y0, top], [ex, y0, top]],
+                        [[sx, y1, floor], [ex, y1, floor], [ex, y1, top], [sx, y1, top]],
+                        [1.0, 0.0, 0.0],
+                        [0.0, -1.0, 0.0],
+                        [0.0, 1.0, 0.0],
+                    )
+                }
+                StairDirection::PositiveY => {
+                    let sy = y0 + start;
+                    let ey = y0 + end;
+                    (
+                        [[x0, sy, top], [x1, sy, top], [x1, ey, top], [x0, ey, top]],
+                        [[x0, sy, previous], [x1, sy, previous], [x1, sy, top], [x0, sy, top]],
+                        [[x0, ey, floor], [x0, sy, floor], [x0, sy, top], [x0, ey, top]],
+                        [[x1, sy, floor], [x1, ey, floor], [x1, ey, top], [x1, sy, top]],
+                        [0.0, -1.0, 0.0],
+                        [-1.0, 0.0, 0.0],
+                        [1.0, 0.0, 0.0],
+                    )
+                }
+                StairDirection::NegativeY => {
+                    let sy = y1 - start;
+                    let ey = y1 - end;
+                    (
+                        [[x0, ey, top], [x1, ey, top], [x1, sy, top], [x0, sy, top]],
+                        [[x0, sy, previous], [x1, sy, previous], [x1, sy, top], [x0, sy, top]],
+                        [[x0, sy, floor], [x0, ey, floor], [x0, ey, top], [x0, sy, top]],
+                        [[x1, ey, floor], [x1, sy, floor], [x1, sy, top], [x1, ey, top]],
+                        [0.0, 1.0, 0.0],
+                        [-1.0, 0.0, 0.0],
+                        [1.0, 0.0, 0.0],
+                    )
+                }
+            };
+
+        let uv = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+        append_quad(vertices, tread, [0.0, 0.0, 1.0], STAIR_STONE, uv)?;
+        append_quad(vertices, riser, riser_normal, STAIR_STONE, uv)?;
+        append_quad(vertices, side_a, side_a_normal, STAIR_STONE, uv)?;
+        append_quad(vertices, side_b, side_b_normal, STAIR_STONE, uv)?;
+    }
+    Ok(())
 }
 
 const CLOSED_DOOR_WOOD: [f32; 4] = [0.235, 0.125, 0.064, 1.0];
@@ -1011,6 +1152,51 @@ mod tests {
             solid[y * width + width - 1] = true;
         }
         solid
+    }
+
+    #[test]
+    fn stair_profiles_emit_each_tread_riser_and_side_faces() {
+        let width = 3;
+        let height = 3;
+        let mut solid = vec![true; width * height];
+        let center = width + 1;
+        solid[center] = false;
+        let mut tiles = vec![4; width * height];
+        tiles[center] = 1;
+        let floors = vec![0.0; width * height];
+        let ceilings = vec![2.8; width * height];
+        let mut stairs = vec![None; width * height];
+        stairs[center] = Some(StairProfile {
+            direction: StairDirection::PositiveX,
+            step_count: 5,
+            rise_per_step: 0.2,
+        });
+
+        let mesh = build_grid_mesh_with_stairs(
+            width, height, &solid, &tiles, &floors, &ceilings, &stairs,
+        )
+        .expect("five-step stair mesh should build");
+        let stair_vertices = mesh
+            .vertices
+            .chunks_exact(WORLD_VERTEX_STRIDE)
+            .filter(|vertex| {
+                (vertex[8] - STAIR_STONE[0]).abs() < 0.0001
+                    && (vertex[9] - STAIR_STONE[1]).abs() < 0.0001
+                    && (vertex[10] - STAIR_STONE[2]).abs() < 0.0001
+            })
+            .collect::<Vec<_>>();
+        let treads = stair_vertices
+            .iter()
+            .filter(|vertex| vertex[5] > 0.99)
+            .count();
+        let risers = stair_vertices
+            .iter()
+            .filter(|vertex| vertex[3].abs() > 0.99)
+            .count();
+        assert_eq!(treads, 5 * 6, "each of five treads needs a top quad");
+        assert_eq!(risers, 5 * 6, "each of five treads needs a front riser");
+        assert_eq!(stair_vertices.len(), 5 * 4 * 6);
+        assert!(mesh.vertices.iter().all(|value| value.is_finite()));
     }
 
     #[test]
