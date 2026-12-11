@@ -502,17 +502,7 @@ fn door_runs_along_y(full_walls: &[bool], width: usize, height: usize, x: usize,
     let north = y > 0 && full_walls[(y - 1) * width + x];
     let south = y + 1 < height && full_walls[(y + 1) * width + x];
 
-    if west && east {
-        true
-    } else if north && south {
-        false
-    } else if west || east {
-        true
-    } else if north || south {
-        false
-    } else {
-        true
-    }
+    west || east || !(north || south)
 }
 
 fn append_solid_box(
