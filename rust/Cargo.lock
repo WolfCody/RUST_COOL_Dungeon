@@ -241,6 +241,7 @@ dependencies = [
 name = "dungeon-render"
 version = "0.1.0"
 dependencies = [
+ "dungeon-core",
  "gltf",
  "serde_json",
 ]
