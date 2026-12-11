@@ -40,8 +40,11 @@ public final class RustFpsBridge implements AutoCloseable {
     /** [frame index, horizontal flip, sampled floor elevation, visible] per enemy. */
     public static final int ENEMY_RENDER_DATA_START = TRACER_INTENSITY + 1;
     public static final int ENEMY_RENDER_DATA_STRIDE = 4;
-    public static final int STATE_FLOATS = ENEMY_RENDER_DATA_START
-            + MAX_ENEMIES * ENEMY_RENDER_DATA_STRIDE;
+    /** [world X, world Y, world Z, remaining intensity] for a short impact spark burst. */
+    public static final int IMPACT_FX_DATA_START =
+            ENEMY_RENDER_DATA_START + MAX_ENEMIES * ENEMY_RENDER_DATA_STRIDE;
+    public static final int IMPACT_FX_DATA_STRIDE = 4;
+    public static final int STATE_FLOATS = IMPACT_FX_DATA_START + IMPACT_FX_DATA_STRIDE;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
