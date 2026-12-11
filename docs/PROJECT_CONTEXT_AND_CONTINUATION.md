@@ -724,7 +724,7 @@ Keys, guidebook/document pages, DwarfToken and the specifically guarded common p
 
 ### 13. Runtime GameScene emitter guards
 
-Added `GameScene.isActive()` so campaign effects can distinguish the original 2D scene from the Rust FPS scene.
+Added `GameScene.isGameSceneActive()` so campaign effects can distinguish the original 2D scene from the Rust FPS scene.
 - `NoisemakerFuse` still plays its alert sound and beckons the existing Mob roster, but emits the ScreAM particle only while GameScene is active.
 - `CorpseDust.DustGhostSpawner` pauses its turn and retains `spawnPower` while GameScene is inactive; it resumes its original spawn cadence when the 2D campaign scene returns. This prevents new Java-only DustWraith actors from appearing in the fixed Rust session.
 - `Heap.open()` for skeleton/remains only emits the legacy RATTLE particle while GameScene is active. The FPS contextual HUD still hides these heap types.
