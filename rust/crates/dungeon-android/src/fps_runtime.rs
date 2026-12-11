@@ -593,8 +593,7 @@ impl AndroidFpsSession {
             let new_tile = tile_types[cell];
             let door_state_only = matches!(old_tile, DOOR_TILE | OPEN_DOOR_TILE)
                 && matches!(new_tile, DOOR_TILE | OPEN_DOOR_TILE);
-            !door_state_only
-                && (old_tile != new_tile || self.solid[cell] != solid[cell])
+            !door_state_only && (old_tile != new_tile || self.solid[cell] != solid[cell])
         });
         let terrain_changed = self.tile_types != tile_types || self.solid != solid;
         self.runtime
