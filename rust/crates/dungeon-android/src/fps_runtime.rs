@@ -75,8 +75,7 @@ const RAT_BILLBOARD_DATA_START: usize =
     ITEM_RENDER_DATA_START + MAX_RENDERED_ITEMS * ITEM_RENDER_DATA_STRIDE;
 const RAT_SHADOW_DATA_START: usize =
     RAT_BILLBOARD_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS;
-const OUTPUT_FLOATS: usize =
-    RAT_SHADOW_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS;
+const OUTPUT_FLOATS: usize = RAT_SHADOW_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS;
 const TRACER_LIFETIME_SECONDS: f32 = 0.075;
 const IMPACT_FX_LIFETIME_SECONDS: f32 = 0.12;
 const TRACER_MAX_DISTANCE: f32 = 12.0;
@@ -1168,8 +1167,7 @@ impl AndroidFpsSession {
                         right.x,
                         right.y,
                     ) {
-                        let base =
-                            RAT_BILLBOARD_DATA_START + index * BILLBOARD_VERTEX_FLOATS;
+                        let base = RAT_BILLBOARD_DATA_START + index * BILLBOARD_VERTEX_FLOATS;
                         for (vertex_index, vertex) in vertices.iter().enumerate() {
                             let offset = base + vertex_index * 5;
                             snapshot[offset..offset + 5].copy_from_slice(vertex);
