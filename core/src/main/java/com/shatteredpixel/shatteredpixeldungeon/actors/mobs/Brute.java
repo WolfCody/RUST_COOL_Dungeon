@@ -31,6 +31,7 @@ import com.shatteredpixel.shatteredpixeldungeon.effects.SpellSprite;
 import com.shatteredpixel.shatteredpixeldungeon.items.Gold;
 import com.shatteredpixel.shatteredpixeldungeon.levels.features.Chasm;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
+import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.BruteSprite;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.CharSprite;
 import com.shatteredpixel.shatteredpixeldungeon.ui.BuffIndicator;
@@ -103,9 +104,11 @@ public class Brute extends Mob {
 	protected void triggerEnrage(){
 		rage = Buff.affect(this, BruteRage.class);
 		rage.setShield(HT/2 + 4);
-		sprite.showStatusWithIcon( CharSprite.POSITIVE, Integer.toString(HT/2), FloatingText.SHIELDING );
-		if (Dungeon.level.heroFOV[pos]) {
-			SpellSprite.show( this, SpellSprite.BERSERK);
+		if (GameScene.isGameSceneActive() && sprite != null) {
+			sprite.showStatusWithIcon(CharSprite.POSITIVE, Integer.toString(HT / 2), FloatingText.SHIELDING);
+			if (Dungeon.level.heroFOV[pos]) {
+				SpellSprite.show(this, SpellSprite.BERSERK);
+			}
 		}
 		spend( TICK );
 		hasRaged = true;
