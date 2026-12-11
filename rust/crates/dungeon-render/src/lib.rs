@@ -4,6 +4,7 @@
 //! not own gameplay state, load models or issue GPU calls; Android rendering
 //! consumes immutable world snapshots and these deterministic results.
 
+pub mod billboard;
 pub mod camera;
 pub mod projection;
 pub mod raycast;
