@@ -2,7 +2,7 @@
 //!
 //! A single JNI call advances a bounded group of fixed simulation steps. The
 //! Android layer supplies controls and the static map snapshot; Rust owns the
-//! controller, weapon, hitscan, enemy brains, health and damage resolution.
+//! controller, weapon/projectile entities, enemy brains, health and damage resolution.
 
 use dungeon_core::character_damage::CharacterVitals;
 use dungeon_core::inventory::{Inventory, ItemStack};
@@ -12,7 +12,7 @@ use dungeon_fps::weapon::{AK102_GAMEPLAY_PROFILE, SAIGA12_GAMEPLAY_PROFILE};
 use dungeon_fps::{
     AimRay, CombatProfile, ControlInput, ControllerConfig, EnemyAttackStyle, EnemyBrain,
     EnemyConfig, EnemyMode, FpsEnemySense, FpsEnemyUnit, FpsRuntime, FpsStepInput, FpsTargetState,
-    GridCollision, PlayerController, ShotImpact, Vec2, Vec3, WeaponInput, WeaponState,
+    GridCollision, PlayerController, Vec2, Vec3, WeaponInput, WeaponState,
 };
 use dungeon_render::billboard::{
     rat_billboard_vertices, rat_shadow_vertices, BILLBOARD_VERTEX_FLOATS,
@@ -84,7 +84,6 @@ const RAT_SHADOW_DATA_START: usize =
 const OUTPUT_FLOATS: usize = RAT_SHADOW_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS;
 const TRACER_LIFETIME_SECONDS: f32 = 0.075;
 const IMPACT_FX_LIFETIME_SECONDS: f32 = 0.12;
-const TRACER_MAX_DISTANCE: f32 = 12.0;
 const BOLT_CYCLE_SECONDS: f32 = 0.05;
 const MUZZLE_FLASH_SECONDS: f32 = 0.045;
 const DOOR_TILE: i32 = 5;
@@ -859,14 +858,6 @@ impl AndroidFpsSession {
             self.update_enemy_animations(&frame, fixed_delta);
             self.refresh_door_panel_data();
             if let Some(shot) = frame.weapon.shot {
-                let (tracer_end, impact_visible) =
-                    self.tracer_endpoint_and_surface(frame.aim_ray, frame.shot)?;
-                self.tracer_end = tracer_end;
-                self.tracer_remaining = TRACER_LIFETIME_SECONDS;
-                if impact_visible {
-                    self.impact_position = tracer_end;
-                    self.impact_remaining = IMPACT_FX_LIFETIME_SECONDS;
-                }
                 self.frame_event_flags |= if self.active_weapon_saiga {
                     EVENT_SAIGA_SHOT
                 } else {
@@ -892,6 +883,21 @@ impl AndroidFpsSession {
                     .map_err(|error| error.to_string())?;
                 self.bolt_cycle_remaining = BOLT_CYCLE_SECONDS;
                 self.muzzle_flash_remaining = MUZZLE_FLASH_SECONDS;
+            }
+
+            // The visible projectile position is copied from Rust's authoritative
+            // entity after collision simulation; it is no longer a fabricated
+            // screen-space/tracer interpolation.
+            if let Some(projectile) = frame.projectiles.first() {
+                self.tracer_end = projectile.position;
+                self.tracer_remaining = TRACER_LIFETIME_SECONDS;
+            } else {
+                self.tracer_remaining = 0.0;
+            }
+
+            if let Some(impact) = frame.projectile_impacts.first() {
+                self.impact_position = impact.position;
+                self.impact_remaining = IMPACT_FX_LIFETIME_SECONDS;
             }
             if self.last_reload_progress < MAGAZINE_INSERT_PROGRESS
                 && frame.weapon.reload_progress >= MAGAZINE_INSERT_PROGRESS
@@ -949,38 +955,6 @@ impl AndroidFpsSession {
         }
 
         Ok(())
-    }
-
-    /// Resolve the tracer endpoint from authoritative hitscan first, then from
-    /// the nearest wall/floor/ceiling (or weapon range for a clean miss).
-    /// The boolean indicates whether a real impact surface should emit sparks.
-    fn tracer_endpoint_and_surface(
-        &self,
-        ray: AimRay,
-        impact: Option<ShotImpact>,
-    ) -> Result<(Vec3, bool), String> {
-        if let Some(impact) = impact {
-            return Ok((impact.hit.point, true));
-        }
-
-        let surface_distance = world_surface_distance(
-            &self.height_field,
-            self.width,
-            self.height,
-            &self.solid,
-            ray,
-            TRACER_MAX_DISTANCE,
-        )?;
-        let has_surface = surface_distance.is_some();
-        let distance = surface_distance.unwrap_or(TRACER_MAX_DISTANCE);
-        Ok((
-            Vec3::new(
-                ray.origin.x + ray.direction.x * distance,
-                ray.origin.y + ray.direction.y * distance,
-                ray.origin.z + ray.direction.z * distance,
-            ),
-            has_surface,
-        ))
     }
 
     fn update_enemy_animations(&mut self, frame: &dungeon_fps::FpsRuntimeFrame, dt: f32) {
