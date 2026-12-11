@@ -462,7 +462,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
     }
 
     public void render(float[] state, float[] worldVertices, float[] weaponVertices,
-                       float[] doorPanelData) {
+                       float[] doorPanelData, int[] itemSpriteIds) {
         if (!firstRenderCheckpointed) {
             com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer.render: first frame begin");
             firstRenderCheckpointed = true;
@@ -2181,13 +2181,6 @@ public final class FpsGpuRenderer implements AutoCloseable {
         flashShader.dispose();
         postShader.dispose();
         ratBillboardShader.dispose();
-        itemSpriteMesh.dispose();
-        itemSpriteTexture.dispose();
-        for (Texture texture : enemySpriteTextures) {
-            if (texture != null) {
-                texture.dispose();
-            }
-        }
     }
 
     private static final class FloatBuilder {

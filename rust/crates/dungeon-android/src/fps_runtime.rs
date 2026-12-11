@@ -1132,7 +1132,7 @@ impl AndroidFpsSession {
                 // the sprite remains attached to stairs and raised platforms.
                 snapshot[render_base] = 0.0;
                 snapshot[render_base + 1] = 0.0;
-                snapshot[render_base + 2] = snapshot[PLAYER_FLOOR_HEIGHT];
+                snapshot[render_base + 2] = snapshot[PLAYER_FLOOR_HEIGHT_INDEX];
                 snapshot[render_base + 3] = 1.0;
             }
             if visual_kind == 1 {
@@ -2680,7 +2680,8 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     match get_session_mut(&mut guard, handle) {
         Ok(session) => session
             .runtime
-            .add_reserve_ammo(amount.min(i32::from(u16::MAX)) as u16) as jint,
+            .add_reserve_ammo(amount.min(i32::from(u16::MAX)) as u16)
+            as jint,
         Err(error) => {
             throw_state(&mut env, error);
             -1

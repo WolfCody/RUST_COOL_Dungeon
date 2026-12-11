@@ -500,7 +500,7 @@ public final class FpsLevelSnapshot {
                     result[index] = ItemSpriteSheet.CRYSTAL_CHEST;
                     break;
                 case SKELETON:
-                    result[index] = ItemSpriteSheet.SKELETON;
+                    result[index] = ItemSpriteSheet.BONES;
                     break;
                 case REMAINS:
                     result[index] = ItemSpriteSheet.TOMB;
