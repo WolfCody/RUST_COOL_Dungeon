@@ -633,3 +633,18 @@ Work is being tracked on `fix/android-landscape-hud-lighting-20261210`, based on
 - The chest-mounted AK-102/Saiga-12 rig is presented slightly smaller, lower and farther right/down in camera space. Both wolf paws, the flashlight socket and muzzle metadata share the same model matrix.
 - Presentation changes are isolated to `FpsGpuRenderer.buildWeaponModelMatrix()`; never modify the world camera, player yaw/pitch, Rust movement, recoil state, or hitscan aim to reposition the visible weapon.
 - Physical landscape-device review is required to confirm both paws remain visible above the bottom edge and that every relocated button is comfortably reachable without overlapping the movement and fire touch zones.
+
+
+## FPS 3D device review continuation (2026-12-11)
+
+- Current code base for this work: `main0` / PR #474 merge commit `ad4fb342017748458b763be89e9e7346b3e55a3d`. New fixes are isolated on `fix/fps-3d-device-review-20261211`; do not merge before user APK review.
+- The updated task and phone acceptance checklist are documented in [FPS 3D Device Review](FPS_3D_DEVICE_REVIEW_2026-12-11.md). The user supplied `chatgpt_fix_3d.md`; its referenced screenshots were not included in this continuation upload.
+- Current source audit (not old chat notes): world floor axes are X/Y and up is +Z. Rust controller eye height and Java GLES camera offset are both 1.36 units in the PR #474 base. PR #462's earlier 0.68-versus-1.36 discrepancy is stale. The new brief requests 0.55, so adjust Rust aim origin and Java camera together.
+- Confirmed rat UV issue: `FpsGpuRenderer.appendRatBillboard()` assigns `vTop` to floor vertices and `vBottom` to head vertices. Swap the per-frame V assignment only; keep full-screen framebuffer UVs from PR #472 unchanged.
+- Confirmed door orientation issue: `world_mesh::door_runs_along_y()` currently returns false when walls are north/south. Such a corridor runs along X, and the leaf must span Y. Reverse the orientation predicate and cover both axes with tests.
+- Flashlight needs softer/wider warm lighting and a smoother terminal volumetric fade. Correct the normal transform for non-uniformly scaled panels; preserve depth occlusion and the existing retro visual style.
+- PR #474's current AK-102 is an imported graphite OBJ with material colours, separate magazine/charging-handle parts and muzzle metadata. Rust tests validate the source mesh, but only Android device review can confirm that it is visibly legible at runtime. Keep the foreground model transform separate from the world camera and aim ray.
+- Hitscan is already Rust-authoritative and vertical-aware: preview the next aim ray, compare DDA wall distance with floor/ceiling intersection, resolve damage in Rust, and draw only a visual tracer and impact sparks. Do not add physical bullet entities or remove pitch-aware surface clipping.
+- Preserve Java's original campaign callbacks and Mob death/XP/drop semantics. Missing legacy sprites may suppress only sprite presentation, never health/death/XP/loot.
+- PR #474's base commit has completed Rust checks and Android build successfully; the Android workflow published a debug APK artifact. These CI results do not replace user testing on a physical phone.
+- Physical acceptance remains pending: upright/floor-anchored rats, perpendicular doors, 0.55 chest camera with aligned hitscan, soft warm flashlight, visible graphite AK-102 and complete campaign interaction/death/transition behaviour.
