@@ -66,6 +66,8 @@ const MUZZLE_FLASH_SECONDS: f32 = 0.045;
 const DOOR_TILE: i32 = 5;
 const OPEN_DOOR_TILE: i32 = 6;
 const DOOR_OPEN_RADIUS: f32 = 1.65;
+const DOOR_OPEN_SECONDS: f32 = 0.20;
+const DOOR_PANEL_FLOAT_STRIDE: usize = 6;
 const EXIT_EVENT_RADIUS: f32 = 0.62;
 const LOOK_SENSITIVITY_RADIANS_PER_PIXEL: f32 = 0.0040;
 
@@ -176,6 +178,9 @@ struct AndroidFpsSession {
     /// Short additive world-space tracer effect, independent of hitscan damage.
     tracer_remaining: f32,
     tracer_end: Vec3,
+    /// Per-cell opening animation; values are copied to reusable JNI frame data.
+    door_progress: Vec<f32>,
+    door_panel_data: Vec<f32>,
     height_field: HeightField,
     world_mesh: WorldMesh,
     world_mesh_revision: u64,
@@ -367,6 +372,11 @@ impl AndroidFpsSession {
             height_field.stair_profiles(),
         )
         .map_err(|error| error.to_string())?;
+        let mut door_progress = vec![0.0_f32; area];
+        for door in &world_mesh.door_panels {
+            door_progress[door.cell] = door.initially_open as u8 as f32;
+        }
+        let door_panel_capacity = world_mesh.door_panels.len() * DOOR_PANEL_FLOAT_STRIDE;
         let gpu_weapon_floats = fps_viewmodel_triangle_count()
             .map_err(|error| error.to_string())?
             .checked_mul(3 * GPU_VIEWMODEL_VERTEX_STRIDE)
@@ -385,7 +395,7 @@ impl AndroidFpsSession {
             )
             .map_err(|error| error.to_string())?;
 
-        Ok(Self {
+        let mut session = Self {
             width,
             height,
             world_seed,
@@ -423,12 +433,16 @@ impl AndroidFpsSession {
             muzzle_flash_remaining: 0.0,
             tracer_remaining: 0.0,
             tracer_end: Vec3::default(),
+            door_progress,
+            door_panel_data: Vec::with_capacity(door_panel_capacity),
             height_field,
             world_mesh,
             world_mesh_revision: 1,
             gpu_weapon_vertices: vec![0.0; gpu_weapon_floats],
             flashlight_enabled: false,
-        })
+        };
+        session.refresh_door_panel_data();
+        Ok(session)
     }
 
     fn switch_weapon(&mut self) {
@@ -459,6 +473,7 @@ impl AndroidFpsSession {
                 if dx * dx + dy * dy <= radius_squared {
                     self.solid[index] = false;
                     self.tile_types[index] = OPEN_DOOR_TILE;
+                    self.door_progress[index] = 0.0;
                     changed = true;
                 }
             }
@@ -481,7 +496,23 @@ impl AndroidFpsSession {
         )
         .map_err(|error| error.to_string())?;
         self.world_mesh_revision = self.world_mesh_revision.wrapping_add(1).max(1);
+        self.refresh_door_panel_data();
         Ok(())
+    }
+
+    fn refresh_door_panel_data(&mut self) {
+        self.door_panel_data.clear();
+        for door in &self.world_mesh.door_panels {
+            let progress = self.door_progress.get(door.cell).copied().unwrap_or(0.0);
+            self.door_panel_data.extend_from_slice(&[
+                door.x + 0.5,
+                door.y + 0.5,
+                door.floor + 0.035,
+                door.top,
+                door.along_y as u8 as f32,
+                progress.clamp(0.0, 1.0),
+            ]);
+        }
     }
 
     fn sync_campaign_snapshot(&mut self, snapshot: CampaignSyncSnapshot) -> Result<(), String> {
@@ -545,6 +576,16 @@ impl AndroidFpsSession {
             );
         }
 
+        for (cell, new_tile) in tile_types.iter().copied().enumerate() {
+            let previous_tile = self.tile_types[cell];
+            if previous_tile != new_tile {
+                if new_tile == OPEN_DOOR_TILE && previous_tile != DOOR_TILE {
+                    self.door_progress[cell] = 1.0;
+                } else if new_tile == DOOR_TILE {
+                    self.door_progress[cell] = 0.0;
+                }
+            }
+        }
         let terrain_changed = self.tile_types != tile_types || self.solid != solid;
         self.runtime
             .sync_campaign_snapshot(player_position, player_hp, player_alive, &enemy_states)
@@ -677,6 +718,13 @@ impl AndroidFpsSession {
             self.bolt_cycle_remaining = (self.bolt_cycle_remaining - fixed_delta).max(0.0);
             self.muzzle_flash_remaining = (self.muzzle_flash_remaining - fixed_delta).max(0.0);
             self.tracer_remaining = (self.tracer_remaining - fixed_delta).max(0.0);
+            for door in &self.world_mesh.door_panels {
+                if self.tile_types[door.cell] == OPEN_DOOR_TILE {
+                    self.door_progress[door.cell] =
+                        (self.door_progress[door.cell] + fixed_delta / DOOR_OPEN_SECONDS).min(1.0);
+                }
+            }
+            self.refresh_door_panel_data();
 
             let desired_camera_sway =
                 (-look_x_per_step * LOOK_SENSITIVITY_RADIANS_PER_PIXEL * 0.36).clamp(-0.075, 0.075);
