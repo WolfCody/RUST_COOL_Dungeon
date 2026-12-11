@@ -275,7 +275,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  float green = texture(u_scene, clamp(uv, 0.0, 1.0)).g;",
             "  float blue = texture(u_scene, clamp(uv - fringe, 0.0, 1.0)).b;",
             "  vec3 colour = vec3(red, green, blue);",
-            "  float vignette = 1.0 - u_vignette * smoothstep(0.20, 1.50, radius2);
+            "  float vignette = 1.0 - u_vignette * smoothstep(0.20, 1.50, radius2);",
             "  float grain = (noise(gl_FragCoord.xy) - 0.5) * u_grain;",
             "  float scan = 1.0 - u_scanlines * (0.5 + 0.5 * sin(gl_FragCoord.y * 3.14159265));",
             "  float dither = (noise(floor(gl_FragCoord.xy * 0.25)) - 0.5) * 0.018;",
