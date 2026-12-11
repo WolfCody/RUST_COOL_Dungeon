@@ -1,41 +1,61 @@
-name: Inspect AK-102 source archive
+name: Integrate graphite AK-102 source assets
 
 on:
   push:
     branches:
       - fix/fps-doors-transition-and-ak102-viewmodel
+  workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
-  inspect:
+  integrate-source:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-      - name: Extract and validate model archive
+        with:
+          ref: ${{ github.ref }}
+      - name: Move source archive and extract model assets
         shell: bash
         run: |
+          set -euo pipefail
+          source_zip="rust/crates/dungeon-render/src/ak102_v2_graphite.zip"
+          target="rust/crates/dungeon-render/assets/models/ak102"
+          mkdir -p "$target/source"
+          git mv "$source_zip" "$target/source/ak102_v2_graphite.zip"
           python3 - <<'PY'
           import os
           import zipfile
-          archive = "rust/crates/dungeon-render/src/ak102_v2_graphite.zip"
-          out = "/tmp/ak102-v2-source"
-          os.makedirs(out, exist_ok=True)
+          archive = "rust/crates/dungeon-render/assets/models/ak102/source/ak102_v2_graphite.zip"
+          target = "rust/crates/dungeon-render/assets/models/ak102"
           with zipfile.ZipFile(archive) as z:
               bad = z.testzip()
               if bad:
-                  raise SystemExit(f"corrupt archive member: {bad}")
+                  raise SystemExit(f"Corrupt AK-102 archive member: {bad}")
+              expected = {"ak102_v2.obj", "ak102_v2.mtl", "ak102_v2_preview.png"}
+              names = {os.path.basename(n) for n in z.namelist() if not n.endswith("/")}
+              if not expected.issubset(names):
+                  raise SystemExit(f"Missing expected model files: {expected - names}")
               for item in z.infolist():
-                  print(f"{item.file_size:9d} bytes  {item.filename}")
-              z.extractall(out)
-          print(f"EXTRACTED_ROOT={out}")
+                  if item.is_dir():
+                      continue
+                  name = os.path.basename(item.filename)
+                  if name not in expected:
+                      continue
+                  destination = os.path.join(target, name)
+                  with z.open(item) as source, open(destination, "wb") as output:
+                      output.write(source.read())
+                  print(f"Extracted {destination}: {item.file_size} bytes")
           PY
-      - name: Upload extracted source files for analysis
-        uses: actions/upload-artifact@v4
-        with:
-          name: ak102-v2-extracted-source
-          path: /tmp/ak102-v2-source
-          if-no-files-found: error
-          retention-days: 2
+          rm .github/workflows/inspect-ak102-source.yml
+      - name: Commit integrated model sources and remove temporary workflow
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Add graphite AK-102 source mesh assets"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
