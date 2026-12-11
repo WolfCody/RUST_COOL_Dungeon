@@ -60,6 +60,9 @@ public class Belongings implements Iterable<Item> {
 			for (Item item : items){
 				if (item instanceof Bag){
 					cap++;
+				} else if (item instanceof OperatorRadio) {
+					// The fixed operator radio occupies its own non-optional pack slot.
+					cap++;
 				}
 			}
 			if (Dungeon.hero != null && Dungeon.hero.belongings.secondWep != null){
