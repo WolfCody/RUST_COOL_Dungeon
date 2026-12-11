@@ -20,6 +20,7 @@
  */
 
 package com.shatteredpixel.shatteredpixeldungeon.actors.hero;
+import com.shatteredpixel.shatteredpixeldungeon.items.OperatorRadio;
 
 import com.shatteredpixel.shatteredpixeldungeon.Badges;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
@@ -59,6 +60,9 @@ public class Belongings implements Iterable<Item> {
 			int cap = super.capacity();
 			for (Item item : items){
 				if (item instanceof Bag){
+					cap++;
+				} else if (item instanceof OperatorRadio) {
+					// The fixed operator radio occupies its own non-optional pack slot.
 					cap++;
 				}
 			}

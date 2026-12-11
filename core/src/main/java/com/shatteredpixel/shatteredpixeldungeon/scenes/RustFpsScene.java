@@ -1,6 +1,12 @@
 package com.shatteredpixel.shatteredpixeldungeon.scenes;
+import com.shatteredpixel.shatteredpixeldungeon.QuickSlot;
+import com.badlogic.gdx.graphics.Pixmap;
+import com.badlogic.gdx.files.FileHandle;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 
 import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.audio.Sound;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.InputAdapter;
 import com.badlogic.gdx.graphics.Color;
@@ -15,6 +21,8 @@ import com.watabou.glscripts.Script;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
+import com.shatteredpixel.shatteredpixeldungeon.items.OperatorRadio;
+import com.shatteredpixel.shatteredpixeldungeon.items.RadioMedkit;
 import com.shatteredpixel.shatteredpixeldungeon.items.EquipableItem;
 import com.shatteredpixel.shatteredpixeldungeon.GamesInProgress;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.AscensionChallenge;
@@ -56,6 +64,20 @@ import java.io.StringWriter;
  * GLES3/EGL context; this scene owns input, HUD and campaign hand-off.
  */
 public final class RustFpsScene extends PixelScene {
+    private static final float FPS_QUICKSLOT_LEFT = 0.325f;
+    private static final float FPS_QUICKSLOT_TOP = 0.895f;
+    private static final float FPS_QUICKSLOT_WIDTH = 0.052f;
+    private static final float FPS_QUICKSLOT_HEIGHT = 0.075f;
+    private static final float FPS_QUICKSLOT_GAP = 0.007f;
+    private static final float RADIO_AMMO_LEFT = 0.405f;
+    private static final float RADIO_AMMO_TOP = 0.505f;
+    private static final float RADIO_MEDKIT_LEFT = 0.405f;
+    private static final float RADIO_MEDKIT_TOP = 0.615f;
+    private static final float RADIO_OFFER_WIDTH = 0.205f;
+    private static final float RADIO_OFFER_HEIGHT = 0.072f;
+    private static final float RADIO_CLOSE_LEFT = 0.615f;
+    private static final float RADIO_CLOSE_TOP = 0.275f;
+
 
     private static final float MOVE_RADIUS = 58.0f;
     // Keep action controls in the side margins so the centre of the FPS view
@@ -92,6 +114,9 @@ public final class RustFpsScene extends PixelScene {
     private static final float RETURN_2D_HEIGHT = 0.055f;
     private static FpsLevelSnapshot pendingLevelSnapshot;
     private static RustFpsScene activeCampaignScene;
+    private boolean radioShopOpen;
+    private String radioShopStatus = "CHANNEL 03 / ENCRYPTED FIELD SUPPLY";
+
     private static boolean launchNewRunOnFirstFloor;
     private static boolean launchFpsAfterGeneratedFloor;
 
@@ -181,6 +206,106 @@ public final class RustFpsScene extends PixelScene {
     }
 
     /** Open an FPS preview built from the active campaign floor. */
+    /** Open the campaign radio from its backpack item or quick slot. */
+    public static void openRadioShop() {
+        RustFpsScene scene = activeCampaignScene;
+        if (scene == null || scene.bridge == null) {
+            return;
+        }
+        scene.radioShopOpen = true;
+        scene.inventoryOpen = false;
+        scene.radioShopStatus = "LINK ESTABLISHED / CHANNEL 03";
+        if (scene.frameLayer != null) {
+            scene.frameLayer.playRadioStatic();
+        }
+    }
+
+    /** Use a field medkit through the Rust-owned health state. */
+    public static void useRadioMedkit(RadioMedkit medkit) {
+        RustFpsScene scene = activeCampaignScene;
+        if (scene != null) {
+            scene.useRadioMedkitInternal(medkit);
+        }
+    }
+
+    private void useRadioMedkitInternal(RadioMedkit medkit) {
+        if (bridge == null || Dungeon.hero == null || medkit == null || medkit.quantity() <= 0) {
+            return;
+        }
+        int healed = bridge.healPlayer(40);
+        if (healed <= 0) {
+            radioShopStatus = "MEDKIT NOT USED / HP FULL OR OPERATOR DOWN";
+            return;
+        }
+        Dungeon.hero.HP = (int)bridge.state()[RustFpsBridge.PLAYER_HP];
+        if (medkit.quantity() > 1) {
+            medkit.quantity(medkit.quantity() - 1);
+        } else {
+            medkit.detach(Dungeon.hero.belongings.backpack);
+        }
+        medkit.updateQuickslot();
+        radioShopStatus = "FIELD MEDKIT USED / +" + healed + " HP";
+    }
+
+    private void buyRadioAmmo() {
+        if (bridge == null || Dungeon.hero == null) {
+            radioShopStatus = "NO RUST SESSION";
+            return;
+        }
+        final int price = 25;
+        if (Dungeon.gold < price) {
+            radioShopStatus = "INSUFFICIENT GOLD / 25 REQUIRED";
+            return;
+        }
+        int added = bridge.addReserveAmmo(30);
+        if (added <= 0) {
+            radioShopStatus = "RESERVE FULL / PURCHASE CANCELLED";
+            return;
+        }
+        Dungeon.gold -= price;
+        radioShopStatus = "SUPPLY RECEIVED / +" + added + " ROUNDS";
+    }
+
+    private void buyRadioMedkit() {
+        if (Dungeon.hero == null) {
+            radioShopStatus = "NO OPERATOR INVENTORY";
+            return;
+        }
+        final int price = 35;
+        if (Dungeon.gold < price) {
+            radioShopStatus = "INSUFFICIENT GOLD / 35 REQUIRED";
+            return;
+        }
+        RadioMedkit medkit = new RadioMedkit();
+        if (!medkit.collect(Dungeon.hero.belongings.backpack)) {
+            radioShopStatus = "PACK FULL / PURCHASE CANCELLED";
+            return;
+        }
+        Dungeon.gold -= price;
+        RadioMedkit ownedMedkit = (RadioMedkit)Dungeon.hero.belongings.getItem(RadioMedkit.class);
+        if (ownedMedkit == null) ownedMedkit = medkit;
+        if (Dungeon.quickslot.getItem(1) == null) {
+            Dungeon.quickslot.setSlot(1, ownedMedkit);
+        } else {
+            for (int slot = 0; slot < QuickSlot.SIZE; slot++) {
+                if (Dungeon.quickslot.getItem(slot) == null) {
+                    Dungeon.quickslot.setSlot(slot, ownedMedkit);
+                    break;
+                }
+            }
+        }
+        medkit.updateQuickslot();
+        radioShopStatus = "FIELD MEDKIT ADDED TO BACKPACK";
+    }
+
+    private void closeRadioShop() {
+        radioShopOpen = false;
+        inventoryOpen = false;
+        if (frameLayer != null) {
+            frameLayer.stopRadioStatic();
+        }
+    }
+
     public static void enterFromCurrentLevel() {
         launchNewRunOnFirstFloor = false;
         launchFpsAfterGeneratedFloor = false;
@@ -276,7 +401,6 @@ public final class RustFpsScene extends PixelScene {
 
     @Override
     public void onPause() {
-        clearInputState();
         super.onPause();
     }
 
@@ -294,6 +418,42 @@ public final class RustFpsScene extends PixelScene {
      * remain authoritative. Killed original mobs go through Mob.die(hero), so
      * normal XP, loot rolls, badges and death effects are retained.
      */
+    private static boolean isHudHit(int screenX, int screenY, int screenWidth, int screenHeight,
+                                    float left, float top, float width, float height) {
+        float x = screenX / (float)Math.max(1, screenWidth);
+        float y = screenY / (float)Math.max(1, screenHeight);
+        return x >= left && x <= left + width && y >= top && y <= top + height;
+    }
+
+    private int quickSlotAt(int screenX, int screenY, int screenWidth, int screenHeight) {
+        for (int slot = 0; slot < QuickSlot.SIZE; slot++) {
+            float left = FPS_QUICKSLOT_LEFT + slot * (FPS_QUICKSLOT_WIDTH + FPS_QUICKSLOT_GAP);
+            if (isHudHit(screenX, screenY, fpsRadioTouchWidth, fpsRadioTouchHeight, left,
+                    FPS_QUICKSLOT_TOP, FPS_QUICKSLOT_WIDTH, FPS_QUICKSLOT_HEIGHT)) {
+                return slot;
+            }
+        }
+        return -1;
+    }
+
+    private void useFpsQuickSlot(int slot) {
+        if (slot < 0 || slot >= QuickSlot.SIZE || Dungeon.hero == null) {
+            return;
+        }
+        Item item = Dungeon.quickslot.getItem(slot);
+        if (item instanceof OperatorRadio) {
+            if (radioShopOpen) {
+                closeRadioShop();
+            } else {
+                openRadioShop();
+            }
+        } else if (item instanceof RadioMedkit) {
+            useRadioMedkitInternal((RadioMedkit)item);
+        } else if (item != null) {
+            radioShopStatus = "THIS ITEM STILL USES THE 2D CAMPAIGN INTERFACE";
+        }
+    }
+
     private void syncCampaignStateBack() {
         if (campaignStateSynced || bridge == null || activeLevelSnapshot == null
                 || !activeLevelSnapshot.isCurrentFloor() || Dungeon.hero == null) {
@@ -1133,6 +1293,30 @@ public final class RustFpsScene extends PixelScene {
 
         @Override
         public boolean touchDown(int screenX, int screenY, int pointer, int button) {
+            int fpsRadioTouchWidth = Gdx.graphics.getWidth();
+            int fpsRadioTouchHeight = Gdx.graphics.getHeight();
+            if (radioShopOpen) {
+                int radioSlot = quickSlotAt(screenX, screenY, fpsRadioTouchWidth, fpsRadioTouchHeight);
+                if (radioSlot >= 0 && Dungeon.quickslot.getItem(radioSlot) instanceof OperatorRadio) {
+                    closeRadioShop();
+                } else if (isHudHit(screenX, screenY, screenWidth, screenHeight,
+                        0.405f, 0.505f, 0.205f, 0.072f)) {
+                    buyRadioAmmo();
+                } else if (isHudHit(screenX, screenY, screenWidth, screenHeight,
+                        0.405f, 0.615f, 0.205f, 0.072f)) {
+                    buyRadioMedkit();
+                } else if (isHudHit(screenX, screenY, screenWidth, screenHeight,
+                        0.325f, 0.895f, 0.052f, 0.075f)) {
+                    closeRadioShop();
+                }
+                return true;
+            }
+            int quickSlot = quickSlotAt(screenX, screenY, screenWidth, screenHeight);
+            if (quickSlot >= 0) {
+                useFpsQuickSlot(fpsRadioQuickSlot);
+                return true;
+            }
+
             if (pointer < 0 || pointer >= MAX_POINTERS) return true;
             consumedPointers[pointer] = false;
 
@@ -1342,6 +1526,12 @@ public final class RustFpsScene extends PixelScene {
     }
 
     private final class FpsFrameLayer extends Visual {
+        private final SpriteBatch radioUiBatch = new SpriteBatch();
+        private final ShapeRenderer radioUiShapes = new ShapeRenderer();
+        private final BitmapFont radioUiFont = new BitmapFont();
+        private final Texture radioTexture = createRadioTexture();
+        private final Sound radioStaticSound = createRadioStaticSound();
+
 
 
         private final ShapeRenderer shapes = new ShapeRenderer();
@@ -1398,7 +1588,7 @@ public final class RustFpsScene extends PixelScene {
                     // nativeStep already produced the camera snapshot and animated
                     // model-space AK + attached wolf-paw vertex stream together.
                     gpuRenderer.render(state, bridge.worldMeshVertices(), bridge.ak47GpuVertices(),
-                            bridge.doorPanelData());
+                            bridge.doorPanelData(), activeLevelSnapshot == null ? null : activeLevelSnapshot.captureCurrentItemSpriteIds());
                 } catch (RuntimeException error) {
                     runtimeFailure = error;
                     Gdx.app.error("RustFpsScene", "FPS GPU render failed", error);
@@ -1425,7 +1615,9 @@ public final class RustFpsScene extends PixelScene {
                 // shared context to return with the normal alpha-blend baseline.
                 restore2DRendererState();
             }
-        }
+        
+            drawRadioUi(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+}
 
         private void restore2DRendererState() {
             GL20 gl = Gdx.gl20;
@@ -1651,6 +1843,229 @@ public final class RustFpsScene extends PixelScene {
             batch.end();
         }
 
+        private Texture createRadioTexture() {
+            Pixmap pixmap = new Pixmap(64, 96, Pixmap.Format.RGBA8888);
+            pixmap.setColor(0.012f, 0.015f, 0.018f, 1.0f);
+            pixmap.fill();
+            pixmap.setColor(0.075f, 0.083f, 0.082f, 1.0f);
+            pixmap.fillRectangle(8, 10, 48, 78);
+            pixmap.setColor(0.28f, 0.27f, 0.23f, 1.0f);
+            pixmap.drawRectangle(8, 10, 48, 78);
+            pixmap.setColor(0.025f, 0.040f, 0.034f, 1.0f);
+            pixmap.fillRectangle(14, 16, 36, 30);
+            pixmap.setColor(0.38f, 0.42f, 0.33f, 1.0f);
+            pixmap.drawRectangle(14, 16, 36, 30);
+            // Tiny angular wolf mark: pointed ears, broad cheek silhouette and red eyes.
+            pixmap.setColor(0.11f, 0.13f, 0.12f, 1.0f);
+            pixmap.fillTriangle(21, 34, 24, 20, 31, 32);
+            pixmap.fillTriangle(33, 32, 41, 20, 44, 34);
+            pixmap.fillTriangle(21, 31, 43, 31, 32, 42);
+            pixmap.fillTriangle(24, 32, 40, 32, 32, 44);
+            pixmap.setColor(0.72f, 0.07f, 0.055f, 1.0f);
+            pixmap.drawPixel(28, 34);
+            pixmap.drawPixel(36, 34);
+            pixmap.setColor(0.20f, 0.22f, 0.20f, 1.0f);
+            pixmap.fillRectangle(17, 51, 30, 5);
+            pixmap.fillRectangle(17, 59, 21, 3);
+            pixmap.setColor(0.48f, 0.12f, 0.08f, 1.0f);
+            pixmap.fillRectangle(17, 68, 8, 5);
+            pixmap.setColor(0.19f, 0.20f, 0.19f, 1.0f);
+            pixmap.fillRectangle(29, 68, 8, 5);
+            pixmap.fillRectangle(41, 68, 6, 5);
+            pixmap.setColor(0.08f, 0.09f, 0.09f, 1.0f);
+            pixmap.fillRectangle(15, 78, 34, 5);
+            pixmap.setColor(0.44f, 0.40f, 0.32f, 1.0f);
+            pixmap.drawRectangle(15, 78, 34, 5);
+            // Antenna and side control.
+            pixmap.setColor(0.20f, 0.21f, 0.20f, 1.0f);
+            pixmap.drawLine(46, 12, 55, 2);
+            pixmap.fillCircle(55, 2, 2);
+            pixmap.fillCircle(55, 52, 4);
+            pixmap.setColor(0.62f, 0.08f, 0.06f, 1.0f);
+            pixmap.fillCircle(55, 64, 2);
+            Texture texture = new Texture(pixmap);
+            texture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+            pixmap.dispose();
+            return texture;
+        }
+
+        private Sound createRadioStaticSound() {
+            try {
+                FileHandle file = Gdx.files.local("wolf_radio_static.wav");
+                if (!file.exists()) {
+                    file.writeBytes(buildRadioStaticWave(), false);
+                }
+                return Gdx.audio.newSound(file);
+            } catch (Exception error) {
+                
+                return null;
+            }
+        }
+
+        private byte[] buildRadioStaticWave() {
+            final int sampleRate = 22050;
+            final int sampleCount = sampleRate * 4 / 5;
+            final int dataBytes = sampleCount * 2;
+            ByteBuffer wave = ByteBuffer.allocate(44 + dataBytes).order(ByteOrder.LITTLE_ENDIAN);
+            wave.put("RIFF".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            wave.putInt(36 + dataBytes);
+            wave.put("WAVE".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            wave.put("fmt ".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            wave.putInt(16);
+            wave.putShort((short)1);
+            wave.putShort((short)1);
+            wave.putInt(sampleRate);
+            wave.putInt(sampleRate * 2);
+            wave.putShort((short)2);
+            wave.putShort((short)16);
+            wave.put("data".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            wave.putInt(dataBytes);
+
+            int seed = 0x62D3A41B;
+            float low = 0.0f;
+            for (int i = 0; i < sampleCount; i++) {
+                seed ^= seed << 13;
+                seed ^= seed >>> 17;
+                seed ^= seed << 5;
+                float white = ((seed & 0xffff) / 32767.5f) - 1.0f;
+                low += 0.19f * (white - low);
+                float hiss = (white - low) * 0.72f + white * 0.12f;
+                float crackle = ((i % 6200) < 26)
+                        ? (((seed >>> 8) & 0xffff) / 32767.5f - 1.0f) * 0.34f : 0.0f;
+                float flutter = 0.78f + 0.12f * (float)Math.sin(i * 0.00148f)
+                        + 0.08f * (float)Math.sin(i * 0.00331f + 0.7f);
+                float edge = Math.min(1.0f, Math.min(i / 240.0f, (sampleCount - 1 - i) / 240.0f));
+                float sample = Math.max(-0.95f, Math.min(0.95f, (hiss + crackle) * flutter * edge));
+                wave.putShort((short)Math.round(sample * 24500.0f));
+            }
+            return wave.array();
+        }
+
+        private void playRadioStatic() {
+            if (radioStaticSound != null) {
+                radioStaticSound.loop(0.42f);
+            }
+        }
+
+        private void stopRadioStatic() {
+            if (radioStaticSound != null) {
+                radioStaticSound.stop();
+            }
+        }
+
+        private void drawRadioUi(int width, int height) {
+            float sx = Math.max(1.0f, width / 1536.0f);
+            float sy = Math.max(1.0f, height / 691.0f);
+            radioUiBatch.getProjectionMatrix().setToOrtho2D(0, 0, width, height);
+            radioUiShapes.setProjectionMatrix(radioUiBatch.getProjectionMatrix());
+
+            float slotW = width * FPS_QUICKSLOT_WIDTH;
+            float slotH = height * FPS_QUICKSLOT_HEIGHT;
+            float slotGap = width * FPS_QUICKSLOT_GAP;
+            float slotY = height * (1.0f - FPS_QUICKSLOT_TOP - FPS_QUICKSLOT_HEIGHT);
+            float slotX = width * FPS_QUICKSLOT_LEFT;
+            radioUiShapes.begin(ShapeRenderer.ShapeType.Filled);
+            for (int slot = 0; slot < QuickSlot.SIZE; slot++) {
+                float x = slotX + slot * (slotW + slotGap);
+                radioUiShapes.setColor(0.008f, 0.009f, 0.012f, 0.92f);
+                radioUiShapes.rect(x, slotY, slotW, slotH);
+                radioUiShapes.setColor(0.31f, 0.30f, 0.27f, 0.82f);
+                radioUiShapes.rect(x, slotY, slotW, 1.4f * sy);
+            }
+            radioUiShapes.end();
+            radioUiShapes.begin(ShapeRenderer.ShapeType.Line);
+            for (int slot = 0; slot < QuickSlot.SIZE; slot++) {
+                float x = slotX + slot * (slotW + slotGap);
+                radioUiShapes.setColor(0.54f, 0.49f, 0.40f, 0.75f);
+                radioUiShapes.rect(x, slotY, slotW, slotH);
+            }
+            radioUiShapes.end();
+
+            radioUiBatch.begin();
+            for (int slot = 0; slot < QuickSlot.SIZE; slot++) {
+                float x = slotX + slot * (slotW + slotGap);
+                Item item = Dungeon.quickslot.getItem(slot);
+                radioUiFont.setColor(0.73f, 0.72f, 0.68f, 1.0f);
+                radioUiFont.draw(radioUiBatch, Integer.toString(slot + 1), x + 4.0f * sx,
+                        slotY + slotH - 4.0f * sy);
+                if (item instanceof OperatorRadio && radioTexture != null) {
+                    radioUiBatch.draw(radioTexture, x + slotW * 0.31f, slotY + slotH * 0.16f,
+                            slotW * 0.38f, slotH * 0.62f);
+                } else if (item != null) {
+                    String label = item instanceof RadioMedkit ? "MED" : item.name();
+                    if (label.length() > 6) label = label.substring(0, 6);
+                    radioUiFont.draw(radioUiBatch, label, x + 5.0f * sx, slotY + slotH * 0.42f);
+                }
+            }
+            radioUiBatch.end();
+
+            if (!radioShopOpen) {
+                return;
+            }
+
+            float panelW = width * 0.34f;
+            float panelH = height * 0.57f;
+            float panelX = (width - panelW) * 0.5f;
+            float panelY = height * 0.22f;
+            radioUiShapes.begin(ShapeRenderer.ShapeType.Filled);
+            radioUiShapes.setColor(0.006f, 0.007f, 0.010f, 0.97f);
+            radioUiShapes.rect(panelX, panelY, panelW, panelH);
+            radioUiShapes.setColor(0.22f, 0.21f, 0.19f, 0.92f);
+            radioUiShapes.rect(panelX, panelY + panelH - 2.0f * sy, panelW, 2.0f * sy);
+            radioUiShapes.setColor(0.34f, 0.045f, 0.035f, 0.85f);
+            for (int stripe = 0; stripe < 8; stripe++) {
+                float stripeY = panelY + panelH * 0.56f + stripe * 2.2f * sy;
+                radioUiShapes.rect(panelX + panelW * 0.34f, stripeY,
+                        panelW * (0.44f + 0.04f * (stripe % 3)), 1.0f * sy);
+            }
+            float ammoX = width * RADIO_AMMO_LEFT;
+            float ammoY = height * (1.0f - RADIO_AMMO_TOP - RADIO_OFFER_HEIGHT);
+            float medX = width * RADIO_MEDKIT_LEFT;
+            float medY = height * (1.0f - RADIO_MEDKIT_TOP - RADIO_OFFER_HEIGHT);
+            radioUiShapes.setColor(0.035f, 0.038f, 0.043f, 0.98f);
+            radioUiShapes.rect(ammoX, ammoY, width * RADIO_OFFER_WIDTH, height * RADIO_OFFER_HEIGHT);
+            radioUiShapes.rect(medX, medY, width * RADIO_OFFER_WIDTH, height * RADIO_OFFER_HEIGHT);
+            radioUiShapes.end();
+            radioUiShapes.begin(ShapeRenderer.ShapeType.Line);
+            radioUiShapes.setColor(0.56f, 0.51f, 0.43f, 0.88f);
+            radioUiShapes.rect(panelX, panelY, panelW, panelH);
+            radioUiShapes.rect(ammoX, ammoY, width * RADIO_OFFER_WIDTH, height * RADIO_OFFER_HEIGHT);
+            radioUiShapes.rect(medX, medY, width * RADIO_OFFER_WIDTH, height * RADIO_OFFER_HEIGHT);
+            radioUiShapes.end();
+
+            radioUiBatch.begin();
+            radioUiFont.setColor(0.78f, 0.77f, 0.72f, 1.0f);
+            radioUiFont.draw(radioUiBatch, "WOLF COMMAND / FIELD RADIO", panelX + 18.0f * sx,
+                    panelY + panelH - 22.0f * sy);
+            radioUiFont.draw(radioUiBatch, "ENCRYPTED CHANNEL 03  /  STATIC LINK", panelX + 18.0f * sx,
+                    panelY + panelH - 42.0f * sy);
+            if (radioTexture != null) {
+                radioUiBatch.draw(radioTexture, panelX + panelW * 0.08f,
+                        panelY + panelH * 0.43f, panelW * 0.23f, panelH * 0.43f);
+            }
+            radioUiFont.draw(radioUiBatch, "AMMO RESUPPLY  /  30 ROUNDS  /  25 GOLD",
+                    ammoX + 9.0f * sx, ammoY + height * RADIO_OFFER_HEIGHT * 0.60f);
+            radioUiFont.draw(radioUiBatch, "FIELD MEDKIT  /  UP TO +40 HP  /  35 GOLD",
+                    medX + 9.0f * sx, medY + height * RADIO_OFFER_HEIGHT * 0.60f);
+            radioUiFont.draw(radioUiBatch, "GOLD RESERVE: " + Dungeon.gold,
+                    panelX + 18.0f * sx, panelY + panelH * 0.31f);
+            radioUiFont.draw(radioUiBatch, radioShopStatus,
+                    panelX + 18.0f * sx, panelY + panelH * 0.22f);
+            radioUiFont.draw(radioUiBatch, "TAP RADIO QUICK SLOT TO CLOSE",
+                    panelX + 18.0f * sx, panelY + 18.0f * sy);
+            radioUiBatch.end();
+            Script.unuse();
+        }
+
+        private void disposeRadioUi() {
+            stopRadioStatic();
+            radioTexture.dispose();
+            radioStaticSound.dispose();
+            radioUiFont.dispose();
+            radioUiShapes.dispose();
+            radioUiBatch.dispose();
+        }
+
         private void drawBackpackPanel(float width, float height) {
             if (!inventoryOpen || bridge == null) {
                 return;
@@ -1762,6 +2177,10 @@ public final class RustFpsScene extends PixelScene {
 
         @Override
         public void destroy() {
+        if (frameLayer != null) {
+            frameLayer.disposeRadioUi();
+        }
+
             try {
                 gpuRenderer.close();
             } finally {

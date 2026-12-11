@@ -1125,6 +1125,16 @@ impl AndroidFpsSession {
             snapshot[base + 3] = unit.health().vitals().is_alive() as u8 as f32;
             snapshot[base + 4] = visual_kind as f32;
 
+            let render_base = ENEMY_RENDER_DATA_START + index * ENEMY_RENDER_DATA_STRIDE;
+            if visual_kind != 1 {
+                // Non-rat mobs use their original Java sprite-sheet idle frame
+                // as a camera-facing billboard. Supply the real floor height so
+                // the sprite remains attached to stairs and raised platforms.
+                snapshot[render_base] = 0.0;
+                snapshot[render_base + 1] = 0.0;
+                snapshot[render_base + 2] = snapshot[PLAYER_FLOOR_HEIGHT];
+                snapshot[render_base + 3] = 1.0;
+            }
             if visual_kind == 1 {
                 let render_base = ENEMY_RENDER_DATA_START + index * ENEMY_RENDER_DATA_STRIDE;
                 let enemy_frame = frame.and_then(|value| value.enemies.get(index));
@@ -2650,6 +2660,52 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         Err(error) => {
             throw_state(&mut env, error);
             0
+        }
+    }
+}
+
+/// Add ammunition to the currently active Rust weapon (AK-102 or Saiga-12).
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeAddReserveAmmo(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    amount: jint,
+) -> jint {
+    if amount <= 0 {
+        return 0;
+    }
+    let mut guard = sessions();
+    match get_session_mut(&mut guard, handle) {
+        Ok(session) => session
+            .runtime
+            .add_reserve_ammo(amount.min(i32::from(u16::MAX)) as u16) as jint,
+        Err(error) => {
+            throw_state(&mut env, error);
+            -1
+        }
+    }
+}
+
+/// Restore Rust-owned player HP without reviving an already-dead operator.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeHealPlayer(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    amount: jint,
+) -> jint {
+    if amount <= 0 {
+        return 0;
+    }
+    let mut guard = sessions();
+    match get_session_mut(&mut guard, handle) {
+        Ok(session) => session.runtime.heal_player(amount),
+        Err(error) => {
+            throw_state(&mut env, error);
+            -1
         }
     }
 }
