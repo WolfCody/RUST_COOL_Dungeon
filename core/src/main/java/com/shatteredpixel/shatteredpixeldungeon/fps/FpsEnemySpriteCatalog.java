@@ -88,6 +88,14 @@ public final class FpsEnemySpriteCatalog {
     public static final int CRYSTAL_SPIRE_GREEN = 72;
     public static final int CRYSTAL_SPIRE_RED = 73;
     public static final int DM300_ENRAGED = 74;
+    public static final int SKELETON_VAULT = 75;
+    public static final int ROT_LASHER = 76;
+    public static final int ROT_HEART = 77;
+    public static final int YOG_FIST_SOILED = 78;
+    public static final int YOG_FIST_ROTTING = 79;
+    public static final int YOG_FIST_RUSTED = 80;
+    public static final int YOG_FIST_BRIGHT = 81;
+    public static final int YOG_FIST_DARK = 82;
 
     public static final class Sheet {
         public final int id;
@@ -129,10 +137,10 @@ public final class FpsEnemySpriteCatalog {
             new Sheet(RAT, "sprites/rat.png", 16, 15, 0.92f, 2, 10, 15, 10,
                     new int[]{0, 0, 0, 1}, new int[]{6, 7, 8, 9, 10},
                     new int[]{2, 3, 4, 5, 0}, new int[]{11, 12, 13, 14}),
-            new Sheet(ALBINO_RAT, "sprites/rat.png", 16, 15, 0.46f, 2, 10, 15, 10,
+            new Sheet(ALBINO_RAT, "sprites/rat.png", 16, 15, 0.92f, 2, 10, 15, 10,
                     new int[]{16, 16, 16, 17}, new int[]{22, 23, 24, 25, 26},
                     new int[]{18, 19, 20, 21}, new int[]{27, 28, 29, 30}),
-            new Sheet(FETID_RAT, "sprites/rat.png", 16, 15, 0.46f, 2, 10, 15, 10,
+            new Sheet(FETID_RAT, "sprites/rat.png", 16, 15, 0.92f, 2, 10, 15, 10,
                     new int[]{32, 32, 32, 33}, new int[]{38, 39, 40, 41, 42},
                     new int[]{34, 35, 36, 37, 32}, new int[]{43, 44, 45, 46}),
             new Sheet(SNAKE, "sprites/snake.png", 12, 11, 0.82f, 10, 8, 15, 10,
@@ -241,8 +249,8 @@ public final class FpsEnemySpriteCatalog {
             new Sheet(FUNGAL_CORE, "sprites/fungal_core.png", 27, 27, 1.0f, 1, 1, 24, 12,
                     new int[]{0}, new int[]{0}, new int[]{0}, new int[]{0}),
             new Sheet(CRYSTAL_GUARDIAN, "sprites/crystal_guardian.png", 12, 15, 1.45f, 2, 12, 12, 12,
-                    new int[]{0, 0, 0, 1}, new int[]{2, 3, 4, 5},
-                    new int[]{6, 7, 8}, new int[]{9, 10, 11}),
+                    new int[]{0, 0, 0, 0, 0, 1, 1}, new int[]{2, 3, 4, 5, 6, 7},
+                    new int[]{8, 9, 10}, new int[]{11, 12, 13, 14, 15, 15}),
             new Sheet(CRYSTAL_SPIRE, "sprites/crystal_spire.png", 29, 40, 1.0f, 1, 1, 1, 1,
                     new int[]{0}, new int[]{0}, new int[]{0}, new int[]{4}),
             new Sheet(CRYSTAL_WISP, "sprites/crystal_wisp.png", 12, 14, 1.10f, 1, 12, 16, 15,
@@ -313,9 +321,9 @@ public final class FpsEnemySpriteCatalog {
             new Sheet(SHAMAN_VAULT, "sprites/shaman.png", 12, 15, 1.36f, 2, 12, 12, 12,
                     new int[]{63, 63, 63, 64, 63, 63, 64, 64}, new int[]{67, 68, 69, 70}, new int[]{65, 66, 63}, new int[]{71, 72, 73}),
             new Sheet(CRYSTAL_GUARDIAN_GREEN, "sprites/crystal_guardian.png", 12, 15, 1.45f, 2, 12, 12, 12,
-                    new int[]{21, 21, 21, 22}, new int[]{23, 24, 25, 26, 27, 28}, new int[]{29, 30, 31}, new int[]{32, 33, 34, 35, 36, 36}),
+                    new int[]{21, 21, 21, 21, 21, 22, 22}, new int[]{23, 24, 25, 26, 27, 28}, new int[]{29, 30, 31}, new int[]{32, 33, 34, 35, 36, 36}),
             new Sheet(CRYSTAL_GUARDIAN_RED, "sprites/crystal_guardian.png", 12, 15, 1.45f, 2, 12, 12, 12,
-                    new int[]{42, 42, 42, 43}, new int[]{44, 45, 46, 47, 48, 49}, new int[]{50, 51, 52}, new int[]{53, 54, 55, 56, 57, 57}),
+                    new int[]{42, 42, 42, 42, 42, 43, 43}, new int[]{44, 45, 46, 47, 48, 49}, new int[]{50, 51, 52}, new int[]{53, 54, 55, 56, 57, 57}),
             new Sheet(CRYSTAL_WISP_GREEN, "sprites/crystal_wisp.png", 12, 14, 1.10f, 1, 12, 16, 15,
                     new int[]{13}, new int[]{13, 13, 13, 14}, new int[]{15, 16, 17, 18}, new int[]{19, 20, 21, 22, 23, 24, 25, 24}),
             new Sheet(CRYSTAL_WISP_RED, "sprites/crystal_wisp.png", 12, 14, 1.10f, 1, 12, 16, 15,
@@ -325,7 +333,24 @@ public final class FpsEnemySpriteCatalog {
             new Sheet(CRYSTAL_SPIRE_RED, "sprites/crystal_spire.png", 29, 40, 1.0f, 1, 1, 1, 1,
                     new int[]{16}, new int[]{16}, new int[]{16}, new int[]{20}),
             new Sheet(DM300_ENRAGED, "sprites/dm300.png", 25, 22, 1.55f, 15, 15, 15, 20,
-                    new int[]{10, 11}, new int[]{10, 12}, new int[]{13, 14, 15}, new int[]{0, 10, 0, 10, 0, 10, 0, 10, 0, 10, 0, 10, 0, 10, 0, 10, 0, 10, 0, 10})
+                    new int[]{10, 11}, new int[]{10, 12}, new int[]{13, 14, 15}, new int[]{0, 10, 0, 10, 0, 10, 0, 10, 0, 10, 0, 10, 0, 10, 0, 10, 0, 10, 0, 10}),
+            new Sheet(SKELETON_VAULT, "sprites/skeleton.png", 12, 16, 1.45f, 12, 15, 15, 12,
+                    new int[]{21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 22, 23, 24},
+                    new int[]{25, 26, 27, 28, 29, 30}, new int[]{35, 36, 37}, new int[]{31, 32, 33, 34}),
+            new Sheet(ROT_LASHER, "sprites/rot_lasher.png", 12, 16, 1.25f, 1, 1, 8, 10,
+                    new int[]{0}, new int[]{0}, new int[]{0, 1, 2, 2, 1}, new int[]{3, 4, 5, 6}),
+            new Sheet(ROT_HEART, "sprites/rot_heart.png", 16, 16, 1.15f, 1, 1, 1, 10,
+                    new int[]{0}, new int[]{0}, new int[]{0}, new int[]{1, 2, 3, 4, 5, 6, 7, 7, 7}),
+            new Sheet(YOG_FIST_SOILED, "sprites/yog_fists.png", 24, 17, 1.42f, 2, 3, 4, 10,
+                    new int[]{10, 10, 11}, new int[]{10, 11}, new int[]{10}, new int[]{10, 12, 13, 14}),
+            new Sheet(YOG_FIST_ROTTING, "sprites/yog_fists.png", 24, 17, 1.42f, 2, 3, 4, 10,
+                    new int[]{20, 20, 21}, new int[]{20, 21}, new int[]{20}, new int[]{20, 22, 23, 24}),
+            new Sheet(YOG_FIST_RUSTED, "sprites/yog_fists.png", 24, 17, 1.42f, 2, 3, 4, 10,
+                    new int[]{30, 30, 31}, new int[]{30, 31}, new int[]{30}, new int[]{30, 32, 33, 34}),
+            new Sheet(YOG_FIST_BRIGHT, "sprites/yog_fists.png", 24, 17, 1.42f, 2, 3, 4, 10,
+                    new int[]{40, 40, 41}, new int[]{40, 41}, new int[]{40}, new int[]{40, 42, 43, 44}),
+            new Sheet(YOG_FIST_DARK, "sprites/yog_fists.png", 24, 17, 1.42f, 2, 3, 4, 10,
+                    new int[]{50, 50, 51}, new int[]{50, 51}, new int[]{50}, new int[]{50, 52, 53, 54})
     };
 
     private FpsEnemySpriteCatalog() {
@@ -366,6 +391,17 @@ public final class FpsEnemySpriteCatalog {
             }
         }
         if ("DM200Sprite".equals(owner) && "Vault".equals(sprite)) return DM200_VAULT;
+        if ("SkeletonSprite".equals(owner) && "Vault".equals(sprite)) return SKELETON_VAULT;
+        if ("FistSprite".equals(owner)) {
+            switch (sprite) {
+                case "Soiled": return YOG_FIST_SOILED;
+                case "Rotting": return YOG_FIST_ROTTING;
+                case "Rusted": return YOG_FIST_RUSTED;
+                case "Bright": return YOG_FIST_BRIGHT;
+                case "Dark": return YOG_FIST_DARK;
+                case "Burning": return YOG_FIST;
+            }
+        }
         if ("CrystalGuardianSprite".equals(owner)) {
             switch (sprite) {
                 case "Green": return CRYSTAL_GUARDIAN_GREEN;
@@ -442,6 +478,8 @@ public final class FpsEnemySpriteCatalog {
             case "TenguSprite": return TENGU;
             case "YogSprite": return YOG;
             case "FistSprite": return YOG_FIST;
+            case "RotLasherSprite": return ROT_LASHER;
+            case "RotHeartSprite": return ROT_HEART;
             case "SwarmSprite": return SWARM;
             case "SpinnerSprite": return SPINNER;
             case "StatueSprite": return STATUE;

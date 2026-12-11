@@ -635,7 +635,7 @@ impl AndroidFpsSession {
         }
         if enemy_visual_kinds
             .iter()
-            .any(|kind| !(0..=74).contains(kind))
+            .any(|kind| !(0..=82).contains(kind))
         {
             return Err("FPS campaign snapshot contains an unknown visual archetype".to_owned());
         }
