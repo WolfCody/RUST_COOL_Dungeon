@@ -255,6 +255,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private final Vector3 muzzleFlashForward = new Vector3();
     private final Vector3 beamRight = new Vector3();
     private final Vector3 beamUp = new Vector3();
+    private final Vector3 tracerEnd = new Vector3();
     private final Vector3 beamWorldUp = new Vector3(0.0f, 0.0f, 1.0f);
     private final float[] flashlightBeamVertices =
             new float[MAX_BEAM_VERTICES * BEAM_VERTEX_STRIDE];
@@ -437,6 +438,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
             if (flashlightIntensity > 0.01f) {
                 drawFlashlightBeam(gl, flashlightPosition, flashlightDirection, flashlightIntensity);
             }
+            // Draw the authoritative Rust shot segment before clearing depth for the
+            // foreground weapon. The world depth buffer occludes the additive tracer.
+            drawTracer(gl, flashPosition, state);
 
             // A separate foreground depth pass: retain world colour, clear only
             // depth, then depth-test the rifle and attached wolf paws together.
@@ -724,6 +728,90 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 gl.glEnable(GL30.GL_CULL_FACE);
             }
         }
+    }
+
+    /**
+     * Draw a two-layer camera-facing streak from the imported AK muzzle socket
+     * to the Rust hitscan endpoint. Depth testing remains enabled; only depth
+     * writes are disabled so the additive primitive cannot occlude later draws.
+     */
+    private void drawTracer(GL30 gl, Vector3 muzzlePosition, float[] state) {
+        float intensity = clamp(state[RustFpsBridge.TRACER_INTENSITY], 0.0f, 1.0f);
+        if (intensity <= 0.01f) {
+            return;
+        }
+
+        tracerEnd.set(state[RustFpsBridge.TRACER_END_X],
+                state[RustFpsBridge.TRACER_END_Y],
+                state[RustFpsBridge.TRACER_END_Z]);
+        beamUp.set(tracerEnd).sub(muzzlePosition);
+        if (beamUp.len2() <= 0.0001f) {
+            return;
+        }
+        beamUp.nor();
+        beamRight.set(beamUp).crs(worldCamera.direction);
+        if (beamRight.len2() <= 0.000001f) {
+            beamRight.set(worldCamera.up).crs(beamUp);
+        }
+        if (beamRight.len2() <= 0.000001f) {
+            beamRight.set(1.0f, 0.0f, 0.0f);
+        }
+        beamRight.nor();
+
+        int offset = 0;
+        offset = appendTracerQuad(offset, muzzlePosition, tracerEnd, 0.012f,
+                0.60f, 0.16f, 0.035f, intensity);
+        offset = appendTracerQuad(offset, muzzlePosition, tracerEnd, 0.0035f,
+                1.0f, 0.84f, 0.52f, intensity);
+        flashlightBeamMesh.setVertices(flashlightBeamVertices, 0, offset);
+
+        boolean cullingWasEnabled = gl.glIsEnabled(GL30.GL_CULL_FACE);
+        gl.glEnable(GL30.GL_BLEND);
+        gl.glBlendEquation(GL30.GL_FUNC_ADD);
+        gl.glBlendFunc(GL30.GL_ONE, GL30.GL_ONE);
+        gl.glDepthMask(false);
+        gl.glDisable(GL30.GL_CULL_FACE);
+        beamShader.begin();
+        try {
+            beamShader.setUniformMatrix("u_projViewTrans", worldCamera.combined);
+            beamShader.setUniformf("u_intensity", 1.0f);
+            flashlightBeamMesh.render(beamShader, GL20.GL_TRIANGLES, 0, offset / BEAM_VERTEX_STRIDE);
+        } finally {
+            beamShader.end();
+            gl.glDepthMask(true);
+            gl.glDisable(GL30.GL_BLEND);
+            if (cullingWasEnabled) {
+                gl.glEnable(GL30.GL_CULL_FACE);
+            }
+        }
+    }
+
+    private int appendTracerQuad(int offset, Vector3 start, Vector3 end, float halfWidth,
+                                 float red, float green, float blue, float intensity) {
+        offset = putTracerVertex(offset, start, 1.0f, halfWidth,
+                red, green, blue, intensity);
+        offset = putTracerVertex(offset, end, 1.0f, halfWidth,
+                red, green, blue, intensity);
+        offset = putTracerVertex(offset, end, -1.0f, halfWidth,
+                red, green, blue, intensity);
+        offset = putTracerVertex(offset, start, 1.0f, halfWidth,
+                red, green, blue, intensity);
+        offset = putTracerVertex(offset, end, -1.0f, halfWidth,
+                red, green, blue, intensity);
+        return putTracerVertex(offset, start, -1.0f, halfWidth,
+                red, green, blue, intensity);
+    }
+
+    private int putTracerVertex(int offset, Vector3 centre, float sideSign, float halfWidth,
+                                float red, float green, float blue, float intensity) {
+        flashlightBeamVertices[offset] = centre.x + beamRight.x * sideSign * halfWidth;
+        flashlightBeamVertices[offset + 1] = centre.y + beamRight.y * sideSign * halfWidth;
+        flashlightBeamVertices[offset + 2] = centre.z + beamRight.z * sideSign * halfWidth;
+        flashlightBeamVertices[offset + 3] = red * intensity;
+        flashlightBeamVertices[offset + 4] = green * intensity;
+        flashlightBeamVertices[offset + 5] = blue * intensity;
+        flashlightBeamVertices[offset + 6] = 1.0f;
+        return offset + BEAM_VERTEX_STRIDE;
     }
 
     private int buildFlashlightBeamVertices(Vector3 origin, Vector3 direction, float intensity) {
