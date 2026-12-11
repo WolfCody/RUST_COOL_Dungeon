@@ -1588,7 +1588,7 @@ public final class RustFpsScene extends PixelScene {
                     // nativeStep already produced the camera snapshot and animated
                     // model-space AK + attached wolf-paw vertex stream together.
                     gpuRenderer.render(state, bridge.worldMeshVertices(), bridge.ak47GpuVertices(),
-                            bridge.doorPanelData(), activeLevelSnapshot == null ? null : activeLevelSnapshot.captureCurrentItemSpriteIds());
+                            bridge.doorPanelData());
                 } catch (RuntimeException error) {
                     runtimeFailure = error;
                     Gdx.app.error("RustFpsScene", "FPS GPU render failed", error);
