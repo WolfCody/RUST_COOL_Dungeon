@@ -1,6 +1,7 @@
 package com.shatteredpixel.shatteredpixeldungeon.scenes;
 
 import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.audio.Sound;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.InputAdapter;
 import com.badlogic.gdx.graphics.Color;
@@ -15,6 +16,8 @@ import com.watabou.glscripts.Script;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
+import com.shatteredpixel.shatteredpixeldungeon.items.OperatorRadio;
+import com.shatteredpixel.shatteredpixeldungeon.items.RadioMedkit;
 import com.shatteredpixel.shatteredpixeldungeon.items.EquipableItem;
 import com.shatteredpixel.shatteredpixeldungeon.GamesInProgress;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.AscensionChallenge;
@@ -92,6 +95,9 @@ public final class RustFpsScene extends PixelScene {
     private static final float RETURN_2D_HEIGHT = 0.055f;
     private static FpsLevelSnapshot pendingLevelSnapshot;
     private static RustFpsScene activeCampaignScene;
+    private boolean radioShopOpen;
+    private String radioShopStatus = "CHANNEL 03 / ENCRYPTED FIELD SUPPLY";
+
     private static boolean launchNewRunOnFirstFloor;
     private static boolean launchFpsAfterGeneratedFloor;
 
@@ -181,6 +187,106 @@ public final class RustFpsScene extends PixelScene {
     }
 
     /** Open an FPS preview built from the active campaign floor. */
+    /** Open the campaign radio from its backpack item or quick slot. */
+    public static void openRadioShop() {
+        RustFpsScene scene = activeCampaignScene;
+        if (scene == null || scene.bridge == null) {
+            return;
+        }
+        scene.radioShopOpen = true;
+        scene.inventoryOpen = true;
+        scene.radioShopStatus = "LINK ESTABLISHED / CHANNEL 03";
+        if (scene.frameLayer != null) {
+            scene.frameLayer.playRadioStatic();
+        }
+        scene.clearInputState();
+    }
+
+    /** Use a field medkit through the Rust-owned health state. */
+    public static void useRadioMedkit(RadioMedkit medkit) {
+        RustFpsScene scene = activeCampaignScene;
+        if (scene != null) {
+            scene.useRadioMedkitInternal(medkit);
+        }
+    }
+
+    private void useRadioMedkitInternal(RadioMedkit medkit) {
+        if (bridge == null || Dungeon.hero == null || medkit == null || medkit.quantity() <= 0) {
+            return;
+        }
+        int healed = bridge.healPlayer(40);
+        if (healed <= 0) {
+            radioShopStatus = "MEDKIT NOT USED / HP FULL OR OPERATOR DOWN";
+            return;
+        }
+        Dungeon.hero.HP = (int)bridge.state()[RustFpsBridge.PLAYER_HP];
+        if (medkit.quantity() > 1) {
+            medkit.quantity(medkit.quantity() - 1);
+        } else {
+            medkit.detach(Dungeon.hero.belongings.backpack);
+        }
+        medkit.updateQuickslot();
+        radioShopStatus = "FIELD MEDKIT USED / +" + healed + " HP";
+    }
+
+    private void buyRadioAmmo() {
+        if (bridge == null || Dungeon.hero == null) {
+            radioShopStatus = "NO RUST SESSION";
+            return;
+        }
+        final int price = 25;
+        if (Dungeon.gold < price) {
+            radioShopStatus = "INSUFFICIENT GOLD / 25 REQUIRED";
+            return;
+        }
+        int added = bridge.addReserveAmmo(30);
+        if (added <= 0) {
+            radioShopStatus = "RESERVE FULL / PURCHASE CANCELLED";
+            return;
+        }
+        Dungeon.gold -= price;
+        radioShopStatus = "SUPPLY RECEIVED / +" + added + " ROUNDS";
+    }
+
+    private void buyRadioMedkit() {
+        if (Dungeon.hero == null) {
+            radioShopStatus = "NO OPERATOR INVENTORY";
+            return;
+        }
+        final int price = 35;
+        if (Dungeon.gold < price) {
+            radioShopStatus = "INSUFFICIENT GOLD / 35 REQUIRED";
+            return;
+        }
+        RadioMedkit medkit = new RadioMedkit();
+        if (!medkit.collect(Dungeon.hero.belongings.backpack)) {
+            radioShopStatus = "PACK FULL / PURCHASE CANCELLED";
+            return;
+        }
+        Dungeon.gold -= price;
+        if (Dungeon.quickslot.getItem(1) == null) {
+            Dungeon.quickslot.setSlot(1, medkit);
+        } else {
+            for (int slot = 0; slot < QuickSlot.SIZE; slot++) {
+                if (Dungeon.quickslot.getItem(slot) == null) {
+                    Dungeon.quickslot.setSlot(slot, medkit);
+                    break;
+                }
+            }
+        }
+        medkit.updateQuickslot();
+        radioShopStatus = "FIELD MEDKIT ADDED TO BACKPACK";
+    }
+
+    private void closeRadioShop() {
+        radioShopOpen = false;
+        inventoryOpen = false;
+        if (frameLayer != null) {
+            frameLayer.stopRadioStatic();
+        }
+        clearInputState();
+    }
+
     public static void enterFromCurrentLevel() {
         launchNewRunOnFirstFloor = false;
         launchFpsAfterGeneratedFloor = false;
@@ -294,6 +400,24 @@ public final class RustFpsScene extends PixelScene {
      * remain authoritative. Killed original mobs go through Mob.die(hero), so
      * normal XP, loot rolls, badges and death effects are retained.
      */
+    private void useFpsQuickSlot(int slot) {
+        if (slot < 0 || slot >= QuickSlot.SIZE || Dungeon.hero == null) {
+            return;
+        }
+        Item item = Dungeon.quickslot.getItem(slot);
+        if (item instanceof OperatorRadio) {
+            if (radioShopOpen) {
+                closeRadioShop();
+            } else {
+                openRadioShop();
+            }
+        } else if (item instanceof RadioMedkit) {
+            useRadioMedkitInternal((RadioMedkit)item);
+        } else if (item != null) {
+            radioShopStatus = "THIS ITEM STILL USES THE 2D CAMPAIGN INTERFACE";
+        }
+    }
+
     private void syncCampaignStateBack() {
         if (campaignStateSynced || bridge == null || activeLevelSnapshot == null
                 || !activeLevelSnapshot.isCurrentFloor() || Dungeon.hero == null) {
