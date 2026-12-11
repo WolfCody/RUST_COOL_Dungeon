@@ -428,7 +428,7 @@ public final class RustFpsScene extends PixelScene {
     private int quickSlotAt(int screenX, int screenY, int screenWidth, int screenHeight) {
         for (int slot = 0; slot < QuickSlot.SIZE; slot++) {
             float left = FPS_QUICKSLOT_LEFT + slot * (FPS_QUICKSLOT_WIDTH + FPS_QUICKSLOT_GAP);
-            if (isHudHit(screenX, screenY, screenWidth, screenHeight, left,
+            if (isHudHit(screenX, screenY, fpsRadioTouchWidth, fpsRadioTouchHeight, left,
                     FPS_QUICKSLOT_TOP, FPS_QUICKSLOT_WIDTH, FPS_QUICKSLOT_HEIGHT)) {
                 return slot;
             }
@@ -1293,10 +1293,10 @@ public final class RustFpsScene extends PixelScene {
 
         @Override
         public boolean touchDown(int screenX, int screenY, int pointer, int button) {
-            int screenWidth = Gdx.graphics.getWidth();
-            int screenHeight = Gdx.graphics.getHeight();
+            int fpsRadioTouchWidth = Gdx.graphics.getWidth();
+            int fpsRadioTouchHeight = Gdx.graphics.getHeight();
             if (radioShopOpen) {
-                int radioSlot = quickSlotAt(screenX, screenY, screenWidth, screenHeight);
+                int radioSlot = quickSlotAt(screenX, screenY, fpsRadioTouchWidth, fpsRadioTouchHeight);
                 if (radioSlot >= 0 && Dungeon.quickslot.getItem(radioSlot) instanceof OperatorRadio) {
                     closeRadioShop();
                 } else if (isHudHit(screenX, screenY, screenWidth, screenHeight,
@@ -1313,7 +1313,7 @@ public final class RustFpsScene extends PixelScene {
             }
             int quickSlot = quickSlotAt(screenX, screenY, screenWidth, screenHeight);
             if (quickSlot >= 0) {
-                useFpsQuickSlot(quickSlot);
+                useFpsQuickSlot(fpsRadioQuickSlot);
                 return true;
             }
 
