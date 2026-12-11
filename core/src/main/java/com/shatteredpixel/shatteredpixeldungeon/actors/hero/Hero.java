@@ -704,7 +704,7 @@ public class Hero extends Char {
 
 		if (buff(MonkEnergy.MonkAbility.Focus.FocusBuff.class) != null){
 			buff(MonkEnergy.MonkAbility.Focus.FocusBuff.class).detach();
-			if (sprite != null && sprite.visible) {
+			if (GameScene.isGameSceneActive() && sprite != null && sprite.visible) {
 				Sample.INSTANCE.play(Assets.Sounds.HIT_PARRY, 1, Random.Float(0.96f, 1.05f));
 			}
 			return Messages.get(Monk.class, "parried");
@@ -816,10 +816,10 @@ public class Hero extends Char {
 		
 		Momentum momentum = buff(Momentum.class);
 		if (momentum != null){
-			if (sprite instanceof HeroSprite) ((HeroSprite)sprite).sprint(momentum.freerunning() ? 1.5f : 1f);
+			if (GameScene.isGameSceneActive() && sprite instanceof HeroSprite) ((HeroSprite)sprite).sprint(momentum.freerunning() ? 1.5f : 1f);
 			speed *= momentum.speedMultiplier();
 		} else {
-			if (sprite instanceof HeroSprite) ((HeroSprite)sprite).sprint(1f);
+			if (GameScene.isGameSceneActive() && sprite instanceof HeroSprite) ((HeroSprite)sprite).sprint(1f);
 		}
 
 		NaturesPower.naturesPowerTracker natStrength = buff(NaturesPower.naturesPowerTracker.class);
@@ -1031,7 +1031,7 @@ public class Hero extends Char {
 	}
 	
 	private void ready() {
-		if (sprite != null && sprite.looping()) sprite.idle();
+		if (GameScene.isGameSceneActive() && sprite != null && sprite.looping()) sprite.idle();
 		curAction = null;
 		damageInterrupt = true;
 		waitOrPickup = false;
@@ -1132,7 +1132,7 @@ public class Hero extends Char {
 		if (ch.isAlive() && ch.canInteract(this)) {
 			
 			ready();
-			if (sprite != null) sprite.turnTo(pos, ch.pos);
+			if (GameScene.isGameSceneActive() && sprite != null) sprite.turnTo(pos, ch.pos);
 			return ch.interact(this);
 			
 		} else {
@@ -1325,7 +1325,7 @@ public class Hero extends Char {
 					Sample.INSTANCE.play( Assets.Sounds.UNLOCK );
 				}
 				
-				if (sprite != null) {
+				if (GameScene.isGameSceneActive() && sprite != null) {
 					sprite.operate(dst);
 				} else if (heap.type == Type.TOMB || heap.haunted) {
 					// Do not create a Java-only Wraith during the fixed-roster FPS session.
@@ -1394,7 +1394,7 @@ public class Hero extends Char {
 			
 			if (hasKey) {
 				
-				if (sprite != null) {
+				if (GameScene.isGameSceneActive() && sprite != null) {
 					sprite.operate(doorCell);
 				} else {
 					onOperateComplete();
@@ -1427,7 +1427,7 @@ public class Hero extends Char {
 					|| Dungeon.level.map[action.dst] == Terrain.MINE_CRYSTAL
 					|| Dungeon.level.map[action.dst] == Terrain.MINE_BOULDER)
 				&& Dungeon.level.insideMap(action.dst)){
-				if (sprite == null) {
+				if (!GameScene.isGameSceneActive() || sprite == null) {
 					// Mining is not exposed by the FPS interaction HUD; cancel a stale
 					// turn-based mining action rather than invoking a missing animation.
 					ready();
@@ -1589,14 +1589,14 @@ public class Hero extends Char {
 					&& (HP / (float)HT) <= 0.5f){
 				int shieldAmt = 1 + 2*pointsInTalent(Talent.AGGRESSIVE_BARRIER);
 				Buff.affect(this, Barrier.class).setShield(shieldAmt);
-				if (sprite != null) {
+				if (GameScene.isGameSceneActive() && sprite != null) {
 					sprite.showStatusWithIcon(CharSprite.POSITIVE, Integer.toString(shieldAmt), FloatingText.SHIELDING);
 				}
 				Buff.affect(this, Talent.AggressiveBarrierCooldown.class, 50f);
 
 			}
 			//attack target cleared on onAttackComplete
-			if (sprite != null) {
+			if (GameScene.isGameSceneActive() && sprite != null) {
 				sprite.attack(attackTarget.pos);
 			} else {
 				// FPS damage is resolved by Rust. Never run Hero.onAttackComplete()
@@ -1639,7 +1639,7 @@ public class Hero extends Char {
 			Buff.affect(Dungeon.hero, Talent.PatientStrikeTracker.class).pos = Dungeon.hero.pos;
 		}
 		if (!fullRest) {
-			if (sprite != null) {
+			if (GameScene.isGameSceneActive() && sprite != null) {
 				sprite.showStatus(CharSprite.DEFAULT, Messages.get(this, "wait"));
 			}
 		}
@@ -2028,7 +2028,7 @@ public class Hero extends Char {
 
 			int oldPos = pos;
 			move(step);
-			if (sprite != null) sprite.move(oldPos, pos);
+			if (GameScene.isGameSceneActive() && sprite != null) sprite.move(oldPos, pos);
 
 			spend( delay / speed() );
 			
@@ -2215,7 +2215,7 @@ public class Hero extends Char {
 		
 		if (levelUp) {
 			
-			if (sprite != null) {
+			if (GameScene.isGameSceneActive() && sprite != null) {
 				GLog.newLine();
 				GLog.p( Messages.get(this, "new_level") );
 				sprite.showStatus( CharSprite.POSITIVE, Messages.get(Hero.class, "level_up") );
@@ -2256,7 +2256,7 @@ public class Hero extends Char {
 
 		boolean added = super.add( buff );
 
-		if (sprite != null && added) {
+		if (GameScene.isGameSceneActive() && sprite != null && added) {
 			String msg = buff.heroMessage();
 			if (msg != null){
 				GLog.w(msg);
@@ -2736,7 +2736,7 @@ public class Hero extends Char {
 		}
 		
 		if (intentional) {
-			if (sprite != null) {
+			if (GameScene.isGameSceneActive() && sprite != null) {
 				sprite.showStatus(CharSprite.DEFAULT, Messages.get(this, "search"));
 				sprite.operate(pos);
 			}
