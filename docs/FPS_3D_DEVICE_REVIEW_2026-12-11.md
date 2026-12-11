@@ -12,13 +12,13 @@ The world plane is X/Y and world up is +Z. This matters when translating the bri
 
 ### 1. Rat sprite atlas orientation
 
-In `FpsGpuRenderer.appendRatBillboard()`, the bottom quad vertices currently sample `vTop` and top vertices sample `vBottom`. This puts the head at the feet. Swap only the per-frame V assignment: floor/bottom vertices sample `vBottom`; top vertices sample `vTop`. Keep horizontal U flipping independent. Do not alter the full-screen framebuffer UVs; PR #472 fixed that different issue.
+In `FpsGpuRenderer.appendRatBillboard()`, `TextureFilm` defines atlas rows in top-down Pixmap coordinates and LibGDX uploads the first image row at GL V=0. Therefore the head/top vertices must sample `vTop` (the first row edge), while floor/bottom vertices sample `vBottom` (the last row edge). Keep horizontal U flipping independent. Do not alter the full-screen framebuffer UVs; PR #472 fixed that different issue.
 
 Keep the lower quad edge exactly at the sampled per-cell floor height. The top is currently `floorZ + 0.86` and should remain floor-anchored unless a real device screenshot demonstrates that the rat sprite itself needs a different scale.
 
 ### 2. Door axis
 
-The map uses X/Y as its floor plane. A doorway whose adjacent walls are north and south has a passage running along X, so the leaf's horizontal width must run along Y (with its height along Z). The current `door_runs_along_y()` returns false in precisely that case; reverse the orientation test and add unit tests for both horizontal and vertical corridors. Keep the Java leaf transform, Rust panel metadata and static frame aligned. Do not infer the axis from one neighbor alone when the corridor is ambiguous.
+The map uses X/Y as its floor plane. A doorway whose adjacent walls are north and south has a passage running along X, so the leaf's horizontal width must run along Y (with its height along Z). Rust `door_runs_along_y()` now exports that axis and has unit tests for both corridor directions. Java applies the axis using direct conditional world scaling (width on Y when `alongY`, otherwise width on X), avoiding rotation-order ambiguity with non-uniform scale. Keep the panel shift on the same width axis and the static frame/collision authoritative.
 
 ### 3. Camera height / shared aim origin
 
@@ -181,3 +181,24 @@ The visual guard is now stricter than a null check: actor/UI presentation runs o
 - `Hero` speed/ready/interact/open/unlock/move/search visuals run only in GameScene. Without it, the original open/unlock completion callback executes synchronously, while unsupported mining is canceled.
 - The sprite-less legacy Hero attack path clears its stale action and advances without calling Hero's Java melee completion handler; Rust remains the sole FPS damage authority.
 
+
+
+### Screenshot regression follow-up (2026-12-11)
+
+The user's latest device screenshots showed the rat billboard upside down again and the door leaf edge-on/parallel to the corridor. The prior successful compile did not prove either visual result on device.
+- Corrected rat V mapping using the actual `TextureFilm` top-down atlas convention: head vertices sample `vTop`, floor vertices sample `vBottom`. The fullscreen framebuffer UVs are intentionally untouched.
+- Replaced the door's rotate-then-nonuniform-scale matrix composition with explicit axis-specific scale. The source panel mesh width is local X; `alongY` now scales its width onto world Y, otherwise onto world X. Door opening translation follows that same width axis.
+- Rust corridor-axis tests remain the source-of-truth regression tests. The new Android build and another physical-device screenshot are required before calling these visual bugs fixed.
+
+
+### Screenshot follow-up correction (second pass)
+
+The previous UV patch was still inverted: it assigned the atlas top row to the billboard floor. The correct mapping is now explicit: floor vertices sample `vBottom`, head vertices sample `vTop`. This accounts for OpenGL's lower-left texture coordinate origin after Pixmap upload. Horizontal facing flips remain independent.
+
+Door-axis source audit on this branch:
+- Rust `door_runs_along_y()` returns true when north/south walls bound an east/west passage, and false when west/east walls bound a north/south passage.
+- Unit test `door_leaf_axis_is_perpendicular_to_the_passage` covers both cases.
+- Rust exports the same `along_y` flag through `nativeCopyDoorPanelData`; Java scales the leaf's local-X width onto world Y when true, otherwise world X, and moves the opening leaf on that same axis.
+- This is source-level agreement, not proof of the screenshot outcome. If the next device capture still shows an edge-on leaf, capture the actual door tile's four neighbor tile IDs and the exported `along_y` value; do not blindly invert the renderer again.
+
+The prior APK predates this second-pass UV correction. A fresh Android build and physical-device review are required.

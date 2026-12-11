@@ -612,8 +612,16 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 float height = Math.max(0.1f, top - bottom);
 
                 doorModelMatrix.setToTranslation(x, y, bottom);
-                doorModelMatrix.rotate(Vector3.Z, alongY ? 90.0f : 0.0f);
-                doorModelMatrix.scale(0.85f, 0.14f, height);
+                // The source panel mesh is authored with its width on local X
+                // and thickness on local Y. Scale directly into the selected
+                // world axis instead of rotating a non-uniformly scaled matrix:
+                // alongY=true means the leaf spans world Y, perpendicular to
+                // an east/west passage; false means it spans world X.
+                if (alongY) {
+                    doorModelMatrix.scale(0.14f, 0.85f, height);
+                } else {
+                    doorModelMatrix.scale(0.85f, 0.14f, height);
+                }
                 setWorldUniforms(worldCamera, flashPosition, flash, lampPosition, lampDirection,
                         lampIntensity, 0.075f, doorModelMatrix);
                 doorPanelMesh.render(worldShader, GL20.GL_TRIANGLES);
@@ -1245,8 +1253,11 @@ public final class FpsGpuRenderer implements AutoCloseable {
         float rightVertexX = x + rightX * halfWidth;
         float rightVertexY = y + rightY * halfWidth;
         int at = ratBillboardVertexCount * 5;
-        // OpenGL V=0 is the bottom of the uploaded atlas. Sample the lower
-        // edge of this frame at floor vertices and its upper edge at the head.
+        // Pixmap/TextureFilm frame coordinates are top-down, but OpenGL's
+        // uploaded texture rows are addressed from the lower edge: V=0 samples
+        // the bottom row of the image. Therefore the billboard's floor vertices
+        // must sample the frame's bottom and its head vertices the frame's top.
+        // Keep horizontal facing flips independent from this vertical mapping.
         at = writeBillboardVertex(ratBillboardVertices, at, leftX, leftY, floorZ, uLeft, vBottom);
         at = writeBillboardVertex(ratBillboardVertices, at, rightVertexX, rightVertexY,
                 floorZ, uRight, vBottom);
