@@ -234,6 +234,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private final PerspectiveCamera worldCamera = new PerspectiveCamera();
     private final PerspectiveCamera weaponCamera = new PerspectiveCamera();
     private final Matrix4 modelMatrix = new Matrix4();
+    private final Matrix4 doorModelMatrix = new Matrix4();
     private final Matrix4 identityMatrix = new Matrix4();
     private final Vector3 right = new Vector3();
     private final Vector3 up = new Vector3();
@@ -522,11 +523,11 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 float y = centerY + (alongY ? shift : 0.0f);
                 float height = Math.max(0.1f, top - bottom);
 
-                modelMatrix.setToTranslation(x, y, bottom);
-                modelMatrix.rotate(Vector3.Z, alongY ? 90.0f : 0.0f);
-                modelMatrix.scale(0.85f, 0.14f, height);
+                doorModelMatrix.setToTranslation(x, y, bottom);
+                doorModelMatrix.rotate(Vector3.Z, alongY ? 90.0f : 0.0f);
+                doorModelMatrix.scale(0.85f, 0.14f, height);
                 setWorldUniforms(worldCamera, flashPosition, flash, lampPosition, lampDirection,
-                        lampIntensity, 0.075f, modelMatrix);
+                        lampIntensity, 0.075f, doorModelMatrix);
                 doorPanelMesh.render(worldShader, GL20.GL_TRIANGLES);
             }
         } finally {
