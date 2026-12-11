@@ -1098,7 +1098,10 @@ public abstract class Char extends Actor {
 			}
 			hitMissIcon = -1;
 
-			sprite.showStatusWithIcon(CharSprite.NEGATIVE, Integer.toString(dmg + shielded), icon);
+			// Damage and HP updates are authoritative; only the floating text is optional.
+			if (sprite != null) {
+				sprite.showStatusWithIcon(CharSprite.NEGATIVE, Integer.toString(dmg + shielded), icon);
+			}
 		}
 
 		if (HP < 0) HP = 0;
