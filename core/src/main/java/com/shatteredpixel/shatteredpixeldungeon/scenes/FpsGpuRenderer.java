@@ -238,6 +238,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private final Matrix4 identityMatrix = new Matrix4();
     private final Vector3 right = new Vector3();
     private final Vector3 up = new Vector3();
+    private final Vector3 cameraDirection = new Vector3();
     private final Vector3 weaponPosition = new Vector3();
     private final Vector3 weaponForward = new Vector3();
     private final Vector3 weaponUp = new Vector3();
@@ -593,14 +594,14 @@ public final class FpsGpuRenderer implements AutoCloseable {
         // Keep the render basis identical to the Rust controller convention:
         // yaw zero looks along +Y, camera-right is +X, and world-up is +Z.
         // Derive up from right x forward so it cannot accidentally point down.
-        Vector3 direction = new Vector3(
+        cameraDirection.set(
                 sinYaw * cosPitch,
                 cosYaw * cosPitch,
                 sinPitch).nor();
         right.set(cosYaw, -sinYaw, 0.0f).nor();
-        Vector3 cameraUp = new Vector3(right).crs(direction).nor();
+        up.set(right).crs(cameraDirection).nor();
         float roll = state[RustFpsBridge.CAMERA_ROLL];
-        cameraUp.rotate(direction, (float)Math.toDegrees(roll)).nor();
+        up.rotate(cameraDirection, (float)Math.toDegrees(roll)).nor();
 
         worldCamera.viewportWidth = width;
         worldCamera.viewportHeight = height;
@@ -613,18 +614,17 @@ public final class FpsGpuRenderer implements AutoCloseable {
         worldCamera.far = 48.0f;
         // Apply Rust's bodycam lateral sway along the actual camera-right
         // basis so the world and the attached AK/paws share the same offset.
-        right.set(direction).crs(cameraUp).nor();
+        right.set(cameraDirection).crs(up).nor();
         worldCamera.position.set(
                 state[RustFpsBridge.PLAYER_X],
                 state[RustFpsBridge.PLAYER_Y],
                 1.36f + state[RustFpsBridge.PLAYER_FLOOR_HEIGHT]
                         + state[RustFpsBridge.CAMERA_OFFSET_Y])
                 .mulAdd(right, state[RustFpsBridge.CAMERA_OFFSET_X]);
-        worldCamera.direction.set(direction);
-        worldCamera.up.set(cameraUp);
+        worldCamera.direction.set(cameraDirection);
+        worldCamera.up.set(up);
         worldCamera.update();
 
-        up.set(cameraUp);
     }
 
     private void configureWeaponCamera(int width, int height, float[] state) {
