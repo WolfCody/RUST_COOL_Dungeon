@@ -10,10 +10,10 @@ If the native Rust mixer cannot start on a device, FPS-world SFX should be clear
 
 ## Current source audit (2026-12-10)
 
-- `core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/fps/FpsAudio.java` loads the approved AK reports, the recorded Saiga-12 report, casing variants, mechanical and footstep assets, plus the procedural shotgun-hull placeholder, then calls Rust JNI to initialize Kira. It does not create or play LibGDX `Sound` objects for FPS events; native-audio failure leaves FPS-world SFX silent.
-- `core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/utils/RustFpsBridge.java` sends one-shot event flags and master volume only when events occur. A separate allocation-free, three-float JNI call refreshes the Kira listener pose each FPS frame, so active tails continue to pan and attenuate as the player moves or turns.
+- `core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/fps/FpsAudio.java` loads the approved AK reports, the recorded Saiga-12 report, supporting casing payloads, mechanical and footstep assets, then calls Rust JNI to initialize Kira. Casing/hull payloads are retained for the existing JNI contract but are not played by the active mixer. It does not create or play LibGDX `Sound` objects for FPS events; native-audio failure leaves FPS-world SFX silent.
+- `core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/utils/RustFpsBridge.java` sends one-shot event flags and master volume only when events occur. A separate allocation-free, three-float JNI call refreshes the Kira listener pose each FPS frame, so active one-shot sounds remain spatially positioned as the player moves or turns.
 - `rust/crates/dungeon-audio-android/src/audio_engine.rs` owns Kira/CPAL/AAudio, the spatial listener, decoded assets and event playback. Kira spatial tracks attenuate and pan local muzzle reports, reload sounds and alternating footfalls from their event-time world positions. Each shot gets a fixed-position spatial parent with a direct report and low-pass bass-body path. Gun-report reverb and all casing/hull playback are disabled to prevent the metallic ringing previously heard on phone speakers. The AK report selector varies the source take and playback rate.
-- `rust/crates/dungeon-audio/src/lib.rs` still contains deterministic procedural generators for the legacy Saiga-12 and shotgun-hull effects. The active FPS mixer now loads the actual Saiga-12 firing report from the dedicated CC0 recording; only the shotgun-hull effect remains procedural in the active sound path.
+- `rust/crates/dungeon-audio/src/lib.rs` still contains deterministic procedural generators for legacy Saiga-12 and shotgun-hull effects. The active FPS mixer uses the dedicated CC0 Saiga-12 firing recording; casing and hull effects are currently silent.
 - `docs/ASSET_ATTRIBUTION.md` records the four CC0 firearm report takes and their conversion provenance. Keep that license/provenance record current when adding or replacing audio.
 
 ## Shot construction: layered, not just louder
@@ -91,7 +91,7 @@ The desired impression is weight and pressure, not unrestricted digital clipping
 5. [x] Add a pure Rust spatial pose/mix calculation and tests for coordinate conversion, listener facing, left/right footfall placement, finite inputs, near/far, indoor/outdoor and blocked/unblocked cases.
 6. [x] Add Kira's spatial listener and source tracks; keep the direct report and filtered bass body on separate paths, vary approved takes by ±3%, and retain per-shot emitter positions while samples finish. Gun-report reverb and casing/hull transients remain disabled pending device verification.
 7. Add actual remote-source audio only when the relevant Rust gameplay event exposes a stable source position and wall-query result. Do not fake propagation delay for the player's own muzzle.
-8. Run Rust formatting, workspace tests, Clippy with warnings denied, and the Android APK/JNI workflow. Then verify report, bass, tail and wall filtering on a physical Android device before calling the sound realistic.
+8. Run Rust formatting, workspace tests, Clippy with warnings denied, and the Android APK/JNI workflow. Then verify the direct report and bass body—and confirm that no unwanted metallic ring follows the shot—on a physical Android device.
 
 
 ## Implementation progress — branch `feature/rust-spatial-firearm-audio`
@@ -120,5 +120,5 @@ The following source changes are present in the current draft implementation:
 - The immediate muzzle report is sharp and weighty without clipping; mechanical parts are distinct but not exaggerated.
 - Indoor and outdoor responses differ audibly; blocked remote sounds are attenuated and muffled.
 - The propagation-delay model is unit-tested but not yet wired to remote events; local weapon sounds remain immediate.
-- Rapid follow-up shots do not truncate previous tails.
+- Rapid follow-up shots do not truncate previous direct-report or bass-body samples.
 - The Android debug APK packages the Rust audio JNI library, and playback is verified on a real device.
