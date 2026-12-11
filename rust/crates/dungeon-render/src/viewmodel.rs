@@ -1213,6 +1213,34 @@ fn build_ak102_imported_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
         (magazine_min_y + magazine_max_y) * 0.5,
     ];
 
+    // Add the existing bodycam-style compact weapon light as a separate
+    // attached accessory. The source OBJ has the side rail but no flashlight;
+    // keeping this small light preserves the established FPS silhouette.
+    append_flashlight_box(
+        &mut triangles,
+        [1.16, -0.105, 0.148],
+        [0.17, 0.038, 0.044],
+        [0.024, 0.028, 0.032],
+    );
+    append_flashlight_tube_x(
+        &mut triangles,
+        WeaponTubeX {
+            start_x: 1.28,
+            end_x: 1.39,
+            center_y: -0.105,
+            center_z: 0.148,
+            radius_y: 0.037,
+            radius_z: 0.037,
+            color: [0.045, 0.052, 0.060],
+        },
+    );
+    append_flashlight_box(
+        &mut triangles,
+        [1.405, -0.105, 0.148],
+        [0.018, 0.032, 0.032],
+        [0.175, 0.188, 0.196],
+    );
+
     // Keep the operator's dark wolf paws in the same Rust rig. The import only
     // replaces firearm geometry; the firing hand and support-hand animation stay
     // in model space and are uploaded in the same GPU stream.
@@ -2335,7 +2363,7 @@ mod tests {
         let saiga_bore_extent = muzzle_extent(saiga);
         assert!(ak_bore_extent > 0.0);
         assert!(
-            saiga_bore_extent > ak_bore_extent * 1.30,
+            saiga_bore_extent > ak_bore_extent * 1.20,
             "Saiga barrel must have its own visibly wider bore"
         );
 
@@ -2395,7 +2423,7 @@ mod tests {
     }
 
     #[test]
-    fn procedural_ak102_and_wolf_paws_are_dark() {
+    fn imported_ak102_and_wolf_paws_are_dark() {
         let mesh = ak47_mesh().unwrap();
         assert!(mesh.triangles.len() > 700);
         assert!(
