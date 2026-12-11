@@ -49,6 +49,19 @@ pub enum ProjectileError {
     Hitscan(HitscanError),
 }
 
+impl core::fmt::Display for ProjectileError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::InvalidDelta => f.write_str("projectile delta must be finite and positive"),
+            Self::InvalidShot => f.write_str("projectile shot parameters are invalid"),
+            Self::CapacityExceeded => f.write_str("active projectile capacity is exhausted"),
+            Self::Hitscan(error) => write!(f, "projectile collision query failed: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for ProjectileError {}
+
 /// Owns all active player projectiles for one FPS session.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProjectileSystem {
@@ -116,7 +129,7 @@ impl ProjectileSystem {
         }
         let up = cross(right, forward)
             .normalized()
-            .ok_or(ProjectileError::InvalidShot)?;
+            .map_err(|_| ProjectileError::InvalidShot)?;
 
         let muzzle_forward = wall_distance
             .map(|distance| MUZZLE_FORWARD_OFFSET.min((distance - 0.035).max(0.0)))
