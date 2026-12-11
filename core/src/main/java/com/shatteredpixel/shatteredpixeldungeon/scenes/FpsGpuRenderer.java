@@ -315,6 +315,11 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private final Vector3 beamRight = new Vector3();
     private final Vector3 beamUp = new Vector3();
     private final Vector3 tracerEnd = new Vector3();
+    private final Vector3 impactSparkBasisRight = new Vector3();
+    private final Vector3 impactSparkBasisUp = new Vector3();
+    private final Vector3 impactSparkDirection = new Vector3();
+    private final Vector3 impactSparkStart = new Vector3();
+    private final Vector3 impactSparkEnd = new Vector3();
     private final Vector3 beamWorldUp = new Vector3(0.0f, 0.0f, 1.0f);
     private final float[] flashlightBeamVertices =
             new float[MAX_BEAM_VERTICES * BEAM_VERTEX_STRIDE];
@@ -530,6 +535,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             // Draw the authoritative Rust shot segment before clearing depth for the
             // foreground weapon. The world depth buffer occludes the additive tracer.
             drawTracer(gl, flashPosition, state);
+            drawImpactSparks(gl, state);
 
             // A separate foreground depth pass: retain world colour, clear only
             // depth, then depth-test the rifle and attached wolf paws together.
@@ -901,6 +907,82 @@ public final class FpsGpuRenderer implements AutoCloseable {
             beamShader.setUniformMatrix("u_projViewTrans", worldCamera.combined);
             beamShader.setUniformf("u_intensity", 1.0f);
             flashlightBeamMesh.render(beamShader, GL20.GL_TRIANGLES, 0, offset / BEAM_VERTEX_STRIDE);
+        } finally {
+            beamShader.end();
+            gl.glDepthMask(true);
+            gl.glDisable(GL30.GL_BLEND);
+            if (cullingWasEnabled) {
+                gl.glEnable(GL30.GL_CULL_FACE);
+            }
+        }
+    }
+
+    private void drawImpactSparks(GL30 gl, float[] state) {
+        int data = RustFpsBridge.IMPACT_FX_DATA_START;
+        float intensity = clamp(state[data + 3], 0.0f, 1.0f);
+        if (intensity <= 0.01f) {
+            return;
+        }
+
+        // The burst is a visual-only camera-facing fan at the authoritative
+        // Rust impact point. Its direction is deterministic, so it allocates
+        // nothing and remains stable across frames.
+        muzzleFlashCenter.set(state[data], state[data + 1], state[data + 2]);
+        impactSparkBasisRight.set(worldCamera.direction).crs(worldCamera.up);
+        if (impactSparkBasisRight.len2() <= 0.000001f) {
+            impactSparkBasisRight.set(1.0f, 0.0f, 0.0f);
+        }
+        impactSparkBasisRight.nor();
+        impactSparkBasisUp.set(impactSparkBasisRight).crs(worldCamera.direction).nor();
+
+        float age = 1.0f - intensity;
+        float travel = age * 0.10f;
+        float streakLength = 0.018f + intensity * 0.040f;
+        float phase = (muzzleFlashCenter.x * 0.73f + muzzleFlashCenter.y * 0.41f) * 0.37f;
+        int offset = 0;
+        for (int i = 0; i < 6; i++) {
+            float angle = phase + i * 1.04719755f;
+            float cosine = (float)Math.cos(angle);
+            float sine = (float)Math.sin(angle);
+            impactSparkDirection.set(impactSparkBasisRight).scl(cosine)
+                    .mulAdd(impactSparkBasisUp, sine);
+            impactSparkStart.set(muzzleFlashCenter)
+                    .mulAdd(impactSparkDirection, travel);
+            impactSparkEnd.set(impactSparkStart)
+                    .mulAdd(impactSparkDirection, streakLength * (0.70f + 0.30f * (i & 1)));
+
+            beamUp.set(impactSparkEnd).sub(impactSparkStart).nor();
+            beamRight.set(beamUp).crs(worldCamera.direction);
+            if (beamRight.len2() <= 0.000001f) {
+                beamRight.set(worldCamera.up).crs(beamUp);
+            }
+            if (beamRight.len2() <= 0.000001f) {
+                beamRight.set(1.0f, 0.0f, 0.0f);
+            }
+            beamRight.nor();
+
+            offset = appendTracerQuad(offset, impactSparkStart, impactSparkEnd, 0.0028f,
+                    1.0f, 0.31f, 0.045f, intensity * 0.82f);
+            offset = appendTracerQuad(offset, impactSparkStart, impactSparkEnd, 0.00075f,
+                    1.0f, 0.88f, 0.58f, intensity);
+        }
+        if (offset == 0) {
+            return;
+        }
+        flashlightBeamMesh.setVertices(flashlightBeamVertices, 0, offset);
+
+        boolean cullingWasEnabled = gl.glIsEnabled(GL30.GL_CULL_FACE);
+        gl.glEnable(GL30.GL_BLEND);
+        gl.glBlendEquation(GL30.GL_FUNC_ADD);
+        gl.glBlendFunc(GL30.GL_ONE, GL30.GL_ONE);
+        gl.glDepthMask(false);
+        gl.glDisable(GL30.GL_CULL_FACE);
+        beamShader.begin();
+        try {
+            beamShader.setUniformMatrix("u_projViewTrans", worldCamera.combined);
+            beamShader.setUniformf("u_intensity", 1.0f);
+            flashlightBeamMesh.render(beamShader, GL20.GL_TRIANGLES, 0,
+                    offset / BEAM_VERTEX_STRIDE);
         } finally {
             beamShader.end();
             gl.glDepthMask(true);
