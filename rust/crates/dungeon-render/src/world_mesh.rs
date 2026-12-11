@@ -496,6 +496,81 @@ fn append_staircase(
     Ok(())
 }
 
+fn door_runs_along_y(full_walls: &[bool], width: usize, height: usize, x: usize, y: usize) -> bool {
+    let west = x > 0 && full_walls[y * width + x - 1];
+    let east = x + 1 < width && full_walls[y * width + x + 1];
+    let north = y > 0 && full_walls[(y - 1) * width + x];
+    let south = y + 1 < height && full_walls[(y + 1) * width + x];
+
+    if west && east {
+        true
+    } else if north && south {
+        false
+    } else if west || east {
+        true
+    } else if north || south {
+        false
+    } else {
+        true
+    }
+}
+
+fn append_solid_box(
+    vertices: &mut Vec<f32>,
+    min: [f32; 3],
+    max: [f32; 3],
+    color: [f32; 4],
+) -> Result<(), WorldMeshError> {
+    let [x0, y0, z0] = min;
+    let [x1, y1, z1] = max;
+    if x1 <= x0 || y1 <= y0 || z1 <= z0 {
+        return Ok(());
+    }
+    let uv = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+    append_quad(
+        vertices,
+        [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]],
+        [0.0, 0.0, 1.0],
+        color,
+        uv,
+    )?;
+    append_quad(
+        vertices,
+        [[x0, y1, z0], [x1, y1, z0], [x1, y0, z0], [x0, y0, z0]],
+        [0.0, 0.0, -1.0],
+        color,
+        uv,
+    )?;
+    append_quad(
+        vertices,
+        [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]],
+        [0.0, -1.0, 0.0],
+        color,
+        uv,
+    )?;
+    append_quad(
+        vertices,
+        [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]],
+        [1.0, 0.0, 0.0],
+        color,
+        uv,
+    )?;
+    append_quad(
+        vertices,
+        [[x1, y1, z0], [x0, y1, z0], [x0, y1, z1], [x1, y1, z1]],
+        [0.0, 1.0, 0.0],
+        color,
+        uv,
+    )?;
+    append_quad(
+        vertices,
+        [[x0, y1, z0], [x0, y0, z0], [x0, y0, z1], [x0, y1, z1]],
+        [-1.0, 0.0, 0.0],
+        color,
+        uv,
+    )
+}
+
 const DOOR_FRAME_WOOD: [f32; 4] = [0.16, 0.085, 0.045, 1.0];
 
 /// Static jambs and lintel. The movable wooden leaf is a single shared model
