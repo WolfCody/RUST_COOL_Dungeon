@@ -2230,11 +2230,41 @@ impl BodycamViewmodelLag {
         let inverse_dt = delta_seconds.recip();
         let yaw_rate = yaw_delta * inverse_dt;
         let pitch_rate = pitch_delta * inverse_dt;
-        self.yaw.advance((yaw_rate * 0.028).clamp(-0.105, 0.105), delta_seconds, 118.0, 21.0, 0.105);
-        self.pitch.advance((-pitch_rate * 0.024).clamp(-0.075, 0.075), delta_seconds, 108.0, 19.0, 0.075);
-        self.roll.advance((-yaw_rate * 0.014).clamp(-0.055, 0.055), delta_seconds, 92.0, 17.0, 0.055);
-        self.lateral.advance((-yaw_rate * 0.0045).clamp(-0.035, 0.035), delta_seconds, 96.0, 18.0, 0.035);
-        self.vertical.advance((-pitch_rate * 0.0035).clamp(-0.025, 0.025), delta_seconds, 96.0, 18.0, 0.025);
+        self.yaw.advance(
+            (yaw_rate * 0.028).clamp(-0.105, 0.105),
+            delta_seconds,
+            118.0,
+            21.0,
+            0.105,
+        );
+        self.pitch.advance(
+            (-pitch_rate * 0.024).clamp(-0.075, 0.075),
+            delta_seconds,
+            108.0,
+            19.0,
+            0.075,
+        );
+        self.roll.advance(
+            (-yaw_rate * 0.014).clamp(-0.055, 0.055),
+            delta_seconds,
+            92.0,
+            17.0,
+            0.055,
+        );
+        self.lateral.advance(
+            (-yaw_rate * 0.0045).clamp(-0.035, 0.035),
+            delta_seconds,
+            96.0,
+            18.0,
+            0.035,
+        );
+        self.vertical.advance(
+            (-pitch_rate * 0.0035).clamp(-0.025, 0.025),
+            delta_seconds,
+            96.0,
+            18.0,
+            0.025,
+        );
         Ok(())
     }
 
@@ -2295,8 +2325,8 @@ pub fn bodycam_viewmodel_transform(
 
     let basis = camera.basis();
     let forward = basis.forward;
-    let up = normalize3(rotate3(basis.up, forward, camera_roll))
-        .ok_or(ViewmodelError::NonFinitePose)?;
+    let up =
+        normalize3(rotate3(basis.up, forward, camera_roll)).ok_or(ViewmodelError::NonFinitePose)?;
     let right = normalize3(cross3(forward, up)).ok_or(ViewmodelError::NonFinitePose)?;
     let camera_position = add3(camera.position, scale3(right, camera_offset_x));
 
@@ -2309,7 +2339,10 @@ pub fn bodycam_viewmodel_transform(
         add3(
             add3(
                 camera_position,
-                scale3(forward, if active_saiga12 { 1.00 } else { 1.04 } - recoil * 0.16),
+                scale3(
+                    forward,
+                    if active_saiga12 { 1.00 } else { 1.04 } - recoil * 0.16,
+                ),
             ),
             scale3(
                 right,
@@ -2318,10 +2351,7 @@ pub fn bodycam_viewmodel_transform(
         ),
         scale3(
             up,
-            (if active_saiga12 { -0.22 } else { -0.21 })
-                + bob_y
-                - recoil * 0.070
-                + lag.vertical,
+            (if active_saiga12 { -0.22 } else { -0.21 }) + bob_y - recoil * 0.070 + lag.vertical,
         ),
     );
 
@@ -2346,11 +2376,17 @@ pub fn bodycam_viewmodel_transform(
     let kick_angle = recoil * 0.47;
     let (kick_sin, kick_cos) = kick_angle.sin_cos();
     let axis_x = scale3(
-        add3(scale3(barrel_forward, kick_cos), scale3(weapon_up, kick_sin)),
+        add3(
+            scale3(barrel_forward, kick_cos),
+            scale3(weapon_up, kick_sin),
+        ),
         scale,
     );
     let axis_y = scale3(
-        sub3(scale3(weapon_up, kick_cos), scale3(barrel_forward, kick_sin)),
+        sub3(
+            scale3(weapon_up, kick_cos),
+            scale3(barrel_forward, kick_sin),
+        ),
         scale,
     );
     let axis_z = scale3(
@@ -2359,10 +2395,22 @@ pub fn bodycam_viewmodel_transform(
     );
 
     let matrix = [
-        axis_x.x, axis_x.y, axis_x.z, 0.0,
-        axis_y.x, axis_y.y, axis_y.z, 0.0,
-        axis_z.x, axis_z.y, axis_z.z, 0.0,
-        weapon_position.x, weapon_position.y, weapon_position.z, 1.0,
+        axis_x.x,
+        axis_x.y,
+        axis_x.z,
+        0.0,
+        axis_y.x,
+        axis_y.y,
+        axis_y.z,
+        0.0,
+        axis_z.x,
+        axis_z.y,
+        axis_z.z,
+        0.0,
+        weapon_position.x,
+        weapon_position.y,
+        weapon_position.z,
+        1.0,
     ];
 
     let mesh = if active_saiga12 {
@@ -2386,8 +2434,7 @@ pub fn bodycam_viewmodel_transform(
         ),
         scale3(axis_z, 0.185),
     );
-    let flashlight_direction =
-        normalize3(axis_x).ok_or(ViewmodelError::NonFinitePose)?;
+    let flashlight_direction = normalize3(axis_x).ok_or(ViewmodelError::NonFinitePose)?;
 
     Ok(BodycamViewmodelTransform {
         matrix,
@@ -3211,13 +3258,7 @@ mod tests {
     }
     #[test]
     fn bodycam_matrix_and_muzzle_socket_are_computed_from_one_rust_transform() {
-        let camera = CameraPose::new(
-            Vec3::new(4.5, 5.5, 0.55),
-            0.25,
-            -0.08,
-            1.52,
-        )
-        .unwrap();
+        let camera = CameraPose::new(Vec3::new(4.5, 5.5, 0.55), 0.25, -0.08, 1.52).unwrap();
         let pose = ViewmodelPose {
             recoil: 0.35,
             bob_phase: 1.1,
@@ -3281,5 +3322,4 @@ mod tests {
         assert!(settled.lateral.abs() < 0.0001);
         assert!(settled.vertical.abs() < 0.0001);
     }
-
 }
