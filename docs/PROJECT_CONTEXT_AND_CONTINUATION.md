@@ -730,3 +730,18 @@ Added `GameScene.isActive()` so campaign effects can distinguish the original 2D
 - `Heap.open()` for skeleton/remains only emits the legacy RATTLE particle while GameScene is active. The FPS contextual HUD still hides these heap types.
 These changes skip unsupported presentation/dynamic-spawn callbacks only; they do not delete existing items, heaps, buffs, or ordinary campaign state.
 
+
+
+### 14. Hero actor and spell presentation without HeroSprite
+
+The legacy Hero actor can still be scheduled by ordinary item turn-cost callbacks even while the FPS renderer owns movement and combat. Its optional presentation is now guarded:
+- `Hero.speed()` applies HeroSprite sprint animation only when the sprite is actually a `HeroSprite`; speed modifiers still apply normally.
+- `Hero.ready()`, `actInteract()` and `move()` update actor/action state while skipping missing turn/step visuals.
+- Legacy chest/door animation calls dispatch the original `onOperateComplete()` immediately when there is no sprite. Key consumption, heap opening and terrain unlocks remain in the original callback. Crystal-door discovery particles are emitted only when GameScene is active.
+- A stale mining action is canceled safely if no HeroSprite exists, because mining is not exposed by the current FPS interaction controls.
+- `Hero.actAttack()` does not attempt an old melee sprite animation when sprite-less; Rust remains authoritative for FPS damage. The optional Aggressive Barrier popup is skipped while its actual buff is retained.
+- `Hero.search()` retains the discovery/search calculation but omits its status/operate animation.
+- `SpellSprite.show()` now returns when GameScene or the actor's CharSprite is absent.
+
+The original turn-based actor scheduler, item pickup effects, key use, HP, buffs and Rust-authoritative FPS combat remain separate from these visuals.
+
