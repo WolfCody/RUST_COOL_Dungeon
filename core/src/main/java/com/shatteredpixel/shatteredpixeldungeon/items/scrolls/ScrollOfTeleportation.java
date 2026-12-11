@@ -293,19 +293,19 @@ public class ScrollOfTeleportation extends Scroll {
 
 		// FPS detaches legacy Noosa sprites. Keep campaign movement authoritative
 		// even when the visual sprite, its parent or its emitter is absent.
-		if (ch.sprite != null) {
+		if (GameScene.isGameSceneActive() && ch.sprite != null) {
 			ch.sprite.interruptMotion();
 		}
 
 		if (Dungeon.level.heroFOV[pos] || Dungeon.level.heroFOV[ch.pos]){
 			Sample.INSTANCE.play(Assets.Sounds.TELEPORT);
 		}
-		if (Dungeon.level.heroFOV[ch.pos] && ch != Dungeon.hero ) {
+		if (GameScene.isGameSceneActive() && Dungeon.level.heroFOV[ch.pos] && ch != Dungeon.hero ) {
 			CellEmitter.get(ch.pos).start(Speck.factory(Speck.LIGHT), 0.2f, 3);
 		}
 
 		ch.move(pos, false);
-		if (ch.sprite == null) {
+		if (!GameScene.isGameSceneActive() || ch.sprite == null) {
 			return;
 		}
 		if (ch.pos == pos) {
@@ -332,7 +332,7 @@ public class ScrollOfTeleportation extends Scroll {
 			Sample.INSTANCE.play(Assets.Sounds.TELEPORT);
 		}
 		Dungeon.level.occupyCell(ch);
-		if (ch.sprite == null) {
+		if (!GameScene.isGameSceneActive() || ch.sprite == null) {
 			return;
 		}
 		if (ch.invisible == 0) {
