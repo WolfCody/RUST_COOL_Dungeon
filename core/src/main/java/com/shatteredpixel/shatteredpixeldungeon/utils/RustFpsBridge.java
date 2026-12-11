@@ -47,7 +47,15 @@ public final class RustFpsBridge implements AutoCloseable {
     /** [floor elevation, typed low-poly prop archetype] for each visible floor heap. */
     public static final int ITEM_RENDER_DATA_START = IMPACT_FX_DATA_START + IMPACT_FX_DATA_STRIDE;
     public static final int ITEM_RENDER_DATA_STRIDE = 2;
-    public static final int STATE_FLOATS = ITEM_RENDER_DATA_START + MAX_ITEMS * ITEM_RENDER_DATA_STRIDE;
+    /** Six world-space XYZ/UV vertices per visible RatSprite billboard. */
+    public static final int RAT_BILLBOARD_DATA_START =
+            ITEM_RENDER_DATA_START + MAX_ITEMS * ITEM_RENDER_DATA_STRIDE;
+    public static final int RAT_BILLBOARD_VERTEX_FLOATS = 6 * 5;
+    /** Matching six-vertex ground-shadow quad per rendered rat. */
+    public static final int RAT_SHADOW_DATA_START =
+            RAT_BILLBOARD_DATA_START + MAX_ENEMIES * RAT_BILLBOARD_VERTEX_FLOATS;
+    public static final int STATE_FLOATS =
+            RAT_SHADOW_DATA_START + MAX_ENEMIES * RAT_BILLBOARD_VERTEX_FLOATS;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
