@@ -228,6 +228,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private final ShaderProgram flashShader;
     private final ShaderProgram postShader;
     private final Mesh fullscreenQuad;
+    private final Mesh doorPanelMesh;
     private final Mesh flashlightBeamMesh;
     private final Mesh muzzleFlashMesh;
     private final PerspectiveCamera worldCamera = new PerspectiveCamera();
@@ -330,6 +331,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             throw new IllegalStateException("GLES3 retro post shader failed: " + postShader.getLog());
         }
 
+        doorPanelMesh = createDoorPanelMesh();
         flashlightBeamMesh = new Mesh(false, MAX_BEAM_VERTICES, 0,
                 new VertexAttribute(VertexAttributes.Usage.Position, 3, "a_position"),
                 new VertexAttribute(VertexAttributes.Usage.ColorUnpacked, 4, "a_color"));
@@ -434,6 +436,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
                     flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f);
             drawWorldMesh(itemMesh, itemVertexCount, worldCamera, flashPosition, flash,
                     flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f);
+            drawDoorPanels(gl, doorPanelData, flashPosition, flash,
+                    flashlightPosition, flashlightDirection, flashlightIntensity);
 
             // Translucent volumetric slices are depth-tested against the opaque
             // world, so masonry blocks the beam instead of letting it shine through.
@@ -493,6 +497,43 @@ public final class FpsGpuRenderer implements AutoCloseable {
             mesh.render(worldShader, GL20.GL_TRIANGLES, 0, vertexCount);
         } finally {
             worldShader.end();
+        }
+    }
+
+    private void drawDoorPanels(GL30 gl, float[] panelData, Vector3 flashPosition, float flash,
+                                Vector3 lampPosition, Vector3 lampDirection, float lampIntensity) {
+        if (panelData.length == 0) {
+            return;
+        }
+        boolean cullingWasEnabled = gl.glIsEnabled(GL30.GL_CULL_FACE);
+        gl.glDisable(GL30.GL_CULL_FACE);
+        worldShader.begin();
+        try {
+            for (int offset = 0; offset + RustFpsBridge.DOOR_PANEL_FLOAT_STRIDE <= panelData.length;
+                 offset += RustFpsBridge.DOOR_PANEL_FLOAT_STRIDE) {
+                float centerX = panelData[offset];
+                float centerY = panelData[offset + 1];
+                float bottom = panelData[offset + 2];
+                float top = panelData[offset + 3];
+                boolean alongY = panelData[offset + 4] > 0.5f;
+                float open = clamp(panelData[offset + 5], 0.0f, 1.0f);
+                float shift = 0.88f * open;
+                float x = centerX + (alongY ? 0.0f : shift);
+                float y = centerY + (alongY ? shift : 0.0f);
+                float height = Math.max(0.1f, top - bottom);
+
+                modelMatrix.setToTranslation(x, y, bottom);
+                modelMatrix.rotate(Vector3.Z, alongY ? 90.0f : 0.0f);
+                modelMatrix.scale(0.85f, 0.14f, height);
+                setWorldUniforms(worldCamera, flashPosition, flash, lampPosition, lampDirection,
+                        lampIntensity, 0.075f, modelMatrix);
+                doorPanelMesh.render(worldShader, GL20.GL_TRIANGLES);
+            }
+        } finally {
+            worldShader.end();
+            if (cullingWasEnabled) {
+                gl.glEnable(GL30.GL_CULL_FACE);
+            }
         }
     }
 
@@ -1585,6 +1626,65 @@ public final class FpsGpuRenderer implements AutoCloseable {
         return createMesh(true, vertexCount);
     }
 
+    private static Mesh createDoorPanelMesh() {
+        FloatBuilder vertices = new FloatBuilder(STRIDE * 60);
+        appendDoorBox(vertices);
+        appendDoorInset(vertices, -0.081f, -1.0f);
+        appendDoorInset(vertices, 0.081f, 1.0f);
+        Mesh mesh = createWorldMesh(vertices.size / STRIDE);
+        mesh.setVertices(vertices.data, 0, vertices.size);
+        return mesh;
+    }
+
+    private static void appendDoorBox(FloatBuilder out) {
+        float x0 = -0.5f, x1 = 0.5f, y0 = -0.08f, y1 = 0.08f, z0 = 0.0f, z1 = 1.0f;
+        float[] wood = {0.235f, 0.125f, 0.064f};
+        appendDoorQuad(out, x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1,
+                0, -1, 0, wood);
+        appendDoorQuad(out, x0, y1, z0, x0, y1, z1, x1, y1, z1, x1, y1, z0,
+                0, 1, 0, wood);
+        appendDoorQuad(out, x0, y1, z0, x0, y0, z0, x0, y0, z1, x0, y1, z1,
+                -1, 0, 0, wood);
+        appendDoorQuad(out, x1, y0, z0, x1, y1, z0, x1, y1, z1, x1, y0, z1,
+                1, 0, 0, wood);
+        appendDoorQuad(out, x0, y1, z0, x1, y1, z0, x1, y0, z0, x0, y0, z0,
+                0, 0, -1, wood);
+        appendDoorQuad(out, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1,
+                0, 0, 1, wood);
+    }
+
+    private static void appendDoorInset(FloatBuilder out, float faceY, float normalY) {
+        float[] inset = {0.125f, 0.065f, 0.033f};
+        float x0 = -0.38f, x1 = 0.38f;
+        appendDoorQuad(out, x0, faceY, 0.13f, x1, faceY, 0.13f,
+                x1, faceY, 0.43f, x0, faceY, 0.43f,
+                0, normalY, 0, inset);
+        appendDoorQuad(out, x0, faceY, 0.58f, x1, faceY, 0.58f,
+                x1, faceY, 0.88f, x0, faceY, 0.88f,
+                0, normalY, 0, inset);
+    }
+
+    private static void appendDoorQuad(FloatBuilder out,
+                                       float ax, float ay, float az,
+                                       float bx, float by, float bz,
+                                       float cx, float cy, float cz,
+                                       float dx, float dy, float dz,
+                                       float nx, float ny, float nz, float[] color) {
+        appendDoorVertex(out, ax, ay, az, nx, ny, nz, 0.0f, 0.0f, color);
+        appendDoorVertex(out, bx, by, bz, nx, ny, nz, 1.0f, 0.0f, color);
+        appendDoorVertex(out, cx, cy, cz, nx, ny, nz, 1.0f, 1.0f, color);
+        appendDoorVertex(out, ax, ay, az, nx, ny, nz, 0.0f, 0.0f, color);
+        appendDoorVertex(out, cx, cy, cz, nx, ny, nz, 1.0f, 1.0f, color);
+        appendDoorVertex(out, dx, dy, dz, nx, ny, nz, 0.0f, 1.0f, color);
+    }
+
+    private static void appendDoorVertex(FloatBuilder out, float x, float y, float z,
+                                         float nx, float ny, float nz, float u, float v,
+                                         float[] color) {
+        out.vertex(x, y, z, nx, ny, nz, u, v,
+                color[0], color[1], color[2], 1.0f);
+    }
+
     private static Mesh createDynamicWorldMesh(int vertexCount) {
         return createMesh(false, vertexCount);
     }
@@ -1619,6 +1719,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             sceneBuffer.dispose();
         }
         fullscreenQuad.dispose();
+        doorPanelMesh.dispose();
         flashlightBeamMesh.dispose();
         muzzleFlashMesh.dispose();
         worldShader.dispose();
