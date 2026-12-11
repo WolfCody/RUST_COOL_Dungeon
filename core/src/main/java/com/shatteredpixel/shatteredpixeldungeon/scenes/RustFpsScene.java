@@ -282,12 +282,14 @@ public final class RustFpsScene extends PixelScene {
             return;
         }
         Dungeon.gold -= price;
+        RadioMedkit ownedMedkit = (RadioMedkit)Dungeon.hero.belongings.getItem(RadioMedkit.class);
+        if (ownedMedkit == null) ownedMedkit = medkit;
         if (Dungeon.quickslot.getItem(1) == null) {
-            Dungeon.quickslot.setSlot(1, medkit);
+            Dungeon.quickslot.setSlot(1, ownedMedkit);
         } else {
             for (int slot = 0; slot < QuickSlot.SIZE; slot++) {
                 if (Dungeon.quickslot.getItem(slot) == null) {
-                    Dungeon.quickslot.setSlot(slot, medkit);
+                    Dungeon.quickslot.setSlot(slot, ownedMedkit);
                     break;
                 }
             }
@@ -399,7 +401,6 @@ public final class RustFpsScene extends PixelScene {
 
     @Override
     public void onPause() {
-        clearInputState();
         super.onPause();
     }
 
@@ -1295,7 +1296,10 @@ public final class RustFpsScene extends PixelScene {
             int screenWidth = Gdx.graphics.getWidth();
             int screenHeight = Gdx.graphics.getHeight();
             if (radioShopOpen) {
-                if (isHudHit(screenX, screenY, screenWidth, screenHeight,
+                int radioSlot = quickSlotAt(screenX, screenY, screenWidth, screenHeight);
+                if (radioSlot >= 0 && Dungeon.quickslot.getItem(radioSlot) instanceof OperatorRadio) {
+                    closeRadioShop();
+                } else if (isHudHit(screenX, screenY, screenWidth, screenHeight,
                         0.405f, 0.505f, 0.205f, 0.072f)) {
                     buyRadioAmmo();
                 } else if (isHudHit(screenX, screenY, screenWidth, screenHeight,
@@ -1893,7 +1897,7 @@ public final class RustFpsScene extends PixelScene {
                 }
                 return Gdx.audio.newSound(file);
             } catch (Exception error) {
-                com.watabou.utils.GameLog.w("Could not create radio static sound: " + error.getMessage());
+                
                 return null;
             }
         }
@@ -1919,7 +1923,6 @@ public final class RustFpsScene extends PixelScene {
 
             int seed = 0x62D3A41B;
             float low = 0.0f;
-            float previousLow = 0.0f;
             for (int i = 0; i < sampleCount; i++) {
                 seed ^= seed << 13;
                 seed ^= seed >>> 17;
@@ -1934,7 +1937,6 @@ public final class RustFpsScene extends PixelScene {
                 float edge = Math.min(1.0f, Math.min(i / 240.0f, (sampleCount - 1 - i) / 240.0f));
                 float sample = Math.max(-0.95f, Math.min(0.95f, (hiss + crackle) * flutter * edge));
                 wave.putShort((short)Math.round(sample * 24500.0f));
-                previousLow = low;
             }
             return wave.array();
         }
@@ -2052,6 +2054,7 @@ public final class RustFpsScene extends PixelScene {
             radioUiFont.draw(radioUiBatch, "TAP RADIO QUICK SLOT TO CLOSE",
                     panelX + 18.0f * sx, panelY + 18.0f * sy);
             radioUiBatch.end();
+            Script.unuse();
         }
 
         private void disposeRadioUi() {
