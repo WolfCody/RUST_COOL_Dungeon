@@ -724,7 +724,6 @@ impl AndroidFpsSession {
                         (self.door_progress[door.cell] + fixed_delta / DOOR_OPEN_SECONDS).min(1.0);
                 }
             }
-            self.refresh_door_panel_data();
 
             let desired_camera_sway =
                 (-look_x_per_step * LOOK_SENSITIVITY_RADIANS_PER_PIXEL * 0.36).clamp(-0.075, 0.075);
@@ -758,6 +757,7 @@ impl AndroidFpsSession {
                     collision,
                 )
                 .map_err(|error| error.to_string())?;
+            self.refresh_door_panel_data();
             if let Some(shot) = frame.weapon.shot {
                 self.tracer_end = self.tracer_endpoint(frame.aim_ray, frame.shot)?;
                 self.tracer_remaining = TRACER_LIFETIME_SECONDS;
