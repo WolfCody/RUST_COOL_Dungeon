@@ -57,6 +57,12 @@ const BACKPACK_ITEM_COUNT_INDEX: usize = BACKPACK_CAPACITY_INDEX + 1;
 const BACKPACK_ITEMS_START: usize = BACKPACK_ITEM_COUNT_INDEX + 1;
 const BACKPACK_ITEM_STRIDE: usize = 3;
 const BACKPACK_MAX_SLOTS: usize = 32;
+/// Must stay in sync with FpsEnemySpriteCatalog's stable IDs (1..=82).
+const MAX_ENEMY_VISUAL_KIND: i32 = 82;
+
+fn is_supported_enemy_visual_kind(kind: i32) -> bool {
+    (0..=MAX_ENEMY_VISUAL_KIND).contains(&kind)
+}
 const ACTIVE_WEAPON_INDEX: usize = BACKPACK_ITEMS_START + BACKPACK_MAX_SLOTS * BACKPACK_ITEM_STRIDE;
 const PLAYER_FLOOR_HEIGHT_INDEX: usize = ACTIVE_WEAPON_INDEX + 1;
 const TRACER_END_X_INDEX: usize = PLAYER_FLOOR_HEIGHT_INDEX + 1;
@@ -2132,7 +2138,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             || enemy_y as usize >= height
             || enemy_hp <= 0
             || !(0..=3).contains(&profile)
-            || !(0..=23).contains(&visual_kind)
+            || !is_supported_enemy_visual_kind(visual_kind)
         {
             throw_argument(&mut env, "FPS level contains an invalid enemy spawn");
             return 0;
@@ -3652,6 +3658,18 @@ mod tests {
 
 #[cfg(test)]
 mod rat_billboard_animation_tests {
+    use super::{is_supported_enemy_visual_kind, EnemyAnimation};
+
+    #[test]
+    fn enemy_visual_validation_accepts_the_full_campaign_sprite_catalog() {
+        assert!(is_supported_enemy_visual_kind(0));
+        assert!(is_supported_enemy_visual_kind(23));
+        assert!(is_supported_enemy_visual_kind(24));
+        assert!(is_supported_enemy_visual_kind(82));
+        assert!(!is_supported_enemy_visual_kind(-1));
+        assert!(!is_supported_enemy_visual_kind(83));
+    }
+
     use super::EnemyAnimation;
 
     #[test]
