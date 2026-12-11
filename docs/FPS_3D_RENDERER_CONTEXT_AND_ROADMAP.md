@@ -3,19 +3,27 @@
 **Updated:** 2026-12-11  
 **Purpose:** preserve the verified implementation context and translate the supplied floor-height, stairs, doors, flashlight and tracer guides into the architecture that is actually used by this project.
 
-## 0. Latest verified implementation delta (2026-12-11)
+## 0. Latest implementation status (2026-12-11)
 
-This section supersedes earlier height/camera status statements below where they conflict.
+This section supersedes older implementation-status statements in the rest of this document.
 
-- rust/crates/dungeon-core/src/terrain_height.rs now provides a validated HeightField, per-cell floor/ceiling arrays, and directional stair profiles. The renderer's build_grid_mesh_with_stairs emits tread tops, risers and side faces from that profile.
-- FpsLevelSnapshot now carries five elevation arrays through RustFpsBridge.nativeCreateFromLevel into Rust: floor heights, ceiling heights, stair direction, stair count and rise per step. Array lengths and values are validated in Rust before the FPS session is created.
-- The existing Pixel Dungeon campaign snapshot still defaults to flat floor 0.0 / ceiling 2.8. This is deliberate: current campaign terrain and transition data do not expose authoritative per-tile elevations. setCellElevation and setStairProfile are explicit hooks for a source that does provide real height metadata; ordinary ENTRANCE/EXIT IDs are not guessed into raised stairs.
-- GridCollision::with_height_field uses the same HeightField as rendering. Movement samples the segment in 0.05-unit increments, rejects rises above 0.22 and drops below -0.35, and retains horizontal wall sliding. Stair height is sampled per tread rather than averaged per cell.
-- PlayerController now smooths its floor elevation with the fixed-step response 1 - exp(-15 * dt). The configured eye offset is 1.36 units, matching FpsGpuRenderer's world-camera offset. Hitscan starts at floor_height + eye_height, so camera and aim no longer disagree at 1.36 versus 0.68. Enemy hit volumes were raised to intersect the calibrated horizontal eye line. The independent weapon camera remains attached to the main camera and therefore preserves foreground weapon framing.
-- Java/Rust frame-state length is now 553 floats; index 552 carries the smoothed player floor elevation. Rust unit tests, formatting and Clippy passed on commit 0213e2a4ab4d320499d4da8e82a503b45f46f73c (workflow 48739989910).
-- The Android debug APK/JNI build for that commit was still running at the time of this update (48739989913); do not mark it successful until its artifact verification and upload steps complete.
-- The current flashlight remains a world-space cone sourced from the actual under-handguard lamp transform. The supplied camera-centred shader formula is not substituted because it would incorrectly move the flashlight origin from the physical lamp to the camera.
-- Visible bullet tracers are still not implemented. Door panels are still emitted in the cached world mesh and open/close discretely; dynamic per-door model transforms remain a later milestone. GLES objects are currently owned/disposed by the Java LibGDX renderer, while unsafe JNI calls remain at the Rust/Java boundary.
+- **True 3D path remains active.** The GLES 3.0 perspective world mesh and shared depth buffer render the scene. DDA is reserved for gameplay hitscan, wall range and line-of-sight; no screen-column raycaster is introduced.
+- **Height data and stairs:** `dungeon-core::terrain_height::HeightField` stores validated per-cell floor/ceiling heights and directional `StairProfile` data. `build_grid_mesh_with_stairs` emits tread tops, risers and side faces; `GridCollision::with_height_field` samples the exact same profile. Movement tests a segment in 0.05-unit increments, rejects upward steps above 0.22 and drops below -0.35, and preserves axis sliding. Player floor elevation eases with `1 - exp(-15 * dt)`.
+- **Camera and aim use one elevation source.** Rust aim origin is `floor_height + eye_height`; configured eye offset is 1.36 units, matching the GLES camera. This fixes the earlier 0.68-vs-1.36 mismatch. The weapon viewmodel remains on its separate foreground camera.
+- **Campaign height limitation:** `FpsLevelSnapshot` passes floor, ceiling, stair direction, stair count and per-step rise through JNI. The existing Pixel Dungeon campaign currently supplies flat floor 0.0 / ceiling 2.8 because its active level snapshot has no authoritative per-cell elevation source. The Java setters `setCellElevation` and `setStairProfile` provide explicit metadata hooks; the bridge must not infer physical height from ordinary ENTRANCE/EXIT markers.
+- **Door geometry is now split.** Closed and open door tiles both count as openings in the static wall-topology mask. The static world mesh owns the floor/ceiling and fixed jamb/lintel geometry; the wooden leaf is absent from static vertices and is represented by per-door metadata. Tests assert that the static vertex buffer is identical for closed and open states.
+- **Door motion is an independent fixed-step effect.** Rust advances each leaf over 0.20 seconds and exports six floats per panel (center X/Y, bottom, top, orientation and open progress). Java caches one reusable float array; GLES draws one shared low-poly panel mesh using a separate model matrix for each door. Door opening changes collision and panel progress only; it does not rebuild the static world mesh. Non-door terrain changes still rebuild the cached mesh.
+- **Visible tracers are implemented.** Rust exports the endpoint from the authoritative hitscan impact; on a miss it resolves the nearest wall or the 12-unit range limit. Java starts at the imported AK-102 muzzle socket and renders a short-lived camera-facing two-layer quad (0.075 s) using additive `GL_ONE, GL_ONE`, with depth test on and depth writes disabled. Tracer graphics do not affect hitscan or damage.
+- **Flashlight uses the supplied fragment-light profile at the physical lamp.** The shader computes `L = u_flashlightPos - v_worldPos`, normalized `l`, cone thresholds 0.906/0.970, Lambert diffuse and inverse-square-style attenuation. The position/direction are taken from the under-handguard flashlight transform, not the camera position; global ambient/sun lighting remains separate.
+- **Frame-state contract:** 557 floats. Index 552 is the smoothed player floor height; indices 553–556 are tracer endpoint X/Y/Z and fade intensity.
+- **Allocation discipline:** door transform data is refreshed into a preallocated Rust vector and Java array; per-door drawing reuses one GPU mesh and matrices. The camera basis reuses vectors instead of allocating new vectors every render frame.
+- **GL ownership:** LibGDX/Java owns GLES buffers and `Mesh.dispose()` lifecycle because it owns the EGL context and GL calls. Rust retains game state and JNI buffers; unsafe code stays at the JNI boundary rather than adding a second GL ownership system.
+
+### Verification snapshot
+
+- Rust formatting, unit tests and Clippy passed on commit `81ae87ac1f1964ea06420d5d4c8eed8b60dc3934` (workflow `48743851145`).
+- Android debug APK/JNI verification for the same commit was still running at the time this document was updated (workflow `48743851215`). Do not mark that build complete until artifact verification/upload succeeds.
+- PR #474 remains open against `main0`; it has not been merged. No manual POCO/device test has been performed for the new door animation/tracer/height integration.
 
 
 > This document describes the current implementation on branch `fix/fps-doors-transition-and-ak102-viewmodel`, PR #474. That branch is based on `main0` and is not merged yet. Do not read branch-only changes as already present in `main0`.
@@ -46,28 +54,28 @@ This section supersedes earlier height/camera status statements below where they
 - The current Java campaign snapshot sends terrain IDs and solid/pit flags, but no authoritative per-cell floor elevation array. No separate per-cell floor-height data is currently sourced from Pixel Dungeon.
 - The Pixel Dungeon terrain map has `ENTRANCE` and `EXIT` marker IDs, while campaign transition data also exposes the current exit cell. Reaching the next floor must continue through the existing original-generation/transition handoff rather than inventing a second floor generator or stacking floors in the same scene.
 
-## 2. Existing doors, flashlight and tracers
+## 2. Doors, flashlight and tracers
 
 ### Doors
 
-On the current PR branch:
-
-- Closed doors remain collision blockers (terrain ID 5), and open doors are passable (terrain ID 6).
-- The world mesh now emits a visible low-poly wooden slab, inset panels and handles for a closed door; an open door emits a separate swung leaf. Neighbouring stone edge geometry is prevented from covering the closed panel.
-- Rust can open nearby doors before collision traps the player. Java campaign door changes avoid invoking the legacy 2D `GameScene`/`CharSprite` presentation path while the FPS scene owns rendering. Door entry/exit preserves the campaign heap/actor checks.
-- Door opening is currently a discrete terrain/mesh change. The supplied sliding-panel animation (`open: 0..1`) is **not yet implemented**. A future animation should update a small dynamic door mesh/transform (or a deliberately throttled door-only mesh update), not rebuild the entire world mesh every frame. Keep collision/interaction state authoritative and avoid closing a panel on the player or another actor.
+- Terrain ID 5 remains a movement blocker; ID 6 is passable. For static wall geometry, both are treated as an opening so neighbouring masonry cannot fill the doorway.
+- The static mesh contains the threshold/floor, ceiling and fixed wooden jambs/lintel. It does not contain the movable leaf.
+- Rust stores one progress value per door, advances it on the fixed tick over 0.20 seconds and sends a compact six-float record to Java. Opening the door updates collision plus this record, not the static world mesh or its revision.
+- Java owns one reusable low-poly leaf mesh and draws each copy with a door-specific model matrix. The panel uses the world depth buffer and has no connection to the AK viewmodel matrix.
+- The original campaign Level remains authoritative. The FPS path avoids legacy 2D sprite/scene callbacks while it owns presentation; existing heap/actor checks around entering/exiting doors remain.
 
 ### Flashlight
 
-- A Rust-owned flashlight state already exists and can be toggled by the F key or the on-screen LIGHT control.
-- The under-handguard flashlight mesh is attached to the AK-102 viewmodel. The GLES world shader already has a narrow cone light whose origin/direction follow the actual lamp transform.
-- The supplied CPU `flashlight(color, dist, nx, ny, on)` framebuffer function is therefore not the implementation path. Future work should extend the existing shader/light data, with Android-friendly bounds and no effect on aim/collision.
+- Flashlight state is Rust-owned and toggled by F or the on-screen LIGHT control.
+- The lamp is attached to the imported AK-102 under-handguard transform. The GLES fragment shader uses the supplied spotlight profile—cone smoothstep 0.906/0.970, Lambert diffuse and distance attenuation—but evaluates it from `u_flashlightPos` and `u_flashlightDirection`, which are the actual lamp origin and axis. Using camera position would move the light source away from the weapon-mounted flashlight.
+- Global sun/ambient contribution remains separate from the flashlight contribution. The beam's world-space geometry remains depth-tested against walls.
 
 ### Tracers and depth
 
-- Hitscan and wall-occlusion queries already exist; this is gameplay logic, not a visible tracer effect.
-- Visible tracers are a separate rendering feature. Adapt the guide into a short-lived, depth-tested GPU primitive (thin camera-facing ribbon/line or a small emissive mesh) from the actual muzzle socket toward the resolved hit point, clipped/occluded by world depth. Use Rust shot events and a short lifetime; never let the visual tracer determine damage or hit resolution.
-- Enemies are 3D meshes, not 2D billboards, so the guide's per-column sprite-vs-`zbuf` loop does not apply. Keep enemies in the world pass sharing the depth attachment.
+- Rust continues to own hitscan and damage. For a shot, the tracer end is the hit point; for a miss, the ray is clipped to the nearest wall or the 12-unit maximum range.
+- The visual effect starts at the actual imported AK muzzle socket, fades over 0.075 seconds and is drawn as a narrow camera-facing ribbon with two intensity layers. It uses additive `GL_ONE, GL_ONE`, depth testing enabled and `glDepthMask(false)`; depth writes are restored immediately after rendering.
+- The renderer draws the tracer before clearing depth for the foreground weapon, so world geometry can occlude it while the viewmodel remains independent.
+- Enemies remain 3D world meshes sharing the same depth attachment; there is no per-column sprite-vs-z-buffer pass.
 
 ## 3. Per-tile elevation and stair implementation plan
 
