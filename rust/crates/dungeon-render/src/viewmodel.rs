@@ -2266,6 +2266,7 @@ pub struct BodycamViewmodelTransform {
 pub fn bodycam_viewmodel_transform(
     camera: CameraPose,
     camera_roll: f32,
+    camera_offset_x: f32,
     active_saiga12: bool,
     pose: ViewmodelPose,
     lag: ViewmodelLagOffsets,
@@ -2277,6 +2278,7 @@ pub fn bodycam_viewmodel_transform(
         camera.yaw_radians,
         camera.pitch_radians,
         camera_roll,
+        camera_offset_x,
         pose.recoil,
         pose.bob_phase,
         pose.camera_pitch,
@@ -2296,6 +2298,7 @@ pub fn bodycam_viewmodel_transform(
     let up = normalize3(rotate3(basis.up, forward, camera_roll))
         .ok_or(ViewmodelError::NonFinitePose)?;
     let right = normalize3(cross3(forward, up)).ok_or(ViewmodelError::NonFinitePose)?;
+    let camera_position = add3(camera.position, scale3(right, camera_offset_x));
 
     let recoil = pose.recoil.clamp(0.0, 1.0);
     let bob_x = pose.bob_phase.sin() * 0.027;
@@ -2305,7 +2308,7 @@ pub fn bodycam_viewmodel_transform(
     let weapon_position = add3(
         add3(
             add3(
-                camera.position,
+                camera_position,
                 scale3(forward, if active_saiga12 { 1.00 } else { 1.04 } - recoil * 0.16),
             ),
             scale3(
