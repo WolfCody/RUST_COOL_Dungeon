@@ -1245,17 +1245,20 @@ public final class FpsGpuRenderer implements AutoCloseable {
         float rightVertexX = x + rightX * halfWidth;
         float rightVertexY = y + rightY * halfWidth;
         int at = ratBillboardVertexCount * 5;
-        // OpenGL V=0 is the bottom of the uploaded atlas. Sample the lower
-        // edge of this frame at floor vertices and its upper edge at the head.
-        at = writeBillboardVertex(ratBillboardVertices, at, leftX, leftY, floorZ, uLeft, vBottom);
+        // TextureFilm stores atlas rows in top-down Pixmap coordinates:
+        // row zero is the rat's head/top, not the feet. LibGDX uploads those
+        // rows without vertically reordering the pixel data, so GL V=0 samples
+        // the image's first (top) row. Map that edge to the billboard's top.
+        // Keep horizontal facing flips independent from this vertical mapping.
+        at = writeBillboardVertex(ratBillboardVertices, at, leftX, leftY, floorZ, uLeft, vTop);
         at = writeBillboardVertex(ratBillboardVertices, at, rightVertexX, rightVertexY,
-                floorZ, uRight, vBottom);
+                floorZ, uRight, vTop);
         at = writeBillboardVertex(ratBillboardVertices, at, rightVertexX, rightVertexY,
-                topZ, uRight, vTop);
-        at = writeBillboardVertex(ratBillboardVertices, at, leftX, leftY, floorZ, uLeft, vBottom);
+                topZ, uRight, vBottom);
+        at = writeBillboardVertex(ratBillboardVertices, at, leftX, leftY, floorZ, uLeft, vTop);
         at = writeBillboardVertex(ratBillboardVertices, at, rightVertexX, rightVertexY,
-                topZ, uRight, vTop);
-        writeBillboardVertex(ratBillboardVertices, at, leftX, leftY, topZ, uLeft, vTop);
+                topZ, uRight, vBottom);
+        writeBillboardVertex(ratBillboardVertices, at, leftX, leftY, topZ, uLeft, vBottom);
         ratBillboardVertexCount += 6;
     }
 
