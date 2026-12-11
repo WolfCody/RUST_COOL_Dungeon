@@ -1,0 +1,392 @@
+//! Rust-owned first-person projectile simulation.
+//!
+//! Projectiles are gameplay entities, not decorative tracers: they travel from
+//! the calibrated viewmodel muzzle, collide with the dungeon and enemy volumes,
+//! and only then produce damage. Speeds/distances are abstract game-balance units.
+
+use crate::controller::GridCollision;
+use crate::hitscan::{resolve_hitscan, CylinderHitbox, HitscanError};
+use crate::ray::{AimRay, Vec3};
+use crate::weapon::ShotEvent;
+
+pub const MAX_ACTIVE_PROJECTILES: usize = 96;
+pub const GAMEPLAY_PROJECTILE_SPEED: f32 = 42.0;
+const MUZZLE_FORWARD_OFFSET: f32 = 2.05;
+const MUZZLE_RIGHT_OFFSET: f32 = -0.18;
+const MUZZLE_UP_OFFSET: f32 = -0.025;
+const AIM_CONVERGENCE_DISTANCE: f32 = 8.0;
+
+/// One live projectile in world space.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Projectile {
+    pub id: u64,
+    pub position: Vec3,
+    pub direction: Vec3,
+    pub travelled: f32,
+    pub max_distance: f32,
+    pub speed: f32,
+    pub damage: u16,
+}
+
+/// A collision produced by a travelling projectile.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ProjectileImpact {
+    pub projectile_id: u64,
+    /// None means the projectile struck world geometry rather than an enemy.
+    pub target_id: Option<u64>,
+    pub position: Vec3,
+    /// Distance travelled during the final simulation substep.
+    pub segment_distance: f32,
+    pub damage: u16,
+}
+
+/// Errors raised by the bounded projectile simulation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProjectileError {
+    InvalidDelta,
+    InvalidShot,
+    CapacityExceeded,
+    Hitscan(HitscanError),
+}
+
+/// Owns all active player projectiles for one FPS session.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProjectileSystem {
+    next_id: u64,
+    active: Vec<Projectile>,
+}
+
+impl Default for ProjectileSystem {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ProjectileSystem {
+    pub fn new() -> Self {
+        Self {
+            next_id: 1,
+            active: Vec::with_capacity(MAX_ACTIVE_PROJECTILES),
+        }
+    }
+
+    pub fn active(&self) -> &[Projectile] {
+        &self.active
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.active.is_empty()
+    }
+
+    /// Spawn one or more projectiles from the weapon muzzle.
+    ///
+    /// The muzzle offset is a presentation/gameplay socket calibration, not
+    /// real-world firearm data. The shot direction converges toward the camera
+    /// aim point at medium range so the visible barrel origin and hit corridor
+    /// agree without pretending the muzzle is located at the camera centre.
+    pub fn spawn_shot(
+        &mut self,
+        aim_ray: AimRay,
+        shot: ShotEvent,
+        damage: u16,
+        max_distance: f32,
+        wall_distance: Option<f32>,
+    ) -> Result<(), ProjectileError> {
+        if damage == 0
+            || !max_distance.is_finite()
+            || max_distance <= 0.0
+            || wall_distance.is_some_and(|distance| !distance.is_finite() || distance <= 0.0)
+            || !shot.spread_radians.is_finite()
+            || shot.spread_radians < 0.0
+            || shot.spread_radians > 0.5
+        {
+            return Err(ProjectileError::InvalidShot);
+        }
+
+        let forward = aim_ray
+            .direction
+            .normalized()
+            .map_err(|_| ProjectileError::InvalidShot)?;
+        let mut right = Vec3::new(forward.y, -forward.x, 0.0)
+            .normalized()
+            .unwrap_or(Vec3::new(1.0, 0.0, 0.0));
+        if !right.x.is_finite() || !right.y.is_finite() || !right.z.is_finite() {
+            right = Vec3::new(1.0, 0.0, 0.0);
+        }
+        let up = cross(right, forward)
+            .normalized()
+            .ok_or(ProjectileError::InvalidShot)?;
+
+        let muzzle_forward = wall_distance
+            .map(|distance| MUZZLE_FORWARD_OFFSET.min((distance - 0.035).max(0.0)))
+            .unwrap_or(MUZZLE_FORWARD_OFFSET);
+        let muzzle = add(
+            add(
+                add(aim_ray.origin, scale(forward, muzzle_forward)),
+                scale(right, MUZZLE_RIGHT_OFFSET),
+            ),
+            scale(up, MUZZLE_UP_OFFSET),
+        );
+
+        let convergence_distance = wall_distance
+            .unwrap_or(AIM_CONVERGENCE_DISTANCE)
+            .max(muzzle_forward + 0.20)
+            .min(AIM_CONVERGENCE_DISTANCE.max(muzzle_forward + 0.20));
+        let aim_point = add(aim_ray.origin, scale(forward, convergence_distance));
+        let convergence_direction = sub(aim_point, muzzle)
+            .normalized()
+            .map_err(|_| ProjectileError::InvalidShot)?;
+
+        let pellet_count = usize::from(shot.pellet_count.max(1));
+        if self.active.len().saturating_add(pellet_count) > MAX_ACTIVE_PROJECTILES {
+            return Err(ProjectileError::CapacityExceeded);
+        }
+
+        let spread_right = Vec3::new(
+            convergence_direction.y,
+            -convergence_direction.x,
+            0.0,
+        )
+        .normalized()
+        .unwrap_or(right);
+        let spread_up = cross(spread_right, convergence_direction)
+            .normalized()
+            .unwrap_or(up);
+
+        for pellet in 0..pellet_count {
+            let (offset_right, offset_up) =
+                if pellet_count == 1 || shot.spread_radians <= 0.0 {
+                    (0.0, 0.0)
+                } else {
+                    // Deterministic sunflower pattern keeps repeated shots stable.
+                    let fraction = (pellet as f32 + 0.5) / pellet_count as f32;
+                    let radius = shot.spread_radians * fraction.sqrt();
+                    let angle = pellet as f32 * 2.399_963_1;
+                    (radius * angle.cos(), radius * angle.sin())
+                };
+            let direction = add(
+                add(convergence_direction, scale(spread_right, offset_right)),
+                scale(spread_up, offset_up),
+            )
+            .normalized()
+            .map_err(|_| ProjectileError::InvalidShot)?;
+
+            let id = self.next_id;
+            self.next_id = self.next_id.wrapping_add(1).max(1);
+            self.active.push(Projectile {
+                id,
+                position: muzzle,
+                direction,
+                travelled: 0.0,
+                max_distance,
+                speed: GAMEPLAY_PROJECTILE_SPEED,
+                damage,
+            });
+        }
+
+        Ok(())
+    }
+
+    /// Advance all active projectiles and return their first world/target impacts.
+    pub fn advance(
+        &mut self,
+        delta_seconds: f32,
+        targets: &[CylinderHitbox],
+        collision: GridCollision<'_>,
+    ) -> Result<Vec<ProjectileImpact>, ProjectileError> {
+        if !delta_seconds.is_finite() || delta_seconds <= 0.0 {
+            return Err(ProjectileError::InvalidDelta);
+        }
+
+        let mut impacts = Vec::new();
+        let mut survivors = Vec::with_capacity(self.active.len());
+        for mut projectile in self.active.drain(..) {
+            let remaining = (projectile.max_distance - projectile.travelled).max(0.0);
+            let segment_distance = (projectile.speed * delta_seconds).min(remaining);
+            if segment_distance <= f32::EPSILON {
+                continue;
+            }
+
+            let ray = AimRay {
+                origin: projectile.position,
+                direction: projectile.direction,
+            };
+            let wall_distance =
+                collision.projectile_obstruction_distance(ray, segment_distance);
+            if let Some(hit) = resolve_hitscan(
+                ray,
+                targets,
+                segment_distance,
+                wall_distance,
+            )
+            .map_err(ProjectileError::Hitscan)?
+            {
+                impacts.push(ProjectileImpact {
+                    projectile_id: projectile.id,
+                    target_id: Some(hit.target_id),
+                    position: hit.point,
+                    segment_distance: hit.distance,
+                    damage: projectile.damage,
+                });
+                continue;
+            }
+
+            if let Some(distance) = wall_distance {
+                impacts.push(ProjectileImpact {
+                    projectile_id: projectile.id,
+                    target_id: None,
+                    position: add(projectile.position, scale(projectile.direction, distance)),
+                    segment_distance: distance,
+                    damage: 0,
+                });
+                continue;
+            }
+
+            projectile.position = add(
+                projectile.position,
+                scale(projectile.direction, segment_distance),
+            );
+            projectile.travelled += segment_distance;
+            if projectile.travelled + f32::EPSILON < projectile.max_distance {
+                survivors.push(projectile);
+            }
+        }
+
+        self.active = survivors;
+        Ok(impacts)
+    }
+}
+
+fn add(left: Vec3, right: Vec3) -> Vec3 {
+    Vec3::new(left.x + right.x, left.y + right.y, left.z + right.z)
+}
+
+fn sub(left: Vec3, right: Vec3) -> Vec3 {
+    Vec3::new(left.x - right.x, left.y - right.y, left.z - right.z)
+}
+
+fn scale(value: Vec3, amount: f32) -> Vec3 {
+    Vec3::new(value.x * amount, value.y * amount, value.z * amount)
+}
+
+fn cross(left: Vec3, right: Vec3) -> Vec3 {
+    Vec3::new(
+        left.y * right.z - left.z * right.y,
+        left.z * right.x - left.x * right.z,
+        left.x * right.y - left.y * right.x,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::controller::GridCollision;
+    use crate::hitscan::CylinderHitbox;
+
+    fn ray() -> AimRay {
+        AimRay {
+            origin: Vec3::new(5.5, 5.5, 0.55),
+            direction: Vec3::new(0.0, 1.0, 0.0),
+        }
+    }
+
+    fn open_map() -> Vec<bool> {
+        vec![false; 20 * 20]
+    }
+
+    fn shot(pellet_count: u8, spread_radians: f32) -> ShotEvent {
+        ShotEvent {
+            magazine_after: 29,
+            recoil_after: 0.1,
+            camera_pitch_kick: 0.02,
+            camera_yaw_kick: 0.0,
+            pellet_count,
+            spread_radians,
+        }
+    }
+
+    #[test]
+    fn shot_spawns_bounded_entities_from_a_forward_muzzle_socket() {
+        let mut system = ProjectileSystem::new();
+        system
+            .spawn_shot(ray(), shot(1, 0.0), 18, 12.0, None)
+            .unwrap();
+
+        assert_eq!(system.active().len(), 1);
+        let projectile = system.active()[0];
+        assert!(projectile.position.y > ray().origin.y + 1.9);
+        assert!(projectile.position.x < ray().origin.x);
+        assert!(projectile.direction.y > 0.99);
+    }
+
+    #[test]
+    fn projectiles_travel_over_time_and_damage_only_after_a_collision() {
+        let map = open_map();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let mut system = ProjectileSystem::new();
+        system
+            .spawn_shot(ray(), shot(1, 0.0), 18, 12.0, None)
+            .unwrap();
+        let target = CylinderHitbox {
+            target_id: 7,
+            center: Vec3::new(5.5, 9.0, 0.55),
+            radius: 0.35,
+            half_height: 0.35,
+        };
+
+        let first = system.advance(1.0 / 120.0, &[target], collision).unwrap();
+        assert!(first.is_empty());
+        assert_eq!(system.active().len(), 1);
+        assert!(system.active()[0].position.y > 7.4);
+
+        let mut impacts = Vec::new();
+        for _ in 0..20 {
+            impacts.extend(system.advance(1.0 / 120.0, &[target], collision).unwrap());
+            if !impacts.is_empty() {
+                break;
+            }
+        }
+        assert_eq!(impacts.len(), 1);
+        assert_eq!(impacts[0].target_id, Some(7));
+        assert_eq!(impacts[0].damage, 18);
+        assert!(impacts[0].position.y >= 8.6 && impacts[0].position.y <= 9.4);
+        assert!(system.is_empty());
+    }
+
+    #[test]
+    fn solid_world_cells_stop_projectiles_before_targets() {
+        let mut map = open_map();
+        map[7 * 20 + 5] = true;
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let mut system = ProjectileSystem::new();
+        system
+            .spawn_shot(ray(), shot(1, 0.0), 18, 12.0, None)
+            .unwrap();
+        let target = CylinderHitbox {
+            target_id: 7,
+            center: Vec3::new(5.5, 9.0, 0.55),
+            radius: 0.35,
+            half_height: 0.35,
+        };
+
+        let mut impacts = Vec::new();
+        for _ in 0..20 {
+            impacts.extend(system.advance(1.0 / 120.0, &[target], collision).unwrap());
+            if !impacts.is_empty() {
+                break;
+            }
+        }
+        assert_eq!(impacts.len(), 1);
+        assert_eq!(impacts[0].target_id, None);
+        assert!(impacts[0].position.y < 7.1);
+    }
+
+    #[test]
+    fn shotgun_style_spread_spawns_one_entity_per_pellet() {
+        let mut system = ProjectileSystem::new();
+        system
+            .spawn_shot(ray(), shot(8, 0.08), 18, 12.0, None)
+            .unwrap();
+        assert_eq!(system.active().len(), 8);
+    }
+}
