@@ -109,7 +109,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  float stoneGrain = 0.965 + 0.035 * fract(sin(dot(floor(v_uv * 8.0), vec2(12.9898, 78.233))) * 43758.5453);",
             "  vec3 albedo = v_color.rgb;",
             "  if (u_useTileAtlas > 0.5 && v_color.a > 0.45 && v_color.a < 0.55) {",
-            "    albedo *= texture(u_tileAtlas, v_uv).rgb;",
+            "    albedo = texture(u_tileAtlas, v_uv).rgb;",
             "  }",
             "  vec3 lit = albedo * hardLight * stoneGrain;",
             "  vec3 toFlash = u_flashPos - v_worldPos;",
