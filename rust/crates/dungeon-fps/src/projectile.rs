@@ -147,28 +147,23 @@ impl ProjectileSystem {
             return Err(ProjectileError::CapacityExceeded);
         }
 
-        let spread_right = Vec3::new(
-            convergence_direction.y,
-            -convergence_direction.x,
-            0.0,
-        )
-        .normalized()
-        .unwrap_or(right);
+        let spread_right = Vec3::new(convergence_direction.y, -convergence_direction.x, 0.0)
+            .normalized()
+            .unwrap_or(right);
         let spread_up = cross(spread_right, convergence_direction)
             .normalized()
             .unwrap_or(up);
 
         for pellet in 0..pellet_count {
-            let (offset_right, offset_up) =
-                if pellet_count == 1 || shot.spread_radians <= 0.0 {
-                    (0.0, 0.0)
-                } else {
-                    // Deterministic sunflower pattern keeps repeated shots stable.
-                    let fraction = (pellet as f32 + 0.5) / pellet_count as f32;
-                    let radius = shot.spread_radians * fraction.sqrt();
-                    let angle = pellet as f32 * 2.399_963_1;
-                    (radius * angle.cos(), radius * angle.sin())
-                };
+            let (offset_right, offset_up) = if pellet_count == 1 || shot.spread_radians <= 0.0 {
+                (0.0, 0.0)
+            } else {
+                // Deterministic sunflower pattern keeps repeated shots stable.
+                let fraction = (pellet as f32 + 0.5) / pellet_count as f32;
+                let radius = shot.spread_radians * fraction.sqrt();
+                let angle = pellet as f32 * 2.399_963_1;
+                (radius * angle.cos(), radius * angle.sin())
+            };
             let direction = add(
                 add(convergence_direction, scale(spread_right, offset_right)),
                 scale(spread_up, offset_up),
@@ -216,15 +211,9 @@ impl ProjectileSystem {
                 origin: projectile.position,
                 direction: projectile.direction,
             };
-            let wall_distance =
-                collision.projectile_obstruction_distance(ray, segment_distance);
-            if let Some(hit) = resolve_hitscan(
-                ray,
-                targets,
-                segment_distance,
-                wall_distance,
-            )
-            .map_err(ProjectileError::Hitscan)?
+            let wall_distance = collision.projectile_obstruction_distance(ray, segment_distance);
+            if let Some(hit) = resolve_hitscan(ray, targets, segment_distance, wall_distance)
+                .map_err(ProjectileError::Hitscan)?
             {
                 impacts.push(ProjectileImpact {
                     projectile_id: projectile.id,
