@@ -1165,6 +1165,10 @@ mod tests {
             open.door_panels[0].initially_open,
             "open door leaf remains in the independent animated-door list"
         );
+        assert_eq!(
+            closed.vertices, open.vertices,
+            "opening a door must not change static world geometry"
+        );
     }
 
     #[test]
