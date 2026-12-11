@@ -963,39 +963,44 @@ public final class FpsGpuRenderer implements AutoCloseable {
      * wall collision and enemy damage all come from the same Rust entity.
      */
     private void drawTracer(GL30 gl, Vector3 muzzlePosition, float[] state) {
-        float intensity = clamp(state[RustFpsBridge.TRACER_INTENSITY], 0.0f, 1.0f);
-        if (intensity <= 0.01f) {
-            return;
-        }
-
-        tracerEnd.set(state[RustFpsBridge.TRACER_END_X],
-                state[RustFpsBridge.TRACER_END_Y],
-                state[RustFpsBridge.TRACER_END_Z]);
-        beamUp.set(tracerEnd).sub(muzzlePosition);
-        if (beamUp.len2() <= 0.000001f) {
-            return;
-        }
-        beamUp.nor();
-
-        // The GPU draws only a tiny tail behind the exact position exported by
-        // Rust; it does not advance or invent the projectile's trajectory.
-        tracerHead.set(tracerEnd);
-        tracerTail.set(tracerEnd).mulAdd(beamUp, -0.075f);
-
-        beamRight.set(beamUp).crs(worldCamera.direction);
-        if (beamRight.len2() <= 0.000001f) {
-            beamRight.set(worldCamera.up).crs(beamUp);
-        }
-        if (beamRight.len2() <= 0.000001f) {
-            beamRight.set(1.0f, 0.0f, 0.0f);
-        }
-        beamRight.nor();
-
         int offset = 0;
-        offset = appendTracerQuad(offset, tracerTail, tracerHead, 0.010f,
-                0.60f, 0.16f, 0.035f, intensity);
-        offset = appendTracerQuad(offset, tracerTail, tracerHead, 0.0032f,
-                1.0f, 0.88f, 0.62f, intensity);
+        for (int index = 0; index < RustFpsBridge.MAX_PROJECTILE_VISUALS; index++) {
+            int data = RustFpsBridge.PROJECTILE_RENDER_DATA_START
+                    + index * RustFpsBridge.PROJECTILE_RENDER_DATA_STRIDE;
+            float intensity = clamp(state[data + 3], 0.0f, 1.0f);
+            if (intensity <= 0.01f) {
+                continue;
+            }
+
+            tracerEnd.set(state[data], state[data + 1], state[data + 2]);
+            beamUp.set(tracerEnd).sub(muzzlePosition);
+            if (beamUp.len2() <= 0.000001f) {
+                continue;
+            }
+            beamUp.nor();
+            tracerHead.set(tracerEnd);
+            tracerTail.set(tracerEnd).mulAdd(beamUp, -0.075f);
+
+            beamRight.set(beamUp).crs(worldCamera.direction);
+            if (beamRight.len2() <= 0.000001f) {
+                beamRight.set(worldCamera.up).crs(beamUp);
+            }
+            if (beamRight.len2() <= 0.000001f) {
+                beamRight.set(1.0f, 0.0f, 0.0f);
+            }
+            beamRight.nor();
+
+            if (offset + 12 * BEAM_VERTEX_STRIDE > flashlightBeamVertices.length) {
+                break;
+            }
+            offset = appendTracerQuad(offset, tracerTail, tracerHead, 0.010f,
+                    0.60f, 0.16f, 0.035f, intensity);
+            offset = appendTracerQuad(offset, tracerTail, tracerHead, 0.0032f,
+                    1.0f, 0.88f, 0.62f, intensity);
+        }
+        if (offset == 0) {
+            return;
+        }
         flashlightBeamMesh.setVertices(flashlightBeamVertices, 0, offset);
 
         boolean cullingWasEnabled = gl.glIsEnabled(GL30.GL_CULL_FACE);
@@ -1008,7 +1013,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
         try {
             beamShader.setUniformMatrix("u_projViewTrans", worldCamera.combined);
             beamShader.setUniformf("u_intensity", 1.0f);
-            flashlightBeamMesh.render(beamShader, GL20.GL_TRIANGLES, 0, offset / BEAM_VERTEX_STRIDE);
+            flashlightBeamMesh.render(beamShader, GL20.GL_TRIANGLES, 0,
+                    offset / BEAM_VERTEX_STRIDE);
         } finally {
             beamShader.end();
             gl.glDepthMask(true);
