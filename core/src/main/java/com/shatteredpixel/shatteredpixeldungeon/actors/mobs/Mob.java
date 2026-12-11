@@ -309,7 +309,9 @@ public abstract class Mob extends Char {
 		//for updating hero FOV
 		if (buff(PowerOfMany.PowerBuff.class) != null){
 			Dungeon.level.updateFieldOfView( this, fieldOfView );
-			GameScene.updateFog(pos, viewDistance+(int)Math.ceil(speed()));
+			if (GameScene.isGameSceneActive()) {
+				GameScene.updateFog(pos, viewDistance+(int)Math.ceil(speed()));
+			}
 		}
 
 		return result;
@@ -980,7 +982,9 @@ public abstract class Mob extends Char {
 
 		if (Dungeon.hero.buff(MindVision.class) != null){
 			Dungeon.observe();
-			GameScene.updateFog(pos, 2);
+			if (GameScene.isGameSceneActive()) {
+				GameScene.updateFog(pos, 2);
+			}
 		}
 
 		if (Dungeon.hero.isAlive()) {
@@ -1004,7 +1008,10 @@ public abstract class Mob extends Char {
 					exp = Math.round(10 * spawningWeight());
 				}
 
-				if (exp > 0 && Dungeon.hero.sprite != null) {
+				// FPS mode keeps the campaign Hero object but does not own the legacy
+				// CharSprite graph. A retained sprite reference is not sufficient: it may
+				// already be detached from the inactive GameScene.
+				if (exp > 0 && GameScene.isGameSceneActive() && Dungeon.hero.sprite != null) {
 					Dungeon.hero.sprite.showStatusWithIcon(CharSprite.POSITIVE, Integer.toString(exp), FloatingText.EXPERIENCE);
 				}
 				// XP and kill progression are gameplay; only their floating text
@@ -1845,7 +1852,9 @@ public abstract class Mob extends Char {
 				} else {
 					ally.pos = pos;
 				}
-				if (ally.sprite != null) ally.sprite.place(ally.pos);
+				if (GameScene.isGameSceneActive() && ally.sprite != null) {
+					ally.sprite.place(ally.pos);
+				}
 
 				if (ally.fieldOfView == null || ally.fieldOfView.length != level.length()){
 					ally.fieldOfView = new boolean[level.length()];
