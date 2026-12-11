@@ -38,6 +38,9 @@ pub struct FpsStepInput<'a> {
     pub weapon: WeaponInput,
     /// Nearest wall distance along the player's current aim ray.
     pub wall_distance: Option<f32>,
+    /// World-space muzzle socket from the shared Rust viewmodel transform.
+    /// None keeps a calibrated camera-relative fallback for platform-independent callers.
+    pub muzzle_position: Option<crate::ray::Vec3>,
     pub enemy_senses: &'a [FpsEnemySense],
 }
 
@@ -388,6 +391,7 @@ impl FpsRuntime {
                     self.combat_profile.damage,
                     self.combat_profile.max_range,
                     input.wall_distance,
+                    input.muzzle_position,
                 )
                 .map_err(FpsRuntimeError::Projectile)?;
         }
@@ -605,6 +609,7 @@ mod tests {
             controls: ControlInput::default(),
             weapon: WeaponInput { trigger_held },
             wall_distance,
+            muzzle_position: None,
             enemy_senses: senses,
         }
     }
