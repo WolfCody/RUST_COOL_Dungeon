@@ -100,7 +100,7 @@ public class Noisemaker extends Bomb {
 							if (left <= 0){
 								// The legacy particle emitter belongs to GameScene. Keep the alarm
 								// sound and AI beckon in FPS, but omit this 2D-only visual.
-								if (GameScene.isActive()) {
+								if (GameScene.isGameSceneActive()) {
 									CellEmitter.center(heap.pos).start(Speck.factory(Speck.SCREAM), 0.3f, 3);
 								}
 								Sample.INSTANCE.play( Assets.Sounds.ALERT );
