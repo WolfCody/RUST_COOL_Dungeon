@@ -1,5 +1,9 @@
 package com.shatteredpixel.shatteredpixeldungeon.scenes;
 import com.shatteredpixel.shatteredpixeldungeon.QuickSlot;
+import com.badlogic.gdx.graphics.Pixmap;
+import com.badlogic.gdx.files.FileHandle;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.audio.Sound;
@@ -1521,8 +1525,8 @@ public final class RustFpsScene extends PixelScene {
         private final SpriteBatch radioUiBatch = new SpriteBatch();
         private final ShapeRenderer radioUiShapes = new ShapeRenderer();
         private final BitmapFont radioUiFont = new BitmapFont();
-        private final Texture radioTexture = new Texture(Gdx.files.internal("sprites/wolf_radio.png"));
-        private final Sound radioStaticSound = Gdx.audio.newSound(Gdx.files.internal("fps_audio/radio_static.wav"));
+        private final Texture radioTexture = createRadioTexture();
+        private final Sound radioStaticSound = createRadioStaticSound();
 
 
 
@@ -1833,6 +1837,106 @@ public final class RustFpsScene extends PixelScene {
                 font.draw(batch, "YOU DIED  -  BACK TO MENU", width * 0.35f, height * 0.48f);
             }
             batch.end();
+        }
+
+        private Texture createRadioTexture() {
+            Pixmap pixmap = new Pixmap(64, 96, Pixmap.Format.RGBA8888);
+            pixmap.setColor(0.012f, 0.015f, 0.018f, 1.0f);
+            pixmap.fill();
+            pixmap.setColor(0.075f, 0.083f, 0.082f, 1.0f);
+            pixmap.fillRectangle(8, 10, 48, 78);
+            pixmap.setColor(0.28f, 0.27f, 0.23f, 1.0f);
+            pixmap.drawRectangle(8, 10, 48, 78);
+            pixmap.setColor(0.025f, 0.040f, 0.034f, 1.0f);
+            pixmap.fillRectangle(14, 16, 36, 30);
+            pixmap.setColor(0.38f, 0.42f, 0.33f, 1.0f);
+            pixmap.drawRectangle(14, 16, 36, 30);
+            // Tiny angular wolf mark: pointed ears, broad cheek silhouette and red eyes.
+            pixmap.setColor(0.11f, 0.13f, 0.12f, 1.0f);
+            pixmap.fillTriangle(21, 34, 24, 20, 31, 32);
+            pixmap.fillTriangle(33, 32, 41, 20, 44, 34);
+            pixmap.fillTriangle(21, 31, 43, 31, 32, 42);
+            pixmap.fillTriangle(24, 32, 40, 32, 32, 44);
+            pixmap.setColor(0.72f, 0.07f, 0.055f, 1.0f);
+            pixmap.drawPixel(28, 34);
+            pixmap.drawPixel(36, 34);
+            pixmap.setColor(0.20f, 0.22f, 0.20f, 1.0f);
+            pixmap.fillRectangle(17, 51, 30, 5);
+            pixmap.fillRectangle(17, 59, 21, 3);
+            pixmap.setColor(0.48f, 0.12f, 0.08f, 1.0f);
+            pixmap.fillRectangle(17, 68, 8, 5);
+            pixmap.setColor(0.19f, 0.20f, 0.19f, 1.0f);
+            pixmap.fillRectangle(29, 68, 8, 5);
+            pixmap.fillRectangle(41, 68, 6, 5);
+            pixmap.setColor(0.08f, 0.09f, 0.09f, 1.0f);
+            pixmap.fillRectangle(15, 78, 34, 5);
+            pixmap.setColor(0.44f, 0.40f, 0.32f, 1.0f);
+            pixmap.drawRectangle(15, 78, 34, 5);
+            // Antenna and side control.
+            pixmap.setColor(0.20f, 0.21f, 0.20f, 1.0f);
+            pixmap.drawLine(46, 12, 55, 2);
+            pixmap.fillCircle(55, 2, 2);
+            pixmap.fillCircle(55, 52, 4);
+            pixmap.setColor(0.62f, 0.08f, 0.06f, 1.0f);
+            pixmap.fillCircle(55, 64, 2);
+            Texture texture = new Texture(pixmap);
+            texture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+            pixmap.dispose();
+            return texture;
+        }
+
+        private Sound createRadioStaticSound() {
+            try {
+                FileHandle file = Gdx.files.local("wolf_radio_static.wav");
+                if (!file.exists()) {
+                    file.writeBytes(buildRadioStaticWave(), false);
+                }
+                return Gdx.audio.newSound(file);
+            } catch (Exception error) {
+                com.watabou.utils.GameLog.w("Could not create radio static sound: " + error.getMessage());
+                return null;
+            }
+        }
+
+        private byte[] buildRadioStaticWave() {
+            final int sampleRate = 22050;
+            final int sampleCount = sampleRate * 4 / 5;
+            final int dataBytes = sampleCount * 2;
+            ByteBuffer wave = ByteBuffer.allocate(44 + dataBytes).order(ByteOrder.LITTLE_ENDIAN);
+            wave.put("RIFF".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            wave.putInt(36 + dataBytes);
+            wave.put("WAVE".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            wave.put("fmt ".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            wave.putInt(16);
+            wave.putShort((short)1);
+            wave.putShort((short)1);
+            wave.putInt(sampleRate);
+            wave.putInt(sampleRate * 2);
+            wave.putShort((short)2);
+            wave.putShort((short)16);
+            wave.put("data".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            wave.putInt(dataBytes);
+
+            int seed = 0x62D3A41B;
+            float low = 0.0f;
+            float previousLow = 0.0f;
+            for (int i = 0; i < sampleCount; i++) {
+                seed ^= seed << 13;
+                seed ^= seed >>> 17;
+                seed ^= seed << 5;
+                float white = ((seed & 0xffff) / 32767.5f) - 1.0f;
+                low += 0.19f * (white - low);
+                float hiss = (white - low) * 0.72f + white * 0.12f;
+                float crackle = ((i % 6200) < 26)
+                        ? (((seed >>> 8) & 0xffff) / 32767.5f - 1.0f) * 0.34f : 0.0f;
+                float flutter = 0.78f + 0.12f * (float)Math.sin(i * 0.00148f)
+                        + 0.08f * (float)Math.sin(i * 0.00331f + 0.7f);
+                float edge = Math.min(1.0f, Math.min(i / 240.0f, (sampleCount - 1 - i) / 240.0f));
+                float sample = Math.max(-0.95f, Math.min(0.95f, (hiss + crackle) * flutter * edge));
+                wave.putShort((short)Math.round(sample * 24500.0f));
+                previousLow = low;
+            }
+            return wave.array();
         }
 
         private void playRadioStatic() {
