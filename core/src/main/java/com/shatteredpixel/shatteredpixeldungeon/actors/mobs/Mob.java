@@ -268,7 +268,7 @@ public abstract class Mob extends Char {
 		boolean justAlerted = alerted;
 		alerted = false;
 		
-		if (sprite != null) {
+		if (GameScene.isGameSceneActive() && sprite != null) {
 			if (justAlerted){
 				sprite.showAlert();
 			} else {
@@ -548,7 +548,7 @@ public abstract class Mob extends Char {
 			if (state == FLEEING && ((buff instanceof Terror && buff(Dread.class) == null)
 					|| (buff instanceof Dread && buff(Terror.class) == null))) {
 				if (enemySeen) {
-					if (sprite != null) {
+					if (GameScene.isGameSceneActive() && sprite != null) {
 						sprite.showStatus(CharSprite.WARNING, Messages.get(this, "rage"));
 					}
 					state = HUNTING;
@@ -740,7 +740,7 @@ public abstract class Mob extends Char {
 		super.move(step, travelling);
 		if (usingStealthGamePlay
 				&& travelling
-				&& sprite != null
+				&& GameScene.isGameSceneActive() && sprite != null
 				&& !sprite.visible
 				&& Dungeon.level.distance(pos, Dungeon.hero.pos) <= 6){
 			if (!Dungeon.level.visited[pos] && !Dungeon.level.mapped[pos]){
@@ -787,7 +787,7 @@ public abstract class Mob extends Char {
 	@Override
 	public void updateSpriteState() {
 		super.updateSpriteState();
-		if (sprite != null && (Dungeon.hero.buff(TimekeepersHourglass.timeFreeze.class) != null
+		if (GameScene.isGameSceneActive() && sprite != null && (Dungeon.hero.buff(TimekeepersHourglass.timeFreeze.class) != null
 				|| Dungeon.hero.buff(Swiftthistle.TimeBubble.class) != null)) {
 			sprite.add(CharSprite.State.PARALYSED);
 		}
@@ -801,7 +801,7 @@ public abstract class Mob extends Char {
 	
 	protected boolean doAttack( Char enemy ) {
 		
-		if (sprite != null && enemy.sprite != null && (sprite.visible || enemy.sprite.visible)) {
+		if (GameScene.isGameSceneActive() && sprite != null && enemy.sprite != null && (sprite.visible || enemy.sprite.visible)) {
 			sprite.attack( enemy.pos );
 			return false;
 			
@@ -897,7 +897,7 @@ public abstract class Mob extends Char {
 				if (Dungeon.hero.HP < Dungeon.hero.HT) {
 					int heal = (int)Math.ceil(restoration * 0.4f);
 					Dungeon.hero.HP = Math.min(Dungeon.hero.HT, Dungeon.hero.HP + heal);
-					if (Dungeon.hero.sprite != null) {
+					if (GameScene.isGameSceneActive() && Dungeon.hero.sprite != null) {
 						Dungeon.hero.sprite.showStatusWithIcon(CharSprite.POSITIVE, Integer.toString(heal), FloatingText.HEALING);
 					}
 				}
@@ -1114,7 +1114,7 @@ public abstract class Mob extends Char {
 			return;
 		}
 		Heap heap = Dungeon.level.drop(item, pos);
-		if (heap != null && heap.sprite != null) {
+		if (GameScene.isGameSceneActive() && heap != null && heap.sprite != null) {
 			heap.sprite.drop();
 		}
 	}
@@ -1140,7 +1140,7 @@ public abstract class Mob extends Char {
 			ArrayList<Item> bonus = RingOfWealth.tryForBonusDrop(Dungeon.hero, rolls);
 			if (bonus != null && !bonus.isEmpty()) {
 				for (Item b : bonus) dropLootWithOptionalSprite(b);
-				if (sprite != null) {
+				if (GameScene.isGameSceneActive() && sprite != null) {
 					RingOfWealth.showFlareForBonusDrop(sprite);
 				}
 			}
@@ -1149,7 +1149,7 @@ public abstract class Mob extends Char {
 		//lucky enchant logic
 		if (buff(Lucky.LuckProc.class) != null){
 			dropLootWithOptionalSprite(buff(Lucky.LuckProc.class).genLoot());
-			if (sprite != null) {
+			if (GameScene.isGameSceneActive() && sprite != null) {
 				Lucky.showFlare(sprite);
 			}
 		}
@@ -1228,7 +1228,7 @@ public abstract class Mob extends Char {
 	}
 	
 	public void notice() {
-		if (sprite != null) {
+		if (GameScene.isGameSceneActive() && sprite != null) {
 			sprite.showAlert();
 		}
 	}
@@ -1411,7 +1411,7 @@ public abstract class Mob extends Char {
 				if (enemyInFOV) {
 					target = enemy.pos;
 				} else if (enemy == null) {
-					if (sprite != null) { sprite.showLost(); }
+					if (GameScene.isGameSceneActive() && sprite != null) { sprite.showLost(); }
 					state = WANDERING;
 					target = ((Mob.Wandering)WANDERING).randomDestination();
 					spend( TICK );
@@ -1482,7 +1482,7 @@ public abstract class Mob extends Char {
 
 			spend( TICK );
 			if (!enemyInFOV) {
-				if (sprite != null) { sprite.showLost(); }
+				if (GameScene.isGameSceneActive() && sprite != null) { sprite.showLost(); }
 				state = WANDERING;
 				target = ((Mob.Wandering)WANDERING).randomDestination();
 			}
@@ -1503,7 +1503,7 @@ public abstract class Mob extends Char {
 			} else {
 				//we lose our target BEFORE reaching their last known position
 				if (Dungeon.level.distance(pos, target) <= 1){
-					if (sprite != null) { sprite.showLost(); }
+					if (GameScene.isGameSceneActive() && sprite != null) { sprite.showLost(); }
 					state = WANDERING;
 					target = ((Mob.Wandering)WANDERING).randomDestination();
 					spend( TICK );
@@ -1560,7 +1560,7 @@ public abstract class Mob extends Char {
 		protected void nowhereToRun() {
 			if (buff( Terror.class ) == null && buff( Dread.class ) == null) {
 				if (enemySeen) {
-					if (sprite != null) {
+					if (GameScene.isGameSceneActive() && sprite != null) {
 						sprite.showStatus(CharSprite.WARNING, Messages.get(Mob.class, "rage"));
 					}
 					state = HUNTING;
@@ -1688,7 +1688,7 @@ public abstract class Mob extends Char {
 			alerted = false;
 			state = INVESTIGATING;
 			investigatingTurns = 0;
-			if (sprite != null) { sprite.showInvestigate(); }
+			if (GameScene.isGameSceneActive() && sprite != null) { sprite.showInvestigate(); }
 			spend(TICK);
 			//hero must know if they are detected
 			if (!Dungeon.level.heroFOV[pos]){
@@ -1716,7 +1716,7 @@ public abstract class Mob extends Char {
 				} else {
 					//reset this, representing the mob looking around in place
 					previousPos = pos;
-					if (sprite != null) { sprite.idle(); }
+					if (GameScene.isGameSceneActive() && sprite != null) { sprite.idle(); }
 				}
 			}
 			return wanderPos;
@@ -1741,7 +1741,7 @@ public abstract class Mob extends Char {
 				alerted = false;
 				state = INVESTIGATING;
 				investigatingTurns = 0;
-				if (sprite != null) { sprite.showInvestigate(); }
+				if (GameScene.isGameSceneActive() && sprite != null) { sprite.showInvestigate(); }
 				//hero must know if they are detected
 				if (!Dungeon.level.heroFOV[pos]){
 					Buff.affect(Dungeon.hero, TalismanOfForesight.CharAwareness.class, 1f).charID = id();
