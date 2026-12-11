@@ -209,12 +209,11 @@ public final class RustFpsScene extends PixelScene {
             return;
         }
         scene.radioShopOpen = true;
-        scene.inventoryOpen = true;
+        scene.inventoryOpen = false;
         scene.radioShopStatus = "LINK ESTABLISHED / CHANNEL 03";
         if (scene.frameLayer != null) {
             scene.frameLayer.playRadioStatic();
         }
-        scene.clearInputState();
     }
 
     /** Use a field medkit through the Rust-owned health state. */
@@ -299,7 +298,6 @@ public final class RustFpsScene extends PixelScene {
         if (frameLayer != null) {
             frameLayer.stopRadioStatic();
         }
-        clearInputState();
     }
 
     public static void enterFromCurrentLevel() {
