@@ -1038,7 +1038,7 @@ public class Hero extends Char {
 		ready = true;
 		canSelfTrample = true;
 
-		AttackIndicator.updateState();
+		if (GameScene.isActive()) AttackIndicator.updateState();
 		
 		GameScene.ready();
 		//check statistics to see if vault warned?
@@ -1085,7 +1085,7 @@ public class Hero extends Char {
 			lastAction = curAction;
 		}
 		curAction = null;
-		GameScene.resetKeyHold();
+		if (GameScene.isActive()) GameScene.resetKeyHold();
 		resting = false;
 	}
 	
@@ -1599,8 +1599,11 @@ public class Hero extends Char {
 			if (sprite != null) {
 				sprite.attack(attackTarget.pos);
 			} else {
-				// FPS damage is resolved by Rust; no legacy melee animation is needed.
-				onAttackComplete();
+				// FPS damage is resolved by Rust. Never run Hero.onAttackComplete()
+				// here because it applies a second Java melee hit.
+				attackTarget = null;
+				curAction = null;
+				super.onAttackComplete();
 			}
 
 			return false;
@@ -2508,7 +2511,7 @@ public class Hero extends Char {
 	
 	@Override
 	public void onMotionComplete() {
-		GameScene.checkKeyHold();
+		if (GameScene.isActive()) GameScene.checkKeyHold();
 	}
 	
 	@Override
