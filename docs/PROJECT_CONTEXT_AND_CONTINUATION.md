@@ -648,3 +648,13 @@ Work is being tracked on `fix/android-landscape-hud-lighting-20261210`, based on
 - Preserve Java's original campaign callbacks and Mob death/XP/drop semantics. Missing legacy sprites may suppress only sprite presentation, never health/death/XP/loot.
 - PR #474's base commit has completed Rust checks and Android build successfully; the Android workflow published a debug APK artifact. These CI results do not replace user testing on a physical phone.
 - Physical acceptance remains pending: upright/floor-anchored rats, perpendicular doors, 0.55 chest camera with aligned hitscan, soft warm flashlight, visible graphite AK-102 and complete campaign interaction/death/transition behaviour.
+
+
+## User confirmation and FPS view framing correction (2026-12-11)
+
+- The user confirmed the world camera remains too high and the AK-102 is entirely invisible. This is an actual blocker, not a cosmetic preference.
+- Source cause: Rust aim ray and GLES camera both used eye_height 1.36. Change both together to floor +0.55 so weapon aiming, tracer target and camera origin stay aligned.
+- Source cause: the foreground model matrix placed AK at ~2.16 forward, +0.50 right and -0.78 up inside a narrow 60-degree weapon projection. Move to ~2.12 forward, +0.34 right and -0.45 up so receiver and both paws enter the frame; keep a common transform and never offset only the rendered mesh away from aim.
+- Current implementation bundle also addresses the confirmed rat atlas V inversion, doorway axis, warm/softer light cone and inverse-transpose normals. See `docs/FPS_3D_DEVICE_REVIEW_2026-12-11.md` for acceptance checks.
+- CI and source tests are pending on this isolated branch. No merge to `main` or `main0` before the user's APK review.
+
