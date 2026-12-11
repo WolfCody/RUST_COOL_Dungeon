@@ -3447,7 +3447,7 @@ mod tests {
 
         let active_snapshot = session.state_snapshot();
         assert_eq!(active_snapshot[TRACER_INTENSITY_INDEX], 1.0);
-        assert_eq!(active_snapshot[PROJECTILE_RENDER_DATA_START + 3], 1.0);
+        assert_eq!(active_snapshot[PROJECTILE_RENDER_DATA_START + 6], 1.0);
         assert!(active_snapshot[PROJECTILE_RENDER_DATA_START + 1] > 4.4);
 
         // Release the trigger: the already-fired entity continues travelling.
