@@ -751,7 +751,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         float bobX = (float)Math.sin(phase) * 0.027f;
         float bobY = (float)Math.sin(2.0f * phase) * 0.022f;
         float sway = state[RustFpsBridge.CAMERA_YAW_SWAY];
-        float modelScale = saiga12 ? 0.74f : 0.72f;
+        float modelScale = saiga12 ? 0.71f : 0.69f;
 
         // Measure camera angular velocity, but never delay the actual camera or
         // Rust aim ray. Only this viewmodel presentation rig receives spring lag.
@@ -802,7 +802,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         weaponPosition.set(weaponCamera.position)
                 // Keep the rifle and wolf paws inside the wider 72-degree
                 // foreground frustum. The former -0.78 offset clipped the model.
-                .mulAdd(weaponCamera.direction, (saiga12 ? 0.92f : 0.96f) - recoil * 0.18f)
+                .mulAdd(weaponCamera.direction, (saiga12 ? 1.00f : 1.04f) - recoil * 0.16f)
                 .mulAdd(right, 0.18f + bobX + sway * 0.10f + lagX)
                 .mulAdd(up, (saiga12 ? -0.13f : -0.12f) + bobY
                         - recoil * 0.070f + lagY);
