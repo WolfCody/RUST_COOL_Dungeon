@@ -116,7 +116,7 @@ public class Dewdrop extends Item {
 
 			if (shield > 0) {
 				Buff.affect(hero, Barrier.class).incShield(shield);
-				if (hero.sprite != null) {
+				if (GameScene.isGameSceneActive() && hero.sprite != null) {
 					hero.sprite.showStatusWithIcon(CharSprite.POSITIVE, Integer.toString(shield), FloatingText.SHIELDING);
 				}
 			}
