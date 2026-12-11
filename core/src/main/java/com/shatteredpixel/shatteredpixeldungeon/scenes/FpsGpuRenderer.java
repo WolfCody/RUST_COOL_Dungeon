@@ -1158,15 +1158,17 @@ public final class FpsGpuRenderer implements AutoCloseable {
         float rightVertexX = x + rightX * halfWidth;
         float rightVertexY = y + rightY * halfWidth;
         int at = ratBillboardVertexCount * 5;
-        at = writeBillboardVertex(ratBillboardVertices, at, leftX, leftY, floorZ, uLeft, vBottom);
+        // Match Noosa Image.updateFrame(): frame.top is sampled at the
+        // bottom screen vertices, while frame.bottom is sampled at the top.
+        at = writeBillboardVertex(ratBillboardVertices, at, leftX, leftY, floorZ, uLeft, vTop);
         at = writeBillboardVertex(ratBillboardVertices, at, rightVertexX, rightVertexY,
-                floorZ, uRight, vBottom);
+                floorZ, uRight, vTop);
         at = writeBillboardVertex(ratBillboardVertices, at, rightVertexX, rightVertexY,
-                topZ, uRight, vTop);
-        at = writeBillboardVertex(ratBillboardVertices, at, leftX, leftY, floorZ, uLeft, vBottom);
+                topZ, uRight, vBottom);
+        at = writeBillboardVertex(ratBillboardVertices, at, leftX, leftY, floorZ, uLeft, vTop);
         at = writeBillboardVertex(ratBillboardVertices, at, rightVertexX, rightVertexY,
-                topZ, uRight, vTop);
-        writeBillboardVertex(ratBillboardVertices, at, leftX, leftY, topZ, uLeft, vTop);
+                topZ, uRight, vBottom);
+        writeBillboardVertex(ratBillboardVertices, at, leftX, leftY, topZ, uLeft, vBottom);
         ratBillboardVertexCount += 6;
     }
 
