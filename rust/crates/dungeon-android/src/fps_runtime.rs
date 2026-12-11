@@ -33,6 +33,8 @@ const MAX_FRAME_SECONDS: f64 = 0.25;
 const MAX_STEPS_PER_FRAME: u32 = 8;
 const MAX_MAP_CELLS: usize = 65_536;
 const MAX_RAY_DISTANCE: f32 = 64.0;
+const VERTICAL_SURFACE_SAMPLE_STEP: f32 = 0.025;
+const WALL_RAY_ADVANCE_EPSILON: f32 = 0.001;
 const ENEMY_SIGHT_RANGE: f32 = 10.0;
 const ENEMY_RADIUS: f32 = 0.4;
 const MAX_RENDERED_ENEMIES: usize = 32;
@@ -653,23 +655,19 @@ impl AndroidFpsSession {
     }
 
     fn wall_distance(&self) -> Result<Option<f32>, String> {
-        let controller = self.runtime.player_controller();
-        let ray = controller.aim_ray().map_err(|error| error.to_string())?;
-        let horizontal = ray.direction.x.hypot(ray.direction.y);
-        if horizontal <= f32::EPSILON {
-            return Ok(None);
-        }
-
-        let raycaster = GridRaycaster::new(self.width, self.height, &self.solid)
+        let ray = self
+            .runtime
+            .player_controller()
+            .aim_ray()
             .map_err(|error| error.to_string())?;
-        raycaster
-            .cast(
-                [ray.origin.x, ray.origin.y],
-                [ray.direction.x, ray.direction.y],
-                MAX_RAY_DISTANCE * horizontal,
-            )
-            .map(|hit| hit.map(|wall| wall.distance / horizontal))
-            .map_err(|error| error.to_string())
+        world_surface_distance(
+            &self.height_field,
+            self.width,
+            self.height,
+            &self.solid,
+            ray,
+            MAX_RAY_DISTANCE,
+        )
     }
 
     fn enemy_senses(&self) -> Result<Vec<FpsEnemySense>, String> {
@@ -905,22 +903,15 @@ impl AndroidFpsSession {
             return Ok(impact.hit.point);
         }
 
-        let horizontal = ray.direction.x.hypot(ray.direction.y);
-        let wall_distance = if horizontal > f32::EPSILON {
-            let raycaster = GridRaycaster::new(self.width, self.height, &self.solid)
-                .map_err(|error| error.to_string())?;
-            raycaster
-                .cast(
-                    [ray.origin.x, ray.origin.y],
-                    [ray.direction.x, ray.direction.y],
-                    TRACER_MAX_DISTANCE * horizontal,
-                )
-                .map_err(|error| error.to_string())?
-                .map(|wall| (wall.distance / horizontal).min(TRACER_MAX_DISTANCE))
-        } else {
-            None
-        };
-        let distance = wall_distance.unwrap_or(TRACER_MAX_DISTANCE);
+        let surface_distance = world_surface_distance(
+            &self.height_field,
+            self.width,
+            self.height,
+            &self.solid,
+            ray,
+            TRACER_MAX_DISTANCE,
+        )?;
+        let distance = surface_distance.unwrap_or(TRACER_MAX_DISTANCE);
         Ok(Vec3::new(
             ray.origin.x + ray.direction.x * distance,
             ray.origin.y + ray.direction.y * distance,
@@ -1119,6 +1110,176 @@ impl AndroidFpsSession {
         }
         snapshot
     }
+}
+
+/// Return the nearest opaque world surface along a normalized 3D aim ray.
+/// Horizontal DDA handles wall cells; the same ray also tests the local floor
+/// and ceiling profile so steep shots cannot pass through the floor or roof.
+fn world_surface_distance(
+    height_field: &HeightField,
+    width: usize,
+    height: usize,
+    solid: &[bool],
+    ray: AimRay,
+    max_distance: f32,
+) -> Result<Option<f32>, String> {
+    if !max_distance.is_finite() || max_distance <= 0.0 {
+        return Err("world ray distance must be finite and positive".to_owned());
+    }
+    let direction = ray
+        .direction
+        .normalized()
+        .map_err(|error| error.to_string())?;
+    let normalized_ray = AimRay {
+        origin: ray.origin,
+        direction,
+    };
+    let vertical_distance =
+        vertical_surface_distance(height_field, width, normalized_ray, max_distance);
+    let wall_distance = vertical_wall_distance(
+        height_field,
+        width,
+        height,
+        solid,
+        normalized_ray,
+        max_distance,
+    )?;
+    Ok(match (vertical_distance, wall_distance) {
+        (Some(vertical), Some(wall)) => Some(vertical.min(wall)),
+        (Some(vertical), None) => Some(vertical),
+        (None, Some(wall)) => Some(wall),
+        (None, None) => None,
+    })
+}
+
+/// Check the first floor/ceiling intersection. HeightField::floor_at also
+/// handles each individual stair tread, so the ray meets the actual step top.
+fn vertical_surface_distance(
+    height_field: &HeightField,
+    width: usize,
+    ray: AimRay,
+    max_distance: f32,
+) -> Option<f32> {
+    if ray.direction.z.abs() <= f32::EPSILON {
+        return None;
+    }
+
+    let gap_at = |distance: f32| -> Option<f32> {
+        let x = ray.origin.x + ray.direction.x * distance;
+        let y = ray.origin.y + ray.direction.y * distance;
+        let sample = height_field.floor_at(x, y)?;
+        let cell = sample.cell_y.checked_mul(width)?.checked_add(sample.cell_x)?;
+        let z = ray.origin.z + ray.direction.z * distance;
+        let ceiling = *height_field.ceiling_heights().get(cell)?;
+        Some(if ray.direction.z > 0.0 {
+            ceiling - z
+        } else {
+            z - sample.height
+        })
+    };
+
+    let mut previous = 0.0;
+    let Some(mut previous_gap) = gap_at(previous) else {
+        return None;
+    };
+    if previous_gap <= 0.0 {
+        return Some(0.0);
+    }
+
+    let sample_count = (max_distance / VERTICAL_SURFACE_SAMPLE_STEP)
+        .ceil()
+        .max(1.0) as usize;
+    for step in 1..=sample_count {
+        let current = (step as f32 * VERTICAL_SURFACE_SAMPLE_STEP).min(max_distance);
+        let Some(current_gap) = gap_at(current) else {
+            break;
+        };
+        if current_gap <= 0.0 {
+            // Refine the first crossing. This also converges to a stair edge
+            // when floor height changes discontinuously between adjacent treads.
+            let mut low = previous;
+            let mut high = current;
+            for _ in 0..10 {
+                let middle = (low + high) * 0.5;
+                if gap_at(middle).is_some_and(|gap| gap <= 0.0) {
+                    high = middle;
+                } else {
+                    low = middle;
+                }
+            }
+            return Some(high);
+        }
+        previous = current;
+        previous_gap = current_gap;
+        if current >= max_distance {
+            break;
+        }
+    }
+    let _ = previous_gap;
+    None
+}
+
+/// DDA through every wall tile until the ray actually intersects the wall's
+/// vertical span. A ray above a low wall may continue to the next wall.
+fn vertical_wall_distance(
+    height_field: &HeightField,
+    width: usize,
+    height: usize,
+    solid: &[bool],
+    ray: AimRay,
+    max_distance: f32,
+) -> Result<Option<f32>, String> {
+    let horizontal = ray.direction.x.hypot(ray.direction.y);
+    if horizontal <= f32::EPSILON {
+        return Ok(None);
+    }
+    let raycaster =
+        GridRaycaster::new(width, height, solid).map_err(|error| error.to_string())?;
+    let direction_x = ray.direction.x / horizontal;
+    let direction_y = ray.direction.y / horizontal;
+    let max_horizontal_distance = max_distance * horizontal;
+    let mut travelled_horizontal = 0.0;
+
+    for _ in 0..width.saturating_add(height).saturating_add(2) {
+        let remaining = max_horizontal_distance - travelled_horizontal;
+        if remaining <= 0.0 {
+            break;
+        }
+        let origin_x = ray.origin.x + direction_x * travelled_horizontal;
+        let origin_y = ray.origin.y + direction_y * travelled_horizontal;
+        let hit = match raycaster.cast(
+            [origin_x, origin_y],
+            [direction_x, direction_y],
+            remaining,
+        ) {
+            Ok(Some(hit)) => hit,
+            Ok(None) => break,
+            Err(error) => return Err(error.to_string()),
+        };
+
+        let total_horizontal = travelled_horizontal + hit.distance;
+        let distance = total_horizontal / horizontal;
+        let z = ray.origin.z + ray.direction.z * distance;
+        let cell = hit
+            .cell_y
+            .checked_mul(width)
+            .and_then(|index| index.checked_add(hit.cell_x))
+            .ok_or_else(|| "wall cell index overflow".to_owned())?;
+        let floor = *height_field
+            .floor_heights()
+            .get(cell)
+            .ok_or_else(|| "wall floor height is missing".to_owned())?;
+        let ceiling = *height_field
+            .ceiling_heights()
+            .get(cell)
+            .ok_or_else(|| "wall ceiling height is missing".to_owned())?;
+        if z >= floor - 0.0001 && z <= ceiling + 0.0001 {
+            return Ok(Some(distance));
+        }
+
+        travelled_horizontal = total_horizontal + WALL_RAY_ADVANCE_EPSILON;
+    }
+    Ok(None)
 }
 
 fn get_session_mut(
