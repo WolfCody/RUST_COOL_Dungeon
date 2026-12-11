@@ -74,10 +74,11 @@ This section supersedes older implementation-status statements in the rest of th
 
 ### Tracers and depth
 
-- Rust continues to own hitscan and damage. For a shot, the tracer end is the hit point; for a miss, the ray is clipped to the nearest wall or the 12-unit maximum range.
-- The visual effect starts at the actual imported AK muzzle socket, fades over 0.075 seconds and is drawn as a narrow camera-facing ribbon with two intensity layers. It uses additive `GL_ONE, GL_ONE`, depth testing enabled and `glDepthMask(false)`; depth writes are restored immediately after rendering.
+- Rust continues to own hitscan and damage. For a shot, the tracer end is the hit point; for a miss, the ray is clipped to the nearest blocking world surface or the 12-unit maximum range.
+- `dungeon-android::fps_runtime::world_surface_distance` is shared by combat occlusion and tracer output. It traverses wall cells with DDA, checks ray Z against each wall tile's floor/ceiling interval, continues through walls the ray passes above or below, and separately detects the first floor/ceiling intersection. Downward rays sample `HeightField::floor_at`, including individual stair treads, so hitscan and tracer terminate on the same surface. Regression tests cover vertical floor/ceiling hits, passing above a low wall and hitting the next full-height wall.
+- The visual effect starts at the actual imported AK muzzle socket, fades over 0.075 seconds and is drawn as a narrow camera-facing ribbon with two intensity layers. It uses additive `GL_ONE, GL_ONE`, depth testing enabled and `glDepthMask(false)`; depth writes are restored immediately after rendering. On a miss it uses the same 3D world-surface distance solver as hitscan, rather than an independent horizontal-only ray.
 - The renderer draws the tracer before clearing depth for the foreground weapon, so world geometry can occlude it while the viewmodel remains independent.
-- Rat-family enemies are rendered as camera-facing textured quads inside the same GLES world depth attachment; alpha-discarded pixels write no depth, and opaque sprite pixels are naturally occluded by world surfaces. Other enemy types currently remain low-poly meshes. There is no per-column sprite-vs-z-buffer pass.
+- Rat-family enemies are rendered as camera-facing textured quads inside the same GLES world depth attachment; alpha-discarded pixels write no depth, and opaque sprite pixels are naturally occluded by world surfaces. Rust publishes frame, horizontal flip, sampled floor Z and death visibility as four appended floats per enemy after the original 557-float prefix. Other enemy types currently remain low-poly meshes. There is no per-column sprite-vs-z-buffer pass.
 
 ## 3. Per-tile elevation and stair implementation
 
@@ -115,15 +116,15 @@ Remaining coverage is campaign-source metadata, spawn/teleport/level-transition 
 2. Verify stair traversal, the camera/aim alignment and the weapon's independent foreground framing on Android using an authored/test map with explicit staircase profiles.
 3. Test sliding doors at walking and sprint speeds, checking that the moving leaf clears the opening before the player intersects its visible geometry.
 4. Verify tracer origin, endpoint, depth occlusion, additive intensity and short lifetime on the actual device; hitscan/damage must remain Rust-authoritative.
-5. Profile the renderer on Android. Preserve the current allocation strategy: reusable Rust/Java door arrays, shared door/tracer meshes and reusable camera vectors.
+5. Profile the renderer on Android. Preserve the current allocation strategy: reusable Rust/Java door arrays, shared door/tracer/billboard meshes, preallocated billboard vertex arrays, reusable enemy/item builders and camera vectors. The builder uses a fixed 12-float vertex writer instead of per-vertex varargs arrays.
 6. If GPU ownership is ever moved out of LibGDX, introduce a single explicit Rust GL resource owner with RAII. Until then, keep GLES objects in the Java/LibGDX lifecycle and unsafe code at the JNI boundary.
 
 ## 5. Current PR and verification baseline
 
 - PR: https://github.com/WolfCody/RUST_COOL_Dungeon/pull/474
 - Branch: `fix/fps-doors-transition-and-ak102-viewmodel`, based on `main0`; PR remains open and unmerged.
-- Code head with the completed height, door, tracer and spotlight changes: `81ae87ac1f1964ea06420d5d4c8eed8b60dc3934`.
-- Rust formatting, unit tests and Clippy passed on that code head (workflow `48743851145`).
-- Android debug APK/JNI verification for the same code head was still running when this context was saved (workflow `48743851215`). Wait for APK verification and upload before treating it as successful.
-- The previous artifact `rust-cool-dungeon-debug-apk` (artifact ID `16495192367`) belongs to an older revision and does not verify this height/door/tracer work.
+- Latest code baseline when this document was refreshed: `b8fd37e5c79304faa03b1200fe584df4ea89b0d1`; subsequent documentation commits do not change runtime behavior.
+- Rust CI on the preceding runtime head passed formatting, workspace tests and Clippy, including the new 3D floor/ceiling ray tests. The latest follow-up run is in progress; verify the current head before merge.
+- Android debug APK/JNI verification for the current runtime changes is still running in GitHub Actions. Wait for APK verification and artifact upload before treating Android compilation as complete.
+- No manual POCO/device test has been performed for sprite orientation/scale, enemy wall occlusion, steep hitscan, floor/ceiling clipping, stair traversal, moving doors or the updated AK viewmodel.
 - No manual POCO/device test has been performed for the new height, sliding door, tracer or spotlight behavior. The earlier manual door/2D→FPS transition, AK-102 placement and reload checks also remain outstanding.
