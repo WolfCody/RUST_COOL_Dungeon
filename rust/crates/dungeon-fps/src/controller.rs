@@ -1,8 +1,8 @@
 //! Continuous first-person movement and look input on a horizontal collision grid.
 
 use crate::ray::{AimRay, RayError, Vec3};
-use dungeon_core::terrain_height::HeightField;
 use core::f32::consts::{FRAC_PI_2, TAU};
+use dungeon_core::terrain_height::HeightField;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Vec2 {
@@ -99,7 +99,8 @@ impl<'a> GridCollision<'a> {
         };
         let distance = (to.x - from.x).hypot(to.y - from.y);
         let samples = (distance / 0.05).ceil().max(1.0) as usize;
-        let Some(mut previous_floor) = field.floor_at(from.x, from.y).map(|sample| sample.height) else {
+        let Some(mut previous_floor) = field.floor_at(from.x, from.y).map(|sample| sample.height)
+        else {
             return false;
         };
 
@@ -541,20 +542,10 @@ mod tests {
         assert!(collision.can_traverse(Vec2::new(0.05, 0.5), Vec2::new(0.95, 0.5), 0.22));
         assert!(collision.can_traverse(Vec2::new(0.95, 0.5), Vec2::new(1.5, 0.5), 0.22));
 
-        let drop_field = HeightField::new(
-            2,
-            1,
-            vec![1.0, 0.0],
-            vec![3.8, 2.8],
-            vec![None, None],
-        )
-        .unwrap();
+        let drop_field =
+            HeightField::new(2, 1, vec![1.0, 0.0], vec![3.8, 2.8], vec![None, None]).unwrap();
         let drop_collision = GridCollision::with_height_field(2, 1, &solid, &drop_field).unwrap();
-        assert!(!drop_collision.can_traverse(
-            Vec2::new(0.5, 0.5),
-            Vec2::new(1.5, 0.5),
-            0.22
-        ));
+        assert!(!drop_collision.can_traverse(Vec2::new(0.5, 0.5), Vec2::new(1.5, 0.5), 0.22));
     }
 
     #[test]
@@ -562,12 +553,8 @@ mod tests {
         let field = HeightField::flat(20, 20, 1.0, 3.8).unwrap();
         let solid = open_map();
         let collision = GridCollision::with_height_field(20, 20, &solid, &field).unwrap();
-        let mut player = PlayerController::new(
-            Vec2::new(10.0, 10.0),
-            0.0,
-            ControllerConfig::default(),
-        )
-        .unwrap();
+        let mut player =
+            PlayerController::new(Vec2::new(10.0, 10.0), 0.0, ControllerConfig::default()).unwrap();
         let initial = player.aim_ray().unwrap().origin.z;
         player
             .update(1.0 / 120.0, ControlInput::default(), collision)
