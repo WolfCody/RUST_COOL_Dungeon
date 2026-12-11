@@ -12,7 +12,7 @@ use dungeon_fps::weapon::{AK102_GAMEPLAY_PROFILE, SAIGA12_GAMEPLAY_PROFILE};
 use dungeon_fps::{
     CombatProfile, ControlInput, ControllerConfig, EnemyAttackStyle, EnemyBrain, EnemyConfig,
     FpsEnemySense, FpsEnemyUnit, FpsRuntime, FpsStepInput, FpsTargetState, GridCollision,
-    PlayerController, Vec2, WeaponInput, WeaponState,
+    AimRay, PlayerController, ShotImpact, Vec2, Vec3, WeaponInput, WeaponState,
 };
 use dungeon_render::camera::CameraEffects;
 use dungeon_render::raycast::GridRaycaster;
@@ -54,7 +54,13 @@ const BACKPACK_ITEM_STRIDE: usize = 3;
 const BACKPACK_MAX_SLOTS: usize = 32;
 const ACTIVE_WEAPON_INDEX: usize = BACKPACK_ITEMS_START + BACKPACK_MAX_SLOTS * BACKPACK_ITEM_STRIDE;
 const PLAYER_FLOOR_HEIGHT_INDEX: usize = ACTIVE_WEAPON_INDEX + 1;
-const OUTPUT_FLOATS: usize = PLAYER_FLOOR_HEIGHT_INDEX + 1;
+const TRACER_END_X_INDEX: usize = PLAYER_FLOOR_HEIGHT_INDEX + 1;
+const TRACER_END_Y_INDEX: usize = TRACER_END_X_INDEX + 1;
+const TRACER_END_Z_INDEX: usize = TRACER_END_Y_INDEX + 1;
+const TRACER_INTENSITY_INDEX: usize = TRACER_END_Z_INDEX + 1;
+const OUTPUT_FLOATS: usize = TRACER_INTENSITY_INDEX + 1;
+const TRACER_LIFETIME_SECONDS: f32 = 0.075;
+const TRACER_MAX_DISTANCE: f32 = 12.0;
 const BOLT_CYCLE_SECONDS: f32 = 0.05;
 const MUZZLE_FLASH_SECONDS: f32 = 0.045;
 const DOOR_TILE: i32 = 5;
@@ -167,6 +173,9 @@ struct AndroidFpsSession {
     last_reload_progress: f32,
     bolt_cycle_remaining: f32,
     muzzle_flash_remaining: f32,
+    /// Short additive world-space tracer effect, independent of hitscan damage.
+    tracer_remaining: f32,
+    tracer_end: Vec3,
     height_field: HeightField,
     world_mesh: WorldMesh,
     world_mesh_revision: u64,
@@ -412,6 +421,8 @@ impl AndroidFpsSession {
             last_reload_progress: 0.0,
             bolt_cycle_remaining: 0.0,
             muzzle_flash_remaining: 0.0,
+            tracer_remaining: 0.0,
+            tracer_end: Vec3::default(),
             height_field,
             world_mesh,
             world_mesh_revision: 1,
@@ -665,6 +676,7 @@ impl AndroidFpsSession {
             self.camera_impact *= (-14.0 * fixed_delta).exp();
             self.bolt_cycle_remaining = (self.bolt_cycle_remaining - fixed_delta).max(0.0);
             self.muzzle_flash_remaining = (self.muzzle_flash_remaining - fixed_delta).max(0.0);
+            self.tracer_remaining = (self.tracer_remaining - fixed_delta).max(0.0);
 
             let desired_camera_sway =
                 (-look_x_per_step * LOOK_SENSITIVITY_RADIANS_PER_PIXEL * 0.36).clamp(-0.075, 0.075);
@@ -699,6 +711,8 @@ impl AndroidFpsSession {
                 )
                 .map_err(|error| error.to_string())?;
             if let Some(shot) = frame.weapon.shot {
+                self.tracer_end = self.tracer_endpoint(frame.aim_ray, frame.shot)?;
+                self.tracer_remaining = TRACER_LIFETIME_SECONDS;
                 self.frame_event_flags |= if self.active_weapon_saiga {
                     EVENT_SAIGA_SHOT
                 } else {
@@ -781,6 +795,36 @@ impl AndroidFpsSession {
         }
 
         Ok(())
+    }
+
+    /// Resolve the tracer endpoint from authoritative hitscan first, then from
+    /// the nearest wall (or the weapon's maximum range for a clean miss).
+    fn tracer_endpoint(&self, ray: AimRay, impact: Option<ShotImpact>) -> Result<Vec3, String> {
+        if let Some(impact) = impact {
+            return Ok(impact.hit.point);
+        }
+
+        let horizontal = ray.direction.x.hypot(ray.direction.y);
+        let wall_distance = if horizontal > f32::EPSILON {
+            let raycaster = GridRaycaster::new(self.width, self.height, &self.solid)
+                .map_err(|error| error.to_string())?;
+            raycaster
+                .cast(
+                    [ray.origin.x, ray.origin.y],
+                    [ray.direction.x, ray.direction.y],
+                    TRACER_MAX_DISTANCE * horizontal,
+                )
+                .map_err(|error| error.to_string())?
+                .map(|wall| (wall.distance / horizontal).min(TRACER_MAX_DISTANCE))
+        } else {
+            None
+        };
+        let distance = wall_distance.unwrap_or(TRACER_MAX_DISTANCE);
+        Ok(Vec3::new(
+            ray.origin.x + ray.direction.x * distance,
+            ray.origin.y + ray.direction.y * distance,
+            ray.origin.z + ray.direction.z * distance,
+        ))
     }
 
     fn state_snapshot(&self) -> [jfloat; OUTPUT_FLOATS] {
@@ -874,6 +918,11 @@ impl AndroidFpsSession {
         snapshot[MUZZLE_FLASH_INDEX] = muzzle_flash;
         snapshot[ACTIVE_WEAPON_INDEX] = self.active_weapon_saiga as u8 as f32;
         snapshot[PLAYER_FLOOR_HEIGHT_INDEX] = controller.floor_height();
+        snapshot[TRACER_END_X_INDEX] = self.tracer_end.x;
+        snapshot[TRACER_END_Y_INDEX] = self.tracer_end.y;
+        snapshot[TRACER_END_Z_INDEX] = self.tracer_end.z;
+        snapshot[TRACER_INTENSITY_INDEX] =
+            (self.tracer_remaining / TRACER_LIFETIME_SECONDS).clamp(0.0, 1.0);
         snapshot[WORLD_MESH_REVISION_INDEX] = self.world_mesh_revision as f32;
         snapshot[FLASHLIGHT_ENABLED_INDEX] = self.flashlight_enabled as u8 as f32;
         snapshot[BACKPACK_CAPACITY_INDEX] = self.inventory.backpack_capacity() as f32;
@@ -2574,6 +2623,12 @@ mod tests {
         assert!(frame.shot.is_some());
         assert_eq!(session.runtime.enemies()[0].health().vitals().hp(), 42);
         assert_eq!(session.runtime.weapon().magazine(), 29);
+        let hit = frame.shot.unwrap().hit.point;
+        let snapshot = session.state_snapshot();
+        assert_eq!(snapshot[TRACER_INTENSITY_INDEX], 1.0);
+        assert!((snapshot[TRACER_END_X_INDEX] - hit.x).abs() < 0.0001);
+        assert!((snapshot[TRACER_END_Y_INDEX] - hit.y).abs() < 0.0001);
+        assert!((snapshot[TRACER_END_Z_INDEX] - hit.z).abs() < 0.0001);
     }
 
     #[test]
@@ -2593,7 +2648,11 @@ mod tests {
         assert_eq!(BACKPACK_ITEM_STRIDE, 3);
         assert_eq!(BACKPACK_MAX_SLOTS, 32);
         assert_eq!(PLAYER_FLOOR_HEIGHT_INDEX, 552);
-        assert_eq!(OUTPUT_FLOATS, 553);
+        assert_eq!(TRACER_END_X_INDEX, 553);
+        assert_eq!(TRACER_END_Y_INDEX, 554);
+        assert_eq!(TRACER_END_Z_INDEX, 555);
+        assert_eq!(TRACER_INTENSITY_INDEX, 556);
+        assert_eq!(OUTPUT_FLOATS, 557);
     }
 
     #[test]
@@ -2630,7 +2689,11 @@ mod tests {
         assert_eq!(ACTIVE_WEAPON_INDEX, 551);
         assert_eq!(before[ACTIVE_WEAPON_INDEX], 0.0);
         assert_eq!(PLAYER_FLOOR_HEIGHT_INDEX, 552);
-        assert_eq!(OUTPUT_FLOATS, 553);
+        assert_eq!(TRACER_END_X_INDEX, 553);
+        assert_eq!(TRACER_END_Y_INDEX, 554);
+        assert_eq!(TRACER_END_Z_INDEX, 555);
+        assert_eq!(TRACER_INTENSITY_INDEX, 556);
+        assert_eq!(OUTPUT_FLOATS, 557);
     }
 
     #[test]
