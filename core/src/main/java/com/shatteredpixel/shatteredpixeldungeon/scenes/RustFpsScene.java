@@ -232,7 +232,7 @@ public final class RustFpsScene extends PixelScene {
 
         // The default LibGDX BitmapFont is ASCII-only. Use the project's
         // system-font text renderer so the contextual action stays Russian.
-        interactionLabel = PixelScene.renderTextBlock("", 8);
+        interactionLabel = PixelScene.renderTextBlock("", 4);
         interactionLabel.hardlight(0xE6D9C2);
         interactionLabel.camera = Camera.main;
         add(interactionLabel);
