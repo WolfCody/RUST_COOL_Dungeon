@@ -1118,11 +1118,17 @@ fn build_ak102_imported_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
         match kind {
             "v" => {
                 let mut values = fields.map(str::parse::<f32>);
-                let x = values.next().ok_or(ViewmodelError::InvalidObjAsset)?
+                let x = values
+                    .next()
+                    .ok_or(ViewmodelError::InvalidObjAsset)?
                     .map_err(|_| ViewmodelError::InvalidObjAsset)?;
-                let y = values.next().ok_or(ViewmodelError::InvalidObjAsset)?
+                let y = values
+                    .next()
+                    .ok_or(ViewmodelError::InvalidObjAsset)?
                     .map_err(|_| ViewmodelError::InvalidObjAsset)?;
-                let z = values.next().ok_or(ViewmodelError::InvalidObjAsset)?
+                let z = values
+                    .next()
+                    .ok_or(ViewmodelError::InvalidObjAsset)?
                     .map_err(|_| ViewmodelError::InvalidObjAsset)?;
                 if !x.is_finite() || !y.is_finite() || !z.is_finite() {
                     return Err(ViewmodelError::InvalidObjAsset);
@@ -1185,10 +1191,22 @@ fn build_ak102_imported_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
         return Err(ViewmodelError::InvalidObjAsset);
     }
 
-    let magazine_min_x = magazine_points.iter().map(|p| p[0]).fold(f32::INFINITY, f32::min);
-    let magazine_max_x = magazine_points.iter().map(|p| p[0]).fold(f32::NEG_INFINITY, f32::max);
-    let magazine_min_y = magazine_points.iter().map(|p| p[1]).fold(f32::INFINITY, f32::min);
-    let magazine_max_y = magazine_points.iter().map(|p| p[1]).fold(f32::NEG_INFINITY, f32::max);
+    let magazine_min_x = magazine_points
+        .iter()
+        .map(|p| p[0])
+        .fold(f32::INFINITY, f32::min);
+    let magazine_max_x = magazine_points
+        .iter()
+        .map(|p| p[0])
+        .fold(f32::NEG_INFINITY, f32::max);
+    let magazine_min_y = magazine_points
+        .iter()
+        .map(|p| p[1])
+        .fold(f32::INFINITY, f32::min);
+    let magazine_max_y = magazine_points
+        .iter()
+        .map(|p| p[1])
+        .fold(f32::NEG_INFINITY, f32::max);
 
     let magazine_pivot = [
         (magazine_min_x + magazine_max_x) * 0.5,
@@ -1786,8 +1804,7 @@ fn animate_support_paw_with_offsets(
     let pivot_y = -0.44;
     let relative_x = point[0] - pivot_x;
     let relative_y = point[1] - pivot_y;
-    point[0] = pivot_x + relative_x * cosine
-        - relative_y * sine
+    point[0] = pivot_x + relative_x * cosine - relative_y * sine
         + magazine_shift_x * magazine_reach
         + bolt_shift_x * bolt_reach;
     point[1] = pivot_y + relative_x * sine + relative_y * cosine - 0.24 * magazine_reach
@@ -1796,11 +1813,7 @@ fn animate_support_paw_with_offsets(
     point
 }
 
-fn animate_magazine_at_pivot(
-    mut point: [f32; 3],
-    progress: f32,
-    pivot: [f32; 2],
-) -> [f32; 3] {
+fn animate_magazine_at_pivot(mut point: [f32; 3], progress: f32, pivot: [f32; 2]) -> [f32; 3] {
     let progress = progress.clamp(0.0, 1.0);
     let (drop, angle) = if progress < 0.28 {
         let phase = progress / 0.28;
@@ -1970,7 +1983,11 @@ pub fn render_ak47_viewmodel(
         match triangle.part {
             MeshPart::Magazine => {
                 for point in &mut points {
-                    *point = animate_magazine_at_pivot(*point, pose.reload_progress, mesh.magazine_pivot);
+                    *point = animate_magazine_at_pivot(
+                        *point,
+                        pose.reload_progress,
+                        mesh.magazine_pivot,
+                    );
                 }
             }
             MeshPart::Bolt => {
@@ -2205,14 +2222,30 @@ mod tests {
 
         assert!(mesh.triangles.len() > 1_900);
         assert!(mesh.triangles.len() <= MAX_VIEWMODEL_TRIANGLES);
-        assert!(magazine_triangles >= 150, "magazine and its ribs must remain one moving part");
-        assert!(bolt_triangles >= 12, "charging handle must remain a separate animated part");
-        assert!(paw_triangles > 0, "dark wolf hands must remain attached to the imported mesh");
-        assert!(mesh.muzzle_socket[0] > 2.4, "muzzle socket must point along local +X");
+        assert!(
+            magazine_triangles >= 150,
+            "magazine and its ribs must remain one moving part"
+        );
+        assert!(
+            bolt_triangles >= 12,
+            "charging handle must remain a separate animated part"
+        );
+        assert!(
+            paw_triangles > 0,
+            "dark wolf hands must remain attached to the imported mesh"
+        );
+        assert!(
+            mesh.muzzle_socket[0] > 2.4,
+            "muzzle socket must point along local +X"
+        );
         assert!(mesh.magazine_pivot[0] > 0.5);
         assert!(mesh.magazine_pivot[1] < -0.45);
         assert!(mesh.triangles.iter().all(|triangle| {
-            triangle.points.iter().flatten().all(|value| value.is_finite())
+            triangle
+                .points
+                .iter()
+                .flatten()
+                .all(|value| value.is_finite())
                 && triangle.base_color.iter().all(|value| value.is_finite())
         }));
     }
