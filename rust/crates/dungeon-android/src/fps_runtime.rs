@@ -1130,14 +1130,9 @@ impl AndroidFpsSession {
                 // Non-rat mobs use their original Java sprite-sheet idle frame
                 // as a camera-facing billboard. Supply the real floor height so
                 // the sprite remains attached to stairs and raised platforms.
-                let floor_height = self
-                    .height_field
-                    .floor_at(position.x, position.y)
-                    .map(|sample| sample.height)
-                    .unwrap_or(0.0);
                 snapshot[render_base] = 0.0;
                 snapshot[render_base + 1] = 0.0;
-                snapshot[render_base + 2] = floor_height;
+                snapshot[render_base + 2] = snapshot[PLAYER_FLOOR_HEIGHT];
                 snapshot[render_base + 3] = 1.0;
             }
             if visual_kind == 1 {
