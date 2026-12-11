@@ -612,8 +612,16 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 float height = Math.max(0.1f, top - bottom);
 
                 doorModelMatrix.setToTranslation(x, y, bottom);
-                doorModelMatrix.rotate(Vector3.Z, alongY ? 90.0f : 0.0f);
-                doorModelMatrix.scale(0.85f, 0.14f, height);
+                // The source panel mesh is authored with its width on local X
+                // and thickness on local Y. Scale directly into the selected
+                // world axis instead of rotating a non-uniformly scaled matrix:
+                // alongY=true means the leaf spans world Y, perpendicular to
+                // an east/west passage; false means it spans world X.
+                if (alongY) {
+                    doorModelMatrix.scale(0.14f, 0.85f, height);
+                } else {
+                    doorModelMatrix.scale(0.85f, 0.14f, height);
+                }
                 setWorldUniforms(worldCamera, flashPosition, flash, lampPosition, lampDirection,
                         lampIntensity, 0.075f, doorModelMatrix);
                 doorPanelMesh.render(worldShader, GL20.GL_TRIANGLES);
