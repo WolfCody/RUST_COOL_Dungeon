@@ -37,9 +37,9 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int TRACER_END_Y = TRACER_END_X + 1;
     public static final int TRACER_END_Z = TRACER_END_Y + 1;
     public static final int TRACER_INTENSITY = TRACER_END_Z + 1;
-    /** [frame index, horizontal flip, sampled floor elevation] for each stable enemy. */
+    /** [frame index, horizontal flip, sampled floor elevation, visible] per enemy. */
     public static final int ENEMY_RENDER_DATA_START = TRACER_INTENSITY + 1;
-    public static final int ENEMY_RENDER_DATA_STRIDE = 3;
+    public static final int ENEMY_RENDER_DATA_STRIDE = 4;
     public static final int STATE_FLOATS = ENEMY_RENDER_DATA_START
             + MAX_ENEMIES * ENEMY_RENDER_DATA_STRIDE;
     public static final int PLAYER_X = 0;
