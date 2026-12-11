@@ -70,13 +70,33 @@ pub fn facing_cell(position: Vec2, yaw_radians: f32, width: usize, height: usize
     let forward = forward_direction(yaw_radians);
     let mut x = position.x.floor() as i64;
     let mut y = position.y.floor() as i64;
-    let step_x = if forward.x > 0.0 { 1_i64 } else if forward.x < 0.0 { -1_i64 } else { 0 };
-    let step_y = if forward.y > 0.0 { 1_i64 } else if forward.y < 0.0 { -1_i64 } else { 0 };
+    let step_x = if forward.x > 0.0 {
+        1_i64
+    } else if forward.x < 0.0 {
+        -1_i64
+    } else {
+        0
+    };
+    let step_y = if forward.y > 0.0 {
+        1_i64
+    } else if forward.y < 0.0 {
+        -1_i64
+    } else {
+        0
+    };
 
     let boundary_x = if step_x > 0 { x as f32 + 1.0 } else { x as f32 };
     let boundary_y = if step_y > 0 { y as f32 + 1.0 } else { y as f32 };
-    let max_x = if step_x == 0 { f32::INFINITY } else { (boundary_x - position.x) / forward.x };
-    let max_y = if step_y == 0 { f32::INFINITY } else { (boundary_y - position.y) / forward.y };
+    let max_x = if step_x == 0 {
+        f32::INFINITY
+    } else {
+        (boundary_x - position.x) / forward.x
+    };
+    let max_y = if step_y == 0 {
+        f32::INFINITY
+    } else {
+        (boundary_y - position.y) / forward.y
+    };
 
     if max_x < 0.0 || max_y < 0.0 {
         return None;
