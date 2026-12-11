@@ -388,8 +388,9 @@ public abstract class Char extends Actor {
 		if (enemy.isInvulnerable(getClass())) {
 
 			if (visibleFight) {
-				enemy.sprite.showStatus( CharSprite.POSITIVE, Messages.get(this, "invulnerable") );
-
+				if (enemy.sprite != null) {
+					enemy.sprite.showStatus(CharSprite.POSITIVE, Messages.get(this, "invulnerable"));
+				}
 				Sample.INSTANCE.play(Assets.Sounds.HIT_PARRY, 1f, Random.Float(0.96f, 1.05f));
 			}
 
@@ -565,7 +566,10 @@ public abstract class Char extends Actor {
 			}
 
 			if (enemy.sprite != null) {
-				enemy.sprite.bloodBurstA(sprite.center(), effectiveDamage);
+				// A 3D-only attacker may not have a corresponding 2D sprite center.
+				if (sprite != null) {
+					enemy.sprite.bloodBurstA(sprite.center(), effectiveDamage);
+				}
 				enemy.sprite.flash();
 			}
 
