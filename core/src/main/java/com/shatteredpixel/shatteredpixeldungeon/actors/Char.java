@@ -844,7 +844,10 @@ public abstract class Char extends Actor {
 		}
 
 		if(isInvulnerable(src.getClass())){
-			sprite.showStatus(CharSprite.POSITIVE, Messages.get(this, "invulnerable"));
+			// FPS mode may deliberately omit legacy CharSprite instances.
+			if (sprite != null) {
+				sprite.showStatus(CharSprite.POSITIVE, Messages.get(this, "invulnerable"));
+			}
 			return;
 		}
 
@@ -983,9 +986,11 @@ public abstract class Char extends Actor {
 				// or the hit will reduce it to half or below
 				&& (HP <= HT/2 || HP + shielding() - dmg <= HT/2)
 				&& shield != null && !shield.coolingDown()){
-			sprite.showStatusWithIcon(CharSprite.POSITIVE, Integer.toString(buff(BrokenSeal.WarriorShield.class).maxShield()), FloatingText.SHIELDING);
-			shield.activate();
-		}
+				if (sprite != null) {
+					sprite.showStatusWithIcon(CharSprite.POSITIVE, Integer.toString(shield.maxShield()), FloatingText.SHIELDING);
+				}
+				shield.activate();
+			}
 
 		//cancel bleed if the vorpal hit is going to kill
 		if (bleedSrc == Vorpal.class && dmg > (shielding() + HP)){
@@ -1000,8 +1005,11 @@ public abstract class Char extends Actor {
 			b.announced = false;
 			b.attachTo(this);
 			b.set(bleedAmt, bleedSrc);
-			sprite.showStatus(CharSprite.WARNING, Messages.titleCase(b.name()) + " " + dmg);
-			Splash.at( sprite.center(), -PointF.PI / 2, PointF.PI / 6, sprite.blood(), 10 );
+			// Bleeding remains authoritative even when the 2D actor is not rendered.
+			if (sprite != null) {
+				sprite.showStatus(CharSprite.WARNING, Messages.titleCase(b.name()) + " " + dmg);
+				Splash.at(sprite.center(), -PointF.PI / 2, PointF.PI / 6, sprite.blood(), 10);
+			}
 			return;
 		}
 
@@ -1020,7 +1028,9 @@ public abstract class Char extends Actor {
 				dmg += extraDmg;
 				HP -= extraDmg;
 
-				sprite.emitter().burst( ShadowParticle.UP, 5 );
+				if (sprite != null) {
+					sprite.emitter().burst(ShadowParticle.UP, 5);
+				}
 				if (!isAlive() && ((Char) src).buff(Grim.GrimTracker.class).qualifiesForBadge){
 					Badges.validateGrimWeapon();
 				}
@@ -1147,7 +1157,9 @@ public abstract class Char extends Actor {
 			buff(DeathMark.DeathMarkTracker.class).detachOnDeath();
 		}
 		destroy();
-		if (src != Chasm.class) {
+		// Destruction and all gameplay callbacks must run even when the FPS
+		// renderer has intentionally not created the legacy 2D CharSprite.
+		if (src != Chasm.class && sprite != null) {
 			sprite.die();
 			if (!flying && Dungeon.level != null && sprite instanceof MobSprite && Dungeon.level.map[pos] == Terrain.CHASM){
 				((MobSprite) sprite).fall();
