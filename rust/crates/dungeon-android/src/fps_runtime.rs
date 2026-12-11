@@ -60,7 +60,7 @@ const TRACER_END_Y_INDEX: usize = TRACER_END_X_INDEX + 1;
 const TRACER_END_Z_INDEX: usize = TRACER_END_Y_INDEX + 1;
 const TRACER_INTENSITY_INDEX: usize = TRACER_END_Z_INDEX + 1;
 const ENEMY_RENDER_DATA_START: usize = TRACER_INTENSITY_INDEX + 1;
-const ENEMY_RENDER_DATA_STRIDE: usize = 3;
+const ENEMY_RENDER_DATA_STRIDE: usize = 4;
 const OUTPUT_FLOATS: usize =
     ENEMY_RENDER_DATA_START + MAX_RENDERED_ENEMIES * ENEMY_RENDER_DATA_STRIDE;
 const TRACER_LIFETIME_SECONDS: f32 = 0.075;
@@ -1101,6 +1101,8 @@ impl AndroidFpsSession {
                     .frame(self.rat_animation_elapsed[index]) as f32;
                 snapshot[render_base + 1] = (!facing_right) as u8 as f32;
                 snapshot[render_base + 2] = floor_height;
+                snapshot[render_base + 3] = (self.rat_animations[index] != RatAnimation::Death
+                    || self.rat_animation_elapsed[index] < 0.4) as u8 as f32;
             }
         }
         let item_count = self.item_snapshots.len().min(MAX_RENDERED_ITEMS);
