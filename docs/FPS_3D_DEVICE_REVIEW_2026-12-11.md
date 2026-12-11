@@ -71,3 +71,16 @@ Before offering the APK:
 - Check pause/resume, reload, empty magazine, flashlight toggle, multitouch, death/restart and both common landscape aspect ratios.
 
 Do not mark physical acceptance complete until the user has tested the APK and supplied results/screenshots.
+
+
+## User confirmation and active implementation (2026-12-11)
+
+The user explicitly confirmed that the camera is still too high and the AK-102 is not visible at all. Treat both as confirmed defects, not merely optional tuning.
+
+- Rust `ControllerConfig::eye_height`: change 1.36 -> 0.55. Keep the Rust hitscan aim origin tied to that exact value.
+- Java `FpsGpuRenderer.updateCamera()`: change 1.36 -> 0.55 over the same sampled floor height, with `CAMERA_OFFSET_Y` still additive.
+- Java AK/Saiga viewmodel anchor: the old transform put the model at 2.16 forward, 0.50 right, -0.78 up. On landscape with the 60-degree weapon camera this pushed most/all of the rifle below the bottom of the frame. Change to approximately 2.12 forward, 0.34 right, -0.45 up for AK (Saiga near-equivalent), retaining the same camera basis and shared rifle/paw matrix. Do not change the aim ray to fake weapon visibility.
+- Add a Rust controller regression assertion for the 0.55 eye height and Rust door-axis unit tests for both corridor orientations.
+- Correct per-frame rat UV assignment, warm/soften the flashlight and use inverse-transpose normal transformation for non-uniform door panels.
+- APK acceptance is still pending. The user's phone screenshots/tests remain the final proof.
+
