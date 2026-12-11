@@ -372,6 +372,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private Mesh weaponMesh;
     private FrameBuffer sceneBuffer;
     private float[] uploadedWorldData;
+    private int[] uploadedFloorTileVisuals;
+    private int[] uploadedWallTileVisuals;
     private int worldVertexCount;
     private int enemyVertexCount;
     private int itemVertexCount;
