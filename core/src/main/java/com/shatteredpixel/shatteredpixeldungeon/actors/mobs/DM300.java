@@ -48,6 +48,7 @@ import com.shatteredpixel.shatteredpixeldungeon.effects.FloatingText;
 import com.shatteredpixel.shatteredpixeldungeon.effects.TargetedCell;
 import com.shatteredpixel.shatteredpixeldungeon.effects.particles.SparkParticle;
 import com.shatteredpixel.shatteredpixeldungeon.items.artifacts.DriedRose;
+import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.items.artifacts.LloydsBeacon;
 import com.shatteredpixel.shatteredpixeldungeon.items.quest.MetalShard;
 import com.shatteredpixel.shatteredpixeldungeon.items.wands.WandOfBlastWave;
@@ -210,7 +211,8 @@ public class DM300 extends Mob {
 							lastAbility = GAS;
 							turnsSinceLastAbility = 0;
 
-							if (sprite != null && (sprite.visible || enemy.sprite.visible)) {
+							if (GameScene.isGameSceneActive() && sprite != null && enemy.sprite != null
+								&& (sprite.visible || enemy.sprite.visible)) {
 								sprite.zap(enemy.pos);
 								return false;
 							} else {
@@ -223,7 +225,8 @@ public class DM300 extends Mob {
 						} else if (enemy.paralysed <= 0) {
 							lastAbility = ROCKS;
 							turnsSinceLastAbility = 0;
-							if (sprite != null && (sprite.visible || enemy.sprite.visible)) {
+							if (GameScene.isGameSceneActive() && sprite != null && enemy.sprite != null
+								&& (sprite.visible || enemy.sprite.visible)) {
 								((DM300Sprite)sprite).slam(enemy.pos);
 								return false;
 							} else {
@@ -262,7 +265,8 @@ public class DM300 extends Mob {
 						abilityCooldown = Random.NormalIntRange(MIN_COOLDOWN, MAX_COOLDOWN);
 
 						if (lastAbility == GAS) {
-							if (sprite != null && (sprite.visible || enemy.sprite.visible)) {
+							if (GameScene.isGameSceneActive() && sprite != null && enemy.sprite != null
+								&& (sprite.visible || enemy.sprite.visible)) {
 								sprite.zap(enemy.pos);
 								return false;
 							} else {
@@ -271,7 +275,8 @@ public class DM300 extends Mob {
 								return true;
 							}
 						} else {
-							if (sprite != null && (sprite.visible || enemy.sprite.visible)) {
+							if (GameScene.isGameSceneActive() && sprite != null && enemy.sprite != null
+								&& (sprite.visible || enemy.sprite.visible)) {
 								((DM300Sprite)sprite).slam(enemy.pos);
 								return false;
 							} else {
@@ -336,8 +341,11 @@ public class DM300 extends Mob {
 					GLog.w(Messages.get(this, "shield"));
 				}
 				Sample.INSTANCE.play(Assets.Sounds.LIGHTNING);
-				sprite.emitter().start(SparkParticle.STATIC, 0.05f, 20);
-				sprite.showStatusWithIcon(CharSprite.POSITIVE, Integer.toString(30 + (HT - HP)/10), FloatingText.SHIELDING);
+				if (GameScene.isGameSceneActive() && sprite != null) {
+					sprite.emitter().start(SparkParticle.STATIC, 0.05f, 20);
+					sprite.showStatusWithIcon(CharSprite.POSITIVE,
+							Integer.toString(30 + (HT - HP) / 10), FloatingText.SHIELDING);
+				}
 			}
 
 			Buff.affect(this, Barrier.class).setShield( 30 + (HT - HP)/10);
@@ -527,9 +535,11 @@ public class DM300 extends Mob {
 
 		spend(Dungeon.isChallenged(Challenges.STRONGER_BOSSES) ? 2f : 3f);
 		yell(Messages.get(this, "charging"));
-		sprite.showStatus(CharSprite.POSITIVE, Messages.get(this, "invulnerable"));
-		((DM300Sprite)sprite).updateChargeState(true);
-		((DM300Sprite)sprite).charge();
+		if (GameScene.isGameSceneActive() && sprite instanceof DM300Sprite) {
+			sprite.showStatus(CharSprite.POSITIVE, Messages.get(this, "invulnerable"));
+			((DM300Sprite)sprite).updateChargeState(true);
+			((DM300Sprite)sprite).charge();
+		}
 		chargeAnnounced = false;
 
 	}
@@ -540,7 +550,9 @@ public class DM300 extends Mob {
 
 	public void loseSupercharge(){
 		supercharged = false;
-		((DM300Sprite)sprite).updateChargeState(false);
+		if (GameScene.isGameSceneActive() && sprite instanceof DM300Sprite) {
+			((DM300Sprite)sprite).updateChargeState(false);
+		}
 
 		//adjust turns since last ability to prevent DM immediately using an ability when charge ends
 		turnsSinceLastAbility = Math.min(turnsSinceLastAbility, MIN_COOLDOWN-3);
@@ -584,7 +596,10 @@ public class DM300 extends Mob {
 			do {
 				ofs = PathFinder.NEIGHBOURS8[Random.Int(8)];
 			} while (!Dungeon.level.passable[pos + ofs]);
-			Dungeon.level.drop( new MetalShard(), pos + ofs ).sprite.drop( pos );
+			Heap dropped = Dungeon.level.drop(new MetalShard(), pos + ofs);
+			if (GameScene.isGameSceneActive() && dropped != null && dropped.sprite != null) {
+				dropped.sprite.drop(pos);
+			}
 		}
 
 		Badges.validateBossSlain();
