@@ -710,3 +710,13 @@ This is still a source-level/CI validation. Physical campaign testing must confi
 
 
 Interaction safety note: FPS chest opening is restricted to normal non-haunted CHEST heaps. Skeleton/remains use CellEmitter backed by GameScene and must remain hidden until a 3D-compatible effect replaces it.
+
+
+### 12. Pickup whitelist exclusions
+
+The FPS contextual pickup allowlist deliberately excludes:
+- `CorpseDust`: its pickup attaches `DustGhostSpawner`, which later creates `DustWraith` actors. Rust currently owns a fixed campaign enemy roster and cannot yet accept this new Java-spawned actor mid-session.
+- `Noisemaker`: its active fuse calls `CellEmitter.center()` when the alarm repeats, but that emitter is backed by `GameScene`. It remains unavailable as an FPS pickup until a 3D-safe visual/alert path is supplied.
+
+Keys, guidebook/document pages, DwarfToken and the specifically guarded common pickups remain in the audited allowlist. Unlisted pickup overrides remain hidden.
+
