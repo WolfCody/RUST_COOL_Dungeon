@@ -1269,7 +1269,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                         fx, fy, rx, ry, 0.18f, 0.16f, 0.13f);
                 appendEnemyOctahedron(out, x + fx * 0.25f, y + fy * 0.25f,
                         0.47f, 0.14f, 0.16f, fx, fy, rx, ry, 0.25f, 0.21f, 0.17f);
-                for (int side : new int[] {-1, 1}) {
+                for (int side = -1; side <= 1; side += 2) {
                     appendEnemyBox(out, x + fx * 0.18f + rx * side * 0.10f,
                             y + fy * 0.18f + ry * side * 0.10f,
                             0.20f, 0.10f, 0.045f, 0.16f,
@@ -1304,7 +1304,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 appendEnemyBox(out, x + fx * 0.26f, y + fy * 0.26f,
                         1.36f, 0.15f, 0.075f, 0.075f,
                         fx, fy, rx, ry, 0.30f, 0.18f, 0.11f);
-                for (int side : new int[] {-1, 1}) {
+                for (int side = -1; side <= 1; side += 2) {
                     appendEnemyBox(out, x + rx * side * 0.22f, y + ry * side * 0.22f,
                             1.49f, 0.055f, 0.055f, 0.17f,
                             fx, fy, rx, ry, 0.28f, 0.18f, 0.11f);
@@ -1318,7 +1318,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             case 4: // Crab family: wide shell, six legs and two claws.
                 appendEnemyOctahedron(out, x, y, 0.51f, 0.28f, 0.42f,
                         fx, fy, rx, ry, 0.28f, 0.19f, 0.12f);
-                for (int side : new int[] {-1, 1}) {
+                for (int side = -1; side <= 1; side += 2) {
                     for (int leg = 0; leg < 3; leg++) {
                         float distance = 0.12f - leg * 0.18f;
                         appendEnemyBox(out,
@@ -1369,7 +1369,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 appendEnemyOctahedron(out, x + fx * 0.05f, y + fy * 0.05f,
                         1.65f, 0.20f, 0.22f, fx, fy, rx, ry,
                         0.28f, 0.20f, 0.15f);
-                for (int side : new int[] {-1, 1}) {
+                for (int side = -1; side <= 1; side += 2) {
                     appendEnemyBox(out, x + rx * side * 0.35f, y + ry * side * 0.35f,
                             0.96f, 0.12f, 0.14f, 0.42f,
                             fx, fy, rx, ry, 0.25f, 0.18f, 0.13f);
@@ -1388,7 +1388,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 }
                 appendEnemyOctahedron(out, x, y, 1.45f, 0.15f, 0.17f,
                         fx, fy, rx, ry, 0.72f, 0.66f, 0.50f);
-                for (int side : new int[] {-1, 1}) {
+                for (int side = -1; side <= 1; side += 2) {
                     appendEnemyBox(out, x + rx * side * 0.25f, y + ry * side * 0.25f,
                             0.73f, 0.07f, 0.07f, 0.30f,
                             fx, fy, rx, ry, 0.53f, 0.48f, 0.35f);
@@ -1405,7 +1405,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 appendEnemyOctahedron(out, x + fx * 0.29f, y + fy * 0.29f,
                         0.91f, 0.09f, 0.12f, fx, fy, rx, ry,
                         0.60f, 0.18f, 0.08f);
-                for (int side : new int[] {-1, 1}) {
+                for (int side = -1; side <= 1; side += 2) {
                     appendEnemyBox(out, x + rx * side * 0.32f, y + ry * side * 0.32f,
                             0.38f, 0.09f, 0.10f, 0.35f,
                             fx, fy, rx, ry, 0.12f, 0.14f, 0.15f);
@@ -1463,7 +1463,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 appendEnemyOctahedron(out, x + fx * 0.20f, y + fy * 0.20f,
                         1.10f, 0.10f, 0.10f, fx, fy, rx, ry,
                         0.75f, 0.20f, 0.10f);
-                for (int side : new int[] {-1, 1}) {
+                for (int side = -1; side <= 1; side += 2) {
                     appendEnemyBox(out, x + rx * side * 0.30f, y + ry * side * 0.30f,
                             1.10f, 0.09f, 0.11f, 0.035f,
                             fx, fy, rx, ry, 0.22f, 0.15f, 0.11f);
@@ -1492,7 +1492,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 appendEnemyOctahedron(out, x + fx * 0.05f, y + fy * 0.05f,
                         1.05f, 0.11f, 0.12f, fx, fy, rx, ry,
                         0.80f, 0.32f, 0.10f);
-                for (int side : new int[] {-1, 1}) {
+                for (int side = -1; side <= 1; side += 2) {
                     appendEnemyBox(out, x + rx * side * 0.20f, y + ry * side * 0.20f,
                             1.34f, 0.055f, 0.07f, 0.21f,
                             fx, fy, rx, ry, 0.70f, 0.31f, 0.10f);
@@ -1521,7 +1521,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 appendEnemyOctahedron(out, x + fx * 0.05f, y + fy * 0.05f,
                         1.52f, 0.15f, 0.16f, fx, fy, rx, ry,
                         0.54f, 0.43f, 0.30f);
-                for (int side : new int[] {-1, 1}) {
+                for (int side = -1; side <= 1; side += 2) {
                     appendEnemyBox(out, x + rx * side * 0.27f, y + ry * side * 0.27f,
                             0.80f, 0.09f, 0.11f, 0.31f,
                             fx, fy, rx, ry, 0.17f, 0.16f, 0.13f);
@@ -1536,7 +1536,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 appendEnemyOctahedron(out, x + fx * 0.04f, y + fy * 0.04f,
                         1.25f, 0.27f, 0.30f, fx, fy, rx, ry,
                         0.32f, 0.39f, 0.20f);
-                for (int side : new int[] {-1, 1}) {
+                for (int side = -1; side <= 1; side += 2) {
                     appendEnemyBox(out, x + rx * side * 0.28f, y + ry * side * 0.28f,
                             0.72f, 0.12f, 0.045f, 0.23f,
                             fx, fy, rx, ry, 0.18f, 0.25f, 0.13f);
@@ -1550,7 +1550,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                         fx, fy, rx, ry, 0.27f, 0.34f, 0.36f);
                 appendEnemyOctahedron(out, x, y, 1.48f, 0.23f, 0.25f,
                         fx, fy, rx, ry, 0.40f, 0.56f, 0.60f);
-                for (int side : new int[] {-1, 1}) {
+                for (int side = -1; side <= 1; side += 2) {
                     appendEnemyOctahedron(out, x + rx * side * 0.30f,
                             y + ry * side * 0.30f, 1.02f, 0.13f, 0.16f,
                             fx, fy, rx, ry, 0.25f, 0.43f, 0.48f);
@@ -1568,7 +1568,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 appendEnemyOctahedron(out, x + fx * 0.05f, y + fy * 0.05f,
                         1.52f, 0.18f, 0.19f, fx, fy, rx, ry,
                         0.35f, 0.14f, 0.10f);
-                for (int side : new int[] {-1, 1}) {
+                for (int side = -1; side <= 1; side += 2) {
                     appendEnemyBox(out, x + rx * side * 0.42f, y + ry * side * 0.42f,
                             1.12f, 0.12f, 0.27f, 0.065f,
                             fx, fy, rx, ry, 0.17f, 0.075f, 0.07f);
@@ -1588,7 +1588,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 appendEnemyOctahedron(out, x + fx * 0.06f, y + fy * 0.06f,
                         2.02f, 0.19f, 0.21f, fx, fy, rx, ry,
                         0.47f, 0.34f, 0.21f);
-                for (int side : new int[] {-1, 1}) {
+                for (int side = -1; side <= 1; side += 2) {
                     appendEnemyBox(out, x + rx * side * 0.40f, y + ry * side * 0.40f,
                             1.44f, 0.15f, 0.19f, 0.44f,
                             fx, fy, rx, ry, 0.28f, 0.20f, 0.13f);
@@ -1977,12 +1977,21 @@ public final class FpsGpuRenderer implements AutoCloseable {
             size = 0;
         }
 
-        void vertex(float... values) {
-            if (values.length != STRIDE) {
-                throw new IllegalArgumentException("GPU vertex has an invalid stride");
-            }
+        void vertex(float x, float y, float z, float nx, float ny, float nz,
+                    float u, float v, float red, float green, float blue, float alpha) {
             ensure(size + STRIDE);
-            System.arraycopy(values, 0, data, size, STRIDE);
+            data[size] = x;
+            data[size + 1] = y;
+            data[size + 2] = z;
+            data[size + 3] = nx;
+            data[size + 4] = ny;
+            data[size + 5] = nz;
+            data[size + 6] = u;
+            data[size + 7] = v;
+            data[size + 8] = red;
+            data[size + 9] = green;
+            data[size + 10] = blue;
+            data[size + 11] = alpha;
             size += STRIDE;
         }
 
