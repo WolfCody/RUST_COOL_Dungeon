@@ -24,15 +24,9 @@ pub fn rat_billboard_vertices(
     camera_right_x: f32,
     camera_right_y: f32,
 ) -> Option<[BillboardVertex; BILLBOARD_VERTEX_COUNT]> {
-    if ![
-        x,
-        y,
-        floor_z,
-        camera_right_x,
-        camera_right_y,
-    ]
-    .into_iter()
-    .all(f32::is_finite)
+    if ![x, y, floor_z, camera_right_x, camera_right_y]
+        .into_iter()
+        .all(f32::is_finite)
     {
         return None;
     }
@@ -152,8 +146,8 @@ mod tests {
 
     #[test]
     fn ground_shadow_is_offset_above_floor_and_uses_camera_basis() {
-        let vertices = rat_shadow_vertices(1.0, 2.0, 0.5, 1.0, 0.0, 0.0, 1.0)
-            .expect("finite shadow input");
+        let vertices =
+            rat_shadow_vertices(1.0, 2.0, 0.5, 1.0, 0.0, 0.0, 1.0).expect("finite shadow input");
         assert!((vertices[0][0] - 0.66).abs() < 0.00001);
         assert!((vertices[0][1] - 1.84).abs() < 0.00001);
         assert!((vertices[0][2] - 0.512).abs() < 0.00001);
