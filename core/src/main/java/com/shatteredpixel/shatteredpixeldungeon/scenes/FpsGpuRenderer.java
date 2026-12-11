@@ -113,6 +113,60 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  fragColor = vec4(colour, v_color.a);",
             "}");
 
+    private static final String RAT_BILLBOARD_VERTEX = String.join("\n",
+            "#version 300 es",
+            "precision highp float;",
+            "in vec3 a_position;",
+            "in vec2 a_texCoord0;",
+            "uniform mat4 u_projViewTrans;",
+            "uniform mat4 u_view;",
+            "out vec2 v_uv;",
+            "out vec3 v_worldPos;",
+            "out float v_viewDepth;",
+            "void main() {",
+            "  vec4 world = vec4(a_position, 1.0);",
+            "  v_uv = a_texCoord0;",
+            "  v_worldPos = world.xyz;",
+            "  v_viewDepth = length((u_view * world).xyz);",
+            "  gl_Position = u_projViewTrans * world;",
+            "}");
+
+    private static final String RAT_BILLBOARD_FRAGMENT = String.join("\n",
+            "#version 300 es",
+            "precision highp float;",
+            "in vec2 v_uv;",
+            "in vec3 v_worldPos;",
+            "in float v_viewDepth;",
+            "uniform sampler2D u_texture;",
+            "uniform float u_shadowPass;",
+            "uniform vec3 u_flashlightPos;",
+            "uniform vec3 u_flashlightDirection;",
+            "uniform vec3 u_flashlightColor;",
+            "uniform float u_flashlightIntensity;",
+            "uniform vec3 u_fogColor;",
+            "uniform float u_fogDensity;",
+            "out vec4 fragColor;",
+            "void main() {",
+            "  if (u_shadowPass > 0.5) {",
+            "    float radius = length((v_uv - vec2(0.5)) * vec2(1.0, 1.0));",
+            "    float alpha = (1.0 - smoothstep(0.32, 0.98, radius)) * 0.30;",
+            "    if (alpha < 0.01) discard;",
+            "    fragColor = vec4(vec3(0.008, 0.009, 0.012), alpha);",
+            "    return;",
+            "  }",
+            "  vec4 texel = texture(u_texture, v_uv);",
+            "  if (texel.a < 0.5) discard;",
+            "  vec3 L = u_flashlightPos - v_worldPos;",
+            "  float d = max(length(L), 0.0001);",
+            "  vec3 l = L / d;",
+            "  float cone = smoothstep(0.906, 0.970, dot(-l, normalize(u_flashlightDirection)));",
+            "  float light = 0.26 + cone * 1.5 / (1.0 + 0.1 * d * d) * u_flashlightIntensity;",
+            "  vec3 lit = texel.rgb * light;",
+            "  float fog = exp(-u_fogDensity * v_viewDepth);",
+            "  vec3 colour = mix(u_fogColor, lit, clamp(fog, 0.0, 1.0));",
+            "  fragColor = vec4(colour, 1.0);",
+            "}"); 
+
     private static final String BEAM_VERTEX = String.join("\n",
             "#version 300 es",
             "precision highp float;",
@@ -224,6 +278,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private final ShaderProgram beamShader;
     private final ShaderProgram flashShader;
     private final ShaderProgram postShader;
+    private final ShaderProgram ratBillboardShader;
+    private final Texture ratTexture;
+    private final Mesh ratBillboardMesh;
+    private final Mesh ratShadowMesh;
     private final Mesh fullscreenQuad;
     private final Mesh doorPanelMesh;
     private final Mesh flashlightBeamMesh;
@@ -260,6 +318,13 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private final float[] flashlightBeamVertices =
             new float[MAX_BEAM_VERTICES * BEAM_VERTEX_STRIDE];
     private final float[] muzzleFlashVertices = new float[6 * 5];
+    private final float[] ratBillboardVertices =
+            new float[RustFpsBridge.MAX_ENEMIES * 6 * 5];
+    private final float[] ratShadowVertices =
+            new float[RustFpsBridge.MAX_ENEMIES * 6 * 5];
+    private final FloatBuilder enemyBuilder = new FloatBuilder(2_048);
+    private int ratBillboardVertexCount;
+    private int ratShadowVertexCount;
 
     private Mesh worldMesh;
     private Mesh enemyMesh;
@@ -317,6 +382,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
         com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: muzzle shader created");
         postShader = new ShaderProgram(QUAD_VERTEX, POST_FRAGMENT);
         com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: post-process shader created");
+        ratBillboardShader = new ShaderProgram(RAT_BILLBOARD_VERTEX, RAT_BILLBOARD_FRAGMENT);
+        com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: rat billboard shader created");
         if (!worldShader.isCompiled()) {
             throw new IllegalStateException("GLES3 world shader failed: " + worldShader.getLog());
         }
@@ -329,6 +396,20 @@ public final class FpsGpuRenderer implements AutoCloseable {
         if (!postShader.isCompiled()) {
             throw new IllegalStateException("GLES3 retro post shader failed: " + postShader.getLog());
         }
+        if (!ratBillboardShader.isCompiled()) {
+            throw new IllegalStateException("GLES3 rat billboard shader failed: "
+                    + ratBillboardShader.getLog());
+        }
+
+        ratTexture = new Texture(Gdx.files.internal("sprites/rat.png"));
+        ratTexture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+        ratTexture.setWrap(Texture.TextureWrap.ClampToEdge, Texture.TextureWrap.ClampToEdge);
+        ratBillboardMesh = new Mesh(false, RustFpsBridge.MAX_ENEMIES * 6, 0,
+                new VertexAttribute(VertexAttributes.Usage.Position, 3, "a_position"),
+                new VertexAttribute(VertexAttributes.Usage.TextureCoordinates, 2, "a_texCoord0"));
+        ratShadowMesh = new Mesh(false, RustFpsBridge.MAX_ENEMIES * 6, 0,
+                new VertexAttribute(VertexAttributes.Usage.Position, 3, "a_position"),
+                new VertexAttribute(VertexAttributes.Usage.TextureCoordinates, 2, "a_texCoord0"));
 
         doorPanelMesh = createDoorPanelMesh();
         flashlightBeamMesh = new Mesh(false, MAX_BEAM_VERTICES, 0,
