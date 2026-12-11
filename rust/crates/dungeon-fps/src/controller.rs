@@ -73,12 +73,10 @@ pub fn facing_cell(position: Vec2, yaw_radians: f32, width: usize, height: usize
     let step_x = if forward.x > 0.0 { 1_i64 } else if forward.x < 0.0 { -1_i64 } else { 0 };
     let step_y = if forward.y > 0.0 { 1_i64 } else if forward.y < 0.0 { -1_i64 } else { 0 };
 
-    let delta_x = if step_x == 0 { f32::INFINITY } else { 1.0 / forward.x.abs() };
-    let delta_y = if step_y == 0 { f32::INFINITY } else { 1.0 / forward.y.abs() };
     let boundary_x = if step_x > 0 { x as f32 + 1.0 } else { x as f32 };
     let boundary_y = if step_y > 0 { y as f32 + 1.0 } else { y as f32 };
-    let mut max_x = if step_x == 0 { f32::INFINITY } else { (boundary_x - position.x) / forward.x };
-    let mut max_y = if step_y == 0 { f32::INFINITY } else { (boundary_y - position.y) / forward.y };
+    let max_x = if step_x == 0 { f32::INFINITY } else { (boundary_x - position.x) / forward.x };
+    let max_y = if step_y == 0 { f32::INFINITY } else { (boundary_y - position.y) / forward.y };
 
     if max_x < 0.0 || max_y < 0.0 {
         return None;
@@ -91,13 +89,9 @@ pub fn facing_cell(position: Vec2, yaw_radians: f32, width: usize, height: usize
         y += step_y;
     } else if max_x < max_y {
         x += step_x;
-        max_y = f32::INFINITY;
     } else {
         y += step_y;
-        max_x = f32::INFINITY;
     }
-
-    let _ = (delta_x, delta_y, max_x, max_y);
     if x < 0 || y < 0 || x >= width as i64 || y >= height as i64 {
         return None;
     }
