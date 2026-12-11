@@ -525,13 +525,9 @@ impl AndroidFpsSession {
             return Err("FPS campaign item snapshot is invalid".to_owned());
         }
 
-        let collision = GridCollision::with_height_field(
-            self.width,
-            self.height,
-            &solid,
-            &self.height_field,
-        )
-        .map_err(|e| e.to_string())?;
+        let collision =
+            GridCollision::with_height_field(self.width, self.height, &solid, &self.height_field)
+                .map_err(|e| e.to_string())?;
         if player_alive && !collision.can_occupy(player_position, 0.22) {
             return Err(
                 "Campaign callbacks placed the FPS player inside a blocked cell".to_owned(),
