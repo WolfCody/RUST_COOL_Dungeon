@@ -1075,7 +1075,11 @@ mod tests {
         east_west_corridor[(door_y - 1) * width + door_x] = true;
         east_west_corridor[(door_y + 1) * width + door_x] = true;
         assert!(door_runs_along_y(
-            &east_west_corridor, width, height, door_x, door_y
+            &east_west_corridor,
+            width,
+            height,
+            door_x,
+            door_y
         ));
 
         // West/east walls form a north/south corridor: the leaf spans X.
@@ -1083,7 +1087,11 @@ mod tests {
         north_south_corridor[door_y * width + door_x - 1] = true;
         north_south_corridor[door_y * width + door_x + 1] = true;
         assert!(!door_runs_along_y(
-            &north_south_corridor, width, height, door_x, door_y
+            &north_south_corridor,
+            width,
+            height,
+            door_x,
+            door_y
         ));
     }
 
