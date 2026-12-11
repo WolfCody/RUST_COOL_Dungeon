@@ -148,9 +148,12 @@ mod tests {
         assert!((vertices[5][0] - 0.66).abs() < 0.00001);
         assert!((vertices[5][1] - 2.16).abs() < 0.00001);
         assert!((vertices[5][2] - 0.512).abs() < 0.00001);
-        assert_eq!(vertices[0][3..5], [0.0, 0.0]);
-        assert_eq!(vertices[2][3..5], [1.0, 1.0]);
-        assert_eq!(vertices[5][3..5], [0.0, 1.0]);
+        assert_eq!(vertices[0][3], 0.0);
+        assert_eq!(vertices[0][4], 0.0);
+        assert_eq!(vertices[2][3], 1.0);
+        assert_eq!(vertices[2][4], 1.0);
+        assert_eq!(vertices[5][3], 0.0);
+        assert_eq!(vertices[5][4], 1.0);
     }
 
     #[test]
