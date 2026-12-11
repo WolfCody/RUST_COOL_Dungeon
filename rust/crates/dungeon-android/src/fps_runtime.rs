@@ -2925,6 +2925,7 @@ mod tests {
             cell_y: 5,
             kind: 3,
             count: 2,
+            visual: 13,
         }];
 
         let snapshot = session.state_snapshot();
@@ -2933,6 +2934,9 @@ mod tests {
         assert_eq!(snapshot[ITEM_DATA_START + 1], 5.0);
         assert_eq!(snapshot[ITEM_DATA_START + 2], 3.0);
         assert_eq!(snapshot[ITEM_DATA_START + 3], 2.0);
+        let render_base = ITEM_RENDER_DATA_START;
+        assert_eq!(snapshot[render_base], 0.0);
+        assert_eq!(snapshot[render_base + 1], 13.0);
     }
 
     #[test]
