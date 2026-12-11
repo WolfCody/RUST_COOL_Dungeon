@@ -13,6 +13,8 @@ import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.watabou.glscripts.Script;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
+import com.shatteredpixel.shatteredpixeldungeon.items.Item;
+import com.shatteredpixel.shatteredpixeldungeon.items.EquipableItem;
 import com.shatteredpixel.shatteredpixeldungeon.GamesInProgress;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.AscensionChallenge;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
@@ -32,6 +34,7 @@ import com.shatteredpixel.shatteredpixeldungeon.Chrome;
 import com.shatteredpixel.shatteredpixeldungeon.ShatteredPixelDungeon;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.ui.StyledButton;
+import com.shatteredpixel.shatteredpixeldungeon.ui.RenderedTextBlock;
 import com.watabou.input.PointerEvent;
 import com.watabou.noosa.Camera;
 import com.watabou.noosa.Game;
@@ -65,6 +68,10 @@ public final class RustFpsScene extends PixelScene {
     private static final float FLASHLIGHT_TOP = 0.455f;
     private static final float FLASHLIGHT_WIDTH = 0.115f;
     private static final float FLASHLIGHT_HEIGHT = 0.055f;
+    private static final float INTERACT_X = 0.705f;
+    private static final float INTERACT_TOP = 0.455f;
+    private static final float INTERACT_WIDTH = 0.115f;
+    private static final float INTERACT_HEIGHT = 0.055f;
     private static final float BACKPACK_X = 0.035f;
     private static final float BACKPACK_TOP = 0.355f;
     private static final float BACKPACK_WIDTH = 0.105f;
@@ -95,6 +102,7 @@ public final class RustFpsScene extends PixelScene {
     private FpsAudio audio;
     private int lastAudioEventFlags;
     private FpsFrameLayer frameLayer;
+    private RenderedTextBlock interactionLabel;
     private FpsTouchInput touchInput;
     private BackArea backArea;
 
@@ -106,6 +114,7 @@ public final class RustFpsScene extends PixelScene {
     private boolean reloadPressed;
     private boolean weaponSwitchPressed;
     private boolean flashlightTogglePressed;
+    private boolean interactPressed;
     private boolean leanLeftHeld;
     private boolean leanRightHeld;
     private boolean inventoryOpen;
@@ -231,6 +240,13 @@ public final class RustFpsScene extends PixelScene {
         frameLayer.camera = Camera.main;
         addToBack(frameLayer);
 
+        // The default LibGDX BitmapFont is ASCII-only. Use the project's
+        // system-font text renderer so the contextual action stays Russian.
+        interactionLabel = PixelScene.renderTextBlock("", 4);
+        interactionLabel.hardlight(0xE6D9C2);
+        interactionLabel.camera = Camera.main;
+        add(interactionLabel);
+
         touchInput = new FpsTouchInput();
         // InputHandler owns LibGDX's InputMultiplexer; insert FPS first so it
         // captures each complete touch sequence before inherited Noosa input.
@@ -252,6 +268,7 @@ public final class RustFpsScene extends PixelScene {
         reloadPressed = false;
         weaponSwitchPressed = false;
         flashlightTogglePressed = false;
+        interactPressed = false;
         leanLeftHeld = false;
         leanRightHeld = false;
         if (touchInput != null) {
@@ -547,6 +564,195 @@ public final class RustFpsScene extends PixelScene {
                 hero.isAlive(), tileTypes, solid, enemyData, itemData);
     }
 
+
+    private static final int INTERACTION_PICKUP = 1;
+    private static final int INTERACTION_OPEN = 2;
+    private static final int INTERACTION_DOOR = 3;
+    private static final int INTERACTION_TRANSITION = 4;
+
+    private static final class FpsInteractionTarget {
+        final int cell;
+        final int kind;
+        final String label;
+        final LevelTransition transition;
+
+        FpsInteractionTarget(int cell, int kind, String label, LevelTransition transition) {
+            this.cell = cell;
+            this.kind = kind;
+            this.label = label;
+            this.transition = transition;
+        }
+    }
+
+    /**
+     * Resolve only interactions backed by the original campaign Level. Prefer
+     * the cell in front of the current yaw, then fall back to the hero's cell.
+     * World axes are X/Y and yaw zero faces +Y in the FPS controller.
+     */
+    private FpsInteractionTarget currentInteractionTarget(float[] state) {
+        if (activeLevelSnapshot == null || state == null
+                || state.length < RustFpsBridge.STATE_FLOATS
+                || Dungeon.level == null || Dungeon.hero == null
+                || !activeLevelSnapshot.isCurrentFloor()) {
+            return null;
+        }
+
+        float yaw = state[RustFpsBridge.PLAYER_YAW];
+        float playerX = state[RustFpsBridge.PLAYER_X];
+        float playerY = state[RustFpsBridge.PLAYER_Y];
+        if (!isFinite(yaw) || !isFinite(playerX) || !isFinite(playerY)) {
+            return null;
+        }
+
+        int frontX = (int)Math.floor(playerX + (float)Math.sin(yaw) * 0.82f);
+        int frontY = (int)Math.floor(playerY + (float)Math.cos(yaw) * 0.82f);
+        int frontCell = frontY * activeLevelSnapshot.width + frontX;
+        if (frontX >= 0 && frontY >= 0
+                && frontX < activeLevelSnapshot.width
+                && frontY < activeLevelSnapshot.height) {
+            FpsInteractionTarget target = interactionTargetAt(frontCell);
+            if (target != null) {
+                return target;
+            }
+        }
+        return interactionTargetAt(Dungeon.hero.pos);
+    }
+
+    private FpsInteractionTarget interactionTargetAt(int cell) {
+        Level level = Dungeon.level;
+        if (level == null || cell < 0 || cell >= level.map.length) {
+            return null;
+        }
+
+        Heap heap = level.heaps.get(cell);
+        if (heap != null && !heap.hidden && heap.size() > 0) {
+            if (heap.type == Heap.Type.HEAP && isFpsSafePickup(heap.peek())) {
+                return new FpsInteractionTarget(cell, INTERACTION_PICKUP, "ПОДНЯТЬ", null);
+            }
+            // TOMB and haunted containers can spawn a new Wraith actor. The
+            // active Rust snapshot has a fixed actor roster, so do not expose
+            // an action that would create a Java-only enemy.
+            // Skeleton/remains opening emits CellEmitter particles through GameScene.
+            // Only ordinary chests are currently safe in the FPS scene.
+            if (!heap.haunted && heap.type == Heap.Type.CHEST) {
+                return new FpsInteractionTarget(cell, INTERACTION_OPEN, "ОТКРЫТЬ", null);
+            }
+        }
+
+        LevelTransition transition = level.getTransition(cell);
+        // Locked floors deliberately hide exits until their normal campaign
+        // conditions are met; never send the player into a failed scene handoff.
+        if (transition != null && !level.locked) {
+            String label = transition.type == LevelTransition.Type.REGULAR_EXIT
+                    || transition.type == LevelTransition.Type.BRANCH_EXIT ? "ВНИЗ"
+                    : transition.type == LevelTransition.Type.SURFACE ? "НАРУЖУ" : "ВВЕРХ";
+            return new FpsInteractionTarget(cell, INTERACTION_TRANSITION, label, transition);
+        }
+        if (level.map[cell] == Terrain.DOOR) {
+            return new FpsInteractionTarget(cell, INTERACTION_DOOR, "ОТКРЫТЬ", null);
+        }
+        return null;
+    }
+
+    /**
+     * Restrict pickup to the normal Item/EquipableItem pipeline and the small
+     * set of special overrides audited for sprite-null safety. Unreviewed
+     * one-off pickup overrides stay hidden until their presentation effects
+     * have their own null guards.
+     */
+    private boolean isFpsSafePickup(Item item) {
+        if (item == null) {
+            return false;
+        }
+        try {
+            Class<?> owner = item.getClass()
+                    .getMethod("doPickUp", Hero.class, int.class)
+                    .getDeclaringClass();
+            if (owner == Item.class || owner == EquipableItem.class) {
+                return true;
+            }
+            String name = owner.getName();
+            return name.equals("com.shatteredpixel.shatteredpixeldungeon.items.Gold")
+                    || name.equals("com.shatteredpixel.shatteredpixeldungeon.items.Dewdrop")
+                    || name.equals("com.shatteredpixel.shatteredpixeldungeon.items.EnergyCrystal")
+                    || name.equals("com.shatteredpixel.shatteredpixeldungeon.items.LostBackpack")
+                    || name.equals("com.shatteredpixel.shatteredpixeldungeon.items.bombs.Bomb$DoubleBomb")
+                    || name.equals("com.shatteredpixel.shatteredpixeldungeon.items.keys.Key")
+                    || name.equals("com.shatteredpixel.shatteredpixeldungeon.items.journal.Guidebook")
+                    || name.equals("com.shatteredpixel.shatteredpixeldungeon.items.journal.DocumentPage")
+                    || name.equals("com.shatteredpixel.shatteredpixeldungeon.items.quest.DwarfToken");
+        } catch (NoSuchMethodException error) {
+            return false;
+        }
+    }
+
+
+    private void updateInteractionLabel(float[] state) {
+        if (interactionLabel == null) {
+            return;
+        }
+        FpsInteractionTarget target = currentInteractionTarget(state);
+        if (target == null) {
+            interactionLabel.text("");
+            return;
+        }
+
+        if (!target.label.equals(interactionLabel.text())) {
+            interactionLabel.text(target.label);
+        }
+        float uiWidth = Camera.main.width;
+        float uiHeight = Camera.main.height;
+        float buttonWidth = uiWidth * INTERACT_WIDTH;
+        float buttonHeight = uiHeight * INTERACT_HEIGHT;
+        float buttonLeft = uiWidth * INTERACT_X;
+        float buttonBottom = uiHeight * (1.0f - INTERACT_TOP - INTERACT_HEIGHT);
+        interactionLabel.maxWidth(Math.max(1, (int)(buttonWidth - 6.0f)));
+        interactionLabel.align(RenderedTextBlock.CENTER_ALIGN);
+        interactionLabel.setPos(
+                buttonLeft + (buttonWidth - interactionLabel.width()) * 0.5f,
+                buttonBottom + (buttonHeight - interactionLabel.height()) * 0.5f);
+    }
+
+    private boolean performFpsInteraction(FpsInteractionTarget target) {
+        if (target == null || Dungeon.level == null || Dungeon.hero == null
+                || activeLevelSnapshot == null || !Dungeon.hero.isAlive()
+                || !activeLevelSnapshot.isCurrentFloor()) {
+            return false;
+        }
+
+        if (target.kind == INTERACTION_PICKUP) {
+            Heap heap = Dungeon.level.heaps.get(target.cell);
+            if (heap == null || heap.type != Heap.Type.HEAP || heap.size() <= 0) {
+                return false;
+            }
+            Item item = heap.peek();
+            if (!isFpsSafePickup(item) || !item.doPickUp(Dungeon.hero, target.cell)) {
+                return false;
+            }
+            heap.pickUp();
+            return true;
+        }
+
+        if (target.kind == INTERACTION_OPEN) {
+            Heap heap = Dungeon.level.heaps.get(target.cell);
+            if (heap == null || heap.haunted || heap.type != Heap.Type.CHEST) {
+                return false;
+            }
+            heap.open(Dungeon.hero);
+            return true;
+        }
+
+        if (target.kind == INTERACTION_DOOR) {
+            return activeLevelSnapshot.openDoorForFps(target.cell);
+        }
+
+        if (target.kind == INTERACTION_TRANSITION) {
+            transitionThroughDungeonExit(target.transition);
+            return true;
+        }
+        return false;
+    }
+
     private void leaveMode() {
         clearInputState();
         syncCampaignStateBack();
@@ -588,6 +794,10 @@ public final class RustFpsScene extends PixelScene {
         }
         boolean flashlightToggle = flashlightTogglePressed
                 || Gdx.input.isKeyJustPressed(Input.Keys.F);
+        boolean interactionRequested = !inventoryOpen
+                && (interactPressed || Gdx.input.isKeyJustPressed(Input.Keys.G)
+                || Gdx.input.isKeyJustPressed(Input.Keys.ENTER));
+        interactPressed = false;
         boolean fire = !inventoryOpen
                 && (triggerHeld || Gdx.input.isKeyPressed(Input.Keys.SPACE));
         boolean reload = !inventoryOpen
@@ -653,10 +863,29 @@ public final class RustFpsScene extends PixelScene {
                     endY = state[RustFpsBridge.PLAYER_Y];
                 }
 
+                if (interactionRequested && Dungeon.hero.isAlive()) {
+                    FpsInteractionTarget target = currentInteractionTarget(state);
+                    if (target != null && performFpsInteraction(target)) {
+                        if (target.kind == INTERACTION_TRANSITION) {
+                            if (bridge == null || launchFpsAfterGeneratedFloor) {
+                                return;
+                            }
+                        } else {
+                            // Push heap/terrain changes through the original campaign
+                            // snapshot so Rust's world mesh and item billboards refresh.
+                            syncCampaignChangesToRust(endX, endY);
+                            state = bridge.state();
+                            endX = state[RustFpsBridge.PLAYER_X];
+                            endY = state[RustFpsBridge.PLAYER_Y];
+                        }
+                    }
+                }
+
                 lastCampaignWorldX = endX;
                 lastCampaignWorldY = endY;
                 campaignPositionInitialized = true;
             }
+            updateInteractionLabel(state);
 
             // The listener must keep following camera motion while old shot
             // tails are still audible, even when this frame emitted no SFX.
@@ -692,6 +921,7 @@ public final class RustFpsScene extends PixelScene {
         reloadPressed = false;
         weaponSwitchPressed = false;
         flashlightTogglePressed = false;
+        interactPressed = false;
     }
 
     /**
@@ -827,6 +1057,7 @@ public final class RustFpsScene extends PixelScene {
         if (cell != facingCell && cell != currentCell) {
             return;
         }
+        syncCampaignStateBack();
 
         syncCampaignStateBack();
         if (!hero.isAlive() || !activeLevelSnapshot.isCurrentFloor()) {
@@ -964,6 +1195,13 @@ public final class RustFpsScene extends PixelScene {
                     LEAN_RIGHT_X, LEAN_TOP, LEAN_WIDTH, LEAN_HEIGHT)) {
                 leanRightHeld = true;
                 leanRightPointer = pointer;
+                consumePointer(pointer);
+                return true;
+            }
+            if (hitHudButton(screenX, screenY, width, height,
+                    INTERACT_X, INTERACT_TOP, INTERACT_WIDTH, INTERACT_HEIGHT)
+                    && currentInteractionTarget(bridge.state()) != null) {
+                interactPressed = true;
                 consumePointer(pointer);
                 return true;
             }
@@ -1253,6 +1491,13 @@ public final class RustFpsScene extends PixelScene {
             }
             drawActionButton(width, height, FLASHLIGHT_X, FLASHLIGHT_TOP,
                     FLASHLIGHT_WIDTH, FLASHLIGHT_HEIGHT);
+            if (bridge != null) {
+                FpsInteractionTarget target = currentInteractionTarget(bridge.state());
+                if (target != null) {
+                    drawActionButton(width, height, INTERACT_X, INTERACT_TOP,
+                            INTERACT_WIDTH, INTERACT_HEIGHT);
+                }
+            }
             drawActionButton(width, height, WEAPON_X, WEAPON_TOP,
                     WEAPON_WIDTH, WEAPON_HEIGHT);
 

@@ -286,8 +286,8 @@ impl Default for ControllerConfig {
             acceleration: 24.0,
             ground_friction: 18.0,
             collision_radius: 0.22,
-            // Match the GLES world camera's actual eye height.
-            eye_height: 1.36,
+            // Chest-mounted bodycam height; the GLES camera uses the same value.
+            eye_height: 0.55,
         }
     }
 }
@@ -719,13 +719,14 @@ mod tests {
         let mut player =
             PlayerController::new(Vec2::new(10.0, 10.0), 0.0, ControllerConfig::default()).unwrap();
         let initial = player.aim_ray().unwrap().origin.z;
+        assert!((initial - 0.55).abs() < 0.0001);
         player
             .update(1.0 / 120.0, ControlInput::default(), collision)
             .unwrap();
         let after_one_step = player.aim_ray().unwrap().origin.z;
         assert!(after_one_step > initial);
-        assert!(after_one_step < 2.36);
-        assert!((player.floor_height() - (after_one_step - 1.36)).abs() < 0.0001);
+        assert!(after_one_step < 1.60);
+        assert!((player.floor_height() - (after_one_step - 0.55)).abs() < 0.0001);
     }
 
     #[test]

@@ -1257,6 +1257,11 @@ public class GameScene extends PixelScene {
 		return (SpellSprite)scene.spells.recycle( SpellSprite.class );
 	}
 	
+	/** True while the original 2D campaign scene is the active visual host. */
+	public static boolean isGameSceneActive() {
+		return scene != null;
+	}
+
 	public static synchronized Emitter emitter() {
 		if (scene != null) {
 			Emitter emitter = (Emitter)scene.emitters.recycle( Emitter.class );
@@ -1299,7 +1304,9 @@ public class GameScene extends PixelScene {
 						GLog.p(Messages.get(Guidebook.class, "hint_desktop", KeyBindings.getKeyName(KeyBindings.getFirstKeyForAction(SPDAction.JOURNAL, ControllerHandler.isControllerConnected()))));
 					}
 				}
-				Dungeon.hero.sprite.showStatus(CharSprite.POSITIVE, Messages.get(Guidebook.class, "hint_status"));
+				if (Dungeon.hero != null && Dungeon.hero.sprite != null) {
+					Dungeon.hero.sprite.showStatus(CharSprite.POSITIVE, Messages.get(Guidebook.class, "hint_status"));
+				}
 			}
 			scene.menu.flashForPage( doc, page );
 		}

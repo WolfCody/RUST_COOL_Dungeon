@@ -704,7 +704,7 @@ public class Hero extends Char {
 
 		if (buff(MonkEnergy.MonkAbility.Focus.FocusBuff.class) != null){
 			buff(MonkEnergy.MonkAbility.Focus.FocusBuff.class).detach();
-			if (sprite != null && sprite.visible) {
+			if (GameScene.isGameSceneActive() && sprite != null && sprite.visible) {
 				Sample.INSTANCE.play(Assets.Sounds.HIT_PARRY, 1, Random.Float(0.96f, 1.05f));
 			}
 			return Messages.get(Monk.class, "parried");
@@ -816,10 +816,10 @@ public class Hero extends Char {
 		
 		Momentum momentum = buff(Momentum.class);
 		if (momentum != null){
-			((HeroSprite)sprite).sprint( momentum.freerunning() ? 1.5f : 1f );
+			if (GameScene.isGameSceneActive() && sprite instanceof HeroSprite) ((HeroSprite)sprite).sprint(momentum.freerunning() ? 1.5f : 1f);
 			speed *= momentum.speedMultiplier();
 		} else {
-			((HeroSprite)sprite).sprint( 1f );
+			if (GameScene.isGameSceneActive() && sprite instanceof HeroSprite) ((HeroSprite)sprite).sprint(1f);
 		}
 
 		NaturesPower.naturesPowerTracker natStrength = buff(NaturesPower.naturesPowerTracker.class);
@@ -1031,14 +1031,14 @@ public class Hero extends Char {
 	}
 	
 	private void ready() {
-		if (sprite.looping()) sprite.idle();
+		if (GameScene.isGameSceneActive() && sprite != null && sprite.looping()) sprite.idle();
 		curAction = null;
 		damageInterrupt = true;
 		waitOrPickup = false;
 		ready = true;
 		canSelfTrample = true;
 
-		AttackIndicator.updateState();
+		if (GameScene.isGameSceneActive()) AttackIndicator.updateState();
 		
 		GameScene.ready();
 		//check statistics to see if vault warned?
@@ -1085,7 +1085,7 @@ public class Hero extends Char {
 			lastAction = curAction;
 		}
 		curAction = null;
-		GameScene.resetKeyHold();
+		if (GameScene.isGameSceneActive()) GameScene.resetKeyHold();
 		resting = false;
 	}
 	
@@ -1132,7 +1132,7 @@ public class Hero extends Char {
 		if (ch.isAlive() && ch.canInteract(this)) {
 			
 			ready();
-			sprite.turnTo( pos, ch.pos );
+			if (GameScene.isGameSceneActive() && sprite != null) sprite.turnTo(pos, ch.pos);
 			return ch.interact(this);
 			
 		} else {
@@ -1325,7 +1325,15 @@ public class Hero extends Char {
 					Sample.INSTANCE.play( Assets.Sounds.UNLOCK );
 				}
 				
-				sprite.operate( dst );
+				if (GameScene.isGameSceneActive() && sprite != null) {
+					sprite.operate(dst);
+				} else if (heap.type == Type.TOMB || heap.haunted) {
+					// Do not create a Java-only Wraith during the fixed-roster FPS session.
+					ready();
+					return false;
+				} else {
+					onOperateComplete();
+				}
 				
 			} else {
 				ready();
@@ -1386,7 +1394,11 @@ public class Hero extends Char {
 			
 			if (hasKey) {
 				
-				sprite.operate( doorCell );
+				if (GameScene.isGameSceneActive() && sprite != null) {
+					sprite.operate(doorCell);
+				} else {
+					onOperateComplete();
+				}
 				
 				Sample.INSTANCE.play( Assets.Sounds.UNLOCK );
 				
@@ -1415,6 +1427,12 @@ public class Hero extends Char {
 					|| Dungeon.level.map[action.dst] == Terrain.MINE_CRYSTAL
 					|| Dungeon.level.map[action.dst] == Terrain.MINE_BOULDER)
 				&& Dungeon.level.insideMap(action.dst)){
+				if (!GameScene.isGameSceneActive() || sprite == null) {
+					// Mining is not exposed by the FPS interaction HUD; cancel a stale
+					// turn-based mining action rather than invoking a missing animation.
+					ready();
+					return false;
+				}
 				sprite.attack(action.dst, new Callback() {
 					@Override
 					public void call() {
@@ -1571,12 +1589,22 @@ public class Hero extends Char {
 					&& (HP / (float)HT) <= 0.5f){
 				int shieldAmt = 1 + 2*pointsInTalent(Talent.AGGRESSIVE_BARRIER);
 				Buff.affect(this, Barrier.class).setShield(shieldAmt);
-				sprite.showStatusWithIcon(CharSprite.POSITIVE, Integer.toString(shieldAmt), FloatingText.SHIELDING);
+				if (GameScene.isGameSceneActive() && sprite != null) {
+					sprite.showStatusWithIcon(CharSprite.POSITIVE, Integer.toString(shieldAmt), FloatingText.SHIELDING);
+				}
 				Buff.affect(this, Talent.AggressiveBarrierCooldown.class, 50f);
 
 			}
 			//attack target cleared on onAttackComplete
-			sprite.attack( attackTarget.pos );
+			if (GameScene.isGameSceneActive() && sprite != null) {
+				sprite.attack(attackTarget.pos);
+			} else {
+				// FPS damage is resolved by Rust. Never run Hero.onAttackComplete()
+				// here because it applies a second Java melee hit.
+				attackTarget = null;
+				curAction = null;
+				super.onAttackComplete();
+			}
 
 			return false;
 
@@ -1611,7 +1639,7 @@ public class Hero extends Char {
 			Buff.affect(Dungeon.hero, Talent.PatientStrikeTracker.class).pos = Dungeon.hero.pos;
 		}
 		if (!fullRest) {
-			if (sprite != null) {
+			if (GameScene.isGameSceneActive() && sprite != null) {
 				sprite.showStatus(CharSprite.DEFAULT, Messages.get(this, "wait"));
 			}
 		}
@@ -2000,7 +2028,7 @@ public class Hero extends Char {
 
 			int oldPos = pos;
 			move(step);
-			sprite.move(oldPos, pos);
+			if (GameScene.isGameSceneActive() && sprite != null) sprite.move(oldPos, pos);
 
 			spend( delay / speed() );
 			
@@ -2187,7 +2215,7 @@ public class Hero extends Char {
 		
 		if (levelUp) {
 			
-			if (sprite != null) {
+			if (GameScene.isGameSceneActive() && sprite != null) {
 				GLog.newLine();
 				GLog.p( Messages.get(this, "new_level") );
 				sprite.showStatus( CharSprite.POSITIVE, Messages.get(Hero.class, "level_up") );
@@ -2228,7 +2256,7 @@ public class Hero extends Char {
 
 		boolean added = super.add( buff );
 
-		if (sprite != null && added) {
+		if (GameScene.isGameSceneActive() && sprite != null && added) {
 			String msg = buff.heroMessage();
 			if (msg != null){
 				GLog.w(msg);
@@ -2483,7 +2511,7 @@ public class Hero extends Char {
 	
 	@Override
 	public void onMotionComplete() {
-		GameScene.checkKeyHold();
+		if (GameScene.isGameSceneActive()) GameScene.checkKeyHold();
 	}
 	
 	@Override
@@ -2525,7 +2553,9 @@ public class Hero extends Char {
 						}
 						Level.set(doorCell, Terrain.EMPTY);
 						Sample.INSTANCE.play(Assets.Sounds.TELEPORT);
-						CellEmitter.get( doorCell ).start( Speck.factory( Speck.DISCOVER ), 0.025f, 20 );
+						if (GameScene.isGameSceneActive()) {
+							CellEmitter.get(doorCell).start(Speck.factory(Speck.DISCOVER), 0.025f, 20);
+						}
 					}
 				} else {
 					hasKey = Notes.remove(new WornKey(Dungeon.depth));
@@ -2706,8 +2736,10 @@ public class Hero extends Char {
 		}
 		
 		if (intentional) {
-			sprite.showStatus( CharSprite.DEFAULT, Messages.get(this, "search") );
-			sprite.operate( pos );
+			if (GameScene.isGameSceneActive() && sprite != null) {
+				sprite.showStatus(CharSprite.DEFAULT, Messages.get(this, "search"));
+				sprite.operate(pos);
+			}
 			if (!Dungeon.level.locked) {
 				if (cursed) {
 					GLog.n(Messages.get(this, "search_distracted"));

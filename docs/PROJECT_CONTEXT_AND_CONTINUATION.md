@@ -633,3 +633,125 @@ Work is being tracked on `fix/android-landscape-hud-lighting-20261210`, based on
 - The chest-mounted AK-102/Saiga-12 rig is presented slightly smaller, lower and farther right/down in camera space. Both wolf paws, the flashlight socket and muzzle metadata share the same model matrix.
 - Presentation changes are isolated to `FpsGpuRenderer.buildWeaponModelMatrix()`; never modify the world camera, player yaw/pitch, Rust movement, recoil state, or hitscan aim to reposition the visible weapon.
 - Physical landscape-device review is required to confirm both paws remain visible above the bottom edge and that every relocated button is comfortably reachable without overlapping the movement and fire touch zones.
+
+
+## FPS 3D device review continuation (2026-12-11)
+
+- Current code base for this work: `main0` / PR #474 merge commit `ad4fb342017748458b763be89e9e7346b3e55a3d`. New fixes are isolated on `fix/fps-3d-device-review-20261211`; do not merge before user APK review.
+- The updated task and phone acceptance checklist are documented in [FPS 3D Device Review](FPS_3D_DEVICE_REVIEW_2026-12-11.md). The user supplied `chatgpt_fix_3d.md`; its referenced screenshots were not included in this continuation upload.
+- Current source audit (not old chat notes): world floor axes are X/Y and up is +Z. Rust controller eye height and Java GLES camera offset are both 1.36 units in the PR #474 base. PR #462's earlier 0.68-versus-1.36 discrepancy is stale. The new brief requests 0.55, so adjust Rust aim origin and Java camera together.
+- Confirmed rat UV issue: `FpsGpuRenderer.appendRatBillboard()` assigns `vTop` to floor vertices and `vBottom` to head vertices. Swap the per-frame V assignment only; keep full-screen framebuffer UVs from PR #472 unchanged.
+- Confirmed door orientation issue: `world_mesh::door_runs_along_y()` currently returns false when walls are north/south. Such a corridor runs along X, and the leaf must span Y. Reverse the orientation predicate and cover both axes with tests.
+- Flashlight needs softer/wider warm lighting and a smoother terminal volumetric fade. Correct the normal transform for non-uniformly scaled panels; preserve depth occlusion and the existing retro visual style.
+- PR #474's current AK-102 is an imported graphite OBJ with material colours, separate magazine/charging-handle parts and muzzle metadata. Rust tests validate the source mesh, but only Android device review can confirm that it is visibly legible at runtime. Keep the foreground model transform separate from the world camera and aim ray.
+- Hitscan is already Rust-authoritative and vertical-aware: preview the next aim ray, compare DDA wall distance with floor/ceiling intersection, resolve damage in Rust, and draw only a visual tracer and impact sparks. Do not add physical bullet entities or remove pitch-aware surface clipping.
+- Preserve Java's original campaign callbacks and Mob death/XP/drop semantics. Missing legacy sprites may suppress only sprite presentation, never health/death/XP/loot.
+- PR #474's base commit has completed Rust checks and Android build successfully; the Android workflow published a debug APK artifact. These CI results do not replace user testing on a physical phone.
+- Physical acceptance remains pending: upright/floor-anchored rats, perpendicular doors, 0.55 chest camera with aligned hitscan, soft warm flashlight, visible graphite AK-102 and complete campaign interaction/death/transition behaviour.
+
+
+## User confirmation and FPS view framing correction (2026-12-11)
+
+- The user confirmed the world camera remains too high and the AK-102 is entirely invisible. This is an actual blocker, not a cosmetic preference.
+- Source cause: Rust aim ray and GLES camera both used eye_height 1.36. Change both together to floor +0.55 so weapon aiming, tracer target and camera origin stay aligned.
+- Source cause: the foreground model matrix placed AK at ~2.16 forward, +0.50 right and -0.78 up inside a narrow 60-degree weapon projection. Move to ~2.12 forward, +0.34 right and -0.45 up so receiver and both paws enter the frame; keep a common transform and never offset only the rendered mesh away from aim.
+- Current implementation bundle also addresses the confirmed rat atlas V inversion, doorway axis, warm/softer light cone and inverse-transpose normals. See `docs/FPS_3D_DEVICE_REVIEW_2026-12-11.md` for acceptance checks.
+- CI and source tests are pending on this isolated branch. No merge to `main` or `main0` before the user's APK review.
+
+
+
+- Follow-up framing correction: the 60-degree weapon-only FOV and initial -0.45 anchor still risked clipping the lower rifle/magazine on ultra-wide phones. The viewmodel-only horizontal FOV is now 72 degrees and the anchor is raised to about -0.25/-0.27 with +0.30 right offset. This does not change the world camera, aim ray, hitscan or damage.
+
+
+### 8. Null legacy CharSprite during FPS combat
+
+The base Java crash path was verified in source:
+- `RustFpsScene.syncRustActorsToCampaign()` sets the original Mob HP to zero and calls `mob.die(hero)` to retain campaign XP/loot/badge callbacks.
+- `Mob.die()` performs kill bookkeeping, XP and loot before `Char.die()`; the latter previously called `sprite.die()` without checking whether the 2D `CharSprite` existed.
+- `Char.damage()` also contained optional-only sprite calls for invulnerability, shield, bleeding splash/status, Grim particles and damage text.
+- `Mob.destroy()` tried to show floating XP through `Dungeon.hero.sprite` unconditionally.
+
+Active correction: every presentation-only `CharSprite` use in the generic damage/death path is conditional on the sprite being present. The health/buff/bleed/destroy flow still runs. Mob XP is always passed to `Dungeon.hero.earnExp()`; only the floating text is conditional. Mob's legacy flair/alert effects are conditional too. Original loot remains in `Level.heaps`: `Level.drop()` already creates a `Heap.NoopItemSprite` when the active scene is not `GameScene`, so existing `.sprite.drop()` call sites stay harmless without discarding items. No blanket catch surrounds damage or death.
+
+
+
+### 9. Follow-up null-sprite hardening
+
+The guard pass also covers optional 2D presentation in `Char.attack()`: invulnerability text, attacker/defender hit effects and miss text do not assume a legacy sprite exists. `Char.add()` already guards buff status text. The generic `Char.damage()` and `Char.die()` paths now keep damage, HP changes, buffs, actor removal and death execution independent of the render sprite.
+
+`Mob.destroy()` always calls `Dungeon.hero.earnExp()`; only the XP popup is skipped when the hero sprite is absent. Mob loot uses a small helper that calls `Level.drop(item, pos)` first and animates only when `Heap.sprite` exists. Thus the heap/item remains in the original level regardless of the 2D animation. Alert and bonus-drop flare effects are optional. No exception blanket was added.
+
+
+
+### 10. Contextual campaign interaction in FPS
+
+The FPS HUD now resolves one contextual target from the cell in front of the camera using the controller yaw convention (yaw zero faces world +Y). If there is no supported target in front, it checks `Dungeon.hero.pos`. The action control is hidden when no target exists.
+
+- `ПОДНЯТЬ`: only for heap piles whose `doPickUp(Hero,int)` implementation is audited as sprite-safe. It calls the original item pickup override, then `Heap.pickUp()`, retaining the campaign inventory, stack and special item logic. Unreviewed one-off pickup overrides are hidden rather than allowed to crash.
+- `ОТКРЫТЬ`: ordinary wooden doors use `openDoorForFps` and normal chests, skeleton piles and remains call the original `Heap.open(hero)`. Changed tile/item snapshots are sent back to Rust.
+- `ВНИЗ` / `ВВЕРХ` / `НАРУЖУ`: use the original `Level.activateTransition` path; FPS state is synchronized and the next generated campaign floor rebuilds its FPS snapshot.
+- Haunted heaps and `TOMB` containers are intentionally not exposed: opening them can create new Wraith actors, while the current Rust snapshot keeps a fixed original-Mob roster. Locked and crystal chests also remain hidden until their original key-consumption/unlock logic is integrated. This avoids bypassing keys or creating Java-only enemies.
+- The target label uses the system-font `RenderedTextBlock`, not the ASCII-only default BitmapFont, so the Russian action text can render.
+
+Physical acceptance must verify: item underfoot pickup, item one cell ahead pickup, ordinary chest reveal, closed-door opening/orientation, stair transition/rebuild, and complete absence of the contextual button in empty space. Also verify that all original inventory contents and heaps persist after leaving/re-entering the floor.
+
+
+
+### 11. Additional sprite-null audit
+
+A second pass followed the less obvious campaign callbacks that can occur around combat, item drops and mob state changes:
+- `Char.damage()` still applies HP/shield damage, deaths and buff effects when no 2D sprite is present; only damage floating text is conditional.
+- `Char.interact()`, `Char.moveSprite()`, `Char.move()` and `Char.throwItems()` no longer require presentation sprites. Positions/cell occupancy and item drops remain authoritative; a dropped heap animation is optional.
+- `Mob.defenseProc()` retains SoulMark healing and hunger effects while skipping only the healing popup if the hero sprite is absent.
+- Mob alert/lost/investigate/rage/paralysis visuals and attack animation are conditional on the relevant actor sprites; combat and AI state transitions are not skipped.
+
+This is still a source-level/CI validation. Physical campaign testing must confirm that original HP, buff, XP, inventory and heap state remain correct after FPS combat, pickups and transitions.
+
+
+
+Interaction safety note: FPS chest opening is restricted to normal non-haunted CHEST heaps. Skeleton/remains use CellEmitter backed by GameScene and must remain hidden until a 3D-compatible effect replaces it.
+
+
+### 12. Pickup whitelist exclusions
+
+The FPS contextual pickup allowlist deliberately excludes:
+- `CorpseDust`: its pickup attaches `DustGhostSpawner`, which later creates `DustWraith` actors. Rust currently owns a fixed campaign enemy roster and cannot yet accept this new Java-spawned actor mid-session.
+- `Noisemaker`: its active fuse calls `CellEmitter.center()` when the alarm repeats, but that emitter is backed by `GameScene`. It remains unavailable as an FPS pickup until a 3D-safe visual/alert path is supplied.
+
+Keys, guidebook/document pages, DwarfToken and the specifically guarded common pickups remain in the audited allowlist. Unlisted pickup overrides remain hidden.
+
+
+
+### 13. Runtime GameScene emitter guards
+
+Added `GameScene.isGameSceneActive()` so campaign effects can distinguish the original 2D scene from the Rust FPS scene.
+- `NoisemakerFuse` still plays its alert sound and beckons the existing Mob roster, but emits the ScreAM particle only while GameScene is active.
+- `CorpseDust.DustGhostSpawner` pauses its turn and retains `spawnPower` while GameScene is inactive; it resumes its original spawn cadence when the 2D campaign scene returns. This prevents new Java-only DustWraith actors from appearing in the fixed Rust session.
+- `Heap.open()` for skeleton/remains only emits the legacy RATTLE particle while GameScene is active. The FPS contextual HUD still hides these heap types.
+These changes skip unsupported presentation/dynamic-spawn callbacks only; they do not delete existing items, heaps, buffs, or ordinary campaign state.
+
+
+
+### 14. Hero actor and spell presentation without HeroSprite
+
+The legacy Hero actor can still be scheduled by ordinary item turn-cost callbacks even while the FPS renderer owns movement and combat. Its optional presentation is now guarded:
+- `Hero.speed()` applies HeroSprite sprint animation only when the sprite is actually a `HeroSprite`; speed modifiers still apply normally.
+- `Hero.ready()`, `actInteract()` and `move()` update actor/action state while skipping missing turn/step visuals.
+- Legacy chest/door animation calls dispatch the original `onOperateComplete()` immediately when there is no sprite. Key consumption, heap opening and terrain unlocks remain in the original callback. Crystal-door discovery particles are emitted only when GameScene is active.
+- A stale mining action is canceled safely if no HeroSprite exists, because mining is not exposed by the current FPS interaction controls.
+- `Hero.actAttack()` does not attempt an old melee sprite animation when sprite-less; Rust remains authoritative for FPS damage. The optional Aggressive Barrier popup is skipped while its actual buff is retained.
+- `Hero.search()` retains the discovery/search calculation but omits its status/operate animation.
+- `SpellSprite.show()` now returns when GameScene or the actor's CharSprite is absent.
+
+The original turn-based actor scheduler, item pickup effects, key use, HP, buffs and Rust-authoritative FPS combat remain separate from these visuals.
+
+
+
+### 15. Detached sprites after leaving GameScene
+
+The visual guard is now stricter than a null check: actor/UI presentation runs only when both the legacy sprite exists and `GameScene.isGameSceneActive()` is true. This handles stale sprite objects that remain referenced after the 2D scene has been destroyed but no longer have a valid scene parent.
+- `Char` status, blood, movement and death animations are skipped outside GameScene; movement, HP, buffs, actor removal and drop creation remain authoritative.
+- `Mob` attack/alert/rage/paralysis indicators and stealth movement-shadow tweens are skipped outside GameScene; AI movement and state transitions continue.
+- `Hero` speed/ready/interact/open/unlock/move/search visuals run only in GameScene. Without it, the original open/unlock completion callback executes synchronously, while unsupported mining is canceled.
+- The sprite-less legacy Hero attack path clears its stale action and advances without calling Hero's Java melee completion handler; Rust remains the sole FPS damage authority.
+

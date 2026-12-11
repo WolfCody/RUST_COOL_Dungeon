@@ -27,6 +27,7 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
 import com.shatteredpixel.shatteredpixeldungeon.effects.CellEmitter;
+import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.effects.Speck;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
@@ -97,7 +98,11 @@ public class Noisemaker extends Bomb {
 							left--;
 
 							if (left <= 0){
-								CellEmitter.center( heap.pos ).start( Speck.factory( Speck.SCREAM ), 0.3f, 3 );
+								// The legacy particle emitter belongs to GameScene. Keep the alarm
+								// sound and AI beckon in FPS, but omit this 2D-only visual.
+								if (GameScene.isGameSceneActive()) {
+									CellEmitter.center(heap.pos).start(Speck.factory(Speck.SCREAM), 0.3f, 3);
+								}
 								Sample.INSTANCE.play( Assets.Sounds.ALERT );
 
 								for (Mob mob : Dungeon.level.mobs.toArray( new Mob[0] )) {

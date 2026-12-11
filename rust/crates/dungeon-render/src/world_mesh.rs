@@ -482,7 +482,9 @@ fn door_runs_along_y(full_walls: &[bool], width: usize, height: usize, x: usize,
     let north = y > 0 && full_walls[(y - 1) * width + x];
     let south = y + 1 < height && full_walls[(y + 1) * width + x];
 
-    west || east || !(north || south)
+    // North/south walls bound an east/west passage, so the leaf spans Y.
+    // West/east walls bound a north/south passage, so the leaf spans X.
+    north || south || !(west || east)
 }
 
 fn append_solid_box(
@@ -1059,6 +1061,38 @@ mod tests {
             solid[y * width + width - 1] = true;
         }
         solid
+    }
+
+    #[test]
+    fn door_leaf_axis_is_perpendicular_to_the_passage() {
+        let width = 7;
+        let height = 7;
+        let door_x = 3;
+        let door_y = 3;
+
+        // North/south walls form an east/west corridor: the leaf spans Y.
+        let mut east_west_corridor = vec![false; width * height];
+        east_west_corridor[(door_y - 1) * width + door_x] = true;
+        east_west_corridor[(door_y + 1) * width + door_x] = true;
+        assert!(door_runs_along_y(
+            &east_west_corridor,
+            width,
+            height,
+            door_x,
+            door_y
+        ));
+
+        // West/east walls form a north/south corridor: the leaf spans X.
+        let mut north_south_corridor = vec![false; width * height];
+        north_south_corridor[door_y * width + door_x - 1] = true;
+        north_south_corridor[door_y * width + door_x + 1] = true;
+        assert!(!door_runs_along_y(
+            &north_south_corridor,
+            width,
+            height,
+            door_x,
+            door_y
+        ));
     }
 
     #[test]

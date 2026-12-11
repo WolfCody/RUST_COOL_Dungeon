@@ -32,7 +32,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private static final int STRIDE = RustFpsBridge.GPU_VERTEX_STRIDE;
     private static final int MAX_ENEMY_VERTICES = 16_384;
     private static final int MAX_ITEM_VERTICES = 8_192;
-    private static final int BEAM_SLICES = 8;
+    private static final int BEAM_SLICES = 12;
     private static final int BEAM_SEGMENTS = 24;
     private static final int BEAM_RADIAL_BANDS = 3;
     private static final int BEAM_VERTEX_STRIDE = 7;
@@ -60,7 +60,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "void main() {",
             "  vec4 world = u_model * vec4(a_position, 1.0);",
             "  v_worldPos = world.xyz;",
-            "  v_normal = normalize(mat3(u_model) * a_normal);",
+            "  v_normal = normalize(transpose(inverse(mat3(u_model))) * a_normal);",
             "  v_uv = a_texCoord0;",
             "  v_color = a_color;",
             "  v_viewDepth = length((u_view * world).xyz);",
@@ -92,7 +92,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  vec3 normal = normalize(v_normal);",
             "  vec3 sunDir = normalize(u_sunDirection);",
             "  float diffuse = max(dot(normal, sunDir), 0.0);",
-            "  float hardLight = 0.20 + diffuse * 0.86;",
+            "  float hardLight = 0.15 + diffuse * 0.82;",
             "  float stoneGrain = 0.965 + 0.035 * fract(sin(dot(floor(v_uv * 8.0), vec2(12.9898, 78.233))) * 43758.5453);",
             "  vec3 lit = v_color.rgb * hardLight * stoneGrain;",
             "  vec3 toFlash = u_flashPos - v_worldPos;",
@@ -104,10 +104,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  vec3 L = u_flashlightPos - v_worldPos;",
             "  float d = length(L);",
             "  vec3 l = L / max(d, 0.0001);",
-            "  float cone = smoothstep(0.906, 0.970, dot(-l, normalize(u_flashlightDirection)));",
+            "  float cone = smoothstep(0.82, 0.95, dot(-l, normalize(u_flashlightDirection)));",
             "  float diff = max(dot(normal, l), 0.0);",
             "  float rangeFade = 1.0 - smoothstep(10.5, 14.0, d);",
-            "  float flashlightLight = cone * diff * 1.5 / (1.0 + 0.1 * d * d);",
+            "  float flashlightLight = cone * diff * 1.55 / (1.0 + 0.10 * d + 0.12 * d * d);",
             "  lit += u_flashlightColor * flashlightLight * rangeFade * u_flashlightIntensity;",
             "  float fog = exp(-u_fogDensity * v_viewDepth);",
             "  vec3 colour = mix(u_fogColor, lit, clamp(fog, 0.0, 1.0));",
@@ -160,8 +160,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  vec3 L = u_flashlightPos - v_worldPos;",
             "  float d = max(length(L), 0.0001);",
             "  vec3 l = L / d;",
-            "  float cone = smoothstep(0.906, 0.970, dot(-l, normalize(u_flashlightDirection)));",
-            "  float light = 0.18 + cone * 1.5 / (1.0 + 0.1 * d * d) * u_flashlightIntensity;",
+            "  float cone = smoothstep(0.82, 0.95, dot(-l, normalize(u_flashlightDirection)));",
+            "  float light = 0.18 + cone * 1.55 / (1.0 + 0.10 * d + 0.12 * d * d) * u_flashlightIntensity;",
             "  vec3 lit = texel.rgb * (vec3(0.18) + u_flashlightColor * (light - 0.18));",
             "  float fog = exp(-u_fogDensity * v_viewDepth);",
             "  vec3 colour = mix(u_fogColor, lit, clamp(fog, 0.0, 1.0));",
@@ -666,7 +666,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 lampPosition.x, lampPosition.y, lampPosition.z);
         worldShader.setUniformf("u_flashlightDirection",
                 lampDirection.x, lampDirection.y, lampDirection.z);
-        worldShader.setUniformf("u_flashlightColor", 0.80f, 0.87f, 1.00f);
+        worldShader.setUniformf("u_flashlightColor", 1.00f, 0.78f, 0.58f);
         worldShader.setUniformf("u_flashlightIntensity", lampIntensity);
     }
 
@@ -705,7 +705,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         worldCamera.position.set(
                 state[RustFpsBridge.PLAYER_X],
                 state[RustFpsBridge.PLAYER_Y],
-                1.36f + state[RustFpsBridge.PLAYER_FLOOR_HEIGHT]
+                0.55f + state[RustFpsBridge.PLAYER_FLOOR_HEIGHT]
                         + state[RustFpsBridge.CAMERA_OFFSET_Y])
                 .mulAdd(right, state[RustFpsBridge.CAMERA_OFFSET_X]);
         worldCamera.direction.set(cameraDirection);
@@ -718,10 +718,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
         weaponCamera.viewportWidth = width;
         weaponCamera.viewportHeight = height;
         float aspect = (float)width / Math.max(height, 1);
-        // A narrower 60-degree horizontal view reduces close-up edge stretching
-        // before the shared post-process applies the bodycam lens distortion.
+        // A 72-degree horizontal weapon view keeps the full receiver and
+        // magazine inside the landscape frustum without changing world aim.
         weaponCamera.fieldOfView = (float)Math.toDegrees(
-                2.0 * Math.atan(Math.tan(Math.toRadians(30.0)) / aspect));
+                2.0 * Math.atan(Math.tan(Math.toRadians(36.0)) / aspect));
         weaponCamera.near = 0.05f;
         weaponCamera.far = 12.0f;
         weaponCamera.position.set(worldCamera.position);
@@ -789,9 +789,11 @@ public final class FpsGpuRenderer implements AutoCloseable {
         // from the camera so the hands stay inside the landscape frame.
         // Recoil remains presentation-only; the camera and Rust aim ray are untouched.
         weaponPosition.set(weaponCamera.position)
-                .mulAdd(weaponCamera.direction, (saiga12 ? 2.12f : 2.16f) - recoil * 0.18f)
-                .mulAdd(right, 0.50f + bobX + sway * 0.10f + lagX)
-                .mulAdd(up, (saiga12 ? -0.80f : -0.78f) + bobY
+                // Keep the rifle and wolf paws inside the wider 72-degree
+                // foreground frustum. The former -0.78 offset clipped the model.
+                .mulAdd(weaponCamera.direction, (saiga12 ? 2.08f : 2.12f) - recoil * 0.18f)
+                .mulAdd(right, 0.30f + bobX + sway * 0.10f + lagX)
+                .mulAdd(up, (saiga12 ? -0.27f : -0.25f) + bobY
                         - recoil * 0.070f + lagY);
 
         // Local +X is stock-to-muzzle, +Y is up and +Z is weapon width.
@@ -1032,12 +1034,12 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
         int offset = 0;
         for (int slice = 0; slice < BEAM_SLICES; slice++) {
-            float distance = 0.75f + slice * 0.96f;
+            float distance = 0.65f + slice * 0.72f;
             float nearFade = smoothStep(0.20f, 1.35f, distance);
-            float farFade = 1.0f - smoothStep(6.7f, 8.35f, distance);
+            float farFade = 1.0f - smoothStep(7.1f, 8.9f, distance);
             float longitudinalFade = nearFade * farFade;
-            float radius = distance * 0.19f;
-            float alphaBase = 0.018f * longitudinalFade * intensity;
+            float radius = distance * 0.15f;
+            float alphaBase = 0.012f * longitudinalFade * intensity;
             float centreX = origin.x + direction.x * distance;
             float centreY = origin.y + direction.y * distance;
             float centreZ = origin.z + direction.z * distance;
@@ -1091,9 +1093,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
         output[offset] = x;
         output[offset + 1] = y;
         output[offset + 2] = z;
-        output[offset + 3] = 0.60f;
-        output[offset + 4] = 0.72f;
-        output[offset + 5] = 0.92f;
+        output[offset + 3] = 0.92f;
+        output[offset + 4] = 0.62f;
+        output[offset + 5] = 0.34f;
         output[offset + 6] = alpha;
         return offset + BEAM_VERTEX_STRIDE;
     }
@@ -1243,17 +1245,17 @@ public final class FpsGpuRenderer implements AutoCloseable {
         float rightVertexX = x + rightX * halfWidth;
         float rightVertexY = y + rightY * halfWidth;
         int at = ratBillboardVertexCount * 5;
-        // Match Noosa Image.updateFrame(): frame.top is sampled at the
-        // bottom screen vertices, while frame.bottom is sampled at the top.
-        at = writeBillboardVertex(ratBillboardVertices, at, leftX, leftY, floorZ, uLeft, vTop);
+        // OpenGL V=0 is the bottom of the uploaded atlas. Sample the lower
+        // edge of this frame at floor vertices and its upper edge at the head.
+        at = writeBillboardVertex(ratBillboardVertices, at, leftX, leftY, floorZ, uLeft, vBottom);
         at = writeBillboardVertex(ratBillboardVertices, at, rightVertexX, rightVertexY,
-                floorZ, uRight, vTop);
+                floorZ, uRight, vBottom);
         at = writeBillboardVertex(ratBillboardVertices, at, rightVertexX, rightVertexY,
-                topZ, uRight, vBottom);
-        at = writeBillboardVertex(ratBillboardVertices, at, leftX, leftY, floorZ, uLeft, vTop);
+                topZ, uRight, vTop);
+        at = writeBillboardVertex(ratBillboardVertices, at, leftX, leftY, floorZ, uLeft, vBottom);
         at = writeBillboardVertex(ratBillboardVertices, at, rightVertexX, rightVertexY,
-                topZ, uRight, vBottom);
-        writeBillboardVertex(ratBillboardVertices, at, leftX, leftY, topZ, uLeft, vBottom);
+                topZ, uRight, vTop);
+        writeBillboardVertex(ratBillboardVertices, at, leftX, leftY, topZ, uLeft, vTop);
         ratBillboardVertexCount += 6;
     }
 
@@ -1311,7 +1313,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                     lampPosition.x, lampPosition.y, lampPosition.z);
             ratBillboardShader.setUniformf("u_flashlightDirection",
                     lampDirection.x, lampDirection.y, lampDirection.z);
-            ratBillboardShader.setUniformf("u_flashlightColor", 0.80f, 0.87f, 1.0f);
+            ratBillboardShader.setUniformf("u_flashlightColor", 1.00f, 0.78f, 0.58f);
             ratBillboardShader.setUniformf("u_flashlightIntensity", lampIntensity);
             ratBillboardShader.setUniformf("u_fogColor", 0.008f, 0.010f, 0.014f);
             ratBillboardShader.setUniformf("u_fogDensity", 0.075f);
