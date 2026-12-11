@@ -743,7 +743,10 @@ mod tests {
             .step(input(STEP, true, &senses, Some(0.0)), collision)
             .unwrap_err();
 
-        assert_eq!(error, FpsRuntimeError::Projectile(ProjectileError::InvalidShot));
+        assert_eq!(
+            error,
+            FpsRuntimeError::Projectile(ProjectileError::InvalidShot)
+        );
         assert_eq!(game, before);
     }
 
