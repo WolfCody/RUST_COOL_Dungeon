@@ -171,3 +171,13 @@ The legacy Hero actor can still be scheduled by ordinary item turn-cost callback
 
 The original turn-based actor scheduler, item pickup effects, key use, HP, buffs and Rust-authoritative FPS combat remain separate from these visuals.
 
+
+
+### 15. Detached sprites after leaving GameScene
+
+The visual guard is now stricter than a null check: actor/UI presentation runs only when both the legacy sprite exists and `GameScene.isGameSceneActive()` is true. This handles stale sprite objects that remain referenced after the 2D scene has been destroyed but no longer have a valid scene parent.
+- `Char` status, blood, movement and death animations are skipped outside GameScene; movement, HP, buffs, actor removal and drop creation remain authoritative.
+- `Mob` attack/alert/rage/paralysis indicators and stealth movement-shadow tweens are skipped outside GameScene; AI movement and state transitions continue.
+- `Hero` speed/ready/interact/open/unlock/move/search visuals run only in GameScene. Without it, the original open/unlock completion callback executes synchronously, while unsupported mining is canceled.
+- The sprite-less legacy Hero attack path clears its stale action and advances without calling Hero's Java melee completion handler; Rust remains the sole FPS damage authority.
+
