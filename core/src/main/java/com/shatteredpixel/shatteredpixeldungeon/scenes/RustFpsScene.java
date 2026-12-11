@@ -29,6 +29,7 @@ import com.shatteredpixel.shatteredpixeldungeon.Chrome;
 import com.shatteredpixel.shatteredpixeldungeon.ShatteredPixelDungeon;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.ui.StyledButton;
+import com.shatteredpixel.shatteredpixeldungeon.ui.RenderedTextBlock;
 import com.watabou.input.PointerEvent;
 import com.watabou.noosa.Camera;
 import com.watabou.noosa.Game;
@@ -91,6 +92,7 @@ public final class RustFpsScene extends PixelScene {
     private FpsAudio audio;
     private int lastAudioEventFlags;
     private FpsFrameLayer frameLayer;
+    private RenderedTextBlock interactionLabel;
     private FpsTouchInput touchInput;
     private BackArea backArea;
 
@@ -227,6 +229,13 @@ public final class RustFpsScene extends PixelScene {
         com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.create: GPU frame layer ready");
         frameLayer.camera = Camera.main;
         addToBack(frameLayer);
+
+        // The default LibGDX BitmapFont is ASCII-only. Use the project's
+        // system-font text renderer so the contextual action stays Russian.
+        interactionLabel = PixelScene.renderTextBlock("", 8);
+        interactionLabel.hardlight(0xE6D9C2);
+        interactionLabel.camera = Camera.main;
+        add(interactionLabel);
 
         touchInput = new FpsTouchInput();
         // InputHandler owns LibGDX's InputMultiplexer; insert FPS first so it
@@ -667,6 +676,33 @@ public final class RustFpsScene extends PixelScene {
         }
     }
 
+
+    private void updateInteractionLabel(float[] state) {
+        if (interactionLabel == null) {
+            return;
+        }
+        FpsInteractionTarget target = currentInteractionTarget(state);
+        if (target == null) {
+            interactionLabel.text("");
+            return;
+        }
+
+        if (!target.label.equals(interactionLabel.text())) {
+            interactionLabel.text(target.label);
+        }
+        float uiWidth = Camera.main.width;
+        float uiHeight = Camera.main.height;
+        float buttonWidth = uiWidth * INTERACT_WIDTH;
+        float buttonHeight = uiHeight * INTERACT_HEIGHT;
+        float buttonLeft = uiWidth * INTERACT_X;
+        float buttonBottom = uiHeight * (1.0f - INTERACT_TOP - INTERACT_HEIGHT);
+        interactionLabel.maxWidth(Math.max(1, (int)(buttonWidth - 6.0f)));
+        interactionLabel.align(RenderedTextBlock.CENTER_ALIGN);
+        interactionLabel.setPos(
+                buttonLeft + (buttonWidth - interactionLabel.width()) * 0.5f,
+                buttonBottom + (buttonHeight - interactionLabel.height()) * 0.5f);
+    }
+
     private boolean performFpsInteraction(FpsInteractionTarget target) {
         if (target == null || Dungeon.level == null || Dungeon.hero == null
                 || !Dungeon.hero.isAlive() || !activeLevelSnapshot.isCurrentFloor()) {
@@ -841,6 +877,7 @@ public final class RustFpsScene extends PixelScene {
                 lastCampaignWorldY = endY;
                 campaignPositionInitialized = true;
             }
+            updateInteractionLabel(state);
 
             // The listener must keep following camera motion while old shot
             // tails are still audible, even when this frame emitted no SFX.
@@ -1412,13 +1449,6 @@ public final class RustFpsScene extends PixelScene {
                     ? "LIGHT ON" : "LIGHT OFF",
                     width * (FLASHLIGHT_X + 0.012f),
                     height * (1.0f - FLASHLIGHT_TOP - FLASHLIGHT_HEIGHT * 0.34f));
-            FpsInteractionTarget interactionTarget = currentInteractionTarget(state);
-            if (interactionTarget != null) {
-                font.setColor(new Color(0.90f, 0.86f, 0.74f, 1.0f));
-                font.draw(batch, interactionTarget.label,
-                        width * (INTERACT_X + 0.006f),
-                        height * (1.0f - INTERACT_TOP - INTERACT_HEIGHT * 0.34f));
-            }
             font.setColor(new Color(0.76f, 0.73f, 0.64f, 0.92f));
             font.draw(batch, "PACK",
                     width * (BACKPACK_X + 0.012f),
