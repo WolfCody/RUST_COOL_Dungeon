@@ -1142,15 +1142,17 @@ public final class FpsGpuRenderer implements AutoCloseable {
         int frameIndex = Math.max(0, Math.min(63, frame));
         int column = frameIndex % 16;
         int row = frameIndex / 16;
-        float uLeft = column / 16.0f;
-        float uRight = (column + 1) / 16.0f;
+        // Sample texel centres rather than atlas cell edges; nearest filtering
+        // then cannot pull a neighbour frame into a 16x15 pixel sprite.
+        float uLeft = (column * 16.0f + 0.5f) / 256.0f;
+        float uRight = (column * 16.0f + 15.5f) / 256.0f;
         if (flip) {
             float swap = uLeft;
             uLeft = uRight;
             uRight = swap;
         }
-        float vTop = row / 4.0f;
-        float vBottom = vTop + 15.0f / 64.0f;
+        float vTop = (row * 15.0f + 0.5f) / 64.0f;
+        float vBottom = (row * 15.0f + 14.5f) / 64.0f;
         float halfWidth = 0.45f;
         float topZ = floorZ + 0.86f;
         float leftX = x - rightX * halfWidth;
