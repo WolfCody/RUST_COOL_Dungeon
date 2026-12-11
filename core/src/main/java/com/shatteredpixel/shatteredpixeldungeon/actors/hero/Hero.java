@@ -1038,7 +1038,7 @@ public class Hero extends Char {
 		ready = true;
 		canSelfTrample = true;
 
-		if (GameScene.isActive()) AttackIndicator.updateState();
+		if (GameScene.isGameSceneActive()) AttackIndicator.updateState();
 		
 		GameScene.ready();
 		//check statistics to see if vault warned?
@@ -1085,7 +1085,7 @@ public class Hero extends Char {
 			lastAction = curAction;
 		}
 		curAction = null;
-		if (GameScene.isActive()) GameScene.resetKeyHold();
+		if (GameScene.isGameSceneActive()) GameScene.resetKeyHold();
 		resting = false;
 	}
 	
@@ -2511,7 +2511,7 @@ public class Hero extends Char {
 	
 	@Override
 	public void onMotionComplete() {
-		if (GameScene.isActive()) GameScene.checkKeyHold();
+		if (GameScene.isGameSceneActive()) GameScene.checkKeyHold();
 	}
 	
 	@Override
@@ -2553,7 +2553,7 @@ public class Hero extends Char {
 						}
 						Level.set(doorCell, Terrain.EMPTY);
 						Sample.INSTANCE.play(Assets.Sounds.TELEPORT);
-						if (GameScene.isActive()) {
+						if (GameScene.isGameSceneActive()) {
 							CellEmitter.get(doorCell).start(Speck.factory(Speck.DISCOVER), 0.025f, 20);
 						}
 					}
