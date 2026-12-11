@@ -1746,7 +1746,7 @@ public final class RustFpsScene extends PixelScene {
             StringWriter trace = new StringWriter();
             runtimeFailure.printStackTrace(new PrintWriter(trace));
             String[] traceLines = trace.toString().split("\\R");
-            StringBuilder visibleTrace = new StringBuilder("RUST FPS ERROR\\n");
+            StringBuilder visibleTrace = new StringBuilder("RUST FPS ERROR\n");
             // Keep the cause and the first call sites visible on a phone screen;
             // the complete trace is also written to Android logcat above.
             int visibleLineCount = Math.min(14, traceLines.length);
