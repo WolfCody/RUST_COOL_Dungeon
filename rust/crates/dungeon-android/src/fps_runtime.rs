@@ -64,7 +64,7 @@ const TRACER_END_Y_INDEX: usize = TRACER_END_X_INDEX + 1;
 const TRACER_END_Z_INDEX: usize = TRACER_END_Y_INDEX + 1;
 const TRACER_INTENSITY_INDEX: usize = TRACER_END_Z_INDEX + 1;
 const ENEMY_RENDER_DATA_START: usize = TRACER_INTENSITY_INDEX + 1;
-const ENEMY_RENDER_DATA_STRIDE: usize = 4;
+const ENEMY_RENDER_DATA_STRIDE: usize = 5;
 const IMPACT_FX_DATA_START: usize =
     ENEMY_RENDER_DATA_START + MAX_RENDERED_ENEMIES * ENEMY_RENDER_DATA_STRIDE;
 const IMPACT_FX_DATA_STRIDE: usize = 4;
@@ -101,14 +101,23 @@ const EVENT_FOOTSTEP: u32 = 256;
 const MAGAZINE_INSERT_PROGRESS: f32 = 0.52;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum RatAnimation {
+enum EnemyAnimation {
     Idle,
     Run,
     Attack,
     Death,
 }
 
-impl RatAnimation {
+impl EnemyAnimation {
+    fn kind(self) -> f32 {
+        match self {
+            Self::Idle => 0.0,
+            Self::Run => 1.0,
+            Self::Attack => 2.0,
+            Self::Death => 3.0,
+        }
+    }
+
     fn frame(self, elapsed: f32) -> u32 {
         const IDLE: &[u32] = &[0, 0, 0, 1];
         const RUN: &[u32] = &[6, 7, 8, 9, 10];
@@ -194,9 +203,9 @@ struct AndroidFpsSession {
     solid: Vec<bool>,
     tile_types: Vec<i32>,
     enemy_visual_kinds: Vec<i32>,
-    /// Rust-timed original RatSprite animation state, aligned to the stable enemy list.
-    rat_animations: Vec<RatAnimation>,
-    rat_animation_elapsed: Vec<f32>,
+    /// Rust-timed original mob-sprite animation state, aligned to the stable enemy list.
+    enemy_animations: Vec<EnemyAnimation>,
+    enemy_animation_elapsed: Vec<f32>,
     item_snapshots: Vec<FpsItemSnapshot>,
     inventory: Inventory,
     exit_cell: Option<usize>,
@@ -461,8 +470,8 @@ impl AndroidFpsSession {
             solid,
             tile_types,
             enemy_visual_kinds,
-            rat_animations: vec![RatAnimation::Idle; rendered_enemy_count],
-            rat_animation_elapsed: vec![0.0; rendered_enemy_count],
+            enemy_animations: vec![EnemyAnimation::Idle; rendered_enemy_count],
+            enemy_animation_elapsed: vec![0.0; rendered_enemy_count],
             item_snapshots,
             inventory,
             exit_cell,
@@ -626,7 +635,7 @@ impl AndroidFpsSession {
         }
         if enemy_visual_kinds
             .iter()
-            .any(|kind| !(0..=23).contains(kind))
+            .any(|kind| !(0..=74).contains(kind))
         {
             return Err("FPS campaign snapshot contains an unknown visual archetype".to_owned());
         }
@@ -970,31 +979,34 @@ impl AndroidFpsSession {
 
     fn update_enemy_animations(&mut self, frame: &dungeon_fps::FpsRuntimeFrame, dt: f32) {
         for (index, enemy) in frame.enemies.iter().enumerate() {
-            if self.enemy_visual_kinds.get(index) != Some(&1) {
+            if self.enemy_visual_kinds.get(index).copied().unwrap_or(0) == 0
+                || index >= self.enemy_animations.len()
+                || index >= self.enemy_animation_elapsed.len()
+            {
                 continue;
             }
-            let current = self.rat_animations[index];
+            let current = self.enemy_animations[index];
             let animation = match enemy.brain.mode {
-                EnemyMode::Dead => RatAnimation::Death,
-                EnemyMode::WindingUp => RatAnimation::Attack,
+                EnemyMode::Dead => EnemyAnimation::Death,
+                EnemyMode::WindingUp => EnemyAnimation::Attack,
                 EnemyMode::Recovering
-                    if current == RatAnimation::Attack
-                        && self.rat_animation_elapsed[index] < 5.0 / 15.0 =>
+                    if current == EnemyAnimation::Attack
+                        && self.enemy_animation_elapsed[index] < 5.0 / 15.0 =>
                 {
-                    RatAnimation::Attack
+                    EnemyAnimation::Attack
                 }
                 EnemyMode::Chasing | EnemyMode::Investigating
                     if enemy.brain.velocity.length() > 0.035 =>
                 {
-                    RatAnimation::Run
+                    EnemyAnimation::Run
                 }
-                _ => RatAnimation::Idle,
+                _ => EnemyAnimation::Idle,
             };
             if animation != current {
-                self.rat_animations[index] = animation;
-                self.rat_animation_elapsed[index] = 0.0;
+                self.enemy_animations[index] = animation;
+                self.enemy_animation_elapsed[index] = 0.0;
             } else {
-                self.rat_animation_elapsed[index] += dt;
+                self.enemy_animation_elapsed[index] += dt;
             }
         }
     }
@@ -1126,56 +1138,41 @@ impl AndroidFpsSession {
             snapshot[base + 4] = visual_kind as f32;
 
             let render_base = ENEMY_RENDER_DATA_START + index * ENEMY_RENDER_DATA_STRIDE;
-            if visual_kind != 1 {
-                // Non-rat mobs use their original Java sprite-sheet idle frame
-                // as a camera-facing billboard. Supply the real floor height so
-                // the sprite remains attached to stairs and raised platforms.
-                snapshot[render_base] = 0.0;
-                snapshot[render_base + 1] = 0.0;
-                snapshot[render_base + 2] = snapshot[PLAYER_FLOOR_HEIGHT_INDEX];
-                snapshot[render_base + 3] = 1.0;
-            }
-            if visual_kind == 1 {
-                let render_base = ENEMY_RENDER_DATA_START + index * ENEMY_RENDER_DATA_STRIDE;
-                let enemy_frame = frame.and_then(|value| value.enemies.get(index));
-                let facing = enemy_frame
-                    .map(|value| {
-                        let velocity = value.brain.velocity;
-                        if velocity.length() > 0.035 {
-                            velocity
-                        } else {
-                            value.brain.facing
-                        }
-                    })
-                    .unwrap_or_default();
-                let facing_right = facing.x * right.x + facing.y * right.y >= 0.0;
-                let floor_height = self
-                    .height_field
-                    .floor_at(position.x, position.y)
-                    .map(|sample| sample.height)
-                    .unwrap_or(0.0);
-                let frame_index =
-                    self.rat_animations[index].frame(self.rat_animation_elapsed[index]);
-                let flip = !facing_right;
-                let visible = self.rat_animations[index] != RatAnimation::Death
-                    || self.rat_animation_elapsed[index] < 0.4;
-                snapshot[render_base] = frame_index as f32;
-                snapshot[render_base + 1] = flip as u8 as f32;
-                snapshot[render_base + 2] = floor_height;
-                snapshot[render_base + 3] = visible as u8 as f32;
+            let enemy_frame = frame.and_then(|value| value.enemies.get(index));
+            let facing = enemy_frame
+                .map(|value| {
+                    let velocity = value.brain.velocity;
+                    if velocity.length() > 0.035 {
+                        velocity
+                    } else {
+                        value.brain.facing
+                    }
+                })
+                .unwrap_or_default();
+            let facing_right = facing.x * right.x + facing.y * right.y >= 0.0;
+            let floor_height = self
+                .height_field
+                .floor_at(position.x, position.y)
+                .map(|sample| sample.height)
+                .unwrap_or(0.0);
+            let elapsed = self.enemy_animation_elapsed.get(index).copied().unwrap_or(0.0);
+            let animation = self.enemy_animations.get(index).copied().unwrap_or(EnemyAnimation::Idle);
+            let flip = !facing_right;
+            snapshot[render_base + 1] = flip as u8 as f32;
+            snapshot[render_base + 2] = floor_height;
+            snapshot[render_base + 3] = 1.0;
+            snapshot[render_base + 4] = animation.kind();
 
-                // Build billboard and ground-shadow vertices in Rust. Android
-                // only copies these packed vertices into reusable GLES buffers.
+            if visual_kind == 1 {
+                let frame_index = animation.frame(elapsed);
+                let visible = animation != EnemyAnimation::Death || elapsed < 0.4;
+                snapshot[render_base] = frame_index as f32;
+                snapshot[render_base + 3] = visible as u8 as f32;
+                // Preserve the existing correctly floor-anchored RatSprite billboard and shadow.
                 if visible {
                     let camera_forward = Vec2::new(yaw.sin(), yaw.cos());
                     if let Some(vertices) = rat_billboard_vertices(
-                        position.x,
-                        position.y,
-                        floor_height,
-                        frame_index,
-                        flip,
-                        right.x,
-                        right.y,
+                        position.x, position.y, floor_height, frame_index, flip, right.x, right.y,
                     ) {
                         let base = RAT_BILLBOARD_DATA_START + index * BILLBOARD_VERTEX_FLOATS;
                         for (vertex_index, vertex) in vertices.iter().enumerate() {
@@ -1185,15 +1182,9 @@ impl AndroidFpsSession {
                     } else {
                         snapshot[render_base + 3] = 0.0;
                     }
-
                     if let Some(vertices) = rat_shadow_vertices(
-                        position.x,
-                        position.y,
-                        floor_height,
-                        right.x,
-                        right.y,
-                        camera_forward.x,
-                        camera_forward.y,
+                        position.x, position.y, floor_height, right.x, right.y,
+                        camera_forward.x, camera_forward.y,
                     ) {
                         let base = RAT_SHADOW_DATA_START + index * BILLBOARD_VERTEX_FLOATS;
                         for (vertex_index, vertex) in vertices.iter().enumerate() {
@@ -1204,6 +1195,9 @@ impl AndroidFpsSession {
                         snapshot[render_base + 3] = 0.0;
                     }
                 }
+            } else {
+                // Other original sprite atlases animate from this Rust-owned clock.
+                snapshot[render_base] = elapsed;
             }
         }
         let item_count = self.item_snapshots.len().min(MAX_RENDERED_ITEMS);
@@ -3639,37 +3633,37 @@ mod tests {
 
 #[cfg(test)]
 mod rat_billboard_animation_tests {
-    use super::RatAnimation;
+    use super::EnemyAnimation;
 
     #[test]
     fn rat_idle_and_run_match_original_texture_film_frame_order() {
-        assert_eq!(RatAnimation::Idle.frame(0.0), 0);
-        assert_eq!(RatAnimation::Idle.frame(0.5), 0);
-        assert_eq!(RatAnimation::Idle.frame(1.0), 0);
-        assert_eq!(RatAnimation::Idle.frame(1.5), 1);
-        assert_eq!(RatAnimation::Idle.frame(2.0), 0);
+        assert_eq!(EnemyAnimation::Idle.frame(0.0), 0);
+        assert_eq!(EnemyAnimation::Idle.frame(0.5), 0);
+        assert_eq!(EnemyAnimation::Idle.frame(1.0), 0);
+        assert_eq!(EnemyAnimation::Idle.frame(1.5), 1);
+        assert_eq!(EnemyAnimation::Idle.frame(2.0), 0);
 
-        assert_eq!(RatAnimation::Run.frame(0.0), 6);
-        assert_eq!(RatAnimation::Run.frame(0.1), 7);
-        assert_eq!(RatAnimation::Run.frame(0.2), 8);
-        assert_eq!(RatAnimation::Run.frame(0.3), 9);
-        assert_eq!(RatAnimation::Run.frame(0.4), 10);
-        assert_eq!(RatAnimation::Run.frame(0.5), 6);
+        assert_eq!(EnemyAnimation::Run.frame(0.0), 6);
+        assert_eq!(EnemyAnimation::Run.frame(0.1), 7);
+        assert_eq!(EnemyAnimation::Run.frame(0.2), 8);
+        assert_eq!(EnemyAnimation::Run.frame(0.3), 9);
+        assert_eq!(EnemyAnimation::Run.frame(0.4), 10);
+        assert_eq!(EnemyAnimation::Run.frame(0.5), 6);
     }
 
     #[test]
     fn rat_attack_and_death_are_non_looping_and_hold_the_last_frame() {
-        assert_eq!(RatAnimation::Attack.frame(0.0), 2);
-        assert_eq!(RatAnimation::Attack.frame(1.0 / 15.0), 3);
-        assert_eq!(RatAnimation::Attack.frame(2.0 / 15.0), 4);
-        assert_eq!(RatAnimation::Attack.frame(3.0 / 15.0), 5);
-        assert_eq!(RatAnimation::Attack.frame(4.0 / 15.0), 0);
-        assert_eq!(RatAnimation::Attack.frame(1.0), 0);
+        assert_eq!(EnemyAnimation::Attack.frame(0.0), 2);
+        assert_eq!(EnemyAnimation::Attack.frame(1.0 / 15.0), 3);
+        assert_eq!(EnemyAnimation::Attack.frame(2.0 / 15.0), 4);
+        assert_eq!(EnemyAnimation::Attack.frame(3.0 / 15.0), 5);
+        assert_eq!(EnemyAnimation::Attack.frame(4.0 / 15.0), 0);
+        assert_eq!(EnemyAnimation::Attack.frame(1.0), 0);
 
-        assert_eq!(RatAnimation::Death.frame(0.0), 11);
-        assert_eq!(RatAnimation::Death.frame(0.1), 12);
-        assert_eq!(RatAnimation::Death.frame(0.2), 13);
-        assert_eq!(RatAnimation::Death.frame(0.3), 14);
-        assert_eq!(RatAnimation::Death.frame(1.0), 14);
+        assert_eq!(EnemyAnimation::Death.frame(0.0), 11);
+        assert_eq!(EnemyAnimation::Death.frame(0.1), 12);
+        assert_eq!(EnemyAnimation::Death.frame(0.2), 13);
+        assert_eq!(EnemyAnimation::Death.frame(0.3), 14);
+        assert_eq!(EnemyAnimation::Death.frame(1.0), 14);
     }
 }
