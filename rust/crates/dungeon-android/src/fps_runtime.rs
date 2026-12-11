@@ -14,6 +14,9 @@ use dungeon_fps::{
     EnemyConfig, EnemyMode, FpsEnemySense, FpsEnemyUnit, FpsRuntime, FpsStepInput, FpsTargetState,
     GridCollision, PlayerController, ShotImpact, Vec2, Vec3, WeaponInput, WeaponState,
 };
+use dungeon_render::billboard::{
+    rat_billboard_vertices, rat_shadow_vertices, BILLBOARD_VERTEX_FLOATS,
+};
 use dungeon_render::camera::CameraEffects;
 use dungeon_render::raycast::GridRaycaster;
 use dungeon_render::viewmodel::{
@@ -68,7 +71,12 @@ const IMPACT_FX_DATA_STRIDE: usize = 4;
 /// Per visible heap: sampled floor elevation and typed prop archetype.
 const ITEM_RENDER_DATA_START: usize = IMPACT_FX_DATA_START + IMPACT_FX_DATA_STRIDE;
 const ITEM_RENDER_DATA_STRIDE: usize = 2;
-const OUTPUT_FLOATS: usize = ITEM_RENDER_DATA_START + MAX_RENDERED_ITEMS * ITEM_RENDER_DATA_STRIDE;
+const RAT_BILLBOARD_DATA_START: usize =
+    ITEM_RENDER_DATA_START + MAX_RENDERED_ITEMS * ITEM_RENDER_DATA_STRIDE;
+const RAT_SHADOW_DATA_START: usize =
+    RAT_BILLBOARD_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS;
+const OUTPUT_FLOATS: usize =
+    RAT_SHADOW_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS;
 const TRACER_LIFETIME_SECONDS: f32 = 0.075;
 const IMPACT_FX_LIFETIME_SECONDS: f32 = 0.12;
 const TRACER_MAX_DISTANCE: f32 = 12.0;
@@ -1137,13 +1145,57 @@ impl AndroidFpsSession {
                     .floor_at(position.x, position.y)
                     .map(|sample| sample.height)
                     .unwrap_or(0.0);
-                snapshot[render_base] =
-                    self.rat_animations[index].frame(self.rat_animation_elapsed[index]) as f32;
-                snapshot[render_base + 1] = (!facing_right) as u8 as f32;
+                let frame_index =
+                    self.rat_animations[index].frame(self.rat_animation_elapsed[index]);
+                let flip = !facing_right;
+                let visible = self.rat_animations[index] != RatAnimation::Death
+                    || self.rat_animation_elapsed[index] < 0.4;
+                snapshot[render_base] = frame_index as f32;
+                snapshot[render_base + 1] = flip as u8 as f32;
                 snapshot[render_base + 2] = floor_height;
-                snapshot[render_base + 3] = (self.rat_animations[index] != RatAnimation::Death
-                    || self.rat_animation_elapsed[index] < 0.4)
-                    as u8 as f32;
+                snapshot[render_base + 3] = visible as u8 as f32;
+
+                // Build billboard and ground-shadow vertices in Rust. Android
+                // only copies these packed vertices into reusable GLES buffers.
+                if visible {
+                    let camera_forward = Vec2::new(yaw.sin(), yaw.cos());
+                    if let Some(vertices) = rat_billboard_vertices(
+                        position.x,
+                        position.y,
+                        floor_height,
+                        frame_index,
+                        flip,
+                        right.x,
+                        right.y,
+                    ) {
+                        let base =
+                            RAT_BILLBOARD_DATA_START + index * BILLBOARD_VERTEX_FLOATS;
+                        for (vertex_index, vertex) in vertices.iter().enumerate() {
+                            let offset = base + vertex_index * 5;
+                            snapshot[offset..offset + 5].copy_from_slice(vertex);
+                        }
+                    } else {
+                        snapshot[render_base + 3] = 0.0;
+                    }
+
+                    if let Some(vertices) = rat_shadow_vertices(
+                        position.x,
+                        position.y,
+                        floor_height,
+                        right.x,
+                        right.y,
+                        camera_forward.x,
+                        camera_forward.y,
+                    ) {
+                        let base = RAT_SHADOW_DATA_START + index * BILLBOARD_VERTEX_FLOATS;
+                        for (vertex_index, vertex) in vertices.iter().enumerate() {
+                            let offset = base + vertex_index * 5;
+                            snapshot[offset..offset + 5].copy_from_slice(vertex);
+                        }
+                    } else {
+                        snapshot[render_base + 3] = 0.0;
+                    }
+                }
             }
         }
         let item_count = self.item_snapshots.len().min(MAX_RENDERED_ITEMS);
@@ -3244,8 +3296,16 @@ mod tests {
         assert_eq!(ITEM_RENDER_DATA_START, 689);
         assert_eq!(ITEM_RENDER_DATA_STRIDE, 2);
         assert_eq!(
-            OUTPUT_FLOATS,
+            RAT_BILLBOARD_DATA_START,
             ITEM_RENDER_DATA_START + MAX_RENDERED_ITEMS * ITEM_RENDER_DATA_STRIDE
+        );
+        assert_eq!(
+            RAT_SHADOW_DATA_START,
+            RAT_BILLBOARD_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS
+        );
+        assert_eq!(
+            OUTPUT_FLOATS,
+            RAT_SHADOW_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS
         );
     }
 
@@ -3294,8 +3354,16 @@ mod tests {
         assert_eq!(ITEM_RENDER_DATA_START, 689);
         assert_eq!(ITEM_RENDER_DATA_STRIDE, 2);
         assert_eq!(
-            OUTPUT_FLOATS,
+            RAT_BILLBOARD_DATA_START,
             ITEM_RENDER_DATA_START + MAX_RENDERED_ITEMS * ITEM_RENDER_DATA_STRIDE
+        );
+        assert_eq!(
+            RAT_SHADOW_DATA_START,
+            RAT_BILLBOARD_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS
+        );
+        assert_eq!(
+            OUTPUT_FLOATS,
+            RAT_SHADOW_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS
         );
     }
 
