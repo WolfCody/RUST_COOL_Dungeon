@@ -58,8 +58,13 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int VIEWMODEL_MATRIX_START =
             RAT_SHADOW_DATA_START + MAX_ENEMIES * RAT_BILLBOARD_VERTEX_FLOATS;
     public static final int VIEWMODEL_MATRIX_FLOATS = 16;
-    public static final int STATE_FLOATS =
+    /** [world X, world Y, world Z, intensity] for up to 16 Rust-owned travelling projectiles. */
+    public static final int MAX_PROJECTILE_VISUALS = 16;
+    public static final int PROJECTILE_RENDER_DATA_START =
             VIEWMODEL_MATRIX_START + VIEWMODEL_MATRIX_FLOATS;
+    public static final int PROJECTILE_RENDER_DATA_STRIDE = 4;
+    public static final int STATE_FLOATS =
+            PROJECTILE_RENDER_DATA_START + MAX_PROJECTILE_VISUALS * PROJECTILE_RENDER_DATA_STRIDE;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
