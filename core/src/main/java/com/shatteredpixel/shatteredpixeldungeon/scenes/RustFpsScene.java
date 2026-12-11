@@ -14,9 +14,14 @@ import com.watabou.glscripts.Script;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.GamesInProgress;
+import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.AscensionChallenge;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
+import com.shatteredpixel.shatteredpixeldungeon.items.Amulet;
+import com.shatteredpixel.shatteredpixeldungeon.levels.HallsBossLevel;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
+import com.shatteredpixel.shatteredpixeldungeon.levels.SewerLevel;
+import com.shatteredpixel.shatteredpixeldungeon.levels.VaultLevel;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Terrain;
 import com.shatteredpixel.shatteredpixeldungeon.levels.features.LevelTransition;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
@@ -74,6 +79,11 @@ public final class RustFpsScene extends PixelScene {
     private static final float RETURN_2D_TOP = 0.585f;
     private static final float RETURN_2D_WIDTH = 0.115f;
     private static final float RETURN_2D_HEIGHT = 0.055f;
+    // Context action for a real campaign transition in front of or under the player.
+    private static final float INTERACT_X = 0.705f;
+    private static final float INTERACT_TOP = 0.455f;
+    private static final float INTERACT_WIDTH = 0.115f;
+    private static final float INTERACT_HEIGHT = 0.055f;
 
     private static FpsLevelSnapshot pendingLevelSnapshot;
     private static RustFpsScene activeCampaignScene;
@@ -657,13 +667,9 @@ public final class RustFpsScene extends PixelScene {
                         state[RustFpsBridge.PLAYER_YAW]);
             }
 
+            // Level changes are explicit Java campaign interactions. Rust's
+            // legacy single-exit proximity event is intentionally not authoritative.
             int eventFlags = (int)state[RustFpsBridge.EVENT_FLAGS];
-            if (activeLevelSnapshot != null
-                    && Dungeon.hero != null && Dungeon.hero.isAlive()
-                    && (eventFlags & RustFpsBridge.EVENT_EXIT_REACHED) != 0) {
-                transitionThroughDungeonExit();
-                return;
-            }
             int newEvents = eventFlags & ~lastAudioEventFlags;
             if (audio != null && newEvents != 0) {
                 audio.playEvents(newEvents,
@@ -688,33 +694,174 @@ public final class RustFpsScene extends PixelScene {
         flashlightTogglePressed = false;
     }
 
-    private void transitionThroughDungeonExit() {
-        syncCampaignStateBack();
-        if (Dungeon.level == null || Dungeon.hero == null || activeLevelSnapshot == null) {
-            runtimeFailure = new IllegalStateException("The active dungeon floor is no longer available");
-            return;
+    /**
+     * Find an actual legacy transition in the tile directly ahead, then fall
+     * back to the player's current tile. Rust yaw=0 faces +Y, matching the
+     * PlayerController forward vector (sin(yaw), cos(yaw)).
+     */
+    private int campaignTransitionTargetCell() {
+        Level level = Dungeon.level;
+        if (bridge == null || activeLevelSnapshot == null || level == null
+                || Dungeon.hero == null || !Dungeon.hero.isAlive() || level.locked
+                || !activeLevelSnapshot.isCurrentFloor()) {
+            return -1;
         }
-        LevelTransition transition = Dungeon.level.getTransition(activeLevelSnapshot.exitCell);
-        if (transition == null) {
-            transition = Dungeon.level.getTransition(LevelTransition.Type.REGULAR_EXIT);
+
+        int width = level.width();
+        int height = level.height();
+        long cellCount = (long)width * height;
+
+        // The Rust controller owns yaw, recoil and the exact forward-vector convention.
+        int facingCell = bridge.facingCell();
+        if (facingCell >= 0 && (long)facingCell < cellCount
+                && supportsDirectFpsTransition(level, level.getTransition(facingCell))) {
+            return facingCell;
         }
-        if (transition == null) {
-            runtimeFailure = new IllegalStateException("This floor has no usable exit transition");
+
+        // When no transition is ahead, allow interaction with the transition
+        // cell under the player's feet (e.g. a wide landing or a centered stair).
+        float[] state = bridge.state();
+        float playerX = state[RustFpsBridge.PLAYER_X];
+        float playerY = state[RustFpsBridge.PLAYER_Y];
+        if (!isFinite(playerX) || !isFinite(playerY)
+                || playerX < 0.0f || playerY < 0.0f
+                || playerX >= width || playerY >= height) {
+            return -1;
+        }
+
+        int currentX = (int)Math.floor(playerX);
+        int currentY = (int)Math.floor(playerY);
+        if (currentX >= 0 && currentY >= 0 && currentX < width && currentY < height) {
+            int currentCell = currentY * width + currentX;
+            if (supportsDirectFpsTransition(level, level.getTransition(currentCell))) {
+                return currentCell;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * Quest branch portals and special vault transitions open legacy GameScene
+     * dialogs or require a crystal. They are deliberately not advertised as a
+     * one-tap FPS action until those modal flows have a dedicated FPS adapter.
+     */
+    private boolean supportsDirectFpsTransition(Level level, LevelTransition transition) {
+        Hero hero = Dungeon.hero;
+        if (level == null || hero == null || transition == null || level instanceof VaultLevel) {
+            return false;
+        }
+
+        switch (transition.type) {
+            case REGULAR_EXIT:
+                return true;
+            case REGULAR_ENTRANCE:
+                // The final ascent asks for confirmation through a GameScene window.
+                return !(level instanceof HallsBossLevel
+                        && hero.belongings.getItem(Amulet.class) != null
+                        && hero.buff(AscensionChallenge.class) == null);
+            case SURFACE:
+                // SewerLevel only performs the victory transition when the Amulet is held.
+                return level instanceof SewerLevel && hero.belongings.getItem(Amulet.class) != null;
+            case BRANCH_EXIT:
+            case BRANCH_ENTRANCE:
+            default:
+                return false;
+        }
+    }
+
+    private String transitionActionLabel(LevelTransition transition) {
+        if (transition == null) return "USE";
+        switch (transition.type) {
+            case REGULAR_EXIT:
+                return "DOWN";
+            case REGULAR_ENTRANCE:
+                return "UP";
+            case SURFACE:
+                return "SURFACE";
+            case BRANCH_EXIT:
+            case BRANCH_ENTRANCE:
+            default:
+                return "TRAVEL";
+        }
+    }
+
+    /**
+     * Activate the exact original LevelTransition selected by the player.
+     * Java remains authoritative for level locks, branch rules, save/load,
+     * destination depth and the next floor's generated entrance.
+     */
+    private void activateCampaignTransition(int cell) {
+        Level level = Dungeon.level;
+        Hero hero = Dungeon.hero;
+        int width = level == null ? 0 : level.width();
+        int height = level == null ? 0 : level.height();
+        long cellCount = (long)width * height;
+        if (bridge == null || activeLevelSnapshot == null || level == null || hero == null
+                || !hero.isAlive() || level.locked || !activeLevelSnapshot.isCurrentFloor()
+                || width <= 0 || height <= 0 || cell < 0 || (long)cell >= cellCount) {
             return;
         }
 
-        RustGameModeBridge.leaveFpsMode();
-        if (!Dungeon.hero.isAlive()) {
+        LevelTransition transition = level.getTransition(cell);
+        if (!supportsDirectFpsTransition(level, transition) || !transition.inside(cell)) {
             return;
         }
-        // InterlevelScene consumes this after the original seeded Java level
-        // has finished generating, then rebuilds the next floor's 3D snapshot.
-        launchFpsAfterGeneratedFloor = true;
-        if (!Dungeon.level.activateTransition(Dungeon.hero, transition)) {
+
+        float[] state = bridge.state();
+        float playerWorldX = state[RustFpsBridge.PLAYER_X];
+        float playerWorldY = state[RustFpsBridge.PLAYER_Y];
+        if (!isFinite(playerWorldX) || !isFinite(playerWorldY)) {
+            return;
+        }
+        int currentCell = -1;
+        if (playerWorldX >= 0.0f && playerWorldY >= 0.0f
+                && playerWorldX < width && playerWorldY < height) {
+            int playerX = (int)Math.floor(playerWorldX);
+            int playerY = (int)Math.floor(playerWorldY);
+            currentCell = playerY * width + playerX;
+        }
+
+        // Revalidate at activation time: the selected cell must still be the
+        // Rust-computed forward tile or the tile directly under the player.
+        int facingCell = bridge.facingCell();
+        if (cell != facingCell && cell != currentCell) {
+            return;
+        }
+
+        syncCampaignStateBack();
+        if (!hero.isAlive() || !activeLevelSnapshot.isCurrentFloor()) {
+            return;
+        }
+
+        int previousCell = hero.pos;
+        if (cell != previousCell) {
+            if (level.solid == null || cell >= level.solid.length || level.solid[cell]
+                    || (level.pit != null && cell < level.pit.length && level.pit[cell])) {
+                campaignStateSynced = false;
+                return;
+            }
+            // Match the legacy transition action: Hero must stand inside the
+            // transition region before Level.activateTransition is called.
+            hero.pos = cell;
+            if (hero.sprite != null) {
+                hero.sprite.place(cell);
+            }
+        }
+
+        RustGameModeBridge.leaveFpsMode();
+        // InterlevelScene consumes this one-shot flag only after the original
+        // Java generator has loaded the real destination floor.
+        // A regular stair uses InterlevelScene and returns to FPS after the new
+        // seeded floor is ready. The surface victory scene intentionally does not.
+        launchFpsAfterGeneratedFloor = transition.type != LevelTransition.Type.SURFACE;
+        if (!level.activateTransition(hero, transition)) {
             launchFpsAfterGeneratedFloor = false;
+            hero.pos = previousCell;
+            if (hero.sprite != null) {
+                hero.sprite.place(previousCell);
+            }
             campaignStateSynced = false;
             RustGameModeBridge.enterFpsMode();
-            runtimeFailure = new IllegalStateException("The dungeon exit is currently locked");
             return;
         }
         if (bridge != null) {
@@ -797,6 +944,13 @@ public final class RustFpsScene extends PixelScene {
             }
             if (inventoryOpen) {
                 consumePointer(pointer);
+                return true;
+            }
+            int transitionCell = campaignTransitionTargetCell();
+            if (transitionCell >= 0 && hitHudButton(screenX, screenY, width, height,
+                    INTERACT_X, INTERACT_TOP, INTERACT_WIDTH, INTERACT_HEIGHT)) {
+                consumePointer(pointer);
+                activateCampaignTransition(transitionCell);
                 return true;
             }
             if (hitHudButton(screenX, screenY, width, height,
@@ -1093,6 +1247,10 @@ public final class RustFpsScene extends PixelScene {
                     BACKPACK_WIDTH, BACKPACK_HEIGHT);
             drawActionButton(width, height, RETURN_2D_X, RETURN_2D_TOP,
                     RETURN_2D_WIDTH, RETURN_2D_HEIGHT);
+            if (campaignTransitionTargetCell() >= 0) {
+                drawActionButton(width, height, INTERACT_X, INTERACT_TOP,
+                        INTERACT_WIDTH, INTERACT_HEIGHT);
+            }
             drawActionButton(width, height, FLASHLIGHT_X, FLASHLIGHT_TOP,
                     FLASHLIGHT_WIDTH, FLASHLIGHT_HEIGHT);
             drawActionButton(width, height, WEAPON_X, WEAPON_TOP,
@@ -1206,6 +1364,13 @@ public final class RustFpsScene extends PixelScene {
             font.draw(batch, "RETURN 2D",
                     width * (RETURN_2D_X + 0.009f),
                     height * (1.0f - RETURN_2D_TOP - RETURN_2D_HEIGHT * 0.34f));
+            int transitionCell = campaignTransitionTargetCell();
+            if (transitionCell >= 0) {
+                LevelTransition transition = Dungeon.level.getTransition(transitionCell);
+                font.draw(batch, transitionActionLabel(transition),
+                        width * (INTERACT_X + 0.010f),
+                        height * (1.0f - INTERACT_TOP - INTERACT_HEIGHT * 0.34f));
+            }
             font.setColor(new Color(0.50f, 0.50f, 0.46f, 1.0f));
             font.draw(batch, activeLevelSnapshot == null
                     ? "WOLF OPERATOR / FPS TRAINING"

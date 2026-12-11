@@ -502,6 +502,19 @@ impl AndroidFpsSession {
         self.frame_event_flags = 0;
     }
 
+    /// Read the Rust controller's current forward tile without changing the
+    /// simulation state. Java uses this only to look up the original transition.
+    fn facing_cell(&self) -> i32 {
+        let player = self.runtime.player_controller();
+        dungeon_fps::controller::facing_cell(
+            player.position(),
+            player.yaw_radians(),
+            self.width,
+            self.height,
+        )
+        .unwrap_or(-1)
+    }
+
     fn open_nearby_doors(&mut self) -> Result<(), String> {
         let player = self.runtime.player_controller().position();
         let mut changed = false;
@@ -2531,6 +2544,24 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     }
 }
 
+/// Return the Rust controller's forward campaign cell, or -1 when it is outside the map.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeFacingCell(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+) -> jint {
+    let mut guard = sessions();
+    match get_session_mut(&mut guard, handle) {
+        Ok(session) => session.facing_cell(),
+        Err(error) => {
+            throw_state(&mut env, error);
+            -1
+        }
+    }
+}
+
 /// Reset the catch-up accumulator after an Activity pause/resume boundary.
 #[allow(unsafe_code)]
 #[no_mangle]
@@ -2713,6 +2744,12 @@ mod tests {
             player_hp: 100,
         })
         .unwrap()
+    }
+
+    #[test]
+    fn campaign_facing_cell_is_resolved_from_the_rust_controller() {
+        let session = test_session();
+        assert_eq!(session.facing_cell(), 3 * 12 + 2);
     }
 
     #[test]

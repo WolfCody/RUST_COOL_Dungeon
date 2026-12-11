@@ -186,6 +186,12 @@ public final class RustFpsBridge implements AutoCloseable {
         return state;
     }
 
+    /** Return the map cell in front of the live Rust controller, or -1 if outside the map. */
+    public int facingCell() {
+        requireOpen();
+        return nativeFacingCell(handle);
+    }
+
     public float[] worldMeshVertices() {
         return worldMeshVertices;
     }
@@ -459,5 +465,6 @@ public final class RustFpsBridge implements AutoCloseable {
             int[] tileTypes, boolean[] solid, int[] enemyData, int[] itemData,
             float[] output);
     private static native boolean nativeResetClock(long handle);
+    private static native int nativeFacingCell(long handle);
     private static native void nativeDestroy(long handle);
 }
