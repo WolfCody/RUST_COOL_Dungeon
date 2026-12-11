@@ -84,6 +84,7 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int MUZZLE_FLASH = 450;
     public static final int WORLD_MESH_REVISION = 451;
     public static final int GPU_VERTEX_STRIDE = 12;
+    public static final int DOOR_PANEL_FLOAT_STRIDE = 6;
     /** Must match dungeon-render::viewmodel::MAX_VIEWMODEL_TRIANGLES. */
     public static final int MAX_VIEWMODEL_TRIANGLES = 4_096;
     /** Three model-space floats follow the GPU vertices: the exact AK muzzle socket XYZ. */
@@ -91,6 +92,7 @@ public final class RustFpsBridge implements AutoCloseable {
 
     private final float[] state = new float[STATE_FLOATS];
     private float[] worldMeshVertices;
+    private float[] doorPanelData;
     private long worldMeshRevision;
     private final float[] ak47GpuVertices;
     private final String[] backpackNames;
@@ -144,6 +146,18 @@ public final class RustFpsBridge implements AutoCloseable {
             throw new IllegalStateException("Rust FPS runtime did not create a session");
         }
 
+        int doorPanelFloatCount = nativeDoorPanelFloatCount(handle);
+        if (doorPanelFloatCount < 0 || doorPanelFloatCount % DOOR_PANEL_FLOAT_STRIDE != 0
+                || doorPanelFloatCount > 65_536 * DOOR_PANEL_FLOAT_STRIDE) {
+            close();
+            throw new IllegalStateException("Rust door panel transform array has an invalid size");
+        }
+        doorPanelData = new float[doorPanelFloatCount];
+        if (!nativeCopyDoorPanelData(handle, doorPanelData)) {
+            close();
+            throw new IllegalStateException("Rust door panel transform snapshot failed");
+        }
+
         RuntimeDiagnostics.mark("RustFpsBridge: native world mesh vertex count");
         int worldVertexCount = nativeWorldMeshVertexCount(handle);
         if (worldVertexCount <= 0 || worldVertexCount > 500_000) {
@@ -169,6 +183,10 @@ public final class RustFpsBridge implements AutoCloseable {
         return worldMeshVertices;
     }
 
+    public float[] doorPanelData() {
+        return doorPanelData;
+    }
+
     public float[] ak47GpuVertices() {
         return ak47GpuVertices;
     }
@@ -189,6 +207,21 @@ public final class RustFpsBridge implements AutoCloseable {
             throw new IllegalStateException("Rust FPS simulation step failed");
         }
         refreshWorldMeshIfChanged(state);
+        refreshDoorPanelData();
+    }
+
+    private void refreshDoorPanelData() {
+        int requiredFloats = nativeDoorPanelFloatCount(handle);
+        if (requiredFloats < 0 || requiredFloats % DOOR_PANEL_FLOAT_STRIDE != 0
+                || requiredFloats > 65_536 * DOOR_PANEL_FLOAT_STRIDE) {
+            throw new IllegalStateException("Updated Rust door panel data has an invalid size");
+        }
+        if (doorPanelData == null || doorPanelData.length != requiredFloats) {
+            doorPanelData = new float[requiredFloats];
+        }
+        if (!nativeCopyDoorPanelData(handle, doorPanelData)) {
+            throw new IllegalStateException("Updated Rust door panel transform copy failed");
+        }
     }
 
     private void refreshWorldMeshIfChanged(float[] frameState) {
@@ -223,6 +256,7 @@ public final class RustFpsBridge implements AutoCloseable {
             throw new IllegalStateException("Rust FPS campaign snapshot reconciliation failed");
         }
         refreshWorldMeshIfChanged(state);
+        refreshDoorPanelData();
     }
 
     public String backpackNameForId(int instanceId) {
@@ -404,6 +438,8 @@ public final class RustFpsBridge implements AutoCloseable {
             boolean[] solid, int[] tileTypes, int[] enemyData, int[] itemData,
             int[] backpackData, String backpackNames);
     private static native int nativeAk47TriangleCount();
+    private static native int nativeDoorPanelFloatCount(long handle);
+    private static native boolean nativeCopyDoorPanelData(long handle, float[] output);
     private static native int nativeWorldMeshVertexCount(long handle);
     private static native boolean nativeCopyWorldMesh(long handle, float[] output);
     private static native boolean nativeStep(long handle, float frameSeconds,
