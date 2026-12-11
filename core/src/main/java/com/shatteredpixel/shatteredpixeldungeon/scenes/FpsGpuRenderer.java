@@ -549,7 +549,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             }
             // Draw the authoritative Rust shot segment before clearing depth for the
             // foreground weapon. The world depth buffer occludes the additive tracer.
-            drawTracer(gl, flashPosition, state);
+            drawTracer(gl, state);
             drawImpactSparks(gl, state);
 
             // A separate foreground depth pass: retain world colour, clear only
@@ -962,18 +962,18 @@ public final class FpsGpuRenderer implements AutoCloseable {
      * position. The short glowing tail is presentation only; position, travel,
      * wall collision and enemy damage all come from the same Rust entity.
      */
-    private void drawTracer(GL30 gl, Vector3 muzzlePosition, float[] state) {
+    private void drawTracer(GL30 gl, float[] state) {
         int offset = 0;
         for (int index = 0; index < RustFpsBridge.MAX_PROJECTILE_VISUALS; index++) {
             int data = RustFpsBridge.PROJECTILE_RENDER_DATA_START
                     + index * RustFpsBridge.PROJECTILE_RENDER_DATA_STRIDE;
-            float intensity = clamp(state[data + 3], 0.0f, 1.0f);
+            float intensity = clamp(state[data + 6], 0.0f, 1.0f);
             if (intensity <= 0.01f) {
                 continue;
             }
 
             tracerEnd.set(state[data], state[data + 1], state[data + 2]);
-            beamUp.set(tracerEnd).sub(muzzlePosition);
+            beamUp.set(state[data + 3], state[data + 4], state[data + 5]);
             if (beamUp.len2() <= 0.000001f) {
                 continue;
             }
