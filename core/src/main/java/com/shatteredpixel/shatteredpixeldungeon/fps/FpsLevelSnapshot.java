@@ -7,10 +7,13 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.items.LostBackpack;
+import com.shatteredpixel.shatteredpixeldungeon.items.OperatorRadio;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.items.bags.Bag;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Terrain;
+import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
+import com.shatteredpixel.shatteredpixeldungeon.QuickSlot;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -115,6 +118,7 @@ public final class FpsLevelSnapshot {
         if (level == null || hero == null || !hero.isAlive()) {
             throw new IllegalStateException("An active living dungeon floor is required for FPS preview");
         }
+        ensureOperatorRadio(hero);
 
         int width = level.width();
         int height = level.height();
@@ -394,6 +398,39 @@ public final class FpsLevelSnapshot {
     }
 
     /** Refresh world item piles after original traps, deaths or loot callbacks. */
+    /** Keep the operator radio as a real persistent backpack item and reserve a quick slot. */
+    private static void ensureOperatorRadio(Hero hero) {
+        OperatorRadio radio = null;
+        for (Item item : hero.belongings.backpack.items) {
+            if (item instanceof OperatorRadio) {
+                radio = (OperatorRadio)item;
+                break;
+            }
+        }
+        if (radio == null) {
+            radio = new OperatorRadio();
+            // The radio is a campaign starting tool, not loot that can be
+            // blocked by a full pack. Backpack.capacity grants its extra slot.
+            hero.belongings.backpack.items.add(radio);
+        }
+        boolean quickslotted = false;
+        for (int slot = 0; slot < QuickSlot.SIZE; slot++) {
+            if (Dungeon.quickslot.getItem(slot) == radio) {
+                quickslotted = true;
+                break;
+            }
+        }
+        if (!quickslotted) {
+            for (int slot = 0; slot < QuickSlot.SIZE; slot++) {
+                if (Dungeon.quickslot.getItem(slot) == null) {
+                    Dungeon.quickslot.setSlot(slot, radio);
+                    break;
+                }
+            }
+        }
+        Item.updateQuickslot();
+    }
+
     public int[] captureCurrentItemData() {
         Level level = requireCurrentFloor();
         Hero hero = Dungeon.hero;
@@ -421,6 +458,57 @@ public final class FpsLevelSnapshot {
             result[offset + 2] = heap.type.ordinal();
             result[offset + 3] = Math.max(1, heap.size());
             result[offset + 4] = fpsItemVisualKind(heap.peek());
+        }
+        return result;
+    }
+
+    /** Top-item sprite IDs in exactly the same order as captureCurrentItemData(). */
+    public int[] captureCurrentItemSpriteIds() {
+        Level level = requireCurrentFloor();
+        Hero hero = Dungeon.hero;
+        if (hero == null || level.width() != width || level.height() != height) {
+            throw new IllegalStateException("The active campaign floor is unavailable for item sprite refresh");
+        }
+        ArrayList<Heap> candidates = new ArrayList<>();
+        for (int cell = 0; cell < width * height; cell++) {
+            Heap heap = level.heaps.get(cell);
+            if (isVisibleFpsHeap(heap)) {
+                candidates.add(heap);
+            }
+        }
+        int origin = hero.pos >= 0 && hero.pos < width * height ? hero.pos : level.entrance;
+        candidates.sort(Comparator.comparingLong(heap -> distanceSquared(
+                heap.pos % width, heap.pos / width,
+                origin % width, origin / width)));
+        int count = Math.min(MAX_ITEMS, candidates.size());
+        int[] result = new int[count];
+        for (int index = 0; index < count; index++) {
+            Heap heap = candidates.get(index);
+            Item top = heap.peek();
+            if (top != null) {
+                result[index] = top.image();
+                continue;
+            }
+            switch (heap.type) {
+                case CHEST:
+                    result[index] = ItemSpriteSheet.CHEST;
+                    break;
+                case LOCKED_CHEST:
+                    result[index] = ItemSpriteSheet.LOCKED_CHEST;
+                    break;
+                case CRYSTAL_CHEST:
+                    result[index] = ItemSpriteSheet.CRYSTAL_CHEST;
+                    break;
+                case SKELETON:
+                    result[index] = ItemSpriteSheet.SKELETON;
+                    break;
+                case REMAINS:
+                    result[index] = ItemSpriteSheet.TOMB;
+                    break;
+                default:
+                    result[index] = ItemSpriteSheet.SOMETHING;
+                    break;
+            }
         }
         return result;
     }
