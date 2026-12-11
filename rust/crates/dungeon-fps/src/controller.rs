@@ -809,8 +809,7 @@ mod tests {
             vec![None; width * height],
         )
         .unwrap();
-        let collision =
-            GridCollision::with_height_field(width, height, &solid, &field).unwrap();
+        let collision = GridCollision::with_height_field(width, height, &solid, &field).unwrap();
         let ray = AimRay {
             origin: crate::ray::Vec3::new(2.5, 0.5, 1.2),
             direction: crate::ray::Vec3::new(0.0, 1.0, 0.0),
