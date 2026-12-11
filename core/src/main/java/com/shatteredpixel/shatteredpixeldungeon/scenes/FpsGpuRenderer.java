@@ -14,7 +14,11 @@ import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
+import com.shatteredpixel.shatteredpixeldungeon.fps.FpsEnemySpriteCatalog;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
+
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * Android GLES 3.0 hardware renderer for the Rust-owned FPS scene.
@@ -294,6 +298,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private final Texture ratTexture;
     private final Mesh ratBillboardMesh;
     private final Mesh ratShadowMesh;
+    private final Map<String, EnemySpriteBatch> enemySpriteBatches = new HashMap<>();
     private final Mesh fullscreenQuad;
     private final Mesh doorPanelMesh;
     private final Mesh flashlightBeamMesh;
@@ -537,6 +542,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             drawWorldMesh(enemyMesh, enemyVertexCount, worldCamera, flashPosition, flash,
                     flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f);
             drawRatBillboards(gl, flashlightPosition, flashlightDirection, flashlightIntensity);
+            drawEnemySpriteBillboards(gl, flashlightPosition, flashlightDirection, flashlightIntensity);
             drawWorldMesh(itemMesh, itemVertexCount, worldCamera, flashPosition, flash,
                     flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f);
             drawDoorPanels(gl, doorPanelData, flashPosition, flash,
@@ -1204,21 +1210,23 @@ public final class FpsGpuRenderer implements AutoCloseable {
         builder.clear();
         ratBillboardVertexCount = 0;
         ratShadowVertexCount = 0;
+        for (EnemySpriteBatch batch : enemySpriteBatches.values()) {
+            batch.vertexCount = 0;
+        }
         int count = Math.max(0, Math.min(RustFpsBridge.MAX_ENEMIES,
                 (int)state[RustFpsBridge.ENEMY_COUNT]));
         float playerX = state[RustFpsBridge.PLAYER_X];
         float playerY = state[RustFpsBridge.PLAYER_Y];
 
-
         for (int index = 0; index < count; index++) {
             int base = RustFpsBridge.ENEMY_DATA_START + index * RustFpsBridge.ENEMY_DATA_STRIDE;
             float x = state[base];
             float y = state[base + 1];
-            int visualKind = Math.max(0, Math.min(23, (int)state[base + 4]));
+            int visualKind = Math.max(0, (int)state[base + 4]);
+            int renderBase = RustFpsBridge.ENEMY_RENDER_DATA_START
+                    + index * RustFpsBridge.ENEMY_RENDER_DATA_STRIDE;
 
-            if (visualKind == 1) {
-                int renderBase = RustFpsBridge.ENEMY_RENDER_DATA_START
-                        + index * RustFpsBridge.ENEMY_RENDER_DATA_STRIDE;
+            if (visualKind == FpsEnemySpriteCatalog.RAT) {
                 if (state[renderBase + 3] < 0.5f) {
                     continue;
                 }
@@ -1235,10 +1243,58 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 ratShadowVertexCount += 6;
                 continue;
             }
+
+            if (visualKind > 1 && state[renderBase + 3] >= 0.5f) {
+                FpsEnemySpriteCatalog.Sheet sheet = FpsEnemySpriteCatalog.get(visualKind);
+                if (sheet != null) {
+                    int animationKind = Math.max(0, Math.min(3, Math.round(state[renderBase + 4])));
+                    float elapsed = Math.max(0.0f, state[renderBase]);
+                    int[] frames;
+                    int fps;
+                    switch (animationKind) {
+                        case 1:
+                            frames = sheet.runFrames;
+                            fps = Math.max(1, sheet.runFps);
+                            break;
+                        case 2:
+                            frames = sheet.attackFrames;
+                            fps = Math.max(1, sheet.attackFps);
+                            break;
+                        case 3:
+                            frames = sheet.deathFrames;
+                            fps = Math.max(1, sheet.deathFps);
+                            break;
+                        default:
+                            frames = sheet.idleFrames;
+                            fps = Math.max(1, sheet.idleFps);
+                            break;
+                    }
+                    int animationFrame = (int)Math.floor(elapsed * fps);
+                    if (animationKind == 3 && animationFrame >= frames.length) {
+                        continue;
+                    }
+                    int frameSlot = animationKind <= 1
+                            ? animationFrame % frames.length
+                            : Math.min(animationFrame, frames.length - 1);
+                    int frameIndex = frames[frameSlot];
+                    float dx = playerX - x;
+                    float dy = playerY - y;
+                    float enemyYaw = (float)Math.atan2(dx, dy);
+                    float rightX = (float)Math.cos(enemyYaw);
+                    float rightY = -(float)Math.sin(enemyYaw);
+                    appendEnemySpriteBillboard(
+                            enemySpriteBatch(sheet), sheet, frameIndex,
+                            state[renderBase + 1] > 0.5f,
+                            x, y, state[renderBase + 2], rightX, rightY);
+                    continue;
+                }
+                // A missing catalog entry safely falls through to the proxy silhouette.
+                visualKind = 0;
+            }
+
             if (state[base + 3] < 0.5f) {
                 continue;
             }
-
             float dx = playerX - x;
             float dy = playerY - y;
             float enemyYaw = (float)Math.atan2(dx, dy);
@@ -1263,6 +1319,111 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
         if (ratShadowVertexCount > 0) {
             ratShadowMesh.setVertices(ratShadowVertices, 0, ratShadowVertexCount * 5);
+        }
+        for (EnemySpriteBatch batch : enemySpriteBatches.values()) {
+            if (batch.vertexCount > 0) {
+                batch.mesh.setVertices(batch.vertices, 0, batch.vertexCount * 5);
+            }
+        }
+    }
+
+    private EnemySpriteBatch enemySpriteBatch(FpsEnemySpriteCatalog.Sheet sheet) {
+        EnemySpriteBatch batch = enemySpriteBatches.get(sheet.texturePath);
+        if (batch == null) {
+            batch = new EnemySpriteBatch(sheet.texturePath);
+            enemySpriteBatches.put(sheet.texturePath, batch);
+        }
+        return batch;
+    }
+
+    private void appendEnemySpriteBillboard(EnemySpriteBatch batch,
+                                            FpsEnemySpriteCatalog.Sheet sheet,
+                                            int frameIndex, boolean flip,
+                                            float x, float y, float floorZ,
+                                            float rightX, float rightY) {
+        Texture texture = batch.texture;
+        int textureWidth = texture.getWidth();
+        int textureHeight = texture.getHeight();
+        int columns = Math.max(1, textureWidth / sheet.frameWidth);
+        int rows = Math.max(1, textureHeight / sheet.frameHeight);
+        int safeFrame = Math.max(0, Math.min(columns * rows - 1, frameIndex));
+        int column = safeFrame % columns;
+        int row = safeFrame / columns;
+
+        float uLeft = (column * sheet.frameWidth + 0.5f) / textureWidth;
+        float uRight = (column * sheet.frameWidth + sheet.frameWidth - 0.5f) / textureWidth;
+        if (flip) {
+            float swap = uLeft;
+            uLeft = uRight;
+            uRight = swap;
+        }
+        float vTop = (row * sheet.frameHeight + 0.5f) / textureHeight;
+        float vBottom = (row * sheet.frameHeight + sheet.frameHeight - 0.5f) / textureHeight;
+
+        float height = Math.max(0.10f, sheet.frameHeight / 16.0f * sheet.worldScale);
+        float width = height * sheet.frameWidth / (float)sheet.frameHeight;
+        float halfWidth = width * 0.5f;
+        float topZ = floorZ + height;
+        float leftX = x - rightX * halfWidth;
+        float leftY = y - rightY * halfWidth;
+        float rightVertexX = x + rightX * halfWidth;
+        float rightVertexY = y + rightY * halfWidth;
+
+        int at = batch.vertexCount * 5;
+        at = writeBillboardVertex(batch.vertices, at, leftX, leftY, floorZ, uLeft, vBottom);
+        at = writeBillboardVertex(batch.vertices, at, rightVertexX, rightVertexY, floorZ, uRight, vBottom);
+        at = writeBillboardVertex(batch.vertices, at, rightVertexX, rightVertexY, topZ, uRight, vTop);
+        at = writeBillboardVertex(batch.vertices, at, leftX, leftY, floorZ, uLeft, vBottom);
+        at = writeBillboardVertex(batch.vertices, at, rightVertexX, rightVertexY, topZ, uRight, vTop);
+        writeBillboardVertex(batch.vertices, at, leftX, leftY, topZ, uLeft, vTop);
+        batch.vertexCount += 6;
+    }
+
+    private void drawEnemySpriteBillboards(GL30 gl, Vector3 lampPosition,
+                                           Vector3 lampDirection, float lampIntensity) {
+        boolean hasSprites = false;
+        for (EnemySpriteBatch batch : enemySpriteBatches.values()) {
+            if (batch.vertexCount > 0) {
+                hasSprites = true;
+                break;
+            }
+        }
+        if (!hasSprites) {
+            return;
+        }
+
+        boolean cullingWasEnabled = gl.glIsEnabled(GL30.GL_CULL_FACE);
+        gl.glDisable(GL30.GL_CULL_FACE);
+        ratBillboardShader.begin();
+        try {
+            ratBillboardShader.setUniformMatrix("u_projViewTrans", worldCamera.combined);
+            ratBillboardShader.setUniformMatrix("u_view", worldCamera.view);
+            ratBillboardShader.setUniformf("u_flashlightPos",
+                    lampPosition.x, lampPosition.y, lampPosition.z);
+            ratBillboardShader.setUniformf("u_flashlightDirection",
+                    lampDirection.x, lampDirection.y, lampDirection.z);
+            ratBillboardShader.setUniformf("u_flashlightColor", 1.00f, 0.78f, 0.58f);
+            ratBillboardShader.setUniformf("u_flashlightIntensity", lampIntensity);
+            ratBillboardShader.setUniformf("u_fogColor", 0.008f, 0.010f, 0.014f);
+            ratBillboardShader.setUniformf("u_fogDensity", 0.075f);
+            ratBillboardShader.setUniformf("u_shadowPass", 0.0f);
+            ratBillboardShader.setUniformi("u_texture", 0);
+            gl.glDisable(GL30.GL_BLEND);
+            for (EnemySpriteBatch batch : enemySpriteBatches.values()) {
+                if (batch.vertexCount <= 0) {
+                    continue;
+                }
+                batch.texture.bind(0);
+                batch.mesh.render(ratBillboardShader, GL20.GL_TRIANGLES,
+                        0, batch.vertexCount);
+            }
+        } finally {
+            ratBillboardShader.end();
+            if (cullingWasEnabled) {
+                gl.glEnable(GL30.GL_CULL_FACE);
+            }
+            gl.glDepthMask(true);
+            gl.glDisable(GL30.GL_BLEND);
         }
     }
 
@@ -2164,6 +2325,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
         ratBillboardMesh.dispose();
         ratShadowMesh.dispose();
         ratTexture.dispose();
+        for (EnemySpriteBatch batch : enemySpriteBatches.values()) {
+            batch.dispose();
+        }
+        enemySpriteBatches.clear();
         if (enemyMesh != null) {
             enemyMesh.dispose();
         }
@@ -2185,6 +2350,27 @@ public final class FpsGpuRenderer implements AutoCloseable {
         flashShader.dispose();
         postShader.dispose();
         ratBillboardShader.dispose();
+    }
+
+    private static final class EnemySpriteBatch {
+        final Texture texture;
+        final Mesh mesh;
+        final float[] vertices = new float[RustFpsBridge.MAX_ENEMIES * 6 * 5];
+        int vertexCount;
+
+        EnemySpriteBatch(String texturePath) {
+            texture = new Texture(Gdx.files.internal(texturePath));
+            texture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+            texture.setWrap(Texture.TextureWrap.ClampToEdge, Texture.TextureWrap.ClampToEdge);
+            mesh = new Mesh(false, RustFpsBridge.MAX_ENEMIES * 6, 0,
+                    new VertexAttribute(VertexAttributes.Usage.Position, 3, "a_position"),
+                    new VertexAttribute(VertexAttributes.Usage.TextureCoordinates, 2, "a_texCoord0"));
+        }
+
+        void dispose() {
+            mesh.dispose();
+            texture.dispose();
+        }
     }
 
     private static final class FloatBuilder {
