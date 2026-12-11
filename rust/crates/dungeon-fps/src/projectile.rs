@@ -316,7 +316,7 @@ mod tests {
     fn shot_spawns_bounded_entities_from_a_forward_muzzle_socket() {
         let mut system = ProjectileSystem::new();
         system
-            .spawn_shot(ray(), shot(1, 0.0), 18, 12.0, None)
+            .spawn_shot(ray(), shot(1, 0.0), 18, 12.0, None, None)
             .unwrap();
 
         assert_eq!(system.active().len(), 1);
@@ -332,7 +332,7 @@ mod tests {
         let collision = GridCollision::new(20, 20, &map).unwrap();
         let mut system = ProjectileSystem::new();
         system
-            .spawn_shot(ray(), shot(1, 0.0), 18, 12.0, None)
+            .spawn_shot(ray(), shot(1, 0.0), 18, 12.0, None, None)
             .unwrap();
         let target = CylinderHitbox {
             target_id: 7,
@@ -367,7 +367,7 @@ mod tests {
         let collision = GridCollision::new(20, 20, &map).unwrap();
         let mut system = ProjectileSystem::new();
         system
-            .spawn_shot(ray(), shot(1, 0.0), 18, 12.0, None)
+            .spawn_shot(ray(), shot(1, 0.0), 18, 12.0, None, None)
             .unwrap();
         let target = CylinderHitbox {
             target_id: 7,
@@ -392,7 +392,7 @@ mod tests {
     fn shotgun_style_spread_spawns_one_entity_per_pellet() {
         let mut system = ProjectileSystem::new();
         system
-            .spawn_shot(ray(), shot(8, 0.08), 18, 12.0, None)
+            .spawn_shot(ray(), shot(8, 0.08), 18, 12.0, None, None)
             .unwrap();
         assert_eq!(system.active().len(), 8);
     }
