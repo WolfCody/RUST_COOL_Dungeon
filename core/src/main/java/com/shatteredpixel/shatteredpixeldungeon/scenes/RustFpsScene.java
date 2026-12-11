@@ -622,9 +622,9 @@ public final class RustFpsScene extends PixelScene {
             // TOMB and haunted containers can spawn a new Wraith actor. The
             // active Rust snapshot has a fixed actor roster, so do not expose
             // an action that would create a Java-only enemy.
-            if (!heap.haunted && (heap.type == Heap.Type.CHEST
-                    || heap.type == Heap.Type.SKELETON
-                    || heap.type == Heap.Type.REMAINS)) {
+            // Skeleton/remains opening emits CellEmitter particles through GameScene.
+            // Only ordinary chests are currently safe in the FPS scene.
+            if (!heap.haunted && heap.type == Heap.Type.CHEST) {
                 return new FpsInteractionTarget(cell, INTERACTION_OPEN, "ОТКРЫТЬ", null);
             }
         }
@@ -727,10 +727,7 @@ public final class RustFpsScene extends PixelScene {
 
         if (target.kind == INTERACTION_OPEN) {
             Heap heap = Dungeon.level.heaps.get(target.cell);
-            if (heap == null || heap.haunted
-                    || !(heap.type == Heap.Type.CHEST
-                    || heap.type == Heap.Type.SKELETON
-                    || heap.type == Heap.Type.REMAINS)) {
+            if (heap == null || heap.haunted || heap.type != Heap.Type.CHEST) {
                 return false;
             }
             heap.open(Dungeon.hero);
