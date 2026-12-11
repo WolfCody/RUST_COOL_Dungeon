@@ -718,10 +718,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
         weaponCamera.viewportWidth = width;
         weaponCamera.viewportHeight = height;
         float aspect = (float)width / Math.max(height, 1);
-        // A narrower 60-degree horizontal view reduces close-up edge stretching
-        // before the shared post-process applies the bodycam lens distortion.
+        // A 72-degree horizontal weapon view keeps the full receiver and
+        // magazine inside the landscape frustum without changing world aim.
         weaponCamera.fieldOfView = (float)Math.toDegrees(
-                2.0 * Math.atan(Math.tan(Math.toRadians(30.0)) / aspect));
+                2.0 * Math.atan(Math.tan(Math.toRadians(36.0)) / aspect));
         weaponCamera.near = 0.05f;
         weaponCamera.far = 12.0f;
         weaponCamera.position.set(worldCamera.position);
@@ -789,12 +789,11 @@ public final class FpsGpuRenderer implements AutoCloseable {
         // from the camera so the hands stay inside the landscape frame.
         // Recoil remains presentation-only; the camera and Rust aim ray are untouched.
         weaponPosition.set(weaponCamera.position)
-                // Keep the receiver and both paws inside the 60-degree foreground frustum.
-                // The old -0.78 vertical offset put almost the whole rifle below
-                // the bottom edge on landscape phones.
+                // Keep the rifle and wolf paws inside the wider 72-degree
+                // foreground frustum. The former -0.78 offset clipped the model.
                 .mulAdd(weaponCamera.direction, (saiga12 ? 2.08f : 2.12f) - recoil * 0.18f)
-                .mulAdd(right, 0.34f + bobX + sway * 0.10f + lagX)
-                .mulAdd(up, (saiga12 ? -0.47f : -0.45f) + bobY
+                .mulAdd(right, 0.30f + bobX + sway * 0.10f + lagX)
+                .mulAdd(up, (saiga12 ? -0.27f : -0.25f) + bobY
                         - recoil * 0.070f + lagY);
 
         // Local +X is stock-to-muzzle, +Y is up and +Z is weapon width.
