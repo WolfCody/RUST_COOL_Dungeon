@@ -700,11 +700,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
         worldCamera.viewportWidth = width;
         worldCamera.viewportHeight = height;
-        // Keep a 100-degree horizontal FOV in both portrait and landscape;
-        // PerspectiveCamera expects the vertical angle.
         // The project camera convention specifies a vertical 72-degree FOV.
-        // Do not convert a horizontal angle here: that was shrinking the view
-        // on wide landscape phones and making the world feel unnaturally narrow.
+        // Keep it constant across landscape aspect ratios.
         worldCamera.fieldOfView = 72.0f;
         worldCamera.near = 0.05f;
         worldCamera.far = 48.0f;
@@ -746,7 +743,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         float bobX = (float)Math.sin(phase) * 0.027f;
         float bobY = (float)Math.sin(2.0f * phase) * 0.022f;
         float sway = state[RustFpsBridge.CAMERA_YAW_SWAY];
-        float modelScale = saiga12 ? 0.62f : 0.60f;
+        float modelScale = saiga12 ? 0.74f : 0.72f;
 
         // Measure camera angular velocity, but never delay the actual camera or
         // Rust aim ray. Only this viewmodel presentation rig receives spring lag.
@@ -797,9 +794,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
         weaponPosition.set(weaponCamera.position)
                 // Keep the rifle and wolf paws inside the wider 72-degree
                 // foreground frustum. The former -0.78 offset clipped the model.
-                .mulAdd(weaponCamera.direction, (saiga12 ? 1.62f : 1.66f) - recoil * 0.18f)
-                .mulAdd(right, 0.18f + bobX + sway * 0.10f + lagX)
-                .mulAdd(up, (saiga12 ? -0.16f : -0.14f) + bobY
+                .mulAdd(weaponCamera.direction, (saiga12 ? 0.92f : 0.96f) - recoil * 0.18f)
+                .mulAdd(right, 0.14f + bobX + sway * 0.10f + lagX)
+                .mulAdd(up, (saiga12 ? -0.09f : -0.08f) + bobY
                         - recoil * 0.070f + lagY);
 
         // Local +X is stock-to-muzzle, +Y is up and +Z is weapon width.
