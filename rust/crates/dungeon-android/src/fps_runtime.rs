@@ -2122,6 +2122,64 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     1
 }
 
+/// Return the current number of floats in the reusable per-door transform array.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeDoorPanelFloatCount(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+) -> jint {
+    let mut guard = sessions();
+    match get_session_mut(&mut guard, handle) {
+        Ok(session) => match jint::try_from(session.door_panel_data.len()) {
+            Ok(count) => count,
+            Err(_) => {
+                throw_state(&mut env, "FPS door panel data exceeds JNI array limits");
+                -1
+            }
+        },
+        Err(error) => {
+            throw_state(&mut env, error);
+            -1
+        }
+    }
+}
+
+/// Copy per-door world transforms and fixed-step open progress into a reusable Java array.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeCopyDoorPanelData(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    output: JFloatArray<'_>,
+) -> jboolean {
+    let mut guard = sessions();
+    let session = match get_session_mut(&mut guard, handle) {
+        Ok(session) => session,
+        Err(error) => {
+            throw_state(&mut env, error);
+            return 0;
+        }
+    };
+    let output_len = match env.get_array_length(&output) {
+        Ok(length) => length as usize,
+        Err(_) => return 0,
+    };
+    if output_len != session.door_panel_data.len() {
+        throw_argument(&mut env, "FPS door panel output array has an invalid length");
+        return 0;
+    }
+    if env
+        .set_float_array_region(&output, 0, &session.door_panel_data)
+        .is_err()
+    {
+        return 0;
+    }
+    1
+}
+
 /// Monotonic geometry revision; Android only re-uploads the mesh after door changes.
 #[allow(unsafe_code)]
 #[no_mangle]
