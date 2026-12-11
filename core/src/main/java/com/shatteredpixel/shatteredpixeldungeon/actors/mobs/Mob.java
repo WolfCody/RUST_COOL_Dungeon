@@ -546,7 +546,9 @@ public abstract class Mob extends Char {
 			if (state == FLEEING && ((buff instanceof Terror && buff(Dread.class) == null)
 					|| (buff instanceof Dread && buff(Terror.class) == null))) {
 				if (enemySeen) {
-					sprite.showStatus(CharSprite.WARNING, Messages.get(this, "rage"));
+					if (sprite != null) {
+						sprite.showStatus(CharSprite.WARNING, Messages.get(this, "rage"));
+					}
 					state = HUNTING;
 				} else {
 					state = WANDERING;
@@ -783,9 +785,10 @@ public abstract class Mob extends Char {
 	@Override
 	public void updateSpriteState() {
 		super.updateSpriteState();
-		if (Dungeon.hero.buff(TimekeepersHourglass.timeFreeze.class) != null
-				|| Dungeon.hero.buff(Swiftthistle.TimeBubble.class) != null)
-			sprite.add( CharSprite.State.PARALYSED );
+		if (sprite != null && (Dungeon.hero.buff(TimekeepersHourglass.timeFreeze.class) != null
+				|| Dungeon.hero.buff(Swiftthistle.TimeBubble.class) != null)) {
+			sprite.add(CharSprite.State.PARALYSED);
+		}
 	}
 	
 	public float attackDelay() {
@@ -796,7 +799,7 @@ public abstract class Mob extends Char {
 	
 	protected boolean doAttack( Char enemy ) {
 		
-		if (sprite != null && (sprite.visible || enemy.sprite.visible)) {
+		if (sprite != null && enemy.sprite != null && (sprite.visible || enemy.sprite.visible)) {
 			sprite.attack( enemy.pos );
 			return false;
 			
@@ -892,7 +895,9 @@ public abstract class Mob extends Char {
 				if (Dungeon.hero.HP < Dungeon.hero.HT) {
 					int heal = (int)Math.ceil(restoration * 0.4f);
 					Dungeon.hero.HP = Math.min(Dungeon.hero.HT, Dungeon.hero.HP + heal);
-					Dungeon.hero.sprite.showStatusWithIcon(CharSprite.POSITIVE, Integer.toString(heal), FloatingText.HEALING);
+					if (Dungeon.hero.sprite != null) {
+						Dungeon.hero.sprite.showStatusWithIcon(CharSprite.POSITIVE, Integer.toString(heal), FloatingText.HEALING);
+					}
 				}
 			}
 		}
@@ -1553,7 +1558,9 @@ public abstract class Mob extends Char {
 		protected void nowhereToRun() {
 			if (buff( Terror.class ) == null && buff( Dread.class ) == null) {
 				if (enemySeen) {
-					sprite.showStatus(CharSprite.WARNING, Messages.get(Mob.class, "rage"));
+					if (sprite != null) {
+						sprite.showStatus(CharSprite.WARNING, Messages.get(Mob.class, "rage"));
+					}
 					state = HUNTING;
 				} else {
 					state = WANDERING;
