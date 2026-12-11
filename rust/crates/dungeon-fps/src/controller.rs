@@ -354,6 +354,20 @@ impl PlayerController {
         .map_err(ControllerError::AimRay)
     }
 
+    /// Predict the aim ray after one fixed controller step without mutating
+    /// the live player. World queries can use this exact ray before the
+    /// transaction, then pass their obstruction result into FpsRuntime::step.
+    pub fn preview_aim_ray(
+        self,
+        delta_seconds: f32,
+        input: ControlInput,
+        collision: GridCollision<'_>,
+    ) -> Result<AimRay, ControllerError> {
+        let mut preview = self;
+        preview.update(delta_seconds, input, collision)?;
+        preview.aim_ray()
+    }
+
     /// Apply a small camera-space weapon impulse without changing movement.
     /// Positive pitch lifts the muzzle; yaw is wrapped to one revolution.
     pub fn apply_recoil(
@@ -691,6 +705,25 @@ mod tests {
         assert!((player.yaw_radians() - 0.025).abs() < 0.0001);
         assert_eq!(player.position(), position);
         assert!(player.apply_recoil(f32::NAN, 0.0).is_err());
+    }
+
+    #[test]
+    fn preview_aim_ray_matches_the_next_authoritative_controller_step() {
+        let map = open_map();
+        let collision = collision(&map);
+        let mut player =
+            PlayerController::new(Vec2::new(10.0, 10.0), 0.35, ControllerConfig::default()).unwrap();
+        let controls = ControlInput {
+            move_forward: 0.6,
+            move_right: -0.2,
+            look_delta_x: 38.0,
+            look_delta_y: -12.0,
+            ..ControlInput::default()
+        };
+        let predicted = player.preview_aim_ray(STEP, controls, collision).unwrap();
+
+        player.update(STEP, controls, collision).unwrap();
+        assert_eq!(player.aim_ray().unwrap(), predicted);
     }
 
     #[test]
