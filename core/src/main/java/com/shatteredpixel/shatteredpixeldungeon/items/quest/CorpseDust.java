@@ -32,6 +32,7 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Wraith;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
+import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
 import com.shatteredpixel.shatteredpixeldungeon.utils.GLog;
 import com.watabou.noosa.Game;
@@ -100,6 +101,14 @@ public class CorpseDust extends Item {
 		public boolean act() {
 			if (target instanceof Hero && ((Hero) target).belongings.getItem(CorpseDust.class) == null){
 				spawnPower = 0;
+				spend(TICK);
+				return true;
+			}
+
+			// Rust currently snapshots a fixed campaign actor roster. Pause this
+			// delayed spawner while FPS is active so it cannot create a Java-only
+			// DustWraith mid-session; its accumulated state resumes in GameScene.
+			if (!GameScene.isActive()) {
 				spend(TICK);
 				return true;
 			}
