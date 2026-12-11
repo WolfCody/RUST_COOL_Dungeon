@@ -2168,7 +2168,10 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         Err(_) => return 0,
     };
     if output_len != session.door_panel_data.len() {
-        throw_argument(&mut env, "FPS door panel output array has an invalid length");
+        throw_argument(
+            &mut env,
+            "FPS door panel output array has an invalid length",
+        );
         return 0;
     }
     if env
