@@ -31,7 +31,9 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int BACKPACK_ITEM_STRIDE = 3;
     public static final int MAX_BACKPACK_ITEMS = 32;
     public static final int ACTIVE_WEAPON = BACKPACK_DATA_START + MAX_BACKPACK_ITEMS * BACKPACK_ITEM_STRIDE;
-    public static final int STATE_FLOATS = ACTIVE_WEAPON + 1;
+    /** Smoothed player foot elevation; the GLES camera adds the calibrated 1.36 eye offset. */
+    public static final int PLAYER_FLOOR_HEIGHT = ACTIVE_WEAPON + 1;
+    public static final int STATE_FLOATS = PLAYER_FLOOR_HEIGHT + 1;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
@@ -122,6 +124,11 @@ public final class RustFpsBridge implements AutoCloseable {
                     levelSnapshot.playerY,
                     levelSnapshot.playerYaw,
                     levelSnapshot.playerHp,
+                    levelSnapshot.floorHeights,
+                    levelSnapshot.ceilingHeights,
+                    levelSnapshot.stairDirections,
+                    levelSnapshot.stairStepCounts,
+                    levelSnapshot.stairRisePerSteps,
                     levelSnapshot.solid,
                     levelSnapshot.tileTypes,
                     levelSnapshot.enemyData,
@@ -388,6 +395,8 @@ public final class RustFpsBridge implements AutoCloseable {
     private static native long nativeCreateFromLevel(int width, int height,
             int entranceCell, int exitCell, long worldSeed, int depth, int branch,
             float playerX, float playerY, float playerYaw, int playerHp,
+            float[] floorHeights, float[] ceilingHeights,
+            int[] stairDirections, int[] stairStepCounts, float[] stairRisePerSteps,
             boolean[] solid, int[] tileTypes, int[] enemyData, int[] itemData,
             int[] backpackData, String backpackNames);
     private static native int nativeAk47TriangleCount();
