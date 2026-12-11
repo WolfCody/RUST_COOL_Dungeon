@@ -1300,13 +1300,13 @@ public final class RustFpsScene extends PixelScene {
                 if (radioSlot >= 0 && Dungeon.quickslot.getItem(radioSlot) instanceof OperatorRadio) {
                     closeRadioShop();
                 } else if (isHudHit(screenX, screenY, fpsRadioTouchWidth, fpsRadioTouchHeight,
-                        0.405f, 0.505f 0.205f, 0.072f)) {
+                        0.405f, 0.505f, 0.205f, 0.072f)) {
                     buyRadioAmmo();
                 } else if (isHudHit(screenX, screenY, fpsRadioTouchWidth, fpsRadioTouchHeight,
-                        0.405f, 0.615f 0.205f, 0.072f)) {
+                        0.405f, 0.615f, 0.205f, 0.072f)) {
                     buyRadioMedkit();
                 } else if (isHudHit(screenX, screenY, fpsRadioTouchWidth, fpsRadioTouchHeight,
-                        0.325f, 0.895f 0.052f, 0.075f)) {
+                        0.325f, 0.895f, 0.052f, 0.075f)) {
                     closeRadioShop();
                 }
                 return true;
