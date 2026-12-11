@@ -3658,7 +3658,7 @@ mod tests {
 
 #[cfg(test)]
 mod rat_billboard_animation_tests {
-    use super::{is_supported_enemy_visual_kind, EnemyAnimation};
+    use super::is_supported_enemy_visual_kind;
 
     #[test]
     fn enemy_visual_validation_accepts_the_full_campaign_sprite_catalog() {
