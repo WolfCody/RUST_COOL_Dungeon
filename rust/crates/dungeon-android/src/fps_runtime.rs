@@ -970,7 +970,7 @@ impl AndroidFpsSession {
 
     fn update_enemy_animations(&mut self, frame: &dungeon_fps::FpsRuntimeFrame, dt: f32) {
         for (index, enemy) in frame.enemies.iter().enumerate() {
-            if self.enemy_visual_kinds.get(index) != Some(&1) {
+            if self.enemy_visual_kinds.get(index).copied().unwrap_or(0) == 0 {
                 continue;
             }
             let current = self.rat_animations[index];
@@ -1126,14 +1126,40 @@ impl AndroidFpsSession {
             snapshot[base + 4] = visual_kind as f32;
 
             let render_base = ENEMY_RENDER_DATA_START + index * ENEMY_RENDER_DATA_STRIDE;
-            if visual_kind != 1 {
-                // Non-rat mobs use their original Java sprite-sheet idle frame
-                // as a camera-facing billboard. Supply the real floor height so
-                // the sprite remains attached to stairs and raised platforms.
-                snapshot[render_base] = 0.0;
-                snapshot[render_base + 1] = 0.0;
-                snapshot[render_base + 2] = snapshot[PLAYER_FLOOR_HEIGHT_INDEX];
-                snapshot[render_base + 3] = 1.0;
+            if visual_kind > 1 {
+                // Java renders these original sprite sheets as camera-facing
+                // billboards. Rust owns the animation state, facing and floor
+                // sample so sprites stay grounded on stairs and raised cells.
+                let enemy_frame = frame.and_then(|value| value.enemies.get(index));
+                let facing = enemy_frame
+                    .map(|value| {
+                        let velocity = value.brain.velocity;
+                        if velocity.length() > 0.035 {
+                            velocity
+                        } else {
+                            value.brain.facing
+                        }
+                    })
+                    .unwrap_or_default();
+                let facing_right = facing.x * right.x + facing.y * right.y >= 0.0;
+                let floor_height = self
+                    .height_field
+                    .floor_at(position.x, position.y)
+                    .map(|sample| sample.height)
+                    .unwrap_or(0.0);
+                let animation = self.rat_animations[index];
+                let animation_kind = match animation {
+                    RatAnimation::Idle => 0.0,
+                    RatAnimation::Run => 1.0,
+                    RatAnimation::Attack => 2.0,
+                    RatAnimation::Death => 3.0,
+                };
+                let visible = animation != RatAnimation::Death
+                    || self.rat_animation_elapsed[index] < 0.85;
+                snapshot[render_base] = animation_kind;
+                snapshot[render_base + 1] = (!facing_right) as u8 as f32;
+                snapshot[render_base + 2] = floor_height;
+                snapshot[render_base + 3] = visible as u8 as f32;
             }
             if visual_kind == 1 {
                 let render_base = ENEMY_RENDER_DATA_START + index * ENEMY_RENDER_DATA_STRIDE;
