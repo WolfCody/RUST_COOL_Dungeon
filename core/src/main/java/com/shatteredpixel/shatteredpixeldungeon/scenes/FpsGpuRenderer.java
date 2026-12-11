@@ -279,8 +279,11 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  float aspect = u_resolution.x / max(u_resolution.y, 1.0);",
             "  vec2 centred = (v_uv - 0.5) * vec2(aspect, 1.0);",
             "  float radius2 = dot(centred, centred);",
-            "  float fit = 1.0 + u_lens * aspect * aspect * 0.25;",
-            "  vec2 warped = centred * (1.0 + u_lens * radius2) / fit;",
+            "  float maxRadius = length(vec2(aspect * 0.5, 0.5));",
+            "  float radius = sqrt(radius2);",
+            "  float radial01 = radius / max(maxRadius, 0.0001);",
+            "  float warped01 = radial01 * (1.0 + u_lens * (radial01 * radial01 - 1.0));",
+            "  vec2 warped = radius > 0.0001 ? centred * (warped01 / radial01) : centred;",
             "  vec2 uv = 0.5 + warped / vec2(aspect, 1.0);",
             "  vec2 radial = normalize(centred + vec2(0.00001));",
             "  vec2 fringe = radial * (u_chroma * radius2) / vec2(aspect, 1.0);",
@@ -381,8 +384,6 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private int sceneWidth = -1;
     private int sceneHeight = -1;
     private float postTime;
-    private float tracerProgress = 1.0f;
-    private float previousTracerIntensity;
     private boolean firstRenderCheckpointed;
     private boolean viewmodelPoseInitialized;
     private float previousViewYaw;
@@ -1092,15 +1093,13 @@ public final class FpsGpuRenderer implements AutoCloseable {
     }
 
     /**
-     * Draw a two-layer camera-facing streak from the imported AK muzzle socket
-     * to the Rust hitscan endpoint. Depth testing remains enabled; only depth
-     * writes are disabled so the additive primitive cannot occlude later draws.
+     * Draw the currently active Rust projectile at its authoritative world
+     * position. The short glowing tail is presentation only; position, travel,
+     * wall collision and enemy damage all come from the same Rust entity.
      */
     private void drawTracer(GL30 gl, Vector3 muzzlePosition, float[] state) {
         float intensity = clamp(state[RustFpsBridge.TRACER_INTENSITY], 0.0f, 1.0f);
         if (intensity <= 0.01f) {
-            previousTracerIntensity = 0.0f;
-            tracerProgress = 1.0f;
             return;
         }
 
@@ -1108,30 +1107,15 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 state[RustFpsBridge.TRACER_END_Y],
                 state[RustFpsBridge.TRACER_END_Z]);
         beamUp.set(tracerEnd).sub(muzzlePosition);
-        float distance = beamUp.len();
-        if (distance <= 0.01f) {
-            previousTracerIntensity = intensity;
+        if (beamUp.len2() <= 0.000001f) {
             return;
         }
-        beamUp.scl(1.0f / distance);
+        beamUp.nor();
 
-        // Hitscan damage is resolved immediately in Rust, but the visible tracer
-        // is a travelling projectile segment. Its world-space origin is the GLB
-        // muzzle socket, not the centre of the camera.
-        if (intensity > 0.72f && previousTracerIntensity <= 0.72f) {
-            tracerProgress = 0.0f;
-        }
-        previousTracerIntensity = intensity;
-        float delta = Gdx.graphics.getDeltaTime();
-        if (Float.isNaN(delta) || Float.isInfinite(delta)) {
-            delta = 1.0f / 60.0f;
-        }
-        delta = clamp(delta, 1.0f / 240.0f, 0.05f);
-        float flightSeconds = clamp(distance / 220.0f, 0.012f, 0.060f);
-        tracerProgress = clamp(tracerProgress + delta / flightSeconds, 0.0f, 1.0f);
-        float tailProgress = Math.max(0.0f, tracerProgress - 0.16f);
-        tracerTail.set(muzzlePosition).mulAdd(beamUp, distance * tailProgress);
-        tracerHead.set(muzzlePosition).mulAdd(beamUp, distance * tracerProgress);
+        // The GPU draws only a tiny tail behind the exact position exported by
+        // Rust; it does not advance or invent the projectile's trajectory.
+        tracerHead.set(tracerEnd);
+        tracerTail.set(tracerEnd).mulAdd(beamUp, -0.075f);
 
         beamRight.set(beamUp).crs(worldCamera.direction);
         if (beamRight.len2() <= 0.000001f) {
@@ -2403,10 +2387,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
         try {
             postShader.setUniformi("u_scene", 0);
             postShader.setUniformf("u_resolution", (float)width, (float)height);
-            // Radial barrel warp is the camera lens itself: the whole rendered
-            // world and the held AK/paws bend together, while the HUD stays sharp.
+            // Apply one radial bodycam lens to the complete world + weapon
+            // framebuffer. The native-resolution HUD is composed afterward.
             postShader.setUniformf("u_lens",
-                    clamp(state[RustFpsBridge.LENS_DISTORTION] * 1.0f, 0.0f, 0.24f));
+                    clamp(state[RustFpsBridge.LENS_DISTORTION], 0.0f, 0.48f));
             postShader.setUniformf("u_chroma",
                     clamp(state[RustFpsBridge.CHROMATIC_ABERRATION] * 0.30f, 0.0f, 0.055f));
             postShader.setUniformf("u_vignette",
