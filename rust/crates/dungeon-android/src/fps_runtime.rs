@@ -2443,7 +2443,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             || cell_y as usize >= session.height
             || hp < 0
             || !(0..=3).contains(&profile)
-            || !(0..=23).contains(&visual_kind)
+            || !is_supported_enemy_visual_kind(visual_kind)
         {
             throw_argument(&mut env, "Campaign enemy record contains invalid data");
             return 0;
