@@ -3,6 +3,21 @@
 **Updated:** 2026-12-11  
 **Purpose:** preserve the verified implementation context and translate the supplied floor-height, stairs, doors, flashlight and tracer guides into the architecture that is actually used by this project.
 
+## 0. Latest verified implementation delta (2026-12-11)
+
+This section supersedes earlier height/camera status statements below where they conflict.
+
+- rust/crates/dungeon-core/src/terrain_height.rs now provides a validated HeightField, per-cell floor/ceiling arrays, and directional stair profiles. The renderer's build_grid_mesh_with_stairs emits tread tops, risers and side faces from that profile.
+- FpsLevelSnapshot now carries five elevation arrays through RustFpsBridge.nativeCreateFromLevel into Rust: floor heights, ceiling heights, stair direction, stair count and rise per step. Array lengths and values are validated in Rust before the FPS session is created.
+- The existing Pixel Dungeon campaign snapshot still defaults to flat floor 0.0 / ceiling 2.8. This is deliberate: current campaign terrain and transition data do not expose authoritative per-tile elevations. setCellElevation and setStairProfile are explicit hooks for a source that does provide real height metadata; ordinary ENTRANCE/EXIT IDs are not guessed into raised stairs.
+- GridCollision::with_height_field uses the same HeightField as rendering. Movement samples the segment in 0.05-unit increments, rejects rises above 0.22 and drops below -0.35, and retains horizontal wall sliding. Stair height is sampled per tread rather than averaged per cell.
+- PlayerController now smooths its floor elevation with the fixed-step response 1 - exp(-15 * dt). The configured eye offset is 1.36 units, matching FpsGpuRenderer's world-camera offset. Hitscan starts at floor_height + eye_height, so camera and aim no longer disagree at 1.36 versus 0.68. Enemy hit volumes were raised to intersect the calibrated horizontal eye line. The independent weapon camera remains attached to the main camera and therefore preserves foreground weapon framing.
+- Java/Rust frame-state length is now 553 floats; index 552 carries the smoothed player floor elevation. Rust unit tests, formatting and Clippy passed on commit 0213e2a4ab4d320499d4da8e82a503b45f46f73c (workflow 48739989910).
+- The Android debug APK/JNI build for that commit was still running at the time of this update (48739989913); do not mark it successful until its artifact verification and upload steps complete.
+- The current flashlight remains a world-space cone sourced from the actual under-handguard lamp transform. The supplied camera-centred shader formula is not substituted because it would incorrectly move the flashlight origin from the physical lamp to the camera.
+- Visible bullet tracers are still not implemented. Door panels are still emitted in the cached world mesh and open/close discretely; dynamic per-door model transforms remain a later milestone. GLES objects are currently owned/disposed by the Java LibGDX renderer, while unsafe JNI calls remain at the Rust/Java boundary.
+
+
 > This document describes the current implementation on branch `fix/fps-doors-transition-and-ak102-viewmodel`, PR #474. That branch is based on `main0` and is not merged yet. Do not read branch-only changes as already present in `main0`.
 
 ## 1. Current architecture (verified against source)
