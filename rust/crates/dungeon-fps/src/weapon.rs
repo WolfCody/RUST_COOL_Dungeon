@@ -180,6 +180,18 @@ impl WeaponState {
         self.reserve
     }
 
+    /// Add field-supply ammunition to the active weapon without overflowing
+    /// the reserve or changing the infinite-ammo sentinel.
+    pub fn add_reserve_ammo(&mut self, amount: u16) -> u16 {
+        const RESERVE_CAPACITY: u16 = 300;
+        if amount == 0 || self.reserve >= RESERVE_CAPACITY {
+            return 0;
+        }
+        let added = amount.min(RESERVE_CAPACITY - self.reserve);
+        self.reserve += added;
+        added
+    }
+
     pub const fn recoil(self) -> f32 {
         self.recoil
     }
