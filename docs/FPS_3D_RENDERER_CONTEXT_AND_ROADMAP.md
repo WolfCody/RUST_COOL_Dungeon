@@ -9,7 +9,7 @@ The unmerged branch `feat/rust-bodycam-projectiles` contains the first integrate
 - The imported weapon's Rust model-space muzzle socket is transformed by the shared bodycam viewmodel transform and passed into the projectile spawn event. The muzzle origin is therefore the visible model socket rather than the centre of the camera. A fallback socket remains for platform-independent test callers.
 - `dungeon-render::viewmodel` now owns the bodycam spring-lag state and computes one column-major model matrix for the AK/Saiga plus both attached graphite wolf paws. The same function exports the exact world-space muzzle and flashlight sockets. The Android GLES adapter consumes that matrix instead of independently calculating weapon sway/rotation.
 - The camera effect preset is stronger and uses a radial wide-angle/fisheye mapping over the completed world + weapon framebuffer. The HUD remains rendered after this post-process and stays sharp. The fisheye strength still needs on-device tuning against the supplied Bodycam/Unrecord references.
-- JNI exports a fixed-size snapshot for up to 16 visible active projectiles; GLES renders their current Rust positions only. The visual tail is an effect and does not advance the projectile or decide collision/damage.
+- JNI exports a fixed-size snapshot for up to 16 visible active projectiles as position XYZ, direction XYZ and intensity; GLES renders each short trail along the Rust-simulated direction. The visual tail is an effect and does not advance the projectile or decide collision/damage.
 
 ### Verification status
 
