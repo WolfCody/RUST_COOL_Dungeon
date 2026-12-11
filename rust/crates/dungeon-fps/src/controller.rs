@@ -39,11 +39,12 @@ fn forward_direction(yaw_radians: f32) -> Vec2 {
 }
 
 /**
- * Resolve the grid cell 0.8 world units in front of the player.
+ * Resolve the first grid cell touched by a ray from the player.
  *
- * This uses the exact movement convention below: yaw 0 faces +Y and positive
- * yaw turns toward +X. Invalid coordinates, dimensions and out-of-bounds
- * targets are rejected before any float-to-integer conversion.
+ * A fixed look-ahead distance can still land inside the player's current cell
+ * when the player stands near its centre. Grid DDA instead selects the first
+ * cell boundary crossed by the actual forward ray, including diagonal corners.
+ * Yaw zero faces +Y and positive yaw turns toward +X.
  */
 pub fn facing_cell(position: Vec2, yaw_radians: f32, width: usize, height: usize) -> Option<i32> {
     if !position.x.is_finite()
@@ -53,6 +54,10 @@ pub fn facing_cell(position: Vec2, yaw_radians: f32, width: usize, height: usize
         || height == 0
         || width > i32::MAX as usize
         || height > i32::MAX as usize
+        || position.x < 0.0
+        || position.y < 0.0
+        || position.x >= width as f32
+        || position.y >= height as f32
     {
         return None;
     }
@@ -63,26 +68,42 @@ pub fn facing_cell(position: Vec2, yaw_radians: f32, width: usize, height: usize
     }
 
     let forward = forward_direction(yaw_radians);
-    let target_x = (position.x + forward.x * 0.8).floor();
-    let target_y = (position.y + forward.y * 0.8).floor();
-    if !target_x.is_finite()
-        || !target_y.is_finite()
-        || target_x < 0.0
-        || target_y < 0.0
-        || target_x >= width as f32
-        || target_y >= height as f32
-    {
+    let mut x = position.x.floor() as i64;
+    let mut y = position.y.floor() as i64;
+    let step_x = if forward.x > 0.0 { 1_i64 } else if forward.x < 0.0 { -1_i64 } else { 0 };
+    let step_y = if forward.y > 0.0 { 1_i64 } else if forward.y < 0.0 { -1_i64 } else { 0 };
+
+    let delta_x = if step_x == 0 { f32::INFINITY } else { 1.0 / forward.x.abs() };
+    let delta_y = if step_y == 0 { f32::INFINITY } else { 1.0 / forward.y.abs() };
+    let boundary_x = if step_x > 0 { x as f32 + 1.0 } else { x as f32 };
+    let boundary_y = if step_y > 0 { y as f32 + 1.0 } else { y as f32 };
+    let mut max_x = if step_x == 0 { f32::INFINITY } else { (boundary_x - position.x) / forward.x };
+    let mut max_y = if step_y == 0 { f32::INFINITY } else { (boundary_y - position.y) / forward.y };
+
+    if max_x < 0.0 || max_y < 0.0 {
         return None;
     }
 
-    let x = target_x as usize;
-    let y = target_y as usize;
-    let cell = y.checked_mul(width)?.checked_add(x)?;
-    if cell < area {
-        Some(cell as i32)
+    // Exact corner crossings should select the diagonal cell, not depend on
+    // floating-point noise in sin/cos around 45-degree angles.
+    if (max_x - max_y).abs() <= 1.0e-6 {
+        x += step_x;
+        y += step_y;
+    } else if max_x < max_y {
+        x += step_x;
+        max_y = f32::INFINITY;
     } else {
-        None
+        y += step_y;
+        max_x = f32::INFINITY;
     }
+
+    let _ = (delta_x, delta_y, max_x, max_y);
+    if x < 0 || y < 0 || x >= width as i64 || y >= height as i64 {
+        return None;
+    }
+
+    let cell = (y as usize).checked_mul(width)?.checked_add(x as usize)?;
+    (cell < area).then_some(cell as i32)
 }
 
 /// Collision map for continuous movement. Solid cells and cells outside the
@@ -608,6 +629,21 @@ mod tests {
         );
         assert_eq!(
             facing_cell(position, core::f32::consts::FRAC_PI_4, 10, 10),
+            Some(55)
+        );
+    }
+
+    #[test]
+    fn facing_cell_selects_the_first_adjacent_cell_even_near_cell_center() {
+        // A fixed 0.8-unit probe would still be in cell (4, 4) here.
+        assert_eq!(facing_cell(Vec2::new(4.1, 4.5), 0.0, 10, 10), Some(54));
+        assert_eq!(
+            facing_cell(Vec2::new(4.5, 4.1), core::f32::consts::FRAC_PI_2, 10, 10),
+            Some(45)
+        );
+        // A diagonal ray that reaches the corner first selects the diagonal tile.
+        assert_eq!(
+            facing_cell(Vec2::new(4.5, 4.5), core::f32::consts::FRAC_PI_4, 10, 10),
             Some(55)
         );
     }
