@@ -2035,6 +2035,39 @@ mod tests {
     }
 
     #[test]
+    fn nearby_door_opens_before_diagonal_collision_and_rebuilds_world_mesh() {
+        let mut session = test_session();
+        let diagonal_door = 3 * session.width + 3;
+        let outside_door = 2 * session.width + 4;
+        session.solid[diagonal_door] = true;
+        session.tile_types[diagonal_door] = DOOR_TILE;
+        session.solid[outside_door] = true;
+        session.tile_types[outside_door] = DOOR_TILE;
+        session.rebuild_world_mesh().unwrap();
+
+        let revision_before = session.world_mesh_revision;
+        session.open_nearby_doors().unwrap();
+
+        assert_eq!(session.tile_types[diagonal_door], OPEN_DOOR_TILE);
+        assert!(!session.solid[diagonal_door]);
+        assert_eq!(session.tile_types[outside_door], DOOR_TILE);
+        assert!(session.solid[outside_door]);
+        assert_ne!(session.world_mesh_revision, revision_before);
+    }
+
+    #[test]
+    fn nearby_door_opening_keeps_distant_doors_closed() {
+        let mut session = test_session();
+        let distant_door = 2 * session.width + 4;
+        session.solid[distant_door] = true;
+        session.tile_types[distant_door] = DOOR_TILE;
+        session.open_nearby_doors().unwrap();
+
+        assert_eq!(session.tile_types[distant_door], DOOR_TILE);
+        assert!(session.solid[distant_door]);
+    }
+
+    #[test]
     fn legacy_mob_families_receive_distinct_rust_combat_profiles() {
         let rat = enemy_config_from_snapshot(0, 1);
         let snake = enemy_config_from_snapshot(0, 2);
