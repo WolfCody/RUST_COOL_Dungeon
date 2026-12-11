@@ -39,12 +39,7 @@ impl Vec2 {
  * yaw turns toward +X. Invalid coordinates, dimensions and out-of-bounds
  * targets are rejected before any float-to-integer conversion.
  */
-pub fn facing_cell(
-    position: Vec2,
-    yaw_radians: f32,
-    width: usize,
-    height: usize,
-) -> Option<i32> {
+pub fn facing_cell(position: Vec2, yaw_radians: f32, width: usize, height: usize) -> Option<i32> {
     if !position.x.is_finite()
         || !position.y.is_finite()
         || !yaw_radians.is_finite()
@@ -617,19 +612,13 @@ mod tests {
             facing_cell(Vec2::new(0.5, 0.5), core::f32::consts::PI, 10, 10),
             None
         );
-        assert_eq!(
-            facing_cell(Vec2::new(1.5, 1.5), f32::NAN, 10, 10),
-            None
-        );
+        assert_eq!(facing_cell(Vec2::new(1.5, 1.5), f32::NAN, 10, 10), None);
         assert_eq!(
             facing_cell(Vec2::new(f32::INFINITY, 1.5), 0.0, 10, 10),
             None
         );
         assert_eq!(facing_cell(Vec2::new(1.5, 1.5), 0.0, 0, 10), None);
-        assert_eq!(
-            facing_cell(Vec2::new(1.5, 1.5), 0.0, usize::MAX, 2),
-            None
-        );
+        assert_eq!(facing_cell(Vec2::new(1.5, 1.5), 0.0, usize::MAX, 2), None);
     }
 
     #[test]
