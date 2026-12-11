@@ -1169,11 +1169,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 (int)state[RustFpsBridge.ENEMY_COUNT]));
         float playerX = state[RustFpsBridge.PLAYER_X];
         float playerY = state[RustFpsBridge.PLAYER_Y];
-        float yaw = state[RustFpsBridge.PLAYER_YAW];
-        float cameraRightX = (float)Math.cos(yaw);
-        float cameraRightY = -(float)Math.sin(yaw);
-        float cameraForwardX = (float)Math.sin(yaw);
-        float cameraForwardY = (float)Math.cos(yaw);
+
 
         for (int index = 0; index < count; index++) {
             int base = RustFpsBridge.ENEMY_DATA_START + index * RustFpsBridge.ENEMY_DATA_STRIDE;
@@ -1187,11 +1183,17 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 if (state[renderBase + 3] < 0.5f) {
                     continue;
                 }
-                appendRatShadow(x, y, state[renderBase + 2],
-                        cameraRightX, cameraRightY, cameraForwardX, cameraForwardY);
-                appendRatBillboard(x, y, state[renderBase + 2],
-                        (int)state[renderBase], state[renderBase + 1] > 0.5f,
-                        cameraRightX, cameraRightY);
+                int vertexFloats = RustFpsBridge.RAT_BILLBOARD_VERTEX_FLOATS;
+                int billboardSource = RustFpsBridge.RAT_BILLBOARD_DATA_START
+                        + index * vertexFloats;
+                int shadowSource = RustFpsBridge.RAT_SHADOW_DATA_START
+                        + index * vertexFloats;
+                System.arraycopy(state, billboardSource, ratBillboardVertices,
+                        ratBillboardVertexCount * 5, vertexFloats);
+                System.arraycopy(state, shadowSource, ratShadowVertices,
+                        ratShadowVertexCount * 5, vertexFloats);
+                ratBillboardVertexCount += 6;
+                ratShadowVertexCount += 6;
                 continue;
             }
             if (state[base + 3] < 0.5f) {
@@ -1223,84 +1225,6 @@ public final class FpsGpuRenderer implements AutoCloseable {
         if (ratShadowVertexCount > 0) {
             ratShadowMesh.setVertices(ratShadowVertices, 0, ratShadowVertexCount * 5);
         }
-    }
-
-    private void appendRatBillboard(float x, float y, float floorZ, int frame,
-                                    boolean flip, float rightX, float rightY) {
-        int frameIndex = Math.max(0, Math.min(63, frame));
-        int column = frameIndex % 16;
-        int row = frameIndex / 16;
-        // Sample texel centres rather than atlas cell edges; nearest filtering
-        // then cannot pull a neighbour frame into a 16x15 pixel sprite.
-        float uLeft = (column * 16.0f + 0.5f) / 256.0f;
-        float uRight = (column * 16.0f + 15.5f) / 256.0f;
-        if (flip) {
-            float swap = uLeft;
-            uLeft = uRight;
-            uRight = swap;
-        }
-        float vTop = (row * 15.0f + 0.5f) / 64.0f;
-        float vBottom = (row * 15.0f + 14.5f) / 64.0f;
-        // Rats are small floor-level quadrupeds, not human-height billboards.
-        // Keep the bottom edge exactly on the sampled floor plane.
-        float halfWidth = 0.22f;
-        float topZ = floorZ + 0.34f;
-        float leftX = x - rightX * halfWidth;
-        float leftY = y - rightY * halfWidth;
-        float rightVertexX = x + rightX * halfWidth;
-        float rightVertexY = y + rightY * halfWidth;
-        int at = ratBillboardVertexCount * 5;
-        // OpenGL V=0 is the bottom of the uploaded atlas. Sample the lower
-        // edge of this frame at floor vertices and its upper edge at the head.
-        at = writeBillboardVertex(ratBillboardVertices, at, leftX, leftY, floorZ, uLeft, vBottom);
-        at = writeBillboardVertex(ratBillboardVertices, at, rightVertexX, rightVertexY,
-                floorZ, uRight, vBottom);
-        at = writeBillboardVertex(ratBillboardVertices, at, rightVertexX, rightVertexY,
-                topZ, uRight, vTop);
-        at = writeBillboardVertex(ratBillboardVertices, at, leftX, leftY, floorZ, uLeft, vBottom);
-        at = writeBillboardVertex(ratBillboardVertices, at, rightVertexX, rightVertexY,
-                topZ, uRight, vTop);
-        writeBillboardVertex(ratBillboardVertices, at, leftX, leftY, topZ, uLeft, vTop);
-        ratBillboardVertexCount += 6;
-    }
-
-    private void appendRatShadow(float x, float y, float floorZ,
-                                 float rightX, float rightY, float forwardX, float forwardY) {
-        float halfWidth = 0.34f;
-        float halfDepth = 0.16f;
-        float z = floorZ + 0.012f;
-        float leftX = x - rightX * halfWidth;
-        float leftY = y - rightY * halfWidth;
-        float rightVertexX = x + rightX * halfWidth;
-        float rightVertexY = y + rightY * halfWidth;
-        float backX = -forwardX * halfDepth;
-        float backY = -forwardY * halfDepth;
-        float frontX = forwardX * halfDepth;
-        float frontY = forwardY * halfDepth;
-        int at = ratShadowVertexCount * 5;
-        at = writeBillboardVertex(ratShadowVertices, at,
-                leftX + backX, leftY + backY, z, 0.0f, 0.0f);
-        at = writeBillboardVertex(ratShadowVertices, at,
-                rightVertexX + backX, rightVertexY + backY, z, 1.0f, 0.0f);
-        at = writeBillboardVertex(ratShadowVertices, at,
-                rightVertexX + frontX, rightVertexY + frontY, z, 1.0f, 1.0f);
-        at = writeBillboardVertex(ratShadowVertices, at,
-                leftX + backX, leftY + backY, z, 0.0f, 0.0f);
-        at = writeBillboardVertex(ratShadowVertices, at,
-                rightVertexX + frontX, rightVertexY + frontY, z, 1.0f, 1.0f);
-        writeBillboardVertex(ratShadowVertices, at,
-                leftX + frontX, leftY + frontY, z, 0.0f, 1.0f);
-        ratShadowVertexCount += 6;
-    }
-
-    private static int writeBillboardVertex(float[] vertices, int offset,
-                                            float x, float y, float z, float u, float v) {
-        vertices[offset] = x;
-        vertices[offset + 1] = y;
-        vertices[offset + 2] = z;
-        vertices[offset + 3] = u;
-        vertices[offset + 4] = v;
-        return offset + 5;
     }
 
     private void drawRatBillboards(GL30 gl, Vector3 lampPosition,
