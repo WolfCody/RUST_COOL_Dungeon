@@ -3241,7 +3241,12 @@ mod tests {
         assert_eq!(ENEMY_RENDER_DATA_STRIDE, 4);
         assert_eq!(IMPACT_FX_DATA_START, 685);
         assert_eq!(IMPACT_FX_DATA_STRIDE, 4);
-        assert_eq!(OUTPUT_FLOATS, 689);
+        assert_eq!(ITEM_RENDER_DATA_START, 689);
+        assert_eq!(ITEM_RENDER_DATA_STRIDE, 2);
+        assert_eq!(
+            OUTPUT_FLOATS,
+            ITEM_RENDER_DATA_START + MAX_RENDERED_ITEMS * ITEM_RENDER_DATA_STRIDE
+        );
     }
 
     #[test]
@@ -3286,7 +3291,12 @@ mod tests {
         assert_eq!(ENEMY_RENDER_DATA_STRIDE, 4);
         assert_eq!(IMPACT_FX_DATA_START, 685);
         assert_eq!(IMPACT_FX_DATA_STRIDE, 4);
-        assert_eq!(OUTPUT_FLOATS, 689);
+        assert_eq!(ITEM_RENDER_DATA_START, 689);
+        assert_eq!(ITEM_RENDER_DATA_STRIDE, 2);
+        assert_eq!(
+            OUTPUT_FLOATS,
+            ITEM_RENDER_DATA_START + MAX_RENDERED_ITEMS * ITEM_RENDER_DATA_STRIDE
+        );
     }
 
     #[test]
