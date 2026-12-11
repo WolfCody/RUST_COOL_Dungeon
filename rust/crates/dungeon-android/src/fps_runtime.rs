@@ -1155,8 +1155,16 @@ impl AndroidFpsSession {
                 .floor_at(position.x, position.y)
                 .map(|sample| sample.height)
                 .unwrap_or(0.0);
-            let elapsed = self.enemy_animation_elapsed.get(index).copied().unwrap_or(0.0);
-            let animation = self.enemy_animations.get(index).copied().unwrap_or(EnemyAnimation::Idle);
+            let elapsed = self
+                .enemy_animation_elapsed
+                .get(index)
+                .copied()
+                .unwrap_or(0.0);
+            let animation = self
+                .enemy_animations
+                .get(index)
+                .copied()
+                .unwrap_or(EnemyAnimation::Idle);
             let flip = !facing_right;
             snapshot[render_base + 1] = flip as u8 as f32;
             snapshot[render_base + 2] = floor_height;
@@ -1172,7 +1180,13 @@ impl AndroidFpsSession {
                 if visible {
                     let camera_forward = Vec2::new(yaw.sin(), yaw.cos());
                     if let Some(vertices) = rat_billboard_vertices(
-                        position.x, position.y, floor_height, frame_index, flip, right.x, right.y,
+                        position.x,
+                        position.y,
+                        floor_height,
+                        frame_index,
+                        flip,
+                        right.x,
+                        right.y,
                     ) {
                         let base = RAT_BILLBOARD_DATA_START + index * BILLBOARD_VERTEX_FLOATS;
                         for (vertex_index, vertex) in vertices.iter().enumerate() {
@@ -1183,8 +1197,13 @@ impl AndroidFpsSession {
                         snapshot[render_base + 3] = 0.0;
                     }
                     if let Some(vertices) = rat_shadow_vertices(
-                        position.x, position.y, floor_height, right.x, right.y,
-                        camera_forward.x, camera_forward.y,
+                        position.x,
+                        position.y,
+                        floor_height,
+                        right.x,
+                        right.y,
+                        camera_forward.x,
+                        camera_forward.y,
                     ) {
                         let base = RAT_SHADOW_DATA_START + index * BILLBOARD_VERTEX_FLOATS;
                         for (vertex_index, vertex) in vertices.iter().enumerate() {
