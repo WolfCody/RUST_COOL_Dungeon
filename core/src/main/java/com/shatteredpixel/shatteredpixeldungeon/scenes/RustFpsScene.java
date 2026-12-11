@@ -86,12 +86,6 @@ public final class RustFpsScene extends PixelScene {
     private static final float RETURN_2D_TOP = 0.585f;
     private static final float RETURN_2D_WIDTH = 0.115f;
     private static final float RETURN_2D_HEIGHT = 0.055f;
-    // Context action for a real campaign transition in front of or under the player.
-    private static final float INTERACT_X = 0.705f;
-    private static final float INTERACT_TOP = 0.455f;
-    private static final float INTERACT_WIDTH = 0.115f;
-    private static final float INTERACT_HEIGHT = 0.055f;
-
     private static FpsLevelSnapshot pendingLevelSnapshot;
     private static RustFpsScene activeCampaignScene;
     private static boolean launchNewRunOnFirstFloor;
@@ -597,24 +591,21 @@ public final class RustFpsScene extends PixelScene {
             return null;
         }
 
-        float yaw = state[RustFpsBridge.PLAYER_YAW];
-        float playerX = state[RustFpsBridge.PLAYER_X];
-        float playerY = state[RustFpsBridge.PLAYER_Y];
-        if (!isFinite(yaw) || !isFinite(playerX) || !isFinite(playerY)) {
-            return null;
-        }
-
-        int frontX = (int)Math.floor(playerX + (float)Math.sin(yaw) * 0.82f);
-        int frontY = (int)Math.floor(playerY + (float)Math.cos(yaw) * 0.82f);
-        int frontCell = frontY * activeLevelSnapshot.width + frontX;
-        if (frontX >= 0 && frontY >= 0
-                && frontX < activeLevelSnapshot.width
-                && frontY < activeLevelSnapshot.height) {
-            FpsInteractionTarget target = interactionTargetAt(frontCell);
-            if (target != null) {
-                return target;
+        // Rust's grid-DDA is authoritative for the first cell crossed by
+        // the camera ray. Do not approximate this again with a Java look-ahead
+        // distance: that can select the player's own cell near tile boundaries.
+        if (bridge != null) {
+            int frontCell = bridge.facingCell();
+            long cellCount = (long)activeLevelSnapshot.width * activeLevelSnapshot.height;
+            if (frontCell >= 0 && (long)frontCell < cellCount) {
+                FpsInteractionTarget target = interactionTargetAt(frontCell);
+                if (target != null) {
+                    return target;
+                }
             }
         }
+        // A wide stair landing or a heap under the player's feet can still be
+        // activated when no supported target occupies the forward cell.
         return interactionTargetAt(Dungeon.hero.pos);
     }
 
@@ -740,8 +731,7 @@ public final class RustFpsScene extends PixelScene {
         }
 
         if (target.kind == INTERACTION_TRANSITION) {
-            transitionThroughDungeonExit(target.transition);
-            return true;
+            return activateCampaignTransition(target.cell);
         }
         return false;
     }
@@ -1013,7 +1003,7 @@ public final class RustFpsScene extends PixelScene {
      * Java remains authoritative for level locks, branch rules, save/load,
      * destination depth and the next floor's generated entrance.
      */
-    private void activateCampaignTransition(int cell) {
+    private boolean activateCampaignTransition(int cell) {
         Level level = Dungeon.level;
         Hero hero = Dungeon.hero;
         int width = level == null ? 0 : level.width();
@@ -1022,19 +1012,19 @@ public final class RustFpsScene extends PixelScene {
         if (bridge == null || activeLevelSnapshot == null || level == null || hero == null
                 || !hero.isAlive() || level.locked || !activeLevelSnapshot.isCurrentFloor()
                 || width <= 0 || height <= 0 || cell < 0 || (long)cell >= cellCount) {
-            return;
+            return false;
         }
 
         LevelTransition transition = level.getTransition(cell);
         if (!supportsDirectFpsTransition(level, transition) || !transition.inside(cell)) {
-            return;
+            return false;
         }
 
         float[] state = bridge.state();
         float playerWorldX = state[RustFpsBridge.PLAYER_X];
         float playerWorldY = state[RustFpsBridge.PLAYER_Y];
         if (!isFinite(playerWorldX) || !isFinite(playerWorldY)) {
-            return;
+            return false;
         }
         int currentCell = -1;
         if (playerWorldX >= 0.0f && playerWorldY >= 0.0f
@@ -1048,13 +1038,11 @@ public final class RustFpsScene extends PixelScene {
         // Rust-computed forward tile or the tile directly under the player.
         int facingCell = bridge.facingCell();
         if (cell != facingCell && cell != currentCell) {
-            return;
+            return false;
         }
         syncCampaignStateBack();
-
-        syncCampaignStateBack();
         if (!hero.isAlive() || !activeLevelSnapshot.isCurrentFloor()) {
-            return;
+            return false;
         }
 
         int previousCell = hero.pos;
@@ -1062,7 +1050,7 @@ public final class RustFpsScene extends PixelScene {
             if (level.solid == null || cell >= level.solid.length || level.solid[cell]
                     || (level.pit != null && cell < level.pit.length && level.pit[cell])) {
                 campaignStateSynced = false;
-                return;
+                return false;
             }
             // Match the legacy transition action: Hero must stand inside the
             // transition region before Level.activateTransition is called.
@@ -1086,12 +1074,13 @@ public final class RustFpsScene extends PixelScene {
             }
             campaignStateSynced = false;
             RustGameModeBridge.enterFpsMode();
-            return;
+            return false;
         }
         if (bridge != null) {
             bridge.close();
             bridge = null;
         }
+        return true;
     }
 
     private final class BackArea extends PointerArea {
