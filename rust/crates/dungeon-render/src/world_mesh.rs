@@ -1045,6 +1045,24 @@ mod tests {
             closed_wood_vertices >= 36,
             "closed door must not be a blank wall cell"
         );
+        let door_x = (door % width) as f32;
+        let door_y = (door / width) as f32;
+        let stone_faces_across_doorway = closed
+            .vertices
+            .chunks_exact(WORLD_VERTEX_STRIDE)
+            .filter(|vertex| {
+                (vertex[0] - door_x).abs() < 0.0001
+                    && vertex[3].abs() > 0.99
+                    && vertex[1] >= door_y
+                    && vertex[1] <= door_y + 1.0
+                    && vertex[2] > 0.05
+                    && vertex[2] < 2.7
+            })
+            .count();
+        assert_eq!(
+            stone_faces_across_doorway, 0,
+            "neighboring stone edges must not cover the recessed door panel"
+        );
 
         solid[door] = false;
         tiles[door] = 6;
