@@ -340,7 +340,9 @@ public final class FpsLevelSnapshot {
             if (DungeonTileSheet.doorTile(tile)) {
                 wallVisual = DungeonTileSheet.getRaisedDoorTile(tile, below);
             } else if (DungeonTileSheet.wallStitcheable(tile)) {
-                wallVisual = DungeonTileSheet.getRaisedWallTile(tile, cell, right, below, left);
+                byte[] variance = DungeonTileSheet.tileVariance;
+                wallVisual = variance != null && cell < variance.length
+                        ? DungeonTileSheet.getRaisedWallTile(tile, cell, right, below, left) : -1;
                 if (wallVisual < 0) {
                     int rightBelow = x + 1 < width && y + 1 < height
                             ? map[cell + width + 1] : -1;
