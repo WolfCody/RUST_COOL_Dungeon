@@ -160,15 +160,10 @@ pub fn build_grid_mesh_with_stairs(
         }
     }
 
+    // A door cell is always a real opening in wall topology. Whether it blocks
+    // the player is collision state; the reusable panel alone represents the leaf.
     let full_walls = (0..area)
-        .map(|index| solid[index] && is_full_height_wall(tile_types[index]))
-        .collect::<Vec<_>>();
-    // Door cells reserve an opening in neighboring wall geometry. Their static
-    // jambs stay in the world mesh; the leaf itself is drawn by the door pass.
-    let edge_walls = full_walls
-        .iter()
-        .enumerate()
-        .map(|(index, is_wall)| *is_wall && tile_types[index] != 5)
+        .map(|index| solid[index] && tile_types[index] != 5 && is_full_height_wall(tile_types[index]))
         .collect::<Vec<_>>();
     let pits = tile_types.iter().map(|tile| *tile == 0).collect::<Vec<_>>();
     let mut vertices = Vec::with_capacity(area.min(8_192) * 24 * WORLD_VERTEX_STRIDE);
@@ -177,32 +172,15 @@ pub fn build_grid_mesh_with_stairs(
         for x in 0..width {
             let index = y * width + x;
             if full_walls[index] {
-                if tile_types[index] == 5 {
-                    let floor = floor_heights[index];
-                    let ceiling = ceiling_heights[index];
-                    let along_y = door_runs_along_y(&full_walls, width, height, x, y);
-                    let top = (floor + 2.54).min(ceiling - 0.06);
-                    append_floor(&mut vertices, x, y, floor, floor_color(5))?;
-                    append_ceiling(&mut vertices, x, y, ceiling, ceiling_color(5))?;
-                    append_door_frame(&mut vertices, x, y, floor, top, along_y)?;
-                    door_panels.push(DoorPanel {
-                        cell: index,
-                        x: x as f32,
-                        y: y as f32,
-                        floor,
-                        top,
-                        along_y,
-                        initially_open: false,
-                    });
-                }
                 continue;
             }
 
             let tile = tile_types[index];
             let floor = floor_heights[index];
             let ceiling = ceiling_heights[index];
-            let ceiling_tint = ceiling_color(tile);
-            let surface_tint = floor_color(tile);
+            let render_tile = if tile == 5 { 6 } else { tile };
+            let ceiling_tint = ceiling_color(render_tile);
+            let surface_tint = floor_color(render_tile);
 
             // A chasm retains the room ceiling but has no walkable floor.
             // Its dark lower basin and vertical sides make the opening visible.
@@ -219,7 +197,7 @@ pub fn build_grid_mesh_with_stairs(
                 append_floor_detail(&mut vertices, x, y, floor, tile)?;
             }
             append_ceiling(&mut vertices, x, y, ceiling, ceiling_tint)?;
-            if tile == 6 {
+            if tile == 5 || tile == 6 {
                 let along_y = door_runs_along_y(&full_walls, width, height, x, y);
                 let top = (floor + 2.54).min(ceiling - 0.06);
                 append_door_frame(&mut vertices, x, y, floor, top, along_y)?;
@@ -230,13 +208,13 @@ pub fn build_grid_mesh_with_stairs(
                     floor,
                     top,
                     along_y,
-                    initially_open: true,
+                    initially_open: tile == 6,
                 });
             }
 
             // Legacy Level.solid includes furniture and obstacles. Render
             // those as low props while keeping their collision cells blocked.
-            if solid[index] || matches!(tile, 11 | 24) {
+            if (solid[index] && tile != 5) || matches!(tile, 11 | 24) {
                 append_obstacle_box(&mut vertices, x, y, floor, prop_height(tile), tile)?;
             }
 
@@ -245,7 +223,7 @@ pub fn build_grid_mesh_with_stairs(
                 &mut vertices,
                 width,
                 height,
-                &edge_walls,
+                &full_walls,
                 x,
                 y,
                 floor,
