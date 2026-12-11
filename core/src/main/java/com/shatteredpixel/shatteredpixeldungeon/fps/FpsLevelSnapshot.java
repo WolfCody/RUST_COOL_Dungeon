@@ -117,6 +117,8 @@ public final class FpsLevelSnapshot {
         this.totalItemHeaps = totalItemHeaps;
         this.backpackData = backpackData;
         this.backpackNames = backpackNames;
+        // Match GameScene's deterministic per-floor 2D tile variation setup.
+        DungeonTileSheet.setupVariance(width * height, Dungeon.seedCurDepth());
         refreshCurrentTileVisuals();
     }
 
@@ -319,6 +321,7 @@ public final class FpsLevelSnapshot {
             int below = y + 1 < height ? map[cell + width] : -1;
             int left = x > 0 ? map[cell - 1] : -1;
 
+            // Match DungeonTerrainTilemap.getTileVisual(..., flat=true).
             int floorVisual = DungeonTileSheet.directVisuals.get(tile, -1);
             if (floorVisual >= 0) {
                 if (floorVisual == DungeonTileSheet.FLOOR_DECO
@@ -336,13 +339,25 @@ public final class FpsLevelSnapshot {
             }
             floorTileVisuals[cell] = safeTileVariation(floorVisual, cell);
 
-            int wallVisual;
-            if (DungeonTileSheet.doorTile(tile)) {
-                wallVisual = DungeonTileSheet.getRaisedDoorTile(tile, below);
+            // The vertical faces use the matching raised 2D visual, mirroring
+            // DungeonTerrainTilemap.getTileVisual(..., flat=false).
+            int wallVisual = DungeonTileSheet.directVisuals.get(tile, -1);
+            if (wallVisual >= 0) {
+                if (wallVisual == DungeonTileSheet.FLOOR_DECO
+                        && level instanceof MiningLevel
+                        && (above == Terrain.MINE_BOULDER || right == Terrain.MINE_BOULDER
+                        || below == Terrain.MINE_BOULDER || left == Terrain.MINE_BOULDER)) {
+                    wallVisual = DungeonTileSheet.MINE_FLOOR_DECO_HEAVY;
+                }
+                wallVisual = safeTileVariation(wallVisual, cell);
+            } else if (tile == Terrain.WATER) {
+                wallVisual = DungeonTileSheet.stitchWaterTile(above, right, below, left);
+            } else if (tile == Terrain.CHASM) {
+                wallVisual = DungeonTileSheet.stitchChasmTile(above);
+            } else if (DungeonTileSheet.doorTile(tile)) {
+                wallVisual = DungeonTileSheet.getRaisedDoorTile(tile, above);
             } else if (DungeonTileSheet.wallStitcheable(tile)) {
-                byte[] variance = DungeonTileSheet.tileVariance;
-                wallVisual = variance != null && cell < variance.length
-                        ? DungeonTileSheet.getRaisedWallTile(tile, cell, right, below, left) : -1;
+                wallVisual = DungeonTileSheet.getRaisedWallTile(tile, cell, right, below, left);
                 if (wallVisual < 0) {
                     int rightBelow = x + 1 < width && y + 1 < height
                             ? map[cell + width + 1] : -1;
@@ -351,19 +366,37 @@ public final class FpsLevelSnapshot {
                     wallVisual = DungeonTileSheet.stitchInternalWallTile(
                             tile, right, rightBelow, below, leftBelow, left);
                 }
+            } else if (tile == Terrain.STATUE) {
+                wallVisual = DungeonTileSheet.RAISED_STATUE;
+            } else if (tile == Terrain.STATUE_SP) {
+                wallVisual = DungeonTileSheet.RAISED_STATUE_SP;
+            } else if (tile == Terrain.REGION_DECO) {
+                wallVisual = DungeonTileSheet.RAISED_REGION_DECO;
+            } else if (tile == Terrain.REGION_DECO_ALT) {
+                wallVisual = DungeonTileSheet.RAISED_REGION_DECO_ALT;
+            } else if (tile == Terrain.MINE_CRYSTAL) {
+                wallVisual = safeTileVariation(DungeonTileSheet.RAISED_MINE_CRYSTAL_BLUE_1, cell);
+            } else if (tile == Terrain.MINE_BOULDER) {
+                wallVisual = safeTileVariation(DungeonTileSheet.RAISED_MINE_BOULDER, cell);
+            } else if (tile == Terrain.ALCHEMY) {
+                wallVisual = DungeonTileSheet.RAISED_ALCHEMY_POT;
+            } else if (tile == Terrain.BARRICADE) {
+                wallVisual = DungeonTileSheet.RAISED_BARRICADE;
+            } else if (tile == Terrain.HIGH_GRASS) {
+                wallVisual = safeTileVariation(DungeonTileSheet.RAISED_HIGH_GRASS, cell);
+            } else if (tile == Terrain.FURROWED_GRASS) {
+                wallVisual = safeTileVariation(DungeonTileSheet.RAISED_FURROWED_GRASS, cell);
             } else {
-                wallVisual = DungeonTileSheet.directFlatVisuals.get(tile, -1);
-                if (wallVisual < 0) {
-                    wallVisual = DungeonTileSheet.directVisuals.get(tile, DungeonTileSheet.FLAT_WALL);
-                }
+                wallVisual = safeTileVariation(
+                        DungeonTileSheet.directFlatVisuals.get(tile, -1), cell);
             }
-            wallTileVisuals[cell] = safeTileVariation(wallVisual, cell);
+            wallTileVisuals[cell] = wallVisual;
         }
     }
 
     private static int safeTileVariation(int visual, int cell) {
         byte[] variance = DungeonTileSheet.tileVariance;
-        if (variance == null || cell < 0 || cell >= variance.length) {
+        if (visual < 0 || variance == null || cell < 0 || cell >= variance.length) {
             return visual;
         }
         return DungeonTileSheet.getVisualWithAlts(visual, cell);
