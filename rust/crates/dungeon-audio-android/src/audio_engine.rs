@@ -93,9 +93,9 @@ impl WeaponAudioEngine {
             .map(decode_sound)
             .collect::<Result<Vec<_>, _>>()?;
 
-        // A conservative compressor contains peaks from overlapping shot
-        // layers. Spatial panning and distance attenuation are handled by
-        // Kira emitters below, not by stereo-pan constants in the samples.
+        // Gentle compression controls overlapping shot layers without flattening
+        // the report's sharp transient. Spatial panning and distance attenuation
+        // are handled by Kira emitters below, not by stereo-pan constants.
         let settings = AudioManagerSettings {
             capacities: kira::Capacities {
                 // 42 shot emitters × (spatial parent + 2 child tracks),
@@ -105,10 +105,10 @@ impl WeaponAudioEngine {
             },
             main_track_builder: MainTrackBuilder::new().with_effect(
                 CompressorBuilder::new()
-                    .threshold(-3.0)
-                    .ratio(20.0)
+                    .threshold(-4.0)
+                    .ratio(4.0)
                     .attack_duration(Duration::from_millis(2))
-                    .release_duration(Duration::from_millis(120))
+                    .release_duration(Duration::from_millis(85))
                     .makeup_gain(-1.0)
                     .mix(1.0),
             ),
