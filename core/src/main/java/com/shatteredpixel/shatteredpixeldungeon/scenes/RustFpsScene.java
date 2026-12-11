@@ -17,6 +17,7 @@ import com.shatteredpixel.shatteredpixeldungeon.GamesInProgress;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
+import com.shatteredpixel.shatteredpixeldungeon.levels.Terrain;
 import com.shatteredpixel.shatteredpixeldungeon.levels.features.LevelTransition;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsAudio;
@@ -463,11 +464,25 @@ public final class RustFpsScene extends PixelScene {
             }
 
             int cell = cellY * width + cellX;
+            int previousCell = hero.pos;
+            if (activeLevelSnapshot != null && previousCell >= 0
+                    && previousCell < level.map.length
+                    && level.map[previousCell] == Terrain.OPEN_DOOR) {
+                activeLevelSnapshot.closeDoorForFps(previousCell);
+            }
+
             hero.pos = cell;
             if (hero.sprite != null) {
                 hero.sprite.place(cell);
             }
-            level.occupyCell(hero);
+            // Door.enter() calls GameScene.updateMap()/Dungeon.observe(), which
+            // can dereference legacy CharSprite objects while the FPS scene owns
+            // the render loop. Update only the authoritative Level data here.
+            if (activeLevelSnapshot != null && level.map[cell] == Terrain.DOOR) {
+                activeLevelSnapshot.openDoorForFps(cell);
+            } else {
+                level.occupyCell(hero);
+            }
             enteredCell = true;
 
             if (launchFpsAfterGeneratedFloor) {
