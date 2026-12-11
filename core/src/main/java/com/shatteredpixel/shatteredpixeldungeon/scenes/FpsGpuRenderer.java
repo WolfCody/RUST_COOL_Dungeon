@@ -31,7 +31,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private static final int WORLD_HEIGHT = 270;
     private static final int STRIDE = RustFpsBridge.GPU_VERTEX_STRIDE;
     private static final int MAX_ENEMY_VERTICES = 16_384;
-    private static final int MAX_ITEM_VERTICES = 8_192;
+    // 64 visible heaps can each need up to four 3D backpack prop boxes.
+    private static final int MAX_ITEM_VERTICES = 16_384;
     private static final int BEAM_SLICES = 12;
     private static final int BEAM_SEGMENTS = 24;
     private static final int BEAM_RADIAL_BANDS = 3;
