@@ -1351,6 +1351,38 @@ public class Hero extends Char {
 		}
 	}
 	
+	/**
+	 * Open an adjacent campaign container from the Rust FPS interaction prompt.
+	 * The original Hero chest/key rules remain authoritative; this adapter only
+	 * routes the request through the same action callbacks without a 2D sprite.
+	 */
+	public boolean canOpenChestForFps(int cell) {
+		if (Dungeon.level == null || !isAlive() || cell < 0
+				|| cell >= Dungeon.level.length() || !Dungeon.level.adjacent(pos, cell)) {
+			return false;
+		}
+		Heap heap = Dungeon.level.heaps.get(cell);
+		return heap != null && !heap.hidden && !heap.haunted
+				&& (heap.type == Type.CHEST
+					|| heap.type == Type.LOCKED_CHEST
+					|| heap.type == Type.CRYSTAL_CHEST
+					|| heap.type == Type.SKELETON
+					|| heap.type == Type.REMAINS);
+	}
+
+	public boolean openChestForFps(int cell) {
+		if (!canOpenChestForFps(cell) || curAction != null) {
+			return false;
+		}
+		Heap heap = Dungeon.level.heaps.get(cell);
+		HeroAction.OpenChest action = new HeroAction.OpenChest(cell);
+		curAction = action;
+		actOpenChest(action);
+		// actOpenChest completes synchronously when no legacy GameScene sprite
+		// animation is available. Confirm the source Heap actually changed.
+		return Dungeon.level.heaps.get(cell) != heap || heap.type == Type.HEAP;
+	}
+
 	private boolean actUnlock( HeroAction.Unlock action ) {
 		int doorCell = action.dst;
 		if (Dungeon.level.adjacent( pos, doorCell )) {
@@ -2602,7 +2634,9 @@ public class Hero extends Char {
 				}
 
 				if (hasKey) {
-					GameScene.updateKeyDisplay();
+					if (GameScene.isGameSceneActive()) {
+						GameScene.updateKeyDisplay();
+					}
 					heap.open(this);
 					spend(Key.TIME_TO_UNLOCK);
 				}
