@@ -12,7 +12,7 @@ The FPS weapon audio uses redistributable recordings rather than audio extracted
 
 The source recording is CC0. The bundled WAV-in-Base64 source files remain immutable: runtime processing does not rewrite or replace the original files. The FPS-world master SFX preference is still respected.
 
-The four approved AK recordings, five casing clips and the Saiga-12 report are required assets. A missing, corrupt or undecodable take disables only the Rust FPS audio path and logs a diagnostic; it must not be replaced by a synthesized rifle imitation. Only the shotgun-hull drop remains a procedural placeholder; stone footsteps are six CC0 recordings.
+The four approved AK recordings, five casing clips and the Saiga-12 report are required bundled assets. A missing, corrupt or undecodable required take disables only the Rust FPS audio path and logs a diagnostic; it must not be replaced by a synthesized rifle imitation. The procedural shotgun-hull generator remains available in the legacy Rust API but is not played by the active FPS mixer. Stone footsteps are six CC0 recordings.
 
 ## Rust audio runtime extension
 
