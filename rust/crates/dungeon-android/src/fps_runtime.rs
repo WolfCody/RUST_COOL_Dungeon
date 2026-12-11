@@ -3526,7 +3526,7 @@ mod tests {
         );
         assert_eq!(
             OUTPUT_FLOATS,
-            RAT_SHADOW_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS
+            PROJECTILE_RENDER_DATA_START + MAX_PROJECTILE_VISUALS * PROJECTILE_RENDER_DATA_STRIDE
         );
         assert_eq!(RAT_BILLBOARD_DATA_START, 849);
         assert_eq!(RAT_SHADOW_DATA_START, 1_809);
@@ -3592,7 +3592,7 @@ mod tests {
         );
         assert_eq!(
             OUTPUT_FLOATS,
-            RAT_SHADOW_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS
+            PROJECTILE_RENDER_DATA_START + MAX_PROJECTILE_VISUALS * PROJECTILE_RENDER_DATA_STRIDE
         );
         assert_eq!(RAT_BILLBOARD_DATA_START, 849);
         assert_eq!(RAT_SHADOW_DATA_START, 1_809);
