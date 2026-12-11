@@ -79,7 +79,9 @@ public class LostBackpack extends Item {
 		Sample.INSTANCE.play( Assets.Sounds.DEWDROP );
 		hero.spendAndNext(pickupDelay());
 		GameScene.pickUp( this, pos );
-		((HeroSprite)hero.sprite).updateArmor();
+		if (hero.sprite instanceof HeroSprite) {
+			((HeroSprite)hero.sprite).updateArmor();
+		}
 
 		Notes.remove(Notes.Landmark.LOST_PACK);
 		return true;
