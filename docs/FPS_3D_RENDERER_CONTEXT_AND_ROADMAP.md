@@ -77,64 +77,51 @@ This section supersedes older implementation-status statements in the rest of th
 - The renderer draws the tracer before clearing depth for the foreground weapon, so world geometry can occlude it while the viewmodel remains independent.
 - Enemies remain 3D world meshes sharing the same depth attachment; there is no per-column sprite-vs-z-buffer pass.
 
-## 3. Per-tile elevation and stair implementation plan
+## 3. Per-tile elevation and stair implementation
 
-The supplied stair guide is a useful design direction, but its `floor_at`, `try_move`, `cam_z` names and 1.36 eye height are examples. Implement equivalent behavior in the existing Rust controller/runtime and GLES mesh path.
+### Data contract already implemented
 
-### Data contract
+- `dungeon-core::terrain_height::HeightField` validates map dimensions, finite floor/ceiling heights, valid ceiling clearance and supported stair profiles.
+- Each tile receives floor and ceiling elevations. A stair tile may additionally have one of four directions, a bounded step count and positive rise per tread. The current helper uses five treads at 0.2-unit rise each.
+- Java `FpsLevelSnapshot` carries floor heights, ceiling heights, stair direction, step count and rise per step through `RustFpsBridge.nativeCreateFromLevel`; Rust validates all five arrays before constructing the session.
+- `build_grid_mesh_with_stairs` and `HeightField.floor_at` consume the same tread profile. The mesh emits tread tops, risers and side closures, while the floor sampler returns the tread height at the player's actual X/Y position.
 
-1. Add a validated, versioned elevation representation to the Rust FPS session snapshot. At minimum, each cell needs a floor height and ceiling height; stair cells additionally need a defined direction/profile or strip data. Keep lengths exactly equal to map area and reject non-finite, inverted or unsupported values.
-2. Decide one authoritative source for elevations. For authored FPS test rooms this can be a Rust level description. For campaign floors it must be derived from explicit campaign transition/terrain metadata in Java and passed through the snapshot; do not infer arbitrary heights from unrelated terrain IDs.
-3. Store the active player floor elevation in Rust simulation state. The sampled floor at a world position must be shared by movement, camera/aim origin, enemy navigation and geometry conventions.
+### Movement and camera already implemented
 
-### Movement and camera
+- `GridCollision::with_height_field` combines horizontal occupancy with height-aware segment traversal. It samples every 0.05 units, accepts per-tread stair changes, rejects upward changes above 0.22 and drops below -0.35, and preserves axis sliding.
+- `PlayerController` stores a smoothed foot elevation; the response is `1 - exp(-15 * dt)`. Aim-ray origin is the same smoothed floor height plus the configured 1.36 eye offset.
+- The GLES world camera uses that same 1.36 eye offset plus Rust floor elevation. Weapon/paws remain on their independent foreground camera, so stairs do not move the viewmodel by the full world-height delta.
+- Spawn synchronizes the sampled floor height. Teleport and next-floor handoff still need device-level verification to ensure they explicitly reset/interpolate the height at the right lifecycle boundary.
 
-- Replace the solid-only walk test with height-aware horizontal collision while retaining the current collision radius and axis/slide behavior.
-- A candidate destination is legal only if it is horizontally occupiable and its floor-height delta is inside separately defined step-up and drop/fall limits. The guide's one-sided `h - floor <= MAX_STEP` check is insufficient because a large negative drop also passes it.
-- Sample along movement segments where necessary so diagonal movement cannot skip a riser, corner or wall.
-- Smooth camera height toward `player_floor + configured_eye_height` using fixed-step/frame delta. Initialize it explicitly on spawn, teleport, campaign handoff and floor transition to prevent interpolation from the previous floor. Use the existing project eye-height/world scale until a measured camera calibration justifies changing it.
-- Keep the weapon viewmodel in its independent foreground camera. It must not inherit terrain elevation or bob vertically by the full stair height.
+### Current campaign limitation
 
-### Five-strip stair geometry
+The current Pixel Dungeon campaign snapshot still supplies a flat 0.0 floor and 2.8 ceiling. This is not a renderer limitation: the active source `Level` snapshot does not yet publish authoritative per-cell elevation or stair profile data. The Java `setCellElevation` and `setStairProfile` methods are explicit hooks for authored sources that possess that information. Do not infer physical stairs from ordinary ENTRANCE/EXIT IDs or create stacked floors; use the original campaign generator and transition handoff.
 
-- A first prototype may divide a stair surface into five strips along its travel axis, with successive top heights 0.2, 0.4, 0.6, 0.8 and 1.0 world units (relative to the lower landing). These are proposed values and need checking against the actual cell scale, player radius and the existing 0.68 eye offset.
-- Emit each strip's top face and every exposed riser/front face, plus the side closures needed to prevent visible holes. Use consistent face winding/normals and ensure adjacent wall/floor edges do not cover the risers.
-- The same stair profile must drive collision sampling and rendered geometry. Do not render stairs using one profile and approximate collision using only the destination cell's average floor.
-- Support ascending and descending traversal, and test movement both directions. If the five strips are encoded as micro-geometry inside a single tile, the floor sampler must evaluate the strip under the player's actual X/Y position rather than only reading a per-cell scalar.
-- At the top/exit endpoint, use the existing campaign exit/level-transition handoff. The original Pixel Dungeon generator must create the next floor; then capture that generated floor and rebuild the Rust/GLES world mesh. Do not stack two independent campaign floors vertically in the first implementation.
+### Regression coverage already present
 
-### Regression coverage
+- HeightField rejects dimension mismatch, non-finite/inverted floor/ceiling data and invalid stair profiles.
+- Stair sampling validates all five tread heights and direction order.
+- Mesh tests validate tread tops, risers, side faces and finite vertex data.
+- Controller tests cover stair traversal, excessive drops, floor-height smoothing, aim origin and collision/height-grid dimension mismatch.
+- Door mesh tests additionally assert that changing a door from closed to open does not alter the static world vertex buffer.
 
-Add Rust tests before device testing:
-- flat-floor movement remains unchanged;
-- each stair strip returns the expected floor height;
-- ascending and descending within the configured limits succeed;
-- excessive upward step and unsafe drop are rejected or routed through explicit fall handling;
-- diagonal movement cannot bypass a stair riser or wall corner;
-- floor/ceiling arrays and stair profiles reject invalid lengths, NaN/Infinity and inverted ranges;
-- each stair top and riser is present in the generated mesh with correct normals and no holes;
-- camera height converges to the new floor after movement, spawn, teleport and level handoff;
-- the viewmodel stays stable while world elevation changes;
-- campaign exit still generates/loads the next original Pixel Dungeon floor and preserves seed/depth/branch identity.
+Remaining coverage is campaign-source metadata, spawn/teleport/level-transition behavior, and full physical-device validation.
 
-## 4. Recommended development order
+## 4. Remaining development order
 
-1. Preserve this document and keep the current door/AK PR verification separate from new stair work.
-2. Add a small Rust height/profile data type and unit tests without changing Android JNI yet.
-3. Implement stair strip sampling and height-aware collision/controller tests.
-4. Extend the session snapshot/JNI contract to transfer validated floor/profile data from the Java campaign adapter.
-5. Extend `world_mesh.rs` to generate stair top/riser/side geometry and add mesh regression tests.
-6. Feed player floor height into camera and aim-ray origin; verify fixed-step smoothing and spawn/transition resets.
-7. Implement GPU-visible bullet tracers as an independent short-lived effect.
-8. Add interpolated door motion using a dynamic door-only rendering path.
-9. Profile on a physical Android device before adding many dynamic lights or particles.
+1. Connect an authoritative campaign elevation source to the existing `FpsLevelSnapshot.setCellElevation` and `setStairProfile` hooks. Until such data exists, normal campaign floors correctly remain flat.
+2. Verify stair traversal, the camera/aim alignment and the weapon's independent foreground framing on Android using an authored/test map with explicit staircase profiles.
+3. Test sliding doors at walking and sprint speeds, checking that the moving leaf clears the opening before the player intersects its visible geometry.
+4. Verify tracer origin, endpoint, depth occlusion, additive intensity and short lifetime on the actual device; hitscan/damage must remain Rust-authoritative.
+5. Profile the renderer on Android. Preserve the current allocation strategy: reusable Rust/Java door arrays, shared door/tracer meshes and reusable camera vectors.
+6. If GPU ownership is ever moved out of LibGDX, introduce a single explicit Rust GL resource owner with RAII. Until then, keep GLES objects in the Java/LibGDX lifecycle and unsafe code at the JNI boundary.
 
 ## 5. Current PR and verification baseline
 
 - PR: https://github.com/WolfCody/RUST_COOL_Dungeon/pull/474
-- Branch: `fix/fps-doors-transition-and-ak102-viewmodel`
-- Branch head at the time of this update: `5f7e15ba1123e6126880415d62b35d023ca09007`
-- Rust formatting, unit tests and Clippy passed on this head (workflow run `48732409412`).
-- Android debug APK build, Rust JNI library verification and artifact upload passed on this head (workflow run `48732409627`).
-- APK artifact: `rust-cool-dungeon-debug-apk` (artifact ID `16495192367`; expires 2026-12-25).
-- The PR is still open and based on `main0`; it has not been merged. Manual installation/device verification of doors, 2D→FPS transition, imported AK-102 placement and reload animation remains outstanding.
+- Branch: `fix/fps-doors-transition-and-ak102-viewmodel`, based on `main0`; PR remains open and unmerged.
+- Code head with the completed height, door, tracer and spotlight changes: `81ae87ac1f1964ea06420d5d4c8eed8b60dc3934`.
+- Rust formatting, unit tests and Clippy passed on that code head (workflow `48743851145`).
+- Android debug APK/JNI verification for the same code head was still running when this context was saved (workflow `48743851215`). Wait for APK verification and upload before treating it as successful.
+- The previous artifact `rust-cool-dungeon-debug-apk` (artifact ID `16495192367`) belongs to an older revision and does not verify this height/door/tracer work.
+- No manual POCO/device test has been performed for the new height, sliding door, tracer or spotlight behavior. The earlier manual door/2D→FPS transition, AK-102 placement and reload checks also remain outstanding.
