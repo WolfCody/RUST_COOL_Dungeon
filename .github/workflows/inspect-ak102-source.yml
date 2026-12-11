@@ -1,0 +1,41 @@
+name: Inspect AK-102 source archive
+
+on:
+  push:
+    branches:
+      - fix/fps-doors-transition-and-ak102-viewmodel
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Extract and validate model archive
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os
+          import zipfile
+          archive = "rust/crates/dungeon-render/src/ak102_v2_graphite.zip"
+          out = "/tmp/ak102-v2-source"
+          os.makedirs(out, exist_ok=True)
+          with zipfile.ZipFile(archive) as z:
+              bad = z.testzip()
+              if bad:
+                  raise SystemExit(f"corrupt archive member: {bad}")
+              for item in z.infolist():
+                  print(f"{item.file_size:9d} bytes  {item.filename}")
+              z.extractall(out)
+          print(f"EXTRACTED_ROOT={out}")
+          PY
+      - name: Upload extracted source files for analysis
+        uses: actions/upload-artifact@v4
+        with:
+          name: ak102-v2-extracted-source
+          path: /tmp/ak102-v2-source
+          if-no-files-found: error
+          retention-days: 2
