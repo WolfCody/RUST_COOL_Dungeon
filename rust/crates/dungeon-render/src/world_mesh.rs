@@ -163,7 +163,9 @@ pub fn build_grid_mesh_with_stairs(
     // A door cell is always a real opening in wall topology. Whether it blocks
     // the player is collision state; the reusable panel alone represents the leaf.
     let full_walls = (0..area)
-        .map(|index| solid[index] && tile_types[index] != 5 && is_full_height_wall(tile_types[index]))
+        .map(|index| {
+            solid[index] && tile_types[index] != 5 && is_full_height_wall(tile_types[index])
+        })
         .collect::<Vec<_>>();
     let pits = tile_types.iter().map(|tile| *tile == 0).collect::<Vec<_>>();
     let mut vertices = Vec::with_capacity(area.min(8_192) * 24 * WORLD_VERTEX_STRIDE);
