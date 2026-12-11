@@ -6,7 +6,7 @@
 //! them together at one fixed simulation step. It has no Android/JNI or render
 //! dependency, making it suitable for a coarse-grained platform bridge.
 
-use crate::combat::{advance_combat, CombatError, CombatProfile, ShotImpact};
+use crate::combat::{CombatError, CombatProfile, ShotImpact};
 use crate::controller::{ControlInput, ControllerError, GridCollision, PlayerController, Vec2};
 use crate::enemy::{
     EnemyAttackEvent, EnemyBrain, EnemyError, EnemyFrame, EnemyPerception, NoiseStimulus,
