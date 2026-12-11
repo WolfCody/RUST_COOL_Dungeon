@@ -1761,6 +1761,7 @@ fn smooth_reload_edge(start: f32, end: f32, progress: f32) -> f32 {
 
 /// Animate the support paw through magazine handling and the final charging-handle
 /// reach. The firing/grip paw remains planted on the pistol grip throughout.
+#[cfg(test)]
 fn animate_support_paw(point: [f32; 3], progress: f32) -> [f32; 3] {
     animate_support_paw_with_offsets(point, progress, -0.67, -0.98)
 }
@@ -1793,10 +1794,6 @@ fn animate_support_paw_with_offsets(
         + 0.43 * bolt_reach;
     point[2] += -0.055 * magazine_reach + 0.025 * bolt_reach;
     point
-}
-
-fn animate_magazine(point: [f32; 3], progress: f32) -> [f32; 3] {
-    animate_magazine_at_pivot(point, progress, [0.02, -0.29])
 }
 
 fn animate_magazine_at_pivot(
