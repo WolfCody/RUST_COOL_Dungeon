@@ -14,9 +14,14 @@ import com.watabou.glscripts.Script;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.GamesInProgress;
+import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.AscensionChallenge;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
+import com.shatteredpixel.shatteredpixeldungeon.items.Amulet;
+import com.shatteredpixel.shatteredpixeldungeon.levels.HallsBossLevel;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
+import com.shatteredpixel.shatteredpixeldungeon.levels.SewerLevel;
+import com.shatteredpixel.shatteredpixeldungeon.levels.VaultLevel;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Terrain;
 import com.shatteredpixel.shatteredpixeldungeon.levels.features.LevelTransition;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
@@ -719,17 +724,46 @@ public final class RustFpsScene extends PixelScene {
 
         if (aheadX >= 0 && aheadY >= 0 && aheadX < width && aheadY < height) {
             int aheadCell = aheadY * width + aheadX;
-            if (level.getTransition(aheadCell) != null) {
+            if (supportsDirectFpsTransition(level, level.getTransition(aheadCell))) {
                 return aheadCell;
             }
         }
         if (currentX >= 0 && currentY >= 0 && currentX < width && currentY < height) {
             int currentCell = currentY * width + currentX;
-            if (level.getTransition(currentCell) != null) {
+            if (supportsDirectFpsTransition(level, level.getTransition(currentCell))) {
                 return currentCell;
             }
         }
         return -1;
+    }
+
+    /**
+     * Quest branch portals and special vault transitions open legacy GameScene
+     * dialogs or require a crystal. They are deliberately not advertised as a
+     * one-tap FPS action until those modal flows have a dedicated FPS adapter.
+     */
+    private boolean supportsDirectFpsTransition(Level level, LevelTransition transition) {
+        Hero hero = Dungeon.hero;
+        if (level == null || hero == null || transition == null || level instanceof VaultLevel) {
+            return false;
+        }
+
+        switch (transition.type) {
+            case REGULAR_EXIT:
+                return true;
+            case REGULAR_ENTRANCE:
+                // The final ascent asks for confirmation through a GameScene window.
+                return !(level instanceof HallsBossLevel
+                        && hero.belongings.getItem(Amulet.class) != null
+                        && hero.buff(AscensionChallenge.class) == null);
+            case SURFACE:
+                // SewerLevel only performs the victory transition when the Amulet is held.
+                return level instanceof SewerLevel && hero.belongings.getItem(Amulet.class) != null;
+            case BRANCH_EXIT:
+            case BRANCH_ENTRANCE:
+            default:
+                return false;
+        }
     }
 
     private String transitionActionLabel(LevelTransition transition) {
@@ -763,7 +797,7 @@ public final class RustFpsScene extends PixelScene {
         }
 
         LevelTransition transition = level.getTransition(cell);
-        if (transition == null || !transition.inside(cell)) {
+        if (!supportsDirectFpsTransition(level, transition) || !transition.inside(cell)) {
             return;
         }
 
@@ -805,7 +839,9 @@ public final class RustFpsScene extends PixelScene {
         RustGameModeBridge.leaveFpsMode();
         // InterlevelScene consumes this one-shot flag only after the original
         // Java generator has loaded the real destination floor.
-        launchFpsAfterGeneratedFloor = true;
+        // A regular stair uses InterlevelScene and returns to FPS after the new
+        // seeded floor is ready. The surface victory scene intentionally does not.
+        launchFpsAfterGeneratedFloor = transition.type != LevelTransition.Type.SURFACE;
         if (!level.activateTransition(hero, transition)) {
             launchFpsAfterGeneratedFloor = false;
             hero.pos = previousCell;
