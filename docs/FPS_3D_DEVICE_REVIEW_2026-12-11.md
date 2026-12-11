@@ -84,3 +84,9 @@ The user explicitly confirmed that the camera is still too high and the AK-102 i
 - Correct per-frame rat UV assignment, warm/soften the flashlight and use inverse-transpose normal transformation for non-uniform door panels.
 - APK acceptance is still pending. The user's phone screenshots/tests remain the final proof.
 
+
+
+### Foreground visibility tuning follow-up
+
+The first source estimate showed that merely raising the anchor to -0.45 still left a substantial portion of the OBJ's vertical bounds below the narrow 60-degree weapon camera on very wide landscape screens. The viewmodel lens is therefore widened to 72 degrees horizontal and the AK/Saiga anchor is raised to about -0.25/-0.27, with the lateral offset reduced to +0.30. World camera FOV and Rust aim ray remain unchanged. This is a screen-framing-only correction and must be validated on the actual phone.
+
