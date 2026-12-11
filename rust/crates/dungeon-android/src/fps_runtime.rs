@@ -3151,6 +3151,10 @@ mod tests {
         assert!((snapshot[TRACER_END_X_INDEX] - hit.x).abs() < 0.0001);
         assert!((snapshot[TRACER_END_Y_INDEX] - hit.y).abs() < 0.0001);
         assert!((snapshot[TRACER_END_Z_INDEX] - hit.z).abs() < 0.0001);
+        assert!((snapshot[IMPACT_FX_DATA_START] - hit.x).abs() < 0.0001);
+        assert!((snapshot[IMPACT_FX_DATA_START + 1] - hit.y).abs() < 0.0001);
+        assert!((snapshot[IMPACT_FX_DATA_START + 2] - hit.z).abs() < 0.0001);
+        assert_eq!(snapshot[IMPACT_FX_DATA_START + 3], 1.0);
     }
 
     #[test]
