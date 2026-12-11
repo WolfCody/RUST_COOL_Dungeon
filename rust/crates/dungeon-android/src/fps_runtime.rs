@@ -85,7 +85,12 @@ const RAT_SHADOW_DATA_START: usize =
 const VIEWMODEL_MATRIX_START: usize =
     RAT_SHADOW_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS;
 const VIEWMODEL_MATRIX_FLOATS: usize = 16;
-const OUTPUT_FLOATS: usize = VIEWMODEL_MATRIX_START + VIEWMODEL_MATRIX_FLOATS;
+const MAX_PROJECTILE_VISUALS: usize = 16;
+const PROJECTILE_RENDER_DATA_STRIDE: usize = 4;
+const PROJECTILE_RENDER_DATA_START: usize =
+    VIEWMODEL_MATRIX_START + VIEWMODEL_MATRIX_FLOATS;
+const OUTPUT_FLOATS: usize =
+    PROJECTILE_RENDER_DATA_START + MAX_PROJECTILE_VISUALS * PROJECTILE_RENDER_DATA_STRIDE;
 const TRACER_LIFETIME_SECONDS: f32 = 0.075;
 const IMPACT_FX_LIFETIME_SECONDS: f32 = 0.12;
 const BOLT_CYCLE_SECONDS: f32 = 0.05;
@@ -1215,6 +1220,21 @@ impl AndroidFpsSession {
             }
         }
 
+        if let Some(frame) = frame {
+            for (index, projectile) in frame
+                .projectiles
+                .iter()
+                .take(MAX_PROJECTILE_VISUALS)
+                .enumerate()
+            {
+                let start = PROJECTILE_RENDER_DATA_START
+                    + index * PROJECTILE_RENDER_DATA_STRIDE;
+                snapshot[start] = projectile.position.x;
+                snapshot[start + 1] = projectile.position.y;
+                snapshot[start + 2] = projectile.position.z;
+                snapshot[start + 3] = 1.0;
+            }
+        }
         snapshot[BACKPACK_CAPACITY_INDEX] = self.inventory.backpack_capacity() as f32;
         let backpack_items = self.inventory.iter_items();
         let backpack_count = backpack_items.len().min(BACKPACK_MAX_SLOTS);
