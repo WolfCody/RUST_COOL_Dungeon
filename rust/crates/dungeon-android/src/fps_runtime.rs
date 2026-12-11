@@ -1168,7 +1168,10 @@ fn vertical_surface_distance(
         let x = ray.origin.x + ray.direction.x * distance;
         let y = ray.origin.y + ray.direction.y * distance;
         let sample = height_field.floor_at(x, y)?;
-        let cell = sample.cell_y.checked_mul(width)?.checked_add(sample.cell_x)?;
+        let cell = sample
+            .cell_y
+            .checked_mul(width)?
+            .checked_add(sample.cell_x)?;
         let z = ray.origin.z + ray.direction.z * distance;
         let ceiling = *height_field.ceiling_heights().get(cell)?;
         Some(if ray.direction.z > 0.0 {
@@ -2576,12 +2579,10 @@ mod world_surface_ray_tests {
         let inside = AimRay::from_angles(Vec3::new(3.5, 2.5, 1.36), 0.0, 0.0).unwrap();
         let above = AimRay::from_angles(Vec3::new(3.5, 2.5, 3.0), 0.0, -0.05).unwrap();
 
-        let wall = world_surface_distance(&field, width, height, &solid, inside, 5.0)
-            .unwrap();
+        let wall = world_surface_distance(&field, width, height, &solid, inside, 5.0).unwrap();
         assert!((wall.unwrap() - 0.5).abs() < 0.001);
 
-        let above_wall = world_surface_distance(&field, width, height, &solid, above, 5.0)
-            .unwrap();
+        let above_wall = world_surface_distance(&field, width, height, &solid, above, 5.0).unwrap();
         assert!(above_wall.is_none());
     }
 
@@ -2596,8 +2597,8 @@ mod world_surface_ray_tests {
         let ceilings = vec![2.8; width * height];
         // The first wall is deliberately short; the second remains full height.
         floors[3 * width + 3] = 2.0;
-        let field = HeightField::new(width, height, floors, ceilings, vec![None; width * height])
-            .unwrap();
+        let field =
+            HeightField::new(width, height, floors, ceilings, vec![None; width * height]).unwrap();
         let ray = AimRay::from_angles(Vec3::new(3.5, 2.5, 1.36), 0.0, 0.0).unwrap();
 
         let hit = world_surface_distance(&field, width, height, &solid, ray, 5.0)
