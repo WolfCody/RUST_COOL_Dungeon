@@ -389,6 +389,7 @@ fn append_door_face_detail(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn append_closed_door(
     vertices: &mut Vec<f32>,
     full_walls: &[bool],
@@ -502,6 +503,7 @@ fn append_closed_door(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn append_open_door(
     vertices: &mut Vec<f32>,
     full_walls: &[bool],
@@ -527,12 +529,23 @@ fn append_open_door(
         )
     };
     append_solid_box(vertices, min, max, OPEN_DOOR_WOOD)?;
-    let detail = if along_y {
-        [min[0] - 0.002, min[0] - 0.002]
+    // The leaf is visible as a separate low-poly slab against the door jamb;
+    // its handle remains on the side facing into the passage.
+    if along_y {
+        append_solid_box(
+            vertices,
+            [min[0] + 0.04, min[1] - 0.035, bottom + 1.02],
+            [min[0] + 0.10, min[1] - 0.005, bottom + 1.08],
+            DOOR_HARDWARE,
+        )?;
     } else {
-        [min[1] - 0.002, min[1] - 0.002]
-    };
-    let _ = detail;
+        append_solid_box(
+            vertices,
+            [min[0] - 0.035, min[1] + 0.04, bottom + 1.02],
+            [min[0] - 0.005, min[1] + 0.10, bottom + 1.08],
+            DOOR_HARDWARE,
+        )?;
+    }
     Ok(())
 }
 
@@ -996,6 +1009,52 @@ mod tests {
             solid[y * width + width - 1] = true;
         }
         solid
+    }
+
+    #[test]
+    fn closed_and_open_door_tiles_emit_distinct_visible_wooden_panels() {
+        let width = 5;
+        let height = 5;
+        let mut solid = open_room(width, height);
+        let mut tiles = vec![1; width * height];
+        for cell in 0..tiles.len() {
+            if solid[cell] {
+                tiles[cell] = 4;
+            }
+        }
+        let door = 2 * width + 2;
+        solid[door] = true;
+        tiles[door] = 5;
+        let floors = vec![0.0; width * height];
+        let ceilings = vec![2.8; width * height];
+
+        let closed = build_grid_mesh(width, height, &solid, &tiles, &floors, &ceilings)
+            .expect("closed door mesh should build");
+        let closed_wood_vertices = closed
+            .vertices
+            .chunks_exact(WORLD_VERTEX_STRIDE)
+            .filter(|vertex| {
+                (vertex[8] - CLOSED_DOOR_WOOD[0]).abs() < 0.0001
+                    && (vertex[9] - CLOSED_DOOR_WOOD[1]).abs() < 0.0001
+                    && (vertex[10] - CLOSED_DOOR_WOOD[2]).abs() < 0.0001
+            })
+            .count();
+        assert!(closed_wood_vertices >= 36, "closed door must not be a blank wall cell");
+
+        solid[door] = false;
+        tiles[door] = 6;
+        let open = build_grid_mesh(width, height, &solid, &tiles, &floors, &ceilings)
+            .expect("open door mesh should build");
+        let open_wood_vertices = open
+            .vertices
+            .chunks_exact(WORLD_VERTEX_STRIDE)
+            .filter(|vertex| {
+                (vertex[8] - OPEN_DOOR_WOOD[0]).abs() < 0.0001
+                    && (vertex[9] - OPEN_DOOR_WOOD[1]).abs() < 0.0001
+                    && (vertex[10] - OPEN_DOOR_WOOD[2]).abs() < 0.0001
+            })
+            .count();
+        assert!(open_wood_vertices >= 36, "open door must retain its visible swung leaf");
     }
 
     #[test]
