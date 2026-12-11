@@ -11,6 +11,7 @@ pub mod controller;
 pub mod enemy;
 pub mod hitscan;
 pub mod navigation;
+pub mod projectile;
 pub mod ray;
 pub mod runtime;
 pub mod target_damage;
@@ -23,6 +24,7 @@ pub use enemy::{
     EnemyPerception, NoiseStimulus,
 };
 pub use navigation::{find_navigation_path, NavigationError};
+pub use projectile::{Projectile, ProjectileError, ProjectileImpact, ProjectileSystem};
 pub use ray::{AimRay, Vec3};
 pub use runtime::{
     FpsDamageFeedback, FpsEnemyFrame, FpsEnemySense, FpsEnemyUnit, FpsRuntime, FpsRuntimeError,
