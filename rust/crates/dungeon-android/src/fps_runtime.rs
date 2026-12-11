@@ -34,7 +34,6 @@ const MAX_STEPS_PER_FRAME: u32 = 8;
 const MAX_MAP_CELLS: usize = 65_536;
 const MAX_RAY_DISTANCE: f32 = 64.0;
 const VERTICAL_SURFACE_SAMPLE_STEP: f32 = 0.025;
-const WALL_RAY_ADVANCE_EPSILON: f32 = 0.001;
 const ENEMY_SIGHT_RANGE: f32 = 10.0;
 const ENEMY_RADIUS: f32 = 0.4;
 const MAX_RENDERED_ENEMIES: usize = 32;
@@ -1182,9 +1181,7 @@ fn vertical_surface_distance(
     };
 
     let mut previous = 0.0;
-    let Some(initial_gap) = gap_at(previous) else {
-        return None;
-    };
+    let initial_gap = gap_at(previous)?;
     if initial_gap <= 0.0 {
         return Some(0.0);
     }
