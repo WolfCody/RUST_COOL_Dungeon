@@ -1155,10 +1155,11 @@ impl AndroidFpsSession {
             snapshot[base + 2] = item.kind as f32;
             snapshot[base + 3] = item.count as f32;
             let render_base = ITEM_RENDER_DATA_START + index * ITEM_RENDER_DATA_STRIDE;
-            let floor_z = self.height_field.floor_at(
-                item.cell_x as f32 + 0.5,
-                item.cell_y as f32 + 0.5,
-            ).map(|sample| sample.height).unwrap_or(0.0);
+            let floor_z = self
+                .height_field
+                .floor_at(item.cell_x as f32 + 0.5, item.cell_y as f32 + 0.5)
+                .map(|sample| sample.height)
+                .unwrap_or(0.0);
             snapshot[render_base] = floor_z;
             snapshot[render_base + 1] = item.visual as f32;
         }
