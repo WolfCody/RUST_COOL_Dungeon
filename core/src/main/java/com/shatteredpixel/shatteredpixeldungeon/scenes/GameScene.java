@@ -1257,6 +1257,11 @@ public class GameScene extends PixelScene {
 		return (SpellSprite)scene.spells.recycle( SpellSprite.class );
 	}
 	
+	/** True while the original 2D campaign scene is the active visual host. */
+	public static boolean isActive() {
+		return scene != null;
+	}
+
 	public static synchronized Emitter emitter() {
 		if (scene != null) {
 			Emitter emitter = (Emitter)scene.emitters.recycle( Emitter.class );
