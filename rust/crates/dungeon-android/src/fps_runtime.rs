@@ -1109,6 +1109,48 @@ impl AndroidFpsSession {
             (self.impact_remaining / IMPACT_FX_LIFETIME_SECONDS).clamp(0.0, 1.0);
         snapshot[WORLD_MESH_REVISION_INDEX] = self.world_mesh_revision as f32;
         snapshot[FLASHLIGHT_ENABLED_INDEX] = self.flashlight_enabled as u8 as f32;
+
+        // Camera, viewmodel lag and the rifle/paw model transform all come from
+        // this Rust snapshot. Java receives only the final OpenGL matrix.
+        snapshot[VIEWMODEL_MATRIX_START] = 1.0;
+        snapshot[VIEWMODEL_MATRIX_START + 5] = 1.0;
+        snapshot[VIEWMODEL_MATRIX_START + 10] = 1.0;
+        snapshot[VIEWMODEL_MATRIX_START + 15] = 1.0;
+        let max_recoil = if self.active_weapon_saiga { 0.72 } else { 0.42 };
+        let viewmodel_pose = ViewmodelPose {
+            recoil: (weapon.recoil() / max_recoil).clamp(0.0, 1.0),
+            bob_phase: self.viewmodel_bob_phase,
+            camera_pitch: controller.pitch_radians(),
+            camera_yaw_sway: self.camera_yaw_sway,
+            reload_progress: frame
+                .map(|value| value.weapon.reload_progress)
+                .unwrap_or(0.0),
+            bolt_cycle,
+            muzzle_flash,
+        };
+        if let Ok(camera_pose) = CameraPose::new(
+            CameraVec3::new(
+                player.x,
+                player.y,
+                controller.floor_height() + 0.55 + camera_offset_y,
+            ),
+            controller.yaw_radians(),
+            controller.pitch_radians(),
+            1.52,
+        ) {
+            if let Ok(transform) = bodycam_viewmodel_transform(
+                camera_pose,
+                camera_roll,
+                camera_offset_x,
+                self.active_weapon_saiga,
+                viewmodel_pose,
+                self.viewmodel_lag.offsets(),
+            ) {
+                snapshot[VIEWMODEL_MATRIX_START..VIEWMODEL_MATRIX_START + VIEWMODEL_MATRIX_FLOATS]
+                    .copy_from_slice(&transform.matrix);
+            }
+        }
+
         snapshot[BACKPACK_CAPACITY_INDEX] = self.inventory.backpack_capacity() as f32;
         let backpack_items = self.inventory.iter_items();
         let backpack_count = backpack_items.len().min(BACKPACK_MAX_SLOTS);
