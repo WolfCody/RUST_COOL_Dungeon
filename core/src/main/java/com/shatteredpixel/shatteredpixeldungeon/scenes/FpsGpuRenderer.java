@@ -927,7 +927,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
         // The burst is a visual-only camera-facing fan at the authoritative
         // Rust impact point. Its direction is deterministic, so it allocates
         // nothing and remains stable across frames.
-        muzzleFlashCenter.set(state[data], state[data + 1], state[data + 2]);
+        muzzleFlashCenter.set(state[data], state[data + 1], state[data + 2])
+                .mulAdd(worldCamera.direction, -0.008f);
         impactSparkBasisRight.set(worldCamera.direction).crs(worldCamera.up);
         if (impactSparkBasisRight.len2() <= 0.000001f) {
             impactSparkBasisRight.set(1.0f, 0.0f, 0.0f);
