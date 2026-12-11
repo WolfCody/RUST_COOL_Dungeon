@@ -87,8 +87,7 @@ const VIEWMODEL_MATRIX_START: usize =
 const VIEWMODEL_MATRIX_FLOATS: usize = 16;
 const MAX_PROJECTILE_VISUALS: usize = 16;
 const PROJECTILE_RENDER_DATA_STRIDE: usize = 4;
-const PROJECTILE_RENDER_DATA_START: usize =
-    VIEWMODEL_MATRIX_START + VIEWMODEL_MATRIX_FLOATS;
+const PROJECTILE_RENDER_DATA_START: usize = VIEWMODEL_MATRIX_START + VIEWMODEL_MATRIX_FLOATS;
 const OUTPUT_FLOATS: usize =
     PROJECTILE_RENDER_DATA_START + MAX_PROJECTILE_VISUALS * PROJECTILE_RENDER_DATA_STRIDE;
 const TRACER_LIFETIME_SECONDS: f32 = 0.075;
@@ -772,11 +771,7 @@ impl AndroidFpsSession {
         let camera_yaw = ray.direction.x.atan2(ray.direction.y);
         let camera_pitch = ray.direction.z.clamp(-1.0, 1.0).asin();
         let camera = CameraPose::new(
-            CameraVec3::new(
-                ray.origin.x,
-                ray.origin.y,
-                ray.origin.z + camera_offset_y,
-            ),
+            CameraVec3::new(ray.origin.x, ray.origin.y, ray.origin.z + camera_offset_y),
             camera_yaw,
             camera_pitch,
             1.52,
@@ -1227,8 +1222,7 @@ impl AndroidFpsSession {
                 .take(MAX_PROJECTILE_VISUALS)
                 .enumerate()
             {
-                let start = PROJECTILE_RENDER_DATA_START
-                    + index * PROJECTILE_RENDER_DATA_STRIDE;
+                let start = PROJECTILE_RENDER_DATA_START + index * PROJECTILE_RENDER_DATA_STRIDE;
                 snapshot[start] = projectile.position.x;
                 snapshot[start + 1] = projectile.position.y;
                 snapshot[start + 2] = projectile.position.z;
