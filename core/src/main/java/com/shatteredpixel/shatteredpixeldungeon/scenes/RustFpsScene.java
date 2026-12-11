@@ -705,7 +705,8 @@ public final class RustFpsScene extends PixelScene {
 
     private boolean performFpsInteraction(FpsInteractionTarget target) {
         if (target == null || Dungeon.level == null || Dungeon.hero == null
-                || !Dungeon.hero.isAlive() || !activeLevelSnapshot.isCurrentFloor()) {
+                || activeLevelSnapshot == null || !Dungeon.hero.isAlive()
+                || !activeLevelSnapshot.isCurrentFloor()) {
             return false;
         }
 
