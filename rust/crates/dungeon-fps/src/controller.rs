@@ -712,7 +712,8 @@ mod tests {
         let map = open_map();
         let collision = collision(&map);
         let mut player =
-            PlayerController::new(Vec2::new(10.0, 10.0), 0.35, ControllerConfig::default()).unwrap();
+            PlayerController::new(Vec2::new(10.0, 10.0), 0.35, ControllerConfig::default())
+                .unwrap();
         let controls = ControlInput {
             move_forward: 0.6,
             move_right: -0.2,
