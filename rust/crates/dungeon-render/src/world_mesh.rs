@@ -268,13 +268,7 @@ const DOOR_HARDWARE: [f32; 4] = [0.42, 0.32, 0.16, 1.0];
 
 /// Choose the panel orientation from the wall pair enclosing the doorway.
 /// The door leaf runs along the axis perpendicular to the opening direction.
-fn door_runs_along_y(
-    full_walls: &[bool],
-    width: usize,
-    height: usize,
-    x: usize,
-    y: usize,
-) -> bool {
+fn door_runs_along_y(full_walls: &[bool], width: usize, height: usize, x: usize, y: usize) -> bool {
     let west = x > 0 && full_walls[y * width + x - 1];
     let east = x + 1 < width && full_walls[y * width + x + 1];
     let north = y > 0 && full_walls[(y - 1) * width + x];
