@@ -322,6 +322,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private final Vector3 beamRight = new Vector3();
     private final Vector3 beamUp = new Vector3();
     private final Vector3 tracerEnd = new Vector3();
+    private final Vector3 tracerHead = new Vector3();
+    private final Vector3 tracerTail = new Vector3();
     private final Vector3 impactSparkBasisRight = new Vector3();
     private final Vector3 impactSparkBasisUp = new Vector3();
     private final Vector3 impactSparkDirection = new Vector3();
@@ -352,6 +354,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private int sceneWidth = -1;
     private int sceneHeight = -1;
     private float postTime;
+    private float tracerProgress = 1.0f;
+    private float previousTracerIntensity;
     private boolean firstRenderCheckpointed;
     private boolean viewmodelPoseInitialized;
     private float previousViewYaw;
@@ -619,16 +623,16 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 float height = Math.max(0.1f, top - bottom);
 
                 doorModelMatrix.setToTranslation(x, y, bottom);
-                // The source panel mesh is authored with its width on local X
-                // and thickness on local Y. Scale directly into the selected
-                // world axis instead of rotating a non-uniformly scaled matrix:
-                // alongY=true means the leaf spans world Y, perpendicular to
-                // an east/west passage; false means it spans world X.
+                // The source panel is authored with its length on local X and
+                // thickness on local Y. Scaling alone cannot exchange those axes:
+                // doing so only shrinks local X and enlarges local Y, producing a
+                // nearly square leaf. Rotate the whole local basis first, then
+                // apply one consistent width/thickness scale in that basis.
+                // alongY=true spans world Y (perpendicular to an east/west passage).
                 if (alongY) {
-                    doorModelMatrix.scale(0.14f, 0.85f, height);
-                } else {
-                    doorModelMatrix.scale(0.85f, 0.14f, height);
+                    doorModelMatrix.rotate(0.0f, 0.0f, 1.0f, 90.0f);
                 }
+                doorModelMatrix.scale(0.85f, 0.14f, height);
                 setWorldUniforms(worldCamera, flashPosition, flash, lampPosition, lampDirection,
                         lampIntensity, 0.075f, doorModelMatrix);
                 doorPanelMesh.render(worldShader, GL20.GL_TRIANGLES);
@@ -803,8 +807,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 // Keep the rifle and wolf paws inside the wider 72-degree
                 // foreground frustum. The former -0.78 offset clipped the model.
                 .mulAdd(weaponCamera.direction, (saiga12 ? 0.92f : 0.96f) - recoil * 0.18f)
-                .mulAdd(right, 0.14f + bobX + sway * 0.10f + lagX)
-                .mulAdd(up, (saiga12 ? -0.09f : -0.08f) + bobY
+                .mulAdd(right, 0.18f + bobX + sway * 0.10f + lagX)
+                .mulAdd(up, (saiga12 ? -0.13f : -0.12f) + bobY
                         - recoil * 0.070f + lagY);
 
         // Local +X is stock-to-muzzle, +Y is up and +Z is weapon width.
@@ -882,6 +886,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private void drawTracer(GL30 gl, Vector3 muzzlePosition, float[] state) {
         float intensity = clamp(state[RustFpsBridge.TRACER_INTENSITY], 0.0f, 1.0f);
         if (intensity <= 0.01f) {
+            previousTracerIntensity = 0.0f;
+            tracerProgress = 1.0f;
             return;
         }
 
@@ -889,10 +895,31 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 state[RustFpsBridge.TRACER_END_Y],
                 state[RustFpsBridge.TRACER_END_Z]);
         beamUp.set(tracerEnd).sub(muzzlePosition);
-        if (beamUp.len2() <= 0.0001f) {
+        float distance = beamUp.len();
+        if (distance <= 0.01f) {
+            previousTracerIntensity = intensity;
             return;
         }
-        beamUp.nor();
+        beamUp.scl(1.0f / distance);
+
+        // Hitscan damage is resolved immediately in Rust, but the visible tracer
+        // is a travelling projectile segment. Its world-space origin is the GLB
+        // muzzle socket, not the centre of the camera.
+        if (intensity > 0.72f && previousTracerIntensity <= 0.72f) {
+            tracerProgress = 0.0f;
+        }
+        previousTracerIntensity = intensity;
+        float delta = Gdx.graphics.getDeltaTime();
+        if (Float.isNaN(delta) || Float.isInfinite(delta)) {
+            delta = 1.0f / 60.0f;
+        }
+        delta = clamp(delta, 1.0f / 240.0f, 0.05f);
+        float flightSeconds = clamp(distance / 220.0f, 0.012f, 0.060f);
+        tracerProgress = clamp(tracerProgress + delta / flightSeconds, 0.0f, 1.0f);
+        float tailProgress = Math.max(0.0f, tracerProgress - 0.16f);
+        tracerTail.set(muzzlePosition).mulAdd(beamUp, distance * tailProgress);
+        tracerHead.set(muzzlePosition).mulAdd(beamUp, distance * tracerProgress);
+
         beamRight.set(beamUp).crs(worldCamera.direction);
         if (beamRight.len2() <= 0.000001f) {
             beamRight.set(worldCamera.up).crs(beamUp);
@@ -903,10 +930,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
         beamRight.nor();
 
         int offset = 0;
-        offset = appendTracerQuad(offset, muzzlePosition, tracerEnd, 0.012f,
+        offset = appendTracerQuad(offset, tracerTail, tracerHead, 0.010f,
                 0.60f, 0.16f, 0.035f, intensity);
-        offset = appendTracerQuad(offset, muzzlePosition, tracerEnd, 0.0035f,
-                1.0f, 0.84f, 0.52f, intensity);
+        offset = appendTracerQuad(offset, tracerTail, tracerHead, 0.0032f,
+                1.0f, 0.88f, 0.62f, intensity);
         flashlightBeamMesh.setVertices(flashlightBeamVertices, 0, offset);
 
         boolean cullingWasEnabled = gl.glIsEnabled(GL30.GL_CULL_FACE);
@@ -1114,9 +1141,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private void drawMuzzleFlash(GL30 gl, Vector3 muzzlePosition, float intensity) {
         // A small camera-facing flame is anchored at the transformed GLB muzzle
         // socket, not at a guessed offset from the camera.
-        muzzleFlashCenter.set(muzzlePosition).mulAdd(axisX, 0.18f);
-        float width = 0.21f * (0.88f + intensity * 0.12f);
-        float height = 0.15f * (0.88f + intensity * 0.12f);
+        muzzleFlashCenter.set(muzzlePosition).mulAdd(axisX, 0.055f);
+        float width = 0.085f * (0.88f + intensity * 0.12f);
+        float height = 0.060f * (0.88f + intensity * 0.12f);
         buildMuzzleFlashQuad(muzzleFlashCenter, width, height);
         muzzleFlashMesh.setVertices(muzzleFlashVertices);
 
