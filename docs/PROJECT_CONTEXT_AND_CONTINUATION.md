@@ -707,3 +707,6 @@ A second pass followed the less obvious campaign callbacks that can occur around
 
 This is still a source-level/CI validation. Physical campaign testing must confirm that original HP, buff, XP, inventory and heap state remain correct after FPS combat, pickups and transitions.
 
+
+
+Interaction safety note: FPS chest opening is restricted to normal non-haunted CHEST heaps. Skeleton/remains use CellEmitter backed by GameScene and must remain hidden until a 3D-compatible effect replaces it.
