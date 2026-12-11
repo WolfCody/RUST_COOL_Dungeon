@@ -108,7 +108,7 @@ public class CorpseDust extends Item {
 			// Rust currently snapshots a fixed campaign actor roster. Pause this
 			// delayed spawner while FPS is active so it cannot create a Java-only
 			// DustWraith mid-session; its accumulated state resumes in GameScene.
-			if (!GameScene.isActive()) {
+			if (!GameScene.isGameSceneActive()) {
 				spend(TICK);
 				return true;
 			}
