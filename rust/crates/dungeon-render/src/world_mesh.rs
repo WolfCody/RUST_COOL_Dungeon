@@ -496,7 +496,6 @@ fn append_staircase(
     Ok(())
 }
 
-const CLOSED_DOOR_WOOD: [f32; 4] = [0.235, 0.125, 0.064, 1.0];
 const DOOR_FRAME_WOOD: [f32; 4] = [0.16, 0.085, 0.045, 1.0];
 
 /// Static jambs and lintel. The movable wooden leaf is a single shared model
@@ -1084,15 +1083,17 @@ mod tests {
             .vertices
             .chunks_exact(WORLD_VERTEX_STRIDE)
             .filter(|vertex| {
-                (vertex[8] - CLOSED_DOOR_WOOD[0]).abs() < 0.0001
-                    && (vertex[9] - CLOSED_DOOR_WOOD[1]).abs() < 0.0001
-                    && (vertex[10] - CLOSED_DOOR_WOOD[2]).abs() < 0.0001
+                (vertex[8] - DOOR_FRAME_WOOD[0]).abs() < 0.0001
+                    && (vertex[9] - DOOR_FRAME_WOOD[1]).abs() < 0.0001
+                    && (vertex[10] - DOOR_FRAME_WOOD[2]).abs() < 0.0001
             })
             .count();
         assert!(
             closed_wood_vertices >= 36,
-            "closed door must not be a blank wall cell"
+            "closed door must retain static jamb and lintel geometry"
         );
+        assert_eq!(closed.door_panels.len(), 1);
+        assert!(!closed.door_panels[0].initially_open);
         let door_x = (door % width) as f32;
         let door_y = (door / width) as f32;
         let stone_faces_across_doorway = closed
@@ -1116,18 +1117,10 @@ mod tests {
         tiles[door] = 6;
         let open = build_grid_mesh(width, height, &solid, &tiles, &floors, &ceilings)
             .expect("open door mesh should build");
-        let open_wood_vertices = open
-            .vertices
-            .chunks_exact(WORLD_VERTEX_STRIDE)
-            .filter(|vertex| {
-                (vertex[8] - OPEN_DOOR_WOOD[0]).abs() < 0.0001
-                    && (vertex[9] - OPEN_DOOR_WOOD[1]).abs() < 0.0001
-                    && (vertex[10] - OPEN_DOOR_WOOD[2]).abs() < 0.0001
-            })
-            .count();
+        assert_eq!(open.door_panels.len(), 1);
         assert!(
-            open_wood_vertices >= 36,
-            "open door must retain its visible swung leaf"
+            open.door_panels[0].initially_open,
+            "open door leaf remains in the independent animated-door list"
         );
     }
 
