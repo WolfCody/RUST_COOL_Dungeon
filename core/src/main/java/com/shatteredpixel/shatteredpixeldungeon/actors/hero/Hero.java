@@ -1384,6 +1384,40 @@ public class Hero extends Char {
 		return Dungeon.level.heaps.get(cell) != heap || heap.type == Type.HEAP;
 	}
 
+	/**
+	 * Check whether a first-person interaction may invoke the original campaign
+	 * locked-door rules. The original key inventory, depth and branch remain
+	 * authoritative; this method only avoids the legacy pathing animation.
+	 */
+	public boolean canUnlockDoorForFps(int cell) {
+		if (Dungeon.level == null || !isAlive() || cell < 0
+				|| cell >= Dungeon.level.length()
+				|| (pos != cell && !Dungeon.level.adjacent(pos, cell))) {
+			return false;
+		}
+		int terrain = Dungeon.level.map[cell];
+		return terrain == Terrain.LOCKED_DOOR
+				|| terrain == Terrain.HERO_LKD_DR
+				|| terrain == Terrain.CRYSTAL_DOOR
+				|| terrain == Terrain.LOCKED_EXIT;
+	}
+
+	/**
+	 * Run the same Unlock action used by the 2D campaign. With GameScene
+	 * inactive, actUnlock() immediately reaches onOperateComplete(), which
+	 * consumes the correct Notes key and updates the real Level terrain.
+	 */
+	public boolean unlockDoorForFps(int cell) {
+		if (!canUnlockDoorForFps(cell) || curAction != null) {
+			return false;
+		}
+		int originalTerrain = Dungeon.level.map[cell];
+		HeroAction.Unlock action = new HeroAction.Unlock(cell);
+		curAction = action;
+		actUnlock(action);
+		return Dungeon.level.map[cell] != originalTerrain;
+	}
+
 	private boolean actUnlock( HeroAction.Unlock action ) {
 		int doorCell = action.dst;
 		if (Dungeon.level.adjacent( pos, doorCell )) {
