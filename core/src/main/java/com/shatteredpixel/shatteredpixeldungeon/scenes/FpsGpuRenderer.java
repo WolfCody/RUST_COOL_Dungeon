@@ -361,13 +361,15 @@ public final class FpsGpuRenderer implements AutoCloseable {
         com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: constructor complete");
     }
 
-    public void render(float[] state, float[] worldVertices, float[] weaponVertices) {
+    public void render(float[] state, float[] worldVertices, float[] weaponVertices,
+                       float[] doorPanelData) {
         if (!firstRenderCheckpointed) {
             com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer.render: first frame begin");
             firstRenderCheckpointed = true;
         }
         if (state == null || state.length < RustFpsBridge.STATE_FLOATS
-                || worldVertices == null || weaponVertices == null) {
+                || worldVertices == null || weaponVertices == null || doorPanelData == null
+                || doorPanelData.length % RustFpsBridge.DOOR_PANEL_FLOAT_STRIDE != 0) {
             throw new IllegalArgumentException("FPS GPU frame data is incomplete");
         }
         int weaponFloatCount = weaponVertices.length - RustFpsBridge.GPU_VIEWMODEL_METADATA_FLOATS;
