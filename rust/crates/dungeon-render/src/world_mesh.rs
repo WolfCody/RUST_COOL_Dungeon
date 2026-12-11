@@ -1033,7 +1033,10 @@ mod tests {
                     && (vertex[10] - CLOSED_DOOR_WOOD[2]).abs() < 0.0001
             })
             .count();
-        assert!(closed_wood_vertices >= 36, "closed door must not be a blank wall cell");
+        assert!(
+            closed_wood_vertices >= 36,
+            "closed door must not be a blank wall cell"
+        );
 
         solid[door] = false;
         tiles[door] = 6;
@@ -1048,7 +1051,10 @@ mod tests {
                     && (vertex[10] - OPEN_DOOR_WOOD[2]).abs() < 0.0001
             })
             .count();
-        assert!(open_wood_vertices >= 36, "open door must retain its visible swung leaf");
+        assert!(
+            open_wood_vertices >= 36,
+            "open door must retain its visible swung leaf"
+        );
     }
 
     #[test]
