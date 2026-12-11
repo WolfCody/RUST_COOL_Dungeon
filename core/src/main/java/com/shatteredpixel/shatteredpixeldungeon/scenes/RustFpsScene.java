@@ -13,6 +13,8 @@ import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.watabou.glscripts.Script;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
+import com.shatteredpixel.shatteredpixeldungeon.items.Item;
+import com.shatteredpixel.shatteredpixeldungeon.items.EquipableItem;
 import com.shatteredpixel.shatteredpixeldungeon.GamesInProgress;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
@@ -60,6 +62,10 @@ public final class RustFpsScene extends PixelScene {
     private static final float FLASHLIGHT_TOP = 0.455f;
     private static final float FLASHLIGHT_WIDTH = 0.115f;
     private static final float FLASHLIGHT_HEIGHT = 0.055f;
+    private static final float INTERACT_X = 0.705f;
+    private static final float INTERACT_TOP = 0.455f;
+    private static final float INTERACT_WIDTH = 0.115f;
+    private static final float INTERACT_HEIGHT = 0.055f;
     private static final float BACKPACK_X = 0.035f;
     private static final float BACKPACK_TOP = 0.355f;
     private static final float BACKPACK_WIDTH = 0.105f;
@@ -96,6 +102,7 @@ public final class RustFpsScene extends PixelScene {
     private boolean reloadPressed;
     private boolean weaponSwitchPressed;
     private boolean flashlightTogglePressed;
+    private boolean interactPressed;
     private boolean leanLeftHeld;
     private boolean leanRightHeld;
     private boolean inventoryOpen;
@@ -242,6 +249,7 @@ public final class RustFpsScene extends PixelScene {
         reloadPressed = false;
         weaponSwitchPressed = false;
         flashlightTogglePressed = false;
+        interactPressed = false;
         leanLeftHeld = false;
         leanRightHeld = false;
         if (touchInput != null) {
@@ -537,6 +545,191 @@ public final class RustFpsScene extends PixelScene {
                 hero.isAlive(), tileTypes, solid, enemyData, itemData);
     }
 
+
+    private static final int INTERACTION_PICKUP = 1;
+    private static final int INTERACTION_OPEN = 2;
+    private static final int INTERACTION_DOOR = 3;
+    private static final int INTERACTION_TRANSITION = 4;
+
+    private static final class FpsInteractionTarget {
+        final int cell;
+        final int kind;
+        final String label;
+        final LevelTransition transition;
+
+        FpsInteractionTarget(int cell, int kind, String label, LevelTransition transition) {
+            this.cell = cell;
+            this.kind = kind;
+            this.label = label;
+            this.transition = transition;
+        }
+    }
+
+    /**
+     * Resolve only interactions backed by the original campaign Level. Prefer
+     * the cell in front of the current yaw, then fall back to the hero's cell.
+     * World axes are X/Y and yaw zero faces +Y in the FPS controller.
+     */
+    private FpsInteractionTarget currentInteractionTarget(float[] state) {
+        if (activeLevelSnapshot == null || state == null
+                || state.length < RustFpsBridge.STATE_FLOATS
+                || Dungeon.level == null || Dungeon.hero == null
+                || !activeLevelSnapshot.isCurrentFloor()) {
+            return null;
+        }
+
+        float yaw = state[RustFpsBridge.PLAYER_YAW];
+        float playerX = state[RustFpsBridge.PLAYER_X];
+        float playerY = state[RustFpsBridge.PLAYER_Y];
+        if (!isFinite(yaw) || !isFinite(playerX) || !isFinite(playerY)) {
+            return null;
+        }
+
+        int frontX = (int)Math.floor(playerX + (float)Math.sin(yaw) * 0.82f);
+        int frontY = (int)Math.floor(playerY + (float)Math.cos(yaw) * 0.82f);
+        int frontCell = frontY * activeLevelSnapshot.width + frontX;
+        if (frontX >= 0 && frontY >= 0
+                && frontX < activeLevelSnapshot.width
+                && frontY < activeLevelSnapshot.height) {
+            FpsInteractionTarget target = interactionTargetAt(frontCell);
+            if (target != null) {
+                return target;
+            }
+        }
+        return interactionTargetAt(Dungeon.hero.pos);
+    }
+
+    private FpsInteractionTarget interactionTargetAt(int cell) {
+        Level level = Dungeon.level;
+        if (level == null || cell < 0 || cell >= level.map.length) {
+            return null;
+        }
+
+        Heap heap = level.heaps.get(cell);
+        if (heap != null && !heap.hidden && heap.size() > 0) {
+            if (heap.type == Heap.Type.HEAP && isFpsSafePickup(heap.peek())) {
+                return new FpsInteractionTarget(cell, INTERACTION_PICKUP, "ПОДНЯТЬ", null);
+            }
+            // TOMB and haunted containers can spawn a new Wraith actor. The
+            // active Rust snapshot has a fixed actor roster, so do not expose
+            // an action that would create a Java-only enemy.
+            if (!heap.haunted && (heap.type == Heap.Type.CHEST
+                    || heap.type == Heap.Type.SKELETON
+                    || heap.type == Heap.Type.REMAINS)) {
+                return new FpsInteractionTarget(cell, INTERACTION_OPEN, "ОТКРЫТЬ", null);
+            }
+        }
+
+        LevelTransition transition = level.getTransition(cell);
+        if (transition != null) {
+            String label = transition.type == LevelTransition.Type.REGULAR_EXIT
+                    || transition.type == LevelTransition.Type.BRANCH_EXIT ? "ВНИЗ"
+                    : transition.type == LevelTransition.Type.SURFACE ? "НАРУЖУ" : "ВВЕРХ";
+            return new FpsInteractionTarget(cell, INTERACTION_TRANSITION, label, transition);
+        }
+        if (level.map[cell] == Terrain.DOOR) {
+            return new FpsInteractionTarget(cell, INTERACTION_DOOR, "ОТКРЫТЬ", null);
+        }
+        return null;
+    }
+
+    /**
+     * Restrict pickup to the normal Item/EquipableItem pipeline and the small
+     * set of special overrides audited for sprite-null safety. Unreviewed
+     * one-off pickup overrides stay hidden until their presentation effects
+     * have their own null guards.
+     */
+    private boolean isFpsSafePickup(Item item) {
+        if (item == null) {
+            return false;
+        }
+        try {
+            Class<?> owner = item.getClass()
+                    .getMethod("doPickUp", Hero.class, int.class)
+                    .getDeclaringClass();
+            if (owner == Item.class || owner == EquipableItem.class) {
+                return true;
+            }
+            String name = owner.getName();
+            return name.equals("com.shatteredpixel.shatteredpixeldungeon.items.Gold")
+                    || name.equals("com.shatteredpixel.shatteredpixeldungeon.items.Dewdrop")
+                    || name.equals("com.shatteredpixel.shatteredpixeldungeon.items.EnergyCrystal")
+                    || name.equals("com.shatteredpixel.shatteredpixeldungeon.items.LostBackpack")
+                    || name.equals("com.shatteredpixel.shatteredpixeldungeon.items.bombs.Bomb$DoubleBomb")
+                    || name.equals("com.shatteredpixel.shatteredpixeldungeon.items.keys.Key")
+                    || name.equals("com.shatteredpixel.shatteredpixeldungeon.items.journal.Guidebook")
+                    || name.equals("com.shatteredpixel.shatteredpixeldungeon.items.journal.DocumentPage")
+                    || name.equals("com.shatteredpixel.shatteredpixeldungeon.items.quest.DwarfToken")
+                    || name.equals("com.shatteredpixel.shatteredpixeldungeon.items.quest.CorpseDust")
+                    || name.equals("com.shatteredpixel.shatteredpixeldungeon.items.bombs.Noisemaker");
+        } catch (NoSuchMethodException error) {
+            return false;
+        }
+    }
+
+    private boolean performFpsInteraction(FpsInteractionTarget target) {
+        if (target == null || Dungeon.level == null || Dungeon.hero == null
+                || !Dungeon.hero.isAlive() || !activeLevelSnapshot.isCurrentFloor()) {
+            return false;
+        }
+
+        if (target.kind == INTERACTION_PICKUP) {
+            Heap heap = Dungeon.level.heaps.get(target.cell);
+            if (heap == null || heap.type != Heap.Type.HEAP || heap.size() <= 0) {
+                return false;
+            }
+            Item item = heap.peek();
+            if (!isFpsSafePickup(item) || !item.doPickUp(Dungeon.hero, target.cell)) {
+                return false;
+            }
+            heap.pickUp();
+            return true;
+        }
+
+        if (target.kind == INTERACTION_OPEN) {
+            Heap heap = Dungeon.level.heaps.get(target.cell);
+            if (heap == null || heap.haunted
+                    || !(heap.type == Heap.Type.CHEST
+                    || heap.type == Heap.Type.SKELETON
+                    || heap.type == Heap.Type.REMAINS)) {
+                return false;
+            }
+            heap.open(Dungeon.hero);
+            return true;
+        }
+
+        if (target.kind == INTERACTION_DOOR) {
+            return activeLevelSnapshot.openDoorForFps(target.cell);
+        }
+
+        if (target.kind == INTERACTION_TRANSITION) {
+            transitionThroughDungeonExit(target.transition);
+            return true;
+        }
+        return false;
+    }
+
+    private void drawFpsInteractionButton(float width, float height, String label) {
+        float x = width * INTERACT_X;
+        float y = height * (1.0f - INTERACT_TOP - INTERACT_HEIGHT);
+        float buttonWidth = width * INTERACT_WIDTH;
+        float buttonHeight = height * INTERACT_HEIGHT;
+        float uiScale = Math.max(1.0f, height / 360.0f);
+        float border = 1.5f * uiScale;
+
+        shapes.setColor(0.62f, 0.58f, 0.48f, 0.64f);
+        shapes.rect(x - border, y - border,
+                buttonWidth + border * 2.0f, buttonHeight + border * 2.0f);
+        shapes.setColor(0.045f, 0.047f, 0.048f, 0.92f);
+        shapes.rect(x, y, buttonWidth, buttonHeight);
+
+        batch.setProjectionMatrix(hudCamera.combined);
+        batch.begin();
+        font.setColor(new Color(0.90f, 0.86f, 0.74f, 1.0f));
+        font.draw(batch, label, x + 3.0f * uiScale, y + buttonHeight * 0.66f);
+        batch.end();
+    }
+
     private void leaveMode() {
         clearInputState();
         syncCampaignStateBack();
@@ -689,8 +882,7 @@ public final class RustFpsScene extends PixelScene {
     }
 
     private void transitionThroughDungeonExit() {
-        syncCampaignStateBack();
-        if (Dungeon.level == null || Dungeon.hero == null || activeLevelSnapshot == null) {
+        if (Dungeon.level == null || activeLevelSnapshot == null) {
             runtimeFailure = new IllegalStateException("The active dungeon floor is no longer available");
             return;
         }
@@ -698,8 +890,14 @@ public final class RustFpsScene extends PixelScene {
         if (transition == null) {
             transition = Dungeon.level.getTransition(LevelTransition.Type.REGULAR_EXIT);
         }
-        if (transition == null) {
-            runtimeFailure = new IllegalStateException("This floor has no usable exit transition");
+        transitionThroughDungeonExit(transition);
+    }
+
+    private void transitionThroughDungeonExit(LevelTransition transition) {
+        syncCampaignStateBack();
+        if (Dungeon.level == null || Dungeon.hero == null || activeLevelSnapshot == null
+                || transition == null) {
+            runtimeFailure = new IllegalStateException("The active dungeon transition is unavailable");
             return;
         }
 
@@ -714,7 +912,7 @@ public final class RustFpsScene extends PixelScene {
             launchFpsAfterGeneratedFloor = false;
             campaignStateSynced = false;
             RustGameModeBridge.enterFpsMode();
-            runtimeFailure = new IllegalStateException("The dungeon exit is currently locked");
+            runtimeFailure = new IllegalStateException("The dungeon transition is currently locked");
             return;
         }
         if (bridge != null) {
@@ -810,6 +1008,13 @@ public final class RustFpsScene extends PixelScene {
                     LEAN_RIGHT_X, LEAN_TOP, LEAN_WIDTH, LEAN_HEIGHT)) {
                 leanRightHeld = true;
                 leanRightPointer = pointer;
+                consumePointer(pointer);
+                return true;
+            }
+            if (hitHudButton(screenX, screenY, width, height,
+                    INTERACT_X, INTERACT_TOP, INTERACT_WIDTH, INTERACT_HEIGHT)
+                    && currentInteractionTarget(bridge.state()) != null) {
+                interactPressed = true;
                 consumePointer(pointer);
                 return true;
             }
@@ -1095,6 +1300,13 @@ public final class RustFpsScene extends PixelScene {
                     RETURN_2D_WIDTH, RETURN_2D_HEIGHT);
             drawActionButton(width, height, FLASHLIGHT_X, FLASHLIGHT_TOP,
                     FLASHLIGHT_WIDTH, FLASHLIGHT_HEIGHT);
+            if (bridge != null) {
+                FpsInteractionTarget target = currentInteractionTarget(bridge.state());
+                if (target != null) {
+                    drawActionButton(width, height, INTERACT_X, INTERACT_TOP,
+                            INTERACT_WIDTH, INTERACT_HEIGHT);
+                }
+            }
             drawActionButton(width, height, WEAPON_X, WEAPON_TOP,
                     WEAPON_WIDTH, WEAPON_HEIGHT);
 
@@ -1198,6 +1410,13 @@ public final class RustFpsScene extends PixelScene {
                     ? "LIGHT ON" : "LIGHT OFF",
                     width * (FLASHLIGHT_X + 0.012f),
                     height * (1.0f - FLASHLIGHT_TOP - FLASHLIGHT_HEIGHT * 0.34f));
+            FpsInteractionTarget interactionTarget = currentInteractionTarget(state);
+            if (interactionTarget != null) {
+                font.setColor(new Color(0.90f, 0.86f, 0.74f, 1.0f));
+                font.draw(batch, interactionTarget.label,
+                        width * (INTERACT_X + 0.006f),
+                        height * (1.0f - INTERACT_TOP - INTERACT_HEIGHT * 0.34f));
+            }
             font.setColor(new Color(0.76f, 0.73f, 0.64f, 0.92f));
             font.draw(batch, "PACK",
                     width * (BACKPACK_X + 0.012f),
