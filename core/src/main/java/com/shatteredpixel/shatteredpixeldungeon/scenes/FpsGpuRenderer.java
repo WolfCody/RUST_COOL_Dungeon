@@ -664,10 +664,18 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 int cellY = (int)Math.floor(centerY - normalY * 0.02f);
                 int visual = tileAt(wallTiles, cellX, cellY);
                 if (visual < 0) continue;
+                float minWallV = Float.POSITIVE_INFINITY;
+                float maxWallV = Float.NEGATIVE_INFINITY;
+                for (int vertex = 0; vertex < 3; vertex++) {
+                    float sourceV = source[triangle + vertex * STRIDE + 7];
+                    minWallV = Math.min(minWallV, sourceV);
+                    maxWallV = Math.max(maxWallV, sourceV);
+                }
+                float wallVRange = Math.max(0.0001f, maxWallV - minWallV);
                 for (int vertex = 0; vertex < 3; vertex++) {
                     int offset = triangle + vertex * STRIDE;
                     float localU = source[offset + 6];
-                    float localV = source[offset + 2] - (float)Math.floor(source[offset + 2]);
+                    float localV = (source[offset + 7] - minWallV) / wallVRange;
                     writeTerrainAtlasUv(result, offset, visual, localU, localV);
                 }
             }
