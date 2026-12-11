@@ -3209,4 +3209,77 @@ mod tests {
             Err(ViewmodelError::NonFinitePose)
         );
     }
+    #[test]
+    fn bodycam_matrix_and_muzzle_socket_are_computed_from_one_rust_transform() {
+        let camera = CameraPose::new(
+            Vec3::new(4.5, 5.5, 0.55),
+            0.25,
+            -0.08,
+            1.52,
+        )
+        .unwrap();
+        let pose = ViewmodelPose {
+            recoil: 0.35,
+            bob_phase: 1.1,
+            camera_pitch: -0.08,
+            camera_yaw_sway: 0.02,
+            ..ViewmodelPose::default()
+        };
+        let transform = bodycam_viewmodel_transform(
+            camera,
+            0.03,
+            0.008,
+            false,
+            pose,
+            ViewmodelLagOffsets::default(),
+        )
+        .unwrap();
+
+        assert!(transform.matrix.iter().all(|value| value.is_finite()));
+        for value in [
+            transform.muzzle_position.x,
+            transform.muzzle_position.y,
+            transform.muzzle_position.z,
+            transform.flashlight_position.x,
+            transform.flashlight_position.y,
+            transform.flashlight_position.z,
+        ] {
+            assert!(value.is_finite());
+        }
+
+        let local = ak47_mesh().unwrap().muzzle_socket;
+        let matrix = transform.matrix;
+        let expected = Vec3::new(
+            matrix[12] + matrix[0] * local[0] + matrix[4] * local[1] + matrix[8] * local[2],
+            matrix[13] + matrix[1] * local[0] + matrix[5] * local[1] + matrix[9] * local[2],
+            matrix[14] + matrix[2] * local[0] + matrix[6] * local[1] + matrix[10] * local[2],
+        );
+        assert!((expected.x - transform.muzzle_position.x).abs() < 0.0001);
+        assert!((expected.y - transform.muzzle_position.y).abs() < 0.0001);
+        assert!((expected.z - transform.muzzle_position.z).abs() < 0.0001);
+    }
+
+    #[test]
+    fn bodycam_viewmodel_lag_advances_on_fixed_rust_steps() {
+        let mut lag = BodycamViewmodelLag::default();
+        lag.advance(0.0, 0.0, 1.0 / 120.0).unwrap();
+        assert_eq!(lag.offsets(), ViewmodelLagOffsets::default());
+
+        lag.advance(0.12, 0.04, 1.0 / 120.0).unwrap();
+        let moving = lag.offsets();
+        assert!(moving.yaw > 0.0);
+        assert!(moving.pitch < 0.0);
+        assert!(moving.roll < 0.0);
+
+        for _ in 0..240 {
+            lag.advance(0.12, 0.04, 1.0 / 120.0).unwrap();
+        }
+        let settled = lag.offsets();
+        assert!(settled.yaw.abs() < 0.0001);
+        assert!(settled.pitch.abs() < 0.0001);
+        assert!(settled.roll.abs() < 0.0001);
+        assert!(settled.lateral.abs() < 0.0001);
+        assert!(settled.vertical.abs() < 0.0001);
+    }
+
 }
