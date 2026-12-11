@@ -397,7 +397,6 @@ public final class FpsLevelSnapshot {
         return result;
     }
 
-    /** Refresh world item piles after original traps, deaths or loot callbacks. */
     /** Keep the operator radio as a real persistent backpack item and reserve a quick slot. */
     private static void ensureOperatorRadio(Hero hero) {
         OperatorRadio radio = null;
@@ -500,7 +499,7 @@ public final class FpsLevelSnapshot {
                     result[index] = ItemSpriteSheet.CRYSTAL_CHEST;
                     break;
                 case SKELETON:
-                    result[index] = ItemSpriteSheet.SKELETON;
+                    result[index] = ItemSpriteSheet.BONES;
                     break;
                 case REMAINS:
                     result[index] = ItemSpriteSheet.TOMB;

@@ -320,7 +320,8 @@ impl FpsRuntime {
         }
         let healed = amount.min((vitals.max_hp() - current_hp).max(0));
         if healed > 0 {
-            self.player_health.sync_campaign_health(current_hp + healed, true);
+            self.player_health
+                .sync_campaign_health(current_hp + healed, true);
         }
         healed
     }

@@ -2181,13 +2181,6 @@ public final class FpsGpuRenderer implements AutoCloseable {
         flashShader.dispose();
         postShader.dispose();
         ratBillboardShader.dispose();
-        itemSpriteMesh.dispose();
-        itemSpriteTexture.dispose();
-        for (Texture texture : enemySpriteTextures) {
-            if (texture != null) {
-                texture.dispose();
-            }
-        }
     }
 
     private static final class FloatBuilder {
