@@ -18,7 +18,7 @@ use jni::{
     JNIEnv,
 };
 use kira::{
-    effect::{compressor::CompressorBuilder, filter::FilterBuilder, reverb::ReverbBuilder},
+    effect::{compressor::CompressorBuilder, filter::FilterBuilder},
     listener::ListenerHandle,
     sound::static_sound::{StaticSoundData, StaticSoundSettings},
     track::{MainTrackBuilder, SpatialTrackBuilder, SpatialTrackHandle, TrackBuilder, TrackHandle},
@@ -33,12 +33,11 @@ const MAX_LIVE_SPATIAL_SHOTS: usize = 42;
 const SHOT_TAIL_RETENTION: Duration = Duration::from_millis(3_250);
 const MAX_LIVE_TRANSIENT_EMITTERS: usize = 20;
 
-/// Handles retained while one shot's direct, bass and reverberation paths finish.
+/// Handles retained while one shot's direct and low-frequency paths finish.
 /// The source position is immutable for this shot, so a later shot cannot pull
-/// an already-playing report tail along with the player's moving listener.
+/// an already-playing report along with the player's moving listener.
 struct SpatialShotEmitter {
     _bass: TrackHandle,
-    _tail: TrackHandle,
     _mechanical: TrackHandle,
     _spatial: SpatialTrackHandle,
     expires_at: Instant,
@@ -63,7 +62,6 @@ struct WeaponAudioEngine {
     saiga_shot: StaticSoundData,
     rifle_casings: Vec<StaticSoundData>,
     casing_rng: u32,
-    shotgun_casing: StaticSoundData,
     footsteps: Vec<StaticSoundData>,
     footstep_rng: u32,
     footstep_left: bool,
@@ -74,7 +72,7 @@ impl WeaponAudioEngine {
         shot_takes: [Vec<u8>; 4],
         saiga_shot_bytes: Vec<u8>,
         rifle_casing_takes: [Vec<u8>; 5],
-        shotgun_casing_bytes: Vec<u8>,
+        _shotgun_casing_bytes: Vec<u8>,
         footstep_takes: [Vec<u8>; 6],
         reload_bytes: Vec<u8>,
         mechanical_click_bytes: Vec<u8>,
@@ -90,7 +88,6 @@ impl WeaponAudioEngine {
             .into_iter()
             .map(decode_sound)
             .collect::<Result<Vec<_>, _>>()?;
-        let shotgun_casing = decode_sound(shotgun_casing_bytes)?;
         let footsteps = footstep_takes
             .into_iter()
             .map(decode_sound)
@@ -101,7 +98,7 @@ impl WeaponAudioEngine {
         // Kira emitters below, not by stereo-pan constants in the samples.
         let settings = AudioManagerSettings {
             capacities: kira::Capacities {
-                // 42 shot emitters × (spatial parent + 3 effect paths),
+                // 42 shot emitters × (spatial parent + 2 child tracks),
                 // 20 short-lived casings/footsteps, and one reload emitter.
                 sub_track_capacity: 192,
                 ..kira::Capacities::default()
@@ -147,7 +144,6 @@ impl WeaponAudioEngine {
             saiga_shot,
             rifle_casings,
             casing_rng: 0xCA51_6E01,
-            shotgun_casing,
             footsteps,
             footstep_rng: 0xF007_5700,
             footstep_left: true,
@@ -206,9 +202,9 @@ impl WeaponAudioEngine {
         });
     }
 
-    /// Give every gun report a fixed world-space emitter. The direct crack,
-    /// filtered body, room tail and mechanism transient are mixed underneath
-    /// the same Kira spatial parent, but later shots never move earlier tails.
+    /// Give every gun report a fixed world-space emitter. Only the direct
+    /// report and filtered low-frequency body are played. The reverb return
+    /// is disabled because it produced a bell-like tail on phone speakers.
     fn play_layered_report(
         &mut self,
         sample: StaticSoundData,
@@ -230,7 +226,7 @@ impl WeaponAudioEngine {
                 .distances((1.35, 18.0))
                 .spatialization_strength(0.94)
                 .persist_until_sounds_finish(true)
-                .sub_track_capacity(3),
+                .sub_track_capacity(2),
         ) {
             Ok(track) => track,
             Err(_) => return,
@@ -239,18 +235,6 @@ impl WeaponAudioEngine {
         let mut bass = match spatial
             .add_sub_track(TrackBuilder::new().with_effect(FilterBuilder::new().cutoff(155.0)))
         {
-            Ok(track) => track,
-            Err(_) => return,
-        };
-        let mut tail = match spatial.add_sub_track(
-            TrackBuilder::new().with_effect(
-                ReverbBuilder::new()
-                    .feedback(0.38)
-                    .damping(0.72)
-                    .stereo_width(0.42)
-                    .mix(1.0),
-            ),
-        ) {
             Ok(track) => track,
             Err(_) => return,
         };
@@ -265,9 +249,6 @@ impl WeaponAudioEngine {
         let bass_settings = StaticSoundSettings::new()
             .playback_rate(playback_rate)
             .volume(gain_to_decibels(mix.blast * 0.24));
-        let tail_settings = StaticSoundSettings::new()
-            .playback_rate(playback_rate)
-            .volume(gain_to_decibels(mix.tail * 0.13));
 
         if spatial
             .play(sample.clone().with_settings(direct_settings))
@@ -276,7 +257,6 @@ impl WeaponAudioEngine {
             return;
         }
         let _ = bass.play(sample.clone().with_settings(bass_settings));
-        let _ = tail.play(sample.with_settings(tail_settings));
         if let Some(mechanical_sample) = mechanical {
             let settings = StaticSoundSettings::new().volume(gain_to_decibels(mix.mech * 0.28));
             let _ = mechanical_track.play(mechanical_sample.with_settings(settings));
@@ -289,7 +269,6 @@ impl WeaponAudioEngine {
         }
         self.shot_emitters.push(SpatialShotEmitter {
             _bass: bass,
-            _tail: tail,
             _mechanical: mechanical_track,
             _spatial: spatial,
             expires_at: Instant::now() + SHOT_TAIL_RETENTION,
@@ -369,16 +348,6 @@ impl WeaponAudioEngine {
             // shots on phone speakers. Keep event/RNG progression deterministic,
             // but intentionally do not emit this metallic casing sound.
             let _ = crate::next_shot_variant(&mut self.casing_rng, self.rifle_casings.len());
-        }
-        if flags & 0x80 != 0 {
-            let hull = self.shotgun_casing.clone().volume(gain_to_decibels(0.42));
-            self.play_spatial_transient(
-                pose.casing,
-                hull,
-                (0.85, 10.0),
-                0.92,
-                Duration::from_millis(950),
-            );
         }
         if flags & 0x100 != 0 {
             if let Some(index) =
