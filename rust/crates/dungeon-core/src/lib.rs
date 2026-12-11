@@ -38,4 +38,5 @@ pub mod scheduler;
 pub mod settings;
 pub mod shadow_casting;
 pub mod stench_gas;
+pub mod terrain_height;
 pub mod visibility;
