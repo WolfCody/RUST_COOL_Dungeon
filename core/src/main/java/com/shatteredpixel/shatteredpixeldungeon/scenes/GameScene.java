@@ -1258,7 +1258,7 @@ public class GameScene extends PixelScene {
 	}
 	
 	/** True while the original 2D campaign scene is the active visual host. */
-	public static boolean isActive() {
+	public static boolean isGameSceneActive() {
 		return scene != null;
 	}
 
