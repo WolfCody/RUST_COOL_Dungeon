@@ -630,7 +630,9 @@ public final class RustFpsScene extends PixelScene {
         }
 
         LevelTransition transition = level.getTransition(cell);
-        if (transition != null) {
+        // Locked floors deliberately hide exits until their normal campaign
+        // conditions are met; never send the player into a failed scene handoff.
+        if (transition != null && !level.locked) {
             String label = transition.type == LevelTransition.Type.REGULAR_EXIT
                     || transition.type == LevelTransition.Type.BRANCH_EXIT ? "ВНИЗ"
                     : transition.type == LevelTransition.Type.SURFACE ? "НАРУЖУ" : "ВВЕРХ";
