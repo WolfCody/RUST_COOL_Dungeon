@@ -230,7 +230,10 @@ public abstract class Char extends Actor {
 				}
 			}
 			if (!candidates.isEmpty()){
-				Dungeon.level.drop( heap.pickUp(), Random.element(candidates) ).sprite.drop( pos );
+				Heap dropped = Dungeon.level.drop(heap.pickUp(), Random.element(candidates));
+				if (dropped != null && dropped.sprite != null) {
+					dropped.sprite.drop(pos);
+				}
 			}
 		}
 	}
@@ -303,7 +306,9 @@ public abstract class Char extends Actor {
 		move( newPos );
 
 		c.pos = newPos;
-		c.sprite.move( newPos, oldPos );
+		if (c.sprite != null) {
+			c.sprite.move(newPos, oldPos);
+		}
 		c.move( oldPos );
 		
 		c.spend( 1 / c.speed() );
@@ -321,13 +326,16 @@ public abstract class Char extends Actor {
 	
 	protected boolean moveSprite( int from, int to ) {
 		
-		if (sprite.isVisible() && sprite.parent != null && (Dungeon.level.heroFOV[from] || Dungeon.level.heroFOV[to])) {
+		if (sprite != null && sprite.isVisible() && sprite.parent != null
+				&& (Dungeon.level.heroFOV[from] || Dungeon.level.heroFOV[to])) {
 			sprite.move( from, to );
 			return true;
-		} else {
+		} else if (sprite != null) {
 			sprite.turnTo(from, to);
-			sprite.place( to );
+			sprite.place(to);
 			return true;
+		} else {
+			return true; // Movement already changed the cell; no visual animation is required.
 		}
 	}
 
@@ -1360,7 +1368,7 @@ public abstract class Char extends Actor {
 		}
 		pos = step;
 		
-		if (this != Dungeon.hero) {
+		if (this != Dungeon.hero && sprite != null) {
 			sprite.visible = Dungeon.level.heroFOV[pos];
 		}
 		
