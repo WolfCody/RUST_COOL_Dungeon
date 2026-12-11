@@ -1993,6 +1993,7 @@ public final class RustFpsScene extends PixelScene {
                             slotW * 0.38f, slotH * 0.62f);
                 } else if (item != null) {
                     String label = item instanceof RadioMedkit ? "MED" : item.name();
+                    if (!label.matches("\\p{ASCII}*")) label = item.getClass().getSimpleName();
                     if (label.length() > 6) label = label.substring(0, 6);
                     radioUiFont.draw(radioUiBatch, label, x + 5.0f * sx, slotY + slotH * 0.42f);
                 }
