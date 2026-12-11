@@ -338,7 +338,7 @@ public final class RustFpsScene extends PixelScene {
                 int mobCell = nearestCampaignWalkableCell(state[base], state[base + 1]);
                 if (mobCell >= 0) {
                     mob.pos = mobCell;
-                    if (mob.sprite != null) {
+                    if (GameScene.isGameSceneActive() && mob.sprite != null) {
                         mob.sprite.place(mobCell);
                     }
                 }
@@ -363,7 +363,7 @@ public final class RustFpsScene extends PixelScene {
                 state[RustFpsBridge.PLAYER_X], state[RustFpsBridge.PLAYER_Y]);
         if (heroCell >= 0) {
             hero.pos = heroCell;
-            if (hero.sprite != null) {
+            if (GameScene.isGameSceneActive() && hero.sprite != null) {
                 hero.sprite.place(heroCell);
             }
         }
@@ -493,7 +493,7 @@ public final class RustFpsScene extends PixelScene {
             }
 
             hero.pos = cell;
-            if (hero.sprite != null) {
+            if (GameScene.isGameSceneActive() && hero.sprite != null) {
                 hero.sprite.place(cell);
             }
             // Door.enter() calls GameScene.updateMap()/Dungeon.observe(), which
@@ -1070,7 +1070,7 @@ public final class RustFpsScene extends PixelScene {
         if (!level.activateTransition(hero, transition)) {
             launchFpsAfterGeneratedFloor = false;
             hero.pos = previousCell;
-            if (hero.sprite != null) {
+            if (GameScene.isGameSceneActive() && hero.sprite != null) {
                 hero.sprite.place(previousCell);
             }
             campaignStateSynced = false;
