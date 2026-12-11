@@ -189,3 +189,16 @@ The user's latest device screenshots showed the rat billboard upside down again 
 - Corrected rat V mapping using the actual `TextureFilm` top-down atlas convention: head vertices sample `vTop`, floor vertices sample `vBottom`. The fullscreen framebuffer UVs are intentionally untouched.
 - Replaced the door's rotate-then-nonuniform-scale matrix composition with explicit axis-specific scale. The source panel mesh width is local X; `alongY` now scales its width onto world Y, otherwise onto world X. Door opening translation follows that same width axis.
 - Rust corridor-axis tests remain the source-of-truth regression tests. The new Android build and another physical-device screenshot are required before calling these visual bugs fixed.
+
+
+### Screenshot follow-up correction (second pass)
+
+The previous UV patch was still inverted: it assigned the atlas top row to the billboard floor. The correct mapping is now explicit: floor vertices sample `vBottom`, head vertices sample `vTop`. This accounts for OpenGL's lower-left texture coordinate origin after Pixmap upload. Horizontal facing flips remain independent.
+
+Door-axis source audit on this branch:
+- Rust `door_runs_along_y()` returns true when north/south walls bound an east/west passage, and false when west/east walls bound a north/south passage.
+- Unit test `door_leaf_axis_is_perpendicular_to_the_passage` covers both cases.
+- Rust exports the same `along_y` flag through `nativeCopyDoorPanelData`; Java scales the leaf's local-X width onto world Y when true, otherwise world X, and moves the opening leaf on that same axis.
+- This is source-level agreement, not proof of the screenshot outcome. If the next device capture still shows an edge-on leaf, capture the actual door tile's four neighbor tile IDs and the exported `along_y` value; do not blindly invert the renderer again.
+
+The prior APK predates this second-pass UV correction. A fresh Android build and physical-device review are required.
