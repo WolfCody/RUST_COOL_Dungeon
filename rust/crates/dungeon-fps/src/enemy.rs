@@ -722,6 +722,7 @@ mod tests {
                 target_id: 7,
                 damage: 12,
                 style: EnemyAttackStyle::Melee,
+                status_effect: None,
             })
         );
     }
@@ -762,8 +763,67 @@ mod tests {
                 target_id: 7,
                 damage: 7,
                 style: EnemyAttackStyle::MagicBolt,
+                status_effect: None,
             })
         );
+    }
+
+    #[test]
+    fn magic_bolt_rolls_original_range_and_applies_debuff_deterministically() {
+        let map = vec![false; 12 * 12];
+        let collision = GridCollision::new(12, 12, &map).unwrap();
+        let config = EnemyConfig {
+            sight_range: 10.0,
+            attack_range: 7.0,
+            attack_windup_seconds: 0.25,
+            attack_style: EnemyAttackStyle::MagicBolt,
+            attack_damage: 10,
+            attack_damage_range: Some((6, 15)),
+            on_hit_status_effect: Some(EnemyStatusEffect::Weakness),
+            on_hit_status_chance_percent: 100,
+            ..EnemyConfig::default()
+        };
+        let target = perception(8.0, 2.0, true);
+
+        let mut first = EnemyBrain::new(91, Vec2::new(2.0, 2.0), config).unwrap();
+        first.advance(0.01, target, collision).unwrap();
+        let first_event = first.advance(0.25, target, collision).unwrap().attack.unwrap();
+
+        let mut replay = EnemyBrain::new(91, Vec2::new(2.0, 2.0), config).unwrap();
+        replay.advance(0.01, target, collision).unwrap();
+        let replay_event = replay.advance(0.25, target, collision).unwrap().attack.unwrap();
+
+        assert_eq!(first_event, replay_event);
+        assert!((6..=15).contains(&first_event.damage));
+        assert_eq!(first_event.style, EnemyAttackStyle::MagicBolt);
+        assert_eq!(first_event.status_effect, Some(EnemyStatusEffect::Weakness));
+    }
+
+    #[test]
+    fn magic_bolt_debuff_probability_is_approximately_fifty_percent() {
+        let map = vec![false; 12 * 12];
+        let collision = GridCollision::new(12, 12, &map).unwrap();
+        let config = EnemyConfig {
+            sight_range: 10.0,
+            attack_range: 7.0,
+            attack_windup_seconds: 0.25,
+            attack_style: EnemyAttackStyle::MagicBolt,
+            attack_damage_range: Some((6, 15)),
+            on_hit_status_effect: Some(EnemyStatusEffect::Vulnerable),
+            on_hit_status_chance_percent: 50,
+            ..EnemyConfig::default()
+        };
+        let target = perception(8.0, 2.0, true);
+        let mut applied = 0;
+
+        for id in 1..=128 {
+            let mut ai = EnemyBrain::new(id, Vec2::new(2.0, 2.0), config).unwrap();
+            ai.advance(0.01, target, collision).unwrap();
+            let attack = ai.advance(0.25, target, collision).unwrap().attack.unwrap();
+            applied += usize::from(attack.status_effect == Some(EnemyStatusEffect::Vulnerable));
+        }
+
+        assert!((32..=96).contains(&applied), "unexpected debuff count: {applied}");
     }
 
     #[test]
