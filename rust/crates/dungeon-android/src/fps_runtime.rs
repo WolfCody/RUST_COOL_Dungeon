@@ -3795,8 +3795,8 @@ mod world_surface_ray_tests {
         let field = flat_height_field(width, height);
         let ray = AimRay::from_angles(Vec3::new(1.5, 2.5, 1.36), 0.0, 0.0).unwrap();
 
-        let clear = world_surface_distance(&field, width, height, &solid, &tiles, ray, 5.0)
-            .unwrap();
+        let clear =
+            world_surface_distance(&field, width, height, &solid, &tiles, ray, 5.0).unwrap();
         assert!(
             clear.is_none(),
             "a chasm must not become an invisible bullet wall"
@@ -3805,8 +3805,8 @@ mod world_surface_ray_tests {
         let wall = 2 * width + 5;
         solid[wall] = true;
         tiles[wall] = 4; // Terrain.WALL
-        let blocked = world_surface_distance(&field, width, height, &solid, &tiles, ray, 5.0)
-            .unwrap();
+        let blocked =
+            world_surface_distance(&field, width, height, &solid, &tiles, ray, 5.0).unwrap();
         assert!((blocked.unwrap() - 3.5).abs() < 0.001);
     }
 
