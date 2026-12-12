@@ -608,10 +608,14 @@ impl FpsRuntime {
                 .iter_mut()
                 .find(|enemy| enemy.id() == target_id)
                 .ok_or(FpsRuntimeError::MissingHitTarget { target_id })?;
+            // Reward precise aim without changing the hitbox or allowing
+            // shots through cover: only the upper head zone receives the bonus.
+            let damage = precision_headshot_damage(impact, enemy.hitbox());
+            let impact = ShotImpact { damage, ..impact };
             let event = FpsDamageEvent {
                 source_id: self.player_health.target_id(),
                 target_id,
-                damage: impact.damage,
+                damage,
                 kind: FpsDamageKind::PlayerFirearm,
             };
             let resolution = enemy
@@ -797,6 +801,18 @@ impl FpsRuntime {
     }
 }
 
+/// Apply a precision bonus when the confirmed hitscan point enters the
+/// upper 28% of an enemy's vertical hit volume. This uses the exact same
+/// wall-occluded hit result as ordinary damage, so it cannot bypass cover.
+fn precision_headshot_damage(impact: ShotImpact, hitbox: CylinderHitbox) -> u16 {
+    let head_threshold = hitbox.center.z + hitbox.half_height * 0.72;
+    if impact.hit.point.z >= head_threshold {
+        impact.damage.saturating_mul(2)
+    } else {
+        impact.damage
+    }
+}
+
 fn validate_senses(
     enemies: &[FpsEnemyUnit],
     senses: &[FpsEnemySense],
@@ -871,6 +887,53 @@ impl std::error::Error for FpsRuntimeError {}
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn precision_headshots_double_damage_only_in_upper_head_zone() {
+        let hitbox = CylinderHitbox {
+            target_id: 7,
+            center: Vec3::new(2.0, 3.0, 1.0),
+            radius: 0.3,
+            half_height: 0.8,
+        };
+        let impact = ShotImpact {
+            hit: crate::hitscan::HitscanHit {
+                target_id: 7,
+                distance: 2.0,
+                point: Vec3::new(2.0, 3.0, 1.7),
+            },
+            damage: 18,
+        };
+        assert_eq!(precision_headshot_damage(impact, hitbox), 36);
+
+        let body_impact = ShotImpact {
+            hit: crate::hitscan::HitscanHit {
+                point: Vec3::new(2.0, 3.0, 1.5),
+                ..impact.hit
+            },
+            ..impact
+        };
+        assert_eq!(precision_headshot_damage(body_impact, hitbox), 18);
+    }
+
+    #[test]
+    fn precision_headshot_damage_saturates_instead_of_overflowing() {
+        let hitbox = CylinderHitbox {
+            target_id: 7,
+            center: Vec3::new(0.0, 0.0, 1.0),
+            radius: 0.3,
+            half_height: 0.8,
+        };
+        let impact = ShotImpact {
+            hit: crate::hitscan::HitscanHit {
+                target_id: 7,
+                distance: 1.0,
+                point: Vec3::new(0.0, 0.0, 2.0),
+            },
+            damage: u16::MAX,
+        };
+        assert_eq!(precision_headshot_damage(impact, hitbox), u16::MAX);
+    }
+
     use super::*;
     use crate::controller::{ControllerConfig, Vec2};
     use crate::enemy::{EnemyAttackStyle, EnemyConfig, EnemyMode};
