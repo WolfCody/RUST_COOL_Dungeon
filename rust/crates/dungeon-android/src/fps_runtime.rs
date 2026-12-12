@@ -174,6 +174,7 @@ struct FpsSessionConfig {
     item_snapshots: Vec<FpsItemSnapshot>,
     backpack_items: Vec<FpsBackpackItemSnapshot>,
     player_hp: i32,
+    player_max_hp: i32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -312,7 +313,11 @@ impl AndroidFpsSession {
             item_snapshots,
             backpack_items,
             player_hp,
+            player_max_hp,
         } = config;
+        if player_hp <= 0 || player_max_hp < player_hp {
+            return Err("FPS player health snapshot is invalid".to_owned());
+        }
         let rendered_enemy_count = enemy_spawns.len();
         let area = width
             .checked_mul(height)
@@ -347,7 +352,7 @@ impl AndroidFpsSession {
         player
             .sync_floor_height(spawn_floor.height)
             .map_err(|error| error.to_string())?;
-        let player_health = FpsTargetState::new(1, CharacterVitals::new(player_hp, player_hp));
+        let player_health = FpsTargetState::new(1, CharacterVitals::new(player_hp, player_max_hp));
         let weapon = WeaponState::new(AK102_GAMEPLAY_PROFILE, 30, u16::MAX)
             .map_err(|error| error.to_string())?;
         let saiga12_weapon =
@@ -1827,6 +1832,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         item_snapshots: Vec::new(),
         backpack_items: Vec::new(),
         player_hp: 100,
+        player_max_hp: 100,
     }) {
         Ok(session) => session,
         Err(error) => {
@@ -2083,6 +2089,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     player_y: jfloat,
     player_yaw: jfloat,
     player_hp: jint,
+    player_max_hp: jint,
     floor_heights: JFloatArray<'_>,
     ceiling_heights: JFloatArray<'_>,
     stair_directions: JIntArray<'_>,
@@ -2113,6 +2120,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         || !player_y.is_finite()
         || !player_yaw.is_finite()
         || player_hp <= 0
+        || player_max_hp < player_hp
         || depth < 0
         || branch < 0
     {
@@ -2417,6 +2425,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         item_snapshots,
         backpack_items,
         player_hp,
+        player_max_hp,
     }) {
         Ok(session) => session,
         Err(error) => {
@@ -3173,8 +3182,41 @@ mod tests {
             item_snapshots: Vec::new(),
             backpack_items: Vec::new(),
             player_hp: 100,
+            player_max_hp: 100,
         })
         .unwrap()
+    }
+
+    #[test]
+    fn campaign_medkit_heals_toward_original_max_hp_not_entry_hp() {
+        let solid = open_test_map();
+        let tile_types = neutral_tile_types(&solid);
+        let mut session = AndroidFpsSession::new(FpsSessionConfig {
+            width: 12,
+            height: 12,
+            world_seed: 0,
+            depth: 0,
+            branch: 0,
+            entrance_cell: 2 * 12 + 2,
+            exit_cell: None,
+            solid,
+            tile_types,
+            height_field: HeightField::flat(12, 12, 0.0, 2.8).unwrap(),
+            player_position: Vec2::new(2.5, 2.5),
+            player_yaw: 0.0,
+            enemy_spawns: vec![(7, Vec2::new(2.5, 7.5), 60, EnemyConfig::default())],
+            enemy_visual_kinds: vec![0],
+            item_snapshots: Vec::new(),
+            backpack_items: Vec::new(),
+            player_hp: 55,
+            player_max_hp: 100,
+        })
+        .unwrap();
+
+        assert_eq!(session.runtime.heal_player(40), 40);
+        assert_eq!(session.runtime.player_health().vitals().hp(), 95);
+        assert_eq!(session.runtime.heal_player(40), 5);
+        assert_eq!(session.runtime.player_health().vitals().hp(), 100);
     }
 
     #[test]
@@ -3342,6 +3384,7 @@ mod tests {
             item_snapshots: Vec::new(),
             backpack_items: Vec::new(),
             player_hp: 100,
+            player_max_hp: 100,
         })
         .unwrap();
 
@@ -3379,6 +3422,7 @@ mod tests {
             item_snapshots: Vec::new(),
             backpack_items: Vec::new(),
             player_hp: 100,
+            player_max_hp: 100,
         })
         .unwrap();
 
@@ -3481,6 +3525,7 @@ mod tests {
             item_snapshots: Vec::new(),
             backpack_items: Vec::new(),
             player_hp: 100,
+            player_max_hp: 100,
         })
         .unwrap();
 
