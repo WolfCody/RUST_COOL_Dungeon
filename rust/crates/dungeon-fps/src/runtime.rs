@@ -6,6 +6,7 @@
 //! them together at one fixed simulation step. It has no Android/JNI or render
 //! dependency, making it suitable for a coarse-grained platform bridge.
 
+use crate::aim_stability::AimStability;
 use crate::combat::{
     advance_combat_with_spread_multiplier, CombatError, CombatProfile, ShotImpact,
 };
@@ -264,6 +265,8 @@ pub struct FpsRuntimeFrame {
     pub player_alive: bool,
     pub aim_ray: AimRay,
     pub weapon: WeaponFrame,
+    /// Movement-induced spread multiplier applied to authoritative hitscan.
+    pub aim_spread_multiplier: f32,
     /// Nearest target impact resolved immediately on the firing simulation step.
     pub shot: Option<ShotImpact>,
     /// Presentation-only tracer; does not participate in collision or damage.
@@ -320,6 +323,7 @@ pub struct FpsRuntime {
     enemy_projectiles: ProjectileSystem,
     enemies: Vec<FpsEnemyUnit>,
     player_status_effects: PlayerStatusEffects,
+    aim_stability: AimStability,
 }
 
 impl FpsRuntime {
@@ -353,6 +357,7 @@ impl FpsRuntime {
             enemy_projectiles: ProjectileSystem::with_first_id(1 << 63),
             enemies,
             player_status_effects: PlayerStatusEffects::default(),
+            aim_stability: AimStability::default(),
         })
     }
 
@@ -517,6 +522,9 @@ impl FpsRuntime {
         self.player
             .update(input.delta_seconds, controls, collision)
             .map_err(FpsRuntimeError::Controller)?;
+        let aim_spread_multiplier = self
+            .aim_stability
+            .advance(input.delta_seconds, self.player.velocity().length());
         let aim_ray = match input.aim_ray_override {
             Some(ray) => ray,
             None => self.player.aim_ray().map_err(FpsRuntimeError::Controller)?,
@@ -544,7 +552,7 @@ impl FpsRuntime {
             &hitboxes,
             input.wall_distance,
             combat_profile,
-            self.player_status_effects.spread_multiplier(),
+            self.player_status_effects.spread_multiplier() * aim_spread_multiplier,
         )
         .map_err(FpsRuntimeError::Combat)?;
         let weapon_frame = combat_frame.weapon;
@@ -794,6 +802,7 @@ impl FpsRuntime {
             player_alive: self.player_health.vitals().is_alive(),
             aim_ray,
             weapon: weapon_frame,
+            aim_spread_multiplier,
             shot: first_target_impact,
             tracer,
             projectile_impacts,
