@@ -591,8 +591,8 @@ impl FpsRuntime {
                 .apply_damage_event(event, modifiers)
                 .map_err(FpsRuntimeError::Damage)?;
             damage.push(FpsDamageFeedback::from_resolution(event, resolution));
-            // The legacy caster attaches its debuff after a successful hit roll,
-            // before Char.damage can early-return for target invulnerability.
+            // The ability chance roll is carried by EnemyAttackEvent; attach the
+            // resulting buff before Char.damage-style invulnerability handling.
             if let Some(effect) = attack.status_effect {
                 self.player_status_effects.apply(effect);
             }
