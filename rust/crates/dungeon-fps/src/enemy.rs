@@ -1070,7 +1070,7 @@ mod tests {
 
         assert!(
             magic_hits >= melee_hits + 10,
-            "MAGIC_BOLT must have a measurably higher hit rate:              magic={magic_hits}, melee={melee_hits}"
+            "magic={magic_hits}, melee={melee_hits}"
         );
     }
 
