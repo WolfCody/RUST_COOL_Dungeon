@@ -45,6 +45,7 @@ pub enum PathError {
     DimensionOverflow,
     PassabilityLengthMismatch { expected: usize, actual: usize },
     GoalMaskLengthMismatch { expected: usize, actual: usize },
+    OccupancyMaskLengthMismatch { expected: usize, actual: usize },
     DistanceBufferLengthMismatch { expected: usize, actual: usize },
     QueueBufferLengthMismatch { expected: usize, actual: usize },
     CellIndexOverflow,
@@ -66,6 +67,9 @@ impl core::fmt::Display for PathError {
             ),
             Self::GoalMaskLengthMismatch { expected, actual } => {
                 write!(f, "goal mask has length {actual}, expected {expected}")
+            }
+            Self::OccupancyMaskLengthMismatch { expected, actual } => {
+                write!(f, "occupancy mask has length {actual}, expected {expected}")
             }
             Self::DistanceBufferLengthMismatch { expected, actual } => {
                 write!(
@@ -820,6 +824,63 @@ pub fn get_step_back(
     }
 }
 
+/// Select the legacy retreat step while rejecting occupied candidate cells.
+///
+/// This is the coarse-grained Rust equivalent of `Dungeon.flee`: Java supplies
+/// the movement passability and actor-occupancy snapshots, and Rust owns the
+/// retry loop. Occupied cells are removed only when the currently selected
+/// retreat step lands on one, matching the original Java behavior.
+pub fn get_flee_step(
+    width: usize,
+    height: usize,
+    passable: &mut [bool],
+    occupied: &[bool],
+    cur: PointI,
+    from: PointI,
+    lookahead: u32,
+    can_approach_from_pos: bool,
+    chars: bool,
+) -> Result<Option<PointI>, PathError> {
+    let shape = GridShape::new(width, height)?;
+    validate_passability(shape, passable)?;
+    if occupied.len() != shape.len {
+        return Err(PathError::OccupancyMaskLengthMismatch {
+            expected: shape.len,
+            actual: occupied.len(),
+        });
+    }
+
+    // Validate both points before get_step_back is allowed to mutate passability.
+    shape.index_of(cur)?;
+    shape.index_of(from)?;
+
+    for _ in 0..shape.len {
+        let Some(step) = get_step_back(
+            width,
+            height,
+            passable,
+            cur,
+            from,
+            lookahead,
+            can_approach_from_pos,
+        )?
+        else {
+            return Ok(None);
+        };
+        let step_index = shape.index_of(step)?;
+        if !chars || !occupied[step_index] {
+            return Ok(Some(step));
+        }
+
+        // Dungeon.flee retries only when the selected tile is occupied.
+        passable[step_index] = false;
+    }
+
+    // Every candidate cell was blocked by occupancy. The bounded loop keeps
+    // malformed inputs from turning this adapter into an unbounded retry.
+    Ok(None)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1285,6 +1346,138 @@ mod tests {
         .unwrap();
 
         assert_eq!(step, None);
+    }
+
+    #[test]
+    fn flee_step_retries_only_when_the_selected_tile_is_occupied() {
+        let width = 7;
+        let height = 7;
+        let current = PointI::new(3, 3);
+        let threat = PointI::new(3, 1);
+        let mut first_passable = vec![true; width * height];
+        let first_step = get_step_back(
+            width,
+            height,
+            &mut first_passable,
+            current,
+            threat,
+            8,
+            true,
+        )
+        .unwrap()
+        .expect("open grid must provide an initial retreat step");
+        let first_index = first_step.y as usize * width + first_step.x as usize;
+
+        let mut occupied = vec![false; width * height];
+        occupied[first_index] = true;
+
+        // Mirror the old Java while-loop as the reference behavior.
+        let mut expected_passable = vec![true; width * height];
+        let expected = loop {
+            let next = get_step_back(
+                width,
+                height,
+                &mut expected_passable,
+                current,
+                threat,
+                8,
+                true,
+            )
+            .unwrap();
+            match next {
+                Some(point) => {
+                    let index = point.y as usize * width + point.x as usize;
+                    if occupied[index] {
+                        expected_passable[index] = false;
+                        continue;
+                    }
+                    break Some(point);
+                }
+                None => break None,
+            }
+        };
+
+        let mut actual_passable = vec![true; width * height];
+        let actual = get_flee_step(
+            width,
+            height,
+            &mut actual_passable,
+            &occupied,
+            current,
+            threat,
+            8,
+            true,
+            true,
+        )
+        .unwrap();
+
+        assert_eq!(actual, expected);
+        assert_eq!(actual_passable, expected_passable);
+        assert_ne!(actual, Some(first_step));
+    }
+
+    #[test]
+    fn flee_step_ignores_occupancy_when_character_blocking_is_disabled() {
+        let width = 7;
+        let height = 7;
+        let current = PointI::new(3, 3);
+        let threat = PointI::new(3, 1);
+        let mut baseline_passable = vec![true; width * height];
+        let expected = get_step_back(
+            width,
+            height,
+            &mut baseline_passable,
+            current,
+            threat,
+            4,
+            false,
+        )
+        .unwrap();
+
+        let occupied = vec![true; width * height];
+        let mut actual_passable = vec![true; width * height];
+        let actual = get_flee_step(
+            width,
+            height,
+            &mut actual_passable,
+            &occupied,
+            current,
+            threat,
+            4,
+            false,
+            false,
+        )
+        .unwrap();
+
+        assert_eq!(actual, expected);
+        assert_eq!(actual_passable, baseline_passable);
+    }
+
+    #[test]
+    fn flee_step_rejects_mismatched_occupancy_before_mutating_passability() {
+        let mut passable = [true; 9];
+        let before = passable;
+        let error = get_flee_step(
+            3,
+            3,
+            &mut passable,
+            &[false; 8],
+            PointI::new(1, 1),
+            PointI::new(2, 2),
+            4,
+            true,
+            true,
+        )
+        .unwrap_err();
+
+        assert_eq!(
+            error,
+            PathError::OccupancyMaskLengthMismatch {
+                expected: 9,
+                actual: 8
+            }
+        );
+        assert_eq!(passable, before);
     }
 
     #[test]
