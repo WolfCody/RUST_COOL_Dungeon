@@ -1515,6 +1515,214 @@ fn build_ak102_mesh_procedural() -> Result<ViewmodelMesh, ViewmodelError> {
 /// Build the Saiga-12 as a separate shotgun silhouette rather than deforming
 /// the AK receiver. It shares only the operator's hand rig and local-axis contract.
 fn build_saiga12_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
+    match build_saiga12_imported_mesh() {
+        Ok(mesh) => Ok(mesh),
+        Err(_) => build_saiga12_mesh_procedural(),
+    }
+}
+
+/// Load the user-supplied, named-part graphite Saiga-12 OBJ and keep its
+/// magazine/charging handle independently animated by the shared Rust rig.
+fn build_saiga12_imported_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
+    const SOURCE: &str = include_str!("../assets/models/saiga12/saiga12.obj");
+    let mut source_vertices: Vec<[f32; 3]> = Vec::with_capacity(400);
+    let mut triangles = Vec::with_capacity(760);
+    let mut object = String::new();
+    let mut material = String::from("graphite");
+    let mut magazine_points: Vec<[f32; 3]> = Vec::with_capacity(132);
+    let mut saw_magazine = false;
+    let mut saw_charging_handle = false;
+
+    for line in SOURCE.lines() {
+        let mut fields = line.split_whitespace();
+        let Some(kind) = fields.next() else {
+            continue;
+        };
+        match kind {
+            "v" => {
+                let mut values = fields.map(str::parse::<f32>);
+                let x = values
+                    .next()
+                    .ok_or(ViewmodelError::InvalidObjAsset)?
+                    .map_err(|_| ViewmodelError::InvalidObjAsset)?;
+                let y = values
+                    .next()
+                    .ok_or(ViewmodelError::InvalidObjAsset)?
+                    .map_err(|_| ViewmodelError::InvalidObjAsset)?;
+                let z = values
+                    .next()
+                    .ok_or(ViewmodelError::InvalidObjAsset)?
+                    .map_err(|_| ViewmodelError::InvalidObjAsset)?;
+                if !x.is_finite() || !y.is_finite() || !z.is_finite() {
+                    return Err(ViewmodelError::InvalidObjAsset);
+                }
+                source_vertices.push([x, y, z]);
+            }
+            "o" | "g" => {
+                object = fields.collect::<Vec<_>>().join("_");
+            }
+            "usemtl" => {
+                material = fields.next().unwrap_or("graphite").to_owned();
+            }
+            "f" => {
+                let indices = fields
+                    .map(|token| parse_obj_vertex_index(token, source_vertices.len()))
+                    .collect::<Result<Vec<_>, _>>()?;
+                if indices.len() < 3 {
+                    return Err(ViewmodelError::InvalidObjAsset);
+                }
+
+                let part = saiga12_obj_mesh_part(&object);
+                let base_color = saiga12_obj_material_color(&material);
+                if object == "magazine" {
+                    saw_magazine = true;
+                }
+                if object == "charging_handle" {
+                    saw_charging_handle = true;
+                }
+
+                // Triangulate polygon faces as a fan, preserving source winding.
+                for corner in 1..indices.len() - 1 {
+                    let source = [
+                        source_vertices[indices[0]],
+                        source_vertices[indices[corner]],
+                        source_vertices[indices[corner + 1]],
+                    ];
+                    let points = source.map(transform_saiga12_source_vertex);
+                    if points.iter().flatten().any(|value| !value.is_finite()) {
+                        return Err(ViewmodelError::InvalidObjAsset);
+                    }
+                    if part == MeshPart::Magazine {
+                        magazine_points.extend(points);
+                    }
+                    triangles.push(MeshTriangle {
+                        points,
+                        base_color,
+                        part,
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+
+    if source_vertices.len() != 380
+        || triangles.len() != 684
+        || !saw_magazine
+        || !saw_charging_handle
+        || magazine_points.is_empty()
+    {
+        return Err(ViewmodelError::InvalidObjAsset);
+    }
+
+    let magazine_min_x = magazine_points
+        .iter()
+        .map(|point| point[0])
+        .fold(f32::INFINITY, f32::min);
+    let magazine_max_x = magazine_points
+        .iter()
+        .map(|point| point[0])
+        .fold(f32::NEG_INFINITY, f32::max);
+    let magazine_min_y = magazine_points
+        .iter()
+        .map(|point| point[1])
+        .fold(f32::INFINITY, f32::min);
+    let magazine_max_y = magazine_points
+        .iter()
+        .map(|point| point[1])
+        .fold(f32::NEG_INFINITY, f32::max);
+    let magazine_pivot = [
+        (magazine_min_x + magazine_max_x) * 0.5,
+        (magazine_min_y + magazine_max_y) * 0.5,
+    ];
+
+    // The authored model has no mounted light. Keep the game's existing
+    // compact rail light as an attached viewmodel component.
+    append_flashlight_box(
+        &mut triangles,
+        [0.88, 0.105, 0.190],
+        [0.11, 0.032, 0.060],
+        [0.024, 0.029, 0.034],
+    );
+    append_flashlight_tube_x(
+        &mut triangles,
+        WeaponTubeX {
+            start_x: 0.98,
+            end_x: 1.22,
+            center_y: 0.105,
+            center_z: 0.205,
+            radius_y: 0.047,
+            radius_z: 0.047,
+            color: [0.039, 0.046, 0.052],
+        },
+    );
+
+    // Keep the current wolf forearms/paws in the same transform as the
+    // imported firearm. Small per-hand offsets place the grip paw on the
+    // supplied pistol grip and the support paw under its fore-end.
+    let paws_start = triangles.len();
+    append_wolf_paws(&mut triangles);
+    for triangle in &mut triangles[paws_start..] {
+        let offset_x = match triangle.part {
+            MeshPart::GripPaw => 0.18,
+            MeshPart::SupportPaw => 0.12,
+            _ => 0.0,
+        };
+        if offset_x != 0.0 {
+            for point in &mut triangle.points {
+                point[0] += offset_x;
+            }
+        }
+    }
+
+    if triangles.len() > MAX_VIEWMODEL_TRIANGLES {
+        return Err(ViewmodelError::OutputBufferTooSmall);
+    }
+
+    Ok(ViewmodelMesh {
+        triangles,
+        muzzle_socket: transform_saiga12_source_vertex([0.0, 0.028, -0.640]),
+        magazine_pivot,
+        support_magazine_shift_x: -0.12,
+        support_bolt_shift_x: -0.22,
+        support_bolt_shift_y: 0.15,
+    })
+}
+
+/// The OBJ uses X as weapon width, Y as up and Z from muzzle (-Z) to stock
+/// (+Z). Convert to the shared +X stock-to-muzzle, +Y up, +Z width contract.
+const SAIGA12_SOURCE_SCALE: f32 = 4.8;
+
+fn transform_saiga12_source_vertex(vertex: [f32; 3]) -> [f32; 3] {
+    [
+        -vertex[2] * SAIGA12_SOURCE_SCALE,
+        (vertex[1] - 0.02) * SAIGA12_SOURCE_SCALE,
+        vertex[0] * SAIGA12_SOURCE_SCALE,
+    ]
+}
+
+fn saiga12_obj_material_color(material: &str) -> [f32; 3] {
+    // Darkened diffuse values from the supplied saiga12.mtl to retain the
+    // game's graphite/polymer palette under the bright foreground pass.
+    match material {
+        "graphite" => [0.066, 0.070, 0.076],
+        "polymer" => [0.039, 0.041, 0.044],
+        "steel" => [0.125, 0.133, 0.140],
+        _ => [0.060, 0.064, 0.070],
+    }
+}
+
+fn saiga12_obj_mesh_part(object: &str) -> MeshPart {
+    if object == "charging_handle" {
+        MeshPart::Bolt
+    } else if object == "magazine" {
+        MeshPart::Magazine
+    } else {
+        MeshPart::Receiver
+    }
+}
+
+fn build_saiga12_mesh_procedural() -> Result<ViewmodelMesh, ViewmodelError> {
     const RECEIVER: [f32; 3] = [0.075, 0.085, 0.094];
     const STEEL: [f32; 3] = [0.125, 0.139, 0.150];
     const POLYMER: [f32; 3] = [0.026, 0.031, 0.037];
