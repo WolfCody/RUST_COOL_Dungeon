@@ -1,234 +1,77 @@
-//! Deterministic PCM sample generation shared by Android audio backends.
+//! Pure-Rust audio DSP and grid acoustics.
 //!
-//! The Kira backend decodes these WAV buffers once during scene initialization.
-//! The legacy LibGDX fallback plays the exact same buffers on devices where
-//! native AAudio is unavailable. No platform or third-party audio dependency
-//! is required.
+//! Weapon reports must originate from approved recordings. The compatibility
+//! JNI sample helpers below now return digital silence rather than procedural
+//! imitation sounds; active FPS playback supplies licensed/attributed recordings.
+
+pub mod acoustics;
+pub mod dsp;
 
 const SAMPLE_RATE: u32 = 44_100;
 
-#[inline]
-fn early_reflection(time: f32, delay: f32, frequency: f32, gain: f32, decay: f32) -> f32 {
-    let local_time = time - delay;
-    if local_time <= 0.0 {
-        return 0.0;
-    }
-    let envelope = (-local_time / decay.max(0.001)).exp();
-    (core::f32::consts::TAU * frequency * local_time).sin() * gain * envelope
-}
-
-#[inline]
-fn noise(random: &mut u32) -> f32 {
-    *random ^= *random << 13;
-    *random ^= *random >> 17;
-    *random ^= *random << 5;
-    (*random & 0xffff) as f32 / 32_767.5 - 1.0
-}
-
-#[inline]
-fn to_pcm(sample: f32) -> i16 {
-    let clipped = (sample * 1.35).tanh() / 1.35_f32.tanh();
-    (clipped.clamp(-1.0, 1.0) * 30_500.0).round() as i16
-}
-
-fn to_wave(samples: &[i16]) -> Vec<u8> {
-    let data_length = samples.len() * 2;
+/// A short, valid PCM silence buffer retained for legacy JNI binary compatibility.
+/// Silence is preferable to fabricating a weapon, casing, or footstep recording.
+fn compatibility_silence() -> Vec<u8> {
+    let frames = SAMPLE_RATE as usize / 10;
+    let data_length = frames * 2;
     let mut wave = vec![0_u8; 44 + data_length];
     wave[0..4].copy_from_slice(b"RIFF");
     wave[4..8].copy_from_slice(&(36_u32 + data_length as u32).to_le_bytes());
     wave[8..12].copy_from_slice(b"WAVE");
     wave[12..16].copy_from_slice(b"fmt ");
     wave[16..20].copy_from_slice(&16_u32.to_le_bytes());
-    wave[20..22].copy_from_slice(&1_u16.to_le_bytes()); // PCM
-    wave[22..24].copy_from_slice(&1_u16.to_le_bytes()); // Mono
+    wave[20..22].copy_from_slice(&1_u16.to_le_bytes());
+    wave[22..24].copy_from_slice(&1_u16.to_le_bytes());
     wave[24..28].copy_from_slice(&SAMPLE_RATE.to_le_bytes());
     wave[28..32].copy_from_slice(&(SAMPLE_RATE * 2).to_le_bytes());
     wave[32..34].copy_from_slice(&2_u16.to_le_bytes());
     wave[34..36].copy_from_slice(&16_u16.to_le_bytes());
     wave[36..40].copy_from_slice(b"data");
     wave[40..44].copy_from_slice(&(data_length as u32).to_le_bytes());
-
-    for (index, sample) in samples.iter().enumerate() {
-        let offset = 44 + index * 2;
-        wave[offset..offset + 2].copy_from_slice(&sample.to_le_bytes());
-    }
     wave
 }
 
-#[inline]
-fn click(time: f32, start: f32, decay: f32, amplitude: f32, frequency: f32) -> f32 {
-    let local = time - start;
-    if local < 0.0 {
-        return 0.0;
-    }
-    let envelope = (-local / decay.max(0.001)).exp();
-    let phase = core::f32::consts::TAU * frequency * local;
-    let fundamental = phase.sin();
-    let overtone = (phase * 2.37).sin();
-    amplitude * envelope * (0.72 * fundamental + 0.28 * overtone)
-}
-
-/// Generate a distinct, heavier synthetic 12-gauge Saiga-style report.
-/// This is a procedural fallback, not a claim to be an authentic field recording.
+/// Deprecated compatibility entry point. Use a real recorded Saiga-12 report.
+#[deprecated(note = "use an approved recorded Saiga-12 sample; this returns silence")]
 pub fn synthesize_saiga12_shot() -> Vec<u8> {
-    let duration = 0.92_f32;
-    let count = (SAMPLE_RATE as f32 * duration) as usize;
-    let mut samples = Vec::with_capacity(count);
-    let mut random = 0x012A_65A1_u32;
-
-    for index in 0..count {
-        let time = index as f32 / SAMPLE_RATE as f32;
-        let broadband = noise(&mut random);
-        let crack = broadband * 0.78 * (-time * 112.0).exp();
-        let low_body = (core::f32::consts::TAU * 43.0 * time).sin() * 0.48 * (-time * 4.2).exp();
-        let mid_body = (core::f32::consts::TAU * 76.0 * time).sin() * 0.25 * (-time * 6.0).exp();
-        let short_pressure =
-            (core::f32::consts::TAU * 220.0 * time).sin() * 0.12 * (-time * 25.0).exp();
-        let receiver = click(time, 0.032, 0.052, 0.11, 1_440.0);
-        let reflections = early_reflection(time, 0.064, 91.0, 0.16, 0.16)
-            + early_reflection(time, 0.142, 67.0, 0.11, 0.22)
-            + early_reflection(time, 0.268, 49.0, 0.075, 0.29)
-            + early_reflection(time, 0.405, 38.0, 0.045, 0.34);
-        let tail_envelope = if time > 0.25 {
-            (-(time - 0.25) * 3.1).exp()
-        } else {
-            0.0
-        };
-        let room = broadband * 0.055 * tail_envelope;
-        let sum = crack + low_body + mid_body + short_pressure + receiver + reflections + room;
-        samples.push(to_pcm(sum));
-    }
-    to_wave(&samples)
+    compatibility_silence()
 }
 
-/// Independent shell/hull ejection and landing sound.
-/// kind 0 is a small metallic rifle casing; kind 1 is a larger polymer shotgun hull.
+/// Deprecated compatibility entry point. Metallic casing playback is disabled
+/// until a verified, material-matched field recording is available.
+#[deprecated(note = "casing playback is intentionally silent until recorded foley is approved")]
 pub fn synthesize_shell_casing(kind: u8) -> Option<Vec<u8>> {
-    if kind > 1 {
-        return None;
-    }
-    let duration = if kind == 0 { 0.58_f32 } else { 0.46_f32 };
-    let count = (SAMPLE_RATE as f32 * duration) as usize;
-    let mut samples = Vec::with_capacity(count);
-    let mut random = 0xCA51_0001_u32 ^ u32::from(kind);
-
-    for index in 0..count {
-        let time = index as f32 / SAMPLE_RATE as f32;
-        let noise = noise(&mut random);
-        let (first, second, third, ring) = if kind == 0 {
-            (0.035_f32, 0.172_f32, 0.294_f32, 2_650.0_f32)
-        } else {
-            (0.028_f32, 0.138_f32, 0.242_f32, 1_280.0_f32)
-        };
-        let scrape = if time < 0.11 {
-            noise * 0.055 * (-(time * 18.0)).exp()
-        } else {
-            0.0
-        };
-        let first_hit = click(time, first, 0.020, 0.22, ring);
-        let second_hit = click(time, second, 0.027, 0.14, ring * 0.82);
-        let third_hit = click(time, third, 0.034, 0.085, ring * 0.67);
-        let low_contact = click(
-            time,
-            second + 0.006,
-            0.042,
-            if kind == 0 { 0.07 } else { 0.13 },
-            if kind == 0 { 420.0 } else { 235.0 },
-        );
-        let roll = if time > third {
-            noise * 0.016 * (-(time - third) * 16.0).exp()
-        } else {
-            0.0
-        };
-        samples.push(to_pcm(
-            scrape + first_hit + second_hit + third_hit + low_contact + roll,
-        ));
-    }
-    Some(to_wave(&samples))
+    (kind <= 1).then(compatibility_silence)
 }
 
-/// Procedural stone-floor footstep, with three deterministic phase variants.
+/// Deprecated compatibility entry point. Use the bundled recorded footstep takes.
+#[deprecated(note = "use approved recorded footstep takes; this returns silence")]
 pub fn synthesize_footstep(variation: u8) -> Vec<u8> {
-    let duration = 0.245_f32;
-    let count = (SAMPLE_RATE as f32 * duration) as usize;
-    let mut samples = Vec::with_capacity(count);
-    let mut random = 0xF007_5700_u32 ^ u32::from(variation);
-    let pitch = 1.0 + (f32::from(variation % 3) - 1.0) * 0.045;
-
-    for index in 0..count {
-        let time = index as f32 / SAMPLE_RATE as f32;
-        let transient = noise(&mut random) * 0.20 * (-time * 105.0).exp();
-        let heel = click(time, 0.004, 0.035, 0.23, 92.0 * pitch);
-        let sole = click(time, 0.038, 0.060, 0.12, 165.0 * pitch);
-        let grit_envelope = if (0.018..0.12).contains(&time) {
-            (core::f32::consts::PI * ((time - 0.018) / 0.102)).sin()
-        } else {
-            0.0
-        };
-        let grit = noise(&mut random) * 0.07 * grit_envelope;
-        let room = early_reflection(time, 0.052, 185.0, 0.025, 0.075);
-        samples.push(to_pcm(transient + heel + sole + grit + room));
-    }
-    to_wave(&samples)
+    let _ = variation;
+    compatibility_silence()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        synthesize_footstep, synthesize_saiga12_shot, synthesize_shell_casing, SAMPLE_RATE,
-    };
+    use super::*;
 
-    fn assert_pcm_wave(wave: &[u8], expected_frames: usize) {
+    fn assert_pcm_silence(wave: &[u8]) {
         assert_eq!(&wave[0..4], b"RIFF");
         assert_eq!(&wave[8..12], b"WAVE");
-        assert_eq!(&wave[12..16], b"fmt ");
-        assert_eq!(u16::from_le_bytes([wave[20], wave[21]]), 1);
-        assert_eq!(u16::from_le_bytes([wave[22], wave[23]]), 1);
-        assert_eq!(
-            u32::from_le_bytes(wave[24..28].try_into().unwrap()),
-            SAMPLE_RATE
-        );
-        assert_eq!(u16::from_le_bytes([wave[34], wave[35]]), 16);
         assert_eq!(&wave[36..40], b"data");
-        assert_eq!(wave.len(), 44 + expected_frames * 2);
-        assert_eq!(
-            u32::from_le_bytes(wave[40..44].try_into().unwrap()) as usize,
-            expected_frames * 2
-        );
+        assert!(wave.len() > 44);
+        assert!(wave[44..].iter().all(|byte| *byte == 0));
     }
 
     #[test]
-    fn saiga_shot_shells_and_footsteps_are_valid_distinct_pcm_assets() {
-        let saiga = synthesize_saiga12_shot();
-        assert!(saiga.len() > 44 + (SAMPLE_RATE as usize / 2) * 2);
-        assert_pcm_wave(&saiga, (SAMPLE_RATE as f32 * 0.92) as usize);
-
-        let rifle_shell = synthesize_shell_casing(0).unwrap();
-        let shotgun_shell = synthesize_shell_casing(1).unwrap();
-        assert_pcm_wave(&rifle_shell, (SAMPLE_RATE as f32 * 0.58) as usize);
-        assert_pcm_wave(&shotgun_shell, (SAMPLE_RATE as f32 * 0.46) as usize);
-        assert_ne!(rifle_shell, shotgun_shell);
-        assert!(synthesize_shell_casing(2).is_none());
-
-        let step_a = synthesize_footstep(0);
-        let step_b = synthesize_footstep(1);
-        let step_c = synthesize_footstep(2);
-        assert_pcm_wave(&step_a, (SAMPLE_RATE as f32 * 0.245) as usize);
-        assert_ne!(step_a, step_b);
-        assert_ne!(step_b, step_c);
-    }
-
-    #[test]
-    fn generated_pcm_never_contains_an_invalid_header_or_empty_data() {
-        let samples = [
-            synthesize_saiga12_shot(),
-            synthesize_shell_casing(0).unwrap(),
-            synthesize_footstep(0),
-        ];
-        for sample in samples {
-            assert!(sample.len() > 44);
-            assert_eq!(&sample[0..4], b"RIFF");
-            assert_eq!(&sample[8..12], b"WAVE");
+    fn legacy_synthetic_weapon_and_foley_helpers_are_silent() {
+        #[allow(deprecated)]
+        {
+            assert_pcm_silence(&synthesize_saiga12_shot());
+            assert_pcm_silence(&synthesize_shell_casing(0).unwrap());
+            assert_pcm_silence(&synthesize_shell_casing(1).unwrap());
+            assert_pcm_silence(&synthesize_footstep(0));
+            assert!(synthesize_shell_casing(2).is_none());
         }
     }
 }
