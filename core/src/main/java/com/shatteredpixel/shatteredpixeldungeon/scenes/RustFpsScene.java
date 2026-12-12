@@ -760,6 +760,8 @@ public final class RustFpsScene extends PixelScene {
         }
         int[] tileTypes = activeLevelSnapshot.captureCurrentTileTypes();
         boolean[] solid = activeLevelSnapshot.captureCurrentSolid();
+        boolean[][] ballisticaFlags = activeLevelSnapshot.captureCurrentBallisticaFlags();
+        int[] staticOccupiedCells = activeLevelSnapshot.captureCurrentStaticOccupiedCells();
         int[] enemyData = activeLevelSnapshot.captureCurrentEnemyData();
         int[] itemData = activeLevelSnapshot.captureCurrentItemData();
         int[] itemSpriteIds = activeLevelSnapshot.captureCurrentItemSpriteIds();
@@ -769,10 +771,15 @@ public final class RustFpsScene extends PixelScene {
         // Keep the adapter's walkability cache current for the next actor sync.
         System.arraycopy(tileTypes, 0, activeLevelSnapshot.tileTypes, 0, tileTypes.length);
         System.arraycopy(solid, 0, activeLevelSnapshot.solid, 0, solid.length);
+        System.arraycopy(ballisticaFlags[0], 0, activeLevelSnapshot.ballisticaSolid, 0, solid.length);
+        System.arraycopy(ballisticaFlags[1], 0, activeLevelSnapshot.passable, 0, solid.length);
+        System.arraycopy(ballisticaFlags[2], 0, activeLevelSnapshot.avoid, 0, solid.length);
+        activeLevelSnapshot.staticOccupiedCells = staticOccupiedCells;
 
         Hero hero = Dungeon.hero;
         bridge.syncCampaignSnapshot(playerX, playerY, Math.max(0, hero.HP),
-                hero.isAlive(), tileTypes, solid, enemyData, itemData);
+                hero.isAlive(), tileTypes, solid, ballisticaFlags[0], ballisticaFlags[1],
+                ballisticaFlags[2], staticOccupiedCells, enemyData, itemData);
 
         // Rust may relocate the player to the nearest free cell if a campaign
         // callback has just made the traversed cell blocked (for example, a
