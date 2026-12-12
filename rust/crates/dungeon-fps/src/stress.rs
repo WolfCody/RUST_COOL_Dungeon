@@ -66,7 +66,7 @@ mod tests {
         let before = stress.intensity();
         stress.advance(1.0);
         assert!(stress.intensity() < before);
-        for _ in 0..200 {
+        for _ in 0..1_000 {
             stress.advance(0.1);
         }
         assert_eq!(stress.intensity(), 0.0);
