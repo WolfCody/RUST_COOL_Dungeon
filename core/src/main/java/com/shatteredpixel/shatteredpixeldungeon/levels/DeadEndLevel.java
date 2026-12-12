@@ -76,7 +76,14 @@ public class DeadEndLevel extends Level {
 
 		//different exit behaviour depending on main branch or side one
 		if (Dungeon.branch == 0) {
-			transitions.add(new LevelTransition(this, entrance, LevelTransition.Type.REGULAR_ENTRANCE));
+			if (Dungeon.depth == 0) {
+				// Floor 0 is the surface. Its entrance returns directly to floor 1.
+				transitions.add(new LevelTransition(this, entrance,
+						LevelTransition.Type.REGULAR_ENTRANCE, 1, 0,
+						LevelTransition.Type.REGULAR_EXIT));
+			} else {
+				transitions.add(new LevelTransition(this, entrance, LevelTransition.Type.REGULAR_ENTRANCE));
+			}
 		} else {
 			transitions.add(new LevelTransition(this,
 					entrance,
