@@ -265,7 +265,8 @@ public final class RustFpsBridge implements AutoCloseable {
     public void step(float deltaSeconds, float moveForward, float moveRight,
                      float lookX, float lookY, float leanAxis, boolean sprint,
                      boolean triggerHeld, boolean reloadPressed,
-                     boolean flashlightTogglePressed, boolean weaponSwitchPressed) {
+                     boolean flashlightTogglePressed, boolean weaponSwitchPressed,
+                     int playerDefenseSkill) {
         requireOpen();
         int diagnosticStep = diagnosticStepCount + 1;
         boolean checkpoint = diagnosticStep <= 8;
@@ -274,7 +275,8 @@ public final class RustFpsBridge implements AutoCloseable {
         }
         boolean nativeStepSucceeded = nativeStep(handle, deltaSeconds, moveForward, moveRight,
                 lookX, lookY, leanAxis, sprint, triggerHeld, reloadPressed,
-                flashlightTogglePressed, weaponSwitchPressed, state, ak47GpuVertices);
+                flashlightTogglePressed, weaponSwitchPressed, playerDefenseSkill,
+                state, ak47GpuVertices);
         if (checkpoint) {
             diagnosticStepCount = diagnosticStep;
         }
@@ -524,7 +526,7 @@ public final class RustFpsBridge implements AutoCloseable {
             float moveForward, float moveRight, float lookX, float lookY, float leanAxis,
             boolean sprint, boolean triggerHeld, boolean reloadPressed,
             boolean flashlightTogglePressed, boolean weaponSwitchPressed,
-            float[] output, float[] weaponOutput);
+            int playerDefenseSkill, float[] output, float[] weaponOutput);
     private static native boolean nativeSyncCampaignSnapshot(long handle,
             float playerX, float playerY, int playerHp, boolean playerAlive,
             int[] tileTypes, boolean[] solid, int[] enemyData, int[] itemData,
