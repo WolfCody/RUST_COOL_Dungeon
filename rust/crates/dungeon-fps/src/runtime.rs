@@ -9,7 +9,8 @@
 use crate::combat::{CombatError, CombatProfile, ShotImpact};
 use crate::controller::{ControlInput, ControllerError, GridCollision, PlayerController, Vec2};
 use crate::enemy::{
-    EnemyAttackEvent, EnemyBrain, EnemyError, EnemyFrame, EnemyPerception, NoiseStimulus,
+    EnemyAttackEvent, EnemyBrain, EnemyError, EnemyFrame, EnemyPerception, EnemyStatusEffect,
+    NoiseStimulus,
 };
 use crate::hitscan::{resolve_hitscan, CylinderHitbox, HitscanHit};
 use crate::projectile::{Projectile, ProjectileError, ProjectileImpact, ProjectileSystem};
@@ -17,6 +18,63 @@ use crate::ray::AimRay;
 use crate::target_damage::{FpsDamageEvent, FpsDamageKind, FpsTargetState, TargetDamageError};
 use crate::weapon::{WeaponError, WeaponFrame, WeaponInput, WeaponState};
 use dungeon_core::character_damage::{DamageModifiers, DamageResolution};
+
+/// Active campaign debuffs carried by the Rust-owned FPS player.
+///
+/// Durations use real-time simulation seconds. Degrade is tracked and exposed
+/// to the HUD, but does not change the base FPS weapons until campaign upgrade
+/// levels are represented in the weapon snapshot.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct PlayerStatusEffects {
+    remaining_seconds: [f32; 4],
+}
+
+impl PlayerStatusEffects {
+    fn advance(&mut self, delta_seconds: f32) {
+        for remaining in &mut self.remaining_seconds {
+            *remaining = (*remaining - delta_seconds).max(0.0);
+        }
+    }
+
+    fn apply(&mut self, effect: EnemyStatusEffect) {
+        let slot = effect.snapshot_slot();
+        self.remaining_seconds[slot] =
+            self.remaining_seconds[slot].max(effect.duration_seconds());
+    }
+
+    fn is_active(&self, effect: EnemyStatusEffect) -> bool {
+        self.remaining_seconds[effect.snapshot_slot()] > 0.0
+    }
+
+    fn remaining_seconds(&self, effect: EnemyStatusEffect) -> f32 {
+        self.remaining_seconds[effect.snapshot_slot()]
+    }
+
+    fn outgoing_damage(&self, base_damage: u16) -> u16 {
+        // Weakness reduces the hero's outgoing attack damage by 1/3, matching
+        // Char.attack's 0.67 factor and Java Math.round for positive damage.
+        let multiplier = if self.is_active(EnemyStatusEffect::Weakness) {
+            0.67
+        } else {
+            1.0
+        };
+        ((f32::from(base_damage) * multiplier).round() as u16).max(1)
+    }
+
+    fn spread_multiplier(&self) -> f32 {
+        // Hex lowers the hero's accuracy roll by 20%; wider projectile bloom is
+        // the continuous-FPS analogue of that reduced hit probability.
+        if self.is_active(EnemyStatusEffect::Hex) {
+            1.25
+        } else {
+            1.0
+        }
+    }
+
+    fn is_vulnerable(&self) -> bool {
+        self.is_active(EnemyStatusEffect::Vulnerable)
+    }
+}
 
 /// Per-enemy world query results for the current simulation step.
 ///
@@ -225,6 +283,7 @@ pub struct FpsRuntime {
     combat_profile: CombatProfile,
     projectiles: ProjectileSystem,
     enemies: Vec<FpsEnemyUnit>,
+    player_status_effects: PlayerStatusEffects,
 }
 
 impl FpsRuntime {
@@ -257,6 +316,7 @@ impl FpsRuntime {
             combat_profile,
             projectiles: ProjectileSystem::new(),
             enemies,
+            player_status_effects: PlayerStatusEffects::default(),
         })
     }
 
@@ -307,6 +367,10 @@ impl FpsRuntime {
 
     pub const fn player_health(&self) -> &FpsTargetState {
         &self.player_health
+    }
+
+    pub fn player_status_effect_remaining(&self, effect: EnemyStatusEffect) -> f32 {
+        self.player_status_effects.remaining_seconds(effect)
     }
 
     pub const fn weapon(&self) -> WeaponState {
@@ -377,6 +441,7 @@ impl FpsRuntime {
         input: FpsStepInput<'_>,
         collision: GridCollision<'_>,
     ) -> Result<FpsRuntimeFrame, FpsRuntimeError> {
+        self.player_status_effects.advance(input.delta_seconds);
         self.player
             .update(input.delta_seconds, input.controls, collision)
             .map_err(FpsRuntimeError::Controller)?;
@@ -396,7 +461,11 @@ impl FpsRuntime {
             .weapon
             .advance(input.delta_seconds, input.weapon)
             .map_err(|error| FpsRuntimeError::Combat(CombatError::Weapon(error)))?;
-        if let Some(shot) = weapon_frame.shot {
+        if let Some(mut shot) = weapon_frame.shot {
+            shot.spread_radians = (shot.spread_radians
+                * self.player_status_effects.spread_multiplier())
+                .min(0.5);
+            let shot_damage = self.player_status_effects.outgoing_damage(self.combat_profile.damage);
             // Use the same live target cylinders and wall occlusion as damage
             // resolution to select a target-specific convergence plane.
             let aim_target_distance = if input
@@ -420,7 +489,7 @@ impl FpsRuntime {
                 .spawn_shot(
                     aim_ray,
                     shot,
-                    self.combat_profile.damage,
+                    shot_damage,
                     self.combat_profile.max_range,
                     input.wall_distance,
                     aim_target_distance,
@@ -507,11 +576,25 @@ impl FpsRuntime {
 
         for attack in enemy_attacks {
             let event = FpsDamageEvent::from(attack);
+            let vulnerable_multiplier = [1.33_f32];
+            let pre_resistance_multipliers: &[f32] =
+                if self.player_status_effects.is_vulnerable() {
+                    &vulnerable_multiplier
+                } else {
+                    &[]
+                };
+            let modifiers = DamageModifiers {
+                pre_resistance_multipliers,
+                ..DamageModifiers::neutral()
+            };
             let resolution = self
                 .player_health
-                .apply_damage_event(event, DamageModifiers::neutral())
+                .apply_damage_event(event, modifiers)
                 .map_err(FpsRuntimeError::Damage)?;
             damage.push(FpsDamageFeedback::from_resolution(event, resolution));
+            if let Some(effect) = attack.status_effect {
+                self.player_status_effects.apply(effect);
+            }
         }
 
         Ok(FpsRuntimeFrame {
