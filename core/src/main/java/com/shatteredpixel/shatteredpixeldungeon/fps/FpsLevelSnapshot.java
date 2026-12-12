@@ -676,6 +676,7 @@ public final class FpsLevelSnapshot {
             case CHEST:
             case LOCKED_CHEST:
             case CRYSTAL_CHEST:
+            case TOMB:
             case SKELETON:
             case REMAINS:
                 return true;
