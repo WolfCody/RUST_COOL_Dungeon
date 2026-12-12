@@ -114,6 +114,8 @@ pub struct FpsStepInput<'a> {
     /// None keeps a calibrated camera-relative fallback for platform-independent callers.
     pub muzzle_position: Option<crate::ray::Vec3>,
     pub enemy_senses: &'a [FpsEnemySense],
+    /// Live campaign-derived Hero defense skill for source-compatible enemy hit rolls.
+    pub player_defense_skill: i32,
 }
 
 /// An enemy and its authoritative health/hitbox state.
@@ -671,6 +673,7 @@ impl FpsRuntime {
                 player_position,
                 player_alive,
                 player_visible: sense.player_visible,
+                player_defense_skill: input.player_defense_skill,
                 noise: sense.noise,
             };
             let brain_frame = enemy
@@ -690,6 +693,9 @@ impl FpsRuntime {
         }
 
         for attack in enemy_attacks {
+            if attack.damage == 0 {
+                continue;
+            }
             if attack.style == EnemyAttackStyle::Projectile {
                 let shooter = self
                     .enemies
@@ -874,6 +880,7 @@ mod tests {
             wall_distance,
             muzzle_position: None,
             enemy_senses: senses,
+            player_defense_skill: 5,
         }
     }
 
