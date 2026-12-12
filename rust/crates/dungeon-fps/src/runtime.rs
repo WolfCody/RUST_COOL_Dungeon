@@ -8,6 +8,7 @@
 
 use crate::aim_stability::AimStability;
 use crate::stress::StressResponse;
+use crate::suppression::{SuppressionConfig, SuppressionError, SuppressionState};
 use crate::combat::{
     advance_combat_with_spread_multiplier, CombatError, CombatProfile, ShotImpact,
 };
@@ -270,6 +271,8 @@ pub struct FpsRuntimeFrame {
     pub aim_spread_multiplier: f32,
     /// Damage-driven stress intensity in [0, 1].
     pub stress_intensity: f32,
+    /// Incoming hostile-round suppression intensity in [0, 1].
+    pub suppression_intensity: f32,
     /// Nearest target impact resolved immediately on the firing simulation step.
     pub shot: Option<ShotImpact>,
     /// Presentation-only tracer; does not participate in collision or damage.
@@ -309,6 +312,7 @@ pub enum FpsRuntimeError {
     Projectile(ProjectileError),
     Enemy(EnemyError),
     Damage(TargetDamageError),
+    Suppression(SuppressionError),
 }
 
 /// Authoritative platform-independent FPS simulation state.
@@ -328,6 +332,7 @@ pub struct FpsRuntime {
     player_status_effects: PlayerStatusEffects,
     aim_stability: AimStability,
     stress: StressResponse,
+    suppression: SuppressionState,
 }
 
 impl FpsRuntime {
@@ -363,6 +368,8 @@ impl FpsRuntime {
             player_status_effects: PlayerStatusEffects::default(),
             aim_stability: AimStability::default(),
             stress: StressResponse::default(),
+            suppression: SuppressionState::new(SuppressionConfig::default())
+                .expect("static suppression config is valid"),
         })
     }
 
@@ -522,6 +529,10 @@ impl FpsRuntime {
         let player_hp_before_step = self.player_health.vitals().hp();
         self.player_status_effects.advance(input.delta_seconds);
         self.stress.advance(input.delta_seconds);
+        let suppression_frame = self
+            .suppression
+            .advance(input.delta_seconds)
+            .map_err(FpsRuntimeError::Suppression)?;
         let movement_multiplier = self.player_status_effects.movement_multiplier();
         let mut controls = input.controls;
         controls.move_forward *= movement_multiplier;
@@ -561,7 +572,8 @@ impl FpsRuntime {
             combat_profile,
             self.player_status_effects.spread_multiplier()
                 * aim_spread_multiplier
-                * self.stress.spread_multiplier(),
+                * self.stress.spread_multiplier()
+                * suppression_frame.aim_spread_multiplier,
         )
         .map_err(FpsRuntimeError::Combat)?;
         let weapon_frame = combat_frame.weapon;
@@ -673,6 +685,23 @@ impl FpsRuntime {
             .enemy_projectiles
             .advance(input.delta_seconds, &hostile_targets, collision)
             .map_err(FpsRuntimeError::Projectile)?;
+
+        // Hostile rounds passing close to the player cause suppression without a hit.
+        let player_floor = self.player.floor_height();
+        for projectile in self.enemy_projectiles.active() {
+            if projectile.source_id == 0 {
+                continue;
+            }
+            let dx = projectile.position.x - player_position.x;
+            let dy = projectile.position.y - player_position.y;
+            let dz = projectile.position.z - (player_floor + 0.8);
+            let closest_distance = (dx * dx + dy * dy + dz * dz).sqrt();
+            if closest_distance < 3.5 {
+                self.suppression
+                    .register_near_miss(closest_distance)
+                    .map_err(FpsRuntimeError::Suppression)?;
+            }
+        }
         for impact in projectile_impacts.iter().copied() {
             if impact.target_id != Some(player_id) || !player_alive_before_projectiles {
                 continue;
@@ -819,6 +848,7 @@ impl FpsRuntime {
             weapon: weapon_frame,
             aim_spread_multiplier,
             stress_intensity: self.stress.intensity(),
+            suppression_intensity: self.suppression.intensity(),
             shot: first_target_impact,
             tracer,
             projectile_impacts,
@@ -907,6 +937,7 @@ impl core::fmt::Display for FpsRuntimeError {
             Self::Projectile(error) => write!(f, "projectile simulation failed: {error}"),
             Self::Enemy(error) => write!(f, "enemy update failed: {error}"),
             Self::Damage(error) => write!(f, "damage update failed: {error}"),
+            Self::Suppression(error) => write!(f, "suppression update failed: {error:?}"),
         }
     }
 }
