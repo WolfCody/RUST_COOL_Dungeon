@@ -1635,6 +1635,10 @@ impl AndroidFpsSession {
             .map(|previous| previous.interpolate(current_render_camera, self.interpolation_alpha))
             .unwrap_or(current_render_camera);
 
+        let mut event_flags = self.frame_event_flags;
+        if frame.is_some_and(|value| value.weapon.jammed) {
+            event_flags |= EVENT_WEAPON_JAMMED;
+        }
         let mut snapshot = [0.0_f32; OUTPUT_FLOATS];
         snapshot[..ENEMY_COUNT_INDEX].copy_from_slice(&[
             player.x,
@@ -1669,7 +1673,7 @@ impl AndroidFpsSession {
             frame
                 .map(|value| value.weapon.reload_progress)
                 .unwrap_or(0.0),
-            self.frame_event_flags as f32,
+            event_flags as f32,
         ]);
         snapshot[BOLT_CYCLE_INDEX] = bolt_cycle;
         snapshot[MUZZLE_FLASH_INDEX] = muzzle_flash;
