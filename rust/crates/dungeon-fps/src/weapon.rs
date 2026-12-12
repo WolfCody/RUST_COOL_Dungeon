@@ -100,7 +100,10 @@ pub struct WeaponState {
     recoil_yaw_velocity: f32,
     recoil_roll: f32,
     shot_sequence: u64,
-    barrel_heat: f32,
+    /// Normalized thermal load in [0, 1]; entirely simulation-owned.
+    heat: f32,
+    /// Forced cooling lockout after sustained fire.
+    overheat_remaining: f32,
     jammed: bool,
     jam_clear_remaining: Option<f32>,
 }
@@ -137,10 +140,14 @@ pub struct WeaponFrame {
     pub reload_progress: f32,
     pub reloading: bool,
     pub empty: bool,
+    /// Normalized barrel/receiver heat in [0, 1].
+    pub heat: f32,
+    /// True while thermal protection prevents firing.
+    pub overheated: bool,
+    /// Normalized progress through the forced cooling lockout.
+    pub overheat_progress: f32,
     /// A heat-induced cycling stoppage that must be cleared with the reload action.
     pub jammed: bool,
-    /// Normalized accumulated weapon heat in [0, 1.25].
-    pub heat: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -176,7 +183,8 @@ impl WeaponState {
             recoil_yaw_velocity: 0.0,
             recoil_roll: 0.0,
             shot_sequence: 0,
-            barrel_heat: 0.0,
+            heat: 0.0,
+            overheat_remaining: 0.0,
             jammed: false,
             jam_clear_remaining: None,
         })
@@ -204,6 +212,14 @@ impl WeaponState {
 
     pub const fn recoil(self) -> f32 {
         self.recoil
+    }
+
+    pub const fn heat(self) -> f32 {
+        self.heat
+    }
+
+    pub const fn is_overheated(self) -> bool {
+        self.overheat_remaining > 0.0
     }
 
     pub const fn is_reloading(self) -> bool {
@@ -292,9 +308,21 @@ impl WeaponState {
         }
 
         self.fire_cooldown = (self.fire_cooldown - delta_seconds).max(0.0);
-        self.barrel_heat = (self.barrel_heat - 0.20 * delta_seconds).max(0.0);
         self.recoil = (self.recoil - self.spec.recoil_recovery_per_second * delta_seconds).max(0.0);
         self.advance_camera_spring(delta_seconds);
+
+        // Heat is deterministic and advances on the same fixed step as firing.
+        // Rifle bursts accumulate heat faster than passive cooling; the Saiga's
+        // larger per-shot impulse reflects its slower cadence and heavier action.
+        const HEAT_LIMIT: f32 = 1.0;
+        const LOCKOUT_SECONDS: f32 = 1.65;
+        let (heat_per_shot, cooling_per_second) = if self.spec.semi_automatic {
+            (0.235, 0.34)
+        } else {
+            (0.105, 0.24)
+        };
+        self.heat = (self.heat - cooling_per_second * delta_seconds).max(0.0);
+        self.overheat_remaining = (self.overheat_remaining - delta_seconds).max(0.0);
 
         // A tube-fed shotgun may be topped off one shell at a time. Firing
         // while shells are being inserted cancels the reload immediately.
@@ -375,15 +403,18 @@ impl WeaponState {
             && self.jam_clear_remaining.is_none()
             && !self.jammed
             && self.fire_cooldown <= f32::EPSILON
+            && self.overheat_remaining <= 0.0
             && self.magazine > 0;
         let shot = if trigger_ready {
             self.magazine -= 1;
             self.fire_cooldown = self.spec.fire_interval_seconds()?;
             self.recoil = (self.recoil + self.spec.recoil_per_shot).min(self.spec.max_recoil);
+            self.heat = (self.heat + heat_per_shot).min(HEAT_LIMIT);
+            if self.heat >= HEAT_LIMIT {
+                self.overheat_remaining = LOCKOUT_SECONDS;
+            }
             let (camera_pitch_kick, camera_yaw_kick) = self.apply_camera_kick();
-            let heat_per_shot = if self.spec.pellets_per_shot > 1 { 0.30 } else { 0.16 };
-            self.barrel_heat = (self.barrel_heat + heat_per_shot).clamp(0.0, 1.25);
-            let jam_probability = ((self.barrel_heat - 0.72) * 0.22).clamp(0.0, 0.12);
+            let jam_probability = ((self.heat - 0.72) * 0.22).clamp(0.0, 0.06);
             if deterministic_jam_roll(self.shot_sequence) < jam_probability {
                 self.jammed = true;
             }
@@ -413,8 +444,14 @@ impl WeaponState {
             reload_progress,
             reloading: self.reload_remaining.is_some() || self.jam_clear_remaining.is_some(),
             empty: self.magazine == 0,
+            heat: self.heat,
+            overheated: self.overheat_remaining > 0.0,
+            overheat_progress: if self.overheat_remaining > 0.0 {
+                (1.0 - self.overheat_remaining / LOCKOUT_SECONDS).clamp(0.0, 1.0)
+            } else {
+                0.0
+            },
             jammed: self.jammed,
-            heat: self.barrel_heat,
         })
     }
 }
@@ -479,6 +516,32 @@ mod tests {
         }
         assert_eq!(later_shots, 2);
         assert_eq!(gun.magazine(), 27);
+    }
+
+    #[test]
+    fn sustained_fire_triggers_a_thermal_lockout_and_cooling_restores_fire() {
+        let mut gun = weapon();
+        let mut lockout_seen = false;
+        for _ in 0..600 {
+            let frame = gun.advance(STEP, WeaponInput { trigger_held: true }).unwrap();
+            if frame.overheated {
+                lockout_seen = true;
+                assert!(frame.shot.is_none());
+                assert!(frame.heat <= 1.0);
+                break;
+            }
+        }
+        assert!(lockout_seen, "automatic fire must eventually heat-lock the weapon");
+        for _ in 0..240 {
+            let frame = gun.advance(STEP, WeaponInput::default()).unwrap();
+            if !frame.overheated {
+                assert!(frame.heat < 1.0);
+                let resumed = gun.advance(STEP, WeaponInput { trigger_held: true }).unwrap();
+                assert!(resumed.shot.is_some(), "weapon must fire after cooling");
+                return;
+            }
+        }
+        panic!("thermal lockout did not clear within its bounded duration");
     }
 
     #[test]
@@ -609,25 +672,42 @@ mod tests {
     }
 
     #[test]
-    fn sustained_fire_can_cause_a_stoppage_that_blocks_follow_up_shots() {
+    fn hot_weapon_can_stoppage_and_reload_action_clears_it() {
         let mut gun = weapon();
-        gun.barrel_heat = 1.25;
-        let mut jammed = false;
-        for _ in 0..240 {
-            let frame = gun
-                .advance(STEP, WeaponInput { trigger_held: true })
-                .unwrap();
-            if frame.jammed {
-                jammed = true;
-                break;
-            }
+        gun.heat = 1.0;
+        gun.shot_sequence = 9;
+        let fired = gun
+            .advance(STEP, WeaponInput { trigger_held: true })
+            .unwrap();
+        assert!(fired.shot.is_some());
+        assert!(fired.jammed);
+        assert!(fired.overheated);
+
+        gun.start_reload().unwrap();
+        assert!(gun.is_reloading());
+        for _ in 0..70 {
+            gun.advance(STEP, WeaponInput::default()).unwrap();
         }
-        assert!(
-            jammed,
-            "a sustained hot burst should eventually cause stoppage"
-        );
+        assert!(!gun.jammed);
+        assert!(gun.is_reloading(), "clearing the stoppage should resume reload");
+
+        for _ in 0..300 {
+            gun.advance(STEP, WeaponInput::default()).unwrap();
+        }
+        assert!(!gun.is_reloading());
+        assert!(!gun.is_overheated());
+        let resumed = gun
+            .advance(STEP, WeaponInput { trigger_held: true })
+            .unwrap();
+        assert!(resumed.shot.is_some());
+    }
+
+    #[test]
+    fn jammed_weapon_cannot_fire_or_consume_rounds() {
+        let mut gun = weapon();
+        gun.jammed = true;
         let magazine = gun.magazine();
-        for _ in 0..24 {
+        for _ in 0..20 {
             let frame = gun
                 .advance(STEP, WeaponInput { trigger_held: true })
                 .unwrap();
@@ -635,30 +715,6 @@ mod tests {
             assert!(frame.jammed);
         }
         assert_eq!(gun.magazine(), magazine);
-    }
-
-    #[test]
-    fn reload_action_clears_stoppage_before_resuming_reload() {
-        let mut gun = weapon();
-        gun.barrel_heat = 1.25;
-        let mut jammed = false;
-        for _ in 0..240 {
-            let frame = gun
-                .advance(STEP, WeaponInput { trigger_held: true })
-                .unwrap();
-            if frame.jammed {
-                jammed = true;
-                break;
-            }
-        }
-        assert!(jammed);
-        gun.start_reload().unwrap();
-        assert!(gun.is_reloading());
-        for _ in 0..70 {
-            gun.advance(STEP, WeaponInput::default()).unwrap();
-        }
-        assert!(!gun.is_reloading() || gun.magazine() < gun.spec.magazine_capacity);
-        assert!(!gun.jammed);
     }
 
     #[test]
