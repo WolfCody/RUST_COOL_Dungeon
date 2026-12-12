@@ -618,7 +618,7 @@ impl AndroidFpsSession {
 
     fn sync_campaign_snapshot(&mut self, snapshot: CampaignSyncSnapshot) -> Result<(), String> {
         let CampaignSyncSnapshot {
-            player_position,
+            player_position: requested_player_position,
             player_hp,
             player_alive,
             tile_types,
@@ -668,14 +668,34 @@ impl AndroidFpsSession {
             return Err("FPS campaign item snapshot is invalid".to_owned());
         }
 
+        if !requested_player_position.x.is_finite()
+            || !requested_player_position.y.is_finite()
+            || requested_player_position.x < 0.0
+            || requested_player_position.y < 0.0
+            || requested_player_position.x >= self.width as f32
+            || requested_player_position.y >= self.height as f32
+        {
+            return Err("FPS campaign player position is outside the active map".to_owned());
+        }
+
         let collision =
             GridCollision::with_height_field(self.width, self.height, &solid, &self.height_field)
                 .map_err(|e| e.to_string())?;
-        if player_alive && !collision.can_occupy(player_position, 0.22) {
-            return Err(
-                "Campaign callbacks placed the FPS player inside a blocked cell".to_owned(),
-            );
-        }
+        let player_position = if player_alive
+            && !collision.can_occupy(requested_player_position, 0.22)
+        {
+            nearest_occupiable_player_position(
+                requested_player_position,
+                self.width,
+                self.height,
+                &collision,
+            )
+            .ok_or_else(|| {
+                "Campaign callbacks blocked the FPS player and no safe cell remains".to_owned()
+            })?
+        } else {
+            requested_player_position
+        };
 
         for (cell, new_tile) in tile_types.iter().copied().enumerate() {
             let previous_tile = self.tile_types[cell];
@@ -1638,6 +1658,38 @@ fn vertical_wall_distance(
         // traversal rather than restarting inside the solid cell.
     }
     Ok(None)
+}
+
+/// Find the closest safe cell centre after a legacy campaign callback
+/// changes terrain underneath the live FPS player. This is only used during
+/// campaign reconciliation, never during ordinary movement.
+fn nearest_occupiable_player_position(
+    requested: Vec2,
+    width: usize,
+    height: usize,
+    collision: &GridCollision<'_>,
+) -> Option<Vec2> {
+    let mut nearest: Option<(f32, usize, Vec2)> = None;
+    for y in 0..height {
+        for x in 0..width {
+            let candidate = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
+            if !collision.can_occupy(candidate, 0.22) {
+                continue;
+            }
+            let dx = candidate.x - requested.x;
+            let dy = candidate.y - requested.y;
+            let distance_squared = dx * dx + dy * dy;
+            let cell = y * width + x;
+            let replace = nearest.as_ref().is_none_or(|(best, best_cell, _)| {
+                distance_squared < *best
+                    || (distance_squared == *best && cell < *best_cell)
+            });
+            if replace {
+                nearest = Some((distance_squared, cell, candidate));
+            }
+        }
+    }
+    nearest.map(|(_, _, position)| position)
 }
 
 fn get_session_mut(
@@ -3128,6 +3180,61 @@ mod tests {
     fn campaign_facing_cell_is_resolved_from_the_rust_controller() {
         let session = test_session();
         assert_eq!(session.facing_cell(), 3 * 12 + 2);
+    }
+
+    #[test]
+    fn campaign_sync_recovers_when_callback_blocks_the_current_player_cell() {
+        let mut session = test_session();
+        let original = session.runtime.player_controller().position();
+        let blocked_cell = original.y.floor() as usize * session.width
+            + original.x.floor() as usize;
+        let mut solid = session.solid.clone();
+        solid[blocked_cell] = true;
+
+        let enemy_states = session
+            .runtime
+            .enemies()
+            .iter()
+            .map(|enemy| {
+                (
+                    enemy.brain().position(),
+                    enemy.health().vitals().hp(),
+                    enemy.health().vitals().is_alive(),
+                )
+            })
+            .collect();
+        let result = session.sync_campaign_snapshot(CampaignSyncSnapshot {
+            player_position: original,
+            player_hp: session.runtime.player_health().vitals().hp(),
+            player_alive: true,
+            tile_types: session.tile_types.clone(),
+            solid,
+            enemy_states,
+            enemy_visual_kinds: session.enemy_visual_kinds.clone(),
+            item_snapshots: session.item_snapshots.clone(),
+        });
+
+        assert!(
+            result.is_ok(),
+            "campaign sync should recover instead of crashing: {result:?}"
+        );
+        let corrected = session.runtime.player_controller().position();
+        assert!(
+            (corrected.x - original.x).abs() > f32::EPSILON
+                || (corrected.y - original.y).abs() > f32::EPSILON,
+            "player must leave the newly blocked cell"
+        );
+        let corrected_cell = corrected.y.floor() as usize * session.width
+            + corrected.x.floor() as usize;
+        assert!(!session.solid[corrected_cell]);
+        let collision = GridCollision::with_height_field(
+            session.width,
+            session.height,
+            &session.solid,
+            &session.height_field,
+        )
+        .unwrap();
+        assert!(collision.can_occupy(corrected, 0.22));
     }
 
     #[test]
