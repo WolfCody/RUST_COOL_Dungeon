@@ -725,6 +725,104 @@ mod tests {
     }
 
     #[test]
+    fn player_debuffs_refresh_and_expire_on_the_simulation_clock() {
+        let mut effects = PlayerStatusEffects::default();
+        effects.apply(EnemyStatusEffect::Weakness);
+        assert_eq!(
+            effects.remaining_seconds(EnemyStatusEffect::Weakness),
+            20.0
+        );
+
+        effects.advance(6.0);
+        assert_eq!(
+            effects.remaining_seconds(EnemyStatusEffect::Weakness),
+            14.0
+        );
+        effects.apply(EnemyStatusEffect::Weakness);
+        assert_eq!(
+            effects.remaining_seconds(EnemyStatusEffect::Weakness),
+            20.0
+        );
+
+        effects.advance(20.0);
+        assert_eq!(
+            effects.remaining_seconds(EnemyStatusEffect::Weakness),
+            0.0
+        );
+    }
+
+    #[test]
+    fn weakness_and_hex_change_outgoing_fps_combat_parameters() {
+        let mut effects = PlayerStatusEffects::default();
+        assert_eq!(effects.outgoing_damage(18), 18);
+        assert_eq!(effects.spread_multiplier(), 1.0);
+
+        effects.apply(EnemyStatusEffect::Weakness);
+        effects.apply(EnemyStatusEffect::Hex);
+        assert_eq!(effects.outgoing_damage(18), 12);
+        assert_eq!(effects.spread_multiplier(), 1.25);
+    }
+
+    #[test]
+    fn shaman_vulnerable_debuff_increases_the_next_enemy_hit_and_expires() {
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let player = PlayerController::new(
+            Vec2::new(10.0, 10.0),
+            0.0,
+            ControllerConfig::default(),
+        )
+        .unwrap();
+        let player_health = FpsTargetState::new(1, CharacterVitals::new(100, 100));
+        let weapon = WeaponState::new(AK47_GAMEPLAY_PROFILE, 3, 30).unwrap();
+        let config = EnemyConfig {
+            sight_range: 10.0,
+            attack_range: 7.0,
+            attack_windup_seconds: 0.25,
+            attack_recovery_seconds: 0.5,
+            attack_damage: 10,
+            attack_style: EnemyAttackStyle::MagicBolt,
+            on_hit_status_effect: Some(EnemyStatusEffect::Vulnerable),
+            on_hit_status_chance_percent: 100,
+            ..EnemyConfig::default()
+        };
+        let brain = EnemyBrain::new(7, Vec2::new(10.0, 13.0), config).unwrap();
+        let health = FpsTargetState::new(7, CharacterVitals::new(40, 40));
+        let enemy = FpsEnemyUnit::new(brain, health, 0.4, 0.68, 0.8).unwrap();
+        let mut game = FpsRuntime::new(player, player_health, weapon, COMBAT, vec![enemy]).unwrap();
+        let senses = [FpsEnemySense {
+            enemy_id: 7,
+            player_visible: true,
+            noise: None,
+        }];
+
+        game.step(input(STEP, false, &senses, None), collision)
+            .unwrap();
+        let first_hit = game
+            .step(input(0.25, false, &senses, None), collision)
+            .unwrap();
+        assert_eq!(first_hit.player_hp, 90);
+        assert_eq!(
+            game.player_status_effect_remaining(EnemyStatusEffect::Vulnerable),
+            20.0
+        );
+
+        game.step(input(0.51, false, &senses, None), collision)
+            .unwrap();
+        game.step(input(0.01, false, &senses, None), collision)
+            .unwrap();
+        let second_hit = game
+            .step(input(0.25, false, &senses, None), collision)
+            .unwrap();
+
+        assert_eq!(second_hit.player_hp, 77);
+        assert_eq!(
+            game.player_status_effect_remaining(EnemyStatusEffect::Vulnerable),
+            20.0
+        );
+    }
+
+    #[test]
     fn weapon_spawns_a_projectile_and_damage_waits_for_its_collision() {
         let map = open_collision();
         let collision = GridCollision::new(20, 20, &map).unwrap();
