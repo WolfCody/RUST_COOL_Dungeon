@@ -110,7 +110,11 @@ pub fn shot_mix_from_geometry(
     path: dungeon_audio::acoustics::SoundPath,
     room: dungeon_audio::acoustics::RoomProfile,
 ) -> ShotMix {
-    let distance = if distance.is_finite() { distance.max(0.0) } else { 0.0 };
+    let distance = if distance.is_finite() {
+        distance.max(0.0)
+    } else {
+        0.0
+    };
     let distance_gain = 1.0 / (1.0 + distance / 25.0);
     let transmission = path.attenuation.clamp(0.0, 1.0);
     ShotMix {
