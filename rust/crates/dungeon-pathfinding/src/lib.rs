@@ -643,8 +643,9 @@ pub fn find_path_into<P: PathMaskValue>(
 ///
 /// Unreachable tiles retain `u32::MAX`, mirroring Java's
 /// `Integer.MAX_VALUE` sentinel. The returned target distance is either
-/// `distance[cur] + lookahead` (when the current tile is reachable) or the
-/// greatest reachable distance when it is not.
+/// `distance[cur] + lookahead` when reachable, capped at the outermost
+/// reachable ring when lookahead exceeds the component, or the greatest
+/// reachable distance when `cur` is not reachable from the threat.
 fn build_escape_distance_map(
     shape: GridShape,
     passable: &[bool],
@@ -692,7 +693,12 @@ fn build_escape_distance_map(
         }
     }
 
-    Ok((distances, escape_distance.unwrap_or(last_distance)))
+    // If the requested lookahead extends beyond the reachable component,
+    // retreat to its outermost reachable ring instead of producing no goal.
+    let target_distance = escape_distance
+        .map(|requested| requested.min(last_distance))
+        .unwrap_or(last_distance);
+    Ok((distances, target_distance))
 }
 
 /// Recreate the legacy retreat/step-back selection from `PathFinder`.
@@ -1326,6 +1332,21 @@ mod tests {
 
         assert_eq!(step, Some(PointI::new(3, 0)));
         assert_eq!(passable, [true; 5]);
+    }
+
+    #[test]
+    fn step_back_caps_lookahead_to_the_farthest_reachable_ring() {
+        let mut passable = [true; 49];
+        let current = PointI::new(3, 3);
+        let threat = PointI::new(3, 1);
+
+        let step = get_step_back(7, 7, &mut passable, current, threat, 8, true)
+            .unwrap()
+            .expect("an oversized lookahead should use the reachable outer ring");
+
+        let chebyshev_distance = |a: PointI, b: PointI| (a.x - b.x).abs().max((a.y - b.y).abs());
+        assert_eq!(chebyshev_distance(current, threat), 2);
+        assert_eq!(chebyshev_distance(step, threat), 3);
     }
 
     #[test]
