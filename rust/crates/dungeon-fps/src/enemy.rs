@@ -1008,7 +1008,9 @@ mod tests {
         let mut guaranteed_hit = EnemyBrain::new(101, Vec2::new(2.0, 2.0), config).unwrap();
         let mut low_defense = perception(8.0, 2.0, true);
         low_defense.player_defense_skill = 0;
-        guaranteed_hit.advance(0.01, low_defense, collision).unwrap();
+        guaranteed_hit
+            .advance(0.01, low_defense, collision)
+            .unwrap();
         let hit = guaranteed_hit
             .advance(0.25, low_defense, collision)
             .unwrap()
