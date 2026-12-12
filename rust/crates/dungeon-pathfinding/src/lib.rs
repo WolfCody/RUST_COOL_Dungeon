@@ -1393,17 +1393,10 @@ mod tests {
         let current = PointI::new(2, 0);
         let threat = PointI::new(0, 0);
         let mut first_passable = vec![true; width * height];
-        let first_step = get_step_back(
-            width,
-            height,
-            &mut first_passable,
-            current,
-            threat,
-            1,
-            true,
-        )
-        .unwrap()
-        .expect("the open corridor must provide an initial retreat step");
+        let first_step =
+            get_step_back(width, height, &mut first_passable, current, threat, 1, true)
+                .unwrap()
+                .expect("the open corridor must provide an initial retreat step");
         let first_index = first_step.y as usize * width + first_step.x as usize;
 
         let mut occupied = vec![false; width * height];
