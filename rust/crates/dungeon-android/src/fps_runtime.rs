@@ -3933,6 +3933,47 @@ mod tests {
     }
 
     #[test]
+    fn dm100_keeps_sight_but_cannot_wind_up_through_an_intervening_actor() {
+        let solid = open_test_map();
+        let tile_types = neutral_tile_types(&solid);
+        let mut session = AndroidFpsSession::new(FpsSessionConfig {
+            width: 12,
+            height: 12,
+            world_seed: 0,
+            depth: 0,
+            branch: 0,
+            entrance_cell: 2 * 12 + 2,
+            exit_cell: None,
+            solid,
+            tile_types,
+            height_field: HeightField::flat(12, 12, 0.0, 2.8).unwrap(),
+            player_position: Vec2::new(2.5, 2.5),
+            player_yaw: 0.0,
+            enemy_spawns: vec![(
+                7,
+                Vec2::new(2.5, 7.5),
+                20,
+                enemy_config_from_snapshot(3, 9),
+            )],
+            enemy_visual_kinds: vec![9],
+            item_snapshots: Vec::new(),
+            backpack_items: Vec::new(),
+            player_hp: 100,
+            player_max_hp: 100,
+        })
+        .unwrap();
+
+        let clear = session.enemy_senses().unwrap();
+        assert!(clear[0].player_visible);
+        assert!(clear[0].magic_bolt_path_clear);
+
+        session.static_occupied_cells.push(5 * session.width + 2);
+        let blocked = session.enemy_senses().unwrap();
+        assert!(blocked[0].player_visible);
+        assert!(!blocked[0].magic_bolt_path_clear);
+    }
+
+    #[test]
     fn magic_bolt_uses_live_campaign_occupancy_snapshot() {
         let mut session = test_session();
         let source = session.runtime.enemies()[0].brain().position();
