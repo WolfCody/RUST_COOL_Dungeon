@@ -3318,7 +3318,7 @@ mod tests {
             .unwrap(),
             roll_radians: 0.1,
             offset_x: 0.02,
-            bob_phase: 0.08,
+            bob_phase: core::f32::consts::TAU - 6.2,
             camera_yaw_sway: 0.02,
             viewmodel_lag: ViewmodelLagOffsets {
                 yaw: 0.02,
@@ -3337,7 +3337,12 @@ mod tests {
         assert!(middle.pose.pitch_radians.abs() < 0.0001);
         assert!(middle.roll_radians.abs() < 0.0001);
         assert!(middle.offset_x.abs() < 0.0001);
-        assert!(middle.bob_phase.min(core::f32::consts::TAU - middle.bob_phase) < 0.0001);
+        assert!(
+            middle
+                .bob_phase
+                .min(core::f32::consts::TAU - middle.bob_phase)
+                < 0.0001
+        );
         assert!(middle.camera_yaw_sway.abs() < 0.0001);
         assert!((middle.viewmodel_lag.yaw + 0.01).abs() < 0.0001);
         assert!((middle.viewmodel_lag.pitch - 0.01).abs() < 0.0001);
