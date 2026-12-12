@@ -687,11 +687,7 @@ impl FpsRuntime {
                             shooter_position.y,
                             origin_floor + 0.8,
                         ),
-                        target: Vec3::new(
-                            player_position.x,
-                            player_position.y,
-                            target_floor + 0.8,
-                        ),
+                        target: Vec3::new(player_position.x, player_position.y, target_floor + 0.8),
                         damage: attack.damage,
                         max_distance: shooter_config.attack_range,
                         speed: shooter_config.projectile_speed,
