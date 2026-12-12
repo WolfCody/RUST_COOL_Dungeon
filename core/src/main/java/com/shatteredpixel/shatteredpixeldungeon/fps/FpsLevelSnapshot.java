@@ -764,6 +764,18 @@ public final class FpsLevelSnapshot {
         if ("DM100".equals(name)) {
             return 3;
         }
+        if ("Warlock".equals(name)) {
+            return 4;
+        }
+        if ("RedShaman".equals(name)) {
+            return 5;
+        }
+        if ("BlueShaman".equals(name)) {
+            return 6;
+        }
+        if ("PurpleShaman".equals(name)) {
+            return 7;
+        }
         if ("Rat".equals(name) || "Snake".equals(name) || "Gnoll".equals(name)
                 || "Crab".equals(name) || "Thief".equals(name)) {
             return 1;
