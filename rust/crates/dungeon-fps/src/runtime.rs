@@ -763,27 +763,55 @@ mod tests {
     #[test]
     fn campaign_status_effect_snapshot_restores_remaining_timers() {
         let mut game = runtime(Vec2::new(10.0, 13.0));
-        game.restore_player_status_effects([8.0, 0.0, 12.0, 4.0])
+        game.restore_player_status_effects([8.0, 10.0, 12.0, 4.0])
             .unwrap();
-        assert_eq!(game.player_status_effect_remaining(EnemyStatusEffect::Weakness), 8.0);
-        assert_eq!(game.player_status_effect_remaining(EnemyStatusEffect::Hex), 12.0);
-        assert_eq!(game.player_status_effect_remaining(EnemyStatusEffect::Degrade), 4.0);
+        assert_eq!(
+            game.player_status_effect_remaining(EnemyStatusEffect::Weakness),
+            8.0
+        );
+        assert_eq!(
+            game.player_status_effect_remaining(EnemyStatusEffect::Vulnerable),
+            10.0
+        );
+        assert_eq!(
+            game.player_status_effect_remaining(EnemyStatusEffect::Hex),
+            12.0
+        );
+        assert_eq!(
+            game.player_status_effect_remaining(EnemyStatusEffect::Degrade),
+            4.0
+        );
 
         assert_eq!(
             game.restore_player_status_effects([1.0, -1.0, 0.0, 0.0]),
             Err(FpsRuntimeError::InvalidPlayerStatusEffectDuration)
         );
         // Invalid input is atomic: no previously restored timer is overwritten.
-        assert_eq!(game.player_status_effect_remaining(EnemyStatusEffect::Weakness), 8.0);
+        assert_eq!(
+            game.player_status_effect_remaining(EnemyStatusEffect::Weakness),
+            8.0
+        );
 
         let map = open_collision();
         let collision = GridCollision::new(20, 20, &map).unwrap();
         for _ in 0..300 {
             game.step(input(STEP, false, &[], None), collision).unwrap();
         }
-        assert!((game.player_status_effect_remaining(EnemyStatusEffect::Weakness) - 5.5).abs() < 0.01);
-        assert!((game.player_status_effect_remaining(EnemyStatusEffect::Hex) - 9.5).abs() < 0.01);
-        assert!((game.player_status_effect_remaining(EnemyStatusEffect::Degrade) - 1.5).abs() < 0.01);
+        assert!(
+            (game.player_status_effect_remaining(EnemyStatusEffect::Weakness) - 5.5).abs()
+                < 0.01
+        );
+        assert!(
+            (game.player_status_effect_remaining(EnemyStatusEffect::Vulnerable) - 7.5).abs()
+                < 0.01
+        );
+        assert!(
+            (game.player_status_effect_remaining(EnemyStatusEffect::Hex) - 9.5).abs() < 0.01
+        );
+        assert!(
+            (game.player_status_effect_remaining(EnemyStatusEffect::Degrade) - 1.5).abs()
+                < 0.01
+        );
     }
 
     #[test]
