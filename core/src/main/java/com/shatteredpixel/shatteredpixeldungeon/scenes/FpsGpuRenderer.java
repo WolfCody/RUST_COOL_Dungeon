@@ -613,8 +613,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
      * first floor's texture/width for the lifetime of the renderer.
      */
     private void updateTerrainAtlas(int mapWidth, String requestedPath) {
-        if (mapWidth <= 0) {
-            throw new IllegalArgumentException("Terrain map width must be positive");
+        if (mapWidth < 0) {
+            throw new IllegalArgumentException("Terrain map width cannot be negative");
         }
         String path = requestedPath == null || requestedPath.isEmpty()
                 ? Assets.Environment.TILES_SEWERS : requestedPath;
@@ -626,7 +626,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             if (previous != null) previous.dispose();
             uploadedWorldData = null;
         }
-        if (terrainMapWidth != mapWidth) {
+        if (mapWidth > 0 && terrainMapWidth != mapWidth) {
             terrainMapWidth = mapWidth;
             uploadedWorldData = null;
         }
