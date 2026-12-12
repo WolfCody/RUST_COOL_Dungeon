@@ -179,7 +179,8 @@ public final class RustFpsBridge implements AutoCloseable {
                     levelSnapshot.enemyData,
                     levelSnapshot.itemData,
                     levelSnapshot.backpackData,
-                    String.join("\n", levelSnapshot.backpackNames));
+                    String.join("\n", levelSnapshot.backpackNames),
+                    levelSnapshot.playerStatusEffects);
         }
         if (handle == 0L) {
             throw new IllegalStateException("Rust FPS runtime did not create a session");
@@ -509,7 +510,7 @@ public final class RustFpsBridge implements AutoCloseable {
             float[] floorHeights, float[] ceilingHeights,
             int[] stairDirections, int[] stairStepCounts, float[] stairRisePerSteps,
             boolean[] solid, int[] tileTypes, int[] enemyData, int[] itemData,
-            int[] backpackData, String backpackNames);
+            int[] backpackData, String backpackNames, float[] playerStatusEffects);
     private static native int nativeAk47TriangleCount();
     private static native int nativeDoorPanelFloatCount(long handle);
     private static native boolean nativeCopyDoorPanelData(long handle, float[] output);

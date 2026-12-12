@@ -3,6 +3,11 @@ package com.shatteredpixel.shatteredpixeldungeon.fps;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
+import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Degrade;
+import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.FlavourBuff;
+import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Hex;
+import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Vulnerable;
+import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Weakness;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
@@ -76,12 +81,15 @@ public final class FpsLevelSnapshot {
     /** [instance id, type id, similarity key, qty, stackable, unique, kept, bag capacity]. */
     public final int[] backpackData;
     public final String[] backpackNames;
+    /** Remaining campaign debuffs in turn units: Weakness, Vulnerable, Hex, Degrade. */
+    public final float[] playerStatusEffects;
 
     private FpsLevelSnapshot(Level sourceLevel, int width, int height,
                              long worldSeed, int depth, int branch,
                              int entranceCell, int exitCell, int[] tileTypes, String wallTexturePath,
                              float playerX, float playerY, int playerHp, int playerMaxHp,
-                             boolean[] solid, int[] enemyData, Mob[] enemyRefs, int totalEnemies,
+                             float[] playerStatusEffects, boolean[] solid,
+                             int[] enemyData, Mob[] enemyRefs, int totalEnemies,
                              int[] itemData, int totalItemHeaps,
                              int[] backpackData, String[] backpackNames) {
         this.sourceLevel = sourceLevel;
@@ -101,6 +109,7 @@ public final class FpsLevelSnapshot {
         this.playerYaw = 0.0f;
         this.playerHp = playerHp;
         this.playerMaxHp = Math.max(1, playerMaxHp);
+        this.playerStatusEffects = playerStatusEffects.clone();
         this.solid = solid;
         int area = width * height;
         this.floorHeights = new float[area];
@@ -257,6 +266,7 @@ public final class FpsLevelSnapshot {
                 entranceCell / width + 0.5f,
                 Math.max(1, hero.HP),
                 Math.max(1, hero.HT),
+                capturePlayerStatusEffects(hero),
                 solid,
                 enemyData,
                 enemyRefs,
@@ -265,6 +275,26 @@ public final class FpsLevelSnapshot {
                 itemCandidates.size(),
                 backpackData,
                 backpackNames);
+    }
+
+    private static float[] capturePlayerStatusEffects(Hero hero) {
+        return new float[]{
+                remainingStatusEffectTurns(hero, Weakness.class),
+                remainingStatusEffectTurns(hero, Vulnerable.class),
+                remainingStatusEffectTurns(hero, Hex.class),
+                remainingStatusEffectTurns(hero, Degrade.class)
+        };
+    }
+
+    private static <T extends FlavourBuff> float remainingStatusEffectTurns(
+            Hero hero, Class<T> buffClass) {
+        T buff = hero.buff(buffClass);
+        if (buff == null) {
+            return 0.0f;
+        }
+        float remaining = buff.cooldown();
+        return Float.isNaN(remaining) || Float.isInfinite(remaining)
+                ? 0.0f : Math.max(0.0f, remaining);
     }
 
     /**

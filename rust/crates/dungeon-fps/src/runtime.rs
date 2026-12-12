@@ -261,6 +261,7 @@ pub enum FpsRuntimeError {
     UnknownEnemySense { enemy_id: u64 },
     DuplicateEnemySense { enemy_id: u64 },
     CampaignSnapshotMismatch { expected: usize, actual: usize },
+    InvalidPlayerStatusEffectDuration,
     Controller(ControllerError),
     Combat(CombatError),
     Projectile(ProjectileError),
@@ -370,6 +371,22 @@ impl FpsRuntime {
 
     pub fn player_status_effect_remaining(&self, effect: EnemyStatusEffect) -> f32 {
         self.player_status_effects.remaining_seconds(effect)
+    }
+
+    /// Restore active campaign debuff timers when a seeded floor enters FPS mode.
+    /// The array order is Weakness, Vulnerable, Hex and Degrade, in seconds.
+    pub fn restore_player_status_effects(
+        &mut self,
+        remaining_seconds: [f32; 4],
+    ) -> Result<(), FpsRuntimeError> {
+        if remaining_seconds
+            .iter()
+            .any(|remaining| !remaining.is_finite() || *remaining < 0.0)
+        {
+            return Err(FpsRuntimeError::InvalidPlayerStatusEffectDuration);
+        }
+        self.player_status_effects.remaining_seconds = remaining_seconds;
+        Ok(())
     }
 
     pub const fn weapon(&self) -> WeaponState {
@@ -666,6 +683,9 @@ impl core::fmt::Display for FpsRuntimeError {
                 f,
                 "campaign sync supplied {actual} enemy records for {expected} FPS actors"
             ),
+            Self::InvalidPlayerStatusEffectDuration => {
+                f.write_str("campaign status-effect durations must be finite and non-negative")
+            }
             Self::Controller(error) => write!(f, "player update failed: {error}"),
             Self::Combat(error) => write!(f, "weapon update failed: {error}"),
             Self::Projectile(error) => write!(f, "projectile simulation failed: {error}"),
@@ -738,6 +758,55 @@ mod tests {
 
         effects.advance(20.0);
         assert_eq!(effects.remaining_seconds(EnemyStatusEffect::Weakness), 0.0);
+    }
+
+    #[test]
+    fn campaign_status_effect_snapshot_restores_remaining_timers() {
+        let mut game = runtime(Vec2::new(10.0, 13.0));
+        game.restore_player_status_effects([8.0, 10.0, 12.0, 4.0])
+            .unwrap();
+        assert_eq!(
+            game.player_status_effect_remaining(EnemyStatusEffect::Weakness),
+            8.0
+        );
+        assert_eq!(
+            game.player_status_effect_remaining(EnemyStatusEffect::Vulnerable),
+            10.0
+        );
+        assert_eq!(
+            game.player_status_effect_remaining(EnemyStatusEffect::Hex),
+            12.0
+        );
+        assert_eq!(
+            game.player_status_effect_remaining(EnemyStatusEffect::Degrade),
+            4.0
+        );
+
+        assert_eq!(
+            game.restore_player_status_effects([1.0, -1.0, 0.0, 0.0]),
+            Err(FpsRuntimeError::InvalidPlayerStatusEffectDuration)
+        );
+        // Invalid input is atomic: no previously restored timer is overwritten.
+        assert_eq!(
+            game.player_status_effect_remaining(EnemyStatusEffect::Weakness),
+            8.0
+        );
+
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        for _ in 0..300 {
+            game.step(input(STEP, false, &[], None), collision).unwrap();
+        }
+        assert!(
+            (game.player_status_effect_remaining(EnemyStatusEffect::Weakness) - 5.5).abs() < 0.01
+        );
+        assert!(
+            (game.player_status_effect_remaining(EnemyStatusEffect::Vulnerable) - 7.5).abs() < 0.01
+        );
+        assert!((game.player_status_effect_remaining(EnemyStatusEffect::Hex) - 9.5).abs() < 0.01);
+        assert!(
+            (game.player_status_effect_remaining(EnemyStatusEffect::Degrade) - 1.5).abs() < 0.01
+        );
     }
 
     #[test]
