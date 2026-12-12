@@ -2094,7 +2094,7 @@ fn shaman_magic_config(effect: EnemyStatusEffect) -> EnemyConfig {
 /// loot, progression and turn-based behavior when the FPS scene is closed.
 fn enemy_config_from_snapshot(profile: i32, visual_kind: i32) -> EnemyConfig {
     match profile {
-        // Original DM100 uses attackSkill 11, a one-second MAGIC_BOLT zap and 3..=10 damage.
+        // Original DM100 uses attackSkill 11, melee damage 2..=8 and MAGIC_BOLT damage 3..=10.
         // The source hit roll is now ported; discrete Ballistica path and campaign RNG parity remain.
         3 => EnemyConfig {
             sight_range: 10.0,
@@ -2108,7 +2108,7 @@ fn enemy_config_from_snapshot(profile: i32, visual_kind: i32) -> EnemyConfig {
             attack_damage: 7,
             attack_skill: 11,
             attack_damage_range: Some((3, 10)),
-            melee_damage_range: Some((3, 10)),
+            melee_damage_range: Some((2, 8)),
             attack_style: EnemyAttackStyle::MagicBolt,
             ..EnemyConfig::default()
         },
@@ -3439,7 +3439,7 @@ mod tests {
         assert_eq!(config.attack_windup_seconds, 1.0);
         assert_eq!(config.attack_skill, 11);
         assert_eq!(config.attack_damage_range, Some((3, 10)));
-        assert_eq!(config.melee_damage_range, Some((3, 10)));
+        assert_eq!(config.melee_damage_range, Some((2, 8)));
     }
 
     #[test]
@@ -3804,7 +3804,7 @@ mod tests {
         assert_eq!(dm100.attack_windup_seconds, 1.0);
         assert_eq!(dm100.attack_damage, 7);
         assert_eq!(dm100.attack_skill, 11);
-        assert_eq!(dm100.melee_damage_range, Some((3, 10)));
+        assert_eq!(dm100.melee_damage_range, Some((2, 8)));
         assert_eq!(warlock.attack_style, EnemyAttackStyle::MagicBolt);
         assert_eq!(warlock.attack_damage_range, Some((12, 18)));
         assert_eq!(
