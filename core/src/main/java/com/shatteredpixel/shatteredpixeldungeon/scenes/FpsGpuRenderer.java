@@ -677,7 +677,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 for (int vertex = 0; vertex < 3; vertex++) {
                     int offset = triangle + vertex * STRIDE;
                     float localU = source[offset + 6];
-                    float localV = (source[offset + 7] - minWallV) / wallVRange;
+                    // Wall mesh V grows from floor to ceiling. TextureFilm's
+                    // top-down atlas V grows from image top to bottom.
+                    float localV = 1.0f - (source[offset + 7] - minWallV) / wallVRange;
                     writeTerrainAtlasUv(result, offset, visual, localU, localV);
                 }
             }
