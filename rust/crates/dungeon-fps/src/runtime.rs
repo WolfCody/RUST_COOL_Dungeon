@@ -6,7 +6,9 @@
 //! them together at one fixed simulation step. It has no Android/JNI or render
 //! dependency, making it suitable for a coarse-grained platform bridge.
 
-use crate::combat::{advance_combat_with_spread_multiplier, CombatError, CombatProfile, ShotImpact};
+use crate::combat::{
+    advance_combat_with_spread_multiplier, CombatError, CombatProfile, ShotImpact,
+};
 use crate::controller::{ControlInput, ControllerError, GridCollision, PlayerController, Vec2};
 use crate::enemy::{
     EnemyAttackEvent, EnemyAttackStyle, EnemyBrain, EnemyError, EnemyFrame, EnemyPerception,
@@ -532,17 +534,22 @@ impl FpsRuntime {
             }
             let direction = aim_ray.direction.normalized().map_err(|error| {
                 FpsRuntimeError::Combat(CombatError::Hitscan(match error {
-                    crate::ray::RayError::NonFiniteInput =>
-                        crate::hitscan::HitscanError::NonFiniteRay,
-                    crate::ray::RayError::ZeroDirection =>
-                        crate::hitscan::HitscanError::ZeroDirection,
+                    crate::ray::RayError::NonFiniteInput => {
+                        crate::hitscan::HitscanError::NonFiniteRay
+                    }
+                    crate::ray::RayError::ZeroDirection => {
+                        crate::hitscan::HitscanError::ZeroDirection
+                    }
                 }))
             })?;
             let max_distance = self.combat_profile.max_range;
             let end = if let Some(impact) = first_target_impact {
                 impact.hit.point
             } else {
-                let distance = input.wall_distance.unwrap_or(max_distance).min(max_distance);
+                let distance = input
+                    .wall_distance
+                    .unwrap_or(max_distance)
+                    .min(max_distance);
                 Vec3::new(
                     aim_ray.origin.x + direction.x * distance,
                     aim_ray.origin.y + direction.y * distance,
@@ -556,8 +563,9 @@ impl FpsRuntime {
             if !length_squared.is_finite() {
                 return Err(FpsRuntimeError::Combat(CombatError::InvalidMuzzlePosition));
             }
-            let world_impact =
-                input.wall_distance.is_some_and(|distance| distance <= max_distance);
+            let world_impact = input
+                .wall_distance
+                .is_some_and(|distance| distance <= max_distance);
             (length_squared > 0.000001).then_some(ShotTracer {
                 muzzle,
                 end,
@@ -1081,7 +1089,9 @@ mod tests {
         let fired = game
             .step(input(STEP, true, &senses, None), collision)
             .unwrap();
-        let hit = fired.shot.expect("hitscan resolves on the firing fixed step");
+        let hit = fired
+            .shot
+            .expect("hitscan resolves on the firing fixed step");
         assert_eq!(hit.hit.target_id, 7);
         assert_eq!(hit.damage, 18);
         assert_eq!(fired.damage.len(), 1);

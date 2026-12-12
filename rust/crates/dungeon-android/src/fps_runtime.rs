@@ -4212,7 +4212,7 @@ mod tests {
         assert_eq!(session.runtime.weapon().magazine(), 29);
     }
 
-        #[test]
+    #[test]
     fn rifle_hitscan_reaches_a_target_across_a_long_open_corridor_on_the_firing_step() {
         let width = 32;
         let height = 32;
@@ -4265,7 +4265,9 @@ mod tests {
             .unwrap();
 
         let fired = session.last_frame.as_ref().unwrap();
-        let hit = fired.shot.expect("long-range hitscan resolves on the firing step");
+        let hit = fired
+            .shot
+            .expect("long-range hitscan resolves on the firing step");
         assert_eq!(hit.hit.target_id, 7);
         assert_eq!(fired.damage.len(), 1);
         assert_eq!(session.runtime.enemies()[0].health().vitals().hp(), 42);
@@ -4280,7 +4282,7 @@ mod tests {
         assert_eq!(session.runtime.enemies()[0].health().vitals().hp(), 42);
     }
 
-        #[test]
+    #[test]
     fn gpu_frame_snapshot_includes_heap_data_between_enemies_and_weapon_events() {
         // DDA is now restricted to gameplay LOS/hitscan; no screen columns
         // are carried through the JNI render snapshot.
@@ -4315,7 +4317,10 @@ mod tests {
             RAT_SHADOW_DATA_START,
             RAT_BILLBOARD_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS
         );
-        assert_eq!(OUTPUT_FLOATS, SHOT_TRACER_DATA_START + SHOT_TRACER_DATA_STRIDE);
+        assert_eq!(
+            OUTPUT_FLOATS,
+            SHOT_TRACER_DATA_START + SHOT_TRACER_DATA_STRIDE
+        );
         assert_eq!(RAT_BILLBOARD_DATA_START, 849);
         assert_eq!(RAT_SHADOW_DATA_START, 1_809);
         assert_eq!(VIEWMODEL_MATRIX_START, 2_769);
@@ -4326,7 +4331,10 @@ mod tests {
         assert_eq!(RENDER_CAMERA_POSITION_X_INDEX, 2_913);
         assert_eq!(SHOT_TRACER_DATA_START, STATUS_CRIPPLE_INDEX + 1);
         assert_eq!(SHOT_TRACER_DATA_STRIDE, 8);
-        assert_eq!(OUTPUT_FLOATS, SHOT_TRACER_DATA_START + SHOT_TRACER_DATA_STRIDE);
+        assert_eq!(
+            OUTPUT_FLOATS,
+            SHOT_TRACER_DATA_START + SHOT_TRACER_DATA_STRIDE
+        );
         assert_eq!(RENDER_CAMERA_POSITION_Y_INDEX, 2_914);
         assert_eq!(RENDER_CAMERA_POSITION_Z_INDEX, 2_915);
         assert_eq!(RENDER_CAMERA_YAW_INDEX, 2_916);
@@ -4393,7 +4401,10 @@ mod tests {
             RAT_SHADOW_DATA_START,
             RAT_BILLBOARD_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS
         );
-        assert_eq!(OUTPUT_FLOATS, SHOT_TRACER_DATA_START + SHOT_TRACER_DATA_STRIDE);
+        assert_eq!(
+            OUTPUT_FLOATS,
+            SHOT_TRACER_DATA_START + SHOT_TRACER_DATA_STRIDE
+        );
         assert_eq!(RAT_BILLBOARD_DATA_START, 849);
         assert_eq!(RAT_SHADOW_DATA_START, 1_809);
         assert_eq!(VIEWMODEL_MATRIX_START, 2_769);
@@ -4404,7 +4415,10 @@ mod tests {
         assert_eq!(RENDER_CAMERA_POSITION_X_INDEX, 2_913);
         assert_eq!(SHOT_TRACER_DATA_START, STATUS_CRIPPLE_INDEX + 1);
         assert_eq!(SHOT_TRACER_DATA_STRIDE, 8);
-        assert_eq!(OUTPUT_FLOATS, SHOT_TRACER_DATA_START + SHOT_TRACER_DATA_STRIDE);
+        assert_eq!(
+            OUTPUT_FLOATS,
+            SHOT_TRACER_DATA_START + SHOT_TRACER_DATA_STRIDE
+        );
         assert_eq!(RENDER_CAMERA_POSITION_Y_INDEX, 2_914);
         assert_eq!(RENDER_CAMERA_POSITION_Z_INDEX, 2_915);
         assert_eq!(RENDER_CAMERA_YAW_INDEX, 2_916);

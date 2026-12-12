@@ -73,7 +73,14 @@ pub fn advance_combat(
     profile: CombatProfile,
 ) -> Result<CombatFrame, CombatError> {
     advance_combat_with_spread_multiplier(
-        weapon, delta_seconds, input, aim_ray, targets, wall_distance, profile, 1.0,
+        weapon,
+        delta_seconds,
+        input,
+        aim_ray,
+        targets,
+        wall_distance,
+        profile,
+        1.0,
     )
 }
 
