@@ -483,7 +483,6 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
         int weaponVertexCount = weaponFloatCount / STRIDE;
         uploadWorldIfChanged(worldVertices, floorTileVisuals, wallTileVisuals);
-        updateItemSprites(state, itemSpriteIds);
         if (weaponMesh == null) {
             weaponMesh = createDynamicWorldMesh(weaponVertexCount);
         }
@@ -499,6 +498,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
         ensureSceneBuffer(targetSize[0], targetSize[1]);
 
         updateCamera(state, targetSize[0], targetSize[1]);
+        // Container billboards need the current camera-facing basis.
+        updateItemSprites(state, itemSpriteIds);
         updateDynamicEnemies(state);
         sceneBuffer.begin();
         try {
@@ -700,7 +701,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
         float u = 0.5f / 16.0f + clamp(localU, 0.0f, 1.0f) * (15.0f / 16.0f);
         float v = 0.5f / 16.0f + clamp(localV, 0.0f, 1.0f) * (15.0f / 16.0f);
         vertices[offset + 6] = (tileX + u) / 16.0f;
-        vertices[offset + 7] = 1.0f - (tileY + 1.0f - v) / 16.0f;
+        // DungeonTileSheet/TextureFilm stores atlas rows top-down. The PNG is
+        // uploaded in that same row order, just like enemy sprite billboards;
+        // reversing V here sampled the opposite row and scrambled every floor.
+        vertices[offset + 7] = (tileY + v) / 16.0f;
         // Alpha 0.5 marks vertices that sample the region atlas in WORLD_FRAGMENT.
         vertices[offset + 11] = 0.5f;
     }
@@ -710,34 +714,97 @@ public final class FpsGpuRenderer implements AutoCloseable {
         int count = Math.max(0, Math.min(RustFpsBridge.MAX_ITEMS,
                 (int)state[RustFpsBridge.ITEM_COUNT]));
         if (count == 0) return;
+
+        final int frameSize = 16;
+        int textureWidth = itemTexture.getWidth();
+        int textureHeight = itemTexture.getHeight();
+        if (textureWidth < frameSize || textureHeight < frameSize
+                || textureWidth % frameSize != 0 || textureHeight % frameSize != 0) {
+            throw new IllegalStateException("Item atlas dimensions must be multiples of 16 pixels");
+        }
+        int columns = textureWidth / frameSize;
+        int rows = textureHeight / frameSize;
+        int frameCount = columns * rows;
+
+        // Match the +Z-up world camera basis used by updateCamera(). A chest
+        // is a vertical camera-facing object, not a flat decal on the floor.
+        float rightX = worldCamera.direction.y;
+        float rightY = -worldCamera.direction.x;
+        float rightLength = (float)Math.sqrt(rightX * rightX + rightY * rightY);
+        if (rightLength > 0.0001f) {
+            rightX /= rightLength;
+            rightY /= rightLength;
+        } else {
+            rightX = 1.0f;
+            rightY = 0.0f;
+        }
+
         for (int index = 0; index < count; index++) {
             int base = RustFpsBridge.ITEM_DATA_START + index * RustFpsBridge.ITEM_DATA_STRIDE;
             int renderBase = RustFpsBridge.ITEM_RENDER_DATA_START
                     + index * RustFpsBridge.ITEM_RENDER_DATA_STRIDE;
             int image = spriteIds != null && index < spriteIds.length
                     ? spriteIds[index] : ItemSpriteSheet.SOMETHING;
-            if (image < 0 || image >= 512) image = ItemSpriteSheet.SOMETHING;
-            int column = image % 16;
-            int row = image / 16;
-            float u0 = (column * 16.0f + 0.5f) / 256.0f;
-            float u1 = (column * 16.0f + 15.5f) / 256.0f;
-            float vTop = 1.0f - (row * 16.0f + 0.5f) / 512.0f;
-            float vBottom = 1.0f - (row * 16.0f + 15.5f) / 512.0f;
+            if (image < 0 || image >= frameCount) image = ItemSpriteSheet.SOMETHING;
+
+            int column = image % columns;
+            int row = image / columns;
+            float u0 = (column * frameSize + 0.5f) / textureWidth;
+            float u1 = (column * frameSize + frameSize - 0.5f) / textureWidth;
+            // TextureFilm rows are top-down. Do not invert V: enemy billboards
+            // and the original 2D atlas use this same orientation.
+            float vTop = (row * frameSize + 0.5f) / textureHeight;
+            float vBottom = (row * frameSize + frameSize - 0.5f) / textureHeight;
+
             float x = state[base] + 0.5f;
             float y = state[base + 1] + 0.5f;
             float floorZ = Float.isFinite(state[renderBase]) ? state[renderBase] : 0.0f;
-            float half = 0.27f;
-            float x0 = x - half;
-            float x1 = x + half;
-            float y0 = y - half;
-            float y1 = y + half;
+            int heapType = Math.round(state[base + 2]);
+            boolean container = heapType >= 2 && heapType <= 7;
             int offset = itemSpriteVertexCount * 5;
-            offset = writeItemSpriteVertex(itemSpriteVertices, offset, x0, y0, floorZ + 0.025f, u0, vBottom);
-            offset = writeItemSpriteVertex(itemSpriteVertices, offset, x1, y0, floorZ + 0.025f, u1, vBottom);
-            offset = writeItemSpriteVertex(itemSpriteVertices, offset, x1, y1, floorZ + 0.025f, u1, vTop);
-            offset = writeItemSpriteVertex(itemSpriteVertices, offset, x0, y0, floorZ + 0.025f, u0, vBottom);
-            offset = writeItemSpriteVertex(itemSpriteVertices, offset, x1, y1, floorZ + 0.025f, u1, vTop);
-            writeItemSpriteVertex(itemSpriteVertices, offset, x0, y1, floorZ + 0.025f, u0, vTop);
+
+            if (container) {
+                // Heap.Type ordinals 2..7 are chests, tombs and remains.
+                // Render these as upright props using their actual heap sprites.
+                float halfWidth = 0.40f;
+                float bottom = floorZ + 0.012f;
+                float top = floorZ + 0.74f;
+                float leftX = x - rightX * halfWidth;
+                float leftY = y - rightY * halfWidth;
+                float rightVertexX = x + rightX * halfWidth;
+                float rightVertexY = y + rightY * halfWidth;
+                offset = writeItemSpriteVertex(itemSpriteVertices, offset,
+                        leftX, leftY, bottom, u0, vBottom);
+                offset = writeItemSpriteVertex(itemSpriteVertices, offset,
+                        rightVertexX, rightVertexY, bottom, u1, vBottom);
+                offset = writeItemSpriteVertex(itemSpriteVertices, offset,
+                        rightVertexX, rightVertexY, top, u1, vTop);
+                offset = writeItemSpriteVertex(itemSpriteVertices, offset,
+                        leftX, leftY, bottom, u0, vBottom);
+                offset = writeItemSpriteVertex(itemSpriteVertices, offset,
+                        rightVertexX, rightVertexY, top, u1, vTop);
+                writeItemSpriteVertex(itemSpriteVertices, offset,
+                        leftX, leftY, top, u0, vTop);
+            } else {
+                // Ordinary dropped items remain small floor pickups.
+                float half = 0.27f;
+                float x0 = x - half;
+                float x1 = x + half;
+                float y0 = y - half;
+                float y1 = y + half;
+                offset = writeItemSpriteVertex(itemSpriteVertices, offset,
+                        x0, y0, floorZ + 0.025f, u0, vBottom);
+                offset = writeItemSpriteVertex(itemSpriteVertices, offset,
+                        x1, y0, floorZ + 0.025f, u1, vBottom);
+                offset = writeItemSpriteVertex(itemSpriteVertices, offset,
+                        x1, y1, floorZ + 0.025f, u1, vTop);
+                offset = writeItemSpriteVertex(itemSpriteVertices, offset,
+                        x0, y0, floorZ + 0.025f, u0, vBottom);
+                offset = writeItemSpriteVertex(itemSpriteVertices, offset,
+                        x1, y1, floorZ + 0.025f, u1, vTop);
+                writeItemSpriteVertex(itemSpriteVertices, offset,
+                        x0, y1, floorZ + 0.025f, u0, vTop);
+            }
             itemSpriteVertexCount += 6;
         }
         if (itemSpriteVertexCount > 0) {
