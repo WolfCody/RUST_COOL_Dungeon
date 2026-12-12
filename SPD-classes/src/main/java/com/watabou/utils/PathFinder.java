@@ -52,6 +52,28 @@ public class PathFinder {
     private static native int[] nativeFindPath(
             int width, int height, int from, int to, boolean[] passable,
             int[] distance, int[] queue);
+
+    private static native int[] nativeMobGetCloser(
+            int width, int height, int position, int target, boolean rooted, int state,
+            int[] currentPath, boolean[] fullPassable, boolean[] ignoreCharactersPassable,
+            boolean[] passable, boolean[] avoid, boolean[] openSpace, boolean[] occupied,
+            boolean flying, boolean amok, boolean large);
+
+    /**
+     * Resolve one complete Mob.getCloser path-cache operation in Rust.
+     *
+     * Result layout: [nextStep, remainingPathLength, remainingPathCells...].
+     * A length of -1 is a null Path; zero is a non-null empty Path.
+     */
+    public static int[] getMobCloserPlan(
+            int width, int height, int position, int target, boolean rooted, int state,
+            int[] currentPath, boolean[] fullPassable, boolean[] ignoreCharactersPassable,
+            boolean[] passable, boolean[] avoid, boolean[] openSpace, boolean[] occupied,
+            boolean flying, boolean amok, boolean large) {
+        return nativeMobGetCloser(width, height, position, target, rooted, state, currentPath,
+                fullPassable, ignoreCharactersPassable, passable, avoid, openSpace, occupied,
+                flying, amok, large);
+    }
 	
 	public static int[] distance;
 	
