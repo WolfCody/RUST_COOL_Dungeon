@@ -79,7 +79,12 @@ public final class RustFpsBridge implements AutoCloseable {
     /** [moving tracer head XYZ, muzzle-to-impact direction XYZ, intensity, visual speed]. */
     public static final int SHOT_TRACER_DATA_START = STATUS_CRIPPLE_SECONDS + 1;
     public static final int SHOT_TRACER_DATA_STRIDE = 8;
-    public static final int STATE_FLOATS = SHOT_TRACER_DATA_START + SHOT_TRACER_DATA_STRIDE;
+    /** [world position XYZ, velocity XYZ, remaining-life fraction, hull kind]. */
+    public static final int MAX_RENDERED_CASINGS = 12;
+    public static final int CASING_RENDER_DATA_START = SHOT_TRACER_DATA_START + SHOT_TRACER_DATA_STRIDE;
+    public static final int CASING_RENDER_DATA_STRIDE = 8;
+    public static final int STATE_FLOATS = CASING_RENDER_DATA_START
+            + MAX_RENDERED_CASINGS * CASING_RENDER_DATA_STRIDE;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
