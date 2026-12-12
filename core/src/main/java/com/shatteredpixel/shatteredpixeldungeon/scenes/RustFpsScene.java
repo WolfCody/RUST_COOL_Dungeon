@@ -26,6 +26,12 @@ import com.shatteredpixel.shatteredpixeldungeon.items.RadioMedkit;
 import com.shatteredpixel.shatteredpixeldungeon.items.EquipableItem;
 import com.shatteredpixel.shatteredpixeldungeon.GamesInProgress;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.AscensionChallenge;
+import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Buff;
+import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Degrade;
+import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.FlavourBuff;
+import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Hex;
+import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Vulnerable;
+import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Weakness;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
 import com.shatteredpixel.shatteredpixeldungeon.items.Amulet;
@@ -550,7 +556,31 @@ public final class RustFpsScene extends PixelScene {
             }
         }
         hero.HP = restoredHp;
+        applyFpsStatusEffects(hero, state);
         return campaignContentChanged;
+    }
+
+    /**
+     * Reattach status effects accumulated during the Rust FPS session to the
+     * original Hero before returning to the turn-based campaign. The Rust
+     * snapshot stores remaining durations, while Buff.prolong preserves any
+     * matching effect that was already active in the paused Java campaign.
+     */
+    private static void applyFpsStatusEffects(Hero hero, float[] state) {
+        applyFpsStatusEffect(hero, state, RustFpsBridge.STATUS_WEAKNESS_SECONDS, Weakness.class);
+        applyFpsStatusEffect(hero, state, RustFpsBridge.STATUS_VULNERABLE_SECONDS, Vulnerable.class);
+        applyFpsStatusEffect(hero, state, RustFpsBridge.STATUS_HEX_SECONDS, Hex.class);
+        applyFpsStatusEffect(hero, state, RustFpsBridge.STATUS_DEGRADE_SECONDS, Degrade.class);
+    }
+
+    private static <T extends FlavourBuff> void applyFpsStatusEffect(
+            Hero hero, float[] state, int stateIndex, Class<T> buffClass) {
+        float remainingSeconds = state[stateIndex];
+        if (Float.isNaN(remainingSeconds) || Float.isInfinite(remainingSeconds)
+                || remainingSeconds <= 0.0f) {
+            return;
+        }
+        Buff.prolong(hero, buffClass, remainingSeconds);
     }
 
     private int nearestCampaignWalkableCell(float worldX, float worldY) {
