@@ -3867,6 +3867,68 @@ mod tests {
     }
 
     #[test]
+    fn magic_bolt_uses_legacy_tile_flags_and_character_collision_order() {
+        let width = 12;
+        let height = 12;
+        let solid = open_test_map();
+        let passable = solid.iter().map(|cell| !*cell).collect::<Vec<_>>();
+        let avoid = vec![false; width * height];
+        let source = Vec2::new(2.5, 8.5);
+        let target = Vec2::new(8.5, 8.5);
+
+        assert!(magic_bolt_reaches_target(
+            width, height, source, target, &passable, &avoid, &solid, &[],
+        ));
+
+        let blocker = 8 * width + 5;
+        let mut wall_solid = solid.clone();
+        let mut wall_passable = passable.clone();
+        wall_solid[blocker] = true;
+        wall_passable[blocker] = false;
+        assert!(!magic_bolt_reaches_target(
+            width, height, source, target, &wall_passable, &avoid, &wall_solid, &[],
+        ));
+
+        // MAGIC_BOLT does not set IGNORE_SOFT_SOLID: a solid door/web cell
+        // still blocks even when Level.passable or Level.avoid marks it soft.
+        let mut soft_solid = solid.clone();
+        soft_solid[blocker] = true;
+        assert!(!magic_bolt_reaches_target(
+            width, height, source, target, &passable, &avoid, &soft_solid, &[],
+        ));
+
+        // STOP_CHARS must stop on the first non-target actor in the path.
+        assert!(!magic_bolt_reaches_target(
+            width,
+            height,
+            source,
+            target,
+            &passable,
+            &avoid,
+            &solid,
+            &[blocker],
+        ));
+    }
+
+    #[test]
+    fn magic_bolt_uses_live_campaign_occupancy_snapshot() {
+        let mut session = test_session();
+        let source = session.runtime.enemies()[0].brain().position();
+        let target = session.runtime.player_controller().position();
+
+        assert!(session.magic_bolt_reaches_player(source, target));
+
+        session.static_occupied_cells.push(5 * session.width + 2);
+        assert!(!session.magic_bolt_reaches_player(source, target));
+
+        session.static_occupied_cells.clear();
+        let blocker = 5 * session.width + 2;
+        session.ballistica_solid[blocker] = true;
+        session.ballistica_passable[blocker] = false;
+        assert!(!session.magic_bolt_reaches_player(source, target));
+    }
+
+    #[test]
     fn campaign_medkit_heals_toward_original_max_hp_not_entry_hp() {
         let solid = open_test_map();
         let tile_types = neutral_tile_types(&solid);
