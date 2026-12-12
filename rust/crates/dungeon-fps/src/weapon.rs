@@ -456,7 +456,6 @@ impl WeaponState {
     }
 }
 
-
 /// Stable per-shot pseudo-random value in [0, 1), independent of platform RNGs.
 fn deterministic_jam_roll(sequence: u64) -> f32 {
     let mut value = sequence ^ 0x9E37_79B9_7F4A_7C15;
@@ -523,7 +522,9 @@ mod tests {
         let mut gun = weapon();
         let mut lockout_seen = false;
         for _ in 0..600 {
-            let frame = gun.advance(STEP, WeaponInput { trigger_held: true }).unwrap();
+            let frame = gun
+                .advance(STEP, WeaponInput { trigger_held: true })
+                .unwrap();
             if frame.overheated {
                 lockout_seen = true;
                 assert!(frame.shot.is_none());
@@ -531,12 +532,17 @@ mod tests {
                 break;
             }
         }
-        assert!(lockout_seen, "automatic fire must eventually heat-lock the weapon");
+        assert!(
+            lockout_seen,
+            "automatic fire must eventually heat-lock the weapon"
+        );
         for _ in 0..240 {
             let frame = gun.advance(STEP, WeaponInput::default()).unwrap();
             if !frame.overheated {
                 assert!(frame.heat < 1.0);
-                let resumed = gun.advance(STEP, WeaponInput { trigger_held: true }).unwrap();
+                let resumed = gun
+                    .advance(STEP, WeaponInput { trigger_held: true })
+                    .unwrap();
                 assert!(resumed.shot.is_some(), "weapon must fire after cooling");
                 return;
             }
@@ -689,7 +695,10 @@ mod tests {
             gun.advance(STEP, WeaponInput::default()).unwrap();
         }
         assert!(!gun.jammed);
-        assert!(gun.is_reloading(), "clearing the stoppage should resume reload");
+        assert!(
+            gun.is_reloading(),
+            "clearing the stoppage should resume reload"
+        );
 
         for _ in 0..300 {
             gun.advance(STEP, WeaponInput::default()).unwrap();
