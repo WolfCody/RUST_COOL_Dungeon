@@ -998,6 +998,7 @@ impl AndroidFpsSession {
         controls: FrameControls,
         reload_pressed: bool,
         flashlight_toggle_pressed: bool,
+        player_defense_skill: i32,
     ) -> Result<(), String> {
         if !frame_seconds.is_finite() || frame_seconds < 0.0 {
             return Err("frame delta must be finite and non-negative".to_owned());
@@ -1126,6 +1127,7 @@ impl AndroidFpsSession {
                         wall_distance,
                         muzzle_position: Some(muzzle_position),
                         enemy_senses: &senses,
+                        player_defense_skill,
                     },
                     collision,
                 )
@@ -2766,6 +2768,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     reload_pressed: jboolean,
     flashlight_toggle_pressed: jboolean,
     weapon_switch_pressed: jboolean,
+    player_defense_skill: jint,
     output: JFloatArray<'_>,
     weapon_output: JFloatArray<'_>,
 ) -> jboolean {
@@ -2826,6 +2829,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         controls,
         reload_pressed != 0,
         flashlight_toggle_pressed != 0,
+        player_defense_skill,
     ) {
         throw_argument(&mut env, error);
         return 0;
