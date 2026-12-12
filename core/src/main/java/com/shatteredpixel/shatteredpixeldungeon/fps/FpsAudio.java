@@ -19,7 +19,7 @@ public final class FpsAudio implements AutoCloseable {
 
     private final RustFpsBridge bridge;
     private final boolean nativeMixer;
-    private int acousticGridHash;
+    private boolean[] lastAcousticGrid;
 
     public FpsAudio(RustFpsBridge bridge, int levelWidth, int levelHeight, boolean[] solid) {
         this.bridge = bridge;
@@ -146,12 +146,11 @@ public final class FpsAudio implements AutoCloseable {
                 || (long)width * height != solid.length) {
             return;
         }
-        int hash = 31 * (31 * width + height) + Arrays.hashCode(solid);
-        if (hash == acousticGridHash) {
+        if (Arrays.equals(lastAcousticGrid, solid)) {
             return;
         }
         bridge.updateNativeAudioAcousticGrid(width, height, solid);
-        acousticGridHash = hash;
+        lastAcousticGrid = solid.clone();
     }
 
     /**
