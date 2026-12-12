@@ -8,7 +8,7 @@ This change set adds five independent mechanics to the authoritative Rust FPS si
 
 ## 2. Incoming-fire suppression
 
-The existing `SuppressionState` is now connected to active hostile projectiles in `FpsRuntime`. The simulation measures the projectile's closest current distance to the player's torso and registers near misses. Suppression decays exponentially and affects the next frame's spread, camera-jitter metadata and audio-muffle metadata. A hit is not required.
+The existing `SuppressionState` is now connected to active hostile projectiles in `FpsRuntime`. The simulation measures the projectile's closest current distance to the player's torso and registers near misses. Suppression decays exponentially and increases the next frame's authoritative weapon spread. The suppression state also computes bounded camera-jitter and audio-muffle values for later presentation integration. A hit is not required.
 
 ## 3. Exertion and stamina
 
