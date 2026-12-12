@@ -34,8 +34,8 @@ use dungeon_core::{
     stench_gas::{stench_gas_cell_effect, StenchGasCellInput},
 };
 use dungeon_pathfinding::{
-    build_distance_map_into, build_distance_map_to_any_into, find_path_into, get_step_back,
-    get_step_into,
+    build_distance_map_into, build_distance_map_to_any_into, find_path_into, get_flee_step,
+    get_step_back, get_step_into,
     mob_pathing::{get_closer as get_mob_closer, MobPathContext, MobPathState},
     DistanceMapRequest,
 };
@@ -1615,6 +1615,95 @@ pub extern "system" fn Java_com_watabou_utils_PathFinder_nativeGetStepBack(
         PointI::new(from % width, from / width),
         lookahead as u32,
         can_approach_from_pos != 0,
+    );
+
+    let updated_passable = passable_values
+        .iter()
+        .map(|value| u8::from(*value))
+        .collect::<Vec<_>>();
+    if env
+        .set_boolean_array_region(&passable, 0, &updated_passable)
+        .is_err()
+    {
+        return -1;
+    }
+
+    match result {
+        Ok(Some(point)) => point.y * width + point.x,
+        Ok(None) => -1,
+        Err(error) => {
+            throw_illegal_argument(&mut env, error.to_string());
+            -1
+        }
+    }
+}
+
+/// Select one flee step and retry occupied candidates entirely within Rust.
+#[allow(unsafe_code, clippy::too_many_arguments)]
+#[no_mangle]
+pub extern "system" fn Java_com_watabou_utils_PathFinder_nativeFleeStep(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    width: jint,
+    height: jint,
+    current: jint,
+    from: jint,
+    lookahead: jint,
+    passable: JBooleanArray<'_>,
+    occupied: JBooleanArray<'_>,
+    can_approach_from_pos: jboolean,
+    chars: jboolean,
+) -> jint {
+    if width <= 0 || height <= 0 {
+        throw_illegal_argument(&mut env, "Flee grid dimensions must be positive");
+        return -1;
+    }
+    if current < 0 || from < 0 || lookahead < 0 {
+        throw_illegal_argument(
+            &mut env,
+            "Flee indices and lookahead must be non-negative",
+        );
+        return -1;
+    }
+
+    let width_usize = width as usize;
+    let height_usize = height as usize;
+    let Some(area) = width_usize.checked_mul(height_usize) else {
+        throw_illegal_argument(&mut env, "Flee grid dimensions overflow");
+        return -1;
+    };
+    if area > i32::MAX as usize || current as usize >= area || from as usize >= area {
+        throw_illegal_argument(&mut env, "Flee index is outside the grid");
+        return -1;
+    }
+
+    let mut passable_values =
+        match read_boolean_array(&mut env, &passable, area, "Flee passability") {
+            Ok(values) => values,
+            Err(error) => {
+                throw_illegal_argument(&mut env, error);
+                return -1;
+            }
+        };
+    let occupied_values =
+        match read_boolean_array(&mut env, &occupied, area, "Flee occupancy") {
+            Ok(values) => values,
+            Err(error) => {
+                throw_illegal_argument(&mut env, error);
+                return -1;
+            }
+        };
+
+    let result = get_flee_step(
+        width_usize,
+        height_usize,
+        &mut passable_values,
+        &occupied_values,
+        PointI::new(current % width, current / width),
+        PointI::new(from % width, from / width),
+        lookahead as u32,
+        can_approach_from_pos != 0,
+        chars != 0,
     );
 
     let updated_passable = passable_values
