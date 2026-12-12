@@ -146,10 +146,13 @@ impl ProjectileSystem {
             return Err(ProjectileError::InvalidShot);
         }
 
+        // Converge the muzzle-origin trajectory on the actual camera ray at
+        // the first obstruction, or at the requested projectile range in open
+        // space. A short fixed convergence distance makes shots drift away
+        // from the reticle again after the convergence plane.
         let convergence_distance = wall_distance
-            .unwrap_or(AIM_CONVERGENCE_DISTANCE)
-            .max(muzzle_forward + 0.20)
-            .min(AIM_CONVERGENCE_DISTANCE.max(muzzle_forward + 0.20));
+            .unwrap_or(max_distance)
+            .max(muzzle_forward + 0.035);
         let aim_point = add(aim_ray.origin, scale(forward, convergence_distance));
         let convergence_direction = sub(aim_point, muzzle)
             .normalized()
@@ -334,6 +337,36 @@ mod tests {
         assert!(projectile.position.y > ray().origin.y + 1.9);
         assert!(projectile.position.x < ray().origin.x);
         assert!(projectile.direction.y > 0.99);
+    }
+
+    #[test]
+    fn muzzle_origin_trajectory_intersects_the_exact_camera_reticle_ray() {
+        let aim = ray();
+        let muzzle = Vec3::new(5.18, 7.15, 0.31);
+        let range = 12.0;
+        let mut system = ProjectileSystem::new();
+        system
+            .spawn_shot(aim, shot(1, 0.0), 18, range, None, Some(muzzle))
+            .unwrap();
+
+        let projectile = system.active()[0];
+        let reticle_point = add(aim.origin, scale(aim.direction, range));
+        let along_trajectory = {
+            let delta = sub(reticle_point, muzzle);
+            delta.x * projectile.direction.x
+                + delta.y * projectile.direction.y
+                + delta.z * projectile.direction.z
+        };
+        let closest_point = add(muzzle, scale(projectile.direction, along_trajectory));
+        let miss = sub(reticle_point, closest_point);
+        let miss_distance = (miss.x * miss.x + miss.y * miss.y + miss.z * miss.z).sqrt();
+
+        assert!(
+            miss_distance < 0.0001,
+            "projectile path must cross the camera reticle ray at the selected range; miss={miss_distance}"
+        );
+        assert!(projectile.direction.y > 0.98);
+        assert!(projectile.direction.z > 0.0);
     }
 
     #[test]
