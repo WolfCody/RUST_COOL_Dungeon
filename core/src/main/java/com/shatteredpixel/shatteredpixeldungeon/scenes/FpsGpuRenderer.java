@@ -1042,8 +1042,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
     }
 
     private void updateCamera(float[] state, int width, int height) {
-        float yaw = state[RustFpsBridge.PLAYER_YAW];
-        float pitch = clamp(state[RustFpsBridge.PLAYER_PITCH], -1.48f, 1.48f);
+        float yaw = state[RustFpsBridge.RENDER_CAMERA_YAW];
+        float pitch = clamp(state[RustFpsBridge.RENDER_CAMERA_PITCH], -1.48f, 1.48f);
         float sinYaw = (float)Math.sin(yaw);
         float cosYaw = (float)Math.cos(yaw);
         float sinPitch = (float)Math.sin(pitch);
@@ -1058,7 +1058,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 sinPitch).nor();
         right.set(cosYaw, -sinYaw, 0.0f).nor();
         up.set(right).crs(cameraDirection).nor();
-        float roll = state[RustFpsBridge.CAMERA_ROLL];
+        float roll = state[RustFpsBridge.RENDER_CAMERA_ROLL];
         up.rotate(cameraDirection, (float)Math.toDegrees(roll)).nor();
 
         worldCamera.viewportWidth = width;
@@ -1072,11 +1072,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
         // basis so the world and the attached AK/paws share the same offset.
         right.set(cameraDirection).crs(up).nor();
         worldCamera.position.set(
-                state[RustFpsBridge.PLAYER_X],
-                state[RustFpsBridge.PLAYER_Y],
-                0.55f + state[RustFpsBridge.PLAYER_FLOOR_HEIGHT]
-                        + state[RustFpsBridge.CAMERA_OFFSET_Y])
-                .mulAdd(right, state[RustFpsBridge.CAMERA_OFFSET_X]);
+                state[RustFpsBridge.RENDER_CAMERA_POSITION_X],
+                state[RustFpsBridge.RENDER_CAMERA_POSITION_Y],
+                state[RustFpsBridge.RENDER_CAMERA_POSITION_Z])
+                .mulAdd(right, state[RustFpsBridge.RENDER_CAMERA_OFFSET_X]);
         worldCamera.direction.set(cameraDirection);
         worldCamera.up.set(up);
         worldCamera.update();
