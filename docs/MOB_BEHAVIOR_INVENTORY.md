@@ -22,6 +22,7 @@ Source: [DM100.java](../core/src/main/java/com/shatteredpixel/shatteredpixeldung
 - `doAttack` falls back to the regular melee path when adjacent or when the magic-bolt path does not reach the target.
 - Otherwise the DM100 spends one second on the zap, dispels invisibility and performs the original magical hit check.
 - A successful zap rolls 3–10 damage and tags it with `LightningBolt`, allowing the original damage/resistance system to distinguish it from a melee hit.
+- The normal adjacent melee fallback uses `damageRoll()` and therefore rolls 2–8 damage; it does not share the zap's 3–10 interval.
 - The original visible effect is a sprite zap with lightning sparks/flash. Hero deaths also invoke original badge and run-failure callbacks.
 
 ### Current Rust adapter
@@ -31,13 +32,15 @@ The visual kind remains **9** (DM machines). A separate existing five-integer ca
 Rust profile 3 currently specifies:
 - sight range 10 cells and a maximum attack range of 7 cells;
 - one-second telegraph and 0.9-second recovery;
-- the original inclusive 3–10 damage interval using the Rust enemy brain's deterministic two-uniform roll;
+- `attackSkill=11`, 2–8 melee damage and the original inclusive 3–10 `MAGIC_BOLT` damage interval;
 - `EnemyAttackStyle::MagicBolt` outside the close-range melee fallback radius;
 - a distinct `FpsDamageKind::EnemyMagicBolt` damage classification, retained through the authoritative Rust health/shield pipeline.
 
 The Rust enemy brain uses its existing wall-occluded visibility snapshot before starting or completing the telegraph. Losing sight or changing the target cancels the pending wind-up. At close range the profile emits a melee-style attack event, preserving DM100's original melee fallback shape.
 
-**Not yet ported:** the source's accuracy/hit RNG, electrical-specific resistances, exact Ballistica MAGIC_BOLT collision semantics, zap particles/audio/animation, death badges and original hero-failure callbacks. The deterministic per-enemy random stream is replay-stable, but it is not yet the original campaign RNG sequence. This is a partial damage-range parity improvement, not full DM100 parity. The damage-kind metadata remains groundwork for class-specific resistance and presentation adapters.
+**Ported in PR #525:** the base `Char.hit` two-uniform-roll comparison for DM100, `attackSkill=11`, the 2x magic accuracy multiplier, the live Rust-backed Hero defense snapshot and no-riposte FPS adapter. The source's distinct 2–8 melee and 3–10 magic damage rolls are retained; misses consume no damage/status RNG and apply no damage.
+
+**Still outstanding:** Bless/Hex/Daze, Ascension/champion/FerretTuft hit modifiers, exact `Ballistica.MAGIC_BOLT` collision semantics, original campaign RNG sequence, `LightningBolt` damage-type/resistance handling, zap particles/audio/animation, death badges and original hero-failure callbacks. The deterministic per-enemy random stream is replay-stable but is not yet the original campaign RNG sequence. This remains partial DM100 parity.
 
 ## Source-inspected next behavior families
 
@@ -77,7 +80,7 @@ The FPS runtime owns five real-time debuff timers, including Cripple's movement 
 
 ## Suggested implementation order
 
-1. Complete DM100 accuracy/damage parity and visible lightning zap presentation on top of the current ranged attack event.
+1. Complete DM100 `Ballistica.MAGIC_BOLT` tile-path/collision parity, remaining `Char.hit` modifiers and campaign RNG; then add `LightningBolt` resistance/type, visible zap presentation/audio and original death/badge callbacks.
 2. Finish Shaman/Warlock source parity: MAGIC_BOLT path collision and visible zap/audio, exact hit rolls and campaign RNG integration, and Degrade's item-upgrade reduction once upgrade levels are part of the Rust snapshot.
 3. Complete Scorpio source parity: exact tile-step `Ballistica.PROJECTILE` collision, source attack accuracy/RNG and projectile visuals/audio.
 4. Implement Eye's multi-target charged beam and DM200/DM201 gas fields.
@@ -96,3 +99,16 @@ This slice does not claim exact `Ballistica.PROJECTILE` parity: the continuous 3
 ### Scorpio profile validation correction — 2026-12-12
 
 PR #521 fixes a separate JNI integration defect: both initial FPS enemy creation and campaign enemy reconciliation previously rejected profile IDs above 7, even though the exact `Scorpio` class already emitted profile 8 and Rust already defined its combat configuration. A shared validator now accepts the supported range 0..=8 in both paths. A regression test checks the bound and Scorpio's projectile, 30–40 damage, 50% Cripple chance and keep-away configuration. This does not change the five-integer Mob record or claim additional Scorpio behavior parity.
+
+
+## DM100 base hit/defense parity added — 2026-12-12
+
+PR #525 (`feat(fps): port DM100 source accuracy roll`) is merged to `main0` as `10699344e453f04e1b66e58ae9f9884f3caa73d1`.
+
+- The Android adapter obtains a live `Hero.fpsDefenseSkill()` snapshot through the existing Rust-backed defense formula. It does not schedule the turn-based ParryTracker riposte from the FPS loop.
+- Rust ports the base two-uniform-roll hit comparison for explicit `attack_skill` profiles. DM100 uses `attackSkill=11`; `MAGIC_BOLT` doubles attack accuracy, while adjacent melee uses the normal multiplier.
+- DM100 damage remains source-distinct: 2–8 melee and 3–10 magic bolt. A miss produces no damage/status application and consumes no damage/status RNG.
+- Regression coverage includes zero-defense hit, infinite-evasion miss, live defense propagation, magic-vs-melee accuracy multiplier and adjacent melee damage range.
+- Rust workflow #1325 and Android workflow #1231 passed. Post-merge mainline workflows #1331/#1238 were running at this update.
+
+This is not full DM100 parity. Exact discrete `Ballistica.MAGIC_BOLT` collision, the remaining `Char.hit` modifiers, campaign RNG sequence, electrical resistance/type, zap visuals/audio and original death/badge callbacks remain outstanding.
