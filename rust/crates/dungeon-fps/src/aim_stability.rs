@@ -30,7 +30,11 @@ impl AimStability {
             6.5
         };
         let target = (speed / 5.5).clamp(0.0, 1.0);
-        let response = if target > self.movement_load { 4.8 } else { 1.35 };
+        let response = if target > self.movement_load {
+            4.8
+        } else {
+            1.35
+        };
         let blend = 1.0 - (-response * delta_seconds.min(0.1)).exp();
         self.movement_load += (target - self.movement_load) * blend;
         self.movement_load = self.movement_load.clamp(0.0, 1.0);
