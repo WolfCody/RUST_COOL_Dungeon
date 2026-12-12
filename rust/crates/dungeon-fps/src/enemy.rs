@@ -11,6 +11,8 @@ use crate::controller::{GridCollision, Vec2};
 pub enum EnemyAttackStyle {
     Melee,
     MagicBolt,
+    /// A separately simulated hostile projectile with world/actor collision.
+    Projectile,
 }
 
 /// Original campaign debuffs that a successful enemy ability can apply to the
@@ -23,6 +25,7 @@ pub enum EnemyStatusEffect {
     Vulnerable,
     Hex,
     Degrade,
+    Cripple,
 }
 
 impl EnemyStatusEffect {
@@ -30,6 +33,7 @@ impl EnemyStatusEffect {
         match self {
             Self::Weakness | Self::Vulnerable => 20.0,
             Self::Hex | Self::Degrade => 30.0,
+            Self::Cripple => 10.0,
         }
     }
 
@@ -39,6 +43,7 @@ impl EnemyStatusEffect {
             Self::Vulnerable => 1,
             Self::Hex => 2,
             Self::Degrade => 3,
+            Self::Cripple => 4,
         }
     }
 }
@@ -65,6 +70,10 @@ pub struct EnemyConfig {
     /// Debuff applied only when a ranged attack hits and its chance roll succeeds.
     pub on_hit_status_effect: Option<EnemyStatusEffect>,
     pub on_hit_status_chance_percent: u8,
+    /// World units travelled per second by `Projectile` attacks.
+    pub projectile_speed: f32,
+    /// Hunting enemies with this flag steer away from a visible player.
+    pub retreat_when_hunting: bool,
 }
 
 impl Default for EnemyConfig {
@@ -86,6 +95,8 @@ impl Default for EnemyConfig {
             attack_style: EnemyAttackStyle::Melee,
             on_hit_status_effect: None,
             on_hit_status_chance_percent: 0,
+            projectile_speed: 18.0,
+            retreat_when_hunting: false,
         }
     }
 }
@@ -103,6 +114,7 @@ impl EnemyConfig {
             self.attack_windup_seconds,
             self.attack_recovery_seconds,
             self.memory_seconds,
+            self.projectile_speed,
         ];
         let valid_range = |range: Option<(u16, u16)>| match range {
             Some((minimum, maximum)) => minimum > 0 && minimum <= maximum,
@@ -227,6 +239,10 @@ impl EnemyBrain {
         self.id
     }
 
+    pub const fn config(self) -> EnemyConfig {
+        self.config
+    }
+
     pub const fn position(self) -> Vec2 {
         self.position
     }
@@ -293,7 +309,7 @@ impl EnemyBrain {
     fn attack_damage(&mut self, style: EnemyAttackStyle) -> u16 {
         let range = match style {
             EnemyAttackStyle::Melee => self.config.melee_damage_range,
-            EnemyAttackStyle::MagicBolt => self
+            EnemyAttackStyle::MagicBolt | EnemyAttackStyle::Projectile => self
                 .config
                 .attack_damage_range
                 .or(self.config.melee_damage_range),
@@ -305,7 +321,7 @@ impl EnemyBrain {
     }
 
     fn attack_status_effect(&mut self, style: EnemyAttackStyle) -> Option<EnemyStatusEffect> {
-        if style != EnemyAttackStyle::MagicBolt {
+        if !matches!(style, EnemyAttackStyle::MagicBolt | EnemyAttackStyle::Projectile) {
             return None;
         }
         let effect = self.config.on_hit_status_effect?;
@@ -374,7 +390,11 @@ impl EnemyBrain {
         match self.mode {
             EnemyMode::WindingUp => {
                 let same_target = self.windup_target_id == Some(perception.player_id);
-                if !player_visible || !same_target || distance_to_player > self.config.attack_range
+                if !player_visible
+                    || !same_target
+                    || distance_to_player > self.config.attack_range
+                    || (self.config.attack_style == EnemyAttackStyle::Projectile
+                        && distance_to_player <= self.config.melee_range)
                 {
                     self.cancel_windup(player_visible);
                 } else {
@@ -421,7 +441,10 @@ impl EnemyBrain {
             EnemyMode::Dead => {}
             EnemyMode::Idle | EnemyMode::Investigating | EnemyMode::Chasing => {
                 if player_visible {
-                    if distance_to_player <= self.config.attack_range {
+                    if distance_to_player <= self.config.attack_range
+                        && (self.config.attack_style != EnemyAttackStyle::Projectile
+                            || distance_to_player > self.config.melee_range)
+                    {
                         self.mode = EnemyMode::WindingUp;
                         self.timer_remaining = self.config.attack_windup_seconds;
                         self.windup_target_id = Some(perception.player_id);
@@ -438,17 +461,40 @@ impl EnemyBrain {
         }
 
         let target_position = self.last_known_target;
-        let movement_target = match self.mode {
-            EnemyMode::Chasing | EnemyMode::Investigating => target_position,
-            EnemyMode::Idle | EnemyMode::WindingUp | EnemyMode::Recovering | EnemyMode::Dead => {
-                None
+        let retreating = self.config.retreat_when_hunting
+            && self.mode == EnemyMode::Chasing
+            && player_visible;
+        let retreat_position = if retreating {
+            let away = subtract(self.position, perception.player_position);
+            let length = away.length();
+            let direction = if length > f32::EPSILON {
+                scale(away, 1.0 / length)
+            } else {
+                scale(self.facing, -1.0)
+            };
+            Some(add(self.position, scale(direction, 1.5)))
+        } else {
+            None
+        };
+        let movement_target = if retreating {
+            retreat_position
+        } else {
+            match self.mode {
+                EnemyMode::Chasing | EnemyMode::Investigating => target_position,
+                EnemyMode::Idle | EnemyMode::WindingUp | EnemyMode::Recovering | EnemyMode::Dead => {
+                    None
+                }
             }
         };
 
-        let stop_distance = match self.mode {
-            EnemyMode::Chasing => self.config.attack_range * 0.9,
-            EnemyMode::Investigating => 0.08,
-            _ => 0.0,
+        let stop_distance = if retreating {
+            0.08
+        } else {
+            match self.mode {
+                EnemyMode::Chasing => self.config.attack_range * 0.9,
+                EnemyMode::Investigating => 0.08,
+                _ => 0.0,
+            }
         };
         if let Some(target) = target_position {
             self.face_towards(target);
@@ -634,6 +680,53 @@ mod tests {
             player_visible: visible,
             noise: None,
         }
+    }
+
+    #[test]
+    fn projectile_enemy_winds_up_only_outside_its_melee_exclusion_radius() {
+        let map = vec![false; 12 * 12];
+        let collision = GridCollision::new(12, 12, &map).unwrap();
+        let config = EnemyConfig {
+            attack_style: EnemyAttackStyle::Projectile,
+            attack_range: 8.0,
+            melee_range: 1.5,
+            ..EnemyConfig::default()
+        };
+        let mut ai = EnemyBrain::new(42, Vec2::new(2.0, 2.0), config).unwrap();
+
+        let too_close = ai
+            .advance(0.01, perception(3.0, 2.0, true), collision)
+            .unwrap();
+        assert_eq!(too_close.mode, EnemyMode::Chasing);
+        assert!(!too_close.attack_windup_started);
+        assert!(too_close.position.x < 2.0);
+
+        let in_range = ai
+            .advance(0.01, perception(6.0, 2.0, true), collision)
+            .unwrap();
+        assert_eq!(in_range.mode, EnemyMode::WindingUp);
+        assert!(in_range.attack_windup_started);
+    }
+
+    #[test]
+    fn projectile_enemy_retreats_while_hunting_a_visible_player() {
+        let map = vec![false; 12 * 12];
+        let collision = GridCollision::new(12, 12, &map).unwrap();
+        let config = EnemyConfig {
+            attack_style: EnemyAttackStyle::Projectile,
+            attack_range: 8.0,
+            melee_range: 1.5,
+            retreat_when_hunting: true,
+            ..EnemyConfig::default()
+        };
+        let mut ai = EnemyBrain::new(42, Vec2::new(5.0, 5.0), config).unwrap();
+
+        let frame = ai
+            .advance(0.1, perception(6.0, 5.0, true), collision)
+            .unwrap();
+
+        assert_eq!(frame.mode, EnemyMode::Chasing);
+        assert!(frame.position.x < 5.0);
     }
 
     #[test]
@@ -848,6 +941,8 @@ mod tests {
         assert_eq!(EnemyStatusEffect::Vulnerable.duration_seconds(), 20.0);
         assert_eq!(EnemyStatusEffect::Hex.duration_seconds(), 30.0);
         assert_eq!(EnemyStatusEffect::Degrade.duration_seconds(), 30.0);
+        assert_eq!(EnemyStatusEffect::Cripple.duration_seconds(), 10.0);
+        assert_eq!(EnemyStatusEffect::Cripple.snapshot_slot(), 4);
     }
 
     #[test]
