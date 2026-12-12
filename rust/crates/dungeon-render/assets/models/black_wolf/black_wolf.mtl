@@ -1,0 +1,29 @@
+newmtl fur
+Kd 0.075 0.070 0.080
+
+newmtl fur_light
+Kd 0.120 0.115 0.130
+
+newmtl ear
+Kd 0.200 0.190 0.210
+
+newmtl nose
+Kd 0.015 0.015 0.018
+
+newmtl eye
+Kd 0.900 0.050 0.040
+
+newmtl camo_base
+Kd 0.150 0.170 0.120
+
+newmtl camo_dark
+Kd 0.090 0.105 0.075
+
+newmtl camo_light
+Kd 0.210 0.230 0.160
+
+newmtl boot
+Kd 0.055 0.052 0.055
+
+newmtl sole
+Kd 0.025 0.025 0.027
