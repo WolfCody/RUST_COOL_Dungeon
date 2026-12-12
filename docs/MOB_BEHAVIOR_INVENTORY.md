@@ -42,13 +42,27 @@ The Rust enemy brain uses its existing wall-occluded visibility snapshot before 
 
 | Original class | Original behavior observed | Current Rust state | Next migration |
 |---|---|---|---|
-| [Warlock.java](../core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/actors/mobs/Warlock.java) | One-second `MAGIC_BOLT` zap; 12–18 damage; 50% chance to apply Degrade to the Hero | Visual kind 17; currently generic close-range profile | Reuse ranged magic event, then add Degrade timer and original hit/damage RNG |
-| [Shaman.java](../core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/actors/mobs/Shaman.java) | One-second `MAGIC_BOLT`; 6–15 damage; 50% variant debuff: Red=Weakness, Blue=Vulnerable, Purple=Hex | Visual kind 17; variant identity and debuffs are not separately transferred | Add stable subtype/ability IDs, ranged event and timed debuff effects |
+| [Warlock.java](../core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/actors/mobs/Warlock.java) | One-second `MAGIC_BOLT` zap; 12–18 damage; 50% chance to apply Degrade to the Hero | Visual kind 17 + ability profile 4; Rust uses ranged magic, source-shaped damage roll and a 30-second Degrade timer | Finish exact hit/LOS parity, spell presentation and weapon-upgrade Degrade behavior |
+| [Shaman.java](../core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/actors/mobs/Shaman.java) | One-second `MAGIC_BOLT`; 6–15 damage; 50% variant debuff: Red=Weakness, Blue=Vulnerable, Purple=Hex | Visual kind 17 + profiles 5/6/7; subtype effects and timed Rust player debuffs are wired | Finish exact hit/LOS parity, spell presentation and campaign RNG parity |
 | [Eye.java](../core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/actors/mobs/Eye.java) | Charges a `STOP_SOLID` beam for twice its attack delay, then sweeps the beam path; 4–6 turn cooldown; 30–50 damage per hit; destroys flammable cells; while charged, incoming damage is quartered | Visual kind 14; generic family profile, no charge state/beam/cooldown | Dedicated charged-beam state, path hit list, terrain events, cooldown and charged damage modifier |
 | [Scorpio.java](../core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/actors/mobs/Scorpio.java) | Cannot use its attack adjacent; tests `Ballistica.PROJECTILE`; retreats while hunting; 30–40 damage; 50% chance to Cripple | Visual kind 13; generic short lunge profile, no retreat or projectile event | Projectile trajectory/collision event, keep-distance steering and Cripple duration |
 | [DM200.java](../core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/actors/mobs/DM200.java) | Vents ToxicGas along a `STOP_TARGET` path; 30-turn cooldown; can choose venting while pursuing | Visual kind 9; generic heavy melee profile | Gas area/field event, cooldown and path-to-terrain snapshot |
 | [DM201.java](../core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/actors/mobs/DM201.java) | Immovable unit; when threatened, creates CorrosiveGas at the target and adjacent cells; does not close distance or use the DM200 vent path | Visual kind 9; generic heavy melee profile | Stationary threat response, localized corrosive field and timed status effects |
 | [Necromancer.java](../core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/actors/mobs/Necromancer.java) | Cannot attack directly; summons/teleports a NecroSkeleton, heals it or grants Adrenaline, and removes its owned skeleton on death | Visual kind 17; currently represented as a generic direct attacker | Summon ownership/identity, dynamic Rust actor registration, minion heal/buff events and death cleanup |
+
+## Shaman and Warlock ability slice added on 2026-12-12
+
+The five-integer campaign Mob record remains unchanged. The existing combat-profile slot now carries ability IDs 4–7 for Warlock, Red Shaman, Blue Shaman and Purple Shaman; visual kind 17 remains their shared low-poly silhouette and the generic profile remains the fallback for other members of this family.
+
+Rust now models the source's one-second ranged attack wind-up and triangular inclusive damage ranges using the same two-uniform average as Java `Random.NormalIntRange`:
+- Warlock: 12–18 damage and a 50% Degrade roll; the current close-range fallback also rolls 12–18.
+- Shaman: 6–15 ranged damage and a 50% variant debuff; the close-range fallback rolls 5–10.
+- Red, Blue and Purple variants map to Weakness, Vulnerable and Hex respectively.
+- Per-enemy random streams are seeded from stable actor IDs, so an identical simulation replay reproduces damage and status rolls without depending on the Android global RNG call order.
+
+The FPS runtime owns four real-time debuff timers. Weakness reduces operator firearm damage using the legacy 0.67 multiplier and Java rounding; Vulnerable increases subsequent incoming enemy damage by 1.33 through the shared damage pipeline; Hex increases projectile spread to represent the source's reduced hit accuracy. The timers are carried through the existing output state and shown on the FPS HUD. Weakness/Vulnerable last 20 real-time seconds; Hex/Degrade last 30.
+
+**Known parity gap:** Degrade is tracked and shown for its 30-second duration, but it does not yet lower weapon damage because the FPS equipment snapshot does not contain campaign weapon upgrade levels. The ranged attack currently resolves through the typed Rust enemy-magic damage event after the telegraph; exact Java hit RNG, source-class spell path collision, visible zap projectile/particles/audio, and shared campaign RNG sequencing remain to be ported. These profiles are a gameplay slice, not full source-class parity.
 
 ## Required Rust architecture before broad behavior parity
 
