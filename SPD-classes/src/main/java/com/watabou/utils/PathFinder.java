@@ -45,6 +45,10 @@ public class PathFinder {
             int width, int height, int current, int from, int lookahead,
             boolean[] passable, boolean canApproachFromPos);
 
+    private static native int nativeFleeStep(
+            int width, int height, int current, int from, int lookahead,
+            boolean[] passable, boolean[] occupied, boolean canApproachFromPos, boolean chars);
+
     private static native int nativeGetStep(
             int width, int height, int from, int to, boolean[] passable,
             int[] distance, int[] queue);
@@ -181,6 +185,15 @@ public class PathFinder {
 				queue,
 				Integer.MAX_VALUE);
 	}
+    
+    /** Resolves the complete legacy Dungeon.flee retry loop in one Rust call. */
+    public static int getFleeStep(
+            int cur, int from, int lookahead, boolean[] passable, boolean[] occupied,
+            boolean canApproachFromPos, boolean chars) {
+        RuntimeDiagnostics.mark("PathFinder: nativeFleeStep");
+        return nativeFleeStep(width, size / width, cur, from, lookahead,
+                passable, occupied, canApproachFromPos, chars);
+    }
 	
 
 	@SuppressWarnings("serial")

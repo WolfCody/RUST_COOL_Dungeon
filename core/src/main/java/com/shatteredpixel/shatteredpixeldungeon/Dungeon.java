@@ -1080,17 +1080,20 @@ public class Dungeon {
 		boolean[] passable = findPassable(ch, pass, visible, false, true);
 		passable[ch.pos] = true;
 
-		//chars affected by terror have a shorter lookahead and can't approach the fear source
+		// Terror/Dread use a shorter escape ring and forbid approaching the source.
 		boolean canApproachFromPos = ch.buff(Terror.class) == null && ch.buff(Dread.class) == null;
-		int step = PathFinder.getStepBack( ch.pos, from, canApproachFromPos ? 8 : 4, passable, canApproachFromPos );
-
-		//only consider chars impassable if our retreat step runs into them
-		while (step != -1 && Actor.findChar(step) != null && chars){
-			passable[step] = false;
-			step = PathFinder.getStepBack( ch.pos, from, canApproachFromPos ? 8 : 4, passable, canApproachFromPos );
+		boolean[] occupied = new boolean[passable.length];
+		if (chars) {
+			for (Char other : Actor.chars()) {
+				if (other != null && other.pos >= 0 && other.pos < occupied.length) {
+					occupied[other.pos] = true;
+				}
+			}
 		}
-		return step;
 
+		return PathFinder.getFleeStep(
+				ch.pos, from, canApproachFromPos ? 8 : 4,
+				passable, occupied, canApproachFromPos, chars);
 	}
 
 }
