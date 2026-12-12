@@ -1192,13 +1192,6 @@ impl AndroidFpsSession {
             // immediate previous fixed state for the presentation interpolation.
             self.previous_render_camera = Some(self.render_camera_state()?);
             self.open_nearby_doors()?;
-            let collision = GridCollision::with_height_field(
-                self.width,
-                self.height,
-                &self.solid,
-                &self.height_field,
-            )
-            .map_err(|error| error.to_string())?;
             // The camera impact follows simulation time, not render-frame time,
             // so high and low frame rates produce the same recovery curve.
             self.camera_impact *= (-14.0 * fixed_delta).exp();
@@ -1232,6 +1225,15 @@ impl AndroidFpsSession {
             self.manual_lean += (self.manual_lean_target - self.manual_lean) * lean_response;
 
             let senses = self.enemy_senses()?;
+            // Build collision after the mutable perception update so the same
+            // post-door state drives both caster Ballistica and player movement.
+            let collision = GridCollision::with_height_field(
+                self.width,
+                self.height,
+                &self.solid,
+                &self.height_field,
+            )
+            .map_err(|error| error.to_string())?;
             let step_controls = ControlInput {
                 move_forward: controls.move_forward,
                 move_right: controls.move_right,
@@ -3921,6 +3923,9 @@ mod tests {
         let source = Vec2::new(2.5, 8.5);
         let target = Vec2::new(8.5, 8.5);
 
+        let target_cell = 8 * width + 8;
+        let mut characters = vec![false; width * height];
+        characters[target_cell] = true;
         assert!(magic_bolt_reaches_target(
             width,
             height,
@@ -3929,7 +3934,7 @@ mod tests {
             &passable,
             &avoid,
             &solid,
-            &[],
+            &characters,
         ));
 
         let blocker = 8 * width + 5;
@@ -3945,7 +3950,7 @@ mod tests {
             &wall_passable,
             &avoid,
             &wall_solid,
-            &[],
+            &characters,
         ));
 
         // MAGIC_BOLT does not set IGNORE_SOFT_SOLID: a solid door/web cell
@@ -3960,10 +3965,12 @@ mod tests {
             &passable,
             &avoid,
             &soft_solid,
-            &[],
+            &characters,
         ));
 
         // STOP_CHARS must stop on the first non-target actor in the path.
+        let mut blocked_characters = characters.clone();
+        blocked_characters[blocker] = true;
         assert!(!magic_bolt_reaches_target(
             width,
             height,
@@ -3972,7 +3979,7 @@ mod tests {
             &passable,
             &avoid,
             &solid,
-            &[blocker],
+            &blocked_characters,
         ));
     }
 
