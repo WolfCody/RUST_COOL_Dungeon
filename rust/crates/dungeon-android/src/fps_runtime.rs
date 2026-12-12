@@ -998,6 +998,22 @@ impl AndroidFpsSession {
         controls: FrameControls,
         reload_pressed: bool,
         flashlight_toggle_pressed: bool,
+    ) -> Result<(), String> {
+        self.step_with_defense(
+            frame_seconds,
+            controls,
+            reload_pressed,
+            flashlight_toggle_pressed,
+            5,
+        )
+    }
+
+    fn step_with_defense(
+        &mut self,
+        frame_seconds: f64,
+        controls: FrameControls,
+        reload_pressed: bool,
+        flashlight_toggle_pressed: bool,
         player_defense_skill: i32,
     ) -> Result<(), String> {
         if !frame_seconds.is_finite() || frame_seconds < 0.0 {
@@ -2826,7 +2842,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         }
     };
     session.manual_lean_target = lean_axis.clamp(-1.0, 1.0);
-    if let Err(error) = session.step(
+    if let Err(error) = session.step_with_defense(
         f64::from(frame_seconds),
         controls,
         reload_pressed != 0,
