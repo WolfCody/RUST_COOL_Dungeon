@@ -111,11 +111,7 @@ impl<'a> AcousticGrid<'a> {
 
     /// Trace source-to-listener through the level grid. Each crossed wall cell
     /// contributes material-dependent transmission loss and spectral damping.
-    pub fn trace(
-        &self,
-        source: [f32; 2],
-        listener: [f32; 2],
-    ) -> Result<SoundPath, AcousticError> {
+    pub fn trace(&self, source: [f32; 2], listener: [f32; 2]) -> Result<SoundPath, AcousticError> {
         if !source.iter().chain(listener.iter()).all(|v| v.is_finite())
             || source[0] < 0.0
             || source[1] < 0.0
