@@ -54,4 +54,6 @@ The SLOC report measures source volume, not runtime integration. Never copy a hi
 
 ## Licensing status
 
-**The repository is Apache-2.0 licensed as a whole.** 🤗 The new `standalone/` package is separately marked Apache License 2.0; that license does not relicense the legacy application. See [LICENSING_AND_CLEAN_REWRITE.md](docs/LICENSING_AND_CLEAN_REWRITE.md) before changing distribution or asset licensing.
+**This repository is currently a mixed-license derivative and must not be described as Apache-2.0 licensed as a whole.** The inherited Shattered Pixel Dungeon application contains GPL-3.0-or-later material and its original notices must remain intact. New, genuinely independent components may use Apache License 2.0 only after their provenance, dependencies and assets have been reviewed and their licensing is documented separately. The `standalone/` Rust package has its own Apache-2.0 designation; that does not relicense the inherited application or other GPL-covered files.
+
+The long-term goal is a clean, independently authored Apache-2.0 project. Repository-wide relicensing is gated on replacing/removing GPL-derived implementation and incompatible assets, preserving required notices, and completing a documented rights review. See [LICENSING_AND_CLEAN_REWRITE.md](docs/LICENSING_AND_CLEAN_REWRITE.md) before changing distribution or asset licensing.
