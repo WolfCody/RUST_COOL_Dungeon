@@ -717,19 +717,15 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 (int)state[RustFpsBridge.ITEM_COUNT]));
         if (count == 0) return;
 
-        final int frameSize = 16;
         int textureWidth = itemTexture.getWidth();
         int textureHeight = itemTexture.getHeight();
-        if (textureWidth < frameSize || textureHeight < frameSize
-                || textureWidth % frameSize != 0 || textureHeight % frameSize != 0) {
-            throw new IllegalStateException("Item atlas dimensions must be multiples of 16 pixels");
+        if (textureWidth != 256 || textureHeight != 512) {
+            throw new IllegalStateException(
+                    "Item atlas must stay 256x512 to match ItemSpriteSheet.film");
         }
-        int columns = textureWidth / frameSize;
-        int rows = textureHeight / frameSize;
-        int frameCount = columns * rows;
 
-        // Match the +Z-up world camera basis used by updateCamera(). A chest
-        // is a vertical camera-facing object, not a flat decal on the floor.
+        // Match the +Z-up world camera basis used by updateCamera(). Chests
+        // are vertical camera-facing props, not flat decals on the floor.
         float rightX = worldCamera.direction.y;
         float rightY = -worldCamera.direction.x;
         float rightLength = (float)Math.sqrt(rightX * rightX + rightY * rightY);
@@ -747,30 +743,42 @@ public final class FpsGpuRenderer implements AutoCloseable {
                     + index * RustFpsBridge.ITEM_RENDER_DATA_STRIDE;
             int image = spriteIds != null && index < spriteIds.length
                     ? spriteIds[index] : ItemSpriteSheet.SOMETHING;
-            if (image < 0 || image >= frameCount) image = ItemSpriteSheet.SOMETHING;
+            com.watabou.utils.RectF itemFrame = ItemSpriteSheet.film.get(image);
+            if (itemFrame == null) {
+                image = ItemSpriteSheet.SOMETHING;
+                itemFrame = ItemSpriteSheet.film.get(image);
+            }
+            if (itemFrame == null) {
+                throw new IllegalStateException("ItemSpriteSheet has no fallback sprite frame");
+            }
 
-            int column = image % columns;
-            int row = image / columns;
-            float u0 = (column * frameSize + 0.5f) / textureWidth;
-            float u1 = (column * frameSize + frameSize - 0.5f) / textureWidth;
-            // TextureFilm rows are top-down. Do not invert V: enemy billboards
-            // and the original 2D atlas use this same orientation.
-            float vTop = (row * frameSize + 0.5f) / textureHeight;
-            float vBottom = (row * frameSize + frameSize - 0.5f) / textureHeight;
+            // Use the exact per-sprite TextureFilm frame (not the whole 16x16
+            // slot). Chest frames are 16x14, bones 14x11, etc.; sampling a full
+            // slot bleeds into adjacent sprites and distorts their proportions.
+            float insetU = 0.5f / textureWidth;
+            float insetV = 0.5f / textureHeight;
+            float u0 = itemFrame.left + insetU;
+            float u1 = itemFrame.right - insetU;
+            float vTop = itemFrame.top + insetV;
+            float vBottom = itemFrame.bottom - insetV;
+            float spriteWidth = ItemSpriteSheet.film.width(image);
+            float spriteHeight = ItemSpriteSheet.film.height(image);
 
             float x = state[base] + 0.5f;
             float y = state[base + 1] + 0.5f;
             float floorZ = Float.isFinite(state[renderBase]) ? state[renderBase] : 0.0f;
             int heapType = Math.round(state[base + 2]);
-            boolean container = heapType >= 2 && heapType <= 7;
+            // HEAP.Type: CHEST, LOCKED_CHEST, CRYSTAL_CHEST and TOMB are
+            // upright props. Skeleton/remains and ordinary loot stay on floor.
+            boolean uprightContainer = heapType >= 2 && heapType <= 5;
             int offset = itemSpriteVertexCount * 5;
 
-            if (container) {
-                // Heap.Type ordinals 2..7 are chests, tombs and remains.
-                // Render these as upright props using their actual heap sprites.
-                float halfWidth = 0.40f;
+            if (uprightContainer) {
+                float pixelScale = 0.80f / 16.0f;
+                float halfWidth = spriteWidth * pixelScale * 0.5f;
+                float height = spriteHeight * pixelScale;
                 float bottom = floorZ + 0.012f;
-                float top = floorZ + 0.74f;
+                float top = bottom + height;
                 float leftX = x - rightX * halfWidth;
                 float leftY = y - rightY * halfWidth;
                 float rightVertexX = x + rightX * halfWidth;
@@ -788,12 +796,14 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 writeItemSpriteVertex(itemSpriteVertices, offset,
                         leftX, leftY, top, u0, vTop);
             } else {
-                // Ordinary dropped items remain small floor pickups.
-                float half = 0.27f;
-                float x0 = x - half;
-                float x1 = x + half;
-                float y0 = y - half;
-                float y1 = y + half;
+                // Preserve each pickup's original width/height aspect ratio.
+                float pixelScale = 0.58f / 16.0f;
+                float halfWidth = spriteWidth * pixelScale * 0.5f;
+                float halfHeight = spriteHeight * pixelScale * 0.5f;
+                float x0 = x - halfWidth;
+                float x1 = x + halfWidth;
+                float y0 = y - halfHeight;
+                float y1 = y + halfHeight;
                 offset = writeItemSpriteVertex(itemSpriteVertices, offset,
                         x0, y0, floorZ + 0.025f, u0, vBottom);
                 offset = writeItemSpriteVertex(itemSpriteVertices, offset,
