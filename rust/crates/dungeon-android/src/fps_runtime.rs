@@ -2254,6 +2254,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     item_data: JIntArray<'_>,
     backpack_data: JIntArray<'_>,
     backpack_names: JString<'_>,
+    player_status_effects: JFloatArray<'_>,
 ) -> jlong {
     if width <= 0 || height <= 0 {
         throw_argument(&mut env, "FPS level dimensions must be positive");
@@ -2474,6 +2475,29 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     {
         return 0;
     }
+    let status_effect_len = match env.get_array_length(&player_status_effects) {
+        Ok(length) => length,
+        Err(_) => return 0,
+    };
+    if status_effect_len != 4 {
+        throw_argument(&mut env, "FPS campaign status-effect snapshot must contain four timers");
+        return 0;
+    }
+    let mut raw_player_status_effects = [0.0_f32; 4];
+    if env
+        .get_float_array_region(&player_status_effects, 0, &mut raw_player_status_effects)
+        .is_err()
+    {
+        return 0;
+    }
+    if raw_player_status_effects
+        .iter()
+        .any(|remaining| !remaining.is_finite() || *remaining < 0.0)
+    {
+        throw_argument(&mut env, "FPS campaign status-effect durations are invalid");
+        return 0;
+    }
+
     let backpack_names_text = match env.get_string(&backpack_names) {
         Ok(value) => value.to_string_lossy().into_owned(),
         Err(_) => return 0,
@@ -2560,7 +2584,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         enemy_visual_kinds.push(visual_kind);
     }
 
-    let session = match AndroidFpsSession::new(FpsSessionConfig {
+    let mut session = match AndroidFpsSession::new(FpsSessionConfig {
         width,
         height,
         world_seed,
@@ -2586,6 +2610,13 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             return 0;
         }
     };
+    if let Err(error) = session
+        .runtime
+        .restore_player_status_effects(raw_player_status_effects)
+    {
+        throw_argument(&mut env, error.to_string());
+        return 0;
+    }
 
     let handle = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
     if handle <= 0 {
