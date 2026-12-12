@@ -992,6 +992,7 @@ impl AndroidFpsSession {
         })
     }
 
+    #[cfg(test)]
     fn step(
         &mut self,
         frame_seconds: f64,
