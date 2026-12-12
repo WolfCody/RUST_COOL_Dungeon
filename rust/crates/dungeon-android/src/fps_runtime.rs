@@ -4040,7 +4040,7 @@ mod tests {
             RAT_SHADOW_DATA_START,
             RAT_BILLBOARD_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS
         );
-        assert_eq!(OUTPUT_FLOATS, RENDER_CAMERA_OFFSET_X_INDEX + 1);
+        assert_eq!(OUTPUT_FLOATS, STATUS_DEGRADE_INDEX + 1);
         assert_eq!(RAT_BILLBOARD_DATA_START, 849);
         assert_eq!(RAT_SHADOW_DATA_START, 1_809);
         assert_eq!(VIEWMODEL_MATRIX_START, 2_769);
@@ -4055,7 +4055,11 @@ mod tests {
         assert_eq!(RENDER_CAMERA_PITCH_INDEX, 2_901);
         assert_eq!(RENDER_CAMERA_ROLL_INDEX, 2_902);
         assert_eq!(RENDER_CAMERA_OFFSET_X_INDEX, 2_903);
-        assert_eq!(OUTPUT_FLOATS, 2_904);
+        assert_eq!(STATUS_WEAKNESS_INDEX, 2_904);
+        assert_eq!(STATUS_VULNERABLE_INDEX, 2_905);
+        assert_eq!(STATUS_HEX_INDEX, 2_906);
+        assert_eq!(STATUS_DEGRADE_INDEX, 2_907);
+        assert_eq!(OUTPUT_FLOATS, 2_908);
     }
 
     #[test]
@@ -4110,7 +4114,7 @@ mod tests {
             RAT_SHADOW_DATA_START,
             RAT_BILLBOARD_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS
         );
-        assert_eq!(OUTPUT_FLOATS, RENDER_CAMERA_OFFSET_X_INDEX + 1);
+        assert_eq!(OUTPUT_FLOATS, STATUS_DEGRADE_INDEX + 1);
         assert_eq!(RAT_BILLBOARD_DATA_START, 849);
         assert_eq!(RAT_SHADOW_DATA_START, 1_809);
         assert_eq!(VIEWMODEL_MATRIX_START, 2_769);
@@ -4125,7 +4129,11 @@ mod tests {
         assert_eq!(RENDER_CAMERA_PITCH_INDEX, 2_901);
         assert_eq!(RENDER_CAMERA_ROLL_INDEX, 2_902);
         assert_eq!(RENDER_CAMERA_OFFSET_X_INDEX, 2_903);
-        assert_eq!(OUTPUT_FLOATS, 2_904);
+        assert_eq!(STATUS_WEAKNESS_INDEX, 2_904);
+        assert_eq!(STATUS_VULNERABLE_INDEX, 2_905);
+        assert_eq!(STATUS_HEX_INDEX, 2_906);
+        assert_eq!(STATUS_DEGRADE_INDEX, 2_907);
+        assert_eq!(OUTPUT_FLOATS, 2_908);
     }
 
     #[test]
