@@ -411,11 +411,7 @@ struct BallisticaSnapshot<'a> {
 }
 
 /// Resolve the original discrete MAGIC_BOLT tile trace against the campaign snapshot.
-fn magic_bolt_reaches_target(
-    snapshot: BallisticaSnapshot<'_>,
-    source: Vec2,
-    target: Vec2,
-) -> bool {
+fn magic_bolt_reaches_target(snapshot: BallisticaSnapshot<'_>, source: Vec2, target: Vec2) -> bool {
     let BallisticaSnapshot {
         width,
         height,
@@ -3937,16 +3933,15 @@ mod tests {
         let target_cell = 8 * width + 8;
         let mut characters = vec![false; width * height];
         characters[target_cell] = true;
-        let snapshot = |passable: &[bool], solid: &[bool], characters: &[bool]| {
-            BallisticaSnapshot {
+        let snapshot =
+            |passable: &[bool], solid: &[bool], characters: &[bool]| BallisticaSnapshot {
                 width,
                 height,
                 passable,
                 avoid: &avoid,
                 solid,
                 characters,
-            }
-        };
+            };
 
         assert!(magic_bolt_reaches_target(
             snapshot(&passable, &solid, &characters),
