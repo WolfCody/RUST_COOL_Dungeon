@@ -1852,7 +1852,7 @@ public final class RustFpsScene extends PixelScene {
             appendDebuffLabel(activeDebuffs, state[RustFpsBridge.STATUS_WEAKNESS_SECONDS], "WEAK");
             appendDebuffLabel(activeDebuffs, state[RustFpsBridge.STATUS_VULNERABLE_SECONDS], "VULNERABLE");
             appendDebuffLabel(activeDebuffs, state[RustFpsBridge.STATUS_HEX_SECONDS], "HEX");
-            appendDebuffLabel(activeDebuffs, state[RustFpsBridge.STATUS_DEGRADE_SECONDS], "DEGRADE");
+            appendDebuffLabel(activeDebuffs, state[RustFpsBridge.STATUS_DEGRADE_SECONDS], "DEGR");
             if (activeDebuffs.length() > 0) {
                 font.setColor(new Color(0.96f, 0.48f, 0.24f, 1.0f));
                 font.draw(batch, "DEBUFF  " + activeDebuffs,
