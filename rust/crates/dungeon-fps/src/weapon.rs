@@ -609,6 +609,56 @@ mod tests {
     }
 
     #[test]
+    fn sustained_fire_can_cause_a_stoppage_that_blocks_follow_up_shots() {
+        let mut gun = weapon();
+        gun.barrel_heat = 1.25;
+        let mut jammed = false;
+        for _ in 0..240 {
+            let frame = gun
+                .advance(STEP, WeaponInput { trigger_held: true })
+                .unwrap();
+            if frame.jammed {
+                jammed = true;
+                break;
+            }
+        }
+        assert!(jammed, "a sustained hot burst should eventually cause stoppage");
+        let magazine = gun.magazine();
+        for _ in 0..24 {
+            let frame = gun
+                .advance(STEP, WeaponInput { trigger_held: true })
+                .unwrap();
+            assert!(frame.shot.is_none());
+            assert!(frame.jammed);
+        }
+        assert_eq!(gun.magazine(), magazine);
+    }
+
+    #[test]
+    fn reload_action_clears_stoppage_before_resuming_reload() {
+        let mut gun = weapon();
+        gun.barrel_heat = 1.25;
+        let mut jammed = false;
+        for _ in 0..240 {
+            let frame = gun
+                .advance(STEP, WeaponInput { trigger_held: true })
+                .unwrap();
+            if frame.jammed {
+                jammed = true;
+                break;
+            }
+        }
+        assert!(jammed);
+        gun.start_reload().unwrap();
+        assert!(gun.is_reloading());
+        for _ in 0..70 {
+            gun.advance(STEP, WeaponInput::default()).unwrap();
+        }
+        assert!(!gun.is_reloading() || gun.magazine() < gun.spec.magazine_capacity);
+        assert!(!gun.jammed);
+    }
+
+    #[test]
     fn validates_magazine_and_reload_inputs() {
         assert!(matches!(
             WeaponState::new(AK47_GAMEPLAY_PROFILE, 31, 0),
