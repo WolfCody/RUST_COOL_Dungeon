@@ -350,6 +350,8 @@ impl ProjectileSystem {
                     position: add(projectile.position, scale(projectile.direction, distance)),
                     segment_distance: distance,
                     damage: 0,
+                    source_id: projectile.source_id,
+                    on_hit_status_effect: projectile.on_hit_status_effect,
                 });
                 continue;
             }
