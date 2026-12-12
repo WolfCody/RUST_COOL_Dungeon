@@ -96,6 +96,8 @@ impl PlayerStatusEffects {
 pub struct FpsEnemySense {
     pub enemy_id: u64,
     pub player_visible: bool,
+    /// Exact legacy tile trace for MAGIC_BOLT attacks; visibility remains separate.
+    pub magic_bolt_path_clear: bool,
     pub noise: Option<NoiseStimulus>,
 }
 
@@ -673,6 +675,7 @@ impl FpsRuntime {
                 player_position,
                 player_alive,
                 player_visible: sense.player_visible,
+                magic_bolt_path_clear: sense.magic_bolt_path_clear,
                 player_defense_skill: input.player_defense_skill,
                 noise: sense.noise,
             };
