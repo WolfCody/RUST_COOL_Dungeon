@@ -208,8 +208,7 @@ mod tests {
         let input = (0..4_410)
             .map(|i| if i == 0 { 0.9 } else { 0.0 })
             .collect::<Vec<_>>();
-        let output =
-            process_firearm_report(&input, 44_100, FirearmDspSettings::default()).unwrap();
+        let output = process_firearm_report(&input, 44_100, FirearmDspSettings::default()).unwrap();
         assert_eq!(output.len(), input.len());
         assert!(output.iter().all(|s| s.is_finite() && s.abs() <= 1.0));
         assert!(output[0].abs() > 0.0);
