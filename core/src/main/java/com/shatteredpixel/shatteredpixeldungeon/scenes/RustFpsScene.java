@@ -1713,6 +1713,18 @@ public final class RustFpsScene extends PixelScene {
                 return;
             }
 
+            // The FPS renderer uses LibGDX Mesh/VBO objects in this shared EGL
+            // context. Noosa's legacy renderer passes direct FloatBuffers to
+            // glVertexAttribPointer, which is only safe with the default VAO and
+            // no GL_ARRAY_BUFFER bound. Restore those bindings before returning
+            // control to the 2D scene (especially after an inter-floor teardown).
+            if (Gdx.gl30 != null) {
+                Gdx.gl30.glBindVertexArray(0);
+            }
+            gl.glBindBuffer(GL20.GL_ARRAY_BUFFER, 0);
+            gl.glBindBuffer(GL20.GL_ELEMENT_ARRAY_BUFFER, 0);
+            com.watabou.glwrap.Quad.bindIndices();
+
             gl.glBindFramebuffer(GL20.GL_FRAMEBUFFER, 0);
             gl.glViewport(0, 0,
                     Math.max(1, Gdx.graphics.getWidth()),
