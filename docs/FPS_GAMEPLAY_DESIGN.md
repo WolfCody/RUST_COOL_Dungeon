@@ -169,3 +169,15 @@ simulation state:
 
 All seven are visual-only and add no new audio cues. They remain inside the
 existing HUD layer, preserve the centre view and do not add touch hit regions.
+
+
+## FPS field-pack interaction model
+
+The FPS backpack remains a view over the live campaign `Hero/Bag` objects; it
+does not create a second inventory authority. The panel now supports row selection,
+a compact item description, safe FPS actions for the operator radio and field
+medkit, direct item dropping into the current campaign heap, and nested-container
+navigation with a return path. Items whose legacy actions open turn-based targeting
+windows or consume actor turns are intentionally not executed from FPS until they
+have explicit real-time adapters. This avoids silently advancing the old turn queue
+inside the 120 Hz FPS session.
