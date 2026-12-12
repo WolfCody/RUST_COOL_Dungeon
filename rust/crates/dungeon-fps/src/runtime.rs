@@ -36,6 +36,9 @@ pub struct FpsStepInput<'a> {
     pub delta_seconds: f32,
     pub controls: ControlInput,
     pub weapon: WeaponInput,
+    /// Optional camera-origin-adjusted ray matching the rendered bodycam pose.
+    /// None keeps the controller-centred ray for platform-independent callers.
+    pub aim_ray_override: Option<AimRay>,
     /// Nearest wall distance along the player's current aim ray.
     pub wall_distance: Option<f32>,
     /// World-space muzzle socket from the shared Rust viewmodel transform.
@@ -377,7 +380,10 @@ impl FpsRuntime {
         self.player
             .update(input.delta_seconds, input.controls, collision)
             .map_err(FpsRuntimeError::Controller)?;
-        let aim_ray = self.player.aim_ray().map_err(FpsRuntimeError::Controller)?;
+        let aim_ray = match input.aim_ray_override {
+            Some(ray) => ray,
+            None => self.player.aim_ray().map_err(FpsRuntimeError::Controller)?,
+        };
 
         let hitboxes: Vec<_> = self
             .enemies
@@ -628,6 +634,7 @@ mod tests {
             delta_seconds,
             controls: ControlInput::default(),
             weapon: WeaponInput { trigger_held },
+            aim_ray_override: None,
             wall_distance,
             muzzle_position: None,
             enemy_senses: senses,
