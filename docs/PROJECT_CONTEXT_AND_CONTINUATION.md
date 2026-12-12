@@ -778,3 +778,37 @@ Follow-up PR #513 completes the fifth player-status slot in the campaign-to-FPS 
 - The Rust runtime had gained the fifth slot independently on `main0`; this follow-up closes the Java snapshot/JNI handoff gap rather than changing the runtime's array layout.
 
 The five-effect bridge still does not implement Degrade's equipment-upgrade reduction, nor import other campaign buffs. Exact Java attack RNG, spell path collision and the visible magic-bolt presentation remain independent parity tasks.
+
+
+## 21. Current main0 continuation — 2026-12-12
+
+This section supersedes the older operational snapshots above. The current `main0` head is `014837ac3bcf00ecec272d5c9c382c473799563f`.
+
+### Verified CI and migration metric
+
+- Rust checks workflow #1315 (run ID `48967720351`) passed formatting, all workspace/all-target tests, Clippy with warnings denied, migration-scanner tests and the metric report on this exact commit.
+- Android build workflow #1218 (run ID `48967720322`) passed `:android:assembleDebug`, APK verification for Rust JNI libraries and artifact upload on the same commit.
+- Exact production SLOC: 21,830 Rust / 172,877 non-Rust / 194,707 total = **11.21% Rust**. The gap to the 75% interim gate is 63.79 percentage points. See `RUST_MIGRATION.md`; do not copy this number to later commits without rerunning the scanner.
+
+### Delivered FPS work since the older snapshots
+
+- PR #495 merged the Rust bodycam camera/shared viewmodel transform and bounded travelling hostile-projectile simulation. The current runtime owns hostile projectile movement, collision against enemy/player hitboxes and world obstruction, and impact-only damage/status effects. Player firearms remain immediate Rust-authoritative hitscan; their tracer is presentation-only. Do not conflate the two paths.
+- Scorpio profile 8 is now integrated with keep-away steering, ranged projectile attacks, 30–40 damage rolls and impact-applied Cripple. The remaining Scorpio gaps are exact discrete Java `Ballistica.PROJECTILE` path/accuracy/RNG parity and final projectile visual/audio parity.
+- PR #516 merged the fix that discards hostile-projectile on-hit status metadata when the projectile hits a wall. Keep wall impacts effect-free.
+
+### Current open Android integration fixes
+
+- PR #517 (`fix/fps-restore-noosa-gl-buffer-state-20261212`) restores the default VAO/array-buffer state and Noosa's shared Quad index buffer before returning from the FPS renderer. Android workflow #1219 passed APK/JNI packaging. The PR remains a draft; the reported Adreno crash still needs physical-device transition/re-entry verification.
+- PR #518 (`fix/fps-boss-death-campaign-callbacks-20261212`) makes the Goo boss banner optional when the legacy GameScene is absent, allowing original campaign rewards/callbacks to finish. Android workflow #1220 passed APK/JNI packaging. The PR remains a draft; test Goo death in FPS and verify WornKey/GooBlob, boss progression and XP/loot on a real campaign run.
+- Do not merge either draft solely on compilation. Keep the fixes isolated until the relevant runtime acceptance is confirmed.
+
+### Next gameplay sequence
+
+1. Finish Eye's dedicated charged-beam state: twice-attack-delay charge, stored target/path, 4–6 turn-equivalent cooldown converted to real-time tuning, line traversal and multi-target hit resolution.
+2. Add the Eye charged-state incoming-damage reduction and typed terrain-destruction events for flammable cells; keep terrain/campaign mutation behind a safe adapter and preserve original death/badge hooks.
+3. Continue DM200/DM201 typed gas-field behavior, then Necromancer summons only after dynamic actor registration and ownership/death cleanup exist.
+4. Keep exact Java RNG/path parity as explicit gates; visual archetype IDs and generic projectile travel are not complete behavior parity.
+
+### Renderer roadmap correction
+
+The bodycam/projectile implementation is merged on `main0`; the earlier renderer-roadmap section that described `feat/rust-bodycam-projectiles` as unmerged and all CI as pending is historical. The merged implementation is covered by PR #495 and later fixes. Device visual/performance acceptance remains separate from CI.
