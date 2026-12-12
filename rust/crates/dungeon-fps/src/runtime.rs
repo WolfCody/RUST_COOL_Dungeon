@@ -8,6 +8,7 @@
 
 use crate::aim_stability::AimStability;
 use crate::stress::StressResponse;
+use crate::stamina::Stamina;
 use crate::suppression::{SuppressionConfig, SuppressionError, SuppressionState};
 use crate::combat::{
     advance_combat_with_spread_multiplier, CombatError, CombatProfile, ShotImpact,
@@ -273,6 +274,8 @@ pub struct FpsRuntimeFrame {
     pub stress_intensity: f32,
     /// Incoming hostile-round suppression intensity in [0, 1].
     pub suppression_intensity: f32,
+    /// Remaining movement stamina in [0, 1].
+    pub stamina_energy: f32,
     /// Nearest target impact resolved immediately on the firing simulation step.
     pub shot: Option<ShotImpact>,
     /// Presentation-only tracer; does not participate in collision or damage.
@@ -333,6 +336,7 @@ pub struct FpsRuntime {
     aim_stability: AimStability,
     stress: StressResponse,
     suppression: SuppressionState,
+    stamina: Stamina,
 }
 
 impl FpsRuntime {
@@ -370,6 +374,7 @@ impl FpsRuntime {
             stress: StressResponse::default(),
             suppression: SuppressionState::new(SuppressionConfig::default())
                 .expect("static suppression config is valid"),
+            stamina: Stamina::default(),
         })
     }
 
@@ -534,6 +539,12 @@ impl FpsRuntime {
             .advance(input.delta_seconds)
             .map_err(FpsRuntimeError::Suppression)?;
         let movement_multiplier = self.player_status_effects.movement_multiplier();
+        let movement_intent = (input.controls.move_forward * input.controls.move_forward
+            + input.controls.move_right * input.controls.move_right)
+            .sqrt()
+            .clamp(0.0, 1.0);
+        self.stamina.advance(input.delta_seconds, movement_intent);
+        let movement_multiplier = movement_multiplier * self.stamina.movement_multiplier();
         let mut controls = input.controls;
         controls.move_forward *= movement_multiplier;
         controls.move_right *= movement_multiplier;
@@ -542,7 +553,8 @@ impl FpsRuntime {
             .map_err(FpsRuntimeError::Controller)?;
         let aim_spread_multiplier = self
             .aim_stability
-            .advance(input.delta_seconds, self.player.velocity().length());
+            .advance(input.delta_seconds, self.player.velocity().length())
+            * self.stamina.spread_multiplier();
         let aim_ray = match input.aim_ray_override {
             Some(ray) => ray,
             None => self.player.aim_ray().map_err(FpsRuntimeError::Controller)?,
@@ -849,6 +861,7 @@ impl FpsRuntime {
             aim_spread_multiplier,
             stress_intensity: self.stress.intensity(),
             suppression_intensity: self.suppression.intensity(),
+            stamina_energy: self.stamina.energy(),
             shot: first_target_impact,
             tracer,
             projectile_impacts,
