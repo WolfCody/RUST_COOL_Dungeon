@@ -38,8 +38,7 @@ impl PlayerStatusEffects {
 
     fn apply(&mut self, effect: EnemyStatusEffect) {
         let slot = effect.snapshot_slot();
-        self.remaining_seconds[slot] =
-            self.remaining_seconds[slot].max(effect.duration_seconds());
+        self.remaining_seconds[slot] = self.remaining_seconds[slot].max(effect.duration_seconds());
     }
 
     fn is_active(&self, effect: EnemyStatusEffect) -> bool {
@@ -462,10 +461,11 @@ impl FpsRuntime {
             .advance(input.delta_seconds, input.weapon)
             .map_err(|error| FpsRuntimeError::Combat(CombatError::Weapon(error)))?;
         if let Some(mut shot) = weapon_frame.shot {
-            shot.spread_radians = (shot.spread_radians
-                * self.player_status_effects.spread_multiplier())
-                .min(0.5);
-            let shot_damage = self.player_status_effects.outgoing_damage(self.combat_profile.damage);
+            shot.spread_radians =
+                (shot.spread_radians * self.player_status_effects.spread_multiplier()).min(0.5);
+            let shot_damage = self
+                .player_status_effects
+                .outgoing_damage(self.combat_profile.damage);
             // Use the same live target cylinders and wall occlusion as damage
             // resolution to select a target-specific convergence plane.
             let aim_target_distance = if input
@@ -577,8 +577,7 @@ impl FpsRuntime {
         for attack in enemy_attacks {
             let event = FpsDamageEvent::from(attack);
             let vulnerable_multiplier = [1.33_f32];
-            let post_armor_multipliers: &[f32] =
-                if self.player_status_effects.is_vulnerable() {
+            let post_armor_multipliers: &[f32] = if self.player_status_effects.is_vulnerable() {
                     &vulnerable_multiplier
                 } else {
                     &[]
@@ -730,27 +729,15 @@ mod tests {
     fn player_debuffs_refresh_and_expire_on_the_simulation_clock() {
         let mut effects = PlayerStatusEffects::default();
         effects.apply(EnemyStatusEffect::Weakness);
-        assert_eq!(
-            effects.remaining_seconds(EnemyStatusEffect::Weakness),
-            20.0
-        );
+        assert_eq!(effects.remaining_seconds(EnemyStatusEffect::Weakness), 20.0);
 
         effects.advance(6.0);
-        assert_eq!(
-            effects.remaining_seconds(EnemyStatusEffect::Weakness),
-            14.0
-        );
+        assert_eq!(effects.remaining_seconds(EnemyStatusEffect::Weakness), 14.0);
         effects.apply(EnemyStatusEffect::Weakness);
-        assert_eq!(
-            effects.remaining_seconds(EnemyStatusEffect::Weakness),
-            20.0
-        );
+        assert_eq!(effects.remaining_seconds(EnemyStatusEffect::Weakness), 20.0);
 
         effects.advance(20.0);
-        assert_eq!(
-            effects.remaining_seconds(EnemyStatusEffect::Weakness),
-            0.0
-        );
+        assert_eq!(effects.remaining_seconds(EnemyStatusEffect::Weakness), 0.0);
     }
 
     #[test]
@@ -769,12 +756,8 @@ mod tests {
     fn shaman_vulnerable_debuff_increases_the_next_enemy_hit_and_expires() {
         let map = open_collision();
         let collision = GridCollision::new(20, 20, &map).unwrap();
-        let player = PlayerController::new(
-            Vec2::new(10.0, 10.0),
-            0.0,
-            ControllerConfig::default(),
-        )
-        .unwrap();
+        let player =
+            PlayerController::new(Vec2::new(10.0, 10.0), 0.0, ControllerConfig::default()).unwrap();
         let player_health = FpsTargetState::new(1, CharacterVitals::new(100, 100));
         let weapon = WeaponState::new(AK47_GAMEPLAY_PROFILE, 3, 30).unwrap();
         let config = EnemyConfig {
