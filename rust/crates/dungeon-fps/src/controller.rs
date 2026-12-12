@@ -128,6 +128,9 @@ pub struct GridCollision<'a> {
     height: usize,
     solid: &'a [bool],
     height_field: Option<&'a HeightField>,
+    ballistica_solid: Option<&'a [bool]>,
+    passable: Option<&'a [bool]>,
+    avoid: Option<&'a [bool]>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -154,6 +157,9 @@ impl<'a> GridCollision<'a> {
             height,
             solid,
             height_field: None,
+            ballistica_solid: None,
+            passable: None,
+            avoid: None,
         })
     }
 
@@ -170,6 +176,135 @@ impl<'a> GridCollision<'a> {
         let mut collision = Self::new(width, height, solid)?;
         collision.height_field = Some(height_field);
         Ok(collision)
+    }
+
+    /// Attach the exact legacy terrain flags used by Ballistica.
+    pub fn with_ballistica_flags(
+        mut self,
+        ballistica_solid: &'a [bool],
+        passable: &'a [bool],
+        avoid: &'a [bool],
+    ) -> Result<Self, CollisionError> {
+        let expected = self.width * self.height;
+        for flags in [ballistica_solid, passable, avoid] {
+            if flags.len() != expected {
+                return Err(CollisionError::CellCountMismatch {
+                    expected,
+                    actual: flags.len(),
+                });
+            }
+        }
+        self.ballistica_solid = Some(ballistica_solid);
+        self.passable = Some(passable);
+        self.avoid = Some(avoid);
+        Ok(self)
+    }
+
+    pub fn width(self) -> usize {
+        self.width
+    }
+
+    pub fn height(self) -> usize {
+        self.height
+    }
+
+    /// Convert a world-space cell-center position to its map index.
+    pub fn cell_index(self, position: Vec2) -> Option<usize> {
+        if !position.x.is_finite()
+            || !position.y.is_finite()
+            || position.x < 0.0
+            || position.y < 0.0
+            || position.x >= self.width as f32
+            || position.y >= self.height as f32
+        {
+            return None;
+        }
+        let x = position.x.floor() as usize;
+        let y = position.y.floor() as usize;
+        y.checked_mul(self.width)?.checked_add(x)
+    }
+
+    /// Match Level.adjacent: Chebyshev distance of exactly one cell.
+    pub fn cells_adjacent(self, first: usize, second: usize) -> bool {
+        let area = self.width.checked_mul(self.height);
+        if area.is_none_or(|area| first >= area || second >= area) {
+            return false;
+        }
+        let first_x = first % self.width;
+        let first_y = first / self.width;
+        let second_x = second % self.width;
+        let second_y = second / self.width;
+        first != second
+            && first_x.abs_diff(second_x) <= 1
+            && first_y.abs_diff(second_y) <= 1
+    }
+
+    /// Return the first collision cell for the legacy MAGIC_BOLT trace.
+    ///
+    /// This is a clean Rust implementation of the source grid walk:
+    /// STOP_SOLID + STOP_CHARS, no STOP_TARGET and no soft-solid bypass.
+    /// The supplied occupied-cell list represents Actor.findChar(cell).
+    pub fn ballistica_magic_bolt_collision_cell(
+        self,
+        from: usize,
+        to: usize,
+        occupied_cells: &[usize],
+    ) -> Option<usize> {
+        let (Some(solid), Some(passable), Some(avoid)) = (
+            self.ballistica_solid,
+            self.passable,
+            self.avoid,
+        ) else {
+            return None;
+        };
+
+        let area = self.width.checked_mul(self.height)?;
+        if from >= area || to >= area {
+            return None;
+        }
+
+        let source_x = (from % self.width) as i64;
+        let source_y = (from / self.width) as i64;
+        let target_x = (to % self.width) as i64;
+        let target_y = (to / self.width) as i64;
+        let delta_x = (target_x - source_x).abs();
+        let delta_y = (target_y - source_y).abs();
+        let step_x = if source_x < target_x { 1_i64 } else { -1_i64 };
+        let step_y = if source_y < target_y { 1_i64 } else { -1_i64 };
+        let (step_a, step_b, distance_a, distance_b) = if delta_x > delta_y {
+            (step_x, step_y * self.width as i64, delta_x, delta_y)
+        } else {
+            (step_y * self.width as i64, step_x, delta_y, delta_x)
+        };
+
+        let mut error = distance_a / 2;
+        let mut cell = from as i64;
+        let mut previous = from;
+
+        while cell >= 0 && cell < area as i64 {
+            let index = cell as usize;
+            if index != from {
+                let occupied = occupied_cells.contains(&index);
+                // A non-passable, non-avoided tile stops at the previous
+                // path cell unless a character occupies this tile.
+                if !passable[index] && !avoid[index] && !occupied {
+                    return Some(previous);
+                }
+                if solid[index] || occupied {
+                    return Some(index);
+                }
+            }
+
+            previous = index;
+            cell += step_a;
+            error += distance_b;
+            if error >= distance_a {
+                error -= distance_a;
+                cell += step_b;
+            }
+        }
+
+        Some(previous)
     }
 
     /// Returns the walkable floor elevation under a world-space position.
