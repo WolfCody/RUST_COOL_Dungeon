@@ -1239,8 +1239,8 @@ public final class RustFpsScene extends PixelScene {
                         && hero.belongings.getItem(Amulet.class) != null
                         && hero.buff(AscensionChallenge.class) == null);
             case SURFACE:
-                // SewerLevel only performs the victory transition when the Amulet is held.
-                return level instanceof SewerLevel && hero.belongings.getItem(Amulet.class) != null;
+                // The first-floor surface transition now opens the playable floor 0.
+                return level instanceof SewerLevel;
             case BRANCH_EXIT:
             case BRANCH_ENTRANCE:
             default:
@@ -1329,9 +1329,8 @@ public final class RustFpsScene extends PixelScene {
         RustGameModeBridge.leaveFpsMode();
         // InterlevelScene consumes this one-shot flag only after the original
         // Java generator has loaded the real destination floor.
-        // A regular stair uses InterlevelScene and returns to FPS after the new
-        // seeded floor is ready. The surface victory scene intentionally does not.
-        launchFpsAfterGeneratedFloor = transition.type != LevelTransition.Type.SURFACE;
+        // Floor 0 is a normal generated campaign level, so return to FPS after it loads.
+        launchFpsAfterGeneratedFloor = true;
         if (!level.activateTransition(hero, transition)) {
             launchFpsAfterGeneratedFloor = false;
             hero.pos = previousCell;
