@@ -119,8 +119,8 @@ const SHOT_TRACER_DATA_STRIDE: usize = 8;
 const MAX_RENDERED_CASINGS: usize = 12;
 const CASING_RENDER_DATA_START: usize = SHOT_TRACER_DATA_START + SHOT_TRACER_DATA_STRIDE;
 const CASING_RENDER_DATA_STRIDE: usize = 8;
-const OUTPUT_FLOATS: usize = CASING_RENDER_DATA_START
-    + MAX_RENDERED_CASINGS * CASING_RENDER_DATA_STRIDE;
+const OUTPUT_FLOATS: usize =
+    CASING_RENDER_DATA_START + MAX_RENDERED_CASINGS * CASING_RENDER_DATA_STRIDE;
 const TRACER_LIFETIME_SECONDS: f32 = 0.075;
 const IMPACT_FX_LIFETIME_SECONDS: f32 = 0.12;
 const CASING_LIFETIME_SECONDS: f32 = 1.35;
@@ -1763,7 +1763,12 @@ impl AndroidFpsSession {
         snapshot[SHOT_TRACER_DATA_START + 6] =
             (self.tracer_remaining / TRACER_LIFETIME_SECONDS).clamp(0.0, 1.0);
         snapshot[SHOT_TRACER_DATA_START + 7] = self.tracer_speed;
-        for (index, casing) in self.shell_casings.iter().take(MAX_RENDERED_CASINGS).enumerate() {
+        for (index, casing) in self
+            .shell_casings
+            .iter()
+            .take(MAX_RENDERED_CASINGS)
+            .enumerate()
+        {
             let base = CASING_RENDER_DATA_START + index * CASING_RENDER_DATA_STRIDE;
             snapshot[base] = casing.position.x;
             snapshot[base + 1] = casing.position.y;
@@ -1771,8 +1776,7 @@ impl AndroidFpsSession {
             snapshot[base + 3] = casing.velocity.x;
             snapshot[base + 4] = casing.velocity.y;
             snapshot[base + 5] = casing.velocity.z;
-            snapshot[base + 6] =
-                (casing.remaining / CASING_LIFETIME_SECONDS).clamp(0.0, 1.0);
+            snapshot[base + 6] = (casing.remaining / CASING_LIFETIME_SECONDS).clamp(0.0, 1.0);
             snapshot[base + 7] = casing.kind;
         }
 
@@ -5311,7 +5315,10 @@ mod tests {
             session.advance_shell_casings(1.0 / SIMULATION_HZ as f32);
         }
 
-        let casing = session.shell_casings.first().expect("casing remains during lifetime");
+        let casing = session
+            .shell_casings
+            .first()
+            .expect("casing remains during lifetime");
         assert!(casing.position.z < initial_height);
         assert!(casing.position.z >= casing.floor_height + 0.011);
         assert!(casing.bounces > 0, "the casing must bounce from the floor");
