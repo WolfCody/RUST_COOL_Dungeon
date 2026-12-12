@@ -32,6 +32,18 @@ pub struct Projectile {
     pub on_hit_status_effect: Option<EnemyStatusEffect>,
 }
 
+/// Parameters for a Rust-owned hostile projectile launch.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DirectedProjectileShot {
+    pub source_id: u64,
+    pub origin: Vec3,
+    pub target: Vec3,
+    pub damage: u16,
+    pub max_distance: f32,
+    pub speed: f32,
+    pub on_hit_status_effect: Option<EnemyStatusEffect>,
+}
+
 /// A collision produced by a travelling projectile.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ProjectileImpact {
@@ -227,14 +239,17 @@ impl ProjectileSystem {
     /// It advances and resolves collisions on subsequent fixed simulation steps.
     pub fn spawn_directed(
         &mut self,
-        source_id: u64,
-        origin: Vec3,
-        target: Vec3,
-        damage: u16,
-        max_distance: f32,
-        speed: f32,
-        on_hit_status_effect: Option<EnemyStatusEffect>,
+        shot: DirectedProjectileShot,
     ) -> Result<(), ProjectileError> {
+        let DirectedProjectileShot {
+            source_id,
+            origin,
+            target,
+            damage,
+            max_distance,
+            speed,
+            on_hit_status_effect,
+        } = shot;
         let over_capacity = self.active.len() >= MAX_ACTIVE_PROJECTILES;
         if over_capacity
             || source_id == 0
@@ -428,15 +443,15 @@ mod tests {
         let collision = GridCollision::new(20, 20, &map).unwrap();
         let mut system = ProjectileSystem::with_first_id(1 << 63);
         system
-            .spawn_directed(
-                7,
-                Vec3::new(5.5, 5.5, 0.8),
-                Vec3::new(5.5, 8.5, 0.8),
-                35,
-                8.0,
-                18.0,
-                Some(EnemyStatusEffect::Cripple),
-            )
+            .spawn_directed(DirectedProjectileShot {
+                source_id: 7,
+                origin: Vec3::new(5.5, 5.5, 0.8),
+                target: Vec3::new(5.5, 8.5, 0.8),
+                damage: 35,
+                max_distance: 8.0,
+                speed: 18.0,
+                on_hit_status_effect: Some(EnemyStatusEffect::Cripple),
+            })
             .unwrap();
         let shooter = CylinderHitbox {
             target_id: 7,
