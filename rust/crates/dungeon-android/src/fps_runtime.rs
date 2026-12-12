@@ -62,9 +62,15 @@ const BACKPACK_ITEM_STRIDE: usize = 3;
 const BACKPACK_MAX_SLOTS: usize = 32;
 /// Must stay in sync with FpsEnemySpriteCatalog's stable IDs (1..=82).
 const MAX_ENEMY_VISUAL_KIND: i32 = 82;
+/// Gameplay profiles 0..=7 cover the baseline and caster families; 8 is Scorpio.
+const MAX_ENEMY_PROFILE: i32 = 8;
 
 fn is_supported_enemy_visual_kind(kind: i32) -> bool {
     (0..=MAX_ENEMY_VISUAL_KIND).contains(&kind)
+}
+
+fn is_supported_enemy_profile(profile: i32) -> bool {
+    (0..=MAX_ENEMY_PROFILE).contains(&profile)
 }
 const ACTIVE_WEAPON_INDEX: usize = BACKPACK_ITEMS_START + BACKPACK_MAX_SLOTS * BACKPACK_ITEM_STRIDE;
 const PLAYER_FLOOR_HEIGHT_INDEX: usize = ACTIVE_WEAPON_INDEX + 1;
@@ -2676,7 +2682,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             || enemy_x as usize >= width
             || enemy_y as usize >= height
             || enemy_hp <= 0
-            || !(0..=7).contains(&profile)
+            || !is_supported_enemy_profile(profile)
             || !is_supported_enemy_visual_kind(visual_kind)
         {
             throw_argument(&mut env, "FPS level contains an invalid enemy spawn");
@@ -2989,7 +2995,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             || cell_x as usize >= session.width
             || cell_y as usize >= session.height
             || hp < 0
-            || !(0..=7).contains(&profile)
+            || !is_supported_enemy_profile(profile)
             || !is_supported_enemy_visual_kind(visual_kind)
         {
             throw_argument(&mut env, "Campaign enemy record contains invalid data");
@@ -3725,6 +3731,23 @@ mod tests {
 
         assert_eq!(session.tile_types[distant_door], DOOR_TILE);
         assert!(session.solid[distant_door]);
+    }
+
+    #[test]
+    fn enemy_profile_validation_includes_scorpio_for_spawn_and_sync() {
+        assert!((0..=MAX_ENEMY_PROFILE).all(is_supported_enemy_profile));
+        assert!(!is_supported_enemy_profile(-1));
+        assert!(!is_supported_enemy_profile(MAX_ENEMY_PROFILE + 1));
+
+        let scorpio = enemy_config_from_snapshot(8, 13);
+        assert_eq!(scorpio.attack_style, EnemyAttackStyle::Projectile);
+        assert_eq!(scorpio.attack_damage_range, Some((30, 40)));
+        assert_eq!(
+            scorpio.on_hit_status_effect,
+            Some(EnemyStatusEffect::Cripple)
+        );
+        assert_eq!(scorpio.on_hit_status_chance_percent, 50);
+        assert!(scorpio.retreat_when_hunting);
     }
 
     #[test]
