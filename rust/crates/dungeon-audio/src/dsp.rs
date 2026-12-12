@@ -99,9 +99,8 @@ pub fn process_firearm_report(
 
         let drive = settings.body_drive;
         let saturated_body = (body * drive).tanh() / drive.tanh().max(f32::EPSILON);
-        let mixed = sample
-            + transient * settings.transient_gain
-            + saturated_body * settings.body_gain;
+        let mixed =
+            sample + transient * settings.transient_gain + saturated_body * settings.body_gain;
         output.push(mixed.clamp(-1.0, 1.0));
     }
     Ok(output)
@@ -145,7 +144,11 @@ pub struct RoomImpulse {
 
 impl RoomImpulse {
     pub const DRY: Self = Self {
-        reflections: [EarlyReflection { delay_seconds: 0.0, gain: 0.0, low_pass_hz: 20_000.0 }; 4],
+        reflections: [EarlyReflection {
+            delay_seconds: 0.0,
+            gain: 0.0,
+            low_pass_hz: 20_000.0,
+        }; 4],
         count: 0,
         late_gain: 0.0,
         rt60_seconds: 0.0,
@@ -165,7 +168,10 @@ pub fn apply_early_reflections(
     if impulse.count > impulse.reflections.len() {
         return Err(DspError::InvalidFilterRange);
     }
-    let mut output = input.iter().map(|s| if s.is_finite() { *s } else { 0.0 }).collect::<Vec<_>>();
+    let mut output = input
+        .iter()
+        .map(|s| if s.is_finite() { *s } else { 0.0 })
+        .collect::<Vec<_>>();
     for reflection in impulse.reflections.iter().take(impulse.count) {
         if !reflection.delay_seconds.is_finite()
             || reflection.delay_seconds < 0.0
@@ -199,8 +205,11 @@ mod tests {
 
     #[test]
     fn firearm_layers_are_derived_from_input_and_preserve_duration() {
-        let input = (0..4_410).map(|i| if i == 0 { 0.9 } else { 0.0 }).collect::<Vec<_>>();
-        let output = process_firearm_report(&input, 44_100, FirearmDspSettings::default()).unwrap();
+        let input = (0..4_410)
+            .map(|i| if i == 0 { 0.9 } else { 0.0 })
+            .collect::<Vec<_>>();
+        let output = process_firearm_report(&input, 44_100, FirearmDspSettings::default())
+            .unwrap();
         assert_eq!(output.len(), input.len());
         assert!(output.iter().all(|s| s.is_finite() && s.abs() <= 1.0));
         assert!(output[0].abs() > 0.0);
@@ -208,7 +217,12 @@ mod tests {
 
     #[test]
     fn non_finite_samples_are_safely_silenced() {
-        let output = process_firearm_report(&[f32::NAN, f32::INFINITY, 0.25], 44_100, FirearmDspSettings::default()).unwrap();
+        let output = process_firearm_report(
+            &[f32::NAN, f32::INFINITY, 0.25],
+            44_100,
+            FirearmDspSettings::default(),
+        )
+        .unwrap();
         assert!(output.iter().all(|s| s.is_finite()));
         assert_eq!(output[0], 0.0);
         assert_eq!(output[1], 0.0);
@@ -216,7 +230,9 @@ mod tests {
 
     #[test]
     fn wall_filter_reduces_high_frequency_energy() {
-        let input = (0..4_410).map(|i| (core::f32::consts::TAU * 5_000.0 * i as f32 / 44_100.0).sin()).collect::<Vec<_>>();
+        let input = (0..4_410)
+            .map(|i| (core::f32::consts::TAU * 5_000.0 * i as f32 / 44_100.0).sin())
+            .collect::<Vec<_>>();
         let output = apply_low_pass(&input, 44_100, 500.0).unwrap();
         let input_energy: f32 = input.iter().map(|s| s * s).sum();
         let output_energy: f32 = output.iter().map(|s| s * s).sum();
@@ -227,7 +243,11 @@ mod tests {
     fn reflections_are_delayed_copies_not_tonal_generators() {
         let mut impulse = RoomImpulse::DRY;
         impulse.count = 1;
-        impulse.reflections[0] = EarlyReflection { delay_seconds: 0.01, gain: 0.25, low_pass_hz: 8_000.0 };
+        impulse.reflections[0] = EarlyReflection {
+            delay_seconds: 0.01,
+            gain: 0.25,
+            low_pass_hz: 8_000.0,
+        };
         let mut input = vec![0.0; 2_000];
         input[0] = 0.8;
         let output = apply_early_reflections(&input, 44_100, impulse).unwrap();
@@ -237,7 +257,13 @@ mod tests {
 
     #[test]
     fn invalid_sample_rates_and_filter_parameters_are_rejected() {
-        assert_eq!(apply_low_pass(&[1.0], 1_000, 500.0), Err(DspError::InvalidSampleRate));
-        assert_eq!(apply_low_pass(&[1.0], 44_100, 30_000.0), Err(DspError::InvalidFilterRange));
+        assert_eq!(
+            apply_low_pass(&[1.0], 1_000, 500.0),
+            Err(DspError::InvalidSampleRate)
+        );
+        assert_eq!(
+            apply_low_pass(&[1.0], 44_100, 30_000.0),
+            Err(DspError::InvalidFilterRange)
+        );
     }
 }
