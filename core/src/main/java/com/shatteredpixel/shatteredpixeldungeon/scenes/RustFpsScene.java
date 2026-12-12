@@ -1577,7 +1577,8 @@ public final class RustFpsScene extends PixelScene {
                 float uiScale = Math.max(1.0f, screenHeight / 360.0f);
                 float delta = backpackScrollLastY - screenY;
                 if (Math.abs(delta) >= 8.0f * uiScale) {
-                    int rows = Math.max(1, Math.round(delta / (22.0f * uiScale)));
+                    int rows = Math.round(delta / (22.0f * uiScale));
+                    if (rows == 0) rows = delta > 0.0f ? 1 : -1;
                     backpackScrollOffset = Math.max(0, backpackScrollOffset + rows);
                     backpackScrollLastY = screenY;
                 }
