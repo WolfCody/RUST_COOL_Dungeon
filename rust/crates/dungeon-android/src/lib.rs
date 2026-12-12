@@ -1659,10 +1659,7 @@ pub extern "system" fn Java_com_watabou_utils_PathFinder_nativeFleeStep(
         return -1;
     }
     if current < 0 || from < 0 || lookahead < 0 {
-        throw_illegal_argument(
-            &mut env,
-            "Flee indices and lookahead must be non-negative",
-        );
+        throw_illegal_argument(&mut env, "Flee indices and lookahead must be non-negative");
         return -1;
     }
 
@@ -1685,14 +1682,13 @@ pub extern "system" fn Java_com_watabou_utils_PathFinder_nativeFleeStep(
                 return -1;
             }
         };
-    let occupied_values =
-        match read_boolean_array(&mut env, &occupied, area, "Flee occupancy") {
-            Ok(values) => values,
-            Err(error) => {
-                throw_illegal_argument(&mut env, error);
-                return -1;
-            }
-        };
+    let occupied_values = match read_boolean_array(&mut env, &occupied, area, "Flee occupancy") {
+        Ok(values) => values,
+        Err(error) => {
+            throw_illegal_argument(&mut env, error);
+            return -1;
+        }
+    };
 
     let result = get_flee_step(
         FleeStepRequest {
