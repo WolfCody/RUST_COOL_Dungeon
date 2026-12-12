@@ -237,10 +237,7 @@ impl ProjectileSystem {
 
     /// Spawn a world-space projectile from an enemy toward a target snapshot.
     /// It advances and resolves collisions on subsequent fixed simulation steps.
-    pub fn spawn_directed(
-        &mut self,
-        shot: DirectedProjectileShot,
-    ) -> Result<(), ProjectileError> {
+    pub fn spawn_directed(&mut self, shot: DirectedProjectileShot) -> Result<(), ProjectileError> {
         let DirectedProjectileShot {
             source_id,
             origin,
