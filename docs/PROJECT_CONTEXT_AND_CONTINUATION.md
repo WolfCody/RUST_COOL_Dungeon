@@ -758,12 +758,23 @@ The visual guard is now stricter than a null check: actor/UI presentation runs o
 
 ## 19. FPS campaign status-effect entry snapshot — 2026-12-12
 
-PR #508 is merged into `main0`. Campaign FPS entry now preserves the remaining Hero timers for Weakness, Vulnerable, Hex and Degrade:
+PR #508 is merged into `main0`. Campaign FPS entry now preserves the remaining Hero timers for Weakness, Vulnerable, Hex, Degrade and Cripple:
 
-- `FpsLevelSnapshot.captureCurrentFloor()` captures the remaining cooldown for each supported effect in the fixed order Weakness, Vulnerable, Hex, Degrade.
-- `RustFpsBridge.nativeCreateFromLevel` passes the four-value snapshot to JNI without changing the five-field Mob record or the 551-float frame-state contract.
-- The Android Rust entrypoint requires exactly four finite, non-negative durations and restores them before the first FPS simulation step.
-- Rust regression coverage checks all four imported timers, rejects invalid data atomically, and verifies that the timers continue to expire on the 120 Hz simulation clock.
+- `FpsLevelSnapshot.captureCurrentFloor()` captures the remaining cooldown for each supported effect in the fixed order Weakness, Vulnerable, Hex, Degrade, Cripple.
+- `RustFpsBridge.nativeCreateFromLevel` passes the five-value snapshot to JNI without changing the five-field Mob record or the 551-float frame-state contract.
+- The Android Rust entrypoint requires exactly five finite, non-negative durations and restores them before the first FPS simulation step.
+- Rust regression coverage checks all five imported timers, rejects invalid data atomically, and verifies that the timers continue to expire on the 120 Hz simulation clock.
 - Rust checks passed on code commit `c536c8b050ee79a709dfda2c780c28e6f340c38b`: formatting, all workspace tests, Clippy and migration-metrics scanner.
 
-The import/export bridge covers only these four FPS-supported effects. Degrade is still tracked but does not yet reproduce the loss of campaign item upgrade levels during FPS; other campaign buffs, the original shared RNG sequence and full turn-based scheduler remain separate parity work. The PR's Android APK workflow should be recorded separately after the build and JNI-library verification finish; this Rust CI result is not a physical-device test.
+The import/export bridge covers only these five FPS-supported effects. Degrade is still tracked but does not yet reproduce the loss of campaign item upgrade levels during FPS; other campaign buffs, the original shared RNG sequence and full turn-based scheduler remain separate parity work. The PR's Android APK workflow should be recorded separately after the build and JNI-library verification finish; this Rust CI result is not a physical-device test.
+
+## 20. Campaign Cripple timer import — 2026-12-12
+
+Follow-up PR #513 completes the fifth player-status slot in the campaign-to-FPS entry snapshot:
+
+- Java now captures Cripple after Weakness, Vulnerable, Hex and Degrade, matching `EnemyStatusEffect::snapshot_slot()` and the existing five-slot Rust player-effect state.
+- JNI now requires exactly five finite, non-negative durations and restores all five before the first FPS step.
+- Cripple already slows FPS movement through the Rust movement multiplier; the new test verifies that its imported timer continues to expire along with the other campaign effects.
+- The Rust runtime had gained the fifth slot independently on `main0`; this follow-up closes the Java snapshot/JNI handoff gap rather than changing the runtime's array layout.
+
+The five-effect bridge still does not implement Degrade's equipment-upgrade reduction, nor import other campaign buffs. Exact Java attack RNG, spell path collision and the visible magic-bolt presentation remain independent parity tasks.

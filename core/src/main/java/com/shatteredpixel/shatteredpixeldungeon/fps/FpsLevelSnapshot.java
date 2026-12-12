@@ -3,6 +3,7 @@ package com.shatteredpixel.shatteredpixeldungeon.fps;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
+import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Cripple;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Degrade;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.FlavourBuff;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Hex;
@@ -81,7 +82,7 @@ public final class FpsLevelSnapshot {
     /** [instance id, type id, similarity key, qty, stackable, unique, kept, bag capacity]. */
     public final int[] backpackData;
     public final String[] backpackNames;
-    /** Remaining campaign debuffs in turn units: Weakness, Vulnerable, Hex, Degrade. */
+    /** Remaining campaign debuffs in turn units: Weakness, Vulnerable, Hex, Degrade, Cripple. */
     public final float[] playerStatusEffects;
 
     private FpsLevelSnapshot(Level sourceLevel, int width, int height,
@@ -282,7 +283,8 @@ public final class FpsLevelSnapshot {
                 remainingStatusEffectTurns(hero, Weakness.class),
                 remainingStatusEffectTurns(hero, Vulnerable.class),
                 remainingStatusEffectTurns(hero, Hex.class),
-                remainingStatusEffectTurns(hero, Degrade.class)
+                remainingStatusEffectTurns(hero, Degrade.class),
+                remainingStatusEffectTurns(hero, Cripple.class)
         };
     }
 

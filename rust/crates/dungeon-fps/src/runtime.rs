@@ -975,6 +975,10 @@ mod tests {
         assert!(
             (game.player_status_effect_remaining(EnemyStatusEffect::Degrade) - 1.5).abs() < 0.01
         );
+        assert!(
+            (game.player_status_effect_remaining(EnemyStatusEffect::Cripple) - 0.5).abs() < 0.01
+        );
+        assert_eq!(game.player_status_effects.movement_multiplier(), 0.5);
     }
 
     #[test]
