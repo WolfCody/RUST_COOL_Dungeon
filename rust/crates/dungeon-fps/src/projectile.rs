@@ -453,7 +453,15 @@ mod tests {
         let muzzle = Vec3::new(5.5, 5.5, 0.55);
         let mut system = ProjectileSystem::new();
         system
-            .spawn_shot(ray(), shot(1, 0.0), 18, 12.0, Some(0.001), None, Some(muzzle))
+            .spawn_shot(
+                ray(),
+                shot(1, 0.0),
+                18,
+                12.0,
+                Some(0.001),
+                None,
+                Some(muzzle),
+            )
             .unwrap();
 
         let impacts = system.advance(1.0 / 120.0, &[], collision).unwrap();
