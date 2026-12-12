@@ -593,31 +593,32 @@ public final class FpsLevelSnapshot {
         int[] result = new int[count];
         for (int index = 0; index < count; index++) {
             Heap heap = candidates.get(index);
-            Item top = heap.peek();
-            if (top != null) {
-                result[index] = top.image();
-                continue;
-            }
+            // ItemSprite.view(Heap) selects container art by heap type,
+            // independently of the item currently stored inside the container.
             switch (heap.type) {
                 case CHEST:
                     result[index] = ItemSpriteSheet.CHEST;
-                    break;
+                    continue;
                 case LOCKED_CHEST:
                     result[index] = ItemSpriteSheet.LOCKED_CHEST;
-                    break;
+                    continue;
                 case CRYSTAL_CHEST:
                     result[index] = ItemSpriteSheet.CRYSTAL_CHEST;
-                    break;
+                    continue;
+                case TOMB:
+                    result[index] = ItemSpriteSheet.TOMB;
+                    continue;
                 case SKELETON:
                     result[index] = ItemSpriteSheet.BONES;
-                    break;
+                    continue;
                 case REMAINS:
-                    result[index] = ItemSpriteSheet.TOMB;
-                    break;
+                    result[index] = ItemSpriteSheet.REMAINS;
+                    continue;
                 default:
-                    result[index] = ItemSpriteSheet.SOMETHING;
                     break;
             }
+            Item top = heap.peek();
+            result[index] = top == null ? ItemSpriteSheet.SOMETHING : top.image();
         }
         return result;
     }
