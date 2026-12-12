@@ -7,9 +7,6 @@
 //! dependency, making it suitable for a coarse-grained platform bridge.
 
 use crate::aim_stability::AimStability;
-use crate::stress::StressResponse;
-use crate::stamina::Stamina;
-use crate::suppression::{SuppressionConfig, SuppressionError, SuppressionState};
 use crate::combat::{
     advance_combat_with_spread_multiplier, CombatError, CombatProfile, ShotImpact,
 };
@@ -23,6 +20,9 @@ use crate::projectile::{
     DirectedProjectileShot, Projectile, ProjectileError, ProjectileImpact, ProjectileSystem,
 };
 use crate::ray::{AimRay, Vec3};
+use crate::stamina::Stamina;
+use crate::stress::StressResponse;
+use crate::suppression::{SuppressionConfig, SuppressionError, SuppressionState};
 use crate::target_damage::{FpsDamageEvent, FpsDamageKind, FpsTargetState, TargetDamageError};
 use crate::weapon::{WeaponError, WeaponFrame, WeaponInput, WeaponState};
 use dungeon_core::character_damage::{DamageModifiers, DamageResolution};
