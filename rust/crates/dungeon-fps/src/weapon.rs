@@ -531,7 +531,9 @@ mod tests {
                 // trigger steps must be blocked until the cooling lockout ends.
                 assert!(frame.shot.is_some());
                 assert!(frame.heat <= 1.0);
-                let blocked = gun.advance(STEP, WeaponInput { trigger_held: true }).unwrap();
+                let blocked = gun
+                    .advance(STEP, WeaponInput { trigger_held: true })
+                    .unwrap();
                 assert!(blocked.shot.is_none());
                 assert!(blocked.overheated);
                 break;
