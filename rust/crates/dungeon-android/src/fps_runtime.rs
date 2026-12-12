@@ -2480,7 +2480,10 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         Err(_) => return 0,
     };
     if status_effect_len != 4 {
-        throw_argument(&mut env, "FPS campaign status-effect snapshot must contain four timers");
+        throw_argument(
+            &mut env,
+            "FPS campaign status-effect snapshot must contain four timers",
+        );
         return 0;
     }
     let mut raw_player_status_effects = [0.0_f32; 4];
