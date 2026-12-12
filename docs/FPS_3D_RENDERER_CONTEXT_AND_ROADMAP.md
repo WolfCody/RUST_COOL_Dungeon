@@ -1,20 +1,33 @@
 # FPS 3D renderer — current context and continuation roadmap
 
-## 0.1 Bodycam + travelling projectile implementation (2026-12-12)
+## 0.2 Current main0 bodycam and projectile baseline (2026-12-12)
 
-The unmerged branch `feat/rust-bodycam-projectiles` contains the first integrated Rust-owned bodycam/projectile pass. This is source-level progress, **not yet Android/device acceptance**.
+The Rust bodycam/shared-viewmodel/travelling-projectile implementation is merged into `main0` by PR #495 (merge commit `cc8bd615263786bcd5614b45cf5e52c202a78f99`). The current mainline head at this update is `a73331e32280465f8d29394c30978fe470d3869a`, including PR #516's wall-impact status-effect fix, PR #518's Goo death callback guard and PR #517's Noosa/GLES state restoration.
 
-- `dungeon-fps::ProjectileSystem` owns bounded active projectile entities. AK fires one entity; Saiga creates the configured pellet count. Each entity advances on the fixed simulation tick, is tested against enemy cylinder hitboxes and height-aware world obstruction, and applies damage only on impact. Projectile speed/range/spread are fictional game-balance values.
-- `GridCollision::projectile_obstruction_distance` clips the travelling entities against map boundaries, solid cells, and the current floor/ceiling profile. The same Rust runtime produces projectile impact records and the active entity snapshot.
-- The imported weapon's Rust model-space muzzle socket is transformed by the shared bodycam viewmodel transform and passed into the projectile spawn event. The muzzle origin is therefore the visible model socket rather than the centre of the camera. A fallback socket remains for platform-independent test callers.
-- `dungeon-render::viewmodel` now owns the bodycam spring-lag state and computes one column-major model matrix for the AK/Saiga plus both attached graphite wolf paws. The same function exports the exact world-space muzzle and flashlight sockets. The Android GLES adapter consumes that matrix instead of independently calculating weapon sway/rotation.
-- The camera effect preset is stronger and uses a radial wide-angle/fisheye mapping over the completed world + weapon framebuffer. The HUD remains rendered after this post-process and stays sharp. The fisheye strength still needs on-device tuning against the supplied Bodycam/Unrecord references.
-- JNI exports a fixed-size snapshot for up to 16 visible active projectiles as position XYZ, direction XYZ and intensity; GLES renders each short trail along the Rust-simulated direction. The visual tail is an effect and does not advance the projectile or decide collision/damage.
+- `dungeon-fps::ProjectileSystem` owns bounded hostile projectile entities. Scorpio's profile uses keep-away movement, 30–40 damage and a 50% Cripple roll; damage and status are applied only on collision with the player hitbox.
+- Hostile projectile entities advance on the fixed simulation tick and are clipped by enemy/player hitboxes and height-aware world obstruction. Wall impacts must not apply on-hit status metadata.
+- Player AK/Saiga fire remains immediate Rust-authoritative hitscan. Player tracers are cosmetic and must never advance damage or collision.
+- The shared Rust bodycam viewmodel transform drives the AK/Saiga, both graphite wolf paws and muzzle/flashlight sockets. Android consumes the shared matrix and renders the short-lived projectile/tracer geometry in the existing LibGDX GLES3 context.
+- The radial wide-angle/fisheye effect is applied after world + weapon composition; HUD remains sharp. Physical-device tuning of fisheye strength, projectile alignment and frame pacing remains outstanding.
 
-### Verification status
+### Current CI snapshot
 
-Rust unit tests were added/updated for projectile travel and delayed damage, world obstruction, pellet entity count, shared muzzle/matrix consistency and spring settling. **Formatting, workspace tests, Clippy, Android APK build, Actions results and physical-device visual acceptance are pending** until the branch CI is run and the APK is installed/tested. Do not merge this branch into `main0` before the owner reviews the APK, weapon/paw framing, muzzle-to-hit alignment, fisheye strength and mobile performance.
+- Rust checks #1315 (run ID `48967720351`) passed on `014837ac3bcf00ecec272d5c9c382c473799563f`.
+- Android build #1218 (run ID `48967720322`) passed APK/JNI verification on the same mainline commit.
+- PR #518 merged as `f058e92be12d292ce5de7ea11c03d6003d32dceb`; Android workflow #1220 passed APK/JNI packaging.
+- PR #517 merged as `a73331e32280465f8d29394c30978fe470d3869a`; Android workflow #1219 passed APK/JNI packaging.
+- Neither result proves the Adreno transition fix or Goo campaign callback behavior on a physical device.
+- Do not claim device acceptance until an Android gameplay recording/screenshots and performance observations have been reviewed.
 
+### Next renderer verification
+
+1. Verify the shared muzzle socket, projectile/tracer origin and camera aim alignment on the target Android device.
+2. Check world occlusion for hostile projectiles and player tracers, including wall impacts with no status effect.
+3. Tune the fisheye only against the established bodycam reference while preserving legibility and the current retro-horror palette.
+4. Profile frame pacing, allocations, memory and thermals before increasing resolution or active projectile count.
+5. Keep GLES objects owned by Java/LibGDX while it owns the EGL context; do not create a second context.
+
+---
 
 **Updated:** 2026-12-11  
 **Purpose:** preserve the verified implementation context and translate the supplied floor-height, stairs, doors, flashlight and tracer guides into the architecture that is actually used by this project.

@@ -22,21 +22,21 @@ RUST COOL Dungeon is an **Android-only**, fast, hardcore, real-time first-person
 
 ## Verified production-SLOC baseline
 
-The latest fully successful Rust-check metric on mainline is [workflow #48951079430](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/runs/48951079430), measured on commit `cdf9579d99e5e08cf59c5024f69ba40b1bb9e1be` after the camera interpolation, Mob path-policy integration and SLOC scanner correction. Formatting, the complete Rust workspace tests, Clippy with warnings denied, and the migration metric step all passed.
+The latest fully successful Rust-check metric on `main0` is workflow **#1315** (run ID `48967720351`), measured on exact commit `014837ac3bcf00ecec272d5c9c382c473799563f`. Formatting, all workspace/all-target tests, Clippy with warnings denied, migration-scanner tests and the production-SLOC report passed. The matching Android debug build is workflow **#1218** (run ID `48967720322`) on the same commit; APK packaging, Rust JNI library verification and artifact upload passed.
 
 | Measure | Verified value |
 |---|---:|
-| Rust production SLOC | 21,012 |
-| Non-Rust production SLOC | 172,710 |
-| Total eligible production SLOC | 193,722 |
-| Rust share | **10.85%** |
+| Rust production SLOC | 21,830 |
+| Non-Rust production SLOC | 172,877 |
+| Total eligible production SLOC | 194,707 |
+| Rust share | **11.21%** |
 | Interim milestone | **75.00%** |
 | Long-term target | **100.00%** |
-| Gap to interim milestone | **64.15 percentage points** |
+| Gap to interim milestone | **63.79 percentage points** |
 
-This baseline is tied to the exact mainline commit above. The previous 8.06% baseline was invalidated: the old scanner stopped counting an entire Rust file at its first inline `#[cfg(test)]` module. The corrected scanner excludes only the balanced test-module item and continues counting production code later in the same file. Re-run it on the exact candidate commit before every future percentage claim. A source-volume percentage is not evidence of behavior parity or complete production caller migration.
+This measurement replaces the historical 10.85% and earlier baselines for current-mainline reporting. It is tied to the exact commit above; re-run `tools/rust_migration_metrics.py` on every candidate commit before reporting a new percentage. A source-volume percentage is not evidence of runtime integration or behavior parity.
 
-The scanner counts non-empty, non-comment-only production source lines in maintained roots `rust/`, `core/src/`, `SPD-classes/src/`, `android/src/` and `services/`. It excludes tests, generated output, build folders, vendored dependencies, assets, translations, and balanced inline Rust `#[cfg(test)] mod ...` items. Its lexer handles nested block comments, ordinary/raw strings and character literals while finding the test module boundary. The scanner has dedicated Python regression tests run by Rust CI. Keep the same roots and exclusions when comparing future reports. File counts are descriptive only; they are **not** a migration percentage.
+The scanner counts non-empty, non-comment-only production source lines in maintained roots `rust/`, `core/src/`, `SPD-classes/src/`, `android/src/` and `services/`. It excludes tests, generated output, build folders, vendored dependencies, assets, translations, and balanced inline Rust `#[cfg(test)] mod ...` items. Keep the same roots and exclusions when comparing future reports. File counts are descriptive only; they are **not** a migration percentage.
 
 Reproduce the report from the repository root:
 

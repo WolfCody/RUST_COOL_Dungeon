@@ -12,7 +12,7 @@ Replace the inherited, visually inconsistent weapon mesh with original, cohesive
 
 ### AK-102-style rifle
 
-The AK-102 is assembled from independent primitives in the shared model-space frame:
+The active AK-102 mesh is parsed at compile time from the owner-supplied `rust/crates/dungeon-render/assets/models/ak102/ak102_v2.obj` with its companion `ak102_v2.mtl`. Rust converts the source axes into the shared model-space frame and maps named magazine/charging-handle groups into independently animated parts. A procedural AK-102-style mesh remains a defensive fallback if the imported asset fails validation. Its authored geometry provides:
 
 - one continuous lower receiver and raised dust-cover shoulder;
 - a barrel aligned to the muzzle socket;
@@ -25,7 +25,7 @@ The model is intentionally stylized to the game's gritty low-poly art direction.
 
 ### Saiga-12
 
-The Saiga-12 has its own receiver, barrel, gas block, thicker muzzle, handguard/fore-end and straight detachable magazine. It no longer clones and scales the AK receiver. Only the shared operator rig, local-axis contract and rendering pipeline are reused.
+The active Saiga-12 mesh is parsed from the owner-supplied `rust/crates/dungeon-render/assets/models/saiga12/saiga12.obj` and its companion MTL. It has its own receiver, barrel, gas block, thicker muzzle, handguard/fore-end and straight detachable magazine; it does not clone or scale the AK receiver. Rust maps its named magazine and charging-handle groups into the shared reload animation. A separate procedural Saiga remains a defensive fallback if the imported asset fails validation.
 
 ## Coordinate and animation contract
 
@@ -51,7 +51,7 @@ The unit suite covers independent AK/Saiga silhouettes, the visibly wider Saiga 
 
 ## Asset provenance
 
-The previous `ak47_lowpoly.obj`, `ak47_lowpoly.mtl` and `ak47_lowpoly.glb` files had unresolved provenance/redistribution status and are removed from the Android asset tree. The new firearm geometry is authored in Rust from primitives; the runtime does not load or bundle the unverified model.
+The previous `ak47_lowpoly.obj`, `ak47_lowpoly.mtl` and `ak47_lowpoly.glb` candidate files had unresolved provenance/redistribution status and were removed from the Android asset tree. The active graphite AK-102 and Saiga-12 OBJ/MTL sources are owner-supplied assets recorded in `docs/ASSET_ATTRIBUTION.md`; do not replace them with the unverified third-party candidate. Rust-authored procedural geometry remains a validated fallback.
 
 ## Device acceptance still required
 
