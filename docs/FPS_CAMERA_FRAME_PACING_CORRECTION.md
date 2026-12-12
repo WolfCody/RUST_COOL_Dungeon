@@ -8,8 +8,8 @@ The Android FPS session advances authoritative gameplay at 120 fixed updates per
 
 - Rust remains authoritative for player movement, collision, world queries, weapon state, hit registration and aim rays.
 - Rust retains the previous fixed-tick bodycam pose and writes a separate render-only interpolated pose into the JNI snapshot.
-- Android GLES consumes that pose for the world camera. The weapon/paw model matrix is generated from the same interpolated camera pose, so the foreground rig does not drift relative to the world.
-- Interpolation uses shortest-path yaw blending, linear position/pitch/roll blending and the fixed-step clock remainder.
+- Android GLES consumes that pose for the world camera. The Rust-generated AK/Saiga mesh and weapon/paw model matrix use the same interpolated render-tick pitch, bob phase, yaw sway and viewmodel spring offsets, so the foreground rig does not advance on a different simulation sample from the world.
+- Interpolation uses shortest-path yaw and bob-phase blending, linear position/pitch/roll/sway/spring-offset blending and the fixed-step clock remainder.
 - Large position discontinuities snap to the target pose, preventing interpolation through walls during campaign transitions or scripted teleports.
 - Pause/resume clock reset discards the cached pose to avoid blending across a suspended interval.
 
