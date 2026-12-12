@@ -32,6 +32,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
+const PROJECTILE_MUZZLE_VIEW_DEPTH: f32 = 0.14;
 const SIMULATION_HZ: u32 = 120;
 const MAX_FRAME_SECONDS: f64 = 0.25;
 const MAX_STEPS_PER_FRAME: u32 = 8;
@@ -797,11 +798,16 @@ impl AndroidFpsSession {
             self.viewmodel_lag.offsets(),
         )
         .map_err(|error| error.to_string())?;
-        Ok(Vec3::new(
-            transform.muzzle_position.x,
-            transform.muzzle_position.y,
-            transform.muzzle_position.z,
-        ))
+        // The first-person weapon mesh is a foreground viewmodel, not a
+        // physical world-sized rifle. Its authored muzzle socket can sit several
+        // world units in front of the player, beyond a nearby enemy. Reproject
+        // that visible muzzle pixel onto a near camera plane while preserving
+        // its exact screen ray, so close targets remain in front of the spawn.
+        project_muzzle_to_near_camera_plane(
+            camera.position,
+            transform.muzzle_position,
+            PROJECTILE_MUZZLE_VIEW_DEPTH,
+        )
     }
 
     fn step(
@@ -1356,6 +1362,40 @@ impl AndroidFpsSession {
         }
         snapshot
     }
+}
+
+
+/// Reproject the viewmodel muzzle onto a short camera-relative world segment.
+///
+/// The foreground weapon is perspective-rendered as a viewmodel, so its model
+/// socket is not a physical world-space muzzle distance. Keeping the ray from
+/// the camera through that pixel preserves screen alignment without spawning
+/// projectiles beyond nearby targets.
+fn project_muzzle_to_near_camera_plane(
+    camera_origin: CameraVec3,
+    rendered_muzzle: CameraVec3,
+    near_depth: f32,
+) -> Result<Vec3, String> {
+    if !near_depth.is_finite() || near_depth <= 0.05 {
+        return Err("projectile muzzle depth must exceed the camera near clip".to_owned());
+    }
+    let dx = rendered_muzzle.x - camera_origin.x;
+    let dy = rendered_muzzle.y - camera_origin.y;
+    let dz = rendered_muzzle.z - camera_origin.z;
+    let length = (dx * dx + dy * dy + dz * dz).sqrt();
+    if !length.is_finite() || length <= f32::EPSILON {
+        return Err("viewmodel muzzle is coincident with the camera".to_owned());
+    }
+    let scale = near_depth / length;
+    let muzzle = Vec3::new(
+        camera_origin.x + dx * scale,
+        camera_origin.y + dy * scale,
+        camera_origin.z + dz * scale,
+    );
+    if !muzzle.x.is_finite() || !muzzle.y.is_finite() || !muzzle.z.is_finite() {
+        return Err("projected projectile muzzle is non-finite".to_owned());
+    }
+    Ok(muzzle)
 }
 
 /// Return the nearest opaque world surface along a normalized 3D aim ray.
