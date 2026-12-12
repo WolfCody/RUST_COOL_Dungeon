@@ -1569,8 +1569,8 @@ impl AndroidFpsSession {
             frame.is_some_and(|value| value.weapon.reloading) as u8 as f32,
             frame.is_some_and(|value| value.weapon.empty) as u8 as f32,
             render_camera.bob_phase,
-            camera_roll,
-            camera_offset_x,
+            render_camera.roll_radians,
+            render_camera.offset_x,
             camera_offset_y,
             render_camera.camera_yaw_sway,
             effects.lens_distortion,
@@ -3857,6 +3857,32 @@ mod tests {
     }
 
     #[test]
+    fn camera_roll_and_lateral_offset_use_the_same_interpolated_render_sample() {
+        let mut session = test_session();
+        session.manual_lean_target = 0.6;
+        session
+            .step(
+                1.5 / SIMULATION_HZ as f64,
+                FrameControls {
+                    move_forward: 0.0,
+                    move_right: 0.0,
+                    look_x: 0.0,
+                    look_y: 0.0,
+                    sprint: false,
+                    trigger_held: false,
+                },
+                false,
+                false,
+            )
+            .unwrap();
+
+        let snapshot = session.state_snapshot();
+        assert!((snapshot[11] - 0.5).abs() < 0.001);
+        assert_eq!(snapshot[20], snapshot[RENDER_CAMERA_ROLL_INDEX]);
+        assert_eq!(snapshot[21], snapshot[RENDER_CAMERA_OFFSET_X_INDEX]);
+    }
+
+    #[test]
     fn render_camera_interpolation_clamps_alpha_and_snaps_long_teleports() {
         let start = RenderCameraState {
             pose: CameraPose::new(CameraVec3::new(0.0, 0.0, 0.55), 0.0, 0.0, 1.52).unwrap(),
@@ -5050,8 +5076,9 @@ mod tests {
             trigger_held: true,
         };
 
+        // Render halfway between the pre-shot and post-shot fixed poses.
         session
-            .step(1.0 / SIMULATION_HZ as f64, controls, false, false)
+            .step(1.5 / SIMULATION_HZ as f64, controls, false, false)
             .unwrap();
         let impact_state = session.state_snapshot();
         assert!(session.camera_impact > 0.99);
