@@ -60,7 +60,7 @@ pub enum AcousticError {
     InvalidSampleRate,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AcousticGrid<'a> {
     width: usize,
     height: usize,
