@@ -328,7 +328,7 @@ impl WeaponAudioEngine {
         if flags & 0x20 != 0 {
             let playback_rate = crate::next_shot_pitch_variation(&mut self.pitch_rng);
             let shot = self.saiga_shot.clone();
-            self.play_layered_report(shot, playback_rate, None, pose);
+            self.play_layered_report(shot, playback_rate, pose);
         }
         if flags & 0x40 != 0 {
             // Brass-on-tile recordings produced a bell-like ring after rifle
