@@ -321,7 +321,10 @@ impl EnemyBrain {
     }
 
     fn attack_status_effect(&mut self, style: EnemyAttackStyle) -> Option<EnemyStatusEffect> {
-        if !matches!(style, EnemyAttackStyle::MagicBolt | EnemyAttackStyle::Projectile) {
+        if !matches!(
+            style,
+            EnemyAttackStyle::MagicBolt | EnemyAttackStyle::Projectile
+        ) {
             return None;
         }
         let effect = self.config.on_hit_status_effect?;
@@ -461,9 +464,8 @@ impl EnemyBrain {
         }
 
         let target_position = self.last_known_target;
-        let retreating = self.config.retreat_when_hunting
-            && self.mode == EnemyMode::Chasing
-            && player_visible;
+        let retreating =
+            self.config.retreat_when_hunting && self.mode == EnemyMode::Chasing && player_visible;
         let retreat_position = if retreating {
             let away = subtract(self.position, perception.player_position);
             let length = away.length();
@@ -481,9 +483,10 @@ impl EnemyBrain {
         } else {
             match self.mode {
                 EnemyMode::Chasing | EnemyMode::Investigating => target_position,
-                EnemyMode::Idle | EnemyMode::WindingUp | EnemyMode::Recovering | EnemyMode::Dead => {
-                    None
-                }
+                EnemyMode::Idle
+                | EnemyMode::WindingUp
+                | EnemyMode::Recovering
+                | EnemyMode::Dead => None,
             }
         };
 
