@@ -22,13 +22,13 @@ RUST COOL Dungeon is an **Android-only**, fast, hardcore, real-time first-person
 
 ## Verified production-SLOC baseline
 
-The latest fully successful Rust-check metric on `main0` is workflow **#1315** (run ID `48967720351`), measured on exact commit `014837ac3bcf00ecec272d5c9c382c473799563f`. Formatting, all workspace/all-target tests, Clippy with warnings denied, migration-scanner tests and the production-SLOC report passed. The matching Android debug build is workflow **#1218** (run ID `48967720322`) on the same commit; APK packaging, Rust JNI library verification and artifact upload passed.
+The latest fully successful Rust-check metric on `main0` is workflow **#1320** (run ID `48973907669`), measured on exact commit `30b036fb97afa817034bc2be8479679bd7967486`. Formatting, all workspace/all-target tests, Clippy with warnings denied, migration-scanner tests and the production-SLOC report passed. The matching Android debug build is workflow **#1227** (run ID `48973907622`); it was still running when this update was written, so APK/JNI verification is not yet claimed.
 
 | Measure | Verified value |
 |---|---:|
-| Rust production SLOC | 21,830 |
-| Non-Rust production SLOC | 172,877 |
-| Total eligible production SLOC | 194,707 |
+| Rust production SLOC | 21,835 |
+| Non-Rust production SLOC | 172,885 |
+| Total eligible production SLOC | 194,720 |
 | Rust share | **11.21%** |
 | Interim milestone | **75.00%** |
 | Long-term target | **100.00%** |
