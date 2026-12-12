@@ -4240,7 +4240,7 @@ mod tests {
             RAT_SHADOW_DATA_START,
             RAT_BILLBOARD_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS
         );
-        assert_eq!(OUTPUT_FLOATS, STATUS_DEGRADE_INDEX + 1);
+        assert_eq!(OUTPUT_FLOATS, STATUS_CRIPPLE_INDEX + 1);
         assert_eq!(RAT_BILLBOARD_DATA_START, 849);
         assert_eq!(RAT_SHADOW_DATA_START, 1_809);
         assert_eq!(VIEWMODEL_MATRIX_START, 2_769);
@@ -4315,7 +4315,7 @@ mod tests {
             RAT_SHADOW_DATA_START,
             RAT_BILLBOARD_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS
         );
-        assert_eq!(OUTPUT_FLOATS, STATUS_DEGRADE_INDEX + 1);
+        assert_eq!(OUTPUT_FLOATS, STATUS_CRIPPLE_INDEX + 1);
         assert_eq!(RAT_BILLBOARD_DATA_START, 849);
         assert_eq!(RAT_SHADOW_DATA_START, 1_809);
         assert_eq!(VIEWMODEL_MATRIX_START, 2_769);
