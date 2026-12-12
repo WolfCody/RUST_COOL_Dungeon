@@ -70,10 +70,7 @@ pub struct SuppressionState {
 
 impl SuppressionState {
     pub fn new(config: SuppressionConfig) -> Result<Self, SuppressionError> {
-        Ok(Self {
-            config: config.validate()?,
-            intensity: 0.0,
-        })
+        Ok(Self { config: config.validate()?, intensity: 0.0 })
     }
 
     pub const fn intensity(self) -> f32 {
@@ -145,10 +142,7 @@ mod tests {
     #[test]
     fn invalid_inputs_are_rejected_without_mutation() {
         let mut state = SuppressionState::new(SuppressionConfig::default()).unwrap();
-        assert_eq!(
-            state.register_near_miss(f32::NAN),
-            Err(SuppressionError::InvalidDistance)
-        );
+        assert_eq!(state.register_near_miss(f32::NAN), Err(SuppressionError::InvalidDistance));
         assert_eq!(state.advance(0.0), Err(SuppressionError::InvalidDelta));
         assert_eq!(state.intensity(), 0.0);
     }
