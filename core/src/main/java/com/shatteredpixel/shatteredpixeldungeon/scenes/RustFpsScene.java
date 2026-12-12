@@ -19,6 +19,7 @@ import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.utils.Align;
 import com.watabou.glscripts.Script;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
+import com.shatteredpixel.shatteredpixeldungeon.items.Gold;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.items.OperatorRadio;
@@ -32,6 +33,7 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Degrade;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.FlavourBuff;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Hex;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Vulnerable;
+import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Weakness;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
@@ -518,8 +520,10 @@ public final class RustFpsScene extends PixelScene {
                 int restoredMobHp = Math.max(0, Math.min(mob.HT,
                         Math.round(state[base + 2])));
                 if (state[base + 3] < 0.5f || restoredMobHp <= 0) {
+                    int deathCell = mob.pos;
                     mob.HP = 0;
                     mob.die(hero);
+                    dropFpsSalvageGold(mob, deathCell);
                     campaignContentChanged = true;
                     continue;
                 }
@@ -559,6 +563,32 @@ public final class RustFpsScene extends PixelScene {
         hero.HP = restoredHp;
         applyFpsStatusEffects(hero, state);
         return campaignContentChanged;
+    }
+
+    /**
+     * FPS kills leave a small, guaranteed salvage cache in the original
+     * campaign heap. The reward is deterministic (no extra RNG consumption),
+     * scales with enemy threat, and is skipped for summoned boss minions.
+     * Gold remains a real campaign item: normal pickup updates Dungeon.gold,
+     * statistics, badges and the radio's supply balance.
+     */
+    private static void dropFpsSalvageGold(Mob mob, int deathCell) {
+        if (mob == null || Dungeon.level == null || deathCell < 0
+                || deathCell >= Dungeon.level.length()
+                || mob.properties().contains(Char.Property.BOSS_MINION)) {
+            return;
+        }
+
+        int amount;
+        if (mob.properties().contains(Char.Property.BOSS)) {
+            amount = 15 + Math.min(10, mob.HT / 25);
+        } else if (mob.properties().contains(Char.Property.MINIBOSS)) {
+            amount = 7 + Math.min(5, mob.HT / 30);
+        } else {
+            amount = Math.max(1, Math.min(5, 1 + mob.HT / 30));
+        }
+
+        Dungeon.level.drop(new Gold(amount), deathCell);
     }
 
     /**
