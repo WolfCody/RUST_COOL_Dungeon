@@ -399,18 +399,31 @@ fn throw_state(env: &mut JNIEnv<'_>, message: impl AsRef<str>) {
     let _ = env.throw_new("java/lang/IllegalStateException", message.as_ref());
 }
 
-/// Resolve the original discrete MAGIC_BOLT tile trace against the campaign snapshot.
-/// The character map includes the player target and all other occupied campaign cells.
-fn magic_bolt_reaches_target(
+/// Immutable campaign map/occupancy view consumed by the discrete MAGIC_BOLT trace.
+#[derive(Clone, Copy)]
+struct BallisticaSnapshot<'a> {
     width: usize,
     height: usize,
+    passable: &'a [bool],
+    avoid: &'a [bool],
+    solid: &'a [bool],
+    characters: &'a [bool],
+}
+
+/// Resolve the original discrete MAGIC_BOLT tile trace against the campaign snapshot.
+fn magic_bolt_reaches_target(
+    snapshot: BallisticaSnapshot<'_>,
     source: Vec2,
     target: Vec2,
-    passable: &[bool],
-    avoid: &[bool],
-    solid: &[bool],
-    characters: &[bool],
 ) -> bool {
+    let BallisticaSnapshot {
+        width,
+        height,
+        passable,
+        avoid,
+        solid,
+        characters,
+    } = snapshot;
     if !source.x.is_finite()
         || !source.y.is_finite()
         || !target.x.is_finite()
@@ -432,10 +445,7 @@ fn magic_bolt_reaches_target(
         return false;
     };
 
-    if characters.len() != grid.area() {
-        return false;
-    }
-    if !characters[target_cell] {
+    if characters.len() != grid.area() || !characters[target_cell] {
         return false;
     }
 
@@ -910,14 +920,16 @@ impl AndroidFpsSession {
 
     fn magic_bolt_reaches_player(&self, source: Vec2, target: Vec2) -> bool {
         magic_bolt_reaches_target(
-            self.width,
-            self.height,
+            BallisticaSnapshot {
+                width: self.width,
+                height: self.height,
+                passable: &self.ballistica_passable,
+                avoid: &self.ballistica_avoid,
+                solid: &self.ballistica_solid,
+                characters: &self.ballistica_characters,
+            },
             source,
             target,
-            &self.ballistica_passable,
-            &self.ballistica_avoid,
-            &self.ballistica_solid,
-            &self.ballistica_characters,
         )
     }
 
@@ -3922,19 +3934,24 @@ mod tests {
         let avoid = vec![false; width * height];
         let source = Vec2::new(2.5, 8.5);
         let target = Vec2::new(8.5, 8.5);
-
         let target_cell = 8 * width + 8;
         let mut characters = vec![false; width * height];
         characters[target_cell] = true;
+        let snapshot = |passable: &[bool], solid: &[bool], characters: &[bool]| {
+            BallisticaSnapshot {
+                width,
+                height,
+                passable,
+                avoid: &avoid,
+                solid,
+                characters,
+            }
+        };
+
         assert!(magic_bolt_reaches_target(
-            width,
-            height,
+            snapshot(&passable, &solid, &characters),
             source,
             target,
-            &passable,
-            &avoid,
-            &solid,
-            &characters,
         ));
 
         let blocker = 8 * width + 5;
@@ -3943,14 +3960,9 @@ mod tests {
         wall_solid[blocker] = true;
         wall_passable[blocker] = false;
         assert!(!magic_bolt_reaches_target(
-            width,
-            height,
+            snapshot(&wall_passable, &wall_solid, &characters),
             source,
             target,
-            &wall_passable,
-            &avoid,
-            &wall_solid,
-            &characters,
         ));
 
         // MAGIC_BOLT does not set IGNORE_SOFT_SOLID: a solid door/web cell
@@ -3958,28 +3970,18 @@ mod tests {
         let mut soft_solid = solid.clone();
         soft_solid[blocker] = true;
         assert!(!magic_bolt_reaches_target(
-            width,
-            height,
+            snapshot(&passable, &soft_solid, &characters),
             source,
             target,
-            &passable,
-            &avoid,
-            &soft_solid,
-            &characters,
         ));
 
         // STOP_CHARS must stop on the first non-target actor in the path.
         let mut blocked_characters = characters.clone();
         blocked_characters[blocker] = true;
         assert!(!magic_bolt_reaches_target(
-            width,
-            height,
+            snapshot(&passable, &solid, &blocked_characters),
             source,
             target,
-            &passable,
-            &avoid,
-            &solid,
-            &blocked_characters,
         ));
     }
 
