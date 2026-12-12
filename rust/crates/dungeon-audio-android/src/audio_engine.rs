@@ -227,10 +227,18 @@ impl WeaponAudioEngine {
                 }
             })
             .collect();
-        self.acoustic_grid = Some(AcousticGridState { width, height, cells });
+        self.acoustic_grid = Some(AcousticGridState {
+            width,
+            height,
+            cells,
+        });
     }
 
-    fn acoustic_mix(&self, pose: crate::AudioSpatialPose, distance: f32) -> (crate::ShotMix, RoomProfile, bool) {
+    fn acoustic_mix(
+        &self,
+        pose: crate::AudioSpatialPose,
+        distance: f32,
+    ) -> (crate::ShotMix, RoomProfile, bool) {
         if let Some(grid) = &self.acoustic_grid {
             if let Ok(scene) = AcousticGrid::new(grid.width, grid.height, &grid.cells) {
                 let source = [pose.muzzle[0], -pose.muzzle[2]];
@@ -280,9 +288,8 @@ impl WeaponAudioEngine {
 
         let mut direct_builder = TrackBuilder::new();
         if blocked {
-            direct_builder = direct_builder.with_effect(
-                FilterBuilder::new().cutoff(mix.lowpass_hz.clamp(300.0, 20_000.0)),
-            );
+            direct_builder = direct_builder
+                .with_effect(FilterBuilder::new().cutoff(mix.lowpass_hz.clamp(300.0, 20_000.0)));
         }
         if mix.tail > 0.01 {
             let feedback = (0.28 + room.rt60_seconds * 0.24).clamp(0.25, 0.72);
@@ -298,10 +305,14 @@ impl WeaponAudioEngine {
             Ok(track) => track,
             Err(_) => return,
         };
-        let bass_cutoff = if blocked { mix.lowpass_hz.min(155.0) } else { 155.0 };
-        let mut bass = match spatial
-            .add_sub_track(TrackBuilder::new().with_effect(FilterBuilder::new().cutoff(bass_cutoff)))
-        {
+        let bass_cutoff = if blocked {
+            mix.lowpass_hz.min(155.0)
+        } else {
+            155.0
+        };
+        let mut bass = match spatial.add_sub_track(
+            TrackBuilder::new().with_effect(FilterBuilder::new().cutoff(bass_cutoff)),
+        ) {
             Ok(track) => track,
             Err(_) => return,
         };
