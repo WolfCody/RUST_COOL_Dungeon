@@ -21,7 +21,7 @@
 		android:xlargeScreens="true"/>
 
 	<application
-		android:icon="@mipmap/ic_launcher"
+		android:icon="@mipmap/ic_launcher_dzek"
 		android:label="${appName}"
 		android:theme="@style/GameTheme"
 		android:appCategory="game"

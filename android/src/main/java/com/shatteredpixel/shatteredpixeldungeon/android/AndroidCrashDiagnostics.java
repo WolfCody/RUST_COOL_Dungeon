@@ -19,11 +19,16 @@ import android.app.AlertDialog;
 import android.app.ApplicationExitInfo;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
+import android.net.Uri;
 import android.os.Build;
+import android.os.Environment;
 import android.os.Process;
+import android.provider.MediaStore;
 import android.widget.Toast;
 
 import java.io.ByteArrayOutputStream;
@@ -31,8 +36,12 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -126,10 +135,18 @@ public final class AndroidCrashDiagnostics {
             return;
         }
 
+        File traceFile = new File(context.getFilesDir(), NATIVE_TRACE_FILE);
+        boolean hasNativeTrace = traceFile.isFile() && traceFile.length() > 0;
+        String dialogMessage = report
+                + (hasNativeTrace
+                    ? "\\n\\nNative tombstone is saved. Use “Save ZIP” to export it."
+                    : "\\n\\nNo native tombstone file is available for this report.");
         activity.runOnUiThread(() -> new AlertDialog.Builder(activity)
                 .setTitle("Previous run stopped unexpectedly")
-                .setMessage(report)
-                .setPositiveButton("Copy report", (dialog, which) -> {
+                .setMessage(dialogMessage)
+                .setPositiveButton("Save ZIP", (dialog, which) ->
+                        saveDiagnosticPackage(activity))
+                .setNeutralButton("Copy report", (dialog, which) -> {
                     ClipboardManager clipboard = (ClipboardManager)
                             activity.getSystemService(Context.CLIPBOARD_SERVICE);
                     if (clipboard != null) {
@@ -140,18 +157,129 @@ public final class AndroidCrashDiagnostics {
                                 Toast.LENGTH_LONG).show();
                     }
                 })
-                .setNeutralButton("Share", (dialog, which) -> {
-                    Intent send = new Intent(Intent.ACTION_SEND);
-                    send.setType("text/plain");
-                    send.putExtra(Intent.EXTRA_SUBJECT, "RUST COOL Dungeon crash report");
-                    send.putExtra(Intent.EXTRA_TEXT, report);
-                    activity.startActivity(Intent.createChooser(send, "Share crash report"));
-                })
-                .setNegativeButton("Dismiss", (dialog, which) -> {
-                    deleteQuietly(reportFile);
-                    deleteQuietly(new File(context.getFilesDir(), NATIVE_TRACE_FILE));
-                })
+                // Dismissing the dialog must never delete the only copy of a tombstone.
+                .setNegativeButton("Later", null)
                 .show());
+    }
+
+    /**
+     * Export the private report and native protobuf tombstone as one ZIP.
+     * Android 10+ writes directly to the public Downloads collection without
+     * requesting broad storage permissions, then opens the system share sheet.
+     */
+    private static void saveDiagnosticPackage(Activity activity) {
+        Context context = activity.getApplicationContext();
+        File reportFile = new File(context.getFilesDir(), REPORT_FILE);
+        File traceFile = new File(context.getFilesDir(), NATIVE_TRACE_FILE);
+        File stageFile = new File(context.getFilesDir(), STAGE_FILE);
+        if (!reportFile.isFile() && !traceFile.isFile()) {
+            Toast.makeText(activity, "No saved crash report is available.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US)
+                .format(new Date(System.currentTimeMillis()));
+        String archiveName = "rust-cool-diagnostics-" + stamp + ".zip";
+        File temporaryArchive = new File(context.getCacheDir(), archiveName);
+        try {
+            try (ZipOutputStream zip = new ZipOutputStream(
+                    new FileOutputStream(temporaryArchive))) {
+                addToArchive(zip, reportFile, "diagnostic-report.txt");
+                addToArchive(zip, stageFile, "last-runtime-stage.txt");
+                addToArchive(zip, traceFile, "native-tombstone.pb");
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.MediaColumns.DISPLAY_NAME, archiveName);
+                values.put(MediaStore.MediaColumns.MIME_TYPE, "application/zip");
+                values.put(MediaStore.MediaColumns.RELATIVE_PATH,
+                        Environment.DIRECTORY_DOWNLOADS + "/RUST COOL Dungeon");
+                values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+
+                ContentResolver resolver = context.getContentResolver();
+                Uri savedUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                if (savedUri == null) {
+                    throw new IOException("Android could not create a Downloads entry");
+                }
+                try (InputStream input = new FileInputStream(temporaryArchive);
+                     OutputStream output = resolver.openOutputStream(savedUri)) {
+                    if (output == null) {
+                        throw new IOException("Android could not open the Downloads entry");
+                    }
+                    copyStream(input, output);
+                    output.flush();
+                } catch (IOException error) {
+                    resolver.delete(savedUri, null, null);
+                    throw error;
+                }
+
+                ContentValues completed = new ContentValues();
+                completed.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                resolver.update(savedUri, completed, null, null);
+                Toast.makeText(activity,
+                        "Diagnostic ZIP saved to Downloads/RUST COOL Dungeon.",
+                        Toast.LENGTH_LONG).show();
+
+                Intent send = new Intent(Intent.ACTION_SEND);
+                send.setType("application/zip");
+                send.putExtra(Intent.EXTRA_STREAM, savedUri);
+                send.setClipData(ClipData.newUri(
+                        resolver, "RUST COOL Dungeon diagnostics", savedUri));
+                send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                try {
+                    activity.startActivity(Intent.createChooser(
+                            send, "Send crash diagnostics"));
+                } catch (RuntimeException ignored) {
+                    // The ZIP is already available in Downloads.
+                }
+            } else {
+                File documents = context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS);
+                if (documents == null || (!documents.isDirectory() && !documents.mkdirs())) {
+                    throw new IOException("App documents directory is unavailable");
+                }
+                File destination = new File(documents, archiveName);
+                try (InputStream input = new FileInputStream(temporaryArchive);
+                     OutputStream output = new FileOutputStream(destination)) {
+                    copyStream(input, output);
+                    output.flush();
+                }
+                Toast.makeText(activity,
+                        "Diagnostic ZIP saved: " + destination.getAbsolutePath(),
+                        Toast.LENGTH_LONG).show();
+            }
+        } catch (Exception error) {
+            Toast.makeText(activity,
+                    "Could not export diagnostics: " + error.getMessage(),
+                    Toast.LENGTH_LONG).show();
+        } finally {
+            deleteQuietly(temporaryArchive);
+        }
+    }
+
+    private static void addToArchive(ZipOutputStream archive, File source, String entryName)
+            throws IOException {
+        if (!source.isFile()) {
+            return;
+        }
+        archive.putNextEntry(new ZipEntry(entryName));
+        try (InputStream input = new FileInputStream(source)) {
+            byte[] buffer = new byte[8192];
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                archive.write(buffer, 0, count);
+            }
+        }
+        archive.closeEntry();
+    }
+
+    private static void copyStream(InputStream input, OutputStream output) throws IOException {
+        byte[] buffer = new byte[8192];
+        int count;
+        while ((count = input.read(buffer)) != -1) {
+            output.write(buffer, 0, count);
+        }
     }
 
     private static void writeJavaCrash(Thread thread, Throwable error) {
