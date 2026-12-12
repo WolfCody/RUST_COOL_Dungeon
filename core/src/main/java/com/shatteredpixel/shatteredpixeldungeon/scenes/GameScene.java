@@ -1617,11 +1617,17 @@ public class GameScene extends PixelScene {
 	}
 	
 	public static void bossSlain() {
-		if (Dungeon.hero.isAlive()) {
-			Banner bossSlain = new Banner( BannerSprites.get( BannerSprites.Type.BOSS_SLAIN ) );
-			bossSlain.show( 0xFFFFFF, 0.3f, 5f );
-			scene.showBanner( bossSlain );
-			
+		if (Dungeon.hero != null && Dungeon.hero.isAlive()) {
+			// The Rust FPS scene deliberately has no active legacy GameScene.
+			// The banner is presentation-only; never let it interrupt the boss
+			// death callback before the boss can drop its key/items and update
+			// campaign boss progression.
+			if (scene != null) {
+				Banner bossSlain = new Banner( BannerSprites.get( BannerSprites.Type.BOSS_SLAIN ) );
+				bossSlain.show( 0xFFFFFF, 0.3f, 5f );
+				scene.showBanner( bossSlain );
+			}
+
 			Sample.INSTANCE.play( Assets.Sounds.BOSS );
 		}
 	}
