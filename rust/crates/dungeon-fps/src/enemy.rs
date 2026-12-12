@@ -388,12 +388,15 @@ impl EnemyBrain {
                             } else {
                                 self.config.attack_style
                             };
+                            // The original zap rolls its debuff chance before the damage range.
+                            let status_effect = self.attack_status_effect(style);
+                            let damage = self.attack_damage(style);
                             attack = Some(EnemyAttackEvent {
                                 enemy_id: self.id,
                                 target_id,
-                                damage: self.attack_damage(style),
+                                damage,
                                 style,
-                                status_effect: self.attack_status_effect(style),
+                                status_effect,
                             });
                         }
                         self.windup_target_id = None;
