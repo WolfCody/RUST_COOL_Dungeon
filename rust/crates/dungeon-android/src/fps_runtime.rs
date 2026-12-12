@@ -5189,7 +5189,7 @@ mod tests {
         assert_eq!(STATUS_VULNERABLE_INDEX, 2_921);
         assert_eq!(STATUS_HEX_INDEX, 2_922);
         assert_eq!(STATUS_DEGRADE_INDEX, 2_923);
-        assert_eq!(OUTPUT_FLOATS, 2_933);
+        assert_eq!(OUTPUT_FLOATS, 3_029);
     }
 
     #[test]
