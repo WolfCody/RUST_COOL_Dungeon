@@ -1356,7 +1356,7 @@ mod tests {
     fn adjacent_chasms_do_not_emit_duplicate_internal_side_walls() {
         let width = 4;
         let height = 3;
-        let mut solid = vec![true; width * height];
+        let solid = vec![true; width * height];
         let mut tiles = vec![4; width * height];
         let left = width + 1;
         let right = width + 2;
