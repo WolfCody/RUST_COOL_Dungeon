@@ -824,6 +824,18 @@ pub fn get_step_back(
     }
 }
 
+/// Inputs that control one legacy-compatible `Dungeon.flee` decision.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FleeStepRequest {
+    pub width: usize,
+    pub height: usize,
+    pub current: PointI,
+    pub from: PointI,
+    pub lookahead: u32,
+    pub can_approach_from_pos: bool,
+    pub chars: bool,
+}
+
 /// Select the legacy retreat step while rejecting occupied candidate cells.
 ///
 /// This is the coarse-grained Rust equivalent of `Dungeon.flee`: Java supplies
@@ -831,16 +843,19 @@ pub fn get_step_back(
 /// retry loop. Occupied cells are removed only when the currently selected
 /// retreat step lands on one, matching the original Java behavior.
 pub fn get_flee_step(
-    width: usize,
-    height: usize,
+    request: FleeStepRequest,
     passable: &mut [bool],
     occupied: &[bool],
-    cur: PointI,
-    from: PointI,
-    lookahead: u32,
-    can_approach_from_pos: bool,
-    chars: bool,
 ) -> Result<Option<PointI>, PathError> {
+    let FleeStepRequest {
+        width,
+        height,
+        current,
+        from,
+        lookahead,
+        can_approach_from_pos,
+        chars,
+    } = request;
     let shape = GridShape::new(width, height)?;
     validate_passability(shape, passable)?;
     if occupied.len() != shape.len {
@@ -851,7 +866,7 @@ pub fn get_flee_step(
     }
 
     // Validate both points before get_step_back is allowed to mutate passability.
-    shape.index_of(cur)?;
+    shape.index_of(current)?;
     shape.index_of(from)?;
 
     for _ in 0..shape.len {
@@ -859,7 +874,7 @@ pub fn get_flee_step(
             width,
             height,
             passable,
-            cur,
+            current,
             from,
             lookahead,
             can_approach_from_pos,
