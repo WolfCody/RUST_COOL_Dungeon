@@ -118,6 +118,8 @@ pub struct DamageModifiers<'a> {
     pub resistance_multiplier: f32,
     pub champion_damage_factors: &'a [f32],
     pub post_champion_reductions: &'a [i32],
+    /// Multipliers applied after armor/flat reductions but before shields (Vulnerable).
+    pub post_armor_multipliers: &'a [f32],
 }
 
 impl DamageModifiers<'_> {
@@ -128,6 +130,7 @@ impl DamageModifiers<'_> {
             resistance_multiplier: 1.0,
             champion_damage_factors: &[],
             post_champion_reductions: &[],
+            post_armor_multipliers: &[],
         }
     }
 }
@@ -199,6 +202,11 @@ pub fn calculate_pre_shield_damage(raw_damage: i32, modifiers: DamageModifiers<'
     for &reduction in modifiers.post_champion_reductions {
         resolved = resolved.wrapping_sub(reduction);
     }
+    for &multiplier in modifiers.post_armor_multipliers {
+        // Char.attack uses int compound assignment for Vulnerable after DR,
+        // truncating the product rather than applying Math.round.
+        resolved = ((resolved as f32) * multiplier) as i32;
+    }
 
     resolved.max(0)
 }
@@ -267,11 +275,28 @@ mod tests {
             resistance_multiplier: 0.8,
             champion_damage_factors: &[0.7, 0.7],
             post_champion_reductions: &[],
+            post_armor_multipliers: &[],
         };
 
         // 10 * .75 * 1.0 * .8 = 6; ceil(6 * .7) = 5;
         // ceil(5 * .7) = 4. The per-champion ceilings are observable.
         assert_eq!(calculate_pre_shield_damage(10, modifiers), 4);
+    }
+
+    #[test]
+    fn post_armor_vulnerability_runs_after_flat_reductions_and_before_shields() {
+        let modifiers = DamageModifiers {
+            pre_resistance_multipliers: &[],
+            immune: false,
+            resistance_multiplier: 1.0,
+            champion_damage_factors: &[],
+            post_champion_reductions: &[2],
+            post_armor_multipliers: &[1.33],
+        };
+
+        // Java first subtracts the 2 points of armor (12 -> 10), then applies
+        // int *= 1.33f (10 -> 13 by truncation), before shield absorption.
+        assert_eq!(calculate_pre_shield_damage(12, modifiers), 13);
     }
 
     #[test]
@@ -282,6 +307,7 @@ mod tests {
             resistance_multiplier: 0.5,
             champion_damage_factors: &[3.0],
             post_champion_reductions: &[],
+            post_armor_multipliers: &[],
         };
         let mut vitals = CharacterVitals::new(20, 20);
         let mut shields = [ShieldBuff::new(7, 0, true)];
@@ -432,6 +458,7 @@ mod tests {
             resistance_multiplier: 1.0,
             champion_damage_factors: &[1.5],
             post_champion_reductions: &[2, 8],
+            post_armor_multipliers: &[],
         };
         // round(3 * 1.5) is not used: Java first rounds raw 3, then ceils
         // 4.5 to 5, then applies flat reductions in their original order.
