@@ -11,13 +11,13 @@ use std::{
     time::{Duration, Instant},
 };
 
+use dungeon_audio::acoustics::{AcousticCell, AcousticGrid, RoomProfile};
 use glam::{Quat, Vec3};
 use jni::{
     objects::{GlobalRef, JBooleanArray, JByteArray, JClass, JObject},
     sys::{jboolean, jfloat, jint},
     JNIEnv,
 };
-use dungeon_audio::acoustics::{AcousticCell, AcousticGrid, RoomProfile};
 use kira::{
     effect::{compressor::CompressorBuilder, filter::FilterBuilder, reverb::ReverbBuilder},
     listener::ListenerHandle,
@@ -217,9 +217,16 @@ impl WeaponAudioEngine {
             self.acoustic_grid = None;
             return;
         }
-        let cells = solid.into_iter().map(|blocked| {
-            if blocked { AcousticCell::StoneWall } else { AcousticCell::Open }
-        }).collect();
+        let cells = solid
+            .into_iter()
+            .map(|blocked| {
+                if blocked {
+                    AcousticCell::StoneWall
+                } else {
+                    AcousticCell::Open
+                }
+            })
+            .collect();
         self.acoustic_grid = Some(AcousticGridState { width, height, cells });
     }
 
@@ -228,13 +235,19 @@ impl WeaponAudioEngine {
             if let Ok(scene) = AcousticGrid::new(grid.width, grid.height, &grid.cells) {
                 let source = [pose.muzzle[0], -pose.muzzle[2]];
                 let listener = [pose.listener[0], -pose.listener[2]];
-                if let (Ok(path), Ok(room)) = (scene.trace(source, listener), scene.room_profile(source)) {
+                if let (Ok(path), Ok(room)) =
+                    (scene.trace(source, listener), scene.room_profile(source))
+                {
                     let mix = crate::shot_mix_from_geometry(distance, path, room);
                     return (mix, room, path.blocked_cells > 0);
                 }
             }
         }
-        (crate::shot_mix(distance, false, false), RoomProfile::OUTDOOR, false)
+        (
+            crate::shot_mix(distance, false, false),
+            RoomProfile::OUTDOOR,
+            false,
+        )
     }
 
     /// Give every gun report a fixed world-space emitter. The direct path,
@@ -692,16 +705,28 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     let (Ok(width), Ok(height)) = (usize::try_from(width), usize::try_from(height)) else {
         return;
     };
-    let Some(expected) = width.checked_mul(height) else { return; };
-    if expected > 65_536 { return; }
-    let Ok(length) = env.get_array_length(&solid) else { return; };
-    if length as usize != expected { return; }
+    let Some(expected) = width.checked_mul(height) else {
+        return;
+    };
+    if expected > 65_536 {
+        return;
+    }
+    let Ok(length) = env.get_array_length(&solid) else {
+        return;
+    };
+    if length as usize != expected {
+        return;
+    }
     let mut raw = vec![0_u8; expected];
     if env.get_boolean_array_region(&solid, 0, &mut raw).is_err() {
         return;
     }
     if let Some(engine) = lock_audio_engine().as_mut() {
-        engine.set_acoustic_grid(width, height, raw.into_iter().map(|value| value != 0).collect());
+        engine.set_acoustic_grid(
+            width,
+            height,
+            raw.into_iter().map(|value| value != 0).collect(),
+        );
     }
 }
 
