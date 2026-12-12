@@ -3743,12 +3743,17 @@ mod world_surface_ray_tests {
         let downward = AimRay::from_angles(origin, 0.0, -1.0).unwrap();
         let upward = AimRay::from_angles(origin, 0.0, 1.0).unwrap();
 
-        let floor = world_surface_distance(&field, width, height, &solid, &vec![1; width * height], downward, 4.0)
-            .unwrap()
-            .unwrap();
-        let ceiling = world_surface_distance(&field, width, height, &solid, &vec![1; width * height], upward, 4.0)
-            .unwrap()
-            .unwrap();
+        let tiles = vec![1; width * height];
+        let floor = world_surface_distance(
+            &field, width, height, &solid, &tiles, downward, 4.0,
+        )
+        .unwrap()
+        .unwrap();
+        let ceiling = world_surface_distance(
+            &field, width, height, &solid, &tiles, upward, 4.0,
+        )
+        .unwrap()
+        .unwrap();
 
         assert!((floor - 1.36 / 1.0f32.sin()).abs() < 0.002);
         assert!((ceiling - (2.8 - 1.36) / 1.0f32.sin()).abs() < 0.002);
@@ -3763,11 +3768,19 @@ mod world_surface_ray_tests {
         let field = flat_height_field(width, height);
         let inside = AimRay::from_angles(Vec3::new(3.5, 2.5, 1.36), 0.0, 0.0).unwrap();
         let above = AimRay::from_angles(Vec3::new(3.5, 2.5, 3.0), 0.0, -0.05).unwrap();
+        let mut tiles = vec![1; width * height];
+        tiles[3 * width + 3] = 4;
 
-        let wall = world_surface_distance(&field, width, height, &solid, &{ let mut tiles = vec![1; width * height]; tiles[3 * width + 3] = 4; tiles }, inside, 5.0).unwrap();
+        let wall = world_surface_distance(
+            &field, width, height, &solid, &tiles, inside, 5.0,
+        )
+        .unwrap();
         assert!((wall.unwrap() - 0.5).abs() < 0.001);
 
-        let above_wall = world_surface_distance(&field, width, height, &solid, &{ let mut tiles = vec![1; width * height]; tiles[3 * width + 3] = 4; tiles }, above, 5.0).unwrap();
+        let above_wall = world_surface_distance(
+            &field, width, height, &solid, &tiles, above, 5.0,
+        )
+        .unwrap();
         assert!(above_wall.is_none());
     }
 
@@ -3830,9 +3843,14 @@ mod world_surface_ray_tests {
             HeightField::new(width, height, floors, ceilings, vec![None; width * height]).unwrap();
         let ray = AimRay::from_angles(Vec3::new(3.5, 2.5, 1.36), 0.0, 0.0).unwrap();
 
-        let hit = world_surface_distance(&field, width, height, &solid, &{ let mut tiles = vec![1; width * height]; tiles[3 * width + 3] = 4; tiles[5 * width + 3] = 4; tiles }, ray, 5.0)
-            .unwrap()
-            .unwrap();
+        let mut tiles = vec![1; width * height];
+        tiles[3 * width + 3] = 4;
+        tiles[5 * width + 3] = 4;
+        let hit = world_surface_distance(
+            &field, width, height, &solid, &tiles, ray, 5.0,
+        )
+        .unwrap()
+        .unwrap();
         assert!((hit - 2.5).abs() < 0.001);
     }
 }
