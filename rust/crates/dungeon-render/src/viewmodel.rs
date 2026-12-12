@@ -2563,13 +2563,10 @@ pub fn bodycam_viewmodel_transform(
         ),
     );
 
-    // The HUD reticle is authored 4% above screen centre. Aim the local +X
-    // bore at that same camera-space point so the visible barrel converges on
-    // the reticle instead of carrying the former fixed leftward cant.
-    let reticle_target = add3(
-        add3(camera_position, scale3(forward, 30.0)),
-        scale3(up, 1.74),
-    );
+    // The HUD reticle is exactly at the camera viewport centre. Keep the
+    // visible +X bore on that same centre ray; a legacy +1.74 vertical offset
+    // made the rendered barrel disagree with the reticle by several percent.
+    let reticle_target = add3(camera_position, scale3(forward, 30.0));
     let reticle_forward =
         normalize3(sub3(reticle_target, weapon_position)).ok_or(ViewmodelError::NonFinitePose)?;
     let mut weapon_forward = rotate3(rotate3(reticle_forward, up, lag.yaw), right, lag.pitch);
@@ -3554,10 +3551,7 @@ mod tests {
         let up = normalize3(rotate3(basis.up, basis.forward, camera_roll)).unwrap();
         let right = normalize3(cross3(basis.forward, up)).unwrap();
         let camera_position = add3(camera.position, scale3(right, camera_offset_x));
-        let reticle_target = add3(
-            add3(camera_position, scale3(basis.forward, 30.0)),
-            scale3(up, 1.74),
-        );
+        let reticle_target = add3(camera_position, scale3(basis.forward, 30.0));
 
         for (active_saiga12, expected_scale, expected_forward_offset) in
             [(false, 0.78, 1.04), (true, 0.62, 1.20)]
