@@ -289,7 +289,7 @@ impl WeaponAudioEngine {
         let mut direct_builder = TrackBuilder::new();
         if blocked {
             direct_builder = direct_builder
-                .with_effect(FilterBuilder::new().cutoff(mix.lowpass_hz.clamp(300.0, 20_000.0)));
+                .with_effect(FilterBuilder::new().cutoff(f64::from(mix.lowpass_hz.clamp(300.0, 20_000.0))));
         }
         if mix.tail > 0.01 {
             let feedback = (0.28 + room.rt60_seconds * 0.24).clamp(0.25, 0.72);
@@ -298,7 +298,7 @@ impl WeaponAudioEngine {
                     .feedback(feedback as f64)
                     .damping(0.38)
                     .stereo_width(0.18)
-                    .mix(kira::Mix(mix.tail.clamp(0.0, 0.40) as f64)),
+                    .mix(kira::Mix(mix.tail.clamp(0.0, 0.40))),
             );
         }
         let mut direct = match spatial.add_sub_track(direct_builder) {
@@ -311,7 +311,7 @@ impl WeaponAudioEngine {
             155.0
         };
         let mut bass = match spatial.add_sub_track(
-            TrackBuilder::new().with_effect(FilterBuilder::new().cutoff(bass_cutoff)),
+            TrackBuilder::new().with_effect(FilterBuilder::new().cutoff(f64::from(bass_cutoff))),
         ) {
             Ok(track) => track,
             Err(_) => return,
