@@ -3400,6 +3400,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn dm100_campaign_profile_uses_original_magic_bolt_damage_range() {
+        let config = enemy_config_from_snapshot(3, 9);
+
+        assert_eq!(config.attack_style, EnemyAttackStyle::MagicBolt);
+        assert_eq!(config.attack_windup_seconds, 1.0);
+        assert_eq!(config.attack_damage_range, Some((3, 10)));
+    }
+
+    #[test]
     fn render_camera_interpolation_blends_world_and_viewmodel_on_one_render_tick() {
         let start = RenderCameraState {
             pose: CameraPose::new(
