@@ -20,7 +20,7 @@ The Rust bodycam/shared-viewmodel/travelling-projectile implementation is merged
 - PR #517 merged as `a73331e32280465f8d29394c30978fe470d3869a`; Android workflow #1219 passed APK/JNI packaging.
 - PR #522 merged as `3d58da03b6d6cdd4c5534c8fc8d702733542a757`; Rust workflow #1318 and Android workflow #1225 passed.
 - PR #521 merged as `30b036fb97afa817034bc2be8479679bd7967486`; Rust workflow #1316 and Android workflow #1223 passed.
-- PR #523 merged as `3fb8a0c15f763f414e3ad2a15f53b799abe42103`; Rust workflow #1321 passed and Android workflow #1228 is pending.
+- PR #523 merged as `3fb8a0c15f763f414e3ad2a15f53b799abe42103`; Rust workflow #1321 and Android workflow #1228 passed.
 - Neither result proves the Adreno transition fix or Goo campaign callback behavior on a physical device.
 - Do not claim device acceptance until an Android gameplay recording/screenshots and performance observations have been reviewed.
 
