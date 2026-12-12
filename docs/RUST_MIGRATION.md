@@ -22,13 +22,13 @@ RUST COOL Dungeon is an **Android-only**, fast, hardcore, real-time first-person
 
 ## Verified production-SLOC baseline
 
-The latest fully successful Rust-check metric on `main0` is workflow **#1321** (run ID `48974100689`), measured on PR #523 head `2316628d62f82dee4e1021bceaa2fcc8c643eeba`, merged as `3fb8a0c15f763f414e3ad2a15f53b799abe42103`. Formatting, all workspace/all-target tests, Clippy with warnings denied, migration-scanner tests and the production-SLOC report passed. The matching Android debug build is workflow **#1228** (run ID `48974100095`); `:android:assembleDebug`, APK/Rust JNI verification and artifact upload all passed.
+The latest fully successful PR validation is Rust workflow **#1325** (run ID `48975332369`), measured on PR #525 head `3aa8660d01fddb367214f54ede0a007ec8a2155a`, merged to `main0` as `10699344e453f04e1b66e58ae9f9884f3caa73d1`. Formatting, all workspace/all-target tests, Clippy with warnings denied, migration-scanner tests and the production-SLOC report passed. Android workflow **#1231** (run ID `48975332370`) also passed `:android:assembleDebug`, APK/Rust JNI verification and artifact upload. Post-merge mainline workflows Rust **#1331** (run ID `48975821777`) and Android **#1238** (run ID `48975821912`) were still running at this update.
 
 | Measure | Verified value |
 |---|---:|
-| Rust production SLOC | 21,835 |
-| Non-Rust production SLOC | 172,885 |
-| Total eligible production SLOC | 194,720 |
+| Rust production SLOC | 21,894 |
+| Non-Rust production SLOC | 172,897 |
+| Total eligible production SLOC | 194,791 |
 | Rust share | **11.21%** |
 | Interim milestone | **75.00%** |
 | Long-term target | **100.00%** |
