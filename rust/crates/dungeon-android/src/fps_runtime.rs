@@ -5301,6 +5301,25 @@ mod tests {
     }
 
     #[test]
+    fn shell_casings_follow_a_bounded_ballistic_arc_and_damped_floor_bounce() {
+        let mut session = test_session();
+        session.spawn_shell_casing(EVENT_RIFLE_CASING);
+        assert_eq!(session.shell_casings.len(), 1);
+        let initial_height = session.shell_casings[0].position.z;
+
+        for _ in 0..SIMULATION_HZ {
+            session.advance_shell_casings(1.0 / SIMULATION_HZ as f32);
+        }
+
+        let casing = session.shell_casings.first().expect("casing remains during lifetime");
+        assert!(casing.position.z < initial_height);
+        assert!(casing.position.z >= casing.floor_height + 0.011);
+        assert!(casing.bounces > 0, "the casing must bounce from the floor");
+        assert!(casing.remaining < CASING_LIFETIME_SECONDS);
+        assert_eq!(casing.kind, 0.0);
+    }
+
+    #[test]
     fn shot_events_keep_weapon_identity_and_schedule_separate_casing_drops() {
         for (use_saiga, shot_flag, casing_flag) in [
             (false, EVENT_SHOT, EVENT_RIFLE_CASING),
