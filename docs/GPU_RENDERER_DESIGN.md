@@ -67,6 +67,8 @@ The world fragment shader uses hard directional diffuse response, a low ambient 
 
 ## Field pack and Android controls
 
+The FPS session also publishes up to 12 ballistic casing visuals in a version-appended JNI snapshot: each record carries world position, velocity, remaining-life fraction and casing archetype. Rifle brass and Saiga hulls are spawned on the same delayed ejection event as their existing mechanical audio cues, then receive gravity and up to two damped floor bounces. Android renders the records as small, muted metallic geometry before the foreground weapon pass. The particle cap and fixed record stride keep allocations and JNI traffic bounded.
+
 The FPS session now owns a Rust `dungeon_core::inventory::Bag` with a 20-slot backpack model. The first field-pack snapshot contains an AK-102, 5.56 NATO ammunition, medkits and a flashlight cell; each rendered frame publishes the backpack capacity, item count and (type, quantity) pairs alongside the camera/weapon state. Android draws a restrained 4×5 pack panel from that Rust snapshot. The F / LIGHT control toggles the Rust-owned flashlight state through the same per-frame JNI input boundary.
 
 This first field pack is intentionally session-local. It is not yet connected to the legacy Java `Heap` / `Belongings` pickup, equipment, quickslot or Bundle save callbacks. Existing campaign loot remains authoritative in the original campaign model and is not silently removed or copied into the FPS field pack. Live pickup, item activation, equipment changes, campaign synchronization and persistent pack saves require a versioned adapter and parity tests before they can replace those callers.
@@ -77,7 +79,7 @@ This first field pack is intentionally session-local. It is not yet connected to
 - World elevation data is uniform in the first adapter. Pit, stair, bridge and multi-floor navigation need a shared height-aware collision/AI model, not just mesh offsets.
 - Jumping and vertical player velocity have not been added to `dungeon-fps`.
 - Enemy meshes are procedural proxies; props, pickups, separate glTF enemies, rigs and animation remain outstanding.
-- Shell casings, blood, debris and dismemberment are not yet GPU-instanced; there is no particle ballistic/collision system in this milestone.
+- Rust now simulates up to 12 short-lived rifle casings / shotgun hulls per FPS session, including ejection velocity, gravity and damped floor bounces. Android receives compact fixed-stride records and draws subdued, depth-tested brass geometry; these are bounded cosmetic particles and do not participate in gameplay collision. Blood, debris and dismemberment remain outstanding.
 - The current muzzle flash is one point light plus one player-controlled AK flashlight cone. Torch arrays, explosion lights, shadows and physically based material response are not implemented.
 - The Rust field pack is a session-local starter inventory; it does not yet collect live campaign heaps or persist back to legacy saves.
 - No physical Android device FPS/thermal/battery profiling has been recorded. Validate the target 60 FPS on low/mid-tier devices before increasing render resolution, light count or particle count.

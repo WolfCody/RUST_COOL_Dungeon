@@ -566,6 +566,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             // foreground weapon. The world depth buffer occludes the additive tracer.
             drawTracer(gl, state);
             drawImpactSparks(gl, state);
+            drawShellCasings(gl, state);
 
             // A separate foreground depth pass: retain world colour, clear only
             // depth, then depth-test the rifle and attached wolf paws together.
@@ -1233,6 +1234,79 @@ public final class FpsGpuRenderer implements AutoCloseable {
         gl.glEnable(GL30.GL_BLEND);
         gl.glBlendEquation(GL30.GL_FUNC_ADD);
         gl.glBlendFunc(GL30.GL_ONE, GL30.GL_ONE);
+        gl.glDepthMask(false);
+        gl.glDisable(GL30.GL_CULL_FACE);
+        beamShader.begin();
+        try {
+            beamShader.setUniformMatrix("u_projViewTrans", worldCamera.combined);
+            beamShader.setUniformf("u_intensity", 1.0f);
+            flashlightBeamMesh.render(beamShader, GL20.GL_TRIANGLES, 0,
+                    offset / BEAM_VERTEX_STRIDE);
+        } finally {
+            beamShader.end();
+            gl.glDepthMask(true);
+            gl.glDisable(GL30.GL_BLEND);
+            if (cullingWasEnabled) {
+                gl.glEnable(GL30.GL_CULL_FACE);
+            }
+        }
+    }
+
+    /** Draw Rust-simulated brass and shotgun hulls with subdued metallic shading. */
+    private void drawShellCasings(GL30 gl, float[] state) {
+        int offset = 0;
+        for (int index = 0; index < RustFpsBridge.MAX_RENDERED_CASINGS; index++) {
+            int data = RustFpsBridge.CASING_RENDER_DATA_START
+                    + index * RustFpsBridge.CASING_RENDER_DATA_STRIDE;
+            float life = clamp(state[data + 6], 0.0f, 1.0f);
+            if (life <= 0.01f) {
+                continue;
+            }
+
+            float hull = state[data + 7];
+            float length = hull > 0.5f ? 0.074f : 0.052f;
+            float radius = hull > 0.5f ? 0.0055f : 0.0038f;
+            float fade = clamp(life * 4.0f, 0.0f, 1.0f);
+            tracerHead.set(state[data], state[data + 1], state[data + 2]);
+            beamUp.set(state[data + 3], state[data + 4], state[data + 5]);
+            if (beamUp.len2() <= 0.000001f) {
+                beamUp.set(0.0f, 0.0f, 1.0f);
+            } else {
+                beamUp.nor();
+            }
+            tracerTail.set(tracerHead).mulAdd(beamUp, -length * 0.5f);
+            tracerEnd.set(tracerHead).mulAdd(beamUp, length * 0.5f);
+
+            beamRight.set(beamUp).crs(worldCamera.direction);
+            if (beamRight.len2() <= 0.000001f) {
+                beamRight.set(worldCamera.up).crs(beamUp);
+            }
+            if (beamRight.len2() <= 0.000001f) {
+                beamRight.set(1.0f, 0.0f, 0.0f);
+            }
+            beamRight.nor();
+
+            // First face gives the casing its dark brass body.
+            offset = appendTracerQuad(offset, tracerTail, tracerEnd, radius,
+                    0.40f, 0.25f, 0.075f, fade);
+            // A crossed narrow face catches the flashlight without a glow effect.
+            beamRight.set(beamUp).crs(worldCamera.up);
+            if (beamRight.len2() <= 0.000001f) {
+                beamRight.set(1.0f, 0.0f, 0.0f);
+            }
+            beamRight.nor();
+            offset = appendTracerQuad(offset, tracerTail, tracerEnd, radius * 0.48f,
+                    0.72f, 0.53f, 0.22f, fade * 0.88f);
+        }
+        if (offset == 0) {
+            return;
+        }
+
+        flashlightBeamMesh.setVertices(flashlightBeamVertices, 0, offset);
+        boolean cullingWasEnabled = gl.glIsEnabled(GL30.GL_CULL_FACE);
+        gl.glEnable(GL30.GL_BLEND);
+        gl.glBlendEquation(GL30.GL_FUNC_ADD);
+        gl.glBlendFunc(GL30.GL_SRC_ALPHA, GL30.GL_ONE_MINUS_SRC_ALPHA);
         gl.glDepthMask(false);
         gl.glDisable(GL30.GL_CULL_FACE);
         beamShader.begin();
