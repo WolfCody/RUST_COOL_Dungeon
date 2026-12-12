@@ -5,6 +5,7 @@ on:
     paths:
       - "rust/**"
       - "tools/rust_migration_metrics.py"
+      - "tools/test_rust_migration_metrics.py"
       - ".github/workflows/rust.yml"
   push:
     branches:
@@ -13,6 +14,7 @@ on:
     paths:
       - "rust/**"
       - "tools/rust_migration_metrics.py"
+      - "tools/test_rust_migration_metrics.py"
       - ".github/workflows/rust.yml"
   workflow_dispatch:
 
@@ -40,6 +42,9 @@ jobs:
 
       - name: Run Clippy
         run: cargo clippy --locked --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
+
+      - name: Test Rust migration metrics scanner
+        run: python3 tools/test_rust_migration_metrics.py
 
       - name: Report Rust migration progress
         run: python3 tools/rust_migration_metrics.py
