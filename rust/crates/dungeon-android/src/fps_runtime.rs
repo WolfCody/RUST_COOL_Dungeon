@@ -89,8 +89,15 @@ const VIEWMODEL_MATRIX_FLOATS: usize = 16;
 const MAX_PROJECTILE_VISUALS: usize = 16;
 const PROJECTILE_RENDER_DATA_STRIDE: usize = 7;
 const PROJECTILE_RENDER_DATA_START: usize = VIEWMODEL_MATRIX_START + VIEWMODEL_MATRIX_FLOATS;
-const OUTPUT_FLOATS: usize =
+const RENDER_CAMERA_POSITION_X_INDEX: usize =
     PROJECTILE_RENDER_DATA_START + MAX_PROJECTILE_VISUALS * PROJECTILE_RENDER_DATA_STRIDE;
+const RENDER_CAMERA_POSITION_Y_INDEX: usize = RENDER_CAMERA_POSITION_X_INDEX + 1;
+const RENDER_CAMERA_POSITION_Z_INDEX: usize = RENDER_CAMERA_POSITION_Y_INDEX + 1;
+const RENDER_CAMERA_YAW_INDEX: usize = RENDER_CAMERA_POSITION_Z_INDEX + 1;
+const RENDER_CAMERA_PITCH_INDEX: usize = RENDER_CAMERA_YAW_INDEX + 1;
+const RENDER_CAMERA_ROLL_INDEX: usize = RENDER_CAMERA_PITCH_INDEX + 1;
+const RENDER_CAMERA_OFFSET_X_INDEX: usize = RENDER_CAMERA_ROLL_INDEX + 1;
+const OUTPUT_FLOATS: usize = RENDER_CAMERA_OFFSET_X_INDEX + 1;
 const TRACER_LIFETIME_SECONDS: f32 = 0.075;
 const IMPACT_FX_LIFETIME_SECONDS: f32 = 0.12;
 const BOLT_CYCLE_SECONDS: f32 = 0.05;
@@ -235,6 +242,8 @@ struct AndroidFpsSession {
     pending_reload: bool,
     last_frame: Option<dungeon_fps::FpsRuntimeFrame>,
     interpolation_alpha: f32,
+    /// Previous fixed-tick camera pose used only by the render interpolation path.
+    previous_render_camera: Option<RenderCameraState>,
     dropped_seconds: f32,
     last_step_count: f32,
     viewmodel_bob_phase: f32,
@@ -276,6 +285,56 @@ struct FrameControls {
     look_y: f32,
     sprint: bool,
     trigger_held: bool,
+}
+
+/// Render-only camera pose interpolated between adjacent authoritative fixed ticks.
+/// Gameplay, collision and aim rays continue to use the live controller without delay.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct RenderCameraState {
+    pose: CameraPose,
+    roll_radians: f32,
+    offset_x: f32,
+}
+
+impl RenderCameraState {
+    fn interpolate(self, target: Self, alpha: f32) -> Self {
+        let t = alpha.clamp(0.0, 1.0);
+        let dx = target.pose.position.x - self.pose.position.x;
+        let dy = target.pose.position.y - self.pose.position.y;
+        let dz = target.pose.position.z - self.pose.position.z;
+
+        // Campaign transitions and scripted teleports must snap instead of
+        // interpolating the camera through intervening walls or floor geometry.
+        if dx * dx + dy * dy + dz * dz > 1.0 {
+            return target;
+        }
+        if t <= 0.0 {
+            return self;
+        }
+        if t >= 1.0 {
+            return target;
+        }
+
+        let pi = core::f32::consts::PI;
+        let tau = core::f32::consts::TAU;
+        let yaw_delta = (target.pose.yaw_radians - self.pose.yaw_radians + pi).rem_euclid(tau) - pi;
+        let yaw = (self.pose.yaw_radians + yaw_delta * t + pi).rem_euclid(tau) - pi;
+        let lerp = |from: f32, to: f32| from + (to - from) * t;
+
+        Self {
+            pose: CameraPose {
+                position: CameraVec3::new(
+                    lerp(self.pose.position.x, target.pose.position.x),
+                    lerp(self.pose.position.y, target.pose.position.y),
+                    lerp(self.pose.position.z, target.pose.position.z),
+                ),
+                yaw_radians: yaw,
+                pitch_radians: lerp(self.pose.pitch_radians, target.pose.pitch_radians),
+            },
+            roll_radians: lerp(self.roll_radians, target.roll_radians),
+            offset_x: lerp(self.offset_x, target.offset_x),
+        }
+    }
 }
 
 fn sessions() -> MutexGuard<'static, HashMap<jlong, AndroidFpsSession>> {
@@ -506,6 +565,7 @@ impl AndroidFpsSession {
             pending_reload: false,
             last_frame: None,
             interpolation_alpha: 0.0,
+            previous_render_camera: None,
             dropped_seconds: 0.0,
             last_step_count: 0.0,
             viewmodel_bob_phase: 0.0,
@@ -874,6 +934,20 @@ impl AndroidFpsSession {
         )
     }
 
+    fn render_camera_state(&self) -> Result<RenderCameraState, String> {
+        let ray = self
+            .runtime
+            .player_controller()
+            .aim_ray()
+            .map_err(|error| error.to_string())?;
+        let (pose, roll_radians, offset_x, _) = self.bodycam_camera_pose(ray)?;
+        Ok(RenderCameraState {
+            pose,
+            roll_radians,
+            offset_x,
+        })
+    }
+
     fn step(
         &mut self,
         frame_seconds: f64,
@@ -923,6 +997,9 @@ impl AndroidFpsSession {
         let fixed_delta = self.clock.step_seconds() as f32;
 
         for _ in 0..advance.fixed_steps {
+            // Capture the pose before this tick; after catch-up, this is the
+            // immediate previous fixed state for the presentation interpolation.
+            self.previous_render_camera = Some(self.render_camera_state()?);
             self.open_nearby_doors()?;
             let collision = GridCollision::with_height_field(
                 self.width,
@@ -1196,6 +1273,25 @@ impl AndroidFpsSession {
                 - self.manual_lean.abs() * 0.0035
                 + impact * 0.006;
 
+        let fallback_pose = CameraPose {
+            position: CameraVec3::new(
+                player.x,
+                player.y,
+                controller.floor_height() + 0.55 + camera_offset_y,
+            ),
+            yaw_radians: controller.yaw_radians(),
+            pitch_radians: controller.pitch_radians(),
+        };
+        let current_render_camera = self.render_camera_state().unwrap_or(RenderCameraState {
+            pose: fallback_pose,
+            roll_radians: camera_roll,
+            offset_x: camera_offset_x,
+        });
+        let render_camera = self
+            .previous_render_camera
+            .map(|previous| previous.interpolate(current_render_camera, self.interpolation_alpha))
+            .unwrap_or(current_render_camera);
+
         let mut snapshot = [0.0_f32; OUTPUT_FLOATS];
         snapshot[..ENEMY_COUNT_INDEX].copy_from_slice(&[
             player.x,
@@ -1267,27 +1363,16 @@ impl AndroidFpsSession {
             bolt_cycle,
             muzzle_flash,
         };
-        if let Ok(camera_pose) = CameraPose::new(
-            CameraVec3::new(
-                player.x,
-                player.y,
-                controller.floor_height() + 0.55 + camera_offset_y,
-            ),
-            controller.yaw_radians(),
-            controller.pitch_radians(),
-            1.52,
+        if let Ok(transform) = bodycam_viewmodel_transform(
+            render_camera.pose,
+            render_camera.roll_radians,
+            render_camera.offset_x,
+            self.active_weapon_saiga,
+            viewmodel_pose,
+            self.viewmodel_lag.offsets(),
         ) {
-            if let Ok(transform) = bodycam_viewmodel_transform(
-                camera_pose,
-                camera_roll,
-                camera_offset_x,
-                self.active_weapon_saiga,
-                viewmodel_pose,
-                self.viewmodel_lag.offsets(),
-            ) {
-                snapshot[VIEWMODEL_MATRIX_START..VIEWMODEL_MATRIX_START + VIEWMODEL_MATRIX_FLOATS]
-                    .copy_from_slice(&transform.matrix);
-            }
+            snapshot[VIEWMODEL_MATRIX_START..VIEWMODEL_MATRIX_START + VIEWMODEL_MATRIX_FLOATS]
+                .copy_from_slice(&transform.matrix);
         }
 
         if let Some(frame) = frame {
@@ -1307,6 +1392,14 @@ impl AndroidFpsSession {
                 snapshot[start + 6] = 1.0;
             }
         }
+        snapshot[RENDER_CAMERA_POSITION_X_INDEX] = render_camera.pose.position.x;
+        snapshot[RENDER_CAMERA_POSITION_Y_INDEX] = render_camera.pose.position.y;
+        snapshot[RENDER_CAMERA_POSITION_Z_INDEX] = render_camera.pose.position.z;
+        snapshot[RENDER_CAMERA_YAW_INDEX] = render_camera.pose.yaw_radians;
+        snapshot[RENDER_CAMERA_PITCH_INDEX] = render_camera.pose.pitch_radians;
+        snapshot[RENDER_CAMERA_ROLL_INDEX] = render_camera.roll_radians;
+        snapshot[RENDER_CAMERA_OFFSET_X_INDEX] = render_camera.offset_x;
+
         snapshot[BACKPACK_CAPACITY_INDEX] = self.inventory.backpack_capacity() as f32;
         let backpack_items = self.inventory.iter_items();
         let backpack_count = backpack_items.len().min(BACKPACK_MAX_SLOTS);
@@ -2929,6 +3022,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     match get_session_mut(&mut guard, handle) {
         Ok(session) => {
             session.clock.reset();
+            session.previous_render_camera = None;
             session.pending_look_x = 0.0;
             session.pending_look_y = 0.0;
             session.last_step_count = 0.0;
@@ -3108,6 +3202,64 @@ mod world_surface_ray_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn render_camera_interpolation_blends_pose_and_uses_shortest_yaw_path() {
+        let start = RenderCameraState {
+            pose: CameraPose::new(
+                CameraVec3::new(1.0, 2.0, 0.5),
+                359.0_f32.to_radians(),
+                -0.2,
+                1.52,
+            )
+            .unwrap(),
+            roll_radians: -0.1,
+            offset_x: -0.02,
+        };
+        let end = RenderCameraState {
+            pose: CameraPose::new(
+                CameraVec3::new(1.2, 2.2, 0.6),
+                1.0_f32.to_radians(),
+                0.2,
+                1.52,
+            )
+            .unwrap(),
+            roll_radians: 0.1,
+            offset_x: 0.02,
+        };
+
+        let middle = start.interpolate(end, 0.5);
+        assert!((middle.pose.position.x - 1.1).abs() < 0.0001);
+        assert!((middle.pose.position.y - 2.1).abs() < 0.0001);
+        assert!((middle.pose.position.z - 0.55).abs() < 0.0001);
+        assert!(middle.pose.yaw_radians.abs() < 0.0001);
+        assert!(middle.pose.pitch_radians.abs() < 0.0001);
+        assert!(middle.roll_radians.abs() < 0.0001);
+        assert!(middle.offset_x.abs() < 0.0001);
+    }
+
+    #[test]
+    fn render_camera_interpolation_clamps_alpha_and_snaps_long_teleports() {
+        let start = RenderCameraState {
+            pose: CameraPose::new(CameraVec3::new(0.0, 0.0, 0.55), 0.0, 0.0, 1.52).unwrap(),
+            roll_radians: 0.0,
+            offset_x: 0.0,
+        };
+        let nearby = RenderCameraState {
+            pose: CameraPose::new(CameraVec3::new(0.0, 0.2, 0.55), 0.2, 0.1, 1.52).unwrap(),
+            roll_radians: 0.05,
+            offset_x: 0.01,
+        };
+        assert_eq!(start.interpolate(nearby, -1.0), start);
+        assert_eq!(start.interpolate(nearby, 1.0), nearby);
+
+        let teleported = RenderCameraState {
+            pose: CameraPose::new(CameraVec3::new(5.0, 5.0, 0.55), 1.0, 0.0, 1.52).unwrap(),
+            roll_radians: 0.0,
+            offset_x: 0.0,
+        };
+        assert_eq!(start.interpolate(teleported, 0.25), teleported);
+    }
 
     #[test]
     fn gpu_weapon_output_length_matches_triangle_stream_plus_muzzle_metadata() {
@@ -3802,10 +3954,7 @@ mod tests {
             RAT_SHADOW_DATA_START,
             RAT_BILLBOARD_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS
         );
-        assert_eq!(
-            OUTPUT_FLOATS,
-            PROJECTILE_RENDER_DATA_START + MAX_PROJECTILE_VISUALS * PROJECTILE_RENDER_DATA_STRIDE
-        );
+        assert_eq!(OUTPUT_FLOATS, RENDER_CAMERA_OFFSET_X_INDEX + 1);
         assert_eq!(RAT_BILLBOARD_DATA_START, 849);
         assert_eq!(RAT_SHADOW_DATA_START, 1_809);
         assert_eq!(VIEWMODEL_MATRIX_START, 2_769);
@@ -3813,7 +3962,14 @@ mod tests {
         assert_eq!(PROJECTILE_RENDER_DATA_START, 2_785);
         assert_eq!(PROJECTILE_RENDER_DATA_STRIDE, 7);
         assert_eq!(MAX_PROJECTILE_VISUALS, 16);
-        assert_eq!(OUTPUT_FLOATS, 2_897);
+        assert_eq!(RENDER_CAMERA_POSITION_X_INDEX, 2_897);
+        assert_eq!(RENDER_CAMERA_POSITION_Y_INDEX, 2_898);
+        assert_eq!(RENDER_CAMERA_POSITION_Z_INDEX, 2_899);
+        assert_eq!(RENDER_CAMERA_YAW_INDEX, 2_900);
+        assert_eq!(RENDER_CAMERA_PITCH_INDEX, 2_901);
+        assert_eq!(RENDER_CAMERA_ROLL_INDEX, 2_902);
+        assert_eq!(RENDER_CAMERA_OFFSET_X_INDEX, 2_903);
+        assert_eq!(OUTPUT_FLOATS, 2_904);
     }
 
     #[test]
@@ -3868,10 +4024,7 @@ mod tests {
             RAT_SHADOW_DATA_START,
             RAT_BILLBOARD_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS
         );
-        assert_eq!(
-            OUTPUT_FLOATS,
-            PROJECTILE_RENDER_DATA_START + MAX_PROJECTILE_VISUALS * PROJECTILE_RENDER_DATA_STRIDE
-        );
+        assert_eq!(OUTPUT_FLOATS, RENDER_CAMERA_OFFSET_X_INDEX + 1);
         assert_eq!(RAT_BILLBOARD_DATA_START, 849);
         assert_eq!(RAT_SHADOW_DATA_START, 1_809);
         assert_eq!(VIEWMODEL_MATRIX_START, 2_769);
@@ -3879,7 +4032,14 @@ mod tests {
         assert_eq!(PROJECTILE_RENDER_DATA_START, 2_785);
         assert_eq!(PROJECTILE_RENDER_DATA_STRIDE, 7);
         assert_eq!(MAX_PROJECTILE_VISUALS, 16);
-        assert_eq!(OUTPUT_FLOATS, 2_897);
+        assert_eq!(RENDER_CAMERA_POSITION_X_INDEX, 2_897);
+        assert_eq!(RENDER_CAMERA_POSITION_Y_INDEX, 2_898);
+        assert_eq!(RENDER_CAMERA_POSITION_Z_INDEX, 2_899);
+        assert_eq!(RENDER_CAMERA_YAW_INDEX, 2_900);
+        assert_eq!(RENDER_CAMERA_PITCH_INDEX, 2_901);
+        assert_eq!(RENDER_CAMERA_ROLL_INDEX, 2_902);
+        assert_eq!(RENDER_CAMERA_OFFSET_X_INDEX, 2_903);
+        assert_eq!(OUTPUT_FLOATS, 2_904);
     }
 
     #[test]
