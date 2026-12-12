@@ -15,8 +15,8 @@ pub enum EnemyAttackStyle {
 
 /// Original campaign debuffs that a successful enemy ability can apply to the
 /// FPS player. Timers are expressed in real-time seconds while the Rust FPS
-/// simulation is active; the Java turn-based campaign remains authoritative
-/// when returning to the dungeon scene.
+/// simulation is active. Carrying these timers back into the Java turn-based
+/// campaign requires a separate exit-state bridge and is not yet implemented.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EnemyStatusEffect {
     Weakness,
