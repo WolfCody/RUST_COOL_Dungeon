@@ -690,6 +690,7 @@ mod tests {
             attack_style: EnemyAttackStyle::Projectile,
             attack_range: 8.0,
             melee_range: 1.5,
+            retreat_when_hunting: true,
             ..EnemyConfig::default()
         };
         let mut ai = EnemyBrain::new(42, Vec2::new(2.0, 2.0), config).unwrap();
