@@ -992,6 +992,7 @@ impl AndroidFpsSession {
         })
     }
 
+    #[cfg(test)]
     fn step(
         &mut self,
         frame_seconds: f64,
@@ -999,8 +1000,28 @@ impl AndroidFpsSession {
         reload_pressed: bool,
         flashlight_toggle_pressed: bool,
     ) -> Result<(), String> {
+        self.step_with_defense(
+            frame_seconds,
+            controls,
+            reload_pressed,
+            flashlight_toggle_pressed,
+            5,
+        )
+    }
+
+    fn step_with_defense(
+        &mut self,
+        frame_seconds: f64,
+        controls: FrameControls,
+        reload_pressed: bool,
+        flashlight_toggle_pressed: bool,
+        player_defense_skill: i32,
+    ) -> Result<(), String> {
         if !frame_seconds.is_finite() || frame_seconds < 0.0 {
             return Err("frame delta must be finite and non-negative".to_owned());
+        }
+        if player_defense_skill < 0 {
+            return Err("player defense skill must be non-negative".to_owned());
         }
 
         self.pending_reload |= reload_pressed;
@@ -1126,6 +1147,7 @@ impl AndroidFpsSession {
                         wall_distance,
                         muzzle_position: Some(muzzle_position),
                         enemy_senses: &senses,
+                        player_defense_skill,
                     },
                     collision,
                 )
@@ -2072,8 +2094,8 @@ fn shaman_magic_config(effect: EnemyStatusEffect) -> EnemyConfig {
 /// loot, progression and turn-based behavior when the FPS scene is closed.
 fn enemy_config_from_snapshot(profile: i32, visual_kind: i32) -> EnemyConfig {
     match profile {
-        // Original DM100 uses a one-second MAGIC_BOLT zap at range rather than a melee hit.
-        // The inclusive damage roll is preserved; hit accuracy and campaign RNG parity remain separate work.
+        // Original DM100 uses attackSkill 11, melee damage 2..=8 and MAGIC_BOLT damage 3..=10.
+        // The source hit roll is now ported; discrete Ballistica path and campaign RNG parity remain.
         3 => EnemyConfig {
             sight_range: 10.0,
             attack_range: 7.0,
@@ -2084,7 +2106,9 @@ fn enemy_config_from_snapshot(profile: i32, visual_kind: i32) -> EnemyConfig {
             attack_recovery_seconds: 0.9,
             memory_seconds: 1.5,
             attack_damage: 7,
+            attack_skill: 11,
             attack_damage_range: Some((3, 10)),
+            melee_damage_range: Some((2, 8)),
             attack_style: EnemyAttackStyle::MagicBolt,
             ..EnemyConfig::default()
         },
@@ -2766,6 +2790,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     reload_pressed: jboolean,
     flashlight_toggle_pressed: jboolean,
     weapon_switch_pressed: jboolean,
+    player_defense_skill: jint,
     output: JFloatArray<'_>,
     weapon_output: JFloatArray<'_>,
 ) -> jboolean {
@@ -2821,11 +2846,12 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         }
     };
     session.manual_lean_target = lean_axis.clamp(-1.0, 1.0);
-    if let Err(error) = session.step(
+    if let Err(error) = session.step_with_defense(
         f64::from(frame_seconds),
         controls,
         reload_pressed != 0,
         flashlight_toggle_pressed != 0,
+        player_defense_skill,
     ) {
         throw_argument(&mut env, error);
         return 0;
@@ -3411,7 +3437,9 @@ mod tests {
 
         assert_eq!(config.attack_style, EnemyAttackStyle::MagicBolt);
         assert_eq!(config.attack_windup_seconds, 1.0);
+        assert_eq!(config.attack_skill, 11);
         assert_eq!(config.attack_damage_range, Some((3, 10)));
+        assert_eq!(config.melee_damage_range, Some((2, 8)));
     }
 
     #[test]
@@ -3775,6 +3803,8 @@ mod tests {
         assert_eq!(dm100.attack_range, 7.0);
         assert_eq!(dm100.attack_windup_seconds, 1.0);
         assert_eq!(dm100.attack_damage, 7);
+        assert_eq!(dm100.attack_skill, 11);
+        assert_eq!(dm100.melee_damage_range, Some((2, 8)));
         assert_eq!(warlock.attack_style, EnemyAttackStyle::MagicBolt);
         assert_eq!(warlock.attack_damage_range, Some((12, 18)));
         assert_eq!(

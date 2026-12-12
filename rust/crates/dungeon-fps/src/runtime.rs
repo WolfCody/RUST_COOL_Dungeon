@@ -114,6 +114,8 @@ pub struct FpsStepInput<'a> {
     /// None keeps a calibrated camera-relative fallback for platform-independent callers.
     pub muzzle_position: Option<crate::ray::Vec3>,
     pub enemy_senses: &'a [FpsEnemySense],
+    /// Live campaign-derived Hero defense skill for source-compatible enemy hit rolls.
+    pub player_defense_skill: i32,
 }
 
 /// An enemy and its authoritative health/hitbox state.
@@ -671,6 +673,7 @@ impl FpsRuntime {
                 player_position,
                 player_alive,
                 player_visible: sense.player_visible,
+                player_defense_skill: input.player_defense_skill,
                 noise: sense.noise,
             };
             let brain_frame = enemy
@@ -690,6 +693,9 @@ impl FpsRuntime {
         }
 
         for attack in enemy_attacks {
+            if attack.damage == 0 {
+                continue;
+            }
             if attack.style == EnemyAttackStyle::Projectile {
                 let shooter = self
                     .enemies
@@ -874,7 +880,65 @@ mod tests {
             wall_distance,
             muzzle_position: None,
             enemy_senses: senses,
+            player_defense_skill: 5,
         }
+    }
+
+    #[test]
+    fn dm100_magic_bolt_uses_live_player_defense_snapshot() {
+        let make_game = || {
+            let player =
+                PlayerController::new(Vec2::new(10.0, 10.0), 0.0, ControllerConfig::default())
+                    .unwrap();
+            let player_health = FpsTargetState::new(1, CharacterVitals::new(100, 100));
+            let weapon = WeaponState::new(AK47_GAMEPLAY_PROFILE, 3, 30).unwrap();
+            let config = EnemyConfig {
+                sight_range: 10.0,
+                attack_range: 7.0,
+                attack_windup_seconds: 0.01,
+                attack_style: EnemyAttackStyle::MagicBolt,
+                attack_damage: 7,
+                attack_skill: 11,
+                attack_damage_range: Some((3, 10)),
+                melee_damage_range: Some((2, 8)),
+                ..EnemyConfig::default()
+            };
+            let brain = EnemyBrain::new(7, Vec2::new(10.0, 6.0), config).unwrap();
+            let health = FpsTargetState::new(7, CharacterVitals::new(40, 40));
+            let enemy = FpsEnemyUnit::new(brain, health, 0.4, 0.68, 0.8).unwrap();
+            FpsRuntime::new(player, player_health, weapon, COMBAT, vec![enemy]).unwrap()
+        };
+
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let senses = [FpsEnemySense {
+            enemy_id: 7,
+            player_visible: true,
+            noise: None,
+        }];
+
+        let mut vulnerable = make_game();
+        let mut low_defense = input(0.01, false, &senses, None);
+        low_defense.player_defense_skill = 0;
+        vulnerable.step(low_defense, collision).unwrap();
+        low_defense.delta_seconds = 0.25;
+        let hit_frame = vulnerable.step(low_defense, collision).unwrap();
+        let hit = hit_frame.damage.first().expect("zero defense must be hit");
+        assert_eq!(hit.event.kind, FpsDamageKind::EnemyMagicBolt);
+        assert!((3..=10).contains(&hit.event.damage));
+        assert_eq!(
+            vulnerable.player_health().vitals().hp(),
+            100 - i32::from(hit.event.damage)
+        );
+
+        let mut protected = make_game();
+        let mut infinite_evasion = input(0.01, false, &senses, None);
+        infinite_evasion.player_defense_skill = 1_000_000;
+        protected.step(infinite_evasion, collision).unwrap();
+        infinite_evasion.delta_seconds = 0.25;
+        let miss_frame = protected.step(infinite_evasion, collision).unwrap();
+        assert!(miss_frame.damage.is_empty());
+        assert_eq!(protected.player_health().vitals().hp(), 100);
     }
 
     #[test]
