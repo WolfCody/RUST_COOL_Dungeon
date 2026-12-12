@@ -1414,15 +1414,17 @@ mod tests {
 
         let mut actual_passable = vec![true; width * height];
         let actual = get_flee_step(
-            width,
-            height,
+            FleeStepRequest {
+                width,
+                height,
+                current,
+                from: threat,
+                lookahead: 8,
+                can_approach_from_pos: true,
+                chars: true,
+            },
             &mut actual_passable,
             &occupied,
-            current,
-            threat,
-            8,
-            true,
-            true,
         )
         .unwrap();
 
@@ -1452,15 +1454,17 @@ mod tests {
         let occupied = vec![true; width * height];
         let mut actual_passable = vec![true; width * height];
         let actual = get_flee_step(
-            width,
-            height,
+            FleeStepRequest {
+                width,
+                height,
+                current,
+                from: threat,
+                lookahead: 4,
+                can_approach_from_pos: false,
+                chars: false,
+            },
             &mut actual_passable,
             &occupied,
-            current,
-            threat,
-            4,
-            false,
-            false,
         )
         .unwrap();
 
@@ -1473,15 +1477,17 @@ mod tests {
         let mut passable = [true; 9];
         let before = passable;
         let error = get_flee_step(
-            3,
-            3,
+            FleeStepRequest {
+                width: 3,
+                height: 3,
+                current: PointI::new(1, 1),
+                from: PointI::new(2, 2),
+                lookahead: 4,
+                can_approach_from_pos: true,
+                chars: true,
+            },
             &mut passable,
             &[false; 8],
-            PointI::new(1, 1),
-            PointI::new(2, 2),
-            4,
-            true,
-            true,
         )
         .unwrap_err();
 
