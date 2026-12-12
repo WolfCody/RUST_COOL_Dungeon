@@ -610,12 +610,15 @@ impl FpsRuntime {
                 .ok_or(FpsRuntimeError::MissingHitTarget { target_id })?;
             // Reward precise aim without changing the hitbox or allowing
             // shots through cover: only the upper head zone receives the bonus.
-            let damage = precision_headshot_damage(impact, enemy.hitbox());
-            let impact = ShotImpact { damage, ..impact };
+            let hit_damage = precision_headshot_damage(impact, enemy.hitbox());
+            let impact = ShotImpact {
+                damage: hit_damage,
+                ..impact
+            };
             let event = FpsDamageEvent {
                 source_id: self.player_health.target_id(),
                 target_id,
-                damage,
+                damage: hit_damage,
                 kind: FpsDamageKind::PlayerFirearm,
             };
             let resolution = enemy
