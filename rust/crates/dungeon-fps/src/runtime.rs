@@ -853,12 +853,8 @@ mod tests {
 
     #[test]
     fn scorpio_projectile_applies_damage_and_cripple_only_on_impact() {
-        let player = PlayerController::new(
-            Vec2::new(10.0, 10.0),
-            0.0,
-            ControllerConfig::default(),
-        )
-        .unwrap();
+        let player =
+            PlayerController::new(Vec2::new(10.0, 10.0), 0.0, ControllerConfig::default()).unwrap();
         let player_health = FpsTargetState::new(1, CharacterVitals::new(100, 100));
         let weapon = WeaponState::new(AK47_GAMEPLAY_PROFILE, 3, 30).unwrap();
         let config = EnemyConfig {
@@ -893,7 +889,9 @@ mod tests {
 
         let mut hit = None;
         for _ in 0..140 {
-            let frame = game.step(input(STEP, false, &senses, None), collision).unwrap();
+            let frame = game
+                .step(input(STEP, false, &senses, None), collision)
+                .unwrap();
             if let Some(feedback) = frame.damage.first().copied() {
                 hit = Some(feedback);
                 break;
@@ -904,7 +902,10 @@ mod tests {
         assert_eq!(feedback.event.kind, FpsDamageKind::EnemyProjectile);
         assert_eq!(feedback.event.source_id, 7);
         assert!((30..=40).contains(&feedback.event.damage));
-        assert_eq!(game.player_status_effect_remaining(EnemyStatusEffect::Cripple), 10.0);
+        assert_eq!(
+            game.player_status_effect_remaining(EnemyStatusEffect::Cripple),
+            10.0
+        );
         assert_eq!(game.player_status_effects.movement_multiplier(), 0.5);
     }
 
