@@ -7,6 +7,7 @@
 //! dependency, making it suitable for a coarse-grained platform bridge.
 
 use crate::aim_stability::AimStability;
+use crate::stress::StressResponse;
 use crate::combat::{
     advance_combat_with_spread_multiplier, CombatError, CombatProfile, ShotImpact,
 };
@@ -267,6 +268,8 @@ pub struct FpsRuntimeFrame {
     pub weapon: WeaponFrame,
     /// Movement-induced spread multiplier applied to authoritative hitscan.
     pub aim_spread_multiplier: f32,
+    /// Damage-driven stress intensity in [0, 1].
+    pub stress_intensity: f32,
     /// Nearest target impact resolved immediately on the firing simulation step.
     pub shot: Option<ShotImpact>,
     /// Presentation-only tracer; does not participate in collision or damage.
@@ -324,6 +327,7 @@ pub struct FpsRuntime {
     enemies: Vec<FpsEnemyUnit>,
     player_status_effects: PlayerStatusEffects,
     aim_stability: AimStability,
+    stress: StressResponse,
 }
 
 impl FpsRuntime {
@@ -358,6 +362,7 @@ impl FpsRuntime {
             enemies,
             player_status_effects: PlayerStatusEffects::default(),
             aim_stability: AimStability::default(),
+            stress: StressResponse::default(),
         })
     }
 
@@ -514,7 +519,9 @@ impl FpsRuntime {
         input: FpsStepInput<'_>,
         collision: GridCollision<'_>,
     ) -> Result<FpsRuntimeFrame, FpsRuntimeError> {
+        let player_hp_before_step = self.player_health.vitals().hp();
         self.player_status_effects.advance(input.delta_seconds);
+        self.stress.advance(input.delta_seconds);
         let movement_multiplier = self.player_status_effects.movement_multiplier();
         let mut controls = input.controls;
         controls.move_forward *= movement_multiplier;
@@ -552,7 +559,9 @@ impl FpsRuntime {
             &hitboxes,
             input.wall_distance,
             combat_profile,
-            self.player_status_effects.spread_multiplier() * aim_spread_multiplier,
+            self.player_status_effects.spread_multiplier()
+                * aim_spread_multiplier
+                * self.stress.spread_multiplier(),
         )
         .map_err(FpsRuntimeError::Combat)?;
         let weapon_frame = combat_frame.weapon;
@@ -794,6 +803,12 @@ impl FpsRuntime {
             }
         }
 
+        let damage_taken = player_hp_before_step
+            .saturating_sub(self.player_health.vitals().hp())
+            .max(0)
+            .min(u16::MAX as i32) as u16;
+        self.stress.register_damage(damage_taken);
+
         Ok(FpsRuntimeFrame {
             player_position: self.player.position(),
             player_yaw_radians: self.player.yaw_radians(),
@@ -803,6 +818,7 @@ impl FpsRuntime {
             aim_ray,
             weapon: weapon_frame,
             aim_spread_multiplier,
+            stress_intensity: self.stress.intensity(),
             shot: first_target_impact,
             tracer,
             projectile_impacts,
