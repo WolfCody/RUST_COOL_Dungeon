@@ -75,7 +75,8 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int STATUS_VULNERABLE_SECONDS = STATUS_WEAKNESS_SECONDS + 1;
     public static final int STATUS_HEX_SECONDS = STATUS_VULNERABLE_SECONDS + 1;
     public static final int STATUS_DEGRADE_SECONDS = STATUS_HEX_SECONDS + 1;
-    public static final int STATE_FLOATS = STATUS_DEGRADE_SECONDS + 1;
+    public static final int STATUS_CRIPPLE_SECONDS = STATUS_DEGRADE_SECONDS + 1;
+    public static final int STATE_FLOATS = STATUS_CRIPPLE_SECONDS + 1;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
