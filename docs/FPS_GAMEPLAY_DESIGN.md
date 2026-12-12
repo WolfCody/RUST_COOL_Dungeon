@@ -144,3 +144,28 @@ The current repository is a Shattered Pixel Dungeon derivative, not an existing 
 - Rust formatting, tests and Clippy pass; report exact Rust SLOC share from the merged commit.
 
 See [PSEUDO_3D_DESIGN.md](PSEUDO_3D_DESIGN.md) and [RUST_MIGRATION.md](RUST_MIGRATION.md) for renderer and migration details.
+
+
+## Tactical combat feedback — seven HUD features
+
+The Android campaign HUD adds lightweight, presentation-only feedback derived from
+the Rust frame snapshot. These elements never select targets, apply damage or alter
+simulation state:
+
+1. **Threat compass:** live hostile contacts are projected around the top-centre
+   compass from their Rust world positions and the player's Rust yaw.
+2. **Nearest-contact readout:** distance and current health of the nearest living
+   hostile are shown without auto-aim or target lock.
+3. **Hit confirmation:** a brief text confirmation appears when a hostile's
+   authoritative Rust health decreases.
+4. **Neutralization counter:** confirmed hostile deaths increment a run-session
+   counter; it is informational and does not change campaign rewards.
+5. **Damage feedback:** a restrained red edge flash is triggered by a decrease
+   in Rust-authoritative player HP.
+6. **Low-ammunition warning:** the HUD warns when the active magazine is nearly
+   empty or empty while reserve ammunition remains.
+7. **Reload progress strip:** a compact progress bar follows Rust's normalized
+   reload timeline and is not an independent timer.
+
+All seven are visual-only and add no new audio cues. They remain inside the
+existing HUD layer, preserve the centre view and do not add touch hit regions.
