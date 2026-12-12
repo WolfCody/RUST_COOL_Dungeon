@@ -1,0 +1,14 @@
+newmtl graphite
+Kd 0.085 0.09 0.098
+Ks 0.3 0.3 0.3
+Ns 40
+
+newmtl polymer
+Kd 0.05 0.052 0.056
+Ks 0.3 0.3 0.3
+Ns 40
+
+newmtl steel
+Kd 0.16 0.17 0.18
+Ks 0.3 0.3 0.3
+Ns 40
