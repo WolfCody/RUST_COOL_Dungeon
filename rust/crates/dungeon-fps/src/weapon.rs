@@ -100,6 +100,9 @@ pub struct WeaponState {
     recoil_yaw_velocity: f32,
     recoil_roll: f32,
     shot_sequence: u64,
+    barrel_heat: f32,
+    jammed: bool,
+    jam_clear_remaining: Option<f32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -134,6 +137,10 @@ pub struct WeaponFrame {
     pub reload_progress: f32,
     pub reloading: bool,
     pub empty: bool,
+    /// A heat-induced cycling stoppage that must be cleared with the reload action.
+    pub jammed: bool,
+    /// Normalized accumulated weapon heat in [0, 1.25].
+    pub heat: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -169,6 +176,9 @@ impl WeaponState {
             recoil_yaw_velocity: 0.0,
             recoil_roll: 0.0,
             shot_sequence: 0,
+            barrel_heat: 0.0,
+            jammed: false,
+            jam_clear_remaining: None,
         })
     }
 
@@ -197,13 +207,17 @@ impl WeaponState {
     }
 
     pub const fn is_reloading(self) -> bool {
-        self.reload_remaining.is_some()
+        self.reload_remaining.is_some() || self.jam_clear_remaining.is_some()
     }
 
     /// Begin a reload. Ammo is transferred only after the full reload timer.
     pub fn start_reload(&mut self) -> Result<(), WeaponError> {
-        if self.reload_remaining.is_some() {
+        if self.reload_remaining.is_some() || self.jam_clear_remaining.is_some() {
             return Err(WeaponError::AlreadyReloading);
+        }
+        if self.jammed {
+            self.jam_clear_remaining = Some(0.55);
+            return Ok(());
         }
         if self.magazine >= self.spec.magazine_capacity {
             return Err(WeaponError::MagazineFull);
@@ -278,6 +292,7 @@ impl WeaponState {
         }
 
         self.fire_cooldown = (self.fire_cooldown - delta_seconds).max(0.0);
+        self.barrel_heat = (self.barrel_heat - 0.20 * delta_seconds).max(0.0);
         self.recoil = (self.recoil - self.spec.recoil_recovery_per_second * delta_seconds).max(0.0);
         self.advance_camera_spring(delta_seconds);
 
@@ -293,6 +308,20 @@ impl WeaponState {
 
         let mut reload_finished = false;
         let mut reloaded_rounds = 0;
+        if let Some(remaining) = self.jam_clear_remaining {
+            let updated = remaining - delta_seconds;
+            if updated <= 0.0 {
+                self.jam_clear_remaining = None;
+                self.jammed = false;
+                if self.magazine < self.spec.magazine_capacity && self.reserve > 0 {
+                    self.reload_remaining = Some(self.spec.reload_seconds);
+                } else {
+                    reload_finished = true;
+                }
+            } else {
+                self.jam_clear_remaining = Some(updated);
+            }
+        }
         if let Some(remaining) = self.reload_remaining {
             let updated = remaining - delta_seconds;
             if updated <= 0.0 {
@@ -332,13 +361,19 @@ impl WeaponState {
         } else {
             self.reload_remaining
                 .map(|remaining| (1.0 - remaining / self.spec.reload_seconds).clamp(0.0, 1.0))
-                .unwrap_or(0.0)
+                .unwrap_or_else(|| {
+                    self.jam_clear_remaining
+                        .map(|remaining| (1.0 - remaining / 0.55) * 0.25)
+                        .unwrap_or(0.0)
+                })
         };
 
         let trigger_edge = input.trigger_held && !self.trigger_was_held;
         let trigger_ready = input.trigger_held
             && (!self.spec.semi_automatic || trigger_edge)
             && self.reload_remaining.is_none()
+            && self.jam_clear_remaining.is_none()
+            && !self.jammed
             && self.fire_cooldown <= f32::EPSILON
             && self.magazine > 0;
         let shot = if trigger_ready {
@@ -346,6 +381,12 @@ impl WeaponState {
             self.fire_cooldown = self.spec.fire_interval_seconds()?;
             self.recoil = (self.recoil + self.spec.recoil_per_shot).min(self.spec.max_recoil);
             let (camera_pitch_kick, camera_yaw_kick) = self.apply_camera_kick();
+            let heat_per_shot = if self.spec.pellets_per_shot > 1 { 0.30 } else { 0.16 };
+            self.barrel_heat = (self.barrel_heat + heat_per_shot).clamp(0.0, 1.25);
+            let jam_probability = ((self.barrel_heat - 0.72) * 0.22).clamp(0.0, 0.12);
+            if deterministic_jam_roll(self.shot_sequence) < jam_probability {
+                self.jammed = true;
+            }
             Some(ShotEvent {
                 magazine_after: self.magazine,
                 recoil_after: self.recoil,
@@ -370,10 +411,24 @@ impl WeaponState {
             recoil_yaw: self.recoil_yaw,
             recoil_roll: self.recoil_roll,
             reload_progress,
-            reloading: self.reload_remaining.is_some(),
+            reloading: self.reload_remaining.is_some() || self.jam_clear_remaining.is_some(),
             empty: self.magazine == 0,
+            jammed: self.jammed,
+            heat: self.barrel_heat,
         })
     }
+}
+
+
+/// Stable per-shot pseudo-random value in [0, 1), independent of platform RNGs.
+fn deterministic_jam_roll(sequence: u64) -> f32 {
+    let mut value = sequence ^ 0x9E37_79B9_7F4A_7C15;
+    value ^= value >> 30;
+    value = value.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    value ^= value >> 27;
+    value = value.wrapping_mul(0x94D0_49BB_1331_11EB);
+    value ^= value >> 31;
+    (value >> 40) as f32 / 16_777_216.0
 }
 
 impl core::fmt::Display for WeaponError {
