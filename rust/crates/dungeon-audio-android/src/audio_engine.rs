@@ -38,7 +38,6 @@ const MAX_LIVE_TRANSIENT_EMITTERS: usize = 20;
 /// an already-playing report along with the player's moving listener.
 struct SpatialShotEmitter {
     _bass: TrackHandle,
-    _mechanical: TrackHandle,
     _spatial: SpatialTrackHandle,
     expires_at: Instant,
 }
@@ -98,8 +97,8 @@ impl WeaponAudioEngine {
         // are handled by Kira emitters below, not by stereo-pan constants.
         let settings = AudioManagerSettings {
             capacities: kira::Capacities {
-                // 42 shot emitters × (spatial parent + 2 child tracks),
-                // 20 short-lived casings/footsteps, and one reload emitter.
+                // 42 shot emitters × (spatial parent + one filtered body track),
+                // 20 short-lived footsteps, and one reload emitter.
                 sub_track_capacity: 192,
                 ..kira::Capacities::default()
             },
@@ -209,7 +208,6 @@ impl WeaponAudioEngine {
         &mut self,
         sample: StaticSoundData,
         playback_rate: f64,
-        mechanical: Option<StaticSoundData>,
         pose: crate::AudioSpatialPose,
     ) {
         let dx = pose.muzzle[0] - pose.listener[0];
@@ -226,7 +224,7 @@ impl WeaponAudioEngine {
                 .distances((1.35, 18.0))
                 .spatialization_strength(0.94)
                 .persist_until_sounds_finish(true)
-                .sub_track_capacity(2),
+                .sub_track_capacity(1),
         ) {
             Ok(track) => track,
             Err(_) => return,
@@ -238,11 +236,6 @@ impl WeaponAudioEngine {
             Ok(track) => track,
             Err(_) => return,
         };
-        let mut mechanical_track = match spatial.add_sub_track(TrackBuilder::new()) {
-            Ok(track) => track,
-            Err(_) => return,
-        };
-
         let direct_settings = StaticSoundSettings::new()
             .playback_rate(playback_rate)
             .volume(gain_to_decibels(mix.blast));
@@ -257,11 +250,6 @@ impl WeaponAudioEngine {
             return;
         }
         let _ = bass.play(sample.clone().with_settings(bass_settings));
-        if let Some(mechanical_sample) = mechanical {
-            let settings = StaticSoundSettings::new().volume(gain_to_decibels(mix.mech * 0.28));
-            let _ = mechanical_track.play(mechanical_sample.with_settings(settings));
-        }
-
         // At 10 rounds/sec this retains approximately three seconds of spatial
         // shot history within Kira's default global track budget.
         if self.shot_emitters.len() >= MAX_LIVE_SPATIAL_SHOTS {
@@ -269,7 +257,6 @@ impl WeaponAudioEngine {
         }
         self.shot_emitters.push(SpatialShotEmitter {
             _bass: bass,
-            _mechanical: mechanical_track,
             _spatial: spatial,
             expires_at: Instant::now() + SHOT_TAIL_RETENTION,
         });
@@ -315,7 +302,7 @@ impl WeaponAudioEngine {
                 // Do not layer the metallic click on top of every muzzle report:
                 // it rings like a small bell on the phone speaker. Keep the
                 // recorded mechanism sample for the explicit reload keyframes.
-                self.play_layered_report(shot, playback_rate, None, pose);
+                self.play_layered_report(shot, playback_rate, pose);
             }
         }
         if flags & 0x02 != 0 {
