@@ -74,7 +74,7 @@ import java.io.StringWriter;
  */
 public final class RustFpsScene extends PixelScene {
     private static final float FPS_QUICKSLOT_LEFT = 0.325f;
-    private static final float FPS_QUICKSLOT_TOP = 0.895f;
+    private static final float FPS_QUICKSLOT_TOP = 0.035f;
     private static final float FPS_QUICKSLOT_WIDTH = 0.052f;
     private static final float FPS_QUICKSLOT_HEIGHT = 0.075f;
     private static final float FPS_QUICKSLOT_GAP = 0.007f;
@@ -92,33 +92,37 @@ public final class RustFpsScene extends PixelScene {
     // Keep action controls in the side margins so the centre of the FPS view
     // remains clear. These same normalized bounds drive drawing and touch input.
     private static final float RELOAD_X = 0.845f;
-    private static final float RELOAD_TOP = 0.565f;
+    private static final float RELOAD_TOP = 0.055f;
     private static final float RELOAD_WIDTH = 0.115f;
-    private static final float RELOAD_HEIGHT = 0.060f;
+    private static final float RELOAD_HEIGHT = 0.070f;
     private static final float WEAPON_X = 0.705f;
-    private static final float WEAPON_TOP = 0.565f;
+    private static final float WEAPON_TOP = 0.055f;
     private static final float WEAPON_WIDTH = 0.115f;
-    private static final float WEAPON_HEIGHT = 0.060f;
+    private static final float WEAPON_HEIGHT = 0.070f;
     private static final float FLASHLIGHT_X = 0.845f;
-    private static final float FLASHLIGHT_TOP = 0.455f;
+    private static final float FLASHLIGHT_TOP = 0.145f;
     private static final float FLASHLIGHT_WIDTH = 0.115f;
-    private static final float FLASHLIGHT_HEIGHT = 0.055f;
+    private static final float FLASHLIGHT_HEIGHT = 0.065f;
     private static final float INTERACT_X = 0.705f;
-    private static final float INTERACT_TOP = 0.455f;
+    private static final float INTERACT_TOP = 0.145f;
     private static final float INTERACT_WIDTH = 0.115f;
-    private static final float INTERACT_HEIGHT = 0.055f;
+    private static final float INTERACT_HEIGHT = 0.065f;
     private static final float BACKPACK_X = 0.035f;
-    private static final float BACKPACK_TOP = 0.355f;
+    private static final float BACKPACK_TOP = 0.055f;
     private static final float BACKPACK_WIDTH = 0.105f;
-    private static final float BACKPACK_HEIGHT = 0.055f;
-    private static final float LEAN_LEFT_X = 0.035f;
-    private static final float LEAN_RIGHT_X = 0.125f;
-    private static final float LEAN_TOP = 0.485f;
+    private static final float BACKPACK_HEIGHT = 0.065f;
+    private static final float LEAN_LEFT_X = 0.155f;
+    private static final float LEAN_RIGHT_X = 0.245f;
+    private static final float LEAN_TOP = 0.155f;
     private static final float LEAN_WIDTH = 0.075f;
     private static final float LEAN_HEIGHT = 0.060f;
+    private static final float FIRE_X = 0.035f;
+    private static final float FIRE_TOP = 0.145f;
+    private static final float FIRE_WIDTH = 0.105f;
+    private static final float FIRE_HEIGHT = 0.075f;
     // Explicit, visible exit for returning to the same legacy 2D campaign floor.
     private static final float RETURN_2D_X = 0.035f;
-    private static final float RETURN_2D_TOP = 0.585f;
+    private static final float RETURN_2D_TOP = 0.245f;
     private static final float RETURN_2D_WIDTH = 0.115f;
     private static final float RETURN_2D_HEIGHT = 0.055f;
     private static FpsLevelSnapshot pendingLevelSnapshot;
@@ -1479,6 +1483,14 @@ public final class RustFpsScene extends PixelScene {
                 consumePointer(pointer);
                 return true;
             }
+            if (hitHudButton(screenX, screenY, width, height,
+                    FIRE_X, FIRE_TOP, FIRE_WIDTH, FIRE_HEIGHT) && firePointer == -1) {
+                firePointer = pointer;
+                fireLastX = screenX;
+                fireLastY = screenY;
+                triggerHeld = true;
+                return true;
+            }
             int transitionCell = campaignTransitionTargetCell();
             if (transitionCell >= 0 && hitHudButton(screenX, screenY, width, height,
                     INTERACT_X, INTERACT_TOP, INTERACT_WIDTH, INTERACT_HEIGHT)) {
@@ -1526,10 +1538,13 @@ public final class RustFpsScene extends PixelScene {
                 return true;
             }
 
-            boolean leftMovementZone = screenX < width * 0.43f && screenY > height * 0.50f;
-            boolean rightLookZone = screenX >= width * 0.43f
-                    && screenY > height * 0.08f && screenY < height * 0.96f;
-            boolean rightFireZone = screenX >= width * 0.77f && screenY > height * 0.67f;
+            // Four-finger claw layout: index fingers own the two drag zones;
+            // middle fingers reach the dedicated fire pad and right-side actions.
+            // The bottom 20% is deliberately left clear for the user's supporting thumbs.
+            boolean leftMovementZone = screenX < width * 0.46f
+                    && screenY > height * 0.22f && screenY < height * 0.78f;
+            boolean rightLookZone = screenX >= width * 0.48f
+                    && screenY > height * 0.22f && screenY < height * 0.78f;
 
             if (leftMovementZone && movementPointer == -1) {
                 movementPointer = pointer;
@@ -1537,18 +1552,6 @@ public final class RustFpsScene extends PixelScene {
                 movementOriginY = screenY;
                 moveForward = 0.0f;
                 moveRight = 0.0f;
-                return true;
-            }
-            if (rightFireZone && firePointer == -1) {
-                firePointer = pointer;
-                fireLastX = screenX;
-                fireLastY = screenY;
-                triggerHeld = true;
-                if (lookPointer == -1) {
-                    lookPointer = pointer;
-                    lookLastX = screenX;
-                    lookLastY = screenY;
-                }
                 return true;
             }
             if (rightLookZone && (lookPointer == -1
@@ -1809,14 +1812,17 @@ public final class RustFpsScene extends PixelScene {
         }
 
         private void drawTouchHints(float width, float height) {
+            // Compact drag feedback stays in the upper control band; lower corners
+            // remain visually and interactively clear for the supporting thumbs.
             shapes.setColor(0.65f, 0.65f, 0.60f, 0.13f);
-            shapes.circle(width * 0.15f, height * 0.18f, height * 0.070f, 24);
+            shapes.circle(width * 0.22f, height * 0.58f, height * 0.055f, 24);
             shapes.setColor(0.80f, 0.79f, 0.72f, 0.30f);
-            shapes.circle(width * 0.15f + moveRight * width * 0.035f,
-                    height * 0.18f + moveForward * height * 0.035f,
-                    height * 0.024f, 16);
-            shapes.setColor(0.58f, 0.58f, 0.52f, 0.24f);
-            shapes.circle(width * 0.88f, height * 0.16f, height * 0.052f, 24);
+            shapes.circle(width * 0.22f + moveRight * width * 0.028f,
+                    height * 0.58f + moveForward * height * 0.028f,
+                    height * 0.020f, 16);
+            shapes.setColor(0.58f, 0.58f, 0.52f, 0.18f);
+            shapes.circle(width * 0.78f, height * 0.58f, height * 0.040f, 24);
+            drawActionButton(width, height, FIRE_X, FIRE_TOP, FIRE_WIDTH, FIRE_HEIGHT);
 
             drawActionButton(width, height, BACKPACK_X, BACKPACK_TOP,
                     BACKPACK_WIDTH, BACKPACK_HEIGHT);
@@ -1896,6 +1902,11 @@ public final class RustFpsScene extends PixelScene {
             hudCamera.setToOrtho(false, width, height);
             shapes.setProjectionMatrix(hudCamera.combined);
             shapes.begin(ShapeRenderer.ShapeType.Filled);
+            // One compact operator-status plate unifies the recovered wolf portrait,
+            // HP readout and bar without introducing bright/glossy HUD styling.
+            shapes.setColor(0.018f, 0.020f, 0.022f, 0.82f);
+            shapes.rect(7.0f * uiScale, height - 82.0f * uiScale,
+                    barX + barWidth - 2.0f * uiScale, 72.0f * uiScale);
             shapes.setColor(0.025f, 0.028f, 0.032f, 0.96f);
             shapes.rect(barX, barY, barWidth, 9.0f * uiScale);
             // Smooth green -> amber -> red gradient. Full health is green;
@@ -1917,6 +1928,9 @@ public final class RustFpsScene extends PixelScene {
             shapes.begin(ShapeRenderer.ShapeType.Line);
             shapes.setColor(0.48f, 0.49f, 0.47f, 0.92f);
             shapes.rect(barX, barY, barWidth, 9.0f * uiScale);
+            shapes.setColor(0.30f, 0.31f, 0.29f, 0.82f);
+            shapes.rect(12.0f * uiScale, height - 74.0f * uiScale,
+                    60.0f * uiScale, 60.0f * uiScale);
             shapes.end();
 
             shapes.begin(ShapeRenderer.ShapeType.Filled);
@@ -1935,6 +1949,8 @@ public final class RustFpsScene extends PixelScene {
             font.setColor(new Color(0.90f, 0.89f, 0.84f, 1.0f));
             font.draw(batch, "HP  " + hp + " / " + maxHp, barX, height - 27.0f * uiScale);
             font.setColor(new Color(0.83f, 0.82f, 0.76f, 1.0f));
+            font.draw(batch, "FIRE", width * (FIRE_X + 0.025f),
+                    height * (1.0f - FIRE_TOP - FIRE_HEIGHT * 0.34f));
             font.draw(batch, "LEAN L", width * (LEAN_LEFT_X + 0.007f),
                     height * (1.0f - LEAN_TOP - LEAN_HEIGHT * 0.35f));
             font.draw(batch, "LEAN R", width * (LEAN_RIGHT_X + 0.007f),
