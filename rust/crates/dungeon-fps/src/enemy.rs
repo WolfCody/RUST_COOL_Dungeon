@@ -843,6 +843,14 @@ mod tests {
     }
 
     #[test]
+    fn original_shaman_and_warlock_debuff_durations_are_preserved() {
+        assert_eq!(EnemyStatusEffect::Weakness.duration_seconds(), 20.0);
+        assert_eq!(EnemyStatusEffect::Vulnerable.duration_seconds(), 20.0);
+        assert_eq!(EnemyStatusEffect::Hex.duration_seconds(), 30.0);
+        assert_eq!(EnemyStatusEffect::Degrade.duration_seconds(), 30.0);
+    }
+
+    #[test]
     fn magic_bolt_profile_falls_back_to_melee_at_close_range() {
         let map = vec![false; 12 * 12];
         let collision = GridCollision::new(12, 12, &map).unwrap();
@@ -852,6 +860,10 @@ mod tests {
             melee_range: 1.0,
             attack_windup_seconds: 0.25,
             attack_style: EnemyAttackStyle::MagicBolt,
+            attack_damage_range: Some((6, 15)),
+            melee_damage_range: Some((5, 10)),
+            on_hit_status_effect: Some(EnemyStatusEffect::Weakness),
+            on_hit_status_chance_percent: 100,
             ..EnemyConfig::default()
         };
         let mut ai = EnemyBrain::new(42, Vec2::new(2.0, 2.0), config).unwrap();
@@ -860,10 +872,10 @@ mod tests {
         ai.advance(0.01, target, collision).unwrap();
         let fired = ai.advance(0.25, target, collision).unwrap();
 
-        assert_eq!(
-            fired.attack.map(|event| event.style),
-            Some(EnemyAttackStyle::Melee)
-        );
+        let attack = fired.attack.unwrap();
+        assert_eq!(attack.style, EnemyAttackStyle::Melee);
+        assert!((5..=10).contains(&attack.damage));
+        assert_eq!(attack.status_effect, None);
     }
 
     #[test]
