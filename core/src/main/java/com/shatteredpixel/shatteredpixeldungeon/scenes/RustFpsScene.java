@@ -741,6 +741,23 @@ public final class RustFpsScene extends PixelScene {
         Hero hero = Dungeon.hero;
         bridge.syncCampaignSnapshot(playerX, playerY, Math.max(0, hero.HP),
                 hero.isAlive(), tileTypes, solid, enemyData, itemData);
+
+        // Rust may relocate the player to the nearest free cell if a campaign
+        // callback has just made the traversed cell blocked (for example, a
+        // trap or terrain effect). Mirror that safe position into the original
+        // Hero before the next legacy callback or interaction runs.
+        if (hero.isAlive()) {
+            float[] reconciled = bridge.state();
+            int safeCell = nearestCampaignWalkableCell(
+                    reconciled[RustFpsBridge.PLAYER_X],
+                    reconciled[RustFpsBridge.PLAYER_Y]);
+            if (safeCell >= 0 && hero.pos != safeCell) {
+                hero.pos = safeCell;
+                if (GameScene.isGameSceneActive() && hero.sprite != null) {
+                    hero.sprite.place(safeCell);
+                }
+            }
+        }
     }
 
 
