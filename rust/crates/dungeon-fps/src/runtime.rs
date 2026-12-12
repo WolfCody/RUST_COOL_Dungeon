@@ -539,10 +539,14 @@ impl FpsRuntime {
             .advance(input.delta_seconds)
             .map_err(FpsRuntimeError::Suppression)?;
         let movement_multiplier = self.player_status_effects.movement_multiplier();
-        let movement_intent = (input.controls.move_forward * input.controls.move_forward
-            + input.controls.move_right * input.controls.move_right)
-            .sqrt()
-            .clamp(0.0, 1.0);
+        let movement_intent = if input.controls.sprint {
+            (input.controls.move_forward * input.controls.move_forward
+                + input.controls.move_right * input.controls.move_right)
+                .sqrt()
+                .clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
         self.stamina.advance(input.delta_seconds, movement_intent);
         let movement_multiplier = movement_multiplier * self.stamina.movement_multiplier();
         let mut controls = input.controls;
