@@ -2137,8 +2137,8 @@ fn enemy_config_from_snapshot(profile: i32, visual_kind: i32) -> EnemyConfig {
                 attack_damage: 13,
                 ..EnemyConfig::default()
             },
-            // Necromancers, shamans and warlocks: keep distance in the source
-            // game; this first FPS proxy still uses a close-range attack.
+            // Necromancers retain the generic fallback; Shaman/Warlock abilities
+            // use their dedicated profile IDs above.
             17 => EnemyConfig {
                 sight_range: 11.0,
                 move_speed: 1.7,
