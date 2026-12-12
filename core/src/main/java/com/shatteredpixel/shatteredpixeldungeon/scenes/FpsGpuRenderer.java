@@ -269,6 +269,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "uniform float u_lens;",
             "uniform float u_chroma;",
             "uniform float u_vignette;",
+            "uniform float u_critical;",
             "uniform float u_grain;",
             "uniform float u_scanlines;",
             "uniform float u_time;",
@@ -294,6 +295,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  float blue = texture(u_scene, clamp(uv - fringe, 0.0, 1.0)).b;",
             "  vec3 colour = vec3(red, green, blue);",
             "  float vignette = 1.0 - u_vignette * smoothstep(0.20, 1.50, radius2);",
+            "  float heartbeat = u_critical * (0.55 + 0.45 * sin(u_time * 6.28318));",
+            "  float redEdge = smoothstep(0.12, 1.45, radius2);",
+            "  vec3 dangerTint = vec3(colour.r * 1.08, colour.g * 0.58, colour.b * 0.55);",
+            "  colour = mix(colour, dangerTint, heartbeat * redEdge * 0.32);",
             "  float grain = (noise(gl_FragCoord.xy) - 0.5) * u_grain;",
             "  float scan = 1.0 - u_scanlines * (0.5 + 0.5 * sin(gl_FragCoord.y * 3.14159265));",
             "  float dither = (noise(floor(gl_FragCoord.xy * 0.25)) - 0.5) * 0.018;",
@@ -2489,6 +2494,14 @@ public final class FpsGpuRenderer implements AutoCloseable {
                     clamp(state[RustFpsBridge.CHROMATIC_ABERRATION] * 0.30f, 0.0f, 0.055f));
             postShader.setUniformf("u_vignette",
                     clamp(state[RustFpsBridge.VIGNETTE] * 1.4f, 0.0f, 0.60f));
+            // A restrained red heartbeat appears only while the operator is
+            // critically wounded. It is a visual cue and never changes gameplay.
+            float criticalHealth = clamp((35.0f - Math.max(0.0f,
+                    state[RustFpsBridge.PLAYER_HP])) / 27.0f, 0.0f, 1.0f);
+            if (state[RustFpsBridge.PLAYER_ALIVE] < 0.5f) {
+                criticalHealth = 0.0f;
+            }
+            postShader.setUniformf("u_critical", criticalHealth);
             postShader.setUniformf("u_grain",
                     clamp(state[RustFpsBridge.SENSOR_GRAIN] * 0.85f, 0.0f, 0.12f));
             postShader.setUniformf("u_scanlines",
