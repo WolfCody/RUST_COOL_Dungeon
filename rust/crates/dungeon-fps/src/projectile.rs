@@ -259,7 +259,9 @@ impl ProjectileSystem {
 
         let offset = sub(target, origin);
         let distance = offset.length();
-        let direction = offset.normalized().map_err(|_| ProjectileError::InvalidShot)?;
+        let direction = offset
+            .normalized()
+            .map_err(|_| ProjectileError::InvalidShot)?;
         if !distance.is_finite() || distance <= f32::EPSILON {
             return Err(ProjectileError::InvalidShot);
         }
@@ -328,8 +330,9 @@ impl ProjectileSystem {
                     .collect::<Vec<_>>();
                 owned_targets.as_slice()
             };
-            if let Some(hit) = resolve_hitscan(ray, collision_targets, segment_distance, wall_distance)
-                .map_err(ProjectileError::Hitscan)?
+            if let Some(hit) =
+                resolve_hitscan(ray, collision_targets, segment_distance, wall_distance)
+                    .map_err(ProjectileError::Hitscan)?
             {
                 impacts.push(ProjectileImpact {
                     projectile_id: projectile.id,
@@ -451,7 +454,10 @@ mod tests {
         assert_eq!(impacts[0].target_id, Some(1));
         assert_eq!(impacts[0].source_id, 7);
         assert_eq!(impacts[0].damage, 35);
-        assert_eq!(impacts[0].on_hit_status_effect, Some(EnemyStatusEffect::Cripple));
+        assert_eq!(
+            impacts[0].on_hit_status_effect,
+            Some(EnemyStatusEffect::Cripple)
+        );
     }
 
     #[test]
