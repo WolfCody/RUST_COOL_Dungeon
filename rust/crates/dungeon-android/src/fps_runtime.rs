@@ -115,9 +115,16 @@ const STATUS_CRIPPLE_INDEX: usize = STATUS_DEGRADE_INDEX + 1;
 /// Appended player tracer data preserves every existing JNI offset.
 const SHOT_TRACER_DATA_START: usize = STATUS_CRIPPLE_INDEX + 1;
 const SHOT_TRACER_DATA_STRIDE: usize = 8;
-const OUTPUT_FLOATS: usize = SHOT_TRACER_DATA_START + SHOT_TRACER_DATA_STRIDE;
+/// Compact world-space shell visuals are appended without moving legacy JNI fields.
+const MAX_RENDERED_CASINGS: usize = 12;
+const CASING_RENDER_DATA_START: usize = SHOT_TRACER_DATA_START + SHOT_TRACER_DATA_STRIDE;
+const CASING_RENDER_DATA_STRIDE: usize = 8;
+const OUTPUT_FLOATS: usize = CASING_RENDER_DATA_START
+    + MAX_RENDERED_CASINGS * CASING_RENDER_DATA_STRIDE;
 const TRACER_LIFETIME_SECONDS: f32 = 0.075;
 const IMPACT_FX_LIFETIME_SECONDS: f32 = 0.12;
+const CASING_LIFETIME_SECONDS: f32 = 1.35;
+const CASING_GRAVITY: f32 = 9.81;
 const BOLT_CYCLE_SECONDS: f32 = 0.05;
 const MUZZLE_FLASH_SECONDS: f32 = 0.045;
 const DOOR_TILE: i32 = 5;
@@ -234,6 +241,17 @@ struct FpsBackpackItemSnapshot {
     bag_capacity: usize,
 }
 
+#[derive(Debug, Clone, Copy)]
+struct ShellCasing {
+    position: Vec3,
+    velocity: Vec3,
+    floor_height: f32,
+    remaining: f32,
+    /// 0 = 5.56 brass casing, 1 = larger Saiga hull.
+    kind: f32,
+    bounces: u8,
+}
+
 struct AndroidFpsSession {
     width: usize,
     height: usize,
@@ -281,6 +299,7 @@ struct AndroidFpsSession {
     manual_lean_target: f32,
     /// Pending ejection/landing events retain their original weapon type.
     casing_events: Vec<(f32, u32)>,
+    shell_casings: Vec<ShellCasing>,
     footstep_remaining: f32,
     frame_event_flags: u32,
     last_reload_progress: f32,
@@ -695,6 +714,7 @@ impl AndroidFpsSession {
             manual_lean: 0.0,
             manual_lean_target: 0.0,
             casing_events: Vec::with_capacity(4),
+            shell_casings: Vec::with_capacity(MAX_RENDERED_CASINGS),
             footstep_remaining: 0.08,
             frame_event_flags: 0,
             last_reload_progress: 0.0,
@@ -1420,10 +1440,13 @@ impl AndroidFpsSession {
                 if self.casing_events[casing_index].0 <= 0.0 {
                     let (_, event_flag) = self.casing_events.remove(casing_index);
                     self.frame_event_flags |= event_flag;
+                    self.spawn_shell_casing(event_flag);
                 } else {
                     casing_index += 1;
                 }
             }
+
+            self.advance_shell_casings(fixed_delta);
 
             // Cadence follows actual post-collision movement, so pushing into a
             // wall does not produce phantom footsteps. Sprinting shortens the gait.
@@ -1473,6 +1496,66 @@ impl AndroidFpsSession {
                 self.enemy_animation_elapsed[index] += dt;
             }
         }
+    }
+
+    fn spawn_shell_casing(&mut self, event_flag: u32) {
+        let controller = self.runtime.player_controller();
+        let player = controller.position();
+        let yaw = controller.yaw_radians();
+        let floor_height = controller.floor_height();
+        let (sin_yaw, cos_yaw) = yaw.sin_cos();
+        // The controller's yaw zero faces +Y; its right vector is (+cos, -sin).
+        let right = Vec2::new(cos_yaw, -sin_yaw);
+        let forward = Vec2::new(sin_yaw, cos_yaw);
+        let hull = event_flag == EVENT_SHOTGUN_HULL;
+        let side_speed = if hull { 1.45 } else { 2.05 };
+        let forward_speed = if hull { -0.08 } else { 0.16 };
+        let casing = ShellCasing {
+            position: Vec3::new(
+                player.x + right.x * 0.34 + forward.x * 0.10,
+                player.y + right.y * 0.34 + forward.y * 0.10,
+                floor_height + if hull { 0.70 } else { 0.76 },
+            ),
+            velocity: Vec3::new(
+                right.x * side_speed + forward.x * forward_speed,
+                right.y * side_speed + forward.y * forward_speed,
+                if hull { 1.12 } else { 1.48 },
+            ),
+            floor_height,
+            remaining: CASING_LIFETIME_SECONDS,
+            kind: if hull { 1.0 } else { 0.0 },
+            bounces: 0,
+        };
+        if self.shell_casings.len() == MAX_RENDERED_CASINGS {
+            self.shell_casings.remove(0);
+        }
+        self.shell_casings.push(casing);
+    }
+
+    fn advance_shell_casings(&mut self, delta_seconds: f32) {
+        for casing in &mut self.shell_casings {
+            casing.remaining = (casing.remaining - delta_seconds).max(0.0);
+            casing.velocity.z -= CASING_GRAVITY * delta_seconds;
+            casing.position.x += casing.velocity.x * delta_seconds;
+            casing.position.y += casing.velocity.y * delta_seconds;
+            casing.position.z += casing.velocity.z * delta_seconds;
+
+            let resting_height = casing.floor_height + 0.012;
+            if casing.position.z <= resting_height {
+                casing.position.z = resting_height;
+                if casing.bounces < 2 && casing.velocity.z < -0.35 {
+                    casing.velocity.z = -casing.velocity.z * 0.24;
+                    casing.velocity.x *= 0.58;
+                    casing.velocity.y *= 0.58;
+                    casing.bounces += 1;
+                } else {
+                    casing.velocity.z = 0.0;
+                    casing.velocity.x *= 0.82;
+                    casing.velocity.y *= 0.82;
+                }
+            }
+        }
+        self.shell_casings.retain(|casing| casing.remaining > 0.0);
     }
 
     fn state_snapshot(&self) -> [jfloat; OUTPUT_FLOATS] {
@@ -1680,6 +1763,18 @@ impl AndroidFpsSession {
         snapshot[SHOT_TRACER_DATA_START + 6] =
             (self.tracer_remaining / TRACER_LIFETIME_SECONDS).clamp(0.0, 1.0);
         snapshot[SHOT_TRACER_DATA_START + 7] = self.tracer_speed;
+        for (index, casing) in self.shell_casings.iter().take(MAX_RENDERED_CASINGS).enumerate() {
+            let base = CASING_RENDER_DATA_START + index * CASING_RENDER_DATA_STRIDE;
+            snapshot[base] = casing.position.x;
+            snapshot[base + 1] = casing.position.y;
+            snapshot[base + 2] = casing.position.z;
+            snapshot[base + 3] = casing.velocity.x;
+            snapshot[base + 4] = casing.velocity.y;
+            snapshot[base + 5] = casing.velocity.z;
+            snapshot[base + 6] =
+                (casing.remaining / CASING_LIFETIME_SECONDS).clamp(0.0, 1.0);
+            snapshot[base + 7] = casing.kind;
+        }
 
         snapshot[BACKPACK_CAPACITY_INDEX] = self.inventory.backpack_capacity() as f32;
         let backpack_items = self.inventory.iter_items();
@@ -5246,6 +5341,12 @@ mod tests {
                 "the matching casing event must follow its shot"
             );
             assert!(session.casing_events.is_empty());
+            assert_eq!(session.shell_casings.len(), 1);
+            let casing = session.shell_casings[0];
+            assert_eq!(casing.kind, if use_saiga { 1.0 } else { 0.0 });
+            assert!(casing.position.z > casing.floor_height);
+            let snapshot = session.state_snapshot();
+            assert!(snapshot[CASING_RENDER_DATA_START + 6] > 0.0);
         }
     }
 
