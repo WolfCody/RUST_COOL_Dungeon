@@ -2223,7 +2223,7 @@ fn shaman_magic_config(effect: EnemyStatusEffect) -> EnemyConfig {
 fn enemy_config_from_snapshot(profile: i32, visual_kind: i32) -> EnemyConfig {
     match profile {
         // Original DM100 uses attackSkill 11, melee damage 2..=8 and MAGIC_BOLT damage 3..=10.
-        // The source hit roll is now ported; discrete Ballistica path and campaign RNG parity remain.
+        // The source hit roll and discrete Ballistica path are ported; campaign RNG parity remains.
         3 => EnemyConfig {
             sight_range: 10.0,
             attack_range: 7.0,
