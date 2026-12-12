@@ -35,9 +35,10 @@ use dungeon_core::{
 };
 use dungeon_pathfinding::{
     build_distance_map_into, build_distance_map_to_any_into, find_path_into, get_step_back,
-    get_step_into, DistanceMapRequest,
+    get_step_into,
+    mob_pathing::{get_closer as get_mob_closer, MobPathContext, MobPathState},
+    DistanceMapRequest,
 };
-use dungeon_pathfinding::mob_pathing::{get_closer as get_mob_closer, MobPathContext, MobPathState};
 use jni::objects::{JBooleanArray, JClass, JFloatArray, JIntArray, JString, ReleaseMode};
 use jni::sys::{jboolean, jbyte, jbyteArray, jfloat, jint, jlong, jstring};
 use jni::JNIEnv;
@@ -2030,7 +2031,10 @@ pub extern "system" fn Java_com_watabou_utils_PathFinder_nativeMobGetCloser(
             Err(_) => return std::ptr::null_mut(),
         };
         let mut raw = vec![0_i32; length];
-        if env.get_int_array_region(&current_path, 0, &mut raw).is_err() {
+        if env
+            .get_int_array_region(&current_path, 0, &mut raw)
+            .is_err()
+        {
             return std::ptr::null_mut();
         }
         let mut cells = Vec::with_capacity(length);
@@ -2048,7 +2052,8 @@ pub extern "system" fn Java_com_watabou_utils_PathFinder_nativeMobGetCloser(
         Some(cells)
     };
 
-    let full_passable = match read_boolean_array(&mut env, &full_passable, area, "Full passability") {
+    let full_passable = match read_boolean_array(&mut env, &full_passable, area, "Full passability")
+    {
         Ok(values) => values,
         Err(error) => {
             throw_illegal_argument(&mut env, error);
@@ -2081,13 +2086,14 @@ pub extern "system" fn Java_com_watabou_utils_PathFinder_nativeMobGetCloser(
             return std::ptr::null_mut();
         }
     };
-    let open_space = match read_boolean_array(&mut env, &open_space, area, "Large-mob open-space map") {
-        Ok(values) => values,
-        Err(error) => {
-            throw_illegal_argument(&mut env, error);
-            return std::ptr::null_mut();
-        }
-    };
+    let open_space =
+        match read_boolean_array(&mut env, &open_space, area, "Large-mob open-space map") {
+            Ok(values) => values,
+            Err(error) => {
+                throw_illegal_argument(&mut env, error);
+                return std::ptr::null_mut();
+            }
+        };
     let occupied = match read_boolean_array(&mut env, &occupied, area, "Character occupancy map") {
         Ok(values) => values,
         Err(error) => {
@@ -2133,7 +2139,10 @@ pub extern "system" fn Java_com_watabou_utils_PathFinder_nativeMobGetCloser(
         Some(cell) => match jint::try_from(cell) {
             Ok(cell) => cell,
             Err(_) => {
-                throw_illegal_argument(&mut env, "Mob next-step cell exceeds the JNI integer range");
+                throw_illegal_argument(
+                    &mut env,
+                    "Mob next-step cell exceeds the JNI integer range",
+                );
                 return std::ptr::null_mut();
             }
         },
@@ -2163,7 +2172,10 @@ pub extern "system" fn Java_com_watabou_utils_PathFinder_nativeMobGetCloser(
     if let Some(path) = plan.remaining_path {
         for cell in path {
             let Ok(cell) = jint::try_from(cell) else {
-                throw_illegal_argument(&mut env, "Remaining mob path cell exceeds the JNI integer range");
+                throw_illegal_argument(
+                    &mut env,
+                    "Remaining mob path cell exceeds the JNI integer range",
+                );
                 return std::ptr::null_mut();
             };
             output.push(cell);
