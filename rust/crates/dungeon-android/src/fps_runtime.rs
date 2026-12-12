@@ -316,8 +316,7 @@ impl RenderCameraState {
 
         let pi = core::f32::consts::PI;
         let tau = core::f32::consts::TAU;
-        let yaw_delta =
-            (target.pose.yaw_radians - self.pose.yaw_radians + pi).rem_euclid(tau) - pi;
+        let yaw_delta = (target.pose.yaw_radians - self.pose.yaw_radians + pi).rem_euclid(tau) - pi;
         let yaw = (self.pose.yaw_radians + yaw_delta * t + pi).rem_euclid(tau) - pi;
         let lerp = |from: f32, to: f32| from + (to - from) * t;
 
@@ -1360,14 +1359,13 @@ impl AndroidFpsSession {
             muzzle_flash,
         };
         if let Ok(transform) = bodycam_viewmodel_transform(
-                render_camera.pose,
-                render_camera.roll_radians,
-                render_camera.offset_x,
-                self.active_weapon_saiga,
-                viewmodel_pose,
-                self.viewmodel_lag.offsets(),
-            )
-        {
+            render_camera.pose,
+            render_camera.roll_radians,
+            render_camera.offset_x,
+            self.active_weapon_saiga,
+            viewmodel_pose,
+            self.viewmodel_lag.offsets(),
+        ) {
             snapshot[VIEWMODEL_MATRIX_START..VIEWMODEL_MATRIX_START + VIEWMODEL_MATRIX_FLOATS]
                 .copy_from_slice(&transform.matrix);
         }
