@@ -114,6 +114,8 @@ pub struct FpsStepInput<'a> {
     /// None keeps a calibrated camera-relative fallback for platform-independent callers.
     pub muzzle_position: Option<crate::ray::Vec3>,
     pub enemy_senses: &'a [FpsEnemySense],
+    /// Non-Rust characters that remain on the campaign floor and still block Ballistica.
+    pub static_occupied_cells: &'a [usize],
     /// Live campaign-derived Hero defense skill for source-compatible enemy hit rolls.
     pub player_defense_skill: i32,
 }
@@ -658,6 +660,21 @@ impl FpsRuntime {
         let player_position = self.player.position();
         let player_id = self.player_health.target_id();
         let player_alive = self.player_health.vitals().is_alive();
+        let mut occupied_cells = Vec::with_capacity(
+            input.static_occupied_cells.len() + self.enemies.len() + 1,
+        );
+        occupied_cells.extend_from_slice(input.static_occupied_cells);
+        if let Some(player_cell) = collision.cell_index(player_position) {
+            occupied_cells.push(player_cell);
+        }
+        for enemy in &self.enemies {
+            if enemy.health.vitals().is_alive() {
+                if let Some(cell) = collision.cell_index(enemy.brain.position()) {
+                    occupied_cells.push(cell);
+                }
+            }
+        }
+
         let mut enemy_frames = Vec::with_capacity(self.enemies.len());
         let mut enemy_attacks: Vec<EnemyAttackEvent> = Vec::new();
 
@@ -668,11 +685,31 @@ impl FpsRuntime {
                 .find(|sense| sense.enemy_id == enemy.id())
                 .copied()
                 .unwrap_or_default();
+            let player_visible = if enemy.brain.config().attack_style == EnemyAttackStyle::MagicBolt
+            {
+                match (
+                    collision.cell_index(enemy.brain.position()),
+                    collision.cell_index(player_position),
+                ) {
+                    (Some(from), Some(to)) if collision.has_ballistica_flags() => {
+                        collision.cells_adjacent(from, to)
+                            || collision.ballistica_magic_bolt_collision_cell(
+                                from,
+                                to,
+                                &occupied_cells,
+                            ) == Some(to)
+                    }
+                    (Some(_), Some(_)) => sense.player_visible,
+                    _ => false,
+                }
+            } else {
+                sense.player_visible
+            };
             let perception = EnemyPerception {
                 player_id,
                 player_position,
                 player_alive,
-                player_visible: sense.player_visible,
+                player_visible,
                 player_defense_skill: input.player_defense_skill,
                 noise: sense.noise,
             };
@@ -880,6 +917,7 @@ mod tests {
             wall_distance,
             muzzle_position: None,
             enemy_senses: senses,
+            static_occupied_cells: &[],
             player_defense_skill: 5,
         }
     }
