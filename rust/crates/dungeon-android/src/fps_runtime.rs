@@ -1855,7 +1855,9 @@ fn world_surface_distance(
     if !max_distance.is_finite() || max_distance <= 0.0 {
         return Err("world ray distance must be finite and positive".to_owned());
     }
-    let area = width.checked_mul(height).ok_or_else(|| "world ray dimensions overflow".to_owned())?;
+    let area = width
+        .checked_mul(height)
+        .ok_or_else(|| "world ray dimensions overflow".to_owned())?;
     if solid.len() != area || tile_types.len() != area {
         return Err("world ray terrain arrays do not match map dimensions".to_owned());
     }
@@ -1867,8 +1869,13 @@ fn world_surface_distance(
         origin: ray.origin,
         direction,
     };
-    let vertical_distance =
-        vertical_surface_distance(height_field, width, tile_types, normalized_ray, max_distance);
+    let vertical_distance = vertical_surface_distance(
+        height_field,
+        width,
+        tile_types,
+        normalized_ray,
+        max_distance,
+    );
     let wall_distance = vertical_wall_distance(
         height_field,
         width,
@@ -3744,16 +3751,12 @@ mod world_surface_ray_tests {
         let upward = AimRay::from_angles(origin, 0.0, 1.0).unwrap();
 
         let tiles = vec![1; width * height];
-        let floor = world_surface_distance(
-            &field, width, height, &solid, &tiles, downward, 4.0,
-        )
-        .unwrap()
-        .unwrap();
-        let ceiling = world_surface_distance(
-            &field, width, height, &solid, &tiles, upward, 4.0,
-        )
-        .unwrap()
-        .unwrap();
+        let floor = world_surface_distance(&field, width, height, &solid, &tiles, downward, 4.0)
+            .unwrap()
+            .unwrap();
+        let ceiling = world_surface_distance(&field, width, height, &solid, &tiles, upward, 4.0)
+            .unwrap()
+            .unwrap();
 
         assert!((floor - 1.36 / 1.0f32.sin()).abs() < 0.002);
         assert!((ceiling - (2.8 - 1.36) / 1.0f32.sin()).abs() < 0.002);
@@ -3771,16 +3774,12 @@ mod world_surface_ray_tests {
         let mut tiles = vec![1; width * height];
         tiles[3 * width + 3] = 4;
 
-        let wall = world_surface_distance(
-            &field, width, height, &solid, &tiles, inside, 5.0,
-        )
-        .unwrap();
+        let wall =
+            world_surface_distance(&field, width, height, &solid, &tiles, inside, 5.0).unwrap();
         assert!((wall.unwrap() - 0.5).abs() < 0.001);
 
-        let above_wall = world_surface_distance(
-            &field, width, height, &solid, &tiles, above, 5.0,
-        )
-        .unwrap();
+        let above_wall =
+            world_surface_distance(&field, width, height, &solid, &tiles, above, 5.0).unwrap();
         assert!(above_wall.is_none());
     }
 
@@ -3798,7 +3797,10 @@ mod world_surface_ray_tests {
 
         let clear = world_surface_distance(&field, width, height, &solid, &tiles, ray, 5.0)
             .unwrap();
-        assert!(clear.is_none(), "a chasm must not become an invisible bullet wall");
+        assert!(
+            clear.is_none(),
+            "a chasm must not become an invisible bullet wall"
+        );
 
         let wall = 2 * width + 5;
         solid[wall] = true;
@@ -3825,7 +3827,10 @@ mod world_surface_ray_tests {
             .unwrap();
         let expected_floor_distance = 1.36 / 0.4_f32.sin();
         assert!((hit - expected_floor_distance).abs() < 0.002);
-        assert!(hit > 3.5, "the shot must travel beyond the chasm before hitting floor");
+        assert!(
+            hit > 3.5,
+            "the shot must travel beyond the chasm before hitting floor"
+        );
     }
 
     #[test]
@@ -3846,11 +3851,9 @@ mod world_surface_ray_tests {
         let mut tiles = vec![1; width * height];
         tiles[3 * width + 3] = 4;
         tiles[5 * width + 3] = 4;
-        let hit = world_surface_distance(
-            &field, width, height, &solid, &tiles, ray, 5.0,
-        )
-        .unwrap()
-        .unwrap();
+        let hit = world_surface_distance(&field, width, height, &solid, &tiles, ray, 5.0)
+            .unwrap()
+            .unwrap();
         assert!((hit - 2.5).abs() < 0.001);
     }
 }
