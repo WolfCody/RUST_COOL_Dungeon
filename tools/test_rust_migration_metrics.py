@@ -15,8 +15,8 @@ class RustMigrationMetricsTests(unittest.TestCase):
 mod tests {
     #[test]
     fn handles_json() {
-        let json = r#"{\"closing_brace\": \"}\"}"#;
-        assert!(json.contains(\"closing_brace\"));
+        let json = r#"{"closing_brace": "}"}"#;
+        assert!(json.contains("closing_brace"));
     }
 }
 pub fn after() {}
@@ -27,7 +27,7 @@ pub fn after() {}
         source = """pub fn before() {}
 #[cfg(test)]
 mod first_tests {
-    const BRACE: &str = \"}\";
+    const BRACE: &str = "}";
 }
 /* production comment */
 pub fn between() {}
@@ -38,7 +38,7 @@ mod second_tests {
     #[test]
     fn char_brace() {
         let brace = '}';
-        let lifetime: &'static str = \"safe\";
+        let lifetime: &'static str = "safe";
         assert_eq!(brace, '}');
     }
 }
@@ -60,7 +60,7 @@ pub fn after() {}
 #[cfg(test)]
 mod tests {
     fn braces() {
-        let raw = r###\"{ nested { braces } }\"###;
+        let raw = r###"{ nested { braces } }"###;
     }
 }
 pub fn after() {}
