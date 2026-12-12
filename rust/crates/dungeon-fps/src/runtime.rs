@@ -900,7 +900,7 @@ mod tests {
                 attack_damage: 7,
                 attack_skill: 11,
                 attack_damage_range: Some((3, 10)),
-                melee_damage_range: Some((3, 10)),
+                melee_damage_range: Some((2, 8)),
                 ..EnemyConfig::default()
             };
             let brain = EnemyBrain::new(7, Vec2::new(10.0, 6.0), config).unwrap();
