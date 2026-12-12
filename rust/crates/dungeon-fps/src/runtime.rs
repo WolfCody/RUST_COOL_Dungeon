@@ -797,17 +797,12 @@ mod tests {
         for _ in 0..300 {
             game.step(input(STEP, false, &[], None), collision).unwrap();
         }
-        assert!(
-            (game.player_status_effect_remaining(EnemyStatusEffect::Weakness) - 5.5).abs()
-                < 0.01
-        );
+        assert!((game.player_status_effect_remaining(EnemyStatusEffect::Weakness) - 5.5).abs() < 0.01);
         assert!(
             (game.player_status_effect_remaining(EnemyStatusEffect::Vulnerable) - 7.5).abs()
                 < 0.01
         );
-        assert!(
-            (game.player_status_effect_remaining(EnemyStatusEffect::Hex) - 9.5).abs() < 0.01
-        );
+        assert!((game.player_status_effect_remaining(EnemyStatusEffect::Hex) - 9.5).abs() < 0.01);
         assert!(
             (game.player_status_effect_remaining(EnemyStatusEffect::Degrade) - 1.5).abs()
                 < 0.01
