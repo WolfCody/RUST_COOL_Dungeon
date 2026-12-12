@@ -327,7 +327,7 @@ impl ProjectileSystem {
                     segment_distance: 0.0,
                     damage: 0,
                     source_id: projectile.source_id,
-                    on_hit_status_effect: projectile.on_hit_status_effect,
+                    on_hit_status_effect: None,
                 });
                 continue;
             }
@@ -366,7 +366,7 @@ impl ProjectileSystem {
                     segment_distance: distance,
                     damage: 0,
                     source_id: projectile.source_id,
-                    on_hit_status_effect: projectile.on_hit_status_effect,
+                    on_hit_status_effect: None,
                 });
                 continue;
             }
@@ -472,6 +472,32 @@ mod tests {
             impacts[0].on_hit_status_effect,
             Some(EnemyStatusEffect::Cripple)
         );
+    }
+
+    #[test]
+    fn enemy_projectile_wall_impact_does_not_apply_status_effect() {
+        let mut map = open_map();
+        map[7 * 20 + 5] = true;
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let mut system = ProjectileSystem::with_first_id(1 << 63);
+        system
+            .spawn_directed(DirectedProjectileShot {
+                source_id: 7,
+                origin: Vec3::new(5.5, 5.5, 0.8),
+                target: Vec3::new(5.5, 8.5, 0.8),
+                damage: 35,
+                max_distance: 8.0,
+                speed: 18.0,
+                on_hit_status_effect: Some(EnemyStatusEffect::Cripple),
+            })
+            .unwrap();
+
+        let impacts = system.advance(0.2, &[], collision).unwrap();
+        assert_eq!(impacts.len(), 1);
+        assert_eq!(impacts[0].target_id, None);
+        assert_eq!(impacts[0].source_id, 7);
+        assert_eq!(impacts[0].damage, 0);
+        assert_eq!(impacts[0].on_hit_status_effect, None);
     }
 
     #[test]
