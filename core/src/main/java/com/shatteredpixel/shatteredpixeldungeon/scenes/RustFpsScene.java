@@ -380,7 +380,10 @@ public final class RustFpsScene extends PixelScene {
         currentItemSpriteIds = activeLevelSnapshot == null
                 ? new int[0] : activeLevelSnapshot.captureCurrentItemSpriteIds();
         com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.create: initializing FPS audio");
-        audio = new FpsAudio(bridge);
+        audio = new FpsAudio(bridge,
+                activeLevelSnapshot == null ? 0 : activeLevelSnapshot.width,
+                activeLevelSnapshot == null ? 0 : activeLevelSnapshot.height,
+                activeLevelSnapshot == null ? null : activeLevelSnapshot.solid);
         com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.create: FPS audio initialized");
 
         // The FPS renderer draws heaps directly from Level data; the normal
@@ -1305,6 +1308,10 @@ public final class RustFpsScene extends PixelScene {
                         state[RustFpsBridge.PLAYER_X],
                         state[RustFpsBridge.PLAYER_Y],
                         state[RustFpsBridge.PLAYER_YAW]);
+                if (activeLevelSnapshot != null) {
+                    audio.updateAcousticGrid(activeLevelSnapshot.width,
+                            activeLevelSnapshot.height, activeLevelSnapshot.solid);
+                }
             }
 
             // Level changes are explicit Java campaign interactions. Rust's

@@ -2,6 +2,8 @@ package com.shatteredpixel.shatteredpixeldungeon.fps;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.utils.Base64Coder;
+
+import java.util.Arrays;
 import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
 
@@ -17,8 +19,9 @@ public final class FpsAudio implements AutoCloseable {
 
     private final RustFpsBridge bridge;
     private final boolean nativeMixer;
+    private boolean[] lastAcousticGrid;
 
-    public FpsAudio(RustFpsBridge bridge) {
+    public FpsAudio(RustFpsBridge bridge, int levelWidth, int levelHeight, boolean[] solid) {
         this.bridge = bridge;
 
         boolean initialized = false;
@@ -55,6 +58,9 @@ public final class FpsAudio implements AutoCloseable {
             logNativeAudioUnavailable(error);
         }
         nativeMixer = initialized;
+        if (nativeMixer) {
+            updateAcousticGrid(levelWidth, levelHeight, solid);
+        }
 
         if (!nativeMixer) {
             // Deliberately do not fall back to LibGDX/OpenAL for the 3D world.
@@ -129,6 +135,22 @@ public final class FpsAudio implements AutoCloseable {
         } else {
             Gdx.app.error("FpsAudio", message, error);
         }
+    }
+
+    /**
+     * Send level collision topology only when it changes. The JNI call copies
+     * primitive cells; all tracing, filtering and room classification stay in Rust.
+     */
+    public void updateAcousticGrid(int width, int height, boolean[] solid) {
+        if (!nativeMixer || solid == null || width <= 0 || height <= 0
+                || (long)width * height != solid.length) {
+            return;
+        }
+        if (Arrays.equals(lastAcousticGrid, solid)) {
+            return;
+        }
+        bridge.updateNativeAudioAcousticGrid(width, height, solid);
+        lastAcousticGrid = solid.clone();
     }
 
     /**

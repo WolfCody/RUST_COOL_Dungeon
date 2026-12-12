@@ -102,6 +102,31 @@ pub fn shot_mix(distance: f32, indoor: bool, blocked: bool) -> ShotMix {
     }
 }
 
+/// Derive gains and filtering from the live level grid and its measured room profile.
+/// Distance remains in game units; Kira handles spatial attenuation and no
+/// propagation delay is scheduled until the grid-to-metre scale is calibrated.
+pub fn shot_mix_from_geometry(
+    distance: f32,
+    path: dungeon_audio::acoustics::SoundPath,
+    room: dungeon_audio::acoustics::RoomProfile,
+) -> ShotMix {
+    let distance = if distance.is_finite() {
+        distance.max(0.0)
+    } else {
+        0.0
+    };
+    let distance_gain = 1.0 / (1.0 + distance / 25.0);
+    let transmission = path.attenuation.clamp(0.0, 1.0);
+    ShotMix {
+        // Weapon mechanics are emitted only by explicit reload keyframes.
+        mech: 0.0,
+        blast: distance_gain * transmission,
+        tail: room.wet_gain.clamp(0.0, 0.45) * transmission,
+        lowpass_hz: path.low_pass_hz.clamp(300.0, 20_000.0),
+        delay_s: 0.0,
+    }
+}
+
 /// Select one of three variants while alternating left/right footfall recordings.
 #[inline]
 pub fn next_footstep_variant(

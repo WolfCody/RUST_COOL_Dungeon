@@ -470,6 +470,18 @@ public final class RustFpsBridge implements AutoCloseable {
         }
     }
 
+    /** Refresh the Rust-owned room/occlusion grid when level doors or walls change. */
+    public void updateNativeAudioAcousticGrid(int width, int height, boolean[] solid) {
+        if (!nativeAudioAvailable || solid == null) {
+            return;
+        }
+        try {
+            nativeUpdateAudioAcousticGrid(width, height, solid);
+        } catch (LinkageError ignored) {
+            nativeAudioAvailable = false;
+        }
+    }
+
     public void playNativeAudioEvents(int flags, float volume,
                                       float playerX, float playerY, float playerYaw) {
         if (!nativeAudioAvailable) {
@@ -517,6 +529,8 @@ public final class RustFpsBridge implements AutoCloseable {
             byte[] shotgunCasing, byte[] footstepOne, byte[] footstepTwo, byte[] footstepThree,
             byte[] footstepFour, byte[] footstepFive, byte[] footstepSix,
             byte[] reload, byte[] mechanicalClick);
+    private static native void nativeUpdateAudioAcousticGrid(
+            int width, int height, boolean[] solid);
     private static native void nativeUpdateAudioListenerPose(
             float playerX, float playerY, float playerYaw);
     private static native void nativePlayAudioEvents(int flags, float volume,
