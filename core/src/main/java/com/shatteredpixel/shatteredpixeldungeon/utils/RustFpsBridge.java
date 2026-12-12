@@ -63,8 +63,15 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int PROJECTILE_RENDER_DATA_START =
             VIEWMODEL_MATRIX_START + VIEWMODEL_MATRIX_FLOATS;
     public static final int PROJECTILE_RENDER_DATA_STRIDE = 7;
-    public static final int STATE_FLOATS =
+    public static final int RENDER_CAMERA_POSITION_X =
             PROJECTILE_RENDER_DATA_START + MAX_PROJECTILE_VISUALS * PROJECTILE_RENDER_DATA_STRIDE;
+    public static final int RENDER_CAMERA_POSITION_Y = RENDER_CAMERA_POSITION_X + 1;
+    public static final int RENDER_CAMERA_POSITION_Z = RENDER_CAMERA_POSITION_Y + 1;
+    public static final int RENDER_CAMERA_YAW = RENDER_CAMERA_POSITION_Z + 1;
+    public static final int RENDER_CAMERA_PITCH = RENDER_CAMERA_YAW + 1;
+    public static final int RENDER_CAMERA_ROLL = RENDER_CAMERA_PITCH + 1;
+    public static final int RENDER_CAMERA_OFFSET_X = RENDER_CAMERA_ROLL + 1;
+    public static final int STATE_FLOATS = RENDER_CAMERA_OFFSET_X + 1;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
