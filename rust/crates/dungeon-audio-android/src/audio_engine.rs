@@ -288,8 +288,9 @@ impl WeaponAudioEngine {
 
         let mut direct_builder = TrackBuilder::new();
         if blocked {
-            direct_builder = direct_builder
-                .with_effect(FilterBuilder::new().cutoff(f64::from(mix.lowpass_hz.clamp(300.0, 20_000.0))));
+            direct_builder = direct_builder.with_effect(
+                FilterBuilder::new().cutoff(f64::from(mix.lowpass_hz.clamp(300.0, 20_000.0))),
+            );
         }
         if mix.tail > 0.01 {
             let feedback = (0.28 + room.rt60_seconds * 0.24).clamp(0.25, 0.72);
