@@ -3938,15 +3938,18 @@ mod tests {
         let source = session.runtime.enemies()[0].brain().position();
         let target = session.runtime.player_controller().position();
 
+        session.enemy_senses().unwrap();
         assert!(session.magic_bolt_reaches_player(source, target));
 
         session.static_occupied_cells.push(5 * session.width + 2);
+        session.enemy_senses().unwrap();
         assert!(!session.magic_bolt_reaches_player(source, target));
 
         session.static_occupied_cells.clear();
         let blocker = 5 * session.width + 2;
         session.ballistica_solid[blocker] = true;
         session.ballistica_passable[blocker] = false;
+        session.enemy_senses().unwrap();
         assert!(!session.magic_bolt_reaches_player(source, target));
     }
 
