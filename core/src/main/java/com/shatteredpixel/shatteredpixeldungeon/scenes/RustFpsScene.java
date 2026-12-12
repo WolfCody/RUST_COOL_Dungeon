@@ -1850,7 +1850,7 @@ public final class RustFpsScene extends PixelScene {
                     + " / " + reserveLabel, barX, height - 76.0f * uiScale);
             StringBuilder activeDebuffs = new StringBuilder();
             appendDebuffLabel(activeDebuffs, state[RustFpsBridge.STATUS_WEAKNESS_SECONDS], "WEAK");
-            appendDebuffLabel(activeDebuffs, state[RustFpsBridge.STATUS_VULNERABLE_SECONDS], "VULNERABLE");
+            appendDebuffLabel(activeDebuffs, state[RustFpsBridge.STATUS_VULNERABLE_SECONDS], "VULN");
             appendDebuffLabel(activeDebuffs, state[RustFpsBridge.STATUS_HEX_SECONDS], "HEX");
             appendDebuffLabel(activeDebuffs, state[RustFpsBridge.STATUS_DEGRADE_SECONDS], "DEGR");
             if (activeDebuffs.length() > 0) {
