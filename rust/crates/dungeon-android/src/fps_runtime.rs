@@ -247,6 +247,8 @@ struct AndroidFpsSession {
     ballistica_avoid: Vec<bool>,
     /// Occupied cells for campaign actors that are not simulated by Rust.
     static_occupied_cells: Vec<usize>,
+    /// Reused per-tick character occupancy buffer for legacy Ballistica traces.
+    ballistica_characters: Vec<bool>,
     tile_types: Vec<i32>,
     enemy_visual_kinds: Vec<i32>,
     /// Rust-timed original mob-sprite animation state, aligned to the stable enemy list.
@@ -408,7 +410,7 @@ fn magic_bolt_reaches_target(
     passable: &[bool],
     avoid: &[bool],
     solid: &[bool],
-    occupied_cells: &[usize],
+    characters: &[bool],
 ) -> bool {
     if !source.x.is_finite()
         || !source.y.is_finite()
@@ -431,16 +433,14 @@ fn magic_bolt_reaches_target(
         return false;
     };
 
-    let mut characters = vec![false; grid.area()];
-    for &cell in occupied_cells {
-        let Some(occupied) = characters.get_mut(cell) else {
-            return false;
-        };
-        *occupied = true;
+    if characters.len() != grid.area() {
+        return false;
     }
-    characters[target_cell] = true;
+    if !characters[target_cell] {
+        return false;
+    }
 
-    let map = ProjectileMap::new(passable, avoid, solid, &characters);
+    let map = ProjectileMap::new(passable, avoid, solid, characters);
     Ballistica::build(
         grid,
         source_point,
@@ -655,6 +655,7 @@ impl AndroidFpsSession {
             ballistica_passable,
             ballistica_avoid,
             static_occupied_cells: Vec::new(),
+            ballistica_characters: vec![false; area],
             tile_types,
             enemy_visual_kinds,
             enemy_animations: vec![EnemyAnimation::Idle; rendered_enemy_count],
@@ -909,20 +910,6 @@ impl AndroidFpsSession {
     }
 
     fn magic_bolt_reaches_player(&self, source: Vec2, target: Vec2) -> bool {
-        let mut occupied_cells = self.static_occupied_cells.clone();
-        occupied_cells.extend(
-            self.runtime
-                .enemies()
-                .iter()
-                .filter(|enemy| enemy.health().vitals().is_alive())
-                .filter_map(|enemy| {
-                    let position = enemy.brain().position();
-                    let x = position.x.floor() as usize;
-                    let y = position.y.floor() as usize;
-                    (x < self.width && y < self.height).then_some(y * self.width + x)
-                }),
-        );
-
         magic_bolt_reaches_target(
             self.width,
             self.height,
@@ -931,11 +918,43 @@ impl AndroidFpsSession {
             &self.ballistica_passable,
             &self.ballistica_avoid,
             &self.ballistica_solid,
-            &occupied_cells,
+            &self.ballistica_characters,
         )
     }
 
-    fn enemy_senses(&self) -> Result<Vec<FpsEnemySense>, String> {
+    fn enemy_senses(&mut self) -> Result<Vec<FpsEnemySense>, String> {
+        // Build the dynamic character map once per fixed tick and reuse it for
+        // every caster query; the hot path does not allocate occupancy buffers.
+        {
+            let width = self.width;
+            let height = self.height;
+            let static_cells = &self.static_occupied_cells;
+            let runtime = &self.runtime;
+            let characters = &mut self.ballistica_characters;
+            characters.fill(false);
+            for &cell in static_cells {
+                if let Some(occupied) = characters.get_mut(cell) {
+                    *occupied = true;
+                }
+            }
+            for enemy in runtime.enemies() {
+                if !enemy.health().vitals().is_alive() {
+                    continue;
+                }
+                let position = enemy.brain().position();
+                let x = position.x.floor() as usize;
+                let y = position.y.floor() as usize;
+                if x < width && y < height {
+                    characters[y * width + x] = true;
+                }
+            }
+            let player = runtime.player_controller().position();
+            let player_x = player.x.floor() as usize;
+            let player_y = player.y.floor() as usize;
+            if player_x < width && player_y < height {
+                characters[player_y * width + player_x] = true;
+            }
+        }
         let controller = self.runtime.player_controller();
         let player_position = controller.position();
         let raycaster = GridRaycaster::new(self.width, self.height, &self.solid)
@@ -961,15 +980,18 @@ impl AndroidFpsSession {
             };
             let config = enemy.brain().config();
             // MAGIC_BOLT is a discrete tile trace, not a continuous DDA ray.
-            // Keep close-range melee fallback independent of the spell path.
+            // Query it only for visible casters inside attack range; outside
+            // that range they still see and pursue the player normally.
             let magic_bolt_path_clear = config.attack_style != EnemyAttackStyle::MagicBolt
                 || distance <= config.melee_range
+                || distance > config.attack_range
+                || !geometric_visibility
                 || self.magic_bolt_reaches_player(enemy_position, player_position);
-            let visible = geometric_visibility && magic_bolt_path_clear;
 
             senses.push(FpsEnemySense {
                 enemy_id: enemy.id(),
-                player_visible: visible,
+                player_visible: geometric_visibility,
+                magic_bolt_path_clear,
                 noise: None,
             });
         }
