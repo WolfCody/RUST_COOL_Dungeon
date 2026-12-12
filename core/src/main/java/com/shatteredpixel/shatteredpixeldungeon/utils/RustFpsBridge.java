@@ -124,7 +124,7 @@ public final class RustFpsBridge implements AutoCloseable {
     private final float[] ak47GpuVertices;
     private final String[] backpackNames;
     private long handle;
-    private boolean firstStepCheckpointed;
+    private int diagnosticStepCount;
 
     public RustFpsBridge(FpsLevelSnapshot levelSnapshot) {
         RuntimeDiagnostics.mark("RustFpsBridge: ensure Rust library loaded");
@@ -157,6 +157,7 @@ public final class RustFpsBridge implements AutoCloseable {
                     levelSnapshot.playerY,
                     levelSnapshot.playerYaw,
                     levelSnapshot.playerHp,
+                    levelSnapshot.playerMaxHp,
                     levelSnapshot.floorHeights,
                     levelSnapshot.ceilingHeights,
                     levelSnapshot.stairDirections,
@@ -250,14 +251,22 @@ public final class RustFpsBridge implements AutoCloseable {
                      boolean triggerHeld, boolean reloadPressed,
                      boolean flashlightTogglePressed, boolean weaponSwitchPressed) {
         requireOpen();
-        if (!firstStepCheckpointed) {
-            RuntimeDiagnostics.mark("RustFpsBridge: first nativeStep");
-            firstStepCheckpointed = true;
+        int diagnosticStep = diagnosticStepCount + 1;
+        boolean checkpoint = diagnosticStep <= 8;
+        if (checkpoint) {
+            RuntimeDiagnostics.mark("RustFpsBridge: nativeStep " + diagnosticStep + " begin");
         }
-        if (!nativeStep(handle, deltaSeconds, moveForward, moveRight, lookX, lookY, leanAxis,
-                sprint, triggerHeld, reloadPressed, flashlightTogglePressed,
-                weaponSwitchPressed, state, ak47GpuVertices)) {
+        boolean nativeStepSucceeded = nativeStep(handle, deltaSeconds, moveForward, moveRight,
+                lookX, lookY, leanAxis, sprint, triggerHeld, reloadPressed,
+                flashlightTogglePressed, weaponSwitchPressed, state, ak47GpuVertices);
+        if (checkpoint) {
+            diagnosticStepCount = diagnosticStep;
+        }
+        if (!nativeStepSucceeded) {
             throw new IllegalStateException("Rust FPS simulation step failed");
+        }
+        if (checkpoint) {
+            RuntimeDiagnostics.mark("RustFpsBridge: nativeStep " + diagnosticStep + " complete");
         }
         refreshWorldMeshIfChanged(state);
         refreshDoorPanelData();
@@ -485,7 +494,7 @@ public final class RustFpsBridge implements AutoCloseable {
     private static native long nativeCreate();
     private static native long nativeCreateFromLevel(int width, int height,
             int entranceCell, int exitCell, long worldSeed, int depth, int branch,
-            float playerX, float playerY, float playerYaw, int playerHp,
+            float playerX, float playerY, float playerYaw, int playerHp, int playerMaxHp,
             float[] floorHeights, float[] ceilingHeights,
             int[] stairDirections, int[] stairStepCounts, float[] stairRisePerSteps,
             boolean[] solid, int[] tileTypes, int[] enemyData, int[] itemData,
