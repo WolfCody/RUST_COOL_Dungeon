@@ -63,6 +63,12 @@ public final class FpsLevelSnapshot {
     public final int playerHp;
     public final int playerMaxHp;
     public final boolean[] solid;
+    /** Exact legacy Ballistica flags; unlike movement solid, pits remain separately represented. */
+    public final boolean[] ballisticaSolid;
+    public final boolean[] passable;
+    public final boolean[] avoid;
+    /** Living non-player characters not simulated by Rust; they still block legacy Ballistica traces. */
+    public int[] staticOccupiedCells;
     /** Per-cell floor/ceiling elevations in Rust world units. Current campaign generator supplies a flat floor. */
     public final float[] floorHeights;
     public final float[] ceilingHeights;
@@ -90,6 +96,8 @@ public final class FpsLevelSnapshot {
                              int entranceCell, int exitCell, int[] tileTypes, String wallTexturePath,
                              float playerX, float playerY, int playerHp, int playerMaxHp,
                              float[] playerStatusEffects, boolean[] solid,
+                             boolean[] ballisticaSolid, boolean[] passable, boolean[] avoid,
+                             int[] staticOccupiedCells,
                              int[] enemyData, Mob[] enemyRefs, int totalEnemies,
                              int[] itemData, int totalItemHeaps,
                              int[] backpackData, String[] backpackNames) {
@@ -112,6 +120,10 @@ public final class FpsLevelSnapshot {
         this.playerMaxHp = Math.max(1, playerMaxHp);
         this.playerStatusEffects = playerStatusEffects.clone();
         this.solid = solid;
+        this.ballisticaSolid = ballisticaSolid;
+        this.passable = passable;
+        this.avoid = avoid;
+        this.staticOccupiedCells = staticOccupiedCells;
         int area = width * height;
         this.floorHeights = new float[area];
         this.ceilingHeights = new float[area];
@@ -145,7 +157,9 @@ public final class FpsLevelSnapshot {
         long area = (long)width * height;
         if (width < 10 || height < 10 || area > 65_536L
                 || level.map == null || level.map.length != area
-                || level.solid == null || level.solid.length != area) {
+                || level.solid == null || level.solid.length != area
+                || level.passable == null || level.passable.length != area
+                || level.avoid == null || level.avoid.length != area) {
             throw new IllegalStateException("The current dungeon floor is outside the supported FPS map bounds");
         }
 
@@ -160,6 +174,9 @@ public final class FpsLevelSnapshot {
 
         int[] tileTypes = level.map.clone();
         boolean[] solid = new boolean[(int)area];
+        boolean[] ballisticaSolid = level.solid.clone();
+        boolean[] passable = level.passable.clone();
+        boolean[] avoid = level.avoid.clone();
         for (int cell = 0; cell < solid.length; cell++) {
             // Level.solid includes closed doors and blocking decorations even
             // where passability alone would incorrectly treat a door as open.
@@ -209,6 +226,8 @@ public final class FpsLevelSnapshot {
             enemyData[offset + 3] = enemyProfile(mob);
             enemyData[offset + 4] = enemyVisualKind(mob);
         }
+
+        int[] staticOccupiedCells = captureStaticOccupiedCells(hero, enemyRefs, solid.length);
 
         ArrayList<Heap> itemCandidates = new ArrayList<>();
         for (int cell = 0; cell < solid.length; cell++) {
@@ -269,6 +288,10 @@ public final class FpsLevelSnapshot {
                 Math.max(1, hero.HT),
                 capturePlayerStatusEffects(hero),
                 solid,
+                ballisticaSolid,
+                passable,
+                avoid,
+                staticOccupiedCells,
                 enemyData,
                 enemyRefs,
                 candidates.size(),
@@ -513,6 +536,53 @@ public final class FpsLevelSnapshot {
                     || (level.pit != null && level.pit.length == current.length && level.pit[cell]);
         }
         return current;
+    }
+
+    /** Snapshot the exact Level arrays consumed by Ballistica.MAGIC_BOLT. */
+    public boolean[][] captureCurrentBallisticaFlags() {
+        Level level = requireCurrentFloor();
+        int area = width * height;
+        if (level.solid == null || level.solid.length != area
+                || level.passable == null || level.passable.length != area
+                || level.avoid == null || level.avoid.length != area) {
+            throw new IllegalStateException("The active campaign Ballistica flags are unavailable");
+        }
+        return new boolean[][]{
+                level.solid.clone(),
+                level.passable.clone(),
+                level.avoid.clone()
+        };
+    }
+
+    /** Snapshot characters not managed by Rust; their cells still stop Ballistica. */
+    public int[] captureCurrentStaticOccupiedCells() {
+        requireCurrentFloor();
+        return captureStaticOccupiedCells(Dungeon.hero, enemyRefs, width * height);
+    }
+
+    private static int[] captureStaticOccupiedCells(Hero hero, Mob[] managedEnemies, int area) {
+        ArrayList<Integer> occupied = new ArrayList<>();
+        for (Char character : Actor.chars()) {
+            if (character == null || character == hero || !character.isAlive()
+                    || character.pos < 0 || character.pos >= area) {
+                continue;
+            }
+            boolean managedByRust = false;
+            for (Mob managed : managedEnemies) {
+                if (character == managed) {
+                    managedByRust = true;
+                    break;
+                }
+            }
+            if (!managedByRust) {
+                occupied.add(character.pos);
+            }
+        }
+        int[] result = new int[occupied.size()];
+        for (int i = 0; i < occupied.size(); i++) {
+            result[i] = occupied.get(i);
+        }
+        return result;
     }
 
     /**
