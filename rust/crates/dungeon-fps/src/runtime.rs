@@ -578,10 +578,10 @@ impl FpsRuntime {
             let event = FpsDamageEvent::from(attack);
             let vulnerable_multiplier = [1.33_f32];
             let post_armor_multipliers: &[f32] = if self.player_status_effects.is_vulnerable() {
-                    &vulnerable_multiplier
-                } else {
-                    &[]
-                };
+                &vulnerable_multiplier
+            } else {
+                &[]
+            };
             let modifiers = DamageModifiers {
                 post_armor_multipliers,
                 ..DamageModifiers::neutral()
