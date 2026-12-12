@@ -1055,9 +1055,16 @@ public final class RustFpsScene extends PixelScene {
 
         try {
             int playerDefenseSkill = Dungeon.hero != null ? Dungeon.hero.fpsDefenseSkill() : 5;
+            float playerDefenseRollMultiplier = Dungeon.hero != null
+                    ? Dungeon.hero.fpsDefenseRollMultiplier() : 1.0f;
+            float[] enemyAttackRollMultipliers = activeLevelSnapshot != null
+                    && activeLevelSnapshot.isCurrentFloor()
+                    ? activeLevelSnapshot.captureCurrentEnemyAttackRollMultipliers()
+                    : new float[0];
             bridge.step(Game.elapsed, forward, right,
                     lookDeltaX, lookDeltaY, leanAxis, sprint, fire, reload,
-                    flashlightToggle, weaponSwitch, playerDefenseSkill);
+                    flashlightToggle, weaponSwitch, playerDefenseSkill,
+                    playerDefenseRollMultiplier, enemyAttackRollMultipliers);
             float[] state = bridge.state();
 
             if (activeLevelSnapshot != null && Dungeon.level != null && Dungeon.hero != null) {

@@ -795,7 +795,7 @@ This section supersedes the older operational snapshots above. The current `main
 
 - PR #495 merged the Rust bodycam camera/shared viewmodel transform and bounded travelling hostile-projectile simulation. The current runtime owns hostile projectile movement, collision against enemy/player hitboxes and world obstruction, and impact-only damage/status effects. Player firearms remain immediate Rust-authoritative hitscan; their tracer is presentation-only. Do not conflate the two paths.
 - Scorpio profile 8 is integrated with keep-away steering, ranged projectile attacks, 30–40 damage rolls and impact-applied Cripple. PR #521 fixes the shared JNI validators so profile 8 is accepted for both initial spawn and campaign reconciliation. Remaining gaps are exact discrete Java `Ballistica.PROJECTILE` path/accuracy/RNG parity and projectile visual/audio parity.
-- PRs #522/#523 restore DM100's source-defined inclusive 3–10 `MAGIC_BOLT` damage range. PR #525 adds `attackSkill=11`, the base two-uniform-roll `Char.hit` comparison, live Rust-backed Hero defense snapshots without turn-based riposte scheduling, and the source's 2x magic accuracy multiplier. It preserves 2–8 melee damage separately from 3–10 magic-bolt damage. Remaining gaps: Bless/Hex/Daze, Ascension/champion/FerretTuft modifiers, exact `Ballistica.MAGIC_BOLT` collision, campaign RNG stream parity, `LightningBolt` resistance/type, zap presentation/audio and original death/badge callbacks.
+- PRs #522/#523 restore DM100's source-defined inclusive 3–10 `MAGIC_BOLT` damage range. PR #525 adds `attackSkill=11`, the base two-uniform-roll `Char.hit` comparison, live Rust-backed Hero defense snapshots without turn-based riposte scheduling, and the source's 2x magic accuracy multiplier. It preserves 2–8 melee damage separately from 3–10 magic-bolt damage. PR #532 ports the remaining Bless/Hex/Daze, Ascension/champion, ally BLESS talent and FerretTuft hit-roll multipliers to Rust. Remaining gaps: exact `Ballistica.MAGIC_BOLT` collision, campaign RNG stream parity, `LightningBolt` resistance/type, zap presentation/audio and original death/badge callbacks.
 - PR #516 merged the fix that discards hostile-projectile on-hit status metadata when the projectile hits a wall. Keep wall impacts effect-free.
 
 ### Recently merged Android integration fixes — device acceptance remains open
@@ -812,7 +812,7 @@ This section supersedes the older operational snapshots above. The current `main
 
 Follow `MOB_BEHAVIOR_INVENTORY.md`'s source-parity order; do not jump to a new visual family while existing combat profiles still lack core behavior.
 
-1. Complete DM100 `Ballistica.MAGIC_BOLT` tile-path/collision parity and remaining `Char.hit` modifiers/campaign RNG; then add `LightningBolt` resistance/type, visible zap/audio and original death/badge callbacks.
+1. Complete DM100 `Ballistica.MAGIC_BOLT` tile-path/collision parity and original campaign RNG parity; then add `LightningBolt` resistance/type, visible zap/audio and original death/badge callbacks.
 2. Finish Warlock/Shaman source parity: exact magic-bolt path/hit behavior, campaign RNG integration, visible zap/audio and Degrade's weapon-upgrade reduction.
 3. Finish Scorpio's discrete `Ballistica.PROJECTILE` path, source accuracy/RNG and projectile presentation/audio.
 4. Implement Eye's charged multi-target beam, 4–6 turn-equivalent cooldown, quarter-damage charged state and flammable-terrain events.
@@ -848,8 +848,7 @@ The measured production tree contains 22,189 Rust lines and 172,976 non-Rust lin
 
 The discrete Ballistica path is now connected, but DM100 is not fully source-parity complete. Remaining work includes:
 
-1. Remaining `Char.hit` modifiers: Bless/Hex/Daze and Ascension/champion/FerretTuft modifiers.
-2. Original campaign RNG stream parity for hit/damage and other source rolls.
+1. Original campaign RNG stream parity for hit/damage and other source rolls.
 3. `DM100.LightningBolt` resistance/type handling (notably AntiMagic's source-class resistance), plus visible zap presentation/audio.
 4. Original death/badge callbacks and any remaining campaign failure handling.
 5. Then continue the documented Warlock/Shaman sequence; do not mark them complete from generic MagicBolt behavior alone.

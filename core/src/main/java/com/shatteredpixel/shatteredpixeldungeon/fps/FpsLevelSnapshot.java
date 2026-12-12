@@ -609,6 +609,21 @@ public final class FpsLevelSnapshot {
         return result;
     }
 
+    /**
+     * Snapshot the exact Char.hit attacker-side roll multipliers in the same
+     * stable order as enemyRefs and the Rust FPS actor roster.
+     */
+    public float[] captureCurrentEnemyAttackRollMultipliers() {
+        requireCurrentFloor();
+        float[] result = new float[enemyRefs.length];
+        for (int index = 0; index < enemyRefs.length; index++) {
+            Mob mob = enemyRefs[index];
+            result[index] = mob != null && mob.isAlive()
+                    ? mob.fpsAccuracyRollMultiplier() : 1.0f;
+        }
+        return result;
+    }
+
     /** Keep the operator radio as a real persistent backpack item and reserve a quick slot. */
     private static void ensureOperatorRadio(Hero hero) {
         OperatorRadio radio = null;

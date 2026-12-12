@@ -631,6 +631,29 @@ public abstract class Char extends Actor {
 
 	}
 
+	/**
+	 * Source-compatible Char.hit accuracy multiplier for the Rust-owned FPS loop.
+	 * The caller still performs the two independent uniform rolls in Rust; this
+	 * method snapshots only the campaign effects applied after the roll.
+	 */
+	public float fpsAccuracyRollMultiplier() {
+		float multiplier = 1.0f;
+		if (buff(Bless.class) != null) multiplier *= 1.25f;
+		if (buff(Hex.class) != null) multiplier *= 0.8f;
+		if (buff(Daze.class) != null) multiplier *= 0.5f;
+		for (ChampionEnemy champion : buffs(ChampionEnemy.class)) {
+			multiplier *= champion.evasionAndAccuracyFactor();
+		}
+		multiplier *= AscensionChallenge.statModifier(this);
+		if (Dungeon.hero != null
+				&& Dungeon.hero.heroClass != HeroClass.CLERIC
+				&& Dungeon.hero.hasTalent(Talent.BLESS)
+				&& alignment == Alignment.ALLY) {
+			multiplier *= 1.01f + 0.02f * Dungeon.hero.pointsInTalent(Talent.BLESS);
+		}
+		return multiplier;
+	}
+
 	public static int INFINITE_ACCURACY = 1_000_000;
 	public static int INFINITE_EVASION = 1_000_000;
 
