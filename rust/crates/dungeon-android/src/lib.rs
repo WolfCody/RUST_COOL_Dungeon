@@ -37,6 +37,7 @@ use dungeon_pathfinding::{
     build_distance_map_into, build_distance_map_to_any_into, find_path_into, get_step_back,
     get_step_into, DistanceMapRequest,
 };
+use dungeon_pathfinding::mob_pathing::{get_closer as get_mob_closer, MobPathContext, MobPathState};
 use jni::objects::{JBooleanArray, JClass, JFloatArray, JIntArray, JString, ReleaseMode};
 use jni::sys::{jboolean, jbyte, jbyteArray, jfloat, jint, jlong, jstring};
 use jni::JNIEnv;
@@ -1950,6 +1951,233 @@ pub extern "system" fn Java_com_watabou_utils_PathFinder_nativeFindPath(
             std::ptr::null_mut()
         }
     }
+}
+
+fn read_boolean_array(
+    env: &mut JNIEnv<'_>,
+    array: &JBooleanArray<'_>,
+    expected_len: usize,
+    name: &str,
+) -> Result<Vec<bool>, String> {
+    let actual_len = env
+        .get_array_length(array)
+        .map_err(|error| format!("{name} array length could not be read: {error}"))?
+        as usize;
+    if actual_len != expected_len {
+        return Err(format!(
+            "{name} contains {actual_len} cells; expected {expected_len}"
+        ));
+    }
+
+    let mut raw = vec![0_u8; expected_len];
+    env.get_boolean_array_region(array, 0, &mut raw)
+        .map_err(|error| format!("{name} array could not be read: {error}"))?;
+    Ok(raw.into_iter().map(|value| value != 0).collect())
+}
+
+/// Run the complete legacy Mob.getCloser cached-path decision in Rust.
+/// The Java side supplies live actor/buff facts and passability snapshots; the
+/// returned tuple is [next_step, remaining_path_length, remaining_path...].
+/// A remaining-path length of -1 preserves Java's null Path, while zero
+/// preserves an allocated-but-empty Path.
+#[allow(unsafe_code, clippy::too_many_arguments)]
+#[no_mangle]
+pub extern "system" fn Java_com_watabou_utils_PathFinder_nativeMobGetCloser(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    width: jint,
+    height: jint,
+    position: jint,
+    target: jint,
+    rooted: jboolean,
+    state: jint,
+    current_path: JIntArray<'_>,
+    full_passable: JBooleanArray<'_>,
+    ignore_characters_passable: JBooleanArray<'_>,
+    passable: JBooleanArray<'_>,
+    avoid: JBooleanArray<'_>,
+    open_space: JBooleanArray<'_>,
+    occupied: JBooleanArray<'_>,
+    flying: jboolean,
+    amok: jboolean,
+    large: jboolean,
+) -> jni::sys::jintArray {
+    if width <= 0 || height <= 0 {
+        throw_illegal_argument(&mut env, "Mob path grid dimensions must be positive");
+        return std::ptr::null_mut();
+    }
+    let width_usize = width as usize;
+    let height_usize = height as usize;
+    let Some(area) = width_usize.checked_mul(height_usize) else {
+        throw_illegal_argument(&mut env, "Mob path grid dimensions overflow");
+        return std::ptr::null_mut();
+    };
+    if area > i32::MAX as usize
+        || position < 0
+        || target < 0
+        || position as usize >= area
+        || target as usize >= area
+    {
+        throw_illegal_argument(&mut env, "Mob path position or target is outside the grid");
+        return std::ptr::null_mut();
+    }
+
+    let cached_path = if current_path.as_raw().is_null() {
+        None
+    } else {
+        let length = match env.get_array_length(&current_path) {
+            Ok(length) => length as usize,
+            Err(_) => return std::ptr::null_mut(),
+        };
+        let mut raw = vec![0_i32; length];
+        if env.get_int_array_region(&current_path, 0, &mut raw).is_err() {
+            return std::ptr::null_mut();
+        }
+        let mut cells = Vec::with_capacity(length);
+        for cell in raw {
+            let Ok(cell) = usize::try_from(cell) else {
+                throw_illegal_argument(&mut env, "Cached mob path contains a negative cell");
+                return std::ptr::null_mut();
+            };
+            if cell >= area {
+                throw_illegal_argument(&mut env, "Cached mob path contains an out-of-grid cell");
+                return std::ptr::null_mut();
+            }
+            cells.push(cell);
+        }
+        Some(cells)
+    };
+
+    let full_passable = match read_boolean_array(&mut env, &full_passable, area, "Full passability") {
+        Ok(values) => values,
+        Err(error) => {
+            throw_illegal_argument(&mut env, error);
+            return std::ptr::null_mut();
+        }
+    };
+    let ignore_characters_passable = match read_boolean_array(
+        &mut env,
+        &ignore_characters_passable,
+        area,
+        "Character-ignoring passability",
+    ) {
+        Ok(values) => values,
+        Err(error) => {
+            throw_illegal_argument(&mut env, error);
+            return std::ptr::null_mut();
+        }
+    };
+    let passable = match read_boolean_array(&mut env, &passable, area, "Terrain passability") {
+        Ok(values) => values,
+        Err(error) => {
+            throw_illegal_argument(&mut env, error);
+            return std::ptr::null_mut();
+        }
+    };
+    let avoid = match read_boolean_array(&mut env, &avoid, area, "Avoid map") {
+        Ok(values) => values,
+        Err(error) => {
+            throw_illegal_argument(&mut env, error);
+            return std::ptr::null_mut();
+        }
+    };
+    let open_space = match read_boolean_array(&mut env, &open_space, area, "Large-mob open-space map") {
+        Ok(values) => values,
+        Err(error) => {
+            throw_illegal_argument(&mut env, error);
+            return std::ptr::null_mut();
+        }
+    };
+    let occupied = match read_boolean_array(&mut env, &occupied, area, "Character occupancy map") {
+        Ok(values) => values,
+        Err(error) => {
+            throw_illegal_argument(&mut env, error);
+            return std::ptr::null_mut();
+        }
+    };
+
+    let state = match state {
+        0 => MobPathState::Hunting,
+        1 => MobPathState::Investigating,
+        2 => MobPathState::Wandering,
+        _ => MobPathState::Other,
+    };
+    let context = MobPathContext {
+        width: width_usize,
+        height: height_usize,
+        position: position as usize,
+        target: target as usize,
+        rooted: rooted != 0,
+        state,
+        current_path: cached_path.as_deref(),
+        full_passable: &full_passable,
+        ignore_characters_passable: &ignore_characters_passable,
+        passable: &passable,
+        avoid: &avoid,
+        open_space: &open_space,
+        occupied: &occupied,
+        flying: flying != 0,
+        amok: amok != 0,
+        large: large != 0,
+    };
+
+    let plan = match get_mob_closer(&context) {
+        Ok(plan) => plan,
+        Err(error) => {
+            throw_illegal_argument(&mut env, error.to_string());
+            return std::ptr::null_mut();
+        }
+    };
+
+    let next_step = match plan.next_step {
+        Some(cell) => match jint::try_from(cell) {
+            Ok(cell) => cell,
+            Err(_) => {
+                throw_illegal_argument(&mut env, "Mob next-step cell exceeds the JNI integer range");
+                return std::ptr::null_mut();
+            }
+        },
+        None => -1,
+    };
+    let path_length = match plan.remaining_path.as_ref() {
+        Some(path) => match jint::try_from(path.len()) {
+            Ok(length) => length,
+            Err(_) => {
+                throw_illegal_argument(&mut env, "Remaining mob path exceeds the JNI array range");
+                return std::ptr::null_mut();
+            }
+        },
+        None => -1,
+    };
+    let Some(output_len) = usize::try_from(path_length.max(0))
+        .ok()
+        .and_then(|length| length.checked_add(2))
+        .filter(|length| *length <= i32::MAX as usize)
+    else {
+        throw_illegal_argument(&mut env, "Mob path result is too large");
+        return std::ptr::null_mut();
+    };
+    let mut output = Vec::with_capacity(output_len);
+    output.push(next_step);
+    output.push(path_length);
+    if let Some(path) = plan.remaining_path {
+        for cell in path {
+            let Ok(cell) = jint::try_from(cell) else {
+                throw_illegal_argument(&mut env, "Remaining mob path cell exceeds the JNI integer range");
+                return std::ptr::null_mut();
+            };
+            output.push(cell);
+        }
+    }
+
+    let result = match env.new_int_array(output.len() as jint) {
+        Ok(array) => array,
+        Err(_) => return std::ptr::null_mut(),
+    };
+    if env.set_int_array_region(&result, 0, &output).is_err() {
+        return std::ptr::null_mut();
+    }
+    result.into_raw() as jni::sys::jintArray
 }
 
 /// Apply the ordered numeric pre-shield damage modifiers used by `Char.damage`.
