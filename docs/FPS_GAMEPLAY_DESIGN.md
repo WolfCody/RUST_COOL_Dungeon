@@ -46,7 +46,33 @@ There is no player/enemy turn queue in the new FPS runtime. Do not use legacy `A
 - Do not require lock-on or automatic aim. Any optional assist must be transparent, adjustable and disabled by default in the hardcore preset.
 - Keep touch/gyro filtering minimal and configurable. Never introduce perceptible input delay.
 
-### Movement
+### Four-finger Android claw layout
+
+The FPS touch layout is designed for a four-finger claw grip, not thumb controls.
+The player's thumbs support the phone from the lower left and lower right and must
+not be required to touch the display. Keep the bottom 20% of the landscape viewport
+free of gameplay controls and touch hit regions.
+
+- Left index: continuous movement drag zone in the upper-left/middle field.
+- Left middle: dedicated hold-to-fire pad in the upper-left control strip.
+- Right index: continuous look/aim drag zone in the upper-right/middle field.
+- Right middle: reload, weapon switch, flashlight and contextual interaction in
+  the upper-right action cluster.
+- Backpack, return-to-2D and lean actions stay in the upper-left strip, outside
+  the movement drag field. Quick slots sit along the top centre, not the bottom.
+- Drawn bounds and touch hit-testing must use the same normalized rectangles.
+  Multi-touch pointers remain independent; releasing one finger must not cancel
+  another finger's movement, aim or held trigger state.
+- Preserve a clear centre reticle and avoid placing large opaque controls over
+  the world view. Use restrained charcoal panels, worn muted-metal borders and
+  subdued text; no glossy neon or cartoon styling.
+
+The Wolf Operator portrait at
+`core/src/main/assets/sprites/wolf_operator_portrait.png` is the established
+health emblem. Reuse it in the compact HP status plate rather than substituting
+a generic heart or unrelated icon.
+
+## Movement
 
 - Continuous world-space position and velocity; the room grid is used for static collision, not player snapping.
 - Accelerated walk/run, sprint, strafe, friction and wall sliding. Crouch, jump and slide can be added after controller parity.
