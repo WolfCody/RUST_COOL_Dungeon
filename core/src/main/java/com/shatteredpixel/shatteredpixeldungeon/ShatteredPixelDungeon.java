@@ -62,14 +62,18 @@ public class ShatteredPixelDungeon extends Game {
 		com.watabou.utils.RuntimeDiagnostics.mark("ShatteredPixelDungeon.create: after super.create");
 
 		updateSystemUI();
+		com.watabou.utils.RuntimeDiagnostics.mark("ShatteredPixelDungeon.create: system UI ready");
 		SPDAction.loadBindings();
+		com.watabou.utils.RuntimeDiagnostics.mark("ShatteredPixelDungeon.create: key bindings ready");
 		
 		Music.INSTANCE.enable( SPDSettings.music() );
 		Music.INSTANCE.volume( SPDSettings.musicVol()*SPDSettings.musicVol()/100f );
 		Sample.INSTANCE.enable( SPDSettings.soundFx() );
 		Sample.INSTANCE.volume( SPDSettings.SFXVol()*SPDSettings.SFXVol()/100f );
+		com.watabou.utils.RuntimeDiagnostics.mark("ShatteredPixelDungeon.create: audio settings ready");
 
 		Sample.INSTANCE.load( Assets.Sounds.all );
+		com.watabou.utils.RuntimeDiagnostics.mark("ShatteredPixelDungeon.create: sound assets loaded");
 		
 	}
 

@@ -245,6 +245,7 @@ public class GameScene extends PixelScene {
 		RectF insets = getCommonInsets();
 		//we want to check if large is the same as blocking here
 		float largeInsetTop = Game.platform.getSafeInsets(PlatformSupport.INSET_LRG).scale(1f/defaultZoom).top;
+		com.watabou.utils.RuntimeDiagnostics.mark("GameScene.create: camera and display insets ready");
 
 		scene = this;
 
@@ -311,6 +312,7 @@ public class GameScene extends PixelScene {
 		for (Mob mob : Dungeon.level.mobs) {
 			addMobSprite( mob );
 		}
+		com.watabou.utils.RuntimeDiagnostics.mark("GameScene.create: map, heaps and mob sprites ready");
 		
 		raisedTerrain = new RaisedTerrainTilemap();
 		add( raisedTerrain );
@@ -369,6 +371,7 @@ public class GameScene extends PixelScene {
 		for( CustomTilemap visual : Dungeon.level.customWalls){
 			addCustomWall(visual);
 		}
+		com.watabou.utils.RuntimeDiagnostics.mark("GameScene.create: terrain effects, fog and selectors ready");
 		
 		statuses = new Group();
 		add( statuses );
@@ -546,6 +549,7 @@ public class GameScene extends PixelScene {
 		}
 
 		layoutTags();
+		com.watabou.utils.RuntimeDiagnostics.mark("GameScene.create: HUD layout ready");
 
 		switch (InterlevelScene.mode) {
 			case RESURRECT:
@@ -594,6 +598,7 @@ public class GameScene extends PixelScene {
 		}
 
 		Dungeon.hero.next();
+		com.watabou.utils.RuntimeDiagnostics.mark("GameScene.create: initial hero action started");
 
 		switch (InterlevelScene.mode){
 			case FALL: case DESCEND: case CONTINUE:
@@ -724,6 +729,7 @@ public class GameScene extends PixelScene {
 			}
 
 			InterlevelScene.mode = InterlevelScene.Mode.NONE;
+			com.watabou.utils.RuntimeDiagnostics.mark("GameScene.create: campaign transition processing ready");
 
 			
 		}
@@ -761,6 +767,7 @@ public class GameScene extends PixelScene {
 
 		if (!invVisible) toggleInvPane();
 		fadeIn();
+		com.watabou.utils.RuntimeDiagnostics.mark("GameScene.create: scene visuals and tutorial ready");
 
 		//re-show WndResurrect if needed
 		if (!Dungeon.hero.isAlive()){
@@ -777,6 +784,7 @@ public class GameScene extends PixelScene {
 				gameOver();
 			}
 		}
+		com.watabou.utils.RuntimeDiagnostics.mark("GameScene.create: completed");
 
 	}
 	
