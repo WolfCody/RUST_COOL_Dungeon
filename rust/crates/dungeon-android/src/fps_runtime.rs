@@ -5076,8 +5076,9 @@ mod tests {
             trigger_held: true,
         };
 
+        // Render halfway between the pre-shot and post-shot fixed poses.
         session
-            .step(1.0 / SIMULATION_HZ as f64, controls, false, false)
+            .step(1.5 / SIMULATION_HZ as f64, controls, false, false)
             .unwrap();
         let impact_state = session.state_snapshot();
         assert!(session.camera_impact > 0.99);
