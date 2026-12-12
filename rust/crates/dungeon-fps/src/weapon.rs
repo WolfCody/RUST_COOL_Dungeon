@@ -622,7 +622,10 @@ mod tests {
                 break;
             }
         }
-        assert!(jammed, "a sustained hot burst should eventually cause stoppage");
+        assert!(
+            jammed,
+            "a sustained hot burst should eventually cause stoppage"
+        );
         let magazine = gun.magazine();
         for _ in 0..24 {
             let frame = gun
