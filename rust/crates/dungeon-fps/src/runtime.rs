@@ -748,6 +748,13 @@ impl FpsRuntime {
         let player_alive = self.player_health.vitals().is_alive();
         let mut enemy_frames = Vec::with_capacity(self.enemies.len());
         let mut enemy_attacks: Vec<EnemyAttackEvent> = Vec::new();
+        // A player firearm report is an authoritative noise stimulus. Enemies
+        // that cannot see the player can still investigate the last shot position.
+        let player_shot_noise = weapon_frame.shot.map(|_| NoiseStimulus {
+            source_id: player_id,
+            position: player_position,
+            intensity: 0.92,
+        });
 
         for (enemy_index, enemy) in self.enemies.iter_mut().enumerate() {
             let sense = input
@@ -769,7 +776,7 @@ impl FpsRuntime {
                     .get(enemy_index)
                     .copied()
                     .unwrap_or(1.0),
-                noise: sense.noise,
+                noise: sense.noise.or(player_shot_noise),
             };
             let brain_frame = enemy
                 .brain
