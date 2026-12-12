@@ -3209,7 +3209,7 @@ mod tests {
         };
         let end = RenderCameraState {
             pose: CameraPose::new(
-                CameraVec3::new(3.0, 4.0, 1.0),
+                CameraVec3::new(1.2, 2.2, 0.6),
                 1.0_f32.to_radians(),
                 0.2,
                 1.52,
@@ -3220,9 +3220,9 @@ mod tests {
         };
 
         let middle = start.interpolate(end, 0.5);
-        assert!((middle.pose.position.x - 2.0).abs() < 0.0001);
-        assert!((middle.pose.position.y - 3.0).abs() < 0.0001);
-        assert!((middle.pose.position.z - 0.75).abs() < 0.0001);
+        assert!((middle.pose.position.x - 1.1).abs() < 0.0001);
+        assert!((middle.pose.position.y - 2.1).abs() < 0.0001);
+        assert!((middle.pose.position.z - 0.55).abs() < 0.0001);
         assert!(middle.pose.yaw_radians.abs() < 0.0001);
         assert!(middle.pose.pitch_radians.abs() < 0.0001);
         assert!(middle.roll_radians.abs() < 0.0001);
@@ -3909,10 +3909,7 @@ mod tests {
             RAT_SHADOW_DATA_START,
             RAT_BILLBOARD_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS
         );
-        assert_eq!(
-            OUTPUT_FLOATS,
-            PROJECTILE_RENDER_DATA_START + MAX_PROJECTILE_VISUALS * PROJECTILE_RENDER_DATA_STRIDE
-        );
+        assert_eq!(OUTPUT_FLOATS, RENDER_CAMERA_OFFSET_X_INDEX + 1);
         assert_eq!(RAT_BILLBOARD_DATA_START, 849);
         assert_eq!(RAT_SHADOW_DATA_START, 1_809);
         assert_eq!(VIEWMODEL_MATRIX_START, 2_769);
@@ -3982,10 +3979,7 @@ mod tests {
             RAT_SHADOW_DATA_START,
             RAT_BILLBOARD_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS
         );
-        assert_eq!(
-            OUTPUT_FLOATS,
-            PROJECTILE_RENDER_DATA_START + MAX_PROJECTILE_VISUALS * PROJECTILE_RENDER_DATA_STRIDE
-        );
+        assert_eq!(OUTPUT_FLOATS, RENDER_CAMERA_OFFSET_X_INDEX + 1);
         assert_eq!(RAT_BILLBOARD_DATA_START, 849);
         assert_eq!(RAT_SHADOW_DATA_START, 1_809);
         assert_eq!(VIEWMODEL_MATRIX_START, 2_769);
