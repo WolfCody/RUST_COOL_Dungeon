@@ -104,6 +104,8 @@ pub struct WeaponState {
     heat: f32,
     /// Forced cooling lockout after sustained fire.
     overheat_remaining: f32,
+    jammed: bool,
+    jam_clear_remaining: Option<f32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -144,6 +146,8 @@ pub struct WeaponFrame {
     pub overheated: bool,
     /// Normalized progress through the forced cooling lockout.
     pub overheat_progress: f32,
+    /// A heat-induced cycling stoppage that must be cleared with the reload action.
+    pub jammed: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -181,6 +185,8 @@ impl WeaponState {
             shot_sequence: 0,
             heat: 0.0,
             overheat_remaining: 0.0,
+            jammed: false,
+            jam_clear_remaining: None,
         })
     }
 
@@ -217,13 +223,17 @@ impl WeaponState {
     }
 
     pub const fn is_reloading(self) -> bool {
-        self.reload_remaining.is_some()
+        self.reload_remaining.is_some() || self.jam_clear_remaining.is_some()
     }
 
     /// Begin a reload. Ammo is transferred only after the full reload timer.
     pub fn start_reload(&mut self) -> Result<(), WeaponError> {
-        if self.reload_remaining.is_some() {
+        if self.reload_remaining.is_some() || self.jam_clear_remaining.is_some() {
             return Err(WeaponError::AlreadyReloading);
+        }
+        if self.jammed {
+            self.jam_clear_remaining = Some(0.55);
+            return Ok(());
         }
         if self.magazine >= self.spec.magazine_capacity {
             return Err(WeaponError::MagazineFull);
@@ -326,6 +336,20 @@ impl WeaponState {
 
         let mut reload_finished = false;
         let mut reloaded_rounds = 0;
+        if let Some(remaining) = self.jam_clear_remaining {
+            let updated = remaining - delta_seconds;
+            if updated <= 0.0 {
+                self.jam_clear_remaining = None;
+                self.jammed = false;
+                if self.magazine < self.spec.magazine_capacity && self.reserve > 0 {
+                    self.reload_remaining = Some(self.spec.reload_seconds);
+                } else {
+                    reload_finished = true;
+                }
+            } else {
+                self.jam_clear_remaining = Some(updated);
+            }
+        }
         if let Some(remaining) = self.reload_remaining {
             let updated = remaining - delta_seconds;
             if updated <= 0.0 {
@@ -365,13 +389,19 @@ impl WeaponState {
         } else {
             self.reload_remaining
                 .map(|remaining| (1.0 - remaining / self.spec.reload_seconds).clamp(0.0, 1.0))
-                .unwrap_or(0.0)
+                .unwrap_or_else(|| {
+                    self.jam_clear_remaining
+                        .map(|remaining| (1.0 - remaining / 0.55) * 0.25)
+                        .unwrap_or(0.0)
+                })
         };
 
         let trigger_edge = input.trigger_held && !self.trigger_was_held;
         let trigger_ready = input.trigger_held
             && (!self.spec.semi_automatic || trigger_edge)
             && self.reload_remaining.is_none()
+            && self.jam_clear_remaining.is_none()
+            && !self.jammed
             && self.fire_cooldown <= f32::EPSILON
             && self.overheat_remaining <= 0.0
             && self.magazine > 0;
@@ -384,6 +414,10 @@ impl WeaponState {
                 self.overheat_remaining = LOCKOUT_SECONDS;
             }
             let (camera_pitch_kick, camera_yaw_kick) = self.apply_camera_kick();
+            let jam_probability = ((self.heat - 0.72) * 0.22).clamp(0.0, 0.06);
+            if deterministic_jam_roll(self.shot_sequence) < jam_probability {
+                self.jammed = true;
+            }
             Some(ShotEvent {
                 magazine_after: self.magazine,
                 recoil_after: self.recoil,
@@ -408,7 +442,7 @@ impl WeaponState {
             recoil_yaw: self.recoil_yaw,
             recoil_roll: self.recoil_roll,
             reload_progress,
-            reloading: self.reload_remaining.is_some(),
+            reloading: self.reload_remaining.is_some() || self.jam_clear_remaining.is_some(),
             empty: self.magazine == 0,
             heat: self.heat,
             overheated: self.overheat_remaining > 0.0,
@@ -417,8 +451,21 @@ impl WeaponState {
             } else {
                 0.0
             },
+            jammed: self.jammed,
         })
     }
+}
+
+
+/// Stable per-shot pseudo-random value in [0, 1), independent of platform RNGs.
+fn deterministic_jam_roll(sequence: u64) -> f32 {
+    let mut value = sequence ^ 0x9E37_79B9_7F4A_7C15;
+    value ^= value >> 30;
+    value = value.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    value ^= value >> 27;
+    value = value.wrapping_mul(0x94D0_49BB_1331_11EB);
+    value ^= value >> 31;
+    (value >> 40) as f32 / 16_777_216.0
 }
 
 impl core::fmt::Display for WeaponError {
@@ -622,6 +669,52 @@ mod tests {
             gun.advance(1.0 / 120.0, WeaponInput::default()).unwrap();
         }
         assert!(gun.recoil() < before);
+    }
+
+    #[test]
+    fn hot_weapon_can_stoppage_and_reload_action_clears_it() {
+        let mut gun = weapon();
+        gun.heat = 1.0;
+        gun.shot_sequence = 9;
+        let fired = gun
+            .advance(STEP, WeaponInput { trigger_held: true })
+            .unwrap();
+        assert!(fired.shot.is_some());
+        assert!(fired.jammed);
+        assert!(fired.overheated);
+
+        gun.start_reload().unwrap();
+        assert!(gun.is_reloading());
+        for _ in 0..70 {
+            gun.advance(STEP, WeaponInput::default()).unwrap();
+        }
+        assert!(!gun.jammed);
+        assert!(gun.is_reloading(), "clearing the stoppage should resume reload");
+
+        for _ in 0..300 {
+            gun.advance(STEP, WeaponInput::default()).unwrap();
+        }
+        assert!(!gun.is_reloading());
+        assert!(!gun.is_overheated());
+        let resumed = gun
+            .advance(STEP, WeaponInput { trigger_held: true })
+            .unwrap();
+        assert!(resumed.shot.is_some());
+    }
+
+    #[test]
+    fn jammed_weapon_cannot_fire_or_consume_rounds() {
+        let mut gun = weapon();
+        gun.jammed = true;
+        let magazine = gun.magazine();
+        for _ in 0..20 {
+            let frame = gun
+                .advance(STEP, WeaponInput { trigger_held: true })
+                .unwrap();
+            assert!(frame.shot.is_none());
+            assert!(frame.jammed);
+        }
+        assert_eq!(gun.magazine(), magazine);
     }
 
     #[test]
