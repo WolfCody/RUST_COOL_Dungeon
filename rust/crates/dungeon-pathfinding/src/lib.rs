@@ -1386,15 +1386,24 @@ mod tests {
 
     #[test]
     fn flee_step_retries_only_when_the_selected_tile_is_occupied() {
-        let width = 7;
-        let height = 7;
-        let current = PointI::new(3, 3);
-        let threat = PointI::new(3, 1);
+        // Keep the escape corridor finite and explicit: the first valid
+        // retreat is the cell immediately beyond the current position.
+        let width = 5;
+        let height = 1;
+        let current = PointI::new(2, 0);
+        let threat = PointI::new(0, 0);
         let mut first_passable = vec![true; width * height];
-        let first_step =
-            get_step_back(width, height, &mut first_passable, current, threat, 8, true)
-                .unwrap()
-                .expect("open grid must provide an initial retreat step");
+        let first_step = get_step_back(
+            width,
+            height,
+            &mut first_passable,
+            current,
+            threat,
+            1,
+            true,
+        )
+        .unwrap()
+        .expect("the open corridor must provide an initial retreat step");
         let first_index = first_step.y as usize * width + first_step.x as usize;
 
         let mut occupied = vec![false; width * height];
@@ -1409,7 +1418,7 @@ mod tests {
                 &mut expected_passable,
                 current,
                 threat,
-                8,
+                1,
                 true,
             )
             .unwrap();
@@ -1433,7 +1442,7 @@ mod tests {
                 height,
                 current,
                 from: threat,
-                lookahead: 8,
+                lookahead: 1,
                 can_approach_from_pos: true,
                 chars: true,
             },
