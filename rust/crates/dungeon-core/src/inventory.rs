@@ -152,6 +152,7 @@ pub enum CollectOutcome {
 pub enum CollectError {
     NoCapacity,
     WouldCreateCycle,
+    QuantityOverflow,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -334,7 +335,13 @@ impl Bag {
                 .find(|stored| pending.is_similar(stored))
             {
                 let added_quantity = pending.quantity;
-                existing.quantity = existing.quantity.wrapping_add(added_quantity);
+                let Some(merged_quantity) = existing.quantity.checked_add(added_quantity) else {
+                    return Err(CollectFailure {
+                        reason: CollectError::QuantityOverflow,
+                        item: pending,
+                    });
+                };
+                existing.quantity = merged_quantity;
                 return Ok(CollectOutcome::Merged {
                     destination_bag: self.id,
                     into_item: existing.instance_id,
@@ -778,6 +785,24 @@ mod tests {
 
     fn bag_item(id: u64, kind: u64, capacity: usize) -> ItemStack {
         ItemStack::new_bag(id, kind, kind, capacity)
+    }
+
+    #[test]
+    fn stack_merge_overflow_returns_incoming_item_without_corrupting_inventory() {
+        let mut bag = Bag::new(99, 4);
+        bag.collect(item(1, 7, i32::MAX, true), InventoryContext::default())
+            .unwrap();
+
+        let failure = bag
+            .collect(item(2, 7, 1, true), InventoryContext::default())
+            .expect_err("overflowing stack merge must be rejected");
+
+        assert_eq!(failure.reason, CollectError::QuantityOverflow);
+        assert_eq!(failure.item.instance_id, 2);
+        assert_eq!(failure.item.quantity, 1);
+        assert_eq!(bag.len(), 1);
+        assert_eq!(bag.items()[0].instance_id, 1);
+        assert_eq!(bag.items()[0].quantity, i32::MAX);
     }
 
     #[test]
