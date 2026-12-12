@@ -144,36 +144,28 @@ public class SewerLevel extends RegularLevel {
 	
 	@Override
 	public boolean activateTransition(Hero hero, LevelTransition transition) {
-		if (transition.type == LevelTransition.Type.SURFACE){
-			if (hero.belongings.getItem( Amulet.class ) == null) {
-				Game.runOnRenderThread(new Callback() {
-					@Override
-					public void call() {
-						GameScene.show( new WndMessage( Messages.get(hero, "leave") ) );
-					}
-				});
-				return false;
-			} else {
-				Statistics.ascended = true;
-				Game.switchScene(SurfaceScene.class, new Game.SceneChangeCallback() {
-					@Override
-					public void beforeCreate() {
+		if (transition.type == LevelTransition.Type.SURFACE
+				&& hero.belongings.getItem(Amulet.class) != null) {
+			// Preserve the original win condition for players who have recovered the Amulet.
+			Statistics.ascended = true;
+			Game.switchScene(SurfaceScene.class, new Game.SceneChangeCallback() {
+				@Override
+				public void beforeCreate() {
+				}
 
-					}
-
-					@Override
-					public void afterCreate() {
-						Badges.validateHappyEnd();
-						Dungeon.win( Amulet.class );
-						Dungeon.deleteGame( GamesInProgress.curSlot, true );
-						Badges.saveGlobal();
-					}
-				});
-				return true;
-			}
-		} else {
-			return super.activateTransition(hero, transition);
+				@Override
+				public void afterCreate() {
+					Badges.validateHappyEnd();
+					Dungeon.win(Amulet.class);
+					Dungeon.deleteGame(GamesInProgress.curSlot, true);
+					Badges.saveGlobal();
+				}
+			});
+			return true;
 		}
+
+		// Without the Amulet, the surface is a playable floor 0.
+		return super.activateTransition(hero, transition);
 	}
 
 	@Override
