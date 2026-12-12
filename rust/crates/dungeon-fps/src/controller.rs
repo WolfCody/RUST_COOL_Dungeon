@@ -226,8 +226,10 @@ impl<'a> GridCollision<'a> {
 
     /// Match Level.adjacent: Chebyshev distance of exactly one cell.
     pub fn cells_adjacent(self, first: usize, second: usize) -> bool {
-        let area = self.width.checked_mul(self.height);
-        if area.is_none_or(|area| first >= area || second >= area) {
+        let Some(area) = self.width.checked_mul(self.height) else {
+            return false;
+        };
+        if first >= area || second >= area {
             return false;
         }
         let first_x = first % self.width;
@@ -237,6 +239,10 @@ impl<'a> GridCollision<'a> {
         first != second
             && first_x.abs_diff(second_x) <= 1
             && first_y.abs_diff(second_y) <= 1
+    }
+
+    pub fn has_ballistica_flags(self) -> bool {
+        self.ballistica_solid.is_some() && self.passable.is_some() && self.avoid.is_some()
     }
 
     /// Return the first collision cell for the legacy MAGIC_BOLT trace.
