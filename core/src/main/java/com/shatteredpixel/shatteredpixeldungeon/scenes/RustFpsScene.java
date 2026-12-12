@@ -1545,7 +1545,6 @@ public final class RustFpsScene extends PixelScene {
                     && screenY > height * 0.22f && screenY < height * 0.78f;
             boolean rightLookZone = screenX >= width * 0.48f
                     && screenY > height * 0.22f && screenY < height * 0.78f;
-            boolean rightFireZone = false;
 
             if (leftMovementZone && movementPointer == -1) {
                 movementPointer = pointer;
@@ -1553,18 +1552,6 @@ public final class RustFpsScene extends PixelScene {
                 movementOriginY = screenY;
                 moveForward = 0.0f;
                 moveRight = 0.0f;
-                return true;
-            }
-            if (rightFireZone && firePointer == -1) {
-                firePointer = pointer;
-                fireLastX = screenX;
-                fireLastY = screenY;
-                triggerHeld = true;
-                if (lookPointer == -1) {
-                    lookPointer = pointer;
-                    lookLastX = screenX;
-                    lookLastY = screenY;
-                }
                 return true;
             }
             if (rightLookZone && (lookPointer == -1
@@ -1915,6 +1902,11 @@ public final class RustFpsScene extends PixelScene {
             hudCamera.setToOrtho(false, width, height);
             shapes.setProjectionMatrix(hudCamera.combined);
             shapes.begin(ShapeRenderer.ShapeType.Filled);
+            // One compact operator-status plate unifies the recovered wolf portrait,
+            // HP readout and bar without introducing bright/glossy HUD styling.
+            shapes.setColor(0.018f, 0.020f, 0.022f, 0.82f);
+            shapes.rect(7.0f * uiScale, height - 82.0f * uiScale,
+                    barX + barWidth - 2.0f * uiScale, 72.0f * uiScale);
             shapes.setColor(0.025f, 0.028f, 0.032f, 0.96f);
             shapes.rect(barX, barY, barWidth, 9.0f * uiScale);
             // Smooth green -> amber -> red gradient. Full health is green;
@@ -1936,6 +1928,9 @@ public final class RustFpsScene extends PixelScene {
             shapes.begin(ShapeRenderer.ShapeType.Line);
             shapes.setColor(0.48f, 0.49f, 0.47f, 0.92f);
             shapes.rect(barX, barY, barWidth, 9.0f * uiScale);
+            shapes.setColor(0.30f, 0.31f, 0.29f, 0.82f);
+            shapes.rect(12.0f * uiScale, height - 74.0f * uiScale,
+                    60.0f * uiScale, 60.0f * uiScale);
             shapes.end();
 
             shapes.begin(ShapeRenderer.ShapeType.Filled);
