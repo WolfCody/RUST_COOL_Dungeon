@@ -77,7 +77,7 @@ The FPS runtime owns four real-time debuff timers. Weakness reduces operator fir
 ## Suggested implementation order
 
 1. Complete DM100 accuracy/damage parity and visible lightning zap presentation on top of the current ranged attack event.
-2. Generalize the event for Warlock and the three Shaman variants; add the corresponding timed debuffs.
+2. Finish Shaman/Warlock source parity: MAGIC_BOLT path collision and visible zap/audio, exact hit rolls and campaign RNG integration, and Degrade's item-upgrade reduction once upgrade levels are part of the Rust snapshot.
 3. Implement Scorpio projectile collision and retreat behavior.
 4. Implement Eye's multi-target charged beam and DM200/DM201 gas fields.
 5. Implement Necromancer's owned summon and healing/adrenaline behavior, including actor registration and death cleanup.
