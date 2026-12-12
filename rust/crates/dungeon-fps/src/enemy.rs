@@ -546,6 +546,14 @@ impl EnemyBrain {
             0.08
         } else {
             match self.mode {
+                EnemyMode::Chasing
+                    if self.config.attack_style == EnemyAttackStyle::MagicBolt
+                        && !perception.magic_bolt_path_clear =>
+                {
+                    // A blocked caster must close distance/reposition instead of
+                    // stopping at its normal ranged attack radius.
+                    self.config.melee_range * 0.8
+                }
                 EnemyMode::Chasing => self.config.attack_range * 0.9,
                 EnemyMode::Investigating => 0.08,
                 _ => 0.0,
@@ -757,6 +765,7 @@ mod tests {
         let blocked = ai.advance(STEP, sense, collision).unwrap();
         assert_eq!(blocked.mode, EnemyMode::Chasing);
         assert!(!blocked.attack_windup_started);
+        assert!(blocked.position.x > 2.0, "blocked caster should reposition");
 
         sense.magic_bolt_path_clear = true;
         let clear = ai.advance(STEP, sense, collision).unwrap();
