@@ -2902,6 +2902,42 @@ mod world_surface_ray_tests {
     }
 
     #[test]
+    fn viewmodel_muzzle_is_reprojected_without_changing_its_screen_ray() {
+        let camera = CameraVec3::new(4.5, 5.5, 0.55);
+        let rendered_muzzle = CameraVec3::new(6.7, 5.95, 0.18);
+        let projected =
+            project_muzzle_to_near_camera_plane(camera, rendered_muzzle, 0.14).unwrap();
+
+        let original = [
+            rendered_muzzle.x - camera.x,
+            rendered_muzzle.y - camera.y,
+            rendered_muzzle.z - camera.z,
+        ];
+        let actual = [
+            projected.x - camera.x,
+            projected.y - camera.y,
+            projected.z - camera.z,
+        ];
+        let original_length =
+            (original[0] * original[0] + original[1] * original[1] + original[2] * original[2])
+                .sqrt();
+        let actual_length =
+            (actual[0] * actual[0] + actual[1] * actual[1] + actual[2] * actual[2]).sqrt();
+        let cross = [
+            original[1] * actual[2] - original[2] * actual[1],
+            original[2] * actual[0] - original[0] * actual[2],
+            original[0] * actual[1] - original[1] * actual[0],
+        ];
+        let angular_error = (cross[0] * cross[0] + cross[1] * cross[1] + cross[2] * cross[2])
+            .sqrt()
+            / (original_length * actual_length);
+
+        assert!((actual_length - 0.14).abs() < 0.0001);
+        assert!(angular_error < 0.0001, "muzzle screen ray changed: {angular_error}");
+        assert!(actual_length < original_length * 0.1);
+    }
+
+    #[test]
     fn steep_rays_stop_at_the_floor_and_ceiling_planes() {
         let width = 7;
         let height = 7;
