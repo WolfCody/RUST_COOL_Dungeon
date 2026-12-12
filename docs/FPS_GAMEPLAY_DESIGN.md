@@ -17,9 +17,9 @@ Use a real-time simulation and independent render loop:
 1. Collect Android touch/gyro events and build one input snapshot.
 2. Advance simulation using a bounded fixed-step accumulator.
 3. Update continuous player movement, view angles and collision.
-4. Update enemies, hazards and projectiles from elapsed simulation time.
+4. Update enemies and hazards; advance only attacks that explicitly use simulated projectiles.
 5. Advance weapon fire/reload/recoil state.
-6. Resolve raycasts, projectile collisions, damage and death events.
+6. Resolve player camera-origin hitscan, hostile projectile collisions, damage and death events.
 7. Publish an immutable world snapshot to the renderer.
 8. Render at the display refresh rate, interpolating between simulation states.
 
@@ -60,9 +60,11 @@ Weapon handling runs in seconds or simulation steps, never in legacy actor turns
 
 - Automatic and semi-automatic weapons support continuous trigger input, fire cadence, magazine/reserve ammunition and reload duration.
 - Recoil changes weapon/camera presentation and subsequent aim according to game balance; recovery is time-based.
-- Spread, projectile speed, penetration, damage and falloff are gameplay parameters, not claims about real firearms.
-- Use hitscan rays for weapons intended to feel immediate; use simulated projectiles where travel time and visible trajectories matter.
-- Resolve shot results through Rust gameplay collision and damage systems. The renderer may display muzzle flash, tracers, impact sparks, shell ejection and reload animation, but must not decide hits or mutate health.
+- Spread, penetration, damage and falloff are gameplay parameters, not claims about real firearms.
+- Player firearms such as the AK-102 and Saiga-12 use camera-origin hitscan. The nearest target cylinder before the first blocking world surface is selected on the firing fixed step, and Rust applies damage immediately.
+- The player's tracer is presentation-only: its head animates from the weapon muzzle to the resolved target, wall/floor/ceiling, or maximum-range endpoint. It has no collision or damage authority.
+- Keep simulated projectile entities for hostile ranged attacks and mechanics that explicitly require travel time; ordinary player firearm bullets are not simulated.
+- Rust owns player hit selection, world occlusion, damage and death. The renderer may display muzzle flash, the cosmetic player tracer, hostile projectiles, impact sparks, shell ejection and reload animation, but must not decide hits or mutate health.
 - Give unmistakable feedback for dry fire, reload start/end, hits, armor, critical damage and death.
 
 ### Hardcore fairness and speed

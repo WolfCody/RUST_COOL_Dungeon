@@ -17,7 +17,10 @@ pub mod runtime;
 pub mod target_damage;
 pub mod weapon;
 
-pub use combat::{advance_combat, CombatError, CombatFrame, CombatProfile, ShotImpact};
+pub use combat::{
+    advance_combat, advance_combat_with_spread_multiplier, CombatError, CombatFrame, CombatProfile,
+    ShotImpact,
+};
 pub use controller::{ControlInput, ControllerConfig, GridCollision, PlayerController, Vec2};
 pub use enemy::{
     EnemyAttackEvent, EnemyAttackStyle, EnemyBrain, EnemyConfig, EnemyError, EnemyFrame, EnemyMode,
@@ -30,7 +33,7 @@ pub use projectile::{
 pub use ray::{AimRay, Vec3};
 pub use runtime::{
     FpsDamageFeedback, FpsEnemyFrame, FpsEnemySense, FpsEnemyUnit, FpsRuntime, FpsRuntimeError,
-    FpsRuntimeFrame, FpsStepInput,
+    FpsRuntimeFrame, FpsStepInput, ShotTracer,
 };
 pub use target_damage::{FpsDamageEvent, FpsDamageKind, FpsTargetState, TargetDamageError};
 pub use weapon::{WeaponFrame, WeaponInput, WeaponSpec, WeaponState, AK47_GAMEPLAY_PROFILE};

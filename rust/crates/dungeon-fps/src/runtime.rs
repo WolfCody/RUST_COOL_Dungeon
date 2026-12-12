@@ -6,13 +6,13 @@
 //! them together at one fixed simulation step. It has no Android/JNI or render
 //! dependency, making it suitable for a coarse-grained platform bridge.
 
-use crate::combat::{CombatError, CombatProfile, ShotImpact};
+use crate::combat::{advance_combat_with_spread_multiplier, CombatError, CombatProfile, ShotImpact};
 use crate::controller::{ControlInput, ControllerError, GridCollision, PlayerController, Vec2};
 use crate::enemy::{
     EnemyAttackEvent, EnemyAttackStyle, EnemyBrain, EnemyError, EnemyFrame, EnemyPerception,
     EnemyStatusEffect, NoiseStimulus,
 };
-use crate::hitscan::{resolve_hitscan, CylinderHitbox, HitscanHit};
+use crate::hitscan::CylinderHitbox;
 use crate::projectile::{
     DirectedProjectileShot, Projectile, ProjectileError, ProjectileImpact, ProjectileSystem,
 };
@@ -232,6 +232,17 @@ impl FpsDamageFeedback {
     }
 }
 
+/// A cosmetic tracer for a shot already resolved by the camera-origin hitscan.
+///
+/// This record has no collision or damage authority. The renderer may animate
+/// it from the weapon muzzle to the fixed hit/world endpoint.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ShotTracer {
+    pub muzzle: Vec3,
+    pub end: Vec3,
+    pub impact: bool,
+}
+
 /// Immutable output from one fixed simulation step.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FpsRuntimeFrame {
@@ -242,11 +253,13 @@ pub struct FpsRuntimeFrame {
     pub player_alive: bool,
     pub aim_ray: AimRay,
     pub weapon: WeaponFrame,
-    /// First enemy impact resolved by a travelling projectile during this step.
+    /// Nearest target impact resolved immediately on the firing simulation step.
     pub shot: Option<ShotImpact>,
-    /// All target and world impacts produced by the travelling projectiles.
+    /// Presentation-only tracer; does not participate in collision or damage.
+    pub tracer: Option<ShotTracer>,
+    /// Collision impacts from simulated hostile projectiles.
     pub projectile_impacts: Vec<ProjectileImpact>,
-    /// Immutable render snapshot of the still-active projectile entities.
+    /// Render snapshot of simulated hostile projectiles only.
     pub projectiles: Vec<Projectile>,
     pub enemies: Vec<FpsEnemyFrame>,
     pub damage: Vec<FpsDamageFeedback>,
@@ -292,7 +305,6 @@ pub struct FpsRuntime {
     player_health: FpsTargetState,
     weapon: WeaponState,
     combat_profile: CombatProfile,
-    projectiles: ProjectileSystem,
     enemy_projectiles: ProjectileSystem,
     enemies: Vec<FpsEnemyUnit>,
     player_status_effects: PlayerStatusEffects,
@@ -326,7 +338,6 @@ impl FpsRuntime {
             player_health,
             weapon,
             combat_profile,
-            projectiles: ProjectileSystem::new(),
             enemy_projectiles: ProjectileSystem::with_first_id(1 << 63),
             enemies,
             player_status_effects: PlayerStatusEffects::default(),
@@ -443,8 +454,9 @@ impl FpsRuntime {
         &self.enemies
     }
 
+    /// Active simulated hostile projectiles; player firearms use immediate hitscan.
     pub fn projectiles(&self) -> &[Projectile] {
-        self.projectiles.active()
+        self.enemy_projectiles.active()
     }
 
     /// Advance movement, weapon, hitscan, enemy AI and damage as one transaction.
@@ -490,66 +502,74 @@ impl FpsRuntime {
             .map(FpsEnemyUnit::hitbox)
             .collect();
 
-        let weapon_frame = self
-            .weapon
-            .advance(input.delta_seconds, input.weapon)
-            .map_err(|error| FpsRuntimeError::Combat(CombatError::Weapon(error)))?;
-        if let Some(mut shot) = weapon_frame.shot {
-            shot.spread_radians =
-                (shot.spread_radians * self.player_status_effects.spread_multiplier()).min(0.5);
-            let shot_damage = self
-                .player_status_effects
-                .outgoing_damage(self.combat_profile.damage);
-            // Use the same live target cylinders and wall occlusion as damage
-            // resolution to select a target-specific convergence plane.
-            let aim_target_distance = if input
-                .wall_distance
-                .is_some_and(|distance| !distance.is_finite() || distance <= 0.0)
-            {
-                // Let spawn_shot preserve the established Projectile error
-                // mapping for malformed wall distances.
-                None
-            } else {
-                resolve_hitscan(
-                    aim_ray,
-                    &hitboxes,
-                    self.combat_profile.max_range,
-                    input.wall_distance,
-                )
-                .map_err(|error| FpsRuntimeError::Combat(CombatError::Hitscan(error)))?
-                .map(|hit| hit.distance.max(0.001))
-            };
-            self.projectiles
-                .spawn_shot(
-                    aim_ray,
-                    shot,
-                    shot_damage,
-                    self.combat_profile.max_range,
-                    input.wall_distance,
-                    aim_target_distance,
-                    input.muzzle_position,
-                )
-                .map_err(FpsRuntimeError::Projectile)?;
-        }
-        let mut projectile_impacts = self
-            .projectiles
-            .advance(input.delta_seconds, &hitboxes, collision)
-            .map_err(FpsRuntimeError::Projectile)?;
+        let shot_damage = self
+            .player_status_effects
+            .outgoing_damage(self.combat_profile.damage);
+        let combat_profile = CombatProfile {
+            damage: shot_damage,
+            ..self.combat_profile
+        };
+        let combat_frame = advance_combat_with_spread_multiplier(
+            &mut self.weapon,
+            input.delta_seconds,
+            input.weapon,
+            aim_ray,
+            &hitboxes,
+            input.wall_distance,
+            combat_profile,
+            self.player_status_effects.spread_multiplier(),
+        )
+        .map_err(FpsRuntimeError::Combat)?;
+        let weapon_frame = combat_frame.weapon;
+        let first_target_impact = combat_frame.impact;
 
-        let mut damage = Vec::new();
-        let mut first_target_impact = None;
-        for projectile_impact in projectile_impacts.iter().copied() {
-            let Some(target_id) = projectile_impact.target_id else {
-                continue;
+        // Hitscan target selection and damage are complete on this fixed step.
+        // The tracer below only animates from the muzzle to that fixed endpoint.
+        let tracer = if weapon_frame.shot.is_some() {
+            let muzzle = input.muzzle_position.unwrap_or(aim_ray.origin);
+            if !muzzle.x.is_finite() || !muzzle.y.is_finite() || !muzzle.z.is_finite() {
+                return Err(FpsRuntimeError::Combat(CombatError::InvalidMuzzlePosition));
+            }
+            let direction = aim_ray.direction.normalized().map_err(|error| {
+                FpsRuntimeError::Combat(CombatError::Hitscan(match error {
+                    crate::ray::RayError::NonFiniteInput =>
+                        crate::hitscan::HitscanError::NonFiniteRay,
+                    crate::ray::RayError::ZeroDirection =>
+                        crate::hitscan::HitscanError::ZeroDirection,
+                }))
+            })?;
+            let max_distance = self.combat_profile.max_range;
+            let end = if let Some(impact) = first_target_impact {
+                impact.hit.point
+            } else {
+                let distance = input.wall_distance.unwrap_or(max_distance).min(max_distance);
+                Vec3::new(
+                    aim_ray.origin.x + direction.x * distance,
+                    aim_ray.origin.y + direction.y * distance,
+                    aim_ray.origin.z + direction.z * distance,
+                )
             };
-            let impact = ShotImpact {
-                hit: HitscanHit {
-                    target_id,
-                    distance: projectile_impact.segment_distance,
-                    point: projectile_impact.position,
-                },
-                damage: projectile_impact.damage,
-            };
+            let dx = end.x - muzzle.x;
+            let dy = end.y - muzzle.y;
+            let dz = end.z - muzzle.z;
+            let length_squared = dx * dx + dy * dy + dz * dz;
+            if !length_squared.is_finite() {
+                return Err(FpsRuntimeError::Combat(CombatError::InvalidMuzzlePosition));
+            }
+            let world_impact =
+                input.wall_distance.is_some_and(|distance| distance <= max_distance);
+            (length_squared > 0.000001).then_some(ShotTracer {
+                muzzle,
+                end,
+                impact: first_target_impact.is_some() || world_impact,
+            })
+        } else {
+            None
+        };
+
+        let mut damage = Vec::with_capacity(combat_frame.impacts.len());
+        for impact in combat_frame.impacts.iter().copied() {
+            let target_id = impact.hit.target_id;
             let enemy = self
                 .enemies
                 .iter_mut()
@@ -569,7 +589,6 @@ impl FpsRuntime {
                 enemy.brain.mark_dead();
             }
             damage.push(FpsDamageFeedback::from_resolution(event, resolution));
-            first_target_impact.get_or_insert(impact);
         }
 
         let player_position = self.player.position();
@@ -593,11 +612,11 @@ impl FpsRuntime {
                 half_height: 0.68,
             });
         }
-        let hostile_impacts = self
+        let projectile_impacts = self
             .enemy_projectiles
             .advance(input.delta_seconds, &hostile_targets, collision)
             .map_err(FpsRuntimeError::Projectile)?;
-        for impact in hostile_impacts.iter().copied() {
+        for impact in projectile_impacts.iter().copied() {
             if impact.target_id != Some(player_id) || !player_alive_before_projectiles {
                 continue;
             }
@@ -626,8 +645,6 @@ impl FpsRuntime {
                 self.player_status_effects.apply(effect);
             }
         }
-        projectile_impacts.extend(hostile_impacts);
-
         let player_position = self.player.position();
         let player_id = self.player_health.target_id();
         let player_alive = self.player_health.vitals().is_alive();
@@ -727,14 +744,9 @@ impl FpsRuntime {
             aim_ray,
             weapon: weapon_frame,
             shot: first_target_impact,
+            tracer,
             projectile_impacts,
-            projectiles: self
-                .projectiles
-                .active()
-                .iter()
-                .chain(self.enemy_projectiles.active().iter())
-                .copied()
-                .collect(),
+            projectiles: self.enemy_projectiles.active().to_vec(),
             enemies: enemy_frames,
             damage,
         })
@@ -1056,7 +1068,7 @@ mod tests {
     }
 
     #[test]
-    fn weapon_spawns_a_projectile_and_damage_waits_for_its_collision() {
+    fn hitscan_applies_damage_on_the_firing_step_and_tracer_is_visual_only() {
         let map = open_collision();
         let collision = GridCollision::new(20, 20, &map).unwrap();
         let mut game = runtime(Vec2::new(10.0, 13.0));
@@ -1069,22 +1081,28 @@ mod tests {
         let fired = game
             .step(input(STEP, true, &senses, None), collision)
             .unwrap();
-        assert!(fired.shot.is_none());
-        assert!(fired.damage.is_empty());
+        let hit = fired.shot.expect("hitscan resolves on the firing fixed step");
+        assert_eq!(hit.hit.target_id, 7);
+        assert_eq!(hit.damage, 18);
+        assert_eq!(fired.damage.len(), 1);
+        assert_eq!(fired.damage[0].hp_before, 40);
+        assert_eq!(fired.damage[0].hp_after, 22);
+        assert_eq!(fired.damage[0].event.kind, FpsDamageKind::PlayerFirearm);
         assert_eq!(fired.weapon.magazine, 2);
-        assert_eq!(fired.projectiles.len(), 1);
+        assert_eq!(game.enemies()[0].health().vitals().hp(), 22);
+        assert!(fired.projectiles.is_empty());
+        let trace = fired.tracer.expect("shot emits a visual-only tracer");
+        assert_eq!(trace.muzzle, fired.aim_ray.origin);
+        assert_eq!(trace.end, hit.hit.point);
+        assert!(trace.impact);
+        assert_eq!(fired.enemies[0].brain.mode, EnemyMode::Chasing);
 
-        let impact = game
+        let cooldown = game
             .step(input(STEP, false, &senses, None), collision)
             .unwrap();
-        assert_eq!(impact.shot.unwrap().hit.target_id, 7);
-        assert_eq!(impact.damage.len(), 1);
-        assert_eq!(impact.damage[0].hp_before, 40);
-        assert_eq!(impact.damage[0].hp_after, 22);
-        assert_eq!(impact.damage[0].event.kind, FpsDamageKind::PlayerFirearm);
-        assert_eq!(game.enemies()[0].health().vitals().hp(), 22);
-        assert!(impact.projectiles.is_empty());
-        assert_eq!(impact.enemies[0].brain.mode, EnemyMode::Chasing);
+        assert!(cooldown.shot.is_none());
+        assert!(cooldown.damage.is_empty());
+        assert!(cooldown.tracer.is_none());
     }
 
     #[test]
@@ -1186,7 +1204,9 @@ mod tests {
 
         assert_eq!(
             error,
-            FpsRuntimeError::Projectile(ProjectileError::InvalidShot)
+            FpsRuntimeError::Combat(CombatError::Hitscan(
+                crate::hitscan::HitscanError::InvalidOcclusionDistance
+            ))
         );
         assert_eq!(game, before);
     }

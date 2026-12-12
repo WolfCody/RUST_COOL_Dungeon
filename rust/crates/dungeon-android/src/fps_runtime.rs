@@ -33,7 +33,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
-const PROJECTILE_MUZZLE_VIEW_DEPTH: f32 = 0.14;
+const SHOT_TRACER_MUZZLE_VIEW_DEPTH: f32 = 0.14;
 const SIMULATION_HZ: u32 = 120;
 const MAX_FRAME_SECONDS: f64 = 0.25;
 const MAX_STEPS_PER_FRAME: u32 = 8;
@@ -103,7 +103,10 @@ const STATUS_VULNERABLE_INDEX: usize = STATUS_WEAKNESS_INDEX + 1;
 const STATUS_HEX_INDEX: usize = STATUS_VULNERABLE_INDEX + 1;
 const STATUS_DEGRADE_INDEX: usize = STATUS_HEX_INDEX + 1;
 const STATUS_CRIPPLE_INDEX: usize = STATUS_DEGRADE_INDEX + 1;
-const OUTPUT_FLOATS: usize = STATUS_CRIPPLE_INDEX + 1;
+/// Appended player tracer data preserves every existing JNI offset.
+const SHOT_TRACER_DATA_START: usize = STATUS_CRIPPLE_INDEX + 1;
+const SHOT_TRACER_DATA_STRIDE: usize = 8;
+const OUTPUT_FLOATS: usize = SHOT_TRACER_DATA_START + SHOT_TRACER_DATA_STRIDE;
 const TRACER_LIFETIME_SECONDS: f32 = 0.075;
 const IMPACT_FX_LIFETIME_SECONDS: f32 = 0.12;
 const BOLT_CYCLE_SECONDS: f32 = 0.05;
@@ -266,9 +269,13 @@ struct AndroidFpsSession {
     last_reload_progress: f32,
     bolt_cycle_remaining: f32,
     muzzle_flash_remaining: f32,
-    /// Short additive world-space tracer effect, independent of hitscan damage.
+    /// Cosmetic player-shot tracer moving from muzzle to a fixed hitscan endpoint.
     tracer_remaining: f32,
+    tracer_start: Vec3,
+    tracer_head: Vec3,
+    tracer_direction: Vec3,
     tracer_end: Vec3,
+    tracer_speed: f32,
     /// Short visual-only spark burst at the authoritative hitscan impact/world surface.
     impact_position: Vec3,
     impact_remaining: f32,
@@ -604,7 +611,11 @@ impl AndroidFpsSession {
             bolt_cycle_remaining: 0.0,
             muzzle_flash_remaining: 0.0,
             tracer_remaining: 0.0,
+            tracer_start: Vec3::default(),
+            tracer_head: Vec3::default(),
+            tracer_direction: Vec3::default(),
             tracer_end: Vec3::default(),
+            tracer_speed: 0.0,
             impact_position: Vec3::default(),
             impact_remaining: 0.0,
             door_progress,
@@ -954,7 +965,7 @@ impl AndroidFpsSession {
         project_muzzle_to_near_camera_plane(
             camera_origin,
             transform.muzzle_position,
-            PROJECTILE_MUZZLE_VIEW_DEPTH,
+            SHOT_TRACER_MUZZLE_VIEW_DEPTH,
         )
     }
 
@@ -1041,6 +1052,15 @@ impl AndroidFpsSession {
             self.bolt_cycle_remaining = (self.bolt_cycle_remaining - fixed_delta).max(0.0);
             self.muzzle_flash_remaining = (self.muzzle_flash_remaining - fixed_delta).max(0.0);
             self.tracer_remaining = (self.tracer_remaining - fixed_delta).max(0.0);
+            if self.tracer_remaining > 0.0 {
+                let progress =
+                    1.0 - (self.tracer_remaining / TRACER_LIFETIME_SECONDS).clamp(0.0, 1.0);
+                self.tracer_head = Vec3::new(
+                    self.tracer_start.x + (self.tracer_end.x - self.tracer_start.x) * progress,
+                    self.tracer_start.y + (self.tracer_end.y - self.tracer_start.y) * progress,
+                    self.tracer_start.z + (self.tracer_end.z - self.tracer_start.z) * progress,
+                );
+            }
             self.impact_remaining = (self.impact_remaining - fixed_delta).max(0.0);
             for door in &self.world_mesh.door_panels {
                 if self.tile_types[door.cell] == OPEN_DOOR_TILE {
@@ -1075,8 +1095,8 @@ impl AndroidFpsSession {
                 .preview_aim_ray(fixed_delta, step_controls, collision)
                 .map_err(|error| error.to_string())?;
             let muzzle_position = self.muzzle_position_for_aim(shot_ray)?;
-            // Aim, wall occlusion and projectiles all originate at the exact
-            // camera position used by the rendered bodycam, including lean/sway.
+            // Aim and wall occlusion use the exact rendered bodycam camera
+            // position, including lean/sway; muzzle projection is tracer-only.
             let (_, _, _, camera_origin) = self.bodycam_camera_pose(shot_ray)?;
             shot_ray.origin = Vec3::new(camera_origin.x, camera_origin.y, camera_origin.z);
             let wall_distance = world_surface_distance(
@@ -1143,16 +1163,38 @@ impl AndroidFpsSession {
                 )
                 .map_err(|error| error.to_string())?;
 
-            // The visible projectile position is copied from Rust's authoritative
-            // entity after collision simulation; it is no longer a fabricated
-            // screen-space/tracer interpolation.
-            if let Some(projectile) = frame.projectiles.first() {
-                self.tracer_end = projectile.position;
-                self.tracer_remaining = TRACER_LIFETIME_SECONDS;
-            } else {
-                self.tracer_remaining = 0.0;
+            // Hitscan and damage are complete on this fixed step. Only the
+            // visual tracer head moves from the viewmodel muzzle socket to the
+            // fixed hit/world endpoint; hostile projectile entities stay separate.
+            if let Some(trace) = frame.tracer {
+                let dx = trace.end.x - trace.muzzle.x;
+                let dy = trace.end.y - trace.muzzle.y;
+                let dz = trace.end.z - trace.muzzle.z;
+                let length_squared = dx * dx + dy * dy + dz * dz;
+                if length_squared.is_finite() && length_squared > 0.000001 {
+                    let length = length_squared.sqrt();
+                    let inverse_length = length.recip();
+                    self.tracer_start = trace.muzzle;
+                    self.tracer_head = trace.muzzle;
+                    self.tracer_end = trace.end;
+                    self.tracer_direction = Vec3::new(
+                        dx * inverse_length,
+                        dy * inverse_length,
+                        dz * inverse_length,
+                    );
+                    self.tracer_speed = length / TRACER_LIFETIME_SECONDS;
+                    self.tracer_remaining = TRACER_LIFETIME_SECONDS;
+                } else {
+                    self.tracer_remaining = 0.0;
+                    self.tracer_speed = 0.0;
+                }
+                if trace.impact {
+                    self.impact_position = trace.end;
+                    self.impact_remaining = IMPACT_FX_LIFETIME_SECONDS;
+                }
             }
 
+            // Preserve impact feedback from simulated hostile projectiles.
             if let Some(impact) = frame.projectile_impacts.first() {
                 self.impact_position = impact.position;
                 self.impact_remaining = IMPACT_FX_LIFETIME_SECONDS;
@@ -1445,6 +1487,15 @@ impl AndroidFpsSession {
         snapshot[STATUS_CRIPPLE_INDEX] = self
             .runtime
             .player_status_effect_remaining(EnemyStatusEffect::Cripple);
+        snapshot[SHOT_TRACER_DATA_START] = self.tracer_head.x;
+        snapshot[SHOT_TRACER_DATA_START + 1] = self.tracer_head.y;
+        snapshot[SHOT_TRACER_DATA_START + 2] = self.tracer_head.z;
+        snapshot[SHOT_TRACER_DATA_START + 3] = self.tracer_direction.x;
+        snapshot[SHOT_TRACER_DATA_START + 4] = self.tracer_direction.y;
+        snapshot[SHOT_TRACER_DATA_START + 5] = self.tracer_direction.z;
+        snapshot[SHOT_TRACER_DATA_START + 6] =
+            (self.tracer_remaining / TRACER_LIFETIME_SECONDS).clamp(0.0, 1.0);
+        snapshot[SHOT_TRACER_DATA_START + 7] = self.tracer_speed;
 
         snapshot[BACKPACK_CAPACITY_INDEX] = self.inventory.backpack_capacity() as f32;
         let backpack_items = self.inventory.iter_items();
@@ -1575,16 +1626,16 @@ impl AndroidFpsSession {
 /// Reproject the viewmodel muzzle onto a short camera-relative world segment.
 ///
 /// The foreground weapon is perspective-rendered as a viewmodel, so its model
-/// socket is not a physical world-space muzzle distance. Keeping the ray from
-/// the camera through that pixel preserves screen alignment without spawning
-/// projectiles beyond nearby targets.
+/// socket is not a physical world-space muzzle distance. Keeping the aim ray
+/// through that pixel preserves screen alignment; the projected point is only
+/// the visible tracer origin and never affects hitscan selection or damage.
 fn project_muzzle_to_near_camera_plane(
     camera_origin: CameraVec3,
     rendered_muzzle: CameraVec3,
     near_depth: f32,
 ) -> Result<Vec3, String> {
     if !near_depth.is_finite() || near_depth <= 0.05 {
-        return Err("projectile muzzle depth must exceed the camera near clip".to_owned());
+        return Err("tracer muzzle depth must exceed the camera near clip".to_owned());
     }
     let dx = rendered_muzzle.x - camera_origin.x;
     let dy = rendered_muzzle.y - camera_origin.y;
@@ -1600,7 +1651,7 @@ fn project_muzzle_to_near_camera_plane(
         camera_origin.z + dz * scale,
     );
     if !muzzle.x.is_finite() || !muzzle.y.is_finite() || !muzzle.z.is_finite() {
-        return Err("projected projectile muzzle is non-finite".to_owned());
+        return Err("projected tracer muzzle is non-finite".to_owned());
     }
     Ok(muzzle)
 }
@@ -4059,7 +4110,7 @@ mod tests {
     }
 
     #[test]
-    fn held_trigger_spawns_a_rust_projectile_and_damage_waits_for_impact() {
+    fn held_trigger_applies_hitscan_damage_immediately_and_animates_only_a_tracer() {
         let mut session = test_session();
         session
             .step(
@@ -4078,20 +4129,66 @@ mod tests {
             .unwrap();
 
         let fired = session.last_frame.as_ref().unwrap();
-        assert!(fired.shot.is_none());
-        assert_eq!(fired.projectiles.len(), 1);
-        assert!(fired.projectiles[0].position.y > 2.5);
-        assert_eq!(session.runtime.enemies()[0].health().vitals().hp(), 60);
+        let hit = fired.shot.expect("hitscan resolves on the firing step");
+        assert_eq!(hit.hit.target_id, 7);
+        assert_eq!(fired.damage.len(), 1);
+        assert_eq!(fired.damage[0].hp_before, 60);
+        assert_eq!(fired.damage[0].hp_after, 42);
+        assert_eq!(session.runtime.enemies()[0].health().vitals().hp(), 42);
         assert_eq!(session.runtime.weapon().magazine(), 29);
+        assert!(fired.projectiles.is_empty());
+        assert!(fired.projectile_impacts.is_empty());
 
-        let active_snapshot = session.state_snapshot();
-        assert_eq!(active_snapshot[TRACER_INTENSITY_INDEX], 1.0);
-        assert_eq!(active_snapshot[PROJECTILE_RENDER_DATA_START + 6], 1.0);
-        assert_eq!(active_snapshot[PROJECTILE_RENDER_DATA_START + 7], 42.0);
-        assert!(active_snapshot[PROJECTILE_RENDER_DATA_START + 1] > 2.5);
+        let trace = fired.tracer.expect("shot creates a visual-only tracer");
+        assert!(trace.impact);
+        assert_eq!(trace.end, hit.hit.point);
+        let snapshot = session.state_snapshot();
+        assert_eq!(snapshot[TRACER_INTENSITY_INDEX], 1.0);
+        let base = SHOT_TRACER_DATA_START;
+        assert!((snapshot[base] - trace.muzzle.x).abs() < 0.0001);
+        assert!((snapshot[base + 1] - trace.muzzle.y).abs() < 0.0001);
+        assert!((snapshot[base + 2] - trace.muzzle.z).abs() < 0.0001);
+        assert_eq!(snapshot[base + 6], 1.0);
+        let dx = trace.end.x - trace.muzzle.x;
+        let dy = trace.end.y - trace.muzzle.y;
+        let dz = trace.end.z - trace.muzzle.z;
+        let distance = (dx * dx + dy * dy + dz * dz).sqrt();
+        assert!(distance > 0.0);
+        assert!((snapshot[base + 3] - dx / distance).abs() < 0.0001);
+        assert!((snapshot[base + 4] - dy / distance).abs() < 0.0001);
+        assert!((snapshot[base + 5] - dz / distance).abs() < 0.0001);
+        assert!(snapshot[base + 7].is_finite() && snapshot[base + 7] > 0.0);
+        assert!((snapshot[TRACER_END_X_INDEX] - hit.hit.point.x).abs() < 0.0001);
+        assert!((snapshot[TRACER_END_Y_INDEX] - hit.hit.point.y).abs() < 0.0001);
+        assert!((snapshot[TRACER_END_Z_INDEX] - hit.hit.point.z).abs() < 0.0001);
+        assert!((snapshot[IMPACT_FX_DATA_START] - hit.hit.point.x).abs() < 0.0001);
+        assert!((snapshot[IMPACT_FX_DATA_START + 1] - hit.hit.point.y).abs() < 0.0001);
+        assert!((snapshot[IMPACT_FX_DATA_START + 2] - hit.hit.point.z).abs() < 0.0001);
+        assert_eq!(snapshot[IMPACT_FX_DATA_START + 3], 1.0);
 
-        // Release the trigger: the already-fired entity continues travelling.
-        for _ in 0..16 {
+        let first_head_y = snapshot[base + 1];
+        session
+            .step(
+                1.0 / SIMULATION_HZ as f64,
+                FrameControls {
+                    move_forward: 0.0,
+                    move_right: 0.0,
+                    look_x: 0.0,
+                    look_y: 0.0,
+                    sprint: false,
+                    trigger_held: false,
+                },
+                false,
+                false,
+            )
+            .unwrap();
+        let moving = session.state_snapshot();
+        assert!(moving[base + 1] > first_head_y);
+        assert!(session.last_frame.as_ref().unwrap().shot.is_none());
+        assert!(session.last_frame.as_ref().unwrap().damage.is_empty());
+        assert_eq!(session.runtime.enemies()[0].health().vitals().hp(), 42);
+
+        for _ in 0..20 {
             session
                 .step(
                     1.0 / SIMULATION_HZ as f64,
@@ -4107,33 +4204,16 @@ mod tests {
                     false,
                 )
                 .unwrap();
-            if session
-                .last_frame
-                .as_ref()
-                .is_some_and(|frame| frame.shot.is_some())
-            {
-                break;
-            }
         }
-
-        let impacted = session.last_frame.as_ref().unwrap();
-        assert!(impacted.projectiles.is_empty());
-        assert_eq!(impacted.projectile_impacts.len(), 1);
-        assert_eq!(impacted.shot.unwrap().hit.target_id, 7);
+        let expired = session.state_snapshot();
+        assert_eq!(expired[base + 6], 0.0);
+        assert_eq!(expired[IMPACT_FX_DATA_START + 3], 0.0);
         assert_eq!(session.runtime.enemies()[0].health().vitals().hp(), 42);
         assert_eq!(session.runtime.weapon().magazine(), 29);
-
-        let hit = impacted.shot.unwrap().hit.point;
-        let snapshot = session.state_snapshot();
-        assert_eq!(snapshot[TRACER_INTENSITY_INDEX], 0.0);
-        assert!((snapshot[IMPACT_FX_DATA_START] - hit.x).abs() < 0.0001);
-        assert!((snapshot[IMPACT_FX_DATA_START + 1] - hit.y).abs() < 0.0001);
-        assert!((snapshot[IMPACT_FX_DATA_START + 2] - hit.z).abs() < 0.0001);
-        assert_eq!(snapshot[IMPACT_FX_DATA_START + 3], 1.0);
     }
 
-    #[test]
-    fn rifle_round_reaches_a_target_across_a_long_open_corridor() {
+        #[test]
+    fn rifle_hitscan_reaches_a_target_across_a_long_open_corridor_on_the_firing_step() {
         let width = 32;
         let height = 32;
         let mut solid = vec![false; width * height];
@@ -4156,7 +4236,6 @@ mod tests {
             height_field: HeightField::flat(width, height, 0.0, 2.8).unwrap(),
             player_position: Vec2::new(5.5, 5.5),
             player_yaw: 0.0,
-            // More than the former 12-unit production cap, with no wall in between.
             enemy_spawns: vec![(7, Vec2::new(5.5, 22.5), 60, EnemyConfig::default())],
             enemy_visual_kinds: vec![0],
             item_snapshots: Vec::new(),
@@ -4186,26 +4265,22 @@ mod tests {
             .unwrap();
 
         let fired = session.last_frame.as_ref().unwrap();
-        assert!(fired.shot.is_none());
-        assert_eq!(fired.projectiles.len(), 1);
+        let hit = fired.shot.expect("long-range hitscan resolves on the firing step");
+        assert_eq!(hit.hit.target_id, 7);
+        assert_eq!(fired.damage.len(), 1);
+        assert_eq!(session.runtime.enemies()[0].health().vitals().hp(), 42);
+        assert_eq!(fired.tracer.unwrap().end, hit.hit.point);
+        assert!(fired.projectiles.is_empty());
 
-        let mut hit = None;
-        for _ in 0..70 {
-            session
-                .step(1.0 / SIMULATION_HZ as f64, neutral, false, false)
-                .unwrap();
-            if let Some(impact) = session.last_frame.as_ref().and_then(|frame| frame.shot) {
-                hit = Some(impact);
-                break;
-            }
-        }
-
-        let impact = hit.expect("a clear 17-unit corridor must not truncate the rifle shot");
-        assert_eq!(impact.hit.target_id, 7);
+        session
+            .step(1.0 / SIMULATION_HZ as f64, neutral, false, false)
+            .unwrap();
+        assert!(session.last_frame.as_ref().unwrap().shot.is_none());
+        assert!(session.last_frame.as_ref().unwrap().damage.is_empty());
         assert_eq!(session.runtime.enemies()[0].health().vitals().hp(), 42);
     }
 
-    #[test]
+        #[test]
     fn gpu_frame_snapshot_includes_heap_data_between_enemies_and_weapon_events() {
         // DDA is now restricted to gameplay LOS/hitscan; no screen columns
         // are carried through the JNI render snapshot.
@@ -4240,7 +4315,7 @@ mod tests {
             RAT_SHADOW_DATA_START,
             RAT_BILLBOARD_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS
         );
-        assert_eq!(OUTPUT_FLOATS, STATUS_CRIPPLE_INDEX + 1);
+        assert_eq!(OUTPUT_FLOATS, SHOT_TRACER_DATA_START + SHOT_TRACER_DATA_STRIDE);
         assert_eq!(RAT_BILLBOARD_DATA_START, 849);
         assert_eq!(RAT_SHADOW_DATA_START, 1_809);
         assert_eq!(VIEWMODEL_MATRIX_START, 2_769);
@@ -4249,6 +4324,9 @@ mod tests {
         assert_eq!(PROJECTILE_RENDER_DATA_STRIDE, 8);
         assert_eq!(MAX_PROJECTILE_VISUALS, 16);
         assert_eq!(RENDER_CAMERA_POSITION_X_INDEX, 2_913);
+        assert_eq!(SHOT_TRACER_DATA_START, STATUS_CRIPPLE_INDEX + 1);
+        assert_eq!(SHOT_TRACER_DATA_STRIDE, 8);
+        assert_eq!(OUTPUT_FLOATS, SHOT_TRACER_DATA_START + SHOT_TRACER_DATA_STRIDE);
         assert_eq!(RENDER_CAMERA_POSITION_Y_INDEX, 2_914);
         assert_eq!(RENDER_CAMERA_POSITION_Z_INDEX, 2_915);
         assert_eq!(RENDER_CAMERA_YAW_INDEX, 2_916);
@@ -4260,7 +4338,7 @@ mod tests {
         assert_eq!(STATUS_HEX_INDEX, 2_922);
         assert_eq!(STATUS_DEGRADE_INDEX, 2_923);
         assert_eq!(STATUS_CRIPPLE_INDEX, 2_924);
-        assert_eq!(OUTPUT_FLOATS, 2_925);
+        assert_eq!(OUTPUT_FLOATS, 2_933);
     }
 
     #[test]
@@ -4315,7 +4393,7 @@ mod tests {
             RAT_SHADOW_DATA_START,
             RAT_BILLBOARD_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS
         );
-        assert_eq!(OUTPUT_FLOATS, STATUS_CRIPPLE_INDEX + 1);
+        assert_eq!(OUTPUT_FLOATS, SHOT_TRACER_DATA_START + SHOT_TRACER_DATA_STRIDE);
         assert_eq!(RAT_BILLBOARD_DATA_START, 849);
         assert_eq!(RAT_SHADOW_DATA_START, 1_809);
         assert_eq!(VIEWMODEL_MATRIX_START, 2_769);
@@ -4324,6 +4402,9 @@ mod tests {
         assert_eq!(PROJECTILE_RENDER_DATA_STRIDE, 8);
         assert_eq!(MAX_PROJECTILE_VISUALS, 16);
         assert_eq!(RENDER_CAMERA_POSITION_X_INDEX, 2_913);
+        assert_eq!(SHOT_TRACER_DATA_START, STATUS_CRIPPLE_INDEX + 1);
+        assert_eq!(SHOT_TRACER_DATA_STRIDE, 8);
+        assert_eq!(OUTPUT_FLOATS, SHOT_TRACER_DATA_START + SHOT_TRACER_DATA_STRIDE);
         assert_eq!(RENDER_CAMERA_POSITION_Y_INDEX, 2_914);
         assert_eq!(RENDER_CAMERA_POSITION_Z_INDEX, 2_915);
         assert_eq!(RENDER_CAMERA_YAW_INDEX, 2_916);
@@ -4334,7 +4415,7 @@ mod tests {
         assert_eq!(STATUS_VULNERABLE_INDEX, 2_921);
         assert_eq!(STATUS_HEX_INDEX, 2_922);
         assert_eq!(STATUS_DEGRADE_INDEX, 2_923);
-        assert_eq!(OUTPUT_FLOATS, 2_925);
+        assert_eq!(OUTPUT_FLOATS, 2_933);
     }
 
     #[test]

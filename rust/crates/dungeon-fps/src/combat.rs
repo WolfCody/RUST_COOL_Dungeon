@@ -48,6 +48,8 @@ pub struct CombatFrame {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum CombatError {
     InvalidProfile,
+    InvalidSpreadMultiplier,
+    InvalidMuzzlePosition,
     Weapon(WeaponError),
     Hitscan(HitscanError),
 }
@@ -70,7 +72,28 @@ pub fn advance_combat(
     wall_distance: Option<f32>,
     profile: CombatProfile,
 ) -> Result<CombatFrame, CombatError> {
+    advance_combat_with_spread_multiplier(
+        weapon, delta_seconds, input, aim_ray, targets, wall_distance, profile, 1.0,
+    )
+}
+
+/// Advance weapon timers and resolve hitscan impacts with status-effect spread.
+/// Invalid input leaves the weapon state unchanged.
+#[allow(clippy::too_many_arguments)]
+pub fn advance_combat_with_spread_multiplier(
+    weapon: &mut WeaponState,
+    delta_seconds: f32,
+    input: WeaponInput,
+    aim_ray: AimRay,
+    targets: &[CylinderHitbox],
+    wall_distance: Option<f32>,
+    profile: CombatProfile,
+    spread_multiplier: f32,
+) -> Result<CombatFrame, CombatError> {
     profile.validate()?;
+    if !spread_multiplier.is_finite() || spread_multiplier < 0.0 {
+        return Err(CombatError::InvalidSpreadMultiplier);
+    }
 
     let mut next_weapon = *weapon;
     let weapon_frame = next_weapon
@@ -78,7 +101,8 @@ pub fn advance_combat(
         .map_err(CombatError::Weapon)?;
 
     let mut impacts = Vec::<ShotImpact>::new();
-    if let Some(shot) = weapon_frame.shot {
+    if let Some(mut shot) = weapon_frame.shot {
+        shot.spread_radians = (shot.spread_radians * spread_multiplier).min(0.5);
         let direction = aim_ray
             .direction
             .normalized()
@@ -155,6 +179,12 @@ impl core::fmt::Display for CombatError {
             Self::InvalidProfile => {
                 f.write_str("combat profile needs a finite positive range and non-zero damage")
             }
+            Self::InvalidSpreadMultiplier => {
+                f.write_str("spread multiplier must be finite and non-negative")
+            }
+            Self::InvalidMuzzlePosition => {
+                f.write_str("visual tracer muzzle position must be finite")
+            }
             Self::Weapon(error) => write!(f, "weapon update failed: {error}"),
             Self::Hitscan(error) => write!(f, "hitscan resolution failed: {error}"),
         }
@@ -193,6 +223,26 @@ mod tests {
             radius: 0.4,
             half_height: 0.5,
         }
+    }
+
+    #[test]
+    fn invalid_spread_multiplier_does_not_advance_weapon_state() {
+        let mut gun = weapon();
+        let before = gun;
+        assert_eq!(
+            advance_combat_with_spread_multiplier(
+                &mut gun,
+                STEP,
+                WeaponInput { trigger_held: true },
+                aim(),
+                &[target(7, 3.0)],
+                None,
+                PROFILE,
+                f32::NAN,
+            ),
+            Err(CombatError::InvalidSpreadMultiplier)
+        );
+        assert_eq!(gun, before);
     }
 
     #[test]

@@ -1133,9 +1133,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
     }
 
     /**
-     * Draw the currently active Rust projectile at its authoritative world
-     * position. The short glowing tail is presentation only; position, travel,
-     * wall collision and enemy damage all come from the same Rust entity.
+     * Draw simulated hostile projectiles and the player's cosmetic hitscan tracer.
+     * Player firearm damage is already resolved in Rust; only its visual head
+     * moves from the muzzle to the fixed impact endpoint.
      */
     private void drawTracer(GL30 gl, float[] state) {
         int offset = 0;
@@ -1181,6 +1181,43 @@ public final class FpsGpuRenderer implements AutoCloseable {
                     0.60f, 0.16f, 0.035f, intensity);
             offset = appendTracerQuad(offset, tracerTail, tracerHead, 0.0042f,
                     1.0f, 0.88f, 0.62f, intensity);
+        }
+        // Player hitscan tracer is an independent appended JNI record. The
+        // existing projectile array above remains reserved for simulated hostile bolts.
+        int shotTraceData = RustFpsBridge.SHOT_TRACER_DATA_START;
+        float shotTraceIntensity = clamp(state[shotTraceData + 6], 0.0f, 1.0f);
+        float shotTracerSpeed = state[shotTraceData + 7];
+        if (shotTraceIntensity > 0.01f && !Float.isNaN(shotTracerSpeed)
+                && !Float.isInfinite(shotTracerSpeed) && shotTracerSpeed > 0.0f) {
+            tracerHead.set(state[shotTraceData], state[shotTraceData + 1],
+                    state[shotTraceData + 2]);
+            beamUp.set(state[shotTraceData + 3], state[shotTraceData + 4],
+                    state[shotTraceData + 5]);
+            if (beamUp.len2() > 0.000001f) {
+                beamUp.nor();
+                float frameSeconds = Gdx.graphics.getDeltaTime();
+                if (Float.isNaN(frameSeconds) || Float.isInfinite(frameSeconds)
+                        || frameSeconds <= 0.0f) {
+                    frameSeconds = 1.0f / 60.0f;
+                }
+                float trailLength = clamp(shotTracerSpeed * frameSeconds * 1.25f,
+                        0.32f, 1.8f);
+                tracerTail.set(tracerHead).mulAdd(beamUp, -trailLength);
+                beamRight.set(beamUp).crs(worldCamera.direction);
+                if (beamRight.len2() <= 0.000001f) {
+                    beamRight.set(worldCamera.up).crs(beamUp);
+                }
+                if (beamRight.len2() <= 0.000001f) {
+                    beamRight.set(1.0f, 0.0f, 0.0f);
+                }
+                beamRight.nor();
+                if (offset + 12 * BEAM_VERTEX_STRIDE <= flashlightBeamVertices.length) {
+                    offset = appendTracerQuad(offset, tracerTail, tracerHead, 0.012f,
+                            0.60f, 0.16f, 0.035f, shotTraceIntensity);
+                    offset = appendTracerQuad(offset, tracerTail, tracerHead, 0.0042f,
+                            1.0f, 0.88f, 0.62f, shotTraceIntensity);
+                }
+            }
         }
         if (offset == 0) {
             return;
