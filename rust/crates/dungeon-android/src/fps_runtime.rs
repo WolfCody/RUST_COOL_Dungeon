@@ -102,7 +102,8 @@ const STATUS_WEAKNESS_INDEX: usize = RENDER_CAMERA_OFFSET_X_INDEX + 1;
 const STATUS_VULNERABLE_INDEX: usize = STATUS_WEAKNESS_INDEX + 1;
 const STATUS_HEX_INDEX: usize = STATUS_VULNERABLE_INDEX + 1;
 const STATUS_DEGRADE_INDEX: usize = STATUS_HEX_INDEX + 1;
-const OUTPUT_FLOATS: usize = STATUS_DEGRADE_INDEX + 1;
+const STATUS_CRIPPLE_INDEX: usize = STATUS_DEGRADE_INDEX + 1;
+const OUTPUT_FLOATS: usize = STATUS_CRIPPLE_INDEX + 1;
 const TRACER_LIFETIME_SECONDS: f32 = 0.075;
 const IMPACT_FX_LIFETIME_SECONDS: f32 = 0.12;
 const BOLT_CYCLE_SECONDS: f32 = 0.05;
@@ -1418,6 +1419,9 @@ impl AndroidFpsSession {
         snapshot[STATUS_DEGRADE_INDEX] = self
             .runtime
             .player_status_effect_remaining(EnemyStatusEffect::Degrade);
+        snapshot[STATUS_CRIPPLE_INDEX] = self
+            .runtime
+            .player_status_effect_remaining(EnemyStatusEffect::Cripple);
 
         snapshot[BACKPACK_CAPACITY_INDEX] = self.inventory.backpack_capacity() as f32;
         let backpack_items = self.inventory.iter_items();
@@ -2001,6 +2005,27 @@ fn enemy_config_from_snapshot(profile: i32, visual_kind: i32) -> EnemyConfig {
             memory_seconds: 1.5,
             attack_damage: 7,
             attack_style: EnemyAttackStyle::MagicBolt,
+            ..EnemyConfig::default()
+        },
+        // Original Scorpio: ranged projectile, keep-away hunting and a 50% Cripple roll.
+        // Damage and status are applied only after the Rust projectile collides with the player hitbox.
+        8 => EnemyConfig {
+            sight_range: 8.0,
+            attack_range: 8.0,
+            melee_range: 1.5,
+            move_speed: 2.15,
+            acceleration: 18.0,
+            collision_radius: 0.30,
+            attack_windup_seconds: 0.6,
+            attack_recovery_seconds: 0.9,
+            memory_seconds: 1.5,
+            attack_damage: 35,
+            attack_damage_range: Some((30, 40)),
+            attack_style: EnemyAttackStyle::Projectile,
+            projectile_speed: 18.0,
+            retreat_when_hunting: true,
+            on_hit_status_effect: Some(EnemyStatusEffect::Cripple),
+            on_hit_status_chance_percent: 50,
             ..EnemyConfig::default()
         },
         // Original Warlock: one-second MAGIC_BOLT, 12..=18 damage and a 50% Degrade roll.
@@ -4169,7 +4194,8 @@ mod tests {
         assert_eq!(STATUS_VULNERABLE_INDEX, 2_921);
         assert_eq!(STATUS_HEX_INDEX, 2_922);
         assert_eq!(STATUS_DEGRADE_INDEX, 2_923);
-        assert_eq!(OUTPUT_FLOATS, 2_924);
+        assert_eq!(STATUS_CRIPPLE_INDEX, 2_924);
+        assert_eq!(OUTPUT_FLOATS, 2_925);
     }
 
     #[test]
