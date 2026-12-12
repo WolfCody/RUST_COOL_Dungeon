@@ -501,7 +501,7 @@ Source inspection confirms more precise Shaman semantics than the family summary
 - The base Shaman damage type is `EarthenBolt`, distinct from melee. Preserve a distinct magic damage kind rather than treating these as DM100's electrical bolt.
 - The original `Char.attack` math shows Weakness on the attacker reduces outgoing damage to 67%; Vulnerable on the defender multiplies post-armour incoming damage by 1.33; Hex reduces attacker accuracy to 0.8. These are source-specific rules and should be ported with matching fixed-step durations and tests, not guessed from their names.
 - `VaultShaman` selects one of five debuff types and serializes that type: 0/1 Weakness, 2/3 Vulnerable, 4 Hex. Preserve the chosen type across campaign snapshot/re-entry if VaultShaman behavior is migrated.
-- Next implementation step: add typed enemy magic attack payloads plus explicit timed player status effects using existing Rust buff-clock/timed-effect kernels; keep rendering/audio separate from simulation and do not widen the five-field JNI Mob record just to carry ability details. Use existing profile integer or a versioned record only if the contract genuinely needs more data.
+- Delivered after this inventory was written: baseline Shaman/Warlock typed magic attack events and the four real-time player debuff timers (Weakness, Vulnerable, Hex, Degrade). Rust-to-Java exit synchronization is wired; PR #508 adds the reverse entry snapshot so any supported campaign timers already active on the Hero continue from their remaining time in FPS. Keep rendering/audio separate from simulation and avoid widening the five-field JNI Mob record for ability details.
 - Warlock's Degrade differs: it reduces effective upgrade levels of owned/equipped items for 30 seconds. In the current session-local FPS inventory, this needs an explicit item-level parity adapter before being represented as a generic weapon-damage penalty.
 
 ---
@@ -518,7 +518,7 @@ This section supersedes the pending Android status in section 16.
 - The merged PR #415 syntax repair restores valid source in `audio_engine.rs` and `viewmodel.rs` without reverting the intended AK-102/audio/muzzle/recoil additions from PR #413.
 - PR #416, which added section 16 and updated the Rust migration baseline, was merged by owner `WolfCody` as `d99d03c8066c85f3969731f1484bcc92eb15da73`.
 
-### Next implementation target: Shaman attack + timed effects
+### Follow-up parity details — baseline Shaman/Warlock slice delivered
 
 Use the original source semantics in [MOB_BEHAVIOR_INVENTORY.md](MOB_BEHAVIOR_INVENTORY.md):
 - Shaman variants use a one-second `MAGIC_BOLT` zap; successful hit rolls 6–15 damage with a 50% debuff chance. The damage source is `EarthenBolt`, distinct from DM100's `LightningBolt`.
@@ -526,9 +526,9 @@ Use the original source semantics in [MOB_BEHAVIOR_INVENTORY.md](MOB_BEHAVIOR_IN
 - Blue: Vulnerable 20s (defender's incoming damage multiplier 1.33 after armour).
 - Purple: Hex 30s (attacker accuracy and defender evasion rolls each receive a 0.8 multiplier).
 - VaultShaman stores a random type 0–4 in its Bundle: 0/1 Weakness, 2/3 Vulnerable, 4 Hex. Preserve this selected identity across campaign/FPS snapshots before claiming VaultShaman parity.
-- Current Rust FPS has no legacy hit-probability roll for firearm hitscan. Do not pretend Hex has exact parity by applying an arbitrary visual sway; implement and test a deterministic accuracy/spread rule or defer the gameplay modifier until that subsystem exists.
-- The existing Rust `JavaRandom` in `dungeon-core::rng` can provide seeded deterministic 50% debuff rolls. Seed/stream ownership must be explicit and reproducible.
-- Add a distinct `EarthenBolt` damage kind, explicit timed player-effect state, and the proper 50% effect roll. Keep the shared damage pipeline and do not change the five-int Mob record or 551-float frame ABI unless a separately versioned change is justified.
+- Hex now increases deterministic FPS projectile spread by 1.25; this is an explicit gameplay approximation for reduced accuracy, not exact legacy hit-probability/evasion parity.
+- Per-enemy deterministic random streams cover the baseline damage/status rolls; equivalence to the shared Java campaign RNG call sequence when actors interleave remains a parity check.
+- The typed `EarthenBolt`/`MAGIC_BOLT` damage path and timed effect state are delivered for baseline Shaman/Warlock profiles. Continue with exact Java hit/RNG sequencing, source-class spell-path collision, visible projectile/particles/audio, and VaultShaman's stored variant. PR #508 imports pre-existing Weakness/Vulnerable/Hex/Degrade timers on FPS entry.
 
 ### Current verified completion gates
 
