@@ -3895,6 +3895,24 @@ mod tests {
             .collect()
     }
 
+    fn test_ballistica_snapshot<'a>(
+        width: usize,
+        height: usize,
+        passable: &'a [bool],
+        avoid: &'a [bool],
+        solid: &'a [bool],
+        characters: &'a [bool],
+    ) -> BallisticaSnapshot<'a> {
+        BallisticaSnapshot {
+            width,
+            height,
+            passable,
+            avoid,
+            solid,
+            characters,
+        }
+    }
+
     fn test_session() -> AndroidFpsSession {
         let solid = open_test_map();
         let tile_types = neutral_tile_types(&solid);
@@ -3933,18 +3951,8 @@ mod tests {
         let target_cell = 8 * width + 8;
         let mut characters = vec![false; width * height];
         characters[target_cell] = true;
-        let snapshot =
-            |passable: &[bool], solid: &[bool], characters: &[bool]| BallisticaSnapshot {
-                width,
-                height,
-                passable,
-                avoid: &avoid,
-                solid,
-                characters,
-            };
-
         assert!(magic_bolt_reaches_target(
-            snapshot(&passable, &solid, &characters),
+            test_ballistica_snapshot(width, height, &passable, &avoid, &solid, &characters),
             source,
             target,
         ));
@@ -3955,7 +3963,7 @@ mod tests {
         wall_solid[blocker] = true;
         wall_passable[blocker] = false;
         assert!(!magic_bolt_reaches_target(
-            snapshot(&wall_passable, &wall_solid, &characters),
+            test_ballistica_snapshot(width, height, &wall_passable, &avoid, &wall_solid, &characters),
             source,
             target,
         ));
@@ -3965,7 +3973,7 @@ mod tests {
         let mut soft_solid = solid.clone();
         soft_solid[blocker] = true;
         assert!(!magic_bolt_reaches_target(
-            snapshot(&passable, &soft_solid, &characters),
+            test_ballistica_snapshot(width, height, &passable, &avoid, &soft_solid, &characters),
             source,
             target,
         ));
@@ -3974,7 +3982,7 @@ mod tests {
         let mut blocked_characters = characters.clone();
         blocked_characters[blocker] = true;
         assert!(!magic_bolt_reaches_target(
-            snapshot(&passable, &solid, &blocked_characters),
+            test_ballistica_snapshot(width, height, &passable, &avoid, &solid, &blocked_characters),
             source,
             target,
         ));
