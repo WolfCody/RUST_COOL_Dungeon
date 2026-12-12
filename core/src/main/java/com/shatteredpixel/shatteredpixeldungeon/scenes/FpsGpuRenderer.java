@@ -309,12 +309,13 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private final ShaderProgram postShader;
     private final ShaderProgram ratBillboardShader;
     private final Texture ratTexture;
-    private final Texture tileAtlas;
+    private Texture tileAtlas;
+    private String terrainAtlasPath;
     private final Texture itemTexture;
     private final Mesh itemSpriteMesh;
     private final float[] itemSpriteVertices = new float[RustFpsBridge.MAX_ITEMS * 6 * 5];
     private int itemSpriteVertexCount;
-    private final int terrainMapWidth;
+    private int terrainMapWidth;
     private final Mesh ratBillboardMesh;
     private final Mesh ratShadowMesh;
     private final Map<String, EnemySpriteBatch> enemySpriteBatches = new HashMap<>();
@@ -409,13 +410,11 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
 
         terrainMapWidth = snapshot == null ? 0 : snapshot.width;
-        String terrainAtlasPath = snapshot == null ? null : snapshot.wallTexturePath;
+        terrainAtlasPath = snapshot == null ? null : snapshot.wallTexturePath;
         if (terrainAtlasPath == null || terrainAtlasPath.isEmpty()) {
             terrainAtlasPath = Assets.Environment.TILES_SEWERS;
         }
-        tileAtlas = new Texture(Gdx.files.internal(terrainAtlasPath));
-        tileAtlas.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
-        tileAtlas.setWrap(Texture.TextureWrap.ClampToEdge, Texture.TextureWrap.ClampToEdge);
+        tileAtlas = loadTerrainAtlas(terrainAtlasPath);
         itemTexture = new Texture(Gdx.files.internal(Assets.Sprites.ITEMS));
         itemTexture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
         itemTexture.setWrap(Texture.TextureWrap.ClampToEdge, Texture.TextureWrap.ClampToEdge);
@@ -466,7 +465,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
     public void render(float[] state, float[] worldVertices, float[] weaponVertices,
                        float[] doorPanelData, int[] floorTileVisuals,
-                       int[] wallTileVisuals, int[] itemSpriteIds) {
+                       int[] wallTileVisuals, int[] itemSpriteIds,
+                       int currentTerrainMapWidth, String currentTerrainAtlasPath) {
+        updateTerrainAtlas(currentTerrainMapWidth, currentTerrainAtlasPath);
         if (!firstRenderCheckpointed) {
             com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer.render: first frame begin");
             firstRenderCheckpointed = true;
@@ -592,6 +593,43 @@ public final class FpsGpuRenderer implements AutoCloseable {
         uploadedFloorTileVisuals = floorTileVisuals == null ? null : floorTileVisuals.clone();
         uploadedWallTileVisuals = wallTileVisuals == null ? null : wallTileVisuals.clone();
         worldVertexCount = vertexCount;
+    }
+
+    private Texture loadTerrainAtlas(String path) {
+        Texture texture = new Texture(Gdx.files.internal(path));
+        texture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+        texture.setWrap(Texture.TextureWrap.ClampToEdge, Texture.TextureWrap.ClampToEdge);
+        if (texture.getWidth() != 256 || texture.getHeight() != 256) {
+            texture.dispose();
+            throw new IllegalStateException("Terrain atlas must be the original 256x256 16px tile sheet: " + path);
+        }
+        return texture;
+    }
+
+    /**
+     * A campaign can move between regions and floors without reconstructing
+     * the FPS frame layer. Keep the atlas and row-major tile lookup dimensions
+     * synchronized with the currently active level instead of retaining the
+     * first floor's texture/width for the lifetime of the renderer.
+     */
+    private void updateTerrainAtlas(int mapWidth, String requestedPath) {
+        if (mapWidth <= 0) {
+            throw new IllegalArgumentException("Terrain map width must be positive");
+        }
+        String path = requestedPath == null || requestedPath.isEmpty()
+                ? Assets.Environment.TILES_SEWERS : requestedPath;
+        if (!path.equals(terrainAtlasPath)) {
+            Texture replacement = loadTerrainAtlas(path);
+            Texture previous = tileAtlas;
+            tileAtlas = replacement;
+            terrainAtlasPath = path;
+            if (previous != null) previous.dispose();
+            uploadedWorldData = null;
+        }
+        if (terrainMapWidth != mapWidth) {
+            terrainMapWidth = mapWidth;
+            uploadedWorldData = null;
+        }
     }
 
     private float[] textureWorldVertices(float[] source, int[] floorTiles, int[] wallTiles) {
