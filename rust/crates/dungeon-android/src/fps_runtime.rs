@@ -4025,7 +4025,7 @@ mod tests {
             world_seed: 0,
             depth: 0,
             branch: 0,
-            entrance_cell: 2 * width + 2,
+            entrance_cell: 5 * width + 5,
             exit_cell: None,
             solid,
             tile_types,
