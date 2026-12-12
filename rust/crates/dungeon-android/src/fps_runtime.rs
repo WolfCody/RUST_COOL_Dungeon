@@ -399,9 +399,8 @@ fn throw_state(env: &mut JNIEnv<'_>, message: impl AsRef<str>) {
     let _ = env.throw_new("java/lang/IllegalStateException", message.as_ref());
 }
 
-
 /// Resolve the original discrete MAGIC_BOLT tile trace against the campaign snapshot.
-/// The player cell is always a character target; occupied_cells contains other actors.
+/// The character map includes the player target and all other occupied campaign cells.
 fn magic_bolt_reaches_target(
     width: usize,
     height: usize,
@@ -2763,7 +2762,10 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         .iter()
         .any(|cell| *cell < 0 || *cell as usize >= area)
     {
-        throw_argument(&mut env, "FPS static actor occupancy contains an invalid cell");
+        throw_argument(
+            &mut env,
+            "FPS static actor occupancy contains an invalid cell",
+        );
         return 0;
     }
     let mut static_occupied_cells = raw_static_occupied_cells
@@ -2946,9 +2948,18 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         throw_argument(&mut env, error.to_string());
         return 0;
     }
-    session.ballistica_solid = raw_ballistica_solid.into_iter().map(|value| value != 0).collect();
-    session.ballistica_passable = raw_ballistica_passable.into_iter().map(|value| value != 0).collect();
-    session.ballistica_avoid = raw_ballistica_avoid.into_iter().map(|value| value != 0).collect();
+    session.ballistica_solid = raw_ballistica_solid
+        .into_iter()
+        .map(|value| value != 0)
+        .collect();
+    session.ballistica_passable = raw_ballistica_passable
+        .into_iter()
+        .map(|value| value != 0)
+        .collect();
+    session.ballistica_avoid = raw_ballistica_avoid
+        .into_iter()
+        .map(|value| value != 0)
+        .collect();
     session.static_occupied_cells = static_occupied_cells;
 
     let handle = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
@@ -3243,7 +3254,10 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         .iter()
         .any(|cell| *cell < 0 || *cell as usize >= area)
     {
-        throw_argument(&mut env, "Campaign static actor occupancy contains an invalid cell");
+        throw_argument(
+            &mut env,
+            "Campaign static actor occupancy contains an invalid cell",
+        );
         return 0;
     }
     let mut updated_static_occupied_cells = raw_static_occupied_cells
@@ -3899,7 +3913,14 @@ mod tests {
         let target = Vec2::new(8.5, 8.5);
 
         assert!(magic_bolt_reaches_target(
-            width, height, source, target, &passable, &avoid, &solid, &[],
+            width,
+            height,
+            source,
+            target,
+            &passable,
+            &avoid,
+            &solid,
+            &[],
         ));
 
         let blocker = 8 * width + 5;
@@ -3908,7 +3929,14 @@ mod tests {
         wall_solid[blocker] = true;
         wall_passable[blocker] = false;
         assert!(!magic_bolt_reaches_target(
-            width, height, source, target, &wall_passable, &avoid, &wall_solid, &[],
+            width,
+            height,
+            source,
+            target,
+            &wall_passable,
+            &avoid,
+            &wall_solid,
+            &[],
         ));
 
         // MAGIC_BOLT does not set IGNORE_SOFT_SOLID: a solid door/web cell
@@ -3916,7 +3944,14 @@ mod tests {
         let mut soft_solid = solid.clone();
         soft_solid[blocker] = true;
         assert!(!magic_bolt_reaches_target(
-            width, height, source, target, &passable, &avoid, &soft_solid, &[],
+            width,
+            height,
+            source,
+            target,
+            &passable,
+            &avoid,
+            &soft_solid,
+            &[],
         ));
 
         // STOP_CHARS must stop on the first non-target actor in the path.
@@ -3949,12 +3984,7 @@ mod tests {
             height_field: HeightField::flat(12, 12, 0.0, 2.8).unwrap(),
             player_position: Vec2::new(2.5, 2.5),
             player_yaw: 0.0,
-            enemy_spawns: vec![(
-                7,
-                Vec2::new(2.5, 7.5),
-                20,
-                enemy_config_from_snapshot(3, 9),
-            )],
+            enemy_spawns: vec![(7, Vec2::new(2.5, 7.5), 20, enemy_config_from_snapshot(3, 9))],
             enemy_visual_kinds: vec![9],
             item_snapshots: Vec::new(),
             backpack_items: Vec::new(),
