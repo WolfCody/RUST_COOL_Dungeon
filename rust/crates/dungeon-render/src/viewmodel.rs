@@ -3033,8 +3033,8 @@ mod tests {
         assert!(count_part(MeshPart::GripPaw) >= 200);
         assert!(count_part(MeshPart::SupportPaw) >= 200);
 
-        assert!((mesh.muzzle_socket.x - 3.072).abs() < 0.001);
-        assert!((mesh.muzzle_socket.y - 0.0384).abs() < 0.001);
+        assert!((mesh.muzzle_socket[0] - 3.072).abs() < 0.001);
+        assert!((mesh.muzzle_socket[1] - 0.0384).abs() < 0.001);
         assert!(mesh.triangles.len() < MAX_VIEWMODEL_TRIANGLES);
         assert!(mesh
             .triangles
