@@ -13,7 +13,9 @@ use crate::enemy::{
     EnemyStatusEffect, NoiseStimulus,
 };
 use crate::hitscan::{resolve_hitscan, CylinderHitbox, HitscanHit};
-use crate::projectile::{Projectile, ProjectileError, ProjectileImpact, ProjectileSystem};
+use crate::projectile::{
+    DirectedProjectileShot, Projectile, ProjectileError, ProjectileImpact, ProjectileSystem,
+};
 use crate::ray::{AimRay, Vec3};
 use crate::target_damage::{FpsDamageEvent, FpsDamageKind, FpsTargetState, TargetDamageError};
 use crate::weapon::{WeaponError, WeaponFrame, WeaponInput, WeaponState};
@@ -678,15 +680,23 @@ impl FpsRuntime {
                     .floor_height_at(player_position)
                     .unwrap_or(self.player.floor_height());
                 self.enemy_projectiles
-                    .spawn_directed(
-                        attack.enemy_id,
-                        Vec3::new(shooter_position.x, shooter_position.y, origin_floor + 0.8),
-                        Vec3::new(player_position.x, player_position.y, target_floor + 0.8),
-                        attack.damage,
-                        shooter_config.attack_range,
-                        shooter_config.projectile_speed,
-                        attack.status_effect,
-                    )
+                    .spawn_directed(DirectedProjectileShot {
+                        source_id: attack.enemy_id,
+                        origin: Vec3::new(
+                            shooter_position.x,
+                            shooter_position.y,
+                            origin_floor + 0.8,
+                        ),
+                        target: Vec3::new(
+                            player_position.x,
+                            player_position.y,
+                            target_floor + 0.8,
+                        ),
+                        damage: attack.damage,
+                        max_distance: shooter_config.attack_range,
+                        speed: shooter_config.projectile_speed,
+                        on_hit_status_effect: attack.status_effect,
+                    })
                     .map_err(FpsRuntimeError::Projectile)?;
                 continue;
             }
