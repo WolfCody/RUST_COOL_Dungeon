@@ -22,7 +22,7 @@ RUST COOL Dungeon is an **Android-only**, fast, hardcore, real-time first-person
 
 ## Verified production-SLOC baseline
 
-The latest fully successful Rust-check metric on `main0` is workflow **#1321** (run ID `48974100689`), measured on PR #523 head `2316628d62f82dee4e1021bceaa2fcc8c643eeba`, merged as `3fb8a0c15f763f414e3ad2a15f53b799abe42103`. Formatting, all workspace/all-target tests, Clippy with warnings denied, migration-scanner tests and the production-SLOC report passed. The matching Android debug build is workflow **#1228** (run ID `48974100095`); it was still running when this update was written, so APK/JNI verification is not yet claimed.
+The latest fully successful Rust-check metric on `main0` is workflow **#1321** (run ID `48974100689`), measured on PR #523 head `2316628d62f82dee4e1021bceaa2fcc8c643eeba`, merged as `3fb8a0c15f763f414e3ad2a15f53b799abe42103`. Formatting, all workspace/all-target tests, Clippy with warnings denied, migration-scanner tests and the production-SLOC report passed. The matching Android debug build is workflow **#1228** (run ID `48974100095`); `:android:assembleDebug`, APK/Rust JNI verification and artifact upload all passed.
 
 | Measure | Verified value |
 |---|---:|
