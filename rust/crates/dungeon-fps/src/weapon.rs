@@ -527,8 +527,13 @@ mod tests {
                 .unwrap();
             if frame.overheated {
                 lockout_seen = true;
-                assert!(frame.shot.is_none());
+                // The shot that reaches the thermal limit is valid; subsequent
+                // trigger steps must be blocked until the cooling lockout ends.
+                assert!(frame.shot.is_some());
                 assert!(frame.heat <= 1.0);
+                let blocked = gun.advance(STEP, WeaponInput { trigger_held: true }).unwrap();
+                assert!(blocked.shot.is_none());
+                assert!(blocked.overheated);
                 break;
             }
         }
