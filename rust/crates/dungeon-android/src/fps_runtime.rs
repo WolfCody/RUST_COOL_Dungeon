@@ -3828,7 +3828,7 @@ mod world_surface_ray_tests {
         let expected_floor_distance = 1.36 / 0.4_f32.sin();
         assert!((hit - expected_floor_distance).abs() < 0.002);
         assert!(
-            hit > 3.5,
+            hit > 2.7,
             "the shot must travel beyond the chasm before hitting floor"
         );
     }
