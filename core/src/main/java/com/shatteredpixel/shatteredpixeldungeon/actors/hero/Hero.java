@@ -596,6 +596,19 @@ public class Hero extends Char {
 
 	@Override
 	public int defenseSkill( Char enemy ) {
+		return computeDefenseSkill(enemy, true);
+	}
+
+	/**
+	 * Pure defense snapshot for the real-time Rust FPS simulation.
+	 * It preserves the same Rust-backed armor/evasion calculation but never
+	 * schedules a turn-based ParryTracker riposte while the FPS scene is active.
+	 */
+	public int fpsDefenseSkill() {
+		return computeDefenseSkill(null, false);
+	}
+
+	private int computeDefenseSkill(Char enemy, boolean scheduleRiposte) {
 
 		Combo.ParryTracker parry = buff(Combo.ParryTracker.class);
 		boolean parryTracker = parry != null;
@@ -604,8 +617,10 @@ public class Hero extends Char {
 		boolean charmedByEnemy = false;
 
 		if (parryTracker) {
-			canAttackEnemy = canAttack(enemy);
-			if (canAttackEnemy) charmedByEnemy = isCharmedBy(enemy);
+			if (scheduleRiposte && enemy != null) {
+				canAttackEnemy = canAttack(enemy);
+				if (canAttackEnemy) charmedByEnemy = isCharmedBy(enemy);
+			}
 		} else {
 			guardTracker = buff(RoundShield.GuardTracker.class) != null;
 		}
@@ -677,7 +692,7 @@ public class Hero extends Char {
 				heroLevel, evasiveArmorTalentPoints, armorAugmentCode,
 				armorBuffedLevel, testingNoArmorDefSkill, stoneGlyphGuaranteedHit);
 
-		if (((result >>> 32) & 1L) != 0L) {
+		if (scheduleRiposte && ((result >>> 32) & 1L) != 0L) {
 			Buff.affect(this, Combo.RiposteTracker.class).enemy = enemy;
 		}
 
