@@ -18,6 +18,7 @@ pub enum FpsDamageKind {
     PlayerFirearm,
     EnemyMelee,
     EnemyMagicBolt,
+    EnemyProjectile,
 }
 
 /// A target-addressed damage event emitted by any real-time gameplay source.
@@ -38,6 +39,7 @@ impl From<EnemyAttackEvent> for FpsDamageEvent {
             kind: match event.style {
                 EnemyAttackStyle::Melee => FpsDamageKind::EnemyMelee,
                 EnemyAttackStyle::MagicBolt => FpsDamageKind::EnemyMagicBolt,
+                EnemyAttackStyle::Projectile => FpsDamageKind::EnemyProjectile,
             },
         }
     }

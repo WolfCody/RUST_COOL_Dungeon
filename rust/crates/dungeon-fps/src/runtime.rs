@@ -9,12 +9,12 @@
 use crate::combat::{CombatError, CombatProfile, ShotImpact};
 use crate::controller::{ControlInput, ControllerError, GridCollision, PlayerController, Vec2};
 use crate::enemy::{
-    EnemyAttackEvent, EnemyBrain, EnemyError, EnemyFrame, EnemyPerception, EnemyStatusEffect,
-    NoiseStimulus,
+    EnemyAttackEvent, EnemyAttackStyle, EnemyBrain, EnemyError, EnemyFrame, EnemyPerception,
+    EnemyStatusEffect, NoiseStimulus,
 };
 use crate::hitscan::{resolve_hitscan, CylinderHitbox, HitscanHit};
 use crate::projectile::{Projectile, ProjectileError, ProjectileImpact, ProjectileSystem};
-use crate::ray::AimRay;
+use crate::ray::{AimRay, Vec3};
 use crate::target_damage::{FpsDamageEvent, FpsDamageKind, FpsTargetState, TargetDamageError};
 use crate::weapon::{WeaponError, WeaponFrame, WeaponInput, WeaponState};
 use dungeon_core::character_damage::{DamageModifiers, DamageResolution};
@@ -26,7 +26,7 @@ use dungeon_core::character_damage::{DamageModifiers, DamageResolution};
 /// levels are represented in the weapon snapshot.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 struct PlayerStatusEffects {
-    remaining_seconds: [f32; 4],
+    remaining_seconds: [f32; 5],
 }
 
 impl PlayerStatusEffects {
@@ -72,6 +72,14 @@ impl PlayerStatusEffects {
 
     fn is_vulnerable(&self) -> bool {
         self.is_active(EnemyStatusEffect::Vulnerable)
+    }
+
+    fn movement_multiplier(&self) -> f32 {
+        if self.is_active(EnemyStatusEffect::Cripple) {
+            0.5
+        } else {
+            1.0
+        }
     }
 }
 
@@ -258,6 +266,7 @@ pub enum FpsRuntimeError {
     EnemyHealthIdMismatch { enemy_id: u64, health_id: u64 },
     DuplicateEntityId { entity_id: u64 },
     MissingHitTarget { target_id: u64 },
+    MissingAttackSource { enemy_id: u64 },
     UnknownEnemySense { enemy_id: u64 },
     DuplicateEnemySense { enemy_id: u64 },
     CampaignSnapshotMismatch { expected: usize, actual: usize },
@@ -282,6 +291,7 @@ pub struct FpsRuntime {
     weapon: WeaponState,
     combat_profile: CombatProfile,
     projectiles: ProjectileSystem,
+    enemy_projectiles: ProjectileSystem,
     enemies: Vec<FpsEnemyUnit>,
     player_status_effects: PlayerStatusEffects,
 }
@@ -315,6 +325,7 @@ impl FpsRuntime {
             weapon,
             combat_profile,
             projectiles: ProjectileSystem::new(),
+            enemy_projectiles: ProjectileSystem::with_first_id(1 << 63),
             enemies,
             player_status_effects: PlayerStatusEffects::default(),
         })
@@ -374,10 +385,10 @@ impl FpsRuntime {
     }
 
     /// Restore active campaign debuff timers when a seeded floor enters FPS mode.
-    /// The array order is Weakness, Vulnerable, Hex and Degrade, in seconds.
+    /// The array order is Weakness, Vulnerable, Hex, Degrade and Cripple.
     pub fn restore_player_status_effects(
         &mut self,
-        remaining_seconds: [f32; 4],
+        remaining_seconds: [f32; 5],
     ) -> Result<(), FpsRuntimeError> {
         if remaining_seconds
             .iter()
@@ -458,8 +469,12 @@ impl FpsRuntime {
         collision: GridCollision<'_>,
     ) -> Result<FpsRuntimeFrame, FpsRuntimeError> {
         self.player_status_effects.advance(input.delta_seconds);
+        let movement_multiplier = self.player_status_effects.movement_multiplier();
+        let mut controls = input.controls;
+        controls.move_forward *= movement_multiplier;
+        controls.move_right *= movement_multiplier;
         self.player
-            .update(input.delta_seconds, input.controls, collision)
+            .update(input.delta_seconds, controls, collision)
             .map_err(FpsRuntimeError::Controller)?;
         let aim_ray = match input.aim_ray_override {
             Some(ray) => ray,
@@ -514,7 +529,7 @@ impl FpsRuntime {
                 )
                 .map_err(FpsRuntimeError::Projectile)?;
         }
-        let projectile_impacts = self
+        let mut projectile_impacts = self
             .projectiles
             .advance(input.delta_seconds, &hitboxes, collision)
             .map_err(FpsRuntimeError::Projectile)?;
@@ -557,6 +572,62 @@ impl FpsRuntime {
 
         let player_position = self.player.position();
         let player_id = self.player_health.target_id();
+        let player_alive_before_projectiles = self.player_health.vitals().is_alive();
+        let mut hostile_targets: Vec<CylinderHitbox> = self
+            .enemies
+            .iter()
+            .filter(|enemy| enemy.health.vitals().is_alive())
+            .map(FpsEnemyUnit::hitbox)
+            .collect();
+        if player_alive_before_projectiles {
+            hostile_targets.push(CylinderHitbox {
+                target_id: player_id,
+                center: Vec3::new(
+                    player_position.x,
+                    player_position.y,
+                    self.player.floor_height() + 0.8,
+                ),
+                radius: 0.32,
+                half_height: 0.68,
+            });
+        }
+        let hostile_impacts = self
+            .enemy_projectiles
+            .advance(input.delta_seconds, &hostile_targets, collision)
+            .map_err(FpsRuntimeError::Projectile)?;
+        for impact in hostile_impacts.iter().copied() {
+            if impact.target_id != Some(player_id) || !player_alive_before_projectiles {
+                continue;
+            }
+            let event = FpsDamageEvent {
+                source_id: impact.source_id,
+                target_id: player_id,
+                damage: impact.damage,
+                kind: FpsDamageKind::EnemyProjectile,
+            };
+            let vulnerable_multiplier = [1.33_f32];
+            let post_armor_multipliers: &[f32] = if self.player_status_effects.is_vulnerable() {
+                &vulnerable_multiplier
+            } else {
+                &[]
+            };
+            let modifiers = DamageModifiers {
+                post_armor_multipliers,
+                ..DamageModifiers::neutral()
+            };
+            let resolution = self
+                .player_health
+                .apply_damage_event(event, modifiers)
+                .map_err(FpsRuntimeError::Damage)?;
+            damage.push(FpsDamageFeedback::from_resolution(event, resolution));
+            if let Some(effect) = impact.on_hit_status_effect {
+                self.player_status_effects.apply(effect);
+            }
+        }
+        projectile_impacts.extend(hostile_impacts);
+
+        let player_position = self.player.position();
+        let player_id = self.player_health.target_id();
         let player_alive = self.player_health.vitals().is_alive();
         let mut enemy_frames = Vec::with_capacity(self.enemies.len());
         let mut enemy_attacks: Vec<EnemyAttackEvent> = Vec::new();
@@ -592,6 +663,34 @@ impl FpsRuntime {
         }
 
         for attack in enemy_attacks {
+            if attack.style == EnemyAttackStyle::Projectile {
+                let shooter = self
+                    .enemies
+                    .iter()
+                    .find(|enemy| enemy.id() == attack.enemy_id)
+                    .ok_or(FpsRuntimeError::MissingAttackSource {
+                        enemy_id: attack.enemy_id,
+                    })?;
+                let shooter_position = shooter.brain.position();
+                let shooter_config = shooter.brain.config();
+                let origin_floor = collision.floor_height_at(shooter_position).unwrap_or(0.0);
+                let target_floor = collision
+                    .floor_height_at(player_position)
+                    .unwrap_or(self.player.floor_height());
+                self.enemy_projectiles
+                    .spawn_directed(
+                        attack.enemy_id,
+                        Vec3::new(shooter_position.x, shooter_position.y, origin_floor + 0.8),
+                        Vec3::new(player_position.x, player_position.y, target_floor + 0.8),
+                        attack.damage,
+                        shooter_config.attack_range,
+                        shooter_config.projectile_speed,
+                        attack.status_effect,
+                    )
+                    .map_err(FpsRuntimeError::Projectile)?;
+                continue;
+            }
+
             let event = FpsDamageEvent::from(attack);
             let vulnerable_multiplier = [1.33_f32];
             let post_armor_multipliers: &[f32] = if self.player_status_effects.is_vulnerable() {
@@ -608,8 +707,6 @@ impl FpsRuntime {
                 .apply_damage_event(event, modifiers)
                 .map_err(FpsRuntimeError::Damage)?;
             damage.push(FpsDamageFeedback::from_resolution(event, resolution));
-            // The ability chance roll is carried by EnemyAttackEvent; attach the
-            // resulting buff before Char.damage-style invulnerability handling.
             if let Some(effect) = attack.status_effect {
                 self.player_status_effects.apply(effect);
             }
@@ -625,7 +722,13 @@ impl FpsRuntime {
             weapon: weapon_frame,
             shot: first_target_impact,
             projectile_impacts,
-            projectiles: self.projectiles.active().to_vec(),
+            projectiles: self
+                .projectiles
+                .active()
+                .iter()
+                .chain(self.enemy_projectiles.active().iter())
+                .copied()
+                .collect(),
             enemies: enemy_frames,
             damage,
         })
@@ -672,6 +775,9 @@ impl core::fmt::Display for FpsRuntimeError {
             }
             Self::MissingHitTarget { target_id } => {
                 write!(f, "hitscan resolved unknown enemy target {target_id}")
+            }
+            Self::MissingAttackSource { enemy_id } => {
+                write!(f, "enemy attack references unknown source {enemy_id}")
             }
             Self::UnknownEnemySense { enemy_id } => {
                 write!(f, "perception snapshot references unknown enemy {enemy_id}")
@@ -746,6 +852,63 @@ mod tests {
     }
 
     #[test]
+    fn scorpio_projectile_applies_damage_and_cripple_only_on_impact() {
+        let player = PlayerController::new(
+            Vec2::new(10.0, 10.0),
+            0.0,
+            ControllerConfig::default(),
+        )
+        .unwrap();
+        let player_health = FpsTargetState::new(1, CharacterVitals::new(100, 100));
+        let weapon = WeaponState::new(AK47_GAMEPLAY_PROFILE, 3, 30).unwrap();
+        let config = EnemyConfig {
+            sight_range: 8.0,
+            attack_range: 8.0,
+            melee_range: 1.5,
+            move_speed: 2.15,
+            acceleration: 18.0,
+            collision_radius: 0.30,
+            attack_windup_seconds: 0.5,
+            attack_recovery_seconds: 0.9,
+            attack_damage: 35,
+            attack_damage_range: Some((30, 40)),
+            attack_style: EnemyAttackStyle::Projectile,
+            projectile_speed: 18.0,
+            retreat_when_hunting: true,
+            on_hit_status_effect: Some(EnemyStatusEffect::Cripple),
+            on_hit_status_chance_percent: 100,
+            ..EnemyConfig::default()
+        };
+        let brain = EnemyBrain::new(7, Vec2::new(10.0, 5.0), config).unwrap();
+        let enemy_health = FpsTargetState::new(7, CharacterVitals::new(110, 110));
+        let enemy = FpsEnemyUnit::new(brain, enemy_health, 0.30, 0.68, 0.8).unwrap();
+        let mut game = FpsRuntime::new(player, player_health, weapon, COMBAT, vec![enemy]).unwrap();
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let senses = [FpsEnemySense {
+            enemy_id: 7,
+            player_visible: true,
+            noise: None,
+        }];
+
+        let mut hit = None;
+        for _ in 0..140 {
+            let frame = game.step(input(STEP, false, &senses, None), collision).unwrap();
+            if let Some(feedback) = frame.damage.first().copied() {
+                hit = Some(feedback);
+                break;
+            }
+        }
+
+        let feedback = hit.expect("Scorpio projectile should reach the player");
+        assert_eq!(feedback.event.kind, FpsDamageKind::EnemyProjectile);
+        assert_eq!(feedback.event.source_id, 7);
+        assert!((30..=40).contains(&feedback.event.damage));
+        assert_eq!(game.player_status_effect_remaining(EnemyStatusEffect::Cripple), 10.0);
+        assert_eq!(game.player_status_effects.movement_multiplier(), 0.5);
+    }
+
+    #[test]
     fn player_debuffs_refresh_and_expire_on_the_simulation_clock() {
         let mut effects = PlayerStatusEffects::default();
         effects.apply(EnemyStatusEffect::Weakness);
@@ -763,7 +926,7 @@ mod tests {
     #[test]
     fn campaign_status_effect_snapshot_restores_remaining_timers() {
         let mut game = runtime(Vec2::new(10.0, 13.0));
-        game.restore_player_status_effects([8.0, 10.0, 12.0, 4.0])
+        game.restore_player_status_effects([8.0, 10.0, 12.0, 4.0, 3.0])
             .unwrap();
         assert_eq!(
             game.player_status_effect_remaining(EnemyStatusEffect::Weakness),
@@ -781,9 +944,14 @@ mod tests {
             game.player_status_effect_remaining(EnemyStatusEffect::Degrade),
             4.0
         );
+        assert_eq!(
+            game.player_status_effect_remaining(EnemyStatusEffect::Cripple),
+            3.0
+        );
+        assert_eq!(game.player_status_effects.movement_multiplier(), 0.5);
 
         assert_eq!(
-            game.restore_player_status_effects([1.0, -1.0, 0.0, 0.0]),
+            game.restore_player_status_effects([1.0, -1.0, 0.0, 0.0, 0.0]),
             Err(FpsRuntimeError::InvalidPlayerStatusEffectDuration)
         );
         // Invalid input is atomic: no previously restored timer is overwritten.

@@ -806,6 +806,10 @@ public final class FpsLevelSnapshot {
         if ("PurpleShaman".equals(name)) {
             return 7;
         }
+        // Profile 8 identifies Scorpio's ranged projectile and Cripple ability.
+        if ("Scorpio".equals(name)) {
+            return 8;
+        }
         if ("Rat".equals(name) || "Snake".equals(name) || "Gnoll".equals(name)
                 || "Crab".equals(name) || "Thief".equals(name)) {
             return 1;
