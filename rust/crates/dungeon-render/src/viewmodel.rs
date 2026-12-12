@@ -2333,7 +2333,7 @@ pub fn bodycam_viewmodel_transform(
     let recoil = pose.recoil.clamp(0.0, 1.0);
     let bob_x = pose.bob_phase.sin() * 0.027;
     let bob_y = (pose.bob_phase * 2.0).sin() * 0.022;
-    let scale = if active_saiga12 { 0.80 } else { 0.78 };
+    let scale = if active_saiga12 { 0.62 } else { 0.78 };
 
     let weapon_position = add3(
         add3(
@@ -2341,7 +2341,7 @@ pub fn bodycam_viewmodel_transform(
                 camera_position,
                 scale3(
                     forward,
-                    if active_saiga12 { 1.00 } else { 1.04 } - recoil * 0.16,
+                    if active_saiga12 { 1.20 } else { 1.04 } - recoil * 0.16,
                 ),
             ),
             scale3(
@@ -2351,11 +2351,21 @@ pub fn bodycam_viewmodel_transform(
         ),
         scale3(
             up,
-            (if active_saiga12 { -0.22 } else { -0.21 }) + bob_y - recoil * 0.070 + lag.vertical,
+            (if active_saiga12 { -0.20 } else { -0.21 }) + bob_y - recoil * 0.070 + lag.vertical,
         ),
     );
 
-    let mut weapon_forward = rotate3(rotate3(forward, up, lag.yaw), right, lag.pitch);
+    // The HUD reticle is authored 4% above screen centre. Aim the local +X
+    // bore at that same camera-space point so the visible barrel converges on
+    // the reticle instead of carrying the former fixed leftward cant.
+    let reticle_target = add3(
+        add3(camera_position, scale3(forward, 30.0)),
+        scale3(up, 1.74),
+    );
+    let reticle_forward = normalize3(sub3(reticle_target, weapon_position))
+        .ok_or(ViewmodelError::NonFinitePose)?;
+    let mut weapon_forward =
+        rotate3(rotate3(reticle_forward, up, lag.yaw), right, lag.pitch);
     weapon_forward = normalize3(weapon_forward).ok_or(ViewmodelError::NonFinitePose)?;
     let mut weapon_up = rotate3(up, right, lag.pitch);
     weapon_up = rotate3(weapon_up, weapon_forward, lag.roll);
@@ -2365,8 +2375,8 @@ pub fn bodycam_viewmodel_transform(
     ))
     .ok_or(ViewmodelError::NonFinitePose)?;
 
-    let barrel_forward = normalize3(sub3(weapon_forward, scale3(right, 0.30)))
-        .ok_or(ViewmodelError::NonFinitePose)?;
+    // The model's +X axis is the bore axis; no secondary lateral correction.
+    let barrel_forward = weapon_forward;
     weapon_up = normalize3(sub3(
         weapon_up,
         scale3(barrel_forward, dot3(weapon_up, barrel_forward)),
@@ -3298,6 +3308,70 @@ mod tests {
         assert!((expected.x - transform.muzzle_position.x).abs() < 0.0001);
         assert!((expected.y - transform.muzzle_position.y).abs() < 0.0001);
         assert!((expected.z - transform.muzzle_position.z).abs() < 0.0001);
+    }
+
+    #[test]
+    fn bodycam_barrel_tracks_reticle_and_saiga_uses_smaller_distant_viewmodel() {
+        let camera = CameraPose::new(Vec3::new(4.5, 5.5, 0.55), 0.25, -0.08, 1.52).unwrap();
+        let camera_roll = 0.03;
+        let camera_offset_x = 0.008;
+        let basis = camera.basis();
+        let up = normalize3(rotate3(basis.up, basis.forward, camera_roll)).unwrap();
+        let right = normalize3(cross3(basis.forward, up)).unwrap();
+        let camera_position = add3(camera.position, scale3(right, camera_offset_x));
+        let reticle_target = add3(
+            add3(camera_position, scale3(basis.forward, 30.0)),
+            scale3(up, 1.74),
+        );
+
+        for (active_saiga12, expected_scale, expected_forward_offset) in
+            [(false, 0.78, 1.04), (true, 0.62, 1.20)]
+        {
+            let transform = bodycam_viewmodel_transform(
+                camera,
+                camera_roll,
+                camera_offset_x,
+                active_saiga12,
+                ViewmodelPose::default(),
+                ViewmodelLagOffsets::default(),
+            )
+            .unwrap();
+
+            let origin = Vec3::new(
+                transform.matrix[12],
+                transform.matrix[13],
+                transform.matrix[14],
+            );
+            let barrel_axis = normalize3(Vec3::new(
+                transform.matrix[0],
+                transform.matrix[1],
+                transform.matrix[2],
+            ))
+            .unwrap();
+            let target_direction = normalize3(sub3(reticle_target, origin)).unwrap();
+            assert!(
+                dot3(barrel_axis, target_direction) > 0.99999,
+                "the weapon's local +X bore must point at the reticle"
+            );
+
+            let model_scale = dot3(
+                Vec3::new(
+                    transform.matrix[0],
+                    transform.matrix[1],
+                    transform.matrix[2],
+                ),
+                Vec3::new(
+                    transform.matrix[0],
+                    transform.matrix[1],
+                    transform.matrix[2],
+                ),
+            )
+            .sqrt();
+            assert!((model_scale - expected_scale).abs() < 0.0001);
+
+            let forward_offset = dot3(sub3(origin, camera_position), basis.forward);
+            assert!((forward_offset - expected_forward_offset).abs() < 0.0001);
+        }
     }
 
     #[test]
