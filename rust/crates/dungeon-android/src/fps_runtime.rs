@@ -850,7 +850,6 @@ impl AndroidFpsSession {
         )
     }
 
-
     fn step(
         &mut self,
         frame_seconds: f64,
@@ -1409,7 +1408,6 @@ impl AndroidFpsSession {
         snapshot
     }
 }
-
 
 /// Reproject the viewmodel muzzle onto a short camera-relative world segment.
 ///
