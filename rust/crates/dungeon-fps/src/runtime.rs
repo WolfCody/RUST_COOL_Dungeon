@@ -11,7 +11,7 @@ use crate::controller::{ControlInput, ControllerError, GridCollision, PlayerCont
 use crate::enemy::{
     EnemyAttackEvent, EnemyBrain, EnemyError, EnemyFrame, EnemyPerception, NoiseStimulus,
 };
-use crate::hitscan::{CylinderHitbox, HitscanHit};
+use crate::hitscan::{resolve_hitscan, CylinderHitbox, HitscanHit};
 use crate::projectile::{Projectile, ProjectileError, ProjectileImpact, ProjectileSystem};
 use crate::ray::AimRay;
 use crate::target_damage::{FpsDamageEvent, FpsDamageKind, FpsTargetState, TargetDamageError};
@@ -379,11 +379,28 @@ impl FpsRuntime {
             .map_err(FpsRuntimeError::Controller)?;
         let aim_ray = self.player.aim_ray().map_err(FpsRuntimeError::Controller)?;
 
+        let hitboxes: Vec<_> = self
+            .enemies
+            .iter()
+            .filter(|enemy| enemy.health.vitals().is_alive())
+            .map(FpsEnemyUnit::hitbox)
+            .collect();
+
         let weapon_frame = self
             .weapon
             .advance(input.delta_seconds, input.weapon)
             .map_err(|error| FpsRuntimeError::Combat(CombatError::Weapon(error)))?;
         if let Some(shot) = weapon_frame.shot {
+            // Use the same live target cylinders and wall occlusion as damage
+            // resolution to select a target-specific convergence plane.
+            let aim_target_distance = resolve_hitscan(
+                aim_ray,
+                &hitboxes,
+                self.combat_profile.max_range,
+                input.wall_distance,
+            )
+            .map_err(|error| FpsRuntimeError::Combat(CombatError::Hitscan(error)))?
+            .map(|hit| hit.distance);
             self.projectiles
                 .spawn_shot(
                     aim_ray,
@@ -391,17 +408,11 @@ impl FpsRuntime {
                     self.combat_profile.damage,
                     self.combat_profile.max_range,
                     input.wall_distance,
+                    aim_target_distance,
                     input.muzzle_position,
                 )
                 .map_err(FpsRuntimeError::Projectile)?;
         }
-
-        let hitboxes: Vec<_> = self
-            .enemies
-            .iter()
-            .filter(|enemy| enemy.health.vitals().is_alive())
-            .map(FpsEnemyUnit::hitbox)
-            .collect();
         let projectile_impacts = self
             .projectiles
             .advance(input.delta_seconds, &hitboxes, collision)
