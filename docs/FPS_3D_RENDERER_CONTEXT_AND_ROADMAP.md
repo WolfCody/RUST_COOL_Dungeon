@@ -13,7 +13,7 @@ The Rust bodycam/shared-viewmodel/travelling-projectile implementation is merged
 ### Current CI snapshot
 
 - Rust checks #1321 (run ID `48974100689`) passed on PR #523 head `2316628d62f82dee4e1021bceaa2fcc8c643eeba`, merged as `3fb8a0c15f763f414e3ad2a15f53b799abe42103`; migration report is 11.21% Rust (21,835 / 194,720 production SLOC).
-- Android build #1228 (run ID `48974100095`) was still in progress on the merged source tree at this documentation update; verify its final APK/JNI steps before claiming combined mainline build success.
+- Android build #1228 (run ID `48974100095`) passed on the merged source tree, including `:android:assembleDebug`, Rust JNI library verification and artifact upload.
 - Android build #1218 (run ID `48967720322`) passed APK/JNI verification on the same mainline commit.
 - PR #518 merged as `f058e92be12d292ce5de7ea11c03d6003d32dceb`; Android workflow #1220 passed APK/JNI packaging.
 - PR #517 merged as `a73331e32280465f8d29394c30978fe470d3869a`; Android workflow #1219 passed APK/JNI packaging.
