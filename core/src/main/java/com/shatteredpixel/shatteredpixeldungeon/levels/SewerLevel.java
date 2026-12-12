@@ -144,8 +144,27 @@ public class SewerLevel extends RegularLevel {
 	
 	@Override
 	public boolean activateTransition(Hero hero, LevelTransition transition) {
-		// The surface is a playable floor 0, not the Amulet victory screen.
-		// Keep the normal transition pipeline so depth 0 is saved and can be revisited.
+		if (transition.type == LevelTransition.Type.SURFACE
+				&& hero.belongings.getItem(Amulet.class) != null) {
+			// Preserve the original win condition for players who have recovered the Amulet.
+			Statistics.ascended = true;
+			Game.switchScene(SurfaceScene.class, new Game.SceneChangeCallback() {
+				@Override
+				public void beforeCreate() {
+				}
+
+				@Override
+				public void afterCreate() {
+					Badges.validateHappyEnd();
+					Dungeon.win(Amulet.class);
+					Dungeon.deleteGame(GamesInProgress.curSlot, true);
+					Badges.saveGlobal();
+				}
+			});
+			return true;
+		}
+
+		// Without the Amulet, the surface is a playable floor 0.
 		return super.activateTransition(hero, transition);
 	}
 
