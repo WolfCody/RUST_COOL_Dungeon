@@ -1682,8 +1682,7 @@ fn nearest_occupiable_player_position(
             let replace = match nearest.as_ref() {
                 None => true,
                 Some((best, best_cell, _)) => {
-                    distance_squared < *best
-                        || (distance_squared == *best && cell < *best_cell)
+                    distance_squared < *best || (distance_squared == *best && cell < *best_cell)
                 }
             };
             if replace {
