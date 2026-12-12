@@ -25,10 +25,18 @@ impl AcousticCell {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WallMaterial { Stone, Wood }
+pub enum WallMaterial {
+    Stone,
+    Wood,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RoomKind { Outdoor, Corridor, SmallRoom, Hall }
+pub enum RoomKind {
+    Outdoor,
+    Corridor,
+    SmallRoom,
+    Hall,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RoomProfile {
@@ -40,7 +48,13 @@ pub struct RoomProfile {
 }
 
 impl RoomProfile {
-    pub const OUTDOOR: Self = Self { kind: RoomKind::Outdoor, rt60_seconds: 0.0, wet_gain: 0.0, first_reflection_seconds: 0.0, reflection_gain: 0.0 };
+    pub const OUTDOOR: Self = Self {
+        kind: RoomKind::Outdoor,
+        rt60_seconds: 0.0,
+        wet_gain: 0.0,
+        first_reflection_seconds: 0.0,
+        reflection_gain: 0.0,
+    };
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -68,31 +82,59 @@ pub struct AcousticGrid<'a> {
 }
 
 impl<'a> AcousticGrid<'a> {
-    pub fn new(width: usize, height: usize, cells: &'a [AcousticCell]) -> Result<Self, AcousticError> {
-        if width == 0 || height == 0 { return Err(AcousticError::EmptyGrid); }
-        if width.checked_mul(height) != Some(cells.len()) { return Err(AcousticError::CellCountMismatch); }
-        Ok(Self { width, height, cells })
+    pub fn new(
+        width: usize,
+        height: usize,
+        cells: &'a [AcousticCell],
+    ) -> Result<Self, AcousticError> {
+        if width == 0 || height == 0 {
+            return Err(AcousticError::EmptyGrid);
+        }
+        if width.checked_mul(height) != Some(cells.len()) {
+            return Err(AcousticError::CellCountMismatch);
+        }
+        Ok(Self {
+            width,
+            height,
+            cells,
+        })
     }
 
     fn cell(&self, x: i32, y: i32) -> Option<AcousticCell> {
-        if x < 0 || y < 0 || x >= self.width as i32 || y >= self.height as i32 { return None; }
-        self.cells.get(y as usize * self.width + x as usize).copied()
+        if x < 0 || y < 0 || x >= self.width as i32 || y >= self.height as i32 {
+            return None;
+        }
+        self.cells
+            .get(y as usize * self.width + x as usize)
+            .copied()
     }
 
     /// Trace source-to-listener through the level grid. Each crossed wall cell
     /// contributes material-dependent transmission loss and spectral damping.
     pub fn trace(&self, source: [f32; 2], listener: [f32; 2]) -> Result<SoundPath, AcousticError> {
         if !source.iter().chain(listener.iter()).all(|v| v.is_finite())
-            || source[0] < 0.0 || source[1] < 0.0 || listener[0] < 0.0 || listener[1] < 0.0
-            || source[0] >= self.width as f32 || source[1] >= self.height as f32
-            || listener[0] >= self.width as f32 || listener[1] >= self.height as f32 {
+            || source[0] < 0.0
+            || source[1] < 0.0
+            || listener[0] < 0.0
+            || listener[1] < 0.0
+            || source[0] >= self.width as f32
+            || source[1] >= self.height as f32
+            || listener[0] >= self.width as f32
+            || listener[1] >= self.height as f32
+        {
             return Err(AcousticError::InvalidCoordinate);
         }
         let dx = listener[0] - source[0];
         let dy = listener[1] - source[1];
         let distance = dx.hypot(dy);
         if distance <= f32::EPSILON {
-            return Ok(SoundPath { distance_cells: 0.0, blocked_cells: 0, attenuation: 1.0, low_pass_hz: 20_000.0, transmission_delay_seconds: 0.0 });
+            return Ok(SoundPath {
+                distance_cells: 0.0,
+                blocked_cells: 0,
+                attenuation: 1.0,
+                low_pass_hz: 20_000.0,
+                transmission_delay_seconds: 0.0,
+            });
         }
         let steps = (distance * 4.0).ceil().max(1.0) as usize;
         let mut previous = (-1_i32, -1_i32);
@@ -103,14 +145,24 @@ impl<'a> AcousticGrid<'a> {
             let t = step as f32 / steps as f32;
             let x = (source[0] + dx * t).floor() as i32;
             let y = (source[1] + dy * t).floor() as i32;
-            if (x, y) == previous { continue; }
+            if (x, y) == previous {
+                continue;
+            }
             previous = (x, y);
-            let Some(cell) = self.cell(x, y) else { continue; };
+            let Some(cell) = self.cell(x, y) else {
+                continue;
+            };
             if let Some(material) = cell.material() {
                 blocked = blocked.saturating_add(1);
                 match material {
-                    WallMaterial::Stone => { gain *= 0.22; cutoff = cutoff.min(520.0); }
-                    WallMaterial::Wood => { gain *= 0.42; cutoff = cutoff.min(1_100.0); }
+                    WallMaterial::Stone => {
+                        gain *= 0.22;
+                        cutoff = cutoff.min(520.0);
+                    }
+                    WallMaterial::Wood => {
+                        gain *= 0.42;
+                        cutoff = cutoff.min(1_100.0);
+                    }
                 }
             }
         }
@@ -128,8 +180,12 @@ impl<'a> AcousticGrid<'a> {
     /// Estimate the local enclosure by measuring clear spans from the source
     /// cell to the nearest opaque cell on four cardinal axes.
     pub fn room_profile(&self, source: [f32; 2]) -> Result<RoomProfile, AcousticError> {
-        if !source.iter().all(|v| v.is_finite()) || source[0] < 0.0 || source[1] < 0.0
-            || source[0] >= self.width as f32 || source[1] >= self.height as f32 {
+        if !source.iter().all(|v| v.is_finite())
+            || source[0] < 0.0
+            || source[1] < 0.0
+            || source[0] >= self.width as f32
+            || source[1] >= self.height as f32
+        {
             return Err(AcousticError::InvalidCoordinate);
         }
         let sx = source[0].floor() as i32;
@@ -140,9 +196,15 @@ impl<'a> AcousticGrid<'a> {
         for (index, (dx, dy)) in dirs.iter().enumerate() {
             for distance in 1..=64_i32 {
                 match self.cell(sx + dx * distance, sy + dy * distance) {
-                    Some(cell) if cell.material().is_some() => { spans[index] = distance as u16; break; }
+                    Some(cell) if cell.material().is_some() => {
+                        spans[index] = distance as u16;
+                        break;
+                    }
                     Some(_) => {}
-                    None => { open_boundary = true; break; }
+                    None => {
+                        open_boundary = true;
+                        break;
+                    }
                 }
             }
         }
@@ -153,14 +215,21 @@ impl<'a> AcousticGrid<'a> {
         let vertical = f32::from(spans[2] + spans[3]);
         let narrow = horizontal.min(vertical);
         let area = horizontal * vertical;
-        let (kind, rt60, wet, reflection, gain) = if narrow <= 4.0 && horizontal.max(vertical) >= 7.0 {
-            (RoomKind::Corridor, 0.48, 0.18, 0.035, 0.24)
-        } else if area >= 90.0 {
-            (RoomKind::Hall, 1.65, 0.32, 0.075, 0.34)
-        } else {
-            (RoomKind::SmallRoom, 0.82, 0.22, 0.045, 0.27)
-        };
-        Ok(RoomProfile { kind, rt60_seconds: rt60, wet_gain: wet, first_reflection_seconds: reflection, reflection_gain: gain })
+        let (kind, rt60, wet, reflection, gain) =
+            if narrow <= 4.0 && horizontal.max(vertical) >= 7.0 {
+                (RoomKind::Corridor, 0.48, 0.18, 0.035, 0.24)
+            } else if area >= 90.0 {
+                (RoomKind::Hall, 1.65, 0.32, 0.075, 0.34)
+            } else {
+                (RoomKind::SmallRoom, 0.82, 0.22, 0.045, 0.27)
+            };
+        Ok(RoomProfile {
+            kind,
+            rt60_seconds: rt60,
+            wet_gain: wet,
+            first_reflection_seconds: reflection,
+            reflection_gain: gain,
+        })
     }
 }
 
@@ -195,11 +264,20 @@ mod tests {
     fn stone_wall_muffles_more_than_wood_and_open_door_does_not_block() {
         let mut cells = grid(9, 7);
         cells[3 * 9 + 4] = AcousticCell::StoneWall;
-        let stone = AcousticGrid::new(9, 7, &cells).unwrap().trace([2.5, 3.5], [6.5, 3.5]).unwrap();
+        let stone = AcousticGrid::new(9, 7, &cells)
+            .unwrap()
+            .trace([2.5, 3.5], [6.5, 3.5])
+            .unwrap();
         cells[3 * 9 + 4] = AcousticCell::WoodWall;
-        let wood = AcousticGrid::new(9, 7, &cells).unwrap().trace([2.5, 3.5], [6.5, 3.5]).unwrap();
+        let wood = AcousticGrid::new(9, 7, &cells)
+            .unwrap()
+            .trace([2.5, 3.5], [6.5, 3.5])
+            .unwrap();
         cells[3 * 9 + 4] = AcousticCell::OpenDoor;
-        let open = AcousticGrid::new(9, 7, &cells).unwrap().trace([2.5, 3.5], [6.5, 3.5]).unwrap();
+        let open = AcousticGrid::new(9, 7, &cells)
+            .unwrap()
+            .trace([2.5, 3.5], [6.5, 3.5])
+            .unwrap();
         assert!(stone.attenuation < wood.attenuation);
         assert!(stone.low_pass_hz < wood.low_pass_hz);
         assert_eq!(open.blocked_cells, 0);
@@ -218,18 +296,30 @@ mod tests {
     #[test]
     fn room_profile_distinguishes_small_room_and_hall() {
         let small = grid(9, 9);
-        let profile = AcousticGrid::new(9, 9, &small).unwrap().room_profile([4.5, 4.5]).unwrap();
+        let profile = AcousticGrid::new(9, 9, &small)
+            .unwrap()
+            .room_profile([4.5, 4.5])
+            .unwrap();
         assert_eq!(profile.kind, RoomKind::SmallRoom);
         let hall = grid(16, 16);
-        let profile = AcousticGrid::new(16, 16, &hall).unwrap().room_profile([8.5, 8.5]).unwrap();
+        let profile = AcousticGrid::new(16, 16, &hall)
+            .unwrap()
+            .room_profile([8.5, 8.5])
+            .unwrap();
         assert_eq!(profile.kind, RoomKind::Hall);
     }
 
     #[test]
     fn malformed_grid_and_coordinates_are_rejected() {
-        assert_eq!(AcousticGrid::new(2, 2, &[AcousticCell::Open]), Err(AcousticError::CellCountMismatch));
+        assert_eq!(
+            AcousticGrid::new(2, 2, &[AcousticCell::Open]),
+            Err(AcousticError::CellCountMismatch)
+        );
         let cells = grid(5, 5);
         let scene = AcousticGrid::new(5, 5, &cells).unwrap();
-        assert_eq!(scene.trace([-1.0, 1.0], [2.0, 2.0]), Err(AcousticError::InvalidCoordinate));
+        assert_eq!(
+            scene.trace([-1.0, 1.0], [2.0, 2.0]),
+            Err(AcousticError::InvalidCoordinate)
+        );
     }
 }
