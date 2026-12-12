@@ -991,6 +991,36 @@ mod tests {
     }
 
     #[test]
+    fn dm100_adjacent_melee_fallback_uses_two_to_eight_damage() {
+        let map = vec![false; 12 * 12];
+        let collision = GridCollision::new(12, 12, &map).unwrap();
+        let config = EnemyConfig {
+            sight_range: 10.0,
+            attack_range: 7.0,
+            melee_range: 1.5,
+            attack_windup_seconds: 0.25,
+            attack_style: EnemyAttackStyle::MagicBolt,
+            attack_damage: 7,
+            attack_skill: 11,
+            attack_damage_range: Some((3, 10)),
+            melee_damage_range: Some((2, 8)),
+            ..EnemyConfig::default()
+        };
+        let mut brain = EnemyBrain::new(102, Vec2::new(2.0, 2.0), config).unwrap();
+        let mut adjacent = perception(3.0, 2.0, true);
+        adjacent.player_defense_skill = 0;
+        brain.advance(0.01, adjacent, collision).unwrap();
+        let attack = brain
+            .advance(0.25, adjacent, collision)
+            .unwrap()
+            .attack
+            .unwrap();
+
+        assert_eq!(attack.style, EnemyAttackStyle::Melee);
+        assert!((2..=8).contains(&attack.damage));
+    }
+
+    #[test]
     fn magic_bolt_accuracy_uses_campaign_attack_and_defense_skills() {
         let map = vec![false; 12 * 12];
         let collision = GridCollision::new(12, 12, &map).unwrap();
