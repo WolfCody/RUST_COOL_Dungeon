@@ -1344,9 +1344,7 @@ mod tests {
             .unwrap()
             .expect("an oversized lookahead should use the reachable outer ring");
 
-        let chebyshev_distance = |a: PointI, b: PointI| {
-            (a.x - b.x).abs().max((a.y - b.y).abs())
-        };
+        let chebyshev_distance = |a: PointI, b: PointI| (a.x - b.x).abs().max((a.y - b.y).abs());
         assert_eq!(chebyshev_distance(current, threat), 2);
         assert_eq!(chebyshev_distance(step, threat), 3);
     }
