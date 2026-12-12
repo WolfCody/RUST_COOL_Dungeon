@@ -1060,13 +1060,17 @@ mod tests {
             // Both brains consume identical random rolls; doubling attack skill
             // must never turn a melee hit into a magic-bolt miss.
             assert!(!melee_hit || magic_hit);
-            magic_hits += usize::from(magic_hit);
-            melee_hits += usize::from(melee_hit);
+            if magic_hit {
+                magic_hits += 1;
+            }
+            if melee_hit {
+                melee_hits += 1;
+            }
         }
 
         assert!(
             magic_hits >= melee_hits + 10,
-            "MAGIC_BOLT must have a measurably higher hit rate: magic={magic_hits}, melee={melee_hits}"
+            "MAGIC_BOLT must have a measurably higher hit rate:              magic={magic_hits}, melee={melee_hits}"
         );
     }
 
