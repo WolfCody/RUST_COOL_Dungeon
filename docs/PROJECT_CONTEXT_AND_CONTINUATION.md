@@ -822,3 +822,36 @@ Follow `MOB_BEHAVIOR_INVENTORY.md`'s source-parity order; do not jump to a new v
 ### Renderer roadmap correction
 
 The bodycam/projectile implementation is merged on `main0`; the earlier renderer-roadmap section that described `feat/rust-bodycam-projectiles` as unmerged and all CI as pending is historical. PR #495 and its later fixes are merged. PR #517/#518 and #521–#525 have passed their individual Rust/Android workflows. PR #525's merged production tree measured 11.24% Rust; post-merge mainline Rust workflow #1331 passed and Android workflow #1238 was still running at this update. Device visual/performance acceptance remains separate from CI.
+
+## 22. Current main0 continuation — 2026-12-12 (post PR #530)
+
+This section supersedes the older operational snapshots above. Current `main0` head at this checkpoint is `35ec08a3180169c1a8d01345a7463be0a7bca8ec` (PR #530). The source tree includes the Noosa/GLES restoration follow-up and the DM100 Ballistica/JNI integration.
+
+### Native crash investigation and renderer correction
+
+- The 2026-12-12 device tombstone reports `SIGSEGV / SEGV_ACCERR` on `SHPD Render Thread`. Its native stack reaches `libGLESv2_adreno.so`, `AndroidGL20.glDrawElements`, `NoosaScript.drawQuadSet` and `RenderedText$TextRenderBatch.draw`. The last recorded app stage, `RustFpsBridge: nativeStep 1 complete`, is only a stage marker; it does not identify Rust simulation as the crashing frame.
+- PR #528 moves `drawRadioUi()` inside the FPS renderer's `try/finally` boundary. Noosa's default VAO, array/element buffers and shared Quad index buffer are restored after the final LibGDX SpriteBatch/ShapeRenderer overlay, and Noosa shader/texture caches are invalidated before the next 2D draw.
+- Android build/JNI verification passed on mainline commit `bf93e21e3258ebd932cd4c97898e01bedf12ffe8` (run `48976620017`). This is a code/build verification only: repeat the floor-transition sequence on the Xiaomi device before marking the Adreno crash closed.
+
+### Campaign Ballistica JNI and DM100 path
+
+- PR #527 added the Java campaign snapshot fields for exact `Level.solid`, `passable`, `avoid` and static actor occupancy. Audit found that the Java native declarations had gained these arguments while the Rust JNI exports still had their old parameter lists. The Java/Rust JNI argument order is now aligned in both `nativeCreateFromLevel` and `nativeSyncCampaignSnapshot`; each array is length/range validated before the snapshot is committed.
+- Rust builds a reusable per-tick character occupancy buffer from static campaign actors, live Rust-managed enemies and the player. Long-range MagicBolt attacks use the existing `dungeon_core::ballistics::Ballistica::build(..., MAGIC_BOLT)` path with the original campaign flags.
+- Geometric sight remains separate from spell reach. A blocked DM100 keeps seeing/pursuing the player but cannot start or continue a long-range spell wind-up through an intervening actor or blocking tile. The close-range melee fallback remains intact; blocked casters close distance instead of stopping at their normal ranged radius.
+- PR #530 merged as `35ec08a3180169c1a8d01345a7463be0a7bca8ec`. Its PR Rust workflow `48978093051` passed formatting, all workspace/all-target tests, Clippy with warnings denied, migration-scanner tests and the production metric. PR Android workflow `48978093060` passed `:android:assembleDebug`, JNI-library verification and APK artifact upload. Post-merge mainline workflows were still running when this checkpoint was written.
+
+### Verified migration metric
+
+The measured production tree contains 22,189 Rust lines and 172,976 non-Rust lines (195,165 total), for **11.37% Rust production SLOC**. The remaining gap to the 75% interim gate is 63.63 percentage points. The source tree at merge commit `35ec08a` is identical to the measured PR head; rerun `python3 tools/rust_migration_metrics.py` after later production-code changes.
+
+### Remaining DM100 parity and next gameplay sequence
+
+The discrete Ballistica path is now connected, but DM100 is not fully source-parity complete. Remaining work includes:
+
+1. Remaining `Char.hit` modifiers: Bless/Hex/Daze and Ascension/champion/FerretTuft modifiers.
+2. Original campaign RNG stream parity for hit/damage and other source rolls.
+3. `DM100.LightningBolt` resistance/type handling (notably AntiMagic's source-class resistance), plus visible zap presentation/audio.
+4. Original death/badge callbacks and any remaining campaign failure handling.
+5. Then continue the documented Warlock/Shaman sequence; do not mark them complete from generic MagicBolt behavior alone.
+
+Device acceptance remains separate from CI. Re-test descending after a boss kill and confirm Noosa text rendering on the target Android device; also verify campaign floor/seed preservation, boss rewards and re-entry after the transition.
