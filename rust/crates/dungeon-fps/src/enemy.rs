@@ -1043,6 +1043,34 @@ mod tests {
     }
 
     #[test]
+    fn magic_bolt_uses_twice_the_melee_attack_skill_multiplier() {
+        let config = EnemyConfig {
+            attack_skill: 11,
+            ..EnemyConfig::default()
+        };
+        let mut magic_hits = 0;
+        let mut melee_hits = 0;
+
+        for id in 1..=256 {
+            let mut magic = EnemyBrain::new(id, Vec2::new(2.0, 2.0), config).unwrap();
+            let mut melee = EnemyBrain::new(id, Vec2::new(2.0, 2.0), config).unwrap();
+            let magic_hit = magic.attack_hits(EnemyAttackStyle::MagicBolt, 5);
+            let melee_hit = melee.attack_hits(EnemyAttackStyle::Melee, 5);
+
+            // Both brains consume identical random rolls; doubling attack skill
+            // must never turn a melee hit into a magic-bolt miss.
+            assert!(!melee_hit || magic_hit);
+            magic_hits += usize::from(magic_hit);
+            melee_hits += usize::from(melee_hit);
+        }
+
+        assert!(
+            magic_hits >= melee_hits + 10,
+            "MAGIC_BOLT must have a measurably higher hit rate: magic={magic_hits}, melee={melee_hits}"
+        );
+    }
+
+    #[test]
     fn magic_bolt_debuff_probability_is_approximately_fifty_percent() {
         let map = vec![false; 12 * 12];
         let collision = GridCollision::new(12, 12, &map).unwrap();
