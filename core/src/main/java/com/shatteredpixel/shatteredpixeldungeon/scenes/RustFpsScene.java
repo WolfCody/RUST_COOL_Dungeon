@@ -1106,6 +1106,7 @@ public final class RustFpsScene extends PixelScene {
             backpackStatus = "FIELD RADIO OPENED";
         } else if (item instanceof RadioMedkit) {
             useRadioMedkitInternal((RadioMedkit)item);
+            selectedBackpackIndex = -1;
             backpackStatus = radioShopStatus;
         } else {
             // Generic legacy item actions can open turn-based targeting windows or
