@@ -3787,12 +3787,32 @@ mod world_surface_ray_tests {
             .unwrap();
         assert!(clear.is_none(), "a chasm must not become an invisible bullet wall");
 
-        let wall = 4 * width + 3;
+        let wall = 2 * width + 5;
         solid[wall] = true;
         tiles[wall] = 4; // Terrain.WALL
         let blocked = world_surface_distance(&field, width, height, &solid, &tiles, ray, 5.0)
             .unwrap();
-        assert!((blocked.unwrap() - 2.5).abs() < 0.001);
+        assert!((blocked.unwrap() - 3.5).abs() < 0.001);
+    }
+
+    #[test]
+    fn descending_shot_ignores_the_chasm_rim_and_hits_floor_beyond_it() {
+        let width = 9;
+        let height = 5;
+        let mut solid = vec![false; width * height];
+        let mut tiles = vec![1; width * height];
+        let chasm = 2 * width + 3;
+        solid[chasm] = true;
+        tiles[chasm] = 0;
+        let field = flat_height_field(width, height);
+        let ray = AimRay::from_angles(Vec3::new(1.5, 2.5, 1.36), 0.0, -0.4).unwrap();
+
+        let hit = world_surface_distance(&field, width, height, &solid, &tiles, ray, 5.0)
+            .unwrap()
+            .unwrap();
+        let expected_floor_distance = 1.36 / 0.4_f32.sin();
+        assert!((hit - expected_floor_distance).abs() < 0.002);
+        assert!(hit > 3.5, "the shot must travel beyond the chasm before hitting floor");
     }
 
     #[test]
