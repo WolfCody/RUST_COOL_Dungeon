@@ -247,6 +247,8 @@ struct AndroidFpsSession {
     ballistica_avoid: Vec<bool>,
     /// Occupied cells for campaign actors that are not simulated by Rust.
     static_occupied_cells: Vec<usize>,
+    /// Reused per-tick character occupancy buffer for legacy Ballistica traces.
+    ballistica_characters: Vec<bool>,
     tile_types: Vec<i32>,
     enemy_visual_kinds: Vec<i32>,
     /// Rust-timed original mob-sprite animation state, aligned to the stable enemy list.
@@ -397,19 +399,27 @@ fn throw_state(env: &mut JNIEnv<'_>, message: impl AsRef<str>) {
     let _ = env.throw_new("java/lang/IllegalStateException", message.as_ref());
 }
 
-
-/// Resolve the original discrete MAGIC_BOLT tile trace against the campaign snapshot.
-/// The player cell is always a character target; occupied_cells contains other actors.
-fn magic_bolt_reaches_target(
+/// Immutable campaign map/occupancy view consumed by the discrete MAGIC_BOLT trace.
+#[derive(Clone, Copy)]
+struct BallisticaSnapshot<'a> {
     width: usize,
     height: usize,
-    source: Vec2,
-    target: Vec2,
-    passable: &[bool],
-    avoid: &[bool],
-    solid: &[bool],
-    occupied_cells: &[usize],
-) -> bool {
+    passable: &'a [bool],
+    avoid: &'a [bool],
+    solid: &'a [bool],
+    characters: &'a [bool],
+}
+
+/// Resolve the original discrete MAGIC_BOLT tile trace against the campaign snapshot.
+fn magic_bolt_reaches_target(snapshot: BallisticaSnapshot<'_>, source: Vec2, target: Vec2) -> bool {
+    let BallisticaSnapshot {
+        width,
+        height,
+        passable,
+        avoid,
+        solid,
+        characters,
+    } = snapshot;
     if !source.x.is_finite()
         || !source.y.is_finite()
         || !target.x.is_finite()
@@ -431,16 +441,11 @@ fn magic_bolt_reaches_target(
         return false;
     };
 
-    let mut characters = vec![false; grid.area()];
-    for &cell in occupied_cells {
-        let Some(occupied) = characters.get_mut(cell) else {
-            return false;
-        };
-        *occupied = true;
+    if characters.len() != grid.area() || !characters[target_cell] {
+        return false;
     }
-    characters[target_cell] = true;
 
-    let map = ProjectileMap::new(passable, avoid, solid, &characters);
+    let map = ProjectileMap::new(passable, avoid, solid, characters);
     Ballistica::build(
         grid,
         source_point,
@@ -655,6 +660,7 @@ impl AndroidFpsSession {
             ballistica_passable,
             ballistica_avoid,
             static_occupied_cells: Vec::new(),
+            ballistica_characters: vec![false; area],
             tile_types,
             enemy_visual_kinds,
             enemy_animations: vec![EnemyAnimation::Idle; rendered_enemy_count],
@@ -909,33 +915,53 @@ impl AndroidFpsSession {
     }
 
     fn magic_bolt_reaches_player(&self, source: Vec2, target: Vec2) -> bool {
-        let mut occupied_cells = self.static_occupied_cells.clone();
-        occupied_cells.extend(
-            self.runtime
-                .enemies()
-                .iter()
-                .filter(|enemy| enemy.health().vitals().is_alive())
-                .filter_map(|enemy| {
-                    let position = enemy.brain().position();
-                    let x = position.x.floor() as usize;
-                    let y = position.y.floor() as usize;
-                    (x < self.width && y < self.height).then_some(y * self.width + x)
-                }),
-        );
-
         magic_bolt_reaches_target(
-            self.width,
-            self.height,
+            BallisticaSnapshot {
+                width: self.width,
+                height: self.height,
+                passable: &self.ballistica_passable,
+                avoid: &self.ballistica_avoid,
+                solid: &self.ballistica_solid,
+                characters: &self.ballistica_characters,
+            },
             source,
             target,
-            &self.ballistica_passable,
-            &self.ballistica_avoid,
-            &self.ballistica_solid,
-            &occupied_cells,
         )
     }
 
-    fn enemy_senses(&self) -> Result<Vec<FpsEnemySense>, String> {
+    fn enemy_senses(&mut self) -> Result<Vec<FpsEnemySense>, String> {
+        // Build the dynamic character map once per fixed tick and reuse it for
+        // every caster query; the hot path does not allocate occupancy buffers.
+        {
+            let width = self.width;
+            let height = self.height;
+            let static_cells = &self.static_occupied_cells;
+            let runtime = &self.runtime;
+            let characters = &mut self.ballistica_characters;
+            characters.fill(false);
+            for &cell in static_cells {
+                if let Some(occupied) = characters.get_mut(cell) {
+                    *occupied = true;
+                }
+            }
+            for enemy in runtime.enemies() {
+                if !enemy.health().vitals().is_alive() {
+                    continue;
+                }
+                let position = enemy.brain().position();
+                let x = position.x.floor() as usize;
+                let y = position.y.floor() as usize;
+                if x < width && y < height {
+                    characters[y * width + x] = true;
+                }
+            }
+            let player = runtime.player_controller().position();
+            let player_x = player.x.floor() as usize;
+            let player_y = player.y.floor() as usize;
+            if player_x < width && player_y < height {
+                characters[player_y * width + player_x] = true;
+            }
+        }
         let controller = self.runtime.player_controller();
         let player_position = controller.position();
         let raycaster = GridRaycaster::new(self.width, self.height, &self.solid)
@@ -961,15 +987,18 @@ impl AndroidFpsSession {
             };
             let config = enemy.brain().config();
             // MAGIC_BOLT is a discrete tile trace, not a continuous DDA ray.
-            // Keep close-range melee fallback independent of the spell path.
+            // Query it only for visible casters inside attack range; outside
+            // that range they still see and pursue the player normally.
             let magic_bolt_path_clear = config.attack_style != EnemyAttackStyle::MagicBolt
                 || distance <= config.melee_range
+                || distance > config.attack_range
+                || !geometric_visibility
                 || self.magic_bolt_reaches_player(enemy_position, player_position);
-            let visible = geometric_visibility && magic_bolt_path_clear;
 
             senses.push(FpsEnemySense {
                 enemy_id: enemy.id(),
-                player_visible: visible,
+                player_visible: geometric_visibility,
+                magic_bolt_path_clear,
                 noise: None,
             });
         }
@@ -1171,13 +1200,6 @@ impl AndroidFpsSession {
             // immediate previous fixed state for the presentation interpolation.
             self.previous_render_camera = Some(self.render_camera_state()?);
             self.open_nearby_doors()?;
-            let collision = GridCollision::with_height_field(
-                self.width,
-                self.height,
-                &self.solid,
-                &self.height_field,
-            )
-            .map_err(|error| error.to_string())?;
             // The camera impact follows simulation time, not render-frame time,
             // so high and low frame rates produce the same recovery curve.
             self.camera_impact *= (-14.0 * fixed_delta).exp();
@@ -1211,6 +1233,15 @@ impl AndroidFpsSession {
             self.manual_lean += (self.manual_lean_target - self.manual_lean) * lean_response;
 
             let senses = self.enemy_senses()?;
+            // Build collision after the mutable perception update so the same
+            // post-door state drives both caster Ballistica and player movement.
+            let collision = GridCollision::with_height_field(
+                self.width,
+                self.height,
+                &self.solid,
+                &self.height_field,
+            )
+            .map_err(|error| error.to_string())?;
             let step_controls = ControlInput {
                 move_forward: controls.move_forward,
                 move_right: controls.move_right,
@@ -2200,7 +2231,7 @@ fn shaman_magic_config(effect: EnemyStatusEffect) -> EnemyConfig {
 fn enemy_config_from_snapshot(profile: i32, visual_kind: i32) -> EnemyConfig {
     match profile {
         // Original DM100 uses attackSkill 11, melee damage 2..=8 and MAGIC_BOLT damage 3..=10.
-        // The source hit roll is now ported; discrete Ballistica path and campaign RNG parity remain.
+        // The source hit roll and discrete Ballistica path are ported; campaign RNG parity remains.
         3 => EnemyConfig {
             sight_range: 10.0,
             attack_range: 7.0,
@@ -2741,7 +2772,10 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         .iter()
         .any(|cell| *cell < 0 || *cell as usize >= area)
     {
-        throw_argument(&mut env, "FPS static actor occupancy contains an invalid cell");
+        throw_argument(
+            &mut env,
+            "FPS static actor occupancy contains an invalid cell",
+        );
         return 0;
     }
     let mut static_occupied_cells = raw_static_occupied_cells
@@ -2924,9 +2958,18 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         throw_argument(&mut env, error.to_string());
         return 0;
     }
-    session.ballistica_solid = raw_ballistica_solid.into_iter().map(|value| value != 0).collect();
-    session.ballistica_passable = raw_ballistica_passable.into_iter().map(|value| value != 0).collect();
-    session.ballistica_avoid = raw_ballistica_avoid.into_iter().map(|value| value != 0).collect();
+    session.ballistica_solid = raw_ballistica_solid
+        .into_iter()
+        .map(|value| value != 0)
+        .collect();
+    session.ballistica_passable = raw_ballistica_passable
+        .into_iter()
+        .map(|value| value != 0)
+        .collect();
+    session.ballistica_avoid = raw_ballistica_avoid
+        .into_iter()
+        .map(|value| value != 0)
+        .collect();
     session.static_occupied_cells = static_occupied_cells;
 
     let handle = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
@@ -3221,7 +3264,10 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         .iter()
         .any(|cell| *cell < 0 || *cell as usize >= area)
     {
-        throw_argument(&mut env, "Campaign static actor occupancy contains an invalid cell");
+        throw_argument(
+            &mut env,
+            "Campaign static actor occupancy contains an invalid cell",
+        );
         return 0;
     }
     let mut updated_static_occupied_cells = raw_static_occupied_cells
@@ -3314,9 +3360,18 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         throw_argument(&mut env, error);
         return 0;
     }
-    session.ballistica_solid = raw_ballistica_solid.into_iter().map(|value| value != 0).collect();
-    session.ballistica_passable = raw_ballistica_passable.into_iter().map(|value| value != 0).collect();
-    session.ballistica_avoid = raw_ballistica_avoid.into_iter().map(|value| value != 0).collect();
+    session.ballistica_solid = raw_ballistica_solid
+        .into_iter()
+        .map(|value| value != 0)
+        .collect();
+    session.ballistica_passable = raw_ballistica_passable
+        .into_iter()
+        .map(|value| value != 0)
+        .collect();
+    session.ballistica_avoid = raw_ballistica_avoid
+        .into_iter()
+        .map(|value| value != 0)
+        .collect();
     session.static_occupied_cells = updated_static_occupied_cells;
 
     let snapshot = session.state_snapshot();
@@ -3840,6 +3895,24 @@ mod tests {
             .collect()
     }
 
+    fn test_ballistica_snapshot<'a>(
+        width: usize,
+        height: usize,
+        passable: &'a [bool],
+        avoid: &'a [bool],
+        solid: &'a [bool],
+        characters: &'a [bool],
+    ) -> BallisticaSnapshot<'a> {
+        BallisticaSnapshot {
+            width,
+            height,
+            passable,
+            avoid,
+            solid,
+            characters,
+        }
+    }
+
     fn test_session() -> AndroidFpsSession {
         let solid = open_test_map();
         let tile_types = neutral_tile_types(&solid);
@@ -3875,9 +3948,13 @@ mod tests {
         let avoid = vec![false; width * height];
         let source = Vec2::new(2.5, 8.5);
         let target = Vec2::new(8.5, 8.5);
-
+        let target_cell = 8 * width + 8;
+        let mut characters = vec![false; width * height];
+        characters[target_cell] = true;
         assert!(magic_bolt_reaches_target(
-            width, height, source, target, &passable, &avoid, &solid, &[],
+            test_ballistica_snapshot(width, height, &passable, &avoid, &solid, &characters),
+            source,
+            target,
         ));
 
         let blocker = 8 * width + 5;
@@ -3886,7 +3963,16 @@ mod tests {
         wall_solid[blocker] = true;
         wall_passable[blocker] = false;
         assert!(!magic_bolt_reaches_target(
-            width, height, source, target, &wall_passable, &avoid, &wall_solid, &[],
+            test_ballistica_snapshot(
+                width,
+                height,
+                &wall_passable,
+                &avoid,
+                &wall_solid,
+                &characters
+            ),
+            source,
+            target,
         ));
 
         // MAGIC_BOLT does not set IGNORE_SOFT_SOLID: a solid door/web cell
@@ -3894,20 +3980,62 @@ mod tests {
         let mut soft_solid = solid.clone();
         soft_solid[blocker] = true;
         assert!(!magic_bolt_reaches_target(
-            width, height, source, target, &passable, &avoid, &soft_solid, &[],
+            test_ballistica_snapshot(width, height, &passable, &avoid, &soft_solid, &characters),
+            source,
+            target,
         ));
 
         // STOP_CHARS must stop on the first non-target actor in the path.
+        let mut blocked_characters = characters.clone();
+        blocked_characters[blocker] = true;
         assert!(!magic_bolt_reaches_target(
-            width,
-            height,
+            test_ballistica_snapshot(
+                width,
+                height,
+                &passable,
+                &avoid,
+                &solid,
+                &blocked_characters
+            ),
             source,
             target,
-            &passable,
-            &avoid,
-            &solid,
-            &[blocker],
         ));
+    }
+
+    #[test]
+    fn dm100_keeps_sight_but_cannot_wind_up_through_an_intervening_actor() {
+        let solid = open_test_map();
+        let tile_types = neutral_tile_types(&solid);
+        let mut session = AndroidFpsSession::new(FpsSessionConfig {
+            width: 12,
+            height: 12,
+            world_seed: 0,
+            depth: 0,
+            branch: 0,
+            entrance_cell: 2 * 12 + 2,
+            exit_cell: None,
+            solid,
+            tile_types,
+            height_field: HeightField::flat(12, 12, 0.0, 2.8).unwrap(),
+            player_position: Vec2::new(2.5, 2.5),
+            player_yaw: 0.0,
+            enemy_spawns: vec![(7, Vec2::new(2.5, 7.5), 20, enemy_config_from_snapshot(3, 9))],
+            enemy_visual_kinds: vec![9],
+            item_snapshots: Vec::new(),
+            backpack_items: Vec::new(),
+            player_hp: 100,
+            player_max_hp: 100,
+        })
+        .unwrap();
+
+        let clear = session.enemy_senses().unwrap();
+        assert!(clear[0].player_visible);
+        assert!(clear[0].magic_bolt_path_clear);
+
+        session.static_occupied_cells.push(5 * session.width + 2);
+        let blocked = session.enemy_senses().unwrap();
+        assert!(blocked[0].player_visible);
+        assert!(!blocked[0].magic_bolt_path_clear);
     }
 
     #[test]
@@ -3916,15 +4044,18 @@ mod tests {
         let source = session.runtime.enemies()[0].brain().position();
         let target = session.runtime.player_controller().position();
 
+        session.enemy_senses().unwrap();
         assert!(session.magic_bolt_reaches_player(source, target));
 
         session.static_occupied_cells.push(5 * session.width + 2);
+        session.enemy_senses().unwrap();
         assert!(!session.magic_bolt_reaches_player(source, target));
 
         session.static_occupied_cells.clear();
         let blocker = 5 * session.width + 2;
         session.ballistica_solid[blocker] = true;
         session.ballistica_passable[blocker] = false;
+        session.enemy_senses().unwrap();
         assert!(!session.magic_bolt_reaches_player(source, target));
     }
 

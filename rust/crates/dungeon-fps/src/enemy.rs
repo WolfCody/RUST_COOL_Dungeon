@@ -155,6 +155,8 @@ pub struct EnemyPerception {
     pub player_alive: bool,
     /// True only when world line-of-sight is unobstructed.
     pub player_visible: bool,
+    /// The exact campaign Ballistica.MAGIC_BOLT trace reaches the player cell.
+    pub magic_bolt_path_clear: bool,
     /// Current Hero defense-skill snapshot from the Rust-backed campaign formula.
     pub player_defense_skill: i32,
     pub noise: Option<NoiseStimulus>,
@@ -433,6 +435,9 @@ impl EnemyBrain {
                     || distance_to_player > self.config.attack_range
                     || (self.config.attack_style == EnemyAttackStyle::Projectile
                         && distance_to_player <= self.config.melee_range)
+                    || (self.config.attack_style == EnemyAttackStyle::MagicBolt
+                        && distance_to_player > self.config.melee_range
+                        && !perception.magic_bolt_path_clear)
                 {
                     self.cancel_windup(player_visible);
                 } else {
@@ -488,6 +493,9 @@ impl EnemyBrain {
                     if distance_to_player <= self.config.attack_range
                         && (self.config.attack_style != EnemyAttackStyle::Projectile
                             || distance_to_player > self.config.melee_range)
+                        && (self.config.attack_style != EnemyAttackStyle::MagicBolt
+                            || distance_to_player <= self.config.melee_range
+                            || perception.magic_bolt_path_clear)
                     {
                         self.mode = EnemyMode::WindingUp;
                         self.timer_remaining = self.config.attack_windup_seconds;
@@ -538,6 +546,14 @@ impl EnemyBrain {
             0.08
         } else {
             match self.mode {
+                EnemyMode::Chasing
+                    if self.config.attack_style == EnemyAttackStyle::MagicBolt
+                        && !perception.magic_bolt_path_clear =>
+                {
+                    // A blocked caster must close distance/reposition instead of
+                    // stopping at its normal ranged attack radius.
+                    self.config.melee_range * 0.8
+                }
                 EnemyMode::Chasing => self.config.attack_range * 0.9,
                 EnemyMode::Investigating => 0.08,
                 _ => 0.0,
@@ -725,9 +741,42 @@ mod tests {
             player_position: Vec2::new(x, y),
             player_alive: true,
             player_visible: visible,
+            magic_bolt_path_clear: true,
             player_defense_skill: 5,
             noise: None,
         }
+    }
+
+    #[test]
+    fn magic_bolt_windup_requires_a_clear_campaign_tile_trace() {
+        let map = vec![false; 12 * 12];
+        let collision = GridCollision::new(12, 12, &map).unwrap();
+        let config = EnemyConfig {
+            attack_style: EnemyAttackStyle::MagicBolt,
+            attack_range: 7.0,
+            melee_range: 1.0,
+            attack_windup_seconds: 0.2,
+            ..EnemyConfig::default()
+        };
+        let mut ai = EnemyBrain::new(42, Vec2::new(2.0, 2.0), config).unwrap();
+        let mut sense = perception(5.0, 2.0, true);
+        sense.magic_bolt_path_clear = false;
+
+        let blocked = ai.advance(STEP, sense, collision).unwrap();
+        assert_eq!(blocked.mode, EnemyMode::Chasing);
+        assert!(!blocked.attack_windup_started);
+        assert!(blocked.position.x > 2.0, "blocked caster should reposition");
+
+        sense.magic_bolt_path_clear = true;
+        let clear = ai.advance(STEP, sense, collision).unwrap();
+        assert_eq!(clear.mode, EnemyMode::WindingUp);
+        assert!(clear.attack_windup_started);
+
+        sense.magic_bolt_path_clear = false;
+        let reblocked = ai.advance(STEP, sense, collision).unwrap();
+        assert_eq!(reblocked.mode, EnemyMode::Chasing);
+        assert!(!reblocked.attack_windup_started);
+        assert!(reblocked.attack.is_none());
     }
 
     #[test]
