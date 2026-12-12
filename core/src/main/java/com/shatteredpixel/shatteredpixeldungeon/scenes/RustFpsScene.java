@@ -2073,6 +2073,7 @@ public final class RustFpsScene extends PixelScene {
                                 ? "MAGAZINE EMPTY" : "LOW AMMUNITION",
                         width * 0.5f, height * 0.16f, 0.0f, Align.center);
             }
+            batch.end();
             if (state[RustFpsBridge.RELOADING] > 0.5f) {
                 float reloadWidth = Math.min(width * 0.22f, 230.0f * uiScale);
                 float reloadX = (width - reloadWidth) * 0.5f;
@@ -2096,7 +2097,6 @@ public final class RustFpsScene extends PixelScene {
                 shapes.rect(width - 5.0f * uiScale, 0.0f, 5.0f * uiScale, height);
                 shapes.end();
             }
-            batch.end();
         }
 
         private void updateTacticalFeedback(float[] state, float deltaSeconds) {
@@ -2131,7 +2131,6 @@ public final class RustFpsScene extends PixelScene {
             float playerY = state[RustFpsBridge.PLAYER_Y];
             float yaw = state[RustFpsBridge.PLAYER_YAW];
             float nearestDistance = Float.MAX_VALUE;
-            float nearestBearing = 0.0f;
             int alive = 0;
             for (int i = 0; i < count; i++) {
                 int base = RustFpsBridge.ENEMY_DATA_START
@@ -2143,15 +2142,13 @@ public final class RustFpsScene extends PixelScene {
                 float distance = (float)Math.sqrt(dx * dx + dy * dy);
                 if (distance < nearestDistance) {
                     nearestDistance = distance;
-                    nearestBearing = (float)Math.atan2(dx, dy) - yaw;
                 }
                 float relative = (float)Math.atan2(dx, dy) - yaw;
                 float markerX = width * 0.5f
                         + (float)Math.sin(relative) * Math.min(width * 0.22f, 190.0f * uiScale);
                 targetFont.setColor(new Color(0.72f, 0.34f, 0.25f,
                         Math.max(0.35f, 1.0f - distance / 18.0f)));
-                targetFont.draw(targetBatch, "▲", markerX, height * 0.94f,
-                        0.0f, Align.center);
+                targetFont.draw(targetBatch, "!", markerX, height * 0.94f);
             }
             targetFont.setColor(new Color(0.69f, 0.67f, 0.60f, 0.90f));
             targetFont.draw(targetBatch, "CONTACTS " + alive,
