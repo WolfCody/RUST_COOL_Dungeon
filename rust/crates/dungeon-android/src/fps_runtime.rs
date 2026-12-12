@@ -1019,6 +1019,9 @@ impl AndroidFpsSession {
         if !frame_seconds.is_finite() || frame_seconds < 0.0 {
             return Err("frame delta must be finite and non-negative".to_owned());
         }
+        if player_defense_skill < 0 {
+            return Err("player defense skill must be non-negative".to_owned());
+        }
 
         self.pending_reload |= reload_pressed;
         if flashlight_toggle_pressed {
