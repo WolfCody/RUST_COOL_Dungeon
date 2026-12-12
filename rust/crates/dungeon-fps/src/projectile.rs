@@ -96,6 +96,7 @@ impl ProjectileSystem {
     /// real-world firearm data. The shot direction converges toward the camera
     /// aim point at medium range so the visible barrel origin and hit corridor
     /// agree without pretending the muzzle is located at the camera centre.
+    #[allow(clippy::too_many_arguments)]
     pub fn spawn_shot(
         &mut self,
         aim_ray: AimRay,
