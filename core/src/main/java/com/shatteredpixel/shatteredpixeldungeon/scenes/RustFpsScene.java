@@ -2219,12 +2219,12 @@ public final class RustFpsScene extends PixelScene {
                 font.setColor(new Color(0.92f, 0.89f, 0.78f,
                         Math.min(1.0f, hitMarkerSeconds * 8.0f)));
                 font.draw(batch, confirmedKills > 0 ? "HIT  /  CONFIRMED" : "HIT",
-                        width * 0.5f, height * 0.58f, 0.0f, Align.center);
+                        width * 0.5f - 48.0f * uiScale, height * 0.58f);
             }
             if (confirmedKills > 0) {
                 font.setColor(new Color(0.83f, 0.72f, 0.49f, 0.95f));
                 font.draw(batch, "NEUTRALIZED  " + confirmedKills,
-                        width * 0.5f, height * 0.91f, 0.0f, Align.center);
+                        width * 0.5f - 64.0f * uiScale, height * 0.91f);
             }
             if (state[RustFpsBridge.MAGAZINE] <= 5.0f
                     && state[RustFpsBridge.RESERVE_AMMO] > 0.0f
@@ -2232,7 +2232,7 @@ public final class RustFpsScene extends PixelScene {
                 font.setColor(new Color(0.91f, 0.49f, 0.28f, 1.0f));
                 font.draw(batch, state[RustFpsBridge.MAGAZINE] <= 0.0f
                                 ? "MAGAZINE EMPTY" : "LOW AMMUNITION",
-                        width * 0.5f, height * 0.16f, 0.0f, Align.center);
+                        width * 0.5f - 54.0f * uiScale, height * 0.16f);
             }
             batch.end();
             if (state[RustFpsBridge.RELOADING] > 0.5f) {
@@ -2313,7 +2313,7 @@ public final class RustFpsScene extends PixelScene {
             }
             targetFont.setColor(new Color(0.69f, 0.67f, 0.60f, 0.90f));
             targetFont.draw(targetBatch, "CONTACTS " + alive,
-                    width * 0.5f, height * 0.975f, 0.0f, Align.center);
+                    width * 0.5f - 43.0f * uiScale, height * 0.975f);
         }
 
         private void drawTargetReadout(SpriteBatch targetBatch, BitmapFont targetFont,
@@ -2339,7 +2339,7 @@ public final class RustFpsScene extends PixelScene {
                 targetFont.draw(targetBatch,
                         String.format(java.util.Locale.ROOT, "NEAREST  %.1fm  /  HP %.0f",
                                 nearest, nearestHp),
-                        width * 0.5f, height * 0.105f, 0.0f, Align.center);
+                        width * 0.5f - 78.0f * uiScale, height * 0.105f);
             }
         }
 
