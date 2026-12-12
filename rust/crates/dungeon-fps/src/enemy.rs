@@ -17,8 +17,8 @@ pub enum EnemyAttackStyle {
 
 /// Original campaign debuffs that a successful enemy ability can apply to the
 /// FPS player. Timers are expressed in real-time seconds while the Rust FPS
-/// simulation is active. Carrying these timers back into the Java turn-based
-/// campaign requires a separate exit-state bridge and is not yet implemented.
+/// simulation is active. The campaign bridge exports remaining durations so
+/// the Java Hero can resume with the corresponding buffs after leaving FPS mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EnemyStatusEffect {
     Weakness,
@@ -474,7 +474,10 @@ impl EnemyBrain {
             } else {
                 scale(self.facing, -1.0)
             };
-            Some(add(self.position, scale(direction, 1.5)))
+            Some(Vec2::new(
+                self.position.x + direction.x * 1.5,
+                self.position.y + direction.y * 1.5,
+            ))
         } else {
             None
         };
