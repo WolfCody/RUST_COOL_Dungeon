@@ -337,8 +337,9 @@ fn make_java_byte_array(env: &mut JNIEnv<'_>, value: &[u8]) -> jbyteArray {
     array.into_raw()
 }
 
-/// Generate a dedicated Saiga-12 procedural report in Rust.
-#[allow(unsafe_code)]
+/// Legacy JNI compatibility endpoint; the audio crate intentionally returns silence
+/// until an approved recorded Saiga-12 sample is wired into the native mixer.
+#[allow(unsafe_code, deprecated)]
 #[no_mangle]
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeGenerateSaigaShot(
     mut env: JNIEnv<'_>,
@@ -348,8 +349,9 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     make_java_byte_array(&mut env, &sample)
 }
 
-/// Generate an independent rifle casing (0) or shotgun hull (1) sound in Rust.
-#[allow(unsafe_code)]
+/// Legacy JNI compatibility endpoint; casing playback remains silent until
+/// an approved, material-matched recorded take is available.
+#[allow(unsafe_code, deprecated)]
 #[no_mangle]
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeGenerateCasing(
     mut env: JNIEnv<'_>,
@@ -367,8 +369,9 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     make_java_byte_array(&mut env, &sample)
 }
 
-/// Generate a stone-floor footstep variation (0..2) in Rust.
-#[allow(unsafe_code)]
+/// Legacy JNI compatibility endpoint; the audio crate intentionally returns silence
+/// until approved recorded footstep takes are wired into the native mixer.
+#[allow(unsafe_code, deprecated)]
 #[no_mangle]
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeGenerateFootstep(
     mut env: JNIEnv<'_>,
