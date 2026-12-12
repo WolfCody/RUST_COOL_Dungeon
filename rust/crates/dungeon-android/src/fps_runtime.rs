@@ -5072,7 +5072,7 @@ mod tests {
         );
         assert_eq!(
             OUTPUT_FLOATS,
-            SHOT_TRACER_DATA_START + SHOT_TRACER_DATA_STRIDE
+            CASING_RENDER_DATA_START + MAX_RENDERED_CASINGS * CASING_RENDER_DATA_STRIDE
         );
         assert_eq!(RAT_BILLBOARD_DATA_START, 849);
         assert_eq!(RAT_SHADOW_DATA_START, 1_809);
@@ -5086,7 +5086,7 @@ mod tests {
         assert_eq!(SHOT_TRACER_DATA_STRIDE, 8);
         assert_eq!(
             OUTPUT_FLOATS,
-            SHOT_TRACER_DATA_START + SHOT_TRACER_DATA_STRIDE
+            CASING_RENDER_DATA_START + MAX_RENDERED_CASINGS * CASING_RENDER_DATA_STRIDE
         );
         assert_eq!(RENDER_CAMERA_POSITION_Y_INDEX, 2_914);
         assert_eq!(RENDER_CAMERA_POSITION_Z_INDEX, 2_915);
@@ -5099,7 +5099,10 @@ mod tests {
         assert_eq!(STATUS_HEX_INDEX, 2_922);
         assert_eq!(STATUS_DEGRADE_INDEX, 2_923);
         assert_eq!(STATUS_CRIPPLE_INDEX, 2_924);
-        assert_eq!(OUTPUT_FLOATS, 2_933);
+        assert_eq!(CASING_RENDER_DATA_START, 2_933);
+        assert_eq!(MAX_RENDERED_CASINGS, 12);
+        assert_eq!(CASING_RENDER_DATA_STRIDE, 8);
+        assert_eq!(OUTPUT_FLOATS, 3_029);
     }
 
     #[test]
@@ -5156,7 +5159,7 @@ mod tests {
         );
         assert_eq!(
             OUTPUT_FLOATS,
-            SHOT_TRACER_DATA_START + SHOT_TRACER_DATA_STRIDE
+            CASING_RENDER_DATA_START + MAX_RENDERED_CASINGS * CASING_RENDER_DATA_STRIDE
         );
         assert_eq!(RAT_BILLBOARD_DATA_START, 849);
         assert_eq!(RAT_SHADOW_DATA_START, 1_809);
@@ -5170,7 +5173,7 @@ mod tests {
         assert_eq!(SHOT_TRACER_DATA_STRIDE, 8);
         assert_eq!(
             OUTPUT_FLOATS,
-            SHOT_TRACER_DATA_START + SHOT_TRACER_DATA_STRIDE
+            CASING_RENDER_DATA_START + MAX_RENDERED_CASINGS * CASING_RENDER_DATA_STRIDE
         );
         assert_eq!(RENDER_CAMERA_POSITION_Y_INDEX, 2_914);
         assert_eq!(RENDER_CAMERA_POSITION_Z_INDEX, 2_915);
