@@ -1623,6 +1623,10 @@ public final class RustFpsScene extends PixelScene {
                 if (handleBackpackTap(screenX, screenY,
                         Math.max(1.0f, Gdx.graphics.getWidth()),
                         Math.max(1.0f, Gdx.graphics.getHeight()))) {
+                    if (backpackScrollPointer == -1) {
+                        backpackScrollPointer = pointer;
+                        backpackScrollLastY = screenY;
+                    }
                     consumePointer(pointer);
                     return true;
                 }
