@@ -629,6 +629,10 @@ fn distance(left: Vec2, right: Vec2) -> f32 {
     subtract(left, right).length()
 }
 
+fn add(left: Vec2, right: Vec2) -> Vec2 {
+    Vec2::new(left.x + right.x, left.y + right.y)
+}
+
 fn subtract(left: Vec2, right: Vec2) -> Vec2 {
     Vec2::new(left.x - right.x, left.y - right.y)
 }
