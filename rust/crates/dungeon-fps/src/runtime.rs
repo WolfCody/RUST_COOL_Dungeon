@@ -393,14 +393,23 @@ impl FpsRuntime {
         if let Some(shot) = weapon_frame.shot {
             // Use the same live target cylinders and wall occlusion as damage
             // resolution to select a target-specific convergence plane.
-            let aim_target_distance = resolve_hitscan(
-                aim_ray,
-                &hitboxes,
-                self.combat_profile.max_range,
-                input.wall_distance,
-            )
-            .map_err(|error| FpsRuntimeError::Combat(CombatError::Hitscan(error)))?
-            .map(|hit| hit.distance.max(0.001));
+            let aim_target_distance = if input
+                .wall_distance
+                .is_some_and(|distance| !distance.is_finite() || distance <= 0.0)
+            {
+                // Let spawn_shot preserve the established Projectile error
+                // mapping for malformed wall distances.
+                None
+            } else {
+                resolve_hitscan(
+                    aim_ray,
+                    &hitboxes,
+                    self.combat_profile.max_range,
+                    input.wall_distance,
+                )
+                .map_err(|error| FpsRuntimeError::Combat(CombatError::Hitscan(error)))?
+                .map(|hit| hit.distance.max(0.001))
+            };
             self.projectiles
                 .spawn_shot(
                     aim_ray,
