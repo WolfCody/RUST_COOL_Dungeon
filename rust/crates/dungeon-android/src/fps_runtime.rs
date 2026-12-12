@@ -144,6 +144,7 @@ const EVENT_SAIGA_SHOT: u32 = 32;
 const EVENT_RIFLE_CASING: u32 = 64;
 const EVENT_SHOTGUN_HULL: u32 = 128;
 const EVENT_FOOTSTEP: u32 = 256;
+const EVENT_WEAPON_JAMMED: u32 = 512;
 const MAGAZINE_INSERT_PROGRESS: f32 = 0.52;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1329,6 +1330,9 @@ impl AndroidFpsSession {
                 )
                 .map_err(|error| error.to_string())?;
             self.update_enemy_animations(&frame, fixed_delta);
+            if frame.weapon.jammed {
+                self.frame_event_flags |= EVENT_WEAPON_JAMMED;
+            }
             self.refresh_door_panel_data();
             if let Some(shot) = frame.weapon.shot {
                 self.frame_event_flags |= if self.active_weapon_saiga {
