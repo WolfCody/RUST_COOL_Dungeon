@@ -782,19 +782,20 @@ The five-effect bridge still does not implement Degrade's equipment-upgrade redu
 
 ## 21. Current main0 continuation — 2026-12-12
 
-This section supersedes the older operational snapshots above. The current `main0` head at this update is `3fb8a0c15f763f414e3ad2a15f53b799abe42103`. It includes the Goo callback fix (#518), Noosa/GLES state restoration (#517), DM100's original 3–10 ranged damage roll (#522/#523), and Scorpio profile validation (#521).
+This section supersedes the older operational snapshots above. The current `main0` head at this update is `10699344e453f04e1b66e58ae9f9884f3caa73d1`. It includes the Goo callback fix (#518), Noosa/GLES state restoration (#517), DM100's source damage ranges and base hit/defense parity (#522/#523/#525), and Scorpio profile validation (#521).
 
 ### Verified CI and migration metric
 
-- Rust checks workflow #1321 (run ID `48974100689`) passed formatting, all workspace/all-target tests, Clippy with warnings denied, migration-scanner tests and the metric report on PR #523 head `2316628d62f82dee4e1021bceaa2fcc8c643eeba`, merged to `main0` as `3fb8a0c15f763f414e3ad2a15f53b799abe42103`.
-- Android build workflow #1228 (run ID `48974100095`) passed on the PR #523 source tree: `:android:assembleDebug`, APK/JNI library verification and artifact upload all succeeded. Earlier mainline workflow #1227 also passed on the previous `30b036f` head.
-- Exact production SLOC on the measured source tree: 21,835 Rust / 172,885 non-Rust / 194,720 total = **11.21% Rust**. The gap to the 75% interim gate is 63.79 percentage points. The merge commit `3fb8a0c` has the same production source tree as the measured PR head; rerun the scanner before reporting a percentage for any later production-code commit.
+- Rust workflow #1325 (run ID `48975332369`) passed formatting, all workspace/all-target tests, Clippy with warnings denied, migration-scanner tests and the metric report on PR #525 head `3aa8660d01fddb367214f54ede0a007ec8a2155a`, merged to `main0` as `10699344e453f04e1b66e58ae9f9884f3caa73d1`.
+- Android workflow #1231 (run ID `48975332370`) passed `:android:assembleDebug`, APK/Rust JNI verification and artifact upload on the same PR source tree.
+- Post-merge mainline workflows Rust #1331 (run ID `48975821777`) and Android #1238 (run ID `48975821912`) were still running at this documentation snapshot; verify their final status before claiming post-merge CI green.
+- Exact production SLOC on the measured source tree: 21,894 Rust / 172,897 non-Rust / 194,791 total = **11.24% Rust**. The gap to the 75% interim gate is 63.76 percentage points. Merge commit `10699344` has the same production source tree as the measured PR head; rerun the scanner before reporting a percentage for any later production-code commit.
 
 ### Delivered FPS work since the older snapshots
 
 - PR #495 merged the Rust bodycam camera/shared viewmodel transform and bounded travelling hostile-projectile simulation. The current runtime owns hostile projectile movement, collision against enemy/player hitboxes and world obstruction, and impact-only damage/status effects. Player firearms remain immediate Rust-authoritative hitscan; their tracer is presentation-only. Do not conflate the two paths.
 - Scorpio profile 8 is integrated with keep-away steering, ranged projectile attacks, 30–40 damage rolls and impact-applied Cripple. PR #521 fixes the shared JNI validators so profile 8 is accepted for both initial spawn and campaign reconciliation. Remaining gaps are exact discrete Java `Ballistica.PROJECTILE` path/accuracy/RNG parity and projectile visual/audio parity.
-- PR #522 restores DM100's source-defined inclusive 3–10 `MAGIC_BOLT` damage range with deterministic replay coverage. The original hit/accuracy roll, exact `Ballistica.MAGIC_BOLT` collision, electrical resistance, zap presentation/audio and original death callbacks remain outstanding.
+- PRs #522/#523 restore DM100's source-defined inclusive 3–10 `MAGIC_BOLT` damage range. PR #525 adds `attackSkill=11`, the base two-uniform-roll `Char.hit` comparison, live Rust-backed Hero defense snapshots without turn-based riposte scheduling, and the source's 2x magic accuracy multiplier. It preserves 2–8 melee damage separately from 3–10 magic-bolt damage. Remaining gaps: Bless/Hex/Daze, Ascension/champion/FerretTuft modifiers, exact `Ballistica.MAGIC_BOLT` collision, campaign RNG stream parity, `LightningBolt` resistance/type, zap presentation/audio and original death/badge callbacks.
 - PR #516 merged the fix that discards hostile-projectile on-hit status metadata when the projectile hits a wall. Keep wall impacts effect-free.
 
 ### Recently merged Android integration fixes — device acceptance remains open
@@ -803,14 +804,15 @@ This section supersedes the older operational snapshots above. The current `main
 - PR #517 (`fix/fps-restore-noosa-gl-buffer-state-20261212`) merged to `main0` as `a73331e32280465f8d29394c30978fe470d3869a`. It restores the default VAO, clears the FPS array/element buffer bindings and rebinds Noosa's shared Quad index buffer before returning from FPS rendering. Android workflow #1219 passed APK/JNI packaging.
 - PR #522 (`fix(fps): restore DM100 lightning damage range`) merged as `3d58da03b6d6cdd4c5534c8fc8d702733542a757`; Rust workflow #1318 and Android workflow #1225 passed.
 - PR #521 (`fix(fps): accept Scorpio ability profile in JNI snapshots`) merged as `30b036fb97afa817034bc2be8479679bd7967486`; Rust workflow #1316 and Android workflow #1223 passed.
-- PR #523 (`feat: DM100 source damage range`, follow-up rebase) merged as `3fb8a0c15f763f414e3ad2a15f53b799abe42103`; Rust workflow #1321 passed and Android workflow #1228 is pending.
+- PR #523 (`feat: DM100 source damage range`, follow-up rebase) merged as `3fb8a0c15f763f414e3ad2a15f53b799abe42103`; Rust workflow #1321 and Android workflow #1228 passed.
+- PR #525 (`feat(fps): port DM100 source accuracy roll`) merged as `10699344e453f04e1b66e58ae9f9884f3caa73d1`; Rust workflow #1325 and Android workflow #1231 passed.
 - Physical-device acceptance is still required: descend to another floor and verify Noosa text rendering, then exit/re-enter FPS; separately kill Goo in a seeded campaign and verify WornKey/GooBlob, boss progression, XP and loot. CI does not prove the Adreno driver transition or campaign callback behavior at runtime.
 
 ### Next gameplay sequence
 
 Follow `MOB_BEHAVIOR_INVENTORY.md`'s source-parity order; do not jump to a new visual family while existing combat profiles still lack core behavior.
 
-1. Complete DM100 accuracy/hit rolls and exact `Ballistica.MAGIC_BOLT` collision, then add the visible lightning zap/audio and original death/badge callbacks.
+1. Complete DM100 `Ballistica.MAGIC_BOLT` tile-path/collision parity and remaining `Char.hit` modifiers/campaign RNG; then add `LightningBolt` resistance/type, visible zap/audio and original death/badge callbacks.
 2. Finish Warlock/Shaman source parity: exact magic-bolt path/hit behavior, campaign RNG integration, visible zap/audio and Degrade's weapon-upgrade reduction.
 3. Finish Scorpio's discrete `Ballistica.PROJECTILE` path, source accuracy/RNG and projectile presentation/audio.
 4. Implement Eye's charged multi-target beam, 4–6 turn-equivalent cooldown, quarter-damage charged state and flammable-terrain events.
@@ -819,4 +821,4 @@ Follow `MOB_BEHAVIOR_INVENTORY.md`'s source-parity order; do not jump to a new v
 
 ### Renderer roadmap correction
 
-The bodycam/projectile implementation is merged on `main0`; the earlier renderer-roadmap section that described `feat/rust-bodycam-projectiles` as unmerged and all CI as pending is historical. PR #495 and its later fixes are merged. PR #517/#518 and the newer #521/#522 changes have passed their individual Rust/Android workflows; the combined mainline source tree passed Rust workflow #1321 and Android workflow #1228. Device visual/performance acceptance remains separate from CI.
+The bodycam/projectile implementation is merged on `main0`; the earlier renderer-roadmap section that described `feat/rust-bodycam-projectiles` as unmerged and all CI as pending is historical. PR #495 and its later fixes are merged. PR #517/#518 and #521–#525 have passed their individual Rust/Android workflows. PR #525's merged production tree measured 11.24% Rust; post-merge mainline Rust workflow #1331 and Android workflow #1238 were still running at this update. Device visual/performance acceptance remains separate from CI.
