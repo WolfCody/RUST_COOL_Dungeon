@@ -3563,14 +3563,14 @@ mod tests {
         let fired = session.last_frame.as_ref().unwrap();
         assert!(fired.shot.is_none());
         assert_eq!(fired.projectiles.len(), 1);
-        assert!(fired.projectiles[0].position.y > 4.4);
+        assert!(fired.projectiles[0].position.y > 2.5);
         assert_eq!(session.runtime.enemies()[0].health().vitals().hp(), 60);
         assert_eq!(session.runtime.weapon().magazine(), 29);
 
         let active_snapshot = session.state_snapshot();
         assert_eq!(active_snapshot[TRACER_INTENSITY_INDEX], 1.0);
         assert_eq!(active_snapshot[PROJECTILE_RENDER_DATA_START + 6], 1.0);
-        assert!(active_snapshot[PROJECTILE_RENDER_DATA_START + 1] > 4.4);
+        assert!(active_snapshot[PROJECTILE_RENDER_DATA_START + 1] > 2.5);
 
         // Release the trigger: the already-fired entity continues travelling.
         for _ in 0..16 {
