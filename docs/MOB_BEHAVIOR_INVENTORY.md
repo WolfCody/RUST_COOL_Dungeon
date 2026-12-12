@@ -109,6 +109,6 @@ PR #525 (`feat(fps): port DM100 source accuracy roll`) is merged to `main0` as `
 - Rust ports the base two-uniform-roll hit comparison for explicit `attack_skill` profiles. DM100 uses `attackSkill=11`; `MAGIC_BOLT` doubles attack accuracy, while adjacent melee uses the normal multiplier.
 - DM100 damage remains source-distinct: 2–8 melee and 3–10 magic bolt. A miss produces no damage/status application and consumes no damage/status RNG.
 - Regression coverage includes zero-defense hit, infinite-evasion miss, live defense propagation, magic-vs-melee accuracy multiplier and adjacent melee damage range.
-- Rust workflow #1325 and Android workflow #1231 passed. Post-merge mainline workflows #1331/#1238 were running at this update.
+- Rust workflow #1325 and Android workflow #1231 passed. Post-merge mainline Rust workflow #1331 passed; Android workflow #1238 was still running at this update.
 
 This is not full DM100 parity. Exact discrete `Ballistica.MAGIC_BOLT` collision, the remaining `Char.hit` modifiers, campaign RNG sequence, electrical resistance/type, zap visuals/audio and original death/badge callbacks remain outstanding.
