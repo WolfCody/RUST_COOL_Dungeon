@@ -187,6 +187,10 @@ struct FpsSessionConfig {
     entrance_cell: usize,
     exit_cell: Option<usize>,
     solid: Vec<bool>,
+    ballistica_solid: Vec<bool>,
+    passable: Vec<bool>,
+    avoid: Vec<bool>,
+    static_occupied_cells: Vec<usize>,
     tile_types: Vec<i32>,
     height_field: HeightField,
     player_position: Vec2,
@@ -214,6 +218,10 @@ struct CampaignSyncSnapshot {
     player_alive: bool,
     tile_types: Vec<i32>,
     solid: Vec<bool>,
+    ballistica_solid: Vec<bool>,
+    passable: Vec<bool>,
+    avoid: Vec<bool>,
+    static_occupied_cells: Vec<usize>,
     enemy_states: Vec<(Vec2, i32, bool)>,
     enemy_visual_kinds: Vec<i32>,
     item_snapshots: Vec<FpsItemSnapshot>,
@@ -238,6 +246,10 @@ struct AndroidFpsSession {
     depth: i32,
     branch: i32,
     solid: Vec<bool>,
+    ballistica_solid: Vec<bool>,
+    passable: Vec<bool>,
+    avoid: Vec<bool>,
+    static_occupied_cells: Vec<usize>,
     tile_types: Vec<i32>,
     enemy_visual_kinds: Vec<i32>,
     /// Rust-timed original mob-sprite animation state, aligned to the stable enemy list.
@@ -399,6 +411,10 @@ impl AndroidFpsSession {
             entrance_cell,
             exit_cell,
             solid,
+            ballistica_solid,
+            passable,
+            avoid,
+            static_occupied_cells,
             tile_types,
             height_field,
             player_position,
@@ -418,6 +434,10 @@ impl AndroidFpsSession {
             .checked_mul(height)
             .ok_or_else(|| "FPS level dimensions overflow".to_owned())?;
         if solid.len() != area
+            || ballistica_solid.len() != area
+            || passable.len() != area
+            || avoid.len() != area
+            || static_occupied_cells.iter().any(|cell| *cell >= area)
             || tile_types.len() != area
             || entrance_cell >= area
             || exit_cell.is_some_and(|cell| cell >= area)
@@ -432,6 +452,9 @@ impl AndroidFpsSession {
             return Err("FPS player must spawn at the supplied entrance cell".to_owned());
         }
         let collision = GridCollision::with_height_field(width, height, &solid, &height_field)
+            .and_then(|collision| {
+                collision.with_ballistica_flags(&ballistica_solid, &passable, &avoid)
+            })
             .map_err(|error| error.to_string())?;
         if !collision.can_occupy(player_position, 0.22) {
             return Err("player spawn is inside a solid cell or outside the map".to_owned());
@@ -584,6 +607,10 @@ impl AndroidFpsSession {
             depth,
             branch,
             solid,
+            ballistica_solid,
+            passable,
+            avoid,
+            static_occupied_cells,
             tile_types,
             enemy_visual_kinds,
             enemy_animations: vec![EnemyAnimation::Idle; rendered_enemy_count],
