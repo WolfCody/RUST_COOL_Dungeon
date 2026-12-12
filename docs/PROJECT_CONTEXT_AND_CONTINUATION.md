@@ -788,7 +788,7 @@ This section supersedes the older operational snapshots above. The current `main
 
 - Rust workflow #1325 (run ID `48975332369`) passed formatting, all workspace/all-target tests, Clippy with warnings denied, migration-scanner tests and the metric report on PR #525 head `3aa8660d01fddb367214f54ede0a007ec8a2155a`, merged to `main0` as `10699344e453f04e1b66e58ae9f9884f3caa73d1`.
 - Android workflow #1231 (run ID `48975332370`) passed `:android:assembleDebug`, APK/Rust JNI verification and artifact upload on the same PR source tree.
-- Post-merge mainline workflows Rust #1331 (run ID `48975821777`) and Android #1238 (run ID `48975821912`) were still running at this documentation snapshot; verify their final status before claiming post-merge CI green.
+- Post-merge mainline Rust workflow #1331 (run ID `48975821777`) passed; Android workflow #1238 (run ID `48975821912`) was still running at this documentation snapshot.
 - Exact production SLOC on the measured source tree: 21,894 Rust / 172,897 non-Rust / 194,791 total = **11.24% Rust**. The gap to the 75% interim gate is 63.76 percentage points. Merge commit `10699344` has the same production source tree as the measured PR head; rerun the scanner before reporting a percentage for any later production-code commit.
 
 ### Delivered FPS work since the older snapshots
@@ -821,4 +821,4 @@ Follow `MOB_BEHAVIOR_INVENTORY.md`'s source-parity order; do not jump to a new v
 
 ### Renderer roadmap correction
 
-The bodycam/projectile implementation is merged on `main0`; the earlier renderer-roadmap section that described `feat/rust-bodycam-projectiles` as unmerged and all CI as pending is historical. PR #495 and its later fixes are merged. PR #517/#518 and #521–#525 have passed their individual Rust/Android workflows. PR #525's merged production tree measured 11.24% Rust; post-merge mainline Rust workflow #1331 and Android workflow #1238 were still running at this update. Device visual/performance acceptance remains separate from CI.
+The bodycam/projectile implementation is merged on `main0`; the earlier renderer-roadmap section that described `feat/rust-bodycam-projectiles` as unmerged and all CI as pending is historical. PR #495 and its later fixes are merged. PR #517/#518 and #521–#525 have passed their individual Rust/Android workflows. PR #525's merged production tree measured 11.24% Rust; post-merge mainline Rust workflow #1331 passed and Android workflow #1238 was still running at this update. Device visual/performance acceptance remains separate from CI.
