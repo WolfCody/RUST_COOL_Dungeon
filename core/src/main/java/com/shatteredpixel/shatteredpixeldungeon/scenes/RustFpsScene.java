@@ -155,6 +155,7 @@ public final class RustFpsScene extends PixelScene {
     private boolean leanLeftHeld;
     private boolean leanRightHeld;
     private boolean inventoryOpen;
+    private int backpackScrollOffset;
     private RuntimeException runtimeFailure;
     private boolean previousMusicEnabled;
     private boolean musicStateCaptured;
@@ -1405,6 +1406,8 @@ public final class RustFpsScene extends PixelScene {
         private float fireLastX, fireLastY;
         private int leanLeftPointer = -1;
         private int leanRightPointer = -1;
+        private int backpackScrollPointer = -1;
+        private float backpackScrollLastY;
 
         private void consumePointer(int pointer) {
             if (pointer >= 0 && pointer < consumedPointers.length) consumedPointers[pointer] = true;
@@ -1480,6 +1483,10 @@ public final class RustFpsScene extends PixelScene {
                 return true;
             }
             if (inventoryOpen) {
+                if (backpackScrollPointer == -1) {
+                    backpackScrollPointer = pointer;
+                    backpackScrollLastY = screenY;
+                }
                 consumePointer(pointer);
                 return true;
             }
@@ -1568,6 +1575,18 @@ public final class RustFpsScene extends PixelScene {
 
         @Override
         public boolean touchDragged(int screenX, int screenY, int pointer) {
+            if (inventoryOpen && pointer == backpackScrollPointer) {
+                float screenHeight = Math.max(1.0f, Gdx.graphics.getHeight());
+                float uiScale = Math.max(1.0f, screenHeight / 360.0f);
+                float delta = backpackScrollLastY - screenY;
+                if (Math.abs(delta) >= 8.0f * uiScale) {
+                    int rows = Math.round(delta / (22.0f * uiScale));
+                    if (rows == 0) rows = delta > 0.0f ? 1 : -1;
+                    backpackScrollOffset = Math.max(0, backpackScrollOffset + rows);
+                    backpackScrollLastY = screenY;
+                }
+                return true;
+            }
             if (pointer < 0 || pointer >= MAX_POINTERS || isConsumedPointer(pointer)) return true;
             boolean handled = false;
             float screenHeight = Math.max(1.0f, Gdx.graphics.getHeight());
@@ -1606,6 +1625,13 @@ public final class RustFpsScene extends PixelScene {
 
         private boolean releasePointer(int pointer) {
             if (pointer < 0 || pointer >= MAX_POINTERS) return true;
+            if (pointer == backpackScrollPointer) {
+                backpackScrollPointer = -1;
+                if (isConsumedPointer(pointer)) {
+                    consumedPointers[pointer] = false;
+                    return true;
+                }
+            }
             if (pointer == leanLeftPointer) {
                 leanLeftPointer = -1;
                 leanLeftHeld = false;
@@ -1652,6 +1678,7 @@ public final class RustFpsScene extends PixelScene {
             lookLastX = lookLastY = 0.0f;
             fireLastX = fireLastY = 0.0f;
             leanLeftPointer = leanRightPointer = -1;
+            backpackScrollPointer = -1;
             for (int i = 0; i < consumedPointers.length; i++) consumedPointers[i] = true;
         }
     }
@@ -2265,9 +2292,8 @@ public final class RustFpsScene extends PixelScene {
                 return;
             }
             float[] state = bridge.state();
-            // Campaign inventory is owned by the original Hero/Bag model.
-            // Read it live so pickup, stack merge, drop and bag changes appear
-            // immediately instead of showing the one-time Rust startup snapshot.
+            // Campaign inventory remains authoritative in the original Hero/Bag model.
+            // Read it live so pickups, drops and stack merges are reflected immediately.
             int[] liveBackpack = activeLevelSnapshot != null
                     ? activeLevelSnapshot.captureCurrentBackpackData() : null;
             String[] liveBackpackNames = activeLevelSnapshot != null
@@ -2283,31 +2309,60 @@ public final class RustFpsScene extends PixelScene {
                     ? Dungeon.hero.belongings.backpack.capacity()
                     : Math.max(0, (int)state[RustFpsBridge.BACKPACK_CAPACITY]);
             float uiScale = Math.max(1.0f, height / 360.0f);
-            float panelWidth = Math.min(width * 0.66f, 520.0f * uiScale);
-            float panelHeight = Math.min(height * 0.68f, 560.0f * uiScale);
+            float panelWidth = Math.min(width * 0.72f, 560.0f * uiScale);
+            float panelHeight = Math.min(height * 0.76f, 580.0f * uiScale);
             float panelX = (width - panelWidth) * 0.5f;
             float panelY = (height - panelHeight) * 0.5f;
+            float rowHeight = 27.0f * uiScale;
+            float firstRowY = panelY + panelHeight - 91.0f * uiScale;
+            int visibleRows = Math.max(1,
+                    (int)((panelHeight - 122.0f * uiScale) / rowHeight));
+            backpackScrollOffset = Math.max(0, Math.min(backpackScrollOffset,
+                    Math.max(0, count - visibleRows)));
 
             hudCamera.setToOrtho(false, width, height);
             shapes.setProjectionMatrix(hudCamera.combined);
             shapes.begin(ShapeRenderer.ShapeType.Filled);
-            shapes.setColor(0.012f, 0.014f, 0.016f, 0.94f);
+            shapes.setColor(0.010f, 0.012f, 0.014f, 0.97f);
             shapes.rect(panelX, panelY, panelWidth, panelHeight);
+            shapes.setColor(0.075f, 0.078f, 0.075f, 0.96f);
+            shapes.rect(panelX + 2.0f * uiScale, panelY + panelHeight - 65.0f * uiScale,
+                    panelWidth - 4.0f * uiScale, 1.0f * uiScale);
+            for (int row = 0; row < visibleRows; row++) {
+                int itemIndex = backpackScrollOffset + row;
+                if (itemIndex >= count) break;
+                float rowY = firstRowY - row * rowHeight;
+                shapes.setColor((row & 1) == 0 ? 0.030f : 0.022f,
+                        (row & 1) == 0 ? 0.032f : 0.024f,
+                        (row & 1) == 0 ? 0.033f : 0.026f, 0.88f);
+                shapes.rect(panelX + 12.0f * uiScale, rowY - 5.0f * uiScale,
+                        panelWidth - 24.0f * uiScale, 22.0f * uiScale);
+                shapes.setColor(0.28f, 0.27f, 0.23f, 0.50f);
+                shapes.rect(panelX + 12.0f * uiScale, rowY - 5.0f * uiScale,
+                        2.0f * uiScale, 22.0f * uiScale);
+            }
             shapes.end();
             shapes.begin(ShapeRenderer.ShapeType.Line);
-            shapes.setColor(0.47f, 0.45f, 0.39f, 0.90f);
+            shapes.setColor(0.40f, 0.39f, 0.34f, 0.90f);
             shapes.rect(panelX, panelY, panelWidth, panelHeight);
             shapes.end();
 
             batch.setProjectionMatrix(hudCamera.combined);
             batch.begin();
-            font.setColor(new Color(0.86f, 0.83f, 0.74f, 1.0f));
-            font.draw(batch, "FIELD PACK   " + count + " / " + capacity,
-                    panelX + 22.0f * uiScale, panelY + panelHeight - 28.0f * uiScale);
-            font.setColor(new Color(0.51f, 0.52f, 0.50f, 1.0f));
-            font.draw(batch, "RUST INVENTORY   /   TAP PACK OR PRESS I TO CLOSE",
+            font.setColor(new Color(0.88f, 0.85f, 0.76f, 1.0f));
+            font.draw(batch, "FIELD PACK", panelX + 22.0f * uiScale,
+                    panelY + panelHeight - 29.0f * uiScale);
+            font.setColor(new Color(0.68f, 0.66f, 0.59f, 1.0f));
+            font.draw(batch, count + " / " + capacity + " SLOTS",
+                    panelX + panelWidth - 150.0f * uiScale,
+                    panelY + panelHeight - 29.0f * uiScale);
+            font.setColor(new Color(0.48f, 0.49f, 0.46f, 1.0f));
+            font.draw(batch, "LIVE CAMPAIGN INVENTORY  /  SWIPE TO SCROLL",
                     panelX + 22.0f * uiScale, panelY + panelHeight - 52.0f * uiScale);
-            for (int i = 0; i < count; i++) {
+
+            for (int row = 0; row < visibleRows; row++) {
+                int i = backpackScrollOffset + row;
+                if (i >= count) break;
                 String name;
                 int quantity;
                 boolean bag;
@@ -2323,25 +2378,32 @@ public final class RustFpsScene extends PixelScene {
                     quantity = Math.max(1, (int)state[base + 1]);
                     bag = state[base + 2] > 0.5f;
                 }
-                if (name.length() > 30) {
-                    name = name.substring(0, 27) + "...";
-                }
-                float rowY = panelY + panelHeight - 84.0f * uiScale - i * 22.0f * uiScale;
-                if (rowY < panelY + 18.0f * uiScale) {
-                    break;
-                }
-                font.setColor(new Color(0.75f, 0.75f, 0.70f, 0.94f));
+                if (name.length() > 34) name = name.substring(0, 31) + "...";
+                float rowY = firstRowY - row * rowHeight;
+                font.setColor(new Color(0.58f, 0.58f, 0.53f, 0.96f));
                 font.draw(batch, String.format(java.util.Locale.ROOT, "%02d", i + 1),
-                        panelX + 22.0f * uiScale, rowY);
-                font.setColor(new Color(0.84f, 0.82f, 0.76f, 1.0f));
-                font.draw(batch, name + (bag ? "  [BAG]" : "")
-                        + (quantity > 1 ? "  x" + quantity : ""),
+                        panelX + 23.0f * uiScale, rowY);
+                font.setColor(new Color(0.85f, 0.83f, 0.77f, 1.0f));
+                font.draw(batch, name + (bag ? "  [CONTAINER]" : ""),
                         panelX + 62.0f * uiScale, rowY);
+                font.setColor(new Color(0.73f, 0.68f, 0.56f, 1.0f));
+                if (quantity > 1) {
+                    font.draw(batch, "x" + quantity,
+                            panelX + panelWidth - 70.0f * uiScale, rowY);
+                }
             }
             if (count == 0) {
                 font.setColor(new Color(0.58f, 0.59f, 0.56f, 0.92f));
-                font.draw(batch, "EMPTY", panelX + 22.0f * uiScale,
-                        panelY + panelHeight - 88.0f * uiScale);
+                font.draw(batch, "PACK EMPTY", panelX + 22.0f * uiScale,
+                        panelY + panelHeight - 94.0f * uiScale);
+            }
+            if (count > visibleRows) {
+                font.setColor(new Color(0.56f, 0.55f, 0.49f, 0.95f));
+                font.draw(batch, (backpackScrollOffset + 1) + "-"
+                                + Math.min(count, backpackScrollOffset + visibleRows)
+                                + " / " + count,
+                        panelX + panelWidth - 100.0f * uiScale,
+                        panelY + 18.0f * uiScale);
             }
             batch.end();
         }
