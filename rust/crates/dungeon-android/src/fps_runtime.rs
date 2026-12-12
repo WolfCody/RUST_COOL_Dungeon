@@ -3567,7 +3567,10 @@ mod tests {
         assert_eq!(dm100.attack_damage, 7);
         assert_eq!(warlock.attack_style, EnemyAttackStyle::MagicBolt);
         assert_eq!(warlock.attack_damage_range, Some((12, 18)));
-        assert_eq!(warlock.on_hit_status_effect, Some(EnemyStatusEffect::Degrade));
+        assert_eq!(
+            warlock.on_hit_status_effect,
+            Some(EnemyStatusEffect::Degrade)
+        );
         assert_eq!(warlock.on_hit_status_chance_percent, 50);
         for (shaman, effect) in [
             (red_shaman, EnemyStatusEffect::Weakness),
