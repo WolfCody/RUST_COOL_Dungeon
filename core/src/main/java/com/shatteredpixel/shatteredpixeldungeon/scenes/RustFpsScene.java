@@ -1774,8 +1774,8 @@ public final class RustFpsScene extends PixelScene {
 
         
 
-        private static void appendDebuffLabel(StringBuilder labels, float remainingSeconds,
-                                                String label) {
+        private void appendDebuffLabel(StringBuilder labels, float remainingSeconds,
+                                         String label) {
             if (!Float.isFinite(remainingSeconds) || remainingSeconds <= 0.0f) {
                 return;
             }
