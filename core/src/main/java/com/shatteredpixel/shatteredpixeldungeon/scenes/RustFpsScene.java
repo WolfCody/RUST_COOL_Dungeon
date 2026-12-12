@@ -152,6 +152,12 @@ public final class RustFpsScene extends PixelScene {
     private boolean leanRightHeld;
     private boolean inventoryOpen;
     private int backpackScrollOffset;
+    // Short-lived tactical HUD feedback; gameplay state remains Rust-authoritative.
+    private float previousHudHp = -1.0f;
+    private final float[] previousEnemyHp = new float[RustFpsBridge.MAX_ENEMIES];
+    private float damageFlashSeconds;
+    private float hitMarkerSeconds;
+    private int confirmedKills;
     private RuntimeException runtimeFailure;
     private boolean previousMusicEnabled;
     private boolean musicStateCaptured;
@@ -1912,6 +1918,7 @@ public final class RustFpsScene extends PixelScene {
 
         private void drawHud(float width, float height) {
             float[] state = bridge.state();
+            updateTacticalFeedback(state, Gdx.graphics.getDeltaTime());
             int hp = Math.max(0, (int)state[RustFpsBridge.PLAYER_HP]);
             int maxHp = activeLevelSnapshot == null ? 100 : activeLevelSnapshot.playerMaxHp;
             float healthRatio = clamp(hp / (float)maxHp, 0.0f, 1.0f);
@@ -2044,7 +2051,138 @@ public final class RustFpsScene extends PixelScene {
                 font.setColor(Color.WHITE);
                 font.draw(batch, "YOU DIED  -  BACK TO MENU", width * 0.35f, height * 0.48f);
             }
+
+            drawThreatCompass(batch, font, state, width, height, uiScale);
+            drawTargetReadout(batch, font, state, width, height, uiScale);
+            if (hitMarkerSeconds > 0.0f) {
+                font.setColor(new Color(0.92f, 0.89f, 0.78f,
+                        Math.min(1.0f, hitMarkerSeconds * 8.0f)));
+                font.draw(batch, confirmedKills > 0 ? "HIT  /  CONFIRMED" : "HIT",
+                        width * 0.5f, height * 0.58f, 0.0f, Align.center);
+            }
+            if (confirmedKills > 0) {
+                font.setColor(new Color(0.83f, 0.72f, 0.49f, 0.95f));
+                font.draw(batch, "NEUTRALIZED  " + confirmedKills,
+                        width * 0.5f, height * 0.91f, 0.0f, Align.center);
+            }
+            if (state[RustFpsBridge.MAGAZINE] <= 5.0f
+                    && state[RustFpsBridge.RESERVE_AMMO] > 0.0f
+                    && state[RustFpsBridge.RELOADING] < 0.5f) {
+                font.setColor(new Color(0.91f, 0.49f, 0.28f, 1.0f));
+                font.draw(batch, state[RustFpsBridge.MAGAZINE] <= 0.0f
+                                ? "MAGAZINE EMPTY" : "LOW AMMUNITION",
+                        width * 0.5f, height * 0.16f, 0.0f, Align.center);
+            }
+            if (state[RustFpsBridge.RELOADING] > 0.5f) {
+                float reloadWidth = Math.min(width * 0.22f, 230.0f * uiScale);
+                float reloadX = (width - reloadWidth) * 0.5f;
+                float reloadY = height * 0.135f;
+                shapes.setProjectionMatrix(hudCamera.combined);
+                shapes.begin(ShapeRenderer.ShapeType.Filled);
+                shapes.setColor(0.025f, 0.028f, 0.030f, 0.90f);
+                shapes.rect(reloadX, reloadY, reloadWidth, 4.0f * uiScale);
+                shapes.setColor(0.67f, 0.59f, 0.40f, 0.98f);
+                shapes.rect(reloadX, reloadY, reloadWidth
+                        * clamp(state[RustFpsBridge.RELOAD_PROGRESS], 0.0f, 1.0f),
+                        4.0f * uiScale);
+                shapes.end();
+            }
+            if (damageFlashSeconds > 0.0f) {
+                float alpha = Math.min(0.34f, damageFlashSeconds * 0.75f);
+                shapes.setProjectionMatrix(hudCamera.combined);
+                shapes.begin(ShapeRenderer.ShapeType.Filled);
+                shapes.setColor(0.48f, 0.055f, 0.035f, alpha);
+                shapes.rect(0.0f, 0.0f, 5.0f * uiScale, height);
+                shapes.rect(width - 5.0f * uiScale, 0.0f, 5.0f * uiScale, height);
+                shapes.end();
+            }
             batch.end();
+        }
+
+        private void updateTacticalFeedback(float[] state, float deltaSeconds) {
+            float dt = Math.max(0.0f, Math.min(0.1f, deltaSeconds));
+            damageFlashSeconds = Math.max(0.0f, damageFlashSeconds - dt);
+            hitMarkerSeconds = Math.max(0.0f, hitMarkerSeconds - dt);
+            float hp = state[RustFpsBridge.PLAYER_HP];
+            if (previousHudHp >= 0.0f && hp < previousHudHp) {
+                damageFlashSeconds = 0.42f;
+            }
+            previousHudHp = hp;
+
+            int count = Math.max(0, Math.min(RustFpsBridge.MAX_ENEMIES,
+                    (int)state[RustFpsBridge.ENEMY_COUNT]));
+            for (int i = 0; i < RustFpsBridge.MAX_ENEMIES; i++) {
+                int base = RustFpsBridge.ENEMY_DATA_START
+                        + i * RustFpsBridge.ENEMY_DATA_STRIDE;
+                float currentHp = i < count ? state[base + 2] : 0.0f;
+                if (previousEnemyHp[i] > 0.0f && currentHp < previousEnemyHp[i]) {
+                    hitMarkerSeconds = 0.16f;
+                    if (currentHp <= 0.0f) confirmedKills++;
+                }
+                previousEnemyHp[i] = currentHp;
+            }
+        }
+
+        private void drawThreatCompass(SpriteBatch targetBatch, BitmapFont targetFont,
+                float[] state, float width, float height, float uiScale) {
+            int count = Math.max(0, Math.min(RustFpsBridge.MAX_ENEMIES,
+                    (int)state[RustFpsBridge.ENEMY_COUNT]));
+            float playerX = state[RustFpsBridge.PLAYER_X];
+            float playerY = state[RustFpsBridge.PLAYER_Y];
+            float yaw = state[RustFpsBridge.PLAYER_YAW];
+            float nearestDistance = Float.MAX_VALUE;
+            float nearestBearing = 0.0f;
+            int alive = 0;
+            for (int i = 0; i < count; i++) {
+                int base = RustFpsBridge.ENEMY_DATA_START
+                        + i * RustFpsBridge.ENEMY_DATA_STRIDE;
+                if (state[base + 3] < 0.5f) continue;
+                alive++;
+                float dx = state[base] - playerX;
+                float dy = state[base + 1] - playerY;
+                float distance = (float)Math.sqrt(dx * dx + dy * dy);
+                if (distance < nearestDistance) {
+                    nearestDistance = distance;
+                    nearestBearing = (float)Math.atan2(dx, dy) - yaw;
+                }
+                float relative = (float)Math.atan2(dx, dy) - yaw;
+                float markerX = width * 0.5f
+                        + (float)Math.sin(relative) * Math.min(width * 0.22f, 190.0f * uiScale);
+                targetFont.setColor(new Color(0.72f, 0.34f, 0.25f,
+                        Math.max(0.35f, 1.0f - distance / 18.0f)));
+                targetFont.draw(targetBatch, "▲", markerX, height * 0.94f,
+                        0.0f, Align.center);
+            }
+            targetFont.setColor(new Color(0.69f, 0.67f, 0.60f, 0.90f));
+            targetFont.draw(targetBatch, "CONTACTS " + alive,
+                    width * 0.5f, height * 0.975f, 0.0f, Align.center);
+        }
+
+        private void drawTargetReadout(SpriteBatch targetBatch, BitmapFont targetFont,
+                float[] state, float width, float height, float uiScale) {
+            int count = Math.max(0, Math.min(RustFpsBridge.MAX_ENEMIES,
+                    (int)state[RustFpsBridge.ENEMY_COUNT]));
+            float nearest = Float.MAX_VALUE;
+            float nearestHp = 0.0f;
+            for (int i = 0; i < count; i++) {
+                int base = RustFpsBridge.ENEMY_DATA_START
+                        + i * RustFpsBridge.ENEMY_DATA_STRIDE;
+                if (state[base + 3] < 0.5f) continue;
+                float dx = state[base] - state[RustFpsBridge.PLAYER_X];
+                float dy = state[base + 1] - state[RustFpsBridge.PLAYER_Y];
+                float distance = (float)Math.sqrt(dx * dx + dy * dy);
+                if (distance < nearest) {
+                    nearest = distance;
+                    nearestHp = state[base + 2];
+                }
+            }
+            if (nearest < Float.MAX_VALUE) {
+                targetFont.setColor(new Color(0.72f, 0.70f, 0.63f, 0.92f));
+                targetFont.draw(targetBatch,
+                        String.format(java.util.Locale.ROOT, "NEAREST  %.1fm  /  HP %.0f",
+                                nearest, nearestHp),
+                        width * 0.5f, height * 0.105f, 0.0f, Align.center);
+            }
         }
 
         private Texture createRadioTexture() {
