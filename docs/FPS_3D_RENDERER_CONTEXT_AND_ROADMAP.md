@@ -2,7 +2,7 @@
 
 ## 0.2 Current main0 bodycam and projectile baseline (2026-12-12)
 
-The Rust bodycam/shared-viewmodel/travelling-projectile implementation is merged into `main0` by PR #495 (merge commit `cc8bd615263786bcd5614b45cf5e52c202a78f99`). The current mainline head `014837ac3bcf00ecec272d5c9c382c473799563f` also contains PR #516's wall-impact status-effect fix.
+The Rust bodycam/shared-viewmodel/travelling-projectile implementation is merged into `main0` by PR #495 (merge commit `cc8bd615263786bcd5614b45cf5e52c202a78f99`). The current mainline head at this update is `a73331e32280465f8d29394c30978fe470d3869a`, including PR #516's wall-impact status-effect fix, PR #518's Goo death callback guard and PR #517's Noosa/GLES state restoration.
 
 - `dungeon-fps::ProjectileSystem` owns bounded hostile projectile entities. Scorpio's profile uses keep-away movement, 30–40 damage and a 50% Cripple roll; damage and status are applied only on collision with the player hitbox.
 - Hostile projectile entities advance on the fixed simulation tick and are clipped by enemy/player hitboxes and height-aware world obstruction. Wall impacts must not apply on-hit status metadata.
@@ -14,7 +14,9 @@ The Rust bodycam/shared-viewmodel/travelling-projectile implementation is merged
 
 - Rust checks #1315 (run ID `48967720351`) passed on `014837ac3bcf00ecec272d5c9c382c473799563f`.
 - Android build #1218 (run ID `48967720322`) passed APK/JNI verification on the same mainline commit.
-- PR #517 Android workflow #1219 and PR #518 Android workflow #1220 both passed APK/JNI packaging on their respective draft heads. Neither result proves the Adreno transition fix or Goo campaign callback behavior on a physical device.
+- PR #518 merged as `f058e92be12d292ce5de7ea11c03d6003d32dceb`; Android workflow #1220 passed APK/JNI packaging.
+- PR #517 merged as `a73331e32280465f8d29394c30978fe470d3869a`; Android workflow #1219 passed APK/JNI packaging.
+- Neither result proves the Adreno transition fix or Goo campaign callback behavior on a physical device.
 - Do not claim device acceptance until an Android gameplay recording/screenshots and performance observations have been reviewed.
 
 ### Next renderer verification
