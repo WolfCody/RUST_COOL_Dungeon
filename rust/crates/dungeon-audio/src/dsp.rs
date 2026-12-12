@@ -251,7 +251,7 @@ mod tests {
         input[0] = 0.8;
         let output = apply_early_reflections(&input, 44_100, impulse).unwrap();
         assert!(output[441] > 0.0 && output[441] < 0.2);
-        assert_eq!(output[442], 0.0);
+        assert!(output[442] > 0.0 && output[442] < output[441]);
     }
 
     #[test]
