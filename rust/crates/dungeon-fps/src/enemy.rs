@@ -13,6 +13,36 @@ pub enum EnemyAttackStyle {
     MagicBolt,
 }
 
+/// Original campaign debuffs that a successful enemy ability can apply to the
+/// FPS player. Timers are expressed in real-time seconds while the Rust FPS
+/// simulation is active; the Java turn-based campaign remains authoritative
+/// when returning to the dungeon scene.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EnemyStatusEffect {
+    Weakness,
+    Vulnerable,
+    Hex,
+    Degrade,
+}
+
+impl EnemyStatusEffect {
+    pub const fn duration_seconds(self) -> f32 {
+        match self {
+            Self::Weakness | Self::Vulnerable => 20.0,
+            Self::Hex | Self::Degrade => 30.0,
+        }
+    }
+
+    pub const fn snapshot_slot(self) -> usize {
+        match self {
+            Self::Weakness => 0,
+            Self::Vulnerable => 1,
+            Self::Hex => 2,
+            Self::Degrade => 3,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EnemyConfig {
     pub sight_range: f32,
@@ -27,7 +57,14 @@ pub struct EnemyConfig {
     pub attack_recovery_seconds: f32,
     pub memory_seconds: f32,
     pub attack_damage: u16,
+    /// Optional NormalIntRange-compatible roll for ranged attacks.
+    pub attack_damage_range: Option<(u16, u16)>,
+    /// Close-range fallback damage range for a ranged enemy's melee attack.
+    pub melee_damage_range: Option<(u16, u16)>,
     pub attack_style: EnemyAttackStyle,
+    /// Debuff applied only when a ranged attack hits and its chance roll succeeds.
+    pub on_hit_status_effect: Option<EnemyStatusEffect>,
+    pub on_hit_status_chance_percent: u8,
 }
 
 impl Default for EnemyConfig {
@@ -44,7 +81,11 @@ impl Default for EnemyConfig {
             attack_recovery_seconds: 0.5,
             memory_seconds: 1.5,
             attack_damage: 12,
+            attack_damage_range: None,
+            melee_damage_range: None,
             attack_style: EnemyAttackStyle::Melee,
+            on_hit_status_effect: None,
+            on_hit_status_chance_percent: 0,
         }
     }
 }
@@ -63,10 +104,19 @@ impl EnemyConfig {
             self.attack_recovery_seconds,
             self.memory_seconds,
         ];
+        let valid_range = |range: Option<(u16, u16)>| match range {
+            Some((minimum, maximum)) => minimum > 0 && minimum <= maximum,
+            None => true,
+        };
         if positive
             .iter()
             .any(|value| !value.is_finite() || *value <= 0.0)
             || self.attack_damage == 0
+            || !valid_range(self.attack_damage_range)
+            || !valid_range(self.melee_damage_range)
+            || self.on_hit_status_chance_percent > 100
+            || (self.on_hit_status_effect.is_none()
+                && self.on_hit_status_chance_percent != 0)
         {
             return Err(EnemyError::InvalidConfiguration);
         }
@@ -109,6 +159,7 @@ pub struct EnemyAttackEvent {
     pub target_id: u64,
     pub damage: u16,
     pub style: EnemyAttackStyle,
+    pub status_effect: Option<EnemyStatusEffect>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -149,6 +200,7 @@ pub struct EnemyBrain {
     memory_remaining: f32,
     timer_remaining: f32,
     windup_target_id: Option<u64>,
+    random_state: u64,
 }
 
 impl EnemyBrain {
@@ -168,6 +220,7 @@ impl EnemyBrain {
             memory_remaining: 0.0,
             timer_remaining: 0.0,
             windup_target_id: None,
+            random_state: seed_random(id),
         })
     }
 
@@ -214,6 +267,57 @@ impl EnemyBrain {
         self.memory_remaining = 0.0;
         self.timer_remaining = 0.0;
         self.windup_target_id = None;
+    }
+
+    fn random_u32(&mut self) -> u32 {
+        let mut state = self.random_state;
+        state ^= state >> 12;
+        state ^= state << 25;
+        state ^= state >> 27;
+        self.random_state = state;
+        (state.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 32) as u32
+    }
+
+    fn random_unit(&mut self) -> f32 {
+        (self.random_u32() >> 8) as f32 * (1.0 / 16_777_216.0)
+    }
+
+    /// Shattered Pixel Dungeon's NormalIntRange is the average of two uniform
+    /// floats, scaled into an inclusive integer interval.
+    fn normal_int_range(&mut self, minimum: u16, maximum: u16) -> u16 {
+        let span = u32::from(maximum - minimum) + 1;
+        let average = (self.random_unit() + self.random_unit()) * 0.5;
+        let offset = ((average * span as f32) as u32).min(span - 1);
+        minimum + offset as u16
+    }
+
+    fn attack_damage(&mut self, style: EnemyAttackStyle) -> u16 {
+        let range = match style {
+            EnemyAttackStyle::Melee => self.config.melee_damage_range,
+            EnemyAttackStyle::MagicBolt => self.config
+                .attack_damage_range
+                .or(self.config.melee_damage_range),
+        };
+        match range {
+            Some((minimum, maximum)) => self.normal_int_range(minimum, maximum),
+            None => self.config.attack_damage,
+        }
+    }
+
+    fn attack_status_effect(&mut self, style: EnemyAttackStyle) -> Option<EnemyStatusEffect> {
+        if style != EnemyAttackStyle::MagicBolt {
+            return None;
+        }
+        let effect = self.config.on_hit_status_effect?;
+        let chance = self.config.on_hit_status_chance_percent;
+        if chance == 0 {
+            return None;
+        }
+        if chance == 100 || self.random_u32() % 100 < u32::from(chance) {
+            Some(effect)
+        } else {
+            None
+        }
     }
 
     /// Advance one fixed simulation step using a single world perception snapshot.
@@ -276,18 +380,22 @@ impl EnemyBrain {
                 } else {
                     self.timer_remaining -= delta_seconds;
                     if self.timer_remaining <= 0.0 {
-                        attack = self.windup_target_id.map(|target_id| EnemyAttackEvent {
-                            enemy_id: self.id,
-                            target_id,
-                            damage: self.config.attack_damage,
-                            style: if self.config.attack_style == EnemyAttackStyle::MagicBolt
+                        if let Some(target_id) = self.windup_target_id {
+                            let style = if self.config.attack_style == EnemyAttackStyle::MagicBolt
                                 && distance_to_player <= self.config.melee_range
                             {
                                 EnemyAttackStyle::Melee
                             } else {
                                 self.config.attack_style
-                            },
-                        });
+                            };
+                            attack = Some(EnemyAttackEvent {
+                                enemy_id: self.id,
+                                target_id,
+                                damage: self.attack_damage(style),
+                                style,
+                                status_effect: self.attack_status_effect(style),
+                            });
+                        }
                         self.windup_target_id = None;
                         self.mode = EnemyMode::Recovering;
                         self.timer_remaining = self.config.attack_recovery_seconds;
@@ -452,6 +560,13 @@ fn validate_input(delta_seconds: f32, perception: EnemyPerception) -> Result<(),
         }
     }
     Ok(())
+}
+
+fn seed_random(id: u64) -> u64 {
+    let mut value = id.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    value = (value ^ (value >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    value = (value ^ (value >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    (value ^ (value >> 31)).max(1)
 }
 
 fn finite_vec(value: Vec2) -> bool {
