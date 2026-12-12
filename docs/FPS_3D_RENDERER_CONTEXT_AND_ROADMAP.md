@@ -14,7 +14,7 @@ The Rust bodycam/shared-viewmodel/travelling-projectile implementation is merged
 
 - Rust checks #1325 (run ID `48975332369`) passed on PR #525 head `3aa8660d01fddb367214f54ede0a007ec8a2155a`, merged as `10699344e453f04e1b66e58ae9f9884f3caa73d1`; migration report is 11.24% Rust (21,894 / 194,791 production SLOC).
 - Android build #1231 (run ID `48975332370`) passed on the same source tree, including `:android:assembleDebug`, Rust JNI library verification and artifact upload.
-- Post-merge mainline Rust workflow #1331 (run ID `48975821777`) and Android workflow #1238 (run ID `48975821912`) were still running at this documentation update.
+- Post-merge mainline Rust workflow #1331 (run ID `48975821777`) passed; Android workflow #1238 (run ID `48975821912`) was still running at this documentation update.
 - Android build #1218 (run ID `48967720322`) passed APK/JNI verification on the same mainline commit.
 - PR #518 merged as `f058e92be12d292ce5de7ea11c03d6003d32dceb`; Android workflow #1220 passed APK/JNI packaging.
 - PR #517 merged as `a73331e32280465f8d29394c30978fe470d3869a`; Android workflow #1219 passed APK/JNI packaging.
