@@ -1641,6 +1641,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             ratBillboardShader.setUniformf("u_fogColor", 0.008f, 0.010f, 0.014f);
             ratBillboardShader.setUniformf("u_fogDensity", 0.075f);
             ratBillboardShader.setUniformf("u_shadowPass", 0.0f);
+            ratBillboardShader.setUniformf("u_alpha", 1.0f);
             ratBillboardShader.setUniformi("u_texture", 0);
             gl.glDisable(GL30.GL_BLEND);
             for (EnemySpriteBatch batch : enemySpriteBatches.values()) {
