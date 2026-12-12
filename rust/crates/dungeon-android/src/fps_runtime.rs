@@ -3350,9 +3350,18 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         throw_argument(&mut env, error);
         return 0;
     }
-    session.ballistica_solid = raw_ballistica_solid.into_iter().map(|value| value != 0).collect();
-    session.ballistica_passable = raw_ballistica_passable.into_iter().map(|value| value != 0).collect();
-    session.ballistica_avoid = raw_ballistica_avoid.into_iter().map(|value| value != 0).collect();
+    session.ballistica_solid = raw_ballistica_solid
+        .into_iter()
+        .map(|value| value != 0)
+        .collect();
+    session.ballistica_passable = raw_ballistica_passable
+        .into_iter()
+        .map(|value| value != 0)
+        .collect();
+    session.ballistica_avoid = raw_ballistica_avoid
+        .into_iter()
+        .map(|value| value != 0)
+        .collect();
     session.static_occupied_cells = updated_static_occupied_cells;
 
     let snapshot = session.state_snapshot();
