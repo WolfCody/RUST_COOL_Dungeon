@@ -62,6 +62,9 @@ pub struct EnemyConfig {
     pub attack_recovery_seconds: f32,
     pub memory_seconds: f32,
     pub attack_damage: u16,
+    /// Original campaign attack-skill value used by the source hit-roll formula.
+    /// Zero preserves guaranteed-hit behavior for profiles not yet ported.
+    pub attack_skill: u16,
     /// Optional NormalIntRange-compatible roll for ranged attacks.
     pub attack_damage_range: Option<(u16, u16)>,
     /// Close-range fallback damage range for a ranged enemy's melee attack.
@@ -90,6 +93,7 @@ impl Default for EnemyConfig {
             attack_recovery_seconds: 0.5,
             memory_seconds: 1.5,
             attack_damage: 12,
+            attack_skill: 0,
             attack_damage_range: None,
             melee_damage_range: None,
             attack_style: EnemyAttackStyle::Melee,
@@ -151,6 +155,8 @@ pub struct EnemyPerception {
     pub player_alive: bool,
     /// True only when world line-of-sight is unobstructed.
     pub player_visible: bool,
+    /// Current Hero defense-skill snapshot from the Rust-backed campaign formula.
+    pub player_defense_skill: i32,
     pub noise: Option<NoiseStimulus>,
 }
 
@@ -306,6 +312,35 @@ impl EnemyBrain {
         minimum + offset as u16
     }
 
+    /// Mirrors Char.hit's two independent Random.Float(stat) rolls.
+    /// The magic flag doubles attack skill for MAGIC_BOLT, as in the Java source.
+    fn attack_hits(&mut self, style: EnemyAttackStyle, defense_skill: i32) -> bool {
+        if self.config.attack_skill == 0 {
+            return true;
+        }
+
+        let accuracy_multiplier = if style == EnemyAttackStyle::MagicBolt {
+            2.0
+        } else {
+            1.0
+        };
+        let attack_stat = f32::from(self.config.attack_skill) * accuracy_multiplier;
+        let defense_stat = defense_skill.max(0) as f32;
+
+        // Match Hero's INFINITE_EVASION sentinel and the corresponding
+        // infinite-accuracy short-circuit used by Char.hit.
+        if defense_stat >= 1_000_000.0 {
+            return false;
+        }
+        if attack_stat >= 1_000_000.0 {
+            return true;
+        }
+
+        let attack_roll = self.random_unit() * attack_stat;
+        let defense_roll = self.random_unit() * defense_stat;
+        attack_roll >= defense_roll
+    }
+
     fn attack_damage(&mut self, style: EnemyAttackStyle) -> u16 {
         let range = match style {
             EnemyAttackStyle::Melee => self.config.melee_damage_range,
@@ -411,9 +446,15 @@ impl EnemyBrain {
                             } else {
                                 self.config.attack_style
                             };
-                            // The original zap rolls its debuff chance before the damage range.
-                            let status_effect = self.attack_status_effect(style);
-                            let damage = self.attack_damage(style);
+                            // Char.hit resolves accuracy before the source damage roll.
+                            // A miss consumes no damage/debuff RNG and emits zero damage.
+                            let hit = self.attack_hits(style, perception.player_defense_skill);
+                            let status_effect = if hit {
+                                self.attack_status_effect(style)
+                            } else {
+                                None
+                            };
+                            let damage = if hit { self.attack_damage(style) } else { 0 };
                             attack = Some(EnemyAttackEvent {
                                 enemy_id: self.id,
                                 target_id,
@@ -684,6 +725,7 @@ mod tests {
             player_position: Vec2::new(x, y),
             player_alive: true,
             player_visible: visible,
+            player_defense_skill: 5,
             noise: None,
         }
     }
@@ -920,10 +962,12 @@ mod tests {
             attack_windup_seconds: 0.25,
             attack_style: EnemyAttackStyle::MagicBolt,
             attack_damage: 7,
+            attack_skill: 11,
             attack_damage_range: Some((3, 10)),
             ..EnemyConfig::default()
         };
-        let target = perception(8.0, 2.0, true);
+        let mut target = perception(8.0, 2.0, true);
+        target.player_defense_skill = 0;
 
         let mut first = EnemyBrain::new(100, Vec2::new(2.0, 2.0), config).unwrap();
         first.advance(0.01, target, collision).unwrap();
@@ -944,6 +988,56 @@ mod tests {
         assert_eq!(first_event, replay_event);
         assert!((3..=10).contains(&first_event.damage));
         assert_eq!(first_event.style, EnemyAttackStyle::MagicBolt);
+    }
+
+    #[test]
+    fn magic_bolt_accuracy_uses_campaign_attack_and_defense_skills() {
+        let map = vec![false; 12 * 12];
+        let collision = GridCollision::new(12, 12, &map).unwrap();
+        let config = EnemyConfig {
+            sight_range: 10.0,
+            attack_range: 7.0,
+            attack_windup_seconds: 0.25,
+            attack_style: EnemyAttackStyle::MagicBolt,
+            attack_damage: 7,
+            attack_skill: 11,
+            attack_damage_range: Some((3, 10)),
+            ..EnemyConfig::default()
+        };
+
+        let mut guaranteed_hit = EnemyBrain::new(101, Vec2::new(2.0, 2.0), config).unwrap();
+        let mut low_defense = perception(8.0, 2.0, true);
+        low_defense.player_defense_skill = 0;
+        guaranteed_hit.advance(0.01, low_defense, collision).unwrap();
+        let hit = guaranteed_hit
+            .advance(0.25, low_defense, collision)
+            .unwrap()
+            .attack
+            .unwrap();
+        assert!((3..=10).contains(&hit.damage));
+
+        let mut guaranteed_miss = EnemyBrain::new(101, Vec2::new(2.0, 2.0), config).unwrap();
+        let mut infinite_evasion = perception(8.0, 2.0, true);
+        infinite_evasion.player_defense_skill = 1_000_000;
+        guaranteed_miss
+            .advance(0.01, infinite_evasion, collision)
+            .unwrap();
+        let miss = guaranteed_miss
+            .advance(0.25, infinite_evasion, collision)
+            .unwrap()
+            .attack
+            .unwrap();
+        assert_eq!(miss.damage, 0);
+        assert_eq!(miss.status_effect, None);
+
+        let mut replay = EnemyBrain::new(101, Vec2::new(2.0, 2.0), config).unwrap();
+        replay.advance(0.01, low_defense, collision).unwrap();
+        let replay_hit = replay
+            .advance(0.25, low_defense, collision)
+            .unwrap()
+            .attack
+            .unwrap();
+        assert_eq!(hit, replay_hit);
     }
 
     #[test]
