@@ -1370,17 +1370,10 @@ mod tests {
         let current = PointI::new(3, 3);
         let threat = PointI::new(3, 1);
         let mut first_passable = vec![true; width * height];
-        let first_step = get_step_back(
-            width,
-            height,
-            &mut first_passable,
-            current,
-            threat,
-            8,
-            true,
-        )
-        .unwrap()
-        .expect("open grid must provide an initial retreat step");
+        let first_step =
+            get_step_back(width, height, &mut first_passable, current, threat, 8, true)
+                .unwrap()
+                .expect("open grid must provide an initial retreat step");
         let first_index = first_step.y as usize * width + first_step.x as usize;
 
         let mut occupied = vec![false; width * height];
