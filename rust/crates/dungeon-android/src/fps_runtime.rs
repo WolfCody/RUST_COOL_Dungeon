@@ -951,11 +951,7 @@ impl AndroidFpsSession {
             // Aim, wall occlusion and projectiles all originate at the exact
             // camera position used by the rendered bodycam, including lean/sway.
             let (_, _, _, camera_origin) = self.bodycam_camera_pose(shot_ray)?;
-            shot_ray.origin = Vec3::new(
-                camera_origin.x,
-                camera_origin.y,
-                camera_origin.z,
-            );
+            shot_ray.origin = Vec3::new(camera_origin.x, camera_origin.y, camera_origin.z);
             let wall_distance = world_surface_distance(
                 &self.height_field,
                 self.width,
@@ -2955,8 +2951,7 @@ mod world_surface_ray_tests {
     fn viewmodel_muzzle_is_reprojected_without_changing_its_screen_ray() {
         let camera = CameraVec3::new(4.5, 5.5, 0.55);
         let rendered_muzzle = CameraVec3::new(6.7, 5.95, 0.18);
-        let projected =
-            project_muzzle_to_near_camera_plane(camera, rendered_muzzle, 0.14).unwrap();
+        let projected = project_muzzle_to_near_camera_plane(camera, rendered_muzzle, 0.14).unwrap();
 
         let original = [
             rendered_muzzle.x - camera.x,
@@ -2983,7 +2978,10 @@ mod world_surface_ray_tests {
             / (original_length * actual_length);
 
         assert!((actual_length - 0.14).abs() < 0.0001);
-        assert!(angular_error < 0.0001, "muzzle screen ray changed: {angular_error}");
+        assert!(
+            angular_error < 0.0001,
+            "muzzle screen ray changed: {angular_error}"
+        );
         assert!(actual_length < original_length * 0.1);
     }
 
