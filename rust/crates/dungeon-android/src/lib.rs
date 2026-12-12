@@ -37,7 +37,7 @@ use dungeon_pathfinding::{
     build_distance_map_into, build_distance_map_to_any_into, find_path_into, get_flee_step,
     get_step_back, get_step_into,
     mob_pathing::{get_closer as get_mob_closer, MobPathContext, MobPathState},
-    DistanceMapRequest,
+    DistanceMapRequest, FleeStepRequest,
 };
 use jni::objects::{JBooleanArray, JClass, JFloatArray, JIntArray, JString, ReleaseMode};
 use jni::sys::{jboolean, jbyte, jbyteArray, jfloat, jint, jlong, jstring};
@@ -1695,15 +1695,17 @@ pub extern "system" fn Java_com_watabou_utils_PathFinder_nativeFleeStep(
         };
 
     let result = get_flee_step(
-        width_usize,
-        height_usize,
+        FleeStepRequest {
+            width: width_usize,
+            height: height_usize,
+            current: PointI::new(current % width, current / width),
+            from: PointI::new(from % width, from / width),
+            lookahead: lookahead as u32,
+            can_approach_from_pos: can_approach_from_pos != 0,
+            chars: chars != 0,
+        },
         &mut passable_values,
         &occupied_values,
-        PointI::new(current % width, current / width),
-        PointI::new(from % width, from / width),
-        lookahead as u32,
-        can_approach_from_pos != 0,
-        chars != 0,
     );
 
     let updated_passable = passable_values
