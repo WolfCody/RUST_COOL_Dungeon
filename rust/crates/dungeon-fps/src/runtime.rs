@@ -17,7 +17,7 @@ use crate::projectile::{Projectile, ProjectileError, ProjectileImpact, Projectil
 use crate::ray::AimRay;
 use crate::target_damage::{FpsDamageEvent, FpsDamageKind, FpsTargetState, TargetDamageError};
 use crate::weapon::{WeaponError, WeaponFrame, WeaponInput, WeaponState};
-use dungeon_core::character_damage::{DamageDisposition, DamageModifiers, DamageResolution};
+use dungeon_core::character_damage::{DamageModifiers, DamageResolution};
 
 /// Active campaign debuffs carried by the Rust-owned FPS player.
 ///
@@ -592,10 +592,10 @@ impl FpsRuntime {
                 .apply_damage_event(event, modifiers)
                 .map_err(FpsRuntimeError::Damage)?;
             damage.push(FpsDamageFeedback::from_resolution(event, resolution));
-            if resolution.disposition == DamageDisposition::Applied {
-                if let Some(effect) = attack.status_effect {
-                    self.player_status_effects.apply(effect);
-                }
+            // The legacy caster attaches its debuff after a successful hit roll,
+            // before Char.damage can early-return for target invulnerability.
+            if let Some(effect) = attack.status_effect {
+                self.player_status_effects.apply(effect);
             }
         }
 
