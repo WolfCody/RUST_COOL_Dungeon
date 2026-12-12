@@ -681,18 +681,14 @@ impl AndroidFpsSession {
         let collision =
             GridCollision::with_height_field(self.width, self.height, &solid, &self.height_field)
                 .map_err(|e| e.to_string())?;
-        let player_position = if player_alive
-            && !collision.can_occupy(requested_player_position, 0.22)
-        {
+        let player_position = if player_alive && !collision.can_occupy(requested_player_position, 0.22) {
             nearest_occupiable_player_position(
                 requested_player_position,
                 self.width,
                 self.height,
                 &collision,
             )
-            .ok_or_else(|| {
-                "Campaign callbacks blocked the FPS player and no safe cell remains".to_owned()
-            })?
+            .ok_or_else(|| "Campaign callbacks blocked the FPS player and no safe cell remains".to_owned())?
         } else {
             requested_player_position
         };
@@ -1681,8 +1677,7 @@ fn nearest_occupiable_player_position(
             let distance_squared = dx * dx + dy * dy;
             let cell = y * width + x;
             let replace = nearest.as_ref().is_none_or(|(best, best_cell, _)| {
-                distance_squared < *best
-                    || (distance_squared == *best && cell < *best_cell)
+                distance_squared < *best || (distance_squared == *best && cell < *best_cell)
             });
             if replace {
                 nearest = Some((distance_squared, cell, candidate));
@@ -3186,8 +3181,8 @@ mod tests {
     fn campaign_sync_recovers_when_callback_blocks_the_current_player_cell() {
         let mut session = test_session();
         let original = session.runtime.player_controller().position();
-        let blocked_cell = original.y.floor() as usize * session.width
-            + original.x.floor() as usize;
+        let blocked_cell =
+            original.y.floor() as usize * session.width + original.x.floor() as usize;
         let mut solid = session.solid.clone();
         solid[blocked_cell] = true;
 
@@ -3224,8 +3219,8 @@ mod tests {
                 || (corrected.y - original.y).abs() > f32::EPSILON,
             "player must leave the newly blocked cell"
         );
-        let corrected_cell = corrected.y.floor() as usize * session.width
-            + corrected.x.floor() as usize;
+        let corrected_cell =
+            corrected.y.floor() as usize * session.width + corrected.x.floor() as usize;
         assert!(!session.solid[corrected_cell]);
         let collision = GridCollision::with_height_field(
             session.width,
