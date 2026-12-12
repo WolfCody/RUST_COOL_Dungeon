@@ -5,6 +5,7 @@
 //! and only then produce damage. Speeds/distances are abstract game-balance units.
 
 use crate::controller::GridCollision;
+use crate::enemy::EnemyStatusEffect;
 use crate::hitscan::{resolve_hitscan, CylinderHitbox, HitscanError};
 use crate::ray::{AimRay, Vec3};
 use crate::weapon::ShotEvent;
@@ -25,7 +26,10 @@ pub struct Projectile {
     pub max_distance: f32,
     pub speed: f32,
     pub damage: u16,
-}
+    /// Zero for player-owned rounds; otherwise the stable firing actor ID.
+    pub source_id: u64,
+    /// Applied only when this projectile actually strikes its intended target.
+    pub on_hit_status_effect: Option<EnemyStatusEffect>,
 
 /// A collision produced by a travelling projectile.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -37,7 +41,8 @@ pub struct ProjectileImpact {
     /// Distance travelled during the final simulation substep.
     pub segment_distance: f32,
     pub damage: u16,
-}
+    pub source_id: u64,
+    pub on_hit_status_effect: Option<EnemyStatusEffect>,
 
 /// Errors raised by the bounded projectile simulation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,8 +81,13 @@ impl Default for ProjectileSystem {
 
 impl ProjectileSystem {
     pub fn new() -> Self {
+        Self::with_first_id(1)
+    }
+
+    /// Create an independent projectile ID namespace for a different owner class.
+    pub fn with_first_id(first_id: u64) -> Self {
         Self {
-            next_id: 1,
+            next_id: first_id.max(1),
             active: Vec::with_capacity(MAX_ACTIVE_PROJECTILES),
         }
     }
@@ -203,9 +213,68 @@ impl ProjectileSystem {
                 max_distance,
                 speed: GAMEPLAY_PROJECTILE_SPEED,
                 damage,
+                source_id: 0,
+                on_hit_status_effect: None,
             });
         }
 
+        Ok(())
+    }
+
+    /// Spawn a world-space projectile from an enemy toward a target snapshot.
+    /// It advances and resolves collisions on subsequent fixed simulation steps.
+    pub fn spawn_directed(
+        &mut self,
+        source_id: u64,
+        origin: Vec3,
+        target: Vec3,
+        damage: u16,
+        max_distance: f32,
+        speed: f32,
+        on_hit_status_effect: Option<EnemyStatusEffect>,
+    ) -> Result<(), ProjectileError> {
+        let over_capacity = self.active.len() >= MAX_ACTIVE_PROJECTILES;
+        if over_capacity
+            || source_id == 0
+            || damage == 0
+            || !max_distance.is_finite()
+            || max_distance <= 0.0
+            || !speed.is_finite()
+            || speed <= 0.0
+            || !origin.x.is_finite()
+            || !origin.y.is_finite()
+            || !origin.z.is_finite()
+            || !target.x.is_finite()
+            || !target.y.is_finite()
+            || !target.z.is_finite()
+        {
+            return Err(if over_capacity {
+                ProjectileError::CapacityExceeded
+            } else {
+                ProjectileError::InvalidShot
+            });
+        }
+
+        let offset = sub(target, origin);
+        let distance = offset.length();
+        let direction = offset.normalized().map_err(|_| ProjectileError::InvalidShot)?;
+        if !distance.is_finite() || distance <= f32::EPSILON {
+            return Err(ProjectileError::InvalidShot);
+        }
+
+        let id = self.next_id;
+        self.next_id = self.next_id.wrapping_add(1).max(1);
+        self.active.push(Projectile {
+            id,
+            position: origin,
+            direction,
+            travelled: 0.0,
+            max_distance: max_distance.min(distance),
+            speed,
+            damage,
+            source_id,
+            on_hit_status_effect,
+        });
         Ok(())
     }
 
@@ -241,10 +310,23 @@ impl ProjectileSystem {
                     position: projectile.position,
                     segment_distance: 0.0,
                     damage: 0,
+                    source_id: projectile.source_id,
+                    on_hit_status_effect: projectile.on_hit_status_effect,
                 });
                 continue;
             }
-            if let Some(hit) = resolve_hitscan(ray, targets, segment_distance, wall_distance)
+            let owned_targets;
+            let collision_targets = if projectile.source_id == 0 {
+                targets
+            } else {
+                owned_targets = targets
+                    .iter()
+                    .copied()
+                    .filter(|target| target.target_id != projectile.source_id)
+                    .collect::<Vec<_>>();
+                owned_targets.as_slice()
+            };
+            if let Some(hit) = resolve_hitscan(ray, collision_targets, segment_distance, wall_distance)
                 .map_err(ProjectileError::Hitscan)?
             {
                 impacts.push(ProjectileImpact {
@@ -253,6 +335,8 @@ impl ProjectileSystem {
                     position: hit.point,
                     segment_distance: hit.distance,
                     damage: projectile.damage,
+                    source_id: projectile.source_id,
+                    on_hit_status_effect: projectile.on_hit_status_effect,
                 });
                 continue;
             }
@@ -329,6 +413,43 @@ mod tests {
             pellet_count,
             spread_radians,
         }
+    }
+
+    #[test]
+    fn enemy_projectiles_preserve_owner_and_status_and_skip_the_shooter() {
+        let map = open_map();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let mut system = ProjectileSystem::with_first_id(1 << 63);
+        system
+            .spawn_directed(
+                7,
+                Vec3::new(5.5, 5.5, 0.8),
+                Vec3::new(5.5, 8.5, 0.8),
+                35,
+                8.0,
+                18.0,
+                Some(EnemyStatusEffect::Cripple),
+            )
+            .unwrap();
+        let shooter = CylinderHitbox {
+            target_id: 7,
+            center: Vec3::new(5.5, 5.5, 0.8),
+            radius: 0.4,
+            half_height: 0.68,
+        };
+        let player = CylinderHitbox {
+            target_id: 1,
+            center: Vec3::new(5.5, 8.5, 0.8),
+            radius: 0.32,
+            half_height: 0.68,
+        };
+        let impacts = system.advance(0.2, &[shooter, player], collision).unwrap();
+
+        assert_eq!(impacts.len(), 1);
+        assert_eq!(impacts[0].target_id, Some(1));
+        assert_eq!(impacts[0].source_id, 7);
+        assert_eq!(impacts[0].damage, 35);
+        assert_eq!(impacts[0].on_hit_status_effect, Some(EnemyStatusEffect::Cripple));
     }
 
     #[test]
