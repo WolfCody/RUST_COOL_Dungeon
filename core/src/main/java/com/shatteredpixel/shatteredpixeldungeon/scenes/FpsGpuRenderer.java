@@ -162,6 +162,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "in float v_viewDepth;",
             "uniform sampler2D u_texture;",
             "uniform float u_shadowPass;",
+            "uniform float u_alpha;",
             "uniform vec3 u_flashlightPos;",
             "uniform vec3 u_flashlightDirection;",
             "uniform vec3 u_flashlightColor;",
@@ -178,7 +179,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "    return;",
             "  }",
             "  vec4 texel = texture(u_texture, v_uv);",
-            "  if (texel.a < 0.5) discard;",
+            "  if (texel.a < 0.05) discard;",
             "  vec3 L = u_flashlightPos - v_worldPos;",
             "  float d = max(length(L), 0.0001);",
             "  vec3 l = L / d;",
@@ -187,7 +188,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  vec3 lit = texel.rgb * (vec3(0.18) + u_flashlightColor * (light - 0.18));",
             "  float fog = exp(-u_fogDensity * v_viewDepth);",
             "  vec3 colour = mix(u_fogColor, lit, clamp(fog, 0.0, 1.0));",
-            "  fragColor = vec4(colour, 1.0);",
+            "  fragColor = vec4(colour, texel.a * u_alpha);",
             "}"); 
 
     private static final String BEAM_VERTEX = String.join("\n",
@@ -313,8 +314,12 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private String terrainAtlasPath;
     private final Texture itemTexture;
     private final Mesh itemSpriteMesh;
+    private final Mesh floatingItemSpriteMesh;
     private final float[] itemSpriteVertices = new float[RustFpsBridge.MAX_ITEMS * 6 * 5];
+    private final float[] floatingItemSpriteVertices =
+            new float[RustFpsBridge.MAX_ITEMS * 6 * 5];
     private int itemSpriteVertexCount;
+    private int floatingItemSpriteVertexCount;
     private int terrainMapWidth;
     private final Mesh ratBillboardMesh;
     private final Mesh ratShadowMesh;
@@ -419,6 +424,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
         itemTexture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
         itemTexture.setWrap(Texture.TextureWrap.ClampToEdge, Texture.TextureWrap.ClampToEdge);
         itemSpriteMesh = new Mesh(false, RustFpsBridge.MAX_ITEMS * 6, 0,
+                new VertexAttribute(VertexAttributes.Usage.Position, 3, "a_position"),
+                new VertexAttribute(VertexAttributes.Usage.TextureCoordinates, 2, "a_texCoord0"));
+        floatingItemSpriteMesh = new Mesh(false, RustFpsBridge.MAX_ITEMS * 6, 0,
                 new VertexAttribute(VertexAttributes.Usage.Position, 3, "a_position"),
                 new VertexAttribute(VertexAttributes.Usage.TextureCoordinates, 2, "a_texCoord0"));
         ratTexture = new Texture(Gdx.files.internal(Assets.Sprites.RAT));
@@ -713,6 +721,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
     private void updateItemSprites(float[] state, int[] spriteIds) {
         itemSpriteVertexCount = 0;
+        floatingItemSpriteVertexCount = 0;
         int count = Math.max(0, Math.min(RustFpsBridge.MAX_ITEMS,
                 (int)state[RustFpsBridge.ITEM_COUNT]));
         if (count == 0) return;
@@ -724,8 +733,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                     "Item atlas must stay 256x512 to match ItemSpriteSheet.film");
         }
 
-        // Match the +Z-up world camera basis used by updateCamera(). Chests
-        // are vertical camera-facing props, not flat decals on the floor.
+        // Match the +Z-up world camera basis used by updateCamera().
         float rightX = worldCamera.direction.y;
         float rightY = -worldCamera.direction.x;
         float rightLength = (float)Math.sqrt(rightX * rightX + rightY * rightY);
@@ -753,8 +761,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             }
 
             // Use the exact per-sprite TextureFilm frame (not the whole 16x16
-            // slot). Chest frames are 16x14, bones 14x11, etc.; sampling a full
-            // slot bleeds into adjacent sprites and distorts their proportions.
+            // slot), including each source sprite's actual pixel aspect ratio.
             float insetU = 0.5f / textureWidth;
             float insetV = 0.5f / textureHeight;
             float u0 = itemFrame.left + insetU;
@@ -768,35 +775,60 @@ public final class FpsGpuRenderer implements AutoCloseable {
             float y = state[base + 1] + 0.5f;
             float floorZ = Float.isFinite(state[renderBase]) ? state[renderBase] : 0.0f;
             int heapType = Math.round(state[base + 2]);
-            // HEAP.Type: CHEST, LOCKED_CHEST, CRYSTAL_CHEST and TOMB are
-            // upright props. Skeleton/remains and ordinary loot stay on floor.
             boolean uprightContainer = heapType >= 2 && heapType <= 5;
-            int offset = itemSpriteVertexCount * 5;
+            boolean floatingLoot = heapType == 0 || heapType == 1;
+            float[] targetVertices = floatingLoot
+                    ? floatingItemSpriteVertices : itemSpriteVertices;
+            int offset = (floatingLoot
+                    ? floatingItemSpriteVertexCount : itemSpriteVertexCount) * 5;
 
-            if (uprightContainer) {
-                float pixelScale = 0.80f / 16.0f;
-                float halfWidth = spriteWidth * pixelScale * 0.5f;
-                float height = spriteHeight * pixelScale;
-                float bottom = floorZ + 0.012f;
+            if (uprightContainer || floatingLoot) {
+                float halfWidth;
+                float height;
+                float bottom;
+                float billboardRightX = rightX;
+                float billboardRightY = rightY;
+
+                if (floatingLoot) {
+                    // Ordinary dropped items hover gently above the floor and
+                    // make a tiny slow yawing motion, like a subtle loot pickup.
+                    float phase = x * 1.73f + y * 2.17f + image * 0.11f;
+                    float bob = (float)Math.sin(postTime * 2.35f + phase) * 0.055f;
+                    float dance = (float)Math.sin(postTime * 1.45f + phase * 0.73f) * 0.085f;
+                    float cosDance = (float)Math.cos(dance);
+                    float sinDance = (float)Math.sin(dance);
+                    billboardRightX = rightX * cosDance - rightY * sinDance;
+                    billboardRightY = rightX * sinDance + rightY * cosDance;
+                    float pixelScale = 0.58f / 16.0f;
+                    halfWidth = spriteWidth * pixelScale * 0.5f;
+                    height = spriteHeight * pixelScale;
+                    bottom = floorZ + 0.22f + bob;
+                } else {
+                    float pixelScale = 0.80f / 16.0f;
+                    halfWidth = spriteWidth * pixelScale * 0.5f;
+                    height = spriteHeight * pixelScale;
+                    bottom = floorZ + 0.012f;
+                }
+
                 float top = bottom + height;
-                float leftX = x - rightX * halfWidth;
-                float leftY = y - rightY * halfWidth;
-                float rightVertexX = x + rightX * halfWidth;
-                float rightVertexY = y + rightY * halfWidth;
-                offset = writeItemSpriteVertex(itemSpriteVertices, offset,
+                float leftX = x - billboardRightX * halfWidth;
+                float leftY = y - billboardRightY * halfWidth;
+                float rightVertexX = x + billboardRightX * halfWidth;
+                float rightVertexY = y + billboardRightY * halfWidth;
+                offset = writeItemSpriteVertex(targetVertices, offset,
                         leftX, leftY, bottom, u0, vBottom);
-                offset = writeItemSpriteVertex(itemSpriteVertices, offset,
+                offset = writeItemSpriteVertex(targetVertices, offset,
                         rightVertexX, rightVertexY, bottom, u1, vBottom);
-                offset = writeItemSpriteVertex(itemSpriteVertices, offset,
+                offset = writeItemSpriteVertex(targetVertices, offset,
                         rightVertexX, rightVertexY, top, u1, vTop);
-                offset = writeItemSpriteVertex(itemSpriteVertices, offset,
+                offset = writeItemSpriteVertex(targetVertices, offset,
                         leftX, leftY, bottom, u0, vBottom);
-                offset = writeItemSpriteVertex(itemSpriteVertices, offset,
+                offset = writeItemSpriteVertex(targetVertices, offset,
                         rightVertexX, rightVertexY, top, u1, vTop);
-                writeItemSpriteVertex(itemSpriteVertices, offset,
+                writeItemSpriteVertex(targetVertices, offset,
                         leftX, leftY, top, u0, vTop);
             } else {
-                // Preserve each pickup's original width/height aspect ratio.
+                // Skeleton/remains decorations stay settled on the floor.
                 float pixelScale = 0.58f / 16.0f;
                 float halfWidth = spriteWidth * pixelScale * 0.5f;
                 float halfHeight = spriteHeight * pixelScale * 0.5f;
@@ -804,23 +836,32 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 float x1 = x + halfWidth;
                 float y0 = y - halfHeight;
                 float y1 = y + halfHeight;
-                offset = writeItemSpriteVertex(itemSpriteVertices, offset,
+                offset = writeItemSpriteVertex(targetVertices, offset,
                         x0, y0, floorZ + 0.025f, u0, vBottom);
-                offset = writeItemSpriteVertex(itemSpriteVertices, offset,
+                offset = writeItemSpriteVertex(targetVertices, offset,
                         x1, y0, floorZ + 0.025f, u1, vBottom);
-                offset = writeItemSpriteVertex(itemSpriteVertices, offset,
+                offset = writeItemSpriteVertex(targetVertices, offset,
                         x1, y1, floorZ + 0.025f, u1, vTop);
-                offset = writeItemSpriteVertex(itemSpriteVertices, offset,
+                offset = writeItemSpriteVertex(targetVertices, offset,
                         x0, y0, floorZ + 0.025f, u0, vBottom);
-                offset = writeItemSpriteVertex(itemSpriteVertices, offset,
+                offset = writeItemSpriteVertex(targetVertices, offset,
                         x1, y1, floorZ + 0.025f, u1, vTop);
-                writeItemSpriteVertex(itemSpriteVertices, offset,
+                writeItemSpriteVertex(targetVertices, offset,
                         x0, y1, floorZ + 0.025f, u0, vTop);
             }
-            itemSpriteVertexCount += 6;
+
+            if (floatingLoot) {
+                floatingItemSpriteVertexCount += 6;
+            } else {
+                itemSpriteVertexCount += 6;
+            }
         }
         if (itemSpriteVertexCount > 0) {
             itemSpriteMesh.setVertices(itemSpriteVertices, 0, itemSpriteVertexCount * 5);
+        }
+        if (floatingItemSpriteVertexCount > 0) {
+            floatingItemSpriteMesh.setVertices(
+                    floatingItemSpriteVertices, 0, floatingItemSpriteVertexCount * 5);
         }
     }
 
@@ -836,7 +877,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
     private void drawItemSprites(GL30 gl, Vector3 lampPosition,
                                  Vector3 lampDirection, float lampIntensity) {
-        if (itemSpriteVertexCount <= 0) return;
+        if (itemSpriteVertexCount <= 0 && floatingItemSpriteVertexCount <= 0) return;
         boolean cullingWasEnabled = gl.glIsEnabled(GL30.GL_CULL_FACE);
         gl.glDisable(GL30.GL_CULL_FACE);
         ratBillboardShader.begin();
@@ -851,11 +892,28 @@ public final class FpsGpuRenderer implements AutoCloseable {
             ratBillboardShader.setUniformf("u_flashlightIntensity", lampIntensity);
             ratBillboardShader.setUniformf("u_fogColor", 0.008f, 0.010f, 0.014f);
             ratBillboardShader.setUniformf("u_fogDensity", 0.075f);
+            ratBillboardShader.setUniformf("u_alpha", 1.0f);
             ratBillboardShader.setUniformf("u_shadowPass", 0.0f);
             ratBillboardShader.setUniformi("u_texture", 0);
-            gl.glDisable(GL30.GL_BLEND);
             itemTexture.bind(0);
-            itemSpriteMesh.render(ratBillboardShader, GL20.GL_TRIANGLES, 0, itemSpriteVertexCount);
+
+            if (itemSpriteVertexCount > 0) {
+                ratBillboardShader.setUniformf("u_alpha", 1.0f);
+                gl.glDisable(GL30.GL_BLEND);
+                gl.glDepthMask(true);
+                itemSpriteMesh.render(ratBillboardShader, GL20.GL_TRIANGLES,
+                        0, itemSpriteVertexCount);
+            }
+            if (floatingItemSpriteVertexCount > 0) {
+                ratBillboardShader.setUniformf("u_alpha", 0.78f);
+                gl.glEnable(GL30.GL_BLEND);
+                gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+                // Keep the opaque world depth test, but do not let translucent
+                // loot write depth and incorrectly hide items behind it.
+                gl.glDepthMask(false);
+                floatingItemSpriteMesh.render(ratBillboardShader, GL20.GL_TRIANGLES,
+                        0, floatingItemSpriteVertexCount);
+            }
         } finally {
             ratBillboardShader.end();
             if (cullingWasEnabled) gl.glEnable(GL30.GL_CULL_FACE);
@@ -1702,6 +1760,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             ratBillboardShader.setUniformf("u_fogColor", 0.008f, 0.010f, 0.014f);
             ratBillboardShader.setUniformf("u_fogDensity", 0.075f);
             ratBillboardShader.setUniformi("u_texture", 0);
+            ratBillboardShader.setUniformf("u_alpha", 1.0f);
 
             if (ratShadowVertexCount > 0) {
                 gl.glEnable(GL30.GL_BLEND);
@@ -2501,6 +2560,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         ratBillboardMesh.dispose();
         ratShadowMesh.dispose();
         itemSpriteMesh.dispose();
+        floatingItemSpriteMesh.dispose();
         ratTexture.dispose();
         tileAtlas.dispose();
         itemTexture.dispose();
