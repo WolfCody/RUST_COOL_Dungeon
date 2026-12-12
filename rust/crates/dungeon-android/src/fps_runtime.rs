@@ -307,6 +307,12 @@ impl RenderCameraState {
         if dx * dx + dy * dy + dz * dz > 1.0 {
             return target;
         }
+        if t <= 0.0 {
+            return self;
+        }
+        if t >= 1.0 {
+            return target;
+        }
 
         let pi = core::f32::consts::PI;
         let tau = core::f32::consts::TAU;
@@ -1360,9 +1366,11 @@ impl AndroidFpsSession {
                 self.active_weapon_saiga,
                 viewmodel_pose,
                 self.viewmodel_lag.offsets(),
-            ) {
-        snapshot[VIEWMODEL_MATRIX_START..VIEWMODEL_MATRIX_START + VIEWMODEL_MATRIX_FLOATS]
-            .copy_from_slice(&transform.matrix);
+            )
+        {
+            snapshot[VIEWMODEL_MATRIX_START..VIEWMODEL_MATRIX_START + VIEWMODEL_MATRIX_FLOATS]
+                .copy_from_slice(&transform.matrix);
+        }
 
         if let Some(frame) = frame {
             for (index, projectile) in frame
