@@ -2,7 +2,7 @@
 
 ## 0.2 Current main0 bodycam and projectile baseline (2026-12-12)
 
-The Rust bodycam/shared-viewmodel/travelling-projectile implementation is merged into `main0` by PR #495 (merge commit `cc8bd615263786bcd5614b45cf5e52c202a78f99`). The current mainline head at this update is `30b036fb97afa817034bc2be8479679bd7967486`, including PR #516's wall-impact status-effect fix, PR #518's Goo death callback guard, PR #517's Noosa/GLES state restoration, PR #522's DM100 damage-range restoration and PR #521's Scorpio JNI profile validation.
+The Rust bodycam/shared-viewmodel/travelling-projectile implementation is merged into `main0` by PR #495 (merge commit `cc8bd615263786bcd5614b45cf5e52c202a78f99`). The current mainline head at this update is `3fb8a0c15f763f414e3ad2a15f53b799abe42103`, including PR #516's wall-impact status-effect fix, PR #518's Goo death callback guard, PR #517's Noosa/GLES state restoration, PR #522/#523's DM100 damage-range restoration and PR #521's Scorpio JNI profile validation.
 
 - `dungeon-fps::ProjectileSystem` owns bounded hostile projectile entities. Scorpio's profile uses keep-away movement, 30–40 damage and a 50% Cripple roll; damage and status are applied only on collision with the player hitbox.
 - Hostile projectile entities advance on the fixed simulation tick and are clipped by enemy/player hitboxes and height-aware world obstruction. Wall impacts must not apply on-hit status metadata.
@@ -12,13 +12,14 @@ The Rust bodycam/shared-viewmodel/travelling-projectile implementation is merged
 
 ### Current CI snapshot
 
-- Rust checks #1320 (run ID `48973907669`) passed on exact mainline commit `30b036fb97afa817034bc2be8479679bd7967486`; migration report is 11.21% Rust (21,835 / 194,720 production SLOC).
-- Android build #1227 (run ID `48973907622`) was still in progress at this documentation update; verify its final APK/JNI steps before claiming combined mainline build success.
+- Rust checks #1321 (run ID `48974100689`) passed on PR #523 head `2316628d62f82dee4e1021bceaa2fcc8c643eeba`, merged as `3fb8a0c15f763f414e3ad2a15f53b799abe42103`; migration report is 11.21% Rust (21,835 / 194,720 production SLOC).
+- Android build #1228 (run ID `48974100095`) was still in progress on the merged source tree at this documentation update; verify its final APK/JNI steps before claiming combined mainline build success.
 - Android build #1218 (run ID `48967720322`) passed APK/JNI verification on the same mainline commit.
 - PR #518 merged as `f058e92be12d292ce5de7ea11c03d6003d32dceb`; Android workflow #1220 passed APK/JNI packaging.
 - PR #517 merged as `a73331e32280465f8d29394c30978fe470d3869a`; Android workflow #1219 passed APK/JNI packaging.
 - PR #522 merged as `3d58da03b6d6cdd4c5534c8fc8d702733542a757`; Rust workflow #1318 and Android workflow #1225 passed.
 - PR #521 merged as `30b036fb97afa817034bc2be8479679bd7967486`; Rust workflow #1316 and Android workflow #1223 passed.
+- PR #523 merged as `3fb8a0c15f763f414e3ad2a15f53b799abe42103`; Rust workflow #1321 passed and Android workflow #1228 is pending.
 - Neither result proves the Adreno transition fix or Goo campaign callback behavior on a physical device.
 - Do not claim device acceptance until an Android gameplay recording/screenshots and performance observations have been reviewed.
 
