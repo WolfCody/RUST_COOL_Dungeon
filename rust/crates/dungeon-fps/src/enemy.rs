@@ -911,6 +911,42 @@ mod tests {
     }
 
     #[test]
+    fn dm100_magic_bolt_rolls_original_damage_range_deterministically() {
+        let map = vec![false; 12 * 12];
+        let collision = GridCollision::new(12, 12, &map).unwrap();
+        let config = EnemyConfig {
+            sight_range: 10.0,
+            attack_range: 7.0,
+            attack_windup_seconds: 0.25,
+            attack_style: EnemyAttackStyle::MagicBolt,
+            attack_damage: 7,
+            attack_damage_range: Some((3, 10)),
+            ..EnemyConfig::default()
+        };
+        let target = perception(8.0, 2.0, true);
+
+        let mut first = EnemyBrain::new(100, Vec2::new(2.0, 2.0), config).unwrap();
+        first.advance(0.01, target, collision).unwrap();
+        let first_event = first
+            .advance(0.25, target, collision)
+            .unwrap()
+            .attack
+            .unwrap();
+
+        let mut replay = EnemyBrain::new(100, Vec2::new(2.0, 2.0), config).unwrap();
+        replay.advance(0.01, target, collision).unwrap();
+        let replay_event = replay
+            .advance(0.25, target, collision)
+            .unwrap()
+            .attack
+            .unwrap();
+
+        assert_eq!(first_event, replay_event);
+        assert!((3..=10).contains(&first_event.damage));
+        assert_eq!(first_event.style, EnemyAttackStyle::MagicBolt);
+    }
+
+    #[test]
     fn magic_bolt_debuff_probability_is_approximately_fifty_percent() {
         let map = vec![false; 12 * 12];
         let collision = GridCollision::new(12, 12, &map).unwrap();
