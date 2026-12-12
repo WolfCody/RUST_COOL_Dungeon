@@ -917,6 +917,7 @@ mod tests {
         let senses = [FpsEnemySense {
             enemy_id: 7,
             player_visible: true,
+            magic_bolt_path_clear: true,
             noise: None,
         }];
 
@@ -977,6 +978,7 @@ mod tests {
         let senses = [FpsEnemySense {
             enemy_id: 7,
             player_visible: true,
+            magic_bolt_path_clear: true,
             noise: None,
         }];
 
@@ -1113,6 +1115,7 @@ mod tests {
         let senses = [FpsEnemySense {
             enemy_id: 7,
             player_visible: true,
+            magic_bolt_path_clear: true,
             noise: None,
         }];
 
@@ -1150,6 +1153,7 @@ mod tests {
         let senses = [FpsEnemySense {
             enemy_id: 7,
             player_visible: true,
+            magic_bolt_path_clear: true,
             noise: None,
         }];
 
@@ -1190,6 +1194,7 @@ mod tests {
         let senses = [FpsEnemySense {
             enemy_id: 7,
             player_visible: true,
+            magic_bolt_path_clear: true,
             noise: None,
         }];
 
@@ -1236,6 +1241,7 @@ mod tests {
         let senses = [FpsEnemySense {
             enemy_id: 7,
             player_visible: true,
+            magic_bolt_path_clear: true,
             noise: None,
         }];
 
@@ -1272,6 +1278,7 @@ mod tests {
         let senses = [FpsEnemySense {
             enemy_id: 7,
             player_visible: true,
+            magic_bolt_path_clear: true,
             noise: None,
         }];
 
@@ -1296,6 +1303,7 @@ mod tests {
         let unknown = [FpsEnemySense {
             enemy_id: 99,
             player_visible: true,
+            magic_bolt_path_clear: true,
             noise: None,
         }];
         assert_eq!(
@@ -1307,11 +1315,13 @@ mod tests {
             FpsEnemySense {
                 enemy_id: 7,
                 player_visible: true,
+                magic_bolt_path_clear: true,
                 noise: None,
             },
             FpsEnemySense {
                 enemy_id: 7,
                 player_visible: false,
+                magic_bolt_path_clear: true,
                 noise: None,
             },
         ];
@@ -1401,6 +1411,7 @@ mod tests {
         let senses = [FpsEnemySense {
             enemy_id: 7,
             player_visible: false,
+            magic_bolt_path_clear: true,
             noise: None,
         }];
 
