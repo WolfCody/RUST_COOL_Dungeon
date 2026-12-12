@@ -337,18 +337,17 @@ fn make_java_byte_array(env: &mut JNIEnv<'_>, value: &[u8]) -> jbyteArray {
     array.into_raw()
 }
 
-/// Generate a dedicated Saiga-12 procedural report in Rust.
+/// Legacy JNI signature retained; the active FPS path supplies recorded Saiga-12 PCM.
 #[allow(unsafe_code)]
 #[no_mangle]
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeGenerateSaigaShot(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
 ) -> jbyteArray {
-    let sample = dungeon_audio::synthesize_saiga12_shot();
-    make_java_byte_array(&mut env, &sample)
+    make_java_byte_array(&mut env, &[])
 }
 
-/// Generate an independent rifle casing (0) or shotgun hull (1) sound in Rust.
+/// Legacy JNI signature retained; unapproved procedural casing audio is intentionally silent.
 #[allow(unsafe_code)]
 #[no_mangle]
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeGenerateCasing(
@@ -360,14 +359,14 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         throw_illegal_argument(&mut env, "Casing kind must be 0 (rifle) or 1 (shotgun)");
         return std::ptr::null_mut();
     };
-    let Some(sample) = dungeon_audio::synthesize_shell_casing(kind) else {
+    if kind > 1 {
         throw_illegal_argument(&mut env, "Casing kind must be 0 (rifle) or 1 (shotgun)");
         return std::ptr::null_mut();
-    };
-    make_java_byte_array(&mut env, &sample)
+    }
+    make_java_byte_array(&mut env, &[])
 }
 
-/// Generate a stone-floor footstep variation (0..2) in Rust.
+/// Legacy JNI signature retained; active footstep playback uses approved recordings.
 #[allow(unsafe_code)]
 #[no_mangle]
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeGenerateFootstep(
@@ -383,8 +382,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         throw_illegal_argument(&mut env, "Footstep variation must be 0, 1 or 2");
         return std::ptr::null_mut();
     }
-    let sample = dungeon_audio::synthesize_footstep(variation);
-    make_java_byte_array(&mut env, &sample)
+    make_java_byte_array(&mut env, &[])
 }
 
 /// Parse a nine-letter seed code using the Rust compatibility implementation.
