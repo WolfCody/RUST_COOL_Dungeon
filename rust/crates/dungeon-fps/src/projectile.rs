@@ -14,7 +14,6 @@ pub const GAMEPLAY_PROJECTILE_SPEED: f32 = 42.0;
 const MUZZLE_FORWARD_OFFSET: f32 = 2.05;
 const MUZZLE_RIGHT_OFFSET: f32 = -0.18;
 const MUZZLE_UP_OFFSET: f32 = -0.025;
-const AIM_CONVERGENCE_DISTANCE: f32 = 8.0;
 
 /// One live projectile in world space.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -104,12 +103,14 @@ impl ProjectileSystem {
         damage: u16,
         max_distance: f32,
         wall_distance: Option<f32>,
+        aim_target_distance: Option<f32>,
         muzzle_position: Option<Vec3>,
     ) -> Result<(), ProjectileError> {
         if damage == 0
             || !max_distance.is_finite()
             || max_distance <= 0.0
             || wall_distance.is_some_and(|distance| !distance.is_finite() || distance <= 0.0)
+            || aim_target_distance.is_some_and(|distance| !distance.is_finite() || distance <= 0.0)
             || !shot.spread_radians.is_finite()
             || shot.spread_radians < 0.0
             || shot.spread_radians > 0.5
@@ -146,13 +147,17 @@ impl ProjectileSystem {
             return Err(ProjectileError::InvalidShot);
         }
 
-        // Converge the muzzle-origin trajectory on the actual camera ray at
-        // the first obstruction, or at the requested projectile range in open
-        // space. A short fixed convergence distance makes shots drift away
-        // from the reticle again after the convergence plane.
-        let convergence_distance = wall_distance
+        // Converge the muzzle-origin trajectory on the reticle at the first
+        // visible enemy surface. In an empty corridor, use the wall or range.
+        // Account for the muzzle already being forward of the camera, so a
+        // nearby target never makes the convergence point fall behind it.
+        let muzzle_forward_projection = (muzzle.x - aim_ray.origin.x) * forward.x
+            + (muzzle.y - aim_ray.origin.y) * forward.y
+            + (muzzle.z - aim_ray.origin.z) * forward.z;
+        let convergence_distance = aim_target_distance
+            .or(wall_distance)
             .unwrap_or(max_distance)
-            .max(muzzle_forward + 0.035);
+            .max(muzzle_forward_projection.max(0.0) + 0.035);
         let aim_point = add(aim_ray.origin, scale(forward, convergence_distance));
         let convergence_direction = sub(aim_point, muzzle)
             .normalized()
@@ -329,7 +334,7 @@ mod tests {
     fn shot_spawns_bounded_entities_from_a_forward_muzzle_socket() {
         let mut system = ProjectileSystem::new();
         system
-            .spawn_shot(ray(), shot(1, 0.0), 18, 12.0, None, None)
+            .spawn_shot(ray(), shot(1, 0.0), 18, 12.0, None, None, None)
             .unwrap();
 
         assert_eq!(system.active().len(), 1);
@@ -340,33 +345,42 @@ mod tests {
     }
 
     #[test]
-    fn muzzle_origin_trajectory_intersects_the_exact_camera_reticle_ray() {
+    fn muzzle_trajectory_converges_on_near_and_distant_reticle_targets() {
         let aim = ray();
         let muzzle = Vec3::new(5.18, 7.15, 0.31);
-        let range = 12.0;
-        let mut system = ProjectileSystem::new();
-        system
-            .spawn_shot(aim, shot(1, 0.0), 18, range, None, Some(muzzle))
-            .unwrap();
 
-        let projectile = system.active()[0];
-        let reticle_point = add(aim.origin, scale(aim.direction, range));
-        let along_trajectory = {
-            let delta = sub(reticle_point, muzzle);
-            delta.x * projectile.direction.x
-                + delta.y * projectile.direction.y
-                + delta.z * projectile.direction.z
-        };
-        let closest_point = add(muzzle, scale(projectile.direction, along_trajectory));
-        let miss = sub(reticle_point, closest_point);
-        let miss_distance = (miss.x * miss.x + miss.y * miss.y + miss.z * miss.z).sqrt();
+        for target_distance in [2.0_f32, 12.0_f32] {
+            let mut system = ProjectileSystem::new();
+            system
+                .spawn_shot(
+                    aim,
+                    shot(1, 0.0),
+                    18,
+                    12.0,
+                    None,
+                    Some(target_distance),
+                    Some(muzzle),
+                )
+                .unwrap();
 
-        assert!(
-            miss_distance < 0.0001,
-            "projectile path must cross the camera reticle ray at the selected range; miss={miss_distance}"
-        );
-        assert!(projectile.direction.y > 0.98);
-        assert!(projectile.direction.z > 0.0);
+            let projectile = system.active()[0];
+            let reticle_point = add(aim.origin, scale(aim.direction, target_distance));
+            let along_trajectory = {
+                let delta = sub(reticle_point, muzzle);
+                delta.x * projectile.direction.x
+                    + delta.y * projectile.direction.y
+                    + delta.z * projectile.direction.z
+            };
+            let closest_point = add(muzzle, scale(projectile.direction, along_trajectory));
+            let miss = sub(reticle_point, closest_point);
+            let miss_distance = (miss.x * miss.x + miss.y * miss.y + miss.z * miss.z).sqrt();
+
+            assert!(
+                miss_distance < 0.0001,
+                "trajectory must cross the reticle at {target_distance} units; miss={miss_distance}"
+            );
+            assert!(along_trajectory > 0.0);
+        }
     }
 
     #[test]
@@ -410,7 +424,7 @@ mod tests {
         let collision = GridCollision::new(20, 20, &map).unwrap();
         let mut system = ProjectileSystem::new();
         system
-            .spawn_shot(ray(), shot(1, 0.0), 18, 12.0, Some(1.5), None)
+            .spawn_shot(ray(), shot(1, 0.0), 18, 12.0, Some(1.5), None, None)
             .unwrap();
         let target = CylinderHitbox {
             target_id: 7,
@@ -439,7 +453,7 @@ mod tests {
         let muzzle = Vec3::new(5.5, 5.5, 0.55);
         let mut system = ProjectileSystem::new();
         system
-            .spawn_shot(ray(), shot(1, 0.0), 18, 12.0, Some(0.001), Some(muzzle))
+            .spawn_shot(ray(), shot(1, 0.0), 18, 12.0, Some(0.001), None, Some(muzzle))
             .unwrap();
 
         let impacts = system.advance(1.0 / 120.0, &[], collision).unwrap();
@@ -453,7 +467,7 @@ mod tests {
     fn shotgun_style_spread_spawns_one_entity_per_pellet() {
         let mut system = ProjectileSystem::new();
         system
-            .spawn_shot(ray(), shot(8, 0.08), 18, 12.0, None, None)
+            .spawn_shot(ray(), shot(8, 0.08), 18, 12.0, None, None, None)
             .unwrap();
         assert_eq!(system.active().len(), 8);
     }
