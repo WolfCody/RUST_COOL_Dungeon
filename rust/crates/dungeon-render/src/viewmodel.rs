@@ -2362,10 +2362,9 @@ pub fn bodycam_viewmodel_transform(
         add3(camera_position, scale3(forward, 30.0)),
         scale3(up, 1.74),
     );
-    let reticle_forward = normalize3(sub3(reticle_target, weapon_position))
-        .ok_or(ViewmodelError::NonFinitePose)?;
-    let mut weapon_forward =
-        rotate3(rotate3(reticle_forward, up, lag.yaw), right, lag.pitch);
+    let reticle_forward =
+        normalize3(sub3(reticle_target, weapon_position)).ok_or(ViewmodelError::NonFinitePose)?;
+    let mut weapon_forward = rotate3(rotate3(reticle_forward, up, lag.yaw), right, lag.pitch);
     weapon_forward = normalize3(weapon_forward).ok_or(ViewmodelError::NonFinitePose)?;
     let mut weapon_up = rotate3(up, right, lag.pitch);
     weapon_up = rotate3(weapon_up, weapon_forward, lag.roll);
