@@ -40,7 +40,9 @@ The Rust enemy brain uses its existing wall-occluded visibility snapshot before 
 
 **Ported in PR #525:** the base `Char.hit` two-uniform-roll comparison for DM100, `attackSkill=11`, the 2x magic accuracy multiplier, the live Rust-backed Hero defense snapshot and no-riposte FPS adapter. The source's distinct 2–8 melee and 3–10 magic damage rolls are retained; misses consume no damage/status RNG and apply no damage.
 
-**Still outstanding:** Bless/Hex/Daze, Ascension/champion/FerretTuft hit modifiers, exact `Ballistica.MAGIC_BOLT` collision semantics, original campaign RNG sequence, `LightningBolt` damage-type/resistance handling, zap particles/audio/animation, death badges and original hero-failure callbacks. The deterministic per-enemy random stream is replay-stable but is not yet the original campaign RNG sequence. This remains partial DM100 parity.
+**Completed in the current Ballistica slice:** the Java snapshot now transfers the exact `Level.solid`, `Level.passable` and `Level.avoid` arrays plus occupied cells for campaign actors that are not registered in Rust. The JNI signatures now consume those arrays in the same order as the Java declarations for both initial session creation and campaign reconciliation. Rust builds the live character-occupancy map from the player, active Rust mobs and the static campaign actor cells, then uses `dungeon_core::ballistics::Ballistica::build(..., MAGIC_BOLT)` for long-range caster visibility. A blocked tile or intervening actor prevents the spell wind-up; close-range melee fallback remains separate.
+
+**Still outstanding:** Bless/Hex/Daze, Ascension/champion/FerretTuft hit modifiers, original campaign RNG sequence, `LightningBolt` damage-type/resistance handling, zap particles/audio/animation, death badges and original hero-failure callbacks. The deterministic per-enemy random stream is replay-stable but is not yet the original campaign RNG sequence. This remains partial DM100 parity.
 
 ## Source-inspected next behavior families
 
