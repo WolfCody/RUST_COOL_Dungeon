@@ -194,6 +194,7 @@ mod tests {
             target_id: 7,
             damage: 12,
             style: EnemyAttackStyle::Melee,
+            status_effect: None,
         });
 
         assert_eq!(event.source_id, 42);
@@ -215,6 +216,7 @@ mod tests {
             target_id: 7,
             damage: 7,
             style: EnemyAttackStyle::MagicBolt,
+            status_effect: None,
         });
 
         assert_eq!(event.kind, FpsDamageKind::EnemyMagicBolt);
