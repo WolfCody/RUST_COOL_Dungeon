@@ -22,7 +22,7 @@ use dungeon_render::camera::{CameraEffects, CameraPose, Vec3 as CameraVec3};
 use dungeon_render::raycast::GridRaycaster;
 use dungeon_render::viewmodel::{
     bodycam_viewmodel_transform, fps_viewmodel_triangle_count, render_ak47_viewmodel_gpu,
-    render_saiga12_viewmodel_gpu, BodycamViewmodelLag, ViewmodelPose,
+    render_saiga12_viewmodel_gpu, BodycamViewmodelLag, ViewmodelLagOffsets, ViewmodelPose,
     GPU_VIEWMODEL_METADATA_FLOATS, GPU_VIEWMODEL_VERTEX_STRIDE,
 };
 use dungeon_render::world_mesh::{build_grid_mesh_with_stairs, WorldMesh};
@@ -299,6 +299,11 @@ struct RenderCameraState {
     pose: CameraPose,
     roll_radians: f32,
     offset_x: f32,
+    /// Viewmodel animation inputs sampled at the same fixed tick as the camera.
+    bob_phase: f32,
+    camera_yaw_sway: f32,
+    /// Spring offsets for the weapon rig, interpolated with the world camera.
+    viewmodel_lag: ViewmodelLagOffsets,
 }
 
 impl RenderCameraState {
@@ -324,7 +329,16 @@ impl RenderCameraState {
         let tau = core::f32::consts::TAU;
         let yaw_delta = (target.pose.yaw_radians - self.pose.yaw_radians + pi).rem_euclid(tau) - pi;
         let yaw = (self.pose.yaw_radians + yaw_delta * t + pi).rem_euclid(tau) - pi;
+        let bob_delta = (target.bob_phase - self.bob_phase + pi).rem_euclid(tau) - pi;
+        let bob_phase = (self.bob_phase + bob_delta * t).rem_euclid(tau);
         let lerp = |from: f32, to: f32| from + (to - from) * t;
+        let viewmodel_lag = ViewmodelLagOffsets {
+            yaw: lerp(self.viewmodel_lag.yaw, target.viewmodel_lag.yaw),
+            pitch: lerp(self.viewmodel_lag.pitch, target.viewmodel_lag.pitch),
+            roll: lerp(self.viewmodel_lag.roll, target.viewmodel_lag.roll),
+            lateral: lerp(self.viewmodel_lag.lateral, target.viewmodel_lag.lateral),
+            vertical: lerp(self.viewmodel_lag.vertical, target.viewmodel_lag.vertical),
+        };
 
         Self {
             pose: CameraPose {
@@ -338,6 +352,9 @@ impl RenderCameraState {
             },
             roll_radians: lerp(self.roll_radians, target.roll_radians),
             offset_x: lerp(self.offset_x, target.offset_x),
+            bob_phase,
+            camera_yaw_sway: lerp(self.camera_yaw_sway, target.camera_yaw_sway),
+            viewmodel_lag,
         }
     }
 }
@@ -950,6 +967,9 @@ impl AndroidFpsSession {
             pose,
             roll_radians,
             offset_x,
+            bob_phase: self.viewmodel_bob_phase,
+            camera_yaw_sway: self.camera_yaw_sway,
+            viewmodel_lag: self.viewmodel_lag.offsets(),
         })
     }
 
@@ -1291,6 +1311,9 @@ impl AndroidFpsSession {
             pose: fallback_pose,
             roll_radians: camera_roll,
             offset_x: camera_offset_x,
+            bob_phase: self.viewmodel_bob_phase,
+            camera_yaw_sway: self.camera_yaw_sway,
+            viewmodel_lag: self.viewmodel_lag.offsets(),
         });
         let render_camera = self
             .previous_render_camera
@@ -1318,11 +1341,11 @@ impl AndroidFpsSession {
             enemy_alive as u8 as f32,
             frame.is_some_and(|value| value.weapon.reloading) as u8 as f32,
             frame.is_some_and(|value| value.weapon.empty) as u8 as f32,
-            self.viewmodel_bob_phase,
+            render_camera.bob_phase,
             camera_roll,
             camera_offset_x,
             camera_offset_y,
-            self.camera_yaw_sway,
+            render_camera.camera_yaw_sway,
             effects.lens_distortion,
             effects.vignette,
             effects.sensor_grain,
@@ -1359,9 +1382,9 @@ impl AndroidFpsSession {
         let max_recoil = if self.active_weapon_saiga { 0.72 } else { 0.42 };
         let viewmodel_pose = ViewmodelPose {
             recoil: (weapon.recoil() / max_recoil).clamp(0.0, 1.0),
-            bob_phase: self.viewmodel_bob_phase,
-            camera_pitch: controller.pitch_radians(),
-            camera_yaw_sway: self.camera_yaw_sway,
+            bob_phase: render_camera.bob_phase,
+            camera_pitch: render_camera.pose.pitch_radians,
+            camera_yaw_sway: render_camera.camera_yaw_sway,
             reload_progress: frame
                 .map(|value| value.weapon.reload_progress)
                 .unwrap_or(0.0),
@@ -1374,7 +1397,7 @@ impl AndroidFpsSession {
             render_camera.offset_x,
             self.active_weapon_saiga,
             viewmodel_pose,
-            self.viewmodel_lag.offsets(),
+            render_camera.viewmodel_lag,
         ) {
             snapshot[VIEWMODEL_MATRIX_START..VIEWMODEL_MATRIX_START + VIEWMODEL_MATRIX_FLOATS]
                 .copy_from_slice(&transform.matrix);
@@ -2708,7 +2731,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     let pose = ViewmodelPose {
         recoil: snapshot[7] / max_recoil,
         bob_phase: snapshot[19],
-        camera_pitch: snapshot[3],
+        camera_pitch: snapshot[RENDER_CAMERA_PITCH_INDEX],
         camera_yaw_sway: snapshot[23],
         reload_progress: snapshot[29],
         bolt_cycle: snapshot[BOLT_CYCLE_INDEX],
@@ -3264,7 +3287,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn render_camera_interpolation_blends_pose_and_uses_shortest_yaw_path() {
+    fn render_camera_interpolation_blends_world_and_viewmodel_on_one_render_tick() {
         let start = RenderCameraState {
             pose: CameraPose::new(
                 CameraVec3::new(1.0, 2.0, 0.5),
@@ -3275,6 +3298,15 @@ mod tests {
             .unwrap(),
             roll_radians: -0.1,
             offset_x: -0.02,
+            bob_phase: 6.2,
+            camera_yaw_sway: -0.02,
+            viewmodel_lag: ViewmodelLagOffsets {
+                yaw: -0.04,
+                pitch: 0.03,
+                roll: -0.02,
+                lateral: -0.01,
+                vertical: 0.02,
+            },
         };
         let end = RenderCameraState {
             pose: CameraPose::new(
@@ -3286,6 +3318,15 @@ mod tests {
             .unwrap(),
             roll_radians: 0.1,
             offset_x: 0.02,
+            bob_phase: 0.08,
+            camera_yaw_sway: 0.02,
+            viewmodel_lag: ViewmodelLagOffsets {
+                yaw: 0.02,
+                pitch: -0.01,
+                roll: 0.02,
+                lateral: 0.03,
+                vertical: -0.02,
+            },
         };
 
         let middle = start.interpolate(end, 0.5);
@@ -3296,6 +3337,13 @@ mod tests {
         assert!(middle.pose.pitch_radians.abs() < 0.0001);
         assert!(middle.roll_radians.abs() < 0.0001);
         assert!(middle.offset_x.abs() < 0.0001);
+        assert!(middle.bob_phase.min(core::f32::consts::TAU - middle.bob_phase) < 0.0001);
+        assert!(middle.camera_yaw_sway.abs() < 0.0001);
+        assert!((middle.viewmodel_lag.yaw + 0.01).abs() < 0.0001);
+        assert!((middle.viewmodel_lag.pitch - 0.01).abs() < 0.0001);
+        assert!(middle.viewmodel_lag.roll.abs() < 0.0001);
+        assert!((middle.viewmodel_lag.lateral - 0.01).abs() < 0.0001);
+        assert!(middle.viewmodel_lag.vertical.abs() < 0.0001);
     }
 
     #[test]
@@ -3304,11 +3352,20 @@ mod tests {
             pose: CameraPose::new(CameraVec3::new(0.0, 0.0, 0.55), 0.0, 0.0, 1.52).unwrap(),
             roll_radians: 0.0,
             offset_x: 0.0,
+            bob_phase: 0.0,
+            camera_yaw_sway: 0.0,
+            viewmodel_lag: ViewmodelLagOffsets::default(),
         };
         let nearby = RenderCameraState {
             pose: CameraPose::new(CameraVec3::new(0.0, 0.2, 0.55), 0.2, 0.1, 1.52).unwrap(),
             roll_radians: 0.05,
             offset_x: 0.01,
+            bob_phase: 0.4,
+            camera_yaw_sway: 0.03,
+            viewmodel_lag: ViewmodelLagOffsets {
+                yaw: 0.02,
+                ..ViewmodelLagOffsets::default()
+            },
         };
         assert_eq!(start.interpolate(nearby, -1.0), start);
         assert_eq!(start.interpolate(nearby, 1.0), nearby);
@@ -3317,6 +3374,9 @@ mod tests {
             pose: CameraPose::new(CameraVec3::new(5.0, 5.0, 0.55), 1.0, 0.0, 1.52).unwrap(),
             roll_radians: 0.0,
             offset_x: 0.0,
+            bob_phase: 0.0,
+            camera_yaw_sway: 0.0,
+            viewmodel_lag: ViewmodelLagOffsets::default(),
         };
         assert_eq!(start.interpolate(teleported, 0.25), teleported);
     }
