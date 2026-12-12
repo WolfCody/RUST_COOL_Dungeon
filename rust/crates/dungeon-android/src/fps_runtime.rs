@@ -88,7 +88,7 @@ const VIEWMODEL_MATRIX_START: usize =
     RAT_SHADOW_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS;
 const VIEWMODEL_MATRIX_FLOATS: usize = 16;
 const MAX_PROJECTILE_VISUALS: usize = 16;
-const PROJECTILE_RENDER_DATA_STRIDE: usize = 7;
+const PROJECTILE_RENDER_DATA_STRIDE: usize = 8;
 const PROJECTILE_RENDER_DATA_START: usize = VIEWMODEL_MATRIX_START + VIEWMODEL_MATRIX_FLOATS;
 const RENDER_CAMERA_POSITION_X_INDEX: usize =
     PROJECTILE_RENDER_DATA_START + MAX_PROJECTILE_VISUALS * PROJECTILE_RENDER_DATA_STRIDE;
@@ -503,7 +503,8 @@ impl AndroidFpsSession {
             player_health,
             weapon,
             CombatProfile {
-                max_range: 12.0,
+                // Match the world ray so clear corridors are not truncated at 12 tiles.
+                max_range: MAX_RAY_DISTANCE,
                 damage: 18,
             },
             enemies,
@@ -1395,6 +1396,7 @@ impl AndroidFpsSession {
                 snapshot[start + 4] = projectile.direction.y;
                 snapshot[start + 5] = projectile.direction.z;
                 snapshot[start + 6] = 1.0;
+                snapshot[start + 7] = projectile.speed;
             }
         }
         snapshot[RENDER_CAMERA_POSITION_X_INDEX] = render_camera.pose.position.x;
@@ -3961,6 +3963,7 @@ mod tests {
         let active_snapshot = session.state_snapshot();
         assert_eq!(active_snapshot[TRACER_INTENSITY_INDEX], 1.0);
         assert_eq!(active_snapshot[PROJECTILE_RENDER_DATA_START + 6], 1.0);
+        assert_eq!(active_snapshot[PROJECTILE_RENDER_DATA_START + 7], 42.0);
         assert!(active_snapshot[PROJECTILE_RENDER_DATA_START + 1] > 2.5);
 
         // Release the trigger: the already-fired entity continues travelling.
@@ -4006,6 +4009,79 @@ mod tests {
     }
 
     #[test]
+    fn rifle_round_reaches_a_target_across_a_long_open_corridor() {
+        let width = 32;
+        let height = 32;
+        let mut solid = vec![false; width * height];
+        for y in 0..height {
+            for x in 0..width {
+                solid[y * width + x] = x == 0 || y == 0 || x + 1 == width || y + 1 == height;
+            }
+        }
+        let tile_types = neutral_tile_types(&solid);
+        let mut session = AndroidFpsSession::new(FpsSessionConfig {
+            width,
+            height,
+            world_seed: 0,
+            depth: 0,
+            branch: 0,
+            entrance_cell: 2 * width + 2,
+            exit_cell: None,
+            solid,
+            tile_types,
+            height_field: HeightField::flat(width, height, 0.0, 2.8).unwrap(),
+            player_position: Vec2::new(5.5, 5.5),
+            player_yaw: 0.0,
+            // More than the former 12-unit production cap, with no wall in between.
+            enemy_spawns: vec![(7, Vec2::new(5.5, 22.5), 60, EnemyConfig::default())],
+            enemy_visual_kinds: vec![0],
+            item_snapshots: Vec::new(),
+            backpack_items: Vec::new(),
+            player_hp: 100,
+            player_max_hp: 100,
+        })
+        .unwrap();
+        let neutral = FrameControls {
+            move_forward: 0.0,
+            move_right: 0.0,
+            look_x: 0.0,
+            look_y: 0.0,
+            sprint: false,
+            trigger_held: false,
+        };
+        session
+            .step(
+                1.0 / SIMULATION_HZ as f64,
+                FrameControls {
+                    trigger_held: true,
+                    ..neutral
+                },
+                false,
+                false,
+            )
+            .unwrap();
+
+        let fired = session.last_frame.as_ref().unwrap();
+        assert!(fired.shot.is_none());
+        assert_eq!(fired.projectiles.len(), 1);
+
+        let mut hit = None;
+        for _ in 0..70 {
+            session
+                .step(1.0 / SIMULATION_HZ as f64, neutral, false, false)
+                .unwrap();
+            if let Some(impact) = session.last_frame.as_ref().and_then(|frame| frame.shot) {
+                hit = Some(impact);
+                break;
+            }
+        }
+
+        let impact = hit.expect("a clear 17-unit corridor must not truncate the rifle shot");
+        assert_eq!(impact.hit.target_id, 7);
+        assert_eq!(session.runtime.enemies()[0].health().vitals().hp(), 42);
+    }
+
+    #[test]
     fn gpu_frame_snapshot_includes_heap_data_between_enemies_and_weapon_events() {
         // DDA is now restricted to gameplay LOS/hitscan; no screen columns
         // are carried through the JNI render snapshot.
@@ -4046,20 +4122,20 @@ mod tests {
         assert_eq!(VIEWMODEL_MATRIX_START, 2_769);
         assert_eq!(VIEWMODEL_MATRIX_FLOATS, 16);
         assert_eq!(PROJECTILE_RENDER_DATA_START, 2_785);
-        assert_eq!(PROJECTILE_RENDER_DATA_STRIDE, 7);
+        assert_eq!(PROJECTILE_RENDER_DATA_STRIDE, 8);
         assert_eq!(MAX_PROJECTILE_VISUALS, 16);
-        assert_eq!(RENDER_CAMERA_POSITION_X_INDEX, 2_897);
-        assert_eq!(RENDER_CAMERA_POSITION_Y_INDEX, 2_898);
-        assert_eq!(RENDER_CAMERA_POSITION_Z_INDEX, 2_899);
-        assert_eq!(RENDER_CAMERA_YAW_INDEX, 2_900);
-        assert_eq!(RENDER_CAMERA_PITCH_INDEX, 2_901);
-        assert_eq!(RENDER_CAMERA_ROLL_INDEX, 2_902);
-        assert_eq!(RENDER_CAMERA_OFFSET_X_INDEX, 2_903);
-        assert_eq!(STATUS_WEAKNESS_INDEX, 2_904);
-        assert_eq!(STATUS_VULNERABLE_INDEX, 2_905);
-        assert_eq!(STATUS_HEX_INDEX, 2_906);
-        assert_eq!(STATUS_DEGRADE_INDEX, 2_907);
-        assert_eq!(OUTPUT_FLOATS, 2_908);
+        assert_eq!(RENDER_CAMERA_POSITION_X_INDEX, 2_913);
+        assert_eq!(RENDER_CAMERA_POSITION_Y_INDEX, 2_914);
+        assert_eq!(RENDER_CAMERA_POSITION_Z_INDEX, 2_915);
+        assert_eq!(RENDER_CAMERA_YAW_INDEX, 2_916);
+        assert_eq!(RENDER_CAMERA_PITCH_INDEX, 2_917);
+        assert_eq!(RENDER_CAMERA_ROLL_INDEX, 2_918);
+        assert_eq!(RENDER_CAMERA_OFFSET_X_INDEX, 2_919);
+        assert_eq!(STATUS_WEAKNESS_INDEX, 2_920);
+        assert_eq!(STATUS_VULNERABLE_INDEX, 2_921);
+        assert_eq!(STATUS_HEX_INDEX, 2_922);
+        assert_eq!(STATUS_DEGRADE_INDEX, 2_923);
+        assert_eq!(OUTPUT_FLOATS, 2_924);
     }
 
     #[test]
@@ -4120,20 +4196,20 @@ mod tests {
         assert_eq!(VIEWMODEL_MATRIX_START, 2_769);
         assert_eq!(VIEWMODEL_MATRIX_FLOATS, 16);
         assert_eq!(PROJECTILE_RENDER_DATA_START, 2_785);
-        assert_eq!(PROJECTILE_RENDER_DATA_STRIDE, 7);
+        assert_eq!(PROJECTILE_RENDER_DATA_STRIDE, 8);
         assert_eq!(MAX_PROJECTILE_VISUALS, 16);
-        assert_eq!(RENDER_CAMERA_POSITION_X_INDEX, 2_897);
-        assert_eq!(RENDER_CAMERA_POSITION_Y_INDEX, 2_898);
-        assert_eq!(RENDER_CAMERA_POSITION_Z_INDEX, 2_899);
-        assert_eq!(RENDER_CAMERA_YAW_INDEX, 2_900);
-        assert_eq!(RENDER_CAMERA_PITCH_INDEX, 2_901);
-        assert_eq!(RENDER_CAMERA_ROLL_INDEX, 2_902);
-        assert_eq!(RENDER_CAMERA_OFFSET_X_INDEX, 2_903);
-        assert_eq!(STATUS_WEAKNESS_INDEX, 2_904);
-        assert_eq!(STATUS_VULNERABLE_INDEX, 2_905);
-        assert_eq!(STATUS_HEX_INDEX, 2_906);
-        assert_eq!(STATUS_DEGRADE_INDEX, 2_907);
-        assert_eq!(OUTPUT_FLOATS, 2_908);
+        assert_eq!(RENDER_CAMERA_POSITION_X_INDEX, 2_913);
+        assert_eq!(RENDER_CAMERA_POSITION_Y_INDEX, 2_914);
+        assert_eq!(RENDER_CAMERA_POSITION_Z_INDEX, 2_915);
+        assert_eq!(RENDER_CAMERA_YAW_INDEX, 2_916);
+        assert_eq!(RENDER_CAMERA_PITCH_INDEX, 2_917);
+        assert_eq!(RENDER_CAMERA_ROLL_INDEX, 2_918);
+        assert_eq!(RENDER_CAMERA_OFFSET_X_INDEX, 2_919);
+        assert_eq!(STATUS_WEAKNESS_INDEX, 2_920);
+        assert_eq!(STATUS_VULNERABLE_INDEX, 2_921);
+        assert_eq!(STATUS_HEX_INDEX, 2_922);
+        assert_eq!(STATUS_DEGRADE_INDEX, 2_923);
+        assert_eq!(OUTPUT_FLOATS, 2_924);
     }
 
     #[test]

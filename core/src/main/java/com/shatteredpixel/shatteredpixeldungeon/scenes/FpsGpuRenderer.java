@@ -1143,7 +1143,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
             int data = RustFpsBridge.PROJECTILE_RENDER_DATA_START
                     + index * RustFpsBridge.PROJECTILE_RENDER_DATA_STRIDE;
             float intensity = clamp(state[data + 6], 0.0f, 1.0f);
-            if (intensity <= 0.01f) {
+            float projectileSpeed = state[data + 7];
+            if (intensity <= 0.01f || Float.isNaN(projectileSpeed)
+                    || Float.isInfinite(projectileSpeed) || projectileSpeed <= 0.0f) {
                 continue;
             }
 
@@ -1154,7 +1156,14 @@ public final class FpsGpuRenderer implements AutoCloseable {
             }
             beamUp.nor();
             tracerHead.set(tracerEnd);
-            tracerTail.set(tracerEnd).mulAdd(beamUp, -0.075f);
+            float frameSeconds = Gdx.graphics.getDeltaTime();
+            if (Float.isNaN(frameSeconds) || Float.isInfinite(frameSeconds) || frameSeconds <= 0.0f) {
+                frameSeconds = 1.0f / 60.0f;
+            }
+            // Cover at least one render-frame of Rust projectile travel so fast
+            // rounds stay visible instead of flickering as 7.5 cm pinpricks.
+            float trailLength = clamp(projectileSpeed * frameSeconds * 1.25f, 0.32f, 1.8f);
+            tracerTail.set(tracerEnd).mulAdd(beamUp, -trailLength);
 
             beamRight.set(beamUp).crs(worldCamera.direction);
             if (beamRight.len2() <= 0.000001f) {
@@ -1168,9 +1177,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
             if (offset + 12 * BEAM_VERTEX_STRIDE > flashlightBeamVertices.length) {
                 break;
             }
-            offset = appendTracerQuad(offset, tracerTail, tracerHead, 0.010f,
+            offset = appendTracerQuad(offset, tracerTail, tracerHead, 0.012f,
                     0.60f, 0.16f, 0.035f, intensity);
-            offset = appendTracerQuad(offset, tracerTail, tracerHead, 0.0032f,
+            offset = appendTracerQuad(offset, tracerTail, tracerHead, 0.0042f,
                     1.0f, 0.88f, 0.62f, intensity);
         }
         if (offset == 0) {
