@@ -126,6 +126,7 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int EVENT_RIFLE_CASING = 64;
     public static final int EVENT_SHOTGUN_HULL = 128;
     public static final int EVENT_FOOTSTEP = 256;
+    public static final int EVENT_WEAPON_JAMMED = 512;
 
     public static final int BOLT_CYCLE = 449;
     public static final int MUZZLE_FLASH = 450;
