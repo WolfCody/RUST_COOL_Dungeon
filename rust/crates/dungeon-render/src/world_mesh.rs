@@ -764,6 +764,7 @@ fn append_ceiling(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn append_pit_volume(
     vertices: &mut Vec<f32>,
     width: usize,
