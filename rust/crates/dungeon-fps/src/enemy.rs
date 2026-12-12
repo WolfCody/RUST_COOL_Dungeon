@@ -820,7 +820,9 @@ mod tests {
             let mut ai = EnemyBrain::new(id, Vec2::new(2.0, 2.0), config).unwrap();
             ai.advance(0.01, target, collision).unwrap();
             let attack = ai.advance(0.25, target, collision).unwrap().attack.unwrap();
-            applied += usize::from(attack.status_effect == Some(EnemyStatusEffect::Vulnerable));
+            if attack.status_effect == Some(EnemyStatusEffect::Vulnerable) {
+                applied += 1;
+            }
         }
 
         assert!((32..=96).contains(&applied), "unexpected debuff count: {applied}");
