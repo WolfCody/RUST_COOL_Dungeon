@@ -1706,14 +1706,15 @@ public final class RustFpsScene extends PixelScene {
 
                 drawHud(width, height);
                 drawBackpackPanel(width, height);
+                // LibGDX SpriteBatch/ShapeRenderer used by the radio HUD also
+                // changes the shared EGL bindings. Keep it inside this scope so
+                // Noosa state is restored only after every FPS overlay has drawn.
+                drawRadioUi(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
             } finally {
-                // FpsGpuRenderer uses a private depth framebuffer and disables
-                // blending for its post-process. Noosa's 2D renderer expects the
-                // shared context to return with the normal alpha-blend baseline.
+                // FpsGpuRenderer and the LibGDX HUD share Noosa's EGL context.
+                // Restore the complete 2D baseline after the final overlay draw.
                 restore2DRendererState();
             }
-        
-            drawRadioUi(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
 }
 
         private void restore2DRendererState() {
@@ -1721,6 +1722,12 @@ public final class RustFpsScene extends PixelScene {
             if (gl == null) {
                 return;
             }
+
+            // LibGDX SpriteBatch/ShapeRenderer bypass Noosa's cached state. Clear
+            // those caches before the next Noosa text/quad draw so its shader and
+            // texture bindings are re-applied even when the radio shop is closed.
+            Script.unuse();
+            com.watabou.glwrap.Texture.clear();
 
             // The FPS renderer uses LibGDX Mesh/VBO objects in this shared EGL
             // context. Noosa's legacy renderer passes direct FloatBuffers to
