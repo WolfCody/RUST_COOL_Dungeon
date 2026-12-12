@@ -747,7 +747,10 @@ impl AndroidFpsSession {
         Ok(senses)
     }
 
-    fn muzzle_position_for_aim(&self, ray: AimRay) -> Result<Vec3, String> {
+    fn bodycam_camera_pose(
+        &self,
+        ray: AimRay,
+    ) -> Result<(CameraPose, f32, f32, CameraVec3), String> {
         let controller = self.runtime.player_controller();
         let velocity = controller.velocity();
         let yaw = controller.yaw_radians();
@@ -778,8 +781,45 @@ impl AndroidFpsSession {
             1.52,
         )
         .map_err(|error| error.to_string())?;
+
+        // Mirror FpsGpuRenderer.updateCamera(): its camera is rolled around
+        // the current forward axis, then translated along the rolled right axis.
+        let basis = camera.basis();
+        let (sin_roll, cos_roll) = camera_roll.sin_cos();
+        let forward = basis.forward;
+        let cross_forward_up = CameraVec3::new(
+            forward.y * basis.up.z - forward.z * basis.up.y,
+            forward.z * basis.up.x - forward.x * basis.up.z,
+            forward.x * basis.up.y - forward.y * basis.up.x,
+        );
+        let rolled_up = CameraVec3::new(
+            basis.up.x * cos_roll + cross_forward_up.x * sin_roll,
+            basis.up.y * cos_roll + cross_forward_up.y * sin_roll,
+            basis.up.z * cos_roll + cross_forward_up.z * sin_roll,
+        );
+        let right = CameraVec3::new(
+            forward.y * rolled_up.z - forward.z * rolled_up.y,
+            forward.z * rolled_up.x - forward.x * rolled_up.z,
+            forward.x * rolled_up.y - forward.y * rolled_up.x,
+        );
+        let right_length = (right.x * right.x + right.y * right.y + right.z * right.z).sqrt();
+        if !right_length.is_finite() || right_length <= f32::EPSILON {
+            return Err("bodycam camera right axis is invalid".to_owned());
+        }
+        let camera_origin = CameraVec3::new(
+            camera.position.x + right.x / right_length * camera_offset_x,
+            camera.position.y + right.y / right_length * camera_offset_x,
+            camera.position.z + right.z / right_length * camera_offset_x,
+        );
+        Ok((camera, camera_roll, camera_offset_x, camera_origin))
+    }
+
+    fn muzzle_position_for_aim(&self, ray: AimRay) -> Result<Vec3, String> {
+        let (camera, camera_roll, camera_offset_x, camera_origin) =
+            self.bodycam_camera_pose(ray)?;
         let weapon = self.runtime.weapon();
         let max_recoil = if self.active_weapon_saiga { 0.72 } else { 0.42 };
+        let camera_pitch = ray.direction.z.clamp(-1.0, 1.0).asin();
         let pose = ViewmodelPose {
             recoil: (weapon.recoil() / max_recoil).clamp(0.0, 1.0),
             bob_phase: self.viewmodel_bob_phase,
@@ -798,17 +838,18 @@ impl AndroidFpsSession {
             self.viewmodel_lag.offsets(),
         )
         .map_err(|error| error.to_string())?;
+
         // The first-person weapon mesh is a foreground viewmodel, not a
         // physical world-sized rifle. Its authored muzzle socket can sit several
-        // world units in front of the player, beyond a nearby enemy. Reproject
-        // that visible muzzle pixel onto a near camera plane while preserving
-        // its exact screen ray, so close targets remain in front of the spawn.
+        // world units in front of a nearby enemy. Reproject that visible muzzle
+        // pixel onto a near camera plane while preserving its exact screen ray.
         project_muzzle_to_near_camera_plane(
-            camera.position,
+            camera_origin,
             transform.muzzle_position,
             PROJECTILE_MUZZLE_VIEW_DEPTH,
         )
     }
+
 
     fn step(
         &mut self,
@@ -901,11 +942,20 @@ impl AndroidFpsSession {
             // Preview the exact controller state that FpsRuntime will apply
             // inside step(), including this frame's look, movement and stair
             // elevation. Hitscan occlusion must use the same ray as damage.
-            let shot_ray = self
+            let mut shot_ray = self
                 .runtime
                 .player_controller()
                 .preview_aim_ray(fixed_delta, step_controls, collision)
                 .map_err(|error| error.to_string())?;
+            let muzzle_position = self.muzzle_position_for_aim(shot_ray)?;
+            // Aim, wall occlusion and projectiles all originate at the exact
+            // camera position used by the rendered bodycam, including lean/sway.
+            let (_, _, _, camera_origin) = self.bodycam_camera_pose(shot_ray)?;
+            shot_ray.origin = Vec3::new(
+                camera_origin.x,
+                camera_origin.y,
+                camera_origin.z,
+            );
             let wall_distance = world_surface_distance(
                 &self.height_field,
                 self.width,
@@ -914,7 +964,6 @@ impl AndroidFpsSession {
                 shot_ray,
                 MAX_RAY_DISTANCE,
             )?;
-            let muzzle_position = self.muzzle_position_for_aim(shot_ray)?;
             let frame = self
                 .runtime
                 .step(
@@ -924,6 +973,7 @@ impl AndroidFpsSession {
                         weapon: WeaponInput {
                             trigger_held: controls.trigger_held,
                         },
+                        aim_ray_override: Some(shot_ray),
                         wall_distance,
                         muzzle_position: Some(muzzle_position),
                         enemy_senses: &senses,
