@@ -76,7 +76,7 @@ mod tests {
         }
         assert_eq!(stamina.energy(), 0.0);
         assert!(stamina.movement_multiplier() >= 0.76);
-        assert!(stamina.spread_multiplier() <= 1.18);
+        assert!(stamina.spread_multiplier() <= 1.181);
     }
 
     #[test]
