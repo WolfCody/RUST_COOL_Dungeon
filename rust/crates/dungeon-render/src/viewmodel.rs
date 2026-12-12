@@ -2959,23 +2959,22 @@ mod tests {
             saiga.triangles.len(),
             "the shotgun must not be a deformed clone of the AK"
         );
-        assert!((ak.muzzle_socket[1] - saiga.muzzle_socket[1]).abs() > 0.02);
+        assert!((ak.muzzle_socket[0] - saiga.muzzle_socket[0]).abs() > 0.4);
 
         let muzzle_extent = |mesh: &ViewmodelMesh| {
+            let muzzle_start = mesh.muzzle_socket[0] - 0.24;
             mesh.triangles
                 .iter()
                 .filter(|triangle| triangle.part == MeshPart::Receiver)
                 .flat_map(|triangle| triangle.points)
-                .filter(|point| point[0] > 2.30 && point[0] < 2.48)
+                .filter(|point| point[0] >= muzzle_start && point[0] <= mesh.muzzle_socket[0])
                 .map(|point| point[2].abs())
                 .fold(0.0_f32, f32::max)
         };
-        let ak_bore_extent = muzzle_extent(ak);
-        let saiga_bore_extent = muzzle_extent(saiga);
-        assert!(ak_bore_extent > 0.0);
+        assert!(muzzle_extent(ak) > 0.05);
         assert!(
-            saiga_bore_extent > ak_bore_extent * 1.20,
-            "Saiga barrel must have its own visibly wider bore"
+            muzzle_extent(saiga) > 0.05,
+            "the imported Saiga muzzle must retain its authored bore geometry"
         );
 
         for mesh in [&ak, &saiga] {
@@ -3014,6 +3013,35 @@ mod tests {
             determinant > 0.999,
             "local forward/up/width axes must not contain a mirrored basis"
         );
+    }
+
+    #[test]
+    fn supplied_saiga12_obj_keeps_named_magazine_bolt_muzzle_and_wolf_paw_rig() {
+        let mesh = saiga12_mesh().unwrap();
+        let count_part = |part| {
+            mesh.triangles
+                .iter()
+                .filter(|triangle| triangle.part == part)
+                .count()
+        };
+
+        // These are the exact named source groups in the supplied OBJ.
+        assert_eq!(count_part(MeshPart::Magazine), 44);
+        assert_eq!(count_part(MeshPart::Bolt), 12);
+        assert!(count_part(MeshPart::Receiver) >= 628);
+        assert!(count_part(MeshPart::Flashlight) >= 36);
+        assert!(count_part(MeshPart::GripPaw) >= 200);
+        assert!(count_part(MeshPart::SupportPaw) >= 200);
+
+        assert!((mesh.muzzle_socket.x - 3.072).abs() < 0.001);
+        assert!((mesh.muzzle_socket.y - 0.0384).abs() < 0.001);
+        assert!(mesh.triangles.len() < MAX_VIEWMODEL_TRIANGLES);
+        assert!(mesh
+            .triangles
+            .iter()
+            .flat_map(|triangle| triangle.points)
+            .flatten()
+            .all(|value| value.is_finite()));
     }
 
     #[test]
