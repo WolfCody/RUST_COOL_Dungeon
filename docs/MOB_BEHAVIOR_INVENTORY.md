@@ -62,13 +62,13 @@ Rust now models the source's one-second ranged attack wind-up and triangular inc
 
 The FPS runtime owns four real-time debuff timers. Weakness reduces operator firearm damage using the legacy 0.67 multiplier and Java rounding; Vulnerable increases subsequent incoming enemy damage by 1.33 through the shared damage pipeline; Hex increases projectile spread to represent the source's reduced hit accuracy. The timers are carried through the existing output state and shown on the FPS HUD. Weakness/Vulnerable last 20 real-time seconds; Hex/Degrade last 30.
 
-**Known parity gap:** Degrade is tracked and shown for its 30-second duration, but it does not yet lower weapon damage because the FPS equipment snapshot does not contain campaign weapon upgrade levels. The ranged attack currently resolves through the typed Rust enemy-magic damage event after the telegraph; exact Java hit RNG, source-class spell path collision, visible zap projectile/particles/audio, and shared campaign RNG sequencing remain to be ported. These profiles are a gameplay slice, not full source-class parity.
+**Known parity gaps:** Degrade is tracked and shown for its 30-second duration, but it does not yet lower weapon damage because the FPS equipment snapshot does not contain campaign weapon upgrade levels. Debuff timers currently live only in the Rust FPS runtime and are not applied back to the Java Hero when the player exits the 3D scene. The ranged attack currently resolves through the typed Rust enemy-magic damage event after the telegraph; exact Java hit RNG, source-class spell path collision, visible zap projectile/particles/audio, and shared campaign RNG sequencing remain to be ported. These profiles are a gameplay slice, not full source-class parity.
 
 ## Required Rust architecture before broad behavior parity
 
 - Keep visual archetype IDs separate from gameplay ability/profile IDs. Different source classes can share one silhouette and still have completely different behavior.
 - Keep unknown and modded classes on the generic fallback; do not drop them because no specialized profile exists.
-- Retain the current five-field Java-to-Rust Mob initialization record until a deliberately versioned ABI change is required. The new DM100 profile uses an existing field value and does not widen the record.
+- Retain the current five-field Java-to-Rust Mob initialization record until a deliberately versioned ABI change is required. DM100, Warlock and Shaman ability profiles reuse the existing profile field and do not widen the record.
 - Keep damage source-kind metadata in `FpsDamageEvent`. Add resistance/weakness modifiers by damage class through the existing shared damage pipeline; do not fork health logic for each Mob.
 - Add projectiles/beams/fields/summons as typed simulation events. Rendering and audio consume those events but never decide collisions or apply damage.
 - Preserve the stable Java Mob reference order, 32-enemy safety bound and original `Mob.die(hero)` reward/death callbacks. Newly summoned or spawned mobs require explicit dynamic actor registration before they can be considered restored.
