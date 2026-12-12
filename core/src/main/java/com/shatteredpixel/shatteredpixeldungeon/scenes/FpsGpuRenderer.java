@@ -617,7 +617,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
             throw new IllegalArgumentException("Terrain map width cannot be negative");
         }
         String path = requestedPath == null || requestedPath.isEmpty()
-                ? Assets.Environment.TILES_SEWERS : requestedPath;
+                ? (terrainAtlasPath == null ? Assets.Environment.TILES_SEWERS : terrainAtlasPath)
+                : requestedPath;
         if (!path.equals(terrainAtlasPath)) {
             Texture replacement = loadTerrainAtlas(path);
             Texture previous = tileAtlas;
