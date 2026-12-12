@@ -681,17 +681,20 @@ impl AndroidFpsSession {
         let collision =
             GridCollision::with_height_field(self.width, self.height, &solid, &self.height_field)
                 .map_err(|e| e.to_string())?;
-        let player_position = if player_alive && !collision.can_occupy(requested_player_position, 0.22) {
-            nearest_occupiable_player_position(
-                requested_player_position,
-                self.width,
-                self.height,
-                &collision,
-            )
-            .ok_or_else(|| "Campaign callbacks blocked the FPS player and no safe cell remains".to_owned())?
-        } else {
-            requested_player_position
-        };
+        let player_position =
+            if player_alive && !collision.can_occupy(requested_player_position, 0.22) {
+                nearest_occupiable_player_position(
+                    requested_player_position,
+                    self.width,
+                    self.height,
+                    &collision,
+                )
+                .ok_or_else(|| {
+                    "Campaign callbacks blocked the FPS player and no safe cell remains".to_owned()
+                })?
+            } else {
+                requested_player_position
+            };
 
         for (cell, new_tile) in tile_types.iter().copied().enumerate() {
             let previous_tile = self.tile_types[cell];
