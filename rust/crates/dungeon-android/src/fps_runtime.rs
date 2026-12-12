@@ -3963,7 +3963,14 @@ mod tests {
         wall_solid[blocker] = true;
         wall_passable[blocker] = false;
         assert!(!magic_bolt_reaches_target(
-            test_ballistica_snapshot(width, height, &wall_passable, &avoid, &wall_solid, &characters),
+            test_ballistica_snapshot(
+                width,
+                height,
+                &wall_passable,
+                &avoid,
+                &wall_solid,
+                &characters
+            ),
             source,
             target,
         ));
@@ -3982,7 +3989,14 @@ mod tests {
         let mut blocked_characters = characters.clone();
         blocked_characters[blocker] = true;
         assert!(!magic_bolt_reaches_target(
-            test_ballistica_snapshot(width, height, &passable, &avoid, &solid, &blocked_characters),
+            test_ballistica_snapshot(
+                width,
+                height,
+                &passable,
+                &avoid,
+                &solid,
+                &blocked_characters
+            ),
             source,
             target,
         ));
