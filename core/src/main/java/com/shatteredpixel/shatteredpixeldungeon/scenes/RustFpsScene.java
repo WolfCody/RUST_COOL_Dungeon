@@ -1682,7 +1682,8 @@ public final class RustFpsScene extends PixelScene {
         private void drawCrosshair(float width, float height) {
             shapes.setColor(0.83f, 0.80f, 0.70f, 0.88f);
             float x = width * 0.5f;
-            float y = height * 0.54f;
+            // The rendered camera and authoritative aim ray use the exact viewport center.
+            float y = height * 0.5f;
             float uiScale = Math.max(1.0f, height / 360.0f);
             float gap = Math.max(3.0f, width * 0.004f);
             float arm = Math.max(7.0f, width * 0.009f);
