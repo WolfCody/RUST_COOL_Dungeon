@@ -3785,15 +3785,15 @@ mod world_surface_ray_tests {
 
     #[test]
     fn horizontal_shots_pass_over_chasms_but_still_stop_at_real_walls() {
-        let width = 7;
-        let height = 5;
+        let width = 5;
+        let height = 7;
         let mut solid = vec![false; width * height];
         let mut tiles = vec![1; width * height];
-        let chasm = 2 * width + 3;
+        let chasm = 3 * width + 2;
         solid[chasm] = true; // movement collision intentionally blocks pits
         tiles[chasm] = 0; // Terrain.CHASM
         let field = flat_height_field(width, height);
-        let ray = AimRay::from_angles(Vec3::new(1.5, 2.5, 1.36), 0.0, 0.0).unwrap();
+        let ray = AimRay::from_angles(Vec3::new(2.5, 1.5, 1.36), 0.0, 0.0).unwrap();
 
         let clear =
             world_surface_distance(&field, width, height, &solid, &tiles, ray, 5.0).unwrap();
@@ -3802,7 +3802,7 @@ mod world_surface_ray_tests {
             "a chasm must not become an invisible bullet wall"
         );
 
-        let wall = 2 * width + 5;
+        let wall = 5 * width + 2;
         solid[wall] = true;
         tiles[wall] = 4; // Terrain.WALL
         let blocked =
@@ -3813,14 +3813,14 @@ mod world_surface_ray_tests {
     #[test]
     fn descending_shot_ignores_the_chasm_rim_and_hits_floor_beyond_it() {
         let width = 9;
-        let height = 5;
+        let height = 6;
         let mut solid = vec![false; width * height];
         let mut tiles = vec![1; width * height];
-        let chasm = 2 * width + 3;
+        let chasm = 3 * width + 2;
         solid[chasm] = true;
         tiles[chasm] = 0;
         let field = flat_height_field(width, height);
-        let ray = AimRay::from_angles(Vec3::new(1.5, 2.5, 1.36), 0.0, -0.4).unwrap();
+        let ray = AimRay::from_angles(Vec3::new(2.5, 1.5, 1.36), 0.0, -0.4).unwrap();
 
         let hit = world_surface_distance(&field, width, height, &solid, &tiles, ray, 5.0)
             .unwrap()
