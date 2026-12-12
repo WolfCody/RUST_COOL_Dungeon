@@ -400,7 +400,7 @@ impl FpsRuntime {
                 input.wall_distance,
             )
             .map_err(|error| FpsRuntimeError::Combat(CombatError::Hitscan(error)))?
-            .map(|hit| hit.distance);
+            .map(|hit| hit.distance.max(0.001));
             self.projectiles
                 .spawn_shot(
                     aim_ray,
