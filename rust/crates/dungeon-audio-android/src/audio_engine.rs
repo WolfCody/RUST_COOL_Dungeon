@@ -1,7 +1,7 @@
 //! Android-native, Rust-owned weapon audio using Kira + CPAL/AAudio.
 //!
 //! Java supplies the original recordings as encoded byte arrays. Rust owns
-//! decoding, mixer lifetime, event playback, master gain and room reverb.
+//! decoding, mixer lifetime, spatial playback, layered report mix and master gain.
 //! This module is compiled only for Android so host-side Rust tests do not
 //! acquire CPAL/ALSA platform dependencies.
 
