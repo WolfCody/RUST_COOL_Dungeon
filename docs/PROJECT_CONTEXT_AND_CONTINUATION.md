@@ -782,13 +782,13 @@ The five-effect bridge still does not implement Degrade's equipment-upgrade redu
 
 ## 21. Current main0 continuation — 2026-12-12
 
-This section supersedes the older operational snapshots above. The current `main0` head at this update is `30b036fb97afa817034bc2be8479679bd7967486`. It includes the Goo callback fix (#518), Noosa/GLES state restoration (#517), DM100's original 3–10 ranged damage roll (#522), and Scorpio profile validation (#521).
+This section supersedes the older operational snapshots above. The current `main0` head at this update is `3fb8a0c15f763f414e3ad2a15f53b799abe42103`. It includes the Goo callback fix (#518), Noosa/GLES state restoration (#517), DM100's original 3–10 ranged damage roll (#522/#523), and Scorpio profile validation (#521).
 
 ### Verified CI and migration metric
 
-- Rust checks workflow #1320 (run ID `48973907669`) passed formatting, all workspace/all-target tests, Clippy with warnings denied, migration-scanner tests and the metric report on exact commit `30b036fb97afa817034bc2be8479679bd7967486`.
-- Android build workflow #1227 (run ID `48973907622`) is still running at this documentation snapshot; do not mark the combined mainline APK/JNI build green until APK verification and artifact upload complete.
-- Exact production SLOC on this measured commit: 21,835 Rust / 172,885 non-Rust / 194,720 total = **11.21% Rust**. The gap to the 75% interim gate is 63.79 percentage points. This is the scanner result for the exact `30b036f` tree; rerun the scanner before reporting a percentage for any later production-code commit.
+- Rust checks workflow #1321 (run ID `48974100689`) passed formatting, all workspace/all-target tests, Clippy with warnings denied, migration-scanner tests and the metric report on PR #523 head `2316628d62f82dee4e1021bceaa2fcc8c643eeba`, merged to `main0` as `3fb8a0c15f763f414e3ad2a15f53b799abe42103`.
+- Android build workflow #1228 (run ID `48974100095`) is still running on the PR #523 source tree; do not mark the final combined APK/JNI build green until APK verification and artifact upload complete. Earlier mainline workflow #1227 was on the previous `30b036f` head.
+- Exact production SLOC on the measured source tree: 21,835 Rust / 172,885 non-Rust / 194,720 total = **11.21% Rust**. The gap to the 75% interim gate is 63.79 percentage points. The merge commit `3fb8a0c` has the same production source tree as the measured PR head; rerun the scanner before reporting a percentage for any later production-code commit.
 
 ### Delivered FPS work since the older snapshots
 
@@ -803,6 +803,7 @@ This section supersedes the older operational snapshots above. The current `main
 - PR #517 (`fix/fps-restore-noosa-gl-buffer-state-20261212`) merged to `main0` as `a73331e32280465f8d29394c30978fe470d3869a`. It restores the default VAO, clears the FPS array/element buffer bindings and rebinds Noosa's shared Quad index buffer before returning from FPS rendering. Android workflow #1219 passed APK/JNI packaging.
 - PR #522 (`fix(fps): restore DM100 lightning damage range`) merged as `3d58da03b6d6cdd4c5534c8fc8d702733542a757`; Rust workflow #1318 and Android workflow #1225 passed.
 - PR #521 (`fix(fps): accept Scorpio ability profile in JNI snapshots`) merged as `30b036fb97afa817034bc2be8479679bd7967486`; Rust workflow #1316 and Android workflow #1223 passed.
+- PR #523 (`feat: DM100 source damage range`, follow-up rebase) merged as `3fb8a0c15f763f414e3ad2a15f53b799abe42103`; Rust workflow #1321 passed and Android workflow #1228 is pending.
 - Physical-device acceptance is still required: descend to another floor and verify Noosa text rendering, then exit/re-enter FPS; separately kill Goo in a seeded campaign and verify WornKey/GooBlob, boss progression, XP and loot. CI does not prove the Adreno driver transition or campaign callback behavior at runtime.
 
 ### Next gameplay sequence
