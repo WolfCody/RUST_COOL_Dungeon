@@ -782,33 +782,40 @@ The five-effect bridge still does not implement Degrade's equipment-upgrade redu
 
 ## 21. Current main0 continuation — 2026-12-12
 
-This section supersedes the older operational snapshots above. The current `main0` head at this update is `a73331e32280465f8d29394c30978fe470d3869a`, after the Goo callback fix (#518) and the Noosa/GLES state restoration fix (#517) were merged.
+This section supersedes the older operational snapshots above. The current `main0` head at this update is `30b036fb97afa817034bc2be8479679bd7967486`. It includes the Goo callback fix (#518), Noosa/GLES state restoration (#517), DM100's original 3–10 ranged damage roll (#522), and Scorpio profile validation (#521).
 
 ### Verified CI and migration metric
 
-- Rust checks workflow #1315 (run ID `48967720351`) passed formatting, all workspace/all-target tests, Clippy with warnings denied, migration-scanner tests and the metric report on this exact commit.
-- Android build workflow #1218 (run ID `48967720322`) passed `:android:assembleDebug`, APK verification for Rust JNI libraries and artifact upload on the same commit.
-- Exact production SLOC on the measured commit: 21,830 Rust / 172,877 non-Rust / 194,707 total = **11.21% Rust**. This is the latest successful measured baseline, not a newly measured percentage for `a73331e`; the later #517/#518 changes are Java-only. The gap on the measured commit to the 75% interim gate is 63.79 percentage points. See `RUST_MIGRATION.md`; rerun the scanner before reporting a percentage for a later commit.
+- Rust checks workflow #1320 (run ID `48973907669`) passed formatting, all workspace/all-target tests, Clippy with warnings denied, migration-scanner tests and the metric report on exact commit `30b036fb97afa817034bc2be8479679bd7967486`.
+- Android build workflow #1227 (run ID `48973907622`) is still running at this documentation snapshot; do not mark the combined mainline APK/JNI build green until APK verification and artifact upload complete.
+- Exact production SLOC on this measured commit: 21,835 Rust / 172,885 non-Rust / 194,720 total = **11.21% Rust**. The gap to the 75% interim gate is 63.79 percentage points. This is the scanner result for the exact `30b036f` tree; rerun the scanner before reporting a percentage for any later production-code commit.
 
 ### Delivered FPS work since the older snapshots
 
 - PR #495 merged the Rust bodycam camera/shared viewmodel transform and bounded travelling hostile-projectile simulation. The current runtime owns hostile projectile movement, collision against enemy/player hitboxes and world obstruction, and impact-only damage/status effects. Player firearms remain immediate Rust-authoritative hitscan; their tracer is presentation-only. Do not conflate the two paths.
-- Scorpio profile 8 is now integrated with keep-away steering, ranged projectile attacks, 30–40 damage rolls and impact-applied Cripple. The remaining Scorpio gaps are exact discrete Java `Ballistica.PROJECTILE` path/accuracy/RNG parity and final projectile visual/audio parity.
+- Scorpio profile 8 is integrated with keep-away steering, ranged projectile attacks, 30–40 damage rolls and impact-applied Cripple. PR #521 fixes the shared JNI validators so profile 8 is accepted for both initial spawn and campaign reconciliation. Remaining gaps are exact discrete Java `Ballistica.PROJECTILE` path/accuracy/RNG parity and projectile visual/audio parity.
+- PR #522 restores DM100's source-defined inclusive 3–10 `MAGIC_BOLT` damage range with deterministic replay coverage. The original hit/accuracy roll, exact `Ballistica.MAGIC_BOLT` collision, electrical resistance, zap presentation/audio and original death callbacks remain outstanding.
 - PR #516 merged the fix that discards hostile-projectile on-hit status metadata when the projectile hits a wall. Keep wall impacts effect-free.
 
 ### Recently merged Android integration fixes — device acceptance remains open
 
 - PR #518 (`fix/fps-boss-death-campaign-callbacks-20261212`) merged to `main0` as `f058e92be12d292ce5de7ea11c03d6003d32dceb`. It makes the Goo boss banner optional when the legacy GameScene is absent, allowing the original death callback to continue to campaign drops and boss progression. Android workflow #1220 passed APK/JNI packaging.
 - PR #517 (`fix/fps-restore-noosa-gl-buffer-state-20261212`) merged to `main0` as `a73331e32280465f8d29394c30978fe470d3869a`. It restores the default VAO, clears the FPS array/element buffer bindings and rebinds Noosa's shared Quad index buffer before returning from FPS rendering. Android workflow #1219 passed APK/JNI packaging.
+- PR #522 (`fix(fps): restore DM100 lightning damage range`) merged as `3d58da03b6d6cdd4c5534c8fc8d702733542a757`; Rust workflow #1318 and Android workflow #1225 passed.
+- PR #521 (`fix(fps): accept Scorpio ability profile in JNI snapshots`) merged as `30b036fb97afa817034bc2be8479679bd7967486`; Rust workflow #1316 and Android workflow #1223 passed.
 - Physical-device acceptance is still required: descend to another floor and verify Noosa text rendering, then exit/re-enter FPS; separately kill Goo in a seeded campaign and verify WornKey/GooBlob, boss progression, XP and loot. CI does not prove the Adreno driver transition or campaign callback behavior at runtime.
 
 ### Next gameplay sequence
 
-1. Finish Eye's dedicated charged-beam state: twice-attack-delay charge, stored target/path, 4–6 turn-equivalent cooldown converted to real-time tuning, line traversal and multi-target hit resolution.
-2. Add the Eye charged-state incoming-damage reduction and typed terrain-destruction events for flammable cells; keep terrain/campaign mutation behind a safe adapter and preserve original death/badge hooks.
-3. Continue DM200/DM201 typed gas-field behavior, then Necromancer summons only after dynamic actor registration and ownership/death cleanup exist.
-4. Keep exact Java RNG/path parity as explicit gates; visual archetype IDs and generic projectile travel are not complete behavior parity.
+Follow `MOB_BEHAVIOR_INVENTORY.md`'s source-parity order; do not jump to a new visual family while existing combat profiles still lack core behavior.
+
+1. Complete DM100 accuracy/hit rolls and exact `Ballistica.MAGIC_BOLT` collision, then add the visible lightning zap/audio and original death/badge callbacks.
+2. Finish Warlock/Shaman source parity: exact magic-bolt path/hit behavior, campaign RNG integration, visible zap/audio and Degrade's weapon-upgrade reduction.
+3. Finish Scorpio's discrete `Ballistica.PROJECTILE` path, source accuracy/RNG and projectile presentation/audio.
+4. Implement Eye's charged multi-target beam, 4–6 turn-equivalent cooldown, quarter-damage charged state and flammable-terrain events.
+5. Add DM200/DM201 typed gas fields; port Necromancer summons only after dynamic actor registration, ownership and death cleanup exist.
+6. Keep Java-source golden fixtures and campaign callback tests as gates; visual archetype IDs are not behavior parity.
 
 ### Renderer roadmap correction
 
-The bodycam/projectile implementation is merged on `main0`; the earlier renderer-roadmap section that described `feat/rust-bodycam-projectiles` as unmerged and all CI as pending is historical. The merged implementation is covered by PR #495 and later fixes. Device visual/performance acceptance remains separate from CI.
+The bodycam/projectile implementation is merged on `main0`; the earlier renderer-roadmap section that described `feat/rust-bodycam-projectiles` as unmerged and all CI as pending is historical. PR #495 and its later fixes are merged. PR #517/#518 and the newer #521/#522 changes have passed their individual Rust/Android workflows; the combined mainline Rust workflow #1320 passed, while Android workflow #1227 is still pending. Device visual/performance acceptance remains separate from CI.
