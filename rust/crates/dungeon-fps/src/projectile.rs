@@ -30,6 +30,7 @@ pub struct Projectile {
     pub source_id: u64,
     /// Applied only when this projectile actually strikes its intended target.
     pub on_hit_status_effect: Option<EnemyStatusEffect>,
+}
 
 /// A collision produced by a travelling projectile.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -43,6 +44,7 @@ pub struct ProjectileImpact {
     pub damage: u16,
     pub source_id: u64,
     pub on_hit_status_effect: Option<EnemyStatusEffect>,
+}
 
 /// Errors raised by the bounded projectile simulation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
