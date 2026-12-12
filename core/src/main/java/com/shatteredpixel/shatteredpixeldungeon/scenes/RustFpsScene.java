@@ -1774,6 +1774,18 @@ public final class RustFpsScene extends PixelScene {
 
         
 
+        private void appendDebuffLabel(StringBuilder labels, float remainingSeconds,
+                                         String label) {
+            if (!Float.isFinite(remainingSeconds) || remainingSeconds <= 0.0f) {
+                return;
+            }
+            if (labels.length() > 0) {
+                labels.append("  ");
+            }
+            labels.append(label).append(' ')
+                    .append((int)Math.ceil(remainingSeconds)).append('s');
+        }
+
         private void drawHud(float width, float height) {
             float[] state = bridge.state();
             int hp = Math.max(0, (int)state[RustFpsBridge.PLAYER_HP]);
@@ -1836,6 +1848,16 @@ public final class RustFpsScene extends PixelScene {
             String weaponName = saiga12 ? "SAIGA-12" : "AK-102";
             font.draw(batch, weaponName + "  " + (int)state[RustFpsBridge.MAGAZINE]
                     + " / " + reserveLabel, barX, height - 76.0f * uiScale);
+            StringBuilder activeDebuffs = new StringBuilder();
+            appendDebuffLabel(activeDebuffs, state[RustFpsBridge.STATUS_WEAKNESS_SECONDS], "WEAK");
+            appendDebuffLabel(activeDebuffs, state[RustFpsBridge.STATUS_VULNERABLE_SECONDS], "VULN");
+            appendDebuffLabel(activeDebuffs, state[RustFpsBridge.STATUS_HEX_SECONDS], "HEX");
+            appendDebuffLabel(activeDebuffs, state[RustFpsBridge.STATUS_DEGRADE_SECONDS], "DEGR");
+            if (activeDebuffs.length() > 0) {
+                font.setColor(new Color(0.96f, 0.48f, 0.24f, 1.0f));
+                font.draw(batch, "DEBUFF  " + activeDebuffs,
+                        barX, height - 94.0f * uiScale);
+            }
             font.setColor(new Color(0.76f, 0.73f, 0.64f, 0.92f));
             font.draw(batch, state[RustFpsBridge.FLASHLIGHT_ON] > 0.5f
                     ? "LIGHT ON" : "LIGHT OFF",
@@ -1859,10 +1881,10 @@ public final class RustFpsScene extends PixelScene {
             font.setColor(new Color(0.50f, 0.50f, 0.46f, 1.0f));
             font.draw(batch, activeLevelSnapshot == null
                     ? "WOLF OPERATOR / 3D MODE"
-                    : "WOLF OPERATOR / CAMPAIGN 3D MODE", barX, height - 100.0f * uiScale);
+                    : "WOLF OPERATOR / CAMPAIGN 3D MODE", barX, height - 112.0f * uiScale);
             font.setColor(new Color(0.40f, 0.40f, 0.38f, 0.94f));
             font.draw(batch, "CREATED BY DzekiWolf / WolfCody",
-                    barX, height - 116.0f * uiScale);
+                    barX, height - 128.0f * uiScale);
 
             int hostilesRemaining = 0;
             int enemyCount = Math.max(0, Math.min(RustFpsBridge.MAX_ENEMIES,

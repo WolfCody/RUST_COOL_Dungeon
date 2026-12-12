@@ -11,8 +11,9 @@ use dungeon_fps::clock::FixedStepClock;
 use dungeon_fps::weapon::{AK102_GAMEPLAY_PROFILE, SAIGA12_GAMEPLAY_PROFILE};
 use dungeon_fps::{
     AimRay, CombatProfile, ControlInput, ControllerConfig, EnemyAttackStyle, EnemyBrain,
-    EnemyConfig, EnemyMode, FpsEnemySense, FpsEnemyUnit, FpsRuntime, FpsStepInput, FpsTargetState,
-    GridCollision, PlayerController, Vec2, Vec3, WeaponInput, WeaponState,
+    EnemyConfig, EnemyMode, EnemyStatusEffect, FpsEnemySense, FpsEnemyUnit, FpsRuntime,
+    FpsStepInput, FpsTargetState, GridCollision, PlayerController, Vec2, Vec3, WeaponInput,
+    WeaponState,
 };
 use dungeon_render::billboard::{
     rat_billboard_vertices, rat_shadow_vertices, BILLBOARD_VERTEX_FLOATS,
@@ -97,7 +98,11 @@ const RENDER_CAMERA_YAW_INDEX: usize = RENDER_CAMERA_POSITION_Z_INDEX + 1;
 const RENDER_CAMERA_PITCH_INDEX: usize = RENDER_CAMERA_YAW_INDEX + 1;
 const RENDER_CAMERA_ROLL_INDEX: usize = RENDER_CAMERA_PITCH_INDEX + 1;
 const RENDER_CAMERA_OFFSET_X_INDEX: usize = RENDER_CAMERA_ROLL_INDEX + 1;
-const OUTPUT_FLOATS: usize = RENDER_CAMERA_OFFSET_X_INDEX + 1;
+const STATUS_WEAKNESS_INDEX: usize = RENDER_CAMERA_OFFSET_X_INDEX + 1;
+const STATUS_VULNERABLE_INDEX: usize = STATUS_WEAKNESS_INDEX + 1;
+const STATUS_HEX_INDEX: usize = STATUS_VULNERABLE_INDEX + 1;
+const STATUS_DEGRADE_INDEX: usize = STATUS_HEX_INDEX + 1;
+const OUTPUT_FLOATS: usize = STATUS_DEGRADE_INDEX + 1;
 const TRACER_LIFETIME_SECONDS: f32 = 0.075;
 const IMPACT_FX_LIFETIME_SECONDS: f32 = 0.12;
 const BOLT_CYCLE_SECONDS: f32 = 0.05;
@@ -1399,6 +1404,18 @@ impl AndroidFpsSession {
         snapshot[RENDER_CAMERA_PITCH_INDEX] = render_camera.pose.pitch_radians;
         snapshot[RENDER_CAMERA_ROLL_INDEX] = render_camera.roll_radians;
         snapshot[RENDER_CAMERA_OFFSET_X_INDEX] = render_camera.offset_x;
+        snapshot[STATUS_WEAKNESS_INDEX] = self
+            .runtime
+            .player_status_effect_remaining(EnemyStatusEffect::Weakness);
+        snapshot[STATUS_VULNERABLE_INDEX] = self
+            .runtime
+            .player_status_effect_remaining(EnemyStatusEffect::Vulnerable);
+        snapshot[STATUS_HEX_INDEX] = self
+            .runtime
+            .player_status_effect_remaining(EnemyStatusEffect::Hex);
+        snapshot[STATUS_DEGRADE_INDEX] = self
+            .runtime
+            .player_status_effect_remaining(EnemyStatusEffect::Degrade);
 
         snapshot[BACKPACK_CAPACITY_INDEX] = self.inventory.backpack_capacity() as f32;
         let backpack_items = self.inventory.iter_items();
@@ -1943,6 +1960,27 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     handle
 }
 
+/// Shared source timing and damage ranges for the Red/Blue/Purple Shaman variants.
+fn shaman_magic_config(effect: EnemyStatusEffect) -> EnemyConfig {
+    EnemyConfig {
+        sight_range: 11.0,
+        attack_range: 7.0,
+        move_speed: 1.7,
+        acceleration: 13.0,
+        collision_radius: 0.32,
+        attack_windup_seconds: 1.0,
+        attack_recovery_seconds: 0.9,
+        memory_seconds: 1.5,
+        attack_damage: 10,
+        attack_damage_range: Some((6, 15)),
+        melee_damage_range: Some((5, 10)),
+        attack_style: EnemyAttackStyle::MagicBolt,
+        on_hit_status_effect: Some(effect),
+        on_hit_status_chance_percent: 50,
+        ..EnemyConfig::default()
+    }
+}
+
 /// Reconstruct a lightweight real-time combat profile from the original
 /// Shattered Pixel Dungeon mob family. The original class still owns campaign
 /// loot, progression and turn-based behavior when the FPS scene is closed.
@@ -1963,6 +2001,28 @@ fn enemy_config_from_snapshot(profile: i32, visual_kind: i32) -> EnemyConfig {
             attack_style: EnemyAttackStyle::MagicBolt,
             ..EnemyConfig::default()
         },
+        // Original Warlock: one-second MAGIC_BOLT, 12..=18 damage and a 50% Degrade roll.
+        4 => EnemyConfig {
+            sight_range: 11.0,
+            attack_range: 7.0,
+            move_speed: 1.7,
+            acceleration: 13.0,
+            collision_radius: 0.32,
+            attack_windup_seconds: 1.0,
+            attack_recovery_seconds: 0.9,
+            memory_seconds: 1.5,
+            attack_damage: 15,
+            attack_damage_range: Some((12, 18)),
+            melee_damage_range: Some((12, 18)),
+            attack_style: EnemyAttackStyle::MagicBolt,
+            on_hit_status_effect: Some(EnemyStatusEffect::Degrade),
+            on_hit_status_chance_percent: 50,
+            ..EnemyConfig::default()
+        },
+        // Shaman variants share a one-second MAGIC_BOLT but retain their source colour effect.
+        5 => shaman_magic_config(EnemyStatusEffect::Weakness),
+        6 => shaman_magic_config(EnemyStatusEffect::Vulnerable),
+        7 => shaman_magic_config(EnemyStatusEffect::Hex),
         1 => EnemyConfig {
             move_speed: 2.8,
             acceleration: 24.0,
@@ -2077,8 +2137,8 @@ fn enemy_config_from_snapshot(profile: i32, visual_kind: i32) -> EnemyConfig {
                 attack_damage: 13,
                 ..EnemyConfig::default()
             },
-            // Necromancers, shamans and warlocks: keep distance in the source
-            // game; this first FPS proxy still uses a close-range attack.
+            // Necromancers retain the generic fallback; Shaman/Warlock abilities
+            // use their dedicated profile IDs above.
             17 => EnemyConfig {
                 sight_range: 11.0,
                 move_speed: 1.7,
@@ -2487,7 +2547,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             || enemy_x as usize >= width
             || enemy_y as usize >= height
             || enemy_hp <= 0
-            || !(0..=3).contains(&profile)
+            || !(0..=7).contains(&profile)
             || !is_supported_enemy_visual_kind(visual_kind)
         {
             throw_argument(&mut env, "FPS level contains an invalid enemy spawn");
@@ -2793,7 +2853,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             || cell_x as usize >= session.width
             || cell_y as usize >= session.height
             || hp < 0
-            || !(0..=3).contains(&profile)
+            || !(0..=7).contains(&profile)
             || !is_supported_enemy_visual_kind(visual_kind)
         {
             throw_argument(&mut env, "Campaign enemy record contains invalid data");
@@ -3488,6 +3548,11 @@ mod tests {
         let brute = enemy_config_from_snapshot(0, 7);
         let machine = enemy_config_from_snapshot(0, 9);
         let dm100 = enemy_config_from_snapshot(3, 9);
+        let warlock = enemy_config_from_snapshot(4, 17);
+        let red_shaman = enemy_config_from_snapshot(5, 17);
+        let blue_shaman = enemy_config_from_snapshot(6, 17);
+        let purple_shaman = enemy_config_from_snapshot(7, 17);
+        let generic_caster = enemy_config_from_snapshot(0, 17);
         let boss = enemy_config_from_snapshot(0, 22);
         let fungal = enemy_config_from_snapshot(0, 19);
         let swarm = enemy_config_from_snapshot(0, 23);
@@ -3500,6 +3565,27 @@ mod tests {
         assert_eq!(dm100.attack_range, 7.0);
         assert_eq!(dm100.attack_windup_seconds, 1.0);
         assert_eq!(dm100.attack_damage, 7);
+        assert_eq!(warlock.attack_style, EnemyAttackStyle::MagicBolt);
+        assert_eq!(warlock.attack_damage_range, Some((12, 18)));
+        assert_eq!(
+            warlock.on_hit_status_effect,
+            Some(EnemyStatusEffect::Degrade)
+        );
+        assert_eq!(warlock.on_hit_status_chance_percent, 50);
+        for (shaman, effect) in [
+            (red_shaman, EnemyStatusEffect::Weakness),
+            (blue_shaman, EnemyStatusEffect::Vulnerable),
+            (purple_shaman, EnemyStatusEffect::Hex),
+        ] {
+            assert_eq!(shaman.attack_style, EnemyAttackStyle::MagicBolt);
+            assert_eq!(shaman.attack_range, 7.0);
+            assert_eq!(shaman.attack_windup_seconds, 1.0);
+            assert_eq!(shaman.attack_damage_range, Some((6, 15)));
+            assert_eq!(shaman.melee_damage_range, Some((5, 10)));
+            assert_eq!(shaman.on_hit_status_effect, Some(effect));
+            assert_eq!(shaman.on_hit_status_chance_percent, 50);
+        }
+        assert_eq!(generic_caster.attack_style, EnemyAttackStyle::Melee);
         assert!(brute.attack_recovery_seconds > rat.attack_recovery_seconds);
         assert!(boss.attack_damage > fungal.attack_damage);
         assert!(swarm.move_speed > fungal.move_speed);
@@ -3954,7 +4040,7 @@ mod tests {
             RAT_SHADOW_DATA_START,
             RAT_BILLBOARD_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS
         );
-        assert_eq!(OUTPUT_FLOATS, RENDER_CAMERA_OFFSET_X_INDEX + 1);
+        assert_eq!(OUTPUT_FLOATS, STATUS_DEGRADE_INDEX + 1);
         assert_eq!(RAT_BILLBOARD_DATA_START, 849);
         assert_eq!(RAT_SHADOW_DATA_START, 1_809);
         assert_eq!(VIEWMODEL_MATRIX_START, 2_769);
@@ -3969,7 +4055,11 @@ mod tests {
         assert_eq!(RENDER_CAMERA_PITCH_INDEX, 2_901);
         assert_eq!(RENDER_CAMERA_ROLL_INDEX, 2_902);
         assert_eq!(RENDER_CAMERA_OFFSET_X_INDEX, 2_903);
-        assert_eq!(OUTPUT_FLOATS, 2_904);
+        assert_eq!(STATUS_WEAKNESS_INDEX, 2_904);
+        assert_eq!(STATUS_VULNERABLE_INDEX, 2_905);
+        assert_eq!(STATUS_HEX_INDEX, 2_906);
+        assert_eq!(STATUS_DEGRADE_INDEX, 2_907);
+        assert_eq!(OUTPUT_FLOATS, 2_908);
     }
 
     #[test]
@@ -4024,7 +4114,7 @@ mod tests {
             RAT_SHADOW_DATA_START,
             RAT_BILLBOARD_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS
         );
-        assert_eq!(OUTPUT_FLOATS, RENDER_CAMERA_OFFSET_X_INDEX + 1);
+        assert_eq!(OUTPUT_FLOATS, STATUS_DEGRADE_INDEX + 1);
         assert_eq!(RAT_BILLBOARD_DATA_START, 849);
         assert_eq!(RAT_SHADOW_DATA_START, 1_809);
         assert_eq!(VIEWMODEL_MATRIX_START, 2_769);
@@ -4039,7 +4129,11 @@ mod tests {
         assert_eq!(RENDER_CAMERA_PITCH_INDEX, 2_901);
         assert_eq!(RENDER_CAMERA_ROLL_INDEX, 2_902);
         assert_eq!(RENDER_CAMERA_OFFSET_X_INDEX, 2_903);
-        assert_eq!(OUTPUT_FLOATS, 2_904);
+        assert_eq!(STATUS_WEAKNESS_INDEX, 2_904);
+        assert_eq!(STATUS_VULNERABLE_INDEX, 2_905);
+        assert_eq!(STATUS_HEX_INDEX, 2_906);
+        assert_eq!(STATUS_DEGRADE_INDEX, 2_907);
+        assert_eq!(OUTPUT_FLOATS, 2_908);
     }
 
     #[test]

@@ -2349,6 +2349,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_actors_Char
             resistance_multiplier,
             champion_damage_factors: &champion_factors,
             post_champion_reductions: &reductions,
+            post_armor_multipliers: &[],
         },
     )
 }

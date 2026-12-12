@@ -21,7 +21,7 @@ pub use combat::{advance_combat, CombatError, CombatFrame, CombatProfile, ShotIm
 pub use controller::{ControlInput, ControllerConfig, GridCollision, PlayerController, Vec2};
 pub use enemy::{
     EnemyAttackEvent, EnemyAttackStyle, EnemyBrain, EnemyConfig, EnemyError, EnemyFrame, EnemyMode,
-    EnemyPerception, NoiseStimulus,
+    EnemyPerception, EnemyStatusEffect, NoiseStimulus,
 };
 pub use navigation::{find_navigation_path, NavigationError};
 pub use projectile::{Projectile, ProjectileError, ProjectileImpact, ProjectileSystem};
