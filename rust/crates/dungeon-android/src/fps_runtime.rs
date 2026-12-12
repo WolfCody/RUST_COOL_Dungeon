@@ -1283,6 +1283,7 @@ impl AndroidFpsSession {
                 self.width,
                 self.height,
                 &self.solid,
+                &self.tile_types,
                 shot_ray,
                 MAX_RAY_DISTANCE,
             )?;
@@ -1847,11 +1848,18 @@ fn world_surface_distance(
     width: usize,
     height: usize,
     solid: &[bool],
+    tile_types: &[i32],
     ray: AimRay,
     max_distance: f32,
 ) -> Result<Option<f32>, String> {
     if !max_distance.is_finite() || max_distance <= 0.0 {
         return Err("world ray distance must be finite and positive".to_owned());
+    }
+    let area = width
+        .checked_mul(height)
+        .ok_or_else(|| "world ray dimensions overflow".to_owned())?;
+    if solid.len() != area || tile_types.len() != area {
+        return Err("world ray terrain arrays do not match map dimensions".to_owned());
     }
     let direction = ray
         .direction
@@ -1861,13 +1869,19 @@ fn world_surface_distance(
         origin: ray.origin,
         direction,
     };
-    let vertical_distance =
-        vertical_surface_distance(height_field, width, normalized_ray, max_distance);
+    let vertical_distance = vertical_surface_distance(
+        height_field,
+        width,
+        tile_types,
+        normalized_ray,
+        max_distance,
+    );
     let wall_distance = vertical_wall_distance(
         height_field,
         width,
         height,
         solid,
+        tile_types,
         normalized_ray,
         max_distance,
     )?;
@@ -1884,6 +1898,7 @@ fn world_surface_distance(
 fn vertical_surface_distance(
     height_field: &HeightField,
     width: usize,
+    tile_types: &[i32],
     ray: AimRay,
     max_distance: f32,
 ) -> Option<f32> {
@@ -1901,6 +1916,12 @@ fn vertical_surface_distance(
             .checked_add(sample.cell_x)?;
         let z = ray.origin.z + ray.direction.z * distance;
         let ceiling = *height_field.ceiling_heights().get(cell)?;
+        // CHASM (Terrain.CHASM = 0) is movement-solid, not a ballistic wall.
+        // There is no walkable floor at the rim, so a descending shot travels
+        // across the opening and may hit a real floor on the far side.
+        if tile_types.get(cell).copied() == Some(0) && ray.direction.z < 0.0 {
+            return Some(f32::INFINITY);
+        }
         Some(if ray.direction.z > 0.0 {
             ceiling - z
         } else {
@@ -1952,6 +1973,7 @@ fn vertical_wall_distance(
     width: usize,
     height: usize,
     solid: &[bool],
+    tile_types: &[i32],
     ray: AimRay,
     max_distance: f32,
 ) -> Result<Option<f32>, String> {
@@ -1971,7 +1993,7 @@ fn vertical_wall_distance(
         return Ok(None);
     }
     let start_index = cell_y as usize * width + cell_x as usize;
-    if solid[start_index] {
+    if solid[start_index] && tile_types[start_index] != 0 {
         return Ok(Some(0.0));
     }
 
@@ -2021,7 +2043,9 @@ fn vertical_wall_distance(
         }
 
         let cell = cell_y as usize * width + cell_x as usize;
-        if !solid[cell] {
+        // The collision mask also marks CHASM as solid to prevent falling.
+        // Preserve original 2D Ballistica behavior: shots pass across pits.
+        if !solid[cell] || tile_types[cell] == 0 {
             continue;
         }
         let distance = distance_horizontal / horizontal;
@@ -3726,10 +3750,11 @@ mod world_surface_ray_tests {
         let downward = AimRay::from_angles(origin, 0.0, -1.0).unwrap();
         let upward = AimRay::from_angles(origin, 0.0, 1.0).unwrap();
 
-        let floor = world_surface_distance(&field, width, height, &solid, downward, 4.0)
+        let tiles = vec![1; width * height];
+        let floor = world_surface_distance(&field, width, height, &solid, &tiles, downward, 4.0)
             .unwrap()
             .unwrap();
-        let ceiling = world_surface_distance(&field, width, height, &solid, upward, 4.0)
+        let ceiling = world_surface_distance(&field, width, height, &solid, &tiles, upward, 4.0)
             .unwrap()
             .unwrap();
 
@@ -3746,12 +3771,66 @@ mod world_surface_ray_tests {
         let field = flat_height_field(width, height);
         let inside = AimRay::from_angles(Vec3::new(3.5, 2.5, 1.36), 0.0, 0.0).unwrap();
         let above = AimRay::from_angles(Vec3::new(3.5, 2.5, 3.0), 0.0, -0.05).unwrap();
+        let mut tiles = vec![1; width * height];
+        tiles[3 * width + 3] = 4;
 
-        let wall = world_surface_distance(&field, width, height, &solid, inside, 5.0).unwrap();
+        let wall =
+            world_surface_distance(&field, width, height, &solid, &tiles, inside, 5.0).unwrap();
         assert!((wall.unwrap() - 0.5).abs() < 0.001);
 
-        let above_wall = world_surface_distance(&field, width, height, &solid, above, 5.0).unwrap();
+        let above_wall =
+            world_surface_distance(&field, width, height, &solid, &tiles, above, 5.0).unwrap();
         assert!(above_wall.is_none());
+    }
+
+    #[test]
+    fn horizontal_shots_pass_over_chasms_but_still_stop_at_real_walls() {
+        let width = 5;
+        let height = 7;
+        let mut solid = vec![false; width * height];
+        let mut tiles = vec![1; width * height];
+        let chasm = 3 * width + 2;
+        solid[chasm] = true; // movement collision intentionally blocks pits
+        tiles[chasm] = 0; // Terrain.CHASM
+        let field = flat_height_field(width, height);
+        let ray = AimRay::from_angles(Vec3::new(2.5, 1.5, 1.36), 0.0, 0.0).unwrap();
+
+        let clear =
+            world_surface_distance(&field, width, height, &solid, &tiles, ray, 5.0).unwrap();
+        assert!(
+            clear.is_none(),
+            "a chasm must not become an invisible bullet wall"
+        );
+
+        let wall = 5 * width + 2;
+        solid[wall] = true;
+        tiles[wall] = 4; // Terrain.WALL
+        let blocked =
+            world_surface_distance(&field, width, height, &solid, &tiles, ray, 5.0).unwrap();
+        assert!((blocked.unwrap() - 3.5).abs() < 0.001);
+    }
+
+    #[test]
+    fn descending_shot_ignores_the_chasm_rim_and_hits_floor_beyond_it() {
+        let width = 9;
+        let height = 6;
+        let mut solid = vec![false; width * height];
+        let mut tiles = vec![1; width * height];
+        let chasm = 3 * width + 2;
+        solid[chasm] = true;
+        tiles[chasm] = 0;
+        let field = flat_height_field(width, height);
+        let ray = AimRay::from_angles(Vec3::new(2.5, 1.5, 1.36), 0.0, -0.4).unwrap();
+
+        let hit = world_surface_distance(&field, width, height, &solid, &tiles, ray, 5.0)
+            .unwrap()
+            .unwrap();
+        let expected_floor_distance = 1.36 / 0.4_f32.sin();
+        assert!((hit - expected_floor_distance).abs() < 0.002);
+        assert!(
+            hit > 2.7,
+            "the shot must travel beyond the chasm before hitting floor"
+        );
     }
 
     #[test]
@@ -3769,7 +3848,10 @@ mod world_surface_ray_tests {
             HeightField::new(width, height, floors, ceilings, vec![None; width * height]).unwrap();
         let ray = AimRay::from_angles(Vec3::new(3.5, 2.5, 1.36), 0.0, 0.0).unwrap();
 
-        let hit = world_surface_distance(&field, width, height, &solid, ray, 5.0)
+        let mut tiles = vec![1; width * height];
+        tiles[3 * width + 3] = 4;
+        tiles[5 * width + 3] = 4;
+        let hit = world_surface_distance(&field, width, height, &solid, &tiles, ray, 5.0)
             .unwrap()
             .unwrap();
         assert!((hit - 2.5).abs() < 0.001);

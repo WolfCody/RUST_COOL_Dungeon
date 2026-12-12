@@ -188,7 +188,7 @@ pub fn build_grid_mesh_with_stairs(
             // Its dark lower basin and vertical sides make the opening visible.
             if pits[index] {
                 append_ceiling(&mut vertices, x, y, ceiling, ceiling_tint)?;
-                append_pit_volume(&mut vertices, x, y, floor, tile)?;
+                append_pit_volume(&mut vertices, width, height, &pits, x, y, floor, tile)?;
                 continue;
             }
 
@@ -764,8 +764,12 @@ fn append_ceiling(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn append_pit_volume(
     vertices: &mut Vec<f32>,
+    width: usize,
+    height: usize,
+    pits: &[bool],
     x: usize,
     y: usize,
     rim: f32,
@@ -793,6 +797,17 @@ fn append_pit_volume(
         [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
     )?;
     for (dx, dy) in [(-1_i32, 0_i32), (1, 0), (0, -1), (0, 1)] {
+        let nx = x as i32 + dx;
+        let ny = y as i32 + dy;
+        if nx >= 0 && ny >= 0 && nx < width as i32 && ny < height as i32 {
+            let neighbour = ny as usize * width + nx as usize;
+            // Adjacent chasm cells form one continuous opening. Emitting both
+            // coplanar side walls creates z-fighting seams and dark texture
+            // stripes inside large pits, so only expose the outer rim.
+            if pits[neighbour] {
+                continue;
+            }
+        }
         append_wall_segment(
             vertices,
             x,
@@ -1336,6 +1351,34 @@ mod tests {
                     && vertex[5] > 0.9
             }));
         assert!(mesh.vertices.iter().any(|value| *value < -3.0));
+    }
+
+    #[test]
+    fn adjacent_chasms_do_not_emit_duplicate_internal_side_walls() {
+        let width = 4;
+        let height = 3;
+        let solid = vec![true; width * height];
+        let mut tiles = vec![4; width * height];
+        let left = width + 1;
+        let right = width + 2;
+        tiles[left] = 0;
+        tiles[right] = 0;
+        let floors = vec![0.0; width * height];
+        let ceilings = vec![2.8; width * height];
+
+        let mesh = build_grid_mesh(width, height, &solid, &tiles, &floors, &ceilings).unwrap();
+        let internal_faces = mesh
+            .vertices
+            .chunks_exact(WORLD_VERTEX_STRIDE)
+            .filter(|vertex| {
+                (vertex[0] - 2.0).abs() < 0.0001
+                    && vertex[1] >= 1.0
+                    && vertex[1] <= 2.0
+                    && vertex[2] < -0.001
+                    && vertex[3].abs() > 0.9
+            })
+            .count();
+        assert_eq!(internal_faces, 0, "shared pit walls must not overlap");
     }
 
     #[test]
