@@ -30,13 +30,14 @@ The visual kind remains **9** (DM machines). A separate existing five-integer ca
 
 Rust profile 3 currently specifies:
 - sight range 10 cells and a maximum attack range of 7 cells;
-- one-second telegraph, 0.9-second recovery and a deterministic 7-damage placeholder;
+- one-second telegraph and 0.9-second recovery;
+- the original inclusive 3–10 damage interval using the Rust enemy brain's deterministic two-uniform roll;
 - `EnemyAttackStyle::MagicBolt` outside the close-range melee fallback radius;
 - a distinct `FpsDamageKind::EnemyMagicBolt` damage classification, retained through the authoritative Rust health/shield pipeline.
 
 The Rust enemy brain uses its existing wall-occluded visibility snapshot before starting or completing the telegraph. Losing sight or changing the target cancels the pending wind-up. At close range the profile emits a melee-style attack event, preserving DM100's original melee fallback shape.
 
-**Not yet ported:** the source's accuracy/hit RNG, the exact 3–10 damage distribution, electrical-specific resistances, exact Ballistica MAGIC_BOLT collision semantics, zap particles/audio/animation, death badges and original hero-failure callbacks. The deterministic 7 damage is a first real-time gameplay slice, not an assertion of full DM100 parity. The damage-kind metadata is groundwork for class-specific resistance and presentation adapters.
+**Not yet ported:** the source's accuracy/hit RNG, electrical-specific resistances, exact Ballistica MAGIC_BOLT collision semantics, zap particles/audio/animation, death badges and original hero-failure callbacks. The deterministic per-enemy random stream is replay-stable, but it is not yet the original campaign RNG sequence. This is a partial damage-range parity improvement, not full DM100 parity. The damage-kind metadata remains groundwork for class-specific resistance and presentation adapters.
 
 ## Source-inspected next behavior families
 

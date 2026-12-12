@@ -2067,7 +2067,7 @@ fn shaman_magic_config(effect: EnemyStatusEffect) -> EnemyConfig {
 fn enemy_config_from_snapshot(profile: i32, visual_kind: i32) -> EnemyConfig {
     match profile {
         // Original DM100 uses a one-second MAGIC_BOLT zap at range rather than a melee hit.
-        // Damage is deterministic here; the original hit roll and 3..=10 RNG roll remain to port.
+        // The inclusive damage roll is preserved; hit accuracy and campaign RNG parity remain separate work.
         3 => EnemyConfig {
             sight_range: 10.0,
             attack_range: 7.0,
@@ -2078,6 +2078,7 @@ fn enemy_config_from_snapshot(profile: i32, visual_kind: i32) -> EnemyConfig {
             attack_recovery_seconds: 0.9,
             memory_seconds: 1.5,
             attack_damage: 7,
+            attack_damage_range: Some((3, 10)),
             attack_style: EnemyAttackStyle::MagicBolt,
             ..EnemyConfig::default()
         },
@@ -3397,6 +3398,15 @@ mod world_surface_ray_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dm100_campaign_profile_uses_original_magic_bolt_damage_range() {
+        let config = enemy_config_from_snapshot(3, 9);
+
+        assert_eq!(config.attack_style, EnemyAttackStyle::MagicBolt);
+        assert_eq!(config.attack_windup_seconds, 1.0);
+        assert_eq!(config.attack_damage_range, Some((3, 10)));
+    }
 
     #[test]
     fn render_camera_interpolation_blends_world_and_viewmodel_on_one_render_tick() {
