@@ -13,12 +13,13 @@ use std::{
 
 use glam::{Quat, Vec3};
 use jni::{
-    objects::{GlobalRef, JByteArray, JClass, JObject},
+    objects::{GlobalRef, JBooleanArray, JByteArray, JClass, JObject},
     sys::{jboolean, jfloat, jint},
     JNIEnv,
 };
+use dungeon_audio::acoustics::{AcousticCell, AcousticGrid, RoomProfile};
 use kira::{
-    effect::{compressor::CompressorBuilder, filter::FilterBuilder},
+    effect::{compressor::CompressorBuilder, filter::FilterBuilder, reverb::ReverbBuilder},
     listener::ListenerHandle,
     sound::static_sound::{StaticSoundData, StaticSoundSettings},
     track::{MainTrackBuilder, SpatialTrackBuilder, SpatialTrackHandle, TrackBuilder, TrackHandle},
@@ -37,6 +38,7 @@ const MAX_LIVE_TRANSIENT_EMITTERS: usize = 20;
 /// The source position is immutable for this shot, so a later shot cannot pull
 /// an already-playing report along with the player's moving listener.
 struct SpatialShotEmitter {
+    _direct: TrackHandle,
     _bass: TrackHandle,
     _spatial: SpatialTrackHandle,
     expires_at: Instant,
@@ -45,6 +47,12 @@ struct SpatialShotEmitter {
 struct TransientSpatialEmitter {
     _spatial: SpatialTrackHandle,
     expires_at: Instant,
+}
+
+struct AcousticGridState {
+    width: usize,
+    height: usize,
+    cells: Vec<AcousticCell>,
 }
 
 struct WeaponAudioEngine {
@@ -64,6 +72,7 @@ struct WeaponAudioEngine {
     footsteps: Vec<StaticSoundData>,
     footstep_rng: u32,
     footstep_left: bool,
+    acoustic_grid: Option<AcousticGridState>,
 }
 
 impl WeaponAudioEngine {
@@ -146,6 +155,7 @@ impl WeaponAudioEngine {
             footsteps,
             footstep_rng: 0xF007_5700,
             footstep_left: true,
+            acoustic_grid: None,
         })
     }
 
@@ -201,9 +211,34 @@ impl WeaponAudioEngine {
         });
     }
 
-    /// Give every gun report a fixed world-space emitter. Only the direct
-    /// report and filtered low-frequency body are played. The reverb return
-    /// is disabled because it produced a bell-like tail on phone speakers.
+    /// Replace the level geometry used by subsequent acoustic queries.
+    fn set_acoustic_grid(&mut self, width: usize, height: usize, solid: Vec<bool>) {
+        if width == 0 || height == 0 || width.checked_mul(height) != Some(solid.len()) {
+            self.acoustic_grid = None;
+            return;
+        }
+        let cells = solid.into_iter().map(|blocked| {
+            if blocked { AcousticCell::StoneWall } else { AcousticCell::Open }
+        }).collect();
+        self.acoustic_grid = Some(AcousticGridState { width, height, cells });
+    }
+
+    fn acoustic_mix(&self, pose: crate::AudioSpatialPose, distance: f32) -> (crate::ShotMix, RoomProfile, bool) {
+        if let Some(grid) = &self.acoustic_grid {
+            if let Ok(scene) = AcousticGrid::new(grid.width, grid.height, &grid.cells) {
+                let source = [pose.muzzle[0], -pose.muzzle[2]];
+                let listener = [pose.listener[0], -pose.listener[2]];
+                if let (Ok(path), Ok(room)) = (scene.trace(source, listener), scene.room_profile(source)) {
+                    let mix = crate::shot_mix_from_geometry(distance, path, room);
+                    return (mix, room, path.blocked_cells > 0);
+                }
+            }
+        }
+        (crate::shot_mix(distance, false, false), RoomProfile::OUTDOOR, false)
+    }
+
+    /// Give every gun report a fixed world-space emitter. The direct path,
+    /// low-frequency body and geometry-derived room return remain independent.
     fn play_layered_report(
         &mut self,
         sample: StaticSoundData,
@@ -214,7 +249,7 @@ impl WeaponAudioEngine {
         let dy = pose.muzzle[1] - pose.listener[1];
         let dz = pose.muzzle[2] - pose.listener[2];
         let source_distance = (dx * dx + dy * dy + dz * dz).sqrt();
-        let mix = crate::shot_mix(source_distance, true, false);
+        let (mix, room, blocked) = self.acoustic_mix(pose, source_distance);
         let listener_id = self.listener.id();
 
         let mut spatial = match self.manager.add_spatial_sub_track(
@@ -224,14 +259,35 @@ impl WeaponAudioEngine {
                 .distances((1.35, 18.0))
                 .spatialization_strength(0.94)
                 .persist_until_sounds_finish(true)
-                .sub_track_capacity(1),
+                .sub_track_capacity(2),
         ) {
             Ok(track) => track,
             Err(_) => return,
         };
 
+        let mut direct_builder = TrackBuilder::new();
+        if blocked {
+            direct_builder = direct_builder.with_effect(
+                FilterBuilder::new().cutoff(mix.lowpass_hz.clamp(300.0, 20_000.0)),
+            );
+        }
+        if mix.tail > 0.01 {
+            let feedback = (0.28 + room.rt60_seconds * 0.24).clamp(0.25, 0.72);
+            direct_builder = direct_builder.with_effect(
+                ReverbBuilder::new()
+                    .feedback(feedback as f64)
+                    .damping(0.38)
+                    .stereo_width(0.18)
+                    .mix(kira::Mix(mix.tail.clamp(0.0, 0.40) as f64)),
+            );
+        }
+        let mut direct = match spatial.add_sub_track(direct_builder) {
+            Ok(track) => track,
+            Err(_) => return,
+        };
+        let bass_cutoff = if blocked { mix.lowpass_hz.min(155.0) } else { 155.0 };
         let mut bass = match spatial
-            .add_sub_track(TrackBuilder::new().with_effect(FilterBuilder::new().cutoff(155.0)))
+            .add_sub_track(TrackBuilder::new().with_effect(FilterBuilder::new().cutoff(bass_cutoff)))
         {
             Ok(track) => track,
             Err(_) => return,
@@ -243,7 +299,7 @@ impl WeaponAudioEngine {
             .playback_rate(playback_rate)
             .volume(gain_to_decibels(mix.blast * 0.24));
 
-        if spatial
+        if direct
             .play(sample.clone().with_settings(direct_settings))
             .is_err()
         {
@@ -256,6 +312,7 @@ impl WeaponAudioEngine {
             self.shot_emitters.remove(0);
         }
         self.shot_emitters.push(SpatialShotEmitter {
+            _direct: direct,
             _bass: bass,
             _spatial: spatial,
             expires_at: Instant::now() + SHOT_TAIL_RETENTION,
@@ -617,6 +674,35 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
 
     *lock_audio_engine() = Some(engine);
     1
+}
+
+/// Update the Rust acoustic grid from the authoritative FPS level collision snapshot.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeUpdateAudioAcousticGrid(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    width: jint,
+    height: jint,
+    solid: JBooleanArray<'_>,
+) {
+    if width <= 0 || height <= 0 {
+        return;
+    }
+    let (Ok(width), Ok(height)) = (usize::try_from(width), usize::try_from(height)) else {
+        return;
+    };
+    let Some(expected) = width.checked_mul(height) else { return; };
+    if expected > 65_536 { return; }
+    let Ok(length) = env.get_array_length(&solid) else { return; };
+    if length as usize != expected { return; }
+    let mut raw = vec![0_u8; expected];
+    if env.get_boolean_array_region(&solid, 0, &mut raw).is_err() {
+        return;
+    }
+    if let Some(engine) = lock_audio_engine().as_mut() {
+        engine.set_acoustic_grid(width, height, raw.into_iter().map(|value| value != 0).collect());
+    }
 }
 
 /// Update only the spatial listener. This is a compact three-float JNI call,
