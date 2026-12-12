@@ -385,6 +385,51 @@ mod tests {
     }
 
     #[test]
+    fn a_near_camera_muzzle_can_hit_a_close_target_under_the_reticle() {
+        let map = open_map();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let aim = ray();
+        // Same screen-space ray as the visible muzzle, projected close to the
+        // camera instead of leaving the fake foreground model several metres
+        // in front of a nearby enemy.
+        let muzzle = Vec3::new(5.62, 5.62, 0.55);
+        let target = CylinderHitbox {
+            target_id: 19,
+            center: Vec3::new(5.5, 6.3, 0.8),
+            radius: 0.22,
+            half_height: 0.68,
+        };
+        let target_distance = resolve_hitscan(aim, &[target], 12.0, None)
+            .unwrap()
+            .unwrap()
+            .distance;
+        assert!(target_distance > 0.14 && target_distance < 1.0);
+
+        let mut system = ProjectileSystem::new();
+        system
+            .spawn_shot(
+                aim,
+                shot(1, 0.0),
+                18,
+                12.0,
+                None,
+                Some(target_distance),
+                Some(muzzle),
+            )
+            .unwrap();
+
+        let mut impacts = Vec::new();
+        for _ in 0..8 {
+            impacts.extend(system.advance(1.0 / 120.0, &[target], collision).unwrap());
+            if !impacts.is_empty() {
+                break;
+            }
+        }
+        assert_eq!(impacts.len(), 1);
+        assert_eq!(impacts[0].target_id, Some(19));
+    }
+
+    #[test]
     fn projectiles_travel_over_time_and_damage_only_after_a_collision() {
         let map = open_map();
         let collision = GridCollision::new(20, 20, &map).unwrap();
