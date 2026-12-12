@@ -24,7 +24,9 @@ pub use enemy::{
     EnemyPerception, EnemyStatusEffect, NoiseStimulus,
 };
 pub use navigation::{find_navigation_path, NavigationError};
-pub use projectile::{Projectile, ProjectileError, ProjectileImpact, ProjectileSystem};
+pub use projectile::{
+    DirectedProjectileShot, Projectile, ProjectileError, ProjectileImpact, ProjectileSystem,
+};
 pub use ray::{AimRay, Vec3};
 pub use runtime::{
     FpsDamageFeedback, FpsEnemyFrame, FpsEnemySense, FpsEnemyUnit, FpsRuntime, FpsRuntimeError,
