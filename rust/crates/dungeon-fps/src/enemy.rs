@@ -115,8 +115,7 @@ impl EnemyConfig {
             || !valid_range(self.attack_damage_range)
             || !valid_range(self.melee_damage_range)
             || self.on_hit_status_chance_percent > 100
-            || (self.on_hit_status_effect.is_none()
-                && self.on_hit_status_chance_percent != 0)
+            || (self.on_hit_status_effect.is_none() && self.on_hit_status_chance_percent != 0)
         {
             return Err(EnemyError::InvalidConfiguration);
         }
@@ -294,7 +293,8 @@ impl EnemyBrain {
     fn attack_damage(&mut self, style: EnemyAttackStyle) -> u16 {
         let range = match style {
             EnemyAttackStyle::Melee => self.config.melee_damage_range,
-            EnemyAttackStyle::MagicBolt => self.config
+            EnemyAttackStyle::MagicBolt => self
+                .config
                 .attack_damage_range
                 .or(self.config.melee_damage_range),
         };
@@ -790,11 +790,19 @@ mod tests {
 
         let mut first = EnemyBrain::new(91, Vec2::new(2.0, 2.0), config).unwrap();
         first.advance(0.01, target, collision).unwrap();
-        let first_event = first.advance(0.25, target, collision).unwrap().attack.unwrap();
+        let first_event = first
+            .advance(0.25, target, collision)
+            .unwrap()
+            .attack
+            .unwrap();
 
         let mut replay = EnemyBrain::new(91, Vec2::new(2.0, 2.0), config).unwrap();
         replay.advance(0.01, target, collision).unwrap();
-        let replay_event = replay.advance(0.25, target, collision).unwrap().attack.unwrap();
+        let replay_event = replay
+            .advance(0.25, target, collision)
+            .unwrap()
+            .attack
+            .unwrap();
 
         assert_eq!(first_event, replay_event);
         assert!((6..=15).contains(&first_event.damage));
@@ -828,7 +836,10 @@ mod tests {
             }
         }
 
-        assert!((32..=96).contains(&applied), "unexpected debuff count: {applied}");
+        assert!(
+            (32..=96).contains(&applied),
+            "unexpected debuff count: {applied}"
+        );
     }
 
     #[test]
