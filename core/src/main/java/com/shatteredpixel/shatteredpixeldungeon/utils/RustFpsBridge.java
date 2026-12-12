@@ -179,6 +179,10 @@ public final class RustFpsBridge implements AutoCloseable {
                     levelSnapshot.stairStepCounts,
                     levelSnapshot.stairRisePerSteps,
                     levelSnapshot.solid,
+                    levelSnapshot.ballisticaSolid,
+                    levelSnapshot.passable,
+                    levelSnapshot.avoid,
+                    levelSnapshot.staticOccupiedCells,
                     levelSnapshot.tileTypes,
                     levelSnapshot.enemyData,
                     levelSnapshot.itemData,
@@ -328,11 +332,13 @@ public final class RustFpsBridge implements AutoCloseable {
      */
     public void syncCampaignSnapshot(float playerX, float playerY, int playerHp,
                                      boolean playerAlive, int[] tileTypes, boolean[] solid,
-                                     int[] enemyData, int[] itemData) {
+                                     boolean[] ballisticaSolid, boolean[] passable, boolean[] avoid,
+                                     int[] staticOccupiedCells, int[] enemyData, int[] itemData) {
         requireOpen();
         RuntimeDiagnostics.mark("RustFpsBridge: nativeSyncCampaignSnapshot");
         if (!nativeSyncCampaignSnapshot(handle, playerX, playerY, playerHp, playerAlive,
-                tileTypes, solid, enemyData, itemData, state)) {
+                tileTypes, solid, ballisticaSolid, passable, avoid,
+                staticOccupiedCells, enemyData, itemData, state)) {
             throw new IllegalStateException("Rust FPS campaign snapshot reconciliation failed");
         }
         refreshWorldMeshIfChanged(state);
@@ -515,7 +521,8 @@ public final class RustFpsBridge implements AutoCloseable {
             float playerX, float playerY, float playerYaw, int playerHp, int playerMaxHp,
             float[] floorHeights, float[] ceilingHeights,
             int[] stairDirections, int[] stairStepCounts, float[] stairRisePerSteps,
-            boolean[] solid, int[] tileTypes, int[] enemyData, int[] itemData,
+            boolean[] solid, boolean[] ballisticaSolid, boolean[] passable, boolean[] avoid,
+            int[] staticOccupiedCells, int[] tileTypes, int[] enemyData, int[] itemData,
             int[] backpackData, String backpackNames, float[] playerStatusEffects);
     private static native int nativeAk47TriangleCount();
     private static native int nativeDoorPanelFloatCount(long handle);
@@ -529,8 +536,9 @@ public final class RustFpsBridge implements AutoCloseable {
             int playerDefenseSkill, float[] output, float[] weaponOutput);
     private static native boolean nativeSyncCampaignSnapshot(long handle,
             float playerX, float playerY, int playerHp, boolean playerAlive,
-            int[] tileTypes, boolean[] solid, int[] enemyData, int[] itemData,
-            float[] output);
+            int[] tileTypes, boolean[] solid, boolean[] ballisticaSolid,
+            boolean[] passable, boolean[] avoid, int[] staticOccupiedCells,
+            int[] enemyData, int[] itemData, float[] output);
     private static native boolean nativeResetClock(long handle);
     private static native int nativeFacingCell(long handle);
     private static native int nativeAddReserveAmmo(long handle, int amount);
