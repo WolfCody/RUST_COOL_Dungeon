@@ -148,7 +148,7 @@ pub struct NoiseStimulus {
 }
 
 /// Perception snapshot computed by the world/visibility system.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EnemyPerception {
     pub player_id: u64,
     pub player_position: Vec2,
@@ -159,7 +159,27 @@ pub struct EnemyPerception {
     pub magic_bolt_path_clear: bool,
     /// Current Hero defense-skill snapshot from the Rust-backed campaign formula.
     pub player_defense_skill: i32,
+    /// Char.hit modifier applied after the defender's uniform accuracy roll.
+    pub player_defense_roll_multiplier: f32,
+    /// Campaign-derived attacker modifiers applied after its uniform accuracy roll.
+    pub enemy_attack_roll_multiplier: f32,
     pub noise: Option<NoiseStimulus>,
+}
+
+impl Default for EnemyPerception {
+    fn default() -> Self {
+        Self {
+            player_id: 0,
+            player_position: Vec2::default(),
+            player_alive: false,
+            player_visible: false,
+            magic_bolt_path_clear: false,
+            player_defense_skill: 0,
+            player_defense_roll_multiplier: 1.0,
+            enemy_attack_roll_multiplier: 1.0,
+            noise: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -200,6 +220,7 @@ pub enum EnemyError {
     InvalidDelta,
     NonFinitePosition,
     InvalidNoise,
+    InvalidCombatModifier,
 }
 
 /// Real-time enemy decision and movement state.
@@ -316,7 +337,13 @@ impl EnemyBrain {
 
     /// Mirrors Char.hit's two independent Random.Float(stat) rolls.
     /// The magic flag doubles attack skill for MAGIC_BOLT, as in the Java source.
-    fn attack_hits(&mut self, style: EnemyAttackStyle, defense_skill: i32) -> bool {
+    fn attack_hits(
+        &mut self,
+        style: EnemyAttackStyle,
+        defense_skill: i32,
+        defense_roll_multiplier: f32,
+        attack_roll_multiplier: f32,
+    ) -> bool {
         if self.config.attack_skill == 0 {
             return true;
         }
@@ -338,8 +365,8 @@ impl EnemyBrain {
             return true;
         }
 
-        let attack_roll = self.random_unit() * attack_stat;
-        let defense_roll = self.random_unit() * defense_stat;
+        let attack_roll = self.random_unit() * attack_stat * attack_roll_multiplier;
+        let defense_roll = self.random_unit() * defense_stat * defense_roll_multiplier;
         attack_roll >= defense_roll
     }
 
@@ -453,7 +480,12 @@ impl EnemyBrain {
                             };
                             // Char.hit resolves accuracy before the source damage roll.
                             // A miss consumes no damage/debuff RNG and emits zero damage.
-                            let hit = self.attack_hits(style, perception.player_defense_skill);
+                            let hit = self.attack_hits(
+                                style,
+                                perception.player_defense_skill,
+                                perception.player_defense_roll_multiplier,
+                                perception.enemy_attack_roll_multiplier,
+                            );
                             let status_effect = if hit {
                                 self.attack_status_effect(style)
                             } else {
@@ -663,6 +695,13 @@ fn validate_input(delta_seconds: f32, perception: EnemyPerception) -> Result<(),
     if !finite_vec(perception.player_position) {
         return Err(EnemyError::NonFinitePosition);
     }
+    if !perception.player_defense_roll_multiplier.is_finite()
+        || perception.player_defense_roll_multiplier <= 0.0
+        || !perception.enemy_attack_roll_multiplier.is_finite()
+        || perception.enemy_attack_roll_multiplier <= 0.0
+    {
+        return Err(EnemyError::InvalidCombatModifier);
+    }
     if let Some(noise) = perception.noise {
         if !finite_vec(noise.position)
             || !noise.intensity.is_finite()
@@ -719,6 +758,9 @@ impl core::fmt::Display for EnemyError {
                 f.write_str("enemy perception contains a non-finite position")
             }
             Self::InvalidNoise => f.write_str("noise stimulus has invalid position or intensity"),
+            Self::InvalidCombatModifier => {
+                f.write_str("combat roll modifier must be finite and positive")
+            }
         }
     }
 }
@@ -743,8 +785,47 @@ mod tests {
             player_visible: visible,
             magic_bolt_path_clear: true,
             player_defense_skill: 5,
+            player_defense_roll_multiplier: 1.0,
+            enemy_attack_roll_multiplier: 1.0,
             noise: None,
         }
+    }
+
+    #[test]
+    fn defense_roll_multiplier_matches_char_hit_order_and_keeps_two_rng_draws() {
+        let config = EnemyConfig {
+            attack_skill: 11,
+            ..EnemyConfig::default()
+        };
+        let mut expected = EnemyBrain::new(42, Vec2::new(2.0, 2.0), config).unwrap();
+        let attack_roll = expected.random_unit() * 11.0;
+        let defense_roll = expected.random_unit() * 5.0;
+        let expected_hit = attack_roll * 0.8 >= defense_roll * 1.25;
+        let expected_random_state = expected.random_state;
+
+        let mut actual = EnemyBrain::new(42, Vec2::new(2.0, 2.0), config).unwrap();
+        let actual_hit = actual.attack_hits(EnemyAttackStyle::Melee, 5, 1.25, 0.8);
+
+        assert_eq!(actual_hit, expected_hit);
+        assert_eq!(actual.random_state, expected_random_state);
+    }
+
+    #[test]
+    fn invalid_defense_roll_multiplier_is_rejected() {
+        let map = vec![false; 12 * 12];
+        let collision = GridCollision::new(12, 12, &map).unwrap();
+        let mut sense = perception(3.0, 2.0, true);
+        sense.player_defense_roll_multiplier = f32::NAN;
+        assert_eq!(
+            enemy().advance(STEP, sense, collision),
+            Err(EnemyError::InvalidCombatModifier)
+        );
+        sense.player_defense_roll_multiplier = 1.0;
+        sense.enemy_attack_roll_multiplier = f32::INFINITY;
+        assert_eq!(
+            enemy().advance(STEP, sense, collision),
+            Err(EnemyError::InvalidCombatModifier)
+        );
     }
 
     #[test]
@@ -1133,8 +1214,8 @@ mod tests {
         for id in 1..=256 {
             let mut magic = EnemyBrain::new(id, Vec2::new(2.0, 2.0), config).unwrap();
             let mut melee = EnemyBrain::new(id, Vec2::new(2.0, 2.0), config).unwrap();
-            let magic_hit = magic.attack_hits(EnemyAttackStyle::MagicBolt, 5);
-            let melee_hit = melee.attack_hits(EnemyAttackStyle::Melee, 5);
+            let magic_hit = magic.attack_hits(EnemyAttackStyle::MagicBolt, 5, 1.0, 1.0);
+            let melee_hit = melee.attack_hits(EnemyAttackStyle::Melee, 5, 1.0, 1.0);
 
             // Both brains consume identical random rolls; doubling attack skill
             // must never turn a melee hit into a magic-bolt miss.

@@ -317,6 +317,13 @@ struct FrameControls {
     trigger_held: bool,
 }
 
+#[derive(Clone, Copy)]
+struct FpsHitModifiers<'a> {
+    player_defense_skill: i32,
+    player_defense_roll_multiplier: f32,
+    enemy_attack_roll_multipliers: &'a [f32],
+}
+
 /// Render-only camera pose interpolated between adjacent authoritative fixed ticks.
 /// Gameplay, collision and aim rays continue to use the live controller without delay.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1139,7 +1146,11 @@ impl AndroidFpsSession {
             controls,
             reload_pressed,
             flashlight_toggle_pressed,
-            5,
+            FpsHitModifiers {
+                player_defense_skill: 5,
+                player_defense_roll_multiplier: 1.0,
+                enemy_attack_roll_multipliers: &[],
+            },
         )
     }
 
@@ -1149,13 +1160,18 @@ impl AndroidFpsSession {
         controls: FrameControls,
         reload_pressed: bool,
         flashlight_toggle_pressed: bool,
-        player_defense_skill: i32,
+        hit_modifiers: FpsHitModifiers<'_>,
     ) -> Result<(), String> {
         if !frame_seconds.is_finite() || frame_seconds < 0.0 {
             return Err("frame delta must be finite and non-negative".to_owned());
         }
-        if player_defense_skill < 0 {
+        if hit_modifiers.player_defense_skill < 0 {
             return Err("player defense skill must be non-negative".to_owned());
+        }
+        if !hit_modifiers.player_defense_roll_multiplier.is_finite()
+            || hit_modifiers.player_defense_roll_multiplier <= 0.0
+        {
+            return Err("player defense roll multiplier must be finite and positive".to_owned());
         }
 
         self.pending_reload |= reload_pressed;
@@ -1283,7 +1299,10 @@ impl AndroidFpsSession {
                         wall_distance,
                         muzzle_position: Some(muzzle_position),
                         enemy_senses: &senses,
-                        player_defense_skill,
+                        player_defense_skill: hit_modifiers.player_defense_skill,
+                        player_defense_roll_multiplier: hit_modifiers
+                            .player_defense_roll_multiplier,
+                        enemy_attack_roll_multipliers: hit_modifiers.enemy_attack_roll_multipliers,
                     },
                     collision,
                 )
@@ -3010,6 +3029,8 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     flashlight_toggle_pressed: jboolean,
     weapon_switch_pressed: jboolean,
     player_defense_skill: jint,
+    player_defense_roll_multiplier: jfloat,
+    enemy_attack_roll_multipliers: JFloatArray<'_>,
     output: JFloatArray<'_>,
     weapon_output: JFloatArray<'_>,
 ) -> jboolean {
@@ -3019,6 +3040,28 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     };
     if output_len != OUTPUT_FLOATS {
         throw_argument(&mut env, "FPS state output array has an invalid length");
+        return 0;
+    }
+    let enemy_multiplier_len = match env.get_array_length(&enemy_attack_roll_multipliers) {
+        Ok(value) => value as usize,
+        Err(_) => return 0,
+    };
+    if enemy_multiplier_len > MAX_RENDERED_ENEMIES {
+        throw_argument(
+            &mut env,
+            "FPS enemy accuracy modifier snapshot exceeds the enemy limit",
+        );
+        return 0;
+    }
+    let mut raw_enemy_attack_roll_multipliers = vec![0.0_f32; enemy_multiplier_len];
+    if env
+        .get_float_array_region(
+            &enemy_attack_roll_multipliers,
+            0,
+            &mut raw_enemy_attack_roll_multipliers,
+        )
+        .is_err()
+    {
         return 0;
     }
     let weapon_output_len = match env.get_array_length(&weapon_output) {
@@ -3048,6 +3091,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         look_x,
         look_y,
         lean_axis,
+        player_defense_roll_multiplier,
     ]
     .iter()
     .any(|value| !value.is_finite())
@@ -3070,7 +3114,11 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         controls,
         reload_pressed != 0,
         flashlight_toggle_pressed != 0,
-        player_defense_skill,
+        FpsHitModifiers {
+            player_defense_skill,
+            player_defense_roll_multiplier,
+            enemy_attack_roll_multipliers: &raw_enemy_attack_roll_multipliers,
+        },
     ) {
         throw_argument(&mut env, error);
         return 0;

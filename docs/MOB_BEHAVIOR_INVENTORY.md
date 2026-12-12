@@ -42,7 +42,7 @@ The Rust enemy brain uses its existing wall-occluded visibility snapshot before 
 
 **Completed in the current Ballistica slice:** the Java snapshot now transfers the exact `Level.solid`, `Level.passable` and `Level.avoid` arrays plus occupied cells for campaign actors that are not registered in Rust. The JNI signatures now consume those arrays in the same order as the Java declarations for both initial session creation and campaign reconciliation. Rust builds the live character-occupancy map from the player, active Rust mobs and the static campaign actor cells, then uses `dungeon_core::ballistics::Ballistica::build(..., MAGIC_BOLT)` to gate long-range caster wind-up/attack reach while preserving geometric sight. A blocked tile or intervening actor prevents the spell wind-up; close-range melee fallback remains separate.
 
-**Still outstanding:** Bless/Hex/Daze, Ascension/champion/FerretTuft hit modifiers, original campaign RNG sequence, `LightningBolt` damage-type/resistance handling, zap particles/audio/animation, death badges and original hero-failure callbacks. The deterministic per-enemy random stream is replay-stable but is not yet the original campaign RNG sequence. This remains partial DM100 parity.
+**Still outstanding:** original campaign RNG sequence, `LightningBolt` damage-type/resistance handling, zap particles/audio/animation, death badges and original hero-failure callbacks. The deterministic per-enemy random stream is replay-stable but is not yet the original campaign RNG sequence. This remains partial DM100 parity.
 
 ## Source-inspected next behavior families
 
@@ -114,3 +114,17 @@ PR #525 (`feat(fps): port DM100 source accuracy roll`) is merged to `main0` as `
 - Rust workflow #1325 and Android workflow #1231 passed. Post-merge mainline Rust workflow #1331 passed; Android workflow #1238 was still running at this update.
 
 This is not full DM100 parity. Exact discrete `Ballistica.MAGIC_BOLT` collision, the remaining `Char.hit` modifiers, campaign RNG sequence, electrical resistance/type, zap visuals/audio and original death/badge callbacks remain outstanding.
+
+## Char.hit roll modifier bridge added on 2026-12-12
+
+The Rust FPS hit check now receives the original campaign multipliers on both sides of the two-uniform-roll comparison, without changing the existing five-integer Mob snapshot or 551-float render-state ABI:
+
+- `Char.fpsAccuracyRollMultiplier()` snapshots Bless (1.25), Hex (0.8), Daze (0.5), every `ChampionEnemy.evasionAndAccuracyFactor()`, Ascension's class modifier and the Hero's BLESS talent bonus for allies.
+- `Hero.fpsDefenseRollMultiplier()` adds the current `FerretTuft.evasionMultiplier()` to the same defender-side effects.
+- `FpsLevelSnapshot` transfers one attacker multiplier per original Mob in the exact stable `enemyRefs` order. The live Hero defense multiplier is transferred separately each frame.
+- Rust still draws attack and defense rolls in the source order, then applies the respective multipliers. Infinite-evasion short-circuiting remains before either random draw; misses still consume no damage/status RNG.
+- The JNI change is limited to the existing `nativeStep` input; campaign Mob record stride, output-state offsets, visual archetypes and campaign RNG ownership are unchanged.
+
+Regression coverage checks exact multiplier application without changing the two-draw RNG progression, rejects non-finite modifiers, and verifies the DM100 Ascension factor changes a deterministic miss into a hit.
+
+**Remaining parity gap:** Rust still uses a stable per-enemy random stream rather than the original campaign-wide Java RNG sequence. This slice completes the `Char.hit` multiplier math, not full campaign RNG parity.

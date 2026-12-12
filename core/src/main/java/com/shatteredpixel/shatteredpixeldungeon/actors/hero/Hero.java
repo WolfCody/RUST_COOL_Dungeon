@@ -134,6 +134,7 @@ import com.shatteredpixel.shatteredpixeldungeon.items.rings.RingOfTenacity;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.Scroll;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.ScrollOfMagicMapping;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfChallenge;
+import com.shatteredpixel.shatteredpixeldungeon.items.trinkets.FerretTuft;
 import com.shatteredpixel.shatteredpixeldungeon.items.trinkets.ThirteenLeafClover;
 import com.shatteredpixel.shatteredpixeldungeon.items.wands.Wand;
 import com.shatteredpixel.shatteredpixeldungeon.items.wands.WandOfLivingEarth;
@@ -606,6 +607,15 @@ public class Hero extends Char {
 	 */
 	public int fpsDefenseSkill() {
 		return computeDefenseSkill(null, false);
+	}
+
+	/**
+	 * Multipliers applied to the defender's Char.hit accuracy roll while Rust
+	 * owns the real-time FPS session. Keep this separate from defenseSkill():
+	 * the legacy formula rolls first and applies these effects afterwards.
+	 */
+	public float fpsDefenseRollMultiplier() {
+		return fpsAccuracyRollMultiplier() * FerretTuft.evasionMultiplier();
 	}
 
 	private int computeDefenseSkill(Char enemy, boolean scheduleRiposte) {

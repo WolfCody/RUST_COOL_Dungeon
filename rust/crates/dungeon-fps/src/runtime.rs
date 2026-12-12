@@ -118,6 +118,11 @@ pub struct FpsStepInput<'a> {
     pub enemy_senses: &'a [FpsEnemySense],
     /// Live campaign-derived Hero defense skill for source-compatible enemy hit rolls.
     pub player_defense_skill: i32,
+    /// Multipliers applied to the defender roll by the original Char.hit rules.
+    pub player_defense_roll_multiplier: f32,
+    /// Optional campaign accuracy modifiers in the stable Rust enemy order.
+    /// An empty slice means all enemies use the neutral multiplier.
+    pub enemy_attack_roll_multipliers: &'a [f32],
 }
 
 /// An enemy and its authoritative health/hitbox state.
@@ -291,6 +296,7 @@ pub enum FpsRuntimeError {
     UnknownEnemySense { enemy_id: u64 },
     DuplicateEnemySense { enemy_id: u64 },
     CampaignSnapshotMismatch { expected: usize, actual: usize },
+    EnemyAttackMultiplierCountMismatch { expected: usize, actual: usize },
     InvalidPlayerStatusEffectDuration,
     Controller(ControllerError),
     Combat(CombatError),
@@ -476,6 +482,21 @@ impl FpsRuntime {
         collision: GridCollision<'_>,
     ) -> Result<FpsRuntimeFrame, FpsRuntimeError> {
         validate_senses(&self.enemies, input.enemy_senses)?;
+        if !input.enemy_attack_roll_multipliers.is_empty()
+            && input.enemy_attack_roll_multipliers.len() != self.enemies.len()
+        {
+            return Err(FpsRuntimeError::EnemyAttackMultiplierCountMismatch {
+                expected: self.enemies.len(),
+                actual: input.enemy_attack_roll_multipliers.len(),
+            });
+        }
+        if input
+            .enemy_attack_roll_multipliers
+            .iter()
+            .any(|value| !value.is_finite() || *value <= 0.0)
+        {
+            return Err(FpsRuntimeError::Enemy(EnemyError::InvalidCombatModifier));
+        }
 
         let mut staged = self.clone();
         let frame = staged.step_inner(input, collision)?;
@@ -663,7 +684,7 @@ impl FpsRuntime {
         let mut enemy_frames = Vec::with_capacity(self.enemies.len());
         let mut enemy_attacks: Vec<EnemyAttackEvent> = Vec::new();
 
-        for enemy in &mut self.enemies {
+        for (enemy_index, enemy) in self.enemies.iter_mut().enumerate() {
             let sense = input
                 .enemy_senses
                 .iter()
@@ -677,6 +698,12 @@ impl FpsRuntime {
                 player_visible: sense.player_visible,
                 magic_bolt_path_clear: sense.magic_bolt_path_clear,
                 player_defense_skill: input.player_defense_skill,
+                player_defense_roll_multiplier: input.player_defense_roll_multiplier,
+                enemy_attack_roll_multiplier: input
+                    .enemy_attack_roll_multipliers
+                    .get(enemy_index)
+                    .copied()
+                    .unwrap_or(1.0),
                 noise: sense.noise,
             };
             let brain_frame = enemy
@@ -824,6 +851,10 @@ impl core::fmt::Display for FpsRuntimeError {
                 f,
                 "campaign sync supplied {actual} enemy records for {expected} FPS actors"
             ),
+            Self::EnemyAttackMultiplierCountMismatch { expected, actual } => write!(
+                f,
+                "enemy attack multiplier snapshot has {actual} entries; expected {expected}"
+            ),
             Self::InvalidPlayerStatusEffectDuration => {
                 f.write_str("campaign status-effect durations must be finite and non-negative")
             }
@@ -884,6 +915,8 @@ mod tests {
             muzzle_position: None,
             enemy_senses: senses,
             player_defense_skill: 5,
+            player_defense_roll_multiplier: 1.0,
+            enemy_attack_roll_multipliers: &[],
         }
     }
 
@@ -943,6 +976,47 @@ mod tests {
         let miss_frame = protected.step(infinite_evasion, collision).unwrap();
         assert!(miss_frame.damage.is_empty());
         assert_eq!(protected.player_health().vitals().hp(), 100);
+    }
+
+    #[test]
+    fn dm100_attack_roll_uses_live_campaign_ascension_multiplier() {
+        let player =
+            PlayerController::new(Vec2::new(10.0, 10.0), 0.0, ControllerConfig::default()).unwrap();
+        let player_health = FpsTargetState::new(1, CharacterVitals::new(100, 100));
+        let weapon = WeaponState::new(AK47_GAMEPLAY_PROFILE, 3, 30).unwrap();
+        let config = EnemyConfig {
+            sight_range: 10.0,
+            attack_range: 7.0,
+            attack_windup_seconds: 0.01,
+            attack_style: EnemyAttackStyle::MagicBolt,
+            attack_damage: 7,
+            attack_skill: 11,
+            attack_damage_range: Some((3, 10)),
+            melee_damage_range: Some((2, 8)),
+            ..EnemyConfig::default()
+        };
+        // This stable actor seed misses with the unmodified 11*2 MAGIC_BOLT
+        // accuracy roll but hits when Ascension's DM100 factor (4.5) is applied.
+        let brain = EnemyBrain::new(44, Vec2::new(10.0, 6.0), config).unwrap();
+        let health = FpsTargetState::new(44, CharacterVitals::new(40, 40));
+        let enemy = FpsEnemyUnit::new(brain, health, 0.4, 0.68, 0.8).unwrap();
+        let mut game = FpsRuntime::new(player, player_health, weapon, COMBAT, vec![enemy]).unwrap();
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let senses = [FpsEnemySense {
+            enemy_id: 44,
+            player_visible: true,
+            magic_bolt_path_clear: true,
+            noise: None,
+        }];
+        let mut step = input(0.01, false, &senses, None);
+        let ascension_multiplier = [4.5_f32];
+        step.enemy_attack_roll_multipliers = &ascension_multiplier;
+        game.step(step, collision).unwrap();
+        step.delta_seconds = 0.25;
+        let frame = game.step(step, collision).unwrap();
+        assert_eq!(frame.damage.len(), 1);
+        assert_eq!(frame.damage[0].event.kind, FpsDamageKind::EnemyMagicBolt);
     }
 
     #[test]
