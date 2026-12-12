@@ -27,6 +27,7 @@ import com.shatteredpixel.shatteredpixeldungeon.items.EquipableItem;
 import com.shatteredpixel.shatteredpixeldungeon.GamesInProgress;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.AscensionChallenge;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Buff;
+import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Cripple;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Degrade;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.FlavourBuff;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Hex;
@@ -571,6 +572,7 @@ public final class RustFpsScene extends PixelScene {
         applyFpsStatusEffect(hero, state, RustFpsBridge.STATUS_VULNERABLE_SECONDS, Vulnerable.class);
         applyFpsStatusEffect(hero, state, RustFpsBridge.STATUS_HEX_SECONDS, Hex.class);
         applyFpsStatusEffect(hero, state, RustFpsBridge.STATUS_DEGRADE_SECONDS, Degrade.class);
+        applyFpsStatusEffect(hero, state, RustFpsBridge.STATUS_CRIPPLE_SECONDS, Cripple.class);
     }
 
     private static <T extends FlavourBuff> void applyFpsStatusEffect(
@@ -1883,6 +1885,7 @@ public final class RustFpsScene extends PixelScene {
             appendDebuffLabel(activeDebuffs, state[RustFpsBridge.STATUS_VULNERABLE_SECONDS], "VULN");
             appendDebuffLabel(activeDebuffs, state[RustFpsBridge.STATUS_HEX_SECONDS], "HEX");
             appendDebuffLabel(activeDebuffs, state[RustFpsBridge.STATUS_DEGRADE_SECONDS], "DEGR");
+            appendDebuffLabel(activeDebuffs, state[RustFpsBridge.STATUS_CRIPPLE_SECONDS], "CRIP");
             if (activeDebuffs.length() > 0) {
                 font.setColor(new Color(0.96f, 0.48f, 0.24f, 1.0f));
                 font.draw(batch, "DEBUFF  " + activeDebuffs,
