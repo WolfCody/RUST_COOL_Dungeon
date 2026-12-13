@@ -267,7 +267,9 @@ impl WeaponAudioEngine {
             .play(sample.clone().with_settings(direct_settings))
             .is_ok()
         {
-            let _ = self.local_body_track.play(sample.with_settings(body_settings));
+            let _ = self
+                .local_body_track
+                .play(sample.with_settings(body_settings));
         }
     }
 
