@@ -302,8 +302,11 @@ public final class RustFpsBridge implements AutoCloseable {
         if (checkpoint) {
             RuntimeDiagnostics.mark("RustFpsBridge: nativeStep " + diagnosticStep + " complete");
         }
+        if (checkpoint) RuntimeDiagnostics.mark("RustFpsBridge: world mesh refresh begin");
         refreshWorldMeshIfChanged(state);
+        if (checkpoint) RuntimeDiagnostics.mark("RustFpsBridge: door panel refresh begin");
         refreshDoorPanelData();
+        if (checkpoint) RuntimeDiagnostics.mark("RustFpsBridge: mesh refresh complete");
     }
 
     private void refreshDoorPanelData() {

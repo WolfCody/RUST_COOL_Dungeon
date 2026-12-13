@@ -93,6 +93,14 @@ public final class RustFpsScene extends PixelScene {
     private RustFpsBridge bridge;
     private FpsAudio audio;
     private FpsFrameLayer frameLayer;
+    private int diagnosticFrames;
+    private boolean hasValidFpsFrame;
+
+    private void markEarlyFrame(String stage) {
+        if (diagnosticFrames <= 8) {
+            com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene frame " + diagnosticFrames + ": " + stage);
+        }
+    }
     private RenderedTextBlock interactionLabel;
     private boolean alphaCreditVisible;
     private FpsTouchInput touchInput;
@@ -183,8 +191,7 @@ public final class RustFpsScene extends PixelScene {
         }
         launchNewRunOnFirstFloor = false;
         launchFpsAfterGeneratedFloor = false;
-        enterFromCurrentLevel();
-        return true;
+        return enterFromCurrentLevel();
     }
 
     /** Open an FPS preview built from the active campaign floor. */
@@ -303,11 +310,21 @@ public final class RustFpsScene extends PixelScene {
         }
     }
 
-    public static void enterFromCurrentLevel() {
+    public static boolean enterFromCurrentLevel() {
         launchNewRunOnFirstFloor = false;
         launchFpsAfterGeneratedFloor = false;
-        pendingLevelSnapshot = FpsLevelSnapshot.captureCurrentFloor();
+        pendingLevelSnapshot = null;
+        try {
+            pendingLevelSnapshot = FpsLevelSnapshot.captureCurrentFloor();
+        } catch (IllegalStateException error) {
+            // InterlevelScene can continue the generated campaign in 2D.
+            // A manual FPS request leaves the current scene intact.
+            com.watabou.utils.RuntimeDiagnostics.mark("FPS entry rejected: " + error.getMessage());
+            ShatteredPixelDungeon.reportException(error);
+            return false;
+        }
         ShatteredPixelDungeon.switchNoFade(RustFpsScene.class);
+        return true;
     }
 
     @Override
@@ -1518,11 +1535,15 @@ public final class RustFpsScene extends PixelScene {
                     && activeLevelSnapshot.isCurrentFloor()
                     ? activeLevelSnapshot.captureCurrentEnemyAttackRollMultipliers()
                     : new float[0];
+            diagnosticFrames++;
+            markEarlyFrame("simulation begin");
             bridge.step(Game.elapsed, forward, right,
                     lookDeltaX, lookDeltaY, leanAxis, sprint, fire, reload,
                     flashlightToggle, weaponSwitch, playerDefenseSkill,
                     playerDefenseRollMultiplier, enemyAttackRollMultipliers);
             float[] state = bridge.state();
+            hasValidFpsFrame = true;
+            markEarlyFrame("simulation and mesh snapshots complete");
             fireInput.afterFrame((int)state[RustFpsBridge.FIXED_STEPS]);
             if (!fireAllowed || state[RustFpsBridge.PLAYER_ALIVE] < 0.5f) {
                 fireInput.clear();
@@ -1531,6 +1552,7 @@ public final class RustFpsScene extends PixelScene {
             // This snapshot belongs to the just-completed Rust step. Dispatch
             // one-shots before legacy campaign callbacks can overwrite the
             // shared snapshot or transition to a different floor.
+            markEarlyFrame("audio begin");
             if (audio != null) {
                 if (activeLevelSnapshot != null) {
                     audio.updateAcousticGrid(activeLevelSnapshot.width,
@@ -1542,6 +1564,7 @@ public final class RustFpsScene extends PixelScene {
                         state[RustFpsBridge.PLAYER_YAW]);
             }
 
+            markEarlyFrame("audio complete; campaign sync begin");
             if (activeLevelSnapshot != null && Dungeon.level != null && Dungeon.hero != null) {
                 // Mirror Rust-owned combat results into the original actor objects
                 // before invoking a legacy cell callback. This allows traps/plants
@@ -1607,6 +1630,7 @@ public final class RustFpsScene extends PixelScene {
                 campaignPositionInitialized = true;
             }
             updateInteractionLabel(state);
+            markEarlyFrame("campaign sync and interaction complete");
 
             // The GPU renderer uses full perspective geometry. DDA remains in
             // Rust for gameplay collision, hitscan and enemy line-of-sight only.
@@ -2132,6 +2156,12 @@ public final class RustFpsScene extends PixelScene {
             }
 
             try {
+                // Noosa draws before update. Do not submit the zero-filled
+                // initial JNI state (including camera and viewmodel matrices).
+                if (!hasValidFpsFrame && runtimeFailure == null) {
+                    Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
+                    return;
+                }
                 float uiScale = Math.max(1.0f, height / 360.0f);
                 // The virtual 360 px baseline keeps the original restrained HUD design
                 // readable on high-density landscape displays without changing its style.
@@ -2151,10 +2181,12 @@ public final class RustFpsScene extends PixelScene {
                             ? new int[0] : activeLevelSnapshot.floorTileVisuals;
                     int[] wallVisuals = activeLevelSnapshot == null
                             ? new int[0] : activeLevelSnapshot.wallTileVisuals;
+                    markEarlyFrame("GPU render begin");
                     gpuRenderer.render(state, bridge.worldMeshVertices(), bridge.ak47GpuVertices(),
                             bridge.doorPanelData(), floorVisuals, wallVisuals, currentItemSpriteIds,
                             activeLevelSnapshot == null ? 0 : activeLevelSnapshot.width,
                             activeLevelSnapshot == null ? null : activeLevelSnapshot.wallTexturePath);
+                    markEarlyFrame("GPU render complete; HUD begin");
                 } catch (RuntimeException error) {
                     runtimeFailure = error;
                     Gdx.app.error("RustFpsScene", "FPS GPU render failed", error);
@@ -2191,7 +2223,9 @@ public final class RustFpsScene extends PixelScene {
             } finally {
                 // FpsGpuRenderer and the LibGDX HUD share Noosa's EGL context.
                 // Restore the complete 2D baseline after the final overlay draw.
+                markEarlyFrame("restore GLES state begin");
                 restore2DRendererState();
+                markEarlyFrame("restore GLES state complete");
             }
 }
 

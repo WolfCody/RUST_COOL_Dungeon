@@ -150,18 +150,21 @@ public final class FpsLevelSnapshot {
         if (level == null || hero == null || !hero.isAlive()) {
             throw new IllegalStateException("An active living dungeon floor is required for FPS preview");
         }
-        ensureOperatorRadio(hero);
-
         int width = level.width();
         int height = level.height();
         long area = (long)width * height;
-        if (width < 10 || height < 10 || area > 65_536L
+        if (width <= 0 || height <= 0 || area > 65_536L
                 || level.map == null || level.map.length != area
                 || level.solid == null || level.solid.length != area
                 || level.passable == null || level.passable.length != area
                 || level.avoid == null || level.avoid.length != area) {
-            throw new IllegalStateException("The current dungeon floor is outside the supported FPS map bounds");
+            throw new IllegalStateException("Invalid FPS floor snapshot: " + width + "x" + height
+                    + ", map=" + (level.map == null ? -1 : level.map.length)
+                    + ", solid=" + (level.solid == null ? -1 : level.solid.length)
+                    + ", passable=" + (level.passable == null ? -1 : level.passable.length)
+                    + ", avoid=" + (level.avoid == null ? -1 : level.avoid.length));
         }
+        ensureOperatorRadio(hero);
 
         // The FPS camera may be entered while the Hero is standing in a
         // closed doorway. Open that exact cell through Level's data/flag path
