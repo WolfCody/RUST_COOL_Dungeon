@@ -306,9 +306,7 @@ impl EnemyBrain {
     /// A near-miss shot interrupts an attack telegraph and briefly forces
     /// the agent into recovery. It never changes health.
     pub fn apply_suppression(&mut self, duration_seconds: f32) {
-        if !duration_seconds.is_finite()
-            || duration_seconds <= 0.0
-            || self.mode == EnemyMode::Dead
+        if !duration_seconds.is_finite() || duration_seconds <= 0.0 || self.mode == EnemyMode::Dead
         {
             return;
         }
