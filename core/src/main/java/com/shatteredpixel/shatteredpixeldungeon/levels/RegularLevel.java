@@ -207,6 +207,8 @@ public abstract class RegularLevel extends Level {
 	private static native int nativeRoomCount(int count, int kind, boolean bonus);
 	private static native int nativeMobLimit(int depth, boolean amulet, boolean large);
 	private static native int nativeItemCount(boolean large, int roll);
+	private static native boolean nativeCachedRationsDue(int depth, float droppedCount, int talentPoints);
+	private static native int nativeLoreTargetFloor(int region, int pagesFound, int totalPages);
 	private static native int nativeRosePetals(int depth, int alreadyDropped);
 	private static native float nativeGuideChance(int depth);
 	private static native int nativeSpyglassCount(float roll, float chance);
@@ -526,9 +528,8 @@ public abstract class RegularLevel extends Level {
 		Random.pushGenerator( Random.Long() );
 			if (Dungeon.hero.hasTalent(Talent.CACHED_RATIONS)){
 				Talent.CachedRationsDropped dropped = Buff.affect(Dungeon.hero, Talent.CachedRationsDropped.class);
-				int targetFloor = (int)(2 + dropped.count());
-				if (dropped.count() > 4) targetFloor++;
-				if (Dungeon.depth >= targetFloor && dropped.count() < 2 + 2*Dungeon.hero.pointsInTalent(Talent.CACHED_RATIONS)){
+				if (nativeCachedRationsDue(Dungeon.depth, dropped.count(),
+						Dungeon.hero.pointsInTalent(Talent.CACHED_RATIONS))){
 					int cell;
 					int tries = 100;
 					boolean valid;
@@ -602,8 +603,8 @@ public abstract class RegularLevel extends Level {
 
 					if (limit == null || !limit.dropped()) {
 
-						float totalPages = 0;
-						float pagesFound = 0;
+						int totalPages = 0;
+						int pagesFound = 0;
 						String pageToDrop = null;
 						for (String page : regionDoc.pageNames()) {
 							totalPages++;
@@ -615,14 +616,10 @@ public abstract class RegularLevel extends Level {
 								pagesFound++;
 							}
 						}
-						float percentComplete = pagesFound / totalPages;
-
-						// initial value is the first floor in a region
-						int targetFloor = 5*(region-1) + 1;
-						targetFloor += Math.round(3*percentComplete);
+						int targetFloor = nativeLoreTargetFloor(region, pagesFound, totalPages);
 
 						//TODO maybe drop last page in boss floor with custom logic?
-						if (Dungeon.depth >= targetFloor){
+						if (pageToDrop != null && targetFloor > 0 && Dungeon.depth >= targetFloor){
 							DocumentPage page = RegionLorePage.pageForDoc(regionDoc);
 							page.page(pageToDrop);
 							int cell = randomDropCell();
