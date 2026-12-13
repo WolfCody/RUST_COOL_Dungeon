@@ -1606,7 +1606,6 @@ impl AndroidFpsSession {
             if frame.weapon.jammed {
                 self.frame_event_flags |= EVENT_WEAPON_JAMMED;
             }
-            self.refresh_door_panel_data();
             if let Some(shot) = frame.weapon.shot {
                 self.frame_event_flags |= if self.active_weapon_saiga {
                     EVENT_SAIGA_SHOT
@@ -1742,6 +1741,9 @@ impl AndroidFpsSession {
             }
         }
 
+        // Only the final door transforms are consumed by the renderer/JNI.
+        // Door collision and animation progress still update every fixed tick.
+        self.refresh_door_panel_data();
         Ok(())
     }
 
