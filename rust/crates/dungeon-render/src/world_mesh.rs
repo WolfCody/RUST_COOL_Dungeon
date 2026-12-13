@@ -1453,7 +1453,13 @@ mod tests {
 
     #[test]
     fn town_furniture_uses_opaque_bounded_geometry_and_respects_tile_identity() {
-        for (x, y, tile) in [(17, 3, 27), (3, 14, 13), (7, 14, 13), (17, 14, 25), (21, 14, 25)] {
+        for (x, y, tile) in [
+            (17, 3, 27),
+            (3, 14, 13),
+            (7, 14, 13),
+            (17, 14, 25),
+            (21, 14, 25),
+        ] {
             let mut vertices = Vec::new();
             assert!(append_town_furniture(&mut vertices, x, y, 0.25, tile).unwrap());
             assert!(vertices.len() >= 4 * 36 * WORLD_VERTEX_STRIDE);
