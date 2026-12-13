@@ -46,6 +46,9 @@ public final class FpsLevelSnapshot {
 
     /** Exact generated Level instance whose campaign snapshot this FPS session owns. */
     private final Level sourceLevel;
+    // FPS-only, non-persistent render probe on a reserved clear courtyard.
+    private final boolean surfaceCarEnabled;
+    private static final int CAR_X = 10, CAR_Y = 4, CAR_W = 4, CAR_H = 2;
     public final int width;
     public final int height;
     /** Original campaign identity; the Java generator remains authoritative. */
@@ -113,6 +116,9 @@ public final class FpsLevelSnapshot {
         this.entranceCell = entranceCell;
         this.exitCell = exitCell;
         this.tileTypes = tileTypes;
+        this.surfaceCarEnabled = sourceLevel instanceof SurfaceTownLevel
+                && width == 25 && height == 19
+                && tileTypes[CAR_Y * width + CAR_X] == Terrain.CUSTOM_DECO;
         this.wallTexturePath = wallTexturePath;
         this.waterTexturePath = sourceLevel.waterTex();
         this.floorTileVisuals = new int[width * height];
@@ -189,6 +195,10 @@ public final class FpsLevelSnapshot {
             // where passability alone would incorrectly treat a door as open.
             solid[cell] = level.solid[cell]
                     || (level.pit != null && level.pit.length == solid.length && level.pit[cell]);
+        }
+
+        if (canPlaceSurfaceCar(level)) {
+            markSurfaceCar(width, tileTypes, solid, ballisticaSolid, passable);
         }
 
         // Resume the exact active floor at the Hero's current cell. The map,
@@ -318,6 +328,43 @@ public final class FpsLevelSnapshot {
                 itemCandidates.size(),
                 backpackData,
                 backpackNames);
+    }
+
+    // Do not alter Level.map, saved tiles, or the 2D generator. Existing saves
+    // with loot, an actor or a non-floor tile in the parking bay omit the probe.
+    private static boolean canPlaceSurfaceCar(Level level) {
+        if (!(level instanceof SurfaceTownLevel) || Dungeon.depth != 0
+                || level.width() != 25 || level.height() != 19) return false;
+        int width = level.width();
+        for (int y = CAR_Y; y < CAR_Y + CAR_H; y++) {
+            for (int x = CAR_X; x < CAR_X + CAR_W; x++) {
+                int cell = y * width + x;
+                if ((level.map[cell] != Terrain.EMPTY && level.map[cell] != Terrain.EMPTY_DECO)
+                        || level.solid[cell] || level.avoid[cell]
+                        || level.heaps.get(cell) != null || level.traps.get(cell) != null
+                        || level.plants.get(cell) != null) return false;
+                for (Mob mob : level.mobs) {
+                    if (mob.isAlive() && mob.pos == cell) return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    // CUSTOM_DECO is an existing solid, non-wall terrain ID. The Rust mesh
+    // recognises the complete surface-only rectangle; normal dungeon props
+    // with the same ID retain their ordinary rendering.
+    private static void markSurfaceCar(int width, int[] tiles, boolean[] collision,
+                                       boolean[] ballisticaSolid, boolean[] passable) {
+        for (int y = CAR_Y; y < CAR_Y + CAR_H; y++) {
+            for (int x = CAR_X; x < CAR_X + CAR_W; x++) {
+                int cell = y * width + x;
+                if (tiles != null) tiles[cell] = Terrain.CUSTOM_DECO;
+                if (collision != null) collision[cell] = true;
+                if (ballisticaSolid != null) ballisticaSolid[cell] = true;
+                if (passable != null) passable[cell] = false;
+            }
+        }
     }
 
     private static float[] capturePlayerStatusEffects(Hero hero) {
@@ -550,7 +597,9 @@ public final class FpsLevelSnapshot {
                 || level.map == null || level.map.length != width * height) {
             throw new IllegalStateException("The active campaign floor no longer matches the FPS snapshot");
         }
-        return level.map.clone();
+        int[] current = level.map.clone();
+        if (surfaceCarEnabled) markSurfaceCar(width, current, null, null, null);
+        return current;
     }
 
     /**
@@ -599,6 +648,7 @@ public final class FpsLevelSnapshot {
             current[cell] = level.solid[cell]
                     || (level.pit != null && level.pit.length == current.length && level.pit[cell]);
         }
+        if (surfaceCarEnabled) markSurfaceCar(width, null, current, null, null);
         return current;
     }
 
@@ -611,11 +661,10 @@ public final class FpsLevelSnapshot {
                 || level.avoid == null || level.avoid.length != area) {
             throw new IllegalStateException("The active campaign Ballistica flags are unavailable");
         }
-        return new boolean[][]{
-                level.solid.clone(),
-                level.passable.clone(),
-                level.avoid.clone()
-        };
+        boolean[] ballisticaSolid = level.solid.clone();
+        boolean[] passable = level.passable.clone();
+        if (surfaceCarEnabled) markSurfaceCar(width, null, null, ballisticaSolid, passable);
+        return new boolean[][]{ballisticaSolid, passable, level.avoid.clone()};
     }
 
     /** Snapshot characters not managed by Rust; their cells still stop Ballistica. */
