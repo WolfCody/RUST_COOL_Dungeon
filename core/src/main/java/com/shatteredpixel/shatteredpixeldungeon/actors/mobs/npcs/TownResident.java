@@ -67,11 +67,11 @@ public class TownResident extends NPC {
         pos = cell;
     }
     @Override public String name() {
-        if (role.isGuard()) return Messages.get(TownResident.class, role.name() + "_name");
-        return role.title;
+        String localized = Messages.get(TownResident.class, role.name() + "_name");
+        return Messages.NO_TEXT_FOUND.equals(localized) ? role.title : localized;
     }
     @Override public String description() {
-        return role.isGuard() ? Messages.get(TownResident.class, "guard_desc") : "A peaceful resident of Wolf Haven.";
+        return role.isGuard() ? Messages.get(TownResident.class, "guard_desc") : Messages.get(TownResident.class, "resident_desc");
     }
     @Override public boolean reset() { return true; }
     @Override public void damage(int amount, Object source) { /* peaceful hub NPC */ }
@@ -88,7 +88,8 @@ public class TownResident extends NPC {
         return true;
     }
     public String nextDialogue() {
-        String line = role.isGuard() ? Messages.get(TownResident.class, role.name() + "_line" + nextLine) : role.lines[nextLine];
+        String line = Messages.get(TownResident.class, role.name() + "_line" + nextLine);
+        if (Messages.NO_TEXT_FOUND.equals(line)) line = role.lines[nextLine];
         nextLine = (nextLine + 1) % role.lines.length;
         return line;
     }
