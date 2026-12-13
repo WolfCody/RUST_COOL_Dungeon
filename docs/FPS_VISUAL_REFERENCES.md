@@ -57,7 +57,7 @@ This is the user's character reference, not a third-party game asset. Preserve t
 
 ### Current implementation
 
-The FPS first-person viewmodel now uses the supplied Black Wolf avatar's camo sleeves, dark furry forearms and paws as a 920-triangle arm-only mesh attached to the weapon. The source has a 62-bone rig but no animation clips; the weapon-ready arm pose is baked, while the existing weapon bob/recoil and support-arm reload motion remain active. This does not add the full body to the FPS camera. A square portrait icon asset is included at `core/src/main/assets/sprites/wolf_operator_portrait.png` and can be used by the FPS HUD. The AK-102 loadout in FPS mode now uses an unlimited reserve; the HUD displays `INF`.
+The FPS first-person viewmodel now uses the supplied Black Wolf avatar's camo sleeves, dark furry forearms and paws as a 920-triangle arm-only mesh attached to the weapon. The source has a 62-bone rig but no animation clips; the weapon-ready arm pose is baked, while the existing weapon bob/recoil and support-arm reload motion remain active. Both arm groups are expanded 1.20× from their weapon-contact anchors, and their albedo is compensated for the foreground pass's 3.2× gain so charcoal fur stays dark and olive camouflage stays olive. The AK finish, world lighting, camera and post-processing are unchanged. This does not add the full body to the FPS camera. A square portrait icon asset is included at `core/src/main/assets/sprites/wolf_operator_portrait.png` and can be used by the FPS HUD. The AK-102 loadout in FPS mode now uses an unlimited reserve; the HUD displays `INF`.
 
 The portrait asset is available for future normal-game UI integration. It is not yet wired into the regular game's hero/class selection screen.
 
