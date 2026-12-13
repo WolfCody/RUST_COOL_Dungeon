@@ -51,6 +51,7 @@ import com.shatteredpixel.shatteredpixeldungeon.levels.HallsBossLevel;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
 import com.shatteredpixel.shatteredpixeldungeon.levels.SurfaceTownLevel;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.Shopkeeper;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.TownResident;
 import com.shatteredpixel.shatteredpixeldungeon.levels.SewerLevel;
 import com.shatteredpixel.shatteredpixeldungeon.levels.VaultLevel;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Terrain;
@@ -88,6 +89,7 @@ public final class RustFpsScene extends PixelScene {
     private static RustFpsScene activeCampaignScene;
     private boolean radioShopOpen;
     private boolean surfaceShopOpen;
+    private TownResident talkingResident;
     private String radioShopStatus = "CHANNEL 03 / ENCRYPTED FIELD SUPPLY";
 
     private static boolean launchNewRunOnFirstFloor;
@@ -207,6 +209,7 @@ public final class RustFpsScene extends PixelScene {
             return;
         }
         scene.surfaceShopOpen = false;
+        scene.talkingResident = null;
         scene.radioShopOpen = true;
         scene.setInventoryOpen(false);
         scene.radioShopStatus = "LINK ESTABLISHED / CHANNEL 03";
@@ -258,11 +261,21 @@ public final class RustFpsScene extends PixelScene {
     }
 
     private void openSurfaceShop() {
+        talkingResident = null;
         surfaceShopOpen = true;
         radioShopOpen = true;
         setInventoryOpen(false);
         clearInputState();
         radioShopStatus = "WELCOME TO WOLF HAVEN / LOCAL PRICES";
+    }
+
+    private void openTownDialogue(TownResident resident) {
+        talkingResident = resident;
+        surfaceShopOpen = false;
+        radioShopOpen = true;
+        setInventoryOpen(false);
+        clearInputState();
+        radioShopStatus = resident.nextDialogue();
     }
 
     private int ammoPrice() { return surfaceShopOpen ? 15 : 25; }
@@ -322,6 +335,7 @@ public final class RustFpsScene extends PixelScene {
     private void closeRadioShop() {
         radioShopOpen = false;
         surfaceShopOpen = false;
+        talkingResident = null;
         setInventoryOpen(false);
         if (frameLayer != null) {
             frameLayer.stopRadioStatic();
@@ -915,6 +929,7 @@ public final class RustFpsScene extends PixelScene {
     private static final int INTERACTION_UNLOCK = 5;
     private static final int INTERACTION_MERCHANT = 6;
     private static final int INTERACTION_BUY = 7;
+    private static final int INTERACTION_TALK = 8;
 
     private static final class FpsInteractionTarget {
         final int cell;
@@ -967,6 +982,9 @@ public final class RustFpsScene extends PixelScene {
             return null;
         }
 
+        if (level instanceof SurfaceTownLevel && ((SurfaceTownLevel)level).residentAt(cell) != null) {
+            return new FpsInteractionTarget(cell, INTERACTION_TALK, "ПОГОВОРИТЬ", null);
+        }
         if (level instanceof SurfaceTownLevel
                 && ((SurfaceTownLevel) level).merchantCell() == cell) {
             return new FpsInteractionTarget(cell, INTERACTION_MERCHANT, "ТОРГОВЕЦ", null);
@@ -1083,6 +1101,13 @@ public final class RustFpsScene extends PixelScene {
             return false;
         }
 
+        if (target.kind == INTERACTION_TALK) {
+            if (!(Dungeon.level instanceof SurfaceTownLevel)) return false;
+            TownResident resident = ((SurfaceTownLevel)Dungeon.level).residentAt(target.cell);
+            if (resident == null) return false;
+            openTownDialogue(resident);
+            return true;
+        }
         if (target.kind == INTERACTION_MERCHANT) {
             if (!(Dungeon.level instanceof SurfaceTownLevel)
                     || ((SurfaceTownLevel)Dungeon.level).merchantCell() != target.cell) return false;
@@ -1973,6 +1998,10 @@ public final class RustFpsScene extends PixelScene {
                 if (FpsHudLayout.RADIO_CLOSE.contains(screenX, screenY, width, height)
                         || (slot >= 0 && Dungeon.quickslot.getItem(slot) instanceof OperatorRadio)) {
                     closeRadioShop();
+                } else if (talkingResident != null) {
+                    if (FpsHudLayout.RADIO_AMMO.contains(screenX, screenY, width, height)) {
+                        radioShopStatus = talkingResident.nextDialogue();
+                    }
                 } else if (FpsHudLayout.RADIO_AMMO.contains(screenX, screenY, width, height)) {
                     buyRadioAmmo();
                 } else if (FpsHudLayout.RADIO_MEDKIT.contains(screenX, screenY, width, height)) {
@@ -2855,23 +2884,25 @@ public final class RustFpsScene extends PixelScene {
             radioUiShapes.setColor(0.018f, 0.020f, 0.022f, 0.97f);
             radioUiShapes.rect(panelX, panelY, panelW, panelH);
             drawActionButton(radioUiShapes, FpsHudLayout.RADIO_AMMO, width, height, false, false);
-            drawActionButton(radioUiShapes, FpsHudLayout.RADIO_MEDKIT, width, height, false, false);
+            if (talkingResident == null) drawActionButton(radioUiShapes, FpsHudLayout.RADIO_MEDKIT, width, height, false, false);
             drawActionButton(radioUiShapes, FpsHudLayout.RADIO_CLOSE, width, height, true, false);
             radioUiShapes.end();
 
             radioUiBatch.begin();
             radioUiFont.setColor(0.90f, 0.86f, 0.76f, 1.0f);
-            drawLabel(radioUiBatch, radioUiFont, (surfaceShopOpen ? "WOLF HAVEN TRADER" : "FIELD RADIO") + " / GOLD " + Dungeon.gold,
+            String heading = talkingResident != null ? talkingResident.name().toUpperCase(java.util.Locale.ROOT)
+                    : (surfaceShopOpen ? "WOLF HAVEN TRADER" : "FIELD RADIO") + " / GOLD " + Dungeon.gold;
+            drawLabel(radioUiBatch, radioUiFont, heading,
                     panelX + pad, height * 0.785f, panelW - 2.0f * pad, Align.center);
             radioUiFont.setColor(0.70f, 0.66f, 0.58f, 1.0f);
             drawLabel(radioUiBatch, radioUiFont, radioShopStatus,
                     panelX + pad, height * 0.712f, panelW - 2.0f * pad, Align.center);
             radioUiFont.setColor(0.88f, 0.83f, 0.69f, 1.0f);
-            drawLabel(radioUiBatch, radioUiFont, "AMMO +30 / " + ammoPrice() + " GOLD",
+            drawLabel(radioUiBatch, radioUiFont, talkingResident != null ? "NEXT TIP" : "AMMO +30 / " + ammoPrice() + " GOLD",
                     FpsHudLayout.RADIO_AMMO, width, height);
-            drawLabel(radioUiBatch, radioUiFont, "MEDKIT / " + medkitPrice() + " GOLD",
+            if (talkingResident == null) drawLabel(radioUiBatch, radioUiFont, "MEDKIT / " + medkitPrice() + " GOLD",
                     FpsHudLayout.RADIO_MEDKIT, width, height);
-            drawLabel(radioUiBatch, radioUiFont, surfaceShopOpen ? "LEAVE SHOP" : "CLOSE RADIO", FpsHudLayout.RADIO_CLOSE, width, height);
+            drawLabel(radioUiBatch, radioUiFont, talkingResident != null ? "END TALK" : surfaceShopOpen ? "LEAVE SHOP" : "CLOSE RADIO", FpsHudLayout.RADIO_CLOSE, width, height);
             radioUiBatch.end();
             drawQuickSlots(width, height);
         }
