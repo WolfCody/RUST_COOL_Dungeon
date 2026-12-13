@@ -81,6 +81,7 @@ public final class RoseQuest {
 
     public static boolean canReunite(Hero hero) {
         return inReturnTown(hero) && hero.roseQuestPhase() == RustRoseQuest.ASCENDED_WITH_ROSE
+                && hero.belongings.getItem(Amulet.class) != null
                 && RustRoseQuest.canReunite(hero.roseQuestPhase(), true, true,
                         findTransferableRose(hero) != null);
     }

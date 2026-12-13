@@ -12,6 +12,7 @@ import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndTitledMessage;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndOptions;
+import com.shatteredpixel.shatteredpixeldungeon.windows.WndRoseVignette;
 import com.shatteredpixel.shatteredpixeldungeon.levels.SurfaceTownLevel;
 import com.shatteredpixel.shatteredpixeldungeon.utils.GLog;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RoseQuest;
@@ -239,7 +240,12 @@ public class TownResident extends NPC {
                     }
                 } else if (index >= 0 && index == rose) {
                     if (offerInnRose()) {
-                        GameScene.show(new WndTitledMessage(sprite(), innText("ending_title"), innText("reunion")));
+                        com.watabou.noosa.Scene scene = com.watabou.noosa.Game.scene();
+                        GameScene.show(new WndRoseVignette(() -> {
+                            if (scene == com.watabou.noosa.Game.scene() && GameScene.isGameSceneActive()) {
+                                GameScene.show(new WndTitledMessage(sprite(), innText("ending_title"), innText("reunion")));
+                            }
+                        }));
                     } else {
                         openInnMenu(innText("rose_unavailable"));
                     }

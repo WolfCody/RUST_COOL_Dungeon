@@ -173,3 +173,84 @@ mod tests {
         }
     }
 }
+
+/// A presentation-only cue. It never advances the saved quest or consumes RNG.
+pub const REUNION_CUE_SECONDS: f32 = 3.05;
+pub const REUNION_CUE_CHANNELS: usize = 6;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ReunionCue {
+    /// Dried sprite, fresh sprite, warm light, drifting motes, lift, emphasis.
+    pub channels: [f32; REUNION_CUE_CHANNELS],
+    pub finished: bool,
+}
+
+pub fn reunion_cue(elapsed: f32) -> ReunionCue {
+    fn ease(elapsed: f32, start: f32, end: f32) -> f32 {
+        let t = ((elapsed - start) / (end - start)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    }
+
+    if !elapsed.is_finite() || elapsed >= REUNION_CUE_SECONDS {
+        return ReunionCue {
+            channels: [0.0; REUNION_CUE_CHANNELS],
+            finished: true,
+        };
+    }
+
+    let enter = ease(elapsed, 0.10, 0.58);
+    let leave = 1.0 - ease(elapsed, 2.48, REUNION_CUE_SECONDS);
+    let reveal = ease(elapsed, 0.88, 1.77);
+    let light = ease(elapsed, 0.75, 1.57) * (1.0 - ease(elapsed, 1.79, 2.85));
+    let motes = ease(elapsed, 0.80, 1.61) * (1.0 - ease(elapsed, 2.21, 2.88));
+    ReunionCue {
+        channels: [
+            enter * (1.0 - reveal) * leave,
+            reveal * leave,
+            light,
+            motes,
+            ease(elapsed, 0.48, 2.31),
+            reveal * (1.0 - ease(elapsed, 1.92, 2.45)),
+        ],
+        finished: false,
+    }
+}
+
+#[cfg(test)]
+mod reunion_cue_tests {
+    use super::*;
+
+    #[test]
+    fn cue_fades_in_reveals_and_returns_control() {
+        assert_eq!(reunion_cue(0.0).channels, [0.0; REUNION_CUE_CHANNELS]);
+        let quiet = reunion_cue(0.62);
+        assert_eq!(quiet.channels[0], 1.0);
+        assert_eq!(quiet.channels[1], 0.0);
+        let revealed = reunion_cue(1.84);
+        assert_eq!(revealed.channels[0], 0.0);
+        assert_eq!(revealed.channels[1], 1.0);
+        let fading = reunion_cue(2.88);
+        assert!(fading.channels[1] > 0.0 && fading.channels[1] < 0.5);
+        assert!(reunion_cue(REUNION_CUE_SECONDS).finished);
+        assert_eq!(
+            reunion_cue(REUNION_CUE_SECONDS).channels,
+            [0.0; REUNION_CUE_CHANNELS]
+        );
+    }
+
+    #[test]
+    fn cue_samples_are_deterministic_bounded_and_fail_closed() {
+        for sample in -120..=480 {
+            let t = sample as f32 / 120.0;
+            let cue = reunion_cue(t);
+            assert_eq!(cue, reunion_cue(t));
+            assert!(cue
+                .channels
+                .iter()
+                .all(|value| value.is_finite() && (0.0..=1.0).contains(value)));
+        }
+        for t in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert!(reunion_cue(t).finished);
+        }
+    }
+}

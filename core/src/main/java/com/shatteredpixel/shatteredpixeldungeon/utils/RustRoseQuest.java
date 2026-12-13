@@ -9,6 +9,7 @@ public final class RustRoseQuest {
     public static final int NOT_STARTED = 0;
     public static final int ASCENDED_WITH_ROSE = 1;
     public static final int REUNITED = 2;
+    public static final int REUNION_CUE_CHANNELS = 6;
 
     private RustRoseQuest() {
     }
@@ -36,6 +37,15 @@ public final class RustRoseQuest {
         RustLibrary.ensureLoaded();
         return nativeReunite(phase, onSurface, interactingWithWidow, hasRestoredUncursedRose);
     }
+
+    /** Samples the visual cue without changing the saved quest. */
+    public static boolean sampleReunionCue(float elapsed, float[] channels) {
+        if (channels == null || channels.length < REUNION_CUE_CHANNELS) return true;
+        RustLibrary.ensureLoaded();
+        return nativeSampleReunionCue(elapsed, channels);
+    }
+
+    private static native boolean nativeSampleReunionCue(float elapsed, float[] channels);
 
     private static native boolean nativeIsRestoredRose(int roseLevel, boolean cursed);
     private static native int nativeOnSurfaceArrival(int phase, boolean completedAscension,
