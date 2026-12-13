@@ -279,7 +279,11 @@ impl WeaponState {
         // A firm, immediate first-person kick; the controller's damped recoil
         // spring settles it between shots rather than snapping the camera back.
         // Game feel: keep the rifle's upward screen motion below the shotgun's.
-        let camera_pitch_impulse = if self.spec.semi_automatic { 0.064 } else { 0.026 };
+        let camera_pitch_impulse = if self.spec.semi_automatic {
+            0.064
+        } else {
+            0.026
+        };
         const CAMERA_YAW_SCALE: f32 = 2.8;
         let pattern = YAW_PATTERN[(self.shot_sequence as usize) % YAW_PATTERN.len()];
         self.shot_sequence = self.shot_sequence.wrapping_add(1);
