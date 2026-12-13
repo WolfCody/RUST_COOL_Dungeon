@@ -44,6 +44,8 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroClass;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroSubClass;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Tengu;
+import com.shatteredpixel.shatteredpixeldungeon.levels.PrisonBossLevel;
 import com.shatteredpixel.shatteredpixeldungeon.items.Amulet;
 import com.shatteredpixel.shatteredpixeldungeon.levels.HallsBossLevel;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
@@ -374,6 +376,10 @@ public final class RustFpsScene extends PixelScene {
             lastCampaignWorldX = activeLevelSnapshot.playerX;
             lastCampaignWorldY = activeLevelSnapshot.playerY;
             campaignPositionInitialized = true;
+            if (Dungeon.level instanceof PrisonBossLevel) {
+                // Disable the reserved Tengu slot until the level actually spawns him.
+                syncCampaignChangesToRust(lastCampaignWorldX, lastCampaignWorldY);
+            }
         }
 
         com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.create: constructing GPU frame layer");
@@ -529,6 +535,9 @@ public final class RustFpsScene extends PixelScene {
 
         Hero hero = Dungeon.hero;
         boolean campaignContentChanged = false;
+        Tengu phaseBoss = null;
+        PrisonBossLevel prison = Dungeon.level instanceof PrisonBossLevel
+                ? (PrisonBossLevel)Dungeon.level : null;
         Mob[] originalMobs = activeLevelSnapshot.enemyRefs;
         if (originalMobs != null) {
             int enemyCount = Math.max(0, Math.min(RustFpsBridge.MAX_ENEMIES,
@@ -536,7 +545,7 @@ public final class RustFpsScene extends PixelScene {
             int restoreCount = Math.min(enemyCount, originalMobs.length);
             for (int index = 0; index < restoreCount; index++) {
                 Mob mob = originalMobs[index];
-                if (mob == null || !mob.isAlive()) {
+                if (mob == null || !Dungeon.level.mobs.contains(mob) || !mob.isAlive()) {
                     continue;
                 }
 
@@ -544,6 +553,22 @@ public final class RustFpsScene extends PixelScene {
                         + index * RustFpsBridge.ENEMY_DATA_STRIDE;
                 int restoredMobHp = Math.max(0, Math.min(mob.HT,
                         Math.round(state[base + 2])));
+                if (mob instanceof Tengu && prison != null && mob == prison.fpsTengu()) {
+                    int mobCell = nearestCampaignWalkableCell(state[base], state[base + 1]);
+                    if (mobCell >= 0) mob.pos = mobCell;
+                    if (prison.state() == PrisonBossLevel.State.FIGHT_START
+                            && (state[base + 3] < 0.5f || restoredMobHp <= mob.HT / 2)) {
+                        mob.HP = mob.HT / 2;
+                        phaseBoss = (Tengu)mob;
+                    } else if (prison.state() == PrisonBossLevel.State.FIGHT_ARENA
+                            && (state[base + 3] < 0.5f || restoredMobHp <= 0)) {
+                        mob.HP = 0;
+                        phaseBoss = (Tengu)mob;
+                    } else {
+                        mob.HP = restoredMobHp;
+                    }
+                    continue;
+                }
                 if (state[base + 3] < 0.5f || restoredMobHp <= 0) {
                     int deathCell = mob.pos;
                     mob.HP = 0;
@@ -587,6 +612,15 @@ public final class RustFpsScene extends PixelScene {
         }
         hero.HP = restoredHp;
         applyFpsStatusEffects(hero, state);
+        if (phaseBoss != null) {
+            // Progress after mirroring the hero: victory relocates the hero and boss,
+            // restores the prison map, drops rewards, and opens the exit.
+            prison.progress();
+            if (prison.state() == PrisonBossLevel.State.WON) {
+                dropFpsSalvageGold(phaseBoss, phaseBoss.pos);
+            }
+            campaignContentChanged = true;
+        }
         return campaignContentChanged;
     }
 
@@ -768,6 +802,8 @@ public final class RustFpsScene extends PixelScene {
             // Door.enter() calls GameScene.updateMap()/Dungeon.observe(), which
             // can dereference legacy CharSprite objects while the FPS scene owns
             // the render loop. Update only the authoritative Level data here.
+            PrisonBossLevel.State phaseBeforeEntry = level instanceof PrisonBossLevel
+                    ? ((PrisonBossLevel)level).state() : null;
             if (activeLevelSnapshot != null && level.map[cell] == Terrain.DOOR) {
                 activeLevelSnapshot.openDoorForFps(cell);
             } else {
@@ -783,7 +819,8 @@ public final class RustFpsScene extends PixelScene {
             if (!hero.isAlive()) {
                 break;
             }
-            if (hero.pos != cell) {
+            if (hero.pos != cell || (level instanceof PrisonBossLevel
+                    && phaseBeforeEntry != ((PrisonBossLevel)level).state())) {
                 // Original traps/plant effects may relocate the Hero. Stop
                 // walking the stale segment and let Rust adopt the new cell.
                 campaignCellTeleported = true;
@@ -1569,11 +1606,20 @@ public final class RustFpsScene extends PixelScene {
                 // Mirror Rust-owned combat results into the original actor objects
                 // before invoking a legacy cell callback. This allows traps/plants
                 // to see the current HP and position of nearby campaign mobs.
+                PrisonBossLevel prison = Dungeon.level instanceof PrisonBossLevel
+                        ? (PrisonBossLevel)Dungeon.level : null;
+                PrisonBossLevel.State phaseBeforeSync = prison == null ? null : prison.state();
                 boolean campaignContentChanged = syncRustActorsToCampaign(state);
+                boolean phaseChanged = prison != null && phaseBeforeSync != prison.state();
                 float endX = state[RustFpsBridge.PLAYER_X];
                 float endY = state[RustFpsBridge.PLAYER_Y];
 
-                if (campaignPositionInitialized && Dungeon.hero.isAlive()) {
+                if (phaseChanged && Dungeon.hero.isAlive()) {
+                    // Do not replay movement through the obsolete pre-transition map.
+                    endX = Dungeon.hero.pos % activeLevelSnapshot.width + 0.5f;
+                    endY = Dungeon.hero.pos / activeLevelSnapshot.width + 0.5f;
+                }
+                if (!phaseChanged && campaignPositionInitialized && Dungeon.hero.isAlive()) {
                     boolean enteredCell = processCampaignCellEntries(
                             lastCampaignWorldX, lastCampaignWorldY, endX, endY);
                     if (launchFpsAfterGeneratedFloor) {
