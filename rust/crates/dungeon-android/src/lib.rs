@@ -4,6 +4,7 @@
 //! seed parser remains platform-independent and is exercised by its own
 //! deterministic compatibility tests.
 
+mod ballistica_jni;
 mod fps_runtime;
 mod game_mode;
 mod patch_jni;
