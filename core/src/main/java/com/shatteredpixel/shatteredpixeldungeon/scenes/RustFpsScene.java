@@ -167,6 +167,8 @@ public final class RustFpsScene extends PixelScene {
     private int selectedBackpackIndex = -1;
     private String backpackStatus = "SELECT AN ITEM";
     private Item assigningQuickSlotItem;
+    private String fpsHudFeedback;
+    private float fpsHudFeedbackSeconds;
     // Short-lived tactical HUD feedback; gameplay state remains Rust-authoritative.
     private float previousHudHp = -1.0f;
     private final float[] previousEnemyHp = new float[RustFpsBridge.MAX_ENEMIES];
@@ -499,11 +501,14 @@ public final class RustFpsScene extends PixelScene {
             } else {
                 openRadioShop();
             }
+            showFpsHudFeedback("FIELD RADIO");
         } else if (item instanceof RadioMedkit) {
             useRadioMedkitInternal((RadioMedkit)item);
+            showFpsHudFeedback(radioShopStatus);
         } else if (item instanceof EquipableItem) {
             equipCampaignItem((EquipableItem)item);
             radioShopStatus = backpackStatus;
+            showFpsHudFeedback(backpackStatus);
         } else if (item instanceof Bag && Dungeon.hero.belongings.contains(item)) {
             inventoryOpen = true;
             backpackView = Dungeon.hero.belongings.backpack;
@@ -513,7 +518,14 @@ public final class RustFpsScene extends PixelScene {
             openSelectedQuickSlotBag((Bag)item);
         } else if (item != null) {
             radioShopStatus = "NO SAFE FPS ACTION FOR THIS QUICK SLOT ITEM";
+            showFpsHudFeedback(radioShopStatus);
         }
+    }
+
+    private void showFpsHudFeedback(String message) {
+        if (message == null || message.isEmpty()) return;
+        fpsHudFeedback = message;
+        fpsHudFeedbackSeconds = 1.65f;
     }
 
     private void syncCampaignStateBack() {
@@ -1133,6 +1145,7 @@ public final class RustFpsScene extends PixelScene {
         Item.updateQuickslot();
         assigningQuickSlotItem = null;
         backpackStatus = "ASSIGNED TO QUICK SLOT " + (slot + 1);
+        showFpsHudFeedback(backpackStatus);
         return true;
     }
 
@@ -1173,6 +1186,7 @@ public final class RustFpsScene extends PixelScene {
             Item.updateQuickslot();
             backpackStatus = hero.belongings.contains(item)
                     ? "EQUIPMENT STORED IN FIELD PACK" : "EQUIPMENT DROPPED / PACK FULL";
+            showFpsHudFeedback(backpackStatus);
             selectedBackpackIndex = -1;
             assigningQuickSlotItem = null;
             return true;
@@ -1243,6 +1257,7 @@ public final class RustFpsScene extends PixelScene {
         selectedBackpackIndex = -1;
         assigningQuickSlotItem = null;
         backpackStatus = "EQUIPPED: " + item.name().toUpperCase(java.util.Locale.ROOT);
+        showFpsHudFeedback(backpackStatus);
         return true;
     }
 
@@ -2478,6 +2493,14 @@ public final class RustFpsScene extends PixelScene {
                 font.setColor(Color.WHITE);
                 font.draw(batch, "YOU DIED  -  BACK TO MENU", width * 0.35f, height * 0.48f);
             }
+            if (fpsHudFeedback != null && fpsHudFeedbackSeconds > 0.0f) {
+                font.setColor(new Color(0.83f, 0.78f, 0.66f,
+                        Math.min(1.0f, fpsHudFeedbackSeconds * 1.5f)));
+                String message = fpsHudFeedback.length() > 34
+                        ? fpsHudFeedback.substring(0, 31) + "..." : fpsHudFeedback;
+                font.draw(batch, message, width * 0.5f - 78.0f * uiScale,
+                        height * 0.235f);
+            }
 
             drawThreatCompass(batch, font, state, width, height, uiScale);
             drawTargetReadout(batch, font, state, width, height, uiScale);
@@ -2530,6 +2553,8 @@ public final class RustFpsScene extends PixelScene {
             float dt = Math.max(0.0f, Math.min(0.1f, deltaSeconds));
             damageFlashSeconds = Math.max(0.0f, damageFlashSeconds - dt);
             hitMarkerSeconds = Math.max(0.0f, hitMarkerSeconds - dt);
+            fpsHudFeedbackSeconds = Math.max(0.0f, fpsHudFeedbackSeconds - dt);
+            if (fpsHudFeedbackSeconds <= 0.0f) fpsHudFeedback = null;
             float hp = state[RustFpsBridge.PLAYER_HP];
             if (previousHudHp >= 0.0f && hp < previousHudHp) {
                 damageFlashSeconds = 0.42f;
@@ -2766,6 +2791,12 @@ public final class RustFpsScene extends PixelScene {
                     if (!label.matches("\\p{ASCII}*")) label = item.getClass().getSimpleName();
                     if (label.length() > 6) label = label.substring(0, 6);
                     radioUiFont.draw(radioUiBatch, label, x + 5.0f * sx, slotY + slotH * 0.42f);
+                }
+                if (item instanceof EquipableItem && Dungeon.hero != null
+                        && item.isEquipped(Dungeon.hero)) {
+                    radioUiFont.setColor(0.88f, 0.73f, 0.45f, 1.0f);
+                    radioUiFont.draw(radioUiBatch, "W", x + slotW - 12.0f * sx,
+                            slotY + slotH - 4.0f * sy);
                 }
             }
             radioUiBatch.end();
