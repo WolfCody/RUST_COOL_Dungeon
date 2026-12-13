@@ -1303,7 +1303,7 @@ mod tests {
             direction: Vec3::new(1.0, 0.0, 0.0),
         };
 
-        let mut rifle = make_game(AK102_GAMEPLAY_PROFILE);
+        let mut rifle = make_game(AK47_GAMEPLAY_PROFILE);
         let mut rifle_input = input(STEP, true, &senses, None);
         rifle_input.aim_ray_override = Some(side_ray);
         let rifle_frame = rifle.step(rifle_input, collision).unwrap();
