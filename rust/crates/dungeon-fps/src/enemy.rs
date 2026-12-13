@@ -317,6 +317,22 @@ impl EnemyBrain {
         self.velocity.y *= 0.25;
     }
 
+    /// A confirmed player hit interrupts a telegraphed attack and briefly
+    /// staggers the enemy. A lethal hit must use `mark_dead` instead.
+    pub fn apply_hit_stagger(&mut self, duration_seconds: f32) {
+        if !duration_seconds.is_finite()
+            || duration_seconds <= 0.0
+            || self.mode == EnemyMode::Dead
+        {
+            return;
+        }
+        self.mode = EnemyMode::Recovering;
+        self.timer_remaining = self.timer_remaining.max(duration_seconds);
+        self.windup_target_id = None;
+        self.velocity.x *= 0.12;
+        self.velocity.y *= 0.12;
+    }
+
     /// Mark the agent dead after the authoritative health system reports death.
     pub fn mark_dead(&mut self) {
         self.mode = EnemyMode::Dead;
@@ -1423,6 +1439,23 @@ mod tests {
         assert_eq!(frame.mode, EnemyMode::Chasing);
         assert!((frame.position.x - 2.0).abs() < 0.0001);
         assert_eq!(frame.velocity.x, 0.0);
+    }
+
+    #[test]
+    #[test]
+        fn player_hit_stagger_interrupts_attack_windup() {
+        let mut ai = EnemyBrain::new(9, Vec2::new(4.0, 4.0), EnemyConfig::default()).unwrap();
+        ai.mode = EnemyMode::WindingUp;
+        ai.timer_remaining = 0.8;
+        ai.windup_target_id = Some(1);
+        ai.velocity = Vec2::new(2.0, 1.0);
+
+        ai.apply_hit_stagger(0.24);
+
+        assert_eq!(ai.mode(), EnemyMode::Recovering);
+        assert_eq!(ai.windup_target_id, None);
+        assert!(ai.timer_remaining >= 0.24);
+        assert!(ai.velocity.length() < Vec2::new(2.0, 1.0).length());
     }
 
     #[test]
