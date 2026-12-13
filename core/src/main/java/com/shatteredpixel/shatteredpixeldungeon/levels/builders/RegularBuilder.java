@@ -167,15 +167,9 @@ public abstract class RegularBuilder extends Builder {
 			if (selected < 0) return false;
 			curr = branchable.get(selected);
 			
-			int connectingRooms = Random.chances(connectionChances);
-			if (connectingRooms == -1){
-				connectionChances = connChances.clone();
-				connectingRooms = Random.chances(connectionChances);
-			}
-			// A malformed chance table must fail generation, not index -1.
-			if (connectingRooms < 0 || connectingRooms >= connectionChances.length) return false;
-			connectionChances[connectingRooms]--;
-			
+			int connectingRooms = drawTunnelCount(connChances, connectionChances);
+			if (connectingRooms < 0) return false;
+
 			for (int j = 0; j < connectingRooms; j++){
 				ConnectionRoom t = r instanceof SecretRoom ? new MazeConnectionRoom() : ConnectionRoom.createRoom();
 				tries = 3;
@@ -243,6 +237,14 @@ public abstract class RegularBuilder extends Builder {
 		return true;
 	}
 	
+	// Rust owns weighted-bag reset and consumption; Java retains room factories.
+	protected static int drawTunnelCount(float[] original, float[] remaining) {
+		RustLibrary.ensureLoaded();
+		return nativeDrawTunnelCount(original, remaining);
+	}
+
+	private static native int nativeDrawTunnelCount(float[] original, float[] remaining);
+
 	private static native int nativeSelectBranchCandidate(boolean[] connectors, boolean secret);
 
 	protected float randomBranchAngle( Room r ){

@@ -3,8 +3,10 @@
 
 use dungeon_core::{
     regular_builder::{
-        select_branch_candidate, setup_regular_builder, RegularBuilderError, RegularRoomDescriptor,
+        draw_tunnel_count, select_branch_candidate, setup_regular_builder, RegularBuilderError,
+        RegularRoomDescriptor,
     },
+    rng::weighted_index,
     room_layout::{Room, RoomBounds, RoomGraph, RoomId},
     room_placement::RoomSizeLimits,
 };
@@ -215,9 +217,122 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_buil
     }
 }
 
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_builders_RegularBuilder_nativeDrawTunnelCount(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    original: JFloatArray<'_>,
+    remaining: JFloatArray<'_>,
+) -> jint {
+    let result = (|| -> Result<jint, String> {
+        let len = env
+            .get_array_length(&original)
+            .map_err(|error| error.to_string())? as usize;
+        if len
+            != env
+                .get_array_length(&remaining)
+                .map_err(|e| e.to_string())? as usize
+        {
+            return Ok(-1);
+        }
+        let mut initial = vec![0.0; len];
+        let mut weights = vec![0.0; len];
+        env.get_float_array_region(&original, 0, &mut initial)
+            .map_err(|e| e.to_string())?;
+        env.get_float_array_region(&remaining, 0, &mut weights)
+            .map_err(|e| e.to_string())?;
+        if initial.iter().chain(&weights).any(|v| !v.is_finite()) {
+            return Ok(-1);
+        }
+        let mut failure = None;
+        let selected = draw_tunnel_count(&initial, &mut weights, |chances| {
+            if failure.is_some() {
+                return -1;
+            }
+            // Rust owns the weighted calculation. Only the existing seeded
+            // float draw crosses back into Java, and only for a positive bag.
+            weighted_index(chances, |total| {
+                let args = [JValue::Float(total)];
+                match env
+                    .call_static_method(RANDOM, "Float", "(F)F", &args)
+                    .and_then(|value| value.f())
+                {
+                    Ok(roll) => roll,
+                    Err(error) => {
+                        failure = Some(error.to_string());
+                        f32::NAN
+                    }
+                }
+            })
+            .map_or(-1, |index| index as jint)
+        });
+        if let Some(error) = failure {
+            return Err(error);
+        }
+        env.set_float_array_region(&remaining, 0, &weights)
+            .map_err(|e| e.to_string())?;
+        Ok(selected.map_or(-1, |index| index as jint))
+    })();
+    match result {
+        Ok(index) => index,
+        Err(error) => {
+            if !env.exception_check().unwrap_or(true) {
+                super::throw_illegal_argument(&mut env, error);
+            }
+            -1
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tunnel_weight_selection_skips_depleted_draw_and_preserves_boundaries() {
+        assert_eq!(weighted_index(&[0.0, -1.0], |_| panic!()), None);
+        let weights = [2.0, -1.0, 1.0];
+        assert_eq!(
+            weighted_index(&weights, |sum| {
+                assert_eq!(sum, 3.0);
+                0.0
+            }),
+            Some(0)
+        );
+        assert_eq!(weighted_index(&weights, |_| 2.0), Some(2));
+        assert_eq!(weighted_index(&weights, |_| 3.0), None);
+    }
+
+    #[test]
+    fn tunnel_bag_consumes_and_resets_without_extra_draws() {
+        let original = [2.0, 1.0, 0.0];
+        let mut remaining = original;
+        let mut seen = Vec::new();
+        let count = draw_tunnel_count(&original, &mut remaining, |weights| {
+            seen.push(weights.to_vec());
+            1
+        })
+        .unwrap();
+        assert_eq!(count, 1);
+        assert_eq!(remaining, [2.0, 0.0, 0.0]);
+        assert_eq!(seen, [original.to_vec()]);
+
+        remaining = [0.0, -1.0, 0.0];
+        seen.clear();
+        let mut draws = [-1, 0].into_iter();
+        let count = draw_tunnel_count(&original, &mut remaining, |weights| {
+            seen.push(weights.to_vec());
+            draws.next().unwrap()
+        })
+        .unwrap();
+        assert_eq!(count, 0);
+        assert_eq!(remaining, [1.0, 1.0, 0.0]);
+        assert_eq!(seen, [vec![0.0, -1.0, 0.0], original.to_vec()]);
+        assert!(draw_tunnel_count(&[], &mut [], |_| panic!()).is_err());
+        assert!(draw_tunnel_count(&original, &mut remaining, |_| 3).is_err());
+        assert!(draw_tunnel_count(&original, &mut remaining, |_| -1).is_err());
+    }
 
     #[test]
     fn branch_selection_preserves_rejected_draws_and_bounds_retries() {

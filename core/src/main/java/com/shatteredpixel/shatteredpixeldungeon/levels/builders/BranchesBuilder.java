@@ -57,12 +57,8 @@ public class BranchesBuilder extends RegularBuilder {
 			Room prev = entrance;
 			Room r = mainPathRooms.get(0);
 
-			int tunnels = Random.chances(pathTunnels);
-			if (tunnels == -1){
-				pathTunnels = pathTunnelChances.clone();
-				tunnels = Random.chances(pathTunnels);
-			}
-			pathTunnels[tunnels]--;
+			int tunnels = drawTunnelCount(pathTunnelChances, pathTunnels);
+			if (tunnels < 0) return null;
 
 			for (int j = 0; j < tunnels; j++){
 				ConnectionRoom t = ConnectionRoom.createRoom();

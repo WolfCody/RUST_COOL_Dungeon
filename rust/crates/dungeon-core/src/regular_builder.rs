@@ -193,6 +193,29 @@ pub fn select_branch_candidate(
     Ok(None)
 }
 
+/// Consume one tunnel count from a weighted bag. The callback owns the
+/// original RNG stream; depleted weights reset before the second draw.
+pub fn draw_tunnel_count(
+    original: &[f32],
+    remaining: &mut [f32],
+    mut choose: impl FnMut(&[f32]) -> i32,
+) -> Result<usize, RegularBuilderError> {
+    if original.len() != remaining.len() || original.is_empty() {
+        return Err(RegularBuilderError::InvalidChanceIndex(-1));
+    }
+    let mut index = choose(remaining);
+    if index == -1 {
+        remaining.copy_from_slice(original);
+        index = choose(remaining);
+    }
+    let selected = usize::try_from(index)
+        .ok()
+        .filter(|&index| index < remaining.len())
+        .ok_or(RegularBuilderError::InvalidChanceIndex(index))?;
+    remaining[selected] -= 1.0;
+    Ok(selected)
+}
+
 /// RNG calls and room construction required by RegularBuilder.createBranches.
 /// Implementations should delegate to the same Java-compatible RNG adapter.
 pub trait RegularBuilderRandom {
@@ -283,20 +306,11 @@ pub fn create_regular_branches<R: RegularBuilderRandom>(
         };
         let current_id = branchable[selected];
 
-        let mut connection_count = random
-            .borrow_mut()
-            .choose_connection_count(&connection_chances);
-        if connection_count == -1 {
-            connection_chances.clone_from_slice(original_connection_chances);
-            connection_count = random
-                .borrow_mut()
-                .choose_connection_count(&connection_chances);
-        }
-        if connection_count < 0 || connection_count as usize >= connection_chances.len() {
-            return Err(RegularBuilderError::InvalidChanceIndex(connection_count));
-        }
-        connection_chances[connection_count as usize] -= 1.0;
-        let desired_connectors = connection_count as usize;
+        let desired_connectors = draw_tunnel_count(
+            original_connection_chances,
+            &mut connection_chances,
+            |chances| random.borrow_mut().choose_connection_count(chances),
+        )?;
 
         let mut branch_connectors = Vec::with_capacity(desired_connectors);
         let mut current_id = current_id;

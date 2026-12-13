@@ -331,27 +331,9 @@ impl RandomStack {
     /// zero/non-finite. NaN weights propagate to an invalid total and produce
     /// `None`, rather than silently altering the caller's probabilities.
     pub fn chances(&mut self, weights: &[f32], use_generator_stack: bool) -> Option<usize> {
-        let mut total = 0.0_f32;
-        for &weight in weights {
-            if weight.is_nan() {
-                return None;
-            }
-            total += weight.max(0.0);
-        }
-
-        if total <= 0.0 || !total.is_finite() {
-            return None;
-        }
-
-        let roll = self.float_below(total, use_generator_stack);
-        let mut cumulative = 0.0_f32;
-        for (index, &weight) in weights.iter().enumerate() {
-            cumulative += weight.max(0.0);
-            if roll < cumulative {
-                return Some(index);
-            }
-        }
-        None
+        weighted_index(weights, |total| {
+            self.float_below(total, use_generator_stack)
+        })
     }
 
     /// In-place Fisher-Yates shuffle matching the legacy int-array overload.
@@ -362,6 +344,32 @@ impl RandomStack {
             values.swap(index, index + offset);
         }
     }
+}
+
+/// Shared legacy weighted selection with an injected RNG draw.
+/// Empty/depleted bags do not consume a random number.
+pub fn weighted_index(weights: &[f32], mut draw_below: impl FnMut(f32) -> f32) -> Option<usize> {
+    let mut total = 0.0_f32;
+    for &weight in weights {
+        if weight.is_nan() {
+            return None;
+        }
+        total += weight.max(0.0);
+    }
+
+    if total <= 0.0 || !total.is_finite() {
+        return None;
+    }
+
+    let roll = draw_below(total);
+    let mut cumulative = 0.0_f32;
+    for (index, &weight) in weights.iter().enumerate() {
+        cumulative += weight.max(0.0);
+        if roll < cumulative {
+            return Some(index);
+        }
+    }
+    None
 }
 
 #[cfg(test)]
