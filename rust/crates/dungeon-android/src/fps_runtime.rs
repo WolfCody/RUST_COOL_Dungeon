@@ -64,7 +64,9 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     let mut state = [0.0; 4];
     let mut obstacles = vec![0; area];
     if env.get_float_array_region(&pose, 0, &mut state).is_err()
-        || env.get_boolean_array_region(&blocked, 0, &mut obstacles).is_err()
+        || env
+            .get_boolean_array_region(&blocked, 0, &mut obstacles)
+            .is_err()
     {
         return 0;
     }

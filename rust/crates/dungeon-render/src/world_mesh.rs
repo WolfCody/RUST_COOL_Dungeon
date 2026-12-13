@@ -197,10 +197,12 @@ pub fn build_campaign_grid_mesh(
     let surface_car = depth == 0
         && width == 25
         && height == 19
-        && (4..6).all(|y| (10..14).all(|x| {
-            let cell = y * width + x;
-            solid[cell] && tile_types[cell] == 23
-        }));
+        && (4..6).all(|y| {
+            (10..14).all(|x| {
+                let cell = y * width + x;
+                solid[cell] && tile_types[cell] == 23
+            })
+        });
     for y in 0..height {
         for x in 0..width {
             let index = y * width + x;
@@ -945,7 +947,6 @@ fn append_profile(
     Ok(())
 }
 
-
 const CAR_BODY: [f32; 4] = [0.055, 0.063, 0.072, PROP_MATERIAL];
 const CAR_WHITE: [f32; 4] = [0.86, 0.86, 0.82, PROP_MATERIAL];
 const CAR_GLASS: [f32; 4] = [0.13, 0.24, 0.29, PROP_MATERIAL];
@@ -1026,7 +1027,10 @@ fn append_surface_car(vertices: &mut Vec<f32>, floor: f32) -> Result<(), WorldMe
         ([b, f, g, c], [1.0, 0.0, 0.0]),
         ([a, e, h, d], [-1.0, 0.0, 0.0]),
     ] {
-        let edge = cross(subtract(points[1], points[0]), subtract(points[2], points[0]));
+        let edge = cross(
+            subtract(points[1], points[0]),
+            subtract(points[2], points[0]),
+        );
         let length = dot(edge, edge).sqrt();
         let sign = if dot(edge, outward) < 0.0 { -1.0 } else { 1.0 };
         let normal = [
@@ -1093,12 +1097,7 @@ fn append_surface_car(vertices: &mut Vec<f32>, floor: f32) -> Result<(), WorldMe
             p(13.84, y + 0.30, 0.80),
             CAR_WHITE,
         )?;
-        append_solid_box(
-            vertices,
-            p(10.16, y, 0.58),
-            p(10.21, y + 0.30, 0.78),
-            red,
-        )?;
+        append_solid_box(vertices, p(10.16, y, 0.58), p(10.21, y + 0.30, 0.78), red)?;
     }
     append_solid_box(
         vertices,
@@ -1545,8 +1544,7 @@ mod tests {
         )
         .unwrap();
         let car = mesh.vertices.chunks_exact(WORLD_VERTEX_STRIDE).filter(|v| {
-            v[11] == 0.74 && v[0] >= 10.0 && v[0] <= 14.0
-                && v[1] >= 4.0 && v[1] <= 6.0
+            v[11] == 0.74 && v[0] >= 10.0 && v[0] <= 14.0 && v[1] >= 4.0 && v[1] <= 6.0
         });
         let points: Vec<_> = car.collect();
         assert!(points.len() > 500 && points.len() < 2500);
@@ -1558,9 +1556,10 @@ mod tests {
             width, height, &solid, &tiles, &floors, &ceilings, &stairs, 1,
         )
         .unwrap();
-        assert!(!dungeon.vertices.chunks_exact(WORLD_VERTEX_STRIDE).any(|v| {
-            v[11] == 0.74 && v[8] == CAR_WHITE[0]
-        }));
+        assert!(!dungeon
+            .vertices
+            .chunks_exact(WORLD_VERTEX_STRIDE)
+            .any(|v| { v[11] == 0.74 && v[8] == CAR_WHITE[0] }));
     }
 
     #[test]
