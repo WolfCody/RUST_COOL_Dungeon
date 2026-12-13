@@ -695,6 +695,19 @@ impl FpsRuntime {
             damage.push(FpsDamageFeedback::from_resolution(event, resolution));
         }
 
+        // A live rifle/shotgun report suppresses nearby hostiles along the
+        // actually visible segment. The first impact and the nearest wall cap
+        // the segment, so targets behind cover are never affected.
+        if weapon_frame.shot.is_some() {
+            suppress_enemies_near_shot_path(
+                &mut self.enemies,
+                aim_ray,
+                self.combat_profile.max_range,
+                input.wall_distance,
+                first_target_impact,
+            );
+        }
+
         let player_position = self.player.position();
         let player_id = self.player_health.target_id();
         let player_alive_before_projectiles = self.player_health.vitals().is_alive();
@@ -961,6 +974,56 @@ impl FpsRuntime {
     }
 }
 
+/// Suppress living enemies close to the visible hitscan segment. The segment
+/// ends at the first actor or blocking wall; the target actually hit is excluded.
+fn suppress_enemies_near_shot_path(
+    enemies: &mut [FpsEnemyUnit],
+    ray: AimRay,
+    max_range: f32,
+    wall_distance: Option<f32>,
+    first_impact: Option<ShotImpact>,
+) {
+    let Ok(direction) = ray.direction.normalized() else {
+        return;
+    };
+    let mut segment_end = wall_distance.unwrap_or(max_range).min(max_range);
+    if let Some(impact) = first_impact {
+        segment_end = segment_end.min(impact.hit.distance);
+    }
+    if !segment_end.is_finite() || segment_end <= 0.0 {
+        return;
+    }
+
+    const SUPPRESSION_MARGIN: f32 = 0.55;
+    const RECOVERY_SECONDS: f32 = 0.42;
+    let hit_target = first_impact.map(|impact| impact.hit.target_id);
+    for enemy in enemies {
+        if !enemy.health.vitals().is_alive() || Some(enemy.id()) == hit_target {
+            continue;
+        }
+        let hitbox = enemy.hitbox();
+        let dx = hitbox.center.x - ray.origin.x;
+        let dy = hitbox.center.y - ray.origin.y;
+        let dz = hitbox.center.z - ray.origin.z;
+        let along = dx * direction.x + dy * direction.y + dz * direction.z;
+        if !(0.0..=segment_end).contains(&along) {
+            continue;
+        }
+
+        let closest_x = ray.origin.x + direction.x * along;
+        let closest_y = ray.origin.y + direction.y * along;
+        let closest_z = ray.origin.z + direction.z * along;
+        let offset_x = hitbox.center.x - closest_x;
+        let offset_y = hitbox.center.y - closest_y;
+        let offset_z = hitbox.center.z - closest_z;
+        let radius = hitbox.radius + SUPPRESSION_MARGIN;
+        let distance_squared = offset_x * offset_x + offset_y * offset_y + offset_z * offset_z;
+        if distance_squared <= radius * radius {
+            enemy.brain.apply_suppression(RECOVERY_SECONDS);
+        }
+    }
+}
+
 /// Apply a precision bonus when the confirmed hitscan point enters the
 /// upper 28% of an enemy's vertical hit volume. This uses the exact same
 /// wall-occluded hit result as ordinary damage, so it cannot bypass cover.
@@ -1142,6 +1205,37 @@ mod tests {
             player_defense_roll_multiplier: 1.0,
             enemy_attack_roll_multipliers: &[],
         }
+    }
+
+    #[test]
+    fn near_miss_player_fire_suppresses_hostiles_without_dealing_damage() {
+        let mut game = runtime(Vec2::new(10.8, 14.0));
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+
+        let frame = game
+            .step(input(STEP, true, &[], None), collision)
+            .unwrap();
+
+        assert!(frame.weapon.shot.is_some());
+        assert!(frame.damage.is_empty());
+        assert_eq!(game.enemies()[0].health().vitals().hp(), 40);
+        assert_eq!(frame.enemies[0].brain.mode, EnemyMode::Recovering);
+    }
+
+    #[test]
+    fn player_fire_does_not_suppress_hostiles_beyond_cover() {
+        let mut game = runtime(Vec2::new(10.8, 14.0));
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+
+        let frame = game
+            .step(input(STEP, true, &[], Some(2.0)), collision)
+            .unwrap();
+
+        assert!(frame.weapon.shot.is_some());
+        assert_eq!(game.enemies()[0].brain.mode(), EnemyMode::Idle);
+        assert!(frame.damage.is_empty());
     }
 
     #[test]
