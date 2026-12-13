@@ -116,12 +116,8 @@ public class FigureEightBuilder extends RegularBuilder {
 		for (Room r : firstLoopTemp){
 			firstLoop.add(r);
 
-			int tunnels = Random.chances(pathTunnels);
-			if (tunnels == -1){
-				pathTunnels = pathTunnelChances.clone();
-				tunnels = Random.chances(pathTunnels);
-			}
-			pathTunnels[tunnels]--;
+			int tunnels = drawTunnelCount(pathTunnelChances, pathTunnels);
+			if (tunnels < 0) return null;
 
 			for (int j = 0; j < tunnels; j++){
 				firstLoop.add(ConnectionRoom.createRoom());
@@ -136,12 +132,8 @@ public class FigureEightBuilder extends RegularBuilder {
 		for (Room r : secondLoopTemp){
 			secondLoop.add(r);
 
-			int tunnels = Random.chances(pathTunnels);
-			if (tunnels == -1){
-				pathTunnels = pathTunnelChances.clone();
-				tunnels = Random.chances(pathTunnels);
-			}
-			pathTunnels[tunnels]--;
+			int tunnels = drawTunnelCount(pathTunnelChances, pathTunnels);
+			if (tunnels < 0) return null;
 
 			for (int j = 0; j < tunnels; j++){
 				secondLoop.add(ConnectionRoom.createRoom());

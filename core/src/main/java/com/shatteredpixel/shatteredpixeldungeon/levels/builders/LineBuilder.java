@@ -58,12 +58,8 @@ public class LineBuilder extends RegularBuilder {
 		for (int i = 1; i < mainPathRooms.size(); i++){
 			Room r = mainPathRooms.get(i);
 
-			int tunnels = Random.chances(pathTunnels);
-			if (tunnels == -1){
-				pathTunnels = pathTunnelChances.clone();
-				tunnels = Random.chances(pathTunnels);
-			}
-			pathTunnels[tunnels]--;
+			int tunnels = drawTunnelCount(pathTunnelChances, pathTunnels);
+			if (tunnels < 0) return null;
 
 			for (int j = 0; j < tunnels; j++){
 				ConnectionRoom t = ConnectionRoom.createRoom();

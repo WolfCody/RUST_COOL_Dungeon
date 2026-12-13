@@ -91,12 +91,8 @@ public class LoopBuilder extends RegularBuilder {
 		for (Room r : mainPathRooms){
 			loop.add(r);
 			
-			int tunnels = Random.chances(pathTunnels);
-			if (tunnels == -1){
-				pathTunnels = pathTunnelChances.clone();
-				tunnels = Random.chances(pathTunnels);
-			}
-			pathTunnels[tunnels]--;
+			int tunnels = drawTunnelCount(pathTunnelChances, pathTunnels);
+			if (tunnels < 0) return null;
 			
 			for (int j = 0; j < tunnels; j++){
 				loop.add(ConnectionRoom.createRoom());
