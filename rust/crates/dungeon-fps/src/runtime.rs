@@ -673,6 +673,7 @@ impl FpsRuntime {
                 .ok_or(FpsRuntimeError::MissingHitTarget { target_id })?;
             // Reward precise aim without changing the hitbox or allowing
             // shots through cover: only the upper head zone receives the bonus.
+            let base_damage = impact.damage;
             let hit_damage = precision_headshot_damage(impact, enemy.hitbox());
             let impact = ShotImpact {
                 damage: hit_damage,
@@ -697,11 +698,7 @@ impl FpsRuntime {
             } else {
                 // Confirmed body hits interrupt attack windups; precision
                 // headshots produce a longer stagger without adding damage.
-                let stagger_seconds = if hit_damage > impact.damage {
-                    0.28
-                } else {
-                    0.16
-                };
+                let stagger_seconds = player_hit_stagger_seconds(base_damage, hit_damage);
                 enemy.brain.apply_hit_stagger(stagger_seconds);
             }
             damage.push(FpsDamageFeedback::from_resolution(event, resolution));
@@ -1048,6 +1045,14 @@ fn precision_headshot_damage(impact: ShotImpact, hitbox: CylinderHitbox) -> u16 
     }
 }
 
+fn player_hit_stagger_seconds(base_damage: u16, resolved_damage: u16) -> f32 {
+    if resolved_damage > base_damage {
+        0.28
+    } else {
+        0.16
+    }
+}
+
 fn validate_senses(
     enemies: &[FpsEnemyUnit],
     senses: &[FpsEnemySense],
@@ -1139,7 +1144,9 @@ mod tests {
             },
             damage: 18,
         };
-        assert_eq!(precision_headshot_damage(impact, hitbox), 36);
+        let head_damage = precision_headshot_damage(impact, hitbox);
+        assert_eq!(head_damage, 36);
+        assert_eq!(player_hit_stagger_seconds(impact.damage, head_damage), 0.28);
 
         let body_impact = ShotImpact {
             hit: crate::hitscan::HitscanHit {
@@ -1148,7 +1155,9 @@ mod tests {
             },
             ..impact
         };
-        assert_eq!(precision_headshot_damage(body_impact, hitbox), 18);
+        let body_damage = precision_headshot_damage(body_impact, hitbox);
+        assert_eq!(body_damage, 18);
+        assert_eq!(player_hit_stagger_seconds(body_impact.damage, body_damage), 0.16);
     }
 
     #[test]
