@@ -839,7 +839,7 @@ impl FpsRuntime {
         let player_shot_noise = weapon_frame.shot.map(|_| NoiseStimulus {
             source_id: player_id,
             position: player_position,
-            intensity: 0.92,
+            intensity: self.weapon.report_loudness(),
         });
         // Locomotion creates a continuous, speed-scaled sound source. Sprinting
         // is deliberately much louder than walking, allowing enemies that lack
@@ -1273,6 +1273,50 @@ mod tests {
         assert_eq!(
             frame.enemies[1].brain.target_position,
             Some(Vec2::new(10.0, 14.0))
+        );
+    }
+
+    #[test]
+    fn shotgun_report_is_heard_farther_away_than_rifle_report() {
+        let make_game = |spec| {
+            let player =
+                PlayerController::new(Vec2::new(10.0, 10.0), 0.0, ControllerConfig::default())
+                    .unwrap();
+            let player_health = FpsTargetState::new(1, CharacterVitals::new(100, 100));
+            let weapon = WeaponState::new(spec, spec.magazine_capacity, 60).unwrap();
+            let brain = EnemyBrain::new(7, Vec2::new(10.0, 15.5), EnemyConfig::default()).unwrap();
+            let health = FpsTargetState::new(7, CharacterVitals::new(40, 40));
+            let enemy = FpsEnemyUnit::new(brain, health, 0.4, 0.68, 0.8).unwrap();
+            FpsRuntime::new(player, player_health, weapon, COMBAT, vec![enemy]).unwrap()
+        };
+
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let senses = [FpsEnemySense {
+            enemy_id: 7,
+            player_visible: false,
+            magic_bolt_path_clear: false,
+            noise: None,
+        }];
+        let side_ray = AimRay {
+            origin: Vec3::new(10.0, 10.0, 0.55),
+            direction: Vec3::new(1.0, 0.0, 0.0),
+        };
+
+        let mut rifle = make_game(AK102_GAMEPLAY_PROFILE);
+        let mut rifle_input = input(STEP, true, &senses, None);
+        rifle_input.aim_ray_override = Some(side_ray);
+        let rifle_frame = rifle.step(rifle_input, collision).unwrap();
+
+        let mut shotgun = make_game(crate::weapon::SAIGA12_GAMEPLAY_PROFILE);
+        let mut shotgun_input = input(STEP, true, &senses, None);
+        shotgun_input.aim_ray_override = Some(side_ray);
+        let shotgun_frame = shotgun.step(shotgun_input, collision).unwrap();
+
+        assert_eq!(rifle_frame.enemies[0].brain.mode, EnemyMode::Idle);
+        assert_eq!(
+            shotgun_frame.enemies[0].brain.mode,
+            EnemyMode::Investigating
         );
     }
 
