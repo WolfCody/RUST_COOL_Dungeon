@@ -239,14 +239,16 @@ Player defense continues to be sampled from the live Hero campaign adapter.
 
 ### Real-time consumable adapters
 
-Ordinary food items can now be consumed from the live campaign inventory and
-from quick slots through `Food.useForFps`. The adapter retains the original
-food subclass hunger effects, food talents, catalog counters, statistics and
-badges, but deliberately skips 2D-only sprite animation, eating audio and
-turn-queue time spending. Cooked blandfruit and holiday pasties remain gated
-because their secondary potion/holiday effects need dedicated FPS-safe handling.
+Basic ration, small ration, berry and meat-pie items can now be consumed
+from the live campaign inventory or a quick slot through `Food.useForFps`.
+The adapter preserves their supported hunger, berry-seed, food-talent, catalog,
+statistics and badge behavior, but skips 2D-only animation, eating audio and
+turn-queue time spending.
 
-Healing potions, other potions, scrolls, wands and throwable items remain
-gated. Their existing code may start delayed turn-based buffs, target a cell,
-open a 2D confirmation window, or mutate world effects that Rust does not yet
-own. They must not be invoked through generic `Item.execute` from the FPS loop.
+Mystery meat variants, buff-heavy special foods, cooked blandfruit and holiday
+pasties remain gated until their additional status effects and secondary
+actions have dedicated FPS-safe adapters. Healing potions, other potions,
+scrolls, wands and throwable items also remain gated: their existing code may
+start delayed turn-based buffs, target a cell, open a 2D confirmation window,
+or mutate world effects that Rust does not yet own. They must not be invoked
+through generic `Item.execute` from the FPS loop.
