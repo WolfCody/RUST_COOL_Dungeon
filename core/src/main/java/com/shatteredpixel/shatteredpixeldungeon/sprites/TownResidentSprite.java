@@ -35,7 +35,7 @@ public class TownResidentSprite extends MobSprite {
 
     @Override public void draw() {
         super.draw();
-        if (displayedWeapon == null || !visible || !isAlive()) return;
+        if (displayedWeapon == null || !visible || !alive) return;
         displayedWeapon.camera = camera();
         displayedWeapon.scale.set(0.65f, 0.65f);
         displayedWeapon.flipHorizontal = flipHorizontal;
