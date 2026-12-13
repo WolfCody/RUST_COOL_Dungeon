@@ -303,6 +303,20 @@ impl EnemyBrain {
         self.last_known_target
     }
 
+    /// A near-miss shot interrupts an attack telegraph and briefly forces
+    /// the agent into recovery. It never changes health.
+    pub fn apply_suppression(&mut self, duration_seconds: f32) {
+        if !duration_seconds.is_finite() || duration_seconds <= 0.0 || self.mode == EnemyMode::Dead
+        {
+            return;
+        }
+        self.mode = EnemyMode::Recovering;
+        self.timer_remaining = self.timer_remaining.max(duration_seconds);
+        self.windup_target_id = None;
+        self.velocity.x *= 0.25;
+        self.velocity.y *= 0.25;
+    }
+
     /// Mark the agent dead after the authoritative health system reports death.
     pub fn mark_dead(&mut self) {
         self.mode = EnemyMode::Dead;
@@ -1409,6 +1423,27 @@ mod tests {
         assert_eq!(frame.mode, EnemyMode::Chasing);
         assert!((frame.position.x - 2.0).abs() < 0.0001);
         assert_eq!(frame.velocity.x, 0.0);
+    }
+
+    #[test]
+    fn suppression_interrupts_windup_and_does_not_affect_dead_agents() {
+        let map = vec![false; 12 * 12];
+        let collision = GridCollision::new(12, 12, &map).unwrap();
+        let mut ai = enemy();
+        ai.advance(0.01, perception(2.5, 2.0, true), collision)
+            .unwrap();
+        assert_eq!(ai.mode(), EnemyMode::WindingUp);
+
+        ai.apply_suppression(0.4);
+        assert_eq!(ai.mode(), EnemyMode::Recovering);
+        assert!(ai.velocity().length() < 0.01);
+
+        ai.mark_dead();
+        let dead = ai;
+        ai.apply_suppression(1.0);
+        assert_eq!(ai, dead);
+        ai.apply_suppression(f32::NAN);
+        assert_eq!(ai, dead);
     }
 
     #[test]

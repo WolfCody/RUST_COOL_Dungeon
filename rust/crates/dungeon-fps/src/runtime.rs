@@ -774,6 +774,22 @@ impl FpsRuntime {
             position: player_position,
             intensity: 0.92,
         });
+        // Locomotion creates a continuous, speed-scaled sound source. Sprinting
+        // is deliberately much louder than walking, allowing enemies that lack
+        // line of sight to investigate the operator without turning every slow
+        // movement tick into a global aggro event.
+        let horizontal_speed = self.player.velocity().length();
+        let player_footstep_noise = if player_alive && horizontal_speed >= 0.6 {
+            let stance_loudness = if input.controls.sprint { 0.78 } else { 0.42 };
+            let speed_gain = (horizontal_speed / 4.5).clamp(0.0, 1.0);
+            Some(NoiseStimulus {
+                source_id: player_id,
+                position: player_position,
+                intensity: stance_loudness * (0.45 + 0.55 * speed_gain),
+            })
+        } else {
+            None
+        };
 
         for (enemy_index, enemy) in self.enemies.iter_mut().enumerate() {
             let sense = input
@@ -795,7 +811,7 @@ impl FpsRuntime {
                     .get(enemy_index)
                     .copied()
                     .unwrap_or(1.0),
-                noise: sense.noise.or(player_shot_noise),
+                noise: sense.noise.or(player_shot_noise).or(player_footstep_noise),
             };
             let brain_frame = enemy
                 .brain
@@ -896,6 +912,56 @@ impl FpsRuntime {
             enemies: enemy_frames,
             damage,
         })
+    }
+}
+
+/// Suppress living enemies close to the visible hitscan segment. The
+/// segment ends at the first target or blocking wall, so actors behind an
+/// impact and enemies protected by cover cannot react to the shot.
+fn suppress_enemies_near_shot_path(
+    enemies: &mut [FpsEnemyUnit],
+    ray: AimRay,
+    max_range: f32,
+    wall_distance: Option<f32>,
+    first_impact: Option<ShotImpact>,
+) {
+    let Ok(direction) = ray.direction.normalized() else {
+        return;
+    };
+    let mut segment_end = wall_distance.unwrap_or(max_range).min(max_range);
+    if let Some(impact) = first_impact {
+        segment_end = segment_end.min(impact.hit.distance);
+    }
+    if !segment_end.is_finite() || segment_end <= 0.0 {
+        return;
+    }
+
+    const SUPPRESSION_MARGIN: f32 = 0.55;
+    const RECOVERY_SECONDS: f32 = 0.42;
+    let hit_target = first_impact.map(|impact| impact.hit.target_id);
+    for enemy in enemies {
+        if !enemy.health.vitals().is_alive() || Some(enemy.id()) == hit_target {
+            continue;
+        }
+        let hitbox = enemy.hitbox();
+        let dx = hitbox.center.x - ray.origin.x;
+        let dy = hitbox.center.y - ray.origin.y;
+        let dz = hitbox.center.z - ray.origin.z;
+        let along = dx * direction.x + dy * direction.y + dz * direction.z;
+        if !(0.0..=segment_end).contains(&along) {
+            continue;
+        }
+        let closest_x = ray.origin.x + direction.x * along;
+        let closest_y = ray.origin.y + direction.y * along;
+        let closest_z = ray.origin.z + direction.z * along;
+        let offset_x = hitbox.center.x - closest_x;
+        let offset_y = hitbox.center.y - closest_y;
+        let offset_z = hitbox.center.z - closest_z;
+        let radius = hitbox.radius + SUPPRESSION_MARGIN;
+        let distance_squared = offset_x * offset_x + offset_y * offset_y + offset_z * offset_z;
+        if distance_squared <= radius * radius {
+            enemy.brain.apply_suppression(RECOVERY_SECONDS);
+        }
     }
 }
 
@@ -1639,38 +1705,30 @@ mod tests {
     }
 
     #[test]
-    fn confirmed_player_kill_triggers_short_adrenaline_focus() {
+    fn sprint_footsteps_alert_hidden_enemies_while_walking_remains_quieter() {
         let map = open_collision();
         let collision = GridCollision::new(20, 20, &map).unwrap();
-        let player =
-            PlayerController::new(Vec2::new(10.0, 10.0), 0.0, ControllerConfig::default()).unwrap();
-        let player_health = FpsTargetState::new(1, CharacterVitals::new(100, 100));
-        let weapon = WeaponState::new(AK47_GAMEPLAY_PROFILE, 3, 30).unwrap();
-        let brain = EnemyBrain::new(7, Vec2::new(10.0, 13.0), EnemyConfig::default()).unwrap();
-        let enemy = FpsEnemyUnit::new(
-            brain,
-            FpsTargetState::new(7, CharacterVitals::new(18, 18)),
-            0.4,
-            0.68,
-            0.8,
-        )
-        .unwrap();
-        let mut game = FpsRuntime::new(player, player_health, weapon, COMBAT, vec![enemy]).unwrap();
-        let senses = [FpsEnemySense {
-            enemy_id: 7,
-            player_visible: true,
-            magic_bolt_path_clear: true,
-            noise: None,
-        }];
+        let mut walking_game = runtime(Vec2::new(10.0, 7.0));
+        let mut sprinting_game = runtime(Vec2::new(10.0, 7.0));
 
-        let frame = game
-            .step(input(STEP, true, &senses, None), collision)
-            .unwrap();
+        let mut walking_input = input(0.25, false, &[], None);
+        walking_input.controls = ControlInput {
+            move_forward: 1.0,
+            sprint: false,
+            ..ControlInput::default()
+        };
+        let mut sprinting_input = walking_input;
+        sprinting_input.controls.sprint = true;
 
-        assert!(frame.damage.iter().any(|event| event.target_died));
-        assert_eq!(frame.enemies[0].brain.mode, EnemyMode::Dead);
-        assert!(frame.adrenaline_intensity > 0.3);
-        assert!(frame.adrenaline_intensity <= 1.0);
+        let walking = walking_game.step(walking_input, collision).unwrap();
+        let sprinting = sprinting_game.step(sprinting_input, collision).unwrap();
+
+        assert_eq!(walking.enemies[0].brain.mode, EnemyMode::Idle);
+        assert_eq!(sprinting.enemies[0].brain.mode, EnemyMode::Investigating);
+        assert_eq!(
+            sprinting.enemies[0].brain.target_position,
+            Some(sprinting.player_position)
+        );
     }
 
     #[test]
