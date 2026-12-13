@@ -5213,6 +5213,44 @@ mod tests {
     }
 
     #[test]
+    fn non_firing_movement_preserves_first_shot_after_idle_ticks() {
+        let mut session = test_session();
+        let idle = FrameControls {
+            move_forward: 1.0,
+            move_right: 0.0,
+            look_x: 0.0,
+            look_y: 0.0,
+            sprint: true,
+            trigger_held: false,
+        };
+        let dt = 1.0 / f64::from(SIMULATION_HZ);
+        let initial = session.runtime.player_controller().position();
+        let magazine = session.runtime.weapon().magazine();
+        for _ in 0..8 {
+            session.step(dt, idle, false, false).unwrap();
+            let frame = session.last_frame.as_ref().unwrap();
+            assert!(frame.weapon.shot.is_none());
+            assert!(frame.tracer.is_none());
+            assert_eq!(session.runtime.weapon().magazine(), magazine);
+        }
+        assert!(session.runtime.player_controller().position().y > initial.y);
+        session
+            .step(
+                dt,
+                FrameControls {
+                    trigger_held: true,
+                    ..idle
+                },
+                false,
+                false,
+            )
+            .unwrap();
+        assert_eq!(session.runtime.weapon().magazine(), magazine - 1);
+        assert_ne!(session.frame_event_flags & EVENT_SHOT, 0);
+        assert!(session.last_frame.as_ref().unwrap().tracer.is_some());
+    }
+
+    #[test]
     fn audio_events_are_fresh_on_consecutive_catch_up_frames_and_clear_on_zero_ticks() {
         let mut session = test_session();
         let firing = FrameControls {
