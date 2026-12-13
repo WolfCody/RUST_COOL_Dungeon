@@ -57,7 +57,7 @@ This is the user's character reference, not a third-party game asset. Preserve t
 
 ### Current implementation
 
-The FPS first-person weapon viewmodel already has wolf-themed forearms/paws attached to the weapon presentation. A square portrait icon asset is included at `core/src/main/assets/sprites/wolf_operator_portrait.png` and can be used by the FPS HUD. The AK-102 loadout in FPS mode now uses an unlimited reserve; the HUD displays `INF`.
+The FPS first-person viewmodel now uses the supplied Black Wolf avatar's camo sleeves, dark furry forearms and paws as a 920-triangle arm-only mesh attached to the weapon. The source has a 62-bone rig but no animation clips; the weapon-ready arm pose is baked, while the existing weapon bob/recoil and support-arm reload motion remain active. This does not add the full body to the FPS camera. A square portrait icon asset is included at `core/src/main/assets/sprites/wolf_operator_portrait.png` and can be used by the FPS HUD. The AK-102 loadout in FPS mode now uses an unlimited reserve; the HUD displays `INF`.
 
 The portrait asset is available for future normal-game UI integration. It is not yet wired into the regular game's hero/class selection screen.
 
@@ -69,7 +69,7 @@ Required future work:
 
 1. Build a rigged, low-poly full-body wolf operator with the reference's head, ears, muzzle, mane, tail, camo uniform, paws and boots.
 2. Add the character to regular gameplay and its character/hero presentation UI using the new portrait icon.
-3. Reuse a coherent arm/paw rig for the first-person viewmodel so the player sees **wolf paws instead of human hands** while holding, aiming, firing and reloading.
+3. Reuse the supplied 62-bone arm rig for the first-person viewmodel so the player sees **the Black Wolf's camo sleeves and paws instead of generic hands** while holding, aiming, firing and reloading. The weapon-ready pose is now integrated; joint-level idle/walk animation remains future work because the supplied GLB has no animation clips.
 4. Keep the current FPS weapon as the **AK-102 with unlimited reserve** for the current implementation.
 5. In a later weapon milestone, transition the Wolf Operator's signature weapon to the **AK-12**. This is a future change; do not silently replace the current AK-102 now.
 
@@ -84,7 +84,7 @@ Identity markers to preserve:
 
 ## Current implementation and next milestone
 
-The FPS loadout uses the AK-102 with unlimited reserve; the HUD displays `INF`. The FPS viewmodel already has wolf-themed forearms/paws. The 96x96 portrait asset is at `core/src/main/assets/sprites/wolf_operator_portrait.png`.
+The FPS loadout uses the AK-102 with unlimited reserve; the HUD displays `INF`. The FPS viewmodel uses the imported Black Wolf arm subset (camo sleeves, black fur forearms and paws); the full-body model is not rendered in the first-person pass. The 96x96 portrait asset is at `core/src/main/assets/sprites/wolf_operator_portrait.png`.
 
 The full Wolf Operator still needs to be integrated into the **ordinary turn-based mode**. That mode uses 2D pixel-art sprite sheets, not a free-standing 3D scene. The correct implementation is an original animated pixel-art sprite sheet for normal gameplay, plus the portrait in the class-selection/character UI. A future FPS milestone can continue toward a complete low-poly 3D body/rig. Do not describe the portrait or first-person arms as a completed full-body 3D model.
 
