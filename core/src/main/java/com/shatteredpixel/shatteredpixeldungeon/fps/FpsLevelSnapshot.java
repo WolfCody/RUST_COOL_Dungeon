@@ -507,6 +507,18 @@ public final class FpsLevelSnapshot {
      * still active. Equal dimensions do not make a different floor the same floor.
      */
     /** Presentation-only neutral merchant, never an enemy actor slot. */
+    public java.util.List<com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.TownResident> surfaceResidents() {
+        java.util.ArrayList<com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.TownResident> residents = new java.util.ArrayList<>();
+        if (isCurrentFloor() && sourceLevel instanceof SurfaceTownLevel) {
+            for (Mob mob : sourceLevel.mobs) {
+                if (mob instanceof com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.TownResident && mob.isAlive()) {
+                    residents.add((com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.TownResident) mob);
+                }
+            }
+        }
+        return residents;
+    }
+
     public int surfaceMerchantCell() {
         return isCurrentFloor() && sourceLevel instanceof SurfaceTownLevel
                 ? ((SurfaceTownLevel) sourceLevel).merchantCell() : -1;
