@@ -1,0 +1,92 @@
+package com.shatteredpixel.shatteredpixeldungeon.scenes;
+
+final class FpsHudLayoutTest {
+    private static final int QUICKSLOTS = 6;
+
+    public static void main(String[] args) {
+        check(2048, 921); // screenshot / roughly 20:9
+        check(1280, 720);
+        check(480, 360); // compact 4:3 landscape
+        System.out.println("FPS HUD layout and touch mapping OK for 20:9, 16:9 and 4:3");
+    }
+
+    private static void check(float width, float height) {
+        FpsHudLayout.Rect[] gameplay = {
+                FpsHudLayout.STATUS, FpsHudLayout.CONTACTS,
+                FpsHudLayout.PACK, FpsHudLayout.EXIT,
+                FpsHudLayout.LEAN_LEFT, FpsHudLayout.LEAN_RIGHT, FpsHudLayout.SWITCH,
+                FpsHudLayout.LIGHT, FpsHudLayout.INTERACT, FpsHudLayout.RELOAD,
+                FpsHudLayout.FIRE, FpsHudLayout.QUICK_SLOTS
+        };
+        FpsHudLayout.Rect[] radioButtons = {
+                FpsHudLayout.RADIO_AMMO, FpsHudLayout.RADIO_MEDKIT, FpsHudLayout.RADIO_CLOSE
+        };
+        checkSeparated(gameplay, width, height);
+        checkSeparated(radioButtons, width, height);
+        for (FpsHudLayout.Rect rect : gameplay) {
+            expect(!rect.contains(width / 2f, height / 2f, width, height), "aim center obstructed");
+        }
+
+        for (FpsHudLayout.Rect rect : radioButtons) {
+            checkInside(rect, FpsHudLayout.RADIO);
+        }
+        checkInside(FpsHudLayout.DEATH_EXIT, FpsHudLayout.DEATH);
+        checkProjectionMatchesTouch(FpsHudLayout.DEATH_EXIT, width, height);
+        expect(FpsHudLayout.QUICK_SLOTS.top > 0.5f + FpsHudLayout.PACK_HEIGHT / 2f,
+                "quick slots overlap the open inventory");
+
+        for (int slot = 0; slot < QUICKSLOTS; slot++) {
+            FpsHudLayout.Rect rect = FpsHudLayout.quickSlot(slot, QUICKSLOTS);
+            checkInside(rect, FpsHudLayout.QUICK_SLOTS);
+            checkProjectionMatchesTouch(rect, width, height);
+            float x = rect.x(width) + rect.w(width) / 2f;
+            float y = height - rect.bottom(height) - rect.h(height) / 2f;
+            expect(FpsHudLayout.quickSlotAt(x, y, width, height, QUICKSLOTS) == slot,
+                    "drawn quick slot resolves to wrong touch slot " + slot);
+            if (slot + 1 < QUICKSLOTS) {
+                FpsHudLayout.Rect next = FpsHudLayout.quickSlot(slot + 1, QUICKSLOTS);
+                float gapX = (rect.x(width) + rect.w(width) + next.x(width)) / 2f;
+                expect(FpsHudLayout.quickSlotAt(gapX, y, width, height, QUICKSLOTS) == -1,
+                        "slot gap unexpectedly accepts touch");
+            }
+        }
+    }
+
+    private static void checkSeparated(FpsHudLayout.Rect[] rects, float width, float height) {
+        for (int i = 0; i < rects.length; i++) {
+            checkInside(rects[i], new FpsHudLayout.Rect(0f, 0f, 1f, 1f));
+            checkProjectionMatchesTouch(rects[i], width, height);
+            for (int j = i + 1; j < rects.length; j++) {
+                FpsHudLayout.Rect a = rects[i];
+                FpsHudLayout.Rect b = rects[j];
+                expect(a.left + a.width <= b.left || b.left + b.width <= a.left
+                        || a.top + a.height <= b.top || b.top + b.height <= a.top,
+                        "touch targets overlap: " + i + " and " + j);
+            }
+        }
+    }
+
+    private static void checkInside(FpsHudLayout.Rect inner, FpsHudLayout.Rect outer) {
+        float epsilon = 0.000001f;
+        expect(inner.width > 0f && inner.height > 0f
+                && inner.left >= outer.left - epsilon && inner.top >= outer.top - epsilon
+                && inner.left + inner.width <= outer.left + outer.width + epsilon
+                && inner.top + inner.height <= outer.top + outer.height + epsilon,
+                "rect lies outside its intended area");
+    }
+
+    private static void checkProjectionMatchesTouch(FpsHudLayout.Rect rect, float width, float height) {
+        float x = rect.x(width) + rect.w(width) / 2f;
+        float y = height - rect.bottom(height) - rect.h(height) / 2f;
+        expect(rect.contains(x, y, width, height), "drawn rect center misses touch bounds");
+        expect(!rect.contains(rect.x(width) - 0.25f, y, width, height), "hit leaks left");
+        expect(!rect.contains(x, y - rect.h(height) / 2f - 0.25f, width, height), "hit leaks up");
+        expect(!rect.contains(x, y + rect.h(height) / 2f + 0.25f, width, height), "hit leaks down");
+        expect(!rect.contains(rect.x(width) + rect.w(width) + 0.25f, y, width, height),
+                "hit leaks right");
+    }
+
+    private static void expect(boolean condition, String message) {
+        if (!condition) throw new AssertionError(message);
+    }
+}
