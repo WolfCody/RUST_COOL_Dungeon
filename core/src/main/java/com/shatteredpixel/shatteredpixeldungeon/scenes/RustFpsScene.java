@@ -66,6 +66,7 @@ import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.HeroSprite;
 import com.shatteredpixel.shatteredpixeldungeon.ui.StyledButton;
 import com.shatteredpixel.shatteredpixeldungeon.ui.RenderedTextBlock;
+import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.watabou.noosa.Camera;
 import com.watabou.noosa.Game;
 import com.watabou.noosa.Visual;
@@ -109,6 +110,8 @@ public final class RustFpsScene extends PixelScene {
         }
     }
     private RenderedTextBlock interactionLabel;
+    // Noosa system font supports Cyrillic and other scripts; the GPU HUD font is ASCII only.
+    private final RenderedTextBlock[] townLabels = new RenderedTextBlock[5];
     private boolean alphaCreditVisible;
     private FpsTouchInput touchInput;
 
@@ -260,13 +263,35 @@ public final class RustFpsScene extends PixelScene {
         radioShopStatus = "FIELD MEDKIT USED / +" + healed + " HP";
     }
 
+    private static String townText(String key, Object... args) {
+        return Messages.get(RustFpsScene.class, "town_" + key, args);
+    }
+
+    private void hideTownLabels() {
+        for (RenderedTextBlock label : townLabels) if (label != null) label.visible = false;
+    }
+
+    private void positionTownLabel(int index, String value, FpsHudLayout.Rect rect) {
+        RenderedTextBlock label = townLabels[index];
+        if (label == null || Camera.main == null) return;
+        float width = Camera.main.width;
+        float height = Camera.main.height;
+        int maxWidth = Math.max(1, (int)(rect.w(width) - 4f));
+        if (!value.equals(label.text())) label.text(value, maxWidth);
+        else label.maxWidth(maxWidth);
+        label.align(RenderedTextBlock.CENTER_ALIGN);
+        label.setPos(rect.x(width) + (rect.w(width) - label.width()) * 0.5f,
+                rect.top * height + (rect.h(height) - label.height()) * 0.5f);
+        label.visible = true;
+    }
+
     private void openSurfaceShop() {
         talkingResident = null;
         surfaceShopOpen = true;
         radioShopOpen = true;
         setInventoryOpen(false);
         clearInputState();
-        radioShopStatus = "WELCOME TO WOLF HAVEN / LOCAL PRICES";
+        radioShopStatus = townText("welcome");
     }
 
     private void openTownDialogue(TownResident resident) {
@@ -275,7 +300,7 @@ public final class RustFpsScene extends PixelScene {
         radioShopOpen = true;
         setInventoryOpen(false);
         clearInputState();
-        radioShopStatus = tavernMenuOpen() ? "DRINKS / TEMPORARY AIM AND CAMERA EFFECTS" : resident.nextDialogue();
+        radioShopStatus = tavernMenuOpen() ? townText("drinks") : resident.nextDialogue();
     }
 
     private boolean tavernMenuOpen() {
@@ -287,11 +312,11 @@ public final class RustFpsScene extends PixelScene {
                 || Dungeon.hero == null || !Dungeon.hero.isAlive() || bridge == null) return;
         int price = strength == 1 ? 10 : 20;
         if (Dungeon.hero.tavernStrength() != 0) {
-            radioShopStatus = "EFFECT ACTIVE / " + Dungeon.hero.tavernSeconds() + " SEC LEFT";
+            radioShopStatus = townText("active", Dungeon.hero.tavernSeconds());
             return;
         }
         if (Dungeon.gold < price) {
-            radioShopStatus = "NOT ENOUGH GOLD / " + price + " REQUIRED";
+            radioShopStatus = townText("gold_required", price);
             return;
         }
         if (!Dungeon.hero.startTavernDrink(strength)) return;
@@ -310,16 +335,16 @@ public final class RustFpsScene extends PixelScene {
         }
         final int price = ammoPrice();
         if (Dungeon.gold < price) {
-            radioShopStatus = "INSUFFICIENT GOLD / " + price + " REQUIRED";
+            radioShopStatus = surfaceShopOpen ? townText("gold_required", price) : "INSUFFICIENT GOLD / " + price + " REQUIRED";
             return;
         }
         int added = bridge.addReserveAmmo(30);
         if (added <= 0) {
-            radioShopStatus = "RESERVE FULL / PURCHASE CANCELLED";
+            radioShopStatus = surfaceShopOpen ? townText("reserve_full") : "RESERVE FULL / PURCHASE CANCELLED";
             return;
         }
         Dungeon.gold -= price;
-        radioShopStatus = "SUPPLY RECEIVED / +" + added + " ROUNDS";
+        radioShopStatus = surfaceShopOpen ? townText("ammo_received", added) : "SUPPLY RECEIVED / +" + added + " ROUNDS";
     }
 
     private void buyRadioMedkit() {
@@ -329,12 +354,12 @@ public final class RustFpsScene extends PixelScene {
         }
         final int price = medkitPrice();
         if (Dungeon.gold < price) {
-            radioShopStatus = "INSUFFICIENT GOLD / " + price + " REQUIRED";
+            radioShopStatus = surfaceShopOpen ? townText("gold_required", price) : "INSUFFICIENT GOLD / " + price + " REQUIRED";
             return;
         }
         RadioMedkit medkit = new RadioMedkit();
         if (!medkit.collect(Dungeon.hero.belongings.backpack)) {
-            radioShopStatus = "PACK FULL / PURCHASE CANCELLED";
+            radioShopStatus = surfaceShopOpen ? townText("pack_full") : "PACK FULL / PURCHASE CANCELLED";
             return;
         }
         Dungeon.gold -= price;
@@ -351,10 +376,11 @@ public final class RustFpsScene extends PixelScene {
             }
         }
         medkit.updateQuickslot();
-        radioShopStatus = "FIELD MEDKIT ADDED TO BACKPACK";
+        radioShopStatus = surfaceShopOpen ? townText("medkit_received") : "FIELD MEDKIT ADDED TO BACKPACK";
     }
 
     private void closeRadioShop() {
+        hideTownLabels();
         radioShopOpen = false;
         surfaceShopOpen = false;
         talkingResident = null;
@@ -446,6 +472,15 @@ public final class RustFpsScene extends PixelScene {
         interactionLabel.hardlight(0xE6D9C2);
         interactionLabel.camera = Camera.main;
         add(interactionLabel);
+        for (int i = 0; i < townLabels.length; i++) {
+            RenderedTextBlock label = PixelScene.renderTextBlock("", 5);
+            label.camera = Camera.main;
+            label.hardlight(i == 1 ? 0xC6B9A2 : 0xE6D9C2);
+            label.align(RenderedTextBlock.CENTER_ALIGN);
+            label.visible = false;
+            townLabels[i] = label;
+            add(label);
+        }
 
         alphaCreditVisible = AlphaTestCredit.visibleInBuild();
         if (alphaCreditVisible) {
@@ -1639,8 +1674,8 @@ public final class RustFpsScene extends PixelScene {
         if (!radioShopOpen && Gdx.input.isKeyJustPressed(Input.Keys.I)) {
             setInventoryOpen(!inventoryOpen);
         }
-        boolean flashlightToggle = flashlightTogglePressed
-                || Gdx.input.isKeyJustPressed(Input.Keys.F);
+        boolean flashlightToggle = !inventoryOpen && !radioShopOpen
+                && (flashlightTogglePressed || Gdx.input.isKeyJustPressed(Input.Keys.F));
         boolean interactionRequested = !inventoryOpen && !radioShopOpen
                 && (interactPressed || Gdx.input.isKeyJustPressed(Input.Keys.G)
                 || Gdx.input.isKeyJustPressed(Input.Keys.ENTER));
@@ -1651,13 +1686,13 @@ public final class RustFpsScene extends PixelScene {
             fireInput.queuePress();
         }
         boolean fire = fireAllowed && fireInput.active(Gdx.input.isKeyPressed(Input.Keys.SPACE));
-        boolean reload = !inventoryOpen
+        boolean reload = !inventoryOpen && !radioShopOpen
                 && (reloadPressed || Gdx.input.isKeyJustPressed(Input.Keys.R));
-        boolean weaponSwitch = !inventoryOpen
+        boolean weaponSwitch = !inventoryOpen && !radioShopOpen
                 && (weaponSwitchPressed || Gdx.input.isKeyJustPressed(Input.Keys.T));
-        boolean leanLeft = !inventoryOpen
+        boolean leanLeft = !inventoryOpen && !radioShopOpen
                 && (leanLeftHeld || Gdx.input.isKeyPressed(Input.Keys.Q));
-        boolean leanRight = !inventoryOpen
+        boolean leanRight = !inventoryOpen && !radioShopOpen
                 && (leanRightHeld || Gdx.input.isKeyPressed(Input.Keys.E));
         float leanAxis = (leanRight ? 1.0f : 0.0f) - (leanLeft ? 1.0f : 0.0f);
         if (inventoryOpen || radioShopOpen) {
@@ -2310,6 +2345,7 @@ public final class RustFpsScene extends PixelScene {
 
         @Override
         public void draw() {
+            hideTownLabels();
             if (bridge == null) {
                 return;
             }
@@ -2926,6 +2962,22 @@ public final class RustFpsScene extends PixelScene {
             if (talkingResident == null || tavernMenuOpen()) drawActionButton(radioUiShapes, FpsHudLayout.RADIO_MEDKIT, width, height, false, false);
             drawActionButton(radioUiShapes, FpsHudLayout.RADIO_CLOSE, width, height, true, false);
             radioUiShapes.end();
+
+            if (surfaceShopOpen || talkingResident != null) {
+                boolean bar = tavernMenuOpen();
+                String heading = bar ? townText("bar_title", Dungeon.gold)
+                        : talkingResident != null ? talkingResident.name()
+                        : townText("merchant_title", Dungeon.gold);
+                positionTownLabel(0, heading, new FpsHudLayout.Rect(0.257f, 0.183f, 0.486f, 0.071f));
+                positionTownLabel(1, radioShopStatus, new FpsHudLayout.Rect(0.257f, 0.255f, 0.486f, 0.151f));
+                positionTownLabel(2, bar ? townText("ale") : talkingResident != null ? townText("next")
+                        : townText("ammo", ammoPrice()), FpsHudLayout.RADIO_AMMO);
+                if (talkingResident == null || bar) positionTownLabel(3,
+                        bar ? townText("jager") : townText("medkit", medkitPrice()), FpsHudLayout.RADIO_MEDKIT);
+                positionTownLabel(4, bar || surfaceShopOpen ? townText("leave") : townText("end"), FpsHudLayout.RADIO_CLOSE);
+                drawQuickSlots(width, height);
+                return;
+            }
 
             radioUiBatch.begin();
             radioUiFont.setColor(0.90f, 0.86f, 0.76f, 1.0f);
