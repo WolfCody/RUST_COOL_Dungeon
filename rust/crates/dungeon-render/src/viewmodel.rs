@@ -1068,12 +1068,16 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
 /// The source pistol grip and underside of the fore-end are authoritative;
 /// the old procedural-rifle paw offsets are not.
 fn contact_bounds(points: &[[f32; 3]]) -> Result<([f32; 3], [f32; 3]), ViewmodelError> {
-    if points.is_empty() { return Err(ViewmodelError::InvalidObjAsset); }
+    if points.is_empty() {
+        return Err(ViewmodelError::InvalidObjAsset);
+    }
     let mut lo = [f32::INFINITY; 3];
     let mut hi = [f32::NEG_INFINITY; 3];
     for p in points {
         for axis in 0..3 {
-            if !p[axis].is_finite() { return Err(ViewmodelError::InvalidObjAsset); }
+            if !p[axis].is_finite() {
+                return Err(ViewmodelError::InvalidObjAsset);
+            }
             lo[axis] = lo[axis].min(p[axis]);
             hi[axis] = hi[axis].max(p[axis]);
         }
@@ -1094,11 +1098,7 @@ fn anchor_wolf_paws(
         glo[1] + (ghi[1] - glo[1]) * 0.32,
         glo[2] - 0.010,
     ];
-    let left_target = [
-        (flo[0] + fhi[0]) * 0.5,
-        flo[1] - 0.025,
-        flo[2] - 0.015,
-    ];
+    let left_target = [(flo[0] + fhi[0]) * 0.5, flo[1] - 0.025, flo[2] - 0.015];
     let start = triangles.len();
     append_wolf_paws(triangles);
     for tri in &mut triangles[start..] {
@@ -1109,7 +1109,9 @@ fn anchor_wolf_paws(
         };
         if let Some((anchor, base)) = target {
             for point in &mut tri.points {
-                for axis in 0..3 { point[axis] += anchor[axis] - base[axis]; }
+                for axis in 0..3 {
+                    point[axis] += anchor[axis] - base[axis];
+                }
             }
         }
     }
@@ -1120,8 +1122,10 @@ fn reload_reach(rest: [f32; 3], target: [f32; 3], angle: f32) -> (f32, f32) {
     let (s, c) = angle.sin_cos();
     let dx = rest[0] - 0.92;
     let dy = rest[1] + 0.44;
-    (target[0] - (0.92 + dx * c - dy * s),
-     target[1] - (-0.44 + dx * s + dy * c))
+    (
+        target[0] - (0.92 + dx * c - dy * s),
+        target[1] - (-0.44 + dx * s + dy * c),
+    )
 }
 
 /// Coordinate conversion for the authored graphite AK-102 OBJ source.
@@ -1255,9 +1259,15 @@ fn build_ak102_imported_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
                     if part == MeshPart::Magazine {
                         magazine_points.extend(points);
                     }
-                    if object == "pistol_grip" { grip_points.extend(points); }
-                    if object == "handguard_low" { fore_end_points.extend(points); }
-                    if object == "charging_handle" { bolt_points.extend(points); }
+                    if object == "pistol_grip" {
+                        grip_points.extend(points);
+                    }
+                    if object == "handguard_low" {
+                        fore_end_points.extend(points);
+                    }
+                    if object == "charging_handle" {
+                        bolt_points.extend(points);
+                    }
                     triangles.push(MeshTriangle {
                         points,
                         base_color,
@@ -1334,8 +1344,11 @@ fn build_ak102_imported_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
     let rest = anchor_wolf_paws(&mut triangles, &grip_points, &fore_end_points)?;
     let (mag_x, _) = reload_reach(rest, [magazine_pivot[0], 0.0, 0.0], -0.34);
     let (bolt_lo, bolt_hi) = contact_bounds(&bolt_points)?;
-    let bolt_target = [(bolt_lo[0] + bolt_hi[0]) * 0.5,
-                       (bolt_lo[1] + bolt_hi[1]) * 0.5, 0.0];
+    let bolt_target = [
+        (bolt_lo[0] + bolt_hi[0]) * 0.5,
+        (bolt_lo[1] + bolt_hi[1]) * 0.5,
+        0.0,
+    ];
     let (bolt_x, bolt_y) = reload_reach(rest, bolt_target, 0.22);
 
     if triangles.len() > MAX_VIEWMODEL_TRIANGLES {
@@ -1669,9 +1682,15 @@ fn build_saiga12_imported_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
                     if part == MeshPart::Magazine {
                         magazine_points.extend(points);
                     }
-                    if object == "pistol_grip" { grip_points.extend(points); }
-                    if object == "handguard_low" { fore_end_points.extend(points); }
-                    if object == "charging_handle" { bolt_points.extend(points); }
+                    if object == "pistol_grip" {
+                        grip_points.extend(points);
+                    }
+                    if object == "handguard_low" {
+                        fore_end_points.extend(points);
+                    }
+                    if object == "charging_handle" {
+                        bolt_points.extend(points);
+                    }
                     triangles.push(MeshTriangle {
                         points,
                         base_color,
@@ -1737,8 +1756,11 @@ fn build_saiga12_imported_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
     let rest = anchor_wolf_paws(&mut triangles, &grip_points, &fore_end_points)?;
     let (mag_x, _) = reload_reach(rest, [magazine_pivot[0], 0.0, 0.0], -0.34);
     let (bolt_lo, bolt_hi) = contact_bounds(&bolt_points)?;
-    let bolt_target = [(bolt_lo[0] + bolt_hi[0]) * 0.5,
-                       (bolt_lo[1] + bolt_hi[1]) * 0.5, 0.0];
+    let bolt_target = [
+        (bolt_lo[0] + bolt_hi[0]) * 0.5,
+        (bolt_lo[1] + bolt_hi[1]) * 0.5,
+        0.0,
+    ];
     let (bolt_x, bolt_y) = reload_reach(rest, bolt_target, 0.22);
 
     if triangles.len() > MAX_VIEWMODEL_TRIANGLES {
@@ -2881,11 +2903,20 @@ mod tests {
 
     #[test]
     fn imported_paws_contact_both_guns_instead_of_floating() {
-        for mesh in [build_ak102_imported_mesh().unwrap(), build_saiga12_imported_mesh().unwrap()] {
-            assert!(mesh.triangles.iter().filter(|t| t.part == MeshPart::GripPaw)
+        for mesh in [
+            build_ak102_imported_mesh().unwrap(),
+            build_saiga12_imported_mesh().unwrap(),
+        ] {
+            assert!(mesh
+                .triangles
+                .iter()
+                .filter(|t| t.part == MeshPart::GripPaw)
                 .flat_map(|t| t.points)
                 .any(|p| p[1] > -0.6 && p[1] < -0.2 && p[2] > -0.14 && p[2] < -0.03));
-            assert!(mesh.triangles.iter().filter(|t| t.part == MeshPart::SupportPaw)
+            assert!(mesh
+                .triangles
+                .iter()
+                .filter(|t| t.part == MeshPart::SupportPaw)
                 .flat_map(|t| t.points)
                 .any(|p| p[0] > 0.95 && p[0] < 1.8 && p[2] > -0.18 && p[2] < -0.04));
             assert!(mesh.triangles.len() <= MAX_VIEWMODEL_TRIANGLES);
