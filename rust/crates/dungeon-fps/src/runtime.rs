@@ -7,10 +7,10 @@
 //! dependency, making it suitable for a coarse-grained platform bridge.
 
 use crate::aim_stability::AimStability;
-use crate::combat_adrenaline::CombatAdrenaline;
 use crate::combat::{
     advance_combat_with_spread_multiplier, CombatError, CombatProfile, ShotImpact,
 };
+use crate::combat_adrenaline::CombatAdrenaline;
 use crate::controller::{ControlInput, ControllerError, GridCollision, PlayerController, Vec2};
 use crate::enemy::{
     EnemyAttackEvent, EnemyAttackStyle, EnemyBrain, EnemyError, EnemyFrame, EnemyPerception,
@@ -571,9 +571,7 @@ impl FpsRuntime {
             .aim_stability
             .advance(input.delta_seconds, self.player.velocity().length());
         let stamina_spread = self.stamina.spread_multiplier();
-        let aim_spread_multiplier =
-            (1.0 + (movement_spread - 1.0) * handling_penalty_scale)
-                * (1.0 + (stamina_spread - 1.0) * handling_penalty_scale);
+        let aim_spread_multiplier = (1.0 + (movement_spread - 1.0) * handling_penalty_scale) * (1.0 + (stamina_spread - 1.0) * handling_penalty_scale);
         let aim_ray = match input.aim_ray_override {
             Some(ray) => ray,
             None => self.player.aim_ray().map_err(FpsRuntimeError::Controller)?,
@@ -1643,12 +1641,8 @@ mod tests {
     fn confirmed_player_kill_triggers_short_adrenaline_focus() {
         let map = open_collision();
         let collision = GridCollision::new(20, 20, &map).unwrap();
-        let player = PlayerController::new(
-            Vec2::new(10.0, 10.0),
-            0.0,
-            ControllerConfig::default(),
-        )
-        .unwrap();
+        let player =
+            PlayerController::new(Vec2::new(10.0, 10.0), 0.0, ControllerConfig::default()).unwrap();
         let player_health = FpsTargetState::new(1, CharacterVitals::new(100, 100));
         let weapon = WeaponState::new(AK47_GAMEPLAY_PROFILE, 3, 30).unwrap();
         let brain = EnemyBrain::new(7, Vec2::new(10.0, 13.0), EnemyConfig::default()).unwrap();
