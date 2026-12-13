@@ -4,7 +4,9 @@ package com.shatteredpixel.shatteredpixeldungeon.scenes;
 final class FpsHudLayout {
     static final String HEALTH_ICON_ASSET = "ui/wolf_health_icon.png";
     static final Rect STATUS = new Rect(0.024f, 0.022f, 0.270f, 0.159f);
+    static final Rect ALPHA_CREDIT = new Rect(0.310f, 0.021f, 0.405f, 0.046f);
     static final Rect CONTACTS = new Rect(0.310f, 0.025f, 0.405f, 0.052f);
+    static final Rect ALPHA_CONTACTS = new Rect(0.310f, 0.074f, 0.405f, 0.052f);
     static final Rect PACK = new Rect(0.746f, 0.024f, 0.108f, 0.106f);
     static final Rect EXIT = new Rect(0.868f, 0.024f, 0.108f, 0.106f);
     static final Rect LEAN_LEFT = new Rect(0.026f, 0.605f, 0.104f, 0.103f);

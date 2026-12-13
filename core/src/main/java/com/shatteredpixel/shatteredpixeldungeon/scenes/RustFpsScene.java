@@ -94,6 +94,7 @@ public final class RustFpsScene extends PixelScene {
     private FpsAudio audio;
     private FpsFrameLayer frameLayer;
     private RenderedTextBlock interactionLabel;
+    private boolean alphaCreditVisible;
     private FpsTouchInput touchInput;
 
     private float moveForward;
@@ -370,6 +371,13 @@ public final class RustFpsScene extends PixelScene {
         interactionLabel.hardlight(0xE6D9C2);
         interactionLabel.camera = Camera.main;
         add(interactionLabel);
+
+        alphaCreditVisible = AlphaTestCredit.visibleInBuild();
+        if (alphaCreditVisible) {
+            FpsHudLayout.Rect credit = FpsHudLayout.ALPHA_CREDIT;
+            add(AlphaTestCredit.create(uiCamera, credit.x(uiCamera.width),
+                    credit.top * uiCamera.height, credit.w(uiCamera.width), credit.h(uiCamera.height)));
+        }
 
         touchInput = new FpsTouchInput();
         // InputHandler owns LibGDX's InputMultiplexer; insert FPS first so it
@@ -2479,6 +2487,8 @@ public final class RustFpsScene extends PixelScene {
 
         private void drawThreatCompass(SpriteBatch targetBatch, BitmapFont targetFont,
                 float[] state, float width, float height, float uiScale) {
+            FpsHudLayout.Rect contactsLane = alphaCreditVisible ? FpsHudLayout.ALPHA_CONTACTS
+                    : FpsHudLayout.CONTACTS;
             int count = Math.max(0, Math.min(RustFpsBridge.MAX_ENEMIES,
                     (int)state[RustFpsBridge.ENEMY_COUNT]));
             float playerX = state[RustFpsBridge.PLAYER_X];
@@ -2497,13 +2507,14 @@ public final class RustFpsScene extends PixelScene {
                         + (float)Math.sin(relative) * Math.min(width * 0.16f, 130.0f * uiScale);
                 targetFont.setColor(0.72f, 0.34f, 0.25f,
                         Math.max(0.35f, 1.0f - distance / 18.0f));
-                targetFont.draw(targetBatch, "!", markerX, height * 0.916f);
+                targetFont.draw(targetBatch, "!", markerX,
+                        contactsLane.bottom(height) - height * 0.007f);
             }
             targetFont.setColor(0.80f, 0.77f, 0.68f, 0.95f);
             String contacts = "CONTACTS " + alive
                     + (activeLevelSnapshot == null ? "" : "/" + activeLevelSnapshot.totalEnemies);
             if (confirmedKills > 0) contacts += "   KILLS " + confirmedKills;
-            drawLabel(targetBatch, targetFont, contacts, FpsHudLayout.CONTACTS, width, height);
+            drawLabel(targetBatch, targetFont, contacts, contactsLane, width, height);
         }
 
         private void drawTargetReadout(SpriteBatch targetBatch, BitmapFont targetFont,
