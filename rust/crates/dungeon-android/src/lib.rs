@@ -7,6 +7,7 @@
 mod ballistica_jni;
 mod fps_runtime;
 mod game_mode;
+mod regular_builder_jni;
 mod patch_jni;
 mod viewmodel_jni;
 
