@@ -28,7 +28,7 @@ use dungeon_render::viewmodel::{
     render_saiga12_viewmodel_gpu, BodycamViewmodelLag, ViewmodelLagOffsets, ViewmodelPose,
     GPU_VIEWMODEL_METADATA_FLOATS, GPU_VIEWMODEL_VERTEX_STRIDE,
 };
-use dungeon_render::world_mesh::{build_grid_mesh_with_stairs, WorldMesh};
+use dungeon_render::world_mesh::{build_campaign_grid_mesh, WorldMesh};
 use jni::objects::{JBooleanArray, JClass, JFloatArray, JIntArray, JString};
 use jni::sys::{jboolean, jfloat, jint, jlong};
 use jni::JNIEnv;
@@ -645,7 +645,7 @@ impl AndroidFpsSession {
 
         // Build immutable GPU-ready geometry from the exact same validated
         // height/stair profile consumed by movement collision.
-        let world_mesh = build_grid_mesh_with_stairs(
+        let world_mesh = build_campaign_grid_mesh(
             width,
             height,
             &solid,
@@ -653,6 +653,7 @@ impl AndroidFpsSession {
             height_field.floor_heights(),
             height_field.ceiling_heights(),
             height_field.stair_profiles(),
+            depth,
         )
         .map_err(|error| error.to_string())?;
         let mut door_progress = vec![0.0_f32; area];
@@ -825,7 +826,7 @@ impl AndroidFpsSession {
     }
 
     fn rebuild_world_mesh(&mut self) -> Result<(), String> {
-        self.world_mesh = build_grid_mesh_with_stairs(
+        self.world_mesh = build_campaign_grid_mesh(
             self.width,
             self.height,
             &self.solid,
@@ -833,6 +834,7 @@ impl AndroidFpsSession {
             self.height_field.floor_heights(),
             self.height_field.ceiling_heights(),
             self.height_field.stair_profiles(),
+            self.depth,
         )
         .map_err(|error| error.to_string())?;
         self.world_mesh_revision = self.world_mesh_revision.wrapping_add(1).max(1);

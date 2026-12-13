@@ -686,6 +686,14 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private float[] textureWorldVertices(float[] source, int[] floorTiles, int[] wallTiles) {
         float[] result = Arrays.copyOf(source, source.length);
         for (int triangle = 0; triangle + 3 * STRIDE <= source.length; triangle += 3 * STRIDE) {
+            // Rust-authored prop material: do not paint terrain sprites
+            // onto the lid, faceted side, rim or inside of a 3D object.
+            if (source[triangle + 11] == 0.75f) {
+                for (int vertex = 0; vertex < 3; vertex++) {
+                    result[triangle + vertex * STRIDE + 11] = 1.0f;
+                }
+                continue;
+            }
             float normalX = source[triangle + 3];
             float normalY = source[triangle + 4];
             float normalZ = source[triangle + 5];
