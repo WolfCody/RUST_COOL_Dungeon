@@ -1500,7 +1500,11 @@ mod tests {
         let map = vec![false; 12 * 12];
         let collision = GridCollision::new(12, 12, &map).unwrap();
         let target = Vec2::new(3.5, 2.5);
-        let mut ai = EnemyBrain::new(7, Vec2::new(2.5, 2.5), EnemyConfig::default()).unwrap();
+        let config = EnemyConfig {
+            memory_seconds: 4.0,
+            ..EnemyConfig::default()
+        };
+        let mut ai = EnemyBrain::new(7, Vec2::new(2.5, 2.5), config).unwrap();
         let noise = NoiseStimulus {
             source_id: 1,
             position: target,
