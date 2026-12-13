@@ -1319,9 +1319,8 @@ impl AndroidFpsSession {
             let strength = f32::from(self.tavern_strength);
             self.tavern_phase = (old_phase + fixed_delta * 2.4) % std::f32::consts::TAU;
             let drift_x = strength * 8.0 * (self.tavern_phase.sin() - old_phase.sin());
-            let drift_y = strength
-                * 4.0
-                * ((self.tavern_phase * 2.0).sin() - (old_phase * 2.0).sin());
+            let drift_y =
+                strength * 4.0 * ((self.tavern_phase * 2.0).sin() - (old_phase * 2.0).sin());
             let step_controls = ControlInput {
                 move_forward: controls.move_forward,
                 move_right: controls.move_right,
@@ -3852,7 +3851,9 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     match get_session_mut(&mut guard, handle) {
         Ok(session) => {
             session.tavern_strength = strength.clamp(0, 2) as u8;
-            session.runtime.set_tavern_impairment(session.tavern_strength);
+            session
+                .runtime
+                .set_tavern_impairment(session.tavern_strength);
             1
         }
         Err(error) => {
