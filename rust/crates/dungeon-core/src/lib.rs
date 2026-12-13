@@ -29,6 +29,7 @@ pub mod mob_ai_behavior;
 pub mod movement;
 pub mod patch;
 pub mod poison;
+pub mod prison_boss;
 pub mod regular_builder;
 pub mod regular_level;
 pub mod rng;
