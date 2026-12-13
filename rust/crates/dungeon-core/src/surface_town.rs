@@ -58,11 +58,11 @@ pub fn new_town(tiles: TownTiles) -> Vec<i32> {
     let mut map = vec![tiles.wall; WIDTH * HEIGHT];
     fill(&mut map, (1, 1), (23, HEIGHT - 2), tiles.ground);
 
-    // The residential north is identical to the preceding town layout.
+    // Keep the original north buildings and saved-cell coordinates.
     building(&mut map, (2, 2), (8, 7), (5, 7), tiles);
     building(&mut map, (16, 2), (22, 7), (19, 7), tiles);
     building(&mut map, (2, 11), (8, 16), (5, 11), tiles);
-    building(&mut map, (16, 11), (22, 16), (19, 11), tiles);
+    building(&mut map, (16, 11), (22, 17), (19, 11), tiles);
     fill(&mut map, (3, 3), (7, 3), tiles.paving);
     map[3 + 4 * WIDTH] = tiles.statue;
     map[7 + 4 * WIDTH] = tiles.statue;
@@ -79,6 +79,8 @@ pub fn new_town(tiles: TownTiles) -> Vec<i32> {
     map[21 + 14 * WIDTH] = tiles.statue;
     map[21 + 12 * WIDTH] = tiles.paving;
     map[17 + 12 * WIDTH] = tiles.barricade;
+    // New maps only: a two-cell counter in the extra southern row.
+    fill(&mut map, (20, 16), (21, 16), tiles.barricade);
     fill(&mut map, (12, 11), (12, 16), tiles.paving);
     fill(&mut map, (5, 8), (10, 8), tiles.paving);
     fill(&mut map, (14, 8), (19, 8), tiles.paving);
@@ -168,6 +170,26 @@ mod tests {
         assert_eq!(surface_car_row(WIDTH, HEIGHT), Some(22));
         assert_eq!(surface_car_row(WIDTH, 50), None);
         assert_eq!(surface_car_row(WIDTH - 1, HEIGHT), None);
+    }
+
+    #[test]
+    fn new_tavern_has_extra_row_and_clear_entrance() {
+        let t = tiles();
+        let map = new_town(t);
+        assert_eq!(map[19 + 11 * WIDTH], t.door);
+        for y in 12..=16 {
+            assert_ne!(map[19 + y * WIDTH], t.wall);
+            assert_ne!(map[19 + y * WIDTH], t.barricade);
+        }
+        for x in 16..=22 {
+            assert_eq!(map[x + 17 * WIDTH], t.wall);
+        }
+        for x in 20..=21 {
+            assert_eq!(map[x + 16 * WIDTH], t.barricade);
+        }
+        assert_eq!(map[GATE], t.exit);
+        assert_eq!(map[23 + 17 * WIDTH], t.ground);
+        assert_eq!(map[15 + 17 * WIDTH], t.ground);
     }
 
     #[test]

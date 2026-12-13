@@ -288,6 +288,19 @@ pub fn build_campaign_grid_mesh(
                 append_environment_prop(&mut vertices, x, y, floor, tile, depth)?;
             }
 
+            // Wall-mounted decor does not add a gameplay obstacle. Use the
+            // actual south wall, so both old and expanded taverns work.
+            if surface_town
+                && !solid[index]
+                && stair_profiles[index].is_none()
+                && ceiling - floor >= 2.4
+                && matches!(x, 18 | 19)
+                && matches!(y, 15 | 16)
+                && full_walls[(y + 1) * width + x]
+            {
+                append_tavern_wall_art(&mut vertices, x, y, floor)?;
+            }
+
             let material = wall_color(render_tile);
             append_edge(
                 &mut vertices,
@@ -1042,8 +1055,26 @@ fn append_town_furniture(
                 }
             }
         }
-        // Warehouse and tavern: boarded supply crates.
-        (7, 14, 13) | (17, 12, 13) => {
+        // Counter segments occupy only blocked cells. The old tavern also
+        // gets a compact counter without modifying its saved layout.
+        (17, 12, 13) | (20..=21, 16, 13) => {
+            let edge = if y == 16 { 0.0 } else { 0.08 };
+            part([edge + 0.02, 0.18, 0.0], [0.98 - edge, 0.82, 0.96], trim)?;
+            part([edge, 0.08, 0.96], [1.0 - edge, 0.92, 1.08], wood)?;
+            for a in [0.18, 0.48, 0.78] {
+                part([a, 0.14, 0.08], [a + 0.04, 0.18, 0.90], wood)?;
+            }
+            // A mug and a fallen mug: original visual joke, no item entity.
+            let green = [0.13, 0.42, 0.19, PROP_MATERIAL];
+            part([0.24, 0.42, 1.08], [0.39, 0.57, 1.32], green)?;
+            part([0.39, 0.46, 1.14], [0.46, 0.53, 1.25], trim)?;
+            if x != 20 {
+                part([0.66, 0.36, 1.08], [0.86, 0.48, 1.20], green)?;
+                part([0.69, 0.49, 1.08], [0.80, 0.68, 1.09], cloth)?;
+            }
+        }
+        // Warehouse: boarded supply crate.
+        (7, 14, 13) => {
             part([0.14, 0.14, 0.0], [0.86, 0.86, 0.66], wood)?;
             for a in [0.12, 0.76] {
                 part([a, 0.12, 0.0], [a + 0.12, 0.88, 0.69], trim)?;
@@ -1067,6 +1098,116 @@ fn append_town_furniture(
         _ => return Ok(false),
     }
     Ok(true)
+}
+
+// Original wall art, built into the same opaque static Rust mesh.
+fn append_tavern_wall_art(
+    vertices: &mut Vec<f32>,
+    x: usize,
+    y: usize,
+    floor: f32,
+) -> Result<(), WorldMeshError> {
+    let cx = x as f32 + 0.5;
+    let wall = y as f32 + 1.0;
+    let cz = floor + 1.65;
+    let dark = [0.075, 0.065, 0.055, PROP_MATERIAL];
+    let wood = [0.35, 0.22, 0.10, PROP_MATERIAL];
+    append_solid_box(
+        vertices,
+        [cx - 0.42, wall - 0.07, cz - 0.43],
+        [cx + 0.42, wall - 0.01, cz + 0.43],
+        wood,
+    )?;
+    let uv = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+    let normal = [0.0, -1.0, 0.0];
+    if x == 18 {
+        // Twenty alternating sectors, double/triple rings and bullseye.
+        let rings = [0.025, 0.055, 0.17, 0.20, 0.32, 0.35, 0.38];
+        let cream = [0.65, 0.60, 0.43, PROP_MATERIAL];
+        let red = [0.48, 0.09, 0.07, PROP_MATERIAL];
+        let green = [0.08, 0.35, 0.16, PROP_MATERIAL];
+        let point = |r: f32, a: f32| [cx + r * a.cos(), wall - 0.081, cz + r * a.sin()];
+        for s in 0..20 {
+            let a = s as f32 * core::f32::consts::TAU / 20.0;
+            let b = (s + 1) as f32 * core::f32::consts::TAU / 20.0;
+            append_vertex(vertices, point(0.0, a), normal, uv[0], red)?;
+            append_vertex(vertices, point(rings[0], a), normal, uv[1], red)?;
+            append_vertex(vertices, point(rings[0], b), normal, uv[2], red)?;
+            for (i, r) in rings.windows(2).enumerate() {
+                let color = match i {
+                    0 => green,
+                    2 | 4 => {
+                        if s % 2 == 0 {
+                            red
+                        } else {
+                            green
+                        }
+                    }
+                    5 => dark,
+                    _ => {
+                        if s % 2 == 0 {
+                            dark
+                        } else {
+                            cream
+                        }
+                    }
+                };
+                append_quad(
+                    vertices,
+                    [
+                        point(r[0], a),
+                        point(r[1], a),
+                        point(r[1], b),
+                        point(r[0], b),
+                    ],
+                    normal,
+                    color,
+                    uv,
+                )?;
+            }
+        }
+    } else {
+        // Framed original pixel-art wolf in sunglasses. No third-party meme
+        // image, character sprite, logo or texture is redistributed.
+        let pixels = [
+            "110000011",
+            "111000111",
+            "122111221",
+            "122222221",
+            "133333331",
+            "123232321",
+            "122444221",
+            "012444210",
+            "001111100",
+        ];
+        let palette = [
+            dark,
+            [0.28, 0.29, 0.30, PROP_MATERIAL],
+            [0.60, 0.58, 0.50, PROP_MATERIAL],
+            [0.035, 0.045, 0.05, PROP_MATERIAL],
+            [0.77, 0.73, 0.62, PROP_MATERIAL],
+        ];
+        for (row, line) in pixels.iter().enumerate() {
+            for (column, pixel) in line.bytes().enumerate() {
+                let left = cx - 0.36 + column as f32 * 0.08;
+                let top = cz + 0.36 - row as f32 * 0.08;
+                let face = wall - 0.082;
+                append_quad(
+                    vertices,
+                    [
+                        [left, face, top - 0.08],
+                        [left + 0.08, face, top - 0.08],
+                        [left + 0.08, face, top],
+                        [left, face, top],
+                    ],
+                    normal,
+                    palette[(pixel - b'0') as usize],
+                    uv,
+                )?;
+            }
+        }
+    }
+    Ok(())
 }
 
 fn append_environment_prop(
@@ -1473,11 +1614,66 @@ mod tests {
     }
 
     #[test]
+    fn tavern_wall_decor_is_not_generated_in_dungeons() {
+        let (width, height) = (25, 19);
+        let area = width * height;
+        let mut solid = open_room(width, height);
+        let mut tiles = vec![1; area];
+        for (i, blocked) in solid.iter().enumerate() {
+            if *blocked {
+                tiles[i] = 4;
+            }
+        }
+        for x in [18, 19] {
+            solid[16 * width + x] = true;
+            tiles[16 * width + x] = 4;
+        }
+        let floors = vec![0.0; area];
+        let ceilings = vec![2.8; area];
+        let stairs = vec![None; area];
+        let town = build_campaign_grid_mesh(
+            width, height, &solid, &tiles, &floors, &ceilings, &stairs, 0,
+        )
+        .unwrap();
+        let dungeon = build_campaign_grid_mesh(
+            width, height, &solid, &tiles, &floors, &ceilings, &stairs, 1,
+        )
+        .unwrap();
+        assert!(town.vertex_count() > dungeon.vertex_count() + 100);
+        assert_eq!(town.door_panels, dungeon.door_panels);
+        assert!(!dungeon
+            .vertices
+            .chunks_exact(WORLD_VERTEX_STRIDE)
+            .any(|v| v[11] == PROP_MATERIAL));
+    }
+
+    #[test]
+    fn tavern_art_is_bounded_and_opaque() {
+        for x in [18, 19] {
+            for y in [15, 16] {
+                let mut vertices = Vec::new();
+                append_tavern_wall_art(&mut vertices, x, y, 0.0).unwrap();
+                assert!(vertices.len() > 100 * WORLD_VERTEX_STRIDE);
+                assert!(vertices.chunks_exact(WORLD_VERTEX_STRIDE).all(|v| {
+                    (x as f32..=x as f32 + 1.0).contains(&v[0])
+                        && (y as f32 + 0.90..=y as f32 + 1.0).contains(&v[1])
+                        && (1.1..=2.2).contains(&v[2])
+                        && v[11] == PROP_MATERIAL
+                        && v.iter().all(|value| value.is_finite())
+                }));
+            }
+        }
+    }
+
+    #[test]
     fn town_furniture_uses_opaque_bounded_geometry_and_respects_tile_identity() {
         for (x, y, tile) in [
             (17, 3, 27),
             (3, 14, 13),
             (7, 14, 13),
+            (17, 12, 13),
+            (20, 16, 13),
+            (21, 16, 13),
             (17, 14, 25),
             (21, 14, 25),
         ] {
