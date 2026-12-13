@@ -603,12 +603,17 @@ impl FpsRuntime {
             None => self.player.aim_ray().map_err(FpsRuntimeError::Controller)?,
         };
 
-        let hitboxes: Vec<_> = self
-            .enemies
-            .iter()
-            .filter(|enemy| enemy.health.vitals().is_alive())
-            .map(FpsEnemyUnit::hitbox)
-            .collect();
+        // A released trigger cannot produce a shot. Avoid building a
+        // temporary player-shot target list on non-firing ticks.
+        let hitboxes: Vec<_> = if input.weapon.trigger_held {
+            self.enemies
+                .iter()
+                .filter(|enemy| enemy.health.vitals().is_alive())
+                .map(FpsEnemyUnit::hitbox)
+                .collect()
+        } else {
+            Vec::new()
+        };
 
         let shot_damage = self
             .player_status_effects
