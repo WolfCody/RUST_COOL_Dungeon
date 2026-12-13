@@ -6,7 +6,7 @@ pub const AK102_GAMEPLAY_PROFILE: WeaponSpec = WeaponSpec {
     magazine_capacity: 30,
     rounds_per_minute: 600,
     reload_seconds: 2.1,
-    /// Normalized AI hearing stimulus for one report; this never fabricates audio.
+    // Normalized AI hearing stimulus for one report; this never fabricates audio.
     report_loudness: 0.88,
     recoil_per_shot: 0.075,
     max_recoil: 0.42,
@@ -23,7 +23,7 @@ pub const SAIGA12_GAMEPLAY_PROFILE: WeaponSpec = WeaponSpec {
     magazine_capacity: 8,
     rounds_per_minute: 180,
     reload_seconds: 2.3,
-    /// The heavier shotgun report carries farther than the rifle report.
+    // The heavier shotgun report carries farther than the rifle report.
     report_loudness: 1.0,
     recoil_per_shot: 0.18,
     max_recoil: 0.72,
