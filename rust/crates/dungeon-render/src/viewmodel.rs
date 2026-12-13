@@ -244,7 +244,6 @@ fn append_part_triangle(
     });
 }
 
-
 const BLACK_WOLF_ARMS_B64: &str = include_str!("../assets/models/black_wolf/arms_v1.b64");
 const BLACK_WOLF_ARM_RIGHT_TRIANGLES: usize = 461;
 const BLACK_WOLF_ARM_LEFT_TRIANGLES: usize = 459;
