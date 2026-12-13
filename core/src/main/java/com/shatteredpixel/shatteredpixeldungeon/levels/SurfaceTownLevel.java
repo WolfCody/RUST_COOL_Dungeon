@@ -71,6 +71,14 @@ public class SurfaceTownLevel extends Level {
         map[21 + 12 * WIDTH] = Terrain.EMPTY_DECO;
         map[17 + 12 * WIDTH] = Terrain.BARRICADE;
 
+        // Paved walkways connect the gate, central square and building doors.
+        // Decorative floor remains passable and never changes the town topology.
+        fill(12, 11, 12, 16, Terrain.EMPTY_DECO);
+        fill(5, 8, 10, 8, Terrain.EMPTY_DECO);
+        fill(14, 8, 19, 8, Terrain.EMPTY_DECO);
+        fill(5, 10, 10, 10, Terrain.EMPTY_DECO);
+        fill(14, 10, 19, 10, Terrain.EMPTY_DECO);
+
         // Shallow fountain and small garden beds. Keep both side streets open.
         fill(11, 8, 13, 10, Terrain.WATER);
         map[12 + 9 * WIDTH] = Terrain.STATUE;

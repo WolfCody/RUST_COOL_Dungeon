@@ -9,6 +9,9 @@ import com.shatteredpixel.shatteredpixeldungeon.sprites.TownResidentSprite;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndTitledMessage;
+import com.shatteredpixel.shatteredpixeldungeon.windows.WndOptions;
+import com.shatteredpixel.shatteredpixeldungeon.levels.SurfaceTownLevel;
+import com.shatteredpixel.shatteredpixeldungeon.utils.GLog;
 import com.watabou.utils.Bundle;
 
 /** A non-combat resident; persisted with the original campaign level. */
@@ -21,9 +24,9 @@ public class TownResident extends NPC {
         DUELIST(HeroClass.DUELIST, "Duelist", "Learn your weapon before challenging a boss.", "Reload behind cover, not in the open."),
         CLERIC(HeroClass.CLERIC, "Cleric", "Do not wait until your last HP to heal.", "Even brave adventurers need a rest."),
         LIBRARIAN(null, "Librarian", "Different keys open different locks.", "Tengu has two phases. Victory opens the exit.", "Return to Wolf Haven to resupply.", "The Amulet is needed to finish the campaign."),
-        BARKEEP(null, "Barkeep", "Welcome to the Howling Wolf.", "Ale and Green Jager are experimental stock."),
-        GUARD_REIN(HeroClass.WARRIOR, "Guard Rein", "Be careful down there, hero.", "We keep the monsters from reaching the town.", "Check your ammo and medicine before descending."),
-        GUARD_BROOK(HeroClass.WARRIOR, "Guard Brook", "As long as we stand here, Wolf Haven is safe.", "Strange sounds come from below at night.", "Return safely, adventurer.");
+        BARKEEP(null, "Barkeep", "Welcome to the Howling Wolf.", "Ale and Green Wolf are available at the counter."),
+        GUARD_REIN(HeroClass.WARRIOR, "Guard Rein", "Be careful down there, hero.", "We keep the monsters from reaching the town.", "Check your ammo and medicine before descending.", "The merchant is northwest of the fountain; the tavern is southeast."),
+        GUARD_BROOK(HeroClass.WARRIOR, "Guard Brook", "As long as we stand here, Wolf Haven is safe.", "Strange sounds come from below at night.", "Return safely, adventurer.", "The archive is northeast of the fountain. Ask the librarian for advice.");
 
         public final HeroClass heroClass;
         public final String title;
@@ -80,13 +83,54 @@ public class TownResident extends NPC {
             com.watabou.noosa.Game.runOnRenderThread(new com.watabou.utils.Callback() {
                 @Override public void call() {
                     if (GameScene.isGameSceneActive()) {
-                        GameScene.show(new WndTitledMessage(sprite(), name(), nextDialogue()));
+                        if (role == Role.BARKEEP && Dungeon.level instanceof SurfaceTownLevel) {
+                            openTavernMenu();
+                        } else {
+                            GameScene.show(new WndTitledMessage(sprite(), name(), nextDialogue()));
+                        }
                     }
                 }
             });
         }
         return true;
     }
+    /** Same prices and transaction checks for both campaign views. */
+    public static int tavernPrice(int strength) {
+        if (strength == 1) return 10;
+        if (strength == 2) return 20;
+        throw new IllegalArgumentException("Unknown tavern drink");
+    }
+
+    public static boolean purchaseTavernDrink(int strength) {
+        if (strength < 1 || strength > 2 || !(Dungeon.level instanceof SurfaceTownLevel)
+                || Dungeon.hero == null || !Dungeon.hero.isAlive()) return false;
+        int price = tavernPrice(strength);
+        if (Dungeon.gold < price || !Dungeon.hero.startTavernDrink(strength)) return false;
+        Dungeon.gold -= price;
+        return true;
+    }
+
+    private void openTavernMenu() {
+        GameScene.show(new WndOptions(sprite(), name(),
+                Messages.get(TownResident.class, "tavern_menu", Dungeon.gold),
+                Messages.get(TownResident.class, "tavern_ale", tavernPrice(1)),
+                Messages.get(TownResident.class, "tavern_wolf", tavernPrice(2)),
+                Messages.get(TownResident.class, "tavern_leave")) {
+            @Override protected boolean enabled(int index) {
+                return index == 2 || (Dungeon.hero != null && Dungeon.hero.isAlive()
+                        && Dungeon.hero.tavernStrength() == 0 && Dungeon.gold >= tavernPrice(index + 1));
+            }
+            @Override protected void onSelect(int index) {
+                if (index < 0 || index > 1) return;
+                if (purchaseTavernDrink(index + 1)) {
+                    GLog.i(Messages.get(TownResident.class, "tavern_purchased"));
+                } else {
+                    GLog.w(Messages.get(TownResident.class, "tavern_unavailable"));
+                }
+            }
+        });
+    }
+
     public String nextDialogue() {
         String line = Messages.get(TownResident.class, role.name() + "_line" + nextLine);
         if (Messages.NO_TEXT_FOUND.equals(line)) line = role.lines[nextLine];
