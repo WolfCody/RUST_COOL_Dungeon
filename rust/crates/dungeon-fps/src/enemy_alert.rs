@@ -11,6 +11,8 @@ use crate::enemy::NoiseStimulus;
 pub struct EnemyAlertNetwork {
     alert: Option<NoiseStimulus>,
     remaining_seconds: f32,
+    ally_down_alert: Option<NoiseStimulus>,
+    ally_down_remaining_seconds: f32,
 }
 
 impl EnemyAlertNetwork {
@@ -31,10 +33,32 @@ impl EnemyAlertNetwork {
         self.remaining_seconds = Self::ALERT_SECONDS;
     }
 
-    /// Return the active alert for an ally, never echoing its own broadcast.
+    /// Broadcast an ally being neutralized. This is kept separately from
+    /// ordinary visual contacts so a later sighting cannot overwrite the
+    /// squad's stronger "operator down" stimulus during its short lifetime.
+    pub fn report_ally_down(&mut self, source_id: u64, position: Vec2) {
+        if !position.x.is_finite() || !position.y.is_finite() {
+            return;
+        }
+        self.ally_down_alert = Some(NoiseStimulus {
+            source_id,
+            position,
+            intensity: 0.92,
+        });
+        self.ally_down_remaining_seconds = 2.4;
+    }
+
+    /// Return the strongest active alert for an ally, never echoing its own
+    /// broadcast. A downed-ally call takes priority over an ordinary sighting.
     pub fn noise_for(self, listener_id: u64) -> Option<NoiseStimulus> {
-        self.alert
-            .filter(|alert| self.remaining_seconds > 0.0 && alert.source_id != listener_id)
+        self.ally_down_alert
+            .filter(|alert| {
+                self.ally_down_remaining_seconds > 0.0 && alert.source_id != listener_id
+            })
+            .or_else(|| {
+                self.alert
+                    .filter(|alert| self.remaining_seconds > 0.0 && alert.source_id != listener_id)
+            })
     }
 
     /// Expire stale sightings on the fixed simulation clock.
@@ -45,6 +69,11 @@ impl EnemyAlertNetwork {
         self.remaining_seconds = (self.remaining_seconds - delta_seconds).max(0.0);
         if self.remaining_seconds == 0.0 {
             self.alert = None;
+        }
+        self.ally_down_remaining_seconds =
+            (self.ally_down_remaining_seconds - delta_seconds).max(0.0);
+        if self.ally_down_remaining_seconds == 0.0 {
+            self.ally_down_alert = None;
         }
     }
 }
@@ -76,6 +105,30 @@ mod tests {
         assert!(network.noise_for(8).is_some());
         network.advance(1.0);
         assert_eq!(network.noise_for(8), None);
+    }
+
+    #[test]
+    fn ally_down_alert_overrides_sighting_and_expires_independently() {
+        let mut network = EnemyAlertNetwork::default();
+        network.report_visual_contact(7, Vec2::new(4.0, 5.0));
+        network.report_ally_down(8, Vec2::new(6.0, 7.0));
+
+        let alert = network.noise_for(9).unwrap();
+        assert_eq!(alert.source_id, 8);
+        assert_eq!(alert.position, Vec2::new(6.0, 7.0));
+        assert_eq!(
+            network.noise_for(8),
+            Some(NoiseStimulus {
+                source_id: 7,
+                position: Vec2::new(4.0, 5.0),
+                intensity: EnemyAlertNetwork::ALERT_INTENSITY,
+            })
+        );
+
+        network.advance(2.3);
+        network.report_visual_contact(9, Vec2::new(8.0, 9.0));
+        network.advance(0.2);
+        assert_eq!(network.noise_for(10).unwrap().source_id, 9);
     }
 
     #[test]

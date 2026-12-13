@@ -239,6 +239,8 @@ pub struct EnemyBrain {
     last_known_target: Option<Vec2>,
     memory_remaining: f32,
     timer_remaining: f32,
+    investigation_arrived: bool,
+    investigation_search_elapsed: f32,
     windup_target_id: Option<u64>,
     random_state: u64,
 }
@@ -259,6 +261,8 @@ impl EnemyBrain {
             last_known_target: None,
             memory_remaining: 0.0,
             timer_remaining: 0.0,
+            investigation_arrived: false,
+            investigation_search_elapsed: 0.0,
             windup_target_id: None,
             random_state: seed_random(id),
         })
@@ -285,6 +289,8 @@ impl EnemyBrain {
         self.velocity = Vec2::default();
         self.last_known_target = None;
         self.memory_remaining = 0.0;
+        self.investigation_arrived = false;
+        self.investigation_search_elapsed = 0.0;
         if self.mode != EnemyMode::Dead {
             self.mode = EnemyMode::Idle;
         }
@@ -317,6 +323,20 @@ impl EnemyBrain {
         self.velocity.y *= 0.25;
     }
 
+    /// A confirmed player hit interrupts a telegraphed attack and briefly
+    /// staggers the enemy. A lethal hit must use `mark_dead` instead.
+    pub fn apply_hit_stagger(&mut self, duration_seconds: f32) {
+        if !duration_seconds.is_finite() || duration_seconds <= 0.0 || self.mode == EnemyMode::Dead
+        {
+            return;
+        }
+        self.mode = EnemyMode::Recovering;
+        self.timer_remaining = self.timer_remaining.max(duration_seconds);
+        self.windup_target_id = None;
+        self.velocity.x *= 0.12;
+        self.velocity.y *= 0.12;
+    }
+
     /// Mark the agent dead after the authoritative health system reports death.
     pub fn mark_dead(&mut self) {
         self.mode = EnemyMode::Dead;
@@ -324,6 +344,8 @@ impl EnemyBrain {
         self.last_known_target = None;
         self.memory_remaining = 0.0;
         self.timer_remaining = 0.0;
+        self.investigation_arrived = false;
+        self.investigation_search_elapsed = 0.0;
         self.windup_target_id = None;
     }
 
@@ -559,6 +581,45 @@ impl EnemyBrain {
         }
 
         let target_position = self.last_known_target;
+        let investigation_target = if self.mode == EnemyMode::Investigating {
+            target_position.map(|target| {
+                if !self.investigation_arrived && distance(self.position, target) <= 0.25 {
+                    self.investigation_arrived = true;
+                    self.investigation_search_elapsed = 0.0;
+                }
+                if self.investigation_arrived {
+                    self.investigation_search_elapsed += delta_seconds;
+                    const SEARCH_INTERVAL: f32 = 0.55;
+                    const SEARCH_RADIUS: f32 = 0.65;
+                    const SEARCH_OFFSETS: [Vec2; 4] = [
+                        Vec2::new(SEARCH_RADIUS, 0.0),
+                        Vec2::new(0.0, SEARCH_RADIUS),
+                        Vec2::new(-SEARCH_RADIUS, 0.0),
+                        Vec2::new(0.0, -SEARCH_RADIUS),
+                    ];
+                    let phase = (self.investigation_search_elapsed / SEARCH_INTERVAL) as usize;
+                    if phase == 0 {
+                        target
+                    } else {
+                        let offset_index = (phase - 1 + self.id as usize % SEARCH_OFFSETS.len())
+                            % SEARCH_OFFSETS.len();
+                        let offset = SEARCH_OFFSETS[offset_index];
+                        let candidate = Vec2::new(target.x + offset.x, target.y + offset.y);
+                        if collision.can_occupy(candidate, self.config.collision_radius) {
+                            candidate
+                        } else {
+                            target
+                        }
+                    }
+                } else {
+                    target
+                }
+            })
+        } else {
+            self.investigation_arrived = false;
+            self.investigation_search_elapsed = 0.0;
+            target_position
+        };
         let retreating =
             self.config.retreat_when_hunting && self.mode == EnemyMode::Chasing && player_visible;
         let retreat_position = if retreating {
@@ -580,7 +641,8 @@ impl EnemyBrain {
             retreat_position
         } else {
             match self.mode {
-                EnemyMode::Chasing | EnemyMode::Investigating => target_position,
+                EnemyMode::Chasing => target_position,
+                EnemyMode::Investigating => investigation_target,
                 EnemyMode::Idle
                 | EnemyMode::WindingUp
                 | EnemyMode::Recovering
@@ -616,6 +678,14 @@ impl EnemyBrain {
     }
 
     fn remember(&mut self, position: Vec2) {
+        let target_changed = match self.last_known_target {
+            Some(previous) => distance(previous, position) > 0.15,
+            None => true,
+        };
+        if target_changed {
+            self.investigation_arrived = false;
+            self.investigation_search_elapsed = 0.0;
+        }
         self.last_known_target = Some(position);
         self.memory_remaining = self.config.memory_seconds;
     }
@@ -1423,6 +1493,72 @@ mod tests {
         assert_eq!(frame.mode, EnemyMode::Chasing);
         assert!((frame.position.x - 2.0).abs() < 0.0001);
         assert_eq!(frame.velocity.x, 0.0);
+    }
+
+    #[test]
+    fn investigating_enemy_sweeps_around_the_last_noise_position() {
+        let map = vec![false; 12 * 12];
+        let collision = GridCollision::new(12, 12, &map).unwrap();
+        let target = Vec2::new(3.5, 2.5);
+        let config = EnemyConfig {
+            memory_seconds: 4.0,
+            ..EnemyConfig::default()
+        };
+        let mut ai = EnemyBrain::new(7, Vec2::new(2.5, 2.5), config).unwrap();
+        let noise = NoiseStimulus {
+            source_id: 1,
+            position: target,
+            intensity: 1.0,
+        };
+
+        ai.advance(
+            0.01,
+            EnemyPerception {
+                player_id: 1,
+                player_position: target,
+                player_alive: true,
+                player_visible: false,
+                noise: Some(noise),
+                ..EnemyPerception::default()
+            },
+            collision,
+        )
+        .unwrap();
+
+        for _ in 0..180 {
+            ai.advance(
+                1.0 / 120.0,
+                EnemyPerception {
+                    player_id: 1,
+                    player_position: target,
+                    player_alive: true,
+                    player_visible: false,
+                    ..EnemyPerception::default()
+                },
+                collision,
+            )
+            .unwrap();
+        }
+
+        assert_eq!(ai.mode(), EnemyMode::Investigating);
+        assert!(distance(ai.position(), target) > 0.2);
+        assert!(distance(ai.position(), target) < 1.0);
+    }
+
+    #[test]
+    fn player_hit_stagger_interrupts_attack_windup() {
+        let mut ai = EnemyBrain::new(9, Vec2::new(4.0, 4.0), EnemyConfig::default()).unwrap();
+        ai.mode = EnemyMode::WindingUp;
+        ai.timer_remaining = 0.8;
+        ai.windup_target_id = Some(1);
+        ai.velocity = Vec2::new(2.0, 1.0);
+
+        ai.apply_hit_stagger(0.24);
+
+        assert_eq!(ai.mode(), EnemyMode::Recovering);
+        assert_eq!(ai.windup_target_id, None);
+        assert!(ai.timer_remaining >= 0.24);
+        assert!(ai.velocity.length() < Vec2::new(2.0, 1.0).length());
     }
 
     #[test]

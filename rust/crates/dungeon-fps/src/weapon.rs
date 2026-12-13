@@ -6,6 +6,8 @@ pub const AK102_GAMEPLAY_PROFILE: WeaponSpec = WeaponSpec {
     magazine_capacity: 30,
     rounds_per_minute: 600,
     reload_seconds: 2.1,
+    // Normalized AI hearing stimulus for one report; this never fabricates audio.
+    report_loudness: 0.88,
     recoil_per_shot: 0.075,
     max_recoil: 0.42,
     recoil_recovery_per_second: 0.60,
@@ -21,6 +23,8 @@ pub const SAIGA12_GAMEPLAY_PROFILE: WeaponSpec = WeaponSpec {
     magazine_capacity: 8,
     rounds_per_minute: 180,
     reload_seconds: 2.3,
+    // The heavier shotgun report carries farther than the rifle report.
+    report_loudness: 1.0,
     recoil_per_shot: 0.18,
     max_recoil: 0.72,
     recoil_recovery_per_second: 0.52,
@@ -38,6 +42,8 @@ pub struct WeaponSpec {
     pub magazine_capacity: u16,
     pub rounds_per_minute: u16,
     pub reload_seconds: f32,
+    /// Normalized AI hearing intensity for one report, in [0, 1].
+    pub report_loudness: f32,
     /// Abstract camera/weapon kick in radians, not a real-world measurement.
     pub recoil_per_shot: f32,
     pub max_recoil: f32,
@@ -58,6 +64,8 @@ impl WeaponSpec {
             || self.rounds_per_minute == 0
             || !self.reload_seconds.is_finite()
             || self.reload_seconds <= 0.0
+            || !self.report_loudness.is_finite()
+            || !(0.0..=1.0).contains(&self.report_loudness)
             || !self.recoil_per_shot.is_finite()
             || self.recoil_per_shot < 0.0
             || !self.max_recoil.is_finite()
@@ -196,6 +204,11 @@ impl WeaponState {
 
     pub const fn reserve(self) -> u16 {
         self.reserve
+    }
+
+    /// AI hearing strength for the currently equipped weapon's report.
+    pub const fn report_loudness(self) -> f32 {
+        self.spec.report_loudness
     }
 
     /// Add field-supply ammunition to the active weapon without overflowing
@@ -492,6 +505,15 @@ mod tests {
 
     fn weapon() -> WeaponState {
         WeaponState::new(AK47_GAMEPLAY_PROFILE, 30, 60).unwrap()
+    }
+
+    #[test]
+    fn shotgun_report_has_a_larger_ai_hearing_signature_than_the_rifle() {
+        let rifle = WeaponState::new(AK102_GAMEPLAY_PROFILE, 30, 90).unwrap();
+        let shotgun = WeaponState::new(SAIGA12_GAMEPLAY_PROFILE, 8, 32).unwrap();
+        assert!(shotgun.report_loudness() > rifle.report_loudness());
+        assert!((0.0..=1.0).contains(&rifle.report_loudness()));
+        assert!((0.0..=1.0).contains(&shotgun.report_loudness()));
     }
 
     #[test]

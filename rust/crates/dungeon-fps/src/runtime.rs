@@ -673,6 +673,7 @@ impl FpsRuntime {
                 .ok_or(FpsRuntimeError::MissingHitTarget { target_id })?;
             // Reward precise aim without changing the hitbox or allowing
             // shots through cover: only the upper head zone receives the bonus.
+            let base_damage = impact.damage;
             let hit_damage = precision_headshot_damage(impact, enemy.hitbox());
             let impact = ShotImpact {
                 damage: hit_damage,
@@ -689,10 +690,31 @@ impl FpsRuntime {
                 .apply_impact(impact, DamageModifiers::neutral())
                 .map_err(FpsRuntimeError::Damage)?;
             if resolution.target_died {
+                let downed_position = enemy.brain.position();
                 enemy.brain.mark_dead();
                 self.adrenaline.register_kill();
+                self.enemy_alert_network
+                    .report_ally_down(target_id, downed_position);
+            } else {
+                // Confirmed body hits interrupt attack windups; precision
+                // headshots produce a longer stagger without adding damage.
+                let stagger_seconds = player_hit_stagger_seconds(base_damage, hit_damage);
+                enemy.brain.apply_hit_stagger(stagger_seconds);
             }
             damage.push(FpsDamageFeedback::from_resolution(event, resolution));
+        }
+
+        // A live rifle/shotgun report suppresses nearby hostiles along the
+        // actually visible segment. The first impact and the nearest wall cap
+        // the segment, so targets behind cover are never affected.
+        if weapon_frame.shot.is_some() {
+            suppress_enemies_near_shot_path(
+                &mut self.enemies,
+                aim_ray,
+                self.combat_profile.max_range,
+                input.wall_distance,
+                first_target_impact,
+            );
         }
 
         let player_position = self.player.position();
@@ -814,7 +836,7 @@ impl FpsRuntime {
         let player_shot_noise = weapon_frame.shot.map(|_| NoiseStimulus {
             source_id: player_id,
             position: player_position,
-            intensity: 0.92,
+            intensity: self.weapon.report_loudness(),
         });
         // Locomotion creates a continuous, speed-scaled sound source. Sprinting
         // is deliberately much louder than walking, allowing enemies that lack
@@ -855,9 +877,9 @@ impl FpsRuntime {
                     .unwrap_or(1.0),
                 noise: sense
                     .noise
+                    .or(enemy_alert_network.noise_for(enemy.id()))
                     .or(player_shot_noise)
-                    .or(player_footstep_noise)
-                    .or(enemy_alert_network.noise_for(enemy.id())),
+                    .or(player_footstep_noise),
             };
             let brain_frame = enemy
                 .brain
@@ -961,6 +983,56 @@ impl FpsRuntime {
     }
 }
 
+/// Suppress living enemies close to the visible hitscan segment. The segment
+/// ends at the first actor or blocking wall; the target actually hit is excluded.
+fn suppress_enemies_near_shot_path(
+    enemies: &mut [FpsEnemyUnit],
+    ray: AimRay,
+    max_range: f32,
+    wall_distance: Option<f32>,
+    first_impact: Option<ShotImpact>,
+) {
+    let Ok(direction) = ray.direction.normalized() else {
+        return;
+    };
+    let mut segment_end = wall_distance.unwrap_or(max_range).min(max_range);
+    if let Some(impact) = first_impact {
+        segment_end = segment_end.min(impact.hit.distance);
+    }
+    if !segment_end.is_finite() || segment_end <= 0.0 {
+        return;
+    }
+
+    const SUPPRESSION_MARGIN: f32 = 0.55;
+    const RECOVERY_SECONDS: f32 = 0.42;
+    let hit_target = first_impact.map(|impact| impact.hit.target_id);
+    for enemy in enemies {
+        if !enemy.health.vitals().is_alive() || Some(enemy.id()) == hit_target {
+            continue;
+        }
+        let hitbox = enemy.hitbox();
+        let dx = hitbox.center.x - ray.origin.x;
+        let dy = hitbox.center.y - ray.origin.y;
+        let dz = hitbox.center.z - ray.origin.z;
+        let along = dx * direction.x + dy * direction.y + dz * direction.z;
+        if !(0.0..=segment_end).contains(&along) {
+            continue;
+        }
+
+        let closest_x = ray.origin.x + direction.x * along;
+        let closest_y = ray.origin.y + direction.y * along;
+        let closest_z = ray.origin.z + direction.z * along;
+        let offset_x = hitbox.center.x - closest_x;
+        let offset_y = hitbox.center.y - closest_y;
+        let offset_z = hitbox.center.z - closest_z;
+        let radius = hitbox.radius + SUPPRESSION_MARGIN;
+        let distance_squared = offset_x * offset_x + offset_y * offset_y + offset_z * offset_z;
+        if distance_squared <= radius * radius {
+            enemy.brain.apply_suppression(RECOVERY_SECONDS);
+        }
+    }
+}
+
 /// Apply a precision bonus when the confirmed hitscan point enters the
 /// upper 28% of an enemy's vertical hit volume. This uses the exact same
 /// wall-occluded hit result as ordinary damage, so it cannot bypass cover.
@@ -970,6 +1042,14 @@ fn precision_headshot_damage(impact: ShotImpact, hitbox: CylinderHitbox) -> u16 
         impact.damage.saturating_mul(2)
     } else {
         impact.damage
+    }
+}
+
+fn player_hit_stagger_seconds(base_damage: u16, resolved_damage: u16) -> f32 {
+    if resolved_damage > base_damage {
+        0.28
+    } else {
+        0.16
     }
 }
 
@@ -1064,7 +1144,9 @@ mod tests {
             },
             damage: 18,
         };
-        assert_eq!(precision_headshot_damage(impact, hitbox), 36);
+        let head_damage = precision_headshot_damage(impact, hitbox);
+        assert_eq!(head_damage, 36);
+        assert_eq!(player_hit_stagger_seconds(impact.damage, head_damage), 0.28);
 
         let body_impact = ShotImpact {
             hit: crate::hitscan::HitscanHit {
@@ -1073,7 +1155,12 @@ mod tests {
             },
             ..impact
         };
-        assert_eq!(precision_headshot_damage(body_impact, hitbox), 18);
+        let body_damage = precision_headshot_damage(body_impact, hitbox);
+        assert_eq!(body_damage, 18);
+        assert_eq!(
+            player_hit_stagger_seconds(body_impact.damage, body_damage),
+            0.16
+        );
     }
 
     #[test]
@@ -1142,6 +1229,179 @@ mod tests {
             player_defense_roll_multiplier: 1.0,
             enemy_attack_roll_multipliers: &[],
         }
+    }
+
+    #[test]
+    fn killing_a_spotter_alerts_hidden_allies_to_the_downed_position() {
+        let player =
+            PlayerController::new(Vec2::new(10.0, 10.0), 0.0, ControllerConfig::default()).unwrap();
+        let player_health = FpsTargetState::new(1, CharacterVitals::new(100, 100));
+        let weapon = WeaponState::new(AK47_GAMEPLAY_PROFILE, 3, 30).unwrap();
+        let spotter = FpsEnemyUnit::new(
+            EnemyBrain::new(7, Vec2::new(10.0, 14.0), EnemyConfig::default()).unwrap(),
+            FpsTargetState::new(7, CharacterVitals::new(18, 18)),
+            0.4,
+            0.68,
+            0.8,
+        )
+        .unwrap();
+        let ally = FpsEnemyUnit::new(
+            EnemyBrain::new(8, Vec2::new(11.0, 14.0), EnemyConfig::default()).unwrap(),
+            FpsTargetState::new(8, CharacterVitals::new(40, 40)),
+            0.4,
+            0.68,
+            0.8,
+        )
+        .unwrap();
+        let mut game =
+            FpsRuntime::new(player, player_health, weapon, COMBAT, vec![spotter, ally]).unwrap();
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let senses = [
+            FpsEnemySense {
+                enemy_id: 7,
+                player_visible: false,
+                magic_bolt_path_clear: false,
+                noise: None,
+            },
+            FpsEnemySense {
+                enemy_id: 8,
+                player_visible: false,
+                magic_bolt_path_clear: false,
+                noise: None,
+            },
+        ];
+
+        let frame = game
+            .step(input(STEP, true, &senses, None), collision)
+            .unwrap();
+
+        assert!(frame
+            .damage
+            .iter()
+            .any(|event| event.target_died && event.event.target_id == 7));
+        assert_eq!(frame.enemies[0].brain.mode, EnemyMode::Dead);
+        let down_alert = game
+            .enemy_alert_network
+            .noise_for(8)
+            .expect("a downed ally must leave an active squad alert");
+        assert_eq!(down_alert.position, Vec2::new(10.0, 14.0));
+        assert_eq!(frame.enemies[1].brain.mode, EnemyMode::Investigating);
+        assert_eq!(
+            frame.enemies[1].brain.target_position,
+            Some(Vec2::new(10.0, 14.0))
+        );
+    }
+
+    #[test]
+    fn shotgun_report_is_heard_farther_away_than_rifle_report() {
+        let make_game = |spec| {
+            let player =
+                PlayerController::new(Vec2::new(10.0, 10.0), 0.0, ControllerConfig::default())
+                    .unwrap();
+            let player_health = FpsTargetState::new(1, CharacterVitals::new(100, 100));
+            let weapon = WeaponState::new(spec, spec.magazine_capacity, 60).unwrap();
+            let brain = EnemyBrain::new(7, Vec2::new(10.0, 15.5), EnemyConfig::default()).unwrap();
+            let health = FpsTargetState::new(7, CharacterVitals::new(40, 40));
+            let enemy = FpsEnemyUnit::new(brain, health, 0.4, 0.68, 0.8).unwrap();
+            FpsRuntime::new(player, player_health, weapon, COMBAT, vec![enemy]).unwrap()
+        };
+
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let senses = [FpsEnemySense {
+            enemy_id: 7,
+            player_visible: false,
+            magic_bolt_path_clear: false,
+            noise: None,
+        }];
+        let side_ray = AimRay {
+            origin: Vec3::new(10.0, 10.0, 0.55),
+            direction: Vec3::new(1.0, 0.0, 0.0),
+        };
+
+        let mut rifle = make_game(AK47_GAMEPLAY_PROFILE);
+        let mut rifle_input = input(STEP, true, &senses, None);
+        rifle_input.aim_ray_override = Some(side_ray);
+        let rifle_frame = rifle.step(rifle_input, collision).unwrap();
+
+        let mut shotgun = make_game(crate::weapon::SAIGA12_GAMEPLAY_PROFILE);
+        let mut shotgun_input = input(STEP, true, &senses, None);
+        shotgun_input.aim_ray_override = Some(side_ray);
+        let shotgun_frame = shotgun.step(shotgun_input, collision).unwrap();
+
+        assert_eq!(rifle_frame.enemies[0].brain.mode, EnemyMode::Idle);
+        assert_eq!(
+            shotgun_frame.enemies[0].brain.mode,
+            EnemyMode::Investigating
+        );
+    }
+
+    #[test]
+    fn confirmed_player_hit_interrupts_enemy_attack_windup() {
+        let player =
+            PlayerController::new(Vec2::new(10.0, 10.0), 0.0, ControllerConfig::default()).unwrap();
+        let player_health = FpsTargetState::new(1, CharacterVitals::new(100, 100));
+        let weapon = WeaponState::new(AK47_GAMEPLAY_PROFILE, 3, 30).unwrap();
+        let config = EnemyConfig {
+            attack_range: 5.0,
+            attack_windup_seconds: 1.0,
+            ..EnemyConfig::default()
+        };
+        let brain = EnemyBrain::new(7, Vec2::new(10.0, 14.0), config).unwrap();
+        let health = FpsTargetState::new(7, CharacterVitals::new(100, 100));
+        let enemy = FpsEnemyUnit::new(brain, health, 0.4, 0.68, 0.8).unwrap();
+        let mut game = FpsRuntime::new(player, player_health, weapon, COMBAT, vec![enemy]).unwrap();
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let senses = [FpsEnemySense {
+            enemy_id: 7,
+            player_visible: true,
+            magic_bolt_path_clear: true,
+            noise: None,
+        }];
+
+        let windup = game
+            .step(input(0.01, false, &senses, None), collision)
+            .unwrap();
+        assert_eq!(windup.enemies[0].brain.mode, EnemyMode::WindingUp);
+
+        let hit = game
+            .step(input(STEP, true, &senses, None), collision)
+            .unwrap();
+        assert_eq!(hit.damage.len(), 1);
+        assert_eq!(hit.enemies[0].brain.mode, EnemyMode::Recovering);
+        assert!(!hit.enemies[0].brain.attack_windup_started);
+        assert!(hit.enemies[0].brain.attack.is_none());
+    }
+
+    #[test]
+    fn near_miss_player_fire_suppresses_hostiles_without_dealing_damage() {
+        let mut game = runtime(Vec2::new(10.8, 14.0));
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+
+        let frame = game.step(input(STEP, true, &[], None), collision).unwrap();
+
+        assert!(frame.weapon.shot.is_some());
+        assert!(frame.damage.is_empty());
+        assert_eq!(game.enemies()[0].health().vitals().hp(), 40);
+        assert_eq!(frame.enemies[0].brain.mode, EnemyMode::Recovering);
+    }
+
+    #[test]
+    fn player_fire_does_not_suppress_hostiles_beyond_cover() {
+        let mut game = runtime(Vec2::new(10.8, 14.0));
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+
+        let frame = game
+            .step(input(STEP, true, &[], Some(2.0)), collision)
+            .unwrap();
+
+        assert!(frame.weapon.shot.is_some());
+        assert_eq!(game.enemies()[0].brain.mode(), EnemyMode::Investigating);
+        assert!(frame.damage.is_empty());
     }
 
     #[test]
@@ -1474,7 +1734,7 @@ mod tests {
         assert_eq!(trace.muzzle, fired.aim_ray.origin);
         assert_eq!(trace.end, hit.hit.point);
         assert!(trace.impact);
-        assert_eq!(fired.enemies[0].brain.mode, EnemyMode::Chasing);
+        assert_eq!(fired.enemies[0].brain.mode, EnemyMode::Recovering);
 
         let cooldown = game
             .step(input(STEP, false, &senses, None), collision)

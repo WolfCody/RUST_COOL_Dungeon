@@ -266,3 +266,34 @@ ready flag and global current-actor scheduler pointer in a `finally` block.
 This allows existing item equip/unequip code to maintain its campaign inventory,
 curse, talent and passive-buff effects without carrying its legacy
 `spendAndNext` / `next` turn scheduling into the Rust-owned real-time session.
+
+
+## Rust bodycam combat response systems
+
+Five simulation-side systems deepen combat feedback without introducing new sound
+assets or UI touch zones. They run on the fixed Rust FPS clock and use the same
+campaign-derived actor IDs, hitboxes and collision snapshot as the main combat loop.
+
+1. **Suppressing fire:** a fired round projects a short response corridor along the
+   visible hitscan segment. Nearby living hostiles that were not hit are staggered
+   briefly; the segment is clipped by the first hit or blocking wall, so enemies
+   behind cover do not receive suppression.
+2. **Hit stagger:** non-lethal confirmed firearm impacts interrupt an enemy attack
+   wind-up and reduce its current velocity. Precision head hits produce a slightly
+   longer stagger; lethal hits still transition directly to the dead state.
+3. **Downed-ally squad alert:** when a hostile is killed, the runtime broadcasts
+   its last world position to surviving allies. This priority alert temporarily
+   overrides ordinary sighting reports and causes out-of-sight allies to investigate
+   the fallen actor's location, not the operator's current position.
+4. **Weapon report signatures:** rifle and shotgun specifications carry distinct
+   normalized hearing intensities. These values shape AI perception only; the audio
+   system still plays only its approved recordings, and no new sound or procedural
+   noise is generated.
+5. **Investigation sweep:** an enemy reaching a last-known noise location searches
+   around it using a deterministic four-direction sweep. Candidate offsets are
+   accepted only if the current collision snapshot says the enemy capsule can
+   occupy them. A changed target, campaign relocation or death resets the sweep.
+
+The implementation is authoritative in `dungeon-fps`; Android/LibGDX remains a
+snapshot consumer. These features preserve existing mobile claw controls and do
+not add HUD buttons or change the lower thumb-clear region.
