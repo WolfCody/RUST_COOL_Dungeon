@@ -183,4 +183,3 @@ pub(super) const MOON_ROWS: [&str; 40] = [
     "cfeeeedfcb999998ec9bb988bb999fb9998ea576",
     "7feddeefbb99998ce9822222238b8ec8998ed475",
 ];
-

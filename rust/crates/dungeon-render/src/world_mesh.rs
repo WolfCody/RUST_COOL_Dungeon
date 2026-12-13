@@ -1176,7 +1176,12 @@ fn append_tavern_wall_art(
                 };
                 append_quad(
                     vertices,
-                    [point(r[0], a), point(r[1], a), point(r[1], b), point(r[0], b)],
+                    [
+                        point(r[0], a),
+                        point(r[1], a),
+                        point(r[1], b),
+                        point(r[0], b),
+                    ],
                     normal,
                     color,
                     uv,
@@ -1768,8 +1773,7 @@ mod tests {
             }));
             for east in [false, true] {
                 let mut vertices = Vec::new();
-                append_owner_poster(&mut vertices, [0.5, 0.5, 1.65], east, palette, rows)
-                    .unwrap();
+                append_owner_poster(&mut vertices, [0.5, 0.5, 1.65], east, palette, rows).unwrap();
                 assert!(!vertices.is_empty());
                 assert!(vertices.len() <= 40 * 40 * 6 * WORLD_VERTEX_STRIDE);
                 assert!(vertices.chunks_exact(WORLD_VERTEX_STRIDE).all(|v| {
@@ -1783,7 +1787,8 @@ mod tests {
         }
         assert!(owner_art::DZEK_PALETTE
             .iter()
-            .any(|rgb| u16::from(rgb[1]) > 2 * u16::from(rgb[0]) && u16::from(rgb[1]) > 2 * u16::from(rgb[2])));
+            .any(|rgb| u16::from(rgb[1]) > 2 * u16::from(rgb[0])
+                && u16::from(rgb[1]) > 2 * u16::from(rgb[2])));
     }
 
     #[test]
