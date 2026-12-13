@@ -291,9 +291,9 @@ impl EnemyBrain {
         self.memory_remaining = 0.0;
         self.investigation_arrived = false;
         self.investigation_search_elapsed = 0.0;
-        if self.mode != EnemyMode::Dead {
-            self.mode = EnemyMode::Idle;
-        }
+        // This method is called by campaign sync only for living actors. A
+        // reserved boss slot may have been inactive between fight phases.
+        self.mode = EnemyMode::Idle;
         Ok(())
     }
 
@@ -1580,6 +1580,17 @@ mod tests {
         assert_eq!(ai, dead);
         ai.apply_suppression(f32::NAN);
         assert_eq!(ai, dead);
+    }
+
+    #[test]
+    fn campaign_reactivation_restores_inactive_boss_brain() {
+        let mut ai = enemy();
+        ai.mark_dead();
+        let position = Vec2::new(5.5, 6.5);
+        ai.sync_campaign_position(position).unwrap();
+        assert_eq!(ai.mode(), EnemyMode::Idle);
+        assert_eq!(ai.position(), position);
+        assert_eq!(ai.velocity(), Vec2::default());
     }
 
     #[test]

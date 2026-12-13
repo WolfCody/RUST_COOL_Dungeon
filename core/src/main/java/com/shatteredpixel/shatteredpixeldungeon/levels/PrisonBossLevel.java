@@ -103,6 +103,11 @@ public class PrisonBossLevel extends Level {
 	public State state(){
 		return state;
 	}
+
+	/** The same boss persists across the two combat phases, even off-map. */
+	public Tengu fpsTengu(){
+		return state == State.WON ? null : tengu;
+	}
 	
 	@Override
 	public String tilesTex() {
@@ -345,7 +350,7 @@ public class PrisonBossLevel extends Level {
 		for (Mob mob : Dungeon.level.mobs.toArray(new Mob[0])){
 			if (mob != tengu && (safeArea == null || !safeArea.inside(cellToPoint(mob.pos)))){
 				mob.destroy();
-				if (mob.sprite != null)
+				if (GameScene.isGameSceneActive() && mob.sprite != null)
 					mob.sprite.killAndErase();
 			}
 		}
@@ -366,7 +371,7 @@ public class PrisonBossLevel extends Level {
 		for (Blob blob: blobs.values()){
 			blob.fullyClear();
 		}
-		addVisuals(); //this also resets existing visuals
+		if (GameScene.isGameSceneActive()) addVisuals(); //this also resets existing visuals
 		traps.clear();
 
 		for (CustomTilemap t : customTiles.toArray(new CustomTilemap[0])){
@@ -375,8 +380,12 @@ public class PrisonBossLevel extends Level {
 			}
 		}
 		
-		GameScene.resetMap();
-		Dungeon.observe();
+		if (GameScene.isGameSceneActive()) {
+			GameScene.resetMap();
+			Dungeon.observe();
+		} else {
+			updateFieldOfView(Dungeon.hero, heroFOV);
+		}
 	}
 
 	//randomly places up to 5 cages on tiles that are aside walls (but not torches or doors!)
@@ -450,9 +459,11 @@ public class PrisonBossLevel extends Level {
 				tengu.state = tengu.HUNTING;
 				tengu.pos = tenguPos;
 				GameScene.add( tengu, 1 );
-				tengu.notice();
+				if (GameScene.isGameSceneActive()) tengu.notice();
 
-				CellEmitter.get( tengu.pos ).burst( Speck.factory( Speck.WOOL ), 6 );
+				if (GameScene.isGameSceneActive()) {
+					CellEmitter.get( tengu.pos ).burst( Speck.factory( Speck.WOOL ), 6 );
+				}
 				Sample.INSTANCE.play( Assets.Sounds.PUFF );
 				
 				state = State.FIGHT_START;
@@ -476,8 +487,10 @@ public class PrisonBossLevel extends Level {
 				Actor.remove(tengu);
 				mobs.remove(tengu);
 				tengu.clearTime();
-				TargetHealthIndicator.instance.target(null);
-				tengu.sprite.kill();
+				if (GameScene.isGameSceneActive()) {
+					if (TargetHealthIndicator.instance != null) TargetHealthIndicator.instance.target(null);
+					if (tengu.sprite != null) tengu.sprite.kill();
+				}
 				if (d != null) tengu.add(d);
 				
 				GameScene.flash(0x80FFFFFF);
@@ -498,9 +511,11 @@ public class PrisonBossLevel extends Level {
 				tengu.state = tengu.HUNTING;
 				tengu.pos = (arena.left + arena.width()/2) + width()*(arena.top+2);
 				GameScene.add( tengu, 1 );
-				tengu.notice();
+				if (GameScene.isGameSceneActive()) tengu.notice();
 
-				CellEmitter.get( tengu.pos ).burst( Speck.factory( Speck.WOOL ), 6 );
+				if (GameScene.isGameSceneActive()) {
+					CellEmitter.get( tengu.pos ).burst( Speck.factory( Speck.WOOL ), 6 );
+				}
 				
 				GameScene.flash(0x80FFFFFF);
 				Sample.INSTANCE.play(Assets.Sounds.BLAST);
@@ -514,12 +529,14 @@ public class PrisonBossLevel extends Level {
 				
 				Dungeon.hero.interrupt();
 				Dungeon.hero.pos = tenguCell.left+4 + (tenguCell.top+2)*width();
-				Dungeon.hero.sprite.interruptMotion();
-				Dungeon.hero.sprite.place(Dungeon.hero.pos);
-				Camera.main.snapTo(Dungeon.hero.sprite.center());
+				if (GameScene.isGameSceneActive() && Dungeon.hero.sprite != null) {
+					Dungeon.hero.sprite.interruptMotion();
+					Dungeon.hero.sprite.place(Dungeon.hero.pos);
+					Camera.main.snapTo(Dungeon.hero.sprite.center());
+				}
 				
 				tengu.pos = pointToCell(tenguCellCenter);
-				tengu.sprite.place(tengu.pos);
+				if (GameScene.isGameSceneActive() && tengu.sprite != null) tengu.sprite.place(tengu.pos);
 				
 				//remove all mobs, but preserve allies
 				ArrayList<Mob> allies = new ArrayList<>();
@@ -531,12 +548,14 @@ public class PrisonBossLevel extends Level {
 				}
 				
 				setMapEnd();
+				// FPS drops must use the restored prison terrain, not the old arena flags.
+				if (!GameScene.isGameSceneActive()) buildFlagMaps();
 				
 				for (Mob m : allies){
 					do{
 						m.pos = randomTenguCellPos();
 					} while (findMob(m.pos) != null || m.pos == Dungeon.hero.pos);
-					if (m.sprite != null) m.sprite.place(m.pos);
+					if (GameScene.isGameSceneActive() && m.sprite != null) m.sprite.place(m.pos);
 					mobs.add(m);
 				}
 				
