@@ -10,6 +10,8 @@
 
 The live branch may advance after this snapshot. Always fetch the current `main0` head and current CI runs before making code changes.
 
+Owner-proposed experimental features (not implemented or scheduled): [Experimental future FPS features](EXPERIMENTAL_FUTURE_FPS_FEATURES.md). Consult these after current stability and migration priorities; they do not supersede the continuation plan.
+
 ---
 
 ## 1. Product direction and non-negotiable goals
