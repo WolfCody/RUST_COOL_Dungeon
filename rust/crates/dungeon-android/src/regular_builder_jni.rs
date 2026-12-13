@@ -173,14 +173,8 @@ mod tests {
         ]
         .concat();
         let mut calls = Vec::new();
-        let result = setup_payload(
-            &facts,
-            1.0,
-            &[1.0],
-            |ids| calls.push(ids.to_vec()),
-            |_| 0,
-        )
-        .unwrap();
+        let result =
+            setup_payload(&facts, 1.0, &[1.0], |ids| calls.push(ids.to_vec()), |_| 0).unwrap();
         assert_eq!(calls, [vec![3, 4, 3, 3, 3], vec![3, 4]]);
         assert_eq!(result, [0, 1, 2, 1, 3, 1, 4, 1, 5]);
     }
