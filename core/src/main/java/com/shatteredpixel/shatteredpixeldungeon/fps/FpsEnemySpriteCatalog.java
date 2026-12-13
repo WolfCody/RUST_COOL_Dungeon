@@ -1,6 +1,19 @@
 package com.shatteredpixel.shatteredpixeldungeon.fps;
 
+import com.shatteredpixel.shatteredpixeldungeon.Assets;
+import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.abilities.Ratmogrify;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.NPC;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.Shopkeeper;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.ImpShopkeeper;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.Imp;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.Ghost;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.Wandmaker;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.Blacksmith;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.RatKing;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.Sheep;
+import com.shatteredpixel.shatteredpixeldungeon.utils.Holiday;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.DM300;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.GnollGeomancer;
 
@@ -137,6 +150,49 @@ public final class FpsEnemySpriteCatalog {
     public static final Sheet SURFACE_MERCHANT = new Sheet(-1, "sprites/shopkeeper.png",
             14, 14, 1.25f, 10, 10, 10, 10,
             new int[]{1, 1, 1, 1, 1, 0, 0, 0, 0}, null, null, null);
+
+    // Renderer-only NPC atlases, with the original sprite frame dimensions.
+    // Negative IDs never enter the native hostile archetype protocol.
+    private static Sheet neutralSheet(int id, String texture, int width, int height,
+                                      float scale, int fps, int... idle) {
+        return new Sheet(id, texture, width, height, scale, fps, fps, fps, fps,
+                idle, null, null, null);
+    }
+
+    private static final Sheet NPC_GHOST = neutralSheet(-10, Assets.Sprites.GHOST, 14, 15, 1.20f, 5, 0, 1);
+    private static final Sheet NPC_WANDMAKER = neutralSheet(-11, Assets.Sprites.MAKER, 12, 14, 1.40f, 10,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 3, 3, 3, 3, 3, 2, 1);
+    private static final Sheet NPC_BLACKSMITH = neutralSheet(-12, Assets.Sprites.TROLL, 13, 16, 1.45f, 15,
+            0, 0, 0, 0, 0, 0, 0, 1, 2, 2, 2, 3);
+    private static final Sheet NPC_IMP = neutralSheet(-13, Assets.Sprites.IMP, 12, 14, 1.10f, 10,
+            0, 1, 2, 3, 0, 1, 2, 3, 0, 0, 0, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4,
+            0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 3, 0, 0, 0, 4, 4, 4, 4, 4, 4, 4, 4,
+            0, 0, 0, 4, 4, 4, 4, 4, 4, 4, 4);
+    private static final Sheet NPC_RAT_KING = neutralSheet(-14, Assets.Sprites.RATKING, 16, 16, 1.10f, 2, 0, 0, 0, 1);
+    private static final Sheet NPC_RAT_KING_ARMOR = neutralSheet(-14, Assets.Sprites.RATKING, 16, 16, 1.10f, 2, 8, 8, 8, 9);
+    private static final Sheet NPC_RAT_KING_APRIL = neutralSheet(-14, Assets.Sprites.RATKING, 16, 17, 1.10f, 2, 16, 16, 16, 17);
+    private static final Sheet NPC_RAT_KING_WINTER = neutralSheet(-14, Assets.Sprites.RATKING, 16, 17, 1.10f, 2, 24, 24, 24, 25);
+    private static final Sheet NPC_SHEEP = neutralSheet(-15, Assets.Sprites.SHEEP, 16, 15, 1.0f, 8,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 0);
+
+    public static Sheet neutralNpcSheet(NPC npc) {
+        // ImpShopkeeper subclasses Shopkeeper but uses the imp atlas.
+        if (npc instanceof ImpShopkeeper || npc instanceof Imp) return NPC_IMP;
+        if (npc instanceof Shopkeeper) return SURFACE_MERCHANT;
+        if (npc instanceof Ghost) return NPC_GHOST;
+        if (npc instanceof Wandmaker) return NPC_WANDMAKER;
+        if (npc instanceof Blacksmith) return NPC_BLACKSMITH;
+        if (npc instanceof Sheep) return NPC_SHEEP;
+        if (npc instanceof RatKing) {
+            if (Dungeon.hero != null && Dungeon.hero.armorAbility instanceof Ratmogrify) return NPC_RAT_KING_ARMOR;
+            switch (Holiday.getCurrentHoliday()) {
+                case APRIL_FOOLS: return NPC_RAT_KING_APRIL;
+                case WINTER_HOLIDAYS: return NPC_RAT_KING_WINTER;
+                default: return NPC_RAT_KING;
+            }
+        }
+        return null;
+    }
 
     public static final Sheet TOWN_WEAPON = new Sheet(-3, "sprites/items.png",
             16, 16, 0.62f, 1, 1, 1, 1, new int[]{0}, null, null, null);
