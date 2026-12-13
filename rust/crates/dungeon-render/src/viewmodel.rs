@@ -245,8 +245,7 @@ fn append_part_triangle(
 }
 
 
-const BLACK_WOLF_ARMS_B64: &str =
-    include_str!("../assets/models/black_wolf/arms_v1.b64");
+const BLACK_WOLF_ARMS_B64: &str = include_str!("../assets/models/black_wolf/arms_v1.b64");
 const BLACK_WOLF_ARM_RIGHT_TRIANGLES: usize = 461;
 const BLACK_WOLF_ARM_LEFT_TRIANGLES: usize = 459;
 const BLACK_WOLF_ARM_TRIANGLES: usize =
@@ -397,7 +396,9 @@ fn decode_black_wolf_arm_mesh() -> Result<Vec<MeshTriangle>, ViewmodelError> {
         *value = read_arm_f32(&data, &mut cursor)?;
     }
     if minimum.iter().any(|value| !value.is_finite())
-        || scale.iter().any(|value| !value.is_finite() || *value <= 0.0)
+        || scale
+            .iter()
+            .any(|value| !value.is_finite() || *value <= 0.0)
     {
         return Err(ViewmodelError::InvalidWolfArmAsset);
     }
@@ -484,9 +485,7 @@ fn decode_black_wolf_arm_mesh() -> Result<Vec<MeshTriangle>, ViewmodelError> {
     Ok(triangles)
 }
 
-fn append_black_wolf_arms(
-    triangles: &mut Vec<MeshTriangle>,
-) -> Result<(), ViewmodelError> {
+fn append_black_wolf_arms(triangles: &mut Vec<MeshTriangle>) -> Result<(), ViewmodelError> {
     let arms = BLACK_WOLF_ARM_MESH.get_or_init(decode_black_wolf_arm_mesh);
     triangles.extend_from_slice(arms.as_ref().map_err(|error| *error)?);
     Ok(())
@@ -1541,10 +1540,7 @@ fn is_front_facing(points: [[f32; 3]; 3]) -> bool {
 
 #[cfg(test)]
 fn is_black_wolf_arm_part(part: MeshPart) -> bool {
-    matches!(
-        part,
-        MeshPart::GripPaw | MeshPart::SupportPaw
-    )
+    matches!(part, MeshPart::GripPaw | MeshPart::SupportPaw)
 }
 
 #[inline]
@@ -2521,8 +2517,14 @@ mod tests {
             .iter()
             .filter(|vertex| vertex[9] > vertex[8] * 1.1 && vertex[9] > 0.14)
             .count();
-        assert!(dark_arm_vertex_count >= 600, "black fur and paws must be uploaded");
-        assert!(camo_arm_vertex_count >= 300, "camouflage sleeves must be uploaded");
+        assert!(
+            dark_arm_vertex_count >= 600,
+            "black fur and paws must be uploaded"
+        );
+        assert!(
+            camo_arm_vertex_count >= 300,
+            "camouflage sleeves must be uploaded"
+        );
 
         // GPU payload stays in weapon-local units, not screen pixels or clip space.
         let min_x = vertices
@@ -2696,15 +2698,24 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(arm_triangles.len(), BLACK_WOLF_ARM_TRIANGLES);
         assert_eq!(
-            arm_triangles.iter().filter(|triangle| triangle.part == MeshPart::GripPaw).count(),
+            arm_triangles
+                .iter()
+                .filter(|triangle| triangle.part == MeshPart::GripPaw)
+                .count(),
             BLACK_WOLF_ARM_RIGHT_TRIANGLES
         );
         assert_eq!(
-            arm_triangles.iter().filter(|triangle| triangle.part == MeshPart::SupportPaw).count(),
+            arm_triangles
+                .iter()
+                .filter(|triangle| triangle.part == MeshPart::SupportPaw)
+                .count(),
             BLACK_WOLF_ARM_LEFT_TRIANGLES
         );
         assert!(arm_triangles.iter().all(|triangle| {
-            triangle.base_color.iter().all(|component| (0.0..=1.0).contains(component))
+            triangle
+                .base_color
+                .iter()
+                .all(|component| (0.0..=1.0).contains(component))
         }));
         let dark_fur_facets = arm_triangles
             .iter()
@@ -2717,8 +2728,14 @@ mod tests {
                     && triangle.base_color[1] > 0.14
             })
             .count();
-        assert!(dark_fur_facets >= 250, "black fur and paws must retain their dark palette");
-        assert!(camouflage_facets >= 100, "camo sleeves must retain the source texture palette");
+        assert!(
+            dark_fur_facets >= 250,
+            "black fur and paws must retain their dark palette"
+        );
+        assert!(
+            camouflage_facets >= 100,
+            "camo sleeves must retain the source texture palette"
+        );
         let weapon_finish = mesh
             .triangles
             .iter()
@@ -2882,7 +2899,11 @@ mod tests {
         let mut paw_min_x = f32::INFINITY;
         let mut paw_max_x = f32::NEG_INFINITY;
 
-        for triangle in mesh.triangles.iter().filter(|item| is_black_wolf_arm_part(item.part)) {
+        for triangle in mesh
+            .triangles
+            .iter()
+            .filter(|item| is_black_wolf_arm_part(item.part))
+        {
             for point in triangle.points {
                 let vertex = transform_vertex(point, 1080.0, 2400.0, pose).0;
                 paw_min_y = paw_min_y.min(vertex.y);
@@ -2912,7 +2933,9 @@ mod tests {
         let paw = mesh
             .triangles
             .iter()
-            .find(|triangle| is_black_wolf_arm_part(triangle.part) && is_front_facing(triangle.points))
+            .find(|triangle| {
+                is_black_wolf_arm_part(triangle.part) && is_front_facing(triangle.points)
+            })
             .unwrap();
         let weapon = mesh
             .triangles
