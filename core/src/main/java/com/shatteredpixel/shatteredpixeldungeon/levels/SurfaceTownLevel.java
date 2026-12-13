@@ -1,6 +1,7 @@
 package com.shatteredpixel.shatteredpixeldungeon.levels;
 
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
+import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
@@ -10,6 +11,7 @@ import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.items.food.Food;
 import com.shatteredpixel.shatteredpixeldungeon.levels.features.LevelTransition;
+import com.watabou.utils.Bundle;
 
 /** Wolf Haven: a persistent, non-combat settlement on the surface. */
 public class SurfaceTownLevel extends Level {
@@ -89,23 +91,65 @@ public class SurfaceTownLevel extends Level {
             keeper.pos = MERCHANT;
             mobs.add(keeper);
         }
-        addResident(TownResident.Role.WARRIOR, 17, 13);
-        addResident(TownResident.Role.MAGE, 19, 13);
-        addResident(TownResident.Role.ROGUE, 21, 13);
-        addResident(TownResident.Role.HUNTRESS, 17, 15);
-        addResident(TownResident.Role.DUELIST, 19, 15);
-        addResident(TownResident.Role.CLERIC, 21, 15);
-        addResident(TownResident.Role.BARKEEP, 21, 12);
-        addResident(TownResident.Role.LIBRARIAN, 19, 4);
+        addTownResidents(-1);
     }
 
-    private void addResident(TownResident.Role role, int x, int y) {
-        int cell = x + y * width();
+    @Override public void restoreFromBundle(Bundle bundle) {
+        super.restoreFromBundle(bundle);
+        // Earlier Wolf Haven saves already contain a map and real shop stock.
+        // Backfill residents in-place; never regenerate the settlement or its heaps.
+        if (width() == WIDTH && height() == HEIGHT) {
+            addTownResidents(Dungeon.hero == null ? -1 : Dungeon.hero.pos);
+        }
+    }
+
+    private void addTownResidents(int reservedCell) {
+        addResident(TownResident.Role.WARRIOR, 17, 13, reservedCell);
+        addResident(TownResident.Role.MAGE, 19, 13, reservedCell);
+        addResident(TownResident.Role.ROGUE, 21, 13, reservedCell);
+        addResident(TownResident.Role.HUNTRESS, 17, 15, reservedCell);
+        addResident(TownResident.Role.DUELIST, 19, 15, reservedCell);
+        addResident(TownResident.Role.CLERIC, 21, 15, reservedCell);
+        addResident(TownResident.Role.BARKEEP, 21, 12, reservedCell);
+        addResident(TownResident.Role.LIBRARIAN, 19, 4, reservedCell);
+    }
+
+    private void addResident(TownResident.Role role, int x, int y, int reservedCell) {
         for (Mob mob : mobs) {
             if (mob instanceof TownResident && ((TownResident) mob).role == role) return;
-            if (mob.pos == cell) return;
         }
-        if (!solid[cell]) mobs.add(new TownResident(role, cell));
+        int cell = x + y * width();
+        if (!residentCellFree(cell, reservedCell)) {
+            // A legacy save may have the hero, a visitor or dropped loot on a
+            // seat. Find the closest free floor in the same building instead.
+            int firstRow = role == TownResident.Role.LIBRARIAN ? 3 : 12;
+            int lastRow = role == TownResident.Role.LIBRARIAN ? 6 : 15;
+            int doorwayRow = role == TownResident.Role.LIBRARIAN ? 6 : 12;
+            int bestDistance = Integer.MAX_VALUE;
+            cell = -1;
+            for (int row = firstRow; row <= lastRow; row++) {
+                for (int col = 17; col <= 21; col++) {
+                    // Leave the sole doorway's inside tile open in legacy 2D.
+                    if (col == 19 && row == doorwayRow) continue;
+                    int candidate = col + row * width();
+                    int distance = Math.abs(col - x) + Math.abs(row - y);
+                    if (distance < bestDistance && residentCellFree(candidate, reservedCell)) {
+                        cell = candidate;
+                        bestDistance = distance;
+                    }
+                }
+            }
+        }
+        if (cell >= 0) mobs.add(new TownResident(role, cell));
+    }
+
+    private boolean residentCellFree(int cell, int reservedCell) {
+        if (cell == reservedCell || !passable[cell] || solid[cell] || avoid[cell]
+                || heaps.get(cell) != null || traps.get(cell) != null) return false;
+        for (Mob mob : mobs) {
+            if (mob.pos == cell) return false;
+        }
+        return true;
     }
 
     public TownResident residentAt(int cell) {
