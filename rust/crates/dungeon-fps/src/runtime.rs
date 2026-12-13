@@ -7,6 +7,7 @@
 //! dependency, making it suitable for a coarse-grained platform bridge.
 
 use crate::aim_stability::AimStability;
+use crate::combat_adrenaline::CombatAdrenaline;
 use crate::combat::{
     advance_combat_with_spread_multiplier, CombatError, CombatProfile, ShotImpact,
 };
@@ -276,6 +277,8 @@ pub struct FpsRuntimeFrame {
     pub suppression_intensity: f32,
     /// Remaining movement stamina in [0, 1].
     pub stamina_energy: f32,
+    /// Short-lived focus response earned by confirmed kills, normalized to [0, 1].
+    pub adrenaline_intensity: f32,
     /// Nearest target impact resolved immediately on the firing simulation step.
     pub shot: Option<ShotImpact>,
     /// Presentation-only tracer; does not participate in collision or damage.
@@ -337,6 +340,7 @@ pub struct FpsRuntime {
     stress: StressResponse,
     suppression: SuppressionState,
     stamina: Stamina,
+    adrenaline: CombatAdrenaline,
 }
 
 impl FpsRuntime {
@@ -375,6 +379,7 @@ impl FpsRuntime {
             suppression: SuppressionState::new(SuppressionConfig::default())
                 .expect("static suppression config is valid"),
             stamina: Stamina::default(),
+            adrenaline: CombatAdrenaline::default(),
         })
     }
 
@@ -533,6 +538,7 @@ impl FpsRuntime {
     ) -> Result<FpsRuntimeFrame, FpsRuntimeError> {
         let player_hp_before_step = self.player_health.vitals().hp();
         self.player_status_effects.advance(input.delta_seconds);
+        self.adrenaline.advance(input.delta_seconds);
         self.stress.advance(input.delta_seconds);
         let suppression_frame = self
             .suppression
@@ -547,7 +553,11 @@ impl FpsRuntime {
         } else {
             0.0
         };
-        self.stamina.advance(input.delta_seconds, movement_intent);
+        self.stamina.advance_with_recovery(
+            input.delta_seconds,
+            movement_intent,
+            self.adrenaline.stamina_recovery_multiplier(),
+        );
         let movement_multiplier = movement_multiplier * self.stamina.movement_multiplier();
         let mut controls = input.controls;
         controls.move_forward *= movement_multiplier;
@@ -555,10 +565,15 @@ impl FpsRuntime {
         self.player
             .update(input.delta_seconds, controls, collision)
             .map_err(FpsRuntimeError::Controller)?;
-        let aim_spread_multiplier = self
+        let adrenaline_focus = self.adrenaline.intensity();
+        let handling_penalty_scale = 1.0 - 0.18 * adrenaline_focus;
+        let movement_spread = self
             .aim_stability
-            .advance(input.delta_seconds, self.player.velocity().length())
-            * self.stamina.spread_multiplier();
+            .advance(input.delta_seconds, self.player.velocity().length());
+        let stamina_spread = self.stamina.spread_multiplier();
+        let aim_spread_multiplier =
+            (1.0 + (movement_spread - 1.0) * handling_penalty_scale)
+                * (1.0 + (stamina_spread - 1.0) * handling_penalty_scale);
         let aim_ray = match input.aim_ray_override {
             Some(ray) => ray,
             None => self.player.aim_ray().map_err(FpsRuntimeError::Controller)?,
@@ -672,6 +687,7 @@ impl FpsRuntime {
                 .map_err(FpsRuntimeError::Damage)?;
             if resolution.target_died {
                 enemy.brain.mark_dead();
+                self.adrenaline.register_kill();
             }
             damage.push(FpsDamageFeedback::from_resolution(event, resolution));
         }
@@ -873,6 +889,7 @@ impl FpsRuntime {
             stress_intensity: self.stress.intensity(),
             suppression_intensity: self.suppression.intensity(),
             stamina_energy: self.stamina.energy(),
+            adrenaline_intensity: self.adrenaline.intensity(),
             shot: first_target_impact,
             tracer,
             projectile_impacts,
@@ -1620,6 +1637,45 @@ mod tests {
 
         assert!(frame.player_position.y > 10.0);
         assert_eq!(frame.player_position, game.player_controller().position());
+    }
+
+    #[test]
+    fn confirmed_player_kill_triggers_short_adrenaline_focus() {
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let player = PlayerController::new(
+            Vec2::new(10.0, 10.0),
+            0.0,
+            ControllerConfig::default(),
+        )
+        .unwrap();
+        let player_health = FpsTargetState::new(1, CharacterVitals::new(100, 100));
+        let weapon = WeaponState::new(AK47_GAMEPLAY_PROFILE, 3, 30).unwrap();
+        let brain = EnemyBrain::new(7, Vec2::new(10.0, 13.0), EnemyConfig::default()).unwrap();
+        let enemy = FpsEnemyUnit::new(
+            brain,
+            FpsTargetState::new(7, CharacterVitals::new(18, 18)),
+            0.4,
+            0.68,
+            0.8,
+        )
+        .unwrap();
+        let mut game = FpsRuntime::new(player, player_health, weapon, COMBAT, vec![enemy]).unwrap();
+        let senses = [FpsEnemySense {
+            enemy_id: 7,
+            player_visible: true,
+            magic_bolt_path_clear: true,
+            noise: None,
+        }];
+
+        let frame = game
+            .step(input(STEP, true, &senses, None), collision)
+            .unwrap();
+
+        assert!(frame.damage.iter().any(|event| event.target_died));
+        assert_eq!(frame.enemies[0].brain.mode, EnemyMode::Dead);
+        assert!(frame.adrenaline_intensity > 0.3);
+        assert!(frame.adrenaline_intensity <= 1.0);
     }
 
     #[test]
