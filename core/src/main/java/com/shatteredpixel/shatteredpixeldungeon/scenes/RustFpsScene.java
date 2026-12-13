@@ -1066,6 +1066,7 @@ public final class RustFpsScene extends PixelScene {
         selectedBackpackIndex = -1;
         backpackScrollOffset = 0;
         assigningQuickSlotItem = null;
+        clearInputState();
         backpackStatus = "OPENED " + bag.name().toUpperCase(java.util.Locale.ROOT);
     }
 
@@ -1151,7 +1152,8 @@ public final class RustFpsScene extends PixelScene {
     private boolean equipCampaignItem(EquipableItem item) {
         Hero hero = Dungeon.hero;
         if (item == null || hero == null || hero.belongings == null
-                || Dungeon.level == null || !hero.isAlive()) {
+                || Dungeon.level == null || !hero.isAlive()
+                || !hero.belongings.contains(item)) {
             backpackStatus = "NO ACTIVE CAMPAIGN OPERATOR";
             return false;
         }
@@ -1293,6 +1295,7 @@ public final class RustFpsScene extends PixelScene {
                 backpackBagStack.clear();
                 backpackView = null;
                 selectedBackpackIndex = -1;
+                clearInputState();
                 backpackStatus = "FIELD PACK CLOSED";
             }
             return true;
