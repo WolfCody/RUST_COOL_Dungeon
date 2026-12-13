@@ -17,6 +17,7 @@ on:
       - ".github/workflows/android.yml"
       - "tools/FpsHudLayoutTest.java"
       - "tools/test_fps_hud_layout.sh"
+      - "tools/check_fps_sprite_atlases.py"
   push:
     branches:
       - main0
@@ -36,6 +37,7 @@ on:
       - ".github/workflows/android.yml"
       - "tools/FpsHudLayoutTest.java"
       - "tools/test_fps_hud_layout.sh"
+      - "tools/check_fps_sprite_atlases.py"
   workflow_dispatch:
 
 permissions:
@@ -58,6 +60,9 @@ jobs:
 
       - name: Test FPS HUD layout and touch mapping
         run: bash tools/test_fps_hud_layout.sh
+
+      - name: Validate FPS sprite atlas dimensions and frames
+        run: python3 tools/check_fps_sprite_atlases.py
 
       - name: Validate FPS recording bank loader
         run: bash tools/test_fps_report_bank.sh
