@@ -7,8 +7,8 @@
 
 pub mod aim_stability;
 pub mod clock;
-pub mod combat_adrenaline;
 pub mod combat;
+pub mod combat_adrenaline;
 pub mod controller;
 pub mod enemy;
 pub mod hitscan;
@@ -23,11 +23,11 @@ pub mod target_damage;
 pub mod weapon;
 
 pub use aim_stability::AimStability;
-pub use combat_adrenaline::CombatAdrenaline;
 pub use combat::{
     advance_combat, advance_combat_with_spread_multiplier, CombatError, CombatFrame, CombatProfile,
     ShotImpact,
 };
+pub use combat_adrenaline::CombatAdrenaline;
 pub use controller::{ControlInput, ControllerConfig, GridCollision, PlayerController, Vec2};
 pub use enemy::{
     EnemyAttackEvent, EnemyAttackStyle, EnemyBrain, EnemyConfig, EnemyError, EnemyFrame, EnemyMode,
