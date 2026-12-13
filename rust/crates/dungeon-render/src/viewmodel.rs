@@ -3720,8 +3720,7 @@ mod tests {
         let mut lag = BodycamViewmodelLag::default();
         lag.advance(-f32::MAX, -f32::MAX, 1.0 / 120.0).unwrap();
         lag.advance(f32::MAX, f32::MAX, 1.0 / 120.0).unwrap();
-        lag.advance(f32::MAX, f32::MAX, f32::from_bits(1))
-            .unwrap();
+        lag.advance(f32::MAX, f32::MAX, f32::from_bits(1)).unwrap();
         let offsets = lag.offsets();
         assert!(offsets.yaw.is_finite());
         assert!(offsets.pitch.is_finite());
