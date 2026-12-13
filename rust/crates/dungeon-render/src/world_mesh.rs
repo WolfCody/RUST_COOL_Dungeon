@@ -122,6 +122,30 @@ pub fn build_grid_mesh_with_stairs(
     ceiling_heights: &[f32],
     stair_profiles: &[Option<StairProfile>],
 ) -> Result<WorldMesh, WorldMeshError> {
+    build_campaign_grid_mesh(
+        width,
+        height,
+        solid,
+        tile_types,
+        floor_heights,
+        ceiling_heights,
+        stair_profiles,
+        0,
+    )
+}
+
+/// Region-specific visual props; depth does not change collision or tile IDs.
+#[allow(clippy::too_many_arguments)]
+pub fn build_campaign_grid_mesh(
+    width: usize,
+    height: usize,
+    solid: &[bool],
+    tile_types: &[i32],
+    floor_heights: &[f32],
+    ceiling_heights: &[f32],
+    stair_profiles: &[Option<StairProfile>],
+    depth: i32,
+) -> Result<WorldMesh, WorldMeshError> {
     if width == 0 || height == 0 {
         return Err(WorldMeshError::EmptyMap);
     }
@@ -217,7 +241,7 @@ pub fn build_grid_mesh_with_stairs(
             // Legacy Level.solid includes furniture and obstacles. Render
             // those as low props while keeping their collision cells blocked.
             if (solid[index] && tile != 5) || matches!(tile, 11 | 24) {
-                append_obstacle_box(&mut vertices, x, y, floor, prop_height(tile), tile)?;
+                append_environment_prop(&mut vertices, x, y, floor, tile, depth)?;
             }
 
             let material = wall_color(render_tile);
@@ -682,15 +706,12 @@ fn append_floor_detail(
         19 => [0.16, 0.12, 0.085, 1.0],          // inactive trap
         7 | 37 => [0.20, 0.25, 0.17, 1.0],       // entrance
         8 | 22 => [0.24, 0.20, 0.12, 1.0],       // exit
-        11 => [0.23, 0.20, 0.15, 1.0],           // pedestal
-        24 => [0.025, 0.035, 0.04, 1.0],         // well opening
         _ => return Ok(()),
     };
 
     let half = match tile {
         9 | 17..=19 => 0.22,
-        24 => 0.38,
-        7 | 8 | 11 | 22 | 37 => 0.30,
+        7 | 8 | 22 | 37 => 0.30,
         _ => 0.42,
     };
     append_quad(
@@ -822,6 +843,201 @@ fn append_pit_volume(
     Ok(())
 }
 
+// Alpha 0.75 is a transport-only marker: the GLES atlas adapter converts
+// it back to opaque alpha and leaves the sculpted prop's material untouched.
+// It is never used for translucent geometry.
+const PROP_MATERIAL: f32 = 0.75;
+const WOOD: [f32; 3] = [0.34, 0.20, 0.095];
+const IRON: [f32; 3] = [0.095, 0.10, 0.105];
+const STONE: [f32; 3] = [0.29, 0.28, 0.25];
+const CRYSTAL: [f32; 3] = [0.19, 0.42, 0.53];
+
+#[derive(Clone, Copy)]
+struct PropRing {
+    z: f32,
+    radius: f32,
+    /// Material of the band from this ring to the next one.
+    color: [f32; 3],
+}
+
+const fn ring(z: f32, radius: f32, color: [f32; 3]) -> PropRing {
+    PropRing { z, radius, color }
+}
+
+/// Generate a closed low-poly profile, including inset rims and inner walls.
+/// A radius-zero final ring forms a lid or the bottom of a hollow vessel.
+fn append_profile(
+    vertices: &mut Vec<f32>,
+    x: usize,
+    y: usize,
+    floor: f32,
+    rings: &[PropRing],
+    sides: usize,
+) -> Result<(), WorldMeshError> {
+    let center = [x as f32 + 0.5, y as f32 + 0.5];
+    let point = |ring: PropRing, index: usize| {
+        let angle = index as f32 * core::f32::consts::TAU / sides as f32;
+        [
+            center[0] + ring.radius * angle.cos(),
+            center[1] + ring.radius * angle.sin(),
+            floor + ring.z,
+        ]
+    };
+    for band in rings.windows(2) {
+        for side in 0..sides {
+            let a = point(band[0], side);
+            let b = point(band[0], (side + 1) % sides);
+            let c = point(band[1], (side + 1) % sides);
+            let d = point(band[1], side);
+            let edge = if band[0].radius == 0.0 {
+                cross(subtract(c, a), subtract(d, a))
+            } else {
+                cross(subtract(b, a), subtract(d, a))
+            };
+            let length = dot(edge, edge).sqrt();
+            if length <= 0.000001 {
+                continue;
+            }
+            let normal = [edge[0] / length, edge[1] / length, edge[2] / length];
+            let shade = if side % 2 == 0 { 1.0 } else { 0.86 };
+            let color = [
+                band[0].color[0] * shade,
+                band[0].color[1] * shade,
+                band[0].color[2] * shade,
+                PROP_MATERIAL,
+            ];
+            if band[1].radius == 0.0 {
+                for (position, uv) in [(a, [0.0, 0.0]), (b, [1.0, 0.0]), (c, [0.5, 1.0])] {
+                    append_vertex(vertices, position, normal, uv, color)?;
+                }
+            } else if band[0].radius == 0.0 {
+                for (position, uv) in [(a, [0.5, 0.0]), (c, [1.0, 1.0]), (d, [0.0, 1.0])] {
+                    append_vertex(vertices, position, normal, uv, color)?;
+                }
+            } else {
+                append_quad(
+                    vertices,
+                    [a, b, c, d],
+                    normal,
+                    color,
+                    [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn append_environment_prop(
+    vertices: &mut Vec<f32>,
+    x: usize,
+    y: usize,
+    floor: f32,
+    tile: i32,
+    depth: i32,
+) -> Result<(), WorldMeshError> {
+    match tile {
+        // Sewers use both regional decoration variants for storage barrels.
+        33 | 34 if (1..=5).contains(&depth) => append_profile(
+            vertices,
+            x,
+            y,
+            floor,
+            &[
+                ring(0.0, 0.29, WOOD),
+                ring(0.13, 0.34, IRON),
+                ring(0.22, 0.36, WOOD),
+                ring(0.56, 0.40, IRON),
+                ring(0.65, 0.40, WOOD),
+                ring(1.03, 0.34, IRON),
+                ring(1.12, 0.30, WOOD),
+                ring(1.12, 0.0, WOOD),
+            ],
+            8,
+        ),
+        // Stone pedestal with a stepped base and top.
+        11 => append_profile(
+            vertices,
+            x,
+            y,
+            floor,
+            &[
+                ring(0.0, 0.36, STONE),
+                ring(0.10, 0.36, STONE),
+                ring(0.10, 0.25, STONE),
+                ring(0.43, 0.25, STONE),
+                ring(0.43, 0.34, STONE),
+                ring(0.52, 0.34, STONE),
+                ring(0.52, 0.0, STONE),
+            ],
+            4,
+        ),
+        // Open well: an actual interior, not a solid cube with a painted hole.
+        24 => append_profile(
+            vertices,
+            x,
+            y,
+            floor,
+            &[
+                ring(0.0, 0.40, STONE),
+                ring(0.52, 0.40, STONE),
+                ring(0.62, 0.43, STONE),
+                ring(0.62, 0.29, STONE),
+                ring(0.12, 0.29, [0.04, 0.08, 0.09]),
+                ring(0.12, 0.0, STONE),
+            ],
+            8,
+        ),
+        // Alchemy vessel with a lip and a recessed colored interior.
+        28 => append_profile(
+            vertices,
+            x,
+            y,
+            floor,
+            &[
+                ring(0.0, 0.20, IRON),
+                ring(0.25, 0.38, IRON),
+                ring(0.68, 0.39, IRON),
+                ring(0.82, 0.31, IRON),
+                ring(0.92, 0.35, IRON),
+                ring(0.92, 0.26, IRON),
+                ring(0.76, 0.26, [0.16, 0.32, 0.20]),
+                ring(0.76, 0.0, IRON),
+            ],
+            8,
+        ),
+        35 => append_profile(
+            vertices,
+            x,
+            y,
+            floor,
+            &[
+                ring(0.0, 0.21, CRYSTAL),
+                ring(0.30, 0.30, CRYSTAL),
+                ring(0.95, 0.23, CRYSTAL),
+                ring(1.22, 0.0, CRYSTAL),
+            ],
+            6,
+        ),
+        // Mining boulders and demon-halls rubble get faceted rock silhouettes.
+        36 | 33 | 34 if tile == 36 || (21..=25).contains(&depth) => append_profile(
+            vertices,
+            x,
+            y,
+            floor,
+            &[
+                ring(0.0, 0.24, STONE),
+                ring(0.22, 0.40, STONE),
+                ring(0.58, 0.31, STONE),
+                ring(0.78, 0.12, STONE),
+                ring(0.78, 0.0, STONE),
+            ],
+            7,
+        ),
+        _ => append_obstacle_box(vertices, x, y, floor, prop_height(tile), tile),
+    }
+}
+
 fn append_obstacle_box(
     vertices: &mut Vec<f32>,
     x: usize,
@@ -846,7 +1062,7 @@ fn append_obstacle_box(
         (color[0] * 1.14).min(1.0),
         (color[1] * 1.14).min(1.0),
         (color[2] * 1.14).min(1.0),
-        1.0,
+        PROP_MATERIAL,
     ];
 
     append_quad(
@@ -1378,6 +1594,36 @@ mod tests {
             })
             .count();
         assert_eq!(internal_faces, 0, "shared pit walls must not overlap");
+    }
+
+    #[test]
+    fn sewer_barrel_has_bulging_sides_rims_and_opaque_material_marker() {
+        let mut vertices = Vec::new();
+        append_environment_prop(&mut vertices, 1, 2, 0.0, 33, 1).unwrap();
+        let verts: Vec<_> = vertices.chunks_exact(WORLD_VERTEX_STRIDE).collect();
+        assert!(verts.len() > 30);
+        assert!(verts.iter().all(|v| v[11] == PROP_MATERIAL));
+        assert!(verts.iter().any(|v| v[3].abs() > 0.1 && v[4].abs() > 0.1));
+        assert!(verts.iter().any(|v| v[2] == 1.12 && v[5] > 0.99));
+        assert!(verts.iter().any(|v| v[8] == IRON[0]));
+        assert!(verts.iter().any(|v| v[8] == WOOD[0]));
+        assert!(verts.iter().all(|v| v[0] > 1.0 && v[0] < 2.0 && v[1] > 2.0 && v[1] < 3.0));
+
+        let mut prison = Vec::new();
+        append_environment_prop(&mut prison, 1, 2, 0.0, 33, 6).unwrap();
+        assert_eq!(prison.len(), 30 * WORLD_VERTEX_STRIDE);
+    }
+
+    #[test]
+    fn well_has_an_inward_facing_wall_and_recessed_bottom() {
+        let mut vertices = Vec::new();
+        append_environment_prop(&mut vertices, 0, 0, 0.0, 24, 1).unwrap();
+        assert!(vertices.chunks_exact(WORLD_VERTEX_STRIDE).any(|v| {
+            (v[0] - 0.5) * v[3] + (v[1] - 0.5) * v[4] < -0.1
+        }));
+        assert!(vertices.chunks_exact(WORLD_VERTEX_STRIDE).any(|v| {
+            v[2] == 0.12 && v[5] > 0.99 && v[0] == 0.5 && v[1] == 0.5
+        }));
     }
 
     #[test]

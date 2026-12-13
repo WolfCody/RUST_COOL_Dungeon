@@ -397,6 +397,31 @@ public final class FpsLevelSnapshot {
             } else {
                 floorVisual = DungeonTileSheet.directFlatVisuals.get(tile, DungeonTileSheet.FLOOR);
             }
+            // Raised prop sprites already include an isometric silhouette.
+            // The mesh supplies the object; its supporting floor must not
+            // repeat the flattened sprite beneath it.
+            switch (tile) {
+                case Terrain.PEDESTAL:
+                case Terrain.STATUE_SP:
+                    floorVisual = DungeonTileSheet.FLOOR_SP;
+                    break;
+                case Terrain.WELL:
+                case Terrain.STATUE:
+                case Terrain.REGION_DECO:
+                case Terrain.MINE_CRYSTAL:
+                case Terrain.MINE_BOULDER:
+                case Terrain.ALCHEMY:
+                case Terrain.BOOKSHELF:
+                case Terrain.BARRICADE:
+                    floorVisual = DungeonTileSheet.FLOOR;
+                    break;
+                case Terrain.REGION_DECO_ALT:
+                    floorVisual = Dungeon.depth <= 5 || (Dungeon.depth > 10 && Dungeon.depth <= 20)
+                            ? DungeonTileSheet.FLOOR_SP : DungeonTileSheet.FLOOR;
+                    break;
+                default:
+                    break;
+            }
             floorTileVisuals[cell] = safeTileVariation(floorVisual, cell);
 
             // The vertical faces use the matching raised 2D visual, mirroring
