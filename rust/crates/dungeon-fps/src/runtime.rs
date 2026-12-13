@@ -571,7 +571,8 @@ impl FpsRuntime {
             .aim_stability
             .advance(input.delta_seconds, self.player.velocity().length());
         let stamina_spread = self.stamina.spread_multiplier();
-        let aim_spread_multiplier = (1.0 + (movement_spread - 1.0) * handling_penalty_scale) * (1.0 + (stamina_spread - 1.0) * handling_penalty_scale);
+        let aim_spread_multiplier = (1.0 + (movement_spread - 1.0) * handling_penalty_scale)
+            * (1.0 + (stamina_spread - 1.0) * handling_penalty_scale);
         let aim_ray = match input.aim_ray_override {
             Some(ray) => ray,
             None => self.player.aim_ray().map_err(FpsRuntimeError::Controller)?,
