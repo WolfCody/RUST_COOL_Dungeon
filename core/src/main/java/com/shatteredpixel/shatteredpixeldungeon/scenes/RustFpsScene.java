@@ -100,7 +100,7 @@ public final class RustFpsScene extends PixelScene {
     private float moveRight;
     private float lookDeltaX;
     private float lookDeltaY;
-    private boolean triggerHeld;
+    private final FpsFireInput fireInput = new FpsFireInput();
     private boolean reloadPressed;
     private boolean weaponSwitchPressed;
     private boolean flashlightTogglePressed;
@@ -385,7 +385,7 @@ public final class RustFpsScene extends PixelScene {
         moveRight = 0.0f;
         lookDeltaX = 0.0f;
         lookDeltaY = 0.0f;
-        triggerHeld = false;
+        fireInput.clear();
         reloadPressed = false;
         weaponSwitchPressed = false;
         flashlightTogglePressed = false;
@@ -1480,8 +1480,12 @@ public final class RustFpsScene extends PixelScene {
                 && (interactPressed || Gdx.input.isKeyJustPressed(Input.Keys.G)
                 || Gdx.input.isKeyJustPressed(Input.Keys.ENTER));
         interactPressed = false;
-        boolean fire = !inventoryOpen
-                && (triggerHeld || Gdx.input.isKeyPressed(Input.Keys.SPACE));
+        boolean fireAllowed = !inventoryOpen && !radioShopOpen
+                && bridge.state()[RustFpsBridge.PLAYER_ALIVE] > 0.5f;
+        if (fireAllowed && Gdx.input.isKeyJustPressed(Input.Keys.SPACE)) {
+            fireInput.queuePress();
+        }
+        boolean fire = fireAllowed && fireInput.active(Gdx.input.isKeyPressed(Input.Keys.SPACE));
         boolean reload = !inventoryOpen
                 && (reloadPressed || Gdx.input.isKeyJustPressed(Input.Keys.R));
         boolean weaponSwitch = !inventoryOpen
@@ -1511,6 +1515,10 @@ public final class RustFpsScene extends PixelScene {
                     flashlightToggle, weaponSwitch, playerDefenseSkill,
                     playerDefenseRollMultiplier, enemyAttackRollMultipliers);
             float[] state = bridge.state();
+            fireInput.afterFrame((int)state[RustFpsBridge.FIXED_STEPS]);
+            if (!fireAllowed || state[RustFpsBridge.PLAYER_ALIVE] < 0.5f) {
+                fireInput.clear();
+            }
 
             // This snapshot belongs to the just-completed Rust step. Dispatch
             // one-shots before legacy campaign callbacks can overwrite the
@@ -1881,7 +1889,7 @@ public final class RustFpsScene extends PixelScene {
                         lookLastX = screenX;
                         lookLastY = screenY;
                     }
-                    triggerHeld = true;
+                    fireInput.touchDown();
                 } else {
                     consumePointer(pointer);
                 }
@@ -2000,15 +2008,15 @@ public final class RustFpsScene extends PixelScene {
 
         @Override
         public boolean touchUp(int screenX, int screenY, int pointer, int button) {
-            return releasePointer(pointer);
+            return releasePointer(pointer, false);
         }
 
         @Override
         public boolean touchCancelled(int screenX, int screenY, int pointer, int button) {
-            return releasePointer(pointer);
+            return releasePointer(pointer, true);
         }
 
-        private boolean releasePointer(int pointer) {
+        private boolean releasePointer(int pointer, boolean cancelled) {
             if (pointer < 0 || pointer >= MAX_POINTERS) return true;
             if (pointer == backpackScrollPointer) {
                 backpackScrollPointer = -1;
@@ -2048,7 +2056,7 @@ public final class RustFpsScene extends PixelScene {
             }
             if (pointer == firePointer) {
                 firePointer = -1;
-                triggerHeld = false;
+                fireInput.touchUp(cancelled);
                 if (lookPointer == pointer) lookPointer = -1;
                 handled = true;
             }
@@ -2350,7 +2358,7 @@ public final class RustFpsScene extends PixelScene {
             drawActionButton(shapes, FpsHudLayout.SWITCH, width, height, false, weaponSwitchPressed);
             drawActionButton(shapes, FpsHudLayout.LIGHT, width, height, false, light);
             drawActionButton(shapes, FpsHudLayout.RELOAD, width, height, jammed || magazine <= 5, reloading);
-            drawActionButton(shapes, FpsHudLayout.FIRE, width, height, true, triggerHeld);
+            drawActionButton(shapes, FpsHudLayout.FIRE, width, height, true, fireInput.touchHeld());
             if (interaction) {
                 drawActionButton(shapes, FpsHudLayout.INTERACT, width, height, true, false);
             }

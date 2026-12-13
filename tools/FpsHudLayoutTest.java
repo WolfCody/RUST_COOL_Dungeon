@@ -10,6 +10,7 @@ final class FpsHudLayoutTest {
 
     public static void main(String[] args) throws IOException {
         checkHealthIcon(Path.of(args[0]));
+        checkFireInput();
         check(2048, 921); // screenshot / roughly 20:9
         check(1280, 720);
         check(480, 360); // compact 4:3 landscape
@@ -23,6 +24,36 @@ final class FpsHudLayoutTest {
         expect(icon.getColorModel().hasAlpha(), "health icon lost transparency");
         expect((icon.getRGB(0, 0) >>> 24) == 0 && (icon.getRGB(20, 17) >>> 24) > 0,
                 "health icon is not a visible silhouette on a transparent background");
+    }
+
+    private static void checkFireInput() {
+        FpsFireInput fire = new FpsFireInput();
+        fire.touchDown();
+        fire.touchUp(false);
+        expect(fire.active(false) && !fire.touchHeld(), "short tap lost before rendering");
+
+        fire.afterFrame(0);
+        fire.afterFrame(0);
+        expect(fire.active(false), "zero-tick frame consumed the tap");
+        fire.afterFrame(1);
+        expect(!fire.active(false), "released tap remained after a fixed tick");
+
+        fire.touchDown();
+        fire.afterFrame(8);
+        expect(fire.active(false), "held trigger broke after catch-up ticks");
+        fire.touchUp(false);
+        expect(!fire.active(false), "released hold should stop firing");
+
+        fire.touchDown();
+        fire.touchUp(true);
+        expect(!fire.active(false), "cancelled touch left a pending shot");
+
+        fire.queuePress();
+        fire.afterFrame(0);
+        expect(fire.active(false), "short keyboard tap lost before a fixed tick");
+        fire.clear();
+        expect(!fire.active(false), "closing or leaving gameplay leaked a queued shot");
+        expect(fire.active(true), "held keyboard still needs to fire");
     }
 
     private static void check(float width, float height) {
