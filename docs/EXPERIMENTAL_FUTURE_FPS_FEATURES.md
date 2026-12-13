@@ -4,7 +4,7 @@
 **Status:** EXPERIMENTAL PROPOSALS ONLY — not approved for production or scheduled. Some related baseline mechanics already exist; see the notes in each section.  
 **Project:** RUST_COOL_Dungeon (Android real-time bodycam horror FPS)
 
-These nine concepts were proposed by the project owner. Barony, Delver, Escape from Tarkov and Unrecord are design references named in the proposal, not specifications to copy or independently verified descriptions of those games. Adapt the ideas to the existing campaign and Rust-first architecture; do not import assets or code from those titles.
+These eleven concepts were proposed by the project owner. Barony, Delver, Escape from Tarkov and Unrecord are design references named in the proposal, not specifications to copy or independently verified descriptions of those games. Adapt the ideas to the existing campaign and Rust-first architecture; do not import assets or code from those titles.
 
 ## 1. Light-dependent stealth and tactical flashlight
 
@@ -102,6 +102,18 @@ These nine concepts were proposed by the project owner. Barony, Delver, Escape f
 **Possible experiment:** Start with one wand and audit its existing campaign behavior before designing the Rust firing, charge/recharge, damage and targeting state machine. Preserve item identity, charge counts, upgrade level, resistances and original progression unless a deliberate balance change is documented and approved. Reuse existing Rust ballistics, collision and status effects rather than treating all magic as generic bullets. Distinct effects and viewmodels are presentation, not a substitute for gameplay.
 
 **Acceptance:** Test charge exhaustion/recovery, target obstruction, armor/resistance interactions, source-specific effects and persistence. Verify Android performance and no duplicated damage or charge consumption between Rust and campaign callbacks.
+
+## 10. PM (Makarov) as a secondary FPS weapon
+
+Owner proposal: add a recognizable PM pistol as a compact sidearm alongside the existing firearms. Design a distinct low-poly bodycam viewmodel, first-person wolf-paw animations, inventory icon and appropriately licensed game audio. Integrate through the existing Rust weapon state, switching, reload, ammunition and inventory interfaces rather than creating a separate simulation. Use game-balanced values, not real-world engineering specifications. No placeholder model or silent weapon should ship as a finished feature.
+
+**Acceptance:** Select and switch between the existing weapons and PM, fire in the game, reload, save/reload and transition floors without losing or duplicating items. Validate touch controls, viewmodel, sound and mobile performance. The PM is a proposal, not an implemented weapon.
+
+## 11. Throwable grenades
+
+Owner proposal: add throwable grenades as a real-time FPS consumable. Explore a first-person throw animation, a visible in-game projectile, collision with dungeon geometry and an area effect using the existing game damage and noise systems. Audit the original Shattered PD Bomb item and existing FPS adapters before adding a separate item. Rust owns game action state, projectile lifetime and effects; Java presents the animation, HUD and sound. Use fictional gameplay tuning, preserve progression locks and avoid duplicate application of effects.
+
+**Acceptance:** Test inventory consumption once, cancellation, collision, area effects, player/enemy interactions, floor transition and persistence. Start with a single grenade type before considering variants. No real-world construction or explosive specifications are part of this proposal.
 
 ## Shared experimental gates
 
