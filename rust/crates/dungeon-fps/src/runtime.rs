@@ -6,6 +6,7 @@
 //! them together at one fixed simulation step. It has no Android/JNI or render
 //! dependency, making it suitable for a coarse-grained platform bridge.
 
+use crate::aim_stability::AimStability;
 use crate::combat::{
     advance_combat_with_spread_multiplier, CombatError, CombatProfile, ShotImpact,
 };
@@ -19,6 +20,9 @@ use crate::projectile::{
     DirectedProjectileShot, Projectile, ProjectileError, ProjectileImpact, ProjectileSystem,
 };
 use crate::ray::{AimRay, Vec3};
+use crate::stamina::Stamina;
+use crate::stress::StressResponse;
+use crate::suppression::{SuppressionConfig, SuppressionError, SuppressionState};
 use crate::target_damage::{FpsDamageEvent, FpsDamageKind, FpsTargetState, TargetDamageError};
 use crate::weapon::{WeaponError, WeaponFrame, WeaponInput, WeaponState};
 use dungeon_core::character_damage::{DamageModifiers, DamageResolution};
@@ -264,6 +268,14 @@ pub struct FpsRuntimeFrame {
     pub player_alive: bool,
     pub aim_ray: AimRay,
     pub weapon: WeaponFrame,
+    /// Movement-induced spread multiplier applied to authoritative hitscan.
+    pub aim_spread_multiplier: f32,
+    /// Damage-driven stress intensity in [0, 1].
+    pub stress_intensity: f32,
+    /// Incoming hostile-round suppression intensity in [0, 1].
+    pub suppression_intensity: f32,
+    /// Remaining movement stamina in [0, 1].
+    pub stamina_energy: f32,
     /// Nearest target impact resolved immediately on the firing simulation step.
     pub shot: Option<ShotImpact>,
     /// Presentation-only tracer; does not participate in collision or damage.
@@ -303,6 +315,7 @@ pub enum FpsRuntimeError {
     Projectile(ProjectileError),
     Enemy(EnemyError),
     Damage(TargetDamageError),
+    Suppression(SuppressionError),
 }
 
 /// Authoritative platform-independent FPS simulation state.
@@ -320,6 +333,10 @@ pub struct FpsRuntime {
     enemy_projectiles: ProjectileSystem,
     enemies: Vec<FpsEnemyUnit>,
     player_status_effects: PlayerStatusEffects,
+    aim_stability: AimStability,
+    stress: StressResponse,
+    suppression: SuppressionState,
+    stamina: Stamina,
 }
 
 impl FpsRuntime {
@@ -353,6 +370,11 @@ impl FpsRuntime {
             enemy_projectiles: ProjectileSystem::with_first_id(1 << 63),
             enemies,
             player_status_effects: PlayerStatusEffects::default(),
+            aim_stability: AimStability::default(),
+            stress: StressResponse::default(),
+            suppression: SuppressionState::new(SuppressionConfig::default())
+                .expect("static suppression config is valid"),
+            stamina: Stamina::default(),
         })
     }
 
@@ -509,14 +531,34 @@ impl FpsRuntime {
         input: FpsStepInput<'_>,
         collision: GridCollision<'_>,
     ) -> Result<FpsRuntimeFrame, FpsRuntimeError> {
+        let player_hp_before_step = self.player_health.vitals().hp();
         self.player_status_effects.advance(input.delta_seconds);
+        self.stress.advance(input.delta_seconds);
+        let suppression_frame = self
+            .suppression
+            .advance(input.delta_seconds)
+            .map_err(FpsRuntimeError::Suppression)?;
         let movement_multiplier = self.player_status_effects.movement_multiplier();
+        let movement_intent = if input.controls.sprint {
+            (input.controls.move_forward * input.controls.move_forward
+                + input.controls.move_right * input.controls.move_right)
+                .sqrt()
+                .clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        self.stamina.advance(input.delta_seconds, movement_intent);
+        let movement_multiplier = movement_multiplier * self.stamina.movement_multiplier();
         let mut controls = input.controls;
         controls.move_forward *= movement_multiplier;
         controls.move_right *= movement_multiplier;
         self.player
             .update(input.delta_seconds, controls, collision)
             .map_err(FpsRuntimeError::Controller)?;
+        let aim_spread_multiplier = self
+            .aim_stability
+            .advance(input.delta_seconds, self.player.velocity().length())
+            * self.stamina.spread_multiplier();
         let aim_ray = match input.aim_ray_override {
             Some(ray) => ray,
             None => self.player.aim_ray().map_err(FpsRuntimeError::Controller)?,
@@ -544,7 +586,10 @@ impl FpsRuntime {
             &hitboxes,
             input.wall_distance,
             combat_profile,
-            self.player_status_effects.spread_multiplier(),
+            self.player_status_effects.spread_multiplier()
+                * aim_spread_multiplier
+                * self.stress.spread_multiplier()
+                * suppression_frame.aim_spread_multiplier,
         )
         .map_err(FpsRuntimeError::Combat)?;
         let weapon_frame = combat_frame.weapon;
@@ -656,6 +701,23 @@ impl FpsRuntime {
             .enemy_projectiles
             .advance(input.delta_seconds, &hostile_targets, collision)
             .map_err(FpsRuntimeError::Projectile)?;
+
+        // Hostile rounds passing close to the player cause suppression without a hit.
+        let player_floor = self.player.floor_height();
+        for projectile in self.enemy_projectiles.active() {
+            if projectile.source_id == 0 {
+                continue;
+            }
+            let dx = projectile.position.x - player_position.x;
+            let dy = projectile.position.y - player_position.y;
+            let dz = projectile.position.z - (player_floor + 0.8);
+            let closest_distance = (dx * dx + dy * dy + dz * dz).sqrt();
+            if closest_distance < 3.5 {
+                self.suppression
+                    .register_near_miss(closest_distance)
+                    .map_err(FpsRuntimeError::Suppression)?;
+            }
+        }
         for impact in projectile_impacts.iter().copied() {
             if impact.target_id != Some(player_id) || !player_alive_before_projectiles {
                 continue;
@@ -690,6 +752,13 @@ impl FpsRuntime {
         let player_alive = self.player_health.vitals().is_alive();
         let mut enemy_frames = Vec::with_capacity(self.enemies.len());
         let mut enemy_attacks: Vec<EnemyAttackEvent> = Vec::new();
+        // A player firearm report is an authoritative noise stimulus. Enemies
+        // that cannot see the player can still investigate the last shot position.
+        let player_shot_noise = weapon_frame.shot.map(|_| NoiseStimulus {
+            source_id: player_id,
+            position: player_position,
+            intensity: 0.92,
+        });
 
         for (enemy_index, enemy) in self.enemies.iter_mut().enumerate() {
             let sense = input
@@ -711,7 +780,7 @@ impl FpsRuntime {
                     .get(enemy_index)
                     .copied()
                     .unwrap_or(1.0),
-                noise: sense.noise,
+                noise: sense.noise.or(player_shot_noise),
             };
             let brain_frame = enemy
                 .brain
@@ -786,6 +855,12 @@ impl FpsRuntime {
             }
         }
 
+        let damage_taken = player_hp_before_step
+            .saturating_sub(self.player_health.vitals().hp())
+            .max(0)
+            .min(u16::MAX as i32) as u16;
+        self.stress.register_damage(damage_taken);
+
         Ok(FpsRuntimeFrame {
             player_position: self.player.position(),
             player_yaw_radians: self.player.yaw_radians(),
@@ -794,6 +869,10 @@ impl FpsRuntime {
             player_alive: self.player_health.vitals().is_alive(),
             aim_ray,
             weapon: weapon_frame,
+            aim_spread_multiplier,
+            stress_intensity: self.stress.intensity(),
+            suppression_intensity: self.suppression.intensity(),
+            stamina_energy: self.stamina.energy(),
             shot: first_target_impact,
             tracer,
             projectile_impacts,
@@ -882,6 +961,7 @@ impl core::fmt::Display for FpsRuntimeError {
             Self::Projectile(error) => write!(f, "projectile simulation failed: {error}"),
             Self::Enemy(error) => write!(f, "enemy update failed: {error}"),
             Self::Damage(error) => write!(f, "damage update failed: {error}"),
+            Self::Suppression(error) => write!(f, "suppression update failed: {error:?}"),
         }
     }
 }

@@ -2210,6 +2210,12 @@ public final class RustFpsScene extends PixelScene {
             font.draw(batch, "WEAPON",
                     width * (WEAPON_X + 0.018f),
                     height * (1.0f - WEAPON_TOP - WEAPON_HEIGHT * 0.35f));
+            if (((int)state[RustFpsBridge.EVENT_FLAGS]
+                    & RustFpsBridge.EVENT_WEAPON_JAMMED) != 0) {
+                font.setColor(new Color(0.95f, 0.46f, 0.28f, 1.0f));
+                font.draw(batch, "WEAPON STOPPAGE  /  RELOAD TO CLEAR",
+                        width * 0.5f - 100.0f * uiScale, height * 0.20f);
+            }
             if (state[RustFpsBridge.RELOADING] > 0.5f) {
                 font.draw(batch, "RELOADING  "
                         + (int)(state[RustFpsBridge.RELOAD_PROGRESS] * 100.0f) + "%",
