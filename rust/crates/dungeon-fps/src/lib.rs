@@ -10,6 +10,7 @@ pub mod clock;
 pub mod combat;
 pub mod controller;
 pub mod enemy;
+pub mod enemy_alert;
 pub mod hitscan;
 pub mod navigation;
 pub mod projectile;
@@ -27,6 +28,7 @@ pub use combat::{
     ShotImpact,
 };
 pub use controller::{ControlInput, ControllerConfig, GridCollision, PlayerController, Vec2};
+pub use enemy_alert::EnemyAlertNetwork;
 pub use enemy::{
     EnemyAttackEvent, EnemyAttackStyle, EnemyBrain, EnemyConfig, EnemyError, EnemyFrame, EnemyMode,
     EnemyPerception, EnemyStatusEffect, NoiseStimulus,
