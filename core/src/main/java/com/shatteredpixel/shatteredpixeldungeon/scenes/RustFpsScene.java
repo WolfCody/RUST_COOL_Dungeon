@@ -145,7 +145,6 @@ public final class RustFpsScene extends PixelScene {
     private int[] currentItemSpriteIds = new int[0];
     private RustFpsBridge bridge;
     private FpsAudio audio;
-    private int lastAudioEventFlags;
     private FpsFrameLayer frameLayer;
     private RenderedTextBlock interactionLabel;
     private FpsTouchInput touchInput;
@@ -1580,6 +1579,20 @@ public final class RustFpsScene extends PixelScene {
                     playerDefenseRollMultiplier, enemyAttackRollMultipliers);
             float[] state = bridge.state();
 
+            // This snapshot belongs to the just-completed Rust step. Dispatch
+            // one-shots before legacy campaign callbacks can overwrite the
+            // shared snapshot or transition to a different floor.
+            if (audio != null) {
+                if (activeLevelSnapshot != null) {
+                    audio.updateAcousticGrid(activeLevelSnapshot.width,
+                            activeLevelSnapshot.height, activeLevelSnapshot.solid);
+                }
+                audio.updateFrame((int)state[RustFpsBridge.EVENT_FLAGS],
+                        state[RustFpsBridge.PLAYER_X],
+                        state[RustFpsBridge.PLAYER_Y],
+                        state[RustFpsBridge.PLAYER_YAW]);
+            }
+
             if (activeLevelSnapshot != null && Dungeon.level != null && Dungeon.hero != null) {
                 // Mirror Rust-owned combat results into the original actor objects
                 // before invoking a legacy cell callback. This allows traps/plants
@@ -1646,33 +1659,6 @@ public final class RustFpsScene extends PixelScene {
             }
             updateInteractionLabel(state);
 
-            // The listener must keep following camera motion while old shot
-            // tails are still audible, even when this frame emitted no SFX.
-            if (audio != null) {
-                audio.updateListenerPose(
-                        state[RustFpsBridge.PLAYER_X],
-                        state[RustFpsBridge.PLAYER_Y],
-                        state[RustFpsBridge.PLAYER_YAW]);
-                if (activeLevelSnapshot != null) {
-                    audio.updateAcousticGrid(activeLevelSnapshot.width,
-                            activeLevelSnapshot.height, activeLevelSnapshot.solid);
-                }
-            }
-
-            // Level changes are explicit Java campaign interactions. Rust's
-            // legacy single-exit proximity event is intentionally not authoritative.
-            int eventFlags = (int)state[RustFpsBridge.EVENT_FLAGS];
-            int newEvents = eventFlags & ~lastAudioEventFlags;
-            if (audio != null && newEvents != 0) {
-                audio.playEvents(newEvents,
-                        state[RustFpsBridge.PLAYER_X],
-                        state[RustFpsBridge.PLAYER_Y],
-                        state[RustFpsBridge.PLAYER_YAW]);
-            }
-            lastAudioEventFlags = eventFlags;
-            if (eventFlags == 0) {
-                lastAudioEventFlags = 0;
-            }
             // The GPU renderer uses full perspective geometry. DDA remains in
             // Rust for gameplay collision, hitscan and enemy line-of-sight only.
         } catch (RuntimeException error) {

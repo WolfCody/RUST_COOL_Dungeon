@@ -3,9 +3,10 @@ package com.shatteredpixel.shatteredpixeldungeon.fps;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.utils.Base64Coder;
 
-import java.util.Arrays;
 import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
+
+import java.util.Arrays;
 
 /**
  * Rust-only sound event adapter for the first-person 3D world.
@@ -17,6 +18,11 @@ import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
  */
 public final class FpsAudio implements AutoCloseable {
 
+    private static final int PLAYABLE_EVENT_FLAGS = RustFpsBridge.EVENT_SHOT
+            | RustFpsBridge.EVENT_SAIGA_SHOT | RustFpsBridge.EVENT_RELOAD_STARTED
+            | RustFpsBridge.EVENT_MAGAZINE_INSERTED | RustFpsBridge.EVENT_BOLT_RELEASED
+            | RustFpsBridge.EVENT_FOOTSTEP;
+
     private final RustFpsBridge bridge;
     private final boolean nativeMixer;
     private boolean[] lastAcousticGrid;
@@ -25,6 +31,7 @@ public final class FpsAudio implements AutoCloseable {
         this.bridge = bridge;
 
         boolean initialized = false;
+        RuntimeException initializationError = null;
         try {
             byte[][] shotWaves = new byte[4][];
             for (int take = 0; take < shotWaves.length; take++) {
@@ -32,14 +39,6 @@ public final class FpsAudio implements AutoCloseable {
             }
 
             byte[] saigaShotWave = readBundledMp3("fps_audio/saiga12_report.mp3.b64");
-            byte[][] rifleCasingTakes = new byte[5][];
-            for (int take = 0; take < rifleCasingTakes.length; take++) {
-                rifleCasingTakes[take] = readBundledMp3(
-                        "fps_audio/casing_drop_0" + (take + 1) + ".mp3.b64");
-            }
-            // Casing playback is intentionally disabled. The legacy Rust JNI generator
-            // now returns an empty array, so do not call it during mixer initialization.
-            byte[] shotgunCasingWave = new byte[0];
             byte[] footstepOneWave = readBundledOgg("fps_audio/fantozzi_stonel1.ogg.b64");
             byte[] footstepTwoWave = readBundledOgg("fps_audio/fantozzi_stonel2.ogg.b64");
             byte[] footstepThreeWave = readBundledOgg("fps_audio/fantozzi_stonel3.ogg.b64");
@@ -51,13 +50,11 @@ public final class FpsAudio implements AutoCloseable {
 
             initialized = bridge.initializeNativeAudio(
                     Gdx.app, shotWaves[0], shotWaves[1], shotWaves[2], shotWaves[3],
-                    saigaShotWave, rifleCasingTakes[0], rifleCasingTakes[1],
-                    rifleCasingTakes[2], rifleCasingTakes[3], rifleCasingTakes[4],
-                    shotgunCasingWave, footstepOneWave, footstepTwoWave, footstepThreeWave,
+                    saigaShotWave, footstepOneWave, footstepTwoWave, footstepThreeWave,
                     footstepFourWave, footstepFiveWave, footstepSixWave,
                     reloadTake, mechanicalClick);
         } catch (RuntimeException error) {
-            logNativeAudioUnavailable(error);
+            initializationError = error;
         }
         nativeMixer = initialized;
         if (nativeMixer) {
@@ -67,7 +64,7 @@ public final class FpsAudio implements AutoCloseable {
         if (!nativeMixer) {
             // Deliberately do not fall back to LibGDX/OpenAL for the 3D world.
             // A silent, playable scene is preferable to a second cartoonish mixer.
-            logNativeAudioUnavailable(null);
+            logNativeAudioUnavailable(initializationError);
         }
     }
 
@@ -155,24 +152,20 @@ public final class FpsAudio implements AutoCloseable {
         lastAcousticGrid = solid.clone();
     }
 
-    /**
-     * Keep the spatial listener attached to the current first-person camera.
-     * This does not start sounds and is safe to call on frames with no events.
-     */
-    public void updateListenerPose(float playerX, float playerY, float playerYaw) {
-        if (nativeMixer) {
-            bridge.updateNativeAudioListenerPose(playerX, playerY, playerYaw);
+    /** Update the live listener and forward only playable, fresh Rust one-shots. */
+    public void updateFrame(int flags, float playerX, float playerY, float playerYaw) {
+        if (!nativeMixer) {
+            return;
         }
-    }
-
-    /** Play only the one-shot events emitted by the Rust simulation. */
-    public void playEvents(int flags, float playerX, float playerY, float playerYaw) {
-        if (!nativeMixer || flags == 0) {
+        int playableFlags = flags & PLAYABLE_EVENT_FLAGS;
+        if (playableFlags == 0) {
+            // Existing spatial tails follow the listener even without new sounds.
+            bridge.updateNativeAudioListenerPose(playerX, playerY, playerYaw);
             return;
         }
         float volume = SPDSettings.soundFx()
                 ? Math.max(0, Math.min(10, SPDSettings.SFXVol())) / 10.0f : 0.0f;
-        bridge.playNativeAudioEvents(flags, volume, playerX, playerY, playerYaw);
+        bridge.playNativeAudioEvents(playableFlags, volume, playerX, playerY, playerYaw);
     }
 
     @Override
