@@ -217,8 +217,19 @@ pub fn build_campaign_grid_mesh(
                 // wall adjacent to a pit still needs its above-rim face, or the
                 // player sees straight through the solid cell into other rooms.
                 for (dx, dy) in [(-1_i32, 0_i32), (1, 0), (0, -1), (0, 1)] {
-                    append_edge(&mut vertices, width, height, &full_walls, x, y,
-                        floor, ceiling, dx, dy, wall_color(4))?;
+                    append_edge(
+                        &mut vertices,
+                        width,
+                        height,
+                        &full_walls,
+                        x,
+                        y,
+                        floor,
+                        ceiling,
+                        dx,
+                        dy,
+                        wall_color(4),
+                    )?;
                 }
                 continue;
             }
@@ -1589,10 +1600,16 @@ mod tests {
         let floors = vec![0.0; width * height];
         let ceilings = vec![2.8; width * height];
         let mesh = build_grid_mesh(width, height, &solid, &tiles, &floors, &ceilings).unwrap();
-        assert!(mesh.vertices.chunks_exact(WORLD_VERTEX_STRIDE).any(|v| {
-            (v[0] - 2.0).abs() < 0.001 && v[1] >= 1.0 && v[1] <= 2.0
-                && v[2] > 2.7 && v[3] < -0.9
-        }), "the wall behind the pit must extend up to the ceiling");
+        assert!(
+            mesh.vertices.chunks_exact(WORLD_VERTEX_STRIDE).any(|v| {
+                (v[0] - 2.0).abs() < 0.001
+                    && v[1] >= 1.0
+                    && v[1] <= 2.0
+                    && v[2] > 2.7
+                    && v[3] < -0.9
+            }),
+            "the wall behind the pit must extend up to the ceiling"
+        );
     }
 
     #[test]
