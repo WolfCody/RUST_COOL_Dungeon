@@ -87,6 +87,7 @@ public class TownResident extends NPC {
         return Messages.NO_TEXT_FOUND.equals(localized) ? role.title : localized;
     }
     @Override public String description() {
+        if (role == Role.INNKEEPER) return Messages.get(TownResident.class, "inn_widow_desc");
         return role.isGuard() ? Messages.get(TownResident.class, "guard_desc") : Messages.get(TownResident.class, "resident_desc");
     }
     @Override public boolean reset() { return true; }
