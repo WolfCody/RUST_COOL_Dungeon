@@ -19,7 +19,7 @@ use jni::{
     JNIEnv,
 };
 use kira::{
-    effect::{compressor::CompressorBuilder, filter::FilterBuilder, reverb::ReverbBuilder},
+    effect::{compressor::CompressorBuilder, filter::FilterBuilder},
     listener::ListenerHandle,
     sound::static_sound::{StaticSoundData, StaticSoundSettings},
     track::{MainTrackBuilder, SpatialTrackBuilder, SpatialTrackHandle, TrackBuilder, TrackHandle},
@@ -67,8 +67,6 @@ struct WeaponAudioEngine {
     pitch_rng: u32,
     magazine_release: StaticSoundData,
     saiga_shot: StaticSoundData,
-    rifle_casings: Vec<StaticSoundData>,
-    casing_rng: u32,
     footsteps: Vec<StaticSoundData>,
     footstep_rng: u32,
     footstep_left: bool,
@@ -79,8 +77,6 @@ impl WeaponAudioEngine {
     fn new(
         shot_takes: [Vec<u8>; 4],
         saiga_shot_bytes: Vec<u8>,
-        rifle_casing_takes: [Vec<u8>; 5],
-        _shotgun_casing_bytes: Vec<u8>,
         footstep_takes: [Vec<u8>; 6],
         reload_bytes: Vec<u8>,
         mechanical_click_bytes: Vec<u8>,
@@ -92,10 +88,6 @@ impl WeaponAudioEngine {
         let magazine_release = decode_sound(reload_bytes)?;
         let ak47_mechanical = decode_sound(mechanical_click_bytes)?;
         let saiga_shot = decode_sound(saiga_shot_bytes)?;
-        let rifle_casings = rifle_casing_takes
-            .into_iter()
-            .map(decode_sound)
-            .collect::<Result<Vec<_>, _>>()?;
         let footsteps = footstep_takes
             .into_iter()
             .map(decode_sound)
@@ -106,7 +98,7 @@ impl WeaponAudioEngine {
         // are handled by Kira emitters below, not by stereo-pan constants.
         let settings = AudioManagerSettings {
             capacities: kira::Capacities {
-                // 42 shot emitters × (spatial parent + one filtered body track),
+                // 42 shot emitters × (spatial parent + direct + filtered body),
                 // 20 short-lived footsteps, and one reload emitter.
                 sub_track_capacity: 192,
                 ..kira::Capacities::default()
@@ -150,8 +142,6 @@ impl WeaponAudioEngine {
             pitch_rng: 0x51A7_2026,
             magazine_release,
             saiga_shot,
-            rifle_casings,
-            casing_rng: 0xCA51_6E01,
             footsteps,
             footstep_rng: 0xF007_5700,
             footstep_left: true,
@@ -176,8 +166,8 @@ impl WeaponAudioEngine {
         }
     }
 
-    /// Play a short sound from an immutable world position. Casings and
-    /// footfalls must not jump to the next event's position while still ringing.
+    /// Play a short sound from an immutable world position. Footfalls must
+    /// not jump to the next event's position while still audible.
     fn play_spatial_transient(
         &mut self,
         position: [f32; 3],
@@ -234,32 +224,24 @@ impl WeaponAudioEngine {
         });
     }
 
-    fn acoustic_mix(
-        &self,
-        pose: crate::AudioSpatialPose,
-        distance: f32,
-    ) -> (crate::ShotMix, RoomProfile, bool) {
+    fn acoustic_mix(&self, pose: crate::AudioSpatialPose, distance: f32) -> (crate::ShotMix, bool) {
         if let Some(grid) = &self.acoustic_grid {
             if let Ok(scene) = AcousticGrid::new(grid.width, grid.height, &grid.cells) {
                 let source = [pose.muzzle[0], -pose.muzzle[2]];
                 let listener = [pose.listener[0], -pose.listener[2]];
-                if let (Ok(path), Ok(room)) =
-                    (scene.trace(source, listener), scene.room_profile(source))
-                {
-                    let mix = crate::shot_mix_from_geometry(distance, path, room);
-                    return (mix, room, path.blocked_cells > 0);
+                if let Ok(path) = scene.trace(source, listener) {
+                    // The recordings contain their own tails. Preserve level
+                    // occlusion, but do not calculate or add synthetic reverb.
+                    let mix = crate::shot_mix_from_geometry(distance, path, RoomProfile::OUTDOOR);
+                    return (mix, path.blocked_cells > 0);
                 }
             }
         }
-        (
-            crate::shot_mix(distance, false, false),
-            RoomProfile::OUTDOOR,
-            false,
-        )
+        (crate::shot_mix(distance, false, false), false)
     }
 
-    /// Give every gun report a fixed world-space emitter. The direct path,
-    /// low-frequency body and geometry-derived room return remain independent.
+    /// Give every report a fixed world-space emitter, with the approved
+    /// recording sounding through direct and low-frequency body paths only.
     fn play_layered_report(
         &mut self,
         sample: StaticSoundData,
@@ -270,7 +252,7 @@ impl WeaponAudioEngine {
         let dy = pose.muzzle[1] - pose.listener[1];
         let dz = pose.muzzle[2] - pose.listener[2];
         let source_distance = (dx * dx + dy * dy + dz * dz).sqrt();
-        let (mix, room, blocked) = self.acoustic_mix(pose, source_distance);
+        let (mix, blocked) = self.acoustic_mix(pose, source_distance);
         let listener_id = self.listener.id();
 
         let mut spatial = match self.manager.add_spatial_sub_track(
@@ -290,16 +272,6 @@ impl WeaponAudioEngine {
         if blocked {
             direct_builder = direct_builder.with_effect(
                 FilterBuilder::new().cutoff(f64::from(mix.lowpass_hz.clamp(300.0, 20_000.0))),
-            );
-        }
-        if mix.tail > 0.01 {
-            let feedback = (0.28 + room.rt60_seconds * 0.24).clamp(0.25, 0.72);
-            direct_builder = direct_builder.with_effect(
-                ReverbBuilder::new()
-                    .feedback(feedback as f64)
-                    .damping(0.38)
-                    .stereo_width(0.18)
-                    .mix(kira::Mix(mix.tail.clamp(0.0, 0.40))),
             );
         }
         let mut direct = match spatial.add_sub_track(direct_builder) {
@@ -361,14 +333,14 @@ impl WeaponAudioEngine {
         self.manager
             .main_track()
             .set_volume(decibels, Tween::default());
-        if volume <= 0.000_001 {
-            return;
-        }
-
         let Some(pose) = crate::spatial_pose(player_x, player_y, player_yaw) else {
             return;
         };
         self.update_listener(pose, player_yaw);
+        if volume <= 0.000_001 {
+            return;
+        }
+
         let now = Instant::now();
         self.shot_emitters
             .retain(|emitter| emitter.expires_at > now);
@@ -411,12 +383,6 @@ impl WeaponAudioEngine {
             let playback_rate = crate::next_shot_pitch_variation(&mut self.pitch_rng);
             let shot = self.saiga_shot.clone();
             self.play_layered_report(shot, playback_rate, pose);
-        }
-        if flags & 0x40 != 0 {
-            // Brass-on-tile recordings produced a bell-like ring after rifle
-            // shots on phone speakers. Keep event/RNG progression deterministic,
-            // but intentionally do not emit this metallic casing sound.
-            let _ = crate::next_shot_variant(&mut self.casing_rng, self.rifle_casings.len());
         }
         if flags & 0x100 != 0 {
             if let Some(index) =
@@ -506,12 +472,12 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     shot_three: JByteArray<'_>,
     shot_four: JByteArray<'_>,
     saiga_shot: JByteArray<'_>,
-    casing_one: JByteArray<'_>,
-    casing_two: JByteArray<'_>,
-    casing_three: JByteArray<'_>,
-    casing_four: JByteArray<'_>,
-    casing_five: JByteArray<'_>,
-    shotgun_casing: JByteArray<'_>,
+    _casing_one: JByteArray<'_>,
+    _casing_two: JByteArray<'_>,
+    _casing_three: JByteArray<'_>,
+    _casing_four: JByteArray<'_>,
+    _casing_five: JByteArray<'_>,
+    _shotgun_casing: JByteArray<'_>,
     footstep_one: JByteArray<'_>,
     footstep_two: JByteArray<'_>,
     footstep_three: JByteArray<'_>,
@@ -555,48 +521,6 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         }
     };
     let saiga_shot_bytes = match byte_array(&mut env, &saiga_shot) {
-        Ok(value) => value,
-        Err(error) => {
-            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
-            return 0;
-        }
-    };
-    let casing_one_bytes = match byte_array(&mut env, &casing_one) {
-        Ok(value) => value,
-        Err(error) => {
-            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
-            return 0;
-        }
-    };
-    let casing_two_bytes = match byte_array(&mut env, &casing_two) {
-        Ok(value) => value,
-        Err(error) => {
-            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
-            return 0;
-        }
-    };
-    let casing_three_bytes = match byte_array(&mut env, &casing_three) {
-        Ok(value) => value,
-        Err(error) => {
-            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
-            return 0;
-        }
-    };
-    let casing_four_bytes = match byte_array(&mut env, &casing_four) {
-        Ok(value) => value,
-        Err(error) => {
-            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
-            return 0;
-        }
-    };
-    let casing_five_bytes = match byte_array(&mut env, &casing_five) {
-        Ok(value) => value,
-        Err(error) => {
-            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
-            return 0;
-        }
-    };
-    let shotgun_casing_bytes = match byte_array(&mut env, &shotgun_casing) {
         Ok(value) => value,
         Err(error) => {
             let _ = env.throw_new("java/lang/IllegalArgumentException", error);
@@ -672,14 +596,6 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         ],
         saiga_shot_bytes,
         [
-            casing_one_bytes,
-            casing_two_bytes,
-            casing_three_bytes,
-            casing_four_bytes,
-            casing_five_bytes,
-        ],
-        shotgun_casing_bytes,
-        [
             footstep_one_bytes,
             footstep_two_bytes,
             footstep_three_bytes,
@@ -705,7 +621,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
 #[allow(unsafe_code)]
 #[no_mangle]
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeUpdateAudioAcousticGrid(
-    mut env: JNIEnv<'_>,
+    env: JNIEnv<'_>,
     _class: JClass<'_>,
     width: jint,
     height: jint,

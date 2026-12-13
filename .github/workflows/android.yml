@@ -15,6 +15,8 @@ on:
       - "gradlew"
       - "gradlew.bat"
       - ".github/workflows/android.yml"
+      - "tools/FpsHudLayoutTest.java"
+      - "tools/test_fps_hud_layout.sh"
   push:
     branches:
       - main0
@@ -32,6 +34,8 @@ on:
       - "gradlew"
       - "gradlew.bat"
       - ".github/workflows/android.yml"
+      - "tools/FpsHudLayoutTest.java"
+      - "tools/test_fps_hud_layout.sh"
   workflow_dispatch:
 
 permissions:
@@ -51,6 +55,9 @@ jobs:
           distribution: temurin
           java-version: "17"
           cache: gradle
+
+      - name: Test FPS HUD layout and touch mapping
+        run: bash tools/test_fps_hud_layout.sh
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4

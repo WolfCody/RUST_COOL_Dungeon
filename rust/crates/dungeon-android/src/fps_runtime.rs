@@ -1207,6 +1207,10 @@ impl AndroidFpsSession {
         self.last_step_count = advance.fixed_steps as f32;
         let accumulated_look_x = self.pending_look_x + controls.look_x;
         let accumulated_look_y = self.pending_look_y + controls.look_y;
+
+        // Flags represent events emitted by this render frame, not state that
+        // can be replayed when the next frame performs no fixed tick.
+        self.frame_event_flags = 0;
         if advance.fixed_steps == 0 {
             self.pending_look_x = accumulated_look_x;
             self.pending_look_y = accumulated_look_y;
@@ -1217,8 +1221,6 @@ impl AndroidFpsSession {
         let look_y_per_step = accumulated_look_y / advance.fixed_steps as f32;
         self.pending_look_x = 0.0;
         self.pending_look_y = 0.0;
-
-        self.frame_event_flags = 0;
 
         if self.pending_reload {
             // Rust accepts or rejects reloads; these flags are presentation events only.
@@ -4720,6 +4722,33 @@ mod tests {
 
         assert_eq!(session.runtime.player_controller().velocity().length(), 0.0);
         assert_eq!(session.viewmodel_bob_phase, 0.0);
+    }
+
+    #[test]
+    fn audio_events_are_fresh_on_consecutive_catch_up_frames_and_clear_on_zero_ticks() {
+        let mut session = test_session();
+        let firing = FrameControls {
+            move_forward: 0.0,
+            move_right: 0.0,
+            look_x: 0.0,
+            look_y: 0.0,
+            sprint: false,
+            trigger_held: true,
+        };
+        let catch_up = f64::from(MAX_STEPS_PER_FRAME) / f64::from(SIMULATION_HZ);
+        for _ in 0..2 {
+            session.step(catch_up, firing, false, false).unwrap();
+            assert_ne!(
+                session.state_snapshot()[30] as u32 & EVENT_SHOT,
+                0,
+                "a new rifle report can occur on two consecutive render frames"
+            );
+        }
+        assert_eq!(session.runtime.weapon().magazine(), 28);
+
+        session.step(0.0, firing, false, false).unwrap();
+        assert_eq!(session.state_snapshot()[30] as u32 & EVENT_SHOT, 0);
+        assert_eq!(session.runtime.weapon().magazine(), 28);
     }
 
     #[test]
