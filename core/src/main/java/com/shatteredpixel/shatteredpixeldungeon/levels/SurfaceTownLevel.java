@@ -13,6 +13,10 @@ import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.items.food.Food;
 import com.shatteredpixel.shatteredpixeldungeon.levels.features.LevelTransition;
 import com.watabou.utils.Bundle;
+import com.watabou.utils.Bundlable;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import com.watabou.noosa.audio.Music;
 
 /** Wolf Haven: a persistent, non-combat settlement on the surface. */
@@ -21,6 +25,25 @@ public class SurfaceTownLevel extends Level {
     public static final int HEIGHT = 19;
     private static final int GATE = 12 + 17 * WIDTH;
     private static final int MERCHANT = 5 + 4 * WIDTH;
+    public static final int STORAGE_CAPACITY = 8;
+    private final ArrayList<Item> storedSupplies = new ArrayList<>();
+    public int explorationClaims;
+    public int combatClaims;
+
+    public List<Item> storedSupplies() { return Collections.unmodifiableList(storedSupplies); }
+    public boolean storeSupply(Item item) {
+        if (item == null || item.quantity() <= 0 || storedSupplies.size() >= STORAGE_CAPACITY
+                || storedSupplies.contains(item)) return false;
+        return storedSupplies.add(item);
+    }
+    public boolean removeSupply(Item item) { return storedSupplies.remove(item); }
+
+    @Override public void storeInBundle(Bundle bundle) {
+        super.storeInBundle(bundle);
+        bundle.put("wolf_haven_supplies", storedSupplies);
+        bundle.put("wolf_haven_exploration_claims", explorationClaims);
+        bundle.put("wolf_haven_combat_claims", combatClaims);
+    }
 
     @Override public void playLevelMusic() {
         Music.INSTANCE.play(Assets.Music.WOLF_HAVEN_NORDIC, true);
@@ -110,6 +133,14 @@ public class SurfaceTownLevel extends Level {
 
     @Override public void restoreFromBundle(Bundle bundle) {
         super.restoreFromBundle(bundle);
+        storedSupplies.clear();
+        if (bundle.contains("wolf_haven_supplies")) {
+            for (Bundlable value : bundle.getCollection("wolf_haven_supplies")) {
+                if (value instanceof Item && ((Item)value).quantity() > 0) storedSupplies.add((Item)value);
+            }
+        }
+        explorationClaims = Math.max(0, Math.min(5, bundle.getInt("wolf_haven_exploration_claims")));
+        combatClaims = Math.max(0, Math.min(3, bundle.getInt("wolf_haven_combat_claims")));
         // Earlier Wolf Haven saves already contain a map and real shop stock.
         // Backfill residents in-place; never regenerate the settlement or its heaps.
         if (width() == WIDTH && height() == HEIGHT) {
@@ -144,6 +175,32 @@ public class SurfaceTownLevel extends Level {
         addResident(TownResident.Role.LIBRARIAN, 19, 4, reservedCell);
         addResident(TownResident.Role.GUARD_REIN, 10, 17, reservedCell);
         addResident(TownResident.Role.GUARD_BROOK, 14, 17, reservedCell);
+        addServiceResident(TownResident.Role.MEDIC, 4, 12, 3, 7, 12, 15, reservedCell);
+        addServiceResident(TownResident.Role.QUARTERMASTER, 7, 13, 3, 7, 12, 15, reservedCell);
+        addServiceResident(TownResident.Role.INNKEEPER, 20, 12, 17, 21, 12, 15, reservedCell);
+        addServiceResident(TownResident.Role.CONTRACT_AGENT, 17, 6, 17, 21, 3, 6, reservedCell);
+    }
+
+    private void addServiceResident(TownResident.Role role, int x, int y,
+                                    int minX, int maxX, int minY, int maxY, int reservedCell) {
+        for (Mob mob : mobs) {
+            if (mob instanceof TownResident && ((TownResident)mob).role == role) return;
+        }
+        int best = -1;
+        int distance = Integer.MAX_VALUE;
+        for (int row = minY; row <= maxY; row++) {
+            for (int col = minX; col <= maxX; col++) {
+                // Keep every building entrance and central interior aisle clear.
+                if (col == 5 || col == 19) continue;
+                int cell = col + row * width();
+                int d = Math.abs(col - x) + Math.abs(row - y);
+                if (d < distance && residentCellFree(cell, reservedCell)) {
+                    best = cell;
+                    distance = d;
+                }
+            }
+        }
+        if (best >= 0) mobs.add(new TownResident(role, best));
     }
 
     private void addResident(TownResident.Role role, int x, int y, int reservedCell) {
