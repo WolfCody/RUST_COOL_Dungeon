@@ -29,42 +29,43 @@ import com.watabou.utils.PointF;
 public class CellEmitter {
 
 	public static Emitter floor( int cell ) {
-
-		PointF p = DungeonTilemap.tileToWorld( cell );
-
-		Emitter emitter = GameScene.floorEmitter();
-		emitter.pos( p.x, p.y, DungeonTilemap.SIZE, DungeonTilemap.SIZE );
-
-		return emitter;
+		return atCell( GameScene.floorEmitter(), cell, 0, 0, DungeonTilemap.SIZE, DungeonTilemap.SIZE );
 	}
 
 	public static Emitter get( int cell ) {
-		
-		PointF p = DungeonTilemap.tileToWorld( cell );
-		
-		Emitter emitter = GameScene.emitter();
-		emitter.pos( p.x, p.y, DungeonTilemap.SIZE, DungeonTilemap.SIZE );
-		
-		return emitter;
+		return atCell( GameScene.emitter(), cell, 0, 0, DungeonTilemap.SIZE, DungeonTilemap.SIZE );
 	}
-	
+
 	public static Emitter center( int cell ) {
-		
+		int halfTile = DungeonTilemap.SIZE / 2;
+		return atCell( GameScene.emitter(), cell, halfTile, halfTile, 0, 0 );
+	}
+
+	public static Emitter bottom( int cell ) {
+		return atCell( GameScene.emitter(), cell, 0, DungeonTilemap.SIZE, DungeonTilemap.SIZE, 0 );
+	}
+
+	private static Emitter atCell( Emitter emitter, int cell, int dx, int dy, int width, int height ) {
+		if (emitter == null) {
+			// Campaign callbacks still run in FPS without a Noosa particle layer.
+			// A fresh sink lets callers configure an effect without touching 2D or
+			// sharing mutable emitter state with any other callback.
+			return new DetachedEmitter();
+		}
 		PointF p = DungeonTilemap.tileToWorld( cell );
-		
-		Emitter emitter = GameScene.emitter();
-		emitter.pos( p.x + DungeonTilemap.SIZE / 2, p.y + DungeonTilemap.SIZE / 2 );
-		
+		emitter.pos( p.x + dx, p.y + dy, width, height );
 		return emitter;
 	}
-	
-	public static Emitter bottom( int cell ) {
-		
-		PointF p = DungeonTilemap.tileToWorld( cell );
-		
-		Emitter emitter = GameScene.emitter();
-		emitter.pos( p.x, p.y + DungeonTilemap.SIZE, DungeonTilemap.SIZE, 0 );
-		
-		return emitter;
+
+	private static final class DetachedEmitter extends Emitter {
+		@Override
+		public void start( Factory factory, float interval, int quantity ) {
+			// No visual work (or particle timing RNG) without a render host.
+		}
+
+		@Override
+		public void startDelayed( Factory factory, float interval, int quantity, float delay ) {
+			// Ditto for callers supplying their own effect delay.
+		}
 	}
 }
