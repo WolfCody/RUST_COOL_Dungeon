@@ -1209,7 +1209,10 @@ impl AndroidFpsSession {
         )
     }
 
-    fn enemy_senses(&mut self) -> Result<Vec<FpsEnemySense>, String> {
+    fn enemy_senses<'a>(
+        &mut self,
+        scratch: &'a mut [FpsEnemySense; MAX_RENDERED_ENEMIES],
+    ) -> Result<&'a [FpsEnemySense], String> {
         // Build the dynamic character map once per fixed tick and reuse it for
         // every caster query; the hot path does not allocate occupancy buffers.
         {
@@ -1246,9 +1249,12 @@ impl AndroidFpsSession {
         let player_position = controller.position();
         let raycaster = GridRaycaster::new(self.width, self.height, &self.solid)
             .map_err(|error| error.to_string())?;
-        let mut senses = Vec::with_capacity(self.runtime.enemies().len());
+        let enemies = self.runtime.enemies();
+        let senses = scratch
+            .get_mut(..enemies.len())
+            .ok_or_else(|| "FPS enemy sense buffer exceeds the enemy limit".to_owned())?;
 
-        for enemy in self.runtime.enemies() {
+        for (sense, enemy) in senses.iter_mut().zip(enemies) {
             let enemy_position = enemy.brain().position();
             let dx = enemy_position.x - player_position.x;
             let dy = enemy_position.y - player_position.y;
@@ -1275,12 +1281,12 @@ impl AndroidFpsSession {
                 || !geometric_visibility
                 || self.magic_bolt_reaches_player(enemy_position, player_position);
 
-            senses.push(FpsEnemySense {
+            *sense = FpsEnemySense {
                 enemy_id: enemy.id(),
                 player_visible: geometric_visibility,
                 magic_bolt_path_clear,
                 noise: None,
-            });
+            };
         }
 
         Ok(senses)
@@ -1489,6 +1495,9 @@ impl AndroidFpsSession {
         }
 
         let fixed_delta = self.clock.step_seconds() as f32;
+        // Bounded by the validated session enemy limit; no heap allocation
+        // for perception results, even on frames with multiple fixed ticks.
+        let mut sense_scratch = [FpsEnemySense::default(); MAX_RENDERED_ENEMIES];
 
         for _ in 0..advance.fixed_steps {
             // Capture the pose before this tick; after catch-up, this is the
@@ -1527,7 +1536,7 @@ impl AndroidFpsSession {
             let lean_response = 1.0 - (-13.5 * fixed_delta).exp();
             self.manual_lean += (self.manual_lean_target - self.manual_lean) * lean_response;
 
-            let senses = self.enemy_senses()?;
+            let senses = self.enemy_senses(&mut sense_scratch)?;
             // Build collision after the mutable perception update so the same
             // post-door state drives both caster Ballistica and player movement.
             let collision = GridCollision::with_height_field(
@@ -1584,7 +1593,7 @@ impl AndroidFpsSession {
                         aim_ray_override: Some(shot_ray),
                         wall_distance,
                         muzzle_position: Some(muzzle_position),
-                        enemy_senses: &senses,
+                        enemy_senses: senses,
                         player_defense_skill: hit_modifiers.player_defense_skill,
                         player_defense_roll_multiplier: hit_modifiers
                             .player_defense_roll_multiplier,
@@ -1597,7 +1606,6 @@ impl AndroidFpsSession {
             if frame.weapon.jammed {
                 self.frame_event_flags |= EVENT_WEAPON_JAMMED;
             }
-            self.refresh_door_panel_data();
             if let Some(shot) = frame.weapon.shot {
                 self.frame_event_flags |= if self.active_weapon_saiga {
                     EVENT_SAIGA_SHOT
@@ -1733,6 +1741,9 @@ impl AndroidFpsSession {
             }
         }
 
+        // Only the final door transforms are consumed by the renderer/JNI.
+        // Door collision and animation progress still update every fixed tick.
+        self.refresh_door_panel_data();
         Ok(())
     }
 
@@ -3463,12 +3474,14 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         );
         return 0;
     }
-    let mut raw_enemy_attack_roll_multipliers = vec![0.0_f32; enemy_multiplier_len];
+    // The JNI length was validated above; only copy the live prefix.
+    let mut enemy_multiplier_scratch = [0.0_f32; MAX_RENDERED_ENEMIES];
+    let raw_enemy_attack_roll_multipliers = &mut enemy_multiplier_scratch[..enemy_multiplier_len];
     if env
         .get_float_array_region(
             &enemy_attack_roll_multipliers,
             0,
-            &mut raw_enemy_attack_roll_multipliers,
+            raw_enemy_attack_roll_multipliers,
         )
         .is_err()
     {
@@ -3527,7 +3540,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         FpsHitModifiers {
             player_defense_skill,
             player_defense_roll_multiplier,
-            enemy_attack_roll_multipliers: &raw_enemy_attack_roll_multipliers,
+            enemy_attack_roll_multipliers: raw_enemy_attack_roll_multipliers,
         },
     ) {
         throw_argument(&mut env, error);
@@ -4656,12 +4669,17 @@ mod tests {
         })
         .unwrap();
 
-        let clear = session.enemy_senses().unwrap();
+        let mut scratch = [FpsEnemySense::default(); MAX_RENDERED_ENEMIES];
+        let clear = session.enemy_senses(&mut scratch).unwrap();
+        assert_eq!(clear.len(), 1);
+        assert_eq!(clear[0].enemy_id, 7);
         assert!(clear[0].player_visible);
         assert!(clear[0].magic_bolt_path_clear);
 
         session.static_occupied_cells.push(5 * session.width + 2);
-        let blocked = session.enemy_senses().unwrap();
+        let blocked = session.enemy_senses(&mut scratch).unwrap();
+        assert_eq!(blocked.len(), 1);
+        assert_eq!(blocked[0].enemy_id, 7);
         assert!(blocked[0].player_visible);
         assert!(!blocked[0].magic_bolt_path_clear);
     }
@@ -4671,19 +4689,20 @@ mod tests {
         let mut session = test_session();
         let source = session.runtime.enemies()[0].brain().position();
         let target = session.runtime.player_controller().position();
+        let mut scratch = [FpsEnemySense::default(); MAX_RENDERED_ENEMIES];
 
-        session.enemy_senses().unwrap();
+        session.enemy_senses(&mut scratch).unwrap();
         assert!(session.magic_bolt_reaches_player(source, target));
 
         session.static_occupied_cells.push(5 * session.width + 2);
-        session.enemy_senses().unwrap();
+        session.enemy_senses(&mut scratch).unwrap();
         assert!(!session.magic_bolt_reaches_player(source, target));
 
         session.static_occupied_cells.clear();
         let blocker = 5 * session.width + 2;
         session.ballistica_solid[blocker] = true;
         session.ballistica_passable[blocker] = false;
-        session.enemy_senses().unwrap();
+        session.enemy_senses(&mut scratch).unwrap();
         assert!(!session.magic_bolt_reaches_player(source, target));
     }
 
