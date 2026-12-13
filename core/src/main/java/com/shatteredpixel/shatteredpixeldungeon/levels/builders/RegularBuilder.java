@@ -28,9 +28,9 @@ import com.shatteredpixel.shatteredpixeldungeon.levels.rooms.secret.SecretRoom;
 import com.shatteredpixel.shatteredpixeldungeon.levels.rooms.special.ShopRoom;
 import com.shatteredpixel.shatteredpixeldungeon.levels.rooms.standard.StandardRoom;
 import com.watabou.utils.Random;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RustLibrary;
 
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
 
 //Introduces the concept of a main path, and branches
 // with tunnels padding rooms placed in them
@@ -85,50 +85,46 @@ public abstract class RegularBuilder extends Builder {
 
 	protected ArrayList<Room> multiConnections = new ArrayList<>();
 	protected ArrayList<Room> singleConnections = new ArrayList<>();
+
+	private static final int ROOM_DESCRIPTOR_STRIDE = 4;
 	
 	protected void setupRooms(ArrayList<Room> rooms){
-		for(Room r : rooms){
-			r.setEmpty();
+		for (Room room : rooms) room.setEmpty();
+		RustLibrary.ensureLoaded();
+		// Setup only needs classification and path weights. Leave dimensions to
+		// placement: measuring a shop can generate inventory and advance the RNG.
+		int[] descriptors = new int[rooms.size() * ROOM_DESCRIPTOR_STRIDE];
+		for (int i = 0; i < rooms.size(); i++) {
+			Room room = rooms.get(i);
+			StandardRoom standard = room instanceof StandardRoom ? (StandardRoom) room : null;
+			int base = i * ROOM_DESCRIPTOR_STRIDE;
+			descriptors[base] = (room.isEntrance() ? 1 : 0)
+					| (room.isExit() ? 2 : 0) | (room instanceof ShopRoom ? 4 : 0)
+					| (standard != null ? 8 : 0);
+			descriptors[base + 1] = room.maxConnections(Room.ALL);
+			descriptors[base + 2] = standard != null ? standard.sizeFactor() : 1;
+			descriptors[base + 3] = standard != null ? standard.connectionWeight() : 1;
 		}
-		
-		entrance = exit = shop = null;
+		int[] result = nativeSetupRooms(descriptors, pathLength, pathLenJitterChances);
+		entrance = result[0] < 0 ? null : rooms.get(result[0]);
+		exit = result[1] < 0 ? null : rooms.get(result[1]);
+		shop = result[2] < 0 ? null : rooms.get(result[2]);
 		mainPathRooms.clear();
 		singleConnections.clear();
-		multiConnections.clear();
-		for (Room r : rooms){
-			if (r.isEntrance()){
-				entrance = r;
-			} else if (r.isExit()) {
-				exit = r;
-			} else if (r instanceof ShopRoom && r.maxConnections(Room.ALL) == 1){
-				shop = r;
-			} else if (r.maxConnections(Room.ALL) > 1){
-				multiConnections.add(r);
-			} else if (r.maxConnections(Room.ALL) == 1){
-				singleConnections.add(r);
-			}
-		}
-
-		//this weights larger rooms to be much more likely to appear in the main loop, by placing them earlier in the multiconnections list
-		weightRooms(multiConnections);
-		Random.shuffle(multiConnections);
-		multiConnections = new ArrayList<>(new LinkedHashSet<>(multiConnections));
-		//shuffle one more time to ensure that the actual ordering of the path doesn't put big rooms early
-		Random.shuffle(multiConnections);
-
-		int roomsOnMainPath = (int)(multiConnections.size()*pathLength) + Random.chances(pathLenJitterChances);
-
-		while (roomsOnMainPath > 0 && !multiConnections.isEmpty()){
-			Room r = multiConnections.remove(0);
-			if (r instanceof StandardRoom){
-				roomsOnMainPath -= ((StandardRoom) r).sizeFactor();
-			} else {
-				roomsOnMainPath--;
-			}
-			mainPathRooms.add(r);
-		}
+		multiConnections = new ArrayList<>();
+		int cursor = readRoomList(rooms, result, 3, mainPathRooms);
+		cursor = readRoomList(rooms, result, cursor, multiConnections);
+		readRoomList(rooms, result, cursor, singleConnections);
 	}
-	
+
+	private static int readRoomList(ArrayList<Room> source, int[] data, int cursor, ArrayList<Room> target) {
+		int count = data[cursor++];
+		for (int i = 0; i < count; i++) target.add(source.get(data[cursor++]));
+		return cursor;
+	}
+
+	private static native int[] nativeSetupRooms(int[] descriptors, float pathLength, float[] jitter);
+
 	// *** Branch Placement ***
 	
 	protected void weightRooms(ArrayList<Room> rooms){
