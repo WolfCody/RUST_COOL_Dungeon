@@ -512,7 +512,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
         int weaponRevision = (int)state[RustFpsBridge.WEAPON_GEOMETRY_REVISION];
         if (uploadedWeaponVertices != weaponVertices || uploadedWeaponRevision != weaponRevision) {
-            weaponMesh.setVertices(weaponVertices, 0, weaponFloatCount);
+            uploadVertices(weaponMesh, weaponVertices, weaponFloatCount);
             uploadedWeaponVertices = weaponVertices;
             uploadedWeaponRevision = weaponRevision;
         }
@@ -613,7 +613,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             worldMesh.dispose();
         }
         worldMesh = createWorldMesh(vertexCount);
-        worldMesh.setVertices(textured);
+        uploadVertices(worldMesh, textured, textured.length);
         uploadedWorldData = worldVertices;
         uploadedFloorTileVisuals = floorTileVisuals == null ? null : floorTileVisuals.clone();
         uploadedWallTileVisuals = wallTileVisuals == null ? null : wallTileVisuals.clone();
@@ -873,11 +873,11 @@ public final class FpsGpuRenderer implements AutoCloseable {
             }
         }
         if (itemSpriteVertexCount > 0) {
-            itemSpriteMesh.setVertices(itemSpriteVertices, 0, itemSpriteVertexCount * 5);
+            uploadVertices(itemSpriteMesh, itemSpriteVertices, itemSpriteVertexCount * 5);
         }
         if (floatingItemSpriteVertexCount > 0) {
-            floatingItemSpriteMesh.setVertices(
-                    floatingItemSpriteVertices, 0, floatingItemSpriteVertexCount * 5);
+            uploadVertices(floatingItemSpriteMesh,
+                    floatingItemSpriteVertices, floatingItemSpriteVertexCount * 5);
         }
     }
 
@@ -1126,7 +1126,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         if (floatCount <= 0) {
             return;
         }
-        flashlightBeamMesh.setVertices(flashlightBeamVertices, 0, floatCount);
+        uploadVertices(flashlightBeamMesh, flashlightBeamVertices, floatCount);
         boolean cullingWasEnabled = gl.glIsEnabled(GL30.GL_CULL_FACE);
         gl.glEnable(GL30.GL_BLEND);
         gl.glBlendFunc(GL30.GL_SRC_ALPHA, GL30.GL_ONE);
@@ -1238,7 +1238,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         if (offset == 0) {
             return;
         }
-        flashlightBeamMesh.setVertices(flashlightBeamVertices, 0, offset);
+        uploadVertices(flashlightBeamMesh, flashlightBeamVertices, offset);
 
         boolean cullingWasEnabled = gl.glIsEnabled(GL30.GL_CULL_FACE);
         gl.glEnable(GL30.GL_BLEND);
@@ -1312,7 +1312,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             return;
         }
 
-        flashlightBeamMesh.setVertices(flashlightBeamVertices, 0, offset);
+        uploadVertices(flashlightBeamMesh, flashlightBeamVertices, offset);
         boolean cullingWasEnabled = gl.glIsEnabled(GL30.GL_CULL_FACE);
         gl.glEnable(GL30.GL_BLEND);
         gl.glBlendEquation(GL30.GL_FUNC_ADD);
@@ -1388,7 +1388,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         if (offset == 0) {
             return;
         }
-        flashlightBeamMesh.setVertices(flashlightBeamVertices, 0, offset);
+        uploadVertices(flashlightBeamMesh, flashlightBeamVertices, offset);
 
         boolean cullingWasEnabled = gl.glIsEnabled(GL30.GL_CULL_FACE);
         gl.glEnable(GL30.GL_BLEND);
@@ -1523,7 +1523,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         float width = 0.085f * (0.88f + intensity * 0.12f);
         float height = 0.060f * (0.88f + intensity * 0.12f);
         buildMuzzleFlashQuad(muzzleFlashCenter, width, height);
-        muzzleFlashMesh.setVertices(muzzleFlashVertices);
+        uploadVertices(muzzleFlashMesh, muzzleFlashVertices, muzzleFlashVertices.length);
 
         boolean cullingWasEnabled = gl.glIsEnabled(GL30.GL_CULL_FACE);
         gl.glEnable(GL30.GL_BLEND);
@@ -1680,17 +1680,17 @@ public final class FpsGpuRenderer implements AutoCloseable {
             throw new IllegalStateException("FPS enemy mesh exceeded its bounded vertex budget");
         }
         if (enemyVertexCount > 0) {
-            enemyMesh.setVertices(builder.data, 0, builder.size);
+            uploadVertices(enemyMesh, builder.data, builder.size);
         }
         if (ratBillboardVertexCount > 0) {
-            ratBillboardMesh.setVertices(ratBillboardVertices, 0, ratBillboardVertexCount * 5);
+            uploadVertices(ratBillboardMesh, ratBillboardVertices, ratBillboardVertexCount * 5);
         }
         if (ratShadowVertexCount > 0) {
-            ratShadowMesh.setVertices(ratShadowVertices, 0, ratShadowVertexCount * 5);
+            uploadVertices(ratShadowMesh, ratShadowVertices, ratShadowVertexCount * 5);
         }
         for (EnemySpriteBatch batch : enemySpriteBatches.values()) {
             if (batch.vertexCount > 0) {
-                batch.mesh.setVertices(batch.vertices, 0, batch.vertexCount * 5);
+                uploadVertices(batch.mesh, batch.vertices, batch.vertexCount * 5);
             }
         }
     }
@@ -2477,7 +2477,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             throw new IllegalStateException("FPS item mesh exceeded its bounded vertex budget");
         }
         if (itemVertexCount > 0) {
-            itemMesh.setVertices(builder.data, 0, builder.size);
+            uploadVertices(itemMesh, builder.data, builder.size);
         }
     }
 
@@ -2616,6 +2616,17 @@ public final class FpsGpuRenderer implements AutoCloseable {
         return Math.max(1, Math.round(WORLD_WIDTH / aspect));
     }
 
+    /** Validate the Java source and actual VBO capacity before LibGDX's native copy. */
+    private static void uploadVertices(Mesh mesh, float[] data, int count) {
+        int stride = mesh.getVertexSize() / Float.BYTES;
+        if (stride <= 0 || count < 0 || count > data.length || count % stride != 0
+                || count / stride > mesh.getMaxVertices()) {
+            throw new IllegalArgumentException("FPS vertex upload exceeds mesh capacity: "
+                    + count + " floats, stride=" + stride + ", max=" + mesh.getMaxVertices());
+        }
+        mesh.setVertices(data, 0, count);
+    }
+
     private static Mesh createWorldMesh(int vertexCount) {
         return createMesh(true, vertexCount);
     }
@@ -2626,7 +2637,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         appendDoorInset(vertices, -0.081f, -1.0f);
         appendDoorInset(vertices, 0.081f, 1.0f);
         Mesh mesh = createWorldMesh(vertices.size / STRIDE);
-        mesh.setVertices(vertices.data, 0, vertices.size);
+        uploadVertices(mesh, vertices.data, vertices.size);
         return mesh;
     }
 

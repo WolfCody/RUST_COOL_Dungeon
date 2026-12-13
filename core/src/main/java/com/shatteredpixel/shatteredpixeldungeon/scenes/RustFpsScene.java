@@ -94,6 +94,7 @@ public final class RustFpsScene extends PixelScene {
     private FpsAudio audio;
     private FpsFrameLayer frameLayer;
     private int diagnosticFrames;
+    private boolean hasValidFpsFrame;
 
     private void markEarlyFrame(String stage) {
         if (diagnosticFrames <= 8) {
@@ -1541,6 +1542,7 @@ public final class RustFpsScene extends PixelScene {
                     flashlightToggle, weaponSwitch, playerDefenseSkill,
                     playerDefenseRollMultiplier, enemyAttackRollMultipliers);
             float[] state = bridge.state();
+            hasValidFpsFrame = true;
             markEarlyFrame("simulation and mesh snapshots complete");
             fireInput.afterFrame((int)state[RustFpsBridge.FIXED_STEPS]);
             if (!fireAllowed || state[RustFpsBridge.PLAYER_ALIVE] < 0.5f) {
@@ -2154,6 +2156,12 @@ public final class RustFpsScene extends PixelScene {
             }
 
             try {
+                // Noosa draws before update. Do not submit the zero-filled
+                // initial JNI state (including camera and viewmodel matrices).
+                if (!hasValidFpsFrame && runtimeFailure == null) {
+                    Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
+                    return;
+                }
                 float uiScale = Math.max(1.0f, height / 360.0f);
                 // The virtual 360 px baseline keeps the original restrained HUD design
                 // readable on high-density landscape displays without changing its style.
