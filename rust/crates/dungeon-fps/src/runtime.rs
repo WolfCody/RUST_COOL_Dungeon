@@ -1800,6 +1800,10 @@ mod tests {
         assert_eq!(
             frame.enemies[1].brain.target_position,
             Some(Vec2::new(10.0, 8.0))
+        );
+    }
+
+    #[test]
     fn sprint_footsteps_alert_hidden_enemies_while_walking_remains_quieter() {
         let map = open_collision();
         let collision = GridCollision::new(20, 20, &map).unwrap();
