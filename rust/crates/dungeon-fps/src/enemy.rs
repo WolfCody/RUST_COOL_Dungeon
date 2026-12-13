@@ -1583,6 +1583,17 @@ mod tests {
     }
 
     #[test]
+    fn campaign_reactivation_restores_inactive_boss_brain() {
+        let mut ai = enemy();
+        ai.mark_dead();
+        let position = Vec2::new(5.5, 6.5);
+        ai.sync_campaign_position(position).unwrap();
+        assert_eq!(ai.mode(), EnemyMode::Idle);
+        assert_eq!(ai.position(), position);
+        assert_eq!(ai.velocity(), Vec2::default());
+    }
+
+    #[test]
     fn dead_enemy_never_moves_or_attacks_again() {
         let map = vec![false; 12 * 12];
         let collision = GridCollision::new(12, 12, &map).unwrap();
