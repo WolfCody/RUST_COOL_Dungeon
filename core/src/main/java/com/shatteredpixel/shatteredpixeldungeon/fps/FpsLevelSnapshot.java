@@ -17,6 +17,7 @@ import com.shatteredpixel.shatteredpixeldungeon.items.OperatorRadio;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.items.bags.Bag;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
+import com.shatteredpixel.shatteredpixeldungeon.levels.PrisonBossLevel;
 import com.shatteredpixel.shatteredpixeldungeon.levels.MiningLevel;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Terrain;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
@@ -218,6 +219,15 @@ public final class FpsLevelSnapshot {
                 mob.pos % width, mob.pos / width,
                 spawnCell % width, spawnCell / width)));
 
+        // Reserve a stable native actor slot for Tengu before he enters the map.
+        // Native creation needs positive HP; the scene hides the slot before its first step.
+        if (level instanceof PrisonBossLevel) {
+            Mob tengu = ((PrisonBossLevel)level).fpsTengu();
+            if (tengu != null) {
+                candidates.remove(tengu);
+                candidates.add(0, tengu);
+            }
+        }
         int selectedCount = Math.min(MAX_ENEMIES, candidates.size());
         int[] enemyData = new int[selectedCount * ENEMY_STRIDE];
         Mob[] enemyRefs = new Mob[selectedCount];
@@ -225,8 +235,10 @@ public final class FpsLevelSnapshot {
             Mob mob = candidates.get(i);
             enemyRefs[i] = mob;
             int offset = i * ENEMY_STRIDE;
-            enemyData[offset] = mob.pos % width;
-            enemyData[offset + 1] = mob.pos / width;
+            int spawn = mob.pos >= 0 && mob.pos < solid.length && !solid[mob.pos]
+                    ? mob.pos : entranceCell;
+            enemyData[offset] = spawn % width;
+            enemyData[offset + 1] = spawn / width;
             enemyData[offset + 2] = Math.max(1, mob.HP);
             enemyData[offset + 3] = enemyProfile(mob);
             enemyData[offset + 4] = enemyVisualKind(mob);
@@ -607,7 +619,7 @@ public final class FpsLevelSnapshot {
                     ? mob.pos : fallbackCell;
             result[offset] = cell % width;
             result[offset + 1] = cell / width;
-            result[offset + 2] = mob != null && mob.isAlive()
+            result[offset + 2] = mob != null && sourceLevel.mobs.contains(mob) && mob.isAlive()
                     ? Math.max(1, mob.HP) : 0;
             result[offset + 3] = enemyData[offset + 3];
             result[offset + 4] = enemyData[offset + 4];
@@ -624,7 +636,7 @@ public final class FpsLevelSnapshot {
         float[] result = new float[enemyRefs.length];
         for (int index = 0; index < enemyRefs.length; index++) {
             Mob mob = enemyRefs[index];
-            result[index] = mob != null && mob.isAlive()
+            result[index] = mob != null && sourceLevel.mobs.contains(mob) && mob.isAlive()
                     ? mob.fpsAccuracyRollMultiplier() : 1.0f;
         }
         return result;
