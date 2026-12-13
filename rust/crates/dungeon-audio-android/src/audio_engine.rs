@@ -55,8 +55,6 @@ struct WeaponAudioEngine {
     shot_rng: u32,
     magazine_release: StaticSoundData,
     saiga_shot: StaticSoundData,
-    rifle_casings: Vec<StaticSoundData>,
-    casing_rng: u32,
     footsteps: Vec<StaticSoundData>,
     footstep_rng: u32,
     footstep_left: bool,
@@ -67,8 +65,6 @@ impl WeaponAudioEngine {
     fn new(
         shot_takes: [Vec<u8>; 4],
         saiga_shot_bytes: Vec<u8>,
-        rifle_casing_takes: [Vec<u8>; 5],
-        _shotgun_casing_bytes: Vec<u8>,
         footstep_takes: [Vec<u8>; 6],
         reload_bytes: Vec<u8>,
         mechanical_click_bytes: Vec<u8>,
@@ -80,10 +76,6 @@ impl WeaponAudioEngine {
         let magazine_release = decode_sound(reload_bytes)?;
         let ak47_mechanical = decode_sound(mechanical_click_bytes)?;
         let saiga_shot = decode_sound(saiga_shot_bytes)?;
-        let rifle_casings = rifle_casing_takes
-            .into_iter()
-            .map(decode_sound)
-            .collect::<Result<Vec<_>, _>>()?;
         let footsteps = footstep_takes
             .into_iter()
             .map(decode_sound)
@@ -150,8 +142,6 @@ impl WeaponAudioEngine {
             shot_rng: 0xA341_316C,
             magazine_release,
             saiga_shot,
-            rifle_casings,
-            casing_rng: 0xCA51_6E01,
             footsteps,
             footstep_rng: 0xF007_5700,
             footstep_left: true,
@@ -176,8 +166,8 @@ impl WeaponAudioEngine {
         }
     }
 
-    /// Play a short sound from an immutable world position. Casings and
-    /// footfalls must not jump to the next event's position while still ringing.
+    /// Play a short sound from an immutable world position. Footfalls must
+    /// not jump to the next event's position while still audible.
     fn play_spatial_transient(
         &mut self,
         position: [f32; 3],
@@ -290,14 +280,14 @@ impl WeaponAudioEngine {
         self.manager
             .main_track()
             .set_volume(decibels, Tween::default());
-        if volume <= 0.000_001 {
-            return;
-        }
-
         let Some(pose) = crate::spatial_pose(player_x, player_y, player_yaw) else {
             return;
         };
         self.update_listener(pose, player_yaw);
+        if volume <= 0.000_001 {
+            return;
+        }
+
         let now = Instant::now();
         self.transient_emitters
             .retain(|emitter| emitter.expires_at > now);
@@ -336,12 +326,6 @@ impl WeaponAudioEngine {
         if flags & 0x20 != 0 {
             let shot = self.saiga_shot.clone();
             self.play_local_report(shot, true, pose);
-        }
-        if flags & 0x40 != 0 {
-            // Brass-on-tile recordings produced a bell-like ring after rifle
-            // shots on phone speakers. Keep event/RNG progression deterministic,
-            // but intentionally do not emit this metallic casing sound.
-            let _ = crate::next_shot_variant(&mut self.casing_rng, self.rifle_casings.len());
         }
         if flags & 0x100 != 0 {
             if let Some(index) =
@@ -431,12 +415,12 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     shot_three: JByteArray<'_>,
     shot_four: JByteArray<'_>,
     saiga_shot: JByteArray<'_>,
-    casing_one: JByteArray<'_>,
-    casing_two: JByteArray<'_>,
-    casing_three: JByteArray<'_>,
-    casing_four: JByteArray<'_>,
-    casing_five: JByteArray<'_>,
-    shotgun_casing: JByteArray<'_>,
+    _casing_one: JByteArray<'_>,
+    _casing_two: JByteArray<'_>,
+    _casing_three: JByteArray<'_>,
+    _casing_four: JByteArray<'_>,
+    _casing_five: JByteArray<'_>,
+    _shotgun_casing: JByteArray<'_>,
     footstep_one: JByteArray<'_>,
     footstep_two: JByteArray<'_>,
     footstep_three: JByteArray<'_>,
@@ -480,48 +464,6 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         }
     };
     let saiga_shot_bytes = match byte_array(&mut env, &saiga_shot) {
-        Ok(value) => value,
-        Err(error) => {
-            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
-            return 0;
-        }
-    };
-    let casing_one_bytes = match byte_array(&mut env, &casing_one) {
-        Ok(value) => value,
-        Err(error) => {
-            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
-            return 0;
-        }
-    };
-    let casing_two_bytes = match byte_array(&mut env, &casing_two) {
-        Ok(value) => value,
-        Err(error) => {
-            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
-            return 0;
-        }
-    };
-    let casing_three_bytes = match byte_array(&mut env, &casing_three) {
-        Ok(value) => value,
-        Err(error) => {
-            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
-            return 0;
-        }
-    };
-    let casing_four_bytes = match byte_array(&mut env, &casing_four) {
-        Ok(value) => value,
-        Err(error) => {
-            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
-            return 0;
-        }
-    };
-    let casing_five_bytes = match byte_array(&mut env, &casing_five) {
-        Ok(value) => value,
-        Err(error) => {
-            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
-            return 0;
-        }
-    };
-    let shotgun_casing_bytes = match byte_array(&mut env, &shotgun_casing) {
         Ok(value) => value,
         Err(error) => {
             let _ = env.throw_new("java/lang/IllegalArgumentException", error);
@@ -597,14 +539,6 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         ],
         saiga_shot_bytes,
         [
-            casing_one_bytes,
-            casing_two_bytes,
-            casing_three_bytes,
-            casing_four_bytes,
-            casing_five_bytes,
-        ],
-        shotgun_casing_bytes,
-        [
             footstep_one_bytes,
             footstep_two_bytes,
             footstep_three_bytes,
@@ -630,7 +564,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
 #[allow(unsafe_code)]
 #[no_mangle]
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeUpdateAudioAcousticGrid(
-    mut env: JNIEnv<'_>,
+    env: JNIEnv<'_>,
     _class: JClass<'_>,
     width: jint,
     height: jint,

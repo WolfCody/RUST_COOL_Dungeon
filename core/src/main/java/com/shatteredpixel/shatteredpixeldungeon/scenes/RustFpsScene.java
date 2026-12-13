@@ -61,10 +61,8 @@ import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.HeroSprite;
 import com.shatteredpixel.shatteredpixeldungeon.ui.StyledButton;
 import com.shatteredpixel.shatteredpixeldungeon.ui.RenderedTextBlock;
-import com.watabou.input.PointerEvent;
 import com.watabou.noosa.Camera;
 import com.watabou.noosa.Game;
-import com.watabou.noosa.PointerArea;
 import com.watabou.noosa.Visual;
 import com.watabou.noosa.audio.Music;
 
@@ -81,58 +79,7 @@ import java.io.StringWriter;
  * GLES3/EGL context; this scene owns input, HUD and campaign hand-off.
  */
 public final class RustFpsScene extends PixelScene {
-    private static final float FPS_QUICKSLOT_LEFT = 0.325f;
-    private static final float FPS_QUICKSLOT_TOP = 0.035f;
-    private static final float FPS_QUICKSLOT_WIDTH = 0.052f;
-    private static final float FPS_QUICKSLOT_HEIGHT = 0.075f;
-    private static final float FPS_QUICKSLOT_GAP = 0.007f;
-    private static final float RADIO_AMMO_LEFT = 0.405f;
-    private static final float RADIO_AMMO_TOP = 0.505f;
-    private static final float RADIO_MEDKIT_LEFT = 0.405f;
-    private static final float RADIO_MEDKIT_TOP = 0.615f;
-    private static final float RADIO_OFFER_WIDTH = 0.205f;
-    private static final float RADIO_OFFER_HEIGHT = 0.072f;
-    private static final float RADIO_CLOSE_LEFT = 0.615f;
-    private static final float RADIO_CLOSE_TOP = 0.275f;
-
-
     private static final float MOVE_RADIUS = 58.0f;
-    // Keep action controls in the side margins so the centre of the FPS view
-    // remains clear. These same normalized bounds drive drawing and touch input.
-    private static final float RELOAD_X = 0.845f;
-    private static final float RELOAD_TOP = 0.055f;
-    private static final float RELOAD_WIDTH = 0.115f;
-    private static final float RELOAD_HEIGHT = 0.070f;
-    private static final float WEAPON_X = 0.705f;
-    private static final float WEAPON_TOP = 0.055f;
-    private static final float WEAPON_WIDTH = 0.115f;
-    private static final float WEAPON_HEIGHT = 0.070f;
-    private static final float FLASHLIGHT_X = 0.845f;
-    private static final float FLASHLIGHT_TOP = 0.145f;
-    private static final float FLASHLIGHT_WIDTH = 0.115f;
-    private static final float FLASHLIGHT_HEIGHT = 0.065f;
-    private static final float INTERACT_X = 0.705f;
-    private static final float INTERACT_TOP = 0.145f;
-    private static final float INTERACT_WIDTH = 0.115f;
-    private static final float INTERACT_HEIGHT = 0.065f;
-    private static final float BACKPACK_X = 0.035f;
-    private static final float BACKPACK_TOP = 0.055f;
-    private static final float BACKPACK_WIDTH = 0.105f;
-    private static final float BACKPACK_HEIGHT = 0.065f;
-    private static final float LEAN_LEFT_X = 0.155f;
-    private static final float LEAN_RIGHT_X = 0.245f;
-    private static final float LEAN_TOP = 0.155f;
-    private static final float LEAN_WIDTH = 0.075f;
-    private static final float LEAN_HEIGHT = 0.060f;
-    private static final float FIRE_X = 0.035f;
-    private static final float FIRE_TOP = 0.145f;
-    private static final float FIRE_WIDTH = 0.105f;
-    private static final float FIRE_HEIGHT = 0.075f;
-    // Explicit, visible exit for returning to the same legacy 2D campaign floor.
-    private static final float RETURN_2D_X = 0.035f;
-    private static final float RETURN_2D_TOP = 0.245f;
-    private static final float RETURN_2D_WIDTH = 0.115f;
-    private static final float RETURN_2D_HEIGHT = 0.055f;
     private static FpsLevelSnapshot pendingLevelSnapshot;
     private static RustFpsScene activeCampaignScene;
     private boolean radioShopOpen;
@@ -148,7 +95,6 @@ public final class RustFpsScene extends PixelScene {
     private FpsFrameLayer frameLayer;
     private RenderedTextBlock interactionLabel;
     private FpsTouchInput touchInput;
-    private BackArea backArea;
 
     private float moveForward;
     private float moveRight;
@@ -430,9 +376,6 @@ public final class RustFpsScene extends PixelScene {
         // captures each complete touch sequence before inherited Noosa input.
         Game.inputHandler.addInputProcessor(touchInput);
 
-        backArea = new BackArea(5.0f, 5.0f, 43.0f, 17.0f);
-        add(backArea);
-
         // The GLES3 world pass now draws the AK and attached wolf paws together
         // in camera space with their own foreground depth clear.
     }
@@ -473,22 +416,8 @@ public final class RustFpsScene extends PixelScene {
      * remain authoritative. Killed original mobs go through Mob.die(hero), so
      * normal XP, loot rolls, badges and death effects are retained.
      */
-    private static boolean isHudHit(int screenX, int screenY, int screenWidth, int screenHeight,
-                                    float left, float top, float width, float height) {
-        float x = screenX / (float)Math.max(1, screenWidth);
-        float y = screenY / (float)Math.max(1, screenHeight);
-        return x >= left && x <= left + width && y >= top && y <= top + height;
-    }
-
-    private int quickSlotAt(int screenX, int screenY, int screenWidth, int screenHeight) {
-        for (int slot = 0; slot < QuickSlot.SIZE; slot++) {
-            float left = FPS_QUICKSLOT_LEFT + slot * (FPS_QUICKSLOT_WIDTH + FPS_QUICKSLOT_GAP);
-            if (isHudHit(screenX, screenY, screenWidth, screenHeight, left,
-                    FPS_QUICKSLOT_TOP, FPS_QUICKSLOT_WIDTH, FPS_QUICKSLOT_HEIGHT)) {
-                return slot;
-            }
-        }
-        return -1;
+    private int quickSlotAt(int screenX, int screenY, float width, float height) {
+        return FpsHudLayout.quickSlotAt(screenX, screenY, width, height, QuickSlot.SIZE);
     }
 
     private void setInventoryOpen(boolean open) {
@@ -1031,26 +960,30 @@ public final class RustFpsScene extends PixelScene {
         if (interactionLabel == null) {
             return;
         }
-        FpsInteractionTarget target = currentInteractionTarget(state);
-        if (target == null) {
-            interactionLabel.text("");
-            return;
-        }
+        FpsInteractionTarget target = runtimeFailure == null && !inventoryOpen && !radioShopOpen
+                && state[RustFpsBridge.PLAYER_ALIVE] >= 0.5f
+                && campaignTransitionTargetCell() < 0 ? currentInteractionTarget(state) : null;
+        positionInteractionLabel(target);
+    }
 
+    private void positionInteractionLabel(FpsInteractionTarget target) {
+        if (interactionLabel == null) return;
+        interactionLabel.visible = target != null;
+        if (target == null) return;
         if (!target.label.equals(interactionLabel.text())) {
             interactionLabel.text(target.label);
         }
+        FpsHudLayout.Rect button = FpsHudLayout.INTERACT;
         float uiWidth = Camera.main.width;
         float uiHeight = Camera.main.height;
-        float buttonWidth = uiWidth * INTERACT_WIDTH;
-        float buttonHeight = uiHeight * INTERACT_HEIGHT;
-        float buttonLeft = uiWidth * INTERACT_X;
-        float buttonBottom = uiHeight * (1.0f - INTERACT_TOP - INTERACT_HEIGHT);
-        interactionLabel.maxWidth(Math.max(1, (int)(buttonWidth - 6.0f)));
+        float buttonWidth = button.w(uiWidth);
+        float buttonHeight = button.h(uiHeight);
+        interactionLabel.maxWidth(Math.max(1, (int)(buttonWidth - 4.0f)));
         interactionLabel.align(RenderedTextBlock.CENTER_ALIGN);
+        // Noosa uses top-left coordinates, unlike the LibGDX HUD renderer.
         interactionLabel.setPos(
-                buttonLeft + (buttonWidth - interactionLabel.width()) * 0.5f,
-                buttonBottom + (buttonHeight - interactionLabel.height()) * 0.5f);
+                button.x(uiWidth) + (buttonWidth - interactionLabel.width()) * 0.5f,
+                button.top * uiHeight + (buttonHeight - interactionLabel.height()) * 0.5f);
     }
 
     private boolean performFpsInteraction(FpsInteractionTarget target) {
@@ -1347,7 +1280,7 @@ public final class RustFpsScene extends PixelScene {
         }
         float uiScale = Math.max(1.0f, height / 360.0f);
         float panelWidth = Math.min(width * 0.72f, 560.0f * uiScale);
-        float panelHeight = Math.min(height * 0.76f, 580.0f * uiScale);
+        float panelHeight = Math.min(height * FpsHudLayout.PACK_HEIGHT, 580.0f * uiScale);
         float panelX = (width - panelWidth) * 0.5f;
         float panelY = (height - panelHeight) * 0.5f;
         float bottomY = height - screenY;
@@ -1578,8 +1511,20 @@ public final class RustFpsScene extends PixelScene {
                     flashlightToggle, weaponSwitch, playerDefenseSkill,
                     playerDefenseRollMultiplier, enemyAttackRollMultipliers);
             float[] state = bridge.state();
-            // Capture this step's one-shot Rust events before campaign resynchronization.
-            int audioEventFlags = (int)state[RustFpsBridge.EVENT_FLAGS];
+
+            // This snapshot belongs to the just-completed Rust step. Dispatch
+            // one-shots before legacy campaign callbacks can overwrite the
+            // shared snapshot or transition to a different floor.
+            if (audio != null) {
+                if (activeLevelSnapshot != null) {
+                    audio.updateAcousticGrid(activeLevelSnapshot.width,
+                            activeLevelSnapshot.height, activeLevelSnapshot.solid);
+                }
+                audio.updateFrame((int)state[RustFpsBridge.EVENT_FLAGS],
+                        state[RustFpsBridge.PLAYER_X],
+                        state[RustFpsBridge.PLAYER_Y],
+                        state[RustFpsBridge.PLAYER_YAW]);
+            }
 
             if (activeLevelSnapshot != null && Dungeon.level != null && Dungeon.hero != null) {
                 // Mirror Rust-owned combat results into the original actor objects
@@ -1647,29 +1592,6 @@ public final class RustFpsScene extends PixelScene {
             }
             updateInteractionLabel(state);
 
-            // The listener must keep following camera motion while old shot
-            // tails are still audible, even when this frame emitted no SFX.
-            if (audio != null) {
-                audio.updateListenerPose(
-                        state[RustFpsBridge.PLAYER_X],
-                        state[RustFpsBridge.PLAYER_Y],
-                        state[RustFpsBridge.PLAYER_YAW]);
-                if (activeLevelSnapshot != null) {
-                    audio.updateAcousticGrid(activeLevelSnapshot.width,
-                            activeLevelSnapshot.height, activeLevelSnapshot.solid);
-                }
-            }
-
-            // Level changes are explicit Java campaign interactions. Rust's
-            // legacy single-exit proximity event is intentionally not authoritative.
-            // Rust clears the event mask each presentation step. Consecutive
-            // frames may legitimately contain the same event (e.g. automatic fire).
-            if (audio != null && audioEventFlags != 0) {
-                audio.playEvents(audioEventFlags,
-                        state[RustFpsBridge.PLAYER_X],
-                        state[RustFpsBridge.PLAYER_Y],
-                        state[RustFpsBridge.PLAYER_YAW]);
-            }
             // The GPU renderer uses full perspective geometry. DDA remains in
             // Rust for gameplay collision, hitscan and enemy line-of-sight only.
         } catch (RuntimeException error) {
@@ -1863,17 +1785,6 @@ public final class RustFpsScene extends PixelScene {
         return true;
     }
 
-    private final class BackArea extends PointerArea {
-        BackArea(float x, float y, float width, float height) {
-            super(x, y, width, height);
-        }
-
-        @Override
-        protected void onPointerDown(PointerEvent event) {
-            leaveMode();
-        }
-    }
-
     private final class FpsTouchInput extends InputAdapter {
         private static final int MAX_POINTERS = 20;
         private final boolean[] consumedPointers = new boolean[MAX_POINTERS];
@@ -1896,159 +1807,139 @@ public final class RustFpsScene extends PixelScene {
             return pointer >= 0 && pointer < consumedPointers.length && consumedPointers[pointer];
         }
 
-        private boolean hitHudButton(int sx, int sy, float sw, float sh,
-                                     float left, float top, float w, float h) {
-            if (sw <= 0.0f || sh <= 0.0f) return false;
-            // Gdx touch coords originate top-left; HUD draw positions are bottom-left.
-            float nx = sx / sw;
-            float ny = sy / sh;
-            return nx >= left && nx < left + w && ny >= top && ny < top + h;
-        }
-
         @Override
         public boolean touchDown(int screenX, int screenY, int pointer, int button) {
-            int fpsRadioTouchWidth = Gdx.graphics.getWidth();
-            int fpsRadioTouchHeight = Gdx.graphics.getHeight();
-            if (radioShopOpen) {
-                int radioSlot = quickSlotAt(screenX, screenY, fpsRadioTouchWidth, fpsRadioTouchHeight);
-                if (radioSlot >= 0 && Dungeon.quickslot.getItem(radioSlot) instanceof OperatorRadio) {
-                    closeRadioShop();
-                } else if (isHudHit(screenX, screenY, fpsRadioTouchWidth, fpsRadioTouchHeight,
-                        0.405f, 0.505f, 0.205f, 0.072f)) {
-                    buyRadioAmmo();
-                } else if (isHudHit(screenX, screenY, fpsRadioTouchWidth, fpsRadioTouchHeight,
-                        0.405f, 0.615f, 0.205f, 0.072f)) {
-                    buyRadioMedkit();
-                } else if (isHudHit(screenX, screenY, fpsRadioTouchWidth, fpsRadioTouchHeight,
-                        0.325f, 0.895f, 0.052f, 0.075f)) {
-                    closeRadioShop();
-                }
-                return true;
-            }
-            int quickSlot = quickSlotAt(screenX, screenY, fpsRadioTouchWidth, fpsRadioTouchHeight);
-            if (quickSlot >= 0) {
-                if (inventoryOpen) {
-                    if (assigningQuickSlotItem != null) {
-                        assignSelectedItemToQuickSlot(quickSlot);
-                    } else {
-                        backpackStatus = "CLOSE FIELD PACK TO USE QUICK SLOTS";
-                    }
-                } else {
-                    useFpsQuickSlot(quickSlot);
-                }
-                return true;
-            }
-
             if (pointer < 0 || pointer >= MAX_POINTERS) return true;
             consumedPointers[pointer] = false;
+            float width = Gdx.graphics.getWidth();
+            float height = Gdx.graphics.getHeight();
 
-            if (backArea != null && backArea.overlapsScreenPoint(screenX, screenY)) {
+            if (runtimeFailure != null || bridge == null) {
+                consumePointer(pointer);
+                if (FpsHudLayout.EXIT.contains(screenX, screenY, width, height)) leaveMode();
+                return true;
+            }
+            if (bridge.state()[RustFpsBridge.PLAYER_ALIVE] < 0.5f) {
+                consumePointer(pointer);
+                if (FpsHudLayout.DEATH_EXIT.contains(screenX, screenY, width, height)) leaveMode();
+                return true;
+            }
+
+            int slot = quickSlotAt(screenX, screenY, width, height);
+            if (radioShopOpen) {
+                consumePointer(pointer);
+                if (FpsHudLayout.RADIO_CLOSE.contains(screenX, screenY, width, height)
+                        || (slot >= 0 && Dungeon.quickslot.getItem(slot) instanceof OperatorRadio)) {
+                    closeRadioShop();
+                } else if (FpsHudLayout.RADIO_AMMO.contains(screenX, screenY, width, height)) {
+                    buyRadioAmmo();
+                } else if (FpsHudLayout.RADIO_MEDKIT.contains(screenX, screenY, width, height)) {
+                    buyRadioMedkit();
+                }
+                return true;
+            }
+            if (slot >= 0) {
+                consumePointer(pointer);
+                if (!inventoryOpen) {
+                    useFpsQuickSlot(slot);
+                } else if (assigningQuickSlotItem != null) {
+                    assignSelectedItemToQuickSlot(slot);
+                } else {
+                    backpackStatus = "CLOSE FIELD PACK TO USE QUICK SLOTS";
+                }
+                return true;
+            }
+            if (FpsHudLayout.EXIT.contains(screenX, screenY, width, height)) {
                 consumePointer(pointer);
                 leaveMode();
                 return true;
             }
-            if (hitHudButton(screenX, screenY, Math.max(1.0f, Gdx.graphics.getWidth()),
-                    Math.max(1.0f, Gdx.graphics.getHeight()),
-                    RETURN_2D_X, RETURN_2D_TOP, RETURN_2D_WIDTH, RETURN_2D_HEIGHT)) {
+            if (FpsHudLayout.PACK.contains(screenX, screenY, width, height)) {
                 consumePointer(pointer);
-                leaveMode();
-                return true;
-            }
-            if (bridge == null) {
-                consumePointer(pointer);
-                return true;
-            }
-
-            float width = Math.max(1.0f, Gdx.graphics.getWidth());
-            float height = Math.max(1.0f, Gdx.graphics.getHeight());
-
-            if (hitHudButton(screenX, screenY, width, height,
-                    BACKPACK_X, BACKPACK_TOP, BACKPACK_WIDTH, BACKPACK_HEIGHT)) {
                 setInventoryOpen(!inventoryOpen);
-                consumePointer(pointer);
                 return true;
             }
             if (inventoryOpen) {
-                if (handleBackpackTap(screenX, screenY,
-                        Math.max(1.0f, Gdx.graphics.getWidth()),
-                        Math.max(1.0f, Gdx.graphics.getHeight()))) {
-                    if (backpackScrollPointer == -1) {
-                        backpackScrollPointer = pointer;
-                        backpackScrollLastY = screenY;
-                    }
-                    consumePointer(pointer);
-                    return true;
-                }
-                if (backpackScrollPointer == -1) {
+                boolean inside = handleBackpackTap(screenX, screenY, width, height);
+                if (inside && backpackScrollPointer == -1) {
                     backpackScrollPointer = pointer;
                     backpackScrollLastY = screenY;
                 }
                 consumePointer(pointer);
                 return true;
             }
-            if (hitHudButton(screenX, screenY, width, height,
-                    FIRE_X, FIRE_TOP, FIRE_WIDTH, FIRE_HEIGHT) && firePointer == -1) {
-                firePointer = pointer;
-                fireLastX = screenX;
-                fireLastY = screenY;
-                triggerHeld = true;
+
+            if (FpsHudLayout.FIRE.contains(screenX, screenY, width, height)) {
+                if (firePointer == -1) {
+                    firePointer = pointer;
+                    fireLastX = screenX;
+                    fireLastY = screenY;
+                    // A thumb can fire and look in one gesture. A dedicated look
+                    // finger can take over without stopping automatic fire.
+                    if (lookPointer == -1) {
+                        lookPointer = pointer;
+                        lookLastX = screenX;
+                        lookLastY = screenY;
+                    }
+                    triggerHeld = true;
+                } else {
+                    consumePointer(pointer);
+                }
                 return true;
             }
-            int transitionCell = campaignTransitionTargetCell();
-            if (transitionCell >= 0 && hitHudButton(screenX, screenY, width, height,
-                    INTERACT_X, INTERACT_TOP, INTERACT_WIDTH, INTERACT_HEIGHT)) {
+
+            if (FpsHudLayout.INTERACT.contains(screenX, screenY, width, height)) {
+                int transitionCell = campaignTransitionTargetCell();
+                if (transitionCell >= 0) {
+                    consumePointer(pointer);
+                    activateCampaignTransition(transitionCell);
+                    return true;
+                }
+                if (currentInteractionTarget(bridge.state()) != null) {
+                    consumePointer(pointer);
+                    interactPressed = true;
+                    return true;
+                }
+                // With no context action, this area remains usable for looking.
+            }
+            if (FpsHudLayout.LEAN_LEFT.contains(screenX, screenY, width, height)) {
+                if (leanLeftPointer == -1) {
+                    leanLeftHeld = true;
+                    leanLeftPointer = pointer;
+                }
                 consumePointer(pointer);
-                activateCampaignTransition(transitionCell);
                 return true;
             }
-            if (hitHudButton(screenX, screenY, width, height,
-                    LEAN_LEFT_X, LEAN_TOP, LEAN_WIDTH, LEAN_HEIGHT)) {
-                leanLeftHeld = true;
-                leanLeftPointer = pointer;
+            if (FpsHudLayout.LEAN_RIGHT.contains(screenX, screenY, width, height)) {
+                if (leanRightPointer == -1) {
+                    leanRightHeld = true;
+                    leanRightPointer = pointer;
+                }
                 consumePointer(pointer);
                 return true;
             }
-            if (hitHudButton(screenX, screenY, width, height,
-                    LEAN_RIGHT_X, LEAN_TOP, LEAN_WIDTH, LEAN_HEIGHT)) {
-                leanRightHeld = true;
-                leanRightPointer = pointer;
-                consumePointer(pointer);
-                return true;
-            }
-            if (hitHudButton(screenX, screenY, width, height,
-                    INTERACT_X, INTERACT_TOP, INTERACT_WIDTH, INTERACT_HEIGHT)
-                    && currentInteractionTarget(bridge.state()) != null) {
-                interactPressed = true;
-                consumePointer(pointer);
-                return true;
-            }
-            if (hitHudButton(screenX, screenY, width, height,
-                    FLASHLIGHT_X, FLASHLIGHT_TOP, FLASHLIGHT_WIDTH, FLASHLIGHT_HEIGHT)) {
+            if (FpsHudLayout.LIGHT.contains(screenX, screenY, width, height)) {
                 flashlightTogglePressed = true;
                 consumePointer(pointer);
                 return true;
             }
-            if (hitHudButton(screenX, screenY, width, height,
-                    WEAPON_X, WEAPON_TOP, WEAPON_WIDTH, WEAPON_HEIGHT)) {
+            if (FpsHudLayout.SWITCH.contains(screenX, screenY, width, height)) {
                 weaponSwitchPressed = true;
                 consumePointer(pointer);
                 return true;
             }
-            if (hitHudButton(screenX, screenY, width, height,
-                    RELOAD_X, RELOAD_TOP, RELOAD_WIDTH, RELOAD_HEIGHT)) {
+            if (FpsHudLayout.RELOAD.contains(screenX, screenY, width, height)) {
                 reloadPressed = true;
                 consumePointer(pointer);
                 return true;
             }
 
-            // Four-finger claw layout: index fingers own the two drag zones;
-            // middle fingers reach the dedicated fire pad and right-side actions.
-            // The bottom 20% is deliberately left clear for the user's supporting thumbs.
+            // Broad side drag zones leave the centre readable and the bottom
+            // corners free to hold the phone. A drag may continue past its zone.
             boolean leftMovementZone = screenX < width * 0.46f
-                    && screenY > height * 0.22f && screenY < height * 0.78f;
+                    && screenY > height * 0.19f && screenY < height * 0.875f;
             boolean rightLookZone = screenX >= width * 0.48f
-                    && screenY > height * 0.22f && screenY < height * 0.78f;
-
+                    && screenY > height * 0.19f && screenY < height * 0.875f;
             if (leftMovementZone && movementPointer == -1) {
                 movementPointer = pointer;
                 movementOriginX = screenX;
@@ -2057,14 +1948,12 @@ public final class RustFpsScene extends PixelScene {
                 moveRight = 0.0f;
                 return true;
             }
-            if (rightLookZone && (lookPointer == -1
-                    || (lookPointer == firePointer && pointer != firePointer))) {
+            if (rightLookZone && (lookPointer == -1 || lookPointer == firePointer)) {
                 lookPointer = pointer;
                 lookLastX = screenX;
                 lookLastY = screenY;
                 return true;
             }
-
             consumePointer(pointer);
             return true;
         }
@@ -2237,8 +2126,9 @@ public final class RustFpsScene extends PixelScene {
                     return;
                 }
 
+                float[] state;
                 try {
-                    float[] state = bridge.state();
+                    state = bridge.state();
                     // nativeStep already produced the camera snapshot and animated
                     // model-space AK + attached wolf-paw vertex stream together.
                     int[] floorVisuals = activeLevelSnapshot == null
@@ -2256,23 +2146,32 @@ public final class RustFpsScene extends PixelScene {
                     return;
                 }
 
-                // HUD remains crisp at native display resolution after the shared
-                // camera lens warp has been applied to the world and viewmodel.
+                // Compose the HUD after the world lens pass, at native resolution.
                 hudCamera.setToOrtho(false, width, height);
                 shapes.setProjectionMatrix(hudCamera.combined);
+                batch.setProjectionMatrix(hudCamera.combined);
                 Gdx.gl.glEnable(GL20.GL_BLEND);
                 Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
-                shapes.begin(ShapeRenderer.ShapeType.Filled);
-                drawCrosshair(width, height);
-                drawTouchHints(width, height);
-                shapes.end();
+                updateTacticalFeedback(state, Gdx.graphics.getDeltaTime());
 
-                drawHud(width, height);
-                drawBackpackPanel(width, height);
-                // LibGDX SpriteBatch/ShapeRenderer used by the radio HUD also
-                // changes the shared EGL bindings. Keep it inside this scope so
-                // Noosa state is restored only after every FPS overlay has drawn.
-                drawRadioUi(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+                if (state[RustFpsBridge.PLAYER_ALIVE] < 0.5f) {
+                    positionInteractionLabel(null);
+                    drawDeath(width, height);
+                } else if (radioShopOpen) {
+                    positionInteractionLabel(null);
+                    drawRadioUi(width, height);
+                } else if (inventoryOpen) {
+                    positionInteractionLabel(null);
+                    drawBackpackPanel(width, height);
+                    drawMenuButtons(width, height);
+                    drawQuickSlots(width, height);
+                } else {
+                    int transitionCell = campaignTransitionTargetCell();
+                    boolean interaction = transitionCell >= 0
+                            || (interactionLabel != null && interactionLabel.visible);
+                    drawHud(width, height, state, transitionCell, interaction);
+                    drawQuickSlots(width, height);
+                }
             } finally {
                 // FpsGpuRenderer and the LibGDX HUD share Noosa's EGL context.
                 // Restore the complete 2D baseline after the final overlay draw.
@@ -2334,71 +2233,80 @@ public final class RustFpsScene extends PixelScene {
             shapes.rect(x, y + gap, line, arm);
         }
 
-        private void drawTouchHints(float width, float height) {
-            // Compact drag feedback stays in the upper control band; lower corners
-            // remain visually and interactively clear for the supporting thumbs.
-            shapes.setColor(0.65f, 0.65f, 0.60f, 0.13f);
-            shapes.circle(width * 0.22f, height * 0.58f, height * 0.055f, 24);
-            shapes.setColor(0.80f, 0.79f, 0.72f, 0.30f);
-            shapes.circle(width * 0.22f + moveRight * width * 0.028f,
-                    height * 0.58f + moveForward * height * 0.028f,
-                    height * 0.020f, 16);
-            shapes.setColor(0.58f, 0.58f, 0.52f, 0.18f);
-            shapes.circle(width * 0.78f, height * 0.58f, height * 0.040f, 24);
-            drawActionButton(width, height, FIRE_X, FIRE_TOP, FIRE_WIDTH, FIRE_HEIGHT);
-
-            drawActionButton(width, height, BACKPACK_X, BACKPACK_TOP,
-                    BACKPACK_WIDTH, BACKPACK_HEIGHT);
-            drawActionButton(width, height, RETURN_2D_X, RETURN_2D_TOP,
-                    RETURN_2D_WIDTH, RETURN_2D_HEIGHT);
-            if (campaignTransitionTargetCell() >= 0) {
-                drawActionButton(width, height, INTERACT_X, INTERACT_TOP,
-                        INTERACT_WIDTH, INTERACT_HEIGHT);
-            }
-            drawActionButton(width, height, FLASHLIGHT_X, FLASHLIGHT_TOP,
-                    FLASHLIGHT_WIDTH, FLASHLIGHT_HEIGHT);
-            if (bridge != null) {
-                FpsInteractionTarget target = currentInteractionTarget(bridge.state());
-                if (target != null) {
-                    drawActionButton(width, height, INTERACT_X, INTERACT_TOP,
-                            INTERACT_WIDTH, INTERACT_HEIGHT);
-                }
-            }
-            drawActionButton(width, height, WEAPON_X, WEAPON_TOP,
-                    WEAPON_WIDTH, WEAPON_HEIGHT);
-
-            // Visible reload target; touch uses the same normalized HUD rectangle.
-            float buttonX = width * RELOAD_X;
-            float buttonY = height * (1.0f - RELOAD_TOP - RELOAD_HEIGHT);
-            float buttonWidth = width * RELOAD_WIDTH;
-            float buttonHeight = height * RELOAD_HEIGHT;
-            shapes.setColor(0.62f, 0.58f, 0.48f, 0.52f);
-            float uiScale = Math.max(1.0f, height / 360.0f);
-            float border = 2.0f * uiScale;
-            shapes.rect(buttonX - border, buttonY - border,
-                    buttonWidth + border * 2.0f, buttonHeight + border * 2.0f);
-            shapes.setColor(0.045f, 0.047f, 0.048f, 0.86f);
-            shapes.rect(buttonX, buttonY, buttonWidth, buttonHeight);
-            shapes.setColor(0.72f, 0.66f, 0.52f, 0.66f);
-            shapes.rect(buttonX, buttonY + buttonHeight - border, buttonWidth, border);
+        private void drawMovementHint(float width, float height) {
+            boolean dragging = touchInput != null && touchInput.movementPointer >= 0;
+            float x = dragging ? touchInput.movementOriginX : width * 0.15f;
+            float y = dragging ? height - touchInput.movementOriginY : height * 0.211f;
+            float radius = height * 0.052f;
+            shapes.setColor(0.65f, 0.65f, 0.60f, dragging ? 0.24f : 0.13f);
+            shapes.circle(x, y, radius, 24);
+            shapes.setColor(0.80f, 0.79f, 0.72f, dragging ? 0.49f : 0.26f);
+            shapes.circle(x + moveRight * radius * 0.68f,
+                    y + moveForward * radius * 0.68f, radius * 0.34f, 16);
         }
 
-        private void drawActionButton(float width, float height, float left, float top,
-                                      float widthRatio, float heightRatio) {
-            float x = width * left;
-            float y = height * (1.0f - top - heightRatio);
-            float w = width * widthRatio;
-            float h = height * heightRatio;
-            shapes.setColor(0.54f, 0.52f, 0.46f, 0.48f);
-            float border = 1.5f * Math.max(1.0f, height / 360.0f);
-            shapes.rect(x - border, y - border, w + border * 2.0f, h + border * 2.0f);
-            shapes.setColor(0.035f, 0.038f, 0.040f, 0.88f);
-            shapes.rect(x, y, w, h);
+        private void drawActionButton(ShapeRenderer renderer, FpsHudLayout.Rect rect,
+                float width, float height, boolean emphasis, boolean pressed) {
+            float x = rect.x(width);
+            float y = rect.bottom(height);
+            float w = rect.w(width);
+            float h = rect.h(height);
+            float border = Math.max(1.0f, height / 360.0f);
+            renderer.setColor(0.54f, 0.48f, 0.37f, emphasis ? 0.84f : 0.46f);
+            renderer.rect(x, y, w, h);
+            if (pressed) {
+                renderer.setColor(0.24f, 0.19f, 0.10f, 0.96f);
+            } else {
+                renderer.setColor(0.032f, 0.036f, 0.037f, emphasis ? 0.89f : 0.77f);
+            }
+            renderer.rect(x + border, y + border, w - border * 2.0f, h - border * 2.0f);
         }
 
-        
+        private void drawLabel(SpriteBatch target, BitmapFont type, String label,
+                float x, float y, float width, int align) {
+            type.draw(target, label, x, y, 0, label.length(), Math.max(1.0f, width),
+                    align, false, "...");
+        }
 
-        
+        private void drawLabel(SpriteBatch target, BitmapFont type, String label,
+                FpsHudLayout.Rect rect, float width, float height) {
+            float pad = Math.max(2.0f, height / 100.0f);
+            float labelY = rect.bottom(height) + (rect.h(height) + type.getCapHeight()) * 0.5f;
+            drawLabel(target, type, label, rect.x(width) + pad, labelY,
+                    rect.w(width) - pad * 2.0f, Align.center);
+        }
+
+        private void drawMenuButtons(float width, float height) {
+            shapes.begin(ShapeRenderer.ShapeType.Filled);
+            drawActionButton(shapes, FpsHudLayout.PACK, width, height, inventoryOpen, false);
+            drawActionButton(shapes, FpsHudLayout.EXIT, width, height, false, false);
+            shapes.end();
+            batch.begin();
+            font.setColor(0.89f, 0.86f, 0.78f, 1.0f);
+            drawLabel(batch, font, inventoryOpen ? "CLOSE" : "PACK", FpsHudLayout.PACK, width, height);
+            drawLabel(batch, font, "2D", FpsHudLayout.EXIT, width, height);
+            batch.end();
+        }
+
+        private void drawDeath(float width, float height) {
+            shapes.begin(ShapeRenderer.ShapeType.Filled);
+            shapes.setColor(0.014f, 0.013f, 0.015f, 0.61f);
+            shapes.rect(0.0f, 0.0f, width, height);
+            FpsHudLayout.Rect plate = FpsHudLayout.DEATH;
+            shapes.setColor(0.019f, 0.017f, 0.019f, 0.96f);
+            shapes.rect(plate.x(width), plate.bottom(height), plate.w(width), plate.h(height));
+            drawActionButton(shapes, FpsHudLayout.DEATH_EXIT, width, height, true, false);
+            shapes.end();
+
+            batch.begin();
+            font.setColor(0.95f, 0.52f, 0.40f, 1.0f);
+            drawLabel(batch, font, "YOU DIED", plate.x(width), height * 0.582f,
+                    plate.w(width), Align.center);
+            font.setColor(0.91f, 0.86f, 0.74f, 1.0f);
+            drawLabel(batch, font, activeLevelSnapshot == null ? "BACK TO MENU" : "RETURN TO 2D",
+                    FpsHudLayout.DEATH_EXIT, width, height);
+            batch.end();
+        }
 
         private void appendDebuffLabel(StringBuilder labels, float remainingSeconds,
                                          String label) {
@@ -2412,79 +2320,75 @@ public final class RustFpsScene extends PixelScene {
                     .append((int)Math.ceil(remainingSeconds)).append('s');
         }
 
-        private void drawHud(float width, float height) {
-            float[] state = bridge.state();
-            updateTacticalFeedback(state, Gdx.graphics.getDeltaTime());
-            int hp = Math.max(0, (int)state[RustFpsBridge.PLAYER_HP]);
-            int maxHp = activeLevelSnapshot == null ? 100 : activeLevelSnapshot.playerMaxHp;
-            float healthRatio = clamp(hp / (float)maxHp, 0.0f, 1.0f);
+        private void drawHud(float width, float height, float[] state,
+                int transitionCell, boolean interaction) {
+            FpsHudLayout.Rect plate = FpsHudLayout.STATUS;
             float uiScale = Math.max(1.0f, height / 360.0f);
-            float barWidth = Math.min(150.0f * uiScale, Math.max(104.0f * uiScale, width * 0.22f));
-            float barX = 78.0f * uiScale;
-            float barY = height - 52.0f * uiScale;
+            float plateX = plate.x(width);
+            float plateY = plate.bottom(height);
+            float plateH = plate.h(height);
+            float gap = 5.0f * uiScale;
+            float portrait = Math.min(plateH - 2.0f * gap, plate.w(width) * 0.32f);
+            float textX = plateX + portrait + 2.0f * gap;
+            float readoutWidth = Math.max(1.0f, plateX + plate.w(width) - gap - textX);
+            float barY = plateY + gap;
+            float barH = Math.max(2.0f, 3.0f * uiScale);
+            int hp = Math.max(0, (int)state[RustFpsBridge.PLAYER_HP]);
+            int maxHp = Math.max(1, activeLevelSnapshot == null ? 100 : activeLevelSnapshot.playerMaxHp);
+            float healthRatio = clamp(hp / (float)maxHp, 0.0f, 1.0f);
+            boolean reloading = state[RustFpsBridge.RELOADING] > 0.5f;
+            boolean jammed = (((int)state[RustFpsBridge.EVENT_FLAGS]
+                    & RustFpsBridge.EVENT_WEAPON_JAMMED) != 0);
+            boolean light = state[RustFpsBridge.FLASHLIGHT_ON] > 0.5f;
+            int magazine = (int)state[RustFpsBridge.MAGAZINE];
 
-            hudCamera.setToOrtho(false, width, height);
-            shapes.setProjectionMatrix(hudCamera.combined);
             shapes.begin(ShapeRenderer.ShapeType.Filled);
-            // One compact operator-status plate unifies the recovered wolf portrait,
-            // HP readout and bar without introducing bright/glossy HUD styling.
-            shapes.setColor(0.018f, 0.020f, 0.022f, 0.82f);
-            shapes.rect(7.0f * uiScale, height - 82.0f * uiScale,
-                    barX + barWidth - 2.0f * uiScale, 72.0f * uiScale);
-            shapes.setColor(0.025f, 0.028f, 0.032f, 0.96f);
-            shapes.rect(barX, barY, barWidth, 9.0f * uiScale);
-            // Smooth green -> amber -> red gradient. Full health is green;
-            // damage changes colour continuously instead of stepping at thresholds.
+            drawCrosshair(width, height);
+            drawMovementHint(width, height);
+            drawActionButton(shapes, FpsHudLayout.LEAN_LEFT, width, height, false, leanLeftHeld);
+            drawActionButton(shapes, FpsHudLayout.LEAN_RIGHT, width, height, false, leanRightHeld);
+            drawActionButton(shapes, FpsHudLayout.SWITCH, width, height, false, weaponSwitchPressed);
+            drawActionButton(shapes, FpsHudLayout.LIGHT, width, height, false, light);
+            drawActionButton(shapes, FpsHudLayout.RELOAD, width, height, jammed || magazine <= 5, reloading);
+            drawActionButton(shapes, FpsHudLayout.FIRE, width, height, true, triggerHeld);
+            if (interaction) {
+                drawActionButton(shapes, FpsHudLayout.INTERACT, width, height, true, false);
+            }
+            shapes.setColor(0.018f, 0.020f, 0.022f, 0.87f);
+            shapes.rect(plateX, plateY, plate.w(width), plateH);
+            shapes.setColor(0.25f, 0.24f, 0.20f, 1.0f);
+            shapes.rect(textX, barY, readoutWidth, barH);
             if (healthRatio >= 0.5f) {
-                float blend = (healthRatio - 0.5f) * 2.0f;
                 healthColor.set(0.68f, 0.45f, 0.09f, 1.0f)
-                        .lerp(0.13f, 0.42f, 0.24f, 1.0f, blend);
+                        .lerp(0.16f, 0.65f, 0.37f, 1.0f, (healthRatio - 0.5f) * 2.0f);
             } else {
-                float blend = healthRatio * 2.0f;
                 healthColor.set(0.66f, 0.095f, 0.085f, 1.0f)
-                        .lerp(0.68f, 0.45f, 0.09f, 1.0f, blend);
+                        .lerp(0.68f, 0.45f, 0.09f, 1.0f, healthRatio * 2.0f);
             }
             shapes.setColor(healthColor);
-            shapes.rect(barX + uiScale, barY + uiScale,
-                    Math.max(0.0f, (barWidth - 2.0f * uiScale) * healthRatio), 7.0f * uiScale);
+            shapes.rect(textX, barY, readoutWidth * healthRatio, barH);
+            if (damageFlashSeconds > 0.0f) {
+                shapes.setColor(0.48f, 0.055f, 0.035f, Math.min(0.34f, damageFlashSeconds * 0.75f));
+                shapes.rect(0.0f, 0.0f, 5.0f * uiScale, height);
+                shapes.rect(width - 5.0f * uiScale, 0.0f, 5.0f * uiScale, height);
+            }
             shapes.end();
 
-            shapes.begin(ShapeRenderer.ShapeType.Line);
-            shapes.setColor(0.48f, 0.49f, 0.47f, 0.92f);
-            shapes.rect(barX, barY, barWidth, 9.0f * uiScale);
-            shapes.setColor(0.30f, 0.31f, 0.29f, 0.82f);
-            shapes.rect(12.0f * uiScale, height - 74.0f * uiScale,
-                    60.0f * uiScale, 60.0f * uiScale);
-            shapes.end();
-
-            shapes.begin(ShapeRenderer.ShapeType.Filled);
-            drawActionButton(width, height, LEAN_LEFT_X, LEAN_TOP, LEAN_WIDTH, LEAN_HEIGHT);
-            drawActionButton(width, height, LEAN_RIGHT_X, LEAN_TOP, LEAN_WIDTH, LEAN_HEIGHT);
-            shapes.end();
-
-            batch.setProjectionMatrix(hudCamera.combined);
             batch.begin();
             if (wolfHealthIcon != null) {
-                batch.draw(wolfHealthIcon, 14.0f * uiScale, height - 72.0f * uiScale,
-                        56.0f * uiScale, 56.0f * uiScale);
+                batch.draw(wolfHealthIcon, plateX + gap, plateY + (plateH - portrait) * 0.5f,
+                        portrait, portrait);
             }
-            font.setColor(new Color(0.78f, 0.80f, 0.69f, 0.96f));
-            font.draw(batch, "WOLF OPERATIVE", barX, height - 12.0f * uiScale);
-            font.setColor(new Color(0.90f, 0.89f, 0.84f, 1.0f));
-            font.draw(batch, "HP  " + hp + " / " + maxHp, barX, height - 27.0f * uiScale);
-            font.setColor(new Color(0.83f, 0.82f, 0.76f, 1.0f));
-            font.draw(batch, "FIRE", width * (FIRE_X + 0.025f),
-                    height * (1.0f - FIRE_TOP - FIRE_HEIGHT * 0.34f));
-            font.draw(batch, "LEAN L", width * (LEAN_LEFT_X + 0.007f),
-                    height * (1.0f - LEAN_TOP - LEAN_HEIGHT * 0.35f));
-            font.draw(batch, "LEAN R", width * (LEAN_RIGHT_X + 0.007f),
-                    height * (1.0f - LEAN_TOP - LEAN_HEIGHT * 0.35f));
-            int reserveAmmo = (int)state[RustFpsBridge.RESERVE_AMMO];
-            String reserveLabel = reserveAmmo >= 65_000 ? "INF" : Integer.toString(reserveAmmo);
-            boolean saiga12 = state[RustFpsBridge.ACTIVE_WEAPON] > 0.5f;
-            String weaponName = saiga12 ? "SAIGA-12" : "AK-102";
-            font.draw(batch, weaponName + "  " + (int)state[RustFpsBridge.MAGAZINE]
-                    + " / " + reserveLabel, barX, height - 76.0f * uiScale);
+            font.setColor(0.91f, 0.89f, 0.81f, 1.0f);
+            drawLabel(batch, font, "HP " + hp + "/" + maxHp, textX, plateY + plateH * 0.82f,
+                    readoutWidth, Align.left);
+            int reserve = (int)state[RustFpsBridge.RESERVE_AMMO];
+            String ammo = (state[RustFpsBridge.ACTIVE_WEAPON] > 0.5f ? "SAIGA-12" : "AK-102")
+                    + " " + magazine + "/" + (reserve >= 65_000 ? "INF" : Integer.toString(reserve));
+            font.getData().setScale(uiScale * 0.80f);
+            font.setColor(0.84f, 0.75f, 0.54f, 1.0f);
+            drawLabel(batch, font, ammo, textX, plateY + plateH * 0.47f, readoutWidth, Align.left);
+
             StringBuilder activeDebuffs = new StringBuilder();
             appendDebuffLabel(activeDebuffs, state[RustFpsBridge.STATUS_WEAKNESS_SECONDS], "WEAK");
             appendDebuffLabel(activeDebuffs, state[RustFpsBridge.STATUS_VULNERABLE_SECONDS], "VULN");
@@ -2492,131 +2396,51 @@ public final class RustFpsScene extends PixelScene {
             appendDebuffLabel(activeDebuffs, state[RustFpsBridge.STATUS_DEGRADE_SECONDS], "DEGR");
             appendDebuffLabel(activeDebuffs, state[RustFpsBridge.STATUS_CRIPPLE_SECONDS], "CRIP");
             if (activeDebuffs.length() > 0) {
-                font.setColor(new Color(0.96f, 0.48f, 0.24f, 1.0f));
-                font.draw(batch, "DEBUFF  " + activeDebuffs,
-                        barX, height - 94.0f * uiScale);
+                font.setColor(0.96f, 0.54f, 0.27f, 1.0f);
+                drawLabel(batch, font, activeDebuffs.toString(), plateX, height * 0.808f,
+                        width * 0.32f, Align.left);
             }
-            font.setColor(new Color(0.76f, 0.73f, 0.64f, 0.92f));
-            font.draw(batch, state[RustFpsBridge.FLASHLIGHT_ON] > 0.5f
-                    ? "LIGHT ON" : "LIGHT OFF",
-                    width * (FLASHLIGHT_X + 0.012f),
-                    height * (1.0f - FLASHLIGHT_TOP - FLASHLIGHT_HEIGHT * 0.34f));
-            font.setColor(new Color(0.76f, 0.73f, 0.64f, 0.92f));
-            font.draw(batch, "PACK",
-                    width * (BACKPACK_X + 0.012f),
-                    height * (1.0f - BACKPACK_TOP - BACKPACK_HEIGHT * 0.34f));
-            font.setColor(new Color(0.76f, 0.73f, 0.64f, 0.92f));
-            font.draw(batch, "RETURN 2D",
-                    width * (RETURN_2D_X + 0.009f),
-                    height * (1.0f - RETURN_2D_TOP - RETURN_2D_HEIGHT * 0.34f));
-            int transitionCell = campaignTransitionTargetCell();
-            if (transitionCell >= 0) {
-                LevelTransition transition = Dungeon.level.getTransition(transitionCell);
-                font.draw(batch, transitionActionLabel(transition),
-                        width * (INTERACT_X + 0.010f),
-                        height * (1.0f - INTERACT_TOP - INTERACT_HEIGHT * 0.34f));
-            }
-            font.setColor(new Color(0.50f, 0.50f, 0.46f, 1.0f));
-            font.draw(batch, activeLevelSnapshot == null
-                    ? "WOLF OPERATOR / 3D MODE"
-                    : "WOLF OPERATOR / CAMPAIGN 3D MODE", barX, height - 112.0f * uiScale);
-            font.setColor(new Color(0.40f, 0.40f, 0.38f, 0.94f));
-            font.draw(batch, "CREATED BY DzekiWolf / WolfCody",
-                    barX, height - 128.0f * uiScale);
 
-            int hostilesRemaining = 0;
-            int enemyCount = Math.max(0, Math.min(RustFpsBridge.MAX_ENEMIES,
-                    (int)state[RustFpsBridge.ENEMY_COUNT]));
-            for (int i = 0; i < enemyCount; i++) {
-                int base = RustFpsBridge.ENEMY_DATA_START
-                        + i * RustFpsBridge.ENEMY_DATA_STRIDE;
-                if (state[base + 3] > 0.5f) {
-                    hostilesRemaining++;
-                }
+            font.setColor(0.83f, 0.81f, 0.75f, 1.0f);
+            drawLabel(batch, font, "LEAN L", FpsHudLayout.LEAN_LEFT, width, height);
+            drawLabel(batch, font, "LEAN R", FpsHudLayout.LEAN_RIGHT, width, height);
+            drawLabel(batch, font, "SWITCH", FpsHudLayout.SWITCH, width, height);
+            drawLabel(batch, font, light ? "LIGHT ON" : "LIGHT OFF", FpsHudLayout.LIGHT, width, height);
+            drawLabel(batch, font, reloading
+                            ? (int)(state[RustFpsBridge.RELOAD_PROGRESS] * 100.0f) + "%" : "RELOAD",
+                    FpsHudLayout.RELOAD, width, height);
+            if (transitionCell >= 0) {
+                drawLabel(batch, font, transitionActionLabel(Dungeon.level.getTransition(transitionCell)),
+                        FpsHudLayout.INTERACT, width, height);
             }
-            String hostileLabel = activeLevelSnapshot == null
-                    ? "HOSTILES  " + hostilesRemaining
-                    : "TRACKED  " + hostilesRemaining + " / "
-                            + activeLevelSnapshot.totalEnemies;
-            font.draw(batch, hostileLabel, width * 0.80f, height - 26.0f * uiScale);
-            font.setColor(new Color(0.88f, 0.83f, 0.70f, 0.96f));
-            font.draw(batch, state[RustFpsBridge.RELOADING] > 0.5f ? "RELOADING" : "RELOAD",
-                    width * (RELOAD_X + 0.015f),
-                    height * (1.0f - RELOAD_TOP - RELOAD_HEIGHT * 0.35f));
-            font.setColor(new Color(0.82f, 0.79f, 0.69f, 0.96f));
-            font.draw(batch, "WEAPON",
-                    width * (WEAPON_X + 0.018f),
-                    height * (1.0f - WEAPON_TOP - WEAPON_HEIGHT * 0.35f));
-            if (((int)state[RustFpsBridge.EVENT_FLAGS]
-                    & RustFpsBridge.EVENT_WEAPON_JAMMED) != 0) {
-                font.setColor(new Color(0.95f, 0.46f, 0.28f, 1.0f));
-                font.draw(batch, "WEAPON STOPPAGE  /  RELOAD TO CLEAR",
-                        width * 0.5f - 100.0f * uiScale, height * 0.20f);
-            }
-            if (state[RustFpsBridge.RELOADING] > 0.5f) {
-                font.draw(batch, "RELOADING  "
-                        + (int)(state[RustFpsBridge.RELOAD_PROGRESS] * 100.0f) + "%",
-                        width * (RELOAD_X - 0.015f),
-                        height * (1.0f - RELOAD_TOP - RELOAD_HEIGHT) - 0.04f * uiScale);
-            }
-            if (state[RustFpsBridge.PLAYER_ALIVE] < 0.5f) {
-                font.setColor(Color.WHITE);
-                font.draw(batch, "YOU DIED  -  BACK TO MENU", width * 0.35f, height * 0.48f);
-            }
-            if (fpsHudFeedback != null && fpsHudFeedbackSeconds > 0.0f) {
-                font.setColor(new Color(0.83f, 0.78f, 0.66f,
-                        Math.min(1.0f, fpsHudFeedbackSeconds * 1.5f)));
-                String message = fpsHudFeedback.length() > 34
-                        ? fpsHudFeedback.substring(0, 31) + "..." : fpsHudFeedback;
-                font.draw(batch, message, width * 0.5f - 78.0f * uiScale,
-                        height * 0.235f);
-            }
+            font.getData().setScale(uiScale);
+            font.setColor(0.96f, 0.86f, 0.65f, 1.0f);
+            drawLabel(batch, font, "FIRE", FpsHudLayout.FIRE, width, height);
 
             drawThreatCompass(batch, font, state, width, height, uiScale);
-            drawTargetReadout(batch, font, state, width, height, uiScale);
+            drawTargetReadout(batch, font, state, width, height);
             if (hitMarkerSeconds > 0.0f) {
-                font.setColor(new Color(0.92f, 0.89f, 0.78f,
-                        Math.min(1.0f, hitMarkerSeconds * 8.0f)));
-                font.draw(batch, confirmedKills > 0 ? "HIT  /  CONFIRMED" : "HIT",
-                        width * 0.5f - 48.0f * uiScale, height * 0.58f);
+                font.setColor(0.92f, 0.89f, 0.78f, Math.min(1.0f, hitMarkerSeconds * 8.0f));
+                drawLabel(batch, font, "HIT", width * 0.4f, height * 0.573f, width * 0.2f, Align.center);
             }
-            if (confirmedKills > 0) {
-                font.setColor(new Color(0.83f, 0.72f, 0.49f, 0.95f));
-                font.draw(batch, "NEUTRALIZED  " + confirmedKills,
-                        width * 0.5f - 64.0f * uiScale, height * 0.91f);
+
+            // A single transient status lane avoids stacking warnings and feedback.
+            String message = null;
+            font.setColor(0.88f, 0.74f, 0.53f, 1.0f);
+            if (jammed && !reloading) {
+                message = "STOPPAGE / RELOAD";
+            } else if (reloading) {
+                message = "RELOADING";
+            } else if (fpsHudFeedback != null && fpsHudFeedbackSeconds > 0.0f) {
+                message = fpsHudFeedback;
+            } else if (magazine <= 5 && reserve > 0) {
+                message = magazine <= 0 ? "MAGAZINE EMPTY" : "LOW AMMO";
             }
-            if (state[RustFpsBridge.MAGAZINE] <= 5.0f
-                    && state[RustFpsBridge.RESERVE_AMMO] > 0.0f
-                    && state[RustFpsBridge.RELOADING] < 0.5f) {
-                font.setColor(new Color(0.91f, 0.49f, 0.28f, 1.0f));
-                font.draw(batch, state[RustFpsBridge.MAGAZINE] <= 0.0f
-                                ? "MAGAZINE EMPTY" : "LOW AMMUNITION",
-                        width * 0.5f - 54.0f * uiScale, height * 0.16f);
+            if (message != null) {
+                drawLabel(batch, font, message, width * 0.26f, height * 0.230f, width * 0.45f, Align.center);
             }
             batch.end();
-            if (state[RustFpsBridge.RELOADING] > 0.5f) {
-                float reloadWidth = Math.min(width * 0.22f, 230.0f * uiScale);
-                float reloadX = (width - reloadWidth) * 0.5f;
-                float reloadY = height * 0.135f;
-                shapes.setProjectionMatrix(hudCamera.combined);
-                shapes.begin(ShapeRenderer.ShapeType.Filled);
-                shapes.setColor(0.025f, 0.028f, 0.030f, 0.90f);
-                shapes.rect(reloadX, reloadY, reloadWidth, 4.0f * uiScale);
-                shapes.setColor(0.67f, 0.59f, 0.40f, 0.98f);
-                shapes.rect(reloadX, reloadY, reloadWidth
-                        * clamp(state[RustFpsBridge.RELOAD_PROGRESS], 0.0f, 1.0f),
-                        4.0f * uiScale);
-                shapes.end();
-            }
-            if (damageFlashSeconds > 0.0f) {
-                float alpha = Math.min(0.34f, damageFlashSeconds * 0.75f);
-                shapes.setProjectionMatrix(hudCamera.combined);
-                shapes.begin(ShapeRenderer.ShapeType.Filled);
-                shapes.setColor(0.48f, 0.055f, 0.035f, alpha);
-                shapes.rect(0.0f, 0.0f, 5.0f * uiScale, height);
-                shapes.rect(width - 5.0f * uiScale, 0.0f, 5.0f * uiScale, height);
-                shapes.end();
-            }
+            drawMenuButtons(width, height);
         }
 
         private void updateTacticalFeedback(float[] state, float deltaSeconds) {
@@ -2652,40 +2476,36 @@ public final class RustFpsScene extends PixelScene {
             float playerX = state[RustFpsBridge.PLAYER_X];
             float playerY = state[RustFpsBridge.PLAYER_Y];
             float yaw = state[RustFpsBridge.PLAYER_YAW];
-            float nearestDistance = Float.MAX_VALUE;
             int alive = 0;
             for (int i = 0; i < count; i++) {
-                int base = RustFpsBridge.ENEMY_DATA_START
-                        + i * RustFpsBridge.ENEMY_DATA_STRIDE;
+                int base = RustFpsBridge.ENEMY_DATA_START + i * RustFpsBridge.ENEMY_DATA_STRIDE;
                 if (state[base + 3] < 0.5f) continue;
                 alive++;
                 float dx = state[base] - playerX;
                 float dy = state[base + 1] - playerY;
                 float distance = (float)Math.sqrt(dx * dx + dy * dy);
-                if (distance < nearestDistance) {
-                    nearestDistance = distance;
-                }
                 float relative = (float)Math.atan2(dx, dy) - yaw;
                 float markerX = width * 0.5f
-                        + (float)Math.sin(relative) * Math.min(width * 0.22f, 190.0f * uiScale);
-                targetFont.setColor(new Color(0.72f, 0.34f, 0.25f,
-                        Math.max(0.35f, 1.0f - distance / 18.0f)));
-                targetFont.draw(targetBatch, "!", markerX, height * 0.94f);
+                        + (float)Math.sin(relative) * Math.min(width * 0.16f, 130.0f * uiScale);
+                targetFont.setColor(0.72f, 0.34f, 0.25f,
+                        Math.max(0.35f, 1.0f - distance / 18.0f));
+                targetFont.draw(targetBatch, "!", markerX, height * 0.916f);
             }
-            targetFont.setColor(new Color(0.69f, 0.67f, 0.60f, 0.90f));
-            targetFont.draw(targetBatch, "CONTACTS " + alive,
-                    width * 0.5f - 43.0f * uiScale, height * 0.975f);
+            targetFont.setColor(0.80f, 0.77f, 0.68f, 0.95f);
+            String contacts = "CONTACTS " + alive
+                    + (activeLevelSnapshot == null ? "" : "/" + activeLevelSnapshot.totalEnemies);
+            if (confirmedKills > 0) contacts += "   KILLS " + confirmedKills;
+            drawLabel(targetBatch, targetFont, contacts, FpsHudLayout.CONTACTS, width, height);
         }
 
         private void drawTargetReadout(SpriteBatch targetBatch, BitmapFont targetFont,
-                float[] state, float width, float height, float uiScale) {
+                float[] state, float width, float height) {
             int count = Math.max(0, Math.min(RustFpsBridge.MAX_ENEMIES,
                     (int)state[RustFpsBridge.ENEMY_COUNT]));
             float nearest = Float.MAX_VALUE;
             float nearestHp = 0.0f;
             for (int i = 0; i < count; i++) {
-                int base = RustFpsBridge.ENEMY_DATA_START
-                        + i * RustFpsBridge.ENEMY_DATA_STRIDE;
+                int base = RustFpsBridge.ENEMY_DATA_START + i * RustFpsBridge.ENEMY_DATA_STRIDE;
                 if (state[base + 3] < 0.5f) continue;
                 float dx = state[base] - state[RustFpsBridge.PLAYER_X];
                 float dy = state[base + 1] - state[RustFpsBridge.PLAYER_Y];
@@ -2696,11 +2516,10 @@ public final class RustFpsScene extends PixelScene {
                 }
             }
             if (nearest < Float.MAX_VALUE) {
-                targetFont.setColor(new Color(0.72f, 0.70f, 0.63f, 0.92f));
-                targetFont.draw(targetBatch,
-                        String.format(java.util.Locale.ROOT, "NEAREST  %.1fm  /  HP %.0f",
-                                nearest, nearestHp),
-                        width * 0.5f - 78.0f * uiScale, height * 0.105f);
+                targetFont.setColor(0.72f, 0.70f, 0.63f, 0.92f);
+                drawLabel(targetBatch, targetFont,
+                        String.format(java.util.Locale.ROOT, "NEAREST %.1fm / HP %.0f", nearest, nearestHp),
+                        width * 0.28f, height * 0.294f, width * 0.42f, Align.center);
             }
         }
 
@@ -2814,118 +2633,91 @@ public final class RustFpsScene extends PixelScene {
             }
         }
 
-        private void drawRadioUi(int width, int height) {
-            float sx = Math.max(1.0f, width / 1536.0f);
-            float sy = Math.max(1.0f, height / 691.0f);
+        private void setupRadioHud(float width, float height) {
             radioUiBatch.getProjectionMatrix().setToOrtho2D(0, 0, width, height);
             radioUiShapes.setProjectionMatrix(radioUiBatch.getProjectionMatrix());
+        }
 
-            float slotW = width * FPS_QUICKSLOT_WIDTH;
-            float slotH = height * FPS_QUICKSLOT_HEIGHT;
-            float slotGap = width * FPS_QUICKSLOT_GAP;
-            float slotY = height * (1.0f - FPS_QUICKSLOT_TOP - FPS_QUICKSLOT_HEIGHT);
-            float slotX = width * FPS_QUICKSLOT_LEFT;
+        private void drawQuickSlots(float width, float height) {
+            setupRadioHud(width, height);
+            radioUiFont.getData().setScale(Math.max(0.85f, height / 360.0f * 0.76f));
             radioUiShapes.begin(ShapeRenderer.ShapeType.Filled);
             for (int slot = 0; slot < QuickSlot.SIZE; slot++) {
-                float x = slotX + slot * (slotW + slotGap);
-                radioUiShapes.setColor(0.008f, 0.009f, 0.012f, 0.92f);
-                radioUiShapes.rect(x, slotY, slotW, slotH);
-                radioUiShapes.setColor(0.31f, 0.30f, 0.27f, 0.82f);
-                radioUiShapes.rect(x, slotY, slotW, 1.4f * sy);
-            }
-            radioUiShapes.end();
-            radioUiShapes.begin(ShapeRenderer.ShapeType.Line);
-            for (int slot = 0; slot < QuickSlot.SIZE; slot++) {
-                float x = slotX + slot * (slotW + slotGap);
-                if (assigningQuickSlotItem != null) {
-                    radioUiShapes.setColor(0.76f, 0.59f, 0.30f, 1.0f);
-                } else {
-                    radioUiShapes.setColor(0.54f, 0.49f, 0.40f, 0.75f);
-                }
-                radioUiShapes.rect(x, slotY, slotW, slotH);
+                Item item = Dungeon.quickslot.getItem(slot);
+                boolean equipped = item instanceof EquipableItem && isCampaignGearEquipped(item);
+                boolean radioSelected = radioShopOpen && item instanceof OperatorRadio;
+                drawActionButton(radioUiShapes, FpsHudLayout.quickSlot(slot, QuickSlot.SIZE),
+                        width, height, assigningQuickSlotItem != null || equipped || radioSelected,
+                        radioSelected);
             }
             radioUiShapes.end();
 
             radioUiBatch.begin();
             for (int slot = 0; slot < QuickSlot.SIZE; slot++) {
-                float x = slotX + slot * (slotW + slotGap);
+                FpsHudLayout.Rect box = FpsHudLayout.quickSlot(slot, QuickSlot.SIZE);
+                float x = box.x(width);
+                float y = box.bottom(height);
+                float w = box.w(width);
+                float h = box.h(height);
                 Item item = Dungeon.quickslot.getItem(slot);
-                radioUiFont.setColor(0.73f, 0.72f, 0.68f, 1.0f);
-                radioUiFont.draw(radioUiBatch, Integer.toString(slot + 1), x + 4.0f * sx,
-                        slotY + slotH - 4.0f * sy);
+                float pad = Math.max(2.0f, height / 180.0f);
+                radioUiFont.setColor(0.72f, 0.70f, 0.64f, 0.94f);
+                radioUiFont.draw(radioUiBatch, Integer.toString(slot + 1), x + pad, y + h - pad);
                 if (item instanceof OperatorRadio && radioTexture != null) {
-                    radioUiBatch.draw(radioTexture, x + slotW * 0.31f, slotY + slotH * 0.16f,
-                            slotW * 0.38f, slotH * 0.62f);
+                    float iconH = h * 0.73f;
+                    float iconW = Math.min(w * 0.53f, iconH * (64.0f / 96.0f));
+                    radioUiBatch.draw(radioTexture, x + (w - iconW) * 0.50f,
+                            y + (h - iconH) * 0.50f, iconW, iconH);
                 } else if (item != null) {
                     String label = item instanceof RadioMedkit ? "MED" : item.name();
                     if (!label.matches("\\p{ASCII}*")) label = item.getClass().getSimpleName();
-                    if (label.length() > 6) label = label.substring(0, 6);
-                    radioUiFont.draw(radioUiBatch, label, x + 5.0f * sx, slotY + slotH * 0.42f);
+                    radioUiFont.setColor(0.90f, 0.86f, 0.74f, 1.0f);
+                    drawLabel(radioUiBatch, radioUiFont, label, x + pad, y + h * 0.49f,
+                            w - 2.0f * pad, Align.center);
                 }
                 if (item instanceof EquipableItem && isCampaignGearEquipped(item)) {
-                    radioUiFont.setColor(0.88f, 0.73f, 0.45f, 1.0f);
-                    radioUiFont.draw(radioUiBatch, "W", x + slotW - 12.0f * sx,
-                            slotY + slotH - 4.0f * sy);
+                    radioUiFont.setColor(0.89f, 0.72f, 0.46f, 1.0f);
+                    drawLabel(radioUiBatch, radioUiFont, "W", x + pad, y + h - pad,
+                            w - 2.0f * pad, Align.right);
                 }
             }
             radioUiBatch.end();
+        }
 
-            if (!radioShopOpen) {
-                return;
-            }
-
-            float panelW = width * 0.34f;
-            float panelH = height * 0.57f;
-            float panelX = (width - panelW) * 0.5f;
-            float panelY = height * 0.22f;
+        private void drawRadioUi(float width, float height) {
+            setupRadioHud(width, height);
+            radioUiFont.getData().setScale(Math.max(0.85f, height / 360.0f * 0.89f));
+            FpsHudLayout.Rect panel = FpsHudLayout.RADIO;
+            float panelX = panel.x(width);
+            float panelY = panel.bottom(height);
+            float panelW = panel.w(width);
+            float panelH = panel.h(height);
+            float pad = width * 0.014f;
             radioUiShapes.begin(ShapeRenderer.ShapeType.Filled);
-            radioUiShapes.setColor(0.006f, 0.007f, 0.010f, 0.97f);
+            radioUiShapes.setColor(0.012f, 0.013f, 0.016f, 0.52f);
+            radioUiShapes.rect(0.0f, 0.0f, width, height);
+            radioUiShapes.setColor(0.018f, 0.020f, 0.022f, 0.97f);
             radioUiShapes.rect(panelX, panelY, panelW, panelH);
-            radioUiShapes.setColor(0.22f, 0.21f, 0.19f, 0.92f);
-            radioUiShapes.rect(panelX, panelY + panelH - 2.0f * sy, panelW, 2.0f * sy);
-            radioUiShapes.setColor(0.34f, 0.045f, 0.035f, 0.85f);
-            for (int stripe = 0; stripe < 8; stripe++) {
-                float stripeY = panelY + panelH * 0.56f + stripe * 2.2f * sy;
-                radioUiShapes.rect(panelX + panelW * 0.34f, stripeY,
-                        panelW * (0.44f + 0.04f * (stripe % 3)), 1.0f * sy);
-            }
-            float ammoX = width * RADIO_AMMO_LEFT;
-            float ammoY = height * (1.0f - RADIO_AMMO_TOP - RADIO_OFFER_HEIGHT);
-            float medX = width * RADIO_MEDKIT_LEFT;
-            float medY = height * (1.0f - RADIO_MEDKIT_TOP - RADIO_OFFER_HEIGHT);
-            radioUiShapes.setColor(0.035f, 0.038f, 0.043f, 0.98f);
-            radioUiShapes.rect(ammoX, ammoY, width * RADIO_OFFER_WIDTH, height * RADIO_OFFER_HEIGHT);
-            radioUiShapes.rect(medX, medY, width * RADIO_OFFER_WIDTH, height * RADIO_OFFER_HEIGHT);
-            radioUiShapes.end();
-            radioUiShapes.begin(ShapeRenderer.ShapeType.Line);
-            radioUiShapes.setColor(0.56f, 0.51f, 0.43f, 0.88f);
-            radioUiShapes.rect(panelX, panelY, panelW, panelH);
-            radioUiShapes.rect(ammoX, ammoY, width * RADIO_OFFER_WIDTH, height * RADIO_OFFER_HEIGHT);
-            radioUiShapes.rect(medX, medY, width * RADIO_OFFER_WIDTH, height * RADIO_OFFER_HEIGHT);
+            drawActionButton(radioUiShapes, FpsHudLayout.RADIO_AMMO, width, height, false, false);
+            drawActionButton(radioUiShapes, FpsHudLayout.RADIO_MEDKIT, width, height, false, false);
+            drawActionButton(radioUiShapes, FpsHudLayout.RADIO_CLOSE, width, height, true, false);
             radioUiShapes.end();
 
             radioUiBatch.begin();
-            radioUiFont.setColor(0.78f, 0.77f, 0.72f, 1.0f);
-            radioUiFont.draw(radioUiBatch, "WOLF COMMAND / FIELD RADIO", panelX + 18.0f * sx,
-                    panelY + panelH - 22.0f * sy);
-            radioUiFont.draw(radioUiBatch, "ENCRYPTED CHANNEL 03  /  STATIC LINK", panelX + 18.0f * sx,
-                    panelY + panelH - 42.0f * sy);
-            if (radioTexture != null) {
-                radioUiBatch.draw(radioTexture, panelX + panelW * 0.08f,
-                        panelY + panelH * 0.43f, panelW * 0.23f, panelH * 0.43f);
-            }
-            radioUiFont.draw(radioUiBatch, "AMMO RESUPPLY  /  30 ROUNDS  /  25 GOLD",
-                    ammoX + 9.0f * sx, ammoY + height * RADIO_OFFER_HEIGHT * 0.60f);
-            radioUiFont.draw(radioUiBatch, "FIELD MEDKIT  /  UP TO +40 HP  /  35 GOLD",
-                    medX + 9.0f * sx, medY + height * RADIO_OFFER_HEIGHT * 0.60f);
-            radioUiFont.draw(radioUiBatch, "GOLD RESERVE: " + Dungeon.gold,
-                    panelX + 18.0f * sx, panelY + panelH * 0.31f);
-            radioUiFont.draw(radioUiBatch, radioShopStatus,
-                    panelX + 18.0f * sx, panelY + panelH * 0.22f);
-            radioUiFont.draw(radioUiBatch, "TAP RADIO QUICK SLOT TO CLOSE",
-                    panelX + 18.0f * sx, panelY + 18.0f * sy);
+            radioUiFont.setColor(0.90f, 0.86f, 0.76f, 1.0f);
+            drawLabel(radioUiBatch, radioUiFont, "FIELD RADIO  /  GOLD " + Dungeon.gold,
+                    panelX + pad, height * 0.785f, panelW - 2.0f * pad, Align.center);
+            radioUiFont.setColor(0.70f, 0.66f, 0.58f, 1.0f);
+            drawLabel(radioUiBatch, radioUiFont, radioShopStatus,
+                    panelX + pad, height * 0.712f, panelW - 2.0f * pad, Align.center);
+            radioUiFont.setColor(0.88f, 0.83f, 0.69f, 1.0f);
+            drawLabel(radioUiBatch, radioUiFont, "AMMO +30 / 25 GOLD",
+                    FpsHudLayout.RADIO_AMMO, width, height);
+            drawLabel(radioUiBatch, radioUiFont, "MEDKIT / 35 GOLD",
+                    FpsHudLayout.RADIO_MEDKIT, width, height);
+            drawLabel(radioUiBatch, radioUiFont, "CLOSE RADIO", FpsHudLayout.RADIO_CLOSE, width, height);
             radioUiBatch.end();
-            Script.unuse();
+            drawQuickSlots(width, height);
         }
 
         private void disposeRadioUi() {
@@ -2954,7 +2746,7 @@ public final class RustFpsScene extends PixelScene {
                     : Math.max(0, (int)state[RustFpsBridge.BACKPACK_CAPACITY]);
             float uiScale = Math.max(1.0f, height / 360.0f);
             float panelWidth = Math.min(width * 0.72f, 560.0f * uiScale);
-            float panelHeight = Math.min(height * 0.76f, 580.0f * uiScale);
+            float panelHeight = Math.min(height * FpsHudLayout.PACK_HEIGHT, 580.0f * uiScale);
             float panelX = (width - panelWidth) * 0.5f;
             float panelY = (height - panelHeight) * 0.5f;
             float rowHeight = 27.0f * uiScale;
@@ -3106,10 +2898,19 @@ public final class RustFpsScene extends PixelScene {
         }
 
         private void drawFailure(float width, float height) {
+            positionInteractionLabel(null);
             Gdx.gl.glClearColor(0.075f, 0.018f, 0.018f, 1.0f);
             Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
+            hudCamera.setToOrtho(false, width, height);
+            shapes.setProjectionMatrix(hudCamera.combined);
+            batch.setProjectionMatrix(hudCamera.combined);
+            shapes.begin(ShapeRenderer.ShapeType.Filled);
+            drawActionButton(shapes, FpsHudLayout.EXIT, width, height, true, false);
+            shapes.end();
+
             batch.begin();
             font.setColor(Color.WHITE);
+            drawLabel(batch, font, "EXIT", FpsHudLayout.EXIT, width, height);
 
             StringWriter trace = new StringWriter();
             runtimeFailure.printStackTrace(new PrintWriter(trace));
@@ -3121,7 +2922,7 @@ public final class RustFpsScene extends PixelScene {
             for (int i = 0; i < visibleLineCount; i++) {
                 visibleTrace.append(traceLines[i]).append('\n');
             }
-            font.draw(batch, visibleTrace, width * 0.035f, height * 0.94f,
+            font.draw(batch, visibleTrace, width * 0.035f, height * 0.845f,
                     width * 0.93f, Align.left, true);
             batch.end();
         }

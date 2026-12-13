@@ -1,5 +1,6 @@
 package com.shatteredpixel.shatteredpixeldungeon.utils;
 
+import com.badlogic.gdx.Gdx;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsLevelSnapshot;
 import com.watabou.utils.RuntimeDiagnostics;
 
@@ -385,6 +386,9 @@ public final class RustFpsBridge implements AutoCloseable {
             nativeAudioAvailable = true;
         } catch (LinkageError | RuntimeException error) {
             nativeAudioAvailable = false;
+            if (Gdx.app != null) {
+                Gdx.app.error("RustFpsBridge", "Could not load the Android FPS audio library", error);
+            }
         }
         return nativeAudioAvailable;
     }
@@ -437,9 +441,6 @@ public final class RustFpsBridge implements AutoCloseable {
                                           byte[] shotOne, byte[] shotTwo,
                                           byte[] shotThree, byte[] shotFour,
                                           byte[] saigaShot,
-                                          byte[] casingOne, byte[] casingTwo,
-                                          byte[] casingThree, byte[] casingFour,
-                                          byte[] casingFive, byte[] shotgunCasing,
                                           byte[] footstepOne,
                                           byte[] footstepTwo, byte[] footstepThree,
                                           byte[] footstepFour, byte[] footstepFive,
@@ -448,13 +449,21 @@ public final class RustFpsBridge implements AutoCloseable {
         if (!ensureNativeAudioLibraryLoaded()) {
             return false;
         }
+        // A native mixer startup exception is reported by FpsAudio. Do not
+        // treat a failed scene initialization as a permanent library failure.
         try {
+            // The reserved JNI argument slots keep the ABI stable; casing audio
+            // is disabled and the Rust mixer never reads these arrays.
+            byte[] mutedCasing = new byte[0];
             return nativeInitializeAudio(androidContext, shotOne, shotTwo, shotThree, shotFour,
-                    saigaShot, casingOne, casingTwo, casingThree, casingFour, casingFive,
-                    shotgunCasing, footstepOne, footstepTwo, footstepThree, footstepFour,
+                    saigaShot, mutedCasing, mutedCasing, mutedCasing, mutedCasing,
+                    mutedCasing, mutedCasing, footstepOne, footstepTwo, footstepThree, footstepFour,
                     footstepFive, footstepSix, reload, mechanicalClick);
-        } catch (LinkageError | RuntimeException error) {
+        } catch (LinkageError error) {
             nativeAudioAvailable = false;
+            if (Gdx.app != null) {
+                Gdx.app.error("RustFpsBridge", "FPS audio JNI linkage failed", error);
+            }
             return false;
         }
     }
