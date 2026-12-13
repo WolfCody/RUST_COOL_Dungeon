@@ -691,6 +691,15 @@ impl FpsRuntime {
             if resolution.target_died {
                 enemy.brain.mark_dead();
                 self.adrenaline.register_kill();
+            } else {
+                // Confirmed body hits interrupt attack windups; precision
+                // headshots produce a longer stagger without adding damage.
+                let stagger_seconds = if hit_damage > impact.damage {
+                    0.28
+                } else {
+                    0.16
+                };
+                enemy.brain.apply_hit_stagger(stagger_seconds);
             }
             damage.push(FpsDamageFeedback::from_resolution(event, resolution));
         }
@@ -1205,6 +1214,40 @@ mod tests {
             player_defense_roll_multiplier: 1.0,
             enemy_attack_roll_multipliers: &[],
         }
+    }
+
+    #[test]
+    fn confirmed_player_hit_interrupts_enemy_attack_windup() {
+        let player =
+            PlayerController::new(Vec2::new(10.0, 10.0), 0.0, ControllerConfig::default()).unwrap();
+        let player_health = FpsTargetState::new(1, CharacterVitals::new(100, 100));
+        let weapon = WeaponState::new(AK47_GAMEPLAY_PROFILE, 3, 30).unwrap();
+        let config = EnemyConfig {
+            attack_range: 5.0,
+            attack_windup_seconds: 1.0,
+            ..EnemyConfig::default()
+        };
+        let brain = EnemyBrain::new(7, Vec2::new(10.0, 14.0), config).unwrap();
+        let health = FpsTargetState::new(7, CharacterVitals::new(100, 100));
+        let enemy = FpsEnemyUnit::new(brain, health, 0.4, 0.68, 0.8).unwrap();
+        let mut game = FpsRuntime::new(player, player_health, weapon, COMBAT, vec![enemy]).unwrap();
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let senses = [FpsEnemySense {
+            enemy_id: 7,
+            player_visible: true,
+            magic_bolt_path_clear: true,
+            noise: None,
+        }];
+
+        let windup = game.step(input(0.01, false, &senses, None), collision).unwrap();
+        assert_eq!(windup.enemies[0].brain.mode, EnemyMode::WindingUp);
+
+        let hit = game.step(input(STEP, true, &senses, None), collision).unwrap();
+        assert_eq!(hit.damage.len(), 1);
+        assert_eq!(hit.enemies[0].brain.mode, EnemyMode::Recovering);
+        assert!(!hit.enemies[0].brain.attack_windup_started);
+        assert!(hit.enemies[0].brain.attack.is_none());
     }
 
     #[test]
