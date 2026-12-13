@@ -1753,11 +1753,12 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 int weapon = resident.role.weaponImage();
                 if (weapon >= 0) {
                     // Separate visual-only item billboard, slightly in front of the body.
-                    FpsEnemySpriteCatalog.Sheet gear = FpsEnemySpriteCatalog.TOWN_WEAPON;
+                    boolean rifle = resident.role.isGuard();
+                    FpsEnemySpriteCatalog.Sheet gear = rifle ? FpsEnemySpriteCatalog.TOWN_RIFLE : FpsEnemySpriteCatalog.TOWN_WEAPON;
                     float dx = playerX - x;
                     float dy = playerY - y;
                     float distance = Math.max(0.001f, (float)Math.sqrt(dx * dx + dy * dy));
-                    appendEnemySpriteBillboard(enemySpriteBatch(gear), gear, weapon, false,
+                    appendEnemySpriteBillboard(enemySpriteBatch(gear), gear, rifle ? 0 : weapon, false,
                             x + rightX * 0.27f + dx / distance * 0.045f,
                             y + rightY * 0.27f + dy / distance * 0.045f,
                             floorZ + 0.32f, rightX, rightY);
