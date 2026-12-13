@@ -260,7 +260,13 @@ pub fn build_campaign_grid_mesh(
             let car_cell =
                 (10..14).contains(&x) && car_row.is_some_and(|row| (row..row + 2).contains(&y));
             if !car_cell && ((solid[index] && tile != 5) || matches!(tile, 11 | 24)) {
-                append_environment_prop(&mut vertices, x, y, floor, tile, depth)?;
+                if !(depth == 0
+                    && surface_car_row(width, height).is_some()
+                    && solid[index]
+                    && append_town_furniture(&mut vertices, x, y, floor, tile)?)
+                {
+                    append_environment_prop(&mut vertices, x, y, floor, tile, depth)?;
+                }
             }
 
             let material = wall_color(render_tile);
@@ -957,6 +963,91 @@ fn append_profile(
     Ok(())
 }
 
+// Replace only existing blocked furniture cells. The map and collision remain
+// authoritative, including on old saves; no new obstacles enter the driving lanes.
+fn append_town_furniture(
+    vertices: &mut Vec<f32>,
+    x: usize,
+    y: usize,
+    floor: f32,
+    tile: i32,
+) -> Result<bool, WorldMeshError> {
+    let wood = [0.34, 0.20, 0.095, PROP_MATERIAL];
+    let trim = [0.19, 0.105, 0.055, PROP_MATERIAL];
+    let cloth = [0.45, 0.48, 0.40, PROP_MATERIAL];
+    let mut part = |min: [f32; 3], max: [f32; 3], color| {
+        append_solid_box(
+            vertices,
+            [x as f32 + min[0], y as f32 + min[1], floor + min[2]],
+            [x as f32 + max[0], y as f32 + max[1], floor + max[2]],
+            color,
+        )
+    };
+    match (x, y, tile) {
+        // Archive: open-front bookcase with individual books and shelf boards.
+        (17..=21, 3, 27) | (17 | 21, 5, 27) => {
+            part([0.10, 0.12, 0.0], [0.18, 0.88, 1.80], trim)?;
+            part([0.82, 0.12, 0.0], [0.90, 0.88, 1.80], trim)?;
+            part([0.18, 0.12, 0.0], [0.82, 0.20, 1.80], trim)?;
+            for z in [0.08, 0.62, 1.16, 1.72] {
+                part([0.18, 0.20, z], [0.82, 0.88, z + 0.08], wood)?;
+            }
+            for z in [0.16, 0.70, 1.24] {
+                for (i, color) in [
+                    [0.31, 0.13, 0.10, PROP_MATERIAL],
+                    [0.16, 0.28, 0.20, PROP_MATERIAL],
+                    [0.36, 0.29, 0.14, PROP_MATERIAL],
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    let left = 0.23 + i as f32 * 0.18;
+                    part([left, 0.24, z], [left + 0.13, 0.70, z + 0.37], color)?;
+                }
+            }
+        }
+        // Clinic: short examination cot with mattress and pillow.
+        (3, 14, 13) => {
+            part([0.10, 0.06, 0.24], [0.90, 0.94, 0.36], trim)?;
+            part([0.12, 0.08, 0.36], [0.88, 0.92, 0.49], cloth)?;
+            part(
+                [0.20, 0.12, 0.49],
+                [0.80, 0.33, 0.58],
+                [0.67, 0.65, 0.55, PROP_MATERIAL],
+            )?;
+            for a in [0.13, 0.77] {
+                for b in [0.10, 0.78] {
+                    part([a, b, 0.0], [a + 0.10, b + 0.10, 0.24], trim)?;
+                }
+            }
+        }
+        // Warehouse and tavern: boarded supply crates.
+        (7, 14, 13) | (17, 12, 13) => {
+            part([0.14, 0.14, 0.0], [0.86, 0.86, 0.66], wood)?;
+            for a in [0.12, 0.76] {
+                part([a, 0.12, 0.0], [a + 0.12, 0.88, 0.69], trim)?;
+            }
+            part([0.12, 0.12, 0.54], [0.88, 0.88, 0.62], trim)?;
+        }
+        // Tavern: freestanding table and backed chair in existing statue cells.
+        (17, 14, 25) | (21, 14, 25) => {
+            let table = x == 17;
+            let top = if table { 0.82 } else { 0.46 };
+            part([0.12, 0.12, top], [0.88, 0.88, top + 0.10], wood)?;
+            for a in [0.16, 0.74] {
+                for b in [0.16, 0.74] {
+                    part([a, b, 0.0], [a + 0.10, b + 0.10, top], trim)?;
+                }
+            }
+            if !table {
+                part([0.16, 0.76, 0.56], [0.84, 0.86, 1.04], trim)?;
+            }
+        }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
 fn append_environment_prop(
     vertices: &mut Vec<f32>,
     x: usize,
@@ -1358,6 +1449,26 @@ mod tests {
             solid[y * width + width - 1] = true;
         }
         solid
+    }
+
+    #[test]
+    fn town_furniture_uses_opaque_bounded_geometry_and_respects_tile_identity() {
+        for (x, y, tile) in [(17, 3, 27), (3, 14, 13), (7, 14, 13), (17, 14, 25), (21, 14, 25)] {
+            let mut vertices = Vec::new();
+            assert!(append_town_furniture(&mut vertices, x, y, 0.25, tile).unwrap());
+            assert!(vertices.len() >= 4 * 36 * WORLD_VERTEX_STRIDE);
+            assert!(vertices.chunks_exact(WORLD_VERTEX_STRIDE).all(|v| {
+                (x as f32..=x as f32 + 1.0).contains(&v[0])
+                    && (y as f32..=y as f32 + 1.0).contains(&v[1])
+                    && (0.25..=2.1).contains(&v[2])
+                    && v[11] == PROP_MATERIAL
+                    && v.iter().all(|value| value.is_finite())
+            }));
+        }
+        let mut vertices = Vec::new();
+        assert!(!append_town_furniture(&mut vertices, 17, 3, 1.0, 25).unwrap());
+        assert!(!append_town_furniture(&mut vertices, 12, 35, 0.0, 25).unwrap());
+        assert!(vertices.is_empty());
     }
 
     #[test]
