@@ -2512,20 +2512,22 @@ impl BodycamViewmodelLag {
             return Ok(());
         }
 
-        let mut yaw_delta = yaw_radians - self.previous_yaw;
-        while yaw_delta > core::f32::consts::PI {
-            yaw_delta -= core::f32::consts::TAU;
+        // Widen before subtracting: even finite f32 angles can overflow their
+        // difference. Modulo avoids unbounded loops for large rotations.
+        let mut yaw_delta =
+            (f64::from(yaw_radians) - f64::from(self.previous_yaw)) % core::f64::consts::TAU;
+        if yaw_delta > core::f64::consts::PI {
+            yaw_delta -= core::f64::consts::TAU;
+        } else if yaw_delta < -core::f64::consts::PI {
+            yaw_delta += core::f64::consts::TAU;
         }
-        while yaw_delta < -core::f32::consts::PI {
-            yaw_delta += core::f32::consts::TAU;
-        }
-        let pitch_delta = pitch_radians - self.previous_pitch;
+        let pitch_delta = f64::from(pitch_radians) - f64::from(self.previous_pitch);
         self.previous_yaw = yaw_radians;
         self.previous_pitch = pitch_radians;
 
-        let inverse_dt = delta_seconds.recip();
-        let yaw_rate = yaw_delta * inverse_dt;
-        let pitch_rate = pitch_delta * inverse_dt;
+        // Divide before narrowing to avoid 0 * infinity for tiny positive dt.
+        let yaw_rate = (yaw_delta / f64::from(delta_seconds)) as f32;
+        let pitch_rate = (pitch_delta / f64::from(delta_seconds)) as f32;
         self.yaw.advance(
             (yaw_rate * 0.028).clamp(-0.105, 0.105),
             delta_seconds,
@@ -3711,6 +3713,29 @@ mod tests {
             let forward_offset = dot3(sub3(origin, camera_position), basis.forward);
             assert!((forward_offset - expected_forward_offset).abs() < 0.0001);
         }
+    }
+
+    #[test]
+    fn bodycam_lag_handles_extreme_finite_angles_without_hanging() {
+        let mut lag = BodycamViewmodelLag::default();
+        lag.advance(-f32::MAX, -f32::MAX, 1.0 / 120.0).unwrap();
+        lag.advance(f32::MAX, f32::MAX, 1.0 / 120.0).unwrap();
+        lag.advance(f32::MAX, f32::MAX, f32::from_bits(1))
+            .unwrap();
+        let offsets = lag.offsets();
+        assert!(offsets.yaw.is_finite());
+        assert!(offsets.pitch.is_finite());
+        assert!(offsets.roll.is_finite());
+        assert!(offsets.lateral.is_finite());
+        assert!(offsets.vertical.is_finite());
+    }
+
+    #[test]
+    fn bodycam_lag_uses_shortest_rotation_across_yaw_wrap() {
+        let mut lag = BodycamViewmodelLag::default();
+        lag.advance(3.13, 0.0, 1.0 / 120.0).unwrap();
+        lag.advance(-3.13, 0.0, 1.0 / 120.0).unwrap();
+        assert!(lag.offsets().yaw > 0.0);
     }
 
     #[test]
