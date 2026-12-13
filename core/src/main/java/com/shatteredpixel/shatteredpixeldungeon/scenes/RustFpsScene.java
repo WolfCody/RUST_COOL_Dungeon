@@ -502,11 +502,15 @@ public final class RustFpsScene extends PixelScene {
         } else if (item instanceof RadioMedkit) {
             useRadioMedkitInternal((RadioMedkit)item);
         } else if (item instanceof EquipableItem) {
-            if (equipCampaignItem((EquipableItem)item)) {
-                radioShopStatus = backpackStatus;
-            } else {
-                radioShopStatus = backpackStatus;
-            }
+            equipCampaignItem((EquipableItem)item);
+            radioShopStatus = backpackStatus;
+        } else if (item instanceof Bag && Dungeon.hero.belongings.contains(item)) {
+            inventoryOpen = true;
+            backpackView = Dungeon.hero.belongings.backpack;
+            backpackBagStack.clear();
+            selectedBackpackIndex = -1;
+            backpackScrollOffset = 0;
+            openSelectedQuickSlotBag((Bag)item);
         } else if (item != null) {
             radioShopStatus = "NO SAFE FPS ACTION FOR THIS QUICK SLOT ITEM";
         }
@@ -1051,6 +1055,20 @@ public final class RustFpsScene extends PixelScene {
         return false;
     }
 
+    private void openSelectedQuickSlotBag(Bag bag) {
+        if (bag == null || Dungeon.hero == null || Dungeon.hero.belongings == null
+                || !Dungeon.hero.belongings.contains(bag) || backpackView == null) {
+            backpackStatus = "CONTAINER IS NO LONGER AVAILABLE";
+            return;
+        }
+        backpackBagStack.add(backpackView);
+        backpackView = bag;
+        selectedBackpackIndex = -1;
+        backpackScrollOffset = 0;
+        assigningQuickSlotItem = null;
+        backpackStatus = "OPENED " + bag.name().toUpperCase(java.util.Locale.ROOT);
+    }
+
     private boolean isRootBackpackView() {
         return Dungeon.hero != null && Dungeon.hero.belongings != null
                 && backpackView == Dungeon.hero.belongings.backpack
@@ -1328,6 +1346,10 @@ public final class RustFpsScene extends PixelScene {
             return;
         }
         Hero hero = Dungeon.hero;
+        if (!item.actions(hero).contains(Item.AC_DROP)) {
+            backpackStatus = "THIS ITEM CANNOT BE DROPPED";
+            return;
+        }
         if (item instanceof EquipableItem && item.isEquipped(hero)) {
             if (!((EquipableItem)item).doUnequip(hero, true, false)) {
                 backpackStatus = "CANNOT DROP / CURSED EQUIPMENT";
@@ -2717,7 +2739,11 @@ public final class RustFpsScene extends PixelScene {
             radioUiShapes.begin(ShapeRenderer.ShapeType.Line);
             for (int slot = 0; slot < QuickSlot.SIZE; slot++) {
                 float x = slotX + slot * (slotW + slotGap);
-                radioUiShapes.setColor(0.54f, 0.49f, 0.40f, 0.75f);
+                if (assigningQuickSlotItem != null) {
+                    radioUiShapes.setColor(0.76f, 0.59f, 0.30f, 1.0f);
+                } else {
+                    radioUiShapes.setColor(0.54f, 0.49f, 0.40f, 0.75f);
+                }
                 radioUiShapes.rect(x, slotY, slotW, slotH);
             }
             radioUiShapes.end();
@@ -2868,8 +2894,11 @@ public final class RustFpsScene extends PixelScene {
             font.draw(batch, "FIELD PACK", panelX + 22.0f * uiScale,
                     panelY + panelHeight - 29.0f * uiScale);
             font.setColor(new Color(0.68f, 0.66f, 0.59f, 1.0f));
-            font.draw(batch, packCount + "/" + capacity + " PACK  /  " + wornCount + " WORN",
-                    panelX + panelWidth - 188.0f * uiScale,
+            String capacityLabel = isRootBackpackView()
+                    ? packCount + "/" + capacity + " PACK  /  " + wornCount + " WORN"
+                    : packCount + "/" + capacity + " SLOTS";
+            font.draw(batch, capacityLabel,
+                    panelX + panelWidth - (isRootBackpackView() ? 188.0f : 112.0f) * uiScale,
                     panelY + panelHeight - 29.0f * uiScale);
             font.setColor(new Color(0.48f, 0.49f, 0.46f, 1.0f));
             font.draw(batch, backpackBagStack.isEmpty()
