@@ -252,3 +252,10 @@ scrolls, wands and throwable items also remain gated: their existing code may
 start delayed turn-based buffs, target a cell, open a 2D confirmation window,
 or mutate world effects that Rust does not yet own. They must not be invoked
 through generic `Item.execute` from the FPS loop.
+
+
+Champion weapon handling is special-cased: if the primary weapon slot is free,
+the campaign weapon equips there; otherwise, if the secondary slot is free, it
+equips there. If both are occupied, the FPS action refuses the swap and asks the
+player to unequip one first. This preserves the original primary/secondary
+choice without opening the old 2D selection dialog.
