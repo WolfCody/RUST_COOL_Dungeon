@@ -1281,7 +1281,7 @@ public final class RustFpsScene extends PixelScene {
         }
 
         float rowHeight = 27.0f * uiScale;
-        float firstRowY = panelY + panelHeight - 91.0f * uiScale;
+        float firstRowY = panelY + panelHeight - 126.0f * uiScale;
         int row = (int)Math.floor((firstRowY + 17.0f * uiScale - bottomY) / rowHeight);
         int index = backpackScrollOffset + row;
         if (row >= 0 && index >= 0 && index < backpackDisplayCount()) {
@@ -2829,9 +2829,9 @@ public final class RustFpsScene extends PixelScene {
             float panelX = (width - panelWidth) * 0.5f;
             float panelY = (height - panelHeight) * 0.5f;
             float rowHeight = 27.0f * uiScale;
-            float firstRowY = panelY + panelHeight - 91.0f * uiScale;
+            float firstRowY = panelY + panelHeight - 126.0f * uiScale;
             int visibleRows = Math.max(1,
-                    (int)((panelHeight - 122.0f * uiScale) / rowHeight));
+                    (int)((panelHeight - 216.0f * uiScale) / rowHeight) + 1);
             backpackScrollOffset = Math.max(0, Math.min(backpackScrollOffset,
                     Math.max(0, count - visibleRows)));
 
