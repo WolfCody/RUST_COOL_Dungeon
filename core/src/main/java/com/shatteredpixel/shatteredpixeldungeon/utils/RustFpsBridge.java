@@ -144,6 +144,7 @@ public final class RustFpsBridge implements AutoCloseable {
     private final float[] state = new float[STATE_FLOATS];
     private float[] worldMeshVertices;
     private float[] doorPanelData;
+    private long doorPanelVersion = -1L;
     private long worldMeshRevision;
     private final float[] ak47GpuVertices;
     private final String[] backpackNames;
@@ -203,7 +204,8 @@ public final class RustFpsBridge implements AutoCloseable {
             throw new IllegalStateException("Rust FPS runtime did not create a session");
         }
 
-        int doorPanelFloatCount = nativeDoorPanelFloatCount(handle);
+        long initialDoorVersion = nativeDoorPanelVersion(handle);
+        int doorPanelFloatCount = initialDoorVersion < 0 ? -1 : (int)initialDoorVersion;
         if (doorPanelFloatCount < 0 || doorPanelFloatCount % DOOR_PANEL_FLOAT_STRIDE != 0
                 || doorPanelFloatCount > 65_536 * DOOR_PANEL_FLOAT_STRIDE) {
             close();
@@ -214,6 +216,7 @@ public final class RustFpsBridge implements AutoCloseable {
             close();
             throw new IllegalStateException("Rust door panel transform snapshot failed");
         }
+        doorPanelVersion = initialDoorVersion;
 
         RuntimeDiagnostics.mark("RustFpsBridge: native world mesh vertex count");
         int worldVertexCount = nativeWorldMeshVertexCount(handle);
@@ -334,7 +337,9 @@ public final class RustFpsBridge implements AutoCloseable {
     }
 
     private void refreshDoorPanelData() {
-        int requiredFloats = nativeDoorPanelFloatCount(handle);
+        long version = nativeDoorPanelVersion(handle);
+        if (version >= 0L && version == doorPanelVersion) return;
+        int requiredFloats = version < 0L ? -1 : (int)version;
         if (requiredFloats < 0 || requiredFloats % DOOR_PANEL_FLOAT_STRIDE != 0
                 || requiredFloats > 65_536 * DOOR_PANEL_FLOAT_STRIDE) {
             throw new IllegalStateException("Updated Rust door panel data has an invalid size");
@@ -345,6 +350,7 @@ public final class RustFpsBridge implements AutoCloseable {
         if (!nativeCopyDoorPanelData(handle, doorPanelData)) {
             throw new IllegalStateException("Updated Rust door panel transform copy failed");
         }
+        doorPanelVersion = version;
     }
 
     private void refreshWorldMeshIfChanged(float[] frameState) {
@@ -614,7 +620,7 @@ public final class RustFpsBridge implements AutoCloseable {
             int[] staticOccupiedCells, int[] tileTypes, int[] enemyData, int[] itemData,
             int[] backpackData, String backpackNames, float[] playerStatusEffects);
     private static native int nativeAk47TriangleCount();
-    private static native int nativeDoorPanelFloatCount(long handle);
+    private static native long nativeDoorPanelVersion(long handle);
     private static native boolean nativeCopyDoorPanelData(long handle, float[] output);
     private static native int nativeWorldMeshVertexCount(long handle);
     private static native boolean nativeCopyWorldMesh(long handle, float[] output);
