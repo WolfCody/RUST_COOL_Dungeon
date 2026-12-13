@@ -1510,7 +1510,7 @@ public final class RustFpsScene extends PixelScene {
 
         boolean sprint = Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT)
                 || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT);
-        if (Gdx.input.isKeyJustPressed(Input.Keys.I)) {
+        if (!radioShopOpen && Gdx.input.isKeyJustPressed(Input.Keys.I)) {
             setInventoryOpen(!inventoryOpen);
         }
         boolean flashlightToggle = flashlightTogglePressed
