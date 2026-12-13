@@ -23,14 +23,12 @@ package com.shatteredpixel.shatteredpixeldungeon.windows;
 
 import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
 import com.shatteredpixel.shatteredpixeldungeon.ShatteredPixelDungeon;
-import com.shatteredpixel.shatteredpixeldungeon.messages.Languages;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.PixelScene;
-import com.shatteredpixel.shatteredpixeldungeon.scenes.SupporterScene;
-import com.shatteredpixel.shatteredpixeldungeon.ui.Icons;
 import com.shatteredpixel.shatteredpixeldungeon.ui.RedButton;
 import com.shatteredpixel.shatteredpixeldungeon.ui.RenderedTextBlock;
 import com.shatteredpixel.shatteredpixeldungeon.ui.Window;
+import com.watabou.noosa.Image;
 
 public class WndSupportPrompt extends Window {
 
@@ -41,32 +39,24 @@ public class WndSupportPrompt extends Window {
 
 		int width = PixelScene.landscape() ? WIDTH_L : WIDTH_P;
 
-		IconTitle title = new IconTitle(Icons.get(Icons.SHPX), Messages.get(WndSupportPrompt.class, "title"));
+		Image wolf = new Image("ui/wolf_health_icon.png");
+		wolf.scale.set(16f / Math.max(wolf.width, wolf.height));
+		IconTitle title = new IconTitle(wolf, Messages.get(WndSupportPrompt.class, "wolf_title"));
 		title.setRect( 0, 0, width, 0 );
 		add(title);
 
-		String message = Messages.get(WndSupportPrompt.class, "intro");
-		message += "\n\n" + Messages.get(SupporterScene.class, "patreon_msg");
-		if (Messages.lang() != Languages.ENGLISH) {
-			message += "\n" + Messages.get(SupporterScene.class, "patreon_english");
-		}
-		message += "\n- Evan";
+		String message = Messages.get(WndSupportPrompt.class, "wolf_message");
 
 		RenderedTextBlock text = PixelScene.renderTextBlock( 6 );
 		text.text( message, width );
 		text.setPos( title.left(), title.bottom() + 4 );
 		add( text );
 
-		RedButton link = new RedButton(Messages.get(SupporterScene.class, "supporter_link")){
+		RedButton link = new RedButton(Messages.get(WndSupportPrompt.class, "wolf_youtube")){
 			@Override
 			protected void onClick() {
 				super.onClick();
-				String link = "https://www.patreon.com/ShatteredPixel";
-				//tracking codes, so that the website knows where this pageview came from
-				link += "?utm_source=shatteredpd";
-				link += "&utm_medium=supporter_prompt";
-				link += "&utm_campaign=ingame_link";
-				ShatteredPixelDungeon.platform.openURI(link);
+				ShatteredPixelDungeon.platform.openURI("https://youtube.com/@dzekiwolf");
 				SPDSettings.supportNagged(true);
 				WndSupportPrompt.super.hide();
 			}
