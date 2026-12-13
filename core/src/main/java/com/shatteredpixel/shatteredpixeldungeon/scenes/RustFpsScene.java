@@ -1198,7 +1198,6 @@ public final class RustFpsScene extends PixelScene {
         assigningQuickSlotItem = null;
         backpackStatus = "ASSIGNED TO QUICK SLOT " + (slot + 1);
         showFpsHudFeedback(backpackStatus);
-        syncCampaignWorldAfterInventoryMutation();
         return true;
     }
 
@@ -1323,6 +1322,7 @@ public final class RustFpsScene extends PixelScene {
         assigningQuickSlotItem = null;
         backpackStatus = "EQUIPPED: " + item.name().toUpperCase(java.util.Locale.ROOT);
         showFpsHudFeedback(backpackStatus);
+        syncCampaignWorldAfterInventoryMutation();
         return true;
     }
 
