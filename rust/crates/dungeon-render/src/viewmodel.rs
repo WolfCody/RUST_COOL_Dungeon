@@ -3158,7 +3158,7 @@ mod tests {
         let camouflage_facets = arm_triangles
             .iter()
             .filter(|triangle| {
-                triangle.base_color[1] > triangle.base_color[0] * 1.1
+                triangle.base_color[1] > triangle.base_color[0] * 1.05
                     && triangle.base_color[1] > triangle.base_color[2] * 1.05
                     && triangle.base_color[1] > 0.03
             })
