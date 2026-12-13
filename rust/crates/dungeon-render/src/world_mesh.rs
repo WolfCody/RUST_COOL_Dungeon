@@ -230,6 +230,24 @@ pub fn build_campaign_grid_mesh(
             if pits[index] {
                 append_ceiling(&mut vertices, x, y, ceiling, ceiling_tint)?;
                 append_pit_volume(&mut vertices, width, height, &pits, x, y, floor, tile)?;
+                // The pit shaft ends at the floor rim, not the ceiling. A full
+                // wall adjacent to a pit still needs its above-rim face, or the
+                // player sees straight through the solid cell into other rooms.
+                for (dx, dy) in [(-1_i32, 0_i32), (1, 0), (0, -1), (0, 1)] {
+                    append_edge(
+                        &mut vertices,
+                        width,
+                        height,
+                        &full_walls,
+                        x,
+                        y,
+                        floor,
+                        ceiling,
+                        dx,
+                        dy,
+                        wall_color(4),
+                    )?;
+                }
                 continue;
             }
 
@@ -379,7 +397,9 @@ pub fn build_campaign_grid_mesh(
     })
 }
 
-const STAIR_STONE: [f32; 4] = [0.17, 0.18, 0.19, 1.0];
+// Material marker prevents the flat/isometric stair sprite being painted
+// onto actual 3D treads or risers by the Android atlas adapter.
+const STAIR_STONE: [f32; 4] = [0.17, 0.18, 0.19, 0.75];
 
 /// Emit a closed five-strip-like stair volume: a top for every tread, its
 /// front riser, and both side silhouettes. The number of strips is data-driven
@@ -1711,6 +1731,30 @@ mod tests {
                     && vertex[5] > 0.9
             }));
         assert!(mesh.vertices.iter().any(|value| *value < -3.0));
+    }
+
+    #[test]
+    fn chasm_adjacent_to_solid_wall_has_above_rim_occlusion() {
+        let width = 4;
+        let height = 3;
+        let mut solid = vec![true; width * height];
+        let mut tiles = vec![4; width * height];
+        tiles[width + 1] = 0;
+        tiles[width + 3] = 1;
+        solid[width + 3] = false;
+        let floors = vec![0.0; width * height];
+        let ceilings = vec![2.8; width * height];
+        let mesh = build_grid_mesh(width, height, &solid, &tiles, &floors, &ceilings).unwrap();
+        assert!(
+            mesh.vertices.chunks_exact(WORLD_VERTEX_STRIDE).any(|v| {
+                (v[0] - 2.0).abs() < 0.001
+                    && v[1] >= 1.0
+                    && v[1] <= 2.0
+                    && v[2] > 2.7
+                    && v[3] < -0.9
+            }),
+            "the wall behind the pit must extend up to the ceiling"
+        );
     }
 
     #[test]

@@ -11,6 +11,9 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Vulnerable;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Weakness;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.DM300;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Pylon;
+import com.shatteredpixel.shatteredpixeldungeon.levels.CavesBossLevel;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.items.LostBackpack;
 import com.shatteredpixel.shatteredpixeldungeon.items.OperatorRadio;
@@ -220,7 +223,8 @@ public final class FpsLevelSnapshot {
 
         ArrayList<Mob> candidates = new ArrayList<>();
         for (Mob mob : level.mobs) {
-            if (mob == null || mob.alignment != Char.Alignment.ENEMY || !mob.isAlive()) {
+            if (mob == null || (mob.alignment != Char.Alignment.ENEMY
+                    && !(level instanceof CavesBossLevel && mob instanceof Pylon)) || !mob.isAlive()) {
                 continue;
             }
             if (mob.pos < 0 || mob.pos >= solid.length || solid[mob.pos]) {
@@ -241,6 +245,15 @@ public final class FpsLevelSnapshot {
             if (tengu != null) {
                 candidates.remove(tengu);
                 candidates.add(0, tengu);
+            }
+        }
+        // Like Tengu, DM-300 has a stable slot before the arena seal spawns him.
+        // Neutral pylons retain slots too, becoming live targets on activation.
+        if (level instanceof CavesBossLevel) {
+            DM300 boss = ((CavesBossLevel) level).fpsBoss();
+            if (boss != null) {
+                candidates.remove(boss);
+                candidates.add(0, boss);
             }
         }
         int selectedCount = Math.min(MAX_ENEMIES, candidates.size());
@@ -707,7 +720,7 @@ public final class FpsLevelSnapshot {
             }
             boolean managedByRust = false;
             for (Mob managed : managedEnemies) {
-                if (character == managed) {
+                if (character == managed && character.alignment == Char.Alignment.ENEMY) {
                     managedByRust = true;
                     break;
                 }
@@ -740,9 +753,9 @@ public final class FpsLevelSnapshot {
             result[offset] = cell % width;
             result[offset + 1] = cell / width;
             result[offset + 2] = mob != null && sourceLevel.mobs.contains(mob) && mob.isAlive()
-                    ? Math.max(1, mob.HP) : 0;
+                    && mob.alignment == Char.Alignment.ENEMY ? Math.max(1, mob.HP) : 0;
             result[offset + 3] = enemyData[offset + 3];
-            result[offset + 4] = enemyData[offset + 4];
+            result[offset + 4] = mob != null ? enemyVisualKind(mob) : enemyData[offset + 4];
         }
         return result;
     }
@@ -1013,6 +1026,7 @@ public final class FpsLevelSnapshot {
     }
 
     private static int enemyProfile(Mob mob) {
+        if (mob instanceof Pylon) return 0; // dedicated stationary native visual profile
         String name = mob.getClass().getSimpleName();
         // Profile 3 is a gameplay ability selector, separate from visual kind 9:
         // DM100 uses a ranged, one-second MAGIC_BOLT zap in the original game.

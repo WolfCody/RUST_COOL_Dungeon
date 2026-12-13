@@ -413,6 +413,7 @@ struct AndroidFpsSession {
     /// Per-cell opening animation; values are copied to reusable JNI frame data.
     door_progress: Vec<f32>,
     door_panel_data: Vec<f32>,
+    base_height_field: HeightField,
     height_field: HeightField,
     world_mesh: WorldMesh,
     world_mesh_revision: u64,
@@ -580,6 +581,97 @@ fn magic_bolt_reaches_target(snapshot: BallisticaSnapshot<'_>, source: Vec2, tar
     .is_ok_and(|line| line.collision_pos == target_cell)
 }
 
+// Derive modest real stair profiles from legacy terrain, preserving explicit
+// authored height profiles. Adjacent same-kind tiles form one coherent flight.
+fn campaign_stair_field(
+    width: usize,
+    height: usize,
+    solid: &[bool],
+    tiles: &[i32],
+    base: &HeightField,
+) -> Result<HeightField, String> {
+    let mut floors = base.floor_heights().to_vec();
+    let ceilings = base.ceiling_heights().to_vec();
+    let mut profiles = base.stair_profiles().to_vec();
+    let mut seen = vec![false; tiles.len()];
+    let kind = |tile: i32| match tile {
+        7 | 37 => 1,
+        8 | 22 => -1,
+        _ => 0,
+    };
+    // Prefer approaching from the south when multiple sides are equally open.
+    let dirs = [(0_i32, 1_i32), (0, -1), (1, 0), (-1, 0)];
+    let neighbour = |cell: usize, dx: i32, dy: i32| {
+        let x = (cell % width) as i32 + dx;
+        let y = (cell / width) as i32 + dy;
+        if x >= 0 && y >= 0 && x < width as i32 && y < height as i32 {
+            Some(y as usize * width + x as usize)
+        } else {
+            None
+        }
+    };
+    for start in 0..tiles.len() {
+        let k = kind(tiles[start]);
+        if seen[start] || solid[start] || k == 0 || profiles[start].is_some() {
+            continue;
+        }
+        let mut group = vec![start];
+        seen[start] = true;
+        let mut edges = [0_usize; 4];
+        let mut index = 0;
+        while index < group.len() {
+            let cell = group[index];
+            index += 1;
+            for (d, (dx, dy)) in dirs.iter().copied().enumerate() {
+                if let Some(n) = neighbour(cell, dx, dy) {
+                    if solid[n] {
+                        continue;
+                    }
+                    if kind(tiles[n]) == k && profiles[n].is_none() {
+                        if !seen[n] {
+                            seen[n] = true;
+                            group.push(n);
+                        }
+                    } else if kind(tiles[n]) == 0 {
+                        edges[d] += 1;
+                    }
+                }
+            }
+        }
+        let mut approach = 0;
+        for d in 1..4 {
+            if edges[d] > edges[approach] {
+                approach = d;
+            }
+        }
+        let (dx, dy) = dirs[approach];
+        let (rx, ry) = if k > 0 { (-dx, -dy) } else { (dx, dy) };
+        let direction = match (rx, ry) {
+            (1, 0) => StairDirection::PositiveX,
+            (-1, 0) => StairDirection::NegativeX,
+            (0, 1) => StairDirection::PositiveY,
+            _ => StairDirection::NegativeY,
+        };
+        let projection = |cell: usize| (cell % width) as i32 * rx + (cell / width) as i32 * ry;
+        let low = group.iter().map(|c| projection(*c)).min().unwrap_or(0);
+        let high = group.iter().map(|c| projection(*c)).max().unwrap_or(low);
+        let rise = 0.4 / (high - low + 1) as f32;
+        for cell in group {
+            let offset = (projection(cell) - low) as f32 * rise;
+            let floor = floors[cell] + offset - if k < 0 { 0.4 } else { 0.0 };
+            if floor + rise < ceilings[cell] - 0.1 {
+                floors[cell] = floor;
+                profiles[cell] = Some(StairProfile {
+                    direction,
+                    step_count: 5,
+                    rise_per_step: rise / 5.0,
+                });
+            }
+        }
+    }
+    HeightField::new(width, height, floors, ceilings, profiles).map_err(|error| error.to_string())
+}
+
 impl AndroidFpsSession {
     fn new(config: FpsSessionConfig) -> Result<Self, String> {
         let FpsSessionConfig {
@@ -618,6 +710,9 @@ impl AndroidFpsSession {
         {
             return Err("FPS level terrain, entrance or exit data is invalid".to_owned());
         }
+        let base_height_field = height_field;
+        let height_field =
+            campaign_stair_field(width, height, &solid, &tile_types, &base_height_field)?;
         let spawn_cell =
             (player_position.y.floor() as usize) * width + player_position.x.floor() as usize;
         if spawn_cell != entrance_cell {
@@ -832,6 +927,7 @@ impl AndroidFpsSession {
             impact_remaining: 0.0,
             door_progress,
             door_panel_data: Vec::with_capacity(door_panel_capacity),
+            base_height_field,
             height_field,
             world_mesh,
             world_mesh_revision: 1,
@@ -1014,9 +1110,27 @@ impl AndroidFpsSession {
             return Err("FPS campaign player position is outside the active map".to_owned());
         }
 
-        let collision =
-            GridCollision::with_height_field(self.width, self.height, &solid, &self.height_field)
-                .map_err(|e| e.to_string())?;
+        // Boss phase map replacements and unlocked exits can add/remove stairs
+        // after JNI creation; rebuild from original authored elevations, never
+        // from the previous derived field (which would accumulate offsets).
+        let next_height_field = if self.tile_types != tile_types || self.solid != solid {
+            Some(campaign_stair_field(
+                self.width,
+                self.height,
+                &solid,
+                &tile_types,
+                &self.base_height_field,
+            )?)
+        } else {
+            None
+        };
+        let collision = GridCollision::with_height_field(
+            self.width,
+            self.height,
+            &solid,
+            next_height_field.as_ref().unwrap_or(&self.height_field),
+        )
+        .map_err(|e| e.to_string())?;
         let player_position =
             if player_alive && !collision.can_occupy(requested_player_position, 0.22) {
                 nearest_occupiable_player_position(
@@ -1042,13 +1156,17 @@ impl AndroidFpsSession {
                 }
             }
         }
-        let mesh_terrain_changed = (0..self.tile_types.len()).any(|cell| {
-            let old_tile = self.tile_types[cell];
-            let new_tile = tile_types[cell];
-            let door_state_only = matches!(old_tile, DOOR_TILE | OPEN_DOOR_TILE)
-                && matches!(new_tile, DOOR_TILE | OPEN_DOOR_TILE);
-            !door_state_only && (old_tile != new_tile || self.solid[cell] != solid[cell])
-        });
+        let height_changed = next_height_field
+            .as_ref()
+            .is_some_and(|field| field != &self.height_field);
+        let mesh_terrain_changed = height_changed
+            || (0..self.tile_types.len()).any(|cell| {
+                let old_tile = self.tile_types[cell];
+                let new_tile = tile_types[cell];
+                let door_state_only = matches!(old_tile, DOOR_TILE | OPEN_DOOR_TILE)
+                    && matches!(new_tile, DOOR_TILE | OPEN_DOOR_TILE);
+                !door_state_only && (old_tile != new_tile || self.solid[cell] != solid[cell])
+            });
         let terrain_changed = self.tile_types != tile_types || self.solid != solid;
         self.runtime
             .sync_campaign_snapshot(player_position, player_hp, player_alive, &enemy_states)
@@ -1056,6 +1174,9 @@ impl AndroidFpsSession {
         self.enemy_visual_kinds = enemy_visual_kinds;
         self.item_snapshots = item_snapshots;
         if terrain_changed {
+            if let Some(field) = next_height_field {
+                self.height_field = field;
+            }
             self.tile_types = tile_types;
             self.solid = solid;
             if mesh_terrain_changed {
@@ -2604,6 +2725,16 @@ fn enemy_config_from_snapshot(profile: i32, visual_kind: i32) -> EnemyConfig {
             ..EnemyConfig::default()
         },
         _ => match visual_kind {
+            // DM-300 pylons stay on their authored cell. The Java arena owns
+            // activation and destruction; this is only the FPS combat proxy.
+            42 => EnemyConfig {
+                move_speed: 0.0001,
+                acceleration: 0.0001,
+                sight_range: 3.0,
+                attack_range: 1.0,
+                attack_damage: 10,
+                ..EnemyConfig::default()
+            },
             // Rats, bats and bees: quick, fragile creatures with short attacks.
             1 | 5 | 6 => EnemyConfig {
                 move_speed: 2.95,
@@ -3998,6 +4129,26 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
 #[cfg(test)]
 mod world_surface_ray_tests {
     use super::*;
+
+    #[test]
+    fn legacy_transitions_get_stairs_and_removed_exit_returns_to_flat() {
+        let width = 5;
+        let height = 5;
+        let area = width * height;
+        let solid = vec![false; area];
+        let mut tiles = vec![1; area];
+        tiles[6] = 7;
+        tiles[18] = 8;
+        let base = HeightField::flat(width, height, 0.0, 2.8).unwrap();
+        let field = campaign_stair_field(width, height, &solid, &tiles, &base).unwrap();
+        assert!(field.stair_profiles()[6].is_some());
+        assert!(field.floor_heights()[18] < 0.0);
+        assert!(field.stair_profiles()[18].is_some());
+        tiles[18] = 1;
+        let changed = campaign_stair_field(width, height, &solid, &tiles, &base).unwrap();
+        assert!(changed.stair_profiles()[18].is_none());
+        assert_eq!(changed.floor_heights()[18], 0.0);
+    }
 
     fn flat_height_field(width: usize, height: usize) -> HeightField {
         HeightField::flat(width, height, 0.0, 2.8).unwrap()

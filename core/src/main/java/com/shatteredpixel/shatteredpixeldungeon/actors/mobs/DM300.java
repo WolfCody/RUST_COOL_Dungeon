@@ -501,18 +501,19 @@ public class DM300 extends Mob {
 			}
 		}
 
-		int threshold;
-		if (Dungeon.isChallenged(Challenges.STRONGER_BOSSES)){
-			threshold = HT / 4 * (3 - pylonsActivated);
-		} else {
-			threshold = HT / 3 * (2 - pylonsActivated);
-		}
+		int threshold = nextPylonThreshold();
 
 		if (HP <= threshold && threshold > 0){
 			HP = threshold;
 			supercharge();
 		}
 
+	}
+
+	/** Shared by turn-based damage and the Rust FPS health reconciliation. */
+	public int nextPylonThreshold() {
+		return Dungeon.isChallenged(Challenges.STRONGER_BOSSES)
+				? HT / 4 * (3 - pylonsActivated) : HT / 3 * (2 - pylonsActivated);
 	}
 
 	public int totalPylonsToActivate(){
