@@ -1094,7 +1094,7 @@ public final class RustFpsScene extends PixelScene {
 
     private void openSelectedQuickSlotBag(Bag bag) {
         if (bag == null || Dungeon.hero == null || Dungeon.hero.belongings == null
-                || !Dungeon.hero.belongings.contains(bag) || backpackView == null) {
+                || !isCampaignItemOwned(bag) || backpackView == null) {
             backpackStatus = "CONTAINER IS NO LONGER AVAILABLE";
             return;
         }
@@ -1219,7 +1219,7 @@ public final class RustFpsScene extends PixelScene {
         Hero hero = Dungeon.hero;
         if (item == null || hero == null || hero.belongings == null
                 || Dungeon.level == null || !hero.isAlive()
-                || !hero.belongings.contains(item)) {
+                || !isCampaignItemOwned(item)) {
             backpackStatus = "NO ACTIVE CAMPAIGN OPERATOR";
             return false;
         }
@@ -1354,7 +1354,7 @@ public final class RustFpsScene extends PixelScene {
                 dropSelectedBackpackItem();
             } else if (relativeX < 0.80f) {
                 Item selected = selectedBackpackItem();
-                if (selected == null || !Dungeon.hero.belongings.contains(selected)) {
+                if (selected == null || !isCampaignItemOwned(selected)) {
                     backpackStatus = "SELECT AN ITEM FIRST";
                 } else {
                     assigningQuickSlotItem = selected;
