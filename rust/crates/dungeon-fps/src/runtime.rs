@@ -343,6 +343,7 @@ pub struct FpsRuntime {
     stamina: Stamina,
     enemy_alert_network: EnemyAlertNetwork,
     adrenaline: CombatAdrenaline,
+    tavern_impairment: u8,
 }
 
 impl FpsRuntime {
@@ -383,7 +384,21 @@ impl FpsRuntime {
             stamina: Stamina::default(),
             enemy_alert_network: EnemyAlertNetwork::default(),
             adrenaline: CombatAdrenaline::default(),
+            tavern_impairment: 0,
         })
+    }
+
+    /// Experimental tavern status, bounded to the two supported drink strengths.
+    pub fn set_tavern_impairment(&mut self, strength: u8) {
+        self.tavern_impairment = strength.min(2);
+    }
+
+    pub fn tavern_spread_multiplier(&self) -> f32 {
+        match self.tavern_impairment {
+            1 => 1.10,
+            2 => 1.25,
+            _ => 1.0,
+        }
     }
 
     pub const fn player_id(&self) -> u64 {
@@ -596,6 +611,7 @@ impl FpsRuntime {
             damage: shot_damage,
             ..self.combat_profile
         };
+        let tavern_spread = self.tavern_spread_multiplier();
         let combat_frame = advance_combat_with_spread_multiplier(
             &mut self.weapon,
             input.delta_seconds,
@@ -607,7 +623,8 @@ impl FpsRuntime {
             self.player_status_effects.spread_multiplier()
                 * aim_spread_multiplier
                 * self.stress.spread_multiplier()
-                * suppression_frame.aim_spread_multiplier,
+                * suppression_frame.aim_spread_multiplier
+                * tavern_spread,
         )
         .map_err(FpsRuntimeError::Combat)?;
         let weapon_frame = combat_frame.weapon;
@@ -1575,6 +1592,18 @@ mod tests {
 
         effects.advance(20.0);
         assert_eq!(effects.remaining_seconds(EnemyStatusEffect::Weakness), 0.0);
+    }
+
+    #[test]
+    fn tavern_spread_is_bounded_and_reversible() {
+        let mut game = runtime(Vec2::new(10.0, 13.0));
+        assert_eq!(game.tavern_spread_multiplier(), 1.0);
+        game.set_tavern_impairment(1);
+        assert_eq!(game.tavern_spread_multiplier(), 1.10);
+        game.set_tavern_impairment(255);
+        assert_eq!(game.tavern_spread_multiplier(), 1.25);
+        game.set_tavern_impairment(0);
+        assert_eq!(game.tavern_spread_multiplier(), 1.0);
     }
 
     #[test]

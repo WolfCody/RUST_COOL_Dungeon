@@ -1,14 +1,18 @@
 package com.shatteredpixel.shatteredpixeldungeon.levels;
 
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
+import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.Shopkeeper;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.SurfaceShopkeeper;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.TownResident;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.items.food.Food;
 import com.shatteredpixel.shatteredpixeldungeon.levels.features.LevelTransition;
+import com.watabou.utils.Bundle;
 
 /** Wolf Haven: a persistent, non-combat settlement on the surface. */
 public class SurfaceTownLevel extends Level {
@@ -37,7 +41,7 @@ public class SurfaceTownLevel extends Level {
     @Override protected boolean build() {
         setSize(WIDTH, HEIGHT);
         fill(1, 1, 23, 17, Terrain.EMPTY);
-        // Market, archive, warehouse and shelter surround a central plaza.
+        // Market, archive, warehouse and the Howling Wolf tavern surround a central plaza.
         building(2, 2, 8, 7, 5, 7);
         building(16, 2, 22, 7, 19, 7);
         building(2, 11, 8, 16, 5, 11);
@@ -51,8 +55,16 @@ public class SurfaceTownLevel extends Level {
         map[21 + 5 * WIDTH] = Terrain.BOOKSHELF;
         map[3 + 14 * WIDTH] = Terrain.BARRICADE;
         map[7 + 14 * WIDTH] = Terrain.BARRICADE;
-        map[17 + 14 * WIDTH] = Terrain.EMPTY_DECO;
-        map[21 + 14 * WIDTH] = Terrain.EMPTY_DECO;
+        // Tavern: seat markers use existing decorative floor tiles; solid
+        // counter and table proxies leave an aisle between the residents.
+        for (int x = 17; x <= 21; x += 2) {
+            map[x + 13 * WIDTH] = Terrain.EMPTY_DECO;
+            map[x + 15 * WIDTH] = Terrain.EMPTY_DECO;
+        }
+        map[17 + 14 * WIDTH] = Terrain.STATUE;
+        map[21 + 14 * WIDTH] = Terrain.STATUE;
+        map[21 + 12 * WIDTH] = Terrain.EMPTY_DECO;
+        map[17 + 12 * WIDTH] = Terrain.BARRICADE;
 
         // Shallow fountain and small garden beds. Keep both side streets open.
         fill(11, 8, 13, 10, Terrain.WATER);
@@ -75,10 +87,98 @@ public class SurfaceTownLevel extends Level {
     @Override public int randomRespawnCell(Char ch) { return GATE - width(); }
 
     @Override protected void createMobs() {
-        if (merchantCell() >= 0) return;
-        Shopkeeper keeper = new Shopkeeper();
-        keeper.pos = MERCHANT;
-        mobs.add(keeper);
+        if (merchantCell() < 0) {
+            Shopkeeper keeper = new SurfaceShopkeeper();
+            keeper.pos = MERCHANT;
+            mobs.add(keeper);
+        }
+        addTownResidents(-1);
+    }
+
+    @Override public void restoreFromBundle(Bundle bundle) {
+        super.restoreFromBundle(bundle);
+        // Earlier Wolf Haven saves already contain a map and real shop stock.
+        // Backfill residents in-place; never regenerate the settlement or its heaps.
+        if (width() == WIDTH && height() == HEIGHT) {
+            migrateSurfaceMerchant();
+            addTownResidents(Dungeon.hero == null ? -1 : Dungeon.hero.pos);
+        }
+    }
+
+    private void migrateSurfaceMerchant() {
+        // Replace only the legacy merchant in this surface map, preserving its
+        // complete saved state and stock. Never call destroy(), which removes stock.
+        for (Mob mob : mobs.toArray(new Mob[0])) {
+            if (mob.getClass() == Shopkeeper.class) {
+                Bundle saved = new Bundle();
+                mob.storeInBundle(saved);
+                SurfaceShopkeeper replacement = new SurfaceShopkeeper();
+                replacement.restoreFromBundle(saved);
+                mobs.remove(mob);
+                mobs.add(replacement);
+            }
+        }
+    }
+
+    private void addTownResidents(int reservedCell) {
+        addResident(TownResident.Role.WARRIOR, 17, 13, reservedCell);
+        addResident(TownResident.Role.MAGE, 19, 13, reservedCell);
+        addResident(TownResident.Role.ROGUE, 21, 13, reservedCell);
+        addResident(TownResident.Role.HUNTRESS, 17, 15, reservedCell);
+        addResident(TownResident.Role.DUELIST, 19, 15, reservedCell);
+        addResident(TownResident.Role.CLERIC, 21, 15, reservedCell);
+        addResident(TownResident.Role.BARKEEP, 21, 12, reservedCell);
+        addResident(TownResident.Role.LIBRARIAN, 19, 4, reservedCell);
+        addResident(TownResident.Role.GUARD_REIN, 10, 17, reservedCell);
+        addResident(TownResident.Role.GUARD_BROOK, 14, 17, reservedCell);
+    }
+
+    private void addResident(TownResident.Role role, int x, int y, int reservedCell) {
+        for (Mob mob : mobs) {
+            if (mob instanceof TownResident && ((TownResident) mob).role == role) return;
+        }
+        int cell = x + y * width();
+        if (!residentCellFree(cell, reservedCell)) {
+            // A legacy save may have the hero, a visitor or dropped loot on a
+            // seat. Find the closest free floor in the same building instead.
+            int firstRow = role.isGuard() ? 17 : role == TownResident.Role.LIBRARIAN ? 3 : 12;
+            int lastRow = role.isGuard() ? 17 : role == TownResident.Role.LIBRARIAN ? 6 : 15;
+            int doorwayRow = role == TownResident.Role.LIBRARIAN ? 6 : 12;
+            int bestDistance = Integer.MAX_VALUE;
+            cell = -1;
+            for (int row = firstRow; row <= lastRow; row++) {
+                for (int col = role.isGuard() ? 9 : 17; col <= (role.isGuard() ? 15 : 21); col++) {
+                    if (role.isGuard() && (col == 11 || col == 12 || col == 13)) continue;
+                    // Leave the sole doorway's inside tile open in legacy 2D.
+                    if (col == 19 && row == doorwayRow) continue;
+                    int candidate = col + row * width();
+                    int distance = Math.abs(col - x) + Math.abs(row - y);
+                    if (distance < bestDistance && residentCellFree(candidate, reservedCell)) {
+                        cell = candidate;
+                        bestDistance = distance;
+                    }
+                }
+            }
+        }
+        if (cell >= 0) mobs.add(new TownResident(role, cell));
+    }
+
+    private boolean residentCellFree(int cell, int reservedCell) {
+        if (cell == reservedCell || !passable[cell] || solid[cell] || avoid[cell]
+                || heaps.get(cell) != null || traps.get(cell) != null) return false;
+        for (Mob mob : mobs) {
+            if (mob.pos == cell) return false;
+        }
+        return true;
+    }
+
+    public TownResident residentAt(int cell) {
+        for (Mob mob : mobs) {
+            if (mob instanceof TownResident && mob.pos == cell && mob.isAlive()) {
+                return (TownResident) mob;
+            }
+        }
+        return null;
     }
 
     @Override protected void createItems() {

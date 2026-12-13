@@ -658,6 +658,8 @@ public class GameScene extends PixelScene {
 				GLog.h(Messages.get(this, "warp"));
 			} else if (InterlevelScene.mode == InterlevelScene.Mode.RESURRECT) {
 				GLog.h(Messages.get(this, "resurrect"), Dungeon.depth);
+			} else if (Dungeon.depth == 0 && Dungeon.level instanceof com.shatteredpixel.shatteredpixeldungeon.levels.SurfaceTownLevel) {
+				GLog.h(Messages.get(this, "return_town"));
 			} else {
 				GLog.h(Messages.get(this, "return"), Dungeon.depth);
 			}

@@ -297,6 +297,8 @@ struct AndroidFpsSession {
     last_step_count: f32,
     viewmodel_bob_phase: f32,
     camera_yaw_sway: f32,
+    tavern_strength: u8,
+    tavern_phase: f32,
     /// Decaying body-worn camera impulse from the most recent shot.
     camera_impact: f32,
     /// Smoothed manual shoulder lean, negative left and positive right.
@@ -718,6 +720,8 @@ impl AndroidFpsSession {
             last_step_count: 0.0,
             viewmodel_bob_phase: 0.0,
             camera_yaw_sway: 0.0,
+            tavern_strength: 0,
+            tavern_phase: 0.0,
             camera_impact: 0.0,
             manual_lean: 0.0,
             manual_lean_target: 0.0,
@@ -1078,7 +1082,8 @@ impl AndroidFpsSession {
         let camera_roll = (-lateral_speed * 0.010
             + self.camera_yaw_sway * 0.34
             + self.manual_lean * 0.13
-            + impact * 0.034)
+            + impact * 0.034
+            + f32::from(self.tavern_strength) * self.tavern_phase.sin() * 0.035)
             .clamp(-0.17, 0.17);
         let camera_offset_x = self.viewmodel_bob_phase.sin() * movement_strength * 0.0032
             + self.camera_yaw_sway * 0.015
@@ -1310,12 +1315,18 @@ impl AndroidFpsSession {
                 &self.height_field,
             )
             .map_err(|error| error.to_string())?;
+            let old_phase = self.tavern_phase;
+            let strength = f32::from(self.tavern_strength);
+            self.tavern_phase = (old_phase + fixed_delta * 2.4) % std::f32::consts::TAU;
+            let drift_x = strength * 8.0 * (self.tavern_phase.sin() - old_phase.sin());
+            let drift_y =
+                strength * 4.0 * ((self.tavern_phase * 2.0).sin() - (old_phase * 2.0).sin());
             let step_controls = ControlInput {
                 move_forward: controls.move_forward,
                 move_right: controls.move_right,
                 sprint: controls.sprint,
-                look_delta_x: look_x_per_step,
-                look_delta_y: look_y_per_step,
+                look_delta_x: look_x_per_step + drift_x,
+                look_delta_y: look_y_per_step + drift_y,
             };
             // Preview the exact controller state that FpsRuntime will apply
             // inside step(), including this frame's look, movement and stair
@@ -1386,8 +1397,12 @@ impl AndroidFpsSession {
                 self.camera_impact = 1.0;
                 self.camera_yaw_sway =
                     (self.camera_yaw_sway + shot.camera_yaw_kick * 1.8).clamp(-0.085, 0.085);
+                let recoil_multiplier = 1.0 + f32::from(self.tavern_strength) * 0.15;
                 self.runtime
-                    .apply_camera_recoil(shot.camera_pitch_kick, shot.camera_yaw_kick)
+                    .apply_camera_recoil(
+                        shot.camera_pitch_kick * recoil_multiplier,
+                        shot.camera_yaw_kick * recoil_multiplier,
+                    )
                     .map_err(|error| error.to_string())?;
                 self.bolt_cycle_remaining = BOLT_CYCLE_SECONDS;
                 self.muzzle_flash_remaining = MUZZLE_FLASH_SECONDS;
@@ -1633,7 +1648,8 @@ impl AndroidFpsSession {
         let camera_roll = (-lateral_speed * 0.010
             + self.camera_yaw_sway * 0.34
             + self.manual_lean * 0.13
-            + impact * 0.034)
+            + impact * 0.034
+            + f32::from(self.tavern_strength) * self.tavern_phase.sin() * 0.035)
             .clamp(-0.17, 0.17);
         let camera_offset_x = self.viewmodel_bob_phase.sin() * movement_strength * 0.0032
             + self.camera_yaw_sway * 0.015
@@ -3818,6 +3834,31 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         Err(error) => {
             throw_state(&mut env, error);
             -1
+        }
+    }
+}
+
+/// Set the bounded experimental tavern effect without changing the nativeStep ABI.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeSetTavernImpairment(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    strength: jint,
+) -> jboolean {
+    let mut guard = sessions();
+    match get_session_mut(&mut guard, handle) {
+        Ok(session) => {
+            session.tavern_strength = strength.clamp(0, 2) as u8;
+            session
+                .runtime
+                .set_tavern_impairment(session.tavern_strength);
+            1
+        }
+        Err(error) => {
+            throw_state(&mut env, error);
+            0
         }
     }
 }

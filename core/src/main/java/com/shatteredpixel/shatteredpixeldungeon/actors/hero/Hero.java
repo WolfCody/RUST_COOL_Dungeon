@@ -350,6 +350,23 @@ public class Hero extends Char {
 	private static final String LEVEL		= "lvl";
 	private static final String EXPERIENCE	= "exp";
 	private static final String HTBOOST     = "htboost";
+
+	// Only FPS simulation ticks consume this optional experiment. Saving or changing
+	// floors cannot reset the duration; drinking again while active is refused.
+	private int tavernStrength;
+	private int tavernTicks;
+	public int tavernStrength() { return tavernTicks > 0 ? tavernStrength : 0; }
+	public int tavernSeconds() { return (tavernTicks + 119) / 120; }
+	public boolean startTavernDrink(int strength) {
+		if (!isAlive() || tavernTicks > 0 || strength < 1 || strength > 2) return false;
+		tavernStrength = strength;
+		tavernTicks = (strength == 1 ? 35 : 25) * 120;
+		return true;
+	}
+	public void advanceTavernTicks(int ticks) {
+		tavernTicks = Math.max(0, tavernTicks - Math.max(0, Math.min(8, ticks)));
+		if (tavernTicks == 0) tavernStrength = 0;
+	}
 	
 	@Override
 	public void storeInBundle( Bundle bundle ) {
@@ -372,6 +389,8 @@ public class Hero extends Char {
 		bundle.put( EXPERIENCE, exp );
 		
 		bundle.put( HTBOOST, HTBoost );
+		bundle.put("fps_tavern_strength", tavernStrength());
+		bundle.put("fps_tavern_ticks", tavernTicks);
 
 		belongings.storeInBundle( bundle );
 	}
@@ -383,6 +402,8 @@ public class Hero extends Char {
 		exp = bundle.getInt( EXPERIENCE );
 
 		HTBoost = bundle.getInt(HTBOOST);
+		tavernStrength = Math.max(0, Math.min(2, bundle.getInt("fps_tavern_strength")));
+		tavernTicks = tavernStrength == 0 ? 0 : Math.max(0, Math.min((tavernStrength == 1 ? 35 : 25) * 120, bundle.getInt("fps_tavern_ticks")));
 
 		super.restoreFromBundle( bundle );
 

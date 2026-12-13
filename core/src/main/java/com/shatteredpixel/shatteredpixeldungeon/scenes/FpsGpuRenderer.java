@@ -1730,6 +1730,42 @@ public final class FpsGpuRenderer implements AutoCloseable {
                     x, y, levelSnapshot.floorHeights[merchantCell], (float)Math.cos(yaw), -(float)Math.sin(yaw));
         }
 
+        if (levelSnapshot != null) {
+            for (com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.TownResident resident : levelSnapshot.surfaceResidents()) {
+                int cell = resident.pos;
+                if (cell < 0 || cell >= levelSnapshot.floorHeights.length) continue;
+                float x = cell % levelSnapshot.width + 0.5f;
+                float y = cell / levelSnapshot.width + 0.5f;
+                float yaw = (float)Math.atan2(playerX - x, playerY - y);
+                FpsEnemySpriteCatalog.Sheet sheet = FpsEnemySpriteCatalog.townResidentSheet(resident.role);
+                int frame = sheet.idleFrames[(int)(Math.max(0f, postTime) * sheet.idleFps) % sheet.idleFrames.length];
+                EnemySpriteBatch residentBatch = enemySpriteBatch(sheet);
+                if (resident.role.heroClass != null) {
+                    int columns = Math.max(1, residentBatch.texture.getWidth() / sheet.frameWidth);
+                    int rows = Math.max(1, residentBatch.texture.getHeight() / sheet.frameHeight);
+                    frame += columns * Math.min(resident.role.armorTier(), rows - 1);
+                }
+                float rightX = (float)Math.cos(yaw);
+                float rightY = -(float)Math.sin(yaw);
+                float floorZ = levelSnapshot.floorHeights[cell];
+                appendEnemySpriteBillboard(residentBatch, sheet, frame, false,
+                        x, y, floorZ, rightX, rightY);
+                int weapon = resident.role.weaponImage();
+                if (weapon >= 0) {
+                    // Separate visual-only item billboard, slightly in front of the body.
+                    boolean rifle = resident.role.isGuard();
+                    FpsEnemySpriteCatalog.Sheet gear = rifle ? FpsEnemySpriteCatalog.TOWN_RIFLE : FpsEnemySpriteCatalog.TOWN_WEAPON;
+                    float dx = playerX - x;
+                    float dy = playerY - y;
+                    float distance = Math.max(0.001f, (float)Math.sqrt(dx * dx + dy * dy));
+                    appendEnemySpriteBillboard(enemySpriteBatch(gear), gear, rifle ? 0 : weapon, false,
+                            x + rightX * 0.27f + dx / distance * 0.045f,
+                            y + rightY * 0.27f + dy / distance * 0.045f,
+                            floorZ + 0.32f, rightX, rightY);
+                }
+            }
+        }
+
         enemyVertexCount = builder.size / STRIDE;
         if (enemyVertexCount > MAX_ENEMY_VERTICES) {
             throw new IllegalStateException("FPS enemy mesh exceeded its bounded vertex budget");
