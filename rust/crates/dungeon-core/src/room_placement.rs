@@ -188,7 +188,10 @@ pub fn loop_center(rooms: &[RoomBounds]) -> Option<[f32; 2]> {
         center[0] += room.left.wrapping_add(room.right) as f32 / 2.0;
         center[1] += room.top.wrapping_add(room.bottom) as f32 / 2.0;
     }
-    Some([center[0] / rooms.len() as f32, center[1] / rooms.len() as f32])
+    Some([
+        center[0] / rooms.len() as f32,
+        center[1] / rooms.len() as f32,
+    ])
 }
 
 /// Choose the closest of five legacy random angles. Deliberately use linear,
