@@ -11,3 +11,6 @@ Approved concept: make floor 0 a living settlement. The tavern replaces the shel
 
 ## Validation
 Keep existing city layout dimensions and gate compatibility. Test reachability, old town saves, neutral NPC handling, dialog cycling, purchases and expiry. Check that base radio/merchant prices and dungeon combat remain unchanged. Build and Android playtest before merging or releasing experimental content.
+
+## Experimental drink prototype (implemented in PR #598)
+The FPS barkeeper sells and immediately consumes Ale (10 gold, 35 simulated seconds) or Green Jager (20 gold, 25 simulated seconds). Purchases are rejected during an existing effect or with insufficient gold. Hero save data stores strength and remaining 120 Hz ticks; the HUD displays remaining time. Rust applies 1.10/1.25 spread multipliers, 1.15/1.30 camera recoil multipliers, bounded sinusoidal aim drift and additional bodycam roll. No damage or movement bonus. The effect timer pauses outside FPS simulation. Reduced-motion setting, 2D purchases, migration of already-generated town saves, native/Java CI and Android playtesting remain outstanding. Normal radio and merchant prices are unchanged.
