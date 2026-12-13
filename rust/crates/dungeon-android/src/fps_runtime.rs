@@ -1168,9 +1168,15 @@ impl AndroidFpsSession {
                 !door_state_only && (old_tile != new_tile || self.solid[cell] != solid[cell])
             });
         let terrain_changed = self.tile_types != tile_types || self.solid != solid;
+        let relocated = player_position != self.runtime.player_controller().position();
         self.runtime
             .sync_campaign_snapshot(player_position, player_hp, player_alive, &enemy_states)
             .map_err(|error| error.to_string())?;
+        // Actual campaign corrections must not blend the pre-teleport camera
+        // across geometry, even when the relocation is shorter than one tile.
+        if relocated {
+            self.previous_render_camera = None;
+        }
         self.enemy_visual_kinds = enemy_visual_kinds;
         self.item_snapshots = item_snapshots;
         if terrain_changed {
@@ -4720,6 +4726,60 @@ mod tests {
     }
 
     #[test]
+    fn campaign_cell_echo_preserves_sprint_and_camera_history() {
+        let mut session = test_session();
+        for _ in 0..16 {
+            session
+                .step(
+                    1.0 / SIMULATION_HZ as f64,
+                    FrameControls {
+                        move_forward: 1.0,
+                        move_right: 0.0,
+                        look_x: 0.0,
+                        look_y: 0.0,
+                        sprint: true,
+                        trigger_held: false,
+                    },
+                    false,
+                    false,
+                )
+                .unwrap();
+            let controller = session.runtime.player_controller();
+            let position = controller.position();
+            let velocity = controller.velocity();
+            let previous_camera = session.previous_render_camera;
+            assert!(velocity.length() > 0.0);
+            let enemy_states = session
+                .runtime
+                .enemies()
+                .iter()
+                .map(|enemy| {
+                    (
+                        enemy.brain().position(),
+                        enemy.health().vitals().hp(),
+                        enemy.health().vitals().is_alive(),
+                    )
+                })
+                .collect();
+            session
+                .sync_campaign_snapshot(CampaignSyncSnapshot {
+                    player_position: position,
+                    player_hp: session.runtime.player_health().vitals().hp(),
+                    player_alive: true,
+                    tile_types: session.tile_types.clone(),
+                    solid: session.solid.clone(),
+                    enemy_states,
+                    enemy_visual_kinds: session.enemy_visual_kinds.clone(),
+                    item_snapshots: session.item_snapshots.clone(),
+                })
+                .unwrap();
+            assert_eq!(session.runtime.player_controller().velocity(), velocity);
+            assert_eq!(session.runtime.player_controller().position(), position);
+            assert_eq!(session.previous_render_camera, previous_camera);
+        }
+    }
+
+    #[test]
     fn campaign_sync_recovers_when_callback_blocks_the_current_player_cell() {
         let mut session = test_session();
         let original = session.runtime.player_controller().position();
@@ -4764,6 +4824,8 @@ mod tests {
         let corrected_cell =
             corrected.y.floor() as usize * session.width + corrected.x.floor() as usize;
         assert!(!session.solid[corrected_cell]);
+        assert_eq!(session.runtime.player_controller().velocity(), Vec2::default());
+        assert!(session.previous_render_camera.is_none());
         let collision = GridCollision::with_height_field(
             session.width,
             session.height,
