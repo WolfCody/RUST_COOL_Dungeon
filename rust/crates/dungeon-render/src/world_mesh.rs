@@ -250,7 +250,8 @@ pub fn build_campaign_grid_mesh(
 
             // Legacy Level.solid includes furniture and obstacles. Render
             // those as low props while keeping their collision cells blocked.
-            let car_cell = surface_car && (10..14).contains(&x) && (car_row..car_row + 2).contains(&y);
+            let car_cell =
+                surface_car && (10..14).contains(&x) && (car_row..car_row + 2).contains(&y);
             if !car_cell && ((solid[index] && tile != 5) || matches!(tile, 11 | 24)) {
                 append_environment_prop(&mut vertices, x, y, floor, tile, depth)?;
             }
@@ -1594,9 +1595,9 @@ mod tests {
             .filter(|v| v[11] == 0.74)
             .collect();
         assert!(car.len() > 500 && car.len() < 2500);
-        assert!(car.iter().all(|v| {
-            (10.0..=14.0).contains(&v[0]) && (22.0..=24.0).contains(&v[1])
-        }));
+        assert!(car
+            .iter()
+            .all(|v| { (10.0..=14.0).contains(&v[0]) && (22.0..=24.0).contains(&v[1]) }));
         let dungeon = build_campaign_grid_mesh(
             width, height, &solid, &tiles, &floors, &ceilings, &stairs, 1,
         )
