@@ -1565,6 +1565,49 @@ mod tests {
     }
 
     #[test]
+    fn expanded_surface_moves_the_car_to_the_southern_bay() {
+        let (width, height) = (25, 31);
+        let area = width * height;
+        let mut solid = open_room(width, height);
+        let mut tiles = vec![1; area];
+        for (index, blocked) in solid.iter().enumerate() {
+            if *blocked {
+                tiles[index] = 4;
+            }
+        }
+        let floors = vec![0.0; area];
+        let ceilings = vec![2.8; area];
+        let stairs = vec![None; area];
+        for y in 22..24 {
+            for x in 10..14 {
+                solid[y * width + x] = true;
+                tiles[y * width + x] = 23;
+            }
+        }
+        let mesh = build_campaign_grid_mesh(
+            width, height, &solid, &tiles, &floors, &ceilings, &stairs, 0,
+        )
+        .unwrap();
+        let car: Vec<_> = mesh
+            .vertices
+            .chunks_exact(WORLD_VERTEX_STRIDE)
+            .filter(|v| v[11] == 0.74)
+            .collect();
+        assert!(car.len() > 500 && car.len() < 2500);
+        assert!(car.iter().all(|v| {
+            (10.0..=14.0).contains(&v[0]) && (22.0..=24.0).contains(&v[1])
+        }));
+        let dungeon = build_campaign_grid_mesh(
+            width, height, &solid, &tiles, &floors, &ceilings, &stairs, 1,
+        )
+        .unwrap();
+        assert!(!dungeon
+            .vertices
+            .chunks_exact(WORLD_VERTEX_STRIDE)
+            .any(|v| v[11] == 0.74));
+    }
+
+    #[test]
     fn door_leaf_axis_is_perpendicular_to_the_passage() {
         let width = 7;
         let height = 7;
