@@ -82,7 +82,7 @@ public class Food extends Item {
 				|| foodType == SmallRation.class
 				|| foodType == Berry.class
 				|| foodType == MeatPie.class;
-		if (!supportedFood || hero == null || !hero.isAlive() || hero.sprite == null
+		if (!supportedFood || hero == null || !hero.isAlive()
 				|| hero.belongings == null || hero.belongings.backpack == null
 				|| !hero.belongings.backpack.contains(this)) {
 			return false;
