@@ -3082,8 +3082,7 @@ mod tests {
         let dark_fur_expected = [8.0 / 255.0, 7.0 / 255.0, 10.0 / 255.0];
         for axis in 0..3 {
             assert!(
-                (dark_fur[axis] - dark_fur_expected[axis] / BLACK_WOLF_ARM_VIEWMODEL_GAIN)
-                    .abs()
+                (dark_fur[axis] - dark_fur_expected[axis] / BLACK_WOLF_ARM_VIEWMODEL_GAIN).abs()
                     < 1.0e-6
             );
         }
