@@ -259,3 +259,10 @@ the campaign weapon equips there; otherwise, if the secondary slot is free, it
 equips there. If both are occupied, the FPS action refuses the swap and asks the
 player to unequip one first. This preserves the original primary/secondary
 choice without opening the old 2D selection dialog.
+
+
+FPS equipment mutations also snapshot and restore the campaign Hero's actor time,
+ready flag and global current-actor scheduler pointer in a `finally` block.
+This allows existing item equip/unequip code to maintain its campaign inventory,
+curse, talent and passive-buff effects without carrying its legacy
+`spendAndNext` / `next` turn scheduling into the Rust-owned real-time session.
