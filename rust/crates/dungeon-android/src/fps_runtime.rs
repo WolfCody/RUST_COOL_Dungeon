@@ -1090,7 +1090,7 @@ impl AndroidFpsSession {
             + self.manual_lean * 0.13
             + impact * 0.034
             + self.tavern_camera_roll())
-            .clamp(-0.17, 0.17);
+        .clamp(-0.17, 0.17);
         let camera_offset_x = self.viewmodel_bob_phase.sin() * movement_strength * 0.0032
             + self.camera_yaw_sway * 0.015
             + self.manual_lean * 0.026
@@ -1656,7 +1656,7 @@ impl AndroidFpsSession {
             + self.manual_lean * 0.13
             + impact * 0.034
             + self.tavern_camera_roll())
-            .clamp(-0.17, 0.17);
+        .clamp(-0.17, 0.17);
         let camera_offset_x = self.viewmodel_bob_phase.sin() * movement_strength * 0.0032
             + self.camera_yaw_sway * 0.015
             + self.manual_lean * 0.026
