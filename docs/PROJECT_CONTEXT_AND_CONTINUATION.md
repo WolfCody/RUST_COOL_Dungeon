@@ -860,3 +860,14 @@ The discrete Ballistica path is now connected, but DM100 is not fully source-par
 5. Then continue the documented Warlock/Shaman sequence; do not mark them complete from generic MagicBolt behavior alone.
 
 Device acceptance remains separate from CI. Re-test descending after a boss kill and confirm Noosa text rendering on the target Android device; also verify campaign floor/seed preservation, boss rewards and re-entry after the transition.
+
+## 23. Black Wolf first-person arms — 2026-12-13 (PR #622)
+
+PR #622 is merged into `main0` as `ba700d327715df03ca1d52b2a14a403fcf074103`.
+
+- The first-person AK-102 and Saiga-12 viewmodels now use the repository-owner-supplied Black Wolf avatar's camo sleeves, dark furry forearms and paws instead of the previous procedural paw geometry.
+- The source GLB preview reports a 62-bone rig and 7,020-triangle skinned mesh, but has no animation clips. The arm/hand bones were posed offline into a weapon-ready stance; the compact runtime derivative contains 920 non-degenerate triangles (461 grip/right, 459 support/left), with a 16-color palette and quantized positions.
+- The runtime does not skin the full model or render its head, torso, tail or legs in the FPS pass. Both arms share the existing weapon camera/bob/recoil transforms; the support arm keeps the existing handguard → magazine → charging-handle → handguard reload motion. The ordinary 2D campaign character is unchanged.
+- Rust CI passed formatting, workspace check, all 77 tests, Clippy with warnings denied and migration-metrics checks. PR Android workflow `49140071174` passed the debug APK build and JNI verification and uploaded `rust-cool-dungeon-debug-apk`.
+- Post-merge `main0` Rust and Android workflows `49140589937` and `49140589926` were running at this checkpoint. Device visual acceptance is still required to tune exact screen placement.
+- The supplied avatar README has no explicit redistribution license. Confirm the right to distribute the derived arm mesh before publishing a public release.
