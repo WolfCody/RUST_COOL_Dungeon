@@ -490,6 +490,388 @@ fn append_black_wolf_arms(triangles: &mut Vec<MeshTriangle>) -> Result<(), Viewm
     Ok(())
 }
 
+fn append_weapon_box_part(
+    triangles: &mut Vec<MeshTriangle>,
+    center: [f32; 3],
+    half: [f32; 3],
+    rotation_z: f32,
+    color: [f32; 3],
+    part: MeshPart,
+) {
+    let signs = [
+        [-1.0, -1.0, -1.0],
+        [1.0, -1.0, -1.0],
+        [1.0, 1.0, -1.0],
+        [-1.0, 1.0, -1.0],
+        [-1.0, -1.0, 1.0],
+        [1.0, -1.0, 1.0],
+        [1.0, 1.0, 1.0],
+        [-1.0, 1.0, 1.0],
+    ];
+    let (sin, cos) = rotation_z.sin_cos();
+    let corners = signs.map(|sign| {
+        let x = sign[0] * half[0];
+        let y = sign[1] * half[1];
+        [
+            center[0] + x * cos - y * sin,
+            center[1] + x * sin + y * cos,
+            center[2] + sign[2] * half[2],
+        ]
+    });
+    const FACES: [[usize; 3]; 12] = [
+        [0, 2, 1],
+        [0, 3, 2],
+        [4, 5, 6],
+        [4, 6, 7],
+        [0, 4, 7],
+        [0, 7, 3],
+        [1, 2, 6],
+        [1, 6, 5],
+        [0, 1, 5],
+        [0, 5, 4],
+        [3, 7, 6],
+        [3, 6, 2],
+    ];
+    for (face_index, face) in FACES.iter().enumerate() {
+        let shade = match face_index / 2 {
+            1 => 1.14,
+            4 => 0.78,
+            5 => 0.88,
+            _ => 0.98,
+        };
+        let shaded = [
+            (color[0] * shade).clamp(0.0, 1.0),
+            (color[1] * shade).clamp(0.0, 1.0),
+            (color[2] * shade).clamp(0.0, 1.0),
+        ];
+        append_part_triangle(
+            triangles,
+            [corners[face[0]], corners[face[1]], corners[face[2]]],
+            shaded,
+            center,
+            part,
+        );
+    }
+}
+
+/// Append a receiver-detail box using the shared AK local coordinate frame.
+fn append_weapon_box(
+    triangles: &mut Vec<MeshTriangle>,
+    center: [f32; 3],
+    half: [f32; 3],
+    color: [f32; 3],
+) {
+    append_weapon_box_part(triangles, center, half, 0.0, color, MeshPart::Receiver);
+}
+
+fn append_flashlight_box(
+    triangles: &mut Vec<MeshTriangle>,
+    center: [f32; 3],
+    half: [f32; 3],
+    color: [f32; 3],
+) {
+    let first_triangle = triangles.len();
+    append_weapon_box(triangles, center, half, color);
+    for triangle in &mut triangles[first_triangle..] {
+        triangle.part = MeshPart::Flashlight;
+    }
+}
+
+#[derive(Clone, Copy)]
+struct WeaponTubeX {
+    start_x: f32,
+    end_x: f32,
+    center_y: f32,
+    center_z: f32,
+    radius_y: f32,
+    radius_z: f32,
+    color: [f32; 3],
+}
+
+fn append_weapon_tube_x(triangles: &mut Vec<MeshTriangle>, tube: WeaponTubeX) {
+    let WeaponTubeX {
+        start_x,
+        end_x,
+        center_y,
+        center_z,
+        radius_y,
+        radius_z,
+        color,
+    } = tube;
+    const SIDES: usize = 8;
+    let mut start = [[0.0_f32; 3]; SIDES];
+    let mut end = [[0.0_f32; 3]; SIDES];
+    for side in 0..SIDES {
+        let angle = core::f32::consts::TAU * side as f32 / SIDES as f32;
+        let y = angle.cos();
+        let z = angle.sin();
+        start[side] = [start_x, center_y + y * radius_y, center_z + z * radius_z];
+        end[side] = [end_x, center_y + y * radius_y, center_z + z * radius_z];
+    }
+    let center = [(start_x + end_x) * 0.5, center_y, center_z];
+    for side in 0..SIDES {
+        let next = (side + 1) % SIDES;
+        append_part_triangle(
+            triangles,
+            [start[side], end[side], end[next]],
+            color,
+            center,
+            MeshPart::Receiver,
+        );
+        append_part_triangle(
+            triangles,
+            [start[side], end[next], start[next]],
+            color,
+            center,
+            MeshPart::Receiver,
+        );
+    }
+    let start_inside = [start_x + 0.01, center_y, center_z];
+    let end_inside = [end_x - 0.01, center_y, center_z];
+    for side in 0..SIDES {
+        let next = (side + 1) % SIDES;
+        append_part_triangle(
+            triangles,
+            [[start_x, center_y, center_z], start[next], start[side]],
+            color,
+            start_inside,
+            MeshPart::Receiver,
+        );
+        append_part_triangle(
+            triangles,
+            [[end_x, center_y, center_z], end[side], end[next]],
+            color,
+            end_inside,
+            MeshPart::Receiver,
+        );
+    }
+}
+
+fn append_flashlight_tube_x(triangles: &mut Vec<MeshTriangle>, tube: WeaponTubeX) {
+    let first_triangle = triangles.len();
+    append_weapon_tube_x(triangles, tube);
+    for triangle in &mut triangles[first_triangle..] {
+        triangle.part = MeshPart::Flashlight;
+    }
+}
+
+fn append_ak102_detail_geometry(triangles: &mut Vec<MeshTriangle>) {
+    const STEEL: [f32; 3] = [0.105, 0.120, 0.132];
+    const DARK_STEEL: [f32; 3] = [0.045, 0.054, 0.061];
+    const EDGE_STEEL: [f32; 3] = [0.175, 0.188, 0.196];
+    const BLACK: [f32; 3] = [0.024, 0.028, 0.032];
+    const POLYMER: [f32; 3] = [0.026, 0.030, 0.035];
+
+    // Dust cover step and the raised top rail.
+    append_weapon_box(
+        triangles,
+        [-0.18, 0.285, 0.0],
+        [0.48, 0.035, 0.145],
+        DARK_STEEL,
+    );
+    append_weapon_box(triangles, [-0.08, 0.335, 0.0], [0.42, 0.018, 0.105], STEEL);
+    for rib in 0..9 {
+        let x = -0.43 + rib as f32 * 0.085;
+        append_weapon_box(
+            triangles,
+            [x, 0.361, 0.0],
+            [0.018, 0.012, 0.112],
+            EDGE_STEEL,
+        );
+    }
+
+    // Rear tangent sight: two ears and a narrow central notch.
+    append_weapon_box(
+        triangles,
+        [-0.56, 0.345, -0.105],
+        [0.060, 0.105, 0.026],
+        DARK_STEEL,
+    );
+    append_weapon_box(
+        triangles,
+        [-0.56, 0.345, 0.105],
+        [0.060, 0.105, 0.026],
+        DARK_STEEL,
+    );
+    append_weapon_box(triangles, [-0.56, 0.445, 0.0], [0.065, 0.018, 0.13], STEEL);
+    append_weapon_box(triangles, [-0.56, 0.455, 0.0], [0.032, 0.008, 0.038], BLACK);
+
+    // Gas tube and upper handguard retain the same axis as the original barrel.
+    append_weapon_tube_x(
+        triangles,
+        WeaponTubeX {
+            start_x: 0.40,
+            end_x: 1.27,
+            center_y: 0.335,
+            center_z: 0.0,
+            radius_y: 0.035,
+            radius_z: 0.044,
+            color: DARK_STEEL,
+        },
+    );
+    append_weapon_box(triangles, [0.69, 0.185, 0.0], [0.42, 0.026, 0.128], POLYMER);
+    for rib in 0..7 {
+        let x = 0.38 + rib as f32 * 0.095;
+        append_weapon_box(
+            triangles,
+            [x, 0.214, 0.0],
+            [0.021, 0.012, 0.135],
+            [0.052, 0.059, 0.066],
+        );
+    }
+
+    // Front sight block and protective ears.
+    append_weapon_box(
+        triangles,
+        [1.245, 0.335, 0.0],
+        [0.085, 0.125, 0.092],
+        DARK_STEEL,
+    );
+    append_weapon_box(
+        triangles,
+        [1.245, 0.465, -0.078],
+        [0.030, 0.085, 0.024],
+        STEEL,
+    );
+    append_weapon_box(
+        triangles,
+        [1.245, 0.465, 0.078],
+        [0.030, 0.085, 0.024],
+        STEEL,
+    );
+    append_weapon_box(
+        triangles,
+        [1.245, 0.545, 0.0],
+        [0.018, 0.040, 0.018],
+        EDGE_STEEL,
+    );
+    append_weapon_box(triangles, [1.245, 0.579, 0.0], [0.027, 0.009, 0.027], BLACK);
+
+    // A distinct stepped muzzle brake with side ports and a dark bore.
+    append_weapon_tube_x(
+        triangles,
+        WeaponTubeX {
+            start_x: 2.13,
+            end_x: 2.31,
+            center_y: 0.235,
+            center_z: 0.0,
+            radius_y: 0.073,
+            radius_z: 0.073,
+            color: DARK_STEEL,
+        },
+    );
+    append_weapon_tube_x(
+        triangles,
+        WeaponTubeX {
+            start_x: 2.31,
+            end_x: 2.39,
+            center_y: 0.235,
+            center_z: 0.0,
+            radius_y: 0.061,
+            radius_z: 0.061,
+            color: EDGE_STEEL,
+        },
+    );
+    append_weapon_tube_x(
+        triangles,
+        WeaponTubeX {
+            start_x: 2.392,
+            end_x: 2.397,
+            center_y: 0.235,
+            center_z: 0.0,
+            radius_y: 0.038,
+            radius_z: 0.038,
+            color: BLACK,
+        },
+    );
+    for side in [-1.0_f32, 1.0_f32] {
+        append_weapon_box(
+            triangles,
+            [2.235, 0.245, side * 0.072],
+            [0.052, 0.022, 0.008],
+            BLACK,
+        );
+    }
+
+    // Side-mounted tactical weapon light: clamp, matte tube, bezel and lens.
+    append_flashlight_box(triangles, [0.79, 0.255, 0.176], [0.10, 0.032, 0.060], BLACK);
+    append_flashlight_box(triangles, [0.93, 0.120, 0.185], [0.19, 0.052, 0.052], BLACK);
+    append_flashlight_tube_x(
+        triangles,
+        WeaponTubeX {
+            start_x: 0.99,
+            end_x: 1.18,
+            center_y: 0.12,
+            center_z: 0.185,
+            radius_y: 0.048,
+            radius_z: 0.048,
+            color: DARK_STEEL,
+        },
+    );
+    append_flashlight_tube_x(
+        triangles,
+        WeaponTubeX {
+            start_x: 1.18,
+            end_x: 1.225,
+            center_y: 0.12,
+            center_z: 0.185,
+            radius_y: 0.044,
+            radius_z: 0.044,
+            color: EDGE_STEEL,
+        },
+    );
+    append_flashlight_tube_x(
+        triangles,
+        WeaponTubeX {
+            start_x: 1.226,
+            end_x: 1.230,
+            center_y: 0.12,
+            center_z: 0.185,
+            radius_y: 0.031,
+            radius_z: 0.031,
+            color: [0.23, 0.26, 0.25],
+        },
+    );
+
+    // Receiver pins, selector lever and safety markings add a readable side profile.
+    for z in [-0.164_f32, 0.164_f32] {
+        for (x, y, radius) in [
+            (-0.39, 0.035, 0.028),
+            (0.25, 0.018, 0.026),
+            (-0.13, -0.12, 0.021),
+        ] {
+            append_weapon_tube_x(
+                triangles,
+                WeaponTubeX {
+                    start_x: x - radius,
+                    end_x: x + radius,
+                    center_y: y,
+                    center_z: z,
+                    radius_y: radius * 0.42,
+                    radius_z: radius * 0.42,
+                    color: EDGE_STEEL,
+                },
+            );
+        }
+    }
+    append_weapon_box(
+        triangles,
+        [-0.36, -0.015, -0.178],
+        [0.085, 0.018, 0.012],
+        STEEL,
+    );
+    append_weapon_box(
+        triangles,
+        [-0.32, -0.055, -0.185],
+        [0.013, 0.060, 0.009],
+        EDGE_STEEL,
+    );
+}
+
+/// Two low-poly black-wolf paws built in the rifle's local space.
+/// Rounded forearms and palms replace the block-shaped first pass; all digits
+/// and claws are tapered segments, with no white outline or bright materials.
+
 /// Derive both contact targets from named parts of the imported OBJ.
 /// The source pistol grip and underside of the fore-end are authoritative;
 /// the old procedural-rifle paw offsets are not.
