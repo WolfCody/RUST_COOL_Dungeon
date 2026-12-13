@@ -16,6 +16,17 @@ impl Default for Stamina {
 
 impl Stamina {
     pub fn advance(&mut self, delta_seconds: f32, movement_intent: f32) -> f32 {
+        self.advance_with_recovery(delta_seconds, movement_intent, 1.0)
+    }
+
+    /// Advance exertion with a temporary multiplier applied only to resting
+    /// recovery. Sprint drain is unchanged by the multiplier.
+    pub fn advance_with_recovery(
+        &mut self,
+        delta_seconds: f32,
+        movement_intent: f32,
+        recovery_multiplier: f32,
+    ) -> f32 {
         if !delta_seconds.is_finite() || delta_seconds <= 0.0 {
             return self.energy;
         }
@@ -24,11 +35,16 @@ impl Stamina {
         } else {
             0.0
         };
+        let recovery = if recovery_multiplier.is_finite() {
+            recovery_multiplier.clamp(1.0, 2.5)
+        } else {
+            1.0
+        };
         let dt = delta_seconds.min(0.1);
         if intent > 0.08 {
             self.energy -= 0.105 * intent * dt;
         } else {
-            self.energy += 0.075 * dt;
+            self.energy += 0.075 * recovery * dt;
         }
         self.energy = self.energy.clamp(0.0, 1.0);
         self.energy
@@ -77,6 +93,25 @@ mod tests {
         assert_eq!(stamina.energy(), 0.0);
         assert!(stamina.movement_multiplier() >= 0.76);
         assert!(stamina.spread_multiplier() <= 1.181);
+    }
+
+    #[test]
+    fn recovery_multiplier_only_accelerates_rest_and_never_sprint_drain() {
+        let mut normal = Stamina { energy: 0.25 };
+        let mut boosted = normal;
+        for _ in 0..120 {
+            normal.advance_with_recovery(1.0 / 120.0, 0.0, 1.0);
+            boosted.advance_with_recovery(1.0 / 120.0, 0.0, 1.75);
+        }
+        assert!(boosted.energy() > normal.energy());
+
+        let mut normal_drain = Stamina { energy: 1.0 };
+        let mut boosted_drain = normal_drain;
+        for _ in 0..120 {
+            normal_drain.advance_with_recovery(1.0 / 120.0, 1.0, 1.0);
+            boosted_drain.advance_with_recovery(1.0 / 120.0, 1.0, 1.75);
+        }
+        assert_eq!(boosted_drain.energy(), normal_drain.energy());
     }
 
     #[test]

@@ -10,6 +10,7 @@ use crate::aim_stability::AimStability;
 use crate::combat::{
     advance_combat_with_spread_multiplier, CombatError, CombatProfile, ShotImpact,
 };
+use crate::combat_adrenaline::CombatAdrenaline;
 use crate::controller::{ControlInput, ControllerError, GridCollision, PlayerController, Vec2};
 use crate::enemy::{
     EnemyAttackEvent, EnemyAttackStyle, EnemyBrain, EnemyError, EnemyFrame, EnemyPerception,
@@ -277,6 +278,8 @@ pub struct FpsRuntimeFrame {
     pub suppression_intensity: f32,
     /// Remaining movement stamina in [0, 1].
     pub stamina_energy: f32,
+    /// Short-lived focus response earned by confirmed kills, normalized to [0, 1].
+    pub adrenaline_intensity: f32,
     /// Nearest target impact resolved immediately on the firing simulation step.
     pub shot: Option<ShotImpact>,
     /// Presentation-only tracer; does not participate in collision or damage.
@@ -339,6 +342,7 @@ pub struct FpsRuntime {
     suppression: SuppressionState,
     stamina: Stamina,
     enemy_alert_network: EnemyAlertNetwork,
+    adrenaline: CombatAdrenaline,
 }
 
 impl FpsRuntime {
@@ -378,6 +382,7 @@ impl FpsRuntime {
                 .expect("static suppression config is valid"),
             stamina: Stamina::default(),
             enemy_alert_network: EnemyAlertNetwork::default(),
+            adrenaline: CombatAdrenaline::default(),
         })
     }
 
@@ -537,6 +542,7 @@ impl FpsRuntime {
         let player_hp_before_step = self.player_health.vitals().hp();
         self.player_status_effects.advance(input.delta_seconds);
         self.enemy_alert_network.advance(input.delta_seconds);
+        self.adrenaline.advance(input.delta_seconds);
         self.stress.advance(input.delta_seconds);
         let suppression_frame = self
             .suppression
@@ -551,7 +557,11 @@ impl FpsRuntime {
         } else {
             0.0
         };
-        self.stamina.advance(input.delta_seconds, movement_intent);
+        self.stamina.advance_with_recovery(
+            input.delta_seconds,
+            movement_intent,
+            self.adrenaline.stamina_recovery_multiplier(),
+        );
         let movement_multiplier = movement_multiplier * self.stamina.movement_multiplier();
         let mut controls = input.controls;
         controls.move_forward *= movement_multiplier;
@@ -559,10 +569,14 @@ impl FpsRuntime {
         self.player
             .update(input.delta_seconds, controls, collision)
             .map_err(FpsRuntimeError::Controller)?;
-        let aim_spread_multiplier = self
+        let adrenaline_focus = self.adrenaline.intensity();
+        let handling_penalty_scale = 1.0 - 0.18 * adrenaline_focus;
+        let movement_spread = self
             .aim_stability
-            .advance(input.delta_seconds, self.player.velocity().length())
-            * self.stamina.spread_multiplier();
+            .advance(input.delta_seconds, self.player.velocity().length());
+        let stamina_spread = self.stamina.spread_multiplier();
+        let aim_spread_multiplier = (1.0 + (movement_spread - 1.0) * handling_penalty_scale)
+            * (1.0 + (stamina_spread - 1.0) * handling_penalty_scale);
         let aim_ray = match input.aim_ray_override {
             Some(ray) => ray,
             None => self.player.aim_ray().map_err(FpsRuntimeError::Controller)?,
@@ -676,6 +690,7 @@ impl FpsRuntime {
                 .map_err(FpsRuntimeError::Damage)?;
             if resolution.target_died {
                 enemy.brain.mark_dead();
+                self.adrenaline.register_kill();
             }
             damage.push(FpsDamageFeedback::from_resolution(event, resolution));
         }
@@ -801,6 +816,22 @@ impl FpsRuntime {
             position: player_position,
             intensity: 0.92,
         });
+        // Locomotion creates a continuous, speed-scaled sound source. Sprinting
+        // is deliberately much louder than walking, allowing enemies that lack
+        // line of sight to investigate the operator without turning every slow
+        // movement tick into a global aggro event.
+        let horizontal_speed = self.player.velocity().length();
+        let player_footstep_noise = if player_alive && horizontal_speed >= 0.6 {
+            let stance_loudness = if input.controls.sprint { 0.78 } else { 0.42 };
+            let speed_gain = (horizontal_speed / 4.5).clamp(0.0, 1.0);
+            Some(NoiseStimulus {
+                source_id: player_id,
+                position: player_position,
+                intensity: stance_loudness * (0.45 + 0.55 * speed_gain),
+            })
+        } else {
+            None
+        };
 
         for (enemy_index, enemy) in self.enemies.iter_mut().enumerate() {
             let sense = input
@@ -826,6 +857,7 @@ impl FpsRuntime {
                     .noise
                     .or(player_shot_noise)
                     .or(enemy_alert_network.noise_for(enemy.id())),
+                noise: sense.noise.or(player_shot_noise).or(player_footstep_noise),
             };
             let brain_frame = enemy
                 .brain
@@ -918,6 +950,7 @@ impl FpsRuntime {
             stress_intensity: self.stress.intensity(),
             suppression_intensity: self.suppression.intensity(),
             stamina_energy: self.stamina.energy(),
+            adrenaline_intensity: self.adrenaline.intensity(),
             shot: first_target_impact,
             tracer,
             projectile_impacts,
@@ -925,6 +958,56 @@ impl FpsRuntime {
             enemies: enemy_frames,
             damage,
         })
+    }
+}
+
+/// Suppress living enemies close to the visible hitscan segment. The
+/// segment ends at the first target or blocking wall, so actors behind an
+/// impact and enemies protected by cover cannot react to the shot.
+fn suppress_enemies_near_shot_path(
+    enemies: &mut [FpsEnemyUnit],
+    ray: AimRay,
+    max_range: f32,
+    wall_distance: Option<f32>,
+    first_impact: Option<ShotImpact>,
+) {
+    let Ok(direction) = ray.direction.normalized() else {
+        return;
+    };
+    let mut segment_end = wall_distance.unwrap_or(max_range).min(max_range);
+    if let Some(impact) = first_impact {
+        segment_end = segment_end.min(impact.hit.distance);
+    }
+    if !segment_end.is_finite() || segment_end <= 0.0 {
+        return;
+    }
+
+    const SUPPRESSION_MARGIN: f32 = 0.55;
+    const RECOVERY_SECONDS: f32 = 0.42;
+    let hit_target = first_impact.map(|impact| impact.hit.target_id);
+    for enemy in enemies {
+        if !enemy.health.vitals().is_alive() || Some(enemy.id()) == hit_target {
+            continue;
+        }
+        let hitbox = enemy.hitbox();
+        let dx = hitbox.center.x - ray.origin.x;
+        let dy = hitbox.center.y - ray.origin.y;
+        let dz = hitbox.center.z - ray.origin.z;
+        let along = dx * direction.x + dy * direction.y + dz * direction.z;
+        if !(0.0..=segment_end).contains(&along) {
+            continue;
+        }
+        let closest_x = ray.origin.x + direction.x * along;
+        let closest_y = ray.origin.y + direction.y * along;
+        let closest_z = ray.origin.z + direction.z * along;
+        let offset_x = hitbox.center.x - closest_x;
+        let offset_y = hitbox.center.y - closest_y;
+        let offset_z = hitbox.center.z - closest_z;
+        let radius = hitbox.radius + SUPPRESSION_MARGIN;
+        let distance_squared = offset_x * offset_x + offset_y * offset_y + offset_z * offset_z;
+        if distance_squared <= radius * radius {
+            enemy.brain.apply_suppression(RECOVERY_SECONDS);
+        }
     }
 }
 
@@ -1717,6 +1800,29 @@ mod tests {
         assert_eq!(
             frame.enemies[1].brain.target_position,
             Some(Vec2::new(10.0, 8.0))
+    fn sprint_footsteps_alert_hidden_enemies_while_walking_remains_quieter() {
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let mut walking_game = runtime(Vec2::new(10.0, 7.0));
+        let mut sprinting_game = runtime(Vec2::new(10.0, 7.0));
+
+        let mut walking_input = input(0.25, false, &[], None);
+        walking_input.controls = ControlInput {
+            move_forward: 1.0,
+            sprint: false,
+            ..ControlInput::default()
+        };
+        let mut sprinting_input = walking_input;
+        sprinting_input.controls.sprint = true;
+
+        let walking = walking_game.step(walking_input, collision).unwrap();
+        let sprinting = sprinting_game.step(sprinting_input, collision).unwrap();
+
+        assert_eq!(walking.enemies[0].brain.mode, EnemyMode::Idle);
+        assert_eq!(sprinting.enemies[0].brain.mode, EnemyMode::Investigating);
+        assert_eq!(
+            sprinting.enemies[0].brain.target_position,
+            Some(sprinting.player_position)
         );
     }
 

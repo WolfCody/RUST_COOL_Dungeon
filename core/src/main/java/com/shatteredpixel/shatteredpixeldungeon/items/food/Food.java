@@ -66,6 +66,40 @@ public class Food extends Item {
 		return actions;
 	}
 	
+	/**
+	 * Consume food from the real campaign inventory while Rust owns the FPS
+	 * simulation. This deliberately skips the legacy scene animation, audio
+	 * cue and actor-turn spend, while keeping each food subclass's actual
+	 * hunger and talent effects.
+	 *
+	 * Only food with fully safe FPS-side effects is admitted here. Mystery meats,
+	 * holiday dishes, cooked blandfruit and buff-heavy special foods remain gated
+	 * until their extra status effects have dedicated Rust campaign adapters.
+	 */
+	public boolean useForFps(Hero hero) {
+		Class<?> foodType = getClass();
+		boolean supportedFood = foodType == Food.class
+				|| foodType == SmallRation.class
+				|| foodType == Berry.class
+				|| foodType == MeatPie.class;
+		if (!supportedFood || hero == null || !hero.isAlive()
+				|| hero.belongings == null || hero.belongings.backpack == null
+				|| !hero.belongings.backpack.contains(this)) {
+			return false;
+		}
+
+		if (detach(hero.belongings.backpack) == null) {
+			return false;
+		}
+
+		Catalog.countUse(getClass());
+		satisfy(hero);
+		Talent.onFoodEaten(hero, energy, this);
+		Statistics.foodEaten++;
+		Badges.validateFoodEaten();
+		return true;
+	}
+
 	@Override
 	public void execute( Hero hero, String action ) {
 
