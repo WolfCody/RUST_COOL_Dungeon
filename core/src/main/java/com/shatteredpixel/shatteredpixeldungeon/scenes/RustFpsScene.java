@@ -1065,18 +1065,26 @@ public final class RustFpsScene extends PixelScene {
     private static final int INTERACTION_BUY = 7;
     private static final int INTERACTION_TALK = 8;
     private static final int INTERACTION_CAR = 9;
+    private static final int INTERACTION_DUNGEON_UI = 10;
 
     private static final class FpsInteractionTarget {
         final int cell;
         final int kind;
         final String label;
         final LevelTransition transition;
+        final FpsDungeonInteraction dungeonInteraction;
 
         FpsInteractionTarget(int cell, int kind, String label, LevelTransition transition) {
+            this(cell, kind, label, transition, null);
+        }
+
+        FpsInteractionTarget(int cell, int kind, String label, LevelTransition transition,
+                             FpsDungeonInteraction dungeonInteraction) {
             this.cell = cell;
             this.kind = kind;
             this.label = label;
             this.transition = transition;
+            this.dungeonInteraction = dungeonInteraction;
         }
     }
 
@@ -1130,6 +1138,11 @@ public final class RustFpsScene extends PixelScene {
         if (level instanceof SurfaceTownLevel
                 && ((SurfaceTownLevel) level).merchantCell() == cell) {
             return new FpsInteractionTarget(cell, INTERACTION_MERCHANT, "ТОРГОВЕЦ", null);
+        }
+        FpsDungeonInteraction dungeonInteraction = FpsDungeonInteraction.at(cell);
+        if (dungeonInteraction != null) {
+            return new FpsInteractionTarget(cell, INTERACTION_DUNGEON_UI,
+                    dungeonInteraction.label(), null, dungeonInteraction);
         }
         Heap heap = level.heaps.get(cell);
         if (heap != null && !heap.hidden) {
@@ -1243,6 +1256,9 @@ public final class RustFpsScene extends PixelScene {
             return false;
         }
 
+        if (target.kind == INTERACTION_DUNGEON_UI) {
+            return openLegacyDungeonInteraction(target);
+        }
         if (target.kind == INTERACTION_CAR) {
             startSurfaceDrive();
             return true;
@@ -1311,6 +1327,38 @@ public final class RustFpsScene extends PixelScene {
             return activateCampaignTransition(target.cell);
         }
         return false;
+    }
+
+    private boolean openLegacyDungeonInteraction(FpsInteractionTarget target) {
+        FpsDungeonInteraction interaction = target.dungeonInteraction;
+        if (bridge == null || interaction == null || Game.switchingScene()
+                || (target.cell != Dungeon.hero.pos && target.cell != bridge.facingCell())
+                || !interaction.stillValid()) {
+            return false;
+        }
+
+        // Original quest and trade windows need the actual 2D UI and actor
+        // scene. The same campaign stays loaded; returning creates a fresh FPS
+        // roster so a newly spawned quest enemy is available in 3D.
+        syncCampaignStateBack();
+        if (!interaction.stillValid()) {
+            campaignStateSynced = false;
+            return false;
+        }
+        clearInputState();
+        Dungeon.hero.interrupt();
+        RustGameModeBridge.leaveFpsMode();
+        ShatteredPixelDungeon.switchNoFade(GameScene.class, new Game.SceneChangeCallback() {
+            @Override public void beforeCreate() {}
+
+            @Override public void afterCreate() {
+                if (!Game.switchingScene() && GameScene.isGameSceneActive()
+                        && Game.scene() instanceof GameScene) {
+                    ((GameScene)Game.scene()).startFpsDungeonInteraction(interaction);
+                }
+            }
+        });
+        return true;
     }
 
     private void openSelectedQuickSlotBag(Bag bag) {
@@ -1984,6 +2032,7 @@ public final class RustFpsScene extends PixelScene {
                 if (interactionRequested && Dungeon.hero.isAlive()) {
                     FpsInteractionTarget target = currentInteractionTarget(state);
                     if (target != null && performFpsInteraction(target)) {
+                        if (target.kind == INTERACTION_DUNGEON_UI) return;
                         if (target.kind == INTERACTION_TRANSITION) {
                             if (bridge == null || launchFpsAfterGeneratedFloor) {
                                 return;

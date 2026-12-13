@@ -38,6 +38,7 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.blobs.Blob;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.AscensionChallenge;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.ChampionEnemy;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroAction;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Talent;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.DemonSpawner;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Ghoul;
@@ -781,6 +782,37 @@ public class GameScene extends PixelScene {
 
 	}
 	
+	/** Run the FPS-selected action only after this real campaign UI exists. */
+	void startFpsDungeonInteraction(FpsDungeonInteraction interaction) {
+		StyledButton backToFps = new StyledButton(Chrome.Type.GREY_BUTTON_TR,
+				Messages.get(RustFpsScene.class, "dungeon_return"), 8) {
+			@Override
+			public void update() {
+				super.update();
+				visible = !interfaceBlockingHero();
+			}
+
+			@Override
+			protected void onClick() {
+				if (!Game.switchingScene() && !interfaceBlockingHero() && !Actor.processing()
+						&& Dungeon.hero != null && Dungeon.hero.isAlive() && Dungeon.hero.ready) {
+					RustFpsScene.enterFromCurrentLevel();
+				}
+			}
+		};
+		backToFps.camera = uiCamera;
+		float width = Math.max(24, backToFps.reqWidth() + 6);
+		backToFps.setRect(Math.max(getCommonInsets().left, menu.right() - width),
+				menu.bottom() + 2, width, 18);
+		add(backToFps);
+
+		HeroAction action = interaction.legacyAction();
+		if (action != null && !interfaceBlockingHero() && !Game.switchingScene()) {
+			Dungeon.hero.curAction = action;
+			Dungeon.hero.next();
+		}
+	}
+
 	public void destroy() {
 		
 		//tell the actor thread to finish, then wait for it to complete any actions it may be doing.
