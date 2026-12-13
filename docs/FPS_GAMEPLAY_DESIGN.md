@@ -207,3 +207,31 @@ navigation with a return path. Items whose legacy actions open turn-based target
 windows or consume actor turns are intentionally not executed from FPS until they
 have explicit real-time adapters. This avoids silently advancing the old turn queue
 inside the 120 Hz FPS session.
+
+
+## FPS quick-slot and equipment interaction pass
+
+The field pack can now display equipped campaign gear alongside backpack items
+at the root level. Equipped rows are marked `[WORN]`; the gear action can equip
+or unequip supported campaign weapons, armor, rings and artifacts through their
+existing item APIs. Cursed equipment remains protected. Armor seal-transfer and
+misc-slot swaps that require a legacy `WndOptions` are deliberately refused in
+FPS mode rather than opening an invisible turn-based dialog.
+
+The `SLOT` action enters assignment mode. The player then taps one of the six
+existing top-centre quick slots; the original `Dungeon.quickslot` object remains
+the only assignment authority. Tapping a quick-slotted bag opens its nested
+contents. Supported quick-slot use remains limited to the operator radio,
+field medkit and equipable campaign gear. Other consumables, wands and thrown
+items remain gated until they have safe real-time adapters.
+
+Dropping equipped gear first attempts the normal campaign unequip path. If the
+pack has no room, the legacy unequip API places the item on the current floor;
+the FPS adapter detects that result and does not duplicate the drop. The modal's
+action strip is positioned in its upper area so the lower thumb-clear screen
+region remains free of touch controls.
+
+The custom Rust FPS firearm selection (AK-102 / Saiga-12) remains independent
+from legacy campaign weapon selection. Equipping a campaign weapon updates
+`Hero/Belongings`; it does not falsely claim to change the Rust viewmodel weapon.
+Player defense continues to be sampled from the live Hero campaign adapter.
