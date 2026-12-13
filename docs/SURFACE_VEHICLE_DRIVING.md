@@ -1,0 +1,9 @@
+# Surface vehicle driving — experimental isolated mode
+
+Depends on PR #608. Approach the northern courtyard car and use the interaction button (СЕСТЬ / G / Enter). Move the existing left joystick forward/back to accelerate/reverse and sideways to steer, or use WASD. LIGHT/F toggles chase/hood camera. INTERACT/G/Enter exits the test and returns the car and player to their original parking/walking positions.
+
+The Rust controller uses bounded 120 Hz substeps, acceleration, reverse, coasting/braking and oriented rectangle-versus-grid collision. Blocks walls, water, doors, transitions, traps, heaps and living NPCs using the original legacy map, excluding the temporary parking overlay. Max speeds are 4.8 and 2.1 world units/s. Speed HUD uses a provisional one-unit-per-metre scale. No driving when a tavern effect is active. The campaign simulation is paused; no weapons, inventory, rewards, damage, floor changes or persisted car movement in this test.
+
+Renderer separates the car into a cached VBO via a dedicated 0.74 material marker; the model matrix is translated/rotated in the world pass with opaque material and depth testing. Chase camera retracts at obstacles and hood view sits above the bonnet; on-foot weapon pass is hidden while driving. No geometry upload per driving frame. Wheels do not yet animate independently. No rigid-body suspension, tire friction model or crash damage. Existing 25x19 city is unchanged for old-save safety, so the initial parking courtyard is narrow.
+
+Next steps after Android playtest: broader driving area/optional new town map version, persistent parking with safe dismount, wheel/steering animation, cabin/dashboard, vehicle audio, improved chase camera collision and performance profiling. Test all input modes, collision at corners, reverse, exiting, background/resume, 2D switching and no effects on other floors. Unit tests cover collision, reverse, acceleration, steering and invalid inputs; no device run yet.

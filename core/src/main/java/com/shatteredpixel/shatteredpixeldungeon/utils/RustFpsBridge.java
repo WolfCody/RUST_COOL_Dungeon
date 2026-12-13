@@ -601,6 +601,14 @@ public final class RustFpsBridge implements AutoCloseable {
             int[] tileTypes, boolean[] solid, boolean[] ballisticaSolid,
             boolean[] passable, boolean[] avoid, int[] staticOccupiedCells,
             int[] enemyData, int[] itemData, float[] output);
+    /** Isolated Rust vehicle controller. Pose is updated only on success. */
+    public static boolean stepSurfaceVehicle(float[] pose, boolean[] blocked, int width, int height,
+                                             float seconds, float throttle, float steering) {
+        return nativeStepSurfaceVehicle(pose, blocked, width, height, seconds, throttle, steering);
+    }
+
+    private static native boolean nativeStepSurfaceVehicle(float[] pose, boolean[] blocked,
+            int width, int height, float seconds, float throttle, float steering);
     private static native boolean nativeResetClock(long handle);
     private static native int nativeFacingCell(long handle);
     private static native int nativeAddReserveAmmo(long handle, int amount);

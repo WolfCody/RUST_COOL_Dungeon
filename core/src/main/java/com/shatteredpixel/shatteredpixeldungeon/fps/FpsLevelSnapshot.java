@@ -332,6 +332,27 @@ public final class FpsLevelSnapshot {
 
     // Do not alter Level.map, saved tiles, or the 2D generator. Existing saves
     // with loot, an actor or a non-floor tile in the parking bay omit the probe.
+    public boolean hasSurfaceCar() {
+        return surfaceCarEnabled && isCurrentFloor();
+    }
+
+    /** Real legacy obstacles, without the stationary FPS parking overlay. */
+    public boolean[] vehicleBlockedCells() {
+        Level level = requireCurrentFloor();
+        boolean[] blocked = new boolean[width * height];
+        for (int cell = 0; cell < blocked.length; cell++) {
+            int tile = level.map[cell];
+            blocked[cell] = level.solid[cell] || !level.passable[cell] || level.avoid[cell]
+                    || level.pit[cell] || tile == Terrain.WATER || tile == Terrain.DOOR
+                    || tile == Terrain.OPEN_DOOR || tile == Terrain.EXIT || tile == Terrain.ENTRANCE
+                    || level.heaps.get(cell) != null || level.traps.get(cell) != null;
+        }
+        for (Mob mob : level.mobs) {
+            if (mob.isAlive() && mob.pos >= 0 && mob.pos < blocked.length) blocked[mob.pos] = true;
+        }
+        return blocked;
+    }
+
     private static boolean canPlaceSurfaceCar(Level level) {
         if (!(level instanceof SurfaceTownLevel) || Dungeon.depth != 0
                 || level.width() != 25 || level.height() != 19) return false;
