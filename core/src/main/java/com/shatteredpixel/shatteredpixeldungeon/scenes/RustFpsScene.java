@@ -246,7 +246,7 @@ public final class RustFpsScene extends PixelScene {
             return;
         }
 
-        int healed = bridge.healPlayer(40);
+        int healed = bridge.healPlayer(RadioMedkit.HEAL_AMOUNT);
         if (healed <= 0) {
             radioShopStatus = "MEDKIT NOT USED / HP FULL OR OPERATOR DOWN";
             return;
@@ -312,7 +312,7 @@ public final class RustFpsScene extends PixelScene {
     private void buyTavernDrink(int strength) {
         if (!tavernMenuOpen() || !(Dungeon.level instanceof SurfaceTownLevel)
                 || Dungeon.hero == null || !Dungeon.hero.isAlive() || bridge == null) return;
-        int price = strength == 1 ? 10 : 20;
+        int price = TownResident.tavernPrice(strength);
         if (Dungeon.hero.tavernStrength() != 0) {
             radioShopStatus = townText("active", Dungeon.hero.tavernSeconds());
             return;
@@ -321,14 +321,13 @@ public final class RustFpsScene extends PixelScene {
             radioShopStatus = townText("gold_required", price);
             return;
         }
-        if (!Dungeon.hero.startTavernDrink(strength)) return;
-        Dungeon.gold -= price;
+        if (!TownResident.purchaseTavernDrink(strength)) return;
         closeRadioShop();
-        showFpsHudFeedback(strength == 1 ? "ALE / AIM IMPAIRED" : "GREEN JAGER / AIM IMPAIRED");
+        showFpsHudFeedback(townText(strength == 1 ? "ale_used" : "wolf_used"));
     }
 
     private int ammoPrice() { return surfaceShopOpen ? 15 : 25; }
-    private int medkitPrice() { return surfaceShopOpen ? 25 : 35; }
+    private int medkitPrice() { return surfaceShopOpen ? RadioMedkit.TOWN_PRICE : RadioMedkit.RADIO_PRICE; }
 
     private void buyRadioAmmo() {
         if (bridge == null || Dungeon.hero == null) {
@@ -378,7 +377,7 @@ public final class RustFpsScene extends PixelScene {
             }
         }
         medkit.updateQuickslot();
-        radioShopStatus = surfaceShopOpen ? townText("medkit_received") : "FIELD MEDKIT ADDED TO BACKPACK";
+        radioShopStatus = surfaceShopOpen ? townText("medkit_received", price) : "FIELD MEDKIT ADDED / -" + price + " GOLD";
     }
 
     private void closeRadioShop() {
@@ -2660,7 +2659,7 @@ public final class RustFpsScene extends PixelScene {
             appendDebuffLabel(activeDebuffs, state[RustFpsBridge.STATUS_CRIPPLE_SECONDS], "CRIP");
             if (Dungeon.hero != null && Dungeon.hero.tavernStrength() > 0) {
                 if (activeDebuffs.length() > 0) activeDebuffs.append(" / ");
-                activeDebuffs.append(Dungeon.hero.tavernStrength() == 1 ? "ALE " : "JAGER ")
+                activeDebuffs.append(Dungeon.hero.tavernStrength() == 1 ? "ALE " : "WOLF ")
                         .append(Dungeon.hero.tavernSeconds()).append("s");
             }
             if (activeDebuffs.length() > 0) {
@@ -3012,11 +3011,11 @@ public final class RustFpsScene extends PixelScene {
                     drawTavernIcon(tavernWolfIcon, FpsHudLayout.RADIO_MEDKIT, width, height);
                     radioUiBatch.end();
                 }
-                positionTownLabel(2, bar ? townText("ale") : talkingResident != null ? townText("next")
+                positionTownLabel(2, bar ? townText("ale", TownResident.tavernPrice(1)) : talkingResident != null ? townText("next")
                         : townText("ammo", ammoPrice()), bar
                         ? tavernTextRect(FpsHudLayout.RADIO_AMMO, tavernAleIcon) : FpsHudLayout.RADIO_AMMO);
                 if (talkingResident == null || bar) positionTownLabel(3,
-                        bar ? townText("jager") : townText("medkit", medkitPrice()), bar
+                        bar ? townText("jager", TownResident.tavernPrice(2)) : townText("medkit", medkitPrice(), RadioMedkit.HEAL_AMOUNT), bar
                         ? tavernTextRect(FpsHudLayout.RADIO_MEDKIT, tavernWolfIcon) : FpsHudLayout.RADIO_MEDKIT);
                 positionTownLabel(4, bar || surfaceShopOpen ? townText("leave") : townText("end"), FpsHudLayout.RADIO_CLOSE);
                 drawQuickSlots(width, height);
@@ -3034,10 +3033,10 @@ public final class RustFpsScene extends PixelScene {
             drawLabel(radioUiBatch, radioUiFont, radioShopStatus,
                     panelX + pad, height * 0.712f, panelW - 2.0f * pad, Align.center);
             radioUiFont.setColor(0.88f, 0.83f, 0.69f, 1.0f);
-            drawLabel(radioUiBatch, radioUiFont, tavernMenuOpen() ? "ALE / 10 GOLD / 35 SEC" : talkingResident != null ? "NEXT TIP" : "AMMO +30 / " + ammoPrice() + " GOLD",
+            drawLabel(radioUiBatch, radioUiFont, tavernMenuOpen() ? "ALE / " + TownResident.tavernPrice(1) + " GOLD / 35 SEC" : talkingResident != null ? "NEXT TIP" : "AMMO +30 / " + ammoPrice() + " GOLD",
                     FpsHudLayout.RADIO_AMMO, width, height);
             if (talkingResident == null || tavernMenuOpen()) drawLabel(radioUiBatch, radioUiFont,
-                    tavernMenuOpen() ? "GREEN JAGER / 20 GOLD / 25 SEC" : "MEDKIT / " + medkitPrice() + " GOLD",
+                    tavernMenuOpen() ? "GREEN WOLF / " + TownResident.tavernPrice(2) + " GOLD / 25 SEC" : "MEDKIT +" + RadioMedkit.HEAL_AMOUNT + " HP / " + medkitPrice() + " GOLD",
                     FpsHudLayout.RADIO_MEDKIT, width, height);
             drawLabel(radioUiBatch, radioUiFont, talkingResident != null ? "END TALK" : surfaceShopOpen ? "LEAVE SHOP" : "CLOSE RADIO", FpsHudLayout.RADIO_CLOSE, width, height);
             radioUiBatch.end();
