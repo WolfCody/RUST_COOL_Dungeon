@@ -53,7 +53,13 @@ public class TownResident extends NPC {
     @Override public void damage(int amount, Object source) { /* peaceful hub NPC */ }
     @Override public boolean interact(Char c) {
         if (c == Dungeon.hero && GameScene.isGameSceneActive()) {
-            GameScene.show(new WndTitledMessage(sprite(), name(), nextDialogue()));
+            com.watabou.noosa.Game.runOnRenderThread(new com.watabou.utils.Callback() {
+                @Override public void call() {
+                    if (GameScene.isGameSceneActive()) {
+                        GameScene.show(new WndTitledMessage(sprite(), name(), nextDialogue()));
+                    }
+                }
+            });
         }
         return true;
     }
