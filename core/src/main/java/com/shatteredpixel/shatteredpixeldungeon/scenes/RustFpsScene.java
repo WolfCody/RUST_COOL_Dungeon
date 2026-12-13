@@ -2322,6 +2322,8 @@ public final class RustFpsScene extends PixelScene {
         private final ShapeRenderer radioUiShapes = new ShapeRenderer();
         private final BitmapFont radioUiFont = new BitmapFont();
         private final Texture radioTexture = createRadioTexture();
+        private final Texture tavernAleIcon = loadTavernIcon("sprites/tavern_ale.png");
+        private final Texture tavernWolfIcon = loadTavernIcon("sprites/tavern_green_wolf.png");
         private final Sound radioStaticSound = createRadioStaticSound();
 
 
@@ -2953,6 +2955,30 @@ public final class RustFpsScene extends PixelScene {
             radioUiBatch.end();
         }
 
+        private Texture loadTavernIcon(String path) {
+            try {
+                Texture texture = new Texture(Gdx.files.internal(path));
+                texture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+                return texture;
+            } catch (RuntimeException error) {
+                Gdx.app.error("RustFpsScene", "Missing tavern icon: " + path, error);
+                return null;
+            }
+        }
+
+        private void drawTavernIcon(Texture icon, FpsHudLayout.Rect rect, float width, float height) {
+            if (icon == null) return;
+            float size = Math.min(rect.h(height) * 0.78f, rect.w(width) * 0.14f);
+            radioUiBatch.draw(icon, rect.x(width) + rect.w(width) * 0.02f,
+                    rect.bottom(height) + (rect.h(height) - size) * 0.5f, size, size);
+        }
+
+        private FpsHudLayout.Rect tavernTextRect(FpsHudLayout.Rect rect, Texture icon) {
+            if (icon == null) return rect;
+            float inset = rect.width * 0.18f;
+            return new FpsHudLayout.Rect(rect.left + inset, rect.top, rect.width - inset, rect.height);
+        }
+
         private void drawRadioUi(float width, float height) {
             setupRadioHud(width, height);
             radioUiFont.getData().setScale(Math.max(0.85f, height / 360.0f * 0.89f));
@@ -2979,10 +3005,19 @@ public final class RustFpsScene extends PixelScene {
                         : townText("merchant_title", Dungeon.gold);
                 positionTownLabel(0, heading, new FpsHudLayout.Rect(0.257f, 0.183f, 0.486f, 0.071f));
                 positionTownLabel(1, radioShopStatus, new FpsHudLayout.Rect(0.257f, 0.255f, 0.486f, 0.151f));
+                if (bar) {
+                    radioUiBatch.begin();
+                    radioUiBatch.setColor(Color.WHITE);
+                    drawTavernIcon(tavernAleIcon, FpsHudLayout.RADIO_AMMO, width, height);
+                    drawTavernIcon(tavernWolfIcon, FpsHudLayout.RADIO_MEDKIT, width, height);
+                    radioUiBatch.end();
+                }
                 positionTownLabel(2, bar ? townText("ale") : talkingResident != null ? townText("next")
-                        : townText("ammo", ammoPrice()), FpsHudLayout.RADIO_AMMO);
+                        : townText("ammo", ammoPrice()), bar
+                        ? tavernTextRect(FpsHudLayout.RADIO_AMMO, tavernAleIcon) : FpsHudLayout.RADIO_AMMO);
                 if (talkingResident == null || bar) positionTownLabel(3,
-                        bar ? townText("jager") : townText("medkit", medkitPrice()), FpsHudLayout.RADIO_MEDKIT);
+                        bar ? townText("jager") : townText("medkit", medkitPrice()), bar
+                        ? tavernTextRect(FpsHudLayout.RADIO_MEDKIT, tavernWolfIcon) : FpsHudLayout.RADIO_MEDKIT);
                 positionTownLabel(4, bar || surfaceShopOpen ? townText("leave") : townText("end"), FpsHudLayout.RADIO_CLOSE);
                 drawQuickSlots(width, height);
                 return;
@@ -3012,6 +3047,8 @@ public final class RustFpsScene extends PixelScene {
         private void disposeRadioUi() {
             stopRadioStatic();
             radioTexture.dispose();
+            if (tavernAleIcon != null) tavernAleIcon.dispose();
+            if (tavernWolfIcon != null) tavernWolfIcon.dispose();
             radioStaticSound.dispose();
             radioUiFont.dispose();
             radioUiShapes.dispose();
