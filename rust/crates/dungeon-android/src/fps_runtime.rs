@@ -299,6 +299,7 @@ struct AndroidFpsSession {
     camera_yaw_sway: f32,
     tavern_strength: u8,
     tavern_phase: f32,
+    tavern_roll_scale: f32,
     /// Decaying body-worn camera impulse from the most recent shot.
     camera_impact: f32,
     /// Smoothed manual shoulder lean, negative left and positive right.
@@ -722,6 +723,7 @@ impl AndroidFpsSession {
             camera_yaw_sway: 0.0,
             tavern_strength: 0,
             tavern_phase: 0.0,
+            tavern_roll_scale: 1.0,
             camera_impact: 0.0,
             manual_lean: 0.0,
             manual_lean_target: 0.0,
@@ -1068,6 +1070,10 @@ impl AndroidFpsSession {
         Ok(senses)
     }
 
+    fn tavern_camera_roll(&self) -> f32 {
+        f32::from(self.tavern_strength) * self.tavern_phase.sin() * 0.035 * self.tavern_roll_scale
+    }
+
     fn bodycam_camera_pose(
         &self,
         ray: AimRay,
@@ -1083,8 +1089,8 @@ impl AndroidFpsSession {
             + self.camera_yaw_sway * 0.34
             + self.manual_lean * 0.13
             + impact * 0.034
-            + f32::from(self.tavern_strength) * self.tavern_phase.sin() * 0.035)
-            .clamp(-0.17, 0.17);
+            + self.tavern_camera_roll())
+        .clamp(-0.17, 0.17);
         let camera_offset_x = self.viewmodel_bob_phase.sin() * movement_strength * 0.0032
             + self.camera_yaw_sway * 0.015
             + self.manual_lean * 0.026
@@ -1649,8 +1655,8 @@ impl AndroidFpsSession {
             + self.camera_yaw_sway * 0.34
             + self.manual_lean * 0.13
             + impact * 0.034
-            + f32::from(self.tavern_strength) * self.tavern_phase.sin() * 0.035)
-            .clamp(-0.17, 0.17);
+            + self.tavern_camera_roll())
+        .clamp(-0.17, 0.17);
         let camera_offset_x = self.viewmodel_bob_phase.sin() * movement_strength * 0.0032
             + self.camera_yaw_sway * 0.015
             + self.manual_lean * 0.026
@@ -3838,6 +3844,32 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     }
 }
 
+/// Set the cosmetic tavern roll scale independently of gameplay status.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeSetTavernRollScale(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    scale: jfloat,
+) -> jboolean {
+    let mut guard = sessions();
+    match get_session_mut(&mut guard, handle) {
+        Ok(session) => {
+            session.tavern_roll_scale = if scale.is_finite() {
+                scale.clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            1
+        }
+        Err(error) => {
+            throw_state(&mut env, error);
+            0
+        }
+    }
+}
+
 /// Set the bounded experimental tavern effect without changing the nativeStep ABI.
 #[allow(unsafe_code)]
 #[no_mangle]
@@ -4116,6 +4148,20 @@ mod tests {
         assert!(middle.viewmodel_lag.roll.abs() < 0.0001);
         assert!((middle.viewmodel_lag.lateral - 0.01).abs() < 0.0001);
         assert!(middle.viewmodel_lag.vertical.abs() < 0.0001);
+    }
+
+    #[test]
+    fn tavern_cosmetic_roll_respects_motion_preference() {
+        let mut session = test_session();
+        session.tavern_strength = 2;
+        session.tavern_phase = std::f32::consts::FRAC_PI_2;
+        let full = session.tavern_camera_roll();
+        assert!(full > 0.0);
+        session.tavern_roll_scale = 0.5;
+        assert!((session.tavern_camera_roll() - full * 0.5).abs() < 0.0001);
+        session.tavern_roll_scale = 0.0;
+        assert_eq!(session.tavern_camera_roll(), 0.0);
+        assert_eq!(session.tavern_strength, 2);
     }
 
     #[test]
