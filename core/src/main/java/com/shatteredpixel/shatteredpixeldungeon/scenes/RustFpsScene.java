@@ -2185,7 +2185,8 @@ public final class RustFpsScene extends PixelScene {
                     gpuRenderer.render(state, bridge.worldMeshVertices(), bridge.ak47GpuVertices(),
                             bridge.doorPanelData(), floorVisuals, wallVisuals, currentItemSpriteIds,
                             activeLevelSnapshot == null ? 0 : activeLevelSnapshot.width,
-                            activeLevelSnapshot == null ? null : activeLevelSnapshot.wallTexturePath);
+                            activeLevelSnapshot == null ? null : activeLevelSnapshot.wallTexturePath,
+                            activeLevelSnapshot == null ? null : activeLevelSnapshot.waterTexturePath);
                     markEarlyFrame("GPU render complete; HUD begin");
                 } catch (RuntimeException error) {
                     runtimeFailure = error;

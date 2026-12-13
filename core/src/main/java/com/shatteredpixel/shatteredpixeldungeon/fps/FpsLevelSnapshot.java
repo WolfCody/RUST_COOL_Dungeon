@@ -57,6 +57,7 @@ public final class FpsLevelSnapshot {
     public final int[] floorTileVisuals;
     public final int[] wallTileVisuals;
     public final String wallTexturePath;
+    public final String waterTexturePath;
     public final float playerX;
     public final float playerY;
     public final float playerYaw;
@@ -111,6 +112,7 @@ public final class FpsLevelSnapshot {
         this.exitCell = exitCell;
         this.tileTypes = tileTypes;
         this.wallTexturePath = wallTexturePath;
+        this.waterTexturePath = sourceLevel.waterTex();
         this.floorTileVisuals = new int[width * height];
         this.wallTileVisuals = new int[width * height];
         this.playerX = playerX;
@@ -415,15 +417,16 @@ public final class FpsLevelSnapshot {
             } else if (DungeonTileSheet.doorTile(tile)) {
                 wallVisual = DungeonTileSheet.getRaisedDoorTile(tile, above);
             } else if (DungeonTileSheet.wallStitcheable(tile)) {
-                wallVisual = DungeonTileSheet.getRaisedWallTile(tile, cell, right, below, left);
-                if (wallVisual < 0) {
-                    int rightBelow = x + 1 < width && y + 1 < height
-                            ? map[cell + width + 1] : -1;
-                    int leftBelow = x > 0 && y + 1 < height
-                            ? map[cell + width - 1] : -1;
-                    wallVisual = DungeonTileSheet.stitchInternalWallTile(
-                            tile, right, rightBelow, below, leftBelow, left);
+                // Isometric internal/overhang tiles deliberately contain transparent
+                // cut-outs. A vertical 3D wall must use a continuous wall face.
+                if (tile == Terrain.BOOKSHELF) {
+                    wallVisual = DungeonTileSheet.RAISED_WALL_BOOKSHELF;
+                } else if (tile == Terrain.WALL_DECO) {
+                    wallVisual = DungeonTileSheet.RAISED_WALL_DECO;
+                } else {
+                    wallVisual = DungeonTileSheet.RAISED_WALL;
                 }
+                wallVisual = safeTileVariation(wallVisual, cell);
             } else if (tile == Terrain.STATUE) {
                 wallVisual = DungeonTileSheet.RAISED_STATUE;
             } else if (tile == Terrain.STATUE_SP) {

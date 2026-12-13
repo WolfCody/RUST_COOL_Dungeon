@@ -680,7 +680,6 @@ fn append_floor_detail(
         9 => [0.34, 0.12, 0.035, 1.0],           // embers
         17 | 18 => [0.30, 0.075, 0.045, 1.0],    // hidden / active trap
         19 => [0.16, 0.12, 0.085, 1.0],          // inactive trap
-        29 => [0.055, 0.15, 0.19, 1.0],          // water
         7 | 37 => [0.20, 0.25, 0.17, 1.0],       // entrance
         8 | 22 => [0.24, 0.20, 0.12, 1.0],       // exit
         11 => [0.23, 0.20, 0.15, 1.0],           // pedestal
@@ -690,7 +689,7 @@ fn append_floor_detail(
 
     let half = match tile {
         9 | 17..=19 => 0.22,
-        29 | 24 => 0.38,
+        24 => 0.38,
         7 | 8 | 11 | 22 | 37 => 0.30,
         _ => 0.42,
     };
@@ -1428,6 +1427,18 @@ mod tests {
         assert!(vertices
             .chunks_exact(WORLD_VERTEX_STRIDE)
             .all(|vertex| vertex[2] > 0.0 && vertex[8] > 0.0));
+    }
+
+    #[test]
+    fn water_uses_one_surface_without_a_duplicate_raised_decal() {
+        let mut vertices = Vec::new();
+        append_floor_detail(&mut vertices, 2, 3, 0.0, 29).unwrap();
+        assert!(vertices.is_empty());
+        append_floor(&mut vertices, 2, 3, 0.0, floor_color(29)).unwrap();
+        assert_eq!(vertices.len(), 6 * WORLD_VERTEX_STRIDE);
+        assert!(vertices
+            .chunks_exact(WORLD_VERTEX_STRIDE)
+            .all(|vertex| vertex[2] == 0.0));
     }
 
     #[test]
