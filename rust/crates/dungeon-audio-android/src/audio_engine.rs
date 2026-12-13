@@ -19,7 +19,7 @@ use jni::{
     JNIEnv,
 };
 use kira::{
-    effect::{compressor::CompressorBuilder, filter::FilterBuilder, reverb::ReverbBuilder},
+    effect::{compressor::CompressorBuilder, filter::FilterBuilder},
     listener::ListenerHandle,
     sound::static_sound::{StaticSoundData, StaticSoundSettings},
     track::{MainTrackBuilder, SpatialTrackBuilder, SpatialTrackHandle, TrackBuilder, TrackHandle},
@@ -30,19 +30,7 @@ static ANDROID_CONTEXT: OnceLock<GlobalRef> = OnceLock::new();
 static AUDIO_ENGINE: OnceLock<Mutex<Option<WeaponAudioEngine>>> = OnceLock::new();
 static AUDIO_INIT_LOCK: Mutex<()> = Mutex::new(());
 
-const MAX_LIVE_SPATIAL_SHOTS: usize = 42;
-const SHOT_TAIL_RETENTION: Duration = Duration::from_millis(3_250);
 const MAX_LIVE_TRANSIENT_EMITTERS: usize = 20;
-
-/// Handles retained while one shot's direct and low-frequency paths finish.
-/// The source position is immutable for this shot, so a later shot cannot pull
-/// an already-playing report along with the player's moving listener.
-struct SpatialShotEmitter {
-    _direct: TrackHandle,
-    _bass: TrackHandle,
-    _spatial: SpatialTrackHandle,
-    expires_at: Instant,
-}
 
 struct TransientSpatialEmitter {
     _spatial: SpatialTrackHandle,
@@ -59,12 +47,12 @@ struct WeaponAudioEngine {
     manager: AudioManager<DefaultBackend>,
     listener: ListenerHandle,
     reload_track: SpatialTrackHandle,
-    shot_emitters: Vec<SpatialShotEmitter>,
+    local_report_track: TrackHandle,
+    local_body_track: TrackHandle,
     transient_emitters: Vec<TransientSpatialEmitter>,
     shots: Vec<StaticSoundData>,
     ak47_mechanical: StaticSoundData,
     shot_rng: u32,
-    pitch_rng: u32,
     magazine_release: StaticSoundData,
     saiga_shot: StaticSoundData,
     rifle_casings: Vec<StaticSoundData>,
@@ -106,9 +94,8 @@ impl WeaponAudioEngine {
         // are handled by Kira emitters below, not by stereo-pan constants.
         let settings = AudioManagerSettings {
             capacities: kira::Capacities {
-                // 42 shot emitters × (spatial parent + one filtered body track),
-                // 20 short-lived footsteps, and one reload emitter.
-                sub_track_capacity: 192,
+                // Two persistent report buses, reload, and spatial footsteps.
+                sub_track_capacity: 64,
                 ..kira::Capacities::default()
             },
             main_track_builder: MainTrackBuilder::new().with_effect(
@@ -117,7 +104,7 @@ impl WeaponAudioEngine {
                     .ratio(4.0)
                     .attack_duration(Duration::from_millis(2))
                     .release_duration(Duration::from_millis(85))
-                    .makeup_gain(-1.0)
+                    .makeup_gain(0.0)
                     .mix(1.0),
             ),
             ..AudioManagerSettings::default()
@@ -138,16 +125,29 @@ impl WeaponAudioEngine {
             )
             .map_err(|error| format!("Kira could not create reload emitter: {error}"))?;
 
+        // Local reports are already close-miked stereo recordings. Do not
+        // spatialize them a second time or allocate tracks for every shot.
+        let local_report_track = manager
+            .add_sub_track(TrackBuilder::new().sound_capacity(48))
+            .map_err(|error| format!("Kira could not create local report bus: {error}"))?;
+        let local_body_track = manager
+            .add_sub_track(
+                TrackBuilder::new()
+                    .sound_capacity(48)
+                    .with_effect(FilterBuilder::new().cutoff(180.0)),
+            )
+            .map_err(|error| format!("Kira could not create local body bus: {error}"))?;
+
         Ok(Self {
             manager,
             listener,
             reload_track,
-            shot_emitters: Vec::with_capacity(MAX_LIVE_SPATIAL_SHOTS),
+            local_report_track,
+            local_body_track,
             transient_emitters: Vec::with_capacity(MAX_LIVE_TRANSIENT_EMITTERS),
             shots,
             ak47_mechanical,
             shot_rng: 0xA341_316C,
-            pitch_rng: 0x51A7_2026,
             magazine_release,
             saiga_shot,
             rifle_casings,
@@ -234,114 +234,41 @@ impl WeaponAudioEngine {
         });
     }
 
-    fn acoustic_mix(
-        &self,
-        pose: crate::AudioSpatialPose,
-        distance: f32,
-    ) -> (crate::ShotMix, RoomProfile, bool) {
+    fn listener_room(&self, pose: crate::AudioSpatialPose) -> RoomProfile {
         if let Some(grid) = &self.acoustic_grid {
             if let Ok(scene) = AcousticGrid::new(grid.width, grid.height, &grid.cells) {
-                let source = [pose.muzzle[0], -pose.muzzle[2]];
-                let listener = [pose.listener[0], -pose.listener[2]];
-                if let (Ok(path), Ok(room)) =
-                    (scene.trace(source, listener), scene.room_profile(source))
-                {
-                    let mix = crate::shot_mix_from_geometry(distance, path, room);
-                    return (mix, room, path.blocked_cells > 0);
+                if let Ok(room) = scene.room_profile([pose.listener[0], -pose.listener[2]]) {
+                    return room;
                 }
             }
         }
-        (
-            crate::shot_mix(distance, false, false),
-            RoomProfile::OUTDOOR,
-            false,
-        )
+        RoomProfile::OUTDOOR
     }
 
-    /// Give every gun report a fixed world-space emitter. The direct path,
-    /// low-frequency body and geometry-derived room return remain independent.
-    fn play_layered_report(
+    /// Play the approved stereo report without wall occlusion, distance loss,
+    /// pitch modulation or artificial reverb. Its recorded tail remains intact.
+    fn play_local_report(
         &mut self,
         sample: StaticSoundData,
-        playback_rate: f64,
+        is_saiga: bool,
         pose: crate::AudioSpatialPose,
     ) {
-        let dx = pose.muzzle[0] - pose.listener[0];
-        let dy = pose.muzzle[1] - pose.listener[1];
-        let dz = pose.muzzle[2] - pose.listener[2];
-        let source_distance = (dx * dx + dy * dy + dz * dz).sqrt();
-        let (mix, room, blocked) = self.acoustic_mix(pose, source_distance);
-        let listener_id = self.listener.id();
-
-        let mut spatial = match self.manager.add_spatial_sub_track(
-            listener_id,
-            Vec3::from_array(pose.muzzle),
-            SpatialTrackBuilder::new()
-                .distances((1.35, 18.0))
-                .spatialization_strength(0.94)
-                .persist_until_sounds_finish(true)
-                .sub_track_capacity(2),
-        ) {
-            Ok(track) => track,
-            Err(_) => return,
-        };
-
-        let mut direct_builder = TrackBuilder::new();
-        if blocked {
-            direct_builder = direct_builder.with_effect(
-                FilterBuilder::new().cutoff(f64::from(mix.lowpass_hz.clamp(300.0, 20_000.0))),
-            );
-        }
-        if mix.tail > 0.01 {
-            let feedback = (0.28 + room.rt60_seconds * 0.24).clamp(0.25, 0.72);
-            direct_builder = direct_builder.with_effect(
-                ReverbBuilder::new()
-                    .feedback(feedback as f64)
-                    .damping(0.38)
-                    .stereo_width(0.18)
-                    .mix(kira::Mix(mix.tail.clamp(0.0, 0.40))),
-            );
-        }
-        let mut direct = match spatial.add_sub_track(direct_builder) {
-            Ok(track) => track,
-            Err(_) => return,
-        };
-        let bass_cutoff = if blocked {
-            mix.lowpass_hz.min(155.0)
-        } else {
-            155.0
-        };
-        let mut bass = match spatial.add_sub_track(
-            TrackBuilder::new().with_effect(FilterBuilder::new().cutoff(f64::from(bass_cutoff))),
-        ) {
-            Ok(track) => track,
-            Err(_) => return,
-        };
+        let mix = crate::local_report_mix(is_saiga, self.listener_room(pose).wet_gain);
         let direct_settings = StaticSoundSettings::new()
-            .playback_rate(playback_rate)
-            .volume(gain_to_decibels(mix.blast));
-        let bass_settings = StaticSoundSettings::new()
-            .playback_rate(playback_rate)
-            .volume(gain_to_decibels(mix.blast * 0.24));
+            .start_position(mix.start_seconds)
+            .volume(gain_to_decibels(mix.direct_gain));
+        let body_settings = StaticSoundSettings::new()
+            .start_position(mix.start_seconds)
+            .volume(gain_to_decibels(mix.body_gain));
 
-        if direct
+        // A dry report must not depend on whether an auxiliary voice is free.
+        if self
+            .local_report_track
             .play(sample.clone().with_settings(direct_settings))
-            .is_err()
+            .is_ok()
         {
-            return;
+            let _ = self.local_body_track.play(sample.with_settings(body_settings));
         }
-        let _ = bass.play(sample.clone().with_settings(bass_settings));
-        // At 10 rounds/sec this retains approximately three seconds of spatial
-        // shot history within Kira's default global track budget.
-        if self.shot_emitters.len() >= MAX_LIVE_SPATIAL_SHOTS {
-            self.shot_emitters.remove(0);
-        }
-        self.shot_emitters.push(SpatialShotEmitter {
-            _direct: direct,
-            _bass: bass,
-            _spatial: spatial,
-            expires_at: Instant::now() + SHOT_TAIL_RETENTION,
-        });
     }
 
     fn play_events(
@@ -352,7 +279,7 @@ impl WeaponAudioEngine {
         player_y: f32,
         player_yaw: f32,
     ) {
-        let volume = volume.clamp(0.0, 1.0);
+        let volume = crate::sanitize_sfx_volume(volume);
         let decibels: f32 = if volume <= 0.000_001 {
             -72.0
         } else {
@@ -370,8 +297,6 @@ impl WeaponAudioEngine {
         };
         self.update_listener(pose, player_yaw);
         let now = Instant::now();
-        self.shot_emitters
-            .retain(|emitter| emitter.expires_at > now);
         self.transient_emitters
             .retain(|emitter| emitter.expires_at > now);
 
@@ -379,12 +304,11 @@ impl WeaponAudioEngine {
         // The listener pose is also refreshed independently on every FPS frame.
         if flags & 0x01 != 0 {
             if let Some(selected) = crate::next_shot_variant(&mut self.shot_rng, self.shots.len()) {
-                let playback_rate = crate::next_shot_pitch_variation(&mut self.pitch_rng);
                 let shot = self.shots[selected].clone();
                 // Do not layer the metallic click on top of every muzzle report:
                 // it rings like a small bell on the phone speaker. Keep the
                 // recorded mechanism sample for the explicit reload keyframes.
-                self.play_layered_report(shot, playback_rate, pose);
+                self.play_local_report(shot, false, pose);
             }
         }
         if flags & 0x02 != 0 {
@@ -408,9 +332,8 @@ impl WeaponAudioEngine {
             let _ = self.reload_track.play(click);
         }
         if flags & 0x20 != 0 {
-            let playback_rate = crate::next_shot_pitch_variation(&mut self.pitch_rng);
             let shot = self.saiga_shot.clone();
-            self.play_layered_report(shot, playback_rate, pose);
+            self.play_local_report(shot, true, pose);
         }
         if flags & 0x40 != 0 {
             // Brass-on-tile recordings produced a bell-like ring after rifle

@@ -16,6 +16,35 @@ pub fn next_shot_pitch_variation(state: &mut u32) -> f64 {
     0.97 + unit * 0.06
 }
 
+/// Close-miked player reports must stay audible even when the visual muzzle
+/// intersects a wall. The original stereo take supplies the natural tail.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LocalReportMix {
+    pub direct_gain: f32,
+    pub body_gain: f32,
+    pub start_seconds: f64,
+}
+
+pub fn local_report_mix(is_saiga: bool, room_wet_gain: f32) -> LocalReportMix {
+    let room = sanitize_sfx_volume(room_wet_gain);
+    LocalReportMix {
+        direct_gain: 0.94,
+        body_gain: if is_saiga { 0.16 } else { 0.10 } + room * 0.06,
+        // AK WAVs have 76-82 ms before the measured report transient.
+        // Skip only 65 ms of lead-in, leaving the onset and tail intact.
+        // The Saiga MP3 has not been onset-aligned; preserve its full playback.
+        start_seconds: if is_saiga { 0.0 } else { 0.065 },
+    }
+}
+
+pub fn sanitize_sfx_volume(volume: f32) -> f32 {
+    if volume.is_finite() {
+        volume.clamp(0.0, 1.0)
+    } else {
+        0.0
+    }
+}
+
 /// Per-shot gains and propagation data for a source in the 3D world.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ShotMix {
@@ -161,6 +190,28 @@ pub fn next_shot_variant(state: &mut u32, take_count: usize) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::{next_footstep_variant, next_shot_pitch_variation, next_shot_variant};
+
+    #[test]
+    fn local_reports_keep_full_direct_gain_in_every_room() {
+        for wet in [0.0, 0.4, 1.0, f32::NAN, f32::INFINITY] {
+            let rifle = super::local_report_mix(false, wet);
+            let shotgun = super::local_report_mix(true, wet);
+            assert_eq!(rifle.direct_gain, 0.94);
+            assert_eq!(shotgun.direct_gain, rifle.direct_gain);
+            assert!(shotgun.body_gain > rifle.body_gain);
+            assert!(shotgun.body_gain <= 0.22);
+            assert_eq!(rifle.start_seconds, 0.065);
+            assert_eq!(shotgun.start_seconds, 0.0);
+        }
+    }
+
+    #[test]
+    fn invalid_sfx_volume_is_silent() {
+        assert_eq!(super::sanitize_sfx_volume(f32::NAN), 0.0);
+        assert_eq!(super::sanitize_sfx_volume(f32::INFINITY), 0.0);
+        assert_eq!(super::sanitize_sfx_volume(-1.0), 0.0);
+        assert_eq!(super::sanitize_sfx_volume(2.0), 1.0);
+    }
 
     #[test]
     fn spatial_pose_maps_forward_right_and_footsteps_to_kira_axes() {
