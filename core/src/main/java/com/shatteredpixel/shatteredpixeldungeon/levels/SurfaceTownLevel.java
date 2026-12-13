@@ -62,7 +62,7 @@ public class SurfaceTownLevel extends Level {
     }
 
     @Override public void playLevelMusic() {
-        Music.INSTANCE.play(Assets.Music.CITY_1, true);
+        Music.INSTANCE.play(Assets.Music.WOLF_HAVEN_NORDIC, true);
     }
 
     @Override public String tilesTex() { return Assets.Environment.TILES_CITY; }
