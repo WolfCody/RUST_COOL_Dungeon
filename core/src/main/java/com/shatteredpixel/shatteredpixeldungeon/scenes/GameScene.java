@@ -1677,6 +1677,10 @@ public class GameScene extends PixelScene {
 	}
 	
 	public static void ready() {
+		// Campaign actions also call Hero.ready() in 3D, without the 2D UI.
+		if (scene == null || cellSelector == null) {
+			return;
+		}
 		selectCell( defaultCellListener );
 		QuickSlotButton.cancel();
 		InventoryPane.cancelTargeting();
