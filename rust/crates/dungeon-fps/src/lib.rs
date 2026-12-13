@@ -28,11 +28,11 @@ pub use combat::{
     ShotImpact,
 };
 pub use controller::{ControlInput, ControllerConfig, GridCollision, PlayerController, Vec2};
-pub use enemy_alert::EnemyAlertNetwork;
 pub use enemy::{
     EnemyAttackEvent, EnemyAttackStyle, EnemyBrain, EnemyConfig, EnemyError, EnemyFrame, EnemyMode,
     EnemyPerception, EnemyStatusEffect, NoiseStimulus,
 };
+pub use enemy_alert::EnemyAlertNetwork;
 pub use navigation::{find_navigation_path, NavigationError};
 pub use projectile::{
     DirectedProjectileShot, Projectile, ProjectileError, ProjectileImpact, ProjectileSystem,
