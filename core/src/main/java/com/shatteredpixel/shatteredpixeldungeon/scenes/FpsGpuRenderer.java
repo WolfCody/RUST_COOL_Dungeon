@@ -1773,16 +1773,21 @@ public final class FpsGpuRenderer implements AutoCloseable {
                     forwardX, forwardY, rightX, rightY, hpFraction);
         }
 
-        // A neutral shopkeeper is rendered independently of Rust's combat roster.
-        int merchantCell = levelSnapshot == null ? -1 : levelSnapshot.surfaceMerchantCell();
-        if (merchantCell >= 0 && merchantCell < levelSnapshot.floorHeights.length) {
-            float x = merchantCell % levelSnapshot.width + 0.5f;
-            float y = merchantCell / levelSnapshot.width + 0.5f;
-            float yaw = (float)Math.atan2(playerX - x, playerY - y);
-            FpsEnemySpriteCatalog.Sheet sheet = FpsEnemySpriteCatalog.SURFACE_MERCHANT;
-            int frame = sheet.idleFrames[(int)(Math.max(0f, postTime) * sheet.idleFps) % sheet.idleFrames.length];
-            appendEnemySpriteBillboard(enemySpriteBatch(sheet), sheet, frame, false,
-                    x, y, levelSnapshot.floorHeights[merchantCell], (float)Math.cos(yaw), -(float)Math.sin(yaw));
+        // Draw live peaceful NPCs on every campaign floor, not just floor 0.
+        // The same depth-tested sprite pass handles wall occlusion; these
+        // characters never become hostile Rust actors or combat contacts.
+        if (levelSnapshot != null) {
+            for (com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.NPC npc : levelSnapshot.neutralNpcs()) {
+                int cell = npc.pos;
+                FpsEnemySpriteCatalog.Sheet sheet = FpsEnemySpriteCatalog.neutralNpcSheet(npc);
+                if (sheet == null || cell < 0 || cell >= levelSnapshot.floorHeights.length) continue;
+                float x = cell % levelSnapshot.width + 0.5f;
+                float y = cell / levelSnapshot.width + 0.5f;
+                float yaw = (float)Math.atan2(playerX - x, playerY - y);
+                int frame = sheet.idleFrames[(int)(Math.max(0f, postTime) * sheet.idleFps) % sheet.idleFrames.length];
+                appendEnemySpriteBillboard(enemySpriteBatch(sheet), sheet, frame, false,
+                        x, y, levelSnapshot.floorHeights[cell], (float)Math.cos(yaw), -(float)Math.sin(yaw));
+            }
         }
 
         if (levelSnapshot != null) {
@@ -1883,6 +1888,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         float rightVertexX = x + rightX * halfWidth;
         float rightVertexY = y + rightY * halfWidth;
 
+        batch.ensureCapacity(batch.vertexCount + 6);
         int at = batch.vertexCount * 5;
         at = writeBillboardVertex(batch.vertices, at, leftX, leftY, floorZ, uLeft, vBottom);
         at = writeBillboardVertex(batch.vertices, at, rightVertexX, rightVertexY, floorZ, uRight, vBottom);
@@ -2896,17 +2902,31 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
     private static final class EnemySpriteBatch {
         final Texture texture;
-        final Mesh mesh;
-        final float[] vertices = new float[RustFpsBridge.MAX_ENEMIES * 6 * 5];
+        Mesh mesh;
+        float[] vertices = new float[RustFpsBridge.MAX_ENEMIES * 6 * 5];
         int vertexCount;
 
         EnemySpriteBatch(String texturePath) {
             texture = new Texture(Gdx.files.internal(texturePath));
             texture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
             texture.setWrap(Texture.TextureWrap.ClampToEdge, Texture.TextureWrap.ClampToEdge);
-            mesh = new Mesh(false, RustFpsBridge.MAX_ENEMIES * 6, 0,
+            mesh = createMesh(RustFpsBridge.MAX_ENEMIES * 6);
+        }
+
+        private static Mesh createMesh(int capacity) {
+            return new Mesh(false, capacity, 0,
                     new VertexAttribute(VertexAttributes.Usage.Position, 3, "a_position"),
                     new VertexAttribute(VertexAttributes.Usage.TextureCoordinates, 2, "a_texCoord0"));
+        }
+
+        void ensureCapacity(int requiredVertices) {
+            if (requiredVertices <= vertices.length / 5) return;
+            int capacity = Math.max(requiredVertices, vertices.length / 5 * 2);
+            float[] expanded = java.util.Arrays.copyOf(vertices, capacity * 5);
+            Mesh replacement = createMesh(capacity);
+            mesh.dispose();
+            mesh = replacement;
+            vertices = expanded;
         }
 
         void dispose() {
