@@ -299,6 +299,7 @@ struct AndroidFpsSession {
     camera_yaw_sway: f32,
     tavern_strength: u8,
     tavern_phase: f32,
+    tavern_roll_scale: f32,
     /// Decaying body-worn camera impulse from the most recent shot.
     camera_impact: f32,
     /// Smoothed manual shoulder lean, negative left and positive right.
@@ -722,6 +723,7 @@ impl AndroidFpsSession {
             camera_yaw_sway: 0.0,
             tavern_strength: 0,
             tavern_phase: 0.0,
+            tavern_roll_scale: 1.0,
             camera_impact: 0.0,
             manual_lean: 0.0,
             manual_lean_target: 0.0,
@@ -1083,7 +1085,7 @@ impl AndroidFpsSession {
             + self.camera_yaw_sway * 0.34
             + self.manual_lean * 0.13
             + impact * 0.034
-            + f32::from(self.tavern_strength) * self.tavern_phase.sin() * 0.035)
+            + f32::from(self.tavern_strength) * self.tavern_phase.sin() * 0.035 * self.tavern_roll_scale)
             .clamp(-0.17, 0.17);
         let camera_offset_x = self.viewmodel_bob_phase.sin() * movement_strength * 0.0032
             + self.camera_yaw_sway * 0.015
@@ -1649,7 +1651,7 @@ impl AndroidFpsSession {
             + self.camera_yaw_sway * 0.34
             + self.manual_lean * 0.13
             + impact * 0.034
-            + f32::from(self.tavern_strength) * self.tavern_phase.sin() * 0.035)
+            + f32::from(self.tavern_strength) * self.tavern_phase.sin() * 0.035 * self.tavern_roll_scale)
             .clamp(-0.17, 0.17);
         let camera_offset_x = self.viewmodel_bob_phase.sin() * movement_strength * 0.0032
             + self.camera_yaw_sway * 0.015
@@ -3834,6 +3836,32 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         Err(error) => {
             throw_state(&mut env, error);
             -1
+        }
+    }
+}
+
+/// Set the cosmetic tavern roll scale independently of gameplay status.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeSetTavernRollScale(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    scale: jfloat,
+) -> jboolean {
+    let mut guard = sessions();
+    match get_session_mut(&mut guard, handle) {
+        Ok(session) => {
+            session.tavern_roll_scale = if scale.is_finite() {
+                scale.clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            1
+        }
+        Err(error) => {
+            throw_state(&mut env, error);
+            0
         }
     }
 }
