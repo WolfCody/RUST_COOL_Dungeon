@@ -759,6 +759,22 @@ impl FpsRuntime {
             position: player_position,
             intensity: 0.92,
         });
+        // Locomotion creates a continuous, speed-scaled sound source. Sprinting
+        // is deliberately much louder than walking, allowing enemies that lack
+        // line of sight to investigate the operator without turning every slow
+        // movement tick into a global aggro event.
+        let horizontal_speed = self.player.velocity().length();
+        let player_footstep_noise = if player_alive && horizontal_speed >= 0.6 {
+            let stance_loudness = if input.controls.sprint { 0.78 } else { 0.42 };
+            let speed_gain = (horizontal_speed / 4.5).clamp(0.0, 1.0);
+            Some(NoiseStimulus {
+                source_id: player_id,
+                position: player_position,
+                intensity: stance_loudness * (0.45 + 0.55 * speed_gain),
+            })
+        } else {
+            None
+        };
 
         for (enemy_index, enemy) in self.enemies.iter_mut().enumerate() {
             let sense = input
@@ -780,7 +796,7 @@ impl FpsRuntime {
                     .get(enemy_index)
                     .copied()
                     .unwrap_or(1.0),
-                noise: sense.noise.or(player_shot_noise),
+                noise: sense.noise.or(player_shot_noise).or(player_footstep_noise),
             };
             let brain_frame = enemy
                 .brain
@@ -1620,6 +1636,33 @@ mod tests {
 
         assert!(frame.player_position.y > 10.0);
         assert_eq!(frame.player_position, game.player_controller().position());
+    }
+
+    #[test]
+    fn sprint_footsteps_alert_hidden_enemies_while_walking_remains_quieter() {
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let mut walking_game = runtime(Vec2::new(10.0, 7.0));
+        let mut sprinting_game = runtime(Vec2::new(10.0, 7.0));
+
+        let mut walking_input = input(0.25, false, &[], None);
+        walking_input.controls = ControlInput {
+            move_forward: 1.0,
+            sprint: false,
+            ..ControlInput::default()
+        };
+        let mut sprinting_input = walking_input;
+        sprinting_input.controls.sprint = true;
+
+        let walking = walking_game.step(walking_input, collision).unwrap();
+        let sprinting = sprinting_game.step(sprinting_input, collision).unwrap();
+
+        assert_eq!(walking.enemies[0].brain.mode, EnemyMode::Idle);
+        assert_eq!(sprinting.enemies[0].brain.mode, EnemyMode::Investigating);
+        assert_eq!(
+            sprinting.enemies[0].brain.target_position,
+            Some(sprinting.player_position)
+        );
     }
 
     #[test]
