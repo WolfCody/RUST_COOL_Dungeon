@@ -102,7 +102,7 @@ The current division is:
 - `FpsGpuRenderer.java` configures cameras, GPU meshes, depth/culling state, framebuffer/post-process and submits draw calls.
 - Rust produces authoritative simulation state and model/world vertex data through coarse-grained JNI calls.
 - The static world mesh is copied/uploaded on creation and only refreshed on a world-mesh revision change.
-- The world and enemy meshes render with perspective/depth. The foreground AK/wolf-paw viewmodel uses its own pass: preserve depth testing and disable back-face culling only for that close foreground pass when needed by mixed source winding.
+- The world and enemy meshes render with perspective/depth. The foreground AK/Black-Wolf-arm viewmodel uses its own pass: preserve depth testing and disable back-face culling only for that close foreground pass when needed by mixed source winding.
 - The retro fisheye/post-process is shared by the rendered world and viewmodel; HUD overlays remain sharp.
 
 **Important:** the GLES3 renderer is real and integrated, but GL command submission is still Java/LibGDX. Do not describe the renderer as a fully Rust-native GLES backend. Moving GL commands into Rust is a separate later milestone.
@@ -119,8 +119,8 @@ Only retire a legacy method when no active production caller uses it. Before rem
 
 ## 5. Camera, weapon and audio baseline
 
-- The AK-102 and Saiga-12 viewmodels are authored from independent low-poly Rust primitives. Their receiver, bolt and magazine parts are animated separately; original graphite wolf forearms/paws and the under-handguard tactical flashlight share the same model transform. The former unverified OBJ/MTL/GLB firearm asset was removed from the Android asset tree.
-- The rifle, paws and light must share the same camera/model transform. The bodycam composition is lower-right/lower-centre and exposes the weapon's broad side; avoid an edge-on rifle.
+- The AK-102 and Saiga-12 viewmodels use independent low-poly OBJ assets. Their receiver, bolt and magazine parts are animated separately; the imported Black Wolf camo sleeves/forearms/paws and the under-handguard tactical flashlight share the same model transform. The former unverified third-party firearm OBJ/MTL/GLB asset was removed from the Android asset tree.
+- The rifle, Black Wolf arms and light must share the same camera/model transform. The bodycam composition is lower-right/lower-centre and exposes the weapon's broad side; avoid an edge-on rifle.
 - The Rust flashlight state drives a directional light cone whose position/direction should follow the mounted lamp lens and local axis.
 - Movement bob should follow actual post-collision velocity. Camera sway/roll/impact are presentation signals and must not change movement, collision or hitscan.
 - Keep the established retro low-resolution target, fog, palette quantization, dithering/grain, vignette/scanlines and fisheye coherent. Do not casually change its look while fixing viewmodel integration.
@@ -254,7 +254,7 @@ CI workflows currently include Rust checks (format, workspace tests, Clippy and 
 **Status at the reference snapshot:** Rust CI run #710 on `e098b916541c964aecaf6f70d15f7ae4f8effe0b` failed at `cargo fmt --check`; tests/Clippy/metrics were skipped after that failure. The reported formatting diff was a trailing comma after a block-valued match arm in `rust/crates/dungeon-render/src/viewmodel.rs` near the `MeshPart::Paws | MeshPart::Flashlight` arm. Android build run #532 for the same commit was still in progress when checked. Do not report this baseline as green. Re-query Actions for the newest head and confirm every gate on the exact candidate commit.
 
 CI does not replace physical-device checks. Still required:
-- Verify AK-102 bodycam framing, paw attachment, muzzle placement and light cone on the target Android phone.
+- Verify AK-102 bodycam framing, Black Wolf arm attachment, muzzle placement and light cone on the target Android phone.
 - Verify campaign seed/depth/branch and level transitions across multiple floors.
 - Exercise enemy combat/death synchronization and ensure original XP/loot callbacks fire.
 - Exercise heaps/backpack and verify no campaign item/save loss.
