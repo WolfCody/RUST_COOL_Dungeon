@@ -27,6 +27,7 @@ public final class FpsAudio implements AutoCloseable {
     private final RustFpsBridge bridge;
     private final boolean nativeMixer;
     private boolean[] lastAcousticGrid;
+    private boolean vehicleActive;
 
     public FpsAudio(RustFpsBridge bridge, int levelWidth, int levelHeight, boolean[] solid) {
         this.bridge = bridge;
@@ -181,9 +182,30 @@ public final class FpsAudio implements AutoCloseable {
             bridge.updateNativeAudioListenerPose(playerX, playerY, playerYaw);
             return;
         }
-        float volume = SPDSettings.soundFx()
+        bridge.playNativeAudioEvents(playableFlags, sfxVolume(), playerX, playerY, playerYaw);
+    }
+
+    /** Forward a driving frame (or one final dismount frame) to the Rust mixer. */
+    public void updateVehicle(boolean driving, float speed, float maxSpeed,
+                              float throttle, boolean impact) {
+        if (!nativeMixer || (!driving && !vehicleActive)) {
+            return;
+        }
+        vehicleActive = driving;
+        bridge.updateNativeVehicleAudio(driving, speed, maxSpeed, throttle, impact, sfxVolume());
+    }
+
+    /** Cut the car immediately on app pause without generating a dismount cue. */
+    public void suspendVehicle() {
+        vehicleActive = false;
+        if (nativeMixer) {
+            bridge.suspendNativeVehicleAudio();
+        }
+    }
+
+    private static float sfxVolume() {
+        return SPDSettings.soundFx()
                 ? Math.max(0, Math.min(10, SPDSettings.SFXVol())) / 10.0f : 0.0f;
-        bridge.playNativeAudioEvents(playableFlags, volume, playerX, playerY, playerYaw);
     }
 
     @Override

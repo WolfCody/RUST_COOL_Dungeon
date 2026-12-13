@@ -69,6 +69,7 @@ final class FpsHudLayoutTest {
         };
         checkSeparated(gameplay, width, height);
         checkSeparated(radioButtons, width, height);
+        checkDriving(width, height);
         for (FpsHudLayout.Rect rect : gameplay) {
             expect(!rect.contains(width / 2f, height / 2f, width, height), "aim center obstructed");
         }
@@ -95,6 +96,28 @@ final class FpsHudLayoutTest {
                 expect(FpsHudLayout.quickSlotAt(gapX, y, width, height, QUICKSLOTS) == -1,
                         "slot gap unexpectedly accepts touch");
             }
+        }
+    }
+
+    private static void checkDriving(float width, float height) {
+        FpsHudLayout.Rect[] controls = {
+                FpsHudLayout.CAR_LEFT, FpsHudLayout.CAR_RIGHT, FpsHudLayout.CAR_GAS,
+                FpsHudLayout.CAR_BRAKE, FpsHudLayout.CAR_CAMERA, FpsHudLayout.CAR_EXIT,
+                FpsHudLayout.CAR_SPEED, FpsHudLayout.ALPHA_CREDIT
+        };
+        checkSeparated(controls, width, height);
+        for (int i = 0; i < controls.length; i++) {
+            FpsHudLayout.Rect rect = controls[i];
+            float x = rect.x(width) + rect.w(width) / 2f;
+            float y = rect.top * height + rect.h(height) / 2f;
+            expect(FpsHudLayout.carSteerAt(x, y, width, height) == (i == 0 ? -1 : i == 1 ? 1 : 0),
+                    "car steer layout does not match touch input");
+            expect(FpsHudLayout.carPedalAt(x, y, width, height) == (i == 2 ? 1 : i == 3 ? -1 : 0),
+                    "car pedal layout does not match touch input");
+            expect(!rect.contains(width * 0.5f, height * 0.5f, width, height),
+                    "vehicle HUD obstructs the road center");
+            if (i < 4) expect(rect.w(width) >= 44f && rect.h(height) >= 48f,
+                    "primary driving touch target too small");
         }
     }
 

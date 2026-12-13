@@ -9,6 +9,9 @@ import com.shatteredpixel.shatteredpixeldungeon.sprites.TownResidentSprite;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndTitledMessage;
+import com.shatteredpixel.shatteredpixeldungeon.windows.WndOptions;
+import com.shatteredpixel.shatteredpixeldungeon.levels.SurfaceTownLevel;
+import com.shatteredpixel.shatteredpixeldungeon.utils.GLog;
 import com.watabou.utils.Bundle;
 
 /** A non-combat resident; persisted with the original campaign level. */
@@ -21,9 +24,13 @@ public class TownResident extends NPC {
         DUELIST(HeroClass.DUELIST, "Duelist", "Learn your weapon before challenging a boss.", "Reload behind cover, not in the open."),
         CLERIC(HeroClass.CLERIC, "Cleric", "Do not wait until your last HP to heal.", "Even brave adventurers need a rest."),
         LIBRARIAN(null, "Librarian", "Different keys open different locks.", "Tengu has two phases. Victory opens the exit.", "Return to Wolf Haven to resupply.", "The Amulet is needed to finish the campaign."),
-        BARKEEP(null, "Barkeep", "Welcome to the Howling Wolf.", "Ale and Green Jager are experimental stock."),
-        GUARD_REIN(HeroClass.WARRIOR, "Guard Rein", "Be careful down there, hero.", "We keep the monsters from reaching the town.", "Check your ammo and medicine before descending."),
-        GUARD_BROOK(HeroClass.WARRIOR, "Guard Brook", "As long as we stand here, Wolf Haven is safe.", "Strange sounds come from below at night.", "Return safely, adventurer.");
+        MEDIC(null, "Medic", "I treat wounds here in town."),
+        INNKEEPER(null, "Innkeeper", "A hot meal and a safe bed await you."),
+        QUARTERMASTER(null, "Quartermaster", "I keep supplies safe between expeditions."),
+        CONTRACT_AGENT(null, "Contract clerk", "Bring news of your expeditions for a reward."),
+        BARKEEP(null, "Barkeep", "Welcome to the Howling Wolf.", "Ale and Green Wolf are available at the counter."),
+        GUARD_REIN(HeroClass.WARRIOR, "Guard Rein", "Be careful down there, hero.", "We keep the monsters from reaching the town.", "Check your ammo and medicine before descending.", "The merchant is northwest of the fountain; the tavern is southeast."),
+        GUARD_BROOK(HeroClass.WARRIOR, "Guard Brook", "As long as we stand here, Wolf Haven is safe.", "Strange sounds come from below at night.", "Return safely, adventurer.", "The archive is northeast of the fountain. Ask the librarian for advice.");
 
         public final HeroClass heroClass;
         public final String title;
@@ -32,6 +39,9 @@ public class TownResident extends NPC {
             this.heroClass = heroClass;
             this.title = title;
             this.lines = lines;
+        }
+        public boolean isService() {
+            return this == MEDIC || this == INNKEEPER || this == QUARTERMASTER || this == CONTRACT_AGENT;
         }
         public boolean isGuard() { return this == GUARD_REIN || this == GUARD_BROOK; }
         public int armorTier() { return isGuard() ? 4 : heroClass == null ? 0 : 1; }
@@ -80,13 +90,82 @@ public class TownResident extends NPC {
             com.watabou.noosa.Game.runOnRenderThread(new com.watabou.utils.Callback() {
                 @Override public void call() {
                     if (GameScene.isGameSceneActive()) {
-                        GameScene.show(new WndTitledMessage(sprite(), name(), nextDialogue()));
+                        if (role == Role.BARKEEP && Dungeon.level instanceof SurfaceTownLevel) {
+                            openTavernMenu();
+                        } else if (role.isService() && Dungeon.level instanceof SurfaceTownLevel) {
+                            openServiceMenu(0, null);
+                        } else {
+                            GameScene.show(new WndTitledMessage(sprite(), name(), nextDialogue()));
+                        }
                     }
                 }
             });
         }
         return true;
     }
+    /** Same prices and transaction checks for both campaign views. */
+    public static int tavernPrice(int strength) {
+        if (strength == 1) return 10;
+        if (strength == 2) return 20;
+        throw new IllegalArgumentException("Unknown tavern drink");
+    }
+
+    public static boolean purchaseTavernDrink(int strength) {
+        if (strength < 1 || strength > 2 || !(Dungeon.level instanceof SurfaceTownLevel)
+                || Dungeon.hero == null || !Dungeon.hero.isAlive()) return false;
+        int price = tavernPrice(strength);
+        if (Dungeon.gold < price || !Dungeon.hero.startTavernDrink(strength)) return false;
+        Dungeon.gold -= price;
+        return true;
+    }
+
+    private void openTavernMenu() {
+        GameScene.show(new WndOptions(sprite(), name(),
+                Messages.get(TownResident.class, "tavern_menu", Dungeon.gold),
+                Messages.get(TownResident.class, "tavern_ale", tavernPrice(1)),
+                Messages.get(TownResident.class, "tavern_wolf", tavernPrice(2)),
+                Messages.get(TownResident.class, "tavern_leave")) {
+            @Override protected boolean enabled(int index) {
+                return index == 2 || (Dungeon.hero != null && Dungeon.hero.isAlive()
+                        && Dungeon.hero.tavernStrength() == 0 && Dungeon.gold >= tavernPrice(index + 1));
+            }
+            @Override protected void onSelect(int index) {
+                if (index < 0 || index > 1) return;
+                if (purchaseTavernDrink(index + 1)) {
+                    GLog.i(Messages.get(TownResident.class, "tavern_purchased"));
+                } else {
+                    GLog.w(Messages.get(TownResident.class, "tavern_unavailable"));
+                }
+            }
+        });
+    }
+
+    private void openServiceMenu(final int cursor, String feedback) {
+        String message = TownServices.status(role, cursor);
+        if (feedback != null) message = feedback + "\n\n" + message;
+        GameScene.show(new WndOptions(sprite(), name(), message,
+                TownServices.option(role, 0), TownServices.option(role, 1),
+                Messages.get(TownResident.class, "tavern_leave")) {
+            @Override protected void onSelect(int index) {
+                if (index < 0 || index > 1 || !GameScene.isGameSceneActive()
+                        || !(Dungeon.level instanceof SurfaceTownLevel)) return;
+                int next = cursor;
+                String result = null;
+                if (role == Role.QUARTERMASTER && index == 0) next++;
+                else {
+                    result = TownServices.perform(role, index, cursor, amount -> {
+                        if (Dungeon.hero == null || !Dungeon.hero.isAlive()) return 0;
+                        int healed = Math.min(amount, Math.max(0, Dungeon.hero.HT - Dungeon.hero.HP));
+                        Dungeon.hero.HP += healed;
+                        return healed;
+                    });
+                    if (role == Role.QUARTERMASTER) next = 0;
+                }
+                openServiceMenu(next, result);
+            }
+        });
+    }
+
     public String nextDialogue() {
         String line = Messages.get(TownResident.class, role.name() + "_line" + nextLine);
         if (Messages.NO_TEXT_FOUND.equals(line)) line = role.lines[nextLine];

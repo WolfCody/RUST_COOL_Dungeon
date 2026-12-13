@@ -141,6 +141,7 @@ public class Assets {
 		public static final String CAVES_BOSS           = "music/caves_boss.ogg";
 		public static final String CAVES_BOSS_FINALE    = "music/caves_boss_finale.ogg";
 
+		public static final String WOLF_HAVEN_NORDIC     = "music/wolf_haven_viking_intro.mp3";
 		public static final String CITY_1               = "music/city_1.ogg";
 		public static final String CITY_2               = "music/city_2.ogg";
 		public static final String CITY_3               = "music/city_3.ogg";

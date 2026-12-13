@@ -11,6 +11,9 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Vulnerable;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Weakness;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.DM300;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Pylon;
+import com.shatteredpixel.shatteredpixeldungeon.levels.CavesBossLevel;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.NPC;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.TownResident;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
@@ -48,6 +51,11 @@ public final class FpsLevelSnapshot {
 
     /** Exact generated Level instance whose campaign snapshot this FPS session owns. */
     private final Level sourceLevel;
+    // FPS-only, non-persistent render probe on a reserved clear courtyard.
+    private final boolean surfaceCarEnabled;
+    private static final int CAR_X = 10, CAR_W = 4, CAR_H = 2;
+    private final int surfaceCarRow;
+    public float surfaceCarCenterY() { return surfaceCarRow + 1f; }
     public final int width;
     public final int height;
     /** Original campaign identity; the Java generator remains authoritative. */
@@ -115,6 +123,10 @@ public final class FpsLevelSnapshot {
         this.entranceCell = entranceCell;
         this.exitCell = exitCell;
         this.tileTypes = tileTypes;
+        this.surfaceCarRow = sourceLevel instanceof SurfaceTownLevel
+                ? SurfaceTownLevel.surfaceCarRow(width, height) : -1;
+        this.surfaceCarEnabled = surfaceCarRow >= 0
+                && tileTypes[surfaceCarRow * width + CAR_X] == Terrain.CUSTOM_DECO;
         this.wallTexturePath = wallTexturePath;
         this.waterTexturePath = sourceLevel.waterTex();
         this.floorTileVisuals = new int[width * height];
@@ -193,6 +205,10 @@ public final class FpsLevelSnapshot {
                     || (level.pit != null && level.pit.length == solid.length && level.pit[cell]);
         }
 
+        if (canPlaceSurfaceCar(level)) {
+            markSurfaceCar(width, SurfaceTownLevel.surfaceCarRow(width, height), tileTypes, solid, ballisticaSolid, passable);
+        }
+
         // Resume the exact active floor at the Hero's current cell. The map,
         // mobs, heaps and deterministic seed still come from the original Level.
         int requestedEntrance = hero.pos >= 0 && hero.pos < solid.length
@@ -209,7 +225,8 @@ public final class FpsLevelSnapshot {
 
         ArrayList<Mob> candidates = new ArrayList<>();
         for (Mob mob : level.mobs) {
-            if (mob == null || mob.alignment != Char.Alignment.ENEMY || !mob.isAlive()) {
+            if (mob == null || (mob.alignment != Char.Alignment.ENEMY
+                    && !(level instanceof CavesBossLevel && mob instanceof Pylon)) || !mob.isAlive()) {
                 continue;
             }
             if (mob.pos < 0 || mob.pos >= solid.length || solid[mob.pos]) {
@@ -230,6 +247,15 @@ public final class FpsLevelSnapshot {
             if (tengu != null) {
                 candidates.remove(tengu);
                 candidates.add(0, tengu);
+            }
+        }
+        // Like Tengu, DM-300 has a stable slot before the arena seal spawns him.
+        // Neutral pylons retain slots too, becoming live targets on activation.
+        if (level instanceof CavesBossLevel) {
+            DM300 boss = ((CavesBossLevel) level).fpsBoss();
+            if (boss != null) {
+                candidates.remove(boss);
+                candidates.add(0, boss);
             }
         }
         int selectedCount = Math.min(MAX_ENEMIES, candidates.size());
@@ -320,6 +346,65 @@ public final class FpsLevelSnapshot {
                 itemCandidates.size(),
                 backpackData,
                 backpackNames);
+    }
+
+    // Do not alter Level.map, saved tiles, or the 2D generator. Existing saves
+    // with loot, an actor or a non-floor tile in the parking bay omit the probe.
+    public boolean hasSurfaceCar() {
+        return surfaceCarEnabled && isCurrentFloor();
+    }
+
+    /** Real legacy obstacles, without the stationary FPS parking overlay. */
+    public boolean[] vehicleBlockedCells() {
+        Level level = requireCurrentFloor();
+        boolean[] blocked = new boolean[width * height];
+        for (int cell = 0; cell < blocked.length; cell++) {
+            int tile = level.map[cell];
+            blocked[cell] = level.solid[cell] || !level.passable[cell] || level.avoid[cell]
+                    || level.pit[cell] || tile == Terrain.WATER || tile == Terrain.DOOR
+                    || tile == Terrain.OPEN_DOOR || tile == Terrain.EXIT || tile == Terrain.ENTRANCE
+                    || level.heaps.get(cell) != null || level.traps.get(cell) != null;
+        }
+        for (Mob mob : level.mobs) {
+            if (mob.isAlive() && mob.pos >= 0 && mob.pos < blocked.length) blocked[mob.pos] = true;
+        }
+        return blocked;
+    }
+
+    private static boolean canPlaceSurfaceCar(Level level) {
+        if (!(level instanceof SurfaceTownLevel) || Dungeon.depth != 0) return false;
+        int width = level.width();
+        int row = SurfaceTownLevel.surfaceCarRow(width, level.height());
+        if (row < 0) return false;
+        for (int y = row; y < row + CAR_H; y++) {
+            for (int x = CAR_X; x < CAR_X + CAR_W; x++) {
+                int cell = y * width + x;
+                if ((level.map[cell] != Terrain.EMPTY && level.map[cell] != Terrain.EMPTY_DECO)
+                        || level.solid[cell] || level.avoid[cell]
+                        || level.heaps.get(cell) != null || level.traps.get(cell) != null
+                        || level.plants.get(cell) != null) return false;
+                for (Mob mob : level.mobs) {
+                    if (mob.isAlive() && mob.pos == cell) return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    // CUSTOM_DECO is an existing solid, non-wall terrain ID. The Rust mesh
+    // recognises the complete surface-only rectangle; normal dungeon props
+    // with the same ID retain their ordinary rendering.
+    private static void markSurfaceCar(int width, int row, int[] tiles, boolean[] collision,
+                                       boolean[] ballisticaSolid, boolean[] passable) {
+        for (int y = row; y < row + CAR_H; y++) {
+            for (int x = CAR_X; x < CAR_X + CAR_W; x++) {
+                int cell = y * width + x;
+                if (tiles != null) tiles[cell] = Terrain.CUSTOM_DECO;
+                if (collision != null) collision[cell] = true;
+                if (ballisticaSolid != null) ballisticaSolid[cell] = true;
+                if (passable != null) passable[cell] = false;
+            }
+        }
     }
 
     private static float[] capturePlayerStatusEffects(Hero hero) {
@@ -570,7 +655,9 @@ public final class FpsLevelSnapshot {
                 || level.map == null || level.map.length != width * height) {
             throw new IllegalStateException("The active campaign floor no longer matches the FPS snapshot");
         }
-        return level.map.clone();
+        int[] current = level.map.clone();
+        if (surfaceCarEnabled) markSurfaceCar(width, surfaceCarRow, current, null, null, null);
+        return current;
     }
 
     /**
@@ -619,6 +706,7 @@ public final class FpsLevelSnapshot {
             current[cell] = level.solid[cell]
                     || (level.pit != null && level.pit.length == current.length && level.pit[cell]);
         }
+        if (surfaceCarEnabled) markSurfaceCar(width, surfaceCarRow, null, current, null, null);
         return current;
     }
 
@@ -631,11 +719,10 @@ public final class FpsLevelSnapshot {
                 || level.avoid == null || level.avoid.length != area) {
             throw new IllegalStateException("The active campaign Ballistica flags are unavailable");
         }
-        return new boolean[][]{
-                level.solid.clone(),
-                level.passable.clone(),
-                level.avoid.clone()
-        };
+        boolean[] ballisticaSolid = level.solid.clone();
+        boolean[] passable = level.passable.clone();
+        if (surfaceCarEnabled) markSurfaceCar(width, surfaceCarRow, null, null, ballisticaSolid, passable);
+        return new boolean[][]{ballisticaSolid, passable, level.avoid.clone()};
     }
 
     /** Snapshot characters not managed by Rust; their cells still stop Ballistica. */
@@ -653,7 +740,7 @@ public final class FpsLevelSnapshot {
             }
             boolean managedByRust = false;
             for (Mob managed : managedEnemies) {
-                if (character == managed) {
+                if (character == managed && character.alignment == Char.Alignment.ENEMY) {
                     managedByRust = true;
                     break;
                 }
@@ -686,9 +773,9 @@ public final class FpsLevelSnapshot {
             result[offset] = cell % width;
             result[offset + 1] = cell / width;
             result[offset + 2] = mob != null && sourceLevel.mobs.contains(mob) && mob.isAlive()
-                    ? Math.max(1, mob.HP) : 0;
+                    && mob.alignment == Char.Alignment.ENEMY ? Math.max(1, mob.HP) : 0;
             result[offset + 3] = enemyData[offset + 3];
-            result[offset + 4] = enemyData[offset + 4];
+            result[offset + 4] = mob != null ? enemyVisualKind(mob) : enemyData[offset + 4];
         }
         return result;
     }
@@ -959,6 +1046,7 @@ public final class FpsLevelSnapshot {
     }
 
     private static int enemyProfile(Mob mob) {
+        if (mob instanceof Pylon) return 0; // dedicated stationary native visual profile
         String name = mob.getClass().getSimpleName();
         // Profile 3 is a gameplay ability selector, separate from visual kind 9:
         // DM100 uses a ranged, one-second MAGIC_BOLT zap in the original game.

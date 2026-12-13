@@ -8,6 +8,14 @@
 
 use dungeon_core::terrain_height::{StairDirection, StairProfile};
 
+use dungeon_core::surface_town::surface_car_row;
+
+mod surface_car;
+use surface_car::append_surface_car;
+
+#[cfg(test)]
+use surface_car::{CAR_GLASS, CAR_WHITE};
+
 pub const WORLD_VERTEX_STRIDE: usize = 12;
 pub const MAX_WORLD_VERTICES: usize = 500_000;
 
@@ -194,6 +202,15 @@ pub fn build_campaign_grid_mesh(
     let pits = tile_types.iter().map(|tile| *tile == 0).collect::<Vec<_>>();
     let mut vertices = Vec::with_capacity(area.min(8_192) * 24 * WORLD_VERTEX_STRIDE);
     let mut door_panels = Vec::with_capacity(area.min(64));
+    let car_row = surface_car_row(width, height).filter(|&row| {
+        depth == 0
+            && (row..row + 2).all(|y| {
+                (10..14).all(|x| {
+                    let cell = y * width + x;
+                    solid[cell] && tile_types[cell] == 23
+                })
+            })
+    });
     for y in 0..height {
         for x in 0..width {
             let index = y * width + x;
@@ -213,6 +230,24 @@ pub fn build_campaign_grid_mesh(
             if pits[index] {
                 append_ceiling(&mut vertices, x, y, ceiling, ceiling_tint)?;
                 append_pit_volume(&mut vertices, width, height, &pits, x, y, floor, tile)?;
+                // The pit shaft ends at the floor rim, not the ceiling. A full
+                // wall adjacent to a pit still needs its above-rim face, or the
+                // player sees straight through the solid cell into other rooms.
+                for (dx, dy) in [(-1_i32, 0_i32), (1, 0), (0, -1), (0, 1)] {
+                    append_edge(
+                        &mut vertices,
+                        width,
+                        height,
+                        &full_walls,
+                        x,
+                        y,
+                        floor,
+                        ceiling,
+                        dx,
+                        dy,
+                        wall_color(4),
+                    )?;
+                }
                 continue;
             }
 
@@ -240,7 +275,9 @@ pub fn build_campaign_grid_mesh(
 
             // Legacy Level.solid includes furniture and obstacles. Render
             // those as low props while keeping their collision cells blocked.
-            if (solid[index] && tile != 5) || matches!(tile, 11 | 24) {
+            let car_cell =
+                (10..14).contains(&x) && car_row.is_some_and(|row| (row..row + 2).contains(&y));
+            if !car_cell && ((solid[index] && tile != 5) || matches!(tile, 11 | 24)) {
                 append_environment_prop(&mut vertices, x, y, floor, tile, depth)?;
             }
 
@@ -344,13 +381,25 @@ pub fn build_campaign_grid_mesh(
         }
     }
 
+    if let Some(car_row) = car_row {
+        let start = vertices.len();
+        append_surface_car(&mut vertices, floor_heights[car_row * width + 10])?;
+        // Distinct movable-prop marker: Android extracts a separate opaque VBO.
+        for vertex in vertices[start..].chunks_exact_mut(WORLD_VERTEX_STRIDE) {
+            vertex[1] += car_row as f32 - 4.0;
+            vertex[11] = 0.74;
+        }
+    }
+
     Ok(WorldMesh {
         vertices,
         door_panels,
     })
 }
 
-const STAIR_STONE: [f32; 4] = [0.17, 0.18, 0.19, 1.0];
+// Material marker prevents the flat/isometric stair sprite being painted
+// onto actual 3D treads or risers by the Android atlas adapter.
+const STAIR_STONE: [f32; 4] = [0.17, 0.18, 0.19, 0.75];
 
 /// Emit a closed five-strip-like stair volume: a top for every tread, its
 /// front riser, and both side silhouettes. The number of strips is data-driven
@@ -1332,6 +1381,122 @@ mod tests {
     }
 
     #[test]
+    fn surface_car_is_one_bounded_mesh_and_never_a_dungeon_prop() {
+        let (width, height) = (25, 19);
+        let area = width * height;
+        let mut solid = open_room(width, height);
+        let mut tiles = vec![1; area];
+        for (index, blocked) in solid.iter().enumerate() {
+            if *blocked {
+                tiles[index] = 4;
+            }
+        }
+        let floors = vec![0.0; area];
+        let ceilings = vec![2.8; area];
+        let stairs = vec![None; area];
+        for y in 4..6 {
+            for x in 10..14 {
+                solid[y * width + x] = true;
+                tiles[y * width + x] = 23;
+            }
+        }
+        let mesh = build_campaign_grid_mesh(
+            width, height, &solid, &tiles, &floors, &ceilings, &stairs, 0,
+        )
+        .unwrap();
+        let car = mesh.vertices.chunks_exact(WORLD_VERTEX_STRIDE).filter(|v| {
+            v[11] == 0.74 && v[0] >= 10.0 && v[0] <= 14.0 && v[1] >= 4.0 && v[1] <= 6.0
+        });
+        let points: Vec<_> = car.collect();
+        assert!(points.len() > 500 && points.len() < 2500);
+        assert!(points.iter().all(|v| v.iter().all(|x| x.is_finite())));
+        assert!(points.iter().all(|v| v[2] >= -0.001 && v[2] < 1.5));
+        for side in [-1.0_f32, 1.0] {
+            let stripe_vertices = points
+                .iter()
+                .filter(|v| {
+                    // Only the stripes use this exact off-white color.
+                    v[8..11] == CAR_WHITE[..3] && v[4] == side
+                })
+                .count();
+            assert_eq!(
+                stripe_vertices,
+                3 * 6,
+                "exactly three distinct stripe quads per side"
+            );
+        }
+        // Each connected draw triangle has meaningful area and its supplied
+        // normal points in the same direction as GLES front-face winding.
+        for triangle in points.chunks_exact(3) {
+            let a = [triangle[0][0], triangle[0][1], triangle[0][2]];
+            let b = [triangle[1][0], triangle[1][1], triangle[1][2]];
+            let c = [triangle[2][0], triangle[2][1], triangle[2][2]];
+            let normal = [triangle[0][3], triangle[0][4], triangle[0][5]];
+            assert!(dot(cross(subtract(b, a), subtract(c, a)), normal) > 0.0000001);
+        }
+        // The tire silhouette touches ground, rather than floating above it.
+        for (x, y) in [(10.84, 4.2), (13.12, 4.2), (10.84, 5.8), (13.12, 5.8)] {
+            assert!(points.iter().any(|v| {
+                (v[0] - x).abs() < 0.01 && (v[1] - y).abs() < 0.03 && v[2].abs() < 0.001
+            }));
+        }
+        assert!(points.iter().any(|v| v[8] == CAR_GLASS[0]));
+        let dungeon = build_campaign_grid_mesh(
+            width, height, &solid, &tiles, &floors, &ceilings, &stairs, 1,
+        )
+        .unwrap();
+        assert!(!dungeon
+            .vertices
+            .chunks_exact(WORLD_VERTEX_STRIDE)
+            .any(|v| { v[11] == 0.74 && v[8] == CAR_WHITE[0] }));
+    }
+
+    #[test]
+    fn expanded_surface_moves_the_car_to_the_southern_bay() {
+        for height in [31, 51] {
+            let width = 25;
+            let area = width * height;
+            let mut solid = open_room(width, height);
+            let mut tiles = vec![1; area];
+            for (index, blocked) in solid.iter().enumerate() {
+                if *blocked {
+                    tiles[index] = 4;
+                }
+            }
+            let floors = vec![0.0; area];
+            let ceilings = vec![2.8; area];
+            let stairs = vec![None; area];
+            for y in 22..24 {
+                for x in 10..14 {
+                    solid[y * width + x] = true;
+                    tiles[y * width + x] = 23;
+                }
+            }
+            let mesh = build_campaign_grid_mesh(
+                width, height, &solid, &tiles, &floors, &ceilings, &stairs, 0,
+            )
+            .unwrap();
+            let car: Vec<_> = mesh
+                .vertices
+                .chunks_exact(WORLD_VERTEX_STRIDE)
+                .filter(|v| v[11] == 0.74)
+                .collect();
+            assert!(car.len() > 500 && car.len() < 2500);
+            assert!(car
+                .iter()
+                .all(|v| { (10.0..=14.0).contains(&v[0]) && (22.0..=24.0).contains(&v[1]) }));
+            let dungeon = build_campaign_grid_mesh(
+                width, height, &solid, &tiles, &floors, &ceilings, &stairs, 1,
+            )
+            .unwrap();
+            assert!(!dungeon
+                .vertices
+                .chunks_exact(WORLD_VERTEX_STRIDE)
+                .any(|v| v[11] == 0.74));
+        }
+    }
+
+    #[test]
     fn door_leaf_axis_is_perpendicular_to_the_passage() {
         let width = 7;
         let height = 7;
@@ -1566,6 +1731,30 @@ mod tests {
                     && vertex[5] > 0.9
             }));
         assert!(mesh.vertices.iter().any(|value| *value < -3.0));
+    }
+
+    #[test]
+    fn chasm_adjacent_to_solid_wall_has_above_rim_occlusion() {
+        let width = 4;
+        let height = 3;
+        let mut solid = vec![true; width * height];
+        let mut tiles = vec![4; width * height];
+        tiles[width + 1] = 0;
+        tiles[width + 3] = 1;
+        solid[width + 3] = false;
+        let floors = vec![0.0; width * height];
+        let ceilings = vec![2.8; width * height];
+        let mesh = build_grid_mesh(width, height, &solid, &tiles, &floors, &ceilings).unwrap();
+        assert!(
+            mesh.vertices.chunks_exact(WORLD_VERTEX_STRIDE).any(|v| {
+                (v[0] - 2.0).abs() < 0.001
+                    && v[1] >= 1.0
+                    && v[1] <= 2.0
+                    && v[2] > 2.7
+                    && v[3] < -0.9
+            }),
+            "the wall behind the pit must extend up to the ceiling"
+        );
     }
 
     #[test]

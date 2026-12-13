@@ -265,7 +265,8 @@ public class Dungeon {
 		branch = 0;
 		generatedLevels.clear();
 
-		gold = 0;
+		// Starting allowance is granted once per new run, never on a town visit.
+		gold = 100;
 		energy = 0;
 
 		droppedItems = new SparseArray<>();

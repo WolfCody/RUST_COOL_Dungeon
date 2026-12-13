@@ -14,6 +14,7 @@ mod patch_jni;
 mod prison_boss_jni;
 mod room_placement_jni;
 mod shadow_jni;
+mod surface_town_jni;
 mod viewmodel_jni;
 
 mod regular_level_jni;

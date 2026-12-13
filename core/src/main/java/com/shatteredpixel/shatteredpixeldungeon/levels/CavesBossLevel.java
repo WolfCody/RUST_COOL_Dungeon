@@ -113,6 +113,22 @@ public class CavesBossLevel extends Level {
 
 	private ArenaVisuals customArenaVisuals;
 
+	// Reserved only in memory while FPS owns the pre-fight map. The real mob
+	// is inserted by seal(), just like in the ordinary turn-based encounter.
+	private DM300 pendingFpsBoss;
+
+	public DM300 fpsBoss() {
+		for (Mob mob : mobs) {
+			if (mob instanceof DM300 && mob.isAlive()) return (DM300) mob;
+		}
+		int gateCell = pointToCell(new Point(gate.left, gate.top));
+		if (!locked && solid[gateCell]) {
+			if (pendingFpsBoss == null) pendingFpsBoss = new DM300();
+			return pendingFpsBoss;
+		}
+		return null;
+	}
+
 	@Override
 	protected boolean build() {
 
@@ -319,17 +335,20 @@ public class CavesBossLevel extends Level {
 				n = entrance + PathFinder.NEIGHBOURS8[Random.Int( 8 )];
 			} while (!Dungeon.level.passable[n]);
 			ch.pos = n;
-			ch.sprite.place(n);
+			if (GameScene.isGameSceneActive() && ch.sprite != null) ch.sprite.place(n);
 		}
 
 		GameScene.updateMap( entrance );
 		Dungeon.observe();
 
-		CellEmitter.get( entrance ).start( Speck.factory( Speck.ROCK ), 0.07f, 10 );
-		PixelScene.shake( 3, 0.7f );
+		if (GameScene.isGameSceneActive()) {
+			CellEmitter.get( entrance ).start( Speck.factory( Speck.ROCK ), 0.07f, 10 );
+			PixelScene.shake( 3, 0.7f );
+		}
 		Sample.INSTANCE.play( Assets.Sounds.ROCKS );
 
-		DM300 boss = new DM300();
+		DM300 boss = pendingFpsBoss != null ? pendingFpsBoss : new DM300();
+		pendingFpsBoss = null;
 		boss.state = boss.WANDERING;
 		do {
 			boss.pos = pointToCell(Random.element(mainArena.getPoints()));
@@ -349,13 +368,13 @@ public class CavesBossLevel extends Level {
 	public void unseal() {
 		super.unseal();
 
-		blobs.get(PylonEnergy.class).fullyClear();
+		if (blobs.get(PylonEnergy.class) != null) blobs.get(PylonEnergy.class).fullyClear();
 
 		set( entrance(), Terrain.ENTRANCE );
 		int i = gate.top*width();
 		for (int j = gate.left; j < gate.right; j++){
 			set( i+j, Terrain.EMPTY );
-			if (Dungeon.level.heroFOV[i+j]){
+			if (GameScene.isGameSceneActive() && Dungeon.level.heroFOV[i+j]){
 				CellEmitter.get(i+j).burst(BlastParticle.FACTORY, 10);
 			}
 		}
@@ -420,7 +439,7 @@ public class CavesBossLevel extends Level {
 			}
 		}
 		int finalPylonsRemaining = Dungeon.isChallenged(Challenges.STRONGER_BOSSES) ? 1 : 2;
-		if (pylonsRemaining > finalPylonsRemaining) {
+		if (pylonsRemaining > finalPylonsRemaining && blobs.get(PylonEnergy.class) != null) {
 			blobs.get(PylonEnergy.class).fullyClear();
 		}
 	}
