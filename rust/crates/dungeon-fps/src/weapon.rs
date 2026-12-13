@@ -295,7 +295,8 @@ impl WeaponState {
         const OMEGA: f32 = 21.0;
         const DAMPING: f32 = 0.86;
         self.viewmodel_kick_velocity += (-OMEGA * OMEGA * self.viewmodel_kick
-            - 2.0 * DAMPING * OMEGA * self.viewmodel_kick_velocity) * delta_seconds;
+            - 2.0 * DAMPING * OMEGA * self.viewmodel_kick_velocity)
+            * delta_seconds;
         self.viewmodel_kick =
             (self.viewmodel_kick + self.viewmodel_kick_velocity * delta_seconds).clamp(0.0, 1.0);
         if self.viewmodel_kick < 0.0001 {
@@ -725,7 +726,8 @@ mod tests {
     fn visible_kick_is_immediate_heavier_on_saiga_and_recovers() {
         let mut ak = weapon();
         assert_eq!(ak.viewmodel_kick(), 0.0);
-        ak.advance(STEP, WeaponInput { trigger_held: true }).unwrap();
+        ak.advance(STEP, WeaponInput { trigger_held: true })
+            .unwrap();
         let first = ak.viewmodel_kick();
         assert!(first > 0.35);
         for _ in 0..100 {
@@ -733,7 +735,9 @@ mod tests {
         }
         assert!(ak.viewmodel_kick() < first * 0.1);
         let mut saiga = WeaponState::new(SAIGA12_GAMEPLAY_PROFILE, 8, 40).unwrap();
-        saiga.advance(STEP, WeaponInput { trigger_held: true }).unwrap();
+        saiga
+            .advance(STEP, WeaponInput { trigger_held: true })
+            .unwrap();
         assert!(saiga.viewmodel_kick() > first);
     }
 
