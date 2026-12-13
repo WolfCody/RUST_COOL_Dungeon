@@ -1269,6 +1269,11 @@ mod tests {
             .iter()
             .any(|event| event.target_died && event.event.target_id == 7));
         assert_eq!(frame.enemies[0].brain.mode, EnemyMode::Dead);
+        let down_alert = game
+            .enemy_alert_network
+            .noise_for(8)
+            .expect("a downed ally must leave an active squad alert");
+        assert_eq!(down_alert.position, Vec2::new(10.0, 14.0));
         assert_eq!(frame.enemies[1].brain.mode, EnemyMode::Investigating);
         assert_eq!(
             frame.enemies[1].brain.target_position,
