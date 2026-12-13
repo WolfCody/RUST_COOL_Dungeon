@@ -23,6 +23,10 @@ public class TownResidentSprite extends MobSprite {
             if (displayedWeapon != null) displayedWeapon.destroy();
             displayedWeaponId = role.weaponImage();
             displayedWeapon = displayedWeaponId < 0 ? null : new ItemSprite(displayedWeaponId);
+            if (displayedWeaponId == ItemSpriteSheet.AK102) {
+                displayedWeapon.texture(com.shatteredpixel.shatteredpixeldungeon.Assets.Sprites.AK102_ITEM);
+                displayedWeapon.frame(0, 0, 16, 16);
+            }
         }
         run = idle.clone();
         attack = idle.clone();
