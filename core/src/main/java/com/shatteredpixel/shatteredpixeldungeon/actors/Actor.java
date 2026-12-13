@@ -157,6 +157,38 @@ public abstract class Actor implements Bundlable {
 	private static HashSet<Char> chars = new HashSet<>();
 	private static volatile Actor current;
 
+	/**
+	 * Snapshot of actor scheduling state for real-time adapters that must reuse
+	 * campaign item mutations without advancing the turn-based scheduler.
+	 */
+	public static final class FpsTurnState {
+		private final Actor actor;
+		private final float actorTime;
+		private final Actor currentActor;
+
+		private FpsTurnState(Actor actor, float actorTime, Actor currentActor) {
+			this.actor = actor;
+			this.actorTime = actorTime;
+			this.currentActor = currentActor;
+		}
+	}
+
+	public final FpsTurnState captureFpsTurnState() {
+		return new FpsTurnState(this, time, current);
+	}
+
+	/**
+	 * Restore only scheduler bookkeeping after a real-time campaign mutation.
+	 * Gameplay effects and inventory changes are intentionally retained.
+	 */
+	public final void restoreFpsTurnState(FpsTurnState state) {
+		if (state == null || state.actor != this) {
+			throw new IllegalArgumentException("Actor scheduling snapshot mismatch");
+		}
+		time = state.actorTime;
+		current = state.currentActor;
+	}
+
 	private static SparseArray<Actor> ids = new SparseArray<>();
 	private static int nextID = 1;
 
