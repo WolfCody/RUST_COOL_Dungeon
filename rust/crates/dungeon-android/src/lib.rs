@@ -6,9 +6,12 @@
 
 mod ballistica_jni;
 mod fps_runtime;
+
+mod regular_builder_jni;
+
 mod game_mode;
 mod patch_jni;
-mod regular_builder_jni;
+mod shadow_jni;
 mod viewmodel_jni;
 
 use dungeon_core::{

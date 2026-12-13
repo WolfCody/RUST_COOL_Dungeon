@@ -58,7 +58,7 @@ final class FpsHudLayoutTest {
 
     private static void check(float width, float height) {
         FpsHudLayout.Rect[] gameplay = {
-                FpsHudLayout.STATUS, FpsHudLayout.CONTACTS,
+                FpsHudLayout.STATUS, FpsHudLayout.ALPHA_CREDIT, FpsHudLayout.ALPHA_CONTACTS,
                 FpsHudLayout.PACK, FpsHudLayout.EXIT,
                 FpsHudLayout.LEAN_LEFT, FpsHudLayout.LEAN_RIGHT, FpsHudLayout.SWITCH,
                 FpsHudLayout.LIGHT, FpsHudLayout.INTERACT, FpsHudLayout.RELOAD,

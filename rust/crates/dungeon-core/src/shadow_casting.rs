@@ -142,6 +142,15 @@ fn rounded_row_limit(distance: usize, row: usize) -> i32 {
         return 2;
     }
 
+    circular_row_limit(distance, row)
+}
+
+/// Unmodified circular extent used by the campaign's search and discovery
+/// callers. Unlike the shadow scan, this table has no range-two corner fill.
+pub fn circular_row_limit(distance: usize, row: usize) -> i32 {
+    if distance == 0 || distance > MAX_SHADOW_DISTANCE || row > distance {
+        return 0;
+    }
     let d = distance as f64;
     let r = row as f64;
     let projected = d * (r / (d + 0.5)).asin().cos();
