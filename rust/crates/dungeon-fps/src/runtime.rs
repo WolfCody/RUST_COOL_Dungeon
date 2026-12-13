@@ -689,8 +689,11 @@ impl FpsRuntime {
                 .apply_impact(impact, DamageModifiers::neutral())
                 .map_err(FpsRuntimeError::Damage)?;
             if resolution.target_died {
+                let downed_position = enemy.brain.position();
                 enemy.brain.mark_dead();
                 self.adrenaline.register_kill();
+                self.enemy_alert_network
+                    .report_ally_down(target_id, downed_position);
             } else {
                 // Confirmed body hits interrupt attack windups; precision
                 // headshots produce a longer stagger without adding damage.
@@ -1214,6 +1217,58 @@ mod tests {
             player_defense_roll_multiplier: 1.0,
             enemy_attack_roll_multipliers: &[],
         }
+    }
+
+    #[test]
+    fn killing_a_spotter_alerts_hidden_allies_to_the_downed_position() {
+        let player =
+            PlayerController::new(Vec2::new(10.0, 10.0), 0.0, ControllerConfig::default()).unwrap();
+        let player_health = FpsTargetState::new(1, CharacterVitals::new(100, 100));
+        let weapon = WeaponState::new(AK47_GAMEPLAY_PROFILE, 3, 30).unwrap();
+        let spotter = FpsEnemyUnit::new(
+            EnemyBrain::new(7, Vec2::new(10.0, 14.0), EnemyConfig::default()).unwrap(),
+            FpsTargetState::new(7, CharacterVitals::new(18, 18)),
+            0.4,
+            0.68,
+            0.8,
+        )
+        .unwrap();
+        let ally = FpsEnemyUnit::new(
+            EnemyBrain::new(8, Vec2::new(11.0, 14.0), EnemyConfig::default()).unwrap(),
+            FpsTargetState::new(8, CharacterVitals::new(40, 40)),
+            0.4,
+            0.68,
+            0.8,
+        )
+        .unwrap();
+        let mut game =
+            FpsRuntime::new(player, player_health, weapon, COMBAT, vec![spotter, ally]).unwrap();
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let senses = [
+            FpsEnemySense {
+                enemy_id: 7,
+                player_visible: false,
+                magic_bolt_path_clear: false,
+                noise: None,
+            },
+            FpsEnemySense {
+                enemy_id: 8,
+                player_visible: false,
+                magic_bolt_path_clear: false,
+                noise: None,
+            },
+        ];
+
+        let frame = game.step(input(STEP, true, &senses, None), collision).unwrap();
+
+        assert!(frame.damage.iter().any(|event| event.target_died && event.event.target_id == 7));
+        assert_eq!(frame.enemies[0].brain.mode, EnemyMode::Dead);
+        assert_eq!(frame.enemies[1].brain.mode, EnemyMode::Investigating);
+        assert_eq!(
+            frame.enemies[1].brain.target_position,
+            Some(Vec2::new(10.0, 14.0))
+        );
     }
 
     #[test]
