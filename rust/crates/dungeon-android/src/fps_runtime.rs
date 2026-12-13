@@ -1076,7 +1076,7 @@ impl AndroidFpsSession {
             player_alive,
             tile_types,
             solid,
-            enemy_states,
+            mut enemy_states,
             enemy_visual_kinds,
             item_snapshots,
         } = snapshot;
@@ -1166,6 +1166,22 @@ impl AndroidFpsSession {
             } else {
                 requested_player_position
             };
+
+        // The campaign stores integer Mob cells. A center returned for the
+        // current cell is an echo of a continuous Rust position, unless the
+        // callback just made that position unsafe (e.g. a closing door).
+        for (enemy, (position, _, alive)) in self.runtime.enemies().iter().zip(&mut enemy_states) {
+            let brain = enemy.brain();
+            let current = brain.position();
+            if *alive
+                && enemy.health().vitals().is_alive()
+                && *position != current
+                && *position == Vec2::new(current.x.floor() + 0.5, current.y.floor() + 0.5)
+                && collision.can_occupy(current, brain.config().collision_radius)
+            {
+                *position = current;
+            }
+        }
 
         for (cell, new_tile) in tile_types.iter().copied().enumerate() {
             let previous_tile = self.tile_types[cell];
@@ -4877,13 +4893,16 @@ mod tests {
             let velocity = controller.velocity();
             let previous_camera = session.previous_render_camera;
             assert!(velocity.length() > 0.0);
+            let chasing = session.runtime.enemies()[0].brain();
+            assert!(chasing.velocity().length() > 0.0);
             let enemy_states = session
                 .runtime
                 .enemies()
                 .iter()
                 .map(|enemy| {
+                    let point = enemy.brain().position();
                     (
-                        enemy.brain().position(),
+                        Vec2::new(point.x.floor() + 0.5, point.y.floor() + 0.5),
                         enemy.health().vitals().hp(),
                         enemy.health().vitals().is_alive(),
                     )
@@ -4904,6 +4923,37 @@ mod tests {
             assert_eq!(session.runtime.player_controller().velocity(), velocity);
             assert_eq!(session.runtime.player_controller().position(), position);
             assert_eq!(session.previous_render_camera, previous_camera);
+            assert_eq!(session.runtime.enemies()[0].brain(), chasing);
+        }
+    }
+
+    #[test]
+    fn campaign_enemy_cell_echo_respects_new_obstacles_and_actual_relocations() {
+        let mut session = test_session();
+        let player_position = session.runtime.player_controller().position();
+        let near_edge = Vec2::new(2.95, 7.5);
+        session
+            .runtime
+            .sync_campaign_snapshot(player_position, 100, true, &[(near_edge, 60, true)])
+            .unwrap();
+        let mut solid = session.solid.clone();
+        solid[7 * session.width + 3] = true;
+        for destination in [Vec2::new(2.5, 7.5), Vec2::new(5.5, 8.5)] {
+            session
+                .sync_campaign_snapshot(CampaignSyncSnapshot {
+                    player_position,
+                    player_hp: 100,
+                    player_alive: true,
+                    tile_types: session.tile_types.clone(),
+                    solid: solid.clone(),
+                    enemy_states: vec![(destination, 49, true)],
+                    enemy_visual_kinds: vec![0],
+                    item_snapshots: vec![],
+                })
+                .unwrap();
+            let enemy = &session.runtime.enemies()[0];
+            assert_eq!(enemy.brain().position(), destination);
+            assert_eq!(enemy.health().vitals().hp(), 49);
         }
     }
 

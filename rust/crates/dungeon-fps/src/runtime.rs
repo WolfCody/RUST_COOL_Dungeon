@@ -203,14 +203,19 @@ impl FpsEnemyUnit {
         hp: i32,
         alive: bool,
     ) -> Result<(), FpsRuntimeError> {
-        self.health.sync_campaign_health(hp, alive);
-        if alive {
+        // A cell-entry callback can change HP while echoing the live position.
+        // Resetting the brain on that echo interrupts pursuit and attack timers.
+        if !alive {
+            self.brain.mark_dead();
+        } else if !self.health.vitals().is_alive()
+            || self.brain.mode() == crate::enemy::EnemyMode::Dead
+            || self.brain.position() != position
+        {
             self.brain
                 .sync_campaign_position(position)
                 .map_err(FpsRuntimeError::Enemy)?;
-        } else {
-            self.brain.mark_dead();
         }
+        self.health.sync_campaign_health(hp, alive);
         Ok(())
     }
 
@@ -1277,6 +1282,71 @@ mod tests {
             player_defense_roll_multiplier: 1.0,
             enemy_attack_roll_multipliers: &[],
         }
+    }
+
+    #[test]
+    fn campaign_echo_preserves_pursuit_but_relocation_resets_motion() {
+        let mut game = runtime(Vec2::new(10.5, 14.5));
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let senses = [FpsEnemySense {
+            enemy_id: 7,
+            player_visible: true,
+            ..FpsEnemySense::default()
+        }];
+        game.step(input(STEP, false, &senses, None), collision)
+            .unwrap();
+        let enemy = &mut game.enemies[0];
+        let chasing = enemy.brain();
+        assert_eq!(chasing.mode(), EnemyMode::Chasing);
+        assert!(chasing.velocity().length() > 0.0);
+        assert!(chasing.last_known_target().is_some());
+
+        enemy
+            .sync_campaign_state(chasing.position(), 27, true)
+            .unwrap();
+        assert_eq!(enemy.health().vitals().hp(), 27);
+        assert_eq!(enemy.brain(), chasing);
+
+        let corrected = Vec2::new(10.5, 14.5);
+        assert_ne!(corrected, chasing.position());
+        enemy.sync_campaign_state(corrected, 28, true).unwrap();
+        assert_eq!(enemy.brain().position(), corrected);
+        assert_eq!(enemy.brain().velocity(), Vec2::default());
+        assert_eq!(enemy.brain().mode(), EnemyMode::Idle);
+        assert_eq!(enemy.brain().last_known_target(), None);
+        assert_eq!(enemy.health().vitals().hp(), 28);
+    }
+
+    #[test]
+    fn campaign_echo_keeps_windup_and_same_position_revival_reactivates_enemy() {
+        let position = Vec2::new(10.0, 10.5);
+        let mut game = runtime(position);
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let senses = [FpsEnemySense {
+            enemy_id: 7,
+            player_visible: true,
+            ..FpsEnemySense::default()
+        }];
+        game.step(input(STEP, false, &senses, None), collision)
+            .unwrap();
+        assert_eq!(game.enemies[0].brain().mode(), EnemyMode::WindingUp);
+        for _ in 0..2 {
+            game.enemies[0]
+                .sync_campaign_state(position, 40, true)
+                .unwrap();
+            game.step(input(0.125, false, &senses, None), collision)
+                .unwrap();
+        }
+        let enemy = &mut game.enemies[0];
+        assert_eq!(enemy.brain().mode(), EnemyMode::Recovering);
+        enemy.sync_campaign_state(position, 0, false).unwrap();
+        assert_eq!(enemy.brain().mode(), EnemyMode::Dead);
+        assert!(!enemy.health().vitals().is_alive());
+        enemy.sync_campaign_state(position, 15, true).unwrap();
+        assert_eq!(enemy.brain().mode(), EnemyMode::Idle);
+        assert_eq!(enemy.health().vitals().hp(), 15);
     }
 
     #[test]
