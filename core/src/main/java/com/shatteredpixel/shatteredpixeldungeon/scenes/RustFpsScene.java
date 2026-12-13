@@ -19,6 +19,7 @@ import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.utils.Align;
 import com.watabou.glscripts.Script;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
+import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
 import com.shatteredpixel.shatteredpixeldungeon.items.Gold;
 import com.shatteredpixel.shatteredpixeldungeon.items.food.Food;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
@@ -1678,6 +1679,7 @@ public final class RustFpsScene extends PixelScene {
             diagnosticFrames++;
             markEarlyFrame("simulation begin");
             bridge.setTavernImpairment(Dungeon.hero == null ? 0 : Dungeon.hero.tavernStrength());
+            bridge.setTavernRollScale(SPDSettings.screenShake() / 4f);
             bridge.step(Game.elapsed, forward, right,
                     lookDeltaX, lookDeltaY, leanAxis, sprint, fire, reload,
                     flashlightToggle, weaponSwitch, playerDefenseSkill,
