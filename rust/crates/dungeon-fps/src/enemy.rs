@@ -291,9 +291,9 @@ impl EnemyBrain {
         self.memory_remaining = 0.0;
         self.investigation_arrived = false;
         self.investigation_search_elapsed = 0.0;
-        if self.mode != EnemyMode::Dead {
-            self.mode = EnemyMode::Idle;
-        }
+        // This method is called by campaign sync only for living actors. A
+        // reserved boss slot may have been inactive between fight phases.
+        self.mode = EnemyMode::Idle;
         Ok(())
     }
 
