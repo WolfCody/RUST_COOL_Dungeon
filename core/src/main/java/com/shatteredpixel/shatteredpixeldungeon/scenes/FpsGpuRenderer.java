@@ -1730,6 +1730,20 @@ public final class FpsGpuRenderer implements AutoCloseable {
                     x, y, levelSnapshot.floorHeights[merchantCell], (float)Math.cos(yaw), -(float)Math.sin(yaw));
         }
 
+        if (levelSnapshot != null) {
+            for (com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.TownResident resident : levelSnapshot.surfaceResidents()) {
+                int cell = resident.pos;
+                if (cell < 0 || cell >= levelSnapshot.floorHeights.length) continue;
+                float x = cell % levelSnapshot.width + 0.5f;
+                float y = cell / levelSnapshot.width + 0.5f;
+                float yaw = (float)Math.atan2(playerX - x, playerY - y);
+                FpsEnemySpriteCatalog.Sheet sheet = FpsEnemySpriteCatalog.townResidentSheet(resident.role);
+                int frame = sheet.idleFrames[(int)(Math.max(0f, postTime) * sheet.idleFps) % sheet.idleFrames.length];
+                appendEnemySpriteBillboard(enemySpriteBatch(sheet), sheet, frame, false,
+                        x, y, levelSnapshot.floorHeights[cell], (float)Math.cos(yaw), -(float)Math.sin(yaw));
+            }
+        }
+
         enemyVertexCount = builder.size / STRIDE;
         if (enemyVertexCount > MAX_ENEMY_VERTICES) {
             throw new IllegalStateException("FPS enemy mesh exceeded its bounded vertex budget");
