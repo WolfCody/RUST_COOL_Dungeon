@@ -509,7 +509,7 @@ public final class RustFpsScene extends PixelScene {
             equipCampaignItem((EquipableItem)item);
             radioShopStatus = backpackStatus;
             showFpsHudFeedback(backpackStatus);
-        } else if (item instanceof Bag && Dungeon.hero.belongings.contains(item)) {
+        } else if (item instanceof Bag && isCampaignItemOwned(item)) {
             inventoryOpen = true;
             backpackView = Dungeon.hero.belongings.backpack;
             backpackBagStack.clear();
@@ -1088,6 +1088,26 @@ public final class RustFpsScene extends PixelScene {
                 && backpackBagStack.isEmpty();
     }
 
+    private boolean isCampaignGearEquipped(Item item) {
+        if (item == null || Dungeon.hero == null || Dungeon.hero.belongings == null) {
+            return false;
+        }
+        return Dungeon.hero.belongings.weapon == item
+                || Dungeon.hero.belongings.armor == item
+                || Dungeon.hero.belongings.artifact == item
+                || Dungeon.hero.belongings.misc == item
+                || Dungeon.hero.belongings.ring == item
+                || Dungeon.hero.belongings.secondWep == item;
+    }
+
+    private boolean isCampaignItemOwned(Item item) {
+        if (item == null || Dungeon.hero == null || Dungeon.hero.belongings == null
+                || Dungeon.hero.belongings.backpack == null) {
+            return false;
+        }
+        return Dungeon.hero.belongings.backpack.contains(item) || isCampaignGearEquipped(item);
+    }
+
     private int equippedItemCount() {
         if (!isRootBackpackView()) return 0;
         int count = 0;
@@ -1136,7 +1156,7 @@ public final class RustFpsScene extends PixelScene {
         Item item = selectedBackpackItem();
         if (slot < 0 || slot >= QuickSlot.SIZE || item == null
                 || Dungeon.hero == null || Dungeon.hero.belongings == null
-                || !Dungeon.hero.belongings.contains(item)) {
+                || !isCampaignItemOwned(item)) {
             backpackStatus = "ITEM IS NO LONGER IN YOUR INVENTORY";
             assigningQuickSlotItem = null;
             return false;
@@ -1174,17 +1194,17 @@ public final class RustFpsScene extends PixelScene {
         int ownQuickSlot = Dungeon.quickslot.getSlot(item);
         int replacedQuickSlot = -1;
         boolean success;
-        if (item.isEquipped(hero)) {
+        if (isCampaignGearEquipped(item)) {
             success = item.doUnequip(hero, true, false);
             if (!success) {
                 backpackStatus = "CANNOT UNEQUIP / CURSED OR SLOT BLOCKED";
                 return false;
             }
-            if (ownQuickSlot >= 0 && hero.belongings.contains(item)) {
+            if (ownQuickSlot >= 0 && isCampaignItemOwned(item)) {
                 Dungeon.quickslot.setSlot(ownQuickSlot, item);
             }
             Item.updateQuickslot();
-            backpackStatus = hero.belongings.contains(item)
+            backpackStatus = hero.belongings.backpack.contains(item)
                     ? "EQUIPMENT STORED IN FIELD PACK" : "EQUIPMENT DROPPED / PACK FULL";
             showFpsHudFeedback(backpackStatus);
             selectedBackpackIndex = -1;
@@ -1247,9 +1267,9 @@ public final class RustFpsScene extends PixelScene {
             backpackStatus = "EQUIP FAILED / CHECK CURSE OR SLOT";
             return false;
         }
-        if (ownQuickSlot >= 0 && hero.belongings.contains(item)) {
+        if (ownQuickSlot >= 0 && isCampaignItemOwned(item)) {
             Dungeon.quickslot.setSlot(ownQuickSlot, item);
-        } else if (replacedQuickSlot >= 0 && hero.belongings.contains(item)
+        } else if (replacedQuickSlot >= 0 && isCampaignItemOwned(item)
                 && item.defaultAction() != null) {
             Dungeon.quickslot.setSlot(replacedQuickSlot, item);
         }
@@ -1368,7 +1388,7 @@ public final class RustFpsScene extends PixelScene {
             backpackStatus = "THIS ITEM CANNOT BE DROPPED";
             return;
         }
-        if (item instanceof EquipableItem && item.isEquipped(hero)) {
+        if (item instanceof EquipableItem && isCampaignGearEquipped(item)) {
             if (!((EquipableItem)item).doUnequip(hero, true, false)) {
                 backpackStatus = "CANNOT DROP / CURSED EQUIPMENT";
                 return;
@@ -2792,8 +2812,7 @@ public final class RustFpsScene extends PixelScene {
                     if (label.length() > 6) label = label.substring(0, 6);
                     radioUiFont.draw(radioUiBatch, label, x + 5.0f * sx, slotY + slotH * 0.42f);
                 }
-                if (item instanceof EquipableItem && Dungeon.hero != null
-                        && item.isEquipped(Dungeon.hero)) {
+                if (item instanceof EquipableItem && isCampaignGearEquipped(item)) {
                     radioUiFont.setColor(0.88f, 0.73f, 0.45f, 1.0f);
                     radioUiFont.draw(radioUiBatch, "W", x + slotW - 12.0f * sx,
                             slotY + slotH - 4.0f * sy);
@@ -2962,8 +2981,8 @@ public final class RustFpsScene extends PixelScene {
                 if (name.length() > 34) name = name.substring(0, 31) + "...";
                 float rowY = firstRowY - row * rowHeight;
                 boolean selectedRow = backpackView != null && i == selectedBackpackIndex;
-                boolean wornRow = Dungeon.hero != null && displayedItem instanceof EquipableItem
-                        && displayedItem.isEquipped(Dungeon.hero);
+                boolean wornRow = displayedItem instanceof EquipableItem
+                        && isCampaignGearEquipped(displayedItem);
                 if (selectedRow) {
                     font.setColor(new Color(0.72f, 0.55f, 0.31f, 1.0f));
                 } else if (wornRow) {
