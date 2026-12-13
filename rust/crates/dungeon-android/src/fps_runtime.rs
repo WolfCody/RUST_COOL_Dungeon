@@ -1070,6 +1070,10 @@ impl AndroidFpsSession {
         Ok(senses)
     }
 
+    fn tavern_camera_roll(&self) -> f32 {
+        f32::from(self.tavern_strength) * self.tavern_phase.sin() * 0.035 * self.tavern_roll_scale
+    }
+
     fn bodycam_camera_pose(
         &self,
         ray: AimRay,
@@ -1085,7 +1089,7 @@ impl AndroidFpsSession {
             + self.camera_yaw_sway * 0.34
             + self.manual_lean * 0.13
             + impact * 0.034
-            + f32::from(self.tavern_strength) * self.tavern_phase.sin() * 0.035 * self.tavern_roll_scale)
+            + self.tavern_camera_roll())
             .clamp(-0.17, 0.17);
         let camera_offset_x = self.viewmodel_bob_phase.sin() * movement_strength * 0.0032
             + self.camera_yaw_sway * 0.015
@@ -1651,7 +1655,7 @@ impl AndroidFpsSession {
             + self.camera_yaw_sway * 0.34
             + self.manual_lean * 0.13
             + impact * 0.034
-            + f32::from(self.tavern_strength) * self.tavern_phase.sin() * 0.035 * self.tavern_roll_scale)
+            + self.tavern_camera_roll())
             .clamp(-0.17, 0.17);
         let camera_offset_x = self.viewmodel_bob_phase.sin() * movement_strength * 0.0032
             + self.camera_yaw_sway * 0.015
@@ -4144,6 +4148,20 @@ mod tests {
         assert!(middle.viewmodel_lag.roll.abs() < 0.0001);
         assert!((middle.viewmodel_lag.lateral - 0.01).abs() < 0.0001);
         assert!(middle.viewmodel_lag.vertical.abs() < 0.0001);
+    }
+
+    #[test]
+    fn tavern_cosmetic_roll_respects_motion_preference() {
+        let mut session = test_session();
+        session.tavern_strength = 2;
+        session.tavern_phase = std::f32::consts::FRAC_PI_2;
+        let full = session.tavern_camera_roll();
+        assert!(full > 0.0);
+        session.tavern_roll_scale = 0.5;
+        assert!((session.tavern_camera_roll() - full * 0.5).abs() < 0.0001);
+        session.tavern_roll_scale = 0.0;
+        assert_eq!(session.tavern_camera_roll(), 0.0);
+        assert_eq!(session.tavern_strength, 2);
     }
 
     #[test]
