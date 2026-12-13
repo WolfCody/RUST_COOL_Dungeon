@@ -868,10 +868,6 @@ fn append_ak102_detail_geometry(triangles: &mut Vec<MeshTriangle>) {
     );
 }
 
-/// Two low-poly black-wolf paws built in the rifle's local space.
-/// Rounded forearms and palms replace the block-shaped first pass; all digits
-/// and claws are tapered segments, with no white outline or bright materials.
-
 /// Derive both contact targets from named parts of the imported OBJ.
 /// The source pistol grip and underside of the fore-end are authoritative;
 /// the old procedural-rifle paw offsets are not.
