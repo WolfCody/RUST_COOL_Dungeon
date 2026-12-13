@@ -6,6 +6,7 @@ use dungeon_core::{
         draw_tunnel_count, select_branch_candidate, setup_regular_builder, RegularBuilderError,
         RegularRoomDescriptor,
     },
+    rng::weighted_index,
     room_layout::{Room, RoomBounds, RoomGraph, RoomId},
     room_placement::RoomSizeLimits,
 };
@@ -228,7 +229,11 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_buil
         let len = env
             .get_array_length(&original)
             .map_err(|error| error.to_string())? as usize;
-        if len != env.get_array_length(&remaining).map_err(|e| e.to_string())? as usize {
+        if len
+            != env
+                .get_array_length(&remaining)
+                .map_err(|e| e.to_string())? as usize
+        {
             return Ok(-1);
         }
         let mut initial = vec![0.0; len];
@@ -245,21 +250,22 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_buil
             if failure.is_some() {
                 return -1;
             }
-            // The legacy Random.chances uses the current weighted bag and
-            // consumes no random float when all weights are exhausted.
-            let call = (|| -> jni::errors::Result<jint> {
-                env.set_float_array_region(&remaining, 0, chances)?;
-                let args = [JValue::Object(remaining.as_ref())];
-                env.call_static_method(RANDOM, "chances", "([F)I", &args)?
-                    .i()
-            })();
-            match call {
-                Ok(index) => index,
-                Err(error) => {
-                    failure = Some(error.to_string());
-                    -1
+            // Rust owns the weighted calculation. Only the existing seeded
+            // float draw crosses back into Java, and only for a positive bag.
+            weighted_index(chances, |total| {
+                let args = [JValue::Float(total)];
+                match env
+                    .call_static_method(RANDOM, "Float", "(F)F", &args)
+                    .and_then(|value| value.f())
+                {
+                    Ok(roll) => roll,
+                    Err(error) => {
+                        failure = Some(error.to_string());
+                        f32::NAN
+                    }
                 }
-            }
+            })
+            .map_or(-1, |index| index as jint)
         });
         if let Some(error) = failure {
             return Err(error);
@@ -282,6 +288,21 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_buil
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tunnel_weight_selection_skips_depleted_draw_and_preserves_boundaries() {
+        assert_eq!(weighted_index(&[0.0, -1.0], |_| panic!()), None);
+        let weights = [2.0, -1.0, 1.0];
+        assert_eq!(
+            weighted_index(&weights, |sum| {
+                assert_eq!(sum, 3.0);
+                0.0
+            }),
+            Some(0)
+        );
+        assert_eq!(weighted_index(&weights, |_| 2.0), Some(2));
+        assert_eq!(weighted_index(&weights, |_| 3.0), None);
+    }
 
     #[test]
     fn tunnel_bag_consumes_and_resets_without_extra_draws() {
