@@ -1,10 +1,10 @@
 # Experimental future FPS features
 
 **Recorded:** 2026-12-13  
-**Status:** PROPOSAL ONLY — not implemented, approved for production, or scheduled.  
+**Status:** EXPERIMENTAL PROPOSALS ONLY — not approved for production or scheduled. Some related baseline mechanics already exist; see the notes in each section.  
 **Project:** RUST_COOL_Dungeon (Android real-time bodycam horror FPS)
 
-These four concepts were proposed by the project owner. Barony, Delver and Escape from Tarkov are design references named in the proposal, not specifications to copy or independently verified descriptions of those games. Adapt the ideas to the existing campaign and Rust-first architecture; do not import assets or code from those titles.
+These nine concepts were proposed by the project owner. Barony, Delver, Escape from Tarkov and Unrecord are design references named in the proposal, not specifications to copy or independently verified descriptions of those games. Adapt the ideas to the existing campaign and Rust-first architecture; do not import assets or code from those titles.
 
 ## 1. Light-dependent stealth and tactical flashlight
 
@@ -53,6 +53,55 @@ These four concepts were proposed by the project owner. Barony, Delver and Escap
 **Possible experiment:** Extend the existing real-time consumable adapters with Rust action phases (start, use/commit, finish, interruption). Export progress and events for the viewmodel, sound and HUD. Decide the actual consume/effect moment per item, and preserve original item effects, inventory counts, curse interactions and campaign bookkeeping. Use approved original or appropriately licensed audio only; animation and sound are presentation, not the source of gameplay timing.
 
 **Acceptance:** Successful use applies the original effect and consumes the item exactly once; interruption and cancellation follow documented rules, noise affects AI where intended, death/floor transition cannot duplicate effects. Test representative potion, scroll and bomb independently before expanding.
+
+## 5. Acoustic ecosystem — noise as a resource
+
+- Gunshots attract enemies from adjacent rooms. In narrow corridors with echoes, a loud AK-47 report could draw a substantial portion of a floor into combat. Players must weigh loud firefights against ammunition conservation, melee combat or potential suppressors.
+- Tactical listening: footsteps, growls and armor rattling reveal enemies in darkness or behind walls. A partly open door transmits sound better than a closed door.
+
+**Existing baseline:** [Rust FPS gameplay mechanics](RUST_FPS_GAMEPLAY_MECHANICS_2026-12-13.md) documents gunshot investigation via Rust `NoiseStimulus`; [FPS gameplay design](FPS_GAMEPLAY_DESIGN.md) documents weapon report signatures and investigation sweeps. Extend these systems rather than implementing a second hearing model.
+
+**Possible experiment:** Rust owns noise events, material/door-dependent acoustic transmission through the existing room and corridor graph, and AI investigation of last-known sound positions. Keep gameplay audibility and spatial audio consistent without revealing exact enemy locations through solid walls. Any suppressor mechanic remains a proposal, not an existing equipment feature. Preserve the approved recorded sound bank and audio requirements.
+
+**Acceptance:** Test identical sound sources with open, partly open and closed doors; adjacent rooms, blocked routes, different weapon signatures and quiet actions. Confirm bounded propagation cost on Android and no duplicated alerts or unsupported enemy spawning.
+
+## 6. Unidentified items and cursed weapons in bodycam style
+
+- Preserve the real-time risk of unidentified Shattered PD potions and scrolls. A first-person inspection animation could show the operator turning a cloudy vial or examining a worn scroll without automatically revealing its identity. Drinking an unknown potion during combat could cause fire or blindness at a dangerous moment, according to its actual campaign effect.
+- Experiment with cursed firearms: in addition to original equipment restrictions, a cursed rifle or pistol might experience more frequent stoppages or overheating, requiring a manual clearing action.
+
+**Existing baseline:** Rust already has a heat-induced stoppage mechanic and a clearing action via reload, as documented in [Rust FPS gameplay mechanics](RUST_FPS_GAMEPLAY_MECHANICS_2026-12-13.md). Curse-specific reliability modifiers and inspection presentation are experimental extensions, not confirmed features.
+
+**Possible experiment:** Keep identification and curse identity tied to the original item and campaign data. Extend the item-use action phases from section 4 and existing Rust weapon reliability state; do not leak hidden identities through animations, HUD labels, or item previews. No new probability or heat values are approved.
+
+**Acceptance:** Known and unknown instances of the same item retain their actual effects, identification state persists, and cursed/uncursed weapon behavior is distinguishable without double-consuming ammo or duplicating existing jam logic. Test interruption and save/reload.
+
+## 7. Destructible cover and tactical door breaching
+
+- Wooden doors and old crates may be penetrable or break into splinters under fire; stone columns should provide meaningful cover against hostile projectiles and magic where appropriate.
+- Experiment with a running kick to breach a door rather than only using an open interaction. Enemies immediately behind the door could be briefly staggered or knocked down.
+
+**Possible experiment:** Extend section 2 with Rust-owned material resistance, door/prop damage state, collision and sight updates, and a bounded breach action. Visual debris is presentation driven by simulation events; inspect existing fragment support before relying on it. Distinguish ordinary doors from progression locks, boss seals, secret doors and puzzle barriers; do not bypass mandatory campaign progression. Breaching must use the existing touch input model without accidental activation.
+
+**Acceptance:** Compare wood and stone cover, clear versus obstructed impact paths, and enemy positions near or away from a door. Confirm mesh, collision, navigation and save state update together and that protected barriers remain intact. Measure debris/rendering cost on the target phone.
+
+## 8. Character condition feedback and hardcore HUD
+
+- Replace excessive status-icon clutter with restrained bodycam feedback: poison could blur the edges and add a green haze, low health could muffle audio and emphasize a heartbeat, and hunger could introduce slight hand tremor during aiming.
+- Experiment with optional manual ammunition checking rather than an exact always-visible count, inspired by Escape from Tarkov and Unrecord. A magazine inspection animation could provide an approximate remaining-ammo indication; tracer visibility may supply additional feedback where appropriate.
+
+**Possible experiment:** Rust owns actual condition severity, aim effects, ammunition and inspection timing; Java/GLES3 and audio present bounded outputs. Audit existing stamina, suppression, aim-stability and bodycam effects first. Avoid excessive blur, camera shake or color-only cues; retain readable status/ammunition alternatives and accessibility settings. An approximate display must never change the real magazine count. No existing HUD feature should be removed merely to prototype this.
+
+**Acceptance:** Effects reflect real status and clear on recovery, compose safely with existing camera/audio effects, and preserve visibility and frame pacing. Test manual checks during reload, interruption, empty/partial/full magazines, and accessibility alternatives.
+
+## 9. Adaptation of magic and wands into FPS special weapons
+
+- Reimagine Shattered PD wands (lightning, disintegration, frost) as anomalous firearms or railgun-like special weapons with rechargeable charges.
+- Explore area attacks, armor penetration and distinctive first-person presentation where consistent with the source spell's identity.
+
+**Possible experiment:** Start with one wand and audit its existing campaign behavior before designing the Rust firing, charge/recharge, damage and targeting state machine. Preserve item identity, charge counts, upgrade level, resistances and original progression unless a deliberate balance change is documented and approved. Reuse existing Rust ballistics, collision and status effects rather than treating all magic as generic bullets. Distinct effects and viewmodels are presentation, not a substitute for gameplay.
+
+**Acceptance:** Test charge exhaustion/recovery, target obstruction, armor/resistance interactions, source-specific effects and persistence. Verify Android performance and no duplicated damage or charge consumption between Rust and campaign callbacks.
 
 ## Shared experimental gates
 
