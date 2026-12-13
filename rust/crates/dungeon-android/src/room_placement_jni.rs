@@ -1,0 +1,210 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! JNI geometry adapter for all campaign room builders.
+
+use dungeon_core::{
+    geometry::PointI,
+    room_layout::RoomBounds,
+    room_placement::{
+        angle_between_points, angle_between_rooms, find_free_space, find_placement_space,
+        position_room_in_space,
+    },
+};
+use jni::{
+    objects::{JClass, JIntArray, JValue},
+    sys::{jfloat, jint, jintArray},
+    JNIEnv,
+};
+
+fn parse_bounds(data: &[jint]) -> Result<RoomBounds, String> {
+    match data {
+        [left, top, right, bottom] => Ok(RoomBounds::new(*left, *top, *right, *bottom)),
+        _ => Err("Expected four room bounds".to_owned()),
+    }
+}
+
+fn read_ints(env: &mut JNIEnv<'_>, array: &JIntArray<'_>) -> Result<Vec<jint>, String> {
+    let len = env.get_array_length(array).map_err(|e| e.to_string())? as usize;
+    let mut data = vec![0; len];
+    env.get_int_array_region(array, 0, &mut data)
+        .map_err(|e| e.to_string())?;
+    Ok(data)
+}
+
+fn read_bounds(env: &mut JNIEnv<'_>, array: &JIntArray<'_>) -> Result<RoomBounds, String> {
+    parse_bounds(&read_ints(env, array)?)
+}
+
+fn read_collisions(env: &mut JNIEnv<'_>, array: &JIntArray<'_>) -> Result<Vec<RoomBounds>, String> {
+    let data = read_ints(env, array)?;
+    if data.len() % 4 != 0 {
+        return Err("Invalid room collision snapshot".to_owned());
+    }
+    data.chunks_exact(4).map(parse_bounds).collect()
+}
+
+fn bounds_payload(bounds: RoomBounds) -> [jint; 4] {
+    [bounds.left, bounds.top, bounds.right, bounds.bottom]
+}
+
+fn return_bounds(env: &mut JNIEnv<'_>, result: Result<RoomBounds, String>) -> jintArray {
+    let result = result.and_then(|bounds| {
+        let array = env.new_int_array(4).map_err(|e| e.to_string())?;
+        env.set_int_array_region(&array, 0, &bounds_payload(bounds))
+            .map_err(|e| e.to_string())?;
+        Ok(array.into_raw())
+    });
+    match result {
+        Ok(array) => array,
+        Err(error) => {
+            report_error(env, error);
+            std::ptr::null_mut()
+        }
+    }
+}
+
+fn report_error(env: &mut JNIEnv<'_>, error: String) {
+    if !env.exception_check().unwrap_or(true) {
+        super::throw_illegal_argument(env, error);
+    }
+}
+
+fn with_java_tie(
+    env: &mut JNIEnv<'_>,
+    search: impl FnOnce(&mut dyn FnMut() -> bool) -> RoomBounds,
+) -> Result<RoomBounds, String> {
+    let mut failure = None;
+    let bounds = search(&mut || {
+        if failure.is_some() {
+            return false;
+        }
+        let args = [JValue::Int(2)];
+        match env
+            .call_static_method("com/watabou/utils/Random", "Int", "(I)I", &args)
+            .and_then(|value| value.i())
+        {
+            Ok(value) => value == 0,
+            Err(error) => {
+                failure = Some(error.to_string());
+                false
+            }
+        }
+    });
+    failure.map_or(Ok(bounds), Err)
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_builders_Builder_nativeFreeSpace(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    x: jint,
+    y: jint,
+    collisions: JIntArray<'_>,
+    max_size: jint,
+) -> jintArray {
+    let result = (|| {
+        let collisions = read_collisions(&mut env, &collisions)?;
+        with_java_tie(&mut env, |tie| {
+            find_free_space(PointI::new(x, y), &collisions, max_size, tie)
+        })
+    })();
+    return_bounds(&mut env, result)
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_builders_Builder_nativePlacementSpace(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    prev: JIntArray<'_>,
+    collisions: JIntArray<'_>,
+    max_size: jint,
+    angle: jfloat,
+) -> jintArray {
+    let result = (|| {
+        let prev = read_bounds(&mut env, &prev)?;
+        let collisions = read_collisions(&mut env, &collisions)?;
+        with_java_tie(&mut env, |tie| {
+            find_placement_space(prev, &collisions, max_size, angle, tie)
+        })
+    })();
+    return_bounds(&mut env, result)
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_builders_Builder_nativePosition(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    prev: JIntArray<'_>,
+    space: JIntArray<'_>,
+    angle: jfloat,
+    width: jint,
+    height: jint,
+) -> jintArray {
+    let result = (|| {
+        let prev = read_bounds(&mut env, &prev)?;
+        let space = read_bounds(&mut env, &space)?;
+        if width <= 0 || height <= 0 {
+            return Err("Invalid room dimensions".to_owned());
+        }
+        Ok(position_room_in_space(prev, space, angle, width, height))
+    })();
+    return_bounds(&mut env, result)
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_builders_Builder_nativeRoomAngle(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    from: JIntArray<'_>,
+    to: JIntArray<'_>,
+) -> jfloat {
+    let result = (|| {
+        let from = read_bounds(&mut env, &from)?;
+        let to = read_bounds(&mut env, &to)?;
+        Ok(angle_between_rooms(from, to))
+    })();
+    match result {
+        Ok(angle) => angle,
+        Err(error) => {
+            report_error(&mut env, error);
+            f32::NAN
+        }
+    }
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_builders_Builder_nativePointAngle(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    from_x: jfloat,
+    from_y: jfloat,
+    to_x: jfloat,
+    to_y: jfloat,
+) -> jfloat {
+    angle_between_points([from_x, from_y], [to_x, to_y])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bounds_payload_preserves_negative_coordinates_and_rejects_short_arrays() {
+        let bounds = parse_bounds(&[-7, -3, 0, 4]).unwrap();
+        assert_eq!(bounds_payload(bounds), [-7, -3, 0, 4]);
+        assert!(parse_bounds(&[0, 1, 2]).is_err());
+    }
+
+    #[test]
+    fn two_phase_geometry_places_room_against_right_edge() {
+        let prev = RoomBounds::new(0, 0, 6, 6);
+        let space = find_placement_space(prev, &[prev], 7, 90.0, || false);
+        let next = position_room_in_space(prev, space, 90.0, 5, 5);
+        assert_eq!(bounds_payload(next), [6, 1, 10, 5]);
+        assert_eq!(angle_between_rooms(prev, next), 90.0);
+    }
+}

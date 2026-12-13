@@ -262,42 +262,11 @@ fn legacy_gate_i32(minimum: i32, value: i32, maximum: i32) -> i32 {
     }
 }
 
-/// Port of Builder.placeRoom over the logical RoomGraph.
-///
-/// Returns the resulting center-to-center angle, or -1.0 when the room cannot
-/// fit or cannot connect, matching the legacy sentinel. A failed connection
-/// intentionally leaves the candidate bounds and any neighbour side effect in
-/// place, because Java Room.connect() may add a neighbour before capacity or
-/// entrance/exit checks fail.
-///
-/// Random calls are injected at their original boundaries. The tie-breaker is
-/// consulted only by find_free_space; sample_dimensions is called only after
-/// the free-space minimum-size check succeeds, and its tuple is interpreted as
-/// the width sample followed by the height sample from Java NormalIntRange.
-pub fn place_room(
-    graph: &mut RoomGraph,
-    prev_id: RoomId,
-    next_id: RoomId,
-    limits: RoomSizeLimits,
+/// Shared placement ray, independent of the room graph and random stream.
+fn placement_line(
+    prev: RoomBounds,
     requested_angle: f32,
-    mut choose_width_on_tie: impl FnMut() -> bool,
-    mut sample_dimensions: impl FnMut() -> (i32, i32),
-) -> Result<f32, RoomPlacementError> {
-    if prev_id == next_id {
-        return Err(RoomPlacementError::SameRoomId);
-    }
-    if !limits.is_valid() {
-        return Err(RoomPlacementError::InvalidSizeLimits);
-    }
-
-    let prev = graph
-        .room(prev_id)
-        .ok_or(RoomPlacementError::MissingRoom(prev_id))?
-        .bounds;
-    if graph.room(next_id).is_none() {
-        return Err(RoomPlacementError::MissingRoom(next_id));
-    }
-
+) -> (PointI, PlacementDirection, f64, f64) {
     let mut angle = requested_angle % 360.0;
     if angle < 0.0 {
         angle += 360.0;
@@ -365,38 +334,31 @@ pub fn place_room(
             );
         }
     }
+    (start, direction, slope, intercept)
+}
 
-    // Builder receives the existing room list as collision input. Empty rooms
-    // are filtered by find_free_space, while a previously attempted placement
-    // remains visible exactly as in the Java ArrayList path.
-    let collisions: Vec<_> = graph.rooms().iter().map(|room| room.bounds).collect();
-    let space = find_free_space(
-        start,
-        &collisions,
-        limits.max_width.max(limits.max_height),
-        &mut choose_width_on_tie,
-    );
+/// Resolve free space using the same tie-break boundary as the legacy builder.
+pub fn find_placement_space(
+    prev: RoomBounds,
+    collisions: &[RoomBounds],
+    max_size: i32,
+    requested_angle: f32,
+    choose_width_on_tie: impl FnMut() -> bool,
+) -> RoomBounds {
+    let (start, _, _, _) = placement_line(prev, requested_angle);
+    find_free_space(start, collisions, max_size, choose_width_on_tie)
+}
 
-    let available_width = space.rect_width().wrapping_add(1);
-    let available_height = space.rect_height().wrapping_add(1);
-    if available_width < limits.min_width || available_height < limits.min_height {
-        return Ok(-1.0);
-    }
-
-    // This callback represents Room.setSize() and is deliberately called only
-    // after free-space resolution to preserve the Java RNG consumption order.
-    let (sampled_width, sampled_height) = sample_dimensions();
-    if sampled_width < limits.min_width
-        || sampled_width > limits.max_width
-        || sampled_height < limits.min_height
-        || sampled_height > limits.max_height
-    {
-        return Err(RoomPlacementError::SampledSizeOutsideLimits);
-    }
-
-    let next_width = sampled_width.min(available_width);
-    let next_height = sampled_height.min(available_height);
-
+/// Position an already-sized room. The Android adapter retains concrete room
+/// sizing and connection callbacks, including subclass-specific behavior.
+pub fn position_room_in_space(
+    prev: RoomBounds,
+    space: RoomBounds,
+    requested_angle: f32,
+    next_width: i32,
+    next_height: i32,
+) -> RoomBounds {
+    let (_, direction, slope, intercept) = placement_line(prev, requested_angle);
     let (mut next_left, mut next_top) = match direction {
         PlacementDirection::Top => {
             let target_y = prev.top as f32 - (next_height - 1) as f32 / 2.0;
@@ -480,7 +442,78 @@ pub fn place_room(
         }
     }
 
-    let next_bounds = RoomBounds::new(next_left, next_top, next_right, next_bottom);
+    RoomBounds::new(next_left, next_top, next_right, next_bottom)
+}
+
+/// Port of Builder.placeRoom over the logical RoomGraph.
+///
+/// Returns the resulting center-to-center angle, or -1.0 when the room cannot
+/// fit or cannot connect, matching the legacy sentinel. A failed connection
+/// intentionally leaves the candidate bounds and any neighbour side effect in
+/// place, because Java Room.connect() may add a neighbour before capacity or
+/// entrance/exit checks fail.
+///
+/// Random calls are injected at their original boundaries. The tie-breaker is
+/// consulted only by find_free_space; sample_dimensions is called only after
+/// the free-space minimum-size check succeeds, and its tuple is interpreted as
+/// the width sample followed by the height sample from Java NormalIntRange.
+pub fn place_room(
+    graph: &mut RoomGraph,
+    prev_id: RoomId,
+    next_id: RoomId,
+    limits: RoomSizeLimits,
+    requested_angle: f32,
+    mut choose_width_on_tie: impl FnMut() -> bool,
+    mut sample_dimensions: impl FnMut() -> (i32, i32),
+) -> Result<f32, RoomPlacementError> {
+    if prev_id == next_id {
+        return Err(RoomPlacementError::SameRoomId);
+    }
+    if !limits.is_valid() {
+        return Err(RoomPlacementError::InvalidSizeLimits);
+    }
+
+    let prev = graph
+        .room(prev_id)
+        .ok_or(RoomPlacementError::MissingRoom(prev_id))?
+        .bounds;
+    if graph.room(next_id).is_none() {
+        return Err(RoomPlacementError::MissingRoom(next_id));
+    }
+
+    // Builder receives the existing room list as collision input. Empty rooms
+    // are filtered by find_free_space, while a previously attempted placement
+    // remains visible exactly as in the Java ArrayList path.
+    let collisions: Vec<_> = graph.rooms().iter().map(|room| room.bounds).collect();
+    let space = find_placement_space(
+        prev,
+        &collisions,
+        limits.max_width.max(limits.max_height),
+        requested_angle,
+        &mut choose_width_on_tie,
+    );
+
+    let available_width = space.rect_width().wrapping_add(1);
+    let available_height = space.rect_height().wrapping_add(1);
+    if available_width < limits.min_width || available_height < limits.min_height {
+        return Ok(-1.0);
+    }
+
+    // This callback represents Room.setSize() and is deliberately called only
+    // after free-space resolution to preserve the Java RNG consumption order.
+    let (sampled_width, sampled_height) = sample_dimensions();
+    if sampled_width < limits.min_width
+        || sampled_width > limits.max_width
+        || sampled_height < limits.min_height
+        || sampled_height > limits.max_height
+    {
+        return Err(RoomPlacementError::SampledSizeOutsideLimits);
+    }
+
+    let next_width = sampled_width.min(available_width);
+    let next_height = sampled_height.min(available_height);
+
+    let next_bounds = position_room_in_space(prev, space, requested_angle, next_width, next_height);
     graph
         .room_mut(next_id)
         .ok_or(RoomPlacementError::MissingRoom(next_id))?
