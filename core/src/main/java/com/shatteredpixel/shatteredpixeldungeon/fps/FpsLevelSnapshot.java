@@ -48,7 +48,13 @@ public final class FpsLevelSnapshot {
     private final Level sourceLevel;
     // FPS-only, non-persistent render probe on a reserved clear courtyard.
     private final boolean surfaceCarEnabled;
-    private static final int CAR_X = 10, CAR_Y = 4, CAR_W = 4, CAR_H = 2;
+    private static final int CAR_X = 10, CAR_W = 4, CAR_H = 2;
+    private static int carRow(int height) { return height == SurfaceTownLevel.HEIGHT ? 22 : 4; }
+    private static boolean carMapSize(int width, int height) {
+        return width == SurfaceTownLevel.WIDTH && (height == SurfaceTownLevel.HEIGHT
+                || height == SurfaceTownLevel.LEGACY_HEIGHT);
+    }
+    public float surfaceCarCenterY() { return carRow(height) + 1f; }
     public final int width;
     public final int height;
     /** Original campaign identity; the Java generator remains authoritative. */
@@ -117,8 +123,8 @@ public final class FpsLevelSnapshot {
         this.exitCell = exitCell;
         this.tileTypes = tileTypes;
         this.surfaceCarEnabled = sourceLevel instanceof SurfaceTownLevel
-                && width == 25 && height == 19
-                && tileTypes[CAR_Y * width + CAR_X] == Terrain.CUSTOM_DECO;
+                && carMapSize(width, height)
+                && tileTypes[carRow(height) * width + CAR_X] == Terrain.CUSTOM_DECO;
         this.wallTexturePath = wallTexturePath;
         this.waterTexturePath = sourceLevel.waterTex();
         this.floorTileVisuals = new int[width * height];
@@ -198,7 +204,7 @@ public final class FpsLevelSnapshot {
         }
 
         if (canPlaceSurfaceCar(level)) {
-            markSurfaceCar(width, tileTypes, solid, ballisticaSolid, passable);
+            markSurfaceCar(width, height, tileTypes, solid, ballisticaSolid, passable);
         }
 
         // Resume the exact active floor at the Hero's current cell. The map,
@@ -355,9 +361,9 @@ public final class FpsLevelSnapshot {
 
     private static boolean canPlaceSurfaceCar(Level level) {
         if (!(level instanceof SurfaceTownLevel) || Dungeon.depth != 0
-                || level.width() != 25 || level.height() != 19) return false;
+                || !carMapSize(level.width(), level.height())) return false;
         int width = level.width();
-        for (int y = CAR_Y; y < CAR_Y + CAR_H; y++) {
+        for (int y = carRow(level.height()); y < carRow(level.height()) + CAR_H; y++) {
             for (int x = CAR_X; x < CAR_X + CAR_W; x++) {
                 int cell = y * width + x;
                 if ((level.map[cell] != Terrain.EMPTY && level.map[cell] != Terrain.EMPTY_DECO)
@@ -375,9 +381,9 @@ public final class FpsLevelSnapshot {
     // CUSTOM_DECO is an existing solid, non-wall terrain ID. The Rust mesh
     // recognises the complete surface-only rectangle; normal dungeon props
     // with the same ID retain their ordinary rendering.
-    private static void markSurfaceCar(int width, int[] tiles, boolean[] collision,
+    private static void markSurfaceCar(int width, int height, int[] tiles, boolean[] collision,
                                        boolean[] ballisticaSolid, boolean[] passable) {
-        for (int y = CAR_Y; y < CAR_Y + CAR_H; y++) {
+        for (int y = carRow(height); y < carRow(height) + CAR_H; y++) {
             for (int x = CAR_X; x < CAR_X + CAR_W; x++) {
                 int cell = y * width + x;
                 if (tiles != null) tiles[cell] = Terrain.CUSTOM_DECO;
@@ -619,7 +625,7 @@ public final class FpsLevelSnapshot {
             throw new IllegalStateException("The active campaign floor no longer matches the FPS snapshot");
         }
         int[] current = level.map.clone();
-        if (surfaceCarEnabled) markSurfaceCar(width, current, null, null, null);
+        if (surfaceCarEnabled) markSurfaceCar(width, height, current, null, null, null);
         return current;
     }
 
@@ -669,7 +675,7 @@ public final class FpsLevelSnapshot {
             current[cell] = level.solid[cell]
                     || (level.pit != null && level.pit.length == current.length && level.pit[cell]);
         }
-        if (surfaceCarEnabled) markSurfaceCar(width, null, current, null, null);
+        if (surfaceCarEnabled) markSurfaceCar(width, height, null, current, null, null);
         return current;
     }
 
@@ -684,7 +690,7 @@ public final class FpsLevelSnapshot {
         }
         boolean[] ballisticaSolid = level.solid.clone();
         boolean[] passable = level.passable.clone();
-        if (surfaceCarEnabled) markSurfaceCar(width, null, null, ballisticaSolid, passable);
+        if (surfaceCarEnabled) markSurfaceCar(width, height, null, null, ballisticaSolid, passable);
         return new boolean[][]{ballisticaSolid, passable, level.avoid.clone()};
     }
 

@@ -194,10 +194,11 @@ pub fn build_campaign_grid_mesh(
     let pits = tile_types.iter().map(|tile| *tile == 0).collect::<Vec<_>>();
     let mut vertices = Vec::with_capacity(area.min(8_192) * 24 * WORLD_VERTEX_STRIDE);
     let mut door_panels = Vec::with_capacity(area.min(64));
+    let car_row = if height == 31 { 22 } else { 4 };
     let surface_car = depth == 0
         && width == 25
-        && height == 19
-        && (4..6).all(|y| {
+        && (height == 19 || height == 31)
+        && (car_row..car_row + 2).all(|y| {
             (10..14).all(|x| {
                 let cell = y * width + x;
                 solid[cell] && tile_types[cell] == 23
@@ -249,7 +250,7 @@ pub fn build_campaign_grid_mesh(
 
             // Legacy Level.solid includes furniture and obstacles. Render
             // those as low props while keeping their collision cells blocked.
-            let car_cell = surface_car && (10..14).contains(&x) && (4..6).contains(&y);
+            let car_cell = surface_car && (10..14).contains(&x) && (car_row..car_row + 2).contains(&y);
             if !car_cell && ((solid[index] && tile != 5) || matches!(tile, 11 | 24)) {
                 append_environment_prop(&mut vertices, x, y, floor, tile, depth)?;
             }
@@ -356,9 +357,10 @@ pub fn build_campaign_grid_mesh(
 
     if surface_car {
         let start = vertices.len();
-        append_surface_car(&mut vertices, floor_heights[4 * width + 10])?;
+        append_surface_car(&mut vertices, floor_heights[car_row * width + 10])?;
         // Distinct movable-prop marker: Android extracts a separate opaque VBO.
         for vertex in vertices[start..].chunks_exact_mut(WORLD_VERTEX_STRIDE) {
+            vertex[1] += car_row as f32 - 4.0;
             vertex[11] = 0.74;
         }
     }

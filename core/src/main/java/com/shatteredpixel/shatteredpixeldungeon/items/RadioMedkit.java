@@ -10,6 +10,9 @@ import java.util.ArrayList;
 public class RadioMedkit extends Item {
 
     public static final String AC_USE = "USE_MEDKIT";
+    public static final int TOWN_PRICE = 60;
+    public static final int RADIO_PRICE = 80;
+    public static final int HEAL_AMOUNT = 40;
 
     {
         image = ItemSpriteSheet.ELIXIR_HOLDER;
@@ -24,7 +27,7 @@ public class RadioMedkit extends Item {
 
     @Override
     public String desc() {
-        return "A compact trauma kit. Restores up to 40 HP when used from the FPS quick-access bar.";
+        return "A compact trauma kit. Restores up to " + HEAL_AMOUNT + " HP when used from the FPS quick-access bar.";
     }
 
     @Override

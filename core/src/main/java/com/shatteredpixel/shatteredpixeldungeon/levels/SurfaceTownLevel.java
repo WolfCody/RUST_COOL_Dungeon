@@ -13,14 +13,38 @@ import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.items.food.Food;
 import com.shatteredpixel.shatteredpixeldungeon.levels.features.LevelTransition;
 import com.watabou.utils.Bundle;
+import com.watabou.utils.Bundlable;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import com.watabou.noosa.audio.Music;
 
 /** Wolf Haven: a persistent, non-combat settlement on the surface. */
 public class SurfaceTownLevel extends Level {
     public static final int WIDTH = 25;
-    public static final int HEIGHT = 19;
+    public static final int HEIGHT = 31;
+    public static final int LEGACY_HEIGHT = 19;
     private static final int GATE = 12 + 17 * WIDTH;
     private static final int MERCHANT = 5 + 4 * WIDTH;
+    public static final int STORAGE_CAPACITY = 8;
+    private final ArrayList<Item> storedSupplies = new ArrayList<>();
+    public int explorationClaims;
+    public int combatClaims;
+
+    public List<Item> storedSupplies() { return Collections.unmodifiableList(storedSupplies); }
+    public boolean storeSupply(Item item) {
+        if (item == null || item.quantity() <= 0 || storedSupplies.size() >= STORAGE_CAPACITY
+                || storedSupplies.contains(item)) return false;
+        return storedSupplies.add(item);
+    }
+    public boolean removeSupply(Item item) { return storedSupplies.remove(item); }
+
+    @Override public void storeInBundle(Bundle bundle) {
+        super.storeInBundle(bundle);
+        bundle.put("wolf_haven_supplies", storedSupplies);
+        bundle.put("wolf_haven_exploration_claims", explorationClaims);
+        bundle.put("wolf_haven_combat_claims", combatClaims);
+    }
 
     @Override public void playLevelMusic() {
         Music.INSTANCE.play(Assets.Music.CITY_1, true);
@@ -45,7 +69,12 @@ public class SurfaceTownLevel extends Level {
 
     @Override protected boolean build() {
         setSize(WIDTH, HEIGHT);
-        fill(1, 1, 23, 17, Terrain.EMPTY);
+        fill(1, 1, 23, HEIGHT - 2, Terrain.EMPTY);
+        // Southern motor court, separated from the residential buildings.
+        fill(2, 19, 22, 28, Terrain.EMPTY_DECO);
+        fill(1, 19, 1, 29, Terrain.GRASS);
+        fill(23, 19, 23, 29, Terrain.GRASS);
+        fill(2, 29, 22, 29, Terrain.GRASS);
         // Market, archive, warehouse and the Howling Wolf tavern surround a central plaza.
         building(2, 2, 8, 7, 5, 7);
         building(16, 2, 22, 7, 19, 7);
@@ -70,6 +99,14 @@ public class SurfaceTownLevel extends Level {
         map[21 + 14 * WIDTH] = Terrain.STATUE;
         map[21 + 12 * WIDTH] = Terrain.EMPTY_DECO;
         map[17 + 12 * WIDTH] = Terrain.BARRICADE;
+
+        // Paved walkways connect the gate, central square and building doors.
+        // Decorative floor remains passable and never changes the town topology.
+        fill(12, 11, 12, 16, Terrain.EMPTY_DECO);
+        fill(5, 8, 10, 8, Terrain.EMPTY_DECO);
+        fill(14, 8, 19, 8, Terrain.EMPTY_DECO);
+        fill(5, 10, 10, 10, Terrain.EMPTY_DECO);
+        fill(14, 10, 19, 10, Terrain.EMPTY_DECO);
 
         // Shallow fountain and small garden beds. Keep both side streets open.
         fill(11, 8, 13, 10, Terrain.WATER);
@@ -102,9 +139,17 @@ public class SurfaceTownLevel extends Level {
 
     @Override public void restoreFromBundle(Bundle bundle) {
         super.restoreFromBundle(bundle);
+        storedSupplies.clear();
+        if (bundle.contains("wolf_haven_supplies")) {
+            for (Bundlable value : bundle.getCollection("wolf_haven_supplies")) {
+                if (value instanceof Item && ((Item)value).quantity() > 0) storedSupplies.add((Item)value);
+            }
+        }
+        explorationClaims = Math.max(0, Math.min(5, bundle.getInt("wolf_haven_exploration_claims")));
+        combatClaims = Math.max(0, Math.min(3, bundle.getInt("wolf_haven_combat_claims")));
         // Earlier Wolf Haven saves already contain a map and real shop stock.
         // Backfill residents in-place; never regenerate the settlement or its heaps.
-        if (width() == WIDTH && height() == HEIGHT) {
+        if (width() == WIDTH && (height() == HEIGHT || height() == LEGACY_HEIGHT)) {
             migrateSurfaceMerchant();
             addTownResidents(Dungeon.hero == null ? -1 : Dungeon.hero.pos);
         }
@@ -136,6 +181,32 @@ public class SurfaceTownLevel extends Level {
         addResident(TownResident.Role.LIBRARIAN, 19, 4, reservedCell);
         addResident(TownResident.Role.GUARD_REIN, 10, 17, reservedCell);
         addResident(TownResident.Role.GUARD_BROOK, 14, 17, reservedCell);
+        addServiceResident(TownResident.Role.MEDIC, 4, 12, 3, 7, 12, 15, reservedCell);
+        addServiceResident(TownResident.Role.QUARTERMASTER, 7, 13, 3, 7, 12, 15, reservedCell);
+        addServiceResident(TownResident.Role.INNKEEPER, 20, 12, 17, 21, 12, 15, reservedCell);
+        addServiceResident(TownResident.Role.CONTRACT_AGENT, 17, 6, 17, 21, 3, 6, reservedCell);
+    }
+
+    private void addServiceResident(TownResident.Role role, int x, int y,
+                                    int minX, int maxX, int minY, int maxY, int reservedCell) {
+        for (Mob mob : mobs) {
+            if (mob instanceof TownResident && ((TownResident)mob).role == role) return;
+        }
+        int best = -1;
+        int distance = Integer.MAX_VALUE;
+        for (int row = minY; row <= maxY; row++) {
+            for (int col = minX; col <= maxX; col++) {
+                // Keep every building entrance and central interior aisle clear.
+                if (col == 5 || col == 19) continue;
+                int cell = col + row * width();
+                int d = Math.abs(col - x) + Math.abs(row - y);
+                if (d < distance && residentCellFree(cell, reservedCell)) {
+                    best = cell;
+                    distance = d;
+                }
+            }
+        }
+        if (best >= 0) mobs.add(new TownResident(role, best));
     }
 
     private void addResident(TownResident.Role role, int x, int y, int reservedCell) {

@@ -394,7 +394,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         if (pose != null) {
             surfaceCarMatrix.translate(pose[0], pose[1], 0f);
             surfaceCarMatrix.rotate(0f, 0f, 1f, (float)Math.toDegrees(pose[2]));
-            surfaceCarMatrix.translate(-12f, -5f, 0f);
+            surfaceCarMatrix.translate(-12f, -levelSnapshot.surfaceCarCenterY(), 0f);
         }
     }
     private Mesh enemyMesh;
