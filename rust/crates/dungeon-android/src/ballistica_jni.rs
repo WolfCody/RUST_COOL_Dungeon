@@ -127,7 +127,9 @@ fn build_cone_result(
         .map_err(|error| error.to_string())?;
     let mut result = vec![cone.rays.len() as jint];
     for (index, ray) in cone.rays.into_iter().enumerate() {
-        result.push(jint::from(cone.outer_ray_indices.binary_search(&index).is_ok()));
+        result.push(jint::from(
+            cone.outer_ray_indices.binary_search(&index).is_ok(),
+        ));
         result.push(ray.collision_pos as jint);
         result.push(ray.distance as jint);
         result.push(ray.path.len() as jint);
