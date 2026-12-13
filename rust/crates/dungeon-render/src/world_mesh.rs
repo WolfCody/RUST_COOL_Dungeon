@@ -10,6 +10,7 @@ use dungeon_core::terrain_height::{StairDirection, StairProfile};
 
 use dungeon_core::surface_town::surface_car_row;
 
+mod owner_art;
 mod surface_car;
 use surface_car::append_surface_car;
 
@@ -299,6 +300,27 @@ pub fn build_campaign_grid_mesh(
                 && full_walls[(y + 1) * width + x]
             {
                 append_tavern_wall_art(&mut vertices, x, y, floor)?;
+            }
+            if surface_town
+                && !solid[index]
+                && stair_profiles[index].is_none()
+                && ceiling - floor >= 2.4
+                && x == 21
+                && matches!(y, 13 | 15)
+                && full_walls[y * width + x + 1]
+            {
+                append_side_poster(&mut vertices, x, y, floor)?;
+            }
+            // Decorative wall lanterns: no floor obstruction or dynamic lights.
+            if surface_town
+                && !solid[index]
+                && stair_profiles[index].is_none()
+                && ceiling - floor >= 2.4
+                && x == 17
+                && matches!(y, 13 | 15)
+                && full_walls[y * width + x - 1]
+            {
+                append_tavern_lantern(&mut vertices, x, y, floor)?;
             }
 
             let material = wall_color(render_tile);
@@ -1167,45 +1189,137 @@ fn append_tavern_wall_art(
             }
         }
     } else {
-        // Framed original pixel-art wolf in sunglasses. No third-party meme
-        // image, character sprite, logo or texture is redistributed.
-        let pixels = [
-            "110000011",
-            "111000111",
-            "122111221",
-            "122222221",
-            "133333331",
-            "123232321",
-            "122444221",
-            "012444210",
-            "001111100",
-        ];
-        let palette = [
-            dark,
-            [0.28, 0.29, 0.30, PROP_MATERIAL],
-            [0.60, 0.58, 0.50, PROP_MATERIAL],
-            [0.035, 0.045, 0.05, PROP_MATERIAL],
-            [0.77, 0.73, 0.62, PROP_MATERIAL],
-        ];
-        for (row, line) in pixels.iter().enumerate() {
-            for (column, pixel) in line.bytes().enumerate() {
-                let left = cx - 0.36 + column as f32 * 0.08;
-                let top = cz + 0.36 - row as f32 * 0.08;
-                let face = wall - 0.082;
-                append_quad(
-                    vertices,
-                    [
-                        [left, face, top - 0.08],
-                        [left + 0.08, face, top - 0.08],
-                        [left + 0.08, face, top],
-                        [left, face, top],
-                    ],
-                    normal,
-                    palette[(pixel - b'0') as usize],
-                    uv,
-                )?;
-            }
+        append_owner_poster(
+            vertices,
+            [cx, wall - 0.082, cz],
+            false,
+            &owner_art::DZEK_PALETTE,
+            &owner_art::DZEK_ROWS,
+        )?;
+    }
+    Ok(())
+}
+
+// Indexed pixel panels share the static opaque mesh. Merge adjacent pixels
+// of the same color along each row to keep the vertex count small.
+fn append_owner_poster(
+    vertices: &mut Vec<f32>,
+    center: [f32; 3],
+    east: bool,
+    palette: &[[u8; 3]; 16],
+    rows: &[&str; 40],
+) -> Result<(), WorldMeshError> {
+    let [x, y, z] = center;
+    let normal = if east {
+        [-1.0, 0.0, 0.0]
+    } else {
+        [0.0, -1.0, 0.0]
+    };
+    let point = |u: f32, v: f32| {
+        if east {
+            [x, y - u, z + v]
+        } else {
+            [x + u, y, z + v]
         }
+    };
+    let uv = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+    for (row, line) in rows.iter().enumerate() {
+        let pixels = line.as_bytes();
+        let mut start = 0;
+        while start < pixels.len() {
+            let mut end = start + 1;
+            while end < pixels.len() && pixels[end] == pixels[start] {
+                end += 1;
+            }
+            let index = (pixels[start] as char).to_digit(16).unwrap_or(0) as usize;
+            let [r, g, b] = palette[index];
+            let color = [
+                r as f32 / 255.0,
+                g as f32 / 255.0,
+                b as f32 / 255.0,
+                PROP_MATERIAL,
+            ];
+            let left = -0.36 + start as f32 * 0.018;
+            let right = -0.36 + end as f32 * 0.018;
+            let top = 0.36 - row as f32 * 0.018;
+            append_quad(
+                vertices,
+                [
+                    point(left, top - 0.018),
+                    point(right, top - 0.018),
+                    point(right, top),
+                    point(left, top),
+                ],
+                normal,
+                color,
+                uv,
+            )?;
+            start = end;
+        }
+    }
+    Ok(())
+}
+
+fn append_side_poster(
+    vertices: &mut Vec<f32>,
+    x: usize,
+    y: usize,
+    floor: f32,
+) -> Result<(), WorldMeshError> {
+    let wall = x as f32 + 1.0;
+    let cy = y as f32 + 0.5;
+    let cz = floor + 1.65;
+    append_solid_box(
+        vertices,
+        [wall - 0.07, cy - 0.42, cz - 0.43],
+        [wall - 0.01, cy + 0.42, cz + 0.43],
+        [0.35, 0.22, 0.10, PROP_MATERIAL],
+    )?;
+    let (palette, rows) = if y == 13 {
+        (&owner_art::WINTER_PALETTE, &owner_art::WINTER_ROWS)
+    } else {
+        (&owner_art::MOON_PALETTE, &owner_art::MOON_ROWS)
+    };
+    append_owner_poster(vertices, [wall - 0.082, cy, cz], true, palette, rows)
+}
+
+fn append_tavern_lantern(
+    vertices: &mut Vec<f32>,
+    x: usize,
+    y: usize,
+    floor: f32,
+) -> Result<(), WorldMeshError> {
+    let x = x as f32;
+    let y = y as f32 + 0.5;
+    let iron = [0.12, 0.09, 0.06, PROP_MATERIAL];
+    let amber = [0.92, 0.56, 0.18, PROP_MATERIAL];
+    append_solid_box(
+        vertices,
+        [x + 0.02, y - 0.08, floor + 1.88],
+        [x + 0.25, y + 0.08, floor + 1.94],
+        iron,
+    )?;
+    append_solid_box(
+        vertices,
+        [x + 0.12, y - 0.12, floor + 1.60],
+        [x + 0.34, y + 0.12, floor + 1.87],
+        amber,
+    )?;
+    for z in [1.55, 1.87] {
+        append_solid_box(
+            vertices,
+            [x + 0.09, y - 0.15, floor + z],
+            [x + 0.37, y + 0.15, floor + z + 0.05],
+            iron,
+        )?;
+    }
+    for offset in [-0.12, 0.09] {
+        append_solid_box(
+            vertices,
+            [x + 0.34, y + offset, floor + 1.60],
+            [x + 0.37, y + offset + 0.03, floor + 1.87],
+            iron,
+        )?;
     }
     Ok(())
 }
@@ -1645,6 +1759,36 @@ mod tests {
             .vertices
             .chunks_exact(WORLD_VERTEX_STRIDE)
             .any(|v| v[11] == PROP_MATERIAL));
+    }
+
+    #[test]
+    fn owner_posters_have_bounded_static_geometry() {
+        for (palette, rows) in [
+            (&owner_art::DZEK_PALETTE, &owner_art::DZEK_ROWS),
+            (&owner_art::WINTER_PALETTE, &owner_art::WINTER_ROWS),
+            (&owner_art::MOON_PALETTE, &owner_art::MOON_ROWS),
+        ] {
+            assert!(rows.iter().all(|row| {
+                row.len() == 40 && row.bytes().all(|pixel| pixel.is_ascii_hexdigit())
+            }));
+            for east in [false, true] {
+                let mut vertices = Vec::new();
+                append_owner_poster(&mut vertices, [0.5, 0.5, 1.65], east, palette, rows).unwrap();
+                assert!(!vertices.is_empty());
+                assert!(vertices.len() <= 40 * 40 * 6 * WORLD_VERTEX_STRIDE);
+                assert!(vertices.chunks_exact(WORLD_VERTEX_STRIDE).all(|v| {
+                    (0.0..=1.0).contains(&v[0])
+                        && (0.0..=1.0).contains(&v[1])
+                        && (1.2..=2.1).contains(&v[2])
+                        && v[11] == PROP_MATERIAL
+                        && v.iter().all(|value| value.is_finite())
+                }));
+            }
+        }
+        assert!(owner_art::DZEK_PALETTE
+            .iter()
+            .any(|rgb| u16::from(rgb[1]) > 2 * u16::from(rgb[0])
+                && u16::from(rgb[1]) > 2 * u16::from(rgb[2])));
     }
 
     #[test]
