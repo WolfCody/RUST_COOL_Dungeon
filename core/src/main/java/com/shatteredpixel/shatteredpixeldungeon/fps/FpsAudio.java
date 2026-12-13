@@ -37,7 +37,9 @@ public final class FpsAudio implements AutoCloseable {
                 rifleCasingTakes[take] = readBundledMp3(
                         "fps_audio/casing_drop_0" + (take + 1) + ".mp3.b64");
             }
-            byte[] shotgunCasingWave = bridge.generateCasing(1);
+            // Casing playback is intentionally disabled. The legacy Rust JNI generator
+            // now returns an empty array, so do not call it during mixer initialization.
+            byte[] shotgunCasingWave = new byte[0];
             byte[] footstepOneWave = readBundledOgg("fps_audio/fantozzi_stonel1.ogg.b64");
             byte[] footstepTwoWave = readBundledOgg("fps_audio/fantozzi_stonel2.ogg.b64");
             byte[] footstepThreeWave = readBundledOgg("fps_audio/fantozzi_stonel3.ogg.b64");
