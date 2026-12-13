@@ -278,7 +278,8 @@ impl WeaponState {
         const ROLL_STEP: f32 = 0.0022;
         // A firm, immediate first-person kick; the controller's damped recoil
         // spring settles it between shots rather than snapping the camera back.
-        const CAMERA_PITCH_IMPULSE: f32 = 0.064;
+        // Game feel: keep the rifle's upward screen motion below the shotgun's.
+        let camera_pitch_impulse = if self.spec.semi_automatic { 0.064 } else { 0.026 };
         const CAMERA_YAW_SCALE: f32 = 2.8;
         let pattern = YAW_PATTERN[(self.shot_sequence as usize) % YAW_PATTERN.len()];
         self.shot_sequence = self.shot_sequence.wrapping_add(1);
@@ -287,7 +288,7 @@ impl WeaponState {
         self.recoil_yaw = (self.recoil_yaw + pattern).clamp(-0.075, 0.075);
         self.recoil_yaw_velocity += pattern.signum() * 0.20;
         self.recoil_roll = (self.recoil_roll + pattern.signum() * ROLL_STEP).clamp(-0.035, 0.035);
-        (CAMERA_PITCH_IMPULSE, pattern * CAMERA_YAW_SCALE)
+        (camera_pitch_impulse, pattern * CAMERA_YAW_SCALE)
     }
 
     fn advance_viewmodel_spring(&mut self, delta_seconds: f32) {
@@ -357,7 +358,8 @@ impl WeaponState {
         let (heat_per_shot, cooling_per_second) = if self.spec.semi_automatic {
             (0.235, 0.34)
         } else {
-            (0.105, 0.24)
+            // A cold automatic rifle must finish one full game magazine.
+            (0.052, 0.24)
         };
         self.heat = (self.heat - cooling_per_second * delta_seconds).max(0.0);
         self.overheat_remaining = (self.overheat_remaining - delta_seconds).max(0.0);
@@ -447,7 +449,7 @@ impl WeaponState {
             self.magazine -= 1;
             self.fire_cooldown = self.spec.fire_interval_seconds()?;
             self.recoil = (self.recoil + self.spec.recoil_per_shot).min(self.spec.max_recoil);
-            let impulse = if self.spec.semi_automatic { 0.62 } else { 0.36 };
+            let impulse = if self.spec.semi_automatic { 0.62 } else { 0.24 };
             self.viewmodel_kick = (self.viewmodel_kick + impulse).min(1.0);
             self.viewmodel_kick_velocity = self.viewmodel_kick_velocity.max(-0.5);
             self.heat = (self.heat + heat_per_shot).min(HEAT_LIMIT);
@@ -456,7 +458,10 @@ impl WeaponState {
             }
             let (camera_pitch_kick, camera_yaw_kick) = self.apply_camera_kick();
             let jam_probability = ((self.heat - 0.72) * 0.22).clamp(0.0, 0.06);
-            if deterministic_jam_roll(self.shot_sequence) < jam_probability {
+            let jam_heat_threshold = if self.spec.semi_automatic { 0.72 } else { 0.90 };
+            if self.heat >= jam_heat_threshold
+                && deterministic_jam_roll(self.shot_sequence) < jam_probability
+            {
                 self.jammed = true;
             }
             Some(ShotEvent {
@@ -552,7 +557,7 @@ mod tests {
             .unwrap();
         let shot = first.shot.expect("the first held-trigger step fires");
         assert_eq!(first.magazine, 29);
-        assert!((shot.camera_pitch_kick - 0.064).abs() < f32::EPSILON);
+        assert!((shot.camera_pitch_kick - 0.026).abs() < f32::EPSILON);
         assert!(shot.camera_yaw_kick.is_finite());
         assert!(shot.camera_yaw_kick.abs() <= 0.009);
 
@@ -568,8 +573,29 @@ mod tests {
     }
 
     #[test]
+    fn cold_rifle_can_empty_a_full_magazine_without_interruption() {
+        let mut gun = weapon();
+        let mut shots = 0;
+        for _ in 0..600 {
+            let frame = gun
+                .advance(STEP, WeaponInput { trigger_held: true })
+                .unwrap();
+            assert!(!frame.overheated && !frame.jammed);
+            shots += u32::from(frame.shot.is_some());
+            if frame.empty {
+                break;
+            }
+        }
+        assert_eq!(shots, 30);
+        assert_eq!(gun.magazine(), 0);
+        assert_eq!(gun.reserve(), 60);
+    }
+
+    #[test]
     fn sustained_fire_triggers_a_thermal_lockout_and_cooling_restores_fire() {
         let mut gun = weapon();
+        // Start already hot; a fresh magazine alone is no longer enough.
+        gun.heat = 0.98;
         let mut lockout_seen = false;
         for _ in 0..600 {
             let frame = gun
@@ -729,7 +755,7 @@ mod tests {
         ak.advance(STEP, WeaponInput { trigger_held: true })
             .unwrap();
         let first = ak.viewmodel_kick();
-        assert!(first > 0.35);
+        assert!((first - 0.24).abs() < f32::EPSILON);
         for _ in 0..100 {
             ak.advance(STEP, WeaponInput::default()).unwrap();
         }
