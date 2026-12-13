@@ -11,11 +11,11 @@ use crate::combat::{
     advance_combat_with_spread_multiplier, CombatError, CombatProfile, ShotImpact,
 };
 use crate::controller::{ControlInput, ControllerError, GridCollision, PlayerController, Vec2};
-use crate::enemy_alert::EnemyAlertNetwork;
 use crate::enemy::{
     EnemyAttackEvent, EnemyAttackStyle, EnemyBrain, EnemyError, EnemyFrame, EnemyPerception,
     EnemyStatusEffect, NoiseStimulus,
 };
+use crate::enemy_alert::EnemyAlertNetwork;
 use crate::hitscan::CylinderHitbox;
 use crate::projectile::{
     DirectedProjectileShot, Projectile, ProjectileError, ProjectileImpact, ProjectileSystem,
@@ -760,9 +760,10 @@ impl FpsRuntime {
         let mut closest_spotter: Option<(f32, u64, Vec2)> = None;
         for enemy in &self.enemies {
             if !enemy.health.vitals().is_alive()
-                || !input.enemy_senses.iter().any(|sense| {
-                    sense.enemy_id == enemy.id() && sense.player_visible
-                })
+                || !input
+                    .enemy_senses
+                    .iter()
+                    .any(|sense| sense.enemy_id == enemy.id() && sense.player_visible)
             {
                 continue;
             }
@@ -771,9 +772,7 @@ impl FpsRuntime {
             let dy = player_position.y - position.y;
             let distance_squared = dx * dx + dy * dy;
             let sight_range = enemy.brain.config().sight_range;
-            if !distance_squared.is_finite()
-                || distance_squared > sight_range * sight_range
-            {
+            if !distance_squared.is_finite() || distance_squared > sight_range * sight_range {
                 continue;
             }
             let candidate = (distance_squared, enemy.id(), position);
@@ -823,7 +822,10 @@ impl FpsRuntime {
                     .get(enemy_index)
                     .copied()
                     .unwrap_or(1.0),
-                noise: sense.noise.or(player_shot_noise).or(enemy_alert_network.noise_for(enemy.id())),
+                noise: sense
+                    .noise
+                    .or(player_shot_noise)
+                    .or(enemy_alert_network.noise_for(enemy.id())),
             };
             let brain_frame = enemy
                 .brain
@@ -1669,12 +1671,8 @@ mod tests {
     fn visible_enemy_alerts_hidden_allies_through_rust_noise_network() {
         let map = open_collision();
         let collision = GridCollision::new(20, 20, &map).unwrap();
-        let player = PlayerController::new(
-            Vec2::new(10.0, 10.0),
-            0.0,
-            ControllerConfig::default(),
-        )
-        .unwrap();
+        let player =
+            PlayerController::new(Vec2::new(10.0, 10.0), 0.0, ControllerConfig::default()).unwrap();
         let player_health = FpsTargetState::new(1, CharacterVitals::new(100, 100));
         let weapon = WeaponState::new(AK47_GAMEPLAY_PROFILE, 3, 30).unwrap();
         let spotter = FpsEnemyUnit::new(
@@ -1710,7 +1708,9 @@ mod tests {
             },
         ];
 
-        let frame = game.step(input(STEP, false, &senses, None), collision).unwrap();
+        let frame = game
+            .step(input(STEP, false, &senses, None), collision)
+            .unwrap();
 
         assert_eq!(frame.enemies[0].brain.mode, EnemyMode::Chasing);
         assert_eq!(frame.enemies[1].brain.mode, EnemyMode::Investigating);
