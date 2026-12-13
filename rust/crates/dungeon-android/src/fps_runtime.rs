@@ -4824,7 +4824,10 @@ mod tests {
         let corrected_cell =
             corrected.y.floor() as usize * session.width + corrected.x.floor() as usize;
         assert!(!session.solid[corrected_cell]);
-        assert_eq!(session.runtime.player_controller().velocity(), Vec2::default());
+        assert_eq!(
+            session.runtime.player_controller().velocity(),
+            Vec2::default()
+        );
         assert!(session.previous_render_camera.is_none());
         let collision = GridCollision::with_height_field(
             session.width,
