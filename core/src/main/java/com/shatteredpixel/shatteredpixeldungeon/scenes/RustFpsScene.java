@@ -1152,6 +1152,13 @@ public final class RustFpsScene extends PixelScene {
         return bagIndex < backpackView.items.size() ? backpackView.items.get(bagIndex) : null;
     }
 
+    private void syncCampaignWorldAfterInventoryMutation() {
+        if (bridge == null) return;
+        float[] state = bridge.state();
+        syncCampaignChangesToRust(state[RustFpsBridge.PLAYER_X],
+                state[RustFpsBridge.PLAYER_Y]);
+    }
+
     private boolean assignSelectedItemToQuickSlot(int slot) {
         Item item = selectedBackpackItem();
         if (slot < 0 || slot >= QuickSlot.SIZE || item == null
@@ -1166,6 +1173,7 @@ public final class RustFpsScene extends PixelScene {
         assigningQuickSlotItem = null;
         backpackStatus = "ASSIGNED TO QUICK SLOT " + (slot + 1);
         showFpsHudFeedback(backpackStatus);
+        syncCampaignWorldAfterInventoryMutation();
         return true;
     }
 
@@ -1209,6 +1217,7 @@ public final class RustFpsScene extends PixelScene {
             showFpsHudFeedback(backpackStatus);
             selectedBackpackIndex = -1;
             assigningQuickSlotItem = null;
+            syncCampaignWorldAfterInventoryMutation();
             return true;
         }
 
@@ -1414,11 +1423,7 @@ public final class RustFpsScene extends PixelScene {
         selectedBackpackIndex = -1;
         assigningQuickSlotItem = null;
         Item.updateQuickslot();
-        if (bridge != null) {
-            float[] state = bridge.state();
-            syncCampaignChangesToRust(state[RustFpsBridge.PLAYER_X],
-                    state[RustFpsBridge.PLAYER_Y]);
-        }
+        syncCampaignWorldAfterInventoryMutation();
     }
 
     private void openSelectedBackpackBag() {
