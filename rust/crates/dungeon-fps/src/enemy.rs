@@ -1442,8 +1442,7 @@ mod tests {
     }
 
     #[test]
-    #[test]
-        fn player_hit_stagger_interrupts_attack_windup() {
+    fn player_hit_stagger_interrupts_attack_windup() {
         let mut ai = EnemyBrain::new(9, Vec2::new(4.0, 4.0), EnemyConfig::default()).unwrap();
         ai.mode = EnemyMode::WindingUp;
         ai.timer_remaining = 0.8;
