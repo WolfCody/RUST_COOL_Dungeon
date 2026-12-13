@@ -589,7 +589,7 @@ impl EnemyBrain {
                 }
                 if self.investigation_arrived {
                     self.investigation_search_elapsed += delta_seconds;
-                    const SEARCH_INTERVAL: f32 = 0.55;
+                    const SEARCH_INTERVAL: f32 = 0.25;
                     const SEARCH_RADIUS: f32 = 0.65;
                     const SEARCH_OFFSETS: [Vec2; 4] = [
                         Vec2::new(SEARCH_RADIUS, 0.0),
