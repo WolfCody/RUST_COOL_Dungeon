@@ -141,6 +141,7 @@ public final class RustFpsScene extends PixelScene {
     private RuntimeException runtimeFailure;
     private boolean previousMusicEnabled;
     private boolean musicStateCaptured;
+    private boolean townMusicActive;
     private boolean campaignStateSynced;
     private float lastCampaignWorldX;
     private float lastCampaignWorldY;
@@ -387,8 +388,8 @@ public final class RustFpsScene extends PixelScene {
         super.create();
         com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.create: after super.create");
 
-        // FPS uses only weapon and world audio. Disable the music service itself
-        // so no scene callback can restart a dungeon track while this mode is active.
+        // Combat FPS retains its world-only audio. The safe surface settlement
+        // is the only exception, using the same music as its 2D scene.
         previousMusicEnabled = Music.INSTANCE.isEnabled();
         musicStateCaptured = true;
         Music.INSTANCE.end();
@@ -439,6 +440,12 @@ public final class RustFpsScene extends PixelScene {
         com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.create: GPU frame layer ready");
         frameLayer.camera = Camera.main;
         addToBack(frameLayer);
+
+        if (activeLevelSnapshot != null && Dungeon.level instanceof SurfaceTownLevel) {
+            townMusicActive = true;
+            Music.INSTANCE.enable(previousMusicEnabled);
+            Dungeon.level.playLevelMusic();
+        }
 
         // The default LibGDX BitmapFont is ASCII-only. Use the project's
         // system-font text renderer so the contextual action stays Russian.
@@ -3225,6 +3232,10 @@ public final class RustFpsScene extends PixelScene {
         }
         RustGameModeBridge.leaveFpsMode();
         if (musicStateCaptured) {
+            if (townMusicActive) {
+                Music.INSTANCE.end();
+                townMusicActive = false;
+            }
             Music.INSTANCE.enable(previousMusicEnabled);
             musicStateCaptured = false;
         }
