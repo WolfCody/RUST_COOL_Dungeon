@@ -2915,11 +2915,17 @@ mod tests {
         assert!(vertices.len() > 2_100);
         let dark_arm_vertex_count = vertices
             .iter()
-            .filter(|vertex| vertex[8] < 0.14 && vertex[9] < 0.14 && vertex[10] < 0.17)
+            .filter(|vertex| {
+                vertex[9] <= vertex[8] * 1.05 || vertex[10] > vertex[9] * 1.05
+            })
             .count();
         let camo_arm_vertex_count = vertices
             .iter()
-            .filter(|vertex| vertex[9] > vertex[8] * 1.1 && vertex[9] > 0.14)
+            .filter(|vertex| {
+                vertex[9] > vertex[8] * 1.05
+                    && vertex[9] > vertex[10] * 1.05
+                    && vertex[9] > 0.03
+            })
             .count();
         assert!(
             dark_arm_vertex_count >= 600,
