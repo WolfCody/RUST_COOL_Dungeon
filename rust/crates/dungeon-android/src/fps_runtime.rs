@@ -1039,12 +1039,10 @@ impl AndroidFpsSession {
         let len = self.world_mesh.door_panels.len() * DOOR_PANEL_FLOAT_STRIDE;
         let mut changed = self.door_panel_data.len() != len;
         self.door_panel_data.resize(len, 0.0);
-        for (door, packed) in self
-            .world_mesh
-            .door_panels
-            .iter()
-            .zip(self.door_panel_data.chunks_exact_mut(DOOR_PANEL_FLOAT_STRIDE))
-        {
+        for (door, packed) in self.world_mesh.door_panels.iter().zip(
+            self.door_panel_data
+                .chunks_exact_mut(DOOR_PANEL_FLOAT_STRIDE),
+        ) {
             let progress = self.door_progress.get(door.cell).copied().unwrap_or(0.0);
             let next = [
                 door.x + 0.5,
