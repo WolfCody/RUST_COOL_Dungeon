@@ -387,7 +387,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private int sceneWidth = -1;
     private int sceneHeight = -1;
     private float postTime;
-    private boolean firstRenderCheckpointed;
+    private boolean firstRenderCompleted;
+    private float[] uploadedWeaponVertices;
+    private int uploadedWeaponRevision = -1;
 
     public FpsGpuRenderer(FpsLevelSnapshot snapshot) {
         com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: creating world shader");
@@ -480,11 +482,19 @@ public final class FpsGpuRenderer implements AutoCloseable {
                        float[] doorPanelData, int[] floorTileVisuals,
                        int[] wallTileVisuals, int[] itemSpriteIds,
                        int currentTerrainMapWidth, String currentTerrainAtlasPath) {
-        updateTerrainAtlas(currentTerrainMapWidth, currentTerrainAtlasPath);
-        if (!firstRenderCheckpointed) {
-            com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer.render: first frame begin");
-            firstRenderCheckpointed = true;
+        int screenWidth = Math.max(1, Gdx.graphics.getWidth());
+        int screenHeight = Math.max(1, Gdx.graphics.getHeight());
+        // Ignore transient portrait surface callbacks until Android applies landscape.
+        if (screenWidth <= screenHeight) {
+            return;
         }
+        // Android persists these checkpoints with a synchronous file write.
+        // A completed first frame must not re-arm the markers on every frame.
+        boolean firstFrame = !firstRenderCompleted;
+        if (firstFrame) {
+            com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer.render: first frame begin");
+        }
+        updateTerrainAtlas(currentTerrainMapWidth, currentTerrainAtlasPath);
         if (state == null || state.length < RustFpsBridge.STATE_FLOATS
                 || worldVertices == null || weaponVertices == null || doorPanelData == null
                 || doorPanelData.length % RustFpsBridge.DOOR_PANEL_FLOAT_STRIDE != 0) {
@@ -498,19 +508,19 @@ public final class FpsGpuRenderer implements AutoCloseable {
         uploadWorldIfChanged(worldVertices, floorTileVisuals, wallTileVisuals);
         if (weaponMesh == null) {
             weaponMesh = createDynamicWorldMesh(weaponVertexCount);
+            uploadedWeaponVertices = null;
         }
-        weaponMesh.setVertices(weaponVertices, 0, weaponFloatCount);
-
-        int screenWidth = Math.max(1, Gdx.graphics.getWidth());
-        int screenHeight = Math.max(1, Gdx.graphics.getHeight());
-        // Ignore transient portrait surface callbacks until Android applies landscape.
-        if (screenWidth <= screenHeight) {
-            return;
+        int weaponRevision = (int)state[RustFpsBridge.WEAPON_GEOMETRY_REVISION];
+        if (uploadedWeaponVertices != weaponVertices || uploadedWeaponRevision != weaponRevision) {
+            weaponMesh.setVertices(weaponVertices, 0, weaponFloatCount);
+            uploadedWeaponVertices = weaponVertices;
+            uploadedWeaponRevision = weaponRevision;
         }
-        int[] targetSize = chooseLowResolutionSize(screenWidth, screenHeight);
-        ensureSceneBuffer(targetSize[0], targetSize[1]);
 
-        updateCamera(state, targetSize[0], targetSize[1]);
+        int targetHeight = chooseLowResolutionHeight(screenWidth, screenHeight);
+        ensureSceneBuffer(WORLD_WIDTH, targetHeight);
+
+        updateCamera(state, WORLD_WIDTH, targetHeight);
         // Container billboards need the current camera-facing basis.
         updateItemSprites(state, itemSpriteIds);
         updateDynamicEnemies(state);
@@ -535,7 +545,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
             // The exact GLB muzzle socket is appended after the Rust vertex stream.
             // Transform it with the same matrix used for the selected firearm and wolf paws.
-            configureWeaponCamera(targetSize[0], targetSize[1], state);
+            configureWeaponCamera(WORLD_WIDTH, targetHeight, state);
             copyRustViewmodelMatrix(state);
             int metadata = weaponFloatCount;
             flashPosition.set(weaponVertices[metadata],
@@ -581,9 +591,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
 
         drawRetroOutput(screenWidth, screenHeight, state);
-        if (firstRenderCheckpointed) {
+        if (firstFrame) {
             com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer.render: first frame completed");
-            firstRenderCheckpointed = false;
+            firstRenderCompleted = true;
         }
     }
 
@@ -2601,9 +2611,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
         sceneHeight = height;
     }
 
-    private static int[] chooseLowResolutionSize(int width, int height) {
+    private static int chooseLowResolutionHeight(int width, int height) {
         float aspect = Math.max(1.0f, (float)width / Math.max(height, 1));
-        return new int[] {WORLD_WIDTH, Math.max(1, Math.round(WORLD_WIDTH / aspect))};
+        return Math.max(1, Math.round(WORLD_WIDTH / aspect));
     }
 
     private static Mesh createWorldMesh(int vertexCount) {
@@ -2710,6 +2720,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         if (weaponMesh != null) {
             weaponMesh.dispose();
         }
+        uploadedWeaponVertices = null;
         if (sceneBuffer != null) {
             sceneBuffer.dispose();
         }

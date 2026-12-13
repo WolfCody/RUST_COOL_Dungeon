@@ -119,8 +119,12 @@ const SHOT_TRACER_DATA_STRIDE: usize = 8;
 const MAX_RENDERED_CASINGS: usize = 12;
 const CASING_RENDER_DATA_START: usize = SHOT_TRACER_DATA_START + SHOT_TRACER_DATA_STRIDE;
 const CASING_RENDER_DATA_STRIDE: usize = 8;
-const OUTPUT_FLOATS: usize =
+// Append only: all existing Android frame offsets stay unchanged.
+const WEAPON_GEOMETRY_REVISION_INDEX: usize =
     CASING_RENDER_DATA_START + MAX_RENDERED_CASINGS * CASING_RENDER_DATA_STRIDE;
+const OUTPUT_FLOATS: usize = WEAPON_GEOMETRY_REVISION_INDEX + 1;
+// Reserve 0 for "no geometry yet" and keep revisions exactly representable as f32.
+const MAX_WEAPON_GEOMETRY_REVISION: u32 = 1 << f32::MANTISSA_DIGITS;
 const TRACER_LIFETIME_SECONDS: f32 = 0.075;
 const IMPACT_FX_LIFETIME_SECONDS: f32 = 0.12;
 const CASING_LIFETIME_SECONDS: f32 = 1.35;
@@ -323,6 +327,8 @@ struct AndroidFpsSession {
     world_mesh: WorldMesh,
     world_mesh_revision: u64,
     gpu_weapon_vertices: Vec<f32>,
+    gpu_weapon_key: Option<(bool, [u32; 2])>,
+    gpu_weapon_revision: u32,
     viewmodel_lag: BodycamViewmodelLag,
     flashlight_enabled: bool,
 }
@@ -735,11 +741,33 @@ impl AndroidFpsSession {
             world_mesh,
             world_mesh_revision: 1,
             gpu_weapon_vertices: vec![0.0; gpu_weapon_floats],
+            gpu_weapon_key: None,
+            gpu_weapon_revision: 0,
             viewmodel_lag: BodycamViewmodelLag::default(),
             flashlight_enabled: false,
         };
         session.refresh_door_panel_data();
         Ok(session)
+    }
+
+    /// Rebuild model-space vertices only when the weapon or an articulated
+    /// part changes. The render camera/model transform still updates each frame.
+    fn update_gpu_weapon_mesh(
+        &mut self,
+        pose: ViewmodelPose,
+    ) -> Result<bool, dungeon_render::viewmodel::ViewmodelError> {
+        let key = (self.active_weapon_saiga, pose.gpu_geometry_key()?);
+        if self.gpu_weapon_key == Some(key) {
+            return Ok(false);
+        }
+        if self.active_weapon_saiga {
+            render_saiga12_viewmodel_gpu(pose, &mut self.gpu_weapon_vertices)?;
+        } else {
+            render_ak47_viewmodel_gpu(pose, &mut self.gpu_weapon_vertices)?;
+        }
+        self.gpu_weapon_key = Some(key);
+        self.gpu_weapon_revision = self.gpu_weapon_revision % MAX_WEAPON_GEOMETRY_REVISION + 1;
+        Ok(true)
     }
 
     fn switch_weapon(&mut self) {
@@ -1678,6 +1706,7 @@ impl AndroidFpsSession {
         ]);
         snapshot[BOLT_CYCLE_INDEX] = bolt_cycle;
         snapshot[MUZZLE_FLASH_INDEX] = muzzle_flash;
+        snapshot[WEAPON_GEOMETRY_REVISION_INDEX] = self.gpu_weapon_revision as f32;
         snapshot[ACTIVE_WEAPON_INDEX] = self.active_weapon_saiga as u8 as f32;
         snapshot[PLAYER_FLOOR_HEIGHT_INDEX] = controller.floor_height();
         snapshot[TRACER_END_X_INDEX] = self.tracer_end.x;
@@ -3265,7 +3294,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         );
         return 0;
     }
-    let snapshot = session.state_snapshot();
+    let mut snapshot = session.state_snapshot();
     let pose = ViewmodelPose {
         recoil: session.runtime.weapon().viewmodel_kick(),
         bob_phase: snapshot[19],
@@ -3275,20 +3304,26 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         bolt_cycle: snapshot[BOLT_CYCLE_INDEX],
         muzzle_flash: snapshot[MUZZLE_FLASH_INDEX],
     };
-    let render_result = if session.active_weapon_saiga {
-        render_saiga12_viewmodel_gpu(pose, &mut session.gpu_weapon_vertices)
-    } else {
-        render_ak47_viewmodel_gpu(pose, &mut session.gpu_weapon_vertices)
-    };
-    if let Err(error) = render_result {
-        throw_state(&mut env, error.to_string());
-        return 0;
+    match session.update_gpu_weapon_mesh(pose) {
+        Ok(true) => {
+            // Java owns a persistent vertex array for this session. Only copy
+            // when its contents changed, then advertise the new revision.
+            if env
+                .set_float_array_region(&weapon_output, 0, &session.gpu_weapon_vertices)
+                .is_err()
+            {
+                session.gpu_weapon_key = None;
+                return 0;
+            }
+            snapshot[WEAPON_GEOMETRY_REVISION_INDEX] = session.gpu_weapon_revision as f32;
+        }
+        Ok(false) => {}
+        Err(error) => {
+            throw_state(&mut env, error.to_string());
+            return 0;
+        }
     }
-    if env.set_float_array_region(&output, 0, &snapshot).is_err()
-        || env
-            .set_float_array_region(&weapon_output, 0, &session.gpu_weapon_vertices)
-            .is_err()
-    {
+    if env.set_float_array_region(&output, 0, &snapshot).is_err() {
         return 0;
     }
     1
@@ -5105,7 +5140,7 @@ mod tests {
             RAT_BILLBOARD_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS
         );
         assert_eq!(
-            OUTPUT_FLOATS,
+            WEAPON_GEOMETRY_REVISION_INDEX,
             CASING_RENDER_DATA_START + MAX_RENDERED_CASINGS * CASING_RENDER_DATA_STRIDE
         );
         assert_eq!(RAT_BILLBOARD_DATA_START, 849);
@@ -5119,7 +5154,7 @@ mod tests {
         assert_eq!(SHOT_TRACER_DATA_START, STATUS_CRIPPLE_INDEX + 1);
         assert_eq!(SHOT_TRACER_DATA_STRIDE, 8);
         assert_eq!(
-            OUTPUT_FLOATS,
+            WEAPON_GEOMETRY_REVISION_INDEX,
             CASING_RENDER_DATA_START + MAX_RENDERED_CASINGS * CASING_RENDER_DATA_STRIDE
         );
         assert_eq!(RENDER_CAMERA_POSITION_Y_INDEX, 2_914);
@@ -5136,7 +5171,8 @@ mod tests {
         assert_eq!(CASING_RENDER_DATA_START, 2_933);
         assert_eq!(MAX_RENDERED_CASINGS, 12);
         assert_eq!(CASING_RENDER_DATA_STRIDE, 8);
-        assert_eq!(OUTPUT_FLOATS, 3_029);
+        assert_eq!(WEAPON_GEOMETRY_REVISION_INDEX, 3_029);
+        assert_eq!(OUTPUT_FLOATS, 3_030);
     }
 
     #[test]
@@ -5192,7 +5228,7 @@ mod tests {
             RAT_BILLBOARD_DATA_START + MAX_RENDERED_ENEMIES * BILLBOARD_VERTEX_FLOATS
         );
         assert_eq!(
-            OUTPUT_FLOATS,
+            WEAPON_GEOMETRY_REVISION_INDEX,
             CASING_RENDER_DATA_START + MAX_RENDERED_CASINGS * CASING_RENDER_DATA_STRIDE
         );
         assert_eq!(RAT_BILLBOARD_DATA_START, 849);
@@ -5206,7 +5242,7 @@ mod tests {
         assert_eq!(SHOT_TRACER_DATA_START, STATUS_CRIPPLE_INDEX + 1);
         assert_eq!(SHOT_TRACER_DATA_STRIDE, 8);
         assert_eq!(
-            OUTPUT_FLOATS,
+            WEAPON_GEOMETRY_REVISION_INDEX,
             CASING_RENDER_DATA_START + MAX_RENDERED_CASINGS * CASING_RENDER_DATA_STRIDE
         );
         assert_eq!(RENDER_CAMERA_POSITION_Y_INDEX, 2_914);
@@ -5219,7 +5255,81 @@ mod tests {
         assert_eq!(STATUS_VULNERABLE_INDEX, 2_921);
         assert_eq!(STATUS_HEX_INDEX, 2_922);
         assert_eq!(STATUS_DEGRADE_INDEX, 2_923);
-        assert_eq!(OUTPUT_FLOATS, 3_029);
+        assert_eq!(WEAPON_GEOMETRY_REVISION_INDEX, 3_029);
+        assert_eq!(OUTPUT_FLOATS, 3_030);
+    }
+
+    #[test]
+    fn weapon_gpu_mesh_revision_changes_on_articulation_or_switch_not_camera_motion() {
+        let mut session = test_session();
+        let idle = ViewmodelPose::default();
+        assert_eq!(
+            session.state_snapshot()[WEAPON_GEOMETRY_REVISION_INDEX],
+            0.0
+        );
+        assert!(session.update_gpu_weapon_mesh(idle).unwrap());
+        let ak_vertices = session.gpu_weapon_vertices.clone();
+
+        // Camera, flash and viewmodel matrix may update at display rate.
+        // No other model-space builds or JNI/GPU copies are needed for them.
+        for frame in 0..240 {
+            let pose = ViewmodelPose {
+                recoil: 0.3,
+                camera_pitch: 0.1,
+                camera_yaw_sway: 0.02,
+                bob_phase: frame as f32 * 0.01,
+                muzzle_flash: 0.2,
+                ..idle
+            };
+            assert!(!session.update_gpu_weapon_mesh(pose).unwrap());
+        }
+        assert_eq!(session.gpu_weapon_vertices, ak_vertices);
+        assert_eq!(
+            session.state_snapshot()[WEAPON_GEOMETRY_REVISION_INDEX],
+            1.0
+        );
+        assert!(session
+            .update_gpu_weapon_mesh(ViewmodelPose {
+                bolt_cycle: 0.6,
+                ..idle
+            })
+            .unwrap());
+        assert_ne!(session.gpu_weapon_vertices, ak_vertices);
+        assert_eq!(
+            session.state_snapshot()[WEAPON_GEOMETRY_REVISION_INDEX],
+            2.0
+        );
+        assert!(session
+            .update_gpu_weapon_mesh(ViewmodelPose {
+                reload_progress: 0.35,
+                ..idle
+            })
+            .unwrap());
+        assert_eq!(
+            session.state_snapshot()[WEAPON_GEOMETRY_REVISION_INDEX],
+            3.0
+        );
+        assert!(session.update_gpu_weapon_mesh(idle).unwrap());
+        assert_eq!(session.gpu_weapon_vertices, ak_vertices);
+
+        session.switch_weapon();
+        assert!(session.update_gpu_weapon_mesh(idle).unwrap());
+        assert_ne!(session.gpu_weapon_vertices, ak_vertices);
+        assert!(!session.update_gpu_weapon_mesh(idle).unwrap());
+        assert_eq!(
+            session.state_snapshot()[WEAPON_GEOMETRY_REVISION_INDEX],
+            5.0
+        );
+
+        // Revisions travel in an f32 and never round into one another.
+        session.gpu_weapon_revision = MAX_WEAPON_GEOMETRY_REVISION;
+        session.switch_weapon();
+        assert!(session.update_gpu_weapon_mesh(idle).unwrap());
+        assert_eq!(
+            session.state_snapshot()[WEAPON_GEOMETRY_REVISION_INDEX],
+            1.0
+        );
+        assert_eq!(session.gpu_weapon_vertices, ak_vertices);
     }
 
     #[test]
