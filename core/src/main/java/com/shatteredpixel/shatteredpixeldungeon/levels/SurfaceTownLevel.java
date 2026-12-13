@@ -58,8 +58,8 @@ public class SurfaceTownLevel extends Level {
             map[x + 13 * WIDTH] = Terrain.EMPTY_DECO;
             map[x + 15 * WIDTH] = Terrain.EMPTY_DECO;
         }
-        map[18 + 14 * WIDTH] = Terrain.STATUE;
-        map[20 + 14 * WIDTH] = Terrain.STATUE;
+        map[17 + 14 * WIDTH] = Terrain.STATUE;
+        map[21 + 14 * WIDTH] = Terrain.STATUE;
         map[21 + 12 * WIDTH] = Terrain.EMPTY_DECO;
         map[17 + 12 * WIDTH] = Terrain.BARRICADE;
 
