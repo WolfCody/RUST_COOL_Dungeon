@@ -746,28 +746,7 @@ public class GameScene extends PixelScene {
 			
 		}
 
-		//Tutorial
-		if (SPDSettings.intro()){
-
-			if (Document.ADVENTURERS_GUIDE.isPageFound(Document.GUIDE_INTRO)){
-				GameScene.flashForDocument(Document.ADVENTURERS_GUIDE, Document.GUIDE_INTRO);
-			} else if (ControllerHandler.isControllerConnected()) {
-				GameLog.wipe();
-				GLog.p(Messages.get(GameScene.class, "tutorial_move_controller"));
-			} else if (SPDSettings.interfaceSize() == 0) {
-				GameLog.wipe();
-				GLog.p(Messages.get(GameScene.class, "tutorial_move_mobile"));
-			} else {
-				GameLog.wipe();
-				GLog.p(Messages.get(GameScene.class, "tutorial_move_desktop"));
-			}
-			toolbar.visible = toolbar.active = false;
-			status.visible = status.active = false;
-			if (inventory != null) inventory.visible = inventory.active = false;
-		}
-
-		if (!SPDSettings.intro() &&
-				Rankings.INSTANCE.totalNumber > 0 &&
+		if (Rankings.INSTANCE.totalNumber > 0 &&
 				!Document.ADVENTURERS_GUIDE.isPageRead(Document.GUIDE_DIEING)){
 			GameScene.flashForDocument(Document.ADVENTURERS_GUIDE, Document.GUIDE_DIEING);
 		}
@@ -1332,48 +1311,6 @@ public class GameScene extends PixelScene {
 		}
 	}
 
-	public static void endIntro(){
-		if (scene != null){
-			SPDSettings.intro(false);
-			scene.add(new Tweener(scene, 2f){
-				@Override
-				protected void updateValues(float progress) {
-					if (progress <= 0.5f) {
-						scene.status.alpha(2*progress);
-						scene.status.visible = scene.status.active = true;
-						scene.toolbar.visible = scene.toolbar.active = false;
-						if (scene.inventory != null) scene.inventory.visible = scene.inventory.active = false;
-					} else {
-						scene.status.alpha(1f);
-						scene.status.visible = scene.status.active = true;
-						scene.toolbar.alpha((progress - 0.5f)*2);
-						scene.toolbar.visible = scene.toolbar.active = true;
-						if (scene.inventory != null){
-							scene.inventory.visible = scene.inventory.active = true;
-							scene.inventory.alpha((progress - 0.5f)*2);
-						}
-					}
-				}
-			});
-			GameLog.wipe();
-			if (SPDSettings.interfaceSize() == 0){
-				GLog.p(Messages.get(GameScene.class, "tutorial_ui_mobile"));
-			} else {
-				GLog.p(Messages.get(GameScene.class, "tutorial_ui_desktop",
-						KeyBindings.getKeyName(KeyBindings.getFirstKeyForAction(SPDAction.HERO_INFO, ControllerHandler.isControllerConnected())),
-						KeyBindings.getKeyName(KeyBindings.getFirstKeyForAction(SPDAction.INVENTORY, ControllerHandler.isControllerConnected()))));
-			}
-
-			//clear hidden doors, it's floor 1 so there are only the entrance ones
-			for (int i = 0; i < Dungeon.level.length(); i++){
-				if (Dungeon.level.map[i] == Terrain.SECRET_DOOR){
-					Dungeon.level.discover(i);
-					discoverTile(i, Terrain.SECRET_DOOR);
-				}
-			}
-		}
-	}
-	
 	public static void updateKeyDisplay(){
 		if (scene != null && scene.menu != null) scene.menu.updateKeys();
 	}

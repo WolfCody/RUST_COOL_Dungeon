@@ -58,6 +58,8 @@ public class ShatteredPixelDungeon extends Game {
 	@Override
 	public void create() {
 		com.watabou.utils.RuntimeDiagnostics.mark("ShatteredPixelDungeon.create: begin");
+		// Retire the legacy mandatory intro for both fresh installs and upgrades.
+		SPDSettings.intro(false);
 		super.create();
 		com.watabou.utils.RuntimeDiagnostics.mark("ShatteredPixelDungeon.create: after super.create");
 
