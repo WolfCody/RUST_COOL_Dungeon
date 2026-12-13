@@ -424,9 +424,15 @@ impl FpsRuntime {
                 actual: enemies.len(),
             });
         }
-        self.player
-            .sync_campaign_position(player_position)
-            .map_err(FpsRuntimeError::Controller)?;
+        // Most cell-entry callbacks echo the exact authoritative Rust position.
+        // Reapplying that position resets controller velocity and forces a new
+        // acceleration ramp at every tile boundary. Only relocate on a real
+        // position correction (or death, which must still stop motion).
+        if player_position != self.player.position() || !player_alive {
+            self.player
+                .sync_campaign_position(player_position)
+                .map_err(FpsRuntimeError::Controller)?;
+        }
         self.player_health
             .sync_campaign_health(player_hp, player_alive);
         for (enemy, (position, hp, alive)) in self.enemies.iter_mut().zip(enemies.iter().copied()) {
