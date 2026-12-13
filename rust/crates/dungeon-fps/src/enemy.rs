@@ -320,9 +320,7 @@ impl EnemyBrain {
     /// A confirmed player hit interrupts a telegraphed attack and briefly
     /// staggers the enemy. A lethal hit must use `mark_dead` instead.
     pub fn apply_hit_stagger(&mut self, duration_seconds: f32) {
-        if !duration_seconds.is_finite()
-            || duration_seconds <= 0.0
-            || self.mode == EnemyMode::Dead
+        if !duration_seconds.is_finite() || duration_seconds <= 0.0 || self.mode == EnemyMode::Dead
         {
             return;
         }
