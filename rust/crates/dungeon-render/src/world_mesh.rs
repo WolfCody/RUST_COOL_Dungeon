@@ -1154,7 +1154,12 @@ fn append_tavern_wall_art(
                 };
                 append_quad(
                     vertices,
-                    [point(r[0], a), point(r[1], a), point(r[1], b), point(r[0], b)],
+                    [
+                        point(r[0], a),
+                        point(r[1], a),
+                        point(r[1], b),
+                        point(r[0], b),
+                    ],
                     normal,
                     color,
                     uv,
