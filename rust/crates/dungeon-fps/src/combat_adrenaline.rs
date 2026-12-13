@@ -16,7 +16,8 @@ impl CombatAdrenaline {
     /// Extend the focus window after a confirmed player-caused kill.
     /// Closely spaced kills stack duration, capped to avoid permanent uptime.
     pub fn register_kill(&mut self) {
-        self.remaining_seconds = (self.remaining_seconds + Self::KILL_EXTENSION_SECONDS).min(Self::MAX_DURATION_SECONDS);
+        self.remaining_seconds =
+            (self.remaining_seconds + Self::KILL_EXTENSION_SECONDS).min(Self::MAX_DURATION_SECONDS);
     }
 
     /// Advance on the fixed simulation clock. Invalid deltas are ignored.
