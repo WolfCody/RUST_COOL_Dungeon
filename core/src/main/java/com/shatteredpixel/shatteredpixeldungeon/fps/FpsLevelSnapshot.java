@@ -202,7 +202,8 @@ public final class FpsLevelSnapshot {
         if (entranceCell < 0) {
             throw new IllegalStateException("No safe FPS spawn cell exists near the level entrance");
         }
-        int exitCell = level.exit >= 0 && level.exit < solid.length ? level.exit : -1;
+        int requestedExit = level instanceof SurfaceTownLevel ? level.exit() : level.exit;
+        int exitCell = requestedExit >= 0 && requestedExit < solid.length ? requestedExit : -1;
 
         ArrayList<Mob> candidates = new ArrayList<>();
         for (Mob mob : level.mobs) {
