@@ -2091,10 +2091,10 @@ public final class RustFpsScene extends PixelScene {
 
             Texture healthIcon = null;
             try {
-                healthIcon = new Texture(Gdx.files.internal("sprites/wolf_operator_portrait.png"));
+                healthIcon = new Texture(Gdx.files.internal(FpsHudLayout.HEALTH_ICON_ASSET));
                 healthIcon.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
             } catch (RuntimeException ignored) {
-                // Text HUD remains usable if the optional operator portrait cannot be loaded.
+                // Numeric HP and the bar remain readable if the texture cannot be loaded.
             }
             wolfHealthIcon = healthIcon;
             com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.FpsFrameLayer: constructing FpsGpuRenderer");

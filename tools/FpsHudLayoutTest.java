@@ -1,13 +1,28 @@
 package com.shatteredpixel.shatteredpixeldungeon.scenes;
 
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.nio.file.Path;
+import javax.imageio.ImageIO;
+
 final class FpsHudLayoutTest {
     private static final int QUICKSLOTS = 6;
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws IOException {
+        checkHealthIcon(Path.of(args[0]));
         check(2048, 921); // screenshot / roughly 20:9
         check(1280, 720);
         check(480, 360); // compact 4:3 landscape
         System.out.println("FPS HUD layout and touch mapping OK for 20:9, 16:9 and 4:3");
+    }
+
+    private static void checkHealthIcon(Path assetRoot) throws IOException {
+        BufferedImage icon = ImageIO.read(assetRoot.resolve(FpsHudLayout.HEALTH_ICON_ASSET).toFile());
+        expect(icon != null && icon.getWidth() == 40 && icon.getHeight() == 40,
+                "historical wolf health PNG does not decode");
+        expect(icon.getColorModel().hasAlpha(), "health icon lost transparency");
+        expect((icon.getRGB(0, 0) >>> 24) == 0 && (icon.getRGB(20, 17) >>> 24) > 0,
+                "health icon is not a visible silhouette on a transparent background");
     }
 
     private static void check(float width, float height) {
