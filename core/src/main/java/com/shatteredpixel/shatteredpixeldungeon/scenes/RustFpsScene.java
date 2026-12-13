@@ -1177,6 +1177,21 @@ public final class RustFpsScene extends PixelScene {
         return bagIndex < backpackView.items.size() ? backpackView.items.get(bagIndex) : null;
     }
 
+    private boolean runCampaignGearMutationWithoutTurn(Hero hero,
+            java.util.function.BooleanSupplier mutation) {
+        com.shatteredpixel.shatteredpixeldungeon.actors.Actor.FpsTurnState schedulerState =
+                hero.captureFpsTurnState();
+        boolean wasReady = hero.ready;
+        try {
+            return mutation.getAsBoolean();
+        } finally {
+            // Keep the campaign item/effect changes, but discard Hero.spend(),
+            // spendAndNext() and next() side effects from the old turn queue.
+            hero.restoreFpsTurnState(schedulerState);
+            hero.ready = wasReady;
+        }
+    }
+
     private void syncCampaignWorldAfterInventoryMutation() {
         if (bridge == null) return;
         float[] state = bridge.state();
@@ -1227,7 +1242,8 @@ public final class RustFpsScene extends PixelScene {
         int replacedQuickSlot = -1;
         boolean success;
         if (isCampaignGearEquipped(item)) {
-            success = item.doUnequip(hero, true, false);
+            success = runCampaignGearMutationWithoutTurn(hero,
+                    () -> item.doUnequip(hero, true, false));
             if (!success) {
                 backpackStatus = "CANNOT UNEQUIP / CURSED OR SLOT BLOCKED";
                 return false;
@@ -1249,9 +1265,11 @@ public final class RustFpsScene extends PixelScene {
             KindOfWeapon weapon = (KindOfWeapon)item;
             if (hero.subClass == HeroSubClass.CHAMPION) {
                 if (hero.belongings.weapon == null) {
-                    success = weapon.doEquip(hero);
+                    success = runCampaignGearMutationWithoutTurn(hero,
+                            () -> weapon.doEquip(hero));
                 } else if (hero.belongings.secondWep == null) {
-                    success = weapon.equipSecondary(hero);
+                    success = runCampaignGearMutationWithoutTurn(hero,
+                            () -> weapon.equipSecondary(hero));
                 } else {
                     backpackStatus = "BOTH WEAPON SLOTS FULL / UNEQUIP ONE FIRST";
                     return false;
@@ -1259,7 +1277,8 @@ public final class RustFpsScene extends PixelScene {
             } else {
                 replacedQuickSlot = hero.belongings.weapon == null
                         ? -1 : Dungeon.quickslot.getSlot(hero.belongings.weapon);
-                success = weapon.doEquip(hero);
+                success = runCampaignGearMutationWithoutTurn(hero,
+                        () -> weapon.doEquip(hero));
             }
         } else if (item instanceof Armor) {
             Armor armor = (Armor)item;
@@ -1276,7 +1295,8 @@ public final class RustFpsScene extends PixelScene {
                 return false;
             }
             replacedQuickSlot = oldArmor == null ? -1 : Dungeon.quickslot.getSlot(oldArmor);
-            success = armor.doEquip(hero);
+            success = runCampaignGearMutationWithoutTurn(hero,
+                    () -> armor.doEquip(hero));
         } else if (item instanceof KindofMisc) {
             KindofMisc misc = (KindofMisc)item;
             boolean wouldOpenSwapWindow = false;
@@ -1295,7 +1315,8 @@ public final class RustFpsScene extends PixelScene {
                 backpackStatus = "MISC SLOT FULL / REARRANGE IN 2D INVENTORY";
                 return false;
             }
-            success = misc.doEquip(hero);
+            success = runCampaignGearMutationWithoutTurn(hero,
+                    () -> misc.doEquip(hero));
         } else {
             backpackStatus = "THIS EQUIPMENT TYPE HAS NO FPS ADAPTER";
             return false;
@@ -1438,7 +1459,9 @@ public final class RustFpsScene extends PixelScene {
             return;
         }
         if (item instanceof EquipableItem && isCampaignGearEquipped(item)) {
-            if (!((EquipableItem)item).doUnequip(hero, true, false)) {
+            boolean unequipped = runCampaignGearMutationWithoutTurn(hero,
+                    () -> ((EquipableItem)item).doUnequip(hero, true, false));
+            if (!unequipped) {
                 backpackStatus = "CANNOT DROP / CURSED EQUIPMENT";
                 return;
             }
