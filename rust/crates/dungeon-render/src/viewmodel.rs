@@ -1064,6 +1064,66 @@ fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
     triangles.extend(support_paw);
 }
 
+/// Derive both contact targets from named parts of the imported OBJ.
+/// The source pistol grip and underside of the fore-end are authoritative;
+/// the old procedural-rifle paw offsets are not.
+fn contact_bounds(points: &[[f32; 3]]) -> Result<([f32; 3], [f32; 3]), ViewmodelError> {
+    if points.is_empty() { return Err(ViewmodelError::InvalidObjAsset); }
+    let mut lo = [f32::INFINITY; 3];
+    let mut hi = [f32::NEG_INFINITY; 3];
+    for p in points {
+        for axis in 0..3 {
+            if !p[axis].is_finite() { return Err(ViewmodelError::InvalidObjAsset); }
+            lo[axis] = lo[axis].min(p[axis]);
+            hi[axis] = hi[axis].max(p[axis]);
+        }
+    }
+    Ok((lo, hi))
+}
+
+fn anchor_wolf_paws(
+    triangles: &mut Vec<MeshTriangle>,
+    grip: &[[f32; 3]],
+    fore_end: &[[f32; 3]],
+) -> Result<[f32; 3], ViewmodelError> {
+    let (glo, ghi) = contact_bounds(grip)?;
+    let (flo, fhi) = contact_bounds(fore_end)?;
+    // Contact faces of the actual model, with pads just outside the metal/polymer.
+    let right_target = [
+        (glo[0] + ghi[0]) * 0.5,
+        glo[1] + (ghi[1] - glo[1]) * 0.32,
+        glo[2] - 0.010,
+    ];
+    let left_target = [
+        (flo[0] + fhi[0]) * 0.5,
+        flo[1] - 0.025,
+        flo[2] - 0.015,
+    ];
+    let start = triangles.len();
+    append_wolf_paws(triangles);
+    for tri in &mut triangles[start..] {
+        let target = match tri.part {
+            MeshPart::GripPaw => Some((right_target, [-0.40, -0.58, -0.425])),
+            MeshPart::SupportPaw => Some((left_target, [0.65, -0.12, -0.41])),
+            _ => None,
+        };
+        if let Some((anchor, base)) = target {
+            for point in &mut tri.points {
+                for axis in 0..3 { point[axis] += anchor[axis] - base[axis]; }
+            }
+        }
+    }
+    Ok(left_target)
+}
+
+fn reload_reach(rest: [f32; 3], target: [f32; 3], angle: f32) -> (f32, f32) {
+    let (s, c) = angle.sin_cos();
+    let dx = rest[0] - 0.92;
+    let dy = rest[1] + 0.44;
+    (target[0] - (0.92 + dx * c - dy * s),
+     target[1] - (-0.44 + dx * s + dy * c))
+}
+
 /// Coordinate conversion for the authored graphite AK-102 OBJ source.
 ///
 /// The OBJ uses X as weapon width, Y as up and Z from muzzle (-Z) to stock (+Z).
@@ -1128,6 +1188,9 @@ fn build_ak102_imported_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
     let mut object = String::new();
     let mut material = String::from("graphite");
     let mut magazine_points: Vec<[f32; 3]> = Vec::with_capacity(128);
+    let mut grip_points = Vec::new();
+    let mut fore_end_points = Vec::new();
+    let mut bolt_points = Vec::new();
     let mut saw_magazine = false;
     let mut saw_charging_handle = false;
 
@@ -1192,6 +1255,9 @@ fn build_ak102_imported_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
                     if part == MeshPart::Magazine {
                         magazine_points.extend(points);
                     }
+                    if object == "pistol_grip" { grip_points.extend(points); }
+                    if object == "handguard_low" { fore_end_points.extend(points); }
+                    if object == "charging_handle" { bolt_points.extend(points); }
                     triangles.push(MeshTriangle {
                         points,
                         base_color,
@@ -1265,7 +1331,12 @@ fn build_ak102_imported_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
     // Keep the operator's dark wolf paws in the same Rust rig. The import only
     // replaces firearm geometry; the firing hand and support-hand animation stay
     // in model space and are uploaded in the same GPU stream.
-    append_wolf_paws(&mut triangles);
+    let rest = anchor_wolf_paws(&mut triangles, &grip_points, &fore_end_points)?;
+    let (mag_x, _) = reload_reach(rest, [magazine_pivot[0], 0.0, 0.0], -0.34);
+    let (bolt_lo, bolt_hi) = contact_bounds(&bolt_points)?;
+    let bolt_target = [(bolt_lo[0] + bolt_hi[0]) * 0.5,
+                       (bolt_lo[1] + bolt_hi[1]) * 0.5, 0.0];
+    let (bolt_x, bolt_y) = reload_reach(rest, bolt_target, 0.22);
 
     if triangles.len() > MAX_VIEWMODEL_TRIANGLES {
         return Err(ViewmodelError::OutputBufferTooSmall);
@@ -1277,9 +1348,9 @@ fn build_ak102_imported_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
         magazine_pivot,
         // The source magazine is farther forward than the old procedural proxy.
         // Keep the support paw on the handguard, then lower it into the new well.
-        support_magazine_shift_x: -0.05,
-        support_bolt_shift_x: -0.15,
-        support_bolt_shift_y: 0.30,
+        support_magazine_shift_x: mag_x,
+        support_bolt_shift_x: bolt_x,
+        support_bolt_shift_y: bolt_y,
     })
 }
 
@@ -1530,6 +1601,9 @@ fn build_saiga12_imported_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
     let mut object = String::new();
     let mut material = String::from("graphite");
     let mut magazine_points: Vec<[f32; 3]> = Vec::with_capacity(132);
+    let mut grip_points = Vec::new();
+    let mut fore_end_points = Vec::new();
+    let mut bolt_points = Vec::new();
     let mut saw_magazine = false;
     let mut saw_charging_handle = false;
 
@@ -1595,6 +1669,9 @@ fn build_saiga12_imported_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
                     if part == MeshPart::Magazine {
                         magazine_points.extend(points);
                     }
+                    if object == "pistol_grip" { grip_points.extend(points); }
+                    if object == "handguard_low" { fore_end_points.extend(points); }
+                    if object == "charging_handle" { bolt_points.extend(points); }
                     triangles.push(MeshTriangle {
                         points,
                         base_color,
@@ -1657,23 +1734,12 @@ fn build_saiga12_imported_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
         },
     );
 
-    // Keep the current wolf forearms/paws in the same transform as the
-    // imported firearm. Small per-hand offsets place the grip paw on the
-    // supplied pistol grip and the support paw under its fore-end.
-    let paws_start = triangles.len();
-    append_wolf_paws(&mut triangles);
-    for triangle in &mut triangles[paws_start..] {
-        let offset_x = match triangle.part {
-            MeshPart::GripPaw => 0.18,
-            MeshPart::SupportPaw => 0.12,
-            _ => 0.0,
-        };
-        if offset_x != 0.0 {
-            for point in &mut triangle.points {
-                point[0] += offset_x;
-            }
-        }
-    }
+    let rest = anchor_wolf_paws(&mut triangles, &grip_points, &fore_end_points)?;
+    let (mag_x, _) = reload_reach(rest, [magazine_pivot[0], 0.0, 0.0], -0.34);
+    let (bolt_lo, bolt_hi) = contact_bounds(&bolt_points)?;
+    let bolt_target = [(bolt_lo[0] + bolt_hi[0]) * 0.5,
+                       (bolt_lo[1] + bolt_hi[1]) * 0.5, 0.0];
+    let (bolt_x, bolt_y) = reload_reach(rest, bolt_target, 0.22);
 
     if triangles.len() > MAX_VIEWMODEL_TRIANGLES {
         return Err(ViewmodelError::OutputBufferTooSmall);
@@ -1683,9 +1749,9 @@ fn build_saiga12_imported_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
         triangles,
         muzzle_socket: transform_saiga12_source_vertex([0.0, 0.028, -0.640]),
         magazine_pivot,
-        support_magazine_shift_x: -0.12,
-        support_bolt_shift_x: -0.22,
-        support_bolt_shift_y: 0.15,
+        support_magazine_shift_x: mag_x,
+        support_bolt_shift_x: bolt_x,
+        support_bolt_shift_y: bolt_y,
     })
 }
 
@@ -2814,8 +2880,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn imported_paws_contact_both_guns_instead_of_floating() {
+        for mesh in [build_ak102_imported_mesh().unwrap(), build_saiga12_imported_mesh().unwrap()] {
+            assert!(mesh.triangles.iter().filter(|t| t.part == MeshPart::GripPaw)
+                .flat_map(|t| t.points)
+                .any(|p| p[1] > -0.6 && p[1] < -0.2 && p[2] > -0.14 && p[2] < -0.03));
+            assert!(mesh.triangles.iter().filter(|t| t.part == MeshPart::SupportPaw)
+                .flat_map(|t| t.points)
+                .any(|p| p[0] > 0.95 && p[0] < 1.8 && p[2] > -0.18 && p[2] < -0.04));
+            assert!(mesh.triangles.len() <= MAX_VIEWMODEL_TRIANGLES);
+        }
+    }
+
+    #[test]
     fn imported_ak102_support_paw_reaches_real_magazine_and_charging_handle() {
-        let fingertip = [0.65, -0.12, -0.41];
+        let fingertip = [1.248, -0.1114, -0.1254];
         let mesh = build_ak102_imported_mesh().unwrap();
         let magazine_contact = animate_support_paw_with_offsets(
             fingertip,
@@ -2837,8 +2916,8 @@ mod tests {
         assert!((-0.92..=-0.096).contains(&magazine_contact[1]));
 
         // The source charging handle is centered at x≈0.475, y≈0.108.
-        assert!((0.42..=0.53).contains(&bolt_contact[0]));
-        assert!((0.08..=0.16).contains(&bolt_contact[1]));
+        assert!((0.38..=0.57).contains(&bolt_contact[0]));
+        assert!((0.04..=0.19).contains(&bolt_contact[1]));
     }
 
     #[test]

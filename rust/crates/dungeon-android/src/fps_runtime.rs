@@ -1105,10 +1105,9 @@ impl AndroidFpsSession {
         let (camera, camera_roll, camera_offset_x, camera_origin) =
             self.bodycam_camera_pose(ray)?;
         let weapon = self.runtime.weapon();
-        let max_recoil = if self.active_weapon_saiga { 0.72 } else { 0.42 };
         let camera_pitch = ray.direction.z.clamp(-1.0, 1.0).asin();
         let pose = ViewmodelPose {
-            recoil: (weapon.recoil() / max_recoil).clamp(0.0, 1.0),
+            recoil: weapon.viewmodel_kick(),
             bob_phase: self.viewmodel_bob_phase,
             camera_pitch,
             camera_yaw_sway: self.camera_yaw_sway,
@@ -1698,9 +1697,8 @@ impl AndroidFpsSession {
         snapshot[VIEWMODEL_MATRIX_START + 5] = 1.0;
         snapshot[VIEWMODEL_MATRIX_START + 10] = 1.0;
         snapshot[VIEWMODEL_MATRIX_START + 15] = 1.0;
-        let max_recoil = if self.active_weapon_saiga { 0.72 } else { 0.42 };
         let viewmodel_pose = ViewmodelPose {
-            recoil: (weapon.recoil() / max_recoil).clamp(0.0, 1.0),
+            recoil: weapon.viewmodel_kick(),
             bob_phase: render_camera.bob_phase,
             camera_pitch: render_camera.pose.pitch_radians,
             camera_yaw_sway: render_camera.camera_yaw_sway,
@@ -3266,13 +3264,8 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         return 0;
     }
     let snapshot = session.state_snapshot();
-    let max_recoil = if session.active_weapon_saiga {
-        0.72
-    } else {
-        0.42
-    };
     let pose = ViewmodelPose {
-        recoil: snapshot[7] / max_recoil,
+        recoil: session.runtime.weapon().viewmodel_kick(),
         bob_phase: snapshot[19],
         camera_pitch: snapshot[RENDER_CAMERA_PITCH_INDEX],
         camera_yaw_sway: snapshot[23],

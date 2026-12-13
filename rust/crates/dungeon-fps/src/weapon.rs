@@ -102,6 +102,8 @@ pub struct WeaponState {
     reload_remaining: Option<f32>,
     trigger_was_held: bool,
     recoil: f32,
+    viewmodel_kick: f32,
+    viewmodel_kick_velocity: f32,
     recoil_pitch: f32,
     recoil_pitch_velocity: f32,
     recoil_yaw: f32,
@@ -185,6 +187,8 @@ impl WeaponState {
             reload_remaining: None,
             trigger_was_held: false,
             recoil: 0.0,
+            viewmodel_kick: 0.0,
+            viewmodel_kick_velocity: 0.0,
             recoil_pitch: 0.0,
             recoil_pitch_velocity: 0.0,
             recoil_yaw: 0.0,
@@ -225,6 +229,11 @@ impl WeaponState {
 
     pub const fn recoil(self) -> f32 {
         self.recoil
+    }
+
+    /// Short-lived visual recoil; never changes the aim ray or damage.
+    pub const fn viewmodel_kick(self) -> f32 {
+        self.viewmodel_kick
     }
 
     pub const fn heat(self) -> f32 {
@@ -281,6 +290,20 @@ impl WeaponState {
         (CAMERA_PITCH_IMPULSE, pattern * CAMERA_YAW_SCALE)
     }
 
+    fn advance_viewmodel_spring(&mut self, delta_seconds: f32) {
+        // Critically damped-ish, fixed-step weapon inertia (separate from aim).
+        const OMEGA: f32 = 21.0;
+        const DAMPING: f32 = 0.86;
+        self.viewmodel_kick_velocity += (-OMEGA * OMEGA * self.viewmodel_kick
+            - 2.0 * DAMPING * OMEGA * self.viewmodel_kick_velocity) * delta_seconds;
+        self.viewmodel_kick =
+            (self.viewmodel_kick + self.viewmodel_kick_velocity * delta_seconds).clamp(0.0, 1.0);
+        if self.viewmodel_kick < 0.0001 {
+            self.viewmodel_kick = 0.0;
+            self.viewmodel_kick_velocity = 0.0;
+        }
+    }
+
     fn advance_camera_spring(&mut self, delta_seconds: f32) {
         // Semi-implicit damped spring, stable at the runtime's 120 Hz step.
         const OMEGA: f32 = 15.0;
@@ -323,6 +346,7 @@ impl WeaponState {
         self.fire_cooldown = (self.fire_cooldown - delta_seconds).max(0.0);
         self.recoil = (self.recoil - self.spec.recoil_recovery_per_second * delta_seconds).max(0.0);
         self.advance_camera_spring(delta_seconds);
+        self.advance_viewmodel_spring(delta_seconds);
 
         // Heat is deterministic and advances on the same fixed step as firing.
         // Rifle bursts accumulate heat faster than passive cooling; the Saiga's
@@ -422,6 +446,9 @@ impl WeaponState {
             self.magazine -= 1;
             self.fire_cooldown = self.spec.fire_interval_seconds()?;
             self.recoil = (self.recoil + self.spec.recoil_per_shot).min(self.spec.max_recoil);
+            let impulse = if self.spec.semi_automatic { 0.62 } else { 0.36 };
+            self.viewmodel_kick = (self.viewmodel_kick + impulse).min(1.0);
+            self.viewmodel_kick_velocity = self.viewmodel_kick_velocity.max(-0.5);
             self.heat = (self.heat + heat_per_shot).min(HEAT_LIMIT);
             if self.heat >= HEAT_LIMIT {
                 self.overheat_remaining = LOCKOUT_SECONDS;
@@ -692,6 +719,22 @@ mod tests {
             .unwrap();
         assert!(frame.shot.is_none());
         assert!(frame.empty);
+    }
+
+    #[test]
+    fn visible_kick_is_immediate_heavier_on_saiga_and_recovers() {
+        let mut ak = weapon();
+        assert_eq!(ak.viewmodel_kick(), 0.0);
+        ak.advance(STEP, WeaponInput { trigger_held: true }).unwrap();
+        let first = ak.viewmodel_kick();
+        assert!(first > 0.35);
+        for _ in 0..100 {
+            ak.advance(STEP, WeaponInput::default()).unwrap();
+        }
+        assert!(ak.viewmodel_kick() < first * 0.1);
+        let mut saiga = WeaponState::new(SAIGA12_GAMEPLAY_PROFILE, 8, 40).unwrap();
+        saiga.advance(STEP, WeaponInput { trigger_held: true }).unwrap();
+        assert!(saiga.viewmodel_kick() > first);
     }
 
     #[test]
