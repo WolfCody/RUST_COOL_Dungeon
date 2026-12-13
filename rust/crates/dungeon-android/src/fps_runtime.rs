@@ -41,47 +41,86 @@ mod surface_vehicle;
 
 #[allow(unsafe_code)]
 #[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeBeginSurfaceVehicle(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    blocked: JBooleanArray<'_>,
+) -> jboolean {
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return 0;
+    };
+    let Some(car_row) = dungeon_core::surface_town::surface_car_row(session.width, session.height)
+    else {
+        return 0;
+    };
+    if session.depth != 0
+        || session.surface_vehicle.is_some()
+        || !(car_row..car_row + 2).all(|y| {
+            (10..14).all(|x| {
+                let cell = y * session.width + x;
+                session.solid[cell] && session.tile_types[cell] == 23
+            })
+        })
+    {
+        return 0;
+    }
+    let area = session.width * session.height;
+    if env.get_array_length(&blocked).ok() != Some(area as i32) {
+        return 0;
+    }
+    let mut obstacles = vec![0; area];
+    if env
+        .get_boolean_array_region(&blocked, 0, &mut obstacles)
+        .is_err()
+    {
+        return 0;
+    }
+    session.surface_vehicle =
+        surface_vehicle::SurfaceVehicle::new(obstacles, session.width, session.height, car_row);
+    session.surface_vehicle.is_some() as jboolean
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeStepSurfaceVehicle(
     env: JNIEnv<'_>,
     _class: JClass<'_>,
-    pose: JFloatArray<'_>,
-    blocked: JBooleanArray<'_>,
-    width: jint,
-    height: jint,
+    handle: jlong,
     seconds: jfloat,
-    throttle: jfloat,
-    steering: jfloat,
+    pedal: jfloat,
+    steer: jfloat,
+    brake: jboolean,
+    hood: jboolean,
+    output: JFloatArray<'_>,
 ) -> jboolean {
-    if width != 25 || (height != 19 && height != 31) {
+    if env.get_array_length(&output).ok() != Some(surface_vehicle::FRAME_LEN as i32) {
         return 0;
     }
-    let area = (width * height) as usize;
-    if env.get_array_length(&pose).ok() != Some(4)
-        || env.get_array_length(&blocked).ok() != Some(area as i32)
-    {
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
         return 0;
-    }
-    let mut state = [0.0; 4];
-    let mut obstacles = vec![0; area];
-    if env.get_float_array_region(&pose, 0, &mut state).is_err()
-        || env
-            .get_boolean_array_region(&blocked, 0, &mut obstacles)
-            .is_err()
-    {
+    };
+    let Some(vehicle) = session.surface_vehicle.as_mut() else {
         return 0;
-    }
-    if !surface_vehicle::advance(
-        &mut state,
-        &obstacles,
-        width as usize,
-        height as usize,
-        seconds,
-        throttle,
-        steering,
-    ) {
+    };
+    let Some(frame) = vehicle.advance(seconds, pedal, steer, brake != 0, hood != 0) else {
         return 0;
+    };
+    env.set_float_array_region(&output, 0, &frame).is_ok() as jboolean
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeEndSurfaceVehicle(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+) {
+    if let Some(session) = sessions().get_mut(&handle) {
+        session.surface_vehicle = None;
     }
-    env.set_float_array_region(&pose, 0, &state).is_ok() as jboolean
 }
 
 const SHOT_TRACER_MUZZLE_VIEW_DEPTH: f32 = 0.14;
@@ -377,6 +416,7 @@ struct AndroidFpsSession {
     height_field: HeightField,
     world_mesh: WorldMesh,
     world_mesh_revision: u64,
+    surface_vehicle: Option<surface_vehicle::SurfaceVehicle>,
     gpu_weapon_vertices: Vec<f32>,
     gpu_weapon_key: Option<(bool, [u32; 2])>,
     gpu_weapon_revision: u32,
@@ -795,6 +835,7 @@ impl AndroidFpsSession {
             height_field,
             world_mesh,
             world_mesh_revision: 1,
+            surface_vehicle: None,
             gpu_weapon_vertices: vec![0.0; gpu_weapon_floats],
             gpu_weapon_key: None,
             gpu_weapon_revision: 0,

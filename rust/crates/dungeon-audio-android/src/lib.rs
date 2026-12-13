@@ -3,6 +3,8 @@
 
 #[cfg(target_os = "android")]
 mod audio_engine;
+#[cfg(target_os = "android")]
+mod vehicle_audio;
 
 /// Pick a small deterministic playback-rate variation for repeated firearm reports.
 /// Kira's playback rate changes both speed and pitch. Keep it within +/-3%

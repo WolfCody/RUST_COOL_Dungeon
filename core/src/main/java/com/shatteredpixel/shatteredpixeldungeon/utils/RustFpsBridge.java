@@ -398,6 +398,7 @@ public final class RustFpsBridge implements AutoCloseable {
 
     private static volatile boolean nativeAudioLoadAttempted;
     private static volatile boolean nativeAudioAvailable;
+    private static volatile boolean nativeVehicleAudioAvailable = true;
 
     /**
      * Kira's Android CPAL backend uses AAudio (API 26+). Load it dynamically so
@@ -534,6 +535,30 @@ public final class RustFpsBridge implements AutoCloseable {
         }
     }
 
+    public void updateNativeVehicleAudio(boolean driving, float speed, float maxSpeed,
+                                         float throttle, boolean impact, float volume) {
+        if (!nativeAudioAvailable || !nativeVehicleAudioAvailable) {
+            return;
+        }
+        try {
+            nativeUpdateVehicleAudio(driving, speed, maxSpeed, throttle, impact, volume);
+        } catch (LinkageError ignored) {
+            // Missing optional vehicle symbols must not silence weapon/footstep audio.
+            nativeVehicleAudioAvailable = false;
+        }
+    }
+
+    public void suspendNativeVehicleAudio() {
+        if (!nativeAudioAvailable || !nativeVehicleAudioAvailable) {
+            return;
+        }
+        try {
+            nativeSuspendVehicleAudio();
+        } catch (LinkageError ignored) {
+            nativeVehicleAudioAvailable = false;
+        }
+    }
+
     public void shutdownNativeAudio() {
         if (!nativeAudioAvailable) {
             return;
@@ -575,6 +600,9 @@ public final class RustFpsBridge implements AutoCloseable {
             float playerX, float playerY, float playerYaw);
     private static native void nativePlayAudioEvents(int flags, float volume,
             float playerX, float playerY, float playerYaw);
+    private static native void nativeUpdateVehicleAudio(boolean driving, float speed,
+            float maxSpeed, float throttle, boolean impact, float volume);
+    private static native void nativeSuspendVehicleAudio();
     private static native void nativeShutdownAudio();
     private static native long nativeCreate();
     private static native long nativeCreateFromLevel(int width, int height,
@@ -601,14 +629,29 @@ public final class RustFpsBridge implements AutoCloseable {
             int[] tileTypes, boolean[] solid, boolean[] ballisticaSolid,
             boolean[] passable, boolean[] avoid, int[] staticOccupiedCells,
             int[] enemyData, int[] itemData, float[] output);
-    /** Isolated Rust vehicle controller. Pose is updated only on success. */
-    public static boolean stepSurfaceVehicle(float[] pose, boolean[] blocked, int width, int height,
-                                             float seconds, float throttle, float steering) {
-        return nativeStepSurfaceVehicle(pose, blocked, width, height, seconds, throttle, steering);
+    // x, y, heading (+X), signed speed, camera XYZ/yaw/pitch, max speed, impact pulse.
+    public static final int VEHICLE_FRAME_LENGTH = 11;
+    public static final int VEHICLE_SPEED = 3, VEHICLE_CAMERA_X = 4, VEHICLE_CAMERA_Y = 5,
+            VEHICLE_CAMERA_Z = 6, VEHICLE_CAMERA_YAW = 7, VEHICLE_CAMERA_PITCH = 8,
+            VEHICLE_TOP_SPEED = 9, VEHICLE_IMPACT = 10;
+
+    public boolean beginSurfaceVehicle(boolean[] blocked) {
+        return handle != 0 && nativeBeginSurfaceVehicle(handle, blocked);
     }
 
-    private static native boolean nativeStepSurfaceVehicle(float[] pose, boolean[] blocked,
-            int width, int height, float seconds, float throttle, float steering);
+    public boolean stepSurfaceVehicle(float seconds, float pedal, float steer,
+                                      boolean brake, boolean hood, float[] output) {
+        return handle != 0 && nativeStepSurfaceVehicle(handle, seconds, pedal, steer, brake, hood, output);
+    }
+
+    public void endSurfaceVehicle() {
+        if (handle != 0) nativeEndSurfaceVehicle(handle);
+    }
+
+    private static native boolean nativeBeginSurfaceVehicle(long handle, boolean[] blocked);
+    private static native boolean nativeStepSurfaceVehicle(long handle, float seconds, float pedal,
+            float steer, boolean brake, boolean hood, float[] output);
+    private static native void nativeEndSurfaceVehicle(long handle);
     private static native boolean nativeResetClock(long handle);
     private static native int nativeFacingCell(long handle);
     private static native int nativeAddReserveAmmo(long handle, int amount);

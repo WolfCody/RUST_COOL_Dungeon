@@ -1,0 +1,217 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Deterministic Wolf Haven geometry with stable, width-preserving save indices.
+
+pub const WIDTH: usize = 25;
+pub const HEIGHT: usize = 51;
+pub const LEGACY_HEIGHT: usize = 19;
+pub const SMALL_COURT_HEIGHT: usize = 31;
+pub const GATE: usize = 12 + 17 * WIDTH;
+
+/// Keep native mesh detection, collision and the campaign snapshot in agreement.
+pub const fn surface_car_row(width: usize, height: usize) -> Option<usize> {
+    if width != WIDTH {
+        return None;
+    }
+    match height {
+        LEGACY_HEIGHT => Some(4),
+        SMALL_COURT_HEIGHT | HEIGHT => Some(22),
+        _ => None,
+    }
+}
+
+/// Java supplies its serialized terrain IDs instead of duplicating that enum.
+#[derive(Clone, Copy)]
+pub struct TownTiles {
+    pub wall: i32,
+    pub ground: i32,
+    pub grass: i32,
+    pub paving: i32,
+    pub indoors: i32,
+    pub door: i32,
+    pub statue: i32,
+    pub shelf: i32,
+    pub barricade: i32,
+    pub water: i32,
+    pub exit: i32,
+}
+
+fn fill(layout: &mut [i32], (x0, y0): (usize, usize), (x1, y1): (usize, usize), tile: i32) {
+    for y in y0..=y1 {
+        layout[y * WIDTH + x0..=y * WIDTH + x1].fill(tile);
+    }
+}
+
+fn building(
+    map: &mut [i32],
+    (x0, y0): (usize, usize),
+    (x1, y1): (usize, usize),
+    (door_x, door_y): (usize, usize),
+    tiles: TownTiles,
+) {
+    fill(map, (x0, y0), (x1, y1), tiles.wall);
+    fill(map, (x0 + 1, y0 + 1), (x1 - 1, y1 - 1), tiles.indoors);
+    map[door_x + door_y * WIDTH] = tiles.door;
+}
+
+pub fn new_town(tiles: TownTiles) -> Vec<i32> {
+    let mut map = vec![tiles.wall; WIDTH * HEIGHT];
+    fill(&mut map, (1, 1), (23, HEIGHT - 2), tiles.ground);
+
+    // The residential north is identical to the preceding town layout.
+    building(&mut map, (2, 2), (8, 7), (5, 7), tiles);
+    building(&mut map, (16, 2), (22, 7), (19, 7), tiles);
+    building(&mut map, (2, 11), (8, 16), (5, 11), tiles);
+    building(&mut map, (16, 11), (22, 16), (19, 11), tiles);
+    fill(&mut map, (3, 3), (7, 3), tiles.paving);
+    map[3 + 4 * WIDTH] = tiles.statue;
+    map[7 + 4 * WIDTH] = tiles.statue;
+    fill(&mut map, (17, 3), (21, 3), tiles.shelf);
+    map[17 + 5 * WIDTH] = tiles.shelf;
+    map[21 + 5 * WIDTH] = tiles.shelf;
+    map[3 + 14 * WIDTH] = tiles.barricade;
+    map[7 + 14 * WIDTH] = tiles.barricade;
+    for x in [17, 19, 21] {
+        map[x + 13 * WIDTH] = tiles.paving;
+        map[x + 15 * WIDTH] = tiles.paving;
+    }
+    map[17 + 14 * WIDTH] = tiles.statue;
+    map[21 + 14 * WIDTH] = tiles.statue;
+    map[21 + 12 * WIDTH] = tiles.paving;
+    map[17 + 12 * WIDTH] = tiles.barricade;
+    fill(&mut map, (12, 11), (12, 16), tiles.paving);
+    fill(&mut map, (5, 8), (10, 8), tiles.paving);
+    fill(&mut map, (14, 8), (19, 8), tiles.paving);
+    fill(&mut map, (5, 10), (10, 10), tiles.paving);
+    fill(&mut map, (14, 10), (19, 10), tiles.paving);
+    fill(&mut map, (11, 8), (13, 10), tiles.water);
+    map[12 + 9 * WIDTH] = tiles.statue;
+    fill(&mut map, (2, 8), (4, 9), tiles.grass);
+    fill(&mut map, (20, 8), (22, 9), tiles.grass);
+    map[10 + 3 * WIDTH] = tiles.statue;
+    map[14 + 3 * WIDTH] = tiles.statue;
+    map[GATE] = tiles.exit;
+
+    // 21x30, three times the original 21x10 envelope. The broad south
+    // turnaround and the lanes on both sides of the landscaped island
+    // make a complete loop with generous clearance away from shop doors.
+    fill(&mut map, (2, 19), (22, 48), tiles.paving);
+    fill(&mut map, (1, 19), (1, 49), tiles.grass);
+    fill(&mut map, (23, 19), (23, 49), tiles.grass);
+    fill(&mut map, (2, 49), (22, 49), tiles.grass);
+    fill(&mut map, (10, 34), (14, 42), tiles.grass);
+    map[12 + 35 * WIDTH] = tiles.statue;
+    map[12 + 40 * WIDTH] = tiles.statue;
+    map
+}
+
+/// A known legacy map is copied verbatim, save-cell indices included, except
+/// for a single wide passage cut through its former southern boundary.
+pub fn extend_legacy_town(previous: &[i32], tiles: TownTiles) -> Option<Vec<i32>> {
+    let height = match previous.len() {
+        n if n == WIDTH * LEGACY_HEIGHT => LEGACY_HEIGHT,
+        n if n == WIDTH * SMALL_COURT_HEIGHT => SMALL_COURT_HEIGHT,
+        _ => return None,
+    };
+    if previous[GATE] != tiles.exit
+        || previous[..WIDTH].iter().any(|&tile| tile != tiles.wall)
+        || previous[previous.len() - WIDTH..]
+            .iter()
+            .any(|&tile| tile != tiles.wall)
+        || (0..height).any(|y| {
+            previous[y * WIDTH] != tiles.wall || previous[(y + 1) * WIDTH - 1] != tiles.wall
+        })
+    {
+        return None;
+    }
+
+    let mut expanded = new_town(tiles);
+    expanded[..previous.len()].copy_from_slice(previous);
+    let (left, right) = if height == LEGACY_HEIGHT {
+        (9, 15)
+    } else {
+        (3, 21)
+    };
+    fill(
+        &mut expanded,
+        (left, height - 1),
+        (right, height - 1),
+        tiles.paving,
+    );
+    Some(expanded)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tiles() -> TownTiles {
+        TownTiles {
+            wall: 0,
+            ground: 1,
+            grass: 2,
+            paving: 3,
+            indoors: 4,
+            door: 5,
+            statue: 6,
+            shelf: 7,
+            barricade: 8,
+            water: 9,
+            exit: 10,
+        }
+    }
+
+    #[test]
+    fn car_rows_are_specific_to_exact_town_map_sizes() {
+        assert_eq!(surface_car_row(WIDTH, LEGACY_HEIGHT), Some(4));
+        assert_eq!(surface_car_row(WIDTH, SMALL_COURT_HEIGHT), Some(22));
+        assert_eq!(surface_car_row(WIDTH, HEIGHT), Some(22));
+        assert_eq!(surface_car_row(WIDTH, 50), None);
+        assert_eq!(surface_car_row(WIDTH - 1, HEIGHT), None);
+    }
+
+    #[test]
+    fn court_has_clear_loop_gate_and_original_parking() {
+        let tiles = tiles();
+        let map = new_town(tiles);
+        assert_eq!(map.len(), WIDTH * HEIGHT);
+        assert_eq!(map[GATE], tiles.exit);
+        assert_eq!((48 - 19 + 1) * (22 - 2 + 1), 3 * 21 * 10);
+        for y in 22..=23 {
+            assert_eq!(&map[y * WIDTH + 10..y * WIDTH + 14], &[tiles.paving; 4]);
+        }
+        // Four-cell clearance around an entire rectangular driving line.
+        for y in 26..=47 {
+            for x in 4..=20 {
+                if !(29..=44).contains(&y) || x <= 7 || x >= 17 {
+                    assert_eq!(map[y * WIDTH + x], tiles.paving);
+                }
+            }
+        }
+        assert_eq!(map[35 * WIDTH + 12], tiles.statue);
+        assert!(map[(HEIGHT - 1) * WIDTH..]
+            .iter()
+            .all(|&tile| tile == tiles.wall));
+    }
+
+    #[test]
+    fn old_towns_extend_without_replacing_modified_interior_or_shifting_cells() {
+        let tiles = tiles();
+        for height in [LEGACY_HEIGHT, SMALL_COURT_HEIGHT] {
+            let mut previous = new_town(tiles)[..WIDTH * height].to_vec();
+            previous[(height - 1) * WIDTH..].fill(tiles.wall);
+            previous[85] = tiles.barricade;
+            let expanded = extend_legacy_town(&previous, tiles).expect("known legacy town");
+            assert_eq!(
+                &expanded[..(height - 1) * WIDTH],
+                &previous[..(height - 1) * WIDTH]
+            );
+            assert_eq!(expanded[(height - 1) * WIDTH + 12], tiles.paving);
+            assert_eq!(expanded[(height - 1) * WIDTH + 1], tiles.wall);
+            assert_eq!(expanded[45 * WIDTH + 19], tiles.paving);
+            previous[(height - 1) * WIDTH + 12] = tiles.barricade;
+            assert!(extend_legacy_town(&previous, tiles).is_none());
+        }
+        assert!(extend_legacy_town(&[0; WIDTH * 25], tiles).is_none());
+    }
+}

@@ -26,6 +26,8 @@ use kira::{
     AudioManager, AudioManagerSettings, DefaultBackend, Tween,
 };
 
+use crate::vehicle_audio::{VehicleAudio, VehicleFrame};
+
 static ANDROID_CONTEXT: OnceLock<GlobalRef> = OnceLock::new();
 static AUDIO_ENGINE: OnceLock<Mutex<Option<WeaponAudioEngine>>> = OnceLock::new();
 static AUDIO_INIT_LOCK: Mutex<()> = Mutex::new(());
@@ -59,6 +61,8 @@ struct WeaponAudioEngine {
     footstep_rng: u32,
     footstep_left: bool,
     acoustic_grid: Option<AcousticGridState>,
+    vehicle: VehicleAudio,
+    last_sfx_volume: Option<f32>,
 }
 
 impl WeaponAudioEngine {
@@ -146,6 +150,8 @@ impl WeaponAudioEngine {
             footstep_rng: 0xF007_5700,
             footstep_left: true,
             acoustic_grid: None,
+            vehicle: VehicleAudio::default(),
+            last_sfx_volume: None,
         })
     }
 
@@ -263,6 +269,17 @@ impl WeaponAudioEngine {
         }
     }
 
+    fn update_sfx_volume(&mut self, volume: f32) -> f32 {
+        let volume = crate::sanitize_sfx_volume(volume);
+        if self.last_sfx_volume != Some(volume) {
+            self.manager
+                .main_track()
+                .set_volume(gain_to_decibels(volume), Tween::default());
+            self.last_sfx_volume = Some(volume);
+        }
+        volume
+    }
+
     fn play_events(
         &mut self,
         flags: u32,
@@ -271,15 +288,7 @@ impl WeaponAudioEngine {
         player_y: f32,
         player_yaw: f32,
     ) {
-        let volume = crate::sanitize_sfx_volume(volume);
-        let decibels: f32 = if volume <= 0.000_001 {
-            -72.0
-        } else {
-            20.0 * volume.log10()
-        };
-        self.manager
-            .main_track()
-            .set_volume(decibels, Tween::default());
+        let volume = self.update_sfx_volume(volume);
         let Some(pose) = crate::spatial_pose(player_x, player_y, player_yaw) else {
             return;
         };
@@ -635,6 +644,43 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     }
 }
 
+/// Controls the original car foley on the existing FPS mixer.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeUpdateVehicleAudio(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    driving: jboolean,
+    speed: jfloat,
+    max_speed: jfloat,
+    throttle: jfloat,
+    impact: jboolean,
+    volume: jfloat,
+) {
+    if let Some(engine) = lock_audio_engine().as_mut() {
+        let audible = engine.update_sfx_volume(volume) > 0.000_001;
+        let frame = VehicleFrame {
+            driving: driving != 0,
+            speed,
+            max_speed,
+            throttle,
+            impact: impact != 0,
+        };
+        engine.vehicle.update(&mut engine.manager, frame, audible);
+    }
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeSuspendVehicleAudio(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+) {
+    if let Some(engine) = lock_audio_engine().as_mut() {
+        engine.vehicle.reset();
+    }
+}
+
 /// Stop and release all sounds when the FPS scene is left.
 #[allow(unsafe_code)]
 #[no_mangle]
@@ -670,7 +716,7 @@ mod tests {
 }
 
 /// Convert a linear layer gain to decibels without ever producing -infinity.
-fn gain_to_decibels(gain: f32) -> f32 {
+pub(crate) fn gain_to_decibels(gain: f32) -> f32 {
     if !gain.is_finite() || gain <= 0.000_001 {
         -72.0
     } else {
