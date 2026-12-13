@@ -935,8 +935,7 @@ fn suppress_enemies_near_shot_path(
         let offset_y = hitbox.center.y - closest_y;
         let offset_z = hitbox.center.z - closest_z;
         let radius = hitbox.radius + SUPPRESSION_MARGIN;
-        let distance_squared =
-            offset_x * offset_x + offset_y * offset_y + offset_z * offset_z;
+        let distance_squared = offset_x * offset_x + offset_y * offset_y + offset_z * offset_z;
         if distance_squared <= radius * radius {
             enemy.brain.apply_suppression(RECOVERY_SECONDS);
         }
@@ -1686,12 +1685,8 @@ mod tests {
     fn near_miss_round_suppresses_an_adjacent_enemy_without_dealing_damage() {
         let map = open_collision();
         let collision = GridCollision::new(20, 20, &map).unwrap();
-        let player = PlayerController::new(
-            Vec2::new(10.0, 10.0),
-            0.0,
-            ControllerConfig::default(),
-        )
-        .unwrap();
+        let player =
+            PlayerController::new(Vec2::new(10.0, 10.0), 0.0, ControllerConfig::default()).unwrap();
         let player_health = FpsTargetState::new(1, CharacterVitals::new(100, 100));
         let weapon = WeaponState::new(AK47_GAMEPLAY_PROFILE, 3, 30).unwrap();
         let brain = EnemyBrain::new(7, Vec2::new(10.85, 13.0), EnemyConfig::default()).unwrap();
@@ -1716,7 +1711,10 @@ mod tests {
             .unwrap();
 
         assert!(frame.weapon.shot.is_some());
-        assert!(frame.damage.is_empty(), "the near miss must not apply damage");
+        assert!(
+            frame.damage.is_empty(),
+            "the near miss must not apply damage"
+        );
         assert_eq!(frame.enemies[0].brain.mode, EnemyMode::Recovering);
         assert_eq!(frame.enemies[0].health, 40);
     }
