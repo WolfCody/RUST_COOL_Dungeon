@@ -311,6 +311,17 @@ pub fn build_campaign_grid_mesh(
             {
                 append_side_poster(&mut vertices, x, y, floor)?;
             }
+            // Decorative wall lanterns: no floor obstruction or dynamic lights.
+            if surface_town
+                && !solid[index]
+                && stair_profiles[index].is_none()
+                && ceiling - floor >= 2.4
+                && x == 17
+                && matches!(y, 13 | 15)
+                && full_walls[y * width + x - 1]
+            {
+                append_tavern_lantern(&mut vertices, x, y, floor)?;
+            }
 
             let material = wall_color(render_tile);
             append_edge(
@@ -1265,6 +1276,47 @@ fn append_side_poster(
         (&owner_art::MOON_PALETTE, &owner_art::MOON_ROWS)
     };
     append_owner_poster(vertices, [wall - 0.082, cy, cz], true, palette, rows)
+}
+
+fn append_tavern_lantern(
+    vertices: &mut Vec<f32>,
+    x: usize,
+    y: usize,
+    floor: f32,
+) -> Result<(), WorldMeshError> {
+    let x = x as f32;
+    let y = y as f32 + 0.5;
+    let iron = [0.12, 0.09, 0.06, PROP_MATERIAL];
+    let amber = [0.92, 0.56, 0.18, PROP_MATERIAL];
+    append_solid_box(
+        vertices,
+        [x + 0.02, y - 0.08, floor + 1.88],
+        [x + 0.25, y + 0.08, floor + 1.94],
+        iron,
+    )?;
+    append_solid_box(
+        vertices,
+        [x + 0.12, y - 0.12, floor + 1.60],
+        [x + 0.34, y + 0.12, floor + 1.87],
+        amber,
+    )?;
+    for z in [1.55, 1.87] {
+        append_solid_box(
+            vertices,
+            [x + 0.09, y - 0.15, floor + z],
+            [x + 0.37, y + 0.15, floor + z + 0.05],
+            iron,
+        )?;
+    }
+    for offset in [-0.12, 0.09] {
+        append_solid_box(
+            vertices,
+            [x + 0.34, y + offset, floor + 1.60],
+            [x + 0.37, y + offset + 0.03, floor + 1.87],
+            iron,
+        )?;
+    }
+    Ok(())
 }
 
 fn append_environment_prop(
