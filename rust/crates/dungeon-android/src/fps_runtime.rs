@@ -1205,6 +1205,8 @@ impl AndroidFpsSession {
         self.interpolation_alpha = advance.interpolation_alpha;
         self.dropped_seconds = advance.dropped_seconds as f32;
         self.last_step_count = advance.fixed_steps as f32;
+        // Each presentation frame owns its events, even without a simulation tick.
+        self.frame_event_flags = 0;
         let accumulated_look_x = self.pending_look_x + controls.look_x;
         let accumulated_look_y = self.pending_look_y + controls.look_y;
         if advance.fixed_steps == 0 {
@@ -1217,8 +1219,6 @@ impl AndroidFpsSession {
         let look_y_per_step = accumulated_look_y / advance.fixed_steps as f32;
         self.pending_look_x = 0.0;
         self.pending_look_y = 0.0;
-
-        self.frame_event_flags = 0;
 
         if self.pending_reload {
             // Rust accepts or rejects reloads; these flags are presentation events only.
@@ -5325,6 +5325,27 @@ mod tests {
         assert!(casing.bounces > 0, "the casing must bounce from the floor");
         assert!(casing.remaining < CASING_LIFETIME_SECONDS);
         assert_eq!(casing.kind, 0.0);
+    }
+
+    #[test]
+    fn zero_step_frame_does_not_replay_previous_shot_audio() {
+        let mut session = test_session();
+        let controls = FrameControls {
+            move_forward: 0.0,
+            move_right: 0.0,
+            look_x: 0.0,
+            look_y: 0.0,
+            sprint: false,
+            trigger_held: true,
+        };
+        session
+            .step(1.0 / SIMULATION_HZ as f64, controls, false, false)
+            .unwrap();
+        assert_ne!(session.frame_event_flags & EVENT_SHOT, 0);
+        session.step(0.0, controls, false, false).unwrap();
+        assert_eq!(session.last_step_count, 0.0);
+        assert_eq!(session.frame_event_flags, 0);
+        assert_eq!(session.runtime.weapon().magazine(), 29);
     }
 
     #[test]

@@ -145,7 +145,6 @@ public final class RustFpsScene extends PixelScene {
     private int[] currentItemSpriteIds = new int[0];
     private RustFpsBridge bridge;
     private FpsAudio audio;
-    private int lastAudioEventFlags;
     private FpsFrameLayer frameLayer;
     private RenderedTextBlock interactionLabel;
     private FpsTouchInput touchInput;
@@ -1579,6 +1578,8 @@ public final class RustFpsScene extends PixelScene {
                     flashlightToggle, weaponSwitch, playerDefenseSkill,
                     playerDefenseRollMultiplier, enemyAttackRollMultipliers);
             float[] state = bridge.state();
+            // Capture this step's one-shot Rust events before campaign resynchronization.
+            int audioEventFlags = (int)state[RustFpsBridge.EVENT_FLAGS];
 
             if (activeLevelSnapshot != null && Dungeon.level != null && Dungeon.hero != null) {
                 // Mirror Rust-owned combat results into the original actor objects
@@ -1661,17 +1662,13 @@ public final class RustFpsScene extends PixelScene {
 
             // Level changes are explicit Java campaign interactions. Rust's
             // legacy single-exit proximity event is intentionally not authoritative.
-            int eventFlags = (int)state[RustFpsBridge.EVENT_FLAGS];
-            int newEvents = eventFlags & ~lastAudioEventFlags;
-            if (audio != null && newEvents != 0) {
-                audio.playEvents(newEvents,
+            // Rust clears the event mask each presentation step. Consecutive
+            // frames may legitimately contain the same event (e.g. automatic fire).
+            if (audio != null && audioEventFlags != 0) {
+                audio.playEvents(audioEventFlags,
                         state[RustFpsBridge.PLAYER_X],
                         state[RustFpsBridge.PLAYER_Y],
                         state[RustFpsBridge.PLAYER_YAW]);
-            }
-            lastAudioEventFlags = eventFlags;
-            if (eventFlags == 0) {
-                lastAudioEventFlags = 0;
             }
             // The GPU renderer uses full perspective geometry. DDA remains in
             // Rust for gameplay collision, hitscan and enemy line-of-sight only.
