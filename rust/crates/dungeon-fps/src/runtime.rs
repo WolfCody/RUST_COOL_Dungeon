@@ -16,6 +16,7 @@ use crate::enemy::{
     EnemyAttackEvent, EnemyAttackStyle, EnemyBrain, EnemyError, EnemyFrame, EnemyPerception,
     EnemyStatusEffect, NoiseStimulus,
 };
+use crate::enemy_alert::EnemyAlertNetwork;
 use crate::hitscan::CylinderHitbox;
 use crate::projectile::{
     DirectedProjectileShot, Projectile, ProjectileError, ProjectileImpact, ProjectileSystem,
@@ -340,6 +341,7 @@ pub struct FpsRuntime {
     stress: StressResponse,
     suppression: SuppressionState,
     stamina: Stamina,
+    enemy_alert_network: EnemyAlertNetwork,
     adrenaline: CombatAdrenaline,
 }
 
@@ -379,6 +381,7 @@ impl FpsRuntime {
             suppression: SuppressionState::new(SuppressionConfig::default())
                 .expect("static suppression config is valid"),
             stamina: Stamina::default(),
+            enemy_alert_network: EnemyAlertNetwork::default(),
             adrenaline: CombatAdrenaline::default(),
         })
     }
@@ -538,6 +541,7 @@ impl FpsRuntime {
     ) -> Result<FpsRuntimeFrame, FpsRuntimeError> {
         let player_hp_before_step = self.player_health.vitals().hp();
         self.player_status_effects.advance(input.delta_seconds);
+        self.enemy_alert_network.advance(input.delta_seconds);
         self.adrenaline.advance(input.delta_seconds);
         self.stress.advance(input.delta_seconds);
         let suppression_frame = self
@@ -765,6 +769,44 @@ impl FpsRuntime {
         let player_position = self.player.position();
         let player_id = self.player_health.target_id();
         let player_alive = self.player_health.vitals().is_alive();
+        // A visible, living enemy broadcasts its position to nearby allies.
+        // Pick the closest valid spotter with an ID tie-break so this remains
+        // deterministic even if the host sends perception entries reordered.
+        let mut closest_spotter: Option<(f32, u64, Vec2)> = None;
+        for enemy in &self.enemies {
+            if !enemy.health.vitals().is_alive()
+                || !input
+                    .enemy_senses
+                    .iter()
+                    .any(|sense| sense.enemy_id == enemy.id() && sense.player_visible)
+            {
+                continue;
+            }
+            let position = enemy.brain.position();
+            let dx = player_position.x - position.x;
+            let dy = player_position.y - position.y;
+            let distance_squared = dx * dx + dy * dy;
+            let sight_range = enemy.brain.config().sight_range;
+            if !distance_squared.is_finite() || distance_squared > sight_range * sight_range {
+                continue;
+            }
+            let candidate = (distance_squared, enemy.id(), position);
+            let replace = match closest_spotter {
+                None => true,
+                Some(best) => {
+                    candidate.0 < best.0 || (candidate.0 == best.0 && candidate.1 < best.1)
+                }
+            };
+            if replace {
+                closest_spotter = Some(candidate);
+            }
+        }
+        if let Some((_, source_id, position)) = closest_spotter {
+            self.enemy_alert_network
+                .report_visual_contact(source_id, position);
+        }
+        let enemy_alert_network = self.enemy_alert_network;
+
         let mut enemy_frames = Vec::with_capacity(self.enemies.len());
         let mut enemy_attacks: Vec<EnemyAttackEvent> = Vec::new();
         // A player firearm report is an authoritative noise stimulus. Enemies
@@ -811,6 +853,10 @@ impl FpsRuntime {
                     .get(enemy_index)
                     .copied()
                     .unwrap_or(1.0),
+                noise: sense
+                    .noise
+                    .or(player_shot_noise)
+                    .or(enemy_alert_network.noise_for(enemy.id())),
                 noise: sense.noise.or(player_shot_noise).or(player_footstep_noise),
             };
             let brain_frame = enemy
@@ -1705,6 +1751,55 @@ mod tests {
     }
 
     #[test]
+    fn visible_enemy_alerts_hidden_allies_through_rust_noise_network() {
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let player =
+            PlayerController::new(Vec2::new(10.0, 10.0), 0.0, ControllerConfig::default()).unwrap();
+        let player_health = FpsTargetState::new(1, CharacterVitals::new(100, 100));
+        let weapon = WeaponState::new(AK47_GAMEPLAY_PROFILE, 3, 30).unwrap();
+        let spotter = FpsEnemyUnit::new(
+            EnemyBrain::new(7, Vec2::new(10.0, 8.0), EnemyConfig::default()).unwrap(),
+            FpsTargetState::new(7, CharacterVitals::new(40, 40)),
+            0.4,
+            0.68,
+            0.8,
+        )
+        .unwrap();
+        let ally = FpsEnemyUnit::new(
+            EnemyBrain::new(8, Vec2::new(11.0, 6.5), EnemyConfig::default()).unwrap(),
+            FpsTargetState::new(8, CharacterVitals::new(40, 40)),
+            0.4,
+            0.68,
+            0.8,
+        )
+        .unwrap();
+        let mut game =
+            FpsRuntime::new(player, player_health, weapon, COMBAT, vec![spotter, ally]).unwrap();
+        let senses = [
+            FpsEnemySense {
+                enemy_id: 7,
+                player_visible: true,
+                magic_bolt_path_clear: true,
+                noise: None,
+            },
+            FpsEnemySense {
+                enemy_id: 8,
+                player_visible: false,
+                magic_bolt_path_clear: false,
+                noise: None,
+            },
+        ];
+
+        let frame = game
+            .step(input(STEP, false, &senses, None), collision)
+            .unwrap();
+
+        assert_eq!(frame.enemies[0].brain.mode, EnemyMode::Chasing);
+        assert_eq!(frame.enemies[1].brain.mode, EnemyMode::Investigating);
+        assert_eq!(
+            frame.enemies[1].brain.target_position,
+            Some(Vec2::new(10.0, 8.0))
     fn sprint_footsteps_alert_hidden_enemies_while_walking_remains_quieter() {
         let map = open_collision();
         let collision = GridCollision::new(20, 20, &map).unwrap();

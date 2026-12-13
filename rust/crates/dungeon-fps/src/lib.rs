@@ -11,6 +11,7 @@ pub mod combat;
 pub mod combat_adrenaline;
 pub mod controller;
 pub mod enemy;
+pub mod enemy_alert;
 pub mod hitscan;
 pub mod navigation;
 pub mod projectile;
@@ -33,6 +34,7 @@ pub use enemy::{
     EnemyAttackEvent, EnemyAttackStyle, EnemyBrain, EnemyConfig, EnemyError, EnemyFrame, EnemyMode,
     EnemyPerception, EnemyStatusEffect, NoiseStimulus,
 };
+pub use enemy_alert::EnemyAlertNetwork;
 pub use navigation::{find_navigation_path, NavigationError};
 pub use projectile::{
     DirectedProjectileShot, Projectile, ProjectileError, ProjectileImpact, ProjectileSystem,
