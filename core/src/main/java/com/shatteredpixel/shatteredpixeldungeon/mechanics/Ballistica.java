@@ -59,20 +59,36 @@ public class Ballistica {
 		RustLibrary.ensureLoaded();
 		int width = Dungeon.level.width();
 		int height = Dungeon.level.height();
-		boolean[] occupied = new boolean[Dungeon.level.length()];
-		for (Char ch : Actor.chars()) {
-			if (ch.pos >= 0 && ch.pos < occupied.length) {
-				occupied[ch.pos] = true;
-			}
-		}
 		int[] result = nativeBuild(width, height, from, to, params,
-				Dungeon.level.passable, Dungeon.level.avoid, Dungeon.level.solid, occupied);
+				Dungeon.level.passable, Dungeon.level.avoid, Dungeon.level.solid, occupiedSnapshot());
 		collisionPos = result[0];
 		dist = result[1];
 		path.ensureCapacity(result.length - 2);
 		for (int i = 2; i < result.length; i++) {
 			path.add(result[i]);
 		}
+	}
+
+	// Rebuild a ray from the batch returned by the Rust cone kernel.
+	Ballistica(int from, int params, int collision, int distance, int[] packed, int offset, int count) {
+		sourcePos = from;
+		collisionProperties = params;
+		collisionPos = collision;
+		dist = distance;
+		path.ensureCapacity(count);
+		for (int i = 0; i < count; i++) {
+			path.add(packed[offset + i]);
+		}
+	}
+
+	static boolean[] occupiedSnapshot() {
+		boolean[] occupied = new boolean[Dungeon.level.length()];
+		for (Char ch : Actor.chars()) {
+			if (ch.pos >= 0 && ch.pos < occupied.length) {
+				occupied[ch.pos] = true;
+			}
+		}
+		return occupied;
 	}
 
 	private static native int[] nativeBuild(int width, int height, int from, int to,
