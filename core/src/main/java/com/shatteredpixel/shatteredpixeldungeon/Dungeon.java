@@ -463,6 +463,13 @@ public class Dungeon {
 	
 	public static void switchLevel( final Level level, int pos ) {
 
+		PathFinder.setMapSize(level.width(), level.height());
+		Dungeon.level = level;
+		if (level instanceof PrisonBossLevel) {
+			int recoveredPos = ((PrisonBossLevel) level).recoverLegacyDefeatOnEntry();
+			if (recoveredPos >= 0) pos = recoveredPos;
+		}
+
 		//Position of -2 specifically means trying to place the hero the exit
 		if (pos == -2){
 			LevelTransition t = level.getTransition(LevelTransition.Type.REGULAR_EXIT);
@@ -475,9 +482,6 @@ public class Dungeon {
 			pos = level.getTransition(null).cell();
 		}
 		
-		PathFinder.setMapSize(level.width(), level.height());
-		
-		Dungeon.level = level;
 		hero.pos = pos;
 
 		if (hero.buff(AscensionChallenge.class) != null){

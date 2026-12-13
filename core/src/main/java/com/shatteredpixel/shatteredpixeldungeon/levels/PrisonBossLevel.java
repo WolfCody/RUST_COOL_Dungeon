@@ -50,6 +50,7 @@ import com.shatteredpixel.shatteredpixeldungeon.plants.Plant;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.tiles.CustomTilemap;
 import com.shatteredpixel.shatteredpixeldungeon.ui.TargetHealthIndicator;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RustLibrary;
 import com.watabou.utils.BArray;
 import com.watabou.noosa.Camera;
 import com.watabou.noosa.Game;
@@ -88,6 +89,7 @@ public class PrisonBossLevel extends Level {
 	
 	private State state;
 	private Tengu tengu;
+	private boolean pendingLegacyDefeat;
 
 	@Override
 	public void playLevelMusic() {
@@ -137,6 +139,8 @@ public class PrisonBossLevel extends Level {
 	public void restoreFromBundle( Bundle bundle ) {
 		super.restoreFromBundle(bundle);
 		state = bundle.getEnum( STATE, State.class );
+		tengu = null;
+		pendingLegacyDefeat = false;
 		
 		//in some states tengu won't be in the world, in others he will be.
 		if (state == State.START || state == State.FIGHT_PAUSE) {
@@ -150,6 +154,14 @@ public class PrisonBossLevel extends Level {
 			}
 		}
 		
+		if (tengu == null && locked && state != null) {
+			Bundlable detached = bundle.get(TENGU);
+			if (detached instanceof Tengu) {
+				RustLibrary.ensureLoaded();
+				pendingLegacyDefeat = nativeRecoverLegacyDefeat(state.ordinal(), locked, ((Tengu) detached).HP);
+			}
+		}
+
 		for (Bundlable item : bundle.getCollection(STORED_ITEMS)){
 			storedItems.add( (Item)item );
 		}
@@ -158,6 +170,24 @@ public class PrisonBossLevel extends Level {
 		
 	}
 	
+	// Keep these ordinal IDs in sync with dungeon_core::prison_boss.
+	private static native boolean nativeRecoverLegacyDefeat(int phase, boolean sealed, int detachedHp);
+
+	/** Applies a verified save repair only after Dungeon installs this level and hero. */
+	public int recoverLegacyDefeatOnEntry() {
+		if (!pendingLegacyDefeat || Dungeon.level != this || Dungeon.hero == null || !Dungeon.hero.isAlive()) {
+			return -1;
+		}
+		Random.pushGenerator(Dungeon.seedCurDepth());
+		try {
+			finishFight(true);
+			pendingLegacyDefeat = false;
+			return Dungeon.hero.pos;
+		} finally {
+			Random.popGenerator();
+		}
+	}
+
 	@Override
 	protected boolean build() {
 		setSize(32, 32);
@@ -328,15 +358,19 @@ public class PrisonBossLevel extends Level {
 	//keep track of removed items as the level is changed. Dump them back into the level at the end.
 	private ArrayList<Item> storedItems = new ArrayList<>();
 	
+	private void storeHeap(Heap heap) {
+		for (Item item : heap.items){
+			if (!(item instanceof Bomb) || ((Bomb)item).fuse == null){
+				storedItems.add(item);
+			}
+		}
+		heap.destroy();
+	}
+
 	private void clearEntities(Rect safeArea){
 		for (Heap heap : heaps.valueList()){
 			if (safeArea == null || !safeArea.inside(cellToPoint(heap.pos))){
-				for (Item item : heap.items){
-					if (!(item instanceof Bomb) || ((Bomb)item).fuse == null){
-						storedItems.add(item);
-					}
-				}
-				heap.destroy();
+				storeHeap(heap);
 			}
 		}
 		
@@ -524,72 +558,84 @@ public class PrisonBossLevel extends Level {
 				break;
 				
 			case FIGHT_ARENA:
-				
-				unseal();
-				
-				Dungeon.hero.interrupt();
-				Dungeon.hero.pos = tenguCell.left+4 + (tenguCell.top+2)*width();
-				if (GameScene.isGameSceneActive() && Dungeon.hero.sprite != null) {
-					Dungeon.hero.sprite.interruptMotion();
-					Dungeon.hero.sprite.place(Dungeon.hero.pos);
-					Camera.main.snapTo(Dungeon.hero.sprite.center());
-				}
-				
-				tengu.pos = pointToCell(tenguCellCenter);
-				if (GameScene.isGameSceneActive() && tengu.sprite != null) tengu.sprite.place(tengu.pos);
-				
-				//remove all mobs, but preserve allies
-				ArrayList<Mob> allies = new ArrayList<>();
-				for(Mob m : mobs.toArray(new Mob[0])){
-					if (m.alignment == Char.Alignment.ALLY && !m.properties().contains(Char.Property.IMMOVABLE)){
-						allies.add(m);
-						mobs.remove(m);
-					}
-				}
-				
-				setMapEnd();
-				// FPS drops must use the restored prison terrain, not the old arena flags.
-				if (!GameScene.isGameSceneActive()) buildFlagMaps();
-				
-				for (Mob m : allies){
-					do{
-						m.pos = randomTenguCellPos();
-					} while (findMob(m.pos) != null || m.pos == Dungeon.hero.pos);
-					if (GameScene.isGameSceneActive() && m.sprite != null) m.sprite.place(m.pos);
-					mobs.add(m);
-				}
-				
-				tengu.die(Dungeon.hero);
-				
-				clearEntities(tenguCell);
-				cleanMapState();
-				
-				for (Item item : storedItems) {
-					if (!(item instanceof Tengu.BombAbility.BombItem)
-						&& !(item instanceof Tengu.ShockerAbility.ShockerItem)) {
-						drop(item, randomTenguCellPos());
-					}
-				}
-				
-				GameScene.flash(0x80FFFFFF);
-				Sample.INSTANCE.play(Assets.Sounds.BLAST);
-				
-				state = State.WON;
-				Game.runOnRenderThread(new Callback() {
-					@Override
-					public void call() {
-						Music.INSTANCE.fadeOut(5f, new Callback() {
-							@Override
-							public void call() {
-								Music.INSTANCE.end();
-							}
-						});
-					}
-				});
+				finishFight(false);
 				break;
 		}
 	}
+
+	private void finishFight(boolean alreadyRewarded) {
+		unseal();
+		Dungeon.hero.interrupt();
+		Dungeon.hero.pos = tenguCell.left+4 + (tenguCell.top+2)*width();
+		if (GameScene.isGameSceneActive() && Dungeon.hero.sprite != null) {
+			Dungeon.hero.sprite.interruptMotion();
+			Dungeon.hero.sprite.place(Dungeon.hero.pos);
+			Camera.main.snapTo(Dungeon.hero.sprite.center());
+		}
+
+		if (!alreadyRewarded) {
+			tengu.pos = pointToCell(tenguCellCenter);
+			if (GameScene.isGameSceneActive() && tengu.sprite != null) tengu.sprite.place(tengu.pos);
+		} else {
+			// The old death could have dropped the reward on an arena cell that
+			// becomes a wall or chasm. Move existing heaps, never award it again.
+			for (Heap heap : heaps.valueList()) {
+				storeHeap(heap);
+			}
+		}
+
+		ArrayList<Mob> allies = new ArrayList<>();
+		for (Mob mob : mobs.toArray(new Mob[0])) {
+			if (mob.alignment == Char.Alignment.ALLY && !mob.properties().contains(Char.Property.IMMOVABLE)) {
+				allies.add(mob);
+				mobs.remove(mob);
+			}
+		}
+
+		// The first fight can still have the entrance and the placeholder exit.
+		transitions.clear();
+		setMapEnd();
+		// FPS drops must use the restored prison terrain, not the old arena flags.
+		if (!GameScene.isGameSceneActive()) buildFlagMaps();
+
+		for (Mob mob : allies) {
+			do {
+				mob.pos = randomTenguCellPos();
+			} while (findMob(mob.pos) != null || mob.pos == Dungeon.hero.pos);
+			if (GameScene.isGameSceneActive() && mob.sprite != null) mob.sprite.place(mob.pos);
+			mobs.add(mob);
+		}
+
+		if (!alreadyRewarded) tengu.die(Dungeon.hero);
+		clearEntities(tenguCell);
+		cleanMapState();
+
+		for (Item item : storedItems) {
+			if (!(item instanceof Tengu.BombAbility.BombItem)
+					&& !(item instanceof Tengu.ShockerAbility.ShockerItem)) {
+				drop(item, randomTenguCellPos());
+			}
+		}
+		storedItems.clear();
+		state = State.WON;
+		if (!alreadyRewarded) {
+			GameScene.flash(0x80FFFFFF);
+			Sample.INSTANCE.play(Assets.Sounds.BLAST);
+			Game.runOnRenderThread(new Callback() {
+				@Override
+				public void call() {
+					Music.INSTANCE.fadeOut(5f, new Callback() {
+						@Override
+						public void call() {
+							Music.INSTANCE.end();
+						}
+					});
+				}
+			});
+		}
+	}
 	
+
 	private boolean[] triggered = new boolean[]{false, false, false, false};
 	
 	@Override
