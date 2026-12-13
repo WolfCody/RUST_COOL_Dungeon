@@ -42,6 +42,7 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Weakness;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroClass;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroSubClass;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
 import com.shatteredpixel.shatteredpixeldungeon.items.Amulet;
 import com.shatteredpixel.shatteredpixeldungeon.levels.HallsBossLevel;
@@ -1247,9 +1248,20 @@ public final class RustFpsScene extends PixelScene {
 
         if (item instanceof KindOfWeapon) {
             KindOfWeapon weapon = (KindOfWeapon)item;
-            replacedQuickSlot = hero.belongings.weapon == null
-                    ? -1 : Dungeon.quickslot.getSlot(hero.belongings.weapon);
-            success = weapon.doEquip(hero);
+            if (hero.subClass == HeroSubClass.CHAMPION) {
+                if (hero.belongings.weapon == null) {
+                    success = weapon.doEquip(hero);
+                } else if (hero.belongings.secondWep == null) {
+                    success = weapon.equipSecondary(hero);
+                } else {
+                    backpackStatus = "BOTH WEAPON SLOTS FULL / UNEQUIP ONE FIRST";
+                    return false;
+                }
+            } else {
+                replacedQuickSlot = hero.belongings.weapon == null
+                        ? -1 : Dungeon.quickslot.getSlot(hero.belongings.weapon);
+                success = weapon.doEquip(hero);
+            }
         } else if (item instanceof Armor) {
             Armor armor = (Armor)item;
             Armor oldArmor = hero.belongings.armor;
