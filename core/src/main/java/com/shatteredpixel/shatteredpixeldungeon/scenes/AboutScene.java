@@ -254,7 +254,18 @@ public class AboutScene extends PixelScene {
 		freesound.setRect(transifex.left()-10, transifex.bottom() + 8, colWidth+20, 0);
 		content.add(freesound);
 
-		content.setSize( fullWidth, freesound.bottom()+10 + insets.bottom );
+		addLine(freesound.bottom() + 4, content);
+		CreditsBlock wolfHavenMusic = new CreditsBlock(true, Window.TITLE_COLOR,
+				"Wolf Haven Soundtrack", null,
+				"_Viking Intro (Loop)_ by Alexander Nakarada\n" +
+				"CreatorChords.com\nCreative Commons Attribution 4.0 International\n" +
+				"Unmodified recording; surface settlement only.",
+				"creativecommons.org/licenses/by/4.0/",
+				"https://creativecommons.org/licenses/by/4.0/");
+		wolfHavenMusic.setRect(freesound.left(), freesound.bottom() + 8, freesound.width(), 0);
+		content.add(wolfHavenMusic);
+
+		content.setSize( fullWidth, wolfHavenMusic.bottom()+10 + insets.bottom );
 
 		list.setRect( 0, 0, w, h );
 		list.scrollTo(0, 0);
