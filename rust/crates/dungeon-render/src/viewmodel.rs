@@ -251,6 +251,37 @@ const BLACK_WOLF_ARM_TRIANGLES: usize =
     BLACK_WOLF_ARM_RIGHT_TRIANGLES + BLACK_WOLF_ARM_LEFT_TRIANGLES;
 const BLACK_WOLF_ARM_RECORD_BYTES: usize = 10;
 
+// The foreground viewmodel fragment shader applies a 3.2x gain to every
+// viewmodel material. Compensate only the imported wolf arms so their source
+// charcoal fur and olive camouflage are not washed out; the AK finish is
+// deliberately left untouched.
+const BLACK_WOLF_ARM_VIEWMODEL_GAIN: f32 = 3.2;
+const BLACK_WOLF_ARM_SHAPE_SCALE: f32 = 1.20;
+
+fn compensate_black_wolf_arm_color(color: [f32; 3]) -> [f32; 3] {
+    let compensation = 1.0 / BLACK_WOLF_ARM_VIEWMODEL_GAIN;
+    [
+        color[0] * compensation,
+        color[1] * compensation,
+        color[2] * compensation,
+    ]
+}
+
+/// Expand the arm silhouette from its weapon-contact point. Keeping the
+/// contact fixed preserves the grip and handguard alignment while giving the
+/// sleeves and furry forearms more volume in the first-person frame.
+fn expand_black_wolf_arm_point(
+    point: [f32; 3],
+    base: [f32; 3],
+    anchor: [f32; 3],
+) -> [f32; 3] {
+    [
+        anchor[0] + (point[0] - base[0]) * BLACK_WOLF_ARM_SHAPE_SCALE,
+        anchor[1] + (point[1] - base[1]) * BLACK_WOLF_ARM_SHAPE_SCALE,
+        anchor[2] + (point[2] - base[2]) * BLACK_WOLF_ARM_SHAPE_SCALE,
+    ]
+}
+
 /// Decode the small, self-contained base64 asset without adding a runtime dependency.
 fn decode_arm_base64(input: &str) -> Result<Vec<u8>, ViewmodelError> {
     let mut output = Vec::with_capacity(input.len() * 3 / 4);
@@ -447,9 +478,11 @@ fn decode_black_wolf_arm_mesh() -> Result<Vec<MeshTriangle>, ViewmodelError> {
                     .ok_or(ViewmodelError::InvalidWolfArmAsset)?,
             );
             cursor += 1;
-            let base_color = *palette
-                .get(color_index)
-                .ok_or(ViewmodelError::InvalidWolfArmAsset)?;
+            let base_color = compensate_black_wolf_arm_color(
+                *palette
+                    .get(color_index)
+                    .ok_or(ViewmodelError::InvalidWolfArmAsset)?,
+            );
 
             let edge_a = [
                 points[1][0] - points[0][0],
@@ -913,9 +946,7 @@ fn anchor_black_wolf_arms(
         };
         if let Some((anchor, base)) = target {
             for point in &mut tri.points {
-                for axis in 0..3 {
-                    point[axis] += anchor[axis] - base[axis];
-                }
+                *point = expand_black_wolf_arm_point(*point, base, anchor);
             }
         }
     }
@@ -3041,6 +3072,32 @@ mod tests {
     }
 
     #[test]
+    fn black_wolf_arm_colors_compensate_for_foreground_viewmodel_gain() {
+        let source = [34.0 / 255.0, 32.0 / 255.0, 39.0 / 255.0];
+        let corrected = compensate_black_wolf_arm_color(source);
+        for axis in 0..3 {
+            assert!(
+                (corrected[axis] - source[axis] / BLACK_WOLF_ARM_VIEWMODEL_GAIN).abs() < 1.0e-6
+            );
+        }
+        assert!(corrected[2] < 0.06, "charcoal fur must stay dark in the viewmodel pass");
+    }
+
+    #[test]
+    fn black_wolf_arm_shape_expands_without_moving_weapon_contact() {
+        let base = [-0.40, -0.58, -0.425];
+        let anchor = [0.12, -0.34, -0.41];
+        assert_eq!(expand_black_wolf_arm_point(base, base, anchor), anchor);
+
+        let point = [-0.80, -0.90, -0.70];
+        let expanded = expand_black_wolf_arm_point(point, base, anchor);
+        for axis in 0..3 {
+            let expected = (point[axis] - base[axis]) * BLACK_WOLF_ARM_SHAPE_SCALE;
+            assert!((expanded[axis] - anchor[axis] - expected).abs() < 1.0e-6);
+        }
+    }
+
+    #[test]
     fn imported_ak102_uses_custom_black_wolf_arms_and_camo_palette() {
         let mesh = ak47_mesh().unwrap();
         assert!(mesh.triangles.len() > 700);
@@ -3092,25 +3149,26 @@ mod tests {
             triangle
                 .base_color
                 .iter()
-                .all(|component| (0.0..=1.0).contains(component))
-        }));
+                .all(|component| (0.0..=0.15).contains(component))
+        }), "arm albedo must compensate for the 3.2x foreground-pass gain");
         let dark_fur_facets = arm_triangles
             .iter()
-            .filter(|triangle| triangle.base_color.iter().copied().fold(0.0_f32, f32::max) < 0.15)
+            .filter(|triangle| triangle.base_color.iter().copied().fold(0.0_f32, f32::max) < 0.07)
             .count();
         let camouflage_facets = arm_triangles
             .iter()
             .filter(|triangle| {
                 triangle.base_color[1] > triangle.base_color[0] * 1.1
-                    && triangle.base_color[1] > 0.14
+                    && triangle.base_color[1] > triangle.base_color[2] * 1.05
+                    && triangle.base_color[1] > 0.03
             })
             .count();
         assert!(
-            dark_fur_facets >= 250,
+            dark_fur_facets >= 600,
             "black fur and paws must retain their dark palette"
         );
         assert!(
-            camouflage_facets >= 100,
+            camouflage_facets >= 200,
             "camo sleeves must retain the source texture palette"
         );
         let weapon_finish = mesh
