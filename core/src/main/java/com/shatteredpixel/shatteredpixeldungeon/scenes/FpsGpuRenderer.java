@@ -97,6 +97,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "uniform float u_flashlightIntensity;",
             "uniform float u_viewmodelPass;",
             "uniform sampler2D u_tileAtlas;",
+            "uniform sampler2D u_waterTexture;",
+            "uniform vec2 u_waterUvScale;",
+            "uniform float u_waterOffset;",
             "uniform float u_useTileAtlas;",
             "out vec4 fragColor;",
             "void main() {",
@@ -109,7 +112,11 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  float stoneGrain = 0.965 + 0.035 * fract(sin(dot(floor(v_uv * 8.0), vec2(12.9898, 78.233))) * 43758.5453);",
             "  vec3 albedo = v_color.rgb;",
             "  if (u_useTileAtlas > 0.5 && v_color.a > 0.45 && v_color.a < 0.55) {",
-            "    albedo = texture(u_tileAtlas, v_uv).rgb;",
+            "    vec4 texel = texture(u_tileAtlas, v_uv);",
+            "    // Atlas row 2 contains transparent shoreline masks, not water.",
+            "    bool water = normal.z > 0.8 && v_uv.y >= 0.125 && v_uv.y < 0.1875;",
+            "    vec3 base = water ? texture(u_waterTexture, v_worldPos.xy * u_waterUvScale + vec2(0.0, u_waterOffset)).rgb : albedo;",
+            "    albedo = mix(base, texel.rgb, texel.a);",
             "  }",
             "  vec3 lit = albedo * hardLight * stoneGrain;",
             "  vec3 toFlash = u_flashPos - v_worldPos;",
@@ -317,6 +324,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private final Texture ratTexture;
     private Texture tileAtlas;
     private String terrainAtlasPath;
+    private Texture waterTexture;
+    private String waterTexturePath;
     private final Texture itemTexture;
     private final Mesh itemSpriteMesh;
     private final Mesh floatingItemSpriteMesh;
@@ -427,6 +436,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             terrainAtlasPath = Assets.Environment.TILES_SEWERS;
         }
         tileAtlas = loadTerrainAtlas(terrainAtlasPath);
+        updateWaterTexture(snapshot == null ? null : snapshot.waterTexturePath);
         itemTexture = new Texture(Gdx.files.internal(Assets.Sprites.ITEMS));
         itemTexture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
         itemTexture.setWrap(Texture.TextureWrap.ClampToEdge, Texture.TextureWrap.ClampToEdge);
@@ -481,7 +491,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
     public void render(float[] state, float[] worldVertices, float[] weaponVertices,
                        float[] doorPanelData, int[] floorTileVisuals,
                        int[] wallTileVisuals, int[] itemSpriteIds,
-                       int currentTerrainMapWidth, String currentTerrainAtlasPath) {
+                       int currentTerrainMapWidth, String currentTerrainAtlasPath,
+                       String currentWaterTexturePath) {
         int screenWidth = Math.max(1, Gdx.graphics.getWidth());
         int screenHeight = Math.max(1, Gdx.graphics.getHeight());
         // Ignore transient portrait surface callbacks until Android applies landscape.
@@ -495,6 +506,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer.render: first frame begin");
         }
         updateTerrainAtlas(currentTerrainMapWidth, currentTerrainAtlasPath);
+        updateWaterTexture(currentWaterTexturePath);
         if (state == null || state.length < RustFpsBridge.STATE_FLOATS
                 || worldVertices == null || weaponVertices == null || doorPanelData == null
                 || doorPanelData.length % RustFpsBridge.DOOR_PANEL_FLOAT_STRIDE != 0) {
@@ -656,6 +668,19 @@ public final class FpsGpuRenderer implements AutoCloseable {
             terrainMapWidth = mapWidth;
             uploadedWorldData = null;
         }
+    }
+
+    private void updateWaterTexture(String requestedPath) {
+        String path = requestedPath == null || requestedPath.isEmpty()
+                ? Assets.Environment.WATER_SEWERS : requestedPath;
+        if (path.equals(waterTexturePath)) return;
+        Texture replacement = new Texture(Gdx.files.internal(path));
+        replacement.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+        replacement.setWrap(Texture.TextureWrap.Repeat, Texture.TextureWrap.Repeat);
+        Texture previous = waterTexture;
+        waterTexture = replacement;
+        waterTexturePath = path;
+        if (previous != null) previous.dispose();
     }
 
     private float[] textureWorldVertices(float[] source, int[] floorTiles, int[] wallTiles) {
@@ -958,7 +983,15 @@ public final class FpsGpuRenderer implements AutoCloseable {
                     lampIntensity, fogDensity, identityMatrix);
             worldShader.setUniformf("u_useTileAtlas", useTileAtlas ? 1.0f : 0.0f);
             worldShader.setUniformi("u_tileAtlas", 0);
-            if (useTileAtlas) tileAtlas.bind(0);
+            if (useTileAtlas) {
+                worldShader.setUniformi("u_waterTexture", 1);
+                worldShader.setUniformf("u_waterUvScale",
+                        16.0f / waterTexture.getWidth(), 16.0f / waterTexture.getHeight());
+                // Global world coordinates keep neighbouring water cells seamless.
+                worldShader.setUniformf("u_waterOffset", (postTime * 0.10f) % 1.0f);
+                waterTexture.bind(1);
+                tileAtlas.bind(0);
+            }
             mesh.render(worldShader, GL20.GL_TRIANGLES, 0, vertexCount);
         } finally {
             worldShader.end();
@@ -2717,6 +2750,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         floatingItemSpriteMesh.dispose();
         ratTexture.dispose();
         tileAtlas.dispose();
+        if (waterTexture != null) waterTexture.dispose();
         itemTexture.dispose();
         for (EnemySpriteBatch batch : enemySpriteBatches.values()) {
             batch.dispose();
