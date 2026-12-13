@@ -233,6 +233,17 @@ public final class RustFpsBridge implements AutoCloseable {
     }
 
     private int tavernImpairment;
+    private float tavernRollScale = 1f;
+
+    public void setTavernRollScale(float scale) {
+        requireOpen();
+        scale = Math.max(0f, Math.min(1f, scale));
+        if (scale == tavernRollScale) return;
+        if (!nativeSetTavernRollScale(handle, scale)) {
+            throw new IllegalStateException("Rust tavern roll scale update failed");
+        }
+        tavernRollScale = scale;
+    }
 
     /** Change the native modifier only when its strength changes. */
     public void setTavernImpairment(int strength) {
@@ -595,5 +606,6 @@ public final class RustFpsBridge implements AutoCloseable {
     private static native int nativeAddReserveAmmo(long handle, int amount);
     private static native int nativeHealPlayer(long handle, int amount);
     private static native boolean nativeSetTavernImpairment(long handle, int strength);
+    private static native boolean nativeSetTavernRollScale(long handle, float scale);
     private static native void nativeDestroy(long handle);
 }
