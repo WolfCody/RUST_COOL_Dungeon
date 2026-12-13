@@ -2241,14 +2241,14 @@ fn get_session_mut(
 }
 
 fn checked_map_area(width: usize, height: usize) -> Result<usize, &'static str> {
-    if width < 10 || height < 10 {
-        return Err("FPS demo arena dimensions must be at least 10 by 10");
+    if width == 0 || height == 0 {
+        return Err("FPS level dimensions must be positive");
     }
     let area = width
         .checked_mul(height)
-        .ok_or("FPS demo arena dimensions overflow")?;
+        .ok_or("FPS level dimensions overflow")?;
     if area > MAX_MAP_CELLS {
-        return Err("FPS demo arena exceeds the supported map size");
+        return Err("FPS level exceeds the supported map size");
     }
     Ok(area)
 }
@@ -4611,6 +4611,38 @@ mod tests {
     }
 
     #[test]
+    fn compact_campaign_floor_can_create_a_valid_fps_session() {
+        let width = 7;
+        let height = 7;
+        let mut solid = vec![true; width * height];
+        carve_room(&mut solid, width, 1, 1, 6, 6);
+        let tile_types = neutral_tile_types(&solid);
+        let session = AndroidFpsSession::new(FpsSessionConfig {
+            width,
+            height,
+            world_seed: 42,
+            depth: 1,
+            branch: 0,
+            entrance_cell: 3 * width + 3,
+            exit_cell: None,
+            solid,
+            tile_types,
+            height_field: HeightField::flat(width, height, 0.0, 2.8).unwrap(),
+            player_position: Vec2::new(3.5, 3.5),
+            player_yaw: 0.0,
+            enemy_spawns: Vec::new(),
+            enemy_visual_kinds: Vec::new(),
+            item_snapshots: Vec::new(),
+            backpack_items: Vec::new(),
+            player_hp: 20,
+            player_max_hp: 20,
+        })
+        .unwrap();
+        assert_eq!(session.state_snapshot()[0], 3.5);
+        assert_eq!(session.state_snapshot()[1], 3.5);
+    }
+
+    #[test]
     fn campaign_floor_snapshot_can_create_a_valid_session_without_live_mobs() {
         let solid = build_fps_floor(20, 18).unwrap();
         let tile_types = neutral_tile_types(&solid);
@@ -5430,17 +5462,20 @@ mod tests {
     #[test]
     fn map_size_validation_accepts_test_arena_and_rejects_invalid_dimensions() {
         assert_eq!(checked_map_area(12, 12), Ok(144));
+        assert_eq!(checked_map_area(7, 7), Ok(49));
+        assert_eq!(checked_map_area(5, 12), Ok(60));
+        assert!(build_fps_floor(7, 7).is_err());
         assert_eq!(
             checked_map_area(0, 12),
-            Err("FPS demo arena dimensions must be at least 10 by 10")
+            Err("FPS level dimensions must be positive")
         );
         assert_eq!(
             checked_map_area(12, usize::MAX),
-            Err("FPS demo arena dimensions overflow")
+            Err("FPS level dimensions overflow")
         );
         assert_eq!(
             checked_map_area(257, 256),
-            Err("FPS demo arena exceeds the supported map size")
+            Err("FPS level exceeds the supported map size")
         );
     }
 
