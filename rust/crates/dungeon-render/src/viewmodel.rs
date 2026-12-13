@@ -11,7 +11,7 @@ use std::sync::OnceLock;
 use crate::camera::{CameraPose, Vec3};
 
 pub const VIEWMODEL_FLOATS_PER_TRIANGLE: usize = 12;
-/// Shared local-axis contract for the AK/Saiga viewmodel and attached wolf paws.
+/// Shared local-axis contract for the AK/Saiga viewmodel and attached wolf arms.
 /// +X runs stock-to-muzzle, +Y is up, and +Z is weapon width.
 pub const VIEWMODEL_FORWARD_AXIS: [f32; 3] = [1.0, 0.0, 0.0];
 pub const VIEWMODEL_UP_AXIS: [f32; 3] = [0.0, 1.0, 0.0];
@@ -201,9 +201,7 @@ fn append_box(
     }
 }
 
-/// Two articulated-looking, low-poly black-wolf paws built in the weapon's local space.
-/// They are deliberately part of the same viewmodel mesh, so every camera/recoil/reload
-/// transform is shared with the rifle. No outline or white material is generated.
+/// Append an outward-facing triangle to a weapon or operator sub-mesh.
 fn append_part_triangle(
     triangles: &mut Vec<MeshTriangle>,
     mut points: [[f32; 3]; 3],
@@ -290,7 +288,7 @@ fn decode_arm_base64(input: &str) -> Result<Vec<u8>, ViewmodelError> {
 /// Expand the compact LZSS stream used by the baked arm asset.
 /// A set flag bit is a (distance, length) pair; a clear bit is one literal byte.
 fn decompress_arm_lzss(input: &[u8]) -> Result<Vec<u8>, ViewmodelError> {
-    if input.get(0..4) != Some(b"BWZ1") || input.len() < 8 {
+    if input.get(0..4) != Some(&b"BWZ1"[..]) || input.len() < 8 {
         return Err(ViewmodelError::InvalidWolfArmAsset);
     }
     let expected = u32::from_le_bytes([input[4], input[5], input[6], input[7]]) as usize;
@@ -323,7 +321,8 @@ fn decompress_arm_lzss(input: &[u8]) -> Result<Vec<u8>, ViewmodelError> {
                 }
                 for _ in 0..length {
                     let source = output.len() - distance;
-                    output.push(output[source]);
+                    let byte = output[source];
+                    output.push(byte);
                 }
             } else {
                 let literal = *input
@@ -366,7 +365,7 @@ fn read_arm_f32(data: &[u8], cursor: &mut usize) -> Result<f32, ViewmodelError> 
 fn decode_black_wolf_arm_mesh() -> Result<Vec<MeshTriangle>, ViewmodelError> {
     let compressed = decode_arm_base64(BLACK_WOLF_ARMS_B64)?;
     let data = decompress_arm_lzss(&compressed)?;
-    if data.get(0..4) != Some(b"BWAR") {
+    if data.get(0..4) != Some(&b"BWAR"[..]) {
         return Err(ViewmodelError::InvalidWolfArmAsset);
     }
 
@@ -1473,7 +1472,7 @@ fn build_saiga12_mesh_procedural() -> Result<ViewmodelMesh, ViewmodelError> {
         },
     );
 
-    append_wolf_paws(&mut triangles);
+    append_black_wolf_arms(&mut triangles)?;
     Ok(ViewmodelMesh {
         triangles,
         muzzle_socket: [2.47, 0.205, 0.0],
