@@ -35,6 +35,7 @@ import com.shatteredpixel.shatteredpixeldungeon.effects.Lightning;
 import com.shatteredpixel.shatteredpixeldungeon.effects.particles.SparkParticle;
 import com.shatteredpixel.shatteredpixeldungeon.levels.CavesBossLevel;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
+import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.CharSprite;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.PylonSprite;
 import com.shatteredpixel.shatteredpixeldungeon.tiles.DungeonTilemap;
@@ -151,7 +152,9 @@ public class Pylon extends Mob {
 	public void activate(){
 		alignment = Alignment.ENEMY;
 		state = HUNTING; //so allies know to attack it
-		((PylonSprite) sprite).activate();
+		if (GameScene.isGameSceneActive() && sprite instanceof PylonSprite) {
+			((PylonSprite) sprite).activate();
+		}
 	}
 
 	@Override

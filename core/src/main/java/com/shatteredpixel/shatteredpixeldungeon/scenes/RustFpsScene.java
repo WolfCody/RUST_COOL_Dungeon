@@ -46,6 +46,9 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroClass;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroSubClass;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Tengu;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.DM300;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Pylon;
+import com.shatteredpixel.shatteredpixeldungeon.levels.CavesBossLevel;
 import com.shatteredpixel.shatteredpixeldungeon.levels.PrisonBossLevel;
 import com.shatteredpixel.shatteredpixeldungeon.items.Amulet;
 import com.shatteredpixel.shatteredpixeldungeon.levels.HallsBossLevel;
@@ -456,8 +459,8 @@ public final class RustFpsScene extends PixelScene {
             lastCampaignWorldX = activeLevelSnapshot.playerX;
             lastCampaignWorldY = activeLevelSnapshot.playerY;
             campaignPositionInitialized = true;
-            if (Dungeon.level instanceof PrisonBossLevel) {
-                // Disable the reserved Tengu slot until the level actually spawns him.
+            if (Dungeon.level instanceof PrisonBossLevel || Dungeon.level instanceof CavesBossLevel) {
+                // Hide reserved bosses and inactive pylons until the original encounter spawns/activates them.
                 syncCampaignChangesToRust(lastCampaignWorldX, lastCampaignWorldY);
             }
         }
@@ -631,6 +634,7 @@ public final class RustFpsScene extends PixelScene {
         Hero hero = Dungeon.hero;
         boolean campaignContentChanged = false;
         Tengu phaseBoss = null;
+        DM300 pendingPylonCharge = null;
         PrisonBossLevel prison = Dungeon.level instanceof PrisonBossLevel
                 ? (PrisonBossLevel)Dungeon.level : null;
         Mob[] originalMobs = activeLevelSnapshot.enemyRefs;
@@ -640,7 +644,8 @@ public final class RustFpsScene extends PixelScene {
             int restoreCount = Math.min(enemyCount, originalMobs.length);
             for (int index = 0; index < restoreCount; index++) {
                 Mob mob = originalMobs[index];
-                if (mob == null || !Dungeon.level.mobs.contains(mob) || !mob.isAlive()) {
+                if (mob == null || !Dungeon.level.mobs.contains(mob) || !mob.isAlive()
+                        || (mob instanceof Pylon && mob.alignment != Char.Alignment.ENEMY)) {
                     continue;
                 }
 
@@ -664,6 +669,25 @@ public final class RustFpsScene extends PixelScene {
                     }
                     continue;
                 }
+                if (mob instanceof DM300 && Dungeon.level instanceof CavesBossLevel) {
+                    DM300 boss = (DM300) mob;
+                    int mobCell = nearestCampaignWalkableCell(state[base], state[base + 1]);
+                    if (mobCell >= 0) boss.pos = mobCell;
+                    if (boss.isSupercharged()) {
+                        // Rust reports damage before legacy invulnerability is reconciled.
+                        if (restoredMobHp != boss.HP || state[base + 3] < 0.5f) {
+                            campaignContentChanged = true;
+                        }
+                        continue;
+                    }
+                    int threshold = boss.nextPylonThreshold();
+                    if (threshold > 0 && restoredMobHp <= threshold) {
+                        boss.HP = threshold;
+                        pendingPylonCharge = boss;
+                        campaignContentChanged = true;
+                        continue;
+                    }
+                }
                 if (state[base + 3] < 0.5f || restoredMobHp <= 0) {
                     int deathCell = mob.pos;
                     mob.HP = 0;
@@ -673,7 +697,8 @@ public final class RustFpsScene extends PixelScene {
                     continue;
                 }
 
-                int mobCell = nearestCampaignWalkableCell(state[base], state[base + 1]);
+                int mobCell = mob instanceof Pylon ? mob.pos
+                        : nearestCampaignWalkableCell(state[base], state[base + 1]);
                 if (mobCell >= 0) {
                     mob.pos = mobCell;
                     if (GameScene.isGameSceneActive() && mob.sprite != null) {
@@ -707,6 +732,9 @@ public final class RustFpsScene extends PixelScene {
         }
         hero.HP = restoredHp;
         applyFpsStatusEffects(hero, state);
+        // Defer activation until every old native slot has been reconciled;
+        // otherwise a newly activated pylon could be mistaken for a dead one.
+        if (pendingPylonCharge != null) pendingPylonCharge.supercharge();
         if (phaseBoss != null) {
             // Progress after mirroring the hero: victory relocates the hero and boss,
             // restores the prison map, drops rewards, and opens the exit.
