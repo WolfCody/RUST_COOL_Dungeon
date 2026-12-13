@@ -14,7 +14,7 @@ use jni::{
 use std::cell::RefCell;
 
 const RANDOM: &str = "com/watabou/utils/Random";
-const ROOM_STRIDE: usize = 8;
+const ROOM_STRIDE: usize = 4;
 
 fn setup_payload(
     facts: &[jint],
@@ -44,9 +44,10 @@ fn setup_payload(
             is_standard: flags & 8 != 0,
             size_factor: row[2],
             connection_weight: usize::try_from(row[3]).map_err(|error| error.to_string())?,
-            is_secret: flags & 16 != 0,
-            is_connection_room: flags & 32 != 0,
-            placement_limits: RoomSizeLimits::new(row[4], row[5], row[6], row[7]),
+            // Branch placement is still handled by Java, so setup does not use these.
+            is_secret: false,
+            is_connection_room: false,
+            placement_limits: RoomSizeLimits::new(1, 1, 1, 1),
         });
     }
     let setup = setup_regular_builder(
@@ -164,12 +165,12 @@ mod tests {
     #[test]
     fn setup_preserves_weighted_shuffle_order_and_room_identity() {
         let facts = [
-            [1, 4, 1, 1, 4, 8, 4, 8],
-            [2, 4, 1, 1, 4, 8, 4, 8],
-            [4, 1, 1, 1, 4, 8, 4, 8],
-            [8, 4, 2, 4, 4, 8, 4, 8],
-            [8, 4, 1, 1, 4, 8, 4, 8],
-            [16, 1, 1, 1, 4, 8, 4, 8],
+            [1, 4, 1, 1],
+            [2, 4, 1, 1],
+            [4, 1, 1, 1],
+            [8, 4, 2, 4],
+            [8, 4, 1, 1],
+            [0, 1, 1, 1],
         ]
         .concat();
         let mut calls = Vec::new();

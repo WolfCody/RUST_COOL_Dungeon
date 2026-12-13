@@ -85,26 +85,25 @@ public abstract class RegularBuilder extends Builder {
 
 	protected ArrayList<Room> multiConnections = new ArrayList<>();
 	protected ArrayList<Room> singleConnections = new ArrayList<>();
+
+	private static final int ROOM_DESCRIPTOR_STRIDE = 4;
 	
 	protected void setupRooms(ArrayList<Room> rooms){
 		for (Room room : rooms) room.setEmpty();
 		RustLibrary.ensureLoaded();
-		int[] descriptors = new int[rooms.size() * 8];
+		// Setup only needs classification and path weights. Leave dimensions to
+		// placement: measuring a shop can generate inventory and advance the RNG.
+		int[] descriptors = new int[rooms.size() * ROOM_DESCRIPTOR_STRIDE];
 		for (int i = 0; i < rooms.size(); i++) {
 			Room room = rooms.get(i);
-			int base = i * 8;
+			StandardRoom standard = room instanceof StandardRoom ? (StandardRoom) room : null;
+			int base = i * ROOM_DESCRIPTOR_STRIDE;
 			descriptors[base] = (room.isEntrance() ? 1 : 0)
 					| (room.isExit() ? 2 : 0) | (room instanceof ShopRoom ? 4 : 0)
-					| (room instanceof StandardRoom ? 8 : 0)
-					| (room instanceof SecretRoom ? 16 : 0)
-					| (room instanceof ConnectionRoom ? 32 : 0);
+					| (standard != null ? 8 : 0);
 			descriptors[base + 1] = room.maxConnections(Room.ALL);
-			descriptors[base + 2] = room instanceof StandardRoom ? ((StandardRoom) room).sizeFactor() : 1;
-			descriptors[base + 3] = room instanceof StandardRoom ? ((StandardRoom) room).connectionWeight() : 1;
-			descriptors[base + 4] = room.minWidth();
-			descriptors[base + 5] = room.maxWidth();
-			descriptors[base + 6] = room.minHeight();
-			descriptors[base + 7] = room.maxHeight();
+			descriptors[base + 2] = standard != null ? standard.sizeFactor() : 1;
+			descriptors[base + 3] = standard != null ? standard.connectionWeight() : 1;
 		}
 		int[] result = nativeSetupRooms(descriptors, pathLength, pathLenJitterChances);
 		entrance = result[0] < 0 ? null : rooms.get(result[0]);
