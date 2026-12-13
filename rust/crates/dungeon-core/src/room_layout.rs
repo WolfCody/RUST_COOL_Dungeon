@@ -107,6 +107,14 @@ impl RoomBounds {
         )
     }
 
+    /// Legacy Room.addNeigbour requires a shared edge with at least one
+    /// non-corner point. Overlapping interiors and corner contacts do not count.
+    pub const fn shares_neighbour_edge(self, other: Self) -> bool {
+        let intersection = self.intersection(other);
+        (intersection.rect_width() == 0 && intersection.rect_height() >= 2)
+            || (intersection.rect_height() == 0 && intersection.rect_width() >= 2)
+    }
+
     /// Room.inside excludes the one-tile perimeter.
     pub const fn inside(self, point: PointI) -> bool {
         point.x > self.left && point.y > self.top && point.x < self.right && point.y < self.bottom
@@ -127,6 +135,20 @@ impl RoomBounds {
     pub const fn from_legacy_bundle(left: i32, top: i32, right: i32, bottom: i32) -> Self {
         Self::new(left, top, right, bottom)
     }
+}
+
+/// Enumerate neighbouring room pairs in the original Builder traversal order.
+/// Existing graph links are applied separately by the caller.
+pub fn neighbour_pairs(bounds: &[RoomBounds]) -> impl Iterator<Item = (usize, usize)> + '_ {
+    bounds.iter().enumerate().flat_map(move |(left, room)| {
+        bounds
+            .iter()
+            .enumerate()
+            .skip(left + 1)
+            .filter_map(move |(right, other)| {
+                room.shares_neighbour_edge(*other).then_some((left, right))
+            })
+    })
 }
 
 /// Door variants retain the declaration order of Room.Door.Type in Java.
@@ -382,11 +404,9 @@ impl RoomGraph {
             return true;
         }
 
-        let intersection = self.rooms[index]
+        if !self.rooms[index]
             .bounds
-            .intersection(self.rooms[other_index].bounds);
-        if !((intersection.rect_width() == 0 && intersection.rect_height() >= 2)
-            || (intersection.rect_height() == 0 && intersection.rect_width() >= 2))
+            .shares_neighbour_edge(self.rooms[other_index].bounds)
         {
             return false;
         }
