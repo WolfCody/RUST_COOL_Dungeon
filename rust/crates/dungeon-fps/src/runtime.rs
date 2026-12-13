@@ -1260,9 +1260,14 @@ mod tests {
             },
         ];
 
-        let frame = game.step(input(STEP, true, &senses, None), collision).unwrap();
+        let frame = game
+            .step(input(STEP, true, &senses, None), collision)
+            .unwrap();
 
-        assert!(frame.damage.iter().any(|event| event.target_died && event.event.target_id == 7));
+        assert!(frame
+            .damage
+            .iter()
+            .any(|event| event.target_died && event.event.target_id == 7));
         assert_eq!(frame.enemies[0].brain.mode, EnemyMode::Dead);
         assert_eq!(frame.enemies[1].brain.mode, EnemyMode::Investigating);
         assert_eq!(
@@ -1295,10 +1300,14 @@ mod tests {
             noise: None,
         }];
 
-        let windup = game.step(input(0.01, false, &senses, None), collision).unwrap();
+        let windup = game
+            .step(input(0.01, false, &senses, None), collision)
+            .unwrap();
         assert_eq!(windup.enemies[0].brain.mode, EnemyMode::WindingUp);
 
-        let hit = game.step(input(STEP, true, &senses, None), collision).unwrap();
+        let hit = game
+            .step(input(STEP, true, &senses, None), collision)
+            .unwrap();
         assert_eq!(hit.damage.len(), 1);
         assert_eq!(hit.enemies[0].brain.mode, EnemyMode::Recovering);
         assert!(!hit.enemies[0].brain.attack_windup_started);
@@ -1311,9 +1320,7 @@ mod tests {
         let map = open_collision();
         let collision = GridCollision::new(20, 20, &map).unwrap();
 
-        let frame = game
-            .step(input(STEP, true, &[], None), collision)
-            .unwrap();
+        let frame = game.step(input(STEP, true, &[], None), collision).unwrap();
 
         assert!(frame.weapon.shot.is_some());
         assert!(frame.damage.is_empty());
