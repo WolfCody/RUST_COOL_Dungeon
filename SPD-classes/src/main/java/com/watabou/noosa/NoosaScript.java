@@ -22,6 +22,7 @@
 package com.watabou.noosa;
 
 import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.graphics.GL20;
 import com.watabou.glscripts.Script;
 import com.watabou.glwrap.Attribute;
 import com.watabou.glwrap.Quad;
@@ -44,6 +45,9 @@ public class NoosaScript extends Script {
 	public Attribute aUV;
 	
 	private Camera lastCamera;
+	private final int[] isolatedVao = new int[1];
+	private int streamVertices;
+	private int streamIndices;
 	
 	public NoosaScript() {
 
@@ -58,90 +62,149 @@ public class NoosaScript extends Script {
 		aXY		= attribute( "aXYZW" );
 		aUV		= attribute( "aUV" );
 
-		Quad.setupIndices();
-		Quad.bindIndices();
+		// Noosa and LibGDX FPS share the context, not vertex-array state.
+		if (Gdx.gl30 != null) {
+			Gdx.gl30.glGenVertexArrays(1, isolatedVao, 0);
+			streamVertices = Gdx.gl.glGenBuffer();
+			streamIndices = Gdx.gl.glGenBuffer();
+			Gdx.gl30.glBindVertexArray(isolatedVao[0]);
+			Quad.setupIndices();
+			Gdx.gl30.glBindVertexArray(0);
+		} else {
+			Quad.setupIndices();
+			Quad.bindIndices();
+		}
 		
 	}
 	
 	@Override
 	public void use() {
-		
 		super.use();
-		
-		aXY.enable();
-		aUV.enable();
-		
+		lastCamera = null;
+		if (Gdx.gl30 == null) {
+			aXY.enable();
+			aUV.enable();
+		}
 	}
 
-	public void drawElements( FloatBuffer vertices, ShortBuffer indices, int size ) {
-
-		((Buffer)vertices).position( 0 );
-		aXY.vertexPointer( 2, 4, vertices );
-
-		((Buffer)vertices).position( 2 );
-		aUV.vertexPointer( 2, 4, vertices );
-
-		Quad.releaseIndices();
-		Gdx.gl20.glDrawElements( Gdx.gl20.GL_TRIANGLES, size, Gdx.gl20.GL_UNSIGNED_SHORT, indices );
+	/** Bind only Noosa's attributes; never inherit a LibGDX mesh VAO. */
+	private void beginIsolatedDraw() {
+		Gdx.gl30.glBindVertexArray(isolatedVao[0]);
+		aXY.enable();
+		aUV.enable();
 		Quad.bindIndices();
 	}
 
-	public void drawQuad( FloatBuffer vertices ) {
-
-		((Buffer)vertices).position( 0 );
-		aXY.vertexPointer( 2, 4, vertices );
-
-		((Buffer)vertices).position( 2 );
-		aUV.vertexPointer( 2, 4, vertices );
-		
-		Gdx.gl20.glDrawElements( Gdx.gl20.GL_TRIANGLES, Quad.SIZE, Gdx.gl20.GL_UNSIGNED_SHORT, 0 );
+	private void endIsolatedDraw() {
+		Gdx.gl.glBindBuffer(GL20.GL_ARRAY_BUFFER, 0);
+		Gdx.gl30.glBindVertexArray(0);
 	}
 
-	public void drawQuad( Vertexbuffer buffer ) {
-
-		buffer.updateGLData();
-
-		buffer.bind();
-
-		aXY.vertexBuffer( 2, 4, 0 );
-		aUV.vertexBuffer( 2, 4, 2 );
-
-		buffer.release();
-		
-		Gdx.gl20.glDrawElements( Gdx.gl20.GL_TRIANGLES, Quad.SIZE, Gdx.gl20.GL_UNSIGNED_SHORT, 0 );
+	private void streamClientVertices(FloatBuffer vertices, int floats) {
+		if (floats < 0 || floats > vertices.limit() || floats % 4 != 0) {
+			throw new IllegalArgumentException("Invalid Noosa vertex range");
+		}
+		FloatBuffer upload = vertices.duplicate();
+		((Buffer)upload).position(0);
+		((Buffer)upload).limit(floats);
+		Gdx.gl.glBindBuffer(GL20.GL_ARRAY_BUFFER, streamVertices);
+		Gdx.gl.glBufferData(GL20.GL_ARRAY_BUFFER, floats * Float.BYTES, upload, GL20.GL_STREAM_DRAW);
+		aXY.vertexBuffer(2, 4, 0);
+		aUV.vertexBuffer(2, 4, 2);
 	}
-	
-	public void drawQuadSet( FloatBuffer vertices, int size ) {
-		
-		if (size == 0) {
+
+	public void drawElements(FloatBuffer vertices, ShortBuffer indices, int size) {
+		if (size == 0) return;
+		if (size < 0 || size > indices.remaining() || vertices.limit() % 4 != 0) {
+			throw new IllegalArgumentException("Invalid Noosa indexed draw");
+		}
+		if (Gdx.gl30 != null) {
+			ShortBuffer upload = indices.duplicate();
+			((Buffer)upload).limit(upload.position() + size);
+			for (int i = upload.position(); i < upload.limit(); i++) {
+				if ((upload.get(i) & 0xffff) >= vertices.limit() / 4) {
+					throw new IllegalArgumentException("Noosa index exceeds vertex range");
+				}
+			}
+			beginIsolatedDraw();
+			try {
+				streamClientVertices(vertices, vertices.limit());
+				Gdx.gl.glBindBuffer(GL20.GL_ELEMENT_ARRAY_BUFFER, streamIndices);
+				Gdx.gl.glBufferData(GL20.GL_ELEMENT_ARRAY_BUFFER, size * Short.BYTES, upload, GL20.GL_STREAM_DRAW);
+				Gdx.gl.glDrawElements(GL20.GL_TRIANGLES, size, GL20.GL_UNSIGNED_SHORT, 0);
+			} finally {
+				endIsolatedDraw();
+			}
 			return;
 		}
-
-		((Buffer)vertices).position( 0 );
-		aXY.vertexPointer( 2, 4, vertices );
-
-		((Buffer)vertices).position( 2 );
-		aUV.vertexPointer( 2, 4, vertices );
-		
-		Gdx.gl20.glDrawElements( Gdx.gl20.GL_TRIANGLES, Quad.SIZE * size, Gdx.gl20.GL_UNSIGNED_SHORT, 0 );
+		((Buffer)vertices).position(0);
+		aXY.vertexPointer(2, 4, vertices);
+		((Buffer)vertices).position(2);
+		aUV.vertexPointer(2, 4, vertices);
+		Quad.releaseIndices();
+		Gdx.gl20.glDrawElements(GL20.GL_TRIANGLES, size, GL20.GL_UNSIGNED_SHORT, indices);
+		Quad.bindIndices();
 	}
 
-	public void drawQuadSet( Vertexbuffer buffer, int length, int offset ){
+	public void drawQuad(FloatBuffer vertices) {
+		drawQuadSet(vertices, 1);
+	}
 
-		if (length == 0) {
+	public void drawQuad(Vertexbuffer buffer) {
+		drawQuadSet(buffer, 1, 0);
+	}
+
+	public void drawQuadSet(FloatBuffer vertices, int size) {
+		if (size == 0) return;
+		// Four vertices per quad; unsigned-short indices can address 65536 vertices.
+		if (size < 0 || size > 16384 || size > vertices.limit() / 16) {
+			throw new IllegalArgumentException("Invalid Noosa quad vertex count");
+		}
+		if (Gdx.gl30 != null) {
+			beginIsolatedDraw();
+			try {
+				streamClientVertices(vertices, size * 16);
+				Gdx.gl.glDrawElements(GL20.GL_TRIANGLES, Quad.SIZE * size, GL20.GL_UNSIGNED_SHORT, 0);
+			} finally {
+				endIsolatedDraw();
+			}
 			return;
 		}
+		((Buffer)vertices).position(0);
+		aXY.vertexPointer(2, 4, vertices);
+		((Buffer)vertices).position(2);
+		aUV.vertexPointer(2, 4, vertices);
+		Quad.bindIndices();
+		Gdx.gl20.glDrawElements(GL20.GL_TRIANGLES, Quad.SIZE * size, GL20.GL_UNSIGNED_SHORT, 0);
+	}
 
-		buffer.updateGLData();
+	public void drawQuadSet(Vertexbuffer buffer, int length, int offset) {
+		if (length == 0) return;
+		boolean isolated = Gdx.gl30 != null;
+		if (isolated) beginIsolatedDraw();
+		try {
+			buffer.updateGLData();
+			buffer.bind();
+			aXY.vertexBuffer(2, 4, 0);
+			aUV.vertexBuffer(2, 4, 2);
+			buffer.release();
+			Quad.bindIndices();
+			Gdx.gl20.glDrawElements(GL20.GL_TRIANGLES, Quad.SIZE * length,
+					GL20.GL_UNSIGNED_SHORT, Quad.SIZE * Short.BYTES * offset);
+		} finally {
+			if (isolated) endIsolatedDraw();
+		}
+	}
 
-		buffer.bind();
-
-		aXY.vertexBuffer( 2, 4, 0 );
-		aUV.vertexBuffer( 2, 4, 2 );
-
-		buffer.release();
-		
-		Gdx.gl20.glDrawElements( Gdx.gl20.GL_TRIANGLES, Quad.SIZE * length, Gdx.gl20.GL_UNSIGNED_SHORT, Quad.SIZE * Short.SIZE/8 * offset );
+	@Override
+	public void delete() {
+		if (Gdx.gl30 != null && isolatedVao[0] != 0) {
+			Gdx.gl30.glDeleteVertexArrays(1, isolatedVao, 0);
+			isolatedVao[0] = 0;
+			Gdx.gl.glDeleteBuffer(streamVertices);
+			Gdx.gl.glDeleteBuffer(streamIndices);
+		}
+		super.delete();
 	}
 
 	//a static brightness multiplier that is applied to all color math

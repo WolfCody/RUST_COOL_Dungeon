@@ -197,6 +197,11 @@ public class RenderedText extends Image {
 
 		@Override
 		public void draw(Texture texture, float[] spriteVertices, int offset, int count) {
+			if (count == 0) return;
+			if (offset < 0 || count < 0 || count % 20 != 0
+					|| offset > spriteVertices.length - count) {
+				throw new IllegalArgumentException("Invalid bitmap font vertex range");
+			}
 			Visual v = textBeingRendered;
 			
 			FloatBuffer toOpenGL;
@@ -208,7 +213,7 @@ public class RenderedText extends Image {
 				buffers.put(count/20, toOpenGL);
 			}
 			
-			for (int i = 0; i < count; i += 20){
+			for (int i = offset; i < offset + count; i += 20){
 				
 				vertices[0]     = spriteVertices[i+0];
 				vertices[1]     = spriteVertices[i+1];
