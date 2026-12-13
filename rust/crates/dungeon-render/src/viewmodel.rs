@@ -2791,22 +2791,31 @@ fn rotate3(value: Vec3, axis: Vec3, angle: f32) -> Vec3 {
     )
 }
 
+impl ViewmodelPose {
+    /// The only pose inputs that deform the model-space GLES vertex stream.
+    /// Keep this key in sync with the per-part animations below. Camera/recoil
+    /// matrices and muzzle flash are presented separately, even on cache hits.
+    pub fn gpu_geometry_key(self) -> Result<[u32; 2], ViewmodelError> {
+        if !self.recoil.is_finite()
+            || !self.bob_phase.is_finite()
+            || !self.camera_pitch.is_finite()
+            || !self.camera_yaw_sway.is_finite()
+            || !self.reload_progress.is_finite()
+            || !self.bolt_cycle.is_finite()
+            || !self.muzzle_flash.is_finite()
+        {
+            return Err(ViewmodelError::NonFinitePose);
+        }
+        Ok([self.reload_progress.to_bits(), self.bolt_cycle.to_bits()])
+    }
+}
+
 fn render_mesh_viewmodel_gpu(
     mesh: &ViewmodelMesh,
     pose: ViewmodelPose,
     output: &mut [f32],
 ) -> Result<usize, ViewmodelError> {
-    if !pose.recoil.is_finite()
-        || !pose.bob_phase.is_finite()
-        || !pose.camera_pitch.is_finite()
-        || !pose.camera_yaw_sway.is_finite()
-        || !pose.reload_progress.is_finite()
-        || !pose.bolt_cycle.is_finite()
-        || !pose.muzzle_flash.is_finite()
-    {
-        return Err(ViewmodelError::NonFinitePose);
-    }
-
+    pose.gpu_geometry_key()?;
     let required = mesh
         .triangles
         .len()
@@ -2902,6 +2911,58 @@ pub fn camera_pose_from_fps(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gpu_geometry_key_agrees_with_the_vertex_bytes_for_both_weapons() {
+        let required = fps_viewmodel_triangle_count().unwrap() * 3 * GPU_VIEWMODEL_VERTEX_STRIDE
+            + GPU_VIEWMODEL_METADATA_FLOATS;
+        let mut expected = vec![0.0; required];
+        let mut actual = vec![0.0; required];
+
+        for render in [render_ak47_viewmodel_gpu, render_saiga12_viewmodel_gpu] {
+            for (reload_progress, bolt_cycle) in [(0.0, 0.0), (0.32, 0.2), (0.82, 1.0)] {
+                let before = ViewmodelPose {
+                    reload_progress,
+                    bolt_cycle,
+                    ..ViewmodelPose::default()
+                };
+                let after = ViewmodelPose {
+                    recoil: 0.8,
+                    bob_phase: 3.1,
+                    camera_pitch: -0.6,
+                    camera_yaw_sway: 0.09,
+                    muzzle_flash: 0.7,
+                    ..before
+                };
+                assert_eq!(before.gpu_geometry_key(), after.gpu_geometry_key());
+                assert_eq!(
+                    render(before, &mut expected).unwrap(),
+                    render(after, &mut actual).unwrap()
+                );
+                assert!(expected
+                    .iter()
+                    .zip(&actual)
+                    .all(|(a, b)| a.to_bits() == b.to_bits()));
+            }
+
+            let idle = ViewmodelPose::default();
+            render(idle, &mut expected).unwrap();
+            for animated in [
+                ViewmodelPose {
+                    reload_progress: 0.36,
+                    ..idle
+                },
+                ViewmodelPose {
+                    bolt_cycle: 0.7,
+                    ..idle
+                },
+            ] {
+                assert_ne!(idle.gpu_geometry_key(), animated.gpu_geometry_key());
+                render(animated, &mut actual).unwrap();
+                assert_ne!(expected, actual);
+            }
+        }
+    }
 
     #[test]
     fn imported_paws_contact_both_guns_instead_of_floating() {

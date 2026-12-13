@@ -84,8 +84,10 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int MAX_RENDERED_CASINGS = 12;
     public static final int CASING_RENDER_DATA_START = SHOT_TRACER_DATA_START + SHOT_TRACER_DATA_STRIDE;
     public static final int CASING_RENDER_DATA_STRIDE = 8;
-    public static final int STATE_FLOATS = CASING_RENDER_DATA_START
+    /** Revision of the persistent model-space weapon vertex array for this Rust session. */
+    public static final int WEAPON_GEOMETRY_REVISION = CASING_RENDER_DATA_START
             + MAX_RENDERED_CASINGS * CASING_RENDER_DATA_STRIDE;
+    public static final int STATE_FLOATS = WEAPON_GEOMETRY_REVISION + 1;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
@@ -268,6 +270,7 @@ public final class RustFpsBridge implements AutoCloseable {
         return doorPanelData;
     }
 
+    /** Read-only view of a persistent array; Rust rewrites it when the mesh revision changes. */
     public float[] ak47GpuVertices() {
         return ak47GpuVertices;
     }

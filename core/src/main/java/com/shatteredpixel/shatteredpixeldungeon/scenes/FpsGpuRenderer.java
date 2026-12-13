@@ -388,6 +388,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private int sceneHeight = -1;
     private float postTime;
     private boolean firstRenderCompleted;
+    private float[] uploadedWeaponVertices;
+    private int uploadedWeaponRevision = -1;
 
     public FpsGpuRenderer(FpsLevelSnapshot snapshot) {
         com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: creating world shader");
@@ -506,8 +508,14 @@ public final class FpsGpuRenderer implements AutoCloseable {
         uploadWorldIfChanged(worldVertices, floorTileVisuals, wallTileVisuals);
         if (weaponMesh == null) {
             weaponMesh = createDynamicWorldMesh(weaponVertexCount);
+            uploadedWeaponVertices = null;
         }
-        weaponMesh.setVertices(weaponVertices, 0, weaponFloatCount);
+        int weaponRevision = (int)state[RustFpsBridge.WEAPON_GEOMETRY_REVISION];
+        if (uploadedWeaponVertices != weaponVertices || uploadedWeaponRevision != weaponRevision) {
+            weaponMesh.setVertices(weaponVertices, 0, weaponFloatCount);
+            uploadedWeaponVertices = weaponVertices;
+            uploadedWeaponRevision = weaponRevision;
+        }
 
         int targetHeight = chooseLowResolutionHeight(screenWidth, screenHeight);
         ensureSceneBuffer(WORLD_WIDTH, targetHeight);
@@ -2712,6 +2720,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         if (weaponMesh != null) {
             weaponMesh.dispose();
         }
+        uploadedWeaponVertices = null;
         if (sceneBuffer != null) {
             sceneBuffer.dispose();
         }
