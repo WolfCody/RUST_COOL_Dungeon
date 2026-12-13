@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Low-poly first-person weapon viewmodel loading and perspective projection.
 //!
-//! AK-102 and Saiga-12 geometry are authored from original low-poly primitives.
-//! Rust owns the receiver/bolt/magazine parts, reload motion, black-wolf paws,
-//! flat shading, face culling and per-vertex perspective depth. Android uploads
+//! AK-102 and Saiga-12 geometry load from original low-poly OBJ assets with defensive procedural fallbacks.
+//! Rust owns the receiver/bolt/magazine parts, reload motion, imported black-wolf
+//! arms, flat shading, face culling and per-vertex perspective depth. Android uploads
 //! the model-space mesh to a dedicated depth-tested GLES foreground pass.
 
 use std::sync::OnceLock;
@@ -11,7 +11,7 @@ use std::sync::OnceLock;
 use crate::camera::{CameraPose, Vec3};
 
 pub const VIEWMODEL_FLOATS_PER_TRIANGLE: usize = 12;
-/// Shared local-axis contract for the AK/Saiga viewmodel and attached wolf paws.
+/// Shared local-axis contract for the AK/Saiga viewmodel and attached wolf arms.
 /// +X runs stock-to-muzzle, +Y is up, and +Z is weapon width.
 pub const VIEWMODEL_FORWARD_AXIS: [f32; 3] = [1.0, 0.0, 0.0];
 pub const VIEWMODEL_UP_AXIS: [f32; 3] = [0.0, 1.0, 0.0];
@@ -28,7 +28,6 @@ enum MeshPart {
     Receiver,
     Bolt,
     Magazine,
-    Paws,
     GripPaw,
     SupportPaw,
     Flashlight,
@@ -76,6 +75,7 @@ pub enum ViewmodelError {
     NonFinitePose,
     OutputBufferTooSmall,
     InvalidObjAsset,
+    InvalidWolfArmAsset,
 }
 
 impl core::fmt::Display for ViewmodelError {
@@ -85,6 +85,7 @@ impl core::fmt::Display for ViewmodelError {
             Self::NonFinitePose => f.write_str("viewmodel pose contains a non-finite value"),
             Self::OutputBufferTooSmall => f.write_str("viewmodel output buffer is too small"),
             Self::InvalidObjAsset => f.write_str("embedded AK-102 OBJ asset is invalid"),
+            Self::InvalidWolfArmAsset => f.write_str("embedded Black Wolf arm asset is invalid"),
         }
     }
 }
@@ -113,6 +114,7 @@ struct ViewmodelMesh {
 
 static AK47_MESH: OnceLock<Result<ViewmodelMesh, ViewmodelError>> = OnceLock::new();
 static SAIGA12_MESH: OnceLock<Result<ViewmodelMesh, ViewmodelError>> = OnceLock::new();
+static BLACK_WOLF_ARM_MESH: OnceLock<Result<Vec<MeshTriangle>, ViewmodelError>> = OnceLock::new();
 
 fn ak47_mesh() -> Result<&'static ViewmodelMesh, ViewmodelError> {
     match AK47_MESH.get_or_init(build_ak102_mesh) {
@@ -194,14 +196,12 @@ fn append_box(
         triangles.push(MeshTriangle {
             points: [corners[face[0]], corners[face[1]], corners[face[2]]],
             base_color: face_color,
-            part: MeshPart::Paws,
+            part: MeshPart::Receiver,
         });
     }
 }
 
-/// Two articulated-looking, low-poly black-wolf paws built in the weapon's local space.
-/// They are deliberately part of the same viewmodel mesh, so every camera/recoil/reload
-/// transform is shared with the rifle. No outline or white material is generated.
+/// Append an outward-facing triangle to a weapon or operator sub-mesh.
 fn append_part_triangle(
     triangles: &mut Vec<MeshTriangle>,
     mut points: [[f32; 3]; 3],
@@ -244,177 +244,252 @@ fn append_part_triangle(
     });
 }
 
-fn append_oriented_triangle(
-    triangles: &mut Vec<MeshTriangle>,
-    points: [[f32; 3]; 3],
-    color: [f32; 3],
-    interior_reference: [f32; 3],
-) {
-    append_part_triangle(triangles, points, color, interior_reference, MeshPart::Paws);
+const BLACK_WOLF_ARMS_B64: &str = include_str!("../assets/models/black_wolf/arms_v1.b64");
+const BLACK_WOLF_ARM_RIGHT_TRIANGLES: usize = 461;
+const BLACK_WOLF_ARM_LEFT_TRIANGLES: usize = 459;
+const BLACK_WOLF_ARM_TRIANGLES: usize =
+    BLACK_WOLF_ARM_RIGHT_TRIANGLES + BLACK_WOLF_ARM_LEFT_TRIANGLES;
+const BLACK_WOLF_ARM_RECORD_BYTES: usize = 10;
+
+/// Decode the small, self-contained base64 asset without adding a runtime dependency.
+fn decode_arm_base64(input: &str) -> Result<Vec<u8>, ViewmodelError> {
+    let mut output = Vec::with_capacity(input.len() * 3 / 4);
+    let mut accumulator = 0_u32;
+    let mut bits = 0_u32;
+
+    for byte in input.bytes() {
+        let value = match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' => break,
+            b' ' | b'\n' | b'\r' | b'\t' => continue,
+            _ => return Err(ViewmodelError::InvalidWolfArmAsset),
+        };
+        accumulator = (accumulator << 6) | u32::from(value);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            output.push((accumulator >> bits) as u8);
+            accumulator &= (1_u32 << bits) - 1;
+        }
+    }
+
+    if output.is_empty() || bits >= 6 {
+        return Err(ViewmodelError::InvalidWolfArmAsset);
+    }
+    Ok(output)
 }
 
-/// Rounded low-poly palm/joint volume. Winding is corrected from the ellipsoid
-/// centre so the mesh remains valid under the viewmodel's GL_CCW convention.
-/// Add a two-triangle, irregular graphite surface patch to the visible
-/// forearm surface. Flat patches keep the operator detail low-poly and bounded.
-fn append_surface_patch(
-    triangles: &mut Vec<MeshTriangle>,
-    center: [f32; 3],
-    half_extents: [f32; 2],
-    color: [f32; 3],
-    interior_reference: [f32; 3],
-) {
-    let [x, y, z] = center;
-    let [half_width, half_height] = half_extents;
-    let points = [
-        [x - half_width, y - half_height * 0.55, z],
-        [x + half_width * 0.72, y - half_height, z],
-        [x + half_width, y + half_height * 0.62, z],
-        [x - half_width * 0.68, y + half_height, z],
-    ];
-    append_part_triangle(
-        triangles,
-        [points[0], points[1], points[2]],
-        color,
-        interior_reference,
-        MeshPart::Paws,
+/// Expand the compact LZSS stream used by the baked arm asset.
+/// A set flag bit is a (distance, length) pair; a clear bit is one literal byte.
+fn decompress_arm_lzss(input: &[u8]) -> Result<Vec<u8>, ViewmodelError> {
+    if input.get(0..4) != Some(&b"BWZ1"[..]) || input.len() < 8 {
+        return Err(ViewmodelError::InvalidWolfArmAsset);
+    }
+    let expected = u32::from_le_bytes([input[4], input[5], input[6], input[7]]) as usize;
+    if expected == 0 || expected > 32 * 1024 {
+        return Err(ViewmodelError::InvalidWolfArmAsset);
+    }
+
+    let mut cursor = 8;
+    let mut output = Vec::with_capacity(expected);
+    while output.len() < expected {
+        let flags = *input
+            .get(cursor)
+            .ok_or(ViewmodelError::InvalidWolfArmAsset)?;
+        cursor += 1;
+
+        for bit in 0..8 {
+            if output.len() >= expected {
+                break;
+            }
+            if flags & (1 << bit) != 0 {
+                let pair = input
+                    .get(cursor..cursor + 2)
+                    .ok_or(ViewmodelError::InvalidWolfArmAsset)?;
+                cursor += 2;
+                let code = u16::from_le_bytes([pair[0], pair[1]]);
+                let distance = usize::from(code & 0x0fff) + 1;
+                let length = usize::from(code >> 12) + 3;
+                if distance > output.len() || output.len() + length > expected {
+                    return Err(ViewmodelError::InvalidWolfArmAsset);
+                }
+                for _ in 0..length {
+                    let source = output.len() - distance;
+                    let byte = output[source];
+                    output.push(byte);
+                }
+            } else {
+                let literal = *input
+                    .get(cursor)
+                    .ok_or(ViewmodelError::InvalidWolfArmAsset)?;
+                cursor += 1;
+                output.push(literal);
+            }
+        }
+    }
+
+    if cursor != input.len() {
+        return Err(ViewmodelError::InvalidWolfArmAsset);
+    }
+    Ok(output)
+}
+
+fn read_arm_u16(data: &[u8], cursor: &mut usize) -> Result<u16, ViewmodelError> {
+    let end = (*cursor)
+        .checked_add(2)
+        .ok_or(ViewmodelError::InvalidWolfArmAsset)?;
+    let bytes = data
+        .get(*cursor..end)
+        .ok_or(ViewmodelError::InvalidWolfArmAsset)?;
+    *cursor = end;
+    Ok(u16::from_le_bytes([bytes[0], bytes[1]]))
+}
+
+fn read_arm_f32(data: &[u8], cursor: &mut usize) -> Result<f32, ViewmodelError> {
+    let end = (*cursor)
+        .checked_add(4)
+        .ok_or(ViewmodelError::InvalidWolfArmAsset)?;
+    let bytes = data
+        .get(*cursor..end)
+        .ok_or(ViewmodelError::InvalidWolfArmAsset)?;
+    *cursor = end;
+    Ok(f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+}
+
+fn decode_black_wolf_arm_mesh() -> Result<Vec<MeshTriangle>, ViewmodelError> {
+    let compressed = decode_arm_base64(BLACK_WOLF_ARMS_B64)?;
+    let data = decompress_arm_lzss(&compressed)?;
+    if data.get(0..4) != Some(&b"BWAR"[..]) {
+        return Err(ViewmodelError::InvalidWolfArmAsset);
+    }
+
+    let mut cursor = 4;
+    let version = read_arm_u16(&data, &mut cursor)?;
+    let right_count = usize::from(read_arm_u16(&data, &mut cursor)?);
+    let left_count = usize::from(read_arm_u16(&data, &mut cursor)?);
+    let palette_count = usize::from(
+        *data
+            .get(cursor)
+            .ok_or(ViewmodelError::InvalidWolfArmAsset)?,
     );
-    append_part_triangle(
-        triangles,
-        [points[0], points[2], points[3]],
-        color,
-        interior_reference,
-        MeshPart::Paws,
-    );
-}
+    cursor += 1;
 
-fn append_ellipsoid(
-    triangles: &mut Vec<MeshTriangle>,
-    center: [f32; 3],
-    radii: [f32; 3],
-    color: [f32; 3],
-) {
-    const LATITUDE_SEGMENTS: usize = 4;
-    const LONGITUDE_SEGMENTS: usize = 8;
-    let mut rings = vec![[[0.0_f32; 3]; LONGITUDE_SEGMENTS]; LATITUDE_SEGMENTS + 1];
-
-    for (latitude, ring) in rings.iter_mut().enumerate() {
-        let phi = core::f32::consts::PI * latitude as f32 / LATITUDE_SEGMENTS as f32;
-        let sin_phi = phi.sin();
-        let cos_phi = phi.cos();
-        for (longitude, vertex) in ring.iter_mut().enumerate() {
-            let theta = core::f32::consts::TAU * longitude as f32 / LONGITUDE_SEGMENTS as f32;
-            *vertex = [
-                center[0] + radii[0] * sin_phi * theta.cos(),
-                center[1] + radii[1] * cos_phi,
-                center[2] + radii[2] * sin_phi * theta.sin(),
-            ];
-        }
+    if version != 1
+        || right_count != BLACK_WOLF_ARM_RIGHT_TRIANGLES
+        || left_count != BLACK_WOLF_ARM_LEFT_TRIANGLES
+        || palette_count != 16
+    {
+        return Err(ViewmodelError::InvalidWolfArmAsset);
     }
 
-    for latitude in 0..LATITUDE_SEGMENTS {
-        for longitude in 0..LONGITUDE_SEGMENTS {
-            let next = (longitude + 1) % LONGITUDE_SEGMENTS;
-            let a = rings[latitude][longitude];
-            let b = rings[latitude + 1][longitude];
-            let c = rings[latitude + 1][next];
-            let d = rings[latitude][next];
-            append_oriented_triangle(triangles, [a, b, c], color, center);
-            append_oriented_triangle(triangles, [a, c, d], color, center);
-        }
+    let mut minimum = [0.0_f32; 3];
+    let mut scale = [0.0_f32; 3];
+    for value in &mut minimum {
+        *value = read_arm_f32(&data, &mut cursor)?;
     }
-}
-
-/// A gently tapered, eight-sided low-poly segment with rounded joints.
-fn append_tapered_segment(
-    triangles: &mut Vec<MeshTriangle>,
-    start: [f32; 3],
-    end: [f32; 3],
-    start_radius: f32,
-    end_radius: f32,
-    color: [f32; 3],
-) {
-    const SIDES: usize = 6;
-    const RING_T: [f32; 3] = [0.0, 0.5, 1.0];
-    let axis = normalize([end[0] - start[0], end[1] - start[1], end[2] - start[2]]);
-    let reference = if axis[2].abs() > 0.86 {
-        [1.0, 0.0, 0.0]
-    } else {
-        [0.0, 0.0, 1.0]
-    };
-    let basis_u = normalize(cross(axis, reference));
-    let basis_v = normalize(cross(axis, basis_u));
-    let mut rings = vec![[[0.0_f32; 3]; SIDES]; RING_T.len()];
-
-    for (ring, t) in rings.iter_mut().zip(RING_T.iter().copied()) {
-        let radius = start_radius + (end_radius - start_radius) * t;
-        let center = [
-            start[0] + (end[0] - start[0]) * t,
-            start[1] + (end[1] - start[1]) * t,
-            start[2] + (end[2] - start[2]) * t,
-        ];
-        for (side, vertex) in ring.iter_mut().enumerate() {
-            let angle = core::f32::consts::TAU * side as f32 / SIDES as f32;
-            *vertex = [
-                center[0] + (basis_u[0] * angle.cos() + basis_v[0] * angle.sin()) * radius,
-                center[1] + (basis_u[1] * angle.cos() + basis_v[1] * angle.sin()) * radius,
-                center[2] + (basis_u[2] * angle.cos() + basis_v[2] * angle.sin()) * radius,
-            ];
-        }
+    for value in &mut scale {
+        *value = read_arm_f32(&data, &mut cursor)?;
+    }
+    if minimum.iter().any(|value| !value.is_finite())
+        || scale
+            .iter()
+            .any(|value| !value.is_finite() || *value <= 0.0)
+    {
+        return Err(ViewmodelError::InvalidWolfArmAsset);
     }
 
-    for (ring, next_ring) in rings.windows(2).enumerate() {
-        let middle_t = (RING_T[ring] + RING_T[ring + 1]) * 0.5;
-        let interior = [
-            start[0] + (end[0] - start[0]) * middle_t,
-            start[1] + (end[1] - start[1]) * middle_t,
-            start[2] + (end[2] - start[2]) * middle_t,
-        ];
-        for (side, a) in next_ring[0].iter().copied().enumerate() {
-            let next = (side + 1) % SIDES;
-            let b = next_ring[1][side];
-            let c = next_ring[1][next];
-            let d = next_ring[0][next];
-            append_oriented_triangle(triangles, [a, b, c], color, interior);
-            append_oriented_triangle(triangles, [a, c, d], color, interior);
-        }
-    }
-
-    let start_inside = [
-        start[0] + axis[0] * 0.01,
-        start[1] + axis[1] * 0.01,
-        start[2] + axis[2] * 0.01,
-    ];
-    let end_inside = [
-        end[0] - axis[0] * 0.01,
-        end[1] - axis[1] * 0.01,
-        end[2] - axis[2] * 0.01,
-    ];
-    for side in 0..SIDES {
-        let next = (side + 1) % SIDES;
-        append_oriented_triangle(
-            triangles,
-            [start, rings[0][side], rings[0][next]],
-            color,
-            start_inside,
-        );
-        append_oriented_triangle(
-            triangles,
+    let palette_bytes = palette_count * 3;
+    let palette_data = data
+        .get(cursor..cursor + palette_bytes)
+        .ok_or(ViewmodelError::InvalidWolfArmAsset)?;
+    cursor += palette_bytes;
+    let palette = palette_data
+        .chunks_exact(3)
+        .map(|rgb| {
             [
-                end,
-                rings[RING_T.len() - 1][next],
-                rings[RING_T.len() - 1][side],
-            ],
-            color,
-            end_inside,
-        );
+                f32::from(rgb[0]) / 255.0,
+                f32::from(rgb[1]) / 255.0,
+                f32::from(rgb[2]) / 255.0,
+            ]
+        })
+        .collect::<Vec<_>>();
+
+    let expected_records = right_count + left_count;
+    if data.len() != cursor + expected_records * BLACK_WOLF_ARM_RECORD_BYTES {
+        return Err(ViewmodelError::InvalidWolfArmAsset);
     }
+
+    let mut triangles = Vec::with_capacity(BLACK_WOLF_ARM_TRIANGLES);
+    for (part, count) in [
+        (MeshPart::GripPaw, right_count),
+        (MeshPart::SupportPaw, left_count),
+    ] {
+        for _ in 0..count {
+            let mut points = [[0.0_f32; 3]; 3];
+            for point in &mut points {
+                for axis in 0..3 {
+                    let quantized = f32::from(
+                        *data
+                            .get(cursor)
+                            .ok_or(ViewmodelError::InvalidWolfArmAsset)?,
+                    );
+                    cursor += 1;
+                    point[axis] = minimum[axis] + quantized * scale[axis];
+                }
+            }
+            let color_index = usize::from(
+                *data
+                    .get(cursor)
+                    .ok_or(ViewmodelError::InvalidWolfArmAsset)?,
+            );
+            cursor += 1;
+            let base_color = *palette
+                .get(color_index)
+                .ok_or(ViewmodelError::InvalidWolfArmAsset)?;
+
+            let edge_a = [
+                points[1][0] - points[0][0],
+                points[1][1] - points[0][1],
+                points[1][2] - points[0][2],
+            ];
+            let edge_b = [
+                points[2][0] - points[0][0],
+                points[2][1] - points[0][1],
+                points[2][2] - points[0][2],
+            ];
+            let normal = cross(edge_a, edge_b);
+            let normal_length_squared =
+                normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2];
+            if !points.iter().flatten().all(|value| value.is_finite())
+                || normal_length_squared <= 1.0e-10
+            {
+                return Err(ViewmodelError::InvalidWolfArmAsset);
+            }
+
+            triangles.push(MeshTriangle {
+                points,
+                base_color,
+                part,
+            });
+        }
+    }
+
+    if cursor != data.len() || triangles.len() != BLACK_WOLF_ARM_TRIANGLES {
+        return Err(ViewmodelError::InvalidWolfArmAsset);
+    }
+    Ok(triangles)
 }
 
-/// Add the small, recognizable mechanical features that define a tactical AK:
-/// stepped dust cover, receiver pins, ribbed handguard, iron sights, gas tube,
-/// front sight block and a vented muzzle brake. The mesh remains intentionally
-/// low-poly and authored from the receiver's shared +X/+Y/+Z local axes.
+fn append_black_wolf_arms(triangles: &mut Vec<MeshTriangle>) -> Result<(), ViewmodelError> {
+    let arms = BLACK_WOLF_ARM_MESH.get_or_init(decode_black_wolf_arm_mesh);
+    triangles.extend_from_slice(arms.as_ref().map_err(|error| *error)?);
+    Ok(())
+}
+
 fn append_weapon_box_part(
     triangles: &mut Vec<MeshTriangle>,
     center: [f32; 3],
@@ -793,277 +868,6 @@ fn append_ak102_detail_geometry(triangles: &mut Vec<MeshTriangle>) {
     );
 }
 
-/// Two low-poly black-wolf paws built in the rifle's local space.
-/// Rounded forearms and palms replace the block-shaped first pass; all digits
-/// and claws are tapered segments, with no white outline or bright materials.
-fn append_wolf_paws(triangles: &mut Vec<MeshTriangle>) {
-    const FUR: [f32; 3] = [0.032, 0.036, 0.043];
-    const FUR_LIGHT: [f32; 3] = [0.050, 0.055, 0.064];
-    const FUR_DARK: [f32; 3] = [0.020, 0.023, 0.028];
-    const CLAW: [f32; 3] = [0.082, 0.090, 0.102];
-    const GRAPHITE_SLEEVE: [f32; 3] = [0.035, 0.041, 0.050];
-    const GRAPHITE_MID: [f32; 3] = [0.046, 0.054, 0.065];
-    const GRAPHITE_DARK: [f32; 3] = [0.020, 0.024, 0.030];
-    const GRAPHITE_LIGHT: [f32; 3] = [0.062, 0.071, 0.084];
-
-    let mut grip_paw = Vec::new();
-
-    // Upper arm continues the graphite sleeve toward the lower-right frame edge.
-    append_tapered_segment(
-        &mut grip_paw,
-        [-1.50, -1.32, -0.16],
-        [-0.98, -1.32, -0.16],
-        0.25,
-        0.18,
-        GRAPHITE_SLEEVE,
-    );
-
-    // Right forearm: graphite fabric over the forearm, ending in a
-    // black-fur wrist and paw that closes around the AK pistol grip.
-    append_tapered_segment(
-        &mut grip_paw,
-        [-0.98, -1.32, -0.16],
-        [-0.72, -0.87, -0.22],
-        0.180,
-        0.148,
-        GRAPHITE_SLEEVE,
-    );
-    append_ellipsoid(
-        &mut grip_paw,
-        [-0.87, -1.10, -0.19],
-        [0.182, 0.245, 0.145],
-        GRAPHITE_SLEEVE,
-    );
-    append_surface_patch(
-        &mut grip_paw,
-        [-0.94, -1.04, -0.326],
-        [0.055, 0.090],
-        GRAPHITE_DARK,
-        [-0.87, -1.10, -0.19],
-    );
-    append_surface_patch(
-        &mut grip_paw,
-        [-0.82, -1.20, -0.326],
-        [0.070, 0.050],
-        GRAPHITE_MID,
-        [-0.87, -1.10, -0.19],
-    );
-    append_surface_patch(
-        &mut grip_paw,
-        [-0.78, -0.98, -0.322],
-        [0.045, 0.075],
-        GRAPHITE_LIGHT,
-        [-0.87, -1.10, -0.19],
-    );
-    append_surface_patch(
-        &mut grip_paw,
-        [-0.97, -1.24, -0.316],
-        [0.040, 0.050],
-        GRAPHITE_MID,
-        [-0.87, -1.10, -0.19],
-    );
-
-    append_tapered_segment(
-        &mut grip_paw,
-        [-0.72, -0.87, -0.22],
-        [-0.57, -0.62, -0.24],
-        0.148,
-        0.126,
-        FUR,
-    );
-    append_ellipsoid(
-        &mut grip_paw,
-        [-0.78, -1.05, -0.20],
-        [0.17, 0.23, 0.13],
-        FUR_DARK,
-    );
-    append_ellipsoid(
-        &mut grip_paw,
-        [-0.36, -0.42, -0.30],
-        [0.225, 0.170, 0.132],
-        FUR_LIGHT,
-    );
-    // Four curved digits close around the pistol grip. Each digit has two
-    // tapered phalanges and a dark pad at the contact surface.
-    for digit in 0..4 {
-        let x = -0.55 + digit as f32 * 0.092;
-        let knuckle = [x, -0.38, -0.405];
-        let middle = [x - 0.025, -0.48, -0.432];
-        let tip = [x + 0.005, -0.58, -0.425];
-        append_tapered_segment(&mut grip_paw, knuckle, middle, 0.047, 0.034, FUR);
-        append_tapered_segment(&mut grip_paw, middle, tip, 0.034, 0.018, FUR_LIGHT);
-        append_ellipsoid(
-            &mut grip_paw,
-            [tip[0], tip[1], tip[2] - 0.010],
-            [0.022, 0.028, 0.012],
-            FUR_DARK,
-        );
-    }
-    append_tapered_segment(
-        &mut grip_paw,
-        [-0.59, -0.43, -0.39],
-        [-0.43, -0.30, -0.425],
-        0.075,
-        0.052,
-        FUR_LIGHT,
-    );
-    append_tapered_segment(
-        &mut grip_paw,
-        [-0.43, -0.30, -0.425],
-        [-0.39, -0.25, -0.435],
-        0.034,
-        0.010,
-        CLAW,
-    );
-
-    // Subtle graphite paw pads on the gripping palm and toe tips.
-    append_ellipsoid(
-        &mut grip_paw,
-        [-0.34, -0.49, -0.432],
-        [0.088, 0.050, 0.018],
-        FUR_DARK,
-    );
-    for digit in 0..4 {
-        let x = -0.50 + digit as f32 * 0.105;
-        append_ellipsoid(
-            &mut grip_paw,
-            [x + 0.015, -0.715, -0.437],
-            [0.021, 0.026, 0.012],
-            FUR_DARK,
-        );
-    }
-    for triangle in &mut grip_paw {
-        triangle.part = MeshPart::GripPaw;
-    }
-    triangles.extend(grip_paw);
-
-    let mut support_paw = Vec::new();
-
-    // Upper arm continues the graphite sleeve toward the lower-left frame edge.
-    append_tapered_segment(
-        &mut support_paw,
-        [0.20, -1.30, -0.15],
-        [1.19, -1.30, -0.15],
-        0.25,
-        0.18,
-        GRAPHITE_SLEEVE,
-    );
-
-    // Left graphite forearm rises from the lower-left and supports the handguard.
-    append_tapered_segment(
-        &mut support_paw,
-        [1.19, -1.30, -0.15],
-        [1.03, -0.82, -0.19],
-        0.180,
-        0.148,
-        GRAPHITE_SLEEVE,
-    );
-    append_ellipsoid(
-        &mut support_paw,
-        [1.12, -1.07, -0.19],
-        [0.185, 0.245, 0.145],
-        GRAPHITE_SLEEVE,
-    );
-    append_surface_patch(
-        &mut support_paw,
-        [1.08, -1.12, -0.326],
-        [0.055, 0.085],
-        GRAPHITE_DARK,
-        [1.12, -1.07, -0.19],
-    );
-    append_surface_patch(
-        &mut support_paw,
-        [1.19, -0.98, -0.326],
-        [0.060, 0.055],
-        GRAPHITE_MID,
-        [1.12, -1.07, -0.19],
-    );
-    append_surface_patch(
-        &mut support_paw,
-        [1.20, -1.20, -0.322],
-        [0.042, 0.075],
-        GRAPHITE_LIGHT,
-        [1.12, -1.07, -0.19],
-    );
-    append_surface_patch(
-        &mut support_paw,
-        [1.02, -1.00, -0.316],
-        [0.038, 0.050],
-        GRAPHITE_MID,
-        [1.12, -1.07, -0.19],
-    );
-
-    append_tapered_segment(
-        &mut support_paw,
-        [1.03, -0.82, -0.19],
-        [0.88, -0.43, -0.23],
-        0.148,
-        0.126,
-        FUR,
-    );
-    append_ellipsoid(
-        &mut support_paw,
-        [1.04, -1.02, -0.19],
-        [0.17, 0.23, 0.13],
-        FUR_DARK,
-    );
-    append_ellipsoid(
-        &mut support_paw,
-        [0.65, -0.22, -0.30],
-        [0.245, 0.180, 0.135],
-        FUR_LIGHT,
-    );
-    for digit in 0..4 {
-        let x = 0.43 + digit as f32 * 0.128;
-        let start = [x, -0.30, -0.410];
-        let end = [x + 0.012, -0.060, -0.408];
-        append_tapered_segment(&mut support_paw, start, end, 0.052, 0.034, FUR);
-        append_tapered_segment(
-            &mut support_paw,
-            end,
-            [end[0] + 0.018, end[1] + 0.058, end[2] - 0.010],
-            0.029,
-            0.010,
-            CLAW,
-        );
-    }
-    append_tapered_segment(
-        &mut support_paw,
-        [0.91, -0.23, -0.40],
-        [0.81, -0.055, -0.432],
-        0.072,
-        0.050,
-        FUR_LIGHT,
-    );
-    append_tapered_segment(
-        &mut support_paw,
-        [0.81, -0.055, -0.432],
-        [0.77, -0.010, -0.442],
-        0.032,
-        0.010,
-        CLAW,
-    );
-    append_ellipsoid(
-        &mut support_paw,
-        [0.65, -0.25, -0.435],
-        [0.090, 0.048, 0.018],
-        FUR_DARK,
-    );
-    for digit in 0..4 {
-        let x = 0.43 + digit as f32 * 0.128;
-        append_ellipsoid(
-            &mut support_paw,
-            [x + 0.012, -0.12, -0.438],
-            [0.020, 0.025, 0.012],
-            FUR_DARK,
-        );
-    }
-    for triangle in &mut support_paw {
-        triangle.part = MeshPart::SupportPaw;
-    }
-    triangles.extend(support_paw);
-}
-
 /// Derive both contact targets from named parts of the imported OBJ.
 /// The source pistol grip and underside of the fore-end are authoritative;
 /// the old procedural-rifle paw offsets are not.
@@ -1085,7 +889,7 @@ fn contact_bounds(points: &[[f32; 3]]) -> Result<([f32; 3], [f32; 3]), Viewmodel
     Ok((lo, hi))
 }
 
-fn anchor_wolf_paws(
+fn anchor_black_wolf_arms(
     triangles: &mut Vec<MeshTriangle>,
     grip: &[[f32; 3]],
     fore_end: &[[f32; 3]],
@@ -1100,7 +904,7 @@ fn anchor_wolf_paws(
     ];
     let left_target = [(flo[0] + fhi[0]) * 0.5, flo[1] - 0.025, flo[2] - 0.015];
     let start = triangles.len();
-    append_wolf_paws(triangles);
+    append_black_wolf_arms(triangles)?;
     for tri in &mut triangles[start..] {
         let target = match tri.part {
             MeshPart::GripPaw => Some((right_target, [-0.40, -0.58, -0.425])),
@@ -1338,10 +1142,10 @@ fn build_ak102_imported_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
         [0.175, 0.188, 0.196],
     );
 
-    // Keep the operator's dark wolf paws in the same Rust rig. The import only
-    // replaces firearm geometry; the firing hand and support-hand animation stay
-    // in model space and are uploaded in the same GPU stream.
-    let rest = anchor_wolf_paws(&mut triangles, &grip_points, &fore_end_points)?;
+    // Keep the imported Black Wolf arms attached to the same viewmodel. The import
+    // only replaces firearm geometry; hand anchors and support-arm reload motion
+    // stay in model space and are uploaded in the same GPU stream.
+    let rest = anchor_black_wolf_arms(&mut triangles, &grip_points, &fore_end_points)?;
     let (mag_x, _) = reload_reach(rest, [magazine_pivot[0], 0.0, 0.0], -0.34);
     let (bolt_lo, bolt_hi) = contact_bounds(&bolt_points)?;
     let bolt_target = [
@@ -1585,7 +1389,7 @@ fn build_ak102_mesh_procedural() -> Result<ViewmodelMesh, ViewmodelError> {
     );
 
     append_ak102_detail_geometry(&mut triangles);
-    append_wolf_paws(&mut triangles);
+    append_black_wolf_arms(&mut triangles)?;
     Ok(ViewmodelMesh {
         triangles,
         muzzle_socket: [2.397, 0.235, 0.0],
@@ -1753,7 +1557,7 @@ fn build_saiga12_imported_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
         },
     );
 
-    let rest = anchor_wolf_paws(&mut triangles, &grip_points, &fore_end_points)?;
+    let rest = anchor_black_wolf_arms(&mut triangles, &grip_points, &fore_end_points)?;
     let (mag_x, _) = reload_reach(rest, [magazine_pivot[0], 0.0, 0.0], -0.34);
     let (bolt_lo, bolt_hi) = contact_bounds(&bolt_points)?;
     let bolt_target = [
@@ -2044,7 +1848,7 @@ fn build_saiga12_mesh_procedural() -> Result<ViewmodelMesh, ViewmodelError> {
         },
     );
 
-    append_wolf_paws(&mut triangles);
+    append_black_wolf_arms(&mut triangles)?;
     Ok(ViewmodelMesh {
         triangles,
         muzzle_socket: [2.47, 0.205, 0.0],
@@ -2112,11 +1916,8 @@ fn is_front_facing(points: [[f32; 3]; 3]) -> bool {
 }
 
 #[cfg(test)]
-fn is_paw_part(part: MeshPart) -> bool {
-    matches!(
-        part,
-        MeshPart::Paws | MeshPart::GripPaw | MeshPart::SupportPaw
-    )
+fn is_black_wolf_arm_part(part: MeshPart) -> bool {
+    matches!(part, MeshPart::GripPaw | MeshPart::SupportPaw)
 }
 
 #[inline]
@@ -2345,7 +2146,7 @@ pub fn render_ak47_viewmodel(
                     *point = animate_firing_bolt(*point, pose.bolt_cycle);
                 }
             }
-            MeshPart::Receiver | MeshPart::Paws | MeshPart::GripPaw | MeshPart::Flashlight => {}
+            MeshPart::Receiver | MeshPart::GripPaw | MeshPart::Flashlight => {}
             MeshPart::SupportPaw => {
                 for point in &mut points {
                     *point = animate_support_paw_with_offsets(
@@ -2848,7 +2649,7 @@ fn render_mesh_viewmodel_gpu(
                     *point = animate_firing_bolt(*point, pose.bolt_cycle);
                 }
             }
-            MeshPart::Receiver | MeshPart::Paws | MeshPart::GripPaw | MeshPart::Flashlight => {}
+            MeshPart::Receiver | MeshPart::GripPaw | MeshPart::Flashlight => {}
             MeshPart::SupportPaw => {
                 for point in &mut points {
                     *point = animate_support_paw_with_offsets(
@@ -2965,7 +2766,7 @@ mod tests {
     }
 
     #[test]
-    fn imported_paws_contact_both_guns_instead_of_floating() {
+    fn imported_arms_contact_both_guns_instead_of_floating() {
         for mesh in [
             build_ak102_imported_mesh().unwrap(),
             build_saiga12_imported_mesh().unwrap(),
@@ -3030,7 +2831,7 @@ mod tests {
         let paw_triangles = mesh
             .triangles
             .iter()
-            .filter(|triangle| is_paw_part(triangle.part))
+            .filter(|triangle| is_black_wolf_arm_part(triangle.part))
             .count();
 
         assert!(mesh.triangles.len() > 1_900);
@@ -3064,7 +2865,7 @@ mod tests {
     }
 
     #[test]
-    fn gpu_viewmodel_exports_model_space_geometry_with_attached_dark_wolf_paws() {
+    fn gpu_viewmodel_exports_model_space_geometry_with_attached_black_wolf_arms() {
         let triangle_count = ak47_viewmodel_triangle_count().unwrap();
         let mut output = vec![
             0.0_f32;
@@ -3085,13 +2886,21 @@ mod tests {
             .chunks_exact(GPU_VIEWMODEL_VERTEX_STRIDE)
             .collect::<Vec<_>>();
         assert!(vertices.len() > 2_100);
-        let paw_vertex_count = vertices
+        let dark_arm_vertex_count = vertices
             .iter()
-            .filter(|vertex| vertex[8] <= 0.06 && vertex[9] <= 0.065 && vertex[10] <= 0.075)
+            .filter(|vertex| vertex[8] < 0.14 && vertex[9] < 0.14 && vertex[10] < 0.17)
+            .count();
+        let camo_arm_vertex_count = vertices
+            .iter()
+            .filter(|vertex| vertex[9] > vertex[8] * 1.1 && vertex[9] > 0.14)
             .count();
         assert!(
-            paw_vertex_count >= 600,
-            "black wolf paws must be part of the uploaded mesh"
+            dark_arm_vertex_count >= 600,
+            "black fur and paws must be uploaded"
+        );
+        assert!(
+            camo_arm_vertex_count >= 300,
+            "camouflage sleeves must be uploaded"
         );
 
         // GPU payload stays in weapon-local units, not screen pixels or clip space.
@@ -3232,19 +3041,13 @@ mod tests {
     }
 
     #[test]
-    fn imported_ak102_and_wolf_paws_are_dark() {
+    fn imported_ak102_uses_custom_black_wolf_arms_and_camo_palette() {
         let mesh = ak47_mesh().unwrap();
         assert!(mesh.triangles.len() > 700);
         assert!(
             mesh.triangles.len() < 4_000,
-            "AK-102 and both wolf paws must stay within the 4,000-triangle mobile viewmodel budget; got {}",
+            "AK-102 and Black Wolf arms must stay within the 4,000-triangle mobile viewmodel budget; got {}",
             mesh.triangles.len()
-        );
-        assert!(
-            mesh.triangles
-                .iter()
-                .all(|triangle| triangle.part != MeshPart::Paws),
-            "temporary paw helper tags must be converted to the independent grip/support groups"
         );
         assert!(mesh
             .muzzle_socket
@@ -3265,32 +3068,50 @@ mod tests {
                     >= minimum
             );
         }
-        let paw_colors = mesh
+        let arm_triangles = mesh
             .triangles
             .iter()
-            .filter(|triangle| is_paw_part(triangle.part))
-            .flat_map(|triangle| triangle.base_color)
+            .filter(|triangle| is_black_wolf_arm_part(triangle.part))
             .collect::<Vec<_>>();
-        assert!(paw_colors.iter().all(|component| *component <= 0.18));
-        assert!(paw_colors.iter().any(|component| *component > 0.08));
-        assert!(
-            mesh.triangles
+        assert_eq!(arm_triangles.len(), BLACK_WOLF_ARM_TRIANGLES);
+        assert_eq!(
+            arm_triangles
                 .iter()
-                .filter(|triangle| is_paw_part(triangle.part))
-                .count()
-                >= 600,
-            "wolf paws must include graphite sleeves and articulated paw details"
+                .filter(|triangle| triangle.part == MeshPart::GripPaw)
+                .count(),
+            BLACK_WOLF_ARM_RIGHT_TRIANGLES
         );
-        let graphite_sleeve_patches = mesh
-            .triangles
+        assert_eq!(
+            arm_triangles
+                .iter()
+                .filter(|triangle| triangle.part == MeshPart::SupportPaw)
+                .count(),
+            BLACK_WOLF_ARM_LEFT_TRIANGLES
+        );
+        assert!(arm_triangles.iter().all(|triangle| {
+            triangle
+                .base_color
+                .iter()
+                .all(|component| (0.0..=1.0).contains(component))
+        }));
+        let dark_fur_facets = arm_triangles
+            .iter()
+            .filter(|triangle| triangle.base_color.iter().copied().fold(0.0_f32, f32::max) < 0.15)
+            .count();
+        let camouflage_facets = arm_triangles
             .iter()
             .filter(|triangle| {
-                is_paw_part(triangle.part) && triangle.base_color[2] > triangle.base_color[0] * 1.25
+                triangle.base_color[1] > triangle.base_color[0] * 1.1
+                    && triangle.base_color[1] > 0.14
             })
             .count();
         assert!(
-            graphite_sleeve_patches >= 16,
-            "wolf paws must retain graphite sleeve facets and dark-fur contrast"
+            dark_fur_facets >= 250,
+            "black fur and paws must retain their dark palette"
+        );
+        assert!(
+            camouflage_facets >= 100,
+            "camo sleeves must retain the source texture palette"
         );
         let weapon_finish = mesh
             .triangles
@@ -3311,7 +3132,7 @@ mod tests {
         assert!(mesh
             .triangles
             .iter()
-            .filter(|triangle| !is_paw_part(triangle.part))
+            .filter(|triangle| !is_black_wolf_arm_part(triangle.part))
             .all(|triangle| triangle.base_color[0] <= triangle.base_color[1] * 1.25));
         assert!(mesh.triangles.iter().any(|triangle| {
             triangle.part == MeshPart::Receiver
@@ -3455,7 +3276,11 @@ mod tests {
         let mut paw_min_x = f32::INFINITY;
         let mut paw_max_x = f32::NEG_INFINITY;
 
-        for triangle in mesh.triangles.iter().filter(|item| is_paw_part(item.part)) {
+        for triangle in mesh
+            .triangles
+            .iter()
+            .filter(|item| is_black_wolf_arm_part(item.part))
+        {
             for point in triangle.points {
                 let vertex = transform_vertex(point, 1080.0, 2400.0, pose).0;
                 paw_min_y = paw_min_y.min(vertex.y);
@@ -3480,12 +3305,14 @@ mod tests {
     }
 
     #[test]
-    fn both_paws_share_weapon_bob_sway_and_recoil_transform() {
+    fn both_black_wolf_arms_share_weapon_bob_sway_and_recoil_transform() {
         let mesh = ak47_mesh().unwrap();
         let paw = mesh
             .triangles
             .iter()
-            .find(|triangle| is_paw_part(triangle.part) && is_front_facing(triangle.points))
+            .find(|triangle| {
+                is_black_wolf_arm_part(triangle.part) && is_front_facing(triangle.points)
+            })
             .unwrap();
         let weapon = mesh
             .triangles
