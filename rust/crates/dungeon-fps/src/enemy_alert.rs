@@ -116,14 +116,19 @@ mod tests {
         let alert = network.noise_for(9).unwrap();
         assert_eq!(alert.source_id, 8);
         assert_eq!(alert.position, Vec2::new(6.0, 7.0));
-        assert_eq!(network.noise_for(8), Some(NoiseStimulus {
-            source_id: 7,
-            position: Vec2::new(4.0, 5.0),
-            intensity: EnemyAlertNetwork::ALERT_INTENSITY,
-        }));
+        assert_eq!(
+            network.noise_for(8),
+            Some(NoiseStimulus {
+                source_id: 7,
+                position: Vec2::new(4.0, 5.0),
+                intensity: EnemyAlertNetwork::ALERT_INTENSITY,
+            })
+        );
 
-        network.advance(2.5);
-        assert_eq!(network.noise_for(9).unwrap().source_id, 7);
+        network.advance(2.3);
+        network.report_visual_contact(9, Vec2::new(8.0, 9.0));
+        network.advance(0.2);
+        assert_eq!(network.noise_for(10).unwrap().source_id, 9);
     }
 
     #[test]
