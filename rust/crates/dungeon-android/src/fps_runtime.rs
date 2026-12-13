@@ -1319,7 +1319,9 @@ impl AndroidFpsSession {
             let strength = f32::from(self.tavern_strength);
             self.tavern_phase = (old_phase + fixed_delta * 2.4) % std::f32::consts::TAU;
             let drift_x = strength * 8.0 * (self.tavern_phase.sin() - old_phase.sin());
-            let drift_y = strength * 4.0 * ((self.tavern_phase * 2.0).sin() - (old_phase * 2.0).sin());
+            let drift_y = strength
+                * 4.0
+                * ((self.tavern_phase * 2.0).sin() - (old_phase * 2.0).sin());
             let step_controls = ControlInput {
                 move_forward: controls.move_forward,
                 move_right: controls.move_right,
@@ -1398,7 +1400,10 @@ impl AndroidFpsSession {
                     (self.camera_yaw_sway + shot.camera_yaw_kick * 1.8).clamp(-0.085, 0.085);
                 let recoil_multiplier = 1.0 + f32::from(self.tavern_strength) * 0.15;
                 self.runtime
-                    .apply_camera_recoil(shot.camera_pitch_kick * recoil_multiplier, shot.camera_yaw_kick * recoil_multiplier)
+                    .apply_camera_recoil(
+                        shot.camera_pitch_kick * recoil_multiplier,
+                        shot.camera_yaw_kick * recoil_multiplier,
+                    )
                     .map_err(|error| error.to_string())?;
                 self.bolt_cycle_remaining = BOLT_CYCLE_SECONDS;
                 self.muzzle_flash_remaining = MUZZLE_FLASH_SECONDS;
