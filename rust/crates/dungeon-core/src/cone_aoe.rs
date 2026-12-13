@@ -16,6 +16,8 @@ pub struct ConeAoe {
     pub rays: Vec<Ballistica>,
     /// The subset of `rays` that targets the outer arc.
     pub outer_rays: Vec<Ballistica>,
+    /// Indices into rays, preserving outer membership even for identical paths.
+    pub outer_ray_indices: Vec<usize>,
     /// Every cell covered by the cone, excluding the source.
     pub cells: BTreeSet<usize>,
 }
@@ -87,12 +89,14 @@ impl ConeAoe {
         let mut cone = Self {
             rays: Vec::new(),
             outer_rays: Vec::new(),
+            outer_ray_indices: Vec::new(),
             cells: BTreeSet::new(),
         };
         for cell in targets {
             let ray = Ballistica::build(grid, source, point(cell), map, params)?;
             cone.cells.extend(ray.sub_path(1, ray.distance));
             if outer.contains(&cell) {
+                cone.outer_ray_indices.push(cone.rays.len());
                 cone.outer_rays.push(ray.clone());
             }
             cone.rays.push(ray);
