@@ -23,6 +23,7 @@ package com.shatteredpixel.shatteredpixeldungeon.effects;
 
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
+import com.shatteredpixel.shatteredpixeldungeon.sprites.CharSprite;
 import com.shatteredpixel.shatteredpixeldungeon.tiles.DungeonTilemap;
 import com.watabou.noosa.Game;
 import com.watabou.noosa.Group;
@@ -76,12 +77,13 @@ public class Wound extends Image {
 	}
 	
 	public static void hit( Char ch, float angle ) {
-		if (ch.sprite.parent != null) {
-			Wound w = (Wound) ch.sprite.parent.recycle(Wound.class);
-			ch.sprite.parent.bringToFront(w);
-			w.reset(ch.sprite);
-			w.angle = angle;
-		}
+		CharSprite sprite = ch == null ? null : ch.sprite;
+		Group parent = sprite == null ? null : sprite.parent;
+		if (parent == null) return; // FPS has no legacy character visual.
+		Wound w = (Wound)parent.recycle( Wound.class );
+		parent.bringToFront( w );
+		w.reset( sprite );
+		w.angle = angle;
 	}
 	
 	public static void hit( int pos ) {
@@ -89,7 +91,9 @@ public class Wound extends Image {
 	}
 	
 	public static void hit( int pos, float angle ) {
-		Group parent = Dungeon.hero.sprite.parent;
+		CharSprite sprite = Dungeon.hero == null ? null : Dungeon.hero.sprite;
+		Group parent = sprite == null ? null : sprite.parent;
+		if (parent == null) return;
 		Wound w = (Wound)parent.recycle( Wound.class );
 		parent.bringToFront( w );
 		w.reset( pos );

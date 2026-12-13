@@ -44,6 +44,7 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Weakness;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroClass;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroSubClass;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Ghoul;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Tengu;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.DM300;
@@ -729,7 +730,10 @@ public final class RustFpsScene extends PixelScene {
                     int deathCell = mob.pos;
                     mob.HP = 0;
                     mob.die(hero);
-                    dropFpsSalvageGold(mob, deathCell);
+                    // A life-linked Ghoul is only downed; it can still revive.
+                    if (!(mob instanceof Ghoul) || !mob.isAlive()) {
+                        dropFpsSalvageGold(mob, deathCell);
+                    }
                     campaignContentChanged = true;
                     continue;
                 }

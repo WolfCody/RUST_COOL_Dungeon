@@ -130,7 +130,7 @@ public class Ghoul extends Mob {
 				GameScene.add( child );
 				Dungeon.level.occupyCell(child);
 				
-				if (sprite.visible) {
+				if (GameScene.isGameSceneActive() && sprite != null && sprite.visible) {
 					Actor.add( new Pushing( child, pos, child.pos ) );
 				}
 
@@ -159,12 +159,19 @@ public class Ghoul extends Mob {
 				Actor.remove(this);
 				Dungeon.level.mobs.remove( this );
 				Buff.append(nearby, GhoulLifeLink.class).set(timesDowned*5, this);
-				((GhoulSprite)sprite).crumple();
+				crumpleSprite();
 				return;
 			}
 		}
 
 		super.die(cause);
+	}
+
+	private void crumpleSprite() {
+		// The campaign owns life linking even when the FPS view owns rendering.
+		if (GameScene.isGameSceneActive() && sprite instanceof GhoulSprite) {
+			((GhoulSprite)sprite).crumple();
+		}
 	}
 
 	@Override
@@ -278,7 +285,9 @@ public class Ghoul extends Mob {
 					}
 					if (candidates.size() > 0) {
 						int newPos = Random.element( candidates );
-						Actor.add( new Pushing( ghoul, ghoul.pos, newPos ) );
+						if (GameScene.isGameSceneActive() && ghoul.sprite != null) {
+							Actor.add( new Pushing( ghoul, ghoul.pos, newPos ) );
+						}
 						ghoul.pos = newPos;
 
 					} else {
@@ -292,8 +301,10 @@ public class Ghoul extends Mob {
 				ghoul.timeToNow();
 				Dungeon.level.mobs.add(ghoul);
 				Dungeon.level.occupyCell( ghoul );
-				ghoul.sprite.idle();
-				ghoul.sprite.showStatusWithIcon(CharSprite.POSITIVE, Integer.toString(Math.round(ghoul.HT/10f)), FloatingText.HEALING);
+				if (GameScene.isGameSceneActive() && ghoul.sprite != null) {
+					ghoul.sprite.idle();
+					ghoul.sprite.showStatusWithIcon(CharSprite.POSITIVE, Integer.toString(Math.round(ghoul.HT/10f)), FloatingText.HEALING);
+				}
 				if (ghoul.enemy != null && ghoul.enemy.alignment == ghoul.alignment){
 					ghoul.enemy = null; //reset enemy
 				}
@@ -306,7 +317,7 @@ public class Ghoul extends Mob {
 		}
 
 		public void updateVisibility(){
-			if (ghoul != null && ghoul.sprite != null){
+			if (GameScene.isGameSceneActive() && ghoul != null && ghoul.sprite != null){
 				ghoul.sprite.visible = Dungeon.level.heroFOV[ghoul.pos];
 			}
 		}
@@ -318,9 +329,9 @@ public class Ghoul extends Mob {
 
 		@Override
 		public void fx(boolean on) {
-			if (on && ghoul != null && ghoul.sprite == null){
+			if (on && GameScene.isGameSceneActive() && ghoul != null && ghoul.sprite == null){
 				GameScene.addSprite(ghoul);
-				((GhoulSprite)ghoul.sprite).crumple();
+				ghoul.crumpleSprite();
 			}
 		}
 
