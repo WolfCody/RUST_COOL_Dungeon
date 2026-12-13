@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use dungeon_core::surface_town::{
-    extend_legacy_town, new_town, surface_car_row, TownTiles, LEGACY_HEIGHT, SMALL_COURT_HEIGHT,
-    WIDTH,
+    extend_legacy_town, new_town, surface_car_row, TownTiles, INN_CEILING, INN_CELLS,
+    INN_FIRST_ROW, INN_FLOOR, INN_STAIR_RISE, LARGE_COURT_HEIGHT, LEGACY_HEIGHT,
+    SMALL_COURT_HEIGHT, WIDTH,
 };
 use jni::{
     objects::{JClass, JIntArray},
-    sys::{jint, jintArray},
+    sys::{jfloatArray, jint, jintArray},
     JNIEnv,
 };
 
@@ -43,7 +44,10 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_Surf
         let layout = if len == 0 {
             new_town(tiles)
         } else {
-            if len != WIDTH * LEGACY_HEIGHT && len != WIDTH * SMALL_COURT_HEIGHT {
+            if ![LEGACY_HEIGHT, SMALL_COURT_HEIGHT, LARGE_COURT_HEIGHT]
+                .into_iter()
+                .any(|height| len == WIDTH * height)
+            {
                 return Ok(None);
             }
             let mut old = vec![0; len];
@@ -82,4 +86,41 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_Surf
     height: jint,
 ) -> jint {
     surface_car_row(width as usize, height as usize).map_or(-1, |y| y as jint)
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_SurfaceTownLevel_nativeInnElevations(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+) -> jfloatArray {
+    let values = [
+        (INN_FIRST_ROW * WIDTH) as f32,
+        INN_FLOOR,
+        INN_CEILING,
+        INN_STAIR_RISE,
+    ];
+    let Ok(output) = env.new_float_array(values.len() as jint) else {
+        return std::ptr::null_mut();
+    };
+    if env.set_float_array_region(&output, 0, &values).is_err() {
+        return std::ptr::null_mut();
+    }
+    output.into_raw()
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_SurfaceTownLevel_nativeInnCells(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+) -> jintArray {
+    let values = INN_CELLS.map(|cell| cell as jint);
+    let Ok(output) = env.new_int_array(values.len() as jint) else {
+        return std::ptr::null_mut();
+    };
+    if env.set_int_array_region(&output, 0, &values).is_err() {
+        return std::ptr::null_mut();
+    }
+    output.into_raw()
 }

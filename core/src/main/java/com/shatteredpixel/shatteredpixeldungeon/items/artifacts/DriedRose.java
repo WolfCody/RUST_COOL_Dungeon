@@ -38,6 +38,7 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Belongings;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Talent;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.spells.Stasis;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Wraith;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.DirectableAlly;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.Ghost;
@@ -53,6 +54,7 @@ import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfPsi
 import com.shatteredpixel.shatteredpixeldungeon.items.weapon.Weapon;
 import com.shatteredpixel.shatteredpixeldungeon.items.weapon.melee.MeleeWeapon;
 import com.shatteredpixel.shatteredpixeldungeon.journal.Catalog;
+import com.shatteredpixel.shatteredpixeldungeon.levels.SurfaceTownLevel;
 import com.shatteredpixel.shatteredpixeldungeon.levels.VaultLevel;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.AlchemyScene;
@@ -358,6 +360,53 @@ public class DriedRose extends Artifact {
 	
 	public Armor ghostArmor(){
 		return armor;
+	}
+
+	/** Transfer the real artifact without losing loaned equipment. */
+	public boolean handOverToWidow(Hero hero) {
+		if (hero == null || hero != Dungeon.hero || !hero.isAlive()
+				|| !(Dungeon.level instanceof SurfaceTownLevel)
+				|| cursed || !hero.belongings.contains(this)) return false;
+
+		// Use normal unequip and pack paths to clear artifact buffs and quickslots.
+		if (isEquipped(hero) && !doUnequip(hero, false, false)) return false;
+		if (hero.belongings.contains(this)) detachAll(hero.belongings.backpack);
+		if (hero.belongings.contains(this)) return false;
+
+		// Retirement is not a combat death or a new invocation. A stored
+		// ghost leaves Stasis without running the usual summoning effect.
+		Char stowed = Stasis.getStasisAlly();
+		if (isMyCompanion(stowed)) {
+			Stasis.StasisBuff stasis = hero.buff(Stasis.StasisBuff.class);
+			if (stasis != null) stasis.detach();
+		}
+		for (Mob mob : Dungeon.level.mobs.toArray(new Mob[0])) {
+			if (!isMyCompanion(mob)) continue;
+			GhostHero companion = (GhostHero)mob;
+			companion.rose = this;
+			CharSprite oldSprite = companion.sprite;
+			companion.destroy();
+			if (GameScene.isGameSceneActive() && oldSprite != null) oldSprite.killAndErase();
+		}
+		ghost = null;
+		ghostID = 0;
+
+		MeleeWeapon returnedWeapon = weapon;
+		Armor returnedArmor = armor;
+		weapon = null;
+		armor = null;
+		returnLoan(hero, returnedWeapon);
+		returnLoan(hero, returnedArmor);
+		return true;
+	}
+
+	private boolean isMyCompanion(Char actor) {
+		return actor instanceof GhostHero && (actor == ghost
+				|| (ghostID > 0 && actor.id() == ghostID) || ((GhostHero) actor).rose == this);
+	}
+
+	private static void returnLoan(Hero hero, Item item) {
+		if (item != null && !item.collect(hero.belongings.backpack)) Dungeon.level.drop(item, hero.pos);
 	}
 
 	private static final String TALKEDTO =      "talkedto";

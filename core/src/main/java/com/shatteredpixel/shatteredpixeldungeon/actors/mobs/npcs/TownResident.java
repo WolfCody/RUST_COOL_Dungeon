@@ -2,7 +2,9 @@ package com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs;
 
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
+import com.shatteredpixel.shatteredpixeldungeon.ShatteredPixelDungeon;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroClass;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.TownResidentSprite;
@@ -12,6 +14,9 @@ import com.shatteredpixel.shatteredpixeldungeon.windows.WndTitledMessage;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndOptions;
 import com.shatteredpixel.shatteredpixeldungeon.levels.SurfaceTownLevel;
 import com.shatteredpixel.shatteredpixeldungeon.utils.GLog;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RoseQuest;
+import java.io.IOException;
+import java.util.ArrayList;
 import com.watabou.utils.Bundle;
 
 /** A non-combat resident; persisted with the original campaign level. */
@@ -25,12 +30,13 @@ public class TownResident extends NPC {
         CLERIC(HeroClass.CLERIC, "Cleric", "Do not wait until your last HP to heal.", "Even brave adventurers need a rest."),
         LIBRARIAN(null, "Librarian", "Different keys open different locks.", "Tengu has two phases. Victory opens the exit.", "Return to Wolf Haven to resupply.", "The Amulet is needed to finish the campaign."),
         MEDIC(null, "Medic", "I treat wounds here in town."),
-        INNKEEPER(null, "Innkeeper", "A hot meal and a safe bed await you."),
+        INNKEEPER(HeroClass.HUNTRESS, "Mara, innkeeper", "Forty-five gold. The room on the left."),
         QUARTERMASTER(null, "Quartermaster", "I keep supplies safe between expeditions."),
         CONTRACT_AGENT(null, "Contract clerk", "Bring news of your expeditions for a reward."),
         BARKEEP(null, "Barkeep", "Welcome to the Howling Wolf.", "Ale and Green Wolf are available at the counter."),
         GUARD_REIN(HeroClass.WARRIOR, "Guard Rein", "Be careful down there, hero.", "We keep the monsters from reaching the town.", "Check your ammo and medicine before descending.", "The merchant is northwest of the fountain; the tavern is southeast."),
-        GUARD_BROOK(HeroClass.WARRIOR, "Guard Brook", "As long as we stand here, Wolf Haven is safe.", "Strange sounds come from below at night.", "Return safely, adventurer.", "The archive is northeast of the fountain. Ask the librarian for advice.");
+        GUARD_BROOK(HeroClass.WARRIOR, "Guard Brook", "As long as we stand here, Wolf Haven is safe.", "Strange sounds come from below at night.", "Return safely, adventurer.", "The archive is northeast of the fountain. Ask the librarian for advice."),
+        RETURNED_GHOST(HeroClass.WARRIOR, "The returned traveler", "I had forgotten what morning sounded like.");
 
         public final HeroClass heroClass;
         public final String title;
@@ -92,6 +98,8 @@ public class TownResident extends NPC {
                     if (GameScene.isGameSceneActive()) {
                         if (role == Role.BARKEEP && Dungeon.level instanceof SurfaceTownLevel) {
                             openTavernMenu();
+                        } else if (isInnHost()) {
+                            openInnMenu(null);
                         } else if (role.isService() && Dungeon.level instanceof SurfaceTownLevel) {
                             openServiceMenu(0, null);
                         } else {
@@ -135,6 +143,112 @@ public class TownResident extends NPC {
                     GLog.i(Messages.get(TownResident.class, "tavern_purchased"));
                 } else {
                     GLog.w(Messages.get(TownResident.class, "tavern_unavailable"));
+                }
+            }
+        });
+    }
+
+    private SurfaceTownLevel activeInn() {
+        if (!(Dungeon.level instanceof SurfaceTownLevel)) return null;
+        SurfaceTownLevel town = (SurfaceTownLevel)Dungeon.level;
+        if (town.isInnHost(this)) return town;
+        // A nonstandard saved town can keep its old map if expansion is unsafe.
+        // The original innkeeper still offers a normal finish after a valid return.
+        return role == Role.INNKEEPER && town.residentAt(pos) == this
+                && RoseQuest.canFinishRun(Dungeon.hero) ? town : null;
+    }
+
+    private SurfaceTownLevel contactedInn() {
+        SurfaceTownLevel town = activeInn();
+        Hero hero = Dungeon.hero;
+        return town != null && hero != null && hero.isAlive()
+                && town.distance(hero.pos, pos) <= 1 ? town : null;
+    }
+
+    public boolean isInnHost() { return activeInn() != null; }
+
+    public static String innText(String key, Object... args) {
+        return Messages.get(TownResident.class, "inn_" + key, args);
+    }
+
+    public boolean innCanOfferRose() {
+        SurfaceTownLevel town = contactedInn();
+        return town != null && town.canHostReunion(Dungeon.hero.pos)
+                && RoseQuest.canReunite(Dungeon.hero);
+    }
+
+    public boolean innCanFinish() {
+        return contactedInn() != null && RoseQuest.canFinishRun(Dungeon.hero);
+    }
+
+    public String rentInnRoom(TownServices.Heal heal) {
+        SurfaceTownLevel town = contactedInn();
+        Hero hero = Dungeon.hero;
+        if (town == null) return innText("room_busy");
+        if (!town.isInnHost(this)) return TownServices.perform(Role.INNKEEPER, 1, 0, heal);
+        if (!town.innGuestBedAvailable(hero)) return innText("room_busy");
+        int before = Dungeon.gold;
+        String result = TownServices.perform(Role.INNKEEPER, 1, 0, heal);
+        if (Dungeon.gold < before && town.enterInnGuestRoom(hero)) {
+            return innText("morning") + "\n" + result;
+        }
+        return result;
+    }
+
+    public boolean offerInnRose() {
+        SurfaceTownLevel town = contactedInn();
+        if (town == null || !innCanOfferRose() || !RoseQuest.reunite(Dungeon.hero)) return false;
+        town.ensureReturnedGhost(Dungeon.hero.pos, true);
+        try {
+            Dungeon.saveAll();
+        } catch (IOException error) {
+            ShatteredPixelDungeon.reportException(error);
+        }
+        return true;
+    }
+
+    public boolean finishInnStory() {
+        return innCanFinish() && RoseQuest.finishRun(Dungeon.hero);
+    }
+
+    private void openInnMenu(String feedback) {
+        if (contactedInn() == null) return;
+        String description = innText("quiet", TownServices.INN_REST_PRICE);
+        if (feedback != null) description = feedback + "\n\n" + description;
+        ArrayList<String> choices = new ArrayList<>();
+        choices.add(innText("rent", TownServices.INN_REST_PRICE));
+        int rose = innCanOfferRose() ? choices.size() : -1;
+        if (rose >= 0) choices.add(innText("offer"));
+        int finish = innCanFinish() ? choices.size() : -1;
+        if (finish >= 0) choices.add(innText("finish"));
+        choices.add(Messages.get(TownResident.class, "tavern_leave"));
+        GameScene.show(new WndOptions(sprite(), name(), description, choices.toArray(new String[0])) {
+            @Override protected void onSelect(int index) {
+                if (index == 0) {
+                    String result = rentInnRoom(amount -> {
+                        if (Dungeon.hero == null || !Dungeon.hero.isAlive()) return 0;
+                        int healed = Math.min(amount, Math.max(0, Dungeon.hero.HT - Dungeon.hero.HP));
+                        Dungeon.hero.HP += healed;
+                        return healed;
+                    });
+                    if (contactedInn() == null) {
+                        GameScene.show(new WndTitledMessage(sprite(), name(), result));
+                    } else {
+                        openInnMenu(result);
+                    }
+                } else if (index >= 0 && index == rose) {
+                    if (offerInnRose()) {
+                        GameScene.show(new WndTitledMessage(sprite(), innText("ending_title"), innText("reunion")));
+                    } else {
+                        openInnMenu(innText("rose_unavailable"));
+                    }
+                } else if (index >= 0 && index == finish) {
+                    GameScene.show(new WndOptions(sprite(), name(), innText("finish_confirm"),
+                            innText("finish"), innText("stay")) {
+                        @Override protected void onSelect(int choice) {
+                            if (choice == 0) finishInnStory();
+                        }
+                    });
                 }
             }
         });

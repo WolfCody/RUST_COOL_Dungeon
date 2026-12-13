@@ -5,6 +5,7 @@ import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
 import com.shatteredpixel.shatteredpixeldungeon.actors.blobs.Blob;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.Shopkeeper;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.SurfaceShopkeeper;
@@ -13,7 +14,10 @@ import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.items.food.Food;
 import com.shatteredpixel.shatteredpixeldungeon.levels.features.LevelTransition;
+import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RoseQuest;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustLibrary;
+import com.watabou.noosa.Camera;
 import com.watabou.utils.Bundle;
 import com.watabou.utils.Bundlable;
 import java.util.ArrayList;
@@ -25,7 +29,8 @@ import com.watabou.noosa.audio.Music;
 /** Wolf Haven: a persistent, non-combat settlement on the surface. */
 public class SurfaceTownLevel extends Level {
     public static final int WIDTH = 25;
-    public static final int HEIGHT = 51;
+    public static final int HEIGHT = 63;
+    public static final int MOTOR_COURT_HEIGHT = 51;
     public static final int SMALL_COURT_HEIGHT = 31;
     public static final int LEGACY_HEIGHT = 19;
     private static final int GATE = 12 + 17 * WIDTH;
@@ -36,6 +41,108 @@ public class SurfaceTownLevel extends Level {
     };
     private static native int[] nativeTownLayout(int[] previous, int[] terrainIds);
     private static native int nativeSurfaceCarRow(int width, int height);
+    private static native int[] nativeInnCells();
+    private static native float[] nativeInnElevations();
+
+    // These are indices in the Rust layout descriptor, never Java map coordinates.
+    private static final int GROUND_STAIR = 0, GROUND_LANDING = 1, UPPER_STAIR = 2,
+            UPPER_LANDING = 3, WIDOW = 4, RETURNED = 5, BED = 6, GUEST_DOOR = 7, WIDOW_DOOR = 8;
+    private int[] innCells;
+
+    private int[] inn() {
+        if (width() != WIDTH || height() != HEIGHT) return null;
+        if (innCells == null) {
+            RustLibrary.ensureLoaded();
+            int[] cells = nativeInnCells();
+            if (cells == null || cells.length != 9) return null;
+            for (int cell : cells) {
+                if (cell < 0 || cell >= length()) return null;
+            }
+            int downstairs = map[cells[GROUND_STAIR]];
+            // The old tavern tile is deliberately retained when appending
+            // upstairs to an existing save, rather than repainted.
+            if ((downstairs != Terrain.EMPTY_DECO && downstairs != Terrain.EMPTY_SP && downstairs != Terrain.EMPTY)
+                    || map[cells[UPPER_STAIR]] != Terrain.EMPTY_DECO) return null;
+            innCells = cells;
+        }
+        return innCells;
+    }
+
+    public boolean hasInn() { return inn() != null; }
+
+    public float[] innElevations() {
+        return hasInn() ? nativeInnElevations() : null;
+    }
+
+    public int innGroundStair() { return hasInn() ? innCells[GROUND_STAIR] : -1; }
+    public int innUpperStair() { return hasInn() ? innCells[UPPER_STAIR] : -1; }
+
+    public boolean downstairsInnStair(int cell) {
+        return cell >= 0 && cell == innUpperStair();
+    }
+
+    public boolean isInnStair(int cell) {
+        return cell >= 0 && (cell == innGroundStair() || cell == innUpperStair());
+    }
+
+    /** A local staircase is visible to Hero's normal 2D transition action but is
+     * never saved as an interfloor transition or considered a dungeon entrance. */
+    private static final class InnStair extends LevelTransition {
+        InnStair(SurfaceTownLevel level, int cell) {
+            super(level, cell, Type.BRANCH_ENTRANCE, 0, 0, null);
+        }
+    }
+
+    @Override public LevelTransition getTransition(int cell) {
+        return isInnStair(cell) ? new InnStair(this, cell) : super.getTransition(cell);
+    }
+
+    @Override public boolean activateTransition(Hero hero, LevelTransition transition) {
+        if (transition instanceof InnStair) {
+            return hero.pos == transition.cell() && useInnStair(hero, transition.cell());
+        }
+        return super.activateTransition(hero, transition);
+    }
+
+    public boolean useInnStair(Hero hero, int cell) {
+        if (!isInnStair(cell) || Dungeon.level != this || Dungeon.hero != hero
+                || !hero.isAlive() || hero.rooted || locked
+                || (hero.pos != cell && !adjacent(hero.pos, cell))) return false;
+        return moveInnHero(hero, cell == innGroundStair() ? innCells[UPPER_LANDING] : innCells[GROUND_LANDING]);
+    }
+
+    private boolean innDestinationFree(Hero hero, int cell) {
+        if (hero == null || !hero.isAlive() || Dungeon.hero != hero || Dungeon.level != this
+                || cell < 0 || cell >= length() || !passable[cell] || solid[cell] || pit[cell]
+                || avoid[cell] || traps.get(cell) != null) return false;
+        Char occupant = Actor.findChar(cell);
+        if (occupant != null && occupant != hero) return false;
+        return findMob(cell) == null;
+    }
+
+    public boolean innGuestBedAvailable(Hero hero) {
+        return hasInn() && innDestinationFree(hero, innCells[BED]);
+    }
+
+    public boolean enterInnGuestRoom(Hero hero) {
+        return hasInn() && moveInnHero(hero, innCells[BED]);
+    }
+
+    private boolean moveInnHero(Hero hero, int cell) {
+        if (!innDestinationFree(hero, cell)) return false;
+        hero.interrupt();
+        hero.curAction = hero.lastAction = null;
+        hero.pos = cell;
+        if (GameScene.isGameSceneActive() && hero.sprite != null) {
+            hero.sprite.interruptMotion();
+            hero.sprite.place(cell);
+            if (Camera.main != null) Camera.main.snapTo(hero.sprite.center().x, hero.sprite.center().y);
+            Dungeon.observe();
+            hero.ready = true;
+            GameScene.ready();
+        }
+        return true;
+    }
 
     public static int surfaceCarRow(int width, int height) {
         RustLibrary.ensureLoaded();
@@ -97,7 +204,7 @@ public class SurfaceTownLevel extends Level {
 
     @Override public void restoreFromBundle(Bundle bundle) {
         super.restoreFromBundle(bundle);
-        extendLegacyMotorCourt();
+        extendLegacyTown();
         storedSupplies.clear();
         if (bundle.contains("wolf_haven_supplies")) {
             for (Bundlable value : bundle.getCollection("wolf_haven_supplies")) {
@@ -108,7 +215,7 @@ public class SurfaceTownLevel extends Level {
         combatClaims = Math.max(0, Math.min(3, bundle.getInt("wolf_haven_combat_claims")));
         // Earlier Wolf Haven saves already contain a map and real shop stock.
         // Backfill residents in-place; never regenerate the settlement or its heaps.
-        if (width() == WIDTH && (height() == HEIGHT || height() == SMALL_COURT_HEIGHT
+        if (width() == WIDTH && (height() == HEIGHT || height() == MOTOR_COURT_HEIGHT || height() == SMALL_COURT_HEIGHT
                 || height() == LEGACY_HEIGHT)) {
             migrateSurfaceMerchant();
             addTownResidents(Dungeon.hero == null ? -1 : Dungeon.hero.pos);
@@ -119,8 +226,9 @@ public class SurfaceTownLevel extends Level {
      * Width never changes, so original coordinates, heaps, transitions and actors
      * stay valid. Leave unusual maps and size-dependent saved effects untouched.
      */
-    private void extendLegacyMotorCourt() {
-        if (width() != WIDTH || (height() != LEGACY_HEIGHT && height() != SMALL_COURT_HEIGHT)
+    private void extendLegacyTown() {
+        if (width() != WIDTH || (height() != LEGACY_HEIGHT && height() != SMALL_COURT_HEIGHT
+                && height() != MOTOR_COURT_HEIGHT)
                 || map == null || visited == null || mapped == null
                 || map.length != length() || visited.length != length() || mapped.length != length()
                 || !customTiles.isEmpty() || !customTerrain.isEmpty() || !customWalls.isEmpty()) return;
@@ -168,8 +276,72 @@ public class SurfaceTownLevel extends Level {
         addResident(TownResident.Role.GUARD_BROOK, 14, 17, reservedCell);
         addServiceResident(TownResident.Role.MEDIC, 4, 12, 3, 7, 12, 15, reservedCell);
         addServiceResident(TownResident.Role.QUARTERMASTER, 7, 13, 3, 7, 12, 15, reservedCell);
-        addServiceResident(TownResident.Role.INNKEEPER, 20, 12, 17, 21, 12, 15, reservedCell);
+        placeInnkeeper(reservedCell);
         addServiceResident(TownResident.Role.CONTRACT_AGENT, 17, 6, 17, 21, 3, 6, reservedCell);
+        ensureReturnedGhost(reservedCell, false);
+    }
+
+    private TownResident residentWithRole(TownResident.Role role) {
+        for (Mob mob : mobs) {
+            if (mob instanceof TownResident && ((TownResident)mob).role == role) return (TownResident)mob;
+        }
+        return null;
+    }
+
+    private void placeInnkeeper(int reservedCell) {
+        TownResident keeper = residentWithRole(TownResident.Role.INNKEEPER);
+        if (hasInn()) {
+            if (keeper != null && isInnHost(keeper)) return;
+            int cell = innCells[WIDOW];
+            if (residentCellFree(cell, reservedCell)) {
+                // The level is being created/restored, before the actor graph
+                // attaches. Reuse the saved actor and its dialogue state.
+                if (keeper == null) mobs.add(new TownResident(TownResident.Role.INNKEEPER, cell));
+                else keeper.pos = cell;
+                return;
+            }
+        }
+        // A nonstandard map or blocked room keeps the original service.
+        addServiceResident(TownResident.Role.INNKEEPER, 20, 12, 17, 21, 12, 15, reservedCell);
+    }
+
+    public boolean isInnHost(TownResident resident) {
+        return hasInn() && resident != null && resident.role == TownResident.Role.INNKEEPER
+                && resident.pos == innCells[WIDOW] && residentAt(resident.pos) == resident;
+    }
+
+    /** At most one mortal resident, restored from the run's canonical quest
+     * phase, not from an item or a second copy of the ghost companion. */
+    public void ensureReturnedGhost(int reservedCell, boolean live) {
+        if (!hasInn() || !RoseQuest.isReunited(Dungeon.hero)
+                || residentWithRole(TownResident.Role.RETURNED_GHOST) != null) return;
+        int cell = availableReturnCell(reservedCell);
+        if (cell < 0) return;
+        TownResident returned = new TownResident(TownResident.Role.RETURNED_GHOST, cell);
+        if (live && Dungeon.level == this && GameScene.isGameSceneActive()) {
+            GameScene.add(returned);
+        } else {
+            mobs.add(returned);
+            if (live && Dungeon.level == this) Actor.add(returned);
+        }
+    }
+
+    private int availableReturnCell(int reservedCell) {
+        if (!hasInn()) return -1;
+        int preferred = innCells[RETURNED];
+        if (residentCellFree(preferred, reservedCell)) return preferred;
+        // Try only neighboring floor within the same room; never put an
+        // immovable resident in either shared hallway or doorway.
+        for (int cell : new int[]{preferred - width(), preferred + width()}) {
+            if (cell / width() < innCells[WIDOW_DOOR] / width() && residentCellFree(cell, reservedCell)) {
+                return cell;
+            }
+        }
+        return -1;
+    }
+
+    public boolean canHostReunion(int reservedCell) {
+        return availableReturnCell(reservedCell) >= 0;
     }
 
     private void addServiceResident(TownResident.Role role, int x, int y,
@@ -225,7 +397,9 @@ public class SurfaceTownLevel extends Level {
     }
 
     private boolean residentCellFree(int cell, int reservedCell) {
-        if (cell == reservedCell || !passable[cell] || solid[cell] || avoid[cell]
+        if (cell < 0 || cell >= length() || cell == reservedCell || !passable[cell] || solid[cell] || avoid[cell]
+                || (hasInn() && (isInnStair(cell) || cell == innCells[GROUND_LANDING] || cell == innCells[UPPER_LANDING]
+                || cell == innCells[GUEST_DOOR] || cell == innCells[WIDOW_DOOR] || cell == innCells[BED]))
                 || heaps.get(cell) != null || traps.get(cell) != null) return false;
         for (Mob mob : mobs) {
             if (mob.pos == cell) return false;

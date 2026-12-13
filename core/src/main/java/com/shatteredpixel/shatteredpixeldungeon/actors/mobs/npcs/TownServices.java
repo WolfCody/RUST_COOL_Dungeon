@@ -20,6 +20,7 @@ import java.util.List;
 public final class TownServices {
     private TownServices() {}
     public interface Heal { int apply(int amount); }
+    public static final int INN_REST_PRICE = 45;
     private static final int[] EXPLORE = {5, 10, 15, 20, 25};
     private static final int[] EXPLORE_REWARD = {30, 50, 70, 90, 110};
     private static final int[] COMBAT = {10, 30, 60};
@@ -37,7 +38,7 @@ public final class TownServices {
     public static String option(TownResident.Role role, int action) {
         switch (role) {
             case MEDIC: return text("treat", action == 0 ? 20 : 40, action == 0 ? 30 : 50);
-            case INNKEEPER: return action == 0 ? text("meal", 20) : text("rest", 45);
+            case INNKEEPER: return action == 0 ? text("meal", 20) : text("rest", INN_REST_PRICE);
             case QUARTERMASTER: return text(action == 0 ? "next" : "transfer");
             case CONTRACT_AGENT: return text(action == 0 ? "explore" : "combat");
             default: return text("unavailable");
@@ -76,7 +77,7 @@ public final class TownServices {
             case MEDIC:
                 return treatment(action == 0 ? 30 : 50, action == 0 ? 20 : 40, 0, heal);
             case INNKEEPER:
-                return treatment(action == 0 ? 20 : 45, action == 0 ? 0 : 20, 180, heal);
+                return treatment(action == 0 ? 20 : INN_REST_PRICE, action == 0 ? 0 : 20, 180, heal);
             case QUARTERMASTER:
                 return action == 1 ? transfer(level, cursor) : text("unavailable");
             case CONTRACT_AGENT:

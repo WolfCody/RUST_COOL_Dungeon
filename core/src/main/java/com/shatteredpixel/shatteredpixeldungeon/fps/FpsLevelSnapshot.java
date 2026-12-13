@@ -157,9 +157,31 @@ public final class FpsLevelSnapshot {
         this.totalItemHeaps = totalItemHeaps;
         this.backpackData = backpackData;
         this.backpackNames = backpackNames;
+        if (sourceLevel instanceof SurfaceTownLevel) {
+            applyInnElevations((SurfaceTownLevel)sourceLevel);
+        }
         // Match GameScene's deterministic per-floor 2D tile variation setup.
         DungeonTileSheet.setupVariance(width * height, Dungeon.seedCurDepth());
         refreshCurrentTileVisuals();
+    }
+
+    private void applyInnElevations(SurfaceTownLevel town) {
+        float[] inn = town.innElevations();
+        if (inn == null || inn.length != 4 || !Float.isFinite(inn[0])
+                || !Float.isFinite(inn[1]) || !Float.isFinite(inn[2])
+                || !Float.isFinite(inn[3]) || inn[1] >= inn[2] || inn[3] <= 0f) return;
+        int start = (int)inn[0];
+        if (start < 0 || start >= floorHeights.length) return;
+        for (int cell = start; cell < floorHeights.length; cell++) {
+            setCellElevation(cell, inn[1], inn[2]);
+        }
+        int bottom = town.innGroundStair();
+        int top = town.innUpperStair();
+        if (bottom >= 0 && !solid[bottom]) setStairProfile(bottom, 2, 4, inn[3]);
+        if (top >= start && !solid[top]) {
+            setCellElevation(top, inn[1] - 4 * inn[3], inn[2]);
+            setStairProfile(top, 3, 4, inn[3]);
+        }
     }
 
     public static FpsLevelSnapshot captureCurrentFloor() {

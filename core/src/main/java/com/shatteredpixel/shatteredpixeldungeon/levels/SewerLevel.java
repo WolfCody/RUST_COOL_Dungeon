@@ -49,6 +49,8 @@ import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.SurfaceScene;
 import com.shatteredpixel.shatteredpixeldungeon.tiles.DungeonTilemap;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RoseQuest;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RustRoseQuest;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndMessage;
 import com.watabou.noosa.Game;
 import com.watabou.noosa.Group;
@@ -146,26 +148,36 @@ public class SewerLevel extends RegularLevel {
 	public boolean activateTransition(Hero hero, LevelTransition transition) {
 		if (transition.type == LevelTransition.Type.SURFACE
 				&& hero.belongings.getItem(Amulet.class) != null) {
-			// Preserve the original win condition for players who have recovered the Amulet.
-			Statistics.ascended = true;
-			Game.switchScene(SurfaceScene.class, new Game.SceneChangeCallback() {
-				@Override
-				public void beforeCreate() {
-				}
-
-				@Override
-				public void afterCreate() {
-					Badges.validateHappyEnd();
-					Dungeon.win(Amulet.class);
-					Dungeon.deleteGame(GamesInProgress.curSlot, true);
-					Badges.saveGlobal();
-				}
-			});
+			int phase = RoseQuest.surfaceArrivalPhase(hero, transition);
+			if (phase != RustRoseQuest.NOT_STARTED) {
+				if (!super.activateTransition(hero, transition)) return false;
+				hero.roseQuestPhase(phase);
+				return true;
+			}
+			finishSurfaceVictory();
 			return true;
 		}
 
 		// Without the Amulet, the surface is a playable floor 0.
 		return super.activateTransition(hero, transition);
+	}
+
+	/** The unchanged victory sequence, shared with the explicit town departure. */
+	public static void finishSurfaceVictory() {
+		Statistics.ascended = true;
+		Game.switchScene(SurfaceScene.class, new Game.SceneChangeCallback() {
+			@Override
+			public void beforeCreate() {
+			}
+
+			@Override
+			public void afterCreate() {
+				Badges.validateHappyEnd();
+				Dungeon.win(Amulet.class);
+				Dungeon.deleteGame(GamesInProgress.curSlot, true);
+				Badges.saveGlobal();
+			}
+		});
 	}
 
 	@Override
