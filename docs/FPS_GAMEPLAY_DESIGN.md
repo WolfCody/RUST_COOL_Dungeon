@@ -235,3 +235,18 @@ The custom Rust FPS firearm selection (AK-102 / Saiga-12) remains independent
 from legacy campaign weapon selection. Equipping a campaign weapon updates
 `Hero/Belongings`; it does not falsely claim to change the Rust viewmodel weapon.
 Player defense continues to be sampled from the live Hero campaign adapter.
+
+
+### Real-time consumable adapters
+
+Ordinary food items can now be consumed from the live campaign inventory and
+from quick slots through `Food.useForFps`. The adapter retains the original
+food subclass hunger effects, food talents, catalog counters, statistics and
+badges, but deliberately skips 2D-only sprite animation, eating audio and
+turn-queue time spending. Cooked blandfruit and holiday pasties remain gated
+because their secondary potion/holiday effects need dedicated FPS-safe handling.
+
+Healing potions, other potions, scrolls, wands and throwable items remain
+gated. Their existing code may start delayed turn-based buffs, target a cell,
+open a 2D confirmation window, or mutate world effects that Rust does not yet
+own. They must not be invoked through generic `Item.execute` from the FPS loop.
