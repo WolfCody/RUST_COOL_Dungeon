@@ -232,6 +232,19 @@ public final class RustFpsBridge implements AutoCloseable {
                 triangleCount * 3 * GPU_VERTEX_STRIDE + GPU_VIEWMODEL_METADATA_FLOATS];
     }
 
+    private int tavernImpairment;
+
+    /** Change the native modifier only when its strength changes. */
+    public void setTavernImpairment(int strength) {
+        requireOpen();
+        strength = Math.max(0, Math.min(2, strength));
+        if (strength == tavernImpairment) return;
+        if (!nativeSetTavernImpairment(handle, strength)) {
+            throw new IllegalStateException("Rust tavern modifier update failed");
+        }
+        tavernImpairment = strength;
+    }
+
     public float[] state() {
         return state;
     }
@@ -581,5 +594,6 @@ public final class RustFpsBridge implements AutoCloseable {
     private static native int nativeFacingCell(long handle);
     private static native int nativeAddReserveAmmo(long handle, int amount);
     private static native int nativeHealPlayer(long handle, int amount);
+    private static native boolean nativeSetTavernImpairment(long handle, int strength);
     private static native void nativeDestroy(long handle);
 }
