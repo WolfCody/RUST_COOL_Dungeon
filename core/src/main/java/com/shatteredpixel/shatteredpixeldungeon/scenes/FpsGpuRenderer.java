@@ -399,8 +399,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private boolean firstRenderCompleted;
     private float[] uploadedWeaponVertices;
     private int uploadedWeaponRevision = -1;
+    private final FpsLevelSnapshot levelSnapshot;
 
     public FpsGpuRenderer(FpsLevelSnapshot snapshot) {
+        levelSnapshot = snapshot;
         com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: creating world shader");
         ShaderProgram.pedantic = false;
         worldShader = new ShaderProgram(WORLD_VERTEX, WORLD_FRAGMENT);
@@ -1714,6 +1716,18 @@ public final class FpsGpuRenderer implements AutoCloseable {
             float hpFraction = clamp(state[base + 2] / 80.0f, 0.0f, 1.0f);
             appendEnemyArchetype(builder, visualKind, x, y,
                     forwardX, forwardY, rightX, rightY, hpFraction);
+        }
+
+        // A neutral shopkeeper is rendered independently of Rust's combat roster.
+        int merchantCell = levelSnapshot == null ? -1 : levelSnapshot.surfaceMerchantCell();
+        if (merchantCell >= 0 && merchantCell < levelSnapshot.floorHeights.length) {
+            float x = merchantCell % levelSnapshot.width + 0.5f;
+            float y = merchantCell / levelSnapshot.width + 0.5f;
+            float yaw = (float)Math.atan2(playerX - x, playerY - y);
+            FpsEnemySpriteCatalog.Sheet sheet = FpsEnemySpriteCatalog.SURFACE_MERCHANT;
+            int frame = sheet.idleFrames[(int)(Math.max(0f, postTime) * sheet.idleFps) % sheet.idleFrames.length];
+            appendEnemySpriteBillboard(enemySpriteBatch(sheet), sheet, frame, false,
+                    x, y, levelSnapshot.floorHeights[merchantCell], (float)Math.cos(yaw), -(float)Math.sin(yaw));
         }
 
         enemyVertexCount = builder.size / STRIDE;

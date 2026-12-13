@@ -222,7 +222,7 @@ public abstract class Level implements Bundlable {
 		Random.pushGenerator( Dungeon.seedCurDepth() );
 
 		//TODO maybe just make this part of RegularLevel?
-		if (!Dungeon.bossLevel() && Dungeon.branch == 0) {
+		if (!Dungeon.bossLevel() && Dungeon.branch == 0 && Dungeon.depth > 0) {
 
 			addItemToSpawn(Generator.random(Generator.Category.FOOD));
 

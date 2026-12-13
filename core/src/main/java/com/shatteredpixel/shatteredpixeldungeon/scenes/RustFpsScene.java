@@ -49,6 +49,8 @@ import com.shatteredpixel.shatteredpixeldungeon.levels.PrisonBossLevel;
 import com.shatteredpixel.shatteredpixeldungeon.items.Amulet;
 import com.shatteredpixel.shatteredpixeldungeon.levels.HallsBossLevel;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
+import com.shatteredpixel.shatteredpixeldungeon.levels.SurfaceTownLevel;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.Shopkeeper;
 import com.shatteredpixel.shatteredpixeldungeon.levels.SewerLevel;
 import com.shatteredpixel.shatteredpixeldungeon.levels.VaultLevel;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Terrain;
@@ -85,6 +87,7 @@ public final class RustFpsScene extends PixelScene {
     private static FpsLevelSnapshot pendingLevelSnapshot;
     private static RustFpsScene activeCampaignScene;
     private boolean radioShopOpen;
+    private boolean surfaceShopOpen;
     private String radioShopStatus = "CHANNEL 03 / ENCRYPTED FIELD SUPPLY";
 
     private static boolean launchNewRunOnFirstFloor;
@@ -203,6 +206,7 @@ public final class RustFpsScene extends PixelScene {
         if (scene == null || scene.bridge == null) {
             return;
         }
+        scene.surfaceShopOpen = false;
         scene.radioShopOpen = true;
         scene.setInventoryOpen(false);
         scene.radioShopStatus = "LINK ESTABLISHED / CHANNEL 03";
@@ -253,14 +257,25 @@ public final class RustFpsScene extends PixelScene {
         radioShopStatus = "FIELD MEDKIT USED / +" + healed + " HP";
     }
 
+    private void openSurfaceShop() {
+        surfaceShopOpen = true;
+        radioShopOpen = true;
+        setInventoryOpen(false);
+        clearInputState();
+        radioShopStatus = "WELCOME TO WOLF HAVEN / LOCAL PRICES";
+    }
+
+    private int ammoPrice() { return surfaceShopOpen ? 15 : 25; }
+    private int medkitPrice() { return surfaceShopOpen ? 25 : 35; }
+
     private void buyRadioAmmo() {
         if (bridge == null || Dungeon.hero == null) {
             radioShopStatus = "NO RUST SESSION";
             return;
         }
-        final int price = 25;
+        final int price = ammoPrice();
         if (Dungeon.gold < price) {
-            radioShopStatus = "INSUFFICIENT GOLD / 25 REQUIRED";
+            radioShopStatus = "INSUFFICIENT GOLD / " + price + " REQUIRED";
             return;
         }
         int added = bridge.addReserveAmmo(30);
@@ -277,9 +292,9 @@ public final class RustFpsScene extends PixelScene {
             radioShopStatus = "NO OPERATOR INVENTORY";
             return;
         }
-        final int price = 35;
+        final int price = medkitPrice();
         if (Dungeon.gold < price) {
-            radioShopStatus = "INSUFFICIENT GOLD / 35 REQUIRED";
+            radioShopStatus = "INSUFFICIENT GOLD / " + price + " REQUIRED";
             return;
         }
         RadioMedkit medkit = new RadioMedkit();
@@ -306,6 +321,7 @@ public final class RustFpsScene extends PixelScene {
 
     private void closeRadioShop() {
         radioShopOpen = false;
+        surfaceShopOpen = false;
         setInventoryOpen(false);
         if (frameLayer != null) {
             frameLayer.stopRadioStatic();
@@ -897,6 +913,8 @@ public final class RustFpsScene extends PixelScene {
     private static final int INTERACTION_DOOR = 3;
     private static final int INTERACTION_TRANSITION = 4;
     private static final int INTERACTION_UNLOCK = 5;
+    private static final int INTERACTION_MERCHANT = 6;
+    private static final int INTERACTION_BUY = 7;
 
     private static final class FpsInteractionTarget {
         final int cell;
@@ -949,8 +967,18 @@ public final class RustFpsScene extends PixelScene {
             return null;
         }
 
+        if (level instanceof SurfaceTownLevel
+                && ((SurfaceTownLevel) level).merchantCell() == cell) {
+            return new FpsInteractionTarget(cell, INTERACTION_MERCHANT, "ТОРГОВЕЦ", null);
+        }
         Heap heap = level.heaps.get(cell);
         if (heap != null && !heap.hidden) {
+            if (level instanceof SurfaceTownLevel && heap.type == Heap.Type.FOR_SALE
+                    && heap.size() > 0 && isFpsSafePickup(heap.peek())
+                    && ((SurfaceTownLevel)level).merchantCell() >= 0) {
+                return new FpsInteractionTarget(cell, INTERACTION_BUY,
+                        "КУПИТЬ " + Shopkeeper.sellPrice(heap.peek()), null);
+            }
             if (heap.type == Heap.Type.HEAP && heap.size() > 0
                     && isFpsSafePickup(heap.peek())) {
                 return new FpsInteractionTarget(cell, INTERACTION_PICKUP, "ПОДНЯТЬ", null);
@@ -1053,6 +1081,34 @@ public final class RustFpsScene extends PixelScene {
                 || activeLevelSnapshot == null || !Dungeon.hero.isAlive()
                 || !activeLevelSnapshot.isCurrentFloor()) {
             return false;
+        }
+
+        if (target.kind == INTERACTION_MERCHANT) {
+            if (!(Dungeon.level instanceof SurfaceTownLevel)
+                    || ((SurfaceTownLevel)Dungeon.level).merchantCell() != target.cell) return false;
+            openSurfaceShop();
+            return true;
+        }
+        if (target.kind == INTERACTION_BUY) {
+            Heap heap = Dungeon.level.heaps.get(target.cell);
+            if (!(Dungeon.level instanceof SurfaceTownLevel)
+                    || ((SurfaceTownLevel)Dungeon.level).merchantCell() < 0
+                    || heap == null || heap.hidden || heap.type != Heap.Type.FOR_SALE
+                    || heap.size() == 0 || !isFpsSafePickup(heap.peek())) return false;
+            Item item = heap.peek();
+            int price = Shopkeeper.sellPrice(item);
+            if (Dungeon.gold < price) {
+                showFpsHudFeedback("NOT ENOUGH GOLD / " + price + " REQUIRED");
+                return false;
+            }
+            if (!item.doPickUp(Dungeon.hero, target.cell)) {
+                showFpsHudFeedback("PACK FULL / PURCHASE CANCELLED");
+                return false;
+            }
+            heap.pickUp();
+            Dungeon.gold -= price;
+            showFpsHudFeedback("SUPPLIES PURCHASED / " + price + " GOLD");
+            return true;
         }
 
         if (target.kind == INTERACTION_PICKUP) {
@@ -1538,7 +1594,7 @@ public final class RustFpsScene extends PixelScene {
         }
         boolean flashlightToggle = flashlightTogglePressed
                 || Gdx.input.isKeyJustPressed(Input.Keys.F);
-        boolean interactionRequested = !inventoryOpen
+        boolean interactionRequested = !inventoryOpen && !radioShopOpen
                 && (interactPressed || Gdx.input.isKeyJustPressed(Input.Keys.G)
                 || Gdx.input.isKeyJustPressed(Input.Keys.ENTER));
         interactPressed = false;
@@ -1557,7 +1613,7 @@ public final class RustFpsScene extends PixelScene {
         boolean leanRight = !inventoryOpen
                 && (leanRightHeld || Gdx.input.isKeyPressed(Input.Keys.E));
         float leanAxis = (leanRight ? 1.0f : 0.0f) - (leanLeft ? 1.0f : 0.0f);
-        if (inventoryOpen) {
+        if (inventoryOpen || radioShopOpen) {
             forward = 0.0f;
             right = 0.0f;
             lookDeltaX = 0.0f;
@@ -2805,17 +2861,17 @@ public final class RustFpsScene extends PixelScene {
 
             radioUiBatch.begin();
             radioUiFont.setColor(0.90f, 0.86f, 0.76f, 1.0f);
-            drawLabel(radioUiBatch, radioUiFont, "FIELD RADIO  /  GOLD " + Dungeon.gold,
+            drawLabel(radioUiBatch, radioUiFont, (surfaceShopOpen ? "WOLF HAVEN TRADER" : "FIELD RADIO") + " / GOLD " + Dungeon.gold,
                     panelX + pad, height * 0.785f, panelW - 2.0f * pad, Align.center);
             radioUiFont.setColor(0.70f, 0.66f, 0.58f, 1.0f);
             drawLabel(radioUiBatch, radioUiFont, radioShopStatus,
                     panelX + pad, height * 0.712f, panelW - 2.0f * pad, Align.center);
             radioUiFont.setColor(0.88f, 0.83f, 0.69f, 1.0f);
-            drawLabel(radioUiBatch, radioUiFont, "AMMO +30 / 25 GOLD",
+            drawLabel(radioUiBatch, radioUiFont, "AMMO +30 / " + ammoPrice() + " GOLD",
                     FpsHudLayout.RADIO_AMMO, width, height);
-            drawLabel(radioUiBatch, radioUiFont, "MEDKIT / 35 GOLD",
+            drawLabel(radioUiBatch, radioUiFont, "MEDKIT / " + medkitPrice() + " GOLD",
                     FpsHudLayout.RADIO_MEDKIT, width, height);
-            drawLabel(radioUiBatch, radioUiFont, "CLOSE RADIO", FpsHudLayout.RADIO_CLOSE, width, height);
+            drawLabel(radioUiBatch, radioUiFont, surfaceShopOpen ? "LEAVE SHOP" : "CLOSE RADIO", FpsHudLayout.RADIO_CLOSE, width, height);
             radioUiBatch.end();
             drawQuickSlots(width, height);
         }

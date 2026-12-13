@@ -18,6 +18,7 @@ import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.items.bags.Bag;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
 import com.shatteredpixel.shatteredpixeldungeon.levels.PrisonBossLevel;
+import com.shatteredpixel.shatteredpixeldungeon.levels.SurfaceTownLevel;
 import com.shatteredpixel.shatteredpixeldungeon.levels.MiningLevel;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Terrain;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
@@ -201,7 +202,8 @@ public final class FpsLevelSnapshot {
         if (entranceCell < 0) {
             throw new IllegalStateException("No safe FPS spawn cell exists near the level entrance");
         }
-        int exitCell = level.exit >= 0 && level.exit < solid.length ? level.exit : -1;
+        int requestedExit = level instanceof SurfaceTownLevel ? level.exit() : level.exit;
+        int exitCell = requestedExit >= 0 && requestedExit < solid.length ? requestedExit : -1;
 
         ArrayList<Mob> candidates = new ArrayList<>();
         for (Mob mob : level.mobs) {
@@ -504,6 +506,12 @@ public final class FpsLevelSnapshot {
      * True only while the exact generated campaign Level and its identity are
      * still active. Equal dimensions do not make a different floor the same floor.
      */
+    /** Presentation-only neutral merchant, never an enemy actor slot. */
+    public int surfaceMerchantCell() {
+        return isCurrentFloor() && sourceLevel instanceof SurfaceTownLevel
+                ? ((SurfaceTownLevel) sourceLevel).merchantCell() : -1;
+    }
+
     public boolean isCurrentFloor() {
         return Dungeon.level == sourceLevel
                 && Dungeon.seed == worldSeed

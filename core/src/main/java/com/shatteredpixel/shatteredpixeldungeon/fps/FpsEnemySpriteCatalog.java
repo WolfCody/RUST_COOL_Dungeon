@@ -133,6 +133,11 @@ public final class FpsEnemySpriteCatalog {
         }
     }
 
+    // Renderer-only sheet: not part of the native hostile archetype protocol.
+    public static final Sheet SURFACE_MERCHANT = new Sheet(-1, "sprites/shopkeeper.png",
+            14, 14, 1.25f, 10, 10, 10, 10,
+            new int[]{1, 1, 1, 1, 1, 0, 0, 0, 0}, null, null, null);
+
     private static final Sheet[] SHEETS = new Sheet[] {
             new Sheet(RAT, "sprites/rat.png", 16, 15, 0.92f, 2, 10, 15, 10,
                     new int[]{0, 0, 0, 1}, new int[]{6, 7, 8, 9, 10},
