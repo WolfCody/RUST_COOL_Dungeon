@@ -59,6 +59,9 @@ jobs:
       - name: Test FPS HUD layout and touch mapping
         run: bash tools/test_fps_hud_layout.sh
 
+      - name: Validate FPS recording bank loader
+        run: bash tools/test_fps_report_bank.sh
+
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:

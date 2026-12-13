@@ -37,3 +37,16 @@ Any additional weapon, casing, mechanical or footstep recording must have its ow
 ## Local report playback repair (2026-12-13)
 
 The player's own AK/Saiga recordings now use persistent non-spatial stereo report and low-frequency body buses, with 48 overlapping voices per bus. The direct report no longer uses world-distance loss, wall filtering or synthetic reverb; geometry influences only the subtle low-frequency body gain using the listener's room. Recorded stereo tails remain. Pitch variation is disabled for this path. AK takes start at 65 ms to remove measured pre-report lead-in (first sample over 5% full scale: 75.7–82.4 ms); the Saiga MP3 starts at zero. The source files are unchanged. Reload and footstep paths retain their spatial playback; casing sounds remain suppressed. These are playback changes, not newly recorded material. Device listening and peak validation are still required. This section supersedes earlier descriptions of local report spatial processing and playback-rate variation.
+
+## Owner-approved bodycam recording bank (2026-12-13)
+
+Install the prepared, unmodified `ak102_bodycam_bank.zip` in `core/src/main/assets/fps_audio/`. Archive SHA-256: `a0384c3cef6d0feb1332a99d88969a27ec4518aaf071505d13d3957e76acb8e3`. Do not extract the ZIP. The original approved report files remain packaged and are used only when the optional archive is absent. A present invalid archive fails with an explicit error, never silently substitutes another sample. FpsReportBank verifies every recording's SHA-256 before JNI handoff. The four shots use the existing Rust variant selection, stereo report bus, and 65 ms playback offset.
+
+Sources (CC0 1.0):
+
+- mahecic, Kalashnikov 1 (indoor), https://freesound.org/s/812210/; Kalashnikov 2 (indoor), https://freesound.org/s/812211/. Recorded on a phone at a staircase, with author post-processing. Both full original 2.375-second recordings are used.
+- Felix Blume, Rifle Gun Shot AK47, https://freesound.org/s/136399/. Close outdoor range recording, source segments 4.615–5.980 s and 24.105–25.480 s; short boundary fades prevent edit clicks.
+- All four derived WAVs retain 48 kHz stereo, are scaled linearly to -2 dBFS before conversion to PCM16, and have 65 ms of silent preroll for the current Rust playback offset. The original float indoor recordings exceed unity peak; scaling before integer conversion prevents hard clipping. No artificial reverb, pitch shifting, EQ, or added metallic sound is included. Detailed hashes and gain values are in the archive's manifest.json.
+- The supplied Moosegravy pack (https://freesound.org/people/moosegravy/packs/24480/) contains CC0 recordings of other rifles and medium/distant shotguns. It is not used as a substitute for the existing authentic close Saiga-12 sample.
+
+The archive must be uploaded separately before these new recordings become active. `bash tools/test_fps_report_bank.sh` validates the loader and, if the archive is present, all four exact WAV payloads. Physical Android listening remains necessary.

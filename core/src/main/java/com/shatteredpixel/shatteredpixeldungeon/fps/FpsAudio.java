@@ -6,6 +6,7 @@ import com.badlogic.gdx.utils.Base64Coder;
 import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
 
+import java.io.IOException;
 import java.util.Arrays;
 
 /**
@@ -33,10 +34,7 @@ public final class FpsAudio implements AutoCloseable {
         boolean initialized = false;
         RuntimeException initializationError = null;
         try {
-            byte[][] shotWaves = new byte[4][];
-            for (int take = 0; take < shotWaves.length; take++) {
-                shotWaves[take] = readBundledShot(take);
-            }
+            byte[][] shotWaves = readRifleBank();
 
             byte[] saigaShotWave = readBundledMp3("fps_audio/saiga12_report.mp3.b64");
             byte[] footstepOneWave = readBundledOgg("fps_audio/fantozzi_stonel1.ogg.b64");
@@ -66,6 +64,26 @@ public final class FpsAudio implements AutoCloseable {
             // A silent, playable scene is preferable to a second cartoonish mixer.
             logNativeAudioUnavailable(initializationError);
         }
+    }
+
+    private byte[][] readRifleBank() {
+        if (Gdx.files.internal(FpsReportBank.ASSET_PATH).exists()) {
+            try {
+                byte[][] reports = FpsReportBank.read(
+                        Gdx.files.internal(FpsReportBank.ASSET_PATH).read());
+                if (Gdx.app != null) Gdx.app.log("FpsAudio", "Loaded four verified bodycam AK takes");
+                return reports;
+            } catch (IOException error) {
+                throw new IllegalStateException("Invalid approved bodycam report bank", error);
+            }
+        }
+        // Preserve the original approved recordings until the new bank is packaged.
+        if (Gdx.app != null) Gdx.app.log("FpsAudio", "Bodycam bank absent; using original approved AK takes");
+        byte[][] reports = new byte[4][];
+        for (int take = 0; take < reports.length; take++) {
+            reports[take] = readBundledShot(take);
+        }
+        return reports;
     }
 
     private byte[] readBundledShot(int take) {
