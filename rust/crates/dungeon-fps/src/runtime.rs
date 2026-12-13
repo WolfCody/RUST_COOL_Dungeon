@@ -748,13 +748,20 @@ impl FpsRuntime {
         let player_position = self.player.position();
         let player_id = self.player_health.target_id();
         let player_alive_before_projectiles = self.player_health.vitals().is_alive();
-        let mut hostile_targets: Vec<CylinderHitbox> = self
-            .enemies
-            .iter()
-            .filter(|enemy| enemy.health.vitals().is_alive())
-            .map(FpsEnemyUnit::hitbox)
-            .collect();
-        if player_alive_before_projectiles {
+        // Projectiles spawned by enemy AI later in this tick are advanced
+        // on the next tick. No active projectile means no collision targets
+        // need to be allocated here, but still validate/advance the system.
+        let has_projectiles = !self.enemy_projectiles.active().is_empty();
+        let mut hostile_targets: Vec<CylinderHitbox> = if has_projectiles {
+            self.enemies
+                .iter()
+                .filter(|enemy| enemy.health.vitals().is_alive())
+                .map(FpsEnemyUnit::hitbox)
+                .collect()
+        } else {
+            Vec::new()
+        };
+        if has_projectiles && player_alive_before_projectiles {
             hostile_targets.push(CylinderHitbox {
                 target_id: player_id,
                 center: Vec3::new(
