@@ -20,6 +20,7 @@ import com.badlogic.gdx.utils.Align;
 import com.watabou.glscripts.Script;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.items.Gold;
+import com.shatteredpixel.shatteredpixeldungeon.items.food.Food;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.items.bags.Bag;
@@ -504,6 +505,15 @@ public final class RustFpsScene extends PixelScene {
             showFpsHudFeedback("FIELD RADIO");
         } else if (item instanceof RadioMedkit) {
             useRadioMedkitInternal((RadioMedkit)item);
+            showFpsHudFeedback(radioShopStatus);
+        } else if (item instanceof Food) {
+            if (((Food)item).useForFps(Dungeon.hero)) {
+                Item.updateQuickslot();
+                radioShopStatus = "FOOD CONSUMED";
+                syncCampaignWorldAfterInventoryMutation();
+            } else {
+                radioShopStatus = "THIS FOOD REQUIRES A SPECIAL FPS ADAPTER";
+            }
             showFpsHudFeedback(radioShopStatus);
         } else if (item instanceof EquipableItem) {
             equipCampaignItem((EquipableItem)item);
@@ -1378,8 +1388,18 @@ public final class RustFpsScene extends PixelScene {
             useRadioMedkitInternal((RadioMedkit)item);
             selectedBackpackIndex = -1;
             backpackStatus = radioShopStatus;
+        } else if (item instanceof Food) {
+            if (((Food)item).useForFps(Dungeon.hero)) {
+                selectedBackpackIndex = -1;
+                Item.updateQuickslot();
+                backpackStatus = "FOOD CONSUMED";
+                showFpsHudFeedback(backpackStatus);
+                syncCampaignWorldAfterInventoryMutation();
+            } else {
+                backpackStatus = "THIS FOOD REQUIRES A SPECIAL FPS ADAPTER";
+            }
         } else {
-            // Legacy consumables, wands and thrown items can open targeting windows,
+            // Legacy potions, wands and thrown items can open targeting windows,
             // play 2D-only effects, or spend an actor turn. They stay gated until an
             // item-specific real-time adapter is implemented.
             backpackStatus = "NO SAFE FPS USE ACTION FOR THIS ITEM";
