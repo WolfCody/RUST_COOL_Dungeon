@@ -1157,7 +1157,10 @@ mod tests {
         };
         let body_damage = precision_headshot_damage(body_impact, hitbox);
         assert_eq!(body_damage, 18);
-        assert_eq!(player_hit_stagger_seconds(body_impact.damage, body_damage), 0.16);
+        assert_eq!(
+            player_hit_stagger_seconds(body_impact.damage, body_damage),
+            0.16
+        );
     }
 
     #[test]
