@@ -2,8 +2,9 @@
 //! Live campaign generation-count and scheduled-loot rules.
 
 use dungeon_core::regular_level::{
-    dried_rose_petals_needed, extra_spyglass_loot_count, guide_page_drop_chance,
-    regular_item_drop_count, regular_mob_limit, regular_room_counts,
+    cached_rations_due, dried_rose_petals_needed, extra_spyglass_loot_count,
+    guide_page_drop_chance, region_lore_target_floor, regular_item_drop_count, regular_mob_limit,
+    regular_room_counts,
 };
 use jni::{
     objects::{JClass, JValue},
@@ -121,6 +122,37 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_Regu
     chance: jfloat,
 ) -> jint {
     extra_spyglass_loot_count(roll, chance)
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_RegularLevel_nativeCachedRationsDue(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    depth: jint,
+    dropped_count: jfloat,
+    talent_points: jint,
+) -> jboolean {
+    cached_rations_due(depth, dropped_count, talent_points).into()
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_RegularLevel_nativeLoreTargetFloor(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    region: jint,
+    pages_found: jint,
+    total_pages: jint,
+) -> jint {
+    if !(1..=5).contains(&region)
+        || pages_found < 0
+        || total_pages <= 0
+        || pages_found > total_pages
+    {
+        return -1;
+    }
+    region_lore_target_floor(region, pages_found as usize, total_pages as usize).unwrap_or(-1)
 }
 
 #[cfg(test)]

@@ -116,12 +116,20 @@ pub fn dried_rose_petals_needed(depth: i32, already_dropped: i32) -> i32 {
     (((floor_target - already_dropped) as f32) / 3.0_f32).ceil() as i32
 }
 
-pub fn cached_rations_target_floor(dropped_count: i32) -> i32 {
-    2 + dropped_count + i32::from(dropped_count > 4)
+/// CounterBuff persists a float, including fractional counts in older saves.
+/// Preserve the Java cast after addition and the strict greater-than threshold.
+pub fn cached_rations_target_floor(dropped_count: f32) -> i32 {
+    ((2.0 + dropped_count) as i32).wrapping_add(i32::from(dropped_count > 4.0))
 }
 
 pub fn cached_rations_drop_cap(talent_points: i32) -> i32 {
     2 + 2 * talent_points
+}
+
+/// Eligibility is independent of the random drop-cell sampling.
+pub fn cached_rations_due(depth: i32, dropped_count: f32, talent_points: i32) -> bool {
+    depth >= cached_rations_target_floor(dropped_count)
+        && dropped_count < cached_rations_drop_cap(talent_points) as f32
 }
 
 /// Reproduces Java Math.round(float) as floor(value + 0.5).
@@ -306,9 +314,14 @@ mod tests {
 
     #[test]
     fn cached_rations_preserve_legacy_schedule_and_cap() {
-        assert_eq!(cached_rations_target_floor(0), 2);
-        assert_eq!(cached_rations_target_floor(4), 6);
-        assert_eq!(cached_rations_target_floor(5), 8);
+        assert_eq!(cached_rations_target_floor(0.0), 2);
+        assert_eq!(cached_rations_target_floor(4.0), 6);
+        assert_eq!(cached_rations_target_floor(4.5), 7);
+        assert_eq!(cached_rations_target_floor(5.0), 8);
+        assert!(!cached_rations_due(6, 4.5, 2));
+        assert!(cached_rations_due(7, 4.5, 2));
+        assert!(!cached_rations_due(10, 6.0, 2));
+        assert!(!cached_rations_due(10, f32::NAN, 2));
         assert_eq!(cached_rations_drop_cap(1), 4);
         assert_eq!(cached_rations_drop_cap(2), 6);
     }
