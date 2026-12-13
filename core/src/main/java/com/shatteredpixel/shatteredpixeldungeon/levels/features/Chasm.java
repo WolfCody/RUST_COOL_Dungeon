@@ -171,8 +171,10 @@ public class Chasm implements Hero.Doom {
 		
 		@Override
 		public boolean act() {
+			Hero landedHero = Dungeon.hero;
 			heroLand();
 			detach();
+			RustFpsScene.resumeAfterCampaignLanding(landedHero);
 			return true;
 		}
 	}

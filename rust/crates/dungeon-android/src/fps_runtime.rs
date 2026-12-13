@@ -210,7 +210,12 @@ const CASING_RENDER_DATA_STRIDE: usize = 8;
 // Append only: all existing Android frame offsets stay unchanged.
 const WEAPON_GEOMETRY_REVISION_INDEX: usize =
     CASING_RENDER_DATA_START + MAX_RENDERED_CASINGS * CASING_RENDER_DATA_STRIDE;
-const OUTPUT_FLOATS: usize = WEAPON_GEOMETRY_REVISION_INDEX + 1;
+const PLAYER_GROUNDED_INDEX: usize = WEAPON_GEOMETRY_REVISION_INDEX + 1;
+const PLAYER_LANDING_X_INDEX: usize = PLAYER_GROUNDED_INDEX + 1;
+const PLAYER_LANDING_Y_INDEX: usize = PLAYER_LANDING_X_INDEX + 1;
+const CHASM_DARKNESS_INDEX: usize = PLAYER_LANDING_Y_INDEX + 1;
+const CHASM_DESTINATION_INDEX: usize = CHASM_DARKNESS_INDEX + 1;
+const OUTPUT_FLOATS: usize = CHASM_DESTINATION_INDEX + 1;
 // Reserve 0 for "no geometry yet" and keep revisions exactly representable as f32.
 const MAX_WEAPON_GEOMETRY_REVISION: u32 = 1 << f32::MANTISSA_DIGITS;
 const TRACER_LIFETIME_SECONDS: f32 = 0.075;
@@ -404,6 +409,8 @@ struct AndroidFpsSession {
     pending_look_x: f32,
     pending_look_y: f32,
     pending_reload: bool,
+    pending_jump: bool,
+    frame_landing: Option<Vec2>,
     last_frame: Option<dungeon_fps::FpsRuntimeFrame>,
     interpolation_alpha: f32,
     /// Previous fixed-tick camera pose used only by the render interpolation path.
@@ -927,6 +934,8 @@ impl AndroidFpsSession {
             pending_look_x: 0.0,
             pending_look_y: 0.0,
             pending_reload: false,
+            pending_jump: false,
+            frame_landing: None,
             last_frame: None,
             interpolation_alpha: 0.0,
             previous_render_camera: None,
@@ -1222,20 +1231,30 @@ impl AndroidFpsSession {
             next_height_field.as_ref().unwrap_or(&self.height_field),
         )
         .map_err(|e| e.to_string())?;
-        let player_position =
-            if player_alive && !collision.can_occupy(requested_player_position, 0.22) {
-                nearest_occupiable_player_position(
-                    requested_player_position,
-                    self.width,
-                    self.height,
-                    &collision,
-                )
-                .ok_or_else(|| {
-                    "Campaign callbacks blocked the FPS player and no safe cell remains".to_owned()
-                })?
-            } else {
-                requested_player_position
-            };
+        let current = self.runtime.player_controller();
+        let (cx, cy) = (
+            requested_player_position.x as usize,
+            requested_player_position.y as usize,
+        );
+        let air_echo = !current.grounded()
+            && requested_player_position == current.position()
+            && (!solid[cy * self.width + cx] || tile_types[cy * self.width + cx] == 0);
+        let player_position = if player_alive
+            && !air_echo
+            && !collision.can_occupy(requested_player_position, 0.22)
+        {
+            nearest_occupiable_player_position(
+                requested_player_position,
+                self.width,
+                self.height,
+                &collision,
+            )
+            .ok_or_else(|| {
+                "Campaign callbacks blocked the FPS player and no safe cell remains".to_owned()
+            })?
+        } else {
+            requested_player_position
+        };
 
         // The campaign stores integer Mob cells. A center returned for the
         // current cell is an echo of a continuous Rust position, unless the
@@ -1262,7 +1281,13 @@ impl AndroidFpsSession {
         // Actual campaign corrections must not blend the pre-teleport camera
         // across geometry, even when the relocation is shorter than one tile.
         if relocated {
+            if let Some(floor) = collision.floor_height_at(player_position) {
+                self.runtime
+                    .sync_player_floor_height(floor)
+                    .map_err(|e| e.to_string())?;
+            }
             self.previous_render_camera = None;
+            self.frame_landing = None;
         }
         mem::swap(&mut self.enemy_visual_kinds, enemy_visual_kinds);
         mem::swap(&mut self.item_snapshots, item_snapshots);
@@ -1446,7 +1471,9 @@ impl AndroidFpsSession {
                 + impact * 0.006;
 
         let camera_yaw = ray.direction.x.atan2(ray.direction.y);
-        let camera_pitch = ray.direction.z.clamp(-1.0, 1.0).asin();
+        let camera_pitch = (ray.direction.z.clamp(-1.0, 1.0).asin()
+            - 0.64 * controller.chasm_progress())
+        .clamp(-1.48, 1.48);
         let camera = CameraPose::new(
             CameraVec3::new(ray.origin.x, ray.origin.y, ray.origin.z + camera_offset_y),
             camera_yaw,
@@ -1552,6 +1579,7 @@ impl AndroidFpsSession {
             controls,
             reload_pressed,
             flashlight_toggle_pressed,
+            0,
             FpsHitModifiers {
                 player_defense_skill: 5,
                 player_defense_roll_multiplier: 1.0,
@@ -1566,6 +1594,7 @@ impl AndroidFpsSession {
         controls: FrameControls,
         reload_pressed: bool,
         flashlight_toggle_pressed: bool,
+        vertical_input: i32,
         hit_modifiers: FpsHitModifiers<'_>,
     ) -> Result<(), String> {
         if !frame_seconds.is_finite() || frame_seconds < 0.0 {
@@ -1580,6 +1609,15 @@ impl AndroidFpsSession {
             return Err("player defense roll multiplier must be finite and positive".to_owned());
         }
 
+        let fall_allowed =
+            vertical_input & 2 != 0 && (1..26).contains(&self.depth) && self.branch == 0;
+        if self.runtime.player_controller().completed_chasm().is_some() {
+            self.last_step_count = 0.0;
+            self.frame_event_flags = 0;
+            self.frame_landing = None;
+            return Ok(());
+        }
+        self.pending_jump |= vertical_input & 1 != 0;
         self.pending_reload |= reload_pressed;
         if flashlight_toggle_pressed {
             self.flashlight_enabled = !self.flashlight_enabled;
@@ -1597,6 +1635,7 @@ impl AndroidFpsSession {
         // Flags represent events emitted by this render frame, not state that
         // can be replayed when the next frame performs no fixed tick.
         self.frame_event_flags = 0;
+        self.frame_landing = None;
         if advance.fixed_steps == 0 {
             self.pending_look_x = accumulated_look_x;
             self.pending_look_y = accumulated_look_y;
@@ -1622,7 +1661,12 @@ impl AndroidFpsSession {
         // for perception results, even on frames with multiple fixed ticks.
         let mut sense_scratch = [FpsEnemySense::default(); MAX_RENDERED_ENEMIES];
 
-        for _ in 0..advance.fixed_steps {
+        for tick in 0..advance.fixed_steps {
+            let controller = self.runtime.player_controller();
+            let was_grounded = controller.grounded();
+            let trigger_held = controls.trigger_held && !controller.falling_into_chasm();
+            let jump_pressed = mem::take(&mut self.pending_jump)
+                && self.runtime.player_health().vitals().is_alive();
             // Capture the pose before this tick; after catch-up, this is the
             // immediate previous fixed state for the presentation interpolation.
             self.previous_render_camera = Some(self.render_camera_state()?);
@@ -1669,6 +1713,11 @@ impl AndroidFpsSession {
                 &self.height_field,
             )
             .map_err(|error| error.to_string())?;
+            let collision = if fall_allowed || !was_grounded {
+                collision.with_chasm_tiles(&self.tile_types)
+            } else {
+                collision
+            };
             let old_phase = self.tavern_phase;
             let strength = f32::from(self.tavern_strength);
             self.tavern_phase = (old_phase + fixed_delta * 2.4) % std::f32::consts::TAU;
@@ -1681,11 +1730,12 @@ impl AndroidFpsSession {
                 sprint: controls.sprint,
                 look_delta_x: look_x_per_step + drift_x,
                 look_delta_y: look_y_per_step + drift_y,
+                jump_pressed,
             };
             // No shot can be emitted without held input. During ordinary
             // movement, skip the duplicate controller preview and world ray
             // queries; the runtime still updates movement and weapon timers.
-            let (aim_ray_override, wall_distance, muzzle_position) = if controls.trigger_held {
+            let (aim_ray_override, wall_distance, muzzle_position) = if trigger_held {
                 // Preview the exact controller state that FpsRuntime will apply
                 // inside step(), including this frame's look, movement and stair
                 // elevation. Hitscan occlusion must use the same ray as damage.
@@ -1718,9 +1768,7 @@ impl AndroidFpsSession {
                     FpsStepInput {
                         delta_seconds: fixed_delta,
                         controls: step_controls,
-                        weapon: WeaponInput {
-                            trigger_held: controls.trigger_held,
-                        },
+                        weapon: WeaponInput { trigger_held },
                         aim_ray_override,
                         wall_distance,
                         muzzle_position,
@@ -1770,6 +1818,15 @@ impl AndroidFpsSession {
             }
 
             let controller = self.runtime.player_controller();
+            if !was_grounded && controller.grounded() {
+                self.frame_landing = Some(controller.position());
+                self.camera_impact = self.camera_impact.max(0.35);
+            }
+            if controller.completed_chasm().is_some() {
+                self.last_frame = Some(frame);
+                self.last_step_count = (tick + 1) as f32;
+                break;
+            }
             self.viewmodel_lag
                 .advance(
                     controller.yaw_radians(),
@@ -1823,7 +1880,7 @@ impl AndroidFpsSession {
                 self.frame_event_flags |= EVENT_BOLT_RELEASED;
             }
             self.last_reload_progress = frame.weapon.reload_progress;
-            if !self.exit_triggered {
+            if controller.grounded() && !self.exit_triggered {
                 if let Some(exit_cell) = self.exit_cell {
                     let exit_x = (exit_cell % self.width) as f32 + 0.5;
                     let exit_y = (exit_cell / self.width) as f32 + 0.5;
@@ -1838,8 +1895,11 @@ impl AndroidFpsSession {
 
             // Advance the weapon bob only from post-collision velocity. Pushing into
             // a wall must not animate footsteps when the player is not moving.
-            let movement_intensity =
-                (self.runtime.player_controller().velocity().length() / 6.5).clamp(0.0, 1.0);
+            let movement_intensity = if controller.grounded() {
+                (controller.velocity().length() / 6.5).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
             self.viewmodel_bob_phase = (self.viewmodel_bob_phase
                 + fixed_delta * movement_intensity * 8.2)
                 .rem_euclid(core::f32::consts::TAU);
@@ -2091,6 +2151,22 @@ impl AndroidFpsSession {
         snapshot[WEAPON_GEOMETRY_REVISION_INDEX] = self.gpu_weapon_revision as f32;
         snapshot[ACTIVE_WEAPON_INDEX] = self.active_weapon_saiga as u8 as f32;
         snapshot[PLAYER_FLOOR_HEIGHT_INDEX] = controller.floor_height();
+        snapshot[PLAYER_GROUNDED_INDEX] = u8::from(controller.grounded()) as f32;
+        let landing = self.frame_landing.unwrap_or(Vec2::new(-1.0, -1.0));
+        snapshot[PLAYER_LANDING_X_INDEX] = landing.x;
+        snapshot[PLAYER_LANDING_Y_INDEX] = landing.y;
+        let player_alive = self.runtime.player_health().vitals().is_alive();
+        snapshot[CHASM_DARKNESS_INDEX] = if player_alive && controller.falling_into_chasm() {
+            let t = ((controller.chasm_progress() - 0.38) / 0.43).clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        } else {
+            -1.0
+        };
+        snapshot[CHASM_DESTINATION_INDEX] = if player_alive {
+            controller.completed_chasm().map_or(-1.0, |c| c as f32)
+        } else {
+            -1.0
+        };
         snapshot[TRACER_END_X_INDEX] = self.tracer_end.x;
         snapshot[TRACER_END_Y_INDEX] = self.tracer_end.y;
         snapshot[TRACER_END_Z_INDEX] = self.tracer_end.z;
@@ -3580,6 +3656,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     reload_pressed: jboolean,
     flashlight_toggle_pressed: jboolean,
     weapon_switch_pressed: jboolean,
+    vertical_input: jint,
     player_defense_skill: jint,
     player_defense_roll_multiplier: jfloat,
     enemy_attack_roll_multipliers: JFloatArray<'_>,
@@ -3668,6 +3745,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         controls,
         reload_pressed != 0,
         flashlight_toggle_pressed != 0,
+        vertical_input,
         FpsHitModifiers {
             player_defense_skill,
             player_defense_roll_multiplier,
@@ -4130,6 +4208,8 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             session.previous_render_camera = None;
             session.pending_look_x = 0.0;
             session.pending_look_y = 0.0;
+            session.pending_jump = false;
+            session.frame_landing = None;
             session.last_step_count = 0.0;
             1
         }
@@ -5964,7 +6044,7 @@ mod tests {
         assert_eq!(MAX_RENDERED_CASINGS, 12);
         assert_eq!(CASING_RENDER_DATA_STRIDE, 8);
         assert_eq!(WEAPON_GEOMETRY_REVISION_INDEX, 3_029);
-        assert_eq!(OUTPUT_FLOATS, 3_030);
+        assert_eq!(OUTPUT_FLOATS, 3_035);
     }
 
     #[test]
@@ -6048,7 +6128,7 @@ mod tests {
         assert_eq!(STATUS_HEX_INDEX, 2_922);
         assert_eq!(STATUS_DEGRADE_INDEX, 2_923);
         assert_eq!(WEAPON_GEOMETRY_REVISION_INDEX, 3_029);
-        assert_eq!(OUTPUT_FLOATS, 3_030);
+        assert_eq!(OUTPUT_FLOATS, 3_035);
     }
 
     #[test]
