@@ -2633,16 +2633,35 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
     }
 
+    // Immutable topology and builder-owned scratch: no short-lived arrays
+    // for each procedural primitive on the Android render thread.
+    private static final float[][] BOX_SIGNS = {
+            {-1, -1, -1}, {1, -1, -1}, {1, 1, -1}, {-1, 1, -1},
+            {-1, -1, 1}, {1, -1, 1}, {1, 1, 1}, {-1, 1, 1}
+    };
+    private static final int[][] BOX_FACES = {
+            {0, 2, 1}, {0, 3, 2}, {4, 5, 6}, {4, 6, 7},
+            {0, 4, 7}, {0, 7, 3}, {1, 2, 6}, {1, 6, 5},
+            {0, 1, 5}, {0, 5, 4}, {3, 7, 6}, {3, 6, 2}
+    };
+    private static final int[][] OCTAHEDRON_FACES = {
+            {0, 2, 4}, {0, 4, 3}, {0, 3, 5}, {0, 5, 2},
+            {1, 4, 2}, {1, 3, 4}, {1, 5, 3}, {1, 2, 5}
+    };
+
+    private static void setPrimitivePoint(float[] point, float x, float y, float z) {
+        point[0] = x;
+        point[1] = y;
+        point[2] = z;
+    }
+
     private static void appendEnemyBox(FloatBuilder out, float centerX, float centerY,
                                        float centerZ, float halfForward, float halfRight,
                                        float halfHeight, float forwardX, float forwardY,
                                        float rightX, float rightY, float red, float green,
                                        float blue) {
-        float[][] signs = {
-                {-1, -1, -1}, {1, -1, -1}, {1, 1, -1}, {-1, 1, -1},
-                {-1, -1, 1}, {1, -1, 1}, {1, 1, 1}, {-1, 1, 1}
-        };
-        float[][] points = new float[8][3];
+        float[][] signs = BOX_SIGNS;
+        float[][] points = out.primitivePoints;
         for (int i = 0; i < signs.length; i++) {
             float localForward = signs[i][0] * halfForward;
             float localRight = signs[i][1] * halfRight;
@@ -2650,12 +2669,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             points[i][1] = centerY + forwardY * localForward + rightY * localRight;
             points[i][2] = centerZ + signs[i][2] * halfHeight;
         }
-        int[][] faces = {
-                {0, 2, 1}, {0, 3, 2}, {4, 5, 6}, {4, 6, 7},
-                {0, 4, 7}, {0, 7, 3}, {1, 2, 6}, {1, 6, 5},
-                {0, 1, 5}, {0, 5, 4}, {3, 7, 6}, {3, 6, 2}
-        };
-        for (int[] face : faces) {
+        for (int[] face : BOX_FACES) {
             appendEnemyTriangle(out, points[face[0]], points[face[1]], points[face[2]],
                     red, green, blue);
         }
@@ -2665,19 +2679,14 @@ public final class FpsGpuRenderer implements AutoCloseable {
                                               float radius, float depth, float forwardX,
                                               float forwardY, float rightX, float rightY,
                                               float red, float green, float blue) {
-        float[][] p = {
-                {x, y, z + radius},
-                {x, y, z - radius},
-                {x + forwardX * depth, y + forwardY * depth, z},
-                {x - forwardX * depth, y - forwardY * depth, z},
-                {x + rightX * depth, y + rightY * depth, z},
-                {x - rightX * depth, y - rightY * depth, z}
-        };
-        int[][] faces = {
-                {0, 2, 4}, {0, 4, 3}, {0, 3, 5}, {0, 5, 2},
-                {1, 4, 2}, {1, 3, 4}, {1, 5, 3}, {1, 2, 5}
-        };
-        for (int[] face : faces) {
+        float[][] p = out.primitivePoints;
+        setPrimitivePoint(p[0], x, y, z + radius);
+        setPrimitivePoint(p[1], x, y, z - radius);
+        setPrimitivePoint(p[2], x + forwardX * depth, y + forwardY * depth, z);
+        setPrimitivePoint(p[3], x - forwardX * depth, y - forwardY * depth, z);
+        setPrimitivePoint(p[4], x + rightX * depth, y + rightY * depth, z);
+        setPrimitivePoint(p[5], x - rightX * depth, y - rightY * depth, z);
+        for (int[] face : OCTAHEDRON_FACES) {
             appendEnemyTriangle(out, p[face[0]], p[face[1]], p[face[2]],
                     red, green, blue);
         }
@@ -2936,6 +2945,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
     }
 
     private static final class FloatBuilder {
+        private final float[][] primitivePoints = new float[8][3];
         private float[] data;
         private int size;
 
