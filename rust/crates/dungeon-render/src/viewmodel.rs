@@ -270,11 +270,7 @@ fn compensate_black_wolf_arm_color(color: [f32; 3]) -> [f32; 3] {
 /// Expand the arm silhouette from its weapon-contact point. Keeping the
 /// contact fixed preserves the grip and handguard alignment while giving the
 /// sleeves and furry forearms more volume in the first-person frame.
-fn expand_black_wolf_arm_point(
-    point: [f32; 3],
-    base: [f32; 3],
-    anchor: [f32; 3],
-) -> [f32; 3] {
+fn expand_black_wolf_arm_point(point: [f32; 3], base: [f32; 3], anchor: [f32; 3]) -> [f32; 3] {
     [
         anchor[0] + (point[0] - base[0]) * BLACK_WOLF_ARM_SHAPE_SCALE,
         anchor[1] + (point[1] - base[1]) * BLACK_WOLF_ARM_SHAPE_SCALE,
@@ -3080,7 +3076,10 @@ mod tests {
                 (corrected[axis] - source[axis] / BLACK_WOLF_ARM_VIEWMODEL_GAIN).abs() < 1.0e-6
             );
         }
-        assert!(corrected[2] < 0.06, "charcoal fur must stay dark in the viewmodel pass");
+        assert!(
+            corrected[2] < 0.06,
+            "charcoal fur must stay dark in the viewmodel pass"
+        );
     }
 
     #[test]
@@ -3145,12 +3144,15 @@ mod tests {
                 .count(),
             BLACK_WOLF_ARM_LEFT_TRIANGLES
         );
-        assert!(arm_triangles.iter().all(|triangle| {
-            triangle
-                .base_color
-                .iter()
-                .all(|component| (0.0..=0.15).contains(component))
-        }), "arm albedo must compensate for the 3.2x foreground-pass gain");
+        assert!(
+            arm_triangles.iter().all(|triangle| {
+                triangle
+                    .base_color
+                    .iter()
+                    .all(|component| (0.0..=0.15).contains(component))
+            }),
+            "arm albedo must compensate for the 3.2x foreground-pass gain"
+        );
         let dark_fur_facets = arm_triangles
             .iter()
             .filter(|triangle| triangle.base_color.iter().copied().fold(0.0_f32, f32::max) < 0.07)
