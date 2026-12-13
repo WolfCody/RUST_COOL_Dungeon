@@ -823,7 +823,7 @@ impl FpsRuntime {
                     .get(enemy_index)
                     .copied()
                     .unwrap_or(1.0),
-                noise: sense.noise.or(player_shot_noise).or(player_footstep_noise).or(enemy_alert_network.noise_for(enemy.id())),
+                noise: sense.noise.or(player_shot_noise).or(enemy_alert_network.noise_for(enemy.id())),
             };
             let brain_frame = enemy
                 .brain
