@@ -22,7 +22,8 @@ import com.watabou.noosa.audio.Music;
 /** Wolf Haven: a persistent, non-combat settlement on the surface. */
 public class SurfaceTownLevel extends Level {
     public static final int WIDTH = 25;
-    public static final int HEIGHT = 19;
+    public static final int HEIGHT = 31;
+    public static final int LEGACY_HEIGHT = 19;
     private static final int GATE = 12 + 17 * WIDTH;
     private static final int MERCHANT = 5 + 4 * WIDTH;
     public static final int STORAGE_CAPACITY = 8;
@@ -68,7 +69,12 @@ public class SurfaceTownLevel extends Level {
 
     @Override protected boolean build() {
         setSize(WIDTH, HEIGHT);
-        fill(1, 1, 23, 17, Terrain.EMPTY);
+        fill(1, 1, 23, HEIGHT - 2, Terrain.EMPTY);
+        // Southern motor court, separated from the residential buildings.
+        fill(2, 19, 22, 28, Terrain.EMPTY_DECO);
+        fill(1, 19, 1, 29, Terrain.GRASS);
+        fill(23, 19, 23, 29, Terrain.GRASS);
+        fill(2, 29, 22, 29, Terrain.GRASS);
         // Market, archive, warehouse and the Howling Wolf tavern surround a central plaza.
         building(2, 2, 8, 7, 5, 7);
         building(16, 2, 22, 7, 19, 7);
@@ -143,7 +149,7 @@ public class SurfaceTownLevel extends Level {
         combatClaims = Math.max(0, Math.min(3, bundle.getInt("wolf_haven_combat_claims")));
         // Earlier Wolf Haven saves already contain a map and real shop stock.
         // Backfill residents in-place; never regenerate the settlement or its heaps.
-        if (width() == WIDTH && height() == HEIGHT) {
+        if (width() == WIDTH && (height() == HEIGHT || height() == LEGACY_HEIGHT)) {
             migrateSurfaceMerchant();
             addTownResidents(Dungeon.hero == null ? -1 : Dungeon.hero.pos);
         }

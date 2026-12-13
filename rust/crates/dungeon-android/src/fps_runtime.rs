@@ -52,7 +52,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     throttle: jfloat,
     steering: jfloat,
 ) -> jboolean {
-    if width != 25 || height != 19 {
+    if width != 25 || (height != 19 && height != 31) {
         return 0;
     }
     let area = (width * height) as usize;

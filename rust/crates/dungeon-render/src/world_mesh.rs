@@ -194,10 +194,11 @@ pub fn build_campaign_grid_mesh(
     let pits = tile_types.iter().map(|tile| *tile == 0).collect::<Vec<_>>();
     let mut vertices = Vec::with_capacity(area.min(8_192) * 24 * WORLD_VERTEX_STRIDE);
     let mut door_panels = Vec::with_capacity(area.min(64));
+    let car_row = if height == 31 { 22 } else { 4 };
     let surface_car = depth == 0
         && width == 25
-        && height == 19
-        && (4..6).all(|y| {
+        && (height == 19 || height == 31)
+        && (car_row..car_row + 2).all(|y| {
             (10..14).all(|x| {
                 let cell = y * width + x;
                 solid[cell] && tile_types[cell] == 23
@@ -249,7 +250,8 @@ pub fn build_campaign_grid_mesh(
 
             // Legacy Level.solid includes furniture and obstacles. Render
             // those as low props while keeping their collision cells blocked.
-            let car_cell = surface_car && (10..14).contains(&x) && (4..6).contains(&y);
+            let car_cell =
+                surface_car && (10..14).contains(&x) && (car_row..car_row + 2).contains(&y);
             if !car_cell && ((solid[index] && tile != 5) || matches!(tile, 11 | 24)) {
                 append_environment_prop(&mut vertices, x, y, floor, tile, depth)?;
             }
@@ -356,9 +358,10 @@ pub fn build_campaign_grid_mesh(
 
     if surface_car {
         let start = vertices.len();
-        append_surface_car(&mut vertices, floor_heights[4 * width + 10])?;
+        append_surface_car(&mut vertices, floor_heights[car_row * width + 10])?;
         // Distinct movable-prop marker: Android extracts a separate opaque VBO.
         for vertex in vertices[start..].chunks_exact_mut(WORLD_VERTEX_STRIDE) {
+            vertex[1] += car_row as f32 - 4.0;
             vertex[11] = 0.74;
         }
     }
@@ -1560,6 +1563,49 @@ mod tests {
             .vertices
             .chunks_exact(WORLD_VERTEX_STRIDE)
             .any(|v| { v[11] == 0.74 && v[8] == CAR_WHITE[0] }));
+    }
+
+    #[test]
+    fn expanded_surface_moves_the_car_to_the_southern_bay() {
+        let (width, height) = (25, 31);
+        let area = width * height;
+        let mut solid = open_room(width, height);
+        let mut tiles = vec![1; area];
+        for (index, blocked) in solid.iter().enumerate() {
+            if *blocked {
+                tiles[index] = 4;
+            }
+        }
+        let floors = vec![0.0; area];
+        let ceilings = vec![2.8; area];
+        let stairs = vec![None; area];
+        for y in 22..24 {
+            for x in 10..14 {
+                solid[y * width + x] = true;
+                tiles[y * width + x] = 23;
+            }
+        }
+        let mesh = build_campaign_grid_mesh(
+            width, height, &solid, &tiles, &floors, &ceilings, &stairs, 0,
+        )
+        .unwrap();
+        let car: Vec<_> = mesh
+            .vertices
+            .chunks_exact(WORLD_VERTEX_STRIDE)
+            .filter(|v| v[11] == 0.74)
+            .collect();
+        assert!(car.len() > 500 && car.len() < 2500);
+        assert!(car
+            .iter()
+            .all(|v| { (10.0..=14.0).contains(&v[0]) && (22.0..=24.0).contains(&v[1]) }));
+        let dungeon = build_campaign_grid_mesh(
+            width, height, &solid, &tiles, &floors, &ceilings, &stairs, 1,
+        )
+        .unwrap();
+        assert!(!dungeon
+            .vertices
+            .chunks_exact(WORLD_VERTEX_STRIDE)
+            .any(|v| v[11] == 0.74));
     }
 
     #[test]

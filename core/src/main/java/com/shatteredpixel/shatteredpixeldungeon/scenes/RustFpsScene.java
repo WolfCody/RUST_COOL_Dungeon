@@ -1056,8 +1056,8 @@ public final class RustFpsScene extends PixelScene {
 
         if (activeLevelSnapshot.hasSurfaceCar() && !drivingSurfaceCar
                 && Math.hypot(state[RustFpsBridge.PLAYER_X] - 12f,
-                        state[RustFpsBridge.PLAYER_Y] - 5f) <= 3.0) {
-            return new FpsInteractionTarget(4 * activeLevelSnapshot.width + 10,
+                        state[RustFpsBridge.PLAYER_Y] - activeLevelSnapshot.surfaceCarCenterY()) <= 3.0) {
+            return new FpsInteractionTarget(((int)activeLevelSnapshot.surfaceCarCenterY() - 1) * activeLevelSnapshot.width + 10,
                     INTERACTION_CAR, "СЕСТЬ", null);
         }
 
@@ -1697,7 +1697,7 @@ public final class RustFpsScene extends PixelScene {
         }
         vehicleBlocked = activeLevelSnapshot.vehicleBlockedCells();
         vehiclePose[0] = 12f;
-        vehiclePose[1] = 5f;
+        vehiclePose[1] = activeLevelSnapshot.surfaceCarCenterY();
         vehiclePose[2] = 0f;
         vehiclePose[3] = 0f;
         drivingSurfaceCar = true;
