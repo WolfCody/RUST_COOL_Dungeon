@@ -2,13 +2,15 @@
 //! JNI bridge for seeded room classification and main-path selection.
 
 use dungeon_core::{
-    regular_builder::{setup_regular_builder, RegularRoomDescriptor},
+    regular_builder::{
+        select_branch_candidate, setup_regular_builder, RegularBuilderError, RegularRoomDescriptor,
+    },
     room_layout::{Room, RoomBounds, RoomGraph, RoomId},
     room_placement::RoomSizeLimits,
 };
 use jni::{
-    objects::{JClass, JFloatArray, JIntArray, JValue},
-    sys::{jfloat, jint, jintArray},
+    objects::{JBooleanArray, JClass, JFloatArray, JIntArray, JValue},
+    sys::{jboolean, jfloat, jint, jintArray},
     JNIEnv,
 };
 use std::cell::RefCell;
@@ -158,9 +160,90 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_buil
     }
 }
 
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_builders_RegularBuilder_nativeSelectBranchCandidate(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    connectors: JBooleanArray<'_>,
+    secret: jboolean,
+) -> jint {
+    let result = (|| -> Result<jint, String> {
+        let len = env.get_array_length(&connectors).map_err(|e| e.to_string())? as usize;
+        let connectors = super::read_boolean_array(&mut env, &connectors, len, "connectors")?;
+        if connectors.is_empty() {
+            return Ok(-1);
+        }
+        let mut failure = None;
+        let selected = select_branch_candidate(
+            len,
+            |length| {
+                let args = [JValue::Int(length as jint)];
+                match env
+                    .call_static_method(RANDOM, "Int", "(I)I", &args)
+                    .and_then(|value| value.i())
+                {
+                    Ok(index) => Ok(index as usize),
+                    Err(error) => {
+                        failure = Some(error.to_string());
+                        Err(RegularBuilderError::RandomIndexOutOfBounds {
+                            index: length,
+                            length,
+                        })
+                    }
+                }
+            },
+            |index| Ok(secret == 0 || !connectors[index]),
+        );
+        if let Some(error) = failure {
+            return Err(error);
+        }
+        selected
+            .map(|index| index.map_or(-1, |index| index as jint))
+            .map_err(|error| error.to_string())
+    })();
+    match result {
+        Ok(index) => index,
+        Err(error) => {
+            if !env.exception_check().unwrap_or(true) {
+                super::throw_illegal_argument(&mut env, error);
+            }
+            -1
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn branch_selection_preserves_rejected_draws_and_bounds_retries() {
+        let connectors = [true, false, true];
+        let mut draws = [0, 2, 1].into_iter();
+        let selected = select_branch_candidate(
+            connectors.len(),
+            |_| Ok(draws.next().unwrap()),
+            |index| Ok(!connectors[index]),
+        )
+        .unwrap();
+        assert_eq!(selected, Some(1));
+        assert_eq!(draws.next(), None);
+
+        let mut calls = 0;
+        let selected = select_branch_candidate(
+            1,
+            |_| {
+                calls += 1;
+                Ok(0)
+            },
+            |_| Ok(false),
+        )
+        .unwrap();
+        assert_eq!(selected, None);
+        assert_eq!(calls, 101);
+        assert!(select_branch_candidate(0, |_| panic!(), |_| panic!()).is_err());
+    }
 
     #[test]
     fn setup_preserves_weighted_shuffle_order_and_room_identity() {

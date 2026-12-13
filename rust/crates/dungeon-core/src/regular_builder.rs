@@ -171,6 +171,28 @@ pub fn setup_regular_builder(
     Ok(setup)
 }
 
+/// Draw from the original weighted list, preserving the RNG call sequence.
+/// Rejecting 101 consecutive candidates aborts this generation attempt.
+pub fn select_branch_candidate(
+    length: usize,
+    mut choose: impl FnMut(usize) -> Result<usize, RegularBuilderError>,
+    mut allowed: impl FnMut(usize) -> Result<bool, RegularBuilderError>,
+) -> Result<Option<usize>, RegularBuilderError> {
+    if length == 0 {
+        return Err(RegularBuilderError::BranchableEmpty);
+    }
+    for _ in 0..101 {
+        let index = choose(length)?;
+        if index >= length {
+            return Err(RegularBuilderError::RandomIndexOutOfBounds { index, length });
+        }
+        if allowed(index)? {
+            return Ok(Some(index));
+        }
+    }
+    Ok(None)
+}
+
 /// RNG calls and room construction required by RegularBuilder.createBranches.
 /// Implementations should delegate to the same Java-compatible RNG adapter.
 pub trait RegularBuilderRandom {
@@ -246,33 +268,20 @@ pub fn create_regular_branches<R: RegularBuilderRandom>(
         let target = descriptor_copy(descriptors, target_id)
             .ok_or(RegularBuilderError::MissingRoom(target_id))?;
 
-        let mut rejected_candidates = 0;
-        let current_id = loop {
-            if branchable.is_empty() {
-                return Err(RegularBuilderError::BranchableEmpty);
-            }
-            let selected = random
-                .borrow_mut()
-                .choose_branchable_index(branchable.len());
-            if selected >= branchable.len() {
-                return Err(RegularBuilderError::RandomIndexOutOfBounds {
-                    index: selected,
-                    length: branchable.len(),
-                });
-            }
-            let candidate_id = branchable[selected];
-            let candidate = descriptor_copy(descriptors, candidate_id)
-                .ok_or(RegularBuilderError::MissingRoom(candidate_id))?;
-            if target.is_secret && candidate.is_connection_room {
-                // A malformed branch list or RNG must not stall level generation.
-                rejected_candidates += 1;
-                if rejected_candidates > 100 {
-                    return Ok(false);
-                }
-                continue;
-            }
-            break candidate_id;
+        let Some(selected) = select_branch_candidate(
+            branchable.len(),
+            |length| Ok(random.borrow_mut().choose_branchable_index(length)),
+            |index| {
+                let id = branchable[index];
+                let candidate = descriptor_copy(descriptors, id)
+                    .ok_or(RegularBuilderError::MissingRoom(id))?;
+                Ok(!target.is_secret || !candidate.is_connection_room)
+            },
+        )?
+        else {
+            return Ok(false);
         };
+        let current_id = branchable[selected];
 
         let mut connection_count = random
             .borrow_mut()

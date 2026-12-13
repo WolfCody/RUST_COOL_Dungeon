@@ -158,15 +158,22 @@ public abstract class RegularBuilder extends Builder {
 			
 			connectingRoomsThisBranch.clear();
 			
-			do {
-				curr = Random.element(branchable);
-			} while( r instanceof SecretRoom && curr instanceof ConnectionRoom);
+			boolean secret = r instanceof SecretRoom;
+			boolean[] connectors = new boolean[branchable.size()];
+			for (int candidate = 0; candidate < connectors.length; candidate++) {
+				connectors[candidate] = branchable.get(candidate) instanceof ConnectionRoom;
+			}
+			int selected = nativeSelectBranchCandidate(connectors, secret);
+			if (selected < 0) return false;
+			curr = branchable.get(selected);
 			
 			int connectingRooms = Random.chances(connectionChances);
 			if (connectingRooms == -1){
 				connectionChances = connChances.clone();
 				connectingRooms = Random.chances(connectionChances);
 			}
+			// A malformed chance table must fail generation, not index -1.
+			if (connectingRooms < 0 || connectingRooms >= connectionChances.length) return false;
 			connectionChances[connectingRooms]--;
 			
 			for (int j = 0; j < connectingRooms; j++){
@@ -236,6 +243,8 @@ public abstract class RegularBuilder extends Builder {
 		return true;
 	}
 	
+	private static native int nativeSelectBranchCandidate(boolean[] connectors, boolean secret);
+
 	protected float randomBranchAngle( Room r ){
 		return Random.Float(360f);
 	}
