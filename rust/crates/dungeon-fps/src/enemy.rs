@@ -678,9 +678,10 @@ impl EnemyBrain {
     }
 
     fn remember(&mut self, position: Vec2) {
-        let target_changed = self
-            .last_known_target
-            .is_none_or(|previous| distance(previous, position) > 0.15);
+        let target_changed = match self.last_known_target {
+            Some(previous) => distance(previous, position) > 0.15,
+            None => true,
+        };
         if target_changed {
             self.investigation_arrived = false;
             self.investigation_search_elapsed = 0.0;
