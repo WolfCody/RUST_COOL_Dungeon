@@ -72,6 +72,10 @@ This preserves the original fall path; it does not make blocked pit cells walkab
 
 Detailed specification: [Seed Preservation and 3D Levels](SEED_PRESERVATION_AND_3D_LEVELS.md).
 
+### Surface driving branch
+
+See [the Wolf Haven court](SURFACE_MOTOR_COURT.md) and [the vehicle controller](SURFACE_VEHICLE_DRIVING.md). This separate, non-combat surface session does not regenerate dungeon floors or change campaign progression. Surface layout, steering, collisions, camera, vehicle mesh and engine sound are Rust-owned; Java presents localized touch controls and forwards platform input/audio lifecycle.
+
 ## 3. Runtime and renderer ownership
 
 ### Rust gameplay/runtime ownership

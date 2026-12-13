@@ -8,6 +8,14 @@
 
 use dungeon_core::terrain_height::{StairDirection, StairProfile};
 
+use dungeon_core::surface_town::surface_car_row;
+
+mod surface_car;
+use surface_car::append_surface_car;
+
+#[cfg(test)]
+use surface_car::{CAR_GLASS, CAR_WHITE};
+
 pub const WORLD_VERTEX_STRIDE: usize = 12;
 pub const MAX_WORLD_VERTICES: usize = 500_000;
 
@@ -194,16 +202,15 @@ pub fn build_campaign_grid_mesh(
     let pits = tile_types.iter().map(|tile| *tile == 0).collect::<Vec<_>>();
     let mut vertices = Vec::with_capacity(area.min(8_192) * 24 * WORLD_VERTEX_STRIDE);
     let mut door_panels = Vec::with_capacity(area.min(64));
-    let car_row = if height == 31 { 22 } else { 4 };
-    let surface_car = depth == 0
-        && width == 25
-        && (height == 19 || height == 31)
-        && (car_row..car_row + 2).all(|y| {
-            (10..14).all(|x| {
-                let cell = y * width + x;
-                solid[cell] && tile_types[cell] == 23
+    let car_row = surface_car_row(width, height).filter(|&row| {
+        depth == 0
+            && (row..row + 2).all(|y| {
+                (10..14).all(|x| {
+                    let cell = y * width + x;
+                    solid[cell] && tile_types[cell] == 23
+                })
             })
-        });
+    });
     for y in 0..height {
         for x in 0..width {
             let index = y * width + x;
@@ -251,7 +258,7 @@ pub fn build_campaign_grid_mesh(
             // Legacy Level.solid includes furniture and obstacles. Render
             // those as low props while keeping their collision cells blocked.
             let car_cell =
-                surface_car && (10..14).contains(&x) && (car_row..car_row + 2).contains(&y);
+                (10..14).contains(&x) && car_row.is_some_and(|row| (row..row + 2).contains(&y));
             if !car_cell && ((solid[index] && tile != 5) || matches!(tile, 11 | 24)) {
                 append_environment_prop(&mut vertices, x, y, floor, tile, depth)?;
             }
@@ -356,7 +363,7 @@ pub fn build_campaign_grid_mesh(
         }
     }
 
-    if surface_car {
+    if let Some(car_row) = car_row {
         let start = vertices.len();
         append_surface_car(&mut vertices, floor_heights[car_row * width + 10])?;
         // Distinct movable-prop marker: Android extracts a separate opaque VBO.
@@ -950,175 +957,6 @@ fn append_profile(
     Ok(())
 }
 
-const CAR_BODY: [f32; 4] = [0.055, 0.063, 0.072, PROP_MATERIAL];
-const CAR_WHITE: [f32; 4] = [0.86, 0.86, 0.82, PROP_MATERIAL];
-const CAR_GLASS: [f32; 4] = [0.13, 0.24, 0.29, PROP_MATERIAL];
-const CAR_RUBBER: [f32; 4] = [0.035, 0.037, 0.040, PROP_MATERIAL];
-const CAR_METAL: [f32; 4] = [0.38, 0.40, 0.42, PROP_MATERIAL];
-
-/// Closed, faceted wheel along world Y, including two end caps and hubcaps.
-fn append_car_wheel(
-    vertices: &mut Vec<f32>,
-    center: [f32; 3],
-    radius: f32,
-    half_width: f32,
-    color: [f32; 4],
-) -> Result<(), WorldMeshError> {
-    const SIDES: usize = 12;
-    let point = |index: usize, side: f32| {
-        let theta = index as f32 * core::f32::consts::TAU / SIDES as f32;
-        [
-            center[0] + radius * theta.cos(),
-            center[1] + side * half_width,
-            center[2] + radius * theta.sin(),
-        ]
-    };
-    for i in 0..SIDES {
-        let a = point(i, -1.0);
-        let b = point(i + 1, -1.0);
-        let c = point(i + 1, 1.0);
-        let d = point(i, 1.0);
-        let theta = (i as f32 + 0.5) * core::f32::consts::TAU / SIDES as f32;
-        append_quad(
-            vertices,
-            [a, b, c, d],
-            [theta.cos(), 0.0, theta.sin()],
-            color,
-            [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
-        )?;
-        for (side, first, second) in [(-1.0, a, b), (1.0, c, d)] {
-            let cap = [center[0], center[1] + side * half_width, center[2]];
-            let normal = [0.0, side, 0.0];
-            for position in [cap, first, second] {
-                append_vertex(vertices, position, normal, [0.0, 0.0], color)?;
-            }
-        }
-    }
-    Ok(())
-}
-
-/// Original procedural VAZ-2109-inspired low-poly test prop. X is the car's
-/// length, Y its width and Z its height. No imported texture or flat sprite.
-/// All parts lie within the eight reserved collision cells.
-fn append_surface_car(vertices: &mut Vec<f32>, floor: f32) -> Result<(), WorldMeshError> {
-    let p = |x: f32, y: f32, z: f32| [x, y, floor + z];
-    // Lower body, bonnet and front/rear bumpers.
-    for (min, max, color) in [
-        (p(10.20, 4.25, 0.32), p(13.80, 5.75, 0.84), CAR_BODY),
-        (p(12.70, 4.28, 0.84), p(13.75, 5.72, 0.91), CAR_BODY),
-        (p(10.12, 4.20, 0.35), p(10.30, 5.80, 0.47), CAR_RUBBER),
-        (p(13.70, 4.20, 0.35), p(13.88, 5.80, 0.47), CAR_RUBBER),
-        (p(10.83, 4.38, 1.37), p(12.18, 5.62, 1.43), CAR_BODY),
-    ] {
-        append_solid_box(vertices, min, max, color)?;
-    }
-
-    // Sloping hatchback cabin. The glazing is opaque tinted material, so it
-    // participates in the same depth and lighting pass as the solid body.
-    let uv = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
-    let a = p(10.35, 4.31, 0.84);
-    let b = p(12.75, 4.31, 0.84);
-    let c = p(12.18, 4.38, 1.37);
-    let d = p(10.83, 4.38, 1.37);
-    let e = p(10.35, 5.69, 0.84);
-    let f = p(12.75, 5.69, 0.84);
-    let g = p(12.18, 5.62, 1.37);
-    let h = p(10.83, 5.62, 1.37);
-    for (points, outward) in [
-        ([a, b, c, d], [0.0, -1.0, 0.0]),
-        ([e, f, g, h], [0.0, 1.0, 0.0]),
-        ([b, f, g, c], [1.0, 0.0, 0.0]),
-        ([a, e, h, d], [-1.0, 0.0, 0.0]),
-    ] {
-        let edge = cross(
-            subtract(points[1], points[0]),
-            subtract(points[2], points[0]),
-        );
-        let length = dot(edge, edge).sqrt();
-        let sign = if dot(edge, outward) < 0.0 { -1.0 } else { 1.0 };
-        let normal = [
-            edge[0] * sign / length,
-            edge[1] * sign / length,
-            edge[2] * sign / length,
-        ];
-        append_quad(vertices, points, normal, CAR_GLASS, uv)?;
-    }
-
-    // Black window pillars and door trim; three white diagonal racing stripes
-    // on each side create the requested sportswear-inspired black/white livery.
-    for side in [-1.0_f32, 1.0] {
-        let body_y = 5.0 + side * 0.752;
-        let normal = [0.0, side, 0.0];
-        for stripe in 0..3 {
-            let x = 11.20 + stripe as f32 * 0.24;
-            append_quad(
-                vertices,
-                [
-                    p(x, body_y, 0.39),
-                    p(x + 0.14, body_y, 0.39),
-                    p(x + 0.39, body_y, 0.79),
-                    p(x + 0.25, body_y, 0.79),
-                ],
-                normal,
-                CAR_WHITE,
-                uv,
-            )?;
-        }
-        for x in [11.43, 12.10] {
-            append_quad(
-                vertices,
-                [
-                    p(x, 5.0 + side * 0.692, 0.85),
-                    p(x + 0.065, 5.0 + side * 0.692, 0.85),
-                    p(x + 0.065, 5.0 + side * 0.625, 1.365),
-                    p(x, 5.0 + side * 0.625, 1.365),
-                ],
-                normal,
-                CAR_BODY,
-                uv,
-            )?;
-        }
-        for x in [10.84, 13.12] {
-            let y = 5.0 + side * 0.69;
-            append_car_wheel(vertices, p(x, y, 0.34), 0.34, 0.14, CAR_RUBBER)?;
-            append_car_wheel(
-                vertices,
-                p(x, y + side * 0.145, 0.34),
-                0.20,
-                0.012,
-                CAR_METAL,
-            )?;
-        }
-    }
-
-    // Rectangular headlights, red tail lamps, grille and license plates.
-    let red = [0.61, 0.045, 0.035, PROP_MATERIAL];
-    for y in [4.30, 5.40] {
-        append_solid_box(
-            vertices,
-            p(13.80, y, 0.61),
-            p(13.84, y + 0.30, 0.80),
-            CAR_WHITE,
-        )?;
-        append_solid_box(vertices, p(10.16, y, 0.58), p(10.21, y + 0.30, 0.78), red)?;
-    }
-    append_solid_box(
-        vertices,
-        p(13.80, 4.65, 0.61),
-        p(13.85, 5.35, 0.78),
-        CAR_RUBBER,
-    )?;
-    for x in [10.11, 13.88] {
-        append_solid_box(
-            vertices,
-            p(x - 0.01, 4.80, 0.48),
-            p(x + 0.01, 5.20, 0.60),
-            CAR_WHITE,
-        )?;
-    }
-    Ok(())
-}
-
 fn append_environment_prop(
     vertices: &mut Vec<f32>,
     x: usize,
@@ -1553,7 +1391,35 @@ mod tests {
         assert!(points.len() > 500 && points.len() < 2500);
         assert!(points.iter().all(|v| v.iter().all(|x| x.is_finite())));
         assert!(points.iter().all(|v| v[2] >= -0.001 && v[2] < 1.5));
-        assert!(points.iter().any(|v| v[8] == CAR_WHITE[0]));
+        for side in [-1.0_f32, 1.0] {
+            let stripe_vertices = points
+                .iter()
+                .filter(|v| {
+                    // Only the stripes use this exact off-white color.
+                    v[8..11] == CAR_WHITE[..3] && v[4] == side
+                })
+                .count();
+            assert_eq!(
+                stripe_vertices,
+                3 * 6,
+                "exactly three distinct stripe quads per side"
+            );
+        }
+        // Each connected draw triangle has meaningful area and its supplied
+        // normal points in the same direction as GLES front-face winding.
+        for triangle in points.chunks_exact(3) {
+            let a = [triangle[0][0], triangle[0][1], triangle[0][2]];
+            let b = [triangle[1][0], triangle[1][1], triangle[1][2]];
+            let c = [triangle[2][0], triangle[2][1], triangle[2][2]];
+            let normal = [triangle[0][3], triangle[0][4], triangle[0][5]];
+            assert!(dot(cross(subtract(b, a), subtract(c, a)), normal) > 0.0000001);
+        }
+        // The tire silhouette touches ground, rather than floating above it.
+        for (x, y) in [(10.84, 4.2), (13.12, 4.2), (10.84, 5.8), (13.12, 5.8)] {
+            assert!(points.iter().any(|v| {
+                (v[0] - x).abs() < 0.01 && (v[1] - y).abs() < 0.03 && v[2].abs() < 0.001
+            }));
+        }
         assert!(points.iter().any(|v| v[8] == CAR_GLASS[0]));
         let dungeon = build_campaign_grid_mesh(
             width, height, &solid, &tiles, &floors, &ceilings, &stairs, 1,
@@ -1567,45 +1433,47 @@ mod tests {
 
     #[test]
     fn expanded_surface_moves_the_car_to_the_southern_bay() {
-        let (width, height) = (25, 31);
-        let area = width * height;
-        let mut solid = open_room(width, height);
-        let mut tiles = vec![1; area];
-        for (index, blocked) in solid.iter().enumerate() {
-            if *blocked {
-                tiles[index] = 4;
+        for height in [31, 51] {
+            let width = 25;
+            let area = width * height;
+            let mut solid = open_room(width, height);
+            let mut tiles = vec![1; area];
+            for (index, blocked) in solid.iter().enumerate() {
+                if *blocked {
+                    tiles[index] = 4;
+                }
             }
-        }
-        let floors = vec![0.0; area];
-        let ceilings = vec![2.8; area];
-        let stairs = vec![None; area];
-        for y in 22..24 {
-            for x in 10..14 {
-                solid[y * width + x] = true;
-                tiles[y * width + x] = 23;
+            let floors = vec![0.0; area];
+            let ceilings = vec![2.8; area];
+            let stairs = vec![None; area];
+            for y in 22..24 {
+                for x in 10..14 {
+                    solid[y * width + x] = true;
+                    tiles[y * width + x] = 23;
+                }
             }
+            let mesh = build_campaign_grid_mesh(
+                width, height, &solid, &tiles, &floors, &ceilings, &stairs, 0,
+            )
+            .unwrap();
+            let car: Vec<_> = mesh
+                .vertices
+                .chunks_exact(WORLD_VERTEX_STRIDE)
+                .filter(|v| v[11] == 0.74)
+                .collect();
+            assert!(car.len() > 500 && car.len() < 2500);
+            assert!(car
+                .iter()
+                .all(|v| { (10.0..=14.0).contains(&v[0]) && (22.0..=24.0).contains(&v[1]) }));
+            let dungeon = build_campaign_grid_mesh(
+                width, height, &solid, &tiles, &floors, &ceilings, &stairs, 1,
+            )
+            .unwrap();
+            assert!(!dungeon
+                .vertices
+                .chunks_exact(WORLD_VERTEX_STRIDE)
+                .any(|v| v[11] == 0.74));
         }
-        let mesh = build_campaign_grid_mesh(
-            width, height, &solid, &tiles, &floors, &ceilings, &stairs, 0,
-        )
-        .unwrap();
-        let car: Vec<_> = mesh
-            .vertices
-            .chunks_exact(WORLD_VERTEX_STRIDE)
-            .filter(|v| v[11] == 0.74)
-            .collect();
-        assert!(car.len() > 500 && car.len() < 2500);
-        assert!(car
-            .iter()
-            .all(|v| { (10.0..=14.0).contains(&v[0]) && (22.0..=24.0).contains(&v[1]) }));
-        let dungeon = build_campaign_grid_mesh(
-            width, height, &solid, &tiles, &floors, &ceilings, &stairs, 1,
-        )
-        .unwrap();
-        assert!(!dungeon
-            .vertices
-            .chunks_exact(WORLD_VERTEX_STRIDE)
-            .any(|v| v[11] == 0.74));
     }
 
     #[test]

@@ -1,5 +1,7 @@
-# Wolf Haven 3.1 — southern motor court
+# Wolf Haven motor court
 
-Integrates #605/#606 with #608/#609. New runs generate a 25x31 surface map; original buildings, NPC coordinates, fountain, gate, stock and services are unchanged. South of the gate is a 21x10 paved motor court with grass verges. Car parks at x=10..13, y=22..23. Legacy 25x19 saves retain their map and north parking bay. Both layouts supported in snapshot, Rust mesh and JNI. Driving still isolated and resets on exit.
+Wolf Haven now uses a 25×51 surface layout authored in Rust. The southern court expands from a 21×10 to a 21×30 envelope around a landscaped island, with a loop and turnarounds away from the shops. The car parks at x=10..13, y=22..23. The original town north of the court has the same buildings, gate and entity indices.
 
-Validation: old/new maps, transitions, services, collision, camera, frame pacing and saves. Melee deferred until city and vehicle work is stable. Next: animated wheels, engine audio, persistent parking, physical dismount, interiors and signs. Device testing pending.
+Recognized 25×19 and 25×31 saved towns are extended south without changing map width or re-indexing the hero, gate, NPCs, items, transitions or explored cells. The only changed old wall cells are the former southern boundary passage. Unknown layouts, custom tiles and active size-dependent map effects are left on their old layout. Dungeon generation is untouched.
+
+See [driving controls and implementation](SURFACE_VEHICLE_DRIVING.md).

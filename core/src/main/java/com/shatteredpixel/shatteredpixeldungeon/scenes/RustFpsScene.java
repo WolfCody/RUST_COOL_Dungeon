@@ -94,9 +94,11 @@ public final class RustFpsScene extends PixelScene {
     private boolean surfaceShopOpen;
     private boolean drivingSurfaceCar;
     private boolean hoodCamera;
-    private boolean[] vehicleBlocked;
-    // x, y, heading from +X, signed speed in world units/second.
-    private final float[] vehiclePose = {12f, 5f, 0f, 0f};
+    private final float[] vehicleFrame = new float[RustFpsBridge.VEHICLE_FRAME_LENGTH];
+    private final float[] vehicleRenderState = new float[RustFpsBridge.STATE_FLOATS];
+    private int carTouchPedal, carTouchSteer;
+    private float carShownPedal, carShownSteer;
+    private boolean carShownBrake;
     private TownResident talkingResident;
     private int townServiceCursor;
     private String radioShopStatus = "CHANNEL 03 / ENCRYPTED FIELD SUPPLY";
@@ -119,7 +121,7 @@ public final class RustFpsScene extends PixelScene {
     }
     private RenderedTextBlock interactionLabel;
     // Noosa system font supports Cyrillic and other scripts; the GPU HUD font is ASCII only.
-    private final RenderedTextBlock[] townLabels = new RenderedTextBlock[5];
+    private final RenderedTextBlock[] overlayLabels = new RenderedTextBlock[7];
     private boolean alphaCreditVisible;
     private FpsTouchInput touchInput;
 
@@ -276,12 +278,12 @@ public final class RustFpsScene extends PixelScene {
         return Messages.get(RustFpsScene.class, "town_" + key, args);
     }
 
-    private void hideTownLabels() {
-        for (RenderedTextBlock label : townLabels) if (label != null) label.visible = false;
+    private void hideOverlayLabels() {
+        for (RenderedTextBlock label : overlayLabels) if (label != null) label.visible = false;
     }
 
-    private void positionTownLabel(int index, String value, FpsHudLayout.Rect rect) {
-        RenderedTextBlock label = townLabels[index];
+    private void positionOverlayLabel(int index, String value, FpsHudLayout.Rect rect) {
+        RenderedTextBlock label = overlayLabels[index];
         if (label == null || Camera.main == null) return;
         float width = Camera.main.width;
         float height = Camera.main.height;
@@ -412,7 +414,7 @@ public final class RustFpsScene extends PixelScene {
     }
 
     private void closeRadioShop() {
-        hideTownLabels();
+        hideOverlayLabels();
         radioShopOpen = false;
         surfaceShopOpen = false;
         talkingResident = null;
@@ -510,13 +512,13 @@ public final class RustFpsScene extends PixelScene {
         interactionLabel.hardlight(0xE6D9C2);
         interactionLabel.camera = Camera.main;
         add(interactionLabel);
-        for (int i = 0; i < townLabels.length; i++) {
+        for (int i = 0; i < overlayLabels.length; i++) {
             RenderedTextBlock label = PixelScene.renderTextBlock("", 5);
             label.camera = Camera.main;
             label.hardlight(i == 1 ? 0xC6B9A2 : 0xE6D9C2);
             label.align(RenderedTextBlock.CENTER_ALIGN);
             label.visible = false;
-            townLabels[i] = label;
+            overlayLabels[i] = label;
             add(label);
         }
 
@@ -541,6 +543,9 @@ public final class RustFpsScene extends PixelScene {
         moveRight = 0.0f;
         lookDeltaX = 0.0f;
         lookDeltaY = 0.0f;
+        carTouchPedal = carTouchSteer = 0;
+        carShownPedal = carShownSteer = 0f;
+        carShownBrake = false;
         fireInput.clear();
         reloadPressed = false;
         weaponSwitchPressed = false;
@@ -555,6 +560,8 @@ public final class RustFpsScene extends PixelScene {
 
     @Override
     public void onPause() {
+        clearInputState();
+        if (drivingSurfaceCar) stopSurfaceDrive(false);
         super.onPause();
     }
 
@@ -1058,7 +1065,7 @@ public final class RustFpsScene extends PixelScene {
                 && Math.hypot(state[RustFpsBridge.PLAYER_X] - 12f,
                         state[RustFpsBridge.PLAYER_Y] - activeLevelSnapshot.surfaceCarCenterY()) <= 3.0) {
             return new FpsInteractionTarget(((int)activeLevelSnapshot.surfaceCarCenterY() - 1) * activeLevelSnapshot.width + 10,
-                    INTERACTION_CAR, "СЕСТЬ", null);
+                    INTERACTION_CAR, vehicleText("enter"), null);
         }
 
         // Rust's grid-DDA is authoritative for the first cell crossed by
@@ -1686,94 +1693,93 @@ public final class RustFpsScene extends PixelScene {
         backpackStatus = "OPENED " + bag.name().toUpperCase(java.util.Locale.ROOT);
     }
 
+    private static String vehicleText(String key, Object... args) {
+        return Messages.get(RustFpsScene.class, "vehicle_" + key, args);
+    }
+
     private void startSurfaceDrive() {
-        if (activeLevelSnapshot == null || !activeLevelSnapshot.hasSurfaceCar()
-                || Dungeon.hero == null || !Dungeon.hero.isAlive()) return;
-        // Do not permit impaired driving. The campaign remains paused at the
-        // original player position throughout this isolated render test.
+        if (bridge == null || activeLevelSnapshot == null || !activeLevelSnapshot.isCurrentFloor()
+                || !activeLevelSnapshot.hasSurfaceCar() || Dungeon.hero == null
+                || !Dungeon.hero.isAlive()) return;
+        // Always resume the existing player position and campaign when leaving the test drive.
         if (Dungeon.hero.tavernStrength() != 0) {
-            showFpsHudFeedback("DRIVING UNAVAILABLE WHILE IMPAIRED");
+            showFpsHudFeedback(vehicleText("impaired"));
             return;
         }
-        vehicleBlocked = activeLevelSnapshot.vehicleBlockedCells();
-        vehiclePose[0] = 12f;
-        vehiclePose[1] = activeLevelSnapshot.surfaceCarCenterY();
-        vehiclePose[2] = 0f;
-        vehiclePose[3] = 0f;
+        if (!bridge.beginSurfaceVehicle(activeLevelSnapshot.vehicleBlockedCells())
+                || !bridge.stepSurfaceVehicle(0f, 0f, 0f, false, false, vehicleFrame)) {
+            bridge.endSurfaceVehicle();
+            showFpsHudFeedback(vehicleText("unavailable"));
+            return;
+        }
         drivingSurfaceCar = true;
         hoodCamera = false;
         clearInputState();
         positionInteractionLabel(null);
+        if (audio != null) audio.updateVehicle(true, 0f,
+                vehicleFrame[RustFpsBridge.VEHICLE_TOP_SPEED], 0f, false);
     }
 
-    private void stopSurfaceDrive() {
+    private void stopSurfaceDrive(boolean audible) {
         drivingSurfaceCar = false;
-        vehicleBlocked = null;
         clearInputState();
+        if (audio != null) {
+            if (audible) audio.updateVehicle(false, 0f, 0f, 0f, false);
+            else audio.suspendVehicle();
+        }
         if (bridge != null) {
+            bridge.endSurfaceVehicle();
             bridge.resetClock();
             updateInteractionLabel(bridge.state());
         }
     }
 
-    private void updateSurfaceDrive(float forward, float right) {
+    private void updateSurfaceDrive(float keyboardPedal, float keyboardSteer) {
         if (interactPressed || Gdx.input.isKeyJustPressed(Input.Keys.G)
                 || Gdx.input.isKeyJustPressed(Input.Keys.ENTER)
                 || Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
-            stopSurfaceDrive();
+            stopSurfaceDrive(true);
             return;
         }
-        if (flashlightTogglePressed || Gdx.input.isKeyJustPressed(Input.Keys.F)) {
+        if (flashlightTogglePressed || Gdx.input.isKeyJustPressed(Input.Keys.F)
+                || Gdx.input.isKeyJustPressed(Input.Keys.V)) {
             hoodCamera = !hoodCamera;
         }
         flashlightTogglePressed = false;
-        if (!RustFpsBridge.stepSurfaceVehicle(vehiclePose, vehicleBlocked,
-                activeLevelSnapshot.width, activeLevelSnapshot.height,
-                Game.elapsed, forward, right)) {
-            stopSurfaceDrive();
-            showFpsHudFeedback("VEHICLE TEST STOPPED");
+        carShownPedal = keyboardPedal != 0f ? keyboardPedal : carTouchPedal;
+        carShownSteer = keyboardSteer != 0f ? keyboardSteer : carTouchSteer;
+        carShownBrake = Gdx.input.isKeyPressed(Input.Keys.SPACE);
+        if (!bridge.stepSurfaceVehicle(Game.elapsed, carShownPedal, carShownSteer,
+                carShownBrake, hoodCamera, vehicleFrame)) {
+            stopSurfaceDrive(false);
+            showFpsHudFeedback(vehicleText("unavailable"));
+            return;
         }
+        if (audio != null) audio.updateVehicle(true, vehicleFrame[RustFpsBridge.VEHICLE_SPEED],
+                vehicleFrame[RustFpsBridge.VEHICLE_TOP_SPEED], carShownBrake ? 0f : carShownPedal,
+                vehicleFrame[RustFpsBridge.VEHICLE_IMPACT] != 0f);
     }
 
     private float[] surfaceDriveRenderState(float[] original) {
-        float[] state = original.clone();
-        float angle = vehiclePose[2];
-        float fx = (float)Math.cos(angle);
-        float fy = (float)Math.sin(angle);
-        float x = vehiclePose[0];
-        float y = vehiclePose[1];
-        float distance = hoodCamera ? -0.75f : 3.1f;
-        if (!hoodCamera) {
-            // Retract chase camera before a wall; never look from inside masonry.
-            for (float d = 0.25f; d <= distance; d += 0.25f) {
-                int cx = (int)Math.floor(x - fx * d);
-                int cy = (int)Math.floor(y - fy * d);
-                if (cx < 0 || cy < 0 || cx >= activeLevelSnapshot.width
-                        || cy >= activeLevelSnapshot.height
-                        || vehicleBlocked[cy * activeLevelSnapshot.width + cx]) {
-                    distance = Math.max(0.15f, d - 0.25f);
-                    break;
-                }
-            }
-        }
-        float yaw = (float)(Math.PI / 2) - angle;
-        state[RustFpsBridge.PLAYER_X] = x;
-        state[RustFpsBridge.PLAYER_Y] = y;
-        state[RustFpsBridge.PLAYER_YAW] = yaw;
-        state[RustFpsBridge.RENDER_CAMERA_YAW] = yaw;
-        state[RustFpsBridge.RENDER_CAMERA_PITCH] = hoodCamera ? -0.04f : -0.22f;
+        float[] state = vehicleRenderState;
+        System.arraycopy(original, 0, state, 0, state.length);
+        state[RustFpsBridge.PLAYER_X] = vehicleFrame[0];
+        state[RustFpsBridge.PLAYER_Y] = vehicleFrame[1];
+        state[RustFpsBridge.PLAYER_YAW] = vehicleFrame[RustFpsBridge.VEHICLE_CAMERA_YAW];
+        state[RustFpsBridge.RENDER_CAMERA_YAW] = vehicleFrame[RustFpsBridge.VEHICLE_CAMERA_YAW];
+        state[RustFpsBridge.RENDER_CAMERA_PITCH] = vehicleFrame[RustFpsBridge.VEHICLE_CAMERA_PITCH];
         state[RustFpsBridge.RENDER_CAMERA_ROLL] = 0f;
         state[RustFpsBridge.RENDER_CAMERA_OFFSET_X] = 0f;
-        state[RustFpsBridge.RENDER_CAMERA_POSITION_X] = x - fx * distance;
-        state[RustFpsBridge.RENDER_CAMERA_POSITION_Y] = y - fy * distance;
-        state[RustFpsBridge.RENDER_CAMERA_POSITION_Z] = hoodCamera ? 1.53f : 2.40f;
+        state[RustFpsBridge.RENDER_CAMERA_POSITION_X] = vehicleFrame[RustFpsBridge.VEHICLE_CAMERA_X];
+        state[RustFpsBridge.RENDER_CAMERA_POSITION_Y] = vehicleFrame[RustFpsBridge.VEHICLE_CAMERA_Y];
+        state[RustFpsBridge.RENDER_CAMERA_POSITION_Z] = vehicleFrame[RustFpsBridge.VEHICLE_CAMERA_Z];
         state[RustFpsBridge.MUZZLE_FLASH] = 0f;
         state[RustFpsBridge.FLASHLIGHT_ON] = 0f;
         return state;
     }
 
     private void leaveMode() {
-        if (drivingSurfaceCar) stopSurfaceDrive();
+        if (drivingSurfaceCar) stopSurfaceDrive(false);
         clearInputState();
         syncCampaignStateBack();
         RustGameModeBridge.leaveFpsMode();
@@ -2165,6 +2171,8 @@ public final class RustFpsScene extends PixelScene {
         private static final int MAX_POINTERS = 20;
         private final boolean[] consumedPointers = new boolean[MAX_POINTERS];
         private int movementPointer = -1;
+        private int carPedalPointer = -1;
+        private int carSteerPointer = -1;
         private int lookPointer = -1;
         private int firePointer = -1;
         private float movementOriginX, movementOriginY;
@@ -2196,20 +2204,20 @@ public final class RustFpsScene extends PixelScene {
                 return true;
             }
             if (drivingSurfaceCar) {
-                if (FpsHudLayout.INTERACT.contains(screenX, screenY, width, height)
-                        || FpsHudLayout.EXIT.contains(screenX, screenY, width, height)) {
+                int steer = FpsHudLayout.carSteerAt(screenX, screenY, width, height);
+                int pedal = FpsHudLayout.carPedalAt(screenX, screenY, width, height);
+                if (FpsHudLayout.CAR_EXIT.contains(screenX, screenY, width, height)) {
                     consumePointer(pointer);
                     interactPressed = true;
-                } else if (FpsHudLayout.LIGHT.contains(screenX, screenY, width, height)) {
+                } else if (FpsHudLayout.CAR_CAMERA.contains(screenX, screenY, width, height)) {
                     consumePointer(pointer);
                     flashlightTogglePressed = true;
-                } else if (screenX < width * 0.46f && screenY > height * 0.19f
-                        && screenY < height * 0.875f && movementPointer == -1) {
-                    movementPointer = pointer;
-                    movementOriginX = screenX;
-                    movementOriginY = screenY;
-                    moveForward = 0f;
-                    moveRight = 0f;
+                } else if (steer != 0 && carSteerPointer == -1) {
+                    carSteerPointer = pointer;
+                    carTouchSteer = steer;
+                } else if (pedal != 0 && carPedalPointer == -1) {
+                    carPedalPointer = pointer;
+                    carTouchPedal = pedal;
                 } else {
                     consumePointer(pointer);
                 }
@@ -2366,6 +2374,16 @@ public final class RustFpsScene extends PixelScene {
 
         @Override
         public boolean touchDragged(int screenX, int screenY, int pointer) {
+            if (drivingSurfaceCar) {
+                float width = Gdx.graphics.getWidth(), height = Gdx.graphics.getHeight();
+                if (pointer == carSteerPointer) {
+                    carTouchSteer = FpsHudLayout.carSteerAt(screenX, screenY, width, height);
+                }
+                if (pointer == carPedalPointer) {
+                    carTouchPedal = FpsHudLayout.carPedalAt(screenX, screenY, width, height);
+                }
+                return true;
+            }
             if (inventoryOpen && pointer == backpackScrollPointer) {
                 float screenHeight = Math.max(1.0f, Gdx.graphics.getHeight());
                 float uiScale = Math.max(1.0f, screenHeight / 360.0f);
@@ -2416,6 +2434,16 @@ public final class RustFpsScene extends PixelScene {
 
         private boolean releasePointer(int pointer, boolean cancelled) {
             if (pointer < 0 || pointer >= MAX_POINTERS) return true;
+            if (pointer == carSteerPointer) {
+                carSteerPointer = -1;
+                carTouchSteer = 0;
+                return true;
+            }
+            if (pointer == carPedalPointer) {
+                carPedalPointer = -1;
+                carTouchPedal = 0;
+                return true;
+            }
             if (pointer == backpackScrollPointer) {
                 backpackScrollPointer = -1;
                 if (isConsumedPointer(pointer)) {
@@ -2462,6 +2490,7 @@ public final class RustFpsScene extends PixelScene {
         }
 
         private void clearPointers() {
+            carPedalPointer = carSteerPointer = -1;
             movementPointer = -1;
             lookPointer = -1;
             firePointer = -1;
@@ -2513,7 +2542,7 @@ public final class RustFpsScene extends PixelScene {
 
         @Override
         public void draw() {
-            hideTownLabels();
+            hideOverlayLabels();
             if (bridge == null) {
                 return;
             }
@@ -2544,7 +2573,7 @@ public final class RustFpsScene extends PixelScene {
                 float[] state;
                 try {
                     state = drivingSurfaceCar ? surfaceDriveRenderState(bridge.state()) : bridge.state();
-                    gpuRenderer.setSurfaceVehiclePose(drivingSurfaceCar ? vehiclePose : null);
+                    gpuRenderer.setSurfaceVehiclePose(drivingSurfaceCar ? vehicleFrame : null);
                     // nativeStep already produced the camera snapshot and animated
                     // model-space AK + attached wolf-paw vertex stream together.
                     int[] floorVisuals = activeLevelSnapshot == null
@@ -2560,6 +2589,7 @@ public final class RustFpsScene extends PixelScene {
                     markEarlyFrame("GPU render complete; HUD begin");
                 } catch (RuntimeException error) {
                     runtimeFailure = error;
+                    if (drivingSurfaceCar && audio != null) audio.suspendVehicle();
                     Gdx.app.error("RustFpsScene", "FPS GPU render failed", error);
                     drawFailure(width, height);
                     return;
@@ -2702,18 +2732,26 @@ public final class RustFpsScene extends PixelScene {
 
         private void drawVehicleHud(float width, float height) {
             shapes.begin(ShapeRenderer.ShapeType.Filled);
-            drawMovementHint(width, height);
-            drawActionButton(shapes, FpsHudLayout.INTERACT, width, height, true, false);
-            drawActionButton(shapes, FpsHudLayout.LIGHT, width, height, false, hoodCamera);
+            drawActionButton(shapes, FpsHudLayout.CAR_SPEED, width, height, false, false);
+            drawActionButton(shapes, FpsHudLayout.CAR_CAMERA, width, height, false, hoodCamera);
+            drawActionButton(shapes, FpsHudLayout.CAR_EXIT, width, height, false, false);
+            drawActionButton(shapes, FpsHudLayout.CAR_LEFT, width, height, true, carShownSteer < 0f);
+            drawActionButton(shapes, FpsHudLayout.CAR_RIGHT, width, height, true, carShownSteer > 0f);
+            drawActionButton(shapes, FpsHudLayout.CAR_GAS, width, height, true,
+                    carShownPedal > 0f && !carShownBrake);
+            drawActionButton(shapes, FpsHudLayout.CAR_BRAKE, width, height, true,
+                    carShownPedal < 0f || carShownBrake);
             shapes.end();
-            batch.begin();
-            font.setColor(0.92f, 0.89f, 0.81f, 1f);
-            drawLabel(batch, font, "VAZ-2109 / " + Math.round(Math.abs(vehiclePose[3]) * 3.6f)
-                    + " km/h" + (vehiclePose[3] < -0.05f ? " R" : ""),
-                    width * 0.28f, height * 0.94f, width * 0.44f, Align.center);
-            drawLabel(batch, font, "EXIT", FpsHudLayout.INTERACT, width, height);
-            drawLabel(batch, font, hoodCamera ? "CHASE" : "HOOD", FpsHudLayout.LIGHT, width, height);
-            batch.end();
+
+            float speed = vehicleFrame[RustFpsBridge.VEHICLE_SPEED];
+            positionOverlayLabel(0, vehicleText(speed < -0.1f ? "speed_reverse" : "speed",
+                    Math.round(Math.abs(speed) * 3.6f)), FpsHudLayout.CAR_SPEED);
+            positionOverlayLabel(1, vehicleText(hoodCamera ? "chase" : "hood"), FpsHudLayout.CAR_CAMERA);
+            positionOverlayLabel(2, vehicleText("exit"), FpsHudLayout.CAR_EXIT);
+            positionOverlayLabel(3, "◀", FpsHudLayout.CAR_LEFT);
+            positionOverlayLabel(4, "▶", FpsHudLayout.CAR_RIGHT);
+            positionOverlayLabel(5, vehicleText("gas"), FpsHudLayout.CAR_GAS);
+            positionOverlayLabel(6, vehicleText("brake"), FpsHudLayout.CAR_BRAKE);
         }
 
         private void drawMenuButtons(float width, float height) {
@@ -2877,7 +2915,8 @@ public final class RustFpsScene extends PixelScene {
             } else if (reloading) {
                 message = "RELOADING";
             } else if (fpsHudFeedback != null && fpsHudFeedbackSeconds > 0.0f) {
-                message = fpsHudFeedback;
+                positionOverlayLabel(6, fpsHudFeedback,
+                        new FpsHudLayout.Rect(0.25f, 0.175f, 0.50f, 0.085f));
             } else if (magazine <= 5 && reserve > 0) {
                 message = magazine <= 0 ? "MAGAZINE EMPTY" : "LOW AMMO";
             }
@@ -3180,8 +3219,8 @@ public final class RustFpsScene extends PixelScene {
                 String heading = bar ? townText("bar_title", Dungeon.gold)
                         : talkingResident != null ? talkingResident.name()
                         : townText("merchant_title", Dungeon.gold);
-                positionTownLabel(0, heading, new FpsHudLayout.Rect(0.257f, 0.183f, 0.486f, 0.071f));
-                positionTownLabel(1, radioShopStatus, new FpsHudLayout.Rect(0.257f, 0.255f, 0.486f, 0.151f));
+                positionOverlayLabel(0, heading, new FpsHudLayout.Rect(0.257f, 0.183f, 0.486f, 0.071f));
+                positionOverlayLabel(1, radioShopStatus, new FpsHudLayout.Rect(0.257f, 0.255f, 0.486f, 0.151f));
                 if (bar) {
                     radioUiBatch.begin();
                     radioUiBatch.setColor(Color.WHITE);
@@ -3189,15 +3228,15 @@ public final class RustFpsScene extends PixelScene {
                     drawTavernIcon(tavernWolfIcon, FpsHudLayout.RADIO_MEDKIT, width, height);
                     radioUiBatch.end();
                 }
-                positionTownLabel(2, townServiceMenuOpen() ? TownServices.option(talkingResident.role, 0)
+                positionOverlayLabel(2, townServiceMenuOpen() ? TownServices.option(talkingResident.role, 0)
                         : bar ? townText("ale", TownResident.tavernPrice(1)) : talkingResident != null ? townText("next")
                         : townText("ammo", ammoPrice()), bar
                         ? tavernTextRect(FpsHudLayout.RADIO_AMMO, tavernAleIcon) : FpsHudLayout.RADIO_AMMO);
-                if (talkingResident == null || bar || townServiceMenuOpen()) positionTownLabel(3,
+                if (talkingResident == null || bar || townServiceMenuOpen()) positionOverlayLabel(3,
                         townServiceMenuOpen() ? TownServices.option(talkingResident.role, 1)
                         : bar ? townText("jager", TownResident.tavernPrice(2)) : townText("medkit", medkitPrice(), RadioMedkit.HEAL_AMOUNT), bar
                         ? tavernTextRect(FpsHudLayout.RADIO_MEDKIT, tavernWolfIcon) : FpsHudLayout.RADIO_MEDKIT);
-                positionTownLabel(4, bar || surfaceShopOpen || townServiceMenuOpen() ? townText("leave") : townText("end"), FpsHudLayout.RADIO_CLOSE);
+                positionOverlayLabel(4, bar || surfaceShopOpen || townServiceMenuOpen() ? townText("leave") : townText("end"), FpsHudLayout.RADIO_CLOSE);
                 drawQuickSlots(width, height);
                 return;
             }

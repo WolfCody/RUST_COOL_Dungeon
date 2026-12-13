@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+use dungeon_core::surface_town::{
+    extend_legacy_town, new_town, surface_car_row, TownTiles, LEGACY_HEIGHT, SMALL_COURT_HEIGHT,
+    WIDTH,
+};
+use jni::{
+    objects::{JClass, JIntArray},
+    sys::{jint, jintArray},
+    JNIEnv,
+};
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_SurfaceTownLevel_nativeTownLayout(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    previous: JIntArray<'_>,
+    tile_ids: JIntArray<'_>,
+) -> jintArray {
+    let result = (|| -> Result<Option<JIntArray<'_>>, String> {
+        let mut ids = [0; 11];
+        if env.get_array_length(&tile_ids).map_err(|e| e.to_string())? as usize != ids.len() {
+            return Err("Wolf Haven requires the saved terrain IDs".to_owned());
+        }
+        env.get_int_array_region(&tile_ids, 0, &mut ids)
+            .map_err(|e| e.to_string())?;
+        let [wall, ground, grass, paving, indoors, door, statue, shelf, barricade, water, exit] =
+            ids;
+        let tiles = TownTiles {
+            wall,
+            ground,
+            grass,
+            paving,
+            indoors,
+            door,
+            statue,
+            shelf,
+            barricade,
+            water,
+            exit,
+        };
+        let len = env.get_array_length(&previous).map_err(|e| e.to_string())? as usize;
+        let layout = if len == 0 {
+            new_town(tiles)
+        } else {
+            if len != WIDTH * LEGACY_HEIGHT && len != WIDTH * SMALL_COURT_HEIGHT {
+                return Ok(None);
+            }
+            let mut old = vec![0; len];
+            env.get_int_array_region(&previous, 0, &mut old)
+                .map_err(|e| e.to_string())?;
+            let Some(layout) = extend_legacy_town(&old, tiles) else {
+                return Ok(None);
+            };
+            layout
+        };
+        let output = env
+            .new_int_array(layout.len() as jint)
+            .map_err(|e| e.to_string())?;
+        env.set_int_array_region(&output, 0, &layout)
+            .map_err(|e| e.to_string())?;
+        Ok(Some(output))
+    })();
+    match result {
+        Ok(Some(output)) => output.into_raw(),
+        Ok(None) => std::ptr::null_mut(),
+        Err(error) => {
+            if !env.exception_check().unwrap_or(true) {
+                super::throw_illegal_argument(&mut env, error);
+            }
+            std::ptr::null_mut()
+        }
+    }
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_SurfaceTownLevel_nativeSurfaceCarRow(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    width: jint,
+    height: jint,
+) -> jint {
+    surface_car_row(width as usize, height as usize).map_or(-1, |y| y as jint)
+}

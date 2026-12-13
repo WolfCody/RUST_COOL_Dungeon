@@ -4,6 +4,7 @@ import com.shatteredpixel.shatteredpixeldungeon.Assets;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
+import com.shatteredpixel.shatteredpixeldungeon.actors.blobs.Blob;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.Shopkeeper;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.SurfaceShopkeeper;
@@ -12,9 +13,11 @@ import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.items.food.Food;
 import com.shatteredpixel.shatteredpixeldungeon.levels.features.LevelTransition;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RustLibrary;
 import com.watabou.utils.Bundle;
 import com.watabou.utils.Bundlable;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import com.watabou.noosa.audio.Music;
@@ -22,10 +25,22 @@ import com.watabou.noosa.audio.Music;
 /** Wolf Haven: a persistent, non-combat settlement on the surface. */
 public class SurfaceTownLevel extends Level {
     public static final int WIDTH = 25;
-    public static final int HEIGHT = 31;
+    public static final int HEIGHT = 51;
+    public static final int SMALL_COURT_HEIGHT = 31;
     public static final int LEGACY_HEIGHT = 19;
     private static final int GATE = 12 + 17 * WIDTH;
     private static final int MERCHANT = 5 + 4 * WIDTH;
+    private static final int[] TERRAIN_IDS = {
+            Terrain.WALL, Terrain.EMPTY, Terrain.GRASS, Terrain.EMPTY_DECO, Terrain.EMPTY_SP,
+            Terrain.DOOR, Terrain.STATUE, Terrain.BOOKSHELF, Terrain.BARRICADE, Terrain.WATER, Terrain.EXIT
+    };
+    private static native int[] nativeTownLayout(int[] previous, int[] terrainIds);
+    private static native int nativeSurfaceCarRow(int width, int height);
+
+    public static int surfaceCarRow(int width, int height) {
+        RustLibrary.ensureLoaded();
+        return nativeSurfaceCarRow(width, height);
+    }
     public static final int STORAGE_CAPACITY = 8;
     private final ArrayList<Item> storedSupplies = new ArrayList<>();
     public int explorationClaims;
@@ -53,70 +68,13 @@ public class SurfaceTownLevel extends Level {
     @Override public String tilesTex() { return Assets.Environment.TILES_CITY; }
     @Override public String waterTex() { return Assets.Environment.WATER_CITY; }
 
-    private void fill(int x0, int y0, int x1, int y1, int terrain) {
-        for (int y = y0; y <= y1; y++) {
-            for (int x = x0; x <= x1; x++) {
-                map[x + y * width()] = terrain;
-            }
-        }
-    }
-
-    private void building(int x0, int y0, int x1, int y1, int doorX, int doorY) {
-        fill(x0, y0, x1, y1, Terrain.WALL);
-        fill(x0 + 1, y0 + 1, x1 - 1, y1 - 1, Terrain.EMPTY_SP);
-        map[doorX + doorY * width()] = Terrain.DOOR;
-    }
-
     @Override protected boolean build() {
+        RustLibrary.ensureLoaded();
         setSize(WIDTH, HEIGHT);
-        fill(1, 1, 23, HEIGHT - 2, Terrain.EMPTY);
-        // Southern motor court, separated from the residential buildings.
-        fill(2, 19, 22, 28, Terrain.EMPTY_DECO);
-        fill(1, 19, 1, 29, Terrain.GRASS);
-        fill(23, 19, 23, 29, Terrain.GRASS);
-        fill(2, 29, 22, 29, Terrain.GRASS);
-        // Market, archive, warehouse and the Howling Wolf tavern surround a central plaza.
-        building(2, 2, 8, 7, 5, 7);
-        building(16, 2, 22, 7, 19, 7);
-        building(2, 11, 8, 16, 5, 11);
-        building(16, 11, 22, 16, 19, 11);
-
-        fill(3, 3, 7, 3, Terrain.EMPTY_DECO);
-        map[3 + 4 * WIDTH] = Terrain.STATUE;
-        map[7 + 4 * WIDTH] = Terrain.STATUE;
-        fill(17, 3, 21, 3, Terrain.BOOKSHELF);
-        map[17 + 5 * WIDTH] = Terrain.BOOKSHELF;
-        map[21 + 5 * WIDTH] = Terrain.BOOKSHELF;
-        map[3 + 14 * WIDTH] = Terrain.BARRICADE;
-        map[7 + 14 * WIDTH] = Terrain.BARRICADE;
-        // Tavern: seat markers use existing decorative floor tiles; solid
-        // counter and table proxies leave an aisle between the residents.
-        for (int x = 17; x <= 21; x += 2) {
-            map[x + 13 * WIDTH] = Terrain.EMPTY_DECO;
-            map[x + 15 * WIDTH] = Terrain.EMPTY_DECO;
+        map = nativeTownLayout(new int[0], TERRAIN_IDS);
+        if (map == null || map.length != length()) {
+            throw new IllegalStateException("Invalid native Wolf Haven layout");
         }
-        map[17 + 14 * WIDTH] = Terrain.STATUE;
-        map[21 + 14 * WIDTH] = Terrain.STATUE;
-        map[21 + 12 * WIDTH] = Terrain.EMPTY_DECO;
-        map[17 + 12 * WIDTH] = Terrain.BARRICADE;
-
-        // Paved walkways connect the gate, central square and building doors.
-        // Decorative floor remains passable and never changes the town topology.
-        fill(12, 11, 12, 16, Terrain.EMPTY_DECO);
-        fill(5, 8, 10, 8, Terrain.EMPTY_DECO);
-        fill(14, 8, 19, 8, Terrain.EMPTY_DECO);
-        fill(5, 10, 10, 10, Terrain.EMPTY_DECO);
-        fill(14, 10, 19, 10, Terrain.EMPTY_DECO);
-
-        // Shallow fountain and small garden beds. Keep both side streets open.
-        fill(11, 8, 13, 10, Terrain.WATER);
-        map[12 + 9 * WIDTH] = Terrain.STATUE;
-        fill(2, 8, 4, 9, Terrain.GRASS);
-        fill(20, 8, 22, 9, Terrain.GRASS);
-        map[10 + 3 * WIDTH] = Terrain.STATUE;
-        map[14 + 3 * WIDTH] = Terrain.STATUE;
-
-        map[GATE] = Terrain.EXIT;
         // The surface entrance on floor 1 is the correct return point,
         // not that floor's exit to depth 2.
         transitions.add(new LevelTransition(this, GATE,
@@ -139,6 +97,7 @@ public class SurfaceTownLevel extends Level {
 
     @Override public void restoreFromBundle(Bundle bundle) {
         super.restoreFromBundle(bundle);
+        extendLegacyMotorCourt();
         storedSupplies.clear();
         if (bundle.contains("wolf_haven_supplies")) {
             for (Bundlable value : bundle.getCollection("wolf_haven_supplies")) {
@@ -149,10 +108,36 @@ public class SurfaceTownLevel extends Level {
         combatClaims = Math.max(0, Math.min(3, bundle.getInt("wolf_haven_combat_claims")));
         // Earlier Wolf Haven saves already contain a map and real shop stock.
         // Backfill residents in-place; never regenerate the settlement or its heaps.
-        if (width() == WIDTH && (height() == HEIGHT || height() == LEGACY_HEIGHT)) {
+        if (width() == WIDTH && (height() == HEIGHT || height() == SMALL_COURT_HEIGHT
+                || height() == LEGACY_HEIGHT)) {
             migrateSurfaceMerchant();
             addTownResidents(Dungeon.hero == null ? -1 : Dungeon.hero.pos);
         }
+    }
+
+    /**
+     * Width never changes, so original coordinates, heaps, transitions and actors
+     * stay valid. Leave unusual maps and size-dependent saved effects untouched.
+     */
+    private void extendLegacyMotorCourt() {
+        if (width() != WIDTH || (height() != LEGACY_HEIGHT && height() != SMALL_COURT_HEIGHT)
+                || map == null || visited == null || mapped == null
+                || map.length != length() || visited.length != length() || mapped.length != length()
+                || !customTiles.isEmpty() || !customTerrain.isEmpty() || !customWalls.isEmpty()) return;
+        for (Blob blob : blobs.values()) {
+            if (blob.cur != null) return;
+        }
+        RustLibrary.ensureLoaded();
+        int[] expanded = nativeTownLayout(map, TERRAIN_IDS);
+        if (expanded == null || expanded.length != WIDTH * HEIGHT) return;
+        boolean[] oldVisited = visited;
+        boolean[] oldMapped = mapped;
+        setSize(WIDTH, HEIGHT);
+        map = expanded;
+        visited = Arrays.copyOf(oldVisited, length());
+        mapped = Arrays.copyOf(oldMapped, length());
+        buildFlagMaps();
+        cleanWalls();
     }
 
     private void migrateSurfaceMerchant() {

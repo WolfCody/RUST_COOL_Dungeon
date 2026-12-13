@@ -23,6 +23,26 @@ final class FpsHudLayout {
     static final Rect RADIO_AMMO = new Rect(0.287f, 0.418f, 0.426f, 0.101f);
     static final Rect RADIO_MEDKIT = new Rect(0.287f, 0.536f, 0.426f, 0.101f);
     static final Rect RADIO_CLOSE = new Rect(0.372f, 0.701f, 0.256f, 0.100f);
+    static final Rect CAR_SPEED = new Rect(0.032f, 0.036f, 0.245f, 0.104f);
+    static final Rect CAR_CAMERA = new Rect(0.725f, 0.036f, 0.109f, 0.117f);
+    static final Rect CAR_EXIT = new Rect(0.845f, 0.036f, 0.123f, 0.117f);
+    static final Rect CAR_LEFT = new Rect(0.035f, 0.738f, 0.130f, 0.193f);
+    static final Rect CAR_RIGHT = new Rect(0.179f, 0.738f, 0.130f, 0.193f);
+    static final Rect CAR_GAS = new Rect(0.801f, 0.542f, 0.164f, 0.180f);
+    static final Rect CAR_BRAKE = new Rect(0.801f, 0.741f, 0.164f, 0.190f);
+
+    static int carSteerAt(float x, float y, float width, float height) {
+        if (CAR_LEFT.contains(x, y, width, height)) return -1;
+        if (CAR_RIGHT.contains(x, y, width, height)) return 1;
+        return 0;
+    }
+
+    static int carPedalAt(float x, float y, float width, float height) {
+        if (CAR_BRAKE.contains(x, y, width, height)) return -1;
+        if (CAR_GAS.contains(x, y, width, height)) return 1;
+        return 0;
+    }
+
     static final float PACK_HEIGHT = 0.720f;
 
     static int quickSlotAt(float x, float y, float width, float height, int count) {
