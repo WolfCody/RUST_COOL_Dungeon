@@ -1147,9 +1147,12 @@ public final class RustFpsScene extends PixelScene {
                 backpackStatus = "CANNOT UNEQUIP / CURSED OR SLOT BLOCKED";
                 return false;
             }
-            if (ownQuickSlot >= 0) Dungeon.quickslot.setSlot(ownQuickSlot, item);
+            if (ownQuickSlot >= 0 && hero.belongings.contains(item)) {
+                Dungeon.quickslot.setSlot(ownQuickSlot, item);
+            }
             Item.updateQuickslot();
-            backpackStatus = "EQUIPMENT STORED IN FIELD PACK";
+            backpackStatus = hero.belongings.contains(item)
+                    ? "EQUIPMENT STORED IN FIELD PACK" : "EQUIPMENT DROPPED / PACK FULL";
             selectedBackpackIndex = -1;
             assigningQuickSlotItem = null;
             return true;
@@ -1210,9 +1213,10 @@ public final class RustFpsScene extends PixelScene {
             backpackStatus = "EQUIP FAILED / CHECK CURSE OR SLOT";
             return false;
         }
-        if (ownQuickSlot >= 0) {
+        if (ownQuickSlot >= 0 && hero.belongings.contains(item)) {
             Dungeon.quickslot.setSlot(ownQuickSlot, item);
-        } else if (replacedQuickSlot >= 0 && item.defaultAction() != null) {
+        } else if (replacedQuickSlot >= 0 && hero.belongings.contains(item)
+                && item.defaultAction() != null) {
             Dungeon.quickslot.setSlot(replacedQuickSlot, item);
         }
         Item.updateQuickslot();
@@ -1238,7 +1242,7 @@ public final class RustFpsScene extends PixelScene {
             return false;
         }
 
-        float buttonY = panelY + 9.0f * uiScale;
+        float buttonY = panelY + panelHeight - 96.0f * uiScale;
         float buttonHeight = 29.0f * uiScale;
         if (bottomY >= buttonY && bottomY <= buttonY + buttonHeight) {
             float relativeX = (screenX - panelX) / panelWidth;
@@ -2895,7 +2899,7 @@ public final class RustFpsScene extends PixelScene {
                 if (name.length() > 34) name = name.substring(0, 31) + "...";
                 float rowY = firstRowY - row * rowHeight;
                 boolean selectedRow = backpackView != null && i == selectedBackpackIndex;
-                boolean wornRow = displayedItem instanceof EquipableItem
+                boolean wornRow = Dungeon.hero != null && displayedItem instanceof EquipableItem
                         && displayedItem.isEquipped(Dungeon.hero);
                 if (selectedRow) {
                     font.setColor(new Color(0.72f, 0.55f, 0.31f, 1.0f));
@@ -2943,9 +2947,9 @@ public final class RustFpsScene extends PixelScene {
             String lastAction = selectedBackpackItem() instanceof Bag
                     && backpackView != null && backpackView.items.contains(selectedBackpackItem())
                     ? "OPEN" : !backpackBagStack.isEmpty() ? "BACK" : "CLOSE";
-            String[] actionLabels = {"USE", "EQUIP", "DROP", "SLOT", lastAction};
+            String[] actionLabels = {"USE", "GEAR", "DROP", "SLOT", lastAction};
             shapes.begin(ShapeRenderer.ShapeType.Filled);
-            float actionY = panelY + 9.0f * uiScale;
+            float actionY = panelY + panelHeight - 96.0f * uiScale;
             float actionGap = 4.0f * uiScale;
             float actionWidth = (panelWidth - 12.0f * uiScale
                     - actionGap * (actionLabels.length - 1)) / actionLabels.length;
