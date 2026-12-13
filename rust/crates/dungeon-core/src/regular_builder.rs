@@ -129,7 +129,7 @@ pub fn setup_regular_builder(
     let original_multi_connections = setup.multi_connections.clone();
     for id in original_multi_connections {
         let room_descriptor =
-            descriptor(descriptors, id).expect("every classified room has a descriptor");
+            descriptor(descriptors, id).ok_or(RegularBuilderError::MissingRoom(id))?;
         if room_descriptor.is_standard {
             for _ in 1..room_descriptor.connection_weight {
                 setup.multi_connections.push(id);
@@ -158,7 +158,7 @@ pub fn setup_regular_builder(
     while rooms_on_main_path > 0 && !setup.multi_connections.is_empty() {
         let id = setup.multi_connections.remove(0);
         let room_descriptor =
-            descriptor(descriptors, id).expect("every selected room has a descriptor");
+            descriptor(descriptors, id).ok_or(RegularBuilderError::MissingRoom(id))?;
         let path_cost = if room_descriptor.is_standard {
             room_descriptor.size_factor
         } else {
@@ -246,6 +246,7 @@ pub fn create_regular_branches<R: RegularBuilderRandom>(
         let target = descriptor_copy(descriptors, target_id)
             .ok_or(RegularBuilderError::MissingRoom(target_id))?;
 
+        let mut rejected_candidates = 0;
         let current_id = loop {
             if branchable.is_empty() {
                 return Err(RegularBuilderError::BranchableEmpty);
@@ -263,6 +264,11 @@ pub fn create_regular_branches<R: RegularBuilderRandom>(
             let candidate = descriptor_copy(descriptors, candidate_id)
                 .ok_or(RegularBuilderError::MissingRoom(candidate_id))?;
             if target.is_secret && candidate.is_connection_room {
+                // A malformed branch list or RNG must not stall level generation.
+                rejected_candidates += 1;
+                if rejected_candidates > 100 {
+                    return Ok(false);
+                }
                 continue;
             }
             break candidate_id;
@@ -600,6 +606,54 @@ mod tests {
         assert!(graph.room(3).is_none());
         assert!(graph.room(1).unwrap().neighbours().is_empty());
         assert!(!descriptors.iter().any(|room| room.id == 3));
+    }
+
+    #[test]
+    fn secret_room_with_only_connection_candidates_terminates() {
+        let mut graph = RoomGraph::new();
+        insert_graph_room(&mut graph, 1, RoomBounds::new(0, 0, 4, 4));
+        insert_graph_room(&mut graph, 2, RoomBounds::default());
+        let mut connector = placement_profile(descriptor(1, false, 4, false, 1, 1));
+        connector.is_connection_room = true;
+        let mut target = placement_profile(descriptor(2, false, 1, false, 1, 1));
+        target.is_secret = true;
+        let mut descriptors = vec![connector, target];
+        let mut rooms = vec![1, 2];
+        let mut branchable = vec![1];
+        let mut random = ScriptedRandom::new();
+
+        assert!(!create_regular_branches(
+            &mut graph,
+            &mut rooms,
+            &mut branchable,
+            &[2],
+            &[1.0],
+            &mut descriptors,
+            &mut random,
+        )
+        .unwrap());
+        assert_eq!(random.branch_index_lengths.len(), 101);
+        assert_eq!(rooms, vec![1, 2]);
+        assert_eq!(branchable, vec![1]);
+    }
+
+    #[test]
+    fn invalid_shuffled_room_id_returns_error() {
+        let mut graph = RoomGraph::new();
+        insert_room(&mut graph, 1, false, false);
+        let descriptors = [descriptor(1, false, 2, false, 1, 1)];
+
+        assert_eq!(
+            setup_regular_builder(
+                &mut graph,
+                &descriptors,
+                1.0,
+                &[1.0],
+                |ids| ids[0] = 99,
+                |_| 0,
+            ),
+            Err(RegularBuilderError::MissingRoom(99))
+        );
     }
 
     #[test]
