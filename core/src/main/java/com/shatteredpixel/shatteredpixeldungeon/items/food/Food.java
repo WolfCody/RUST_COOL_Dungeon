@@ -72,13 +72,18 @@ public class Food extends Item {
 	 * cue and actor-turn spend, while keeping each food subclass's actual
 	 * hunger and talent effects.
 	 *
-	 * Food with a secondary potion/holiday action is left to its dedicated
-	 * adapter rather than invoking a legacy targeting window from FPS.
+	 * Only food with fully safe FPS-side effects is admitted here. Mystery meats,
+	 * holiday dishes, cooked blandfruit and buff-heavy special foods remain gated
+	 * until their extra status effects have dedicated Rust campaign adapters.
 	 */
 	public boolean useForFps(Hero hero) {
-		if (hero == null || !hero.isAlive() || hero.sprite == null
+		Class<?> foodType = getClass();
+		boolean supportedFood = foodType == Food.class
+				|| foodType == SmallRation.class
+				|| foodType == Berry.class
+				|| foodType == MeatPie.class;
+		if (!supportedFood || hero == null || !hero.isAlive() || hero.sprite == null
 				|| hero.belongings == null || hero.belongings.backpack == null
-				|| this instanceof Blandfruit || this instanceof Pasty
 				|| !hero.belongings.backpack.contains(this)) {
 			return false;
 		}
