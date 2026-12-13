@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Low-poly first-person weapon viewmodel loading and perspective projection.
 //!
-//! AK-102 and Saiga-12 geometry are authored from original low-poly primitives.
+//! AK-102 and Saiga-12 geometry load from original low-poly OBJ assets with defensive procedural fallbacks.
 //! Rust owns the receiver/bolt/magazine parts, reload motion, imported black-wolf
 //! arms, flat shading, face culling and per-vertex perspective depth. Android uploads
 //! the model-space mesh to a dedicated depth-tested GLES foreground pass.
@@ -513,7 +513,7 @@ fn contact_bounds(points: &[[f32; 3]]) -> Result<([f32; 3], [f32; 3]), Viewmodel
     Ok((lo, hi))
 }
 
-fn anchor_wolf_paws(
+fn anchor_black_wolf_arms(
     triangles: &mut Vec<MeshTriangle>,
     grip: &[[f32; 3]],
     fore_end: &[[f32; 3]],
@@ -766,10 +766,10 @@ fn build_ak102_imported_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
         [0.175, 0.188, 0.196],
     );
 
-    // Keep the operator's dark wolf paws in the same Rust rig. The import only
-    // replaces firearm geometry; the firing hand and support-hand animation stay
-    // in model space and are uploaded in the same GPU stream.
-    let rest = anchor_wolf_paws(&mut triangles, &grip_points, &fore_end_points)?;
+    // Keep the imported Black Wolf arms attached to the same viewmodel. The import
+    // only replaces firearm geometry; hand anchors and support-arm reload motion
+    // stay in model space and are uploaded in the same GPU stream.
+    let rest = anchor_black_wolf_arms(&mut triangles, &grip_points, &fore_end_points)?;
     let (mag_x, _) = reload_reach(rest, [magazine_pivot[0], 0.0, 0.0], -0.34);
     let (bolt_lo, bolt_hi) = contact_bounds(&bolt_points)?;
     let bolt_target = [
@@ -1181,7 +1181,7 @@ fn build_saiga12_imported_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
         },
     );
 
-    let rest = anchor_wolf_paws(&mut triangles, &grip_points, &fore_end_points)?;
+    let rest = anchor_black_wolf_arms(&mut triangles, &grip_points, &fore_end_points)?;
     let (mag_x, _) = reload_reach(rest, [magazine_pivot[0], 0.0, 0.0], -0.34);
     let (bolt_lo, bolt_hi) = contact_bounds(&bolt_points)?;
     let bolt_target = [
@@ -1540,7 +1540,7 @@ fn is_front_facing(points: [[f32; 3]; 3]) -> bool {
 }
 
 #[cfg(test)]
-fn is_paw_part(part: MeshPart) -> bool {
+fn is_black_wolf_arm_part(part: MeshPart) -> bool {
     matches!(
         part,
         MeshPart::GripPaw | MeshPart::SupportPaw
@@ -2393,7 +2393,7 @@ mod tests {
     }
 
     #[test]
-    fn imported_paws_contact_both_guns_instead_of_floating() {
+    fn imported_arms_contact_both_guns_instead_of_floating() {
         for mesh in [
             build_ak102_imported_mesh().unwrap(),
             build_saiga12_imported_mesh().unwrap(),
@@ -2458,7 +2458,7 @@ mod tests {
         let paw_triangles = mesh
             .triangles
             .iter()
-            .filter(|triangle| is_paw_part(triangle.part))
+            .filter(|triangle| is_black_wolf_arm_part(triangle.part))
             .count();
 
         assert!(mesh.triangles.len() > 1_900);
@@ -2667,7 +2667,7 @@ mod tests {
         assert!(mesh.triangles.len() > 700);
         assert!(
             mesh.triangles.len() < 4_000,
-            "AK-102 and both wolf paws must stay within the 4,000-triangle mobile viewmodel budget; got {}",
+            "AK-102 and Black Wolf arms must stay within the 4,000-triangle mobile viewmodel budget; got {}",
             mesh.triangles.len()
         );
         assert!(mesh
@@ -2692,7 +2692,7 @@ mod tests {
         let arm_triangles = mesh
             .triangles
             .iter()
-            .filter(|triangle| is_paw_part(triangle.part))
+            .filter(|triangle| is_black_wolf_arm_part(triangle.part))
             .collect::<Vec<_>>();
         assert_eq!(arm_triangles.len(), BLACK_WOLF_ARM_TRIANGLES);
         assert_eq!(
@@ -2738,7 +2738,7 @@ mod tests {
         assert!(mesh
             .triangles
             .iter()
-            .filter(|triangle| !is_paw_part(triangle.part))
+            .filter(|triangle| !is_black_wolf_arm_part(triangle.part))
             .all(|triangle| triangle.base_color[0] <= triangle.base_color[1] * 1.25));
         assert!(mesh.triangles.iter().any(|triangle| {
             triangle.part == MeshPart::Receiver
@@ -2882,7 +2882,7 @@ mod tests {
         let mut paw_min_x = f32::INFINITY;
         let mut paw_max_x = f32::NEG_INFINITY;
 
-        for triangle in mesh.triangles.iter().filter(|item| is_paw_part(item.part)) {
+        for triangle in mesh.triangles.iter().filter(|item| is_black_wolf_arm_part(item.part)) {
             for point in triangle.points {
                 let vertex = transform_vertex(point, 1080.0, 2400.0, pose).0;
                 paw_min_y = paw_min_y.min(vertex.y);
@@ -2907,12 +2907,12 @@ mod tests {
     }
 
     #[test]
-    fn both_paws_share_weapon_bob_sway_and_recoil_transform() {
+    fn both_black_wolf_arms_share_weapon_bob_sway_and_recoil_transform() {
         let mesh = ak47_mesh().unwrap();
         let paw = mesh
             .triangles
             .iter()
-            .find(|triangle| is_paw_part(triangle.part) && is_front_facing(triangle.points))
+            .find(|triangle| is_black_wolf_arm_part(triangle.part) && is_front_facing(triangle.points))
             .unwrap();
         let weapon = mesh
             .triangles
