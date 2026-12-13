@@ -248,7 +248,7 @@ public final class RustFpsScene extends PixelScene {
             return;
         }
         scene.radioShopOpen = true;
-        scene.inventoryOpen = false;
+        scene.setInventoryOpen(false);
         scene.radioShopStatus = "LINK ESTABLISHED / CHANNEL 03";
         if (scene.frameLayer != null) {
             scene.frameLayer.playRadioStatic();
@@ -350,7 +350,7 @@ public final class RustFpsScene extends PixelScene {
 
     private void closeRadioShop() {
         radioShopOpen = false;
-        inventoryOpen = false;
+        setInventoryOpen(false);
         if (frameLayer != null) {
             frameLayer.stopRadioStatic();
         }
@@ -491,6 +491,24 @@ public final class RustFpsScene extends PixelScene {
         return -1;
     }
 
+    private void setInventoryOpen(boolean open) {
+        inventoryOpen = open;
+        assigningQuickSlotItem = null;
+        if (open) {
+            backpackView = Dungeon.hero != null && Dungeon.hero.belongings != null
+                    ? Dungeon.hero.belongings.backpack : null;
+            backpackBagStack.clear();
+            selectedBackpackIndex = -1;
+            backpackScrollOffset = 0;
+            backpackStatus = "SELECT AN ITEM";
+        } else {
+            backpackBagStack.clear();
+            backpackView = null;
+            selectedBackpackIndex = -1;
+        }
+        clearInputState();
+    }
+
     private void useFpsQuickSlot(int slot) {
         if (slot < 0 || slot >= QuickSlot.SIZE || Dungeon.hero == null) {
             return;
@@ -520,11 +538,7 @@ public final class RustFpsScene extends PixelScene {
             radioShopStatus = backpackStatus;
             showFpsHudFeedback(backpackStatus);
         } else if (item instanceof Bag && isCampaignItemOwned(item)) {
-            inventoryOpen = true;
-            backpackView = Dungeon.hero.belongings.backpack;
-            backpackBagStack.clear();
-            selectedBackpackIndex = -1;
-            backpackScrollOffset = 0;
+            setInventoryOpen(true);
             openSelectedQuickSlotBag((Bag)item);
         } else if (item != null) {
             radioShopStatus = "NO SAFE FPS ACTION FOR THIS QUICK SLOT ITEM";
@@ -1497,8 +1511,7 @@ public final class RustFpsScene extends PixelScene {
         boolean sprint = Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT)
                 || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT);
         if (Gdx.input.isKeyJustPressed(Input.Keys.I)) {
-            inventoryOpen = !inventoryOpen;
-            clearInputState();
+            setInventoryOpen(!inventoryOpen);
         }
         boolean flashlightToggle = flashlightTogglePressed
                 || Gdx.input.isKeyJustPressed(Input.Keys.F);
@@ -1925,21 +1938,7 @@ public final class RustFpsScene extends PixelScene {
 
             if (hitHudButton(screenX, screenY, width, height,
                     BACKPACK_X, BACKPACK_TOP, BACKPACK_WIDTH, BACKPACK_HEIGHT)) {
-                inventoryOpen = !inventoryOpen;
-                assigningQuickSlotItem = null;
-                if (inventoryOpen) {
-                    backpackView = Dungeon.hero != null && Dungeon.hero.belongings != null
-                            ? Dungeon.hero.belongings.backpack : null;
-                    backpackBagStack.clear();
-                    selectedBackpackIndex = -1;
-                    backpackScrollOffset = 0;
-                    backpackStatus = "SELECT AN ITEM";
-                } else {
-                    backpackBagStack.clear();
-                    backpackView = null;
-                    selectedBackpackIndex = -1;
-                }
-                clearInputState();
+                setInventoryOpen(!inventoryOpen);
                 consumePointer(pointer);
                 return true;
             }
