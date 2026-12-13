@@ -2,8 +2,9 @@
 //! Live campaign generation-count and scheduled-loot rules.
 
 use dungeon_core::regular_level::{
-    cached_rations_due, dried_rose_petals_needed, extra_spyglass_loot_count, guide_page_drop_chance,
-    region_lore_target_floor, regular_item_drop_count, regular_mob_limit, regular_room_counts,
+    cached_rations_due, dried_rose_petals_needed, extra_spyglass_loot_count,
+    guide_page_drop_chance, region_lore_target_floor, regular_item_drop_count, regular_mob_limit,
+    regular_room_counts,
 };
 use jni::{
     objects::{JClass, JValue},
@@ -144,7 +145,10 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_Regu
     pages_found: jint,
     total_pages: jint,
 ) -> jint {
-    if !(1..=5).contains(&region) || pages_found < 0 || total_pages <= 0 || pages_found > total_pages
+    if !(1..=5).contains(&region)
+        || pages_found < 0
+        || total_pages <= 0
+        || pages_found > total_pages
     {
         return -1;
     }
