@@ -138,6 +138,12 @@ public final class FpsEnemySpriteCatalog {
             14, 14, 1.25f, 10, 10, 10, 10,
             new int[]{1, 1, 1, 1, 1, 0, 0, 0, 0}, null, null, null);
 
+    public static Sheet townResidentSheet(com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.TownResident.Role role) {
+        if (role.heroClass == null) return SURFACE_MERCHANT;
+        return new Sheet(-2, role.texturePath(), 12, 15, 1.10f, 2, 2, 2, 2,
+                new int[]{0, 0, 1, 0}, null, null, null);
+    }
+
     private static final Sheet[] SHEETS = new Sheet[] {
             new Sheet(RAT, "sprites/rat.png", 16, 15, 0.92f, 2, 10, 15, 10,
                     new int[]{0, 0, 0, 1}, new int[]{6, 7, 8, 9, 10},
