@@ -6,6 +6,8 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroClass;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.TownResidentSprite;
+import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
+import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndTitledMessage;
 import com.watabou.utils.Bundle;
 
@@ -19,7 +21,9 @@ public class TownResident extends NPC {
         DUELIST(HeroClass.DUELIST, "Duelist", "Learn your weapon before challenging a boss.", "Reload behind cover, not in the open."),
         CLERIC(HeroClass.CLERIC, "Cleric", "Do not wait until your last HP to heal.", "Even brave adventurers need a rest."),
         LIBRARIAN(null, "Librarian", "Different keys open different locks.", "Tengu has two phases. Victory opens the exit.", "Return to Wolf Haven to resupply.", "The Amulet is needed to finish the campaign."),
-        BARKEEP(null, "Barkeep", "Welcome to the Howling Wolf.", "Ale and Green Jager are experimental stock.");
+        BARKEEP(null, "Barkeep", "Welcome to the Howling Wolf.", "Ale and Green Jager are experimental stock."),
+        GUARD_REIN(HeroClass.WARRIOR, "Guard Rein", "Be careful down there, hero.", "We keep the monsters from reaching the town.", "Check your ammo and medicine before descending."),
+        GUARD_BROOK(HeroClass.WARRIOR, "Guard Brook", "As long as we stand here, Wolf Haven is safe.", "Strange sounds come from below at night.", "Return safely, adventurer.");
 
         public final HeroClass heroClass;
         public final String title;
@@ -28,6 +32,21 @@ public class TownResident extends NPC {
             this.heroClass = heroClass;
             this.title = title;
             this.lines = lines;
+        }
+        public boolean isGuard() { return this == GUARD_REIN || this == GUARD_BROOK; }
+        public int armorTier() { return isGuard() ? 4 : heroClass == null ? 0 : 1; }
+        /** Cosmetic only: these are never real inventory items or combat weapons. */
+        public int weaponImage() {
+            switch (this) {
+                case WARRIOR: return ItemSpriteSheet.WORN_SHORTSWORD;
+                case MAGE: return ItemSpriteSheet.MAGES_STAFF;
+                case ROGUE: return ItemSpriteSheet.DAGGER;
+                case HUNTRESS: return ItemSpriteSheet.SPIRIT_BOW;
+                case DUELIST: return ItemSpriteSheet.RAPIER;
+                case CLERIC: return ItemSpriteSheet.CUDGEL;
+                case GUARD_REIN: case GUARD_BROOK: return ItemSpriteSheet.AK102;
+                default: return -1;
+            }
         }
         public String texturePath() {
             return heroClass == null ? Assets.Sprites.KEEPER : heroClass.spritesheet();
@@ -47,8 +66,13 @@ public class TownResident extends NPC {
         this.role = role;
         pos = cell;
     }
-    @Override public String name() { return role.title; }
-    @Override public String description() { return "A peaceful resident of Wolf Haven."; }
+    @Override public String name() {
+        if (role.isGuard()) return Messages.get(TownResident.class, role.name() + "_name");
+        return role.title;
+    }
+    @Override public String description() {
+        return role.isGuard() ? Messages.get(TownResident.class, "guard_desc") : "A peaceful resident of Wolf Haven.";
+    }
     @Override public boolean reset() { return true; }
     @Override public void damage(int amount, Object source) { /* peaceful hub NPC */ }
     @Override public boolean interact(Char c) {
@@ -64,7 +88,7 @@ public class TownResident extends NPC {
         return true;
     }
     public String nextDialogue() {
-        String line = role.lines[nextLine];
+        String line = role.isGuard() ? Messages.get(TownResident.class, role.name() + "_line" + nextLine) : role.lines[nextLine];
         nextLine = (nextLine + 1) % role.lines.length;
         return line;
     }
