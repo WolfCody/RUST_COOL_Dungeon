@@ -12,6 +12,7 @@ use dungeon_core::surface_town::surface_car_row;
 
 mod owner_art;
 mod surface_car;
+mod surface_inn;
 use surface_car::append_surface_car;
 
 #[cfg(test)]
@@ -213,6 +214,7 @@ pub fn build_campaign_grid_mesh(
                 })
             })
     });
+    let surface_inn = surface_town && height == dungeon_core::surface_town::HEIGHT;
     for y in 0..height {
         for x in 0..width {
             let index = y * width + x;
@@ -284,9 +286,22 @@ pub fn build_campaign_grid_mesh(
             let town_furniture = prop_candidate
                 && surface_town
                 && solid[index]
-                && append_town_furniture(&mut vertices, x, y, floor, tile)?;
+                && (append_town_furniture(&mut vertices, x, y, floor, tile)?
+                    || (surface_inn
+                        && surface_inn::append_furniture(&mut vertices, x, y, floor, tile)?));
             if prop_candidate && !town_furniture {
                 append_environment_prop(&mut vertices, x, y, floor, tile, depth)?;
+            }
+
+            if surface_inn && !solid[index] {
+                surface_inn::append_details(
+                    &mut vertices,
+                    x,
+                    y,
+                    floor,
+                    stair_profiles[index],
+                    &full_walls,
+                )?;
             }
 
             // Wall-mounted decor does not add a gameplay obstacle. Use the

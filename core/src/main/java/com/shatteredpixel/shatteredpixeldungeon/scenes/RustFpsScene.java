@@ -58,6 +58,7 @@ import com.shatteredpixel.shatteredpixeldungeon.levels.SurfaceTownLevel;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.Shopkeeper;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.TownResident;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.TownServices;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RoseQuest;
 import com.shatteredpixel.shatteredpixeldungeon.levels.SewerLevel;
 import com.shatteredpixel.shatteredpixeldungeon.levels.VaultLevel;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Terrain;
@@ -104,6 +105,8 @@ public final class RustFpsScene extends PixelScene {
     private float carShownPedal, carShownSteer;
     private boolean carShownBrake;
     private TownResident talkingResident;
+    private boolean innStoryOpen;
+    private boolean innConfirmFinish;
     private int townServiceCursor;
     private String radioShopStatus = "CHANNEL 03 / ENCRYPTED FIELD SUPPLY";
 
@@ -316,7 +319,11 @@ public final class RustFpsScene extends PixelScene {
         setInventoryOpen(false);
         clearInputState();
         townServiceCursor = 0;
-        radioShopStatus = townServiceMenuOpen() ? TownServices.status(resident.role, townServiceCursor)
+        innStoryOpen = false;
+        innConfirmFinish = false;
+        radioShopStatus = resident.isInnHost()
+                ? TownResident.innText("quiet", TownServices.INN_REST_PRICE)
+                : townServiceMenuOpen() ? TownServices.status(resident.role, townServiceCursor)
                 : tavernMenuOpen() ? townText("drinks") : resident.nextDialogue();
     }
 
@@ -326,6 +333,10 @@ public final class RustFpsScene extends PixelScene {
 
     private void useTownService(int action) {
         if (!townServiceMenuOpen() || bridge == null || Dungeon.hero == null) return;
+        if (talkingResident.isInnHost()) {
+            useInnService(action);
+            return;
+        }
         TownResident.Role role = talkingResident.role;
         if (role == TownResident.Role.QUARTERMASTER && action == 0) {
             townServiceCursor++;
@@ -340,6 +351,80 @@ public final class RustFpsScene extends PixelScene {
         });
         if (role == TownResident.Role.QUARTERMASTER) townServiceCursor = 0;
         radioShopStatus = result + "\n" + TownServices.status(role, townServiceCursor);
+    }
+
+    private String innOption(int action) {
+        if (innConfirmFinish) return TownResident.innText(action == 0 ? "stay" : "finish");
+        if (innStoryOpen) {
+            return TownResident.innText(action != 0 ? "finish"
+                    : talkingResident.innCanOfferRose() ? "offer" : "back");
+        }
+        if (action == 0) return TownResident.innText("rent", TownServices.INN_REST_PRICE);
+        return talkingResident.innCanFinish() ? TownResident.innText("story") : "";
+    }
+
+    private void refreshInnPosition() {
+        Hero hero = Dungeon.hero;
+        float x = hero.pos % activeLevelSnapshot.width + 0.5f;
+        float y = hero.pos / activeLevelSnapshot.width + 0.5f;
+        syncCampaignChangesToRust(x, y);
+        lastCampaignWorldX = bridge.state()[RustFpsBridge.PLAYER_X];
+        lastCampaignWorldY = bridge.state()[RustFpsBridge.PLAYER_Y];
+        campaignPositionInitialized = true;
+    }
+
+    private void useInnService(int action) {
+        if (activeLevelSnapshot == null || !activeLevelSnapshot.isCurrentFloor()) return;
+        if (innConfirmFinish) {
+            if (action == 0) {
+                innConfirmFinish = false;
+                radioShopStatus = TownResident.innText("story_prompt");
+            } else if (talkingResident.finishInnStory()) {
+                // Save/rank only the explicit finish. The original SurfaceScene
+                // performs the existing win flow after it has been created.
+                syncCampaignStateBack();
+                closeRadioShop();
+            }
+            return;
+        }
+        if (innStoryOpen) {
+            if (action == 1 && talkingResident.innCanFinish()) {
+                innConfirmFinish = true;
+                radioShopStatus = TownResident.innText("finish_confirm");
+            } else if (action == 0) {
+                if (talkingResident.innCanOfferRose()) {
+                    if (talkingResident.offerInnRose()) {
+                        refreshInnPosition();
+                        radioShopStatus = TownResident.innText("reunion_short");
+                    } else {
+                        radioShopStatus = TownResident.innText("rose_unavailable");
+                    }
+                } else {
+                    innStoryOpen = false;
+                    radioShopStatus = TownResident.innText("quiet", TownServices.INN_REST_PRICE);
+                }
+            }
+            return;
+        }
+        if (action == 1) {
+            if (talkingResident.innCanFinish()) {
+                innStoryOpen = true;
+                radioShopStatus = TownResident.innText("story_prompt");
+            }
+            return;
+        }
+        int before = Dungeon.hero.pos;
+        radioShopStatus = talkingResident.rentInnRoom(amount -> {
+            int healed = bridge.healPlayer(amount);
+            Dungeon.hero.HP = Math.max(0, Math.min(Dungeon.hero.HT,
+                    (int)bridge.state()[RustFpsBridge.PLAYER_HP]));
+            return healed;
+        });
+        if (Dungeon.hero.pos != before) {
+            refreshInnPosition();
+            closeRadioShop();
+            showFpsHudFeedback(TownResident.innText("morning"));
+        }
     }
 
     private boolean tavernMenuOpen() {
@@ -1132,6 +1217,12 @@ public final class RustFpsScene extends PixelScene {
             return null;
         }
 
+        if (level instanceof SurfaceTownLevel && ((SurfaceTownLevel)level).isInnStair(cell)) {
+            SurfaceTownLevel town = (SurfaceTownLevel)level;
+            return new FpsInteractionTarget(cell, INTERACTION_TRANSITION,
+                    townText(town.downstairsInnStair(cell) ? "inn_down" : "inn_up"),
+                    town.getTransition(cell));
+        }
         if (level instanceof SurfaceTownLevel && ((SurfaceTownLevel)level).residentAt(cell) != null) {
             return new FpsInteractionTarget(cell, INTERACTION_TALK, "ПОГОВОРИТЬ", null);
         }
@@ -1212,7 +1303,8 @@ public final class RustFpsScene extends PixelScene {
                     || name.equals("com.shatteredpixel.shatteredpixeldungeon.items.keys.Key")
                     || name.equals("com.shatteredpixel.shatteredpixeldungeon.items.journal.Guidebook")
                     || name.equals("com.shatteredpixel.shatteredpixeldungeon.items.journal.DocumentPage")
-                    || name.equals("com.shatteredpixel.shatteredpixeldungeon.items.quest.DwarfToken");
+                    || name.equals("com.shatteredpixel.shatteredpixeldungeon.items.quest.DwarfToken")
+                    || name.equals("com.shatteredpixel.shatteredpixeldungeon.items.artifacts.DriedRose$Petal");
         } catch (NoSuchMethodException error) {
             return false;
         }
@@ -2180,8 +2272,11 @@ public final class RustFpsScene extends PixelScene {
             return false;
         }
 
+        boolean innStair = level instanceof SurfaceTownLevel
+                && ((SurfaceTownLevel)level).isInnStair(cell);
         LevelTransition transition = level.getTransition(cell);
-        if (!supportsDirectFpsTransition(level, transition) || !transition.inside(cell)) {
+        if (transition == null || (!innStair && !supportsDirectFpsTransition(level, transition))
+                || !transition.inside(cell)) {
             return false;
         }
 
@@ -2211,6 +2306,23 @@ public final class RustFpsScene extends PixelScene {
         }
 
         int previousCell = hero.pos;
+        if (innStair) {
+            SurfaceTownLevel town = (SurfaceTownLevel)level;
+            if (!town.useInnStair(hero, cell)) {
+                campaignStateSynced = false;
+                return false;
+            }
+            // Recreate the bridge at the new floor elevation rather than
+            // lerping the camera through the ceiling from the previous storey.
+            if (!enterFromCurrentLevel()) {
+                hero.pos = previousCell;
+                campaignStateSynced = false;
+                return false;
+            }
+            bridge.close();
+            bridge = null;
+            return true;
+        }
         if (cell != previousCell) {
             if (level.solid == null || cell >= level.solid.length || level.solid[cell]
                     || (level.pit != null && cell < level.pit.length && level.pit[cell])) {
@@ -2230,7 +2342,8 @@ public final class RustFpsScene extends PixelScene {
         // Java generator has loaded the real destination floor.
         // A non-victory surface transition loads playable floor 0 and returns to FPS.
         launchFpsAfterGeneratedFloor = transition.type != LevelTransition.Type.SURFACE
-                || hero.belongings.getItem(Amulet.class) == null;
+                || hero.belongings.getItem(Amulet.class) == null
+                || RoseQuest.shouldVisitWidow(hero, transition);
         if (!level.activateTransition(hero, transition)) {
             launchFpsAfterGeneratedFloor = false;
             hero.pos = previousCell;
@@ -3290,8 +3403,11 @@ public final class RustFpsScene extends PixelScene {
             radioUiShapes.rect(0.0f, 0.0f, width, height);
             radioUiShapes.setColor(0.018f, 0.020f, 0.022f, 0.97f);
             radioUiShapes.rect(panelX, panelY, panelW, panelH);
+            boolean widow = talkingResident != null && talkingResident.isInnHost();
+            boolean second = widow ? !innOption(1).isEmpty()
+                    : talkingResident == null || tavernMenuOpen() || townServiceMenuOpen();
             drawActionButton(radioUiShapes, FpsHudLayout.RADIO_AMMO, width, height, false, false);
-            if (talkingResident == null || tavernMenuOpen() || townServiceMenuOpen()) drawActionButton(radioUiShapes, FpsHudLayout.RADIO_MEDKIT, width, height, false, false);
+            if (second) drawActionButton(radioUiShapes, FpsHudLayout.RADIO_MEDKIT, width, height, false, false);
             drawActionButton(radioUiShapes, FpsHudLayout.RADIO_CLOSE, width, height, true, false);
             radioUiShapes.end();
 
@@ -3309,14 +3425,16 @@ public final class RustFpsScene extends PixelScene {
                     drawTavernIcon(tavernWolfIcon, FpsHudLayout.RADIO_MEDKIT, width, height);
                     radioUiBatch.end();
                 }
-                positionOverlayLabel(2, townServiceMenuOpen() ? TownServices.option(talkingResident.role, 0)
+                positionOverlayLabel(2, widow ? innOption(0)
+                        : townServiceMenuOpen() ? TownServices.option(talkingResident.role, 0)
                         : bar ? townText("ale", TownResident.tavernPrice(1)) : talkingResident != null ? townText("next")
                         : townText("ammo", ammoPrice()), bar
                         ? tavernTextRect(FpsHudLayout.RADIO_AMMO, tavernAleIcon) : FpsHudLayout.RADIO_AMMO);
-                if (talkingResident == null || bar || townServiceMenuOpen()) positionOverlayLabel(3,
-                        townServiceMenuOpen() ? TownServices.option(talkingResident.role, 1)
+                if (second) positionOverlayLabel(3,
+                        widow ? innOption(1) : townServiceMenuOpen() ? TownServices.option(talkingResident.role, 1)
                         : bar ? townText("jager", TownResident.tavernPrice(2)) : townText("medkit", medkitPrice(), RadioMedkit.HEAL_AMOUNT), bar
                         ? tavernTextRect(FpsHudLayout.RADIO_MEDKIT, tavernWolfIcon) : FpsHudLayout.RADIO_MEDKIT);
+                if (!second && widow) positionOverlayLabel(3, "", FpsHudLayout.RADIO_MEDKIT);
                 positionOverlayLabel(4, bar || surfaceShopOpen || townServiceMenuOpen() ? townText("leave") : townText("end"), FpsHudLayout.RADIO_CLOSE);
                 drawQuickSlots(width, height);
                 return;

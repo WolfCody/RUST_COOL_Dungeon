@@ -37,6 +37,7 @@ import com.shatteredpixel.shatteredpixeldungeon.ui.RedButton;
 import com.shatteredpixel.shatteredpixeldungeon.ui.RenderedTextBlock;
 import com.shatteredpixel.shatteredpixeldungeon.ui.Window;
 import com.shatteredpixel.shatteredpixeldungeon.utils.GLog;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RoseQuest;
 
 public class WndSadGhost extends Window {
 
@@ -101,7 +102,22 @@ public class WndSadGhost extends Window {
 		btnArmor.setRect( btnWeapon.right() + BTN_GAP, btnWeapon.top(), BTN_SIZE, BTN_SIZE );
 		add(btnArmor);
 
-		resize(WIDTH, (int) btnArmor.bottom() + BTN_GAP);
+		float bottom = btnArmor.bottom();
+		if (RoseQuest.canAskGhost(ghost, Dungeon.hero)) {
+			RedButton rose = new RedButton(Messages.get(this, "ask_rose")) {
+				@Override
+				protected void onClick() {
+					boolean received = RoseQuest.requestRoseFromGhost(ghost, Dungeon.hero);
+					GameScene.show(new WndMessage(Messages.get(WndSadGhost.class,
+							received ? "given_rose" : "existing_rose")));
+					if (received) enable(false);
+				}
+			};
+			rose.setRect(0, bottom + BTN_GAP, WIDTH, 20);
+			add(rose);
+			bottom = rose.bottom();
+		}
+		resize(WIDTH, (int) bottom + BTN_GAP);
 	}
 	
 	private void selectReward( Item reward ) {

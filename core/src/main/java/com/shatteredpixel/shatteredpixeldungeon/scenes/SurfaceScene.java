@@ -23,6 +23,8 @@ package com.shatteredpixel.shatteredpixeldungeon.scenes;
 
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
+import com.shatteredpixel.shatteredpixeldungeon.ui.RenderedTextBlock;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RoseQuest;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroClass;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.abilities.Ratmogrify;
 import com.shatteredpixel.shatteredpixeldungeon.items.artifacts.DriedRose;
@@ -257,6 +259,26 @@ public class SurfaceScene extends PixelScene {
 			pet.brightness( 1.2f );
 		} else {
 			frame.hardlight( 0xDDEEFF );
+		}
+
+		if (RoseQuest.isReunited(Dungeon.hero)) {
+			RenderedTextBlock title = renderTextBlock(Messages.get(this, "rose_title"), 7);
+			RenderedTextBlock story = renderTextBlock(Messages.get(this, "rose_story"), 5);
+			title.maxWidth(SKY_WIDTH - 10);
+			story.maxWidth(SKY_WIDTH - 10);
+			title.align(RenderedTextBlock.CENTER_ALIGN);
+			story.align(RenderedTextBlock.CENTER_ALIGN);
+			title.hardlight(0xE8C384);
+			story.hardlight(0xF2ECE0);
+			ColorBlock backing = new ColorBlock(SKY_WIDTH - 6,
+					title.height() + story.height() + 9, 0xD9262025);
+			backing.x = vx + 3;
+			backing.y = vy + 5;
+			add(backing);
+			title.setPos(vx + (SKY_WIDTH - title.width()) / 2, vy + 8);
+			story.setPos(vx + (SKY_WIDTH - story.width()) / 2, title.bottom() + 2);
+			add(title);
+			add(story);
 		}
 
 		RedButton gameOver = new RedButton( Messages.get(this, "exit") ) {

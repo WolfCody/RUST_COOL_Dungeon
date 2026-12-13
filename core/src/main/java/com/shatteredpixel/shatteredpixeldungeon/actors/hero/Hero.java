@@ -350,6 +350,17 @@ public class Hero extends Char {
 	private static final String LEVEL		= "lvl";
 	private static final String EXPERIENCE	= "exp";
 	private static final String HTBOOST     = "htboost";
+	private static final String ROSE_QUEST_PHASE = "rose_quest_phase";
+	private int roseQuestPhase;
+
+	public int roseQuestPhase() {
+		return roseQuestPhase;
+	}
+
+	public void roseQuestPhase(int phase) {
+		// Missing or unknown phases in older saves start the optional route cleanly.
+		roseQuestPhase = phase >= 0 && phase <= 2 ? phase : 0;
+	}
 
 	// Only FPS simulation ticks consume this optional experiment. Saving or changing
 	// floors cannot reset the duration; drinking again while active is refused.
@@ -389,6 +400,7 @@ public class Hero extends Char {
 		bundle.put( EXPERIENCE, exp );
 		
 		bundle.put( HTBOOST, HTBoost );
+		if (roseQuestPhase != 0) bundle.put(ROSE_QUEST_PHASE, roseQuestPhase);
 		bundle.put("fps_tavern_strength", tavernStrength());
 		bundle.put("fps_tavern_ticks", tavernTicks);
 
@@ -402,6 +414,7 @@ public class Hero extends Char {
 		exp = bundle.getInt( EXPERIENCE );
 
 		HTBoost = bundle.getInt(HTBOOST);
+		roseQuestPhase(bundle.getInt(ROSE_QUEST_PHASE));
 		tavernStrength = Math.max(0, Math.min(2, bundle.getInt("fps_tavern_strength")));
 		tavernTicks = tavernStrength == 0 ? 0 : Math.max(0, Math.min((tavernStrength == 1 ? 35 : 25) * 120, bundle.getInt("fps_tavern_ticks")));
 

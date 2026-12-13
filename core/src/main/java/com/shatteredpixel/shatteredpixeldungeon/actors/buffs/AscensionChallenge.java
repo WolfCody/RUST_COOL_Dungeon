@@ -62,6 +62,7 @@ import com.shatteredpixel.shatteredpixeldungeon.levels.Terrain;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.ui.BuffIndicator;
 import com.shatteredpixel.shatteredpixeldungeon.utils.GLog;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RoseQuest;
 import com.watabou.noosa.Image;
 import com.watabou.utils.Bundle;
 
@@ -150,7 +151,7 @@ public class AscensionChallenge extends Buff {
 
 	//hero speed is halved and capped at 1x at 6+ stacks
 	public static float modifyHeroSpeed(float speed){
-		if (Dungeon.hero.buff(AscensionChallenge.class) != null
+		if (!RoseQuest.inReturnTown(Dungeon.hero) && Dungeon.hero.buff(AscensionChallenge.class) != null
 				&& Dungeon.hero.buff(AscensionChallenge.class).stacks >= 6f){
 			return Math.min(speed/2f, 1f);
 		}
@@ -249,6 +250,9 @@ public class AscensionChallenge extends Buff {
 	private boolean stacksLowered = false;
 
 	public void onLevelSwitch(){
+		// Surface reunion is after the trial, but the saved buff must remain
+		// intact for ordinary victory/ranking/pacifist checks.
+		if (RoseQuest.inReturnTown(Dungeon.hero)) return;
 		if (Dungeon.depth < Statistics.highestAscent){
 			Statistics.highestAscent = Dungeon.depth;
 			justAscended = true;
@@ -290,6 +294,7 @@ public class AscensionChallenge extends Buff {
 	private boolean justAscended = false;
 
 	public void saySwitch(){
+		if (RoseQuest.inReturnTown(Dungeon.hero)) return;
 		if (Dungeon.bossLevel()){
 			if (justAscended) {
 				GLog.p(Messages.get(this, "break"));
@@ -323,6 +328,10 @@ public class AscensionChallenge extends Buff {
 	@Override
 	public boolean act() {
 
+		if (RoseQuest.inReturnTown(Dungeon.hero)) {
+			spend(TICK);
+			return true;
+		}
 		beckonEnemies();
 
 		//hero starts progressively taking damage over time at 8+ stacks
