@@ -1285,17 +1285,11 @@ public final class RustFpsScene extends PixelScene {
                         && hero.belongings.misc != null
                         && !(hero.belongings.misc instanceof com.shatteredpixel.shatteredpixeldungeon.items.rings.Ring
                         && hero.belongings.ring == null);
-                Item displaced = hero.belongings.misc != null
-                        ? hero.belongings.misc : hero.belongings.artifact;
-                replacedQuickSlot = displaced == null ? -1 : Dungeon.quickslot.getSlot(displaced);
             } else if (misc instanceof com.shatteredpixel.shatteredpixeldungeon.items.rings.Ring) {
                 wouldOpenSwapWindow = hero.belongings.misc != null
                         && hero.belongings.ring != null
                         && !(hero.belongings.misc instanceof com.shatteredpixel.shatteredpixeldungeon.items.artifacts.Artifact
                         && hero.belongings.artifact == null);
-                Item displaced = hero.belongings.misc != null
-                        ? hero.belongings.misc : hero.belongings.ring;
-                replacedQuickSlot = displaced == null ? -1 : Dungeon.quickslot.getSlot(displaced);
             }
             if (wouldOpenSwapWindow) {
                 backpackStatus = "MISC SLOT FULL / REARRANGE IN 2D INVENTORY";
