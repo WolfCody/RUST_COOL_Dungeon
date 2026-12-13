@@ -1069,6 +1069,24 @@ impl AndroidFpsSession {
             | self.door_panel_data.len() as jlong
     }
 
+    fn campaign_geometry_changed(&self, tiles: &[i32], solid: &[bool]) -> bool {
+        if self.solid != solid {
+            return true;
+        }
+        // An ordinary cell entry needs only two contiguous comparisons.
+        // Trampling grass changes campaign IDs and the Android tile atlas,
+        // but all three walkable grass variants emit the same Rust geometry.
+        self.tile_types != tiles
+            && self
+                .tile_types
+                .iter()
+                .zip(tiles)
+                .enumerate()
+                .any(|(cell, (&old, &new))| {
+                    old != new && (solid[cell] || !matches!((old, new), (2 | 15 | 30, 2 | 15 | 30)))
+                })
+    }
+
     fn sync_campaign_snapshot(&mut self, snapshot: CampaignSyncSnapshot) -> Result<(), String> {
         let CampaignSyncSnapshot {
             player_position: requested_player_position,
@@ -1134,7 +1152,7 @@ impl AndroidFpsSession {
         // Boss phase map replacements and unlocked exits can add/remove stairs
         // after JNI creation; rebuild from original authored elevations, never
         // from the previous derived field (which would accumulate offsets).
-        let next_height_field = if self.tile_types != tile_types || self.solid != solid {
+        let next_height_field = if self.campaign_geometry_changed(&tile_types, &solid) {
             Some(campaign_stair_field(
                 self.width,
                 self.height,
@@ -1183,28 +1201,6 @@ impl AndroidFpsSession {
             }
         }
 
-        for (cell, new_tile) in tile_types.iter().copied().enumerate() {
-            let previous_tile = self.tile_types[cell];
-            if previous_tile != new_tile {
-                if new_tile == OPEN_DOOR_TILE && previous_tile != DOOR_TILE {
-                    self.door_progress[cell] = 1.0;
-                } else if new_tile == DOOR_TILE {
-                    self.door_progress[cell] = 0.0;
-                }
-            }
-        }
-        let height_changed = next_height_field
-            .as_ref()
-            .is_some_and(|field| field != &self.height_field);
-        let mesh_terrain_changed = height_changed
-            || (0..self.tile_types.len()).any(|cell| {
-                let old_tile = self.tile_types[cell];
-                let new_tile = tile_types[cell];
-                let door_state_only = matches!(old_tile, DOOR_TILE | OPEN_DOOR_TILE)
-                    && matches!(new_tile, DOOR_TILE | OPEN_DOOR_TILE);
-                !door_state_only && (old_tile != new_tile || self.solid[cell] != solid[cell])
-            });
-        let terrain_changed = self.tile_types != tile_types || self.solid != solid;
         let relocated = player_position != self.runtime.player_controller().position();
         self.runtime
             .sync_campaign_snapshot(player_position, player_hp, player_alive, &enemy_states)
@@ -1216,17 +1212,33 @@ impl AndroidFpsSession {
         }
         self.enemy_visual_kinds = enemy_visual_kinds;
         self.item_snapshots = item_snapshots;
-        if terrain_changed {
-            if let Some(field) = next_height_field {
-                self.height_field = field;
+        if let Some(field) = next_height_field {
+            let mut rebuild = field != self.height_field;
+            for (cell, (&old, &new)) in self.tile_types.iter().zip(&tile_types).enumerate() {
+                if old == new && self.solid[cell] == solid[cell] {
+                    continue;
+                }
+                if old != new {
+                    if new == OPEN_DOOR_TILE && old != DOOR_TILE {
+                        self.door_progress[cell] = 1.0;
+                    } else if new == DOOR_TILE {
+                        self.door_progress[cell] = 0.0;
+                    }
+                }
+                let door_state_only = matches!(old, DOOR_TILE | OPEN_DOOR_TILE)
+                    && matches!(new, DOOR_TILE | OPEN_DOOR_TILE);
+                rebuild |= !door_state_only;
             }
+            self.height_field = field;
             self.tile_types = tile_types;
             self.solid = solid;
-            if mesh_terrain_changed {
+            if rebuild {
                 self.rebuild_world_mesh()?;
             } else {
                 self.refresh_door_panel_data();
             }
+        } else {
+            self.tile_types = tile_types;
         }
         Ok(())
     }
@@ -4954,6 +4966,63 @@ mod tests {
             let enemy = &session.runtime.enemies()[0];
             assert_eq!(enemy.brain().position(), destination);
             assert_eq!(enemy.health().vitals().hp(), 49);
+        }
+    }
+
+    #[test]
+    fn trampled_grass_keeps_geometry_but_applies_campaign_changes() {
+        let mut session = test_session();
+        let grass = session.width * 3 + 2;
+        let exit = grass + 4;
+        session.tile_types[grass] = 15;
+        session.rebuild_world_mesh().unwrap();
+        let revision = session.world_mesh_revision;
+        let item = FpsItemSnapshot {
+            cell_x: 3,
+            cell_y: 4,
+            kind: 0,
+            count: 2,
+            visual: 0,
+        };
+        for (tile, exit_tile) in [(30, 1), (2, 1), (15, 1), (2, 8)] {
+            let mut tiles = session.tile_types.clone();
+            tiles[grass] = tile;
+            tiles[exit] = exit_tile;
+            session
+                .sync_campaign_snapshot(CampaignSyncSnapshot {
+                    player_position: session.runtime.player_controller().position(),
+                    player_hp: 83,
+                    player_alive: true,
+                    tile_types: tiles,
+                    solid: session.solid.clone(),
+                    enemy_states: vec![(Vec2::new(2.5, 7.5), 60, true)],
+                    enemy_visual_kinds: vec![0],
+                    item_snapshots: vec![item],
+                })
+                .unwrap();
+            assert_eq!(session.tile_types[grass], tile);
+            assert_eq!(session.runtime.player_health().vitals().hp(), 83);
+            assert_eq!(session.item_snapshots, [item]);
+            assert_eq!(
+                session.height_field.stair_profiles()[exit].is_some(),
+                exit_tile == 8
+            );
+            assert_eq!(
+                session.world_mesh_revision,
+                revision + u64::from(exit_tile == 8)
+            );
+            let fresh = build_campaign_grid_mesh(
+                session.width,
+                session.height,
+                &session.solid,
+                &session.tile_types,
+                session.height_field.floor_heights(),
+                session.height_field.ceiling_heights(),
+                session.height_field.stair_profiles(),
+                session.depth,
+            )
+            .unwrap();
+            assert_eq!(session.world_mesh, fresh);
         }
     }
 
