@@ -34,10 +34,7 @@ fn read_bounds(env: &mut JNIEnv<'_>, array: &JIntArray<'_>) -> Result<RoomBounds
     parse_bounds(&read_ints(env, array)?)
 }
 
-fn read_collisions(
-    env: &mut JNIEnv<'_>,
-    array: &JIntArray<'_>,
-) -> Result<Vec<RoomBounds>, String> {
+fn read_collisions(env: &mut JNIEnv<'_>, array: &JIntArray<'_>) -> Result<Vec<RoomBounds>, String> {
     let data = read_ints(env, array)?;
     if data.len() % 4 != 0 {
         return Err("Invalid room collision snapshot".to_owned());
