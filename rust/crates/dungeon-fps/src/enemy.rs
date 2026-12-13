@@ -601,9 +601,8 @@ impl EnemyBrain {
                     if phase == 0 {
                         target
                     } else {
-                        let offset_index =
-                            (phase - 1 + self.id as usize % SEARCH_OFFSETS.len())
-                                % SEARCH_OFFSETS.len();
+                        let offset_index = (phase - 1 + self.id as usize % SEARCH_OFFSETS.len())
+                            % SEARCH_OFFSETS.len();
                         let offset = SEARCH_OFFSETS[offset_index];
                         let candidate = Vec2::new(target.x + offset.x, target.y + offset.y);
                         if collision.can_occupy(candidate, self.config.collision_radius) {
