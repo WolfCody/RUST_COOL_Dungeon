@@ -207,3 +207,62 @@ navigation with a return path. Items whose legacy actions open turn-based target
 windows or consume actor turns are intentionally not executed from FPS until they
 have explicit real-time adapters. This avoids silently advancing the old turn queue
 inside the 120 Hz FPS session.
+
+
+## FPS quick-slot and equipment interaction pass
+
+The field pack can now display equipped campaign gear alongside backpack items
+at the root level. Equipped rows are marked `[WORN]`; the gear action can equip
+or unequip supported campaign weapons, armor, rings and artifacts through their
+existing item APIs. Cursed equipment remains protected. Armor seal-transfer and
+misc-slot swaps that require a legacy `WndOptions` are deliberately refused in
+FPS mode rather than opening an invisible turn-based dialog.
+
+The `SLOT` action enters assignment mode. The player then taps one of the six
+existing top-centre quick slots; the original `Dungeon.quickslot` object remains
+the only assignment authority. Tapping a quick-slotted bag opens its nested
+contents. Supported quick-slot use remains limited to the operator radio,
+field medkit and equipable campaign gear. Other consumables, wands and thrown
+items remain gated until they have safe real-time adapters.
+
+Dropping equipped gear first attempts the normal campaign unequip path. If the
+pack has no room, the legacy unequip API places the item on the current floor;
+the FPS adapter detects that result and does not duplicate the drop. The modal's
+action strip is positioned in its upper area so the lower thumb-clear screen
+region remains free of touch controls.
+
+The custom Rust FPS firearm selection (AK-102 / Saiga-12) remains independent
+from legacy campaign weapon selection. Equipping a campaign weapon updates
+`Hero/Belongings`; it does not falsely claim to change the Rust viewmodel weapon.
+Player defense continues to be sampled from the live Hero campaign adapter.
+
+
+### Real-time consumable adapters
+
+Basic ration, small ration, berry and meat-pie items can now be consumed
+from the live campaign inventory or a quick slot through `Food.useForFps`.
+The adapter preserves their supported hunger, berry-seed, food-talent, catalog,
+statistics and badge behavior, but skips 2D-only animation, eating audio and
+turn-queue time spending.
+
+Mystery meat variants, buff-heavy special foods, cooked blandfruit and holiday
+pasties remain gated until their additional status effects and secondary
+actions have dedicated FPS-safe adapters. Healing potions, other potions,
+scrolls, wands and throwable items also remain gated: their existing code may
+start delayed turn-based buffs, target a cell, open a 2D confirmation window,
+or mutate world effects that Rust does not yet own. They must not be invoked
+through generic `Item.execute` from the FPS loop.
+
+
+Champion weapon handling is special-cased: if the primary weapon slot is free,
+the campaign weapon equips there; otherwise, if the secondary slot is free, it
+equips there. If both are occupied, the FPS action refuses the swap and asks the
+player to unequip one first. This preserves the original primary/secondary
+choice without opening the old 2D selection dialog.
+
+
+FPS equipment mutations also snapshot and restore the campaign Hero's actor time,
+ready flag and global current-actor scheduler pointer in a `finally` block.
+This allows existing item equip/unequip code to maintain its campaign inventory,
+curse, talent and passive-buff effects without carrying its legacy
+`spendAndNext` / `next` turn scheduling into the Rust-owned real-time session.
