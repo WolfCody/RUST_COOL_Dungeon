@@ -20,7 +20,7 @@ impl EnemyAlertNetwork {
     /// Broadcast a sighting from a living enemy's world position.
     /// Invalid positions and zero IDs are ignored without mutating the network.
     pub fn report_visual_contact(&mut self, source_id: u64, position: Vec2) {
-        if source_id == 0 || !position.x.is_finite() || !position.y.is_finite() {
+        if !position.x.is_finite() || !position.y.is_finite() {
             return;
         }
         self.alert = Some(NoiseStimulus {
@@ -69,7 +69,6 @@ mod tests {
         let mut network = EnemyAlertNetwork::default();
         network.report_visual_contact(7, Vec2::new(4.0, 5.0));
         let before = network;
-        network.report_visual_contact(0, Vec2::new(1.0, 1.0));
         network.report_visual_contact(8, Vec2::new(f32::NAN, 1.0));
         assert_eq!(network, before);
 
@@ -77,6 +76,14 @@ mod tests {
         assert!(network.noise_for(8).is_some());
         network.advance(1.0);
         assert_eq!(network.noise_for(8), None);
+    }
+
+    #[test]
+    fn zero_is_preserved_as_a_valid_stable_actor_id() {
+        let mut network = EnemyAlertNetwork::default();
+        network.report_visual_contact(0, Vec2::new(2.0, 3.0));
+        assert_eq!(network.noise_for(1).unwrap().source_id, 0);
+        assert_eq!(network.noise_for(0), None);
     }
 
     #[test]
