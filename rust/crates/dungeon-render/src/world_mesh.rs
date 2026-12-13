@@ -1607,7 +1607,9 @@ mod tests {
         assert!(verts.iter().any(|v| v[2] == 1.12 && v[5] > 0.99));
         assert!(verts.iter().any(|v| v[8] == IRON[0]));
         assert!(verts.iter().any(|v| v[8] == WOOD[0]));
-        assert!(verts.iter().all(|v| v[0] > 1.0 && v[0] < 2.0 && v[1] > 2.0 && v[1] < 3.0));
+        assert!(verts
+            .iter()
+            .all(|v| v[0] > 1.0 && v[0] < 2.0 && v[1] > 2.0 && v[1] < 3.0));
 
         let mut prison = Vec::new();
         append_environment_prop(&mut prison, 1, 2, 0.0, 33, 6).unwrap();
@@ -1618,12 +1620,12 @@ mod tests {
     fn well_has_an_inward_facing_wall_and_recessed_bottom() {
         let mut vertices = Vec::new();
         append_environment_prop(&mut vertices, 0, 0, 0.0, 24, 1).unwrap();
-        assert!(vertices.chunks_exact(WORLD_VERTEX_STRIDE).any(|v| {
-            (v[0] - 0.5) * v[3] + (v[1] - 0.5) * v[4] < -0.1
-        }));
-        assert!(vertices.chunks_exact(WORLD_VERTEX_STRIDE).any(|v| {
-            v[2] == 0.12 && v[5] > 0.99 && v[0] == 0.5 && v[1] == 0.5
-        }));
+        assert!(vertices
+            .chunks_exact(WORLD_VERTEX_STRIDE)
+            .any(|v| { (v[0] - 0.5) * v[3] + (v[1] - 0.5) * v[4] < -0.1 }));
+        assert!(vertices
+            .chunks_exact(WORLD_VERTEX_STRIDE)
+            .any(|v| { v[2] == 0.12 && v[5] > 0.99 && v[0] == 0.5 && v[1] == 0.5 }));
     }
 
     #[test]
