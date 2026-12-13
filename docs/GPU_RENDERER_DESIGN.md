@@ -9,7 +9,7 @@ Rust remains authoritative for:
 - Camera yaw/pitch, aim ray, movement bob, sway and recoil state.
 - Weapon cadence, ammo/reload/bolt timing, hit resolution and enemy health.
 - Static tile-grid geometry generation and world-mesh invalidation.
-- AK GLB node parsing and animation of receiver, bolt, magazine and attached procedural black-wolf forearms/paws.
+- AK/Saiga OBJ parsing and animation of receiver, bolt and magazine parts plus the imported Black Wolf first-person arms.
 
 Android/LibGDX is presently responsible for the GLES3 command backend:
 - Create and use the current EGL context on the render thread.
@@ -23,12 +23,12 @@ This is an intentional first migration stage. The GL command backend is still Ja
 ## Frame flow
 
 1. Android collects one multi-pointer input snapshot.
-2. One coarse-grained JNI `nativeStep` call advances Rust simulation and fills both the fixed-size state array and the reusable model-space AK/paw vertex array.
+2. One coarse-grained JNI `nativeStep` call advances Rust simulation and fills both the fixed-size state array and the reusable model-space AK/Black-Wolf-arm vertex array.
 3. Rust returns the current world-mesh revision in the state snapshot.
 4. If a door or other static geometry change incremented the revision, Android requests the new mesh through `nativeWorldMeshVertexCount` and `nativeCopyWorldMesh`. This is a rare geometry update, not a per-frame transfer.
 5. GLES3 renders the static world mesh and procedural enemy meshes into a 480×270 offscreen target (aspect-adapted for portrait screens) with a depth attachment.
 6. The world camera uses the Rust yaw/pitch state and a true perspective projection. The opaque world and enemies share the Z buffer; back-face culling is enabled.
-7. The depth buffer is cleared while color is preserved, then the animated AK and attached wolf paws are rendered in a dedicated first-person pass. This keeps the viewmodel legible when it overlaps walls while retaining 3D depth within the weapon itself.
+7. The depth buffer is cleared while color is preserved, then the animated AK and attached Black Wolf arms are rendered in a dedicated first-person pass. This keeps the viewmodel legible when it overlaps walls while retaining 3D depth within the weapon itself.
 8. A final shader applies the same radial fisheye to the full image, plus exponential fog, low-bit palette quantization, dithering, vignette, grain and scanlines. The image is upscaled with NEAREST filtering.
 9. The HUD, reticle and touch hints are drawn at native screen resolution after post-processing.
 
@@ -49,11 +49,11 @@ Every non-solid tile creates a floor (+Z normal) and ceiling (-Z normal). Solid/
 
 Door opening mutates the authoritative collision snapshot, rebuilds the cached mesh and increments the revision. Android only reuploads the mesh when the revision differs.
 
-### Weapon and wolf paws
+### Weapon and Black Wolf arms
 
 The AK-102 viewmodel uses the repository's graphite OBJ asset: a continuous receiver/stock, barrel, angled grip, curved detachable magazine and separately animated bolt group. The Saiga-12 now uses the user-supplied `rust/crates/dungeon-render/assets/models/saiga12/saiga12.obj` with its companion MTL palette. The source contains 380 vertices and 684 triangle faces across named receiver, dust-cover, sights, handguards, gas system, magazine, grip, stock, barrel, muzzle and charging-handle groups. Rust converts its OBJ axes into the shared viewmodel basis and maps the magazine and charging handle to the existing reload/fire animation parts. The original procedural Saiga remains a defensive fallback if the imported OBJ fails validation.
 
-Two black-wolf forearms/paws, palms, four digits per paw, thumbs and graphite claws remain attached in the same weapon-local coordinates. For the imported Saiga, the grip/support paw anchors are offset to meet the source model's pistol grip and fore-end; both hands still share the firearm matrix and the support paw continues through the magazine/charging-handle reload path. The under-handguard tactical flashlight remains a Rust-generated attached accessory. The supplied `black_wolf.mtl` material palette is preserved under `assets/models/black_wolf`, but a corresponding wolf OBJ/GLB mesh has not yet been supplied, so the active hand geometry remains the existing Rust-generated wolf rig. The exported data is model-space position, flat normal, UV placeholder and RGBA; no CPU screen projection is used by the active render path.
+The first-person arms now use a compact, baked subset of the user-supplied Black Wolf avatar. Its GLB preview contains a 62-bone rig and a single 7,020-triangle skinned mesh but no animation clips. The arm/hand bones were posed offline into the AK/Saiga ready position; only the two camo sleeves, dark furry forearms and paws are retained. The runtime asset contains 920 triangles, split into 461 grip-arm and 459 support-arm triangles, with the embedded camo atlas reduced to a 16-color palette. This keeps the full body, head and tail out of the FPS viewmodel and avoids runtime skinning/texture sampling. Both arms share the firearm's bodycam/recoil/bob transform; the support arm continues through the existing handguard → magazine → charging-handle → handguard reload path. The under-handguard tactical flashlight remains a Rust-generated attached accessory. The ordinary 2D campaign character is unchanged; this integration is only the first-person 3D arms.
 
 The model matrix places both firearms at a lower-right, chest-mounted bodycam anchor. AK and Saiga share local +X as stock-to-muzzle, +Y as up and +Z as width; Rust regression coverage asserts this is a right-handed basis. The bore axis points toward the screen reticle rather than receiving a fixed lateral cant. A bounded spring-damper adds yaw/pitch/roll follow-through to the weapon only; camera look, hitscan and the Rust aim ray remain immediate. Movement bob comes from the Rust movement phase, and recoil moves the rig back while pitching the muzzle upward. The orthonormal model basis is rebuilt with Gram-Schmidt after lag/recoil, so no negative scale or shear is introduced. Both weapons, paws and mounted flashlight share the same transform. Back-face culling is disabled only during the foreground viewmodel draw; depth testing remains enabled. Only the depth buffer is cleared before this foreground pass, preserving the world colour. The image-space fisheye is applied after world and viewmodel composition, so camera lens distortion affects them together; HUD elements stay sharp afterward.
 
