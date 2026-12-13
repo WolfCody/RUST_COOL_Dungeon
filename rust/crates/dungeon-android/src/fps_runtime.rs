@@ -1559,28 +1559,36 @@ impl AndroidFpsSession {
                 look_delta_x: look_x_per_step + drift_x,
                 look_delta_y: look_y_per_step + drift_y,
             };
-            // Preview the exact controller state that FpsRuntime will apply
-            // inside step(), including this frame's look, movement and stair
-            // elevation. Hitscan occlusion must use the same ray as damage.
-            let mut shot_ray = self
-                .runtime
-                .player_controller()
-                .preview_aim_ray(fixed_delta, step_controls, collision)
-                .map_err(|error| error.to_string())?;
-            let muzzle_position = self.muzzle_position_for_aim(shot_ray)?;
-            // Aim and wall occlusion use the exact rendered bodycam camera
-            // position, including lean/sway; muzzle projection is tracer-only.
-            let (_, _, _, camera_origin) = self.bodycam_camera_pose(shot_ray)?;
-            shot_ray.origin = Vec3::new(camera_origin.x, camera_origin.y, camera_origin.z);
-            let wall_distance = world_surface_distance(
-                &self.height_field,
-                self.width,
-                self.height,
-                &self.solid,
-                &self.tile_types,
-                shot_ray,
-                MAX_RAY_DISTANCE,
-            )?;
+            // No shot can be emitted without held input. During ordinary
+            // movement, skip the duplicate controller preview and world ray
+            // queries; the runtime still updates movement and weapon timers.
+            let (aim_ray_override, wall_distance, muzzle_position) = if controls.trigger_held {
+                // Preview the exact controller state that FpsRuntime will apply
+                // inside step(), including this frame's look, movement and stair
+                // elevation. Hitscan occlusion must use the same ray as damage.
+                let mut shot_ray = self
+                    .runtime
+                    .player_controller()
+                    .preview_aim_ray(fixed_delta, step_controls, collision)
+                    .map_err(|error| error.to_string())?;
+                let muzzle_position = self.muzzle_position_for_aim(shot_ray)?;
+                // Aim and wall occlusion use the exact rendered bodycam camera
+                // position, including lean/sway; muzzle projection is tracer-only.
+                let (_, _, _, camera_origin) = self.bodycam_camera_pose(shot_ray)?;
+                shot_ray.origin = Vec3::new(camera_origin.x, camera_origin.y, camera_origin.z);
+                let wall_distance = world_surface_distance(
+                    &self.height_field,
+                    self.width,
+                    self.height,
+                    &self.solid,
+                    &self.tile_types,
+                    shot_ray,
+                    MAX_RAY_DISTANCE,
+                )?;
+                (Some(shot_ray), wall_distance, Some(muzzle_position))
+            } else {
+                (None, None, None)
+            };
             let frame = self
                 .runtime
                 .step(
@@ -1590,9 +1598,9 @@ impl AndroidFpsSession {
                         weapon: WeaponInput {
                             trigger_held: controls.trigger_held,
                         },
-                        aim_ray_override: Some(shot_ray),
+                        aim_ray_override,
                         wall_distance,
-                        muzzle_position: Some(muzzle_position),
+                        muzzle_position,
                         enemy_senses: senses,
                         player_defense_skill: hit_modifiers.player_defense_skill,
                         player_defense_roll_multiplier: hit_modifiers
@@ -5202,6 +5210,44 @@ mod tests {
 
         assert_eq!(session.runtime.player_controller().velocity().length(), 0.0);
         assert_eq!(session.viewmodel_bob_phase, 0.0);
+    }
+
+    #[test]
+    fn non_firing_movement_preserves_first_shot_after_idle_ticks() {
+        let mut session = test_session();
+        let idle = FrameControls {
+            move_forward: 1.0,
+            move_right: 0.0,
+            look_x: 0.0,
+            look_y: 0.0,
+            sprint: true,
+            trigger_held: false,
+        };
+        let dt = 1.0 / f64::from(SIMULATION_HZ);
+        let initial = session.runtime.player_controller().position();
+        let magazine = session.runtime.weapon().magazine();
+        for _ in 0..8 {
+            session.step(dt, idle, false, false).unwrap();
+            let frame = session.last_frame.as_ref().unwrap();
+            assert!(frame.weapon.shot.is_none());
+            assert!(frame.tracer.is_none());
+            assert_eq!(session.runtime.weapon().magazine(), magazine);
+        }
+        assert!(session.runtime.player_controller().position().y > initial.y);
+        session
+            .step(
+                dt,
+                FrameControls {
+                    trigger_held: true,
+                    ..idle
+                },
+                false,
+                false,
+            )
+            .unwrap();
+        assert_eq!(session.runtime.weapon().magazine(), magazine - 1);
+        assert_ne!(session.frame_event_flags & EVENT_SHOT, 0);
+        assert!(session.last_frame.as_ref().unwrap().tracer.is_some());
     }
 
     #[test]
