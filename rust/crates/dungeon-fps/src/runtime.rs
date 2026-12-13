@@ -203,14 +203,19 @@ impl FpsEnemyUnit {
         hp: i32,
         alive: bool,
     ) -> Result<(), FpsRuntimeError> {
-        self.health.sync_campaign_health(hp, alive);
-        if alive {
+        // A cell-entry callback can change HP while echoing the live position.
+        // Resetting the brain on that echo interrupts pursuit and attack timers.
+        if !alive {
+            self.brain.mark_dead();
+        } else if !self.health.vitals().is_alive()
+            || self.brain.mode() == crate::enemy::EnemyMode::Dead
+            || self.brain.position() != position
+        {
             self.brain
                 .sync_campaign_position(position)
                 .map_err(FpsRuntimeError::Enemy)?;
-        } else {
-            self.brain.mark_dead();
         }
+        self.health.sync_campaign_health(hp, alive);
         Ok(())
     }
 
@@ -830,12 +835,9 @@ impl FpsRuntime {
         // Pick the closest valid spotter with an ID tie-break so this remains
         // deterministic even if the host sends perception entries reordered.
         let mut closest_spotter: Option<(f32, u64, Vec2)> = None;
-        for enemy in &self.enemies {
+        for (index, enemy) in self.enemies.iter().enumerate() {
             if !enemy.health.vitals().is_alive()
-                || !input
-                    .enemy_senses
-                    .iter()
-                    .any(|sense| sense.enemy_id == enemy.id() && sense.player_visible)
+                || !sense_for_enemy(input.enemy_senses, index, enemy.id()).player_visible
             {
                 continue;
             }
@@ -891,12 +893,7 @@ impl FpsRuntime {
         };
 
         for (enemy_index, enemy) in self.enemies.iter_mut().enumerate() {
-            let sense = input
-                .enemy_senses
-                .iter()
-                .find(|sense| sense.enemy_id == enemy.id())
-                .copied()
-                .unwrap_or_default();
+            let sense = sense_for_enemy(input.enemy_senses, enemy_index, enemy.id());
             let perception = EnemyPerception {
                 player_id,
                 player_position,
@@ -1092,6 +1089,17 @@ fn validate_senses(
     enemies: &[FpsEnemyUnit],
     senses: &[FpsEnemySense],
 ) -> Result<(), FpsRuntimeError> {
+    // Android writes one entry per enemy in runtime order. Matching the
+    // unique IDs established by FpsRuntime::new also rules out duplicates.
+    if enemies.len() == senses.len()
+        && enemies
+            .iter()
+            .zip(senses)
+            .all(|(enemy, sense)| enemy.id() == sense.enemy_id)
+    {
+        return Ok(());
+    }
+
     for (index, sense) in senses.iter().enumerate() {
         if !enemies.iter().any(|enemy| enemy.id() == sense.enemy_id) {
             return Err(FpsRuntimeError::UnknownEnemySense {
@@ -1108,6 +1116,16 @@ fn validate_senses(
         }
     }
     Ok(())
+}
+
+fn sense_for_enemy(senses: &[FpsEnemySense], index: usize, id: u64) -> FpsEnemySense {
+    // Other hosts may omit or reorder records. Keep their ID-based lookup.
+    senses
+        .get(index)
+        .filter(|sense| sense.enemy_id == id)
+        .or_else(|| senses.iter().find(|sense| sense.enemy_id == id))
+        .copied()
+        .unwrap_or_default()
 }
 
 impl core::fmt::Display for FpsRuntimeError {
@@ -1264,6 +1282,71 @@ mod tests {
             player_defense_roll_multiplier: 1.0,
             enemy_attack_roll_multipliers: &[],
         }
+    }
+
+    #[test]
+    fn campaign_echo_preserves_pursuit_but_relocation_resets_motion() {
+        let mut game = runtime(Vec2::new(10.5, 14.5));
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let senses = [FpsEnemySense {
+            enemy_id: 7,
+            player_visible: true,
+            ..FpsEnemySense::default()
+        }];
+        game.step(input(STEP, false, &senses, None), collision)
+            .unwrap();
+        let enemy = &mut game.enemies[0];
+        let chasing = enemy.brain();
+        assert_eq!(chasing.mode(), EnemyMode::Chasing);
+        assert!(chasing.velocity().length() > 0.0);
+        assert!(chasing.last_known_target().is_some());
+
+        enemy
+            .sync_campaign_state(chasing.position(), 27, true)
+            .unwrap();
+        assert_eq!(enemy.health().vitals().hp(), 27);
+        assert_eq!(enemy.brain(), chasing);
+
+        let corrected = Vec2::new(10.5, 14.5);
+        assert_ne!(corrected, chasing.position());
+        enemy.sync_campaign_state(corrected, 28, true).unwrap();
+        assert_eq!(enemy.brain().position(), corrected);
+        assert_eq!(enemy.brain().velocity(), Vec2::default());
+        assert_eq!(enemy.brain().mode(), EnemyMode::Idle);
+        assert_eq!(enemy.brain().last_known_target(), None);
+        assert_eq!(enemy.health().vitals().hp(), 28);
+    }
+
+    #[test]
+    fn campaign_echo_keeps_windup_and_same_position_revival_reactivates_enemy() {
+        let position = Vec2::new(10.0, 10.5);
+        let mut game = runtime(position);
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let senses = [FpsEnemySense {
+            enemy_id: 7,
+            player_visible: true,
+            ..FpsEnemySense::default()
+        }];
+        game.step(input(STEP, false, &senses, None), collision)
+            .unwrap();
+        assert_eq!(game.enemies[0].brain().mode(), EnemyMode::WindingUp);
+        for _ in 0..2 {
+            game.enemies[0]
+                .sync_campaign_state(position, 40, true)
+                .unwrap();
+            game.step(input(0.125, false, &senses, None), collision)
+                .unwrap();
+        }
+        let enemy = &mut game.enemies[0];
+        assert_eq!(enemy.brain().mode(), EnemyMode::Recovering);
+        enemy.sync_campaign_state(position, 0, false).unwrap();
+        assert_eq!(enemy.brain().mode(), EnemyMode::Dead);
+        assert!(!enemy.health().vitals().is_alive());
+        enemy.sync_campaign_state(position, 15, true).unwrap();
+        assert_eq!(enemy.brain().mode(), EnemyMode::Idle);
+        assert_eq!(enemy.health().vitals().hp(), 15);
     }
 
     #[test]
@@ -2048,10 +2131,22 @@ mod tests {
             },
         ];
 
+        let mut reordered = game.clone();
+        let mut sparse = game.clone();
         let frame = game
             .step(input(STEP, false, &senses, None), collision)
             .unwrap();
-
+        let reversed = [senses[1], senses[0]];
+        let reordered_frame = reordered
+            .step(input(STEP, false, &reversed, None), collision)
+            .unwrap();
+        let sparse_frame = sparse
+            .step(input(STEP, false, &senses[..1], None), collision)
+            .unwrap();
+        assert_eq!(frame, reordered_frame);
+        assert_eq!(frame, sparse_frame);
+        assert_eq!(game, reordered);
+        assert_eq!(game, sparse);
         assert_eq!(frame.enemies[0].brain.mode, EnemyMode::Chasing);
         assert_eq!(frame.enemies[1].brain.mode, EnemyMode::Investigating);
         assert_eq!(

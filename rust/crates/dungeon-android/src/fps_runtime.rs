@@ -33,6 +33,7 @@ use jni::objects::{JBooleanArray, JClass, JFloatArray, JIntArray, JString};
 use jni::sys::{jboolean, jfloat, jint, jlong};
 use jni::JNIEnv;
 use std::collections::HashMap;
+use std::mem;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
@@ -310,6 +311,7 @@ struct FpsItemSnapshot {
     visual: i32,
 }
 
+#[derive(Default)]
 struct CampaignSyncSnapshot {
     player_position: Vec2,
     player_hp: i32,
@@ -319,6 +321,31 @@ struct CampaignSyncSnapshot {
     enemy_states: Vec<(Vec2, i32, bool)>,
     enemy_visual_kinds: Vec<i32>,
     item_snapshots: Vec<FpsItemSnapshot>,
+}
+
+/// Session-local staging. JNI reads never write into live campaign arrays.
+/// All lengths are checked against the session bounds before resizing.
+#[derive(Default)]
+struct CampaignSyncBuffers {
+    next: CampaignSyncSnapshot,
+    raw_flags: Vec<jboolean>,
+    raw_records: Vec<jint>,
+    ballistica_solid: Vec<bool>,
+    ballistica_passable: Vec<bool>,
+    ballistica_avoid: Vec<bool>,
+    static_occupied_cells: Vec<usize>,
+}
+
+fn read_campaign_flags(
+    env: &JNIEnv<'_>,
+    array: &JBooleanArray<'_>,
+    raw: &mut [jboolean],
+    flags: &mut Vec<bool>,
+) -> jni::errors::Result<()> {
+    env.get_boolean_array_region(array, 0, raw)?;
+    flags.clear();
+    flags.extend(raw.iter().map(|&value| value != 0));
+    Ok(())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -345,6 +372,7 @@ struct ShellCasing {
 }
 
 struct AndroidFpsSession {
+    sync_buffers: CampaignSyncBuffers,
     width: usize,
     height: usize,
     world_seed: i64,
@@ -880,6 +908,7 @@ impl AndroidFpsSession {
             ballistica_solid,
             ballistica_passable,
             ballistica_avoid,
+            sync_buffers: CampaignSyncBuffers::default(),
             static_occupied_cells: Vec::new(),
             ballistica_characters: vec![false; area],
             tile_types,
@@ -1069,17 +1098,58 @@ impl AndroidFpsSession {
             | self.door_panel_data.len() as jlong
     }
 
-    fn sync_campaign_snapshot(&mut self, snapshot: CampaignSyncSnapshot) -> Result<(), String> {
+    fn campaign_geometry_changed(&self, tiles: &[i32], solid: &[bool]) -> bool {
+        if self.solid != solid {
+            return true;
+        }
+        // An ordinary cell entry needs only two contiguous comparisons.
+        // Trampling grass changes campaign IDs and the Android tile atlas,
+        // but all three walkable grass variants emit the same Rust geometry.
+        self.tile_types != tiles
+            && self
+                .tile_types
+                .iter()
+                .zip(tiles)
+                .enumerate()
+                .any(|(cell, (&old, &new))| {
+                    old != new && (solid[cell] || !matches!((old, new), (2 | 15 | 30, 2 | 15 | 30)))
+                })
+    }
+
+    fn commit_campaign_sync(&mut self) -> Result<(), String> {
+        let mut next = mem::take(&mut self.sync_buffers.next);
+        let result = self.sync_campaign_snapshot(&mut next);
+        self.sync_buffers.next = next;
+        result?;
+
+        let buffers = &mut self.sync_buffers;
+        mem::swap(&mut self.ballistica_solid, &mut buffers.ballistica_solid);
+        mem::swap(
+            &mut self.ballistica_passable,
+            &mut buffers.ballistica_passable,
+        );
+        mem::swap(&mut self.ballistica_avoid, &mut buffers.ballistica_avoid);
+        mem::swap(
+            &mut self.static_occupied_cells,
+            &mut buffers.static_occupied_cells,
+        );
+        Ok(())
+    }
+
+    fn sync_campaign_snapshot(
+        &mut self,
+        snapshot: &mut CampaignSyncSnapshot,
+    ) -> Result<(), String> {
         let CampaignSyncSnapshot {
             player_position: requested_player_position,
             player_hp,
             player_alive,
-            tile_types,
-            solid,
-            enemy_states,
-            enemy_visual_kinds,
-            item_snapshots,
-        } = snapshot;
+            ref mut tile_types,
+            ref mut solid,
+            ref mut enemy_states,
+            ref mut enemy_visual_kinds,
+            ref mut item_snapshots,
+        } = *snapshot;
         let area = self
             .width
             .checked_mul(self.height)
@@ -1134,12 +1204,12 @@ impl AndroidFpsSession {
         // Boss phase map replacements and unlocked exits can add/remove stairs
         // after JNI creation; rebuild from original authored elevations, never
         // from the previous derived field (which would accumulate offsets).
-        let next_height_field = if self.tile_types != tile_types || self.solid != solid {
+        let next_height_field = if self.campaign_geometry_changed(tile_types, solid) {
             Some(campaign_stair_field(
                 self.width,
                 self.height,
-                &solid,
-                &tile_types,
+                solid,
+                tile_types,
                 &self.base_height_field,
             )?)
         } else {
@@ -1148,7 +1218,7 @@ impl AndroidFpsSession {
         let collision = GridCollision::with_height_field(
             self.width,
             self.height,
-            &solid,
+            solid,
             next_height_field.as_ref().unwrap_or(&self.height_field),
         )
         .map_err(|e| e.to_string())?;
@@ -1167,50 +1237,62 @@ impl AndroidFpsSession {
                 requested_player_position
             };
 
-        for (cell, new_tile) in tile_types.iter().copied().enumerate() {
-            let previous_tile = self.tile_types[cell];
-            if previous_tile != new_tile {
-                if new_tile == OPEN_DOOR_TILE && previous_tile != DOOR_TILE {
-                    self.door_progress[cell] = 1.0;
-                } else if new_tile == DOOR_TILE {
-                    self.door_progress[cell] = 0.0;
-                }
+        // The campaign stores integer Mob cells. A center returned for the
+        // current cell is an echo of a continuous Rust position, unless the
+        // callback just made that position unsafe (e.g. a closing door).
+        for (enemy, (position, _, alive)) in
+            self.runtime.enemies().iter().zip(enemy_states.iter_mut())
+        {
+            let brain = enemy.brain();
+            let current = brain.position();
+            if *alive
+                && enemy.health().vitals().is_alive()
+                && *position != current
+                && *position == Vec2::new(current.x.floor() + 0.5, current.y.floor() + 0.5)
+                && collision.can_occupy(current, brain.config().collision_radius)
+            {
+                *position = current;
             }
         }
-        let height_changed = next_height_field
-            .as_ref()
-            .is_some_and(|field| field != &self.height_field);
-        let mesh_terrain_changed = height_changed
-            || (0..self.tile_types.len()).any(|cell| {
-                let old_tile = self.tile_types[cell];
-                let new_tile = tile_types[cell];
-                let door_state_only = matches!(old_tile, DOOR_TILE | OPEN_DOOR_TILE)
-                    && matches!(new_tile, DOOR_TILE | OPEN_DOOR_TILE);
-                !door_state_only && (old_tile != new_tile || self.solid[cell] != solid[cell])
-            });
-        let terrain_changed = self.tile_types != tile_types || self.solid != solid;
+
         let relocated = player_position != self.runtime.player_controller().position();
         self.runtime
-            .sync_campaign_snapshot(player_position, player_hp, player_alive, &enemy_states)
+            .sync_campaign_snapshot(player_position, player_hp, player_alive, enemy_states)
             .map_err(|error| error.to_string())?;
         // Actual campaign corrections must not blend the pre-teleport camera
         // across geometry, even when the relocation is shorter than one tile.
         if relocated {
             self.previous_render_camera = None;
         }
-        self.enemy_visual_kinds = enemy_visual_kinds;
-        self.item_snapshots = item_snapshots;
-        if terrain_changed {
-            if let Some(field) = next_height_field {
-                self.height_field = field;
+        mem::swap(&mut self.enemy_visual_kinds, enemy_visual_kinds);
+        mem::swap(&mut self.item_snapshots, item_snapshots);
+        if let Some(field) = next_height_field {
+            let mut rebuild = field != self.height_field;
+            for (cell, (&old, &new)) in self.tile_types.iter().zip(tile_types.iter()).enumerate() {
+                if old == new && self.solid[cell] == solid[cell] {
+                    continue;
+                }
+                if old != new {
+                    if new == OPEN_DOOR_TILE && old != DOOR_TILE {
+                        self.door_progress[cell] = 1.0;
+                    } else if new == DOOR_TILE {
+                        self.door_progress[cell] = 0.0;
+                    }
+                }
+                let door_state_only = matches!(old, DOOR_TILE | OPEN_DOOR_TILE)
+                    && matches!(new, DOOR_TILE | OPEN_DOOR_TILE);
+                rebuild |= !door_state_only;
             }
-            self.tile_types = tile_types;
-            self.solid = solid;
-            if mesh_terrain_changed {
+            self.height_field = field;
+            mem::swap(&mut self.tile_types, tile_types);
+            mem::swap(&mut self.solid, solid);
+            if rebuild {
                 self.rebuild_world_mesh()?;
             } else {
                 self.refresh_door_panel_data();
             }
+        } else {
+            mem::swap(&mut self.tile_types, tile_types);
         }
         Ok(())
     }
@@ -1230,44 +1312,39 @@ impl AndroidFpsSession {
         )
     }
 
+    fn refresh_ballistica_characters(
+        characters: &mut [bool],
+        width: usize,
+        height: usize,
+        static_cells: &[usize],
+        runtime: &FpsRuntime,
+    ) {
+        characters.fill(false);
+        for &cell in static_cells {
+            if let Some(occupied) = characters.get_mut(cell) {
+                *occupied = true;
+            }
+        }
+        let mut mark = |position: Vec2| {
+            let x = position.x.floor() as usize;
+            let y = position.y.floor() as usize;
+            if x < width && y < height {
+                characters[y * width + x] = true;
+            }
+        };
+        for enemy in runtime.enemies() {
+            if enemy.health().vitals().is_alive() {
+                mark(enemy.brain().position());
+            }
+        }
+        mark(runtime.player_controller().position());
+    }
+
     fn enemy_senses<'a>(
         &mut self,
         scratch: &'a mut [FpsEnemySense; MAX_RENDERED_ENEMIES],
     ) -> Result<&'a [FpsEnemySense], String> {
-        // Build the dynamic character map once per fixed tick and reuse it for
-        // every caster query; the hot path does not allocate occupancy buffers.
-        {
-            let width = self.width;
-            let height = self.height;
-            let static_cells = &self.static_occupied_cells;
-            let runtime = &self.runtime;
-            let characters = &mut self.ballistica_characters;
-            characters.fill(false);
-            for &cell in static_cells {
-                if let Some(occupied) = characters.get_mut(cell) {
-                    *occupied = true;
-                }
-            }
-            for enemy in runtime.enemies() {
-                if !enemy.health().vitals().is_alive() {
-                    continue;
-                }
-                let position = enemy.brain().position();
-                let x = position.x.floor() as usize;
-                let y = position.y.floor() as usize;
-                if x < width && y < height {
-                    characters[y * width + x] = true;
-                }
-            }
-            let player = runtime.player_controller().position();
-            let player_x = player.x.floor() as usize;
-            let player_y = player.y.floor() as usize;
-            if player_x < width && player_y < height {
-                characters[player_y * width + player_x] = true;
-            }
-        }
-        let controller = self.runtime.player_controller();
-        let player_position = controller.position();
+        let player_position = self.runtime.player_controller().position();
         let raycaster = GridRaycaster::new(self.width, self.height, &self.solid)
             .map_err(|error| error.to_string())?;
         let enemies = self.runtime.enemies();
@@ -1275,8 +1352,19 @@ impl AndroidFpsSession {
             .get_mut(..enemies.len())
             .ok_or_else(|| "FPS enemy sense buffer exceeds the enemy limit".to_owned())?;
 
+        // Only the first actual MAGIC_BOLT query needs to populate the map.
+        // Never reuse occupancy from a previous tick, even after a gap in sight.
+        let mut occupancy_ready = false;
         for (sense, enemy) in senses.iter_mut().zip(enemies) {
-            let enemy_position = enemy.brain().position();
+            let brain = enemy.brain();
+            if brain.mode() == EnemyMode::Dead {
+                *sense = FpsEnemySense {
+                    enemy_id: enemy.id(),
+                    ..FpsEnemySense::default()
+                };
+                continue;
+            }
+            let enemy_position = brain.position();
             let dx = enemy_position.x - player_position.x;
             let dy = enemy_position.y - player_position.y;
             let distance = dx.hypot(dy);
@@ -1292,15 +1380,29 @@ impl AndroidFpsSession {
                     .map_err(|error| error.to_string())?;
                 wall.map_or(true, |hit| hit.distance + ENEMY_RADIUS >= distance)
             };
-            let config = enemy.brain().config();
+            let config = brain.config();
             // MAGIC_BOLT is a discrete tile trace, not a continuous DDA ray.
             // Query it only for visible casters inside attack range; outside
             // that range they still see and pursue the player normally.
-            let magic_bolt_path_clear = config.attack_style != EnemyAttackStyle::MagicBolt
-                || distance <= config.melee_range
-                || distance > config.attack_range
-                || !geometric_visibility
-                || self.magic_bolt_reaches_player(enemy_position, player_position);
+            let magic_bolt_path_clear = if geometric_visibility
+                && config.attack_style == EnemyAttackStyle::MagicBolt
+                && distance > config.melee_range
+                && distance <= config.attack_range
+            {
+                if !occupancy_ready {
+                    Self::refresh_ballistica_characters(
+                        &mut self.ballistica_characters,
+                        self.width,
+                        self.height,
+                        &self.static_occupied_cells,
+                        &self.runtime,
+                    );
+                    occupancy_ready = true;
+                }
+                self.magic_bolt_reaches_player(enemy_position, player_position)
+            } else {
+                true
+            };
 
             *sense = FpsEnemySense {
                 enemy_id: enemy.id(),
@@ -3719,87 +3821,61 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         return 0;
     }
 
-    let mut raw_tiles = vec![0_i32; tile_len];
+    let buffers = &mut session.sync_buffers;
+    let next = &mut buffers.next;
+    next.player_position = Vec2::new(player_x, player_y);
+    next.player_hp = player_hp;
+    next.player_alive = player_alive != 0;
+    next.tile_types.resize(area, 0);
     if env
-        .get_int_array_region(&tile_types, 0, &mut raw_tiles)
+        .get_int_array_region(&tile_types, 0, &mut next.tile_types)
         .is_err()
     {
         return 0;
     }
-    let mut raw_solid = vec![0_u8; solid_len];
+
+    // One JNI byte buffer serves all four maps. Their independent decoded
+    // values stay staged until every record and the player position validate.
+    buffers.raw_flags.resize(area, 0);
+    for (array, flags) in [
+        (&solid, &mut next.solid),
+        (&ballistica_solid, &mut buffers.ballistica_solid),
+        (&ballistica_passable, &mut buffers.ballistica_passable),
+        (&ballistica_avoid, &mut buffers.ballistica_avoid),
+    ] {
+        if read_campaign_flags(&env, array, &mut buffers.raw_flags, flags).is_err() {
+            return 0;
+        }
+    }
+
+    let raw = &mut buffers.raw_records;
+    raw.resize(static_occupied_len, 0);
     if env
-        .get_boolean_array_region(&solid, 0, &mut raw_solid)
+        .get_int_array_region(&static_occupied_cells, 0, raw)
         .is_err()
     {
         return 0;
     }
-    let mut raw_ballistica_solid = vec![0_u8; area];
-    if env
-        .get_boolean_array_region(&ballistica_solid, 0, &mut raw_ballistica_solid)
-        .is_err()
-    {
-        return 0;
-    }
-    let mut raw_ballistica_passable = vec![0_u8; area];
-    if env
-        .get_boolean_array_region(&ballistica_passable, 0, &mut raw_ballistica_passable)
-        .is_err()
-    {
-        return 0;
-    }
-    let mut raw_ballistica_avoid = vec![0_u8; area];
-    if env
-        .get_boolean_array_region(&ballistica_avoid, 0, &mut raw_ballistica_avoid)
-        .is_err()
-    {
-        return 0;
-    }
-    let mut raw_static_occupied_cells = vec![0_i32; static_occupied_len];
-    if env
-        .get_int_array_region(&static_occupied_cells, 0, &mut raw_static_occupied_cells)
-        .is_err()
-    {
-        return 0;
-    }
-    if raw_static_occupied_cells
-        .iter()
-        .any(|cell| *cell < 0 || *cell as usize >= area)
-    {
+    if raw.iter().any(|&cell| cell < 0 || cell as usize >= area) {
         throw_argument(
             &mut env,
             "Campaign static actor occupancy contains an invalid cell",
         );
         return 0;
     }
-    let mut updated_static_occupied_cells = raw_static_occupied_cells
-        .into_iter()
-        .map(|cell| cell as usize)
-        .collect::<Vec<_>>();
-    updated_static_occupied_cells.sort_unstable();
-    updated_static_occupied_cells.dedup();
+    let occupied = &mut buffers.static_occupied_cells;
+    occupied.clear();
+    occupied.extend(raw.iter().map(|&cell| cell as usize));
+    occupied.sort_unstable();
+    occupied.dedup();
 
-    let mut raw_enemies = vec![0_i32; enemy_len];
-    if env
-        .get_int_array_region(&enemy_data, 0, &mut raw_enemies)
-        .is_err()
-    {
+    raw.resize(enemy_len, 0);
+    if env.get_int_array_region(&enemy_data, 0, raw).is_err() {
         return 0;
     }
-    let mut raw_items = vec![0_i32; item_len];
-    if env
-        .get_int_array_region(&item_data, 0, &mut raw_items)
-        .is_err()
-    {
-        return 0;
-    }
-
-    let updated_solid = raw_solid
-        .into_iter()
-        .map(|value| value != 0)
-        .collect::<Vec<_>>();
-    let mut enemy_states = Vec::with_capacity(enemy_len / ENEMY_DATA_STRIDE);
-    let mut enemy_visual_kinds = Vec::with_capacity(enemy_len / ENEMY_DATA_STRIDE);
-    for record in raw_enemies.chunks_exact(ENEMY_DATA_STRIDE) {
+    next.enemy_states.clear();
+    next.enemy_visual_kinds.clear();
+    for record in raw.chunks_exact(ENEMY_DATA_STRIDE) {
         let cell_x = record[0];
         let cell_y = record[1];
         let hp = record[2];
@@ -3816,16 +3892,20 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             throw_argument(&mut env, "Campaign enemy record contains invalid data");
             return 0;
         }
-        enemy_states.push((
+        next.enemy_states.push((
             Vec2::new(cell_x as f32 + 0.5, cell_y as f32 + 0.5),
             hp,
             hp > 0,
         ));
-        enemy_visual_kinds.push(visual_kind);
+        next.enemy_visual_kinds.push(visual_kind);
     }
 
-    let mut updated_items = Vec::with_capacity(item_len / ITEM_SNAPSHOT_STRIDE);
-    for record in raw_items.chunks_exact(ITEM_SNAPSHOT_STRIDE) {
+    raw.resize(item_len, 0);
+    if env.get_int_array_region(&item_data, 0, raw).is_err() {
+        return 0;
+    }
+    next.item_snapshots.clear();
+    for record in raw.chunks_exact(ITEM_SNAPSHOT_STRIDE) {
         let item = FpsItemSnapshot {
             cell_x: record[0],
             cell_y: record[1],
@@ -3844,36 +3924,13 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             throw_argument(&mut env, "Campaign item record contains invalid data");
             return 0;
         }
-        updated_items.push(item);
+        next.item_snapshots.push(item);
     }
 
-    let player_position = Vec2::new(player_x, player_y);
-    if let Err(error) = session.sync_campaign_snapshot(CampaignSyncSnapshot {
-        player_position,
-        player_hp,
-        player_alive: player_alive != 0,
-        tile_types: raw_tiles,
-        solid: updated_solid,
-        enemy_states,
-        enemy_visual_kinds,
-        item_snapshots: updated_items,
-    }) {
+    if let Err(error) = session.commit_campaign_sync() {
         throw_argument(&mut env, error);
         return 0;
     }
-    session.ballistica_solid = raw_ballistica_solid
-        .into_iter()
-        .map(|value| value != 0)
-        .collect();
-    session.ballistica_passable = raw_ballistica_passable
-        .into_iter()
-        .map(|value| value != 0)
-        .collect();
-    session.ballistica_avoid = raw_ballistica_avoid
-        .into_iter()
-        .map(|value| value != 0)
-        .collect();
-    session.static_occupied_cells = updated_static_occupied_cells;
 
     let snapshot = session.state_snapshot();
     if env.set_float_array_region(&output, 0, &snapshot).is_err() {
@@ -4690,11 +4747,10 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn dm100_keeps_sight_but_cannot_wind_up_through_an_intervening_actor() {
+    fn dm100_test_session() -> AndroidFpsSession {
         let solid = open_test_map();
         let tile_types = neutral_tile_types(&solid);
-        let mut session = AndroidFpsSession::new(FpsSessionConfig {
+        AndroidFpsSession::new(FpsSessionConfig {
             width: 12,
             height: 12,
             world_seed: 0,
@@ -4714,8 +4770,38 @@ mod tests {
             player_hp: 100,
             player_max_hp: 100,
         })
-        .unwrap();
+        .unwrap()
+    }
 
+    #[test]
+    fn melee_and_dead_enemies_skip_occupancy_and_overwrite_reused_senses() {
+        let mut session = test_session();
+        let mut scratch = [FpsEnemySense::default(); MAX_RENDERED_ENEMIES];
+        let melee = session.enemy_senses(&mut scratch).unwrap();
+        assert!(melee[0].player_visible);
+        assert!(melee[0].magic_bolt_path_clear);
+        assert!(!session.ballistica_characters.iter().any(|&cell| cell));
+
+        session
+            .runtime
+            .sync_campaign_snapshot(
+                Vec2::new(2.5, 2.5),
+                100,
+                true,
+                &[(Vec2::new(2.5, 7.5), 0, false)],
+            )
+            .unwrap();
+        let dead = session.enemy_senses(&mut scratch).unwrap();
+        assert_eq!(dead.len(), 1);
+        assert_eq!(dead[0].enemy_id, 7);
+        assert!(!dead[0].player_visible);
+        assert!(!dead[0].magic_bolt_path_clear);
+        assert!(!session.ballistica_characters.iter().any(|&cell| cell));
+    }
+
+    #[test]
+    fn dm100_keeps_sight_but_cannot_wind_up_through_an_intervening_actor() {
+        let mut session = dm100_test_session();
         let mut scratch = [FpsEnemySense::default(); MAX_RENDERED_ENEMIES];
         let clear = session.enemy_senses(&mut scratch).unwrap();
         assert_eq!(clear.len(), 1);
@@ -4729,11 +4815,24 @@ mod tests {
         assert_eq!(blocked[0].enemy_id, 7);
         assert!(blocked[0].player_visible);
         assert!(!blocked[0].magic_bolt_path_clear);
+
+        let blocker = 5 * session.width + 2;
+        session.solid[blocker] = true;
+        session.static_occupied_cells.clear();
+        let hidden = session.enemy_senses(&mut scratch).unwrap();
+        assert!(!hidden[0].player_visible);
+        assert!(session.ballistica_characters[blocker]);
+
+        session.solid[blocker] = false;
+        let visible = session.enemy_senses(&mut scratch).unwrap();
+        assert!(visible[0].player_visible);
+        assert!(visible[0].magic_bolt_path_clear);
+        assert!(!session.ballistica_characters[blocker]);
     }
 
     #[test]
     fn magic_bolt_uses_live_campaign_occupancy_snapshot() {
-        let mut session = test_session();
+        let mut session = dm100_test_session();
         let source = session.runtime.enemies()[0].brain().position();
         let target = session.runtime.player_controller().position();
         let mut scratch = [FpsEnemySense::default(); MAX_RENDERED_ENEMIES];
@@ -4815,20 +4914,23 @@ mod tests {
             let velocity = controller.velocity();
             let previous_camera = session.previous_render_camera;
             assert!(velocity.length() > 0.0);
+            let chasing = session.runtime.enemies()[0].brain();
+            assert!(chasing.velocity().length() > 0.0);
             let enemy_states = session
                 .runtime
                 .enemies()
                 .iter()
                 .map(|enemy| {
+                    let point = enemy.brain().position();
                     (
-                        enemy.brain().position(),
+                        Vec2::new(point.x.floor() + 0.5, point.y.floor() + 0.5),
                         enemy.health().vitals().hp(),
                         enemy.health().vitals().is_alive(),
                     )
                 })
                 .collect();
             session
-                .sync_campaign_snapshot(CampaignSyncSnapshot {
+                .sync_campaign_snapshot(&mut CampaignSyncSnapshot {
                     player_position: position,
                     player_hp: session.runtime.player_health().vitals().hp(),
                     player_alive: true,
@@ -4842,6 +4944,138 @@ mod tests {
             assert_eq!(session.runtime.player_controller().velocity(), velocity);
             assert_eq!(session.runtime.player_controller().position(), position);
             assert_eq!(session.previous_render_camera, previous_camera);
+            assert_eq!(session.runtime.enemies()[0].brain(), chasing);
+        }
+    }
+
+    #[test]
+    fn campaign_enemy_cell_echo_respects_new_obstacles_and_actual_relocations() {
+        let mut session = test_session();
+        let player_position = session.runtime.player_controller().position();
+        let near_edge = Vec2::new(2.95, 7.5);
+        session
+            .runtime
+            .sync_campaign_snapshot(player_position, 100, true, &[(near_edge, 60, true)])
+            .unwrap();
+        let mut solid = session.solid.clone();
+        solid[7 * session.width + 3] = true;
+        for destination in [Vec2::new(2.5, 7.5), Vec2::new(5.5, 8.5)] {
+            session
+                .sync_campaign_snapshot(&mut CampaignSyncSnapshot {
+                    player_position,
+                    player_hp: 100,
+                    player_alive: true,
+                    tile_types: session.tile_types.clone(),
+                    solid: solid.clone(),
+                    enemy_states: vec![(destination, 49, true)],
+                    enemy_visual_kinds: vec![0],
+                    item_snapshots: vec![],
+                })
+                .unwrap();
+            let enemy = &session.runtime.enemies()[0];
+            assert_eq!(enemy.brain().position(), destination);
+            assert_eq!(enemy.health().vitals().hp(), 49);
+        }
+    }
+
+    #[test]
+    fn staged_campaign_buffers_survive_rejection_and_reuse_previous_storage() {
+        let mut session = test_session();
+        let area = session.width * session.height;
+        let old_tiles = session.tile_types.as_ptr();
+        let old_flags = session.ballistica_avoid.as_ptr();
+        let buffers = &mut session.sync_buffers;
+        buffers.next = CampaignSyncSnapshot {
+            player_position: Vec2::new(-1.0, 2.5),
+            player_hp: 71,
+            player_alive: true,
+            tile_types: session.tile_types.clone(),
+            solid: session.solid.clone(),
+            enemy_states: vec![(Vec2::new(2.5, 7.5), 43, true)],
+            enemy_visual_kinds: vec![0],
+            item_snapshots: vec![],
+        };
+        buffers.ballistica_solid = session.ballistica_solid.clone();
+        buffers.ballistica_passable = session.ballistica_passable.clone();
+        buffers.ballistica_avoid = vec![false; area];
+        buffers.ballistica_avoid[78] = true;
+        buffers.static_occupied_cells.push(78);
+
+        assert!(session.commit_campaign_sync().is_err());
+        assert_eq!(session.runtime.player_health().vitals().hp(), 100);
+        assert!(!session.ballistica_avoid[78]);
+        assert!(session.static_occupied_cells.is_empty());
+
+        session.sync_buffers.next.player_position = Vec2::new(2.5, 2.5);
+        session.commit_campaign_sync().unwrap();
+        assert_eq!(session.runtime.player_health().vitals().hp(), 71);
+        assert!(session.ballistica_avoid[78]);
+        assert_eq!(session.static_occupied_cells, [78]);
+        assert_eq!(session.sync_buffers.next.tile_types.as_ptr(), old_tiles);
+        assert_eq!(session.sync_buffers.ballistica_avoid.as_ptr(), old_flags);
+
+        // The following callback has no static actors or avoid flags.
+        session.commit_campaign_sync().unwrap();
+        assert!(!session.ballistica_avoid[78]);
+        assert!(session.static_occupied_cells.is_empty());
+        assert_eq!(session.tile_types.as_ptr(), old_tiles);
+        assert_eq!(session.ballistica_avoid.as_ptr(), old_flags);
+    }
+
+    #[test]
+    fn trampled_grass_keeps_geometry_but_applies_campaign_changes() {
+        let mut session = test_session();
+        let grass = session.width * 3 + 2;
+        let exit = grass + 4;
+        session.tile_types[grass] = 15;
+        session.rebuild_world_mesh().unwrap();
+        let revision = session.world_mesh_revision;
+        let item = FpsItemSnapshot {
+            cell_x: 3,
+            cell_y: 4,
+            kind: 0,
+            count: 2,
+            visual: 0,
+        };
+        for (tile, exit_tile) in [(30, 1), (2, 1), (15, 1), (2, 8)] {
+            let mut tiles = session.tile_types.clone();
+            tiles[grass] = tile;
+            tiles[exit] = exit_tile;
+            session
+                .sync_campaign_snapshot(&mut CampaignSyncSnapshot {
+                    player_position: session.runtime.player_controller().position(),
+                    player_hp: 83,
+                    player_alive: true,
+                    tile_types: tiles,
+                    solid: session.solid.clone(),
+                    enemy_states: vec![(Vec2::new(2.5, 7.5), 60, true)],
+                    enemy_visual_kinds: vec![0],
+                    item_snapshots: vec![item],
+                })
+                .unwrap();
+            assert_eq!(session.tile_types[grass], tile);
+            assert_eq!(session.runtime.player_health().vitals().hp(), 83);
+            assert_eq!(session.item_snapshots, [item]);
+            assert_eq!(
+                session.height_field.stair_profiles()[exit].is_some(),
+                exit_tile == 8
+            );
+            assert_eq!(
+                session.world_mesh_revision,
+                revision + u64::from(exit_tile == 8)
+            );
+            let fresh = build_campaign_grid_mesh(
+                session.width,
+                session.height,
+                &session.solid,
+                &session.tile_types,
+                session.height_field.floor_heights(),
+                session.height_field.ceiling_heights(),
+                session.height_field.stair_profiles(),
+                session.depth,
+            )
+            .unwrap();
+            assert_eq!(session.world_mesh, fresh);
         }
     }
 
@@ -4866,7 +5100,7 @@ mod tests {
                 )
             })
             .collect();
-        let result = session.sync_campaign_snapshot(CampaignSyncSnapshot {
+        let result = session.sync_campaign_snapshot(&mut CampaignSyncSnapshot {
             player_position: original,
             player_hp: session.runtime.player_health().vitals().hp(),
             player_alive: true,
