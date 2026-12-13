@@ -5,6 +5,7 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.Shopkeeper;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.TownResident;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.items.food.Food;
@@ -37,7 +38,7 @@ public class SurfaceTownLevel extends Level {
     @Override protected boolean build() {
         setSize(WIDTH, HEIGHT);
         fill(1, 1, 23, 17, Terrain.EMPTY);
-        // Market, archive, warehouse and shelter surround a central plaza.
+        // Market, archive, warehouse and the Howling Wolf tavern surround a central plaza.
         building(2, 2, 8, 7, 5, 7);
         building(16, 2, 22, 7, 19, 7);
         building(2, 11, 8, 16, 5, 11);
@@ -51,8 +52,16 @@ public class SurfaceTownLevel extends Level {
         map[21 + 5 * WIDTH] = Terrain.BOOKSHELF;
         map[3 + 14 * WIDTH] = Terrain.BARRICADE;
         map[7 + 14 * WIDTH] = Terrain.BARRICADE;
-        map[17 + 14 * WIDTH] = Terrain.EMPTY_DECO;
-        map[21 + 14 * WIDTH] = Terrain.EMPTY_DECO;
+        // Tavern: seat markers use existing decorative floor tiles; solid
+        // counter and table proxies leave an aisle between the residents.
+        for (int x = 17; x <= 21; x += 2) {
+            map[x + 13 * WIDTH] = Terrain.EMPTY_DECO;
+            map[x + 15 * WIDTH] = Terrain.EMPTY_DECO;
+        }
+        map[18 + 14 * WIDTH] = Terrain.STATUE;
+        map[20 + 14 * WIDTH] = Terrain.STATUE;
+        map[21 + 12 * WIDTH] = Terrain.EMPTY_DECO;
+        map[17 + 12 * WIDTH] = Terrain.BARRICADE;
 
         // Shallow fountain and small garden beds. Keep both side streets open.
         fill(11, 8, 13, 10, Terrain.WATER);
@@ -75,10 +84,37 @@ public class SurfaceTownLevel extends Level {
     @Override public int randomRespawnCell(Char ch) { return GATE - width(); }
 
     @Override protected void createMobs() {
-        if (merchantCell() >= 0) return;
-        Shopkeeper keeper = new Shopkeeper();
-        keeper.pos = MERCHANT;
-        mobs.add(keeper);
+        if (merchantCell() < 0) {
+            Shopkeeper keeper = new Shopkeeper();
+            keeper.pos = MERCHANT;
+            mobs.add(keeper);
+        }
+        addResident(TownResident.Role.WARRIOR, 17, 13);
+        addResident(TownResident.Role.MAGE, 19, 13);
+        addResident(TownResident.Role.ROGUE, 21, 13);
+        addResident(TownResident.Role.HUNTRESS, 17, 15);
+        addResident(TownResident.Role.DUELIST, 19, 15);
+        addResident(TownResident.Role.CLERIC, 21, 15);
+        addResident(TownResident.Role.BARKEEP, 21, 12);
+        addResident(TownResident.Role.LIBRARIAN, 19, 4);
+    }
+
+    private void addResident(TownResident.Role role, int x, int y) {
+        int cell = x + y * width();
+        for (Mob mob : mobs) {
+            if (mob instanceof TownResident && ((TownResident) mob).role == role) return;
+            if (mob.pos == cell) return;
+        }
+        if (!solid[cell]) mobs.add(new TownResident(role, cell));
+    }
+
+    public TownResident residentAt(int cell) {
+        for (Mob mob : mobs) {
+            if (mob instanceof TownResident && mob.pos == cell && mob.isAlive()) {
+                return (TownResident) mob;
+            }
+        }
+        return null;
     }
 
     @Override protected void createItems() {
