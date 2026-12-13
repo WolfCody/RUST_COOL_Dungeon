@@ -267,6 +267,21 @@ fn compensate_black_wolf_arm_color(color: [f32; 3]) -> [f32; 3] {
     ]
 }
 
+/// Use the darkest charcoal swatches already present in the supplied avatar
+/// atlas for the fur. The original baked arm subset over-represented its
+/// purple-grey highlight swatches, which looked grey under the bright FPS pass.
+/// Olive camouflage swatches are deliberately returned unchanged.
+fn black_wolf_arm_palette_color(rgb: [u8; 3]) -> [f32; 3] {
+    let fur_rgb = match rgb {
+        [23, 22, 27] => [8, 7, 10],
+        [34, 32, 39] => [19, 18, 20],
+        [48, 45, 55] => [30, 28, 32],
+        [104, 100, 112] => [62, 59, 67],
+        other => other,
+    };
+    compensate_black_wolf_arm_color(fur_rgb.map(|channel| f32::from(channel) / 255.0))
+}
+
 /// Expand the arm silhouette from its weapon-contact point. Keeping the
 /// contact fixed preserves the grip and handguard alignment while giving the
 /// sleeves and furry forearms more volume in the first-person frame.
@@ -436,13 +451,7 @@ fn decode_black_wolf_arm_mesh() -> Result<Vec<MeshTriangle>, ViewmodelError> {
     cursor += palette_bytes;
     let palette = palette_data
         .chunks_exact(3)
-        .map(|rgb| {
-            [
-                f32::from(rgb[0]) / 255.0,
-                f32::from(rgb[1]) / 255.0,
-                f32::from(rgb[2]) / 255.0,
-            ]
-        })
+        .map(|rgb| black_wolf_arm_palette_color([rgb[0], rgb[1], rgb[2]]))
         .collect::<Vec<_>>();
 
     let expected_records = right_count + left_count;
@@ -474,11 +483,9 @@ fn decode_black_wolf_arm_mesh() -> Result<Vec<MeshTriangle>, ViewmodelError> {
                     .ok_or(ViewmodelError::InvalidWolfArmAsset)?,
             );
             cursor += 1;
-            let base_color = compensate_black_wolf_arm_color(
-                *palette
-                    .get(color_index)
-                    .ok_or(ViewmodelError::InvalidWolfArmAsset)?,
-            );
+            let base_color = *palette
+                .get(color_index)
+                .ok_or(ViewmodelError::InvalidWolfArmAsset)?;
 
             let edge_a = [
                 points[1][0] - points[0][0],
@@ -3070,18 +3077,41 @@ mod tests {
     }
 
     #[test]
-    fn black_wolf_arm_colors_compensate_for_foreground_viewmodel_gain() {
-        let source = [34.0 / 255.0, 32.0 / 255.0, 39.0 / 255.0];
-        let corrected = compensate_black_wolf_arm_color(source);
+    fn black_wolf_arm_colors_match_the_avatar_charcoal_fur_and_preserve_camo() {
+        let dark_fur = black_wolf_arm_palette_color([23, 22, 27]);
+        let dark_fur_expected = [8.0 / 255.0, 7.0 / 255.0, 10.0 / 255.0];
         for axis in 0..3 {
             assert!(
-                (corrected[axis] - source[axis] / BLACK_WOLF_ARM_VIEWMODEL_GAIN).abs() < 1.0e-6
+                (dark_fur[axis] - dark_fur_expected[axis] / BLACK_WOLF_ARM_VIEWMODEL_GAIN)
+                    .abs()
+                    < 1.0e-6
             );
         }
         assert!(
-            corrected[2] < 0.06,
-            "charcoal fur must stay dark in the viewmodel pass"
+            dark_fur[2] < 0.02,
+            "black fur must remain near-black after the 3.2x viewmodel pass"
         );
+
+        let charcoal_highlight = black_wolf_arm_palette_color([104, 100, 112]);
+        let expected_highlight = [62.0 / 255.0, 59.0 / 255.0, 67.0 / 255.0];
+        for axis in 0..3 {
+            assert!(
+                (charcoal_highlight[axis]
+                    - expected_highlight[axis] / BLACK_WOLF_ARM_VIEWMODEL_GAIN)
+                    .abs()
+                    < 1.0e-6
+            );
+        }
+
+        let camouflage = black_wolf_arm_palette_color([34, 40, 27]);
+        let camouflage_expected = [34.0 / 255.0, 40.0 / 255.0, 27.0 / 255.0];
+        for axis in 0..3 {
+            assert!(
+                (camouflage[axis] - camouflage_expected[axis] / BLACK_WOLF_ARM_VIEWMODEL_GAIN)
+                    .abs()
+                    < 1.0e-6
+            );
+        }
     }
 
     #[test]
