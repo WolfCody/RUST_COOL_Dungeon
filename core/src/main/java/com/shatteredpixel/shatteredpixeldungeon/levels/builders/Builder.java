@@ -101,6 +101,25 @@ public abstract class Builder {
 		return next.connect(prev) ? angleBetweenRooms(prev, next) : -1;
 	}
 
+	protected static float loopTargetAngle(float percent, int exponent, float intensity, float offset) {
+		RustLibrary.ensureLoaded();
+		return nativeLoopTargetAngle(percent, exponent, intensity, offset);
+	}
+
+	protected static PointF loopCenter(ArrayList<Room> rooms) {
+		RustLibrary.ensureLoaded();
+		float[] center = nativeLoopCenter(collisionBounds(rooms));
+		return center == null ? null : new PointF(center[0], center[1]);
+	}
+
+	protected static float loopBranchAngle(Room room, PointF center) {
+		RustLibrary.ensureLoaded();
+		return nativeLoopBranchAngle(bounds(room), center.x, center.y);
+	}
+
+	private static native float nativeLoopTargetAngle(float percent, int exponent, float intensity, float offset);
+	private static native float[] nativeLoopCenter(int[] rooms);
+	private static native float nativeLoopBranchAngle(int[] room, float centerX, float centerY);
 	private static native int[] nativeNeighbourPairs(int[] bounds);
 	private static native int[] nativeFreeSpace(int x, int y, int[] collisions, int maxSize);
 	private static native int[] nativePlacementSpace(int[] prev, int[] collisions, int maxSize, float angle);

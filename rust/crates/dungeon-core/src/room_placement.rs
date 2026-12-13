@@ -165,6 +165,55 @@ pub fn angle_between_rooms(from: RoomBounds, to: RoomBounds) -> f32 {
     angle_between_points(from_center, to_center)
 }
 
+/// Legacy loop curvature, preserving Java's f32/f64 conversion boundaries.
+pub fn loop_target_angle(percent: f32, exponent: i32, intensity: f32, offset: f32) -> f32 {
+    let percent = percent + offset;
+    let x = f64::from(percent);
+    let power = exponent.wrapping_mul(2);
+    let curve = 4.0_f64.powi(power) * ((x % 0.5) - 0.25).powi(power.wrapping_add(1))
+        + 0.25
+        + 0.5 * (2.0 * x).floor();
+    360.0
+        * (f64::from(intensity) * curve + f64::from((1.0 - intensity) * percent)
+            - f64::from(offset)) as f32
+}
+
+/// Ordered f32 mean of room centers, matching the original builder.
+pub fn loop_center(rooms: &[RoomBounds]) -> Option<[f32; 2]> {
+    if rooms.is_empty() {
+        return None;
+    }
+    let mut center = [0.0_f32; 2];
+    for room in rooms {
+        center[0] += room.left.wrapping_add(room.right) as f32 / 2.0;
+        center[1] += room.top.wrapping_add(room.bottom) as f32 / 2.0;
+    }
+    Some([
+        center[0] / rooms.len() as f32,
+        center[1] / rooms.len() as f32,
+    ])
+}
+
+/// Choose the closest of five legacy random angles. Deliberately use linear,
+/// not circular distance, and retain the first angle on a tie.
+pub fn loop_branch_angle(room: RoomBounds, center: [f32; 2], angles: [f32; 5]) -> f32 {
+    let origin = [
+        room.left.wrapping_add(room.right) as f32 / 2.0,
+        room.top.wrapping_add(room.bottom) as f32 / 2.0,
+    ];
+    let mut target = angle_between_points(origin, center);
+    if target < 0.0 {
+        target += 360.0;
+    }
+    let mut selected = angles[0];
+    for angle in &angles[1..] {
+        if (target - angle).abs() < (target - selected).abs() {
+            selected = *angle;
+        }
+    }
+    selected
+}
+
 /// Minimum and maximum inclusive dimensions for a room type.
 ///
 /// The dimension sampler is supplied separately to preserve the legacy order:

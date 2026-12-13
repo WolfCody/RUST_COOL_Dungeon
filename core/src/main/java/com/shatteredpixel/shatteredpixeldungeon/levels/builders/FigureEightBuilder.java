@@ -52,20 +52,10 @@ public class FigureEightBuilder extends RegularBuilder {
 		return this;
 	}
 	
-	private float targetAngle( float percentAlong ){
-		percentAlong += curveOffset;
-		return 360f * (float)(
-				curveIntensity * curveEquation(percentAlong)
-						+ (1-curveIntensity)*(percentAlong)
-						- curveOffset);
+	private float targetAngle(float percentAlong) {
+		return loopTargetAngle(percentAlong, curveExponent, curveIntensity, curveOffset);
 	}
-	
-	private double curveEquation( double x ){
-		return Math.pow(4, 2*curveExponent)
-				*(Math.pow((x % 0.5f )-0.25, 2*curveExponent + 1))
-				+ 0.25 + 0.5*Math.floor(2*x);
-	}
-	
+
 	private Room landmarkRoom;
 	
 	public FigureEightBuilder setLandmarkRoom(Room room){
@@ -209,21 +199,9 @@ public class FigureEightBuilder extends RegularBuilder {
 			if (angle == -1) return null;
 		}
 		
-		firstLoopCenter = new PointF();
-		for (Room r : firstLoop){
-			firstLoopCenter.x += (r.left + r.right)/2f;
-			firstLoopCenter.y += (r.top + r.bottom)/2f;
-		}
-		firstLoopCenter.x /= firstLoop.size();
-		firstLoopCenter.y /= firstLoop.size();
+		firstLoopCenter = loopCenter(firstLoop);
 		
-		secondLoopCenter = new PointF();
-		for (Room r : secondLoop){
-			secondLoopCenter.x += (r.left + r.right)/2f;
-			secondLoopCenter.y += (r.top + r.bottom)/2f;
-		}
-		secondLoopCenter.x /= secondLoop.size();
-		secondLoopCenter.y /= secondLoop.size();
+		secondLoopCenter = loopCenter(secondLoop);
 		
 		ArrayList<Room> branchable = new ArrayList<>(firstLoop);
 		branchable.addAll(secondLoop);
@@ -262,18 +240,7 @@ public class FigureEightBuilder extends RegularBuilder {
 		if (center == null)
 			return super.randomBranchAngle( r );
 		else {
-			//generate four angles randomly and return the one which points closer to the center
-			float toCenter = angleBetweenPoints( new PointF((r.left + r.right)/2f, (r.top + r.bottom)/2f), center);
-			if (toCenter < 0) toCenter += 360f;
-			
-			float currAngle = Random.Float(360f);
-			for( int i = 0; i < 4; i ++){
-				float newAngle = Random.Float(360f);
-				if (Math.abs(toCenter - newAngle) < Math.abs(toCenter - currAngle)){
-					currAngle = newAngle;
-				}
-			}
-			return currAngle;
+			return loopBranchAngle(r, center);
 		}
 	}
 	

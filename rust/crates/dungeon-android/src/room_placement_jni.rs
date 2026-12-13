@@ -6,12 +6,12 @@ use dungeon_core::{
     room_layout::{neighbour_pairs, RoomBounds},
     room_placement::{
         angle_between_points, angle_between_rooms, find_free_space, find_placement_space,
-        position_room_in_space,
+        loop_branch_angle, loop_center, loop_target_angle, position_room_in_space,
     },
 };
 use jni::{
     objects::{JClass, JIntArray, JValue},
-    sys::{jboolean, jfloat, jint, jintArray},
+    sys::{jboolean, jfloat, jfloatArray, jint, jintArray},
     JNIEnv,
 };
 
@@ -239,9 +239,101 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_room
         .into()
 }
 
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_builders_Builder_nativeLoopTargetAngle(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    percent: jfloat,
+    exponent: jint,
+    intensity: jfloat,
+    offset: jfloat,
+) -> jfloat {
+    loop_target_angle(percent, exponent, intensity, offset)
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_builders_Builder_nativeLoopCenter(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    rooms: JIntArray<'_>,
+) -> jfloatArray {
+    let result = (|| -> Result<jfloatArray, String> {
+        let rooms = read_collisions(&mut env, &rooms)?;
+        let Some(center) = loop_center(&rooms) else {
+            return Ok(std::ptr::null_mut());
+        };
+        let array = env.new_float_array(2).map_err(|e| e.to_string())?;
+        env.set_float_array_region(&array, 0, &center)
+            .map_err(|e| e.to_string())?;
+        Ok(array.into_raw())
+    })();
+    match result {
+        Ok(array) => array,
+        Err(error) => {
+            report_error(&mut env, error);
+            std::ptr::null_mut()
+        }
+    }
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_builders_Builder_nativeLoopBranchAngle(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    room: JIntArray<'_>,
+    center_x: jfloat,
+    center_y: jfloat,
+) -> jfloat {
+    let result = (|| -> Result<jfloat, String> {
+        let room = read_bounds(&mut env, &room)?;
+        let mut angles = [0.0; 5];
+        for angle in &mut angles {
+            *angle = env
+                .call_static_method(
+                    "com/watabou/utils/Random",
+                    "Float",
+                    "(F)F",
+                    &[JValue::Float(360.0)],
+                )
+                .and_then(|value| value.f())
+                .map_err(|error| error.to_string())?;
+        }
+        Ok(loop_branch_angle(room, [center_x, center_y], angles))
+    })();
+    match result {
+        Ok(angle) => angle,
+        Err(error) => {
+            report_error(&mut env, error);
+            f32::NAN
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn loop_geometry_preserves_curvature_and_legacy_angle_selection() {
+        assert_eq!(loop_target_angle(0.25, 0, 1.0, 0.0), 90.0);
+        assert_eq!(loop_target_angle(0.25, 3, 0.0, 0.125), 90.0);
+        assert_eq!(loop_target_angle(0.125, 1, 1.0, 0.0), 78.75);
+        let rooms = [RoomBounds::new(-4, -2, 0, 2), RoomBounds::new(0, 2, 4, 6)];
+        assert_eq!(loop_center(&rooms), Some([0.0, 2.0]));
+        assert_eq!(loop_center(&[]), None);
+        let room = RoomBounds::new(0, 0, 4, 4);
+        assert_eq!(
+            loop_branch_angle(room, [8.0, 2.0], [80.0, 100.0, 10.0, 180.0, 350.0]),
+            80.0
+        );
+        assert_eq!(
+            loop_branch_angle(room, [2.0, 0.0], [350.0, 20.0, 40.0, 90.0, 180.0]),
+            20.0
+        );
+    }
 
     #[test]
     fn neighbour_batch_preserves_order_and_rejects_corner_contacts() {
