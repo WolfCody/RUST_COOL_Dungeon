@@ -3,7 +3,7 @@
 
 use dungeon_core::{
     geometry::PointI,
-    room_layout::RoomBounds,
+    room_layout::{neighbour_pairs, RoomBounds},
     room_placement::{
         angle_between_points, angle_between_rooms, find_free_space, find_placement_space,
         position_room_in_space,
@@ -11,7 +11,7 @@ use dungeon_core::{
 };
 use jni::{
     objects::{JClass, JIntArray, JValue},
-    sys::{jfloat, jint, jintArray},
+    sys::{jboolean, jfloat, jint, jintArray},
     JNIEnv,
 };
 
@@ -188,9 +188,77 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_buil
     angle_between_points([from_x, from_y], [to_x, to_y])
 }
 
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_builders_Builder_nativeNeighbourPairs(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    bounds: JIntArray<'_>,
+) -> jintArray {
+    let result = (|| -> Result<jintArray, String> {
+        let bounds = read_collisions(&mut env, &bounds)?;
+        let pairs: Vec<jint> = neighbour_pairs(&bounds)
+            .flat_map(|(left, right)| [left as jint, right as jint])
+            .collect();
+        let len = jint::try_from(pairs.len()).map_err(|error| error.to_string())?;
+        let array = env.new_int_array(len).map_err(|e| e.to_string())?;
+        env.set_int_array_region(&array, 0, &pairs)
+            .map_err(|e| e.to_string())?;
+        Ok(array.into_raw())
+    })();
+    match result {
+        Ok(array) => array,
+        Err(error) => {
+            report_error(&mut env, error);
+            std::ptr::null_mut()
+        }
+    }
+}
+
+#[allow(unsafe_code, clippy::too_many_arguments)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_rooms_Room_nativeSharesNeighbourEdge(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    left: jint,
+    top: jint,
+    right: jint,
+    bottom: jint,
+    other_left: jint,
+    other_top: jint,
+    other_right: jint,
+    other_bottom: jint,
+) -> jboolean {
+    RoomBounds::new(left, top, right, bottom)
+        .shares_neighbour_edge(RoomBounds::new(
+            other_left,
+            other_top,
+            other_right,
+            other_bottom,
+        ))
+        .into()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn neighbour_batch_preserves_order_and_rejects_corner_contacts() {
+        let bounds = [
+            RoomBounds::new(-4, -4, 0, 0),
+            RoomBounds::new(0, -4, 4, 0),
+            RoomBounds::new(-4, 0, 0, 4),
+            RoomBounds::new(0, 0, 4, 4),
+            RoomBounds::new(20, 20, 24, 24),
+        ];
+        let pairs: Vec<_> = neighbour_pairs(&bounds).collect();
+        assert_eq!(pairs, [(0, 1), (0, 2), (1, 3), (2, 3)]);
+        assert_eq!(neighbour_pairs(&[]).count(), 0);
+        assert_eq!(neighbour_pairs(&bounds[..1]).count(), 0);
+        assert!(!bounds[0].shares_neighbour_edge(RoomBounds::new(-3, -3, 1, 1)));
+        assert!(!bounds[0].shares_neighbour_edge(RoomBounds::new(0, -1, 4, 4)));
+    }
 
     #[test]
     fn bounds_payload_preserves_negative_coordinates_and_rejects_short_arrays() {

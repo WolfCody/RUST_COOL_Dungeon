@@ -23,6 +23,7 @@ package com.shatteredpixel.shatteredpixeldungeon.levels.rooms;
 
 import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
 import com.shatteredpixel.shatteredpixeldungeon.levels.painters.Painter;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RustLibrary;
 import com.watabou.utils.Bundlable;
 import com.watabou.utils.Bundle;
 import com.watabou.utils.Graph;
@@ -257,9 +258,9 @@ public abstract class Room extends Rect implements Graph.Node, Bundlable {
 		if (neigbours.contains(other))
 			return true;
 		
-		Rect i = intersect( other );
-		if ((i.width() == 0 && i.height() >= 2) ||
-			(i.height() == 0 && i.width() >= 2)) {
+		RustLibrary.ensureLoaded();
+		if (nativeSharesNeighbourEdge(left, top, right, bottom,
+				other.left, other.top, other.right, other.bottom)) {
 			neigbours.add( other );
 			other.neigbours.add( this );
 			return true;
@@ -267,6 +268,9 @@ public abstract class Room extends Rect implements Graph.Node, Bundlable {
 		return false;
 	}
 	
+	private static native boolean nativeSharesNeighbourEdge(int left, int top, int right, int bottom,
+			int otherLeft, int otherTop, int otherRight, int otherBottom);
+
 	public boolean connect( Room room ) {
 
 		if ((neigbours.contains(room) || addNeigbour(room))

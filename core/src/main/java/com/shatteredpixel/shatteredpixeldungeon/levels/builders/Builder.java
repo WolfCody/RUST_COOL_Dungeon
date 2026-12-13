@@ -39,10 +39,15 @@ public abstract class Builder {
 	public abstract ArrayList<Room> build(ArrayList<Room> rooms);
 	
 	protected static void findNeighbours(ArrayList<Room> rooms){
-		Room[] ra = rooms.toArray( new Room[0] );
-		for (int i=0; i < ra.length-1; i++) {
-			for (int j=i+1; j < ra.length; j++) {
-				ra[i].addNeigbour( ra[j] );
+		RustLibrary.ensureLoaded();
+		int[] pairs = nativeNeighbourPairs(collisionBounds(rooms));
+		for (int i = 0; i < pairs.length; i += 2) {
+			Room first = rooms.get(pairs[i]);
+			Room second = rooms.get(pairs[i + 1]);
+			// Retain the legacy reciprocal insertion order and existing links.
+			if (!first.neigbours.contains(second)) {
+				first.neigbours.add(second);
+				second.neigbours.add(first);
 			}
 		}
 	}
@@ -96,6 +101,7 @@ public abstract class Builder {
 		return next.connect(prev) ? angleBetweenRooms(prev, next) : -1;
 	}
 
+	private static native int[] nativeNeighbourPairs(int[] bounds);
 	private static native int[] nativeFreeSpace(int x, int y, int[] collisions, int maxSize);
 	private static native int[] nativePlacementSpace(int[] prev, int[] collisions, int maxSize, float angle);
 	private static native int[] nativePosition(int[] prev, int[] space, float angle, int width, int height);
