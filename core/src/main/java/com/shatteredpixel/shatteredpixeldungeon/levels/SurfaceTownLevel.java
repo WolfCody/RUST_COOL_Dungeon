@@ -13,6 +13,7 @@ import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.items.food.Food;
 import com.shatteredpixel.shatteredpixeldungeon.levels.features.LevelTransition;
 import com.watabou.utils.Bundle;
+import com.watabou.noosa.audio.Music;
 
 /** Wolf Haven: a persistent, non-combat settlement on the surface. */
 public class SurfaceTownLevel extends Level {
@@ -20,6 +21,10 @@ public class SurfaceTownLevel extends Level {
     public static final int HEIGHT = 19;
     private static final int GATE = 12 + 17 * WIDTH;
     private static final int MERCHANT = 5 + 4 * WIDTH;
+
+    @Override public void playLevelMusic() {
+        Music.INSTANCE.play(Assets.Music.CITY_1, true);
+    }
 
     @Override public String tilesTex() { return Assets.Environment.TILES_CITY; }
     @Override public String waterTex() { return Assets.Environment.WATER_CITY; }
