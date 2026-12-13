@@ -1230,44 +1230,39 @@ impl AndroidFpsSession {
         )
     }
 
+    fn refresh_ballistica_characters(
+        characters: &mut [bool],
+        width: usize,
+        height: usize,
+        static_cells: &[usize],
+        runtime: &FpsRuntime,
+    ) {
+        characters.fill(false);
+        for &cell in static_cells {
+            if let Some(occupied) = characters.get_mut(cell) {
+                *occupied = true;
+            }
+        }
+        let mut mark = |position: Vec2| {
+            let x = position.x.floor() as usize;
+            let y = position.y.floor() as usize;
+            if x < width && y < height {
+                characters[y * width + x] = true;
+            }
+        };
+        for enemy in runtime.enemies() {
+            if enemy.health().vitals().is_alive() {
+                mark(enemy.brain().position());
+            }
+        }
+        mark(runtime.player_controller().position());
+    }
+
     fn enemy_senses<'a>(
         &mut self,
         scratch: &'a mut [FpsEnemySense; MAX_RENDERED_ENEMIES],
     ) -> Result<&'a [FpsEnemySense], String> {
-        // Build the dynamic character map once per fixed tick and reuse it for
-        // every caster query; the hot path does not allocate occupancy buffers.
-        {
-            let width = self.width;
-            let height = self.height;
-            let static_cells = &self.static_occupied_cells;
-            let runtime = &self.runtime;
-            let characters = &mut self.ballistica_characters;
-            characters.fill(false);
-            for &cell in static_cells {
-                if let Some(occupied) = characters.get_mut(cell) {
-                    *occupied = true;
-                }
-            }
-            for enemy in runtime.enemies() {
-                if !enemy.health().vitals().is_alive() {
-                    continue;
-                }
-                let position = enemy.brain().position();
-                let x = position.x.floor() as usize;
-                let y = position.y.floor() as usize;
-                if x < width && y < height {
-                    characters[y * width + x] = true;
-                }
-            }
-            let player = runtime.player_controller().position();
-            let player_x = player.x.floor() as usize;
-            let player_y = player.y.floor() as usize;
-            if player_x < width && player_y < height {
-                characters[player_y * width + player_x] = true;
-            }
-        }
-        let controller = self.runtime.player_controller();
-        let player_position = controller.position();
+        let player_position = self.runtime.player_controller().position();
         let raycaster = GridRaycaster::new(self.width, self.height, &self.solid)
             .map_err(|error| error.to_string())?;
         let enemies = self.runtime.enemies();
@@ -1275,8 +1270,19 @@ impl AndroidFpsSession {
             .get_mut(..enemies.len())
             .ok_or_else(|| "FPS enemy sense buffer exceeds the enemy limit".to_owned())?;
 
+        // Only the first actual MAGIC_BOLT query needs to populate the map.
+        // Never reuse occupancy from a previous tick, even after a gap in sight.
+        let mut occupancy_ready = false;
         for (sense, enemy) in senses.iter_mut().zip(enemies) {
-            let enemy_position = enemy.brain().position();
+            let brain = enemy.brain();
+            if brain.mode() == EnemyMode::Dead {
+                *sense = FpsEnemySense {
+                    enemy_id: enemy.id(),
+                    ..FpsEnemySense::default()
+                };
+                continue;
+            }
+            let enemy_position = brain.position();
             let dx = enemy_position.x - player_position.x;
             let dy = enemy_position.y - player_position.y;
             let distance = dx.hypot(dy);
@@ -1292,15 +1298,29 @@ impl AndroidFpsSession {
                     .map_err(|error| error.to_string())?;
                 wall.map_or(true, |hit| hit.distance + ENEMY_RADIUS >= distance)
             };
-            let config = enemy.brain().config();
+            let config = brain.config();
             // MAGIC_BOLT is a discrete tile trace, not a continuous DDA ray.
             // Query it only for visible casters inside attack range; outside
             // that range they still see and pursue the player normally.
-            let magic_bolt_path_clear = config.attack_style != EnemyAttackStyle::MagicBolt
-                || distance <= config.melee_range
-                || distance > config.attack_range
-                || !geometric_visibility
-                || self.magic_bolt_reaches_player(enemy_position, player_position);
+            let magic_bolt_path_clear = if geometric_visibility
+                && config.attack_style == EnemyAttackStyle::MagicBolt
+                && distance > config.melee_range
+                && distance <= config.attack_range
+            {
+                if !occupancy_ready {
+                    Self::refresh_ballistica_characters(
+                        &mut self.ballistica_characters,
+                        self.width,
+                        self.height,
+                        &self.static_occupied_cells,
+                        &self.runtime,
+                    );
+                    occupancy_ready = true;
+                }
+                self.magic_bolt_reaches_player(enemy_position, player_position)
+            } else {
+                true
+            };
 
             *sense = FpsEnemySense {
                 enemy_id: enemy.id(),
@@ -4690,11 +4710,10 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn dm100_keeps_sight_but_cannot_wind_up_through_an_intervening_actor() {
+    fn dm100_test_session() -> AndroidFpsSession {
         let solid = open_test_map();
         let tile_types = neutral_tile_types(&solid);
-        let mut session = AndroidFpsSession::new(FpsSessionConfig {
+        AndroidFpsSession::new(FpsSessionConfig {
             width: 12,
             height: 12,
             world_seed: 0,
@@ -4714,8 +4733,38 @@ mod tests {
             player_hp: 100,
             player_max_hp: 100,
         })
-        .unwrap();
+        .unwrap()
+    }
 
+    #[test]
+    fn melee_and_dead_enemies_skip_occupancy_and_overwrite_reused_senses() {
+        let mut session = test_session();
+        let mut scratch = [FpsEnemySense::default(); MAX_RENDERED_ENEMIES];
+        let melee = session.enemy_senses(&mut scratch).unwrap();
+        assert!(melee[0].player_visible);
+        assert!(melee[0].magic_bolt_path_clear);
+        assert!(!session.ballistica_characters.iter().any(|&cell| cell));
+
+        session
+            .runtime
+            .sync_campaign_snapshot(
+                Vec2::new(2.5, 2.5),
+                100,
+                true,
+                &[(Vec2::new(2.5, 7.5), 0, false)],
+            )
+            .unwrap();
+        let dead = session.enemy_senses(&mut scratch).unwrap();
+        assert_eq!(dead.len(), 1);
+        assert_eq!(dead[0].enemy_id, 7);
+        assert!(!dead[0].player_visible);
+        assert!(!dead[0].magic_bolt_path_clear);
+        assert!(!session.ballistica_characters.iter().any(|&cell| cell));
+    }
+
+    #[test]
+    fn dm100_keeps_sight_but_cannot_wind_up_through_an_intervening_actor() {
+        let mut session = dm100_test_session();
         let mut scratch = [FpsEnemySense::default(); MAX_RENDERED_ENEMIES];
         let clear = session.enemy_senses(&mut scratch).unwrap();
         assert_eq!(clear.len(), 1);
@@ -4729,11 +4778,24 @@ mod tests {
         assert_eq!(blocked[0].enemy_id, 7);
         assert!(blocked[0].player_visible);
         assert!(!blocked[0].magic_bolt_path_clear);
+
+        let blocker = 5 * session.width + 2;
+        session.solid[blocker] = true;
+        session.static_occupied_cells.clear();
+        let hidden = session.enemy_senses(&mut scratch).unwrap();
+        assert!(!hidden[0].player_visible);
+        assert!(session.ballistica_characters[blocker]);
+
+        session.solid[blocker] = false;
+        let visible = session.enemy_senses(&mut scratch).unwrap();
+        assert!(visible[0].player_visible);
+        assert!(visible[0].magic_bolt_path_clear);
+        assert!(!session.ballistica_characters[blocker]);
     }
 
     #[test]
     fn magic_bolt_uses_live_campaign_occupancy_snapshot() {
-        let mut session = test_session();
+        let mut session = dm100_test_session();
         let source = session.runtime.enemies()[0].brain().position();
         let target = session.runtime.player_controller().position();
         let mut scratch = [FpsEnemySense::default(); MAX_RENDERED_ENEMIES];

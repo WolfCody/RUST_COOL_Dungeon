@@ -830,12 +830,9 @@ impl FpsRuntime {
         // Pick the closest valid spotter with an ID tie-break so this remains
         // deterministic even if the host sends perception entries reordered.
         let mut closest_spotter: Option<(f32, u64, Vec2)> = None;
-        for enemy in &self.enemies {
+        for (index, enemy) in self.enemies.iter().enumerate() {
             if !enemy.health.vitals().is_alive()
-                || !input
-                    .enemy_senses
-                    .iter()
-                    .any(|sense| sense.enemy_id == enemy.id() && sense.player_visible)
+                || !sense_for_enemy(input.enemy_senses, index, enemy.id()).player_visible
             {
                 continue;
             }
@@ -891,12 +888,7 @@ impl FpsRuntime {
         };
 
         for (enemy_index, enemy) in self.enemies.iter_mut().enumerate() {
-            let sense = input
-                .enemy_senses
-                .iter()
-                .find(|sense| sense.enemy_id == enemy.id())
-                .copied()
-                .unwrap_or_default();
+            let sense = sense_for_enemy(input.enemy_senses, enemy_index, enemy.id());
             let perception = EnemyPerception {
                 player_id,
                 player_position,
@@ -1092,6 +1084,17 @@ fn validate_senses(
     enemies: &[FpsEnemyUnit],
     senses: &[FpsEnemySense],
 ) -> Result<(), FpsRuntimeError> {
+    // Android writes one entry per enemy in runtime order. Matching the
+    // unique IDs established by FpsRuntime::new also rules out duplicates.
+    if enemies.len() == senses.len()
+        && enemies
+            .iter()
+            .zip(senses)
+            .all(|(enemy, sense)| enemy.id() == sense.enemy_id)
+    {
+        return Ok(());
+    }
+
     for (index, sense) in senses.iter().enumerate() {
         if !enemies.iter().any(|enemy| enemy.id() == sense.enemy_id) {
             return Err(FpsRuntimeError::UnknownEnemySense {
@@ -1108,6 +1111,16 @@ fn validate_senses(
         }
     }
     Ok(())
+}
+
+fn sense_for_enemy(senses: &[FpsEnemySense], index: usize, id: u64) -> FpsEnemySense {
+    // Other hosts may omit or reorder records. Keep their ID-based lookup.
+    senses
+        .get(index)
+        .filter(|sense| sense.enemy_id == id)
+        .or_else(|| senses.iter().find(|sense| sense.enemy_id == id))
+        .copied()
+        .unwrap_or_default()
 }
 
 impl core::fmt::Display for FpsRuntimeError {
@@ -2048,10 +2061,22 @@ mod tests {
             },
         ];
 
+        let mut reordered = game.clone();
+        let mut sparse = game.clone();
         let frame = game
             .step(input(STEP, false, &senses, None), collision)
             .unwrap();
-
+        let reversed = [senses[1], senses[0]];
+        let reordered_frame = reordered
+            .step(input(STEP, false, &reversed, None), collision)
+            .unwrap();
+        let sparse_frame = sparse
+            .step(input(STEP, false, &senses[..1], None), collision)
+            .unwrap();
+        assert_eq!(frame, reordered_frame);
+        assert_eq!(frame, sparse_frame);
+        assert_eq!(game, reordered);
+        assert_eq!(game, sparse);
         assert_eq!(frame.enemies[0].brain.mode, EnemyMode::Chasing);
         assert_eq!(frame.enemies[1].brain.mode, EnemyMode::Investigating);
         assert_eq!(
