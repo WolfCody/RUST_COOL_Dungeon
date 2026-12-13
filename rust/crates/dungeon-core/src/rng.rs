@@ -331,7 +331,9 @@ impl RandomStack {
     /// zero/non-finite. NaN weights propagate to an invalid total and produce
     /// `None`, rather than silently altering the caller's probabilities.
     pub fn chances(&mut self, weights: &[f32], use_generator_stack: bool) -> Option<usize> {
-        weighted_index(weights, |total| self.float_below(total, use_generator_stack))
+        weighted_index(weights, |total| {
+            self.float_below(total, use_generator_stack)
+        })
     }
 
     /// In-place Fisher-Yates shuffle matching the legacy int-array overload.
