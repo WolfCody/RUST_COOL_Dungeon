@@ -1609,6 +1609,40 @@ mod tests {
     }
 
     #[test]
+    fn tavern_wall_decor_is_not_generated_in_dungeons() {
+        let (width, height) = (25, 19);
+        let area = width * height;
+        let mut solid = open_room(width, height);
+        let mut tiles = vec![1; area];
+        for (i, blocked) in solid.iter().enumerate() {
+            if *blocked {
+                tiles[i] = 4;
+            }
+        }
+        for x in [18, 19] {
+            solid[16 * width + x] = true;
+            tiles[16 * width + x] = 4;
+        }
+        let floors = vec![0.0; area];
+        let ceilings = vec![2.8; area];
+        let stairs = vec![None; area];
+        let town = build_campaign_grid_mesh(
+            width, height, &solid, &tiles, &floors, &ceilings, &stairs, 0,
+        )
+        .unwrap();
+        let dungeon = build_campaign_grid_mesh(
+            width, height, &solid, &tiles, &floors, &ceilings, &stairs, 1,
+        )
+        .unwrap();
+        assert!(town.vertex_count() > dungeon.vertex_count() + 100);
+        assert_eq!(town.door_panels, dungeon.door_panels);
+        assert!(!dungeon
+            .vertices
+            .chunks_exact(WORLD_VERTEX_STRIDE)
+            .any(|v| v[11] == PROP_MATERIAL));
+    }
+
+    #[test]
     fn tavern_art_is_bounded_and_opaque() {
         for x in [18, 19] {
             for y in [15, 16] {
@@ -1632,6 +1666,9 @@ mod tests {
             (17, 3, 27),
             (3, 14, 13),
             (7, 14, 13),
+            (17, 12, 13),
+            (20, 16, 13),
+            (21, 16, 13),
             (17, 14, 25),
             (21, 14, 25),
         ] {
