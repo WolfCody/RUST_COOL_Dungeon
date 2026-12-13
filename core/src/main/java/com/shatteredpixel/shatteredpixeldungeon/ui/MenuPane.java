@@ -340,15 +340,7 @@ public class MenuPane extends Component {
 					}
 					GameScene.show( new WndStory( flashingDoc.pageSprite(flashingPage),
 							flashingDoc.pageTitle(flashingPage),
-							flashingDoc.pageBody(flashingPage) ){
-						@Override
-						public void hide() {
-							super.hide();
-							if (SPDSettings.intro()){
-								GameScene.endIntro();
-							}
-						}
-					});
+							flashingDoc.pageBody(flashingPage) ));
 					flashingDoc.readPage(flashingPage);
 				} else {
 					GameScene.show( new WndJournal() );

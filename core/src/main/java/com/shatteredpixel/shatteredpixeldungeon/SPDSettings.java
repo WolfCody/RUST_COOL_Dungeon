@@ -230,7 +230,7 @@ public class SPDSettings extends GameSettings {
 	}
 	
 	public static boolean intro() {
-		return getBoolean( KEY_INTRO, true );
+		return getBoolean( KEY_INTRO, false );
 	}
 	
 	public static void lastClass( int value ) {

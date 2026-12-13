@@ -22,10 +22,8 @@
 package com.shatteredpixel.shatteredpixeldungeon.levels.painters;
 
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
-import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
 import com.shatteredpixel.shatteredpixeldungeon.ShatteredPixelDungeon;
 import com.shatteredpixel.shatteredpixeldungeon.items.trinkets.TrapMechanism;
-import com.shatteredpixel.shatteredpixeldungeon.journal.Document;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Patch;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Terrain;
@@ -263,15 +261,6 @@ public abstract class RegularPainter extends Painter {
 						d.type = Room.Door.Type.UNLOCKED;
 					}
 
-				}
-
-				//unlocked entrance doors on floor 1 are hidden during tutorial
-				//unlocked entrance doors on floor 2 are hidden if the player hasn't picked up 2nd guidebook page
-				if (d.type == Room.Door.Type.UNLOCKED && (r.isEntrance() || n.isEntrance())){
-					if ((Dungeon.depth == 1 && SPDSettings.intro())
-							|| (Dungeon.depth == 2 && !Document.ADVENTURERS_GUIDE.isPageFound(Document.GUIDE_SEARCHING))) {
-						d.type = Room.Door.Type.HIDDEN;
-					}
 				}
 
 				switch (d.type) {

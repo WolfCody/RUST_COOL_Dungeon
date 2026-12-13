@@ -49,6 +49,7 @@ public class Journal {
 		Catalog.restore( bundle );
 		Bestiary.restore( bundle );
 		Document.restore( bundle );
+		Document.unlockStarterGuidePages();
 		
 		loaded = true;
 	}

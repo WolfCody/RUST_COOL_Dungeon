@@ -258,16 +258,16 @@ public enum Document {
 	//pages and default states
 	static {
 		boolean debug = DeviceCompat.isDebug();
-		//hero gets these when guidebook is collected
-		ADVENTURERS_GUIDE.pagesStates.put(GUIDE_INTRO,          debug ? READ : NOT_FOUND);
-		ADVENTURERS_GUIDE.pagesStates.put(GUIDE_EXAMINING,      debug ? READ : NOT_FOUND);
-		ADVENTURERS_GUIDE.pagesStates.put(GUIDE_SURPRISE_ATKS,  debug ? READ : NOT_FOUND);
-		ADVENTURERS_GUIDE.pagesStates.put(GUIDE_IDING,          debug ? READ : NOT_FOUND);
-		ADVENTURERS_GUIDE.pagesStates.put(GUIDE_FOOD,           debug ? READ : NOT_FOUND);
-		ADVENTURERS_GUIDE.pagesStates.put(GUIDE_ALCHEMY,        debug ? READ : NOT_FOUND);
-		ADVENTURERS_GUIDE.pagesStates.put(GUIDE_DIEING,         debug ? READ : NOT_FOUND);
+		// Starter reference pages are available without a world pickup.
+		ADVENTURERS_GUIDE.pagesStates.put(GUIDE_INTRO,          debug ? READ : FOUND);
+		ADVENTURERS_GUIDE.pagesStates.put(GUIDE_EXAMINING,      debug ? READ : FOUND);
+		ADVENTURERS_GUIDE.pagesStates.put(GUIDE_SURPRISE_ATKS,  debug ? READ : FOUND);
+		ADVENTURERS_GUIDE.pagesStates.put(GUIDE_IDING,          debug ? READ : FOUND);
+		ADVENTURERS_GUIDE.pagesStates.put(GUIDE_FOOD,           debug ? READ : FOUND);
+		ADVENTURERS_GUIDE.pagesStates.put(GUIDE_ALCHEMY,        debug ? READ : FOUND);
+		ADVENTURERS_GUIDE.pagesStates.put(GUIDE_DIEING,         debug ? READ : FOUND);
 		//given in sewers
-		ADVENTURERS_GUIDE.pagesStates.put(GUIDE_SEARCHING,      debug ? READ : NOT_FOUND);
+		ADVENTURERS_GUIDE.pagesStates.put(GUIDE_SEARCHING,      debug ? READ : FOUND);
 		ADVENTURERS_GUIDE.pagesStates.put("Strength",           debug ? READ : NOT_FOUND);
 		ADVENTURERS_GUIDE.pagesStates.put("Upgrades",           debug ? READ : NOT_FOUND);
 		ADVENTURERS_GUIDE.pagesStates.put("Looting",            debug ? READ : NOT_FOUND);
@@ -372,6 +372,18 @@ public enum Document {
 						doc.pagesStates.put(page, pagesBundle.getInt(page));
 					}
 				}
+			}
+		}
+	}
+
+	/** Restore starter pages for old journals without marking them read or
+	 * triggering a pickup, tutorial or badge notification during startup. */
+	static void unlockStarterGuidePages() {
+		for (String page : new String[]{GUIDE_INTRO, GUIDE_EXAMINING, GUIDE_SURPRISE_ATKS,
+				GUIDE_IDING, GUIDE_FOOD, GUIDE_ALCHEMY, GUIDE_DIEING, GUIDE_SEARCHING}) {
+			if (!ADVENTURERS_GUIDE.isPageFound(page)) {
+				ADVENTURERS_GUIDE.pagesStates.put(page, FOUND);
+				Journal.saveNeeded = true;
 			}
 		}
 	}
