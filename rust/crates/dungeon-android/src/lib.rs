@@ -15,6 +15,8 @@ mod room_placement_jni;
 mod shadow_jni;
 mod viewmodel_jni;
 
+mod regular_level_jni;
+
 use dungeon_core::{
     bleeding,
     blob_effects::{

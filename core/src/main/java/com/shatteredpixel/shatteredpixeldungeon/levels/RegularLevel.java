@@ -81,6 +81,7 @@ import com.shatteredpixel.shatteredpixeldungeon.levels.traps.PitfallTrap;
 import com.shatteredpixel.shatteredpixeldungeon.levels.traps.Trap;
 import com.shatteredpixel.shatteredpixeldungeon.levels.traps.WornDartTrap;
 import com.shatteredpixel.shatteredpixeldungeon.mechanics.ShadowCaster;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RustLibrary;
 import com.watabou.utils.BArray;
 import com.watabou.utils.Bundle;
 import com.watabou.utils.PathFinder;
@@ -128,10 +129,8 @@ public abstract class RegularLevel extends Level {
 		initRooms.add( roomExit = ExitRoom.createExit());
 
 		//force max standard rooms and multiple by 1.5x for large levels
-		int standards = standardRooms(feeling == Feeling.LARGE);
-		if (feeling == Feeling.LARGE){
-			standards = (int)Math.ceil(standards * 1.5f);
-		}
+		RustLibrary.ensureLoaded();
+		int standards = nativeRoomCount(standardRooms(feeling == Feeling.LARGE), 0, feeling == Feeling.LARGE);
 		for (int i = 0; i < standards; i++) {
 			StandardRoom s;
 			do {
@@ -145,10 +144,7 @@ public abstract class RegularLevel extends Level {
 			initRooms.add(new ShopRoom());
 
 		//force max special rooms and add one more for large levels
-		int specials = specialRooms(feeling == Feeling.LARGE);
-		if (feeling == Feeling.LARGE){
-			specials++;
-		}
+		int specials = nativeRoomCount(specialRooms(feeling == Feeling.LARGE), 1, feeling == Feeling.LARGE);
 		SpecialRoom.initForFloor();
 		for (int i = 0; i < specials; i++) {
 			SpecialRoom s = SpecialRoom.createRoom();
@@ -156,9 +152,7 @@ public abstract class RegularLevel extends Level {
 			initRooms.add(s);
 		}
 		
-		int secrets = SecretRoom.secretsForFloor(Dungeon.depth);
-		//one additional secret for secret levels
-		if (feeling == Feeling.SECRETS) secrets++;
+		int secrets = nativeRoomCount(SecretRoom.secretsForFloor(Dungeon.depth), 2, feeling == Feeling.SECRETS);
 		for (int i = 0; i < secrets; i++) {
 			initRooms.add(SecretRoom.createRoom());
 		}
@@ -205,18 +199,18 @@ public abstract class RegularLevel extends Level {
 	
 	@Override
 	public int mobLimit() {
-		if (Dungeon.depth <= 1){
-			if (!Statistics.amuletObtained) return 0;
-			else                            return 10;
-		}
-
-		int mobs = 3 + Dungeon.depth % 5 + Random.Int(3);
-		if (feeling == Feeling.LARGE){
-			mobs = (int)Math.ceil(mobs * 1.33f);
-		}
-		return mobs;
+		RustLibrary.ensureLoaded();
+		return nativeMobLimit(Dungeon.depth, Statistics.amuletObtained, feeling == Feeling.LARGE);
 	}
-	
+
+	// JNI only: Rust determines counts while the campaign retains room/item factories.
+	private static native int nativeRoomCount(int count, int kind, boolean bonus);
+	private static native int nativeMobLimit(int depth, boolean amulet, boolean large);
+	private static native int nativeItemCount(boolean large, int roll);
+	private static native int nativeRosePetals(int depth, int alreadyDropped);
+	private static native float nativeGuideChance(int depth);
+	private static native int nativeSpyglassCount(float roll, float chance);
+
 	@Override
 	protected void createMobs() {
 		//on floor 1, 8 pre-set mobs are created so the player can get level 2.
@@ -382,11 +376,8 @@ public abstract class RegularLevel extends Level {
 	protected void createItems() {
 		
 		// drops 3/4/5 items 60%/30%/10% of the time
-		int nItems = 3 + Random.chances(new float[]{6, 3, 1});
-
-		if (feeling == Feeling.LARGE){
-			nItems += 2;
-		}
+		RustLibrary.ensureLoaded();
+		int nItems = nativeItemCount(feeling == Feeling.LARGE, Random.chances(new float[]{6, 3, 1}));
 		
 		for (int i=0; i < nItems; i++) {
 
@@ -512,7 +503,7 @@ public abstract class RegularLevel extends Level {
 			DriedRose rose = Dungeon.hero.belongings.getItem( DriedRose.class );
 			if (rose != null && rose.isIdentified() && !rose.cursed && Ghost.Quest.completed()){
 				//aim to drop 1 petal every 2 floors
-				int petalsNeeded = (int) Math.ceil((float)((Dungeon.depth / 2) - rose.droppedPetals) / 3);
+				int petalsNeeded = nativeRosePetals(Dungeon.depth, rose.droppedPetals);
 
 				for (int i=1; i <= petalsNeeded; i++) {
 					//the player may miss a single petal and still max their rose.
@@ -575,7 +566,7 @@ public abstract class RegularLevel extends Level {
 			missingPages.remove(Document.GUIDE_SEARCHING);
 
 			//chance to find a page is 0/25/50/75/100% for floors 1/2/3/4/5+
-			float dropChance = 0.25f*(Dungeon.depth-1);
+			float dropChance = nativeGuideChance(Dungeon.depth);
 			if (!missingPages.isEmpty() && Random.Float() < dropChance){
 				GuidePage p = new GuidePage();
 				p.page(missingPages.get(0));
@@ -683,7 +674,7 @@ public abstract class RegularLevel extends Level {
 
 		//extra spyglass loot
 		Random.pushGenerator(Random.Long());
-			int items = (int)(Random.Float() + CrackedSpyglass.extraLootChance());
+			int items = nativeSpyglassCount(Random.Float(), CrackedSpyglass.extraLootChance());
 			for (int i = 0; i < items; i++){
 				int cell = randomDropCell();
 				if (map[cell] == Terrain.HIGH_GRASS || map[cell] == Terrain.FURROWED_GRASS) {
