@@ -169,7 +169,9 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_buil
     secret: jboolean,
 ) -> jint {
     let result = (|| -> Result<jint, String> {
-        let len = env.get_array_length(&connectors).map_err(|e| e.to_string())? as usize;
+        let len = env
+            .get_array_length(&connectors)
+            .map_err(|e| e.to_string())? as usize;
         let connectors = super::read_boolean_array(&mut env, &connectors, len, "connectors")?;
         if connectors.is_empty() {
             return Ok(-1);

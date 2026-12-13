@@ -273,8 +273,8 @@ pub fn create_regular_branches<R: RegularBuilderRandom>(
             |length| Ok(random.borrow_mut().choose_branchable_index(length)),
             |index| {
                 let id = branchable[index];
-                let candidate = descriptor_copy(descriptors, id)
-                    .ok_or(RegularBuilderError::MissingRoom(id))?;
+                let candidate =
+                    descriptor_copy(descriptors, id).ok_or(RegularBuilderError::MissingRoom(id))?;
                 Ok(!target.is_secret || !candidate.is_connection_room)
             },
         )?
