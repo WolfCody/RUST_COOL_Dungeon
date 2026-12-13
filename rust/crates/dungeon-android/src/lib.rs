@@ -8,8 +8,10 @@ mod ballistica_jni;
 mod fps_runtime;
 mod game_mode;
 mod patch_jni;
-mod regular_level_jni;
+mod shadow_jni;
 mod viewmodel_jni;
+
+mod regular_level_jni;
 
 use dungeon_core::{
     bleeding,
