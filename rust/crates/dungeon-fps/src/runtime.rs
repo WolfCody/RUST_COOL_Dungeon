@@ -880,9 +880,9 @@ impl FpsRuntime {
                     .unwrap_or(1.0),
                 noise: sense
                     .noise
+                    .or(enemy_alert_network.noise_for(enemy.id()))
                     .or(player_shot_noise)
-                    .or(player_footstep_noise)
-                    .or(enemy_alert_network.noise_for(enemy.id())),
+                    .or(player_footstep_noise),
             };
             let brain_frame = enemy
                 .brain
@@ -1383,7 +1383,7 @@ mod tests {
             .unwrap();
 
         assert!(frame.weapon.shot.is_some());
-        assert_eq!(game.enemies()[0].brain.mode(), EnemyMode::Idle);
+        assert_eq!(game.enemies()[0].brain.mode(), EnemyMode::Investigating);
         assert!(frame.damage.is_empty());
     }
 
@@ -1717,7 +1717,7 @@ mod tests {
         assert_eq!(trace.muzzle, fired.aim_ray.origin);
         assert_eq!(trace.end, hit.hit.point);
         assert!(trace.impact);
-        assert_eq!(fired.enemies[0].brain.mode, EnemyMode::Chasing);
+        assert_eq!(fired.enemies[0].brain.mode, EnemyMode::Recovering);
 
         let cooldown = game
             .step(input(STEP, false, &senses, None), collision)

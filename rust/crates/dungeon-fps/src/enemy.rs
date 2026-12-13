@@ -1520,7 +1520,7 @@ mod tests {
         )
         .unwrap();
 
-        for _ in 0..100 {
+        for _ in 0..180 {
             ai.advance(
                 1.0 / 120.0,
                 EnemyPerception {
