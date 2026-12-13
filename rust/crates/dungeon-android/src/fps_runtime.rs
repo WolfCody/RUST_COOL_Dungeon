@@ -413,6 +413,7 @@ struct AndroidFpsSession {
     /// Per-cell opening animation; values are copied to reusable JNI frame data.
     door_progress: Vec<f32>,
     door_panel_data: Vec<f32>,
+    door_panel_revision: u32,
     base_height_field: HeightField,
     height_field: HeightField,
     world_mesh: WorldMesh,
@@ -927,6 +928,7 @@ impl AndroidFpsSession {
             impact_remaining: 0.0,
             door_progress,
             door_panel_data: Vec::with_capacity(door_panel_capacity),
+            door_panel_revision: 0,
             base_height_field,
             height_field,
             world_mesh,
@@ -1034,18 +1036,39 @@ impl AndroidFpsSession {
     }
 
     fn refresh_door_panel_data(&mut self) {
-        self.door_panel_data.clear();
-        for door in &self.world_mesh.door_panels {
+        let len = self.world_mesh.door_panels.len() * DOOR_PANEL_FLOAT_STRIDE;
+        let mut changed = self.door_panel_data.len() != len;
+        self.door_panel_data.resize(len, 0.0);
+        for (door, packed) in self
+            .world_mesh
+            .door_panels
+            .iter()
+            .zip(self.door_panel_data.chunks_exact_mut(DOOR_PANEL_FLOAT_STRIDE))
+        {
             let progress = self.door_progress.get(door.cell).copied().unwrap_or(0.0);
-            self.door_panel_data.extend_from_slice(&[
+            let next = [
                 door.x + 0.5,
                 door.y + 0.5,
                 door.floor + 0.035,
                 door.top,
                 door.along_y as u8 as f32,
                 progress.clamp(0.0, 1.0),
-            ]);
+            ];
+            if packed != next.as_slice() {
+                packed.copy_from_slice(&next);
+                changed = true;
+            }
         }
+        if changed {
+            self.door_panel_revision = self.door_panel_revision.wrapping_add(1);
+        }
+    }
+
+    // High 32 bits are the revision, low 32 bits the bounded array length.
+    // Keep the sign bit clear so -1 remains an unambiguous JNI error.
+    fn door_panel_version(&self) -> jlong {
+        (jlong::from(self.door_panel_revision & 0x7fff_ffff) << 32)
+            | self.door_panel_data.len() as jlong
     }
 
     fn sync_campaign_snapshot(&mut self, snapshot: CampaignSyncSnapshot) -> Result<(), String> {
@@ -3946,6 +3969,24 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     }
 }
 
+/// Read door revision and length in one JNI call; unchanged panels need no copy.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeDoorPanelVersion(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+) -> jlong {
+    let mut guard = sessions();
+    match get_session_mut(&mut guard, handle) {
+        Ok(session) => session.door_panel_version(),
+        Err(error) => {
+            throw_state(&mut env, error);
+            -1
+        }
+    }
+}
+
 /// Copy per-door world transforms and fixed-step open progress into a reusable Java array.
 #[allow(unsafe_code)]
 #[no_mangle]
@@ -4900,6 +4941,34 @@ mod tests {
             session.door_panel_data[panel_index * DOOR_PANEL_FLOAT_STRIDE + 5],
             0.0
         );
+    }
+
+    #[test]
+    fn door_snapshot_version_changes_only_when_packed_data_changes() {
+        let mut session = test_session();
+        let door = 3 * session.width + 3;
+        session.solid[door] = true;
+        session.tile_types[door] = DOOR_TILE;
+        session.rebuild_world_mesh().unwrap();
+        let closed = session.door_panel_version();
+        assert_eq!(closed as u32 as usize, session.door_panel_data.len());
+        session.refresh_door_panel_data();
+        assert_eq!(session.door_panel_version(), closed);
+
+        session.open_nearby_doors().unwrap();
+        session.door_progress[door] = 0.5;
+        session.refresh_door_panel_data();
+        let moving = session.door_panel_version();
+        assert_ne!(moving, closed);
+        assert_eq!(moving as u32, closed as u32);
+        session.refresh_door_panel_data();
+        assert_eq!(session.door_panel_version(), moving);
+
+        session.tile_types[door] = 1;
+        session.solid[door] = false;
+        session.rebuild_world_mesh().unwrap();
+        assert_ne!(session.door_panel_version(), moving);
+        assert_ne!(session.door_panel_version() as u32, moving as u32);
     }
 
     #[test]
