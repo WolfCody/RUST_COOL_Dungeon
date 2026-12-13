@@ -26,6 +26,9 @@ import com.shatteredpixel.shatteredpixeldungeon.items.bags.Bag;
 import com.shatteredpixel.shatteredpixeldungeon.items.OperatorRadio;
 import com.shatteredpixel.shatteredpixeldungeon.items.RadioMedkit;
 import com.shatteredpixel.shatteredpixeldungeon.items.EquipableItem;
+import com.shatteredpixel.shatteredpixeldungeon.items.KindOfWeapon;
+import com.shatteredpixel.shatteredpixeldungeon.items.KindofMisc;
+import com.shatteredpixel.shatteredpixeldungeon.items.armor.Armor;
 import com.shatteredpixel.shatteredpixeldungeon.GamesInProgress;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.AscensionChallenge;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Buff;
@@ -37,6 +40,7 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Vulnerable;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Weakness;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroClass;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
 import com.shatteredpixel.shatteredpixeldungeon.items.Amulet;
 import com.shatteredpixel.shatteredpixeldungeon.levels.HallsBossLevel;
@@ -52,6 +56,7 @@ import com.shatteredpixel.shatteredpixeldungeon.utils.RustGameModeBridge;
 import com.shatteredpixel.shatteredpixeldungeon.Chrome;
 import com.shatteredpixel.shatteredpixeldungeon.ShatteredPixelDungeon;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
+import com.shatteredpixel.shatteredpixeldungeon.sprites.HeroSprite;
 import com.shatteredpixel.shatteredpixeldungeon.ui.StyledButton;
 import com.shatteredpixel.shatteredpixeldungeon.ui.RenderedTextBlock;
 import com.watabou.input.PointerEvent;
@@ -161,6 +166,7 @@ public final class RustFpsScene extends PixelScene {
     private final java.util.ArrayList<Bag> backpackBagStack = new java.util.ArrayList<>();
     private int selectedBackpackIndex = -1;
     private String backpackStatus = "SELECT AN ITEM";
+    private Item assigningQuickSlotItem;
     // Short-lived tactical HUD feedback; gameplay state remains Rust-authoritative.
     private float previousHudHp = -1.0f;
     private final float[] previousEnemyHp = new float[RustFpsBridge.MAX_ENEMIES];
@@ -495,8 +501,14 @@ public final class RustFpsScene extends PixelScene {
             }
         } else if (item instanceof RadioMedkit) {
             useRadioMedkitInternal((RadioMedkit)item);
+        } else if (item instanceof EquipableItem) {
+            if (equipCampaignItem((EquipableItem)item)) {
+                radioShopStatus = backpackStatus;
+            } else {
+                radioShopStatus = backpackStatus;
+            }
         } else if (item != null) {
-            radioShopStatus = "THIS ITEM STILL USES THE 2D CAMPAIGN INTERFACE";
+            radioShopStatus = "NO SAFE FPS ACTION FOR THIS QUICK SLOT ITEM";
         }
     }
 
@@ -1039,6 +1051,177 @@ public final class RustFpsScene extends PixelScene {
         return false;
     }
 
+    private boolean isRootBackpackView() {
+        return Dungeon.hero != null && Dungeon.hero.belongings != null
+                && backpackView == Dungeon.hero.belongings.backpack
+                && backpackBagStack.isEmpty();
+    }
+
+    private int equippedItemCount() {
+        if (!isRootBackpackView()) return 0;
+        int count = 0;
+        if (Dungeon.hero.belongings.weapon != null) count++;
+        if (Dungeon.hero.belongings.armor != null) count++;
+        if (Dungeon.hero.belongings.artifact != null) count++;
+        if (Dungeon.hero.belongings.misc != null) count++;
+        if (Dungeon.hero.belongings.ring != null) count++;
+        if (Dungeon.hero.belongings.secondWep != null) count++;
+        return count;
+    }
+
+    private Item equippedItemAt(int index) {
+        if (!isRootBackpackView() || index < 0) return null;
+        int current = 0;
+        Item[] equipment = {
+                Dungeon.hero.belongings.weapon,
+                Dungeon.hero.belongings.armor,
+                Dungeon.hero.belongings.artifact,
+                Dungeon.hero.belongings.misc,
+                Dungeon.hero.belongings.ring,
+                Dungeon.hero.belongings.secondWep
+        };
+        for (Item item : equipment) {
+            if (item != null) {
+                if (current == index) return item;
+                current++;
+            }
+        }
+        return null;
+    }
+
+    private int backpackDisplayCount() {
+        return backpackView == null ? 0 : backpackView.items.size() + equippedItemCount();
+    }
+
+    private Item backpackDisplayItemAt(int index) {
+        if (backpackView == null || index < 0) return null;
+        int worn = equippedItemCount();
+        if (index < worn) return equippedItemAt(index);
+        int bagIndex = index - worn;
+        return bagIndex < backpackView.items.size() ? backpackView.items.get(bagIndex) : null;
+    }
+
+    private boolean assignSelectedItemToQuickSlot(int slot) {
+        Item item = selectedBackpackItem();
+        if (slot < 0 || slot >= QuickSlot.SIZE || item == null
+                || Dungeon.hero == null || Dungeon.hero.belongings == null
+                || !Dungeon.hero.belongings.contains(item)) {
+            backpackStatus = "ITEM IS NO LONGER IN YOUR INVENTORY";
+            assigningQuickSlotItem = null;
+            return false;
+        }
+        Dungeon.quickslot.setSlot(slot, item);
+        Item.updateQuickslot();
+        assigningQuickSlotItem = null;
+        backpackStatus = "ASSIGNED TO QUICK SLOT " + (slot + 1);
+        return true;
+    }
+
+    private void equipSelectedBackpackItem() {
+        Item item = selectedBackpackItem();
+        if (!(item instanceof EquipableItem) || Dungeon.hero == null) {
+            backpackStatus = "SELECT EQUIPMENT FIRST";
+            return;
+        }
+        equipCampaignItem((EquipableItem)item);
+    }
+
+    /**
+     * Use only direct campaign equipment APIs that do not open legacy choice
+     * windows. The old turn queue is not ticked while Rust owns the FPS scene.
+     */
+    private boolean equipCampaignItem(EquipableItem item) {
+        Hero hero = Dungeon.hero;
+        if (item == null || hero == null || hero.belongings == null
+                || Dungeon.level == null || !hero.isAlive()) {
+            backpackStatus = "NO ACTIVE CAMPAIGN OPERATOR";
+            return false;
+        }
+
+        int ownQuickSlot = Dungeon.quickslot.getSlot(item);
+        int replacedQuickSlot = -1;
+        boolean success;
+        if (item.isEquipped(hero)) {
+            success = item.doUnequip(hero, true, false);
+            if (!success) {
+                backpackStatus = "CANNOT UNEQUIP / CURSED OR SLOT BLOCKED";
+                return false;
+            }
+            if (ownQuickSlot >= 0) Dungeon.quickslot.setSlot(ownQuickSlot, item);
+            Item.updateQuickslot();
+            backpackStatus = "EQUIPMENT STORED IN FIELD PACK";
+            selectedBackpackIndex = -1;
+            assigningQuickSlotItem = null;
+            return true;
+        }
+
+        if (item instanceof KindOfWeapon) {
+            KindOfWeapon weapon = (KindOfWeapon)item;
+            replacedQuickSlot = hero.belongings.weapon == null
+                    ? -1 : Dungeon.quickslot.getSlot(hero.belongings.weapon);
+            success = weapon.doEquip(hero);
+        } else if (item instanceof Armor) {
+            Armor armor = (Armor)item;
+            Armor oldArmor = hero.belongings.armor;
+            if (!(hero.sprite instanceof HeroSprite)) {
+                backpackStatus = "ARMOR CANNOT BE EQUIPPED WITHOUT CAMPAIGN SPRITE";
+                return false;
+            }
+            // Armor.doEquip may open a seal-transfer WndOptions window. FPS mode
+            // has no turn-based window stack, so refuse that one special case.
+            if (hero.heroClass == HeroClass.WARRIOR && armor.checkSeal() == null
+                    && oldArmor != null && oldArmor.checkSeal() != null) {
+                backpackStatus = "SEAL TRANSFER REQUIRES THE 2D INVENTORY";
+                return false;
+            }
+            replacedQuickSlot = oldArmor == null ? -1 : Dungeon.quickslot.getSlot(oldArmor);
+            success = armor.doEquip(hero);
+        } else if (item instanceof KindofMisc) {
+            KindofMisc misc = (KindofMisc)item;
+            boolean wouldOpenSwapWindow = false;
+            if (misc instanceof com.shatteredpixel.shatteredpixeldungeon.items.artifacts.Artifact) {
+                wouldOpenSwapWindow = hero.belongings.artifact != null
+                        && hero.belongings.misc != null
+                        && !(hero.belongings.misc instanceof com.shatteredpixel.shatteredpixeldungeon.items.rings.Ring
+                        && hero.belongings.ring == null);
+                Item displaced = hero.belongings.misc != null
+                        ? hero.belongings.misc : hero.belongings.artifact;
+                replacedQuickSlot = displaced == null ? -1 : Dungeon.quickslot.getSlot(displaced);
+            } else if (misc instanceof com.shatteredpixel.shatteredpixeldungeon.items.rings.Ring) {
+                wouldOpenSwapWindow = hero.belongings.misc != null
+                        && hero.belongings.ring != null
+                        && !(hero.belongings.misc instanceof com.shatteredpixel.shatteredpixeldungeon.items.artifacts.Artifact
+                        && hero.belongings.artifact == null);
+                Item displaced = hero.belongings.misc != null
+                        ? hero.belongings.misc : hero.belongings.ring;
+                replacedQuickSlot = displaced == null ? -1 : Dungeon.quickslot.getSlot(displaced);
+            }
+            if (wouldOpenSwapWindow) {
+                backpackStatus = "MISC SLOT FULL / REARRANGE IN 2D INVENTORY";
+                return false;
+            }
+            success = misc.doEquip(hero);
+        } else {
+            backpackStatus = "THIS EQUIPMENT TYPE HAS NO FPS ADAPTER";
+            return false;
+        }
+
+        if (!success) {
+            backpackStatus = "EQUIP FAILED / CHECK CURSE OR SLOT";
+            return false;
+        }
+        if (ownQuickSlot >= 0) {
+            Dungeon.quickslot.setSlot(ownQuickSlot, item);
+        } else if (replacedQuickSlot >= 0 && item.defaultAction() != null) {
+            Dungeon.quickslot.setSlot(replacedQuickSlot, item);
+        }
+        Item.updateQuickslot();
+        selectedBackpackIndex = -1;
+        assigningQuickSlotItem = null;
+        backpackStatus = "EQUIPPED: " + item.name().toUpperCase(java.util.Locale.ROOT);
+        return true;
+    }
+
     private boolean handleBackpackTap(int screenX, int screenY, float width, float height) {
         if (Dungeon.hero == null || Dungeon.hero.belongings == null
                 || Dungeon.level == null || backpackView == null) {
@@ -1059,22 +1242,36 @@ public final class RustFpsScene extends PixelScene {
         float buttonHeight = 29.0f * uiScale;
         if (bottomY >= buttonY && bottomY <= buttonY + buttonHeight) {
             float relativeX = (screenX - panelX) / panelWidth;
-            if (relativeX < 0.25f) {
+            if (relativeX < 0.20f) {
                 useSelectedBackpackItem();
-            } else if (relativeX < 0.50f) {
+            } else if (relativeX < 0.40f) {
+                equipSelectedBackpackItem();
+            } else if (relativeX < 0.60f) {
                 dropSelectedBackpackItem();
-            } else if (relativeX < 0.75f) {
-                openSelectedBackpackBag();
-            } else {
-                if (!backpackBagStack.isEmpty()) {
-                    backpackView = backpackBagStack.remove(backpackBagStack.size() - 1);
-                    selectedBackpackIndex = -1;
-                    backpackScrollOffset = 0;
-                    backpackStatus = "RETURNED TO " + backpackView.name().toUpperCase(java.util.Locale.ROOT);
+            } else if (relativeX < 0.80f) {
+                Item selected = selectedBackpackItem();
+                if (selected == null || !Dungeon.hero.belongings.contains(selected)) {
+                    backpackStatus = "SELECT AN ITEM FIRST";
                 } else {
-                    selectedBackpackIndex = -1;
-                    backpackStatus = "ROOT FIELD PACK";
+                    assigningQuickSlotItem = selected;
+                    backpackStatus = "TAP QUICK SLOT 1-" + QuickSlot.SIZE;
                 }
+            } else if (selectedBackpackItem() instanceof Bag
+                    && backpackView.items.contains(selectedBackpackItem())) {
+                openSelectedBackpackBag();
+            } else if (!backpackBagStack.isEmpty()) {
+                backpackView = backpackBagStack.remove(backpackBagStack.size() - 1);
+                selectedBackpackIndex = -1;
+                backpackScrollOffset = 0;
+                assigningQuickSlotItem = null;
+                backpackStatus = "RETURNED TO " + backpackView.name().toUpperCase(java.util.Locale.ROOT);
+            } else {
+                inventoryOpen = false;
+                assigningQuickSlotItem = null;
+                backpackBagStack.clear();
+                backpackView = null;
+                selectedBackpackIndex = -1;
+                backpackStatus = "FIELD PACK CLOSED";
             }
             return true;
         }
@@ -1083,10 +1280,11 @@ public final class RustFpsScene extends PixelScene {
         float firstRowY = panelY + panelHeight - 91.0f * uiScale;
         int row = (int)Math.floor((firstRowY + 17.0f * uiScale - bottomY) / rowHeight);
         int index = backpackScrollOffset + row;
-        if (row >= 0 && index >= 0 && index < backpackView.items.size()) {
+        if (row >= 0 && index >= 0 && index < backpackDisplayCount()) {
             selectedBackpackIndex = index;
-            Item selected = backpackView.items.get(index);
-            backpackStatus = selected.name().toUpperCase(java.util.Locale.ROOT);
+            Item selected = backpackDisplayItemAt(index);
+            assigningQuickSlotItem = null;
+            backpackStatus = selected == null ? "SELECT AN ITEM" : selected.name().toUpperCase(java.util.Locale.ROOT);
             return true;
         }
         return true;
@@ -1094,10 +1292,10 @@ public final class RustFpsScene extends PixelScene {
 
     private Item selectedBackpackItem() {
         if (backpackView == null || selectedBackpackIndex < 0
-                || selectedBackpackIndex >= backpackView.items.size()) {
+                || selectedBackpackIndex >= backpackDisplayCount()) {
             return null;
         }
-        return backpackView.items.get(selectedBackpackIndex);
+        return backpackDisplayItemAt(selectedBackpackIndex);
     }
 
     private void useSelectedBackpackItem() {
@@ -1112,30 +1310,45 @@ public final class RustFpsScene extends PixelScene {
             selectedBackpackIndex = -1;
             backpackStatus = radioShopStatus;
         } else {
-            // Generic legacy item actions can open turn-based targeting windows or
-            // spend actor turns. Keep them disabled until they have explicit FPS adapters.
+            // Legacy consumables, wands and thrown items can open targeting windows,
+            // play 2D-only effects, or spend an actor turn. They stay gated until an
+            // item-specific real-time adapter is implemented.
             backpackStatus = "NO SAFE FPS USE ACTION FOR THIS ITEM";
         }
     }
 
     private void dropSelectedBackpackItem() {
         Item item = selectedBackpackItem();
-        if (item == null || Dungeon.hero == null || backpackView == null
-                || !backpackView.items.contains(item)) {
+        if (item == null || Dungeon.hero == null || backpackView == null) {
             backpackStatus = "SELECT AN ITEM FIRST";
             return;
         }
-        Item dropped = item.detachAll(backpackView);
-        if (dropped == null) {
-            backpackStatus = "ITEM COULD NOT BE DETACHED";
-            return;
+        Hero hero = Dungeon.hero;
+        if (item instanceof EquipableItem && item.isEquipped(hero)) {
+            if (!((EquipableItem)item).doUnequip(hero, true, false)) {
+                backpackStatus = "CANNOT DROP / CURSED EQUIPMENT";
+                return;
+            }
         }
-        Heap heap = Dungeon.level.drop(dropped, Dungeon.hero.pos);
-        if (heap != null && heap.sprite != null) {
-            heap.sprite.drop(Dungeon.hero.pos);
+
+        // A full backpack causes EquipableItem.doUnequip() to place the item
+        // directly on the floor. Do not detach or drop it a second time.
+        if (backpackView.items.contains(item)) {
+            Item dropped = item.detachAll(backpackView);
+            if (dropped == null) {
+                backpackStatus = "ITEM COULD NOT BE DETACHED";
+                return;
+            }
+            Heap heap = Dungeon.level.drop(dropped, hero.pos);
+            if (heap != null && heap.sprite != null) {
+                heap.sprite.drop(hero.pos);
+            }
+            backpackStatus = "ITEM DROPPED";
+        } else {
+            backpackStatus = "ITEM DROPPED / PACK WAS FULL";
         }
         selectedBackpackIndex = -1;
-        backpackStatus = "ITEM DROPPED";
+        assigningQuickSlotItem = null;
         Item.updateQuickslot();
         if (bridge != null) {
             float[] state = bridge.state();
@@ -1146,7 +1359,7 @@ public final class RustFpsScene extends PixelScene {
 
     private void openSelectedBackpackBag() {
         Item item = selectedBackpackItem();
-        if (!(item instanceof Bag)) {
+        if (!(item instanceof Bag) || backpackView == null || !backpackView.items.contains(item)) {
             backpackStatus = "SELECT A CONTAINER";
             return;
         }
@@ -1155,6 +1368,7 @@ public final class RustFpsScene extends PixelScene {
         backpackView = bag;
         selectedBackpackIndex = -1;
         backpackScrollOffset = 0;
+        assigningQuickSlotItem = null;
         backpackStatus = "OPENED " + bag.name().toUpperCase(java.util.Locale.ROOT);
     }
 
@@ -1585,7 +1799,15 @@ public final class RustFpsScene extends PixelScene {
             }
             int quickSlot = quickSlotAt(screenX, screenY, fpsRadioTouchWidth, fpsRadioTouchHeight);
             if (quickSlot >= 0) {
-                useFpsQuickSlot(quickSlot);
+                if (inventoryOpen) {
+                    if (assigningQuickSlotItem != null) {
+                        assignSelectedItemToQuickSlot(quickSlot);
+                    } else {
+                        backpackStatus = "CLOSE FIELD PACK TO USE QUICK SLOTS";
+                    }
+                } else {
+                    useFpsQuickSlot(quickSlot);
+                }
                 return true;
             }
 
@@ -1615,6 +1837,7 @@ public final class RustFpsScene extends PixelScene {
             if (hitHudButton(screenX, screenY, width, height,
                     BACKPACK_X, BACKPACK_TOP, BACKPACK_WIDTH, BACKPACK_HEIGHT)) {
                 inventoryOpen = !inventoryOpen;
+                assigningQuickSlotItem = null;
                 if (inventoryOpen) {
                     backpackView = Dungeon.hero != null && Dungeon.hero.belongings != null
                             ? Dungeon.hero.belongings.backpack : null;
@@ -2588,10 +2811,12 @@ public final class RustFpsScene extends PixelScene {
             float[] state = bridge.state();
             // Campaign inventory remains authoritative in the original Hero/Bag model.
             // Read it live so pickups, drops and stack merges are reflected immediately.
-            int count = backpackView != null
+            int packCount = backpackView != null
                     ? backpackView.items.size()
                     : Math.max(0, Math.min(RustFpsBridge.MAX_BACKPACK_ITEMS,
                             (int)state[RustFpsBridge.BACKPACK_COUNT]));
+            int wornCount = equippedItemCount();
+            int count = backpackView != null ? backpackDisplayCount() : packCount;
             int capacity = backpackView != null ? backpackView.capacity()
                     : Math.max(0, (int)state[RustFpsBridge.BACKPACK_CAPACITY]);
             float uiScale = Math.max(1.0f, height / 360.0f);
@@ -2639,11 +2864,13 @@ public final class RustFpsScene extends PixelScene {
             font.draw(batch, "FIELD PACK", panelX + 22.0f * uiScale,
                     panelY + panelHeight - 29.0f * uiScale);
             font.setColor(new Color(0.68f, 0.66f, 0.59f, 1.0f));
-            font.draw(batch, count + " / " + capacity + " SLOTS",
-                    panelX + panelWidth - 150.0f * uiScale,
+            font.draw(batch, packCount + "/" + capacity + " PACK  /  " + wornCount + " WORN",
+                    panelX + panelWidth - 188.0f * uiScale,
                     panelY + panelHeight - 29.0f * uiScale);
             font.setColor(new Color(0.48f, 0.49f, 0.46f, 1.0f));
-            font.draw(batch, "LIVE CAMPAIGN INVENTORY  /  SWIPE TO SCROLL",
+            font.draw(batch, backpackBagStack.isEmpty()
+                            ? "CAMPAIGN PACK + EQUIPPED GEAR  /  SWIPE TO SCROLL"
+                            : "CONTAINER CONTENTS  /  SWIPE TO SCROLL",
                     panelX + 22.0f * uiScale, panelY + panelHeight - 52.0f * uiScale);
 
             for (int row = 0; row < visibleRows; row++) {
@@ -2652,8 +2879,9 @@ public final class RustFpsScene extends PixelScene {
                 String name;
                 int quantity;
                 boolean bag;
+                Item displayedItem = backpackView != null ? backpackDisplayItemAt(i) : null;
                 if (backpackView != null) {
-                    Item item = backpackView.items.get(i);
+                    Item item = displayedItem;
                     name = item.name();
                     quantity = Math.max(1, item.quantity());
                     bag = item instanceof Bag;
@@ -2666,15 +2894,20 @@ public final class RustFpsScene extends PixelScene {
                 }
                 if (name.length() > 34) name = name.substring(0, 31) + "...";
                 float rowY = firstRowY - row * rowHeight;
-                if (backpackView != null && i == selectedBackpackIndex) {
+                boolean selectedRow = backpackView != null && i == selectedBackpackIndex;
+                boolean wornRow = displayedItem instanceof EquipableItem
+                        && displayedItem.isEquipped(Dungeon.hero);
+                if (selectedRow) {
                     font.setColor(new Color(0.72f, 0.55f, 0.31f, 1.0f));
+                } else if (wornRow) {
+                    font.setColor(new Color(0.73f, 0.65f, 0.47f, 0.96f));
                 } else {
                     font.setColor(new Color(0.58f, 0.58f, 0.53f, 0.96f));
                 }
                 font.draw(batch, String.format(java.util.Locale.ROOT, "%02d", i + 1),
                         panelX + 23.0f * uiScale, rowY);
                 font.setColor(new Color(0.85f, 0.83f, 0.77f, 1.0f));
-                font.draw(batch, name + (bag ? "  [CONTAINER]" : ""),
+                font.draw(batch, name + (wornRow ? "  [WORN]" : bag ? "  [CONTAINER]" : ""),
                         panelX + 62.0f * uiScale, rowY);
                 font.setColor(new Color(0.73f, 0.68f, 0.56f, 1.0f));
                 if (quantity > 1) {
@@ -2707,13 +2940,18 @@ public final class RustFpsScene extends PixelScene {
                         panelY + 18.0f * uiScale);
             }
             batch.end();
+            String lastAction = selectedBackpackItem() instanceof Bag
+                    && backpackView != null && backpackView.items.contains(selectedBackpackItem())
+                    ? "OPEN" : !backpackBagStack.isEmpty() ? "BACK" : "CLOSE";
+            String[] actionLabels = {"USE", "EQUIP", "DROP", "SLOT", lastAction};
             shapes.begin(ShapeRenderer.ShapeType.Filled);
             float actionY = panelY + 9.0f * uiScale;
-            float actionWidth = (panelWidth - 30.0f * uiScale) / 4.0f;
-            String[] actionLabels = {"USE", "DROP", "OPEN", "BACK"};
+            float actionGap = 4.0f * uiScale;
+            float actionWidth = (panelWidth - 12.0f * uiScale
+                    - actionGap * (actionLabels.length - 1)) / actionLabels.length;
             for (int action = 0; action < actionLabels.length; action++) {
                 float actionX = panelX + 6.0f * uiScale
-                        + action * (actionWidth + 6.0f * uiScale);
+                        + action * (actionWidth + actionGap);
                 shapes.setColor(0.045f, 0.048f, 0.050f, 0.98f);
                 shapes.rect(actionX, actionY, actionWidth, 29.0f * uiScale);
                 shapes.setColor(0.34f, 0.31f, 0.26f, 0.90f);
@@ -2723,9 +2961,9 @@ public final class RustFpsScene extends PixelScene {
             batch.begin();
             for (int action = 0; action < actionLabels.length; action++) {
                 float actionX = panelX + 6.0f * uiScale
-                        + action * (actionWidth + 6.0f * uiScale);
+                        + action * (actionWidth + actionGap);
                 font.setColor(new Color(0.82f, 0.78f, 0.69f, 1.0f));
-                font.draw(batch, actionLabels[action], actionX + 8.0f * uiScale,
+                font.draw(batch, actionLabels[action], actionX + 4.0f * uiScale,
                         actionY + 19.0f * uiScale);
             }
             batch.end();
