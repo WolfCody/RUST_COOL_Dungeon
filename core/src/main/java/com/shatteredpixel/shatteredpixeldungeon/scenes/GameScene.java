@@ -449,6 +449,17 @@ public class GameScene extends PixelScene {
 			screentop--; //on mobile UI, if we render in fullscreen, clip the top 1px;
 		}
 
+		float menuBackdropTop = 0;
+		if (AlphaTestCredit.visibleInBuild()) {
+			// Reserve a row above the HUD in test builds only.
+			float creditTop = Math.max(screentop, insets.top) + 1;
+			float creditHeight = 8;
+			float creditWidth = Math.max(1, uiCamera.width - insets.left - insets.right - 4);
+			add(AlphaTestCredit.create(uiCamera, insets.left + 2, creditTop, creditWidth, creditHeight));
+			screentop = creditTop + creditHeight + 1;
+			menuBackdropTop = screentop;
+		}
+
 		menu = new MenuPane();
 		menu.camera = uiCamera;
 		menu.setPos( menuBarMaxLeft, screentop);
@@ -458,10 +469,11 @@ public class GameScene extends PixelScene {
 		if (extraRight > 0){
 			SkinnedBlock bar = new SkinnedBlock(extraRight, 20, TextureCache.createSolid(0x88000000));
 			bar.x = uiCamera.width - extraRight;
+			bar.y = menuBackdropTop;
 			bar.camera = uiCamera;
 			add(bar);
 
-			PointerArea blocker = new PointerArea(uiCamera.width - extraRight, 0, extraRight, 20);
+			PointerArea blocker = new PointerArea(uiCamera.width - extraRight, menuBackdropTop, extraRight, 20);
 			blocker.camera = uiCamera;
 			add(blocker);
 		}
