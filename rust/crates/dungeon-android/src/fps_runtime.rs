@@ -36,6 +36,54 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
+#[path = "surface_vehicle.rs"]
+mod surface_vehicle;
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeStepSurfaceVehicle(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    pose: JFloatArray<'_>,
+    blocked: JBooleanArray<'_>,
+    width: jint,
+    height: jint,
+    seconds: jfloat,
+    throttle: jfloat,
+    steering: jfloat,
+) -> jboolean {
+    if width != 25 || height != 19 {
+        return 0;
+    }
+    let area = (width * height) as usize;
+    if env.get_array_length(&pose).ok() != Some(4)
+        || env.get_array_length(&blocked).ok() != Some(area as i32)
+    {
+        return 0;
+    }
+    let mut state = [0.0; 4];
+    let mut obstacles = vec![0; area];
+    if env.get_float_array_region(&pose, 0, &mut state).is_err()
+        || env
+            .get_boolean_array_region(&blocked, 0, &mut obstacles)
+            .is_err()
+    {
+        return 0;
+    }
+    if !surface_vehicle::advance(
+        &mut state,
+        &obstacles,
+        width as usize,
+        height as usize,
+        seconds,
+        throttle,
+        steering,
+    ) {
+        return 0;
+    }
+    env.set_float_array_region(&pose, 0, &state).is_ok() as jboolean
+}
+
 const SHOT_TRACER_MUZZLE_VIEW_DEPTH: f32 = 0.14;
 const SIMULATION_HZ: u32 = 120;
 const MAX_FRAME_SECONDS: f64 = 0.25;

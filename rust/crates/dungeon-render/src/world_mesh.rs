@@ -355,7 +355,12 @@ pub fn build_campaign_grid_mesh(
     }
 
     if surface_car {
+        let start = vertices.len();
         append_surface_car(&mut vertices, floor_heights[4 * width + 10])?;
+        // Distinct movable-prop marker: Android extracts a separate opaque VBO.
+        for vertex in vertices[start..].chunks_exact_mut(WORLD_VERTEX_STRIDE) {
+            vertex[11] = 0.74;
+        }
     }
 
     Ok(WorldMesh {
@@ -1539,7 +1544,7 @@ mod tests {
         )
         .unwrap();
         let car = mesh.vertices.chunks_exact(WORLD_VERTEX_STRIDE).filter(|v| {
-            v[11] == PROP_MATERIAL && v[0] >= 10.0 && v[0] <= 14.0 && v[1] >= 4.0 && v[1] <= 6.0
+            v[11] == 0.74 && v[0] >= 10.0 && v[0] <= 14.0 && v[1] >= 4.0 && v[1] <= 6.0
         });
         let points: Vec<_> = car.collect();
         assert!(points.len() > 500 && points.len() < 2500);
@@ -1554,7 +1559,7 @@ mod tests {
         assert!(!dungeon
             .vertices
             .chunks_exact(WORLD_VERTEX_STRIDE)
-            .any(|v| { v[11] == PROP_MATERIAL && v[8] == CAR_WHITE[0] }));
+            .any(|v| { v[11] == 0.74 && v[8] == CAR_WHITE[0] }));
     }
 
     #[test]

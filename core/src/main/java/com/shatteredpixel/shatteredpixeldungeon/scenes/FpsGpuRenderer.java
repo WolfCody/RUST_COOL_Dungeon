@@ -383,6 +383,20 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private int ratShadowVertexCount;
 
     private Mesh worldMesh;
+    private Mesh surfaceCarMesh;
+    private int surfaceCarVertexCount;
+    private final Matrix4 surfaceCarMatrix = new Matrix4();
+    private boolean surfaceDriving;
+
+    public void setSurfaceVehiclePose(float[] pose) {
+        surfaceDriving = pose != null;
+        surfaceCarMatrix.idt();
+        if (pose != null) {
+            surfaceCarMatrix.translate(pose[0], pose[1], 0f);
+            surfaceCarMatrix.rotate(0f, 0f, 1f, (float)Math.toDegrees(pose[2]));
+            surfaceCarMatrix.translate(-12f, -5f, 0f);
+        }
+    }
     private Mesh enemyMesh;
     private Mesh itemMesh;
     private Mesh weaponMesh;
@@ -573,6 +587,16 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
             drawWorldMesh(worldMesh, worldVertexCount, worldCamera, flashPosition, flash,
                     flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f, true);
+            if (surfaceCarMesh != null) {
+                worldShader.begin();
+                try {
+                    setWorldUniforms(worldCamera, flashPosition, flash, flashlightPosition,
+                            flashlightDirection, flashlightIntensity, 0.075f, surfaceCarMatrix);
+                    surfaceCarMesh.render(worldShader, GL20.GL_TRIANGLES, 0, surfaceCarVertexCount);
+                } finally {
+                    worldShader.end();
+                }
+            }
             drawWorldMesh(enemyMesh, enemyVertexCount, worldCamera, flashPosition, flash,
                     flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f);
             drawRatBillboards(gl, flashlightPosition, flashlightDirection, flashlightIntensity);
@@ -588,17 +612,18 @@ public final class FpsGpuRenderer implements AutoCloseable {
             }
             // Draw the authoritative Rust shot segment before clearing depth for the
             // foreground weapon. The world depth buffer occludes the additive tracer.
-            drawTracer(gl, state);
-            drawImpactSparks(gl, state);
-            drawShellCasings(gl, state);
+            if (!surfaceDriving) {
+                drawTracer(gl, state);
+                drawImpactSparks(gl, state);
+                drawShellCasings(gl, state);
 
-            // A separate foreground depth pass: retain world colour, clear only
-            // depth, then depth-test the rifle and attached wolf paws together.
-            gl.glClear(GL30.GL_DEPTH_BUFFER_BIT);
-            drawWeaponMesh(weaponVertexCount, flashPosition, flash,
-                    flashlightPosition, flashlightDirection, flashlightIntensity);
-            if (flash > 0.015f) {
-                drawMuzzleFlash(gl, flashPosition, flash);
+                // Separate foreground depth pass for the on-foot viewmodel.
+                gl.glClear(GL30.GL_DEPTH_BUFFER_BIT);
+                drawWeaponMesh(weaponVertexCount, flashPosition, flash,
+                        flashlightPosition, flashlightDirection, flashlightIntensity);
+                if (flash > 0.015f) {
+                    drawMuzzleFlash(gl, flashPosition, flash);
+                }
             }
         } finally {
             sceneBuffer.end();
@@ -622,7 +647,37 @@ public final class FpsGpuRenderer implements AutoCloseable {
         if (vertexCount <= 0 || vertexCount > 500_000 || worldVertices.length % STRIDE != 0) {
             throw new IllegalArgumentException("Rust world mesh has an invalid vertex layout");
         }
-        float[] textured = textureWorldVertices(worldVertices, floorTileVisuals, wallTileVisuals);
+        // Split the Rust-authored movable prop from the immutable world VBO.
+        // Only a model matrix changes during driving; no per-frame mesh upload.
+        int carFloats = 0;
+        for (int i = 0; i < worldVertices.length; i += STRIDE) {
+            if (worldVertices[i + 11] == 0.74f) carFloats += STRIDE;
+        }
+        float[] terrain = worldVertices;
+        if (surfaceCarMesh != null) {
+            surfaceCarMesh.dispose();
+            surfaceCarMesh = null;
+        }
+        surfaceCarVertexCount = carFloats / STRIDE;
+        if (carFloats > 0) {
+            terrain = new float[worldVertices.length - carFloats];
+            float[] car = new float[carFloats];
+            int ti = 0, ci = 0;
+            for (int i = 0; i < worldVertices.length; i += STRIDE) {
+                if (worldVertices[i + 11] == 0.74f) {
+                    System.arraycopy(worldVertices, i, car, ci, STRIDE);
+                    car[ci + 11] = 1f;
+                    ci += STRIDE;
+                } else {
+                    System.arraycopy(worldVertices, i, terrain, ti, STRIDE);
+                    ti += STRIDE;
+                }
+            }
+            surfaceCarMesh = createWorldMesh(surfaceCarVertexCount);
+            uploadVertices(surfaceCarMesh, car, car.length);
+        }
+        float[] textured = textureWorldVertices(terrain, floorTileVisuals, wallTileVisuals);
+        vertexCount = terrain.length / STRIDE;
         if (worldMesh != null) {
             worldMesh.dispose();
         }
@@ -2799,6 +2854,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
     @Override
     public void close() {
+        if (surfaceCarMesh != null) surfaceCarMesh.dispose();
         if (worldMesh != null) {
             worldMesh.dispose();
         }
