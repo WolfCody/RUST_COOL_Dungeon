@@ -899,6 +899,56 @@ impl FpsRuntime {
     }
 }
 
+/// Suppress living enemies close to the visible hitscan segment. The
+/// segment ends at the first target or blocking wall, so actors behind an
+/// impact and enemies protected by cover cannot react to the shot.
+fn suppress_enemies_near_shot_path(
+    enemies: &mut [FpsEnemyUnit],
+    ray: AimRay,
+    max_range: f32,
+    wall_distance: Option<f32>,
+    first_impact: Option<ShotImpact>,
+) {
+    let Ok(direction) = ray.direction.normalized() else {
+        return;
+    };
+    let mut segment_end = wall_distance.unwrap_or(max_range).min(max_range);
+    if let Some(impact) = first_impact {
+        segment_end = segment_end.min(impact.hit.distance);
+    }
+    if !segment_end.is_finite() || segment_end <= 0.0 {
+        return;
+    }
+
+    const SUPPRESSION_MARGIN: f32 = 0.55;
+    const RECOVERY_SECONDS: f32 = 0.42;
+    let hit_target = first_impact.map(|impact| impact.hit.target_id);
+    for enemy in enemies {
+        if !enemy.health.vitals().is_alive() || Some(enemy.id()) == hit_target {
+            continue;
+        }
+        let hitbox = enemy.hitbox();
+        let dx = hitbox.center.x - ray.origin.x;
+        let dy = hitbox.center.y - ray.origin.y;
+        let dz = hitbox.center.z - ray.origin.z;
+        let along = dx * direction.x + dy * direction.y + dz * direction.z;
+        if !(0.0..=segment_end).contains(&along) {
+            continue;
+        }
+        let closest_x = ray.origin.x + direction.x * along;
+        let closest_y = ray.origin.y + direction.y * along;
+        let closest_z = ray.origin.z + direction.z * along;
+        let offset_x = hitbox.center.x - closest_x;
+        let offset_y = hitbox.center.y - closest_y;
+        let offset_z = hitbox.center.z - closest_z;
+        let radius = hitbox.radius + SUPPRESSION_MARGIN;
+        let distance_squared = offset_x * offset_x + offset_y * offset_y + offset_z * offset_z;
+        if distance_squared <= radius * radius {
+            enemy.brain.apply_suppression(RECOVERY_SECONDS);
+        }
+    }
+}
+
 /// Apply a precision bonus when the confirmed hitscan point enters the
 /// upper 28% of an enemy's vertical hit volume. This uses the exact same
 /// wall-occluded hit result as ordinary damage, so it cannot bypass cover.
