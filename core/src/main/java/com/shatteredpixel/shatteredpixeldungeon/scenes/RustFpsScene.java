@@ -59,6 +59,7 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.Shopkeeper;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.TownResident;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.TownServices;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RoseQuest;
+import com.shatteredpixel.shatteredpixeldungeon.windows.WndRoseVignette;
 import com.shatteredpixel.shatteredpixeldungeon.levels.SewerLevel;
 import com.shatteredpixel.shatteredpixeldungeon.levels.VaultLevel;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Terrain;
@@ -118,6 +119,7 @@ public final class RustFpsScene extends PixelScene {
     private RustFpsBridge bridge;
     private FpsAudio audio;
     private FpsFrameLayer frameLayer;
+    private WndRoseVignette reunionVignette;
     private int diagnosticFrames;
     private boolean hasValidFpsFrame;
 
@@ -396,6 +398,7 @@ public final class RustFpsScene extends PixelScene {
                     if (talkingResident.offerInnRose()) {
                         refreshInnPosition();
                         radioShopStatus = TownResident.innText("reunion_short");
+                        playReunionVignette();
                     } else {
                         radioShopStatus = TownResident.innText("rose_unavailable");
                     }
@@ -425,6 +428,15 @@ public final class RustFpsScene extends PixelScene {
             closeRadioShop();
             showFpsHudFeedback(TownResident.innText("morning"));
         }
+    }
+
+    private void playReunionVignette() {
+        if (reunionVignette != null) return;
+        clearInputState();
+        hideOverlayLabels();
+        positionInteractionLabel(null);
+        reunionVignette = new WndRoseVignette(() -> reunionVignette = null);
+        addToFront(reunionVignette);
     }
 
     private boolean tavernMenuOpen() {
@@ -1965,7 +1977,7 @@ public final class RustFpsScene extends PixelScene {
     @Override
     public void update() {
         super.update();
-        if (bridge == null || runtimeFailure != null) {
+        if (reunionVignette != null || bridge == null || runtimeFailure != null) {
             return;
         }
 
@@ -2389,6 +2401,11 @@ public final class RustFpsScene extends PixelScene {
         public boolean touchDown(int screenX, int screenY, int pointer, int button) {
             if (pointer < 0 || pointer >= MAX_POINTERS) return true;
             consumedPointers[pointer] = false;
+            if (reunionVignette != null) {
+                consumePointer(pointer);
+                reunionVignette.skip();
+                return true;
+            }
             float width = Gdx.graphics.getWidth();
             float height = Gdx.graphics.getHeight();
 
@@ -2741,6 +2758,10 @@ public final class RustFpsScene extends PixelScene {
                 return;
             }
 
+            if (reunionVignette != null) {
+                Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
+                return;
+            }
             float width = Math.max(1.0f, Gdx.graphics.getWidth());
             float height = Math.max(1.0f, Gdx.graphics.getHeight());
             if (width <= height) {
