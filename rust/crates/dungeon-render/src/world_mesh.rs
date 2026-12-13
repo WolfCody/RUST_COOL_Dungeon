@@ -1126,9 +1126,7 @@ fn append_tavern_wall_art(
         let cream = [0.65, 0.60, 0.43, PROP_MATERIAL];
         let red = [0.48, 0.09, 0.07, PROP_MATERIAL];
         let green = [0.08, 0.35, 0.16, PROP_MATERIAL];
-        let point = |r: f32, a: f32| {
-            [cx + r * a.cos(), wall - 0.081, cz + r * a.sin()]
-        };
+        let point = |r: f32, a: f32| [cx + r * a.cos(), wall - 0.081, cz + r * a.sin()];
         for s in 0..20 {
             let a = s as f32 * core::f32::consts::TAU / 20.0;
             let b = (s + 1) as f32 * core::f32::consts::TAU / 20.0;
@@ -1138,9 +1136,21 @@ fn append_tavern_wall_art(
             for (i, r) in rings.windows(2).enumerate() {
                 let color = match i {
                     0 => green,
-                    2 | 4 => if s % 2 == 0 { red } else { green },
+                    2 | 4 => {
+                        if s % 2 == 0 {
+                            red
+                        } else {
+                            green
+                        }
+                    }
                     5 => dark,
-                    _ => if s % 2 == 0 { dark } else { cream },
+                    _ => {
+                        if s % 2 == 0 {
+                            dark
+                        } else {
+                            cream
+                        }
+                    }
                 };
                 append_quad(
                     vertices,
