@@ -856,8 +856,8 @@ impl FpsRuntime {
                 noise: sense
                     .noise
                     .or(player_shot_noise)
+                    .or(player_footstep_noise)
                     .or(enemy_alert_network.noise_for(enemy.id())),
-                noise: sense.noise.or(player_shot_noise).or(player_footstep_noise),
             };
             let brain_frame = enemy
                 .brain
