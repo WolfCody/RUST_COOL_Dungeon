@@ -1,6 +1,7 @@
 package com.shatteredpixel.shatteredpixeldungeon.fps;
 
 import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.utils.Base64Coder;
 
 import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
@@ -22,7 +23,7 @@ public final class FpsAudio implements AutoCloseable {
     private static final int PLAYABLE_EVENT_FLAGS = RustFpsBridge.EVENT_SHOT
             | RustFpsBridge.EVENT_SAIGA_SHOT | RustFpsBridge.EVENT_RELOAD_STARTED
             | RustFpsBridge.EVENT_MAGAZINE_INSERTED | RustFpsBridge.EVENT_BOLT_RELEASED
-            | RustFpsBridge.EVENT_FOOTSTEP;
+            | RustFpsBridge.EVENT_FOOTSTEP | RustFpsBridge.EVENT_MK14_SHOT;
 
     private final RustFpsBridge bridge;
     private final boolean nativeMixer;
@@ -57,6 +58,7 @@ public final class FpsAudio implements AutoCloseable {
         }
         nativeMixer = initialized;
         if (nativeMixer) {
+            installOptionalMk14Bank();
             updateAcousticGrid(levelWidth, levelHeight, solid);
         }
 
@@ -64,6 +66,34 @@ public final class FpsAudio implements AutoCloseable {
             // Deliberately do not fall back to LibGDX/OpenAL for the 3D world.
             // A silent, playable scene is preferable to a second cartoonish mixer.
             logNativeAudioUnavailable(initializationError);
+        }
+    }
+
+    private void installOptionalMk14Bank() {
+        // Private, app-local data only: never ship commercial source recordings
+        // as public repository assets. No file I/O occurs during firing.
+        try {
+            byte[][] takes = new byte[4][];
+            for (int i = 0; i < takes.length; i++) {
+                FileHandle file = Gdx.files.local("fps_audio/mk14_user/mk14_take_0" + (i + 1) + ".wav");
+                if (!file.exists()) {
+                    return;
+                }
+                if (file.length() <= 44 || file.length() > 2 * 1024 * 1024) {
+                    throw new IllegalArgumentException("Invalid optional Mk14 sample size");
+                }
+                takes[i] = file.readBytes();
+                if (!isPcmWave(takes[i])) {
+                    throw new IllegalArgumentException("Invalid optional Mk14 WAV");
+                }
+            }
+            if (!bridge.installNativeMk14Bank(takes) && Gdx.app != null) {
+                Gdx.app.log("FpsAudio", "Optional Mk14 bank rejected; keeping generic report");
+            }
+        } catch (RuntimeException error) {
+            if (Gdx.app != null) {
+                Gdx.app.error("FpsAudio", "Optional Mk14 bank rejected; keeping generic report", error);
+            }
         }
     }
 

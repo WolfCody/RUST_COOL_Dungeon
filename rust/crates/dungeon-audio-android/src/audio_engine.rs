@@ -53,6 +53,8 @@ struct WeaponAudioEngine {
     local_body_track: TrackHandle,
     transient_emitters: Vec<TransientSpatialEmitter>,
     shots: Vec<StaticSoundData>,
+    mk14_shots: Vec<StaticSoundData>,
+    mk14_next: usize,
     ak47_mechanical: StaticSoundData,
     shot_rng: u32,
     magazine_release: StaticSoundData,
@@ -142,6 +144,8 @@ impl WeaponAudioEngine {
             local_body_track,
             transient_emitters: Vec::with_capacity(MAX_LIVE_TRANSIENT_EMITTERS),
             shots,
+            mk14_shots: Vec::new(),
+            mk14_next: 0,
             ak47_mechanical,
             shot_rng: 0xA341_316C,
             magazine_release,
@@ -316,7 +320,16 @@ impl WeaponAudioEngine {
 
         // These flags are edge-triggered by the Rust fixed-step simulation.
         // The listener pose is also refreshed independently on every FPS frame.
-        if flags & 0x01 != 0 {
+        const MK14_SHOT: u32 = 0x400;
+        if flags & MK14_SHOT != 0 && !self.mk14_shots.is_empty() {
+            let shot = self.mk14_shots[self.mk14_next].clone();
+            self.mk14_next = (self.mk14_next + 1) % self.mk14_shots.len();
+            // The private bank is aligned at edit time. Do not use the AK's 65 ms offset.
+            let settings = StaticSoundSettings::new()
+                .volume(gain_to_decibels(crate::local_report_mix(false, 0.0).direct_gain));
+            let _ = self.local_report_track.play(shot.with_settings(settings));
+        }
+        if flags & 0x01 != 0 || (flags & MK14_SHOT != 0 && self.mk14_shots.is_empty()) {
             let indoors = self.listener_room(pose).kind != RoomKind::Outdoor;
             if let Some(selected) =
                 crate::next_rifle_report_variant(&mut self.shot_rng, self.shots.len(), indoors)
@@ -583,6 +596,41 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
 
     *lock_audio_engine() = Some(engine);
     1
+}
+
+/// Decode an optional owner-local Mk14 bank once, outside the firing path.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeInstallMk14Bank(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    take_one: JByteArray<'_>,
+    take_two: JByteArray<'_>,
+    take_three: JByteArray<'_>,
+    take_four: JByteArray<'_>,
+) -> jboolean {
+    let mut decoded = Vec::with_capacity(4);
+    for take in [take_one, take_two, take_three, take_four] {
+        let Ok(bytes) = byte_array(&mut env, &take) else {
+            return 0;
+        };
+        if bytes.len() > 2 * 1024 * 1024 {
+            return 0;
+        }
+        let Ok(sample) = decode_sound(bytes) else {
+            return 0;
+        };
+        decoded.push(sample);
+    }
+    // Commit only after all four takes decode successfully. An absent or
+    // invalid optional bank must never disable the existing FPS mixer.
+    if let Some(engine) = lock_audio_engine().as_mut() {
+        engine.mk14_shots = decoded;
+        engine.mk14_next = 0;
+        1
+    } else {
+        0
+    }
 }
 
 /// Update the Rust acoustic grid from the authoritative FPS level collision snapshot.

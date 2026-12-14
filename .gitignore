@@ -18,3 +18,6 @@ local.properties
 #intellij project files
 *.iml
 *.idea
+
+# Owner-local optional Mk14 audio (not redistributable by default)
+**/fps_audio/mk14_user/

@@ -248,6 +248,7 @@ const EVENT_RIFLE_CASING: u32 = 64;
 const EVENT_SHOTGUN_HULL: u32 = 128;
 const EVENT_FOOTSTEP: u32 = 256;
 const EVENT_WEAPON_JAMMED: u32 = 512;
+const EVENT_MK14_SHOT: u32 = 1024;
 const MAGAZINE_INSERT_PROGRESS: f32 = 0.52;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1859,10 +1860,10 @@ impl AndroidFpsSession {
                 self.frame_event_flags |= EVENT_WEAPON_JAMMED;
             }
             if let Some(shot) = frame.weapon.shot {
-                self.frame_event_flags |= if self.active_weapon == ViewmodelKind::Saiga12 {
-                    EVENT_SAIGA_SHOT
-                } else {
-                    EVENT_SHOT
+                self.frame_event_flags |= match self.active_weapon {
+                    ViewmodelKind::Saiga12 => EVENT_SAIGA_SHOT,
+                    ViewmodelKind::Mk14 => EVENT_MK14_SHOT,
+                    _ => EVENT_SHOT,
                 };
                 self.casing_events.push((
                     if self.active_weapon == ViewmodelKind::Saiga12 {
@@ -6668,14 +6669,13 @@ mod tests {
 
     #[test]
     fn shot_events_keep_weapon_identity_and_schedule_separate_casing_drops() {
-        for (use_saiga, shot_flag, casing_flag) in [
-            (false, EVENT_SHOT, EVENT_RIFLE_CASING),
-            (true, EVENT_SAIGA_SHOT, EVENT_SHOTGUN_HULL),
+        for (weapon, shot_flag, casing_flag) in [
+            (ViewmodelKind::Ak102, EVENT_SHOT, EVENT_RIFLE_CASING),
+            (ViewmodelKind::Saiga12, EVENT_SAIGA_SHOT, EVENT_SHOTGUN_HULL),
+            (ViewmodelKind::Mk14, EVENT_MK14_SHOT, EVENT_RIFLE_CASING),
         ] {
             let mut session = test_session();
-            if use_saiga {
-                session.switch_weapon();
-            }
+            session.select_weapon(weapon);
             let controls = FrameControls {
                 move_forward: 0.0,
                 move_right: 0.0,
@@ -6687,7 +6687,10 @@ mod tests {
             session
                 .step(1.0 / SIMULATION_HZ as f64, controls, false, false)
                 .unwrap();
-            assert_ne!(session.frame_event_flags & shot_flag, 0);
+            assert_eq!(
+                session.frame_event_flags & (EVENT_SHOT | EVENT_SAIGA_SHOT | EVENT_MK14_SHOT),
+                shot_flag,
+            );
             assert_eq!(session.frame_event_flags & casing_flag, 0);
             assert_eq!(session.casing_events.len(), 1);
 
