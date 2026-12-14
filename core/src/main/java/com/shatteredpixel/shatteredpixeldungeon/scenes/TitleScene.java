@@ -43,6 +43,7 @@ import com.shatteredpixel.shatteredpixeldungeon.ui.StyledButton;
 import com.shatteredpixel.shatteredpixeldungeon.ui.TitleBackground;
 import com.shatteredpixel.shatteredpixeldungeon.ui.Window;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndOptions;
+import com.shatteredpixel.shatteredpixeldungeon.windows.WndWolfLab;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndSettings;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndVictoryCongrats;
 import com.watabou.glwrap.Blending;
@@ -70,6 +71,7 @@ public class TitleScene extends PixelScene {
 
 	private StyledButton btnPlay;
 	private StyledButton btnFpsMode;
+	private StyledButton btnLab;
 	private StyledButton btnSupport;
 	private StyledButton btnRankings;
 	private StyledButton btnJournal;
@@ -180,6 +182,14 @@ public class TitleScene extends PixelScene {
 		};
 		add(btnFpsMode);
 
+		btnLab = new StyledButton(GREY_TR, "LAB", 8) {
+			@Override
+			protected void onClick() {
+				TitleScene.this.add(new WndWolfLab());
+			}
+		};
+		add(btnLab);
+
 		btnSupport = new SupportButton(GREY_TR, Messages.get(this, "support"));
 		add(btnSupport);
 
@@ -233,10 +243,11 @@ public class TitleScene extends PixelScene {
 			float playWidth = buttonAreaWidth * 0.50f;
 			float fpsWidth = buttonAreaWidth * 0.27f;
 			float supportWidth = buttonAreaWidth - playWidth - fpsWidth - 4;
-			btnPlay.setRect(btnAreaLeft, insets.top + topRegion+GAP, playWidth, BTN_HEIGHT);
+			btnPlay.setRect(btnAreaLeft, insets.top + topRegion+GAP, playWidth - 39, BTN_HEIGHT);
 			align(btnPlay);
 			btnFpsMode.setRect(btnPlay.right()+2, btnPlay.top(), fpsWidth, BTN_HEIGHT);
-			btnSupport.setRect(btnFpsMode.right()+2, btnPlay.top(), supportWidth, BTN_HEIGHT);
+			btnLab.setRect(btnFpsMode.right()+2, btnPlay.top(), 37, BTN_HEIGHT);
+			btnSupport.setRect(btnLab.right()+2, btnPlay.top(), supportWidth, BTN_HEIGHT);
 			btnRankings.setRect(btnPlay.left(), btnPlay.bottom()+ GAP, (float) (Math.floor(buttonAreaWidth/3f)-1), BTN_HEIGHT);
 			btnJournal.setRect(btnRankings.right()+2, btnRankings.top(), btnRankings.width(), BTN_HEIGHT);
 			btnNews.setRect(btnJournal.right()+2, btnJournal.top(), btnRankings.width(), BTN_HEIGHT);
@@ -248,8 +259,9 @@ public class TitleScene extends PixelScene {
 			align(btnPlay);
 			float fpsWidth = buttonAreaWidth * 0.34f;
 			btnFpsMode.setRect(btnAreaLeft, btnPlay.bottom()+ GAP, fpsWidth, BTN_HEIGHT);
-			btnSupport.setRect(btnFpsMode.right()+2, btnFpsMode.top(),
-					buttonAreaWidth - fpsWidth - 2, BTN_HEIGHT);
+			btnLab.setRect(btnFpsMode.right()+2, btnFpsMode.top(), 32, BTN_HEIGHT);
+			btnSupport.setRect(btnLab.right()+2, btnFpsMode.top(),
+					buttonAreaWidth - fpsWidth - 36, BTN_HEIGHT);
 			btnRankings.setRect(btnPlay.left(), btnSupport.bottom()+ GAP, (buttonAreaWidth/2)-1, BTN_HEIGHT);
 			btnJournal.setRect(btnRankings.right()+2, btnRankings.top(), btnRankings.width(), BTN_HEIGHT);
 			btnNews.setRect(btnRankings.left(), btnRankings.bottom()+ GAP, btnRankings.width(), BTN_HEIGHT);
@@ -331,6 +343,7 @@ public class TitleScene extends PixelScene {
 
 		btnPlay.enable(alpha != 0);
 		btnFpsMode.enable(alpha != 0);
+		btnLab.enable(alpha != 0);
 		btnSupport.enable(alpha != 0);
 		btnRankings.enable(alpha != 0);
 		btnJournal.enable(alpha != 0);
@@ -341,6 +354,7 @@ public class TitleScene extends PixelScene {
 
 		btnPlay.alpha(alpha);
 		btnFpsMode.alpha(alpha);
+		btnLab.alpha(alpha);
 		btnSupport.alpha(alpha);
 		btnRankings.alpha(alpha);
 		btnJournal.alpha(alpha);

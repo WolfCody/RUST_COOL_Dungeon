@@ -3178,6 +3178,9 @@ public final class RustFpsScene extends PixelScene {
                     .append((int)Math.ceil(remainingSeconds)).append('s');
         }
 
+        private int lastFps = -1;
+        private String fpsText = "";
+
         private void drawHud(float width, float height, float[] state,
                 int transitionCell, boolean interaction) {
             FpsHudLayout.Rect plate = FpsHudLayout.STATUS;
@@ -3291,6 +3294,22 @@ public final class RustFpsScene extends PixelScene {
             drawLabel(batch, font, "FIRE", FpsHudLayout.FIRE, width, height);
             drawLabel(batch, font, "JUMP", FpsHudLayout.JUMP, width, height);
 
+            if (bridge.profileLine() != null) {
+                int fps = Gdx.graphics.getFramesPerSecond();
+                if (lastFps != fps) {
+                    lastFps = fps;
+                    fpsText = fps + " FPS";
+                }
+                font.setColor(0.55f, 1f, 0.84f, 1f);
+                font.getData().setScale(uiScale * 0.76f);
+                drawLabel(batch, font, fpsText, width * 0.024f, height * 0.74f, width * 0.32f, Align.left);
+                drawLabel(batch, font, bridge.profileLine(), width * 0.024f, height * 0.70f, width * 0.36f, Align.left);
+                if (bridge.nativeLine() != null) {
+                    drawLabel(batch, font, bridge.nativeLine(), width * 0.024f, height * 0.66f, width * 0.36f, Align.left);
+                }
+                font.getData().setScale(uiScale);
+                font.setColor(0.96f, 0.86f, 0.65f, 1.0f);
+            }
             drawThreatCompass(batch, font, state, width, height, uiScale);
             drawTargetReadout(batch, font, state, width, height);
             if (hitMarkerSeconds > 0.0f) {

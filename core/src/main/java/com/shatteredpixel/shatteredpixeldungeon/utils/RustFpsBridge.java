@@ -1,6 +1,7 @@
 package com.shatteredpixel.shatteredpixeldungeon.utils;
 
 import com.badlogic.gdx.Gdx;
+import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsLevelSnapshot;
 import com.watabou.utils.RuntimeDiagnostics;
 
@@ -151,7 +152,13 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int GPU_VIEWMODEL_METADATA_FLOATS = 3;
 
     public static volatile boolean profileFrames;
-    private final float[] profile = profileFrames ? new float[9] : null;
+    private final boolean showProfile = SPDSettings.wolfProfiler();
+    private final float[] profile = profileFrames || showProfile ? new float[9] : null;
+    private String profileLine = showProfile ? "P50 / P95 / P99   ..." : null;
+    private String nativeLine;
+
+    public String profileLine() { return profileLine; }
+    public String nativeLine() { return nativeLine; }
     private final float[] state = new float[STATE_FLOATS];
     private float[] worldMeshVertices;
     // Rust DRAW_BOUNDS_FLOATS, one end offset and six AABB components per record.
@@ -364,7 +371,13 @@ public final class RustFpsBridge implements AutoCloseable {
         if (checkpoint) RuntimeDiagnostics.mark("RustFpsBridge: door panel refresh begin");
         refreshDoorPanelData(doorVersion);
         if (profile != null && profile[0] > 0f) {
-            Gdx.app.log("WolfFrame", "240 intervals p50/p95/p99 ms "
+            if (showProfile) {
+                profileLine = String.format(java.util.Locale.ROOT, "P50/95/99  %.1f / %.1f / %.1f ms",
+                        profile[0], profile[1], profile[2]);
+                nativeLine = String.format(java.util.Locale.ROOT, "Rust P95 %.2f ms   drop %.1f ms",
+                        profile[4], profile[7]);
+            }
+            if (profileFrames) Gdx.app.log("WolfFrame", "240 intervals p50/p95/p99 ms "
                     + profile[0] + "/" + profile[1] + "/" + profile[2]
                     + " native ms " + profile[3] + "/" + profile[4] + "/" + profile[5]
                     + " ticks " + (int)profile[6] + " dropped ms " + profile[7]
@@ -436,6 +449,10 @@ public final class RustFpsBridge implements AutoCloseable {
     }
 
     public void resetClock() {
+        if (showProfile) {
+            profileLine = "P50 / P95 / P99   ...";
+            nativeLine = null;
+        }
         if (handle != 0L && !nativeResetClock(handle)) {
             throw new IllegalStateException("Rust FPS clock reset failed");
         }
