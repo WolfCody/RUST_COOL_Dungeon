@@ -4,7 +4,14 @@
   The fixed-step Rust player capsule controls takeoff, air steering, gravity and
   touchdown. A second press in flight cannot add another impulse. The camera and
   aim follow actual player elevation; ordinary walking and enemy navigation are unchanged.
-- A jump can clear a short gap. If the capsule descends past the lip over a real
+- To sprint on Android, drag the movement stick straight forward a little past
+  its usual maximum until the stick indicator turns gold. On keyboard use Shift
+  and forward. Build up speed before pressing jump, and jump before hitting the pit rim.
+- A walking jump clears up to one pit tile, a fast run up to two, and a near-full
+  forward sprint up to three. Rust measures momentum at takeoff before acceleration.
+  The capsule sweeps the whole path and must actually reach walkable ground, not
+  just touch a corner. Changing input in mid-air cannot add a longer jump tier.
+  If the capsule descends past the lip over a real
   campaign chasm, Rust commits to that tile, animates the fall, and signals the
   exact source cell once ready. The map boundary, locked/boss transitions,
   levitation and non-campaign arenas do not gain a fall route. Touchdown processes
@@ -22,7 +29,8 @@ flag, world coordinates of this frame's touchdown (negative when absent),
 fall-cover opacity (negative outside a committed fall), and the original
 chasm cell (negative until complete).
 
-Rust tests cover fixed-step jump height, ignored second presses, airborne
-clearance, blocked walking, one-cell crossings, wider falls, overhead
-clearance and wall collision. Android hardware should still be used to
-evaluate touch comfort, animation framing and frame pacing.
+Rust tests cover fixed-step jump height, ignored second presses, swept diagonal
+limits, one/two/three-cell crossings, wider falls, overhead clearance and wall
+collision. The Android runtime test covers the landing and fall snapshot fields
+that cross the JNI bridge. Android hardware should still be used to evaluate
+touch comfort, animation framing and frame pacing.

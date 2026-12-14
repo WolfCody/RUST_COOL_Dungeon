@@ -65,6 +65,12 @@ final class FpsHudLayout {
         return 0;
     }
 
+    /** Push past full walking travel to sprint; a small margin prevents flickering. */
+    static boolean touchSprint(float forwardTravel, float rightTravel, boolean wasSprinting) {
+        return forwardTravel >= (wasSprinting ? 1.02f : 1.14f)
+                && Math.abs(rightTravel) <= (wasSprinting ? 0.33f : 0.28f);
+    }
+
     static final float PACK_HEIGHT = 0.720f;
 
     static int quickSlotAt(float x, float y, float width, float height, int count) {
