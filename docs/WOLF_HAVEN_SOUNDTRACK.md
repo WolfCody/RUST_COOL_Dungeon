@@ -4,7 +4,10 @@ Owner requested quiet but weighty Nordic/Viking folk and wordless Russian milita
 
 ## Included
 
-Viking Intro (Loop), Alexander Nakarada (CC BY 4.0). 1:04, 120 BPM, dark cinematic Viking loop. Provisional dramatic loop, not the final calmer playlist. MP3 included with attribution. Both 2D and FPS already call SurfaceTownLevel.playLevelMusic; driving retains surface music. No network playback.
+- **Viking Intro (Loop)** (1:04), Alexander Nakarada, CC BY 4.0. The original MP3 and its attribution are unchanged.
+- **Blue Hour** (0:22) and **Market Lanterns** (0:27), original, sample-free pieces composed for the project. See the bundled music credits and the procedural renderer in `tools/`.
+
+The jukebox by the grocery entrance is the only town music source. The three bundled tracks can play offline, and fade with distance when enabled. Underground music stays separate.
 
 ## Candidates (not bundled)
 
