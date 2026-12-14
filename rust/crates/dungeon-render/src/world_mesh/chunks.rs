@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Conservative static draw ranges in the existing row-major triangle order.
 //! The bounds include every vertex, including props protruding from their cell.
+use super::rooftop::{PLATFORM, RAILS, TRAVEL};
 use super::{WorldMesh, MAX_WORLD_VERTICES, WORLD_VERTEX_STRIDE};
 
 const CHUNK_VERTICES: usize = 8190; // Whole triangles; at most 62 ranges per level.
@@ -35,6 +36,11 @@ impl WorldMesh {
                 out[i + 1 + axis] = out[i + 1 + axis].min(v[axis]);
                 out[i + 4 + axis] = out[i + 4 + axis].max(v[axis]);
             }
+            // The lift moves in the vertex shader. Its range must include both
+            // stops without forcing a new upload as the platform travels.
+            if matches!(v[11], PLATFORM | RAILS) {
+                out[i + 6] = out[i + 6].max(v[2] + TRAVEL);
+            }
             count += 1;
             out[i] = count as f32;
         }
@@ -45,6 +51,24 @@ impl WorldMesh {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bounds_include_lift_at_both_stops_without_inflating_other_ranges() {
+        let mut mesh = WorldMesh {
+            vertices: vec![0.; (CHUNK_VERTICES + 3) * WORLD_VERTEX_STRIDE],
+            door_panels: Vec::new(),
+        };
+        for material in [PLATFORM, RAILS] {
+            for vertex in mesh.vertices.chunks_exact_mut(WORLD_VERTEX_STRIDE).take(3) {
+                vertex[11] = material;
+                vertex[2] = 0.9;
+            }
+            let bounds = mesh.draw_bounds();
+            assert_eq!(bounds[3], 0.);
+            assert_eq!(bounds[6], 0.9 + TRAVEL);
+            assert_eq!(bounds[13], 0.);
+        }
+    }
 
     #[test]
     fn static_bounds_cover_every_vertex_and_skip_movable_car() {

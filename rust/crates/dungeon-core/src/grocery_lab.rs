@@ -2,7 +2,7 @@
 //! Isolated Surface experiment (#633). Run with --example grocery_lab.
 //! No changes to generated terrain or campaign state. Only the eight shop
 //! shelves participate. A cell index doubles as a stable session object ID.
-use crate::surface_town::{new_town, TownTiles, WIDTH};
+use crate::surface_town::{new_town, TownTiles, GROCERY_SHELVES};
 
 const TILES: TownTiles = TownTiles {
     wall: 0,
@@ -20,9 +20,9 @@ const TILES: TownTiles = TownTiles {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Shelf {
-    Intact,
-    Dented,
-    Gone,
+    Intact = 0,
+    Dented = 1,
+    Gone = 2,
 }
 
 #[derive(Debug)]
@@ -62,9 +62,8 @@ struct Shop {
 impl Shop {
     fn new() -> Self {
         let map = new_town(TILES);
-        let panels = [71, 72, 74, 75]
+        let panels = GROCERY_SHELVES
             .into_iter()
-            .flat_map(|y| [11, 13].map(|x| x + WIDTH * y))
             .filter(|&cell| map.get(cell) == Some(&TILES.shelf))
             .map(|cell| Panel {
                 cell,
@@ -151,6 +150,20 @@ impl TouchShop {
     pub fn tick(&mut self) {
         self.shop.tick();
     }
+    /// Live Surface and the touch lab share a single ordered action stream.
+    pub fn hit_cell(&mut self, cell: usize) -> bool {
+        self.event = self.event.saturating_add(1);
+        self.shop.hit(self.event, cell)
+    }
+    pub fn mask(&self) -> u16 {
+        let mut mask = 0;
+        for panel in &self.shop.panels {
+            if let Some(i) = GROCERY_SHELVES.iter().position(|&cell| cell == panel.cell) {
+                mask |= (panel.state as u16) << (2 * i);
+            }
+        }
+        mask
+    }
     pub fn press(&mut self, button: i32) {
         let count = self.shop.panels.len();
         if count == 0 {
@@ -159,9 +172,7 @@ impl TouchShop {
         match button {
             1 => self.selected = (self.selected + count - 1) % count,
             2 => {
-                self.event = self.event.saturating_add(1);
-                self.shop
-                    .hit(self.event, self.shop.panels[self.selected].cell);
+                self.hit_cell(self.shop.panels[self.selected].cell);
             }
             3 => self.selected = (self.selected + 1) % count,
             _ => (),
@@ -228,8 +239,8 @@ mod tests {
             GROCERY_DOOR,
             GROCER_CELL,
             GROCER_FALLBACK,
-            GROCER_CELL + WIDTH,
-            17 + 3 * WIDTH,
+            GROCER_CELL + crate::surface_town::WIDTH,
+            17 + 3 * crate::surface_town::WIDTH,
             usize::MAX,
         ]
         .into_iter()

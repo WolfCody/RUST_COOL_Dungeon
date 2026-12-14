@@ -364,3 +364,112 @@ mod tests {
         assert_eq!(Lab::reset().cabin.z, 0);
     }
 }
+
+/// Surface roof ride. The 2D anchor stays below the passenger throughout.
+/// Only an open upper landing connects the cabin to the western catwalk.
+pub struct RoofRide {
+    lab: Lab,
+    anchor: [i32; 2],
+    previous_z: i32,
+    descending: bool,
+}
+
+impl RoofRide {
+    pub fn can_board(x: f32, y: f32) -> bool {
+        (15.30..=16.70).contains(&x) && (73.30..=74.70).contains(&y)
+    }
+    pub fn board(x: f32, y: f32) -> Option<Self> {
+        if !Self::can_board(x, y) {
+            return None;
+        }
+        let mut lab = Lab::reset();
+        lab.x = ((x - 15.) * 1000.).round() as i32;
+        lab.y = ((y - 74.) * 1000.).round() as i32;
+        lab.cabin.phase = Phase::Open(0);
+        lab.cabin.call(Landing::Upper);
+        Some(Self {
+            anchor: [lab.x, lab.y],
+            lab,
+            previous_z: 0,
+            descending: false,
+        })
+    }
+    fn upstairs(&self) -> bool {
+        self.lab.cabin.z == STOREY
+            && matches!(self.lab.cabin.phase, Phase::Open(_))
+            && !self.descending
+    }
+    pub fn action(&self) -> u8 {
+        if !self.upstairs() {
+            2
+        } else if self.lab.x >= RADIUS && self.lab.feet == STOREY {
+            3
+        } else {
+            4
+        }
+    }
+    pub fn descend(&mut self) {
+        if self.action() == 3 {
+            self.descending = true;
+        }
+    }
+    /// Returns true once the rider can hand back to the street controller.
+    pub fn tick(&mut self, velocity: [f32; 2], jump: bool) -> bool {
+        self.previous_z = self.lab.cabin.z;
+        let (dx, dy, hop) = if self.upstairs() {
+            let scale = 20. / velocity[0].hypot(velocity[1]).max(1.);
+            (
+                (velocity[0] * scale).round() as i32,
+                (velocity[1] * scale).round() as i32,
+                jump,
+            )
+        } else if self.descending {
+            let dx = self.anchor[0] - self.lab.x;
+            let dy = self.anchor[1] - self.lab.y;
+            if dx == 0 && dy == 0 && self.lab.cabin.z == STOREY {
+                self.lab.cabin.call(Landing::Lower);
+            }
+            (dx, dy, false)
+        } else {
+            (0, 0, false)
+        };
+        self.lab.step(dx, dy, hop);
+        self.descending && self.lab.cabin.z == 0 && matches!(self.lab.cabin.phase, Phase::Open(_))
+    }
+    pub fn offset(&self) -> [f32; 3] {
+        [
+            (self.lab.x - self.anchor[0]) as f32 * 0.001,
+            (self.lab.y - self.anchor[1]) as f32 * 0.001,
+            self.lab.feet as f32 * 0.001,
+        ]
+    }
+    pub fn platform(&self, alpha: f32) -> f32 {
+        (self.previous_z as f32 + (self.lab.cabin.z - self.previous_z) as f32 * alpha.clamp(0., 1.))
+            * 0.001
+    }
+}
+
+#[test]
+fn rooftop_ride_carries_walks_jumps_and_returns_to_anchor() {
+    assert!(RoofRide::board(14.9, 74.).is_none());
+    let mut r = RoofRide::board(16.3, 74.1).unwrap();
+    for _ in 0..340 {
+        assert!(!r.tick([-1., 0.], false));
+        if r.action() == 2 {
+            assert!((r.platform(1.) - r.offset()[2]).abs() < 0.001);
+        }
+    }
+    for i in 0..300 {
+        r.tick([-1., 0.], i == 12);
+    }
+    assert_eq!(r.action(), 4);
+    assert!(r.offset()[0] < -4.9);
+    r.descend();
+    for _ in 0..300 {
+        r.tick([1., 0.], false);
+    }
+    assert_eq!(r.action(), 3);
+    r.descend();
+    assert!((0..500).any(|_| r.tick([0., 0.], false)));
+    assert_eq!(r.offset(), [0.; 3]);
+}
