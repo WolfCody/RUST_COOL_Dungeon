@@ -1,14 +1,15 @@
 # FPS jump and chasm hand-off
 
 - Press **JUMP** on the landscape HUD or **J** on a keyboard. Space remains fire.
-  The fixed-step Rust player capsule controls takeoff, air steering, gravity and
+  The fixed-step Rust player capsule controls takeoff, horizontal momentum, gravity and
   touchdown. A second press in flight cannot add another impulse. The camera and
   aim follow actual player elevation; ordinary walking and enemy navigation are unchanged.
-- To sprint on Android, drag the movement stick straight forward a little past
-  its usual maximum until the stick indicator turns gold. On keyboard use Shift
+- To sprint on Android, drag the movement stick straight forward to its edge until the stick indicator turns gold. On keyboard use Shift
   and forward. Build up speed before pressing jump, and jump before hitting the pit rim.
 - A walking jump clears up to one pit tile, a fast run up to two, and a near-full
-  forward sprint up to three. Rust measures momentum at takeoff before acceleration.
+  sprint up to three. Rust measures actual speed at takeoff. Moving jumps keep their
+  momentum even if the stick is released or the camera turns; slow hops retain
+  limited air steering.
   The capsule sweeps the whole path and must actually reach walkable ground, not
   just touch a corner. Changing input in mid-air cannot add a longer jump tier.
   If the capsule descends past the lip over a real

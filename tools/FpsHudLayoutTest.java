@@ -19,10 +19,10 @@ final class FpsHudLayoutTest {
     }
 
     private static void checkTouchSprint() {
-        expect(!FpsHudLayout.touchSprint(1f, 0f, false), "full walk should still be walking");
-        expect(FpsHudLayout.touchSprint(1.2f, 0.1f, false), "forward overshoot should sprint");
-        expect(FpsHudLayout.touchSprint(1.07f, 0.16f, true), "touch sprint lacks hysteresis");
-        expect(!FpsHudLayout.touchSprint(1f, 0f, true), "return to normal range should stop sprinting");
+        expect(!FpsHudLayout.touchSprint(0.93f, 0f, false), "partial stick should still be walking");
+        expect(FpsHudLayout.touchSprint(0.98f, 0.1f, false), "full forward travel should sprint without overshoot");
+        expect(FpsHudLayout.touchSprint(0.93f, 0.16f, true), "touch sprint lacks hysteresis");
+        expect(!FpsHudLayout.touchSprint(0.88f, 0f, true), "return to normal range should stop sprinting");
         expect(!FpsHudLayout.touchSprint(1.3f, 0.55f, true), "sideways movement kept sprinting");
         expect(!FpsHudLayout.touchSprint(-1.3f, 0f, false), "backward drag triggered sprint");
     }
