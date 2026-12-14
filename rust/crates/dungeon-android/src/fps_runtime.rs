@@ -2978,7 +2978,7 @@ fn shaman_magic_config(effect: EnemyStatusEffect) -> EnemyConfig {
 /// Shattered Pixel Dungeon mob family. The original class still owns campaign
 /// loot, progression and turn-based behavior when the FPS scene is closed.
 fn enemy_config_from_snapshot(profile: i32, visual_kind: i32) -> EnemyConfig {
-    match profile {
+    let mut config = match profile {
         // Original DM100 uses attackSkill 11, melee damage 2..=8 and MAGIC_BOLT damage 3..=10.
         // The source hit roll and discrete Ballistica path are ported; campaign RNG parity remains.
         3 => EnemyConfig {
@@ -3248,7 +3248,13 @@ fn enemy_config_from_snapshot(profile: i32, visual_kind: i32) -> EnemyConfig {
             },
             _ => EnemyConfig::default(),
         },
+    };
+    // Demon Spawner (visual 44) is IMMOVABLE in the campaign. Keep the
+    // existing combat proxy, but never walk off its authored floor tile.
+    if visual_kind == 44 {
+        config.move_speed = 0.0;
     }
+    config
 }
 
 /// Convert a legacy campaign level's passability and selected living mobs into a
@@ -5552,6 +5558,15 @@ mod tests {
         assert!(brute.attack_recovery_seconds > rat.attack_recovery_seconds);
         assert!(boss.attack_damage > fungal.attack_damage);
         assert!(swarm.move_speed > fungal.move_speed);
+    }
+
+    #[test]
+    fn demon_spawner_does_not_inherit_heavy_enemy_movement() {
+        let heavy = enemy_config_from_snapshot(2, 7);
+        let spawner = enemy_config_from_snapshot(2, 44);
+        assert!(heavy.move_speed > 0.0);
+        assert_eq!(spawner.move_speed, 0.0);
+        assert_eq!(spawner.attack_damage, heavy.attack_damage);
     }
 
     #[test]

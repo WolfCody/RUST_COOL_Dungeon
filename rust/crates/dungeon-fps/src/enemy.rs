@@ -55,6 +55,7 @@ pub struct EnemyConfig {
     pub attack_range: f32,
     /// Close-range fallback radius for ranged styles that also support melee.
     pub melee_range: f32,
+    /// Zero for a stationary actor that still perceives and reacts.
     pub move_speed: f32,
     pub acceleration: f32,
     pub collision_radius: f32,
@@ -112,7 +113,6 @@ impl EnemyConfig {
             self.hearing_range,
             self.attack_range,
             self.melee_range,
-            self.move_speed,
             self.acceleration,
             self.collision_radius,
             self.attack_windup_seconds,
@@ -127,6 +127,8 @@ impl EnemyConfig {
         if positive
             .iter()
             .any(|value| !value.is_finite() || *value <= 0.0)
+            || !self.move_speed.is_finite()
+            || self.move_speed < 0.0
             || self.attack_damage == 0
             || !valid_range(self.attack_damage_range)
             || !valid_range(self.melee_damage_range)
@@ -717,6 +719,10 @@ impl EnemyBrain {
         stop_distance: f32,
         collision: GridCollision<'_>,
     ) {
+        if self.config.move_speed == 0.0 {
+            self.velocity = Vec2::default();
+            return;
+        }
         // Perception and timers have already advanced. An agent at rest with no
         // movement request needs neither steering nor a pair of grid queries.
         if target.is_none() && self.velocity == Vec2::default() {
@@ -883,6 +889,30 @@ mod tests {
             player_defense_roll_multiplier: 1.0,
             enemy_attack_roll_multiplier: 1.0,
             noise: None,
+        }
+    }
+
+    #[test]
+    fn stationary_enemy_detects_the_player_without_changing_cells() {
+        let map = [false; 12 * 12];
+        let collision = GridCollision::new(12, 12, &map).unwrap();
+        let position = Vec2::new(2.5, 2.5);
+        let mut actor = EnemyBrain::new(
+            42,
+            position,
+            EnemyConfig {
+                move_speed: 0.0,
+                ..EnemyConfig::default()
+            },
+        )
+        .unwrap();
+        for _ in 0..120 {
+            let frame = actor
+                .advance(STEP, perception(6.5, 2.5, true), collision)
+                .unwrap();
+            assert_eq!(frame.position, position);
+            assert_eq!(frame.velocity, Vec2::default());
+            assert_eq!(frame.target_position, Some(Vec2::new(6.5, 2.5)));
         }
     }
 
