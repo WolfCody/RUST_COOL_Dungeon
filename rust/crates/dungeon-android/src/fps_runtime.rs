@@ -6719,7 +6719,14 @@ mod tests {
             assert!(session.casing_events.is_empty());
             assert_eq!(session.shell_casings.len(), 1);
             let casing = session.shell_casings[0];
-            assert_eq!(casing.kind, if use_saiga { 1.0 } else { 0.0 });
+            assert_eq!(
+                casing.kind,
+                if weapon == ViewmodelKind::Saiga12 {
+                    1.0
+                } else {
+                    0.0
+                }
+            );
             assert!(casing.position.z > casing.floor_height);
             let snapshot = session.state_snapshot();
             assert!(snapshot[CASING_RENDER_DATA_START + 6] > 0.0);
