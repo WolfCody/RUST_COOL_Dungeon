@@ -307,6 +307,19 @@ impl EnemyBrain {
         self.mode
     }
 
+    /// Remaining telegraph time for attacks resolved as melee at the current range.
+    pub(crate) fn melee_windup(&self, player_id: u64, player: Vec2) -> Option<f32> {
+        if self.mode != EnemyMode::WindingUp || self.windup_target_id != Some(player_id) {
+            return None;
+        }
+        let range = distance(self.position, player);
+        let melee = self.config.attack_style == EnemyAttackStyle::Melee
+            || (self.config.attack_style == EnemyAttackStyle::MagicBolt
+                && range <= self.config.melee_range);
+        (melee && range <= self.config.attack_range && range <= self.config.sight_range)
+            .then_some(self.timer_remaining)
+    }
+
     pub const fn last_known_target(self) -> Option<Vec2> {
         self.last_known_target
     }

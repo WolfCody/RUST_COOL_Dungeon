@@ -12,6 +12,7 @@ use std::{
 };
 
 use dungeon_audio::acoustics::{AcousticCell, AcousticGrid, RoomKind, RoomProfile};
+use dungeon_audio::live::{Cue, SAMPLE_RATE};
 use glam::{Quat, Vec3};
 use jni::{
     objects::{GlobalRef, JBooleanArray, JByteArray, JClass, JObject},
@@ -48,12 +49,15 @@ struct AcousticGridState {
 struct WeaponAudioEngine {
     manager: AudioManager<DefaultBackend>,
     listener: ListenerHandle,
+    listener_targets: crate::ListenerTargets,
     reload_track: SpatialTrackHandle,
     local_report_track: TrackHandle,
     local_body_track: TrackHandle,
     transient_emitters: Vec<TransientSpatialEmitter>,
     shots: Vec<StaticSoundData>,
     mk14_shots: Vec<StaticSoundData>,
+    mk14_mechanical: Option<StaticSoundData>,
+    mk14_rng: u32,
     mk14_next: usize,
     weapon_switch: Option<StaticSoundData>,
     ak47_mechanical: StaticSoundData,
@@ -61,6 +65,7 @@ struct WeaponAudioEngine {
     magazine_release: StaticSoundData,
     saiga_shot: StaticSoundData,
     footsteps: Vec<StaticSoundData>,
+    live_cues: [Option<StaticSoundData>; Cue::ALL.len()],
     footstep_rng: u32,
     footstep_left: bool,
     acoustic_grid: Option<AcousticGridState>,
@@ -140,12 +145,15 @@ impl WeaponAudioEngine {
         Ok(Self {
             manager,
             listener,
+            listener_targets: crate::ListenerTargets::default(),
             reload_track,
             local_report_track,
             local_body_track,
             transient_emitters: Vec::with_capacity(MAX_LIVE_TRANSIENT_EMITTERS),
             shots,
             mk14_shots: Vec::new(),
+            mk14_mechanical: None,
+            mk14_rng: 0xB314_0A17,
             mk14_next: 0,
             weapon_switch: None,
             ak47_mechanical,
@@ -153,6 +161,7 @@ impl WeaponAudioEngine {
             magazine_release,
             saiga_shot,
             footsteps,
+            live_cues: Default::default(),
             footstep_rng: 0xF007_5700,
             footstep_left: true,
             acoustic_grid: None,
@@ -161,20 +170,16 @@ impl WeaponAudioEngine {
         })
     }
 
-    fn update_listener(&mut self, pose: crate::AudioSpatialPose, yaw_radians: f32) {
-        self.listener
-            .set_position(Vec3::from_array(pose.listener), Tween::default());
-        // Game yaw zero faces +Y; after mapping world (X,Y,Z) to Kira
-        // (X,Z,-Y), the unrotated listener correctly faces -Z.
-        self.listener
-            .set_orientation(Quat::from_rotation_y(-yaw_radians), Tween::default());
-    }
-
-    /// Follow the live player camera even while previously emitted sounds are
-    /// still playing and no new one-shot event has occurred.
     fn update_listener_pose(&mut self, player_x: f32, player_y: f32, player_yaw: f32) {
-        if let Some(pose) = crate::spatial_pose(player_x, player_y, player_yaw) {
-            self.update_listener(pose, player_yaw);
+        let (position, orientation) = self.listener_targets.update(player_x, player_y, player_yaw);
+        if let Some(point) = position {
+            self.listener
+                .set_position(Vec3::from_array(point), Tween::default());
+        }
+        // Game +Y maps to Kira -Z.
+        if let Some(yaw) = orientation {
+            self.listener
+                .set_orientation(Quat::from_rotation_y(-yaw), Tween::default());
         }
     }
 
@@ -210,29 +215,6 @@ impl WeaponAudioEngine {
         self.transient_emitters.push(TransientSpatialEmitter {
             _spatial: spatial,
             expires_at: Instant::now() + retention,
-        });
-    }
-
-    /// Replace the level geometry used by subsequent acoustic queries.
-    fn set_acoustic_grid(&mut self, width: usize, height: usize, solid: Vec<bool>) {
-        if width == 0 || height == 0 || width.checked_mul(height) != Some(solid.len()) {
-            self.acoustic_grid = None;
-            return;
-        }
-        let cells = solid
-            .into_iter()
-            .map(|blocked| {
-                if blocked {
-                    AcousticCell::StoneWall
-                } else {
-                    AcousticCell::Open
-                }
-            })
-            .collect();
-        self.acoustic_grid = Some(AcousticGridState {
-            width,
-            height,
-            cells,
         });
     }
 
@@ -311,7 +293,7 @@ impl WeaponAudioEngine {
         let Some(pose) = crate::spatial_pose(player_x, player_y, player_yaw) else {
             return;
         };
-        self.update_listener(pose, player_yaw);
+        self.update_listener_pose(player_x, player_y, player_yaw);
         if volume <= 0.000_001 {
             return;
         }
@@ -322,8 +304,9 @@ impl WeaponAudioEngine {
 
         // These flags are edge-triggered by the Rust fixed-step simulation.
         // The listener pose is also refreshed independently on every FPS frame.
-        const MK14_SHOT: u32 = 0x400;
-        if flags & MK14_SHOT != 0 && !self.mk14_shots.is_empty() {
+        use crate::RifleReportRoute;
+        let route = crate::rifle_report_route(flags, !self.mk14_shots.is_empty());
+        if route == RifleReportRoute::Mk14Recording {
             let shot = self.mk14_shots[self.mk14_next].clone();
             self.mk14_next = (self.mk14_next + 1) % self.mk14_shots.len();
             // Prepared recordings use their own onset, not the AK offset.
@@ -337,10 +320,17 @@ impl WeaponAudioEngine {
                 let _ = self.local_report_track.play(sample);
             }
         }
-        if flags & 0x01 != 0 || (flags & MK14_SHOT != 0 && self.mk14_shots.is_empty()) {
+        if matches!(
+            route,
+            RifleReportRoute::AkBank | RifleReportRoute::Mk14LegacyBank
+        ) {
             let indoors = self.listener_room(pose).kind != RoomKind::Outdoor;
-            if let Some(selected) =
-                crate::next_rifle_report_variant(&mut self.shot_rng, self.shots.len(), indoors)
+            let rng = if route == RifleReportRoute::Mk14LegacyBank {
+                &mut self.mk14_rng
+            } else {
+                &mut self.shot_rng
+            };
+            if let Some(selected) = crate::next_rifle_report_variant(rng, self.shots.len(), indoors)
             {
                 let shot = self.shots[selected].clone();
                 // Do not layer the metallic click on top of every muzzle report:
@@ -366,12 +356,43 @@ impl WeaponAudioEngine {
         if flags & 0x08 != 0 {
             self.reload_track
                 .set_position(Vec3::from_array(pose.reload), Tween::default());
-            let click = self.ak47_mechanical.clone().volume(gain_to_decibels(0.34));
+            let sample = if flags & (1 << 22) != 0 {
+                self.mk14_mechanical
+                    .as_ref()
+                    .unwrap_or(&self.ak47_mechanical)
+            } else {
+                &self.ak47_mechanical
+            };
+            let click = sample.clone().volume(gain_to_decibels(0.34));
             let _ = self.reload_track.play(click);
         }
         if flags & 0x20 != 0 {
             let shot = self.saiga_shot.clone();
             self.play_local_report(shot, true, pose);
+        }
+        for (i, cue) in Cue::ALL.into_iter().enumerate() {
+            if !cue.triggered(flags) {
+                continue;
+            }
+            let sample = self.live_cues[i]
+                .get_or_insert_with(|| StaticSoundData {
+                    sample_rate: SAMPLE_RATE,
+                    frames: cue
+                        .samples()
+                        .into_iter()
+                        .map(kira::Frame::from_mono)
+                        .collect(),
+                    settings: StaticSoundSettings::new(),
+                    slice: None,
+                })
+                .clone();
+            self.play_spatial_transient(
+                cue.position(flags, pose.reload, pose.listener),
+                sample.volume(gain_to_decibels(0.68)),
+                (1.5, 11.0),
+                0.86,
+                Duration::from_millis(620),
+            );
         }
         if flags & 0x100 != 0 {
             if let Some(index) =
@@ -609,12 +630,13 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
 /// Install both CC0 report variants and switch cue after all decode successfully.
 #[allow(unsafe_code)]
 #[no_mangle]
-pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeInstallCc0WeaponAudioV2(
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeInstallCc0WeaponAudioV3(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
     report: JByteArray<'_>,
     alternate: JByteArray<'_>,
     switch_cue: JByteArray<'_>,
+    mechanical: JByteArray<'_>,
 ) -> jboolean {
     let decode = |env: &mut JNIEnv<'_>, input: &JByteArray<'_>| {
         let bytes = byte_array(env, input).ok()?;
@@ -632,7 +654,11 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     let Some(switch_cue) = decode(&mut env, &switch_cue) else {
         return 0;
     };
+    let mechanical = decode(&mut env, &mechanical)
+        .filter(|sample| sample.duration().as_secs_f64() >= 0.95)
+        .map(|sample| sample.slice(0.22..0.95));
     if let Some(engine) = lock_audio_engine().as_mut() {
+        engine.mk14_mechanical = mechanical;
         engine.mk14_shots = vec![report, alternate];
         engine.mk14_next = 0;
         engine.weapon_switch = Some(switch_cue);
@@ -674,12 +700,24 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     if env.get_boolean_array_region(&solid, 0, &mut raw).is_err() {
         return;
     }
+    // Convert the validated JNI snapshot directly, outside the mixer lock.
+    let cells = raw
+        .into_iter()
+        .map(|value| {
+            if value != 0 {
+                AcousticCell::StoneWall
+            } else {
+                AcousticCell::Open
+            }
+        })
+        .collect();
+    let grid = AcousticGridState {
+        width,
+        height,
+        cells,
+    };
     if let Some(engine) = lock_audio_engine().as_mut() {
-        engine.set_acoustic_grid(
-            width,
-            height,
-            raw.into_iter().map(|value| value != 0).collect(),
-        );
+        engine.acoustic_grid = Some(grid);
     }
 }
 

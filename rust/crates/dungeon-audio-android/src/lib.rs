@@ -39,6 +39,29 @@ pub fn local_report_mix(is_saiga: bool, room_wet_gain: f32) -> LocalReportMix {
     }
 }
 
+/// The current runtime sends mutually exclusive report bits. Prefer the dedicated route if both are present.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RifleReportRoute {
+    None,
+    AkBank,
+    Mk14Recording,
+    Mk14LegacyBank,
+}
+
+pub fn rifle_report_route(flags: u32, has_mk14_recording: bool) -> RifleReportRoute {
+    if flags & 1024 == 0 {
+        if flags & 1 != 0 {
+            RifleReportRoute::AkBank
+        } else {
+            RifleReportRoute::None
+        }
+    } else if has_mk14_recording {
+        RifleReportRoute::Mk14Recording
+    } else {
+        RifleReportRoute::Mk14LegacyBank
+    }
+}
+
 pub fn sanitize_sfx_volume(volume: f32) -> f32 {
     if volume.is_finite() {
         volume.clamp(0.0, 1.0)
@@ -55,6 +78,32 @@ pub struct ShotMix {
     pub tail: f32,
     pub lowpass_hz: f32,
     pub delay_s: f32,
+}
+
+fn listener_position(x: f32, y: f32) -> [f32; 3] {
+    [x, 1.52, -y]
+}
+
+// The frame and event JNI paths share the same Kira listener. Cache targets
+// on that engine only, so recreating the mixer always sends both commands.
+#[cfg(any(target_os = "android", test))]
+#[derive(Default)]
+struct ListenerTargets {
+    last: Option<[f32; 3]>,
+}
+
+#[cfg(any(target_os = "android", test))]
+impl ListenerTargets {
+    fn update(&mut self, x: f32, y: f32, yaw: f32) -> (Option<[f32; 3]>, Option<f32>) {
+        if !x.is_finite() || !y.is_finite() || !yaw.is_finite() {
+            return (None, None);
+        }
+        let previous = self.last.replace([x, y, yaw]);
+        let position =
+            (previous.map(|[a, b, _]| [a, b]) != Some([x, y])).then(|| listener_position(x, y));
+        let orientation = (previous.map(|p| p[2]) != Some(yaw)).then_some(yaw);
+        (position, orientation)
+    }
 }
 
 /// Listener and player-attached emitter positions in Kira's Y-up coordinate system.
@@ -89,7 +138,7 @@ pub fn spatial_pose(player_x: f32, player_y: f32, yaw_radians: f32) -> Option<Au
     };
 
     Some(AudioSpatialPose {
-        listener: [player_x, 1.52, -player_y],
+        listener: listener_position(player_x, player_y),
         // AK/Saiga emitter is placed at the forward barrel, slightly right of
         // the listener, rather than at an arbitrary fixed 0.6-unit distance.
         muzzle: point(1.72, 0.42, 1.16),
@@ -205,6 +254,25 @@ pub fn next_rifle_report_variant(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn listener_sends_only_changed_targets_and_restarts_after_recreation() {
+        let mut targets = super::ListenerTargets::default();
+        let first = (Some([1.0, 1.52, -2.0]), Some(0.0));
+        assert_eq!(targets.update(1.0, 2.0, 0.0), first);
+        for _ in 0..120 {
+            assert_eq!(targets.update(1.0, 2.0, 0.0), (None, None));
+        }
+        assert_eq!(targets.update(1.0, 2.0, 0.25), (None, Some(0.25)));
+        assert_eq!(targets.update(3.0, 2.0, f32::NAN), (None, None));
+        let event = super::spatial_pose(3.0, 2.0, 0.25).expect("valid event");
+        assert_eq!(targets.update(3.0, 2.0, 0.25), (Some(event.listener), None));
+        assert_eq!(targets.update(3.0, 2.0, 0.25), (None, None));
+        assert_eq!(
+            super::ListenerTargets::default().update(1.0, 2.0, 0.0),
+            first
+        );
+    }
+
     use super::{next_footstep_variant, next_shot_pitch_variation, next_shot_variant};
 
     #[test]
@@ -240,6 +308,17 @@ mod tests {
             super::next_rifle_report_variant(&mut state, 1, false),
             Some(0)
         );
+    }
+
+    #[test]
+    fn mk14_report_routing_is_exclusive_and_has_explicit_legacy_path() {
+        use super::{rifle_report_route, RifleReportRoute::*};
+        assert_eq!(rifle_report_route(0, true), None);
+        assert_eq!(rifle_report_route(1024, true), Mk14Recording);
+        assert_eq!(rifle_report_route(1, true), AkBank);
+        assert_eq!(rifle_report_route(1 | 1024, true), Mk14Recording);
+        assert_eq!(rifle_report_route(1 | 1024, false), Mk14LegacyBank);
+        assert_eq!(rifle_report_route(32, true), None);
     }
 
     #[test]

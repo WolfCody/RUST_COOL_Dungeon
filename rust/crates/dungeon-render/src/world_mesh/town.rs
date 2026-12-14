@@ -7,7 +7,7 @@ use super::{
     PROP_MATERIAL, WORLD_VERTEX_STRIDE,
 };
 use dungeon_core::{
-    surface_town::{surface_car_row, WIDTH},
+    surface_town::{surface_car_row, GROCERY_SHELVES, WIDTH},
     town_jukebox::Speaker,
 };
 
@@ -262,7 +262,15 @@ pub(super) fn append_furniture(
             )?;
             lantern(v, [x as f32 + 0.5, y as f32 + 0.5, floor + 2.13])?;
         }
-        (11 | 13, 71 | 72 | 74 | 75, 27) => groceries(v, x, y, floor)?,
+        (_, _, 27) => {
+            let Some(id) = GROCERY_SHELVES
+                .iter()
+                .position(|&cell| cell == y * WIDTH + x)
+            else {
+                return Ok(false);
+            };
+            groceries(v, x, y, floor, id)?;
+        }
         (13, 70, 13) => register(v, x, y, floor)?,
         _ => return Ok(false),
     }
@@ -501,10 +509,15 @@ fn register(v: &mut Mesh, x: usize, y: usize, z: f32) -> Draw {
     )
 }
 
-fn groceries(v: &mut Mesh, x: usize, y: usize, z: f32) -> Draw {
+// ColorUnpacked is a float attribute. Material IDs 2..=9 are structural
+// parts; 10..=17 break away on the first hit. The shader restores opaque
+// alpha. Original RGB, UV, positions and bounds survive reset unchanged.
+fn groceries(v: &mut Mesh, x: usize, y: usize, z: f32, id: usize) -> Draw {
     let (u, w) = (x as f32, y as f32);
     // Reflect the shelf depth on the east side of the aisle.
-    let mut part = |lo: Point, hi: Point, color| {
+    let mut part = |lo: Point, hi: Point, mut color: Color| {
+        // Tag whole boxes so no surviving triangle can span a missing part.
+        color[3] = (2 + id + if lo[2] >= 1.18 { 8 } else { 0 }) as f32;
         let (a, b) = if x == 11 {
             (lo[0], hi[0])
         } else {
@@ -879,11 +892,75 @@ mod tests {
             for p in v.chunks_exact(WORLD_VERTEX_STRIDE) {
                 assert_eq!((p[0] as usize, p[1] as usize), (x, y));
                 assert!((0.0..2.8).contains(&p[2]));
-                assert!(p[11] == PROP_MATERIAL || p[11] == GLOW);
+                if tile == 27 {
+                    let id = GROCERY_SHELVES.iter().position(|&c| c == cell).unwrap() as f32;
+                    assert!(p[11] == 2. + id || p[11] == 10. + id);
+                } else {
+                    assert!(p[11] == PROP_MATERIAL || p[11] == GLOW);
+                }
             }
         }
         // 5 fires, 12 lamps, 3 pines, a fountain, 8 shelves, a till.
         assert_eq!(count, 30);
+    }
+
+    #[test]
+    fn each_shelf_loses_whole_boxes_then_disappears_without_affecting_others() {
+        let mut vertices = Vec::new();
+        for (id, cell) in GROCERY_SHELVES.into_iter().enumerate() {
+            let x = cell % WIDTH;
+            let y = cell / WIDTH;
+            vertices.clear();
+            assert!(append_furniture(&mut vertices, x, y, 0., 27).unwrap());
+            let mut remaining = [0; 3];
+            for part in vertices.chunks_exact(36 * WORLD_VERTEX_STRIDE) {
+                let tag = part[11];
+                assert!(part.chunks_exact(WORLD_VERTEX_STRIDE).all(|v| v[11] == tag));
+                let code = tag as usize - 2;
+                assert_eq!(code & 7, id);
+                for (stage, count) in remaining.iter_mut().enumerate() {
+                    let mask = stage << (2 * id);
+                    let damage = (mask >> (2 * (code & 7))) & 3;
+                    if damage == 0 || (damage == 1 && code < 8) {
+                        *count += 1;
+                    }
+                }
+            }
+            assert!(remaining[0] > remaining[1] && remaining[1] > 0);
+            assert_eq!(remaining[2], 0);
+        }
+        assert!(!append_furniture(&mut vertices, 17, 3, 0., 27).unwrap());
+    }
+
+    fn verify_static_ranges(city: &crate::world_mesh::WorldMesh) {
+        let mut vertices = city
+            .vertices
+            .chunks_exact(WORLD_VERTEX_STRIDE)
+            .filter(|v| v[11] != super::super::chunks::CAR);
+        let mut start = 0;
+        let mut beyond_far = 0;
+        for row in city
+            .draw_bounds()
+            .chunks_exact(7)
+            .take_while(|r| r[0] > 0.0)
+        {
+            let end = row[0] as usize;
+            assert!(end > start && end % 3 == 0);
+            for _ in start..end {
+                let v = vertices.next().unwrap();
+                for axis in 0..3 {
+                    assert!((row[axis + 1]..=row[axis + 4]).contains(&v[axis]));
+                }
+            }
+            // Looking along +Y from y=12 with the renderer's 48-unit far plane.
+            if row[2] > 60.02 {
+                beyond_far += end - start;
+            }
+            start = end;
+        }
+        assert!(vertices.next().is_none());
+        eprintln!("Surface: {beyond_far}/{start} static vertices beyond far plane");
+        assert!(beyond_far > 0);
     }
 
     #[test]
@@ -912,6 +989,7 @@ mod tests {
             .unwrap()
         };
         let city = mesh(0);
+        verify_static_ranges(&city);
         let glows: Vec<_> = city
             .vertices
             .chunks_exact(WORLD_VERTEX_STRIDE)

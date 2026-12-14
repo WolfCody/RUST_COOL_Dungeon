@@ -6,6 +6,7 @@
 
 mod ballistica_jni;
 mod fps_runtime;
+mod frame_profile;
 
 mod regular_builder_jni;
 
@@ -21,6 +22,7 @@ mod surface_town_jni;
 mod tavern;
 mod town_jukebox_jni;
 mod viewmodel_jni;
+mod wolf_lab;
 
 mod regular_level_jni;
 

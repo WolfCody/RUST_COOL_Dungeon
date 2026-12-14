@@ -1,6 +1,7 @@
 package com.shatteredpixel.shatteredpixeldungeon.utils;
 
 import com.badlogic.gdx.Gdx;
+import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsLevelSnapshot;
 import com.watabou.utils.RuntimeDiagnostics;
 
@@ -96,7 +97,20 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int CHASM_DESTINATION = CHASM_DARKNESS + 1;
     public static final int FLASHLIGHT_ORIGIN = CHASM_DESTINATION + 1;
     public static final int FLASHLIGHT_RANGE = FLASHLIGHT_ORIGIN + 3;
-    public static final int STATE_FLOATS = FLASHLIGHT_RANGE + 1;
+    public static final int GROCERY_ACTION = FLASHLIGHT_RANGE + 1;
+    public static final int GROCERY_MASK = GROCERY_ACTION + 1;
+    public static final int GROCERY_SAFE_CELL = GROCERY_MASK + 1;
+    public static final int GROCERY_CLEARED = GROCERY_SAFE_CELL + 1;
+    public static final int PARRY_STATUS = GROCERY_CLEARED + 1;
+    public static final int LIFT_ACTION = PARRY_STATUS + 1;
+    public static final int LIFT_HEIGHT = LIFT_ACTION + 1;
+    public static final int LIFT_GATE = LIFT_HEIGHT + 1;
+    public static final int COUNTER_STREAK = LIFT_GATE + 1;
+    public static final int DEBRIS_COUNT = COUNTER_STREAK + 1;
+    public static final int DEBRIS_START = DEBRIS_COUNT + 1;
+    public static final int DEBRIS_STRIDE = 6;
+    public static final int DEBRIS_CAPACITY = 24;
+    public static final int STATE_FLOATS = DEBRIS_START + DEBRIS_STRIDE * DEBRIS_CAPACITY;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
@@ -139,8 +153,15 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int EVENT_SHOTGUN_HULL = 128;
     public static final int EVENT_FOOTSTEP = 256;
     public static final int EVENT_WEAPON_JAMMED = 512;
+    public static final int EVENT_PARRY = 1 << 20;
+    public static final int EVENT_COUNTER = 1 << 21;
+    public static final int EVENT_SHELF_HIT = 1 << 12;
+    public static final int EVENT_SHELF_BREAK = 1 << 13;
+    public static final int EVENT_LIFT_ARRIVE = 1 << 14;
+    public static final int EVENT_PERFECT_COUNTER = 1 << 19;
     public static final int EVENT_MK14_SHOT = 1024;
     public static final int EVENT_WEAPON_SWITCH = 2048;
+    public static final int EVENT_MK14_RELOAD_END = 1 << 22;
 
     public static final int BOLT_CYCLE = 449;
     public static final int MUZZLE_FLASH = 450;
@@ -152,8 +173,18 @@ public final class RustFpsBridge implements AutoCloseable {
     /** Three model-space floats follow the GPU vertices: the exact AK muzzle socket XYZ. */
     public static final int GPU_VIEWMODEL_METADATA_FLOATS = 3;
 
+    public static volatile boolean profileFrames;
+    private final boolean showProfile = SPDSettings.wolfProfiler();
+    private final float[] profile = profileFrames || showProfile ? new float[9] : null;
+    private String profileLine = showProfile ? "P50 / P95 / P99   ..." : null;
+    private String nativeLine;
+
+    public String profileLine() { return profileLine; }
+    public String nativeLine() { return nativeLine; }
     private final float[] state = new float[STATE_FLOATS];
     private float[] worldMeshVertices;
+    // Rust DRAW_BOUNDS_FLOATS, one end offset and six AABB components per record.
+    private float[] worldBounds = new float[64 * 7];
     private float[] doorPanelData;
     private long doorPanelVersion = -1L;
     private long worldMeshRevision;
@@ -177,11 +208,11 @@ public final class RustFpsBridge implements AutoCloseable {
         if (levelSnapshot == null) {
             backpackNames = new String[0];
             RuntimeDiagnostics.mark("RustFpsBridge: nativeCreate training arena");
-            handle = nativeCreate();
+            handle = nativeCreateV2(SPDSettings.wolfLive());
         } else {
             backpackNames = levelSnapshot.backpackNames.clone();
             RuntimeDiagnostics.mark("RustFpsBridge: nativeCreateFromLevel campaign snapshot");
-            handle = nativeCreateFromLevel(
+            handle = nativeCreateFromLevelV2(
                     levelSnapshot.width,
                     levelSnapshot.height,
                     levelSnapshot.entranceCell,
@@ -209,7 +240,7 @@ public final class RustFpsBridge implements AutoCloseable {
                     levelSnapshot.itemData,
                     levelSnapshot.backpackData,
                     String.join("\n", levelSnapshot.backpackNames),
-                    levelSnapshot.playerStatusEffects);
+                    levelSnapshot.playerStatusEffects, SPDSettings.wolfLive());
         }
         if (handle == 0L) {
             throw new IllegalStateException("Rust FPS runtime did not create a session");
@@ -237,7 +268,7 @@ public final class RustFpsBridge implements AutoCloseable {
         }
         worldMeshVertices = new float[worldVertexCount * GPU_VERTEX_STRIDE];
         RuntimeDiagnostics.mark("RustFpsBridge: copy initial world mesh");
-        if (!nativeCopyWorldMesh(handle, worldMeshVertices)) {
+        if (!nativeCopyWorldMeshWithBounds(handle, worldMeshVertices, worldBounds)) {
             close();
             throw new IllegalStateException("Rust world mesh upload snapshot failed");
         }
@@ -300,6 +331,10 @@ public final class RustFpsBridge implements AutoCloseable {
         return Math.max(0, healed);
     }
 
+    public float[] worldBounds() {
+        return worldBounds;
+    }
+
     public float[] worldMeshVertices() {
         return worldMeshVertices;
     }
@@ -322,7 +357,7 @@ public final class RustFpsBridge implements AutoCloseable {
                      float[] enemyAttackRollMultipliers) {
         step(deltaSeconds, moveForward, moveRight, lookX, lookY, leanAxis, sprint,
                 triggerHeld, reloadPressed, flashlightTogglePressed, weaponSwitchPressed,
-                false, false, playerDefenseSkill, playerDefenseRollMultiplier,
+                false, false, false, false, false, playerDefenseSkill, playerDefenseRollMultiplier,
                 enemyAttackRollMultipliers);
     }
 
@@ -330,24 +365,26 @@ public final class RustFpsBridge implements AutoCloseable {
                      float lookX, float lookY, float leanAxis, boolean sprint,
                      boolean triggerHeld, boolean reloadPressed, boolean flashlightTogglePressed,
                      boolean weaponSwitchPressed, boolean jumpPressed, boolean allowChasm,
+                     boolean parry, boolean lift, boolean shelf,
                      int playerDefenseSkill, float playerDefenseRollMultiplier,
                      float[] enemyAttackRollMultipliers) {
         requireOpen();
-        final int verticalInput = (jumpPressed ? 1 : 0) | (allowChasm ? 2 : 0);
+        final int verticalInput = (jumpPressed ? 1 : 0) | (allowChasm ? 2 : 0)
+                | (parry ? 4 : 0) | (lift ? 8 : 0) | (shelf ? 16 : 0);
         int diagnosticStep = diagnosticStepCount + 1;
         boolean checkpoint = diagnosticStep <= 8;
         if (checkpoint) {
             RuntimeDiagnostics.mark("RustFpsBridge: nativeStep " + diagnosticStep + " begin");
         }
-        boolean nativeStepSucceeded = nativeStep(handle, deltaSeconds, moveForward, moveRight,
+        long doorVersion = nativeStepV2(handle, deltaSeconds, moveForward, moveRight,
                 lookX, lookY, leanAxis, sprint, triggerHeld, reloadPressed,
                 flashlightTogglePressed, weaponSwitchPressed, verticalInput, playerDefenseSkill,
                 playerDefenseRollMultiplier, enemyAttackRollMultipliers,
-                state, ak47GpuVertices);
+                state, ak47GpuVertices, profile);
         if (checkpoint) {
             diagnosticStepCount = diagnosticStep;
         }
-        if (!nativeStepSucceeded) {
+        if (doorVersion < 0L) {
             throw new IllegalStateException("Rust FPS simulation step failed");
         }
         if (checkpoint) {
@@ -356,12 +393,25 @@ public final class RustFpsBridge implements AutoCloseable {
         if (checkpoint) RuntimeDiagnostics.mark("RustFpsBridge: world mesh refresh begin");
         refreshWorldMeshIfChanged(state);
         if (checkpoint) RuntimeDiagnostics.mark("RustFpsBridge: door panel refresh begin");
-        refreshDoorPanelData();
+        refreshDoorPanelData(doorVersion);
+        if (profile != null && profile[0] > 0f) {
+            if (showProfile) {
+                profileLine = String.format(java.util.Locale.ROOT, "P50/95/99  %.1f / %.1f / %.1f ms",
+                        profile[0], profile[1], profile[2]);
+                nativeLine = String.format(java.util.Locale.ROOT, "Rust P95 %.2f ms   drop %.1f ms",
+                        profile[4], profile[7]);
+            }
+            if (profileFrames) Gdx.app.log("WolfFrame", "240 intervals p50/p95/p99 ms "
+                    + profile[0] + "/" + profile[1] + "/" + profile[2]
+                    + " native ms " + profile[3] + "/" + profile[4] + "/" + profile[5]
+                    + " ticks " + (int)profile[6] + " dropped ms " + profile[7]
+                    + " step payload bytes " + (long)profile[8]);
+            profile[0] = 0f;
+        }
         if (checkpoint) RuntimeDiagnostics.mark("RustFpsBridge: mesh refresh complete");
     }
 
-    private void refreshDoorPanelData() {
-        long version = nativeDoorPanelVersion(handle);
+    private void refreshDoorPanelData(long version) {
         if (version >= 0L && version == doorPanelVersion) return;
         int requiredFloats = version < 0L ? -1 : (int)version;
         if (requiredFloats < 0 || requiredFloats % DOOR_PANEL_FLOAT_STRIDE != 0
@@ -387,10 +437,12 @@ public final class RustFpsBridge implements AutoCloseable {
             throw new IllegalStateException("Updated Rust world mesh exceeds the GPU vertex budget");
         }
         float[] updated = new float[vertexCount * GPU_VERTEX_STRIDE];
-        if (!nativeCopyWorldMesh(handle, updated)) {
+        float[] updatedBounds = new float[worldBounds.length];
+        if (!nativeCopyWorldMeshWithBounds(handle, updated, updatedBounds)) {
             throw new IllegalStateException("Updated Rust world mesh copy failed");
         }
         worldMeshVertices = updated;
+        worldBounds = updatedBounds;
         worldMeshRevision = revision;
     }
 
@@ -411,7 +463,7 @@ public final class RustFpsBridge implements AutoCloseable {
             throw new IllegalStateException("Rust FPS campaign snapshot reconciliation failed");
         }
         refreshWorldMeshIfChanged(state);
-        refreshDoorPanelData();
+        refreshDoorPanelData(nativeDoorPanelVersion(handle));
     }
 
     public String backpackNameForId(int instanceId) {
@@ -421,6 +473,10 @@ public final class RustFpsBridge implements AutoCloseable {
     }
 
     public void resetClock() {
+        if (showProfile) {
+            profileLine = "P50 / P95 / P99   ...";
+            nativeLine = null;
+        }
         if (handle != 0L && !nativeResetClock(handle)) {
             throw new IllegalStateException("Rust FPS clock reset failed");
         }
@@ -530,12 +586,12 @@ public final class RustFpsBridge implements AutoCloseable {
     }
 
     /** Optional bundled CC0 cues; failure leaves the original mixer active. */
-    public boolean installNativeCc0WeaponAudio(byte[] report, byte[] alternate, byte[] switchCue) {
+    public boolean installNativeCc0WeaponAudio(byte[] report, byte[] alternate, byte[] switchCue, byte[] mechanical) {
         if (!nativeAudioAvailable || report == null || alternate == null || switchCue == null) {
             return false;
         }
         try {
-            return nativeInstallCc0WeaponAudioV2(report, alternate, switchCue);
+            return nativeInstallCc0WeaponAudioV3(report, alternate, switchCue, mechanical);
         } catch (LinkageError | RuntimeException error) {
             if (Gdx.app != null) {
                 Gdx.app.error("RustFpsBridge", "Optional CC0 weapon audio unavailable", error);
@@ -639,7 +695,7 @@ public final class RustFpsBridge implements AutoCloseable {
             byte[] shotgunCasing, byte[] footstepOne, byte[] footstepTwo, byte[] footstepThree,
             byte[] footstepFour, byte[] footstepFive, byte[] footstepSix,
             byte[] reload, byte[] mechanicalClick);
-    private static native boolean nativeInstallCc0WeaponAudioV2(byte[] report, byte[] alternate, byte[] switchCue);
+    private static native boolean nativeInstallCc0WeaponAudioV3(byte[] report, byte[] alternate, byte[] switchCue, byte[] mechanical);
     private static native void nativeUpdateAudioAcousticGrid(
             int width, int height, boolean[] solid);
     private static native void nativeUpdateAudioListenerPose(
@@ -650,26 +706,26 @@ public final class RustFpsBridge implements AutoCloseable {
             float maxSpeed, float throttle, boolean impact, float volume);
     private static native void nativeSuspendVehicleAudio();
     private static native void nativeShutdownAudio();
-    private static native long nativeCreate();
-    private static native long nativeCreateFromLevel(int width, int height,
+    private static native long nativeCreateV2(boolean live);
+    private static native long nativeCreateFromLevelV2(int width, int height,
             int entranceCell, int exitCell, long worldSeed, int depth, int branch,
             float playerX, float playerY, float playerYaw, int playerHp, int playerMaxHp,
             float[] floorHeights, float[] ceilingHeights,
             int[] stairDirections, int[] stairStepCounts, float[] stairRisePerSteps,
             boolean[] solid, boolean[] ballisticaSolid, boolean[] passable, boolean[] avoid,
             int[] staticOccupiedCells, int[] tileTypes, int[] enemyData, int[] itemData,
-            int[] backpackData, String backpackNames, float[] playerStatusEffects);
+            int[] backpackData, String backpackNames, float[] playerStatusEffects, boolean live);
     private static native int nativeAk47TriangleCount();
     private static native long nativeDoorPanelVersion(long handle);
     private static native boolean nativeCopyDoorPanelData(long handle, float[] output);
     private static native int nativeWorldMeshVertexCount(long handle);
-    private static native boolean nativeCopyWorldMesh(long handle, float[] output);
-    private static native boolean nativeStep(long handle, float frameSeconds,
+    private static native boolean nativeCopyWorldMeshWithBounds(long handle, float[] output, float[] bounds);
+    private static native long nativeStepV2(long handle, float frameSeconds,
             float moveForward, float moveRight, float lookX, float lookY, float leanAxis,
             boolean sprint, boolean triggerHeld, boolean reloadPressed,
             boolean flashlightTogglePressed, boolean weaponSwitchPressed, int verticalInput,
             int playerDefenseSkill, float playerDefenseRollMultiplier,
-            float[] enemyAttackRollMultipliers, float[] output, float[] weaponOutput);
+            float[] enemyAttackRollMultipliers, float[] output, float[] weaponOutput, float[] profile);
     private static native boolean nativeSyncCampaignSnapshot(long handle,
             float playerX, float playerY, int playerHp, boolean playerAlive,
             int[] tileTypes, boolean[] solid, boolean[] ballisticaSolid,
@@ -699,6 +755,11 @@ public final class RustFpsBridge implements AutoCloseable {
             float steer, boolean brake, boolean hood, float[] output);
     private static native void nativeEndSurfaceVehicle(long handle);
     private static native boolean nativeResetClock(long handle);
+    public void restoreShelves(int mask, int[] cleared) {
+        requireOpen();
+        state[GROCERY_MASK] = nativeRestoreShelves(handle, mask, cleared);
+    }
+    private static native int nativeRestoreShelves(long handle, int mask, int[] cleared);
     private static native int nativeFacingCell(long handle);
     private static native int nativeAddReserveAmmo(long handle, int amount);
     private static native int nativeHealPlayer(long handle, int amount);

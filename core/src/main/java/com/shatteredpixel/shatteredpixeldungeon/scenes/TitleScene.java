@@ -38,6 +38,7 @@ import com.shatteredpixel.shatteredpixeldungeon.ui.IconButton;
 import com.shatteredpixel.shatteredpixeldungeon.ui.Icons;
 import com.shatteredpixel.shatteredpixeldungeon.ui.StyledButton;
 import com.shatteredpixel.shatteredpixeldungeon.ui.TitleBackground;
+import com.shatteredpixel.shatteredpixeldungeon.windows.WndWolfLab;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndSettings;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndVictoryCongrats;
 import com.watabou.glwrap.Blending;
@@ -65,6 +66,7 @@ public class TitleScene extends PixelScene {
 
 	private StyledButton btnPlay;
 	private StyledButton btnFpsMode;
+	private StyledButton btnLab;
 	private StyledButton btnRankings;
 	private StyledButton btnJournal;
 	private StyledButton btnReleases;
@@ -174,6 +176,13 @@ public class TitleScene extends PixelScene {
 		};
 		add(btnFpsMode);
 
+		btnLab = new StyledButton(GREY_TR, "LAB", 8) {
+			@Override
+			protected void onClick() {
+				TitleScene.this.add(new WndWolfLab());
+			}
+		};
+		add(btnLab);
 		btnRankings = new StyledButton(GREY_TR,Messages.get(this, "rankings")){
 			@Override
 			protected void onClick() {
@@ -217,7 +226,7 @@ public class TitleScene extends PixelScene {
 		float buttonAreaWidth = Math.min(w, wide ? PixelScene.MIN_WIDTH_L - 6 : PixelScene.MIN_WIDTH_P - 2);
 		float btnAreaLeft = insets.left + (w - buttonAreaWidth) / 2f;
 		StyledButton[] buttons = {btnPlay, btnFpsMode, btnRankings, btnJournal,
-				btnSettings, btnReleases, btnAbout};
+				btnSettings, btnReleases, btnAbout, btnLab};
 		TitleMenuLayout.Box[] boxes = TitleMenuLayout.buttons(btnAreaLeft, insets.top,
 				buttonAreaWidth, h, topRegion, wide);
 		for (int i = 0; i < buttons.length; i++) {
@@ -298,6 +307,7 @@ public class TitleScene extends PixelScene {
 
 		btnPlay.enable(alpha != 0);
 		btnFpsMode.enable(alpha != 0);
+		btnLab.enable(alpha != 0);
 		btnRankings.enable(alpha != 0);
 		btnJournal.enable(alpha != 0);
 		btnReleases.enable(alpha != 0);
@@ -306,6 +316,7 @@ public class TitleScene extends PixelScene {
 
 		btnPlay.alpha(alpha);
 		btnFpsMode.alpha(alpha);
+		btnLab.alpha(alpha);
 		btnRankings.alpha(alpha);
 		btnJournal.alpha(alpha);
 		btnReleases.alpha(alpha);

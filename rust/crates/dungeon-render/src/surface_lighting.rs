@@ -183,6 +183,8 @@ pub(crate) fn paint_cell(vertices: &mut [f32], x: usize, y: usize, tile: i32) {
         } else if v[5] > 0.8 {
             match tile {
                 2 | 15 | 30 => Grass,
+                // The removable shelf has a real floor beneath its static mesh.
+                27 if matches!(room, Some((Grocery, _))) => Grocery,
                 1 | 5 | 6 | 14 | 20 | 23 | 25 => match room {
                     Some((floor, _)) => floor,
                     None if y >= 19 && matches!(tile, 20 | 23 | 25) => match (x, y) {
@@ -337,6 +339,12 @@ mod tests {
                 })
                 .map(|v| (v[11], v[6]))
         };
+        for cell in dungeon_core::surface_town::GROCERY_SHELVES {
+            assert_eq!(
+                floor((cell % WIDTH) as f32, (cell / WIDTH) as f32),
+                Some((MATERIAL, Finish::Grocery as u8 as f32))
+            );
+        }
         assert_eq!(
             floor(12., 72.),
             Some((MATERIAL, Finish::Grocery as u8 as f32))

@@ -51,6 +51,7 @@ import com.shatteredpixel.shatteredpixeldungeon.ui.Button;
 import com.watabou.input.KeyEvent;
 import com.watabou.noosa.Game;
 import com.watabou.utils.FileUtils;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
 
 public class AndroidLauncher extends AndroidApplication {
 	
@@ -178,6 +179,7 @@ public class AndroidLauncher extends AndroidApplication {
 		Button.longClick = ViewConfiguration.getLongPressTimeout()/1000f;
 		
 		AndroidCrashDiagnostics.markStage("AndroidLauncher: creating LibGDX application");
+		RustFpsBridge.profileFrames = android.util.Log.isLoggable("WolfFrame", android.util.Log.DEBUG);
 		initialize(new ShatteredPixelDungeon(support), config);
 		AndroidCrashDiagnostics.markStage("AndroidLauncher: LibGDX initialize returned");
 		

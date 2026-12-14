@@ -13,8 +13,11 @@ use dungeon_core::terrain_height::StairDirection;
 
 use dungeon_core::surface_town::surface_car_row;
 
+mod chunks;
+pub use chunks::DRAW_BOUNDS_FLOATS;
 mod gallery;
 mod owner_art;
+mod rooftop;
 mod stairs;
 mod surface_car;
 mod surface_inn;
@@ -163,6 +166,32 @@ pub fn build_campaign_grid_mesh(
     stair_profiles: &[Option<StairProfile>],
     depth: i32,
 ) -> Result<WorldMesh, WorldMeshError> {
+    build_campaign_grid_mesh_with_roof(
+        width,
+        height,
+        solid,
+        tile_types,
+        floor_heights,
+        ceiling_heights,
+        stair_profiles,
+        depth,
+        false,
+    )
+}
+
+/// Only live Surface sessions use the higher sky canopy and moving platform.
+#[allow(clippy::too_many_arguments)]
+pub fn build_campaign_grid_mesh_with_roof(
+    width: usize,
+    height: usize,
+    solid: &[bool],
+    tile_types: &[i32],
+    floor_heights: &[f32],
+    ceiling_heights: &[f32],
+    stair_profiles: &[Option<StairProfile>],
+    depth: i32,
+    rooftop_enabled: bool,
+) -> Result<WorldMesh, WorldMeshError> {
     if width == 0 || height == 0 {
         return Err(WorldMeshError::EmptyMap);
     }
@@ -221,6 +250,8 @@ pub fn build_campaign_grid_mesh(
                 })
             })
     });
+    let modern_town =
+        rooftop_enabled && surface_town && height == dungeon_core::surface_town::HEIGHT;
     let surface_inn = surface_town && height >= dungeon_core::surface_town::LEGACY_INN_HEIGHT;
     for y in 0..height {
         let mut ceiling_end = 0;
@@ -283,7 +314,9 @@ pub fn build_campaign_grid_mesh(
             // The sky shader uses only world-space direction. A single quad
             // can span contiguous outdoor cells at exactly the same height.
             // Indoor finishes and pit ceilings keep their per-cell geometry.
-            if x >= ceiling_end {
+            // The rooftop needs continuous sky over walls and indoor ceilings.
+            // The modern map emits one high canopy after the grid pass.
+            if x >= ceiling_end && !(modern_town && crate::surface_lighting::has_open_sky(x, y)) {
                 ceiling_end = x + 1;
                 if surface_town && crate::surface_lighting::has_open_sky(x, y) {
                     while ceiling_end < width {
@@ -488,6 +521,9 @@ pub fn build_campaign_grid_mesh(
     }
 
     if surface_town {
+        if modern_town {
+            rooftop::append(&mut vertices)?;
+        }
         town::append_details(
             &mut vertices,
             height,
@@ -503,7 +539,7 @@ pub fn build_campaign_grid_mesh(
         // Distinct movable-prop marker: Android extracts a separate opaque VBO.
         for vertex in vertices[start..].chunks_exact_mut(WORLD_VERTEX_STRIDE) {
             vertex[1] += car_row as f32 - 4.0;
-            vertex[11] = 0.74;
+            vertex[11] = chunks::CAR;
         }
     }
 

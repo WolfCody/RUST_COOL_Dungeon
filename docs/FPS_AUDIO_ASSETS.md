@@ -66,3 +66,7 @@ Sources (CC0 1.0):
 - mk14_mechanical.wav remains an owner-uploaded source in the repository root, not active in the APK. Candidate provenance: ricexzeeb, https://freesound.org/s/262598/ (CC0, replica M14 SOCOM, 5.977 seconds); exact file identity and animation edit pending. Do not play the entire long file as a short reload keyframe.
 
 No paid PSE files are included. Device listening, native Android build and dedicated Mk14 reload edit remain required.
+
+## Companion reload sample
+
+The supplied Freesound original `262598__ricexzeeb__gun-cocking-sound.wav` is CC0 (https://freesound.org/people/ricexzeeb/sounds/262598/), author ricexzeeb, recorded from a replica M14 SOCOM, not live fire. Inspected locally: 48 kHz, stereo PCM24, 286938 frames, SHA-256 `844a79e88847f978ff7df16ccb9b4fbc74f9103d2b759b69e7a219210d9b9b1d`. Install the unmodified original as `core/src/main/assets/fps_audio/mk14_mechanical.wav`. The loader pins its exact hash and Rust uses one bounded 0.22–0.95 second region for the existing reload-completion cue only; other weapons retain their previous cues. No synthetic processing. The owner-uploaded original was copied byte-for-byte from the repository root into the asset directory; the full file SHA-256 matches the pinned value above. Its timing and gain still need device audition. The root copy is retained on main0 until a separate cleanup. Other reload phases remain the legacy sound.
