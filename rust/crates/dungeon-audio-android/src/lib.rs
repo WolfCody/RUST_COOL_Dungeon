@@ -236,7 +236,10 @@ mod tests {
         }
         let mut state = 1;
         assert_eq!(super::next_rifle_report_variant(&mut state, 0, true), None);
-        assert_eq!(super::next_rifle_report_variant(&mut state, 1, false), Some(0));
+        assert_eq!(
+            super::next_rifle_report_variant(&mut state, 1, false),
+            Some(0)
+        );
     }
 
     #[test]
