@@ -9,6 +9,23 @@ const HEIGHT: i32 = 1800;
 const CLEARANCE: i32 = 3000;
 const DOOR_TICKS: u8 = 36;
 const DWELL: u8 = 90;
+const CRUISE: i32 = 15;
+const RAMP: i32 = 12;
+const TRAVEL: i32 = STOREY / CRUISE + RAMP;
+const WALK: i32 = 20;
+
+// Integrate a trapezoidal velocity curve from absolute tick time. Rounding
+// only the resulting position keeps the return trip exactly symmetric.
+fn travel_distance(t: i32) -> i32 {
+    let ramp_distance = |n: i32| (CRUISE * n * n + RAMP) / (2 * RAMP);
+    if t < RAMP {
+        ramp_distance(t)
+    } else if t > TRAVEL - RAMP {
+        STOREY - ramp_distance(TRAVEL - t)
+    } else {
+        CRUISE * (t - RAMP / 2)
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Landing {
@@ -43,6 +60,7 @@ enum Phase {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Cabin {
     z: i32,
+    travel_tick: i32,
     aperture: u8,
     phase: Phase,
     // Most recent stop. A bit per landing coalesces repeated button presses.
@@ -71,6 +89,7 @@ impl Cabin {
             Phase::Closing => {
                 self.aperture -= 1;
                 if self.aperture == 0 {
+                    self.travel_tick = 0;
                     Phase::Travelling
                 } else {
                     Phase::Closing
@@ -78,8 +97,13 @@ impl Cabin {
             }
             Phase::Travelling => {
                 let target = self.stop.other();
-                self.z += (target.z() - self.z).clamp(-15, 15);
-                if self.z == target.z() {
+                self.travel_tick += 1;
+                let distance = travel_distance(self.travel_tick);
+                self.z = match self.stop {
+                    Landing::Lower => distance,
+                    Landing::Upper => STOREY - distance,
+                };
+                if self.travel_tick == TRAVEL {
                     self.stop = target;
                     self.pending[target as usize] = false;
                     Phase::Opening
@@ -114,6 +138,7 @@ impl Lab {
         Self {
             cabin: Cabin {
                 z: 0,
+                travel_tick: 0,
                 aperture: DOOR_TICKS,
                 phase: Phase::Open(DWELL),
                 stop: Landing::Lower,
@@ -143,7 +168,7 @@ impl Lab {
         let grounded = self.feet == floor;
         let aligned = self.cabin.z == floor;
         self.cabin.step(aligned && self.x.abs() < RADIUS);
-        let mut next = (self.x + dx.clamp(-20, 20)).clamp(-4000 + RADIUS, 2000 - RADIUS);
+        let mut next = (self.x + dx.clamp(-WALK, WALK)).clamp(-4000 + RADIUS, 2000 - RADIUS);
         if !aligned || !matches!(self.cabin.phase, Phase::Open(_)) {
             next = if self.x < 0 {
                 next.min(-RADIUS)
@@ -152,7 +177,7 @@ impl Lab {
             };
         }
         self.x = next;
-        self.y = (self.y + dy.clamp(-20, 20)).clamp(-1000 + RADIUS, 1000 - RADIUS);
+        self.y = (self.y + dy.clamp(-WALK, WALK)).clamp(-1000 + RADIUS, 1000 - RADIUS);
         let support = self.floor();
         // Only supported feet inherit platform displacement. Airborne motion
         // stays in world space and is swept against the new slab and roof.
@@ -269,6 +294,74 @@ mod tests {
     use super::*;
 
     #[test]
+    fn travel_ramps_mirror_and_keep_cruise_limit() {
+        let mut previous = 0;
+        for t in 1..=TRAVEL {
+            let step = travel_distance(t) - travel_distance(t - 1);
+            assert_eq!(travel_distance(t) + travel_distance(TRAVEL - t), STOREY);
+            assert!((1..=CRUISE).contains(&step));
+            assert!((step - previous).abs() <= 2);
+            previous = step;
+        }
+        assert_eq!(previous, 1);
+        assert_eq!(travel_distance(TRAVEL), STOREY);
+    }
+
+    #[test]
+    fn opposite_corner_descent_returns_smoothly_to_boarding_point() {
+        for (x, y, direction) in [(15.3, 73.3, 1.), (16.7, 74.7, -1.)] {
+            let mut ride = RoofRide::board(x, y).unwrap();
+            for _ in 0..340 {
+                ride.tick([0.; 2], false);
+            }
+            for _ in 0..230 {
+                ride.tick([1., direction], false);
+            }
+            assert_eq!(ride.lab.x, 2000 - RADIUS);
+            assert_eq!(ride.lab.y, direction as i32 * (1000 - RADIUS));
+            ride.descend();
+            for _ in 0..480 {
+                let before = ride.lab;
+                let done = ride.tick([-1., -1.], true);
+                let dx = ride.lab.x - before.x;
+                let dy = ride.lab.y - before.y;
+                assert!(dx * dx + dy * dy <= (WALK + 2).pow(2));
+                assert!(ride.lab.x >= RADIUS);
+                if ride.lab.cabin.z < STOREY {
+                    assert_eq!([ride.lab.x, ride.lab.y], ride.anchor);
+                }
+                if done {
+                    break;
+                }
+            }
+            assert_eq!(ride.offset(), [0.; 3]);
+            assert_eq!(ride.lab.cabin.aperture, DOOR_TICKS);
+        }
+    }
+
+    #[test]
+    fn rooftop_slow_motion_stops_and_held_jump_does_not_repeat() {
+        let mut ride = RoofRide::board(16., 74.).unwrap();
+        for _ in 0..340 {
+            ride.tick([0.; 2], false);
+        }
+        for _ in 0..50 {
+            ride.tick([0.0125, 0.], false);
+        }
+        assert!((1012..=1013).contains(&ride.lab.x));
+        ride.tick([0.; 2], true);
+        assert!(ride.lab.feet > STOREY);
+        ride.descend();
+        assert!(!ride.descending);
+        let x = ride.lab.x;
+        for _ in 0..125 {
+            ride.tick([0.; 2], true);
+            assert_eq!(ride.lab.x, x);
+        }
+        assert_eq!(ride.action(), 3);
+    }
+
+    #[test]
     fn mixed_calls_and_jumps_never_cross_a_closed_portal() {
         let mut lab = Lab::reset();
         let mut seed = 13_u32;
@@ -372,6 +465,9 @@ pub struct RoofRide {
     anchor: [i32; 2],
     previous_z: i32,
     descending: bool,
+    speed: [f32; 2],
+    remainder: [f32; 2],
+    jump_held: bool,
 }
 
 impl RoofRide {
@@ -392,6 +488,9 @@ impl RoofRide {
             lab,
             previous_z: 0,
             descending: false,
+            speed: [0.; 2],
+            remainder: [0.; 2],
+            jump_held: false,
         })
     }
     fn upstairs(&self) -> bool {
@@ -411,29 +510,71 @@ impl RoofRide {
     pub fn descend(&mut self) {
         if self.action() == 3 {
             self.descending = true;
+            self.speed = [0.; 2];
+            self.remainder = [0.; 2];
         }
     }
+
+    // Approach the requested velocity in eight ticks. Keep submillimetre
+    // displacement so slow or diagonal input doesn't quantize to a dead zone.
+    fn walk(&mut self, axis: [f32; 2]) -> [i32; 2] {
+        let [x, y] = axis;
+        let scale = WALK as f32 / x.hypot(y).max(1.);
+        let target = if x.is_finite() && y.is_finite() {
+            [x * scale, y * scale]
+        } else {
+            [0.; 2]
+        };
+        let dx = target[0] - self.speed[0];
+        let dy = target[1] - self.speed[1];
+        let rate = 2.5 / dx.hypot(dy).max(2.5);
+        std::array::from_fn(|i| {
+            self.speed[i] += (target[i] - self.speed[i]) * rate;
+            if self.speed[i] == 0. {
+                return 0;
+            }
+            let distance = self.speed[i] + self.remainder[i];
+            let step = distance.round();
+            self.remainder[i] = distance - step;
+            step as i32
+        })
+    }
+
     /// Returns true once the rider can hand back to the street controller.
     pub fn tick(&mut self, velocity: [f32; 2], jump: bool) -> bool {
         self.previous_z = self.lab.cabin.z;
-        let (dx, dy, hop) = if self.upstairs() {
-            let scale = 20. / velocity[0].hypot(velocity[1]).max(1.);
-            (
-                (velocity[0] * scale).round() as i32,
-                (velocity[1] * scale).round() as i32,
-                jump,
-            )
+        let hop = self.upstairs() && jump && !self.jump_held;
+        self.jump_held = jump;
+        let [dx, dy] = if self.upstairs() {
+            self.walk(velocity)
         } else if self.descending {
             let dx = self.anchor[0] - self.lab.x;
             let dy = self.anchor[1] - self.lab.y;
-            if dx == 0 && dy == 0 && self.lab.cabin.z == STOREY {
-                self.lab.cabin.call(Landing::Lower);
+            if dx == 0 && dy == 0 {
+                if self.lab.cabin.z == STOREY {
+                    self.lab.cabin.call(Landing::Lower);
+                }
+                [0; 2]
+            } else {
+                // Ease into the saved position at walking speed. Never pass
+                // the anchor or leave the platform while re-aligning.
+                let [sx, sy] = self.walk([dx as f32 / 90., dy as f32 / 90.]);
+                [
+                    sx.clamp(dx.min(0), dx.max(0)),
+                    sy.clamp(dy.min(0), dy.max(0)),
+                ]
             }
-            (dx, dy, false)
         } else {
-            (0, 0, false)
+            [0; 2]
         };
+        let intended = [self.lab.x + dx, self.lab.y + dy];
         self.lab.step(dx, dy, hop);
+        for (i, actual) in [self.lab.x, self.lab.y].into_iter().enumerate() {
+            if intended[i] != actual {
+                self.speed[i] = 0.;
+                self.remainder[i] = 0.;
+            }
+        }
         self.descending && self.lab.cabin.z == 0 && matches!(self.lab.cabin.phase, Phase::Open(_))
     }
     pub fn offset(&self) -> [f32; 3] {
