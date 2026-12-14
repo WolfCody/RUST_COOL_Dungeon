@@ -6,6 +6,7 @@
 
 mod ballistica_jni;
 mod fps_runtime;
+mod frame_profile;
 
 mod regular_builder_jni;
 

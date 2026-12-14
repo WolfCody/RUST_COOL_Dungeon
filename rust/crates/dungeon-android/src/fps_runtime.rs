@@ -422,6 +422,7 @@ struct AndroidFpsSession {
     previous_render_camera: Option<RenderCameraState>,
     dropped_seconds: f32,
     last_step_count: f32,
+    profile: Option<Box<crate::frame_profile::Profile>>,
     viewmodel_bob_phase: f32,
     camera_yaw_sway: f32,
     tavern_strength: u8,
@@ -967,6 +968,7 @@ impl AndroidFpsSession {
             previous_render_camera: None,
             dropped_seconds: 0.0,
             last_step_count: 0.0,
+            profile: None,
             viewmodel_bob_phase: 0.0,
             camera_yaw_sway: 0.0,
             tavern_strength: 0,
@@ -1661,6 +1663,7 @@ impl AndroidFpsSession {
             vertical_input & 2 != 0 && (1..26).contains(&self.depth) && self.branch == 0;
         if self.runtime.player_controller().completed_chasm().is_some() {
             self.last_step_count = 0.0;
+            self.dropped_seconds = 0.0;
             self.frame_event_flags = 0;
             self.frame_landing = None;
             return Ok(());
@@ -3724,7 +3727,7 @@ fn is_valid_gpu_weapon_output_len(output_len: usize) -> bool {
 /// Advance Rust gameplay and publish a fixed-size snapshot with up to three enemy billboards.
 #[allow(unsafe_code)]
 #[no_mangle]
-pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeStep(
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeStepV2(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
     handle: jlong,
@@ -3745,25 +3748,28 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     enemy_attack_roll_multipliers: JFloatArray<'_>,
     output: JFloatArray<'_>,
     weapon_output: JFloatArray<'_>,
-) -> jboolean {
+    profile_output: JFloatArray<'_>,
+) -> jlong {
+    // A valid packed door version is nonnegative, including zero.
+    let started = (!profile_output.is_null()).then(std::time::Instant::now);
     let output_len = match env.get_array_length(&output) {
         Ok(value) => value as usize,
-        Err(_) => return 0,
+        Err(_) => return -1,
     };
     if output_len != OUTPUT_FLOATS {
         throw_argument(&mut env, "FPS state output array has an invalid length");
-        return 0;
+        return -1;
     }
     let enemy_multiplier_len = match env.get_array_length(&enemy_attack_roll_multipliers) {
         Ok(value) => value as usize,
-        Err(_) => return 0,
+        Err(_) => return -1,
     };
     if enemy_multiplier_len > MAX_RENDERED_ENEMIES {
         throw_argument(
             &mut env,
             "FPS enemy accuracy modifier snapshot exceeds the enemy limit",
         );
-        return 0;
+        return -1;
     }
     // The JNI length was validated above; only copy the live prefix.
     let mut enemy_multiplier_scratch = [0.0_f32; MAX_RENDERED_ENEMIES];
@@ -3776,18 +3782,18 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         )
         .is_err()
     {
-        return 0;
+        return -1;
     }
     let weapon_output_len = match env.get_array_length(&weapon_output) {
         Ok(value) => value as usize,
-        Err(_) => return 0,
+        Err(_) => return -1,
     };
     if !is_valid_gpu_weapon_output_len(weapon_output_len) {
         throw_argument(
             &mut env,
             "FPS GPU weapon output array has an invalid length",
         );
-        return 0;
+        return -1;
     }
 
     let controls = FrameControls {
@@ -3811,7 +3817,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     .any(|value| !value.is_finite())
     {
         throw_argument(&mut env, "FPS input contains a non-finite value");
-        return 0;
+        return -1;
     }
 
     let mut guard = sessions();
@@ -3819,7 +3825,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         Ok(session) => session,
         Err(error) => {
             throw_state(&mut env, error);
-            return 0;
+            return -1;
         }
     };
     session.manual_lean_target = lean_axis.clamp(-1.0, 1.0);
@@ -3836,7 +3842,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         },
     ) {
         throw_argument(&mut env, error);
-        return 0;
+        return -1;
     }
     if weapon_switch_pressed != 0 {
         session.switch_weapon();
@@ -3847,7 +3853,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             &mut env,
             "FPS GPU weapon output array does not match the loaded AK asset",
         );
-        return 0;
+        return -1;
     }
     let mut snapshot = session.state_snapshot();
     let pose = ViewmodelPose {
@@ -3859,6 +3865,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         bolt_cycle: snapshot[BOLT_CYCLE_INDEX],
         muzzle_flash: snapshot[MUZZLE_FLASH_INDEX],
     };
+    let mut copied_floats = OUTPUT_FLOATS + enemy_multiplier_len;
     match session.update_gpu_weapon_mesh(pose) {
         Ok(true) => {
             // Java owns a persistent vertex array for this session. Only copy
@@ -3868,20 +3875,41 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
                 .is_err()
             {
                 session.gpu_weapon_key = None;
-                return 0;
+                return -1;
             }
+            copied_floats += weapon_output_len;
             snapshot[WEAPON_GEOMETRY_REVISION_INDEX] = session.gpu_weapon_revision as f32;
         }
         Ok(false) => {}
         Err(error) => {
             throw_state(&mut env, error.to_string());
-            return 0;
+            return -1;
         }
     }
     if env.set_float_array_region(&output, 0, &snapshot).is_err() {
-        return 0;
+        return -1;
     }
-    1
+    let version = session.door_panel_version();
+    if let Some(start) = started {
+        let profile = session
+            .profile
+            .get_or_insert_with(|| Box::new(crate::frame_profile::Profile::new(start)));
+        if let Some(report) = profile.sample(
+            start,
+            session.last_step_count,
+            session.dropped_seconds,
+            copied_floats * std::mem::size_of::<jfloat>(),
+        ) {
+            drop(guard);
+            if env
+                .set_float_array_region(&profile_output, 0, &report)
+                .is_err()
+            {
+                return -1;
+            }
+        }
+    }
+    version
 }
 
 /// Reconcile original campaign cell effects back into the active FPS session.
@@ -4295,6 +4323,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     match get_session_mut(&mut guard, handle) {
         Ok(session) => {
             session.clock.reset();
+            session.profile = None;
             session.previous_render_camera = None;
             session.pending_look_x = 0.0;
             session.pending_look_y = 0.0;
