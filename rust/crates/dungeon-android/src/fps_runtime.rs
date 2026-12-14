@@ -401,7 +401,8 @@ struct AndroidFpsSession {
     enemy_animations: Vec<EnemyAnimation>,
     enemy_animation_elapsed: Vec<f32>,
     item_snapshots: Vec<FpsItemSnapshot>,
-    inventory: Inventory,
+    /// The campaign supplies this part of the JNI snapshot only on session creation.
+    backpack_data: [f32; ACTIVE_WEAPON_INDEX - BACKPACK_CAPACITY_INDEX],
     exit_cell: Option<usize>,
     exit_triggered: bool,
     runtime: FpsRuntime,
@@ -841,6 +842,24 @@ impl AndroidFpsSession {
                 .map_err(|failure| format!("FPS backpack restore failed: {:?}", failure.reason))?;
         }
 
+        // Pack after Inventory has merged stacks and resolved nested bags.
+        // The per-cell campaign sync updates world heaps, never this field pack.
+        let mut backpack_data = [0.0; ACTIVE_WEAPON_INDEX - BACKPACK_CAPACITY_INDEX];
+        let items = inventory.iter_items();
+        backpack_data[0] = inventory.backpack_capacity() as f32;
+        backpack_data[BACKPACK_ITEM_COUNT_INDEX - BACKPACK_CAPACITY_INDEX] =
+            items.len().min(BACKPACK_MAX_SLOTS) as f32;
+        for (slot, item) in backpack_data[BACKPACK_ITEMS_START - BACKPACK_CAPACITY_INDEX..]
+            .chunks_exact_mut(BACKPACK_ITEM_STRIDE)
+            .zip(items)
+        {
+            slot.copy_from_slice(&[
+                item.instance_id as f32,
+                item.quantity as f32,
+                item.is_bag() as u8 as f32,
+            ]);
+        }
+
         let mut enemies = Vec::with_capacity(enemy_spawns.len());
         for (enemy_id, enemy_position, enemy_hp, enemy_config) in enemy_spawns {
             if !collision.can_occupy(enemy_position, ENEMY_RADIUS) {
@@ -927,7 +946,7 @@ impl AndroidFpsSession {
             enemy_animations: vec![EnemyAnimation::Idle; rendered_enemy_count],
             enemy_animation_elapsed: vec![0.0; rendered_enemy_count],
             item_snapshots,
-            inventory,
+            backpack_data,
             exit_cell,
             exit_triggered: false,
             runtime,
@@ -2332,16 +2351,7 @@ impl AndroidFpsSession {
             snapshot[base + 7] = casing.kind;
         }
 
-        snapshot[BACKPACK_CAPACITY_INDEX] = self.inventory.backpack_capacity() as f32;
-        let backpack_items = self.inventory.iter_items();
-        let backpack_count = backpack_items.len().min(BACKPACK_MAX_SLOTS);
-        snapshot[BACKPACK_ITEM_COUNT_INDEX] = backpack_count as f32;
-        for (index, item) in backpack_items.iter().take(backpack_count).enumerate() {
-            let base = BACKPACK_ITEMS_START + index * BACKPACK_ITEM_STRIDE;
-            snapshot[base] = item.instance_id as f32;
-            snapshot[base + 1] = item.quantity as f32;
-            snapshot[base + 2] = item.is_bag() as u8 as f32;
-        }
+        snapshot[BACKPACK_CAPACITY_INDEX..ACTIVE_WEAPON_INDEX].copy_from_slice(&self.backpack_data);
         let enemies = self.runtime.enemies();
         let rendered_count = enemies.len().min(MAX_RENDERED_ENEMIES);
         snapshot[ENEMY_COUNT_INDEX] = rendered_count as f32;
@@ -4796,6 +4806,10 @@ mod tests {
     }
 
     fn test_session() -> AndroidFpsSession {
+        session_with_backpack(Vec::new())
+    }
+
+    fn session_with_backpack(backpack_items: Vec<FpsBackpackItemSnapshot>) -> AndroidFpsSession {
         let solid = open_test_map();
         let tile_types = neutral_tile_types(&solid);
         AndroidFpsSession::new(FpsSessionConfig {
@@ -4814,7 +4828,7 @@ mod tests {
             enemy_spawns: vec![(7, Vec2::new(2.5, 7.5), 60, EnemyConfig::default())],
             enemy_visual_kinds: vec![0],
             item_snapshots: Vec::new(),
-            backpack_items: Vec::new(),
+            backpack_items,
             player_hp: 100,
             player_max_hp: 100,
         })
@@ -5529,6 +5543,62 @@ mod tests {
 
         assert!(session.runtime.enemies().is_empty());
         assert_eq!(session.state_snapshot()[ENEMY_COUNT_INDEX], 0.0);
+    }
+
+    #[test]
+    fn packed_backpack_preserves_bags_and_merged_stacks_across_frames() {
+        let item = FpsBackpackItemSnapshot {
+            instance_id: 12,
+            type_id: 2,
+            similarity_key: 2,
+            quantity: 3,
+            stackable: true,
+            unique: false,
+            kept_through_lost_inventory: false,
+            bag_capacity: 0,
+        };
+        let mut session = session_with_backpack(vec![
+            FpsBackpackItemSnapshot {
+                instance_id: 11,
+                type_id: 1,
+                similarity_key: 1,
+                quantity: 1,
+                stackable: false,
+                bag_capacity: 4,
+                ..item
+            },
+            item,
+            FpsBackpackItemSnapshot {
+                instance_id: 13,
+                ..item
+            },
+        ]);
+        let before = session.state_snapshot();
+        assert_eq!(before[BACKPACK_ITEM_COUNT_INDEX], 2.0);
+        assert_eq!(
+            before[BACKPACK_ITEMS_START..BACKPACK_ITEMS_START + 6],
+            [11., 1., 1., 12., 6., 0.]
+        );
+        session
+            .step(
+                1.0 / 60.0,
+                FrameControls {
+                    move_forward: 1.,
+                    move_right: 0.,
+                    look_x: 0.,
+                    look_y: 0.,
+                    sprint: true,
+                    trigger_held: false,
+                },
+                false,
+                false,
+            )
+            .unwrap();
+        let after = session.state_snapshot();
+        assert_eq!(
+            before[BACKPACK_CAPACITY_INDEX..ACTIVE_WEAPON_INDEX],
+            after[BACKPACK_CAPACITY_INDEX..ACTIVE_WEAPON_INDEX]
+        );
     }
 
     #[test]
