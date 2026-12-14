@@ -483,6 +483,9 @@ pub struct ControlInput {
 
 const JUMP_SPEED: f32 = 4.7;
 const JUMP_GRAVITY: f32 = 14.5;
+// Limit horizontal flight to less than two grid units at the normal jump
+// duration, even when taking off at full sprint. Ground speed is unchanged.
+const MAX_AIR_SPEED: f32 = 2.6;
 const AIR_STEERING: f32 = 11.0;
 const AIR_DRAG: f32 = 2.4;
 const FALL_SECONDS: f32 = 0.42;
@@ -766,6 +769,10 @@ impl PlayerController {
         self.velocity = move_towards(self.velocity, target_velocity, acceleration * delta_seconds);
 
         if let Some(air) = self.airborne {
+            let speed = self.velocity.length();
+            if speed > MAX_AIR_SPEED {
+                self.velocity = self.velocity.scaled(MAX_AIR_SPEED / speed);
+            }
             // Air does not share the ground step-height projection. The same
             // capsule stays inside floors, ceilings and solid wall edges.
             self.advance_airborne(delta_seconds, collision, air, body_height);
@@ -1001,7 +1008,7 @@ mod tests {
 
     #[test]
     fn jump_clears_a_narrow_gap_and_a_wider_chasm_commits_once() {
-        for rows in [1, 6] {
+        for rows in [1, 2, 6] {
             let mut solid = [false; 84];
             let mut types = [1; 84];
             for y in 3..3 + rows {
@@ -1050,6 +1057,50 @@ mod tests {
                 let floor = player.floor_height();
                 jump_tick(&mut player, grid, false, 0.0);
                 assert_eq!(player.floor_height(), floor);
+            }
+        }
+    }
+
+    #[test]
+    fn full_sprint_jump_clears_one_cell_but_falls_into_two() {
+        for rows in [1, 2] {
+            let mut solid = [false; 84];
+            let mut tiles = [1; 84];
+            for y in 3..3 + rows {
+                for x in 1..6 {
+                    solid[y * 7 + x] = true;
+                    tiles[y * 7 + x] = 0;
+                }
+            }
+            let grid = GridCollision::new(7, 12, &solid)
+                .unwrap()
+                .with_chasm_tiles(&tiles);
+            let config = ControllerConfig::default();
+            let mut player = PlayerController::new(Vec2::new(3.5, 2.75), 0.0, config).unwrap();
+            player.velocity = Vec2::new(0.0, config.sprint_speed);
+            for tick in 0..120 {
+                player
+                    .update(
+                        1.0 / 120.0,
+                        ControlInput {
+                            move_forward: 1.0,
+                            sprint: true,
+                            jump_pressed: tick == 0,
+                            ..ControlInput::default()
+                        },
+                        grid,
+                    )
+                    .unwrap();
+                if player.grounded() || player.falling_into_chasm() {
+                    break;
+                }
+                assert!(player.velocity().length() <= MAX_AIR_SPEED + 0.0001);
+            }
+            if rows == 1 {
+                assert!(player.grounded() && player.position().y >= 4.0);
+            } else {
+                assert!(player.falling_into_chasm());
+                assert!(grid.chasm_at(player.position()).is_some());
             }
         }
     }

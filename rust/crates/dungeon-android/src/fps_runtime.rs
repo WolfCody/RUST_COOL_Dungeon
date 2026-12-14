@@ -23,7 +23,7 @@ use dungeon_render::billboard::{
     rat_billboard_vertices, rat_shadow_vertices, BILLBOARD_VERTEX_FLOATS,
 };
 use dungeon_render::camera::{CameraEffects, CameraPose, Vec3 as CameraVec3};
-use dungeon_render::raycast::GridRaycaster;
+use dungeon_render::raycast::{GridRaycaster, RaycastError};
 use dungeon_render::viewmodel::{
     bodycam_viewmodel_transform, fps_viewmodel_triangle_count, render_ak47_viewmodel_gpu,
     render_saiga12_viewmodel_gpu, BodycamViewmodelLag, ViewmodelLagOffsets, ViewmodelPose,
@@ -1444,14 +1444,19 @@ impl AndroidFpsSession {
             let geometric_visibility = if distance <= f32::EPSILON || distance > ENEMY_SIGHT_RANGE {
                 false
             } else {
-                let wall = raycaster
-                    .cast(
-                        [player_position.x, player_position.y],
-                        [dx, dy],
-                        distance + ENEMY_RADIUS,
-                    )
-                    .map_err(|error| error.to_string())?;
-                wall.map_or(true, |hit| hit.distance + ENEMY_RADIUS >= distance)
+                match raycaster.cast(
+                    [player_position.x, player_position.y],
+                    [dx, dy],
+                    distance + ENEMY_RADIUS,
+                ) {
+                    Ok(wall) => wall.map_or(true, |hit| hit.distance + ENEMY_RADIUS >= distance),
+                    // Airborne players can legitimately occupy a CHASM cell,
+                    // which remains solid in the ground/AI collision mask.
+                    // Treat a blocked ray origin as occluded for this tick,
+                    // rather than aborting the entire JNI simulation step.
+                    Err(RaycastError::OriginInsideSolid) => false,
+                    Err(error) => return Err(error.to_string()),
+                }
             };
             let config = brain.config();
             // MAGIC_BOLT is a discrete tile trace, not a continuous DDA ray.
@@ -4964,6 +4969,27 @@ mod tests {
         assert!(!dead[0].player_visible);
         assert!(!dead[0].magic_bolt_path_clear);
         assert!(!session.ballistica_characters.iter().any(|&cell| cell));
+    }
+
+    #[test]
+    fn enemy_senses_survive_a_player_in_a_solid_chasm_cell() {
+        let mut session = dm100_test_session();
+        let mut scratch = [FpsEnemySense::default(); MAX_RENDERED_ENEMIES];
+        assert!(session.enemy_senses(&mut scratch).unwrap()[0].player_visible);
+
+        // Reproduce the airborne player's XY position over a pit: the
+        // movement mask is solid, even though the controller can cross it.
+        let cell = 2 * session.width + 2;
+        session.solid[cell] = true;
+        session.tile_types[cell] = 0;
+        let senses = session.enemy_senses(&mut scratch).unwrap();
+        assert_eq!(senses[0].enemy_id, 7);
+        assert!(!senses[0].player_visible);
+
+        // Visibility must recover as soon as the origin is walkable again.
+        session.solid[cell] = false;
+        session.tile_types[cell] = 1;
+        assert!(session.enemy_senses(&mut scratch).unwrap()[0].player_visible);
     }
 
     #[test]
