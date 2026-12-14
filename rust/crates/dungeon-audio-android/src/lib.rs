@@ -31,7 +31,7 @@ pub fn local_report_mix(is_saiga: bool, room_wet_gain: f32) -> LocalReportMix {
     let room = sanitize_sfx_volume(room_wet_gain);
     LocalReportMix {
         direct_gain: 0.94,
-        body_gain: if is_saiga { 0.16 } else { 0.10 } + room * 0.06,
+        body_gain: if is_saiga { 0.16 + room * 0.06 } else { 0.0 },
         // AK WAVs have 76-82 ms before the measured report transient.
         // Skip only 65 ms of lead-in, leaving the onset and tail intact.
         // The Saiga MP3 has not been onset-aligned; preserve its full playback.
@@ -189,6 +189,20 @@ pub fn next_shot_variant(state: &mut u32, take_count: usize) -> Option<usize> {
     Some((*state as usize) % take_count)
 }
 
+/// The approved bank is ordered indoor 1/2, range 1/2. Never mix
+/// acoustic families within an unchanged room. The legacy four takes are
+/// from one source, so either pair is still coherent when the bank is absent.
+pub fn next_rifle_report_variant(
+    state: &mut u32,
+    take_count: usize,
+    indoors: bool,
+) -> Option<usize> {
+    if take_count != 4 {
+        return next_shot_variant(state, take_count);
+    }
+    next_shot_variant(state, 2).map(|index| index + if indoors { 0 } else { 2 })
+}
+
 #[cfg(test)]
 mod tests {
     use super::{next_footstep_variant, next_shot_pitch_variation, next_shot_variant};
@@ -200,11 +214,29 @@ mod tests {
             let shotgun = super::local_report_mix(true, wet);
             assert_eq!(rifle.direct_gain, 0.94);
             assert_eq!(shotgun.direct_gain, rifle.direct_gain);
+            assert_eq!(rifle.body_gain, 0.0);
             assert!(shotgun.body_gain > rifle.body_gain);
             assert!(shotgun.body_gain <= 0.22);
             assert_eq!(rifle.start_seconds, 0.065);
             assert_eq!(shotgun.start_seconds, 0.0);
         }
+    }
+
+    #[test]
+    fn rifle_reports_stay_in_the_same_acoustic_family() {
+        for indoors in [false, true] {
+            let mut state = 0xA341_316C;
+            let mut seen = [false; 4];
+            for _ in 0..128 {
+                let index = super::next_rifle_report_variant(&mut state, 4, indoors).unwrap();
+                assert_eq!(index < 2, indoors);
+                seen[index] = true;
+            }
+            assert_eq!(seen, [indoors, indoors, !indoors, !indoors]);
+        }
+        let mut state = 1;
+        assert_eq!(super::next_rifle_report_variant(&mut state, 0, true), None);
+        assert_eq!(super::next_rifle_report_variant(&mut state, 1, false), Some(0));
     }
 
     #[test]
