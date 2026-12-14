@@ -1,5 +1,12 @@
 apply plugin: 'com.android.application'
 
+// Ephemeral CI debug certificates cannot update a previous tester's APK.
+// Isolate the live playtest from the usual debug package and its saves.
+def wolfPlaytest = providers.gradleProperty('wolfPlaytest')
+        .map { it.toBoolean() }
+        .orElse(providers.environmentVariable('GITHUB_HEAD_REF').map { it == 'feat/wolf-live' })
+        .getOrElse(false)
+
 android {
     namespace 'com.shatteredpixel.shatteredpixeldungeon.android'
     compileSdk appAndroidCompileSDK
@@ -26,7 +33,12 @@ android {
 
     buildTypes {
         debug {
-            applicationIdSuffix ".indev"
+            if (wolfPlaytest) {
+                applicationIdSuffix ".indev.wolflive"
+                manifestPlaceholders = [appName: "Wolf Live"]
+            } else {
+                applicationIdSuffix ".indev"
+            }
             versionNameSuffix '-INDEV'
             dependencies {
                 debugImplementation project(':services:updates:debugUpdates')

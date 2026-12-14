@@ -148,6 +148,7 @@ public final class RustFpsScene extends PixelScene {
     private boolean reloadPressed;
     private boolean jumpPressed;
     private boolean parryPressed;
+    private String[] parryLabels;
     private boolean live;
     private final java.util.BitSet clearedShelves = new java.util.BitSet();
     private int lastCleared;
@@ -160,7 +161,9 @@ public final class RustFpsScene extends PixelScene {
     // Original Level cells must remain safe for saves and the 2D renderer.
     private void applyShelfClearance() {
         for (int i = clearedShelves.nextSetBit(0); i >= 0; i = clearedShelves.nextSetBit(i + 1)) {
+            if (activeLevelSnapshot.tileTypes[i] != Terrain.BOOKSHELF) continue;
             activeLevelSnapshot.solid[i] = false;
+            activeLevelSnapshot.avoid[i] = false;
             activeLevelSnapshot.ballisticaSolid[i] = false;
             activeLevelSnapshot.passable[i] = true;
         }
@@ -638,6 +641,11 @@ public final class RustFpsScene extends PixelScene {
         }
 
         live = SPDSettings.wolfLive();
+        if (live) {
+            String counter = townText("counter");
+            parryLabels = new String[] { townText("parry"), townText("now"),
+                    townText("perfect"), counter, counter, townText("cooldown") };
+        }
         activeLevelSnapshot = pendingLevelSnapshot;
         pendingLevelSnapshot = null;
         com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.create: constructing RustFpsBridge");
@@ -2162,7 +2170,8 @@ public final class RustFpsScene extends PixelScene {
         if (fireAllowed && Gdx.input.isKeyJustPressed(Input.Keys.SPACE)) {
             fireInput.queuePress();
         }
-        boolean fire = fireAllowed && bridge.state()[RustFpsBridge.LIFT_ACTION] < 2f && fireInput.active(Gdx.input.isKeyPressed(Input.Keys.SPACE));
+        boolean fire = fireAllowed && bridge.state()[RustFpsBridge.LIFT_ACTION] < 2f
+                && fireInput.active(Gdx.input.isKeyPressed(Input.Keys.SPACE));
         boolean reload = controlsAvailable && !inventoryOpen && !radioShopOpen
                 && (reloadPressed || Gdx.input.isKeyJustPressed(Input.Keys.R));
         boolean weaponSwitch = controlsAvailable && !inventoryOpen && !radioShopOpen
@@ -3277,10 +3286,8 @@ public final class RustFpsScene extends PixelScene {
             if (showParry()) {
                 drawActionButton(shapes, FpsHudLayout.PARRY, width, height,
                         parryState >= 1 && parryState <= 4, parryState == 2 || parryState == 4);
-                String cue = parryState == 3 || parryState == 4 ? "counter" :
-                        parryState == 5 ? "cooldown" : parryState == 2 ? "perfect" :
-                        parryState == 1 ? "now" : "parry";
-                positionOverlayLabel(5, townText(cue), FpsHudLayout.PARRY);
+                int cue = parryState >= 0 && parryState < parryLabels.length ? parryState : 0;
+                positionOverlayLabel(5, parryLabels[cue], FpsHudLayout.PARRY);
             }
             drawActionButton(shapes, FpsHudLayout.JUMP, width, height, false,
                     state[RustFpsBridge.PLAYER_GROUNDED] < 0.5f);
