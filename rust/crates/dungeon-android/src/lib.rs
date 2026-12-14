@@ -10,6 +10,7 @@ mod fps_runtime;
 mod regular_builder_jni;
 
 mod game_mode;
+mod grocery;
 mod patch_jni;
 mod prison_boss_jni;
 mod room_placement_jni;

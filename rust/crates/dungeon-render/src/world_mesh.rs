@@ -214,7 +214,7 @@ pub fn build_campaign_grid_mesh(
                 })
             })
     });
-    let surface_inn = surface_town && height == dungeon_core::surface_town::HEIGHT;
+    let surface_inn = surface_town && height >= dungeon_core::surface_town::LEGACY_INN_HEIGHT;
     for y in 0..height {
         for x in 0..width {
             let index = y * width + x;

@@ -21,6 +21,7 @@ const SIDEWALL: Paint = paint(0.070, 0.073, 0.077);
 const STEEL: Paint = paint(0.35, 0.38, 0.42);
 const LIGHT: Paint = paint(0.86, 0.82, 0.65);
 const RED: Paint = paint(0.65, 0.062, 0.044);
+const SCARLET: Paint = paint(0.81, 0.068, 0.034);
 const AMBER: Paint = paint(0.84, 0.36, 0.071);
 const PLATE: Paint = paint(0.65, 0.69, 0.68);
 pub(super) const CAR_WHITE: Paint = paint(0.86, 0.86, 0.82);
@@ -182,17 +183,16 @@ impl Hatchback<'_> {
                     )?;
                 }
             }
-            // Body-colored lower strip and door fittings, along the central
-            // panel rather than across the wheel openings.
+            // Scarlet sill and door fittings stop short of the wheel openings.
             self.quad(
                 [
-                    [-0.72, y + side * 0.004, 0.353],
-                    [0.69, y + side * 0.004, 0.353],
+                    [-0.72, y + side * 0.004, 0.355],
+                    [0.69, y + side * 0.004, 0.355],
                     [0.69, y + side * 0.004, 0.382],
                     [-0.72, y + side * 0.004, 0.382],
                 ],
                 out,
-                TRIM,
+                SCARLET,
             )?;
             for x in [-0.63, -0.03] {
                 let yy = y + side * 0.006;
@@ -208,22 +208,31 @@ impl Hatchback<'_> {
                 )?;
             }
 
-            // Keep the requested three contrasting stripes on both sides.
-            // All three are separate polygons; no texture or logo required.
+            // Three diagonal bands on the doors and a narrow shoulder line.
             let y = y + side * 0.004;
             for stripe in 0..3 {
-                let x = -0.63 + stripe as f32 * 0.244;
+                let x = -0.66 + stripe as f32 * 0.285;
                 self.quad(
                     [
-                        [x, y, 0.414],
-                        [x + 0.145, y, 0.414],
-                        [x + 0.378, y, 0.777],
-                        [x + 0.233, y, 0.777],
+                        [x, y, 0.410],
+                        [x + 0.182, y, 0.410],
+                        [x + 0.467, y, 0.765],
+                        [x + 0.285, y, 0.765],
                     ],
                     out,
                     CAR_WHITE,
                 )?;
             }
+            self.quad(
+                [
+                    [-1.68, y, 0.776],
+                    [1.68, y, 0.776],
+                    [1.68, y, 0.792],
+                    [-1.68, y, 0.792],
+                ],
+                out,
+                SCARLET,
+            )?;
         }
         self.panel(REAR, -HALF_WIDTH, HALF_WIDTH, 0.34, 0.795, BLACK)?;
         self.panel(FRONT, -HALF_WIDTH, HALF_WIDTH, 0.34, 0.774, BLACK)?;
@@ -315,6 +324,18 @@ impl Hatchback<'_> {
             let lo = self.world([0.378, y0.min(y1), 0.992]);
             let hi = self.world([0.543, y0.max(y1), 1.094]);
             append_solid_box(self.vertices, lo, hi, TRIM)?;
+            let inner = side * 0.704;
+            let outer = side * 0.821;
+            self.quad(
+                [
+                    [0.373, inner, 1.005],
+                    [0.373, outer, 1.005],
+                    [0.373, outer, 1.082],
+                    [0.373, inner, 1.082],
+                ],
+                [-1.0, 0.0, 0.0],
+                GLASS_EDGE,
+            )?;
         }
         for end in [-1.0_f32, 1.0] {
             let p = |across: f32, t: f32, offset: f32| {
@@ -356,6 +377,31 @@ impl Hatchback<'_> {
                 out,
                 GLASS_EDGE,
             )?;
+            if end < 0.0 {
+                // Backlight heater strips and a single parked rear wiper.
+                for t in [0.35, 0.51, 0.67] {
+                    self.quad(
+                        [
+                            p(-0.84, t, 0.013),
+                            p(0.84, t, 0.013),
+                            p(0.84, t + 0.014, 0.013),
+                            p(-0.84, t + 0.014, 0.013),
+                        ],
+                        out,
+                        GLASS_EDGE,
+                    )?;
+                }
+                self.quad(
+                    [
+                        p(-0.05, 0.095, 0.021),
+                        p(0.73, 0.245, 0.021),
+                        p(0.73, 0.287, 0.021),
+                        p(-0.05, 0.137, 0.021),
+                    ],
+                    out,
+                    TRIM,
+                )?;
+            }
         }
         self.quad(
             [
@@ -366,7 +412,33 @@ impl Hatchback<'_> {
             ],
             [0.0, 0.0, 1.0],
             BONNET,
-        )
+        )?;
+        // A pressed overhang follows the hatch and keeps the high-mounted
+        // stop lamp visible from the chase camera.
+        let lip = self.world([-1.565, -0.61, ROOF - 0.032]);
+        let top = self.world([-1.347, 0.61, ROOF + 0.030]);
+        append_solid_box(self.vertices, lip, top, EDGE)?;
+        self.panel(-1.570, -0.26, 0.26, ROOF - 0.018, ROOF + 0.016, RED)?;
+
+        // The offset roof bands continue across the lip and both bonnet
+        // planes. Keep the glass clear and follow the original deck seam.
+        for i in 0..3 {
+            let y = 0.082 + i as f32 * 0.157;
+            let outer = y + 0.102;
+            for (a, az, b, bz) in [
+                (-1.565, ROOF + 0.034, -1.347, ROOF + 0.034),
+                (-1.347, ROOF + 0.004, TOP_FRONT, ROOF + 0.004),
+                (LOW_FRONT, BELT + 0.004, 1.46, BELT + 0.004),
+                (1.46, BELT + 0.004, FRONT, 0.778),
+            ] {
+                self.quad(
+                    [[a, y, az], [b, y, bz], [b, outer, bz], [a, outer, az]],
+                    [0.0, 0.0, 1.0],
+                    CAR_WHITE,
+                )?;
+            }
+        }
+        Ok(())
     }
 
     fn wheel(&mut self, x: f32, side: f32) -> Result<(), WorldMeshError> {
@@ -380,8 +452,7 @@ impl Hatchback<'_> {
             ]
         };
         let tire_profile = [
-            (0.555, 0.281, SIDEWALL),
-            (0.588, TIRE, TREAD),
+            (0.555, TIRE, TREAD),
             (0.801, TIRE, SIDEWALL),
             (0.842, 0.291, SIDEWALL),
             (0.845, 0.217, SIDEWALL),
@@ -390,7 +461,7 @@ impl Hatchback<'_> {
             let theta = (i as f32 + 0.5) * core::f32::consts::TAU / SIDES as f32;
             for (k, pair) in tire_profile.windows(2).enumerate() {
                 let [(a, ar, shade), (b, br, _)] = [pair[0], pair[1]];
-                let out = if k == 3 {
+                let out = if k == 2 {
                     [0.0, side, 0.0]
                 } else {
                     [theta.cos(), 0.0, theta.sin()]
@@ -409,8 +480,8 @@ impl Hatchback<'_> {
             self.triangle(
                 [
                     [x, side * 0.555, AXLE_Z],
-                    point(i, 0.555, 0.281),
-                    point(i + 1, 0.555, 0.281),
+                    point(i, 0.555, TIRE),
+                    point(i + 1, 0.555, TIRE),
                 ],
                 [0.0, -side, 0.0],
                 TREAD,
@@ -447,15 +518,54 @@ impl Hatchback<'_> {
             append_solid_box(self.vertices, lo, hi, TRIM)?;
         }
         for (a, b) in [(-0.683, -0.374), (0.374, 0.683)] {
+            self.panel(FRONT + 0.002, a - 0.026, b + 0.026, 0.561, 0.757, TRIM)?;
             self.panel(FRONT + 0.004, a, b, 0.589, 0.739, LIGHT)?;
+            let indicator = if a < 0.0 { a } else { b - 0.068 };
+            self.panel(
+                FRONT + 0.010,
+                indicator,
+                indicator + 0.068,
+                0.589,
+                0.739,
+                AMBER,
+            )?;
+            self.panel(FRONT + 0.060, a + 0.048, b - 0.048, 0.365, 0.431, LIGHT)?;
             self.panel(REAR - 0.004, a, b, 0.557, 0.707, RED)?;
             self.panel(REAR - 0.008, a, b, 0.638, 0.680, AMBER)?;
+            self.panel(REAR - 0.060, a + 0.018, b - 0.018, 0.401, 0.433, SCARLET)?;
         }
         self.panel(FRONT + 0.008, -0.350, 0.350, 0.593, 0.728, TRIM)?;
         for z in [0.617, 0.655, 0.693] {
             self.panel(FRONT + 0.012, -0.326, 0.326, z, z + 0.013, EDGE)?;
         }
-        self.panel(REAR - 0.012, -0.192, 0.192, 0.501, 0.578, PLATE)?;
+        // A block-letter adidas plate. Looking forward from the chase
+        // camera, the viewer's right runs towards negative world Y.
+        self.panel(REAR - 0.012, -0.322, 0.322, 0.501, 0.683, PLATE)?;
+        for (i, letter) in b"adidas".iter().enumerate() {
+            let strokes: &[[u8; 4]] = match letter {
+                b'a' => &[[0, 0, 4, 1], [0, 1, 1, 3], [0, 3, 4, 4], [3, 1, 4, 3]],
+                b'd' => &[[0, 0, 4, 1], [0, 1, 1, 3], [0, 3, 3, 4], [3, 1, 4, 6]],
+                b'i' => &[[1, 0, 2, 4], [1, 5, 2, 6]],
+                _ => &[
+                    [0, 0, 4, 1],
+                    [3, 1, 4, 2],
+                    [0, 2, 4, 3],
+                    [0, 3, 1, 4],
+                    [0, 4, 4, 5],
+                ],
+            };
+            let y = 0.290 - i as f32 * 0.100;
+            for &[l, b, r, t] in strokes {
+                self.panel(
+                    REAR - 0.017,
+                    y - r as f32 * 0.020,
+                    y - l as f32 * 0.020,
+                    0.520 + b as f32 * 0.024,
+                    0.520 + t as f32 * 0.024,
+                    TRIM,
+                )?;
+            }
+        }
         self.panel(FRONT + 0.058, -0.192, 0.192, 0.372, 0.442, PLATE)?;
         self.panel(REAR - 0.016, -0.275, 0.275, 0.739, 0.754, EDGE)?;
         Ok(())
@@ -475,4 +585,27 @@ pub(super) fn append_surface_car(
         }
     }
     car.lamps_and_bumpers()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn three_stripes_continue_over_roof_and_bonnet_without_covering_glass() {
+        let mut mesh = Vec::new();
+        append_surface_car(&mut mesh, 0.0).unwrap();
+        let bands = mesh
+            .chunks_exact(super::super::WORLD_VERTEX_STRIDE * 6)
+            .filter(|q| q[8..11] == CAR_WHITE[..3] && q[5] > 0.9)
+            .collect::<Vec<_>>();
+        assert_eq!(bands.len(), 12);
+        for section in bands.chunks_exact(4) {
+            let lateral = section[0][1];
+            assert!(section.iter().all(|q| q[1] == lateral));
+            assert!(section[0][0] < section[1][0]);
+            assert!(section[1][0] < 12.0 && section[2][0] > 12.7);
+            assert!(section[2][0] < section[3][0]);
+        }
+    }
 }

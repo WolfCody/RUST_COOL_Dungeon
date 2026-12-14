@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use dungeon_core::surface_town::{
-    extend_legacy_town, new_town, surface_car_row, TownTiles, INN_CEILING, INN_CELLS,
-    INN_FIRST_ROW, INN_FLOOR, INN_STAIR_RISE, LARGE_COURT_HEIGHT, LEGACY_HEIGHT,
-    SMALL_COURT_HEIGHT, WIDTH,
+    extend_legacy_town, new_town, surface_car_row, upper_inn_cells, TownTiles, GROCER_CELL,
+    GROCER_FALLBACK, INN_CEILING, INN_CELLS, INN_FIRST_ROW, INN_FLOOR, INN_STAIR_RISE,
+    LARGE_COURT_HEIGHT, LEGACY_HEIGHT, LEGACY_INN_HEIGHT, SMALL_COURT_HEIGHT, WIDTH,
 };
 use jni::{
     objects::{JClass, JIntArray},
-    sys::{jfloatArray, jint, jintArray},
+    sys::{jboolean, jfloatArray, jint, jintArray},
     JNIEnv,
 };
 
@@ -44,9 +44,14 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_Surf
         let layout = if len == 0 {
             new_town(tiles)
         } else {
-            if ![LEGACY_HEIGHT, SMALL_COURT_HEIGHT, LARGE_COURT_HEIGHT]
-                .into_iter()
-                .any(|height| len == WIDTH * height)
+            if ![
+                LEGACY_HEIGHT,
+                SMALL_COURT_HEIGHT,
+                LARGE_COURT_HEIGHT,
+                LEGACY_INN_HEIGHT,
+            ]
+            .into_iter()
+            .any(|height| len == WIDTH * height)
             {
                 return Ok(None);
             }
@@ -90,16 +95,33 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_Surf
 
 #[allow(unsafe_code)]
 #[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_SurfaceTownLevel_nativeGrocerCell(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    fallback: jboolean,
+) -> jint {
+    (if fallback == 0 {
+        GROCER_CELL
+    } else {
+        GROCER_FALLBACK
+    }) as jint
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_SurfaceTownLevel_nativeInnElevations(
     env: JNIEnv<'_>,
     _class: JClass<'_>,
 ) -> jfloatArray {
-    let values = [
+    let mut values = vec![
         (INN_FIRST_ROW * WIDTH) as f32,
         INN_FLOOR,
         INN_CEILING,
         INN_STAIR_RISE,
     ];
+    // Explicit cell indices prevent elevating the connecting road and
+    // all new districts south of the inn along with the upper rooms.
+    values.extend(upper_inn_cells().map(|cell| cell as f32));
     let Ok(output) = env.new_float_array(values.len() as jint) else {
         return std::ptr::null_mut();
     };

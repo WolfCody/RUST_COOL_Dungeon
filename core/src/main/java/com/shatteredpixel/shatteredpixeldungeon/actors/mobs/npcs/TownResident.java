@@ -30,6 +30,7 @@ public class TownResident extends NPC {
         DUELIST(HeroClass.DUELIST, "Duelist", "Learn your weapon before challenging a boss.", "Reload behind cover, not in the open."),
         CLERIC(HeroClass.CLERIC, "Cleric", "Do not wait until your last HP to heal.", "Even brave adventurers need a rest."),
         LIBRARIAN(null, "Librarian", "Different keys open different locks.", "Tengu has two phases. Victory opens the exit.", "Return to Wolf Haven to resupply.", "The Amulet is needed to finish the campaign."),
+        GROCER(null, "Pyaterochka", "Welcome to checkout five."),
         MEDIC(null, "Medic", "I treat wounds here in town."),
         INNKEEPER(HeroClass.HUNTRESS, "Mara, innkeeper", "Forty-five gold. The room on the left."),
         QUARTERMASTER(null, "Quartermaster", "I keep supplies safe between expeditions."),
@@ -48,7 +49,8 @@ public class TownResident extends NPC {
             this.lines = lines;
         }
         public boolean isService() {
-            return this == MEDIC || this == INNKEEPER || this == QUARTERMASTER || this == CONTRACT_AGENT;
+            return this == MEDIC || this == INNKEEPER || this == QUARTERMASTER
+                    || this == CONTRACT_AGENT || this == GROCER;
         }
         public boolean isGuard() { return this == GUARD_REIN || this == GUARD_BROOK; }
         public int armorTier() { return isGuard() ? 4 : heroClass == null ? 0 : 1; }
