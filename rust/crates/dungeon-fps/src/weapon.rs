@@ -497,7 +497,17 @@ impl WeaponState {
             self.magazine -= 1;
             self.fire_cooldown = self.spec.fire_interval_seconds()?;
             self.recoil = (self.recoil + self.spec.recoil_per_shot).min(self.spec.max_recoil);
-            let impulse = if self.spec.semi_automatic { 0.62 } else { 0.24 };
+            // Individual sidearm presentation: this affects only the rendered
+            // weapon spring, not the camera kick, aim ray, spread or damage.
+            let impulse = if self.spec == MAKAROV_GAMEPLAY_PROFILE {
+                0.36
+            } else if self.spec == DESERT_EAGLE_GAMEPLAY_PROFILE {
+                0.82
+            } else if self.spec.semi_automatic {
+                0.62
+            } else {
+                0.24
+            };
             self.viewmodel_kick = (self.viewmodel_kick + impulse).min(1.0);
             self.viewmodel_kick_velocity = self.viewmodel_kick_velocity.max(-0.5);
             self.heat = (self.heat + heat_per_shot).min(HEAT_LIMIT);
@@ -813,6 +823,33 @@ mod tests {
             .advance(STEP, WeaponInput { trigger_held: true })
             .unwrap();
         assert!(saiga.viewmodel_kick() > first);
+    }
+
+    #[test]
+    fn pistol_viewmodel_feedback_is_distinct_and_recovers_without_changing_camera_kick() {
+        let mut pm = WeaponState::new(MAKAROV_GAMEPLAY_PROFILE, 8, 16).unwrap();
+        let mut deagle = WeaponState::new(DESERT_EAGLE_GAMEPLAY_PROFILE, 7, 14).unwrap();
+        let mut mk14 = WeaponState::new(MK14_GAMEPLAY_PROFILE, 20, 40).unwrap();
+        let input = WeaponInput { trigger_held: true };
+        let pm_shot = pm.advance(STEP, input).unwrap().shot.unwrap();
+        let deagle_shot = deagle.advance(STEP, input).unwrap().shot.unwrap();
+        let mk14_shot = mk14.advance(STEP, input).unwrap().shot.unwrap();
+
+        assert!((pm.viewmodel_kick() - 0.36).abs() < f32::EPSILON);
+        assert!((deagle.viewmodel_kick() - 0.82).abs() < f32::EPSILON);
+        assert!((mk14.viewmodel_kick() - 0.62).abs() < f32::EPSILON);
+        assert_eq!(pm_shot.camera_pitch_kick, mk14_shot.camera_pitch_kick);
+        assert_eq!(deagle_shot.camera_pitch_kick, mk14_shot.camera_pitch_kick);
+        assert_eq!(pm_shot.camera_yaw_kick, mk14_shot.camera_yaw_kick);
+        assert_eq!(deagle_shot.camera_yaw_kick, mk14_shot.camera_yaw_kick);
+        for _ in 0..100 {
+            pm.advance(STEP, WeaponInput::default()).unwrap();
+            deagle.advance(STEP, WeaponInput::default()).unwrap();
+        }
+        assert!(pm.viewmodel_kick() < 0.036);
+        assert!(deagle.viewmodel_kick() < 0.082);
+        assert_eq!(pm.magazine(), 7);
+        assert_eq!(deagle.magazine(), 6);
     }
 
     #[test]
