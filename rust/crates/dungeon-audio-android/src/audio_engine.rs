@@ -334,9 +334,7 @@ impl WeaponAudioEngine {
                     // Dedicated recording must be onset-aligned at asset preparation.
                     // Do not apply the AK-specific lead-in offset or duplicate it.
                     let settings = StaticSoundSettings::new().volume(gain_to_decibels(0.94));
-                    let _ = self
-                        .local_report_track
-                        .play(sample.with_settings(settings));
+                    let _ = self.local_report_track.play(sample.with_settings(settings));
                 }
             }
             route => {
