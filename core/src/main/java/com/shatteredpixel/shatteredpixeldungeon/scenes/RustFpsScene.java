@@ -54,6 +54,7 @@ import com.shatteredpixel.shatteredpixeldungeon.levels.PrisonBossLevel;
 import com.shatteredpixel.shatteredpixeldungeon.items.Amulet;
 import com.shatteredpixel.shatteredpixeldungeon.levels.HallsBossLevel;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
+import com.shatteredpixel.shatteredpixeldungeon.levels.features.Chasm;
 import com.shatteredpixel.shatteredpixeldungeon.levels.SurfaceTownLevel;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.Shopkeeper;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.TownResident;
@@ -113,6 +114,7 @@ public final class RustFpsScene extends PixelScene {
 
     private static boolean launchNewRunOnFirstFloor;
     private static boolean launchFpsAfterGeneratedFloor;
+    private static volatile Level fpsLandingLevel;
 
     private FpsLevelSnapshot activeLevelSnapshot;
     private int[] currentItemSpriteIds = new int[0];
@@ -140,6 +142,7 @@ public final class RustFpsScene extends PixelScene {
     private float lookDeltaY;
     private final FpsFireInput fireInput = new FpsFireInput();
     private boolean reloadPressed;
+    private boolean jumpPressed;
     private boolean weaponSwitchPressed;
     private boolean flashlightTogglePressed;
     private boolean interactPressed;
@@ -202,6 +205,7 @@ public final class RustFpsScene extends PixelScene {
     }
 
     public static void cancelPendingNewRun() {
+        fpsLandingLevel = null;
         launchNewRunOnFirstFloor = false;
         launchFpsAfterGeneratedFloor = false;
     }
@@ -221,7 +225,30 @@ public final class RustFpsScene extends PixelScene {
         }
         launchNewRunOnFirstFloor = false;
         launchFpsAfterGeneratedFloor = false;
+        if (Dungeon.hero != null && Dungeon.hero.buff(Chasm.Falling.class) != null) {
+            // The original landing needs a live campaign sprite and UI for
+            // landing damage, Feather Fall and the original Ankh/death flow.
+            // Resume FPS immediately after that one original buff resolves.
+            fpsLandingLevel = Dungeon.level;
+            return false;
+        }
         return enterFromCurrentLevel();
+    }
+
+    /** Called by the original one-shot Falling buff, never by a render timer. */
+    public static void resumeAfterCampaignLanding(Hero hero) {
+        final Level landing = fpsLandingLevel;
+        if (landing == null || Dungeon.level != landing || hero != Dungeon.hero) return;
+        fpsLandingLevel = null;
+        if (hero.HP <= 0 || !hero.isAlive()) return;
+        Game.runOnRenderThread(new com.watabou.utils.Callback() {
+            @Override public void call() {
+                if (Dungeon.level == landing && Dungeon.hero == hero && hero.HP > 0
+                        && hero.isAlive() && GameScene.isGameSceneActive() && !Game.switchingScene()) {
+                    enterFromCurrentLevel();
+                }
+            }
+        });
     }
 
     /** Open an FPS preview built from the active campaign floor. */
@@ -526,6 +553,7 @@ public final class RustFpsScene extends PixelScene {
     }
 
     public static boolean enterFromCurrentLevel() {
+        fpsLandingLevel = null;
         launchNewRunOnFirstFloor = false;
         launchFpsAfterGeneratedFloor = false;
         pendingLevelSnapshot = null;
@@ -649,6 +677,7 @@ public final class RustFpsScene extends PixelScene {
         carShownBrake = false;
         fireInput.clear();
         reloadPressed = false;
+        jumpPressed = false;
         weaponSwitchPressed = false;
         flashlightTogglePressed = false;
         interactPressed = false;
@@ -860,8 +889,10 @@ public final class RustFpsScene extends PixelScene {
             return campaignContentChanged;
         }
 
-        int heroCell = nearestCampaignWalkableCell(
-                state[RustFpsBridge.PLAYER_X], state[RustFpsBridge.PLAYER_Y]);
+        int heroCell = state[RustFpsBridge.PLAYER_GROUNDED] > 0.5f
+                && state[RustFpsBridge.PLAYER_LANDING_X] < 0f
+                ? nearestCampaignWalkableCell(state[RustFpsBridge.PLAYER_X],
+                        state[RustFpsBridge.PLAYER_Y]) : -1;
         if (heroCell >= 0) {
             hero.pos = heroCell;
             if (GameScene.isGameSceneActive() && hero.sprite != null) {
@@ -1049,46 +1080,55 @@ public final class RustFpsScene extends PixelScene {
             }
 
             int cell = cellY * width + cellX;
-            int previousCell = hero.pos;
-            if (activeLevelSnapshot != null && previousCell >= 0
-                    && previousCell < level.map.length
-                    && level.map[previousCell] == Terrain.OPEN_DOOR) {
-                activeLevelSnapshot.closeDoorForFps(previousCell);
-            }
-
-            hero.pos = cell;
-            if (GameScene.isGameSceneActive() && hero.sprite != null) {
-                hero.sprite.place(cell);
-            }
-            // Door.enter() calls GameScene.updateMap()/Dungeon.observe(), which
-            // can dereference legacy CharSprite objects while the FPS scene owns
-            // the render loop. Update only the authoritative Level data here.
-            PrisonBossLevel.State phaseBeforeEntry = level instanceof PrisonBossLevel
-                    ? ((PrisonBossLevel)level).state() : null;
-            if (activeLevelSnapshot != null && level.map[cell] == Terrain.DOOR) {
-                activeLevelSnapshot.openDoorForFps(cell);
-            } else {
-                level.occupyCell(hero);
-            }
+            applyCampaignCellEntry(level, hero, cell);
             enteredCell = true;
-
-            if (launchFpsAfterGeneratedFloor) {
-                // The original Chasm transition owns the next floor generation.
-                // Do not send this old-floor state to the next Rust session.
-                break;
-            }
-            if (!hero.isAlive()) {
-                break;
-            }
-            if (hero.pos != cell || (level instanceof PrisonBossLevel
-                    && phaseBeforeEntry != ((PrisonBossLevel)level).state())) {
-                // Original traps/plant effects may relocate the Hero. Stop
-                // walking the stale segment and let Rust adopt the new cell.
-                campaignCellTeleported = true;
-                break;
-            }
+            if (launchFpsAfterGeneratedFloor || !hero.isAlive() || campaignCellTeleported) break;
         }
         return enteredCell;
+    }
+
+    /** Shared by ordinary traversal and the single floor contact on touchdown. */
+    private void applyCampaignCellEntry(Level level, Hero hero, int cell) {
+        int previousCell = hero.pos;
+        if (activeLevelSnapshot != null && previousCell >= 0 && previousCell < level.map.length
+                && level.map[previousCell] == Terrain.OPEN_DOOR && previousCell != cell) {
+            activeLevelSnapshot.closeDoorForFps(previousCell);
+        }
+        hero.pos = cell;
+        if (GameScene.isGameSceneActive() && hero.sprite != null) hero.sprite.place(cell);
+        PrisonBossLevel.State phaseBeforeEntry = level instanceof PrisonBossLevel
+                ? ((PrisonBossLevel)level).state() : null;
+        if (activeLevelSnapshot != null && level.map[cell] == Terrain.DOOR) {
+            // Avoid legacy 2D rendering callbacks while the Rust scene is active.
+            activeLevelSnapshot.openDoorForFps(cell);
+        } else {
+            level.occupyCell(hero);
+        }
+        campaignCellTeleported = hero.pos != cell || (level instanceof PrisonBossLevel
+                && phaseBeforeEntry != ((PrisonBossLevel)level).state());
+    }
+
+    private boolean canFallThroughCampaignChasm() {
+        return activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
+                && Dungeon.level != null && !Dungeon.level.locked && Dungeon.hero != null
+                && !Dungeon.hero.flying && Dungeon.hero.isAlive()
+                && Dungeon.branch == 0 && Dungeon.depth > 0 && Dungeon.depth < 26;
+    }
+
+    /** Revalidate the actual old-floor cell before invoking the original fall. */
+    private boolean handoffChasmCell(int cell) {
+        Level level = Dungeon.level;
+        if (!canFallThroughCampaignChasm() || cell < 0 || cell >= level.length()
+                || level.map[cell] != Terrain.CHASM || !level.pit[cell]) return false;
+        Dungeon.hero.pos = cell;
+        Chasm.heroFall(cell);
+        if (launchFpsAfterGeneratedFloor) handoffToGeneratedCampaignFloor();
+        return true;
+    }
+
+    private boolean chasmFalling() {
+        return hasValidFpsFrame && bridge != null
+                && bridge.state()[RustFpsBridge.CHASM_DARKNESS] >= 0f;
     }
 
     /**
@@ -1138,8 +1178,8 @@ public final class RustFpsScene extends PixelScene {
         // callback has just made the traversed cell blocked (for example, a
         // trap or terrain effect). Mirror that safe position into the original
         // Hero before the next legacy callback or interaction runs.
-        if (hero.isAlive()) {
-            float[] reconciled = bridge.state();
+        float[] reconciled = bridge.state();
+        if (hero.isAlive() && reconciled[RustFpsBridge.PLAYER_GROUNDED] > 0.5f) {
             int safeCell = nearestCampaignWalkableCell(
                     reconciled[RustFpsBridge.PLAYER_X],
                     reconciled[RustFpsBridge.PLAYER_Y]);
@@ -1963,6 +2003,7 @@ public final class RustFpsScene extends PixelScene {
     }
 
     private void leaveMode() {
+        if (chasmFalling() && runtimeFailure == null) return;
         if (drivingSurfaceCar) stopSurfaceDrive(false);
         clearInputState();
         syncCampaignStateBack();
@@ -2001,26 +2042,27 @@ public final class RustFpsScene extends PixelScene {
             return;
         }
 
+        final boolean controlsAvailable = !chasmFalling();
         boolean sprint = Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT)
                 || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT);
-        if (!radioShopOpen && Gdx.input.isKeyJustPressed(Input.Keys.I)) {
+        if (controlsAvailable && !radioShopOpen && Gdx.input.isKeyJustPressed(Input.Keys.I)) {
             setInventoryOpen(!inventoryOpen);
         }
-        boolean flashlightToggle = !inventoryOpen && !radioShopOpen
+        boolean flashlightToggle = controlsAvailable && !inventoryOpen && !radioShopOpen
                 && (flashlightTogglePressed || Gdx.input.isKeyJustPressed(Input.Keys.F));
-        boolean interactionRequested = !inventoryOpen && !radioShopOpen
+        boolean interactionRequested = controlsAvailable && !inventoryOpen && !radioShopOpen
                 && (interactPressed || Gdx.input.isKeyJustPressed(Input.Keys.G)
                 || Gdx.input.isKeyJustPressed(Input.Keys.ENTER));
         interactPressed = false;
-        boolean fireAllowed = !inventoryOpen && !radioShopOpen
+        boolean fireAllowed = controlsAvailable && !inventoryOpen && !radioShopOpen
                 && bridge.state()[RustFpsBridge.PLAYER_ALIVE] > 0.5f;
         if (fireAllowed && Gdx.input.isKeyJustPressed(Input.Keys.SPACE)) {
             fireInput.queuePress();
         }
         boolean fire = fireAllowed && fireInput.active(Gdx.input.isKeyPressed(Input.Keys.SPACE));
-        boolean reload = !inventoryOpen && !radioShopOpen
+        boolean reload = controlsAvailable && !inventoryOpen && !radioShopOpen
                 && (reloadPressed || Gdx.input.isKeyJustPressed(Input.Keys.R));
-        boolean weaponSwitch = !inventoryOpen && !radioShopOpen
+        boolean weaponSwitch = controlsAvailable && !inventoryOpen && !radioShopOpen
                 && (weaponSwitchPressed || Gdx.input.isKeyJustPressed(Input.Keys.T));
         boolean leanLeft = !inventoryOpen && !radioShopOpen
                 && (leanLeftHeld || Gdx.input.isKeyPressed(Input.Keys.Q));
@@ -2034,6 +2076,8 @@ public final class RustFpsScene extends PixelScene {
             lookDeltaY = 0.0f;
         }
 
+        boolean jump = fireAllowed && (jumpPressed || Gdx.input.isKeyJustPressed(Input.Keys.J));
+        jumpPressed = false;
         try {
             int playerDefenseSkill = Dungeon.hero != null ? Dungeon.hero.fpsDefenseSkill() : 5;
             float playerDefenseRollMultiplier = Dungeon.hero != null
@@ -2048,8 +2092,8 @@ public final class RustFpsScene extends PixelScene {
             bridge.setTavernRollScale(SPDSettings.screenShake() / 4f);
             bridge.step(Game.elapsed, forward, right,
                     lookDeltaX, lookDeltaY, leanAxis, sprint, fire, reload,
-                    flashlightToggle, weaponSwitch, playerDefenseSkill,
-                    playerDefenseRollMultiplier, enemyAttackRollMultipliers);
+                    flashlightToggle, weaponSwitch, jump, canFallThroughCampaignChasm(),
+                    playerDefenseSkill, playerDefenseRollMultiplier, enemyAttackRollMultipliers);
             float[] state = bridge.state();
             if (Dungeon.hero != null) {
                 boolean wasImpaired = Dungeon.hero.tavernStrength() != 0;
@@ -2099,9 +2143,37 @@ public final class RustFpsScene extends PixelScene {
                     endX = Dungeon.hero.pos % activeLevelSnapshot.width + 0.5f;
                     endY = Dungeon.hero.pos / activeLevelSnapshot.width + 0.5f;
                 }
-                if (!phaseChanged && campaignPositionInitialized && Dungeon.hero.isAlive()) {
-                    boolean enteredCell = processCampaignCellEntries(
-                            lastCampaignWorldX, lastCampaignWorldY, endX, endY);
+                int chasmCell = (int)state[RustFpsBridge.CHASM_DESTINATION];
+                if (!phaseChanged && chasmCell >= 0 && Dungeon.hero.isAlive()) {
+                    if (handoffChasmCell(chasmCell)) return;
+                    // A callback made the old fall invalid. Restore the last
+                    // legal campaign position, never hand off a stale pit.
+                    endX = Dungeon.hero.pos % activeLevelSnapshot.width + 0.5f;
+                    endY = Dungeon.hero.pos / activeLevelSnapshot.width + 0.5f;
+                    campaignContentChanged = true;
+                }
+                if (!phaseChanged && campaignPositionInitialized && Dungeon.hero.isAlive()
+                        && state[RustFpsBridge.PLAYER_GROUNDED] > 0.5f) {
+                    boolean enteredCell = false;
+                    float groundStartX = lastCampaignWorldX, groundStartY = lastCampaignWorldY;
+                    float landingX = state[RustFpsBridge.PLAYER_LANDING_X];
+                    float landingY = state[RustFpsBridge.PLAYER_LANDING_Y];
+                    campaignCellTeleported = false;
+                    if (landingX >= 0f && landingY >= 0f) {
+                        // Do not replay floor traps in tiles crossed in the air.
+                        groundStartX = landingX;
+                        groundStartY = landingY;
+                        int cell = (int)landingY * activeLevelSnapshot.width + (int)landingX;
+                        if (cell != Dungeon.hero.pos) {
+                            applyCampaignCellEntry(Dungeon.level, Dungeon.hero, cell);
+                            enteredCell = true;
+                        }
+                    }
+                    if (!campaignCellTeleported && !launchFpsAfterGeneratedFloor
+                            && Dungeon.hero.isAlive()) {
+                        enteredCell |= processCampaignCellEntries(
+                                groundStartX, groundStartY, endX, endY);
+                    }
                     if (launchFpsAfterGeneratedFloor) {
                         handoffToGeneratedCampaignFloor();
                         return;
@@ -2133,7 +2205,8 @@ public final class RustFpsScene extends PixelScene {
                     endY = state[RustFpsBridge.PLAYER_Y];
                 }
 
-                if (interactionRequested && Dungeon.hero.isAlive()) {
+                if (interactionRequested && Dungeon.hero.isAlive()
+                        && state[RustFpsBridge.PLAYER_GROUNDED] > 0.5f) {
                     FpsInteractionTarget target = currentInteractionTarget(state);
                     if (target != null && performFpsInteraction(target)) {
                         if (target.kind == INTERACTION_DUNGEON_UI) return;
@@ -2184,6 +2257,7 @@ public final class RustFpsScene extends PixelScene {
     private int campaignTransitionTargetCell() {
         Level level = Dungeon.level;
         if (bridge == null || activeLevelSnapshot == null || level == null
+                || (hasValidFpsFrame && bridge.state()[RustFpsBridge.PLAYER_GROUNDED] < 0.5f)
                 || Dungeon.hero == null || !Dungeon.hero.isAlive() || level.locked
                 || !activeLevelSnapshot.isCurrentFloor()) {
             return -1;
@@ -2440,6 +2514,10 @@ public final class RustFpsScene extends PixelScene {
                 return true;
             }
 
+            if (chasmFalling()) {
+                consumePointer(pointer);
+                return true;
+            }
             int slot = quickSlotAt(screenX, screenY, width, height);
             if (radioShopOpen) {
                 consumePointer(pointer);
@@ -2494,6 +2572,11 @@ public final class RustFpsScene extends PixelScene {
                 return true;
             }
 
+            if (FpsHudLayout.JUMP.contains(screenX, screenY, width, height)) {
+                jumpPressed = true;
+                consumePointer(pointer);
+                return true;
+            }
             if (FpsHudLayout.FIRE.contains(screenX, screenY, width, height)) {
                 if (firePointer == -1) {
                     firePointer = pointer;
@@ -2824,6 +2907,13 @@ public final class RustFpsScene extends PixelScene {
                 } else if (state[RustFpsBridge.PLAYER_ALIVE] < 0.5f) {
                     positionInteractionLabel(null);
                     drawDeath(width, height);
+                } else if (state[RustFpsBridge.CHASM_DARKNESS] >= 0f) {
+                    positionInteractionLabel(null);
+                    // Rust sends the fixed-tick cover opacity for the scene cut.
+                    shapes.begin(ShapeRenderer.ShapeType.Filled);
+                    shapes.setColor(0f, 0f, 0f, state[RustFpsBridge.CHASM_DARKNESS]);
+                    shapes.rect(0f, 0f, width, height);
+                    shapes.end();
                 } else if (radioShopOpen) {
                     positionInteractionLabel(null);
                     drawRadioUi(width, height);
@@ -3044,6 +3134,8 @@ public final class RustFpsScene extends PixelScene {
             drawActionButton(shapes, FpsHudLayout.LIGHT, width, height, false, light);
             drawActionButton(shapes, FpsHudLayout.RELOAD, width, height, jammed || magazine <= 5, reloading);
             drawActionButton(shapes, FpsHudLayout.FIRE, width, height, true, fireInput.touchHeld());
+            drawActionButton(shapes, FpsHudLayout.JUMP, width, height, false,
+                    state[RustFpsBridge.PLAYER_GROUNDED] < 0.5f);
             if (interaction) {
                 drawActionButton(shapes, FpsHudLayout.INTERACT, width, height, true, false);
             }
@@ -3114,6 +3206,7 @@ public final class RustFpsScene extends PixelScene {
             font.getData().setScale(uiScale);
             font.setColor(0.96f, 0.86f, 0.65f, 1.0f);
             drawLabel(batch, font, "FIRE", FpsHudLayout.FIRE, width, height);
+            drawLabel(batch, font, "JUMP", FpsHudLayout.JUMP, width, height);
 
             drawThreatCompass(batch, font, state, width, height, uiScale);
             drawTargetReadout(batch, font, state, width, height);

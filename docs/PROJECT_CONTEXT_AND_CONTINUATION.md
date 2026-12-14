@@ -60,7 +60,7 @@ Each live `FpsLevelSnapshot` now retains the exact generated Java `Level` object
 
 When the original `Chasm.heroFall()` requests `InterlevelScene.Mode.FALL`, it notifies the active campaign FPS scene. The old Rust session is handed off without restoring the player's pre-fall position, the original `InterlevelScene` still owns fall damage/destination/seed progression and floor load, and its existing one-shot transition hook starts a fresh FPS snapshot after the next original floor is ready.
 
-This preserves the original fall path; it does not make blocked pit cells walkable. Normal pit traversal still needs a dedicated height-aware player collision/fall model shared consistently with enemy navigation before ordinary movement into chasms can be enabled.
+Walking and enemy pathing still treat pits as blocked. The deliberate [FPS jump and chasm hand-off](FPS_JUMP_AND_CHASM.md) uses a separate airborne capsule, preserves original landing effects, and never enables ordinary walking into the void.
 
 
 ### Current world conversion boundary

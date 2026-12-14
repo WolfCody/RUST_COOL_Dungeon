@@ -414,6 +414,12 @@ impl FpsRuntime {
         self.player
     }
 
+    pub fn sync_player_floor_height(&mut self, height: f32) -> Result<(), FpsRuntimeError> {
+        self.player
+            .sync_floor_height(height)
+            .map_err(FpsRuntimeError::Controller)
+    }
+
     /// Reconcile campaign-owned actor effects and world position into the
     /// running FPS session. The adapter validates and supplies stable enemy order.
     pub fn sync_campaign_snapshot(

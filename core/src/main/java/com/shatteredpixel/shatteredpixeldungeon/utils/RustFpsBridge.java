@@ -87,7 +87,14 @@ public final class RustFpsBridge implements AutoCloseable {
     /** Revision of the persistent model-space weapon vertex array for this Rust session. */
     public static final int WEAPON_GEOMETRY_REVISION = CASING_RENDER_DATA_START
             + MAX_RENDERED_CASINGS * CASING_RENDER_DATA_STRIDE;
-    public static final int STATE_FLOATS = WEAPON_GEOMETRY_REVISION + 1;
+    public static final int PLAYER_GROUNDED = WEAPON_GEOMETRY_REVISION + 1;
+    public static final int PLAYER_LANDING_X = PLAYER_GROUNDED + 1;
+    public static final int PLAYER_LANDING_Y = PLAYER_LANDING_X + 1;
+    /** -1 outside a committed fall; otherwise the Rust-owned black cover opacity. */
+    public static final int CHASM_DARKNESS = PLAYER_LANDING_Y + 1;
+    /** Original pit cell once the completed animation can hand off. */
+    public static final int CHASM_DESTINATION = CHASM_DARKNESS + 1;
+    public static final int STATE_FLOATS = CHASM_DESTINATION + 1;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
@@ -309,7 +316,20 @@ public final class RustFpsBridge implements AutoCloseable {
                      boolean flashlightTogglePressed, boolean weaponSwitchPressed,
                      int playerDefenseSkill, float playerDefenseRollMultiplier,
                      float[] enemyAttackRollMultipliers) {
+        step(deltaSeconds, moveForward, moveRight, lookX, lookY, leanAxis, sprint,
+                triggerHeld, reloadPressed, flashlightTogglePressed, weaponSwitchPressed,
+                false, false, playerDefenseSkill, playerDefenseRollMultiplier,
+                enemyAttackRollMultipliers);
+    }
+
+    public void step(float deltaSeconds, float moveForward, float moveRight,
+                     float lookX, float lookY, float leanAxis, boolean sprint,
+                     boolean triggerHeld, boolean reloadPressed, boolean flashlightTogglePressed,
+                     boolean weaponSwitchPressed, boolean jumpPressed, boolean allowChasm,
+                     int playerDefenseSkill, float playerDefenseRollMultiplier,
+                     float[] enemyAttackRollMultipliers) {
         requireOpen();
+        final int verticalInput = (jumpPressed ? 1 : 0) | (allowChasm ? 2 : 0);
         int diagnosticStep = diagnosticStepCount + 1;
         boolean checkpoint = diagnosticStep <= 8;
         if (checkpoint) {
@@ -317,7 +337,7 @@ public final class RustFpsBridge implements AutoCloseable {
         }
         boolean nativeStepSucceeded = nativeStep(handle, deltaSeconds, moveForward, moveRight,
                 lookX, lookY, leanAxis, sprint, triggerHeld, reloadPressed,
-                flashlightTogglePressed, weaponSwitchPressed, playerDefenseSkill,
+                flashlightTogglePressed, weaponSwitchPressed, verticalInput, playerDefenseSkill,
                 playerDefenseRollMultiplier, enemyAttackRollMultipliers,
                 state, ak47GpuVertices);
         if (checkpoint) {
@@ -627,7 +647,7 @@ public final class RustFpsBridge implements AutoCloseable {
     private static native boolean nativeStep(long handle, float frameSeconds,
             float moveForward, float moveRight, float lookX, float lookY, float leanAxis,
             boolean sprint, boolean triggerHeld, boolean reloadPressed,
-            boolean flashlightTogglePressed, boolean weaponSwitchPressed,
+            boolean flashlightTogglePressed, boolean weaponSwitchPressed, int verticalInput,
             int playerDefenseSkill, float playerDefenseRollMultiplier,
             float[] enemyAttackRollMultipliers, float[] output, float[] weaponOutput);
     private static native boolean nativeSyncCampaignSnapshot(long handle,
