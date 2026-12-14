@@ -143,12 +143,9 @@ pub fn material_atlas() -> Vec<u8> {
     rgba
 }
 
-/// Called only for floor/ceiling and wall sections, before adding props and signs.
-/// UV stores the material ID and brightness. The GPU projects world-space UVs
-/// to keep wood and brick courses level on walls split by a landing or doorway.
-pub(crate) fn paint_cell(vertices: &mut [f32], x: usize, y: usize, tile: i32) {
+fn room_finishes(x: usize, y: usize) -> Option<(Finish, Finish)> {
     use Finish::*;
-    let room = match (x, y) {
+    match (x, y) {
         (2..=8, 2..=7) => Some((Market, Plaster)),
         (16..=22, 2..=7) => Some((Boards, Oak)),
         (2..=8, 11..=16) => Some((Clinic, Clinic)),
@@ -156,7 +153,19 @@ pub(crate) fn paint_cell(vertices: &mut [f32], x: usize, y: usize, tile: i32) {
         (13..=23, 52..=61) => Some((Carpet, Oak)),
         (10..=14, 68..=79) => Some((Grocery, Plaster)),
         _ => None,
-    };
+    }
+}
+
+pub(crate) fn has_open_sky(x: usize, y: usize) -> bool {
+    room_finishes(x, y).is_none()
+}
+
+/// Called only for floor/ceiling and wall sections, before adding props and signs.
+/// UV stores the material ID and brightness. The GPU projects world-space UVs
+/// to keep wood and brick courses level on walls split by a landing or doorway.
+pub(crate) fn paint_cell(vertices: &mut [f32], x: usize, y: usize, tile: i32) {
+    use Finish::*;
+    let room = room_finishes(x, y);
     let brightness = 0.96 + f32::from(noise(x, y)) * 0.003;
     for v in vertices.chunks_exact_mut(WORLD_VERTEX_STRIDE) {
         if v[11] != 1.0 {
@@ -343,10 +352,69 @@ mod tests {
         for (x, y) in [(11., 8.), (12., 17.)] {
             assert_eq!(floor(x, y).map(|p| p.0), Some(1.0));
         }
-        assert!(surface
+        let sky_vertices = surface
             .vertices
             .chunks_exact(WORLD_VERTEX_STRIDE)
-            .any(|v| v[11] == SKY && v[5] < -0.8));
+            .filter(|v| v[11] == SKY)
+            .count();
+        // The open motorway keeps the full town below two sky quads per row on average.
+        assert!((6..=HEIGHT * 2 * 6).contains(&sky_vertices));
+    }
+
+    #[test]
+    fn sky_strips_stop_at_walls_pits_height_changes_and_indoor_ceilings() {
+        use dungeon_core::surface_town::LEGACY_HEIGHT;
+
+        let area = WIDTH * LEGACY_HEIGHT;
+        let mut tiles = vec![4; area];
+        for y in [1, 3] {
+            tiles[y * WIDTH..(y + 1) * WIDTH].fill(1);
+        }
+        tiles[WIDTH + 4] = 0;
+        tiles[WIDTH + 6] = 4;
+        let solid: Vec<_> = tiles.iter().map(|&tile| tile == 4).collect();
+        let mut ceilings = vec![2.8; area];
+        ceilings[WIDTH + 9..WIDTH + 11].fill(3.0);
+        let mesh = build_campaign_grid_mesh(
+            WIDTH,
+            LEGACY_HEIGHT,
+            &solid,
+            &tiles,
+            &vec![0.; area],
+            &ceilings,
+            &vec![None; area],
+            0,
+        )
+        .unwrap();
+        let mut sky = mesh
+            .vertices
+            .chunks_exact(WORLD_VERTEX_STRIDE)
+            .filter(|v| v[11] == SKY);
+        for (row, x0, x1, z) in [
+            (1, 0, 4, 2.8),
+            (1, 5, 6, 2.8),
+            (1, 7, 9, 2.8),
+            (1, 9, 11, 3.0),
+            (1, 11, WIDTH, 2.8),
+            (3, 0, 2, 2.8),
+            (3, 9, 16, 2.8),
+            (3, 23, WIDTH, 2.8),
+        ] {
+            // Inward-facing triangles retain world XY as UV at both ends.
+            for (x, y) in [
+                (x0, row),
+                (x0, row + 1),
+                (x1, row + 1),
+                (x0, row),
+                (x1, row + 1),
+                (x1, row),
+            ] {
+                let v = sky.next().expect("missing sky vertex");
+                assert_eq!(v[..6], [x as f32, y as f32, z, 0., 0., -1.]);
+                assert_eq!(v[6..8], v[..2]);
+            }
+        }
+        assert!(sky.next().is_none());
     }
 
     #[test]

@@ -11,6 +11,7 @@ use dungeon_core::grid::GridSize;
 use dungeon_core::inventory::{Inventory, ItemStack};
 use dungeon_core::terrain_height::{HeightField, StairDirection, StairProfile};
 use dungeon_fps::clock::FixedStepClock;
+use dungeon_fps::runtime::FpsStepBuffers;
 use dungeon_fps::weapon::{AK102_GAMEPLAY_PROFILE, SAIGA12_GAMEPLAY_PROFILE};
 use dungeon_fps::{
     AimRay, CombatProfile, ControlInput, ControllerConfig, EnemyAttackStyle, EnemyBrain,
@@ -400,7 +401,8 @@ struct AndroidFpsSession {
     enemy_animations: Vec<EnemyAnimation>,
     enemy_animation_elapsed: Vec<f32>,
     item_snapshots: Vec<FpsItemSnapshot>,
-    inventory: Inventory,
+    /// The campaign supplies this part of the JNI snapshot only on session creation.
+    backpack_data: [f32; ACTIVE_WEAPON_INDEX - BACKPACK_CAPACITY_INDEX],
     exit_cell: Option<usize>,
     exit_triggered: bool,
     runtime: FpsRuntime,
@@ -413,6 +415,7 @@ struct AndroidFpsSession {
     pending_reload: bool,
     pending_jump: bool,
     frame_landing: Option<Vec2>,
+    step_buffers: FpsStepBuffers,
     last_frame: Option<dungeon_fps::FpsRuntimeFrame>,
     interpolation_alpha: f32,
     /// Previous fixed-tick camera pose used only by the render interpolation path.
@@ -450,6 +453,8 @@ struct AndroidFpsSession {
     /// Per-cell opening animation; values are copied to reusable JNI frame data.
     door_progress: Vec<f32>,
     door_panel_data: Vec<f32>,
+    /// Indices into the current mesh, rebuilt whenever the panel layout changes.
+    opening_panels: Vec<usize>,
     door_panel_revision: u32,
     base_height_field: HeightField,
     height_field: HeightField,
@@ -839,6 +844,24 @@ impl AndroidFpsSession {
                 .map_err(|failure| format!("FPS backpack restore failed: {:?}", failure.reason))?;
         }
 
+        // Pack after Inventory has merged stacks and resolved nested bags.
+        // The per-cell campaign sync updates world heaps, never this field pack.
+        let mut backpack_data = [0.0; ACTIVE_WEAPON_INDEX - BACKPACK_CAPACITY_INDEX];
+        let items = inventory.iter_items();
+        backpack_data[0] = inventory.backpack_capacity() as f32;
+        backpack_data[BACKPACK_ITEM_COUNT_INDEX - BACKPACK_CAPACITY_INDEX] =
+            items.len().min(BACKPACK_MAX_SLOTS) as f32;
+        for (slot, item) in backpack_data[BACKPACK_ITEMS_START - BACKPACK_CAPACITY_INDEX..]
+            .chunks_exact_mut(BACKPACK_ITEM_STRIDE)
+            .zip(items)
+        {
+            slot.copy_from_slice(&[
+                item.instance_id as f32,
+                item.quantity as f32,
+                item.is_bag() as u8 as f32,
+            ]);
+        }
+
         let mut enemies = Vec::with_capacity(enemy_spawns.len());
         for (enemy_id, enemy_position, enemy_hp, enemy_config) in enemy_spawns {
             if !collision.can_occupy(enemy_position, ENEMY_RADIUS) {
@@ -925,7 +948,7 @@ impl AndroidFpsSession {
             enemy_animations: vec![EnemyAnimation::Idle; rendered_enemy_count],
             enemy_animation_elapsed: vec![0.0; rendered_enemy_count],
             item_snapshots,
-            inventory,
+            backpack_data,
             exit_cell,
             exit_triggered: false,
             runtime,
@@ -938,6 +961,7 @@ impl AndroidFpsSession {
             pending_reload: false,
             pending_jump: false,
             frame_landing: None,
+            step_buffers: FpsStepBuffers::default(),
             last_frame: None,
             interpolation_alpha: 0.0,
             previous_render_camera: None,
@@ -968,6 +992,7 @@ impl AndroidFpsSession {
             impact_remaining: 0.0,
             door_progress,
             door_panel_data: Vec::with_capacity(door_panel_capacity),
+            opening_panels: Vec::new(),
             door_panel_revision: 0,
             base_height_field,
             height_field,
@@ -1079,11 +1104,16 @@ impl AndroidFpsSession {
         let len = self.world_mesh.door_panels.len() * DOOR_PANEL_FLOAT_STRIDE;
         let mut changed = self.door_panel_data.len() != len;
         self.door_panel_data.resize(len, 0.0);
-        for (door, packed) in self.world_mesh.door_panels.iter().zip(
-            self.door_panel_data
-                .chunks_exact_mut(DOOR_PANEL_FLOAT_STRIDE),
-        ) {
+        self.opening_panels.clear();
+        let panels = self.world_mesh.door_panels.iter();
+        let records = self
+            .door_panel_data
+            .chunks_exact_mut(DOOR_PANEL_FLOAT_STRIDE);
+        for (index, (door, packed)) in panels.zip(records).enumerate() {
             let progress = self.door_progress.get(door.cell).copied().unwrap_or(0.0);
+            if self.tile_types[door.cell] == OPEN_DOOR_TILE && progress < 1.0 {
+                self.opening_panels.push(index);
+            }
             let next = [
                 door.x + 0.5,
                 door.y + 0.5,
@@ -1100,6 +1130,22 @@ impl AndroidFpsSession {
         if changed {
             self.door_panel_revision = self.door_panel_revision.wrapping_add(1);
         }
+    }
+
+    fn advance_opening_panels(&mut self, dt: f32) {
+        if self.opening_panels.is_empty() {
+            return;
+        }
+        // The first five fields are static until a geometry refresh. Leave
+        // closed and fully open doors untouched, including their JNI records.
+        self.opening_panels.retain(|&index| {
+            let cell = self.world_mesh.door_panels[index].cell;
+            let progress = (self.door_progress[cell] + dt / DOOR_OPEN_SECONDS).min(1.0);
+            self.door_progress[cell] = progress;
+            self.door_panel_data[index * DOOR_PANEL_FLOAT_STRIDE + 5] = progress;
+            progress < 1.0
+        });
+        self.door_panel_revision = self.door_panel_revision.wrapping_add(1);
     }
 
     // High 32 bits are the revision, low 32 bits the bounded array length.
@@ -1689,12 +1735,7 @@ impl AndroidFpsSession {
                 );
             }
             self.impact_remaining = (self.impact_remaining - fixed_delta).max(0.0);
-            for door in &self.world_mesh.door_panels {
-                if self.tile_types[door.cell] == OPEN_DOOR_TILE {
-                    self.door_progress[door.cell] =
-                        (self.door_progress[door.cell] + fixed_delta / DOOR_OPEN_SECONDS).min(1.0);
-                }
-            }
+            self.advance_opening_panels(fixed_delta);
 
             let desired_camera_sway =
                 (-look_x_per_step * LOOK_SENSITIVITY_RADIANS_PER_PIXEL * 0.36).clamp(-0.075, 0.075);
@@ -1766,7 +1807,7 @@ impl AndroidFpsSession {
             };
             let frame = self
                 .runtime
-                .step(
+                .step_with_buffers(
                     FpsStepInput {
                         delta_seconds: fixed_delta,
                         controls: step_controls,
@@ -1781,6 +1822,7 @@ impl AndroidFpsSession {
                         enemy_attack_roll_multipliers: hit_modifiers.enemy_attack_roll_multipliers,
                     },
                     collision,
+                    &mut self.step_buffers,
                 )
                 .map_err(|error| error.to_string())?;
             self.update_enemy_animations(&frame, fixed_delta);
@@ -1825,7 +1867,7 @@ impl AndroidFpsSession {
                 self.camera_impact = self.camera_impact.max(0.35);
             }
             if controller.completed_chasm().is_some() {
-                self.last_frame = Some(frame);
+                self.publish_frame(frame);
                 self.last_step_count = (tick + 1) as f32;
                 break;
             }
@@ -1893,7 +1935,7 @@ impl AndroidFpsSession {
                     }
                 }
             }
-            self.last_frame = Some(frame);
+            self.publish_frame(frame);
 
             // Advance the weapon bob only from post-collision velocity. Pushing into
             // a wall must not animate footsteps when the player is not moving.
@@ -1934,10 +1976,13 @@ impl AndroidFpsSession {
             }
         }
 
-        // Only the final door transforms are consumed by the renderer/JNI.
-        // Door collision and animation progress still update every fixed tick.
-        self.refresh_door_panel_data();
         Ok(())
+    }
+
+    fn publish_frame(&mut self, frame: dungeon_fps::FpsRuntimeFrame) {
+        if let Some(previous) = self.last_frame.replace(frame) {
+            self.step_buffers.recycle(previous);
+        }
     }
 
     fn update_enemy_animations(&mut self, frame: &dungeon_fps::FpsRuntimeFrame, dt: f32) {
@@ -2322,16 +2367,7 @@ impl AndroidFpsSession {
             snapshot[base + 7] = casing.kind;
         }
 
-        snapshot[BACKPACK_CAPACITY_INDEX] = self.inventory.backpack_capacity() as f32;
-        let backpack_items = self.inventory.iter_items();
-        let backpack_count = backpack_items.len().min(BACKPACK_MAX_SLOTS);
-        snapshot[BACKPACK_ITEM_COUNT_INDEX] = backpack_count as f32;
-        for (index, item) in backpack_items.iter().take(backpack_count).enumerate() {
-            let base = BACKPACK_ITEMS_START + index * BACKPACK_ITEM_STRIDE;
-            snapshot[base] = item.instance_id as f32;
-            snapshot[base + 1] = item.quantity as f32;
-            snapshot[base + 2] = item.is_bag() as u8 as f32;
-        }
+        snapshot[BACKPACK_CAPACITY_INDEX..ACTIVE_WEAPON_INDEX].copy_from_slice(&self.backpack_data);
         let enemies = self.runtime.enemies();
         let rendered_count = enemies.len().min(MAX_RENDERED_ENEMIES);
         snapshot[ENEMY_COUNT_INDEX] = rendered_count as f32;
@@ -4786,6 +4822,10 @@ mod tests {
     }
 
     fn test_session() -> AndroidFpsSession {
+        session_with_backpack(Vec::new())
+    }
+
+    fn session_with_backpack(backpack_items: Vec<FpsBackpackItemSnapshot>) -> AndroidFpsSession {
         let solid = open_test_map();
         let tile_types = neutral_tile_types(&solid);
         AndroidFpsSession::new(FpsSessionConfig {
@@ -4804,7 +4844,7 @@ mod tests {
             enemy_spawns: vec![(7, Vec2::new(2.5, 7.5), 60, EnemyConfig::default())],
             enemy_visual_kinds: vec![0],
             item_snapshots: Vec::new(),
-            backpack_items: Vec::new(),
+            backpack_items,
             player_hp: 100,
             player_max_hp: 100,
         })
@@ -5331,6 +5371,55 @@ mod tests {
     }
 
     #[test]
+    fn only_moving_doors_advance_and_mesh_rebuild_reindexes_them() {
+        let mut session = test_session();
+        let first = session.width + 8;
+        let nearby = 3 * session.width + 3;
+        let distant = 8 * session.width + 8;
+        for cell in [first, nearby, distant] {
+            session.solid[cell] = true;
+            session.tile_types[cell] = DOOR_TILE;
+        }
+        session.rebuild_world_mesh().unwrap();
+        let closed_version = session.door_panel_version();
+        let controls = FrameControls {
+            move_forward: 0.0,
+            move_right: 0.0,
+            look_x: 0.0,
+            look_y: 0.0,
+            sprint: false,
+            trigger_held: false,
+        };
+        session.step(1.0 / 30.0, controls, false, false).unwrap();
+        assert_eq!(session.opening_panels, [1]);
+        assert_ne!(session.door_panel_version(), closed_version);
+        let progress = session.door_progress[nearby];
+        assert!((progress - 4.0 / (SIMULATION_HZ as f32 * DOOR_OPEN_SECONDS)).abs() < 1e-5);
+        assert_eq!(
+            session.door_panel_data[DOOR_PANEL_FLOAT_STRIDE + 5],
+            progress
+        );
+
+        // A map edit removes a preceding panel while the next one opens.
+        session.tile_types[first] = 1;
+        session.solid[first] = false;
+        session.rebuild_world_mesh().unwrap();
+        assert_eq!(session.opening_panels, [0]);
+        assert_eq!(session.door_panel_data[5], progress);
+        for _ in 0..10 {
+            session.step(1.0 / 30.0, controls, false, false).unwrap();
+        }
+        assert!(session.opening_panels.is_empty());
+        assert_eq!(session.door_panel_data[5], 1.0);
+        assert_eq!(session.door_panel_data[DOOR_PANEL_FLOAT_STRIDE + 5], 0.0);
+        let settled = session.door_panel_version();
+        session.step(1.0 / 30.0, controls, false, false).unwrap();
+        assert_eq!(session.door_panel_version(), settled);
+        session.refresh_door_panel_data();
+        assert_eq!(session.door_panel_version(), settled);
+    }
+
+    #[test]
     fn nearby_door_opening_keeps_distant_doors_closed() {
         let mut session = test_session();
         let distant_door = 2 * session.width + 4;
@@ -5519,6 +5608,62 @@ mod tests {
 
         assert!(session.runtime.enemies().is_empty());
         assert_eq!(session.state_snapshot()[ENEMY_COUNT_INDEX], 0.0);
+    }
+
+    #[test]
+    fn packed_backpack_preserves_bags_and_merged_stacks_across_frames() {
+        let item = FpsBackpackItemSnapshot {
+            instance_id: 12,
+            type_id: 2,
+            similarity_key: 2,
+            quantity: 3,
+            stackable: true,
+            unique: false,
+            kept_through_lost_inventory: false,
+            bag_capacity: 0,
+        };
+        let mut session = session_with_backpack(vec![
+            FpsBackpackItemSnapshot {
+                instance_id: 11,
+                type_id: 1,
+                similarity_key: 1,
+                quantity: 1,
+                stackable: false,
+                bag_capacity: 4,
+                ..item
+            },
+            item,
+            FpsBackpackItemSnapshot {
+                instance_id: 13,
+                ..item
+            },
+        ]);
+        let before = session.state_snapshot();
+        assert_eq!(before[BACKPACK_ITEM_COUNT_INDEX], 2.0);
+        assert_eq!(
+            before[BACKPACK_ITEMS_START..BACKPACK_ITEMS_START + 6],
+            [11., 1., 1., 12., 6., 0.]
+        );
+        session
+            .step(
+                1.0 / 60.0,
+                FrameControls {
+                    move_forward: 1.,
+                    move_right: 0.,
+                    look_x: 0.,
+                    look_y: 0.,
+                    sprint: true,
+                    trigger_held: false,
+                },
+                false,
+                false,
+            )
+            .unwrap();
+        let after = session.state_snapshot();
+        assert_eq!(
+            before[BACKPACK_CAPACITY_INDEX..ACTIVE_WEAPON_INDEX],
+            after[BACKPACK_CAPACITY_INDEX..ACTIVE_WEAPON_INDEX]
+        );
     }
 
     #[test]

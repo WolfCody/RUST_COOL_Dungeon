@@ -717,17 +717,24 @@ impl EnemyBrain {
         stop_distance: f32,
         collision: GridCollision<'_>,
     ) {
-        let desired_velocity = target
-            .map(|destination| {
-                let direction = subtract(destination, self.position);
-                let distance_to_target = direction.length();
-                if distance_to_target <= stop_distance || distance_to_target <= f32::EPSILON {
-                    Vec2::default()
-                } else {
-                    scale(direction, self.config.move_speed / distance_to_target)
-                }
-            })
-            .unwrap_or_default();
+        // Perception and timers have already advanced. An agent at rest with no
+        // movement request needs neither steering nor a pair of grid queries.
+        if target.is_none() && self.velocity == Vec2::default() {
+            return;
+        }
+
+        let (desired_velocity, remaining) = if let Some(destination) = target {
+            let direction = subtract(destination, self.position);
+            let distance = direction.length();
+            let desired = if distance <= stop_distance || distance <= f32::EPSILON {
+                Vec2::default()
+            } else {
+                scale(direction, self.config.move_speed / distance)
+            };
+            (desired, Some((distance - stop_distance).max(0.0)))
+        } else {
+            (Vec2::default(), None)
+        };
         self.velocity = move_towards(
             self.velocity,
             desired_velocity,
@@ -735,8 +742,7 @@ impl EnemyBrain {
         );
 
         let mut displacement = scale(self.velocity, delta_seconds);
-        if let Some(destination) = target {
-            let remaining = (distance(self.position, destination) - stop_distance).max(0.0);
+        if let Some(remaining) = remaining {
             let travel = displacement.length();
             if travel > remaining && travel > f32::EPSILON {
                 displacement = scale(displacement, remaining / travel);
@@ -744,18 +750,23 @@ impl EnemyBrain {
             }
         }
 
-        let next_x = Vec2::new(self.position.x + displacement.x, self.position.y);
-        if collision.can_occupy(next_x, self.config.collision_radius) {
-            self.position.x = next_x.x;
-        } else {
-            self.velocity.x = 0.0;
+        // Preserve X-then-Y wall sliding, testing only axes with motion.
+        if self.velocity.x != 0.0 {
+            let next_x = Vec2::new(self.position.x + displacement.x, self.position.y);
+            if collision.can_occupy(next_x, self.config.collision_radius) {
+                self.position.x = next_x.x;
+            } else {
+                self.velocity.x = 0.0;
+            }
         }
 
-        let next_y = Vec2::new(self.position.x, self.position.y + displacement.y);
-        if collision.can_occupy(next_y, self.config.collision_radius) {
-            self.position.y = next_y.y;
-        } else {
-            self.velocity.y = 0.0;
+        if self.velocity.y != 0.0 {
+            let next_y = Vec2::new(self.position.x, self.position.y + displacement.y);
+            if collision.can_occupy(next_y, self.config.collision_radius) {
+                self.position.y = next_y.y;
+            } else {
+                self.velocity.y = 0.0;
+            }
         }
     }
 
@@ -1475,6 +1486,53 @@ mod tests {
         let ignored = idle.advance(0.1, silent, collision).unwrap();
         assert_eq!(ignored.mode, EnemyMode::Idle);
         assert_eq!(ignored.target_position, None);
+    }
+
+    #[test]
+    fn losing_a_target_still_brakes_before_rest_and_can_resume_on_another_axis() {
+        let map = [false; 12 * 12];
+        let collision = GridCollision::new(12, 12, &map).unwrap();
+        let mut ai = enemy();
+        let chase = ai
+            .advance(0.1, perception(6.0, 2.0, true), collision)
+            .unwrap();
+        assert_eq!(chase.velocity, Vec2::new(2.0, 0.0));
+
+        let no_target = EnemyPerception::default();
+        let braking = ai.advance(0.05, no_target, collision).unwrap();
+        assert_eq!(braking.mode, EnemyMode::Idle);
+        assert_eq!(braking.velocity, Vec2::new(1.0, 0.0));
+        assert!(braking.position.x > chase.position.x);
+        let stopped = ai.advance(0.05, no_target, collision).unwrap();
+        assert_eq!(stopped.velocity, Vec2::default());
+        assert_eq!(stopped.position, braking.position);
+        assert_eq!(ai.advance(STEP, no_target, collision).unwrap(), stopped);
+
+        let resumed = ai
+            .advance(0.1, perception(stopped.position.x, 6.0, true), collision)
+            .unwrap();
+        assert_eq!(resumed.mode, EnemyMode::Chasing);
+        assert_eq!(resumed.position.x, stopped.position.x);
+        assert!(resumed.position.y > stopped.position.y);
+    }
+
+    #[test]
+    fn investigating_caps_travel_and_velocity_at_the_stop_distance() {
+        let map = [false; 12 * 12];
+        let collision = GridCollision::new(12, 12, &map).unwrap();
+        let mut ai = enemy();
+        let mut input = perception(10.0, 10.0, false);
+        let destination = Vec2::new(2.3, 2.4);
+        input.noise = Some(NoiseStimulus {
+            source_id: 1,
+            position: destination,
+            intensity: 1.0,
+        });
+
+        let frame = ai.advance(0.4, input, collision).unwrap();
+        assert_eq!(frame.mode, EnemyMode::Investigating);
+        assert!((distance(frame.position, destination) - 0.08).abs() < 1e-6);
+        assert!((frame.velocity.length() - (0.5 - 0.08) / 0.4).abs() < 1e-6);
     }
 
     #[test]
