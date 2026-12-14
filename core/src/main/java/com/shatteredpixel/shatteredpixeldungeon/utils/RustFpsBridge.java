@@ -139,6 +139,8 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int EVENT_SHOTGUN_HULL = 128;
     public static final int EVENT_FOOTSTEP = 256;
     public static final int EVENT_WEAPON_JAMMED = 512;
+    public static final int EVENT_MK14_SHOT = 1024;
+    public static final int EVENT_WEAPON_SWITCH = 2048;
 
     public static final int BOLT_CYCLE = 449;
     public static final int MUZZLE_FLASH = 450;
@@ -527,6 +529,21 @@ public final class RustFpsBridge implements AutoCloseable {
         }
     }
 
+    /** Optional bundled CC0 cues; failure leaves the original mixer active. */
+    public boolean installNativeCc0WeaponAudio(byte[] report, byte[] alternate, byte[] switchCue) {
+        if (!nativeAudioAvailable || report == null || alternate == null || switchCue == null) {
+            return false;
+        }
+        try {
+            return nativeInstallCc0WeaponAudioV2(report, alternate, switchCue);
+        } catch (LinkageError | RuntimeException error) {
+            if (Gdx.app != null) {
+                Gdx.app.error("RustFpsBridge", "Optional CC0 weapon audio unavailable", error);
+            }
+            return false;
+        }
+    }
+
     /** Refresh Kira's listener independently from one-shot sound events. */
     public void updateNativeAudioListenerPose(float playerX, float playerY, float playerYaw) {
         if (!nativeAudioAvailable) {
@@ -622,6 +639,7 @@ public final class RustFpsBridge implements AutoCloseable {
             byte[] shotgunCasing, byte[] footstepOne, byte[] footstepTwo, byte[] footstepThree,
             byte[] footstepFour, byte[] footstepFive, byte[] footstepSix,
             byte[] reload, byte[] mechanicalClick);
+    private static native boolean nativeInstallCc0WeaponAudioV2(byte[] report, byte[] alternate, byte[] switchCue);
     private static native void nativeUpdateAudioAcousticGrid(
             int width, int height, boolean[] solid);
     private static native void nativeUpdateAudioListenerPose(

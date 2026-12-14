@@ -54,3 +54,15 @@ The verified archive is packaged in the repository; the four source uploads are 
 ## Rifle report coherence (2026-12-14)
 
 The existing approved bank mixes two stairwell recordings with two outdoor range recordings. Rust now selects only within the appropriate pair according to the existing acoustic-grid room estimate (not a verified roof/ceiling classification). The four legacy fallback takes are from one recording, so either pair remains source-consistent. The rifle path submits one original stereo report per event, without the independently scheduled filtered bass duplicate. The existing onset offset, master volume/compressor, source bytes, recorded tails, reload sounds and Saiga mix are unchanged. No pitch randomization, synthesis or new recordings. The generic rifle event is still shared by PM, Desert Eagle and Mk14 pending dedicated licensed assets; do not claim these are authentic Mk14 recordings. Verify on Android in a stationary indoor/outdoor burst and at a room transition, and compare the AK and Saiga with the previous build.
+
+## Bundled Mk14 and weapon-switch audio (2026-12-14)
+
+Three owner-supplied CC0 WAV assets are now stored under core/src/main/assets/fps_audio/ and loaded directly from APK assets once at FPS scene startup. No ZIP or player import is required. Rust/Kira atomically decodes two Mk14 report variants and the switch cue; the report variants alternate without pitch modulation, extra bass or the AK onset offset. Missing, invalid or undecodable assets leave the existing mixer active with generic report fallback. The weapon switch has its own event; switching does not discard already-emitted frame events. The existing AK, Saiga, pistol, footstep and reload paths remain intact.
+
+Sources (CC0 1.0):
+- mk14_report.wav: seroutonin//deprived, https://freesound.org/s/883066/ (Git blob 411c459682e542f0792a5dba8d8119383a95db18).
+- mk14_report_soft_ping.wav: seroutonin//deprived, https://freesound.org/s/883067/ (Git blob e9c755344b91053dbcbcb35d3f8309032d9799da), owner-approved reduced-ring edit. Both are designed M1 Garand effects, not authentic Mk14 field recordings.
+- weapon_switch.wav: qubodup, https://freesound.org/s/688765/ (Git blob 079690fdfc750daaeb4dea2777613d5299b5a851), cinematic unholster effect; source uses CC0 sounds 415304 and 111676.
+- mk14_mechanical.wav remains an owner-uploaded source in the repository root, not active in the APK. Candidate provenance: ricexzeeb, https://freesound.org/s/262598/ (CC0, replica M14 SOCOM, 5.977 seconds); exact file identity and animation edit pending. Do not play the entire long file as a short reload keyframe.
+
+No paid PSE files are included. Device listening, native Android build and dedicated Mk14 reload edit remain required.

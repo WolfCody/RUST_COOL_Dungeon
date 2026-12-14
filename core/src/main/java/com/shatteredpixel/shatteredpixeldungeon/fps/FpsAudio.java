@@ -1,6 +1,7 @@
 package com.shatteredpixel.shatteredpixeldungeon.fps;
 
 import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.utils.Base64Coder;
 
 import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
@@ -22,7 +23,8 @@ public final class FpsAudio implements AutoCloseable {
     private static final int PLAYABLE_EVENT_FLAGS = RustFpsBridge.EVENT_SHOT
             | RustFpsBridge.EVENT_SAIGA_SHOT | RustFpsBridge.EVENT_RELOAD_STARTED
             | RustFpsBridge.EVENT_MAGAZINE_INSERTED | RustFpsBridge.EVENT_BOLT_RELEASED
-            | RustFpsBridge.EVENT_FOOTSTEP;
+            | RustFpsBridge.EVENT_FOOTSTEP | RustFpsBridge.EVENT_MK14_SHOT
+            | RustFpsBridge.EVENT_WEAPON_SWITCH;
 
     private final RustFpsBridge bridge;
     private final boolean nativeMixer;
@@ -57,6 +59,7 @@ public final class FpsAudio implements AutoCloseable {
         }
         nativeMixer = initialized;
         if (nativeMixer) {
+            installBundledCc0WeaponAudio();
             updateAcousticGrid(levelWidth, levelHeight, solid);
         }
 
@@ -65,6 +68,31 @@ public final class FpsAudio implements AutoCloseable {
             // A silent, playable scene is preferable to a second cartoonish mixer.
             logNativeAudioUnavailable(initializationError);
         }
+    }
+
+    private void installBundledCc0WeaponAudio() {
+        try {
+            byte[] report = readCc0Wave("mk14_report.wav", 567472);
+            byte[] alternate = readCc0Wave("mk14_report_soft_ping.wav", 391540);
+            byte[] switchCue = readCc0Wave("weapon_switch.wav", 135428);
+            if (!bridge.installNativeCc0WeaponAudio(report, alternate, switchCue)) {
+                throw new IOException("CC0 weapon audio rejected by Rust");
+            }
+        } catch (IOException | RuntimeException error) {
+            if (Gdx.app != null) Gdx.app.error("FpsAudio", "CC0 weapon audio rejected; keeping existing audio", error);
+        }
+    }
+
+    private static byte[] readCc0Wave(String name, int expectedLength) throws IOException {
+        FileHandle file = Gdx.files.internal("fps_audio/" + name);
+        if (!file.exists() || file.length() != expectedLength) {
+            throw new IOException("Missing or unexpected CC0 WAV: " + name);
+        }
+        byte[] wave = file.readBytes();
+        if (wave.length != expectedLength || !isPcmWave(wave)) {
+            throw new IOException("Invalid CC0 WAV: " + name);
+        }
+        return wave;
     }
 
     private byte[][] readRifleBank() {
