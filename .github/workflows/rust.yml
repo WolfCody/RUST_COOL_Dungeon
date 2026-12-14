@@ -52,3 +52,13 @@ jobs:
       - name: Report Rust migration progress
         run: python3 tools/rust_migration_metrics.py
 
+
+      - name: Measure Wolf lab CPU workloads on experimental PRs
+        if: github.head_ref == 'experiment/wolf-native-evolution'
+        working-directory: rust
+        run: |
+          cargo test --locked --release -p dungeon-render --lib bench_draw_bounds -- --ignored --nocapture
+          cargo test --locked --release -p dungeon-core --lib shuttle_tick_bench -- --ignored --nocapture
+          cargo test --locked --release -p dungeon-core --lib vehicle_contact_bench -- --ignored --nocapture
+          cargo test --locked --release -p dungeon-fps --lib rage_trial_bench -- --ignored --nocapture
+          cargo test --locked --release -p dungeon-render --example skin_lab skin_pose_bench -- --ignored --nocapture
