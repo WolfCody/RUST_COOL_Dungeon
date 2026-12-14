@@ -400,7 +400,10 @@ pub fn demo() {
     let mut drive = TouchShop::reset();
     for speed in [0.5, 1.25, 5.4] {
         let result = drive.vehicle_contact(GROCERY_SHELVES[0], speed);
-        println!("vehicle {speed} m/s: {result:?}, mask={:#06x}", drive.mask());
+        println!(
+            "vehicle {speed} m/s: {result:?}, mask={:#06x}",
+            drive.mask()
+        );
         drive.tick();
     }
 }
@@ -417,7 +420,10 @@ mod tests {
         for speed in [f32::NAN, f32::INFINITY, -8., 0., 1.24] {
             assert_eq!(lab.vehicle_contact(cell, speed), VehicleImpact::Unchanged);
         }
-        assert_eq!(lab.vehicle_contact(GROCERY_DOOR, 9.), VehicleImpact::Unchanged);
+        assert_eq!(
+            lab.vehicle_contact(GROCERY_DOOR, 9.),
+            VehicleImpact::Unchanged
+        );
         assert_eq!(lab.mask(), 0);
         assert_eq!(lab.vehicle_contact(cell, 1.25), VehicleImpact::Dented);
         assert!(lab.shop.panels[0].blocks_sight());

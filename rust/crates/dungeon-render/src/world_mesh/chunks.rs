@@ -164,7 +164,11 @@ mod tests {
             vertices: vec![0.; count * WORLD_VERTEX_STRIDE],
             door_panels: Vec::new(),
         };
-        for (i, v) in mesh.vertices.chunks_exact_mut(WORLD_VERTEX_STRIDE).enumerate() {
+        for (i, v) in mesh
+            .vertices
+            .chunks_exact_mut(WORLD_VERTEX_STRIDE)
+            .enumerate()
+        {
             v[0] = (i % 127) as f32 - 50.;
             v[1] = (i / 127 % 101) as f32;
             v[2] = (i % 13) as f32 * 0.25;
