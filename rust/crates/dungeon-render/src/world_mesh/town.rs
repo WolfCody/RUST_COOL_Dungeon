@@ -750,6 +750,37 @@ mod tests {
         assert_eq!(count, 30);
     }
 
+    fn verify_static_ranges(city: &crate::world_mesh::WorldMesh) {
+        let mut vertices = city
+            .vertices
+            .chunks_exact(WORLD_VERTEX_STRIDE)
+            .filter(|v| v[11] != super::super::chunks::CAR);
+        let mut start = 0;
+        let mut beyond_far = 0;
+        for row in city
+            .draw_bounds()
+            .chunks_exact(7)
+            .take_while(|r| r[0] > 0.0)
+        {
+            let end = row[0] as usize;
+            assert!(end > start && end % 3 == 0);
+            for _ in start..end {
+                let v = vertices.next().unwrap();
+                for axis in 0..3 {
+                    assert!((row[axis + 1]..=row[axis + 4]).contains(&v[axis]));
+                }
+            }
+            // Looking along +Y from y=12 with the renderer's 48-unit far plane.
+            if row[2] > 60.02 {
+                beyond_far += end - start;
+            }
+            start = end;
+        }
+        assert!(vertices.next().is_none());
+        eprintln!("Surface: {beyond_far}/{start} static vertices beyond far plane");
+        assert!(beyond_far > 0);
+    }
+
     #[test]
     fn every_town_light_has_a_visible_source_and_dungeons_have_none() {
         let map = layout();
@@ -776,6 +807,7 @@ mod tests {
             .unwrap()
         };
         let city = mesh(0);
+        verify_static_ranges(&city);
         let glows: Vec<_> = city
             .vertices
             .chunks_exact(WORLD_VERTEX_STRIDE)
