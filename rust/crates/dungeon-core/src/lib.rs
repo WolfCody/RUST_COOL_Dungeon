@@ -43,3 +43,7 @@ pub mod stench_gas;
 pub mod surface_town;
 pub mod terrain_height;
 pub mod visibility;
+
+pub mod lift_lab;
+
+pub mod grocery_lab;

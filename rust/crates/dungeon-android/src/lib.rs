@@ -21,6 +21,7 @@ mod surface_lighting_jni;
 mod surface_town_jni;
 mod tavern;
 mod viewmodel_jni;
+mod wolf_lab;
 
 mod regular_level_jni;
 
