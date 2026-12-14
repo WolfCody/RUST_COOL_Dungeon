@@ -152,6 +152,8 @@ public final class RustFpsBridge implements AutoCloseable {
 
     private final float[] state = new float[STATE_FLOATS];
     private float[] worldMeshVertices;
+    // Rust DRAW_BOUNDS_FLOATS, one end offset and six AABB components per record.
+    private float[] worldBounds = new float[64 * 7];
     private float[] doorPanelData;
     private long doorPanelVersion = -1L;
     private long worldMeshRevision;
@@ -235,7 +237,7 @@ public final class RustFpsBridge implements AutoCloseable {
         }
         worldMeshVertices = new float[worldVertexCount * GPU_VERTEX_STRIDE];
         RuntimeDiagnostics.mark("RustFpsBridge: copy initial world mesh");
-        if (!nativeCopyWorldMesh(handle, worldMeshVertices)) {
+        if (!nativeCopyWorldMeshWithBounds(handle, worldMeshVertices, worldBounds)) {
             close();
             throw new IllegalStateException("Rust world mesh upload snapshot failed");
         }
@@ -296,6 +298,10 @@ public final class RustFpsBridge implements AutoCloseable {
             state[PLAYER_HP] += healed;
         }
         return Math.max(0, healed);
+    }
+
+    public float[] worldBounds() {
+        return worldBounds;
     }
 
     public float[] worldMeshVertices() {
@@ -385,10 +391,12 @@ public final class RustFpsBridge implements AutoCloseable {
             throw new IllegalStateException("Updated Rust world mesh exceeds the GPU vertex budget");
         }
         float[] updated = new float[vertexCount * GPU_VERTEX_STRIDE];
-        if (!nativeCopyWorldMesh(handle, updated)) {
+        float[] updatedBounds = new float[worldBounds.length];
+        if (!nativeCopyWorldMeshWithBounds(handle, updated, updatedBounds)) {
             throw new IllegalStateException("Updated Rust world mesh copy failed");
         }
         worldMeshVertices = updated;
+        worldBounds = updatedBounds;
         worldMeshRevision = revision;
     }
 
@@ -645,7 +653,7 @@ public final class RustFpsBridge implements AutoCloseable {
     private static native long nativeDoorPanelVersion(long handle);
     private static native boolean nativeCopyDoorPanelData(long handle, float[] output);
     private static native int nativeWorldMeshVertexCount(long handle);
-    private static native boolean nativeCopyWorldMesh(long handle, float[] output);
+    private static native boolean nativeCopyWorldMeshWithBounds(long handle, float[] output, float[] bounds);
     private static native boolean nativeStep(long handle, float frameSeconds,
             float moveForward, float moveRight, float lookX, float lookY, float leanAxis,
             boolean sprint, boolean triggerHeld, boolean reloadPressed,

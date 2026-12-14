@@ -14,6 +14,7 @@ import com.badlogic.gdx.graphics.glutils.PixmapTextureData;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.math.collision.BoundingBox;
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsEnemySpriteCatalog;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsLevelSnapshot;
@@ -437,6 +438,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private int ratShadowVertexCount;
 
     private Mesh worldMesh;
+    private final BoundingBox[] staticBounds = new BoundingBox[64];
+    private final int[] staticEnds = new int[64];
+    private int staticRanges;
     private Mesh surfaceCarMesh;
     private int surfaceCarVertexCount;
     private final Matrix4 surfaceCarMatrix = new Matrix4();
@@ -570,7 +574,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
         com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: constructor complete");
     }
 
-    public void render(float[] state, float[] worldVertices, float[] weaponVertices,
+    public void render(float[] state, float[] worldVertices, float[] worldBounds,
+                       float[] weaponVertices,
                        float[] doorPanelData, int[] floorTileVisuals,
                        int[] wallTileVisuals, int[] itemSpriteIds,
                        int currentTerrainMapWidth, String currentTerrainAtlasPath,
@@ -599,7 +604,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             throw new IllegalArgumentException("Rust AK viewmodel has invalid vertex or muzzle metadata");
         }
         int weaponVertexCount = weaponFloatCount / STRIDE;
-        uploadWorldIfChanged(worldVertices, floorTileVisuals, wallTileVisuals);
+        uploadWorldIfChanged(worldVertices, worldBounds, floorTileVisuals, wallTileVisuals);
         if (weaponMesh == null) {
             weaponMesh = createDynamicWorldMesh(weaponVertexCount);
             uploadedWeaponVertices = null;
@@ -702,7 +707,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
     }
 
-    private void uploadWorldIfChanged(float[] worldVertices,
+    private void uploadWorldIfChanged(float[] worldVertices, float[] worldBounds,
                                       int[] floorTileVisuals, int[] wallTileVisuals) {
         if (uploadedWorldData == worldVertices && worldMesh != null
                 && Arrays.equals(uploadedFloorTileVisuals, floorTileVisuals)
@@ -753,6 +758,51 @@ public final class FpsGpuRenderer implements AutoCloseable {
         uploadedFloorTileVisuals = floorTileVisuals == null ? null : floorTileVisuals.clone();
         uploadedWallTileVisuals = wallTileVisuals == null ? null : wallTileVisuals.clone();
         worldVertexCount = vertexCount;
+        updateStaticRanges(worldBounds);
+    }
+
+    // Called only on upload. A missing or incomplete table falls back to a full draw.
+    private void updateStaticRanges(float[] bounds) {
+        staticRanges = 0;
+        if (bounds == null || bounds.length != staticBounds.length * 7) return;
+        Vector3 low = new Vector3();
+        Vector3 high = new Vector3();
+        int previous = 0;
+        for (int i = 0; i < staticBounds.length; i++) {
+            int base = i * 7;
+            int end = (int) bounds[base];
+            if (end <= previous || end > worldVertexCount || end % 3 != 0) return;
+            // Slight padding at clip planes to tolerate camera matrix rounding.
+            low.set(bounds[base + 1], bounds[base + 2], bounds[base + 3]).sub(0.02f, 0.02f, 0.02f);
+            high.set(bounds[base + 4], bounds[base + 5], bounds[base + 6]).add(0.02f, 0.02f, 0.02f);
+            if (staticBounds[i] == null) staticBounds[i] = new BoundingBox();
+            staticBounds[i].set(low, high);
+            staticEnds[i] = end;
+            previous = end;
+            if (end == worldVertexCount) {
+                staticRanges = i + 1;
+                return;
+            }
+        }
+    }
+
+    // Keep submission order and merge neighboring draws. After two gaps,
+    // include any intervening hidden triangles to cap the pass at three draws.
+    private void drawStaticRanges(PerspectiveCamera camera) {
+        int start = -1;
+        int end = 0;
+        int draws = 0;
+        for (int i = 0; i < staticRanges; i++) {
+            if (camera.frustum.boundsInFrustum(staticBounds[i])) {
+                if (start < 0) start = i == 0 ? 0 : staticEnds[i - 1];
+                end = staticEnds[i];
+            } else if (start >= 0 && draws < 2) {
+                worldMesh.render(worldShader, GL20.GL_TRIANGLES, start, end - start);
+                draws++;
+                start = -1;
+            }
+        }
+        if (start >= 0) worldMesh.render(worldShader, GL20.GL_TRIANGLES, start, end - start);
     }
 
     private static native byte[] nativeSurfaceLighting(int depth, int width, int height, int[] tiles);
@@ -1152,7 +1202,11 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 waterTexture.bind(1);
                 tileAtlas.bind(0);
             }
-            mesh.render(worldShader, GL20.GL_TRIANGLES, 0, vertexCount);
+            if (mesh == worldMesh && staticRanges > 1) {
+                drawStaticRanges(camera);
+            } else {
+                mesh.render(worldShader, GL20.GL_TRIANGLES, 0, vertexCount);
+            }
         } finally {
             worldShader.end();
         }

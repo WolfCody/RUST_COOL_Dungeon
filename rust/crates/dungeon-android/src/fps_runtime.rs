@@ -4127,11 +4127,12 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
 /// Copy the cached interleaved position/normal/UV/RGBA triangle list to Android.
 #[allow(unsafe_code)]
 #[no_mangle]
-pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeCopyWorldMesh(
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeCopyWorldMeshWithBounds(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
     handle: jlong,
     output: JFloatArray<'_>,
+    bounds: JFloatArray<'_>,
 ) -> jboolean {
     let mut guard = sessions();
     let session = match get_session_mut(&mut guard, handle) {
@@ -4154,6 +4155,12 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     }
     if env
         .set_float_array_region(&output, 0, &session.world_mesh.vertices)
+        .is_err()
+    {
+        return 0;
+    }
+    if env
+        .set_float_array_region(&bounds, 0, &session.world_mesh.draw_bounds())
         .is_err()
     {
         return 0;
