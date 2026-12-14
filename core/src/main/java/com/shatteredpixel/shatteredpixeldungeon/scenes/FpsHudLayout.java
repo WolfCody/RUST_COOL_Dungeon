@@ -25,6 +25,27 @@ final class FpsHudLayout {
     static final Rect RADIO_AMMO = new Rect(0.287f, 0.418f, 0.426f, 0.101f);
     static final Rect RADIO_MEDKIT = new Rect(0.287f, 0.536f, 0.426f, 0.101f);
     static final Rect RADIO_CLOSE = new Rect(0.372f, 0.701f, 0.256f, 0.100f);
+    static final Rect JUKEBOX = new Rect(0.195f, 0.155f, 0.610f, 0.686f);
+    static final Rect JUKEBOX_TITLE = new Rect(0.225f, 0.177f, 0.550f, 0.076f);
+    static final Rect JUKEBOX_STATUS = new Rect(0.225f, 0.260f, 0.550f, 0.092f);
+    static final Rect JUKEBOX_SOURCE = new Rect(0.225f, 0.364f, 0.550f, 0.080f);
+    static final Rect JUKEBOX_ON = new Rect(0.226f, 0.466f, 0.263f, 0.105f);
+    static final Rect JUKEBOX_OFF = new Rect(0.511f, 0.466f, 0.263f, 0.105f);
+    static final Rect JUKEBOX_LOCAL = new Rect(0.226f, 0.594f, 0.263f, 0.105f);
+    static final Rect JUKEBOX_TOWN = new Rect(0.511f, 0.594f, 0.263f, 0.105f);
+    static final Rect JUKEBOX_CLOSE = new Rect(0.366f, 0.718f, 0.268f, 0.100f);
+
+    enum JukeboxButton { ON, OFF, LOCAL, TOWN, CLOSE, NONE }
+
+    static JukeboxButton jukeboxButtonAt(float x, float y, float width, float height) {
+        if (JUKEBOX_ON.contains(x, y, width, height)) return JukeboxButton.ON;
+        if (JUKEBOX_OFF.contains(x, y, width, height)) return JukeboxButton.OFF;
+        if (JUKEBOX_LOCAL.contains(x, y, width, height)) return JukeboxButton.LOCAL;
+        if (JUKEBOX_TOWN.contains(x, y, width, height)) return JukeboxButton.TOWN;
+        if (JUKEBOX_CLOSE.contains(x, y, width, height)) return JukeboxButton.CLOSE;
+        return JukeboxButton.NONE;
+    }
+
     static final Rect CAR_SPEED = new Rect(0.032f, 0.036f, 0.245f, 0.104f);
     static final Rect CAR_CAMERA = new Rect(0.725f, 0.036f, 0.109f, 0.117f);
     static final Rect CAR_EXIT = new Rect(0.845f, 0.036f, 0.123f, 0.117f);
@@ -43,6 +64,12 @@ final class FpsHudLayout {
         if (CAR_BRAKE.contains(x, y, width, height)) return -1;
         if (CAR_GAS.contains(x, y, width, height)) return 1;
         return 0;
+    }
+
+    /** Push past full walking travel to sprint; a small margin prevents flickering. */
+    static boolean touchSprint(float forwardTravel, float rightTravel, boolean wasSprinting) {
+        return forwardTravel >= (wasSprinting ? 1.02f : 1.14f)
+                && Math.abs(rightTravel) <= (wasSprinting ? 0.33f : 0.28f);
     }
 
     static final float PACK_HEIGHT = 0.720f;

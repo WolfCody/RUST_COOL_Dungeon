@@ -153,12 +153,15 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int EVENT_SHOTGUN_HULL = 128;
     public static final int EVENT_FOOTSTEP = 256;
     public static final int EVENT_WEAPON_JAMMED = 512;
-    public static final int EVENT_PARRY = 1 << 10;
-    public static final int EVENT_COUNTER = 1 << 11;
+    public static final int EVENT_PARRY = 1 << 20;
+    public static final int EVENT_COUNTER = 1 << 21;
     public static final int EVENT_SHELF_HIT = 1 << 12;
     public static final int EVENT_SHELF_BREAK = 1 << 13;
     public static final int EVENT_LIFT_ARRIVE = 1 << 14;
     public static final int EVENT_PERFECT_COUNTER = 1 << 19;
+    public static final int EVENT_MK14_SHOT = 1024;
+    public static final int EVENT_WEAPON_SWITCH = 2048;
+    public static final int EVENT_MK14_RELOAD_END = 1 << 22;
 
     public static final int BOLT_CYCLE = 449;
     public static final int MUZZLE_FLASH = 450;
@@ -582,6 +585,21 @@ public final class RustFpsBridge implements AutoCloseable {
         }
     }
 
+    /** Optional bundled CC0 cues; failure leaves the original mixer active. */
+    public boolean installNativeCc0WeaponAudio(byte[] report, byte[] alternate, byte[] switchCue, byte[] mechanical) {
+        if (!nativeAudioAvailable || report == null || alternate == null || switchCue == null) {
+            return false;
+        }
+        try {
+            return nativeInstallCc0WeaponAudioV3(report, alternate, switchCue, mechanical);
+        } catch (LinkageError | RuntimeException error) {
+            if (Gdx.app != null) {
+                Gdx.app.error("RustFpsBridge", "Optional CC0 weapon audio unavailable", error);
+            }
+            return false;
+        }
+    }
+
     /** Refresh Kira's listener independently from one-shot sound events. */
     public void updateNativeAudioListenerPose(float playerX, float playerY, float playerYaw) {
         if (!nativeAudioAvailable) {
@@ -677,6 +695,7 @@ public final class RustFpsBridge implements AutoCloseable {
             byte[] shotgunCasing, byte[] footstepOne, byte[] footstepTwo, byte[] footstepThree,
             byte[] footstepFour, byte[] footstepFive, byte[] footstepSix,
             byte[] reload, byte[] mechanicalClick);
+    private static native boolean nativeInstallCc0WeaponAudioV3(byte[] report, byte[] alternate, byte[] switchCue, byte[] mechanical);
     private static native void nativeUpdateAudioAcousticGrid(
             int width, int height, boolean[] solid);
     private static native void nativeUpdateAudioListenerPose(

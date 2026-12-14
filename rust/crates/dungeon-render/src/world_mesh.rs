@@ -6,7 +6,10 @@
 //! tiled UV(2), and linear RGBA(4). Gameplay collision remains in dungeon-fps;
 //! this module only converts an immutable level snapshot into render geometry.
 
-use dungeon_core::terrain_height::{StairDirection, StairProfile};
+use dungeon_core::terrain_height::StairProfile;
+
+#[cfg(test)]
+use dungeon_core::terrain_height::StairDirection;
 
 use dungeon_core::surface_town::surface_car_row;
 
@@ -15,6 +18,7 @@ pub use chunks::DRAW_BOUNDS_FLOATS;
 mod gallery;
 mod owner_art;
 mod rooftop;
+mod stairs;
 mod surface_car;
 mod surface_inn;
 mod town;
@@ -268,7 +272,17 @@ pub fn build_campaign_grid_mesh_with_roof(
             // Its dark lower basin and vertical sides make the opening visible.
             if pits[index] {
                 append_ceiling(&mut vertices, x..x + 1, y, ceiling, ceiling_tint)?;
-                append_pit_volume(&mut vertices, width, height, &pits, x, y, floor, tile)?;
+                append_pit_volume(
+                    &mut vertices,
+                    width,
+                    height,
+                    &pits,
+                    floor_heights,
+                    stair_profiles,
+                    x,
+                    y,
+                    floor,
+                )?;
                 // The pit shaft ends at the floor rim, not the ceiling. A full
                 // wall adjacent to a pit still needs its above-rim face, or the
                 // player sees straight through the solid cell into other rooms.
@@ -292,7 +306,7 @@ pub fn build_campaign_grid_mesh_with_roof(
 
             let floor_start = vertices.len();
             if let Some(profile) = stair_profiles[index] {
-                append_staircase(&mut vertices, x, y, floor, profile)?;
+                stairs::append_treads(&mut vertices, x, y, floor, profile)?;
             } else {
                 append_floor(&mut vertices, x, y, floor, surface_tint)?;
                 append_floor_detail(&mut vertices, x, y, floor, tile)?;
@@ -442,8 +456,8 @@ pub fn build_campaign_grid_mesh_with_roof(
                 material,
             )?;
 
-            // Emit height transitions only between open floor cells. Solid
-            // props and pits own their geometry and must not gain full walls.
+            // A stair boundary follows the visible tread heights on both sides,
+            // not just the room's base height. Pits own their own rim geometry.
             for (dx, dy) in [(-1_i32, 0_i32), (1, 0), (0, -1), (0, 1)] {
                 let nx = x as i32 + dx;
                 let ny = y as i32 + dy;
@@ -451,14 +465,29 @@ pub fn build_campaign_grid_mesh_with_roof(
                     continue;
                 }
                 let neighbour = ny as usize * width + nx as usize;
-                if full_walls[neighbour] || solid[neighbour] || pits[neighbour] {
+                if full_walls[neighbour] || pits[neighbour] {
                     continue;
                 }
 
                 let neighbour_floor = floor_heights[neighbour];
                 let neighbour_ceiling = ceiling_heights[neighbour];
+                let step_edge =
+                    stair_profiles[index].is_some() || stair_profiles[neighbour].is_some();
                 let face_normal = [-(dx as f32), -(dy as f32), 0.0];
-                if neighbour_floor > floor + 0.001 {
+                if step_edge {
+                    if dx > 0 || dy > 0 {
+                        stairs::Edge {
+                            cell: (x, y),
+                            offset: (dx, dy),
+                        }
+                        .append_stair_join(
+                            &mut vertices,
+                            (floor, stair_profiles[index]),
+                            (neighbour_floor, stair_profiles[neighbour]),
+                            stairs::RISER_STONE,
+                        )?;
+                    }
+                } else if !solid[neighbour] && neighbour_floor > floor + 0.001 {
                     append_wall_segment(
                         &mut vertices,
                         x,
@@ -471,7 +500,7 @@ pub fn build_campaign_grid_mesh_with_roof(
                         material,
                     )?;
                 }
-                if neighbour_ceiling < ceiling - 0.001 {
+                if !solid[neighbour] && neighbour_ceiling < ceiling - 0.001 {
                     append_wall_segment(
                         &mut vertices,
                         x,
@@ -518,158 +547,6 @@ pub fn build_campaign_grid_mesh_with_roof(
         vertices,
         door_panels,
     })
-}
-
-// Material marker prevents the flat/isometric stair sprite being painted
-// onto actual 3D treads or risers by the Android atlas adapter.
-const STAIR_STONE: [f32; 4] = [0.17, 0.18, 0.19, 0.75];
-
-/// Emit a closed five-strip-like stair volume: a top for every tread, its
-/// front riser, and both side silhouettes. The number of strips is data-driven
-/// but bounded by StairProfile validation above.
-fn append_staircase(
-    vertices: &mut Vec<f32>,
-    x: usize,
-    y: usize,
-    floor: f32,
-    profile: StairProfile,
-) -> Result<(), WorldMeshError> {
-    let x0 = x as f32;
-    let y0 = y as f32;
-    let x1 = x0 + 1.0;
-    let y1 = y0 + 1.0;
-    let steps = profile.step_count as usize;
-    let strip = 1.0 / steps as f32;
-
-    for index in 0..steps {
-        let previous = floor + index as f32 * profile.rise_per_step;
-        let top = previous + profile.rise_per_step;
-        let start = index as f32 * strip;
-        let end = (index + 1) as f32 * strip;
-
-        let (tread, riser, side_a, side_b, riser_normal, side_a_normal, side_b_normal) =
-            match profile.direction {
-                StairDirection::PositiveX => {
-                    let sx = x0 + start;
-                    let ex = x0 + end;
-                    (
-                        [[sx, y0, top], [ex, y0, top], [ex, y1, top], [sx, y1, top]],
-                        [
-                            [sx, y0, previous],
-                            [sx, y1, previous],
-                            [sx, y1, top],
-                            [sx, y0, top],
-                        ],
-                        [
-                            [sx, y0, floor],
-                            [ex, y0, floor],
-                            [ex, y0, top],
-                            [sx, y0, top],
-                        ],
-                        [
-                            [ex, y1, floor],
-                            [sx, y1, floor],
-                            [sx, y1, top],
-                            [ex, y1, top],
-                        ],
-                        [-1.0, 0.0, 0.0],
-                        [0.0, -1.0, 0.0],
-                        [0.0, 1.0, 0.0],
-                    )
-                }
-                StairDirection::NegativeX => {
-                    let sx = x1 - start;
-                    let ex = x1 - end;
-                    (
-                        [[ex, y0, top], [sx, y0, top], [sx, y1, top], [ex, y1, top]],
-                        [
-                            [sx, y0, previous],
-                            [sx, y1, previous],
-                            [sx, y1, top],
-                            [sx, y0, top],
-                        ],
-                        [
-                            [ex, y0, floor],
-                            [sx, y0, floor],
-                            [sx, y0, top],
-                            [ex, y0, top],
-                        ],
-                        [
-                            [sx, y1, floor],
-                            [ex, y1, floor],
-                            [ex, y1, top],
-                            [sx, y1, top],
-                        ],
-                        [1.0, 0.0, 0.0],
-                        [0.0, -1.0, 0.0],
-                        [0.0, 1.0, 0.0],
-                    )
-                }
-                StairDirection::PositiveY => {
-                    let sy = y0 + start;
-                    let ey = y0 + end;
-                    (
-                        [[x0, sy, top], [x1, sy, top], [x1, ey, top], [x0, ey, top]],
-                        [
-                            [x0, sy, previous],
-                            [x1, sy, previous],
-                            [x1, sy, top],
-                            [x0, sy, top],
-                        ],
-                        [
-                            [x0, ey, floor],
-                            [x0, sy, floor],
-                            [x0, sy, top],
-                            [x0, ey, top],
-                        ],
-                        [
-                            [x1, sy, floor],
-                            [x1, ey, floor],
-                            [x1, ey, top],
-                            [x1, sy, top],
-                        ],
-                        [0.0, -1.0, 0.0],
-                        [-1.0, 0.0, 0.0],
-                        [1.0, 0.0, 0.0],
-                    )
-                }
-                StairDirection::NegativeY => {
-                    let sy = y1 - start;
-                    let ey = y1 - end;
-                    (
-                        [[x0, ey, top], [x1, ey, top], [x1, sy, top], [x0, sy, top]],
-                        [
-                            [x0, sy, previous],
-                            [x1, sy, previous],
-                            [x1, sy, top],
-                            [x0, sy, top],
-                        ],
-                        [
-                            [x0, sy, floor],
-                            [x0, ey, floor],
-                            [x0, ey, top],
-                            [x0, sy, top],
-                        ],
-                        [
-                            [x1, ey, floor],
-                            [x1, sy, floor],
-                            [x1, sy, top],
-                            [x1, ey, top],
-                        ],
-                        [0.0, 1.0, 0.0],
-                        [-1.0, 0.0, 0.0],
-                        [1.0, 0.0, 0.0],
-                    )
-                }
-            };
-
-        let uv = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
-        append_quad(vertices, tread, [0.0, 0.0, 1.0], STAIR_STONE, uv)?;
-        append_quad(vertices, riser, riser_normal, STAIR_STONE, uv)?;
-        append_quad(vertices, side_a, side_a_normal, STAIR_STONE, uv)?;
-        append_quad(vertices, side_b, side_b_normal, STAIR_STONE, uv)?;
-    }
-    Ok(())
 }
 
 fn door_runs_along_y(
@@ -958,20 +835,16 @@ fn append_pit_volume(
     width: usize,
     height: usize,
     pits: &[bool],
+    floor_heights: &[f32],
+    stair_profiles: &[Option<StairProfile>],
     x: usize,
     y: usize,
     rim: f32,
-    tile: i32,
 ) -> Result<(), WorldMeshError> {
     const PIT_DEPTH: f32 = 3.5;
     let bottom = rim - PIT_DEPTH;
     let x0 = x as f32;
     let y0 = y as f32;
-    let dark = if tile == 0 {
-        [0.010, 0.015, 0.018, 1.0]
-    } else {
-        [0.016, 0.020, 0.022, 1.0]
-    };
     append_quad(
         vertices,
         [
@@ -981,7 +854,7 @@ fn append_pit_volume(
             [x0, y0 + 1.0, bottom],
         ],
         [0.0, 0.0, 1.0],
-        dark,
+        [0.010, 0.015, 0.018, 1.0],
         [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
     )?;
     for (dx, dy) in [(-1_i32, 0_i32), (1, 0), (0, -1), (0, 1)] {
@@ -993,6 +866,21 @@ fn append_pit_volume(
             // coplanar side walls creates z-fighting seams and dark texture
             // stripes inside large pits, so only expose the outer rim.
             if pits[neighbour] {
+                continue;
+            }
+            if let Some(profile) = stair_profiles[neighbour] {
+                // The rim stops at the real stair treads, not at the pit's
+                // nominal floor. A flat higher rim would hide sunken treads.
+                stairs::Edge {
+                    cell: (x, y),
+                    offset: (dx, dy),
+                }
+                .append_stair_join(
+                    vertices,
+                    (bottom, None),
+                    (floor_heights[neighbour], Some(profile)),
+                    stairs::PIT_STONE,
+                )?;
                 continue;
             }
         }
@@ -2090,48 +1978,150 @@ mod tests {
         ));
     }
 
+    fn triangles_with_material(
+        mesh: &WorldMesh,
+        material: [f32; 4],
+    ) -> impl Iterator<Item = &[f32]> {
+        mesh.vertices
+            .chunks_exact(3 * WORLD_VERTEX_STRIDE)
+            .filter(move |triangle| triangle[8..12] == material)
+    }
+
     #[test]
-    fn stair_profiles_emit_each_tread_riser_and_side_faces() {
-        let width = 3;
-        let height = 3;
-        let mut solid = vec![true; width * height];
-        let center = width + 1;
-        solid[center] = false;
-        let mut tiles = vec![4; width * height];
-        tiles[center] = 1;
+    fn stairs_are_closed_to_their_surrounding_floors_on_all_sides() {
+        let width = 5;
+        let height = 5;
+        let center = 2 + 2 * width;
+        let solid = vec![false; width * height];
+        let tiles = vec![1; width * height];
         let floors = vec![0.0; width * height];
         let ceilings = vec![2.8; width * height];
-        let mut stairs = vec![None; width * height];
-        stairs[center] = Some(StairProfile {
-            direction: StairDirection::PositiveX,
-            step_count: 5,
-            rise_per_step: 0.2,
-        });
 
-        let mesh =
-            build_grid_mesh_with_stairs(width, height, &solid, &tiles, &floors, &ceilings, &stairs)
-                .expect("five-step stair mesh should build");
-        let stair_vertices = mesh
-            .vertices
-            .chunks_exact(WORLD_VERTEX_STRIDE)
-            .filter(|vertex| {
-                (vertex[8] - STAIR_STONE[0]).abs() < 0.0001
-                    && (vertex[9] - STAIR_STONE[1]).abs() < 0.0001
-                    && (vertex[10] - STAIR_STONE[2]).abs() < 0.0001
+        for (direction, up) in [
+            (StairDirection::PositiveX, [1.0, 0.0, 0.0]),
+            (StairDirection::NegativeX, [-1.0, 0.0, 0.0]),
+            (StairDirection::PositiveY, [0.0, 1.0, 0.0]),
+            (StairDirection::NegativeY, [0.0, -1.0, 0.0]),
+        ] {
+            let mut profiles = vec![None; width * height];
+            profiles[center] = Some(StairProfile::five_steps(direction));
+
+            let mesh = build_grid_mesh_with_stairs(
+                width, height, &solid, &tiles, &floors, &ceilings, &profiles,
+            )
+            .unwrap();
+
+            assert_eq!(
+                triangles_with_material(&mesh, stairs::TREAD_STONE).count(),
+                5 * 2
+            );
+            let mut front = 0;
+            let mut back = 0;
+            let mut side = 0;
+            for face in triangles_with_material(&mesh, stairs::RISER_STONE) {
+                let v = face.chunks_exact(WORLD_VERTEX_STRIDE).collect::<Vec<_>>();
+                let pos = |i: usize| [v[i][0], v[i][1], v[i][2]];
+                let normal = [v[0][3], v[0][4], v[0][5]];
+                let area_vector = cross(subtract(pos(1), pos(0)), subtract(pos(2), pos(0)));
+                // The GLES world pass culls back faces. Every riser and side
+                // must face the visible air, not the inside of the stairs.
+                assert!(dot(area_vector, normal) > 0.0);
+                match dot(normal, up) {
+                    -1.0 => front += 1,
+                    1.0 => {
+                        back += 1;
+                        assert!(v.iter().any(|vertex| vertex[2] == 0.0));
+                        assert!(v.iter().any(|vertex| vertex[2] == 1.0));
+                    }
+                    _ => side += 1,
+                }
+            }
+            assert_eq!(front, 5 * 2, "four internal risers plus the low entrance");
+            assert_eq!(back, 2, "high end must not be a hole when seen from behind");
+            assert_eq!(side, 5 * 2 * 2, "both sides close to the room floor");
+        }
+    }
+
+    #[test]
+    fn tengu_exit_rim_matches_real_treads_and_wide_flight_has_no_middle_seam() {
+        let width = 32;
+        let height = 32;
+        let mut tiles = vec![4; width * height];
+        let mut solid = vec![true; width * height];
+        let mut floors = vec![0.0; width * height];
+        let ceilings = vec![2.8; width * height];
+        let mut profiles = vec![None; width * height];
+        // PrisonBossLevel's endMap: two exit columns between a chasm on
+        // the west and a wall on the east, with a dry landing to the north.
+        for (y, row) in [
+            (14, [0, 1, 1]),
+            (15, [0, 8, 8]),
+            (16, [0, 8, 8]),
+            (17, [0, 8, 8]),
+            (18, [0, 0, 0]),
+        ] {
+            for (x, tile) in (21..=23).zip(row) {
+                let cell = y * width + x;
+                tiles[cell] = tile;
+                // FPS collision treats campaign pits as blocked until a jump.
+                solid[cell] = tile == 0;
+                if tile == 8 {
+                    floors[cell] = -((y - 14) as f32) * (0.4 / 3.0);
+                    profiles[cell] = Some(StairProfile {
+                        direction: StairDirection::NegativeY,
+                        step_count: 5,
+                        rise_per_step: 0.4 / 15.0,
+                    });
+                }
+            }
+        }
+        let field = dungeon_core::terrain_height::HeightField::new(
+            width,
+            height,
+            floors.clone(),
+            ceilings.clone(),
+            profiles.clone(),
+        )
+        .unwrap();
+        let mesh = build_campaign_grid_mesh(
+            width, height, &solid, &tiles, &floors, &ceilings, &profiles, 10,
+        )
+        .unwrap();
+
+        let side = triangles_with_material(&mesh, stairs::PIT_STONE)
+            .filter(|triangle| {
+                triangle
+                    .chunks_exact(WORLD_VERTEX_STRIDE)
+                    .all(|v| v[0] == 22.0 && (15.0..=18.0).contains(&v[1]) && v[3] == -1.0)
             })
             .collect::<Vec<_>>();
-        let treads = stair_vertices
-            .iter()
-            .filter(|vertex| vertex[5] > 0.99)
-            .count();
-        let risers = stair_vertices
-            .iter()
-            .filter(|vertex| vertex[3].abs() > 0.99)
-            .count();
-        assert_eq!(treads, 5 * 6, "each of five treads needs a top quad");
-        assert_eq!(risers, 5 * 6, "each of five treads needs a front riser");
-        assert_eq!(stair_vertices.len(), 5 * 4 * 6);
-        assert!(mesh.vertices.iter().all(|value| value.is_finite()));
+        assert_eq!(side.len(), 3 * 5 * 2);
+        for face in side {
+            let v = face.chunks_exact(WORLD_VERTEX_STRIDE).collect::<Vec<_>>();
+            let y_min = v.iter().map(|v| v[1]).fold(f32::INFINITY, f32::min);
+            let y_max = v.iter().map(|v| v[1]).fold(f32::NEG_INFINITY, f32::max);
+            let top = v.iter().map(|v| v[2]).fold(f32::NEG_INFINITY, f32::max);
+            let tread = field
+                .floor_at(22.001, (y_min + y_max) * 0.5)
+                .unwrap()
+                .height;
+            assert!(
+                (top - tread).abs() < 0.0001,
+                "pit rim must not cover visible treads"
+            );
+            assert!(
+                v.iter().any(|vertex| vertex[2] == -3.5),
+                "pit wall must close down to the basin"
+            );
+        }
+        assert!(
+            !triangles_with_material(&mesh, stairs::RISER_STONE).any(|triangle| {
+                triangle
+                    .chunks_exact(WORLD_VERTEX_STRIDE)
+                    .all(|v| v[0] == 23.0)
+            }),
+            "equal-height adjacent stair strips must not emit a middle wall"
+        );
     }
 
     #[test]

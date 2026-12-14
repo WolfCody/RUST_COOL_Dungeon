@@ -33,6 +33,7 @@ import android.net.ConnectivityManager;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.DocumentsContract;
+import android.provider.OpenableColumns;
 import android.view.DisplayCutout;
 import android.view.View;
 import android.view.WindowInsets;
@@ -53,10 +54,20 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.HashMap;
 import java.util.List;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class AndroidPlatformSupport extends PlatformSupport {
+
+	public AndroidPlatformSupport() {
+		// Initialize the worker on activity startup, not on the first audible car frame.
+		AndroidJukeboxTrack.startWorker();
+	}
 	
 	public void updateDisplaySize(){
 		AndroidLauncher.instance.setRequestedOrientation(
@@ -251,6 +262,121 @@ public class AndroidPlatformSupport extends PlatformSupport {
 		} else {
 			return null;
 		}
+	}
+
+	private static final int LOCAL_AUDIO_CODE = 1235;
+	private static final Executor AUDIO_METADATA = new ThreadPoolExecutor(1, 1, 0L,
+			TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(2), task -> {
+				Thread thread = new Thread(task, "Wolf Haven audio titles");
+				thread.setDaemon(true);
+				return thread;
+			}, new ThreadPoolExecutor.DiscardPolicy());
+	// UI thread only. Never reuse the saved-game folder picker's callback.
+	private AndroidEventListener localAudioListener;
+
+	@Override
+	public boolean supportsLocalAudio() {
+		return Gdx.app instanceof AndroidApplication;
+	}
+
+	@Override
+	public void chooseLocalAudio(LocalAudioCallback callback) {
+		if (!supportsLocalAudio()) {
+			callback.selected(null, "");
+			return;
+		}
+		AndroidApplication app = (AndroidApplication)Gdx.app;
+		app.runOnUiThread(() -> {
+			if (app.isFinishing() || app.isDestroyed() || localAudioListener != null) {
+				app.postRunnable(() -> callback.selected(null, ""));
+				return;
+			}
+			Intent request = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+			request.addCategory(Intent.CATEGORY_OPENABLE);
+			request.setType("audio/*");
+			request.putExtra(Intent.EXTRA_LOCAL_ONLY, true);
+			request.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+			localAudioListener = new AndroidEventListener() {
+				@Override
+				public void onActivityResult(int requestCode, int resultCode, Intent data) {
+					if (requestCode != LOCAL_AUDIO_CODE) return;
+					// Defer listener removal until libGDX has dispatched results to every listener.
+					app.getHandler().post(() -> {
+						if (localAudioListener != this) return;
+						clearLocalAudioListener(app);
+						if (resultCode != Activity.RESULT_OK) {
+							app.postRunnable(() -> callback.selected(null, null));
+							return;
+						}
+						Uri selected = data != null ? data.getData() : null;
+						if (!isContentDocument(selected)) {
+							app.postRunnable(() -> callback.selected(null, ""));
+							return;
+						}
+						// A provider's optional name should never delay the selection indefinitely
+						// or block file opening, the UI, or the render thread.
+						AtomicBoolean delivered = new AtomicBoolean();
+						app.getHandler().postDelayed(() -> {
+							if (delivered.compareAndSet(false, true)) {
+								app.postRunnable(() -> callback.selected(selected.toString(), null));
+							}
+						}, 250L);
+						AUDIO_METADATA.execute(() -> {
+							String name = localAudioName(app.getContentResolver(), selected);
+							// Temporary read access only. Do not persist the grant or copy the media.
+							if (delivered.compareAndSet(false, true)) {
+								app.postRunnable(() -> callback.selected(selected.toString(), name));
+							}
+						});
+					});
+				}
+			};
+			app.addAndroidEventListener(localAudioListener);
+			try {
+				app.startActivityForResult(request, LOCAL_AUDIO_CODE);
+			} catch (RuntimeException error) {
+				clearLocalAudioListener(app);
+				app.postRunnable(() -> callback.selected(null, ""));
+			}
+		});
+	}
+
+	private void clearLocalAudioListener(AndroidApplication app) {
+		app.removeAndroidEventListener(localAudioListener);
+		localAudioListener = null;
+	}
+
+	private static boolean isContentDocument(Uri uri) {
+		return uri != null && ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())
+				&& uri.getAuthority() != null;
+	}
+
+	private static String localAudioName(ContentResolver resolver, Uri uri) {
+		try (Cursor cursor = resolver.query(uri, new String[] {OpenableColumns.DISPLAY_NAME},
+				null, null, null)) {
+			if (cursor != null && cursor.moveToFirst()) {
+				int column = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+				String name = column < 0 ? null : cursor.getString(column);
+				if (name != null) {
+					// Bound UI text from external document providers and strip line/control characters.
+					String oneLine = name.substring(0, Math.min(name.length(), 96))
+							.replaceAll("[\\p{Cntrl}\\p{Zl}\\p{Zp}]", " ").trim();
+					return oneLine.isEmpty() ? null : oneLine;
+				}
+			}
+		} catch (RuntimeException ignored) {
+			// A missing or inaccessible metadata column should not reject playable audio.
+		}
+		return null;
+	}
+
+	@Override
+	public SpatialTrack openSpatialTrack(String source, boolean local, boolean looping,
+			float position, SpatialTrackEvents events) {
+		if (!(Gdx.app instanceof AndroidApplication) || source == null) return null;
+		Uri document = local ? Uri.parse(source) : null;
+		if (local && !isContentDocument(document)) return null;
+		return AndroidJukeboxTrack.open((AndroidApplication)Gdx.app, source, document, looping, position, events);
 	}
 
 	private static AndroidEventListener listener;

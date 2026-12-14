@@ -12,6 +12,9 @@ import java.util.zip.ZipInputStream;
 /** Reads the owner-approved recording bytes; decoding and mixing remain in Rust. */
 public final class FpsReportBank {
     public static final String ASSET_PATH = "fps_audio/ak102_bodycam_bank.zip";
+    public static final String MK14_MECHANICAL_PATH = "fps_audio/mk14_mechanical.wav";
+    public static final String MK14_MECHANICAL_SHA256 =
+            "844a79e88847f978ff7df16ccb9b4fbc74f9103d2b759b69e7a219210d9b9b1d";
     private static final int MAX_ENTRY_BYTES = 1_000_000;
     private static final String[] NAMES = {
             "ak102_indoor_01.wav", "ak102_indoor_02.wav",
@@ -64,6 +67,21 @@ public final class FpsReportBank {
         }
         if (!manifestSeen) throw new IOException("Missing bank provenance manifest");
         return reports;
+    }
+
+    /** Verify the exact packaged sample before Rust decodes it. The checksum
+     * is an integrity check, not proof of recording origin or license. */
+    public static byte[] verifyDedicatedReport(byte[] bytes, String expected) throws IOException {
+        if (bytes == null || bytes.length <= 44 || bytes.length > 2_000_000
+                || bytes[0] != 'R' || bytes[1] != 'I' || bytes[2] != 'F' || bytes[3] != 'F'
+                || bytes[8] != 'W' || bytes[9] != 'A' || bytes[10] != 'V' || bytes[11] != 'E') {
+            throw new IOException("Invalid dedicated WAV recording");
+        }
+        if (expected == null || !expected.matches("[0-9a-f]{64}")
+                || !expected.equals(sha256(bytes))) {
+            throw new IOException("Dedicated recording SHA-256 mismatch");
+        }
+        return bytes;
     }
 
     private static String sha256(byte[] bytes) throws IOException {

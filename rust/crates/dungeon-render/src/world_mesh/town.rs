@@ -6,7 +6,10 @@ use super::{
     append_profile, append_quad, append_solid_box, append_vertex, ring, WorldMeshError,
     PROP_MATERIAL, WORLD_VERTEX_STRIDE,
 };
-use dungeon_core::surface_town::{surface_car_row, GROCERY_SHELVES, WIDTH};
+use dungeon_core::{
+    surface_town::{surface_car_row, GROCERY_SHELVES, WIDTH},
+    town_jukebox::Speaker,
+};
 
 type Color = [f32; 4];
 type Point = [f32; 3];
@@ -142,6 +145,87 @@ pub(super) fn append_details(
             [0.04, 0.19, 0.09, PROP_MATERIAL],
         )?;
         guide.write(v, "← ПЯТЁРОЧКА", 0.080, 0., [0.9, 0.83, 0.65, GLOW])?;
+    }
+    if let Some(speaker) = Speaker::new(WIDTH, height) {
+        if !walls[speaker.cell] && walls[speaker.wall()] {
+            append_jukebox(v, speaker, floors[speaker.cell])?;
+        }
+    }
+    Ok(())
+}
+
+fn append_jukebox(v: &mut Mesh, speaker: Speaker, floor: f32) -> Draw {
+    // Reuse the existing sign primitives in an outward +Y local frame,
+    // then turn the whole prop (including its normals) toward the spawn.
+    let first = v.len();
+    let outward = 1.;
+    let shell = Sign {
+        center: [0., 0., floor + 0.99],
+        outward,
+    };
+    let a = shell.point(-0.36, -0.37, 0.018);
+    let b = shell.point(0.36, 0.37, 0.36);
+    append_solid_box(
+        v,
+        [a[0].min(b[0]), a[1].min(b[1]), a[2]],
+        [a[0].max(b[0]), a[1].max(b[1]), b[2]],
+        OAK,
+    )?;
+    shell.panel(v, [-0.31, -0.32, 0.31, 0.32], 0.363, BLACK)?;
+    let grille = Sign {
+        center: [0., 0., floor + 0.95],
+        outward,
+    };
+    for (radius, offset, tint) in [
+        (0.247, 0.366, BRASS),
+        (0.217, 0.369, [0.14, 0.15, 0.16, PROP_MATERIAL]),
+        (0.075, 0.372, [0.25, 0.24, 0.22, PROP_MATERIAL]),
+    ] {
+        // Chord strips retain the same winding as ordinary facade signs.
+        for i in 0..12 {
+            let bottom = (i as f32 / 6. - 1.) * radius;
+            let top = bottom + radius / 6.;
+            let middle = (top + bottom) * 0.5;
+            let chord = (radius * radius - middle * middle).sqrt();
+            grille.panel(v, [-chord, bottom, chord, top], offset, tint)?;
+        }
+    }
+    // A visible little control plate identifies the fascia as usable.
+    shell.panel(v, [-0.29, 0.20, 0.29, 0.32], 0.370, BRASS)?;
+    shell.panel(v, [-0.275, 0.212, 0.275, 0.307], 0.371, BLACK)?;
+    shell.panel(
+        v,
+        [-0.215, 0.230, -0.139, 0.289],
+        0.374,
+        [0.21, 0.62, 0.29, PROP_MATERIAL],
+    )?;
+    shell.panel(v, [-0.103, 0.230, -0.027, 0.289], 0.374, AMBER)?;
+    shell.panel(v, [0.080, 0.247, 0.224, 0.273], 0.375, BONE)?;
+    let heading = Sign {
+        center: [0., 0., floor + 1.79],
+        outward,
+    };
+    heading.panel(v, [-0.749, -0.325, 0.749, 0.325], 0.057, BRASS)?;
+    heading.panel(v, [-0.721, -0.297, 0.721, 0.297], 0.068, BLACK)?;
+    for (text, z, pitch, color) in [
+        ("МУЗЫКАЛЬНАЯ", 0.171, 0.021, AMBER),
+        ("ШАРМАНКА", -0.005, 0.021, AMBER),
+        ("MUSIC JUKEBOX", -0.197, 0.017, [0.88, 0.84, 0.68, GLOW]),
+    ] {
+        Sign {
+            center: [heading.center[0], heading.center[1], heading.center[2] + z],
+            outward,
+        }
+        .write(v, text, pitch, 0., color)?;
+    }
+    let [wall_x, wall_y] = speaker.mount_point();
+    for vertex in v[first..].chunks_exact_mut(WORLD_VERTEX_STRIDE) {
+        let (local_x, local_y) = (vertex[0], vertex[1]);
+        let (normal_x, normal_y) = (vertex[3], vertex[4]);
+        vertex[0] = wall_x - local_y;
+        vertex[1] = wall_y + local_x;
+        vertex[3] = -normal_y;
+        vertex[4] = normal_x;
     }
     Ok(())
 }
@@ -708,6 +792,22 @@ fn glyph(c: char) -> [u8; 7] {
         'Щ' => [21, 21, 21, 21, 21, 31, 1],
         'Ю' => [18, 21, 21, 29, 21, 21, 18],
         'Я' => [15, 17, 17, 15, 5, 9, 17],
+        'З' => [30, 1, 1, 14, 1, 1, 30],
+        'У' => [17, 17, 17, 15, 1, 1, 14],
+        'Ш' => [21, 21, 21, 21, 21, 21, 31],
+        'Ы' => [17, 17, 17, 29, 21, 21, 29],
+        'Ь' => [16, 16, 16, 30, 17, 17, 30],
+        'B' => glyph('В'),
+        'C' => glyph('С'),
+        'E' => glyph('Е'),
+        'I' => [31, 4, 4, 4, 4, 4, 31],
+        'J' => [7, 2, 2, 2, 18, 18, 12],
+        'K' => glyph('К'),
+        'M' => glyph('М'),
+        'O' => glyph('О'),
+        'S' => [15, 16, 16, 14, 1, 1, 30],
+        'U' => [17, 17, 17, 17, 17, 17, 14],
+        'X' => glyph('Х'),
         '5' => [31, 16, 16, 30, 1, 17, 14],
         '+' => [0, 4, 4, 31, 4, 4, 0],
         '←' => [0, 4, 8, 31, 8, 4, 0],
@@ -720,6 +820,42 @@ mod tests {
     use super::*;
     use crate::world_mesh::{build_campaign_grid_mesh, cross, dot, subtract};
     use dungeon_core::surface_town::{new_town, upper_inn_cells, TownTiles, HEIGHT, INN_FLOOR};
+
+    #[test]
+    fn tavern_jukebox_has_readable_spawn_facing_panels_and_correct_winding() {
+        for c in "МУЗЫКАЛЬНАЯ ШАРМАНКА MUSIC JUKEBOX"
+            .chars()
+            .filter(|c| *c != ' ')
+        {
+            assert_ne!(glyph(c), [0; 7], "missing {c}");
+        }
+        for height in [HEIGHT, 19] {
+            let speaker = Speaker::new(WIDTH, height).unwrap();
+            let mut mesh = Vec::new();
+            append_jukebox(&mut mesh, speaker, 0.).unwrap();
+            let [wall_x, wall_y] = speaker.mount_point();
+            assert!(mesh.len() > 1000);
+            let p = |v: &[f32]| [v[0], v[1], v[2]];
+            let mut heading_quads = 0;
+            for tri in mesh.chunks_exact(3 * WORLD_VERTEX_STRIDE) {
+                let a = &tri[..WORLD_VERTEX_STRIDE];
+                let b = &tri[WORLD_VERTEX_STRIDE..2 * WORLD_VERTEX_STRIDE];
+                let c = &tri[2 * WORLD_VERTEX_STRIDE..];
+                let normal = [a[3], a[4], a[5]];
+                assert!(dot(cross(subtract(p(b), p(a)), subtract(p(c), p(a))), normal) > 0.);
+                for v in [a, b, c] {
+                    assert!(v[0] < wall_x && v[0] > wall_x - 0.40);
+                    assert!((v[1] - wall_y).abs() < 0.75);
+                    assert!(v[2] > 0.);
+                }
+                if a[2].min(b[2]).min(c[2]) > 1.4 {
+                    assert_eq!(normal, [-1., 0., 0.]);
+                    heading_quads += 1;
+                }
+            }
+            assert!(heading_quads > 20, "bilingual sign is not facing the spawn");
+        }
+    }
 
     fn layout() -> Vec<i32> {
         new_town(TownTiles {

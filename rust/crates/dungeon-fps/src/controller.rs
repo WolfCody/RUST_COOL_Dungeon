@@ -30,6 +30,10 @@ impl Vec2 {
     fn minus(self, other: Self) -> Self {
         Self::new(self.x - other.x, self.y - other.y)
     }
+
+    fn dot(self, other: Self) -> f32 {
+        self.x * other.x + self.y * other.y
+    }
 }
 
 /** Shared forward direction: yaw zero is +Y, positive yaw turns toward +X. */
@@ -203,6 +207,35 @@ impl<'a> GridCollision<'a> {
 
     fn chasm_at(self, position: Vec2) -> Option<usize> {
         self.cell_at(position).filter(|&cell| self.is_chasm(cell))
+    }
+
+    fn chasm_under_capsule(self, position: Vec2, radius: f32) -> Option<usize> {
+        if let Some(cell) = self.chasm_at(position) {
+            return Some(cell);
+        }
+        // At a corner the center can reach a dry tile while the feet still
+        // straddle the void. Pick an actual overlapping pit, not the dry tile.
+        let mut nearest = None;
+        let mut nearest_distance = radius * radius;
+        for y in (position.y - radius).floor() as i32..=(position.y + radius).floor() as i32 {
+            for x in (position.x - radius).floor() as i32..=(position.x + radius).floor() as i32 {
+                if x < 0 || y < 0 || x as usize >= self.width || y as usize >= self.height {
+                    continue;
+                }
+                let cell = y as usize * self.width + x as usize;
+                if !self.is_chasm(cell) {
+                    continue;
+                }
+                let dx = position.x - position.x.clamp(x as f32, x as f32 + 1.0);
+                let dy = position.y - position.y.clamp(y as f32, y as f32 + 1.0);
+                let distance = dx * dx + dy * dy;
+                if distance < nearest_distance {
+                    nearest_distance = distance;
+                    nearest = Some(cell);
+                }
+            }
+        }
+        nearest
     }
 
     fn landing_floor(self, position: Vec2) -> Option<f32> {
@@ -483,19 +516,57 @@ pub struct ControlInput {
 
 const JUMP_SPEED: f32 = 4.7;
 const JUMP_GRAVITY: f32 = 14.5;
-// Limit horizontal flight to less than two grid units at the normal jump
-// duration, even when taking off at full sprint. Ground speed is unchanged.
-const MAX_AIR_SPEED: f32 = 2.6;
 const AIR_STEERING: f32 = 11.0;
 const AIR_DRAG: f32 = 2.4;
 const FALL_SECONDS: f32 = 0.42;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct JumpRange {
+    air_speed: f32,
+    pit_cells: u8,
+}
+
+impl JumpRange {
+    const WALK: Self = Self {
+        air_speed: 2.6,
+        pit_cells: 1,
+    };
+    const RUN: Self = Self {
+        air_speed: 4.55,
+        pit_cells: 2,
+    };
+    const SPRINT: Self = Self {
+        air_speed: 6.35,
+        pit_cells: 3,
+    };
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Airborne {
     vertical_speed: f32,
     takeoff_height: f32,
     allow_chasm: bool,
+    range: JumpRange,
+    pit_cells_entered: u8,
+    center_pit: Option<usize>,
     fall: Option<(usize, f32)>,
+}
+
+impl Airborne {
+    fn flight_exhausted(self) -> bool {
+        self.pit_cells_entered > self.range.pit_cells
+    }
+
+    fn track_pit(&mut self, collision: GridCollision<'_>, position: Vec2) -> bool {
+        if self.allow_chasm {
+            let pit = collision.chasm_at(position);
+            if pit.is_some() && pit != self.center_pit {
+                self.pit_cells_entered += 1;
+            }
+            self.center_pit = pit;
+        }
+        !self.flight_exhausted()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -747,10 +818,20 @@ impl PlayerController {
                 .air_ceiling(self.position, radius, self.floor_height, false)
                 .is_some_and(|ceiling| ceiling - self.floor_height - body_height > 0.04)
             {
+                let allow_chasm = collision.chasm_tiles.is_some();
                 self.airborne = Some(Airborne {
                     vertical_speed: JUMP_SPEED,
                     takeoff_height: self.floor_height,
-                    allow_chasm: collision.chasm_tiles.is_some(),
+                    allow_chasm,
+                    range: self.jump_range(
+                        allow_chasm,
+                        input.sprint,
+                        forward,
+                        forward_axis,
+                        right_axis,
+                    ),
+                    pit_cells_entered: 0,
+                    center_pit: None,
                     fall: None,
                 });
             }
@@ -770,8 +851,8 @@ impl PlayerController {
 
         if let Some(air) = self.airborne {
             let speed = self.velocity.length();
-            if speed > MAX_AIR_SPEED {
-                self.velocity = self.velocity.scaled(MAX_AIR_SPEED / speed);
+            if speed > air.range.air_speed {
+                self.velocity = self.velocity.scaled(air.range.air_speed / speed);
             }
             // Air does not share the ground step-height projection. The same
             // capsule stays inside floors, ceilings and solid wall edges.
@@ -780,9 +861,11 @@ impl PlayerController {
         }
 
         let radius = self.config.collision_radius;
-        self.advance_horizontal(delta_seconds, |from, to| {
-            collision.can_traverse(from, to, radius)
-        });
+        self.advance_horizontal(
+            delta_seconds,
+            |from, to| collision.can_traverse(from, to, radius),
+            |_| true,
+        );
 
         if let Some(target_floor) = collision.floor_height_at(self.position) {
             let response = 1.0 - (-15.0 * delta_seconds).exp();
@@ -791,7 +874,42 @@ impl PlayerController {
         Ok(())
     }
 
-    fn advance_horizontal(&mut self, dt: f32, can_traverse: impl Fn(Vec2, Vec2) -> bool) {
+    fn jump_range(
+        &self,
+        allow_chasm: bool,
+        sprint: bool,
+        forward: Vec2,
+        forward_axis: f32,
+        right_axis: f32,
+    ) -> JumpRange {
+        // Sample momentum before the takeoff step accelerates. Holding sprint
+        // while blocked, pressing it in the air, or carrying sideways velocity
+        // cannot turn an ordinary hop into a long one.
+        let speed_bonus = self.config.sprint_speed - self.config.walk_speed;
+        if !allow_chasm
+            || !sprint
+            || speed_bonus <= 0.0
+            || forward_axis < 0.8
+            || right_axis.abs() > 0.35
+        {
+            return JumpRange::WALK;
+        }
+        let forward_speed = self.velocity.dot(forward);
+        if forward_speed >= self.config.walk_speed + 0.85 * speed_bonus {
+            JumpRange::SPRINT
+        } else if forward_speed >= self.config.walk_speed + 0.45 * speed_bonus {
+            JumpRange::RUN
+        } else {
+            JumpRange::WALK
+        }
+    }
+
+    fn advance_horizontal(
+        &mut self,
+        dt: f32,
+        can_traverse: impl Fn(Vec2, Vec2) -> bool,
+        mut after_step: impl FnMut(Vec2) -> bool,
+    ) {
         // A whole X leg followed by a whole Y leg can route around an
         // intervening wall on a long diagonal. Keep both legs within one
         // narrowest stair tread. Standard 120 Hz ticks need only one pair.
@@ -799,6 +917,7 @@ impl PlayerController {
         let distance = self.velocity.x.abs().max(self.velocity.y.abs()) * dt;
         if distance <= MAX_LEG {
             self.slide_step(dt, &can_traverse);
+            after_step(self.position);
             return;
         }
         let steps = (distance / MAX_LEG).ceil() as usize;
@@ -806,7 +925,7 @@ impl PlayerController {
         for _ in 0..steps {
             let start = self.position;
             self.slide_step(step_dt, &can_traverse);
-            if self.position == start {
+            if !after_step(self.position) || self.position == start {
                 break;
             }
         }
@@ -863,31 +982,60 @@ impl PlayerController {
         // the step. Landing is reconciled separately at the new position.
         let check_feet = self.floor_height.max(next_feet);
         let check_head = check_feet + body_height;
-        self.advance_horizontal(dt, |from, to| {
-            collision.can_traverse_air(from, to, radius, check_feet, check_head, air.allow_chasm)
-        });
+        let allow_chasm = air.allow_chasm;
+        if !air.flight_exhausted() {
+            self.advance_horizontal(
+                dt,
+                |from, to| {
+                    collision.can_traverse_air(
+                        from,
+                        to,
+                        radius,
+                        check_feet,
+                        check_head,
+                        allow_chasm,
+                    )
+                },
+                |position| air.track_pit(collision, position),
+            );
+        }
+        if air.flight_exhausted() {
+            // Count cells across the swept path, not speed times elapsed. A
+            // diagonal that enters a fourth pit cannot steer to a nearby lip.
+            // Vertical movement still reaches the normal falling threshold.
+            self.velocity = Vec2::default();
+        }
 
         if air.vertical_speed <= 0.0 {
-            if let Some(floor) = collision.landing_floor(self.position) {
+            let landing = collision.landing_floor(self.position);
+            if let Some(floor) = landing {
                 if next_feet <= floor {
-                    if !collision.can_occupy(self.position, radius) {
-                        // Land with the whole capsule inside the walkable rim.
-                        // A center-only landing can otherwise wedge the next
-                        // grounded step against the pit's solid movement mask.
+                    let supported = collision.can_occupy(self.position, radius);
+                    if !supported && air.pit_cells_entered == 0 {
+                        // Preserve an ordinary hop that touched but never left
+                        // its side of the rim.
                         let x = self.position.x.floor();
                         let y = self.position.y.floor();
                         let inset = (radius + 0.001).min(0.5);
                         self.position.x = self.position.x.clamp(x + inset, x + 1.0 - inset);
                         self.position.y = self.position.y.clamp(y + inset, y + 1.0 - inset);
                     }
-                    self.floor_height = collision.floor_height_at(self.position).unwrap_or(floor);
-                    self.airborne = None;
-                    return;
+                    if supported || air.pit_cells_entered == 0 {
+                        self.floor_height =
+                            collision.floor_height_at(self.position).unwrap_or(floor);
+                        self.airborne = None;
+                        return;
+                    }
                 }
-            } else if air.allow_chasm && next_feet <= air.takeoff_height - 0.08 {
-                if let Some(cell) = collision.chasm_at(self.position) {
-                    // Commit below the lip. No air steering back through the
-                    // rim; the campaign will receive this actual pit cell once.
+            }
+            // If the center reached the bank, allow roughly one more fixed
+            // sweep to find real support instead of warping onto the tile.
+            let lip_tolerance = if landing.is_some() { 0.12 } else { 0.08 };
+            if air.allow_chasm && next_feet <= air.takeoff_height - lip_tolerance {
+                if let Some(cell) = collision.chasm_under_capsule(self.position, radius) {
+                    // Commit below the lip unless the whole capsule has made
+                    // the far bank. No snap across the corner, and the
+                    // campaign still receives an actual pit cell once.
                     air.fall = Some((cell, 0.0));
                     self.velocity = Vec2::default();
                 }
@@ -1062,21 +1210,194 @@ mod tests {
     }
 
     #[test]
-    fn full_sprint_jump_clears_one_cell_but_falls_into_two() {
-        for rows in [1, 2] {
+    fn actual_run_up_sets_the_one_two_and_three_cell_limits() {
+        for (forward, sprint, limit) in [(1.0, false, 1), (0.88, true, 2), (1.0, true, 3)] {
+            for rows in [1, 2, 3, 4] {
+                let mut solid = [false; 84];
+                let mut tiles = [1; 84];
+                for y in 5..5 + rows {
+                    for x in 1..6 {
+                        solid[y * 7 + x] = true;
+                        tiles[y * 7 + x] = 0;
+                    }
+                }
+                let field = HeightField::flat(7, 12, 0.0, 2.8).unwrap();
+                let grid = GridCollision::with_height_field(7, 12, &solid, &field)
+                    .unwrap()
+                    .with_chasm_tiles(&tiles);
+                let config = ControllerConfig::default();
+                let mut player = PlayerController::new(Vec2::new(3.5, 2.5), 0.0, config).unwrap();
+                let input = ControlInput {
+                    move_forward: forward,
+                    sprint,
+                    ..ControlInput::default()
+                };
+                for _ in 0..160 {
+                    if player.position().y >= 4.46 {
+                        break;
+                    }
+                    player.update(1.0 / 120.0, input, grid).unwrap();
+                }
+                assert!((4.46..4.78).contains(&player.position().y));
+                player
+                    .update(
+                        1.0 / 120.0,
+                        ControlInput {
+                            jump_pressed: true,
+                            ..input
+                        },
+                        grid,
+                    )
+                    .unwrap();
+                assert_eq!(player.airborne.unwrap().range.pit_cells, limit);
+                for _ in 0..145 {
+                    player.update(1.0 / 120.0, input, grid).unwrap();
+                    if player.grounded() || player.falling_into_chasm() {
+                        break;
+                    }
+                }
+                if rows <= limit as usize {
+                    assert!(player.grounded(), "{rows} at {limit}: {player:?}");
+                    assert!(player.position().y >= (5 + rows) as f32 + config.collision_radius);
+                    assert!(grid.can_occupy(player.position(), config.collision_radius));
+                    assert_eq!(player.completed_chasm(), None);
+                } else {
+                    assert!(player.falling_into_chasm(), "{rows} at {limit}: {player:?}");
+                    for _ in 0..60 {
+                        // The inherited fall does not respond to steering or another jump.
+                        player
+                            .update(
+                                1.0 / 120.0,
+                                ControlInput {
+                                    move_forward: -1.0,
+                                    jump_pressed: true,
+                                    ..input
+                                },
+                                grid,
+                            )
+                            .unwrap();
+                    }
+                    assert_eq!(player.completed_chasm(), grid.chasm_at(player.position()));
+                    assert!(player.completed_chasm().is_some());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn sprint_pressed_at_takeoff_or_while_airborne_does_not_create_momentum() {
+        let mut solid = [false; 84];
+        let mut tiles = [1; 84];
+        for y in 5..7 {
+            for x in 1..6 {
+                solid[y * 7 + x] = true;
+                tiles[y * 7 + x] = 0;
+            }
+        }
+        let grid = GridCollision::new(7, 12, &solid)
+            .unwrap()
+            .with_chasm_tiles(&tiles);
+        for velocity in [
+            Vec2::default(),
+            Vec2::new(0.0, ControllerConfig::default().walk_speed),
+            Vec2::new(ControllerConfig::default().sprint_speed, 0.0),
+        ] {
+            let input = ControlInput {
+                move_forward: 1.0,
+                sprint: true,
+                ..ControlInput::default()
+            };
+            let mut player =
+                PlayerController::new(Vec2::new(3.5, 4.71), 0.0, ControllerConfig::default())
+                    .unwrap();
+            player.velocity = velocity;
+            player
+                .update(
+                    1.0 / 120.0,
+                    ControlInput {
+                        jump_pressed: true,
+                        ..input
+                    },
+                    grid,
+                )
+                .unwrap();
+            for _ in 0..120 {
+                assert_eq!(player.airborne.unwrap().range, JumpRange::WALK);
+                player.update(1.0 / 120.0, input, grid).unwrap();
+                if player.falling_into_chasm() {
+                    break;
+                }
+            }
+            assert!(player.falling_into_chasm());
+        }
+    }
+
+    #[test]
+    fn diagonal_sprint_checks_the_fourth_pit_even_across_a_large_step() {
+        for tick_seconds in [1.0 / 120.0, 0.6] {
+            let mut solid = [false; 100];
+            let mut tiles = [1; 100];
+            for y in 4..8 {
+                for x in 5..8 {
+                    solid[y * 10 + x] = true;
+                    tiles[y * 10 + x] = 0;
+                }
+            }
+            let grid = GridCollision::new(10, 10, &solid)
+                .unwrap()
+                .with_chasm_tiles(&tiles);
+            let yaw = core::f32::consts::FRAC_PI_4;
+            let config = ControllerConfig::default();
+            let mut player = PlayerController::new(Vec2::new(4.69, 4.42), yaw, config).unwrap();
+            player.velocity = forward_direction(yaw).scaled(config.sprint_speed);
+            let input = ControlInput {
+                move_forward: 1.0,
+                sprint: true,
+                ..ControlInput::default()
+            };
+            player
+                .update(
+                    tick_seconds,
+                    ControlInput {
+                        jump_pressed: true,
+                        ..input
+                    },
+                    grid,
+                )
+                .unwrap();
+            for _ in 0..120 {
+                player.update(1.0 / 120.0, input, grid).unwrap();
+                if player.falling_into_chasm() {
+                    break;
+                }
+            }
+            assert!(player.falling_into_chasm(), "{player:?}");
+            assert_eq!(player.airborne.unwrap().pit_cells_entered, 4);
+            assert_eq!(grid.chasm_at(player.position()), Some(66));
+        }
+    }
+
+    #[test]
+    fn sprint_cannot_land_on_a_too_early_rim_or_through_a_far_wall() {
+        for far_wall in [false, true] {
             let mut solid = [false; 84];
             let mut tiles = [1; 84];
-            for y in 3..3 + rows {
+            for y in 5..8 {
                 for x in 1..6 {
                     solid[y * 7 + x] = true;
                     tiles[y * 7 + x] = 0;
                 }
             }
-            let grid = GridCollision::new(7, 12, &solid)
+            if far_wall {
+                solid[8 * 7 + 3] = true;
+            }
+            let field = HeightField::flat(7, 12, 0.0, 2.8).unwrap();
+            let grid = GridCollision::with_height_field(7, 12, &solid, &field)
                 .unwrap()
                 .with_chasm_tiles(&tiles);
             let config = ControllerConfig::default();
-            let mut player = PlayerController::new(Vec2::new(3.5, 2.75), 0.0, config).unwrap();
+            let start = if far_wall { 4.5 } else { 3.89 };
+            let mut player = PlayerController::new(Vec2::new(3.5, start), 0.0, config).unwrap();
             player.velocity = Vec2::new(0.0, config.sprint_speed);
             for tick in 0..120 {
                 player
@@ -1094,14 +1415,13 @@ mod tests {
                 if player.grounded() || player.falling_into_chasm() {
                     break;
                 }
-                assert!(player.velocity().length() <= MAX_AIR_SPEED + 0.0001);
+                assert!(player.velocity().length() <= JumpRange::SPRINT.air_speed + 0.0001);
             }
-            if rows == 1 {
-                assert!(player.grounded() && player.position().y >= 4.0);
-            } else {
-                assert!(player.falling_into_chasm());
-                assert!(grid.chasm_at(player.position()).is_some());
-            }
+            assert!(player.falling_into_chasm(), "{player:?}");
+            assert!(player.position().y < 8.0 + config.collision_radius);
+            assert!(grid
+                .chasm_under_capsule(player.position(), config.collision_radius)
+                .is_some());
         }
     }
 

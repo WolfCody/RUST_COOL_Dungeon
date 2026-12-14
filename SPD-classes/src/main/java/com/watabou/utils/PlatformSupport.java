@@ -100,6 +100,43 @@ public abstract class PlatformSupport {
 		}
 	}
 
+	@FunctionalInterface
+	public interface LocalAudioCallback {
+		/** A selected session-scoped URI and optional filename; two nulls on cancel,
+		 * or a null URI and empty filename if the picker could not open or read the selection. */
+		void selected(String uri, String displayName);
+	}
+
+	public boolean supportsLocalAudio() {
+		return false;
+	}
+
+	/** Ask the user for one local document. Results are delivered on the render thread. */
+	public void chooseLocalAudio(LocalAudioCallback callback) {
+		callback.selected(null, "");
+	}
+
+	/** Nonblocking handle to a decoder on the platform's jukebox audio thread. */
+	public interface SpatialTrack {
+		void mix(float gain, float pan, boolean playing);
+		float positionSeconds();
+		boolean finished();
+		void close();
+	}
+
+	/** Events are delivered on the render thread, never inline with openSpatialTrack. */
+	public interface SpatialTrackEvents {
+		void ready(SpatialTrack track);
+		void finished(SpatialTrack track);
+		void failed(SpatialTrack track);
+	}
+
+	/** Open a game asset or previously picked document without waiting for the decoder. */
+	public SpatialTrack openSpatialTrack(String source, boolean local, boolean looping,
+			float position, SpatialTrackEvents events) {
+		return null;
+	}
+
 	public interface FolderCreationCallback {
 		//foldername is null if creation failed
 		void call(String foldername);

@@ -17,6 +17,7 @@ import com.shatteredpixel.shatteredpixeldungeon.levels.features.LevelTransition;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RoseQuest;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustLibrary;
+import com.shatteredpixel.shatteredpixeldungeon.utils.TownJukebox;
 import com.watabou.noosa.Camera;
 import com.watabou.utils.Bundle;
 import com.watabou.utils.Bundlable;
@@ -50,6 +51,9 @@ public class SurfaceTownLevel extends Level {
     private static final int GROUND_STAIR = 0, GROUND_LANDING = 1, UPPER_STAIR = 2,
             UPPER_LANDING = 3, WIDOW = 4, RETURNED = 5, BED = 6, GUEST_DOOR = 7, WIDOW_DOOR = 8;
     private int[] innCells;
+    private final TownJukebox jukebox = new TownJukebox(this);
+
+    public TownJukebox jukebox() { return jukebox; }
 
     private int[] inn() {
         if (width() != WIDTH || (height() != HEIGHT && height() != LEGACY_INN_HEIGHT)) return null;
@@ -172,17 +176,20 @@ public class SurfaceTownLevel extends Level {
     @Override public void storeInBundle(Bundle bundle) {
         super.storeInBundle(bundle);
         if (shelfMask != 0) bundle.put(SHELF_STATE, shelfMask);
+        bundle.put("wolf_haven_jukebox", jukebox.save());
         bundle.put("wolf_haven_supplies", storedSupplies);
         bundle.put("wolf_haven_exploration_claims", explorationClaims);
         bundle.put("wolf_haven_combat_claims", combatClaims);
     }
 
     @Override public void playLevelMusic() {
-        Music.INSTANCE.play(Assets.Music.WOLF_HAVEN_NORDIC, true);
+        // The facade source uses its own scene-owned spatial player.
+        Music.INSTANCE.end();
+        Music.INSTANCE.reset();
     }
 
     @Override public String tilesTex() { return Assets.Environment.TILES_CITY; }
-    @Override public String waterTex() { return Assets.Environment.WATER_CITY; }
+    @Override public String waterTex() { return Assets.Environment.WATER_WOLF_HAVEN; }
 
     @Override protected boolean build() {
         RustLibrary.ensureLoaded();
@@ -215,6 +222,8 @@ public class SurfaceTownLevel extends Level {
         super.restoreFromBundle(bundle);
         shelfMask = bundle.contains(SHELF_STATE) ? bundle.getInt(SHELF_STATE) : 0;
         extendLegacyTown();
+        RustLibrary.ensureLoaded();
+        jukebox.restore(bundle.getInt("wolf_haven_jukebox"));
         storedSupplies.clear();
         if (bundle.contains("wolf_haven_supplies")) {
             for (Bundlable value : bundle.getCollection("wolf_haven_supplies")) {

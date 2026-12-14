@@ -20,6 +20,7 @@ mod shadow_jni;
 mod surface_lighting_jni;
 mod surface_town_jni;
 mod tavern;
+mod town_jukebox_jni;
 mod viewmodel_jni;
 mod wolf_lab;
 

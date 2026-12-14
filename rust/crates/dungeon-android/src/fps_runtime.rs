@@ -268,8 +268,8 @@ const EVENT_RIFLE_CASING: u32 = 64;
 const EVENT_SHOTGUN_HULL: u32 = 128;
 const EVENT_FOOTSTEP: u32 = 256;
 const EVENT_WEAPON_JAMMED: u32 = 512;
-const EVENT_PARRY: u32 = 1 << 10;
-const EVENT_COUNTER: u32 = 1 << 11;
+const EVENT_PARRY: u32 = 1 << 20;
+const EVENT_COUNTER: u32 = 1 << 21;
 const EVENT_SHELF_HIT: u32 = 1 << 12;
 const EVENT_SHELF_BREAK: u32 = 1 << 13;
 const EVENT_LIFT_ARRIVE: u32 = 1 << 14;
@@ -277,6 +277,9 @@ const EVENT_LIFT_ARRIVE: u32 = 1 << 14;
 // exactly in the float snapshot and are cleared before the next frame.
 const SHELF_SOURCE_SHIFT: u32 = 15;
 const EVENT_PERFECT_COUNTER: u32 = 1 << 19;
+const EVENT_MK14_SHOT: u32 = 1024;
+const EVENT_WEAPON_SWITCH: u32 = 2048;
+const EVENT_MK14_RELOAD_END: u32 = 1 << 22;
 const MAGAZINE_INSERT_PROGRESS: f32 = 0.52;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1090,7 +1093,9 @@ impl AndroidFpsSession {
     }
 
     fn switch_weapon(&mut self) {
+        let previous_events = self.frame_event_flags;
         self.select_weapon(self.active_weapon.next());
+        self.frame_event_flags |= previous_events | EVENT_WEAPON_SWITCH;
     }
 
     fn select_weapon(&mut self, kind: ViewmodelKind) {
@@ -2156,10 +2161,10 @@ impl AndroidFpsSession {
                 self.frame_event_flags |= EVENT_WEAPON_JAMMED;
             }
             if let Some(shot) = frame.weapon.shot {
-                self.frame_event_flags |= if self.active_weapon == ViewmodelKind::Saiga12 {
-                    EVENT_SAIGA_SHOT
-                } else {
-                    EVENT_SHOT
+                self.frame_event_flags |= match self.active_weapon {
+                    ViewmodelKind::Saiga12 => EVENT_SAIGA_SHOT,
+                    ViewmodelKind::Mk14 => EVENT_MK14_SHOT,
+                    _ => EVENT_SHOT,
                 };
                 self.casing_events.push((
                     if self.active_weapon == ViewmodelKind::Saiga12 {
@@ -2248,6 +2253,9 @@ impl AndroidFpsSession {
             }
             if frame.weapon.reload_finished {
                 self.frame_event_flags |= EVENT_BOLT_RELEASED;
+                if self.active_weapon == ViewmodelKind::Mk14 {
+                    self.frame_event_flags |= EVENT_MK14_RELOAD_END;
+                }
             }
             self.last_reload_progress = frame.weapon.reload_progress;
             if controller.grounded() && !self.exit_triggered {
@@ -3303,7 +3311,7 @@ fn shaman_magic_config(effect: EnemyStatusEffect) -> EnemyConfig {
 /// Shattered Pixel Dungeon mob family. The original class still owns campaign
 /// loot, progression and turn-based behavior when the FPS scene is closed.
 fn enemy_config_from_snapshot(profile: i32, visual_kind: i32) -> EnemyConfig {
-    match profile {
+    let mut config = match profile {
         // Original DM100 uses attackSkill 11, melee damage 2..=8 and MAGIC_BOLT damage 3..=10.
         // The source hit roll and discrete Ballistica path are ported; campaign RNG parity remains.
         3 => EnemyConfig {
@@ -3573,7 +3581,13 @@ fn enemy_config_from_snapshot(profile: i32, visual_kind: i32) -> EnemyConfig {
             },
             _ => EnemyConfig::default(),
         },
+    };
+    // Demon Spawner (visual 44) is IMMOVABLE in the campaign. Keep the
+    // existing combat proxy, but never walk off its authored floor tile.
+    if visual_kind == 44 {
+        config.move_speed = 0.0;
     }
+    config
 }
 
 /// Convert a legacy campaign level's passability and selected living mobs into a
@@ -5950,6 +5964,15 @@ mod tests {
     }
 
     #[test]
+    fn demon_spawner_does_not_inherit_heavy_enemy_movement() {
+        let heavy = enemy_config_from_snapshot(2, 7);
+        let spawner = enemy_config_from_snapshot(2, 44);
+        assert!(heavy.move_speed > 0.0);
+        assert_eq!(spawner.move_speed, 0.0);
+        assert_eq!(spawner.attack_damage, heavy.attack_damage);
+    }
+
+    #[test]
     fn campaign_floor_can_spawn_eight_rust_enemy_actors_across_connected_rooms() {
         let solid = build_fps_floor(20, 18).unwrap();
         let tile_types = neutral_tile_types(&solid);
@@ -6461,6 +6484,112 @@ mod tests {
     }
 
     #[test]
+    fn campaign_jni_frame_data_distinguishes_sprint_landing_and_four_cell_fall() {
+        for (pit_depth, can_fall, expect_landing) in
+            [(3, true, true), (4, true, false), (3, false, true)]
+        {
+            let size = 12;
+            let mut solid = open_test_map();
+            let mut tiles = neutral_tile_types(&solid);
+            for y in 5..5 + pit_depth {
+                for x in 1..size - 1 {
+                    let cell = y * size + x;
+                    solid[cell] = true;
+                    tiles[cell] = 0;
+                }
+            }
+            let mut session = AndroidFpsSession::new(FpsSessionConfig {
+                width: size,
+                height: size,
+                world_seed: 42,
+                depth: 4,
+                branch: 0,
+                entrance_cell: 2 * size + 5,
+                exit_cell: None,
+                solid,
+                tile_types: tiles.clone(),
+                height_field: HeightField::flat(size, size, 0.0, 2.8).unwrap(),
+                player_position: Vec2::new(5.5, 2.5),
+                player_yaw: 0.0,
+                enemy_spawns: Vec::new(),
+                enemy_visual_kinds: Vec::new(),
+                item_snapshots: Vec::new(),
+                backpack_items: Vec::new(),
+                player_hp: 100,
+                player_max_hp: 100,
+            })
+            .unwrap();
+            let controls = FrameControls {
+                move_forward: 1.0,
+                move_right: 0.0,
+                look_x: 0.0,
+                look_y: 0.0,
+                sprint: true,
+                trigger_held: false,
+            };
+            let defense = FpsHitModifiers {
+                player_defense_skill: 5,
+                player_defense_roll_multiplier: 1.0,
+                enemy_attack_roll_multipliers: &[],
+            };
+            let dt = 1.0 / SIMULATION_HZ as f64;
+            let fall_bit = if can_fall { 2 } else { 0 };
+            for _ in 0..150 {
+                if session.runtime.player_controller().position().y >= 4.48 {
+                    break;
+                }
+                session
+                    .step_with_defense(dt, controls, false, false, fall_bit, defense)
+                    .unwrap();
+            }
+            assert!(session.runtime.player_controller().position().y >= 4.48);
+            // Android queues the jump even on a render frame with no fixed step.
+            session
+                .step_with_defense(0.0, controls, false, false, fall_bit | 1, defense)
+                .unwrap();
+            session
+                .step_with_defense(dt, controls, false, false, fall_bit, defense)
+                .unwrap();
+            assert_eq!(session.state_snapshot()[PLAYER_GROUNDED_INDEX], 0.0);
+            let mut darkened = false;
+            for _ in 0..180 {
+                session
+                    .step_with_defense(dt, controls, false, false, fall_bit, defense)
+                    .unwrap();
+                let snapshot = session.state_snapshot();
+                darkened |= snapshot[CHASM_DARKNESS_INDEX] > 0.01;
+                if snapshot[PLAYER_GROUNDED_INDEX] > 0.0 || snapshot[CHASM_DESTINATION_INDEX] >= 0.0
+                {
+                    break;
+                }
+            }
+            let snapshot = session.state_snapshot();
+            if expect_landing {
+                assert_eq!(snapshot[PLAYER_GROUNDED_INDEX], 1.0);
+                assert!(snapshot[PLAYER_LANDING_X_INDEX] >= 0.0);
+                let landing_y = snapshot[PLAYER_LANDING_Y_INDEX];
+                if can_fall {
+                    assert!(landing_y >= (5 + pit_depth) as f32);
+                } else {
+                    assert!((0.0..5.0).contains(&landing_y));
+                }
+                assert_eq!(snapshot[CHASM_DESTINATION_INDEX], -1.0);
+                assert!(!darkened);
+            } else {
+                assert_eq!(snapshot[PLAYER_GROUNDED_INDEX], 0.0);
+                assert_eq!(snapshot[PLAYER_LANDING_Y_INDEX], -1.0);
+                assert!(darkened);
+                let cell = snapshot[CHASM_DESTINATION_INDEX];
+                assert!(cell >= 0.0 && tiles[cell as usize] == 0);
+                session
+                    .step_with_defense(dt, controls, false, false, fall_bit | 1, defense)
+                    .unwrap();
+                assert_eq!(session.state_snapshot()[CHASM_DESTINATION_INDEX], cell);
+            }
+        }
+    }
+
+    #[test]
     fn viewmodel_bob_stays_still_when_player_is_blocked_by_wall() {
         let mut solid = open_test_map();
         // Player faces +Y. Put a wall just ahead of the spawn while leaving
@@ -6678,6 +6807,7 @@ mod tests {
             (ViewmodelKind::Ak102, 30),
         ] {
             session.switch_weapon();
+            assert_ne!(session.frame_event_flags & EVENT_WEAPON_SWITCH, 0);
             assert_eq!(session.active_weapon, kind);
             assert_eq!(session.runtime.weapon().magazine(), magazine);
             assert_eq!(
@@ -7326,14 +7456,13 @@ mod tests {
 
     #[test]
     fn shot_events_keep_weapon_identity_and_schedule_separate_casing_drops() {
-        for (use_saiga, shot_flag, casing_flag) in [
-            (false, EVENT_SHOT, EVENT_RIFLE_CASING),
-            (true, EVENT_SAIGA_SHOT, EVENT_SHOTGUN_HULL),
+        for (weapon, shot_flag, casing_flag) in [
+            (ViewmodelKind::Ak102, EVENT_SHOT, EVENT_RIFLE_CASING),
+            (ViewmodelKind::Saiga12, EVENT_SAIGA_SHOT, EVENT_SHOTGUN_HULL),
+            (ViewmodelKind::Mk14, EVENT_MK14_SHOT, EVENT_RIFLE_CASING),
         ] {
             let mut session = test_session();
-            if use_saiga {
-                session.switch_weapon();
-            }
+            session.select_weapon(weapon);
             let controls = FrameControls {
                 move_forward: 0.0,
                 move_right: 0.0,
@@ -7345,7 +7474,10 @@ mod tests {
             session
                 .step(1.0 / SIMULATION_HZ as f64, controls, false, false)
                 .unwrap();
-            assert_ne!(session.frame_event_flags & shot_flag, 0);
+            assert_eq!(
+                session.frame_event_flags & (EVENT_SHOT | EVENT_SAIGA_SHOT | EVENT_MK14_SHOT),
+                shot_flag,
+            );
             assert_eq!(session.frame_event_flags & casing_flag, 0);
             assert_eq!(session.casing_events.len(), 1);
 
@@ -7370,7 +7502,14 @@ mod tests {
             assert!(session.casing_events.is_empty());
             assert_eq!(session.shell_casings.len(), 1);
             let casing = session.shell_casings[0];
-            assert_eq!(casing.kind, if use_saiga { 1.0 } else { 0.0 });
+            assert_eq!(
+                casing.kind,
+                if weapon == ViewmodelKind::Saiga12 {
+                    1.0
+                } else {
+                    0.0
+                }
+            );
             assert!(casing.position.z > casing.floor_height);
             let snapshot = session.state_snapshot();
             assert!(snapshot[CASING_RENDER_DATA_START + 6] > 0.0);

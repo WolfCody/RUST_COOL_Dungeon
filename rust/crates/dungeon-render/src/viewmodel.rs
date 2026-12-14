@@ -101,7 +101,7 @@ struct MeshTriangle {
 
 #[derive(Debug, Clone)]
 struct ViewmodelMesh {
-    triangles: Vec<MeshTriangle>,
+    triangles: Box<[MeshTriangle]>,
     muzzle_socket: [f32; 3],
     /// Local-space XY pivot at the center of the detachable magazine.
     magazine_pivot: [f32; 2],
@@ -337,7 +337,7 @@ fn build_owner_firearm_mesh(
     }
 
     Ok(ViewmodelMesh {
-        triangles,
+        triangles: triangles.into_boxed_slice(),
         muzzle_socket: [
             muzzle_hi[0],
             (face_lo[1] + face_hi[1]) * 0.5,
@@ -1414,7 +1414,7 @@ fn build_ak102_imported_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
     }
 
     Ok(ViewmodelMesh {
-        triangles,
+        triangles: triangles.into_boxed_slice(),
         muzzle_socket: transform_ak102_source_vertex([0.0, 0.028, -0.520]),
         magazine_pivot,
         // The source magazine is farther forward than the old procedural proxy.
@@ -1646,7 +1646,7 @@ fn build_ak102_mesh_procedural() -> Result<ViewmodelMesh, ViewmodelError> {
     append_ak102_detail_geometry(&mut triangles);
     append_black_wolf_arms(&mut triangles)?;
     Ok(ViewmodelMesh {
-        triangles,
+        triangles: triangles.into_boxed_slice(),
         muzzle_socket: [2.397, 0.235, 0.0],
         magazine_pivot: [0.02, -0.29],
         support_magazine_shift_x: -0.67,
@@ -1828,7 +1828,7 @@ fn build_saiga12_imported_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
     }
 
     Ok(ViewmodelMesh {
-        triangles,
+        triangles: triangles.into_boxed_slice(),
         muzzle_socket: transform_saiga12_source_vertex([0.0, 0.028, -0.640]),
         magazine_pivot,
         support_magazine_shift_x: mag_x,
@@ -2107,7 +2107,7 @@ fn build_saiga12_mesh_procedural() -> Result<ViewmodelMesh, ViewmodelError> {
 
     append_black_wolf_arms(&mut triangles)?;
     Ok(ViewmodelMesh {
-        triangles,
+        triangles: triangles.into_boxed_slice(),
         muzzle_socket: [2.47, 0.205, 0.0],
         magazine_pivot: [0.02, -0.29],
         support_magazine_shift_x: -0.67,
@@ -2365,11 +2365,34 @@ pub fn saiga12_viewmodel_triangle_count() -> Result<usize, ViewmodelError> {
 }
 
 pub fn fps_viewmodel_triangle_count() -> Result<usize, ViewmodelError> {
-    let mut max_count = 0;
-    for kind in ViewmodelKind::ALL {
-        max_count = max_count.max(selected_mesh(kind)?.triangles.len());
+    fn budget(models: &[ViewmodelKind]) -> Result<usize, ViewmodelError> {
+        models.iter().try_fold(0, |max_count, &kind| {
+            Ok(max_count.max(selected_mesh(kind)?.triangles.len()))
+        })
     }
-    Ok(max_count)
+
+    // Bound concurrent cold callers to one helper. It never sees JNI or GL.
+    static COUNT: OnceLock<Result<usize, ViewmodelError>> = OnceLock::new();
+    *COUNT.get_or_init(|| {
+        let models = &ViewmodelKind::ALL;
+        if !cfg!(feature = "parallel-model-load") {
+            return budget(models);
+        }
+        // The last source is larger than the other four combined.
+        let (first, second) = models.split_at(models.len().saturating_sub(1));
+        std::thread::scope(|scope| {
+            let worker = std::thread::Builder::new()
+                .name("wolf-model".into())
+                .spawn_scoped(scope, || budget(second))
+                .ok();
+            let left = budget(first);
+            // Always join. On spawn failure or unwind retry via the same caches.
+            let right = worker
+                .and_then(|job| job.join().ok())
+                .unwrap_or_else(|| budget(second));
+            Ok(left?.max(right?))
+        })
+    })
 }
 
 /// Project the procedural AK-102 and attached wolf paws into a depth-tested screen-space mesh.
@@ -3013,6 +3036,20 @@ pub fn camera_pose_from_fps(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn concurrent_asset_queries_agree_with_all_cached_streams() {
+        let sizes = std::thread::scope(|scope| {
+            let other = scope.spawn(fps_viewmodel_triangle_count);
+            (fps_viewmodel_triangle_count(), other.join().unwrap())
+        });
+        let expected = ViewmodelKind::ALL
+            .into_iter()
+            .map(|kind| selected_mesh(kind).unwrap().triangles.len())
+            .max()
+            .unwrap();
+        assert_eq!(sizes, (Ok(expected), Ok(expected)));
+    }
+
     use super::*;
 
     #[test]

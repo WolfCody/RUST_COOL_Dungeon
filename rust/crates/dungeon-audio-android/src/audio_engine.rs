@@ -55,6 +55,11 @@ struct WeaponAudioEngine {
     local_body_track: TrackHandle,
     transient_emitters: Vec<TransientSpatialEmitter>,
     shots: Vec<StaticSoundData>,
+    mk14_shots: Vec<StaticSoundData>,
+    mk14_mechanical: Option<StaticSoundData>,
+    mk14_rng: u32,
+    mk14_next: usize,
+    weapon_switch: Option<StaticSoundData>,
     ak47_mechanical: StaticSoundData,
     shot_rng: u32,
     magazine_release: StaticSoundData,
@@ -146,6 +151,11 @@ impl WeaponAudioEngine {
             local_body_track,
             transient_emitters: Vec::with_capacity(MAX_LIVE_TRANSIENT_EMITTERS),
             shots,
+            mk14_shots: Vec::new(),
+            mk14_mechanical: None,
+            mk14_rng: 0xB314_0A17,
+            mk14_next: 0,
+            weapon_switch: None,
             ak47_mechanical,
             shot_rng: 0xA341_316C,
             magazine_release,
@@ -294,10 +304,33 @@ impl WeaponAudioEngine {
 
         // These flags are edge-triggered by the Rust fixed-step simulation.
         // The listener pose is also refreshed independently on every FPS frame.
-        if flags & 0x01 != 0 {
+        use crate::RifleReportRoute;
+        let route = crate::rifle_report_route(flags, !self.mk14_shots.is_empty());
+        if route == RifleReportRoute::Mk14Recording {
+            let shot = self.mk14_shots[self.mk14_next].clone();
+            self.mk14_next = (self.mk14_next + 1) % self.mk14_shots.len();
+            // Prepared recordings use their own onset, not the AK offset.
+            let settings = StaticSoundSettings::new().volume(gain_to_decibels(
+                crate::local_report_mix(false, 0.0).direct_gain,
+            ));
+            let _ = self.local_report_track.play(shot.with_settings(settings));
+        }
+        if flags & 0x800 != 0 {
+            if let Some(sample) = self.weapon_switch.clone() {
+                let _ = self.local_report_track.play(sample);
+            }
+        }
+        if matches!(
+            route,
+            RifleReportRoute::AkBank | RifleReportRoute::Mk14LegacyBank
+        ) {
+            let rng = if route == RifleReportRoute::Mk14LegacyBank {
+                &mut self.mk14_rng
+            } else {
+                &mut self.shot_rng
+            };
             let indoors = self.listener_room(pose).kind != RoomKind::Outdoor;
-            if let Some(selected) =
-                crate::next_rifle_report_variant(&mut self.shot_rng, self.shots.len(), indoors)
+            if let Some(selected) = crate::next_rifle_report_variant(rng, self.shots.len(), indoors)
             {
                 let shot = self.shots[selected].clone();
                 // Do not layer the metallic click on top of every muzzle report:
@@ -323,7 +356,14 @@ impl WeaponAudioEngine {
         if flags & 0x08 != 0 {
             self.reload_track
                 .set_position(Vec3::from_array(pose.reload), Tween::default());
-            let click = self.ak47_mechanical.clone().volume(gain_to_decibels(0.34));
+            let sample = if flags & (1 << 22) != 0 {
+                self.mk14_mechanical
+                    .as_ref()
+                    .unwrap_or(&self.ak47_mechanical)
+            } else {
+                &self.ak47_mechanical
+            };
+            let click = sample.clone().volume(gain_to_decibels(0.34));
             let _ = self.reload_track.play(click);
         }
         if flags & 0x20 != 0 {
@@ -585,6 +625,47 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
 
     *lock_audio_engine() = Some(engine);
     1
+}
+
+/// Install both CC0 report variants and switch cue after all decode successfully.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeInstallCc0WeaponAudioV3(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    report: JByteArray<'_>,
+    alternate: JByteArray<'_>,
+    switch_cue: JByteArray<'_>,
+    mechanical: JByteArray<'_>,
+) -> jboolean {
+    let decode = |env: &mut JNIEnv<'_>, input: &JByteArray<'_>| {
+        let bytes = byte_array(env, input).ok()?;
+        if bytes.len() > 2 * 1024 * 1024 {
+            return None;
+        }
+        decode_sound(bytes).ok()
+    };
+    let Some(report) = decode(&mut env, &report) else {
+        return 0;
+    };
+    let Some(alternate) = decode(&mut env, &alternate) else {
+        return 0;
+    };
+    let Some(switch_cue) = decode(&mut env, &switch_cue) else {
+        return 0;
+    };
+    let mechanical = decode(&mut env, &mechanical)
+        .filter(|sample| sample.duration().as_secs_f64() >= 0.95)
+        .map(|sample| sample.slice(0.22..0.95));
+    if let Some(engine) = lock_audio_engine().as_mut() {
+        engine.mk14_mechanical = mechanical;
+        engine.mk14_shots = vec![report, alternate];
+        engine.mk14_next = 0;
+        engine.weapon_switch = Some(switch_cue);
+        1
+    } else {
+        0
+    }
 }
 
 /// Update the Rust acoustic grid from the authoritative FPS level collision snapshot.

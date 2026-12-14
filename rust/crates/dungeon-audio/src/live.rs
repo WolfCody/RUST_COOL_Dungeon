@@ -7,8 +7,8 @@ pub const SAMPLE_RATE: u32 = 24_000;
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 #[repr(u32)]
 pub enum Cue {
-    Parry = 1024,
-    Counter = 2048,
+    Parry = 1 << 20,
+    Counter = 1 << 21,
     ShelfHit = 4096,
     ShelfBreak = 8192,
     LiftArrive = 16384,
@@ -128,7 +128,7 @@ mod tests {
     #[test]
     fn flags_ignore_legacy_events_and_metadata() {
         for cue in Cue::ALL {
-            assert!(!cue.triggered(1023 | (31 << 15)));
+            assert!(!cue.triggered(4095 | (31 << 15)));
             assert!(cue.triggered(cue as u32));
         }
         assert!(!Cue::ShelfHit.triggered(4096 | 8192));

@@ -9,6 +9,9 @@ description = "Platform-independent pseudo-3D projection and depth-ordering prim
 [lib]
 path = "src/lib.rs"
 
+[features]
+parallel-model-load = []
+
 [dependencies]
 dungeon-core = { path = "../dungeon-core" }
 gltf = { version = "1.4.1", default-features = false, features = ["utils", "names", "extras"] }
