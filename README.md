@@ -1,4 +1,4 @@
-# RUST COOL Dungeon
+# Rust Dungeon
 
 An independent fan-made game project in development: a **fast, hardcore, real-time first-person shooter** with an original gritty retro-horror 3D presentation and chaotic dungeon encounters. **Android is the only supported application platform.** The repository still contains inherited Shattered Pixel Dungeon Java code while the Rust runtime and campaign migration are in progress; see the [licensing and clean-rewrite plan](docs/LICENSING_AND_CLEAN_REWRITE.md).
 
