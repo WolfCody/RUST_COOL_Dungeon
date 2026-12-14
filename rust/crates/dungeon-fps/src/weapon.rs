@@ -34,6 +34,50 @@ pub const SAIGA12_GAMEPLAY_PROFILE: WeaponSpec = WeaponSpec {
     shell_by_shell_reload: false,
 };
 
+/// Fictional game-balance profiles for the imported sidearms and marksman rifle.
+/// These are not physical measurements.
+pub const MAKAROV_GAMEPLAY_PROFILE: WeaponSpec = WeaponSpec {
+    magazine_capacity: 8,
+    rounds_per_minute: 240,
+    reload_seconds: 1.5,
+    report_loudness: 0.64,
+    recoil_per_shot: 0.065,
+    max_recoil: 0.32,
+    recoil_recovery_per_second: 0.75,
+    semi_automatic: true,
+    pellets_per_shot: 1,
+    spread_radians: 0.006,
+    shell_by_shell_reload: false,
+};
+
+pub const DESERT_EAGLE_GAMEPLAY_PROFILE: WeaponSpec = WeaponSpec {
+    magazine_capacity: 7,
+    rounds_per_minute: 150,
+    reload_seconds: 1.9,
+    report_loudness: 0.95,
+    recoil_per_shot: 0.20,
+    max_recoil: 0.64,
+    recoil_recovery_per_second: 0.58,
+    semi_automatic: true,
+    pellets_per_shot: 1,
+    spread_radians: 0.004,
+    shell_by_shell_reload: false,
+};
+
+pub const MK14_GAMEPLAY_PROFILE: WeaponSpec = WeaponSpec {
+    magazine_capacity: 20,
+    rounds_per_minute: 300,
+    reload_seconds: 2.5,
+    report_loudness: 0.94,
+    recoil_per_shot: 0.12,
+    max_recoil: 0.50,
+    recoil_recovery_per_second: 0.64,
+    semi_automatic: true,
+    pellets_per_shot: 1,
+    spread_radians: 0.002,
+    shell_by_shell_reload: false,
+};
+
 /// Compatibility name retained for existing AK-pattern callers.
 pub const AK47_GAMEPLAY_PROFILE: WeaponSpec = AK102_GAMEPLAY_PROFILE;
 

@@ -537,6 +537,12 @@ impl FpsRuntime {
         core::mem::replace(&mut self.weapon, weapon)
     }
 
+    /// Update the game-balance damage for the selected weapon.
+    /// The range and status modifiers remain in the existing combat resolver.
+    pub fn set_weapon_damage(&mut self, damage: u16) {
+        self.combat_profile.damage = damage.max(1);
+    }
+
     /// Add reserve rounds to whichever weapon is currently active.
     pub fn add_reserve_ammo(&mut self, amount: u16) -> u16 {
         self.weapon.add_reserve_ammo(amount)
