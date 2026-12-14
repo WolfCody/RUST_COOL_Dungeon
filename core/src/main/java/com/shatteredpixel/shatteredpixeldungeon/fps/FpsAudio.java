@@ -8,11 +8,6 @@ import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
 
 import java.io.IOException;
-import java.io.ByteArrayOutputStream;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 
 /**
@@ -76,64 +71,26 @@ public final class FpsAudio implements AutoCloseable {
     }
 
     private void installBundledCc0WeaponAudio() {
-        FileHandle file = Gdx.files.internal("fps_audio/rust_dungeon_cc0_audio.zip");
-        if (!file.exists()) {
-            if (Gdx.app != null) Gdx.app.log("FpsAudio", "CC0 weapon archive absent; using existing report");
-            return;
-        }
-        byte[] report = null;
-        byte[] switchCue = null;
-        try (ZipInputStream zip = new ZipInputStream(file.read())) {
-            ZipEntry entry;
-            int entries = 0;
-            while ((entry = zip.getNextEntry()) != null) {
-                if (++entries > 8) throw new IOException("Too many CC0 archive entries");
-                String name = entry.getName();
-                if ("fps_audio/mk14_report.wav".equals(name)) {
-                    if (report != null) throw new IOException("Duplicate Mk14 report");
-                    report = readCc0Wave(zip, "60d1dcb4c3a1f348134c387e10ac1dc5b11578daa8b76ff1f1eea854ed221689");
-                } else if ("fps_audio/weapon_switch.wav".equals(name)) {
-                    if (switchCue != null) throw new IOException("Duplicate switch cue");
-                    switchCue = readCc0Wave(zip, "b09f72728559341ddc4558f369feb452ec29dfa8985423fcf2056f8fde2bea32");
-                } else if ("manifest.json".equals(name)) {
-                    readBoundedEntry(zip, 16 * 1024);
-                } else {
-                    throw new IOException("Unexpected CC0 archive entry");
-                }
-                zip.closeEntry();
-            }
-            if (report == null || switchCue == null || !bridge.installNativeCc0WeaponAudio(report, switchCue)) {
-                throw new IOException("CC0 weapon archive incomplete or rejected by Rust");
+        try {
+            byte[] report = readCc0Wave("mk14_report.wav", 567472);
+            byte[] alternate = readCc0Wave("mk14_report_soft_ping.wav", 391540);
+            byte[] switchCue = readCc0Wave("weapon_switch.wav", 135428);
+            if (!bridge.installNativeCc0WeaponAudio(report, alternate, switchCue)) {
+                throw new IOException("CC0 weapon audio rejected by Rust");
             }
         } catch (IOException | RuntimeException error) {
-            if (Gdx.app != null) Gdx.app.error("FpsAudio", "CC0 weapon archive rejected; keeping existing audio", error);
+            if (Gdx.app != null) Gdx.app.error("FpsAudio", "CC0 weapon audio rejected; keeping existing audio", error);
         }
     }
 
-    private static byte[] readBoundedEntry(ZipInputStream zip, int limit) throws IOException {
-        ByteArrayOutputStream output = new ByteArrayOutputStream();
-        byte[] buffer = new byte[8192];
-        int count;
-        while ((count = zip.read(buffer)) != -1) {
-            if (output.size() + count > limit) throw new IOException("CC0 audio entry too large");
-            output.write(buffer, 0, count);
+    private static byte[] readCc0Wave(String name, int expectedLength) throws IOException {
+        FileHandle file = Gdx.files.internal("fps_audio/" + name);
+        if (!file.exists() || file.length() != expectedLength) {
+            throw new IOException("Missing or unexpected CC0 WAV: " + name);
         }
-        return output.toByteArray();
-    }
-
-    private static byte[] readCc0Wave(ZipInputStream zip, String expected) throws IOException {
-        byte[] wave = readBoundedEntry(zip, 2 * 1024 * 1024);
-        if (!isPcmWave(wave)) throw new IOException("Invalid CC0 WAV");
-        try {
-            byte[] digest = MessageDigest.getInstance("SHA-256").digest(wave);
-            StringBuilder hex = new StringBuilder(64);
-            for (byte b : digest) {
-                int value = b & 255;
-                hex.append(Character.forDigit(value >>> 4, 16)).append(Character.forDigit(value & 15, 16));
-            }
-            if (!expected.equals(hex.toString())) throw new IOException("CC0 WAV hash mismatch");
-        } catch (NoSuchAlgorithmException error) {
-            throw new IOException("SHA-256 unavailable", error);
+        byte[] wave = file.readBytes();
+        if (wave.length != expectedLength || !isPcmWave(wave)) {
+            throw new IOException("Invalid CC0 WAV: " + name);
         }
         return wave;
     }

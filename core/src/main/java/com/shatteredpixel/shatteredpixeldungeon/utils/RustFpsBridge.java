@@ -530,12 +530,12 @@ public final class RustFpsBridge implements AutoCloseable {
     }
 
     /** Optional bundled CC0 cues; failure leaves the original mixer active. */
-    public boolean installNativeCc0WeaponAudio(byte[] report, byte[] switchCue) {
-        if (!nativeAudioAvailable || report == null || switchCue == null) {
+    public boolean installNativeCc0WeaponAudio(byte[] report, byte[] alternate, byte[] switchCue) {
+        if (!nativeAudioAvailable || report == null || alternate == null || switchCue == null) {
             return false;
         }
         try {
-            return nativeInstallCc0WeaponAudio(report, switchCue);
+            return nativeInstallCc0WeaponAudioV2(report, alternate, switchCue);
         } catch (LinkageError | RuntimeException error) {
             if (Gdx.app != null) {
                 Gdx.app.error("RustFpsBridge", "Optional CC0 weapon audio unavailable", error);
@@ -639,7 +639,7 @@ public final class RustFpsBridge implements AutoCloseable {
             byte[] shotgunCasing, byte[] footstepOne, byte[] footstepTwo, byte[] footstepThree,
             byte[] footstepFour, byte[] footstepFive, byte[] footstepSix,
             byte[] reload, byte[] mechanicalClick);
-    private static native boolean nativeInstallCc0WeaponAudio(byte[] report, byte[] switchCue);
+    private static native boolean nativeInstallCc0WeaponAudioV2(byte[] report, byte[] alternate, byte[] switchCue);
     private static native void nativeUpdateAudioAcousticGrid(
             int width, int height, boolean[] solid);
     private static native void nativeUpdateAudioListenerPose(

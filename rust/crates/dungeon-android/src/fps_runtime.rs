@@ -1041,8 +1041,9 @@ impl AndroidFpsSession {
     }
 
     fn switch_weapon(&mut self) {
+        let previous_events = self.frame_event_flags;
         self.select_weapon(self.active_weapon.next());
-        self.frame_event_flags |= EVENT_WEAPON_SWITCH;
+        self.frame_event_flags |= previous_events | EVENT_WEAPON_SWITCH;
     }
 
     fn select_weapon(&mut self, kind: ViewmodelKind) {
