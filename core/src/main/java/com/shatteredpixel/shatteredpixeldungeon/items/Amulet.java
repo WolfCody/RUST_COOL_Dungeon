@@ -31,8 +31,11 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.AscensionChallenge;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.AmuletScene;
+import com.shatteredpixel.shatteredpixeldungeon.scenes.RustFpsScene;
+import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
 import com.watabou.noosa.Game;
+import com.watabou.utils.Callback;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -64,7 +67,7 @@ public class Amulet extends Item {
 		super.execute( hero, action );
 
 		if (action.equals(AC_END)) {
-			showAmuletScene( false );
+			showAmuletScene(false, false);
 		}
 	}
 	
@@ -76,6 +79,22 @@ public class Amulet extends Item {
 				Statistics.amuletObtained = true;
 				hero.spend(-hero.cooldown());
 
+				if (RustFpsScene.hostsCampaignPickup()) {
+					// FPS does not advance the original actor queue. Wait one render
+					// callback so the original heap has been removed before saving.
+					final Level floor = Dungeon.level;
+					Game.runOnRenderThread(new Callback() {
+						@Override public void call() {
+							if (Dungeon.level == floor && Dungeon.hero == hero && hero.isAlive()
+									&& !Game.switchingScene()
+									&& hero.belongings.getItem(Amulet.class) != null) {
+								showAmuletScene(true, RustFpsScene.hostsCampaignPickup());
+							}
+						}
+					});
+					return true;
+				}
+
 				//delay with an actor here so pickup behaviour can fully process.
 				Actor.add(new Actor(){
 
@@ -86,7 +105,7 @@ public class Amulet extends Item {
 					@Override
 					protected boolean act() {
 						Actor.remove(this);
-						showAmuletScene( true );
+						showAmuletScene(true, false);
 						return false;
 					}
 				});
@@ -98,8 +117,9 @@ public class Amulet extends Item {
 		}
 	}
 	
-	private void showAmuletScene( boolean showText ) {
+	private void showAmuletScene(boolean showText, boolean continueInFps) {
 		AmuletScene.noText = !showText;
+		AmuletScene.continueInFps = continueInFps;
 		Game.switchScene( AmuletScene.class, new Game.SceneChangeCallback() {
 			@Override
 			public void beforeCreate() {

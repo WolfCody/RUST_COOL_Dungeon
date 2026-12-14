@@ -24,6 +24,8 @@ import com.shatteredpixel.shatteredpixeldungeon.items.Gold;
 import com.shatteredpixel.shatteredpixeldungeon.items.food.Food;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
+import com.shatteredpixel.shatteredpixeldungeon.items.keys.Key;
+import com.shatteredpixel.shatteredpixeldungeon.journal.Notes;
 import com.shatteredpixel.shatteredpixeldungeon.items.bags.Bag;
 import com.shatteredpixel.shatteredpixeldungeon.items.OperatorRadio;
 import com.shatteredpixel.shatteredpixeldungeon.items.RadioMedkit;
@@ -150,6 +152,8 @@ public final class RustFpsScene extends PixelScene {
     private boolean leanRightHeld;
     private boolean inventoryOpen;
     private int backpackScrollOffset;
+    private int backpackFloorKeys;
+    private final FpsCampaignPickup campaignPickup = new FpsCampaignPickup();
     private Bag backpackView;
     private final java.util.ArrayList<Bag> backpackBagStack = new java.util.ArrayList<>();
     private int selectedBackpackIndex = -1;
@@ -216,6 +220,18 @@ public final class RustFpsScene extends PixelScene {
         if (scene != null && scene.bridge != null && scene.activeLevelSnapshot != null) {
             launchFpsAfterGeneratedFloor = true;
         }
+    }
+
+    /** Reuse the normal campaign reload, but re-enter FPS after the amulet choice. */
+    static void resumeAfterAmuletScene() {
+        launchFpsAfterGeneratedFloor = true;
+    }
+
+    /** True only when the live original floor is hosted by FPS, not by GameScene. */
+    public static boolean hostsCampaignPickup() {
+        RustFpsScene scene = activeCampaignScene;
+        return scene != null && Game.scene() == scene && scene.bridge != null
+                && scene.activeLevelSnapshot != null && scene.activeLevelSnapshot.isCurrentFloor();
     }
 
     /** Called once the real dungeon floor has completed generation. */
@@ -723,6 +739,12 @@ public final class RustFpsScene extends PixelScene {
             selectedBackpackIndex = -1;
             backpackScrollOffset = 0;
             backpackStatus = "SELECT AN ITEM";
+            backpackFloorKeys = 0;
+            if (backpackView != null && activeLevelSnapshot != null && Dungeon.branch == 0) {
+                for (Notes.Record record : Notes.getRecords(Dungeon.depth)) {
+                    if (record instanceof Notes.KeyRecord) backpackFloorKeys += record.quantity();
+                }
+            }
         } else {
             backpackBagStack.clear();
             backpackView = null;
@@ -1210,18 +1232,20 @@ public final class RustFpsScene extends PixelScene {
         final String label;
         final LevelTransition transition;
         final FpsDungeonInteraction dungeonInteraction;
+        final Item pickup;
 
         FpsInteractionTarget(int cell, int kind, String label, LevelTransition transition) {
-            this(cell, kind, label, transition, null);
+            this(cell, kind, label, transition, null, null);
         }
 
         FpsInteractionTarget(int cell, int kind, String label, LevelTransition transition,
-                             FpsDungeonInteraction dungeonInteraction) {
+                             FpsDungeonInteraction dungeonInteraction, Item pickup) {
             this.cell = cell;
             this.kind = kind;
             this.label = label;
             this.transition = transition;
             this.dungeonInteraction = dungeonInteraction;
+            this.pickup = pickup;
         }
     }
 
@@ -1245,11 +1269,15 @@ public final class RustFpsScene extends PixelScene {
                     INTERACTION_CAR, vehicleText("enter"), null);
         }
 
+        int facing = bridge == null ? -1 : bridge.facingCell();
+        FpsInteractionTarget key = reachableKeyTarget(facing);
+        if (key != null) return key;
+
         // Rust's grid-DDA is authoritative for the first cell crossed by
         // the camera ray. Do not approximate this again with a Java look-ahead
         // distance: that can select the player's own cell near tile boundaries.
         if (bridge != null) {
-            int frontCell = bridge.facingCell();
+            int frontCell = facing;
             long cellCount = (long)activeLevelSnapshot.width * activeLevelSnapshot.height;
             if (frontCell >= 0 && (long)frontCell < cellCount) {
                 FpsInteractionTarget target = interactionTargetAt(frontCell);
@@ -1261,6 +1289,21 @@ public final class RustFpsScene extends PixelScene {
         // A wide stair landing or a heap under the player's feet can still be
         // activated when no supported target occupies the forward cell.
         return interactionTargetAt(Dungeon.hero.pos);
+    }
+
+    private FpsInteractionTarget reachableKeyTarget(int frontCell) {
+        int ownCell = Dungeon.hero.pos;
+        Item item = campaignPickup.select(Dungeon.level.heaps.get(frontCell));
+        if (item instanceof Key) return pickupTarget(frontCell, item);
+        if (ownCell == frontCell) return null;
+        item = campaignPickup.select(Dungeon.level.heaps.get(ownCell));
+        return item instanceof Key ? pickupTarget(ownCell, item) : null;
+    }
+
+    private FpsInteractionTarget pickupTarget(int cell, Item item) {
+        return new FpsInteractionTarget(cell, INTERACTION_PICKUP,
+                Messages.get(RustFpsScene.class, item instanceof Key ? "take_key" : "take_item"),
+                null, null, item);
     }
 
     private FpsInteractionTarget interactionTargetAt(int cell) {
@@ -1285,20 +1328,18 @@ public final class RustFpsScene extends PixelScene {
         FpsDungeonInteraction dungeonInteraction = FpsDungeonInteraction.at(cell);
         if (dungeonInteraction != null) {
             return new FpsInteractionTarget(cell, INTERACTION_DUNGEON_UI,
-                    dungeonInteraction.label(), null, dungeonInteraction);
+                    dungeonInteraction.label(), null, dungeonInteraction, null);
         }
         Heap heap = level.heaps.get(cell);
         if (heap != null && !heap.hidden) {
             if (level instanceof SurfaceTownLevel && heap.type == Heap.Type.FOR_SALE
-                    && heap.size() > 0 && isFpsSafePickup(heap.peek())
+                    && heap.size() > 0 && campaignPickup.supports(heap.peek())
                     && ((SurfaceTownLevel)level).merchantCell() >= 0) {
                 return new FpsInteractionTarget(cell, INTERACTION_BUY,
                         "КУПИТЬ " + Shopkeeper.sellPrice(heap.peek()), null);
             }
-            if (heap.type == Heap.Type.HEAP && heap.size() > 0
-                    && isFpsSafePickup(heap.peek())) {
-                return new FpsInteractionTarget(cell, INTERACTION_PICKUP, "ПОДНЯТЬ", null);
-            }
+            Item pickup = campaignPickup.select(heap);
+            if (pickup != null) return pickupTarget(cell, pickup);
             // Empty chests are still real world objects. Use Hero's original key,
             // cursed-key and Heap.open rules; never spawn Java-only Wraiths here.
             if (Dungeon.hero.canOpenChestForFps(cell)) {
@@ -1328,40 +1369,6 @@ public final class RustFpsScene extends PixelScene {
         }
         return null;
     }
-
-    /**
-     * Restrict pickup to the normal Item/EquipableItem pipeline and the small
-     * set of special overrides audited for sprite-null safety. Unreviewed
-     * one-off pickup overrides stay hidden until their presentation effects
-     * have their own null guards.
-     */
-    private boolean isFpsSafePickup(Item item) {
-        if (item == null) {
-            return false;
-        }
-        try {
-            Class<?> owner = item.getClass()
-                    .getMethod("doPickUp", Hero.class, int.class)
-                    .getDeclaringClass();
-            if (owner == Item.class || owner == EquipableItem.class) {
-                return true;
-            }
-            String name = owner.getName();
-            return name.equals("com.shatteredpixel.shatteredpixeldungeon.items.Gold")
-                    || name.equals("com.shatteredpixel.shatteredpixeldungeon.items.Dewdrop")
-                    || name.equals("com.shatteredpixel.shatteredpixeldungeon.items.EnergyCrystal")
-                    || name.equals("com.shatteredpixel.shatteredpixeldungeon.items.LostBackpack")
-                    || name.equals("com.shatteredpixel.shatteredpixeldungeon.items.bombs.Bomb$DoubleBomb")
-                    || name.equals("com.shatteredpixel.shatteredpixeldungeon.items.keys.Key")
-                    || name.equals("com.shatteredpixel.shatteredpixeldungeon.items.journal.Guidebook")
-                    || name.equals("com.shatteredpixel.shatteredpixeldungeon.items.journal.DocumentPage")
-                    || name.equals("com.shatteredpixel.shatteredpixeldungeon.items.quest.DwarfToken")
-                    || name.equals("com.shatteredpixel.shatteredpixeldungeon.items.artifacts.DriedRose$Petal");
-        } catch (NoSuchMethodException error) {
-            return false;
-        }
-    }
-
 
     private void updateInteractionLabel(float[] state) {
         if (interactionLabel == null) {
@@ -1425,7 +1432,7 @@ public final class RustFpsScene extends PixelScene {
             if (!(Dungeon.level instanceof SurfaceTownLevel)
                     || ((SurfaceTownLevel)Dungeon.level).merchantCell() < 0
                     || heap == null || heap.hidden || heap.type != Heap.Type.FOR_SALE
-                    || heap.size() == 0 || !isFpsSafePickup(heap.peek())) return false;
+                    || heap.size() == 0 || !campaignPickup.supports(heap.peek())) return false;
             Item item = heap.peek();
             int price = Shopkeeper.sellPrice(item);
             if (Dungeon.gold < price) {
@@ -1443,15 +1450,23 @@ public final class RustFpsScene extends PixelScene {
         }
 
         if (target.kind == INTERACTION_PICKUP) {
-            Heap heap = Dungeon.level.heaps.get(target.cell);
-            if (heap == null || heap.type != Heap.Type.HEAP || heap.size() <= 0) {
+            if (bridge == null || (target.cell != Dungeon.hero.pos
+                    && target.cell != bridge.facingCell())) return false;
+            Level floor = Dungeon.level;
+            Heap heap = floor.heaps.get(target.cell);
+            Item item = campaignPickup.select(heap);
+            if (item == null || target.pickup != item) return false;
+            String name = item.name();
+            if (!item.doPickUp(Dungeon.hero, target.cell)) {
+                showFpsHudFeedback(Messages.get(RustFpsScene.class, "pickup_failed", name));
                 return false;
             }
-            Item item = heap.peek();
-            if (!isFpsSafePickup(item) || !item.doPickUp(Dungeon.hero, target.cell)) {
-                return false;
-            }
-            heap.pickUp();
+            // Remove the accepted instance only, not the top of a pile that
+            // might also contain salvage or have changed during its callback.
+            if (floor == Dungeon.level && floor.heaps.get(target.cell) == heap
+                    && heap.items.contains(item)) heap.remove(item);
+            showFpsHudFeedback(Messages.get(RustFpsScene.class,
+                    item instanceof Key ? "key_in_journal" : "item_collected", name));
             return true;
         }
 
@@ -1464,7 +1479,11 @@ public final class RustFpsScene extends PixelScene {
         }
 
         if (target.kind == INTERACTION_UNLOCK) {
-            return Dungeon.hero.unlockDoorForFps(target.cell);
+            boolean bossExit = Dungeon.level.map[target.cell] == Terrain.LOCKED_EXIT;
+            boolean unlocked = Dungeon.hero.unlockDoorForFps(target.cell);
+            if (bossExit) showFpsHudFeedback(Messages.get(RustFpsScene.class,
+                    unlocked ? "boss_exit_unlocked" : "boss_exit_needs_key"));
+            return unlocked;
         }
 
         if (target.kind == INTERACTION_TRANSITION) {
@@ -2269,6 +2288,7 @@ public final class RustFpsScene extends PixelScene {
 
         // The Rust controller owns yaw, recoil and the exact forward-vector convention.
         int facingCell = bridge.facingCell();
+        if (reachableKeyTarget(facingCell) != null) return -1;
         if (facingCell >= 0 && (long)facingCell < cellCount
                 && supportsDirectFpsTransition(level, level.getTransition(facingCell))) {
             return facingCell;
@@ -2309,7 +2329,11 @@ public final class RustFpsScene extends PixelScene {
 
         switch (transition.type) {
             case REGULAR_EXIT:
-                return true;
+                // Boss exits can already have a LevelTransition while the
+                // staircase is still locked. Selection and execution must
+                // defer to the original Unlock/Notes key action first.
+                int gate = transition.cell();
+                return gate >= 0 && gate < level.length() && level.map[gate] != Terrain.LOCKED_EXIT;
             case REGULAR_ENTRANCE:
                 // The final ascent asks for confirmation through a GameScene window.
                 return !(level instanceof HallsBossLevel
@@ -3640,6 +3664,13 @@ public final class RustFpsScene extends PixelScene {
             shapes.rect(panelX, panelY, panelWidth, panelHeight);
             shapes.end();
 
+            boolean showJournalKeys = isRootBackpackView() && backpackFloorKeys > 0;
+            if (showJournalKeys) {
+                positionOverlayLabel(5, Messages.get(RustFpsScene.class, "pack_journal_keys",
+                        backpackFloorKeys), new FpsHudLayout.Rect(panelX / width,
+                        (height - panelY - panelHeight + 33.0f * uiScale) / height,
+                        panelWidth / width, 30.0f * uiScale / height));
+            }
             batch.setProjectionMatrix(hudCamera.combined);
             batch.begin();
             font.setColor(new Color(0.88f, 0.85f, 0.76f, 1.0f));
@@ -3653,10 +3684,12 @@ public final class RustFpsScene extends PixelScene {
                     panelX + panelWidth - (isRootBackpackView() ? 188.0f : 112.0f) * uiScale,
                     panelY + panelHeight - 29.0f * uiScale);
             font.setColor(new Color(0.48f, 0.49f, 0.46f, 1.0f));
-            font.draw(batch, backpackBagStack.isEmpty()
-                            ? "CAMPAIGN PACK + EQUIPPED GEAR  /  SWIPE TO SCROLL"
-                            : "CONTAINER CONTENTS  /  SWIPE TO SCROLL",
-                    panelX + 22.0f * uiScale, panelY + panelHeight - 52.0f * uiScale);
+            if (!showJournalKeys) {
+                font.draw(batch, backpackBagStack.isEmpty()
+                                ? "CAMPAIGN PACK + EQUIPPED GEAR  /  SWIPE TO SCROLL"
+                                : "CONTAINER CONTENTS  /  SWIPE TO SCROLL",
+                        panelX + 22.0f * uiScale, panelY + panelHeight - 52.0f * uiScale);
+            }
 
             for (int row = 0; row < visibleRows; row++) {
                 int i = backpackScrollOffset + row;
