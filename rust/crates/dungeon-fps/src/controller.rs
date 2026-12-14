@@ -1047,8 +1047,7 @@ mod tests {
                 .unwrap()
                 .with_chasm_tiles(&tiles);
             let config = ControllerConfig::default();
-            let mut player =
-                PlayerController::new(Vec2::new(3.5, 2.75), 0.0, config).unwrap();
+            let mut player = PlayerController::new(Vec2::new(3.5, 2.75), 0.0, config).unwrap();
             player.velocity = Vec2::new(0.0, config.sprint_speed);
             for tick in 0..120 {
                 player
