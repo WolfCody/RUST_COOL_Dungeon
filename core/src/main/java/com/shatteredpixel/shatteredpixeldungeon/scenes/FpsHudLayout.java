@@ -12,6 +12,7 @@ final class FpsHudLayout {
     static final Rect LEAN_LEFT = new Rect(0.026f, 0.605f, 0.104f, 0.103f);
     static final Rect LEAN_RIGHT = new Rect(0.143f, 0.605f, 0.104f, 0.103f);
     static final Rect SWITCH = new Rect(0.714f, 0.528f, 0.136f, 0.099f);
+    static final Rect PARRY = new Rect(0.714f, 0.419f, 0.136f, 0.098f);
     static final Rect JUMP = new Rect(0.865f, 0.419f, 0.111f, 0.098f);
     static final Rect LIGHT = new Rect(0.865f, 0.528f, 0.111f, 0.099f);
     static final Rect INTERACT = new Rect(0.714f, 0.638f, 0.136f, 0.099f);

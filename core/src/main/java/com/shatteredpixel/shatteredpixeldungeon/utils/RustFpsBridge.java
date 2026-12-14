@@ -97,7 +97,14 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int CHASM_DESTINATION = CHASM_DARKNESS + 1;
     public static final int FLASHLIGHT_ORIGIN = CHASM_DESTINATION + 1;
     public static final int FLASHLIGHT_RANGE = FLASHLIGHT_ORIGIN + 3;
-    public static final int STATE_FLOATS = FLASHLIGHT_RANGE + 1;
+    public static final int GROCERY_ACTION = FLASHLIGHT_RANGE + 1;
+    public static final int GROCERY_MASK = GROCERY_ACTION + 1;
+    public static final int GROCERY_SAFE_CELL = GROCERY_MASK + 1;
+    public static final int GROCERY_CLEARED = GROCERY_SAFE_CELL + 1;
+    public static final int PARRY_STATUS = GROCERY_CLEARED + 1;
+    public static final int LIFT_ACTION = PARRY_STATUS + 1;
+    public static final int LIFT_HEIGHT = LIFT_ACTION + 1;
+    public static final int STATE_FLOATS = LIFT_HEIGHT + 1;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
@@ -186,11 +193,11 @@ public final class RustFpsBridge implements AutoCloseable {
         if (levelSnapshot == null) {
             backpackNames = new String[0];
             RuntimeDiagnostics.mark("RustFpsBridge: nativeCreate training arena");
-            handle = nativeCreate();
+            handle = nativeCreateV2(SPDSettings.wolfLive());
         } else {
             backpackNames = levelSnapshot.backpackNames.clone();
             RuntimeDiagnostics.mark("RustFpsBridge: nativeCreateFromLevel campaign snapshot");
-            handle = nativeCreateFromLevel(
+            handle = nativeCreateFromLevelV2(
                     levelSnapshot.width,
                     levelSnapshot.height,
                     levelSnapshot.entranceCell,
@@ -218,7 +225,7 @@ public final class RustFpsBridge implements AutoCloseable {
                     levelSnapshot.itemData,
                     levelSnapshot.backpackData,
                     String.join("\n", levelSnapshot.backpackNames),
-                    levelSnapshot.playerStatusEffects);
+                    levelSnapshot.playerStatusEffects, SPDSettings.wolfLive());
         }
         if (handle == 0L) {
             throw new IllegalStateException("Rust FPS runtime did not create a session");
@@ -335,7 +342,7 @@ public final class RustFpsBridge implements AutoCloseable {
                      float[] enemyAttackRollMultipliers) {
         step(deltaSeconds, moveForward, moveRight, lookX, lookY, leanAxis, sprint,
                 triggerHeld, reloadPressed, flashlightTogglePressed, weaponSwitchPressed,
-                false, false, playerDefenseSkill, playerDefenseRollMultiplier,
+                false, false, false, false, false, playerDefenseSkill, playerDefenseRollMultiplier,
                 enemyAttackRollMultipliers);
     }
 
@@ -343,10 +350,12 @@ public final class RustFpsBridge implements AutoCloseable {
                      float lookX, float lookY, float leanAxis, boolean sprint,
                      boolean triggerHeld, boolean reloadPressed, boolean flashlightTogglePressed,
                      boolean weaponSwitchPressed, boolean jumpPressed, boolean allowChasm,
+                     boolean parry, boolean lift, boolean shelf,
                      int playerDefenseSkill, float playerDefenseRollMultiplier,
                      float[] enemyAttackRollMultipliers) {
         requireOpen();
-        final int verticalInput = (jumpPressed ? 1 : 0) | (allowChasm ? 2 : 0);
+        final int verticalInput = (jumpPressed ? 1 : 0) | (allowChasm ? 2 : 0)
+                | (parry ? 4 : 0) | (lift ? 8 : 0) | (shelf ? 16 : 0);
         int diagnosticStep = diagnosticStepCount + 1;
         boolean checkpoint = diagnosticStep <= 8;
         if (checkpoint) {
@@ -666,15 +675,15 @@ public final class RustFpsBridge implements AutoCloseable {
             float maxSpeed, float throttle, boolean impact, float volume);
     private static native void nativeSuspendVehicleAudio();
     private static native void nativeShutdownAudio();
-    private static native long nativeCreate();
-    private static native long nativeCreateFromLevel(int width, int height,
+    private static native long nativeCreateV2(boolean live);
+    private static native long nativeCreateFromLevelV2(int width, int height,
             int entranceCell, int exitCell, long worldSeed, int depth, int branch,
             float playerX, float playerY, float playerYaw, int playerHp, int playerMaxHp,
             float[] floorHeights, float[] ceilingHeights,
             int[] stairDirections, int[] stairStepCounts, float[] stairRisePerSteps,
             boolean[] solid, boolean[] ballisticaSolid, boolean[] passable, boolean[] avoid,
             int[] staticOccupiedCells, int[] tileTypes, int[] enemyData, int[] itemData,
-            int[] backpackData, String backpackNames, float[] playerStatusEffects);
+            int[] backpackData, String backpackNames, float[] playerStatusEffects, boolean live);
     private static native int nativeAk47TriangleCount();
     private static native long nativeDoorPanelVersion(long handle);
     private static native boolean nativeCopyDoorPanelData(long handle, float[] output);

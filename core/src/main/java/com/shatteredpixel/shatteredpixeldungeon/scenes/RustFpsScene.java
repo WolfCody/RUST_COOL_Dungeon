@@ -147,6 +147,24 @@ public final class RustFpsScene extends PixelScene {
     private final FpsFireInput fireInput = new FpsFireInput();
     private boolean reloadPressed;
     private boolean jumpPressed;
+    private boolean parryPressed;
+    private boolean live;
+    private final java.util.BitSet clearedShelves = new java.util.BitSet();
+    private int lastCleared;
+
+    private boolean showParry() {
+        return live && (activeLevelSnapshot == null || Dungeon.depth > 0);
+    }
+
+    // Only the snapshot and the acoustic copy inherit session-local clearance.
+    // Original Level cells must remain safe for saves and the 2D renderer.
+    private void applyShelfClearance() {
+        for (int i = clearedShelves.nextSetBit(0); i >= 0; i = clearedShelves.nextSetBit(i + 1)) {
+            activeLevelSnapshot.solid[i] = false;
+            activeLevelSnapshot.ballisticaSolid[i] = false;
+            activeLevelSnapshot.passable[i] = true;
+        }
+    }
     private boolean weaponSwitchPressed;
     private boolean flashlightTogglePressed;
     private boolean interactPressed;
@@ -619,6 +637,7 @@ public final class RustFpsScene extends PixelScene {
             throw new IllegalStateException("Rust refused the FPS mode transition");
         }
 
+        live = SPDSettings.wolfLive();
         activeLevelSnapshot = pendingLevelSnapshot;
         pendingLevelSnapshot = null;
         com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.create: constructing RustFpsBridge");
@@ -708,6 +727,7 @@ public final class RustFpsScene extends PixelScene {
         fireInput.clear();
         reloadPressed = false;
         jumpPressed = false;
+        parryPressed = false;
         weaponSwitchPressed = false;
         flashlightTogglePressed = false;
         interactPressed = false;
@@ -933,6 +953,8 @@ public final class RustFpsScene extends PixelScene {
                 && state[RustFpsBridge.PLAYER_LANDING_X] < 0f
                 ? nearestCampaignWalkableCell(state[RustFpsBridge.PLAYER_X],
                         state[RustFpsBridge.PLAYER_Y]) : -1;
+        int savedAisle = (int) state[RustFpsBridge.GROCERY_SAFE_CELL];
+        if (savedAisle > 0 && heroCell >= 0) heroCell = savedAisle;
         if (heroCell >= 0) {
             hero.pos = heroCell;
             if (GameScene.isGameSceneActive() && hero.sprite != null) {
@@ -1131,7 +1153,7 @@ public final class RustFpsScene extends PixelScene {
     private void applyCampaignCellEntry(Level level, Hero hero, int cell) {
         // A swept ground segment can graze a pit corner. Level.occupyCell
         // would start an immediate fall, bypassing the Rust jump and descent.
-        if (level.pit[cell]) return;
+        if (level.pit[cell] || clearedShelves.get(cell)) return;
         int previousCell = hero.pos;
         if (activeLevelSnapshot != null && previousCell >= 0 && previousCell < level.map.length
                 && level.map[previousCell] == Terrain.OPEN_DOOR && previousCell != cell) {
@@ -1214,6 +1236,7 @@ public final class RustFpsScene extends PixelScene {
         System.arraycopy(ballisticaFlags[1], 0, activeLevelSnapshot.passable, 0, solid.length);
         System.arraycopy(ballisticaFlags[2], 0, activeLevelSnapshot.avoid, 0, solid.length);
         activeLevelSnapshot.staticOccupiedCells = staticOccupiedCells;
+        applyShelfClearance();
 
         Hero hero = Dungeon.hero;
         bridge.syncCampaignSnapshot(playerX, playerY, Math.max(0, hero.HP),
@@ -1229,6 +1252,8 @@ public final class RustFpsScene extends PixelScene {
             int safeCell = nearestCampaignWalkableCell(
                     reconciled[RustFpsBridge.PLAYER_X],
                     reconciled[RustFpsBridge.PLAYER_Y]);
+            int aisle = (int) reconciled[RustFpsBridge.GROCERY_SAFE_CELL];
+            if (aisle > 0) safeCell = aisle;
             if (safeCell >= 0 && hero.pos != safeCell) {
                 hero.pos = safeCell;
                 if (GameScene.isGameSceneActive() && hero.sprite != null) {
@@ -1250,6 +1275,8 @@ public final class RustFpsScene extends PixelScene {
     private static final int INTERACTION_CAR = 9;
     private static final int INTERACTION_DUNGEON_UI = 10;
     private static final int INTERACTION_DARTS = 11;
+    private static final int INTERACTION_SHELF = 12;
+    private static final int INTERACTION_LIFT = 13;
 
     private static final class FpsInteractionTarget {
         final int cell;
@@ -1287,6 +1314,12 @@ public final class RustFpsScene extends PixelScene {
             return null;
         }
 
+        int lift = (int)state[RustFpsBridge.LIFT_ACTION];
+        if (live && lift > 0) {
+            return new FpsInteractionTarget(Dungeon.hero.pos, INTERACTION_LIFT,
+                    townText("lift_" + lift), null);
+        }
+
         if (activeLevelSnapshot.hasSurfaceCar() && !drivingSurfaceCar
                 && Math.hypot(state[RustFpsBridge.PLAYER_X] - 12f,
                         state[RustFpsBridge.PLAYER_Y] - activeLevelSnapshot.surfaceCarCenterY()) <= 3.0) {
@@ -1297,6 +1330,10 @@ public final class RustFpsScene extends PixelScene {
         int facing = bridge == null ? -1 : bridge.facingCell();
         FpsInteractionTarget key = reachableKeyTarget(facing);
         if (key != null) return key;
+        int shelf = (int)state[RustFpsBridge.GROCERY_ACTION];
+        if (live && shelf > 0) {
+            return new FpsInteractionTarget(shelf, INTERACTION_SHELF, townText("shelf"), null);
+        }
 
         // Rust's grid-DDA is authoritative for the first cell crossed by
         // the camera ray. Do not approximate this again with a Java look-ahead
@@ -2125,7 +2162,7 @@ public final class RustFpsScene extends PixelScene {
         if (fireAllowed && Gdx.input.isKeyJustPressed(Input.Keys.SPACE)) {
             fireInput.queuePress();
         }
-        boolean fire = fireAllowed && fireInput.active(Gdx.input.isKeyPressed(Input.Keys.SPACE));
+        boolean fire = fireAllowed && bridge.state()[RustFpsBridge.LIFT_ACTION] < 2f && fireInput.active(Gdx.input.isKeyPressed(Input.Keys.SPACE));
         boolean reload = controlsAvailable && !inventoryOpen && !radioShopOpen
                 && (reloadPressed || Gdx.input.isKeyJustPressed(Input.Keys.R));
         boolean weaponSwitch = controlsAvailable && !inventoryOpen && !radioShopOpen
@@ -2142,6 +2179,14 @@ public final class RustFpsScene extends PixelScene {
             lookDeltaY = 0.0f;
         }
 
+        FpsInteractionTarget tool = live && interactionRequested && fireAllowed
+                ? currentInteractionTarget(bridge.state()) : null;
+        boolean lift = tool != null && tool.kind == INTERACTION_LIFT;
+        boolean shelf = tool != null && tool.kind == INTERACTION_SHELF;
+        if (lift || shelf) interactionRequested = false;
+        boolean parry = fireAllowed && showParry() && parryPressed;
+        parryPressed = false;
+        int previousMask = (int)bridge.state()[RustFpsBridge.GROCERY_MASK];
         boolean jump = fireAllowed && (jumpPressed || Gdx.input.isKeyJustPressed(Input.Keys.J));
         jumpPressed = false;
         try {
@@ -2158,9 +2203,20 @@ public final class RustFpsScene extends PixelScene {
             bridge.setTavernRollScale(SPDSettings.screenShake() / 4f);
             bridge.step(Game.elapsed, forward, right,
                     lookDeltaX, lookDeltaY, leanAxis, sprint, fire, reload,
-                    flashlightToggle, weaponSwitch, jump, canFallThroughCampaignChasm(),
+                    flashlightToggle, weaponSwitch, jump, canFallThroughCampaignChasm(), parry, lift, shelf,
                     playerDefenseSkill, playerDefenseRollMultiplier, enemyAttackRollMultipliers);
             float[] state = bridge.state();
+            if (activeLevelSnapshot != null && previousMask != (int)state[RustFpsBridge.GROCERY_MASK]) {
+                int cleared = (int)state[RustFpsBridge.GROCERY_CLEARED];
+                if (cleared > 0 && cleared < activeLevelSnapshot.solid.length && cleared != lastCleared) {
+                    lastCleared = cleared;
+                    clearedShelves.set(cleared);
+                    applyShelfClearance();
+                    showFpsHudFeedback(townText("cleared"));
+                } else {
+                    showFpsHudFeedback(townText("dented"));
+                }
+            }
             if (Dungeon.hero != null) {
                 boolean wasImpaired = Dungeon.hero.tavernStrength() != 0;
                 Dungeon.hero.advanceTavernTicks((int)state[RustFpsBridge.FIXED_STEPS]);
@@ -2646,6 +2702,11 @@ public final class RustFpsScene extends PixelScene {
                 return true;
             }
 
+            if (showParry() && FpsHudLayout.PARRY.contains(screenX, screenY, width, height)) {
+                parryPressed = true;
+                consumePointer(pointer);
+                return true;
+            }
             if (FpsHudLayout.JUMP.contains(screenX, screenY, width, height)) {
                 jumpPressed = true;
                 consumePointer(pointer);
@@ -3212,6 +3273,15 @@ public final class RustFpsScene extends PixelScene {
             drawActionButton(shapes, FpsHudLayout.LIGHT, width, height, false, light);
             drawActionButton(shapes, FpsHudLayout.RELOAD, width, height, jammed || magazine <= 5, reloading);
             drawActionButton(shapes, FpsHudLayout.FIRE, width, height, true, fireInput.touchHeld());
+            int parryState = (int)state[RustFpsBridge.PARRY_STATUS];
+            if (showParry()) {
+                drawActionButton(shapes, FpsHudLayout.PARRY, width, height,
+                        parryState >= 1 && parryState <= 4, parryState == 2 || parryState == 4);
+                String cue = parryState == 3 || parryState == 4 ? "counter" :
+                        parryState == 5 ? "cooldown" : parryState == 2 ? "perfect" :
+                        parryState == 1 ? "now" : "parry";
+                positionOverlayLabel(5, townText(cue), FpsHudLayout.PARRY);
+            }
             drawActionButton(shapes, FpsHudLayout.JUMP, width, height, false,
                     state[RustFpsBridge.PLAYER_GROUNDED] < 0.5f);
             if (interaction) {
