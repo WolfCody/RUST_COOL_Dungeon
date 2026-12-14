@@ -275,6 +275,22 @@ impl TouchShop {
         self.event = self.event.saturating_add(1);
         self.shop.hit(self.event, cell)
     }
+    /// Restore only the eight stable panel states, never debris, input or audio.
+    /// Reserved values and cells no longer backed by a shelf start intact.
+    pub fn from_saved(mask: u16, mut available: impl FnMut(usize) -> bool) -> Self {
+        let mut shop = Self::reset();
+        for (i, panel) in shop.shop.panels.iter_mut().enumerate() {
+            if available(panel.cell) {
+                panel.state = match (mask >> (2 * i)) & 3 {
+                    1 => Shelf::Dented,
+                    2 => Shelf::Gone,
+                    _ => Shelf::Intact,
+                };
+            }
+        }
+        shop
+    }
+
     pub fn mask(&self) -> u16 {
         let mut mask = 0;
         for (i, panel) in self.shop.panels.iter().enumerate() {
