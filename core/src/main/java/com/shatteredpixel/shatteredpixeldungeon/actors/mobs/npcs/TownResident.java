@@ -2,6 +2,7 @@ package com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs;
 
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
+import com.shatteredpixel.shatteredpixeldungeon.items.TavernBottle;
 import com.shatteredpixel.shatteredpixeldungeon.ShatteredPixelDungeon;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
@@ -117,37 +118,34 @@ public class TownResident extends NPC {
     }
     /** Same prices and transaction checks for both campaign views. */
     public static int tavernPrice(int strength) {
-        if (strength == 1) return 10;
-        if (strength == 2) return 20;
-        throw new IllegalArgumentException("Unknown tavern drink");
+        return TavernBottle.price(strength);
     }
 
     public static boolean purchaseTavernDrink(int strength) {
-        if (strength < 1 || strength > 2 || !(Dungeon.level instanceof SurfaceTownLevel)
-                || Dungeon.hero == null || !Dungeon.hero.isAlive()) return false;
-        int price = tavernPrice(strength);
-        if (Dungeon.gold < price || !Dungeon.hero.startTavernDrink(strength)) return false;
-        Dungeon.gold -= price;
-        return true;
+        return TavernBottle.purchase(strength);
     }
 
     private void openTavernMenu() {
         GameScene.show(new WndOptions(sprite(), name(),
-                Messages.get(TownResident.class, "tavern_menu", Dungeon.gold),
+                Messages.get(TownResident.class, "tavern_menu", Dungeon.gold,
+                        TavernBottle.stored(1), TavernBottle.stored(2)),
                 Messages.get(TownResident.class, "tavern_ale", tavernPrice(1)),
                 Messages.get(TownResident.class, "tavern_wolf", tavernPrice(2)),
                 Messages.get(TownResident.class, "tavern_leave")) {
             @Override protected boolean enabled(int index) {
                 return index == 2 || (Dungeon.hero != null && Dungeon.hero.isAlive()
-                        && Dungeon.hero.tavernStrength() == 0 && Dungeon.gold >= tavernPrice(index + 1));
+                        && Dungeon.gold >= tavernPrice(index + 1));
             }
             @Override protected void onSelect(int index) {
-                if (index < 0 || index > 1) return;
+                if (index < 0 || index > 1 || !GameScene.isGameSceneActive()
+                        || !(Dungeon.level instanceof SurfaceTownLevel)
+                        || ((SurfaceTownLevel)Dungeon.level).residentAt(TownResident.this.pos) != TownResident.this) return;
                 if (purchaseTavernDrink(index + 1)) {
                     GLog.i(Messages.get(TownResident.class, "tavern_purchased"));
                 } else {
                     GLog.w(Messages.get(TownResident.class, "tavern_unavailable"));
                 }
+                openTavernMenu();
             }
         });
     }

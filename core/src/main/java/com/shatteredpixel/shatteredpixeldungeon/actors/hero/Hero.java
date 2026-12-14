@@ -91,6 +91,7 @@ import com.shatteredpixel.shatteredpixeldungeon.items.EquipableItem;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap.Type;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
+import com.shatteredpixel.shatteredpixeldungeon.items.TavernBottle;
 import com.shatteredpixel.shatteredpixeldungeon.items.KindOfWeapon;
 import com.shatteredpixel.shatteredpixeldungeon.items.armor.Armor;
 import com.shatteredpixel.shatteredpixeldungeon.items.armor.ClassArmor;
@@ -368,14 +369,18 @@ public class Hero extends Char {
 	private int tavernTicks;
 	public int tavernStrength() { return tavernTicks > 0 ? tavernStrength : 0; }
 	public int tavernSeconds() { return (tavernTicks + 119) / 120; }
-	public boolean startTavernDrink(int strength) {
-		if (!isAlive() || tavernTicks > 0 || strength < 1 || strength > 2) return false;
-		tavernStrength = strength;
-		tavernTicks = (strength == 1 ? 35 : 25) * 120;
+	public boolean startTavernDrink(TavernBottle bottle) {
+		if (this != Dungeon.hero || !isAlive() || bottle == null
+				|| !belongings.backpack.contains(bottle) || !belongings.contains(bottle)) return false;
+		int duration = TavernBottle.nativeDrinkTicks(bottle.strength, tavernTicks);
+		if (duration == 0 || bottle.detach(belongings.backpack) == null) return false;
+		tavernStrength = bottle.strength;
+		tavernTicks = duration;
 		return true;
 	}
 	public void advanceTavernTicks(int ticks) {
-		tavernTicks = Math.max(0, tavernTicks - Math.max(0, Math.min(8, ticks)));
+		if (tavernTicks == 0) return;
+		tavernTicks = TavernBottle.nativeRemaining(tavernStrength, tavernTicks, ticks);
 		if (tavernTicks == 0) tavernStrength = 0;
 	}
 	
@@ -416,7 +421,7 @@ public class Hero extends Char {
 		HTBoost = bundle.getInt(HTBOOST);
 		roseQuestPhase(bundle.getInt(ROSE_QUEST_PHASE));
 		tavernStrength = Math.max(0, Math.min(2, bundle.getInt("fps_tavern_strength")));
-		tavernTicks = tavernStrength == 0 ? 0 : Math.max(0, Math.min((tavernStrength == 1 ? 35 : 25) * 120, bundle.getInt("fps_tavern_ticks")));
+		tavernTicks = TavernBottle.nativeRemaining(tavernStrength, bundle.getInt("fps_tavern_ticks"), 0);
 
 		super.restoreFromBundle( bundle );
 
