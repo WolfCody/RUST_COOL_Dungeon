@@ -80,10 +80,17 @@ public final class FpsAudio implements AutoCloseable {
             throw new IllegalStateException("Oversized dedicated Mk14 recording: " + path);
         }
         byte[] sample = Gdx.files.internal(path).readBytes();
-        if (!isPcmWave(sample)) {
-            throw new IllegalStateException("Invalid dedicated Mk14 recording: " + path);
+        String checksumPath = path + ".sha256";
+        if (!Gdx.files.internal(checksumPath).exists()
+                || Gdx.files.internal(checksumPath).length() > 128) {
+            throw new IllegalStateException("Missing or invalid Mk14 checksum: " + checksumPath);
         }
-        return sample;
+        try {
+            return FpsReportBank.verifyDedicatedReport(sample,
+                    Gdx.files.internal(checksumPath).readString("UTF-8").trim());
+        } catch (IOException error) {
+            throw new IllegalStateException("Invalid dedicated Mk14 recording: " + path, error);
+        }
     }
 
     private byte[][] readRifleBank() {

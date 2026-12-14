@@ -66,6 +66,21 @@ public final class FpsReportBank {
         return reports;
     }
 
+    /** Verify the exact packaged sample before Rust decodes it. The checksum
+     * is an integrity check, not proof of recording origin or license. */
+    public static byte[] verifyDedicatedReport(byte[] bytes, String expected) throws IOException {
+        if (bytes == null || bytes.length <= 44 || bytes.length > 2_000_000
+                || bytes[0] != 'R' || bytes[1] != 'I' || bytes[2] != 'F' || bytes[3] != 'F'
+                || bytes[8] != 'W' || bytes[9] != 'A' || bytes[10] != 'V' || bytes[11] != 'E') {
+            throw new IOException("Invalid dedicated WAV recording");
+        }
+        if (expected == null || !expected.matches("[0-9a-f]{64}")
+                || !expected.equals(sha256(bytes))) {
+            throw new IOException("Dedicated recording SHA-256 mismatch");
+        }
+        return bytes;
+    }
+
     private static String sha256(byte[] bytes) throws IOException {
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256").digest(bytes);
