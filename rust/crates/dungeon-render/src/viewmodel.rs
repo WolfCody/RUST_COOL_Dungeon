@@ -101,7 +101,7 @@ struct MeshTriangle {
 
 #[derive(Debug, Clone)]
 struct ViewmodelMesh {
-    triangles: Vec<MeshTriangle>,
+    triangles: Box<[MeshTriangle]>,
     muzzle_socket: [f32; 3],
     /// Local-space XY pivot at the center of the detachable magazine.
     magazine_pivot: [f32; 2],
@@ -1194,7 +1194,7 @@ fn build_ak102_imported_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
     }
 
     Ok(ViewmodelMesh {
-        triangles,
+        triangles: triangles.into_boxed_slice(),
         muzzle_socket: transform_ak102_source_vertex([0.0, 0.028, -0.520]),
         magazine_pivot,
         // The source magazine is farther forward than the old procedural proxy.
@@ -1425,7 +1425,7 @@ fn build_ak102_mesh_procedural() -> Result<ViewmodelMesh, ViewmodelError> {
     append_ak102_detail_geometry(&mut triangles);
     append_black_wolf_arms(&mut triangles)?;
     Ok(ViewmodelMesh {
-        triangles,
+        triangles: triangles.into_boxed_slice(),
         muzzle_socket: [2.397, 0.235, 0.0],
         magazine_pivot: [0.02, -0.29],
         support_magazine_shift_x: -0.67,
@@ -1606,7 +1606,7 @@ fn build_saiga12_imported_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
     }
 
     Ok(ViewmodelMesh {
-        triangles,
+        triangles: triangles.into_boxed_slice(),
         muzzle_socket: transform_saiga12_source_vertex([0.0, 0.028, -0.640]),
         magazine_pivot,
         support_magazine_shift_x: mag_x,
@@ -1884,7 +1884,7 @@ fn build_saiga12_mesh_procedural() -> Result<ViewmodelMesh, ViewmodelError> {
 
     append_black_wolf_arms(&mut triangles)?;
     Ok(ViewmodelMesh {
-        triangles,
+        triangles: triangles.into_boxed_slice(),
         muzzle_socket: [2.47, 0.205, 0.0],
         magazine_pivot: [0.02, -0.29],
         support_magazine_shift_x: -0.67,
@@ -2121,7 +2121,29 @@ pub fn saiga12_viewmodel_triangle_count() -> Result<usize, ViewmodelError> {
 }
 
 pub fn fps_viewmodel_triangle_count() -> Result<usize, ViewmodelError> {
-    Ok(ak47_viewmodel_triangle_count()?.max(saiga12_viewmodel_triangle_count()?))
+    // The first session needs both immutable meshes for a single VBO budget.
+    // Bound concurrent cold callers to one helper. It never sees JNI or GL.
+    static COUNT: OnceLock<Result<usize, ViewmodelError>> = OnceLock::new();
+    *COUNT.get_or_init(|| {
+        let worker = if cfg!(feature = "parallel-model-load")
+            && AK47_MESH.get().is_none()
+            && SAIGA12_MESH.get().is_none()
+        {
+            std::thread::Builder::new()
+                .name("wolf-model".into())
+                .spawn(saiga12_viewmodel_triangle_count)
+                .ok()
+        } else {
+            None
+        };
+        let first = ak47_viewmodel_triangle_count();
+        // Always join, even when the caller's asset failed. If spawning failed
+        // or the worker unwound, the same OnceLock supports synchronous retry.
+        let second = worker
+            .and_then(|job| job.join().ok())
+            .unwrap_or_else(saiga12_viewmodel_triangle_count);
+        Ok(first?.max(second?))
+    })
 }
 
 /// Project the procedural AK-102 and attached wolf paws into a depth-tested screen-space mesh.
@@ -2745,6 +2767,20 @@ pub fn camera_pose_from_fps(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn concurrent_asset_queries_agree_with_both_cached_streams() {
+        let sizes = std::thread::scope(|scope| {
+            let other = scope.spawn(fps_viewmodel_triangle_count);
+            (fps_viewmodel_triangle_count(), other.join().unwrap())
+        });
+        let expected = ak47_mesh()
+            .unwrap()
+            .triangles
+            .len()
+            .max(saiga12_mesh().unwrap().triangles.len());
+        assert_eq!(sizes, (Ok(expected), Ok(expected)));
+    }
+
     use super::*;
 
     #[test]
