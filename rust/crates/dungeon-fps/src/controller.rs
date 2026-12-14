@@ -253,8 +253,7 @@ impl<'a> GridCollision<'a> {
         head: f32,
         allow_chasm: bool,
     ) -> bool {
-        let distance = (to.x - from.x).hypot(to.y - from.y);
-        let sample_count = (distance / 0.05).ceil().max(1.0) as usize;
+        let sample_count = movement_samples(from, to);
         (1..=sample_count).all(|i| {
             let t = i as f32 / sample_count as f32;
             let sample = Vec2::new(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t);
@@ -330,8 +329,16 @@ impl<'a> GridCollision<'a> {
         let Some(field) = self.height_field else {
             return self.can_occupy(to, radius);
         };
-        let distance = (to.x - from.x).hypot(to.y - from.y);
-        let samples = (distance / 0.05).ceil().max(1.0) as usize;
+        let samples = movement_samples(from, to);
+        // Most short moves stay on a single flat tile. The capsule may
+        // still touch a neighboring wall, so keep the occupancy check.
+        if samples == 1
+            && self.cell_at(from).is_some_and(|cell| {
+                self.cell_at(to) == Some(cell) && field.stair_profiles()[cell].is_none()
+            })
+        {
+            return self.can_occupy(to, radius);
+        }
         let Some(mut previous_floor) = field.floor_at(from.x, from.y).map(|sample| sample.height)
         else {
             return false;
@@ -719,7 +726,7 @@ impl PlayerController {
             desired_direction = desired_direction.scaled(1.0 / direction_length);
         }
 
-        let has_input = desired_direction.length() > f32::EPSILON;
+        let has_input = direction_length > f32::EPSILON;
         let target_speed = if input.sprint {
             self.config.sprint_speed
         } else {
@@ -765,31 +772,63 @@ impl PlayerController {
             return Ok(());
         }
 
-        let next_x = Vec2::new(
-            self.position.x + self.velocity.x * delta_seconds,
-            self.position.y,
-        );
-        if collision.can_traverse(self.position, next_x, self.config.collision_radius) {
-            self.position.x = next_x.x;
-        } else {
-            self.velocity.x = 0.0;
-        }
-
-        let next_y = Vec2::new(
-            self.position.x,
-            self.position.y + self.velocity.y * delta_seconds,
-        );
-        if collision.can_traverse(self.position, next_y, self.config.collision_radius) {
-            self.position.y = next_y.y;
-        } else {
-            self.velocity.y = 0.0;
-        }
+        let radius = self.config.collision_radius;
+        self.advance_horizontal(delta_seconds, |from, to| {
+            collision.can_traverse(from, to, radius)
+        });
 
         if let Some(target_floor) = collision.floor_height_at(self.position) {
             let response = 1.0 - (-15.0 * delta_seconds).exp();
             self.floor_height += (target_floor - self.floor_height) * response;
         }
         Ok(())
+    }
+
+    fn advance_horizontal(&mut self, dt: f32, can_traverse: impl Fn(Vec2, Vec2) -> bool) {
+        // A whole X leg followed by a whole Y leg can route around an
+        // intervening wall on a long diagonal. Keep both legs within one
+        // narrowest stair tread. Standard 120 Hz ticks need only one pair.
+        const MAX_LEG: f32 = 1.0 / 16.0;
+        let distance = self.velocity.x.abs().max(self.velocity.y.abs()) * dt;
+        if distance <= MAX_LEG {
+            self.slide_step(dt, &can_traverse);
+            return;
+        }
+        let steps = (distance / MAX_LEG).ceil() as usize;
+        let step_dt = dt / steps as f32;
+        for _ in 0..steps {
+            let start = self.position;
+            self.slide_step(step_dt, &can_traverse);
+            if self.position == start {
+                break;
+            }
+        }
+    }
+
+    fn slide_step(&mut self, dt: f32, can_traverse: &impl Fn(Vec2, Vec2) -> bool) {
+        let start = self.position;
+        let target = start.plus(self.velocity.scaled(dt));
+        let blocked_x = target.x != start.x && !can_traverse(start, Vec2::new(target.x, start.y));
+        if !blocked_x {
+            self.position.x = target.x;
+        }
+        if target.y != start.y {
+            if can_traverse(self.position, Vec2::new(self.position.x, target.y)) {
+                self.position.y = target.y;
+            } else {
+                self.velocity.y = 0.0;
+            }
+        }
+        // A tangent past a corner can intersect the wall on the X-only
+        // probe. If Y cleared it, check the remaining leg from there before
+        // discarding momentum. Both legs still use the full collision rules.
+        if blocked_x {
+            if self.position.y != start.y && can_traverse(self.position, target) {
+                self.position.x = target.x;
+            } else {
+                self.velocity.x = 0.0;
+            }
+        }
     }
 
     fn advance_airborne(
@@ -817,32 +856,9 @@ impl PlayerController {
         // the step. Landing is reconciled separately at the new position.
         let check_feet = self.floor_height.max(next_feet);
         let check_head = check_feet + body_height;
-        let next_x = Vec2::new(self.position.x + self.velocity.x * dt, self.position.y);
-        if collision.can_traverse_air(
-            self.position,
-            next_x,
-            radius,
-            check_feet,
-            check_head,
-            air.allow_chasm,
-        ) {
-            self.position.x = next_x.x;
-        } else {
-            self.velocity.x = 0.0;
-        }
-        let next_y = Vec2::new(self.position.x, self.position.y + self.velocity.y * dt);
-        if collision.can_traverse_air(
-            self.position,
-            next_y,
-            radius,
-            check_feet,
-            check_head,
-            air.allow_chasm,
-        ) {
-            self.position.y = next_y.y;
-        } else {
-            self.velocity.y = 0.0;
-        }
+        self.advance_horizontal(dt, |from, to| {
+            collision.can_traverse_air(from, to, radius, check_feet, check_head, air.allow_chasm)
+        });
 
         if air.vertical_speed <= 0.0 {
             if let Some(floor) = collision.landing_floor(self.position) {
@@ -877,6 +893,19 @@ impl PlayerController {
 
 const MAX_STEP_UP: f32 = 0.22;
 const MAX_SAFE_DROP: f32 = 0.35;
+
+fn movement_samples(from: Vec2, to: Vec2) -> usize {
+    let dx = to.x - from.x;
+    let dy = to.y - from.y;
+    // The controller sweeps one axis at a time. Only general grid queries
+    // need a Euclidean length.
+    let distance = if dx == 0.0 || dy == 0.0 {
+        dx.abs().max(dy.abs())
+    } else {
+        dx.hypot(dy)
+    };
+    (distance / 0.05).ceil().max(1.0) as usize
+}
 
 fn move_towards(current: Vec2, target: Vec2, max_delta: f32) -> Vec2 {
     let difference = target.minus(current);
@@ -1258,6 +1287,76 @@ mod tests {
                 .unwrap();
         }
         assert!(diagonal.velocity().length() <= straight.velocity().length() + 0.001);
+    }
+
+    #[test]
+    fn sprinting_past_a_clear_corner_preserves_ground_and_air_momentum() {
+        let mut map = open_map();
+        map[11 * 20 + 11] = true;
+        let field = HeightField::flat(20, 20, 0.0, 2.8).unwrap();
+        let grid = GridCollision::with_height_field(20, 20, &map, &field).unwrap();
+        let empty = open_map();
+        let clear = GridCollision::with_height_field(20, 20, &empty, &field).unwrap();
+
+        // The line x + y = 21.68 passes 0.226 cells from (11, 11), just
+        // outside the capsule radius. Neither direction should snag.
+        for (start, sign) in [
+            (Vec2::new(9.84, 11.84), 1.0),
+            (Vec2::new(11.84, 9.84), -1.0),
+        ] {
+            for jump in [false, true] {
+                let mut player =
+                    PlayerController::new(start, 0.0, ControllerConfig::default()).unwrap();
+                let mut reference = player;
+                for tick in 0..60 {
+                    let input = ControlInput {
+                        move_forward: -sign,
+                        move_right: sign,
+                        sprint: true,
+                        jump_pressed: jump && tick == 30,
+                        ..ControlInput::default()
+                    };
+                    player.update(1.0 / 120.0, input, grid).unwrap();
+                    reference.update(1.0 / 120.0, input, clear).unwrap();
+                    assert!(grid.can_occupy(reference.position(), player.config.collision_radius));
+                    assert_eq!(
+                        player.position(),
+                        reference.position(),
+                        "tick {tick}, jump {jump}"
+                    );
+                    assert_eq!(player.velocity(), reference.velocity());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn long_diagonal_cannot_cut_through_a_blocked_midpoint() {
+        let mut map = open_map();
+        map[11 * 20 + 11] = true;
+        let field = HeightField::flat(20, 20, 0.0, 2.8).unwrap();
+        let start = Vec2::new(10.5, 12.5);
+        for grid in [
+            collision(&map),
+            GridCollision::with_height_field(20, 20, &map, &field).unwrap(),
+        ] {
+            let mut player =
+                PlayerController::new(start, 0.0, ControllerConfig::default()).unwrap();
+            player
+                .update(
+                    0.5,
+                    ControlInput {
+                        move_forward: -1.0,
+                        move_right: 1.0,
+                        sprint: true,
+                        ..ControlInput::default()
+                    },
+                    grid,
+                )
+                .unwrap();
+            assert!(grid.can_occupy(player.position(), player.config.collision_radius));
+            assert!(player.position().x < 11.0 || player.position().y > 12.0);
+        }
     }
 
     #[test]

@@ -327,13 +327,28 @@ pub enum FpsRuntimeError {
     Suppression(SuppressionError),
 }
 
+/// Session-local storage for the two enemy lists built on each fixed tick.
+/// No state in these buffers is authoritative, even after a rejected step.
+#[derive(Default)]
+pub struct FpsStepBuffers {
+    staged_enemies: Vec<FpsEnemyUnit>,
+    enemy_frames: Vec<FpsEnemyFrame>,
+}
+
+impl FpsStepBuffers {
+    /// Return a superseded presentation snapshot after publishing its successor.
+    pub fn recycle(&mut self, frame: FpsRuntimeFrame) {
+        self.enemy_frames = frame.enemies;
+    }
+}
+
 /// Authoritative platform-independent FPS simulation state.
 ///
 /// A step is transactional: systems advance on a staged clone and are committed
 /// only if movement, weapon, hitscan, AI and target-damage processing all
 /// succeed. A bad world snapshot therefore cannot consume a round or partially
 /// advance another actor.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Debug, PartialEq)]
 pub struct FpsRuntime {
     player: PlayerController,
     player_health: FpsTargetState,
@@ -351,7 +366,33 @@ pub struct FpsRuntime {
     tavern_impairment: u8,
 }
 
+impl Clone for FpsRuntime {
+    fn clone(&self) -> Self {
+        self.stage(Vec::new())
+    }
+}
+
 impl FpsRuntime {
+    fn stage(&self, mut enemies: Vec<FpsEnemyUnit>) -> Self {
+        enemies.clone_from(&self.enemies);
+        Self {
+            player: self.player,
+            player_health: self.player_health.clone(),
+            weapon: self.weapon,
+            combat_profile: self.combat_profile,
+            enemy_projectiles: self.enemy_projectiles.clone(),
+            enemies,
+            player_status_effects: self.player_status_effects,
+            aim_stability: self.aim_stability,
+            stress: self.stress,
+            suppression: self.suppression,
+            stamina: self.stamina,
+            enemy_alert_network: self.enemy_alert_network,
+            adrenaline: self.adrenaline,
+            tavern_impairment: self.tavern_impairment,
+        }
+    }
+
     pub fn new(
         player: PlayerController,
         player_health: FpsTargetState,
@@ -549,6 +590,16 @@ impl FpsRuntime {
         input: FpsStepInput<'_>,
         collision: GridCollision<'_>,
     ) -> Result<FpsRuntimeFrame, FpsRuntimeError> {
+        self.step_with_buffers(input, collision, &mut FpsStepBuffers::default())
+    }
+
+    /// Same transaction as [`Self::step`], reusing storage across fixed ticks.
+    pub fn step_with_buffers(
+        &mut self,
+        input: FpsStepInput<'_>,
+        collision: GridCollision<'_>,
+        buffers: &mut FpsStepBuffers,
+    ) -> Result<FpsRuntimeFrame, FpsRuntimeError> {
         validate_senses(&self.enemies, input.enemy_senses)?;
         if !input.enemy_attack_roll_multipliers.is_empty()
             && input.enemy_attack_roll_multipliers.len() != self.enemies.len()
@@ -566,16 +617,22 @@ impl FpsRuntime {
             return Err(FpsRuntimeError::Enemy(EnemyError::InvalidCombatModifier));
         }
 
-        let mut staged = self.clone();
-        let frame = staged.step_inner(input, collision)?;
-        *self = staged;
-        Ok(frame)
+        let mut staged = self.stage(std::mem::take(&mut buffers.staged_enemies));
+        let result = staged.step_inner(input, collision, &mut buffers.enemy_frames);
+        if result.is_ok() {
+            std::mem::swap(self, &mut staged);
+        }
+        // On failure only the staging area was mutated. Its contents will be
+        // overwritten from the current runtime before the next attempt.
+        buffers.staged_enemies = staged.enemies;
+        result
     }
 
     fn step_inner(
         &mut self,
         input: FpsStepInput<'_>,
         collision: GridCollision<'_>,
+        enemy_frames: &mut Vec<FpsEnemyFrame>,
     ) -> Result<FpsRuntimeFrame, FpsRuntimeError> {
         let player_hp_before_step = self.player_health.vitals().hp();
         self.player_status_effects.advance(input.delta_seconds);
@@ -878,7 +935,8 @@ impl FpsRuntime {
         }
         let enemy_alert_network = self.enemy_alert_network;
 
-        let mut enemy_frames = Vec::with_capacity(self.enemies.len());
+        enemy_frames.clear();
+        enemy_frames.reserve(self.enemies.len());
         let mut enemy_attacks: Vec<EnemyAttackEvent> = Vec::new();
         // A player firearm report is an authoritative noise stimulus. Enemies
         // that cannot see the player can still investigate the last shot position.
@@ -1021,7 +1079,7 @@ impl FpsRuntime {
             tracer,
             projectile_impacts,
             projectiles: self.enemy_projectiles.active().to_vec(),
-            enemies: enemy_frames,
+            enemies: std::mem::take(enemy_frames),
             damage,
         })
     }
@@ -1967,6 +2025,44 @@ mod tests {
         assert_eq!(fired.damage[0].event.kind, FpsDamageKind::EnemyMagicBolt);
         assert_eq!(fired.damage[0].event.damage, 7);
         assert_eq!(fired.player_hp, 93);
+    }
+
+    #[test]
+    fn buffered_steps_reuse_both_lists_and_discard_rejected_motion() {
+        let map = open_collision();
+        let grid = GridCollision::new(20, 20, &map).unwrap();
+        let mut game = runtime(Vec2::new(10.0, 14.0));
+        let mut reference = game.clone();
+        let mut buffers = FpsStepBuffers::default();
+        let senses = [FpsEnemySense {
+            enemy_id: 7,
+            player_visible: true,
+            ..FpsEnemySense::default()
+        }];
+        let mut request = input(STEP, false, &senses, None);
+        request.controls.move_forward = 1.0;
+        let mut previous = None;
+        for tick in 0..24 {
+            let actors = buffers.staged_enemies.as_ptr();
+            let frames = buffers.enemy_frames.as_ptr();
+            if tick == 5 {
+                let mut invalid = request;
+                invalid.controls.look_delta_y = 12.0;
+                invalid.player_defense_roll_multiplier = f32::NAN;
+                assert!(game.step_with_buffers(invalid, grid, &mut buffers).is_err());
+                assert_eq!(game, reference);
+            }
+            let frame = game.step_with_buffers(request, grid, &mut buffers).unwrap();
+            assert_eq!(frame, reference.step(request, grid).unwrap());
+            assert_eq!(game, reference);
+            if tick >= 2 {
+                assert_eq!(game.enemies().as_ptr(), actors);
+                assert_eq!(frame.enemies.as_ptr(), frames);
+            }
+            if let Some(old) = previous.replace(frame) {
+                buffers.recycle(old);
+            }
+        }
     }
 
     #[test]
