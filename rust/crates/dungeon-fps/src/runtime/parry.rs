@@ -7,20 +7,62 @@ const PERFECT: f32 = 0.080;
 const COUNTER: f32 = 0.300;
 const RECOVERY: f32 = 0.450;
 
+// These clocks drive only the viewmodel. A fast rise is followed by a
+// longer release, with zero slope at both endpoints and the peak.
+const MOTION_TIME: f32 = 0.200;
+const RISE: f32 = 0.050;
+
+fn pulse(remaining: f32) -> f32 {
+    if remaining == 0.0 {
+        return 0.0;
+    }
+    let time = remaining.abs();
+    let t = ((MOTION_TIME - time) / RISE)
+        .min(time / (MOTION_TIME - RISE))
+        .clamp(0.0, 1.0);
+    (t * t * (3.0 - 2.0 * t)).copysign(remaining)
+}
+
+/// Successful actions on the last committed tick. Consumers aggregate
+/// these across fixed ticks, never by polling the longer animation pulses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParryEvent {
+    Guard,
+    Counter { perfect: bool },
+}
+
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub(super) struct Parry {
+    event: Option<ParryEvent>,
     pending: bool,
     remaining: f32,
     counter: Option<(u64, bool)>,
+    motion: [f32; 2],
 }
 
 impl Parry {
+    fn close_window(&mut self) {
+        self.counter = None;
+        self.remaining = 0.0;
+    }
+
     pub(super) fn target(self) -> Option<u64> {
         self.counter.map(|(id, _)| id)
     }
 }
 
 impl FpsRuntime {
+    pub fn parry_event(&self) -> Option<ParryEvent> {
+        self.parry.event
+    }
+
+    /// Fixed-time viewmodel offsets. The first channel lifts the guard.
+    /// The second drives a counter forward (+) or a missed guard back (-).
+    /// Reading this multiple times between simulation ticks is side-effect free.
+    pub fn parry_motion(&self) -> [f32; 2] {
+        self.parry.motion.map(pulse)
+    }
+
     /// Queue one touch edge. Multiple presses before a fixed tick coalesce.
     pub fn press_parry(&mut self) {
         if self.player_health.vitals().is_alive() {
@@ -78,11 +120,22 @@ impl FpsRuntime {
             self.parry = Parry::default();
             return Ok(());
         }
+        self.parry.event = None;
+        for clock in &mut self.parry.motion {
+            if *clock != 0.0 {
+                let left = clock.abs() - dt;
+                *clock = if left > 1e-6 {
+                    left.copysign(*clock)
+                } else {
+                    0.0
+                };
+            }
+        }
         let pressed = std::mem::take(&mut self.parry.pending);
         if self.parry.remaining > 0.0 {
             self.parry.remaining -= dt;
             if self.parry.remaining <= 1e-6 {
-                self.parry = Parry::default();
+                self.parry.close_window();
                 // A late counter tap must not become a new parry.
                 return Ok(());
             }
@@ -93,7 +146,7 @@ impl FpsRuntime {
                     .enumerate()
                     .find(|(_, e)| e.id() == id)
                 else {
-                    self.parry = Parry::default();
+                    self.parry.close_window();
                     return Ok(());
                 };
                 let pos = enemy.brain.position();
@@ -109,11 +162,11 @@ impl FpsRuntime {
                     || !sense_for_enemy(senses, index, id).player_visible
                     || dist > reach
                 {
-                    self.parry = Parry::default();
+                    self.parry.close_window();
                     return Ok(());
                 }
                 if pressed {
-                    self.parry = Parry::default();
+                    self.parry.close_window();
                     // A butt strike uses a fixed melee base of 8, independent of ammo
                     // type, pellet count, magazine state and firearm cooldown.
                     let event = FpsDamageEvent {
@@ -137,6 +190,8 @@ impl FpsRuntime {
                     } else {
                         enemy.brain.apply_hit_stagger(0.2);
                     }
+                    self.parry.event = Some(ParryEvent::Counter { perfect });
+                    self.parry.motion[1] = MOTION_TIME;
                     damage.push(FpsDamageFeedback::from_resolution(event, resolution));
                 }
             }
@@ -146,8 +201,11 @@ impl FpsRuntime {
                 enemy.brain.apply_hit_stagger(COUNTER + dt);
                 self.parry.counter = Some((enemy.id(), perfect));
                 self.parry.remaining = COUNTER;
+                self.parry.event = Some(ParryEvent::Guard);
+                self.parry.motion[0] = MOTION_TIME;
             } else {
                 self.parry.remaining = RECOVERY;
+                self.parry.motion[1] = -MOTION_TIME;
             }
         }
         Ok(())

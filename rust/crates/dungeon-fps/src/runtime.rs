@@ -7,6 +7,7 @@
 //! dependency, making it suitable for a coarse-grained platform bridge.
 
 mod parry;
+pub use parry::ParryEvent;
 
 use crate::aim_stability::AimStability;
 use crate::combat::{
@@ -1996,6 +1997,7 @@ mod tests {
             game.press_parry();
             game.press_parry();
             let parried = game.step(tick, grid).unwrap();
+            assert_eq!(game.parry_event(), Some(ParryEvent::Guard));
             assert_eq!(game.parry_status(), status + 2);
             assert_eq!(parried.enemies[0].brain.mode, EnemyMode::Recovering);
             assert!(parried.damage.is_empty());
@@ -2007,6 +2009,12 @@ mod tests {
             assert_eq!(before, game);
             let counter = game.step(tick, grid).unwrap();
             assert_eq!(counter.damage.len(), 1);
+            assert_eq!(
+                game.parry_event(),
+                Some(ParryEvent::Counter {
+                    perfect: status == 2
+                })
+            );
             assert_eq!(counter.damage[0].event.kind, FpsDamageKind::PlayerCounter);
             assert_eq!(counter.damage[0].event.damage, amount);
             assert_eq!(counter.damage[0].event.target_id, 7);
@@ -2015,7 +2023,103 @@ mod tests {
             assert!(counter.weapon.shot.is_none());
             assert_eq!(game.parry_status(), 0);
             assert!(game.step(tick, grid).unwrap().damage.is_empty());
+            assert_eq!(game.parry_event(), None);
         }
+    }
+
+    #[test]
+    fn parry_motion_uses_only_simulation_time_and_preserves_aim() {
+        let map = open_collision();
+        let grid = GridCollision::new(20, 20, &map).unwrap();
+        let senses = [FpsEnemySense {
+            enemy_id: 7,
+            player_visible: true,
+            ..Default::default()
+        }];
+        let tick = input(STEP, false, &senses, None);
+        let mut game = runtime(Vec2::new(10.5, 10.));
+        game.step(tick, grid).unwrap();
+        game.step(input(0.2, false, &senses, None), grid).unwrap();
+        game.press_parry();
+        game.step(tick, grid).unwrap();
+        let mut coarse = game.clone();
+        for _ in 0..6 {
+            game.step(tick, grid).unwrap();
+        }
+        coarse
+            .step(input(0.05, false, &senses, None), grid)
+            .unwrap();
+        let guard = game.parry_motion();
+        assert!((guard[0] - 1.).abs() < 1e-5 && guard[1] == 0.);
+        assert!((coarse.parry_motion()[0] - guard[0]).abs() < 1e-5);
+        assert_eq!(game.parry_motion(), guard);
+        game.press_parry();
+        assert_eq!(game.step(tick, grid).unwrap().damage.len(), 1);
+        let mut last = game.parry_motion();
+        for n in 1..=24 {
+            assert!(game.step(tick, grid).unwrap().damage.is_empty());
+            let now = game.parry_motion();
+            assert!(now[0] <= last[0] && now[0] >= 0.);
+            assert!((0.0..=1.0).contains(&now[1]));
+            if n <= 6 {
+                assert!(now[1] > last[1]);
+            } else {
+                assert!(now[1] < last[1]);
+            }
+            last = now;
+        }
+        assert_eq!(last, [0.; 2]);
+        assert_eq!(game.player.yaw_radians(), 0.);
+        assert_eq!(game.player.pitch_radians(), 0.);
+    }
+
+    #[test]
+    fn parry_miss_does_not_cancel_a_ranged_attack() {
+        let map = open_collision();
+        let grid = GridCollision::new(20, 20, &map).unwrap();
+        let senses = [FpsEnemySense {
+            enemy_id: 7,
+            player_visible: true,
+            magic_bolt_path_clear: true,
+            noise: None,
+        }];
+        let tick = input(STEP, false, &senses, None);
+        let pos = Vec2::new(10., 5.);
+        let mut game = runtime(pos);
+        game.enemies[0].brain = EnemyBrain::new(
+            7,
+            pos,
+            EnemyConfig {
+                attack_style: EnemyAttackStyle::Projectile,
+                attack_range: 8.,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        game.step(tick, grid).unwrap();
+        game.step(input(0.2, false, &senses, None), grid).unwrap();
+        assert_eq!(game.enemies[0].brain.mode(), EnemyMode::WindingUp);
+        assert_eq!(game.parry_status(), 0);
+        game.press_parry();
+        game.step(tick, grid).unwrap();
+        let mut incoming = 0;
+        for n in 1..=48 {
+            let frame = game.step(tick, grid).unwrap();
+            for hit in frame.damage {
+                assert_eq!(hit.event.kind, FpsDamageKind::EnemyProjectile);
+                incoming += 1;
+            }
+            let [guard, strike] = game.parry_motion();
+            assert_eq!(guard, 0.);
+            assert!((-1.0..=0.0).contains(&strike));
+            if n == 6 {
+                assert!(strike < -0.99);
+            }
+            if n >= 24 {
+                assert_eq!(strike, 0.);
+            }
+        }
+        assert_eq!(incoming, 1);
     }
 
     #[test]
@@ -2100,6 +2204,19 @@ mod tests {
         let blocked = hidden.step(input(STEP, false, &[], None), grid).unwrap();
         assert!(blocked.damage.is_empty());
         assert_eq!(hidden.parry_status(), 0);
+        hidden.step(tick, grid).unwrap();
+        assert_eq!(hidden.parry_motion()[1], 0.);
+        let mut dead = game.clone();
+        dead.press_parry();
+        dead.sync_campaign_snapshot(
+            dead.player.position(),
+            100,
+            true,
+            &[(Vec2::new(10.5, 10.), 0, false)],
+        )
+        .unwrap();
+        assert!(dead.step(tick, grid).unwrap().damage.is_empty());
+        assert_eq!(dead.parry_motion(), [0.; 2]);
         for _ in 0..35 {
             game.step(tick, grid).unwrap();
         }
@@ -2107,6 +2224,8 @@ mod tests {
         game.press_parry();
         assert!(game.step(tick, grid).unwrap().damage.is_empty());
         assert_eq!(game.parry_status(), 0);
+        game.step(tick, grid).unwrap();
+        assert_eq!(game.parry_motion(), [0.; 2]);
     }
 
     #[test]
