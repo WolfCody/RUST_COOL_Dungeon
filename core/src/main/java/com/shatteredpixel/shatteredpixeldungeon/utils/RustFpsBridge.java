@@ -140,6 +140,7 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int EVENT_FOOTSTEP = 256;
     public static final int EVENT_WEAPON_JAMMED = 512;
     public static final int EVENT_MK14_REPORT = 1024;
+    public static final int EVENT_MK14_RELOAD_END = 2048;
 
     public static final int BOLT_CYCLE = 449;
     public static final int MUZZLE_FLASH = 450;
@@ -505,18 +506,19 @@ public final class RustFpsBridge implements AutoCloseable {
                                           byte[] footstepTwo, byte[] footstepThree,
                                           byte[] footstepFour, byte[] footstepFive,
                                           byte[] footstepSix, byte[] reload,
-                                          byte[] mechanicalClick, byte[] mk14Report) {
+                                          byte[] mechanicalClick, byte[] mk14Report,
+                                          byte[] mk14Mechanical) {
         if (!ensureNativeAudioLibraryLoaded()) {
             return false;
         }
         // A native mixer startup exception is reported by FpsAudio. Do not
         // treat a failed scene initialization as a permanent library failure.
         try {
-            // Reuse one formerly reserved slot; casing audio remains disabled.
+            // Reuse two formerly reserved slots; casing audio remains disabled.
             // Argument count and types stay unchanged.
             byte[] mutedCasing = new byte[0];
             return nativeInitializeAudio(androidContext, shotOne, shotTwo, shotThree, shotFour,
-                    saigaShot, mk14Report, mutedCasing, mutedCasing, mutedCasing,
+                    saigaShot, mk14Report, mk14Mechanical, mutedCasing, mutedCasing,
                     mutedCasing, mutedCasing, footstepOne, footstepTwo, footstepThree, footstepFour,
                     footstepFive, footstepSix, reload, mechanicalClick);
         } catch (LinkageError error) {
@@ -618,7 +620,7 @@ public final class RustFpsBridge implements AutoCloseable {
     private static native byte[] nativeGenerateFootstep(int variation);
     private static native boolean nativeInitializeAudio(Object context,
             byte[] shotOne, byte[] shotTwo, byte[] shotThree, byte[] shotFour,
-            byte[] saigaShot, byte[] mk14Report, byte[] casingTwo,
+            byte[] saigaShot, byte[] mk14Report, byte[] mk14Mechanical,
             byte[] casingThree, byte[] casingFour, byte[] casingFive,
             byte[] shotgunCasing, byte[] footstepOne, byte[] footstepTwo, byte[] footstepThree,
             byte[] footstepFour, byte[] footstepFive, byte[] footstepSix,

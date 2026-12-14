@@ -250,6 +250,7 @@ const EVENT_FOOTSTEP: u32 = 256;
 const EVENT_WEAPON_JAMMED: u32 = 512;
 // Modifier preserves the generic shot bit for existing presentation consumers.
 const EVENT_MK14_REPORT: u32 = 1024;
+const EVENT_MK14_RELOAD_END: u32 = 2048;
 const MAGAZINE_INSERT_PROGRESS: f32 = 0.52;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1953,6 +1954,9 @@ impl AndroidFpsSession {
             }
             if frame.weapon.reload_finished {
                 self.frame_event_flags |= EVENT_BOLT_RELEASED;
+                if self.active_weapon == ViewmodelKind::Mk14 {
+                    self.frame_event_flags |= EVENT_MK14_RELOAD_END;
+                }
             }
             self.last_reload_progress = frame.weapon.reload_progress;
             if controller.grounded() && !self.exit_triggered {

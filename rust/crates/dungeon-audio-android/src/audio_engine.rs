@@ -56,6 +56,7 @@ struct WeaponAudioEngine {
     ak47_mechanical: StaticSoundData,
     shot_rng: u32,
     mk14_shot: Option<StaticSoundData>,
+    mk14_mechanical: Option<StaticSoundData>,
     mk14_rng: u32,
     magazine_release: StaticSoundData,
     saiga_shot: StaticSoundData,
@@ -72,6 +73,7 @@ impl WeaponAudioEngine {
         shot_takes: [Vec<u8>; 4],
         saiga_shot_bytes: Vec<u8>,
         mk14_shot_bytes: Vec<u8>,
+        mk14_mechanical_bytes: Vec<u8>,
         footstep_takes: [Vec<u8>; 6],
         reload_bytes: Vec<u8>,
         mechanical_click_bytes: Vec<u8>,
@@ -87,6 +89,18 @@ impl WeaponAudioEngine {
             None
         } else {
             Some(decode_sound(mk14_shot_bytes).map_err(|error| format!("Mk14 report: {error}"))?)
+        };
+        // Verified original contains several separate handling takes. Select one
+        // bounded region at initialization; never layer the full sequence.
+        let mk14_mechanical = if mk14_mechanical_bytes.is_empty() {
+            None
+        } else {
+            let sample = decode_sound(mk14_mechanical_bytes)
+                .map_err(|error| format!("Mk14 mechanics: {error}"))?;
+            if sample.duration().as_secs_f64() < 0.95 {
+                return Err("Mk14 mechanics recording is truncated".to_owned());
+            }
+            Some(sample.slice(0.22..0.95))
         };
         let footsteps = footstep_takes
             .into_iter()
@@ -153,6 +167,7 @@ impl WeaponAudioEngine {
             ak47_mechanical,
             shot_rng: 0xA341_316C,
             mk14_shot,
+            mk14_mechanical,
             mk14_rng: 0xB314_0A17,
             magazine_release,
             saiga_shot,
@@ -369,7 +384,14 @@ impl WeaponAudioEngine {
         if flags & 0x08 != 0 {
             self.reload_track
                 .set_position(Vec3::from_array(pose.reload), Tween::default());
-            let click = self.ak47_mechanical.clone().volume(gain_to_decibels(0.34));
+            let sample = if flags & 2048 != 0 {
+                self.mk14_mechanical
+                    .as_ref()
+                    .unwrap_or(&self.ak47_mechanical)
+            } else {
+                &self.ak47_mechanical
+            };
+            let click = sample.clone().volume(gain_to_decibels(0.34));
             let _ = self.reload_track.play(click);
         }
         if flags & 0x20 != 0 {
@@ -465,7 +487,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     shot_four: JByteArray<'_>,
     saiga_shot: JByteArray<'_>,
     mk14_report: JByteArray<'_>,
-    _casing_two: JByteArray<'_>,
+    mk14_mechanical: JByteArray<'_>,
     _casing_three: JByteArray<'_>,
     _casing_four: JByteArray<'_>,
     _casing_five: JByteArray<'_>,
@@ -520,6 +542,13 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         }
     };
     let mk14_shot_bytes = match byte_array(&mut env, &mk14_report) {
+        Ok(value) => value,
+        Err(error) => {
+            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
+            return 0;
+        }
+    };
+    let mk14_mechanical_bytes = match byte_array(&mut env, &mk14_mechanical) {
         Ok(value) => value,
         Err(error) => {
             let _ = env.throw_new("java/lang/IllegalArgumentException", error);
@@ -595,6 +624,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         ],
         saiga_shot_bytes,
         mk14_shot_bytes,
+        mk14_mechanical_bytes,
         [
             footstep_one_bytes,
             footstep_two_bytes,

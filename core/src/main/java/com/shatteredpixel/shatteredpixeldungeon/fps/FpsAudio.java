@@ -21,7 +21,7 @@ public final class FpsAudio implements AutoCloseable {
 
     private static final int PLAYABLE_EVENT_FLAGS = RustFpsBridge.EVENT_SHOT
             | RustFpsBridge.EVENT_SAIGA_SHOT | RustFpsBridge.EVENT_MK14_REPORT
-            | RustFpsBridge.EVENT_RELOAD_STARTED
+            | RustFpsBridge.EVENT_MK14_RELOAD_END | RustFpsBridge.EVENT_RELOAD_STARTED
             | RustFpsBridge.EVENT_MAGAZINE_INSERTED | RustFpsBridge.EVENT_BOLT_RELEASED
             | RustFpsBridge.EVENT_FOOTSTEP;
 
@@ -52,7 +52,7 @@ public final class FpsAudio implements AutoCloseable {
                     Gdx.app, shotWaves[0], shotWaves[1], shotWaves[2], shotWaves[3],
                     saigaShotWave, footstepOneWave, footstepTwoWave, footstepThreeWave,
                     footstepFourWave, footstepFiveWave, footstepSixWave,
-                    reloadTake, mechanicalClick, readMk14Report());
+                    reloadTake, mechanicalClick, readMk14Report(), readMk14Mechanical());
         } catch (RuntimeException error) {
             initializationError = error;
         }
@@ -65,6 +65,25 @@ public final class FpsAudio implements AutoCloseable {
             // Deliberately do not fall back to LibGDX/OpenAL for the 3D world.
             // A silent, playable scene is preferable to a second cartoonish mixer.
             logNativeAudioUnavailable(initializationError);
+        }
+    }
+
+    private byte[] readMk14Mechanical() {
+        String path = "fps_audio/mk14_mechanical.wav";
+        if (!Gdx.files.internal(path).exists()) {
+            if (Gdx.app != null) {
+                Gdx.app.log("FpsAudio", "No dedicated Mk14 mechanics recording; using legacy cue");
+            }
+            return new byte[0];
+        }
+        if (Gdx.files.internal(path).length() > 2_000_000) {
+            throw new IllegalStateException("Oversized Mk14 mechanics recording: " + path);
+        }
+        try {
+            return FpsReportBank.verifyDedicatedReport(Gdx.files.internal(path).readBytes(),
+                    "844a79e88847f978ff7df16ccb9b4fbc74f9103d2b759b69e7a219210d9b9b1d");
+        } catch (IOException error) {
+            throw new IllegalStateException("Invalid Mk14 mechanics recording: " + path, error);
         }
     }
 
