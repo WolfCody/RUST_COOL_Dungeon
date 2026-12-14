@@ -2104,7 +2104,8 @@ public final class RustFpsScene extends PixelScene {
             return;
         }
         if (townJukebox != null) {
-            townJukebox.listen(vehicleFrame[0], vehicleFrame[1], vehicleFrame[RustFpsBridge.VEHICLE_CAMERA_YAW]);
+            townJukebox.listen(vehicleFrame[0], vehicleFrame[1],
+                    vehicleFrame[RustFpsBridge.VEHICLE_CAMERA_YAW], true);
         }
         if (audio != null) audio.updateVehicle(true, vehicleFrame[RustFpsBridge.VEHICLE_SPEED],
                 vehicleFrame[RustFpsBridge.VEHICLE_TOP_SPEED], carShownBrake ? 0f : carShownPedal,

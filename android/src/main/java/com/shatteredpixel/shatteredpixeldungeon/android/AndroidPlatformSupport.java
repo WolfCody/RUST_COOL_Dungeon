@@ -32,7 +32,6 @@ import android.graphics.Rect;
 import android.net.ConnectivityManager;
 import android.net.Uri;
 import android.os.Build;
-import android.os.ParcelFileDescriptor;
 import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.view.DisplayCutout;
@@ -40,10 +39,8 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.audio.Music;
 import com.badlogic.gdx.backends.android.AndroidApplication;
 import com.badlogic.gdx.backends.android.AndroidEventListener;
-import com.badlogic.gdx.backends.android.DefaultAndroidAudio;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.g2d.PixmapPacker;
 import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator;
@@ -53,15 +50,24 @@ import com.watabou.noosa.Game;
 import com.watabou.utils.PlatformSupport;
 import com.watabou.utils.RectF;
 
-import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.HashMap;
 import java.util.List;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class AndroidPlatformSupport extends PlatformSupport {
+
+	public AndroidPlatformSupport() {
+		// Initialize the worker on activity startup, not on the first audible car frame.
+		AndroidJukeboxTrack.startWorker();
+	}
 	
 	public void updateDisplaySize(){
 		AndroidLauncher.instance.setRequestedOrientation(
@@ -259,12 +265,18 @@ public class AndroidPlatformSupport extends PlatformSupport {
 	}
 
 	private static final int LOCAL_AUDIO_CODE = 1235;
+	private static final Executor AUDIO_METADATA = new ThreadPoolExecutor(1, 1, 0L,
+			TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(2), task -> {
+				Thread thread = new Thread(task, "Wolf Haven audio titles");
+				thread.setDaemon(true);
+				return thread;
+			}, new ThreadPoolExecutor.DiscardPolicy());
 	// UI thread only. Never reuse the saved-game folder picker's callback.
 	private AndroidEventListener localAudioListener;
 
 	@Override
 	public boolean supportsLocalAudio() {
-		return Gdx.app instanceof AndroidApplication && Gdx.audio instanceof DefaultAndroidAudio;
+		return Gdx.app instanceof AndroidApplication;
 	}
 
 	@Override
@@ -301,9 +313,21 @@ public class AndroidPlatformSupport extends PlatformSupport {
 							app.postRunnable(() -> callback.selected(null, ""));
 							return;
 						}
-						String displayName = localAudioName(app.getContentResolver(), selected);
-						// Temporary read access only. Do not persist the grant or copy the media.
-						app.postRunnable(() -> callback.selected(selected.toString(), displayName));
+						// A provider's optional name should never delay the selection indefinitely
+						// or block file opening, the UI, or the render thread.
+						AtomicBoolean delivered = new AtomicBoolean();
+						app.getHandler().postDelayed(() -> {
+							if (delivered.compareAndSet(false, true)) {
+								app.postRunnable(() -> callback.selected(selected.toString(), null));
+							}
+						}, 250L);
+						AUDIO_METADATA.execute(() -> {
+							String name = localAudioName(app.getContentResolver(), selected);
+							// Temporary read access only. Do not persist the grant or copy the media.
+							if (delivered.compareAndSet(false, true)) {
+								app.postRunnable(() -> callback.selected(selected.toString(), name));
+							}
+						});
 					});
 				}
 			};
@@ -347,23 +371,12 @@ public class AndroidPlatformSupport extends PlatformSupport {
 	}
 
 	@Override
-	public Music openLocalAudio(String uri) {
-		if (!supportsLocalAudio() || uri == null) return null;
-		Uri document = Uri.parse(uri);
-		if (!isContentDocument(document)) return null;
-		AndroidApplication app = (AndroidApplication)Gdx.app;
-		Music track = null;
-		// AndroidAudio owns the decoder afterwards and includes it in the same app
-		// pause/resume lifecycle as the bundled tracks. Nothing is uploaded or cached.
-		try (ParcelFileDescriptor descriptor = app.getContentResolver().openFileDescriptor(document, "r")) {
-			if (descriptor != null) {
-				track = ((DefaultAndroidAudio)Gdx.audio).newMusic(descriptor.getFileDescriptor());
-			}
-		} catch (IOException | RuntimeException error) {
-			if (track != null) track.dispose();
-			return null;
-		}
-		return track;
+	public SpatialTrack openSpatialTrack(String source, boolean local, boolean looping,
+			float position, SpatialTrackEvents events) {
+		if (!(Gdx.app instanceof AndroidApplication) || source == null) return null;
+		Uri document = local ? Uri.parse(source) : null;
+		if (local && !isContentDocument(document)) return null;
+		return AndroidJukeboxTrack.open((AndroidApplication)Gdx.app, source, document, looping, position, events);
 	}
 
 	private static AndroidEventListener listener;
