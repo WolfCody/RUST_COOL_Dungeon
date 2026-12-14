@@ -5805,6 +5805,112 @@ mod tests {
     }
 
     #[test]
+    fn campaign_jni_frame_data_distinguishes_sprint_landing_and_four_cell_fall() {
+        for (pit_depth, can_fall, expect_landing) in
+            [(3, true, true), (4, true, false), (3, false, true)]
+        {
+            let size = 12;
+            let mut solid = open_test_map();
+            let mut tiles = neutral_tile_types(&solid);
+            for y in 5..5 + pit_depth {
+                for x in 1..size - 1 {
+                    let cell = y * size + x;
+                    solid[cell] = true;
+                    tiles[cell] = 0;
+                }
+            }
+            let mut session = AndroidFpsSession::new(FpsSessionConfig {
+                width: size,
+                height: size,
+                world_seed: 42,
+                depth: 4,
+                branch: 0,
+                entrance_cell: 2 * size + 5,
+                exit_cell: None,
+                solid,
+                tile_types: tiles.clone(),
+                height_field: HeightField::flat(size, size, 0.0, 2.8).unwrap(),
+                player_position: Vec2::new(5.5, 2.5),
+                player_yaw: 0.0,
+                enemy_spawns: Vec::new(),
+                enemy_visual_kinds: Vec::new(),
+                item_snapshots: Vec::new(),
+                backpack_items: Vec::new(),
+                player_hp: 100,
+                player_max_hp: 100,
+            })
+            .unwrap();
+            let controls = FrameControls {
+                move_forward: 1.0,
+                move_right: 0.0,
+                look_x: 0.0,
+                look_y: 0.0,
+                sprint: true,
+                trigger_held: false,
+            };
+            let defense = FpsHitModifiers {
+                player_defense_skill: 5,
+                player_defense_roll_multiplier: 1.0,
+                enemy_attack_roll_multipliers: &[],
+            };
+            let dt = 1.0 / SIMULATION_HZ as f64;
+            let fall_bit = if can_fall { 2 } else { 0 };
+            for _ in 0..150 {
+                if session.runtime.player_controller().position().y >= 4.48 {
+                    break;
+                }
+                session
+                    .step_with_defense(dt, controls, false, false, fall_bit, defense)
+                    .unwrap();
+            }
+            assert!(session.runtime.player_controller().position().y >= 4.48);
+            // Android queues the jump even on a render frame with no fixed step.
+            session
+                .step_with_defense(0.0, controls, false, false, fall_bit | 1, defense)
+                .unwrap();
+            session
+                .step_with_defense(dt, controls, false, false, fall_bit, defense)
+                .unwrap();
+            assert_eq!(session.state_snapshot()[PLAYER_GROUNDED_INDEX], 0.0);
+            let mut darkened = false;
+            for _ in 0..180 {
+                session
+                    .step_with_defense(dt, controls, false, false, fall_bit, defense)
+                    .unwrap();
+                let snapshot = session.state_snapshot();
+                darkened |= snapshot[CHASM_DARKNESS_INDEX] > 0.01;
+                if snapshot[PLAYER_GROUNDED_INDEX] > 0.0 || snapshot[CHASM_DESTINATION_INDEX] >= 0.0
+                {
+                    break;
+                }
+            }
+            let snapshot = session.state_snapshot();
+            if expect_landing {
+                assert_eq!(snapshot[PLAYER_GROUNDED_INDEX], 1.0);
+                assert!(snapshot[PLAYER_LANDING_X_INDEX] >= 0.0);
+                let landing_y = snapshot[PLAYER_LANDING_Y_INDEX];
+                if can_fall {
+                    assert!(landing_y >= (5 + pit_depth) as f32);
+                } else {
+                    assert!((0.0..5.0).contains(&landing_y));
+                }
+                assert_eq!(snapshot[CHASM_DESTINATION_INDEX], -1.0);
+                assert!(!darkened);
+            } else {
+                assert_eq!(snapshot[PLAYER_GROUNDED_INDEX], 0.0);
+                assert_eq!(snapshot[PLAYER_LANDING_Y_INDEX], -1.0);
+                assert!(darkened);
+                let cell = snapshot[CHASM_DESTINATION_INDEX];
+                assert!(cell >= 0.0 && tiles[cell as usize] == 0);
+                session
+                    .step_with_defense(dt, controls, false, false, fall_bit | 1, defense)
+                    .unwrap();
+                assert_eq!(session.state_snapshot()[CHASM_DESTINATION_INDEX], cell);
+            }
+        }
+    }
+
+    #[test]
     fn viewmodel_bob_stays_still_when_player_is_blocked_by_wall() {
         let mut solid = open_test_map();
         // Player faces +Y. Put a wall just ahead of the spawn while leaving

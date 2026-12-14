@@ -11,10 +11,20 @@ final class FpsHudLayoutTest {
     public static void main(String[] args) throws IOException {
         checkHealthIcon(Path.of(args[0]));
         checkFireInput();
+        checkTouchSprint();
         check(2048, 921); // screenshot / roughly 20:9
         check(1280, 720);
         check(480, 360); // compact 4:3 landscape
         System.out.println("FPS HUD layout and touch mapping OK for 20:9, 16:9 and 4:3");
+    }
+
+    private static void checkTouchSprint() {
+        expect(!FpsHudLayout.touchSprint(1f, 0f, false), "full walk should still be walking");
+        expect(FpsHudLayout.touchSprint(1.2f, 0.1f, false), "forward overshoot should sprint");
+        expect(FpsHudLayout.touchSprint(1.07f, 0.16f, true), "touch sprint lacks hysteresis");
+        expect(!FpsHudLayout.touchSprint(1f, 0f, true), "return to normal range should stop sprinting");
+        expect(!FpsHudLayout.touchSprint(1.3f, 0.55f, true), "sideways movement kept sprinting");
+        expect(!FpsHudLayout.touchSprint(-1.3f, 0f, false), "backward drag triggered sprint");
     }
 
     private static void checkHealthIcon(Path assetRoot) throws IOException {

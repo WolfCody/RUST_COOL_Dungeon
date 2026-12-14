@@ -2104,7 +2104,8 @@ public final class RustFpsScene extends PixelScene {
             return;
         }
         if (townJukebox != null) {
-            townJukebox.listen(vehicleFrame[0], vehicleFrame[1], vehicleFrame[RustFpsBridge.VEHICLE_CAMERA_YAW]);
+            townJukebox.listen(vehicleFrame[0], vehicleFrame[1],
+                    vehicleFrame[RustFpsBridge.VEHICLE_CAMERA_YAW], true);
         }
         if (audio != null) audio.updateVehicle(true, vehicleFrame[RustFpsBridge.VEHICLE_SPEED],
                 vehicleFrame[RustFpsBridge.VEHICLE_TOP_SPEED], carShownBrake ? 0f : carShownPedal,
@@ -2171,7 +2172,8 @@ public final class RustFpsScene extends PixelScene {
 
         final boolean controlsAvailable = !chasmFalling();
         boolean sprint = Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT)
-                || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT);
+                || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT)
+                || (touchInput != null && touchInput.movementSprinting);
         if (jukeboxPanelCell >= 0 && Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
             closeRadioShop();
         }
@@ -2595,6 +2597,7 @@ public final class RustFpsScene extends PixelScene {
         private static final int MAX_POINTERS = 20;
         private final boolean[] consumedPointers = new boolean[MAX_POINTERS];
         private int movementPointer = -1;
+        private boolean movementSprinting;
         private int carPedalPointer = -1;
         private int carSteerPointer = -1;
         private int lookPointer = -1;
@@ -2799,6 +2802,7 @@ public final class RustFpsScene extends PixelScene {
                     && screenY > height * 0.19f && screenY < height * 0.875f;
             if (leftMovementZone && movementPointer == -1) {
                 movementPointer = pointer;
+                movementSprinting = false;
                 movementOriginX = screenX;
                 movementOriginY = screenY;
                 moveForward = 0.0f;
@@ -2846,8 +2850,11 @@ public final class RustFpsScene extends PixelScene {
             float radius = MOVE_RADIUS * Math.max(uiScale, Gdx.graphics.getDensity());
 
             if (pointer == movementPointer) {
-                moveRight = clamp((screenX - movementOriginX) / radius, -1.0f, 1.0f);
-                moveForward = clamp((movementOriginY - screenY) / radius, -1.0f, 1.0f);
+                float rightTravel = (screenX - movementOriginX) / radius;
+                float forwardTravel = (movementOriginY - screenY) / radius;
+                movementSprinting = FpsHudLayout.touchSprint(forwardTravel, rightTravel, movementSprinting);
+                moveRight = clamp(rightTravel, -1.0f, 1.0f);
+                moveForward = clamp(forwardTravel, -1.0f, 1.0f);
                 handled = true;
             }
             if (pointer == firePointer) {
@@ -2909,6 +2916,7 @@ public final class RustFpsScene extends PixelScene {
             boolean handled = false;
             if (pointer == movementPointer) {
                 movementPointer = -1;
+                movementSprinting = false;
                 moveForward = 0.0f;
                 moveRight = 0.0f;
                 handled = true;
@@ -2935,6 +2943,7 @@ public final class RustFpsScene extends PixelScene {
         private void clearPointers() {
             carPedalPointer = carSteerPointer = -1;
             movementPointer = -1;
+            movementSprinting = false;
             lookPointer = -1;
             firePointer = -1;
             movementOriginX = movementOriginY = 0.0f;
@@ -3149,7 +3158,11 @@ public final class RustFpsScene extends PixelScene {
             float radius = height * 0.052f;
             shapes.setColor(0.65f, 0.65f, 0.60f, dragging ? 0.24f : 0.13f);
             shapes.circle(x, y, radius, 24);
-            shapes.setColor(0.80f, 0.79f, 0.72f, dragging ? 0.49f : 0.26f);
+            if (dragging && touchInput.movementSprinting) {
+                shapes.setColor(1.0f, 0.77f, 0.36f, 0.8f);
+            } else {
+                shapes.setColor(0.80f, 0.79f, 0.72f, dragging ? 0.49f : 0.26f);
+            }
             shapes.circle(x + moveRight * radius * 0.68f,
                     y + moveForward * radius * 0.68f, radius * 0.34f, 16);
         }

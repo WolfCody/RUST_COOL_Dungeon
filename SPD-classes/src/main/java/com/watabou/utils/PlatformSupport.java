@@ -23,7 +23,6 @@ package com.watabou.utils;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
-import com.badlogic.gdx.audio.Music;
 import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Pixmap;
@@ -117,8 +116,24 @@ public abstract class PlatformSupport {
 		callback.selected(null, "");
 	}
 
-	/** Open a previously picked document. The caller owns the returned music player. */
-	public Music openLocalAudio(String uri) {
+	/** Nonblocking handle to a decoder on the platform's jukebox audio thread. */
+	public interface SpatialTrack {
+		void mix(float gain, float pan, boolean playing);
+		float positionSeconds();
+		boolean finished();
+		void close();
+	}
+
+	/** Events are delivered on the render thread, never inline with openSpatialTrack. */
+	public interface SpatialTrackEvents {
+		void ready(SpatialTrack track);
+		void finished(SpatialTrack track);
+		void failed(SpatialTrack track);
+	}
+
+	/** Open a game asset or previously picked document without waiting for the decoder. */
+	public SpatialTrack openSpatialTrack(String source, boolean local, boolean looping,
+			float position, SpatialTrackEvents events) {
 		return null;
 	}
 

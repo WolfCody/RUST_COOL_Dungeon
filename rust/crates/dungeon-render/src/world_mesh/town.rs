@@ -155,11 +155,12 @@ pub(super) fn append_details(
 }
 
 fn append_jukebox(v: &mut Mesh, speaker: Speaker, floor: f32) -> Draw {
-    let [x, _] = speaker.center();
-    let outward = speaker.outward as f32;
-    let wall_y = (speaker.wall() / WIDTH) as f32 + if outward > 0. { 1. } else { 0. };
+    // Reuse the existing sign primitives in an outward +Y local frame,
+    // then turn the whole prop (including its normals) toward the spawn.
+    let first = v.len();
+    let outward = 1.;
     let shell = Sign {
-        center: [x, wall_y, floor + 0.99],
+        center: [0., 0., floor + 0.99],
         outward,
     };
     let a = shell.point(-0.36, -0.37, 0.018);
@@ -172,7 +173,7 @@ fn append_jukebox(v: &mut Mesh, speaker: Speaker, floor: f32) -> Draw {
     )?;
     shell.panel(v, [-0.31, -0.32, 0.31, 0.32], 0.363, BLACK)?;
     let grille = Sign {
-        center: [x, wall_y, floor + 0.95],
+        center: [0., 0., floor + 0.95],
         outward,
     };
     for (radius, offset, tint) in [
@@ -201,7 +202,7 @@ fn append_jukebox(v: &mut Mesh, speaker: Speaker, floor: f32) -> Draw {
     shell.panel(v, [-0.103, 0.230, -0.027, 0.289], 0.374, AMBER)?;
     shell.panel(v, [0.080, 0.247, 0.224, 0.273], 0.375, BONE)?;
     let heading = Sign {
-        center: [x - 0.25, wall_y, floor + 1.79],
+        center: [0., 0., floor + 1.79],
         outward,
     };
     heading.panel(v, [-0.749, -0.325, 0.749, 0.325], 0.057, BRASS)?;
@@ -216,6 +217,15 @@ fn append_jukebox(v: &mut Mesh, speaker: Speaker, floor: f32) -> Draw {
             outward,
         }
         .write(v, text, pitch, 0., color)?;
+    }
+    let [wall_x, wall_y] = speaker.mount_point();
+    for vertex in v[first..].chunks_exact_mut(WORLD_VERTEX_STRIDE) {
+        let (local_x, local_y) = (vertex[0], vertex[1]);
+        let (normal_x, normal_y) = (vertex[3], vertex[4]);
+        vertex[0] = wall_x - local_y;
+        vertex[1] = wall_y + local_x;
+        vertex[3] = -normal_y;
+        vertex[4] = normal_x;
     }
     Ok(())
 }
@@ -799,7 +809,7 @@ mod tests {
     use dungeon_core::surface_town::{new_town, upper_inn_cells, TownTiles, HEIGHT, INN_FLOOR};
 
     #[test]
-    fn jukebox_signs_have_glyphs_and_mount_on_the_store_facing_traffic() {
+    fn tavern_jukebox_has_readable_spawn_facing_panels_and_correct_winding() {
         for c in "МУЗЫКАЛЬНАЯ ШАРМАНКА MUSIC JUKEBOX"
             .chars()
             .filter(|c| *c != ' ')
@@ -810,11 +820,27 @@ mod tests {
             let speaker = Speaker::new(WIDTH, height).unwrap();
             let mut mesh = Vec::new();
             append_jukebox(&mut mesh, speaker, 0.).unwrap();
-            let [x, y] = speaker.center();
+            let [wall_x, wall_y] = speaker.mount_point();
             assert!(mesh.len() > 1000);
-            assert!(mesh
-                .chunks_exact(WORLD_VERTEX_STRIDE)
-                .all(|v| { (v[0] - x).abs() <= 1.0 && (v[1] - y).abs() < 0.22 && v[2] > 0. }));
+            let p = |v: &[f32]| [v[0], v[1], v[2]];
+            let mut heading_quads = 0;
+            for tri in mesh.chunks_exact(3 * WORLD_VERTEX_STRIDE) {
+                let a = &tri[..WORLD_VERTEX_STRIDE];
+                let b = &tri[WORLD_VERTEX_STRIDE..2 * WORLD_VERTEX_STRIDE];
+                let c = &tri[2 * WORLD_VERTEX_STRIDE..];
+                let normal = [a[3], a[4], a[5]];
+                assert!(dot(cross(subtract(p(b), p(a)), subtract(p(c), p(a))), normal) > 0.);
+                for v in [a, b, c] {
+                    assert!(v[0] < wall_x && v[0] > wall_x - 0.40);
+                    assert!((v[1] - wall_y).abs() < 0.75);
+                    assert!(v[2] > 0.);
+                }
+                if a[2].min(b[2]).min(c[2]) > 1.4 {
+                    assert_eq!(normal, [-1., 0., 0.]);
+                    heading_quads += 1;
+                }
+            }
+            assert!(heading_quads > 20, "bilingual sign is not facing the spawn");
         }
     }
 
