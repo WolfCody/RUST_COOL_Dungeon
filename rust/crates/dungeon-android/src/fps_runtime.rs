@@ -5845,7 +5845,7 @@ mod tests {
             })
             .unwrap();
             let controls = FrameControls {
-                move_forward: 1.0,
+                move_forward: 0.98,
                 move_right: 0.0,
                 look_x: 0.0,
                 look_y: 0.0,
@@ -5868,18 +5868,24 @@ mod tests {
                     .unwrap();
             }
             assert!(session.runtime.player_controller().position().y >= 4.48);
+            let released_stick = FrameControls {
+                move_forward: 0.0,
+                sprint: false,
+                ..controls
+            };
+            // The player can let go of the movement stick on the jump frame.
             // Android queues the jump even on a render frame with no fixed step.
             session
-                .step_with_defense(0.0, controls, false, false, fall_bit | 1, defense)
+                .step_with_defense(0.0, released_stick, false, false, fall_bit | 1, defense)
                 .unwrap();
             session
-                .step_with_defense(dt, controls, false, false, fall_bit, defense)
+                .step_with_defense(dt, released_stick, false, false, fall_bit, defense)
                 .unwrap();
             assert_eq!(session.state_snapshot()[PLAYER_GROUNDED_INDEX], 0.0);
             let mut darkened = false;
             for _ in 0..180 {
                 session
-                    .step_with_defense(dt, controls, false, false, fall_bit, defense)
+                    .step_with_defense(dt, released_stick, false, false, fall_bit, defense)
                     .unwrap();
                 let snapshot = session.state_snapshot();
                 darkened |= snapshot[CHASM_DARKNESS_INDEX] > 0.01;
@@ -5907,7 +5913,7 @@ mod tests {
                 let cell = snapshot[CHASM_DESTINATION_INDEX];
                 assert!(cell >= 0.0 && tiles[cell as usize] == 0);
                 session
-                    .step_with_defense(dt, controls, false, false, fall_bit | 1, defense)
+                    .step_with_defense(dt, released_stick, false, false, fall_bit | 1, defense)
                     .unwrap();
                 assert_eq!(session.state_snapshot()[CHASM_DESTINATION_INDEX], cell);
             }

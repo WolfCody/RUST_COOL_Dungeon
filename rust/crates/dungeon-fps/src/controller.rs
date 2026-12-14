@@ -30,10 +30,6 @@ impl Vec2 {
     fn minus(self, other: Self) -> Self {
         Self::new(self.x - other.x, self.y - other.y)
     }
-
-    fn dot(self, other: Self) -> f32 {
-        self.x * other.x + self.y * other.y
-    }
 }
 
 /** Shared forward direction: yaw zero is +Y, positive yaw turns toward +X. */
@@ -520,33 +516,17 @@ const AIR_STEERING: f32 = 11.0;
 const AIR_DRAG: f32 = 2.4;
 const FALL_SECONDS: f32 = 0.42;
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct JumpRange {
-    air_speed: f32,
-    pit_cells: u8,
-}
-
-impl JumpRange {
-    const WALK: Self = Self {
-        air_speed: 2.6,
-        pit_cells: 1,
-    };
-    const RUN: Self = Self {
-        air_speed: 4.55,
-        pit_cells: 2,
-    };
-    const SPRINT: Self = Self {
-        air_speed: 6.35,
-        pit_cells: 3,
-    };
-}
+// Only slow hops have air control. A running jump carries its actual takeoff
+// velocity until landing or collision; re-reading the stick must not brake it.
+const HOP_AIR_SPEED: f32 = 2.6;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Airborne {
     vertical_speed: f32,
     takeoff_height: f32,
     allow_chasm: bool,
-    range: JumpRange,
+    pit_limit: u8,
+    carry_momentum: bool,
     pit_cells_entered: u8,
     center_pit: Option<usize>,
     fall: Option<(usize, f32)>,
@@ -554,7 +534,7 @@ struct Airborne {
 
 impl Airborne {
     fn flight_exhausted(self) -> bool {
-        self.pit_cells_entered > self.range.pit_cells
+        self.pit_cells_entered > self.pit_limit
     }
 
     fn track_pit(&mut self, collision: GridCollision<'_>, position: Vec2) -> bool {
@@ -823,36 +803,23 @@ impl PlayerController {
                     vertical_speed: JUMP_SPEED,
                     takeoff_height: self.floor_height,
                     allow_chasm,
-                    range: self.jump_range(
-                        allow_chasm,
-                        input.sprint,
-                        forward,
-                        forward_axis,
-                        right_axis,
-                    ),
+                    pit_limit: self.jump_pit_limit(),
+                    carry_momentum: self.velocity.length() > HOP_AIR_SPEED,
                     pit_cells_entered: 0,
                     center_pit: None,
                     fall: None,
                 });
             }
         }
-        let acceleration = if !self.grounded() {
-            if has_input {
-                AIR_STEERING
-            } else {
-                AIR_DRAG
-            }
-        } else if has_input {
-            self.config.acceleration
-        } else {
-            self.config.ground_friction
-        };
-        self.velocity = move_towards(self.velocity, target_velocity, acceleration * delta_seconds);
-
         if let Some(air) = self.airborne {
-            let speed = self.velocity.length();
-            if speed > air.range.air_speed {
-                self.velocity = self.velocity.scaled(air.range.air_speed / speed);
+            if !air.carry_momentum {
+                let response = if has_input { AIR_STEERING } else { AIR_DRAG };
+                self.velocity =
+                    move_towards(self.velocity, target_velocity, response * delta_seconds);
+                let speed = self.velocity.length();
+                if speed > HOP_AIR_SPEED {
+                    self.velocity = self.velocity.scaled(HOP_AIR_SPEED / speed);
+                }
             }
             // Air does not share the ground step-height projection. The same
             // capsule stays inside floors, ceilings and solid wall edges.
@@ -860,6 +827,12 @@ impl PlayerController {
             return Ok(());
         }
 
+        let response = if has_input {
+            self.config.acceleration
+        } else {
+            self.config.ground_friction
+        };
+        self.velocity = move_towards(self.velocity, target_velocity, response * delta_seconds);
         let radius = self.config.collision_radius;
         self.advance_horizontal(
             delta_seconds,
@@ -874,33 +847,19 @@ impl PlayerController {
         Ok(())
     }
 
-    fn jump_range(
-        &self,
-        allow_chasm: bool,
-        sprint: bool,
-        forward: Vec2,
-        forward_axis: f32,
-        right_axis: f32,
-    ) -> JumpRange {
-        // Sample momentum before the takeoff step accelerates. Holding sprint
-        // while blocked, pressing it in the air, or carrying sideways velocity
-        // cannot turn an ordinary hop into a long one.
+    fn jump_pit_limit(&self) -> u8 {
+        // Only the velocity already built up on the ground counts. Neither a
+        // sprint button press nor turning the camera on takeoff changes it.
         let speed_bonus = self.config.sprint_speed - self.config.walk_speed;
-        if !allow_chasm
-            || !sprint
-            || speed_bonus <= 0.0
-            || forward_axis < 0.8
-            || right_axis.abs() > 0.35
-        {
-            return JumpRange::WALK;
-        }
-        let forward_speed = self.velocity.dot(forward);
-        if forward_speed >= self.config.walk_speed + 0.85 * speed_bonus {
-            JumpRange::SPRINT
-        } else if forward_speed >= self.config.walk_speed + 0.45 * speed_bonus {
-            JumpRange::RUN
+        let speed = self.velocity.length();
+        if speed_bonus <= 0.0 {
+            1
+        } else if speed >= self.config.walk_speed + 0.85 * speed_bonus {
+            3
+        } else if speed >= self.config.walk_speed + 0.45 * speed_bonus {
+            2
         } else {
-            JumpRange::WALK
+            1
         }
     }
 
@@ -1249,7 +1208,7 @@ mod tests {
                         grid,
                     )
                     .unwrap();
-                assert_eq!(player.airborne.unwrap().range.pit_cells, limit);
+                assert_eq!(player.airborne.unwrap().pit_limit, limit);
                 for _ in 0..145 {
                     player.update(1.0 / 120.0, input, grid).unwrap();
                     if player.grounded() || player.falling_into_chasm() {
@@ -1285,6 +1244,45 @@ mod tests {
     }
 
     #[test]
+    fn jumps_preserve_takeoff_velocity_when_input_is_released_or_view_turns() {
+        let width = 12;
+        let solid = [false; 144];
+        let grid = GridCollision::new(width, width, &solid).unwrap();
+        let config = ControllerConfig::default();
+        for (speed, limit) in [(config.walk_speed, 1), (5.6, 2), (config.sprint_speed, 3)] {
+            let start = Vec2::new(5.5, 3.5);
+            let mut player = PlayerController::new(start, 0.0, config).unwrap();
+            let takeoff_velocity = Vec2::new(0.0, speed);
+            player.velocity = takeoff_velocity;
+            let dt = 1.0 / 120.0;
+            player
+                .update(
+                    dt,
+                    ControlInput {
+                        jump_pressed: true,
+                        look_delta_x: 225.0,
+                        ..ControlInput::default()
+                    },
+                    grid,
+                )
+                .unwrap();
+            assert_eq!(player.airborne.unwrap().pit_limit, limit);
+            assert_eq!(player.velocity(), takeoff_velocity);
+            for _ in 0..100 {
+                if player.grounded() {
+                    break;
+                }
+                player.update(dt, ControlInput::default(), grid).unwrap();
+                assert_eq!(player.velocity(), takeoff_velocity);
+            }
+            assert!(player.grounded());
+            assert_eq!(player.position().x, start.x);
+            let expected_distance = speed * 2.0 * JUMP_SPEED / JUMP_GRAVITY;
+            assert!((player.position().y - start.y - expected_distance).abs() < speed * dt);
+        }
+    }
+
+    #[test]
     fn sprint_pressed_at_takeoff_or_while_airborne_does_not_create_momentum() {
         let mut solid = [false; 84];
         let mut tiles = [1; 84];
@@ -1300,7 +1298,6 @@ mod tests {
         for velocity in [
             Vec2::default(),
             Vec2::new(0.0, ControllerConfig::default().walk_speed),
-            Vec2::new(ControllerConfig::default().sprint_speed, 0.0),
         ] {
             let input = ControlInput {
                 move_forward: 1.0,
@@ -1322,7 +1319,7 @@ mod tests {
                 )
                 .unwrap();
             for _ in 0..120 {
-                assert_eq!(player.airborne.unwrap().range, JumpRange::WALK);
+                assert_eq!(player.airborne.unwrap().pit_limit, 1);
                 player.update(1.0 / 120.0, input, grid).unwrap();
                 if player.falling_into_chasm() {
                     break;
@@ -1396,7 +1393,7 @@ mod tests {
                 .unwrap()
                 .with_chasm_tiles(&tiles);
             let config = ControllerConfig::default();
-            let start = if far_wall { 4.5 } else { 3.89 };
+            let start = if far_wall { 4.5 } else { 3.72 };
             let mut player = PlayerController::new(Vec2::new(3.5, start), 0.0, config).unwrap();
             player.velocity = Vec2::new(0.0, config.sprint_speed);
             for tick in 0..120 {
@@ -1415,7 +1412,7 @@ mod tests {
                 if player.grounded() || player.falling_into_chasm() {
                     break;
                 }
-                assert!(player.velocity().length() <= JumpRange::SPRINT.air_speed + 0.0001);
+                assert!(player.velocity().length() <= config.sprint_speed + 0.0001);
             }
             assert!(player.falling_into_chasm(), "{player:?}");
             assert!(player.position().y < 8.0 + config.collision_radius);

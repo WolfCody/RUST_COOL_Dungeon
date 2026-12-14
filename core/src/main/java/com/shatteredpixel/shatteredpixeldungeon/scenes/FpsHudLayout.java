@@ -65,9 +65,9 @@ final class FpsHudLayout {
         return 0;
     }
 
-    /** Push past full walking travel to sprint; a small margin prevents flickering. */
+    /** Sprint near the forward edge; a small margin prevents flickering. */
     static boolean touchSprint(float forwardTravel, float rightTravel, boolean wasSprinting) {
-        return forwardTravel >= (wasSprinting ? 1.02f : 1.14f)
+        return forwardTravel >= (wasSprinting ? 0.89f : 0.97f)
                 && Math.abs(rightTravel) <= (wasSprinting ? 0.33f : 0.28f);
     }
 
