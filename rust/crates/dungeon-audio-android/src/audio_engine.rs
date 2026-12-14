@@ -249,7 +249,12 @@ impl WeaponAudioEngine {
         is_saiga: bool,
         pose: crate::AudioSpatialPose,
     ) {
-        let mix = crate::local_report_mix(is_saiga, self.listener_room(pose).wet_gain);
+        let room_wet_gain = if is_saiga {
+            self.listener_room(pose).wet_gain
+        } else {
+            0.0
+        };
+        let mix = crate::local_report_mix(is_saiga, room_wet_gain);
         let direct_settings = StaticSoundSettings::new()
             .start_position(mix.start_seconds)
             .volume(gain_to_decibels(mix.direct_gain));
