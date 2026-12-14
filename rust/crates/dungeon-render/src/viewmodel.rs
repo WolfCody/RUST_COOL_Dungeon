@@ -110,6 +110,7 @@ struct ViewmodelMesh {
     support_magazine_shift_x: f32,
     support_bolt_shift_x: f32,
     support_bolt_shift_y: f32,
+    support_bolt_side_shift: Option<f32>,
 }
 
 /// Stable IDs shared with the Android HUD. Existing IDs 0 and 1 are preserved.
@@ -181,7 +182,7 @@ fn selected_mesh(kind: ViewmodelKind) -> Result<&'static ViewmodelMesh, Viewmode
         ),
     };
     cache
-        .get_or_init(|| build_owner_firearm_mesh(obj, mtl))
+        .get_or_init(|| build_owner_firearm_mesh(kind, obj, mtl))
         .as_ref()
         .map_err(|error| *error)
 }
@@ -205,7 +206,11 @@ fn asset_triplet<'a>(
 
 /// Import the owner-authored geometry without altering the source OBJ/MTL.
 /// Named groups retain separate magazine/slide animation and wolf-paw anchors.
-fn build_owner_firearm_mesh(obj: &str, mtl: &str) -> Result<ViewmodelMesh, ViewmodelError> {
+fn build_owner_firearm_mesh(
+    kind: ViewmodelKind,
+    obj: &str,
+    mtl: &str,
+) -> Result<ViewmodelMesh, ViewmodelError> {
     let mut colors = std::collections::BTreeMap::new();
     let mut material = "";
     for line in mtl.lines() {
@@ -295,6 +300,27 @@ fn build_owner_firearm_mesh(obj: &str, mtl: &str) -> Result<ViewmodelMesh, Viewm
     let (mag_lo, mag_hi) = contact_bounds(&magazine)?;
     let magazine_pivot = [(mag_lo[0] + mag_hi[0]) * 0.5, (mag_lo[1] + mag_hi[1]) * 0.5];
     let (bolt_lo, bolt_hi) = contact_bounds(&bolt)?;
+    // The HD Mk14 group includes a long rod as well as the exposed knob.
+    // Use the outermost face of the imported mesh for the visual hand target.
+    let bolt_target = if kind == ViewmodelKind::Mk14 {
+        let outer: Vec<_> = bolt
+            .iter()
+            .copied()
+            .filter(|point| point[2] >= bolt_hi[2] - 0.015)
+            .collect();
+        let (lo, hi) = contact_bounds(&outer)?;
+        [
+            (lo[0] + hi[0]) * 0.5,
+            (lo[1] + hi[1]) * 0.5,
+            (lo[2] + hi[2]) * 0.5,
+        ]
+    } else {
+        [
+            (bolt_lo[0] + bolt_hi[0]) * 0.5,
+            (bolt_lo[1] + bolt_hi[1]) * 0.5,
+            0.0,
+        ]
+    };
     let (_, muzzle_hi) = contact_bounds(&muzzle)?;
     let muzzle_face: Vec<_> = muzzle
         .into_iter()
@@ -303,15 +329,9 @@ fn build_owner_firearm_mesh(obj: &str, mtl: &str) -> Result<ViewmodelMesh, Viewm
     let (face_lo, face_hi) = contact_bounds(&muzzle_face)?;
     let rest = anchor_black_wolf_arms(&mut triangles, &grip, &support)?;
     let (mag_x, _) = reload_reach(rest, [magazine_pivot[0], 0.0, 0.0], -0.34);
-    let (bolt_x, bolt_y) = reload_reach(
-        rest,
-        [
-            (bolt_lo[0] + bolt_hi[0]) * 0.5,
-            (bolt_lo[1] + bolt_hi[1]) * 0.5,
-            0.0,
-        ],
-        0.22,
-    );
+    let (bolt_x, bolt_y) = reload_reach(rest, bolt_target, 0.22);
+    let support_bolt_side_shift =
+        (kind == ViewmodelKind::Mk14).then_some(bolt_target[2] - rest[2] - 0.025);
     if triangles.len() > MAX_VIEWMODEL_TRIANGLES {
         return Err(ViewmodelError::OutputBufferTooSmall);
     }
@@ -327,6 +347,7 @@ fn build_owner_firearm_mesh(obj: &str, mtl: &str) -> Result<ViewmodelMesh, Viewm
         support_magazine_shift_x: mag_x,
         support_bolt_shift_x: bolt_x,
         support_bolt_shift_y: bolt_y,
+        support_bolt_side_shift,
     })
 }
 
@@ -1401,6 +1422,7 @@ fn build_ak102_imported_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
         support_magazine_shift_x: mag_x,
         support_bolt_shift_x: bolt_x,
         support_bolt_shift_y: bolt_y,
+        support_bolt_side_shift: None,
     })
 }
 
@@ -1630,6 +1652,7 @@ fn build_ak102_mesh_procedural() -> Result<ViewmodelMesh, ViewmodelError> {
         support_magazine_shift_x: -0.67,
         support_bolt_shift_x: -0.98,
         support_bolt_shift_y: 0.43,
+        support_bolt_side_shift: None,
     })
 }
 
@@ -1811,6 +1834,7 @@ fn build_saiga12_imported_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
         support_magazine_shift_x: mag_x,
         support_bolt_shift_x: bolt_x,
         support_bolt_shift_y: bolt_y,
+        support_bolt_side_shift: None,
     })
 }
 
@@ -2089,6 +2113,7 @@ fn build_saiga12_mesh_procedural() -> Result<ViewmodelMesh, ViewmodelError> {
         support_magazine_shift_x: -0.67,
         support_bolt_shift_x: -0.98,
         support_bolt_shift_y: 0.43,
+        support_bolt_side_shift: None,
     })
 }
 
@@ -2193,6 +2218,26 @@ fn animate_support_paw_with_offsets(
     point[1] = pivot_y + relative_x * sine + relative_y * cosine - 0.24 * magazine_reach
         + bolt_shift_y * bolt_reach;
     point[2] += -0.055 * magazine_reach + 0.025 * bolt_reach;
+    point
+}
+
+/// Apply the common animation and the optional model-specific side reach.
+/// Only the Mk14 has a side shift; legacy viewmodels remain byte-identical.
+fn animate_mesh_support_paw(point: [f32; 3], progress: f32, mesh: &ViewmodelMesh) -> [f32; 3] {
+    let mut point = animate_support_paw_with_offsets(
+        point,
+        progress,
+        mesh.support_magazine_shift_x,
+        mesh.support_bolt_shift_x,
+        mesh.support_bolt_shift_y,
+    );
+    if let Some(side_shift) = mesh.support_bolt_side_shift {
+        let progress = progress.clamp(0.0, 1.0);
+        let reach = smooth_reload_edge(0.70, 0.80, progress)
+            * (1.0 - smooth_reload_edge(0.87, 0.97, progress));
+        point[0] += animate_charging_handle([0.0; 3], progress)[0] * reach;
+        point[2] += side_shift * reach;
+    }
     point
 }
 
@@ -2386,13 +2431,7 @@ pub fn render_ak47_viewmodel(
             MeshPart::Receiver | MeshPart::GripPaw | MeshPart::Flashlight => {}
             MeshPart::SupportPaw => {
                 for point in &mut points {
-                    *point = animate_support_paw_with_offsets(
-                        *point,
-                        pose.reload_progress,
-                        mesh.support_magazine_shift_x,
-                        mesh.support_bolt_shift_x,
-                        mesh.support_bolt_shift_y,
-                    );
+                    *point = animate_mesh_support_paw(*point, pose.reload_progress, mesh);
                 }
             }
         }
@@ -2921,13 +2960,7 @@ fn render_mesh_viewmodel_gpu(
             MeshPart::Receiver | MeshPart::GripPaw | MeshPart::Flashlight => {}
             MeshPart::SupportPaw => {
                 for point in &mut points {
-                    *point = animate_support_paw_with_offsets(
-                        *point,
-                        pose.reload_progress,
-                        mesh.support_magazine_shift_x,
-                        mesh.support_bolt_shift_x,
-                        mesh.support_bolt_shift_y,
-                    );
+                    *point = animate_mesh_support_paw(*point, pose.reload_progress, mesh);
                 }
             }
         }
@@ -3339,6 +3372,53 @@ mod tests {
                 render_selected_viewmodel_gpu(kind, ViewmodelPose::default(), &mut buffer).unwrap();
             assert_eq!(count, mesh.triangles.len());
             assert!(buffer.iter().all(|v| v.is_finite()));
+        }
+    }
+
+    #[test]
+    fn mk14_support_reaches_the_exposed_knob_and_returns_to_rest() {
+        let mesh = selected_mesh(ViewmodelKind::Mk14).unwrap();
+        let bolt: Vec<_> = mesh
+            .triangles
+            .iter()
+            .filter(|triangle| triangle.part == MeshPart::Bolt)
+            .flat_map(|triangle| triangle.points)
+            .collect();
+        let (_, hi) = contact_bounds(&bolt).unwrap();
+        let outer: Vec<_> = bolt
+            .into_iter()
+            .filter(|point| point[2] >= hi[2] - 0.015)
+            .collect();
+        let (lo, hi) = contact_bounds(&outer).unwrap();
+        let target = [
+            (lo[0] + hi[0]) * 0.5,
+            (lo[1] + hi[1]) * 0.5,
+            (lo[2] + hi[2]) * 0.5,
+        ];
+        // Rest anchor from the source handguard's contact bounds.
+        let rest = [1.6512, -0.145, -0.1158];
+        let progress = 0.82;
+        let reached = animate_mesh_support_paw(rest, progress, mesh);
+        let moving_target = animate_charging_handle(target, progress);
+        for axis in 0..3 {
+            assert!((reached[axis] - moving_target[axis]).abs() < 0.002);
+        }
+        for progress in [0.0, 1.0] {
+            let returned = animate_mesh_support_paw(rest, progress, mesh);
+            for axis in 0..3 {
+                assert!((returned[axis] - rest[axis]).abs() < 0.0001);
+            }
+        }
+        for kind in [
+            ViewmodelKind::Ak102,
+            ViewmodelKind::Saiga12,
+            ViewmodelKind::Makarov,
+            ViewmodelKind::DesertEagle,
+        ] {
+            assert!(selected_mesh(kind)
+                .unwrap()
+                .support_bolt_side_shift
+                .is_none());
         }
     }
 
