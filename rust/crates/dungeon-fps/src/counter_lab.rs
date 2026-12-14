@@ -19,6 +19,10 @@ struct Lab {
     ready_at: u32,
     opportunity: Option<(usize, u32, Reward)>,
     last_input: u32,
+    // Experimental WOLF RAGE. Only confirmed perfect counters build charge.
+    perfect_chain: u8,
+    chain_end: u32,
+    rage_end: u32,
 }
 
 impl Lab {
@@ -34,6 +38,7 @@ impl Lab {
     // Called on the simulation timeline before processing controls for this tick.
     fn tick(&mut self, now: u32) -> usize {
         if self.opportunity.is_some_and(|(_, end, _)| now >= end) {
+            self.perfect_chain = 0;
             self.opportunity = None;
         }
         let mut incoming = 0;
@@ -42,6 +47,9 @@ impl Lab {
                 incoming += 1;
                 *slot = None;
             }
+        }
+        if incoming > 0 || now >= self.chain_end {
+            self.perfect_chain = 0;
         }
         incoming
     }
@@ -63,6 +71,7 @@ impl Lab {
         // Compare integer tick distances against 180/80 ms without rounding up.
         let lead = u64::from(impact.saturating_sub(now)) * 1000;
         if lead == 0 || lead > 180 * u64::from(HZ) {
+            self.perfect_chain = 0;
             self.ready_at = now.saturating_add(RECOVERY);
             return None;
         }
@@ -85,11 +94,39 @@ impl Lab {
             return None;
         }
         self.opportunity = None;
+        if reward == Reward::Perfect && now >= self.rage_end {
+            if now >= self.chain_end {
+                self.perfect_chain = 0;
+            }
+            self.perfect_chain += 1;
+            self.chain_end = now.saturating_add(3 * HZ);
+            if self.perfect_chain == 3 {
+                self.perfect_chain = 0;
+                self.rage_end = now.saturating_add(2 * HZ);
+            }
+        } else {
+            self.perfect_chain = 0;
+        }
         Some(match reward {
+            Reward::Normal if now < self.rage_end => 200,
             Reward::Normal => 150,
             Reward::Perfect => 200,
         })
     }
+}
+
+// Four distinct attacks. The last is a normal counter during the boost.
+fn rage_trial(gap: u32) -> Option<u32> {
+    let mut lab = Lab::default();
+    let mut result = None;
+    for i in 0..4 {
+        let now = i * gap;
+        lab.tick(now);
+        lab.impacts[0] = Some(now + if i == 3 { 12 } else { 6 });
+        lab.parry(now, 2 * i + 1, 0)?;
+        result = lab.counter(now + 1, 2 * i + 2, 0);
+    }
+    result
 }
 
 fn encounter() -> Lab {
@@ -187,6 +224,7 @@ impl TouchCounter {
 
 /// Command-line smoke test for the same simulation as the title screen.
 pub fn demo() -> Result<(), ClockError> {
+    println!("WOLF RAGE fourth counter: {:?}%", rage_trial(HZ));
     for fps in [30, 60, 120] {
         let (hits, counter) = replay(fps, false)?;
         println!("{fps} FPS, incoming hits {hits}, counter percent {counter:?}");
@@ -198,6 +236,32 @@ pub fn demo() -> Result<(), ClockError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rage_only_boosts_confirmed_counters_inside_the_window() {
+        assert_eq!(rage_trial(HZ), Some(200));
+        assert_eq!(rage_trial(2 * HZ - 1), Some(200));
+        assert_eq!(rage_trial(2 * HZ), Some(150));
+        assert_eq!(rage_trial(3 * HZ), Some(150));
+        let mut lab = encounter();
+        lab.parry(51, 1, 0);
+        assert_eq!(lab.counter(52, 2, 0), Some(200));
+        assert_eq!(lab.counter(53, 3, 0), None);
+        assert_eq!(lab.perfect_chain, 1);
+        assert_eq!(lab.tick(68), 1);
+        assert_eq!(lab.perfect_chain, 0);
+    }
+
+    #[test]
+    #[ignore = "manual CPU timing for four successive counters"]
+    fn rage_trial_bench() {
+        use std::hint::black_box;
+        let start = std::time::Instant::now();
+        for _ in 0..100_000 {
+            black_box(rage_trial(black_box(HZ)));
+        }
+        eprintln!("100k counter sequences: {:?}", start.elapsed());
+    }
 
     #[test]
     fn fixed_timeline_preserves_second_opponent() {
