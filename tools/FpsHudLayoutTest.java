@@ -70,6 +70,7 @@ final class FpsHudLayoutTest {
         checkSeparated(gameplay, width, height);
         checkSeparated(radioButtons, width, height);
         checkDriving(width, height);
+        checkJukebox(width, height);
         for (FpsHudLayout.Rect rect : gameplay) {
             expect(!rect.contains(width / 2f, height / 2f, width, height), "aim center obstructed");
         }
@@ -97,6 +98,28 @@ final class FpsHudLayoutTest {
                         "slot gap unexpectedly accepts touch");
             }
         }
+    }
+
+    private static void checkJukebox(float width, float height) {
+        FpsHudLayout.Rect[] buttons = { FpsHudLayout.JUKEBOX_ON, FpsHudLayout.JUKEBOX_OFF,
+                FpsHudLayout.JUKEBOX_LOCAL, FpsHudLayout.JUKEBOX_TOWN, FpsHudLayout.JUKEBOX_CLOSE };
+        FpsHudLayout.JukeboxButton[] actions = { FpsHudLayout.JukeboxButton.ON,
+                FpsHudLayout.JukeboxButton.OFF, FpsHudLayout.JukeboxButton.LOCAL,
+                FpsHudLayout.JukeboxButton.TOWN, FpsHudLayout.JukeboxButton.CLOSE };
+        checkSeparated(buttons, width, height);
+        for (int i = 0; i < buttons.length; i++) {
+            FpsHudLayout.Rect button = buttons[i];
+            checkInside(button, FpsHudLayout.JUKEBOX);
+            checkProjectionMatchesTouch(button, width, height);
+            float x = button.x(width) + button.w(width) / 2f;
+            float y = button.top * height + button.h(height) / 2f;
+            expect(FpsHudLayout.jukeboxButtonAt(x, y, width, height) == actions[i],
+                    "jukebox panel button resolves to wrong action");
+        }
+        expect(FpsHudLayout.jukeboxButtonAt(width / 2f, height / 2f, width, height)
+                == FpsHudLayout.JukeboxButton.NONE, "space between on/off toggles playback");
+        expect(FpsHudLayout.jukeboxButtonAt(2, 2, width, height) == FpsHudLayout.JukeboxButton.NONE,
+                "outside tap operates jukebox");
     }
 
     private static void checkDriving(float width, float height) {

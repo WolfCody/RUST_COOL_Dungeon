@@ -23,6 +23,7 @@ package com.watabou.utils;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
+import com.badlogic.gdx.audio.Music;
 import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Pixmap;
@@ -98,6 +99,27 @@ public abstract class PlatformSupport {
 		} else {
 			return null;
 		}
+	}
+
+	@FunctionalInterface
+	public interface LocalAudioCallback {
+		/** A selected session-scoped URI and optional filename; two nulls on cancel,
+		 * or a null URI and empty filename if the picker could not open or read the selection. */
+		void selected(String uri, String displayName);
+	}
+
+	public boolean supportsLocalAudio() {
+		return false;
+	}
+
+	/** Ask the user for one local document. Results are delivered on the render thread. */
+	public void chooseLocalAudio(LocalAudioCallback callback) {
+		callback.selected(null, "");
+	}
+
+	/** Open a previously picked document. The caller owns the returned music player. */
+	public Music openLocalAudio(String uri) {
+		return null;
 	}
 
 	public interface FolderCreationCallback {

@@ -8,3 +8,14 @@
 - Redistributed source: https://github.com/brianmiller/phvalheim-server/tree/main/website/media/audio
 - Changes: none; MP3 copied into music/wolf_haven_viking_intro.mp3.
 - License is independent of the game's software license. Credit is also shown in the in-game About screen.
+
+## Original jukebox tracks
+
+- Blue Hour / Синий час (0:22): `wolf_haven_blue_hour.ogg`
+- Market Lanterns / Фонари у магазина (0:27): `wolf_haven_market_lanterns.ogg`
+
+The melodies and synthesis were created for RUST COOL Dungeon. No external
+performances, samples, or recordings were used. The tracks and their
+reproducible source, `tools/render_wolf_haven_jukebox.py`, are distributed
+with the game under GPL-3.0-or-later. This does not change the original
+Viking Intro (Loop) attribution or license above.
