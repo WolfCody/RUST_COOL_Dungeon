@@ -327,8 +327,9 @@ impl WeaponAudioEngine {
             let shot = self.mk14_shots[self.mk14_next].clone();
             self.mk14_next = (self.mk14_next + 1) % self.mk14_shots.len();
             // Prepared recordings use their own onset, not the AK offset.
-            let settings = StaticSoundSettings::new()
-                .volume(gain_to_decibels(crate::local_report_mix(false, 0.0).direct_gain));
+            let settings = StaticSoundSettings::new().volume(gain_to_decibels(
+                crate::local_report_mix(false, 0.0).direct_gain,
+            ));
             let _ = self.local_report_track.play(shot.with_settings(settings));
         }
         if flags & 0x800 != 0 {
