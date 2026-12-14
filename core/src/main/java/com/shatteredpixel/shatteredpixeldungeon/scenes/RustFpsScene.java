@@ -99,6 +99,7 @@ import java.io.StringWriter;
  * GLES3/EGL context; this scene owns input, HUD and campaign hand-off.
  */
 public final class RustFpsScene extends PixelScene {
+    private static final float[] NO_ENEMY_ROLLS = new float[0];
     private static final float MOVE_RADIUS = 58.0f;
     private static FpsLevelSnapshot pendingLevelSnapshot;
     private static RustFpsScene activeCampaignScene;
@@ -2293,7 +2294,7 @@ public final class RustFpsScene extends PixelScene {
             float[] enemyAttackRollMultipliers = activeLevelSnapshot != null
                     && activeLevelSnapshot.isCurrentFloor()
                     ? activeLevelSnapshot.captureCurrentEnemyAttackRollMultipliers()
-                    : new float[0];
+                    : NO_ENEMY_ROLLS;
             diagnosticFrames++;
             markEarlyFrame("simulation begin");
             bridge.setTavernImpairment(Dungeon.hero == null ? 0 : Dungeon.hero.tavernStrength());

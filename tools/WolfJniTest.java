@@ -31,6 +31,48 @@ public final class WolfJniTest {
         }
     }
 
+    // Same legacy 25x19 parking fixture as the dungeon-render surface test.
+    private static void town() {
+        int w = 25, h = 19, n = w * h;
+        int[] tiles = new int[n], direction = new int[n], none = new int[0];
+        float[] ceiling = new float[n];
+        boolean[] solid = new boolean[n], passable = new boolean[n];
+        Arrays.fill(direction, -1);
+        Arrays.fill(ceiling, 2.8f);
+        for (int cell = 0; cell < n; cell++) {
+            int x = cell % w, y = cell / w;
+            boolean wall = x == 0 || y == 0 || x == w - 1 || y == h - 1;
+            boolean bay = x >= 10 && x < 14 && y >= 4 && y < 6;
+            solid[cell] = wall || bay;
+            passable[cell] = !solid[cell];
+            tiles[cell] = wall ? 4 : bay ? 23 : 1;
+        }
+        long session = nativeCreateFromLevelV2(w, h, w + 1, -1, 1L, 0, 0,
+                1.5f, 1.5f, 0f, 20, 20, new float[n], ceiling, direction, new int[n],
+                new float[n], solid, solid, passable, new boolean[n], none, tiles,
+                none, none, none, "", new float[5], true);
+        check(session != 0);
+        try {
+            int count = nativeWorldMeshVertexCount(session);
+            float[] packed = new float[count * GPU_VERTEX_STRIDE];
+            float[] bounds = new float[64 * 7];
+            int car = nativeCopyWorldUpload(session, packed, bounds, tiles, tiles);
+            check(car > 500 && car < 2500 && car % 3 == 0);
+            for (int i = (count - car) * GPU_VERTEX_STRIDE; i < packed.length; i += GPU_VERTEX_STRIDE) {
+                check(packed[i] >= 10 && packed[i] <= 14 && packed[i + 11] == 1f);
+            }
+            int last = 0;
+            for (int i = 0; i < bounds.length && bounds[i] > 0; i += 7) {
+                check(bounds[i] > last && bounds[i] <= count - car);
+                last = (int)bounds[i];
+            }
+            if (count > 8190) check(last == count - car);
+            System.out.println("Town JNI, static vertices " + (count - car) + ", car " + car);
+        } finally {
+            nativeDestroy(session);
+        }
+    }
+
     private static void profile(long session) {
         float[] state = new float[STATE_FLOATS];
         float[] model = new float[nativeAk47TriangleCount() * 3 * GPU_VERTEX_STRIDE
@@ -58,6 +100,7 @@ public final class WolfJniTest {
 
     public static void main(String[] args) {
         System.load(args[0]);
+        town();
         long session = nativeCreateV2(true);
         check(session != 0);
         try {

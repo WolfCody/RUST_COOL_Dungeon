@@ -16,12 +16,15 @@ import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.NPC;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.TownResident;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsEnemySpriteCatalog;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsLevelSnapshot;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
 import com.shatteredpixel.shatteredpixeldungeon.utils.FpsRenderStats;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -492,6 +495,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private float[] uploadedWeaponVertices;
     private int uploadedWeaponRevision = -1;
     private final FpsLevelSnapshot levelSnapshot;
+    private final ArrayList<NPC> neutralNpcs = new ArrayList<>();
+    private final ArrayList<TownResident> residents = new ArrayList<>();
 
     private FpsRenderStats stats;
 
@@ -1852,7 +1857,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
         // The same depth-tested sprite pass handles wall occlusion; these
         // characters never become hostile Rust actors or combat contacts.
         if (levelSnapshot != null) {
-            for (com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.NPC npc : levelSnapshot.neutralNpcs()) {
+            levelSnapshot.collectFrameNpcs(neutralNpcs, residents);
+            for (int i = 0; i < neutralNpcs.size(); i++) {
+                NPC npc = neutralNpcs.get(i);
                 int cell = npc.pos;
                 FpsEnemySpriteCatalog.Sheet sheet = FpsEnemySpriteCatalog.neutralNpcSheet(npc);
                 if (sheet == null || cell < 0 || cell >= levelSnapshot.floorHeights.length) continue;
@@ -1863,10 +1870,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 appendEnemySpriteBillboard(enemySpriteBatch(sheet), sheet, frame, false,
                         x, y, levelSnapshot.floorHeights[cell], (float)Math.cos(yaw), -(float)Math.sin(yaw));
             }
-        }
-
-        if (levelSnapshot != null) {
-            for (com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.TownResident resident : levelSnapshot.surfaceResidents()) {
+            for (int i = 0; i < residents.size(); i++) {
+                TownResident resident = residents.get(i);
                 int cell = resident.pos;
                 if (cell < 0 || cell >= levelSnapshot.floorHeights.length) continue;
                 float x = cell % levelSnapshot.width + 0.5f;
