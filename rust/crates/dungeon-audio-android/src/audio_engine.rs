@@ -55,6 +55,8 @@ struct WeaponAudioEngine {
     shots: Vec<StaticSoundData>,
     ak47_mechanical: StaticSoundData,
     shot_rng: u32,
+    mk14_shot: Option<StaticSoundData>,
+    mk14_rng: u32,
     magazine_release: StaticSoundData,
     saiga_shot: StaticSoundData,
     footsteps: Vec<StaticSoundData>,
@@ -69,6 +71,7 @@ impl WeaponAudioEngine {
     fn new(
         shot_takes: [Vec<u8>; 4],
         saiga_shot_bytes: Vec<u8>,
+        mk14_shot_bytes: Vec<u8>,
         footstep_takes: [Vec<u8>; 6],
         reload_bytes: Vec<u8>,
         mechanical_click_bytes: Vec<u8>,
@@ -80,6 +83,11 @@ impl WeaponAudioEngine {
         let magazine_release = decode_sound(reload_bytes)?;
         let ak47_mechanical = decode_sound(mechanical_click_bytes)?;
         let saiga_shot = decode_sound(saiga_shot_bytes)?;
+        let mk14_shot = if mk14_shot_bytes.is_empty() {
+            None
+        } else {
+            Some(decode_sound(mk14_shot_bytes).map_err(|error| format!("Mk14 report: {error}"))?)
+        };
         let footsteps = footstep_takes
             .into_iter()
             .map(decode_sound)
@@ -144,6 +152,8 @@ impl WeaponAudioEngine {
             shots,
             ak47_mechanical,
             shot_rng: 0xA341_316C,
+            mk14_shot,
+            mk14_rng: 0xB314_0A17,
             magazine_release,
             saiga_shot,
             footsteps,
@@ -316,16 +326,32 @@ impl WeaponAudioEngine {
 
         // These flags are edge-triggered by the Rust fixed-step simulation.
         // The listener pose is also refreshed independently on every FPS frame.
-        if flags & 0x01 != 0 {
-            let indoors = self.listener_room(pose).kind != RoomKind::Outdoor;
-            if let Some(selected) =
-                crate::next_rifle_report_variant(&mut self.shot_rng, self.shots.len(), indoors)
-            {
-                let shot = self.shots[selected].clone();
-                // Do not layer the metallic click on top of every muzzle report:
-                // it rings like a small bell on the phone speaker. Keep the
-                // recorded mechanism sample for the explicit reload keyframes.
-                self.play_local_report(shot, false, pose);
+        use crate::RifleReportRoute;
+        match crate::rifle_report_route(flags, self.mk14_shot.is_some()) {
+            RifleReportRoute::None => {}
+            RifleReportRoute::Mk14Recording => {
+                if let Some(sample) = self.mk14_shot.clone() {
+                    // Dedicated recording must be onset-aligned at asset preparation.
+                    // Do not apply the AK-specific lead-in offset or duplicate it.
+                    let settings = StaticSoundSettings::new().volume(gain_to_decibels(0.94));
+                    let _ = self
+                        .local_report_track
+                        .play(sample.with_settings(settings));
+                }
+            }
+            route => {
+                let indoors = self.listener_room(pose).kind != RoomKind::Outdoor;
+                let rng = if route == RifleReportRoute::Mk14LegacyBank {
+                    &mut self.mk14_rng
+                } else {
+                    &mut self.shot_rng
+                };
+                if let Some(selected) =
+                    crate::next_rifle_report_variant(rng, self.shots.len(), indoors)
+                {
+                    let shot = self.shots[selected].clone();
+                    self.play_local_report(shot, false, pose);
+                }
             }
         }
         if flags & 0x02 != 0 {
@@ -440,7 +466,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     shot_three: JByteArray<'_>,
     shot_four: JByteArray<'_>,
     saiga_shot: JByteArray<'_>,
-    _casing_one: JByteArray<'_>,
+    mk14_report: JByteArray<'_>,
     _casing_two: JByteArray<'_>,
     _casing_three: JByteArray<'_>,
     _casing_four: JByteArray<'_>,
@@ -489,6 +515,13 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         }
     };
     let saiga_shot_bytes = match byte_array(&mut env, &saiga_shot) {
+        Ok(value) => value,
+        Err(error) => {
+            let _ = env.throw_new("java/lang/IllegalArgumentException", error);
+            return 0;
+        }
+    };
+    let mk14_shot_bytes = match byte_array(&mut env, &mk14_report) {
         Ok(value) => value,
         Err(error) => {
             let _ = env.throw_new("java/lang/IllegalArgumentException", error);
@@ -563,6 +596,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             shot_four_bytes,
         ],
         saiga_shot_bytes,
+        mk14_shot_bytes,
         [
             footstep_one_bytes,
             footstep_two_bytes,

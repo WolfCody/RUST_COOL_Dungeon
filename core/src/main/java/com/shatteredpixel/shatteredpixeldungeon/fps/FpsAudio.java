@@ -20,7 +20,8 @@ import java.util.Arrays;
 public final class FpsAudio implements AutoCloseable {
 
     private static final int PLAYABLE_EVENT_FLAGS = RustFpsBridge.EVENT_SHOT
-            | RustFpsBridge.EVENT_SAIGA_SHOT | RustFpsBridge.EVENT_RELOAD_STARTED
+            | RustFpsBridge.EVENT_SAIGA_SHOT | RustFpsBridge.EVENT_MK14_REPORT
+            | RustFpsBridge.EVENT_RELOAD_STARTED
             | RustFpsBridge.EVENT_MAGAZINE_INSERTED | RustFpsBridge.EVENT_BOLT_RELEASED
             | RustFpsBridge.EVENT_FOOTSTEP;
 
@@ -51,7 +52,7 @@ public final class FpsAudio implements AutoCloseable {
                     Gdx.app, shotWaves[0], shotWaves[1], shotWaves[2], shotWaves[3],
                     saigaShotWave, footstepOneWave, footstepTwoWave, footstepThreeWave,
                     footstepFourWave, footstepFiveWave, footstepSixWave,
-                    reloadTake, mechanicalClick);
+                    reloadTake, mechanicalClick, readMk14Report());
         } catch (RuntimeException error) {
             initializationError = error;
         }
@@ -65,6 +66,24 @@ public final class FpsAudio implements AutoCloseable {
             // A silent, playable scene is preferable to a second cartoonish mixer.
             logNativeAudioUnavailable(initializationError);
         }
+    }
+
+    private byte[] readMk14Report() {
+        String path = "fps_audio/mk14_report.wav";
+        if (!Gdx.files.internal(path).exists()) {
+            if (Gdx.app != null) {
+                Gdx.app.log("FpsAudio", "No dedicated Mk14 recording; using legacy rifle bank");
+            }
+            return new byte[0];
+        }
+        if (Gdx.files.internal(path).length() > 2_000_000) {
+            throw new IllegalStateException("Oversized dedicated Mk14 recording: " + path);
+        }
+        byte[] sample = Gdx.files.internal(path).readBytes();
+        if (!isPcmWave(sample)) {
+            throw new IllegalStateException("Invalid dedicated Mk14 recording: " + path);
+        }
+        return sample;
     }
 
     private byte[][] readRifleBank() {

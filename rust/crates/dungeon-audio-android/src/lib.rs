@@ -39,6 +39,27 @@ pub fn local_report_mix(is_saiga: bool, room_wet_gain: f32) -> LocalReportMix {
     }
 }
 
+/// The Mk14 modifier alone cannot generate a report.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RifleReportRoute {
+    None,
+    AkBank,
+    Mk14Recording,
+    Mk14LegacyBank,
+}
+
+pub fn rifle_report_route(flags: u32, has_mk14_recording: bool) -> RifleReportRoute {
+    if flags & 1 == 0 {
+        RifleReportRoute::None
+    } else if flags & 1024 == 0 {
+        RifleReportRoute::AkBank
+    } else if has_mk14_recording {
+        RifleReportRoute::Mk14Recording
+    } else {
+        RifleReportRoute::Mk14LegacyBank
+    }
+}
+
 pub fn sanitize_sfx_volume(volume: f32) -> f32 {
     if volume.is_finite() {
         volume.clamp(0.0, 1.0)
@@ -240,6 +261,17 @@ mod tests {
             super::next_rifle_report_variant(&mut state, 1, false),
             Some(0)
         );
+    }
+
+    #[test]
+    fn mk14_report_routing_is_exclusive_and_has_explicit_legacy_path() {
+        use super::{rifle_report_route, RifleReportRoute::*};
+        assert_eq!(rifle_report_route(0, true), None);
+        assert_eq!(rifle_report_route(1024, true), None);
+        assert_eq!(rifle_report_route(1, true), AkBank);
+        assert_eq!(rifle_report_route(1 | 1024, true), Mk14Recording);
+        assert_eq!(rifle_report_route(1 | 1024, false), Mk14LegacyBank);
+        assert_eq!(rifle_report_route(32, true), None);
     }
 
     #[test]

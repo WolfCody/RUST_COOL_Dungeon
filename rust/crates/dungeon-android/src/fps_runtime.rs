@@ -248,6 +248,8 @@ const EVENT_RIFLE_CASING: u32 = 64;
 const EVENT_SHOTGUN_HULL: u32 = 128;
 const EVENT_FOOTSTEP: u32 = 256;
 const EVENT_WEAPON_JAMMED: u32 = 512;
+// Modifier preserves the generic shot bit for existing presentation consumers.
+const EVENT_MK14_REPORT: u32 = 1024;
 const MAGAZINE_INSERT_PROGRESS: f32 = 0.52;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1859,10 +1861,10 @@ impl AndroidFpsSession {
                 self.frame_event_flags |= EVENT_WEAPON_JAMMED;
             }
             if let Some(shot) = frame.weapon.shot {
-                self.frame_event_flags |= if self.active_weapon == ViewmodelKind::Saiga12 {
-                    EVENT_SAIGA_SHOT
-                } else {
-                    EVENT_SHOT
+                self.frame_event_flags |= match self.active_weapon {
+                    ViewmodelKind::Saiga12 => EVENT_SAIGA_SHOT,
+                    ViewmodelKind::Mk14 => EVENT_SHOT | EVENT_MK14_REPORT,
+                    _ => EVENT_SHOT,
                 };
                 self.casing_events.push((
                     if self.active_weapon == ViewmodelKind::Saiga12 {
@@ -6649,6 +6651,35 @@ mod tests {
         assert!(casing.bounces > 0, "the casing must bounce from the floor");
         assert!(casing.remaining < CASING_LIFETIME_SECONDS);
         assert_eq!(casing.kind, 0.0);
+    }
+
+    #[test]
+    fn mk14_report_modifier_is_emitted_only_for_a_fresh_mk14_shot() {
+        let mut session = test_session();
+        for _ in 0..4 {
+            session.switch_weapon();
+        }
+        assert_eq!(session.active_weapon, ViewmodelKind::Mk14);
+        let firing = FrameControls {
+            move_forward: 0.0,
+            move_right: 0.0,
+            look_x: 0.0,
+            look_y: 0.0,
+            sprint: false,
+            trigger_held: true,
+        };
+        session
+            .step(1.0 / SIMULATION_HZ as f64, firing, false, false)
+            .unwrap();
+        assert_eq!(
+            session.frame_event_flags & (EVENT_SHOT | EVENT_MK14_REPORT | EVENT_SAIGA_SHOT),
+            EVENT_SHOT | EVENT_MK14_REPORT
+        );
+        session.step(0.0, firing, false, false).unwrap();
+        assert_eq!(session.frame_event_flags & EVENT_MK14_REPORT, 0);
+        session.switch_weapon();
+        assert_eq!(session.active_weapon, ViewmodelKind::Ak102);
+        assert_eq!(session.frame_event_flags & EVENT_MK14_REPORT, 0);
     }
 
     #[test]
