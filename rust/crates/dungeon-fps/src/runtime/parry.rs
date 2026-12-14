@@ -6,6 +6,9 @@ const WINDOW: f32 = 0.180;
 const PERFECT: f32 = 0.080;
 const COUNTER: f32 = 0.300;
 const RECOVERY: f32 = 0.450;
+const STREAK_WINDOW: f64 = 3.0;
+const STREAK_CAP: u8 = 3;
+const BONUS_PER_LINK: u16 = 2;
 
 // These clocks drive only the viewmodel. A fast rise is followed by a
 // longer release, with zero slope at both endpoints and the peak.
@@ -38,9 +41,21 @@ pub(super) struct Parry {
     remaining: f32,
     counter: Option<(u64, bool)>,
     motion: [f32; 2],
+    streak: u8,
+    streak_left: f64,
 }
 
 impl Parry {
+    pub(super) fn break_streak(&mut self) {
+        self.streak = 0;
+        self.streak_left = 0.0;
+    }
+
+    fn miss(&mut self) {
+        self.break_streak();
+        self.close_window();
+    }
+
     fn close_window(&mut self) {
         self.counter = None;
         self.remaining = 0.0;
@@ -52,6 +67,11 @@ impl Parry {
 }
 
 impl FpsRuntime {
+    /// Number of consecutive confirmed counters, capped at three.
+    pub fn counter_streak(&self) -> u8 {
+        self.parry.streak
+    }
+
     pub fn parry_event(&self) -> Option<ParryEvent> {
         self.parry.event
     }
@@ -121,6 +141,12 @@ impl FpsRuntime {
             return Ok(());
         }
         self.parry.event = None;
+        if self.parry.streak > 0 {
+            self.parry.streak_left -= f64::from(dt);
+            if self.parry.streak_left <= 0.0 {
+                self.parry.break_streak();
+            }
+        }
         for clock in &mut self.parry.motion {
             if *clock != 0.0 {
                 let left = clock.abs() - dt;
@@ -135,7 +161,7 @@ impl FpsRuntime {
         if self.parry.remaining > 0.0 {
             self.parry.remaining -= dt;
             if self.parry.remaining <= 1e-6 {
-                self.parry.close_window();
+                self.parry.miss();
                 // A late counter tap must not become a new parry.
                 return Ok(());
             }
@@ -146,7 +172,7 @@ impl FpsRuntime {
                     .enumerate()
                     .find(|(_, e)| e.id() == id)
                 else {
-                    self.parry.close_window();
+                    self.parry.miss();
                     return Ok(());
                 };
                 let pos = enemy.brain.position();
@@ -162,22 +188,19 @@ impl FpsRuntime {
                     || !sense_for_enemy(senses, index, id).player_visible
                     || dist > reach
                 {
-                    self.parry.close_window();
+                    self.parry.miss();
                     return Ok(());
                 }
                 if pressed {
                     self.parry.close_window();
-                    // A butt strike uses a fixed melee base of 8, independent of ammo
-                    // type, pellet count, magazine state and firearm cooldown.
+                    let next = (self.parry.streak + 1).min(STREAK_CAP);
+                    let bonus = BONUS_PER_LINK * u16::from(next - 1);
+                    let base = if perfect { 16 } else { 12 };
                     let event = FpsDamageEvent {
                         source_id: self.player_health.target_id(),
                         target_id: id,
                         kind: FpsDamageKind::PlayerCounter,
-                        damage: self.player_status_effects.outgoing_damage(if perfect {
-                            16
-                        } else {
-                            12
-                        }),
+                        damage: self.player_status_effects.outgoing_damage(base + bonus),
                     };
                     let resolution = enemy
                         .health
@@ -189,6 +212,12 @@ impl FpsRuntime {
                         self.enemy_alert_network.report_ally_down(id, pos);
                     } else {
                         enemy.brain.apply_hit_stagger(0.2);
+                    }
+                    if resolution.hp_after < resolution.hp_before {
+                        self.parry.streak = next;
+                        self.parry.streak_left = STREAK_WINDOW;
+                    } else {
+                        self.parry.break_streak();
                     }
                     self.parry.event = Some(ParryEvent::Counter { perfect });
                     self.parry.motion[1] = MOTION_TIME;
@@ -204,6 +233,7 @@ impl FpsRuntime {
                 self.parry.event = Some(ParryEvent::Guard);
                 self.parry.motion[0] = MOTION_TIME;
             } else {
+                self.parry.break_streak();
                 self.parry.remaining = RECOVERY;
                 self.parry.motion[1] = -MOTION_TIME;
             }

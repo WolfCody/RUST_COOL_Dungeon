@@ -505,6 +505,9 @@ impl FpsRuntime {
                 .map_err(FpsRuntimeError::Controller)?;
             self.parry = parry::Parry::default();
         }
+        if player_hp < self.player_health.vitals().hp() {
+            self.parry.break_streak();
+        }
         self.player_health
             .sync_campaign_health(player_hp, player_alive);
         for (enemy, (position, hp, alive)) in self.enemies.iter_mut().zip(enemies.iter().copied()) {
@@ -928,6 +931,10 @@ impl FpsRuntime {
         let player_position = self.player.position();
         let player_id = self.player_health.target_id();
         let player_alive = self.player_health.vitals().is_alive();
+        // A projectile can interrupt the chain before this tick's counter.
+        if self.player_health.vitals().hp() < player_hp_before_step {
+            self.parry.break_streak();
+        }
         self.advance_parry(input.delta_seconds, input.enemy_senses, &mut damage)?;
         // A visible, living enemy broadcasts its position to nearby allies.
         // Pick the closest valid spotter with an ID tie-break so this remains
@@ -1094,6 +1101,9 @@ impl FpsRuntime {
             .saturating_sub(self.player_health.vitals().hp())
             .max(0)
             .min(u16::MAX as i32) as u16;
+        if damage_taken > 0 {
+            self.parry.break_streak();
+        }
         self.stress.register_damage(damage_taken);
 
         Ok(FpsRuntimeFrame {
@@ -2025,6 +2035,66 @@ mod tests {
             assert!(game.step(tick, grid).unwrap().damage.is_empty());
             assert_eq!(game.parry_event(), None);
         }
+    }
+
+    #[test]
+    fn counter_streak_is_capped_and_resets_on_miss_damage_and_timeout() {
+        let map = open_collision();
+        let grid = GridCollision::new(20, 20, &map).unwrap();
+        let senses = [FpsEnemySense {
+            enemy_id: 7,
+            player_visible: true,
+            ..Default::default()
+        }];
+        let tick = input(STEP, false, &senses, None);
+        let pos = Vec2::new(10.5, 10.0);
+        let mut game = runtime(pos);
+        game.enemies[0].health = FpsTargetState::new(7, CharacterVitals::new(100, 100));
+        for (streak, damage) in [(1, 12), (2, 14), (3, 16), (3, 16)] {
+            for _ in 0..180 {
+                game.step(tick, grid).unwrap();
+                if game.parry_status() == 1 {
+                    break;
+                }
+            }
+            assert_eq!(game.parry_status(), 1);
+            game.press_parry();
+            game.step(tick, grid).unwrap();
+            game.press_parry();
+            let frame = game.step(tick, grid).unwrap();
+            assert_eq!(frame.damage[0].event.damage, damage);
+            assert_eq!(game.counter_streak(), streak);
+        }
+
+        let mut missed = game.clone();
+        missed.press_parry();
+        missed.step(tick, grid).unwrap();
+        assert_eq!(missed.counter_streak(), 0);
+
+        let mut attacked = game.clone();
+        for _ in 0..140 {
+            attacked.step(tick, grid).unwrap();
+            if attacked.player_health.vitals().hp() < 100 {
+                break;
+            }
+        }
+        assert!(attacked.player_health.vitals().hp() < 100);
+        assert_eq!(attacked.counter_streak(), 0);
+
+        let mut synced = game.clone();
+        for hp in [100, 99] {
+            synced
+                .sync_campaign_snapshot(synced.player.position(), hp, true, &[(pos, 42, true)])
+                .unwrap();
+            assert_eq!(synced.counter_streak(), if hp == 100 { 3 } else { 0 });
+        }
+        let hidden = input(STEP, false, &[], None);
+        for _ in 0..359 {
+            game.step(hidden, grid).unwrap();
+        }
+        assert_eq!(game.counter_streak(), 3);
+        game.step(hidden, grid).unwrap();
+        assert_eq!(game.counter_streak(), 0);
     }
 
     #[test]
