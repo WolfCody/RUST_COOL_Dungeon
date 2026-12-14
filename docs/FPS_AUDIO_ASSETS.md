@@ -50,3 +50,7 @@ Sources (CC0 1.0):
 - The supplied Moosegravy pack (https://freesound.org/people/moosegravy/packs/24480/) contains CC0 recordings of other rifles and medium/distant shotguns. It is not used as a substitute for the existing authentic close Saiga-12 sample.
 
 The verified archive is packaged in the repository; the four source uploads are not bundled in the APK. Original legacy game audio remains intact. `bash tools/test_fps_report_bank.sh` validates the loader and, if the archive is present, all four exact WAV payloads. Physical Android listening remains necessary.
+
+## Rifle report coherence (2026-12-14)
+
+The existing approved bank mixes two stairwell recordings with two outdoor range recordings. Rust now selects only within the appropriate pair according to the existing acoustic-grid room estimate (not a verified roof/ceiling classification). The four legacy fallback takes are from one recording, so either pair remains source-consistent. The rifle path submits one original stereo report per event, without the independently scheduled filtered bass duplicate. The existing onset offset, master volume/compressor, source bytes, recorded tails, reload sounds and Saiga mix are unchanged. No pitch randomization, synthesis or new recordings. The generic rifle event is still shared by PM, Desert Eagle and Mk14 pending dedicated licensed assets; do not claim these are authentic Mk14 recordings. Verify on Android in a stationary indoor/outdoor burst and at a room transition, and compare the AK and Saiga with the previous build.

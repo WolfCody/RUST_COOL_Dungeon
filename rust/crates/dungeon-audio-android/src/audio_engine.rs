@@ -11,7 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use dungeon_audio::acoustics::{AcousticCell, AcousticGrid, RoomProfile};
+use dungeon_audio::acoustics::{AcousticCell, AcousticGrid, RoomKind, RoomProfile};
 use glam::{Quat, Vec3};
 use jni::{
     objects::{GlobalRef, JBooleanArray, JByteArray, JClass, JObject},
@@ -249,15 +249,28 @@ impl WeaponAudioEngine {
         is_saiga: bool,
         pose: crate::AudioSpatialPose,
     ) {
-        let mix = crate::local_report_mix(is_saiga, self.listener_room(pose).wet_gain);
+        let room_wet_gain = if is_saiga {
+            self.listener_room(pose).wet_gain
+        } else {
+            0.0
+        };
+        let mix = crate::local_report_mix(is_saiga, room_wet_gain);
         let direct_settings = StaticSoundSettings::new()
             .start_position(mix.start_seconds)
             .volume(gain_to_decibels(mix.direct_gain));
+        // Rifle recordings already include their acoustic body and tail.
+        // Submit exactly one voice: no independently scheduled bass duplicate.
+        if mix.body_gain <= 0.0 {
+            let _ = self
+                .local_report_track
+                .play(sample.with_settings(direct_settings));
+            return;
+        }
+
+        // Preserve the existing Saiga mix.
         let body_settings = StaticSoundSettings::new()
             .start_position(mix.start_seconds)
             .volume(gain_to_decibels(mix.body_gain));
-
-        // A dry report must not depend on whether an auxiliary voice is free.
         if self
             .local_report_track
             .play(sample.clone().with_settings(direct_settings))
@@ -304,7 +317,10 @@ impl WeaponAudioEngine {
         // These flags are edge-triggered by the Rust fixed-step simulation.
         // The listener pose is also refreshed independently on every FPS frame.
         if flags & 0x01 != 0 {
-            if let Some(selected) = crate::next_shot_variant(&mut self.shot_rng, self.shots.len()) {
+            let indoors = self.listener_room(pose).kind != RoomKind::Outdoor;
+            if let Some(selected) =
+                crate::next_rifle_report_variant(&mut self.shot_rng, self.shots.len(), indoors)
+            {
                 let shot = self.shots[selected].clone();
                 // Do not layer the metallic click on top of every muzzle report:
                 // it rings like a small bell on the phone speaker. Keep the
