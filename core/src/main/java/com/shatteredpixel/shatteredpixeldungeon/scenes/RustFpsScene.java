@@ -137,7 +137,7 @@ public final class RustFpsScene extends PixelScene {
     }
     private RenderedTextBlock interactionLabel;
     // Noosa system font supports Cyrillic and other scripts; the GPU HUD font is ASCII only.
-    private final RenderedTextBlock[] overlayLabels = new RenderedTextBlock[7];
+    private final RenderedTextBlock[] overlayLabels = new RenderedTextBlock[8];
     private boolean alphaCreditVisible;
     private FpsTouchInput touchInput;
 
@@ -174,6 +174,9 @@ public final class RustFpsScene extends PixelScene {
     private boolean previousMusicEnabled;
     private boolean musicStateCaptured;
     private TownJukebox townJukebox;
+    private int jukeboxPanelCell = -1;
+    private boolean choosingJukeboxFile;
+    private String jukeboxNotice = "";
     private boolean campaignStateSynced;
     private float lastCampaignWorldX;
     private float lastCampaignWorldY;
@@ -573,6 +576,8 @@ public final class RustFpsScene extends PixelScene {
 
     private void closeRadioShop() {
         hideOverlayLabels();
+        jukeboxPanelCell = -1;
+        jukeboxNotice = "";
         darts = null;
         radioShopOpen = false;
         surfaceShopOpen = false;
@@ -1340,7 +1345,7 @@ public final class RustFpsScene extends PixelScene {
         }
 
         if (townJukebox != null && townJukebox.reachable(cell, Dungeon.hero.pos)) {
-            return new FpsInteractionTarget(cell, INTERACTION_JUKEBOX, townJukebox.actionText(), null);
+            return new FpsInteractionTarget(cell, INTERACTION_JUKEBOX, townJukebox.text("panel"), null);
         }
         if (level instanceof SurfaceTownLevel && level.map[cell] == Terrain.WALL
                 && TavernDarts.nativeAtBoard(level.width(), level.height(), Dungeon.hero.pos, cell)) {
@@ -1434,6 +1439,53 @@ public final class RustFpsScene extends PixelScene {
                 button.top * uiHeight + (buttonHeight - interactionLabel.height()) * 0.5f);
     }
 
+    private void openJukeboxPanel(int cell) {
+        setInventoryOpen(false);
+        surfaceShopOpen = false;
+        talkingResident = null;
+        darts = null;
+        jukeboxPanelCell = cell;
+        jukeboxNotice = "";
+        radioShopOpen = true;
+    }
+
+    private boolean canUseJukeboxPanel() {
+        return jukeboxPanelCell >= 0 && townJukebox != null && Dungeon.hero != null
+                && Dungeon.hero.isAlive() && activeLevelSnapshot != null
+                && activeLevelSnapshot.isCurrentFloor()
+                && townJukebox.reachable(jukeboxPanelCell, Dungeon.hero.pos);
+    }
+
+    private void useJukeboxButton(FpsHudLayout.JukeboxButton button) {
+        if (button == FpsHudLayout.JukeboxButton.CLOSE || !canUseJukeboxPanel()) {
+            closeRadioShop();
+            return;
+        }
+        if (choosingJukeboxFile || button == FpsHudLayout.JukeboxButton.NONE) return;
+        jukeboxNotice = "";
+        switch (button) {
+            case ON: townJukebox.setPowered(true); break;
+            case OFF: townJukebox.setPowered(false); break;
+            case TOWN: townJukebox.useTownTracks(); break;
+            case LOCAL:
+                if (Game.platform == null || !Game.platform.supportsLocalAudio()) {
+                    jukeboxNotice = townJukebox.text("file_unavailable");
+                    break;
+                }
+                choosingJukeboxFile = true;
+                Game.platform.chooseLocalAudio((uri, name) -> {
+                    choosingJukeboxFile = false;
+                    if (activeCampaignScene != this || !canUseJukeboxPanel()) return;
+                    if ((uri != null && !townJukebox.useLocalTrack(uri, name))
+                            || (uri == null && name != null)) {
+                        jukeboxNotice = townJukebox.text("file_unavailable");
+                    }
+                });
+                break;
+            default: break;
+        }
+    }
+
     private boolean performFpsInteraction(FpsInteractionTarget target) {
         if (target == null || Dungeon.level == null || Dungeon.hero == null
                 || activeLevelSnapshot == null || !Dungeon.hero.isAlive()
@@ -1446,8 +1498,7 @@ public final class RustFpsScene extends PixelScene {
         }
         if (target.kind == INTERACTION_JUKEBOX) {
             if (townJukebox == null || !townJukebox.reachable(target.cell, Dungeon.hero.pos)) return false;
-            townJukebox.toggle();
-            showFpsHudFeedback(townJukebox.statusText());
+            openJukeboxPanel(target.cell);
             return true;
         }
         if (target.kind == INTERACTION_DARTS) {
@@ -2121,6 +2172,9 @@ public final class RustFpsScene extends PixelScene {
         final boolean controlsAvailable = !chasmFalling();
         boolean sprint = Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT)
                 || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT);
+        if (jukeboxPanelCell >= 0 && Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
+            closeRadioShop();
+        }
         if (darts != null) {
             if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) closeRadioShop();
             else darts.update(Game.elapsed, Gdx.input.isKeyJustPressed(Input.Keys.ENTER));
@@ -2611,7 +2665,9 @@ public final class RustFpsScene extends PixelScene {
             int slot = quickSlotAt(screenX, screenY, width, height);
             if (radioShopOpen) {
                 consumePointer(pointer);
-                if (darts != null) {
+                if (jukeboxPanelCell >= 0) {
+                    useJukeboxButton(FpsHudLayout.jukeboxButtonAt(screenX, screenY, width, height));
+                } else if (darts != null) {
                     if (TavernDarts.CLOSE.contains(screenX, screenY, width, height)) closeRadioShop();
                     else if (TavernDarts.ACTION.contains(screenX, screenY, width, height)) darts.press();
                 } else if (FpsHudLayout.RADIO_CLOSE.contains(screenX, screenY, width, height)
@@ -3612,8 +3668,38 @@ public final class RustFpsScene extends PixelScene {
             return new FpsHudLayout.Rect(rect.left + inset, rect.top, rect.width - inset, rect.height);
         }
 
+        private void drawJukeboxPanel(float width, float height) {
+            FpsHudLayout.Rect panel = FpsHudLayout.JUKEBOX;
+            radioUiShapes.begin(ShapeRenderer.ShapeType.Filled);
+            radioUiShapes.setColor(0.012f, 0.013f, 0.016f, 0.55f);
+            radioUiShapes.rect(0f, 0f, width, height);
+            radioUiShapes.setColor(0.038f, 0.030f, 0.022f, 0.98f);
+            radioUiShapes.rect(panel.x(width), panel.bottom(height), panel.w(width), panel.h(height));
+            boolean on = townJukebox.powered();
+            drawActionButton(radioUiShapes, FpsHudLayout.JUKEBOX_ON, width, height, on, false);
+            drawActionButton(radioUiShapes, FpsHudLayout.JUKEBOX_OFF, width, height, !on, false);
+            drawActionButton(radioUiShapes, FpsHudLayout.JUKEBOX_LOCAL, width, height, townJukebox.hasLocalTrack(), false);
+            drawActionButton(radioUiShapes, FpsHudLayout.JUKEBOX_TOWN, width, height, !townJukebox.hasLocalTrack(), false);
+            drawActionButton(radioUiShapes, FpsHudLayout.JUKEBOX_CLOSE, width, height, false, false);
+            radioUiShapes.end();
+
+            positionOverlayLabel(0, townJukebox.text("title"), FpsHudLayout.JUKEBOX_TITLE);
+            positionOverlayLabel(1, jukeboxNotice.isEmpty() ? townJukebox.statusText() : jukeboxNotice,
+                    FpsHudLayout.JUKEBOX_STATUS);
+            positionOverlayLabel(2, townJukebox.sourceText(), FpsHudLayout.JUKEBOX_SOURCE);
+            positionOverlayLabel(3, townJukebox.text("switch_on"), FpsHudLayout.JUKEBOX_ON);
+            positionOverlayLabel(4, townJukebox.text("switch_off"), FpsHudLayout.JUKEBOX_OFF);
+            positionOverlayLabel(5, townJukebox.text("choose_file"), FpsHudLayout.JUKEBOX_LOCAL);
+            positionOverlayLabel(6, townJukebox.text("town_tracks"), FpsHudLayout.JUKEBOX_TOWN);
+            positionOverlayLabel(7, townJukebox.text("close"), FpsHudLayout.JUKEBOX_CLOSE);
+        }
+
         private void drawRadioUi(float width, float height) {
             setupRadioHud(width, height);
+            if (jukeboxPanelCell >= 0 && townJukebox != null) {
+                drawJukeboxPanel(width, height);
+                return;
+            }
             if (darts != null) {
                 darts.draw(radioUiShapes, radioUiBatch, radioUiFont, width, height);
                 positionOverlayLabel(0, townText("darts_title"), TavernDarts.TITLE);

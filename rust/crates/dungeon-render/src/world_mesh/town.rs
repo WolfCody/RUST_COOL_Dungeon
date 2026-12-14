@@ -189,9 +189,17 @@ fn append_jukebox(v: &mut Mesh, speaker: Speaker, floor: f32) -> Draw {
             grille.panel(v, [-chord, bottom, chord, top], offset, tint)?;
         }
     }
-    for x in [-0.23, -0.15, -0.07] {
-        shell.panel(v, [x, 0.235, x + 0.04, 0.276], 0.370, BONE)?;
-    }
+    // A visible little control plate identifies the fascia as usable.
+    shell.panel(v, [-0.29, 0.20, 0.29, 0.32], 0.370, BRASS)?;
+    shell.panel(v, [-0.275, 0.212, 0.275, 0.307], 0.371, BLACK)?;
+    shell.panel(
+        v,
+        [-0.215, 0.230, -0.139, 0.289],
+        0.374,
+        [0.21, 0.62, 0.29, PROP_MATERIAL],
+    )?;
+    shell.panel(v, [-0.103, 0.230, -0.027, 0.289], 0.374, AMBER)?;
+    shell.panel(v, [0.080, 0.247, 0.224, 0.273], 0.375, BONE)?;
     let heading = Sign {
         center: [x - 0.25, wall_y, floor + 1.79],
         outward,

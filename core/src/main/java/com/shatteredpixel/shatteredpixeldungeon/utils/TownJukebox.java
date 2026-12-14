@@ -28,6 +28,10 @@ public final class TownJukebox {
     private boolean powerKnown;
     private boolean streaming;
     private boolean failed;
+    // Keep the Android-selected document for this town session only. No
+    // path, permission, or file name is written to campaign saves.
+    private String localUri;
+    private String localName;
     private Music player;
     private volatile Music completed;
     private float position;
@@ -55,7 +59,7 @@ public final class TownJukebox {
         powerKnown = false;
     }
 
-    private boolean powered() {
+    public boolean powered() {
         if (!powerKnown) {
             powered = nativePlaylist(saved, POWER) != 0;
             powerKnown = true;
@@ -63,8 +67,57 @@ public final class TownJukebox {
         return powered;
     }
 
-    public String actionText() {
-        return Messages.get(this, powered() ? "switch_off" : "switch_on");
+    public String text(String key) {
+        return Messages.get(this, key);
+    }
+
+    public boolean hasLocalTrack() { return localUri != null; }
+
+    public String sourceText() {
+        return hasLocalTrack() ? Messages.get(this, "local_source", localName) : text("town_source");
+    }
+
+    public void setPowered(boolean on) {
+        if (powered() != on) toggle();
+    }
+
+    public void useTownTracks() {
+        if (!hasLocalTrack()) return;
+        detach();
+        forgetLocalTrack();
+    }
+
+    private void forgetLocalTrack() {
+        localUri = null;
+        localName = null;
+        position = 0f;
+    }
+
+    public boolean useLocalTrack(String uri, String name) {
+        if (uri == null || Game.platform == null) return false;
+        Music replacement = null;
+        try {
+            // Verify the scoped URI before dropping the working source.
+            replacement = Game.platform.openLocalAudio(uri);
+            if (replacement == null) return false;
+            replacement.setLooping(true);
+        } catch (RuntimeException invalidFile) {
+            if (replacement != null) {
+                try { replacement.dispose(); } catch (RuntimeException ignored) {}
+            }
+            return false;
+        }
+        detach();
+        forgetLocalTrack();
+        player = replacement;
+        localUri = uri;
+        String label = name == null ? "" : name.replaceAll("[\\p{Cntrl}\\p{Cf}]", " ").trim();
+        if (label.codePointCount(0, label.length()) > 28) {
+            label = label.substring(0, label.offsetByCodePoints(0, 27)) + "…";
+        }
+        localName = label.isEmpty() ? text("choose_file") : label;
+        setPowered(true);
+        return true;
     }
 
     public String statusText() {
@@ -101,10 +154,16 @@ public final class TownJukebox {
             }
             float nextPan = Float.intBitsToFloat((int)mix);
             if (player == null) {
-                int track = nativePlaylist(saved, TRACK);
-                player = Gdx.audio.newMusic(Gdx.files.internal(TRACKS[track]));
-                player.setLooping(false);
-                player.setOnCompletionListener(music -> completed = music);
+                if (hasLocalTrack()) {
+                    player = Game.platform == null ? null : Game.platform.openLocalAudio(localUri);
+                    if (player == null) forgetLocalTrack();
+                }
+                if (player == null) {
+                    int track = nativePlaylist(saved, TRACK);
+                    player = Gdx.audio.newMusic(Gdx.files.internal(TRACKS[track]));
+                    player.setOnCompletionListener(music -> completed = music);
+                }
+                player.setLooping(hasLocalTrack());
                 if (position > 0f) player.setPosition(position);
             }
             if (!streaming || Math.abs(nextVolume - volume) >= 0.006f
@@ -118,8 +177,10 @@ public final class TownJukebox {
                 streaming = true;
             }
         } catch (RuntimeException error) {
+            boolean local = hasLocalTrack();
             detach();
-            failed = true;
+            if (local) forgetLocalTrack();
+            failed = !local;
             Game.reportException(error);
         }
     }
