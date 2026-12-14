@@ -94,16 +94,23 @@ public class DemonSpawnerRoom extends SpecialRoom {
 			int[] map = Dungeon.level.map;
 			int[] data = new int[tileW*tileH];
 			for (int i = 0; i < data.length; i++){
-				if (i % tileW == 0){
+				int column = i % tileW;
+				if (column == 0){
 					cell = tileX + (tileY + i / tileW) * Dungeon.level.width();
 				}
 
 				if (Dungeon.level.findMob(cell) instanceof DemonSpawner){
-					data[i-1] = 5 + 4*8;
+					// A spawner can be restored on the edge of its floor overlay.
+					// Clip its neighboring tiles to this row, not just the array.
+					if (column > 0){
+						data[i-1] = 5 + 4*8;
+					}
 					data[i] = 6 + 4*8;
-					data[i+1] = 7 + 4*8;
-					i++;
-					cell++;
+					if (column + 1 < tileW){
+						data[i+1] = 7 + 4*8;
+						i++;
+						cell++;
+					}
 				} else if (map[cell] == Terrain.EMPTY_DECO) {
 					if (Statistics.amuletObtained){
 						data[i] = 31;
