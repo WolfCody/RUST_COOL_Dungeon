@@ -68,7 +68,7 @@ public final class FpsReportBankTest {
         reject(archive("unexpected.wav", new byte[1]));
         reject(archive("manifest.json", new byte[1_000_001]));
         reject(archive("ak102_indoor_01.wav", new byte[100]));
-        if (args.length == 1) {
+        if (args.length >= 1 && !args[0].isEmpty()) {
             byte[][] reports = FpsReportBank.read(new FileInputStream(args[0]));
             if (reports.length != 4) throw new AssertionError("Expected four takes");
             for (byte[] report : reports) {
@@ -77,6 +77,13 @@ public final class FpsReportBankTest {
                 }
             }
             System.out.println("Approved bank: four verified WAV recordings");
+        }
+        if (args.length >= 2) {
+            byte[] original = java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(args[1]));
+            FpsReportBank.verifyDedicatedReport(original, FpsReportBank.MK14_MECHANICAL_SHA256);
+            original[original.length - 1] ^= 1;
+            rejectDedicated(original, FpsReportBank.MK14_MECHANICAL_SHA256);
+            System.out.println("Approved Mk14 mechanical recording: original bytes verified");
         }
         System.out.println("Invalid bank cases rejected");
     }

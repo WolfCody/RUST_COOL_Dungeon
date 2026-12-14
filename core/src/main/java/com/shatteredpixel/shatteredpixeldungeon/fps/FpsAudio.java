@@ -69,7 +69,7 @@ public final class FpsAudio implements AutoCloseable {
     }
 
     private byte[] readMk14Mechanical() {
-        String path = "fps_audio/mk14_mechanical.wav";
+        String path = FpsReportBank.MK14_MECHANICAL_PATH;
         if (!Gdx.files.internal(path).exists()) {
             if (Gdx.app != null) {
                 Gdx.app.log("FpsAudio", "No dedicated Mk14 mechanics recording; using legacy cue");
@@ -81,7 +81,7 @@ public final class FpsAudio implements AutoCloseable {
         }
         try {
             return FpsReportBank.verifyDedicatedReport(Gdx.files.internal(path).readBytes(),
-                    "844a79e88847f978ff7df16ccb9b4fbc74f9103d2b759b69e7a219210d9b9b1d");
+                    FpsReportBank.MK14_MECHANICAL_SHA256);
         } catch (IOException error) {
             throw new IllegalStateException("Invalid Mk14 mechanics recording: " + path, error);
         }

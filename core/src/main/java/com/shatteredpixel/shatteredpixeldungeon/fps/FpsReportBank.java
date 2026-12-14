@@ -12,6 +12,9 @@ import java.util.zip.ZipInputStream;
 /** Reads the owner-approved recording bytes; decoding and mixing remain in Rust. */
 public final class FpsReportBank {
     public static final String ASSET_PATH = "fps_audio/ak102_bodycam_bank.zip";
+    public static final String MK14_MECHANICAL_PATH = "fps_audio/mk14_mechanical.wav";
+    public static final String MK14_MECHANICAL_SHA256 =
+            "844a79e88847f978ff7df16ccb9b4fbc74f9103d2b759b69e7a219210d9b9b1d";
     private static final int MAX_ENTRY_BYTES = 1_000_000;
     private static final String[] NAMES = {
             "ak102_indoor_01.wav", "ak102_indoor_02.wav",
