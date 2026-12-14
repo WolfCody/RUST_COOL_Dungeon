@@ -1,0 +1,19 @@
+newmtl olive
+Kd 0.15 0.18 0.09
+Ks 0.3 0.3 0.3
+Ns 40
+
+newmtl graphite
+Kd 0.085 0.09 0.098
+Ks 0.3 0.3 0.3
+Ns 40
+
+newmtl steel
+Kd 0.16 0.17 0.18
+Ks 0.3 0.3 0.3
+Ns 40
+
+newmtl silver
+Kd 0.42 0.43 0.45
+Ks 0.3 0.3 0.3
+Ns 40
