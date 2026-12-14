@@ -219,6 +219,7 @@ pub fn build_campaign_grid_mesh(
     });
     let surface_inn = surface_town && height >= dungeon_core::surface_town::LEGACY_INN_HEIGHT;
     for y in 0..height {
+        let mut ceiling_end = 0;
         for x in 0..width {
             let index = y * width + x;
             if full_walls[index] {
@@ -235,7 +236,7 @@ pub fn build_campaign_grid_mesh(
             // A chasm retains the room ceiling but has no walkable floor.
             // Its dark lower basin and vertical sides make the opening visible.
             if pits[index] {
-                append_ceiling(&mut vertices, x, y, ceiling, ceiling_tint)?;
+                append_ceiling(&mut vertices, x..x + 1, y, ceiling, ceiling_tint)?;
                 append_pit_volume(&mut vertices, width, height, &pits, x, y, floor, tile)?;
                 // The pit shaft ends at the floor rim, not the ceiling. A full
                 // wall adjacent to a pit still needs its above-rim face, or the
@@ -265,7 +266,26 @@ pub fn build_campaign_grid_mesh(
                 append_floor(&mut vertices, x, y, floor, surface_tint)?;
                 append_floor_detail(&mut vertices, x, y, floor, tile)?;
             }
-            append_ceiling(&mut vertices, x, y, ceiling, ceiling_tint)?;
+            // The sky shader uses only world-space direction. A single quad
+            // can span contiguous outdoor cells at exactly the same height.
+            // Indoor finishes and pit ceilings keep their per-cell geometry.
+            if x >= ceiling_end {
+                ceiling_end = x + 1;
+                if surface_town && crate::surface_lighting::has_open_sky(x, y) {
+                    while ceiling_end < width {
+                        let next = y * width + ceiling_end;
+                        if full_walls[next]
+                            || pits[next]
+                            || ceiling_heights[next] != ceiling
+                            || !crate::surface_lighting::has_open_sky(ceiling_end, y)
+                        {
+                            break;
+                        }
+                        ceiling_end += 1;
+                    }
+                }
+                append_ceiling(&mut vertices, x..ceiling_end, y, ceiling, ceiling_tint)?;
+            }
             if surface_town {
                 crate::surface_lighting::paint_cell(&mut vertices[floor_start..], x, y, tile);
             }
@@ -874,29 +894,25 @@ fn append_floor(
 
 fn append_ceiling(
     vertices: &mut Vec<f32>,
-    x: usize,
+    columns: core::ops::Range<usize>,
     y: usize,
     height: f32,
     color: [f32; 4],
 ) -> Result<(), WorldMeshError> {
-    let x0 = x as f32;
+    let x0 = columns.start as f32;
+    let x1 = columns.end as f32;
     let y0 = y as f32;
     append_quad(
         vertices,
         [
             [x0, y0, height],
-            [x0 + 1.0, y0, height],
-            [x0 + 1.0, y0 + 1.0, height],
+            [x1, y0, height],
+            [x1, y0 + 1.0, height],
             [x0, y0 + 1.0, height],
         ],
         [0.0, 0.0, -1.0],
         color,
-        [
-            [x0, y0],
-            [x0 + 1.0, y0],
-            [x0 + 1.0, y0 + 1.0],
-            [x0, y0 + 1.0],
-        ],
+        [[x0, y0], [x1, y0], [x1, y0 + 1.0], [x0, y0 + 1.0]],
     )
 }
 
