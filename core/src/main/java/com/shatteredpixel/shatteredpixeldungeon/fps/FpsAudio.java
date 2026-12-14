@@ -8,6 +8,11 @@ import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
 
 import java.io.IOException;
+import java.io.ByteArrayOutputStream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 
 /**
@@ -23,7 +28,8 @@ public final class FpsAudio implements AutoCloseable {
     private static final int PLAYABLE_EVENT_FLAGS = RustFpsBridge.EVENT_SHOT
             | RustFpsBridge.EVENT_SAIGA_SHOT | RustFpsBridge.EVENT_RELOAD_STARTED
             | RustFpsBridge.EVENT_MAGAZINE_INSERTED | RustFpsBridge.EVENT_BOLT_RELEASED
-            | RustFpsBridge.EVENT_FOOTSTEP | RustFpsBridge.EVENT_MK14_SHOT;
+            | RustFpsBridge.EVENT_FOOTSTEP | RustFpsBridge.EVENT_MK14_SHOT
+            | RustFpsBridge.EVENT_WEAPON_SWITCH;
 
     private final RustFpsBridge bridge;
     private final boolean nativeMixer;
@@ -58,7 +64,7 @@ public final class FpsAudio implements AutoCloseable {
         }
         nativeMixer = initialized;
         if (nativeMixer) {
-            installOptionalMk14Bank();
+            installBundledCc0WeaponAudio();
             updateAcousticGrid(levelWidth, levelHeight, solid);
         }
 
@@ -69,32 +75,67 @@ public final class FpsAudio implements AutoCloseable {
         }
     }
 
-    private void installOptionalMk14Bank() {
-        // Private, app-local data only: never ship commercial source recordings
-        // as public repository assets. No file I/O occurs during firing.
-        try {
-            byte[][] takes = new byte[4][];
-            for (int i = 0; i < takes.length; i++) {
-                FileHandle file = Gdx.files.local("fps_audio/mk14_user/mk14_take_0" + (i + 1) + ".wav");
-                if (!file.exists()) {
-                    return;
-                }
-                if (file.length() <= 44 || file.length() > 2 * 1024 * 1024) {
-                    throw new IllegalArgumentException("Invalid optional Mk14 sample size");
-                }
-                takes[i] = file.readBytes();
-                if (!isPcmWave(takes[i])) {
-                    throw new IllegalArgumentException("Invalid optional Mk14 WAV");
-                }
-            }
-            if (!bridge.installNativeMk14Bank(takes) && Gdx.app != null) {
-                Gdx.app.log("FpsAudio", "Optional Mk14 bank rejected; keeping generic report");
-            }
-        } catch (RuntimeException error) {
-            if (Gdx.app != null) {
-                Gdx.app.error("FpsAudio", "Optional Mk14 bank rejected; keeping generic report", error);
-            }
+    private void installBundledCc0WeaponAudio() {
+        FileHandle file = Gdx.files.internal("fps_audio/rust_dungeon_cc0_audio.zip");
+        if (!file.exists()) {
+            if (Gdx.app != null) Gdx.app.log("FpsAudio", "CC0 weapon archive absent; using existing report");
+            return;
         }
+        byte[] report = null;
+        byte[] switchCue = null;
+        try (ZipInputStream zip = new ZipInputStream(file.read())) {
+            ZipEntry entry;
+            int entries = 0;
+            while ((entry = zip.getNextEntry()) != null) {
+                if (++entries > 8) throw new IOException("Too many CC0 archive entries");
+                String name = entry.getName();
+                if ("fps_audio/mk14_report.wav".equals(name)) {
+                    if (report != null) throw new IOException("Duplicate Mk14 report");
+                    report = readCc0Wave(zip, "60d1dcb4c3a1f348134c387e10ac1dc5b11578daa8b76ff1f1eea854ed221689");
+                } else if ("fps_audio/weapon_switch.wav".equals(name)) {
+                    if (switchCue != null) throw new IOException("Duplicate switch cue");
+                    switchCue = readCc0Wave(zip, "b09f72728559341ddc4558f369feb452ec29dfa8985423fcf2056f8fde2bea32");
+                } else if ("manifest.json".equals(name)) {
+                    readBoundedEntry(zip, 16 * 1024);
+                } else {
+                    throw new IOException("Unexpected CC0 archive entry");
+                }
+                zip.closeEntry();
+            }
+            if (report == null || switchCue == null || !bridge.installNativeCc0WeaponAudio(report, switchCue)) {
+                throw new IOException("CC0 weapon archive incomplete or rejected by Rust");
+            }
+        } catch (IOException | RuntimeException error) {
+            if (Gdx.app != null) Gdx.app.error("FpsAudio", "CC0 weapon archive rejected; keeping existing audio", error);
+        }
+    }
+
+    private static byte[] readBoundedEntry(ZipInputStream zip, int limit) throws IOException {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        byte[] buffer = new byte[8192];
+        int count;
+        while ((count = zip.read(buffer)) != -1) {
+            if (output.size() + count > limit) throw new IOException("CC0 audio entry too large");
+            output.write(buffer, 0, count);
+        }
+        return output.toByteArray();
+    }
+
+    private static byte[] readCc0Wave(ZipInputStream zip, String expected) throws IOException {
+        byte[] wave = readBoundedEntry(zip, 2 * 1024 * 1024);
+        if (!isPcmWave(wave)) throw new IOException("Invalid CC0 WAV");
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(wave);
+            StringBuilder hex = new StringBuilder(64);
+            for (byte b : digest) {
+                int value = b & 255;
+                hex.append(Character.forDigit(value >>> 4, 16)).append(Character.forDigit(value & 15, 16));
+            }
+            if (!expected.equals(hex.toString())) throw new IOException("CC0 WAV hash mismatch");
+        } catch (NoSuchAlgorithmException error) {
+            throw new IOException("SHA-256 unavailable", error);
+        }
+        return wave;
     }
 
     private byte[][] readRifleBank() {

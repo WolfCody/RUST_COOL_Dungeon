@@ -140,6 +140,7 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int EVENT_FOOTSTEP = 256;
     public static final int EVENT_WEAPON_JAMMED = 512;
     public static final int EVENT_MK14_SHOT = 1024;
+    public static final int EVENT_WEAPON_SWITCH = 2048;
 
     public static final int BOLT_CYCLE = 449;
     public static final int MUZZLE_FLASH = 450;
@@ -528,16 +529,16 @@ public final class RustFpsBridge implements AutoCloseable {
         }
     }
 
-    /** Optional owner-local bank; failure leaves the original mixer active. */
-    public boolean installNativeMk14Bank(byte[][] takes) {
-        if (!nativeAudioAvailable || takes == null || takes.length != 4) {
+    /** Optional bundled CC0 cues; failure leaves the original mixer active. */
+    public boolean installNativeCc0WeaponAudio(byte[] report, byte[] switchCue) {
+        if (!nativeAudioAvailable || report == null || switchCue == null) {
             return false;
         }
         try {
-            return nativeInstallMk14Bank(takes[0], takes[1], takes[2], takes[3]);
+            return nativeInstallCc0WeaponAudio(report, switchCue);
         } catch (LinkageError | RuntimeException error) {
             if (Gdx.app != null) {
-                Gdx.app.error("RustFpsBridge", "Optional Mk14 bank unavailable", error);
+                Gdx.app.error("RustFpsBridge", "Optional CC0 weapon audio unavailable", error);
             }
             return false;
         }
@@ -638,8 +639,7 @@ public final class RustFpsBridge implements AutoCloseable {
             byte[] shotgunCasing, byte[] footstepOne, byte[] footstepTwo, byte[] footstepThree,
             byte[] footstepFour, byte[] footstepFive, byte[] footstepSix,
             byte[] reload, byte[] mechanicalClick);
-    private static native boolean nativeInstallMk14Bank(
-            byte[] takeOne, byte[] takeTwo, byte[] takeThree, byte[] takeFour);
+    private static native boolean nativeInstallCc0WeaponAudio(byte[] report, byte[] switchCue);
     private static native void nativeUpdateAudioAcousticGrid(
             int width, int height, boolean[] solid);
     private static native void nativeUpdateAudioListenerPose(

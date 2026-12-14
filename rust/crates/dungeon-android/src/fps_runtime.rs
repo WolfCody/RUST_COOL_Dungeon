@@ -249,6 +249,7 @@ const EVENT_SHOTGUN_HULL: u32 = 128;
 const EVENT_FOOTSTEP: u32 = 256;
 const EVENT_WEAPON_JAMMED: u32 = 512;
 const EVENT_MK14_SHOT: u32 = 1024;
+const EVENT_WEAPON_SWITCH: u32 = 2048;
 const MAGAZINE_INSERT_PROGRESS: f32 = 0.52;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1041,6 +1042,7 @@ impl AndroidFpsSession {
 
     fn switch_weapon(&mut self) {
         self.select_weapon(self.active_weapon.next());
+        self.frame_event_flags |= EVENT_WEAPON_SWITCH;
     }
 
     fn select_weapon(&mut self, kind: ViewmodelKind) {
@@ -6023,6 +6025,7 @@ mod tests {
             (ViewmodelKind::Ak102, 30),
         ] {
             session.switch_weapon();
+            assert_ne!(session.frame_event_flags & EVENT_WEAPON_SWITCH, 0);
             assert_eq!(session.active_weapon, kind);
             assert_eq!(session.runtime.weapon().magazine(), magazine);
             assert_eq!(
