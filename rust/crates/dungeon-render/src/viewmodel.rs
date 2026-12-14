@@ -293,10 +293,7 @@ fn build_owner_firearm_mesh(obj: &str, mtl: &str) -> Result<ViewmodelMesh, Viewm
     }
 
     let (mag_lo, mag_hi) = contact_bounds(&magazine)?;
-    let magazine_pivot = [
-        (mag_lo[0] + mag_hi[0]) * 0.5,
-        (mag_lo[1] + mag_hi[1]) * 0.5,
-    ];
+    let magazine_pivot = [(mag_lo[0] + mag_hi[0]) * 0.5, (mag_lo[1] + mag_hi[1]) * 0.5];
     let (bolt_lo, bolt_hi) = contact_bounds(&bolt)?;
     let (_, muzzle_hi) = contact_bounds(&muzzle)?;
     let muzzle_face: Vec<_> = muzzle
@@ -3326,10 +3323,16 @@ mod tests {
             (ViewmodelKind::Mk14, 6612),
         ] {
             let mesh = selected_mesh(kind).unwrap();
-            assert_eq!(mesh.triangles.len(), source_count + BLACK_WOLF_ARM_TRIANGLES);
+            assert_eq!(
+                mesh.triangles.len(),
+                source_count + BLACK_WOLF_ARM_TRIANGLES
+            );
             assert!(mesh.triangles.len() <= MAX_VIEWMODEL_TRIANGLES);
             assert!(mesh.triangles.iter().any(|t| t.part == MeshPart::GripPaw));
-            assert!(mesh.triangles.iter().any(|t| t.part == MeshPart::SupportPaw));
+            assert!(mesh
+                .triangles
+                .iter()
+                .any(|t| t.part == MeshPart::SupportPaw));
             assert!(mesh.triangles.iter().any(|t| t.part == MeshPart::Magazine));
             assert!(mesh.triangles.iter().any(|t| t.part == MeshPart::Bolt));
             let count =

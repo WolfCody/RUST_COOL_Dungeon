@@ -780,14 +780,11 @@ impl AndroidFpsSession {
             .map_err(|error| error.to_string())?;
         let weapon_slots = [
             weapon,
-            WeaponState::new(SAIGA12_GAMEPLAY_PROFILE, 8, 40)
-                .map_err(|error| error.to_string())?,
-            WeaponState::new(MAKAROV_GAMEPLAY_PROFILE, 8, 48)
-                .map_err(|error| error.to_string())?,
+            WeaponState::new(SAIGA12_GAMEPLAY_PROFILE, 8, 40).map_err(|error| error.to_string())?,
+            WeaponState::new(MAKAROV_GAMEPLAY_PROFILE, 8, 48).map_err(|error| error.to_string())?,
             WeaponState::new(DESERT_EAGLE_GAMEPLAY_PROFILE, 7, 28)
                 .map_err(|error| error.to_string())?,
-            WeaponState::new(MK14_GAMEPLAY_PROFILE, 20, 60)
-                .map_err(|error| error.to_string())?,
+            WeaponState::new(MK14_GAMEPLAY_PROFILE, 20, 60).map_err(|error| error.to_string())?,
         ];
         if enemy_spawns.len() > MAX_RENDERED_ENEMIES {
             return Err(format!(
@@ -902,7 +899,11 @@ impl AndroidFpsSession {
             .checked_mul(3 * GPU_VIEWMODEL_VERTEX_STRIDE)
             .and_then(|count| count.checked_add(GPU_VIEWMODEL_METADATA_FLOATS))
             .ok_or_else(|| "FPS GPU viewmodel vertex buffer size overflow".to_owned())?;
-        if gpu_weapon_floats == 0 || gpu_weapon_floats > MAX_VIEWMODEL_TRIANGLES * 3 * GPU_VIEWMODEL_VERTEX_STRIDE + GPU_VIEWMODEL_METADATA_FLOATS {
+        if gpu_weapon_floats == 0
+            || gpu_weapon_floats
+                > MAX_VIEWMODEL_TRIANGLES * 3 * GPU_VIEWMODEL_VERTEX_STRIDE
+                    + GPU_VIEWMODEL_METADATA_FLOATS
+        {
             return Err("FPS GPU viewmodel exceeds its vertex budget".to_owned());
         }
 
@@ -1020,7 +1021,9 @@ impl AndroidFpsSession {
         if kind == self.active_weapon {
             return;
         }
-        let previous = self.runtime.replace_weapon(self.weapon_slots[kind as usize]);
+        let previous = self
+            .runtime
+            .replace_weapon(self.weapon_slots[kind as usize]);
         self.weapon_slots[self.active_weapon as usize] = previous;
         self.active_weapon = kind;
         self.runtime.set_weapon_damage(match kind {
@@ -5835,9 +5838,16 @@ mod tests {
             session.switch_weapon();
             assert_eq!(session.active_weapon, kind);
             assert_eq!(session.runtime.weapon().magazine(), magazine);
-            assert_eq!(session.state_snapshot()[ACTIVE_WEAPON_INDEX], kind as u8 as f32);
-            assert!(session.update_gpu_weapon_mesh(ViewmodelPose::default()).unwrap());
-            assert!(!session.update_gpu_weapon_mesh(ViewmodelPose::default()).unwrap());
+            assert_eq!(
+                session.state_snapshot()[ACTIVE_WEAPON_INDEX],
+                kind as u8 as f32
+            );
+            assert!(session
+                .update_gpu_weapon_mesh(ViewmodelPose::default())
+                .unwrap());
+            assert!(!session
+                .update_gpu_weapon_mesh(ViewmodelPose::default())
+                .unwrap());
         }
         session.select_weapon(ViewmodelKind::Makarov);
         let before = session.runtime.weapon().reserve();
