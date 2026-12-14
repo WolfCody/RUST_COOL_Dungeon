@@ -11,6 +11,7 @@ use dungeon_core::grid::GridSize;
 use dungeon_core::inventory::{Inventory, ItemStack};
 use dungeon_core::terrain_height::{HeightField, StairDirection, StairProfile};
 use dungeon_fps::clock::FixedStepClock;
+use dungeon_fps::runtime::FpsStepBuffers;
 use dungeon_fps::weapon::{AK102_GAMEPLAY_PROFILE, SAIGA12_GAMEPLAY_PROFILE};
 use dungeon_fps::{
     AimRay, CombatProfile, ControlInput, ControllerConfig, EnemyAttackStyle, EnemyBrain,
@@ -413,6 +414,7 @@ struct AndroidFpsSession {
     pending_reload: bool,
     pending_jump: bool,
     frame_landing: Option<Vec2>,
+    step_buffers: FpsStepBuffers,
     last_frame: Option<dungeon_fps::FpsRuntimeFrame>,
     interpolation_alpha: f32,
     /// Previous fixed-tick camera pose used only by the render interpolation path.
@@ -938,6 +940,7 @@ impl AndroidFpsSession {
             pending_reload: false,
             pending_jump: false,
             frame_landing: None,
+            step_buffers: FpsStepBuffers::default(),
             last_frame: None,
             interpolation_alpha: 0.0,
             previous_render_camera: None,
@@ -1766,7 +1769,7 @@ impl AndroidFpsSession {
             };
             let frame = self
                 .runtime
-                .step(
+                .step_with_buffers(
                     FpsStepInput {
                         delta_seconds: fixed_delta,
                         controls: step_controls,
@@ -1781,6 +1784,7 @@ impl AndroidFpsSession {
                         enemy_attack_roll_multipliers: hit_modifiers.enemy_attack_roll_multipliers,
                     },
                     collision,
+                    &mut self.step_buffers,
                 )
                 .map_err(|error| error.to_string())?;
             self.update_enemy_animations(&frame, fixed_delta);
@@ -1825,7 +1829,7 @@ impl AndroidFpsSession {
                 self.camera_impact = self.camera_impact.max(0.35);
             }
             if controller.completed_chasm().is_some() {
-                self.last_frame = Some(frame);
+                self.publish_frame(frame);
                 self.last_step_count = (tick + 1) as f32;
                 break;
             }
@@ -1893,7 +1897,7 @@ impl AndroidFpsSession {
                     }
                 }
             }
-            self.last_frame = Some(frame);
+            self.publish_frame(frame);
 
             // Advance the weapon bob only from post-collision velocity. Pushing into
             // a wall must not animate footsteps when the player is not moving.
@@ -1938,6 +1942,12 @@ impl AndroidFpsSession {
         // Door collision and animation progress still update every fixed tick.
         self.refresh_door_panel_data();
         Ok(())
+    }
+
+    fn publish_frame(&mut self, frame: dungeon_fps::FpsRuntimeFrame) {
+        if let Some(previous) = self.last_frame.replace(frame) {
+            self.step_buffers.recycle(previous);
+        }
     }
 
     fn update_enemy_animations(&mut self, frame: &dungeon_fps::FpsRuntimeFrame, dt: f32) {
