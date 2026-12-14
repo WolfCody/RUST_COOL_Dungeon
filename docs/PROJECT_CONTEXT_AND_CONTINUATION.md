@@ -287,6 +287,8 @@ Proceed autonomously in small, independently verifiable commits/PRs. Do not stop
 6. Preserve the 32-enemy transport bound until scaling, identity mapping and frame-time tests justify a versioned larger capacity.
 
 ### Stage D — Restore all campaign features
+
+See [FPS campaign pickup and the key journal](FPS_CAMPAIGN_PICKUP.md) before touching quest pickups or boss exits.
 1. Interact with heap/chest props through real action commands and the original campaign callbacks or verified Rust item logic.
 2. Port traps, plants, blobs, doors, secret/special rooms, quest logic, environment damage and status effects.
 3. Connect pickups, inventory stacking, use/equip/drop, containers, shops and save persistence with versioned schemas.

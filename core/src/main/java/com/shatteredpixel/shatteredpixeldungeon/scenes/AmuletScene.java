@@ -52,6 +52,8 @@ public class AmuletScene extends PixelScene {
 	private static final float LARGE_GAP	= 8;
 	
 	public static boolean noText = false;
+	public static boolean continueInFps = false;
+	private boolean returnToFps;
 	
 	private Image amulet;
 
@@ -65,6 +67,8 @@ public class AmuletScene extends PixelScene {
 	@Override
 	public void create() {
 		super.create();
+		returnToFps = continueInFps;
+		continueInFps = false;
 		
 		RenderedTextBlock text = null;
 		if (!noText) {
@@ -159,6 +163,7 @@ public class AmuletScene extends PixelScene {
 	@Override
 	protected void onBackPressed() {
 		if (btnExit.isActive()) {
+			if (returnToFps) RustFpsScene.resumeAfterAmuletScene();
 			InterlevelScene.mode = InterlevelScene.Mode.CONTINUE;
 			Game.switchScene(InterlevelScene.class);
 		}
