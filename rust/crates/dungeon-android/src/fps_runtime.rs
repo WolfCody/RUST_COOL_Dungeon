@@ -453,6 +453,8 @@ struct AndroidFpsSession {
     /// Per-cell opening animation; values are copied to reusable JNI frame data.
     door_progress: Vec<f32>,
     door_panel_data: Vec<f32>,
+    /// Indices into the current mesh, rebuilt whenever the panel layout changes.
+    opening_panels: Vec<usize>,
     door_panel_revision: u32,
     base_height_field: HeightField,
     height_field: HeightField,
@@ -990,6 +992,7 @@ impl AndroidFpsSession {
             impact_remaining: 0.0,
             door_progress,
             door_panel_data: Vec::with_capacity(door_panel_capacity),
+            opening_panels: Vec::new(),
             door_panel_revision: 0,
             base_height_field,
             height_field,
@@ -1101,11 +1104,16 @@ impl AndroidFpsSession {
         let len = self.world_mesh.door_panels.len() * DOOR_PANEL_FLOAT_STRIDE;
         let mut changed = self.door_panel_data.len() != len;
         self.door_panel_data.resize(len, 0.0);
-        for (door, packed) in self.world_mesh.door_panels.iter().zip(
-            self.door_panel_data
-                .chunks_exact_mut(DOOR_PANEL_FLOAT_STRIDE),
-        ) {
+        self.opening_panels.clear();
+        let panels = self.world_mesh.door_panels.iter();
+        let records = self
+            .door_panel_data
+            .chunks_exact_mut(DOOR_PANEL_FLOAT_STRIDE);
+        for (index, (door, packed)) in panels.zip(records).enumerate() {
             let progress = self.door_progress.get(door.cell).copied().unwrap_or(0.0);
+            if self.tile_types[door.cell] == OPEN_DOOR_TILE && progress < 1.0 {
+                self.opening_panels.push(index);
+            }
             let next = [
                 door.x + 0.5,
                 door.y + 0.5,
@@ -1122,6 +1130,22 @@ impl AndroidFpsSession {
         if changed {
             self.door_panel_revision = self.door_panel_revision.wrapping_add(1);
         }
+    }
+
+    fn advance_opening_panels(&mut self, dt: f32) {
+        if self.opening_panels.is_empty() {
+            return;
+        }
+        // The first five fields are static until a geometry refresh. Leave
+        // closed and fully open doors untouched, including their JNI records.
+        self.opening_panels.retain(|&index| {
+            let cell = self.world_mesh.door_panels[index].cell;
+            let progress = (self.door_progress[cell] + dt / DOOR_OPEN_SECONDS).min(1.0);
+            self.door_progress[cell] = progress;
+            self.door_panel_data[index * DOOR_PANEL_FLOAT_STRIDE + 5] = progress;
+            progress < 1.0
+        });
+        self.door_panel_revision = self.door_panel_revision.wrapping_add(1);
     }
 
     // High 32 bits are the revision, low 32 bits the bounded array length.
@@ -1711,12 +1735,7 @@ impl AndroidFpsSession {
                 );
             }
             self.impact_remaining = (self.impact_remaining - fixed_delta).max(0.0);
-            for door in &self.world_mesh.door_panels {
-                if self.tile_types[door.cell] == OPEN_DOOR_TILE {
-                    self.door_progress[door.cell] =
-                        (self.door_progress[door.cell] + fixed_delta / DOOR_OPEN_SECONDS).min(1.0);
-                }
-            }
+            self.advance_opening_panels(fixed_delta);
 
             let desired_camera_sway =
                 (-look_x_per_step * LOOK_SENSITIVITY_RADIANS_PER_PIXEL * 0.36).clamp(-0.075, 0.075);
@@ -1957,9 +1976,6 @@ impl AndroidFpsSession {
             }
         }
 
-        // Only the final door transforms are consumed by the renderer/JNI.
-        // Door collision and animation progress still update every fixed tick.
-        self.refresh_door_panel_data();
         Ok(())
     }
 
@@ -5352,6 +5368,55 @@ mod tests {
         session.rebuild_world_mesh().unwrap();
         assert_ne!(session.door_panel_version(), moving);
         assert_ne!(session.door_panel_version() as u32, moving as u32);
+    }
+
+    #[test]
+    fn only_moving_doors_advance_and_mesh_rebuild_reindexes_them() {
+        let mut session = test_session();
+        let first = session.width + 8;
+        let nearby = 3 * session.width + 3;
+        let distant = 8 * session.width + 8;
+        for cell in [first, nearby, distant] {
+            session.solid[cell] = true;
+            session.tile_types[cell] = DOOR_TILE;
+        }
+        session.rebuild_world_mesh().unwrap();
+        let closed_version = session.door_panel_version();
+        let controls = FrameControls {
+            move_forward: 0.0,
+            move_right: 0.0,
+            look_x: 0.0,
+            look_y: 0.0,
+            sprint: false,
+            trigger_held: false,
+        };
+        session.step(1.0 / 30.0, controls, false, false).unwrap();
+        assert_eq!(session.opening_panels, [1]);
+        assert_ne!(session.door_panel_version(), closed_version);
+        let progress = session.door_progress[nearby];
+        assert!((progress - 4.0 / (SIMULATION_HZ as f32 * DOOR_OPEN_SECONDS)).abs() < 1e-5);
+        assert_eq!(
+            session.door_panel_data[DOOR_PANEL_FLOAT_STRIDE + 5],
+            progress
+        );
+
+        // A map edit removes a preceding panel while the next one opens.
+        session.tile_types[first] = 1;
+        session.solid[first] = false;
+        session.rebuild_world_mesh().unwrap();
+        assert_eq!(session.opening_panels, [0]);
+        assert_eq!(session.door_panel_data[5], progress);
+        for _ in 0..10 {
+            session.step(1.0 / 30.0, controls, false, false).unwrap();
+        }
+        assert!(session.opening_panels.is_empty());
+        assert_eq!(session.door_panel_data[5], 1.0);
+        assert_eq!(session.door_panel_data[DOOR_PANEL_FLOAT_STRIDE + 5], 0.0);
+        let settled = session.door_panel_version();
+        session.step(1.0 / 30.0, controls, false, false).unwrap();
+        assert_eq!(session.door_panel_version(), settled);
+        session.refresh_door_panel_data();
+        assert_eq!(session.door_panel_version(), settled);
     }
 
     #[test]
