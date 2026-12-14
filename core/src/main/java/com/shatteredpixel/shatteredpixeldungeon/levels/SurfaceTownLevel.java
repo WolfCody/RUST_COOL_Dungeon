@@ -175,7 +175,7 @@ public class SurfaceTownLevel extends Level {
     }
 
     @Override public String tilesTex() { return Assets.Environment.TILES_CITY; }
-    @Override public String waterTex() { return Assets.Environment.WATER_CITY; }
+    @Override public String waterTex() { return Assets.Environment.WATER_WOLF_HAVEN; }
 
     @Override protected boolean build() {
         RustLibrary.ensureLoaded();
