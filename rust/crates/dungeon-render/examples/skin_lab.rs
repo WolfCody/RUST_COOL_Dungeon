@@ -2,7 +2,8 @@
 //! Offline pose probe: cargo run -p dungeon-render --example skin_lab -- model.glb 0.5
 //! For JSON glTF supply the single .bin path after the time. No URI loading.
 //! First clip, first skinned primitive, world-space positions, four influences.
-//! Supports dense F32 TRS tracks (LINEAR/STEP), weights and u8/u16 joint IDs.
+//! Supports dense F32 TRS tracks (LINEAR/STEP), F32 or normalized U8/U16 weights,
+//! and U8/U16 joint IDs.
 use gltf::{
     accessor::DataType,
     animation::{Interpolation, Property},
@@ -49,6 +50,27 @@ fn floats<const N: usize>(a: &Accessor<'_>, bin: &[u8], i: usize) -> Probe<[f32;
         }
     }
     Ok(out)
+}
+
+fn skin_weights(a: &Accessor<'_>, bin: &[u8], i: usize) -> Probe<[f32; 4]> {
+    if a.dimensions() != gltf::accessor::Dimensions::Vec4 {
+        return Err("expected four weights");
+    }
+    match (a.data_type(), a.normalized()) {
+        (DataType::F32, false) => floats(a, bin, i),
+        (DataType::U8, true) => {
+            let bytes = element(a, bin, i)?;
+            Ok(array::from_fn(|k| f32::from(bytes[k]) / 255.))
+        }
+        (DataType::U16, true) => {
+            let bytes = element(a, bin, i)?;
+            Ok(array::from_fn(|k| {
+                let pair = [bytes[2 * k], bytes[2 * k + 1]];
+                f32::from(u16::from_le_bytes(pair)) / 65535.
+            }))
+        }
+        _ => Err("unsupported weight format"),
+    }
 }
 
 fn mix<const N: usize>(
@@ -186,7 +208,7 @@ fn pose(doc: &Gltf, bin: &[u8], time: f32) -> Probe<Vec<[f32; 3]>> {
     let mut result = Vec::with_capacity(pos.count());
     for i in 0..pos.count() {
         let [x, y, z] = floats(&pos, bin, i)?;
-        let w = floats::<4>(&weights, bin, i)?;
+        let w = skin_weights(&weights, bin, i)?;
         let total: f32 = w.iter().sum();
         if !(0.98..=1.02).contains(&total) || w.iter().any(|v| *v < 0.) {
             return Err("bad weights");
@@ -310,6 +332,41 @@ mod tests {
             assert_eq!(pose(&doc, &data, time).unwrap(), [[x, 2., 0.]]);
         }
     }
+    #[test]
+    fn packed_weights_preserve_motion_and_require_normalization() {
+        let (json, mut data) = fixture_bytes();
+        for (kind, max) in [(5121, 255u32), (5123, 65535)] {
+            let mut root: serde_json::Value = serde_json::from_slice(&json).unwrap();
+            root["accessors"][2]["componentType"] = kind.into();
+            root["accessors"][2]["normalized"] = true.into();
+            data[16..32].fill(0);
+            if kind == 5121 {
+                data[16..18].copy_from_slice(&[127, 128]);
+            } else {
+                data[16..20].copy_from_slice(&[255, 127, 0, 128]);
+            }
+            let doc = Gltf::from_slice(&serde_json::to_vec(&root).unwrap()).unwrap();
+            let x = pose(&doc, &data, 1.).unwrap()[0][0];
+            let expected = 1. + 4. * (max / 2 + 1) as f32 / max as f32;
+            assert!((x - expected).abs() < 1e-5);
+            root["accessors"][2]["normalized"] = false.into();
+            let doc = Gltf::from_slice(&serde_json::to_vec(&root).unwrap()).unwrap();
+            assert!(pose(&doc, &data, 1.).is_err());
+        }
+    }
+
+    #[test]
+    #[ignore = "manual CPU benchmark including hierarchy and sampling"]
+    fn skin_pose_bench() {
+        use std::hint::black_box;
+        let (doc, data) = fixture();
+        let start = std::time::Instant::now();
+        for i in 0..10_000 {
+            black_box(pose(&doc, &data, black_box((i % 120) as f32 / 120.)).unwrap());
+        }
+        eprintln!("10k two-joint poses: {:?}", start.elapsed());
+    }
+
     #[test]
     fn malformed_skin_is_rejected() {
         let (doc, mut data) = fixture();
