@@ -44,6 +44,17 @@ pub fn resolve_hitscan(
     max_distance: f32,
     occlusion_distance: Option<f32>,
 ) -> Result<Option<HitscanHit>, HitscanError> {
+    resolve_hitscan_excluding(ray, targets, max_distance, occlusion_distance, 0)
+}
+
+/// Allow collision callers to exclude an owner without copying the target list.
+pub(crate) fn resolve_hitscan_excluding(
+    ray: AimRay,
+    targets: &[CylinderHitbox],
+    max_distance: f32,
+    occlusion_distance: Option<f32>,
+    source_id: u64,
+) -> Result<Option<HitscanHit>, HitscanError> {
     if !ray.origin.x.is_finite() || !ray.origin.y.is_finite() || !ray.origin.z.is_finite() {
         return Err(HitscanError::NonFiniteRay);
     }
@@ -65,6 +76,9 @@ pub fn resolve_hitscan(
 
     let mut nearest: Option<HitscanHit> = None;
     for target in targets {
+        if source_id != 0 && target.target_id == source_id {
+            continue;
+        }
         if !valid_hitbox(*target) {
             return Err(HitscanError::InvalidHitbox {
                 target_id: target.target_id,

@@ -6,7 +6,7 @@
 
 use crate::controller::GridCollision;
 use crate::enemy::EnemyStatusEffect;
-use crate::hitscan::{resolve_hitscan, CylinderHitbox, HitscanError};
+use crate::hitscan::{resolve_hitscan_excluding, CylinderHitbox, HitscanError};
 use crate::ray::{AimRay, Vec3};
 use crate::weapon::ShotEvent;
 
@@ -104,6 +104,18 @@ impl ProjectileSystem {
             next_id: first_id.max(1),
             active: Vec::with_capacity(MAX_ACTIVE_PROJECTILES),
         }
+    }
+
+    pub(crate) fn stage(&self, mut active: Vec<Projectile>) -> Self {
+        active.clone_from(&self.active);
+        Self {
+            next_id: self.next_id,
+            active,
+        }
+    }
+
+    pub(crate) fn into_storage(self) -> Vec<Projectile> {
+        self.active
     }
 
     pub fn active(&self) -> &[Projectile] {
@@ -306,8 +318,11 @@ impl ProjectileSystem {
         }
 
         let mut impacts = Vec::new();
-        let mut survivors = Vec::with_capacity(self.active.len());
-        for mut projectile in self.active.drain(..) {
+        // Compact in place. The write cursor never overtakes the read cursor,
+        // preserving both spawn order and the allocation across simulation ticks.
+        let mut survivors = 0;
+        for index in 0..self.active.len() {
+            let mut projectile = self.active[index];
             let remaining = (projectile.max_distance - projectile.travelled).max(0.0);
             let segment_distance = (projectile.speed * delta_seconds).min(remaining);
             if segment_distance <= f32::EPSILON {
@@ -331,21 +346,21 @@ impl ProjectileSystem {
                 });
                 continue;
             }
-            let owned_targets;
-            let collision_targets = if projectile.source_id == 0 {
-                targets
-            } else {
-                owned_targets = targets
-                    .iter()
-                    .copied()
-                    .filter(|target| target.target_id != projectile.source_id)
-                    .collect::<Vec<_>>();
-                owned_targets.as_slice()
+            let hit = match resolve_hitscan_excluding(
+                ray,
+                targets,
+                segment_distance,
+                wall_distance,
+                projectile.source_id,
+            ) {
+                Ok(hit) => hit,
+                Err(error) => {
+                    // Preserve the old drain-on-error contract on the staged copy.
+                    self.active.clear();
+                    return Err(ProjectileError::Hitscan(error));
+                }
             };
-            if let Some(hit) =
-                resolve_hitscan(ray, collision_targets, segment_distance, wall_distance)
-                    .map_err(ProjectileError::Hitscan)?
-            {
+            if let Some(hit) = hit {
                 impacts.push(ProjectileImpact {
                     projectile_id: projectile.id,
                     target_id: Some(hit.target_id),
@@ -377,11 +392,12 @@ impl ProjectileSystem {
             );
             projectile.travelled += segment_distance;
             if projectile.travelled + f32::EPSILON < projectile.max_distance {
-                survivors.push(projectile);
+                self.active[survivors] = projectile;
+                survivors += 1;
             }
         }
 
-        self.active = survivors;
+        self.active.truncate(survivors);
         Ok(impacts)
     }
 }
@@ -410,7 +426,7 @@ fn cross(left: Vec3, right: Vec3) -> Vec3 {
 mod tests {
     use super::*;
     use crate::controller::GridCollision;
-    use crate::hitscan::CylinderHitbox;
+    use crate::hitscan::{resolve_hitscan, CylinderHitbox};
 
     fn ray() -> AimRay {
         AimRay {
@@ -432,6 +448,35 @@ mod tests {
             pellet_count,
             spread_radians,
         }
+    }
+
+    #[test]
+    fn mixed_expiration_compacts_in_spawn_order_and_keeps_storage() {
+        let map = open_map();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let mut system = ProjectileSystem::new();
+        let storage = system.active.as_ptr();
+        for max_distance in [0.25, 4.0, 0.5, 5.0] {
+            system
+                .spawn_directed(DirectedProjectileShot {
+                    source_id: 7,
+                    origin: Vec3::new(5.5, 5.5, 0.8),
+                    target: Vec3::new(5.5, 8.5, 0.8),
+                    damage: 1,
+                    max_distance,
+                    speed: 10.0,
+                    on_hit_status_effect: None,
+                })
+                .unwrap();
+        }
+        assert!(system.advance(0.1, &[], collision).unwrap().is_empty());
+        assert_eq!(system.active.len(), 2);
+        assert_eq!(system.active[0].id, 2);
+        assert_eq!(system.active[1].id, 4);
+        assert_eq!(system.active.as_ptr(), storage);
+        assert!(system.advance(0.5, &[], collision).unwrap().is_empty());
+        assert!(system.is_empty());
+        assert_eq!(system.active.as_ptr(), storage);
     }
 
     #[test]
