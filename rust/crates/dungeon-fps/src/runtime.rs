@@ -6,6 +6,8 @@
 //! them together at one fixed simulation step. It has no Android/JNI or render
 //! dependency, making it suitable for a coarse-grained platform bridge.
 
+mod parry;
+
 use crate::aim_stability::AimStability;
 use crate::combat::{
     advance_combat_with_spread_multiplier, CombatError, CombatProfile, ShotImpact,
@@ -366,6 +368,7 @@ pub struct FpsRuntime {
     stamina: Stamina,
     enemy_alert_network: EnemyAlertNetwork,
     adrenaline: CombatAdrenaline,
+    parry: parry::Parry,
     tavern_impairment: u8,
 }
 
@@ -395,6 +398,7 @@ impl FpsRuntime {
             stamina: self.stamina,
             enemy_alert_network: self.enemy_alert_network,
             adrenaline: self.adrenaline,
+            parry: self.parry,
             tavern_impairment: self.tavern_impairment,
         }
     }
@@ -436,6 +440,7 @@ impl FpsRuntime {
             stamina: Stamina::default(),
             enemy_alert_network: EnemyAlertNetwork::default(),
             adrenaline: CombatAdrenaline::default(),
+            parry: parry::Parry::default(),
             tavern_impairment: 0,
         })
     }
@@ -459,6 +464,13 @@ impl FpsRuntime {
 
     pub const fn player_controller(&self) -> PlayerController {
         self.player
+    }
+
+    /// Stop horizontal drift when a separate moving support takes control.
+    pub fn hold_ground_anchor(&mut self) -> Result<(), FpsRuntimeError> {
+        self.player
+            .sync_campaign_position(self.player.position())
+            .map_err(FpsRuntimeError::Controller)
     }
 
     pub fn sync_player_floor_height(&mut self, height: f32) -> Result<(), FpsRuntimeError> {
@@ -490,10 +502,16 @@ impl FpsRuntime {
             self.player
                 .sync_campaign_position(player_position)
                 .map_err(FpsRuntimeError::Controller)?;
+            self.parry = parry::Parry::default();
         }
         self.player_health
             .sync_campaign_health(player_hp, player_alive);
         for (enemy, (position, hp, alive)) in self.enemies.iter_mut().zip(enemies.iter().copied()) {
+            if self.parry.target() == Some(enemy.id())
+                && (!alive || position != enemy.brain.position())
+            {
+                self.parry = parry::Parry::default();
+            }
             enemy.sync_campaign_state(position, hp, alive)?;
         }
         Ok(())
@@ -909,6 +927,7 @@ impl FpsRuntime {
         let player_position = self.player.position();
         let player_id = self.player_health.target_id();
         let player_alive = self.player_health.vitals().is_alive();
+        self.advance_parry(input.delta_seconds, input.enemy_senses, &mut damage)?;
         // A visible, living enemy broadcasts its position to nearby allies.
         // Pick the closest valid spotter with an ID tie-break so this remains
         // deterministic even if the host sends perception entries reordered.
@@ -1067,6 +1086,9 @@ impl FpsRuntime {
             }
         }
 
+        if !self.player_health.vitals().is_alive() {
+            self.parry = parry::Parry::default();
+        }
         let damage_taken = player_hp_before_step
             .saturating_sub(self.player_health.vitals().hp())
             .max(0)
@@ -1953,6 +1975,138 @@ mod tests {
         assert!(cooldown.shot.is_none());
         assert!(cooldown.damage.is_empty());
         assert!(cooldown.tracer.is_none());
+    }
+
+    #[test]
+    fn melee_parry_staggers_and_counter_is_a_single_transaction_without_ammo() {
+        let map = open_collision();
+        let grid = GridCollision::new(20, 20, &map).unwrap();
+        let senses = [FpsEnemySense {
+            enemy_id: 7,
+            player_visible: true,
+            ..Default::default()
+        }];
+        let tick = input(STEP, false, &senses, None);
+        for (lead, status, amount) in [(0.15, 1, 12), (0.05, 2, 16)] {
+            let mut game = runtime(Vec2::new(10.5, 10.0));
+            game.step(tick, grid).unwrap();
+            game.step(input(0.25 - lead, false, &senses, None), grid)
+                .unwrap();
+            assert_eq!(game.parry_status(), status);
+            game.press_parry();
+            game.press_parry();
+            let parried = game.step(tick, grid).unwrap();
+            assert_eq!(game.parry_status(), status + 2);
+            assert_eq!(parried.enemies[0].brain.mode, EnemyMode::Recovering);
+            assert!(parried.damage.is_empty());
+            game.press_parry();
+            let before = game.clone();
+            let mut invalid = tick;
+            invalid.player_defense_roll_multiplier = f32::NAN;
+            assert!(game.step(invalid, grid).is_err());
+            assert_eq!(before, game);
+            let counter = game.step(tick, grid).unwrap();
+            assert_eq!(counter.damage.len(), 1);
+            assert_eq!(counter.damage[0].event.kind, FpsDamageKind::PlayerCounter);
+            assert_eq!(counter.damage[0].event.damage, amount);
+            assert_eq!(counter.damage[0].event.target_id, 7);
+            assert_eq!(counter.enemies[0].health, 40 - i32::from(amount));
+            assert_eq!(counter.weapon.magazine, 3);
+            assert!(counter.weapon.shot.is_none());
+            assert_eq!(game.parry_status(), 0);
+            assert!(game.step(tick, grid).unwrap().damage.is_empty());
+        }
+    }
+
+    #[test]
+    fn simultaneous_melee_parries_only_one_stable_attacker() {
+        let map = open_collision();
+        let grid = GridCollision::new(20, 20, &map).unwrap();
+        let senses = [7, 3].map(|enemy_id| FpsEnemySense {
+            enemy_id,
+            player_visible: true,
+            ..Default::default()
+        });
+        let tick = input(STEP, false, &senses, None);
+        for reversed in [false, true] {
+            let mut game = runtime(Vec2::new(10.5, 10.0));
+            game.enemies.push(
+                FpsEnemyUnit::new(
+                    EnemyBrain::new(3, Vec2::new(9.5, 10.0), EnemyConfig::default()).unwrap(),
+                    FpsTargetState::new(3, CharacterVitals::new(40, 40)),
+                    0.4,
+                    0.68,
+                    0.8,
+                )
+                .unwrap(),
+            );
+            if reversed {
+                game.enemies.reverse();
+            }
+            game.step(tick, grid).unwrap();
+            game.step(input(0.245, false, &senses, None), grid).unwrap();
+            game.press_parry();
+            let frame = game.step(tick, grid).unwrap();
+            assert_eq!(frame.damage.len(), 1);
+            assert_eq!(frame.damage[0].event.source_id, 7);
+            assert_eq!(game.parry_status(), 4);
+            game.press_parry();
+            let counter = game.step(tick, grid).unwrap();
+            assert_eq!(counter.damage.len(), 1);
+            assert_eq!(counter.damage[0].event.target_id, 3);
+        }
+    }
+
+    #[test]
+    fn missed_parry_exposes_player_and_recovery_cannot_buffer_input() {
+        let map = open_collision();
+        let grid = GridCollision::new(20, 20, &map).unwrap();
+        let senses = [FpsEnemySense {
+            enemy_id: 7,
+            player_visible: true,
+            ..Default::default()
+        }];
+        let tick = input(STEP, false, &senses, None);
+        let mut game = runtime(Vec2::new(10.5, 10.0));
+        game.step(tick, grid).unwrap();
+        game.press_parry();
+        game.step(tick, grid).unwrap();
+        for _ in 0..54 {
+            assert_eq!(game.parry_status(), 5);
+            game.press_parry();
+            game.step(tick, grid).unwrap();
+        }
+        assert_eq!(game.parry_status(), 0);
+        assert_eq!(game.player_health().vitals().hp(), 88);
+    }
+
+    #[test]
+    fn counter_expires_and_cannot_hit_through_cover() {
+        let map = open_collision();
+        let grid = GridCollision::new(20, 20, &map).unwrap();
+        let senses = [FpsEnemySense {
+            enemy_id: 7,
+            player_visible: true,
+            ..Default::default()
+        }];
+        let tick = input(STEP, false, &senses, None);
+        let mut game = runtime(Vec2::new(10.5, 10.0));
+        game.step(tick, grid).unwrap();
+        game.step(input(0.2, false, &senses, None), grid).unwrap();
+        game.press_parry();
+        game.step(tick, grid).unwrap();
+        let mut hidden = game.clone();
+        hidden.press_parry();
+        let blocked = hidden.step(input(STEP, false, &[], None), grid).unwrap();
+        assert!(blocked.damage.is_empty());
+        assert_eq!(hidden.parry_status(), 0);
+        for _ in 0..35 {
+            game.step(tick, grid).unwrap();
+        }
+        assert_eq!(game.parry_status(), 4);
+        game.press_parry();
+        assert!(game.step(tick, grid).unwrap().damage.is_empty());
+        assert_eq!(game.parry_status(), 0);
     }
 
     #[test]
