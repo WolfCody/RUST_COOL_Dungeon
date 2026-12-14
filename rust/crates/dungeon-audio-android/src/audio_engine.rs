@@ -48,6 +48,7 @@ struct AcousticGridState {
 struct WeaponAudioEngine {
     manager: AudioManager<DefaultBackend>,
     listener: ListenerHandle,
+    listener_targets: crate::ListenerTargets,
     reload_track: SpatialTrackHandle,
     local_report_track: TrackHandle,
     local_body_track: TrackHandle,
@@ -137,6 +138,7 @@ impl WeaponAudioEngine {
         Ok(Self {
             manager,
             listener,
+            listener_targets: crate::ListenerTargets::default(),
             reload_track,
             local_report_track,
             local_body_track,
@@ -155,20 +157,16 @@ impl WeaponAudioEngine {
         })
     }
 
-    fn update_listener(&mut self, pose: crate::AudioSpatialPose, yaw_radians: f32) {
-        self.listener
-            .set_position(Vec3::from_array(pose.listener), Tween::default());
-        // Game yaw zero faces +Y; after mapping world (X,Y,Z) to Kira
-        // (X,Z,-Y), the unrotated listener correctly faces -Z.
-        self.listener
-            .set_orientation(Quat::from_rotation_y(-yaw_radians), Tween::default());
-    }
-
-    /// Follow the live player camera even while previously emitted sounds are
-    /// still playing and no new one-shot event has occurred.
     fn update_listener_pose(&mut self, player_x: f32, player_y: f32, player_yaw: f32) {
-        if let Some(pose) = crate::spatial_pose(player_x, player_y, player_yaw) {
-            self.update_listener(pose, player_yaw);
+        let (position, orientation) = self.listener_targets.update(player_x, player_y, player_yaw);
+        if let Some(point) = position {
+            self.listener
+                .set_position(Vec3::from_array(point), Tween::default());
+        }
+        // Game +Y maps to Kira -Z.
+        if let Some(yaw) = orientation {
+            self.listener
+                .set_orientation(Quat::from_rotation_y(-yaw), Tween::default());
         }
     }
 
@@ -204,29 +202,6 @@ impl WeaponAudioEngine {
         self.transient_emitters.push(TransientSpatialEmitter {
             _spatial: spatial,
             expires_at: Instant::now() + retention,
-        });
-    }
-
-    /// Replace the level geometry used by subsequent acoustic queries.
-    fn set_acoustic_grid(&mut self, width: usize, height: usize, solid: Vec<bool>) {
-        if width == 0 || height == 0 || width.checked_mul(height) != Some(solid.len()) {
-            self.acoustic_grid = None;
-            return;
-        }
-        let cells = solid
-            .into_iter()
-            .map(|blocked| {
-                if blocked {
-                    AcousticCell::StoneWall
-                } else {
-                    AcousticCell::Open
-                }
-            })
-            .collect();
-        self.acoustic_grid = Some(AcousticGridState {
-            width,
-            height,
-            cells,
         });
     }
 
@@ -305,7 +280,7 @@ impl WeaponAudioEngine {
         let Some(pose) = crate::spatial_pose(player_x, player_y, player_yaw) else {
             return;
         };
-        self.update_listener(pose, player_yaw);
+        self.update_listener_pose(player_x, player_y, player_yaw);
         if volume <= 0.000_001 {
             return;
         }
@@ -617,12 +592,24 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     if env.get_boolean_array_region(&solid, 0, &mut raw).is_err() {
         return;
     }
+    // Convert the validated JNI snapshot directly, outside the mixer lock.
+    let cells = raw
+        .into_iter()
+        .map(|value| {
+            if value != 0 {
+                AcousticCell::StoneWall
+            } else {
+                AcousticCell::Open
+            }
+        })
+        .collect();
+    let grid = AcousticGridState {
+        width,
+        height,
+        cells,
+    };
     if let Some(engine) = lock_audio_engine().as_mut() {
-        engine.set_acoustic_grid(
-            width,
-            height,
-            raw.into_iter().map(|value| value != 0).collect(),
-        );
+        engine.acoustic_grid = Some(grid);
     }
 }
 

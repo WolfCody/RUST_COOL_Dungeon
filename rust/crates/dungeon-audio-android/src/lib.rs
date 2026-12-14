@@ -57,6 +57,32 @@ pub struct ShotMix {
     pub delay_s: f32,
 }
 
+fn listener_position(x: f32, y: f32) -> [f32; 3] {
+    [x, 1.52, -y]
+}
+
+// The frame and event JNI paths share the same Kira listener. Cache targets
+// on that engine only, so recreating the mixer always sends both commands.
+#[cfg(any(target_os = "android", test))]
+#[derive(Default)]
+struct ListenerTargets {
+    last: Option<[f32; 3]>,
+}
+
+#[cfg(any(target_os = "android", test))]
+impl ListenerTargets {
+    fn update(&mut self, x: f32, y: f32, yaw: f32) -> (Option<[f32; 3]>, Option<f32>) {
+        if !x.is_finite() || !y.is_finite() || !yaw.is_finite() {
+            return (None, None);
+        }
+        let previous = self.last.replace([x, y, yaw]);
+        let position =
+            (previous.map(|[a, b, _]| [a, b]) != Some([x, y])).then(|| listener_position(x, y));
+        let orientation = (previous.map(|p| p[2]) != Some(yaw)).then_some(yaw);
+        (position, orientation)
+    }
+}
+
 /// Listener and player-attached emitter positions in Kira's Y-up coordinate system.
 ///
 /// The gameplay grid uses X/Y as its horizontal plane and +Z as up. Kira's
@@ -89,7 +115,7 @@ pub fn spatial_pose(player_x: f32, player_y: f32, yaw_radians: f32) -> Option<Au
     };
 
     Some(AudioSpatialPose {
-        listener: [player_x, 1.52, -player_y],
+        listener: listener_position(player_x, player_y),
         // AK/Saiga emitter is placed at the forward barrel, slightly right of
         // the listener, rather than at an arbitrary fixed 0.6-unit distance.
         muzzle: point(1.72, 0.42, 1.16),
@@ -205,6 +231,25 @@ pub fn next_rifle_report_variant(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn listener_sends_only_changed_targets_and_restarts_after_recreation() {
+        let mut targets = super::ListenerTargets::default();
+        let first = (Some([1.0, 1.52, -2.0]), Some(0.0));
+        assert_eq!(targets.update(1.0, 2.0, 0.0), first);
+        for _ in 0..120 {
+            assert_eq!(targets.update(1.0, 2.0, 0.0), (None, None));
+        }
+        assert_eq!(targets.update(1.0, 2.0, 0.25), (None, Some(0.25)));
+        assert_eq!(targets.update(3.0, 2.0, f32::NAN), (None, None));
+        let event = super::spatial_pose(3.0, 2.0, 0.25).expect("valid event");
+        assert_eq!(targets.update(3.0, 2.0, 0.25), (Some(event.listener), None));
+        assert_eq!(targets.update(3.0, 2.0, 0.25), (None, None));
+        assert_eq!(
+            super::ListenerTargets::default().update(1.0, 2.0, 0.0),
+            first
+        );
+    }
+
     use super::{next_footstep_variant, next_shot_pitch_variation, next_shot_variant};
 
     #[test]

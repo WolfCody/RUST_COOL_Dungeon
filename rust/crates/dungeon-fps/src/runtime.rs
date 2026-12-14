@@ -327,11 +327,14 @@ pub enum FpsRuntimeError {
     Suppression(SuppressionError),
 }
 
-/// Session-local storage for the two enemy lists built on each fixed tick.
+/// Session-local scratch storage shared across fixed ticks.
 /// No state in these buffers is authoritative, even after a rejected step.
 #[derive(Default)]
 pub struct FpsStepBuffers {
     staged_enemies: Vec<FpsEnemyUnit>,
+    staged_projectiles: Vec<Projectile>,
+    hitboxes: Vec<CylinderHitbox>,
+    enemy_attacks: Vec<EnemyAttackEvent>,
     enemy_frames: Vec<FpsEnemyFrame>,
 }
 
@@ -368,19 +371,22 @@ pub struct FpsRuntime {
 
 impl Clone for FpsRuntime {
     fn clone(&self) -> Self {
-        self.stage(Vec::new())
+        self.stage(&mut FpsStepBuffers::default())
     }
 }
 
 impl FpsRuntime {
-    fn stage(&self, mut enemies: Vec<FpsEnemyUnit>) -> Self {
+    fn stage(&self, buffers: &mut FpsStepBuffers) -> Self {
+        let mut enemies = std::mem::take(&mut buffers.staged_enemies);
         enemies.clone_from(&self.enemies);
         Self {
             player: self.player,
             player_health: self.player_health.clone(),
             weapon: self.weapon,
             combat_profile: self.combat_profile,
-            enemy_projectiles: self.enemy_projectiles.clone(),
+            enemy_projectiles: self
+                .enemy_projectiles
+                .stage(std::mem::take(&mut buffers.staged_projectiles)),
             enemies,
             player_status_effects: self.player_status_effects,
             aim_stability: self.aim_stability,
@@ -617,14 +623,15 @@ impl FpsRuntime {
             return Err(FpsRuntimeError::Enemy(EnemyError::InvalidCombatModifier));
         }
 
-        let mut staged = self.stage(std::mem::take(&mut buffers.staged_enemies));
-        let result = staged.step_inner(input, collision, &mut buffers.enemy_frames);
+        let mut staged = self.stage(buffers);
+        let result = staged.step_inner(input, collision, buffers);
         if result.is_ok() {
             std::mem::swap(self, &mut staged);
         }
         // On failure only the staging area was mutated. Its contents will be
         // overwritten from the current runtime before the next attempt.
         buffers.staged_enemies = staged.enemies;
+        buffers.staged_projectiles = staged.enemy_projectiles.into_storage();
         result
     }
 
@@ -632,7 +639,7 @@ impl FpsRuntime {
         &mut self,
         input: FpsStepInput<'_>,
         collision: GridCollision<'_>,
-        enemy_frames: &mut Vec<FpsEnemyFrame>,
+        buffers: &mut FpsStepBuffers,
     ) -> Result<FpsRuntimeFrame, FpsRuntimeError> {
         let player_hp_before_step = self.player_health.vitals().hp();
         self.player_status_effects.advance(input.delta_seconds);
@@ -679,15 +686,16 @@ impl FpsRuntime {
 
         // A released trigger cannot produce a shot. Avoid building a
         // temporary player-shot target list on non-firing ticks.
-        let hitboxes: Vec<_> = if input.weapon.trigger_held {
-            self.enemies
-                .iter()
-                .filter(|enemy| enemy.health.vitals().is_alive())
-                .map(FpsEnemyUnit::hitbox)
-                .collect()
-        } else {
-            Vec::new()
-        };
+        let hitboxes = &mut buffers.hitboxes;
+        hitboxes.clear();
+        if input.weapon.trigger_held {
+            hitboxes.extend(
+                self.enemies
+                    .iter()
+                    .filter(|enemy| enemy.health.vitals().is_alive())
+                    .map(FpsEnemyUnit::hitbox),
+            );
+        }
 
         let shot_damage = self
             .player_status_effects
@@ -702,7 +710,7 @@ impl FpsRuntime {
             input.delta_seconds,
             input.weapon,
             aim_ray,
-            &hitboxes,
+            hitboxes,
             input.wall_distance,
             combat_profile,
             self.player_status_effects.spread_multiplier()
@@ -826,17 +834,18 @@ impl FpsRuntime {
         // on the next tick. No active projectile means no collision targets
         // need to be allocated here, but still validate/advance the system.
         let has_projectiles = !self.enemy_projectiles.active().is_empty();
-        let mut hostile_targets: Vec<CylinderHitbox> = if has_projectiles {
-            self.enemies
-                .iter()
-                .filter(|enemy| enemy.health.vitals().is_alive())
-                .map(FpsEnemyUnit::hitbox)
-                .collect()
-        } else {
-            Vec::new()
-        };
+        // Rebuild after damage so a newly dead actor cannot block this tick.
+        hitboxes.clear();
+        if has_projectiles {
+            hitboxes.extend(
+                self.enemies
+                    .iter()
+                    .filter(|enemy| enemy.health.vitals().is_alive())
+                    .map(FpsEnemyUnit::hitbox),
+            );
+        }
         if has_projectiles && player_alive_before_projectiles {
-            hostile_targets.push(CylinderHitbox {
+            hitboxes.push(CylinderHitbox {
                 target_id: player_id,
                 center: Vec3::new(
                     player_position.x,
@@ -849,7 +858,7 @@ impl FpsRuntime {
         }
         let projectile_impacts = self
             .enemy_projectiles
-            .advance(input.delta_seconds, &hostile_targets, collision)
+            .advance(input.delta_seconds, hitboxes, collision)
             .map_err(FpsRuntimeError::Projectile)?;
 
         // Hostile rounds passing close to the player cause suppression without a hit.
@@ -935,9 +944,11 @@ impl FpsRuntime {
         }
         let enemy_alert_network = self.enemy_alert_network;
 
+        let enemy_frames = &mut buffers.enemy_frames;
         enemy_frames.clear();
         enemy_frames.reserve(self.enemies.len());
-        let mut enemy_attacks: Vec<EnemyAttackEvent> = Vec::new();
+        let enemy_attacks = &mut buffers.enemy_attacks;
+        enemy_attacks.clear();
         // A player firearm report is an authoritative noise stimulus. Enemies
         // that cannot see the player can still investigate the last shot position.
         let player_shot_noise = weapon_frame.shot.map(|_| NoiseStimulus {
@@ -999,7 +1010,7 @@ impl FpsRuntime {
             });
         }
 
-        for attack in enemy_attacks {
+        for attack in enemy_attacks.drain(..) {
             if attack.damage == 0 {
                 continue;
             }
@@ -2028,10 +2039,21 @@ mod tests {
     }
 
     #[test]
-    fn buffered_steps_reuse_both_lists_and_discard_rejected_motion() {
+    fn buffered_steps_reuse_storage_and_discard_rejected_motion() {
         let map = open_collision();
         let grid = GridCollision::new(20, 20, &map).unwrap();
         let mut game = runtime(Vec2::new(10.0, 14.0));
+        game.enemy_projectiles
+            .spawn_directed(DirectedProjectileShot {
+                source_id: 7,
+                origin: Vec3::new(5.5, 5.5, 0.8),
+                target: Vec3::new(5.5, 15.5, 0.8),
+                damage: 1,
+                max_distance: 10.0,
+                speed: 4.0,
+                on_hit_status_effect: None,
+            })
+            .unwrap();
         let mut reference = game.clone();
         let mut buffers = FpsStepBuffers::default();
         let senses = [FpsEnemySense {
@@ -2043,6 +2065,8 @@ mod tests {
         request.controls.move_forward = 1.0;
         let mut previous = None;
         for tick in 0..24 {
+            let projectiles = buffers.staged_projectiles.as_ptr();
+            let targets = buffers.hitboxes.as_ptr();
             let actors = buffers.staged_enemies.as_ptr();
             let frames = buffers.enemy_frames.as_ptr();
             if tick == 5 {
@@ -2056,6 +2080,9 @@ mod tests {
             assert_eq!(frame, reference.step(request, grid).unwrap());
             assert_eq!(game, reference);
             if tick >= 2 {
+                assert_eq!(game.projectiles().len(), 1);
+                assert_eq!(game.projectiles().as_ptr(), projectiles);
+                assert_eq!(buffers.hitboxes.as_ptr(), targets);
                 assert_eq!(game.enemies().as_ptr(), actors);
                 assert_eq!(frame.enemies.as_ptr(), frames);
             }

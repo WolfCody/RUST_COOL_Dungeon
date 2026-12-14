@@ -150,8 +150,12 @@ public final class RustFpsBridge implements AutoCloseable {
     /** Three model-space floats follow the GPU vertices: the exact AK muzzle socket XYZ. */
     public static final int GPU_VIEWMODEL_METADATA_FLOATS = 3;
 
+    public static volatile boolean profileFrames;
+    private final float[] profile = profileFrames ? new float[9] : null;
     private final float[] state = new float[STATE_FLOATS];
     private float[] worldMeshVertices;
+    // Rust DRAW_BOUNDS_FLOATS, one end offset and six AABB components per record.
+    private float[] worldBounds = new float[64 * 7];
     private float[] doorPanelData;
     private long doorPanelVersion = -1L;
     private long worldMeshRevision;
@@ -235,7 +239,7 @@ public final class RustFpsBridge implements AutoCloseable {
         }
         worldMeshVertices = new float[worldVertexCount * GPU_VERTEX_STRIDE];
         RuntimeDiagnostics.mark("RustFpsBridge: copy initial world mesh");
-        if (!nativeCopyWorldMesh(handle, worldMeshVertices)) {
+        if (!nativeCopyWorldMeshWithBounds(handle, worldMeshVertices, worldBounds)) {
             close();
             throw new IllegalStateException("Rust world mesh upload snapshot failed");
         }
@@ -298,6 +302,10 @@ public final class RustFpsBridge implements AutoCloseable {
         return Math.max(0, healed);
     }
 
+    public float[] worldBounds() {
+        return worldBounds;
+    }
+
     public float[] worldMeshVertices() {
         return worldMeshVertices;
     }
@@ -337,15 +345,15 @@ public final class RustFpsBridge implements AutoCloseable {
         if (checkpoint) {
             RuntimeDiagnostics.mark("RustFpsBridge: nativeStep " + diagnosticStep + " begin");
         }
-        boolean nativeStepSucceeded = nativeStep(handle, deltaSeconds, moveForward, moveRight,
+        long doorVersion = nativeStepV2(handle, deltaSeconds, moveForward, moveRight,
                 lookX, lookY, leanAxis, sprint, triggerHeld, reloadPressed,
                 flashlightTogglePressed, weaponSwitchPressed, verticalInput, playerDefenseSkill,
                 playerDefenseRollMultiplier, enemyAttackRollMultipliers,
-                state, ak47GpuVertices);
+                state, ak47GpuVertices, profile);
         if (checkpoint) {
             diagnosticStepCount = diagnosticStep;
         }
-        if (!nativeStepSucceeded) {
+        if (doorVersion < 0L) {
             throw new IllegalStateException("Rust FPS simulation step failed");
         }
         if (checkpoint) {
@@ -354,12 +362,19 @@ public final class RustFpsBridge implements AutoCloseable {
         if (checkpoint) RuntimeDiagnostics.mark("RustFpsBridge: world mesh refresh begin");
         refreshWorldMeshIfChanged(state);
         if (checkpoint) RuntimeDiagnostics.mark("RustFpsBridge: door panel refresh begin");
-        refreshDoorPanelData();
+        refreshDoorPanelData(doorVersion);
+        if (profile != null && profile[0] > 0f) {
+            Gdx.app.log("WolfFrame", "240 intervals p50/p95/p99 ms "
+                    + profile[0] + "/" + profile[1] + "/" + profile[2]
+                    + " native ms " + profile[3] + "/" + profile[4] + "/" + profile[5]
+                    + " ticks " + (int)profile[6] + " dropped ms " + profile[7]
+                    + " step payload bytes " + (long)profile[8]);
+            profile[0] = 0f;
+        }
         if (checkpoint) RuntimeDiagnostics.mark("RustFpsBridge: mesh refresh complete");
     }
 
-    private void refreshDoorPanelData() {
-        long version = nativeDoorPanelVersion(handle);
+    private void refreshDoorPanelData(long version) {
         if (version >= 0L && version == doorPanelVersion) return;
         int requiredFloats = version < 0L ? -1 : (int)version;
         if (requiredFloats < 0 || requiredFloats % DOOR_PANEL_FLOAT_STRIDE != 0
@@ -385,10 +400,12 @@ public final class RustFpsBridge implements AutoCloseable {
             throw new IllegalStateException("Updated Rust world mesh exceeds the GPU vertex budget");
         }
         float[] updated = new float[vertexCount * GPU_VERTEX_STRIDE];
-        if (!nativeCopyWorldMesh(handle, updated)) {
+        float[] updatedBounds = new float[worldBounds.length];
+        if (!nativeCopyWorldMeshWithBounds(handle, updated, updatedBounds)) {
             throw new IllegalStateException("Updated Rust world mesh copy failed");
         }
         worldMeshVertices = updated;
+        worldBounds = updatedBounds;
         worldMeshRevision = revision;
     }
 
@@ -409,7 +426,7 @@ public final class RustFpsBridge implements AutoCloseable {
             throw new IllegalStateException("Rust FPS campaign snapshot reconciliation failed");
         }
         refreshWorldMeshIfChanged(state);
-        refreshDoorPanelData();
+        refreshDoorPanelData(nativeDoorPanelVersion(handle));
     }
 
     public String backpackNameForId(int instanceId) {
@@ -645,13 +662,13 @@ public final class RustFpsBridge implements AutoCloseable {
     private static native long nativeDoorPanelVersion(long handle);
     private static native boolean nativeCopyDoorPanelData(long handle, float[] output);
     private static native int nativeWorldMeshVertexCount(long handle);
-    private static native boolean nativeCopyWorldMesh(long handle, float[] output);
-    private static native boolean nativeStep(long handle, float frameSeconds,
+    private static native boolean nativeCopyWorldMeshWithBounds(long handle, float[] output, float[] bounds);
+    private static native long nativeStepV2(long handle, float frameSeconds,
             float moveForward, float moveRight, float lookX, float lookY, float leanAxis,
             boolean sprint, boolean triggerHeld, boolean reloadPressed,
             boolean flashlightTogglePressed, boolean weaponSwitchPressed, int verticalInput,
             int playerDefenseSkill, float playerDefenseRollMultiplier,
-            float[] enemyAttackRollMultipliers, float[] output, float[] weaponOutput);
+            float[] enemyAttackRollMultipliers, float[] output, float[] weaponOutput, float[] profile);
     private static native boolean nativeSyncCampaignSnapshot(long handle,
             float playerX, float playerY, int playerHp, boolean playerAlive,
             int[] tileTypes, boolean[] solid, boolean[] ballisticaSolid,

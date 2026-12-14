@@ -10,6 +10,8 @@ use dungeon_core::terrain_height::{StairDirection, StairProfile};
 
 use dungeon_core::surface_town::surface_car_row;
 
+mod chunks;
+pub use chunks::DRAW_BOUNDS_FLOATS;
 mod gallery;
 mod owner_art;
 mod surface_car;
@@ -474,7 +476,7 @@ pub fn build_campaign_grid_mesh(
         // Distinct movable-prop marker: Android extracts a separate opaque VBO.
         for vertex in vertices[start..].chunks_exact_mut(WORLD_VERTEX_STRIDE) {
             vertex[1] += car_row as f32 - 4.0;
-            vertex[11] = 0.74;
+            vertex[11] = chunks::CAR;
         }
     }
 

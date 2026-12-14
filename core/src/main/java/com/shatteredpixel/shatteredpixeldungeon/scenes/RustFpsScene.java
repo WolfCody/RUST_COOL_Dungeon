@@ -2953,7 +2953,8 @@ public final class RustFpsScene extends PixelScene {
                     int[] wallVisuals = activeLevelSnapshot == null
                             ? new int[0] : activeLevelSnapshot.wallTileVisuals;
                     markEarlyFrame("GPU render begin");
-                    gpuRenderer.render(state, bridge.worldMeshVertices(), bridge.ak47GpuVertices(),
+                    gpuRenderer.render(state, bridge.worldMeshVertices(), bridge.worldBounds(),
+                            bridge.ak47GpuVertices(),
                             bridge.doorPanelData(), floorVisuals, wallVisuals, currentItemSpriteIds,
                             activeLevelSnapshot == null ? 0 : activeLevelSnapshot.width,
                             activeLevelSnapshot == null ? null : activeLevelSnapshot.wallTexturePath,
