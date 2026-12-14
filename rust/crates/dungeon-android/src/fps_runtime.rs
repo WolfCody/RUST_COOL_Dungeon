@@ -4273,10 +4273,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             copied_floats * std::mem::size_of::<jfloat>(),
         ) {
             drop(guard);
-            if env
-                .set_float_array_region(&profile_output, 0, &report)
-                .is_err()
-            {
+            if crate::frame_profile::publish(&env, &profile_output, &report).is_err() {
                 return -1;
             }
         }

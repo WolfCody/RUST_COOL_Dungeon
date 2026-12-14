@@ -70,6 +70,7 @@ import com.shatteredpixel.shatteredpixeldungeon.levels.VaultLevel;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Terrain;
 import com.shatteredpixel.shatteredpixeldungeon.levels.features.LevelTransition;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
+import com.shatteredpixel.shatteredpixeldungeon.utils.FpsRenderStats;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsAudio;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsLevelSnapshot;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustGameModeBridge;
@@ -3123,8 +3124,11 @@ public final class RustFpsScene extends PixelScene {
                     return;
                 }
 
+                // The separate driving clock has no corresponding on-foot sample.
+                FpsRenderStats stats = drivingSurfaceCar ? null : bridge.renderStats();
                 float[] state;
                 try {
+                    if (stats != null) stats.begin(System.nanoTime());
                     state = drivingSurfaceCar ? surfaceDriveRenderState(bridge.state()) : bridge.state();
                     gpuRenderer.setSurfaceVehiclePose(drivingSurfaceCar ? vehicleFrame : null);
                     // nativeStep already produced the camera snapshot and animated
@@ -3139,7 +3143,7 @@ public final class RustFpsScene extends PixelScene {
                             bridge.doorPanelData(), floorVisuals, wallVisuals, currentItemSpriteIds,
                             activeLevelSnapshot == null ? 0 : activeLevelSnapshot.width,
                             activeLevelSnapshot == null ? null : activeLevelSnapshot.wallTexturePath,
-                            activeLevelSnapshot == null ? null : activeLevelSnapshot.waterTexturePath);
+                            activeLevelSnapshot == null ? null : activeLevelSnapshot.waterTexturePath, stats);
                     markEarlyFrame("GPU render complete; HUD begin");
                 } catch (RuntimeException error) {
                     runtimeFailure = error;
@@ -3186,6 +3190,7 @@ public final class RustFpsScene extends PixelScene {
                     drawHud(width, height, state, transitionCell, interaction);
                     drawQuickSlots(width, height);
                 }
+                if (stats != null) stats.finish(System.nanoTime());
             } finally {
                 // FpsGpuRenderer and the LibGDX HUD share Noosa's EGL context.
                 // Restore the complete 2D baseline after the final overlay draw.
@@ -3499,6 +3504,10 @@ public final class RustFpsScene extends PixelScene {
                 drawLabel(batch, font, bridge.profileLine(), width * 0.024f, height * 0.70f, width * 0.36f, Align.left);
                 if (bridge.nativeLine() != null) {
                     drawLabel(batch, font, bridge.nativeLine(), width * 0.024f, height * 0.66f, width * 0.36f, Align.left);
+                }
+                if (bridge.renderLine() != null) {
+                    drawLabel(batch, font, bridge.renderLine(), width * 0.024f, height * 0.62f, width * 0.43f, Align.left);
+                    drawLabel(batch, font, bridge.meshLine(), width * 0.024f, height * 0.58f, width * 0.43f, Align.left);
                 }
                 font.getData().setScale(uiScale);
                 font.setColor(0.96f, 0.86f, 0.65f, 1.0f);

@@ -20,6 +20,7 @@ import com.shatteredpixel.shatteredpixeldungeon.fps.FpsEnemySpriteCatalog;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsLevelSnapshot;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
+import com.shatteredpixel.shatteredpixeldungeon.utils.FpsRenderStats;
 
 import java.util.Arrays;
 import java.util.HashMap;
@@ -495,6 +496,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private int uploadedWeaponRevision = -1;
     private final FpsLevelSnapshot levelSnapshot;
 
+    private FpsRenderStats stats;
+
     public FpsGpuRenderer(FpsLevelSnapshot snapshot) {
         levelSnapshot = snapshot;
         com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: creating world shader");
@@ -601,7 +604,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
                        float[] doorPanelData, int[] floorTileVisuals,
                        int[] wallTileVisuals, int[] itemSpriteIds,
                        int currentTerrainMapWidth, String currentTerrainAtlasPath,
-                       String currentWaterTexturePath) {
+                       String currentWaterTexturePath, FpsRenderStats frameStats) {
+        stats = frameStats;
         int screenWidth = Math.max(1, Gdx.graphics.getWidth());
         int screenHeight = Math.max(1, Gdx.graphics.getHeight());
         // Ignore transient portrait surface callbacks until Android applies landscape.
@@ -726,6 +730,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
 
         drawRetroOutput(screenWidth, screenHeight, state);
+        if (stats != null) stats.worldDone(System.nanoTime(), worldVertexCount);
         if (firstFrame) {
             com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer.render: first frame completed");
             firstRenderCompleted = true;
@@ -822,12 +827,17 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 if (start < 0) start = i == 0 ? 0 : staticEnds[i - 1];
                 end = staticEnds[i];
             } else if (start >= 0 && draws < 2) {
-                worldMesh.render(worldShader, GL20.GL_TRIANGLES, start, end - start);
+                submitStatic(start, end - start);
                 draws++;
                 start = -1;
             }
         }
-        if (start >= 0) worldMesh.render(worldShader, GL20.GL_TRIANGLES, start, end - start);
+        if (start >= 0) submitStatic(start, end - start);
+    }
+
+    private void submitStatic(int start, int count) {
+        worldMesh.render(worldShader, GL20.GL_TRIANGLES, start, count);
+        if (stats != null) stats.staticDraw(count);
     }
 
     private static native byte[] nativeSurfaceLighting(int depth, int width, int height, int[] tiles);
@@ -1232,8 +1242,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 waterTexture.bind(1);
                 tileAtlas.bind(0);
             }
-            if (mesh == worldMesh && staticRanges > 1) {
-                drawStaticRanges(camera);
+            if (mesh == worldMesh) {
+                if (staticRanges > 1) drawStaticRanges(camera);
+                else submitStatic(0, vertexCount);
             } else {
                 mesh.render(worldShader, GL20.GL_TRIANGLES, 0, vertexCount);
             }
@@ -2984,7 +2995,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
     }
 
     /** Validate the Java source and actual VBO capacity before LibGDX's native copy. */
-    private static void uploadVertices(Mesh mesh, float[] data, int count) {
+    private void uploadVertices(Mesh mesh, float[] data, int count) {
         int stride = mesh.getVertexSize() / Float.BYTES;
         if (stride <= 0 || count < 0 || count > data.length || count % stride != 0
                 || count / stride > mesh.getMaxVertices()) {
@@ -2992,13 +3003,14 @@ public final class FpsGpuRenderer implements AutoCloseable {
                     + count + " floats, stride=" + stride + ", max=" + mesh.getMaxVertices());
         }
         mesh.setVertices(data, 0, count);
+        if (stats != null) stats.meshWrite(count);
     }
 
     private static Mesh createWorldMesh(int vertexCount) {
         return createMesh(true, vertexCount);
     }
 
-    private static Mesh createDoorPanelMesh() {
+    private Mesh createDoorPanelMesh() {
         FloatBuilder vertices = new FloatBuilder(STRIDE * 60);
         appendDoorBox(vertices);
         appendDoorInset(vertices, -0.081f, -1.0f);
