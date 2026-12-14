@@ -104,7 +104,11 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int PARRY_STATUS = GROCERY_CLEARED + 1;
     public static final int LIFT_ACTION = PARRY_STATUS + 1;
     public static final int LIFT_HEIGHT = LIFT_ACTION + 1;
-    public static final int STATE_FLOATS = LIFT_HEIGHT + 1;
+    public static final int DEBRIS_COUNT = LIFT_HEIGHT + 1;
+    public static final int DEBRIS_START = DEBRIS_COUNT + 1;
+    public static final int DEBRIS_STRIDE = 6;
+    public static final int DEBRIS_CAPACITY = 24;
+    public static final int STATE_FLOATS = DEBRIS_START + DEBRIS_STRIDE * DEBRIS_CAPACITY;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
@@ -147,6 +151,12 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int EVENT_SHOTGUN_HULL = 128;
     public static final int EVENT_FOOTSTEP = 256;
     public static final int EVENT_WEAPON_JAMMED = 512;
+    public static final int EVENT_PARRY = 1 << 10;
+    public static final int EVENT_COUNTER = 1 << 11;
+    public static final int EVENT_SHELF_HIT = 1 << 12;
+    public static final int EVENT_SHELF_BREAK = 1 << 13;
+    public static final int EVENT_LIFT_ARRIVE = 1 << 14;
+    public static final int EVENT_PERFECT_COUNTER = 1 << 19;
 
     public static final int BOLT_CYCLE = 449;
     public static final int MUZZLE_FLASH = 450;

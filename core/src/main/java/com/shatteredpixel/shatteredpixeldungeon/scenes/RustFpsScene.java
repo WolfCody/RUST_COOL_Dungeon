@@ -2215,6 +2215,11 @@ public final class RustFpsScene extends PixelScene {
                     flashlightToggle, weaponSwitch, jump, canFallThroughCampaignChasm(), parry, lift, shelf,
                     playerDefenseSkill, playerDefenseRollMultiplier, enemyAttackRollMultipliers);
             float[] state = bridge.state();
+            int events = (int)state[RustFpsBridge.EVENT_FLAGS];
+            if ((events & RustFpsBridge.EVENT_COUNTER) != 0) {
+                showFpsHudFeedback(townText((events & RustFpsBridge.EVENT_PERFECT_COUNTER) != 0
+                        ? "riposte_perfect" : "riposte"));
+            }
             if (activeLevelSnapshot != null && previousMask != (int)state[RustFpsBridge.GROCERY_MASK]) {
                 int cleared = (int)state[RustFpsBridge.GROCERY_CLEARED];
                 if (cleared > 0 && cleared < activeLevelSnapshot.solid.length && cleared != lastCleared) {

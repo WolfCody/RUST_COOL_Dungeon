@@ -2008,6 +2008,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             }
         }
 
+        appendGroceryDebris(builder, state);
         enemyVertexCount = builder.size / STRIDE;
         if (enemyVertexCount > MAX_ENEMY_VERTICES) {
             throw new IllegalStateException("FPS enemy mesh exceeded its bounded vertex budget");
@@ -2837,6 +2838,22 @@ public final class FpsGpuRenderer implements AutoCloseable {
         point[0] = x;
         point[1] = y;
         point[2] = z;
+    }
+
+    // Reuse the depth-tested dynamic batch. Rust owns motion, collision,
+    // interpolation and lifetime. Count zero leaves the stale tail untouched.
+    private static void appendGroceryDebris(FloatBuilder out, float[] state) {
+        int count = Math.min(RustFpsBridge.DEBRIS_CAPACITY, (int)state[RustFpsBridge.DEBRIS_COUNT]);
+        for (int i = 0; i < count && out.size / STRIDE + 36 <= MAX_ENEMY_VERTICES; i++) {
+            int p = RustFpsBridge.DEBRIS_START + i * RustFpsBridge.DEBRIS_STRIDE;
+            float x = state[p], y = state[p + 1], z = state[p + 2], angle = state[p + 3], r = state[p + 4];
+            float fx = (float)Math.sin(angle), fy = (float)Math.cos(angle);
+            int kind = (int)state[p + 5];
+            int color = kind == 1 ? 0xD43A22 : kind == 2 ? 0x53A052 : kind == 3 ? 0xEAB641 : 0xAA7040;
+            appendEnemyBox(out, x, y, z, r, kind == 0 ? r * 0.35f : r * 0.72f,
+                    kind == 0 ? r * 0.28f : r, fx, fy, fy, -fx,
+                    (color >> 16) / 255f, ((color >> 8) & 255) / 255f, (color & 255) / 255f);
+        }
     }
 
     private static void appendEnemyBox(FloatBuilder out, float centerX, float centerY,

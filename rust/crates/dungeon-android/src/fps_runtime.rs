@@ -8,11 +8,12 @@ use dungeon_core::ballistics::{Ballistica, BallisticaParams, ProjectileMap};
 use dungeon_core::character_damage::CharacterVitals;
 use dungeon_core::geometry::PointI;
 use dungeon_core::grid::GridSize;
+use dungeon_core::grocery_lab::{DEBRIS_CAPACITY, DEBRIS_STRIDE};
 use dungeon_core::inventory::{Inventory, ItemStack};
 use dungeon_core::surface_town::{self, GROCERY_SHELVES};
 use dungeon_core::terrain_height::{HeightField, StairDirection, StairProfile};
 use dungeon_fps::clock::FixedStepClock;
-use dungeon_fps::runtime::FpsStepBuffers;
+use dungeon_fps::runtime::{FpsStepBuffers, ParryEvent};
 use dungeon_fps::weapon::{
     AK102_GAMEPLAY_PROFILE, DESERT_EAGLE_GAMEPLAY_PROFILE, MAKAROV_GAMEPLAY_PROFILE,
     MK14_GAMEPLAY_PROFILE, SAIGA12_GAMEPLAY_PROFILE,
@@ -229,7 +230,16 @@ const GROCERY_CLEARED_INDEX: usize = GROCERY_SAFE_CELL_INDEX + 1;
 const PARRY_STATUS_INDEX: usize = GROCERY_CLEARED_INDEX + 1;
 const LIFT_ACTION_INDEX: usize = PARRY_STATUS_INDEX + 1;
 const LIFT_HEIGHT_INDEX: usize = LIFT_ACTION_INDEX + 1;
-const OUTPUT_FLOATS: usize = LIFT_HEIGHT_INDEX + 1;
+const DEBRIS_COUNT: usize = LIFT_HEIGHT_INDEX + 1;
+const DEBRIS_START: usize = DEBRIS_COUNT + 1;
+const OUTPUT_FLOATS: usize = DEBRIS_START + DEBRIS_CAPACITY * DEBRIS_STRIDE;
+
+// Only transfer the active prefix. Java reuses the array and gates stale slots
+// on DEBRIS_COUNT. Idle frames cost just one count and no additional JNI call.
+fn snapshot_prefix(snapshot: &[jfloat; OUTPUT_FLOATS]) -> &[jfloat] {
+    let count = (snapshot[DEBRIS_COUNT] as usize).min(DEBRIS_CAPACITY);
+    &snapshot[..DEBRIS_START + count * DEBRIS_STRIDE]
+}
 // Reserve 0 for "no geometry yet" and keep revisions exactly representable as f32.
 const MAX_WEAPON_GEOMETRY_REVISION: u32 = 1 << f32::MANTISSA_DIGITS;
 const TRACER_LIFETIME_SECONDS: f32 = 0.075;
@@ -256,6 +266,15 @@ const EVENT_RIFLE_CASING: u32 = 64;
 const EVENT_SHOTGUN_HULL: u32 = 128;
 const EVENT_FOOTSTEP: u32 = 256;
 const EVENT_WEAPON_JAMMED: u32 = 512;
+const EVENT_PARRY: u32 = 1 << 10;
+const EVENT_COUNTER: u32 = 1 << 11;
+const EVENT_SHELF_HIT: u32 = 1 << 12;
+const EVENT_SHELF_BREAK: u32 = 1 << 13;
+const EVENT_LIFT_ARRIVE: u32 = 1 << 14;
+// Bits 15..18 locate the latest impact for native audio. All bits fit
+// exactly in the float snapshot and are cleared before the next frame.
+const SHELF_SOURCE_SHIFT: u32 = 15;
+const EVENT_PERFECT_COUNTER: u32 = 1 << 19;
 const MAGAZINE_INSERT_PROGRESS: f32 = 0.52;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1126,6 +1145,14 @@ impl AndroidFpsSession {
     }
 
     fn grocery_target(&self) -> Option<usize> {
+        if !self.live || self.depth != 0 {
+            return None;
+        }
+        let cell = usize::try_from(self.facing_cell()).ok()?;
+        self.is_breakable_shelf(cell).then_some(cell)
+    }
+
+    fn is_breakable_shelf(&self, cell: usize) -> bool {
         if !self.live
             || self.ride.is_some()
             || self.depth != 0
@@ -1134,14 +1161,13 @@ impl AndroidFpsSession {
             || self.height != surface_town::HEIGHT
             || !self.runtime.player_health().vitals().is_alive()
         {
-            return None;
+            return false;
         }
-        let cell = usize::try_from(self.facing_cell()).ok()?;
-        (GROCERY_SHELVES.contains(&cell)
+
+        GROCERY_SHELVES.contains(&cell)
             && self.tile_types[cell] == 27
             && self.solid[cell]
-            && !self.static_occupied_cells.contains(&cell))
-        .then_some(cell)
+            && !self.static_occupied_cells.contains(&cell)
     }
 
     fn step_grocery(&mut self) {
@@ -1150,23 +1176,52 @@ impl AndroidFpsSession {
             .take()
             .filter(|&c| self.grocery_target() == Some(c))
         {
-            let shop = self
-                .grocery
-                .get_or_insert_with(|| Box::new(dungeon_core::grocery_lab::TouchShop::reset()));
-            if shop.hit_cell(cell) {
-                self.grocery_mask = shop.mask();
-                if self.grocery_gone(cell) {
-                    self.grocery_cleared = cell;
-                    self.solid[cell] = false;
-                    self.ballistica_solid[cell] = false;
-                    self.ballistica_passable[cell] = true;
-                    self.ballistica_avoid[cell] = false;
-                }
-            }
+            self.damage_shelf(cell);
         }
         if let Some(shop) = &mut self.grocery {
-            shop.tick();
+            shop.tick_world(&self.solid);
         }
+    }
+
+    fn damage_shelf(&mut self, cell: usize) {
+        let shop = self
+            .grocery
+            .get_or_insert_with(|| Box::new(dungeon_core::grocery_lab::TouchShop::reset()));
+        if shop.hit_cell(cell) {
+            self.grocery_mask = shop.mask();
+            if let Some(index) = GROCERY_SHELVES.iter().position(|&c| c == cell) {
+                self.frame_event_flags &= !(15 << SHELF_SOURCE_SHIFT);
+                self.frame_event_flags |= ((index as u32) + 1) << SHELF_SOURCE_SHIFT;
+            }
+            if self.grocery_gone(cell) {
+                self.frame_event_flags |= EVENT_SHELF_BREAK;
+                self.grocery_cleared = cell;
+                self.solid[cell] = false;
+                self.ballistica_solid[cell] = false;
+                self.ballistica_passable[cell] = true;
+                self.ballistica_avoid[cell] = false;
+            } else {
+                self.frame_event_flags |= EVENT_SHELF_HIT;
+            }
+        }
+    }
+
+    // The first world contact is authoritative. Resolve boundary rounding by
+    // sampling just inside the contacted cell, including the negative axes.
+    fn shelf_contact(&self, ray: AimRay, distance: f32) -> Option<usize> {
+        let d = distance + 0.0001;
+        let x = (ray.origin.x + d * ray.direction.x).floor();
+        let y = (ray.origin.y + d * ray.direction.y).floor();
+        if !(0.0..self.width as f32).contains(&x) || !(0.0..self.height as f32).contains(&y) {
+            return None;
+        }
+        let cell = x as usize + y as usize * self.width;
+        if !self.is_breakable_shelf(cell) {
+            return None;
+        }
+        let relative_z =
+            ray.origin.z + ray.direction.z * distance - self.height_field.floor_heights()[cell];
+        (0.01..=1.86).contains(&relative_z).then_some(cell)
     }
 
     fn grocery_gone(&self, cell: usize) -> bool {
@@ -1726,6 +1781,21 @@ impl AndroidFpsSession {
         Ok((camera, camera_roll, camera_offset_x, camera_origin))
     }
 
+    // Both interpolated render pose and the foreground sockets share this
+    // motion. The gameplay aim ray and player camera remain unchanged.
+    fn presentation_lag(&self) -> ViewmodelLagOffsets {
+        let mut lag = self.viewmodel_lag.offsets();
+        let [guard, response] = self.runtime.parry_motion();
+        let strike = response.max(0.);
+        let miss = (-response).max(0.);
+        lag.roll += 0.61 * guard - 0.28 * strike - 0.15 * miss;
+        lag.yaw += 0.26 * guard - 0.18 * strike;
+        lag.pitch += 0.12 * guard + 0.07 * strike - 0.09 * miss;
+        lag.lateral -= 0.22 * guard + 0.16 * strike;
+        lag.vertical += 0.14 * guard + 0.075 * strike - 0.065 * miss;
+        lag
+    }
+
     fn muzzle_position_for_aim(&self, ray: AimRay) -> Result<Vec3, String> {
         let (camera, camera_roll, camera_offset_x, camera_origin) =
             self.bodycam_camera_pose(ray)?;
@@ -1746,7 +1816,7 @@ impl AndroidFpsSession {
             camera_offset_x,
             self.active_weapon,
             pose,
-            self.viewmodel_lag.offsets(),
+            self.presentation_lag(),
         )
         .map_err(|error| error.to_string())?;
 
@@ -1780,7 +1850,7 @@ impl AndroidFpsSession {
             offset_x,
             bob_phase: self.viewmodel_bob_phase,
             camera_yaw_sway: self.camera_yaw_sway,
-            viewmodel_lag: self.viewmodel_lag.offsets(),
+            viewmodel_lag: self.presentation_lag(),
         })
     }
 
@@ -1918,7 +1988,12 @@ impl AndroidFpsSession {
                     s * controls.move_forward + c * controls.move_right,
                     c * controls.move_forward - s * controls.move_right,
                 ];
-                if ride.tick(axis, jump_pressed) {
+                let in_transit = ride.action() == 2;
+                let landed = ride.tick(axis, jump_pressed);
+                if landed || (in_transit && ride.action() == 3) {
+                    self.frame_event_flags |= EVENT_LIFT_ARRIVE;
+                }
+                if landed {
                     self.ride = None;
                 }
             }
@@ -2029,6 +2104,26 @@ impl AndroidFpsSession {
                     &mut self.step_buffers,
                 )
                 .map_err(|error| error.to_string())?;
+            if self.live
+                && self.depth == 0
+                && frame.shot.is_none()
+                && frame.tracer.is_some_and(|t| t.impact)
+            {
+                if let Some(cell) = aim_ray_override
+                    .zip(wall_distance)
+                    .and_then(|(ray, distance)| self.shelf_contact(ray, distance))
+                {
+                    self.damage_shelf(cell);
+                }
+            }
+            self.frame_event_flags |= match self.runtime.parry_event() {
+                Some(ParryEvent::Guard) => EVENT_PARRY,
+                Some(ParryEvent::Counter { perfect: true }) => {
+                    EVENT_COUNTER | EVENT_PERFECT_COUNTER
+                }
+                Some(ParryEvent::Counter { perfect: false }) => EVENT_COUNTER,
+                None => 0,
+            };
             self.update_enemy_animations(&frame, fixed_delta);
             if frame.weapon.jammed {
                 self.frame_event_flags |= EVENT_WEAPON_JAMMED;
@@ -2386,7 +2481,7 @@ impl AndroidFpsSession {
             offset_x: camera_offset_x,
             bob_phase: self.viewmodel_bob_phase,
             camera_yaw_sway: self.camera_yaw_sway,
-            viewmodel_lag: self.viewmodel_lag.offsets(),
+            viewmodel_lag: self.presentation_lag(),
         });
         let render_camera = self
             .previous_render_camera
@@ -2409,6 +2504,10 @@ impl AndroidFpsSession {
         }
         snapshot[GROCERY_ACTION_INDEX] = self.grocery_target().unwrap_or(0) as f32;
         snapshot[GROCERY_MASK_INDEX] = self.grocery_mask as f32;
+        if let Some(shop) = &self.grocery {
+            snapshot[DEBRIS_COUNT] =
+                shop.write_debris(&mut snapshot[DEBRIS_START..], self.interpolation_alpha) as f32;
+        }
         snapshot[GROCERY_CLEARED_INDEX] = self.grocery_cleared as f32;
         if self.grocery_cleared != 0 {
             let cell = player.x as usize + player.y as usize * self.width;
@@ -4092,7 +4191,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         bolt_cycle: snapshot[BOLT_CYCLE_INDEX],
         muzzle_flash: snapshot[MUZZLE_FLASH_INDEX],
     };
-    let mut copied_floats = OUTPUT_FLOATS + enemy_multiplier_len;
+    let mut copied_floats = snapshot_prefix(&snapshot).len() + enemy_multiplier_len;
     match session.update_gpu_weapon_mesh(pose) {
         Ok(true) => {
             // Java owns a persistent vertex array for this session. Only copy
@@ -4113,7 +4212,10 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             return -1;
         }
     }
-    if env.set_float_array_region(&output, 0, &snapshot).is_err() {
+    if env
+        .set_float_array_region(&output, 0, snapshot_prefix(&snapshot))
+        .is_err()
+    {
         return -1;
     }
     let version = session.door_panel_version();
@@ -4349,7 +4451,10 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     }
 
     let snapshot = session.state_snapshot();
-    if env.set_float_array_region(&output, 0, &snapshot).is_err() {
+    if env
+        .set_float_array_region(&output, 0, snapshot_prefix(&snapshot))
+        .is_err()
+    {
         return 0;
     }
     1
@@ -5934,6 +6039,48 @@ mod tests {
     }
 
     #[test]
+    fn parry_events_survive_catch_up_without_replaying_or_changing_aim() {
+        for status in [1, 2] {
+            let mut session = test_session();
+            session.live = true;
+            for _ in 0..600 {
+                input(&mut session, 0, 1. / 120.);
+                if session.runtime.parry_status() == status {
+                    break;
+                }
+            }
+            assert_eq!(session.runtime.parry_status(), status);
+            let aim = session.runtime.player_controller().aim_ray().unwrap();
+            let initial = session.state_snapshot();
+            let mesh_revision = session.gpu_weapon_revision;
+            input(&mut session, 4, 0.);
+            assert_eq!(session.frame_event_flags & EVENT_PARRY, 0);
+            input(&mut session, 0, 1. / 20.);
+            assert_ne!(session.frame_event_flags & EVENT_PARRY, 0);
+            let guard = session.state_snapshot();
+            assert_eq!(guard[PARRY_STATUS_INDEX], (status + 2) as f32);
+            assert_ne!(
+                guard[VIEWMODEL_MATRIX_START],
+                initial[VIEWMODEL_MATRIX_START]
+            );
+            input(&mut session, 4, 1. / 20.);
+            let counter = session.state_snapshot();
+            let flags = counter[30] as u32;
+            assert_ne!(flags & EVENT_COUNTER, 0);
+            assert_eq!(flags & EVENT_PARRY, 0);
+            assert_eq!(flags & EVENT_PERFECT_COUNTER != 0, status == 2);
+            assert_eq!(
+                initial[10] - counter[10],
+                if status == 2 { 16. } else { 12. }
+            );
+            assert_eq!(session.runtime.player_controller().aim_ray().unwrap(), aim);
+            assert_eq!(session.gpu_weapon_revision, mesh_revision);
+            input(&mut session, 0, 0.);
+            assert_eq!(session.frame_event_flags, 0);
+        }
+    }
+
+    #[test]
     fn live_lift_round_trip_moves_camera_without_mutating_ground_or_mesh() {
         let ground = Vec2::new(16., 74.);
         let mut disabled = AndroidFpsSession::new(town_config(ground)).unwrap();
@@ -5946,14 +6093,81 @@ mod tests {
         assert_eq!(session.state_snapshot()[LIFT_ACTION_INDEX], 1.);
         for (height, action) in [(3.6, 3.), (0., 1.)] {
             input(&mut session, 8, 1. / 60.);
+            let mut chimes = 0;
             for _ in 0..240 {
                 input(&mut session, 0, 1. / 60.);
+                chimes += u32::from(session.frame_event_flags & EVENT_LIFT_ARRIVE != 0);
             }
+            assert_eq!(chimes, 1);
             let state = session.state_snapshot();
             assert_eq!(state[LIFT_ACTION_INDEX], action);
             assert!((state[LIFT_HEIGHT_INDEX] - height).abs() < 0.01);
             assert!((state[RENDER_CAMERA_POSITION_Z_INDEX] - before - height).abs() < 0.02);
             assert_eq!(session.runtime.player_controller().position(), ground);
+            assert_eq!(session.world_mesh_revision, rev);
+        }
+    }
+
+    #[test]
+    fn grocery_impacts_respect_first_surface_and_share_the_touch_overlay() {
+        for (live, expected) in [(false, 0.), (true, 4.)] {
+            let mut session =
+                AndroidFpsSession::new_with_live(town_config(Vec2::new(12.5, 71.5)), live).unwrap();
+            let rev = session.world_mesh_revision;
+            assert_eq!(
+                snapshot_prefix(&session.state_snapshot()).len(),
+                DEBRIS_START
+            );
+            let ray = AimRay {
+                origin: Vec3::new(12.5, 71.5, 2.2),
+                direction: Vec3::new(-1., 0., 0.),
+            };
+            assert_eq!(session.shelf_contact(ray, 0.5), None);
+            assert_eq!(
+                session.shelf_contact(
+                    AimRay {
+                        origin: Vec3::new(12.5, 71.5, 1.4),
+                        ..ray
+                    },
+                    0.5
+                ),
+                live.then_some(GROCERY_SHELVES[0])
+            );
+            let controls = FrameControls {
+                move_forward: 0.,
+                move_right: 0.,
+                look_x: 0.,
+                look_y: 0.,
+                sprint: false,
+                trigger_held: true,
+            };
+            session.step(1. / 60., controls, false, false).unwrap();
+            let state = session.state_snapshot();
+            assert_eq!(state[GROCERY_MASK_INDEX], expected);
+            if live {
+                assert_eq!(state[DEBRIS_COUNT], 3.);
+                let flags = state[30] as u32;
+                assert_ne!(flags & EVENT_SHELF_HIT, 0);
+                assert_eq!((flags >> SHELF_SOURCE_SHIFT) & 15, 2);
+                input(&mut session, 0, 0.);
+                assert_eq!(session.frame_event_flags, 0);
+                assert_eq!(
+                    snapshot_prefix(&state).len(),
+                    DEBRIS_START + 3 * DEBRIS_STRIDE
+                );
+                input(&mut session, 16, 1. / 60.);
+                assert_eq!(session.grocery_mask, 8);
+                assert_eq!(session.state_snapshot()[DEBRIS_COUNT], 12.);
+                assert_ne!(session.frame_event_flags & EVENT_SHELF_BREAK, 0);
+                assert!(!session.solid[GROCERY_SHELVES[1]]);
+                for _ in 0..130 {
+                    input(&mut session, 0, 1. / 60.);
+                }
+                assert_eq!(
+                    snapshot_prefix(&session.state_snapshot()).len(),
+                    DEBRIS_START
+                );
+            }
             assert_eq!(session.world_mesh_revision, rev);
         }
     }
@@ -6697,7 +6911,8 @@ mod tests {
         assert_eq!(WEAPON_GEOMETRY_REVISION_INDEX, 3_029);
         assert_eq!(FLASHLIGHT_ORIGIN, 3_035);
         assert_eq!(FLASHLIGHT_RANGE, 3_038);
-        assert_eq!(OUTPUT_FLOATS, 3_046);
+        assert_eq!(DEBRIS_COUNT, 3_046);
+        assert_eq!(OUTPUT_FLOATS, 3_191);
     }
 
     #[test]
@@ -6811,7 +7026,8 @@ mod tests {
         assert_eq!(WEAPON_GEOMETRY_REVISION_INDEX, 3_029);
         assert_eq!(FLASHLIGHT_ORIGIN, 3_035);
         assert_eq!(FLASHLIGHT_RANGE, 3_038);
-        assert_eq!(OUTPUT_FLOATS, 3_046);
+        assert_eq!(DEBRIS_COUNT, 3_046);
+        assert_eq!(OUTPUT_FLOATS, 3_191);
     }
 
     #[test]
