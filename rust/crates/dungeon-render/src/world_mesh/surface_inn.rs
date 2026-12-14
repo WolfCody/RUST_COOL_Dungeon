@@ -201,8 +201,8 @@ mod tests {
     use crate::world_mesh::{build_campaign_grid_mesh, cross, dot, subtract, WORLD_VERTEX_STRIDE};
     use dungeon_core::{
         surface_town::{
-            new_town, TownTiles, HEIGHT, INN_CEILING, INN_FIRST_ROW, INN_FLOOR, INN_GUEST_DOOR,
-            INN_STAIR_RISE, INN_WIDOW_DOOR,
+            new_town, upper_inn_cells, TownTiles, HEIGHT, INN_CEILING, INN_FIRST_ROW, INN_FLOOR,
+            INN_GUEST_DOOR, INN_LAST_ROW, INN_STAIR_RISE, INN_WIDOW_DOOR,
         },
         terrain_height::StairDirection,
     };
@@ -233,8 +233,10 @@ mod tests {
             .collect();
         let mut floor = vec![0.0; map.len()];
         let mut ceiling = vec![2.8; map.len()];
-        floor[INN_FIRST_ROW * WIDTH..].fill(INN_FLOOR);
-        ceiling[INN_FIRST_ROW * WIDTH..].fill(INN_CEILING);
+        for cell in upper_inn_cells() {
+            floor[cell] = INN_FLOOR;
+            ceiling[cell] = INN_CEILING;
+        }
         floor[INN_UPPER_STAIR] -= 4.0 * INN_STAIR_RISE;
         let mut stairs = vec![None; map.len()];
         for (cell, direction) in [
@@ -251,11 +253,12 @@ mod tests {
         let mesh =
             build_campaign_grid_mesh(WIDTH, HEIGHT, &solid, &map, &floor, &ceiling, &stairs, 0)
                 .unwrap();
-        assert!(mesh.vertex_count() < 50_000);
+        // Budget covers the entire 155-row city, its streetlights, car and store.
+        assert!(mesh.vertex_count() < 120_000, "{}", mesh.vertex_count());
         let upper_doors: Vec<_> = mesh
             .door_panels
             .iter()
-            .filter(|door| door.cell >= INN_FIRST_ROW * WIDTH)
+            .filter(|door| upper_inn_cells().any(|cell| cell == door.cell))
             .collect();
         assert_eq!(upper_doors.len(), 2);
         for (&door, cell) in upper_doors.iter().zip([INN_GUEST_DOOR, INN_WIDOW_DOOR]) {
@@ -264,25 +267,27 @@ mod tests {
             assert!(door.top < INN_CEILING);
             assert!(!door.along_y);
         }
+        let mut car = Vec::new();
+        crate::world_mesh::append_surface_car(&mut car, 0.).unwrap();
         assert_eq!(
             mesh.vertices
                 .chunks_exact(WORLD_VERTEX_STRIDE)
                 .filter(|v| v[11] == 0.74)
                 .count(),
-            2382
+            car.len() / WORLD_VERTEX_STRIDE
         );
 
         let mut triangles = 0;
         let mut both_cloth_colors = [false; 2];
         for tri in mesh.vertices.chunks_exact(3 * WORLD_VERTEX_STRIDE) {
             let (a, b, c) = (&tri[..12], &tri[12..24], &tri[24..36]);
-            if a[1] < INN_FIRST_ROW as f32 || a[11] != PROP_MATERIAL {
+            if a[1] < INN_FIRST_ROW as f32 || a[1] > INN_LAST_ROW as f32 || a[11] != PROP_MATERIAL {
                 continue;
             }
             for v in [a, b, c] {
                 assert!((14.0..23.0).contains(&v[0]));
                 assert!((53.0..=61.0).contains(&v[1]), "{v:?}");
-                assert!((2.69..5.1).contains(&v[2]), "{v:?}");
+                assert!((2.69..INN_CEILING).contains(&v[2]), "{v:?}");
                 assert!(v.iter().all(|f| f.is_finite()));
                 both_cloth_colors[0] |= v[8..12] == GUEST_CLOTH;
                 both_cloth_colors[1] |= v[8..12] == WIDOW_CLOTH;

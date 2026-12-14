@@ -10,6 +10,7 @@ import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.VertexAttribute;
 import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.glutils.FrameBuffer;
+import com.badlogic.gdx.graphics.glutils.PixmapTextureData;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
@@ -75,6 +76,26 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  gl_Position = u_projViewTrans * world;",
             "}");
 
+    // One bilinear sample regardless of how many fixtures are in the town.
+    private static final String SCENE_LIGHT = String.join("\n",
+            "uniform sampler2D u_townLight;",
+            "uniform vec2 u_townScale;",
+            "uniform float u_townTime;",
+            "uniform float u_flashlightRange;",
+            "float beamFade(float axialDistance) {",
+            "  float edge = max(0.30, 0.55 * u_flashlightRange);",
+            "  return 1.0 - smoothstep(0.10, edge, axialDistance - u_flashlightRange);",
+            "}",
+            "vec3 townLight(vec3 p) {",
+            "  vec3 f = texture(u_townLight, p.xy * u_townScale).rgb;",
+            "  float dz = p.z - f.b * 8.0;",
+            "  float t = u_townTime + dot(floor(p.xy / 8.0), vec2(2.7, 0.4));",
+            "  float flame = 1.0 + 0.074 * sin(t * 7.1) + 0.044 * sin(t * 13.3);",
+            "  float h = p.z - 0.55;",
+            "  return vec3(1.25, 0.80, 0.40) * f.r / (1.0 + 0.19 * dz * dz)",
+            "       + vec3(1.65, 0.63, 0.14) * f.g * flame / (1.0 + 0.25 * h * h);",
+            "}");
+
     private static final String WORLD_FRAGMENT = String.join("\n",
             "#version 300 es",
             "precision highp float;",
@@ -101,6 +122,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "uniform vec2 u_waterUvScale;",
             "uniform float u_waterOffset;",
             "uniform float u_useTileAtlas;",
+            "uniform sampler2D u_surfaceAtlas;",
+            "uniform sampler2D u_gallery;",
+            SCENE_LIGHT,
             "out vec4 fragColor;",
             "void main() {",
             "  vec3 normal = normalize(v_normal);",
@@ -111,7 +135,27 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  float hardLight = ambient + diffuse * diffuseGain;",
             "  float stoneGrain = 0.965 + 0.035 * fract(sin(dot(floor(v_uv * 8.0), vec2(12.9898, 78.233))) * 43758.5453);",
             "  vec3 albedo = v_color.rgb;",
-            "  if (u_useTileAtlas > 0.5 && v_color.a > 0.45 && v_color.a < 0.55) {",
+            "  bool town = u_townScale.x > 0.0 && u_viewmodelPass < 0.5;",
+            "  bool surface = town && u_useTileAtlas > 0.5;",
+            "  if (surface && abs(v_color.a - 0.62) < 0.002) {",
+            "    vec3 dir = normalize(v_worldPos - u_cameraPos);",
+            "    vec3 dusk = mix(vec3(0.39,0.22,0.24), vec3(0.045,0.08,0.17), smoothstep(0.0,0.7,dir.z));",
+            "    vec3 star = floor(dir * 136.0);",
+            "    float glint = fract(sin(dot(star, vec3(19.61,72.43,8.71))) * 13187.0);",
+            "    fragColor = vec4(dusk + vec3(step(0.998,glint) * dir.z * 0.67), 1.0);",
+            "    return;",
+            "  } else if (surface && abs(v_color.a - 0.71) < 0.002) {",
+            "    albedo = texture(u_gallery, v_uv).rgb;",
+            "    stoneGrain = 1.0;",
+            "  } else if (surface && abs(v_color.a - 0.60) < 0.002) {",
+            "    vec2 plane = abs(normal.z) > 0.8 ? v_worldPos.xy",
+            "                 : vec2(dot(v_worldPos.xy, abs(normal.yx)), v_worldPos.z);",
+            "    float slot = floor(v_uv.x + 0.5);",
+            "    vec2 origin = vec2(mod(slot, 4.0), floor(slot * 0.25));",
+            "    vec2 cellUV = (floor(fract(plane) * 32.0) + 0.5) / 32.0;",
+            "    albedo = texture(u_surfaceAtlas, (origin + cellUV) * 0.25).rgb * v_uv.y;",
+            "    stoneGrain = 1.0;",
+            "  } else if (u_useTileAtlas > 0.5 && v_color.a > 0.45 && v_color.a < 0.55) {",
             "    vec4 texel = texture(u_tileAtlas, v_uv);",
             "    // Atlas row 2 contains transparent shoreline masks, not water.",
             "    bool water = normal.z > 0.8 && v_uv.y >= 0.125 && v_uv.y < 0.1875;",
@@ -119,6 +163,11 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "    albedo = mix(base, texel.rgb, texel.a);",
             "  }",
             "  vec3 lit = albedo * hardLight * stoneGrain;",
+            "  if (town) {",
+            "    vec3 dusk = vec3(0.50, 0.57, 0.75) * (0.85 + 0.45 * diffuse);",
+            "    lit = albedo * (dusk + townLight(v_worldPos + normal * 0.12));",
+            "    if (surface && abs(v_color.a - 0.76) < 0.002) lit = albedo * 1.55;",
+            "  }",
             "  vec3 toFlash = u_flashPos - v_worldPos;",
             "  float flashDistance = length(toFlash);",
             "  float flashRangeFade = 1.0 - smoothstep(u_flashRadius * 0.55, u_flashRadius, flashDistance);",
@@ -132,14 +181,15 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  float spot = 0.35 * smoothstep(0.72, 0.88, coneDot)",
             "             + 0.65 * smoothstep(0.88, 0.97, coneDot);",
             "  float attenuation = 1.0 / (1.0 + 0.09 * d + 0.05 * d * d);",
-            "  float flashlightDiff = 0.25 + 0.75 * abs(dot(normal, l));",
-            "  float rangeFade = 1.0 - smoothstep(12.0, 16.0, d);",
-            "  float flashlightLight = spot * attenuation * flashlightDiff * 2.2;",
-            "  lit += u_flashlightColor * flashlightLight * rangeFade * u_flashlightIntensity;",
+            "  float flashlightDiff = 0.20 + 0.80 * max(dot(normal, l), 0.0);",
+            "  float rangeFade = (1.0 - smoothstep(12.0, 16.0, d)) * beamFade(d * coneDot);",
+            "  float flashlightLight = spot * attenuation * flashlightDiff * 1.7;",
+            "  vec3 bounce = min(vec3(1.0), vec3(0.07) + albedo * 1.25);",
+            "  lit += bounce * u_flashlightColor * flashlightLight * rangeFade * u_flashlightIntensity;",
             "  if (u_viewmodelPass > 0.5) lit = lit * 3.2 + vec3(0.025);",
             "  float fog = exp(-u_fogDensity * v_viewDepth);",
             "  vec3 colour = mix(u_fogColor, lit, clamp(fog, 0.0, 1.0));",
-            "  float outputAlpha = (u_useTileAtlas > 0.5 && v_color.a > 0.45 && v_color.a < 0.55) ? 1.0 : v_color.a;",
+            "  float outputAlpha = (surface || (u_useTileAtlas > 0.5 && v_color.a > 0.45 && v_color.a < 0.55)) ? 1.0 : v_color.a;",
             "  fragColor = vec4(colour, outputAlpha);",
             "}");
 
@@ -176,6 +226,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "uniform float u_flashlightIntensity;",
             "uniform vec3 u_fogColor;",
             "uniform float u_fogDensity;",
+            SCENE_LIGHT,
             "out vec4 fragColor;",
             "void main() {",
             "  if (u_shadowPass > 0.5) {",
@@ -190,9 +241,11 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  vec3 L = u_flashlightPos - v_worldPos;",
             "  float d = max(length(L), 0.0001);",
             "  vec3 l = L / d;",
-            "  float cone = smoothstep(0.82, 0.95, dot(-l, normalize(u_flashlightDirection)));",
+            "  float cosine = dot(-l, normalize(u_flashlightDirection));",
+            "  float cone = smoothstep(0.82, 0.95, cosine) * beamFade(d * cosine);",
             "  float light = 0.18 + cone * 1.55 / (1.0 + 0.10 * d + 0.12 * d * d) * u_flashlightIntensity;",
             "  vec3 lit = texel.rgb * (vec3(0.18) + u_flashlightColor * (light - 0.18));",
+            "  if (u_townScale.x > 0.0) lit += texel.rgb * (vec3(0.35, 0.38, 0.48) + townLight(v_worldPos));",
             "  float fog = exp(-u_fogDensity * v_viewDepth);",
             "  vec3 colour = mix(u_fogColor, lit, clamp(fog, 0.0, 1.0));",
             "  fragColor = vec4(colour, texel.a * u_alpha);",
@@ -322,6 +375,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private final ShaderProgram postShader;
     private final ShaderProgram ratBillboardShader;
     private final Texture ratTexture;
+    private final Texture townAtlas;
+    private final Texture townLightmap;
+    private final Texture townGallery;
     private Texture tileAtlas;
     private String terrainAtlasPath;
     private Texture waterTexture;
@@ -350,10 +406,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private final Vector3 right = new Vector3();
     private final Vector3 up = new Vector3();
     private final Vector3 cameraDirection = new Vector3();
-    private final Vector3 weaponPosition = new Vector3();
     private final Vector3 axisX = new Vector3();
-    private final Vector3 axisY = new Vector3();
-    private final Vector3 axisZ = new Vector3();
+    private float flashlightRange;
     private final Vector3 flashlightPosition = new Vector3();
     private final Vector3 flashlightDirection = new Vector3();
     private final Vector3 flashPosition = new Vector3();
@@ -453,6 +507,18 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
         tileAtlas = loadTerrainAtlas(terrainAtlasPath);
         updateWaterTexture(snapshot == null ? null : snapshot.waterTexturePath);
+        byte[] lightmap = snapshot != null && snapshot.depth == 0
+                ? nativeSurfaceLighting(snapshot.depth, snapshot.width, snapshot.height, snapshot.tileTypes)
+                : null;
+        if (lightmap != null) {
+            townLightmap = townTexture(lightmap, snapshot.width * 4, snapshot.height * 4,
+                    Texture.TextureFilter.Linear);
+            townAtlas = townTexture(nativeSurfaceAtlas(), 128, 128, Texture.TextureFilter.Nearest);
+            townGallery = new Texture(Gdx.files.internal("environment/wolf_haven_gallery.png"));
+            townGallery.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+        } else {
+            townLightmap = townAtlas = townGallery = null;
+        }
         itemTexture = new Texture(Gdx.files.internal(Assets.Sprites.ITEMS));
         itemTexture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
         itemTexture.setWrap(Texture.TextureWrap.ClampToEdge, Texture.TextureWrap.ClampToEdge);
@@ -578,12 +644,12 @@ public final class FpsGpuRenderer implements AutoCloseable {
             int metadata = weaponFloatCount;
             flashPosition.set(weaponVertices[metadata],
                     weaponVertices[metadata + 1], weaponVertices[metadata + 2]).mul(modelMatrix);
-            flashlightPosition.set(weaponPosition)
-                    .mulAdd(axisX, 1.23f)
-                    .mulAdd(axisY, 0.12f)
-                    .mulAdd(axisZ, 0.185f);
+            int lens = RustFpsBridge.FLASHLIGHT_ORIGIN;
+            flashlightPosition.set(state[lens], state[lens + 1], state[lens + 2]);
+            flashlightRange = state[RustFpsBridge.FLASHLIGHT_RANGE];
             flashlightDirection.set(axisX).nor();
-            float flashlightIntensity = clamp(state[RustFpsBridge.FLASHLIGHT_ON], 0.0f, 1.0f);
+            float flashlightIntensity = flashlightRange > 0f
+                    ? clamp(state[RustFpsBridge.FLASHLIGHT_ON], 0.0f, 1.0f) : 0f;
 
             drawWorldMesh(worldMesh, worldVertexCount, worldCamera, flashPosition, flash,
                     flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f, true);
@@ -689,6 +755,22 @@ public final class FpsGpuRenderer implements AutoCloseable {
         worldVertexCount = vertexCount;
     }
 
+    private static native byte[] nativeSurfaceLighting(int depth, int width, int height, int[] tiles);
+    private static native byte[] nativeSurfaceAtlas();
+
+    private static Texture townTexture(byte[] rgba, int width, int height, Texture.TextureFilter filter) {
+        if (rgba == null || rgba.length != width * height * 4) {
+            throw new IllegalStateException("Invalid Wolf Haven texture buffer");
+        }
+        Pixmap pixels = new Pixmap(width, height, Pixmap.Format.RGBA8888);
+        pixels.getPixels().put(rgba).position(0);
+        // Keep the generated pixels until close() for Android context restoration.
+        Texture texture = new Texture(new PixmapTextureData(pixels, pixels.getFormat(), false, false, true));
+        texture.setFilter(filter, filter);
+        texture.setWrap(Texture.TextureWrap.ClampToEdge, Texture.TextureWrap.ClampToEdge);
+        return texture;
+    }
+
     private Texture loadTerrainAtlas(String path) {
         Texture texture = new Texture(Gdx.files.internal(path));
         texture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
@@ -743,6 +825,11 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private float[] textureWorldVertices(float[] source, int[] floorTiles, int[] wallTiles) {
         float[] result = Arrays.copyOf(source, source.length);
         for (int triangle = 0; triangle + 3 * STRIDE <= source.length; triangle += 3 * STRIDE) {
+            // Surface swatches, sky, poster UVs and luminous fixtures are authored by Rust.
+            float material = source[triangle + 11];
+            if (material == 0.60f || material == 0.62f || material == 0.71f || material == 0.76f) {
+                continue;
+            }
             // Rust-authored prop material: do not paint terrain sprites
             // onto the lid, faceted side, rim or inside of a 3D object.
             if (source[triangle + 11] == 0.75f) {
@@ -996,6 +1083,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                     lampDirection.x, lampDirection.y, lampDirection.z);
             ratBillboardShader.setUniformf("u_flashlightColor", 1.00f, 0.78f, 0.58f);
             ratBillboardShader.setUniformf("u_flashlightIntensity", lampIntensity);
+            setSceneLight(ratBillboardShader);
             ratBillboardShader.setUniformf("u_fogColor", 0.008f, 0.010f, 0.014f);
             ratBillboardShader.setUniformf("u_fogDensity", 0.075f);
             ratBillboardShader.setUniformf("u_alpha", 1.0f);
@@ -1049,6 +1137,13 @@ public final class FpsGpuRenderer implements AutoCloseable {
             worldShader.setUniformf("u_useTileAtlas", useTileAtlas ? 1.0f : 0.0f);
             worldShader.setUniformi("u_tileAtlas", 0);
             if (useTileAtlas) {
+                if (townLightmap != null) {
+                    worldShader.setUniformi("u_surfaceAtlas", 2);
+                    worldShader.setUniformi("u_gallery", 3);
+                    townAtlas.bind(2);
+                    townGallery.bind(3);
+                    townLightmap.bind(4);
+                }
                 worldShader.setUniformi("u_waterTexture", 1);
                 worldShader.setUniformf("u_waterUvScale",
                         16.0f / waterTexture.getWidth(), 16.0f / waterTexture.getHeight());
@@ -1128,6 +1223,15 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
     }
 
+    private void setSceneLight(ShaderProgram shader) {
+        shader.setUniformf("u_flashlightRange", flashlightRange);
+        if (townLightmap != null) {
+            shader.setUniformi("u_townLight", 4);
+            shader.setUniformf("u_townScale", 1f / levelSnapshot.width, 1f / levelSnapshot.height);
+            shader.setUniformf("u_townTime", postTime);
+        }
+    }
+
     private void setWorldUniforms(PerspectiveCamera camera, Vector3 flashPosition,
                                   float flash, Vector3 lampPosition, Vector3 lampDirection,
                                   float lampIntensity, float fogDensity, Matrix4 model) {
@@ -1150,6 +1254,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 lampDirection.x, lampDirection.y, lampDirection.z);
         worldShader.setUniformf("u_flashlightColor", 1.00f, 0.78f, 0.58f);
         worldShader.setUniformf("u_flashlightIntensity", lampIntensity);
+        setSceneLight(worldShader);
         worldShader.setUniformf("u_viewmodelPass", camera == weaponCamera ? 1.0f : 0.0f);
         worldShader.setUniformf("u_useTileAtlas", 0.0f);
         worldShader.setUniformi("u_tileAtlas", 0);
@@ -1214,9 +1319,6 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 RustFpsBridge.VIEWMODEL_MATRIX_FLOATS);
         float[] values = modelMatrix.val;
         axisX.set(values[Matrix4.M00], values[Matrix4.M10], values[Matrix4.M20]);
-        axisY.set(values[Matrix4.M01], values[Matrix4.M11], values[Matrix4.M21]);
-        axisZ.set(values[Matrix4.M02], values[Matrix4.M12], values[Matrix4.M22]);
-        weaponPosition.set(values[Matrix4.M03], values[Matrix4.M13], values[Matrix4.M23]);
     }
 
     private void drawFlashlightBeam(GL30 gl, Vector3 origin, Vector3 direction, float intensity) {
@@ -1549,6 +1651,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         int offset = 0;
         for (int slice = 0; slice < BEAM_SLICES; slice++) {
             float distance = 0.65f + slice * 0.72f;
+            if (distance >= flashlightRange) break;
             float nearFade = smoothStep(0.20f, 1.35f, distance);
             float farFade = 1.0f - smoothStep(7.1f, 8.9f, distance);
             float longitudinalFade = nearFade * farFade;
@@ -1924,6 +2027,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                     lampDirection.x, lampDirection.y, lampDirection.z);
             ratBillboardShader.setUniformf("u_flashlightColor", 1.00f, 0.78f, 0.58f);
             ratBillboardShader.setUniformf("u_flashlightIntensity", lampIntensity);
+            setSceneLight(ratBillboardShader);
             ratBillboardShader.setUniformf("u_fogColor", 0.008f, 0.010f, 0.014f);
             ratBillboardShader.setUniformf("u_fogDensity", 0.075f);
             ratBillboardShader.setUniformf("u_shadowPass", 0.0f);
@@ -2044,6 +2148,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
                     lampDirection.x, lampDirection.y, lampDirection.z);
             ratBillboardShader.setUniformf("u_flashlightColor", 1.00f, 0.78f, 0.58f);
             ratBillboardShader.setUniformf("u_flashlightIntensity", lampIntensity);
+            setSceneLight(ratBillboardShader);
             ratBillboardShader.setUniformf("u_fogColor", 0.008f, 0.010f, 0.014f);
             ratBillboardShader.setUniformf("u_fogDensity", 0.075f);
             ratBillboardShader.setUniformi("u_texture", 0);
@@ -2879,6 +2984,13 @@ public final class FpsGpuRenderer implements AutoCloseable {
         floatingItemSpriteMesh.dispose();
         ratTexture.dispose();
         tileAtlas.dispose();
+        if (townLightmap != null) {
+            townLightmap.getTextureData().consumePixmap().dispose();
+            townAtlas.getTextureData().consumePixmap().dispose();
+            townLightmap.dispose();
+            townAtlas.dispose();
+            townGallery.dispose();
+        }
         if (waterTexture != null) waterTexture.dispose();
         itemTexture.dispose();
         for (EnemySpriteBatch batch : enemySpriteBatches.values()) {

@@ -167,13 +167,14 @@ public final class FpsLevelSnapshot {
 
     private void applyInnElevations(SurfaceTownLevel town) {
         float[] inn = town.innElevations();
-        if (inn == null || inn.length != 4 || !Float.isFinite(inn[0])
+        if (inn == null || inn.length <= 4 || !Float.isFinite(inn[0])
                 || !Float.isFinite(inn[1]) || !Float.isFinite(inn[2])
                 || !Float.isFinite(inn[3]) || inn[1] >= inn[2] || inn[3] <= 0f) return;
         int start = (int)inn[0];
         if (start < 0 || start >= floorHeights.length) return;
-        for (int cell = start; cell < floorHeights.length; cell++) {
-            setCellElevation(cell, inn[1], inn[2]);
+        // Only the cells in Rust's upper-storey footprint are elevated.
+        for (int i = 4; i < inn.length; i++) {
+            setCellElevation((int)inn[i], inn[1], inn[2]);
         }
         int bottom = town.innGroundStair();
         int top = town.innUpperStair();

@@ -44,3 +44,28 @@ Before adding any external model, texture, recording or derivative:
 6. For firearm viewmodels, record game-unit scale, forward/up axes, mesh part names, muzzle/magazine sockets, triangle counts and the Android memory/performance budget.
 
 The project's [Visual Style Guide](VISUAL_STYLE_GUIDE.md) remains the art-direction source of truth: original, chunky low-poly industrial geometry, readable silhouettes, restrained charcoal/tarnished-metal materials and no copied third-party compositions or models.
+
+## Wolf Haven gallery, 2026-12-14
+
+The project owner provided the eight sources below directly for the mod.
+The gallery uses a single 1024 × 512 RGB PNG. Rust image 0.25.10 resized each
+source to a 256 × 256 slot with Lanczos3 and composited transparency over
+RGB (35, 39, 45). The mesh restores each print's aspect ratio. The first
+tile shows the guest with a plush wolf, displayed downstairs and upstairs.
+No remote images are fetched. The contributor has not supplied independent
+third-party author credits or licenses for these images. Check redistribution
+rights before a public release. Storefront lettering and vehicle livery are
+procedural geometry, with no endorsement implied.
+
+Source file names and SHA-256 values in row-major order
+
+```
+a1bd425cf82c912a379987b65e4b4b7d3108d5d41c0242cbc77cdfc351175a66  1002805871(1).jpg
+809151c97e4b54b25a286a3f9fd373b25c366a3a1713e9855893e63a94e0279a  1000000683.jpg
+7ef539bd8d48e4b42eb93c44fa872899764d3c7250926ea652a0c1c9e36e0d11  1000000387.jpg
+abf4698da437a82317e89161c6ad9acb0b970c0e36b10863661519e36d194d4d  1000008147.jpg
+82ad3a54ebc17f6bb80a77bc7bee843f1ecd27cb3a65ba7306a9dbc41b4c7b7d  1000008222.png
+3233d993475adf810569b9992a88e2e4f6f7899b0e89a9bf4676e01fb4f3af3a  1000009742.webp
+11b88e883a1eb19c46096605b91f20f0eb76c6ccfb11dae92cb3f78fa336d69a  1000010889.webp
+1073719400037a981deadc3ca1b2b7c3260462723604e17aecaf63c7b2f8d6f7  1000008849.webp
+```

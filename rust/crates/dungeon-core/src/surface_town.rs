@@ -3,7 +3,8 @@
 //! Deterministic Wolf Haven geometry with stable, width-preserving save indices.
 
 pub const WIDTH: usize = 25;
-pub const HEIGHT: usize = 63;
+pub const HEIGHT: usize = 155;
+pub const LEGACY_INN_HEIGHT: usize = 63;
 pub const LARGE_COURT_HEIGHT: usize = 51;
 pub const LEGACY_HEIGHT: usize = 19;
 pub const SMALL_COURT_HEIGHT: usize = 31;
@@ -12,6 +13,7 @@ pub const GATE: usize = 12 + 17 * WIDTH;
 // The FPS map has one interchangeable cell layer at each XY coordinate.
 // Keep the upper storey in a sealed map slice and link the two actual stairs.
 pub const INN_FIRST_ROW: usize = 52;
+pub const INN_LAST_ROW: usize = 61;
 pub const INN_GROUND_STAIR: usize = 20 + 15 * WIDTH;
 pub const INN_GROUND_ARRIVAL: usize = 20 + 14 * WIDTH;
 pub const INN_UPPER_STAIR: usize = 18 + 60 * WIDTH;
@@ -42,6 +44,15 @@ pub const INN_GUEST_REST_CELL: usize = 16 + 55 * WIDTH;
 pub const INN_FLOOR: f32 = 3.0;
 pub const INN_CEILING: f32 = 5.8;
 pub const INN_STAIR_RISE: f32 = 0.075;
+pub const GROCER_CELL: usize = 13 + 69 * WIDTH;
+pub const GROCER_FALLBACK: usize = 11 + 69 * WIDTH;
+pub const GROCERY_DOOR: usize = 12 + 68 * WIDTH;
+
+/// The upper floor and its enclosing walls occupy a sealed slice east
+/// of the through road. All the new streets stay at ground level.
+pub fn upper_inn_cells() -> impl Iterator<Item = usize> {
+    (INN_FIRST_ROW..=INN_LAST_ROW).flat_map(|y| (13..=23).map(move |x| x + y * WIDTH))
+}
 
 /// Keep native mesh detection, collision and the campaign snapshot in agreement.
 pub const fn surface_car_row(width: usize, height: usize) -> Option<usize> {
@@ -50,7 +61,7 @@ pub const fn surface_car_row(width: usize, height: usize) -> Option<usize> {
     }
     match height {
         LEGACY_HEIGHT => Some(4),
-        SMALL_COURT_HEIGHT | LARGE_COURT_HEIGHT | HEIGHT => Some(22),
+        SMALL_COURT_HEIGHT | LARGE_COURT_HEIGHT | LEGACY_INN_HEIGHT | HEIGHT => Some(22),
         _ => None,
     }
 }
@@ -141,7 +152,37 @@ pub fn new_town(tiles: TownTiles) -> Vec<i32> {
     map[12 + 40 * WIDTH] = tiles.statue;
     map[INN_GROUND_STAIR] = tiles.paving;
     append_inn(&mut map, tiles);
+    append_south_district(&mut map, tiles);
     map
+}
+
+fn append_south_district(map: &mut [i32], tiles: TownTiles) {
+    // Keep the north circuit. A ten-cell bypass west of the inn lets
+    // vehicles reach the long straight without entering either room.
+    fill(map, (2, 49), (11, 63), tiles.paving);
+    fill(map, (1, 64), (23, HEIGHT - 2), tiles.grass);
+    fill(map, (2, 64), (22, HEIGHT - 3), tiles.paving);
+    for (start, end) in [(84, 99), (108, 128)] {
+        fill(map, (10, start), (14, end), tiles.grass);
+    }
+    for y in [87, 96, 112, 124] {
+        map[12 + y * WIDTH] = tiles.statue;
+    }
+    for y in [68, 82, 96, 110, 124, 138] {
+        for x in [2, 22] {
+            map[x + y * WIDTH] = tiles.statue;
+        }
+    }
+
+    // Pyaterochka. Customers reach the till from the central aisle;
+    // neither the shelves nor the clerk block the only exit.
+    building(map, (10, 68), (14, 79), (12, 68), tiles);
+    for y in [71, 72, 74, 75] {
+        for x in [11, 13] {
+            map[x + y * WIDTH] = tiles.shelf;
+        }
+    }
+    map[13 + 70 * WIDTH] = tiles.barricade;
 }
 
 fn append_inn(map: &mut [i32], tiles: TownTiles) {
@@ -164,14 +205,14 @@ fn append_inn(map: &mut [i32], tiles: TownTiles) {
     }
 }
 
-/// Preserve every original cell/index. Only the 19- and 31-row towns retain
-/// their previous compatibility opening into the motor court; a 51-row save
-/// remains byte-for-byte identical through the old southern boundary.
+/// Preserve every saved index. The new road cuts through the original
+/// boundary and (for 63-row towns) unused solid rock west of the inn.
 pub fn extend_legacy_town(previous: &[i32], tiles: TownTiles) -> Option<Vec<i32>> {
     let height = match previous.len() {
         n if n == WIDTH * LEGACY_HEIGHT => LEGACY_HEIGHT,
         n if n == WIDTH * SMALL_COURT_HEIGHT => SMALL_COURT_HEIGHT,
         n if n == WIDTH * LARGE_COURT_HEIGHT => LARGE_COURT_HEIGHT,
+        n if n == WIDTH * LEGACY_INN_HEIGHT => LEGACY_INN_HEIGHT,
         _ => return None,
     };
     if previous[GATE] != tiles.exit
@@ -188,7 +229,23 @@ pub fn extend_legacy_town(previous: &[i32], tiles: TownTiles) -> Option<Vec<i32>
 
     let mut expanded = new_town(tiles);
     expanded[..previous.len()].copy_from_slice(previous);
-    if height != LARGE_COURT_HEIGHT {
+    if height >= LARGE_COURT_HEIGHT {
+        // Reject a modified rock strip rather than replacing saved content.
+        for y in LARGE_COURT_HEIGHT - 1..height {
+            if previous[y * WIDTH + 2..=y * WIDTH + 11]
+                .iter()
+                .any(|&tile| tile != tiles.wall)
+            {
+                return None;
+            }
+        }
+        fill(
+            &mut expanded,
+            (2, LARGE_COURT_HEIGHT - 1),
+            (11, height - 1),
+            tiles.paving,
+        );
+    } else {
         let (left, right) = if height == LEGACY_HEIGHT {
             (9, 15)
         } else {
@@ -229,6 +286,7 @@ mod tests {
         assert_eq!(surface_car_row(WIDTH, LEGACY_HEIGHT), Some(4));
         assert_eq!(surface_car_row(WIDTH, SMALL_COURT_HEIGHT), Some(22));
         assert_eq!(surface_car_row(WIDTH, LARGE_COURT_HEIGHT), Some(22));
+        assert_eq!(surface_car_row(WIDTH, LEGACY_INN_HEIGHT), Some(22));
         assert_eq!(surface_car_row(WIDTH, HEIGHT), Some(22));
         assert_eq!(surface_car_row(WIDTH, 50), None);
         assert_eq!(surface_car_row(WIDTH - 1, HEIGHT), None);
@@ -289,15 +347,18 @@ mod tests {
         assert_eq!(map[INN_LIVING_GHOST_CELL], t.indoors);
         assert_eq!(map[INN_WIDOW_CELL], t.indoors);
         assert_eq!(map[INN_GUEST_REST_CELL], t.indoors);
-        assert!(map[(LARGE_COURT_HEIGHT - 1) * WIDTH..INN_FIRST_ROW * WIDTH]
-            .iter()
-            .all(|&tile| tile == t.wall));
+        for cell in upper_inn_cells() {
+            if matches!(cell % WIDTH, 13 | 23)
+                || matches!(cell / WIDTH, INN_FIRST_ROW | INN_LAST_ROW)
+            {
+                assert_eq!(map[cell], t.wall);
+            }
+        }
         assert_eq!(map[INN_GUEST_DOOR], t.door);
         assert_eq!(map[INN_WIDOW_DOOR], t.door);
         assert_eq!(
-            map[INN_FIRST_ROW * WIDTH..]
-                .iter()
-                .filter(|&&tile| tile == t.door)
+            upper_inn_cells()
+                .filter(|&cell| map[cell] == t.door)
                 .count(),
             2
         );
@@ -322,15 +383,70 @@ mod tests {
     }
 
     #[test]
-    fn full_sized_legacy_town_and_its_edits_are_preserved_verbatim() {
+    fn road_reaches_the_grocery_and_never_enters_the_upper_storey() {
         let t = tiles();
-        let mut previous = new_town(t)[..WIDTH * LARGE_COURT_HEIGHT].to_vec();
-        previous[85] = t.barricade;
-        previous[INN_GROUND_STAIR] = t.indoors;
-        let expanded = extend_legacy_town(&previous, t).expect("51-row legacy layout");
-        assert_eq!(&expanded[..previous.len()], &previous);
-        assert_eq!(expanded[INN_UPPER_STAIR], t.paving);
-        assert_eq!(expanded.len(), WIDTH * HEIGHT);
+        let map = new_town(t);
+        assert_eq!(map[GROCERY_DOOR], t.door);
+        assert_eq!(map[GROCER_CELL], t.indoors);
+        assert_eq!(map[GROCER_FALLBACK], t.indoors);
+        assert_eq!(map[GROCER_CELL + WIDTH], t.barricade);
+        for y in 22..=151 {
+            assert_eq!(&map[y * WIDTH + 4..=y * WIDTH + 9], &[t.paving; 6]);
+        }
+        for y in 64..=151 {
+            assert_eq!(&map[y * WIDTH + 15..=y * WIDTH + 21], &[t.paving; 7]);
+        }
+        // Simulate four-way grid movement with the parked car and clerk
+        // treated as obstacles and the shop door open.
+        let mut reached = vec![false; map.len()];
+        let mut work = vec![GATE];
+        reached[GATE] = true;
+        while let Some(cell) = work.pop() {
+            for next in [cell - 1, cell + 1, cell - WIDTH, cell + WIDTH] {
+                let parked =
+                    (10..14).contains(&(next % WIDTH)) && (22..24).contains(&(next / WIDTH));
+                if !reached[next]
+                    && !parked
+                    && next != GROCER_CELL
+                    && [t.ground, t.paving, t.indoors, t.grass, t.door].contains(&map[next])
+                {
+                    reached[next] = true;
+                    work.push(next);
+                }
+            }
+        }
+        assert!(reached[INN_GROUND_STAIR]);
+        assert!(reached[GROCER_CELL - 1]);
+        assert!(reached[12 + 78 * WIDTH]);
+        assert!(reached[12 + 151 * WIDTH]);
+        assert!(upper_inn_cells().all(|cell| !reached[cell]));
+    }
+
+    #[test]
+    fn larger_saves_keep_every_edit_except_the_verified_wall_passage() {
+        let t = tiles();
+        for height in [LARGE_COURT_HEIGHT, LEGACY_INN_HEIGHT] {
+            let mut previous = new_town(t)[..WIDTH * height].to_vec();
+            fill(&mut previous, (2, 50), (11, height - 1), t.wall);
+            previous[85] = t.barricade;
+            previous[INN_GROUND_STAIR] = t.indoors;
+            if height == LEGACY_INN_HEIGHT {
+                previous[INN_GUEST_DOOR] = t.indoors;
+            }
+            let expanded = extend_legacy_town(&previous, t).expect("known court or inn layout");
+            for (cell, &old) in previous.iter().enumerate() {
+                if cell / WIDTH >= 50 && (2..=11).contains(&(cell % WIDTH)) {
+                    assert_eq!(expanded[cell], t.paving);
+                } else {
+                    assert_eq!(expanded[cell], old);
+                }
+            }
+            assert_eq!(expanded[INN_UPPER_STAIR], t.paving);
+            assert_eq!(expanded[GROCERY_DOOR], t.door);
+            assert_eq!(expanded.len(), WIDTH * HEIGHT);
+            previous[6 + 50 * WIDTH] = t.barricade;
+            assert!(extend_legacy_town(&previous, t).is_none());
+        }
     }
 
     #[test]

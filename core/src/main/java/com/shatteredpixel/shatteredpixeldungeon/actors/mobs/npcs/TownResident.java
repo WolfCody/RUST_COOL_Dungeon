@@ -2,6 +2,7 @@ package com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs;
 
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
+import com.shatteredpixel.shatteredpixeldungeon.items.TavernBottle;
 import com.shatteredpixel.shatteredpixeldungeon.ShatteredPixelDungeon;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
@@ -30,6 +31,7 @@ public class TownResident extends NPC {
         DUELIST(HeroClass.DUELIST, "Duelist", "Learn your weapon before challenging a boss.", "Reload behind cover, not in the open."),
         CLERIC(HeroClass.CLERIC, "Cleric", "Do not wait until your last HP to heal.", "Even brave adventurers need a rest."),
         LIBRARIAN(null, "Librarian", "Different keys open different locks.", "Tengu has two phases. Victory opens the exit.", "Return to Wolf Haven to resupply.", "The Amulet is needed to finish the campaign."),
+        GROCER(null, "Pyaterochka", "Welcome to checkout five."),
         MEDIC(null, "Medic", "I treat wounds here in town."),
         INNKEEPER(HeroClass.HUNTRESS, "Mara, innkeeper", "Forty-five gold. The room on the left."),
         QUARTERMASTER(null, "Quartermaster", "I keep supplies safe between expeditions."),
@@ -48,7 +50,8 @@ public class TownResident extends NPC {
             this.lines = lines;
         }
         public boolean isService() {
-            return this == MEDIC || this == INNKEEPER || this == QUARTERMASTER || this == CONTRACT_AGENT;
+            return this == MEDIC || this == INNKEEPER || this == QUARTERMASTER
+                    || this == CONTRACT_AGENT || this == GROCER;
         }
         public boolean isGuard() { return this == GUARD_REIN || this == GUARD_BROOK; }
         public int armorTier() { return isGuard() ? 4 : heroClass == null ? 0 : 1; }
@@ -115,37 +118,34 @@ public class TownResident extends NPC {
     }
     /** Same prices and transaction checks for both campaign views. */
     public static int tavernPrice(int strength) {
-        if (strength == 1) return 10;
-        if (strength == 2) return 20;
-        throw new IllegalArgumentException("Unknown tavern drink");
+        return TavernBottle.price(strength);
     }
 
     public static boolean purchaseTavernDrink(int strength) {
-        if (strength < 1 || strength > 2 || !(Dungeon.level instanceof SurfaceTownLevel)
-                || Dungeon.hero == null || !Dungeon.hero.isAlive()) return false;
-        int price = tavernPrice(strength);
-        if (Dungeon.gold < price || !Dungeon.hero.startTavernDrink(strength)) return false;
-        Dungeon.gold -= price;
-        return true;
+        return TavernBottle.purchase(strength);
     }
 
     private void openTavernMenu() {
         GameScene.show(new WndOptions(sprite(), name(),
-                Messages.get(TownResident.class, "tavern_menu", Dungeon.gold),
+                Messages.get(TownResident.class, "tavern_menu", Dungeon.gold,
+                        TavernBottle.stored(1), TavernBottle.stored(2)),
                 Messages.get(TownResident.class, "tavern_ale", tavernPrice(1)),
                 Messages.get(TownResident.class, "tavern_wolf", tavernPrice(2)),
                 Messages.get(TownResident.class, "tavern_leave")) {
             @Override protected boolean enabled(int index) {
                 return index == 2 || (Dungeon.hero != null && Dungeon.hero.isAlive()
-                        && Dungeon.hero.tavernStrength() == 0 && Dungeon.gold >= tavernPrice(index + 1));
+                        && Dungeon.gold >= tavernPrice(index + 1));
             }
             @Override protected void onSelect(int index) {
-                if (index < 0 || index > 1) return;
+                if (index < 0 || index > 1 || !GameScene.isGameSceneActive()
+                        || !(Dungeon.level instanceof SurfaceTownLevel)
+                        || ((SurfaceTownLevel)Dungeon.level).residentAt(TownResident.this.pos) != TownResident.this) return;
                 if (purchaseTavernDrink(index + 1)) {
                     GLog.i(Messages.get(TownResident.class, "tavern_purchased"));
                 } else {
                     GLog.w(Messages.get(TownResident.class, "tavern_unavailable"));
                 }
+                openTavernMenu();
             }
         });
     }

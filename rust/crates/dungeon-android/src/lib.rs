@@ -10,12 +10,15 @@ mod fps_runtime;
 mod regular_builder_jni;
 
 mod game_mode;
+mod grocery;
 mod patch_jni;
 mod prison_boss_jni;
 mod room_placement_jni;
 mod rose_quest_jni;
 mod shadow_jni;
+mod surface_lighting_jni;
 mod surface_town_jni;
+mod tavern;
 mod viewmodel_jni;
 
 mod regular_level_jni;

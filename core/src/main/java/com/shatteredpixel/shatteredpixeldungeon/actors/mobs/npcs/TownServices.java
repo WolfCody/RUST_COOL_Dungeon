@@ -8,6 +8,7 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.items.RadioMedkit;
 import com.shatteredpixel.shatteredpixeldungeon.items.food.Food;
+import com.shatteredpixel.shatteredpixeldungeon.items.food.ChargrilledMeat;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.Potion;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.Scroll;
 import com.shatteredpixel.shatteredpixeldungeon.levels.SurfaceTownLevel;
@@ -37,6 +38,7 @@ public final class TownServices {
 
     public static String option(TownResident.Role role, int action) {
         switch (role) {
+            case GROCER: return text(action == 0 ? "steak" : "groceries", Grocery.PRICES[action]);
             case MEDIC: return text("treat", action == 0 ? 20 : 40, action == 0 ? 30 : 50);
             case INNKEEPER: return action == 0 ? text("meal", 20) : text("rest", INN_REST_PRICE);
             case QUARTERMASTER: return text(action == 0 ? "next" : "transfer");
@@ -50,6 +52,7 @@ public final class TownServices {
         if (level == null) return text("unavailable");
         Hero hero = Dungeon.hero;
         switch (role) {
+            case GROCER: return text("checkout", Dungeon.gold);
             case MEDIC: return text("medic_status", Dungeon.gold, hero.HP, hero.HT);
             case INNKEEPER:
                 Hunger hunger = hero.buff(Hunger.class);
@@ -74,6 +77,7 @@ public final class TownServices {
         SurfaceTownLevel level = town();
         if (level == null || action < 0 || action > 1) return text("unavailable");
         switch (role) {
+            case GROCER: return buyGroceries(action);
             case MEDIC:
                 return treatment(action == 0 ? 30 : 50, action == 0 ? 20 : 40, 0, heal);
             case INNKEEPER:
@@ -84,6 +88,28 @@ public final class TownServices {
                 return claim(level, action == 0);
             default: return text("unavailable");
         }
+    }
+
+    // The price and number of items in the offer come from the same Rust quote
+    // used at checkout. Cache labels so the overlay does not poll JNI per frame.
+    private static native int nativeGroceryQuote(int action, int gold);
+    private static class Grocery {
+        static final int[] PRICES = {
+                nativeGroceryQuote(0, Integer.MAX_VALUE) >>> 8,
+                nativeGroceryQuote(1, Integer.MAX_VALUE) >>> 8
+        };
+    }
+
+    private static String buyGroceries(int action) {
+        int offer = nativeGroceryQuote(action, Dungeon.gold);
+        if (offer == 0) return text("no_gold", Grocery.PRICES[action]);
+        Food food = action == 0 ? new ChargrilledMeat() : new Food();
+        int count = offer & 255;
+        int price = offer >>> 8;
+        food.quantity(count);
+        if (!food.collect(Dungeon.hero.belongings.backpack)) return text("checkout_full");
+        Dungeon.gold -= price;
+        return text("receipt", count, price);
     }
 
     private static String treatment(int cost, int hp, int food, Heal heal) {

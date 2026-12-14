@@ -9,3 +9,10 @@ The Rust controller keeps its 120 Hz state and obstacle grid for the full drive.
 The motor loop, door and bump sounds are synthesized in Rust and mixed by the Android native SFX backend, obeying the existing sound setting. If that backend is unavailable, driving works silently; there is no packaged fallback audio. Town music is unchanged by this feature.
 
 Tests cover a full lap on the actual Rust court, collision, low-speed reverse, frame-rate partitioning, camera clearance, terrain and old-save extension, the rendered car and the touch targets. Physical Android driving feel and speaker balance need a device playtest.
+
+The black adidas edition has three diagonal stripes on each door panel,
+matching roof and bonnet bands, a rear visor, scarlet trim and a lettered
+rear plate. The straight west of the supermarket provides a full run to
+120 km/h (33⅓ m/s). Brake before the southern turnaround. The native test
+drives out of the original bay, holds top speed for a second and stops
+before the far wall. The HUD reads the simulated speed.

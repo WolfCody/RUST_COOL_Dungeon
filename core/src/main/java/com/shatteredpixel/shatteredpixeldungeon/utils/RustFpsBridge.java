@@ -94,7 +94,9 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int CHASM_DARKNESS = PLAYER_LANDING_Y + 1;
     /** Original pit cell once the completed animation can hand off. */
     public static final int CHASM_DESTINATION = CHASM_DARKNESS + 1;
-    public static final int STATE_FLOATS = CHASM_DESTINATION + 1;
+    public static final int FLASHLIGHT_ORIGIN = CHASM_DESTINATION + 1;
+    public static final int FLASHLIGHT_RANGE = FLASHLIGHT_ORIGIN + 3;
+    public static final int STATE_FLOATS = FLASHLIGHT_RANGE + 1;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;

@@ -29,7 +29,8 @@ import com.watabou.noosa.audio.Music;
 /** Wolf Haven: a persistent, non-combat settlement on the surface. */
 public class SurfaceTownLevel extends Level {
     public static final int WIDTH = 25;
-    public static final int HEIGHT = 63;
+    public static final int HEIGHT = 155;
+    public static final int LEGACY_INN_HEIGHT = 63;
     public static final int MOTOR_COURT_HEIGHT = 51;
     public static final int SMALL_COURT_HEIGHT = 31;
     public static final int LEGACY_HEIGHT = 19;
@@ -41,6 +42,7 @@ public class SurfaceTownLevel extends Level {
     };
     private static native int[] nativeTownLayout(int[] previous, int[] terrainIds);
     private static native int nativeSurfaceCarRow(int width, int height);
+    private static native int nativeGrocerCell(boolean fallback);
     private static native int[] nativeInnCells();
     private static native float[] nativeInnElevations();
 
@@ -50,7 +52,7 @@ public class SurfaceTownLevel extends Level {
     private int[] innCells;
 
     private int[] inn() {
-        if (width() != WIDTH || height() != HEIGHT) return null;
+        if (width() != WIDTH || (height() != HEIGHT && height() != LEGACY_INN_HEIGHT)) return null;
         if (innCells == null) {
             RustLibrary.ensureLoaded();
             int[] cells = nativeInnCells();
@@ -215,7 +217,8 @@ public class SurfaceTownLevel extends Level {
         combatClaims = Math.max(0, Math.min(3, bundle.getInt("wolf_haven_combat_claims")));
         // Earlier Wolf Haven saves already contain a map and real shop stock.
         // Backfill residents in-place; never regenerate the settlement or its heaps.
-        if (width() == WIDTH && (height() == HEIGHT || height() == MOTOR_COURT_HEIGHT || height() == SMALL_COURT_HEIGHT
+        if (width() == WIDTH && (height() == HEIGHT || height() == LEGACY_INN_HEIGHT
+                || height() == MOTOR_COURT_HEIGHT || height() == SMALL_COURT_HEIGHT
                 || height() == LEGACY_HEIGHT)) {
             migrateSurfaceMerchant();
             addTownResidents(Dungeon.hero == null ? -1 : Dungeon.hero.pos);
@@ -228,7 +231,7 @@ public class SurfaceTownLevel extends Level {
      */
     private void extendLegacyTown() {
         if (width() != WIDTH || (height() != LEGACY_HEIGHT && height() != SMALL_COURT_HEIGHT
-                && height() != MOTOR_COURT_HEIGHT)
+                && height() != MOTOR_COURT_HEIGHT && height() != LEGACY_INN_HEIGHT)
                 || map == null || visited == null || mapped == null
                 || map.length != length() || visited.length != length() || mapped.length != length()
                 || !customTiles.isEmpty() || !customTerrain.isEmpty() || !customWalls.isEmpty()) return;
@@ -238,6 +241,14 @@ public class SurfaceTownLevel extends Level {
         RustLibrary.ensureLoaded();
         int[] expanded = nativeTownLayout(map, TERRAIN_IDS);
         if (expanded == null || expanded.length != WIDTH * HEIGHT) return;
+        // The native extension only opens unused walls. Preserve unusual
+        // campaign content attached to one of these cells by leaving the
+        // entire original layout in place until the obstruction is gone.
+        // Dungeon.hero.pos can still reference the floor we are leaving.
+        for (int cell = 0; cell < length(); cell++) {
+            if (map[cell] != expanded[cell] && (heaps.get(cell) != null || traps.get(cell) != null
+                    || plants.get(cell) != null || findMob(cell) != null)) return;
+        }
         boolean[] oldVisited = visited;
         boolean[] oldMapped = mapped;
         setSize(WIDTH, HEIGHT);
@@ -278,6 +289,13 @@ public class SurfaceTownLevel extends Level {
         addServiceResident(TownResident.Role.QUARTERMASTER, 7, 13, 3, 7, 12, 15, reservedCell);
         placeInnkeeper(reservedCell);
         addServiceResident(TownResident.Role.CONTRACT_AGENT, 17, 6, 17, 21, 3, 6, reservedCell);
+        if (height() == HEIGHT && residentWithRole(TownResident.Role.GROCER) == null) {
+            int cell = nativeGrocerCell(false);
+            if (!residentCellFree(cell, reservedCell)) cell = nativeGrocerCell(true);
+            if (residentCellFree(cell, reservedCell)) {
+                mobs.add(new TownResident(TownResident.Role.GROCER, cell));
+            }
+        }
         ensureReturnedGhost(reservedCell, false);
     }
 
