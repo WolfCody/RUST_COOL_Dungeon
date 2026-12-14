@@ -19,7 +19,7 @@ pub const VIEWMODEL_WIDTH_AXIS: [f32; 3] = [0.0, 0.0, 1.0];
 const FLOATS_PER_TRIANGLE: usize = VIEWMODEL_FLOATS_PER_TRIANGLE;
 /// Maximum foreground weapon mesh size accepted by the Android JNI/GPU buffer contract.
 /// Keep this in sync with RustFpsBridge.MAX_VIEWMODEL_TRIANGLES.
-pub const MAX_VIEWMODEL_TRIANGLES: usize = 4_096;
+pub const MAX_VIEWMODEL_TRIANGLES: usize = 8_192;
 const VIEWMODEL_NEAR_PLANE: f32 = 1.0;
 const VIEWMODEL_FAR_PLANE: f32 = 10.0;
 
@@ -112,6 +112,35 @@ struct ViewmodelMesh {
     support_bolt_shift_y: f32,
 }
 
+/// Stable IDs shared with the Android HUD. Existing IDs 0 and 1 are preserved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum ViewmodelKind {
+    Ak102 = 0,
+    Saiga12 = 1,
+    Makarov = 2,
+    DesertEagle = 3,
+    Mk14 = 4,
+}
+
+impl ViewmodelKind {
+    pub const ALL: [Self; 5] = [
+        Self::Ak102,
+        Self::Saiga12,
+        Self::Makarov,
+        Self::DesertEagle,
+        Self::Mk14,
+    ];
+
+    pub const fn next(self) -> Self {
+        Self::ALL[(self as usize + 1) % Self::ALL.len()]
+    }
+}
+
+static MAKAROV_MESH: OnceLock<Result<ViewmodelMesh, ViewmodelError>> = OnceLock::new();
+static DESERT_EAGLE_MESH: OnceLock<Result<ViewmodelMesh, ViewmodelError>> = OnceLock::new();
+static MK14_MESH: OnceLock<Result<ViewmodelMesh, ViewmodelError>> = OnceLock::new();
+
 static AK47_MESH: OnceLock<Result<ViewmodelMesh, ViewmodelError>> = OnceLock::new();
 static SAIGA12_MESH: OnceLock<Result<ViewmodelMesh, ViewmodelError>> = OnceLock::new();
 static BLACK_WOLF_ARM_MESH: OnceLock<Result<Vec<MeshTriangle>, ViewmodelError>> = OnceLock::new();
@@ -129,6 +158,176 @@ fn saiga12_mesh() -> Result<&'static ViewmodelMesh, ViewmodelError> {
         Ok(mesh) => Ok(mesh),
         Err(error) => Err(*error),
     }
+}
+
+fn selected_mesh(kind: ViewmodelKind) -> Result<&'static ViewmodelMesh, ViewmodelError> {
+    let (cache, obj, mtl) = match kind {
+        ViewmodelKind::Ak102 => return ak47_mesh(),
+        ViewmodelKind::Saiga12 => return saiga12_mesh(),
+        ViewmodelKind::Makarov => (
+            &MAKAROV_MESH,
+            include_str!("../assets/models/makarov_pm/makarov_pm.obj"),
+            include_str!("../assets/models/makarov_pm/makarov_pm.mtl"),
+        ),
+        ViewmodelKind::DesertEagle => (
+            &DESERT_EAGLE_MESH,
+            include_str!("../assets/models/desert_eagle/desert_eagle.obj"),
+            include_str!("../assets/models/desert_eagle/desert_eagle.mtl"),
+        ),
+        ViewmodelKind::Mk14 => (
+            &MK14_MESH,
+            include_str!("../assets/models/mk14_ebr_hd/mk14_ebr_hd.obj"),
+            include_str!("../assets/models/mk14_ebr_hd/mk14_ebr_hd.mtl"),
+        ),
+    };
+    cache
+        .get_or_init(|| build_owner_firearm_mesh(obj, mtl))
+        .as_ref()
+        .map_err(|error| *error)
+}
+
+fn asset_triplet<'a>(
+    mut fields: impl Iterator<Item = &'a str>,
+) -> Result<[f32; 3], ViewmodelError> {
+    let mut out = [0.0_f32; 3];
+    for value in &mut out {
+        *value = fields
+            .next()
+            .ok_or(ViewmodelError::InvalidObjAsset)?
+            .parse()
+            .map_err(|_| ViewmodelError::InvalidObjAsset)?;
+        if !value.is_finite() {
+            return Err(ViewmodelError::InvalidObjAsset);
+        }
+    }
+    Ok(out)
+}
+
+/// Import the owner-authored geometry without altering the source OBJ/MTL.
+/// Named groups retain separate magazine/slide animation and wolf-paw anchors.
+fn build_owner_firearm_mesh(obj: &str, mtl: &str) -> Result<ViewmodelMesh, ViewmodelError> {
+    let mut colors = std::collections::BTreeMap::new();
+    let mut material = "";
+    for line in mtl.lines() {
+        let mut fields = line.split_whitespace();
+        match fields.next() {
+            Some("newmtl") => {
+                material = fields.next().ok_or(ViewmodelError::InvalidObjAsset)?;
+            }
+            Some("Kd") => {
+                let color = asset_triplet(fields)?;
+                if material.is_empty() || color.iter().any(|v| !(0.0..=1.0).contains(v)) {
+                    return Err(ViewmodelError::InvalidObjAsset);
+                }
+                colors.insert(material, color.map(|v| v * 0.8));
+            }
+            _ => {}
+        }
+    }
+
+    let mut vertices = Vec::new();
+    let mut triangles = Vec::new();
+    let mut grip = Vec::new();
+    let mut support = Vec::new();
+    let mut magazine = Vec::new();
+    let mut bolt = Vec::new();
+    let mut muzzle = Vec::new();
+    let mut object = "";
+    let mut material = "";
+    for line in obj.lines() {
+        let mut fields = line.split_whitespace();
+        match fields.next() {
+            Some("v") => {
+                if vertices.len() >= MAX_VIEWMODEL_TRIANGLES * 3 {
+                    return Err(ViewmodelError::OutputBufferTooSmall);
+                }
+                vertices.push(transform_ak102_source_vertex(asset_triplet(fields)?));
+            }
+            Some("o" | "g") => {
+                object = fields.next().ok_or(ViewmodelError::InvalidObjAsset)?;
+            }
+            Some("usemtl") => {
+                material = fields.next().ok_or(ViewmodelError::InvalidObjAsset)?;
+            }
+            Some("f") => {
+                let indices = fields
+                    .map(|token| parse_obj_vertex_index(token, vertices.len()))
+                    .collect::<Result<Vec<_>, _>>()?;
+                if indices.len() < 3 {
+                    return Err(ViewmodelError::InvalidObjAsset);
+                }
+                let base_color = *colors
+                    .get(material)
+                    .ok_or(ViewmodelError::InvalidObjAsset)?;
+                let part = match object {
+                    "magazine" => MeshPart::Magazine,
+                    "charging_handle" => MeshPart::Bolt,
+                    _ => MeshPart::Receiver,
+                };
+                for i in 1..indices.len() - 1 {
+                    if triangles.len() >= MAX_VIEWMODEL_TRIANGLES - BLACK_WOLF_ARM_TRIANGLES {
+                        return Err(ViewmodelError::OutputBufferTooSmall);
+                    }
+                    let points = [
+                        vertices[indices[0]],
+                        vertices[indices[i]],
+                        vertices[indices[i + 1]],
+                    ];
+                    match object {
+                        "pistol_grip" => grip.extend(points),
+                        "handguard_low" => support.extend(points),
+                        "magazine" => magazine.extend(points),
+                        "charging_handle" => bolt.extend(points),
+                        "barrel" | "muzzle" => muzzle.extend(points),
+                        _ => {}
+                    }
+                    triangles.push(MeshTriangle {
+                        points,
+                        base_color,
+                        part,
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let (mag_lo, mag_hi) = contact_bounds(&magazine)?;
+    let magazine_pivot = [(mag_lo[0] + mag_hi[0]) * 0.5, (mag_lo[1] + mag_hi[1]) * 0.5];
+    let (bolt_lo, bolt_hi) = contact_bounds(&bolt)?;
+    let (_, muzzle_hi) = contact_bounds(&muzzle)?;
+    let muzzle_face: Vec<_> = muzzle
+        .into_iter()
+        .filter(|point| point[0] >= muzzle_hi[0] - 0.012)
+        .collect();
+    let (face_lo, face_hi) = contact_bounds(&muzzle_face)?;
+    let rest = anchor_black_wolf_arms(&mut triangles, &grip, &support)?;
+    let (mag_x, _) = reload_reach(rest, [magazine_pivot[0], 0.0, 0.0], -0.34);
+    let (bolt_x, bolt_y) = reload_reach(
+        rest,
+        [
+            (bolt_lo[0] + bolt_hi[0]) * 0.5,
+            (bolt_lo[1] + bolt_hi[1]) * 0.5,
+            0.0,
+        ],
+        0.22,
+    );
+    if triangles.len() > MAX_VIEWMODEL_TRIANGLES {
+        return Err(ViewmodelError::OutputBufferTooSmall);
+    }
+
+    Ok(ViewmodelMesh {
+        triangles: triangles.into_boxed_slice(),
+        muzzle_socket: [
+            muzzle_hi[0],
+            (face_lo[1] + face_hi[1]) * 0.5,
+            (face_lo[2] + face_hi[2]) * 0.5,
+        ],
+        magazine_pivot,
+        support_magazine_shift_x: mag_x,
+        support_bolt_shift_x: bolt_x,
+        support_bolt_shift_y: bolt_y,
+    })
 }
 
 /// Append a box using T * Rz * S. The face indices are outward-facing CCW.
@@ -2121,28 +2320,33 @@ pub fn saiga12_viewmodel_triangle_count() -> Result<usize, ViewmodelError> {
 }
 
 pub fn fps_viewmodel_triangle_count() -> Result<usize, ViewmodelError> {
-    // The first session needs both immutable meshes for a single VBO budget.
+    fn budget(models: &[ViewmodelKind]) -> Result<usize, ViewmodelError> {
+        models.iter().try_fold(0, |max_count, &kind| {
+            Ok(max_count.max(selected_mesh(kind)?.triangles.len()))
+        })
+    }
+
     // Bound concurrent cold callers to one helper. It never sees JNI or GL.
     static COUNT: OnceLock<Result<usize, ViewmodelError>> = OnceLock::new();
     *COUNT.get_or_init(|| {
-        let worker = if cfg!(feature = "parallel-model-load")
-            && AK47_MESH.get().is_none()
-            && SAIGA12_MESH.get().is_none()
-        {
-            std::thread::Builder::new()
+        let models = &ViewmodelKind::ALL;
+        if !cfg!(feature = "parallel-model-load") {
+            return budget(models);
+        }
+        // The last source is larger than the other four combined.
+        let (first, second) = models.split_at(models.len().saturating_sub(1));
+        std::thread::scope(|scope| {
+            let worker = std::thread::Builder::new()
                 .name("wolf-model".into())
-                .spawn(saiga12_viewmodel_triangle_count)
-                .ok()
-        } else {
-            None
-        };
-        let first = ak47_viewmodel_triangle_count();
-        // Always join, even when the caller's asset failed. If spawning failed
-        // or the worker unwound, the same OnceLock supports synchronous retry.
-        let second = worker
-            .and_then(|job| job.join().ok())
-            .unwrap_or_else(saiga12_viewmodel_triangle_count);
-        Ok(first?.max(second?))
+                .spawn_scoped(scope, || budget(second))
+                .ok();
+            let left = budget(first);
+            // Always join. On spawn failure or unwind retry via the same caches.
+            let right = worker
+                .and_then(|job| job.join().ok())
+                .unwrap_or_else(|| budget(second));
+            Ok(left?.max(right?))
+        })
     })
 }
 
@@ -2301,6 +2505,14 @@ pub fn render_saiga12_viewmodel_gpu(
     render_mesh_viewmodel_gpu(saiga12_mesh()?, pose, output)
 }
 
+pub fn render_selected_viewmodel_gpu(
+    kind: ViewmodelKind,
+    pose: ViewmodelPose,
+    output: &mut [f32],
+) -> Result<usize, ViewmodelError> {
+    render_mesh_viewmodel_gpu(selected_mesh(kind)?, pose, output)
+}
+
 /// Fixed-step spring offsets for the held weapon rig.
 ///
 /// The world camera and aim ray stay immediate. Only the rifle/arms receive
@@ -2456,6 +2668,29 @@ pub fn bodycam_viewmodel_transform(
     pose: ViewmodelPose,
     lag: ViewmodelLagOffsets,
 ) -> Result<BodycamViewmodelTransform, ViewmodelError> {
+    bodycam_viewmodel_transform_for(
+        camera,
+        camera_roll,
+        camera_offset_x,
+        if active_saiga12 {
+            ViewmodelKind::Saiga12
+        } else {
+            ViewmodelKind::Ak102
+        },
+        pose,
+        lag,
+    )
+}
+
+pub fn bodycam_viewmodel_transform_for(
+    camera: CameraPose,
+    camera_roll: f32,
+    camera_offset_x: f32,
+    kind: ViewmodelKind,
+    pose: ViewmodelPose,
+    lag: ViewmodelLagOffsets,
+) -> Result<BodycamViewmodelTransform, ViewmodelError> {
+    let active_saiga12 = kind == ViewmodelKind::Saiga12;
     let values = [
         camera.position.x,
         camera.position.y,
@@ -2488,7 +2723,12 @@ pub fn bodycam_viewmodel_transform(
     let recoil = pose.recoil.clamp(0.0, 1.0);
     let bob_x = pose.bob_phase.sin() * 0.027;
     let bob_y = (pose.bob_phase * 2.0).sin() * 0.022;
-    let scale = if active_saiga12 { 0.62 } else { 0.78 };
+    let scale = match kind {
+        ViewmodelKind::Saiga12 => 0.62,
+        ViewmodelKind::Makarov | ViewmodelKind::DesertEagle => 0.78,
+        ViewmodelKind::Mk14 => 0.62,
+        ViewmodelKind::Ak102 => 0.78,
+    };
 
     let weapon_position = add3(
         add3(
@@ -2574,11 +2814,7 @@ pub fn bodycam_viewmodel_transform(
         1.0,
     ];
 
-    let mesh = if active_saiga12 {
-        saiga12_mesh()?
-    } else {
-        ak47_mesh()?
-    };
+    let mesh = selected_mesh(kind)?;
     let socket = mesh.muzzle_socket;
     let local_muzzle = Vec3::new(socket[0], socket[1], socket[2]);
     let muzzle_position = add3(
@@ -2768,16 +3004,16 @@ pub fn camera_pose_from_fps(
 #[cfg(test)]
 mod tests {
     #[test]
-    fn concurrent_asset_queries_agree_with_both_cached_streams() {
+    fn concurrent_asset_queries_agree_with_all_cached_streams() {
         let sizes = std::thread::scope(|scope| {
             let other = scope.spawn(fps_viewmodel_triangle_count);
             (fps_viewmodel_triangle_count(), other.join().unwrap())
         });
-        let expected = ak47_mesh()
-            .unwrap()
-            .triangles
-            .len()
-            .max(saiga12_mesh().unwrap().triangles.len());
+        let expected = ViewmodelKind::ALL
+            .into_iter()
+            .map(|kind| selected_mesh(kind).unwrap().triangles.len())
+            .max()
+            .unwrap();
         assert_eq!(sizes, (Ok(expected), Ok(expected)));
     }
 
@@ -3109,7 +3345,38 @@ mod tests {
             saiga_count > 0 && saiga_count <= MAX_VIEWMODEL_TRIANGLES,
             "Saiga-12 viewmodel has {saiga_count} triangles; Android budget is {MAX_VIEWMODEL_TRIANGLES}"
         );
-        assert_eq!(bridge_count, ak_count.max(saiga_count));
+        assert!(bridge_count >= ak_count.max(saiga_count));
+        assert!(bridge_count <= MAX_VIEWMODEL_TRIANGLES);
+    }
+
+    #[test]
+    fn owner_firearm_assets_render_with_wolf_arms_and_bounded_geometry() {
+        let required = fps_viewmodel_triangle_count().unwrap() * 3 * GPU_VIEWMODEL_VERTEX_STRIDE
+            + GPU_VIEWMODEL_METADATA_FLOATS;
+        let mut buffer = vec![0.0; required];
+        for (kind, source_count) in [
+            (ViewmodelKind::Makarov, 984),
+            (ViewmodelKind::DesertEagle, 1068),
+            (ViewmodelKind::Mk14, 6612),
+        ] {
+            let mesh = selected_mesh(kind).unwrap();
+            assert_eq!(
+                mesh.triangles.len(),
+                source_count + BLACK_WOLF_ARM_TRIANGLES
+            );
+            assert!(mesh.triangles.len() <= MAX_VIEWMODEL_TRIANGLES);
+            assert!(mesh.triangles.iter().any(|t| t.part == MeshPart::GripPaw));
+            assert!(mesh
+                .triangles
+                .iter()
+                .any(|t| t.part == MeshPart::SupportPaw));
+            assert!(mesh.triangles.iter().any(|t| t.part == MeshPart::Magazine));
+            assert!(mesh.triangles.iter().any(|t| t.part == MeshPart::Bolt));
+            let count =
+                render_selected_viewmodel_gpu(kind, ViewmodelPose::default(), &mut buffer).unwrap();
+            assert_eq!(count, mesh.triangles.len());
+            assert!(buffer.iter().all(|v| v.is_finite()));
+        }
     }
 
     #[test]
