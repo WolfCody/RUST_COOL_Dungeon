@@ -16,6 +16,7 @@ mod prison_boss_jni;
 mod room_placement_jni;
 mod rose_quest_jni;
 mod shadow_jni;
+mod surface_lighting_jni;
 mod surface_town_jni;
 mod viewmodel_jni;
 

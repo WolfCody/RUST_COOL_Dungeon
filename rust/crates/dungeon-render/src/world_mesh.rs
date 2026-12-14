@@ -10,10 +10,13 @@ use dungeon_core::terrain_height::{StairDirection, StairProfile};
 
 use dungeon_core::surface_town::surface_car_row;
 
+mod gallery;
 mod owner_art;
 mod surface_car;
 mod surface_inn;
+mod town;
 use surface_car::append_surface_car;
+pub use town::town_lights;
 
 #[cfg(test)]
 use surface_car::{CAR_GLASS, CAR_WHITE};
@@ -255,6 +258,7 @@ pub fn build_campaign_grid_mesh(
                 continue;
             }
 
+            let floor_start = vertices.len();
             if let Some(profile) = stair_profiles[index] {
                 append_staircase(&mut vertices, x, y, floor, profile)?;
             } else {
@@ -262,6 +266,9 @@ pub fn build_campaign_grid_mesh(
                 append_floor_detail(&mut vertices, x, y, floor, tile)?;
             }
             append_ceiling(&mut vertices, x, y, ceiling, ceiling_tint)?;
+            if surface_town {
+                crate::surface_lighting::paint_cell(&mut vertices[floor_start..], x, y, tile);
+            }
             if tile == 5 || tile == 6 {
                 let along_y = door_runs_along_y(&full_walls, solid, width, height, x, y);
                 let top = (floor + 2.54).min(ceiling - 0.06);
@@ -286,7 +293,8 @@ pub fn build_campaign_grid_mesh(
             let town_furniture = prop_candidate
                 && surface_town
                 && solid[index]
-                && (append_town_furniture(&mut vertices, x, y, floor, tile)?
+                && (town::append_furniture(&mut vertices, x, y, floor, tile)?
+                    || append_town_furniture(&mut vertices, x, y, floor, tile)?
                     || (surface_inn
                         && surface_inn::append_furniture(&mut vertices, x, y, floor, tile)?));
             if prop_candidate && !town_furniture {
@@ -326,18 +334,7 @@ pub fn build_campaign_grid_mesh(
             {
                 append_side_poster(&mut vertices, x, y, floor)?;
             }
-            // Decorative wall lanterns: no floor obstruction or dynamic lights.
-            if surface_town
-                && !solid[index]
-                && stair_profiles[index].is_none()
-                && ceiling - floor >= 2.4
-                && x == 17
-                && matches!(y, 13 | 15)
-                && full_walls[y * width + x - 1]
-            {
-                append_tavern_lantern(&mut vertices, x, y, floor)?;
-            }
-
+            let wall_start = vertices.len();
             let material = wall_color(render_tile);
             append_edge(
                 &mut vertices,
@@ -435,9 +432,22 @@ pub fn build_campaign_grid_mesh(
                     )?;
                 }
             }
+            if surface_town {
+                crate::surface_lighting::paint_cell(&mut vertices[wall_start..], x, y, tile);
+            }
         }
     }
 
+    if surface_town {
+        town::append_details(
+            &mut vertices,
+            height,
+            tile_types,
+            floor_heights,
+            &full_walls,
+        )?;
+        gallery::hang(&mut vertices, floor_heights, solid, &full_walls)?;
+    }
     if let Some(car_row) = car_row {
         let start = vertices.len();
         append_surface_car(&mut vertices, floor_heights[car_row * width + 10])?;
@@ -1307,7 +1317,7 @@ fn append_tavern_lantern(
     let x = x as f32;
     let y = y as f32 + 0.5;
     let iron = [0.12, 0.09, 0.06, PROP_MATERIAL];
-    let amber = [0.92, 0.56, 0.18, PROP_MATERIAL];
+    let amber = [0.92, 0.56, 0.18, town::GLOW];
     append_solid_box(
         vertices,
         [x + 0.02, y - 0.08, floor + 1.88],

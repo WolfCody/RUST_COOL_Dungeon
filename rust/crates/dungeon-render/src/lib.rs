@@ -8,5 +8,6 @@ pub mod billboard;
 pub mod camera;
 pub mod projection;
 pub mod raycast;
+pub mod surface_lighting;
 pub mod viewmodel;
 pub mod world_mesh;

@@ -215,7 +215,9 @@ const PLAYER_LANDING_X_INDEX: usize = PLAYER_GROUNDED_INDEX + 1;
 const PLAYER_LANDING_Y_INDEX: usize = PLAYER_LANDING_X_INDEX + 1;
 const CHASM_DARKNESS_INDEX: usize = PLAYER_LANDING_Y_INDEX + 1;
 const CHASM_DESTINATION_INDEX: usize = CHASM_DARKNESS_INDEX + 1;
-const OUTPUT_FLOATS: usize = CHASM_DESTINATION_INDEX + 1;
+const FLASHLIGHT_ORIGIN: usize = CHASM_DESTINATION_INDEX + 1;
+const FLASHLIGHT_RANGE: usize = FLASHLIGHT_ORIGIN + 3;
+const OUTPUT_FLOATS: usize = FLASHLIGHT_RANGE + 1;
 // Reserve 0 for "no geometry yet" and keep revisions exactly representable as f32.
 const MAX_WEAPON_GEOMETRY_REVISION: u32 = 1 << f32::MANTISSA_DIGITS;
 const TRACER_LIFETIME_SECONDS: f32 = 0.075;
@@ -2032,6 +2034,42 @@ impl AndroidFpsSession {
         self.shell_casings.retain(|casing| casing.remaining > 0.0);
     }
 
+    /// The foreground rig uses its own depth pass. Its unprojected light socket
+    /// can sit behind a wall or below our feet when the camera points down.
+    /// Keep the socket on the same screen ray but inside the player's clearance.
+    fn flashlight_sample(
+        &self,
+        camera: RenderCameraState,
+        lens: CameraVec3,
+        direction: CameraVec3,
+    ) -> Option<[f32; 4]> {
+        let basis = camera.pose.basis();
+        let (sin, cos) = camera.roll_radians.sin_cos();
+        let offset = |right, up| (cos * right - sin * up) * camera.offset_x;
+        let eye = CameraVec3::new(
+            camera.pose.position.x + offset(basis.right.x, basis.up.x),
+            camera.pose.position.y + offset(basis.right.y, basis.up.y),
+            camera.pose.position.z + offset(basis.right.z, basis.up.z),
+        );
+        let origin = project_muzzle_to_near_camera_plane(eye, lens, 0.12).ok()?;
+        let ray = AimRay {
+            origin,
+            direction: Vec3::new(direction.x, direction.y, direction.z),
+        };
+        let range = world_surface_distance(
+            &self.height_field,
+            self.width,
+            self.height,
+            &self.solid,
+            &self.tile_types,
+            ray,
+            16.0,
+        )
+        .ok()?
+        .unwrap_or(16.0);
+        Some([origin.x, origin.y, origin.z, range])
+    }
+
     fn state_snapshot(&self) -> [jfloat; OUTPUT_FLOATS] {
         let _world_identity = (self.world_seed, self.depth, self.branch);
         let controller = self.runtime.player_controller();
@@ -2207,6 +2245,15 @@ impl AndroidFpsSession {
         ) {
             snapshot[VIEWMODEL_MATRIX_START..VIEWMODEL_MATRIX_START + VIEWMODEL_MATRIX_FLOATS]
                 .copy_from_slice(&transform.matrix);
+            if self.flashlight_enabled {
+                if let Some(sample) = self.flashlight_sample(
+                    render_camera,
+                    transform.flashlight_position,
+                    transform.flashlight_direction,
+                ) {
+                    snapshot[FLASHLIGHT_ORIGIN..=FLASHLIGHT_RANGE].copy_from_slice(&sample);
+                }
+            }
         }
 
         if let Some(frame) = frame {
@@ -6044,7 +6091,33 @@ mod tests {
         assert_eq!(MAX_RENDERED_CASINGS, 12);
         assert_eq!(CASING_RENDER_DATA_STRIDE, 8);
         assert_eq!(WEAPON_GEOMETRY_REVISION_INDEX, 3_029);
-        assert_eq!(OUTPUT_FLOATS, 3_035);
+        assert_eq!(FLASHLIGHT_ORIGIN, 3_035);
+        assert_eq!(FLASHLIGHT_RANGE, 3_038);
+        assert_eq!(OUTPUT_FLOATS, 3_039);
+    }
+
+    #[test]
+    fn flashlight_keeps_a_downward_lens_above_ground_and_stops_at_surfaces() {
+        let session = test_session();
+        let mut camera = session.render_camera_state().unwrap();
+        camera.pose.position = CameraVec3::new(2.5, 2.5, 0.55);
+        let beam = session
+            .flashlight_sample(
+                camera,
+                CameraVec3::new(2.5, 2.5, -1.45),
+                CameraVec3::new(0.0, 0.0, -1.0),
+            )
+            .unwrap();
+        assert!((beam[2] - 0.43).abs() < 0.001);
+        assert!((beam[2] - beam[3]).abs() < 0.001);
+        let wall = session
+            .flashlight_sample(
+                camera,
+                CameraVec3::new(0.5, 2.5, 0.55),
+                CameraVec3::new(-1.0, 0.0, 0.0),
+            )
+            .unwrap();
+        assert!((wall[0] - wall[3] - 1.0).abs() < 0.001);
     }
 
     #[test]
@@ -6053,6 +6126,7 @@ mod tests {
         let before = session.state_snapshot();
 
         assert_eq!(before[FLASHLIGHT_ENABLED_INDEX], 0.0);
+        assert_eq!(before[FLASHLIGHT_RANGE], 0.0);
         assert!(before[BACKPACK_CAPACITY_INDEX].is_finite());
         assert_eq!(before[BACKPACK_ITEM_COUNT_INDEX], 0.0);
 
@@ -6072,7 +6146,10 @@ mod tests {
             )
             .unwrap();
 
-        assert_eq!(session.state_snapshot()[FLASHLIGHT_ENABLED_INDEX], 1.0);
+        let lit = session.state_snapshot();
+        assert_eq!(lit[FLASHLIGHT_ENABLED_INDEX], 1.0);
+        assert!(lit[FLASHLIGHT_ORIGIN + 2] > 0.0);
+        assert!(lit[FLASHLIGHT_RANGE] > 0.0 && lit[FLASHLIGHT_RANGE] < 16.0);
         assert_eq!(FLASHLIGHT_ENABLED_INDEX, 452);
         assert_eq!(BACKPACK_CAPACITY_INDEX, 453);
         assert_eq!(BACKPACK_ITEM_COUNT_INDEX, 454);
@@ -6128,7 +6205,9 @@ mod tests {
         assert_eq!(STATUS_HEX_INDEX, 2_922);
         assert_eq!(STATUS_DEGRADE_INDEX, 2_923);
         assert_eq!(WEAPON_GEOMETRY_REVISION_INDEX, 3_029);
-        assert_eq!(OUTPUT_FLOATS, 3_035);
+        assert_eq!(FLASHLIGHT_ORIGIN, 3_035);
+        assert_eq!(FLASHLIGHT_RANGE, 3_038);
+        assert_eq!(OUTPUT_FLOATS, 3_039);
     }
 
     #[test]
