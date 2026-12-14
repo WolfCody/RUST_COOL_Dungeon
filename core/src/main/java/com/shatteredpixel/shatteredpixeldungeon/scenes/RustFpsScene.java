@@ -3242,7 +3242,15 @@ public final class RustFpsScene extends PixelScene {
             drawLabel(batch, font, "HP " + hp + "/" + maxHp, textX, plateY + plateH * 0.82f,
                     readoutWidth, Align.left);
             int reserve = (int)state[RustFpsBridge.RESERVE_AMMO];
-            String ammo = (state[RustFpsBridge.ACTIVE_WEAPON] > 0.5f ? "SAIGA-12" : "AK-102")
+            String weaponName;
+            switch ((int)state[RustFpsBridge.ACTIVE_WEAPON]) {
+                case 1: weaponName = "SAIGA-12"; break;
+                case 2: weaponName = "PM"; break;
+                case 3: weaponName = "DESERT EAGLE"; break;
+                case 4: weaponName = "MK14 EBR"; break;
+                default: weaponName = "AK-102"; break;
+            }
+            String ammo = weaponName
                     + " " + magazine + "/" + (reserve >= 65_000 ? "INF" : Integer.toString(reserve));
             font.getData().setScale(uiScale * 0.80f);
             font.setColor(0.84f, 0.75f, 0.54f, 1.0f);

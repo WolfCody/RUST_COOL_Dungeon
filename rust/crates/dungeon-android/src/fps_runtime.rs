@@ -11,7 +11,10 @@ use dungeon_core::grid::GridSize;
 use dungeon_core::inventory::{Inventory, ItemStack};
 use dungeon_core::terrain_height::{HeightField, StairDirection, StairProfile};
 use dungeon_fps::clock::FixedStepClock;
-use dungeon_fps::weapon::{AK102_GAMEPLAY_PROFILE, SAIGA12_GAMEPLAY_PROFILE};
+use dungeon_fps::weapon::{
+    AK102_GAMEPLAY_PROFILE, DESERT_EAGLE_GAMEPLAY_PROFILE, MAKAROV_GAMEPLAY_PROFILE,
+    MK14_GAMEPLAY_PROFILE, SAIGA12_GAMEPLAY_PROFILE,
+};
 use dungeon_fps::{
     AimRay, CombatProfile, ControlInput, ControllerConfig, EnemyAttackStyle, EnemyBrain,
     EnemyConfig, EnemyMode, EnemyStatusEffect, FpsEnemySense, FpsEnemyUnit, FpsRuntime,
@@ -24,9 +27,9 @@ use dungeon_render::billboard::{
 use dungeon_render::camera::{CameraEffects, CameraPose, Vec3 as CameraVec3};
 use dungeon_render::raycast::GridRaycaster;
 use dungeon_render::viewmodel::{
-    bodycam_viewmodel_transform, fps_viewmodel_triangle_count, render_ak47_viewmodel_gpu,
-    render_saiga12_viewmodel_gpu, BodycamViewmodelLag, ViewmodelLagOffsets, ViewmodelPose,
-    GPU_VIEWMODEL_METADATA_FLOATS, GPU_VIEWMODEL_VERTEX_STRIDE,
+    bodycam_viewmodel_transform_for, fps_viewmodel_triangle_count, render_selected_viewmodel_gpu,
+    BodycamViewmodelLag, ViewmodelKind, ViewmodelLagOffsets, ViewmodelPose,
+    GPU_VIEWMODEL_METADATA_FLOATS, GPU_VIEWMODEL_VERTEX_STRIDE, MAX_VIEWMODEL_TRIANGLES,
 };
 use dungeon_render::world_mesh::{build_campaign_grid_mesh, WorldMesh};
 use jni::objects::{JBooleanArray, JClass, JFloatArray, JIntArray, JString};
@@ -404,9 +407,9 @@ struct AndroidFpsSession {
     exit_cell: Option<usize>,
     exit_triggered: bool,
     runtime: FpsRuntime,
-    /// Stored off-hand weapon state; magazine/reserve survive weapon swaps.
-    saiga12_weapon: WeaponState,
-    active_weapon_saiga: bool,
+    /// Independent session-local weapon states; magazine/reserve survive swaps.
+    weapon_slots: [WeaponState; 5],
+    active_weapon: ViewmodelKind,
     clock: FixedStepClock,
     pending_look_x: f32,
     pending_look_y: f32,
@@ -457,7 +460,7 @@ struct AndroidFpsSession {
     world_mesh_revision: u64,
     surface_vehicle: Option<surface_vehicle::SurfaceVehicle>,
     gpu_weapon_vertices: Vec<f32>,
-    gpu_weapon_key: Option<(bool, [u32; 2])>,
+    gpu_weapon_key: Option<(ViewmodelKind, [u32; 2])>,
     gpu_weapon_revision: u32,
     viewmodel_lag: BodycamViewmodelLag,
     flashlight_enabled: bool,
@@ -775,8 +778,17 @@ impl AndroidFpsSession {
         let player_health = FpsTargetState::new(1, CharacterVitals::new(player_hp, player_max_hp));
         let weapon = WeaponState::new(AK102_GAMEPLAY_PROFILE, 30, u16::MAX)
             .map_err(|error| error.to_string())?;
-        let saiga12_weapon =
-            WeaponState::new(SAIGA12_GAMEPLAY_PROFILE, 8, 40).map_err(|error| error.to_string())?;
+        let weapon_slots = [
+            weapon,
+            WeaponState::new(SAIGA12_GAMEPLAY_PROFILE, 8, 40)
+                .map_err(|error| error.to_string())?,
+            WeaponState::new(MAKAROV_GAMEPLAY_PROFILE, 8, 48)
+                .map_err(|error| error.to_string())?,
+            WeaponState::new(DESERT_EAGLE_GAMEPLAY_PROFILE, 7, 28)
+                .map_err(|error| error.to_string())?,
+            WeaponState::new(MK14_GAMEPLAY_PROFILE, 20, 60)
+                .map_err(|error| error.to_string())?,
+        ];
         if enemy_spawns.len() > MAX_RENDERED_ENEMIES {
             return Err(format!(
                 "FPS arena supports at most {MAX_RENDERED_ENEMIES} enemies"
@@ -890,7 +902,7 @@ impl AndroidFpsSession {
             .checked_mul(3 * GPU_VIEWMODEL_VERTEX_STRIDE)
             .and_then(|count| count.checked_add(GPU_VIEWMODEL_METADATA_FLOATS))
             .ok_or_else(|| "FPS GPU viewmodel vertex buffer size overflow".to_owned())?;
-        if gpu_weapon_floats == 0 || gpu_weapon_floats > 140_000 {
+        if gpu_weapon_floats == 0 || gpu_weapon_floats > MAX_VIEWMODEL_TRIANGLES * 3 * GPU_VIEWMODEL_VERTEX_STRIDE + GPU_VIEWMODEL_METADATA_FLOATS {
             return Err("FPS GPU viewmodel exceeds its vertex budget".to_owned());
         }
 
@@ -929,8 +941,8 @@ impl AndroidFpsSession {
             exit_cell,
             exit_triggered: false,
             runtime,
-            saiga12_weapon,
-            active_weapon_saiga: false,
+            weapon_slots,
+            active_weapon: ViewmodelKind::Ak102,
             clock: FixedStepClock::new(SIMULATION_HZ, MAX_FRAME_SECONDS, MAX_STEPS_PER_FRAME)
                 .map_err(|error| error.to_string())?,
             pending_look_x: 0.0,
@@ -990,24 +1002,33 @@ impl AndroidFpsSession {
         &mut self,
         pose: ViewmodelPose,
     ) -> Result<bool, dungeon_render::viewmodel::ViewmodelError> {
-        let key = (self.active_weapon_saiga, pose.gpu_geometry_key()?);
+        let key = (self.active_weapon, pose.gpu_geometry_key()?);
         if self.gpu_weapon_key == Some(key) {
             return Ok(false);
         }
-        if self.active_weapon_saiga {
-            render_saiga12_viewmodel_gpu(pose, &mut self.gpu_weapon_vertices)?;
-        } else {
-            render_ak47_viewmodel_gpu(pose, &mut self.gpu_weapon_vertices)?;
-        }
+        render_selected_viewmodel_gpu(self.active_weapon, pose, &mut self.gpu_weapon_vertices)?;
         self.gpu_weapon_key = Some(key);
         self.gpu_weapon_revision = self.gpu_weapon_revision % MAX_WEAPON_GEOMETRY_REVISION + 1;
         Ok(true)
     }
 
     fn switch_weapon(&mut self) {
-        let previous = self.runtime.replace_weapon(self.saiga12_weapon);
-        self.saiga12_weapon = previous;
-        self.active_weapon_saiga = !self.active_weapon_saiga;
+        self.select_weapon(self.active_weapon.next());
+    }
+
+    fn select_weapon(&mut self, kind: ViewmodelKind) {
+        if kind == self.active_weapon {
+            return;
+        }
+        let previous = self.runtime.replace_weapon(self.weapon_slots[kind as usize]);
+        self.weapon_slots[self.active_weapon as usize] = previous;
+        self.active_weapon = kind;
+        self.runtime.set_weapon_damage(match kind {
+            ViewmodelKind::Ak102 | ViewmodelKind::Saiga12 => 18,
+            ViewmodelKind::Makarov => 12,
+            ViewmodelKind::DesertEagle => 32,
+            ViewmodelKind::Mk14 => 26,
+        });
         self.pending_reload = false;
         self.last_reload_progress = 0.0;
         self.frame_event_flags = 0;
@@ -1530,11 +1551,11 @@ impl AndroidFpsSession {
             bolt_cycle: (self.bolt_cycle_remaining / BOLT_CYCLE_SECONDS).clamp(0.0, 1.0),
             muzzle_flash: (self.muzzle_flash_remaining / MUZZLE_FLASH_SECONDS).clamp(0.0, 1.0),
         };
-        let transform = bodycam_viewmodel_transform(
+        let transform = bodycam_viewmodel_transform_for(
             camera,
             camera_roll,
             camera_offset_x,
-            self.active_weapon_saiga,
+            self.active_weapon,
             pose,
             self.viewmodel_lag.offsets(),
         )
@@ -1788,18 +1809,18 @@ impl AndroidFpsSession {
                 self.frame_event_flags |= EVENT_WEAPON_JAMMED;
             }
             if let Some(shot) = frame.weapon.shot {
-                self.frame_event_flags |= if self.active_weapon_saiga {
+                self.frame_event_flags |= if self.active_weapon == ViewmodelKind::Saiga12 {
                     EVENT_SAIGA_SHOT
                 } else {
                     EVENT_SHOT
                 };
                 self.casing_events.push((
-                    if self.active_weapon_saiga {
+                    if self.active_weapon == ViewmodelKind::Saiga12 {
                         0.205
                     } else {
                         0.155
                     },
-                    if self.active_weapon_saiga {
+                    if self.active_weapon == ViewmodelKind::Saiga12 {
                         EVENT_SHOTGUN_HULL
                     } else {
                         EVENT_RIFLE_CASING
@@ -2187,7 +2208,7 @@ impl AndroidFpsSession {
         snapshot[BOLT_CYCLE_INDEX] = bolt_cycle;
         snapshot[MUZZLE_FLASH_INDEX] = muzzle_flash;
         snapshot[WEAPON_GEOMETRY_REVISION_INDEX] = self.gpu_weapon_revision as f32;
-        snapshot[ACTIVE_WEAPON_INDEX] = self.active_weapon_saiga as u8 as f32;
+        snapshot[ACTIVE_WEAPON_INDEX] = self.active_weapon as u8 as f32;
         snapshot[PLAYER_FLOOR_HEIGHT_INDEX] = controller.floor_height();
         snapshot[PLAYER_GROUNDED_INDEX] = u8::from(controller.grounded()) as f32;
         let landing = self.frame_landing.unwrap_or(Vec2::new(-1.0, -1.0));
@@ -2235,11 +2256,11 @@ impl AndroidFpsSession {
             bolt_cycle,
             muzzle_flash,
         };
-        if let Ok(transform) = bodycam_viewmodel_transform(
+        if let Ok(transform) = bodycam_viewmodel_transform_for(
             render_camera.pose,
             render_camera.roll_radians,
             render_camera.offset_x,
-            self.active_weapon_saiga,
+            self.active_weapon,
             viewmodel_pose,
             render_camera.viewmodel_lag,
         ) {
@@ -3681,7 +3702,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
 fn is_valid_gpu_weapon_output_len(output_len: usize) -> bool {
     let triangle_stride = 3 * GPU_VIEWMODEL_VERTEX_STRIDE;
     output_len > GPU_VIEWMODEL_METADATA_FLOATS
-        && output_len <= 140_000
+        && output_len <= MAX_VIEWMODEL_TRIANGLES * triangle_stride + GPU_VIEWMODEL_METADATA_FLOATS
         && (output_len - GPU_VIEWMODEL_METADATA_FLOATS) % triangle_stride == 0
 }
 
@@ -4733,7 +4754,10 @@ mod tests {
         ));
         assert!(!is_valid_gpu_weapon_output_len(expected - 1));
         assert!(!is_valid_gpu_weapon_output_len(expected + 1));
-        assert!(!is_valid_gpu_weapon_output_len(140_001));
+        assert!(!is_valid_gpu_weapon_output_len(
+            (MAX_VIEWMODEL_TRIANGLES + 1) * 3 * GPU_VIEWMODEL_VERTEX_STRIDE
+                + GPU_VIEWMODEL_METADATA_FLOATS
+        ));
         assert!(!is_valid_gpu_weapon_output_len(
             1_024 * 3 * GPU_VIEWMODEL_VERTEX_STRIDE
         ));
@@ -5791,11 +5815,37 @@ mod tests {
         assert_eq!(saiga.reserve(), 40);
         assert_eq!(session.state_snapshot()[ACTIVE_WEAPON_INDEX], 1.0);
 
-        session.switch_weapon();
+        session.select_weapon(ViewmodelKind::Ak102);
         let ak_after = session.runtime.weapon();
         assert_eq!(ak_after.magazine(), 30);
         assert_eq!(ak_after.reserve(), u16::MAX);
         assert_eq!(session.state_snapshot()[ACTIVE_WEAPON_INDEX], 0.0);
+    }
+
+    #[test]
+    fn all_five_firearms_cycle_with_independent_ammo_and_meshes() {
+        let mut session = test_session();
+        for (kind, magazine) in [
+            (ViewmodelKind::Saiga12, 8),
+            (ViewmodelKind::Makarov, 8),
+            (ViewmodelKind::DesertEagle, 7),
+            (ViewmodelKind::Mk14, 20),
+            (ViewmodelKind::Ak102, 30),
+        ] {
+            session.switch_weapon();
+            assert_eq!(session.active_weapon, kind);
+            assert_eq!(session.runtime.weapon().magazine(), magazine);
+            assert_eq!(session.state_snapshot()[ACTIVE_WEAPON_INDEX], kind as u8 as f32);
+            assert!(session.update_gpu_weapon_mesh(ViewmodelPose::default()).unwrap());
+            assert!(!session.update_gpu_weapon_mesh(ViewmodelPose::default()).unwrap());
+        }
+        session.select_weapon(ViewmodelKind::Makarov);
+        let before = session.runtime.weapon().reserve();
+        assert_eq!(session.runtime.add_reserve_ammo(3), 3);
+        session.select_weapon(ViewmodelKind::DesertEagle);
+        assert_eq!(session.runtime.weapon().reserve(), 28);
+        session.select_weapon(ViewmodelKind::Makarov);
+        assert_eq!(session.runtime.weapon().reserve(), before + 3);
     }
 
     #[test]
@@ -6274,7 +6324,7 @@ mod tests {
 
         // Revisions travel in an f32 and never round into one another.
         session.gpu_weapon_revision = MAX_WEAPON_GEOMETRY_REVISION;
-        session.switch_weapon();
+        session.select_weapon(ViewmodelKind::Ak102);
         assert!(session.update_gpu_weapon_mesh(idle).unwrap());
         assert_eq!(
             session.state_snapshot()[WEAPON_GEOMETRY_REVISION_INDEX],

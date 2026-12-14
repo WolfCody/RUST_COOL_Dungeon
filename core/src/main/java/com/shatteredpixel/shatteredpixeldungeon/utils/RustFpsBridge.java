@@ -146,7 +146,7 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int GPU_VERTEX_STRIDE = 12;
     public static final int DOOR_PANEL_FLOAT_STRIDE = 6;
     /** Must match dungeon-render::viewmodel::MAX_VIEWMODEL_TRIANGLES. */
-    public static final int MAX_VIEWMODEL_TRIANGLES = 4_096;
+    public static final int MAX_VIEWMODEL_TRIANGLES = 8_192;
     /** Three model-space floats follow the GPU vertices: the exact AK muzzle socket XYZ. */
     public static final int GPU_VIEWMODEL_METADATA_FLOATS = 3;
 
