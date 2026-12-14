@@ -62,6 +62,7 @@ import com.shatteredpixel.shatteredpixeldungeon.levels.SurfaceTownLevel;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.Shopkeeper;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.TownResident;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.TownServices;
+import com.shatteredpixel.shatteredpixeldungeon.utils.TownJukebox;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RoseQuest;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndRoseVignette;
 import com.shatteredpixel.shatteredpixeldungeon.levels.SewerLevel;
@@ -172,7 +173,7 @@ public final class RustFpsScene extends PixelScene {
     private RuntimeException runtimeFailure;
     private boolean previousMusicEnabled;
     private boolean musicStateCaptured;
-    private boolean townMusicActive;
+    private TownJukebox townJukebox;
     private boolean campaignStateSynced;
     private float lastCampaignWorldX;
     private float lastCampaignWorldY;
@@ -606,8 +607,8 @@ public final class RustFpsScene extends PixelScene {
         super.create();
         com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.create: after super.create");
 
-        // Combat FPS retains its world-only audio. The safe surface settlement
-        // is the only exception, using the same music as its 2D scene.
+        // Combat FPS retains its world-only audio. In town, the speaker
+        // provides the same local music source as its 2D scene.
         previousMusicEnabled = Music.INSTANCE.isEnabled();
         musicStateCaptured = true;
         Music.INSTANCE.end();
@@ -660,9 +661,8 @@ public final class RustFpsScene extends PixelScene {
         addToBack(frameLayer);
 
         if (activeLevelSnapshot != null && Dungeon.level instanceof SurfaceTownLevel) {
-            townMusicActive = true;
-            Music.INSTANCE.enable(previousMusicEnabled);
-            Dungeon.level.playLevelMusic();
+            TownJukebox source = ((SurfaceTownLevel) Dungeon.level).jukebox();
+            if (source.cell() >= 0) townJukebox = source;
         }
 
         // The default LibGDX BitmapFont is ASCII-only. Use the project's
@@ -720,6 +720,7 @@ public final class RustFpsScene extends PixelScene {
 
     @Override
     public void onPause() {
+        if (townJukebox != null) townJukebox.pause();
         clearInputState();
         if (drivingSurfaceCar) stopSurfaceDrive(false);
         super.onPause();
@@ -1250,6 +1251,7 @@ public final class RustFpsScene extends PixelScene {
     private static final int INTERACTION_CAR = 9;
     private static final int INTERACTION_DUNGEON_UI = 10;
     private static final int INTERACTION_DARTS = 11;
+    private static final int INTERACTION_JUKEBOX = 12;
 
     private static final class FpsInteractionTarget {
         final int cell;
@@ -1337,6 +1339,9 @@ public final class RustFpsScene extends PixelScene {
             return null;
         }
 
+        if (townJukebox != null && townJukebox.reachable(cell, Dungeon.hero.pos)) {
+            return new FpsInteractionTarget(cell, INTERACTION_JUKEBOX, townJukebox.actionText(), null);
+        }
         if (level instanceof SurfaceTownLevel && level.map[cell] == Terrain.WALL
                 && TavernDarts.nativeAtBoard(level.width(), level.height(), Dungeon.hero.pos, cell)) {
             return new FpsInteractionTarget(cell, INTERACTION_DARTS, townText("darts"), null);
@@ -1438,6 +1443,12 @@ public final class RustFpsScene extends PixelScene {
 
         if (target.kind == INTERACTION_DUNGEON_UI) {
             return openLegacyDungeonInteraction(target);
+        }
+        if (target.kind == INTERACTION_JUKEBOX) {
+            if (townJukebox == null || !townJukebox.reachable(target.cell, Dungeon.hero.pos)) return false;
+            townJukebox.toggle();
+            showFpsHudFeedback(townJukebox.statusText());
+            return true;
         }
         if (target.kind == INTERACTION_DARTS) {
             clearInputState();
@@ -2041,6 +2052,9 @@ public final class RustFpsScene extends PixelScene {
             showFpsHudFeedback(vehicleText("unavailable"));
             return;
         }
+        if (townJukebox != null) {
+            townJukebox.listen(vehicleFrame[0], vehicleFrame[1], vehicleFrame[RustFpsBridge.VEHICLE_CAMERA_YAW]);
+        }
         if (audio != null) audio.updateVehicle(true, vehicleFrame[RustFpsBridge.VEHICLE_SPEED],
                 vehicleFrame[RustFpsBridge.VEHICLE_TOP_SPEED], carShownBrake ? 0f : carShownPedal,
                 vehicleFrame[RustFpsBridge.VEHICLE_IMPACT] != 0f);
@@ -2280,7 +2294,7 @@ public final class RustFpsScene extends PixelScene {
                             if (bridge == null || launchFpsAfterGeneratedFloor) {
                                 return;
                             }
-                        } else {
+                        } else if (target.kind != INTERACTION_JUKEBOX) {
                             // Push heap/terrain changes through the original campaign
                             // snapshot so Rust's world mesh and item billboards refresh.
                             syncCampaignChangesToRust(endX, endY);
@@ -2295,6 +2309,10 @@ public final class RustFpsScene extends PixelScene {
                 lastCampaignWorldY = endY;
                 campaignPositionInitialized = true;
             }
+            if (townJukebox != null && !Game.switchingScene()) {
+                townJukebox.listen(state[RustFpsBridge.PLAYER_X], state[RustFpsBridge.PLAYER_Y],
+                        state[RustFpsBridge.PLAYER_YAW]);
+            }
             updateInteractionLabel(state);
             markEarlyFrame("campaign sync and interaction complete");
 
@@ -2302,6 +2320,7 @@ public final class RustFpsScene extends PixelScene {
             // Rust for gameplay collision, hitscan and enemy line-of-sight only.
         } catch (RuntimeException error) {
             runtimeFailure = error;
+            if (townJukebox != null) townJukebox.pause();
             if (Gdx.app != null) {
                 Gdx.app.error("RustFpsScene", "Campaign FPS update failed", error);
             }
@@ -2962,6 +2981,7 @@ public final class RustFpsScene extends PixelScene {
                 } catch (RuntimeException error) {
                     runtimeFailure = error;
                     if (drivingSurfaceCar && audio != null) audio.suspendVehicle();
+                    if (townJukebox != null) townJukebox.pause();
                     Gdx.app.error("RustFpsScene", "FPS GPU render failed", error);
                     drawFailure(width, height);
                     return;
@@ -3965,12 +3985,9 @@ public final class RustFpsScene extends PixelScene {
             bridge = null;
         }
         RustGameModeBridge.leaveFpsMode();
+        if (townJukebox != null) townJukebox.detach();
         if (musicStateCaptured) {
-            if (townMusicActive) {
-                Music.INSTANCE.end();
-                townMusicActive = false;
-            }
-            Music.INSTANCE.enable(previousMusicEnabled);
+            Music.INSTANCE.enable(townJukebox == null ? previousMusicEnabled : SPDSettings.music());
             musicStateCaptured = false;
         }
         super.destroy();

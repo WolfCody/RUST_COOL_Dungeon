@@ -71,6 +71,7 @@ import com.shatteredpixel.shatteredpixeldungeon.journal.Journal;
 import com.shatteredpixel.shatteredpixeldungeon.journal.Notes;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
 import com.shatteredpixel.shatteredpixeldungeon.levels.RegularLevel;
+import com.shatteredpixel.shatteredpixeldungeon.levels.SurfaceTownLevel;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Terrain;
 import com.shatteredpixel.shatteredpixeldungeon.levels.rooms.Room;
 import com.shatteredpixel.shatteredpixeldungeon.levels.rooms.secret.SecretRoom;
@@ -113,6 +114,7 @@ import com.shatteredpixel.shatteredpixeldungeon.ui.Toast;
 import com.shatteredpixel.shatteredpixeldungeon.ui.Toolbar;
 import com.shatteredpixel.shatteredpixeldungeon.ui.Window;
 import com.shatteredpixel.shatteredpixeldungeon.utils.GLog;
+import com.shatteredpixel.shatteredpixeldungeon.utils.TownJukebox;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndBag;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndGame;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndHero;
@@ -204,6 +206,7 @@ public class GameScene extends PixelScene {
 	private Group healthIndicators;
 
 	private InventoryPane inventory;
+	private TownJukebox townJukebox;
 	private static boolean invVisible = true;
 
 	private Toolbar toolbar;
@@ -228,6 +231,10 @@ public class GameScene extends PixelScene {
 		}
 
 		Dungeon.level.playLevelMusic();
+		if (Dungeon.level instanceof SurfaceTownLevel) {
+			TownJukebox source = ((SurfaceTownLevel) Dungeon.level).jukebox();
+			if (source.cell() >= 0) townJukebox = source;
+		}
 
 		SPDSettings.lastClass(Dungeon.hero.heroClass.ordinal());
 		
@@ -371,6 +378,11 @@ public class GameScene extends PixelScene {
 
 		for( CustomTilemap visual : Dungeon.level.customWalls){
 			addCustomWall(visual);
+		}
+		if (townJukebox != null) {
+			Image speaker = new Image("sprites/wolf_haven_jukebox.png");
+			speaker.point(DungeonTilemap.tileToWorld(townJukebox.cell()));
+			customTiles.add(speaker);
 		}
 		com.watabou.utils.RuntimeDiagnostics.mark("GameScene.create: terrain effects, fog and selectors ready");
 		
@@ -814,7 +826,8 @@ public class GameScene extends PixelScene {
 	}
 
 	public void destroy() {
-		
+		if (townJukebox != null) townJukebox.detach();
+
 		//tell the actor thread to finish, then wait for it to complete any actions it may be doing.
 		if (!waitForActorThread( 4500, true )){
 			Throwable t = new Throwable();
@@ -855,6 +868,7 @@ public class GameScene extends PixelScene {
 	
 	@Override
 	public synchronized void onPause() {
+		if (townJukebox != null) townJukebox.pause();
 		try {
 			if (!Dungeon.hero.ready) waitForActorThread(500, false);
 			Dungeon.saveAll();
@@ -901,6 +915,12 @@ public class GameScene extends PixelScene {
 		}
 
 		super.update();
+
+		if (townJukebox != null && Dungeon.level instanceof SurfaceTownLevel && !Game.switchingScene()) {
+			int cell = Dungeon.hero.pos;
+			int width = Dungeon.level.width();
+			townJukebox.listen(cell % width + 0.5f, cell / width + 0.5f, 0f);
+		}
 
 		if (notifyDelay > 0) notifyDelay -= Game.elapsed;
 
@@ -1828,6 +1848,12 @@ public class GameScene extends PixelScene {
 	private static final CellSelector.Listener defaultCellListener = new CellSelector.Listener() {
 		@Override
 		public void onSelect( Integer cell ) {
+			if (cell != null && scene != null && scene.townJukebox != null
+					&& scene.townJukebox.reachable(cell, Dungeon.hero.pos)) {
+				scene.townJukebox.toggle();
+				GLog.i(scene.townJukebox.statusText());
+				return;
+			}
 			if (Dungeon.hero.handle( cell )) {
 				Dungeon.hero.next();
 			}

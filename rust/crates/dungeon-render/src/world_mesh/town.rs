@@ -6,7 +6,10 @@ use super::{
     append_profile, append_quad, append_solid_box, append_vertex, ring, WorldMeshError,
     PROP_MATERIAL, WORLD_VERTEX_STRIDE,
 };
-use dungeon_core::surface_town::{surface_car_row, WIDTH};
+use dungeon_core::{
+    surface_town::{surface_car_row, WIDTH},
+    town_jukebox::Speaker,
+};
 
 type Color = [f32; 4];
 type Point = [f32; 3];
@@ -142,6 +145,69 @@ pub(super) fn append_details(
             [0.04, 0.19, 0.09, PROP_MATERIAL],
         )?;
         guide.write(v, "← ПЯТЁРОЧКА", 0.080, 0., [0.9, 0.83, 0.65, GLOW])?;
+    }
+    if let Some(speaker) = Speaker::new(WIDTH, height) {
+        if !walls[speaker.cell] && walls[speaker.wall()] {
+            append_jukebox(v, speaker, floors[speaker.cell])?;
+        }
+    }
+    Ok(())
+}
+
+fn append_jukebox(v: &mut Mesh, speaker: Speaker, floor: f32) -> Draw {
+    let [x, _] = speaker.center();
+    let outward = speaker.outward as f32;
+    let wall_y = (speaker.wall() / WIDTH) as f32 + if outward > 0. { 1. } else { 0. };
+    let shell = Sign {
+        center: [x, wall_y, floor + 0.99],
+        outward,
+    };
+    let a = shell.point(-0.36, -0.37, 0.018);
+    let b = shell.point(0.36, 0.37, 0.36);
+    append_solid_box(
+        v,
+        [a[0].min(b[0]), a[1].min(b[1]), a[2]],
+        [a[0].max(b[0]), a[1].max(b[1]), b[2]],
+        OAK,
+    )?;
+    shell.panel(v, [-0.31, -0.32, 0.31, 0.32], 0.363, BLACK)?;
+    let grille = Sign {
+        center: [x, wall_y, floor + 0.95],
+        outward,
+    };
+    for (radius, offset, tint) in [
+        (0.247, 0.366, BRASS),
+        (0.217, 0.369, [0.14, 0.15, 0.16, PROP_MATERIAL]),
+        (0.075, 0.372, [0.25, 0.24, 0.22, PROP_MATERIAL]),
+    ] {
+        // Chord strips retain the same winding as ordinary facade signs.
+        for i in 0..12 {
+            let bottom = (i as f32 / 6. - 1.) * radius;
+            let top = bottom + radius / 6.;
+            let middle = (top + bottom) * 0.5;
+            let chord = (radius * radius - middle * middle).sqrt();
+            grille.panel(v, [-chord, bottom, chord, top], offset, tint)?;
+        }
+    }
+    for x in [-0.23, -0.15, -0.07] {
+        shell.panel(v, [x, 0.235, x + 0.04, 0.276], 0.370, BONE)?;
+    }
+    let heading = Sign {
+        center: [x - 0.25, wall_y, floor + 1.79],
+        outward,
+    };
+    heading.panel(v, [-0.749, -0.325, 0.749, 0.325], 0.057, BRASS)?;
+    heading.panel(v, [-0.721, -0.297, 0.721, 0.297], 0.068, BLACK)?;
+    for (text, z, pitch, color) in [
+        ("МУЗЫКАЛЬНАЯ", 0.171, 0.021, AMBER),
+        ("ШАРМАНКА", -0.005, 0.021, AMBER),
+        ("MUSIC JUKEBOX", -0.197, 0.017, [0.88, 0.84, 0.68, GLOW]),
+    ] {
+        Sign {
+            center: [heading.center[0], heading.center[1], heading.center[2] + z],
+            outward,
+        }
+        .write(v, text, pitch, 0., color)?;
     }
     Ok(())
 }
@@ -695,6 +761,22 @@ fn glyph(c: char) -> [u8; 7] {
         'Щ' => [21, 21, 21, 21, 21, 31, 1],
         'Ю' => [18, 21, 21, 29, 21, 21, 18],
         'Я' => [15, 17, 17, 15, 5, 9, 17],
+        'З' => [30, 1, 1, 14, 1, 1, 30],
+        'У' => [17, 17, 17, 15, 1, 1, 14],
+        'Ш' => [21, 21, 21, 21, 21, 21, 31],
+        'Ы' => [17, 17, 17, 29, 21, 21, 29],
+        'Ь' => [16, 16, 16, 30, 17, 17, 30],
+        'B' => glyph('В'),
+        'C' => glyph('С'),
+        'E' => glyph('Е'),
+        'I' => [31, 4, 4, 4, 4, 4, 31],
+        'J' => [7, 2, 2, 2, 18, 18, 12],
+        'K' => glyph('К'),
+        'M' => glyph('М'),
+        'O' => glyph('О'),
+        'S' => [15, 16, 16, 14, 1, 1, 30],
+        'U' => [17, 17, 17, 17, 17, 17, 14],
+        'X' => glyph('Х'),
         '5' => [31, 16, 16, 30, 1, 17, 14],
         '+' => [0, 4, 4, 31, 4, 4, 0],
         '←' => [0, 4, 8, 31, 8, 4, 0],
@@ -707,6 +789,26 @@ mod tests {
     use super::*;
     use crate::world_mesh::{build_campaign_grid_mesh, cross, dot, subtract};
     use dungeon_core::surface_town::{new_town, upper_inn_cells, TownTiles, HEIGHT, INN_FLOOR};
+
+    #[test]
+    fn jukebox_signs_have_glyphs_and_mount_on_the_store_facing_traffic() {
+        for c in "МУЗЫКАЛЬНАЯ ШАРМАНКА MUSIC JUKEBOX"
+            .chars()
+            .filter(|c| *c != ' ')
+        {
+            assert_ne!(glyph(c), [0; 7], "missing {c}");
+        }
+        for height in [HEIGHT, 19] {
+            let speaker = Speaker::new(WIDTH, height).unwrap();
+            let mut mesh = Vec::new();
+            append_jukebox(&mut mesh, speaker, 0.).unwrap();
+            let [x, y] = speaker.center();
+            assert!(mesh.len() > 1000);
+            assert!(mesh
+                .chunks_exact(WORLD_VERTEX_STRIDE)
+                .all(|v| { (v[0] - x).abs() <= 1.0 && (v[1] - y).abs() < 0.22 && v[2] > 0. }));
+        }
+    }
 
     fn layout() -> Vec<i32> {
         new_town(TownTiles {
