@@ -23,6 +23,7 @@ package com.shatteredpixel.shatteredpixeldungeon.scenes;
 
 import com.shatteredpixel.shatteredpixeldungeon.ShatteredPixelDungeon;
 import com.shatteredpixel.shatteredpixeldungeon.effects.Flare;
+import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.ui.ExitButton;
 import com.shatteredpixel.shatteredpixeldungeon.ui.Icons;
 import com.shatteredpixel.shatteredpixeldungeon.ui.RenderedTextBlock;
@@ -64,6 +65,15 @@ public class AboutScene extends PixelScene {
 		Component content = list.content();
 		content.clear();
 
+		float projectWidth = Math.min(fullWidth, 160);
+		CreditsBlock project = new CreditsBlock(true, Window.TITLE_COLOR,
+				"Rust Dungeon", null, Messages.get(this, "project_credits"),
+				"GitHub: WolfCody", TitleScene.PROJECT_URL);
+		project.setRect((w - projectWidth) / 2f, insets.top + 6, projectWidth, 0);
+		content.add(project);
+		addLine(project.bottom() + 4, content);
+		float upstreamTop = project.bottom() + 9;
+
 		//*** Shattered Pixel Dungeon Credits ***
 
 		CreditsBlock shpx = new CreditsBlock(true, Window.SHPX_COLOR,
@@ -73,9 +83,9 @@ public class AboutScene extends PixelScene {
 				"ShatteredPixel.com",
 				"https://ShatteredPixel.com");
 		if (landscape()){
-			shpx.setRect((w - fullWidth)/2f - 6, insets.top + 26, 120, 0);
+			shpx.setRect((w - fullWidth)/2f, upstreamTop + 20, colWidth, 0);
 		} else {
-			shpx.setRect((w - fullWidth)/2f, insets.top + 6, 120, 0);
+			shpx.setRect((w - colWidth)/2f, upstreamTop, colWidth, 0);
 		}
 		content.add(shpx);
 
@@ -87,7 +97,7 @@ public class AboutScene extends PixelScene {
 				"https://www.alekskomitov.com/");
 		aleks.setSize(colWidth/2f, 0);
 		if (landscape()){
-			aleks.setPos(shpx.right(), insets.top+6);
+			aleks.setPos(shpx.right(), upstreamTop);
 		} else {
 			aleks.setPos(w/2f - colWidth/2f, shpx.bottom()+6);
 		}
