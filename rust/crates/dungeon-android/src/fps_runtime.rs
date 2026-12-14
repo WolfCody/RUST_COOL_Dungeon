@@ -230,7 +230,9 @@ const GROCERY_CLEARED_INDEX: usize = GROCERY_SAFE_CELL_INDEX + 1;
 const PARRY_STATUS_INDEX: usize = GROCERY_CLEARED_INDEX + 1;
 const LIFT_ACTION_INDEX: usize = PARRY_STATUS_INDEX + 1;
 const LIFT_HEIGHT_INDEX: usize = LIFT_ACTION_INDEX + 1;
-const DEBRIS_COUNT: usize = LIFT_HEIGHT_INDEX + 1;
+const LIFT_GATE: usize = LIFT_HEIGHT_INDEX + 1;
+const COUNTER_STREAK: usize = LIFT_GATE + 1;
+const DEBRIS_COUNT: usize = COUNTER_STREAK + 1;
 const DEBRIS_START: usize = DEBRIS_COUNT + 1;
 const OUTPUT_FLOATS: usize = DEBRIS_START + DEBRIS_CAPACITY * DEBRIS_STRIDE;
 
@@ -1183,6 +1185,35 @@ impl AndroidFpsSession {
         }
     }
 
+    fn clear_shelf(&mut self, cell: usize) {
+        self.grocery_cleared = cell;
+        self.solid[cell] = false;
+        self.ballistica_solid[cell] = false;
+        self.ballistica_passable[cell] = true;
+        self.ballistica_avoid[cell] = false;
+    }
+
+    fn restore_shelves(&mut self, saved: i32) -> [i32; 8] {
+        let mut cleared = [0; 8];
+        if self.grocery.is_some() || !self.live || saved <= 0 || saved > u16::MAX as i32 {
+            return cleared;
+        }
+        let shop = dungeon_core::grocery_lab::TouchShop::from_saved(saved as u16, |c| {
+            self.is_breakable_shelf(c)
+        });
+        self.grocery_mask = shop.mask();
+        if self.grocery_mask != 0 {
+            self.grocery = Some(Box::new(shop));
+            for (i, cell) in GROCERY_SHELVES.iter().copied().enumerate() {
+                if self.grocery_gone(cell) {
+                    self.clear_shelf(cell);
+                    cleared[i] = cell as i32;
+                }
+            }
+        }
+        cleared
+    }
+
     fn damage_shelf(&mut self, cell: usize) {
         let shop = self
             .grocery
@@ -1195,11 +1226,7 @@ impl AndroidFpsSession {
             }
             if self.grocery_gone(cell) {
                 self.frame_event_flags |= EVENT_SHELF_BREAK;
-                self.grocery_cleared = cell;
-                self.solid[cell] = false;
-                self.ballistica_solid[cell] = false;
-                self.ballistica_passable[cell] = true;
-                self.ballistica_avoid[cell] = false;
+                self.clear_shelf(cell);
             } else {
                 self.frame_event_flags |= EVENT_SHELF_HIT;
             }
@@ -2498,9 +2525,11 @@ impl AndroidFpsSession {
         } else {
             0.
         };
+        snapshot[COUNTER_STREAK] = self.runtime.counter_streak() as f32;
         snapshot[LIFT_ACTION_INDEX] = self.lift_action() as f32;
         if let Some(ride) = &self.ride {
             snapshot[LIFT_HEIGHT_INDEX] = ride.platform(self.interpolation_alpha);
+            snapshot[LIFT_GATE] = ride.gate_closed(self.interpolation_alpha);
         }
         snapshot[GROCERY_ACTION_INDEX] = self.grocery_target().unwrap_or(0) as f32;
         snapshot[GROCERY_MASK_INDEX] = self.grocery_mask as f32;
@@ -4643,6 +4672,31 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     }
 }
 
+/// One optional restore call at Surface entry. The Java adapter only mirrors
+/// validated cell IDs for its navigation and acoustic snapshots.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeRestoreShelves(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    saved: jint,
+    output: JIntArray<'_>,
+) -> jint {
+    if env.get_array_length(&output).ok() != Some(8) {
+        return 0;
+    }
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return 0;
+    };
+    let cleared = session.restore_shelves(saved);
+    if env.set_int_array_region(&output, 0, &cleared).is_err() {
+        return 0;
+    }
+    i32::from(session.grocery_mask)
+}
+
 /// Reset the catch-up accumulator after an Activity pause/resume boundary.
 #[allow(unsafe_code)]
 #[no_mangle]
@@ -6081,6 +6135,36 @@ mod tests {
     }
 
     #[test]
+    fn saved_shelves_restore_collision_without_replaying_events() {
+        let config = || town_config(Vec2::new(12.5, 71.5));
+        let mut session = AndroidFpsSession::new_with_live(config(), true).unwrap();
+        let saved = 2 | (1 << 2) | (2 << 14);
+        let cleared = session.restore_shelves(saved);
+        assert_eq!(cleared[0], GROCERY_SHELVES[0] as i32);
+        assert_eq!(cleared[7], GROCERY_SHELVES[7] as i32);
+        assert_eq!(cleared[1], 0);
+        assert_eq!(session.grocery_mask as i32, saved);
+        assert_eq!(session.state_snapshot()[DEBRIS_COUNT], 0.);
+        assert_eq!(session.frame_event_flags, 0);
+        assert!(!session.solid[GROCERY_SHELVES[7]]);
+        assert!(session.ballistica_passable[GROCERY_SHELVES[0]]);
+        input(&mut session, 16, 1. / 60.);
+        assert!(!session.solid[GROCERY_SHELVES[1]]);
+        let mut off = AndroidFpsSession::new(config()).unwrap();
+        assert_eq!(off.restore_shelves(saved), [0; 8]);
+        assert_eq!(off.grocery_mask, 0);
+        let mut other = AndroidFpsSession::new_with_live(config(), true).unwrap();
+        other.static_occupied_cells.push(GROCERY_SHELVES[0]);
+        other.tile_types[GROCERY_SHELVES[7]] = 4;
+        for invalid in [0, -1, 65536, 65535] {
+            assert_eq!(other.restore_shelves(invalid), [0; 8]);
+            assert_eq!(other.grocery_mask, 0);
+        }
+        assert_eq!(other.restore_shelves(saved), [0; 8]);
+        assert_eq!(other.grocery_mask, 4);
+    }
+
+    #[test]
     fn live_lift_round_trip_moves_camera_without_mutating_ground_or_mesh() {
         let ground = Vec2::new(16., 74.);
         let mut disabled = AndroidFpsSession::new(town_config(ground)).unwrap();
@@ -6911,8 +6995,8 @@ mod tests {
         assert_eq!(WEAPON_GEOMETRY_REVISION_INDEX, 3_029);
         assert_eq!(FLASHLIGHT_ORIGIN, 3_035);
         assert_eq!(FLASHLIGHT_RANGE, 3_038);
-        assert_eq!(DEBRIS_COUNT, 3_046);
-        assert_eq!(OUTPUT_FLOATS, 3_191);
+        assert_eq!(DEBRIS_COUNT, 3_048);
+        assert_eq!(OUTPUT_FLOATS, 3_193);
     }
 
     #[test]
@@ -7026,8 +7110,8 @@ mod tests {
         assert_eq!(WEAPON_GEOMETRY_REVISION_INDEX, 3_029);
         assert_eq!(FLASHLIGHT_ORIGIN, 3_035);
         assert_eq!(FLASHLIGHT_RANGE, 3_038);
-        assert_eq!(DEBRIS_COUNT, 3_046);
-        assert_eq!(OUTPUT_FLOATS, 3_191);
+        assert_eq!(DEBRIS_COUNT, 3_048);
+        assert_eq!(OUTPUT_FLOATS, 3_193);
     }
 
     #[test]

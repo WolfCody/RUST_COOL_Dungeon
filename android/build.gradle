@@ -34,8 +34,8 @@ android {
     buildTypes {
         debug {
             if (wolfPlaytest) {
-                applicationIdSuffix ".indev.wolflive"
-                manifestPlaceholders = [appName: "Wolf Live"]
+                applicationIdSuffix ".indev.wolflive2"
+                manifestPlaceholders = [appName: "Wolf Live 2"]
             } else {
                 applicationIdSuffix ".indev"
             }

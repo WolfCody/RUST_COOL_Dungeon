@@ -163,8 +163,15 @@ public class SurfaceTownLevel extends Level {
     }
     public boolean removeSupply(Item item) { return storedSupplies.remove(item); }
 
+    // Optional FPS overlay only. Terrain, paths and the 2D save layout stay intact.
+    private static final String SHELF_STATE = "wolf_haven_shelves_v1";
+    private int shelfMask;
+    public int fpsShelfMask() { return shelfMask; }
+    public void fpsShelfMask(int value) { shelfMask = value; }
+
     @Override public void storeInBundle(Bundle bundle) {
         super.storeInBundle(bundle);
+        if (shelfMask != 0) bundle.put(SHELF_STATE, shelfMask);
         bundle.put("wolf_haven_supplies", storedSupplies);
         bundle.put("wolf_haven_exploration_claims", explorationClaims);
         bundle.put("wolf_haven_combat_claims", combatClaims);
@@ -206,6 +213,7 @@ public class SurfaceTownLevel extends Level {
 
     @Override public void restoreFromBundle(Bundle bundle) {
         super.restoreFromBundle(bundle);
+        shelfMask = bundle.contains(SHELF_STATE) ? bundle.getInt(SHELF_STATE) : 0;
         extendLegacyTown();
         storedSupplies.clear();
         if (bundle.contains("wolf_haven_supplies")) {

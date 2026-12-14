@@ -104,7 +104,9 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int PARRY_STATUS = GROCERY_CLEARED + 1;
     public static final int LIFT_ACTION = PARRY_STATUS + 1;
     public static final int LIFT_HEIGHT = LIFT_ACTION + 1;
-    public static final int DEBRIS_COUNT = LIFT_HEIGHT + 1;
+    public static final int LIFT_GATE = LIFT_HEIGHT + 1;
+    public static final int COUNTER_STREAK = LIFT_GATE + 1;
+    public static final int DEBRIS_COUNT = COUNTER_STREAK + 1;
     public static final int DEBRIS_START = DEBRIS_COUNT + 1;
     public static final int DEBRIS_STRIDE = 6;
     public static final int DEBRIS_CAPACITY = 24;
@@ -734,6 +736,11 @@ public final class RustFpsBridge implements AutoCloseable {
             float steer, boolean brake, boolean hood, float[] output);
     private static native void nativeEndSurfaceVehicle(long handle);
     private static native boolean nativeResetClock(long handle);
+    public void restoreShelves(int mask, int[] cleared) {
+        requireOpen();
+        state[GROCERY_MASK] = nativeRestoreShelves(handle, mask, cleared);
+    }
+    private static native int nativeRestoreShelves(long handle, int mask, int[] cleared);
     private static native int nativeFacingCell(long handle);
     private static native int nativeAddReserveAmmo(long handle, int amount);
     private static native int nativeHealPlayer(long handle, int amount);

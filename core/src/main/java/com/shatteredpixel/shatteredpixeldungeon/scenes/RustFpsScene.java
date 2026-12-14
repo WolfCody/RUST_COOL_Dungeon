@@ -650,6 +650,23 @@ public final class RustFpsScene extends PixelScene {
         pendingLevelSnapshot = null;
         com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.create: constructing RustFpsBridge");
         bridge = new RustFpsBridge(activeLevelSnapshot);
+        clearedShelves.clear();
+        lastCleared = 0;
+        if (live && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
+                && Dungeon.level instanceof SurfaceTownLevel) {
+            int saved = ((SurfaceTownLevel) Dungeon.level).fpsShelfMask();
+            if (saved != 0) {
+                int[] cells = new int[8];
+                bridge.restoreShelves(saved, cells);
+                for (int cell : cells) {
+                    if (cell > 0 && cell < activeLevelSnapshot.solid.length) {
+                        clearedShelves.set(cell);
+                        lastCleared = cell;
+                    }
+                }
+                applyShelfClearance();
+            }
+        }
         currentItemSpriteIds = activeLevelSnapshot == null
                 ? new int[0] : activeLevelSnapshot.captureCurrentItemSpriteIds();
         com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.create: initializing FPS audio");
@@ -2217,10 +2234,15 @@ public final class RustFpsScene extends PixelScene {
             float[] state = bridge.state();
             int events = (int)state[RustFpsBridge.EVENT_FLAGS];
             if ((events & RustFpsBridge.EVENT_COUNTER) != 0) {
-                showFpsHudFeedback(townText((events & RustFpsBridge.EVENT_PERFECT_COUNTER) != 0
-                        ? "riposte_perfect" : "riposte"));
+                String message = townText((events & RustFpsBridge.EVENT_PERFECT_COUNTER) != 0
+                        ? "riposte_perfect" : "riposte");
+                int chain = (int)state[RustFpsBridge.COUNTER_STREAK];
+                showFpsHudFeedback(chain > 1 ? message + " · " + townText("chain", chain) : message);
             }
             if (activeLevelSnapshot != null && previousMask != (int)state[RustFpsBridge.GROCERY_MASK]) {
+                if (live && activeLevelSnapshot.isCurrentFloor() && Dungeon.level instanceof SurfaceTownLevel) {
+                    ((SurfaceTownLevel) Dungeon.level).fpsShelfMask((int)state[RustFpsBridge.GROCERY_MASK]);
+                }
                 int cleared = (int)state[RustFpsBridge.GROCERY_CLEARED];
                 if (cleared > 0 && cleared < activeLevelSnapshot.solid.length && cleared != lastCleared) {
                     lastCleared = cleared;

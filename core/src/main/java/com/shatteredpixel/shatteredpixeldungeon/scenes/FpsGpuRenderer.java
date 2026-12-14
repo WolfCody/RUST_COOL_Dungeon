@@ -63,6 +63,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "uniform mat4 u_model;",
             "uniform highp int u_groceryMask;",
             "uniform float u_liftHeight;",
+            "uniform float u_gateClosed;",
             "uniform vec3 u_cameraPos;",
             "out vec3 v_worldPos;",
             "out vec3 v_normal;",
@@ -72,14 +73,16 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "void main() {",
             "  vec4 world = u_model * vec4(a_position, 1.0);",
             "  bool rail = abs(a_color.a - 0.80) < 0.001;",
-            "  if (rail || abs(a_color.a - 0.79) < 0.001) world.z += u_liftHeight;",
+            "  bool gate = abs(a_color.a - 0.81) < 0.001;",
+            "  if (gate) world.y = 74.0 + sign(world.y - 74.0) * mix(0.90, abs(world.y - 74.0), u_gateClosed);",
+            "  if (gate || rail || abs(a_color.a - 0.79) < 0.001) world.z += u_liftHeight;",
             "  v_worldPos = world.xyz;",
             "  v_normal = normalize(transpose(inverse(mat3(u_model))) * a_normal);",
             "  v_uv = a_texCoord0;",
             "  v_color = a_color;",
             "  v_viewDepth = length((u_view * world).xyz);",
             "  gl_Position = u_projViewTrans * world;",
-            "  if (rail && u_liftHeight <= 0.0) gl_Position = vec4(2.0,2.0,2.0,1.0);",
+            "  if ((rail && u_liftHeight <= 0.0) || (gate && u_gateClosed <= 0.0)) gl_Position = vec4(2.0,2.0,2.0,1.0);",
             // Only Rust-authored shelf boxes use a material ID above one.
             // Clip every vertex of a hidden box before rasterization and depth writes.
             "  if (a_color.a >= 2.0 && a_color.a < 18.0) {",
@@ -458,7 +461,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private final BoundingBox[] staticBounds = new BoundingBox[64];
     private final int[] staticEnds = new int[64];
     private int staticRanges;
-    private float liftHeight;
+    private float liftHeight, gateClosed;
     private int groceryMask;
     private Mesh surfaceCarMesh;
     private int surfaceCarVertexCount;
@@ -624,6 +627,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
         int weaponVertexCount = weaponFloatCount / STRIDE;
         liftHeight = state[RustFpsBridge.LIFT_HEIGHT];
+        gateClosed = state[RustFpsBridge.LIFT_GATE];
         groceryMask = (int) state[RustFpsBridge.GROCERY_MASK];
         uploadWorldIfChanged(worldVertices, worldBounds, floorTileVisuals, wallTileVisuals);
         if (weaponMesh == null) {
@@ -898,7 +902,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         for (int triangle = 0; triangle + 3 * STRIDE <= source.length; triangle += 3 * STRIDE) {
             // Surface swatches, sky, poster UVs and luminous fixtures are authored by Rust.
             float material = source[triangle + 11];
-            if (material == 0.79f || material == 0.80f) continue;
+            if (material == 0.79f || material == 0.80f || material == 0.81f) continue;
             if (material >= 2.0f && material < 18.0f) continue;
             if (material == 0.60f || material == 0.62f || material == 0.71f || material == 0.76f) {
                 continue;
@@ -1212,6 +1216,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             if (useTileAtlas) {
                 worldShader.setUniformi("u_groceryMask", groceryMask);
                 worldShader.setUniformf("u_liftHeight", liftHeight);
+                worldShader.setUniformf("u_gateClosed", gateClosed);
                 if (townLightmap != null) {
                     worldShader.setUniformi("u_surfaceAtlas", 2);
                     worldShader.setUniformi("u_gallery", 3);
