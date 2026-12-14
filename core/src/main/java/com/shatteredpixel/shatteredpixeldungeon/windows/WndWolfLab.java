@@ -26,6 +26,7 @@ public final class WndWolfLab extends Window {
     private int tab, used, lastStatus = -1, lastSelection = -1, lastDirection = -1;
     private boolean running;
     private final RedButton profileButton;
+    private final RedButton liveButton;
 
     private static native boolean nativeFrame(int command, float seconds, int[] output);
 
@@ -37,7 +38,8 @@ public final class WndWolfLab extends Window {
         RedButton b = new RedButton(label, 7) {
             @Override protected void onClick() { action.run(); }
         };
-        b.setRect(column * 71, y, 68, 20);
+        if (y == 114) b.setRect(column * 53, y, 51, 20);
+        else b.setRect(column * 71, y, 68, 20);
         add(b);
         return b;
     }
@@ -51,7 +53,8 @@ public final class WndWolfLab extends Window {
         }
         button(msg("reset"), 0, 114, () -> select(tab));
         profileButton = button(msg(SPDSettings.wolfProfiler() ? "on" : "off"), 1, 114, this::toggleProfile);
-        button(msg("close"), 2, 114, this::hide);
+        liveButton = button(msg(SPDSettings.wolfLive() ? "live_on" : "live_off"), 2, 114, this::toggleLive);
+        button(msg("close"), 3, 114, this::hide);
         for (int i = 0; i < parts.length; i++) {
             parts[i] = new ColorBlock(1, 1, 0xFFFFFFFF);
             parts[i].visible = false;
@@ -67,6 +70,12 @@ public final class WndWolfLab extends Window {
         } catch (LinkageError unavailable) {
             fail();
         }
+    }
+
+    private void toggleLive() {
+        SPDSettings.wolfLive(!SPDSettings.wolfLive());
+        liveButton.text(msg(SPDSettings.wolfLive() ? "live_on" : "live_off"));
+        caption(msg(SPDSettings.wolfLive() ? "enabled" : "disabled"));
     }
 
     private void toggleProfile() {

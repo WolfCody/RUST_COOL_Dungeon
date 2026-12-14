@@ -12,6 +12,7 @@ use std::{
 };
 
 use dungeon_audio::acoustics::{AcousticCell, AcousticGrid, RoomKind, RoomProfile};
+use dungeon_audio::live::{Cue, SAMPLE_RATE};
 use glam::{Quat, Vec3};
 use jni::{
     objects::{GlobalRef, JBooleanArray, JByteArray, JClass, JObject},
@@ -59,6 +60,7 @@ struct WeaponAudioEngine {
     magazine_release: StaticSoundData,
     saiga_shot: StaticSoundData,
     footsteps: Vec<StaticSoundData>,
+    live_cues: [Option<StaticSoundData>; Cue::ALL.len()],
     footstep_rng: u32,
     footstep_left: bool,
     acoustic_grid: Option<AcousticGridState>,
@@ -149,6 +151,7 @@ impl WeaponAudioEngine {
             magazine_release,
             saiga_shot,
             footsteps,
+            live_cues: Default::default(),
             footstep_rng: 0xF007_5700,
             footstep_left: true,
             acoustic_grid: None,
@@ -326,6 +329,30 @@ impl WeaponAudioEngine {
         if flags & 0x20 != 0 {
             let shot = self.saiga_shot.clone();
             self.play_local_report(shot, true, pose);
+        }
+        for (i, cue) in Cue::ALL.into_iter().enumerate() {
+            if !cue.triggered(flags) {
+                continue;
+            }
+            let sample = self.live_cues[i]
+                .get_or_insert_with(|| StaticSoundData {
+                    sample_rate: SAMPLE_RATE,
+                    frames: cue
+                        .samples()
+                        .into_iter()
+                        .map(kira::Frame::from_mono)
+                        .collect(),
+                    settings: StaticSoundSettings::new(),
+                    slice: None,
+                })
+                .clone();
+            self.play_spatial_transient(
+                cue.position(flags, pose.reload, pose.listener),
+                sample.volume(gain_to_decibels(0.68)),
+                (1.5, 11.0),
+                0.86,
+                Duration::from_millis(620),
+            );
         }
         if flags & 0x100 != 0 {
             if let Some(index) =

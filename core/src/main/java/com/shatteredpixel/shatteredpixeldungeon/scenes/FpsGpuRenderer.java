@@ -61,6 +61,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "uniform mat4 u_projViewTrans;",
             "uniform mat4 u_view;",
             "uniform mat4 u_model;",
+            "uniform highp int u_groceryMask;",
+            "uniform float u_liftHeight;",
+            "uniform float u_gateClosed;",
             "uniform vec3 u_cameraPos;",
             "out vec3 v_worldPos;",
             "out vec3 v_normal;",
@@ -69,12 +72,29 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "out float v_viewDepth;",
             "void main() {",
             "  vec4 world = u_model * vec4(a_position, 1.0);",
+            "  bool rail = abs(a_color.a - 0.80) < 0.001;",
+            "  bool gate = abs(a_color.a - 0.81) < 0.001;",
+            "  if (gate) world.y = 74.0 + sign(world.y - 74.0) * mix(0.90, abs(world.y - 74.0), u_gateClosed);",
+            "  if (gate || rail || abs(a_color.a - 0.79) < 0.001) world.z += u_liftHeight;",
             "  v_worldPos = world.xyz;",
             "  v_normal = normalize(transpose(inverse(mat3(u_model))) * a_normal);",
             "  v_uv = a_texCoord0;",
             "  v_color = a_color;",
             "  v_viewDepth = length((u_view * world).xyz);",
             "  gl_Position = u_projViewTrans * world;",
+            "  if ((rail && u_liftHeight <= 0.0) || (gate && u_gateClosed <= 0.0)) gl_Position = vec4(2.0,2.0,2.0,1.0);",
+            // Only Rust-authored shelf boxes use a material ID above one.
+            // Clip every vertex of a hidden box before rasterization and depth writes.
+            "  if (a_color.a >= 2.0 && a_color.a < 18.0) {",
+            "    int code = int(a_color.a) - 2;",
+            "    int damage = (u_groceryMask >> (2 * (code & 7))) & 3;",
+            "    v_color.a = 1.0;",
+            "    if (damage >= 2 || (damage == 1 && code >= 8)) {",
+            "      gl_Position = vec4(2.0, 2.0, 2.0, 1.0);",
+            "    } else if (damage == 1) {",
+            "      v_color.rgb *= vec3(0.76, 0.52, 0.36);",
+            "    }",
+            "  }",
             "}");
 
     // One bilinear sample regardless of how many fixtures are in the town.
@@ -441,6 +461,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private final BoundingBox[] staticBounds = new BoundingBox[64];
     private final int[] staticEnds = new int[64];
     private int staticRanges;
+    private float liftHeight, gateClosed;
+    private int groceryMask;
     private Mesh surfaceCarMesh;
     private int surfaceCarVertexCount;
     private final Matrix4 surfaceCarMatrix = new Matrix4();
@@ -604,6 +626,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
             throw new IllegalArgumentException("Rust AK viewmodel has invalid vertex or muzzle metadata");
         }
         int weaponVertexCount = weaponFloatCount / STRIDE;
+        liftHeight = state[RustFpsBridge.LIFT_HEIGHT];
+        gateClosed = state[RustFpsBridge.LIFT_GATE];
+        groceryMask = (int) state[RustFpsBridge.GROCERY_MASK];
         uploadWorldIfChanged(worldVertices, worldBounds, floorTileVisuals, wallTileVisuals);
         if (weaponMesh == null) {
             weaponMesh = createDynamicWorldMesh(weaponVertexCount);
@@ -877,6 +902,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
         for (int triangle = 0; triangle + 3 * STRIDE <= source.length; triangle += 3 * STRIDE) {
             // Surface swatches, sky, poster UVs and luminous fixtures are authored by Rust.
             float material = source[triangle + 11];
+            if (material == 0.79f || material == 0.80f || material == 0.81f) continue;
+            if (material >= 2.0f && material < 18.0f) continue;
             if (material == 0.60f || material == 0.62f || material == 0.71f || material == 0.76f) {
                 continue;
             }
@@ -1187,6 +1214,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
             worldShader.setUniformf("u_useTileAtlas", useTileAtlas ? 1.0f : 0.0f);
             worldShader.setUniformi("u_tileAtlas", 0);
             if (useTileAtlas) {
+                worldShader.setUniformi("u_groceryMask", groceryMask);
+                worldShader.setUniformf("u_liftHeight", liftHeight);
+                worldShader.setUniformf("u_gateClosed", gateClosed);
                 if (townLightmap != null) {
                     worldShader.setUniformi("u_surfaceAtlas", 2);
                     worldShader.setUniformi("u_gallery", 3);
@@ -1983,6 +2013,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             }
         }
 
+        appendGroceryDebris(builder, state);
         enemyVertexCount = builder.size / STRIDE;
         if (enemyVertexCount > MAX_ENEMY_VERTICES) {
             throw new IllegalStateException("FPS enemy mesh exceeded its bounded vertex budget");
@@ -2812,6 +2843,22 @@ public final class FpsGpuRenderer implements AutoCloseable {
         point[0] = x;
         point[1] = y;
         point[2] = z;
+    }
+
+    // Reuse the depth-tested dynamic batch. Rust owns motion, collision,
+    // interpolation and lifetime. Count zero leaves the stale tail untouched.
+    private static void appendGroceryDebris(FloatBuilder out, float[] state) {
+        int count = Math.min(RustFpsBridge.DEBRIS_CAPACITY, (int)state[RustFpsBridge.DEBRIS_COUNT]);
+        for (int i = 0; i < count && out.size / STRIDE + 36 <= MAX_ENEMY_VERTICES; i++) {
+            int p = RustFpsBridge.DEBRIS_START + i * RustFpsBridge.DEBRIS_STRIDE;
+            float x = state[p], y = state[p + 1], z = state[p + 2], angle = state[p + 3], r = state[p + 4];
+            float fx = (float)Math.sin(angle), fy = (float)Math.cos(angle);
+            int kind = (int)state[p + 5];
+            int color = kind == 1 ? 0xD43A22 : kind == 2 ? 0x53A052 : kind == 3 ? 0xEAB641 : 0xAA7040;
+            appendEnemyBox(out, x, y, z, r, kind == 0 ? r * 0.35f : r * 0.72f,
+                    kind == 0 ? r * 0.28f : r, fx, fy, fy, -fx,
+                    (color >> 16) / 255f, ((color >> 8) & 255) / 255f, (color & 255) / 255f);
+        }
     }
 
     private static void appendEnemyBox(FloatBuilder out, float centerX, float centerY,

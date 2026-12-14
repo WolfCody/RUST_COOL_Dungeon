@@ -61,7 +61,7 @@ final class FpsHudLayoutTest {
                 FpsHudLayout.STATUS, FpsHudLayout.ALPHA_CREDIT, FpsHudLayout.ALPHA_CONTACTS,
                 FpsHudLayout.PACK, FpsHudLayout.EXIT,
                 FpsHudLayout.LEAN_LEFT, FpsHudLayout.LEAN_RIGHT, FpsHudLayout.SWITCH,
-                FpsHudLayout.JUMP, FpsHudLayout.LIGHT, FpsHudLayout.INTERACT, FpsHudLayout.RELOAD,
+                FpsHudLayout.PARRY, FpsHudLayout.JUMP, FpsHudLayout.LIGHT, FpsHudLayout.INTERACT, FpsHudLayout.RELOAD,
                 FpsHudLayout.FIRE, FpsHudLayout.QUICK_SLOTS
         };
         FpsHudLayout.Rect[] radioButtons = {

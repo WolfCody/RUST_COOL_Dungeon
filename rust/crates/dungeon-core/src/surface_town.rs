@@ -47,6 +47,17 @@ pub const INN_STAIR_RISE: f32 = 0.075;
 pub const GROCER_CELL: usize = 13 + 69 * WIDTH;
 pub const GROCER_FALLBACK: usize = 11 + 69 * WIDTH;
 pub const GROCERY_DOOR: usize = 12 + 68 * WIDTH;
+/// Row-major panel IDs for the session-local Surface shelf overlay.
+pub const GROCERY_SHELVES: [usize; 8] = [
+    11 + 71 * WIDTH,
+    13 + 71 * WIDTH,
+    11 + 72 * WIDTH,
+    13 + 72 * WIDTH,
+    11 + 74 * WIDTH,
+    13 + 74 * WIDTH,
+    11 + 75 * WIDTH,
+    13 + 75 * WIDTH,
+];
 
 /// The upper floor and its enclosing walls occupy a sealed slice east
 /// of the through road. All the new streets stay at ground level.

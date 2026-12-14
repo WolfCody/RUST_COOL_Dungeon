@@ -22,7 +22,9 @@ public final class FpsAudio implements AutoCloseable {
     private static final int PLAYABLE_EVENT_FLAGS = RustFpsBridge.EVENT_SHOT
             | RustFpsBridge.EVENT_SAIGA_SHOT | RustFpsBridge.EVENT_RELOAD_STARTED
             | RustFpsBridge.EVENT_MAGAZINE_INSERTED | RustFpsBridge.EVENT_BOLT_RELEASED
-            | RustFpsBridge.EVENT_FOOTSTEP;
+            | RustFpsBridge.EVENT_FOOTSTEP | RustFpsBridge.EVENT_PARRY
+            | RustFpsBridge.EVENT_COUNTER | RustFpsBridge.EVENT_SHELF_HIT
+            | RustFpsBridge.EVENT_SHELF_BREAK | RustFpsBridge.EVENT_LIFT_ARRIVE;
 
     private final RustFpsBridge bridge;
     private final boolean nativeMixer;
@@ -181,6 +183,10 @@ public final class FpsAudio implements AutoCloseable {
             // Existing spatial tails follow the listener even without new sounds.
             bridge.updateNativeAudioListenerPose(playerX, playerY, playerYaw);
             return;
+        }
+        if ((playableFlags & (RustFpsBridge.EVENT_SHELF_HIT | RustFpsBridge.EVENT_SHELF_BREAK)) != 0) {
+            // Preserve the one-based shelf ID packed by the simulation.
+            playableFlags |= flags & (15 << 15);
         }
         bridge.playNativeAudioEvents(playableFlags, sfxVolume(), playerX, playerY, playerYaw);
     }

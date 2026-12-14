@@ -19,6 +19,7 @@ pub enum FpsDamageKind {
     EnemyMelee,
     EnemyMagicBolt,
     EnemyProjectile,
+    PlayerCounter,
 }
 
 /// A target-addressed damage event emitted by any real-time gameplay source.

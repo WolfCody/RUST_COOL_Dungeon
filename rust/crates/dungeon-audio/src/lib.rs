@@ -6,6 +6,7 @@
 
 pub mod acoustics;
 pub mod dsp;
+pub mod live;
 pub mod vehicle;
 
 const SAMPLE_RATE: u32 = 44_100;

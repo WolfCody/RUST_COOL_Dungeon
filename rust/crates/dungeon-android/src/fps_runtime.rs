@@ -8,10 +8,12 @@ use dungeon_core::ballistics::{Ballistica, BallisticaParams, ProjectileMap};
 use dungeon_core::character_damage::CharacterVitals;
 use dungeon_core::geometry::PointI;
 use dungeon_core::grid::GridSize;
+use dungeon_core::grocery_lab::{DEBRIS_CAPACITY, DEBRIS_STRIDE};
 use dungeon_core::inventory::{Inventory, ItemStack};
+use dungeon_core::surface_town::{self, GROCERY_SHELVES};
 use dungeon_core::terrain_height::{HeightField, StairDirection, StairProfile};
 use dungeon_fps::clock::FixedStepClock;
-use dungeon_fps::runtime::FpsStepBuffers;
+use dungeon_fps::runtime::{FpsStepBuffers, ParryEvent};
 use dungeon_fps::weapon::{
     AK102_GAMEPLAY_PROFILE, DESERT_EAGLE_GAMEPLAY_PROFILE, MAKAROV_GAMEPLAY_PROFILE,
     MK14_GAMEPLAY_PROFILE, SAIGA12_GAMEPLAY_PROFILE,
@@ -32,7 +34,7 @@ use dungeon_render::viewmodel::{
     BodycamViewmodelLag, ViewmodelKind, ViewmodelLagOffsets, ViewmodelPose,
     GPU_VIEWMODEL_METADATA_FLOATS, GPU_VIEWMODEL_VERTEX_STRIDE, MAX_VIEWMODEL_TRIANGLES,
 };
-use dungeon_render::world_mesh::{build_campaign_grid_mesh, WorldMesh};
+use dungeon_render::world_mesh::{build_campaign_grid_mesh_with_roof, WorldMesh};
 use jni::objects::{JBooleanArray, JClass, JFloatArray, JIntArray, JString};
 use jni::sys::{jboolean, jfloat, jint, jlong};
 use jni::JNIEnv;
@@ -221,7 +223,25 @@ const CHASM_DARKNESS_INDEX: usize = PLAYER_LANDING_Y_INDEX + 1;
 const CHASM_DESTINATION_INDEX: usize = CHASM_DARKNESS_INDEX + 1;
 const FLASHLIGHT_ORIGIN: usize = CHASM_DESTINATION_INDEX + 1;
 const FLASHLIGHT_RANGE: usize = FLASHLIGHT_ORIGIN + 3;
-const OUTPUT_FLOATS: usize = FLASHLIGHT_RANGE + 1;
+const GROCERY_ACTION_INDEX: usize = FLASHLIGHT_RANGE + 1;
+const GROCERY_MASK_INDEX: usize = GROCERY_ACTION_INDEX + 1;
+const GROCERY_SAFE_CELL_INDEX: usize = GROCERY_MASK_INDEX + 1;
+const GROCERY_CLEARED_INDEX: usize = GROCERY_SAFE_CELL_INDEX + 1;
+const PARRY_STATUS_INDEX: usize = GROCERY_CLEARED_INDEX + 1;
+const LIFT_ACTION_INDEX: usize = PARRY_STATUS_INDEX + 1;
+const LIFT_HEIGHT_INDEX: usize = LIFT_ACTION_INDEX + 1;
+const LIFT_GATE: usize = LIFT_HEIGHT_INDEX + 1;
+const COUNTER_STREAK: usize = LIFT_GATE + 1;
+const DEBRIS_COUNT: usize = COUNTER_STREAK + 1;
+const DEBRIS_START: usize = DEBRIS_COUNT + 1;
+const OUTPUT_FLOATS: usize = DEBRIS_START + DEBRIS_CAPACITY * DEBRIS_STRIDE;
+
+// Only transfer the active prefix. Java reuses the array and gates stale slots
+// on DEBRIS_COUNT. Idle frames cost just one count and no additional JNI call.
+fn snapshot_prefix(snapshot: &[jfloat; OUTPUT_FLOATS]) -> &[jfloat] {
+    let count = (snapshot[DEBRIS_COUNT] as usize).min(DEBRIS_CAPACITY);
+    &snapshot[..DEBRIS_START + count * DEBRIS_STRIDE]
+}
 // Reserve 0 for "no geometry yet" and keep revisions exactly representable as f32.
 const MAX_WEAPON_GEOMETRY_REVISION: u32 = 1 << f32::MANTISSA_DIGITS;
 const TRACER_LIFETIME_SECONDS: f32 = 0.075;
@@ -248,6 +268,15 @@ const EVENT_RIFLE_CASING: u32 = 64;
 const EVENT_SHOTGUN_HULL: u32 = 128;
 const EVENT_FOOTSTEP: u32 = 256;
 const EVENT_WEAPON_JAMMED: u32 = 512;
+const EVENT_PARRY: u32 = 1 << 10;
+const EVENT_COUNTER: u32 = 1 << 11;
+const EVENT_SHELF_HIT: u32 = 1 << 12;
+const EVENT_SHELF_BREAK: u32 = 1 << 13;
+const EVENT_LIFT_ARRIVE: u32 = 1 << 14;
+// Bits 15..18 locate the latest impact for native audio. All bits fit
+// exactly in the float snapshot and are cleared before the next frame.
+const SHELF_SOURCE_SHIFT: u32 = 15;
+const EVENT_PERFECT_COUNTER: u32 = 1 << 19;
 const MAGAZINE_INSERT_PROGRESS: f32 = 0.52;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -383,6 +412,13 @@ struct ShellCasing {
 }
 
 struct AndroidFpsSession {
+    live: bool,
+    ride: Option<dungeon_core::lift_lab::RoofRide>,
+    grocery: Option<Box<dungeon_core::grocery_lab::TouchShop>>,
+    grocery_mask: u16,
+    grocery_cleared: usize,
+    grocery_pressed: bool,
+    pending_shelf: Option<usize>,
     sync_buffers: CampaignSyncBuffers,
     width: usize,
     height: usize,
@@ -720,7 +756,12 @@ fn campaign_stair_field(
 }
 
 impl AndroidFpsSession {
+    #[cfg(test)]
     fn new(config: FpsSessionConfig) -> Result<Self, String> {
+        Self::new_with_live(config, false)
+    }
+
+    fn new_with_live(config: FpsSessionConfig, live: bool) -> Result<Self, String> {
         let FpsSessionConfig {
             width,
             height,
@@ -902,7 +943,7 @@ impl AndroidFpsSession {
 
         // Build immutable GPU-ready geometry from the exact same validated
         // height/stair profile consumed by movement collision.
-        let world_mesh = build_campaign_grid_mesh(
+        let world_mesh = build_campaign_grid_mesh_with_roof(
             width,
             height,
             &solid,
@@ -911,6 +952,7 @@ impl AndroidFpsSession {
             height_field.ceiling_heights(),
             height_field.stair_profiles(),
             depth,
+            live && branch == 0,
         )
         .map_err(|error| error.to_string())?;
         let mut door_progress = vec![0.0_f32; area];
@@ -945,6 +987,13 @@ impl AndroidFpsSession {
         let ballistica_avoid = vec![false; area];
 
         let mut session = Self {
+            live,
+            ride: None,
+            grocery: None,
+            grocery_mask: 0,
+            grocery_cleared: 0,
+            grocery_pressed: false,
+            pending_shelf: None,
             width,
             height,
             world_seed,
@@ -1077,6 +1126,139 @@ impl AndroidFpsSession {
         .unwrap_or(-1)
     }
 
+    fn lift_action(&self) -> u8 {
+        if !self.live {
+            return 0;
+        }
+        if let Some(ride) = &self.ride {
+            return ride.action();
+        }
+        let player = self.runtime.player_controller();
+        let p = player.position();
+        u8::from(
+            self.depth == 0
+                && self.branch == 0
+                && self.width == surface_town::WIDTH
+                && self.height == surface_town::HEIGHT
+                && player.grounded()
+                && self.runtime.player_health().vitals().is_alive()
+                && dungeon_core::lift_lab::RoofRide::can_board(p.x, p.y),
+        )
+    }
+
+    fn grocery_target(&self) -> Option<usize> {
+        if !self.live || self.depth != 0 {
+            return None;
+        }
+        let cell = usize::try_from(self.facing_cell()).ok()?;
+        self.is_breakable_shelf(cell).then_some(cell)
+    }
+
+    fn is_breakable_shelf(&self, cell: usize) -> bool {
+        if !self.live
+            || self.ride.is_some()
+            || self.depth != 0
+            || self.branch != 0
+            || self.width != surface_town::WIDTH
+            || self.height != surface_town::HEIGHT
+            || !self.runtime.player_health().vitals().is_alive()
+        {
+            return false;
+        }
+
+        GROCERY_SHELVES.contains(&cell)
+            && self.tile_types[cell] == 27
+            && self.solid[cell]
+            && !self.static_occupied_cells.contains(&cell)
+    }
+
+    fn step_grocery(&mut self) {
+        if let Some(cell) = self
+            .pending_shelf
+            .take()
+            .filter(|&c| self.grocery_target() == Some(c))
+        {
+            self.damage_shelf(cell);
+        }
+        if let Some(shop) = &mut self.grocery {
+            shop.tick_world(&self.solid);
+        }
+    }
+
+    fn clear_shelf(&mut self, cell: usize) {
+        self.grocery_cleared = cell;
+        self.solid[cell] = false;
+        self.ballistica_solid[cell] = false;
+        self.ballistica_passable[cell] = true;
+        self.ballistica_avoid[cell] = false;
+    }
+
+    fn restore_shelves(&mut self, saved: i32) -> [i32; 8] {
+        let mut cleared = [0; 8];
+        if self.grocery.is_some() || !self.live || saved <= 0 || saved > u16::MAX as i32 {
+            return cleared;
+        }
+        let shop = dungeon_core::grocery_lab::TouchShop::from_saved(saved as u16, |c| {
+            self.is_breakable_shelf(c)
+        });
+        self.grocery_mask = shop.mask();
+        if self.grocery_mask != 0 {
+            self.grocery = Some(Box::new(shop));
+            for (i, cell) in GROCERY_SHELVES.iter().copied().enumerate() {
+                if self.grocery_gone(cell) {
+                    self.clear_shelf(cell);
+                    cleared[i] = cell as i32;
+                }
+            }
+        }
+        cleared
+    }
+
+    fn damage_shelf(&mut self, cell: usize) {
+        let shop = self
+            .grocery
+            .get_or_insert_with(|| Box::new(dungeon_core::grocery_lab::TouchShop::reset()));
+        if shop.hit_cell(cell) {
+            self.grocery_mask = shop.mask();
+            if let Some(index) = GROCERY_SHELVES.iter().position(|&c| c == cell) {
+                self.frame_event_flags &= !(15 << SHELF_SOURCE_SHIFT);
+                self.frame_event_flags |= ((index as u32) + 1) << SHELF_SOURCE_SHIFT;
+            }
+            if self.grocery_gone(cell) {
+                self.frame_event_flags |= EVENT_SHELF_BREAK;
+                self.clear_shelf(cell);
+            } else {
+                self.frame_event_flags |= EVENT_SHELF_HIT;
+            }
+        }
+    }
+
+    // The first world contact is authoritative. Resolve boundary rounding by
+    // sampling just inside the contacted cell, including the negative axes.
+    fn shelf_contact(&self, ray: AimRay, distance: f32) -> Option<usize> {
+        let d = distance + 0.0001;
+        let x = (ray.origin.x + d * ray.direction.x).floor();
+        let y = (ray.origin.y + d * ray.direction.y).floor();
+        if !(0.0..self.width as f32).contains(&x) || !(0.0..self.height as f32).contains(&y) {
+            return None;
+        }
+        let cell = x as usize + y as usize * self.width;
+        if !self.is_breakable_shelf(cell) {
+            return None;
+        }
+        let relative_z =
+            ray.origin.z + ray.direction.z * distance - self.height_field.floor_heights()[cell];
+        (0.01..=1.86).contains(&relative_z).then_some(cell)
+    }
+
+    fn grocery_gone(&self, cell: usize) -> bool {
+        self.grocery_mask != 0
+            && GROCERY_SHELVES
+                .iter()
+                .position(|&c| c == cell)
+                .is_some_and(|i| self.grocery_mask >> (2 * i) & 3 == 2)
+    }
+
     fn open_nearby_doors(&mut self) -> Result<(), String> {
         let player = self.runtime.player_controller().position();
         let mut changed = false;
@@ -1110,15 +1292,30 @@ impl AndroidFpsSession {
     }
 
     fn rebuild_world_mesh(&mut self) -> Result<(), String> {
-        self.world_mesh = build_campaign_grid_mesh(
+        // Retain the original shelf triangles for the shader mask, even on an
+        // unrelated terrain rebuild. Collision uses the open overlay instead.
+        let mut authored;
+        let mesh_solid = if self.grocery_cleared != 0 {
+            authored = self.solid.clone();
+            for cell in GROCERY_SHELVES {
+                if self.tile_types[cell] == 27 && self.grocery_gone(cell) {
+                    authored[cell] = true;
+                }
+            }
+            &authored
+        } else {
+            &self.solid
+        };
+        self.world_mesh = build_campaign_grid_mesh_with_roof(
             self.width,
             self.height,
-            &self.solid,
+            mesh_solid,
             &self.tile_types,
             self.height_field.floor_heights(),
             self.height_field.ceiling_heights(),
             self.height_field.stair_profiles(),
             self.depth,
+            self.live && self.branch == 0,
         )
         .map_err(|error| error.to_string())?;
         self.world_mesh_revision = self.world_mesh_revision.wrapping_add(1).max(1);
@@ -1201,6 +1398,24 @@ impl AndroidFpsSession {
 
     fn commit_campaign_sync(&mut self) -> Result<(), String> {
         let mut next = mem::take(&mut self.sync_buffers.next);
+        // Reapply the session-only overlay to fresh legacy snapshots before
+        // collision validation, so standing on a cleared shelf never teleports.
+        if self.grocery_cleared != 0 {
+            for cell in GROCERY_SHELVES {
+                if self.grocery_gone(cell)
+                    && next.tile_types.get(cell) == Some(&27)
+                    && next.solid.len() > cell
+                    && self.sync_buffers.ballistica_solid.len() > cell
+                    && self.sync_buffers.ballistica_passable.len() > cell
+                    && self.sync_buffers.ballistica_avoid.len() > cell
+                {
+                    next.solid[cell] = false;
+                    self.sync_buffers.ballistica_solid[cell] = false;
+                    self.sync_buffers.ballistica_passable[cell] = true;
+                    self.sync_buffers.ballistica_avoid[cell] = false;
+                }
+            }
+        }
         let result = self.sync_campaign_snapshot(&mut next);
         self.sync_buffers.next = next;
         result?;
@@ -1593,6 +1808,21 @@ impl AndroidFpsSession {
         Ok((camera, camera_roll, camera_offset_x, camera_origin))
     }
 
+    // Both interpolated render pose and the foreground sockets share this
+    // motion. The gameplay aim ray and player camera remain unchanged.
+    fn presentation_lag(&self) -> ViewmodelLagOffsets {
+        let mut lag = self.viewmodel_lag.offsets();
+        let [guard, response] = self.runtime.parry_motion();
+        let strike = response.max(0.);
+        let miss = (-response).max(0.);
+        lag.roll += 0.61 * guard - 0.28 * strike - 0.15 * miss;
+        lag.yaw += 0.26 * guard - 0.18 * strike;
+        lag.pitch += 0.12 * guard + 0.07 * strike - 0.09 * miss;
+        lag.lateral -= 0.22 * guard + 0.16 * strike;
+        lag.vertical += 0.14 * guard + 0.075 * strike - 0.065 * miss;
+        lag
+    }
+
     fn muzzle_position_for_aim(&self, ray: AimRay) -> Result<Vec3, String> {
         let (camera, camera_roll, camera_offset_x, camera_origin) =
             self.bodycam_camera_pose(ray)?;
@@ -1613,7 +1843,7 @@ impl AndroidFpsSession {
             camera_offset_x,
             self.active_weapon,
             pose,
-            self.viewmodel_lag.offsets(),
+            self.presentation_lag(),
         )
         .map_err(|error| error.to_string())?;
 
@@ -1634,14 +1864,20 @@ impl AndroidFpsSession {
             .player_controller()
             .aim_ray()
             .map_err(|error| error.to_string())?;
-        let (pose, roll_radians, offset_x, _) = self.bodycam_camera_pose(ray)?;
+        let (mut pose, roll_radians, offset_x, _) = self.bodycam_camera_pose(ray)?;
+        if let Some(ride) = &self.ride {
+            let [dx, dy, dz] = ride.offset();
+            pose.position.x += dx;
+            pose.position.y += dy;
+            pose.position.z += dz;
+        }
         Ok(RenderCameraState {
             pose,
             roll_radians,
             offset_x,
             bob_phase: self.viewmodel_bob_phase,
             camera_yaw_sway: self.camera_yaw_sway,
-            viewmodel_lag: self.viewmodel_lag.offsets(),
+            viewmodel_lag: self.presentation_lag(),
         })
     }
 
@@ -1697,6 +1933,20 @@ impl AndroidFpsSession {
             self.frame_landing = None;
             return Ok(());
         }
+        if vertical_input & 8 != 0 {
+            if let Some(ride) = &mut self.ride {
+                ride.descend();
+            } else if self.lift_action() == 1 {
+                let p = self.runtime.player_controller().position();
+                self.runtime
+                    .hold_ground_anchor()
+                    .map_err(|e| e.to_string())?;
+                self.ride = dungeon_core::lift_lab::RoofRide::board(p.x, p.y);
+            }
+        }
+        if self.live && vertical_input & 4 != 0 && self.ride.is_none() {
+            self.runtime.press_parry();
+        }
         self.pending_jump |= vertical_input & 1 != 0;
         self.pending_reload |= reload_pressed;
         if flashlight_toggle_pressed {
@@ -1709,6 +1959,11 @@ impl AndroidFpsSession {
         self.interpolation_alpha = advance.interpolation_alpha;
         self.dropped_seconds = advance.dropped_seconds as f32;
         self.last_step_count = advance.fixed_steps as f32;
+        let hit = vertical_input & 16 != 0;
+        if hit && !self.grocery_pressed {
+            self.pending_shelf = self.grocery_target();
+        }
+        self.grocery_pressed = hit;
         let accumulated_look_x = self.pending_look_x + controls.look_x;
         let accumulated_look_y = self.pending_look_y + controls.look_y;
 
@@ -1742,14 +1997,33 @@ impl AndroidFpsSession {
         let mut sense_scratch = [FpsEnemySense::default(); MAX_RENDERED_ENEMIES];
 
         for tick in 0..advance.fixed_steps {
+            if self.grocery.is_some() || self.pending_shelf.is_some() {
+                self.step_grocery();
+            }
             let controller = self.runtime.player_controller();
             let was_grounded = controller.grounded();
-            let trigger_held = controls.trigger_held && !controller.falling_into_chasm();
+            let riding = self.ride.is_some();
+            let trigger_held = !riding && controls.trigger_held && !controller.falling_into_chasm();
             let jump_pressed = mem::take(&mut self.pending_jump)
                 && self.runtime.player_health().vitals().is_alive();
             // Capture the pose before this tick; after catch-up, this is the
             // immediate previous fixed state for the presentation interpolation.
             self.previous_render_camera = Some(self.render_camera_state()?);
+            if let Some(ride) = &mut self.ride {
+                let (s, c) = controller.yaw_radians().sin_cos();
+                let axis = [
+                    s * controls.move_forward + c * controls.move_right,
+                    c * controls.move_forward - s * controls.move_right,
+                ];
+                let in_transit = ride.action() == 2;
+                let landed = ride.tick(axis, jump_pressed);
+                if landed || (in_transit && ride.action() == 3) {
+                    self.frame_event_flags |= EVENT_LIFT_ARRIVE;
+                }
+                if landed {
+                    self.ride = None;
+                }
+            }
             self.open_nearby_doors()?;
             // The camera impact follows simulation time, not render-frame time,
             // so high and low frame rates produce the same recovery curve.
@@ -1800,12 +2074,12 @@ impl AndroidFpsSession {
             let drift_y =
                 strength * 4.0 * ((self.tavern_phase * 2.0).sin() - (old_phase * 2.0).sin());
             let step_controls = ControlInput {
-                move_forward: controls.move_forward,
-                move_right: controls.move_right,
+                move_forward: if riding { 0. } else { controls.move_forward },
+                move_right: if riding { 0. } else { controls.move_right },
                 sprint: controls.sprint,
                 look_delta_x: look_x_per_step + drift_x,
                 look_delta_y: look_y_per_step + drift_y,
-                jump_pressed,
+                jump_pressed: jump_pressed && !riding,
             };
             // No shot can be emitted without held input. During ordinary
             // movement, skip the duplicate controller preview and world ray
@@ -1857,6 +2131,26 @@ impl AndroidFpsSession {
                     &mut self.step_buffers,
                 )
                 .map_err(|error| error.to_string())?;
+            if self.live
+                && self.depth == 0
+                && frame.shot.is_none()
+                && frame.tracer.is_some_and(|t| t.impact)
+            {
+                if let Some(cell) = aim_ray_override
+                    .zip(wall_distance)
+                    .and_then(|(ray, distance)| self.shelf_contact(ray, distance))
+                {
+                    self.damage_shelf(cell);
+                }
+            }
+            self.frame_event_flags |= match self.runtime.parry_event() {
+                Some(ParryEvent::Guard) => EVENT_PARRY,
+                Some(ParryEvent::Counter { perfect: true }) => {
+                    EVENT_COUNTER | EVENT_PERFECT_COUNTER
+                }
+                Some(ParryEvent::Counter { perfect: false }) => EVENT_COUNTER,
+                None => 0,
+            };
             self.update_enemy_animations(&frame, fixed_delta);
             if frame.weapon.jammed {
                 self.frame_event_flags |= EVENT_WEAPON_JAMMED;
@@ -2214,7 +2508,7 @@ impl AndroidFpsSession {
             offset_x: camera_offset_x,
             bob_phase: self.viewmodel_bob_phase,
             camera_yaw_sway: self.camera_yaw_sway,
-            viewmodel_lag: self.viewmodel_lag.offsets(),
+            viewmodel_lag: self.presentation_lag(),
         });
         let render_camera = self
             .previous_render_camera
@@ -2226,6 +2520,30 @@ impl AndroidFpsSession {
             event_flags |= EVENT_WEAPON_JAMMED;
         }
         let mut snapshot = [0.0_f32; OUTPUT_FLOATS];
+        snapshot[PARRY_STATUS_INDEX] = if self.live {
+            self.runtime.parry_status() as f32
+        } else {
+            0.
+        };
+        snapshot[COUNTER_STREAK] = self.runtime.counter_streak() as f32;
+        snapshot[LIFT_ACTION_INDEX] = self.lift_action() as f32;
+        if let Some(ride) = &self.ride {
+            snapshot[LIFT_HEIGHT_INDEX] = ride.platform(self.interpolation_alpha);
+            snapshot[LIFT_GATE] = ride.gate_closed(self.interpolation_alpha);
+        }
+        snapshot[GROCERY_ACTION_INDEX] = self.grocery_target().unwrap_or(0) as f32;
+        snapshot[GROCERY_MASK_INDEX] = self.grocery_mask as f32;
+        if let Some(shop) = &self.grocery {
+            snapshot[DEBRIS_COUNT] =
+                shop.write_debris(&mut snapshot[DEBRIS_START..], self.interpolation_alpha) as f32;
+        }
+        snapshot[GROCERY_CLEARED_INDEX] = self.grocery_cleared as f32;
+        if self.grocery_cleared != 0 {
+            let cell = player.x as usize + player.y as usize * self.width;
+            if self.grocery_gone(cell) {
+                snapshot[GROCERY_SAFE_CELL_INDEX] = (cell / self.width * self.width + 12) as f32;
+            }
+        }
         snapshot[..ENEMY_COUNT_INDEX].copy_from_slice(&[
             player.x,
             player.y,
@@ -2866,9 +3184,10 @@ fn build_fps_floor(width: usize, height: usize) -> Result<Vec<bool>, &'static st
 /// Create a connected three-room FPS floor with one player and three Rust-controlled enemies.
 #[allow(unsafe_code)]
 #[no_mangle]
-pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeCreate(
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeCreateV2(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
+    live: jboolean,
 ) -> jlong {
     // The floor geometry, cover and three enemy spawns are authored in Rust.
     // Android submits only input snapshots; collision and AI remain native.
@@ -2885,61 +3204,64 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         .iter()
         .map(|is_solid| if *is_solid { 4 } else { 1 })
         .collect();
-    let session = match AndroidFpsSession::new(FpsSessionConfig {
-        width: WIDTH,
-        height: HEIGHT,
-        world_seed: 0,
-        depth: 0,
-        branch: 0,
-        entrance_cell: 4 * WIDTH + 4,
-        exit_cell: None,
-        solid,
-        tile_types,
-        height_field: HeightField::flat(WIDTH, HEIGHT, 0.0, 2.8).unwrap(),
-        player_position: Vec2::new(4.5, 4.5),
-        player_yaw: 0.0,
-        enemy_spawns: vec![
-            // Fast skirmisher: low damage, quick approach and short recovery.
-            (
-                7,
-                Vec2::new(7.5, 7.5),
-                46,
-                EnemyConfig {
-                    move_speed: 2.8,
-                    acceleration: 24.0,
-                    attack_windup_seconds: 0.18,
-                    attack_recovery_seconds: 0.36,
-                    attack_damage: 8,
-                    ..EnemyConfig::default()
-                },
-            ),
-            // Standard stalker: the balanced baseline profile.
-            (8, Vec2::new(14.5, 5.5), 60, EnemyConfig::default()),
-            // Heavy bruiser: slower movement, longer wind-up and higher damage.
-            (
-                9,
-                Vec2::new(14.5, 13.5),
-                72,
-                EnemyConfig {
-                    sight_range: 9.0,
-                    attack_range: 1.2,
-                    move_speed: 1.45,
-                    acceleration: 14.0,
-                    collision_radius: 0.25,
-                    attack_windup_seconds: 0.42,
-                    attack_recovery_seconds: 0.82,
-                    memory_seconds: 2.2,
-                    attack_damage: 17,
-                    ..EnemyConfig::default()
-                },
-            ),
-        ],
-        enemy_visual_kinds: vec![3, 0, 7],
-        item_snapshots: Vec::new(),
-        backpack_items: Vec::new(),
-        player_hp: 100,
-        player_max_hp: 100,
-    }) {
+    let session = match AndroidFpsSession::new_with_live(
+        FpsSessionConfig {
+            width: WIDTH,
+            height: HEIGHT,
+            world_seed: 0,
+            depth: 0,
+            branch: 0,
+            entrance_cell: 4 * WIDTH + 4,
+            exit_cell: None,
+            solid,
+            tile_types,
+            height_field: HeightField::flat(WIDTH, HEIGHT, 0.0, 2.8).unwrap(),
+            player_position: Vec2::new(4.5, 4.5),
+            player_yaw: 0.0,
+            enemy_spawns: vec![
+                // Fast skirmisher: low damage, quick approach and short recovery.
+                (
+                    7,
+                    Vec2::new(7.5, 7.5),
+                    46,
+                    EnemyConfig {
+                        move_speed: 2.8,
+                        acceleration: 24.0,
+                        attack_windup_seconds: 0.18,
+                        attack_recovery_seconds: 0.36,
+                        attack_damage: 8,
+                        ..EnemyConfig::default()
+                    },
+                ),
+                // Standard stalker: the balanced baseline profile.
+                (8, Vec2::new(14.5, 5.5), 60, EnemyConfig::default()),
+                // Heavy bruiser: slower movement, longer wind-up and higher damage.
+                (
+                    9,
+                    Vec2::new(14.5, 13.5),
+                    72,
+                    EnemyConfig {
+                        sight_range: 9.0,
+                        attack_range: 1.2,
+                        move_speed: 1.45,
+                        acceleration: 14.0,
+                        collision_radius: 0.25,
+                        attack_windup_seconds: 0.42,
+                        attack_recovery_seconds: 0.82,
+                        memory_seconds: 2.2,
+                        attack_damage: 17,
+                        ..EnemyConfig::default()
+                    },
+                ),
+            ],
+            enemy_visual_kinds: vec![3, 0, 7],
+            item_snapshots: Vec::new(),
+            backpack_items: Vec::new(),
+            player_hp: 100,
+            player_max_hp: 100,
+        },
+        live != 0,
+    ) {
         Ok(session) => session,
         Err(error) => {
             throw_argument(&mut env, error);
@@ -3258,7 +3580,7 @@ fn enemy_config_from_snapshot(profile: i32, visual_kind: i32) -> EnemyConfig {
 /// Rust-owned real-time FPS session. The Java caller supplies data snapshots only.
 #[allow(unsafe_code, clippy::too_many_arguments)]
 #[no_mangle]
-pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeCreateFromLevel(
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeCreateFromLevelV2(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
     width: jint,
@@ -3289,6 +3611,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     backpack_data: JIntArray<'_>,
     backpack_names: JString<'_>,
     player_status_effects: JFloatArray<'_>,
+    live: jboolean,
 ) -> jlong {
     if width <= 0 || height <= 0 {
         throw_argument(&mut env, "FPS level dimensions must be positive");
@@ -3687,26 +4010,29 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         enemy_visual_kinds.push(visual_kind);
     }
 
-    let mut session = match AndroidFpsSession::new(FpsSessionConfig {
-        width,
-        height,
-        world_seed,
-        depth,
-        branch,
-        entrance_cell: entrance_cell as usize,
-        exit_cell: (exit_cell >= 0).then_some(exit_cell as usize),
-        solid,
-        tile_types: raw_tile_types,
-        height_field,
-        player_position: Vec2::new(player_x, player_y),
-        player_yaw,
-        enemy_spawns,
-        enemy_visual_kinds,
-        item_snapshots,
-        backpack_items,
-        player_hp,
-        player_max_hp,
-    }) {
+    let mut session = match AndroidFpsSession::new_with_live(
+        FpsSessionConfig {
+            width,
+            height,
+            world_seed,
+            depth,
+            branch,
+            entrance_cell: entrance_cell as usize,
+            exit_cell: (exit_cell >= 0).then_some(exit_cell as usize),
+            solid,
+            tile_types: raw_tile_types,
+            height_field,
+            player_position: Vec2::new(player_x, player_y),
+            player_yaw,
+            enemy_spawns,
+            enemy_visual_kinds,
+            item_snapshots,
+            backpack_items,
+            player_hp,
+            player_max_hp,
+        },
+        live != 0,
+    ) {
         Ok(session) => session,
         Err(error) => {
             throw_argument(&mut env, error);
@@ -3894,7 +4220,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         bolt_cycle: snapshot[BOLT_CYCLE_INDEX],
         muzzle_flash: snapshot[MUZZLE_FLASH_INDEX],
     };
-    let mut copied_floats = OUTPUT_FLOATS + enemy_multiplier_len;
+    let mut copied_floats = snapshot_prefix(&snapshot).len() + enemy_multiplier_len;
     match session.update_gpu_weapon_mesh(pose) {
         Ok(true) => {
             // Java owns a persistent vertex array for this session. Only copy
@@ -3915,7 +4241,10 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             return -1;
         }
     }
-    if env.set_float_array_region(&output, 0, &snapshot).is_err() {
+    if env
+        .set_float_array_region(&output, 0, snapshot_prefix(&snapshot))
+        .is_err()
+    {
         return -1;
     }
     let version = session.door_panel_version();
@@ -4151,7 +4480,10 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     }
 
     let snapshot = session.state_snapshot();
-    if env.set_float_array_region(&output, 0, &snapshot).is_err() {
+    if env
+        .set_float_array_region(&output, 0, snapshot_prefix(&snapshot))
+        .is_err()
+    {
         return 0;
     }
     1
@@ -4340,6 +4672,31 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     }
 }
 
+/// One optional restore call at Surface entry. The Java adapter only mirrors
+/// validated cell IDs for its navigation and acoustic snapshots.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeRestoreShelves(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    saved: jint,
+    output: JIntArray<'_>,
+) -> jint {
+    if env.get_array_length(&output).ok() != Some(8) {
+        return 0;
+    }
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return 0;
+    };
+    let cleared = session.restore_shelves(saved);
+    if env.set_int_array_region(&output, 0, &cleared).is_err() {
+        return 0;
+    }
+    i32::from(session.grocery_mask)
+}
+
 /// Reset the catch-up accumulator after an Activity pause/resume boundary.
 #[allow(unsafe_code)]
 #[no_mangle]
@@ -4357,6 +4714,8 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             session.pending_look_x = 0.0;
             session.pending_look_y = 0.0;
             session.pending_jump = false;
+            session.pending_shelf = None;
+            session.grocery_pressed = false;
             session.frame_landing = None;
             session.last_step_count = 0.0;
             1
@@ -5320,7 +5679,7 @@ mod tests {
                 session.world_mesh_revision,
                 revision + u64::from(exit_tile == 8)
             );
-            let fresh = build_campaign_grid_mesh(
+            let fresh = dungeon_render::world_mesh::build_campaign_grid_mesh(
                 session.width,
                 session.height,
                 &session.solid,
@@ -5667,6 +6026,282 @@ mod tests {
         .unwrap();
         assert_eq!(session.state_snapshot()[0], 3.5);
         assert_eq!(session.state_snapshot()[1], 3.5);
+    }
+
+    fn town_config(position: Vec2) -> FpsSessionConfig {
+        use surface_town::{new_town, TownTiles, HEIGHT, WIDTH};
+        let tiles = new_town(TownTiles {
+            wall: 4,
+            ground: 1,
+            grass: 2,
+            paving: 9,
+            indoors: 1,
+            door: 5,
+            statue: 23,
+            shelf: 27,
+            barricade: 3,
+            water: 29,
+            exit: 8,
+        });
+        let solid: Vec<_> = tiles
+            .iter()
+            .map(|&id| matches!(id, 4 | 5 | 23 | 27 | 3))
+            .collect();
+        FpsSessionConfig {
+            width: WIDTH,
+            height: HEIGHT,
+            world_seed: 0,
+            depth: 0,
+            branch: 0,
+            entrance_cell: position.x as usize + position.y as usize * WIDTH,
+            exit_cell: None,
+            solid,
+            tile_types: tiles,
+            height_field: HeightField::flat(WIDTH, HEIGHT, 0.0, 2.8).unwrap(),
+            player_position: position,
+            player_yaw: std::f32::consts::FRAC_PI_2,
+            enemy_spawns: Vec::new(),
+            enemy_visual_kinds: Vec::new(),
+            item_snapshots: Vec::new(),
+            backpack_items: Vec::new(),
+            player_hp: 100,
+            player_max_hp: 100,
+        }
+    }
+
+    fn input(s: &mut AndroidFpsSession, bits: i32, dt: f64) {
+        s.step_with_defense(
+            dt,
+            FrameControls {
+                move_forward: 0.,
+                move_right: 0.,
+                look_x: 0.,
+                look_y: 0.,
+                sprint: false,
+                trigger_held: false,
+            },
+            false,
+            false,
+            bits,
+            FpsHitModifiers {
+                player_defense_skill: 5,
+                player_defense_roll_multiplier: 1.,
+                enemy_attack_roll_multipliers: &[],
+            },
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn parry_events_survive_catch_up_without_replaying_or_changing_aim() {
+        for status in [1, 2] {
+            let mut session = test_session();
+            session.live = true;
+            for _ in 0..600 {
+                input(&mut session, 0, 1. / 120.);
+                if session.runtime.parry_status() == status {
+                    break;
+                }
+            }
+            assert_eq!(session.runtime.parry_status(), status);
+            let aim = session.runtime.player_controller().aim_ray().unwrap();
+            let initial = session.state_snapshot();
+            let mesh_revision = session.gpu_weapon_revision;
+            input(&mut session, 4, 0.);
+            assert_eq!(session.frame_event_flags & EVENT_PARRY, 0);
+            input(&mut session, 0, 1. / 20.);
+            assert_ne!(session.frame_event_flags & EVENT_PARRY, 0);
+            let guard = session.state_snapshot();
+            assert_eq!(guard[PARRY_STATUS_INDEX], (status + 2) as f32);
+            assert_ne!(
+                guard[VIEWMODEL_MATRIX_START],
+                initial[VIEWMODEL_MATRIX_START]
+            );
+            input(&mut session, 4, 1. / 20.);
+            let counter = session.state_snapshot();
+            let flags = counter[30] as u32;
+            assert_ne!(flags & EVENT_COUNTER, 0);
+            assert_eq!(flags & EVENT_PARRY, 0);
+            assert_eq!(flags & EVENT_PERFECT_COUNTER != 0, status == 2);
+            assert_eq!(
+                initial[10] - counter[10],
+                if status == 2 { 16. } else { 12. }
+            );
+            assert_eq!(session.runtime.player_controller().aim_ray().unwrap(), aim);
+            assert_eq!(session.gpu_weapon_revision, mesh_revision);
+            input(&mut session, 0, 0.);
+            assert_eq!(session.frame_event_flags, 0);
+        }
+    }
+
+    #[test]
+    fn saved_shelves_restore_collision_without_replaying_events() {
+        let config = || town_config(Vec2::new(12.5, 71.5));
+        let mut session = AndroidFpsSession::new_with_live(config(), true).unwrap();
+        let saved = 2 | (1 << 2) | (2 << 14);
+        let cleared = session.restore_shelves(saved);
+        assert_eq!(cleared[0], GROCERY_SHELVES[0] as i32);
+        assert_eq!(cleared[7], GROCERY_SHELVES[7] as i32);
+        assert_eq!(cleared[1], 0);
+        assert_eq!(session.grocery_mask as i32, saved);
+        assert_eq!(session.state_snapshot()[DEBRIS_COUNT], 0.);
+        assert_eq!(session.frame_event_flags, 0);
+        assert!(!session.solid[GROCERY_SHELVES[7]]);
+        assert!(session.ballistica_passable[GROCERY_SHELVES[0]]);
+        input(&mut session, 16, 1. / 60.);
+        assert!(!session.solid[GROCERY_SHELVES[1]]);
+        let mut off = AndroidFpsSession::new(config()).unwrap();
+        assert_eq!(off.restore_shelves(saved), [0; 8]);
+        assert_eq!(off.grocery_mask, 0);
+        let mut other = AndroidFpsSession::new_with_live(config(), true).unwrap();
+        other.static_occupied_cells.push(GROCERY_SHELVES[0]);
+        other.tile_types[GROCERY_SHELVES[7]] = 4;
+        for invalid in [0, -1, 65536, 65535] {
+            assert_eq!(other.restore_shelves(invalid), [0; 8]);
+            assert_eq!(other.grocery_mask, 0);
+        }
+        assert_eq!(other.restore_shelves(saved), [0; 8]);
+        assert_eq!(other.grocery_mask, 4);
+    }
+
+    #[test]
+    fn live_lift_round_trip_moves_camera_without_mutating_ground_or_mesh() {
+        let ground = Vec2::new(16., 74.);
+        let mut disabled = AndroidFpsSession::new(town_config(ground)).unwrap();
+        input(&mut disabled, 8, 1. / 60.);
+        assert_eq!(disabled.state_snapshot()[LIFT_ACTION_INDEX], 0.);
+        assert!(disabled.ride.is_none());
+        let mut session = AndroidFpsSession::new_with_live(town_config(ground), true).unwrap();
+        let rev = session.world_mesh_revision;
+        let before = session.state_snapshot()[RENDER_CAMERA_POSITION_Z_INDEX];
+        assert_eq!(session.state_snapshot()[LIFT_ACTION_INDEX], 1.);
+        for (height, action) in [(3.6, 3.), (0., 1.)] {
+            input(&mut session, 8, 1. / 60.);
+            let mut chimes = 0;
+            for _ in 0..240 {
+                input(&mut session, 0, 1. / 60.);
+                chimes += u32::from(session.frame_event_flags & EVENT_LIFT_ARRIVE != 0);
+            }
+            assert_eq!(chimes, 1);
+            let state = session.state_snapshot();
+            assert_eq!(state[LIFT_ACTION_INDEX], action);
+            assert!((state[LIFT_HEIGHT_INDEX] - height).abs() < 0.01);
+            assert!((state[RENDER_CAMERA_POSITION_Z_INDEX] - before - height).abs() < 0.02);
+            assert_eq!(session.runtime.player_controller().position(), ground);
+            assert_eq!(session.world_mesh_revision, rev);
+        }
+    }
+
+    #[test]
+    fn grocery_impacts_respect_first_surface_and_share_the_touch_overlay() {
+        for (live, expected) in [(false, 0.), (true, 4.)] {
+            let mut session =
+                AndroidFpsSession::new_with_live(town_config(Vec2::new(12.5, 71.5)), live).unwrap();
+            let rev = session.world_mesh_revision;
+            assert_eq!(
+                snapshot_prefix(&session.state_snapshot()).len(),
+                DEBRIS_START
+            );
+            let ray = AimRay {
+                origin: Vec3::new(12.5, 71.5, 2.2),
+                direction: Vec3::new(-1., 0., 0.),
+            };
+            assert_eq!(session.shelf_contact(ray, 0.5), None);
+            assert_eq!(
+                session.shelf_contact(
+                    AimRay {
+                        origin: Vec3::new(12.5, 71.5, 1.4),
+                        ..ray
+                    },
+                    0.5
+                ),
+                live.then_some(GROCERY_SHELVES[0])
+            );
+            let controls = FrameControls {
+                move_forward: 0.,
+                move_right: 0.,
+                look_x: 0.,
+                look_y: 0.,
+                sprint: false,
+                trigger_held: true,
+            };
+            session.step(1. / 60., controls, false, false).unwrap();
+            let state = session.state_snapshot();
+            assert_eq!(state[GROCERY_MASK_INDEX], expected);
+            if live {
+                assert_eq!(state[DEBRIS_COUNT], 3.);
+                let flags = state[30] as u32;
+                assert_ne!(flags & EVENT_SHELF_HIT, 0);
+                assert_eq!((flags >> SHELF_SOURCE_SHIFT) & 15, 2);
+                input(&mut session, 0, 0.);
+                assert_eq!(session.frame_event_flags, 0);
+                assert_eq!(
+                    snapshot_prefix(&state).len(),
+                    DEBRIS_START + 3 * DEBRIS_STRIDE
+                );
+                input(&mut session, 16, 1. / 60.);
+                assert_eq!(session.grocery_mask, 8);
+                assert_eq!(session.state_snapshot()[DEBRIS_COUNT], 12.);
+                assert_ne!(session.frame_event_flags & EVENT_SHELF_BREAK, 0);
+                assert!(!session.solid[GROCERY_SHELVES[1]]);
+                for _ in 0..130 {
+                    input(&mut session, 0, 1. / 60.);
+                }
+                assert_eq!(
+                    snapshot_prefix(&session.state_snapshot()).len(),
+                    DEBRIS_START
+                );
+            }
+            assert_eq!(session.world_mesh_revision, rev);
+        }
+    }
+
+    #[test]
+    fn live_grocery_is_edge_triggered_and_survives_legacy_sync_without_rebuild() {
+        let cell = GROCERY_SHELVES[1];
+        let aisle = cell - 1;
+        let config = town_config(Vec2::new(12.5, 71.5));
+        let tiles = config.tile_types.clone();
+        let solid = config.solid.clone();
+        let mut session = AndroidFpsSession::new_with_live(config, true).unwrap();
+        let rev = session.world_mesh_revision;
+        assert_eq!(session.state_snapshot()[GROCERY_ACTION_INDEX], cell as f32);
+        input(&mut session, 16, 0.);
+        assert_eq!(session.grocery_mask, 0);
+        input(&mut session, 16, 1. / 30.);
+        input(&mut session, 16, 1. / 60.);
+        assert_eq!(session.grocery_mask, 4);
+        assert!(session.solid[cell]);
+        input(&mut session, 0, 1. / 120.);
+        input(&mut session, 16, 1. / 120.);
+        assert_eq!(session.grocery_mask, 8);
+        assert!(!session.solid[cell]);
+        assert!(session.solid[cell - 2]);
+        let inside = Vec2::new(13.5, 71.5);
+        session.sync_buffers.next = CampaignSyncSnapshot {
+            player_position: inside,
+            player_hp: 100,
+            player_alive: true,
+            tile_types: tiles,
+            solid: solid.clone(),
+            ..Default::default()
+        };
+        session.sync_buffers.ballistica_passable = solid.iter().map(|v| !*v).collect();
+        session.sync_buffers.ballistica_avoid = vec![false; solid.len()];
+        session.sync_buffers.ballistica_solid = solid;
+        session.commit_campaign_sync().unwrap();
+        assert_eq!(session.runtime.player_controller().position(), inside);
+        assert_eq!(session.world_mesh_revision, rev);
+        assert!(!session.ballistica_solid[cell] && session.ballistica_passable[cell]);
+        let state = session.state_snapshot();
+        assert_eq!(state[GROCERY_MASK_INDEX], 8.);
+        assert_eq!(state[GROCERY_SAFE_CELL_INDEX], aisle as f32);
+        assert_eq!(state[GROCERY_CLEARED_INDEX], cell as f32);
+        assert_eq!(state[GROCERY_ACTION_INDEX], 0.);
+        let vertices = session.world_mesh.vertices.clone();
+        session.rebuild_world_mesh().unwrap();
+        assert!(session.world_mesh.vertices == vertices);
+        assert!(!session.solid[cell]);
     }
 
     #[test]
@@ -6360,7 +6995,8 @@ mod tests {
         assert_eq!(WEAPON_GEOMETRY_REVISION_INDEX, 3_029);
         assert_eq!(FLASHLIGHT_ORIGIN, 3_035);
         assert_eq!(FLASHLIGHT_RANGE, 3_038);
-        assert_eq!(OUTPUT_FLOATS, 3_039);
+        assert_eq!(DEBRIS_COUNT, 3_048);
+        assert_eq!(OUTPUT_FLOATS, 3_193);
     }
 
     #[test]
@@ -6474,7 +7110,8 @@ mod tests {
         assert_eq!(WEAPON_GEOMETRY_REVISION_INDEX, 3_029);
         assert_eq!(FLASHLIGHT_ORIGIN, 3_035);
         assert_eq!(FLASHLIGHT_RANGE, 3_038);
-        assert_eq!(OUTPUT_FLOATS, 3_039);
+        assert_eq!(DEBRIS_COUNT, 3_048);
+        assert_eq!(OUTPUT_FLOATS, 3_193);
     }
 
     #[test]
