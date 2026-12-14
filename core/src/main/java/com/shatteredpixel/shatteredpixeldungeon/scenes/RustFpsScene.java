@@ -714,6 +714,8 @@ public final class RustFpsScene extends PixelScene {
     @Override
     public void onResume() {
         clearInputState();
+        // A tap can still be queued in Rust if pause followed a zero-tick frame.
+        if (bridge != null && runtimeFailure == null) bridge.resetClock();
         super.onResume();
     }
 
@@ -1111,6 +1113,9 @@ public final class RustFpsScene extends PixelScene {
 
     /** Shared by ordinary traversal and the single floor contact on touchdown. */
     private void applyCampaignCellEntry(Level level, Hero hero, int cell) {
+        // A swept ground segment can graze a pit corner. Level.occupyCell
+        // would start an immediate fall, bypassing the Rust jump and descent.
+        if (level.pit[cell]) return;
         int previousCell = hero.pos;
         if (activeLevelSnapshot != null && previousCell >= 0 && previousCell < level.map.length
                 && level.map[previousCell] == Terrain.OPEN_DOOR && previousCell != cell) {
@@ -1131,9 +1136,10 @@ public final class RustFpsScene extends PixelScene {
     }
 
     private boolean canFallThroughCampaignChasm() {
+        // Some boss arenas are unlocked until the encounter begins.
         return activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
-                && Dungeon.level != null && !Dungeon.level.locked && Dungeon.hero != null
-                && !Dungeon.hero.flying && Dungeon.hero.isAlive()
+                && Dungeon.level != null && !Dungeon.level.locked && !Dungeon.bossLevel()
+                && Dungeon.hero != null && !Dungeon.hero.flying && Dungeon.hero.isAlive()
                 && Dungeon.branch == 0 && Dungeon.depth > 0 && Dungeon.depth < 26;
     }
 
@@ -1141,8 +1147,10 @@ public final class RustFpsScene extends PixelScene {
     private boolean handoffChasmCell(int cell) {
         Level level = Dungeon.level;
         if (!canFallThroughCampaignChasm() || cell < 0 || cell >= level.length()
-                || level.map[cell] != Terrain.CHASM || !level.pit[cell]) return false;
-        Dungeon.hero.pos = cell;
+                || level.map[cell] != Terrain.CHASM || !level.pit[cell]
+                || level.solid[cell]) return false;
+        // Match Hero's normal jump. Pass the pit for WeakFloorRoom lookup,
+        // keeping the last safe hero position for the old-floor save.
         Chasm.heroFall(cell);
         if (launchFpsAfterGeneratedFloor) handoffToGeneratedCampaignFloor();
         return true;
