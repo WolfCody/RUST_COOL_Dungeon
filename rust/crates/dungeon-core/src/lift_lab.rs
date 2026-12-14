@@ -308,6 +308,38 @@ mod tests {
     }
 
     #[test]
+    fn east_gate_is_closed_throughout_travel_in_both_directions() {
+        let mut ride = RoofRide::board(16., 74.).unwrap();
+        for landing in [STOREY, 0] {
+            assert_eq!(ride.gate_closed(1.), 0.);
+            if landing == 0 {
+                ride.descend();
+            }
+            let mut previous = 0.;
+            let mut opening = 0;
+            let mut closing = 0;
+            for _ in 0..480 {
+                let before = ride.lab.cabin.z;
+                ride.tick([0.; 2], false);
+                let closed = ride.gate_closed(1.);
+                assert_eq!(ride.gate_closed(0.), previous);
+                assert!((ride.gate_closed(0.5) - (previous + closed) * 0.5).abs() < 1e-6);
+                if before != ride.lab.cabin.z {
+                    assert_eq!((previous, closed), (1., 1.));
+                }
+                closing += u8::from(closed > previous);
+                opening += u8::from(closed < previous);
+                previous = closed;
+                if ride.lab.cabin.z == landing && closed == 0. {
+                    break;
+                }
+            }
+            assert_eq!((closing, opening), (DOOR_TICKS, DOOR_TICKS));
+            assert_eq!(ride.lab.cabin.z, landing);
+        }
+    }
+
+    #[test]
     fn opposite_corner_descent_returns_smoothly_to_boarding_point() {
         for (x, y, direction) in [(15.3, 73.3, 1.), (16.7, 74.7, -1.)] {
             let mut ride = RoofRide::board(x, y).unwrap();
@@ -464,6 +496,7 @@ pub struct RoofRide {
     lab: Lab,
     anchor: [i32; 2],
     previous_z: i32,
+    previous_aperture: u8,
     descending: bool,
     speed: [f32; 2],
     remainder: [f32; 2],
@@ -487,6 +520,7 @@ impl RoofRide {
             anchor: [lab.x, lab.y],
             lab,
             previous_z: 0,
+            previous_aperture: DOOR_TICKS,
             descending: false,
             speed: [0.; 2],
             remainder: [0.; 2],
@@ -543,6 +577,7 @@ impl RoofRide {
     /// Returns true once the rider can hand back to the street controller.
     pub fn tick(&mut self, velocity: [f32; 2], jump: bool) -> bool {
         self.previous_z = self.lab.cabin.z;
+        self.previous_aperture = self.lab.cabin.aperture;
         let hop = self.upstairs() && jump && !self.jump_held;
         self.jump_held = jump;
         let [dx, dy] = if self.upstairs() {
@@ -584,6 +619,19 @@ impl RoofRide {
             self.lab.feet as f32 * 0.001,
         ]
     }
+    /// Interpolate the same door actuator that interlocks platform travel.
+    /// Closure is zero when both leaves are nested at the east corners.
+    pub fn gate_closed(&self, alpha: f32) -> f32 {
+        let t = if alpha.is_finite() {
+            alpha.clamp(0., 1.)
+        } else {
+            0.
+        };
+        let previous = f32::from(self.previous_aperture);
+        let current = f32::from(self.lab.cabin.aperture);
+        1. - (previous + (current - previous) * t) / f32::from(DOOR_TICKS)
+    }
+
     pub fn platform(&self, alpha: f32) -> f32 {
         (self.previous_z as f32 + (self.lab.cabin.z - self.previous_z) as f32 * alpha.clamp(0., 1.))
             * 0.001
