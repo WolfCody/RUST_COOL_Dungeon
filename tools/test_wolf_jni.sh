@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Linux host integration check. Use the shipped Java native declarations
+# and buffer constants without bringing LibGDX or an EGL context into CI.
+set -euo pipefail
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$repo"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+utils=core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/utils
+{
+    echo 'package com.shatteredpixel.shatteredpixeldungeon.utils;'
+    echo 'final class RustFpsBridge {'
+    sed -n '/public static final int ENEMY_COUNT =/,/public static final int STATE_FLOATS =/p
+            /public static final int GPU_VERTEX_STRIDE =/p
+            /public static final int GPU_VIEWMODEL_METADATA_FLOATS =/p
+            /private static native long nativeCreateV2(/,/float\[\] profile);/p
+            /private static native boolean nativeResetClock(/p
+            /private static native void nativeDestroy(/p' "$utils/RustFpsBridge.java" |
+        sed 's/private static native/static native/'
+    echo '}'
+} > "$work/RustFpsBridge.java"
+javac --release 11 -d "$work" "$work/RustFpsBridge.java" "$utils/FpsRenderStats.java" tools/WolfJniTest.java
+cargo build --locked --manifest-path rust/Cargo.toml -p dungeon-android --lib
+java -Xcheck:jni -cp "$work" com.shatteredpixel.shatteredpixeldungeon.utils.WolfJniTest \
+    "$(realpath "${CARGO_TARGET_DIR:-rust/target}/debug/libdungeon_android.so")"

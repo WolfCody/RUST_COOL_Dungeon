@@ -22,6 +22,7 @@ mod stairs;
 mod surface_car;
 mod surface_inn;
 mod town;
+mod upload;
 use surface_car::append_surface_car;
 pub use town::town_lights;
 
@@ -536,7 +537,7 @@ pub fn build_campaign_grid_mesh_with_roof(
     if let Some(car_row) = car_row {
         let start = vertices.len();
         append_surface_car(&mut vertices, floor_heights[car_row * width + 10])?;
-        // Distinct movable-prop marker: Android extracts a separate opaque VBO.
+        // Keep this suffix last. write_upload restores opaque alpha for its VBO.
         for vertex in vertices[start..].chunks_exact_mut(WORLD_VERTEX_STRIDE) {
             vertex[1] += car_row as f32 - 4.0;
             vertex[11] = chunks::CAR;
@@ -1831,6 +1832,8 @@ mod tests {
             v[11] == 0.74 && v[0] >= 10.0 && v[0] <= 14.0 && v[1] >= 4.0 && v[1] <= 6.0
         });
         let points: Vec<_> = car.collect();
+        let upload = mesh.write_upload(width, &tiles, &tiles, |_, _| true);
+        assert_eq!(upload, Some(points.len()));
         assert!(points.len() > 500 && points.len() < 2500);
         assert!(points.iter().all(|v| v.iter().all(|x| x.is_finite())));
         assert!(points.iter().all(|v| v[2] >= -0.001 && v[2] < 1.5));

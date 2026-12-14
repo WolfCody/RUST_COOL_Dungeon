@@ -3133,14 +3133,10 @@ public final class RustFpsScene extends PixelScene {
                     gpuRenderer.setSurfaceVehiclePose(drivingSurfaceCar ? vehicleFrame : null);
                     // nativeStep already produced the camera snapshot and animated
                     // model-space AK + attached wolf-paw vertex stream together.
-                    int[] floorVisuals = activeLevelSnapshot == null
-                            ? new int[0] : activeLevelSnapshot.floorTileVisuals;
-                    int[] wallVisuals = activeLevelSnapshot == null
-                            ? new int[0] : activeLevelSnapshot.wallTileVisuals;
                     markEarlyFrame("GPU render begin");
                     gpuRenderer.render(state, bridge.worldMeshVertices(), bridge.worldBounds(),
                             bridge.ak47GpuVertices(),
-                            bridge.doorPanelData(), floorVisuals, wallVisuals, currentItemSpriteIds,
+                            bridge.doorPanelData(), bridge.carVertices(), currentItemSpriteIds,
                             activeLevelSnapshot == null ? 0 : activeLevelSnapshot.width,
                             activeLevelSnapshot == null ? null : activeLevelSnapshot.wallTexturePath,
                             activeLevelSnapshot == null ? null : activeLevelSnapshot.waterTexturePath, stats);

@@ -4524,48 +4524,63 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     }
 }
 
-/// Copy the cached interleaved position/normal/UV/RGBA triangle list to Android.
+/// Return the number of trailing car vertices, or -1 on a rejected transfer.
+/// Page offsets and JNI lengths count floats. The session mesh stays immutable.
 #[allow(unsafe_code)]
 #[no_mangle]
-pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeCopyWorldMeshWithBounds(
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeCopyWorldUpload(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
     handle: jlong,
     output: JFloatArray<'_>,
     bounds: JFloatArray<'_>,
-) -> jboolean {
+    floors: JIntArray<'_>,
+    walls: JIntArray<'_>,
+) -> jint {
     let mut guard = sessions();
     let session = match get_session_mut(&mut guard, handle) {
         Ok(session) => session,
         Err(error) => {
             throw_state(&mut env, error);
-            return 0;
+            return -1;
         }
     };
-    let output_len = match env.get_array_length(&output) {
-        Ok(length) => length as usize,
-        Err(_) => return 0,
+    let mesh = &session.world_mesh;
+    let Ok(cells) = env.get_array_length(&floors) else {
+        return -1;
     };
-    if output_len != session.world_mesh.vertices.len() {
-        throw_argument(
-            &mut env,
-            "FPS world mesh output array has an invalid length",
-        );
-        return 0;
+    let expected = dungeon_render::world_mesh::DRAW_BOUNDS_FLOATS as i32;
+    if env.get_array_length(&output).ok() != Some(mesh.vertices.len() as i32)
+        || env.get_array_length(&bounds).ok() != Some(expected)
+        || env.get_array_length(&walls).ok() != Some(cells)
+        || (cells != 0 && cells as usize != session.width * session.height)
+    {
+        throw_argument(&mut env, "FPS upload buffer dimensions do not match");
+        return -1;
     }
+    // Empty visual tables are used by the training arena.
+    let mut tiles = vec![0; cells as usize * 2];
+    let (floor, wall) = tiles.split_at_mut(cells as usize);
+    if cells > 0
+        && (env.get_int_array_region(&floors, 0, floor).is_err()
+            || env.get_int_array_region(&walls, 0, wall).is_err())
+    {
+        return -1;
+    }
+    let car = mesh.write_upload(session.width, floor, wall, |offset, page| {
+        env.set_float_array_region(&output, offset as i32, page)
+            .is_ok()
+    });
+    let Some(count) = car else {
+        return -1;
+    };
     if env
-        .set_float_array_region(&output, 0, &session.world_mesh.vertices)
+        .set_float_array_region(&bounds, 0, &mesh.draw_bounds())
         .is_err()
     {
-        return 0;
+        return -1;
     }
-    if env
-        .set_float_array_region(&bounds, 0, &session.world_mesh.draw_bounds())
-        .is_err()
-    {
-        return 0;
-    }
-    1
+    count as jint
 }
 
 /// Return the current number of floats in the reusable per-door transform array.

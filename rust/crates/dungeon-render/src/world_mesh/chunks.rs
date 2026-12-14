@@ -4,7 +4,7 @@
 use super::rooftop::{GATE, PLATFORM, RAILS, TRAVEL};
 use super::{WorldMesh, MAX_WORLD_VERTICES, WORLD_VERTEX_STRIDE};
 
-const CHUNK_VERTICES: usize = 8190; // Whole triangles; at most 62 ranges per level.
+pub(super) const CHUNK_VERTICES: usize = 8190; // Whole triangles; at most 62 ranges per level.
 const RECORD: usize = 7;
 pub const DRAW_BOUNDS_FLOATS: usize = 64 * RECORD;
 const _: () = assert!(64 * CHUNK_VERTICES >= MAX_WORLD_VERTICES);
@@ -12,7 +12,7 @@ pub(super) const CAR: f32 = 0.74;
 
 impl WorldMesh {
     /// Exclusive end vertex and min/max XYZ in the static VBO, zero-padded.
-    /// The GLES upload extracts the movable car into its own buffer.
+    /// The GLES upload sends the trailing car vertices to a separate VBO.
     /// A zero first record requests the original single draw.
     pub fn draw_bounds(&self) -> [f32; DRAW_BOUNDS_FLOATS] {
         let mut out = [0.0; DRAW_BOUNDS_FLOATS];

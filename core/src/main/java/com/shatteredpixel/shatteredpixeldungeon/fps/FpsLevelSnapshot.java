@@ -68,6 +68,8 @@ public final class FpsLevelSnapshot {
     /** Per-cell tile-atlas regions matching the original 2D terrain renderer. */
     public final int[] floorTileVisuals;
     public final int[] wallTileVisuals;
+    private long tileVisualRevision;
+    public long tileVisualRevision() { return tileVisualRevision; }
     public final String wallTexturePath;
     public final String waterTexturePath;
     public final float playerX;
@@ -496,6 +498,7 @@ public final class FpsLevelSnapshot {
         if (map == null || map.length != width * height) {
             throw new IllegalStateException("The active campaign terrain map is unavailable");
         }
+        boolean changed = false;
         for (int cell = 0; cell < map.length; cell++) {
             int x = cell % width;
             int y = cell / width;
@@ -546,7 +549,9 @@ public final class FpsLevelSnapshot {
                 default:
                     break;
             }
-            floorTileVisuals[cell] = safeTileVariation(floorVisual, cell);
+            floorVisual = safeTileVariation(floorVisual, cell);
+            changed |= floorTileVisuals[cell] != floorVisual;
+            floorTileVisuals[cell] = floorVisual;
 
             // The vertical faces use the matching raised 2D visual, mirroring
             // DungeonTerrainTilemap.getTileVisual(..., flat=false).
@@ -600,8 +605,10 @@ public final class FpsLevelSnapshot {
                 wallVisual = safeTileVariation(
                         DungeonTileSheet.directFlatVisuals.get(tile, -1), cell);
             }
+            changed |= wallTileVisuals[cell] != wallVisual;
             wallTileVisuals[cell] = wallVisual;
         }
+        if (changed) tileVisualRevision++;
     }
 
     private static int safeTileVariation(int visual, int cell) {

@@ -190,7 +190,13 @@ public final class RustFpsBridge implements AutoCloseable {
     private final float[] state = new float[STATE_FLOATS];
     private float[] worldMeshVertices;
     // Rust DRAW_BOUNDS_FLOATS, one end offset and six AABB components per record.
-    private float[] worldBounds = new float[64 * 7];
+    private float[] worldBounds;
+    private static final int[] NO_TILES = new int[0];
+    private final FpsLevelSnapshot level;
+    private long visualRevision;
+    private int carVertices;
+
+    public int carVertices() { return carVertices; }
     private float[] doorPanelData;
     private long doorPanelVersion = -1L;
     private long worldMeshRevision;
@@ -200,6 +206,7 @@ public final class RustFpsBridge implements AutoCloseable {
     private int diagnosticStepCount;
 
     public RustFpsBridge(FpsLevelSnapshot levelSnapshot) {
+        level = levelSnapshot;
         RuntimeDiagnostics.mark("RustFpsBridge: ensure Rust library loaded");
         RustLibrary.ensureLoaded();
         RuntimeDiagnostics.mark("RustFpsBridge: native viewmodel triangle count");
@@ -266,19 +273,13 @@ public final class RustFpsBridge implements AutoCloseable {
         }
         doorPanelVersion = initialDoorVersion;
 
-        RuntimeDiagnostics.mark("RustFpsBridge: native world mesh vertex count");
-        int worldVertexCount = nativeWorldMeshVertexCount(handle);
-        if (worldVertexCount <= 0 || worldVertexCount > 500_000) {
-            close();
-            throw new IllegalStateException("Rust world mesh is empty or exceeds the GPU vertex budget");
-        }
-        worldMeshVertices = new float[worldVertexCount * GPU_VERTEX_STRIDE];
         RuntimeDiagnostics.mark("RustFpsBridge: copy initial world mesh");
-        if (!nativeCopyWorldMeshWithBounds(handle, worldMeshVertices, worldBounds)) {
+        try {
+            refreshWorldMesh(1L);
+        } catch (RuntimeException error) {
             close();
-            throw new IllegalStateException("Rust world mesh upload snapshot failed");
+            throw error;
         }
-        worldMeshRevision = 1L;
         ak47GpuVertices = new float[
                 triangleCount * 3 * GPU_VERTEX_STRIDE + GPU_VIEWMODEL_METADATA_FLOATS];
     }
@@ -397,7 +398,7 @@ public final class RustFpsBridge implements AutoCloseable {
             RuntimeDiagnostics.mark("RustFpsBridge: nativeStep " + diagnosticStep + " complete");
         }
         if (checkpoint) RuntimeDiagnostics.mark("RustFpsBridge: world mesh refresh begin");
-        refreshWorldMeshIfChanged(state);
+        refreshWorldMesh((long)state[WORLD_MESH_REVISION]);
         if (checkpoint) RuntimeDiagnostics.mark("RustFpsBridge: door panel refresh begin");
         refreshDoorPanelData(doorVersion);
         if (profile != null && profile[0] > 0f) {
@@ -442,22 +443,29 @@ public final class RustFpsBridge implements AutoCloseable {
         doorPanelVersion = version;
     }
 
-    private void refreshWorldMeshIfChanged(float[] frameState) {
-        long revision = (long)frameState[WORLD_MESH_REVISION];
-        if (revision == 0L || revision == worldMeshRevision) {
-            return;
-        }
-        int vertexCount = nativeWorldMeshVertexCount(handle);
+    private void refreshWorldMesh(long revision) {
+        long visuals = level == null ? 0 : level.tileVisualRevision();
+        if (revision == 0L || (revision == worldMeshRevision && visuals == visualRevision)) return;
+
+        // Atlas-only changes retain the same raw geometry and vertex count.
+        int vertexCount = revision == worldMeshRevision
+                ? worldMeshVertices.length / GPU_VERTEX_STRIDE : nativeWorldMeshVertexCount(handle);
         if (vertexCount <= 0 || vertexCount > 500_000) {
-            throw new IllegalStateException("Updated Rust world mesh exceeds the GPU vertex budget");
+            throw new IllegalStateException("Invalid world mesh size");
         }
         float[] updated = new float[vertexCount * GPU_VERTEX_STRIDE];
-        float[] updatedBounds = new float[worldBounds.length];
-        if (!nativeCopyWorldMeshWithBounds(handle, updated, updatedBounds)) {
-            throw new IllegalStateException("Updated Rust world mesh copy failed");
+        float[] bounds = new float[64 * 7];
+        int car = nativeCopyWorldUpload(handle, updated, bounds,
+                level == null ? NO_TILES : level.floorTileVisuals,
+                level == null ? NO_TILES : level.wallTileVisuals);
+        if (car < 0 || car >= vertexCount || car % 3 != 0) {
+            throw new IllegalStateException("Rust world mesh transfer failed");
         }
+        // Publish only complete transfers. Array identity invalidates the GL cache.
         worldMeshVertices = updated;
-        worldBounds = updatedBounds;
+        worldBounds = bounds;
+        carVertices = car;
+        visualRevision = visuals;
         worldMeshRevision = revision;
     }
 
@@ -477,7 +485,7 @@ public final class RustFpsBridge implements AutoCloseable {
                 staticOccupiedCells, enemyData, itemData, state)) {
             throw new IllegalStateException("Rust FPS campaign snapshot reconciliation failed");
         }
-        refreshWorldMeshIfChanged(state);
+        refreshWorldMesh((long)state[WORLD_MESH_REVISION]);
         refreshDoorPanelData(nativeDoorPanelVersion(handle));
     }
 
@@ -736,7 +744,8 @@ public final class RustFpsBridge implements AutoCloseable {
     private static native long nativeDoorPanelVersion(long handle);
     private static native boolean nativeCopyDoorPanelData(long handle, float[] output);
     private static native int nativeWorldMeshVertexCount(long handle);
-    private static native boolean nativeCopyWorldMeshWithBounds(long handle, float[] output, float[] bounds);
+    private static native int nativeCopyWorldUpload(long handle, float[] output, float[] bounds,
+            int[] floorTiles, int[] wallTiles);
     private static native long nativeStepV2(long handle, float frameSeconds,
             float moveForward, float moveRight, float lookX, float lookY, float leanAxis,
             boolean sprint, boolean triggerHeld, boolean reloadPressed,
