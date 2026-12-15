@@ -59,7 +59,19 @@ impl ShardMotion {
         self.previous = self.position;
         self.previous_angles = self.angles;
         if self.velocity == [0.0; 3] {
-            return;
+            let Some(ground) = floor(self.position[0], self.position[1], self.source)
+                .filter(|z| z.is_finite())
+            else {
+                self.remaining = 0;
+                return;
+            };
+            let supported_height = ground + self.radius;
+            if self.position[2] <= supported_height + 0.0001 {
+                self.position[2] = supported_height;
+                return;
+            }
+            // The support has moved downward; resume gravity instead of
+            // leaving a sleeping shard suspended in the old location.
         }
         const DT: f32 = 1.0 / 120.0;
         for axis in 0..2 {
@@ -87,9 +99,14 @@ impl ShardMotion {
         }
         self.velocity[2] -= 9.81 * DT;
         self.position[2] += self.velocity[2] * DT;
-        let ground = floor(self.position[0], self.position[1], self.source)
+        let Some(ground) = floor(self.position[0], self.position[1], self.source)
             .filter(|z| z.is_finite())
-            .unwrap_or(self.previous[2] - self.radius);
+        else {
+            // Terrain was replaced or the shard no longer has a valid cell.
+            // Cosmetic geometry must not remain embedded in the new wall.
+            self.remaining = 0;
+            return;
+        };
         if self.position[2] <= ground + self.radius {
             self.position[2] = ground + self.radius;
             if self.velocity[2] > -0.65 {
@@ -143,6 +160,23 @@ mod tests {
         assert!(shard.alive());
         shard.tick(|_, _, _| Some(0.6));
         assert!(!shard.alive());
+    }
+
+    #[test]
+    fn sleeping_shards_follow_support_changes_and_expire_in_blocked_cells() {
+        let mut shard = ShardMotion::new(4, [1.0, 1.0, 0.7], [1.0, 0.0, 0.0], 0.1, 3);
+        shard.velocity = [0.0; 3];
+        shard.spin = [0.0; 2];
+        shard.tick(|_, _, _| Some(0.6));
+        assert!(shard.alive());
+        shard.tick(|_, _, _| Some(0.0));
+        assert!(shard.position[2] < 0.7);
+        shard.tick(|_, _, _| None);
+        assert!(!shard.alive());
+        let mut sleeping = ShardMotion::new(4, [1.0, 1.0, 0.7], [1.0, 0.0, 0.0], 0.1, 3);
+        sleeping.velocity = [0.0; 3];
+        sleeping.tick(|_, _, _| None);
+        assert!(!sleeping.alive());
     }
 
     #[test]

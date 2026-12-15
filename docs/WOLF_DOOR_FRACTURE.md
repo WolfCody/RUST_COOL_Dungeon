@@ -108,3 +108,7 @@ Area events append removed pieces into one bounded output vector, preserving the
 ## HUD scope correction
 
 Removed the experimental FPS minimap at the owner's request. The existing dungeon layout, original 2D map, 2D damage projection and controls are unchanged. No extra HUD map or new location is introduced by this feature.
+
+## Mobile polish after owner playtest
+
+Removed the extra FPS minimap, retained 2D damage and original dungeon maps. Batched shard emission skips geometry that would be evicted before presentation; its output matches sequential eviction. Floor contact uses lower shard bounds, invalid motion is finite-safe, sleeping debris resumes falling when support lowers and expires if its cell is replaced. The source-cell exemption only applies to an ordinary door. Cached Voronoi cell bounds reject non-overlapping ray segments before exact prism clipping; the reference comparison covers 18,000 ray queries across five seeds and three damage phases. JNI now validates all save records before building seeded layouts, uses bounded stack input buffers, and reports required debris capacity without generating geometry for undersized arrays. No new dependency, map, level or save version. Real Android performance needs a fresh same-device measurement.
