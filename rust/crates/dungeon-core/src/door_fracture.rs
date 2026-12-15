@@ -399,8 +399,8 @@ impl DoorFracture {
             let a = o[axis] + interval[0] * d[axis];
             let b = o[axis] + interval[1] * d[axis];
             // Include rounding error from distant origins and near-edge hits.
-            let margin = 1e-7
-                + 8.0 * f64::EPSILON * (o[axis].abs() + (interval[1] * d[axis]).abs());
+            let margin =
+                1e-7 + 8.0 * f64::EPSILON * (o[axis].abs() + (interval[1] * d[axis]).abs());
             [a.min(b) - margin, a.max(b) + margin]
         });
         let mut best: Option<PanelHit> = None;
@@ -409,9 +409,10 @@ impl DoorFracture {
                 continue;
             }
             if BROAD_PHASE
-                && range.iter().enumerate().any(|(axis, r)| {
-                    r[1] < cell.bounds[0][axis] || r[0] > cell.bounds[1][axis]
-                })
+                && range
+                    .iter()
+                    .enumerate()
+                    .any(|(axis, r)| r[1] < cell.bounds[0][axis] || r[0] > cell.bounds[1][axis])
             {
                 continue;
             }

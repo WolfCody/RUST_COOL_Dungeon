@@ -1378,7 +1378,9 @@ impl AndroidFpsSession {
         };
         // Bound the experimental session allocation. No state is allocated
         // for untouched doors or rays that miss the actual panel.
-        if !self.fractured_doors.contains_key(&cell) && self.fractured_doors.len() >= MAX_FRACTURE_RECORDS {
+        if !self.fractured_doors.contains_key(&cell)
+            && self.fractured_doors.len() >= MAX_FRACTURE_RECORDS
+        {
             return;
         }
         let origin = [ray.origin.x, ray.origin.y, ray.origin.z];
@@ -5280,7 +5282,8 @@ fn read_fracture_words(
     if len > MAX_FRACTURE_WORDS || len % FRACTURE_RECORD_WORDS != 0 {
         return None;
     }
-    env.get_int_array_region(input, 0, &mut scratch[..len]).ok()?;
+    env.get_int_array_region(input, 0, &mut scratch[..len])
+        .ok()?;
     Some(len)
 }
 
