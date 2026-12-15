@@ -57,7 +57,7 @@ pub fn torches(
         let rank = hash(seed as u64 ^ (depth as u64).rotate_left(32) ^ cell as u64);
         let directions = [[1, 0], [0, 1], [-1, 0], [0, -1]];
         for offset in 0..4 {
-            let wall = directions[(rank as usize + offset) & 3];
+            let wall = directions[(rank as usize).wrapping_add(offset) & 3];
             let nx = x as i32 + wall[0];
             let ny = y as i32 + wall[1];
             if nx < 0 || ny < 0 || nx >= width as i32 || ny >= height as i32 {
@@ -127,7 +127,8 @@ pub fn lightmap(width: usize, height: usize, tiles: &[i32], fixtures: &[Torch]) 
         let [x, y, z] = fixture.position;
         let radius = 3.8;
         for py in ((y - radius) * scale) as usize..h.min(((y + radius) * scale).ceil() as usize) {
-            for px in ((x - radius) * scale) as usize..w.min(((x + radius) * scale).ceil() as usize) {
+            for px in ((x - radius) * scale) as usize..w.min(((x + radius) * scale).ceil() as usize)
+            {
                 let dx = (px as f32 + 0.5) / scale - x;
                 let dy = (py as f32 + 0.5) / scale - y;
                 let fade = 1.0 - (dx * dx + dy * dy) / (radius * radius);

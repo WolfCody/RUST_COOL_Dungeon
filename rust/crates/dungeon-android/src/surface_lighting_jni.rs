@@ -99,9 +99,9 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_scenes_FpsG
     floors: JFloatArray<'_>,
     ceilings: JFloatArray<'_>,
 ) -> jbyteArray {
-    let Some((tiles, fixtures)) =
-        dungeon_inputs(&env, depth, seed, width, height, &terrain, &floors, &ceilings)
-    else {
+    let Some((tiles, fixtures)) = dungeon_inputs(
+        &env, depth, seed, width, height, &terrain, &floors, &ceilings,
+    ) else {
         return std::ptr::null_mut();
     };
     dungeon_render::dungeon_lighting::lightmap(width as usize, height as usize, &tiles, &fixtures)
@@ -121,9 +121,9 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_scenes_FpsG
     floors: JFloatArray<'_>,
     ceilings: JFloatArray<'_>,
 ) -> jfloatArray {
-    let Some((_, fixtures)) =
-        dungeon_inputs(&env, depth, seed, width, height, &terrain, &floors, &ceilings)
-    else {
+    let Some((_, fixtures)) = dungeon_inputs(
+        &env, depth, seed, width, height, &terrain, &floors, &ceilings,
+    ) else {
         return std::ptr::null_mut();
     };
     let Ok(vertices) = dungeon_render::world_mesh::dungeon_torch_vertices(&fixtures) else {
