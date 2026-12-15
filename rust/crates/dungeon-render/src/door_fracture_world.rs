@@ -122,6 +122,13 @@ pub fn frame_distance(
     direction: [f32; 3],
     max_t: f32,
 ) -> Option<f32> {
+    if ![panel.x, panel.y, panel.floor, panel.top]
+        .iter()
+        .all(|v| v.is_finite())
+        || panel.top <= panel.floor
+    {
+        return None;
+    }
     door_frame_boxes(panel.x, panel.y, panel.floor, panel.top, panel.along_y)
         .into_iter()
         .filter_map(|(min, max)| box_distance(min, max, origin, direction, max_t))
@@ -226,6 +233,7 @@ mod tests {
         p.floor = f32::NAN;
         assert!(PanelPose::new(&p, 0.0).is_none());
         assert!(frame_distance(&p, [4.1, 6.0, 1.0], [0.0, 1.0, 0.0], 2.0).is_none());
+        assert!(frame_distance(&p, [4.5, 6.0, 2.7], [0.0, 1.0, 0.0], 2.0).is_none());
         p.floor = -f32::MAX;
         p.top = f32::MAX;
         assert!(PanelPose::new(&p, 0.0).is_none());
