@@ -1,131 +1,106 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Mesh projection of the same occupied pieces used by fracture collision.
-//! Emits the two panel faces and exposed edges, never hidden internal faces.
+//! Wolf Fracture Engine: extrude the same convex cells used for collision.
 
 use crate::world_mesh::WORLD_VERTEX_STRIDE;
-use dungeon_core::{
-    destruction::Stage,
-    door_fracture::{DoorFracture, Piece, COLS, ROWS},
-};
+use dungeon_core::{destruction::Stage, door_fracture::{DoorFracture, HALF_THICKNESS}};
 
 pub fn fractured_panel_vertices(door: &DoorFracture) -> Vec<f32> {
-    let mut out = Vec::with_capacity(COLS * ROWS * 12 * WORLD_VERTEX_STRIDE);
-    for row in 0..ROWS {
-        for col in 0..COLS {
-            let piece = Piece { col, row };
-            let Some(stage) = door.stage(piece) else {
-                continue;
-            };
-            if stage == Stage::Gone {
+    let mut out = Vec::new();
+    for (piece, cell) in door.cells() {
+        let Some(stage) = door.stage(piece) else {
+            continue;
+        };
+        if stage == Stage::Gone || cell.polygon.len() < 3 {
+            continue;
+        }
+        let color = if stage == Stage::Dented {
+            [0.16, 0.075, 0.035, 1.0]
+        } else {
+            [0.235, 0.125, 0.064, 1.0]
+        };
+        let point = |i: usize, y: f32| {
+            let [x, z] = cell.polygon[i];
+            [x as f32, y, z as f32]
+        };
+        let lo = -HALF_THICKNESS;
+        let hi = HALF_THICKNESS;
+        for i in 1..cell.polygon.len() - 1 {
+            for p in [point(0, lo), point(i, lo), point(i + 1, lo)] {
+                vertex(&mut out, p, [0.0, -1.0, 0.0], color);
+            }
+            for p in [point(0, hi), point(i + 1, hi), point(i, hi)] {
+                vertex(&mut out, p, [0.0, 1.0, 0.0], color);
+            }
+        }
+        for (i, neighbour) in cell.neighbours.iter().enumerate() {
+            if neighbour.is_some_and(|p| door.occupied(p)) {
                 continue;
             }
-            let Some(([x0, y0, z0], [x1, y1, z1])) = piece.bounds() else {
+            let j = (i + 1) % cell.polygon.len();
+            let [ax, az] = cell.polygon[i];
+            let [bx, bz] = cell.polygon[j];
+            let (dx, dz) = (bx - ax, bz - az);
+            let length = dx.hypot(dz);
+            if length <= 1e-10 {
                 continue;
-            };
-            let color = if stage == Stage::Dented {
-                [0.16, 0.075, 0.035, 1.0]
-            } else {
-                [0.235, 0.125, 0.064, 1.0]
-            };
+            }
+            let normal = [(dz / length) as f32, 0.0, (-dx / length) as f32];
             let edge = [0.32, 0.17, 0.075, 1.0];
-            quad(
-                &mut out,
-                [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]],
-                [0.0, -1.0, 0.0],
-                color,
-            );
-            quad(
-                &mut out,
-                [[x1, y1, z0], [x0, y1, z0], [x0, y1, z1], [x1, y1, z1]],
-                [0.0, 1.0, 0.0],
-                color,
-            );
-            if !door.occupied(col.wrapping_sub(1), row) {
-                quad(
-                    &mut out,
-                    [[x0, y1, z0], [x0, y0, z0], [x0, y0, z1], [x0, y1, z1]],
-                    [-1.0, 0.0, 0.0],
-                    edge,
-                );
-            }
-            if !door.occupied(col + 1, row) {
-                quad(
-                    &mut out,
-                    [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]],
-                    [1.0, 0.0, 0.0],
-                    edge,
-                );
-            }
-            if !door.occupied(col, row.wrapping_sub(1)) {
-                quad(
-                    &mut out,
-                    [[x0, y1, z0], [x1, y1, z0], [x1, y0, z0], [x0, y0, z0]],
-                    [0.0, 0.0, -1.0],
-                    edge,
-                );
-            }
-            if !door.occupied(col, row + 1) {
-                quad(
-                    &mut out,
-                    [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]],
-                    [0.0, 0.0, 1.0],
-                    edge,
-                );
+            for p in [
+                point(i, lo),
+                point(i, hi),
+                point(j, hi),
+                point(i, lo),
+                point(j, hi),
+                point(j, lo),
+            ] {
+                vertex(&mut out, p, normal, edge);
             }
         }
     }
+    debug_assert_eq!(out.len() % WORLD_VERTEX_STRIDE, 0);
     out
 }
 
-fn quad(out: &mut Vec<f32>, corners: [[f32; 3]; 4], normal: [f32; 3], color: [f32; 4]) {
-    for i in [0, 1, 2, 0, 2, 3] {
-        let p = corners[i];
-        out.extend_from_slice(&[
-            p[0], p[1], p[2], normal[0], normal[1], normal[2], p[0] + 0.5, p[2], color[0],
-            color[1], color[2], color[3],
-        ]);
-    }
+fn vertex(out: &mut Vec<f32>, p: [f32; 3], n: [f32; 3], c: [f32; 4]) {
+    out.extend_from_slice(&[
+        p[0], p[1], p[2], n[0], n[1], n[2], p[0] + 0.5, p[2], c[0], c[1], c[2], c[3],
+    ]);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dungeon_core::door_fracture::Piece;
 
-    #[test]
-    fn solid_panel_only_has_outer_faces() {
-        let door = DoorFracture::default();
-        let mesh = fractured_panel_vertices(&door);
-        assert_eq!(
-            mesh.len() / WORLD_VERTEX_STRIDE,
-            COLS * ROWS * 12 + 2 * (COLS + ROWS) * 6
-        );
+    fn front_area(mesh: &[f32]) -> f64 {
+        mesh.chunks_exact(3 * WORLD_VERTEX_STRIDE)
+            .filter(|tri| tri[4] < -0.5)
+            .map(|tri| {
+                let a = &tri[..WORLD_VERTEX_STRIDE];
+                let b = &tri[WORLD_VERTEX_STRIDE..2 * WORLD_VERTEX_STRIDE];
+                let c = &tri[2 * WORLD_VERTEX_STRIDE..];
+                f64::from(((b[0] - a[0]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[0] - a[0])).abs()) * 0.5
+            })
+            .sum()
     }
 
     #[test]
-    fn removed_piece_emits_only_new_inner_edges_and_no_panel_faces() {
-        let mut door = DoorFracture::default();
-        let piece = Piece { col: 3, row: 5 };
-        door.apply_contact(piece);
-        let mesh = fractured_panel_vertices(&door);
-        assert_eq!(
-            mesh.len() / WORLD_VERTEX_STRIDE,
-            (COLS * ROWS - 1) * 12 + (2 * (COLS + ROWS) + 4) * 6
-        );
-        let (min, max) = piece.bounds().unwrap();
-        for triangle in mesh.chunks_exact(3 * WORLD_VERTEX_STRIDE) {
-            if triangle[4].abs() < 0.5 {
-                continue;
-            }
-            let mut center = [0.0; 3];
-            for vertex in triangle.chunks_exact(WORLD_VERTEX_STRIDE) {
-                for i in 0..3 {
-                    center[i] += vertex[i] / 3.0;
-                }
-            }
-            assert!(
-                center[0] <= min[0] || center[0] >= max[0]
-                    || center[2] <= min[2] || center[2] >= max[2]
-            );
-        }
+    fn mesh_area_and_exposed_edges_match_the_fracture_state() {
+        let mut door = DoorFracture::new(42);
+        let intact = fractured_panel_vertices(&door);
+        assert!((front_area(&intact) - 1.0).abs() < 1e-6);
+        let center = Piece { col: 3, row: 5 };
+        let edges = door.cell(center).unwrap().polygon.len();
+        let side_vertices = |mesh: &[f32]| {
+            mesh.chunks_exact(WORLD_VERTEX_STRIDE)
+                .filter(|v| v[4].abs() < 0.5)
+                .count()
+        };
+        door.apply_contact(center);
+        let broken = fractured_panel_vertices(&door);
+        assert!(front_area(&broken) < 1.0);
+        assert_eq!(side_vertices(&broken), side_vertices(&intact) + edges * 6);
+        assert!(broken.iter().all(|v| v.is_finite()));
     }
 }

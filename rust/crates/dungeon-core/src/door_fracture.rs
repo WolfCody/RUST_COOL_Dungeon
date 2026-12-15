@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Localized, bounded wooden-panel fracture. Coordinates are those of the
-//! existing shared door mesh: X in [-0.5, 0.5], Z in [0, 1], Y in [-0.08, 0.08].
-//! The campaign tile remains the owner's responsibility.
+//! Wolf Fracture Engine: deterministic clipped Voronoi prisms for thin panels.
+//! Local coordinates match the shared door mesh, X [-0.5, 0.5], Z [0, 1].
 
 use crate::destruction::Stage;
 
@@ -9,8 +8,11 @@ pub const COLS: usize = 8;
 pub const ROWS: usize = 12;
 pub const COUNT: usize = COLS * ROWS;
 pub const HALF_THICKNESS: f32 = 0.08;
+const EPS: f64 = 1e-10;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+type Point = [f64; 2];
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Piece {
     pub col: usize,
     pub row: usize,
@@ -21,25 +23,25 @@ impl Piece {
         (self.col < COLS && self.row < ROWS).then(|| self.row * COLS + self.col)
     }
 
-    pub fn bounds(self) -> Option<([f32; 3], [f32; 3])> {
-        self.index()?;
-        Some((
-            [
-                self.col as f32 / COLS as f32 - 0.5,
-                -HALF_THICKNESS,
-                self.row as f32 / ROWS as f32,
-            ],
-            [
-                (self.col + 1) as f32 / COLS as f32 - 0.5,
-                HALF_THICKNESS,
-                (self.row + 1) as f32 / ROWS as f32,
-            ],
-        ))
+    fn from_index(index: usize) -> Self {
+        Self {
+            col: index % COLS,
+            row: index / COLS,
+        }
     }
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct Cell {
+    pub site: Point,
+    /// Counterclockwise X/Z polygon, with one neighbour per outgoing edge.
+    pub polygon: Vec<Point>,
+    pub neighbours: Vec<Option<Piece>>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct DoorFracture {
+    cells: Vec<Cell>,
     stages: [Stage; COUNT],
     revision: u64,
 }
@@ -47,41 +49,154 @@ pub struct DoorFracture {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PanelHit {
     pub piece: Piece,
-    /// Ray parameter, in the same units as the caller's supplied direction.
+    /// Ray parameter in the caller's direction units.
     pub t: f32,
+}
+
+fn dot(a: Point, b: Point) -> f64 {
+    a[0] * b[0] + a[1] * b[1]
+}
+
+fn sub(a: Point, b: Point) -> Point {
+    [a[0] - b[0], a[1] - b[1]]
+}
+
+fn distance2(a: Point, b: Point) -> f64 {
+    let d = sub(a, b);
+    dot(d, d)
+}
+
+fn random_unit(mut n: u64) -> f64 {
+    n = (n ^ (n >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    n = (n ^ (n >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    ((n ^ (n >> 31)) >> 40) as f64 / 16_777_216.0
+}
+
+/// Sutherland-Hodgman clip against n dot p <= limit.
+fn clip(poly: &[Point], n: Point, limit: f64) -> Vec<Point> {
+    let mut out = Vec::new();
+    for (a, b) in poly
+        .iter()
+        .zip(poly.iter().cycle().skip(1))
+        .take(poly.len())
+    {
+        let da = dot(n, *a) - limit;
+        let db = dot(n, *b) - limit;
+        if da <= EPS {
+            out.push(*a);
+        }
+        if (da <= EPS) != (db <= EPS) {
+            let t = (da / (da - db)).clamp(0.0, 1.0);
+            out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+        }
+    }
+    out.dedup_by(|a, b| distance2(*a, *b) < EPS * EPS);
+    if out.len() > 1 && distance2(out[0], out[out.len() - 1]) < EPS * EPS {
+        out.pop();
+    }
+    out
+}
+
+fn edge_neighbour(sites: &[Point], own: usize, a: Point, b: Point) -> Option<Piece> {
+    let mid = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
+    if (mid[0].abs() - 0.5).abs() < EPS || mid[1] < EPS || mid[1] > 1.0 - EPS {
+        return None;
+    }
+    let d = distance2(mid, sites[own]);
+    sites
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| *i != own)
+        .min_by(|(_, a), (_, b)| {
+            (distance2(mid, **a) - d)
+                .abs()
+                .total_cmp(&(distance2(mid, **b) - d).abs())
+        })
+        .filter(|(_, p)| (distance2(mid, **p) - d).abs() < 1e-8)
+        .map(|(i, _)| Piece::from_index(i))
 }
 
 impl Default for DoorFracture {
     fn default() -> Self {
-        Self {
-            stages: [Stage::Intact; COUNT],
-            revision: 0,
-        }
+        Self::new(0)
     }
 }
 
 impl DoorFracture {
+    /// Precompute once per seed. Jittered sites guarantee distinct seeds in
+    /// each bin, while the actual polygons are nearest-site Voronoi regions.
+    pub fn new(seed: u64) -> Self {
+        let sites: Vec<_> = (0..COUNT)
+            .map(|i| {
+                let key = seed.wrapping_add((i as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15));
+                let jx = 0.15 + 0.70 * random_unit(key);
+                let jz = 0.15 + 0.70 * random_unit(key ^ 0xd1b5_4a32_d192_ed03);
+                [
+                    (i % COLS) as f64 / COLS as f64 + jx / COLS as f64 - 0.5,
+                    (i / COLS) as f64 / ROWS as f64 + jz / ROWS as f64,
+                ]
+            })
+            .collect();
+        let cells = sites
+            .iter()
+            .enumerate()
+            .map(|(i, &site)| {
+                let mut polygon = vec![[-0.5, 0.0], [0.5, 0.0], [0.5, 1.0], [-0.5, 1.0]];
+                for (j, &other) in sites.iter().enumerate() {
+                    if i != j {
+                        let n = sub(other, site);
+                        let limit = (dot(other, other) - dot(site, site)) * 0.5;
+                        polygon = clip(&polygon, n, limit);
+                    }
+                }
+                let neighbours = polygon
+                    .iter()
+                    .zip(polygon.iter().cycle().skip(1))
+                    .take(polygon.len())
+                    .map(|(&a, &b)| edge_neighbour(&sites, i, a, b))
+                    .collect();
+                Cell {
+                    site,
+                    polygon,
+                    neighbours,
+                }
+            })
+            .collect();
+        Self {
+            cells,
+            stages: [Stage::Intact; COUNT],
+            revision: 0,
+        }
+    }
+
     pub fn revision(&self) -> u64 {
         self.revision
+    }
+
+    pub fn cells(&self) -> impl Iterator<Item = (Piece, &Cell)> {
+        self.cells
+            .iter()
+            .enumerate()
+            .map(|(i, cell)| (Piece::from_index(i), cell))
+    }
+
+    pub fn cell(&self, piece: Piece) -> Option<&Cell> {
+        self.cells.get(piece.index()?)
     }
 
     pub fn stage(&self, piece: Piece) -> Option<Stage> {
         Some(self.stages[piece.index()?])
     }
 
-    pub fn occupied(&self, col: usize, row: usize) -> bool {
-        self.stage(Piece { col, row })
-            .is_some_and(|stage| stage != Stage::Gone)
+    pub fn occupied(&self, piece: Piece) -> bool {
+        self.stage(piece).is_some_and(|stage| stage != Stage::Gone)
     }
 
     pub fn cleared(&self) -> bool {
         self.stages.iter().all(|&stage| stage == Stage::Gone)
     }
 
-    /// Apply a single confirmed contact, not a per-frame overlap. The struck
-    /// piece breaks; immediate intact neighbours become dented, and already
-    /// dented neighbours break. Removed pieces are returned once for debris.
-    /// A repeated contact on a hole is a no-op.
+    /// Break the contacted prism and weaken only edge-sharing neighbours.
     pub fn apply_contact(&mut self, piece: Piece) -> Vec<Piece> {
         let Some(index) = piece.index() else {
             return Vec::new();
@@ -89,19 +204,17 @@ impl DoorFracture {
         if self.stages[index] == Stage::Gone {
             return Vec::new();
         }
-        let mut removed = Vec::with_capacity(5);
         self.stages[index] = Stage::Gone;
-        removed.push(piece);
-        for (col, row) in [
-            (piece.col.wrapping_sub(1), piece.row),
-            (piece.col + 1, piece.row),
-            (piece.col, piece.row.wrapping_sub(1)),
-            (piece.col, piece.row + 1),
-        ] {
-            let neighbour = Piece { col, row };
+        let mut removed = vec![piece];
+        let mut visited = [false; COUNT];
+        for &neighbour in self.cells[index].neighbours.iter().flatten() {
             let Some(i) = neighbour.index() else {
                 continue;
             };
+            if visited[i] {
+                continue;
+            }
+            visited[i] = true;
             match self.stages[i] {
                 Stage::Intact => self.stages[i] = Stage::Dented,
                 Stage::Dented => {
@@ -115,15 +228,9 @@ impl DoorFracture {
         removed
     }
 
-    /// Nearest occupied fragment, including the inner edge of a hole. This
-    /// deliberately uses full 3D boxes rather than a centre-plane mask, so
-    /// diagonal rays cannot pass through material behind the opening.
-    pub fn first_hit(
-        &self,
-        origin: [f32; 3],
-        direction: [f32; 3],
-        max_t: f32,
-    ) -> Option<PanelHit> {
+    /// Nearest occupied convex prism; a hole and its side walls use the
+    /// same polygons as the renderer, not an approximate square hitbox.
+    pub fn first_hit(&self, origin: [f32; 3], direction: [f32; 3], max_t: f32) -> Option<PanelHit> {
         if !origin.iter().chain(&direction).all(|v| v.is_finite())
             || !max_t.is_finite()
             || max_t < 0.0
@@ -131,26 +238,30 @@ impl DoorFracture {
         {
             return None;
         }
-        ray_box(
-            origin,
-            direction,
-            [-0.5, -HALF_THICKNESS, 0.0],
-            [0.5, HALF_THICKNESS, 1.0],
-            max_t,
-        )?;
+        let o = origin.map(f64::from);
+        let d = direction.map(f64::from);
+        let mut interval = [0.0, f64::from(max_t)];
+        for (axis, min, max) in [
+            (0, -0.5, 0.5),
+            (1, -f64::from(HALF_THICKNESS), f64::from(HALF_THICKNESS)),
+            (2, 0.0, 1.0),
+        ] {
+            constrain(&mut interval, d[axis], max - o[axis])?;
+            constrain(&mut interval, -d[axis], o[axis] - min)?;
+        }
         let mut best: Option<PanelHit> = None;
-        for row in 0..ROWS {
-            for col in 0..COLS {
-                if !self.occupied(col, row) {
-                    continue;
-                }
-                let piece = Piece { col, row };
-                let (min, max) = piece.bounds()?;
-                let limit = best.map_or(max_t, |hit| hit.t);
-                if let Some(t) = ray_box(origin, direction, min, max, limit) {
-                    if best.map_or(true, |hit| t < hit.t) {
-                        best = Some(PanelHit { piece, t });
-                    }
+        for (piece, cell) in self.cells() {
+            if !self.occupied(piece) {
+                continue;
+            }
+            let mut span = interval;
+            if let Some(hit) = best {
+                span[1] = span[1].min(f64::from(hit.t));
+            }
+            if let Some(t) = prism_hit(cell, o, d, span) {
+                let t = t as f32;
+                if best.map_or(true, |hit| t < hit.t) {
+                    best = Some(PanelHit { piece, t });
                 }
             }
         }
@@ -158,31 +269,32 @@ impl DoorFracture {
     }
 }
 
-fn ray_box(
-    origin: [f32; 3],
-    direction: [f32; 3],
-    min: [f32; 3],
-    max: [f32; 3],
-    max_t: f32,
-) -> Option<f32> {
-    let mut enter = 0.0_f32;
-    let mut exit = max_t;
-    for i in 0..3 {
-        if direction[i] == 0.0 {
-            if origin[i] < min[i] || origin[i] > max[i] {
-                return None;
-            }
-        } else {
-            let a = (min[i] - origin[i]) / direction[i];
-            let b = (max[i] - origin[i]) / direction[i];
-            enter = enter.max(a.min(b));
-            exit = exit.min(a.max(b));
-            if enter > exit {
-                return None;
-            }
+/// Clip t to slope*t <= limit.
+fn constrain(span: &mut [f64; 2], slope: f64, limit: f64) -> Option<()> {
+    if slope == 0.0 {
+        if limit < -EPS {
+            return None;
         }
+    } else if slope > 0.0 {
+        span[1] = span[1].min(limit / slope);
+    } else {
+        span[0] = span[0].max(limit / slope);
     }
-    Some(enter)
+    (span[0] <= span[1]).then_some(())
+}
+
+fn prism_hit(cell: &Cell, o: [f64; 3], d: [f64; 3], mut span: [f64; 2]) -> Option<f64> {
+    for (&a, &b) in cell
+        .polygon
+        .iter()
+        .zip(cell.polygon.iter().cycle().skip(1))
+        .take(cell.polygon.len())
+    {
+        let edge = sub(b, a);
+        let n = [edge[1], -edge[0]];
+        constrain(&mut span, dot(n, [d[0], d[2]]), dot(n, sub(a, [o[0], o[2]])))?;
+    }
+    Some(span[0])
 }
 
 #[cfg(test)]
@@ -190,46 +302,67 @@ mod tests {
     use super::*;
 
     #[test]
-    fn local_contact_preserves_unrelated_pieces_and_is_idempotent() {
-        let mut door = DoorFracture::default();
+    fn seeded_polygons_cover_the_panel_with_reciprocal_neighbours() {
+        for seed in [0, 42, u64::MAX] {
+            let door = DoorFracture::new(seed);
+            assert_eq!(door, DoorFracture::new(seed));
+            let mut area = 0.0;
+            for (piece, cell) in door.cells() {
+                assert!(cell.polygon.len() >= 3);
+                assert_eq!(cell.polygon.len(), cell.neighbours.len());
+                for (&a, &b) in cell
+                    .polygon
+                    .iter()
+                    .zip(cell.polygon.iter().cycle().skip(1))
+                    .take(cell.polygon.len())
+                {
+                    area += (a[0] * b[1] - a[1] * b[0]) * 0.5;
+                }
+                for neighbour in cell.neighbours.iter().flatten() {
+                    assert!(door.cell(*neighbour).unwrap().neighbours.contains(&Some(piece)));
+                }
+            }
+            assert!((area - 1.0).abs() < 1e-7);
+        }
+        assert_ne!(DoorFracture::new(0), DoorFracture::new(42));
+    }
+
+    #[test]
+    fn contact_only_affects_the_actual_neighbour_graph() {
+        let mut door = DoorFracture::new(42);
         let center = Piece { col: 3, row: 5 };
+        let neighbours = door.cell(center).unwrap().neighbours.clone();
         assert_eq!(door.apply_contact(center), vec![center]);
-        assert_eq!(door.stage(center), Some(Stage::Gone));
-        assert_eq!(
-            door.stage(Piece { col: 4, row: 5 }),
-            Some(Stage::Dented)
-        );
-        assert_eq!(door.stage(Piece { col: 7, row: 11 }), Some(Stage::Intact));
+        for (piece, _) in door.cells() {
+            let expected = if piece == center {
+                Stage::Gone
+            } else if neighbours.contains(&Some(piece)) {
+                Stage::Dented
+            } else {
+                Stage::Intact
+            };
+            assert_eq!(door.stage(piece), Some(expected));
+        }
         assert!(door.apply_contact(center).is_empty());
         assert_eq!(door.revision(), 1);
-        let second = Piece { col: 3, row: 4 };
-        assert!(!door.apply_contact(second).is_empty());
-        assert!(!door.cleared());
     }
 
     #[test]
-    fn actual_hole_is_clear_in_both_directions_but_neighbour_stays_solid() {
-        let mut door = DoorFracture::default();
-        let x = 3.5 / COLS as f32 - 0.5;
-        let z = 5.5 / ROWS as f32;
-        let hit = door.first_hit([x, -1.0, z], [0.0, 1.0, 0.0], 2.0).unwrap();
-        assert_eq!(hit.piece, Piece { col: 3, row: 5 });
-        door.apply_contact(hit.piece);
-        assert!(door.first_hit([x, -1.0, z], [0.0, 1.0, 0.0], 2.0).is_none());
+    fn true_hole_passes_normal_rays_but_remaining_prisms_block() {
+        let mut door = DoorFracture::new(42);
+        let center = Piece { col: 3, row: 5 };
+        let [x, z] = door.cell(center).unwrap().site.map(|v| v as f32);
+        let origin = [x, -1.0, z];
+        let direction = [0.0, 1.0, 0.0];
+        assert_eq!(door.first_hit(origin, direction, 2.0).unwrap().piece, center);
+        door.apply_contact(center);
+        assert!(door.first_hit(origin, direction, 2.0).is_none());
         assert!(door.first_hit([x, 1.0, z], [0.0, -1.0, 0.0], 2.0).is_none());
-        assert!(door.first_hit([x + 0.125, -1.0, z], [0.0, 1.0, 0.0], 2.0).is_some());
-        // Enter the missing piece at its front, then hit the neighbouring
-        // piece through the thickness before exiting the rear.
         assert!(door.first_hit([x, -HALF_THICKNESS, z], [1.0, 1.0, 0.0], 1.0).is_some());
-    }
-
-    #[test]
-    fn edge_contacts_do_not_wrap_or_damage_the_opposite_edge() {
-        let mut door = DoorFracture::default();
-        door.apply_contact(Piece { col: 0, row: 0 });
-        assert_eq!(door.stage(Piece { col: 7, row: 0 }), Some(Stage::Intact));
-        assert_eq!(door.stage(Piece { col: 0, row: 11 }), Some(Stage::Intact));
-        assert!(door.apply_contact(Piece { col: usize::MAX, row: 0 }).is_empty());
-        assert!(door.first_hit([f32::NAN, 0.0, 0.0], [1.0, 0.0, 0.0], 1.0).is_none());
+        for i in 0..COUNT {
+            door.apply_contact(Piece::from_index(i));
+        }
+        assert!(door.cleared());
+        assert!(door.first_hit(origin, direction, 2.0).is_none());
     }
 }

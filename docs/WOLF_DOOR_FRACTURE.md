@@ -1,11 +1,10 @@
-# Wolf Door Fracture — experimental core and mesh
+# Wolf Fracture Engine — Voronoi panel prototype
 
 This is a **host-testable foundation**, not an enabled campaign feature. The existing
-Surface destruction system remains untouched. A panel is divided into 8 × 12
-independent solid pieces. The contact removes the struck piece and dents adjacent
+Surface destruction system remains untouched. A panel is divided into 96 independent convex Voronoi prisms using seeded jittered sites and half-plane clipping. Geometry is generated once in normalized X/Z space and extruded to panel thickness. The contact removes the struck piece and dents adjacent
 pieces; later neighbouring contacts remove previously dented pieces. Distant
 pieces and the static frame are not affected. The render generator emits actual
-holes with exposed edges. The same state provides a nearest 3D box contact query,
+holes with exposed edges. The same state provides a nearest convex prism contact query,
 including oblique contact with the edge of a hole. It reuses the existing
 destruction Stage enum, not a second whole-door HP system.
 
@@ -30,7 +29,5 @@ destruction Stage enum, not a second whole-door HP system.
 - Verify 2D fallback, original quest doors, reload, both axes/open progress,
   shadow/visibility parity, and Android performance before enabling in campaign.
 
-The initial regular grid is deliberately bounded (96 pieces per damaged panel).
-Irregular Voronoi outlines or more detailed fracture topology are follow-up work,
-not part of this draft. No runtime activation, JNI, save schema or Android scene
+The prototype is deliberately bounded (96 pieces per damaged panel). The same convex polygon drives contact, adjacency and exposed-edge rendering. This is a planar Voronoi partition extruded through the panel, not volumetric 3D fracture for arbitrary meshes. Adaptive density, grain-specific anisotropy, and dynamic debris are follow-up work. No runtime activation, JNI, save schema or Android scene
 changes are present yet.
