@@ -60,9 +60,9 @@ Dented Voronoi cells now receive narrow coplanar dark seams along their actual p
 
 Existing seed layout and saved piece indices are unchanged. Repeated adjacent damage splits weakened neighbours preferentially along vertical grain; cross-grain pieces still break on direct contact. A restored fully cleared door is normalized to OPEN_DOOR before flag maps are built. Level.set also prevents reclosure, including callers outside Door.leave. A rejected Rust restore is surfaced instead of silently overwriting saved damage. No claim of full material stress simulation.
 
-## 2D projection and local minimap
+## 2D projection
 
-The original sprite remains the base, with a compact 8×12 elevation glyph for dented/gone piece indices; it is a symbolic pixel projection, not a rasterization of the exact irregular polygon outline. The overlay is under fog and updates on map changes. FPS gains a 7×7 explored-cell minimap for the eligible sewer floors (brown intact, yellow cracked, orange holes, green cleared), using the same Level state. No partial hole changes 2D cell passability. HUD fit and fog appearance require device validation.
+The original sprite remains the base, with a compact 8×12 elevation glyph for dented/gone piece indices; it is a symbolic pixel projection, not a rasterization of the exact irregular polygon outline. The overlay is under fog and updates on map changes. No partial hole changes 2D cell passability. HUD fit and fog appearance require device validation.
 
 ## Mobile allocation pass
 
@@ -84,7 +84,7 @@ Android acceptance (physical device, not yet performed):
 - New sewer floor: shoot an ordinary closed door from each side; confirm holes, opaque jambs and actual shot continuation through an opening.
 - Damage multiple panels; repeat with shotgun volleys; watch shard bounce, settling, lifetime, and frame-time stability.
 - Walk through a fully cleared doorway, exit to 2D, re-enter FPS, leave/reload the floor, and confirm the cleared tile never closes. Partial damage retains the same projected shape.
-- Verify locked, secret and quest doors, Surface and other branches retain their original behavior. Check minimap fog and HUD on 4:3 and wide phones.
+- Verify locked, secret and quest doors, Surface and other branches retain their original behavior. Check 2D fog and HUD on 4:3 and wide phones.
 - Compare P95/P99 CPU frame time and allocation churn before/after on the same phone; check GPU visuals, context recreation, suspend/resume and save compatibility.
 
 Do not label 1.0 or merge on CI alone. Live explosive item integration, arbitrary 3D fracture and a full rigid-body solver are outside this candidate.
@@ -95,7 +95,7 @@ Fully removed leaves now open Rust movement and legacy ballistica flags immediat
 
 ## 2D open-door overlay polish
 
-The 2D overlay tracks ordinary door open/closed changes independently of fracture bytes. Open damaged doors show a small edge glyph rather than damage floating over the walkable floor; closing restores the exact pixel projection. Native projection is cached across door animation/state changes. Removed terrain ignores stale damage in map presentation. Moved the display-only minimap out of the movement/lean control lane to the upper-right gap; verify placement on device.
+The 2D overlay tracks ordinary door open/closed changes independently of fracture bytes. Open damaged doors show a small edge glyph rather than damage floating over the walkable floor; closing restores the exact pixel projection. Native projection is cached across door animation/state changes. Removed terrain ignores stale damage in map presentation.
 
 ## First-contact broad phase and cleared frames
 
@@ -104,3 +104,7 @@ An allocation-free leaf bounds query now rejects off-leaf and frame-only contact
 ## Repeat-damage polish
 
 Area events append removed pieces into one bounded output vector, preserving the exact order and state of individual contacts. Interior cut faces distinguish brighter cross-grain end surfaces from longitudinal splits and darker original outside edges. Regression compares batch and sequential contact states and stresses eight complete panels through the same bounded shard pool while checking finite geometry, triangle alignment, expiry and recycled buffers. Area events remain a host-tested engine API, not a newly connected live explosive item.
+
+## HUD scope correction
+
+Removed the experimental FPS minimap at the owner's request. The existing dungeon layout, original 2D map, 2D damage projection and controls are unchanged. No extra HUD map or new location is introduced by this feature.

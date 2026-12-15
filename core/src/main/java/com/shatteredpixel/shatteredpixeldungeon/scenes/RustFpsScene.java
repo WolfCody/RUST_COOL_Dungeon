@@ -3813,44 +3813,6 @@ public final class RustFpsScene extends PixelScene {
         private int lastFps = -1;
         private String fpsText = "";
 
-        // No previous minimap existed in this FPS HUD. Show a compact
-        // north-up local map only in the eligible campaign; unknown tiles stay hidden.
-        private void drawFractureMinimap(float width, float height, float[] state) {
-            if (!live || activeLevelSnapshot == null || !activeLevelSnapshot.isCurrentFloor()
-                    || !(Dungeon.level instanceof SewerLevel) || Dungeon.branch != 0
-                    || Dungeon.depth > 4) return;
-            Level level = Dungeon.level;
-            int px = (int)state[RustFpsBridge.PLAYER_X];
-            int py = (int)state[RustFpsBridge.PLAYER_Y];
-            // Keep clear of the left movement/lean touch lane and right
-            // action buttons. The top-right gap below PACK/2D is display-only.
-            float size = Math.min(width * 0.11f, height * 0.18f);
-            float unit = size / 7f;
-            float left = width * 0.976f - size;
-            float bottom = height * 0.845f - size;
-            shapes.setColor(0.025f, 0.024f, 0.025f, 0.85f);
-            shapes.rect(left - 2f, bottom - 2f, size + 4f, size + 4f);
-            for (int dy = -3; dy <= 3; dy++) {
-                for (int dx = -3; dx <= 3; dx++) {
-                    int x = px + dx, y = py + dy;
-                    if (x < 0 || y < 0 || x >= level.width() || y >= level.height()) continue;
-                    int cell = y * level.width() + x;
-                    if (!level.visited[cell] && !level.mapped[cell] && !level.heroFOV[cell]) continue;
-                    int damage = level.fpsDoorDamage(cell);
-                    if (damage == 3) shapes.setColor(0.25f, 0.72f, 0.45f, 1f);
-                    else if (damage == 2) shapes.setColor(0.89f, 0.53f, 0.20f, 1f);
-                    else if (damage == 1) shapes.setColor(0.75f, 0.68f, 0.38f, 1f);
-                    else if (level.map[cell] == Terrain.DOOR) shapes.setColor(0.48f, 0.31f, 0.19f, 1f);
-                    else if (level.solid[cell]) shapes.setColor(0.29f, 0.30f, 0.33f, 1f);
-                    else shapes.setColor(0.12f, 0.15f, 0.17f, 1f);
-                    shapes.rect(left + (dx + 3) * unit, bottom + (3 - dy) * unit,
-                            unit - 0.5f, unit - 0.5f);
-                }
-            }
-            shapes.setColor(0.89f, 0.92f, 0.96f, 1f);
-            shapes.circle(left + size * 0.5f, bottom + size * 0.5f, unit * 0.28f, 8);
-        }
-
         private void drawHud(float width, float height, float[] state,
                 int transitionCell, boolean interaction) {
             FpsHudLayout.Rect plate = FpsHudLayout.STATUS;
@@ -3876,7 +3838,6 @@ public final class RustFpsScene extends PixelScene {
             shapes.begin(ShapeRenderer.ShapeType.Filled);
             drawCrosshair(width, height);
             drawMovementHint(width, height);
-            drawFractureMinimap(width, height, state);
             drawActionButton(shapes, FpsHudLayout.LEAN_LEFT, width, height, false, leanLeftHeld);
             drawActionButton(shapes, FpsHudLayout.LEAN_RIGHT, width, height, false, leanRightHeld);
             drawActionButton(shapes, FpsHudLayout.SWITCH, width, height, false, weaponSwitchPressed);
