@@ -305,6 +305,9 @@ const OPEN_DOOR_TILE: i32 = 6;
 const DOOR_OPEN_RADIUS: f32 = 1.65;
 const DOOR_OPEN_SECONDS: f32 = 0.20;
 const DOOR_PANEL_FLOAT_STRIDE: usize = 6;
+const MAX_FRACTURE_RECORDS: usize = 16;
+const FRACTURE_RECORD_WORDS: usize = 7;
+const MAX_FRACTURE_WORDS: usize = MAX_FRACTURE_RECORDS * FRACTURE_RECORD_WORDS;
 const EXIT_EVENT_RADIUS: f32 = 0.62;
 const LOOK_SENSITIVITY_RADIANS_PER_PIXEL: f32 = 0.0040;
 
@@ -1375,7 +1378,7 @@ impl AndroidFpsSession {
         };
         // Bound the experimental session allocation. No state is allocated
         // for untouched doors or rays that miss the actual panel.
-        if !self.fractured_doors.contains_key(&cell) && self.fractured_doors.len() >= 16 {
+        if !self.fractured_doors.contains_key(&cell) && self.fractured_doors.len() >= MAX_FRACTURE_RECORDS {
             return;
         }
         let origin = [ray.origin.x, ray.origin.y, ray.origin.z];
@@ -1454,7 +1457,7 @@ impl AndroidFpsSession {
     fn fracture_save_data(&self) -> Vec<i32> {
         let mut cells: Vec<_> = self.fractured_doors.keys().copied().collect();
         cells.sort_unstable();
-        let mut data = Vec::with_capacity(cells.len() * 7);
+        let mut data = Vec::with_capacity(cells.len() * FRACTURE_RECORD_WORDS);
         for cell in cells {
             data.push(cell as i32);
             let bytes = self.fractured_doors[&cell].fracture().encode_stages();
@@ -1469,30 +1472,23 @@ impl AndroidFpsSession {
         if !self.live || !(1..=4).contains(&self.depth) || self.branch != 0 {
             return data.is_empty();
         }
-        if data.len() % 7 != 0 || data.len() > 16 * 7 {
+        let Some(records) = decode_fracture_records(data) else {
             return false;
-        }
-        let mut next = HashMap::new();
-        for record in data.chunks_exact(7) {
-            let Ok(cell) = usize::try_from(record[0]) else {
-                return false;
-            };
+        };
+        let mut next = HashMap::with_capacity(records.len());
+        for record in records {
+            let cell = record.cell;
             if !self
                 .tile_types
                 .get(cell)
                 .is_some_and(|&tile| matches!(tile, DOOR_TILE | OPEN_DOOR_TILE))
-                || next.contains_key(&cell)
                 || !self.world_mesh.door_panels.iter().any(|p| p.cell == cell)
             {
                 return false;
             }
             let seed = (self.world_seed as u64) ^ (cell as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
             let mut panel = FracturedPanel::new(seed);
-            let mut bytes = [0; dungeon_core::door_fracture::STATE_BYTES];
-            for (word, chunk) in record[1..].iter().zip(bytes.chunks_exact_mut(4)) {
-                chunk.copy_from_slice(&word.to_le_bytes());
-            }
-            if !panel.restore_stages(&bytes) {
+            if !panel.restore_stages(&record.stages) {
                 return false;
             }
             next.insert(cell, panel);
@@ -5243,6 +5239,49 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     data.len() as jint
 }
 
+struct FractureRecord {
+    cell: usize,
+    stages: [u8; dungeon_core::door_fracture::STATE_BYTES],
+}
+
+// Validate the entire payload before allocating any seeded polygons.
+// Shared by session restore and independent 2D projection.
+fn decode_fracture_records(data: &[i32]) -> Option<Vec<FractureRecord>> {
+    if data.len() > MAX_FRACTURE_WORDS || data.len() % FRACTURE_RECORD_WORDS != 0 {
+        return None;
+    }
+    let mut records = Vec::<FractureRecord>::with_capacity(data.len() / FRACTURE_RECORD_WORDS);
+    for words in data.chunks_exact(FRACTURE_RECORD_WORDS) {
+        let cell = usize::try_from(words[0]).ok()?;
+        if cell >= MAX_MAP_CELLS || records.iter().any(|record| record.cell == cell) {
+            return None;
+        }
+        let mut stages = [0; dungeon_core::door_fracture::STATE_BYTES];
+        for (&word, chunk) in words[1..].iter().zip(stages.chunks_exact_mut(4)) {
+            let bits = word as u32;
+            if bits & (bits >> 1) & 0x5555_5555 != 0 {
+                return None;
+            }
+            chunk.copy_from_slice(&word.to_le_bytes());
+        }
+        records.push(FractureRecord { cell, stages });
+    }
+    Some(records)
+}
+
+fn read_fracture_words(
+    env: &JNIEnv<'_>,
+    input: &JIntArray<'_>,
+    scratch: &mut [i32; MAX_FRACTURE_WORDS],
+) -> Option<usize> {
+    let len = usize::try_from(env.get_array_length(input).ok()?).ok()?;
+    if len > MAX_FRACTURE_WORDS || len % FRACTURE_RECORD_WORDS != 0 {
+        return None;
+    }
+    env.get_int_array_region(input, 0, &mut scratch[..len]).ok()?;
+    Some(len)
+}
+
 /// Project saved polygons for 2D without creating an FPS session.
 #[allow(unsafe_code)]
 #[no_mangle]
@@ -5252,31 +5291,19 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     world_seed: jlong,
     input: JIntArray<'_>,
 ) -> jintArray {
-    use dungeon_core::door_fracture::{
-        DoorFracture, PROJECTION_HEIGHT, PROJECTION_WIDTH, STATE_BYTES,
-    };
-    let Ok(len) = env.get_array_length(&input) else {
+    use dungeon_core::door_fracture::{DoorFracture, PROJECTION_HEIGHT, PROJECTION_WIDTH};
+    let mut words = [0; MAX_FRACTURE_WORDS];
+    let Some(len) = read_fracture_words(&env, &input, &mut words) else {
         return std::ptr::null_mut();
     };
-    if !(0..=112).contains(&len) || len % 7 != 0 {
+    let Some(records) = decode_fracture_records(&words[..len]) else {
         return std::ptr::null_mut();
-    }
-    let mut data = vec![0; len as usize];
-    if env.get_int_array_region(&input, 0, &mut data).is_err() {
-        return std::ptr::null_mut();
-    }
-    let mut pixels = Vec::with_capacity(data.len() / 7 * PROJECTION_WIDTH * PROJECTION_HEIGHT);
-    for record in data.chunks_exact(7) {
-        let Ok(cell) = usize::try_from(record[0]) else {
-            return std::ptr::null_mut();
-        };
-        let seed = (world_seed as u64) ^ (cell as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    };
+    let mut pixels = Vec::with_capacity(records.len() * PROJECTION_WIDTH * PROJECTION_HEIGHT);
+    for record in records {
+        let seed = (world_seed as u64) ^ (record.cell as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
         let mut door = DoorFracture::new(seed);
-        let mut bytes = [0; STATE_BYTES];
-        for (word, chunk) in record[1..].iter().zip(bytes.chunks_exact_mut(4)) {
-            chunk.copy_from_slice(&word.to_le_bytes());
-        }
-        if !door.restore_stages(&bytes) {
+        if !door.restore_stages(&record.stages) {
             return std::ptr::null_mut();
         }
         pixels.extend(door.project_stages().into_iter().map(i32::from));
@@ -5320,21 +5347,13 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     handle: jlong,
     input: JIntArray<'_>,
 ) -> jboolean {
-    let Ok(len) = env.get_array_length(&input) else {
-        return 0;
-    };
-    if !(0..=112).contains(&len) || len % 7 != 0 {
-        return 0;
-    }
-    let mut data = vec![0; len as usize];
-    if env.get_int_array_region(&input, 0, &mut data).is_err() {
-        return 0;
-    }
+    let mut words = [0; MAX_FRACTURE_WORDS];
+    let len = read_fracture_words(&env, &input, &mut words);
     let mut guard = sessions();
     let Ok(session) = get_session_mut(&mut guard, handle) else {
         return 0;
     };
-    let restored = session.restore_fracture_data(&data);
+    let restored = len.is_some_and(|len| session.restore_fracture_data(&words[..len]));
     session.fracture_enabled = restored;
     restored as jboolean
 }
@@ -6791,6 +6810,23 @@ mod tests {
         assert!(query(make_ray(nx as f32, nz as f32)) < 1.1);
         assert!(query(make_ray(0.48, 0.5)) < 1.0);
         assert!(session.solid[cell]);
+    }
+
+    #[test]
+    fn fracture_record_decoder_rejects_duplicate_reserved_and_out_of_range_words() {
+        let valid = [42, 1, 0, 0, 0, 0, 0];
+        assert_eq!(decode_fracture_records(&valid).unwrap()[0].stages[0], 1);
+        let mut bad = valid;
+        bad[0] = MAX_MAP_CELLS as i32;
+        assert!(decode_fracture_records(&bad).is_none());
+        bad[0] = -1;
+        assert!(decode_fracture_records(&bad).is_none());
+        bad[0] = 42;
+        bad[6] = 3;
+        assert!(decode_fracture_records(&bad).is_none());
+        assert!(decode_fracture_records(&valid.repeat(2)).is_none());
+        assert!(decode_fracture_records(&valid[..6]).is_none());
+        assert!(decode_fracture_records(&[0; MAX_FRACTURE_WORDS + 7]).is_none());
     }
 
     #[test]

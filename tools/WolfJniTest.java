@@ -246,6 +246,10 @@ public final class WolfJniTest {
         int[] corrupt = saved.clone();
         corrupt[1] = -1;
         check(nativeFractureProjection(42L, corrupt) == null);
+        int[] duplicate = Arrays.copyOf(saved, 14);
+        System.arraycopy(saved, 0, duplicate, 7, 7);
+        check(nativeFractureProjection(42L, duplicate) == null);
+        check(nativeFractureProjection(42L, new int[6]) == null);
 
         float[] previous = null;
         for (int attempt = 0; attempt < 2; attempt++) {
