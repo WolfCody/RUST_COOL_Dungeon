@@ -100,3 +100,7 @@ The 2D overlay tracks ordinary door open/closed changes independently of fractur
 ## First-contact broad phase and cleared frames
 
 An allocation-free leaf bounds query now rejects off-leaf and frame-only contacts before generating the 96-cell layout. The static frame shares the validated slab helper. Fully cleared open door frames remain opaque to the FPS world ray while movement remains open. Regressions cover both orientations and slide offsets, invalid directions, and a frame hit after restore and stale campaign sync.
+
+## Repeat-damage polish
+
+Area events append removed pieces into one bounded output vector, preserving the exact order and state of individual contacts. Interior cut faces distinguish brighter cross-grain end surfaces from longitudinal splits and darker original outside edges. Regression compares batch and sequential contact states and stresses eight complete panels through the same bounded shard pool while checking finite geometry, triangle alignment, expiry and recycled buffers. Area events remain a host-tested engine API, not a newly connected live explosive item.

@@ -119,7 +119,20 @@ fn append_cell(
             continue;
         }
         let normal = [(dz / length) as f32, 0.0, (-dx / length) as f32];
-        let edge = [0.32, 0.17, 0.075, 0.84];
+        // Original outer edges keep their dark finish. Fresh cut faces
+        // reveal brighter end grain across the vertical fibres, with
+        // darker longitudinal splits. No changes to geometry or collision.
+        let edge = if neighbour.is_none() {
+            [0.22, 0.105, 0.046, 0.84]
+        } else {
+            let end_grain = normal[2].abs();
+            [
+                0.30 + 0.12 * end_grain,
+                0.145 + 0.08 * end_grain,
+                0.062 + 0.045 * end_grain,
+                0.84,
+            ]
+        };
         for p in [
             point(i, lo),
             point(i, hi),
@@ -208,6 +221,12 @@ mod tests {
         assert!(front_area(&broken) < 1.0);
         assert_eq!(side_vertices(&broken), side_vertices(&intact) + edges * 6);
         assert!(broken.iter().all(|v| v.is_finite()));
+        assert!(broken
+            .chunks_exact(WORLD_VERTEX_STRIDE)
+            .any(|v| v[4].abs() < 0.5 && v[8] >= 0.30));
+        assert!(!intact
+            .chunks_exact(WORLD_VERTEX_STRIDE)
+            .any(|v| v[4].abs() < 0.5 && v[8] >= 0.30));
         // Dented cells retain their entire surface. Only the gone polygon
         // accounts for the difference in projected area.
         let cell = door.cell(center).unwrap();
