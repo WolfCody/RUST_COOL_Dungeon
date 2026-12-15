@@ -8,6 +8,8 @@ pub const COLS: usize = 8;
 pub const ROWS: usize = 12;
 pub const COUNT: usize = COLS * ROWS;
 pub const HALF_THICKNESS: f32 = 0.08;
+/// Two bits per stable piece index, independent of the legacy terrain map.
+pub const STATE_BYTES: usize = COUNT / 4;
 const EPS: f64 = 1e-10;
 
 type Point = [f64; 2];
@@ -167,6 +169,37 @@ impl DoorFracture {
             stages: [Stage::Intact; COUNT],
             revision: 0,
         }
+    }
+
+    /// Compact, version-independent payload; the owner stores the layout
+    /// seed and a version separately. Reserved two-bit code 3 is rejected.
+    pub fn encode_stages(&self) -> [u8; STATE_BYTES] {
+        let mut bytes = [0; STATE_BYTES];
+        for (i, stage) in self.stages.iter().enumerate() {
+            bytes[i / 4] |= (*stage as u8) << (2 * (i % 4));
+        }
+        bytes
+    }
+
+    /// Decode atomically: a corrupt record cannot partially mutate a panel.
+    pub fn restore_stages(&mut self, bytes: &[u8]) -> bool {
+        if bytes.len() != STATE_BYTES {
+            return false;
+        }
+        let mut stages = [Stage::Intact; COUNT];
+        for (i, stage) in stages.iter_mut().enumerate() {
+            *stage = match (bytes[i / 4] >> (2 * (i % 4))) & 3 {
+                0 => Stage::Intact,
+                1 => Stage::Dented,
+                2 => Stage::Gone,
+                _ => return false,
+            };
+        }
+        if stages != self.stages {
+            self.stages = stages;
+            self.revision = self.revision.wrapping_add(1);
+        }
+        true
     }
 
     pub fn revision(&self) -> u64 {
@@ -353,6 +386,24 @@ mod tests {
         }
         assert!(door.apply_contact(center).is_empty());
         assert_eq!(door.revision(), 1);
+    }
+
+    #[test]
+    fn compact_state_round_trips_and_rejects_corruption_atomically() {
+        let mut door = DoorFracture::new(42);
+        door.apply_contact(Piece { col: 3, row: 5 });
+        let bytes = door.encode_stages();
+        assert_eq!(bytes.len(), 24);
+        let mut restored = DoorFracture::new(42);
+        assert!(restored.restore_stages(&bytes));
+        assert_eq!(restored, door);
+        assert!(restored.restore_stages(&bytes));
+        assert_eq!(restored.revision(), 1);
+        let mut corrupt = bytes;
+        corrupt[23] = 0xff;
+        assert!(!restored.restore_stages(&corrupt));
+        assert!(!restored.restore_stages(&bytes[..23]));
+        assert_eq!(restored, door);
     }
 
     #[test]

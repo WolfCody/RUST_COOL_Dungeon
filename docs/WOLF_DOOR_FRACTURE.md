@@ -31,3 +31,7 @@ destruction Stage enum, not a second whole-door HP system.
 
 The prototype is deliberately bounded (96 pieces per damaged panel). The same convex polygon drives contact, adjacency and exposed-edge rendering. This is a planar Voronoi partition extruded through the panel, not volumetric 3D fracture for arbitrary meshes. Adaptive density, grain-specific anisotropy, and dynamic debris are follow-up work. No runtime activation, JNI, save schema or Android scene
 changes are present yet.
+
+## World adapter and compact state
+
+`door_fracture_world::PanelPose` mirrors the animated GLES door's transform, including raised floors, both axes and the slide offset. Inverse ray transformation preserves world ray distance. `FracturedPanel` caches local mesh data by revision; opening a panel only changes its transform. `DoorFracture::encode_stages` emits 24 bytes per panel and `restore_stages` validates atomically. These are tested Rust interfaces, not yet wired to the campaign save owner or FPS session. The existing door frame remains a separate mesh and needs independent collision integration.
