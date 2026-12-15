@@ -297,6 +297,8 @@ fn pistol_reload_flag(weapon: ViewmodelKind) -> u32 {
         _ => 0,
     }
 }
+// Last exactly representable integer bit in the legacy f32 event mask.
+const EVENT_AK_GAME_REPORT: u32 = 1 << 23;
 const MAGAZINE_INSERT_PROGRESS: f32 = 0.52;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -2184,6 +2186,7 @@ impl AndroidFpsSession {
                 self.frame_event_flags |= match self.active_weapon {
                     ViewmodelKind::Saiga12 => EVENT_SAIGA_SHOT,
                     ViewmodelKind::Mk14 => EVENT_MK14_SHOT,
+                    ViewmodelKind::Ak102 => EVENT_SHOT | EVENT_AK_GAME_REPORT,
                     _ => EVENT_SHOT,
                 };
                 self.pistol_audio_flags |= match self.active_weapon {
@@ -6788,6 +6791,38 @@ mod tests {
         assert_eq!(session.runtime.weapon().magazine(), magazine - 1);
         assert_ne!(session.frame_event_flags & EVENT_SHOT, 0);
         assert!(session.last_frame.as_ref().unwrap().tracer.is_some());
+    }
+
+    #[test]
+    fn ak_game_report_event_is_exclusive_and_survives_float_snapshot() {
+        for kind in [
+            ViewmodelKind::Ak102,
+            ViewmodelKind::Makarov,
+            ViewmodelKind::DesertEagle,
+            ViewmodelKind::Saiga12,
+            ViewmodelKind::Mk14,
+        ] {
+            let mut session = test_session();
+            session.select_weapon(kind);
+            let controls = FrameControls {
+                move_forward: 0.0,
+                move_right: 0.0,
+                look_x: 0.0,
+                look_y: 0.0,
+                sprint: false,
+                trigger_held: true,
+            };
+            session
+                .step(1.0 / f64::from(SIMULATION_HZ), controls, false, false)
+                .unwrap();
+            let flags = session.state_snapshot()[30] as u32;
+            assert_eq!(
+                flags & EVENT_AK_GAME_REPORT != 0,
+                kind == ViewmodelKind::Ak102
+            );
+            assert_eq!(flags, session.frame_event_flags);
+        }
+        assert_eq!(0x00ff_ffff_u32 as f32 as u32, 0x00ff_ffff);
     }
 
     #[test]

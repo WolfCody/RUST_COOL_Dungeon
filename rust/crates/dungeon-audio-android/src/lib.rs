@@ -48,6 +48,32 @@ pub enum RifleReportRoute {
     Mk14LegacyBank,
 }
 
+pub const AK_GAME_REPORT_EVENT: u32 = 1 << 23;
+
+// A rendered frame can contain shots from both sides of a weapon switch.
+// Only strip the generic pistol fallback if it was not also an AK event.
+pub fn rifle_flags_after_pistol(flags: u32, dedicated_pistol_shot: bool) -> u32 {
+    if dedicated_pistol_shot && flags & AK_GAME_REPORT_EVENT == 0 {
+        flags & !1
+    } else {
+        flags
+    }
+}
+
+#[test]
+fn dedicated_pistol_does_not_hide_a_same_frame_ak_report() {
+    assert_eq!(
+        rifle_report_route(rifle_flags_after_pistol(1, true), false),
+        RifleReportRoute::None
+    );
+    let flags = 1 | AK_GAME_REPORT_EVENT | (1 << 24);
+    assert_eq!(rifle_flags_after_pistol(flags, true), flags);
+    assert_eq!(
+        rifle_report_route(rifle_flags_after_pistol(flags, true), false),
+        RifleReportRoute::AkBank
+    );
+}
+
 pub fn rifle_report_route(flags: u32, has_mk14_recording: bool) -> RifleReportRoute {
     if flags & 1024 == 0 {
         if flags & 1 != 0 {
