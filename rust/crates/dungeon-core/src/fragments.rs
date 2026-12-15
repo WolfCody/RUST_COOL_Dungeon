@@ -20,8 +20,28 @@ struct Chip {
     velocity: [f32; 4],
 }
 
+// A leading face that stays inside the same half-open cell cannot
+// encounter a new wall. Preserve floor semantics at zero and on exact edges.
+// Coordinates are bounded to the engine's 65,536-cell world.
+fn crossed_cells(face: f32, next: f32) -> Option<(i32, i32)> {
+    let start = face.floor();
+    if next >= start && next < start + 1.0 {
+        None
+    } else {
+        Some((start as i32, next.floor() as i32))
+    }
+}
+
 impl Chip {
     fn tick(&mut self, blocked: &impl Fn(usize, usize) -> bool) {
+        self.integrate(blocked, crossed_cells);
+    }
+
+    fn integrate(
+        &mut self,
+        blocked: &impl Fn(usize, usize) -> bool,
+        crossing: impl Fn(f32, f32) -> Option<(i32, i32)>,
+    ) {
         self.remaining -= 1;
         self.previous = self.pose;
         if self.velocity == [0.; 4] {
@@ -39,8 +59,10 @@ impl Chip {
             let sign = speed.signum();
             let face = self.pose[axis] + sign * radius;
             let mut next = face + speed * DT;
-            let mut cell = face.floor() as i32;
-            let end = next.floor() as i32;
+            let Some((mut cell, end)) = crossing(face, next) else {
+                self.pose[axis] = next - sign * radius;
+                continue;
+            };
             while cell != end {
                 cell += sign as i32;
                 let other = self.pose[1 - axis];
@@ -317,12 +339,26 @@ mod tests {
 
     type Frame = [f32; DEBRIS_CAPACITY * DEBRIS_STRIDE];
 
-    // Keep the linear reference in tests only. Compare dispatch and packing
-    // with identical emitters, collision queries, integration and interpolation.
+    #[test]
+    fn crossing_matches_floor_at_cell_boundaries_in_both_directions() {
+        for cell in [-1., 0., 1., 13., 100., 65535.] {
+            for offset in [-0.125, 0., 0.125, 0.9999] {
+                let start: f32 = cell + offset;
+                for delta in [-3.5, -1., -0.125, -0.0001, 0., 0.0001, 0.125, 1., 3.5] {
+                    let end = start + delta;
+                    let (a, b) = (start.floor() as i32, end.floor() as i32);
+                    assert_eq!(crossed_cells(start, end), (a != b).then_some((a, b)));
+                }
+            }
+        }
+    }
+
+    // Baseline uses the original linear scan and two integer cell conversions.
+    // Keep emitters, contact response and interpolation identical.
     fn linear(pool: &mut Debris, out: &mut Frame) -> usize {
         for chip in &mut pool.chips {
             if chip.remaining != 0 {
-                chip.tick(&wall);
+                chip.integrate(&wall, |a, b| Some((a.floor() as i32, b.floor() as i32)));
             }
         }
         let mut count = 0;
