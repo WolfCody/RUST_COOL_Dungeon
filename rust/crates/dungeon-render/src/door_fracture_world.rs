@@ -83,12 +83,7 @@ impl PanelPose {
     }
 
     /// Cheap intact leaf broad phase; no Voronoi allocation for frame-only hits.
-    pub fn bounds_distance(
-        self,
-        origin: [f32; 3],
-        direction: [f32; 3],
-        max_t: f32,
-    ) -> Option<f32> {
+    pub fn bounds_distance(self, origin: [f32; 3], direction: [f32; 3], max_t: f32) -> Option<f32> {
         box_distance(
             [-0.5, -HALF_THICKNESS, 0.0],
             [0.5, HALF_THICKNESS, 1.0],

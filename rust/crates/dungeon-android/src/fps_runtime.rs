@@ -3587,7 +3587,9 @@ fn vertical_wall_distance(
     }
     let start_index = cell_y as usize * width + cell_x as usize;
     if tile_types[start_index] == OPEN_DOOR_TILE {
-        if let Some(distance) = fractures.and_then(|f| f.cleared_frame(start_index, ray, max_distance)) {
+        if let Some(distance) =
+            fractures.and_then(|f| f.cleared_frame(start_index, ray, max_distance))
+        {
             return Ok(Some(distance));
         }
     }
@@ -3656,7 +3658,8 @@ fn vertical_wall_distance(
         // A cleared door retains its jambs and lintel, even though movement
         // and campaign ballistica use the ordinary open tile.
         if tile_types[cell] == OPEN_DOOR_TILE {
-            if let Some(distance) = fractures.and_then(|f| f.cleared_frame(cell, ray, max_distance)) {
+            if let Some(distance) = fractures.and_then(|f| f.cleared_frame(cell, ray, max_distance))
+            {
                 return Ok(Some(distance));
             }
         }
