@@ -24,7 +24,9 @@ impl ShardMotion {
     ) -> Self {
         let phase = (variant % 11) as f32 - 5.0;
         let length = direction[0].hypot(direction[1]);
-        let (x, y) = if length > 0.001 {
+        let valid = position.iter().all(|v| v.is_finite()) && radius.is_finite();
+        let position = if valid { position } else { [0.0; 3] };
+        let (x, y) = if length.is_finite() && length > 0.001 {
             (direction[0] / length, direction[1] / length)
         } else {
             (1.0, 0.0)
@@ -36,8 +38,8 @@ impl ShardMotion {
             previous_angles: [0.0; 2],
             velocity: [x * 1.7 - y * phase * 0.12, y * 1.7 + x * phase * 0.12, 1.1],
             spin: [phase * 1.4 + 2.0, 3.0 + phase * 0.7],
-            radius: radius.max(0.015),
-            remaining: 300,
+            radius: if valid { radius.max(0.015) } else { 0.015 },
+            remaining: if valid { 300 } else { 0 },
             source,
         }
     }
@@ -61,6 +63,10 @@ impl ShardMotion {
         }
         const DT: f32 = 1.0 / 120.0;
         for axis in 0..2 {
+            if self.velocity[axis].abs() < 0.0001 {
+                self.velocity[axis] = 0.0;
+                continue;
+            }
             let mut next = self.position;
             next[axis] += self.velocity[axis] * DT;
             let mut leading = next;
@@ -70,7 +76,7 @@ impl ShardMotion {
                 let mut sample = leading;
                 sample[other] += offset;
                 floor(sample[0], sample[1], self.source)
-                    .is_some_and(|z| z <= self.position[2] + self.radius)
+                    .is_some_and(|z| z.is_finite() && z <= self.position[2] - self.radius + 0.025)
             });
             if clear {
                 self.position = next;
@@ -82,6 +88,7 @@ impl ShardMotion {
         self.velocity[2] -= 9.81 * DT;
         self.position[2] += self.velocity[2] * DT;
         let ground = floor(self.position[0], self.position[1], self.source)
+            .filter(|z| z.is_finite())
             .unwrap_or(self.previous[2] - self.radius);
         if self.position[2] <= ground + self.radius {
             self.position[2] = ground + self.radius;
@@ -102,7 +109,11 @@ impl ShardMotion {
     }
 
     pub fn sample(&self, alpha: f32) -> ([f32; 3], [f32; 2]) {
-        let t = alpha.clamp(0.0, 1.0);
+        let t = if alpha.is_finite() {
+            alpha.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
         (
             std::array::from_fn(|i| self.previous[i] + (self.position[i] - self.previous[i]) * t),
             std::array::from_fn(|i| {
@@ -132,6 +143,29 @@ mod tests {
         assert!(shard.alive());
         shard.tick(|_, _, _| Some(0.6));
         assert!(!shard.alive());
+    }
+
+    #[test]
+    fn raised_edge_does_not_pop_shards_onto_the_step() {
+        let mut shard = ShardMotion::new(4, [1.7, 1.5, 0.2], [1.0, 0.0, 0.0], 0.1, 5);
+        shard.velocity = [1.7, 0.0, 0.0];
+        for _ in 0..60 {
+            shard.tick(|x, _, _| Some(if x >= 2.0 { 0.45 } else { 0.0 }));
+            assert!(shard.position[0] + shard.radius < 2.001);
+            assert!(shard.position[2] < 0.4);
+        }
+    }
+
+    #[test]
+    fn nonfinite_inputs_do_not_poison_motion_or_interpolation() {
+        let invalid = ShardMotion::new(4, [f32::NAN, 1.0, 2.0], [1.0, 0.0, 0.0], 0.1, 3);
+        assert!(!invalid.alive());
+        let mut shard = ShardMotion::new(4, [1.0, 1.0, 2.0], [f32::INFINITY, 0.0, 0.0], 0.1, 3);
+        for _ in 0..120 {
+            shard.tick(|_, _, _| Some(f32::NAN));
+            let (p, a) = shard.sample(f32::NAN);
+            assert!(p.iter().chain(&a).all(|v| v.is_finite()));
+        }
     }
 
     #[test]
