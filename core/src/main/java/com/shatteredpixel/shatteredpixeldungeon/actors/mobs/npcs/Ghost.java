@@ -128,7 +128,12 @@ public class Ghost extends NPC {
 	
 	@Override
 	public boolean interact(Char c) {
-		sprite.turnTo( pos, c.pos );
+		return interactWithQuestBoss(c, null);
+	}
+
+	/** Reuse the original quest with the dormant actor already reserved in the FPS roster. */
+	public boolean interactWithQuestBoss(Char c, Mob reservedBoss) {
+		if (sprite != null) sprite.turnTo( pos, c.pos );
 		
 		Sample.INSTANCE.play( Assets.Sounds.GHOST );
 
@@ -172,13 +177,13 @@ public class Ghost extends NPC {
 
 			switch (Quest.type){
 				case 1: default:
-					questBoss = new FetidRat();
+					questBoss = reservedBoss instanceof FetidRat ? reservedBoss : new FetidRat();
 					txt_quest = Messages.get(this, "rat_1", Messages.titleCase(Dungeon.hero.name())); break;
 				case 2:
-					questBoss = new GnollTrickster();
+					questBoss = reservedBoss instanceof GnollTrickster ? reservedBoss : new GnollTrickster();
 					txt_quest = Messages.get(this, "gnoll_1", Messages.titleCase(Dungeon.hero.name())); break;
 				case 3:
-					questBoss = new GreatCrab();
+					questBoss = reservedBoss instanceof GreatCrab ? reservedBoss : new GreatCrab();
 					txt_quest = Messages.get(this, "crab_1", Messages.titleCase(Dungeon.hero.name())); break;
 			}
 
@@ -384,6 +389,16 @@ public class Ghost extends NPC {
 						});
 					}
 				});
+			}
+		}
+
+		/** A rendering snapshot may reserve this actor without spawning it or starting the quest. */
+		public static Mob reserveFpsBoss() {
+			if (!spawned || given || depth != Dungeon.depth) return null;
+			switch (type) {
+				case 2: return new GnollTrickster();
+				case 3: return new GreatCrab();
+				default: return new FetidRat();
 			}
 		}
 

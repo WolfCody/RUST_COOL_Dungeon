@@ -119,7 +119,7 @@ public class Imp extends NPC {
 	@Override
 	public boolean interact(Char c) {
 		
-		sprite.turnTo( pos, Dungeon.hero.pos );
+		if (sprite != null) sprite.turnTo( pos, Dungeon.hero.pos );
 
 		if (c != Dungeon.hero){
 			return true;
@@ -198,7 +198,7 @@ public class Imp extends NPC {
 		yell( Messages.get(this, "cya", Messages.titleCase(Dungeon.hero.name())) );
 		
 		destroy();
-		sprite.die();
+		if (sprite != null) sprite.die();
 	}
 
 	public static class Quest {

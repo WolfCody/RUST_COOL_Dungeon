@@ -38,7 +38,6 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.blobs.Blob;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.AscensionChallenge;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.ChampionEnemy;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
-import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroAction;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Talent;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.DemonSpawner;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Ghoul;
@@ -794,22 +793,30 @@ public class GameScene extends PixelScene {
 
 	}
 	
-	/** Run the FPS-selected action only after this real campaign UI exists. */
-	void startFpsDungeonInteraction(FpsDungeonInteraction interaction) {
+	private boolean fpsReturnRequested;
+
+	/** Same entry point for the quick return and the in-game menu. */
+	public static boolean requestFpsReturn() {
+		if (scene == null || Game.scene() != scene || Game.switchingScene()
+				|| interfaceBlockingHero() || Dungeon.hero == null || !Dungeon.hero.isAlive()) {
+			return false;
+		}
+		scene.fpsReturnRequested = true;
+		return true;
+	}
+
+	void showFpsReturnButton() {
 		StyledButton backToFps = new StyledButton(Chrome.Type.GREY_BUTTON_TR,
 				Messages.get(RustFpsScene.class, "dungeon_return"), 8) {
 			@Override
 			public void update() {
 				super.update();
-				visible = !interfaceBlockingHero();
+				visible = Dungeon.hero != null && Dungeon.hero.isAlive() && !interfaceBlockingHero();
 			}
 
 			@Override
 			protected void onClick() {
-				if (!Game.switchingScene() && !interfaceBlockingHero() && !Actor.processing()
-						&& Dungeon.hero != null && Dungeon.hero.isAlive() && Dungeon.hero.ready) {
-					RustFpsScene.enterFromCurrentLevel();
-				}
+				requestFpsReturn();
 			}
 		};
 		backToFps.camera = uiCamera;
@@ -817,12 +824,6 @@ public class GameScene extends PixelScene {
 		backToFps.setRect(Math.max(getCommonInsets().left, menu.right() - width),
 				menu.bottom() + 2, width, 18);
 		add(backToFps);
-
-		HeroAction action = interaction.legacyAction();
-		if (action != null && !interfaceBlockingHero() && !Game.switchingScene()) {
-			Dungeon.hero.curAction = action;
-			Dungeon.hero.next();
-		}
 	}
 
 	public void destroy() {
@@ -920,6 +921,19 @@ public class GameScene extends PixelScene {
 			int cell = Dungeon.hero.pos;
 			int width = Dungeon.level.width();
 			townJukebox.listen(cell % width + 0.5f, cell / width + 0.5f, 0f);
+		}
+
+		if (fpsReturnRequested) {
+			if (Game.switchingScene() || interfaceBlockingHero() || !Dungeon.hero.isAlive()) {
+				fpsReturnRequested = false;
+			} else if (actorThread == null || !actorThread.isAlive() || Actor.pausedBetweenTurns()) {
+				fpsReturnRequested = false;
+				Dungeon.hero.interrupt();
+				if (RustFpsScene.enterFromCurrentLevel()) return;
+			} else {
+				// Wait for the current 2D turn boundary, without waking another turn.
+				return;
+			}
 		}
 
 		if (notifyDelay > 0) notifyDelay -= Game.elapsed;
@@ -1236,9 +1250,10 @@ public class GameScene extends PixelScene {
 			scene.addMobSprite(mob);
 			Actor.addDelayed(mob, delay);
 			mob.spendToWhole();
-		} else if (RustFpsScene.hostsCampaignPickup()) {
-			// Keep occupancy and buff targets registered without running the 2D scheduler.
+		} else if (RustFpsScene.hostsCampaignPickup() || RustFpsScene.isCampaignDialogueOpen()) {
+			// Keep campaign actors and buffs registered without running the 2D scheduler.
 			Actor.addDelayed(mob, delay);
+			mob.spendToWhole();
 		}
 	}
 	
@@ -1437,6 +1452,7 @@ public class GameScene extends PixelScene {
 	}
 	
 	public static void show( Window wnd ) {
+		if (RustFpsScene.showCampaignWindow(wnd)) return;
 		if (scene != null) {
 			cancel();
 
@@ -1664,6 +1680,12 @@ public class GameScene extends PixelScene {
 	}
 	
 	public static WndBag selectItem( WndBag.ItemSelector listener ) {
+		if (RustFpsScene.isCampaignDialogueOpen()) {
+			WndBag wnd = WndBag.getBag(listener);
+			show(wnd);
+			return wnd;
+		}
+		if (scene == null) return null;
 		cancel();
 
 		if (scene != null) {

@@ -10,6 +10,7 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Hex;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Vulnerable;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Weakness;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.Ghost;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.DM300;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Pylon;
@@ -99,12 +100,14 @@ public final class FpsLevelSnapshot {
     public final int[] enemyData;
     /** Live original Mob references in the same order as enemyData. */
     public final Mob[] enemyRefs;
+    public final Mob reservedGhostBoss;
     private final float[] enemyRolls;
     public final int totalEnemies;
     /** [cellX, cellY, Heap.Type ordinal, stack count, top-item visual kind] per visible heap. */
     public final int[] itemData;
     public final int totalItemHeaps;
     /** [instance id, type id, similarity key, qty, stackable, unique, kept, bag capacity]. */
+    /** First word is the campaign pack capacity; the rest is a bounded visual snapshot. */
     public final int[] backpackData;
     public final String[] backpackNames;
     /** Remaining campaign debuffs in turn units: Weakness, Vulnerable, Hex, Degrade, Cripple. */
@@ -117,7 +120,7 @@ public final class FpsLevelSnapshot {
                              float[] playerStatusEffects, boolean[] solid,
                              boolean[] ballisticaSolid, boolean[] passable, boolean[] avoid,
                              int[] staticOccupiedCells,
-                             int[] enemyData, Mob[] enemyRefs, int totalEnemies,
+                             int[] enemyData, Mob[] enemyRefs, Mob reservedGhostBoss, int totalEnemies,
                              int[] itemData, int totalItemHeaps,
                              int[] backpackData, String[] backpackNames) {
         this.sourceLevel = sourceLevel;
@@ -158,6 +161,7 @@ public final class FpsLevelSnapshot {
         this.stairRisePerSteps = new float[area];
         this.enemyData = enemyData;
         this.enemyRefs = enemyRefs;
+        this.reservedGhostBoss = reservedGhostBoss;
         enemyRolls = new float[enemyRefs.length];
         this.totalEnemies = totalEnemies;
         this.itemData = itemData;
@@ -290,6 +294,19 @@ public final class FpsLevelSnapshot {
                 candidates.add(0, boss);
             }
         }
+        Mob reservedGhostBoss = null;
+        for (Mob mob : level.mobs) {
+            if (mob instanceof Ghost && mob.isAlive()) {
+                reservedGhostBoss = Ghost.Quest.reserveFpsBoss();
+                break;
+            }
+        }
+        // Keep the JNI actor count and order stable when the original quest spawns its monster.
+        if (reservedGhostBoss != null) {
+            reservedGhostBoss.pos = entranceCell;
+            candidates.add(0, reservedGhostBoss);
+        }
+
         int selectedCount = Math.min(MAX_ENEMIES, candidates.size());
         // These arenas have no initial actor, then spawn a boss and several
         // generations of summons. The JNI roster size stays constant.
@@ -344,11 +361,12 @@ public final class FpsLevelSnapshot {
         }
 
         int selectedBackpack = Math.min(MAX_BACKPACK_ITEMS, hero.belongings.backpack.items.size());
-        int[] backpackData = new int[selectedBackpack * BACKPACK_STRIDE];
+        int[] backpackData = new int[1 + selectedBackpack * BACKPACK_STRIDE];
+        backpackData[0] = hero.belongings.backpack.capacity();
         String[] backpackNames = new String[selectedBackpack];
         for (int i = 0; i < selectedBackpack; i++) {
             Item item = hero.belongings.backpack.items.get(i);
-            int offset = i * BACKPACK_STRIDE;
+            int offset = 1 + i * BACKPACK_STRIDE;
             int classId = Math.max(1, item.getClass().getName().hashCode() & 0x7fffffff);
             backpackData[offset] = i + 1;
             backpackData[offset + 1] = classId;
@@ -384,7 +402,8 @@ public final class FpsLevelSnapshot {
                 staticOccupiedCells,
                 enemyData,
                 enemyRefs,
-                candidates.size(),
+                reservedGhostBoss,
+                candidates.size() - (reservedGhostBoss == null ? 0 : 1),
                 itemData,
                 itemCandidates.size(),
                 backpackData,

@@ -9,7 +9,6 @@ use dungeon_core::character_damage::CharacterVitals;
 use dungeon_core::geometry::PointI;
 use dungeon_core::grid::GridSize;
 use dungeon_core::grocery_lab::{DEBRIS_CAPACITY, DEBRIS_STRIDE};
-use dungeon_core::inventory::{Inventory, ItemStack};
 use dungeon_core::surface_town::{self, GROCERY_SHELVES};
 use dungeon_core::terrain_height::{HeightField, StairDirection, StairProfile};
 use dungeon_fps::clock::FixedStepClock;
@@ -157,6 +156,8 @@ const BACKPACK_ITEM_COUNT_INDEX: usize = BACKPACK_CAPACITY_INDEX + 1;
 const BACKPACK_ITEMS_START: usize = BACKPACK_ITEM_COUNT_INDEX + 1;
 const BACKPACK_ITEM_STRIDE: usize = 3;
 const BACKPACK_MAX_SLOTS: usize = 32;
+const BACKPACK_INPUT_STRIDE: usize = 8;
+const LEGACY_BACKPACK_BASE_CAPACITY: usize = 20;
 /// Must stay in sync with FpsEnemySpriteCatalog's stable IDs (1..=82).
 const MAX_ENEMY_VISUAL_KIND: i32 = 82;
 /// 8 is Scorpio; 9 suppresses movement/attacks during the King's throne phase.
@@ -341,6 +342,7 @@ struct FpsSessionConfig {
     enemy_visual_kinds: Vec<i32>,
     item_snapshots: Vec<FpsItemSnapshot>,
     backpack_items: Vec<FpsBackpackItemSnapshot>,
+    backpack_capacity: Option<usize>,
     player_hp: i32,
     player_max_hp: i32,
 }
@@ -395,12 +397,7 @@ fn read_campaign_flags(
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct FpsBackpackItemSnapshot {
     instance_id: u64,
-    type_id: u64,
-    similarity_key: u64,
     quantity: i32,
-    stackable: bool,
-    unique: bool,
-    kept_through_lost_inventory: bool,
     bag_capacity: usize,
 }
 
@@ -783,6 +780,7 @@ impl AndroidFpsSession {
             enemy_visual_kinds,
             item_snapshots,
             backpack_items,
+            backpack_capacity,
             player_hp,
             player_max_hp,
         } = config;
@@ -859,61 +857,42 @@ impl AndroidFpsSession {
             return Err("FPS level contains an invalid item-heap snapshot".to_owned());
         }
         if backpack_items.len() > BACKPACK_MAX_SLOTS
-            || backpack_items.iter().any(|item| {
+            || backpack_items.iter().enumerate().any(|(index, item)| {
                 item.instance_id == 0
-                    || item.type_id == 0
-                    || item.similarity_key == 0
                     || item.quantity <= 0
                     || (item.bag_capacity > 0 && item.quantity != 1)
+                    || backpack_items[..index]
+                        .iter()
+                        .any(|earlier| earlier.instance_id == item.instance_id)
             })
         {
             return Err("FPS backpack snapshot is invalid".to_owned());
         }
-        // Reserve a distinct container identity; item instance IDs start at one.
-        let mut inventory = Inventory::new(u64::MAX);
-        for item in backpack_items {
-            let mut stack = if item.bag_capacity > 0 {
-                ItemStack::new_bag(
-                    item.instance_id,
-                    item.type_id,
-                    item.similarity_key,
-                    item.bag_capacity,
-                )
-            } else {
-                ItemStack::new(
-                    item.instance_id,
-                    item.type_id,
-                    item.similarity_key,
-                    item.quantity,
-                    item.stackable,
-                    item.unique,
-                    item.kept_through_lost_inventory,
-                )
-            };
-            stack.quantity = item.quantity;
-            stack.stackable = item.stackable;
-            stack.unique = item.unique || item.bag_capacity > 0;
-            stack.kept_through_lost_inventory = item.kept_through_lost_inventory;
-            inventory
-                .collect(stack)
-                .map_err(|failure| format!("FPS backpack restore failed: {:?}", failure.reason))?;
-        }
 
-        // Pack after Inventory has merged stacks and resolved nested bags.
-        // The per-cell campaign sync updates world heaps, never this field pack.
+        // A campaign pack is already collected, sorted and owned by Java.
+        // This is a read-only projection, not another pass through collect():
+        // capacity, nested bag policies and stack similarity belong to the save.
         let mut backpack_data = [0.0; ACTIVE_WEAPON_INDEX - BACKPACK_CAPACITY_INDEX];
-        let items = inventory.iter_items();
-        backpack_data[0] = inventory.backpack_capacity() as f32;
+        let capacity = backpack_capacity.unwrap_or_else(|| {
+            // Older bridge callers omit the header; allow snapshots even when
+            // their contents exceed the old nominal model (e.g. the radio).
+            let bags = backpack_items
+                .iter()
+                .filter(|item| item.bag_capacity > 0)
+                .count();
+            (LEGACY_BACKPACK_BASE_CAPACITY + bags).max(backpack_items.len())
+        });
+        backpack_data[0] = capacity as f32;
         backpack_data[BACKPACK_ITEM_COUNT_INDEX - BACKPACK_CAPACITY_INDEX] =
-            items.len().min(BACKPACK_MAX_SLOTS) as f32;
+            backpack_items.len() as f32;
         for (slot, item) in backpack_data[BACKPACK_ITEMS_START - BACKPACK_CAPACITY_INDEX..]
             .chunks_exact_mut(BACKPACK_ITEM_STRIDE)
-            .zip(items)
+            .zip(backpack_items)
         {
             slot.copy_from_slice(&[
                 item.instance_id as f32,
                 item.quantity as f32,
-                item.is_bag() as u8 as f32,
+                (item.bag_capacity > 0) as u8 as f32,
             ]);
         }
 
@@ -3282,6 +3261,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             enemy_visual_kinds: vec![3, 0, 7],
             item_snapshots: Vec::new(),
             backpack_items: Vec::new(),
+            backpack_capacity: None,
             player_hp: 100,
             player_max_hp: 100,
         },
@@ -3767,8 +3747,8 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         || item_len as usize > MAX_RENDERED_ITEMS * ITEM_SNAPSHOT_STRIDE
         || item_len as usize % ITEM_SNAPSHOT_STRIDE != 0
         || backpack_len < 0
-        || backpack_len as usize > BACKPACK_MAX_SLOTS * 8
-        || backpack_len as usize % 8 != 0
+        || backpack_len as usize > BACKPACK_MAX_SLOTS * BACKPACK_INPUT_STRIDE + 1
+        || backpack_len as usize % BACKPACK_INPUT_STRIDE > 1
     {
         throw_argument(
             &mut env,
@@ -3970,35 +3950,41 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         Ok(value) => value.to_string_lossy().into_owned(),
         Err(_) => return 0,
     };
-    let backpack_names = if backpack_names_text.is_empty() {
-        Vec::new()
+    // New Java snapshots carry the authoritative capacity before the item
+    // records. Accept unprefixed records to keep the existing JNI ABI usable.
+    let (backpack_capacity, raw_backpack) = if raw_backpack.len() % BACKPACK_INPUT_STRIDE == 1 {
+        let (capacity, entries) = raw_backpack
+            .split_first()
+            .expect("backpack header is present");
+        if *capacity < 0 {
+            throw_argument(&mut env, "FPS backpack capacity is invalid");
+            return 0;
+        }
+        (Some(*capacity as usize), entries)
     } else {
-        backpack_names_text
-            .split('\n')
-            .map(str::to_owned)
-            .collect::<Vec<_>>()
+        (None, raw_backpack.as_slice())
     };
-    if backpack_names.len() != raw_backpack.len() / 8 {
+    let label_count = if backpack_names_text.is_empty() {
+        0
+    } else {
+        backpack_names_text.split('\n').count()
+    };
+    if label_count != raw_backpack.len() / BACKPACK_INPUT_STRIDE {
         throw_argument(
             &mut env,
             "FPS backpack labels do not match its item records",
         );
         return 0;
     }
-    let mut backpack_items = Vec::with_capacity(raw_backpack.len() / 8);
-    for values in raw_backpack.chunks_exact(8) {
+    let mut backpack_items = Vec::with_capacity(raw_backpack.len() / BACKPACK_INPUT_STRIDE);
+    for values in raw_backpack.chunks_exact(BACKPACK_INPUT_STRIDE) {
         if values[0] <= 0 || values[1] <= 0 || values[2] <= 0 || values[3] <= 0 || values[7] < 0 {
             throw_argument(&mut env, "FPS backpack contains an invalid item record");
             return 0;
         }
         backpack_items.push(FpsBackpackItemSnapshot {
             instance_id: values[0] as u64,
-            type_id: values[1] as u64,
-            similarity_key: values[2] as u64,
             quantity: values[3],
-            stackable: values[4] != 0,
-            unique: values[5] != 0,
-            kept_through_lost_inventory: values[6] != 0,
             bag_capacity: values[7] as usize,
         });
     }
@@ -4070,6 +4056,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             enemy_visual_kinds,
             item_snapshots,
             backpack_items,
+            backpack_capacity,
             player_hp,
             player_max_hp,
         },
@@ -5328,6 +5315,7 @@ mod tests {
             enemy_visual_kinds: vec![0],
             item_snapshots: Vec::new(),
             backpack_items,
+            backpack_capacity: None,
             player_hp: 100,
             player_max_hp: 100,
         })
@@ -5417,6 +5405,7 @@ mod tests {
             enemy_visual_kinds: vec![9],
             item_snapshots: Vec::new(),
             backpack_items: Vec::new(),
+            backpack_capacity: None,
             player_hp: 100,
             player_max_hp: 100,
         })
@@ -5580,6 +5569,7 @@ mod tests {
             enemy_visual_kinds: vec![0],
             item_snapshots: Vec::new(),
             backpack_items: Vec::new(),
+            backpack_capacity: None,
             player_hp: 55,
             player_max_hp: 100,
         })
@@ -6085,6 +6075,7 @@ mod tests {
             enemy_visual_kinds: vec![1, 2, 3, 4, 5, 6, 7, 8],
             item_snapshots: Vec::new(),
             backpack_items: Vec::new(),
+            backpack_capacity: None,
             player_hp: 100,
             player_max_hp: 100,
         })
@@ -6126,6 +6117,7 @@ mod tests {
             enemy_visual_kinds: Vec::new(),
             item_snapshots: Vec::new(),
             backpack_items: Vec::new(),
+            backpack_capacity: None,
             player_hp: 20,
             player_max_hp: 20,
         })
@@ -6170,6 +6162,7 @@ mod tests {
             enemy_visual_kinds: Vec::new(),
             item_snapshots: Vec::new(),
             backpack_items: Vec::new(),
+            backpack_capacity: None,
             player_hp: 100,
             player_max_hp: 100,
         }
@@ -6431,6 +6424,7 @@ mod tests {
             enemy_visual_kinds: Vec::new(),
             item_snapshots: Vec::new(),
             backpack_items: Vec::new(),
+            backpack_capacity: None,
             player_hp: 100,
             player_max_hp: 100,
         })
@@ -6441,26 +6435,17 @@ mod tests {
     }
 
     #[test]
-    fn packed_backpack_preserves_bags_and_merged_stacks_across_frames() {
+    fn packed_backpack_preserves_bags_and_distinct_stacks_across_frames() {
         let item = FpsBackpackItemSnapshot {
             instance_id: 12,
-            type_id: 2,
-            similarity_key: 2,
             quantity: 3,
-            stackable: true,
-            unique: false,
-            kept_through_lost_inventory: false,
             bag_capacity: 0,
         };
         let mut session = session_with_backpack(vec![
             FpsBackpackItemSnapshot {
                 instance_id: 11,
-                type_id: 1,
-                similarity_key: 1,
                 quantity: 1,
-                stackable: false,
                 bag_capacity: 4,
-                ..item
             },
             item,
             FpsBackpackItemSnapshot {
@@ -6469,10 +6454,10 @@ mod tests {
             },
         ]);
         let before = session.state_snapshot();
-        assert_eq!(before[BACKPACK_ITEM_COUNT_INDEX], 2.0);
+        assert_eq!(before[BACKPACK_ITEM_COUNT_INDEX], 3.0);
         assert_eq!(
-            before[BACKPACK_ITEMS_START..BACKPACK_ITEMS_START + 6],
-            [11., 1., 1., 12., 6., 0.]
+            before[BACKPACK_ITEMS_START..BACKPACK_ITEMS_START + 9],
+            [11., 1., 1., 12., 3., 0., 13., 3., 0.]
         );
         session
             .step(
@@ -6598,6 +6583,7 @@ mod tests {
                 enemy_visual_kinds: Vec::new(),
                 item_snapshots: Vec::new(),
                 backpack_items: Vec::new(),
+                backpack_capacity: None,
                 player_hp: 100,
                 player_max_hp: 100,
             })
@@ -6702,6 +6688,7 @@ mod tests {
             enemy_visual_kinds: vec![0],
             item_snapshots: Vec::new(),
             backpack_items: Vec::new(),
+            backpack_capacity: None,
             player_hp: 100,
             player_max_hp: 100,
         })
@@ -7102,6 +7089,7 @@ mod tests {
             enemy_visual_kinds: vec![0],
             item_snapshots: Vec::new(),
             backpack_items: Vec::new(),
+            backpack_capacity: None,
             player_hp: 100,
             player_max_hp: 100,
         })
