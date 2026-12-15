@@ -630,20 +630,58 @@ pub fn dungeon_torch_vertices(
             [x + 0.095, y + 0.095, z + 0.015],
             iron,
         )?;
-        append_solid_box(
-            &mut vertices,
-            [x - 0.065, y - 0.065, z],
-            [x + 0.065, y + 0.065, z + 0.16],
-            [1.0, 0.42, 0.08, 0.77],
-        )?;
-        append_solid_box(
-            &mut vertices,
-            [x - 0.032, y - 0.032, z + 0.16],
-            [x + 0.032, y + 0.032, z + 0.25],
-            [1.0, 0.77, 0.23, 0.77],
-        )?;
+        // Faceted flame: an amber lower skirt, bright waist and tapered tip.
+        // UV.x carries deformation weight, UV.y a stable per-fixture phase.
+        let phase = x * 0.71 + y * 0.43;
+        let ring = |i: usize, radius: f32, height: f32| {
+            let angle = i as f32 * core::f32::consts::TAU / 6.0;
+            [x + radius * angle.cos(), y + radius * angle.sin(), z + height]
+        };
+        let bottom = [0.95, 0.24, 0.025, 0.77];
+        let middle = [1.0, 0.69, 0.14, 0.77];
+        let tip = [1.0, 0.88, 0.42, 0.77];
+        for i in 0..6 {
+            let a = ring(i, 0.045, 0.005);
+            let b = ring(i + 1, 0.045, 0.005);
+            let c = ring(i + 1, 0.083, 0.10);
+            let d = ring(i, 0.083, 0.10);
+            let top = [x + 0.018, y, z + 0.29];
+            for triangle in [
+                [(a, 0.0, bottom), (b, 0.0, bottom), (c, 0.35, middle)],
+                [(a, 0.0, bottom), (c, 0.35, middle), (d, 0.35, middle)],
+                [(d, 0.35, middle), (c, 0.35, middle), (top, 1.0, tip)],
+            ] {
+                let normal = cross(
+                    subtract(triangle[1].0, triangle[0].0),
+                    subtract(triangle[2].0, triangle[0].0),
+                );
+                for (position, weight, color) in triangle {
+                    append_vertex(&mut vertices, position, normal, [weight, phase], color)?;
+                }
+            }
+        }
     }
     Ok(vertices)
+}
+
+#[cfg(test)]
+#[test]
+fn dungeon_flame_has_bounded_geometry_and_fixed_base() {
+    let fixture = crate::dungeon_lighting::Torch {
+        cell: 5,
+        wall: [1, 0],
+        position: [1.8, 1.5, 1.65],
+    };
+    let mesh = dungeon_torch_vertices(&[fixture]).unwrap();
+    assert_eq!(mesh.len() / WORLD_VERTEX_STRIDE, 162);
+    let flame: Vec<_> = mesh
+        .chunks_exact(WORLD_VERTEX_STRIDE)
+        .filter(|v| v[11] == 0.77)
+        .collect();
+    assert_eq!(flame.len(), 54);
+    assert!(flame.iter().all(|v| v.iter().all(|f| f.is_finite())));
+    assert!(flame.iter().any(|v| v[6] == 0.0));
+    assert!(flame.iter().any(|v| v[6] == 1.0));
 }
 
 fn append_solid_box(

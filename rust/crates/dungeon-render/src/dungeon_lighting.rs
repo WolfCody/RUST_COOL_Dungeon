@@ -114,7 +114,7 @@ fn visible(tiles: &[i32], width: usize, start: [f32; 3], dx: f32, dy: f32) -> bo
     })
 }
 
-/// RGBA: light strength, unused, strongest fixture height / 8, opaque alpha.
+/// RGBA: light strength, unused, intensity-weighted fixture height / 8, opaque alpha.
 /// Baked once per scene; the shader animates the warm pool without CPU work.
 pub fn lightmap(width: usize, height: usize, tiles: &[i32], fixtures: &[Torch]) -> Option<Vec<u8>> {
     if !valid(width, height, tiles) {
@@ -125,6 +125,16 @@ pub fn lightmap(width: usize, height: usize, tiles: &[i32], fixtures: &[Torch]) 
     let mut rgba = vec![0; w * h * 4];
     for fixture in fixtures.iter().take(MAX_TORCHES) {
         let [x, y, z] = fixture.position;
+        if !x.is_finite()
+            || !y.is_finite()
+            || !z.is_finite()
+            || x < 0.0
+            || y < 0.0
+            || x >= width as f32
+            || y >= height as f32
+        {
+            continue;
+        }
         let radius = 3.8;
         for py in ((y - radius) * scale) as usize..h.min(((y + radius) * scale).ceil() as usize) {
             for px in ((x - radius) * scale) as usize..w.min(((x + radius) * scale).ceil() as usize)
@@ -139,7 +149,7 @@ pub fn lightmap(width: usize, height: usize, tiles: &[i32], fixtures: &[Torch]) 
                 let brightness = (fade * fade * 255.0) as u8;
                 if brightness > rgba[i] {
                     rgba[i] = brightness;
-                    rgba[i + 2] = (z.clamp(0.0, 8.0) * (255.0 / 8.0)).round() as u8;
+                    rgba[i + 2] = (z.clamp(0.0, 8.0) * (f32::from(brightness) / 8.0)).round() as u8;
                 }
             }
         }
@@ -174,6 +184,20 @@ mod tests {
         }));
         assert!(torches(0, 42, 12, 12, &tiles, &floors, &ceilings).is_empty());
         assert!(torches(1, 42, 12, 12, &tiles, &[], &ceilings).is_empty());
+    }
+
+    #[test]
+    fn encoded_height_stays_stable_across_light_falloff() {
+        let fixture = Torch {
+            cell: 12,
+            wall: [0, 1],
+            position: [2.5, 2.5, 2.0],
+        };
+        let map = lightmap(5, 5, &[1; 25], &[fixture]).unwrap();
+        for pixel in map.chunks_exact(4).filter(|p| p[0] > 64) {
+            let decoded = f32::from(pixel[2]) * 8.0 / f32::from(pixel[0]);
+            assert!((decoded - 2.0).abs() < 0.07);
+        }
     }
 
     #[test]
