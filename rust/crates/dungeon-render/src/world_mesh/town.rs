@@ -509,6 +509,94 @@ fn register(v: &mut Mesh, x: usize, y: usize, z: f32) -> Draw {
     )
 }
 
+/// LAB reuses the final two authored shelf footprints. The shop keeps
+/// its original eight IDs, geometry tags and legacy navigation when disabled.
+pub(super) fn lab_stock(v: &mut Mesh, x: usize, y: usize, z: f32) -> Result<bool, WorldMeshError> {
+    let Some(id) = GROCERY_SHELVES
+        .iter()
+        .position(|&cell| cell == y * WIDTH + x)
+    else {
+        return Ok(false);
+    };
+    if id < 6 {
+        return Ok(false);
+    }
+    let mut part = |a: Point, b: Point, mut color: Color, loose: bool| {
+        color[3] = (2 + id + 8 * usize::from(loose)) as f32;
+        let world = |p: Point| [x as f32 + p[0], y as f32 + p[1], z + p[2]];
+        append_solid_box(v, world(a), world(b), color)
+    };
+    if id == 6 {
+        // Slatted empty crates. Only the top crate breaks away on a dent.
+        for i in 0..3 {
+            let base = i as f32 * 0.59;
+            let loose = i == 2;
+            part([0.06, 0.06, base], [0.94, 0.94, base + 0.05], BLACK, loose)?;
+            for a in [0.06, 0.87] {
+                part(
+                    [a, 0.06, base],
+                    [a + 0.07, 0.94, base + 0.58],
+                    [0.38, 0.21, 0.09, 1.],
+                    loose,
+                )?;
+                part(
+                    [0.13, a, base],
+                    [0.87, a + 0.07, base + 0.58],
+                    [0.29, 0.15, 0.08, 1.],
+                    loose,
+                )?;
+            }
+            for h in [0.06, 0.46] {
+                part(
+                    [0.94, 0.06, base + h],
+                    [0.97, 0.94, base + h + 0.06],
+                    BRASS,
+                    loose,
+                )?;
+            }
+        }
+    } else {
+        // Illuminated counter with a detachable product display.
+        part(
+            [0.07, 0.04, 0.],
+            [0.94, 0.96, 0.91],
+            [0.10, 0.25, 0.28, 1.],
+            false,
+        )?;
+        part(
+            [0.02, 0.02, 0.91],
+            [0.97, 0.98, 1.],
+            [0.55, 0.65, 0.63, 1.],
+            false,
+        )?;
+        for a in [0.08, 0.86] {
+            part([0.78, a, 1.], [0.85, a + 0.06, 1.78], BLACK, true)?;
+        }
+        part(
+            [0.09, 0.04, 1.7],
+            [0.92, 0.96, 1.82],
+            [0.95, 0.46, 0.09, 1.],
+            true,
+        )?;
+        for i in 0..4 {
+            let a = 0.1 + 0.2 * i as f32;
+            part(
+                [0.22, a, 1.],
+                [0.58, a + 0.16, 1.38],
+                [0.62, 0.12, 0.08, 1.],
+                true,
+            )?;
+            part(
+                [0.2, a, 1.14],
+                [0.22, a + 0.16, 1.24],
+                [0.98, 0.8, 0.42, 1.],
+                true,
+            )?;
+        }
+    }
+    Ok(true)
+}
+
 // ColorUnpacked is a float attribute. Material IDs 2..=9 are structural
 // parts; 10..=17 break away on the first hit. The shader restores opaque
 // alpha. Original RGB, UV, positions and bounds survive reset unchanged.
@@ -902,6 +990,25 @@ mod tests {
         }
         // 5 fires, 12 lamps, 3 pines, a fountain, 8 shelves, a till.
         assert_eq!(count, 30);
+    }
+
+    #[test]
+    fn alternate_stock_shares_the_same_damage_mask() {
+        for (id, cell) in GROCERY_SHELVES.into_iter().enumerate() {
+            let mut v = Vec::new();
+            assert_eq!(
+                lab_stock(&mut v, cell % WIDTH, cell / WIDTH, 0.).unwrap(),
+                id >= 6
+            );
+            if id >= 6 {
+                let tags = v
+                    .chunks_exact(WORLD_VERTEX_STRIDE)
+                    .map(|p| p[11] as usize)
+                    .collect::<Vec<_>>();
+                assert!(tags.contains(&(id + 2)) && tags.contains(&(id + 10)));
+                assert!(tags.iter().all(|&tag| tag == id + 2 || tag == id + 10));
+            }
+        }
     }
 
     #[test]

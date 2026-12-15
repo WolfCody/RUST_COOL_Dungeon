@@ -873,3 +873,7 @@ PR #622 is merged into `main0` as `ba700d327715df03ca1d52b2a14a403fcf074103`.
 - Rust CI passed formatting, workspace check, all 77 tests, Clippy with warnings denied and migration-metrics checks. PR Android workflow `49140071174` passed the debug APK build and JNI verification and uploaded `rust-cool-dungeon-debug-apk`.
 - Post-merge `main0` Rust and Android workflows `49140589937` and `49140589926` were running at this checkpoint. Device visual acceptance is still required to tune exact screen placement.
 - The supplied avatar README has no explicit redistribution license. Confirm the right to distribute the derived arm mesh before publishing a public release.
+
+### Campaign lift, F-1 and grocery overlay
+
+See [Android playtest and verification](CONNECTED_FLOORS.md). The main-branch LAB landings at depths 1 and 2 use the campaign loader between sealed and opening cabin phases. Rust owns the ride, throw reservation, fixed-step motion and effect queries. The campaign owns the F1 stack and the one-time grant marker. Keep the existing eight shop object IDs stable. Read all cleared cells after a pulse, since one frame may affect several props.

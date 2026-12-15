@@ -524,6 +524,12 @@ public final class FpsGpuRenderer implements AutoCloseable {
             surfaceCarMatrix.translate(-12f, -levelSnapshot.surfaceCarCenterY(), 0f);
         }
     }
+    private Mesh sceneFxMesh, throwModel;
+    private final Matrix4 throwTransform = new Matrix4();
+    private final Vector3 pulseCenter = new Vector3();
+    private final PerspectiveCamera cabinCamera = new PerspectiveCamera();
+    private static final int FX_CAPACITY = 4608;
+    private float[] sceneFx;
     private Mesh enemyMesh;
     private Mesh itemMesh;
     private Mesh weaponMesh;
@@ -651,7 +657,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: constructor complete");
     }
 
-    public void render(float[] state, float[] worldVertices, float[] worldBounds,
+    public void render(RustFpsBridge bridge, boolean inCabin, float[] state, float[] worldVertices, float[] worldBounds,
                        float[] weaponVertices,
                        float[] doorPanelData, int carVertices, int[] itemSpriteIds,
                        int currentTerrainMapWidth, String currentTerrainAtlasPath,
@@ -736,7 +742,16 @@ public final class FpsGpuRenderer implements AutoCloseable {
             float flashlightIntensity = flashlightRange > 0f
                     ? clamp(state[RustFpsBridge.FLASHLIGHT_ON], 0.0f, 1.0f) : 0f;
 
-            drawWorldMesh(worldMesh, worldVertexCount, worldCamera, flashPosition, flash,
+            float worldFlash = flash;
+            Vector3 worldLight = flashPosition;
+            if (!inCabin && bridge.throwVisible() && vehicleFrame == null) {
+                prepareSceneFx(bridge);
+                if (sceneFx[4] > 0f) {
+                    worldLight = pulseCenter.set(sceneFx[0], sceneFx[1], sceneFx[2]);
+                    worldFlash = sceneFx[4] * sceneFx[4];
+                }
+            }
+            drawWorldMesh(worldMesh, worldVertexCount, worldCamera, worldLight, worldFlash,
                     flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f, true);
             if (surfaceCarMesh != null) {
                 worldShader.begin();
@@ -748,8 +763,11 @@ public final class FpsGpuRenderer implements AutoCloseable {
                     worldShader.end();
                 }
             }
-            drawWorldMesh(enemyMesh, enemyVertexCount, worldCamera, flashPosition, flash,
+            drawWorldMesh(enemyMesh, enemyVertexCount, worldCamera, worldLight, worldFlash,
                     flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f);
+            if (!inCabin && bridge.throwVisible() && vehicleFrame == null) {
+                drawThrowable(flashlightIntensity);
+            }
             drawRatBillboards(gl, flashlightPosition, flashlightDirection, flashlightIntensity);
             drawEnemySpriteBillboards(gl, flashlightPosition, flashlightDirection, flashlightIntensity);
             drawItemSprites(gl, flashlightPosition, flashlightDirection, flashlightIntensity);
@@ -763,7 +781,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
             }
             // Draw the authoritative Rust shot segment before clearing depth for the
             // foreground weapon. The world depth buffer occludes the additive tracer.
-            if (vehicleFrame == null) {
+            if (inCabin) {
+                gl.glClear(GL30.GL_DEPTH_BUFFER_BIT);
+                drawCabin(bridge, targetHeight);
+            } else if (vehicleFrame == null) {
                 drawTracer(gl, state);
                 drawImpactSparks(gl, state);
                 drawCasingsAndPelletImpacts(gl, state);
@@ -791,6 +812,55 @@ public final class FpsGpuRenderer implements AutoCloseable {
             com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer.render: first frame completed");
             firstRenderCompleted = true;
         }
+    }
+
+    private int sceneFxFloats;
+
+    private void prepareSceneFx(RustFpsBridge bridge) {
+        if (sceneFx == null) sceneFx = new float[(1 + FX_CAPACITY) * STRIDE];
+        sceneFxFloats = bridge.copySceneFx(sceneFx);
+        if (sceneFxFloats <= 0) return;
+        if (sceneFxMesh == null) sceneFxMesh = createDynamicWorldMesh(FX_CAPACITY);
+        uploadVertices(sceneFxMesh, sceneFx, STRIDE, sceneFxFloats);
+    }
+
+    private void drawThrowable(float lamp) {
+        pulseCenter.set(sceneFx[0], sceneFx[1], sceneFx[2]);
+        if (sceneFx[4] < 0f) {
+            if (throwModel == null) {
+                float[] vertices = new float[4096 * STRIDE];
+                int count = RustFpsBridge.nativeThrowModel(vertices);
+                if (count <= 0) return;
+                throwModel = createWorldMesh(count / STRIDE);
+                uploadVertices(throwModel, vertices, count);
+            }
+            throwTransform.setToTranslation(pulseCenter).rotate(Vector3.X, sceneFx[3]);
+            worldShader.begin();
+            try {
+                setWorldUniforms(worldCamera, pulseCenter, 0f, flashlightPosition,
+                        flashlightDirection, lamp, 0.075f, throwTransform);
+                throwModel.render(worldShader, GL20.GL_TRIANGLES);
+            } finally {
+                worldShader.end();
+            }
+        }
+        drawWorldMesh(sceneFxMesh, sceneFxFloats / STRIDE, worldCamera, pulseCenter,
+                Math.max(0f, sceneFx[4]), flashlightPosition, flashlightDirection, lamp, 0.075f);
+    }
+
+    private void drawCabin(RustFpsBridge bridge, int height) {
+        prepareSceneFx(bridge);
+        cabinCamera.viewportWidth = WORLD_WIDTH;
+        cabinCamera.viewportHeight = height;
+        cabinCamera.fieldOfView = 74f;
+        cabinCamera.near = 0.025f;
+        cabinCamera.far = 5f;
+        cabinCamera.position.set(0f, 0f, sceneFx[0]);
+        cabinCamera.direction.set(0f, 1f, 0f);
+        cabinCamera.up.set(0f, 0f, 1f);
+        cabinCamera.update();
+        drawWorldMesh(sceneFxMesh, sceneFxFloats / STRIDE, cabinCamera, cabinCamera.position, 0f,
+                cabinCamera.position, cabinCamera.direction, 0.75f, 0.015f);
     }
 
     private void uploadWorldIfChanged(float[] data, float[] bounds, int carVertices) {
@@ -3191,6 +3261,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
             batch.dispose();
         }
         enemySpriteBatches.clear();
+        if (sceneFxMesh != null) sceneFxMesh.dispose();
+        if (throwModel != null) throwModel.dispose();
         if (enemyMesh != null) {
             enemyMesh.dispose();
         }

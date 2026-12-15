@@ -668,6 +668,36 @@ impl FpsRuntime {
         self.weapon.start_reload()
     }
 
+    /// A single game pulse evaluates each living hostile once. Campaign
+    /// shields, death and alert state stay in the normal target pipeline.
+    pub fn apply_pulse(
+        &mut self,
+        mut affected: impl FnMut(Vec3) -> bool,
+    ) -> Result<(), FpsRuntimeError> {
+        for enemy in &mut self.enemies {
+            if !enemy.health.vitals().is_alive() || !affected(enemy.hitbox().center) {
+                continue;
+            }
+            let event = FpsDamageEvent {
+                source_id: self.player_health.target_id(),
+                target_id: enemy.id(),
+                damage: 30,
+                kind: FpsDamageKind::PlayerPulse,
+            };
+            let result = enemy
+                .health
+                .apply_damage_event(event, DamageModifiers::neutral())
+                .map_err(FpsRuntimeError::Damage)?;
+            if result.target_died {
+                enemy.brain.mark_dead();
+                self.adrenaline.register_kill();
+                self.enemy_alert_network
+                    .report_ally_down(enemy.id(), enemy.brain.position());
+            }
+        }
+        Ok(())
+    }
+
     pub fn enemies(&self) -> &[FpsEnemyUnit] {
         &self.enemies
     }

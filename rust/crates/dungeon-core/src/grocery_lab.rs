@@ -18,7 +18,16 @@ struct Shop {
 impl Shop {
     fn new() -> Self {
         Self {
-            panels: GROCERY_SHELVES.map(|cell| Panel::new(cell, Material::DisplayShelf)),
+            panels: GROCERY_SHELVES.map(|cell| {
+                Panel::new(
+                    cell,
+                    if cell == GROCERY_SHELVES[6] {
+                        Material::WoodenCrate
+                    } else {
+                        Material::DisplayShelf
+                    },
+                )
+            }),
             debris: Debris::default(),
             last_event: None,
         }
