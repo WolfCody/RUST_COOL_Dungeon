@@ -33,7 +33,17 @@ impl FractureDebris {
         pieces: &[Piece],
         direction: [f32; 3],
     ) {
-        for &piece in pieces {
+        // Earlier pieces would be evicted before the first rendered frame.
+        // Find the suffix containing at most SHARD_CAPACITY valid pieces.
+        let mut start = pieces.len();
+        let mut valid = 0;
+        while start > 0 && valid < SHARD_CAPACITY {
+            start -= 1;
+            if door.cell(pieces[start]).is_some() {
+                valid += 1;
+            }
+        }
+        for &piece in &pieces[start..] {
             let Some(cell) = door.cell(piece) else {
                 continue;
             };
@@ -128,6 +138,35 @@ impl FractureDebris {
 mod tests {
     use super::*;
     use crate::{door_fracture_mesh::detached_piece_vertices, world_mesh::DoorPanel};
+
+    #[test]
+    fn batch_emission_matches_sequential_eviction() {
+        let panel = DoorPanel {
+            cell: 1,
+            x: 2.0,
+            y: 2.0,
+            floor: 0.0,
+            top: 2.8,
+            along_y: true,
+            initially_open: false,
+        };
+        let pose = PanelPose::new(&panel, 0.0).unwrap();
+        let mut door = DoorFracture::new(42);
+        let mut pieces = door.apply_area([0.0, 0.5], 2.0);
+        pieces.push(Piece { col: 99, row: 0 });
+        let mut batch = FractureDebris::default();
+        let mut sequential = FractureDebris::default();
+        batch.emit(1, pose, &door, &pieces, [1.0, 0.0, 0.0]);
+        for &piece in &pieces {
+            sequential.emit(1, pose, &door, &[piece], [1.0, 0.0, 0.0]);
+        }
+        let mut actual = Vec::new();
+        let mut expected = Vec::new();
+        batch.write_vertices(&mut actual, 0.5);
+        sequential.write_vertices(&mut expected, 0.5);
+        assert_eq!(actual, expected);
+        assert_eq!(batch.shards.len(), SHARD_CAPACITY);
+    }
 
     #[test]
     fn repeated_full_panel_breakage_recycles_the_bounded_shard_pool() {
