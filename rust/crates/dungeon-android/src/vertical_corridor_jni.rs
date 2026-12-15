@@ -32,7 +32,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_fps_FpsLeve
     else {
         return std::ptr::null_mut();
     };
-    let mut rows = [0.0; 18];
+    let mut rows = vec![0.0; patch.len() * 6];
     for (row, elevation) in rows.chunks_exact_mut(6).zip(patch) {
         row[0] = elevation.cell as f32;
         row[1] = elevation.floor;

@@ -23,16 +23,16 @@ fn mix(mut x: u64) -> u64 {
     x ^ (x >> 31)
 }
 
-/// A three-cell rise/landing/descent inside a five-cell straight passage.
+/// A rise/landing/descent inside a five- to nine-cell straight passage.
 /// Every flank is a real wall, not a door, secret door, pit or prop. Flat
-/// approach cells remain on both ends, and the highest step is below 0.22 m.
+/// approach cells remain on both ends, and each step is below 0.22 m.
 pub fn raised_corridor(
     seed: i64,
     depth: i32,
     width: usize,
     height: usize,
     tiles: &[i32],
-) -> Option<[Elevation; 3]> {
+) -> Option<Vec<Elevation>> {
     if !(1..=4).contains(&depth)
         || !(3..=256).contains(&width)
         || !(3..=256).contains(&height)
@@ -51,28 +51,33 @@ pub fn raised_corridor(
     for middle in 0..tiles.len() {
         let (x, y) = ((middle % width) as i32, (middle / width) as i32);
         for (dx, dy) in [(1, 0), (0, 1)] {
-            let fits = (-2..=2).all(|offset| {
-                let (px, py) = (x + dx * offset, y + dy * offset);
-                let Some(at) = cell(px, py) else {
-                    return false;
-                };
-                matches!(tiles[at], 1 | 14 | 20)
-                    && [-1, 1].into_iter().all(|side| {
-                        cell(px + dy * side, py + dx * side)
-                            .is_some_and(|n| matches!(tiles[n], 4 | 12))
-                    })
-            });
-            if !fits {
+            let fits = |half: i32| {
+                (-half..=half).all(|offset| {
+                    let (px, py) = (x + dx * offset, y + dy * offset);
+                    let Some(at) = cell(px, py) else {
+                        return false;
+                    };
+                    matches!(tiles[at], 1 | 14 | 20)
+                        && [-1, 1].into_iter().all(|side| {
+                            cell(px + dy * side, py + dx * side)
+                                .is_some_and(|n| matches!(tiles[n], 4 | 12))
+                        })
+                })
+            };
+            let Some(half) = (2..=4).rev().find(|&half| fits(half)) else {
                 continue;
-            }
+            };
             let score =
                 mix(seed as u64 ^ (depth as u64).rotate_left(32) ^ (middle as u64 * 2 + dy as u64));
-            if best.map_or(true, |(rank, _, _, _)| score < rank) {
-                best = Some((score, middle, dx, dy));
+            // Prefer a longer plateau, with seed-stable tie breaking.
+            if best.map_or(true, |(length, rank, _, _, _)| {
+                half > length || half == length && score < rank
+            }) {
+                best = Some((half, score, middle, dx, dy));
             }
         }
     }
-    let (_, middle, dx, dy) = best?;
+    let (half, _, middle, dx, dy) = best?;
     let (x, y) = ((middle % width) as i32, (middle / width) as i32);
     let (up, down) = if dx != 0 {
         (StairDirection::PositiveX, StairDirection::NegativeX)
@@ -89,16 +94,24 @@ pub fn raised_corridor(
             rise_per_step: RISE,
         }),
     };
-    Some([
-        stair(cell(x - dx, y - dy)?, up),
-        Elevation {
-            cell: middle,
-            floor: TOP,
-            ceiling: CEILING,
-            stairs: None,
-        },
-        stair(cell(x + dx, y + dy)?, down),
-    ])
+    let edge = half - 1;
+    let mut elevations = Vec::with_capacity((2 * edge + 1) as usize);
+    for offset in -edge..=edge {
+        let at = cell(x + dx * offset, y + dy * offset)?;
+        elevations.push(if offset == -edge {
+            stair(at, up)
+        } else if offset == edge {
+            stair(at, down)
+        } else {
+            Elevation {
+                cell: at,
+                floor: TOP,
+                ceiling: CEILING,
+                stairs: None,
+            }
+        });
+    }
+    Some(elevations)
 }
 
 #[cfg(test)]
@@ -150,6 +163,21 @@ mod tests {
         tiles[7 + 3] = 1;
         assert!(raised_corridor(42, 1, 7, 5, &tiles).is_none());
         assert!(raised_corridor(42, 1, usize::MAX, 5, &tiles).is_none());
+    }
+
+    #[test]
+    fn longer_passage_gets_five_cell_landing_and_two_flat_approaches() {
+        let mut tiles = vec![4; 11 * 5];
+        for x in 1..=9 {
+            tiles[2 * 11 + x] = 1;
+        }
+        let patch = raised_corridor(42, 1, 11, 5, &tiles).unwrap();
+        assert_eq!(patch.len(), 7);
+        assert_eq!(patch[0].cell, 24);
+        assert_eq!(patch[6].cell, 30);
+        assert!(patch[1..6]
+            .iter()
+            .all(|row| row.floor == TOP && row.stairs.is_none()));
     }
 
     #[test]
