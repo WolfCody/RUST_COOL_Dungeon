@@ -1779,7 +1779,8 @@ impl AndroidFpsSession {
 
         // A stale closed-door echo must not recreate a fully removed leaf.
         for (&cell, panel) in &self.fractured_doors {
-            if panel.fracture().cleared() && matches!(tile_types[cell], DOOR_TILE | OPEN_DOOR_TILE) {
+            if panel.fracture().cleared() && matches!(tile_types[cell], DOOR_TILE | OPEN_DOOR_TILE)
+            {
                 tile_types[cell] = OPEN_DOOR_TILE;
                 solid[cell] = false;
             }
