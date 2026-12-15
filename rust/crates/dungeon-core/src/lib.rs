@@ -23,6 +23,7 @@ pub mod drive_sim;
 pub mod dungeon_seed;
 pub mod firearms;
 pub mod fragments;
+pub mod fracture_motion;
 pub mod geometry;
 pub mod grid;
 pub mod hero_combat;

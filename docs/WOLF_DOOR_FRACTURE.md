@@ -43,3 +43,7 @@ Normal closed wooden doors on live branch-zero sewer depths 1–4 now receive se
 ## Ballistic parity in the draft
 
 The FPS centre-ray and volley occlusion paths now consult occupied Voronoi prisms for damaged closed wooden doors, using their actual animated pose. Static frame boxes remain opaque. Other tiles retain legacy DDA behavior. Walking, AI, 2D state and campaign persistence still remain conservative and unchanged; open doors retain legacy projectile behavior. Frame dimensions are mirrored from the existing frame mesh and must stay synchronized. No release until end-to-end testing.
+
+## Detached prism debris
+
+Removed cells now emit their actual closed Voronoi prism mesh, with all exposed fracture faces, into a bounded cosmetic pool (16 shards; oldest evicted). Rust advances gravity, tumbling, approximate sphere/grid deflection and raised-floor bounce at 120 Hz. The source doorway cell is exempted from debris grid collision. A reusable JNI prefix and one dynamic VBO deliver interpolated world-space vertices. Debris never changes passability or enters saves; it expires after 2.5 s. Collision is approximate, not a full rigid-body contact solver. Device profiling and visual validation remain necessary. Campaign persistence and 2D reconciliation are still pending.

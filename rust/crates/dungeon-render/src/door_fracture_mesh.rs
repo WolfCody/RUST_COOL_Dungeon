@@ -4,7 +4,7 @@
 use crate::world_mesh::WORLD_VERTEX_STRIDE;
 use dungeon_core::{
     destruction::Stage,
-    door_fracture::{DoorFracture, HALF_THICKNESS},
+    door_fracture::{Cell, DoorFracture, Piece, HALF_THICKNESS},
 };
 
 pub fn fractured_panel_vertices(door: &DoorFracture) -> Vec<f32> {
@@ -21,48 +21,68 @@ pub fn fractured_panel_vertices(door: &DoorFracture) -> Vec<f32> {
         } else {
             [0.235, 0.125, 0.064, 1.0]
         };
-        let point = |i: usize, y: f32| {
-            let [x, z] = cell.polygon[i];
-            [x as f32, y, z as f32]
-        };
-        let lo = -HALF_THICKNESS;
-        let hi = HALF_THICKNESS;
-        for i in 1..cell.polygon.len() - 1 {
-            for p in [point(0, lo), point(i, lo), point(i + 1, lo)] {
-                vertex(&mut out, p, [0.0, -1.0, 0.0], color);
-            }
-            for p in [point(0, hi), point(i + 1, hi), point(i, hi)] {
-                vertex(&mut out, p, [0.0, 1.0, 0.0], color);
-            }
-        }
-        for (i, neighbour) in cell.neighbours.iter().enumerate() {
-            if neighbour.is_some_and(|p| door.occupied(p)) {
-                continue;
-            }
-            let j = (i + 1) % cell.polygon.len();
-            let [ax, az] = cell.polygon[i];
-            let [bx, bz] = cell.polygon[j];
-            let (dx, dz) = (bx - ax, bz - az);
-            let length = dx.hypot(dz);
-            if length <= 1e-10 {
-                continue;
-            }
-            let normal = [(dz / length) as f32, 0.0, (-dx / length) as f32];
-            let edge = [0.32, 0.17, 0.075, 1.0];
-            for p in [
-                point(i, lo),
-                point(i, hi),
-                point(j, hi),
-                point(i, lo),
-                point(j, hi),
-                point(j, lo),
-            ] {
-                vertex(&mut out, p, normal, edge);
-            }
-        }
+        append_cell(&mut out, cell, color, |p| door.occupied(p));
     }
     debug_assert_eq!(out.len() % WORLD_VERTEX_STRIDE, 0);
     out
+}
+
+/// Closed prism for a detached piece, including every internal fracture face.
+pub fn detached_piece_vertices(door: &DoorFracture, piece: Piece) -> Vec<f32> {
+    let mut out = Vec::new();
+    if let Some(cell) = door.cell(piece) {
+        if cell.polygon.len() >= 3 {
+            append_cell(&mut out, cell, [0.235, 0.125, 0.064, 1.0], |_| false);
+        }
+    }
+    out
+}
+
+fn append_cell(
+    out: &mut Vec<f32>,
+    cell: &Cell,
+    color: [f32; 4],
+    occupied: impl Fn(Piece) -> bool,
+) {
+    let point = |i: usize, y: f32| {
+        let [x, z] = cell.polygon[i];
+        [x as f32, y, z as f32]
+    };
+    let lo = -HALF_THICKNESS;
+    let hi = HALF_THICKNESS;
+    for i in 1..cell.polygon.len() - 1 {
+        for p in [point(0, lo), point(i, lo), point(i + 1, lo)] {
+            vertex(out, p, [0.0, -1.0, 0.0], color);
+        }
+        for p in [point(0, hi), point(i + 1, hi), point(i, hi)] {
+            vertex(out, p, [0.0, 1.0, 0.0], color);
+        }
+    }
+    for (i, neighbour) in cell.neighbours.iter().enumerate() {
+        if neighbour.is_some_and(&occupied) {
+            continue;
+        }
+        let j = (i + 1) % cell.polygon.len();
+        let [ax, az] = cell.polygon[i];
+        let [bx, bz] = cell.polygon[j];
+        let (dx, dz) = (bx - ax, bz - az);
+        let length = dx.hypot(dz);
+        if length <= 1e-10 {
+            continue;
+        }
+        let normal = [(dz / length) as f32, 0.0, (-dx / length) as f32];
+        let edge = [0.32, 0.17, 0.075, 1.0];
+        for p in [
+            point(i, lo),
+            point(i, hi),
+            point(j, hi),
+            point(i, lo),
+            point(j, hi),
+            point(j, lo),
+        ] {
+            vertex(out, p, normal, edge);
+        }
+    }
 }
 
 fn vertex(out: &mut Vec<f32>, p: [f32; 3], n: [f32; 3], c: [f32; 4]) {

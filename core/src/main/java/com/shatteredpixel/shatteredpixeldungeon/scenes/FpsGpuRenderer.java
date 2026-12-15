@@ -456,6 +456,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private final Mesh doorPanelMesh;
     private final Map<Long, Mesh> fracturedDoorMeshes = new HashMap<>();
     private float[] lastFractureData;
+    private Mesh fractureDebrisMesh;
     private final Mesh flashlightBeamMesh;
     private final Mesh muzzleFlashMesh;
     private final PerspectiveCamera worldCamera = new PerspectiveCamera();
@@ -655,7 +656,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
     public void render(float[] state, float[] worldVertices, float[] worldBounds,
                        float[] weaponVertices,
-                       float[] doorPanelData, float[] fractureData, int carVertices, int[] itemSpriteIds,
+                       float[] doorPanelData, float[] fractureData, float[] fractureDebris,
+                       int fractureDebrisFloats, int carVertices, int[] itemSpriteIds,
                        int currentTerrainMapWidth, String currentTerrainAtlasPath,
                        String currentWaterTexturePath, FpsRenderStats frameStats) {
         stats = frameStats;
@@ -758,6 +760,17 @@ public final class FpsGpuRenderer implements AutoCloseable {
             refreshFractureMeshes(fractureData);
             drawDoorPanels(gl, doorPanelData, flashPosition, flash,
                     flashlightPosition, flashlightDirection, flashlightIntensity);
+
+            if (fractureDebrisFloats > 0) {
+                int count = fractureDebrisFloats / STRIDE;
+                if (fractureDebrisMesh == null || fractureDebrisMesh.getMaxVertices() < count) {
+                    if (fractureDebrisMesh != null) fractureDebrisMesh.dispose();
+                    fractureDebrisMesh = createDynamicWorldMesh(count);
+                }
+                uploadVertices(fractureDebrisMesh, fractureDebris, fractureDebrisFloats);
+                drawWorldMesh(fractureDebrisMesh, count, worldCamera, flashPosition, flash,
+                        flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f);
+            }
 
             // Translucent volumetric slices are depth-tested against the opaque
             // world, so masonry blocks the beam instead of letting it shine through.
@@ -3252,6 +3265,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
         fullscreenQuad.dispose();
         doorPanelMesh.dispose();
+        if (fractureDebrisMesh != null) fractureDebrisMesh.dispose();
         clearFractureMeshes();
         flashlightBeamMesh.dispose();
         muzzleFlashMesh.dispose();

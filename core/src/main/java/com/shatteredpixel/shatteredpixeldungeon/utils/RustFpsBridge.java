@@ -209,6 +209,8 @@ public final class RustFpsBridge implements AutoCloseable {
     private long doorPanelVersion = -1L;
     private long fractureRevision = -1L;
     private float[] fractureMeshData = new float[0];
+    private float[] fractureDebris = new float[0];
+    private int fractureDebrisFloats;
     private long worldMeshRevision;
     private final float[] ak47GpuVertices;
     private final String[] backpackNames;
@@ -360,6 +362,9 @@ public final class RustFpsBridge implements AutoCloseable {
         return worldMeshVertices;
     }
 
+    public float[] fractureDebris() { return fractureDebris; }
+    public int fractureDebrisFloats() { return fractureDebrisFloats; }
+
     public float[] fractureMeshData() {
         return fractureMeshData;
     }
@@ -420,6 +425,7 @@ public final class RustFpsBridge implements AutoCloseable {
         refreshWorldMesh((long)state[WORLD_MESH_REVISION]);
         if (checkpoint) RuntimeDiagnostics.mark("RustFpsBridge: door panel refresh begin");
         refreshDoorPanelData(doorVersion);
+        refreshFractureDebris();
         if (profile != null && profile[0] > 0f) {
             if (showProfile) {
                 profileLine = String.format(java.util.Locale.ROOT, "P50/95/99  %.1f / %.1f / %.1f ms",
@@ -461,6 +467,16 @@ public final class RustFpsBridge implements AutoCloseable {
         }
         doorPanelVersion = version;
         refreshFractureMeshData();
+    }
+
+    private void refreshFractureDebris() {
+        if (fractureMeshData.length == 0 && fractureDebrisFloats == 0) return;
+        if (fractureDebris.length == 0) fractureDebris = new float[16 * 1200 * 12];
+        int count = nativeCopyFractureDebris(handle, fractureDebris);
+        if (count < 0 || count > fractureDebris.length || count % 36 != 0) {
+            throw new IllegalStateException("Invalid Rust fracture debris snapshot");
+        }
+        fractureDebrisFloats = count;
     }
 
     private void refreshFractureMeshData() {
@@ -785,6 +801,7 @@ public final class RustFpsBridge implements AutoCloseable {
             int[] staticOccupiedCells, int[] tileTypes, int[] enemyData, int[] itemData,
             int[] backpackData, String backpackNames, float[] playerStatusEffects, boolean live);
     private static native int nativeAk47TriangleCount();
+    private static native int nativeCopyFractureDebris(long handle, float[] output);
     private static native long nativeFractureRevision(long handle);
     private static native float[] nativeFractureMeshData(long handle);
     private static native long nativeDoorPanelVersion(long handle);

@@ -30,6 +30,7 @@ use dungeon_render::billboard::{
 };
 use dungeon_render::camera::{CameraEffects, CameraPose, Vec3 as CameraVec3};
 use dungeon_render::door_fracture_world::{frame_distance, FracturedPanel, PanelPose};
+use dungeon_render::fracture_debris::FractureDebris;
 use dungeon_render::raycast::{GridRaycaster, RaycastError};
 use dungeon_render::viewmodel::{
     bodycam_viewmodel_transform_for, fps_viewmodel_triangle_count, render_selected_viewmodel_gpu,
@@ -569,6 +570,8 @@ struct AndroidFpsSession {
     door_panel_revision: u32,
     fractured_doors: HashMap<usize, FracturedPanel>,
     fracture_revision: u32,
+    fracture_debris: FractureDebris,
+    fracture_debris_vertices: Vec<f32>,
     base_height_field: HeightField,
     height_field: HeightField,
     world_mesh: WorldMesh,
@@ -1121,6 +1124,8 @@ impl AndroidFpsSession {
             door_panel_revision: 0,
             fractured_doors: HashMap::new(),
             fracture_revision: 0,
+            fracture_debris: FractureDebris::default(),
+            fracture_debris_vertices: Vec::new(),
             base_height_field,
             height_field,
             world_mesh,
@@ -1378,10 +1383,14 @@ impl AndroidFpsSession {
             };
             if frame_hit.is_some_and(|t| t <= hit.t + 0.0001)
                 || (hit.t - distance).abs() > 0.01
-                || existing.apply_contact(hit.piece).is_empty()
             {
                 return;
             }
+            let removed = existing.apply_contact(hit.piece);
+            if removed.is_empty() {
+                return;
+            }
+            self.fracture_debris.emit(cell, pose, existing.fracture(), &removed, direction);
         } else {
             let mut panel = FracturedPanel::new(seed);
             let Some(hit) = pose.first_hit(panel.fracture(), origin, direction, distance + 1.5)
@@ -1389,10 +1398,14 @@ impl AndroidFpsSession {
                 return;
             };
             if frame_hit.is_some_and(|t| t <= hit.t + 0.0001)
-                || panel.apply_contact(hit.piece).is_empty()
             {
                 return;
             }
+            let removed = panel.apply_contact(hit.piece);
+            if removed.is_empty() {
+                return;
+            }
+            self.fracture_debris.emit(cell, pose, panel.fracture(), &removed, direction);
             self.fractured_doors.insert(cell, panel);
         }
         self.fracture_revision = self.fracture_revision.wrapping_add(1);
@@ -2234,6 +2247,18 @@ impl AndroidFpsSession {
             self.impact_remaining = (self.impact_remaining - fixed_delta).max(0.0);
             self.pellet_impact_remaining = (self.pellet_impact_remaining - fixed_delta).max(0.0);
             self.advance_opening_panels(fixed_delta);
+            self.fracture_debris.tick(|x, y, source| {
+                if !(0.0..self.width as f32).contains(&x)
+                    || !(0.0..self.height as f32).contains(&y)
+                {
+                    return None;
+                }
+                let cell = y.floor() as usize * self.width + x.floor() as usize;
+                if self.solid[cell] && cell != source {
+                    return None;
+                }
+                self.height_field.floor_at(x, y).map(|sample| sample.height)
+            });
 
             let desired_camera_sway =
                 (-look_x_per_step * LOOK_SENSITIVITY_RADIANS_PER_PIXEL * 0.36).clamp(-0.075, 0.075);
@@ -5042,6 +5067,33 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         return -1;
     }
     count as jint
+}
+
+/// Reusable per-frame world-space debris buffer; returns the live prefix.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeCopyFractureDebris(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    output: JFloatArray<'_>,
+) -> jint {
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return -1;
+    };
+    session.fracture_debris.write_vertices(
+        &mut session.fracture_debris_vertices,
+        session.interpolation_alpha,
+    );
+    let data = &session.fracture_debris_vertices;
+    if env.get_array_length(&output).map_or(true, |n| n < data.len() as jint) {
+        return -1;
+    }
+    if !data.is_empty() && env.set_float_array_region(&output, 0, data).is_err() {
+        return -1;
+    }
+    data.len() as jint
 }
 
 /// Separate experimental fracture revision, independent of slide animation.

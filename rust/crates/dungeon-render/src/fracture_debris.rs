@@ -1,0 +1,148 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Exact detached Voronoi prisms with bounded cosmetic motion and one batch.
+
+use crate::{
+    door_fracture_mesh::detached_piece_vertices,
+    door_fracture_world::PanelPose,
+    world_mesh::WORLD_VERTEX_STRIDE,
+};
+use dungeon_core::{
+    door_fracture::{DoorFracture, Piece},
+    fracture_motion::ShardMotion,
+};
+
+pub const SHARD_CAPACITY: usize = 16;
+pub const MAX_SHARD_FLOATS: usize = SHARD_CAPACITY * 1200 * WORLD_VERTEX_STRIDE;
+
+struct Shard {
+    motion: ShardMotion,
+    vertices: Vec<f32>,
+}
+
+#[derive(Default)]
+pub struct FractureDebris {
+    shards: Vec<Shard>,
+}
+
+impl FractureDebris {
+    pub fn emit(
+        &mut self,
+        source: usize,
+        pose: PanelPose,
+        door: &DoorFracture,
+        pieces: &[Piece],
+        direction: [f32; 3],
+    ) {
+        for &piece in pieces {
+            let Some(cell) = door.cell(piece) else {
+                continue;
+            };
+            let [x, z] = cell.site;
+            let center = pose.point_to_world([x as f32, 0.0, z as f32]);
+            let mut vertices = detached_piece_vertices(door, piece);
+            let mut radius = 0.0_f32;
+            for v in vertices.chunks_exact_mut(WORLD_VERTEX_STRIDE) {
+                let point = pose.point_to_world([v[0], v[1], v[2]]);
+                for i in 0..3 {
+                    v[i] = point[i] - center[i];
+                }
+                radius = radius.max(v[0].hypot(v[1]).hypot(v[2]));
+                // Inverse transpose of the non-uniform panel scale.
+                let normal = pose.normal_to_world([v[3], v[4], v[5]]);
+                v[3..6].copy_from_slice(&normal);
+            }
+            if vertices.is_empty() {
+                continue;
+            }
+            if self.shards.len() == SHARD_CAPACITY {
+                self.shards.remove(0);
+            }
+            self.shards.push(Shard {
+                motion: ShardMotion::new(source, center, direction, radius, piece.col + piece.row * 8),
+                vertices,
+            });
+        }
+    }
+
+    pub fn tick(&mut self, floor: impl Fn(f32, f32, usize) -> Option<f32>) {
+        for shard in &mut self.shards {
+            shard.motion.tick(&floor);
+        }
+        self.shards.retain(|shard| shard.motion.alive());
+    }
+
+    pub fn write_vertices(&self, out: &mut Vec<f32>, alpha: f32) {
+        out.clear();
+        for shard in &self.shards {
+            if out.len() + shard.vertices.len() > MAX_SHARD_FLOATS {
+                break;
+            }
+            let (position, angles) = shard.motion.sample(alpha);
+            let (sa, ca) = angles[0].sin_cos();
+            let (sb, cb) = angles[1].sin_cos();
+            let rotate = |x: f32, y: f32, z: f32| {
+                let y1 = ca * y - sa * z;
+                let z1 = sa * y + ca * z;
+                [cb * x - sb * y1, sb * x + cb * y1, z1]
+            };
+            for v in shard.vertices.chunks_exact(WORLD_VERTEX_STRIDE) {
+                let p = rotate(v[0], v[1], v[2]);
+                let n = rotate(v[3], v[4], v[5]);
+                out.extend_from_slice(&[
+                    p[0] + position[0],
+                    p[1] + position[1],
+                    p[2] + position[2],
+                    n[0],
+                    n[1],
+                    n[2],
+                    v[6],
+                    v[7],
+                    v[8],
+                    v[9],
+                    v[10],
+                    v[11],
+                ]);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world_mesh::DoorPanel;
+
+    #[test]
+    fn exact_shard_mesh_moves_and_pool_is_bounded() {
+        let mut door = DoorFracture::new(42);
+        let panel = DoorPanel {
+            cell: 1,
+            x: 2.0,
+            y: 2.0,
+            floor: 0.6,
+            top: 2.8,
+            along_y: true,
+            initially_open: false,
+        };
+        let pose = PanelPose::new(&panel, 0.0).unwrap();
+        let pieces = door.apply_contact(Piece { col: 3, row: 5 });
+        let mut debris = FractureDebris::default();
+        debris.emit(1, pose, &door, &pieces, [1.0, 0.0, 0.0]);
+        let mut vertices = Vec::new();
+        debris.write_vertices(&mut vertices, 1.0);
+        assert_eq!(vertices.len(), detached_piece_vertices(&door, pieces[0]).len());
+        let before = vertices.clone();
+        debris.tick(|_, _, _| Some(0.6));
+        debris.write_vertices(&mut vertices, 1.0);
+        assert_ne!(vertices, before);
+        for _ in 0..30 {
+            debris.emit(1, pose, &door, &pieces, [1.0, 0.0, 0.0]);
+        }
+        assert_eq!(debris.shards.len(), SHARD_CAPACITY);
+        for _ in 0..300 {
+            debris.tick(|_, _, _| Some(0.6));
+        }
+        debris.write_vertices(&mut vertices, 1.0);
+        assert!(vertices.is_empty());
+    }
+}

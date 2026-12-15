@@ -54,6 +54,13 @@ impl PanelPose {
         ]
     }
 
+    pub fn normal_to_world(self, local: [f32; 3]) -> [f32; 3] {
+        let v = [local[0] / WIDTH, local[1] / THICKNESS_SCALE, local[2] / self.height];
+        let v = if self.along_y { [-v[1], v[0], v[2]] } else { v };
+        let length = v[0].hypot(v[1]).hypot(v[2]).max(0.00001);
+        v.map(|component| component / length)
+    }
+
     fn vector_to_local(self, world: [f32; 3]) -> [f32; 3] {
         let v = if self.along_y {
             [world[1], -world[0], world[2]]
