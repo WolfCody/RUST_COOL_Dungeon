@@ -67,6 +67,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     };
     if session.depth != 0
         || session.surface_vehicle.is_some()
+        || session.throw_busy()
         || !(car_row..car_row + 2).all(|y| {
             (10..14).all(|x| {
                 let cell = y * session.width + x;
@@ -745,12 +746,19 @@ fn campaign_stair_field(
     solid: &[bool],
     tiles: &[i32],
     base: &HeightField,
+    lift_depth: Option<i32>,
 ) -> Result<HeightField, String> {
     let mut floors = base.floor_heights().to_vec();
     let ceilings = base.ceiling_heights().to_vec();
     let mut profiles = base.stair_profiles().to_vec();
     let mut seen = vec![false; tiles.len()];
     let kind = |tile: i32| match tile {
+        _ if lift_depth
+            .and_then(|depth| dungeon_core::lift_lab::campaign_stop(depth, tile))
+            .is_some() =>
+        {
+            0
+        }
         7 | 37 => 1,
         8 | 22 => -1,
         _ => 0,
@@ -873,8 +881,14 @@ impl AndroidFpsSession {
             return Err("FPS level terrain, entrance or exit data is invalid".to_owned());
         }
         let base_height_field = height_field;
-        let height_field =
-            campaign_stair_field(width, height, &solid, &tile_types, &base_height_field)?;
+        let height_field = campaign_stair_field(
+            width,
+            height,
+            &solid,
+            &tile_types,
+            &base_height_field,
+            (live && branch == 0).then_some(depth),
+        )?;
         let spawn_cell =
             (player_position.y.floor() as usize) * width + player_position.x.floor() as usize;
         if spawn_cell != entrance_cell {
@@ -1265,6 +1279,13 @@ impl AndroidFpsSession {
     }
 
     fn clear_shelf(&mut self, cell: usize) {
+        if let Some(i) = GROCERY_SHELVES.iter().position(|&c| c == cell) {
+            self.expedition.baseline[i] = [
+                self.ballistica_solid[cell],
+                self.ballistica_passable[cell],
+                self.ballistica_avoid[cell],
+            ];
+        }
         self.grocery_cleared = cell;
         self.solid[cell] = false;
         self.ballistica_solid[cell] = false;
@@ -1592,6 +1613,7 @@ impl AndroidFpsSession {
                 solid,
                 tile_types,
                 &self.base_height_field,
+                (self.live && self.branch == 0).then_some(self.depth),
             )?)
         } else {
             None
@@ -2031,7 +2053,7 @@ impl AndroidFpsSession {
             self.frame_landing = None;
             return Ok(());
         }
-        if vertical_input & 8 != 0 {
+        if vertical_input & 8 != 0 && !self.throw_busy() {
             if let Some(ride) = &mut self.ride {
                 ride.descend();
             } else if self.lift_action() == 1 {
@@ -2101,6 +2123,7 @@ impl AndroidFpsSession {
         let mut sense_scratch = [FpsEnemySense::default(); MAX_RENDERED_ENEMIES];
 
         for tick in 0..advance.fixed_steps {
+            self.advance_throw()?;
             if self.grocery.is_some() || self.pending_shelf.is_some() {
                 self.step_grocery();
             }
@@ -5110,12 +5133,20 @@ mod world_surface_ray_tests {
         tiles[6] = 7;
         tiles[18] = 8;
         let base = HeightField::flat(width, height, 0.0, 2.8).unwrap();
-        let field = campaign_stair_field(width, height, &solid, &tiles, &base).unwrap();
+        let field = campaign_stair_field(width, height, &solid, &tiles, &base, None).unwrap();
         assert!(field.stair_profiles()[6].is_some());
         assert!(field.floor_heights()[18] < 0.0);
         assert!(field.stair_profiles()[18].is_some());
+        for depth in [1, 2] {
+            let live =
+                campaign_stair_field(width, height, &solid, &tiles, &base, Some(depth)).unwrap();
+            for cell in [6, 18] {
+                let lift = dungeon_core::lift_lab::campaign_stop(depth, tiles[cell]).is_some();
+                assert_eq!(live.stair_profiles()[cell].is_none(), lift);
+            }
+        }
         tiles[18] = 1;
-        let changed = campaign_stair_field(width, height, &solid, &tiles, &base).unwrap();
+        let changed = campaign_stair_field(width, height, &solid, &tiles, &base, None).unwrap();
         assert!(changed.stair_profiles()[18].is_none());
         assert_eq!(changed.floor_heights()[18], 0.0);
     }
@@ -5542,7 +5573,7 @@ mod tests {
         }
     }
 
-    fn test_session() -> AndroidFpsSession {
+    pub(super) fn test_session() -> AndroidFpsSession {
         session_with_backpack(Vec::new())
     }
 
@@ -6377,7 +6408,7 @@ mod tests {
         assert_eq!(session.state_snapshot()[1], 3.5);
     }
 
-    fn town_config(position: Vec2) -> FpsSessionConfig {
+    pub(super) fn town_config(position: Vec2) -> FpsSessionConfig {
         use surface_town::{new_town, TownTiles, HEIGHT, WIDTH};
         let tiles = new_town(TownTiles {
             wall: 4,
@@ -6419,7 +6450,7 @@ mod tests {
         }
     }
 
-    fn input(s: &mut AndroidFpsSession, bits: i32, dt: f64) {
+    pub(super) fn input(s: &mut AndroidFpsSession, bits: i32, dt: f64) {
         s.step_with_defense(
             dt,
             FrameControls {

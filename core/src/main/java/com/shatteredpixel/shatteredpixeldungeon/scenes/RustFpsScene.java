@@ -32,6 +32,7 @@ import com.shatteredpixel.shatteredpixeldungeon.journal.Notes;
 import com.shatteredpixel.shatteredpixeldungeon.items.bags.Bag;
 import com.shatteredpixel.shatteredpixeldungeon.items.OperatorRadio;
 import com.shatteredpixel.shatteredpixeldungeon.items.RadioMedkit;
+import com.shatteredpixel.shatteredpixeldungeon.items.F1;
 import com.shatteredpixel.shatteredpixeldungeon.items.TavernBottle;
 import com.shatteredpixel.shatteredpixeldungeon.items.EquipableItem;
 import com.shatteredpixel.shatteredpixeldungeon.items.KindOfWeapon;
@@ -216,6 +217,10 @@ public final class RustFpsScene extends PixelScene {
     private final FpsFireInput fireInput = new FpsFireInput();
     private boolean reloadPressed;
     private boolean jumpPressed;
+    private boolean throwPressed;
+    private boolean resetShelvesPressed;
+    private final int[] shelfCells = new int[8];
+    private F1 throwStack;
     private boolean parryPressed;
     private String[] parryLabels;
     private boolean live;
@@ -776,6 +781,14 @@ public final class RustFpsScene extends PixelScene {
             }
             bridge = new RustFpsBridge(activeLevelSnapshot);
         }
+        if (live && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor() && Dungeon.hero != null) {
+            Hero owner = Dungeon.hero;
+            int amount = bridge.throwAllowance(owner.hasThrowPack());
+            if (amount > 0 && new F1().quantity(amount).collect(owner.belongings.backpack)) {
+                owner.receivedThrowPack();
+            }
+            throwStack = owner.belongings.getItem(F1.class);
+        }
         if (liftPassenger != null) {
             if (liftPassenger == Dungeon.hero && live && Dungeon.branch == 0
                     && Dungeon.depth == liftDestination && activeLevelSnapshot != null
@@ -899,6 +912,7 @@ public final class RustFpsScene extends PixelScene {
         fireInput.clear();
         reloadPressed = false;
         jumpPressed = false;
+        throwPressed = resetShelvesPressed = false;
         parryPressed = false;
         weaponSwitchPressed = false;
         flashlightTogglePressed = false;
@@ -967,7 +981,9 @@ public final class RustFpsScene extends PixelScene {
             return;
         }
         Item item = Dungeon.quickslot.getItem(slot);
-        if (item instanceof OperatorRadio) {
+        if (item instanceof F1) {
+            throwPressed = true;
+        } else if (item instanceof OperatorRadio) {
             if (radioShopOpen) {
                 closeRadioShop();
             } else {
@@ -1464,6 +1480,7 @@ public final class RustFpsScene extends PixelScene {
                 || !activeLevelSnapshot.isCurrentFloor() || Dungeon.hero == null) {
             return;
         }
+        throwStack = Dungeon.hero.belongings.getItem(F1.class);
         int[] tileTypes = activeLevelSnapshot.captureCurrentTileTypes();
         boolean[] solid = activeLevelSnapshot.captureCurrentSolid();
         boolean[][] ballisticaFlags = activeLevelSnapshot.captureCurrentBallisticaFlags();
@@ -2304,6 +2321,9 @@ public final class RustFpsScene extends PixelScene {
         Item item = selectedBackpackItem();
         if (item == null || Dungeon.hero == null) {
             backpackStatus = "SELECT AN ITEM FIRST";
+        } else if (item instanceof F1) {
+            setInventoryOpen(false);
+            throwPressed = true;
         } else if (item instanceof OperatorRadio) {
             openRadioShop();
             backpackStatus = "FIELD RADIO OPENED";
@@ -2485,8 +2505,47 @@ public final class RustFpsScene extends PixelScene {
         return state;
     }
 
+    private boolean canResetShop() {
+        return live && Dungeon.level instanceof SurfaceTownLevel
+                && bridge.state()[RustFpsBridge.GROCERY_MASK] > 0f;
+    }
+
+    private void resetShop() {
+        if (!canResetShop() || activeLevelSnapshot == null || !activeLevelSnapshot.isCurrentFloor()) return;
+        if (!bridge.shelfOverlay(true, shelfCells)) {
+            showFpsHudFeedback("MOVE CLEAR OF THE SHELVES");
+            return;
+        }
+        clearedShelves.clear();
+        lastCleared = 0;
+        ((SurfaceTownLevel)Dungeon.level).fpsShelfMask(0);
+        syncCampaignWorldAfterInventoryMutation();
+        showFpsHudFeedback("SHELVES RESTORED");
+    }
+
+    private void requestThrow() {
+        if (activeLevelSnapshot == null || !activeLevelSnapshot.isCurrentFloor() || Dungeon.hero == null) return;
+        Hero owner = Dungeon.hero;
+        F1 stack = owner.belongings.getItem(F1.class);
+        Bag pack = owner.belongings.backpack;
+        if (stack == null || !pack.contains(stack)) {
+            showFpsHudFeedback("F-1 EMPTY");
+            return;
+        }
+        int token = bridge.reserveThrow(stack.quantity());
+        if (token <= 0) return;
+        Item spent = null;
+        try {
+            spent = stack.detach(pack);
+        } finally {
+            if (!bridge.confirmThrow(token, spent != null) && spent != null) spent.collect(pack);
+        }
+        throwStack = owner.belongings.getItem(F1.class);
+    }
+
     private void leaveMode() {
-        if (chasmFalling() && runtimeFailure == null) return;
+        if (runtimeFailure == null && (chasmFalling() || inCabin
+                || (bridge != null && bridge.throwVisible()))) return;
         if (drivingSurfaceCar) stopSurfaceDrive(false);
         clearInputState();
         syncCampaignStateBack();
@@ -2614,6 +2673,10 @@ public final class RustFpsScene extends PixelScene {
         if (lift || shelf) interactionRequested = false;
         boolean parry = fireAllowed && showParry() && parryPressed;
         parryPressed = false;
+        if (fireAllowed && resetShelvesPressed) resetShop();
+        resetShelvesPressed = false;
+        if (fireAllowed && (throwPressed || Gdx.input.isKeyJustPressed(Input.Keys.H))) requestThrow();
+        throwPressed = false;
         int previousMask = (int)bridge.state()[RustFpsBridge.GROCERY_MASK];
         boolean jump = fireAllowed && (jumpPressed || Gdx.input.isKeyJustPressed(Input.Keys.J));
         jumpPressed = false;
@@ -2634,6 +2697,9 @@ public final class RustFpsScene extends PixelScene {
                     flashlightToggle, weaponSwitch, jump, canFallThroughCampaignChasm(), parry, lift, shelf,
                     playerDefenseSkill, playerDefenseRollMultiplier, enemyAttackRollMultipliers);
             float[] state = bridge.state();
+            if (bridge.pollThrowSound()) {
+                com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.BLAST);
+            }
             int events = (int)state[RustFpsBridge.EVENT_FLAGS];
             if ((events & RustFpsBridge.EVENT_COUNTER) != 0) {
                 String message = townText((events & RustFpsBridge.EVENT_PERFECT_COUNTER) != 0
@@ -2645,15 +2711,17 @@ public final class RustFpsScene extends PixelScene {
                 if (live && activeLevelSnapshot.isCurrentFloor() && Dungeon.level instanceof SurfaceTownLevel) {
                     ((SurfaceTownLevel) Dungeon.level).fpsShelfMask((int)state[RustFpsBridge.GROCERY_MASK]);
                 }
-                int cleared = (int)state[RustFpsBridge.GROCERY_CLEARED];
-                if (cleared > 0 && cleared < activeLevelSnapshot.solid.length && cleared != lastCleared) {
-                    lastCleared = cleared;
-                    clearedShelves.set(cleared);
+                int before = clearedShelves.cardinality();
+                if (bridge.shelfOverlay(false, shelfCells)) {
+                    for (int cleared : shelfCells) {
+                        if (cleared > 0 && cleared < activeLevelSnapshot.solid.length) {
+                            lastCleared = cleared;
+                            clearedShelves.set(cleared);
+                        }
+                    }
                     applyShelfClearance();
-                    showFpsHudFeedback(townText("cleared"));
-                } else {
-                    showFpsHudFeedback(townText("dented"));
                 }
+                showFpsHudFeedback(townText(clearedShelves.cardinality() > before ? "cleared" : "dented"));
             }
             if (Dungeon.hero != null) {
                 boolean wasImpaired = Dungeon.hero.tavernStrength() != 0;
@@ -2987,6 +3055,7 @@ public final class RustFpsScene extends PixelScene {
         if (cell != facingCell && cell != currentCell) {
             return false;
         }
+        if (bridge.throwVisible()) return false;
         if (!fromLift && isCampaignLift(transition)
                 && bridge.campaignLift(transition.destDepth, cell, 0f) == 1) {
             liftTransition = transition;
@@ -3221,6 +3290,17 @@ public final class RustFpsScene extends PixelScene {
                 return true;
             }
 
+            if (canResetShop() && FpsHudLayout.RESET_SHOP.contains(screenX, screenY, width, height)) {
+                resetShelvesPressed = true;
+                consumePointer(pointer);
+                return true;
+            }
+            if ((throwStack != null || bridge.throwVisible())
+                    && FpsHudLayout.THROW.contains(screenX, screenY, width, height)) {
+                throwPressed = true;
+                consumePointer(pointer);
+                return true;
+            }
             if (showParry() && FpsHudLayout.PARRY.contains(screenX, screenY, width, height)) {
                 parryPressed = true;
                 consumePointer(pointer);
@@ -3887,6 +3967,10 @@ public final class RustFpsScene extends PixelScene {
                 int cue = parryState >= 0 && parryState < parryLabels.length ? parryState : 0;
                 positionOverlayLabel(5, parryLabels[cue], FpsHudLayout.PARRY);
             }
+            if (canResetShop()) drawActionButton(shapes, FpsHudLayout.RESET_SHOP,
+                    width, height, false, resetShelvesPressed);
+            if (throwStack != null || bridge.throwVisible()) drawActionButton(shapes,
+                    FpsHudLayout.THROW, width, height, false, bridge.throwVisible());
             drawActionButton(shapes, FpsHudLayout.JUMP, width, height, false,
                     state[RustFpsBridge.PLAYER_GROUNDED] < 0.5f);
             if (interaction) {
@@ -3960,6 +4044,11 @@ public final class RustFpsScene extends PixelScene {
             font.setColor(0.83f, 0.81f, 0.75f, 1.0f);
             drawLabel(batch, font, "LEAN L", FpsHudLayout.LEAN_LEFT, width, height);
             drawLabel(batch, font, "LEAN R", FpsHudLayout.LEAN_RIGHT, width, height);
+            if (canResetShop()) drawLabel(batch, font, "RESET", FpsHudLayout.RESET_SHOP, width, height);
+            if (throwStack != null || bridge.throwVisible()) {
+                drawLabel(batch, font, hudText.begin().append("F-1 ").append(throwStack == null ? 0 : throwStack.quantity()),
+                        FpsHudLayout.THROW, width, height);
+            }
             drawLabel(batch, font, "SWITCH", FpsHudLayout.SWITCH, width, height);
             drawLabel(batch, font, light ? "LIGHT ON" : "LIGHT OFF", FpsHudLayout.LIGHT, width, height);
             CharSequence reloadText = reloading

@@ -28,7 +28,10 @@ public final class WolfJniTest {
             check(nativeCampaignLift(session,depth,cell,0f)==0);
             check(nativeCampaignLift(session,3-depth,-1,0f)==0);
             check(nativeCampaignLift(session,3-depth,cell,0f)==(live?1:0));
+            check(nativeThrowAllowance(session,false)==(live?4:0));
+            check(nativeThrowAllowance(session,true)==0);
             if (!live) return;
+            check(nativeReserveThrow(session,1)==0);
             float start = 0;
             int phase = 1;
             for (int frame=0; frame<hz*3 && phase==1; frame++) {
@@ -42,6 +45,33 @@ public final class WolfJniTest {
             check(nativeCampaignLift(session,-1,-1,0f)==1);
             for (int frame=0;frame<hz;frame++) phase=nativeCampaignLift(session,0,-1,1f/hz);
             check(phase==0 && nativeCopySceneFx(session,fx)==0);
+            check(nativeThrowModel(new float[16])==0);
+            check(nativeThrowModel(new float[4096*GPU_VERTEX_STRIDE])==1140*36);
+            check(nativeReserveThrow(session,0)==0);
+            int token=nativeReserveThrow(session,1);
+            check(token>0 && !nativeConfirmThrow(session,token,false));
+            token=nativeReserveThrow(session,1);
+            check(nativeConfirmThrow(session,token,true));
+            check(!nativeConfirmThrow(session,token,true) && nativeReserveThrow(session,1)==0);
+            check(nativeResetClock(session));
+            float[] state=new float[STATE_FLOATS];
+            float[] model=new float[nativeAk47TriangleCount()*3*GPU_VERTEX_STRIDE+GPU_VIEWMODEL_METADATA_FLOATS];
+            float[] stats=new FpsRenderStats().buffer;
+            int edges=0, flight=0, pulse=0;
+            for(int i=0; i<hz*2; i++) {
+                check(nativeStepV2(session,1f/hz,0f,0f,0f,0f,0f,false,false,false,false,false,
+                        0,5,1f,new float[0],state,model,stats)>=0);
+                if ((nativeThrowStatus(session)&2)!=0) edges++;
+                check((nativeThrowStatus(session)&2)==0);
+                int count=nativeCopySceneFx(session,fx);
+                if (count>0) {
+                    check(count%36==0 && count<=24*36*GPU_VERTEX_STRIDE);
+                    if (fx[4]<0) flight++; else pulse++;
+                }
+            }
+            check(edges==1 && flight>0 && pulse>0 && nativeThrowStatus(session)==0);
+            check(!nativeShelfOverlay(session,true,new int[8]));
+            System.out.println("Lift and throw round-trip, depth "+depth+", "+hz+" Hz OK");
         } finally {
             nativeDestroy(session);
         }

@@ -10,13 +10,36 @@ const LIGHT: [f32; 4] = [0.62, 0.94, 0.96, 1.];
 
 pub(super) fn landing(v: &mut Vec<f32>, x: usize, y: usize, z: f32) -> Result<(), WorldMeshError> {
     let (x, y) = (x as f32, y as f32);
+    // Two steel deck plates with a central seam and inset guide lights.
+    block(
+        v,
+        [x + 0.01, y + 0.01, z],
+        [x + 0.99, y + 0.99, z + 0.015],
+        SEAM,
+    )?;
+    for left in [x + 0.04, x + 0.51] {
+        block(
+            v,
+            [left, y + 0.12, z + 0.015],
+            [left + 0.45, y + 0.88, z + 0.021],
+            STEEL,
+        )?;
+        for h in [0.17, 0.79] {
+            block(
+                v,
+                [left + 0.08, y + h, z + 0.021],
+                [left + 0.37, y + h + 0.035, z + 0.024],
+                LIGHT,
+            )?;
+        }
+    }
     for i in 0..4 {
         let a = x + 0.045 + i as f32 * 0.23;
         for b in [y + 0.035, y + 0.91] {
             block(
                 v,
-                [a, b, z + 0.007],
-                [a + 0.20, b + 0.055, z + 0.018],
+                [a, b, z + 0.015],
+                [a + 0.20, b + 0.055, z + 0.023],
                 if i % 2 == 0 { AMBER } else { STEEL },
             )?;
         }

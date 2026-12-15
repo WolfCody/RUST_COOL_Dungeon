@@ -14,6 +14,7 @@ use dungeon_core::terrain_height::StairDirection;
 use dungeon_core::surface_town::surface_car_row;
 
 mod chunks;
+pub mod throwable;
 pub mod transit;
 pub use chunks::DRAW_BOUNDS_FLOATS;
 mod gallery;
@@ -371,7 +372,8 @@ pub fn build_campaign_grid_mesh_with_roof(
             let town_furniture = prop_candidate
                 && surface_town
                 && solid[index]
-                && (town::append_furniture(&mut vertices, x, y, floor, tile)?
+                && ((modern_town && tile == 27 && town::lab_stock(&mut vertices, x, y, floor)?)
+                    || town::append_furniture(&mut vertices, x, y, floor, tile)?
                     || append_town_furniture(&mut vertices, x, y, floor, tile)?
                     || (surface_inn
                         && surface_inn::append_furniture(&mut vertices, x, y, floor, tile)?));

@@ -21,6 +21,7 @@ pub mod stamina;
 pub mod stress;
 pub mod suppression;
 pub mod target_damage;
+pub mod throwable;
 pub mod weapon;
 
 pub use aim_stability::AimStability;

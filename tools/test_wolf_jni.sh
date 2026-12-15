@@ -17,6 +17,12 @@ utils=core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/utils
             /public static final int VEHICLE_CRATE_COUNT =/,/VEHICLE_TOP_SPEED =/p
             /private static native boolean nativeBeginSurfaceVehicle(/,/private static native void nativeEndSurfaceVehicle(/p
             /private static native int nativeCampaignLift(/p
+            /private static native int nativeThrowAllowance(/p
+            /private static native int nativeReserveThrow(/p
+            /private static native boolean nativeConfirmThrow(/p
+            /private static native int nativeThrowStatus(/p
+            /public static native int nativeThrowModel(/p
+            /private static native boolean nativeShelfOverlay(/p
             /private static native int nativeCopySceneFx(/p
             /private static native boolean nativeResetClock(/p
             /private static native void nativeDestroy(/p' "$utils/RustFpsBridge.java" |
