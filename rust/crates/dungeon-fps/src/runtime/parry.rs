@@ -101,6 +101,8 @@ impl FpsRuntime {
     }
 
     /// HUD states: 0 idle, 1 parry, 2 perfect, 3 counter, 4 perfect counter, 5 recovery.
+    /// Berserk uses 1/2 for raise/active guard, 3 for the automatic response,
+    /// 5 for a missed guard, 6 for sweep and 7 for heavy strike.
     pub fn parry_status(&self) -> u8 {
         if !self.player_health.vitals().is_alive() {
             return 0;

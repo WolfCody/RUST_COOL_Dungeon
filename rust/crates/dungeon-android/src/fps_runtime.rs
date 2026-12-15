@@ -3206,14 +3206,14 @@ impl AndroidFpsSession {
             effects.sensor_grain,
             effects.chromatic_aberration,
             effects.scanline_strength,
-            frame
-                .map(|value| value.weapon.reload_progress)
-                .unwrap_or(0.0),
+            // The active slot owns word 29. Berserk has no magazine.
+            if blade {
+                self.runtime.blade_action_progress()
+            } else {
+                frame.map_or(0., |value| value.weapon.reload_progress)
+            },
             event_flags as f32,
         ]);
-        if blade {
-            snapshot[29] = 0.;
-        }
         snapshot[BOLT_CYCLE_INDEX] = bolt_cycle;
         snapshot[MUZZLE_FLASH_INDEX] = muzzle_flash;
         snapshot[WEAPON_GEOMETRY_REVISION_INDEX] = self.gpu_weapon_revision as f32;
@@ -4980,7 +4980,11 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         bob_phase: snapshot[19],
         camera_pitch: snapshot[RENDER_CAMERA_PITCH_INDEX],
         camera_yaw_sway: snapshot[23],
-        reload_progress: snapshot[29],
+        reload_progress: if session.active_weapon == ViewmodelKind::Berserk {
+            0.
+        } else {
+            snapshot[29]
+        },
         bolt_cycle: snapshot[BOLT_CYCLE_INDEX],
         muzzle_flash: snapshot[MUZZLE_FLASH_INDEX],
     };

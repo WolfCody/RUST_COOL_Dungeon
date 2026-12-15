@@ -207,3 +207,29 @@ fn late_guard_rear_attack_and_cancelled_swing_do_not_grant_free_hits() {
         assert_eq!(game.blade_event(), None);
     }
 }
+
+#[test]
+fn hud_tracks_guard_and_uninterrupted_counter_on_the_simulation_clock() {
+    let (mut game, senses) = arena(&[]);
+    let grid = GridCollision::new(12, 12, &[false; 144]).unwrap();
+    game.press_parry();
+    for step in 1..=104 {
+        game.step(tick(&senses, false), grid).unwrap();
+        let expected = match step {
+            1..=19 => 1,
+            20..=71 => 2,
+            72..=103 => 5,
+            _ => 0,
+        };
+        assert_eq!(game.parry_status(), expected, "step {step}");
+        assert!((game.blade_action_progress() - (step % 104) as f32 / 104.).abs() < 1e-5);
+    }
+    game.berserk.as_mut().unwrap().start(Action::Deflect);
+    for step in 1..192 {
+        game.step(tick(&senses, false), grid).unwrap();
+        assert_eq!(game.parry_status(), 3);
+        assert!((game.blade_action_progress() - step as f32 / 192.).abs() < 1e-5);
+    }
+    game.equip_berserk(false);
+    assert_eq!(game.blade_action_progress(), 0.);
+}

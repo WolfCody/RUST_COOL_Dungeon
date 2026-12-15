@@ -70,7 +70,9 @@ impl Berserk {
             Action::Guard if self.frame < PARRY_WINDOW_START => 1,
             Action::Guard if self.frame <= PARRY_WINDOW_END => 2,
             Action::Deflect | Action::Riposte => 3,
-            _ => 5,
+            Action::Guard => 5,
+            Action::Sweep => 6,
+            Action::Heavy => 7,
         }
     }
 }
@@ -129,6 +131,27 @@ impl FpsRuntime {
 
     pub fn blade_event(&self) -> Option<BladeEvent> {
         self.berserk.and_then(|blade| blade.event)
+    }
+
+    /// HUD progress until the next action can start. Deflect flows directly
+    /// into riposte, so their shared meter never resets on contact.
+    pub fn blade_action_progress(&self) -> f32 {
+        let Some(blade) = self.berserk else {
+            return 0.;
+        };
+        let (elapsed, duration) = match blade.action {
+            Action::Idle => return 0.,
+            Action::Deflect | Action::Riposte => {
+                let offset = if blade.action == Action::Riposte {
+                    PARRYHIT_RIPOSTE_READY
+                } else {
+                    0.
+                };
+                (blade.frame + offset, PARRYHIT_RIPOSTE_READY + RIPOSTE.1)
+            }
+            action => (blade.frame, action.clip().1),
+        };
+        (elapsed / duration).clamp(0., 1.) as f32
     }
 
     /// Absolute fractional key into the packed skin. No render-time game clock.

@@ -297,6 +297,13 @@ public final class WolfJniTest {
             check(state[WEAPON_GEOMETRY_REVISION] == revision && model[0] == 123f);
             check(state[MAGAZINE] == 0 && state[RESERVE_AMMO] == 0 && state[RELOADING] == 0);
             check(state[SHOT_TRACER_DATA_START + 6] == 0 && state[MUZZLE_FLASH] == 0);
+            if (frame == 41 || frame == 149) {
+                check(state[PARRY_STATUS] == (frame == 41 ? BLADE_SWEEP : BLADE_HEAVY));
+                check(Math.abs(state[BLADE_PROGRESS] - 0.5f) < 0.001f);
+            }
+            if (frame == 84 || frame == 210) {
+                check(state[PARRY_STATUS] == 0 && state[BLADE_PROGRESS] == 0);
+            }
             if (frame == 33 || frame == 135) {
                 check(Math.abs(model[tail + 3] - rest[tail + 3]) > 0.01f);
             }

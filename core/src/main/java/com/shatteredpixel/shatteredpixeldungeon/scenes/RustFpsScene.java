@@ -206,6 +206,7 @@ public final class RustFpsScene extends PixelScene {
     private RenderedTextBlock weaponReadout;
     // Noosa system font supports Cyrillic and other scripts; the GPU HUD font is ASCII only.
     private final RenderedTextBlock[] overlayLabels = new RenderedTextBlock[8];
+    private final RenderedTextBlock[] bladeLabels = new RenderedTextBlock[3];
     private final RenderedTextBlock[] packLabels = new RenderedTextBlock[FpsHudLayout.PackLayout.MAX_ROWS + 2];
     private boolean alphaCreditVisible;
     private FpsTouchInput touchInput;
@@ -229,9 +230,13 @@ public final class RustFpsScene extends PixelScene {
     private final java.util.BitSet clearedShelves = new java.util.BitSet();
     private int lastCleared;
 
+    private FpsHudLayout.Controls controls() {
+        return FpsHudLayout.onFoot(bridge != null
+                && (int)bridge.state()[RustFpsBridge.ACTIVE_WEAPON] == RustFpsBridge.BERSERK);
+    }
+
     private boolean showParry() {
-        return (bridge != null && (int)bridge.state()[RustFpsBridge.ACTIVE_WEAPON] == RustFpsBridge.BERSERK)
-                || (live && (activeLevelSnapshot == null || Dungeon.depth > 0));
+        return controls().blade || (live && (activeLevelSnapshot == null || Dungeon.depth > 0));
     }
 
     // Only the snapshot and the acoustic copy inherit session-local clearance.
@@ -445,6 +450,7 @@ public final class RustFpsScene extends PixelScene {
     private void hideOverlayLabels() {
         for (RenderedTextBlock label : overlayLabels) if (label != null) label.visible = false;
         for (RenderedTextBlock label : packLabels) if (label != null) label.visible = false;
+        for (RenderedTextBlock label : bladeLabels) if (label != null) label.visible = false;
     }
 
     private void positionOverlayLabel(int index, String value, FpsHudLayout.Rect rect) {
@@ -891,6 +897,14 @@ public final class RustFpsScene extends PixelScene {
             add(label);
         }
 
+        for (int i = 0; i < bladeLabels.length; i++) {
+            RenderedTextBlock label = PixelScene.renderTextBlock("", 8);
+            label.camera = Camera.main;
+            label.visible = false;
+            label.hardlight(0xFFF0D9);
+            bladeLabels[i] = label;
+            add(label);
+        }
         for (int i = 0; i < packLabels.length; i++) {
             RenderedTextBlock label = PixelScene.renderTextBlock("", 5);
             label.camera = Camera.main;
@@ -1771,7 +1785,7 @@ public final class RustFpsScene extends PixelScene {
         if (!target.label.equals(interactionLabel.text())) {
             interactionLabel.text(target.label);
         }
-        FpsHudLayout.Rect button = FpsHudLayout.INTERACT;
+        FpsHudLayout.Rect button = controls().interact;
         float uiWidth = Camera.main.width;
         float uiHeight = Camera.main.height;
         float buttonWidth = button.w(uiWidth);
@@ -2736,6 +2750,7 @@ public final class RustFpsScene extends PixelScene {
             markEarlyFrame("simulation begin");
             bridge.setTavernImpairment(Dungeon.hero == null ? 0 : Dungeon.hero.tavernStrength());
             bridge.setTavernRollScale(SPDSettings.screenShake() / 4f);
+            FpsHudLayout.Controls previousLayout = controls();
             bridge.step(inCabin ? 0f : Game.elapsed, forward, right,
                     lookDeltaX, lookDeltaY, leanAxis, sprint, fire, reload,
                     flashlightToggle, weaponSwitch, jump, canFallThroughCampaignChasm(), parry, lift, shelf,
@@ -2777,6 +2792,10 @@ public final class RustFpsScene extends PixelScene {
             }
             hasValidFpsFrame = true;
             markEarlyFrame("simulation and mesh snapshots complete");
+            if (previousLayout != controls()) {
+                int oldPointer = fireInput.changeLayout();
+                if (touchInput != null) touchInput.consumePointer(oldPointer);
+            }
             fireInput.afterFrame((int)state[RustFpsBridge.FIXED_STEPS]);
             if (!fireAllowed || state[RustFpsBridge.PLAYER_ALIVE] < 0.5f) {
                 fireInput.clear();
@@ -3205,8 +3224,6 @@ public final class RustFpsScene extends PixelScene {
         private boolean movementSprinting;
         private int carPedalPointer = -1;
         private int carSteerPointer = -1;
-        private int lookPointer = -1;
-        private int firePointer = -1;
         private float movementOriginX, movementOriginY;
         private float lookLastX, lookLastY;
         private float fireLastX, fireLastY;
@@ -3312,12 +3329,13 @@ public final class RustFpsScene extends PixelScene {
                 }
                 return true;
             }
-            if (FpsHudLayout.EXIT.contains(screenX, screenY, width, height)) {
+            FpsHudLayout.Controls pads = controls();
+            if (pads.exit.contains(screenX, screenY, width, height)) {
                 consumePointer(pointer);
                 leaveMode();
                 return true;
             }
-            if (FpsHudLayout.PACK.contains(screenX, screenY, width, height)) {
+            if (pads.pack.contains(screenX, screenY, width, height)) {
                 consumePointer(pointer);
                 setInventoryOpen(!inventoryOpen);
                 return true;
@@ -3335,47 +3353,42 @@ public final class RustFpsScene extends PixelScene {
                 return true;
             }
 
-            if (canResetShop() && FpsHudLayout.RESET_SHOP.contains(screenX, screenY, width, height)) {
+            if (canResetShop() && pads.reset.contains(screenX, screenY, width, height)) {
                 resetShelvesPressed = true;
                 consumePointer(pointer);
                 return true;
             }
             if ((throwStack != null || bridge.throwVisible())
-                    && FpsHudLayout.THROW.contains(screenX, screenY, width, height)) {
+                    && pads.grenade.contains(screenX, screenY, width, height)) {
                 throwPressed = true;
                 consumePointer(pointer);
                 return true;
             }
-            if (showParry() && FpsHudLayout.PARRY.contains(screenX, screenY, width, height)) {
+            if (showParry() && pads.parry.contains(screenX, screenY, width, height)) {
                 parryPressed = true;
                 consumePointer(pointer);
                 return true;
             }
-            if (FpsHudLayout.JUMP.contains(screenX, screenY, width, height)) {
+            if (pads.jump.contains(screenX, screenY, width, height)) {
                 jumpPressed = true;
                 consumePointer(pointer);
                 return true;
             }
-            if (FpsHudLayout.FIRE.contains(screenX, screenY, width, height)) {
-                if (firePointer == -1) {
-                    firePointer = pointer;
+            if (pads.primary.contains(screenX, screenY, width, height)) {
+                if (fireInput.touchDown(pointer, !pads.blade)) {
                     fireLastX = screenX;
                     fireLastY = screenY;
-                    // A thumb can fire and look in one gesture. A dedicated look
-                    // finger can take over without stopping automatic fire.
-                    if (lookPointer == -1) {
-                        lookPointer = pointer;
+                    if (fireInput.lookPointer() == pointer) {
                         lookLastX = screenX;
                         lookLastY = screenY;
                     }
-                    fireInput.touchDown();
                 } else {
                     consumePointer(pointer);
                 }
                 return true;
             }
 
-            if (FpsHudLayout.INTERACT.contains(screenX, screenY, width, height)) {
+            if (pads.interact.contains(screenX, screenY, width, height)) {
                 int transitionCell = campaignTransitionTargetCell();
                 if (transitionCell >= 0) {
                     consumePointer(pointer);
@@ -3389,7 +3402,7 @@ public final class RustFpsScene extends PixelScene {
                 }
                 // With no context action, this area remains usable for looking.
             }
-            if (FpsHudLayout.LEAN_LEFT.contains(screenX, screenY, width, height)) {
+            if (pads.leanLeft.contains(screenX, screenY, width, height)) {
                 if (leanLeftPointer == -1) {
                     leanLeftHeld = true;
                     leanLeftPointer = pointer;
@@ -3397,7 +3410,7 @@ public final class RustFpsScene extends PixelScene {
                 consumePointer(pointer);
                 return true;
             }
-            if (FpsHudLayout.LEAN_RIGHT.contains(screenX, screenY, width, height)) {
+            if (pads.leanRight.contains(screenX, screenY, width, height)) {
                 if (leanRightPointer == -1) {
                     leanRightHeld = true;
                     leanRightPointer = pointer;
@@ -3405,17 +3418,17 @@ public final class RustFpsScene extends PixelScene {
                 consumePointer(pointer);
                 return true;
             }
-            if (FpsHudLayout.LIGHT.contains(screenX, screenY, width, height)) {
+            if (pads.light.contains(screenX, screenY, width, height)) {
                 flashlightTogglePressed = true;
                 consumePointer(pointer);
                 return true;
             }
-            if (FpsHudLayout.SWITCH.contains(screenX, screenY, width, height)) {
+            if (pads.swap.contains(screenX, screenY, width, height)) {
                 weaponSwitchPressed = true;
                 consumePointer(pointer);
                 return true;
             }
-            if (FpsHudLayout.RELOAD.contains(screenX, screenY, width, height)) {
+            if (pads.secondary.contains(screenX, screenY, width, height)) {
                 reloadPressed = true;
                 consumePointer(pointer);
                 return true;
@@ -3436,8 +3449,7 @@ public final class RustFpsScene extends PixelScene {
                 moveRight = 0.0f;
                 return true;
             }
-            if (rightLookZone && (lookPointer == -1 || lookPointer == firePointer)) {
-                lookPointer = pointer;
+            if (rightLookZone && fireInput.startLook(pointer)) {
                 lookLastX = screenX;
                 lookLastY = screenY;
                 return true;
@@ -3488,12 +3500,12 @@ public final class RustFpsScene extends PixelScene {
                 moveForward = clamp(forwardTravel, -1.0f, 1.0f);
                 handled = true;
             }
-            if (pointer == firePointer) {
+            if (pointer == fireInput.attackPointer()) {
                 fireLastX = screenX;
                 fireLastY = screenY;
                 handled = true;
             }
-            if (pointer == lookPointer) {
+            if (pointer == fireInput.lookPointer()) {
                 lookDeltaX += screenX - lookLastX;
                 lookDeltaY += screenY - lookLastY;
                 lookLastX = screenX;
@@ -3562,20 +3574,12 @@ public final class RustFpsScene extends PixelScene {
                 moveRight = 0.0f;
                 handled = true;
             }
-            if (pointer == lookPointer) {
-                if (firePointer != -1 && firePointer != pointer) {
-                    lookPointer = firePointer;
+            boolean liftedLook = pointer == fireInput.lookPointer();
+            if (fireInput.touchUp(pointer, cancelled)) {
+                if (liftedLook && fireInput.lookPointer() != -1) {
                     lookLastX = fireLastX;
                     lookLastY = fireLastY;
-                } else {
-                    lookPointer = -1;
                 }
-                handled = true;
-            }
-            if (pointer == firePointer) {
-                firePointer = -1;
-                fireInput.touchUp(cancelled);
-                if (lookPointer == pointer) lookPointer = -1;
                 handled = true;
             }
             return handled;
@@ -3585,8 +3589,6 @@ public final class RustFpsScene extends PixelScene {
             carPedalPointer = carSteerPointer = -1;
             movementPointer = -1;
             movementSprinting = false;
-            lookPointer = -1;
-            firePointer = -1;
             movementOriginX = movementOriginY = 0.0f;
             lookLastX = lookLastY = 0.0f;
             fireLastX = fireLastY = 0.0f;
@@ -3616,7 +3618,7 @@ public final class RustFpsScene extends PixelScene {
         private final Texture wolfHealthIcon;
         private final Color healthColor = new Color();
         private final FpsHudText hudText = new FpsHudText();
-        private final FpsHudLayout.Rect feedbackLane = new FpsHudLayout.Rect(0.25f, 0.175f, 0.50f, 0.085f);
+        private final FpsHudLayout.Rect bossLane = new FpsHudLayout.Rect(0.24f, 0.175f, 0.52f, 0.085f);
         private final FpsHudLayout.Rect[] slotBoxes = new FpsHudLayout.Rect[QuickSlot.SIZE];
         private final String[] slotNumbers = new String[QuickSlot.SIZE];
         private final boolean[] slotEquipped = new boolean[QuickSlot.SIZE];
@@ -3905,14 +3907,18 @@ public final class RustFpsScene extends PixelScene {
         }
 
         private void drawMenuButtons(float width, float height) {
+            FpsHudLayout.Controls pads = controls();
             shapes.begin(ShapeRenderer.ShapeType.Filled);
-            drawActionButton(shapes, FpsHudLayout.PACK, width, height, inventoryOpen, false);
-            drawActionButton(shapes, FpsHudLayout.EXIT, width, height, false, false);
+            drawActionButton(shapes, pads.pack, width, height, inventoryOpen, false);
+            drawActionButton(shapes, pads.exit, width, height, false, false);
             shapes.end();
             batch.begin();
             font.setColor(0.89f, 0.86f, 0.78f, 1.0f);
-            drawLabel(batch, font, inventoryOpen ? "CLOSE" : "PACK", FpsHudLayout.PACK, width, height);
-            drawLabel(batch, font, "2D", FpsHudLayout.EXIT, width, height);
+            float scale = font.getData().scaleX;
+            if (pads.blade) font.getData().setScale(Math.min(scale * .8f, width / 855f));
+            drawLabel(batch, font, inventoryOpen ? "CLOSE" : "PACK", pads.pack, width, height);
+            drawLabel(batch, font, "2D", pads.exit, width, height);
+            if (pads.blade) font.getData().setScale(scale);
             batch.end();
         }
 
@@ -3974,20 +3980,45 @@ public final class RustFpsScene extends PixelScene {
             weaponReadout.visible = true;
         }
 
+        private float captionWidth, captionHeight;
+        private final com.badlogic.gdx.graphics.g2d.GlyphLayout bladeHp =
+                new com.badlogic.gdx.graphics.g2d.GlyphLayout();
+
+        private void bladeCaption(int index, FpsHudLayout.Rect pad, String text, boolean resized) {
+            RenderedTextBlock label = bladeLabels[index];
+            if (resized || !text.equals(label.text())) {
+                // Fit each localized caption once, keeping even a long heavy
+                // strike label on one line below its icon.
+                label.text(text);
+                label.zoom(1f);
+                float w = pad.w(captionWidth), h = pad.h(captionHeight);
+                label.zoom(Math.min(.91f * w / Math.max(1f, label.width()),
+                        .205f * h / Math.max(1f, label.height())));
+                label.setPos(pad.x(captionWidth) + (w - label.width()) * .5f,
+                        pad.top * captionHeight + h * .785f - label.height() * .5f);
+            }
+            label.visible = true;
+        }
+
         private int lastFps = -1;
         private String fpsText = "";
 
         private void drawHud(float width, float height, float[] state,
                 int transitionCell, boolean interaction) {
-            FpsHudLayout.Rect plate = FpsHudLayout.STATUS;
+            FpsHudLayout.Controls pads = controls();
+            boolean blade = pads.blade;
+            FpsHudLayout.Rect plate = pads.status;
             float uiScale = Math.max(1.0f, height / 360.0f);
             float plateX = plate.x(width);
             float plateY = plate.bottom(height);
             float plateH = plate.h(height);
             float gap = 5.0f * uiScale;
-            float portrait = Math.min(plateH - 2.0f * gap, plate.w(width) * 0.32f);
+            float portrait = blade ? Math.min(plateH * .39f, plate.w(width) * .25f)
+                    : Math.min(plateH - 2.0f * gap, plate.w(width) * 0.32f);
             float textX = plateX + portrait + 2.0f * gap;
             float readoutWidth = Math.max(1.0f, plateX + plate.w(width) - gap - textX);
+            float barX = blade ? plateX + gap : textX;
+            float barWidth = blade ? plate.w(width) - 2f * gap : readoutWidth;
             float barY = plateY + gap;
             float barH = Math.max(2.0f, 3.0f * uiScale);
             int hp = Math.max(0, (int)state[RustFpsBridge.PLAYER_HP]);
@@ -3998,40 +4029,48 @@ public final class RustFpsScene extends PixelScene {
                     & RustFpsBridge.EVENT_WEAPON_JAMMED) != 0);
             boolean light = state[RustFpsBridge.FLASHLIGHT_ON] > 0.5f;
             int magazine = (int)state[RustFpsBridge.MAGAZINE];
-            boolean blade = (int)state[RustFpsBridge.ACTIVE_WEAPON] == RustFpsBridge.BERSERK;
             int parryState = (int)state[RustFpsBridge.PARRY_STATUS];
 
             shapes.begin(ShapeRenderer.ShapeType.Filled);
             drawCrosshair(width, height);
             drawMovementHint(width, height);
-            drawActionButton(shapes, FpsHudLayout.LEAN_LEFT, width, height, false, leanLeftHeld);
-            drawActionButton(shapes, FpsHudLayout.LEAN_RIGHT, width, height, false, leanRightHeld);
-            drawActionButton(shapes, FpsHudLayout.SWITCH, width, height, false, weaponSwitchPressed);
-            drawActionButton(shapes, FpsHudLayout.LIGHT, width, height, false, light);
-            drawActionButton(shapes, FpsHudLayout.RELOAD, width, height,
-                    blade ? parryState == 0 : jammed || magazine <= 5, reloading);
-            drawActionButton(shapes, FpsHudLayout.FIRE, width, height,
-                    !blade || parryState == 0, fireInput.touchHeld());
-            if (showParry()) {
-                drawActionButton(shapes, FpsHudLayout.PARRY, width, height,
-                        parryState >= 1 && parryState <= 4, parryState == 2 || parryState == 4);
-                String[] labels = blade ? bladeParryLabels : parryLabels;
-                int cue = parryState >= 0 && parryState < labels.length ? parryState : 0;
-                positionOverlayLabel(5, labels[cue], FpsHudLayout.PARRY);
+            drawActionButton(shapes, pads.leanLeft, width, height, false, leanLeftHeld);
+            drawActionButton(shapes, pads.leanRight, width, height, false, leanRightHeld);
+            drawActionButton(shapes, pads.swap, width, height, false, weaponSwitchPressed);
+            drawActionButton(shapes, pads.light, width, height, false, light);
+            if (blade) {
+                FpsBladeHud.draw(shapes, pads, width, height, parryState,
+                        state[RustFpsBridge.BLADE_PROGRESS], fireInput.touchHeld());
+                boolean resized = captionWidth != Camera.main.width || captionHeight != Camera.main.height;
+                captionWidth = Camera.main.width;
+                captionHeight = Camera.main.height;
+                int cue = parryState >= 0 && parryState < bladeParryLabels.length ? parryState : 0;
+                bladeCaption(0, pads.parry, bladeParryLabels[cue], resized);
+                bladeCaption(1, pads.secondary, bladeHeavy, resized);
+                bladeCaption(2, pads.primary, bladeSweep, resized);
+            } else {
+                drawActionButton(shapes, pads.secondary, width, height, jammed || magazine <= 5, reloading);
+                drawActionButton(shapes, pads.primary, width, height, true, fireInput.touchHeld());
+                if (showParry()) {
+                    drawActionButton(shapes, pads.parry, width, height,
+                            parryState >= 1 && parryState <= 4, parryState == 2 || parryState == 4);
+                    int cue = parryState >= 0 && parryState < parryLabels.length ? parryState : 0;
+                    positionOverlayLabel(5, parryLabels[cue], pads.parry);
+                }
             }
-            if (canResetShop()) drawActionButton(shapes, FpsHudLayout.RESET_SHOP,
+            if (canResetShop()) drawActionButton(shapes, pads.reset,
                     width, height, false, resetShelvesPressed);
             if (throwStack != null || bridge.throwVisible()) drawActionButton(shapes,
-                    FpsHudLayout.THROW, width, height, false, bridge.throwVisible());
-            drawActionButton(shapes, FpsHudLayout.JUMP, width, height, false,
+                    pads.grenade, width, height, false, bridge.throwVisible());
+            drawActionButton(shapes, pads.jump, width, height, false,
                     state[RustFpsBridge.PLAYER_GROUNDED] < 0.5f);
             if (interaction) {
-                drawActionButton(shapes, FpsHudLayout.INTERACT, width, height, true, false);
+                drawActionButton(shapes, pads.interact, width, height, true, false);
             }
             shapes.setColor(0.018f, 0.020f, 0.022f, 0.87f);
             shapes.rect(plateX, plateY, plate.w(width), plateH);
             shapes.setColor(0.25f, 0.24f, 0.20f, 1.0f);
-            shapes.rect(textX, barY, readoutWidth, barH);
+            shapes.rect(barX, barY, barWidth, barH);
             if (healthRatio >= 0.5f) {
                 healthColor.set(0.68f, 0.45f, 0.09f, 1.0f)
                         .lerp(0.16f, 0.65f, 0.37f, 1.0f, (healthRatio - 0.5f) * 2.0f);
@@ -4040,7 +4079,7 @@ public final class RustFpsScene extends PixelScene {
                         .lerp(0.68f, 0.45f, 0.09f, 1.0f, healthRatio * 2.0f);
             }
             shapes.setColor(healthColor);
-            shapes.rect(textX, barY, readoutWidth * healthRatio, barH);
+            shapes.rect(barX, barY, barWidth * healthRatio, barH);
             if (damageFlashSeconds > 0.0f) {
                 shapes.setColor(0.48f, 0.055f, 0.035f, Math.min(0.34f, damageFlashSeconds * 0.75f));
                 shapes.rect(0.0f, 0.0f, 5.0f * uiScale, height);
@@ -4050,18 +4089,22 @@ public final class RustFpsScene extends PixelScene {
 
             batch.begin();
             if (wolfHealthIcon != null) {
-                batch.draw(wolfHealthIcon, plateX + gap, plateY + (plateH - portrait) * 0.5f,
-                        portrait, portrait);
+                batch.draw(wolfHealthIcon, plateX + gap,
+                        plateY + plateH * (blade ? .725f : .5f) - portrait * .5f, portrait, portrait);
             }
             font.setColor(0.91f, 0.89f, 0.81f, 1.0f);
-            drawLabel(batch, font, hudText.counter("HP", hp, maxHp, false),
-                    textX, plateY + plateH * 0.82f, readoutWidth, Align.left);
+            CharSequence hpText = hudText.counter("HP", hp, maxHp, false);
+            if (blade) {
+                bladeHp.setText(font, hpText);
+                font.getData().setScale(uiScale * Math.min(1f, readoutWidth / Math.max(1f, bladeHp.width)));
+            }
+            drawLabel(batch, font, hpText, textX, plateY + plateH * .82f, readoutWidth, Align.left);
             int reserve = (int)state[RustFpsBridge.RESERVE_AMMO];
             font.getData().setScale(uiScale * 0.80f);
             if (blade || (int)state[RustFpsBridge.ACTIVE_WEAPON] == RustFpsBridge.JACK_THE_RIPPER) {
-                showWeaponReadout(blade, magazine, reserve, textX / width,
+                showWeaponReadout(blade, magazine, reserve, barX / width,
                         1f - (plateY + plateH * 0.36f) / height,
-                        readoutWidth / width, plateH * 0.23f / height);
+                        barWidth / width, plateH * 0.23f / height);
             } else {
                 String weaponName;
                 switch ((int)state[RustFpsBridge.ACTIVE_WEAPON]) {
@@ -4089,37 +4132,34 @@ public final class RustFpsScene extends PixelScene {
             }
             if (activeDebuffs.length() > 0) {
                 font.setColor(0.96f, 0.54f, 0.27f, 1.0f);
-                drawLabel(batch, font, activeDebuffs, plateX, height * 0.808f,
-                        width * 0.32f, Align.left);
+                drawLabel(batch, font, activeDebuffs, blade ? width * .024f : plateX,
+                        height * (blade ? .742f : .808f), width * .32f, Align.left);
             }
 
             font.setColor(0.83f, 0.81f, 0.75f, 1.0f);
-            drawLabel(batch, font, "LEAN L", FpsHudLayout.LEAN_LEFT, width, height);
-            drawLabel(batch, font, "LEAN R", FpsHudLayout.LEAN_RIGHT, width, height);
-            if (canResetShop()) drawLabel(batch, font, "RESET", FpsHudLayout.RESET_SHOP, width, height);
+            if (blade) font.getData().setScale(Math.min(uiScale * .80f, width / 855f));
+            drawLabel(batch, font, "LEAN L", pads.leanLeft, width, height);
+            drawLabel(batch, font, "LEAN R", pads.leanRight, width, height);
+            if (canResetShop()) drawLabel(batch, font, "RESET", pads.reset, width, height);
             if (throwStack != null || bridge.throwVisible()) {
                 drawLabel(batch, font, hudText.begin().append("F-1 ").append(throwStack == null ? 0 : throwStack.quantity()),
-                        FpsHudLayout.THROW, width, height);
+                        pads.grenade, width, height);
             }
-            drawLabel(batch, font, "SWITCH", FpsHudLayout.SWITCH, width, height);
-            drawLabel(batch, font, light ? "LIGHT ON" : "LIGHT OFF", FpsHudLayout.LIGHT, width, height);
+            drawLabel(batch, font, "SWITCH", pads.swap, width, height);
+            drawLabel(batch, font, blade ? "LIGHT" : light ? "LIGHT ON" : "LIGHT OFF",
+                    pads.light, width, height);
             CharSequence reloadText = reloading
                     ? hudText.begin().append((int)(state[RustFpsBridge.RELOAD_PROGRESS] * 100.0f)).append('%')
                     : "RELOAD";
-            if (blade) {
-                positionOverlayLabel(3, bladeHeavy, FpsHudLayout.RELOAD);
-                positionOverlayLabel(4, bladeSweep, FpsHudLayout.FIRE);
-            } else {
-                drawLabel(batch, font, reloadText, FpsHudLayout.RELOAD, width, height);
-            }
+            if (!blade) drawLabel(batch, font, reloadText, pads.secondary, width, height);
             if (transitionCell >= 0) {
                 drawLabel(batch, font, transitionActionLabel(Dungeon.level.getTransition(transitionCell)),
-                        FpsHudLayout.INTERACT, width, height);
+                        pads.interact, width, height);
             }
             font.getData().setScale(uiScale);
             font.setColor(0.96f, 0.86f, 0.65f, 1.0f);
-            if (!blade) drawLabel(batch, font, "FIRE", FpsHudLayout.FIRE, width, height);
-            drawLabel(batch, font, "JUMP", FpsHudLayout.JUMP, width, height);
+            if (!blade) drawLabel(batch, font, "FIRE", pads.primary, width, height);
+            drawLabel(batch, font, "JUMP", pads.jump, width, height);
 
             if (bridge.profileLine() != null) {
                 int fps = Gdx.graphics.getFramesPerSecond();
@@ -4128,15 +4168,16 @@ public final class RustFpsScene extends PixelScene {
                     fpsText = fps + " FPS";
                 }
                 font.setColor(0.55f, 1f, 0.84f, 1f);
-                font.getData().setScale(uiScale * 0.76f);
-                drawLabel(batch, font, fpsText, width * 0.024f, height * 0.74f, width * 0.32f, Align.left);
-                drawLabel(batch, font, bridge.profileLine(), width * 0.024f, height * 0.70f, width * 0.36f, Align.left);
+                float offset = blade ? .062f : 0f;
+                font.getData().setScale(uiScale * (blade ? .66f : .76f));
+                drawLabel(batch, font, fpsText, width * .024f, height * (.74f - offset), width * .32f, Align.left);
+                drawLabel(batch, font, bridge.profileLine(), width * .024f, height * (.70f - offset), width * 0.36f, Align.left);
                 if (bridge.nativeLine() != null) {
-                    drawLabel(batch, font, bridge.nativeLine(), width * 0.024f, height * 0.66f, width * 0.36f, Align.left);
+                    drawLabel(batch, font, bridge.nativeLine(), width * .024f, height * (.66f - offset), width * 0.36f, Align.left);
                 }
                 if (bridge.renderLine() != null) {
-                    drawLabel(batch, font, bridge.renderLine(), width * 0.024f, height * 0.62f, width * 0.43f, Align.left);
-                    drawLabel(batch, font, bridge.meshLine(), width * 0.024f, height * 0.58f, width * 0.43f, Align.left);
+                    drawLabel(batch, font, bridge.renderLine(), width * .024f, height * (.62f - offset), width * 0.43f, Align.left);
+                    drawLabel(batch, font, bridge.meshLine(), width * .024f, height * (.58f - offset), width * 0.43f, Align.left);
                 }
                 font.getData().setScale(uiScale);
                 font.setColor(0.96f, 0.86f, 0.65f, 1.0f);
@@ -4152,7 +4193,7 @@ public final class RustFpsScene extends PixelScene {
                 String key = bossRayWarning ? (bossRayDanger ? "boss_ray_danger" : "boss_ray_charge")
                         : "boss_goo_charge";
                 positionOverlayLabel(6, Messages.get(RustFpsScene.class, key),
-                        new FpsHudLayout.Rect(0.24f, 0.175f, 0.52f, 0.085f));
+                        blade ? pads.feedback : bossLane);
             }
 
             // A single transient status lane avoids stacking warnings and feedback.
@@ -4165,7 +4206,7 @@ public final class RustFpsScene extends PixelScene {
             } else if (!bossRayWarning && !gooChargeWarning
                     && fpsHudFeedback != null && fpsHudFeedbackSeconds > 0.0f) {
                 positionOverlayLabel(6, fpsHudFeedback,
-                        feedbackLane);
+                        pads.feedback);
             } else if (magazine <= 5 && reserve > 0) {
                 message = magazine <= 0 ? "MAGAZINE EMPTY" : "LOW AMMO";
             }

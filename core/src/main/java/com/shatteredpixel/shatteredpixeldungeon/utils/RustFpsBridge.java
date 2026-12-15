@@ -149,6 +149,10 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int CHROMATIC_ABERRATION = 27;
     public static final int SCANLINE_STRENGTH = 28;
     public static final int RELOAD_PROGRESS = 29;
+    /** Slot-specific progress on the same channel, only when ACTIVE_WEAPON is BERSERK. */
+    public static final int BLADE_PROGRESS = RELOAD_PROGRESS;
+    public static final int BLADE_SWEEP = 6;
+    public static final int BLADE_HEAVY = 7;
     public static final int EVENT_FLAGS = 30;
 
     public static final int EVENT_SHOT = 1;

@@ -12,6 +12,9 @@ final class FpsHudLayoutTest {
         checkHealthIcon(Path.of(args[0]));
         checkFireInput();
         checkTouchSprint();
+        checkIndependentTouches();
+        check(1536, 691); // Berserk on the owner's phone
+        check(2400, 1080);
         check(2048, 921); // screenshot / roughly 20:9
         check(1280, 720);
         check(480, 360); // compact 4:3 landscape
@@ -38,8 +41,8 @@ final class FpsHudLayoutTest {
 
     private static void checkFireInput() {
         FpsFireInput fire = new FpsFireInput();
-        fire.touchDown();
-        fire.touchUp(false);
+        fire.touchDown(0, true);
+        fire.touchUp(0, false);
         expect(fire.active(false) && !fire.touchHeld(), "short tap lost before rendering");
 
         fire.afterFrame(0);
@@ -48,14 +51,14 @@ final class FpsHudLayoutTest {
         fire.afterFrame(1);
         expect(!fire.active(false), "released tap remained after a fixed tick");
 
-        fire.touchDown();
+        fire.touchDown(0, true);
         fire.afterFrame(8);
         expect(fire.active(false), "held trigger broke after catch-up ticks");
-        fire.touchUp(false);
+        fire.touchUp(0, false);
         expect(!fire.active(false), "released hold should stop firing");
 
-        fire.touchDown();
-        fire.touchUp(true);
+        fire.touchDown(0, true);
+        fire.touchUp(0, true);
         expect(!fire.active(false), "cancelled touch left a pending shot");
 
         fire.queuePress();
@@ -64,6 +67,68 @@ final class FpsHudLayoutTest {
         fire.clear();
         expect(!fire.active(false), "closing or leaving gameplay leaked a queued shot");
         expect(fire.active(true), "held keyboard still needs to fire");
+    }
+
+    private static void checkIndependentTouches() {
+        FpsFireInput input = new FpsFireInput();
+        // Thumb 0 is moving. Index 2 starts a sweep before thumb 1 touches down.
+        expect(input.touchDown(2, false) && input.lookPointer() == -1, "sweep took camera");
+        expect(input.startLook(1) && !input.startLook(3), "camera ownership");
+        expect(!input.touchUp(3, false) && !input.touchUp(0, false), "guard or movement stole a touch");
+        expect(!input.touchDown(3, false), "second index replaced held sweep");
+        expect(input.lookPointer() == 1 && input.attackPointer() == 2, "independent fingers");
+        expect(input.touchUp(1, false) && input.lookPointer() == -1, "camera returned to sweep");
+        expect(input.startLook(0), "thumb could not re-engage");
+        expect(input.changeLayout() == 2 && !input.active(false), "sweep leaked into next weapon");
+        expect(input.lookPointer() == 0 && !input.touchUp(2, false), "look lost on switch");
+        expect(input.touchDown(1, true) && input.lookPointer() == 0, "gun stole active look");
+        expect(input.touchUp(0, false) && input.lookPointer() == 1, "gun did not resume aiming");
+        expect(input.startLook(2) && input.lookPointer() == 2, "look takeover broken");
+        expect(input.touchUp(2, true) && input.lookPointer() == 1, "cancelled look lost gun aim");
+        input.changeLayout();
+        expect(!input.active(false) && input.lookPointer() == -1, "gun touch became a sweep");
+        expect(input.touchDown(0, true) && input.lookPointer() == 0, "gun no longer aims on press");
+        input.clear();
+        expect(input.startLook(1) && input.touchDown(2, false), "look first");
+        expect(input.touchUp(2, true) && !input.active(false) && input.lookPointer() == 1, "cancelled sweep");
+        input.clear();
+        expect(!input.active(false) && input.lookPointer() == -1, "stale pointer on resume");
+    }
+
+    private static void checkBlade(float width, float height) {
+        FpsHudLayout.Controls pads = FpsHudLayout.onFoot(true);
+        FpsHudLayout.Rect[] gameplay = {
+                pads.status, FpsHudLayout.ALPHA_CREDIT, FpsHudLayout.ALPHA_CONTACTS, pads.feedback,
+                pads.pack, pads.exit, pads.leanLeft, pads.leanRight, pads.swap, pads.grenade, pads.reset,
+                pads.parry, pads.jump, pads.light, pads.interact, pads.secondary, pads.primary,
+                FpsHudLayout.QUICK_SLOTS
+        };
+        checkSeparated(gameplay, width, height);
+        for (FpsHudLayout.Rect rect : gameplay) {
+            expect(!rect.contains(.15f * width, .79f * height, width, height), "stick obstructed");
+            expect(!rect.contains(.5f * width, .5f * height, width, height), "aim obstructed");
+            for (float x = .51f; x < .84f; x += .02f) {
+                for (float y = .45f; y < .87f; y += .02f) {
+                    expect(!rect.contains(x * width, y * height, width, height), "right thumb obstructed");
+                }
+            }
+        }
+        for (FpsHudLayout.Rect key : new FpsHudLayout.Rect[] {pads.parry, pads.primary, pads.secondary}) {
+            expect(key.top >= .03f && key.top + key.height <= .25f, "index finger reach");
+            expect(key.w(width) >= 50 && key.h(height) >= 60, "blade target too small");
+        }
+        expect(pads.parry.left < .1f && pads.primary.left > .80f && pads.secondary.left > .7f,
+                "wrong hand assignment");
+        expect(pads.exit.top >= .875f && pads.pack.top >= .875f, "menu overlaps the backpack");
+        FpsHudLayout.Controls normal = FpsHudLayout.onFoot(false);
+        expect(normal.primary == FpsHudLayout.FIRE && normal.secondary == FpsHudLayout.RELOAD
+                && normal.parry == FpsHudLayout.PARRY && normal.grenade == FpsHudLayout.THROW
+                && normal.leanLeft == FpsHudLayout.LEAN_LEFT && normal.leanRight == FpsHudLayout.LEAN_RIGHT
+                && normal.swap == FpsHudLayout.SWITCH && normal.light == FpsHudLayout.LIGHT
+                && normal.jump == FpsHudLayout.JUMP && normal.interact == FpsHudLayout.INTERACT
+                && normal.reset == FpsHudLayout.RESET_SHOP && normal.pack == FpsHudLayout.PACK
+                && normal.exit == FpsHudLayout.EXIT && normal.status == FpsHudLayout.STATUS,
+                "normal layout changed");
     }
 
     private static void check(float width, float height) {
@@ -79,6 +144,7 @@ final class FpsHudLayoutTest {
         };
         checkSeparated(gameplay, width, height);
         checkSeparated(radioButtons, width, height);
+        checkBlade(width, height);
         checkPack(width, height);
         checkDriving(width, height);
         checkJukebox(width, height);
