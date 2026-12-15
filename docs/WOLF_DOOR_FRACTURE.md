@@ -35,3 +35,7 @@ changes are present yet.
 ## World adapter and compact state
 
 `door_fracture_world::PanelPose` mirrors the animated GLES door's transform, including raised floors, both axes and the slide offset. Inverse ray transformation preserves world ray distance. `FracturedPanel` caches local mesh data by revision; opening a panel only changes its transform. `DoorFracture::encode_stages` emits 24 bytes per panel and `restore_stages` validates atomically. These are tested Rust interfaces, not yet wired to the campaign save owner or FPS session. The existing door frame remains a separate mesh and needs independent collision integration.
+
+## Session visual integration (draft)
+
+Normal closed wooden doors on live branch-zero sewer depths 1–4 now receive session-local fracture contacts from confirmed world impacts. One confirmed panel contact per volley for now. A separate revisioned JNI buffer feeds cached damaged-panel VBOs; the static frame and shared intact panel are unchanged. Max 16 damaged panels per session. This experimental slice does not yet allow a ballistic ray through the visible hole, remove walking collision, persist across session reload, or emit debris. Legacy 2D and protected doors are deliberately unchanged. Do not merge or release this partial integration; collision parity and persistence are required.

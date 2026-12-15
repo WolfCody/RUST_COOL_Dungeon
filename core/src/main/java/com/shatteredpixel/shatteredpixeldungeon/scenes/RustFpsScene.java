@@ -3506,7 +3506,7 @@ public final class RustFpsScene extends PixelScene {
                     markEarlyFrame("GPU render begin");
                     gpuRenderer.render(state, bridge.worldMeshVertices(), bridge.worldBounds(),
                             bridge.ak47GpuVertices(),
-                            bridge.doorPanelData(), bridge.carVertices(), currentItemSpriteIds,
+                            bridge.doorPanelData(), bridge.fractureMeshData(), bridge.carVertices(), currentItemSpriteIds,
                             activeLevelSnapshot == null ? 0 : activeLevelSnapshot.width,
                             activeLevelSnapshot == null ? null : activeLevelSnapshot.wallTexturePath,
                             activeLevelSnapshot == null ? null : activeLevelSnapshot.waterTexturePath, stats);

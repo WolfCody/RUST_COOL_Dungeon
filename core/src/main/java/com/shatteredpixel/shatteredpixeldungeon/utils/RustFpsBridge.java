@@ -207,6 +207,8 @@ public final class RustFpsBridge implements AutoCloseable {
     public int carVertices() { return carVertices; }
     private float[] doorPanelData;
     private long doorPanelVersion = -1L;
+    private long fractureRevision = -1L;
+    private float[] fractureMeshData = new float[0];
     private long worldMeshRevision;
     private final float[] ak47GpuVertices;
     private final String[] backpackNames;
@@ -282,6 +284,7 @@ public final class RustFpsBridge implements AutoCloseable {
             throw new IllegalStateException("Rust door panel transform snapshot failed");
         }
         doorPanelVersion = initialDoorVersion;
+        refreshFractureMeshData();
 
         RuntimeDiagnostics.mark("RustFpsBridge: copy initial world mesh");
         try {
@@ -355,6 +358,10 @@ public final class RustFpsBridge implements AutoCloseable {
 
     public float[] worldMeshVertices() {
         return worldMeshVertices;
+    }
+
+    public float[] fractureMeshData() {
+        return fractureMeshData;
     }
 
     public float[] doorPanelData() {
@@ -453,6 +460,16 @@ public final class RustFpsBridge implements AutoCloseable {
             throw new IllegalStateException("Updated Rust door panel transform copy failed");
         }
         doorPanelVersion = version;
+        refreshFractureMeshData();
+    }
+
+    private void refreshFractureMeshData() {
+        long revision = nativeFractureRevision(handle);
+        if (revision < 0 || revision == fractureRevision) return;
+        float[] data = nativeFractureMeshData(handle);
+        if (data == null) throw new IllegalStateException("Rust fracture mesh copy failed");
+        fractureMeshData = data;
+        fractureRevision = revision;
     }
 
     private void refreshWorldMesh(long revision) {
@@ -768,6 +785,8 @@ public final class RustFpsBridge implements AutoCloseable {
             int[] staticOccupiedCells, int[] tileTypes, int[] enemyData, int[] itemData,
             int[] backpackData, String backpackNames, float[] playerStatusEffects, boolean live);
     private static native int nativeAk47TriangleCount();
+    private static native long nativeFractureRevision(long handle);
+    private static native float[] nativeFractureMeshData(long handle);
     private static native long nativeDoorPanelVersion(long handle);
     private static native boolean nativeCopyDoorPanelData(long handle, float[] output);
     private static native int nativeWorldMeshVertexCount(long handle);

@@ -29,6 +29,7 @@ use dungeon_render::billboard::{
     rat_billboard_vertices, rat_shadow_vertices, BILLBOARD_VERTEX_FLOATS,
 };
 use dungeon_render::camera::{CameraEffects, CameraPose, Vec3 as CameraVec3};
+use dungeon_render::door_fracture_world::{FracturedPanel, PanelPose};
 use dungeon_render::raycast::{GridRaycaster, RaycastError};
 use dungeon_render::viewmodel::{
     bodycam_viewmodel_transform_for, fps_viewmodel_triangle_count, render_selected_viewmodel_gpu,
@@ -37,7 +38,7 @@ use dungeon_render::viewmodel::{
 };
 use dungeon_render::world_mesh::{build_campaign_grid_mesh_with_roof, WorldMesh};
 use jni::objects::{JBooleanArray, JClass, JFloatArray, JIntArray, JString};
-use jni::sys::{jboolean, jfloat, jint, jlong};
+use jni::sys::{jboolean, jfloat, jfloatArray, jint, jlong};
 use jni::JNIEnv;
 use std::collections::HashMap;
 use std::mem;
@@ -566,6 +567,8 @@ struct AndroidFpsSession {
     /// Indices into the current mesh, rebuilt whenever the panel layout changes.
     opening_panels: Vec<usize>,
     door_panel_revision: u32,
+    fractured_doors: HashMap<usize, FracturedPanel>,
+    fracture_revision: u32,
     base_height_field: HeightField,
     height_field: HeightField,
     world_mesh: WorldMesh,
@@ -1116,6 +1119,8 @@ impl AndroidFpsSession {
             door_panel_data: Vec::with_capacity(door_panel_capacity),
             opening_panels: Vec::new(),
             door_panel_revision: 0,
+            fractured_doors: HashMap::new(),
+            fracture_revision: 0,
             base_height_field,
             height_field,
             world_mesh,
@@ -1332,6 +1337,78 @@ impl AndroidFpsSession {
                 .iter()
                 .position(|&c| c == cell)
                 .is_some_and(|i| self.grocery_mask >> (2 * i) & 3 == 2)
+    }
+
+    // First integration slice: keep legacy walking/occlusion conservative.
+    // Only a confirmed contact with an ordinary closed wooden panel may
+    // modify its session-local visual geometry. Quest/locked doors are excluded.
+    fn damage_door_at_contact(&mut self, ray: AimRay, distance: f32) {
+        if !self.live || !(1..=4).contains(&self.depth) || self.branch != 0 {
+            return;
+        }
+        let d = distance + 0.0001;
+        let x = (ray.origin.x + d * ray.direction.x).floor();
+        let y = (ray.origin.y + d * ray.direction.y).floor();
+        if !(0.0..self.width as f32).contains(&x) || !(0.0..self.height as f32).contains(&y) {
+            return;
+        }
+        let cell = y as usize * self.width + x as usize;
+        if self.tile_types[cell] != DOOR_TILE {
+            return;
+        }
+        let Some(panel) = self.world_mesh.door_panels.iter().find(|p| p.cell == cell) else {
+            return;
+        };
+        let Some(pose) = PanelPose::new(panel, self.door_progress[cell]) else {
+            return;
+        };
+        // Bound the experimental session allocation. No state is allocated
+        // for untouched doors or rays that miss the actual panel.
+        if !self.fractured_doors.contains_key(&cell) && self.fractured_doors.len() >= 16 {
+            return;
+        }
+        let origin = [ray.origin.x, ray.origin.y, ray.origin.z];
+        let direction = [ray.direction.x, ray.direction.y, ray.direction.z];
+        let seed = (self.world_seed as u64) ^ (cell as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        if let Some(existing) = self.fractured_doors.get_mut(&cell) {
+            let Some(hit) = pose.first_hit(existing.fracture(), origin, direction, distance + 1.5) else {
+                return;
+            };
+            if existing.apply_contact(hit.piece).is_empty() {
+                return;
+            }
+        } else {
+            let mut panel = FracturedPanel::new(seed);
+            let Some(hit) = pose.first_hit(panel.fracture(), origin, direction, distance + 1.5) else {
+                return;
+            };
+            if panel.apply_contact(hit.piece).is_empty() {
+                return;
+            }
+            self.fractured_doors.insert(cell, panel);
+        }
+        self.fracture_revision = self.fracture_revision.wrapping_add(1);
+        self.door_panel_revision = self.door_panel_revision.wrapping_add(1);
+    }
+
+    fn fracture_mesh_data(&mut self) -> Vec<f32> {
+        // Each 12-float header preserves the existing vertex alignment:
+        // centre X, centre Y, vertex-float count, then nine reserved zeros.
+        let mut data = Vec::new();
+        let mut cells: Vec<_> = self.fractured_doors.keys().copied().collect();
+        cells.sort_unstable();
+        for cell in cells {
+            if let Some(panel) = self.fractured_doors.get_mut(&cell) {
+                let vertices = panel.vertices();
+                let mut header = [0.0; 12];
+                header[0] = (cell % self.width) as f32 + 0.5;
+                header[1] = (cell / self.width) as f32 + 0.5;
+                header[2] = vertices.len() as f32;
+                data.extend_from_slice(&header);
+                data.extend_from_slice(vertices);
+            }
+        }
+        data
     }
 
     fn open_nearby_doors(&mut self) -> Result<(), String> {
@@ -1678,6 +1755,12 @@ impl AndroidFpsSession {
                     continue;
                 }
                 if old != new {
+                    if !matches!(new, DOOR_TILE | OPEN_DOOR_TILE)
+                        && self.fractured_doors.remove(&cell).is_some()
+                    {
+                        self.fracture_revision = self.fracture_revision.wrapping_add(1);
+                        self.door_panel_revision = self.door_panel_revision.wrapping_add(1);
+                    }
                     if new == OPEN_DOOR_TILE && old != DOOR_TILE {
                         self.door_progress[cell] = 1.0;
                     } else if new == DOOR_TILE {
@@ -2281,6 +2364,45 @@ impl AndroidFpsSession {
                 };
                 if let Some(cell) = shelf {
                     self.damage_shelf(cell);
+                }
+            }
+            if self.live && (1..=4).contains(&self.depth) && frame.weapon.shot.is_some() {
+                // Use the actual world contact, not the muzzle tracer origin.
+                // A volley uses one confirmed panel contact for this first slice.
+                let contact = if jack {
+                    let origin = frame.aim_ray.origin;
+                    frame.pellet_traces.iter().filter(|t| t.impact).find_map(|t| {
+                        let delta = Vec3::new(
+                            t.end.x - origin.x,
+                            t.end.y - origin.y,
+                            t.end.z - origin.z,
+                        );
+                        let ray = AimRay { origin, direction: delta.normalized().ok()? };
+                        let distance = world_surface_distance(
+                            &self.height_field, self.width, self.height, &self.solid,
+                            &self.tile_types, ray, MAX_RAY_DISTANCE,
+                        ).ok()??;
+                        if (distance - delta.length()).abs() > 0.01 {
+                            return None;
+                        }
+                        let p = distance + 0.0001;
+                        let x = (origin.x + p * ray.direction.x).floor();
+                        let y = (origin.y + p * ray.direction.y).floor();
+                        if !(0.0..self.width as f32).contains(&x)
+                            || !(0.0..self.height as f32).contains(&y)
+                            || self.tile_types[y as usize * self.width + x as usize] != DOOR_TILE
+                        {
+                            return None;
+                        }
+                        Some((ray, distance))
+                    })
+                } else if frame.shot.is_none() && frame.tracer.is_some_and(|t| t.impact) {
+                    aim_ray_override.zip(wall_distance)
+                } else {
+                    None
+                };
+                if let Some((ray, distance)) = contact {
+                    self.damage_door_at_contact(ray, distance);
                 }
             }
             self.frame_event_flags |= match self.runtime.parry_event() {
@@ -4811,6 +4933,40 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         return -1;
     }
     count as jint
+}
+
+/// Separate experimental fracture revision, independent of slide animation.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeFractureRevision(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+) -> jlong {
+    let mut guard = sessions();
+    get_session_mut(&mut guard, handle)
+        .map_or(-1, |session| jlong::from(session.fracture_revision))
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeFractureMeshData(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+) -> jfloatArray {
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return std::ptr::null_mut();
+    };
+    let data = session.fracture_mesh_data();
+    let Ok(output) = env.new_float_array(data.len() as jint) else {
+        return std::ptr::null_mut();
+    };
+    if env.set_float_array_region(&output, 0, &data).is_err() {
+        return std::ptr::null_mut();
+    }
+    output.into_raw()
 }
 
 /// Return the current number of floats in the reusable per-door transform array.

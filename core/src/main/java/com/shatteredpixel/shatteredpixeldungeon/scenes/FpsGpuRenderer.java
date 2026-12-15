@@ -454,6 +454,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private final Map<String, EnemySpriteBatch> enemySpriteBatches = new HashMap<>();
     private final Mesh fullscreenQuad;
     private final Mesh doorPanelMesh;
+    private final Map<Long, Mesh> fracturedDoorMeshes = new HashMap<>();
+    private float[] lastFractureData;
     private final Mesh flashlightBeamMesh;
     private final Mesh muzzleFlashMesh;
     private final PerspectiveCamera worldCamera = new PerspectiveCamera();
@@ -653,7 +655,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
     public void render(float[] state, float[] worldVertices, float[] worldBounds,
                        float[] weaponVertices,
-                       float[] doorPanelData, int carVertices, int[] itemSpriteIds,
+                       float[] doorPanelData, float[] fractureData, int carVertices, int[] itemSpriteIds,
                        int currentTerrainMapWidth, String currentTerrainAtlasPath,
                        String currentWaterTexturePath, FpsRenderStats frameStats) {
         stats = frameStats;
@@ -753,6 +755,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             drawRatBillboards(gl, flashlightPosition, flashlightDirection, flashlightIntensity);
             drawEnemySpriteBillboards(gl, flashlightPosition, flashlightDirection, flashlightIntensity);
             drawItemSprites(gl, flashlightPosition, flashlightDirection, flashlightIntensity);
+            refreshFractureMeshes(fractureData);
             drawDoorPanels(gl, doorPanelData, flashPosition, flash,
                     flashlightPosition, flashlightDirection, flashlightIntensity);
 
@@ -1206,6 +1209,43 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
     }
 
+    private static long doorKey(float x, float y) {
+        return ((long)(int)x << 32) | ((int)y & 0xffffffffL);
+    }
+
+    private void clearFractureMeshes() {
+        for (Mesh mesh : fracturedDoorMeshes.values()) {
+            if (mesh != null) mesh.dispose();
+        }
+        fracturedDoorMeshes.clear();
+    }
+
+    private void refreshFractureMeshes(float[] data) {
+        if (data == lastFractureData) return;
+        if (data == null) throw new IllegalArgumentException("Missing fracture geometry");
+        clearFractureMeshes();
+        for (int offset = 0; offset < data.length;) {
+            if (data.length - offset < STRIDE) {
+                throw new IllegalArgumentException("Incomplete fracture header");
+            }
+            long key = doorKey(data[offset], data[offset + 1]);
+            int count = (int)data[offset + 2];
+            offset += STRIDE;
+            if (count < 0 || count > data.length - offset || count % (3 * STRIDE) != 0
+                    || fracturedDoorMeshes.size() >= 16 || fracturedDoorMeshes.containsKey(key)) {
+                throw new IllegalArgumentException("Invalid fracture geometry");
+            }
+            Mesh mesh = null;
+            if (count > 0) {
+                mesh = createWorldMesh(count / STRIDE);
+                uploadVertices(mesh, data, offset, count);
+            }
+            fracturedDoorMeshes.put(key, mesh);
+            offset += count;
+        }
+        lastFractureData = data;
+    }
+
     private void drawDoorPanels(GL30 gl, float[] panelData, Vector3 flashPosition, float flash,
                                 Vector3 lampPosition, Vector3 lampDirection, float lampIntensity) {
         if (panelData.length == 0) {
@@ -1241,7 +1281,13 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 doorModelMatrix.scale(0.85f, 0.14f, height);
                 setWorldUniforms(worldCamera, flashPosition, flash, lampPosition, lampDirection,
                         lampIntensity, 0.075f, doorModelMatrix);
-                doorPanelMesh.render(worldShader, GL20.GL_TRIANGLES);
+                long key = doorKey(centerX, centerY);
+                if (fracturedDoorMeshes.containsKey(key)) {
+                    Mesh damaged = fracturedDoorMeshes.get(key);
+                    if (damaged != null) damaged.render(worldShader, GL20.GL_TRIANGLES);
+                } else {
+                    doorPanelMesh.render(worldShader, GL20.GL_TRIANGLES);
+                }
             }
         } finally {
             worldShader.end();
@@ -3206,6 +3252,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
         fullscreenQuad.dispose();
         doorPanelMesh.dispose();
+        clearFractureMeshes();
         flashlightBeamMesh.dispose();
         muzzleFlashMesh.dispose();
         jackAtlas.dispose();
