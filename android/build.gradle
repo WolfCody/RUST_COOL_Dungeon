@@ -128,7 +128,7 @@ tasks.register('buildRustAndroid', Exec) {
     // its working directory must contain the workspace Cargo.toml.
     workingDir file("${rootProject.projectDir}/rust")
     inputs.files fileTree("${rootProject.projectDir}/rust") {
-        include "**/*.rs", "**/Cargo.toml", "Cargo.lock"
+        include "**/*.rs", "**/Cargo.toml", "Cargo.lock", "crates/dungeon-render/assets/models/**/*.bin"
     }
     outputs.dir rustJniLibsDir
 
@@ -157,7 +157,7 @@ def rustAudioJniLibsDir = layout.buildDirectory.dir("generated/rust-audio-jni-li
 tasks.register('buildRustAudioAndroid', Exec) {
     workingDir file("${rootProject.projectDir}/rust")
     inputs.files fileTree("${rootProject.projectDir}/rust") {
-        include "**/*.rs", "**/Cargo.toml", "Cargo.lock"
+        include "**/*.rs", "**/Cargo.toml", "Cargo.lock", "crates/dungeon-audio-android/assets/**/*.ogg"
     }
     outputs.dir rustAudioJniLibsDir
 

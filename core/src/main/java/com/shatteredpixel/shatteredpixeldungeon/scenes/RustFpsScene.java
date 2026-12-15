@@ -203,7 +203,7 @@ public final class RustFpsScene extends PixelScene {
         }
     }
     private RenderedTextBlock interactionLabel;
-    private RenderedTextBlock jackReadout;
+    private RenderedTextBlock weaponReadout;
     // Noosa system font supports Cyrillic and other scripts; the GPU HUD font is ASCII only.
     private final RenderedTextBlock[] overlayLabels = new RenderedTextBlock[8];
     private final RenderedTextBlock[] packLabels = new RenderedTextBlock[FpsHudLayout.PackLayout.MAX_ROWS + 2];
@@ -223,12 +223,15 @@ public final class RustFpsScene extends PixelScene {
     private F1 throwStack;
     private boolean parryPressed;
     private String[] parryLabels;
+    private String[] bladeParryLabels;
+    private String bladeName, bladeSweep, bladeHeavy;
     private boolean live;
     private final java.util.BitSet clearedShelves = new java.util.BitSet();
     private int lastCleared;
 
     private boolean showParry() {
-        return live && (activeLevelSnapshot == null || Dungeon.depth > 0);
+        return (bridge != null && (int)bridge.state()[RustFpsBridge.ACTIVE_WEAPON] == RustFpsBridge.BERSERK)
+                || (live && (activeLevelSnapshot == null || Dungeon.depth > 0));
     }
 
     // Only the snapshot and the acoustic copy inherit session-local clearance.
@@ -763,6 +766,11 @@ public final class RustFpsScene extends PixelScene {
             parryLabels = new String[] { townText("parry"), townText("now"),
                     townText("perfect"), counter, counter, townText("cooldown") };
         }
+        bladeName = townText("blade_name");
+        bladeSweep = townText("blade_sweep");
+        bladeHeavy = townText("blade_heavy");
+        bladeParryLabels = new String[] { townText("parry"), townText("blade_raise"),
+                townText("blade_guard"), townText("riposte"), townText("riposte"), townText("cooldown") };
         AlchemyPause paused = returningFromAlchemy;
         returningFromAlchemy = null;
         activeLevelSnapshot = pendingLevelSnapshot;
@@ -868,11 +876,11 @@ public final class RustFpsScene extends PixelScene {
         interactionLabel.hardlight(0xE6D9C2);
         interactionLabel.camera = Camera.main;
         add(interactionLabel);
-        jackReadout = PixelScene.renderTextBlock("", 6);
-        jackReadout.camera = Camera.main;
-        jackReadout.hardlight(0xEDC191);
-        jackReadout.visible = false;
-        add(jackReadout);
+        weaponReadout = PixelScene.renderTextBlock("", 6);
+        weaponReadout.camera = Camera.main;
+        weaponReadout.hardlight(0xEDC191);
+        weaponReadout.visible = false;
+        add(weaponReadout);
         for (int i = 0; i < overlayLabels.length; i++) {
             RenderedTextBlock label = PixelScene.renderTextBlock("", 5);
             label.camera = Camera.main;
@@ -2706,7 +2714,8 @@ public final class RustFpsScene extends PixelScene {
         boolean lift = tool != null && tool.kind == INTERACTION_LIFT;
         boolean shelf = tool != null && tool.kind == INTERACTION_SHELF;
         if (lift || shelf) interactionRequested = false;
-        boolean parry = fireAllowed && showParry() && parryPressed;
+        boolean parry = fireAllowed && showParry()
+                && (parryPressed || Gdx.input.isKeyJustPressed(Input.Keys.V));
         parryPressed = false;
         if (fireAllowed && resetShelvesPressed) resetShop();
         resetShelvesPressed = false;
@@ -3640,7 +3649,7 @@ public final class RustFpsScene extends PixelScene {
         @Override
         public void draw() {
             hideOverlayLabels();
-            jackReadout.visible = false;
+            weaponReadout.visible = false;
             if (bridge == null) {
                 return;
             }
@@ -3708,7 +3717,7 @@ public final class RustFpsScene extends PixelScene {
                 if (inCabin) {
                     positionInteractionLabel(null);
                     hideOverlayLabels();
-                    jackReadout.visible = false;
+                    weaponReadout.visible = false;
                     batch.begin();
                     font.setColor(1f, 0.76f, 0.34f, 1f);
                     drawLabel(batch, font, liftTransition == null
@@ -3939,28 +3948,30 @@ public final class RustFpsScene extends PixelScene {
                     .append((int)Math.ceil(remainingSeconds)).append('s');
         }
 
-        private int lastJackMagazine = -1, lastJackReserve = -1;
-        private float lastJackWidth;
+        private boolean lastBlade;
+        private int lastMagazine = -1, lastReserve = -1;
+        private float lastReadoutWidth;
 
         // A separate Noosa line keeps the Cyrillic name and ammo together.
         // Measure only after an ammo or viewport change, including on 4:3.
-        private void showJackAmmo(int magazine, int reserve, float left, float centreY,
+        private void showWeaponReadout(boolean blade, int magazine, int reserve, float left, float centreY,
                                   float availableWidth, float lineHeight) {
             float w = Camera.main.width;
             float h = Camera.main.height;
-            if (magazine != lastJackMagazine || reserve != lastJackReserve
-                    || lastJackWidth != w * availableWidth) {
-                lastJackMagazine = magazine;
-                lastJackReserve = reserve;
-                lastJackWidth = w * availableWidth;
-                jackReadout.text("Джек Потрошитель  " + magazine + "/" + reserve);
-                jackReadout.zoom(1f);
-                float scale = Math.min(lastJackWidth / Math.max(1f, jackReadout.width()),
-                        lineHeight * h / Math.max(1f, jackReadout.height()));
-                jackReadout.zoom(scale);
-                jackReadout.setPos(left * w, centreY * h - jackReadout.height() * 0.5f);
+            if (blade != lastBlade || magazine != lastMagazine || reserve != lastReserve
+                    || lastReadoutWidth != w * availableWidth) {
+                lastBlade = blade;
+                lastMagazine = magazine;
+                lastReserve = reserve;
+                lastReadoutWidth = w * availableWidth;
+                weaponReadout.text(blade ? bladeName : "Джек Потрошитель  " + magazine + "/" + reserve);
+                weaponReadout.zoom(1f);
+                float scale = Math.min(lastReadoutWidth / Math.max(1f, weaponReadout.width()),
+                        lineHeight * h / Math.max(1f, weaponReadout.height()));
+                weaponReadout.zoom(scale);
+                weaponReadout.setPos(left * w, centreY * h - weaponReadout.height() * 0.5f);
             }
-            jackReadout.visible = true;
+            weaponReadout.visible = true;
         }
 
         private int lastFps = -1;
@@ -3987,6 +3998,8 @@ public final class RustFpsScene extends PixelScene {
                     & RustFpsBridge.EVENT_WEAPON_JAMMED) != 0);
             boolean light = state[RustFpsBridge.FLASHLIGHT_ON] > 0.5f;
             int magazine = (int)state[RustFpsBridge.MAGAZINE];
+            boolean blade = (int)state[RustFpsBridge.ACTIVE_WEAPON] == RustFpsBridge.BERSERK;
+            int parryState = (int)state[RustFpsBridge.PARRY_STATUS];
 
             shapes.begin(ShapeRenderer.ShapeType.Filled);
             drawCrosshair(width, height);
@@ -3995,14 +4008,16 @@ public final class RustFpsScene extends PixelScene {
             drawActionButton(shapes, FpsHudLayout.LEAN_RIGHT, width, height, false, leanRightHeld);
             drawActionButton(shapes, FpsHudLayout.SWITCH, width, height, false, weaponSwitchPressed);
             drawActionButton(shapes, FpsHudLayout.LIGHT, width, height, false, light);
-            drawActionButton(shapes, FpsHudLayout.RELOAD, width, height, jammed || magazine <= 5, reloading);
-            drawActionButton(shapes, FpsHudLayout.FIRE, width, height, true, fireInput.touchHeld());
-            int parryState = (int)state[RustFpsBridge.PARRY_STATUS];
+            drawActionButton(shapes, FpsHudLayout.RELOAD, width, height,
+                    blade ? parryState == 0 : jammed || magazine <= 5, reloading);
+            drawActionButton(shapes, FpsHudLayout.FIRE, width, height,
+                    !blade || parryState == 0, fireInput.touchHeld());
             if (showParry()) {
                 drawActionButton(shapes, FpsHudLayout.PARRY, width, height,
                         parryState >= 1 && parryState <= 4, parryState == 2 || parryState == 4);
-                int cue = parryState >= 0 && parryState < parryLabels.length ? parryState : 0;
-                positionOverlayLabel(5, parryLabels[cue], FpsHudLayout.PARRY);
+                String[] labels = blade ? bladeParryLabels : parryLabels;
+                int cue = parryState >= 0 && parryState < labels.length ? parryState : 0;
+                positionOverlayLabel(5, labels[cue], FpsHudLayout.PARRY);
             }
             if (canResetShop()) drawActionButton(shapes, FpsHudLayout.RESET_SHOP,
                     width, height, false, resetShelvesPressed);
@@ -4043,8 +4058,8 @@ public final class RustFpsScene extends PixelScene {
                     textX, plateY + plateH * 0.82f, readoutWidth, Align.left);
             int reserve = (int)state[RustFpsBridge.RESERVE_AMMO];
             font.getData().setScale(uiScale * 0.80f);
-            if ((int)state[RustFpsBridge.ACTIVE_WEAPON] == RustFpsBridge.JACK_THE_RIPPER) {
-                showJackAmmo(magazine, reserve, textX / width,
+            if (blade || (int)state[RustFpsBridge.ACTIVE_WEAPON] == RustFpsBridge.JACK_THE_RIPPER) {
+                showWeaponReadout(blade, magazine, reserve, textX / width,
                         1f - (plateY + plateH * 0.36f) / height,
                         readoutWidth / width, plateH * 0.23f / height);
             } else {
@@ -4091,14 +4106,19 @@ public final class RustFpsScene extends PixelScene {
             CharSequence reloadText = reloading
                     ? hudText.begin().append((int)(state[RustFpsBridge.RELOAD_PROGRESS] * 100.0f)).append('%')
                     : "RELOAD";
-            drawLabel(batch, font, reloadText, FpsHudLayout.RELOAD, width, height);
+            if (blade) {
+                positionOverlayLabel(3, bladeHeavy, FpsHudLayout.RELOAD);
+                positionOverlayLabel(4, bladeSweep, FpsHudLayout.FIRE);
+            } else {
+                drawLabel(batch, font, reloadText, FpsHudLayout.RELOAD, width, height);
+            }
             if (transitionCell >= 0) {
                 drawLabel(batch, font, transitionActionLabel(Dungeon.level.getTransition(transitionCell)),
                         FpsHudLayout.INTERACT, width, height);
             }
             font.getData().setScale(uiScale);
             font.setColor(0.96f, 0.86f, 0.65f, 1.0f);
-            drawLabel(batch, font, "FIRE", FpsHudLayout.FIRE, width, height);
+            if (!blade) drawLabel(batch, font, "FIRE", FpsHudLayout.FIRE, width, height);
             drawLabel(batch, font, "JUMP", FpsHudLayout.JUMP, width, height);
 
             if (bridge.profileLine() != null) {

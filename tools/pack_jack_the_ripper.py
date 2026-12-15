@@ -74,7 +74,7 @@ def matrix(translation, rotation, scale):
     return out
 
 
-def pack(path):
+def read_glb(path):
     data = path.read_bytes()
     magic, version, size, length, kind = struct.unpack_from("<4sIII4s", data)
     assert (magic, version, size, kind) == (b"glTF", 2, len(data), b"JSON")
@@ -98,6 +98,11 @@ def pack(path):
         assert np.isfinite(values).all()
         return values
 
+    return doc, view, read
+
+
+def pack(path):
+    doc, view, read = read_glb(path)
     skin, = doc["skins"]
     nodes = doc["nodes"]
     joints = skin["joints"]

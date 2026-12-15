@@ -6,6 +6,8 @@
 //! them together at one fixed simulation step. It has no Android/JNI or render
 //! dependency, making it suitable for a coarse-grained platform bridge.
 
+mod berserk;
+pub use berserk::{BladeEvent, BERSERK_HEAVY_REACH};
 mod parry;
 pub use parry::ParryEvent;
 
@@ -143,6 +145,7 @@ pub struct FpsEnemyUnit {
     hitbox_radius: f32,
     hitbox_half_height: f32,
     hitbox_center_height: f32,
+    swept: bool,
 }
 
 impl FpsEnemyUnit {
@@ -180,6 +183,7 @@ impl FpsEnemyUnit {
             hitbox_radius,
             hitbox_half_height,
             hitbox_center_height,
+            swept: false,
         })
     }
 
@@ -420,6 +424,7 @@ pub struct FpsRuntime {
     enemy_alert_network: EnemyAlertNetwork,
     adrenaline: CombatAdrenaline,
     parry: parry::Parry,
+    berserk: Option<berserk::Berserk>,
     tavern_impairment: u8,
 }
 
@@ -450,6 +455,7 @@ impl FpsRuntime {
             enemy_alert_network: self.enemy_alert_network,
             adrenaline: self.adrenaline,
             parry: self.parry,
+            berserk: self.berserk,
             tavern_impairment: self.tavern_impairment,
         }
     }
@@ -492,6 +498,7 @@ impl FpsRuntime {
             enemy_alert_network: EnemyAlertNetwork::default(),
             adrenaline: CombatAdrenaline::default(),
             parry: parry::Parry::default(),
+            berserk: None,
             tavern_impairment: 0,
         })
     }
@@ -540,6 +547,9 @@ impl FpsRuntime {
     ) -> Result<(), FpsRuntimeError> {
         let enemy = &mut self.enemies[index];
         if enemy.brain.config() != config {
+            if self.berserk.and_then(|blade| blade.target()) == Some(enemy.id()) {
+                self.berserk = Some(Default::default());
+            }
             if self.parry.target() == Some(enemy.id()) {
                 self.parry = parry::Parry::default();
             }
@@ -573,6 +583,7 @@ impl FpsRuntime {
                 .sync_campaign_position(player_position)
                 .map_err(FpsRuntimeError::Controller)?;
             self.parry = parry::Parry::default();
+            self.berserk = self.berserk.map(|_| Default::default());
         }
         if player_hp < self.player_health.vitals().hp() {
             self.parry.break_streak();
@@ -580,10 +591,13 @@ impl FpsRuntime {
         self.player_health
             .sync_campaign_health(player_hp, player_alive);
         for (enemy, (position, hp, alive)) in self.enemies.iter_mut().zip(enemies.iter().copied()) {
-            if self.parry.target() == Some(enemy.id())
-                && (!alive || position != enemy.brain.position())
-            {
-                self.parry = parry::Parry::default();
+            if !alive || position != enemy.brain.position() {
+                if self.parry.target() == Some(enemy.id()) {
+                    self.parry = parry::Parry::default();
+                }
+                if self.berserk.and_then(|blade| blade.target()) == Some(enemy.id()) {
+                    self.berserk = Some(Default::default());
+                }
             }
             enemy.sync_campaign_state(position, hp, alive)?;
         }
@@ -642,6 +656,9 @@ impl FpsRuntime {
 
     /// Add reserve rounds to whichever weapon is currently active.
     pub fn add_reserve_ammo(&mut self, amount: u16) -> u16 {
+        if self.berserk.is_some() {
+            return 0;
+        }
         self.weapon.add_reserve_ammo(amount)
     }
 
@@ -665,6 +682,9 @@ impl FpsRuntime {
 
     /// Start a reload; ammunition transfers only when the reload timer elapses.
     pub fn start_reload(&mut self) -> Result<(), WeaponError> {
+        if self.berserk.is_some() {
+            return Err(WeaponError::NoReserveAmmo);
+        }
         self.weapon.start_reload()
     }
 
@@ -823,7 +843,7 @@ impl FpsRuntime {
         // temporary player-shot target list on non-firing ticks.
         let hitboxes = &mut buffers.hitboxes;
         hitboxes.clear();
-        if input.weapon.trigger_held {
+        if self.berserk.is_none() && input.weapon.trigger_held {
             hitboxes.extend(
                 self.enemies
                     .iter()
@@ -842,25 +862,29 @@ impl FpsRuntime {
         let tavern_spread = self.tavern_spread_multiplier();
         let contacts = &mut buffers.pellet_contacts;
         contacts.clear();
-        let combat_frame = advance_combat_with_pellet_query(
-            &mut self.weapon,
-            input.delta_seconds,
-            input.weapon,
-            aim_ray,
-            hitboxes,
-            input.wall_distance,
-            combat_profile,
-            self.player_status_effects.spread_multiplier()
-                * aim_spread_multiplier
-                * self.stress.spread_multiplier()
-                * suppression_frame.aim_spread_multiplier
-                * tavern_spread,
-            Some(PelletQuery {
-                cast: query,
-                contacts,
-            }),
-        )
-        .map_err(FpsRuntimeError::Combat)?;
+        let combat_frame = if self.berserk.is_some() {
+            crate::combat::CombatFrame::default()
+        } else {
+            advance_combat_with_pellet_query(
+                &mut self.weapon,
+                input.delta_seconds,
+                input.weapon,
+                aim_ray,
+                hitboxes,
+                input.wall_distance,
+                combat_profile,
+                self.player_status_effects.spread_multiplier()
+                    * aim_spread_multiplier
+                    * self.stress.spread_multiplier()
+                    * suppression_frame.aim_spread_multiplier
+                    * tavern_spread,
+                Some(PelletQuery {
+                    cast: query,
+                    contacts,
+                }),
+            )
+            .map_err(FpsRuntimeError::Combat)?
+        };
         let weapon_frame = combat_frame.weapon;
         let first_target_impact = combat_frame.impact;
 
@@ -1061,7 +1085,7 @@ impl FpsRuntime {
         if self.player_health.vitals().hp() < player_hp_before_step {
             self.parry.break_streak();
         }
-        self.advance_parry(input.delta_seconds, input.enemy_senses, damage)?;
+        self.advance_parry(input, collision, damage)?;
         // A visible, living enemy broadcasts its position to nearby allies.
         // Pick the closest valid spotter with an ID tie-break so this remains
         // deterministic even if the host sends perception entries reordered.

@@ -1,0 +1,209 @@
+use super::*;
+use crate::weapon::AK102_GAMEPLAY_PROFILE;
+use crate::{ControllerConfig, EnemyConfig, EnemyMode};
+use dungeon_core::character_damage::CharacterVitals;
+
+const STEP: f32 = 1.0 / 120.0;
+
+fn arena(targets: &[(f32, f32)]) -> (FpsRuntime, Vec<FpsEnemySense>) {
+    let mut enemies = vec![];
+    let mut senses = vec![];
+    for (i, &(x, y)) in targets.iter().enumerate() {
+        let id = i as u64 + 2;
+        let config = EnemyConfig {
+            move_speed: 0.,
+            ..Default::default()
+        };
+        let brain = EnemyBrain::new(id, Vec2::new(5.5 + x, 5.5 + y), config).unwrap();
+        let hp = FpsTargetState::new(id, CharacterVitals::new(50, 50));
+        enemies.push(FpsEnemyUnit::new(brain, hp, 0.3, 0.6, 0.6).unwrap());
+        senses.push(FpsEnemySense {
+            enemy_id: id,
+            player_visible: true,
+            ..Default::default()
+        });
+    }
+    let player =
+        PlayerController::new(Vec2::new(5.5, 5.5), 0., ControllerConfig::default()).unwrap();
+    let mut game = FpsRuntime::new(
+        player,
+        FpsTargetState::new(1, CharacterVitals::new(100, 100)),
+        WeaponState::new(AK102_GAMEPLAY_PROFILE, 2, 20).unwrap(),
+        CombatProfile {
+            damage: 18,
+            max_range: 12.,
+        },
+        enemies,
+    )
+    .unwrap();
+    game.equip_berserk(true);
+    (game, senses)
+}
+
+fn tick(senses: &[FpsEnemySense], swing: bool) -> FpsStepInput<'_> {
+    FpsStepInput {
+        delta_seconds: STEP,
+        controls: ControlInput::default(),
+        weapon: WeaponInput {
+            trigger_held: swing,
+        },
+        aim_ray_override: None,
+        wall_distance: None,
+        muzzle_position: None,
+        enemy_senses: senses,
+        player_defense_skill: 0,
+        player_defense_roll_multiplier: 1.,
+        enemy_attack_roll_multipliers: &[],
+    }
+}
+
+#[test]
+fn sweep_is_a_single_pass_from_right_to_left_without_shots_or_ammo() {
+    let (mut game, senses) = arena(&[(-1., 1.2), (1., 1.2), (0., 1.4), (0., -1.4), (0., 3.)]);
+    let grid = GridCollision::new(12, 12, &[false; 144]).unwrap();
+    let stowed = game.weapon();
+    assert_eq!(game.add_reserve_ammo(10), 0);
+    assert!(game.start_reload().is_err());
+    let mut hits = vec![];
+    let mut cues = vec![];
+    for step in 1..=168 {
+        let frame = game.step(tick(&senses, step == 1), grid).unwrap();
+        assert!(
+            frame.weapon.shot.is_none() && frame.tracer.is_none() && frame.pellet_traces.is_empty()
+        );
+        assert_eq!(frame.weapon, WeaponFrame::default());
+        for hit in frame.damage {
+            assert!((60..=88).contains(&step));
+            assert_eq!(hit.event.kind, FpsDamageKind::PlayerMelee);
+            assert_eq!(hit.event.damage, 26);
+            hits.push(hit.event.target_id);
+        }
+        if let Some(cue) = game.blade_event() {
+            cues.push((step, cue));
+        }
+    }
+    assert_eq!(hits, [3, 4, 2]);
+    assert_eq!(cues[0], (56, BladeEvent::Sweep));
+    assert_eq!(cues.len(), 2);
+    assert_eq!(cues[1].1, BladeEvent::Hit);
+    assert_eq!(game.weapon(), stowed);
+    assert_eq!(game.blade_frame(), 0.);
+}
+
+#[test]
+fn heavy_uses_contact_frame_nearest_visible_body_and_respects_walls() {
+    for wall in [false, true] {
+        let (mut game, mut senses) = arena(&[(0., 2.4), (0., 1.9), (0., 1.8), (1.3, 0.6)]);
+        senses[2].player_visible = false;
+        let mut map = [false; 144];
+        map[6 * 12 + 5] = wall;
+        let grid = GridCollision::new(12, 12, &map).unwrap();
+        game.press_heavy_strike();
+        for step in 1..132 {
+            let frame = game.step(tick(&senses, step == 1), grid).unwrap();
+            assert!(frame.damage.is_empty());
+            assert_eq!(
+                game.blade_event(),
+                (step == 116).then_some(BladeEvent::Heavy)
+            );
+        }
+        let before = game.clone();
+        let mut invalid = tick(&senses, false);
+        invalid.delta_seconds = f32::NAN;
+        assert!(game.step(invalid, grid).is_err());
+        assert_eq!(game, before);
+        let frame = game.step(tick(&senses, false), grid).unwrap();
+        if wall {
+            assert!(frame.damage.is_empty());
+            assert_eq!(game.blade_event(), Some(BladeEvent::Slam));
+        } else {
+            assert_eq!(frame.damage.len(), 1);
+            assert_eq!(frame.damage[0].event.target_id, 3);
+            assert_eq!(frame.damage[0].event.damage, 55);
+            assert_eq!(game.enemies()[1].brain().mode(), EnemyMode::Dead);
+            assert_eq!(game.blade_event(), Some(BladeEvent::Hit));
+        }
+        assert!(game
+            .step(tick(&senses, false), grid)
+            .unwrap()
+            .damage
+            .is_empty());
+        assert_eq!(game.blade_event(), None);
+    }
+}
+
+#[test]
+fn timed_guard_and_automatic_riposte_recheck_the_original_target() {
+    for lost in [false, true] {
+        let (mut game, mut senses) = arena(&[(0., 0.85), (0., 1.5)]);
+        let grid = GridCollision::new(12, 12, &[false; 144]).unwrap();
+        game.press_parry();
+        let mut guard = None;
+        let mut counter = None;
+        let mut cues = vec![];
+        for step in 1..=150 {
+            let frame = game.step(tick(&senses, false), grid).unwrap();
+            if let Some(cue) = game.blade_event() {
+                cues.push((step, cue));
+            }
+            match game.parry_event() {
+                Some(ParryEvent::Guard) => {
+                    assert!(guard.replace(step).is_none());
+                    assert!((20..=72).contains(&step));
+                    senses[0].player_visible = !lost;
+                }
+                Some(ParryEvent::Counter { perfect }) => {
+                    assert!(perfect && counter.replace(step).is_none());
+                    assert_eq!(frame.damage.len(), 1);
+                    assert_eq!(frame.damage[0].event.kind, FpsDamageKind::PlayerCounter);
+                    assert_eq!(frame.damage[0].event.target_id, 2);
+                }
+                None => assert!(frame.damage.is_empty()),
+            }
+        }
+        let guard = guard.unwrap();
+        assert_eq!(
+            cues[..3],
+            [
+                (1, BladeEvent::Raise),
+                (guard + 8, BladeEvent::Clang),
+                (guard + 100, BladeEvent::Fast)
+            ]
+        );
+        assert_eq!(counter, (!lost).then_some(guard + 116));
+        assert_eq!(game.counter_streak(), u8::from(!lost));
+        assert_eq!(game.player_health().vitals().hp(), 100);
+        assert_eq!(game.enemies()[1].health().vitals().hp(), 50);
+    }
+}
+
+#[test]
+fn late_guard_rear_attack_and_cancelled_swing_do_not_grant_free_hits() {
+    let grid = GridCollision::new(12, 12, &[false; 144]).unwrap();
+    for (pos, press) in [((0., 0.8), 25), ((0., -0.8), 1)] {
+        let (mut game, senses) = arena(&[pos]);
+        for step in 1..=45 {
+            if step == press {
+                game.press_parry();
+            }
+            game.step(tick(&senses, false), grid).unwrap();
+            assert_eq!(game.parry_event(), None);
+        }
+        assert!(game.player_health().vitals().hp() < 100);
+    }
+    let (mut game, senses) = arena(&[(0., 1.6)]);
+    game.press_heavy_strike();
+    for _ in 0..120 {
+        game.step(tick(&senses, false), grid).unwrap();
+    }
+    game.equip_berserk(false);
+    game.equip_berserk(true);
+    for _ in 0..140 {
+        assert!(game
+            .step(tick(&senses, false), grid)
+            .unwrap()
+            .damage
+            .is_empty());
+        assert_eq!(game.blade_event(), None);
+    }
+}

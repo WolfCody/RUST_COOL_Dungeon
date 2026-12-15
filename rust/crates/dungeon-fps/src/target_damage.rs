@@ -16,6 +16,7 @@ use crate::enemy::{EnemyAttackEvent, EnemyAttackStyle};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FpsDamageKind {
     PlayerFirearm,
+    PlayerMelee,
     EnemyMelee,
     EnemyMagicBolt,
     EnemyProjectile,

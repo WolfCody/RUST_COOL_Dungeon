@@ -1,0 +1,342 @@
+//! Berserk is a melee slot. All timings are authored 30 Hz frame markers,
+//! sampled on the same staged fixed step as movement, AI and damage.
+mod clips;
+
+use super::*;
+use clips::*;
+
+pub const BERSERK_HEAVY_REACH: f32 = 2.45;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Action {
+    #[default]
+    Idle,
+    Sweep,
+    Heavy,
+    Guard,
+    Deflect,
+    Riposte,
+}
+
+impl Action {
+    fn clip(self) -> (usize, f64) {
+        match self {
+            Self::Idle => IDLE,
+            Self::Sweep => SWEEP,
+            Self::Heavy => HEAVYSTRIKE,
+            Self::Guard => PARRY,
+            Self::Deflect => PARRYHIT,
+            Self::Riposte => RIPOSTE,
+        }
+    }
+}
+
+/// Motion and contact events on the last committed simulation tick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BladeEvent {
+    Raise,
+    Clang,
+    Sweep,
+    Heavy,
+    Fast,
+    Hit,
+    Slam,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct Berserk {
+    action: Action,
+    frame: f64,
+    heavy: bool,
+    counter: Option<(u64, bool)>,
+    event: Option<BladeEvent>,
+    hit_sounded: bool,
+}
+
+impl Berserk {
+    fn start(&mut self, action: Action) {
+        self.action = action;
+        self.frame = 0.0;
+        self.hit_sounded = false;
+    }
+
+    pub(super) fn target(self) -> Option<u64> {
+        self.counter.map(|(id, _)| id)
+    }
+
+    pub(super) fn status(self) -> u8 {
+        match self.action {
+            Action::Idle => 0,
+            Action::Guard if self.frame < PARRY_WINDOW_START => 1,
+            Action::Guard if self.frame <= PARRY_WINDOW_END => 2,
+            Action::Deflect | Action::Riposte => 3,
+            _ => 5,
+        }
+    }
+}
+
+/// Horizontal bearing, measured right from the player's current gaze. Check
+/// each body independently so a clear centre line cannot cut through a corner.
+fn contact(
+    enemy: &FpsEnemyUnit,
+    aim: AimRay,
+    collision: GridCollision<'_>,
+    reach: f32,
+) -> Option<(f32, f32)> {
+    let pos = enemy.brain.position();
+    let dx = pos.x - aim.origin.x;
+    let dy = pos.y - aim.origin.y;
+    let distance = dx.hypot(dy);
+    let forward = dx * aim.direction.x + dy * aim.direction.y;
+    if forward <= 0.0 || distance > reach || !enemy.health.vitals().is_alive() {
+        return None;
+    }
+    let floor = collision.floor_height_at(pos).unwrap_or(0.0);
+    let dz = floor + enemy.hitbox_center_height - aim.origin.z;
+    let slope = aim.direction.z / aim.direction.x.hypot(aim.direction.y).max(0.01);
+    if (distance * slope - dz).abs() > enemy.hitbox_half_height + 0.4 {
+        return None;
+    }
+    let ray = AimRay {
+        origin: aim.origin,
+        direction: Vec3::new(dx, dy, dz),
+    };
+    if collision
+        .projectile_obstruction_distance(ray, ray.direction.length())
+        .is_some()
+    {
+        return None;
+    }
+    let right = dx * aim.direction.y - dy * aim.direction.x;
+    Some((distance, right.atan2(forward)))
+}
+
+impl FpsRuntime {
+    /// Swapping out cancels the clip, buffered input and any outstanding counter.
+    /// Leave the stowed firearm's magazine and timers untouched.
+    pub fn equip_berserk(&mut self, equipped: bool) {
+        if self.berserk.is_some() != equipped {
+            self.berserk = equipped.then(Berserk::default);
+            self.parry = parry::Parry::default();
+        }
+    }
+
+    pub fn press_heavy_strike(&mut self) {
+        if let Some(blade) = &mut self.berserk {
+            blade.heavy = true;
+        }
+    }
+
+    pub fn blade_event(&self) -> Option<BladeEvent> {
+        self.berserk.and_then(|blade| blade.event)
+    }
+
+    /// Absolute fractional key into the packed skin. No render-time game clock.
+    pub fn blade_frame(&self) -> f32 {
+        self.berserk.map_or(0.0, |blade| {
+            blade.action.clip().0 as f32 + blade.frame as f32
+        })
+    }
+
+    pub(super) fn advance_berserk(
+        &mut self,
+        mut blade: Berserk,
+        input: FpsStepInput<'_>,
+        collision: GridCollision<'_>,
+        pressed: bool,
+        damage: &mut Vec<FpsDamageFeedback>,
+    ) -> Result<(), FpsRuntimeError> {
+        use Action::*;
+        let dt = input.delta_seconds;
+        let heavy = std::mem::take(&mut blade.heavy);
+        blade.event = None;
+        if self.player.falling_into_chasm() {
+            self.berserk = Some(Berserk::default());
+            return Ok(());
+        }
+        if blade.action == Idle {
+            if pressed {
+                blade.start(Guard);
+                blade.frame = PARRY_RAISE_START;
+                blade.event = Some(BladeEvent::Raise);
+            } else if heavy {
+                blade.start(Heavy);
+            } else if input.weapon.trigger_held {
+                blade.start(Sweep);
+                for enemy in &mut self.enemies {
+                    enemy.swept = false;
+                }
+            }
+        }
+        let old = blade.frame;
+        blade.frame += f64::from(dt) * FPS;
+        let now = blade.frame;
+        let crossed = |key: f64| old < key && now >= key;
+        let aim = self.player.aim_ray().map_err(FpsRuntimeError::Controller)?;
+        let visible = |i, id| sense_for_enemy(input.enemy_senses, i, id).player_visible;
+        match blade.action {
+            Guard if now >= PARRY_WINDOW_START && old < PARRY_WINDOW_END => {
+                // Resolve the first incoming melee contact just before the AI
+                // would deliver it. Do not deflect projectiles or rear attacks.
+                let target = self
+                    .enemies
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, enemy)| {
+                        let lead = enemy
+                            .brain
+                            .melee_windup(self.player_id(), self.player.position())?;
+                        if lead > dt + 1e-6
+                            || !visible(i, enemy.id())
+                            || contact(enemy, aim, collision, BERSERK_HEAVY_REACH)?.1.abs() > 1.18
+                        {
+                            return None;
+                        }
+                        Some((i, lead, enemy.id()))
+                    })
+                    .min_by(|a, b| a.1.total_cmp(&b.1).then(a.2.cmp(&b.2)));
+                if let Some((i, _, id)) = target {
+                    let perfect = now <= PARRY_WINDOW_START + 3.0;
+                    blade.counter = Some((id, perfect));
+                    blade.start(Deflect);
+                    self.enemies[i].brain.apply_hit_stagger(
+                        ((PARRYHIT_RIPOSTE_READY + RIPOSTE_HIT) / FPS) as f32 + dt,
+                    );
+                    self.parry.event = Some(ParryEvent::Guard);
+                }
+            }
+            Deflect => {
+                if crossed(PARRYHIT_CLANG) {
+                    blade.event = Some(BladeEvent::Clang);
+                }
+                if crossed(PARRYHIT_RIPOSTE_READY) {
+                    blade.start(Riposte);
+                }
+            }
+            Heavy | Sweep | Riposte => {
+                let (whoosh, cue) = match blade.action {
+                    Heavy => (HEAVYSTRIKE_WHOOSH, BladeEvent::Heavy),
+                    Sweep => (SWEEP_WHOOSH, BladeEvent::Sweep),
+                    _ => (RIPOSTE_WHOOSH, BladeEvent::Fast),
+                };
+                if crossed(whoosh) {
+                    blade.event = Some(cue);
+                }
+                if blade.action == Sweep && now >= SWEEP_HIT_START && old < SWEEP_HIT_END {
+                    // Cover the full interval swept this tick, even during catch-up.
+                    let angle = |key: f64| {
+                        let span = if key < SWEEP_HIT_PEAK {
+                            SWEEP_HIT_PEAK - SWEEP_HIT_START
+                        } else {
+                            SWEEP_HIT_END - SWEEP_HIT_PEAK
+                        };
+                        ((SWEEP_HIT_PEAK - key) / span).clamp(-1., 1.) as f32
+                    };
+                    let arc = angle(now) - 0.16..=angle(old) + 0.16;
+                    for i in 0..self.enemies.len() {
+                        let enemy = &self.enemies[i];
+                        if enemy.swept || !visible(i, enemy.id()) {
+                            continue;
+                        }
+                        if contact(enemy, aim, collision, 2.15)
+                            .is_some_and(|(_, a)| arc.contains(&a))
+                        {
+                            self.enemies[i].swept = true;
+                            self.blade_hit(i, 26, None, damage)?;
+                            if !blade.hit_sounded {
+                                blade.hit_sounded = true;
+                                blade.event = Some(BladeEvent::Hit);
+                            }
+                        }
+                    }
+                } else if (blade.action == Heavy && crossed(HEAVYSTRIKE_HIT))
+                    || (blade.action == Riposte && crossed(RIPOSTE_HIT))
+                {
+                    let counter = blade.counter.take();
+                    let target = self
+                        .enemies
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(i, enemy)| {
+                            if !visible(i, enemy.id())
+                                || counter.is_some_and(|(id, _)| enemy.id() != id)
+                            {
+                                return None;
+                            }
+                            let (distance, angle) =
+                                contact(enemy, aim, collision, BERSERK_HEAVY_REACH)?;
+                            let arc = if counter.is_some() { 1.18 } else { 0.45 };
+                            (angle.abs() <= arc).then_some((i, distance, enemy.id()))
+                        })
+                        .min_by(|a, b| a.1.total_cmp(&b.1).then(a.2.cmp(&b.2)));
+                    if let Some((i, _, _)) = target {
+                        let perfect = counter.map(|(_, perfect)| perfect);
+                        let strength = match perfect {
+                            Some(true) => 64,
+                            Some(false) => 48,
+                            None => 55,
+                        };
+                        self.blade_hit(i, strength, perfect, damage)?;
+                        blade.event = Some(BladeEvent::Hit);
+                    } else if counter.is_some() {
+                        self.parry.break_streak();
+                    } else if self.player.grounded() {
+                        blade.event = Some(BladeEvent::Slam);
+                    }
+                }
+            }
+            _ => {}
+        }
+        if blade.frame >= blade.action.clip().1 {
+            if blade.action == Guard {
+                self.parry.break_streak();
+            }
+            blade.start(Idle);
+        }
+        self.berserk = Some(blade);
+        Ok(())
+    }
+
+    fn blade_hit(
+        &mut self,
+        i: usize,
+        amount: u16,
+        counter: Option<bool>,
+        damage: &mut Vec<FpsDamageFeedback>,
+    ) -> Result<(), FpsRuntimeError> {
+        let enemy = &mut self.enemies[i];
+        let event = FpsDamageEvent {
+            source_id: self.player_health.target_id(),
+            target_id: enemy.id(),
+            kind: if counter.is_some() {
+                FpsDamageKind::PlayerCounter
+            } else {
+                FpsDamageKind::PlayerMelee
+            },
+            damage: self.player_status_effects.outgoing_damage(amount),
+        };
+        let result = enemy
+            .health
+            .apply_damage_event(event, DamageModifiers::neutral())
+            .map_err(FpsRuntimeError::Damage)?;
+        if result.target_died {
+            enemy.brain.mark_dead();
+            self.adrenaline.register_kill();
+            self.enemy_alert_network
+                .report_ally_down(enemy.id(), enemy.brain.position());
+        } else {
+            enemy
+                .brain
+                .apply_hit_stagger(if amount > 26 { 0.42 } else { 0.22 });
+        }
+        if let Some(perfect) = counter {
+            self.parry
+                .confirm_counter(perfect, result.hp_after < result.hp_before);
+        }
+        damage.push(FpsDamageFeedback::from_resolution(event, result));
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests;

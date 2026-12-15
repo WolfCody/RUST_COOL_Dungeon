@@ -36,7 +36,7 @@ pub enum ParryEvent {
 
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub(super) struct Parry {
-    event: Option<ParryEvent>,
+    pub(super) event: Option<ParryEvent>,
     pending: bool,
     remaining: f32,
     counter: Option<(u64, bool)>,
@@ -49,6 +49,16 @@ impl Parry {
     pub(super) fn break_streak(&mut self) {
         self.streak = 0;
         self.streak_left = 0.0;
+    }
+
+    pub(super) fn confirm_counter(&mut self, perfect: bool, damaged: bool) {
+        if damaged {
+            self.streak = (self.streak + 1).min(STREAK_CAP);
+            self.streak_left = STREAK_WINDOW;
+        } else {
+            self.break_streak();
+        }
+        self.event = Some(ParryEvent::Counter { perfect });
     }
 
     fn miss(&mut self) {
@@ -95,6 +105,9 @@ impl FpsRuntime {
         if !self.player_health.vitals().is_alive() {
             return 0;
         }
+        if let Some(blade) = self.berserk {
+            return blade.status();
+        }
         if let Some((_, perfect)) = self.parry.counter {
             return if perfect { 4 } else { 3 };
         }
@@ -132,14 +145,17 @@ impl FpsRuntime {
 
     pub(super) fn advance_parry(
         &mut self,
-        dt: f32,
-        senses: &[FpsEnemySense],
+        input: FpsStepInput<'_>,
+        collision: GridCollision<'_>,
         damage: &mut Vec<FpsDamageFeedback>,
     ) -> Result<(), FpsRuntimeError> {
         if !self.player_health.vitals().is_alive() {
             self.parry = Parry::default();
+            self.berserk = self.berserk.map(|_| Default::default());
             return Ok(());
         }
+        let dt = input.delta_seconds;
+        let senses = input.enemy_senses;
         self.parry.event = None;
         if self.parry.streak > 0 {
             self.parry.streak_left -= f64::from(dt);
@@ -158,6 +174,9 @@ impl FpsRuntime {
             }
         }
         let pressed = std::mem::take(&mut self.parry.pending);
+        if let Some(blade) = self.berserk {
+            return self.advance_berserk(blade, input, collision, pressed, damage);
+        }
         if self.parry.remaining > 0.0 {
             self.parry.remaining -= dt;
             if self.parry.remaining <= 1e-6 {
@@ -213,13 +232,8 @@ impl FpsRuntime {
                     } else {
                         enemy.brain.apply_hit_stagger(0.2);
                     }
-                    if resolution.hp_after < resolution.hp_before {
-                        self.parry.streak = next;
-                        self.parry.streak_left = STREAK_WINDOW;
-                    } else {
-                        self.parry.break_streak();
-                    }
-                    self.parry.event = Some(ParryEvent::Counter { perfect });
+                    self.parry
+                        .confirm_counter(perfect, resolution.hp_after < resolution.hp_before);
                     self.parry.motion[1] = MOTION_TIME;
                     damage.push(FpsDamageFeedback::from_resolution(event, resolution));
                 }
