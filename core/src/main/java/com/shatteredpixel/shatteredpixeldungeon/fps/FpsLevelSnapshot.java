@@ -30,11 +30,13 @@ import com.shatteredpixel.shatteredpixeldungeon.items.bags.Bag;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
 import com.shatteredpixel.shatteredpixeldungeon.levels.PrisonBossLevel;
 import com.shatteredpixel.shatteredpixeldungeon.levels.SurfaceTownLevel;
+import com.shatteredpixel.shatteredpixeldungeon.levels.SewerLevel;
 import com.shatteredpixel.shatteredpixeldungeon.levels.MiningLevel;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Terrain;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
 import com.shatteredpixel.shatteredpixeldungeon.tiles.DungeonTileSheet;
 import com.shatteredpixel.shatteredpixeldungeon.QuickSlot;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RustLibrary;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -172,10 +174,33 @@ public final class FpsLevelSnapshot {
         this.backpackNames = backpackNames;
         if (sourceLevel instanceof SurfaceTownLevel) {
             applyInnElevations((SurfaceTownLevel)sourceLevel);
+        } else if (sourceLevel instanceof SewerLevel && depth >= 1 && depth <= 4 && branch == 0) {
+            applyDungeonElevations();
         }
         // Match GameScene's deterministic per-floor 2D tile variation setup.
         DungeonTileSheet.setupVariance(width * height, Dungeon.seedCurDepth());
         refreshCurrentTileVisuals();
+    }
+
+    private static native float[] nativeCorridorElevations(long seed, int depth,
+            int width, int height, int[] tiles);
+
+    private void applyDungeonElevations() {
+        RustLibrary.ensureLoaded();
+        float[] patch = nativeCorridorElevations(worldSeed, depth, width, height, tileTypes);
+        if (patch == null || patch.length == 0) return;
+        if (patch.length < 18 || patch.length > 210 || patch.length % 6 != 0) {
+            throw new IllegalStateException("Invalid native corridor metadata");
+        }
+        // Rows: cell, base floor, ceiling, direction (-1 for flat), steps, rise.
+        for (int i = 0; i < patch.length; i += 6) {
+            int cell = (int)patch[i];
+            setCellElevation(cell, patch[i + 1], patch[i + 2]);
+            int direction = (int)patch[i + 3];
+            if (direction >= 0) {
+                setStairProfile(cell, direction, (int)patch[i + 4], patch[i + 5]);
+            }
+        }
     }
 
     private void applyInnElevations(SurfaceTownLevel town) {
