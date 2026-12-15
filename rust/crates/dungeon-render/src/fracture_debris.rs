@@ -2,8 +2,7 @@
 //! Exact detached Voronoi prisms with bounded cosmetic motion and one batch.
 
 use crate::{
-    door_fracture_mesh::detached_piece_vertices,
-    door_fracture_world::PanelPose,
+    door_fracture_mesh::detached_piece_vertices, door_fracture_world::PanelPose,
     world_mesh::WORLD_VERTEX_STRIDE,
 };
 use dungeon_core::{
@@ -58,7 +57,13 @@ impl FractureDebris {
                 self.shards.remove(0);
             }
             self.shards.push(Shard {
-                motion: ShardMotion::new(source, center, direction, radius, piece.col + piece.row * 8),
+                motion: ShardMotion::new(
+                    source,
+                    center,
+                    direction,
+                    radius,
+                    piece.col + piece.row * 8,
+                ),
                 vertices,
             });
         }
@@ -130,7 +135,10 @@ mod tests {
         debris.emit(1, pose, &door, &pieces, [1.0, 0.0, 0.0]);
         let mut vertices = Vec::new();
         debris.write_vertices(&mut vertices, 1.0);
-        assert_eq!(vertices.len(), detached_piece_vertices(&door, pieces[0]).len());
+        assert_eq!(
+            vertices.len(),
+            detached_piece_vertices(&door, pieces[0]).len()
+        );
         let before = vertices.clone();
         debris.tick(|_, _, _| Some(0.6));
         debris.write_vertices(&mut vertices, 1.0);

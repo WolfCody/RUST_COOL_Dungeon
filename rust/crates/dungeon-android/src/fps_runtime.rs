@@ -1381,31 +1381,30 @@ impl AndroidFpsSession {
             else {
                 return;
             };
-            if frame_hit.is_some_and(|t| t <= hit.t + 0.0001)
-                || (hit.t - distance).abs() > 0.01
-            {
+            if frame_hit.is_some_and(|t| t <= hit.t + 0.0001) || (hit.t - distance).abs() > 0.01 {
                 return;
             }
             let removed = existing.apply_contact(hit.piece);
             if removed.is_empty() {
                 return;
             }
-            self.fracture_debris.emit(cell, pose, existing.fracture(), &removed, direction);
+            self.fracture_debris
+                .emit(cell, pose, existing.fracture(), &removed, direction);
         } else {
             let mut panel = FracturedPanel::new(seed);
             let Some(hit) = pose.first_hit(panel.fracture(), origin, direction, distance + 1.5)
             else {
                 return;
             };
-            if frame_hit.is_some_and(|t| t <= hit.t + 0.0001)
-            {
+            if frame_hit.is_some_and(|t| t <= hit.t + 0.0001) {
                 return;
             }
             let removed = panel.apply_contact(hit.piece);
             if removed.is_empty() {
                 return;
             }
-            self.fracture_debris.emit(cell, pose, panel.fracture(), &removed, direction);
+            self.fracture_debris
+                .emit(cell, pose, panel.fracture(), &removed, direction);
             self.fractured_doors.insert(cell, panel);
         }
         self.fracture_revision = self.fracture_revision.wrapping_add(1);
@@ -2248,8 +2247,7 @@ impl AndroidFpsSession {
             self.pellet_impact_remaining = (self.pellet_impact_remaining - fixed_delta).max(0.0);
             self.advance_opening_panels(fixed_delta);
             self.fracture_debris.tick(|x, y, source| {
-                if !(0.0..self.width as f32).contains(&x)
-                    || !(0.0..self.height as f32).contains(&y)
+                if !(0.0..self.width as f32).contains(&x) || !(0.0..self.height as f32).contains(&y)
                 {
                     return None;
                 }
@@ -5087,7 +5085,10 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         session.interpolation_alpha,
     );
     let data = &session.fracture_debris_vertices;
-    if env.get_array_length(&output).map_or(true, |n| n < data.len() as jint) {
+    if env
+        .get_array_length(&output)
+        .map_or(true, |n| n < data.len() as jint)
+    {
         return -1;
     }
     if !data.is_empty() && env.set_float_array_region(&output, 0, data).is_err() {

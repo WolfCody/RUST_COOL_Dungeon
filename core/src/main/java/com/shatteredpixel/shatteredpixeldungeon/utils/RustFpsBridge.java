@@ -211,6 +211,7 @@ public final class RustFpsBridge implements AutoCloseable {
     private float[] fractureMeshData = new float[0];
     private float[] fractureDebris = new float[0];
     private int fractureDebrisFloats;
+    private boolean fractureDebrisActive;
     private long worldMeshRevision;
     private final float[] ak47GpuVertices;
     private final String[] backpackNames;
@@ -470,13 +471,14 @@ public final class RustFpsBridge implements AutoCloseable {
     }
 
     private void refreshFractureDebris() {
-        if (fractureMeshData.length == 0 && fractureDebrisFloats == 0) return;
+        if (!fractureDebrisActive) return;
         if (fractureDebris.length == 0) fractureDebris = new float[16 * 1200 * 12];
         int count = nativeCopyFractureDebris(handle, fractureDebris);
         if (count < 0 || count > fractureDebris.length || count % 36 != 0) {
             throw new IllegalStateException("Invalid Rust fracture debris snapshot");
         }
         fractureDebrisFloats = count;
+        fractureDebrisActive = count > 0;
     }
 
     private void refreshFractureMeshData() {
@@ -485,6 +487,7 @@ public final class RustFpsBridge implements AutoCloseable {
         float[] data = nativeFractureMeshData(handle);
         if (data == null) throw new IllegalStateException("Rust fracture mesh copy failed");
         fractureMeshData = data;
+        fractureDebrisActive |= data.length > 0;
         fractureRevision = revision;
     }
 

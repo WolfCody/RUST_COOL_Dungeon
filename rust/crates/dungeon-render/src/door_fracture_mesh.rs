@@ -38,12 +38,7 @@ pub fn detached_piece_vertices(door: &DoorFracture, piece: Piece) -> Vec<f32> {
     out
 }
 
-fn append_cell(
-    out: &mut Vec<f32>,
-    cell: &Cell,
-    color: [f32; 4],
-    occupied: impl Fn(Piece) -> bool,
-) {
+fn append_cell(out: &mut Vec<f32>, cell: &Cell, color: [f32; 4], occupied: impl Fn(Piece) -> bool) {
     let point = |i: usize, y: f32| {
         let [x, z] = cell.polygon[i];
         [x as f32, y, z as f32]
