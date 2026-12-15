@@ -1,4 +1,5 @@
 package com.shatteredpixel.shatteredpixeldungeon.scenes;
+import com.watabou.noosa.Gizmo;
 import com.shatteredpixel.shatteredpixeldungeon.QuickSlot;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.files.FileHandle;
@@ -60,6 +61,7 @@ import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
 import com.shatteredpixel.shatteredpixeldungeon.levels.features.Chasm;
 import com.shatteredpixel.shatteredpixeldungeon.levels.SurfaceTownLevel;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.Shopkeeper;
+import com.shatteredpixel.shatteredpixeldungeon.ui.Window;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.TownResident;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.TownServices;
 import com.shatteredpixel.shatteredpixeldungeon.utils.TownJukebox;
@@ -175,6 +177,9 @@ public final class RustFpsScene extends PixelScene {
     private boolean weaponSwitchPressed;
     private boolean flashlightTogglePressed;
     private boolean interactPressed;
+    private boolean campaignDialogue;
+    private boolean campaignDialogueReady;
+    private boolean campaignDialogueQuietFrame;
     private boolean leanLeftHeld;
     private boolean leanRightHeld;
     private boolean inventoryOpen;
@@ -713,7 +718,8 @@ public final class RustFpsScene extends PixelScene {
             lastCampaignWorldX = activeLevelSnapshot.playerX;
             lastCampaignWorldY = activeLevelSnapshot.playerY;
             campaignPositionInitialized = true;
-            if (Dungeon.level instanceof PrisonBossLevel || Dungeon.level instanceof CavesBossLevel) {
+            if (Dungeon.level instanceof PrisonBossLevel || Dungeon.level instanceof CavesBossLevel
+                    || activeLevelSnapshot.reservedGhostBoss != null) {
                 // Hide reserved bosses and inactive pylons until the original encounter spawns/activates them.
                 syncCampaignChangesToRust(lastCampaignWorldX, lastCampaignWorldY);
             }
@@ -1581,7 +1587,7 @@ public final class RustFpsScene extends PixelScene {
         }
 
         if (target.kind == INTERACTION_DUNGEON_UI) {
-            return openLegacyDungeonInteraction(target);
+            return openCampaignDialogue(target);
         }
         if (target.kind == INTERACTION_JUKEBOX) {
             if (townJukebox == null || !townJukebox.reachable(target.cell, Dungeon.hero.pos)) return false;
@@ -1679,36 +1685,66 @@ public final class RustFpsScene extends PixelScene {
         return false;
     }
 
-    private boolean openLegacyDungeonInteraction(FpsInteractionTarget target) {
+    private boolean openCampaignDialogue(FpsInteractionTarget target) {
         FpsDungeonInteraction interaction = target.dungeonInteraction;
-        if (bridge == null || interaction == null || Game.switchingScene()
+        if (bridge == null || interaction == null || campaignDialogue || Game.switchingScene()
                 || (target.cell != Dungeon.hero.pos && target.cell != bridge.facingCell())
                 || !interaction.stillValid()) {
             return false;
         }
-
-        // Original quest and trade windows need the actual 2D UI and actor
-        // scene. The same campaign stays loaded; returning creates a fresh FPS
-        // roster so a newly spawned quest enemy is available in 3D.
-        syncCampaignStateBack();
-        if (!interaction.stillValid()) {
-            campaignStateSynced = false;
+        clearInputState();
+        positionInteractionLabel(null);
+        Dungeon.hero.interrupt();
+        campaignDialogue = true;
+        campaignDialogueReady = false;
+        campaignDialogueQuietFrame = false;
+        if (!interaction.open(activeLevelSnapshot.reservedGhostBoss)) {
+            campaignDialogue = false;
             return false;
         }
-        clearInputState();
-        Dungeon.hero.interrupt();
-        RustGameModeBridge.leaveFpsMode();
-        ShatteredPixelDungeon.switchNoFade(GameScene.class, new Game.SceneChangeCallback() {
-            @Override public void beforeCreate() {}
-
-            @Override public void afterCreate() {
-                if (!Game.switchingScene() && GameScene.isGameSceneActive()
-                        && Game.scene() instanceof GameScene) {
-                    ((GameScene)Game.scene()).startFpsDungeonInteraction(interaction);
-                }
-            }
-        });
+        // NPCs schedule their original callbacks on the render queue. Keep input
+        // locked until those callbacks have had a chance to attach a window.
+        Game.runOnRenderThread(() -> campaignDialogueReady = true);
         return true;
+    }
+
+    public static boolean isCampaignDialogueOpen() {
+        return activeCampaignScene != null && activeCampaignScene.campaignDialogue
+                && Game.scene() == activeCampaignScene;
+    }
+
+    static boolean showCampaignWindow(Window window) {
+        if (!isCampaignDialogueOpen()) return false;
+        RustFpsScene fps = (RustFpsScene)Game.scene();
+        if (Game.switchingScene()) {
+            window.destroy();
+        } else {
+            window.styleForFpsDialogue();
+            fps.addToFront(window);
+            fps.campaignDialogueQuietFrame = false;
+        }
+        return true;
+    }
+
+    /** Keep the camera, movement and Rust combat paused through nested quest/trade windows. */
+    private void updateCampaignDialogue() {
+        if (!campaignDialogue || !campaignDialogueReady) return;
+        for (Gizmo member : members) {
+            if (member instanceof Window) {
+                campaignDialogueQuietFrame = false;
+                return;
+            }
+        }
+        // E.g. closing the first Imp page schedules a second page for the next frame.
+        if (!campaignDialogueQuietFrame) {
+            campaignDialogueQuietFrame = true;
+            return;
+        }
+        campaignDialogue = false;
+        clearInputState();
+        bridge.resetClock();
+        float[] state = bridge.state();
+        syncCampaignChangesToRust(state[RustFpsBridge.PLAYER_X], state[RustFpsBridge.PLAYER_Y]);
     }
 
     private void openSelectedQuickSlotBag(Bag bag) {
@@ -2217,7 +2253,12 @@ public final class RustFpsScene extends PixelScene {
         syncCampaignStateBack();
         RustGameModeBridge.leaveFpsMode();
         if (activeLevelSnapshot != null) {
-            ShatteredPixelDungeon.switchNoFade(GameScene.class);
+            ShatteredPixelDungeon.switchNoFade(GameScene.class, new Game.SceneChangeCallback() {
+                @Override public void beforeCreate() {}
+                @Override public void afterCreate() {
+                    if (Game.scene() instanceof GameScene) ((GameScene)Game.scene()).showFpsReturnButton();
+                }
+            });
         } else {
             ShatteredPixelDungeon.switchNoFade(TitleScene.class);
         }
@@ -2227,6 +2268,16 @@ public final class RustFpsScene extends PixelScene {
     public void update() {
         super.update();
         if (reunionVignette != null || bridge == null || runtimeFailure != null) {
+            return;
+        }
+
+        if (campaignDialogue) {
+            try {
+                updateCampaignDialogue();
+            } catch (RuntimeException error) {
+                runtimeFailure = error;
+                Gdx.app.error("RustFpsScene", "Campaign dialogue reconciliation failed", error);
+            }
             return;
         }
 
@@ -2731,6 +2782,7 @@ public final class RustFpsScene extends PixelScene {
 
         @Override
         public boolean touchDown(int screenX, int screenY, int pointer, int button) {
+            if (campaignDialogue) return false;
             if (pointer < 0 || pointer >= MAX_POINTERS) return true;
             consumedPointers[pointer] = false;
             if (reunionVignette != null) {
@@ -2940,6 +2992,7 @@ public final class RustFpsScene extends PixelScene {
 
         @Override
         public boolean touchDragged(int screenX, int screenY, int pointer) {
+            if (campaignDialogue) return false;
             if (drivingSurfaceCar) {
                 float width = Gdx.graphics.getWidth(), height = Gdx.graphics.getHeight();
                 if (pointer == carSteerPointer) {
@@ -2996,6 +3049,7 @@ public final class RustFpsScene extends PixelScene {
 
         @Override
         public boolean touchUp(int screenX, int screenY, int pointer, int button) {
+            if (campaignDialogue) return false;
             if (pointer == backpackScrollPointer && inventoryOpen && !backpackDragged) {
                 float width = Gdx.graphics.getWidth(), height = Gdx.graphics.getHeight();
                 FpsHudLayout.PackLayout pack = new FpsHudLayout.PackLayout(width, height);
@@ -3009,6 +3063,7 @@ public final class RustFpsScene extends PixelScene {
 
         @Override
         public boolean touchCancelled(int screenX, int screenY, int pointer, int button) {
+            if (campaignDialogue) return false;
             return releasePointer(pointer, true);
         }
 
@@ -3190,7 +3245,12 @@ public final class RustFpsScene extends PixelScene {
                 Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
                 updateTacticalFeedback(state, Gdx.graphics.getDeltaTime());
 
-                if (drivingSurfaceCar) {
+                if (campaignDialogue) {
+                    shapes.begin(ShapeRenderer.ShapeType.Filled);
+                    shapes.setColor(0f, 0f, 0f, 0.36f);
+                    shapes.rect(0f, 0f, width, height);
+                    shapes.end();
+                } else if (drivingSurfaceCar) {
                     positionInteractionLabel(null);
                     drawVehicleHud(width, height);
                 } else if (state[RustFpsBridge.PLAYER_ALIVE] < 0.5f) {

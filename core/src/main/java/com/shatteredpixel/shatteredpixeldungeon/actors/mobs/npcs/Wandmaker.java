@@ -102,7 +102,7 @@ public class Wandmaker extends NPC {
 	
 	@Override
 	public boolean interact(Char c) {
-		sprite.turnTo( pos, Dungeon.hero.pos );
+		if (sprite != null) sprite.turnTo( pos, Dungeon.hero.pos );
 
 		if (c != Dungeon.hero){
 			return true;

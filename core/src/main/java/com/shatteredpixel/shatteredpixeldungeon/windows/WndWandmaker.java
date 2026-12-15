@@ -125,7 +125,7 @@ public class WndWandmaker extends Window {
 		wandmaker.yell( Messages.get(this, "farewell", Messages.titleCase(Dungeon.hero.name())) );
 		wandmaker.destroy();
 		
-		wandmaker.sprite.die();
+		if (wandmaker.sprite != null) wandmaker.sprite.die();
 		
 		Wandmaker.Quest.complete();
 	}

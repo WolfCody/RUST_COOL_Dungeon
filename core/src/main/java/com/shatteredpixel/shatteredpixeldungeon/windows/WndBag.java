@@ -33,6 +33,7 @@ import com.shatteredpixel.shatteredpixeldungeon.items.bags.ScrollHolder;
 import com.shatteredpixel.shatteredpixeldungeon.items.bags.VelvetPouch;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
+import com.shatteredpixel.shatteredpixeldungeon.scenes.RustFpsScene;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.PixelScene;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSprite;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
@@ -385,7 +386,7 @@ public class WndBag extends WndTabbed {
 	protected void onClick( Tab tab ) {
 		hide();
 		Window w = new WndBag(((BagTab) tab).bag, selector);
-		if (Game.scene() instanceof GameScene){
+		if (Game.scene() instanceof GameScene || RustFpsScene.isCampaignDialogueOpen()){
 			GameScene.show(w);
 		} else {
 			Game.scene().addToFront(w);

@@ -78,7 +78,7 @@ public class Blacksmith extends NPC {
 	@Override
 	public boolean interact(Char c) {
 		
-		sprite.turnTo( pos, c.pos );
+		if (sprite != null) sprite.turnTo( pos, c.pos );
 
 		if (c != Dungeon.hero){
 			return true;
