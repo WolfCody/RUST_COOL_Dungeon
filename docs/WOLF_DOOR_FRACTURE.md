@@ -88,3 +88,7 @@ Android acceptance (physical device, not yet performed):
 - Compare P95/P99 CPU frame time and allocation churn before/after on the same phone; check GPU visuals, context recreation, suspend/resume and save compatibility.
 
 Do not label 1.0 or merge on CI alone. Live explosive item integration, arbitrary 3D fracture and a full rigid-body solver are outside this candidate.
+
+## Native cleared-door authority
+
+Fully removed leaves now open Rust movement and legacy ballistica flags immediately, including on restoration of a stale closed-tile record. Incoming campaign snapshots normalize a cleared ordinary door before occupancy/relocation validation. Non-door replacements remain authoritative. Regression covers restoring a fully cleared panel and receiving a stale closed-door echo.

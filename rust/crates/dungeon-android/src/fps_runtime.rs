@@ -1415,6 +1415,32 @@ impl AndroidFpsSession {
         }
         self.fracture_revision = self.fracture_revision.wrapping_add(1);
         self.door_panel_revision = self.door_panel_revision.wrapping_add(1);
+        self.normalize_cleared_doors();
+    }
+
+    // A completely missing leaf must be traversable immediately, even
+    // before Java acknowledges the terrain update.
+    fn normalize_cleared_doors(&mut self) {
+        let mut changed = false;
+        for (&cell, panel) in &self.fractured_doors {
+            if !panel.fracture().cleared()
+                || !matches!(self.tile_types[cell], DOOR_TILE | OPEN_DOOR_TILE)
+            {
+                continue;
+            }
+            changed |= self.tile_types[cell] != OPEN_DOOR_TILE
+                || self.solid[cell]
+                || self.door_progress[cell] != 1.0;
+            self.tile_types[cell] = OPEN_DOOR_TILE;
+            self.solid[cell] = false;
+            self.door_progress[cell] = 1.0;
+            self.ballistica_solid[cell] = false;
+            self.ballistica_passable[cell] = true;
+            self.ballistica_avoid[cell] = false;
+        }
+        if changed {
+            self.refresh_door_panel_data();
+        }
     }
 
     // Versioned by the campaign owner. One cell id and six little-endian
@@ -1466,6 +1492,7 @@ impl AndroidFpsSession {
             next.insert(cell, panel);
         }
         self.fractured_doors = next;
+        self.normalize_cleared_doors();
         self.fracture_revision = self.fracture_revision.wrapping_add(1);
         self.door_panel_revision = self.door_panel_revision.wrapping_add(1);
         true
@@ -1648,6 +1675,21 @@ impl AndroidFpsSession {
                 }
             }
         }
+        for (&cell, panel) in &self.fractured_doors {
+            if panel.fracture().cleared()
+                && next
+                    .tile_types
+                    .get(cell)
+                    .is_some_and(|&tile| matches!(tile, DOOR_TILE | OPEN_DOOR_TILE))
+                && self.sync_buffers.ballistica_solid.len() > cell
+                && self.sync_buffers.ballistica_passable.len() > cell
+                && self.sync_buffers.ballistica_avoid.len() > cell
+            {
+                self.sync_buffers.ballistica_solid[cell] = false;
+                self.sync_buffers.ballistica_passable[cell] = true;
+                self.sync_buffers.ballistica_avoid[cell] = false;
+            }
+        }
         let result = self.sync_campaign_snapshot(&mut next);
         self.sync_buffers.next = next;
         result?;
@@ -1733,6 +1775,16 @@ impl AndroidFpsSession {
             || requested_player_position.y >= self.height as f32
         {
             return Err("FPS campaign player position is outside the active map".to_owned());
+        }
+
+        // A stale closed-door echo must not recreate a fully removed leaf.
+        for (&cell, panel) in &self.fractured_doors {
+            if panel.fracture().cleared()
+                && matches!(tile_types[cell], DOOR_TILE | OPEN_DOOR_TILE)
+            {
+                tile_types[cell] = OPEN_DOOR_TILE;
+                solid[cell] = false;
+            }
         }
 
         // Boss phase map replacements and unlocked exits can add/remove stairs
@@ -6742,6 +6794,44 @@ mod tests {
         assert!(!session.restore_fracture_data(&saved));
         assert_eq!(session.fracture_revision, revision);
         assert_eq!(session.fracture_save_data(), saved);
+    }
+
+    #[test]
+    fn cleared_door_restore_and_stale_snapshot_keep_native_collision_open() {
+        let mut session = test_session();
+        session.live = true;
+        session.depth = 1;
+        session.branch = 0;
+        let cell = 6 * session.width + 6;
+        session.solid[cell] = true;
+        session.tile_types[cell] = DOOR_TILE;
+        session.rebuild_world_mesh().unwrap();
+        let mut record = vec![0xaaaa_aaaau32 as i32; 7];
+        record[0] = cell as i32;
+        assert!(session.restore_fracture_data(&record));
+        assert_eq!(session.tile_types[cell], OPEN_DOOR_TILE);
+        assert!(!session.solid[cell] && !session.ballistica_solid[cell]);
+        assert_eq!(session.door_progress[cell], 1.0);
+        let mut tiles = session.tile_types.clone();
+        let mut solid = session.solid.clone();
+        tiles[cell] = DOOR_TILE;
+        solid[cell] = true;
+        session
+            .sync_campaign_snapshot(&mut CampaignSyncSnapshot {
+                player_position: session.runtime.player_controller().position(),
+                player_hp: 100,
+                player_alive: true,
+                tile_types: tiles,
+                solid,
+                enemy_states: vec![(Vec2::new(2.5, 7.5), 60, true)],
+                enemy_profiles: vec![],
+                enemy_visual_kinds: vec![0],
+                item_snapshots: vec![],
+            })
+            .unwrap();
+        assert_eq!(session.tile_types[cell], OPEN_DOOR_TILE);
+        assert!(!session.solid[cell]);
+        assert_eq!(session.fracture_save_data(), record);
     }
 
     #[test]
