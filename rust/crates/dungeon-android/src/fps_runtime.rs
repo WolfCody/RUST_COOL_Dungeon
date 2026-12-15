@@ -1397,6 +1397,12 @@ impl AndroidFpsSession {
             self.fracture_debris
                 .emit(cell, pose, existing.fracture(), &removed, direction);
         } else {
+            let Some(bounds) = pose.bounds_distance(origin, direction, distance + 1.5) else {
+                return;
+            };
+            if frame_hit.is_some_and(|t| t <= bounds + 0.0001) {
+                return;
+            }
             let mut panel = FracturedPanel::new(seed);
             let Some(hit) = pose.first_hit(panel.fracture(), origin, direction, distance + 1.5)
             else {
@@ -3372,6 +3378,19 @@ struct FractureRayContext<'a> {
 }
 
 impl FractureRayContext<'_> {
+    fn cleared_frame(&self, cell: usize, ray: AimRay, max_t: f32) -> Option<f32> {
+        if !self.damaged.get(&cell)?.fracture().cleared() {
+            return None;
+        }
+        let panel = self.panels.iter().find(|p| p.cell == cell)?;
+        frame_distance(
+            panel,
+            [ray.origin.x, ray.origin.y, ray.origin.z],
+            [ray.direction.x, ray.direction.y, ray.direction.z],
+            max_t,
+        )
+    }
+
     // Outer None: use legacy cell collision. Inner None: a real opening.
     fn distance(&self, cell: usize, ray: AimRay, max_t: f32) -> Option<Option<f32>> {
         let fracture = self.damaged.get(&cell)?;
@@ -3567,6 +3586,11 @@ fn vertical_wall_distance(
         return Ok(None);
     }
     let start_index = cell_y as usize * width + cell_x as usize;
+    if tile_types[start_index] == OPEN_DOOR_TILE {
+        if let Some(distance) = fractures.and_then(|f| f.cleared_frame(start_index, ray, max_distance)) {
+            return Ok(Some(distance));
+        }
+    }
     if solid[start_index] && tile_types[start_index] != 0 {
         if tile_types[start_index] == DOOR_TILE {
             if let Some(distance) =
@@ -3629,6 +3653,13 @@ fn vertical_wall_distance(
         }
 
         let cell = cell_y as usize * width + cell_x as usize;
+        // A cleared door retains its jambs and lintel, even though movement
+        // and campaign ballistica use the ordinary open tile.
+        if tile_types[cell] == OPEN_DOOR_TILE {
+            if let Some(distance) = fractures.and_then(|f| f.cleared_frame(cell, ray, max_distance)) {
+                return Ok(Some(distance));
+            }
+        }
         // The collision mask also marks CHASM as solid to prevent falling.
         // Preserve original 2D Ballistica behavior: shots pass across pits.
         if !solid[cell] || tile_types[cell] == 0 {
@@ -6831,6 +6862,38 @@ mod tests {
         assert_eq!(session.tile_types[cell], OPEN_DOOR_TILE);
         assert!(!session.solid[cell]);
         assert_eq!(session.fracture_save_data(), record);
+        let panel = session.world_mesh.door_panels[0];
+        let pose = PanelPose::new(&panel, 0.0).unwrap();
+        let p = pose.point_to_world([0.51, 0.0, 0.5]);
+        let ray = if panel.along_y {
+            AimRay {
+                origin: Vec3::new(p[0] - 1.0, p[1], p[2]),
+                direction: Vec3::new(1.0, 0.0, 0.0),
+            }
+        } else {
+            AimRay {
+                origin: Vec3::new(p[0], p[1] - 1.0, p[2]),
+                direction: Vec3::new(0.0, 1.0, 0.0),
+            }
+        };
+        let context = FractureRayContext {
+            panels: &session.world_mesh.door_panels,
+            progress: &session.door_progress,
+            damaged: &session.fractured_doors,
+        };
+        let hit = world_surface_distance_with_fractures(
+            &session.height_field,
+            session.width,
+            session.height,
+            &session.solid,
+            &session.tile_types,
+            ray,
+            2.0,
+            Some(&context),
+        )
+        .unwrap()
+        .unwrap();
+        assert!((hit - 0.86).abs() < 0.001);
     }
 
     #[test]

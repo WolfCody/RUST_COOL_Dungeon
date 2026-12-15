@@ -96,3 +96,7 @@ Fully removed leaves now open Rust movement and legacy ballistica flags immediat
 ## 2D open-door overlay polish
 
 The 2D overlay tracks ordinary door open/closed changes independently of fracture bytes. Open damaged doors show a small edge glyph rather than damage floating over the walkable floor; closing restores the exact pixel projection. Native projection is cached across door animation/state changes. Removed terrain ignores stale damage in map presentation. Moved the display-only minimap out of the movement/lean control lane to the upper-right gap; verify placement on device.
+
+## First-contact broad phase and cleared frames
+
+An allocation-free leaf bounds query now rejects off-leaf and frame-only contacts before generating the 96-cell layout. The static frame shares the validated slab helper. Fully cleared open door frames remain opaque to the FPS world ray while movement remains open. Regressions cover both orientations and slide offsets, invalid directions, and a frame hit after restore and stale campaign sync.

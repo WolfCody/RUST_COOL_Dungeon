@@ -6,7 +6,7 @@ use crate::{
     door_fracture_mesh::write_fractured_panel_vertices,
     world_mesh::{DoorPanel, WORLD_VERTEX_STRIDE},
 };
-use dungeon_core::door_fracture::{DoorFracture, PanelHit, Piece};
+use dungeon_core::door_fracture::{DoorFracture, PanelHit, Piece, HALF_THICKNESS};
 
 const WIDTH: f32 = 0.85;
 const THICKNESS_SCALE: f32 = 0.14;
@@ -82,6 +82,22 @@ impl PanelPose {
         ])
     }
 
+    /// Cheap intact leaf broad phase; no Voronoi allocation for frame-only hits.
+    pub fn bounds_distance(
+        self,
+        origin: [f32; 3],
+        direction: [f32; 3],
+        max_t: f32,
+    ) -> Option<f32> {
+        box_distance(
+            [-0.5, -HALF_THICKNESS, 0.0],
+            [0.5, HALF_THICKNESS, 1.0],
+            self.point_to_local(origin),
+            self.vector_to_local(direction),
+            max_t,
+        )
+    }
+
     /// Preserve the ray parameter by inverse transforming the direction
     /// without renormalizing it after the non-uniform scale.
     pub fn first_hit(
@@ -125,26 +141,43 @@ pub fn frame_distance(
             max[0] += panel.x;
             min[1] += panel.y;
             max[1] += panel.y;
-            let mut enter = 0.0_f32;
-            let mut exit = max_t;
-            for i in 0..3 {
-                if direction[i] == 0.0 {
-                    if origin[i] < min[i] || origin[i] > max[i] {
-                        return None;
-                    }
-                } else {
-                    let a = (min[i] - origin[i]) / direction[i];
-                    let b = (max[i] - origin[i]) / direction[i];
-                    enter = enter.max(a.min(b));
-                    exit = exit.min(a.max(b));
-                    if enter > exit {
-                        return None;
-                    }
-                }
-            }
-            Some(enter)
+            box_distance(min, max, origin, direction, max_t)
         })
         .min_by(f32::total_cmp)
+}
+
+fn box_distance(
+    min: [f32; 3],
+    max: [f32; 3],
+    origin: [f32; 3],
+    direction: [f32; 3],
+    max_t: f32,
+) -> Option<f32> {
+    if !origin.iter().chain(&direction).all(|v| v.is_finite())
+        || !max_t.is_finite()
+        || max_t < 0.0
+        || direction.iter().all(|&v| v == 0.0)
+    {
+        return None;
+    }
+    let mut enter = 0.0_f32;
+    let mut exit = max_t;
+    for i in 0..3 {
+        if direction[i] == 0.0 {
+            if origin[i] < min[i] || origin[i] > max[i] {
+                return None;
+            }
+        } else {
+            let a = (min[i] - origin[i]) / direction[i];
+            let b = (max[i] - origin[i]) / direction[i];
+            enter = enter.max(a.min(b));
+            exit = exit.min(a.max(b));
+            if enter > exit {
+                return None;
+            }
+        }
+    }
+    Some(enter)
 }
 
 /// Owns the authoritative local fracture state and cached local vertices.
@@ -219,6 +252,11 @@ mod tests {
                 };
                 let origin = [p[0] - normal[0], p[1] - normal[1], p[2]];
                 let hit = pose.first_hit(&fracture, origin, normal, 2.0).unwrap();
+                assert!((pose.bounds_distance(origin, normal, 2.0).unwrap() - hit.t).abs() < 1e-5);
+                let outside = pose.point_to_world([0.6, 0.0, 0.5]);
+                let outside = std::array::from_fn(|i| outside[i] - normal[i]);
+                assert!(pose.bounds_distance(outside, normal, 2.0).is_none());
+                assert!(pose.bounds_distance(origin, [0.0; 3], 2.0).is_none());
                 assert_eq!(hit.piece, center);
                 assert!((hit.t - (1.0 - 0.08 * THICKNESS_SCALE)).abs() < 1e-5);
                 fracture.apply_contact(center);
