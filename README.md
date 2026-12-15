@@ -4,6 +4,8 @@
 
 # Rust Dungeon
 
+**Русский** · [English](README.en.md)
+
 **Подземелье. Фонарик. Всё происходит в реальном времени.**
 
 Независимый фанатский проект **DzekiWolf** на основе Shattered Pixel Dungeon. Знакомое подземелье можно увидеть от первого лица: с зернистой bodycam-картинкой, объёмными локациями и боями в реальном времени. Игра разрабатывается для **Android** и пока находится в альфе.
@@ -25,6 +27,27 @@
 [![«Берсерк» во дворе с каменными стенами под ночным небом](docs/media/berserk-courtyard.webp)](docs/media/berserk-courtyard.webp)
 
 *Двор под ночным небом. Кадры из тестовых сборок, интерфейс может меняться.*
+
+<details>
+<summary>Ещё кадры из игры (4)</summary>
+
+[![Взгляд в тёмную шахту между каменными стенами](docs/media/stone-shaft.webp)](docs/media/stone-shaft.webp)
+
+*Каменная шахта.*
+
+[![Узкий коридор и модель «Джек Потрошитель» с красными деталями](docs/media/dzek-corridor.webp)](docs/media/dzek-corridor.webp)
+
+*«Джек Потрошитель» в коридоре.*
+
+[![Каменный коридор с мини-картой в верхнем правом углу](docs/media/minimap-corridor.webp)](docs/media/minimap-corridor.webp)
+
+*Мини-карта в FPS-режиме.*
+
+[![Машина с белыми полосами на стоянке под ночным небом](docs/media/night-parking.webp)](docs/media/night-parking.webp)
+
+*Стоянка под ночным небом.*
+
+</details>
 
 ## Что внутри
 
