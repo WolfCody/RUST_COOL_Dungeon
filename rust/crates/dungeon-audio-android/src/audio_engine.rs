@@ -358,11 +358,7 @@ impl WeaponAudioEngine {
                     .play(bank.de_slide.clone().volume(gain_to_decibels(0.55)));
             }
         }
-        let rifle_flags = if dedicated_pistol_shot {
-            flags & !1
-        } else {
-            flags
-        };
+        let rifle_flags = crate::rifle_flags_after_pistol(flags, dedicated_pistol_shot);
         let route = crate::rifle_report_route(rifle_flags, !self.mk14_shots.is_empty());
         if route == RifleReportRoute::Mk14Recording {
             let shot = self.mk14_shots[self.mk14_next].clone();
@@ -390,7 +386,9 @@ impl WeaponAudioEngine {
             };
             if let Some(selected) = crate::next_rifle_report_variant(rng, self.shots.len(), indoors)
             {
-                let shot = if flags & (1 << 23) != 0 && route == RifleReportRoute::AkBank {
+                let shot = if flags & crate::AK_GAME_REPORT_EVENT != 0
+                    && route == RifleReportRoute::AkBank
+                {
                     self.ak_game_shots[selected].clone()
                 } else {
                     self.shots[selected].clone()
