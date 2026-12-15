@@ -5299,7 +5299,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     world_seed: jlong,
     input: JIntArray<'_>,
 ) -> jintArray {
-    use dungeon_core::door_fracture::{DoorFracture, PROJECTION_HEIGHT, PROJECTION_WIDTH};
+    use dungeon_core::door_fracture::{project_saved_stages, PROJECTION_HEIGHT, PROJECTION_WIDTH};
     let mut words = [0; MAX_FRACTURE_WORDS];
     let Some(len) = read_fracture_words(&env, &input, &mut words) else {
         return std::ptr::null_mut();
@@ -5310,11 +5310,10 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     let mut pixels = Vec::with_capacity(records.len() * PROJECTION_WIDTH * PROJECTION_HEIGHT);
     for record in records {
         let seed = (world_seed as u64) ^ (record.cell as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-        let mut door = DoorFracture::new(seed);
-        if !door.restore_stages(&record.stages) {
+        let Some(projection) = project_saved_stages(seed, &record.stages) else {
             return std::ptr::null_mut();
-        }
-        pixels.extend(door.project_stages().into_iter().map(i32::from));
+        };
+        pixels.extend(projection.into_iter().map(i32::from));
     }
     let Ok(output) = env.new_int_array(pixels.len() as jint) else {
         return std::ptr::null_mut();

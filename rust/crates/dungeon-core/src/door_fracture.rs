@@ -120,6 +120,66 @@ fn edge_neighbour(sites: &[Point], own: usize, a: Point, b: Point) -> Option<Pie
         .map(|(i, _)| Piece::from_index(i))
 }
 
+fn seeded_sites(seed: u64) -> [Point; COUNT] {
+    std::array::from_fn(|i| {
+        let key = seed.wrapping_add((i as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        let jx = 0.15 + 0.70 * random_unit(key);
+        let jz = 0.15 + 0.70 * random_unit(key ^ 0xd1b5_4a32_d192_ed03);
+        [
+            (i % COLS) as f64 / COLS as f64 + jx / COLS as f64 - 0.5,
+            (i / COLS) as f64 / ROWS as f64 + jz / ROWS as f64,
+        ]
+    })
+}
+
+fn decode_stages(bytes: &[u8]) -> Option<[Stage; COUNT]> {
+    if bytes.len() != STATE_BYTES {
+        return None;
+    }
+    let mut stages = [Stage::Intact; COUNT];
+    for (i, stage) in stages.iter_mut().enumerate() {
+        *stage = match (bytes[i / 4] >> (2 * (i % 4))) & 3 {
+            0 => Stage::Intact,
+            1 => Stage::Dented,
+            2 => Stage::Gone,
+            _ => return None,
+        };
+    }
+    Some(stages)
+}
+
+/// 2D projection needs only the sites and saved stages, not polygon meshes.
+pub fn project_saved_stages(
+    seed: u64,
+    bytes: &[u8],
+) -> Option<[u8; PROJECTION_WIDTH * PROJECTION_HEIGHT]> {
+    let stages = decode_stages(bytes)?;
+    let sites = seeded_sites(seed);
+    Some(project_sites(&stages, sites))
+}
+
+fn project_sites(
+    stages: &[Stage; COUNT],
+    sites: [Point; COUNT],
+) -> [u8; PROJECTION_WIDTH * PROJECTION_HEIGHT] {
+    std::array::from_fn(|i| {
+        let point = [
+            ((i % PROJECTION_WIDTH) as f64 + 0.5) / PROJECTION_WIDTH as f64 - 0.5,
+            1.0 - ((i / PROJECTION_WIDTH) as f64 + 0.5) / PROJECTION_HEIGHT as f64,
+        ];
+        let mut nearest = 0;
+        let mut distance = f64::INFINITY;
+        for (i, &site) in sites.iter().enumerate() {
+            let candidate = distance2(point, site);
+            if candidate < distance {
+                distance = candidate;
+                nearest = i;
+            }
+        }
+        stages[nearest] as u8
+    })
+}
+
 impl Default for DoorFracture {
     fn default() -> Self {
         Self::new(0)
@@ -130,17 +190,7 @@ impl DoorFracture {
     /// Precompute once per seed. Jittered sites guarantee distinct seeds in
     /// each bin, while the actual polygons are nearest-site Voronoi regions.
     pub fn new(seed: u64) -> Self {
-        let sites: Vec<_> = (0..COUNT)
-            .map(|i| {
-                let key = seed.wrapping_add((i as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15));
-                let jx = 0.15 + 0.70 * random_unit(key);
-                let jz = 0.15 + 0.70 * random_unit(key ^ 0xd1b5_4a32_d192_ed03);
-                [
-                    (i % COLS) as f64 / COLS as f64 + jx / COLS as f64 - 0.5,
-                    (i / COLS) as f64 / ROWS as f64 + jz / ROWS as f64,
-                ]
-            })
-            .collect();
+        let sites = seeded_sites(seed);
         // One scratch buffer for all half-plane clips, rather than one heap
         // allocation per site pair. Preserve clipping order and arithmetic.
         let mut scratch = Vec::with_capacity(12);
@@ -197,18 +247,9 @@ impl DoorFracture {
 
     /// Decode atomically: a corrupt record cannot partially mutate a panel.
     pub fn restore_stages(&mut self, bytes: &[u8]) -> bool {
-        if bytes.len() != STATE_BYTES {
+        let Some(stages) = decode_stages(bytes) else {
             return false;
-        }
-        let mut stages = [Stage::Intact; COUNT];
-        for (i, stage) in stages.iter_mut().enumerate() {
-            *stage = match (bytes[i / 4] >> (2 * (i % 4))) & 3 {
-                0 => Stage::Intact,
-                1 => Stage::Dented,
-                2 => Stage::Gone,
-                _ => return false,
-            };
-        }
+        };
         if stages != self.stages {
             self.stages = stages;
             self.revision = self.revision.wrapping_add(1);
@@ -219,22 +260,7 @@ impl DoorFracture {
     /// Pixel-centre sampling of the actual Voronoi partition, top row first.
     /// A nearest-site query is equivalent to the clipped cell in the panel.
     pub fn project_stages(&self) -> [u8; PROJECTION_WIDTH * PROJECTION_HEIGHT] {
-        std::array::from_fn(|i| {
-            let point = [
-                ((i % PROJECTION_WIDTH) as f64 + 0.5) / PROJECTION_WIDTH as f64 - 0.5,
-                1.0 - ((i / PROJECTION_WIDTH) as f64 + 0.5) / PROJECTION_HEIGHT as f64,
-            ];
-            let mut nearest = 0;
-            let mut distance = f64::INFINITY;
-            for (i, cell) in self.cells.iter().enumerate() {
-                let candidate = distance2(point, cell.site);
-                if candidate < distance {
-                    distance = candidate;
-                    nearest = i;
-                }
-            }
-            self.stages[nearest] as u8
-        })
+        project_sites(&self.stages, std::array::from_fn(|i| self.cells[i].site))
     }
 
     pub fn revision(&self) -> u64 {
@@ -603,6 +629,22 @@ mod tests {
                 assert_eq!(batch, sequential);
             }
         }
+    }
+
+    #[test]
+    fn saved_projection_matches_full_geometry_without_constructing_polygons() {
+        for seed in [0, 42, 99, u64::MAX] {
+            let mut door = DoorFracture::new(seed);
+            for i in 0..COUNT {
+                assert_eq!(
+                    project_saved_stages(seed, &door.encode_stages()),
+                    Some(door.project_stages())
+                );
+                door.apply_contact(Piece::from_index(i));
+            }
+        }
+        assert!(project_saved_stages(0, &[255; STATE_BYTES]).is_none());
+        assert!(project_saved_stages(0, &[]).is_none());
     }
 
     #[test]
