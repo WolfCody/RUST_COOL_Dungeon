@@ -50,7 +50,7 @@ public final class RustFpsBridge implements AutoCloseable {
     /** [floor elevation, typed low-poly prop archetype] for each visible floor heap. */
     public static final int ITEM_RENDER_DATA_START = IMPACT_FX_DATA_START + IMPACT_FX_DATA_STRIDE;
     public static final int ITEM_RENDER_DATA_STRIDE = 2;
-    /** Six world-space XYZ/UV vertices per visible RatSprite billboard. */
+    /** Both rat banks are valid only for visible rat slots. Other frames may retain old data. */
     public static final int RAT_BILLBOARD_DATA_START =
             ITEM_RENDER_DATA_START + MAX_ITEMS * ITEM_RENDER_DATA_STRIDE;
     public static final int RAT_BILLBOARD_VERTEX_FLOATS = 6 * 5;
@@ -211,6 +211,8 @@ public final class RustFpsBridge implements AutoCloseable {
     private final float[] ak47GpuVertices;
     private final String[] backpackNames;
     private long handle;
+    // Only stepping or reconciling a campaign snapshot can move/turn this controller.
+    private int cachedFacing = Integer.MIN_VALUE;
     private int diagnosticStepCount;
 
     public RustFpsBridge(FpsLevelSnapshot levelSnapshot) {
@@ -323,7 +325,8 @@ public final class RustFpsBridge implements AutoCloseable {
     /** Return the map cell in front of the live Rust controller, or -1 if outside the map. */
     public int facingCell() {
         requireOpen();
-        return nativeFacingCell(handle);
+        if (cachedFacing == Integer.MIN_VALUE) cachedFacing = nativeFacingCell(handle);
+        return cachedFacing;
     }
 
     /** Purchase supply ammunition for the currently active Rust weapon. */
@@ -391,6 +394,7 @@ public final class RustFpsBridge implements AutoCloseable {
         if (checkpoint) {
             RuntimeDiagnostics.mark("RustFpsBridge: nativeStep " + diagnosticStep + " begin");
         }
+        cachedFacing = Integer.MIN_VALUE;
         long doorVersion = nativeStepV2(handle, deltaSeconds, moveForward, moveRight,
                 lookX, lookY, leanAxis, sprint, triggerHeld, reloadPressed,
                 flashlightTogglePressed, weaponSwitchPressed, verticalInput, playerDefenseSkill,
@@ -488,6 +492,7 @@ public final class RustFpsBridge implements AutoCloseable {
                                      int[] staticOccupiedCells, int[] enemyData, int[] itemData) {
         requireOpen();
         RuntimeDiagnostics.mark("RustFpsBridge: nativeSyncCampaignSnapshot");
+        cachedFacing = Integer.MIN_VALUE;
         if (!nativeSyncCampaignSnapshot(handle, playerX, playerY, playerHp, playerAlive,
                 tileTypes, solid, ballisticaSolid, passable, avoid,
                 staticOccupiedCells, enemyData, itemData, state)) {
@@ -780,7 +785,16 @@ public final class RustFpsBridge implements AutoCloseable {
             boolean[] passable, boolean[] avoid, int[] staticOccupiedCells,
             int[] enemyData, int[] itemData, float[] output);
     // x, y, heading (+X), signed speed, camera XYZ/yaw/pitch, max speed, impact pulse.
-    public static final int VEHICLE_FRAME_LENGTH = 11;
+    // Original 11 floats followed by count, four XYZ-like (X, Y, stage) records
+    // and a count-bounded debris prefix. The on-foot state layout is unchanged.
+    public static final int VEHICLE_CRATE_COUNT = 11;
+    public static final int VEHICLE_CRATE_START = VEHICLE_CRATE_COUNT + 1;
+    public static final int VEHICLE_CRATE_CAPACITY = 4;
+    public static final int VEHICLE_CRATE_STRIDE = 3;
+    public static final int VEHICLE_DEBRIS_COUNT =
+            VEHICLE_CRATE_START + VEHICLE_CRATE_CAPACITY * VEHICLE_CRATE_STRIDE;
+    public static final int VEHICLE_FRAME_LENGTH =
+            VEHICLE_DEBRIS_COUNT + 1 + DEBRIS_CAPACITY * DEBRIS_STRIDE;
     public static final int VEHICLE_SPEED = 3, VEHICLE_CAMERA_X = 4, VEHICLE_CAMERA_Y = 5,
             VEHICLE_CAMERA_Z = 6, VEHICLE_CAMERA_YAW = 7, VEHICLE_CAMERA_PITCH = 8,
             VEHICLE_TOP_SPEED = 9, VEHICLE_IMPACT = 10;

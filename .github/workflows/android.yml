@@ -16,6 +16,7 @@ on:
       - "gradlew.bat"
       - ".github/workflows/android.yml"
       - "tools/FpsHudLayoutTest.java"
+      - "tools/FpsHudTextTest.java"
       - "tools/test_fps_hud_layout.sh"
       - "tools/check_fps_sprite_atlases.py"
   push:
@@ -36,6 +37,7 @@ on:
       - "gradlew.bat"
       - ".github/workflows/android.yml"
       - "tools/FpsHudLayoutTest.java"
+      - "tools/FpsHudTextTest.java"
       - "tools/test_fps_hud_layout.sh"
       - "tools/check_fps_sprite_atlases.py"
   workflow_dispatch:

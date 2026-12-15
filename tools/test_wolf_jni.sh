@@ -14,6 +14,8 @@ utils=core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/utils
             /public static final int GPU_VERTEX_STRIDE =/p
             /public static final int GPU_VIEWMODEL_METADATA_FLOATS =/p
             /private static native long nativeCreateV2(/,/float\[\] profile);/p
+            /public static final int VEHICLE_CRATE_COUNT =/,/VEHICLE_TOP_SPEED =/p
+            /private static native boolean nativeBeginSurfaceVehicle(/,/private static native void nativeEndSurfaceVehicle(/p
             /private static native boolean nativeResetClock(/p
             /private static native void nativeDestroy(/p' "$utils/RustFpsBridge.java" |
         sed 's/private static native/static native/'

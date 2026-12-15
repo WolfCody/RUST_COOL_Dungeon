@@ -2394,6 +2394,8 @@ public final class RustFpsScene extends PixelScene {
             showFpsHudFeedback(vehicleText("unavailable"));
             return;
         }
+        // The campaign is paused. Freeze the unchanged payload once per drive.
+        System.arraycopy(bridge.state(), 0, vehicleRenderState, 0, RustFpsBridge.DEBRIS_COUNT);
         drivingSurfaceCar = true;
         hoodCamera = false;
         clearInputState();
@@ -2446,9 +2448,14 @@ public final class RustFpsScene extends PixelScene {
                 vehicleFrame[RustFpsBridge.VEHICLE_IMPACT] != 0f);
     }
 
-    private float[] surfaceDriveRenderState(float[] original) {
+    private float[] surfaceDriveRenderState() {
         float[] state = vehicleRenderState;
-        System.arraycopy(original, 0, state, 0, state.length);
+        int chips = (int) vehicleFrame[RustFpsBridge.VEHICLE_DEBRIS_COUNT];
+        state[RustFpsBridge.DEBRIS_COUNT] = chips;
+        if (chips > 0) {
+            System.arraycopy(vehicleFrame, RustFpsBridge.VEHICLE_DEBRIS_COUNT + 1,
+                    state, RustFpsBridge.DEBRIS_START, chips * RustFpsBridge.DEBRIS_STRIDE);
+        }
         state[RustFpsBridge.PLAYER_X] = vehicleFrame[0];
         state[RustFpsBridge.PLAYER_Y] = vehicleFrame[1];
         state[RustFpsBridge.PLAYER_YAW] = vehicleFrame[RustFpsBridge.VEHICLE_CAMERA_YAW];
@@ -3421,11 +3428,22 @@ public final class RustFpsScene extends PixelScene {
         private final OrthographicCamera hudCamera = new OrthographicCamera();
         private final Texture wolfHealthIcon;
         private final Color healthColor = new Color();
+        private final FpsHudText hudText = new FpsHudText();
+        private final FpsHudLayout.Rect feedbackLane = new FpsHudLayout.Rect(0.25f, 0.175f, 0.50f, 0.085f);
+        private final FpsHudLayout.Rect[] slotBoxes = new FpsHudLayout.Rect[QuickSlot.SIZE];
+        private final String[] slotNumbers = new String[QuickSlot.SIZE];
+        private final boolean[] slotEquipped = new boolean[QuickSlot.SIZE];
         private final FpsGpuRenderer gpuRenderer;
 
         FpsFrameLayer() {
             super(0.0f, 0.0f, Camera.main.width, Camera.main.height);
             com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.FpsFrameLayer: begin");
+
+            // Slot bounds are normalized. Pixel sizes and item state stay live.
+            for (int slot = 0; slot < QuickSlot.SIZE; slot++) {
+                slotBoxes[slot] = FpsHudLayout.quickSlot(slot, QuickSlot.SIZE);
+                slotNumbers[slot] = Integer.toString(slot + 1);
+            }
 
             Texture healthIcon = null;
             try {
@@ -3481,7 +3499,7 @@ public final class RustFpsScene extends PixelScene {
                 float[] state;
                 try {
                     if (stats != null) stats.begin(System.nanoTime());
-                    state = drivingSurfaceCar ? surfaceDriveRenderState(bridge.state()) : bridge.state();
+                    state = drivingSurfaceCar ? surfaceDriveRenderState() : bridge.state();
                     gpuRenderer.setSurfaceVehiclePose(drivingSurfaceCar ? vehicleFrame : null);
                     // nativeStep already produced the camera snapshot and animated
                     // model-space AK + attached wolf-paw vertex stream together.
@@ -3503,9 +3521,7 @@ public final class RustFpsScene extends PixelScene {
                 }
 
                 // Compose the HUD after the world lens pass, at native resolution.
-                hudCamera.setToOrtho(false, width, height);
-                shapes.setProjectionMatrix(hudCamera.combined);
-                batch.setProjectionMatrix(hudCamera.combined);
+                setupHudProjection(width, height);
                 Gdx.gl.glEnable(GL20.GL_BLEND);
                 Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
                 updateTacticalFeedback(state, Gdx.graphics.getDeltaTime());
@@ -3552,6 +3568,17 @@ public final class RustFpsScene extends PixelScene {
                 markEarlyFrame("restore GLES state complete");
             }
 }
+
+        private void setupHudProjection(float width, float height) {
+            // Only these private HUD batches use the matrices. GL state is
+            // still set by begin() on every pass, including after a resume.
+            if (hudCamera.viewportWidth == width && hudCamera.viewportHeight == height) return;
+            hudCamera.setToOrtho(false, width, height);
+            shapes.setProjectionMatrix(hudCamera.combined);
+            batch.setProjectionMatrix(hudCamera.combined);
+            radioUiBatch.getProjectionMatrix().setToOrtho2D(0, 0, width, height);
+            radioUiShapes.setProjectionMatrix(radioUiBatch.getProjectionMatrix());
+        }
 
         private void restore2DRendererState() {
             GL20 gl = Gdx.gl20;
@@ -3640,13 +3667,13 @@ public final class RustFpsScene extends PixelScene {
             renderer.rect(x + border, y + border, w - border * 2.0f, h - border * 2.0f);
         }
 
-        private void drawLabel(SpriteBatch target, BitmapFont type, String label,
+        private void drawLabel(SpriteBatch target, BitmapFont type, CharSequence label,
                 float x, float y, float width, int align) {
             type.draw(target, label, x, y, 0, label.length(), Math.max(1.0f, width),
                     align, false, "...");
         }
 
-        private void drawLabel(SpriteBatch target, BitmapFont type, String label,
+        private void drawLabel(SpriteBatch target, BitmapFont type, CharSequence label,
                 FpsHudLayout.Rect rect, float width, float height) {
             float pad = Math.max(2.0f, height / 100.0f);
             float labelY = rect.bottom(height) + (rect.h(height) + type.getCapHeight()) * 0.5f;
@@ -3818,8 +3845,8 @@ public final class RustFpsScene extends PixelScene {
                         portrait, portrait);
             }
             font.setColor(0.91f, 0.89f, 0.81f, 1.0f);
-            drawLabel(batch, font, "HP " + hp + "/" + maxHp, textX, plateY + plateH * 0.82f,
-                    readoutWidth, Align.left);
+            drawLabel(batch, font, hudText.counter("HP", hp, maxHp, false),
+                    textX, plateY + plateH * 0.82f, readoutWidth, Align.left);
             int reserve = (int)state[RustFpsBridge.RESERVE_AMMO];
             font.getData().setScale(uiScale * 0.80f);
             if ((int)state[RustFpsBridge.ACTIVE_WEAPON] == RustFpsBridge.JACK_THE_RIPPER) {
@@ -3835,13 +3862,12 @@ public final class RustFpsScene extends PixelScene {
                     case 4: weaponName = "MK14 EBR"; break;
                     default: weaponName = "AK-102"; break;
                 }
-                String ammo = weaponName
-                        + " " + magazine + "/" + (reserve >= 65_000 ? "INF" : Integer.toString(reserve));
+                CharSequence ammo = hudText.counter(weaponName, magazine, reserve, reserve >= 65_000);
                 font.setColor(0.84f, 0.75f, 0.54f, 1.0f);
                 drawLabel(batch, font, ammo, textX, plateY + plateH * 0.47f, readoutWidth, Align.left);
             }
 
-            StringBuilder activeDebuffs = new StringBuilder();
+            StringBuilder activeDebuffs = hudText.begin();
             appendDebuffLabel(activeDebuffs, state[RustFpsBridge.STATUS_WEAKNESS_SECONDS], "WEAK");
             appendDebuffLabel(activeDebuffs, state[RustFpsBridge.STATUS_VULNERABLE_SECONDS], "VULN");
             appendDebuffLabel(activeDebuffs, state[RustFpsBridge.STATUS_HEX_SECONDS], "HEX");
@@ -3854,7 +3880,7 @@ public final class RustFpsScene extends PixelScene {
             }
             if (activeDebuffs.length() > 0) {
                 font.setColor(0.96f, 0.54f, 0.27f, 1.0f);
-                drawLabel(batch, font, activeDebuffs.toString(), plateX, height * 0.808f,
+                drawLabel(batch, font, activeDebuffs, plateX, height * 0.808f,
                         width * 0.32f, Align.left);
             }
 
@@ -3863,9 +3889,10 @@ public final class RustFpsScene extends PixelScene {
             drawLabel(batch, font, "LEAN R", FpsHudLayout.LEAN_RIGHT, width, height);
             drawLabel(batch, font, "SWITCH", FpsHudLayout.SWITCH, width, height);
             drawLabel(batch, font, light ? "LIGHT ON" : "LIGHT OFF", FpsHudLayout.LIGHT, width, height);
-            drawLabel(batch, font, reloading
-                            ? (int)(state[RustFpsBridge.RELOAD_PROGRESS] * 100.0f) + "%" : "RELOAD",
-                    FpsHudLayout.RELOAD, width, height);
+            CharSequence reloadText = reloading
+                    ? hudText.begin().append((int)(state[RustFpsBridge.RELOAD_PROGRESS] * 100.0f)).append('%')
+                    : "RELOAD";
+            drawLabel(batch, font, reloadText, FpsHudLayout.RELOAD, width, height);
             if (transitionCell >= 0) {
                 drawLabel(batch, font, transitionActionLabel(Dungeon.level.getTransition(transitionCell)),
                         FpsHudLayout.INTERACT, width, height);
@@ -3896,7 +3923,6 @@ public final class RustFpsScene extends PixelScene {
                 font.setColor(0.96f, 0.86f, 0.65f, 1.0f);
             }
             drawThreatCompass(batch, font, state, width, height, uiScale);
-            drawTargetReadout(batch, font, state, width, height);
             if (hitMarkerSeconds > 0.0f) {
                 font.setColor(0.92f, 0.89f, 0.78f, Math.min(1.0f, hitMarkerSeconds * 8.0f));
                 drawLabel(batch, font, "HIT", width * 0.4f, height * 0.573f, width * 0.2f, Align.center);
@@ -3920,7 +3946,7 @@ public final class RustFpsScene extends PixelScene {
             } else if (!bossRayWarning && !gooChargeWarning
                     && fpsHudFeedback != null && fpsHudFeedbackSeconds > 0.0f) {
                 positionOverlayLabel(6, fpsHudFeedback,
-                        new FpsHudLayout.Rect(0.25f, 0.175f, 0.50f, 0.085f));
+                        feedbackLane);
             } else if (magazine <= 5 && reserve > 0) {
                 message = magazine <= 0 ? "MAGAZINE EMPTY" : "LOW AMMO";
             }
@@ -3966,6 +3992,8 @@ public final class RustFpsScene extends PixelScene {
             float playerX = state[RustFpsBridge.PLAYER_X];
             float playerY = state[RustFpsBridge.PLAYER_Y];
             float yaw = state[RustFpsBridge.PLAYER_YAW];
+            float nearest = Float.MAX_VALUE;
+            float nearestHp = 0.0f;
             int alive = 0;
             for (int i = 0; i < count; i++) {
                 int base = RustFpsBridge.ENEMY_DATA_START + i * RustFpsBridge.ENEMY_DATA_STRIDE;
@@ -3974,6 +4002,10 @@ public final class RustFpsScene extends PixelScene {
                 float dx = state[base] - playerX;
                 float dy = state[base + 1] - playerY;
                 float distance = (float)Math.sqrt(dx * dx + dy * dy);
+                if (distance < nearest) {
+                    nearest = distance;
+                    nearestHp = state[base + 2];
+                }
                 float relative = (float)Math.atan2(dx, dy) - yaw;
                 float markerX = width * 0.5f
                         + (float)Math.sin(relative) * Math.min(width * 0.16f, 130.0f * uiScale);
@@ -3983,34 +4015,13 @@ public final class RustFpsScene extends PixelScene {
                         contactsLane.bottom(height) - height * 0.007f);
             }
             targetFont.setColor(0.80f, 0.77f, 0.68f, 0.95f);
-            String contacts = "CONTACTS " + alive
-                    + (activeLevelSnapshot == null || FpsLevelSnapshot.usesDynamicBossRoster(Dungeon.level)
-                            ? "" : "/" + activeLevelSnapshot.totalEnemies);
-            if (confirmedKills > 0) contacts += "   KILLS " + confirmedKills;
+            CharSequence contacts = hudText.contacts(alive, activeLevelSnapshot != null
+                            && !FpsLevelSnapshot.usesDynamicBossRoster(Dungeon.level),
+                    activeLevelSnapshot == null ? 0 : activeLevelSnapshot.totalEnemies, confirmedKills);
             drawLabel(targetBatch, targetFont, contacts, contactsLane, width, height);
-        }
-
-        private void drawTargetReadout(SpriteBatch targetBatch, BitmapFont targetFont,
-                float[] state, float width, float height) {
-            int count = Math.max(0, Math.min(RustFpsBridge.MAX_ENEMIES,
-                    (int)state[RustFpsBridge.ENEMY_COUNT]));
-            float nearest = Float.MAX_VALUE;
-            float nearestHp = 0.0f;
-            for (int i = 0; i < count; i++) {
-                int base = RustFpsBridge.ENEMY_DATA_START + i * RustFpsBridge.ENEMY_DATA_STRIDE;
-                if (state[base + 3] < 0.5f) continue;
-                float dx = state[base] - state[RustFpsBridge.PLAYER_X];
-                float dy = state[base + 1] - state[RustFpsBridge.PLAYER_Y];
-                float distance = (float)Math.sqrt(dx * dx + dy * dy);
-                if (distance < nearest) {
-                    nearest = distance;
-                    nearestHp = state[base + 2];
-                }
-            }
             if (nearest < Float.MAX_VALUE) {
                 targetFont.setColor(0.72f, 0.70f, 0.63f, 0.92f);
-                drawLabel(targetBatch, targetFont,
-                        String.format(java.util.Locale.ROOT, "NEAREST %.1fm / HP %.0f", nearest, nearestHp),
+                drawLabel(targetBatch, targetFont, hudText.nearest(nearest, nearestHp),
                         width * 0.28f, height * 0.294f, width * 0.42f, Align.center);
             }
         }
@@ -4125,11 +4136,6 @@ public final class RustFpsScene extends PixelScene {
             }
         }
 
-        private void setupRadioHud(float width, float height) {
-            radioUiBatch.getProjectionMatrix().setToOrtho2D(0, 0, width, height);
-            radioUiShapes.setProjectionMatrix(radioUiBatch.getProjectionMatrix());
-        }
-
         // High-resolution custom icons share a single texture; ordinary campaign
         // icons use the already-loaded world atlas. No textures are loaded per frame.
         private int customIconIndex(Item item) {
@@ -4157,22 +4163,21 @@ public final class RustFpsScene extends PixelScene {
         }
 
         private void drawQuickSlots(float width, float height) {
-            setupRadioHud(width, height);
             radioUiFont.getData().setScale(Math.max(0.85f, height / 360.0f * 0.76f));
             radioUiShapes.begin(ShapeRenderer.ShapeType.Filled);
             for (int slot = 0; slot < QuickSlot.SIZE; slot++) {
                 Item item = Dungeon.quickslot.getItem(slot);
-                boolean equipped = item instanceof EquipableItem && isCampaignGearEquipped(item);
+                slotEquipped[slot] = item instanceof EquipableItem && isCampaignGearEquipped(item);
                 boolean radioSelected = radioShopOpen && item instanceof OperatorRadio;
-                drawActionButton(radioUiShapes, FpsHudLayout.quickSlot(slot, QuickSlot.SIZE),
-                        width, height, assigningQuickSlotItem != null || equipped || radioSelected,
+                drawActionButton(radioUiShapes, slotBoxes[slot], width, height,
+                        assigningQuickSlotItem != null || slotEquipped[slot] || radioSelected,
                         radioSelected);
             }
             radioUiShapes.end();
 
             radioUiBatch.begin();
             for (int slot = 0; slot < QuickSlot.SIZE; slot++) {
-                FpsHudLayout.Rect box = FpsHudLayout.quickSlot(slot, QuickSlot.SIZE);
+                FpsHudLayout.Rect box = slotBoxes[slot];
                 float x = box.x(width);
                 float y = box.bottom(height);
                 float w = box.w(width);
@@ -4180,18 +4185,18 @@ public final class RustFpsScene extends PixelScene {
                 Item item = Dungeon.quickslot.getItem(slot);
                 float pad = Math.max(2.0f, height / 180.0f);
                 radioUiFont.setColor(0.72f, 0.70f, 0.64f, 0.94f);
-                radioUiFont.draw(radioUiBatch, Integer.toString(slot + 1), x + pad, y + h - pad);
+                radioUiFont.draw(radioUiBatch, slotNumbers[slot], x + pad, y + h - pad);
                 if (item != null) {
                     float size = Math.min(w, h) * .75f;
                     drawPackItemIcon(radioUiBatch, item, x + (w - size) * .5f,
                             y + (h - size) * .5f, size);
                     if (item.quantity() > 1) {
                         radioUiFont.setColor(0.90f, 0.86f, 0.74f, 1.0f);
-                        drawLabel(radioUiBatch, radioUiFont, Integer.toString(item.quantity()),
+                        drawLabel(radioUiBatch, radioUiFont, hudText.begin().append(item.quantity()),
                                 x + pad, y + h * .32f, w - 2f * pad, Align.right);
                     }
                 }
-                if (item instanceof EquipableItem && isCampaignGearEquipped(item)) {
+                if (slotEquipped[slot]) {
                     radioUiFont.setColor(0.89f, 0.72f, 0.46f, 1.0f);
                     drawLabel(radioUiBatch, radioUiFont, "W", x + pad, y + h - pad,
                             w - 2.0f * pad, Align.right);
@@ -4258,7 +4263,6 @@ public final class RustFpsScene extends PixelScene {
         }
 
         private void drawRadioUi(float width, float height) {
-            setupRadioHud(width, height);
             if (jukeboxPanelCell >= 0 && townJukebox != null) {
                 drawJukeboxPanel(width, height);
                 return;
@@ -4386,8 +4390,6 @@ public final class RustFpsScene extends PixelScene {
             int visibleRows = pack.rows;
             backpackScrollOffset = pack.clampOffset(backpackScrollOffset, count);
 
-            hudCamera.setToOrtho(false, width, height);
-            shapes.setProjectionMatrix(hudCamera.combined);
             shapes.begin(ShapeRenderer.ShapeType.Filled);
             shapes.setColor(0.010f, 0.012f, 0.014f, 0.97f);
             shapes.rect(panelX, panelY, panelWidth, panelHeight);
@@ -4423,7 +4425,6 @@ public final class RustFpsScene extends PixelScene {
                         (height - panelY - panelHeight + 23.0f * uiScale) / height,
                         panelWidth / width, 16.0f * uiScale / height));
             }
-            batch.setProjectionMatrix(hudCamera.combined);
             batch.begin();
             font.setColor(new Color(0.88f, 0.85f, 0.76f, 1.0f));
             font.draw(batch, "FIELD PACK", panelX + 22.0f * uiScale,
@@ -4556,9 +4557,7 @@ public final class RustFpsScene extends PixelScene {
             positionInteractionLabel(null);
             Gdx.gl.glClearColor(0.075f, 0.018f, 0.018f, 1.0f);
             Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
-            hudCamera.setToOrtho(false, width, height);
-            shapes.setProjectionMatrix(hudCamera.combined);
-            batch.setProjectionMatrix(hudCamera.combined);
+            setupHudProjection(width, height);
             shapes.begin(ShapeRenderer.ShapeType.Filled);
             drawActionButton(shapes, FpsHudLayout.EXIT, width, height, true, false);
             shapes.end();

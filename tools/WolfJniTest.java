@@ -31,9 +31,47 @@ public final class WolfJniTest {
         }
     }
 
-    // Same legacy 25x19 parking fixture as the dungeon-render surface test.
-    private static void town(int[] backpack, String names, int expectedCapacity) {
-        int w = 25, h = 19, n = w * h;
+    // Exercise the unchanged frame layout as well as the extended drive.
+    private static void drive(long session, boolean[] blocked, boolean live) {
+        float[] old = new float[11], frame = new float[VEHICLE_FRAME_LENGTH];
+        check(nativeBeginSurfaceVehicle(session, blocked));
+        check(nativeStepSurfaceVehicle(session, 0, 0, 0, false, false, old));
+        check(old[0] == 12f && old[VEHICLE_SPEED] == 0f);
+        nativeEndSurfaceVehicle(session);
+
+        check(nativeBeginSurfaceVehicle(session, blocked));
+        check(!nativeStepSurfaceVehicle(session, 0, 0, 0, false, false, new float[12]));
+        Arrays.fill(frame, -77f);
+        check(nativeStepSurfaceVehicle(session, 0, 0, 0, false, false, frame));
+        check(frame[VEHICLE_CRATE_COUNT] == (live ? 4 : 0));
+        check(frame[VEHICLE_DEBRIS_COUNT] == 0);
+        check(frame[VEHICLE_DEBRIS_COUNT + 1] == -77f);
+        if (live) {
+            check(frame[VEHICLE_CRATE_START] == 18.5f);
+            check(!nativeStepSurfaceVehicle(session, 0, 0, 0, false, false, old));
+            boolean broken = false;
+            for (int i = 0; i < 100; i++) {
+                check(nativeStepSurfaceVehicle(session, 1f / 60f, 1f, 0, false, false, frame));
+                if (frame[VEHICLE_IMPACT] == 1f) {
+                    check(frame[VEHICLE_CRATE_COUNT] == 3 && frame[VEHICLE_DEBRIS_COUNT] == 9);
+                    check(frame[VEHICLE_SPEED] > 0 && frame[VEHICLE_DEBRIS_COUNT + 1] > 17f);
+                    broken = true;
+                    break;
+                }
+            }
+            check(broken);
+        }
+        nativeEndSurfaceVehicle(session);
+        if (live) {
+            check(nativeBeginSurfaceVehicle(session, blocked));
+            check(nativeStepSurfaceVehicle(session, 0, 0, 0, false, true, frame));
+            check(frame[VEHICLE_CRATE_COUNT] == 4 && frame[VEHICLE_DEBRIS_COUNT] == 0);
+            nativeEndSurfaceVehicle(session);
+        }
+    }
+
+    private static void town(int h, boolean live, int[] backpack, String names, int expectedCapacity) {
+        int w = 25, n = w * h, row = h == 19 ? 4 : 22;
         int[] tiles = new int[n], direction = new int[n], none = new int[0];
         float[] ceiling = new float[n];
         boolean[] solid = new boolean[n], passable = new boolean[n];
@@ -42,7 +80,7 @@ public final class WolfJniTest {
         for (int cell = 0; cell < n; cell++) {
             int x = cell % w, y = cell / w;
             boolean wall = x == 0 || y == 0 || x == w - 1 || y == h - 1;
-            boolean bay = x >= 10 && x < 14 && y >= 4 && y < 6;
+            boolean bay = x >= 10 && x < 14 && y >= row && y < row + 2;
             solid[cell] = wall || bay;
             passable[cell] = !solid[cell];
             tiles[cell] = wall ? 4 : bay ? 23 : 1;
@@ -50,7 +88,7 @@ public final class WolfJniTest {
         long session = nativeCreateFromLevelV2(w, h, w + 1, -1, 1L, 0, 0,
                 1.5f, 1.5f, 0f, 20, 20, new float[n], ceiling, direction, new int[n],
                 new float[n], solid, solid, passable, new boolean[n], none, tiles,
-                none, none, backpack, names, new float[5], true);
+                none, none, backpack, names, new float[5], live);
         check(session != 0);
         try {
             if (backpack.length > 0) {
@@ -82,7 +120,16 @@ public final class WolfJniTest {
                 last = (int)bounds[i];
             }
             if (count > 8190) check(last == count - car);
-            System.out.println("Town JNI, static vertices " + (count - car) + ", car " + car);
+            boolean[] blocked = solid.clone();
+            for (int y = row; y < row + 2; y++) {
+                Arrays.fill(blocked, y * w + 10, y * w + 14, false);
+            }
+            drive(session, blocked, live && h == 155);
+            check(nativeWorldMeshVertexCount(session) == count);
+            float[] after = new float[packed.length];
+            check(nativeCopyWorldUpload(session, after, bounds, tiles, tiles) == car);
+            check(Arrays.equals(packed, after));
+            System.out.println("Town JNI " + h + " live=" + live + ", stable mesh and vehicle OK");
         } finally {
             nativeDestroy(session);
         }
@@ -95,6 +142,7 @@ public final class WolfJniTest {
         float[] modifiers = new float[0];
         FpsRenderStats stats = new FpsRenderStats();
         float[] out = stats.buffer;
+        Arrays.fill(state, RAT_BILLBOARD_DATA_START, VIEWMODEL_MATRIX_START, -77f);
         for (int i = 0; i <= 240; i++) {
             if (i > 0) {
                 stats.begin(0);
@@ -110,6 +158,12 @@ public final class WolfJniTest {
         }
         check(out[0] > 0 && out[9] == 2f && out[10] == 0.5f);
         check(out[11] == 50 && out[12] == 1 && out[13] == 256 && out[14] == 256 && out[15] == 240);
+        for (int i = RAT_BILLBOARD_DATA_START; i < VIEWMODEL_MATRIX_START; i++) {
+            check(state[i] == -77f);
+        }
+        check(state[VIEWMODEL_MATRIX_START + 15] == 1f && state[DEBRIS_COUNT] == 0f);
+        int skipped = VIEWMODEL_MATRIX_START - RAT_BILLBOARD_DATA_START;
+        System.out.println("Wolf JNI skipped " + (skipped * 4) + " B per training frame");
         check(nativeResetClock(session));
     }
 
@@ -168,7 +222,9 @@ public final class WolfJniTest {
 
     public static void main(String[] args) {
         System.load(args[0]);
-        town(new int[0], "", 20);
+        town(19, true, new int[0], "", 20);
+        town(155, false, new int[0], "", 20);
+        town(155, true, new int[0], "", 20);
         int[] full = new int[21 * 8];
         String[] names = new String[21];
         for (int i = 0; i < 21; i++) {
@@ -185,11 +241,11 @@ public final class WolfJniTest {
         full[8 + 1] = full[1];
         full[8 + 2] = full[2];
         full[8 + 4] = 1;
-        town(full, String.join("\n", names), 21); // old, unprefixed layout
+        town(19, true, full, String.join("\n", names), 21); // old, unprefixed layout
         int[] withCapacity = new int[full.length + 1];
         withCapacity[0] = 20; // even an overfull existing save must load intact
         System.arraycopy(full, 0, withCapacity, 1, full.length);
-        town(withCapacity, String.join("\n", names), 20);
+        town(19, true, withCapacity, String.join("\n", names), 20);
         long session = nativeCreateV2(true);
         check(session != 0);
         try {
