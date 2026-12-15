@@ -28,6 +28,10 @@ impl PanelPose {
             return None;
         }
         let bottom = panel.floor + 0.035;
+        let height = panel.top - bottom;
+        if !height.is_finite() || height <= 0.0 {
+            return None;
+        }
         let shift = SLIDE * progress.clamp(0.0, 1.0);
         Some(Self {
             origin: [
@@ -35,7 +39,7 @@ impl PanelPose {
                 panel.y + 0.5 + if panel.along_y { shift } else { 0.0 },
                 bottom,
             ],
-            height: (panel.top - bottom).max(0.1),
+            height: height.max(0.1),
             along_y: panel.along_y,
         })
     }
@@ -132,6 +136,8 @@ fn box_distance(
     max_t: f32,
 ) -> Option<f32> {
     if !origin.iter().chain(&direction).all(|v| v.is_finite())
+        || !min.iter().chain(&max).all(|v| v.is_finite())
+        || min.iter().zip(max).any(|(&a, b)| a > b)
         || !max_t.is_finite()
         || max_t < 0.0
         || direction.iter().all(|&v| v == 0.0)
@@ -212,6 +218,23 @@ mod tests {
             along_y,
             initially_open: false,
         }
+    }
+
+    #[test]
+    fn invalid_panel_geometry_cannot_create_phantom_contacts() {
+        let mut p = panel(false);
+        p.floor = f32::NAN;
+        assert!(PanelPose::new(&p, 0.0).is_none());
+        assert!(frame_distance(&p, [4.1, 6.0, 1.0], [0.0, 1.0, 0.0], 2.0).is_none());
+        p.floor = -f32::MAX;
+        p.top = f32::MAX;
+        assert!(PanelPose::new(&p, 0.0).is_none());
+        p.floor = 2.0;
+        p.top = 1.0;
+        assert!(PanelPose::new(&p, 0.0).is_none());
+        assert!(box_distance([1.0; 3], [0.0; 3], [0.5; 3], [1.0; 3], 2.0).is_none());
+        p = panel(true);
+        assert!(PanelPose::new(&p, f32::INFINITY).is_none());
     }
 
     #[test]
