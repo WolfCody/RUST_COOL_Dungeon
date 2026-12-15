@@ -136,6 +136,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private static final String SCENE_LIGHT = String.join("\n",
             "uniform sampler2D u_townLight;",
             "uniform vec2 u_townScale;",
+            "uniform vec2 u_dungeonScale;",
             "uniform float u_townTime;",
             "uniform float u_flashlightRange;",
             "float beamFade(float axialDistance) {",
@@ -150,6 +151,15 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  float h = p.z - 0.55;",
             "  return vec3(1.25, 0.80, 0.40) * f.r / (1.0 + 0.19 * dz * dz)",
             "       + vec3(1.65, 0.63, 0.14) * f.g * flame / (1.0 + 0.25 * h * h);",
+            "}",
+            "float torchFlicker(vec2 p) {",
+            "  float t = u_townTime + dot(floor(p / 4.0), vec2(2.7, 0.4));",
+            "  return 1.0 + 0.065 * sin(t * 8.1) + 0.035 * sin(t * 15.3);",
+            "}",
+            "vec3 dungeonLight(vec3 p) {",
+            "  vec3 f = texture(u_townLight, p.xy * u_dungeonScale).rgb;",
+            "  float dz = p.z - f.b * 8.0;",
+            "  return vec3(1.30, 0.72, 0.30) * f.r * torchFlicker(p.xy) / (1.0 + 0.36 * dz * dz);",
             "}");
 
     private static final String WORLD_FRAGMENT = String.join("\n",
@@ -186,8 +196,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  vec3 normal = normalize(v_normal);",
             "  vec3 sunDir = normalize(u_sunDirection);",
             "  float diffuse = max(dot(normal, sunDir), 0.0);",
-            "  float ambient = u_viewmodelPass > 0.5 ? 0.62 : 0.38;",
-            "  float diffuseGain = u_viewmodelPass > 0.5 ? 0.35 : 0.70;",
+            "  bool dungeon = u_dungeonScale.x > 0.0 && u_viewmodelPass < 0.5;",
+            "  float ambient = u_viewmodelPass > 0.5 ? 0.62 : (dungeon ? 0.13 : 0.38);",
+            "  float diffuseGain = u_viewmodelPass > 0.5 ? 0.35 : (dungeon ? 0.19 : 0.70);",
             "  float hardLight = ambient + diffuse * diffuseGain;",
             "  float stoneGrain = 0.965 + 0.035 * fract(sin(dot(floor(v_uv * 8.0), vec2(12.9898, 78.233))) * 43758.5453);",
             "  vec3 albedo = v_color.rgb;",
@@ -218,7 +229,12 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "    vec3 base = water ? texture(u_waterTexture, v_worldPos.xy * u_waterUvScale + vec2(0.0, u_waterOffset)).rgb : albedo;",
             "    albedo = mix(base, texel.rgb, texel.a);",
             "  }",
+            "  if (dungeon && abs(v_color.a - 0.77) < 0.002) {",
+            "    fragColor = vec4(albedo * torchFlicker(v_worldPos.xy) * exp(-u_fogDensity * v_viewDepth), 1.0);",
+            "    return;",
+            "  }",
             "  vec3 lit = albedo * hardLight * stoneGrain;",
+            "  if (dungeon) lit += albedo * dungeonLight(v_worldPos + normal * 0.15);",
             "  if (town) {",
             "    vec3 dusk = vec3(0.50, 0.57, 0.75) * (0.85 + 0.45 * diffuse);",
             "    lit = albedo * (dusk + townLight(v_worldPos + normal * 0.12));",
@@ -302,6 +318,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  float light = 0.18 + cone * 1.55 / (1.0 + 0.10 * d + 0.12 * d * d) * u_flashlightIntensity;",
             "  vec3 lit = texel.rgb * (vec3(0.18) + u_flashlightColor * (light - 0.18));",
             "  if (u_townScale.x > 0.0) lit += texel.rgb * (vec3(0.35, 0.38, 0.48) + townLight(v_worldPos));",
+            "  if (u_dungeonScale.x > 0.0) lit += texel.rgb * dungeonLight(v_worldPos);",
             "  float fog = exp(-u_fogDensity * v_viewDepth);",
             "  vec3 colour = mix(u_fogColor, lit, clamp(fog, 0.0, 1.0));",
             "  fragColor = vec4(colour, texel.a * u_alpha);",
@@ -436,6 +453,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private final Texture townAtlas;
     private final Texture townLightmap;
     private final Texture townGallery;
+    private final Texture dungeonLightmap;
+    private final Mesh dungeonTorchMesh;
+    private final int dungeonTorchVertices;
     private Texture tileAtlas;
     private String terrainAtlasPath;
     private Texture waterTexture;
@@ -600,6 +620,19 @@ public final class FpsGpuRenderer implements AutoCloseable {
         } else {
             townLightmap = townAtlas = townGallery = null;
         }
+        byte[] dungeonPixels = snapshot != null && snapshot.depth > 0
+                ? nativeDungeonLighting(snapshot.depth, snapshot.worldSeed, snapshot.width,
+                        snapshot.height, snapshot.tileTypes, snapshot.floorHeights, snapshot.ceilingHeights)
+                : null;
+        dungeonLightmap = dungeonPixels == null ? null
+                : townTexture(dungeonPixels, snapshot.width * 4, snapshot.height * 4,
+                        Texture.TextureFilter.Linear);
+        float[] fixtures = dungeonLightmap == null ? null
+                : nativeDungeonTorches(snapshot.depth, snapshot.worldSeed, snapshot.width,
+                        snapshot.height, snapshot.tileTypes, snapshot.floorHeights, snapshot.ceilingHeights);
+        dungeonTorchVertices = fixtures == null ? 0 : fixtures.length / STRIDE;
+        dungeonTorchMesh = dungeonTorchVertices == 0 ? null : createWorldMesh(dungeonTorchVertices);
+        if (dungeonTorchMesh != null) dungeonTorchMesh.setVertices(fixtures);
         itemTexture = new Texture(Gdx.files.internal(Assets.Sprites.ITEMS));
         itemTexture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
         itemTexture.setWrap(Texture.TextureWrap.ClampToEdge, Texture.TextureWrap.ClampToEdge);
@@ -738,6 +771,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
             drawWorldMesh(worldMesh, worldVertexCount, worldCamera, flashPosition, flash,
                     flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f, true);
+            drawWorldMesh(dungeonTorchMesh, dungeonTorchVertices, worldCamera, flashPosition, flash,
+                    flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f);
             if (surfaceCarMesh != null) {
                 worldShader.begin();
                 try {
@@ -871,6 +906,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
     private static native byte[] nativeSurfaceLighting(int depth, int width, int height, int[] tiles);
     private static native byte[] nativeSurfaceAtlas();
+    private static native byte[] nativeDungeonLighting(int depth, long seed, int width, int height,
+            int[] tiles, float[] floors, float[] ceilings);
+    private static native float[] nativeDungeonTorches(int depth, long seed, int width, int height,
+            int[] tiles, float[] floors, float[] ceilings);
 
     private static Texture townTexture(byte[] rgba, int width, int height, Texture.TextureFilter filter) {
         if (rgba == null || rgba.length != width * height * 4) {
@@ -1292,6 +1331,14 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
     private void setSceneLight(ShaderProgram shader) {
         shader.setUniformf("u_flashlightRange", flashlightRange);
+        shader.setUniformf("u_dungeonScale", 0f, 0f);
+        if (dungeonLightmap != null) {
+            shader.setUniformi("u_townLight", 4);
+            shader.setUniformf("u_dungeonScale", 1f / levelSnapshot.width, 1f / levelSnapshot.height);
+            shader.setUniformf("u_townTime", postTime);
+            dungeonLightmap.bind(4);
+            Gdx.gl.glActiveTexture(GL20.GL_TEXTURE0);
+        }
         if (townLightmap != null) {
             shader.setUniformi("u_townLight", 4);
             shader.setUniformf("u_townScale", 1f / levelSnapshot.width, 1f / levelSnapshot.height);
@@ -3178,6 +3225,11 @@ public final class FpsGpuRenderer implements AutoCloseable {
         floatingItemSpriteMesh.dispose();
         ratTexture.dispose();
         tileAtlas.dispose();
+        if (dungeonTorchMesh != null) dungeonTorchMesh.dispose();
+        if (dungeonLightmap != null) {
+            dungeonLightmap.getTextureData().consumePixmap().dispose();
+            dungeonLightmap.dispose();
+        }
         if (townLightmap != null) {
             townLightmap.getTextureData().consumePixmap().dispose();
             townAtlas.getTextureData().consumePixmap().dispose();

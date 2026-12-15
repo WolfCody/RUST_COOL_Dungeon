@@ -1,0 +1,197 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Deterministic, visual-only dungeon wall fixtures and baked light pools.
+//! The tile map, RNG stream, collision and save format are never modified.
+
+const SAMPLES: usize = 4;
+const MAX_DIM: usize = 256;
+const MAX_TORCHES: usize = 24;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Torch {
+    pub cell: usize,
+    pub wall: [i32; 2],
+    pub position: [f32; 3],
+}
+
+fn valid(width: usize, height: usize, tiles: &[i32]) -> bool {
+    (1..=MAX_DIM).contains(&width)
+        && (1..=MAX_DIM).contains(&height)
+        && tiles.len() == width * height
+}
+
+fn hash(mut n: u64) -> u64 {
+    n = (n ^ (n >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    n = (n ^ (n >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    n ^ (n >> 31)
+}
+
+pub fn torches(
+    depth: i32,
+    seed: i64,
+    width: usize,
+    height: usize,
+    tiles: &[i32],
+    floors: &[f32],
+    ceilings: &[f32],
+) -> Vec<Torch> {
+    if depth <= 0
+        || !valid(width, height, tiles)
+        || floors.len() != tiles.len()
+        || ceilings.len() != tiles.len()
+    {
+        return Vec::new();
+    }
+    let mut candidates = Vec::new();
+    let mut walkable = 0;
+    for (cell, &tile) in tiles.iter().enumerate() {
+        if !matches!(tile, 1 | 14 | 20) {
+            continue;
+        }
+        walkable += 1;
+        let floor = floors[cell];
+        let ceiling = ceilings[cell];
+        if !floor.is_finite() || !ceiling.is_finite() || ceiling - floor < 2.15 {
+            continue;
+        }
+        let (x, y) = (cell % width, cell / width);
+        let rank = hash(seed as u64 ^ (depth as u64).rotate_left(32) ^ cell as u64);
+        let directions = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+        for offset in 0..4 {
+            let wall = directions[(rank as usize + offset) & 3];
+            let nx = x as i32 + wall[0];
+            let ny = y as i32 + wall[1];
+            if nx < 0 || ny < 0 || nx >= width as i32 || ny >= height as i32 {
+                continue;
+            }
+            if matches!(tiles[ny as usize * width + nx as usize], 4 | 12) {
+                candidates.push((
+                    rank,
+                    Torch {
+                        cell,
+                        wall,
+                        position: [
+                            x as f32 + 0.5 + wall[0] as f32 * 0.30,
+                            y as f32 + 0.5 + wall[1] as f32 * 0.30,
+                            floor + 1.65,
+                        ],
+                    },
+                ));
+                break;
+            }
+        }
+    }
+    candidates.sort_unstable_by_key(|(rank, torch)| (*rank, torch.cell));
+    let limit = (walkable / 36).clamp(1, MAX_TORCHES);
+    let mut result: Vec<Torch> = Vec::new();
+    for (_, candidate) in candidates {
+        if result.iter().all(|other| {
+            let dx = candidate.position[0] - other.position[0];
+            let dy = candidate.position[1] - other.position[1];
+            dx * dx + dy * dy >= 16.0
+        }) {
+            result.push(candidate);
+            if result.len() == limit {
+                break;
+            }
+        }
+    }
+    result
+}
+
+fn blocked(tile: i32) -> bool {
+    // Treat both door states as opaque for the immutable bake. A closed door
+    // cannot leak light after a terrain update; open-door spill is future work.
+    matches!(tile, 4 | 5 | 6 | 10 | 12 | 13 | 16 | 21 | 27 | 31 | 38)
+}
+
+fn visible(tiles: &[i32], width: usize, start: [f32; 3], dx: f32, dy: f32) -> bool {
+    let steps = (dx.abs().max(dy.abs()) * 8.0).ceil() as usize;
+    (1..=steps).all(|i| {
+        let t = i as f32 / steps as f32;
+        let x = (start[0] + dx * t).floor() as usize;
+        let y = (start[1] + dy * t).floor() as usize;
+        x < width && tiles.get(y * width + x).is_some_and(|tile| !blocked(*tile))
+    })
+}
+
+/// RGBA: light strength, unused, strongest fixture height / 8, opaque alpha.
+/// Baked once per scene; the shader animates the warm pool without CPU work.
+pub fn lightmap(width: usize, height: usize, tiles: &[i32], fixtures: &[Torch]) -> Option<Vec<u8>> {
+    if !valid(width, height, tiles) {
+        return None;
+    }
+    let (w, h) = (width * SAMPLES, height * SAMPLES);
+    let scale = SAMPLES as f32;
+    let mut rgba = vec![0; w * h * 4];
+    for fixture in fixtures.iter().take(MAX_TORCHES) {
+        let [x, y, z] = fixture.position;
+        let radius = 3.8;
+        for py in ((y - radius) * scale) as usize..h.min(((y + radius) * scale).ceil() as usize) {
+            for px in ((x - radius) * scale) as usize..w.min(((x + radius) * scale).ceil() as usize) {
+                let dx = (px as f32 + 0.5) / scale - x;
+                let dy = (py as f32 + 0.5) / scale - y;
+                let fade = 1.0 - (dx * dx + dy * dy) / (radius * radius);
+                if fade <= 0.0 || !visible(tiles, width, fixture.position, dx, dy) {
+                    continue;
+                }
+                let i = (py * w + px) * 4;
+                let brightness = (fade * fade * 255.0) as u8;
+                if brightness > rgba[i] {
+                    rgba[i] = brightness;
+                    rgba[i + 2] = (z.clamp(0.0, 8.0) * (255.0 / 8.0)).round() as u8;
+                }
+            }
+        }
+    }
+    for pixel in rgba.chunks_exact_mut(4) {
+        pixel[3] = 255;
+    }
+    Some(rgba)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn placement_is_stable_sparse_and_wall_mounted() {
+        let mut tiles = vec![1; 12 * 12];
+        for y in 0..12 {
+            tiles[y * 12] = 4;
+            tiles[y * 12 + 11] = 4;
+        }
+        let floors = vec![0.0; tiles.len()];
+        let ceilings = vec![2.8; tiles.len()];
+        let a = torches(1, 42, 12, 12, &tiles, &floors, &ceilings);
+        assert!(!a.is_empty());
+        assert_eq!(a, torches(1, 42, 12, 12, &tiles, &floors, &ceilings));
+        assert!(a.len() <= 3);
+        assert!(a.iter().all(|t| {
+            let x = (t.cell % 12) as i32 + t.wall[0];
+            let y = (t.cell / 12) as i32 + t.wall[1];
+            tiles[y as usize * 12 + x as usize] == 4
+        }));
+        assert!(torches(0, 42, 12, 12, &tiles, &floors, &ceilings).is_empty());
+        assert!(torches(1, 42, 12, 12, &tiles, &[], &ceilings).is_empty());
+    }
+
+    #[test]
+    fn solid_wall_and_both_door_states_block_the_bake() {
+        let mut tiles = vec![1; 7 * 5];
+        let fixture = Torch {
+            cell: 16,
+            wall: [0, 1],
+            position: [2.5, 2.5, 1.65],
+        };
+        for wall in [4, 5, 6, 16] {
+            for y in 0..5 {
+                tiles[y * 7 + 3] = wall;
+            }
+            let rgba = lightmap(7, 5, &tiles, &[fixture]).unwrap();
+            let sample = |x: usize, y: usize| rgba[((y * 4 + 2) * 28 + x * 4 + 2) * 4];
+            assert!(sample(2, 2) > 200);
+            assert_eq!(sample(4, 2), 0);
+        }
+        assert!(lightmap(usize::MAX, 5, &tiles, &[]).is_none());
+    }
+}

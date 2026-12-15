@@ -600,6 +600,52 @@ fn door_runs_along_y(
     walls_y > 0 || walls_x == 0
 }
 
+/// Separate static fixture VBO: no campaign mesh revision or tile UV changes.
+pub fn dungeon_torch_vertices(
+    fixtures: &[crate::dungeon_lighting::Torch],
+) -> Result<Vec<f32>, WorldMeshError> {
+    let mut vertices = Vec::new();
+    for fixture in fixtures {
+        let [x, y, z] = fixture.position;
+        let [dx, dy] = fixture.wall.map(|v| v as f32);
+        let iron = [0.24, 0.17, 0.10, 1.0];
+        let wood = [0.34, 0.19, 0.09, 1.0];
+        let mount_x = x + dx * 0.14;
+        let mount_y = y + dy * 0.14;
+        append_solid_box(
+            &mut vertices,
+            [mount_x - 0.07, mount_y - 0.07, z - 0.30],
+            [mount_x + 0.07, mount_y + 0.07, z - 0.16],
+            iron,
+        )?;
+        append_solid_box(
+            &mut vertices,
+            [x - 0.045, y - 0.045, z - 0.38],
+            [x + 0.045, y + 0.045, z - 0.04],
+            wood,
+        )?;
+        append_solid_box(
+            &mut vertices,
+            [x - 0.095, y - 0.095, z - 0.10],
+            [x + 0.095, y + 0.095, z + 0.015],
+            iron,
+        )?;
+        append_solid_box(
+            &mut vertices,
+            [x - 0.065, y - 0.065, z],
+            [x + 0.065, y + 0.065, z + 0.16],
+            [1.0, 0.42, 0.08, 0.77],
+        )?;
+        append_solid_box(
+            &mut vertices,
+            [x - 0.032, y - 0.032, z + 0.16],
+            [x + 0.032, y + 0.032, z + 0.25],
+            [1.0, 0.77, 0.23, 0.77],
+        )?;
+    }
+    Ok(vertices)
+}
+
 fn append_solid_box(
     vertices: &mut Vec<f32>,
     min: [f32; 3],

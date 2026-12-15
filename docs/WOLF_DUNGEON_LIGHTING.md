@@ -1,0 +1,5 @@
+# Wolf Engine: dungeon lighting
+
+First isolated lighting pass. Campaign depth > 0 gets reduced world ambient/directional fill and sparse wall-mounted torches. Rust selects fixtures deterministically from the original seed and geometry, bakes local occluded pools at four samples per tile and emits a separate static fixture mesh. GLES samples the baked map and applies restrained flame modulation; no per-frame JNI geometry updates. Surface, HUD, held weapon and campaign state remain unchanged. Open and closed doors conservatively block the static bake. Changes to walls during a session do not trigger rebaking yet; multi-storey light fields and actual flame animation are future work. Light height is encoded in 0–8 m and is intended for existing single-storey dungeon geometry.
+
+Validation: Rust placement/occlusion tests, formatting, Android and Rust CI, and physical Android comparison of dark corridors, torch pools, doors, pickups, flashlight on/off and frame times. Do not promote before CI and visual review. Future vertical geometry should use independently keyed floor layers rather than letting a 2D lightmap illuminate overlapping rooms.
