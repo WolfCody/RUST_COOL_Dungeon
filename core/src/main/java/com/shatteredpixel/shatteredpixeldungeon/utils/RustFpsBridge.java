@@ -162,6 +162,7 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int EVENT_MK14_SHOT = 1024;
     public static final int EVENT_WEAPON_SWITCH = 2048;
     public static final int EVENT_MK14_RELOAD_END = 1 << 22;
+    public static final int EVENT_AK_GAME_REPORT = 1 << 23;
 
     public static final int BOLT_CYCLE = 449;
     public static final int MUZZLE_FLASH = 450;

@@ -281,6 +281,8 @@ const EVENT_PERFECT_COUNTER: u32 = 1 << 19;
 const EVENT_MK14_SHOT: u32 = 1024;
 const EVENT_WEAPON_SWITCH: u32 = 2048;
 const EVENT_MK14_RELOAD_END: u32 = 1 << 22;
+// Last exactly representable integer bit in the legacy f32 event mask.
+const EVENT_AK_GAME_REPORT: u32 = 1 << 23;
 const MAGAZINE_INSERT_PROGRESS: f32 = 0.52;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -2143,6 +2145,7 @@ impl AndroidFpsSession {
                 self.frame_event_flags |= match self.active_weapon {
                     ViewmodelKind::Saiga12 => EVENT_SAIGA_SHOT,
                     ViewmodelKind::Mk14 => EVENT_MK14_SHOT,
+                    ViewmodelKind::Ak102 => EVENT_SHOT | EVENT_AK_GAME_REPORT,
                     _ => EVENT_SHOT,
                 };
                 self.casing_events.push((

@@ -27,7 +27,8 @@ public final class FpsAudio implements AutoCloseable {
             | RustFpsBridge.EVENT_COUNTER | RustFpsBridge.EVENT_SHELF_HIT
             | RustFpsBridge.EVENT_SHELF_BREAK | RustFpsBridge.EVENT_LIFT_ARRIVE
             | RustFpsBridge.EVENT_MK14_SHOT
-            | RustFpsBridge.EVENT_WEAPON_SWITCH | RustFpsBridge.EVENT_MK14_RELOAD_END;
+            | RustFpsBridge.EVENT_WEAPON_SWITCH | RustFpsBridge.EVENT_MK14_RELOAD_END
+            | RustFpsBridge.EVENT_AK_GAME_REPORT;
 
     private final RustFpsBridge bridge;
     private final boolean nativeMixer;

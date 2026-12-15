@@ -55,6 +55,7 @@ struct WeaponAudioEngine {
     local_body_track: TrackHandle,
     transient_emitters: Vec<TransientSpatialEmitter>,
     shots: Vec<StaticSoundData>,
+    ak_game_shots: Vec<StaticSoundData>,
     mk14_shots: Vec<StaticSoundData>,
     mk14_mechanical: Option<StaticSoundData>,
     mk14_rng: u32,
@@ -85,6 +86,7 @@ impl WeaponAudioEngine {
             .into_iter()
             .map(decode_sound)
             .collect::<Result<Vec<_>, _>>()?;
+        let ak_game_shots = shots.iter().map(prepare_ak_game_sound).collect();
         let magazine_release = decode_sound(reload_bytes)?;
         let ak47_mechanical = decode_sound(mechanical_click_bytes)?;
         let saiga_shot = decode_sound(saiga_shot_bytes)?;
@@ -151,6 +153,7 @@ impl WeaponAudioEngine {
             local_body_track,
             transient_emitters: Vec::with_capacity(MAX_LIVE_TRANSIENT_EMITTERS),
             shots,
+            ak_game_shots,
             mk14_shots: Vec::new(),
             mk14_mechanical: None,
             mk14_rng: 0xB314_0A17,
@@ -332,7 +335,11 @@ impl WeaponAudioEngine {
             };
             if let Some(selected) = crate::next_rifle_report_variant(rng, self.shots.len(), indoors)
             {
-                let shot = self.shots[selected].clone();
+                let shot = if flags & (1 << 23) != 0 && route == RifleReportRoute::AkBank {
+                    self.ak_game_shots[selected].clone()
+                } else {
+                    self.shots[selected].clone()
+                };
                 // Do not layer the metallic click on top of every muzzle report:
                 // it rings like a small bell on the phone speaker. Keep the
                 // recorded mechanism sample for the explicit reload keyframes.
@@ -413,6 +420,24 @@ impl WeaponAudioEngine {
                 );
             }
         }
+    }
+}
+
+fn prepare_ak_game_sound(source: &StaticSoundData) -> StaticSoundData {
+    let mut frames: Vec<[f32; 2]> = source
+        .frames
+        .iter()
+        .map(|frame| [frame.left, frame.right])
+        .collect();
+    if dungeon_audio::dsp::prepare_ak_game_report(&mut frames, source.sample_rate).is_err() {
+        return source.clone();
+    }
+    StaticSoundData {
+        frames: frames
+            .into_iter()
+            .map(|[left, right]| kira::Frame::new(left, right))
+            .collect(),
+        ..source.clone()
     }
 }
 

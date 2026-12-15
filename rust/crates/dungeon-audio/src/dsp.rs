@@ -106,6 +106,80 @@ pub fn process_firearm_report(
     Ok(output)
 }
 
+/// A gentle source-derived stereo EQ for the optional AK game-audio preset.
+/// Filter state is independent per channel. No added voices, oscillators,
+/// synthetic transients, delays or hard clipping.
+#[derive(Clone, Copy)]
+struct PeakingEq {
+    b0: f32,
+    b1: f32,
+    b2: f32,
+    a1: f32,
+    a2: f32,
+    z1: f32,
+    z2: f32,
+}
+
+impl PeakingEq {
+    fn new(sample_rate: u32, frequency: f32, q: f32, db: f32) -> Self {
+        let w = core::f32::consts::TAU * frequency / sample_rate as f32;
+        let (sin, cos) = w.sin_cos();
+        let a = 10.0_f32.powf(db / 40.0);
+        let alpha = sin / (2.0 * q);
+        let a0 = 1.0 + alpha / a;
+        Self {
+            b0: (1.0 + alpha * a) / a0,
+            b1: -2.0 * cos / a0,
+            b2: (1.0 - alpha * a) / a0,
+            a1: -2.0 * cos / a0,
+            a2: (1.0 - alpha / a) / a0,
+            z1: 0.0,
+            z2: 0.0,
+        }
+    }
+
+    fn process(&mut self, x: f32) -> f32 {
+        let y = self.b0 * x + self.z1;
+        self.z1 = self.b1 * x - self.a1 * y + self.z2;
+        self.z2 = self.b2 * x - self.a2 * y;
+        y
+    }
+}
+
+/// Prepare the game's AK sound bank once at scene initialization. This is a
+/// provisional artistic EQ, not a measurement of any specific real firearm.
+/// The common peak attenuation preserves stereo balance and never boosts
+/// quieter takes to the ceiling. It is not a limiter for the summed mixer.
+pub fn prepare_ak_game_report(frames: &mut [[f32; 2]], sample_rate: u32) -> Result<(), DspError> {
+    if sample_rate < 8_000 {
+        return Err(DspError::InvalidSampleRate);
+    }
+    let channel = [
+        PeakingEq::new(sample_rate, 540.0, 0.85, -2.5),
+        PeakingEq::new(sample_rate, 2100.0, 0.9, 1.5),
+    ];
+    let mut eq = [channel; 2];
+    let mut peak = 0.0_f32;
+    for frame in frames.iter_mut() {
+        for (x, filters) in frame.iter_mut().zip(eq.iter_mut()) {
+            let mut y = if x.is_finite() { *x } else { 0.0 };
+            for filter in filters {
+                y = filter.process(y);
+            }
+            *x = y;
+            peak = peak.max(y.abs());
+        }
+    }
+    if peak > 0.84 {
+        let gain = 0.84 / peak;
+        for frame in frames {
+            frame[0] *= gain;
+            frame[1] *= gain;
+        }
+    }
+    Ok(())
+}
+
 /// Apply a first-order low-pass to an already-rendered source for wall occlusion.
 pub fn apply_low_pass(
     input: &[f32],
@@ -202,6 +276,39 @@ pub fn apply_early_reflections(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ak_game_eq_preserves_stereo_silence_and_peak_headroom() {
+        for rate in [22_050, 48_000] {
+            let mut frames = vec![[0.0; 2]; rate as usize / 10];
+            frames[128] = [1.0, -0.5];
+            prepare_ak_game_report(&mut frames, rate).unwrap();
+            assert!(frames[..128].iter().all(|f| *f == [0.0; 2]));
+            assert!(frames
+                .iter()
+                .flatten()
+                .all(|x| x.is_finite() && x.abs() <= 0.840001));
+            for frame in &frames {
+                assert!((frame[0] * 0.5 + frame[1]).abs() < 0.000001);
+            }
+        }
+    }
+
+    #[test]
+    fn ak_game_eq_reduces_boxy_band_without_normalizing_quiet_sources() {
+        let rate = 48_000;
+        let mut frames: Vec<_> = (0..rate)
+            .map(|i| {
+                let x = 0.1 * (core::f32::consts::TAU * 540.0 * i as f32 / rate as f32).sin();
+                [x, 0.0]
+            })
+            .collect();
+        let before: f32 = frames[4800..].iter().map(|f| f[0] * f[0]).sum();
+        prepare_ak_game_report(&mut frames, rate).unwrap();
+        let after: f32 = frames[4800..].iter().map(|f| f[0] * f[0]).sum();
+        assert!(after / before > 0.5 && after / before < 0.65);
+        assert!(frames.iter().all(|f| f[1] == 0.0));
+    }
 
     #[test]
     fn firearm_layers_are_derived_from_input_and_preserve_duration() {
