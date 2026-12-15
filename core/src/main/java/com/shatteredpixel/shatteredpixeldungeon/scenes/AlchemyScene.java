@@ -83,6 +83,33 @@ import java.util.ArrayList;
 
 public class AlchemyScene extends PixelScene {
 
+	private RustFpsScene.AlchemyPause fpsPause;
+
+	void retainFpsSession(RustFpsScene.AlchemyPause pause) {
+		fpsPause = pause;
+	}
+
+	private void leaveAlchemy() {
+		Game.switchScene(fpsPause != null && fpsPause.isCurrentFloor()
+				? RustFpsScene.class : GameScene.class);
+	}
+
+	// Transfer only to a real replacement scene; exiting the app or
+	// abandoning the floor must release the parked native session.
+	void transferFpsSession(com.watabou.noosa.Scene next) {
+		RustFpsScene.AlchemyPause pause = fpsPause;
+		fpsPause = null;
+		if (pause == null) return;
+		if (pause.isCurrentFloor() && next instanceof RustFpsScene) {
+			((RustFpsScene) next).retainAlchemySession(pause);
+		} else if (pause.isCurrentFloor() && next instanceof AlchemyScene) {
+			// Resize recreates the alchemy UI but should not end the FPS run.
+			((AlchemyScene) next).retainFpsSession(pause);
+		} else {
+			pause.close();
+		}
+	}
+
 	//max of 3 inputs, and 3 potential recipe outputs
 	private static final InputButton[] inputs = new InputButton[3];
 	private static final CombineButton[] combines = new CombineButton[3];
@@ -140,7 +167,7 @@ public class AlchemyScene extends PixelScene {
 		ExitButton btnExit = new ExitButton(){
 			@Override
 			protected void onClick() {
-				Game.switchScene(GameScene.class);
+				leaveAlchemy();
 			}
 		};
 		btnExit.setPos( insets.left + w - btnExit.width(), insets.top );
@@ -539,7 +566,7 @@ public class AlchemyScene extends PixelScene {
 	
 	@Override
 	protected void onBackPressed() {
-		Game.switchScene(GameScene.class);
+		leaveAlchemy();
 	}
 	
 	protected WndBag.ItemSelector itemSelector = new WndBag.ItemSelector() {
@@ -732,15 +759,19 @@ public class AlchemyScene extends PixelScene {
 		}
 	}
 
+	static void placeBrewedItem(Item result) {
+		if (!result.collect()) {
+			Dungeon.level.drop(result, Dungeon.hero.pos);
+		}
+	}
+
 	public void craftItem( ArrayList<Item> ingredients, Item result ){
 		bubbleEmitter.start(Speck.factory( Speck.BUBBLE ), 0.01f, 100 );
 		smokeEmitter.burst(Speck.factory( Speck.WOOL ), 10 );
 		Sample.INSTANCE.play( Assets.Sounds.PUFF );
 
 		int resultQuantity = result.quantity();
-		if (!result.collect()){
-			Dungeon.level.drop(result, Dungeon.hero.pos);
-		}
+		placeBrewedItem(result);
 
 		Statistics.itemsCrafted++;
 		Badges.validateItemsCrafted();
@@ -833,6 +864,7 @@ public class AlchemyScene extends PixelScene {
 		} catch (IOException e) {
 			ShatteredPixelDungeon.reportException(e);
 		}
+		transferFpsSession(Game.incomingScene());
 		super.destroy();
 	}
 	

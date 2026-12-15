@@ -225,6 +225,12 @@ public class Game implements ApplicationListener {
 		return instance.scene;
 	}
 
+	/** Destination while the outgoing scene is being destroyed, otherwise null. */
+	public static Scene incomingScene() {
+		return instance != null && instance.requestedScene != instance.scene
+				? instance.requestedScene : null;
+	}
+
 	public static boolean switchingScene() {
 		return instance.requestedReset;
 	}

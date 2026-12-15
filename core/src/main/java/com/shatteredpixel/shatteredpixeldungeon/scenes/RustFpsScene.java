@@ -26,6 +26,7 @@ import com.shatteredpixel.shatteredpixeldungeon.items.food.Food;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.items.artifacts.DriedRose;
+import com.shatteredpixel.shatteredpixeldungeon.items.artifacts.AlchemistsToolkit;
 import com.shatteredpixel.shatteredpixeldungeon.items.keys.Key;
 import com.shatteredpixel.shatteredpixeldungeon.journal.Notes;
 import com.shatteredpixel.shatteredpixeldungeon.items.bags.Bag;
@@ -113,6 +114,47 @@ public final class RustFpsScene extends PixelScene {
     private static final float[] NO_ENEMY_ROLLS = new float[0];
     private static final float MOVE_RADIUS = 58.0f;
     private static FpsLevelSnapshot pendingLevelSnapshot;
+    private boolean openingAlchemy;
+    private AlchemyPause returningFromAlchemy;
+
+    /** The stock alchemy view borrows no live 3D renderer, only parks the Rust run. */
+    static final class AlchemyPause implements AutoCloseable {
+        final FpsLevelSnapshot floor;
+        final Hero hero;
+        final RustFpsBridge bridge;
+        final java.util.BitSet clearedShelves;
+        final int lastCleared;
+        final int kills;
+        final float bossTickSeconds;
+        final float kingActionTicks;
+        final float yogActionTicks;
+
+        AlchemyPause(RustFpsScene fps) {
+            floor = fps.activeLevelSnapshot;
+            hero = Dungeon.hero;
+            bridge = fps.bridge;
+            clearedShelves = (java.util.BitSet)fps.clearedShelves.clone();
+            lastCleared = fps.lastCleared;
+            kills = fps.confirmedKills;
+            bossTickSeconds = fps.bossTickSeconds;
+            kingActionTicks = fps.kingActionTicks;
+            yogActionTicks = fps.yogActionTicks;
+        }
+
+        boolean isCurrentFloor() {
+            return hero == Dungeon.hero && hero != null && hero.isAlive()
+                    && floor != null && floor.isCurrentFloor();
+        }
+
+        @Override
+        public void close() {
+            bridge.close();
+        }
+    }
+
+    void retainAlchemySession(AlchemyPause pause) {
+        returningFromAlchemy = pause;
+    }
     private static RustFpsScene activeCampaignScene;
     private boolean radioShopOpen;
     private boolean surfaceShopOpen;
@@ -668,6 +710,22 @@ public final class RustFpsScene extends PixelScene {
         return true;
     }
 
+    private void restoreAlchemyPause(AlchemyPause paused) {
+        activeLevelSnapshot = paused.floor;
+        bridge = paused.bridge;
+        clearedShelves.or(paused.clearedShelves);
+        lastCleared = paused.lastCleared;
+        confirmedKills = paused.kills;
+        bossTickSeconds = paused.bossTickSeconds;
+        kingActionTicks = paused.kingActionTicks;
+        yogActionTicks = paused.yogActionTicks;
+        bridge.resetClock();
+        float[] state = bridge.state();
+        // Recipes may leave output on the floor when inventory is full.
+        syncCampaignChangesToRust(state[RustFpsBridge.PLAYER_X],
+                state[RustFpsBridge.PLAYER_Y]);
+    }
+
     @Override
     public void create() {
         com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.create: begin");
@@ -693,13 +751,25 @@ public final class RustFpsScene extends PixelScene {
             parryLabels = new String[] { townText("parry"), townText("now"),
                     townText("perfect"), counter, counter, townText("cooldown") };
         }
+        AlchemyPause paused = returningFromAlchemy;
+        returningFromAlchemy = null;
         activeLevelSnapshot = pendingLevelSnapshot;
         pendingLevelSnapshot = null;
         com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.create: constructing RustFpsBridge");
-        bridge = new RustFpsBridge(activeLevelSnapshot);
         clearedShelves.clear();
         lastCleared = 0;
-        if (live && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
+        boolean resumedAlchemy = paused != null && paused.isCurrentFloor();
+        if (resumedAlchemy) {
+            restoreAlchemyPause(paused);
+        } else {
+            if (paused != null) {
+                paused.close();
+                // The floor changed outside alchemy; never reuse its old handle.
+                activeLevelSnapshot = FpsLevelSnapshot.captureCurrentFloor();
+            }
+            bridge = new RustFpsBridge(activeLevelSnapshot);
+        }
+        if (!resumedAlchemy && live && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
                 && Dungeon.level instanceof SurfaceTownLevel) {
             int saved = ((SurfaceTownLevel) Dungeon.level).fpsShelfMask();
             if (saved != 0) {
@@ -735,8 +805,8 @@ public final class RustFpsScene extends PixelScene {
         }
         if (activeLevelSnapshot != null) {
             activeCampaignScene = this;
-            lastCampaignWorldX = activeLevelSnapshot.playerX;
-            lastCampaignWorldY = activeLevelSnapshot.playerY;
+            lastCampaignWorldX = resumedAlchemy ? bridge.state()[RustFpsBridge.PLAYER_X] : activeLevelSnapshot.playerX;
+            lastCampaignWorldY = resumedAlchemy ? bridge.state()[RustFpsBridge.PLAYER_Y] : activeLevelSnapshot.playerY;
             campaignPositionInitialized = true;
             if (Dungeon.level instanceof PrisonBossLevel || Dungeon.level instanceof CavesBossLevel
                     || activeLevelSnapshot.reservedGhostBoss != null
@@ -1432,6 +1502,7 @@ public final class RustFpsScene extends PixelScene {
     private static final int INTERACTION_DUNGEON_UI = 10;
     private static final int INTERACTION_DARTS = 11;
     private static final int INTERACTION_SHELF = 14;
+    private static final int INTERACTION_ALCHEMY = 15;
     private static final int INTERACTION_LIFT = 13;
     private static final int INTERACTION_JUKEBOX = 12;
 
@@ -1577,6 +1648,10 @@ public final class RustFpsScene extends PixelScene {
         }
 
         int terrain = level.map[cell];
+        if (terrain == Terrain.ALCHEMY && alchemyVesselReachable(cell)) {
+            return new FpsInteractionTarget(cell, INTERACTION_ALCHEMY,
+                    Messages.get(RustFpsScene.class, "brew"), null);
+        }
         if ((terrain == Terrain.LOCKED_DOOR || terrain == Terrain.HERO_LKD_DR
                 || terrain == Terrain.CRYSTAL_DOOR || terrain == Terrain.LOCKED_EXIT)
                 && Dungeon.hero.canUnlockDoorForFps(cell)) {
@@ -1776,10 +1851,50 @@ public final class RustFpsScene extends PixelScene {
             return unlocked;
         }
 
+        if (target.kind == INTERACTION_ALCHEMY) {
+            return openCampaignAlchemy(target.cell);
+        }
         if (target.kind == INTERACTION_TRANSITION) {
             return activateCampaignTransition(target.cell);
         }
         return false;
+    }
+
+    private boolean alchemyVesselReachable(int cell) {
+        Level floor = Dungeon.level;
+        Hero hero = Dungeon.hero;
+        return activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
+                && floor != null && hero != null && hero.isAlive()
+                && cell >= 0 && cell < floor.length() && floor.map[cell] == Terrain.ALCHEMY
+                && floor.distance(hero.pos, cell) <= 1;
+    }
+
+    private boolean openCampaignAlchemy(int cell) {
+        if (bridge == null || campaignDialogue || Game.switchingScene() || !alchemyVesselReachable(cell)
+                || bridge.facingCell() != cell || bridge.state()[RustFpsBridge.PLAYER_GROUNDED] < 0.5f
+                || bridge.state()[RustFpsBridge.PLAYER_ALIVE] < 0.5f) {
+            return false;
+        }
+        AlchemistsToolkit.kitEnergy kit = Dungeon.hero.buff(AlchemistsToolkit.kitEnergy.class);
+        if (kit != null && kit.isCursed()) {
+            showFpsHudFeedback(Messages.get(AlchemistsToolkit.class, "cursed"));
+            return false;
+        }
+        clearInputState();
+        positionInteractionLabel(null);
+        syncCampaignStateBack();
+        openingAlchemy = true;
+        AlchemyScene.clearToolkit();
+        ShatteredPixelDungeon.switchNoFade(AlchemyScene.class);
+        return true;
+    }
+
+    void parkAlchemySession(com.watabou.noosa.Scene next) {
+        if (openingAlchemy && next instanceof AlchemyScene && bridge != null
+                && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()) {
+            ((AlchemyScene) next).retainFpsSession(new AlchemyPause(this));
+            bridge = null;
+        }
     }
 
     private boolean openCampaignDialogue(FpsInteractionTarget target) {
@@ -2621,7 +2736,7 @@ public final class RustFpsScene extends PixelScene {
                         && state[RustFpsBridge.PLAYER_GROUNDED] > 0.5f) {
                     FpsInteractionTarget target = currentInteractionTarget(state);
                     if (target != null && performFpsInteraction(target)) {
-                        if (target.kind == INTERACTION_DUNGEON_UI) return;
+                        if (target.kind == INTERACTION_DUNGEON_UI || target.kind == INTERACTION_ALCHEMY) return;
                         if (target.kind == INTERACTION_TRANSITION) {
                             if (bridge == null || launchFpsAfterGeneratedFloor) {
                                 return;
@@ -4494,6 +4609,7 @@ public final class RustFpsScene extends PixelScene {
             audio.close();
             audio = null;
         }
+        parkAlchemySession(Game.incomingScene());
         if (bridge != null) {
             bridge.close();
             bridge = null;
