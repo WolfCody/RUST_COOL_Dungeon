@@ -4,6 +4,10 @@ on:
   pull_request:
     paths:
       - "rust/**"
+      - "tools/test_wolf_jni.sh"
+      - "tools/WolfJniTest.java"
+      - "core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/utils/FpsRenderStats.java"
+      - "core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/utils/RustFpsBridge.java"
       - "tools/rust_migration_metrics.py"
       - "tools/test_rust_migration_metrics.py"
       - ".github/workflows/rust.yml"
@@ -13,6 +17,10 @@ on:
       - master
     paths:
       - "rust/**"
+      - "tools/test_wolf_jni.sh"
+      - "tools/WolfJniTest.java"
+      - "core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/utils/FpsRenderStats.java"
+      - "core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/utils/RustFpsBridge.java"
       - "tools/rust_migration_metrics.py"
       - "tools/test_rust_migration_metrics.py"
       - ".github/workflows/rust.yml"
@@ -52,3 +60,18 @@ jobs:
       - name: Report Rust migration progress
         run: python3 tools/rust_migration_metrics.py
 
+
+      - name: Measure Wolf lab CPU workloads on experimental PRs
+        if: github.head_ref == 'experiment/wolf-native-evolution'
+        working-directory: rust
+        run: |
+          cargo test --locked --release -p dungeon-render --lib bench_draw_bounds -- --ignored --nocapture
+          cargo test --locked --release -p dungeon-core --lib shuttle_tick_bench -- --ignored --nocapture
+          cargo test --locked --release -p dungeon-core --lib vehicle_contact_bench -- --ignored --nocapture
+          cargo test --locked --release -p dungeon-fps --lib rage_trial_bench -- --ignored --nocapture
+          cargo test --locked --release -p dungeon-render --example skin_lab skin_pose_bench -- --ignored --nocapture
+          cargo test --locked --release -p dungeon-android --lib render_summary_bench -- --ignored --nocapture
+          cargo test --locked --release -p dungeon-render --lib world_upload_bench -- --ignored --nocapture
+
+      - name: Test Java and Rust frame exchange on Linux
+        run: bash tools/test_wolf_jni.sh

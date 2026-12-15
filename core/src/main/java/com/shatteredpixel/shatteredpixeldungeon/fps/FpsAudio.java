@@ -23,8 +23,11 @@ public final class FpsAudio implements AutoCloseable {
     private static final int PLAYABLE_EVENT_FLAGS = RustFpsBridge.EVENT_SHOT
             | RustFpsBridge.EVENT_SAIGA_SHOT | RustFpsBridge.EVENT_RELOAD_STARTED
             | RustFpsBridge.EVENT_MAGAZINE_INSERTED | RustFpsBridge.EVENT_BOLT_RELEASED
-            | RustFpsBridge.EVENT_FOOTSTEP | RustFpsBridge.EVENT_MK14_SHOT
-            | RustFpsBridge.EVENT_WEAPON_SWITCH;
+            | RustFpsBridge.EVENT_FOOTSTEP | RustFpsBridge.EVENT_PARRY
+            | RustFpsBridge.EVENT_COUNTER | RustFpsBridge.EVENT_SHELF_HIT
+            | RustFpsBridge.EVENT_SHELF_BREAK | RustFpsBridge.EVENT_LIFT_ARRIVE
+            | RustFpsBridge.EVENT_MK14_SHOT
+            | RustFpsBridge.EVENT_WEAPON_SWITCH | RustFpsBridge.EVENT_MK14_RELOAD_END;
 
     private final RustFpsBridge bridge;
     private final boolean nativeMixer;
@@ -75,7 +78,15 @@ public final class FpsAudio implements AutoCloseable {
             byte[] report = readCc0Wave("mk14_report.wav", 567472);
             byte[] alternate = readCc0Wave("mk14_report_soft_ping.wav", 391540);
             byte[] switchCue = readCc0Wave("weapon_switch.wav", 135428);
-            if (!bridge.installNativeCc0WeaponAudio(report, alternate, switchCue)) {
+            byte[] mechanical = new byte[0];
+            try {
+                mechanical = FpsReportBank.verifyDedicatedReport(
+                        Gdx.files.internal(FpsReportBank.MK14_MECHANICAL_PATH).readBytes(),
+                        FpsReportBank.MK14_MECHANICAL_SHA256);
+            } catch (IOException | RuntimeException error) {
+                if (Gdx.app != null) Gdx.app.error("FpsAudio", "Using default reload cue", error);
+            }
+            if (!bridge.installNativeCc0WeaponAudio(report, alternate, switchCue, mechanical)) {
                 throw new IOException("CC0 weapon audio rejected by Rust");
             }
         } catch (IOException | RuntimeException error) {
@@ -209,6 +220,10 @@ public final class FpsAudio implements AutoCloseable {
             // Existing spatial tails follow the listener even without new sounds.
             bridge.updateNativeAudioListenerPose(playerX, playerY, playerYaw);
             return;
+        }
+        if ((playableFlags & (RustFpsBridge.EVENT_SHELF_HIT | RustFpsBridge.EVENT_SHELF_BREAK)) != 0) {
+            // Preserve the one-based shelf ID packed by the simulation.
+            playableFlags |= flags & (15 << 15);
         }
         bridge.playNativeAudioEvents(playableFlags, sfxVolume(), playerX, playerY, playerYaw);
     }

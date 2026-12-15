@@ -26,12 +26,49 @@ public final class FpsReportBankTest {
         return bytes.toByteArray();
     }
 
+    private static void rejectDedicated(byte[] sample, String checksum) throws IOException {
+        try {
+            FpsReportBank.verifyDedicatedReport(sample, checksum);
+            throw new AssertionError("Invalid dedicated recording accepted");
+        } catch (IOException expected) {
+            // Invalid bytes must never reach the native decoder.
+        }
+    }
+
+    private static void testDedicatedIntegrity() throws IOException {
+        // Header-shaped test bytes are not a sound asset; decoding remains Rust's job.
+        byte[] sample = new byte[45];
+        byte[] riff = {'R', 'I', 'F', 'F'};
+        byte[] wave = {'W', 'A', 'V', 'E'};
+        System.arraycopy(riff, 0, sample, 0, 4);
+        System.arraycopy(wave, 0, sample, 8, 4);
+        String checksum;
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256").digest(sample);
+            StringBuilder hex = new StringBuilder();
+            for (byte value : digest) hex.append(String.format("%02x", value & 0xff));
+            checksum = hex.toString();
+        } catch (java.security.NoSuchAlgorithmException error) {
+            throw new IOException(error);
+        }
+        if (FpsReportBank.verifyDedicatedReport(sample, checksum) != sample) {
+            throw new AssertionError("Verified bytes must be passed unchanged");
+        }
+        rejectDedicated(sample, null);
+        rejectDedicated(sample, "invalid");
+        sample[44] = 1;
+        rejectDedicated(sample, checksum);
+        rejectDedicated(new byte[0], checksum);
+        rejectDedicated(new byte[2_000_001], checksum);
+    }
+
     public static void main(String[] args) throws IOException {
+        testDedicatedIntegrity();
         reject(new byte[0]);
         reject(archive("unexpected.wav", new byte[1]));
         reject(archive("manifest.json", new byte[1_000_001]));
         reject(archive("ak102_indoor_01.wav", new byte[100]));
-        if (args.length == 1) {
+        if (args.length >= 1 && !args[0].isEmpty()) {
             byte[][] reports = FpsReportBank.read(new FileInputStream(args[0]));
             if (reports.length != 4) throw new AssertionError("Expected four takes");
             for (byte[] report : reports) {
@@ -40,6 +77,13 @@ public final class FpsReportBankTest {
                 }
             }
             System.out.println("Approved bank: four verified WAV recordings");
+        }
+        if (args.length >= 2) {
+            byte[] original = java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(args[1]));
+            FpsReportBank.verifyDedicatedReport(original, FpsReportBank.MK14_MECHANICAL_SHA256);
+            original[original.length - 1] ^= 1;
+            rejectDedicated(original, FpsReportBank.MK14_MECHANICAL_SHA256);
+            System.out.println("Approved Mk14 mechanical recording: original bytes verified");
         }
         System.out.println("Invalid bank cases rejected");
     }

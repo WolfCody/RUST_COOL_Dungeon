@@ -47,6 +47,22 @@ public class SPDSettings extends GameSettings {
 		return getInt( KEY_VERSION, 0 );
 	}
 	
+	public static boolean wolfLive() {
+		return getBoolean("wolf_live", false);
+	}
+
+	public static void wolfLive(boolean enabled) {
+		put("wolf_live", enabled);
+	}
+
+	public static boolean wolfProfiler() {
+		return getBoolean("wolf_profiler", false);
+	}
+
+	public static void wolfProfiler(boolean enabled) {
+		put("wolf_profiler", enabled);
+	}
+
 	//Display
 	
 	public static final String KEY_FULLSCREEN	= "fullscreen"; //used to hide navbars on mobile

@@ -48,3 +48,5 @@ pub use stamina::Stamina;
 pub use stress::StressResponse;
 pub use target_damage::{FpsDamageEvent, FpsDamageKind, FpsTargetState, TargetDamageError};
 pub use weapon::{WeaponFrame, WeaponInput, WeaponSpec, WeaponState, AK47_GAMEPLAY_PROFILE};
+
+pub mod counter_lab;
