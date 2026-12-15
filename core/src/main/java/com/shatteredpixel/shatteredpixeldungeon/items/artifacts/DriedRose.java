@@ -560,7 +560,10 @@ public class DriedRose extends Artifact {
 				return true;
 			} else {
 
-				rose.upgrade();
+				// Piles can merge petals after generation. Apply each of the
+				// accepted stack's upgrades before the heap removes it.
+				int upgrades = Math.min(quantity(), rose.levelCap - rose.level());
+				for (int i = 0; i < upgrades; i++) rose.upgrade();
 				Catalog.countUse(rose.getClass());
 				if (rose.level() == rose.levelCap) {
 					GLog.p( Messages.get(this, "maxlevel") );

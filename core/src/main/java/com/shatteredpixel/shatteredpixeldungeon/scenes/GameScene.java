@@ -1250,7 +1250,8 @@ public class GameScene extends PixelScene {
 			scene.addMobSprite(mob);
 			Actor.addDelayed(mob, delay);
 			mob.spendToWhole();
-		} else if (RustFpsScene.isCampaignDialogueOpen()) {
+		} else if (RustFpsScene.hostsCampaignPickup() || RustFpsScene.isCampaignDialogueOpen()) {
+			// Keep campaign actors and buffs registered without running the 2D scheduler.
 			Actor.addDelayed(mob, delay);
 			mob.spendToWhole();
 		}

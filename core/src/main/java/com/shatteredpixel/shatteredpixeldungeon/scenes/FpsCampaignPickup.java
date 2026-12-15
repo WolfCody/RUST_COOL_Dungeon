@@ -1,6 +1,8 @@
 package com.shatteredpixel.shatteredpixeldungeon.scenes;
 
+import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
+import com.shatteredpixel.shatteredpixeldungeon.fps.FpsLevelSnapshot;
 import com.shatteredpixel.shatteredpixeldungeon.items.Amulet;
 import com.shatteredpixel.shatteredpixeldungeon.items.Dewdrop;
 import com.shatteredpixel.shatteredpixeldungeon.items.EnergyCrystal;
@@ -68,6 +70,10 @@ final class FpsCampaignPickup {
         // cover a boss key and prevent the player from continuing the run.
         for (Item item : heap.items) {
             if (item instanceof Key && supports(item)) return item;
+        }
+        if (Dungeon.hero != null && Dungeon.hero.belongings.getItem(DriedRose.class) != null) {
+            DriedRose.Petal petal = FpsLevelSnapshot.visibleRosePetal(heap);
+            if (petal != null) return petal;
         }
         if (supports(heap.peek())) return heap.peek();
         // An unaudited pickup (e.g. a live bomb) remains untouched. It must not
