@@ -5221,18 +5221,20 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     let Ok(session) = get_session_mut(&mut guard, handle) else {
         return -1;
     };
+    let Ok(capacity) = env.get_array_length(&output) else {
+        return -1;
+    };
+    let required = session.fracture_debris.float_count() as jint;
+    if capacity < required {
+        // Report capacity without transforming a single vertex. Java can
+        // grow its array and retry; no partial JNI write or wasted geometry.
+        return required;
+    }
     session.fracture_debris.write_vertices(
         &mut session.fracture_debris_vertices,
         session.interpolation_alpha,
     );
     let data = &session.fracture_debris_vertices;
-    let Ok(capacity) = env.get_array_length(&output) else {
-        return -1;
-    };
-    if capacity < data.len() as jint {
-        // Positive required length; no partial JNI write.
-        return data.len() as jint;
-    }
     if !data.is_empty() && env.set_float_array_region(&output, 0, data).is_err() {
         return -1;
     }

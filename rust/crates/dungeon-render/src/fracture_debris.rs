@@ -98,8 +98,21 @@ impl FractureDebris {
         });
     }
 
+    /// Length of the exact live prefix, without transforming any vertices.
+    pub fn float_count(&self) -> usize {
+        let mut count = 0;
+        for shard in &self.shards {
+            if count + shard.vertices.len() > MAX_SHARD_FLOATS {
+                break;
+            }
+            count += shard.vertices.len();
+        }
+        count
+    }
+
     pub fn write_vertices(&self, out: &mut Vec<f32>, alpha: f32) {
         out.clear();
+        out.reserve(self.float_count());
         for shard in &self.shards {
             if out.len() + shard.vertices.len() > MAX_SHARD_FLOATS {
                 break;
@@ -191,6 +204,7 @@ mod tests {
             for _ in 0..30 {
                 debris.tick(|_, _, _| Some(0.0));
                 debris.write_vertices(&mut vertices, 0.5);
+                assert_eq!(vertices.len(), debris.float_count());
                 assert!(vertices.len() <= MAX_SHARD_FLOATS);
                 assert_eq!(vertices.len() % (3 * WORLD_VERTEX_STRIDE), 0);
                 assert!(vertices.iter().all(|v| v.is_finite()));
