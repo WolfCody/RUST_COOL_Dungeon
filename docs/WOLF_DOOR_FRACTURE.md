@@ -92,3 +92,7 @@ Do not label 1.0 or merge on CI alone. Live explosive item integration, arbitrar
 ## Native cleared-door authority
 
 Fully removed leaves now open Rust movement and legacy ballistica flags immediately, including on restoration of a stale closed-tile record. Incoming campaign snapshots normalize a cleared ordinary door before occupancy/relocation validation. Non-door replacements remain authoritative. Regression covers restoring a fully cleared panel and receiving a stale closed-door echo.
+
+## 2D open-door overlay polish
+
+The 2D overlay tracks ordinary door open/closed changes independently of fracture bytes. Open damaged doors show a small edge glyph rather than damage floating over the walkable floor; closing restores the exact pixel projection. Native projection is cached across door animation/state changes. Removed terrain ignores stale damage in map presentation. Moved the display-only minimap out of the movement/lean control lane to the upper-right gap; verify placement on device.

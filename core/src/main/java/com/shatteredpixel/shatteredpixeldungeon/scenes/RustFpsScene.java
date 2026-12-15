@@ -3822,10 +3822,12 @@ public final class RustFpsScene extends PixelScene {
             Level level = Dungeon.level;
             int px = (int)state[RustFpsBridge.PLAYER_X];
             int py = (int)state[RustFpsBridge.PLAYER_Y];
-            float size = Math.min(width * 0.13f, height * 0.18f);
+            // Keep clear of the left movement/lean touch lane and right
+            // action buttons. The top-right gap below PACK/2D is display-only.
+            float size = Math.min(width * 0.11f, height * 0.18f);
             float unit = size / 7f;
-            float left = width * 0.024f;
-            float bottom = height * 0.79f - size;
+            float left = width * 0.976f - size;
+            float bottom = height * 0.845f - size;
             shapes.setColor(0.025f, 0.024f, 0.025f, 0.85f);
             shapes.rect(left - 2f, bottom - 2f, size + 4f, size + 4f);
             for (int dy = -3; dy <= 3; dy++) {

@@ -155,6 +155,8 @@ public abstract class Level implements Bundlable {
 
 	/** Presentation only: 0 intact, 1 cracked, 2 has holes, 3 cleared. */
 	public int fpsDoorDamage(int cell) {
+		if (cell < 0 || cell >= map.length
+				|| (map[cell] != Terrain.DOOR && map[cell] != Terrain.OPEN_DOOR)) return 0;
 		for (int i = 0; i < fpsFracture.length; i += 7) {
 			if (fpsFracture[i] != cell) continue;
 			int damage = 0;
