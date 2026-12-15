@@ -25,6 +25,7 @@ import com.shatteredpixel.shatteredpixeldungeon.items.quest.DwarfToken;
 import com.shatteredpixel.shatteredpixeldungeon.items.quest.Embers;
 import com.shatteredpixel.shatteredpixeldungeon.items.quest.EscapeCrystal;
 import com.shatteredpixel.shatteredpixeldungeon.items.quest.Pickaxe;
+import com.shatteredpixel.shatteredpixeldungeon.items.trinkets.TrinketCatalyst;
 import com.shatteredpixel.shatteredpixeldungeon.plants.Rotberry;
 
 import java.util.HashMap;
@@ -56,7 +57,7 @@ final class FpsCampaignPickup {
                     || owner == Guidebook.class || owner == DocumentPage.class
                     || owner == DwarfToken.class || owner == DriedRose.Petal.class
                     || owner == CorpseDust.class || owner == CeremonialCandle.class
-                    || owner == TengusMask.class || owner == Amulet.class;
+                    || owner == TengusMask.class || owner == Amulet.class || owner == TrinketCatalyst.class;
         } catch (NoSuchMethodException ignored) {
             return false;
         }
@@ -88,6 +89,7 @@ final class FpsCampaignPickup {
         return item instanceof Amulet || item instanceof TengusMask || item instanceof KingsCrown
                 || item instanceof CorpseDust || item instanceof CeremonialCandle
                 || item instanceof DwarfToken || item instanceof Embers || item instanceof Rotberry.Seed
-                || item instanceof Pickaxe || item instanceof EscapeCrystal || item instanceof DriedRose;
+                || item instanceof Pickaxe || item instanceof EscapeCrystal || item instanceof DriedRose
+                || item instanceof TrinketCatalyst;
     }
 }
