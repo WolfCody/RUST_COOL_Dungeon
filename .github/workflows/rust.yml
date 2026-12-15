@@ -68,6 +68,8 @@ jobs:
           cargo test --locked --release -p dungeon-render --lib bench_draw_bounds -- --ignored --nocapture
           cargo test --locked --release -p dungeon-core --lib shuttle_tick_bench -- --ignored --nocapture
           cargo test --locked --release -p dungeon-core --lib vehicle_contact_bench -- --ignored --nocapture
+          cargo test --locked --release -p dungeon-core --lib debris_pool_bench -- --ignored --nocapture
+          cargo test --locked --release -p dungeon-fps --lib step_buffers_bench -- --ignored --nocapture
           cargo test --locked --release -p dungeon-fps --lib rage_trial_bench -- --ignored --nocapture
           cargo test --locked --release -p dungeon-render --example skin_lab skin_pose_bench -- --ignored --nocapture
           cargo test --locked --release -p dungeon-android --lib render_summary_bench -- --ignored --nocapture
