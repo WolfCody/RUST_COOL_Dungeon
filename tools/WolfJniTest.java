@@ -70,7 +70,7 @@ public final class WolfJniTest {
         }
     }
 
-    private static void town(int h, boolean live) {
+    private static void town(int h, boolean live, int[] backpack, String names, int expectedCapacity) {
         int w = 25, n = w * h, row = h == 19 ? 4 : 22;
         int[] tiles = new int[n], direction = new int[n], none = new int[0];
         float[] ceiling = new float[n];
@@ -88,9 +88,24 @@ public final class WolfJniTest {
         long session = nativeCreateFromLevelV2(w, h, w + 1, -1, 1L, 0, 0,
                 1.5f, 1.5f, 0f, 20, 20, new float[n], ceiling, direction, new int[n],
                 new float[n], solid, solid, passable, new boolean[n], none, tiles,
-                none, none, none, "", new float[5], live);
+                none, none, backpack, names, new float[5], live);
         check(session != 0);
         try {
+            if (backpack.length > 0) {
+                float[] state = new float[STATE_FLOATS];
+                float[] model = new float[nativeAk47TriangleCount() * 3 * GPU_VERTEX_STRIDE
+                        + GPU_VIEWMODEL_METADATA_FLOATS];
+                check(nativeStepV2(session, 0f, 0f, 0f, 0f, 0f, 0f,
+                        false, false, false, false, false, 0, 5, 1f,
+                        new float[0], state, model, new FpsRenderStats().buffer) >= 0);
+                check(state[BACKPACK_CAPACITY] == expectedCapacity && state[BACKPACK_ITEM_COUNT] == 21);
+                for (int i = 0; i < 21; i++) {
+                    int off = BACKPACK_ITEMS_START + i * BACKPACK_ITEM_STRIDE;
+                    check(state[off] == i + 1 && state[off + 1] == i + 1 && state[off + 2] == 0);
+                }
+                System.out.println("Full campaign backpack JNI: 21 preserved slots");
+                return;
+            }
             int count = nativeWorldMeshVertexCount(session);
             float[] packed = new float[count * GPU_VERTEX_STRIDE];
             float[] bounds = new float[64 * 7];
@@ -152,16 +167,91 @@ public final class WolfJniTest {
         check(nativeResetClock(session));
     }
 
+    private static void jackTheRipper(long session) {
+        float[] state = new float[STATE_FLOATS];
+        float[] modifiers = new float[0];
+        float[] out = new FpsRenderStats().buffer;
+        int tail = nativeAk47TriangleCount() * 3 * GPU_VERTEX_STRIDE;
+        float[] model = new float[tail + GPU_VIEWMODEL_METADATA_FLOATS];
+        for (int i = 1; i <= JACK_THE_RIPPER; i++) {
+            check(nativeStepV2(session, 0f, 0f, 0f, 0f, 0f, 0f,
+                    false, false, false, false, true, 0, 5, 1f,
+                    modifiers, state, model, out) >= 0);
+            check(state[ACTIVE_WEAPON] == i);
+        }
+        check(GPU_VIEWMODEL_METADATA_FLOATS == 163 && Math.abs(model[tail] - 0.795f) < 0.001f);
+        float revision = state[WEAPON_GEOMETRY_REVISION];
+        float[] rest = model.clone();
+        // A sentinel in the Java copy must survive animated frames. JNI should
+        // update only the trailing socket and palette after the initial upload.
+        model[0] = 123f;
+        int events = 0;
+        for (int frame = 0; frame < 110; frame++) {
+            check(nativeStepV2(session, 1f / 60f, 0f, 0f, 0f, 0f, 0f,
+                    false, frame == 0, frame == 1, false, false, 0, 5, 1f,
+                    modifiers, state, model, out) >= 0);
+            check(state[WEAPON_GEOMETRY_REVISION] == revision && model[0] == 123f);
+            // This arena has no debris. The volley starts immediately after its count.
+            int header = DEBRIS_START;
+            check(state[DEBRIS_COUNT] == 0 && state[SHOT_TRACER_DATA_START + 6] == 0);
+            if (frame == 0) {
+                check(state[header] == 10 && state[header + 1] > 0.9f);
+                int p = header + PELLET_FX_HEADER;
+                for (int i = 0; i < MAX_PELLET_IMPACTS; i++, p += PELLET_FX_STRIDE) {
+                    check(Float.isFinite(state[p]) && Float.isFinite(state[p + 2]));
+                    check(Math.abs(state[p + 1] - 9f) < 0.001f);
+                    if (i > 0) check(state[p] != state[p - PELLET_FX_STRIDE]
+                            || state[p + 2] != state[p + 2 - PELLET_FX_STRIDE]);
+                }
+            }
+            if (frame == 15) check(state[header] == 10 && state[header + 1] < 0.55f);
+            if (frame >= 31) check(state[header] == 0 && state[header + 1] == 0);
+            if (frame == 2) check(Math.abs(model[tail + 1] - rest[tail + 1]) > 0.04f);
+            if (state[EXTRA_AUDIO_FLAGS] != 0) {
+                check(state[EXTRA_AUDIO_FLAGS] == 64);
+                events++;
+            }
+        }
+        check(events == 3);
+        check(nativeStepV2(session, 0f, 0f, 0f, 0f, 0f, 0f,
+                false, false, false, false, true, 0, 5, 1f,
+                modifiers, state, model, out) >= 0);
+        check(state[ACTIVE_WEAPON] == 0 && model[0] != 123f);
+        System.out.println("Jack JNI: six slots, animated palette, ten distinct contacts, three fresh cues OK");
+    }
+
     public static void main(String[] args) {
         System.load(args[0]);
-        town(19, true);
-        town(155, false);
-        town(155, true);
+        town(19, true, new int[0], "", 20);
+        town(155, false, new int[0], "", 20);
+        town(155, true, new int[0], "", 20);
+        int[] full = new int[21 * 8];
+        String[] names = new String[21];
+        for (int i = 0; i < 21; i++) {
+            int off = i * 8;
+            full[off] = i + 1;
+            full[off + 1] = i + 1;
+            full[off + 2] = i + 1;
+            full[off + 3] = i + 1;
+            names[i] = "Item " + (i + 1);
+        }
+        // Identical class and similarity keys do not prove the campaign items
+        // are interchangeable (e.g. each can carry different custom state).
+        full[4] = 1;
+        full[8 + 1] = full[1];
+        full[8 + 2] = full[2];
+        full[8 + 4] = 1;
+        town(19, true, full, String.join("\n", names), 21); // old, unprefixed layout
+        int[] withCapacity = new int[full.length + 1];
+        withCapacity[0] = 20; // even an overfull existing save must load intact
+        System.arraycopy(full, 0, withCapacity, 1, full.length);
+        town(19, true, withCapacity, String.join("\n", names), 20);
         long session = nativeCreateV2(true);
         check(session != 0);
         try {
             world(session);
             profile(session);
+            jackTheRipper(session);
             System.out.println("Wolf JNI training arena, atlas refresh and render metrics OK");
         } finally {
             nativeDestroy(session);

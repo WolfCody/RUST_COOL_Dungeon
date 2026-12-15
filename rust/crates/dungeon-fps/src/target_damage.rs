@@ -73,6 +73,12 @@ impl FpsTargetState {
         self.vitals
     }
 
+    pub(crate) fn ensure_campaign_max_health(&mut self, hp: i32) {
+        if hp > self.vitals.max_hp() {
+            self.vitals.set_max_hp(hp);
+        }
+    }
+
     /// Synchronize HP and death state after an original campaign callback.
     pub fn sync_campaign_health(&mut self, hp: i32, alive: bool) {
         let maximum = self.vitals.max_hp().max(0);

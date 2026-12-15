@@ -4,19 +4,20 @@
 //! Android layer supplies controls and the static map snapshot; Rust owns the
 //! controller, weapon/projectile entities, enemy brains, health and damage resolution.
 
+use dungeon_audio::live::JACK_AUDIO;
 use dungeon_core::ballistics::{Ballistica, BallisticaParams, ProjectileMap};
 use dungeon_core::character_damage::CharacterVitals;
 use dungeon_core::geometry::PointI;
 use dungeon_core::grid::GridSize;
 use dungeon_core::grocery_lab::{DEBRIS_CAPACITY, DEBRIS_STRIDE};
-use dungeon_core::inventory::{Inventory, ItemStack};
 use dungeon_core::surface_town::{self, GROCERY_SHELVES};
 use dungeon_core::terrain_height::{HeightField, StairDirection, StairProfile};
 use dungeon_fps::clock::FixedStepClock;
+use dungeon_fps::hitscan::HitscanError;
 use dungeon_fps::runtime::{FpsStepBuffers, ParryEvent};
 use dungeon_fps::weapon::{
-    AK102_GAMEPLAY_PROFILE, DESERT_EAGLE_GAMEPLAY_PROFILE, MAKAROV_GAMEPLAY_PROFILE,
-    MK14_GAMEPLAY_PROFILE, SAIGA12_GAMEPLAY_PROFILE,
+    AK102_GAMEPLAY_PROFILE, DESERT_EAGLE_GAMEPLAY_PROFILE, JACK_THE_RIPPER_GAMEPLAY_PROFILE,
+    MAKAROV_GAMEPLAY_PROFILE, MK14_GAMEPLAY_PROFILE, SAIGA12_GAMEPLAY_PROFILE,
 };
 use dungeon_fps::{
     AimRay, CombatProfile, ControlInput, ControllerConfig, EnemyAttackStyle, EnemyBrain,
@@ -31,7 +32,7 @@ use dungeon_render::camera::{CameraEffects, CameraPose, Vec3 as CameraVec3};
 use dungeon_render::raycast::{GridRaycaster, RaycastError};
 use dungeon_render::viewmodel::{
     bodycam_viewmodel_transform_for, fps_viewmodel_triangle_count, render_selected_viewmodel_gpu,
-    BodycamViewmodelLag, ViewmodelKind, ViewmodelLagOffsets, ViewmodelPose,
+    update_jack_palette, BodycamViewmodelLag, ViewmodelKind, ViewmodelLagOffsets, ViewmodelPose,
     GPU_VIEWMODEL_METADATA_FLOATS, GPU_VIEWMODEL_VERTEX_STRIDE, MAX_VIEWMODEL_TRIANGLES,
 };
 use dungeon_render::world_mesh::{build_campaign_grid_mesh_with_roof, WorldMesh};
@@ -168,10 +169,12 @@ const BACKPACK_ITEM_COUNT_INDEX: usize = BACKPACK_CAPACITY_INDEX + 1;
 const BACKPACK_ITEMS_START: usize = BACKPACK_ITEM_COUNT_INDEX + 1;
 const BACKPACK_ITEM_STRIDE: usize = 3;
 const BACKPACK_MAX_SLOTS: usize = 32;
+const BACKPACK_INPUT_STRIDE: usize = 8;
+const LEGACY_BACKPACK_BASE_CAPACITY: usize = 20;
 /// Must stay in sync with FpsEnemySpriteCatalog's stable IDs (1..=82).
 const MAX_ENEMY_VISUAL_KIND: i32 = 82;
-/// Gameplay profiles 0..=7 cover the baseline and caster families; 8 is Scorpio.
-const MAX_ENEMY_PROFILE: i32 = 8;
+/// 8 is Scorpio; 9 suppresses movement/attacks during the King's throne phase.
+const MAX_ENEMY_PROFILE: i32 = 9;
 
 fn is_supported_enemy_visual_kind(kind: i32) -> bool {
     (0..=MAX_ENEMY_VISUAL_KIND).contains(&kind)
@@ -243,15 +246,28 @@ const LIFT_ACTION_INDEX: usize = PARRY_STATUS_INDEX + 1;
 const LIFT_HEIGHT_INDEX: usize = LIFT_ACTION_INDEX + 1;
 const LIFT_GATE: usize = LIFT_HEIGHT_INDEX + 1;
 const COUNTER_STREAK: usize = LIFT_GATE + 1;
-const DEBRIS_COUNT: usize = COUNTER_STREAK + 1;
+const EXTRA_AUDIO_FLAGS_INDEX: usize = COUNTER_STREAK + 1;
+const DEBRIS_COUNT: usize = EXTRA_AUDIO_FLAGS_INDEX + 1;
 const DEBRIS_START: usize = DEBRIS_COUNT + 1;
-const OUTPUT_FLOATS: usize = DEBRIS_START + DEBRIS_CAPACITY * DEBRIS_STRIDE;
+const MAX_PELLET_IMPACTS: usize = JACK_THE_RIPPER_GAMEPLAY_PROFILE.pellets_per_shot as usize;
+const PELLET_FX_HEADER: usize = 2; // Count and shared remaining life.
+const PELLET_FX_STRIDE: usize = 3; // World XYZ for each real contact.
+const OUTPUT_FLOATS: usize = DEBRIS_START
+    + DEBRIS_CAPACITY * DEBRIS_STRIDE
+    + PELLET_FX_HEADER
+    + MAX_PELLET_IMPACTS * PELLET_FX_STRIDE;
 
-// Only transfer the active prefix. Java reuses the array and gates stale slots
-// on DEBRIS_COUNT. Idle frames cost just one count and no additional JNI call.
-fn snapshot_prefix(snapshot: &[jfloat; OUTPUT_FLOATS]) -> &[jfloat] {
+// Append the marks after the live debris, preserving every existing JNI offset.
+// Java reuses its array, so both counts are always sent, even on empty frames.
+fn pellet_fx_header(snapshot: &[jfloat; OUTPUT_FLOATS]) -> usize {
     let count = (snapshot[DEBRIS_COUNT] as usize).min(DEBRIS_CAPACITY);
-    &snapshot[..DEBRIS_START + count * DEBRIS_STRIDE]
+    DEBRIS_START + count * DEBRIS_STRIDE
+}
+
+fn snapshot_prefix(snapshot: &[jfloat; OUTPUT_FLOATS]) -> &[jfloat] {
+    let header = pellet_fx_header(snapshot);
+    let count = (snapshot[header] as usize).min(MAX_PELLET_IMPACTS);
+    &snapshot[..header + PELLET_FX_HEADER + count * PELLET_FX_STRIDE]
 }
 // Keep the V2 layout. When no entity uses the dedicated rat mesh, the two
 // large vertex banks are unreachable. Transfer the UI and camera ranges only.
@@ -277,6 +293,7 @@ fn write_snapshot<E>(
 const MAX_WEAPON_GEOMETRY_REVISION: u32 = 1 << f32::MANTISSA_DIGITS;
 const TRACER_LIFETIME_SECONDS: f32 = 0.075;
 const IMPACT_FX_LIFETIME_SECONDS: f32 = 0.12;
+const PELLET_FX_LIFETIME_SECONDS: f32 = 0.50;
 const CASING_LIFETIME_SECONDS: f32 = 1.35;
 const CASING_GRAVITY: f32 = 9.81;
 const BOLT_CYCLE_SECONDS: f32 = 0.05;
@@ -311,6 +328,23 @@ const EVENT_PERFECT_COUNTER: u32 = 1 << 19;
 const EVENT_MK14_SHOT: u32 = 1024;
 const EVENT_WEAPON_SWITCH: u32 = 2048;
 const EVENT_MK14_RELOAD_END: u32 = 1 << 22;
+// Java packs these six bits and JACK_AUDIO above the 24-bit legacy mask.
+const PISTOL_PM_SHOT: u32 = 1;
+const PISTOL_DE_SHOT: u32 = 2;
+const PISTOL_DE_LAST: u32 = 4;
+const PISTOL_PM_RELOAD: u32 = 8;
+const PISTOL_DE_RELOAD: u32 = 16;
+const PISTOL_DE_IMPACT: u32 = 32;
+
+fn pistol_reload_flag(weapon: ViewmodelKind) -> u32 {
+    match weapon {
+        ViewmodelKind::Makarov => PISTOL_PM_RELOAD,
+        ViewmodelKind::DesertEagle => PISTOL_DE_RELOAD,
+        _ => 0,
+    }
+}
+// Last exactly representable integer bit in the legacy f32 event mask.
+const EVENT_AK_GAME_REPORT: u32 = 1 << 23;
 const MAGAZINE_INSERT_PROGRESS: f32 = 0.52;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -372,6 +406,7 @@ struct FpsSessionConfig {
     enemy_visual_kinds: Vec<i32>,
     item_snapshots: Vec<FpsItemSnapshot>,
     backpack_items: Vec<FpsBackpackItemSnapshot>,
+    backpack_capacity: Option<usize>,
     player_hp: i32,
     player_max_hp: i32,
 }
@@ -393,6 +428,7 @@ struct CampaignSyncSnapshot {
     tile_types: Vec<i32>,
     solid: Vec<bool>,
     enemy_states: Vec<(Vec2, i32, bool)>,
+    enemy_profiles: Vec<i32>,
     enemy_visual_kinds: Vec<i32>,
     item_snapshots: Vec<FpsItemSnapshot>,
 }
@@ -425,12 +461,7 @@ fn read_campaign_flags(
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct FpsBackpackItemSnapshot {
     instance_id: u64,
-    type_id: u64,
-    similarity_key: u64,
     quantity: i32,
-    stackable: bool,
-    unique: bool,
-    kept_through_lost_inventory: bool,
     bag_capacity: usize,
 }
 
@@ -480,7 +511,8 @@ struct AndroidFpsSession {
     exit_triggered: bool,
     runtime: FpsRuntime,
     /// Independent session-local weapon states; magazine/reserve survive swaps.
-    weapon_slots: [WeaponState; 5],
+    weapon_slots: [WeaponState; ViewmodelKind::ALL.len()],
+    jack_idle_seconds: f32,
     active_weapon: ViewmodelKind,
     clock: FixedStepClock,
     pending_look_x: f32,
@@ -511,6 +543,7 @@ struct AndroidFpsSession {
     shell_casings: Vec<ShellCasing>,
     footstep_remaining: f32,
     frame_event_flags: u32,
+    extra_audio_flags: u32,
     last_reload_progress: f32,
     bolt_cycle_remaining: f32,
     muzzle_flash_remaining: f32,
@@ -524,6 +557,9 @@ struct AndroidFpsSession {
     /// Short visual-only spark burst at the authoritative hitscan impact/world surface.
     impact_position: Vec3,
     impact_remaining: f32,
+    /// A whole volley shares one lifetime and outlives its firing tick.
+    pellet_impacts: Vec<Vec3>,
+    pellet_impact_remaining: f32,
     /// Per-cell opening animation; values are copied to reusable JNI frame data.
     door_progress: Vec<f32>,
     door_panel_data: Vec<f32>,
@@ -813,6 +849,7 @@ impl AndroidFpsSession {
             enemy_visual_kinds,
             item_snapshots,
             backpack_items,
+            backpack_capacity,
             player_hp,
             player_max_hp,
         } = config;
@@ -866,6 +903,8 @@ impl AndroidFpsSession {
             WeaponState::new(DESERT_EAGLE_GAMEPLAY_PROFILE, 7, 28)
                 .map_err(|error| error.to_string())?,
             WeaponState::new(MK14_GAMEPLAY_PROFILE, 20, 60).map_err(|error| error.to_string())?,
+            WeaponState::new(JACK_THE_RIPPER_GAMEPLAY_PROFILE, 6, 36)
+                .map_err(|error| error.to_string())?,
         ];
         if enemy_spawns.len() > MAX_RENDERED_ENEMIES {
             return Err(format!(
@@ -889,61 +928,42 @@ impl AndroidFpsSession {
             return Err("FPS level contains an invalid item-heap snapshot".to_owned());
         }
         if backpack_items.len() > BACKPACK_MAX_SLOTS
-            || backpack_items.iter().any(|item| {
+            || backpack_items.iter().enumerate().any(|(index, item)| {
                 item.instance_id == 0
-                    || item.type_id == 0
-                    || item.similarity_key == 0
                     || item.quantity <= 0
                     || (item.bag_capacity > 0 && item.quantity != 1)
+                    || backpack_items[..index]
+                        .iter()
+                        .any(|earlier| earlier.instance_id == item.instance_id)
             })
         {
             return Err("FPS backpack snapshot is invalid".to_owned());
         }
-        // Reserve a distinct container identity; item instance IDs start at one.
-        let mut inventory = Inventory::new(u64::MAX);
-        for item in backpack_items {
-            let mut stack = if item.bag_capacity > 0 {
-                ItemStack::new_bag(
-                    item.instance_id,
-                    item.type_id,
-                    item.similarity_key,
-                    item.bag_capacity,
-                )
-            } else {
-                ItemStack::new(
-                    item.instance_id,
-                    item.type_id,
-                    item.similarity_key,
-                    item.quantity,
-                    item.stackable,
-                    item.unique,
-                    item.kept_through_lost_inventory,
-                )
-            };
-            stack.quantity = item.quantity;
-            stack.stackable = item.stackable;
-            stack.unique = item.unique || item.bag_capacity > 0;
-            stack.kept_through_lost_inventory = item.kept_through_lost_inventory;
-            inventory
-                .collect(stack)
-                .map_err(|failure| format!("FPS backpack restore failed: {:?}", failure.reason))?;
-        }
 
-        // Pack after Inventory has merged stacks and resolved nested bags.
-        // The per-cell campaign sync updates world heaps, never this field pack.
+        // A campaign pack is already collected, sorted and owned by Java.
+        // This is a read-only projection, not another pass through collect():
+        // capacity, nested bag policies and stack similarity belong to the save.
         let mut backpack_data = [0.0; ACTIVE_WEAPON_INDEX - BACKPACK_CAPACITY_INDEX];
-        let items = inventory.iter_items();
-        backpack_data[0] = inventory.backpack_capacity() as f32;
+        let capacity = backpack_capacity.unwrap_or_else(|| {
+            // Older bridge callers omit the header; allow snapshots even when
+            // their contents exceed the old nominal model (e.g. the radio).
+            let bags = backpack_items
+                .iter()
+                .filter(|item| item.bag_capacity > 0)
+                .count();
+            (LEGACY_BACKPACK_BASE_CAPACITY + bags).max(backpack_items.len())
+        });
+        backpack_data[0] = capacity as f32;
         backpack_data[BACKPACK_ITEM_COUNT_INDEX - BACKPACK_CAPACITY_INDEX] =
-            items.len().min(BACKPACK_MAX_SLOTS) as f32;
+            backpack_items.len() as f32;
         for (slot, item) in backpack_data[BACKPACK_ITEMS_START - BACKPACK_CAPACITY_INDEX..]
             .chunks_exact_mut(BACKPACK_ITEM_STRIDE)
-            .zip(items)
+            .zip(backpack_items)
         {
             slot.copy_from_slice(&[
                 item.instance_id as f32,
                 item.quantity as f32,
-                item.is_bag() as u8 as f32,
+                (item.bag_capacity > 0) as u8 as f32,
             ]);
         }
 
@@ -1050,6 +1070,7 @@ impl AndroidFpsSession {
             exit_triggered: false,
             runtime,
             weapon_slots,
+            jack_idle_seconds: 0.0,
             active_weapon: ViewmodelKind::Ak102,
             clock: FixedStepClock::new(SIMULATION_HZ, MAX_FRAME_SECONDS, MAX_STEPS_PER_FRAME)
                 .map_err(|error| error.to_string())?,
@@ -1077,6 +1098,7 @@ impl AndroidFpsSession {
             shell_casings: Vec::with_capacity(MAX_RENDERED_CASINGS),
             footstep_remaining: 0.08,
             frame_event_flags: 0,
+            extra_audio_flags: 0,
             last_reload_progress: 0.0,
             bolt_cycle_remaining: 0.0,
             muzzle_flash_remaining: 0.0,
@@ -1088,6 +1110,8 @@ impl AndroidFpsSession {
             tracer_speed: 0.0,
             impact_position: Vec3::default(),
             impact_remaining: 0.0,
+            pellet_impacts: Vec::with_capacity(MAX_PELLET_IMPACTS),
+            pellet_impact_remaining: 0.0,
             door_progress,
             door_panel_data: Vec::with_capacity(door_panel_capacity),
             opening_panels: Vec::new(),
@@ -1113,8 +1137,19 @@ impl AndroidFpsSession {
         &mut self,
         pose: ViewmodelPose,
     ) -> Result<bool, dungeon_render::viewmodel::ViewmodelError> {
-        let key = (self.active_weapon, pose.gpu_geometry_key()?);
+        let skinned = self.active_weapon == ViewmodelKind::JackTheRipper;
+        let key = (
+            self.active_weapon,
+            if skinned {
+                [0; 2]
+            } else {
+                pose.gpu_geometry_key()?
+            },
+        );
         if self.gpu_weapon_key == Some(key) {
+            if skinned {
+                update_jack_palette(pose, &mut self.gpu_weapon_vertices)?;
+            }
             return Ok(false);
         }
         render_selected_viewmodel_gpu(self.active_weapon, pose, &mut self.gpu_weapon_vertices)?;
@@ -1125,8 +1160,10 @@ impl AndroidFpsSession {
 
     fn switch_weapon(&mut self) {
         let previous_events = self.frame_event_flags;
+        let previous_audio = self.extra_audio_flags;
         self.select_weapon(self.active_weapon.next());
         self.frame_event_flags |= previous_events | EVENT_WEAPON_SWITCH;
+        self.extra_audio_flags |= previous_audio;
     }
 
     fn select_weapon(&mut self, kind: ViewmodelKind) {
@@ -1143,10 +1180,12 @@ impl AndroidFpsSession {
             ViewmodelKind::Makarov => 12,
             ViewmodelKind::DesertEagle => 32,
             ViewmodelKind::Mk14 => 26,
+            ViewmodelKind::JackTheRipper => 18,
         });
         self.pending_reload = false;
         self.last_reload_progress = 0.0;
         self.frame_event_flags = 0;
+        self.extra_audio_flags = 0;
     }
 
     /// Read the Rust controller's current forward tile without changing the
@@ -1481,6 +1520,7 @@ impl AndroidFpsSession {
             ref mut tile_types,
             ref mut solid,
             ref mut enemy_states,
+            ref enemy_profiles,
             ref mut enemy_visual_kinds,
             ref mut item_snapshots,
         } = *snapshot;
@@ -1492,7 +1532,10 @@ impl AndroidFpsSession {
             return Err("FPS campaign terrain snapshot has an invalid length".to_owned());
         }
         let enemy_count = self.runtime.enemies().len();
-        if enemy_states.len() != enemy_count || enemy_visual_kinds.len() != enemy_count {
+        if enemy_states.len() != enemy_count
+            || enemy_visual_kinds.len() != enemy_count
+            || (!enemy_profiles.is_empty() && enemy_profiles.len() != enemy_count)
+        {
             return Err("FPS campaign enemy snapshot changed its stable actor count".to_owned());
         }
         if enemy_states.iter().any(|(position, hp, _)| {
@@ -1600,6 +1643,18 @@ impl AndroidFpsSession {
         }
 
         let relocated = player_position != self.runtime.player_controller().position();
+        for (index, &profile) in enemy_profiles.iter().enumerate() {
+            let (position, _, alive) = enemy_states[index];
+            if alive {
+                self.runtime
+                    .reconfigure_campaign_enemy(
+                        index,
+                        position,
+                        enemy_config_from_snapshot(profile, enemy_visual_kinds[index]),
+                    )
+                    .map_err(|error| error.to_string())?;
+            }
+        }
         self.runtime
             .sync_campaign_snapshot(player_position, player_hp, player_alive, enemy_states)
             .map_err(|error| error.to_string())?;
@@ -1865,6 +1920,8 @@ impl AndroidFpsSession {
         let weapon = self.runtime.weapon();
         let camera_pitch = ray.direction.z.clamp(-1.0, 1.0).asin();
         let pose = ViewmodelPose {
+            idle_seconds: self.jack_idle_seconds,
+            shot_elapsed: weapon.cycle_elapsed(),
             recoil: weapon.viewmodel_kick(),
             bob_phase: self.viewmodel_bob_phase,
             camera_pitch,
@@ -1966,6 +2023,7 @@ impl AndroidFpsSession {
             self.last_step_count = 0.0;
             self.dropped_seconds = 0.0;
             self.frame_event_flags = 0;
+            self.extra_audio_flags = 0;
             self.frame_landing = None;
             return Ok(());
         }
@@ -2006,6 +2064,7 @@ impl AndroidFpsSession {
         // Flags represent events emitted by this render frame, not state that
         // can be replayed when the next frame performs no fixed tick.
         self.frame_event_flags = 0;
+        self.extra_audio_flags = 0;
         self.frame_landing = None;
         if advance.fixed_steps == 0 {
             self.pending_look_x = accumulated_look_x;
@@ -2018,10 +2077,15 @@ impl AndroidFpsSession {
         self.pending_look_x = 0.0;
         self.pending_look_y = 0.0;
 
+        let jack = self.active_weapon == ViewmodelKind::JackTheRipper;
         if self.pending_reload {
             // Rust accepts or rejects reloads; these flags are presentation events only.
             if self.runtime.start_reload().is_ok() {
-                self.frame_event_flags |= EVENT_RELOAD_STARTED;
+                // Jack's insert cue follows the actual transfer, including interrupted reloads.
+                if !jack {
+                    self.frame_event_flags |= EVENT_RELOAD_STARTED;
+                    self.extra_audio_flags |= pistol_reload_flag(self.active_weapon);
+                }
                 self.last_reload_progress = 0.0;
             }
             self.pending_reload = false;
@@ -2077,6 +2141,7 @@ impl AndroidFpsSession {
                 );
             }
             self.impact_remaining = (self.impact_remaining - fixed_delta).max(0.0);
+            self.pellet_impact_remaining = (self.pellet_impact_remaining - fixed_delta).max(0.0);
             self.advance_opening_panels(fixed_delta);
 
             let desired_camera_sway =
@@ -2147,9 +2212,14 @@ impl AndroidFpsSession {
             } else {
                 (None, None, None)
             };
+            let previous_cycle = if jack {
+                self.runtime.weapon().cycle_elapsed()
+            } else {
+                None
+            };
             let frame = self
                 .runtime
-                .step_with_buffers(
+                .step_with_pellet_query(
                     FpsStepInput {
                         delta_seconds: fixed_delta,
                         controls: step_controls,
@@ -2165,17 +2235,51 @@ impl AndroidFpsSession {
                     },
                     collision,
                     &mut self.step_buffers,
+                    |ray| {
+                        // This runs only on a firing tick. The centre ray cannot
+                        // describe partial cover or a volley crossing a stair edge.
+                        world_surface_distance(
+                            &self.height_field,
+                            self.width,
+                            self.height,
+                            &self.solid,
+                            &self.tile_types,
+                            ray,
+                            MAX_RAY_DISTANCE,
+                        )
+                        .map_err(|_| HitscanError::InvalidOcclusionDistance)
+                    },
                 )
                 .map_err(|error| error.to_string())?;
-            if self.live
-                && self.depth == 0
-                && frame.shot.is_none()
-                && frame.tracer.is_some_and(|t| t.impact)
-            {
-                if let Some(cell) = aim_ray_override
-                    .zip(wall_distance)
-                    .and_then(|(ray, distance)| self.shelf_contact(ray, distance))
-                {
+            if self.live && self.depth == 0 && frame.weapon.shot.is_some() {
+                // Keep the shop's one hit per shot rule. Only a real contact
+                // can dent a shelf, including when a different pellet hit a mob.
+                let shelf = if jack {
+                    let origin = frame.aim_ray.origin;
+                    frame
+                        .pellet_traces
+                        .iter()
+                        .filter(|t| t.impact)
+                        .find_map(|t| {
+                            let delta = Vec3::new(
+                                t.end.x - origin.x,
+                                t.end.y - origin.y,
+                                t.end.z - origin.z,
+                            );
+                            let ray = AimRay {
+                                origin,
+                                direction: delta.normalized().ok()?,
+                            };
+                            self.shelf_contact(ray, delta.length())
+                        })
+                } else if frame.shot.is_none() && frame.tracer.is_some_and(|t| t.impact) {
+                    aim_ray_override
+                        .zip(wall_distance)
+                        .and_then(|(ray, distance)| self.shelf_contact(ray, distance))
+                } else {
+                    None
+                };
+                if let Some(cell) = shelf {
                     self.damage_shelf(cell);
                 }
             }
@@ -2191,24 +2295,48 @@ impl AndroidFpsSession {
             if frame.weapon.jammed {
                 self.frame_event_flags |= EVENT_WEAPON_JAMMED;
             }
+            if jack {
+                // Cross the authored Fire -> Pump boundary once, including on
+                // catch-up frames. An unequipped slot keeps its own cooldown.
+                let cycle = self.runtime.weapon().cycle_elapsed();
+                if cycle.is_some() {
+                    self.jack_idle_seconds = 0.0;
+                } else {
+                    self.jack_idle_seconds = (self.jack_idle_seconds + fixed_delta) % 2.0;
+                }
+                if previous_cycle.is_some_and(|t| t < 0.4) && cycle.is_some_and(|t| t >= 0.4) {
+                    self.frame_event_flags |= EVENT_BOLT_RELEASED;
+                    self.extra_audio_flags |= JACK_AUDIO;
+                }
+            }
             if let Some(shot) = frame.weapon.shot {
                 self.frame_event_flags |= match self.active_weapon {
                     ViewmodelKind::Saiga12 => EVENT_SAIGA_SHOT,
                     ViewmodelKind::Mk14 => EVENT_MK14_SHOT,
+                    ViewmodelKind::Ak102 => EVENT_SHOT | EVENT_AK_GAME_REPORT,
                     _ => EVENT_SHOT,
                 };
-                self.casing_events.push((
-                    if self.active_weapon == ViewmodelKind::Saiga12 {
-                        0.205
-                    } else {
-                        0.155
-                    },
-                    if self.active_weapon == ViewmodelKind::Saiga12 {
-                        EVENT_SHOTGUN_HULL
-                    } else {
-                        EVENT_RIFLE_CASING
-                    },
-                ));
+                self.extra_audio_flags |= match self.active_weapon {
+                    ViewmodelKind::JackTheRipper => JACK_AUDIO,
+                    ViewmodelKind::Makarov => PISTOL_PM_SHOT,
+                    ViewmodelKind::DesertEagle if shot.magazine_after == 0 => PISTOL_DE_LAST,
+                    ViewmodelKind::DesertEagle => PISTOL_DE_SHOT,
+                    _ => 0,
+                };
+                if self.active_weapon == ViewmodelKind::DesertEagle
+                    && frame.tracer.is_some_and(|trace| trace.impact)
+                {
+                    self.extra_audio_flags |= PISTOL_DE_IMPACT;
+                }
+                // Jack's shell is part of the GLB clip. Never spawn a second one.
+                if !jack {
+                    self.casing_events
+                        .push(if self.active_weapon == ViewmodelKind::Saiga12 {
+                            (0.205, EVENT_SHOTGUN_HULL)
+                        } else {
+                            (0.155, EVENT_RIFLE_CASING)
+                        });
+                }
                 self.camera_impact = 1.0;
                 self.camera_yaw_sway =
                     (self.camera_yaw_sway + shot.camera_yaw_kick * 1.8).clamp(-0.085, 0.085);
@@ -2244,7 +2372,22 @@ impl AndroidFpsSession {
             // Hitscan and damage are complete on this fixed step. Only the
             // visual tracer head moves from the viewmodel muzzle socket to the
             // fixed hit/world endpoint; hostile projectile entities stay separate.
-            if let Some(trace) = frame.tracer {
+            if jack && frame.weapon.shot.is_some() {
+                // A central tracer suggests a single projectile. Show the
+                // resolved marks instead, excluding rays that reached max range.
+                self.tracer_remaining = 0.0;
+                self.tracer_speed = 0.0;
+                self.pellet_impacts.clear();
+                self.pellet_impacts.extend(
+                    frame
+                        .pellet_traces
+                        .iter()
+                        .filter(|t| t.impact)
+                        .take(MAX_PELLET_IMPACTS)
+                        .map(|t| t.end),
+                );
+                self.pellet_impact_remaining = PELLET_FX_LIFETIME_SECONDS;
+            } else if let Some(trace) = frame.tracer {
                 let dx = trace.end.x - trace.muzzle.x;
                 let dy = trace.end.y - trace.muzzle.y;
                 let dz = trace.end.z - trace.muzzle.z;
@@ -2277,13 +2420,19 @@ impl AndroidFpsSession {
                 self.impact_position = impact.position;
                 self.impact_remaining = IMPACT_FX_LIFETIME_SECONDS;
             }
-            if self.last_reload_progress < MAGAZINE_INSERT_PROGRESS
+            if jack && frame.weapon.reloaded_rounds > 0 {
+                self.frame_event_flags |= EVENT_MAGAZINE_INSERTED;
+                self.extra_audio_flags |= JACK_AUDIO;
+            } else if !jack
+                && self.last_reload_progress < MAGAZINE_INSERT_PROGRESS
                 && frame.weapon.reload_progress >= MAGAZINE_INSERT_PROGRESS
             {
                 self.frame_event_flags |= EVENT_MAGAZINE_INSERTED;
+                self.extra_audio_flags |= pistol_reload_flag(self.active_weapon);
             }
-            if frame.weapon.reload_finished {
+            if !jack && frame.weapon.reload_finished {
                 self.frame_event_flags |= EVENT_BOLT_RELEASED;
+                self.extra_audio_flags |= pistol_reload_flag(self.active_weapon);
                 if self.active_weapon == ViewmodelKind::Mk14 {
                     self.frame_event_flags |= EVENT_MK14_RELOAD_END;
                 }
@@ -2565,6 +2714,7 @@ impl AndroidFpsSession {
             0.
         };
         snapshot[COUNTER_STREAK] = self.runtime.counter_streak() as f32;
+        snapshot[EXTRA_AUDIO_FLAGS_INDEX] = self.extra_audio_flags as f32;
         snapshot[LIFT_ACTION_INDEX] = self.lift_action() as f32;
         if let Some(ride) = &self.ride {
             snapshot[LIFT_HEIGHT_INDEX] = ride.platform(self.interpolation_alpha);
@@ -2575,6 +2725,17 @@ impl AndroidFpsSession {
         if let Some(shop) = &self.grocery {
             snapshot[DEBRIS_COUNT] =
                 shop.write_debris(&mut snapshot[DEBRIS_START..], self.interpolation_alpha) as f32;
+        }
+        if self.pellet_impact_remaining > 0.0 && !self.pellet_impacts.is_empty() {
+            let header = pellet_fx_header(&snapshot);
+            snapshot[header] = self.pellet_impacts.len() as f32;
+            snapshot[header + 1] = self.pellet_impact_remaining / PELLET_FX_LIFETIME_SECONDS;
+            for (dst, point) in snapshot[header + PELLET_FX_HEADER..]
+                .chunks_exact_mut(PELLET_FX_STRIDE)
+                .zip(&self.pellet_impacts)
+            {
+                dst.copy_from_slice(&[point.x, point.y, point.z]);
+            }
         }
         snapshot[GROCERY_CLEARED_INDEX] = self.grocery_cleared as f32;
         if self.grocery_cleared != 0 {
@@ -2659,6 +2820,8 @@ impl AndroidFpsSession {
         snapshot[VIEWMODEL_MATRIX_START + 10] = 1.0;
         snapshot[VIEWMODEL_MATRIX_START + 15] = 1.0;
         let viewmodel_pose = ViewmodelPose {
+            idle_seconds: self.jack_idle_seconds,
+            shot_elapsed: weapon.cycle_elapsed(),
             recoil: weapon.viewmodel_kick(),
             bob_phase: render_camera.bob_phase,
             camera_pitch: render_camera.pose.pitch_radians,
@@ -3296,6 +3459,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             enemy_visual_kinds: vec![3, 0, 7],
             item_snapshots: Vec::new(),
             backpack_items: Vec::new(),
+            backpack_capacity: None,
             player_hp: 100,
             player_max_hp: 100,
         },
@@ -3618,6 +3782,17 @@ fn enemy_config_from_snapshot(profile: i32, visual_kind: i32) -> EnemyConfig {
     if visual_kind == 44 {
         config.move_speed = 0.0;
     }
+    // Yog uses the campaign beam script. A shielded King sits on his
+    // throne instead of using the standard close-range FPS attack.
+    if visual_kind == 23 {
+        config.attack_range = 0.01;
+        config.melee_range = 0.01;
+    }
+    if visual_kind == 47 || profile == 9 {
+        config.move_speed = 0.0;
+        config.attack_range = 0.01;
+        config.melee_range = 0.01;
+    }
     config
 }
 
@@ -3770,8 +3945,8 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         || item_len as usize > MAX_RENDERED_ITEMS * ITEM_SNAPSHOT_STRIDE
         || item_len as usize % ITEM_SNAPSHOT_STRIDE != 0
         || backpack_len < 0
-        || backpack_len as usize > BACKPACK_MAX_SLOTS * 8
-        || backpack_len as usize % 8 != 0
+        || backpack_len as usize > BACKPACK_MAX_SLOTS * BACKPACK_INPUT_STRIDE + 1
+        || backpack_len as usize % BACKPACK_INPUT_STRIDE > 1
     {
         throw_argument(
             &mut env,
@@ -3973,35 +4148,41 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         Ok(value) => value.to_string_lossy().into_owned(),
         Err(_) => return 0,
     };
-    let backpack_names = if backpack_names_text.is_empty() {
-        Vec::new()
+    // New Java snapshots carry the authoritative capacity before the item
+    // records. Accept unprefixed records to keep the existing JNI ABI usable.
+    let (backpack_capacity, raw_backpack) = if raw_backpack.len() % BACKPACK_INPUT_STRIDE == 1 {
+        let (capacity, entries) = raw_backpack
+            .split_first()
+            .expect("backpack header is present");
+        if *capacity < 0 {
+            throw_argument(&mut env, "FPS backpack capacity is invalid");
+            return 0;
+        }
+        (Some(*capacity as usize), entries)
     } else {
-        backpack_names_text
-            .split('\n')
-            .map(str::to_owned)
-            .collect::<Vec<_>>()
+        (None, raw_backpack.as_slice())
     };
-    if backpack_names.len() != raw_backpack.len() / 8 {
+    let label_count = if backpack_names_text.is_empty() {
+        0
+    } else {
+        backpack_names_text.split('\n').count()
+    };
+    if label_count != raw_backpack.len() / BACKPACK_INPUT_STRIDE {
         throw_argument(
             &mut env,
             "FPS backpack labels do not match its item records",
         );
         return 0;
     }
-    let mut backpack_items = Vec::with_capacity(raw_backpack.len() / 8);
-    for values in raw_backpack.chunks_exact(8) {
+    let mut backpack_items = Vec::with_capacity(raw_backpack.len() / BACKPACK_INPUT_STRIDE);
+    for values in raw_backpack.chunks_exact(BACKPACK_INPUT_STRIDE) {
         if values[0] <= 0 || values[1] <= 0 || values[2] <= 0 || values[3] <= 0 || values[7] < 0 {
             throw_argument(&mut env, "FPS backpack contains an invalid item record");
             return 0;
         }
         backpack_items.push(FpsBackpackItemSnapshot {
             instance_id: values[0] as u64,
-            type_id: values[1] as u64,
-            similarity_key: values[2] as u64,
             quantity: values[3],
-            stackable: values[4] != 0,
-            unique: values[5] != 0,
-            kept_through_lost_inventory: values[6] != 0,
             bag_capacity: values[7] as usize,
         });
     }
@@ -4073,6 +4254,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             enemy_visual_kinds,
             item_snapshots,
             backpack_items,
+            backpack_capacity,
             player_hp,
             player_max_hp,
         },
@@ -4251,12 +4433,14 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     if weapon_output_len != session.gpu_weapon_vertices.len() {
         throw_argument(
             &mut env,
-            "FPS GPU weapon output array does not match the loaded AK asset",
+            "FPS GPU weapon output array does not match the viewmodel buffer",
         );
         return -1;
     }
     let mut snapshot = session.state_snapshot();
     let pose = ViewmodelPose {
+        idle_seconds: session.jack_idle_seconds,
+        shot_elapsed: session.runtime.weapon().cycle_elapsed(),
         recoil: session.runtime.weapon().viewmodel_kick(),
         bob_phase: snapshot[19],
         camera_pitch: snapshot[RENDER_CAMERA_PITCH_INDEX],
@@ -4279,6 +4463,21 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             }
             copied_floats += weapon_output_len;
             snapshot[WEAPON_GEOMETRY_REVISION_INDEX] = session.gpu_weapon_revision as f32;
+        }
+        Ok(false) if session.active_weapon == ViewmodelKind::JackTheRipper => {
+            // Keep the static VBO resident on Android. Transfer only socket + palette.
+            let start = weapon_output_len - GPU_VIEWMODEL_METADATA_FLOATS;
+            if env
+                .set_float_array_region(
+                    &weapon_output,
+                    start as i32,
+                    &session.gpu_weapon_vertices[start..],
+                )
+                .is_err()
+            {
+                return -1;
+            }
+            copied_floats += GPU_VIEWMODEL_METADATA_FLOATS;
         }
         Ok(false) => {}
         Err(error) => {
@@ -4464,6 +4663,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         return 0;
     }
     next.enemy_states.clear();
+    next.enemy_profiles.clear();
     next.enemy_visual_kinds.clear();
     for record in raw.chunks_exact(ENEMY_DATA_STRIDE) {
         let cell_x = record[0];
@@ -4487,6 +4687,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             hp,
             hp > 0,
         ));
+        next.enemy_profiles.push(profile);
         next.enemy_visual_kinds.push(visual_kind);
     }
 
@@ -4782,7 +4983,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     }
 }
 
-/// Add ammunition to the currently active Rust weapon (AK-102 or Saiga-12).
+/// Add ammunition to the currently active Rust weapon.
 #[allow(unsafe_code)]
 #[no_mangle]
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeAddReserveAmmo(
@@ -5095,7 +5296,9 @@ mod tests {
         let mut source = [2.; OUTPUT_FLOATS];
         let mut target = [-1.; OUTPUT_FLOATS];
         source[DEBRIS_COUNT] = 3.;
-        let end = DEBRIS_START + 3 * DEBRIS_STRIDE;
+        let pellet_header = DEBRIS_START + 3 * DEBRIS_STRIDE;
+        source[pellet_header] = 2.;
+        let end = pellet_header + PELLET_FX_HEADER + 2 * PELLET_FX_STRIDE;
         for kinds in [&[3, 7], &[1, 7], &[3, 7], &[7, 1]] {
             source[0] += 1.;
             source[VIEWMODEL_MATRIX_START] = source[0];
@@ -5268,7 +5471,7 @@ mod tests {
         let expected = triangles * 3 * GPU_VIEWMODEL_VERTEX_STRIDE + GPU_VIEWMODEL_METADATA_FLOATS;
         assert_eq!(
             expected % GPU_VIEWMODEL_VERTEX_STRIDE,
-            GPU_VIEWMODEL_METADATA_FLOATS
+            GPU_VIEWMODEL_METADATA_FLOATS % GPU_VIEWMODEL_VERTEX_STRIDE
         );
         assert!(is_valid_gpu_weapon_output_len(expected));
         assert!(is_valid_gpu_weapon_output_len(
@@ -5359,6 +5562,7 @@ mod tests {
             enemy_visual_kinds: vec![0],
             item_snapshots: Vec::new(),
             backpack_items,
+            backpack_capacity: None,
             player_hp: 100,
             player_max_hp: 100,
         })
@@ -5448,6 +5652,7 @@ mod tests {
             enemy_visual_kinds: vec![9],
             item_snapshots: Vec::new(),
             backpack_items: Vec::new(),
+            backpack_capacity: None,
             player_hp: 100,
             player_max_hp: 100,
         })
@@ -5478,6 +5683,42 @@ mod tests {
         assert!(!dead[0].player_visible);
         assert!(!dead[0].magic_bolt_path_clear);
         assert!(!session.ballistica_characters.iter().any(|&cell| cell));
+    }
+
+    #[test]
+    fn reserved_actor_uses_full_campaign_hp_and_new_boss_profile() {
+        let mut session = test_session();
+        let position = Vec2::new(2.5, 7.5);
+        for (hp, profile, visual) in [
+            (0, 0, 0),
+            (300, 0, 45),
+            (50, 9, 45),
+            (0, 0, 0),
+            (1000, 0, 47),
+        ] {
+            session
+                .sync_campaign_snapshot(&mut CampaignSyncSnapshot {
+                    player_position: session.runtime.player_controller().position(),
+                    player_hp: 100,
+                    player_alive: true,
+                    tile_types: session.tile_types.clone(),
+                    solid: session.solid.clone(),
+                    enemy_states: vec![(position, hp, hp > 0)],
+                    enemy_profiles: vec![profile],
+                    enemy_visual_kinds: vec![visual],
+                    item_snapshots: vec![],
+                })
+                .unwrap();
+            let enemy = &session.runtime.enemies()[0];
+            assert_eq!(enemy.health().vitals().hp(), hp);
+            assert_eq!(enemy.health().vitals().is_alive(), hp > 0);
+            if hp > 0 {
+                assert_eq!(
+                    enemy.brain().config(),
+                    enemy_config_from_snapshot(profile, visual)
+                );
+            }
+        }
     }
 
     #[test]
@@ -5575,6 +5816,7 @@ mod tests {
             enemy_visual_kinds: vec![0],
             item_snapshots: Vec::new(),
             backpack_items: Vec::new(),
+            backpack_capacity: None,
             player_hp: 55,
             player_max_hp: 100,
         })
@@ -5639,6 +5881,7 @@ mod tests {
                     tile_types: session.tile_types.clone(),
                     solid: session.solid.clone(),
                     enemy_states,
+                    enemy_profiles: vec![],
                     enemy_visual_kinds: session.enemy_visual_kinds.clone(),
                     item_snapshots: session.item_snapshots.clone(),
                 })
@@ -5670,6 +5913,7 @@ mod tests {
                     tile_types: session.tile_types.clone(),
                     solid: solid.clone(),
                     enemy_states: vec![(destination, 49, true)],
+                    enemy_profiles: vec![],
                     enemy_visual_kinds: vec![0],
                     item_snapshots: vec![],
                 })
@@ -5694,6 +5938,7 @@ mod tests {
             tile_types: session.tile_types.clone(),
             solid: session.solid.clone(),
             enemy_states: vec![(Vec2::new(2.5, 7.5), 43, true)],
+            enemy_profiles: vec![],
             enemy_visual_kinds: vec![0],
             item_snapshots: vec![],
         };
@@ -5751,6 +5996,7 @@ mod tests {
                     tile_types: tiles,
                     solid: session.solid.clone(),
                     enemy_states: vec![(Vec2::new(2.5, 7.5), 60, true)],
+                    enemy_profiles: vec![],
                     enemy_visual_kinds: vec![0],
                     item_snapshots: vec![item],
                 })
@@ -5809,6 +6055,7 @@ mod tests {
             tile_types: session.tile_types.clone(),
             solid,
             enemy_states,
+            enemy_profiles: vec![],
             enemy_visual_kinds: session.enemy_visual_kinds.clone(),
             item_snapshots: session.item_snapshots.clone(),
         });
@@ -6075,6 +6322,7 @@ mod tests {
             enemy_visual_kinds: vec![1, 2, 3, 4, 5, 6, 7, 8],
             item_snapshots: Vec::new(),
             backpack_items: Vec::new(),
+            backpack_capacity: None,
             player_hp: 100,
             player_max_hp: 100,
         })
@@ -6116,6 +6364,7 @@ mod tests {
             enemy_visual_kinds: Vec::new(),
             item_snapshots: Vec::new(),
             backpack_items: Vec::new(),
+            backpack_capacity: None,
             player_hp: 20,
             player_max_hp: 20,
         })
@@ -6160,6 +6409,7 @@ mod tests {
             enemy_visual_kinds: Vec::new(),
             item_snapshots: Vec::new(),
             backpack_items: Vec::new(),
+            backpack_capacity: None,
             player_hp: 100,
             player_max_hp: 100,
         }
@@ -6296,7 +6546,7 @@ mod tests {
             let rev = session.world_mesh_revision;
             assert_eq!(
                 snapshot_prefix(&session.state_snapshot()).len(),
-                DEBRIS_START
+                DEBRIS_START + PELLET_FX_HEADER
             );
             let ray = AimRay {
                 origin: Vec3::new(12.5, 71.5, 2.2),
@@ -6333,7 +6583,7 @@ mod tests {
                 assert_eq!(session.frame_event_flags, 0);
                 assert_eq!(
                     snapshot_prefix(&state).len(),
-                    DEBRIS_START + 3 * DEBRIS_STRIDE
+                    DEBRIS_START + 3 * DEBRIS_STRIDE + PELLET_FX_HEADER
                 );
                 input(&mut session, 16, 1. / 60.);
                 assert_eq!(session.grocery_mask, 8);
@@ -6345,7 +6595,7 @@ mod tests {
                 }
                 assert_eq!(
                     snapshot_prefix(&session.state_snapshot()).len(),
-                    DEBRIS_START
+                    DEBRIS_START + PELLET_FX_HEADER
                 );
             }
             assert_eq!(session.world_mesh_revision, rev);
@@ -6421,6 +6671,7 @@ mod tests {
             enemy_visual_kinds: Vec::new(),
             item_snapshots: Vec::new(),
             backpack_items: Vec::new(),
+            backpack_capacity: None,
             player_hp: 100,
             player_max_hp: 100,
         })
@@ -6431,26 +6682,17 @@ mod tests {
     }
 
     #[test]
-    fn packed_backpack_preserves_bags_and_merged_stacks_across_frames() {
+    fn packed_backpack_preserves_bags_and_distinct_stacks_across_frames() {
         let item = FpsBackpackItemSnapshot {
             instance_id: 12,
-            type_id: 2,
-            similarity_key: 2,
             quantity: 3,
-            stackable: true,
-            unique: false,
-            kept_through_lost_inventory: false,
             bag_capacity: 0,
         };
         let mut session = session_with_backpack(vec![
             FpsBackpackItemSnapshot {
                 instance_id: 11,
-                type_id: 1,
-                similarity_key: 1,
                 quantity: 1,
-                stackable: false,
                 bag_capacity: 4,
-                ..item
             },
             item,
             FpsBackpackItemSnapshot {
@@ -6459,10 +6701,10 @@ mod tests {
             },
         ]);
         let before = session.state_snapshot();
-        assert_eq!(before[BACKPACK_ITEM_COUNT_INDEX], 2.0);
+        assert_eq!(before[BACKPACK_ITEM_COUNT_INDEX], 3.0);
         assert_eq!(
-            before[BACKPACK_ITEMS_START..BACKPACK_ITEMS_START + 6],
-            [11., 1., 1., 12., 6., 0.]
+            before[BACKPACK_ITEMS_START..BACKPACK_ITEMS_START + 9],
+            [11., 1., 1., 12., 3., 0., 13., 3., 0.]
         );
         session
             .step(
@@ -6588,6 +6830,7 @@ mod tests {
                 enemy_visual_kinds: Vec::new(),
                 item_snapshots: Vec::new(),
                 backpack_items: Vec::new(),
+                backpack_capacity: None,
                 player_hp: 100,
                 player_max_hp: 100,
             })
@@ -6692,6 +6935,7 @@ mod tests {
             enemy_visual_kinds: vec![0],
             item_snapshots: Vec::new(),
             backpack_items: Vec::new(),
+            backpack_capacity: None,
             player_hp: 100,
             player_max_hp: 100,
         })
@@ -6753,6 +6997,32 @@ mod tests {
         assert_eq!(session.runtime.weapon().magazine(), magazine - 1);
         assert_ne!(session.frame_event_flags & EVENT_SHOT, 0);
         assert!(session.last_frame.as_ref().unwrap().tracer.is_some());
+    }
+
+    #[test]
+    fn ak_game_report_event_is_exclusive_and_survives_float_snapshot() {
+        for kind in ViewmodelKind::ALL {
+            let mut session = test_session();
+            session.select_weapon(kind);
+            let controls = FrameControls {
+                move_forward: 0.0,
+                move_right: 0.0,
+                look_x: 0.0,
+                look_y: 0.0,
+                sprint: false,
+                trigger_held: true,
+            };
+            session
+                .step(1.0 / f64::from(SIMULATION_HZ), controls, false, false)
+                .unwrap();
+            let flags = session.state_snapshot()[30] as u32;
+            assert_eq!(
+                flags & EVENT_AK_GAME_REPORT != 0,
+                kind == ViewmodelKind::Ak102
+            );
+            assert_eq!(flags, session.frame_event_flags);
+        }
+        assert_eq!(0x00ff_ffff_u32 as f32 as u32, 0x00ff_ffff);
     }
 
     #[test]
@@ -6876,13 +7146,14 @@ mod tests {
     }
 
     #[test]
-    fn all_five_firearms_cycle_with_independent_ammo_and_meshes() {
+    fn all_six_firearms_cycle_with_independent_ammo_and_meshes() {
         let mut session = test_session();
         for (kind, magazine) in [
             (ViewmodelKind::Saiga12, 8),
             (ViewmodelKind::Makarov, 8),
             (ViewmodelKind::DesertEagle, 7),
             (ViewmodelKind::Mk14, 20),
+            (ViewmodelKind::JackTheRipper, 6),
             (ViewmodelKind::Ak102, 30),
         ] {
             session.switch_weapon();
@@ -6907,6 +7178,162 @@ mod tests {
         assert_eq!(session.runtime.weapon().reserve(), 28);
         session.select_weapon(ViewmodelKind::Makarov);
         assert_eq!(session.runtime.weapon().reserve(), before + 3);
+    }
+
+    #[test]
+    fn jack_tracks_partial_cover_and_keeps_contacts_across_render_frames() {
+        let mut session = test_session();
+        session.select_weapon(ViewmodelKind::JackTheRipper);
+        // The reticle straddles the left edge of a pillar. Rays to the left
+        // can travel on to the room behind it, even when the centre is blocked.
+        let pillar = 6 * session.width + 3;
+        session.solid[pillar] = true;
+        session.tile_types[pillar] = 4;
+        let controls = FrameControls {
+            move_forward: 0.0,
+            move_right: 0.0,
+            look_x: (0.5f32 / 3.5).atan() / LOOK_SENSITIVITY_RADIANS_PER_PIXEL,
+            look_y: 0.0,
+            sprint: false,
+            trigger_held: true,
+        };
+        let step = 1.0 / f64::from(SIMULATION_HZ);
+        session.step(step, controls, false, false).unwrap();
+        let frame = session.last_frame.as_ref().unwrap();
+        assert_eq!(frame.pellet_traces.len(), MAX_PELLET_IMPACTS);
+        let state = session.state_snapshot();
+        let header = pellet_fx_header(&state);
+        assert_eq!(&state[header..header + 2], &[10.0, 1.0]);
+        assert_eq!(state[TRACER_INTENSITY_INDEX], 0.0);
+        assert_eq!(state[SHOT_TRACER_DATA_START + 6], 0.0);
+        assert_eq!(state[IMPACT_FX_DATA_START + 3], 0.0);
+        let points = &snapshot_prefix(&state)[header + PELLET_FX_HEADER..];
+        assert_eq!(points.len(), MAX_PELLET_IMPACTS * PELLET_FX_STRIDE);
+        for (point, trace) in points
+            .chunks_exact(PELLET_FX_STRIDE)
+            .zip(&frame.pellet_traces)
+        {
+            assert!(trace.impact);
+            assert_eq!(point, [trace.end.x, trace.end.y, trace.end.z]);
+        }
+        assert!(frame
+            .pellet_traces
+            .iter()
+            .any(|t| (t.end.y - 6.0).abs() < 0.001));
+        assert!(frame.pellet_traces.iter().any(|t| t.end.y > 7.0));
+        input(&mut session, 0, 0.0);
+        assert_eq!(session.state_snapshot()[header + 1], 1.0);
+        for _ in 0..15 {
+            input(&mut session, 0, 1.0 / 60.0);
+        }
+        let half = session.state_snapshot();
+        assert!((half[header + 1] - 0.5).abs() < 0.001);
+        assert_eq!(&snapshot_prefix(&half)[header + PELLET_FX_HEADER..], points);
+        for _ in 0..16 {
+            input(&mut session, 0, 1.0 / 60.0);
+        }
+        let expired = session.state_snapshot();
+        assert_eq!(expired[header], 0.0);
+        assert_eq!(snapshot_prefix(&expired).len(), header + PELLET_FX_HEADER);
+    }
+
+    #[test]
+    fn jack_marks_follow_live_debris_without_multiplying_shelf_hits() {
+        let mut session =
+            AndroidFpsSession::new_with_live(town_config(Vec2::new(12.5, 71.5)), true).unwrap();
+        session.select_weapon(ViewmodelKind::JackTheRipper);
+        let fire = FrameControls {
+            move_forward: 0.0,
+            move_right: 0.0,
+            look_x: 0.0,
+            look_y: 0.0,
+            sprint: false,
+            trigger_held: true,
+        };
+        session.step(1.0 / 60.0, fire, false, false).unwrap();
+        let state = session.state_snapshot();
+        assert_eq!(state[GROCERY_MASK_INDEX], 4.0);
+        assert_eq!(state[DEBRIS_COUNT], 3.0);
+        let header = pellet_fx_header(&state);
+        assert_eq!(header, DEBRIS_START + 3 * DEBRIS_STRIDE);
+        assert_eq!(state[header], MAX_PELLET_IMPACTS as f32);
+        assert_eq!(
+            snapshot_prefix(&state).len(),
+            header + PELLET_FX_HEADER + MAX_PELLET_IMPACTS * PELLET_FX_STRIDE
+        );
+    }
+
+    #[test]
+    fn jack_shot_pump_and_insert_are_single_edges_and_skin_updates_do_not_reupload() {
+        let mut session = test_session();
+        session.select_weapon(ViewmodelKind::JackTheRipper);
+        let idle = FrameControls {
+            move_forward: 0.0,
+            move_right: 0.0,
+            look_x: 0.0,
+            look_y: 0.0,
+            sprint: false,
+            trigger_held: false,
+        };
+        assert!(session
+            .update_gpu_weapon_mesh(ViewmodelPose::default())
+            .unwrap());
+        let original = session.gpu_weapon_vertices.clone();
+        let start = original.len() - GPU_VIEWMODEL_METADATA_FLOATS;
+        let step = 1.0 / f64::from(SIMULATION_HZ);
+        session
+            .step(
+                step,
+                FrameControls {
+                    trigger_held: true,
+                    ..idle
+                },
+                false,
+                false,
+            )
+            .unwrap();
+        assert_eq!(session.state_snapshot()[30] as u32, EVENT_SHOT);
+        assert_eq!(
+            session.state_snapshot()[EXTRA_AUDIO_FLAGS_INDEX] as u32,
+            JACK_AUDIO
+        );
+        assert_eq!(session.runtime.weapon().magazine(), 5);
+        assert!(session.casing_events.is_empty());
+        assert!(session.last_frame.as_ref().unwrap().tracer.is_some());
+        session.step(0.0, idle, false, false).unwrap();
+        assert_eq!(session.frame_event_flags, 0);
+        session.switch_weapon();
+        assert_eq!(session.active_weapon, ViewmodelKind::Ak102);
+        session.select_weapon(ViewmodelKind::JackTheRipper);
+        assert_eq!(session.runtime.weapon().magazine(), 5);
+        let mut edges = Vec::new();
+        for i in 0..32 {
+            session.step(7.0 * step, idle, i == 0, false).unwrap();
+            let snapshot = session.state_snapshot();
+            let flags = snapshot[30] as u32;
+            if snapshot[EXTRA_AUDIO_FLAGS_INDEX] as u32 == JACK_AUDIO {
+                edges.push((i, flags));
+            }
+            assert_eq!(
+                flags & (EVENT_SHOT | EVENT_SAIGA_SHOT | EVENT_RELOAD_STARTED),
+                0
+            );
+            let pose = ViewmodelPose {
+                shot_elapsed: session.runtime.weapon().cycle_elapsed(),
+                reload_progress: session.last_reload_progress,
+                ..Default::default()
+            };
+            assert!(!session.update_gpu_weapon_mesh(pose).unwrap());
+            if i == 0 {
+                assert_ne!(original[start..], session.gpu_weapon_vertices[start..]);
+            }
+        }
+        assert_eq!(original[..start], session.gpu_weapon_vertices[..start]);
+        assert_eq!(edges.len(), 2);
+        assert_eq!(edges[0], (6, EVENT_BOLT_RELEASED));
+        assert_eq!(edges[1].1, EVENT_MAGAZINE_INSERTED);
+        assert_eq!(session.runtime.weapon().magazine(), 6);
+        assert_eq!(session.runtime.weapon().reserve(), 35);
     }
 
     #[test]
@@ -7092,6 +7519,7 @@ mod tests {
             enemy_visual_kinds: vec![0],
             item_snapshots: Vec::new(),
             backpack_items: Vec::new(),
+            backpack_capacity: None,
             player_hp: 100,
             player_max_hp: 100,
         })
@@ -7204,8 +7632,9 @@ mod tests {
         assert_eq!(WEAPON_GEOMETRY_REVISION_INDEX, 3_029);
         assert_eq!(FLASHLIGHT_ORIGIN, 3_035);
         assert_eq!(FLASHLIGHT_RANGE, 3_038);
-        assert_eq!(DEBRIS_COUNT, 3_048);
-        assert_eq!(OUTPUT_FLOATS, 3_193);
+        assert_eq!(EXTRA_AUDIO_FLAGS_INDEX, 3_048);
+        assert_eq!(DEBRIS_COUNT, 3_049);
+        assert_eq!(OUTPUT_FLOATS, 3_226);
     }
 
     #[test]
@@ -7319,8 +7748,9 @@ mod tests {
         assert_eq!(WEAPON_GEOMETRY_REVISION_INDEX, 3_029);
         assert_eq!(FLASHLIGHT_ORIGIN, 3_035);
         assert_eq!(FLASHLIGHT_RANGE, 3_038);
-        assert_eq!(DEBRIS_COUNT, 3_048);
-        assert_eq!(OUTPUT_FLOATS, 3_193);
+        assert_eq!(EXTRA_AUDIO_FLAGS_INDEX, 3_048);
+        assert_eq!(DEBRIS_COUNT, 3_049);
+        assert_eq!(OUTPUT_FLOATS, 3_226);
     }
 
     #[test]
@@ -7531,6 +7961,39 @@ mod tests {
         assert!(casing.bounces > 0, "the casing must bounce from the floor");
         assert!(casing.remaining < CASING_LIFETIME_SECONDS);
         assert_eq!(casing.kind, 0.0);
+    }
+
+    #[test]
+    fn pistol_report_identity_survives_weapon_switch_and_clears_next_frame() {
+        for (weapon, expected) in [
+            (ViewmodelKind::Makarov, PISTOL_PM_SHOT),
+            (ViewmodelKind::DesertEagle, PISTOL_DE_SHOT),
+        ] {
+            let mut session = test_session();
+            session.select_weapon(weapon);
+            let controls = FrameControls {
+                move_forward: 0.0,
+                move_right: 0.0,
+                look_x: 0.0,
+                look_y: 0.0,
+                sprint: false,
+                trigger_held: true,
+            };
+            session
+                .step(1.0 / SIMULATION_HZ as f64, controls, false, false)
+                .unwrap();
+            assert_eq!(
+                session.state_snapshot()[EXTRA_AUDIO_FLAGS_INDEX] as u32 & !PISTOL_DE_IMPACT,
+                expected
+            );
+            session.switch_weapon();
+            assert_eq!(
+                session.state_snapshot()[EXTRA_AUDIO_FLAGS_INDEX] as u32 & !PISTOL_DE_IMPACT,
+                expected
+            );
+            session.step(0.0, controls, false, false).unwrap();
+            assert_eq!(session.state_snapshot()[EXTRA_AUDIO_FLAGS_INDEX], 0.0);
+        }
     }
 
     #[test]

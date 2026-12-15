@@ -3,6 +3,8 @@
 
 #[cfg(target_os = "android")]
 mod audio_engine;
+#[cfg(any(target_os = "android", test))]
+mod jack;
 #[cfg(target_os = "android")]
 mod vehicle_audio;
 
@@ -16,6 +18,21 @@ pub fn next_shot_pitch_variation(state: &mut u32) -> f64 {
     *state ^= *state << 5;
     let unit = f64::from(*state) / f64::from(u32::MAX);
     0.97 + unit * 0.06
+}
+
+/// Two game-audio takes from the same approved Desert Eagle recording.
+pub fn next_desert_eagle_rate(alternate: &mut bool) -> f64 {
+    let rate = if *alternate { 0.985 } else { 1.0 };
+    *alternate = !*alternate;
+    rate
+}
+
+#[test]
+fn desert_eagle_variants_alternate_without_large_pitch_changes() {
+    let mut alternate = false;
+    for expected in [1.0, 0.985, 1.0, 0.985] {
+        assert_eq!(next_desert_eagle_rate(&mut alternate), expected);
+    }
 }
 
 /// Close-miked player reports must stay audible even when the visual muzzle
@@ -46,6 +63,61 @@ pub enum RifleReportRoute {
     AkBank,
     Mk14Recording,
     Mk14LegacyBank,
+}
+
+pub const AK_GAME_REPORT_EVENT: u32 = 1 << 23;
+
+/// Extract the three cues routed to Jack's track. Keep simultaneous non-weapon
+/// events and do not replay the generic rifle or magazine sound for this slot.
+#[cfg(any(target_os = "android", test))]
+fn split_jack_events(flags: u32) -> (u32, u32) {
+    const TAG: u32 = dungeon_audio::live::JACK_AUDIO << 24;
+    const CUES: u32 = 1 | 4 | 8;
+    if flags & TAG == 0 {
+        return (0, flags);
+    }
+    let mut rest = flags & !(TAG | CUES);
+    if flags & AK_GAME_REPORT_EVENT != 0 {
+        rest |= flags & 1;
+    }
+    (flags & CUES, rest)
+}
+
+#[test]
+fn jack_has_distinct_cues_and_does_not_absorb_other_frame_events() {
+    let tag = dungeon_audio::live::JACK_AUDIO << 24;
+    let other = 0x800 | 0x100 | (1 << 13) | (7 << 15);
+    for cue in [1, 4, 8] {
+        assert_eq!(split_jack_events(tag | cue | other), (cue, other));
+        assert_eq!(split_jack_events(cue | other), (0, cue | other));
+    }
+    let ak = AK_GAME_REPORT_EVENT | 1;
+    assert_eq!(split_jack_events(tag | ak | 8), (9, ak));
+    assert_eq!(split_jack_events(0x3fff_ffff), (0, 0x3fff_ffff));
+}
+
+// A rendered frame can contain shots from both sides of a weapon switch.
+// Only strip the generic pistol fallback if it was not also an AK event.
+pub fn rifle_flags_after_pistol(flags: u32, dedicated_pistol_shot: bool) -> u32 {
+    if dedicated_pistol_shot && flags & AK_GAME_REPORT_EVENT == 0 {
+        flags & !1
+    } else {
+        flags
+    }
+}
+
+#[test]
+fn dedicated_pistol_does_not_hide_a_same_frame_ak_report() {
+    assert_eq!(
+        rifle_report_route(rifle_flags_after_pistol(1, true), false),
+        RifleReportRoute::None
+    );
+    let flags = 1 | AK_GAME_REPORT_EVENT | (1 << 24);
+    assert_eq!(rifle_flags_after_pistol(flags, true), flags);
+    assert_eq!(
+        rifle_report_route(rifle_flags_after_pistol(flags, true), false),
+        RifleReportRoute::AkBank
+    );
 }
 
 pub fn rifle_report_route(flags: u32, has_mk14_recording: bool) -> RifleReportRoute {

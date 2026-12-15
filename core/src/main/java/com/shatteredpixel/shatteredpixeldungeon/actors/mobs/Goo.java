@@ -27,6 +27,7 @@ import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.Statistics;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Buff;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Invisibility;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.LockedFloor;
@@ -106,6 +107,40 @@ public class Goo extends Mob {
 			sprite.idle();
 		}
 
+		updateWaterHealing();
+		if (state != SLEEPING) Dungeon.level.seal();
+		return super.act();
+	}
+
+	public boolean fpsCharging() {
+		return pumpedUp > 0;
+	}
+
+	public void actForFps() {
+		updateWaterHealing();
+		Hero hero = Dungeon.hero;
+		if (!hero.isAlive()) return;
+		if (pumpedUp >= 2) {
+			if (canAttack(hero)) {
+				attack(hero);
+				Invisibility.dispel(this);
+			}
+			pumpedUp = 0;
+		} else if (pumpedUp == 1) {
+			pumpedUp = 2;
+		} else if (Dungeon.level.adjacent(pos, hero.pos) && canAttack(hero)) {
+			// Native Goo pursues the player; the campaign script owns its
+			// actual attack, charging two beats in the standard encounter.
+			if (Random.Int((HP * 2 <= HT) ? 2 : 5) == 0) {
+				pumpedUp = Dungeon.isChallenged(Challenges.STRONGER_BOSSES) ? 2 : 1;
+			} else {
+				attack(hero);
+				Invisibility.dispel(this);
+			}
+		}
+	}
+
+	private void updateWaterHealing() {
 		if (!flying && Dungeon.level.water[pos] && HP < HT) {
 			HP += healInc;
 			Statistics.qualifiedForBossChallengeBadge = false;
@@ -116,7 +151,7 @@ public class Goo extends Mob {
 				else                                                    lock.removeTime(healInc*1.5f);
 			}
 
-			if (Dungeon.level.heroFOV[pos] ){
+			if (Dungeon.level.heroFOV[pos] && sprite != null){
 				sprite.showStatusWithIcon( CharSprite.POSITIVE, Integer.toString(healInc), FloatingText.HEALING );
 			}
 			if (Dungeon.isChallenged(Challenges.STRONGER_BOSSES) && healInc < 3) {
@@ -124,18 +159,14 @@ public class Goo extends Mob {
 			}
 			if (HP*2 > HT) {
 				BossHealthBar.bleed(false);
-				((GooSprite)sprite).spray(false);
+				if (sprite != null) ((GooSprite)sprite).spray(false);
 				HP = Math.min(HP, HT);
 			}
 		} else {
 			healInc = 1;
 		}
 		
-		if (state != SLEEPING){
-			Dungeon.level.seal();
-		}
 
-		return super.act();
 	}
 
 	@Override
@@ -156,10 +187,10 @@ public class Goo extends Mob {
 		damage = super.attackProc( enemy, damage );
 		if (Random.Int( 3 ) == 0) {
 			Buff.affect( enemy, Ooze.class ).set( Ooze.DURATION );
-			enemy.sprite.burst( 0x000000, 5 );
+			if (enemy.sprite != null) enemy.sprite.burst( 0x000000, 5 );
 		}
 
-		if (pumpedUp > 0) {
+		if (pumpedUp > 0 && GameScene.isGameSceneActive()) {
 			PixelScene.shake( 3, 0.2f );
 		}
 
@@ -268,8 +299,8 @@ public class Goo extends Mob {
 		super.damage(dmg, src);
 		if ((HP*2 <= HT) && !bleeding){
 			BossHealthBar.bleed(true);
-			sprite.showStatus(CharSprite.WARNING, Messages.get(this, "enraged"));
-			((GooSprite)sprite).spray(true);
+			if (sprite != null) sprite.showStatus(CharSprite.WARNING, Messages.get(this, "enraged"));
+			if (sprite != null) ((GooSprite)sprite).spray(true);
 			yell(Messages.get(this, "gluuurp"));
 		}
 		LockedFloor lock = Dungeon.hero.buff(LockedFloor.class);

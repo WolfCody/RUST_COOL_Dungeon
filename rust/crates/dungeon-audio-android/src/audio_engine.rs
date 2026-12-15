@@ -27,6 +27,7 @@ use kira::{
     AudioManager, AudioManagerSettings, DefaultBackend, Tween,
 };
 
+use crate::jack::{JackBank, FIRE};
 use crate::vehicle_audio::{VehicleAudio, VehicleFrame};
 
 static ANDROID_CONTEXT: OnceLock<GlobalRef> = OnceLock::new();
@@ -55,7 +56,10 @@ struct WeaponAudioEngine {
     local_body_track: TrackHandle,
     transient_emitters: Vec<TransientSpatialEmitter>,
     shots: Vec<StaticSoundData>,
+    ak_game_shots: Vec<StaticSoundData>,
     mk14_shots: Vec<StaticSoundData>,
+    pistol_bank: Option<PistolBank>,
+    de_alternate: bool,
     mk14_mechanical: Option<StaticSoundData>,
     mk14_rng: u32,
     mk14_next: usize,
@@ -64,6 +68,7 @@ struct WeaponAudioEngine {
     shot_rng: u32,
     magazine_release: StaticSoundData,
     saiga_shot: StaticSoundData,
+    jack: JackBank,
     footsteps: Vec<StaticSoundData>,
     live_cues: [Option<StaticSoundData>; Cue::ALL.len()],
     footstep_rng: u32,
@@ -85,6 +90,8 @@ impl WeaponAudioEngine {
             .into_iter()
             .map(decode_sound)
             .collect::<Result<Vec<_>, _>>()?;
+        let jack = JackBank::decode()?;
+        let ak_game_shots = shots.iter().map(prepare_ak_game_sound).collect();
         let magazine_release = decode_sound(reload_bytes)?;
         let ak47_mechanical = decode_sound(mechanical_click_bytes)?;
         let saiga_shot = decode_sound(saiga_shot_bytes)?;
@@ -151,7 +158,10 @@ impl WeaponAudioEngine {
             local_body_track,
             transient_emitters: Vec::with_capacity(MAX_LIVE_TRANSIENT_EMITTERS),
             shots,
+            ak_game_shots,
             mk14_shots: Vec::new(),
+            pistol_bank: None,
+            de_alternate: false,
             mk14_mechanical: None,
             mk14_rng: 0xB314_0A17,
             mk14_next: 0,
@@ -160,6 +170,7 @@ impl WeaponAudioEngine {
             shot_rng: 0xA341_316C,
             magazine_release,
             saiga_shot,
+            jack,
             footsteps,
             live_cues: Default::default(),
             footstep_rng: 0xF007_5700,
@@ -302,10 +313,72 @@ impl WeaponAudioEngine {
         self.transient_emitters
             .retain(|emitter| emitter.expires_at > now);
 
+        let (jack, flags) = crate::split_jack_events(flags);
+        if jack != 0 {
+            let room = if jack & FIRE != 0 {
+                self.listener_room(pose).kind
+            } else {
+                RoomKind::Outdoor
+            };
+            self.jack.emit(jack, room, |voice| {
+                let _ = self.local_report_track.play(voice);
+            });
+        }
+
         // These flags are edge-triggered by the Rust fixed-step simulation.
         // The listener pose is also refreshed independently on every FPS frame.
         use crate::RifleReportRoute;
-        let route = crate::rifle_report_route(flags, !self.mk14_shots.is_empty());
+        let pistol_flags = (flags >> 24) & 63;
+        let mut dedicated_pistol_shot = false;
+        let mut dedicated_pm_reload = false;
+        let mut dedicated_de_reload = false;
+        if let Some(bank) = &self.pistol_bank {
+            let report = if pistol_flags & 6 != 0 {
+                // Normal and last-round shots use the same sharp original.
+                // The second variant changes only playback rate, not gain.
+                let rate = crate::next_desert_eagle_rate(&mut self.de_alternate);
+                Some((bank.de.clone().playback_rate(rate), 0.65))
+            } else if pistol_flags & 1 != 0 {
+                Some((bank.pm.clone(), 0.48))
+            } else {
+                None
+            };
+            if let Some((sample, gain)) = report {
+                dedicated_pistol_shot = true;
+                let _ = self
+                    .local_report_track
+                    .play(sample.volume(gain_to_decibels(gain)));
+            }
+            // Owner preference: the quieter alternate is a local impact cue,
+            // never a muzzle report. The Rust hit result gates its playback.
+            if pistol_flags & 32 != 0 {
+                let _ = self
+                    .local_report_track
+                    .play(bank.de_impact.clone().volume(gain_to_decibels(0.42)));
+            }
+            dedicated_pm_reload = pistol_flags & 8 != 0;
+            dedicated_de_reload = pistol_flags & 16 != 0;
+            if dedicated_pm_reload || dedicated_de_reload {
+                self.reload_track
+                    .set_position(Vec3::from_array(pose.reload), Tween::default());
+            }
+            if dedicated_pm_reload {
+                for (phase, bit) in [2, 4, 8].into_iter().enumerate() {
+                    if flags & bit != 0 {
+                        let _ = self
+                            .reload_track
+                            .play(bank.pm_reload[phase].clone().volume(gain_to_decibels(0.38)));
+                    }
+                }
+            }
+            if dedicated_de_reload && flags & 8 != 0 {
+                let _ = self
+                    .reload_track
+                    .play(bank.de_slide.clone().volume(gain_to_decibels(0.55)));
+            }
+        }
+        let rifle_flags = crate::rifle_flags_after_pistol(flags, dedicated_pistol_shot);
+        let route = crate::rifle_report_route(rifle_flags, !self.mk14_shots.is_empty());
         if route == RifleReportRoute::Mk14Recording {
             let shot = self.mk14_shots[self.mk14_next].clone();
             self.mk14_next = (self.mk14_next + 1) % self.mk14_shots.len();
@@ -332,14 +405,20 @@ impl WeaponAudioEngine {
             };
             if let Some(selected) = crate::next_rifle_report_variant(rng, self.shots.len(), indoors)
             {
-                let shot = self.shots[selected].clone();
+                let shot = if flags & crate::AK_GAME_REPORT_EVENT != 0
+                    && route == RifleReportRoute::AkBank
+                {
+                    self.ak_game_shots[selected].clone()
+                } else {
+                    self.shots[selected].clone()
+                };
                 // Do not layer the metallic click on top of every muzzle report:
                 // it rings like a small bell on the phone speaker. Keep the
                 // recorded mechanism sample for the explicit reload keyframes.
                 self.play_local_report(shot, false, pose);
             }
         }
-        if flags & 0x02 != 0 {
+        if flags & 0x02 != 0 && !dedicated_pm_reload {
             self.reload_track
                 .set_position(Vec3::from_array(pose.reload), Tween::default());
             let reload = self.magazine_release.clone().volume(gain_to_decibels(0.78));
@@ -347,13 +426,13 @@ impl WeaponAudioEngine {
         }
         // The Rust reload timeline emits these at the magazine insertion and
         // bolt-release keyframes. Keep their source attached to the hands.
-        if flags & 0x04 != 0 {
+        if flags & 0x04 != 0 && !dedicated_pm_reload {
             self.reload_track
                 .set_position(Vec3::from_array(pose.reload), Tween::default());
             let click = self.ak47_mechanical.clone().volume(gain_to_decibels(0.22));
             let _ = self.reload_track.play(click);
         }
-        if flags & 0x08 != 0 {
+        if flags & 0x08 != 0 && !dedicated_pm_reload && !dedicated_de_reload {
             self.reload_track
                 .set_position(Vec3::from_array(pose.reload), Tween::default());
             let sample = if flags & (1 << 22) != 0 {
@@ -413,6 +492,32 @@ impl WeaponAudioEngine {
                 );
             }
         }
+    }
+}
+
+struct PistolBank {
+    pm: StaticSoundData,
+    pm_reload: [StaticSoundData; 3],
+    de: StaticSoundData,
+    de_impact: StaticSoundData,
+    de_slide: StaticSoundData,
+}
+
+fn prepare_ak_game_sound(source: &StaticSoundData) -> StaticSoundData {
+    let mut frames: Vec<[f32; 2]> = source
+        .frames
+        .iter()
+        .map(|frame| [frame.left, frame.right])
+        .collect();
+    if dungeon_audio::dsp::prepare_ak_game_report(&mut frames, source.sample_rate).is_err() {
+        return source.clone();
+    }
+    StaticSoundData {
+        frames: frames
+            .into_iter()
+            .map(|[left, right]| kira::Frame::new(left, right))
+            .collect(),
+        ..source.clone()
     }
 }
 
@@ -662,6 +767,67 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         engine.mk14_shots = vec![report, alternate];
         engine.mk14_next = 0;
         engine.weapon_switch = Some(switch_cue);
+        1
+    } else {
+        0
+    }
+}
+
+/// Optional approved pistol recordings; decode and slice once, not during firing.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeInstallPistolAudio(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    pm: JByteArray<'_>,
+    reload: JByteArray<'_>,
+    de: JByteArray<'_>,
+    alternate: JByteArray<'_>,
+    last: JByteArray<'_>,
+    slide: JByteArray<'_>,
+) -> jboolean {
+    let decode = |env: &mut JNIEnv<'_>, input: &JByteArray<'_>| {
+        let bytes = byte_array(env, input).ok()?;
+        if bytes.len() > 1_000_000 {
+            return None;
+        }
+        decode_sound(bytes).ok()
+    };
+    let Some(pm) = decode(&mut env, &pm) else {
+        return 0;
+    };
+    let Some(reload) = decode(&mut env, &reload) else {
+        return 0;
+    };
+    let Some(de) = decode(&mut env, &de) else {
+        return 0;
+    };
+    let Some(alternate) = decode(&mut env, &alternate) else {
+        return 0;
+    };
+    let Some(_last) = decode(&mut env, &last) else {
+        return 0;
+    };
+    let Some(slide) = decode(&mut env, &slide) else {
+        return 0;
+    };
+    if pm.duration().as_secs_f64() < 1.69 || reload.duration().as_secs_f64() < 2.65 {
+        return 0;
+    }
+    let bank = PistolBank {
+        pm: pm.slice(0.10..1.69),
+        pm_reload: [
+            reload.clone().slice(0.0..0.42),
+            reload.clone().slice(0.75..1.38),
+            reload.slice(1.95..2.65),
+        ],
+        de,
+        de_impact: alternate.slice(0.04..0.40),
+        de_slide: slide,
+    };
+    if let Some(engine) = lock_audio_engine().as_mut() {
+        engine.pistol_bank = Some(bank);
+        engine.de_alternate = false;
         1
     } else {
         0

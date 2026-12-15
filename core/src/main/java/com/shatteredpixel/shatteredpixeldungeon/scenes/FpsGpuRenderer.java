@@ -54,6 +54,38 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private static final float[] BEAM_RADII = {0.0f, 0.44f, 0.82f, 1.0f};
     private static final float[] BEAM_ALPHA = {1.0f, 0.76f, 0.30f, 0.0f};
 
+    // Jack uses rigid skinning, the supplied unlit atlas and inverted outline.
+    // The other viewmodels retain the original two-sided, lit foreground pass.
+    private static final String JACK_VERTEX = String.join("\n",
+            "#version 300 es",
+            "precision highp float;",
+            "in vec3 a_position;",
+            "in vec3 a_normal;",
+            "in vec2 a_texCoord0;",
+            "in vec4 a_color;",
+            "uniform mat4 u_projViewTrans;",
+            "uniform mat4 u_model;",
+            "uniform mat4 u_joints[10];",
+            "out vec2 v_uv;",
+            "out vec3 v_tint;",
+            "void main() {",
+            "  vec4 local = u_joints[int(a_normal.x)] * vec4(a_position, 1.0);",
+            "  gl_Position = u_projViewTrans * (u_model * local);",
+            "  v_uv = a_texCoord0;",
+            "  v_tint = a_color.rgb;",
+            "}");
+
+    private static final String JACK_FRAGMENT = String.join("\n",
+            "#version 300 es",
+            "precision highp float;",
+            "uniform sampler2D u_atlas;",
+            "in vec2 v_uv;",
+            "in vec3 v_tint;",
+            "out vec4 fragColor;",
+            "void main() {",
+            "  fragColor = vec4(texture(u_atlas, v_uv).rgb * v_tint, 1.0);",
+            "}");
+
     private static final String WORLD_VERTEX = String.join("\n",
             "#version 300 es",
             "precision highp float;",
@@ -394,6 +426,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "}");
 
     private final ShaderProgram worldShader;
+    private final ShaderProgram jackShader;
+    private final Texture jackAtlas;
     private final ShaderProgram beamShader;
     private final ShaderProgram flashShader;
     private final ShaderProgram postShader;
@@ -515,6 +549,12 @@ public final class FpsGpuRenderer implements AutoCloseable {
         com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: creating world shader");
         ShaderProgram.pedantic = false;
         worldShader = new ShaderProgram(WORLD_VERTEX, WORLD_FRAGMENT);
+        jackShader = new ShaderProgram(JACK_VERTEX, JACK_FRAGMENT);
+        if (!jackShader.isCompiled()) {
+            throw new IllegalStateException("Jack viewmodel shader failed: " + jackShader.getLog());
+        }
+        jackAtlas = new Texture(Gdx.files.internal("fps_models/jack_maw_texture.png"));
+        jackAtlas.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
         com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: world shader created");
         beamShader = new ShaderProgram(BEAM_VERTEX, BEAM_FRAGMENT);
         com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: beam shader created");
@@ -726,14 +766,19 @@ public final class FpsGpuRenderer implements AutoCloseable {
             if (vehicleFrame == null) {
                 drawTracer(gl, state);
                 drawImpactSparks(gl, state);
-                drawShellCasings(gl, state);
+                drawCasingsAndPelletImpacts(gl, state);
 
                 // Separate foreground depth pass for the on-foot viewmodel.
                 gl.glClear(GL30.GL_DEPTH_BUFFER_BIT);
-                drawWeaponMesh(weaponVertexCount, flashPosition, flash,
-                        flashlightPosition, flashlightDirection, flashlightIntensity);
-                if (flash > 0.015f) {
-                    drawMuzzleFlash(gl, flashPosition, flash);
+                if ((int)state[RustFpsBridge.ACTIVE_WEAPON] == RustFpsBridge.JACK_THE_RIPPER) {
+                    // The flash and the ejected shell are already animated in this mesh.
+                    drawJack(gl, weaponVertexCount, weaponVertices, metadata + 3);
+                } else {
+                    drawWeaponMesh(weaponVertexCount, flashPosition, flash,
+                            flashlightPosition, flashlightDirection, flashlightIntensity);
+                    if (flash > 0.015f) {
+                        drawMuzzleFlash(gl, flashPosition, flash);
+                    }
                 }
             }
         } finally {
@@ -889,6 +934,22 @@ public final class FpsGpuRenderer implements AutoCloseable {
         waterTexture = replacement;
         waterTexturePath = path;
         if (previous != null) previous.dispose();
+    }
+
+    /** Draw a normal campaign sprite from the same cached atlas as world heaps. */
+    void drawInventoryIcon(com.badlogic.gdx.graphics.g2d.SpriteBatch batch, int image,
+            float x, float y, float size) {
+        com.watabou.utils.RectF frame = ItemSpriteSheet.film.get(image);
+        if (frame == null) return;
+        int srcX = Math.round(frame.left * itemTexture.getWidth());
+        int srcY = Math.round(frame.top * itemTexture.getHeight());
+        int srcW = Math.round(frame.width() * itemTexture.getWidth());
+        int srcH = Math.round(frame.height() * itemTexture.getHeight());
+        if (srcW <= 0 || srcH <= 0) return;
+        float factor = size / Math.max(srcW, srcH);
+        float w = srcW * factor, h = srcH * factor;
+        batch.draw(itemTexture, x + (size - w) * .5f, y + (size - h) * .5f,
+                w, h, srcX, srcY, srcW, srcH, false, false);
     }
 
     private void updateItemSprites(float[] state, int[] spriteIds) {
@@ -1190,6 +1251,25 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
     }
 
+    private void drawJack(GL30 gl, int vertexCount, float[] vertices, int paletteOffset) {
+        // Back-face culling is essential for the black inverted hull.
+        gl.glEnable(GL30.GL_CULL_FACE);
+        gl.glCullFace(GL30.GL_BACK);
+        gl.glFrontFace(GL30.GL_CCW);
+        jackShader.begin();
+        try {
+            jackAtlas.bind(0);
+            jackShader.setUniformi("u_atlas", 0);
+            jackShader.setUniformMatrix("u_projViewTrans", weaponCamera.combined);
+            jackShader.setUniformMatrix("u_model", modelMatrix);
+            jackShader.setUniformMatrix4fv("u_joints[0]", vertices, paletteOffset,
+                    RustFpsBridge.GPU_VIEWMODEL_METADATA_FLOATS - 3);
+            weaponMesh.render(jackShader, GL20.GL_TRIANGLES, 0, vertexCount);
+        } finally {
+            jackShader.end();
+        }
+    }
+
     private void drawWeaponMesh(int vertexCount, Vector3 flashPosition, float flash,
                                 Vector3 lampPosition, Vector3 lampDirection, float lampIntensity) {
         GL30 gl = Gdx.gl30;
@@ -1449,9 +1529,55 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
     }
 
-    /** Draw Rust-simulated brass and shotgun hulls with subdued metallic shading. */
-    private void drawShellCasings(GL30 gl, float[] state) {
+    /** Depth-tested dust and a brief hot centre, both anchored at the Rust contact. */
+    private int appendPelletImpacts(float[] state) {
+        int debris = Math.max(0, Math.min(RustFpsBridge.DEBRIS_CAPACITY, (int)state[RustFpsBridge.DEBRIS_COUNT]));
+        int header = RustFpsBridge.DEBRIS_START + debris * RustFpsBridge.DEBRIS_STRIDE;
+        int count = Math.min(RustFpsBridge.MAX_PELLET_IMPACTS, (int)state[header]);
+        if (count <= 0) return 0;
+        float life = clamp(state[header + 1], 0f, 1f);
+        float heat = clamp((life - 0.76f) * 4.2f, 0f, 1f);
+        float pixelScale = 2f / (worldCamera.viewportHeight * worldCamera.projection.val[Matrix4.M11]);
+        impactSparkBasisRight.set(worldCamera.direction).crs(worldCamera.up).nor();
         int offset = 0;
+        for (int i = 0; i < count; i++) {
+            int p = header + RustFpsBridge.PELLET_FX_HEADER + i * RustFpsBridge.PELLET_FX_STRIDE;
+            muzzleFlashCenter.set(state[p], state[p + 1], state[p + 2]);
+            float depth = impactSparkDirection.set(muzzleFlashCenter).sub(worldCamera.position)
+                    .dot(worldCamera.direction);
+            if (depth <= worldCamera.near || depth >= worldCamera.far) continue;
+            // A tiny depth bias keeps the centre visible on a coplanar wall.
+            muzzleFlashCenter.mulAdd(worldCamera.direction, -0.008f);
+            float pixel = depth * pixelScale;
+            // Bound the footprint in the 480-wide scene buffer even at a distance.
+            float radius = clamp(0.025f, 1.45f * pixel, 2.1f * pixel);
+            offset = appendPelletDisc(offset, radius * (2.6f - 1.1f * life),
+                    0.86f, 0.67f, 0.47f, 0.55f * life);
+            offset = appendPelletDisc(offset, radius, 0.03f + heat * 0.97f,
+                    0.02f + heat * 0.82f, 0.016f + heat * 0.57f, Math.min(1f, life * 3f));
+        }
+        return offset;
+    }
+
+    private int appendPelletDisc(int offset, float radius, float red, float green, float blue, float alpha) {
+        impactSparkStart.set(muzzleFlashCenter).mulAdd(impactSparkBasisRight, radius);
+        for (int edge = 0; edge < 4; edge++) {
+            Vector3 axis = (edge & 1) == 0 ? worldCamera.up : impactSparkBasisRight;
+            impactSparkEnd.set(muzzleFlashCenter).mulAdd(axis, edge == 0 || edge == 3 ? radius : -radius);
+            offset = putBeamVertex(flashlightBeamVertices, offset,
+                    muzzleFlashCenter.x, muzzleFlashCenter.y, muzzleFlashCenter.z, red, green, blue, alpha);
+            offset = putBeamVertex(flashlightBeamVertices, offset,
+                    impactSparkStart.x, impactSparkStart.y, impactSparkStart.z, red, green, blue, 0f);
+            offset = putBeamVertex(flashlightBeamVertices, offset,
+                    impactSparkEnd.x, impactSparkEnd.y, impactSparkEnd.z, red, green, blue, 0f);
+            impactSparkStart.set(impactSparkEnd);
+        }
+        return offset;
+    }
+
+    /** Both effects use the same alpha blend and a single preallocated mesh. */
+    private void drawCasingsAndPelletImpacts(GL30 gl, float[] state) {
+        int offset = appendPelletImpacts(state);
         for (int index = 0; index < RustFpsBridge.MAX_RENDERED_CASINGS; index++) {
             int data = RustFpsBridge.CASING_RENDER_DATA_START
                     + index * RustFpsBridge.CASING_RENDER_DATA_STRIDE;
@@ -1694,12 +1820,17 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
     private static int putBeamVertex(float[] output, int offset,
                                      float x, float y, float z, float alpha) {
+        return putBeamVertex(output, offset, x, y, z, 0.92f, 0.62f, 0.34f, alpha);
+    }
+
+    private static int putBeamVertex(float[] output, int offset, float x, float y, float z,
+                                     float red, float green, float blue, float alpha) {
         output[offset] = x;
         output[offset + 1] = y;
         output[offset + 2] = z;
-        output[offset + 3] = 0.92f;
-        output[offset + 4] = 0.62f;
-        output[offset + 5] = 0.34f;
+        output[offset + 3] = red;
+        output[offset + 4] = green;
+        output[offset + 5] = blue;
         output[offset + 6] = alpha;
         return offset + BEAM_VERTEX_STRIDE;
     }
@@ -3077,6 +3208,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
         doorPanelMesh.dispose();
         flashlightBeamMesh.dispose();
         muzzleFlashMesh.dispose();
+        jackAtlas.dispose();
+        jackShader.dispose();
         worldShader.dispose();
         beamShader.dispose();
         flashShader.dispose();

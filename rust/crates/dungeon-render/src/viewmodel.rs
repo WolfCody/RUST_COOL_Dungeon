@@ -6,6 +6,8 @@
 //! arms, flat shading, face culling and per-vertex perspective depth. Android uploads
 //! the model-space mesh to a dedicated depth-tested GLES foreground pass.
 
+mod jack_the_ripper;
+
 use std::sync::OnceLock;
 
 use crate::camera::{CameraPose, Vec3};
@@ -51,6 +53,9 @@ pub struct ViewmodelPose {
     pub bolt_cycle: f32,
     /// Muzzle flash envelope, normalized to [0, 1].
     pub muzzle_flash: f32,
+    /// Clock for authored idle and per-shot skin clips, in simulation seconds.
+    pub idle_seconds: f32,
+    pub shot_elapsed: Option<f32>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -111,6 +116,17 @@ struct ViewmodelMesh {
     support_bolt_shift_x: f32,
     support_bolt_shift_y: f32,
     support_bolt_side_shift: Option<f32>,
+    pistol_rig: Option<PistolRig>,
+}
+
+/// Presentation-only contacts and travel in the authored mesh coordinate system.
+#[derive(Debug, Clone, Copy)]
+struct PistolRig {
+    rest: [f32; 3],
+    magazine_contact: [f32; 3],
+    slide_contact: [f32; 3],
+    slide_travel: f32,
+    magazine_drop: f32,
 }
 
 /// Stable IDs shared with the Android HUD. Existing IDs 0 and 1 are preserved.
@@ -122,16 +138,25 @@ pub enum ViewmodelKind {
     Makarov = 2,
     DesertEagle = 3,
     Mk14 = 4,
+    JackTheRipper = 5,
 }
 
 impl ViewmodelKind {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Ak102,
         Self::Saiga12,
         Self::Makarov,
         Self::DesertEagle,
         Self::Mk14,
+        Self::JackTheRipper,
     ];
+
+    fn triangle_count(self) -> Result<usize, ViewmodelError> {
+        match self {
+            Self::JackTheRipper => Ok(jack_the_ripper::TRIANGLES),
+            _ => Ok(selected_mesh(self)?.triangles.len()),
+        }
+    }
 
     pub const fn next(self) -> Self {
         Self::ALL[(self as usize + 1) % Self::ALL.len()]
@@ -163,6 +188,8 @@ fn saiga12_mesh() -> Result<&'static ViewmodelMesh, ViewmodelError> {
 
 fn selected_mesh(kind: ViewmodelKind) -> Result<&'static ViewmodelMesh, ViewmodelError> {
     let (cache, obj, mtl) = match kind {
+        // The skinned model uses its own packed vertices, not an OBJ.
+        ViewmodelKind::JackTheRipper => return Err(ViewmodelError::InvalidObjAsset),
         ViewmodelKind::Ak102 => return ak47_mesh(),
         ViewmodelKind::Saiga12 => return saiga12_mesh(),
         ViewmodelKind::Makarov => (
@@ -348,6 +375,20 @@ fn build_owner_firearm_mesh(
         support_bolt_shift_x: bolt_x,
         support_bolt_shift_y: bolt_y,
         support_bolt_side_shift,
+        pistol_rig: match kind {
+            ViewmodelKind::Makarov | ViewmodelKind::DesertEagle => Some(PistolRig {
+                rest,
+                magazine_contact: [magazine_pivot[0], mag_lo[1] - 0.025, mag_lo[2] - 0.015],
+                slide_contact: [bolt_target[0], bolt_hi[1] + 0.015, bolt_lo[2] - 0.015],
+                slide_travel: if kind == ViewmodelKind::Makarov {
+                    0.10
+                } else {
+                    0.15
+                },
+                magazine_drop: (mag_hi[1] - mag_lo[1]) * 0.85,
+            }),
+            _ => None,
+        },
     })
 }
 
@@ -1423,6 +1464,7 @@ fn build_ak102_imported_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
         support_bolt_shift_x: bolt_x,
         support_bolt_shift_y: bolt_y,
         support_bolt_side_shift: None,
+        pistol_rig: None,
     })
 }
 
@@ -1653,6 +1695,7 @@ fn build_ak102_mesh_procedural() -> Result<ViewmodelMesh, ViewmodelError> {
         support_bolt_shift_x: -0.98,
         support_bolt_shift_y: 0.43,
         support_bolt_side_shift: None,
+        pistol_rig: None,
     })
 }
 
@@ -1835,6 +1878,7 @@ fn build_saiga12_imported_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
         support_bolt_shift_x: bolt_x,
         support_bolt_shift_y: bolt_y,
         support_bolt_side_shift: None,
+        pistol_rig: None,
     })
 }
 
@@ -2114,6 +2158,7 @@ fn build_saiga12_mesh_procedural() -> Result<ViewmodelMesh, ViewmodelError> {
         support_bolt_shift_x: -0.98,
         support_bolt_shift_y: 0.43,
         support_bolt_side_shift: None,
+        pistol_rig: None,
     })
 }
 
@@ -2224,6 +2269,9 @@ fn animate_support_paw_with_offsets(
 /// Apply the common animation and the optional model-specific side reach.
 /// Only the Mk14 has a side shift; legacy viewmodels remain byte-identical.
 fn animate_mesh_support_paw(point: [f32; 3], progress: f32, mesh: &ViewmodelMesh) -> [f32; 3] {
+    if let Some(rig) = mesh.pistol_rig {
+        return animate_pistol_support(point, progress, rig);
+    }
     let mut point = animate_support_paw_with_offsets(
         point,
         progress,
@@ -2239,6 +2287,58 @@ fn animate_mesh_support_paw(point: [f32; 3], progress: f32, mesh: &ViewmodelMesh
         point[2] += side_shift * reach;
     }
     point
+}
+
+// Smooth presentation curves use the existing normalized reload timeline.
+fn pistol_magazine_drop(progress: f32, rig: PistolRig) -> f32 {
+    let out = smooth_reload_edge(0.12, 0.32, progress);
+    let back = smooth_reload_edge(0.36, 0.52, progress);
+    rig.magazine_drop * out * (1.0 - back)
+}
+
+fn pistol_slide_offset(progress: f32, rig: PistolRig) -> f32 {
+    -rig.slide_travel
+        * smooth_reload_edge(0.78, 0.86, progress)
+        * (1.0 - smooth_reload_edge(0.90, 0.98, progress))
+}
+
+fn animate_pistol_support(mut point: [f32; 3], progress: f32, rig: PistolRig) -> [f32; 3] {
+    let mag_weight =
+        smooth_reload_edge(0.02, 0.12, progress) * (1.0 - smooth_reload_edge(0.53, 0.68, progress));
+    let slide_weight =
+        smooth_reload_edge(0.66, 0.78, progress) * (1.0 - smooth_reload_edge(0.98, 1.0, progress));
+    let mut mag = rig.magazine_contact;
+    mag[1] -= pistol_magazine_drop(progress, rig);
+    let mut slide = rig.slide_contact;
+    slide[0] += pistol_slide_offset(progress, rig);
+    for axis in 0..3 {
+        point[axis] += (mag[axis] - rig.rest[axis]) * mag_weight
+            + (slide[axis] - rig.rest[axis]) * slide_weight;
+    }
+    point
+}
+
+fn animate_mesh_magazine(mut point: [f32; 3], progress: f32, mesh: &ViewmodelMesh) -> [f32; 3] {
+    if let Some(rig) = mesh.pistol_rig {
+        point[1] -= pistol_magazine_drop(progress, rig);
+        point
+    } else {
+        animate_magazine_at_pivot(point, progress, mesh.magazine_pivot)
+    }
+}
+
+fn animate_mesh_bolt(mut point: [f32; 3], pose: ViewmodelPose, mesh: &ViewmodelMesh) -> [f32; 3] {
+    if let Some(rig) = mesh.pistol_rig {
+        let phase = pose.bolt_cycle.clamp(0.0, 1.0);
+        let shot = (core::f32::consts::PI * phase).sin().max(0.0);
+        point[0] += pistol_slide_offset(pose.reload_progress, rig) - rig.slide_travel * shot;
+        point
+    } else {
+        animate_firing_bolt(
+            animate_charging_handle(point, pose.reload_progress),
+            pose.bolt_cycle,
+        )
+    }
 }
 
 fn animate_magazine_at_pivot(mut point: [f32; 3], progress: f32, pivot: [f32; 2]) -> [f32; 3] {
@@ -2367,7 +2467,7 @@ pub fn saiga12_viewmodel_triangle_count() -> Result<usize, ViewmodelError> {
 pub fn fps_viewmodel_triangle_count() -> Result<usize, ViewmodelError> {
     fn budget(models: &[ViewmodelKind]) -> Result<usize, ViewmodelError> {
         models.iter().try_fold(0, |max_count, &kind| {
-            Ok(max_count.max(selected_mesh(kind)?.triangles.len()))
+            Ok(max_count.max(kind.triangle_count()?))
         })
     }
 
@@ -2378,8 +2478,8 @@ pub fn fps_viewmodel_triangle_count() -> Result<usize, ViewmodelError> {
         if !cfg!(feature = "parallel-model-load") {
             return budget(models);
         }
-        // The last source is larger than the other four combined.
-        let (first, second) = models.split_at(models.len().saturating_sub(1));
+        // Keep the larger Mk14 OBJ on the worker.
+        let (first, second) = models.split_at(ViewmodelKind::Mk14 as usize);
         std::thread::scope(|scope| {
             let worker = std::thread::Builder::new()
                 .name("wolf-model".into())
@@ -2438,17 +2538,12 @@ pub fn render_ak47_viewmodel(
         match triangle.part {
             MeshPart::Magazine => {
                 for point in &mut points {
-                    *point = animate_magazine_at_pivot(
-                        *point,
-                        pose.reload_progress,
-                        mesh.magazine_pivot,
-                    );
+                    *point = animate_mesh_magazine(*point, pose.reload_progress, mesh);
                 }
             }
             MeshPart::Bolt => {
                 for point in &mut points {
-                    *point = animate_charging_handle(*point, pose.reload_progress);
-                    *point = animate_firing_bolt(*point, pose.bolt_cycle);
+                    *point = animate_mesh_bolt(*point, pose, mesh);
                 }
             }
             MeshPart::Receiver | MeshPart::GripPaw | MeshPart::Flashlight => {}
@@ -2527,8 +2622,13 @@ pub fn render_ak47_viewmodel(
 /// Camera pose, perspective and screen placement are deliberately left to the
 /// GPU matrix pipeline; the magazine and charging group remain Rust-animated.
 pub const GPU_VIEWMODEL_VERTEX_STRIDE: usize = 12;
-/// Three model-space coordinates appended after the GPU vertex stream: muzzle socket XYZ.
-pub const GPU_VIEWMODEL_METADATA_FLOATS: usize = 3;
+/// Muzzle XYZ followed by ten column-major skin matrices (unused for OBJs).
+pub const GPU_VIEWMODEL_METADATA_FLOATS: usize = 3 + 16 * jack_the_ripper::JOINTS;
+
+/// Update only the small, animated tail of a persistent vertex buffer.
+pub fn update_jack_palette(pose: ViewmodelPose, output: &mut [f32]) -> Result<(), ViewmodelError> {
+    jack_the_ripper::write_palette(pose, output)
+}
 
 pub fn render_ak47_viewmodel_gpu(
     pose: ViewmodelPose,
@@ -2549,7 +2649,10 @@ pub fn render_selected_viewmodel_gpu(
     pose: ViewmodelPose,
     output: &mut [f32],
 ) -> Result<usize, ViewmodelError> {
-    render_mesh_viewmodel_gpu(selected_mesh(kind)?, pose, output)
+    match kind {
+        ViewmodelKind::JackTheRipper => jack_the_ripper::render(pose, output),
+        _ => render_mesh_viewmodel_gpu(selected_mesh(kind)?, pose, output),
+    }
 }
 
 /// Fixed-step spring offsets for the held weapon rig.
@@ -2730,6 +2833,12 @@ pub fn bodycam_viewmodel_transform_for(
     lag: ViewmodelLagOffsets,
 ) -> Result<BodycamViewmodelTransform, ViewmodelError> {
     let active_saiga12 = kind == ViewmodelKind::Saiga12;
+    let jack = kind == ViewmodelKind::JackTheRipper;
+    let load = if jack && pose.shot_elapsed.is_none() {
+        (pose.reload_progress.clamp(0.0, 1.0) * std::f32::consts::PI).sin()
+    } else {
+        0.0
+    };
     let values = [
         camera.position.x,
         camera.position.y,
@@ -2747,6 +2856,9 @@ pub fn bodycam_viewmodel_transform_for(
         lag.roll,
         lag.lateral,
         lag.vertical,
+        pose.idle_seconds,
+        pose.shot_elapsed.unwrap_or(0.0),
+        load,
     ];
     if values.iter().any(|value| !value.is_finite()) {
         return Err(ViewmodelError::NonFinitePose);
@@ -2759,13 +2871,20 @@ pub fn bodycam_viewmodel_transform_for(
     let right = normalize3(cross3(forward, up)).ok_or(ViewmodelError::NonFinitePose)?;
     let camera_position = add3(camera.position, scale3(right, camera_offset_x));
 
-    let recoil = pose.recoil.clamp(0.0, 1.0);
+    // The GLB already contains recoil. Applying the legacy kick again
+    // would lift the wolf head into the centre of the screen.
+    let recoil = if jack {
+        0.0
+    } else {
+        pose.recoil.clamp(0.0, 1.0)
+    };
     let bob_x = pose.bob_phase.sin() * 0.027;
     let bob_y = (pose.bob_phase * 2.0).sin() * 0.022;
     let scale = match kind {
         ViewmodelKind::Saiga12 => 0.62,
         ViewmodelKind::Makarov | ViewmodelKind::DesertEagle => 0.78,
         ViewmodelKind::Mk14 => 0.62,
+        ViewmodelKind::JackTheRipper => 1.84,
         ViewmodelKind::Ak102 => 0.78,
     };
 
@@ -2775,17 +2894,34 @@ pub fn bodycam_viewmodel_transform_for(
                 camera_position,
                 scale3(
                     forward,
-                    if active_saiga12 { 1.20 } else { 1.04 } - recoil * 0.16,
+                    if jack {
+                        0.76
+                    } else if active_saiga12 {
+                        1.20
+                    } else {
+                        1.04
+                    } - recoil * 0.16,
                 ),
             ),
             scale3(
                 right,
-                0.27 + bob_x + pose.camera_yaw_sway * 0.10 + lag.lateral,
+                (if jack { 0.38 } else { 0.27 })
+                    + bob_x
+                    + pose.camera_yaw_sway * 0.10
+                    + lag.lateral,
             ),
         ),
         scale3(
             up,
-            (if active_saiga12 { -0.20 } else { -0.21 }) + bob_y - recoil * 0.070 + lag.vertical,
+            (if jack {
+                -0.37 - 0.055 * load
+            } else if active_saiga12 {
+                -0.20
+            } else {
+                -0.21
+            }) + bob_y
+                - recoil * 0.070
+                + lag.vertical,
         ),
     );
 
@@ -2798,7 +2934,7 @@ pub fn bodycam_viewmodel_transform_for(
     let mut weapon_forward = rotate3(rotate3(reticle_forward, up, lag.yaw), right, lag.pitch);
     weapon_forward = normalize3(weapon_forward).ok_or(ViewmodelError::NonFinitePose)?;
     let mut weapon_up = rotate3(up, right, lag.pitch);
-    weapon_up = rotate3(weapon_up, weapon_forward, lag.roll);
+    weapon_up = rotate3(weapon_up, weapon_forward, lag.roll + load * 0.22);
     weapon_up = normalize3(sub3(
         weapon_up,
         scale3(weapon_forward, dot3(weapon_up, weapon_forward)),
@@ -2853,8 +2989,11 @@ pub fn bodycam_viewmodel_transform_for(
         1.0,
     ];
 
-    let mesh = selected_mesh(kind)?;
-    let socket = mesh.muzzle_socket;
+    let socket = if jack {
+        jack_the_ripper::socket(pose)
+    } else {
+        selected_mesh(kind)?.muzzle_socket
+    };
     let local_muzzle = Vec3::new(socket[0], socket[1], socket[2]);
     let muzzle_position = add3(
         add3(
@@ -2863,13 +3002,17 @@ pub fn bodycam_viewmodel_transform_for(
         ),
         scale3(axis_z, local_muzzle.z),
     );
-    let flashlight_position = add3(
+    let flashlight_position = if jack {
+        muzzle_position
+    } else {
         add3(
-            add3(weapon_position, scale3(axis_x, 1.23)),
-            scale3(axis_y, 0.12),
-        ),
-        scale3(axis_z, 0.185),
-    );
+            add3(
+                add3(weapon_position, scale3(axis_x, 1.23)),
+                scale3(axis_y, 0.12),
+            ),
+            scale3(axis_z, 0.185),
+        )
+    };
     let flashlight_direction = normalize3(axis_x).ok_or(ViewmodelError::NonFinitePose)?;
 
     Ok(BodycamViewmodelTransform {
@@ -2935,6 +3078,8 @@ impl ViewmodelPose {
             || !self.reload_progress.is_finite()
             || !self.bolt_cycle.is_finite()
             || !self.muzzle_flash.is_finite()
+            || !self.idle_seconds.is_finite()
+            || self.shot_elapsed.is_some_and(|t| !t.is_finite())
         {
             return Err(ViewmodelError::NonFinitePose);
         }
@@ -2967,17 +3112,12 @@ fn render_mesh_viewmodel_gpu(
         match triangle.part {
             MeshPart::Magazine => {
                 for point in &mut points {
-                    *point = animate_magazine_at_pivot(
-                        *point,
-                        pose.reload_progress,
-                        mesh.magazine_pivot,
-                    );
+                    *point = animate_mesh_magazine(*point, pose.reload_progress, mesh);
                 }
             }
             MeshPart::Bolt => {
                 for point in &mut points {
-                    *point = animate_charging_handle(*point, pose.reload_progress);
-                    *point = animate_firing_bolt(*point, pose.bolt_cycle);
+                    *point = animate_mesh_bolt(*point, pose, mesh);
                 }
             }
             MeshPart::Receiver | MeshPart::GripPaw | MeshPart::Flashlight => {}
@@ -3013,10 +3153,9 @@ fn render_mesh_viewmodel_gpu(
         }
     }
 
-    // Muzzle socket metadata always occupies the last three floats, even when
-    // the other weapon needs a larger shared GPU buffer.
+    // Unskinned meshes only use the first three floats in the common tail.
     let metadata = output.len() - GPU_VIEWMODEL_METADATA_FLOATS;
-    output[metadata..].copy_from_slice(&mesh.muzzle_socket);
+    output[metadata..metadata + 3].copy_from_slice(&mesh.muzzle_socket);
     Ok(mesh.triangles.len())
 }
 
@@ -3044,7 +3183,7 @@ mod tests {
         });
         let expected = ViewmodelKind::ALL
             .into_iter()
-            .map(|kind| selected_mesh(kind).unwrap().triangles.len())
+            .map(|kind| kind.triangle_count().unwrap())
             .max()
             .unwrap();
         assert_eq!(sizes, (Ok(expected), Ok(expected)));
@@ -3409,6 +3548,57 @@ mod tests {
                 render_selected_viewmodel_gpu(kind, ViewmodelPose::default(), &mut buffer).unwrap();
             assert_eq!(count, mesh.triangles.len());
             assert!(buffer.iter().all(|v| v.is_finite()));
+        }
+    }
+
+    #[test]
+    fn pistol_animations_track_the_authored_magazine_and_slide_contacts() {
+        for kind in [ViewmodelKind::Makarov, ViewmodelKind::DesertEagle] {
+            let mesh = selected_mesh(kind).unwrap();
+            let rig = mesh.pistol_rig.unwrap();
+            let check_contact = |actual: [f32; 3], expected: [f32; 3]| {
+                for axis in 0..3 {
+                    assert!((actual[axis] - expected[axis]).abs() < 0.0001);
+                }
+            };
+            for progress in [0.0, 1.0] {
+                check_contact(animate_mesh_support_paw(rig.rest, progress, mesh), rig.rest);
+                check_contact(
+                    animate_mesh_magazine(rig.magazine_contact, progress, mesh),
+                    rig.magazine_contact,
+                );
+            }
+            let progress = 0.32;
+            let magazine = animate_mesh_magazine(rig.magazine_contact, progress, mesh);
+            assert!(magazine[1] < rig.magazine_contact[1]);
+            check_contact(animate_mesh_support_paw(rig.rest, progress, mesh), magazine);
+            let progress = 0.86;
+            let slide = animate_mesh_bolt(
+                rig.slide_contact,
+                ViewmodelPose {
+                    reload_progress: progress,
+                    ..ViewmodelPose::default()
+                },
+                mesh,
+            );
+            assert!(slide[0] < rig.slide_contact[0]);
+            check_contact(animate_mesh_support_paw(rig.rest, progress, mesh), slide);
+            let firing = animate_mesh_bolt(
+                rig.slide_contact,
+                ViewmodelPose {
+                    bolt_cycle: 0.5,
+                    ..ViewmodelPose::default()
+                },
+                mesh,
+            );
+            assert!(firing[0] < rig.slide_contact[0]);
+        }
+        for kind in [
+            ViewmodelKind::Ak102,
+            ViewmodelKind::Saiga12,
+            ViewmodelKind::Mk14,
+        ] {
+            assert!(selected_mesh(kind).unwrap().pistol_rig.is_none());
         }
     }
 

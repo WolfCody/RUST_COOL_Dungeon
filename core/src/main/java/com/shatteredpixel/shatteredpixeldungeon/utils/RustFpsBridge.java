@@ -32,6 +32,7 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int BACKPACK_ITEMS_START = BACKPACK_DATA_START;
     public static final int BACKPACK_ITEM_STRIDE = 3;
     public static final int MAX_BACKPACK_ITEMS = 32;
+    public static final int JACK_THE_RIPPER = 5;
     public static final int ACTIVE_WEAPON = BACKPACK_DATA_START + MAX_BACKPACK_ITEMS * BACKPACK_ITEM_STRIDE;
     /** Smoothed player foot elevation; the GLES camera adds the calibrated 0.55 bodycam height. */
     public static final int PLAYER_FLOOR_HEIGHT = ACTIVE_WEAPON + 1;
@@ -106,11 +107,17 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int LIFT_HEIGHT = LIFT_ACTION + 1;
     public static final int LIFT_GATE = LIFT_HEIGHT + 1;
     public static final int COUNTER_STREAK = LIFT_GATE + 1;
-    public static final int DEBRIS_COUNT = COUNTER_STREAK + 1;
+    public static final int EXTRA_AUDIO_FLAGS = COUNTER_STREAK + 1;
+    public static final int PISTOL_AUDIO_FLAGS = EXTRA_AUDIO_FLAGS;
+    public static final int DEBRIS_COUNT = EXTRA_AUDIO_FLAGS + 1;
     public static final int DEBRIS_START = DEBRIS_COUNT + 1;
     public static final int DEBRIS_STRIDE = 6;
     public static final int DEBRIS_CAPACITY = 24;
-    public static final int STATE_FLOATS = DEBRIS_START + DEBRIS_STRIDE * DEBRIS_CAPACITY;
+    /** [count, life] and one XYZ per contact immediately after the live debris records. */
+    public static final int PELLET_FX_HEADER = 2;
+    public static final int PELLET_FX_STRIDE = 3;
+    public static final int MAX_PELLET_IMPACTS = 10;
+    public static final int STATE_FLOATS = DEBRIS_START + DEBRIS_STRIDE * DEBRIS_CAPACITY + PELLET_FX_HEADER + MAX_PELLET_IMPACTS * PELLET_FX_STRIDE;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
@@ -162,6 +169,7 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int EVENT_MK14_SHOT = 1024;
     public static final int EVENT_WEAPON_SWITCH = 2048;
     public static final int EVENT_MK14_RELOAD_END = 1 << 22;
+    public static final int EVENT_AK_GAME_REPORT = 1 << 23;
 
     public static final int BOLT_CYCLE = 449;
     public static final int MUZZLE_FLASH = 450;
@@ -170,8 +178,8 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int DOOR_PANEL_FLOAT_STRIDE = 6;
     /** Must match dungeon-render::viewmodel::MAX_VIEWMODEL_TRIANGLES. */
     public static final int MAX_VIEWMODEL_TRIANGLES = 8_192;
-    /** Three model-space floats follow the GPU vertices: the exact AK muzzle socket XYZ. */
-    public static final int GPU_VIEWMODEL_METADATA_FLOATS = 3;
+    /** Animated socket XYZ followed by ten column-major joint matrices. */
+    public static final int GPU_VIEWMODEL_METADATA_FLOATS = 3 + 10 * 16;
 
     public static volatile boolean profileFrames;
     private final boolean showProfile = SPDSettings.wolfProfiler();
@@ -216,7 +224,7 @@ public final class RustFpsBridge implements AutoCloseable {
         RuntimeDiagnostics.mark("RustFpsBridge: native viewmodel triangle count=" + triangleCount);
         if (triangleCount <= 0 || triangleCount > MAX_VIEWMODEL_TRIANGLES) {
             throw new IllegalStateException(
-                    "Rust AK-102/Saiga-12 + wolf-paw viewmodel triangle count is invalid: "
+                    "Rust viewmodel triangle count is invalid: "
                             + triangleCount + " (expected 1.." + MAX_VIEWMODEL_TRIANGLES + ")");
         }
 
@@ -630,6 +638,18 @@ public final class RustFpsBridge implements AutoCloseable {
         }
     }
 
+    /** Optional pistol bank: failure must not disable the existing native mixer. */
+    public boolean installNativePistolAudio(byte[][] samples) {
+        if (!nativeAudioAvailable || samples == null || samples.length != 6) return false;
+        try {
+            return nativeInstallPistolAudio(samples[0], samples[1], samples[2],
+                    samples[3], samples[4], samples[5]);
+        } catch (LinkageError | RuntimeException error) {
+            if (Gdx.app != null) Gdx.app.error("RustFpsBridge", "Optional pistol audio unavailable", error);
+            return false;
+        }
+    }
+
     /** Refresh Kira's listener independently from one-shot sound events. */
     public void updateNativeAudioListenerPose(float playerX, float playerY, float playerYaw) {
         if (!nativeAudioAvailable) {
@@ -725,6 +745,8 @@ public final class RustFpsBridge implements AutoCloseable {
             byte[] shotgunCasing, byte[] footstepOne, byte[] footstepTwo, byte[] footstepThree,
             byte[] footstepFour, byte[] footstepFive, byte[] footstepSix,
             byte[] reload, byte[] mechanicalClick);
+    private static native boolean nativeInstallPistolAudio(byte[] pm, byte[] reload,
+            byte[] de, byte[] alternate, byte[] last, byte[] slide);
     private static native boolean nativeInstallCc0WeaponAudioV3(byte[] report, byte[] alternate, byte[] switchCue, byte[] mechanical);
     private static native void nativeUpdateAudioAcousticGrid(
             int width, int height, boolean[] solid);

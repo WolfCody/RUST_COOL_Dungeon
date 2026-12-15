@@ -19,6 +19,7 @@ mod gallery;
 mod owner_art;
 mod rooftop;
 mod stairs;
+mod statue;
 mod surface_car;
 mod surface_inn;
 mod town;
@@ -1299,6 +1300,8 @@ fn append_environment_prop(
     depth: i32,
 ) -> Result<(), WorldMeshError> {
     match tile {
+        // Palace statues are dwarf sculptures, not blocks with a tile graphic.
+        25 | 26 if (16..=20).contains(&depth) => statue::append_dwarf(vertices, x, y, floor),
         // Sewers use both regional decoration variants for storage barrels.
         33 | 34 if (1..=5).contains(&depth) => append_profile(
             vertices,

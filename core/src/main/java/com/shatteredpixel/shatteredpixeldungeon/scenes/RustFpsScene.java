@@ -1,4 +1,5 @@
 package com.shatteredpixel.shatteredpixeldungeon.scenes;
+import com.watabou.noosa.Gizmo;
 import com.shatteredpixel.shatteredpixeldungeon.QuickSlot;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.files.FileHandle;
@@ -24,6 +25,8 @@ import com.shatteredpixel.shatteredpixeldungeon.items.Gold;
 import com.shatteredpixel.shatteredpixeldungeon.items.food.Food;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
+import com.shatteredpixel.shatteredpixeldungeon.items.artifacts.DriedRose;
+import com.shatteredpixel.shatteredpixeldungeon.items.artifacts.AlchemistsToolkit;
 import com.shatteredpixel.shatteredpixeldungeon.items.keys.Key;
 import com.shatteredpixel.shatteredpixeldungeon.journal.Notes;
 import com.shatteredpixel.shatteredpixeldungeon.items.bags.Bag;
@@ -35,7 +38,6 @@ import com.shatteredpixel.shatteredpixeldungeon.items.KindOfWeapon;
 import com.shatteredpixel.shatteredpixeldungeon.items.KindofMisc;
 import com.shatteredpixel.shatteredpixeldungeon.items.armor.Armor;
 import com.shatteredpixel.shatteredpixeldungeon.GamesInProgress;
-import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.AscensionChallenge;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Buff;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Cripple;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Degrade;
@@ -51,6 +53,11 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Ghoul;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Tengu;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.DM300;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.DwarfKing;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Goo;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.YogDzewa;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.YogFist;
+import com.shatteredpixel.shatteredpixeldungeon.levels.SewerBossLevel;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Pylon;
 import com.shatteredpixel.shatteredpixeldungeon.levels.CavesBossLevel;
 import com.shatteredpixel.shatteredpixeldungeon.levels.PrisonBossLevel;
@@ -60,10 +67,12 @@ import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
 import com.shatteredpixel.shatteredpixeldungeon.levels.features.Chasm;
 import com.shatteredpixel.shatteredpixeldungeon.levels.SurfaceTownLevel;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.Shopkeeper;
+import com.shatteredpixel.shatteredpixeldungeon.ui.Window;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.TownResident;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.TownServices;
 import com.shatteredpixel.shatteredpixeldungeon.utils.TownJukebox;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RoseQuest;
+import com.shatteredpixel.shatteredpixeldungeon.windows.WndOptions;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndRoseVignette;
 import com.shatteredpixel.shatteredpixeldungeon.levels.SewerLevel;
 import com.shatteredpixel.shatteredpixeldungeon.levels.VaultLevel;
@@ -78,6 +87,9 @@ import com.shatteredpixel.shatteredpixeldungeon.Chrome;
 import com.shatteredpixel.shatteredpixeldungeon.ShatteredPixelDungeon;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.HeroSprite;
+import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
+import com.shatteredpixel.shatteredpixeldungeon.Assets;
+import com.shatteredpixel.shatteredpixeldungeon.items.weapon.AK102;
 import com.shatteredpixel.shatteredpixeldungeon.ui.StyledButton;
 import com.shatteredpixel.shatteredpixeldungeon.ui.RenderedTextBlock;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
@@ -102,6 +114,47 @@ public final class RustFpsScene extends PixelScene {
     private static final float[] NO_ENEMY_ROLLS = new float[0];
     private static final float MOVE_RADIUS = 58.0f;
     private static FpsLevelSnapshot pendingLevelSnapshot;
+    private boolean openingAlchemy;
+    private AlchemyPause returningFromAlchemy;
+
+    /** The stock alchemy view borrows no live 3D renderer, only parks the Rust run. */
+    static final class AlchemyPause implements AutoCloseable {
+        final FpsLevelSnapshot floor;
+        final Hero hero;
+        final RustFpsBridge bridge;
+        final java.util.BitSet clearedShelves;
+        final int lastCleared;
+        final int kills;
+        final float bossTickSeconds;
+        final float kingActionTicks;
+        final float yogActionTicks;
+
+        AlchemyPause(RustFpsScene fps) {
+            floor = fps.activeLevelSnapshot;
+            hero = Dungeon.hero;
+            bridge = fps.bridge;
+            clearedShelves = (java.util.BitSet)fps.clearedShelves.clone();
+            lastCleared = fps.lastCleared;
+            kills = fps.confirmedKills;
+            bossTickSeconds = fps.bossTickSeconds;
+            kingActionTicks = fps.kingActionTicks;
+            yogActionTicks = fps.yogActionTicks;
+        }
+
+        boolean isCurrentFloor() {
+            return hero == Dungeon.hero && hero != null && hero.isAlive()
+                    && floor != null && floor.isCurrentFloor();
+        }
+
+        @Override
+        public void close() {
+            bridge.close();
+        }
+    }
+
+    void retainAlchemySession(AlchemyPause pause) {
+        returningFromAlchemy = pause;
+    }
     private static RustFpsScene activeCampaignScene;
     private boolean radioShopOpen;
     private boolean surfaceShopOpen;
@@ -129,6 +182,11 @@ public final class RustFpsScene extends PixelScene {
     private FpsAudio audio;
     private FpsFrameLayer frameLayer;
     private WndRoseVignette reunionVignette;
+    private WndOptions ascensionPrompt;
+
+    private boolean ascensionPromptOpen() {
+        return ascensionPrompt != null && ascensionPrompt.parent == this;
+    }
     private int diagnosticFrames;
     private boolean hasValidFpsFrame;
 
@@ -138,8 +196,10 @@ public final class RustFpsScene extends PixelScene {
         }
     }
     private RenderedTextBlock interactionLabel;
+    private RenderedTextBlock jackReadout;
     // Noosa system font supports Cyrillic and other scripts; the GPU HUD font is ASCII only.
     private final RenderedTextBlock[] overlayLabels = new RenderedTextBlock[8];
+    private final RenderedTextBlock[] packLabels = new RenderedTextBlock[FpsHudLayout.PackLayout.MAX_ROWS + 2];
     private boolean alphaCreditVisible;
     private FpsTouchInput touchInput;
 
@@ -174,6 +234,9 @@ public final class RustFpsScene extends PixelScene {
     private boolean weaponSwitchPressed;
     private boolean flashlightTogglePressed;
     private boolean interactPressed;
+    private boolean campaignDialogue;
+    private boolean campaignDialogueReady;
+    private boolean campaignDialogueQuietFrame;
     private boolean leanLeftHeld;
     private boolean leanRightHeld;
     private boolean inventoryOpen;
@@ -182,11 +245,17 @@ public final class RustFpsScene extends PixelScene {
     private final FpsCampaignPickup campaignPickup = new FpsCampaignPickup();
     private Bag backpackView;
     private final java.util.ArrayList<Bag> backpackBagStack = new java.util.ArrayList<>();
-    private int selectedBackpackIndex = -1;
+    private Item selectedBackpackReference;
     private String backpackStatus = "SELECT AN ITEM";
     private Item assigningQuickSlotItem;
     private String fpsHudFeedback;
     private float fpsHudFeedbackSeconds;
+    private float bossTickSeconds;
+    private float kingActionTicks;
+    private float yogActionTicks;
+    private boolean bossRayWarning;
+    private boolean bossRayDanger;
+    private boolean gooChargeWarning;
     // Short-lived tactical HUD feedback; gameplay state remains Rust-authoritative.
     private float previousHudHp = -1.0f;
     private final float[] previousEnemyHp = new float[RustFpsBridge.MAX_ENEMIES];
@@ -361,6 +430,7 @@ public final class RustFpsScene extends PixelScene {
 
     private void hideOverlayLabels() {
         for (RenderedTextBlock label : overlayLabels) if (label != null) label.visible = false;
+        for (RenderedTextBlock label : packLabels) if (label != null) label.visible = false;
     }
 
     private void positionOverlayLabel(int index, String value, FpsHudLayout.Rect rect) {
@@ -374,6 +444,18 @@ public final class RustFpsScene extends PixelScene {
         label.align(RenderedTextBlock.CENTER_ALIGN);
         label.setPos(rect.x(width) + (rect.w(width) - label.width()) * 0.5f,
                 rect.top * height + (rect.h(height) - label.height()) * 0.5f);
+        label.visible = true;
+    }
+
+    private void positionPackLabel(int index, String value, FpsHudLayout.Rect rect) {
+        RenderedTextBlock label = packLabels[index];
+        if (label == null || Camera.main == null) return;
+        float width = Camera.main.width, height = Camera.main.height;
+        int maxWidth = Math.max(1, (int)(rect.w(width) - 2f));
+        if (!value.equals(label.text())) label.text(value, maxWidth);
+        else label.maxWidth(maxWidth);
+        label.align(RenderedTextBlock.LEFT_ALIGN);
+        label.setPos(rect.x(width), rect.top * height);
         label.visible = true;
     }
 
@@ -629,6 +711,22 @@ public final class RustFpsScene extends PixelScene {
         return true;
     }
 
+    private void restoreAlchemyPause(AlchemyPause paused) {
+        activeLevelSnapshot = paused.floor;
+        bridge = paused.bridge;
+        clearedShelves.or(paused.clearedShelves);
+        lastCleared = paused.lastCleared;
+        confirmedKills = paused.kills;
+        bossTickSeconds = paused.bossTickSeconds;
+        kingActionTicks = paused.kingActionTicks;
+        yogActionTicks = paused.yogActionTicks;
+        bridge.resetClock();
+        float[] state = bridge.state();
+        // Recipes may leave output on the floor when inventory is full.
+        syncCampaignChangesToRust(state[RustFpsBridge.PLAYER_X],
+                state[RustFpsBridge.PLAYER_Y]);
+    }
+
     @Override
     public void create() {
         com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.create: begin");
@@ -654,13 +752,25 @@ public final class RustFpsScene extends PixelScene {
             parryLabels = new String[] { townText("parry"), townText("now"),
                     townText("perfect"), counter, counter, townText("cooldown") };
         }
+        AlchemyPause paused = returningFromAlchemy;
+        returningFromAlchemy = null;
         activeLevelSnapshot = pendingLevelSnapshot;
         pendingLevelSnapshot = null;
         com.watabou.utils.RuntimeDiagnostics.mark("RustFpsScene.create: constructing RustFpsBridge");
-        bridge = new RustFpsBridge(activeLevelSnapshot);
         clearedShelves.clear();
         lastCleared = 0;
-        if (live && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
+        boolean resumedAlchemy = paused != null && paused.isCurrentFloor();
+        if (resumedAlchemy) {
+            restoreAlchemyPause(paused);
+        } else {
+            if (paused != null) {
+                paused.close();
+                // The floor changed outside alchemy; never reuse its old handle.
+                activeLevelSnapshot = FpsLevelSnapshot.captureCurrentFloor();
+            }
+            bridge = new RustFpsBridge(activeLevelSnapshot);
+        }
+        if (!resumedAlchemy && live && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
                 && Dungeon.level instanceof SurfaceTownLevel) {
             int saved = ((SurfaceTownLevel) Dungeon.level).fpsShelfMask();
             if (saved != 0) {
@@ -696,10 +806,12 @@ public final class RustFpsScene extends PixelScene {
         }
         if (activeLevelSnapshot != null) {
             activeCampaignScene = this;
-            lastCampaignWorldX = activeLevelSnapshot.playerX;
-            lastCampaignWorldY = activeLevelSnapshot.playerY;
+            lastCampaignWorldX = resumedAlchemy ? bridge.state()[RustFpsBridge.PLAYER_X] : activeLevelSnapshot.playerX;
+            lastCampaignWorldY = resumedAlchemy ? bridge.state()[RustFpsBridge.PLAYER_Y] : activeLevelSnapshot.playerY;
             campaignPositionInitialized = true;
-            if (Dungeon.level instanceof PrisonBossLevel || Dungeon.level instanceof CavesBossLevel) {
+            if (Dungeon.level instanceof PrisonBossLevel || Dungeon.level instanceof CavesBossLevel
+                    || activeLevelSnapshot.reservedGhostBoss != null
+                    || FpsLevelSnapshot.usesDynamicBossRoster(Dungeon.level)) {
                 // Hide reserved bosses and inactive pylons until the original encounter spawns/activates them.
                 syncCampaignChangesToRust(lastCampaignWorldX, lastCampaignWorldY);
             }
@@ -722,6 +834,11 @@ public final class RustFpsScene extends PixelScene {
         interactionLabel.hardlight(0xE6D9C2);
         interactionLabel.camera = Camera.main;
         add(interactionLabel);
+        jackReadout = PixelScene.renderTextBlock("", 6);
+        jackReadout.camera = Camera.main;
+        jackReadout.hardlight(0xEDC191);
+        jackReadout.visible = false;
+        add(jackReadout);
         for (int i = 0; i < overlayLabels.length; i++) {
             RenderedTextBlock label = PixelScene.renderTextBlock("", 5);
             label.camera = Camera.main;
@@ -729,6 +846,15 @@ public final class RustFpsScene extends PixelScene {
             label.align(RenderedTextBlock.CENTER_ALIGN);
             label.visible = false;
             overlayLabels[i] = label;
+            add(label);
+        }
+
+        for (int i = 0; i < packLabels.length; i++) {
+            RenderedTextBlock label = PixelScene.renderTextBlock("", 5);
+            label.camera = Camera.main;
+            label.hardlight(0xE6D9C2);
+            label.visible = false;
+            packLabels[i] = label;
             add(label);
         }
 
@@ -805,7 +931,7 @@ public final class RustFpsScene extends PixelScene {
             backpackView = Dungeon.hero != null && Dungeon.hero.belongings != null
                     ? Dungeon.hero.belongings.backpack : null;
             backpackBagStack.clear();
-            selectedBackpackIndex = -1;
+            selectedBackpackReference = null;
             backpackScrollOffset = 0;
             backpackStatus = "SELECT AN ITEM";
             backpackFloorKeys = 0;
@@ -817,7 +943,7 @@ public final class RustFpsScene extends PixelScene {
         } else {
             backpackBagStack.clear();
             backpackView = null;
-            selectedBackpackIndex = -1;
+            selectedBackpackReference = null;
         }
         clearInputState();
     }
@@ -944,6 +1070,21 @@ public final class RustFpsScene extends PixelScene {
                         campaignContentChanged = true;
                         continue;
                     }
+                }
+                if (mob instanceof Goo || mob instanceof DwarfKing
+                        || mob instanceof YogDzewa || mob instanceof YogFist) {
+                    int oldCell = nearestCampaignWalkableCell(state[base], state[base + 1]);
+                    if (oldCell >= 0) mob.pos = oldCell;
+                    int damage = mob.HP - restoredMobHp;
+                    if (damage > 0) {
+                        if (mob instanceof Goo && !Dungeon.level.locked) mob.notice();
+                        mob.damage(damage, hero);
+                        if (!mob.isAlive() && !Dungeon.level.mobs.contains(mob)) {
+                            dropFpsSalvageGold(mob, oldCell >= 0 ? oldCell : mob.pos);
+                        }
+                        campaignContentChanged = true;
+                    }
+                    continue;
                 }
                 if (state[base + 3] < 0.5f || restoredMobHp <= 0) {
                     int deathCell = mob.pos;
@@ -1246,7 +1387,64 @@ public final class RustFpsScene extends PixelScene {
         }
     }
 
-    /** Transfer all changes made by the original Level callbacks back to Rust. */
+    // One legacy encounter tick per active second, independent of frame
+    // rate. Do not run the normal actor queue or advance it behind a modal.
+    private boolean tickCampaignBoss(float seconds) {
+        Level level = Dungeon.level;
+        if (!(level instanceof SewerBossLevel) && !FpsLevelSnapshot.usesDynamicBossRoster(level)) return false;
+        if (!level.locked || !Dungeon.hero.isAlive()) {
+            kingActionTicks = yogActionTicks = 0f;
+            if (!(level instanceof SewerBossLevel)) bossTickSeconds = 0f;
+            bossRayWarning = bossRayDanger = gooChargeWarning = false;
+            if (!(level instanceof SewerBossLevel) || !Dungeon.hero.isAlive()) return false;
+        }
+        bossTickSeconds += Math.max(0f, Math.min(0.1f, seconds));
+        if (bossTickSeconds < 1f) return false;
+        bossTickSeconds -= 1f;
+        boolean changed = false;
+        // Scripts can add or remove actors while iterating the stable snapshot.
+        for (Mob mob : new java.util.ArrayList<>(level.mobs)) {
+            if (!mob.isAlive() || !level.mobs.contains(mob) || !Dungeon.hero.isAlive()) continue;
+            if (mob instanceof DwarfKing) {
+                DwarfKing king = (DwarfKing) mob;
+                king.tickEffectsForFps();
+                kingActionTicks -= 1f;
+                if (king.isAlive() && kingActionTicks <= 0f) kingActionTicks = king.actForFps();
+                changed = true;
+            } else if (mob instanceof DwarfKing.DKGhoul) {
+                for (Ghoul.GhoulLifeLink link : mob.buffs(Ghoul.GhoulLifeLink.class)) {
+                    com.shatteredpixel.shatteredpixeldungeon.actors.Actor.FpsTurnState scheduler
+                            = link.captureFpsTurnState();
+                    try {
+                        link.act();
+                    } finally {
+                        link.restoreFpsTurnState(scheduler);
+                    }
+                    changed = true;
+                }
+            } else if (mob instanceof YogDzewa) {
+                YogDzewa yog = (YogDzewa) mob;
+                yogActionTicks -= 1f;
+                if (yogActionTicks <= 0f) yogActionTicks = yog.actForFps();
+                changed = true;
+            } else if (mob instanceof YogFist) {
+                ((YogFist) mob).actEffectsForFps();
+                changed = true;
+            } else if (mob instanceof Goo) {
+                Goo goo = (Goo) mob;
+                level.updateFieldOfView(Dungeon.hero, level.heroFOV);
+                if (level.heroFOV[goo.pos] && !level.locked) goo.notice();
+                if (level.locked) {
+                    goo.actForFps();
+                    gooChargeWarning = goo.fpsCharging();
+                    changed = true;
+                }
+            }
+        }
+        return changed;
+    }
+
+        /** Transfer all changes made by the original Level callbacks back to Rust. */
     private void syncCampaignChangesToRust(float playerX, float playerY) {
         if (bridge == null || activeLevelSnapshot == null
                 || !activeLevelSnapshot.isCurrentFloor() || Dungeon.hero == null) {
@@ -1255,6 +1453,7 @@ public final class RustFpsScene extends PixelScene {
         int[] tileTypes = activeLevelSnapshot.captureCurrentTileTypes();
         boolean[] solid = activeLevelSnapshot.captureCurrentSolid();
         boolean[][] ballisticaFlags = activeLevelSnapshot.captureCurrentBallisticaFlags();
+        activeLevelSnapshot.refreshBossRoster();
         int[] staticOccupiedCells = activeLevelSnapshot.captureCurrentStaticOccupiedCells();
         int[] enemyData = activeLevelSnapshot.captureCurrentEnemyData();
         int[] itemData = activeLevelSnapshot.captureCurrentItemData();
@@ -1309,6 +1508,7 @@ public final class RustFpsScene extends PixelScene {
     private static final int INTERACTION_DUNGEON_UI = 10;
     private static final int INTERACTION_DARTS = 11;
     private static final int INTERACTION_SHELF = 14;
+    private static final int INTERACTION_ALCHEMY = 15;
     private static final int INTERACTION_LIFT = 13;
     private static final int INTERACTION_JUKEBOX = 12;
 
@@ -1364,6 +1564,8 @@ public final class RustFpsScene extends PixelScene {
         int facing = bridge == null ? -1 : bridge.facingCell();
         FpsInteractionTarget key = reachableKeyTarget(facing);
         if (key != null) return key;
+        Item underfoot = campaignPickup.select(Dungeon.level.heaps.get(Dungeon.hero.pos));
+        if (underfoot instanceof DriedRose.Petal) return pickupTarget(Dungeon.hero.pos, underfoot);
         int shelf = (int)state[RustFpsBridge.GROCERY_ACTION];
         if (live && shelf > 0) {
             return new FpsInteractionTarget(shelf, INTERACTION_SHELF, townText("shelf"), null);
@@ -1398,7 +1600,8 @@ public final class RustFpsScene extends PixelScene {
 
     private FpsInteractionTarget pickupTarget(int cell, Item item) {
         return new FpsInteractionTarget(cell, INTERACTION_PICKUP,
-                Messages.get(RustFpsScene.class, item instanceof Key ? "take_key" : "take_item"),
+                Messages.get(RustFpsScene.class, item instanceof Key ? "take_key"
+                        : item instanceof DriedRose.Petal ? "take_petal" : "take_item"),
                 null, null, item);
     }
 
@@ -1451,6 +1654,10 @@ public final class RustFpsScene extends PixelScene {
         }
 
         int terrain = level.map[cell];
+        if (terrain == Terrain.ALCHEMY && alchemyVesselReachable(cell)) {
+            return new FpsInteractionTarget(cell, INTERACTION_ALCHEMY,
+                    Messages.get(RustFpsScene.class, "brew"), null);
+        }
         if ((terrain == Terrain.LOCKED_DOOR || terrain == Terrain.HERO_LKD_DR
                 || terrain == Terrain.CRYSTAL_DOOR || terrain == Terrain.LOCKED_EXIT)
                 && Dungeon.hero.canUnlockDoorForFps(cell)) {
@@ -1558,7 +1765,7 @@ public final class RustFpsScene extends PixelScene {
         }
 
         if (target.kind == INTERACTION_DUNGEON_UI) {
-            return openLegacyDungeonInteraction(target);
+            return openCampaignDialogue(target);
         }
         if (target.kind == INTERACTION_JUKEBOX) {
             if (townJukebox == null || !townJukebox.reachable(target.cell, Dungeon.hero.pos)) return false;
@@ -1650,42 +1857,112 @@ public final class RustFpsScene extends PixelScene {
             return unlocked;
         }
 
+        if (target.kind == INTERACTION_ALCHEMY) {
+            return openCampaignAlchemy(target.cell);
+        }
         if (target.kind == INTERACTION_TRANSITION) {
             return activateCampaignTransition(target.cell);
         }
         return false;
     }
 
-    private boolean openLegacyDungeonInteraction(FpsInteractionTarget target) {
+    private boolean alchemyVesselReachable(int cell) {
+        Level floor = Dungeon.level;
+        Hero hero = Dungeon.hero;
+        return activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
+                && floor != null && hero != null && hero.isAlive()
+                && cell >= 0 && cell < floor.length() && floor.map[cell] == Terrain.ALCHEMY
+                && floor.distance(hero.pos, cell) <= 1;
+    }
+
+    private boolean openCampaignAlchemy(int cell) {
+        if (bridge == null || campaignDialogue || Game.switchingScene() || !alchemyVesselReachable(cell)
+                || bridge.facingCell() != cell || bridge.state()[RustFpsBridge.PLAYER_GROUNDED] < 0.5f
+                || bridge.state()[RustFpsBridge.PLAYER_ALIVE] < 0.5f) {
+            return false;
+        }
+        AlchemistsToolkit.kitEnergy kit = Dungeon.hero.buff(AlchemistsToolkit.kitEnergy.class);
+        if (kit != null && kit.isCursed()) {
+            showFpsHudFeedback(Messages.get(AlchemistsToolkit.class, "cursed"));
+            return false;
+        }
+        clearInputState();
+        positionInteractionLabel(null);
+        syncCampaignStateBack();
+        openingAlchemy = true;
+        AlchemyScene.clearToolkit();
+        ShatteredPixelDungeon.switchNoFade(AlchemyScene.class);
+        return true;
+    }
+
+    void parkAlchemySession(com.watabou.noosa.Scene next) {
+        if (openingAlchemy && next instanceof AlchemyScene && bridge != null
+                && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()) {
+            ((AlchemyScene) next).retainFpsSession(new AlchemyPause(this));
+            bridge = null;
+        }
+    }
+
+    private boolean openCampaignDialogue(FpsInteractionTarget target) {
         FpsDungeonInteraction interaction = target.dungeonInteraction;
-        if (bridge == null || interaction == null || Game.switchingScene()
+        if (bridge == null || interaction == null || campaignDialogue || Game.switchingScene()
                 || (target.cell != Dungeon.hero.pos && target.cell != bridge.facingCell())
                 || !interaction.stillValid()) {
             return false;
         }
-
-        // Original quest and trade windows need the actual 2D UI and actor
-        // scene. The same campaign stays loaded; returning creates a fresh FPS
-        // roster so a newly spawned quest enemy is available in 3D.
-        syncCampaignStateBack();
-        if (!interaction.stillValid()) {
-            campaignStateSynced = false;
+        clearInputState();
+        positionInteractionLabel(null);
+        Dungeon.hero.interrupt();
+        campaignDialogue = true;
+        campaignDialogueReady = false;
+        campaignDialogueQuietFrame = false;
+        if (!interaction.open(activeLevelSnapshot.reservedGhostBoss)) {
+            campaignDialogue = false;
             return false;
         }
-        clearInputState();
-        Dungeon.hero.interrupt();
-        RustGameModeBridge.leaveFpsMode();
-        ShatteredPixelDungeon.switchNoFade(GameScene.class, new Game.SceneChangeCallback() {
-            @Override public void beforeCreate() {}
-
-            @Override public void afterCreate() {
-                if (!Game.switchingScene() && GameScene.isGameSceneActive()
-                        && Game.scene() instanceof GameScene) {
-                    ((GameScene)Game.scene()).startFpsDungeonInteraction(interaction);
-                }
-            }
-        });
+        // NPCs schedule their original callbacks on the render queue. Keep input
+        // locked until those callbacks have had a chance to attach a window.
+        Game.runOnRenderThread(() -> campaignDialogueReady = true);
         return true;
+    }
+
+    public static boolean isCampaignDialogueOpen() {
+        return activeCampaignScene != null && activeCampaignScene.campaignDialogue
+                && Game.scene() == activeCampaignScene;
+    }
+
+    static boolean showCampaignWindow(Window window) {
+        if (!isCampaignDialogueOpen()) return false;
+        RustFpsScene fps = (RustFpsScene)Game.scene();
+        if (Game.switchingScene()) {
+            window.destroy();
+        } else {
+            window.styleForFpsDialogue();
+            fps.addToFront(window);
+            fps.campaignDialogueQuietFrame = false;
+        }
+        return true;
+    }
+
+    /** Keep the camera, movement and Rust combat paused through nested quest/trade windows. */
+    private void updateCampaignDialogue() {
+        if (!campaignDialogue || !campaignDialogueReady) return;
+        for (Gizmo member : members) {
+            if (member instanceof Window) {
+                campaignDialogueQuietFrame = false;
+                return;
+            }
+        }
+        // E.g. closing the first Imp page schedules a second page for the next frame.
+        if (!campaignDialogueQuietFrame) {
+            campaignDialogueQuietFrame = true;
+            return;
+        }
+        campaignDialogue = false;
+        clearInputState();
+        bridge.resetClock();
+        float[] state = bridge.state();
+        syncCampaignChangesToRust(state[RustFpsBridge.PLAYER_X], state[RustFpsBridge.PLAYER_Y]);
     }
 
     private void openSelectedQuickSlotBag(Bag bag) {
@@ -1696,7 +1973,7 @@ public final class RustFpsScene extends PixelScene {
         }
         backpackBagStack.add(backpackView);
         backpackView = bag;
-        selectedBackpackIndex = -1;
+        selectedBackpackReference = null;
         backpackScrollOffset = 0;
         assigningQuickSlotItem = null;
         clearInputState();
@@ -1796,7 +2073,7 @@ public final class RustFpsScene extends PixelScene {
     }
 
     private boolean assignSelectedItemToQuickSlot(int slot) {
-        Item item = selectedBackpackItem();
+        Item item = assigningQuickSlotItem;
         if (slot < 0 || slot >= QuickSlot.SIZE || item == null
                 || Dungeon.hero == null || Dungeon.hero.belongings == null
                 || !isCampaignItemOwned(item)) {
@@ -1851,7 +2128,7 @@ public final class RustFpsScene extends PixelScene {
             backpackStatus = hero.belongings.backpack.contains(item)
                     ? "EQUIPMENT STORED IN FIELD PACK" : "EQUIPMENT DROPPED / PACK FULL";
             showFpsHudFeedback(backpackStatus);
-            selectedBackpackIndex = -1;
+            selectedBackpackReference = null;
             assigningQuickSlotItem = null;
             syncCampaignWorldAfterInventoryMutation();
             return true;
@@ -1929,7 +2206,7 @@ public final class RustFpsScene extends PixelScene {
             Dungeon.quickslot.setSlot(replacedQuickSlot, item);
         }
         Item.updateQuickslot();
-        selectedBackpackIndex = -1;
+        selectedBackpackReference = null;
         assigningQuickSlotItem = null;
         backpackStatus = "EQUIPPED: " + item.name().toUpperCase(java.util.Locale.ROOT);
         showFpsHudFeedback(backpackStatus);
@@ -1942,28 +2219,24 @@ public final class RustFpsScene extends PixelScene {
                 || Dungeon.level == null || backpackView == null) {
             return false;
         }
-        float uiScale = Math.max(1.0f, height / 360.0f);
-        float panelWidth = Math.min(width * 0.72f, 560.0f * uiScale);
-        float panelHeight = Math.min(height * FpsHudLayout.PACK_HEIGHT, 580.0f * uiScale);
-        float panelX = (width - panelWidth) * 0.5f;
-        float panelY = (height - panelHeight) * 0.5f;
+        FpsHudLayout.PackLayout pack = new FpsHudLayout.PackLayout(width, height);
+        float panelWidth = pack.width, panelHeight = pack.height;
+        float panelX = pack.x, panelY = pack.y;
         float bottomY = height - screenY;
         if (screenX < panelX || screenX > panelX + panelWidth
                 || bottomY < panelY || bottomY > panelY + panelHeight) {
             return false;
         }
 
-        float buttonY = panelY + panelHeight - 96.0f * uiScale;
-        float buttonHeight = 29.0f * uiScale;
-        if (bottomY >= buttonY && bottomY <= buttonY + buttonHeight) {
-            float relativeX = (screenX - panelX) / panelWidth;
-            if (relativeX < 0.20f) {
+        int action = pack.actionAt(screenX, bottomY);
+        if (action >= 0) {
+            if (action == 0) {
                 useSelectedBackpackItem();
-            } else if (relativeX < 0.40f) {
+            } else if (action == 1) {
                 equipSelectedBackpackItem();
-            } else if (relativeX < 0.60f) {
+            } else if (action == 2) {
                 dropSelectedBackpackItem();
-            } else if (relativeX < 0.80f) {
+            } else if (action == 3) {
                 Item selected = selectedBackpackItem();
                 if (selected == null || !isCampaignItemOwned(selected)) {
                     backpackStatus = "SELECT AN ITEM FIRST";
@@ -1976,7 +2249,7 @@ public final class RustFpsScene extends PixelScene {
                 openSelectedBackpackBag();
             } else if (!backpackBagStack.isEmpty()) {
                 backpackView = backpackBagStack.remove(backpackBagStack.size() - 1);
-                selectedBackpackIndex = -1;
+                selectedBackpackReference = null;
                 backpackScrollOffset = 0;
                 assigningQuickSlotItem = null;
                 backpackStatus = "RETURNED TO " + backpackView.name().toUpperCase(java.util.Locale.ROOT);
@@ -1985,20 +2258,17 @@ public final class RustFpsScene extends PixelScene {
                 assigningQuickSlotItem = null;
                 backpackBagStack.clear();
                 backpackView = null;
-                selectedBackpackIndex = -1;
+                selectedBackpackReference = null;
                 clearInputState();
                 backpackStatus = "FIELD PACK CLOSED";
             }
             return true;
         }
 
-        float rowHeight = 27.0f * uiScale;
-        float firstRowY = panelY + panelHeight - 126.0f * uiScale;
-        int row = (int)Math.floor((firstRowY + 17.0f * uiScale - bottomY) / rowHeight);
-        int index = backpackScrollOffset + row;
-        if (row >= 0 && index >= 0 && index < backpackDisplayCount()) {
-            selectedBackpackIndex = index;
+        int index = pack.rowAt(screenX, bottomY, backpackScrollOffset, backpackDisplayCount());
+        if (index >= 0) {
             Item selected = backpackDisplayItemAt(index);
+            selectedBackpackReference = selected;
             assigningQuickSlotItem = null;
             backpackStatus = selected == null ? "SELECT AN ITEM"
                     : selected instanceof TavernBottle ? ((TavernBottle)selected).label()
@@ -2009,11 +2279,11 @@ public final class RustFpsScene extends PixelScene {
     }
 
     private Item selectedBackpackItem() {
-        if (backpackView == null || selectedBackpackIndex < 0
-                || selectedBackpackIndex >= backpackDisplayCount()) {
-            return null;
-        }
-        return backpackDisplayItemAt(selectedBackpackIndex);
+        Item selected = selectedBackpackReference;
+        if (selected == null || backpackView == null || !isCampaignItemOwned(selected)) return null;
+        if (backpackView.items.contains(selected)
+                || (isRootBackpackView() && isCampaignGearEquipped(selected))) return selected;
+        return null;
     }
 
     private void useSelectedBackpackItem() {
@@ -2028,11 +2298,11 @@ public final class RustFpsScene extends PixelScene {
             setInventoryOpen(false);
         } else if (item instanceof RadioMedkit) {
             useRadioMedkitInternal((RadioMedkit)item);
-            selectedBackpackIndex = -1;
+            selectedBackpackReference = null;
             backpackStatus = radioShopStatus;
         } else if (item instanceof Food) {
             if (((Food)item).useForFps(Dungeon.hero)) {
-                selectedBackpackIndex = -1;
+                selectedBackpackReference = null;
                 Item.updateQuickslot();
                 backpackStatus = "FOOD CONSUMED";
                 showFpsHudFeedback(backpackStatus);
@@ -2084,7 +2354,7 @@ public final class RustFpsScene extends PixelScene {
         } else {
             backpackStatus = "ITEM DROPPED / PACK WAS FULL";
         }
-        selectedBackpackIndex = -1;
+        selectedBackpackReference = null;
         assigningQuickSlotItem = null;
         Item.updateQuickslot();
         syncCampaignWorldAfterInventoryMutation();
@@ -2099,7 +2369,7 @@ public final class RustFpsScene extends PixelScene {
         Bag bag = (Bag)item;
         backpackBagStack.add(backpackView);
         backpackView = bag;
-        selectedBackpackIndex = -1;
+        selectedBackpackReference = null;
         backpackScrollOffset = 0;
         assigningQuickSlotItem = null;
         backpackStatus = "OPENED " + bag.name().toUpperCase(java.util.Locale.ROOT);
@@ -2208,7 +2478,12 @@ public final class RustFpsScene extends PixelScene {
         syncCampaignStateBack();
         RustGameModeBridge.leaveFpsMode();
         if (activeLevelSnapshot != null) {
-            ShatteredPixelDungeon.switchNoFade(GameScene.class);
+            ShatteredPixelDungeon.switchNoFade(GameScene.class, new Game.SceneChangeCallback() {
+                @Override public void beforeCreate() {}
+                @Override public void afterCreate() {
+                    if (Game.scene() instanceof GameScene) ((GameScene)Game.scene()).showFpsReturnButton();
+                }
+            });
         } else {
             ShatteredPixelDungeon.switchNoFade(TitleScene.class);
         }
@@ -2217,7 +2492,17 @@ public final class RustFpsScene extends PixelScene {
     @Override
     public void update() {
         super.update();
-        if (reunionVignette != null || bridge == null || runtimeFailure != null) {
+        if (ascensionPromptOpen() || reunionVignette != null || bridge == null || runtimeFailure != null) {
+            return;
+        }
+
+        if (campaignDialogue) {
+            try {
+                updateCampaignDialogue();
+            } catch (RuntimeException error) {
+                runtimeFailure = error;
+                Gdx.app.error("RustFpsScene", "Campaign dialogue reconciliation failed", error);
+            }
             return;
         }
 
@@ -2357,6 +2642,7 @@ public final class RustFpsScene extends PixelScene {
                             activeLevelSnapshot.height, activeLevelSnapshot.solid);
                 }
                 audio.updateFrame((int)state[RustFpsBridge.EVENT_FLAGS],
+                        (int)state[RustFpsBridge.EXTRA_AUDIO_FLAGS],
                         state[RustFpsBridge.PLAYER_X],
                         state[RustFpsBridge.PLAYER_Y],
                         state[RustFpsBridge.PLAYER_YAW]);
@@ -2432,6 +2718,23 @@ public final class RustFpsScene extends PixelScene {
                     }
                 }
 
+                if (controlsAvailable && !inventoryOpen && !radioShopOpen
+                        && Dungeon.hero.isAlive() && !Game.switchingScene()) {
+                    campaignContentChanged |= tickCampaignBoss(Game.elapsed);
+                    if (Dungeon.level instanceof HallsBossLevel) {
+                        bossRayWarning = bossRayDanger = false;
+                        for (Mob mob : activeLevelSnapshot.enemyRefs) {
+                            if (mob instanceof YogDzewa && Dungeon.level.mobs.contains(mob)) {
+                                for (int tile : ((YogDzewa) mob).fpsTargetedCells()) {
+                                    bossRayWarning = true;
+                                    if (tile == Dungeon.hero.pos) bossRayDanger = true;
+                                }
+                                break;
+                            }
+                        }
+                    }
+                }
+
                 // A Rust kill invokes the original Mob.die hook above. Refresh
                 // Rust's heap/enemy snapshot even when the player did not enter
                 // another cell during this frame.
@@ -2446,7 +2749,7 @@ public final class RustFpsScene extends PixelScene {
                         && state[RustFpsBridge.PLAYER_GROUNDED] > 0.5f) {
                     FpsInteractionTarget target = currentInteractionTarget(state);
                     if (target != null && performFpsInteraction(target)) {
-                        if (target.kind == INTERACTION_DUNGEON_UI) return;
+                        if (target.kind == INTERACTION_DUNGEON_UI || target.kind == INTERACTION_ALCHEMY) return;
                         if (target.kind == INTERACTION_TRANSITION) {
                             if (bridge == null || launchFpsAfterGeneratedFloor) {
                                 return;
@@ -2558,10 +2861,7 @@ public final class RustFpsScene extends PixelScene {
                 int gate = transition.cell();
                 return gate >= 0 && gate < level.length() && level.map[gate] != Terrain.LOCKED_EXIT;
             case REGULAR_ENTRANCE:
-                // The final ascent asks for confirmation through a GameScene window.
-                return !(level instanceof HallsBossLevel
-                        && hero.belongings.getItem(Amulet.class) != null
-                        && hero.buff(AscensionChallenge.class) == null);
+                return true;
             case SURFACE:
                 // Surface is floor 0 unless the Amulet triggers the original victory ending.
                 return level instanceof SewerLevel;
@@ -2594,6 +2894,10 @@ public final class RustFpsScene extends PixelScene {
      * destination depth and the next floor's generated entrance.
      */
     private boolean activateCampaignTransition(int cell) {
+        return activateCampaignTransition(cell, null);
+    }
+
+    private boolean activateCampaignTransition(int cell, LevelTransition confirmedAscension) {
         Level level = Dungeon.level;
         Hero hero = Dungeon.hero;
         int width = level == null ? 0 : level.width();
@@ -2601,6 +2905,7 @@ public final class RustFpsScene extends PixelScene {
         long cellCount = (long)width * height;
         if (bridge == null || activeLevelSnapshot == null || level == null || hero == null
                 || !hero.isAlive() || level.locked || !activeLevelSnapshot.isCurrentFloor()
+                || (hasValidFpsFrame && bridge.state()[RustFpsBridge.PLAYER_GROUNDED] < 0.5f)
                 || width <= 0 || height <= 0 || cell < 0 || (long)cell >= cellCount) {
             return false;
         }
@@ -2633,6 +2938,27 @@ public final class RustFpsScene extends PixelScene {
         if (cell != facingCell && cell != currentCell) {
             return false;
         }
+        HallsBossLevel halls = level instanceof HallsBossLevel ? (HallsBossLevel)level : null;
+        boolean needsAscensionPrompt = halls != null
+                && halls.requiresAscensionConfirmation(hero, transition);
+        if (confirmedAscension != null && (confirmedAscension != transition || !needsAscensionPrompt)) {
+            return false;
+        }
+        if (needsAscensionPrompt && confirmedAscension == null) {
+            if (!ascensionPromptOpen()) {
+                clearInputState();
+                bridge.resetClock();
+                ascensionPrompt = HallsBossLevel.ascensionPrompt(() -> {
+                    if (Dungeon.hero == hero && Dungeon.level == level
+                            && Game.scene() == this && !Game.switchingScene()) {
+                        activateCampaignTransition(cell, transition);
+                    }
+                });
+                addToFront(ascensionPrompt);
+            }
+            return true;
+        }
+
         syncCampaignStateBack();
         if (!hero.isAlive() || !activeLevelSnapshot.isCurrentFloor()) {
             return false;
@@ -2677,7 +3003,10 @@ public final class RustFpsScene extends PixelScene {
         launchFpsAfterGeneratedFloor = transition.type != LevelTransition.Type.SURFACE
                 || hero.belongings.getItem(Amulet.class) == null
                 || RoseQuest.shouldVisitWidow(hero, transition);
-        if (!level.activateTransition(hero, transition)) {
+        boolean activated = confirmedAscension != null
+                ? halls.activateConfirmedAscension(hero, transition)
+                : level.activateTransition(hero, transition);
+        if (!activated) {
             launchFpsAfterGeneratedFloor = false;
             hero.pos = previousCell;
             if (GameScene.isGameSceneActive() && hero.sprite != null) {
@@ -2709,7 +3038,8 @@ public final class RustFpsScene extends PixelScene {
         private int leanLeftPointer = -1;
         private int leanRightPointer = -1;
         private int backpackScrollPointer = -1;
-        private float backpackScrollLastY;
+        private float backpackScrollLastY, backpackTouchStartX, backpackTouchStartY;
+        private boolean backpackDragged, backpackTouchInList;
 
         private void consumePointer(int pointer) {
             if (pointer >= 0 && pointer < consumedPointers.length) consumedPointers[pointer] = true;
@@ -2721,6 +3051,7 @@ public final class RustFpsScene extends PixelScene {
 
         @Override
         public boolean touchDown(int screenX, int screenY, int pointer, int button) {
+            if (campaignDialogue || ascensionPromptOpen()) return false;
             if (pointer < 0 || pointer >= MAX_POINTERS) return true;
             consumedPointers[pointer] = false;
             if (reunionVignette != null) {
@@ -2816,10 +3147,13 @@ public final class RustFpsScene extends PixelScene {
                 return true;
             }
             if (inventoryOpen) {
-                boolean inside = handleBackpackTap(screenX, screenY, width, height);
-                if (inside && backpackScrollPointer == -1) {
+                if (backpackScrollPointer == -1) {
+                    FpsHudLayout.PackLayout pack = new FpsHudLayout.PackLayout(width, height);
                     backpackScrollPointer = pointer;
-                    backpackScrollLastY = screenY;
+                    backpackScrollLastY = backpackTouchStartY = screenY;
+                    backpackTouchStartX = screenX;
+                    backpackDragged = false;
+                    backpackTouchInList = pack.inList(screenX, height - screenY);
                 }
                 consumePointer(pointer);
                 return true;
@@ -2927,6 +3261,7 @@ public final class RustFpsScene extends PixelScene {
 
         @Override
         public boolean touchDragged(int screenX, int screenY, int pointer) {
+            if (campaignDialogue || ascensionPromptOpen()) return false;
             if (drivingSurfaceCar) {
                 float width = Gdx.graphics.getWidth(), height = Gdx.graphics.getHeight();
                 if (pointer == carSteerPointer) {
@@ -2938,14 +3273,17 @@ public final class RustFpsScene extends PixelScene {
                 return true;
             }
             if (inventoryOpen && pointer == backpackScrollPointer) {
-                float screenHeight = Math.max(1.0f, Gdx.graphics.getHeight());
-                float uiScale = Math.max(1.0f, screenHeight / 360.0f);
+                FpsHudLayout.PackLayout pack = new FpsHudLayout.PackLayout(
+                        Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+                if (Math.abs(screenY - backpackTouchStartY) > 6f * pack.scale
+                        || Math.abs(screenX - backpackTouchStartX) > 6f * pack.scale) {
+                    backpackDragged = true;
+                }
                 float delta = backpackScrollLastY - screenY;
-                if (Math.abs(delta) >= 8.0f * uiScale) {
-                    int rows = Math.round(delta / (22.0f * uiScale));
-                    if (rows == 0) rows = delta > 0.0f ? 1 : -1;
-                    backpackScrollOffset = Math.max(0, backpackScrollOffset + rows);
-                    backpackScrollLastY = screenY;
+                if (backpackDragged && backpackTouchInList && Math.abs(delta) >= pack.rowHeight) {
+                    int rows = (int)(delta / pack.rowHeight);
+                    backpackScrollOffset = pack.clampOffset(backpackScrollOffset + rows, backpackDisplayCount());
+                    backpackScrollLastY -= rows * pack.rowHeight;
                 }
                 return true;
             }
@@ -2980,11 +3318,21 @@ public final class RustFpsScene extends PixelScene {
 
         @Override
         public boolean touchUp(int screenX, int screenY, int pointer, int button) {
+            if (campaignDialogue || ascensionPromptOpen()) return false;
+            if (pointer == backpackScrollPointer && inventoryOpen && !backpackDragged) {
+                float width = Gdx.graphics.getWidth(), height = Gdx.graphics.getHeight();
+                FpsHudLayout.PackLayout pack = new FpsHudLayout.PackLayout(width, height);
+                if (Math.abs(screenX - backpackTouchStartX) <= 6f * pack.scale
+                        && Math.abs(screenY - backpackTouchStartY) <= 6f * pack.scale) {
+                    handleBackpackTap(screenX, screenY, width, height);
+                }
+            }
             return releasePointer(pointer, false);
         }
 
         @Override
         public boolean touchCancelled(int screenX, int screenY, int pointer, int button) {
+            if (campaignDialogue || ascensionPromptOpen()) return false;
             return releasePointer(pointer, true);
         }
 
@@ -3065,6 +3413,8 @@ public final class RustFpsScene extends PixelScene {
         private final SpriteBatch radioUiBatch = new SpriteBatch();
         private final ShapeRenderer radioUiShapes = new ShapeRenderer();
         private final BitmapFont radioUiFont = new BitmapFont();
+        private final Texture inventoryIcons = loadTavernIcon("sprites/rust_item_icons.png");
+        private final Texture akInventoryIcon = loadTavernIcon(Assets.Sprites.AK102_ITEM);
         private final Texture radioTexture = createRadioTexture();
         private final Texture tavernAleIcon = loadTavernIcon("sprites/tavern_ale.png");
         private final Texture tavernWolfIcon = loadTavernIcon("sprites/tavern_green_wolf.png");
@@ -3112,6 +3462,7 @@ public final class RustFpsScene extends PixelScene {
         @Override
         public void draw() {
             hideOverlayLabels();
+            jackReadout.visible = false;
             if (bridge == null) {
                 return;
             }
@@ -3175,7 +3526,12 @@ public final class RustFpsScene extends PixelScene {
                 Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
                 updateTacticalFeedback(state, Gdx.graphics.getDeltaTime());
 
-                if (drivingSurfaceCar) {
+                if (campaignDialogue) {
+                    shapes.begin(ShapeRenderer.ShapeType.Filled);
+                    shapes.setColor(0f, 0f, 0f, 0.36f);
+                    shapes.rect(0f, 0f, width, height);
+                    shapes.end();
+                } else if (drivingSurfaceCar) {
                     positionInteractionLabel(null);
                     drawVehicleHud(width, height);
                 } else if (state[RustFpsBridge.PLAYER_ALIVE] < 0.5f) {
@@ -3393,6 +3749,30 @@ public final class RustFpsScene extends PixelScene {
                     .append((int)Math.ceil(remainingSeconds)).append('s');
         }
 
+        private int lastJackMagazine = -1, lastJackReserve = -1;
+        private float lastJackWidth;
+
+        // A separate Noosa line keeps the Cyrillic name and ammo together.
+        // Measure only after an ammo or viewport change, including on 4:3.
+        private void showJackAmmo(int magazine, int reserve, float left, float centreY,
+                                  float availableWidth, float lineHeight) {
+            float w = Camera.main.width;
+            float h = Camera.main.height;
+            if (magazine != lastJackMagazine || reserve != lastJackReserve
+                    || lastJackWidth != w * availableWidth) {
+                lastJackMagazine = magazine;
+                lastJackReserve = reserve;
+                lastJackWidth = w * availableWidth;
+                jackReadout.text("Джек Потрошитель  " + magazine + "/" + reserve);
+                jackReadout.zoom(1f);
+                float scale = Math.min(lastJackWidth / Math.max(1f, jackReadout.width()),
+                        lineHeight * h / Math.max(1f, jackReadout.height()));
+                jackReadout.zoom(scale);
+                jackReadout.setPos(left * w, centreY * h - jackReadout.height() * 0.5f);
+            }
+            jackReadout.visible = true;
+        }
+
         private int lastFps = -1;
         private String fpsText = "";
 
@@ -3468,18 +3848,24 @@ public final class RustFpsScene extends PixelScene {
             drawLabel(batch, font, hudText.counter("HP", hp, maxHp, false),
                     textX, plateY + plateH * 0.82f, readoutWidth, Align.left);
             int reserve = (int)state[RustFpsBridge.RESERVE_AMMO];
-            String weaponName;
-            switch ((int)state[RustFpsBridge.ACTIVE_WEAPON]) {
-                case 1: weaponName = "SAIGA-12"; break;
-                case 2: weaponName = "PM"; break;
-                case 3: weaponName = "DESERT EAGLE"; break;
-                case 4: weaponName = "MK14 EBR"; break;
-                default: weaponName = "AK-102"; break;
-            }
-            CharSequence ammo = hudText.counter(weaponName, magazine, reserve, reserve >= 65_000);
             font.getData().setScale(uiScale * 0.80f);
-            font.setColor(0.84f, 0.75f, 0.54f, 1.0f);
-            drawLabel(batch, font, ammo, textX, plateY + plateH * 0.47f, readoutWidth, Align.left);
+            if ((int)state[RustFpsBridge.ACTIVE_WEAPON] == RustFpsBridge.JACK_THE_RIPPER) {
+                showJackAmmo(magazine, reserve, textX / width,
+                        1f - (plateY + plateH * 0.36f) / height,
+                        readoutWidth / width, plateH * 0.23f / height);
+            } else {
+                String weaponName;
+                switch ((int)state[RustFpsBridge.ACTIVE_WEAPON]) {
+                    case 1: weaponName = "SAIGA-12"; break;
+                    case 2: weaponName = "PM"; break;
+                    case 3: weaponName = "DESERT EAGLE"; break;
+                    case 4: weaponName = "MK14 EBR"; break;
+                    default: weaponName = "AK-102"; break;
+                }
+                CharSequence ammo = hudText.counter(weaponName, magazine, reserve, reserve >= 65_000);
+                font.setColor(0.84f, 0.75f, 0.54f, 1.0f);
+                drawLabel(batch, font, ammo, textX, plateY + plateH * 0.47f, readoutWidth, Align.left);
+            }
 
             StringBuilder activeDebuffs = hudText.begin();
             appendDebuffLabel(activeDebuffs, state[RustFpsBridge.STATUS_WEAKNESS_SECONDS], "WEAK");
@@ -3542,6 +3928,14 @@ public final class RustFpsScene extends PixelScene {
                 drawLabel(batch, font, "HIT", width * 0.4f, height * 0.573f, width * 0.2f, Align.center);
             }
 
+            if (bossRayWarning || gooChargeWarning) {
+                font.setColor(1f, bossRayWarning && !bossRayDanger ? 0.72f : 0.32f, 0.26f, 1f);
+                String key = bossRayWarning ? (bossRayDanger ? "boss_ray_danger" : "boss_ray_charge")
+                        : "boss_goo_charge";
+                positionOverlayLabel(6, Messages.get(RustFpsScene.class, key),
+                        new FpsHudLayout.Rect(0.24f, 0.175f, 0.52f, 0.085f));
+            }
+
             // A single transient status lane avoids stacking warnings and feedback.
             String message = null;
             font.setColor(0.88f, 0.74f, 0.53f, 1.0f);
@@ -3549,8 +3943,10 @@ public final class RustFpsScene extends PixelScene {
                 message = "STOPPAGE / RELOAD";
             } else if (reloading) {
                 message = "RELOADING";
-            } else if (fpsHudFeedback != null && fpsHudFeedbackSeconds > 0.0f) {
-                positionOverlayLabel(6, fpsHudFeedback, feedbackLane);
+            } else if (!bossRayWarning && !gooChargeWarning
+                    && fpsHudFeedback != null && fpsHudFeedbackSeconds > 0.0f) {
+                positionOverlayLabel(6, fpsHudFeedback,
+                        feedbackLane);
             } else if (magazine <= 5 && reserve > 0) {
                 message = magazine <= 0 ? "MAGAZINE EMPTY" : "LOW AMMO";
             }
@@ -3619,7 +4015,8 @@ public final class RustFpsScene extends PixelScene {
                         contactsLane.bottom(height) - height * 0.007f);
             }
             targetFont.setColor(0.80f, 0.77f, 0.68f, 0.95f);
-            CharSequence contacts = hudText.contacts(alive, activeLevelSnapshot != null,
+            CharSequence contacts = hudText.contacts(alive, activeLevelSnapshot != null
+                            && !FpsLevelSnapshot.usesDynamicBossRoster(Dungeon.level),
                     activeLevelSnapshot == null ? 0 : activeLevelSnapshot.totalEnemies, confirmedKills);
             drawLabel(targetBatch, targetFont, contacts, contactsLane, width, height);
             if (nearest < Float.MAX_VALUE) {
@@ -3739,6 +4136,32 @@ public final class RustFpsScene extends PixelScene {
             }
         }
 
+        // High-resolution custom icons share a single texture; ordinary campaign
+        // icons use the already-loaded world atlas. No textures are loaded per frame.
+        private int customIconIndex(Item item) {
+            if (item instanceof OperatorRadio) return 0;
+            if (item instanceof RadioMedkit) return 1;
+            if (item instanceof TavernBottle) return ((TavernBottle)item).strength == 1 ? 3 : 4;
+            if (item.image() == ItemSpriteSheet.WATERSKIN) return 5;
+            if (item instanceof Bag) return 6;
+            return -1;
+        }
+
+        private void drawCustomIcon(SpriteBatch target, int index, float x, float y, float size) {
+            target.draw(inventoryIcons, x, y, size, size, index * 64, 0, 64, 64, false, false);
+        }
+
+        private void drawPackItemIcon(SpriteBatch target, Item item, float x, float y, float size) {
+            int index = customIconIndex(item);
+            if (index >= 0 && inventoryIcons != null) {
+                drawCustomIcon(target, index, x, y, size);
+            } else if (item instanceof AK102 && akInventoryIcon != null) {
+                target.draw(akInventoryIcon, x, y, size, size);
+            } else {
+                gpuRenderer.drawInventoryIcon(target, item.image(), x, y, size);
+            }
+        }
+
         private void drawQuickSlots(float width, float height) {
             radioUiFont.getData().setScale(Math.max(0.85f, height / 360.0f * 0.76f));
             radioUiShapes.begin(ShapeRenderer.ShapeType.Filled);
@@ -3763,24 +4186,15 @@ public final class RustFpsScene extends PixelScene {
                 float pad = Math.max(2.0f, height / 180.0f);
                 radioUiFont.setColor(0.72f, 0.70f, 0.64f, 0.94f);
                 radioUiFont.draw(radioUiBatch, slotNumbers[slot], x + pad, y + h - pad);
-                if (item instanceof OperatorRadio && radioTexture != null) {
-                    float iconH = h * 0.73f;
-                    float iconW = Math.min(w * 0.53f, iconH * (64.0f / 96.0f));
-                    radioUiBatch.draw(radioTexture, x + (w - iconW) * 0.50f,
-                            y + (h - iconH) * 0.50f, iconW, iconH);
-                } else if (item instanceof TavernBottle && tavernAleIcon != null && tavernWolfIcon != null) {
-                    Texture icon = ((TavernBottle)item).strength == 1 ? tavernAleIcon : tavernWolfIcon;
+                if (item != null) {
                     float size = Math.min(w, h) * .75f;
-                    radioUiBatch.draw(icon, x + (w - size) * .5f, y + (h - size) * .5f, size, size);
-                    drawLabel(radioUiBatch, radioUiFont, hudText.begin().append(item.quantity()), x + pad,
-                            y + h - pad, w - 2f * pad, Align.right);
-                } else if (item != null) {
-                    String label = item instanceof RadioMedkit ? "MED"
-                            : item instanceof TavernBottle ? ((TavernBottle)item).label() : item.name();
-                    if (!FpsHudText.isAscii(label)) label = item.getClass().getSimpleName();
-                    radioUiFont.setColor(0.90f, 0.86f, 0.74f, 1.0f);
-                    drawLabel(radioUiBatch, radioUiFont, label, x + pad, y + h * 0.49f,
-                            w - 2.0f * pad, Align.center);
+                    drawPackItemIcon(radioUiBatch, item, x + (w - size) * .5f,
+                            y + (h - size) * .5f, size);
+                    if (item.quantity() > 1) {
+                        radioUiFont.setColor(0.90f, 0.86f, 0.74f, 1.0f);
+                        drawLabel(radioUiBatch, radioUiFont, hudText.begin().append(item.quantity()),
+                                x + pad, y + h * .32f, w - 2f * pad, Align.right);
+                    }
                 }
                 if (slotEquipped[slot]) {
                     radioUiFont.setColor(0.89f, 0.72f, 0.46f, 1.0f);
@@ -3807,6 +4221,13 @@ public final class RustFpsScene extends PixelScene {
             float size = Math.min(rect.h(height) * 0.78f, rect.w(width) * 0.14f);
             radioUiBatch.draw(icon, rect.x(width) + rect.w(width) * 0.02f,
                     rect.bottom(height) + (rect.h(height) - size) * 0.5f, size, size);
+        }
+
+        private void drawSupplyIcon(int index, FpsHudLayout.Rect rect, float width, float height) {
+            if (inventoryIcons == null) return;
+            float size = Math.min(rect.h(height) * .78f, rect.w(width) * .14f);
+            drawCustomIcon(radioUiBatch, index, rect.x(width) + rect.w(width) * .02f,
+                    rect.bottom(height) + (rect.h(height) - size) * .5f, size);
         }
 
         private FpsHudLayout.Rect tavernTextRect(FpsHudLayout.Rect rect, Texture icon) {
@@ -3882,22 +4303,28 @@ public final class RustFpsScene extends PixelScene {
                         : townText("merchant_title", Dungeon.gold);
                 positionOverlayLabel(0, heading, new FpsHudLayout.Rect(0.257f, 0.183f, 0.486f, 0.071f));
                 positionOverlayLabel(1, radioShopStatus, new FpsHudLayout.Rect(0.257f, 0.255f, 0.486f, 0.151f));
-                if (bar) {
+                boolean supplies = surfaceShopOpen && talkingResident == null && !bar;
+                if (bar || supplies) {
                     radioUiBatch.begin();
                     radioUiBatch.setColor(Color.WHITE);
-                    drawTavernIcon(tavernAleIcon, FpsHudLayout.RADIO_AMMO, width, height);
-                    drawTavernIcon(tavernWolfIcon, FpsHudLayout.RADIO_MEDKIT, width, height);
+                    if (inventoryIcons != null) {
+                        drawSupplyIcon(bar ? 3 : 2, FpsHudLayout.RADIO_AMMO, width, height);
+                        drawSupplyIcon(bar ? 4 : 1, FpsHudLayout.RADIO_MEDKIT, width, height);
+                    } else if (bar) {
+                        drawTavernIcon(tavernAleIcon, FpsHudLayout.RADIO_AMMO, width, height);
+                        drawTavernIcon(tavernWolfIcon, FpsHudLayout.RADIO_MEDKIT, width, height);
+                    }
                     radioUiBatch.end();
                 }
                 positionOverlayLabel(2, widow ? innOption(0)
                         : townServiceMenuOpen() ? TownServices.option(talkingResident.role, 0)
                         : bar ? townText("ale", TownResident.tavernPrice(1)) : talkingResident != null ? townText("next")
-                        : townText("ammo", ammoPrice()), bar
-                        ? tavernTextRect(FpsHudLayout.RADIO_AMMO, tavernAleIcon) : FpsHudLayout.RADIO_AMMO);
+                        : townText("ammo", ammoPrice()), bar || supplies
+                        ? tavernTextRect(FpsHudLayout.RADIO_AMMO, inventoryIcons != null ? inventoryIcons : bar ? tavernAleIcon : null) : FpsHudLayout.RADIO_AMMO);
                 if (second) positionOverlayLabel(3,
                         widow ? innOption(1) : townServiceMenuOpen() ? TownServices.option(talkingResident.role, 1)
-                        : bar ? townText("jager", TownResident.tavernPrice(2)) : townText("medkit", medkitPrice(), RadioMedkit.HEAL_AMOUNT), bar
-                        ? tavernTextRect(FpsHudLayout.RADIO_MEDKIT, tavernWolfIcon) : FpsHudLayout.RADIO_MEDKIT);
+                        : bar ? townText("jager", TownResident.tavernPrice(2)) : townText("medkit", medkitPrice(), RadioMedkit.HEAL_AMOUNT), bar || supplies
+                        ? tavernTextRect(FpsHudLayout.RADIO_MEDKIT, inventoryIcons != null ? inventoryIcons : bar ? tavernWolfIcon : null) : FpsHudLayout.RADIO_MEDKIT);
                 if (!second && widow) positionOverlayLabel(3, "", FpsHudLayout.RADIO_MEDKIT);
                 positionOverlayLabel(4, bar || surfaceShopOpen || townServiceMenuOpen() ? townText("leave") : townText("end"), FpsHudLayout.RADIO_CLOSE);
                 drawQuickSlots(width, height);
@@ -3915,11 +4342,13 @@ public final class RustFpsScene extends PixelScene {
             drawLabel(radioUiBatch, radioUiFont, radioShopStatus,
                     panelX + pad, height * 0.712f, panelW - 2.0f * pad, Align.center);
             radioUiFont.setColor(0.88f, 0.83f, 0.69f, 1.0f);
+            drawSupplyIcon(2, FpsHudLayout.RADIO_AMMO, width, height);
+            drawSupplyIcon(1, FpsHudLayout.RADIO_MEDKIT, width, height);
             drawLabel(radioUiBatch, radioUiFont, tavernMenuOpen() ? "ALE / " + TownResident.tavernPrice(1) + " GOLD / 35 SEC" : talkingResident != null ? "NEXT TIP" : "AMMO +30 / " + ammoPrice() + " GOLD",
-                    FpsHudLayout.RADIO_AMMO, width, height);
+                    tavernTextRect(FpsHudLayout.RADIO_AMMO, inventoryIcons), width, height);
             if (talkingResident == null || tavernMenuOpen()) drawLabel(radioUiBatch, radioUiFont,
                     tavernMenuOpen() ? "GREEN WOLF / " + TownResident.tavernPrice(2) + " GOLD / 25 SEC" : "MEDKIT +" + RadioMedkit.HEAL_AMOUNT + " HP / " + medkitPrice() + " GOLD",
-                    FpsHudLayout.RADIO_MEDKIT, width, height);
+                    tavernTextRect(FpsHudLayout.RADIO_MEDKIT, inventoryIcons), width, height);
             drawLabel(radioUiBatch, radioUiFont, talkingResident != null ? "END TALK" : surfaceShopOpen ? "LEAVE SHOP" : "CLOSE RADIO", FpsHudLayout.RADIO_CLOSE, width, height);
             radioUiBatch.end();
             drawQuickSlots(width, height);
@@ -3928,6 +4357,8 @@ public final class RustFpsScene extends PixelScene {
         private void disposeRadioUi() {
             stopRadioStatic();
             radioTexture.dispose();
+            if (inventoryIcons != null) inventoryIcons.dispose();
+            if (akInventoryIcon != null) akInventoryIcon.dispose();
             if (tavernAleIcon != null) tavernAleIcon.dispose();
             if (tavernWolfIcon != null) tavernWolfIcon.dispose();
             radioStaticSound.dispose();
@@ -3951,35 +4382,34 @@ public final class RustFpsScene extends PixelScene {
             int count = backpackView != null ? backpackDisplayCount() : packCount;
             int capacity = backpackView != null ? backpackView.capacity()
                     : Math.max(0, (int)state[RustFpsBridge.BACKPACK_CAPACITY]);
-            float uiScale = Math.max(1.0f, height / 360.0f);
-            float panelWidth = Math.min(width * 0.72f, 560.0f * uiScale);
-            float panelHeight = Math.min(height * FpsHudLayout.PACK_HEIGHT, 580.0f * uiScale);
-            float panelX = (width - panelWidth) * 0.5f;
-            float panelY = (height - panelHeight) * 0.5f;
-            float rowHeight = 27.0f * uiScale;
-            float firstRowY = panelY + panelHeight - 126.0f * uiScale;
-            int visibleRows = Math.max(1,
-                    (int)((panelHeight - 216.0f * uiScale) / rowHeight) + 1);
-            backpackScrollOffset = Math.max(0, Math.min(backpackScrollOffset,
-                    Math.max(0, count - visibleRows)));
+            FpsHudLayout.PackLayout pack = new FpsHudLayout.PackLayout(width, height);
+            float uiScale = pack.scale;
+            float panelWidth = pack.width, panelHeight = pack.height;
+            float panelX = pack.x, panelY = pack.y;
+            float rowHeight = pack.rowHeight, firstRowY = pack.firstRowY;
+            int visibleRows = pack.rows;
+            backpackScrollOffset = pack.clampOffset(backpackScrollOffset, count);
 
             shapes.begin(ShapeRenderer.ShapeType.Filled);
             shapes.setColor(0.010f, 0.012f, 0.014f, 0.97f);
             shapes.rect(panelX, panelY, panelWidth, panelHeight);
             shapes.setColor(0.075f, 0.078f, 0.075f, 0.96f);
-            shapes.rect(panelX + 2.0f * uiScale, panelY + panelHeight - 65.0f * uiScale,
+            shapes.rect(panelX + 2.0f * uiScale, panelY + panelHeight - 39.0f * uiScale,
                     panelWidth - 4.0f * uiScale, 1.0f * uiScale);
             for (int row = 0; row < visibleRows; row++) {
                 int itemIndex = backpackScrollOffset + row;
                 if (itemIndex >= count) break;
                 float rowY = firstRowY - row * rowHeight;
-                shapes.setColor((row & 1) == 0 ? 0.030f : 0.022f,
+                boolean highlighted = backpackView != null
+                        && backpackDisplayItemAt(itemIndex) == selectedBackpackItem();
+                if (highlighted) shapes.setColor(0.20f, 0.15f, 0.08f, 0.96f);
+                else shapes.setColor((row & 1) == 0 ? 0.030f : 0.022f,
                         (row & 1) == 0 ? 0.032f : 0.024f,
                         (row & 1) == 0 ? 0.033f : 0.026f, 0.88f);
-                shapes.rect(panelX + 12.0f * uiScale, rowY - 5.0f * uiScale,
+                shapes.rect(panelX + 12.0f * uiScale, rowY - 12.0f * uiScale,
                         panelWidth - 24.0f * uiScale, 22.0f * uiScale);
                 shapes.setColor(0.28f, 0.27f, 0.23f, 0.50f);
-                shapes.rect(panelX + 12.0f * uiScale, rowY - 5.0f * uiScale,
+                shapes.rect(panelX + 12.0f * uiScale, rowY - 12.0f * uiScale,
                         2.0f * uiScale, 22.0f * uiScale);
             }
             shapes.end();
@@ -3992,26 +4422,26 @@ public final class RustFpsScene extends PixelScene {
             if (showJournalKeys) {
                 positionOverlayLabel(5, Messages.get(RustFpsScene.class, "pack_journal_keys",
                         backpackFloorKeys), new FpsHudLayout.Rect(panelX / width,
-                        (height - panelY - panelHeight + 33.0f * uiScale) / height,
-                        panelWidth / width, 30.0f * uiScale / height));
+                        (height - panelY - panelHeight + 23.0f * uiScale) / height,
+                        panelWidth / width, 16.0f * uiScale / height));
             }
             batch.begin();
             font.setColor(new Color(0.88f, 0.85f, 0.76f, 1.0f));
             font.draw(batch, "FIELD PACK", panelX + 22.0f * uiScale,
-                    panelY + panelHeight - 29.0f * uiScale);
+                    panelY + panelHeight - 9.0f * uiScale);
             font.setColor(new Color(0.68f, 0.66f, 0.59f, 1.0f));
             String capacityLabel = isRootBackpackView()
                     ? packCount + "/" + capacity + " PACK  /  " + wornCount + " WORN"
                     : packCount + "/" + capacity + " SLOTS";
             font.draw(batch, capacityLabel,
                     panelX + panelWidth - (isRootBackpackView() ? 188.0f : 112.0f) * uiScale,
-                    panelY + panelHeight - 29.0f * uiScale);
+                    panelY + panelHeight - 9.0f * uiScale);
             font.setColor(new Color(0.48f, 0.49f, 0.46f, 1.0f));
             if (!showJournalKeys) {
                 font.draw(batch, backpackBagStack.isEmpty()
                                 ? "CAMPAIGN PACK + EQUIPPED GEAR  /  SWIPE TO SCROLL"
                                 : "CONTAINER CONTENTS  /  SWIPE TO SCROLL",
-                        panelX + 22.0f * uiScale, panelY + panelHeight - 52.0f * uiScale);
+                        panelX + 22.0f * uiScale, panelY + panelHeight - 26.0f * uiScale);
             }
 
             for (int row = 0; row < visibleRows; row++) {
@@ -4035,7 +4465,7 @@ public final class RustFpsScene extends PixelScene {
                 }
                 if (name.length() > 34) name = name.substring(0, 31) + "...";
                 float rowY = firstRowY - row * rowHeight;
-                boolean selectedRow = backpackView != null && i == selectedBackpackIndex;
+                boolean selectedRow = displayedItem != null && displayedItem == selectedBackpackItem();
                 boolean wornRow = displayedItem instanceof EquipableItem
                         && isCampaignGearEquipped(displayedItem);
                 if (selectedRow) {
@@ -4048,8 +4478,14 @@ public final class RustFpsScene extends PixelScene {
                 font.draw(batch, String.format(java.util.Locale.ROOT, "%02d", i + 1),
                         panelX + 23.0f * uiScale, rowY);
                 font.setColor(new Color(0.85f, 0.83f, 0.77f, 1.0f));
-                font.draw(batch, name + (wornRow ? "  [WORN]" : bag ? "  [CONTAINER]" : ""),
-                        panelX + 62.0f * uiScale, rowY);
+                if (displayedItem != null) {
+                    drawPackItemIcon(batch, displayedItem, panelX + 49f * uiScale,
+                            rowY - 11f * uiScale, 21f * uiScale);
+                }
+                String rowName = name + (wornRow ? "  [WORN]" : bag ? "  [BAG]" : "");
+                positionPackLabel(row, rowName, new FpsHudLayout.Rect(
+                        (panelX + 76f * uiScale) / width, (height - rowY - 8f * uiScale) / height,
+                        (panelWidth - 156f * uiScale) / width, 22f * uiScale / height));
                 font.setColor(new Color(0.73f, 0.68f, 0.56f, 1.0f));
                 if (quantity > 1) {
                     font.draw(batch, "x" + quantity,
@@ -4063,20 +4499,26 @@ public final class RustFpsScene extends PixelScene {
             }
             if (selectedBackpackItem() instanceof TavernBottle) {
                 TavernBottle drink = (TavernBottle)selectedBackpackItem();
-                positionOverlayLabel(1, townText("drink_hint", drink.name(), drink.seconds()),
-                        new FpsHudLayout.Rect(panelX / width, 1f - (panelY + 69f * uiScale) / height,
-                                panelWidth / width, 25f * uiScale / height));
+                positionPackLabel(FpsHudLayout.PackLayout.MAX_ROWS,
+                        townText("drink_hint", drink.name(), drink.seconds()),
+                        new FpsHudLayout.Rect((panelX + 16f * uiScale) / width,
+                                (height - panelY - 51f * uiScale) / height,
+                                (panelWidth - 32f * uiScale) / width, 27f * uiScale / height));
             } else if (selectedBackpackItem() != null) {
                 Item selected = selectedBackpackItem();
                 font.setColor(new Color(0.76f, 0.73f, 0.65f, 0.96f));
                 String description = selected.desc();
                 if (description.length() > 92) description = description.substring(0, 89) + "...";
-                font.draw(batch, description, panelX + 22.0f * uiScale,
-                        panelY + 57.0f * uiScale);
+                positionPackLabel(FpsHudLayout.PackLayout.MAX_ROWS, description,
+                        new FpsHudLayout.Rect((panelX + 16f * uiScale) / width,
+                                (height - panelY - 51f * uiScale) / height,
+                                (panelWidth - 32f * uiScale) / width, 27f * uiScale / height));
             }
             font.setColor(new Color(0.68f, 0.65f, 0.57f, 0.96f));
-            font.draw(batch, backpackStatus, panelX + 22.0f * uiScale,
-                    panelY + 43.0f * uiScale);
+            positionPackLabel(FpsHudLayout.PackLayout.MAX_ROWS + 1, backpackStatus,
+                    new FpsHudLayout.Rect((panelX + 16f * uiScale) / width,
+                            (height - panelY - 21f * uiScale) / height,
+                            (panelWidth - 122f * uiScale) / width, 20f * uiScale / height));
             if (count > visibleRows) {
                 font.setColor(new Color(0.56f, 0.55f, 0.49f, 0.95f));
                 font.draw(batch, (backpackScrollOffset + 1) + "-"
@@ -4091,23 +4533,19 @@ public final class RustFpsScene extends PixelScene {
                     ? "OPEN" : !backpackBagStack.isEmpty() ? "BACK" : "CLOSE";
             String[] actionLabels = {"USE", "GEAR", "DROP", "SLOT", lastAction};
             shapes.begin(ShapeRenderer.ShapeType.Filled);
-            float actionY = panelY + panelHeight - 96.0f * uiScale;
-            float actionGap = 4.0f * uiScale;
-            float actionWidth = (panelWidth - 12.0f * uiScale
-                    - actionGap * (actionLabels.length - 1)) / actionLabels.length;
+            float actionY = pack.actionY;
+            float actionWidth = pack.actionWidth();
             for (int action = 0; action < actionLabels.length; action++) {
-                float actionX = panelX + 6.0f * uiScale
-                        + action * (actionWidth + actionGap);
+                float actionX = pack.actionX(action);
                 shapes.setColor(0.045f, 0.048f, 0.050f, 0.98f);
-                shapes.rect(actionX, actionY, actionWidth, 29.0f * uiScale);
+                shapes.rect(actionX, actionY, actionWidth, pack.actionHeight);
                 shapes.setColor(0.34f, 0.31f, 0.26f, 0.90f);
                 shapes.rect(actionX, actionY, actionWidth, 1.0f * uiScale);
             }
             shapes.end();
             batch.begin();
             for (int action = 0; action < actionLabels.length; action++) {
-                float actionX = panelX + 6.0f * uiScale
-                        + action * (actionWidth + actionGap);
+                float actionX = pack.actionX(action);
                 font.setColor(new Color(0.82f, 0.78f, 0.69f, 1.0f));
                 font.draw(batch, actionLabels[action], actionX + 4.0f * uiScale,
                         actionY + 19.0f * uiScale);
@@ -4207,6 +4645,7 @@ public final class RustFpsScene extends PixelScene {
             audio.close();
             audio = null;
         }
+        parkAlchemySession(Game.incomingScene());
         if (bridge != null) {
             bridge.close();
             bridge = null;

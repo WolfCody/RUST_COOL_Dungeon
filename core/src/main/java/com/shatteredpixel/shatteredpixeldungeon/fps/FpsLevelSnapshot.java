@@ -10,16 +10,22 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Hex;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Vulnerable;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Weakness;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.Ghost;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.DM300;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Pylon;
 import com.shatteredpixel.shatteredpixeldungeon.levels.CavesBossLevel;
+import com.shatteredpixel.shatteredpixeldungeon.levels.CityBossLevel;
+import com.shatteredpixel.shatteredpixeldungeon.levels.HallsBossLevel;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.DwarfKing;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.NPC;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.TownResident;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.items.LostBackpack;
 import com.shatteredpixel.shatteredpixeldungeon.items.OperatorRadio;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
+import com.shatteredpixel.shatteredpixeldungeon.items.artifacts.DriedRose;
+import com.shatteredpixel.shatteredpixeldungeon.items.keys.Key;
 import com.shatteredpixel.shatteredpixeldungeon.items.bags.Bag;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
 import com.shatteredpixel.shatteredpixeldungeon.levels.PrisonBossLevel;
@@ -96,12 +102,14 @@ public final class FpsLevelSnapshot {
     public final int[] enemyData;
     /** Live original Mob references in the same order as enemyData. */
     public final Mob[] enemyRefs;
+    public final Mob reservedGhostBoss;
     private final float[] enemyRolls;
     public final int totalEnemies;
     /** [cellX, cellY, Heap.Type ordinal, stack count, top-item visual kind] per visible heap. */
     public final int[] itemData;
     public final int totalItemHeaps;
     /** [instance id, type id, similarity key, qty, stackable, unique, kept, bag capacity]. */
+    /** First word is the campaign pack capacity; the rest is a bounded visual snapshot. */
     public final int[] backpackData;
     public final String[] backpackNames;
     /** Remaining campaign debuffs in turn units: Weakness, Vulnerable, Hex, Degrade, Cripple. */
@@ -114,7 +122,7 @@ public final class FpsLevelSnapshot {
                              float[] playerStatusEffects, boolean[] solid,
                              boolean[] ballisticaSolid, boolean[] passable, boolean[] avoid,
                              int[] staticOccupiedCells,
-                             int[] enemyData, Mob[] enemyRefs, int totalEnemies,
+                             int[] enemyData, Mob[] enemyRefs, Mob reservedGhostBoss, int totalEnemies,
                              int[] itemData, int totalItemHeaps,
                              int[] backpackData, String[] backpackNames) {
         this.sourceLevel = sourceLevel;
@@ -155,6 +163,7 @@ public final class FpsLevelSnapshot {
         this.stairRisePerSteps = new float[area];
         this.enemyData = enemyData;
         this.enemyRefs = enemyRefs;
+        this.reservedGhostBoss = reservedGhostBoss;
         enemyRolls = new float[enemyRefs.length];
         this.totalEnemies = totalEnemies;
         this.itemData = itemData;
@@ -232,6 +241,8 @@ public final class FpsLevelSnapshot {
                     || (level.pit != null && level.pit.length == solid.length && level.pit[cell]);
         }
 
+        projectCityThrone(level, tileTypes, solid, ballisticaSolid, passable);
+
         if (canPlaceSurfaceCar(level)) {
             markSurfaceCar(width, SurfaceTownLevel.surfaceCarRow(width, height), tileTypes, solid, ballisticaSolid, passable);
         }
@@ -285,9 +296,25 @@ public final class FpsLevelSnapshot {
                 candidates.add(0, boss);
             }
         }
+        Mob reservedGhostBoss = null;
+        for (Mob mob : level.mobs) {
+            if (mob instanceof Ghost && mob.isAlive()) {
+                reservedGhostBoss = Ghost.Quest.reserveFpsBoss();
+                break;
+            }
+        }
+        // Keep the JNI actor count and order stable when the original quest spawns its monster.
+        if (reservedGhostBoss != null) {
+            reservedGhostBoss.pos = entranceCell;
+            candidates.add(0, reservedGhostBoss);
+        }
+
         int selectedCount = Math.min(MAX_ENEMIES, candidates.size());
-        int[] enemyData = new int[selectedCount * ENEMY_STRIDE];
-        Mob[] enemyRefs = new Mob[selectedCount];
+        // These arenas have no initial actor, then spawn a boss and several
+        // generations of summons. The JNI roster size stays constant.
+        int slotCount = usesDynamicBossRoster(level) ? MAX_ENEMIES : selectedCount;
+        int[] enemyData = new int[slotCount * ENEMY_STRIDE];
+        Mob[] enemyRefs = new Mob[slotCount];
         for (int i = 0; i < selectedCount; i++) {
             Mob mob = candidates.get(i);
             enemyRefs[i] = mob;
@@ -301,19 +328,18 @@ public final class FpsLevelSnapshot {
             enemyData[offset + 4] = enemyVisualKind(mob);
         }
 
+        // Native construction uses a positive health placeholder; all reserved
+        // rows are deactivated before the first rendered frame or simulation.
+        for (int i = selectedCount; i < slotCount; i++) {
+            int offset = i * ENEMY_STRIDE;
+            enemyData[offset] = entranceCell % width;
+            enemyData[offset + 1] = entranceCell / width;
+            enemyData[offset + 2] = 1;
+        }
         int[] staticOccupiedCells = captureStaticOccupiedCells(hero, enemyRefs, solid.length);
 
-        ArrayList<Heap> itemCandidates = new ArrayList<>();
-        for (int cell = 0; cell < solid.length; cell++) {
-            Heap heap = level.heaps.get(cell);
-            if (isVisibleFpsHeap(heap)) {
-                itemCandidates.add(heap);
-            }
-        }
-        final int entranceForItemSort = entranceCell;
-        itemCandidates.sort(Comparator.comparingLong(heap -> distanceSquared(
-                heap.pos % width, heap.pos / width,
-                entranceForItemSort % width, entranceForItemSort / width)));
+        final boolean carriesRose = hero.belongings.getItem(DriedRose.class) != null;
+        ArrayList<Heap> itemCandidates = visibleItemHeaps(level, entranceCell, carriesRose);
 
         int selectedItems = Math.min(MAX_ITEMS, itemCandidates.size());
         int[] itemData = new int[selectedItems * ITEM_STRIDE];
@@ -324,15 +350,16 @@ public final class FpsLevelSnapshot {
             itemData[offset + 1] = heap.pos / width;
             itemData[offset + 2] = heap.type.ordinal();
             itemData[offset + 3] = Math.max(1, heap.size());
-            itemData[offset + 4] = fpsItemVisualKind(heap.peek());
+            itemData[offset + 4] = fpsItemVisualKind(presentedItem(heap, carriesRose));
         }
 
         int selectedBackpack = Math.min(MAX_BACKPACK_ITEMS, hero.belongings.backpack.items.size());
-        int[] backpackData = new int[selectedBackpack * BACKPACK_STRIDE];
+        int[] backpackData = new int[1 + selectedBackpack * BACKPACK_STRIDE];
+        backpackData[0] = hero.belongings.backpack.capacity();
         String[] backpackNames = new String[selectedBackpack];
         for (int i = 0; i < selectedBackpack; i++) {
             Item item = hero.belongings.backpack.items.get(i);
-            int offset = i * BACKPACK_STRIDE;
+            int offset = 1 + i * BACKPACK_STRIDE;
             int classId = Math.max(1, item.getClass().getName().hashCode() & 0x7fffffff);
             backpackData[offset] = i + 1;
             backpackData[offset + 1] = classId;
@@ -368,7 +395,8 @@ public final class FpsLevelSnapshot {
                 staticOccupiedCells,
                 enemyData,
                 enemyRefs,
-                candidates.size(),
+                reservedGhostBoss,
+                candidates.size() - (reservedGhostBoss == null ? 0 : 1),
                 itemData,
                 itemCandidates.size(),
                 backpackData,
@@ -673,6 +701,7 @@ public final class FpsLevelSnapshot {
             throw new IllegalStateException("The active campaign floor no longer matches the FPS snapshot");
         }
         int[] current = level.map.clone();
+        projectCityThrone(level, current, null, null, null);
         if (surfaceCarEnabled) markSurfaceCar(width, surfaceCarRow, current, null, null, null);
         return current;
     }
@@ -711,6 +740,23 @@ public final class FpsLevelSnapshot {
         return true;
     }
 
+    private static boolean isCityThrone(Level level, int cell) {
+        return level instanceof CityBossLevel && cell == CityBossLevel.throne
+                && level.map[cell] == Terrain.CUSTOM_DECO;
+    }
+
+    private static void projectCityThrone(Level level, int[] tiles, boolean[] collision,
+                                          boolean[] ballistica, boolean[] passable) {
+        int cell = CityBossLevel.throne;
+        if (!isCityThrone(level, cell)) return;
+        // The original King occupies this solid 2D decoration. In 3D it is his
+        // platform, not a full occluding block; the legacy map stays untouched.
+        if (tiles != null) tiles[cell] = Terrain.CUSTOM_DECO_EMPTY;
+        if (collision != null) collision[cell] = false;
+        if (ballistica != null) ballistica[cell] = false;
+        if (passable != null) passable[cell] = true;
+    }
+
     /** Re-copy the legacy collision flags after campaign interactions. */
     public boolean[] captureCurrentSolid() {
         Level level = requireCurrentFloor();
@@ -723,6 +769,7 @@ public final class FpsLevelSnapshot {
             current[cell] = level.solid[cell]
                     || (level.pit != null && level.pit.length == current.length && level.pit[cell]);
         }
+        projectCityThrone(level, null, current, null, null);
         if (surfaceCarEnabled) markSurfaceCar(width, surfaceCarRow, null, current, null, null);
         return current;
     }
@@ -738,6 +785,7 @@ public final class FpsLevelSnapshot {
         }
         boolean[] ballisticaSolid = level.solid.clone();
         boolean[] passable = level.passable.clone();
+        projectCityThrone(level, null, null, ballisticaSolid, passable);
         if (surfaceCarEnabled) markSurfaceCar(width, surfaceCarRow, null, null, ballisticaSolid, passable);
         return new boolean[][]{ballisticaSolid, passable, level.avoid.clone()};
     }
@@ -778,6 +826,32 @@ public final class FpsLevelSnapshot {
      * stable order or Rust actor identities. Dead originals remain as zero-HP
      * records so campaign death hooks cannot resurrect a Rust-killed actor.
      */
+    public static boolean usesDynamicBossRoster(Level level) {
+        return level instanceof CityBossLevel || level instanceof HallsBossLevel;
+    }
+
+    // Preserve the identity of every still-active slot. A retired row is
+    // emitted with zero HP before it can be reused, clearing its native AI.
+    public void refreshBossRoster() {
+        if (!usesDynamicBossRoster(sourceLevel)) return;
+        int slot = 0;
+        for (Mob mob : sourceLevel.mobs) {
+            if (!mob.isAlive() || mob.alignment != Char.Alignment.ENEMY
+                    || mob.pos < 0 || mob.pos >= width * height
+                    || (sourceLevel.solid[mob.pos] && !isCityThrone(sourceLevel, mob.pos))) continue;
+            boolean assigned = false;
+            for (Mob existing : enemyRefs) if (existing == mob) { assigned = true; break; }
+            if (assigned) continue;
+            while (slot < enemyRefs.length && enemyRefs[slot] != null) slot++;
+            if (slot == enemyRefs.length) break;
+            enemyRefs[slot++] = mob;
+        }
+        for (int i = 0; i < enemyRefs.length; i++) {
+            Mob old = enemyRefs[i];
+            if (old != null && (!old.isAlive() || !sourceLevel.mobs.contains(old))) enemyRefs[i] = null;
+        }
+    }
+
     public int[] captureCurrentEnemyData() {
         requireCurrentFloor();
         int[] result = new int[enemyRefs.length * ENEMY_STRIDE];
@@ -791,7 +865,7 @@ public final class FpsLevelSnapshot {
             result[offset + 1] = cell / width;
             result[offset + 2] = mob != null && sourceLevel.mobs.contains(mob) && mob.isAlive()
                     && mob.alignment == Char.Alignment.ENEMY ? Math.max(1, mob.HP) : 0;
-            result[offset + 3] = enemyData[offset + 3];
+            result[offset + 3] = mob != null ? enemyProfile(mob) : enemyData[offset + 3];
             result[offset + 4] = mob != null ? enemyVisualKind(mob) : enemyData[offset + 4];
         }
         return result;
@@ -852,17 +926,9 @@ public final class FpsLevelSnapshot {
         if (hero == null || level.width() != width || level.height() != height) {
             throw new IllegalStateException("The active campaign floor is unavailable for item refresh");
         }
-        ArrayList<Heap> candidates = new ArrayList<>();
-        for (int cell = 0; cell < width * height; cell++) {
-            Heap heap = level.heaps.get(cell);
-            if (isVisibleFpsHeap(heap)) {
-                candidates.add(heap);
-            }
-        }
+        final boolean carriesRose = hero.belongings.getItem(DriedRose.class) != null;
         int origin = hero.pos >= 0 && hero.pos < width * height ? hero.pos : level.entrance;
-        candidates.sort(Comparator.comparingLong(heap -> distanceSquared(
-                heap.pos % width, heap.pos / width,
-                origin % width, origin / width)));
+        ArrayList<Heap> candidates = visibleItemHeaps(level, origin, carriesRose);
         int count = Math.min(MAX_ITEMS, candidates.size());
         int[] result = new int[count * ITEM_STRIDE];
         for (int index = 0; index < count; index++) {
@@ -872,7 +938,7 @@ public final class FpsLevelSnapshot {
             result[offset + 1] = heap.pos / width;
             result[offset + 2] = heap.type.ordinal();
             result[offset + 3] = Math.max(1, heap.size());
-            result[offset + 4] = fpsItemVisualKind(heap.peek());
+            result[offset + 4] = fpsItemVisualKind(presentedItem(heap, carriesRose));
         }
         return result;
     }
@@ -884,17 +950,9 @@ public final class FpsLevelSnapshot {
         if (hero == null || level.width() != width || level.height() != height) {
             throw new IllegalStateException("The active campaign floor is unavailable for item sprite refresh");
         }
-        ArrayList<Heap> candidates = new ArrayList<>();
-        for (int cell = 0; cell < width * height; cell++) {
-            Heap heap = level.heaps.get(cell);
-            if (isVisibleFpsHeap(heap)) {
-                candidates.add(heap);
-            }
-        }
+        final boolean carriesRose = hero.belongings.getItem(DriedRose.class) != null;
         int origin = hero.pos >= 0 && hero.pos < width * height ? hero.pos : level.entrance;
-        candidates.sort(Comparator.comparingLong(heap -> distanceSquared(
-                heap.pos % width, heap.pos / width,
-                origin % width, origin / width)));
+        ArrayList<Heap> candidates = visibleItemHeaps(level, origin, carriesRose);
         int count = Math.min(MAX_ITEMS, candidates.size());
         int[] result = new int[count];
         for (int index = 0; index < count; index++) {
@@ -923,7 +981,7 @@ public final class FpsLevelSnapshot {
                 default:
                     break;
             }
-            Item top = heap.peek();
+            Item top = presentedItem(heap, carriesRose);
             result[index] = top == null ? ItemSpriteSheet.SOMETHING : top.image();
         }
         return result;
@@ -974,6 +1032,39 @@ public final class FpsLevelSnapshot {
      * Stable renderer archetypes are deliberately separate from Java class IDs:
      * Rust receives only a small visual category, never Java class metadata.
      */
+    // A petal normally sinks to the bottom of a pile. In first person it must
+    // still be visible and reachable, without changing the saved heap order.
+    public static DriedRose.Petal visibleRosePetal(Heap heap) {
+        if (heap == null || heap.hidden || heap.type != Heap.Type.HEAP) return null;
+        DriedRose.Petal petal = null;
+        for (Item item : heap.items) {
+            if (item instanceof Key) return null; // These retain first pickup priority.
+            if (petal == null && item instanceof DriedRose.Petal) petal = (DriedRose.Petal) item;
+        }
+        return petal;
+    }
+
+    private static Item presentedItem(Heap heap, boolean carriesRose) {
+        DriedRose.Petal petal = carriesRose ? visibleRosePetal(heap) : null;
+        return petal != null ? petal : heap.peek();
+    }
+
+    private static ArrayList<Heap> visibleItemHeaps(Level level, int origin, boolean carriesRose) {
+        int width = level.width();
+        ArrayList<Heap> candidates = new ArrayList<>();
+        for (int cell = 0; cell < level.length(); cell++) {
+            Heap heap = level.heaps.get(cell);
+            if (isVisibleFpsHeap(heap)) candidates.add(heap);
+        }
+        // Reserve a drawable slot for exposed petals even when many nearby
+        // heaps fill the fixed native render budget.
+        candidates.sort(Comparator.<Heap>comparingInt(
+                heap -> carriesRose && visibleRosePetal(heap) != null ? 0 : 1)
+                .thenComparingLong(heap -> distanceSquared(
+                        heap.pos % width, heap.pos / width, origin % width, origin / width)));
+        return candidates;
+    }
+
     private static boolean isVisibleFpsHeap(Heap heap) {
         if (heap == null || heap.hidden) return false;
         // Empty containers are still visible and interactive before they
@@ -1064,6 +1155,7 @@ public final class FpsLevelSnapshot {
     }
 
     private static int enemyProfile(Mob mob) {
+        if (mob instanceof DwarfKing && ((DwarfKing) mob).fpsOnThrone()) return 9;
         if (mob instanceof Pylon) return 0; // dedicated stationary native visual profile
         String name = mob.getClass().getSimpleName();
         // Profile 3 is a gameplay ability selector, separate from visual kind 9:
@@ -1071,7 +1163,7 @@ public final class FpsLevelSnapshot {
         if ("DM100".equals(name)) {
             return 3;
         }
-        if ("Warlock".equals(name)) {
+        if ("Warlock".equals(name) || "DKWarlock".equals(name)) {
             return 4;
         }
         if ("RedShaman".equals(name)) {
@@ -1084,7 +1176,7 @@ public final class FpsLevelSnapshot {
             return 7;
         }
         // Profile 8 identifies Scorpio's ranged projectile and Cripple ability.
-        if ("Scorpio".equals(name)) {
+        if ("Scorpio".equals(name) || "YogScorpio".equals(name)) {
             return 8;
         }
         if ("Rat".equals(name) || "Snake".equals(name) || "Gnoll".equals(name)

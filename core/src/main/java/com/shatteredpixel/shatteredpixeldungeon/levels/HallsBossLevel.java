@@ -256,7 +256,9 @@ public class HallsBossLevel extends Level {
 		int entrance = entrance();
 		set( entrance, Terrain.EMPTY_SP );
 		GameScene.updateMap( entrance );
-		CellEmitter.get( entrance ).start( FlameParticle.FACTORY, 0.1f, 10 );
+		if (GameScene.isGameSceneActive()) {
+			CellEmitter.get( entrance ).start( FlameParticle.FACTORY, 0.1f, 10 );
+		}
 
 		Dungeon.observe();
 
@@ -277,7 +279,9 @@ public class HallsBossLevel extends Level {
 			} else {
 				ch.pos = boss.pos+2*width;
 			}
-			Actor.add(new Pushing(ch, boss.pos, ch.pos));
+			if (GameScene.isGameSceneActive() && ch.sprite != null) {
+				Actor.add(new Pushing(ch, boss.pos, ch.pos));
+			}
 		}
 
 		GameScene.add( boss );
@@ -292,9 +296,11 @@ public class HallsBossLevel extends Level {
 		set( exit(), Terrain.EXIT );
 		GameScene.updateMap( exit() );
 
-		CellEmitter.get(exit()-1).burst(ShadowParticle.UP, 25);
-		CellEmitter.get(exit()).burst(ShadowParticle.UP, 100);
-		CellEmitter.get(exit()+1).burst(ShadowParticle.UP, 25);
+		if (GameScene.isGameSceneActive()) {
+			CellEmitter.get(exit()-1).burst(ShadowParticle.UP, 25);
+			CellEmitter.get(exit()).burst(ShadowParticle.UP, 100);
+			CellEmitter.get(exit()+1).burst(ShadowParticle.UP, 25);
+		}
 		for( CustomTilemap t : customTiles){
 			if (t instanceof CenterPieceVisuals){
 				((CenterPieceVisuals) t).updateState();
@@ -331,36 +337,47 @@ public class HallsBossLevel extends Level {
 		}
 	}
 
+	/** Both render modes use the same localized confirmation and campaign rule. */
+	public boolean requiresAscensionConfirmation(Hero hero, LevelTransition transition) {
+		return transition.type == LevelTransition.Type.REGULAR_ENTRANCE
+				&& hero.belongings.getItem(Amulet.class) != null
+				&& hero.buff(AscensionChallenge.class) == null;
+	}
+
+	public static WndOptions ascensionPrompt(Runnable confirmed) {
+		return new WndOptions(new ItemSprite(ItemSpriteSheet.AMULET),
+				Messages.get(Amulet.class, "ascent_title"),
+				Messages.get(Amulet.class, "ascent_desc"),
+				Messages.get(Amulet.class, "ascent_yes"),
+				Messages.get(Amulet.class, "ascent_no")) {
+			@Override protected void onSelect(int index) {
+				if (index == 0) confirmed.run();
+			}
+		};
+	}
+
+	/** Invoked only after the player accepts the confirmation. */
+	public boolean activateConfirmedAscension(Hero hero, LevelTransition transition) {
+		if (locked || Dungeon.level != this || Dungeon.hero != hero || !hero.isAlive()
+				|| !transition.inside(hero.pos) || !requiresAscensionConfirmation(hero, transition)) {
+			return false;
+		}
+		Buff.affect(hero, AscensionChallenge.class);
+		Statistics.highestAscent = 25;
+		return super.activateTransition(hero, transition);
+	}
+
 	@Override
 	public boolean activateTransition(Hero hero, LevelTransition transition) {
-		if (transition.type == LevelTransition.Type.REGULAR_ENTRANCE
-				&& hero.belongings.getItem(Amulet.class) != null
-				&& hero.buff(AscensionChallenge.class) == null) {
-
+		if (requiresAscensionConfirmation(hero, transition)) {
 			Game.runOnRenderThread(new Callback() {
-				@Override
-				public void call() {
-					GameScene.show( new WndOptions( new ItemSprite(ItemSpriteSheet.AMULET),
-							Messages.get(Amulet.class, "ascent_title"),
-							Messages.get(Amulet.class, "ascent_desc"),
-							Messages.get(Amulet.class, "ascent_yes"),
-							Messages.get(Amulet.class, "ascent_no")){
-						@Override
-						protected void onSelect(int index) {
-							if (index == 0){
-								Buff.affect(hero, AscensionChallenge.class);
-								Statistics.highestAscent = 25;
-								HallsBossLevel.super.activateTransition(hero, transition);
-							}
-						}
-					} );
+				@Override public void call() {
+					GameScene.show(ascensionPrompt(() -> activateConfirmedAscension(hero, transition)));
 				}
 			});
 			return false;
-
-		} else {
-			return super.activateTransition(hero, transition);
 		}
+		return super.activateTransition(hero, transition);
 	}
 
 	@Override

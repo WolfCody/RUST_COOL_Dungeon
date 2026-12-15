@@ -6,6 +6,9 @@ def wolfPlaytest = providers.gradleProperty('wolfPlaytest')
         .map { it.toBoolean() }
         .orElse(providers.environmentVariable('GITHUB_HEAD_REF').map { it == 'feat/wolf-live' })
         .getOrElse(false)
+def dzekPlaytest = providers.environmentVariable('GITHUB_HEAD_REF')
+        .map { it == 'feat/jack-the-ripper' }
+        .getOrElse(false)
 
 android {
     namespace 'com.shatteredpixel.shatteredpixeldungeon.android'
@@ -36,6 +39,9 @@ android {
             if (wolfPlaytest) {
                 applicationIdSuffix ".indev.wolflive2"
                 manifestPlaceholders = [appName: "Wolf Live 2"]
+            } else if (dzekPlaytest) {
+                applicationIdSuffix ".indev.dzek2"
+                manifestPlaceholders = [appName: "Dzek V2"]
             } else {
                 applicationIdSuffix ".indev"
             }

@@ -79,6 +79,7 @@ final class FpsHudLayoutTest {
         };
         checkSeparated(gameplay, width, height);
         checkSeparated(radioButtons, width, height);
+        checkPack(width, height);
         checkDriving(width, height);
         checkJukebox(width, height);
         for (FpsHudLayout.Rect rect : gameplay) {
@@ -107,6 +108,28 @@ final class FpsHudLayoutTest {
                 expect(FpsHudLayout.quickSlotAt(gapX, y, width, height, QUICKSLOTS) == -1,
                         "slot gap unexpectedly accepts touch");
             }
+        }
+    }
+
+    private static void checkPack(float width, float height) {
+        FpsHudLayout.PackLayout p = new FpsHudLayout.PackLayout(width, height);
+        expect(p.rows >= 5, "field pack wastes list height");
+        expect(p.clampOffset(999, 22) == 22 - p.rows, "overscroll");
+        expect(p.clampOffset(-3, 22) == 0, "negative scroll");
+        expect(p.clampOffset(5, 2) == 0, "short list scroll");
+        for (int i = 0; i < p.rows; i++) {
+            float y = p.firstRowY - i * p.rowHeight;
+            expect(p.rowAt(p.x + p.width / 2, y, 0, 22) == i, "row mismatch");
+            expect(p.rowAt(p.x + p.width / 2, y, 22 - p.rows, 22) == 22 - p.rows + i,
+                    "last page mismatch");
+        }
+        expect(p.rowAt(p.x + p.width / 2, p.firstRowY - p.rows * p.rowHeight, 0, 22) == -1,
+                "invisible row selected");
+        for (int i = 0; i < 5; i++) {
+            expect(p.actionAt(p.actionX(i) + p.actionWidth() / 2, p.actionY + p.actionHeight / 2) == i,
+                    "action mismatch");
+            if (i < 4) expect(p.actionAt(p.actionX(i) + p.actionWidth() + 2 * p.scale,
+                    p.actionY + p.actionHeight / 2) == -1, "action gap clicked");
         }
     }
 

@@ -34,6 +34,22 @@ pub const SAIGA12_GAMEPLAY_PROFILE: WeaponSpec = WeaponSpec {
     shell_by_shell_reload: false,
 };
 
+/// Джек Потрошитель. Allow the whole 32-frame Fire + Pump sequence at 30 Hz
+/// to finish before another input can spend a round.
+pub const JACK_THE_RIPPER_GAMEPLAY_PROFILE: WeaponSpec = WeaponSpec {
+    magazine_capacity: 6,
+    rounds_per_minute: 56,
+    reload_seconds: 0.5,
+    report_loudness: 1.0,
+    recoil_per_shot: 0.22,
+    max_recoil: 0.72,
+    recoil_recovery_per_second: 0.52,
+    semi_automatic: true,
+    pellets_per_shot: 10,
+    spread_radians: 0.10,
+    shell_by_shell_reload: true,
+};
+
 /// Fictional game-balance profiles for the imported sidearms and marksman rifle.
 /// These are not physical measurements.
 pub const MAKAROV_GAMEPLAY_PROFILE: WeaponSpec = WeaponSpec {
@@ -280,6 +296,18 @@ impl WeaponState {
         self.viewmodel_kick
     }
 
+    /// Jack's spread follows successful shots in this slot, independent of frame
+    /// time, cooldown ticks, empty presses and changes to the active slot.
+    pub(crate) fn jack_spread_seed(&self) -> Option<u64> {
+        (self.spec == JACK_THE_RIPPER_GAMEPLAY_PROFILE).then_some(self.shot_sequence)
+    }
+
+    /// Time since the current shot, frozen with this slot when unequipped.
+    pub fn cycle_elapsed(self) -> Option<f32> {
+        (self.fire_cooldown > f32::EPSILON)
+            .then(|| (60.0 / f32::from(self.spec.rounds_per_minute) - self.fire_cooldown).max(0.0))
+    }
+
     pub const fn heat(self) -> f32 {
         self.heat
     }
@@ -412,11 +440,14 @@ impl WeaponState {
         self.heat = (self.heat - cooling_per_second * delta_seconds).max(0.0);
         self.overheat_remaining = (self.overheat_remaining - delta_seconds).max(0.0);
 
-        // A tube-fed shotgun may be topped off one shell at a time. Firing
-        // while shells are being inserted cancels the reload immediately.
+        // A queued top-up waits for the shot animation. Holding the previous
+        // press must not cancel it, nor should a tap during the locked cycle.
+        let trigger_edge = input.trigger_held && !self.trigger_was_held;
+        let wait_for_cycle = self.spec.shell_by_shell_reload && self.cycle_elapsed().is_some();
         if self.spec.shell_by_shell_reload
             && self.reload_remaining.is_some()
-            && input.trigger_held
+            && trigger_edge
+            && !wait_for_cycle
             && self.magazine > 0
         {
             self.reload_remaining = None;
@@ -438,7 +469,7 @@ impl WeaponState {
                 self.jam_clear_remaining = Some(updated);
             }
         }
-        if let Some(remaining) = self.reload_remaining {
+        if let Some(remaining) = self.reload_remaining.filter(|_| !wait_for_cycle) {
             let updated = remaining - delta_seconds;
             if updated <= 0.0 {
                 if self.spec.shell_by_shell_reload {
@@ -484,7 +515,6 @@ impl WeaponState {
                 })
         };
 
-        let trigger_edge = input.trigger_held && !self.trigger_was_held;
         let trigger_ready = input.trigger_held
             && (!self.spec.semi_automatic || trigger_edge)
             && self.reload_remaining.is_none()
@@ -518,7 +548,7 @@ impl WeaponState {
             let jam_probability = ((self.heat - 0.72) * 0.22).clamp(0.0, 0.06);
             let jam_heat_threshold = if self.spec.semi_automatic { 0.72 } else { 0.90 };
             if self.heat >= jam_heat_threshold
-                && deterministic_jam_roll(self.shot_sequence) < jam_probability
+                && deterministic_roll(self.shot_sequence) < jam_probability
             {
                 self.jammed = true;
             }
@@ -561,7 +591,7 @@ impl WeaponState {
 }
 
 /// Stable per-shot pseudo-random value in [0, 1), independent of platform RNGs.
-fn deterministic_jam_roll(sequence: u64) -> f32 {
+pub(crate) fn deterministic_roll(sequence: u64) -> f32 {
     let mut value = sequence ^ 0x9E37_79B9_7F4A_7C15;
     value ^= value >> 30;
     value = value.wrapping_mul(0xBF58_476D_1CE4_E5B9);
@@ -689,6 +719,62 @@ mod tests {
             }
         }
         panic!("thermal lockout did not clear within its bounded duration");
+    }
+
+    #[test]
+    fn jack_cycle_requires_a_new_press_after_both_clips() {
+        let mut gun = WeaponState::new(JACK_THE_RIPPER_GAMEPLAY_PROFILE, 6, 36).unwrap();
+        let press = WeaponInput { trigger_held: true };
+        let first = gun.advance(STEP, press).unwrap().shot.unwrap();
+        assert_eq!(first.pellet_count, 10);
+        assert_eq!(gun.cycle_elapsed(), Some(0.0));
+        for tick in 1..128 {
+            let input = WeaponInput {
+                trigger_held: tick % 2 == 1,
+            };
+            assert!(gun.advance(STEP, input).unwrap().shot.is_none());
+        }
+        for _ in 0..30 {
+            assert!(gun.advance(STEP, press).unwrap().shot.is_none());
+        }
+        assert_eq!(gun.cycle_elapsed(), None);
+        gun.advance(STEP, WeaponInput::default()).unwrap();
+        assert_eq!(
+            gun.advance(STEP, press)
+                .unwrap()
+                .shot
+                .unwrap()
+                .magazine_after,
+            4
+        );
+    }
+
+    #[test]
+    fn jack_queues_reload_then_spends_only_completed_rounds() {
+        let mut gun = WeaponState::new(JACK_THE_RIPPER_GAMEPLAY_PROFILE, 3, 2).unwrap();
+        let press = WeaponInput { trigger_held: true };
+        gun.advance(STEP, press).unwrap();
+        gun.start_reload().unwrap();
+        for _ in 0..128 {
+            let frame = gun.advance(STEP, press).unwrap();
+            assert!(frame.reloading && frame.shot.is_none());
+            assert_eq!((frame.magazine, frame.reserve), (2, 2));
+        }
+        for _ in 0..65 {
+            gun.advance(STEP, WeaponInput::default()).unwrap();
+        }
+        assert_eq!((gun.magazine(), gun.reserve()), (3, 1));
+        let interrupt = gun.advance(STEP, press).unwrap();
+        assert!(interrupt.shot.is_some() && !interrupt.reloading);
+        assert_eq!((interrupt.magazine, interrupt.reserve), (2, 1));
+
+        let mut empty = WeaponState::new(JACK_THE_RIPPER_GAMEPLAY_PROFILE, 0, 2).unwrap();
+        empty.start_reload().unwrap();
+        for _ in 0..125 {
+            empty.advance(STEP, WeaponInput::default()).unwrap();
+        }
+        assert_eq!((empty.magazine(), empty.reserve()), (2, 0));
+        assert!(!empty.is_reloading());
     }
 
     #[test]

@@ -14,6 +14,28 @@ The source recording is CC0. The bundled WAV-in-Base64 source files remain immut
 
 The four approved AK recordings, the Saiga-12 report, the reload and mechanism recordings, and six CC0 stone footstep recordings are required for the active mixer. A missing, corrupt, or undecodable active take disables only the Rust FPS audio path and logs a diagnostic; it is not replaced by synthesized playback. Casing assets remain packaged for attribution and do not participate in mixer initialization or playback.
 
+## Dzek audio
+
+The project owner supplied two MP3 files for **Джек Потрошитель** on 2026-12-15. Credits follow the embedded artist tags and are also shown in About. See the [Sound Effects Factory license](https://soundeffectsfactory.com/license) and [terms](https://soundeffectsfactory.com/terms). The source recordings are outside the repository and have separate terms from the CC0 banks above.
+
+| Owner-supplied source | Artist | SHA-256 |
+| --- | --- | --- |
+| `Shotgun Shoot and Reload-(SoundEffectsFactory.com)_.mp3` | SoundEffectsFactory | `7e0bc4be335f40b777a0fed814ad01d63b12b739f9c5a028742a3bee0f27548c` |
+| `Shotgun Pumps-(SoundEffectsFactory.com)_.mp3` | SoundEffectsFactory / jeseid77 | `b8552e7d5c8c49cb1c1bf2207a865d87409f233864065344fc0ae5a8d97496e2` |
+
+The owner requested a new mix for this slot on 2026-12-15. It also uses a layer from the [Kobrakon47 CC0 recording](https://freesound.org/people/Kobrakon47/sounds/569309/) already in the project. The decoded MP3 SHA-256 is `80d8ee2ee949df95a55a503146f0bb767c23ff6dc82ba40d3cd2388632b4b63b`. The source assets and playback settings for all other slots stay unchanged.
+
+Run `python3 tools/pack_dzek_audio.py /path/to/attachments` with both MP3s in that directory. The packer checks all three input hashes. It was tested with NumPy 2.3.5, SciPy 1.17.0 and FFmpeg 7.1.6. The output `rust/crates/dungeon-audio-android/assets/jack_the_ripper.ogg` contains ten stereo clips at 48 kHz in Vorbis quality 7, then 50 ms of padding. The packer is only for rebuilding the asset.
+
+| Time in bank (s) | Clips | Source and processing |
+| --- | --- | --- |
+| 0–3.12 | 3 reports × 1.04 s | Attack cut from 0.019–0.390 s of Shoot and Reload, layered with the CC0 recording, filtered noise and a short synthesized low transient. Each take has its own envelope, resampling ratio and texture. |
+| 3.12–5.28 | 3 pump cues × 0.72 s | Three pairs from Pumps near 0.41/0.72, 3.31/3.61 and 4.30/4.61 s. Slower layers and contact accents near 2.29/2.52 s add weight. Both stops align with the animation at about 225 and 495 ms. |
+| 5.28–5.56 | 1 insert × 0.28 s | Filtered 2.180–2.415 s cut from Pumps with a short fade. |
+| 5.56–8.68 | 3 room returns × 1.04 s | Stereo early reflections and a diffuse tail generated offline for a corridor, a small room and a hall. The runtime selects one return using the existing acoustic grid. Outdoors the direct report plays alone. |
+
+Kira decodes the bank once. Each cue shares the same PCM buffer. The game selects different consecutive takes for fire and pump independently. The transition to the Pump clip and each completed ammo transfer trigger their own sounds. An interrupted reload cannot produce an extra insert. Only the new mix has these room returns. The AK and Saiga playback notes below refer to those slots.
+
 ## Rust audio runtime extension
 
 The user explicitly requested a more realistic, Rust-only FPS audio mix on 2026-12-11. This authorizes *runtime playback processing* of the approved CC0 recordings while preserving the source files themselves:
@@ -70,3 +92,27 @@ No paid PSE files are included. Device listening, native Android build and dedic
 ## Companion reload sample
 
 The supplied Freesound original `262598__ricexzeeb__gun-cocking-sound.wav` is CC0 (https://freesound.org/people/ricexzeeb/sounds/262598/), author ricexzeeb, recorded from a replica M14 SOCOM, not live fire. Inspected locally: 48 kHz, stereo PCM24, 286938 frames, SHA-256 `844a79e88847f978ff7df16ccb9b4fbc74f9103d2b759b69e7a219210d9b9b1d`. Install the unmodified original as `core/src/main/assets/fps_audio/mk14_mechanical.wav`. The loader pins its exact hash and Rust uses one bounded 0.22–0.95 second region for the existing reload-completion cue only; other weapons retain their previous cues. No synthetic processing. The owner-uploaded original was copied byte-for-byte from the repository root into the asset directory; the full file SHA-256 matches the pinned value above. Its timing and gain still need device audition. The root copy is retained on main0 until a separate cleanup. Other reload phases remain the legacy sound.
+
+
+## Owner-supplied pistol audio bank (2026-12-15)
+
+The root upload is copied byte-for-byte to `core/src/main/assets/fps_audio/pistol_audio_bank.zip` (Git blob 5ce3a1686a76fe07dbd0775528d53f586d97678f, archive SHA-256 47d9c785875cc59c010cd12406b659f86187556ddd285d479fc98dab1900546b). The six WAVs and manifest remain unmodified. The loader validates all six pinned checksums before optional atomic installation in Rust/Kira. Failure retains the previous cues without affecting the AK, Saiga or Mk14 bank.
+
+Sources listed as CC0 in the supplied manifest:
+- coolabc: PM report https://freesound.org/s/569174/ and reload https://freesound.org/s/578596/. The report's live-fire provenance is not established; both originals have full-scale samples. Runtime gain reduces playback peaks, not original clipping.
+- areniporgen: primary Desert Eagle report https://freesound.org/s/712310/.
+- vabadus: alternate report https://freesound.org/s/151071/, last-round report https://freesound.org/s/151069/, slide cue https://freesound.org/s/151070/.
+
+A separate five-bit integer-valued snapshot field preserves pistol event identity across same-frame weapon switches without losing precision in the original float mask. Java forwards these bits in the upper integer bits of the existing audio JNI call. Debris count/payload indices move by one in both Rust and Java; both native and Java code must be rebuilt together. PM reload uses three bounded recording regions at existing reload events; Desert Eagle uses the recorded slide cue at completion, and retains generic magazine cues because no separate matching recordings were supplied. Normal Desert Eagle reports alternate, with provisional gains accounting for differing recorded peaks. PM report starts at 0.10 s; no synthetic processing or source rewrite. Validate cuts, loudness, tails and switch/reload behavior on Android before merge; no physical-device audition performed.
+
+Pistol-specific presentation follow-up: cached mesh contacts drive a smooth magazine drop/return and support-paw reach, with separate visual slide travel for PM and Desert Eagle. Magazine seating reaches rest at the existing insertion event (0.52 reload progress). This is a visual-only pass, preserving weapon gameplay and all other viewmodels. Actual Android arm alignment, slide sound timing and camera appearance still require device review.
+
+Owner follow-up: normal Desert Eagle shots use only the sharper areniporgen report (0.65 playback gain). The quieter vabadus alternate is now a short local impact feedback cue (0.04–0.40 s slice) emitted only for a confirmed Desert Eagle tracer impact, not on misses without impact. Last-round and slide recordings remain distinct. Source WAVs are unchanged; device audition is still required.
+
+## AK-102 game-audio EQ experiment (2026-12-15)
+
+A dedicated AK-only event identity (bit 23 of the legacy exact integer float event mask) selects a preprocessed stereo variant of the existing approved AK bank. The Rust DSP uses two broad, conservative parametric EQ bands to reduce boxy coloration and modestly restore presence; this is a provisional artistic preset, not a measured correction or authentic AK-102 capture. Both channels share a peak attenuation ceiling of 0.84 before the existing mixer, without hard clipping, auto-normalizing quiet samples, synthetic layers, reverb or pitch modulation. This is not a true-peak or summed-output limiter. Original bytes, onset offset, natural recorded tail, room selection, generic fallback voices, Saiga, Mk14 and reload paths are retained. DSP is executed only during bank initialization; prepared frames are cached. No new Rust dependency or native audio backend. Host tests cover stereo isolation, sample peaks and EQ response. Android CI and level-matched on-device audition are required before claiming subjective improvement.
+
+## Desert Eagle consistent report variants (owner correction)
+
+Both muzzle variants now use the louder approved areniporgen recording, with identical 0.65 playback gain and alternating original / 0.985 playback rate in Rust/Kira. Last-round muzzle playback follows the same pair, eliminating the previous different recording on the final shot. The original last-round file remains packaged and validated for future use. The existing quieter vabadus impact cue and slide/reload playback are unchanged. No additional samples, layers, re-encoding or dependencies. Device audition is needed to assess perceived similarity and loudness.

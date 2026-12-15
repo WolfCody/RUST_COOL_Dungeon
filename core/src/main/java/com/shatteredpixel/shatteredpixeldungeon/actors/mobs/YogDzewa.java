@@ -28,6 +28,7 @@ import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.Statistics;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Invisibility;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Light;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.LockedFloor;
@@ -151,6 +152,9 @@ public class YogDzewa extends Mob {
 	}
 
 	private ArrayList<Integer> targetedCells = new ArrayList<>();
+	private static final int[] NO_TARGETED_CELLS = new int[0];
+	private transient int[] fpsBeamFootprint;
+	private transient int fpsBeamOrigin = -1;
 
 	@Override
 	public int attackSkill(Char target) {
@@ -159,6 +163,51 @@ public class YogDzewa extends Mob {
 
 	@Override
 	protected boolean act() {
+		return actEncounter(false);
+	}
+
+	/** Run only the original boss mechanics; Rust continues to own movement and combat. */
+	public float actForFps() {
+		if (!isAlive() || !Dungeon.hero.isAlive()) return TICK;
+		float before = cooldown();
+		FpsTurnState turn = captureFpsTurnState();
+		try {
+			actEncounter(true);
+			return Math.max(TICK, cooldown() - before);
+		} finally {
+			restoreFpsTurnState(turn);
+		}
+	}
+
+	/** Read-only footprint of the queued beams. Cached so the FPS HUD never rebuilds rays per frame. */
+	public int[] fpsTargetedCells() {
+		if (targetedCells.isEmpty()) return NO_TARGETED_CELLS;
+		if (fpsBeamFootprint != null && fpsBeamOrigin == pos) return fpsBeamFootprint;
+		java.util.BitSet tiles = new java.util.BitSet(Dungeon.level.length());
+		for (int target : targetedCells) {
+			for (int cell : new Ballistica(pos, target, Ballistica.WONT_STOP).path) {
+				tiles.set(cell);
+			}
+		}
+		int[] result = new int[tiles.cardinality()];
+		int i = 0;
+		for (int cell = tiles.nextSetBit(0); cell >= 0; cell = tiles.nextSetBit(cell + 1)) {
+			result[i++] = cell;
+		}
+		fpsBeamOrigin = pos;
+		fpsBeamFootprint = result;
+		return result;
+	}
+
+	public boolean fpsCanTakeDamage() {
+		return isAlive() && !isInvulnerable(Hero.class);
+	}
+
+	private boolean canDrawBossSprite() {
+		return GameScene.isGameSceneActive() && sprite != null && sprite.parent != null;
+	}
+
+	private boolean actEncounter(boolean fps) {
 		//char logic
 		if (fieldOfView == null || fieldOfView.length != Dungeon.level.length()){
 			fieldOfView = new boolean[Dungeon.level.length()];
@@ -167,11 +216,13 @@ public class YogDzewa extends Mob {
 
 		throwItems();
 
-		sprite.hideAlert();
-		sprite.hideLost();
+		if (canDrawBossSprite()) {
+			sprite.hideAlert();
+			sprite.hideLost();
+		}
 
 		//mob logic
-		enemy = chooseEnemy();
+		enemy = fps ? Dungeon.hero : chooseEnemy();
 
 		enemySeen = enemy != null && enemy.isAlive() && fieldOfView[enemy.pos] && enemy.invisible <= 0;
 		//end of char/mob logic
@@ -197,7 +248,9 @@ public class YogDzewa extends Mob {
 				for (int i : targetedCells) {
 					Ballistica b = new Ballistica(pos, i, Ballistica.WONT_STOP);
 					//shoot beams
-					sprite.parent.add(new Beam.DeathRay(sprite.center(), DungeonTilemap.raisedTileCenterToWorld(b.collisionPos)));
+					if (canDrawBossSprite()) {
+						sprite.parent.add(new Beam.DeathRay(sprite.center(), DungeonTilemap.raisedTileCenterToWorld(b.collisionPos)));
+					}
 					for (int p : b.path) {
 						Char ch = Actor.findChar(p);
 						if (ch != null && (ch.alignment != alignment || ch instanceof Bee)) {
@@ -227,7 +280,7 @@ public class YogDzewa extends Mob {
 						} else {
 							ch.damage(Random.NormalIntRange(20, 30), new Eye.DeathGaze());
 						}
-						if (Dungeon.level.heroFOV[pos]) {
+						if (GameScene.isGameSceneActive() && ch.sprite != null && Dungeon.level.heroFOV[pos]) {
 							ch.sprite.flash();
 							CellEmitter.center(pos).burst(PurpleParticle.BURST, Random.IntRange(1, 2));
 						}
@@ -236,14 +289,16 @@ public class YogDzewa extends Mob {
 							Dungeon.fail(this);
 							GLog.n(Messages.get(Char.class, "kill", name()));
 						}
-					} else {
+					} else if (GameScene.isGameSceneActive() && ch.sprite != null) {
 						ch.sprite.showStatus( CharSprite.NEUTRAL,  ch.defenseVerb() );
 					}
 				}
 				targetedCells.clear();
+				fpsBeamFootprint = null;
 			}
 
 			if (abilityCooldown <= 0){
+				fpsBeamFootprint = null;
 
 				int beams = 1 + (HT - HP)/400;
 				HashSet<Integer> affectedCells = new HashSet<>();
@@ -274,7 +329,8 @@ public class YogDzewa extends Mob {
 				}
 
 				//don't want to overly punish players with slow move or attack speed
-				float delay = GameMath.gate(TICK, (int)Math.ceil(Dungeon.hero.cooldown()), 3*TICK);
+				float delay = fps ? 2 * TICK
+						: GameMath.gate(TICK, (int)Math.ceil(Dungeon.hero.cooldown()), 3*TICK);
 
 				for (int i : targetedCells){
 					Ballistica b = new Ballistica(pos, i, Ballistica.WONT_STOP);
@@ -285,7 +341,7 @@ public class YogDzewa extends Mob {
 				}
 
 				spend( delay );
-				Dungeon.hero.interrupt();
+				if (!fps) Dungeon.hero.interrupt();
 
 				abilityCooldown += Random.NormalFloat(MIN_ABILITY_CD, MAX_ABILITY_CD);
 				abilityCooldown -= (phase - 1);
@@ -326,7 +382,9 @@ public class YogDzewa extends Mob {
 				if (spawnPos != -1) {
 					summon.pos = spawnPos;
 					GameScene.add( summon );
-					Actor.add( new Pushing( summon, pos, summon.pos ) );
+					if (GameScene.isGameSceneActive() && summon.sprite != null) {
+						Actor.add( new Pushing( summon, pos, summon.pos ) );
+					}
 					summon.beckon(Dungeon.hero.pos);
 					Dungeon.level.occupyCell(summon);
 
@@ -414,7 +472,7 @@ public class YogDzewa extends Mob {
 
 			updateVisibility(Dungeon.level);
 			GLog.n(Messages.get(this, "darkness"));
-			sprite.showStatus(CharSprite.POSITIVE, Messages.get(this, "invulnerable"));
+			if (canDrawBossSprite()) sprite.showStatus(CharSprite.POSITIVE, Messages.get(this, "invulnerable"));
 
 			addFist((YogFist)Reflection.newInstance(fistSummons.remove(0)));
 
@@ -422,9 +480,7 @@ public class YogDzewa extends Mob {
 				addFist((YogFist)Reflection.newInstance(challengeSummons.remove(0)));
 			}
 
-			CellEmitter.get(Dungeon.level.exit()-1).burst(ShadowParticle.UP, 25);
-			CellEmitter.get(Dungeon.level.exit()).burst(ShadowParticle.UP, 100);
-			CellEmitter.get(Dungeon.level.exit()+1).burst(ShadowParticle.UP, 25);
+			showFistSpawnFx();
 
 			if (abilityCooldown < 5) abilityCooldown = 5;
 			if (summonCooldown < 5) summonCooldown = 5;
@@ -442,9 +498,7 @@ public class YogDzewa extends Mob {
 	public void addFist(YogFist fist){
 		fist.pos = Dungeon.level.exit();
 
-		CellEmitter.get(Dungeon.level.exit()-1).burst(ShadowParticle.UP, 25);
-		CellEmitter.get(Dungeon.level.exit()).burst(ShadowParticle.UP, 100);
-		CellEmitter.get(Dungeon.level.exit()+1).burst(ShadowParticle.UP, 25);
+		showFistSpawnFx();
 
 		if (abilityCooldown < 5) abilityCooldown = 5;
 		if (summonCooldown < 5) summonCooldown = 5;
@@ -467,8 +521,18 @@ public class YogDzewa extends Mob {
 		}
 
 		GameScene.add(fist, 4);
-		Actor.add( new Pushing( fist, Dungeon.level.exit(), fist.pos ) );
+		if (GameScene.isGameSceneActive() && fist.sprite != null) {
+			Actor.add( new Pushing( fist, Dungeon.level.exit(), fist.pos ) );
+		}
 		Dungeon.level.occupyCell(fist);
+	}
+
+	private static void showFistSpawnFx() {
+		if (GameScene.isGameSceneActive()) {
+			CellEmitter.get(Dungeon.level.exit()-1).burst(ShadowParticle.UP, 25);
+			CellEmitter.get(Dungeon.level.exit()).burst(ShadowParticle.UP, 100);
+			CellEmitter.get(Dungeon.level.exit()+1).burst(ShadowParticle.UP, 25);
+		}
 	}
 
 	public void updateVisibility( Level level ){
@@ -489,10 +553,8 @@ public class YogDzewa extends Mob {
 	}
 
 	private YogFist findFist(){
-		for ( Char c : Actor.chars() ){
-			if (c instanceof YogFist){
-				return (YogFist) c;
-			}
+		for (Mob mob : Dungeon.level.mobs) {
+			if (mob instanceof YogFist && mob.isAlive()) return (YogFist) mob;
 		}
 		return null;
 	}
@@ -565,11 +627,11 @@ public class YogDzewa extends Mob {
 					Music.INSTANCE.play(Assets.Music.HALLS_BOSS, true);
 				}
 			});
-			if (phase == 0) {
-				phase = 1;
-				summonCooldown = Random.NormalFloat(MIN_SUMMON_CD, MAX_SUMMON_CD);
-				abilityCooldown = Random.NormalFloat(MIN_ABILITY_CD, MAX_ABILITY_CD);
-			}
+		}
+		if (phase == 0) {
+			phase = 1;
+			summonCooldown = Random.NormalFloat(MIN_SUMMON_CD, MAX_SUMMON_CD);
+			abilityCooldown = Random.NormalFloat(MIN_ABILITY_CD, MAX_ABILITY_CD);
 		}
 	}
 
