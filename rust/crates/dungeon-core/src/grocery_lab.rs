@@ -328,6 +328,25 @@ mod tests {
     }
 
     #[test]
+    fn every_v1_save_mask_restores_stable_cells_without_replaying_fragments() {
+        for saved in 0..=u16::MAX {
+            let restored = TouchShop::from_saved(saved, |_| true);
+            let mut expected = 0;
+            for (index, &cell) in GROCERY_SHELVES.iter().enumerate() {
+                let code = (saved >> (index * 2)) & 3;
+                let value = if code == 3 { 0 } else { code };
+                expected |= value << (index * 2);
+                let panel = &restored.shop.panels[index];
+                assert_eq!(panel.cell, cell);
+                assert_eq!(panel.stage() as u16, value);
+                assert_eq!(panel.traversable(), value == 2);
+            }
+            assert_eq!(restored.mask(), expected);
+            assert!(restored.shop.debris.is_empty());
+        }
+    }
+
+    #[test]
     fn saturation_and_expiry_do_not_affect_navigation() {
         for hz in [30, 60, 120] {
             let mut s = Shop::new();

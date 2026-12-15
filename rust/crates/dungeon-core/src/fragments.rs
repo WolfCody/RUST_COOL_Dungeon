@@ -5,6 +5,7 @@
 pub const DEBRIS_CAPACITY: usize = 24;
 pub const DEBRIS_STRIDE: usize = 6;
 const _: () = assert!(DEBRIS_CAPACITY <= u32::BITS as usize);
+const FULL: u32 = u32::MAX >> (u32::BITS as usize - DEBRIS_CAPACITY);
 const DT: f32 = 1.0 / 120.0;
 
 #[derive(Clone, Copy, Default)]
@@ -203,6 +204,16 @@ impl Debris {
     /// and solid cells. Negative coordinates are always solid.
     pub fn tick(&mut self, blocked: impl Fn(usize, usize) -> bool) {
         let mut bits = self.active;
+        if bits == FULL {
+            // Bursts fill the pool. Walk sequentially until the first expiry.
+            for (i, chip) in self.chips.iter_mut().enumerate() {
+                chip.tick(&blocked);
+                if chip.remaining == 0 {
+                    self.active &= !(1 << i);
+                }
+            }
+            return;
+        }
         while bits != 0 {
             let i = bits.trailing_zeros() as usize;
             bits &= bits - 1;
@@ -226,6 +237,12 @@ impl Debris {
         } else {
             0.
         };
+        if bits == FULL {
+            for (record, chip) in out.chunks_exact_mut(DEBRIS_STRIDE).zip(&self.chips) {
+                chip.write(record, t);
+            }
+            return (out.len() / DEBRIS_STRIDE).min(DEBRIS_CAPACITY);
+        }
         let mut count = 0;
         for record in out.chunks_exact_mut(DEBRIS_STRIDE) {
             let i = bits.trailing_zeros() as usize;
@@ -356,7 +373,7 @@ mod tests {
         use std::hint::black_box;
         use std::time::Instant;
         for bursts in [0, 1, 8] {
-            for mask in [false, true] {
+            let measure = |mask: bool| {
                 let mut pool = Debris::default();
                 let mut out = [0.; DEBRIS_CAPACITY * DEBRIS_STRIDE];
                 let start = Instant::now();
@@ -379,9 +396,27 @@ mod tests {
                         black_box((count, &out));
                     }
                 }
-                let elapsed = start.elapsed();
-                eprintln!("120k ticks + snapshots, bursts={bursts} mask={mask}: {elapsed:?}");
+                start.elapsed()
+            };
+            let mut baseline = [std::time::Duration::ZERO; 5];
+            let mut active = baseline;
+            for (round, (a, b)) in baseline.iter_mut().zip(&mut active).enumerate() {
+                if round % 2 == 0 {
+                    *a = measure(false);
+                    *b = measure(true);
+                } else {
+                    *b = measure(true);
+                    *a = measure(false);
+                }
             }
+            baseline.sort_unstable();
+            active.sort_unstable();
+            eprintln!(
+                "120k ticks + snapshots, chips={}, median of 5: linear {:?}, active {:?}",
+                bursts * 3,
+                baseline[2],
+                active[2]
+            );
         }
     }
 }
