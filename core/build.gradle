@@ -7,3 +7,14 @@ dependencies {
     api project(':SPD-classes')
     implementation project(':services')
 }
+
+// Linux host verification after tools/test_wolf_jni.sh builds the JNI library.
+tasks.register('testThrowStack', Exec) {
+    dependsOn classes
+    def nativeDir = System.getenv('CARGO_TARGET_DIR') ?: rootProject.file('rust/target')
+    def runtime = sourceSets.main.runtimeClasspath
+    def source = rootProject.file('tools/ThrowStackTest.java')
+    doFirst {
+        commandLine 'java', "-Djava.library.path=${nativeDir}/debug", '-cp', runtime.asPath, source
+    }
+}

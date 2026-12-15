@@ -49,6 +49,7 @@ pub mod stench_gas;
 pub mod surface_town;
 pub mod terrain_height;
 pub mod town_jukebox;
+pub mod vertical_corridor;
 pub mod visibility;
 
 pub mod lift_lab;

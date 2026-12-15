@@ -360,6 +360,58 @@ public final class RustFpsBridge implements AutoCloseable {
         return worldBounds;
     }
 
+    private boolean throwVisible;
+    public boolean throwVisible() { return throwVisible; }
+
+    public int throwAllowance(boolean claimed) {
+        requireOpen();
+        return nativeThrowAllowance(handle, claimed);
+    }
+
+    public int reserveThrow(int count) {
+        requireOpen();
+        return nativeReserveThrow(handle, count);
+    }
+
+    public boolean confirmThrow(int token, boolean consumed) {
+        requireOpen();
+        boolean accepted = nativeConfirmThrow(handle, token, consumed);
+        if (accepted) throwVisible = true;
+        return accepted;
+    }
+
+    public boolean pollThrowSound() {
+        if (!throwVisible) return false;
+        int status = nativeThrowStatus(handle);
+        throwVisible = (status & 1) != 0;
+        return (status & 2) != 0;
+    }
+
+    public boolean shelfOverlay(boolean reset, int[] cells) {
+        requireOpen();
+        return nativeShelfOverlay(handle, reset, cells);
+    }
+
+    private static native int nativeThrowAllowance(long handle, boolean claimed);
+    private static native int nativeReserveThrow(long handle, int count);
+    private static native boolean nativeConfirmThrow(long handle, int token, boolean consumed);
+    private static native int nativeThrowStatus(long handle);
+    public static native int nativeThrowModel(float[] out);
+    private static native boolean nativeShelfOverlay(long handle, boolean reset, int[] cells);
+
+    public int campaignLift(int command, int cell, float seconds) {
+        requireOpen();
+        return nativeCampaignLift(handle, command, cell, seconds);
+    }
+
+    public int copySceneFx(float[] out) {
+        requireOpen();
+        return nativeCopySceneFx(handle, out);
+    }
+
+    private static native int nativeCampaignLift(long handle, int command, int cell, float seconds);
+    private static native int nativeCopySceneFx(long handle, float[] out);
+
     public float[] worldMeshVertices() {
         return worldMeshVertices;
     }

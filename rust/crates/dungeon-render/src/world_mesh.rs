@@ -14,6 +14,8 @@ use dungeon_core::terrain_height::StairDirection;
 use dungeon_core::surface_town::surface_car_row;
 
 mod chunks;
+pub mod throwable;
+pub mod transit;
 pub use chunks::DRAW_BOUNDS_FLOATS;
 mod gallery;
 mod owner_art;
@@ -307,6 +309,14 @@ pub fn build_campaign_grid_mesh_with_roof(
             }
 
             let floor_start = vertices.len();
+            if rooftop_enabled && dungeon_core::lift_lab::campaign_stop(depth, tile).is_some() {
+                transit::landing(
+                    &mut vertices,
+                    x,
+                    y,
+                    floor + stair_profiles[index].map_or(0., |p| p.total_rise()),
+                )?;
+            }
             if let Some(profile) = stair_profiles[index] {
                 stairs::append_treads(&mut vertices, x, y, floor, profile)?;
             } else {
@@ -362,7 +372,8 @@ pub fn build_campaign_grid_mesh_with_roof(
             let town_furniture = prop_candidate
                 && surface_town
                 && solid[index]
-                && (town::append_furniture(&mut vertices, x, y, floor, tile)?
+                && ((modern_town && tile == 27 && town::lab_stock(&mut vertices, x, y, floor)?)
+                    || town::append_furniture(&mut vertices, x, y, floor, tile)?
                     || append_town_furniture(&mut vertices, x, y, floor, tile)?
                     || (surface_inn
                         && surface_inn::append_furniture(&mut vertices, x, y, floor, tile)?));
@@ -598,6 +609,94 @@ fn door_runs_along_y(
         return walls_y > walls_x;
     }
     walls_y > 0 || walls_x == 0
+}
+
+/// Separate static fixture VBO: no campaign mesh revision or tile UV changes.
+pub fn dungeon_torch_vertices(
+    fixtures: &[crate::dungeon_lighting::Torch],
+) -> Result<Vec<f32>, WorldMeshError> {
+    let mut vertices = Vec::new();
+    for fixture in fixtures {
+        let [x, y, z] = fixture.position;
+        let [dx, dy] = fixture.wall.map(|v| v as f32);
+        let iron = [0.24, 0.17, 0.10, 1.0];
+        let wood = [0.34, 0.19, 0.09, 1.0];
+        let mount_x = x + dx * 0.14;
+        let mount_y = y + dy * 0.14;
+        append_solid_box(
+            &mut vertices,
+            [mount_x - 0.07, mount_y - 0.07, z - 0.30],
+            [mount_x + 0.07, mount_y + 0.07, z - 0.16],
+            iron,
+        )?;
+        append_solid_box(
+            &mut vertices,
+            [x - 0.045, y - 0.045, z - 0.38],
+            [x + 0.045, y + 0.045, z - 0.04],
+            wood,
+        )?;
+        append_solid_box(
+            &mut vertices,
+            [x - 0.095, y - 0.095, z - 0.10],
+            [x + 0.095, y + 0.095, z + 0.015],
+            iron,
+        )?;
+        // Faceted flame: an amber lower skirt, bright waist and tapered tip.
+        // UV.x carries deformation weight, UV.y a stable per-fixture phase.
+        let phase = x * 0.71 + y * 0.43;
+        let ring = |i: usize, radius: f32, height: f32| {
+            let angle = i as f32 * core::f32::consts::TAU / 6.0;
+            [
+                x + radius * angle.cos(),
+                y + radius * angle.sin(),
+                z + height,
+            ]
+        };
+        let bottom = [0.95, 0.24, 0.025, 0.77];
+        let middle = [1.0, 0.69, 0.14, 0.77];
+        let tip = [1.0, 0.88, 0.42, 0.77];
+        for i in 0..6 {
+            let a = ring(i, 0.045, 0.005);
+            let b = ring(i + 1, 0.045, 0.005);
+            let c = ring(i + 1, 0.083, 0.10);
+            let d = ring(i, 0.083, 0.10);
+            let top = [x + 0.018, y, z + 0.29];
+            for triangle in [
+                [(a, 0.0, bottom), (b, 0.0, bottom), (c, 0.35, middle)],
+                [(a, 0.0, bottom), (c, 0.35, middle), (d, 0.35, middle)],
+                [(d, 0.35, middle), (c, 0.35, middle), (top, 1.0, tip)],
+            ] {
+                let normal = cross(
+                    subtract(triangle[1].0, triangle[0].0),
+                    subtract(triangle[2].0, triangle[0].0),
+                );
+                for (position, weight, color) in triangle {
+                    append_vertex(&mut vertices, position, normal, [weight, phase], color)?;
+                }
+            }
+        }
+    }
+    Ok(vertices)
+}
+
+#[cfg(test)]
+#[test]
+fn dungeon_flame_has_bounded_geometry_and_fixed_base() {
+    let fixture = crate::dungeon_lighting::Torch {
+        cell: 5,
+        wall: [1, 0],
+        position: [1.8, 1.5, 1.65],
+    };
+    let mesh = dungeon_torch_vertices(&[fixture]).unwrap();
+    assert_eq!(mesh.len() / WORLD_VERTEX_STRIDE, 162);
+    let flame: Vec<_> = mesh
+        .chunks_exact(WORLD_VERTEX_STRIDE)
+        .filter(|v| v[11] == 0.77)
+        .collect();
+    assert_eq!(flame.len(), 54);
+    assert!(flame.iter().all(|v| v.iter().all(|f| f.is_finite())));
+    assert!(flame.iter().any(|v| v[6] == 0.0));
+    assert!(flame.iter().any(|v| v[6] == 1.0));
 }
 
 fn append_solid_box(

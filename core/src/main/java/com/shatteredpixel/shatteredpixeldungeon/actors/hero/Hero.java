@@ -363,6 +363,10 @@ public class Hero extends Char {
 		roseQuestPhase = phase >= 0 && phase <= 2 ? phase : 0;
 	}
 
+	private boolean fpsThrowPackReceived;
+	public boolean hasThrowPack() { return fpsThrowPackReceived; }
+	public void receivedThrowPack() { fpsThrowPackReceived = true; }
+
 	// Only FPS simulation ticks consume this optional experiment. Saving or changing
 	// floors cannot reset the duration; drinking again while active is refused.
 	private int tavernStrength;
@@ -408,6 +412,7 @@ public class Hero extends Char {
 		if (roseQuestPhase != 0) bundle.put(ROSE_QUEST_PHASE, roseQuestPhase);
 		bundle.put("fps_tavern_strength", tavernStrength());
 		bundle.put("fps_tavern_ticks", tavernTicks);
+		if (fpsThrowPackReceived) bundle.put("wolf_f1_grant_v1", true);
 
 		belongings.storeInBundle( bundle );
 	}
@@ -420,6 +425,7 @@ public class Hero extends Char {
 
 		HTBoost = bundle.getInt(HTBOOST);
 		roseQuestPhase(bundle.getInt(ROSE_QUEST_PHASE));
+		fpsThrowPackReceived = bundle.getBoolean("wolf_f1_grant_v1");
 		tavernStrength = Math.max(0, Math.min(2, bundle.getInt("fps_tavern_strength")));
 		tavernTicks = TavernBottle.nativeRemaining(tavernStrength, bundle.getInt("fps_tavern_ticks"), 0);
 
