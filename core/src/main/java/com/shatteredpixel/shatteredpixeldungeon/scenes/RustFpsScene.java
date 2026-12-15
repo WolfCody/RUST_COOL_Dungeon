@@ -2124,6 +2124,8 @@ public final class RustFpsScene extends PixelScene {
             showFpsHudFeedback(vehicleText("unavailable"));
             return;
         }
+        // The campaign is paused. Freeze the unchanged payload once per drive.
+        System.arraycopy(bridge.state(), 0, vehicleRenderState, 0, RustFpsBridge.DEBRIS_COUNT);
         drivingSurfaceCar = true;
         hoodCamera = false;
         clearInputState();
@@ -2176,9 +2178,14 @@ public final class RustFpsScene extends PixelScene {
                 vehicleFrame[RustFpsBridge.VEHICLE_IMPACT] != 0f);
     }
 
-    private float[] surfaceDriveRenderState(float[] original) {
+    private float[] surfaceDriveRenderState() {
         float[] state = vehicleRenderState;
-        System.arraycopy(original, 0, state, 0, state.length);
+        int chips = (int) vehicleFrame[RustFpsBridge.VEHICLE_DEBRIS_COUNT];
+        state[RustFpsBridge.DEBRIS_COUNT] = chips;
+        if (chips > 0) {
+            System.arraycopy(vehicleFrame, RustFpsBridge.VEHICLE_DEBRIS_COUNT + 1,
+                    state, RustFpsBridge.DEBRIS_START, chips * RustFpsBridge.DEBRIS_STRIDE);
+        }
         state[RustFpsBridge.PLAYER_X] = vehicleFrame[0];
         state[RustFpsBridge.PLAYER_Y] = vehicleFrame[1];
         state[RustFpsBridge.PLAYER_YAW] = vehicleFrame[RustFpsBridge.VEHICLE_CAMERA_YAW];
@@ -3141,7 +3148,7 @@ public final class RustFpsScene extends PixelScene {
                 float[] state;
                 try {
                     if (stats != null) stats.begin(System.nanoTime());
-                    state = drivingSurfaceCar ? surfaceDriveRenderState(bridge.state()) : bridge.state();
+                    state = drivingSurfaceCar ? surfaceDriveRenderState() : bridge.state();
                     gpuRenderer.setSurfaceVehiclePose(drivingSurfaceCar ? vehicleFrame : null);
                     // nativeStep already produced the camera snapshot and animated
                     // model-space AK + attached wolf-paw vertex stream together.

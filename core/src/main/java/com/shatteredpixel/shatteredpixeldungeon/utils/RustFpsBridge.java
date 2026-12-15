@@ -763,7 +763,16 @@ public final class RustFpsBridge implements AutoCloseable {
             boolean[] passable, boolean[] avoid, int[] staticOccupiedCells,
             int[] enemyData, int[] itemData, float[] output);
     // x, y, heading (+X), signed speed, camera XYZ/yaw/pitch, max speed, impact pulse.
-    public static final int VEHICLE_FRAME_LENGTH = 11;
+    // Original 11 floats followed by count, four XYZ-like (X, Y, stage) records
+    // and a count-bounded debris prefix. The on-foot state layout is unchanged.
+    public static final int VEHICLE_CRATE_COUNT = 11;
+    public static final int VEHICLE_CRATE_START = VEHICLE_CRATE_COUNT + 1;
+    public static final int VEHICLE_CRATE_CAPACITY = 4;
+    public static final int VEHICLE_CRATE_STRIDE = 3;
+    public static final int VEHICLE_DEBRIS_COUNT =
+            VEHICLE_CRATE_START + VEHICLE_CRATE_CAPACITY * VEHICLE_CRATE_STRIDE;
+    public static final int VEHICLE_FRAME_LENGTH =
+            VEHICLE_DEBRIS_COUNT + 1 + DEBRIS_CAPACITY * DEBRIS_STRIDE;
     public static final int VEHICLE_SPEED = 3, VEHICLE_CAMERA_X = 4, VEHICLE_CAMERA_Y = 5,
             VEHICLE_CAMERA_Z = 6, VEHICLE_CAMERA_YAW = 7, VEHICLE_CAMERA_PITCH = 8,
             VEHICLE_TOP_SPEED = 9, VEHICLE_IMPACT = 10;

@@ -102,9 +102,11 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     hood: jboolean,
     output: JFloatArray<'_>,
 ) -> jboolean {
-    if env.get_array_length(&output).ok() != Some(surface_vehicle::FRAME_LEN as i32) {
-        return 0;
-    }
+    let extended = match env.get_array_length(&output) {
+        Ok(n) if n == surface_vehicle::FRAME_LEN as i32 => false,
+        Ok(n) if n == surface_vehicle::EXTENDED_LEN as i32 => true,
+        _ => return 0,
+    };
     let mut guard = sessions();
     let Ok(session) = get_session_mut(&mut guard, handle) else {
         return 0;
@@ -112,10 +114,19 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     let Some(vehicle) = session.surface_vehicle.as_mut() else {
         return 0;
     };
+    if !vehicle.prepare(session.live && session.branch == 0, extended) {
+        return 0;
+    }
     let Some(frame) = vehicle.advance(seconds, pedal, steer, brake != 0, hood != 0) else {
         return 0;
     };
-    env.set_float_array_region(&output, 0, &frame).is_ok() as jboolean
+    if !extended {
+        return env.set_float_array_region(&output, 0, &frame).is_ok() as jboolean;
+    }
+    let mut data = [0.; surface_vehicle::EXTENDED_LEN];
+    let count = vehicle.write_frame(frame, &mut data);
+    env.set_float_array_region(&output, 0, &data[..count])
+        .is_ok() as jboolean
 }
 
 #[allow(unsafe_code)]

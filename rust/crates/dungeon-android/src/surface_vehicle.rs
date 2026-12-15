@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Isolated surface vehicle. The campaign is paused and never mutated by a drive.
 
+use dungeon_core::destruction::Change;
+use dungeon_core::drive_props::{DriveProps, PROP_FLOATS};
+
 const HALF_LENGTH: f32 = 1.92;
 const HALF_WIDTH: f32 = 0.90;
 // One tile is one metre. Both the HUD and motor mixer consume real m/s.
@@ -11,8 +14,11 @@ const STEP: f64 = 1.0 / 120.0;
 const REVERSE_DELAY: f32 = 0.22;
 const MIN_IMPACT_SPEED: f32 = 1.25;
 pub(super) const FRAME_LEN: usize = 11;
+pub(super) const EXTENDED_LEN: usize = FRAME_LEN + PROP_FLOATS;
 
 pub(super) struct SurfaceVehicle {
+    course: Option<Box<DriveProps>>,
+    initialized: bool,
     blocked: Vec<u8>,
     width: usize,
     height: usize,
@@ -38,6 +44,8 @@ impl SurfaceVehicle {
             return None;
         }
         let mut car = Self {
+            course: None,
+            initialized: false,
             blocked,
             width,
             height,
@@ -50,6 +58,35 @@ impl SurfaceVehicle {
         };
         car.chase_distance = car.safe_chase_distance(pose);
         Some(car)
+    }
+
+    /// The first output size negotiates the drive. Legacy clients must
+    /// never encounter obstacles which they cannot see.
+    pub(super) fn prepare(&mut self, live: bool, extended: bool) -> bool {
+        if !self.initialized {
+            self.initialized = true;
+            if live && extended {
+                let props = DriveProps::place(&mut self.blocked, self.width, self.height);
+                self.course = props.map(Box::new);
+            }
+        }
+        extended || self.course.is_none()
+    }
+
+    pub(super) fn write_frame(
+        &self,
+        frame: [f32; FRAME_LEN],
+        output: &mut [f32; EXTENDED_LEN],
+    ) -> usize {
+        output[..FRAME_LEN].copy_from_slice(&frame);
+        let Some(course) = &self.course else {
+            // A reused Java array may still contain props from a previous drive.
+            let end = EXTENDED_LEN - super::DEBRIS_CAPACITY * super::DEBRIS_STRIDE;
+            output[FRAME_LEN..end].fill(0.);
+            return end;
+        };
+        let alpha = (self.carry / STEP) as f32;
+        FRAME_LEN + course.write(&mut output[FRAME_LEN..], alpha)
     }
 
     pub(super) fn advance(
@@ -117,6 +154,9 @@ impl SurfaceVehicle {
     }
 
     fn tick(&mut self, pedal: f32, steer: f32, brake: bool, dt: f32) -> bool {
+        if let Some(course) = &mut self.course {
+            course.tick(&self.blocked);
+        }
         let old_speed = self.pose[3];
         // Preserve parking response and give the short city straight enough
         // stopping distance at full speed, including on the touch brake.
@@ -202,7 +242,24 @@ impl SurfaceVehicle {
                     high = mid;
                 }
             }
+            // Use the first contact, not the last overlapped cell of the tick.
+            // Holding a pedal against a dent cannot deliver another impulse.
             self.pose = at(low);
+            if let Some(course) = &mut self.course {
+                let contact = at(high);
+                if let Some(cell) = obstruction(contact, &self.blocked, self.width, self.height) {
+                    let closing = closing_speed(contact, cell, self.width);
+                    let direction = [cos * speed, sin * speed];
+                    let change = course.impact(&mut self.blocked, cell, closing, direction);
+                    if change == Change::Cleared
+                        && fits(next, &self.blocked, self.width, self.height)
+                    {
+                        self.pose = next;
+                        self.pose[3] *= 0.82;
+                        return true;
+                    }
+                }
+            }
         }
         self.pose[3] = 0.0;
         // Holding a pedal against a wall must not retrigger impact audio.
@@ -246,14 +303,45 @@ fn approach(value: f32, target: f32, max_delta: f32) -> f32 {
     value + (target - value).clamp(-max_delta, max_delta)
 }
 
-// Separating-axis test: oriented body and its wheels against each nearby tile.
+// Project translation onto the least-penetrating axis at first contact.
+// Glancing against the side must not use the entire forward speed.
+fn closing_speed(pose: [f32; 4], cell: usize, width: usize) -> f32 {
+    let [x, y, heading, speed] = pose;
+    let (s, c) = heading.sin_cos();
+    let dx = (cell % width) as f32 + 0.5 - x;
+    let dy = (cell / width) as f32 + 0.5 - y;
+    let ex = HALF_LENGTH * c.abs() + HALF_WIDTH * s.abs();
+    let ey = HALF_LENGTH * s.abs() + HALF_WIDTH * c.abs();
+    let tile = 0.5 * (c.abs() + s.abs());
+    let front = dx * c + dy * s;
+    let side = -dx * s + dy * c;
+    let candidates = [
+        (ex + 0.5 - dx.abs(), c * dx.signum()),
+        (ey + 0.5 - dy.abs(), s * dy.signum()),
+        (HALF_LENGTH + tile - front.abs(), front.signum()),
+        (HALF_WIDTH + tile - side.abs(), 0.),
+    ];
+    let mut nearest = candidates[0];
+    for axis in candidates {
+        if axis.0 < nearest.0 {
+            nearest = axis;
+        }
+    }
+    (speed * nearest.1).max(0.0)
+}
+
 fn fits(pose: [f32; 4], blocked: &[u8], width: usize, height: usize) -> bool {
+    obstruction(pose, blocked, width, height).is_none()
+}
+
+// Separating-axis test: oriented body and its wheels against each nearby tile.
+fn obstruction(pose: [f32; 4], blocked: &[u8], width: usize, height: usize) -> Option<usize> {
     let [x, y, heading, _] = pose;
     let (s, c) = heading.sin_cos();
     let ex = HALF_LENGTH * c.abs() + HALF_WIDTH * s.abs();
     let ey = HALF_LENGTH * s.abs() + HALF_WIDTH * c.abs();
     if x - ex < 0.0 || y - ey < 0.0 || x + ex >= width as f32 || y + ey >= height as f32 {
-        return false;
+        return Some(usize::MAX);
     }
     let tile_projection = 0.5 * (c.abs() + s.abs());
     for cy in (y - ey).floor() as usize..=(y + ey).floor() as usize {
@@ -268,11 +356,11 @@ fn fits(pose: [f32; 4], blocked: &[u8], width: usize, height: usize) -> bool {
                 && (dx * c + dy * s).abs() <= HALF_LENGTH + tile_projection
                 && (-dx * s + dy * c).abs() <= HALF_WIDTH + tile_projection
             {
-                return false;
+                return Some(cy * width + cx);
             }
         }
     }
-    true
+    None
 }
 
 #[cfg(test)]
@@ -376,6 +464,113 @@ mod tests {
             surface_car_row(WIDTH, HEIGHT).unwrap(),
         )
         .unwrap()
+    }
+
+    fn live_car() -> SurfaceVehicle {
+        let mut car = town_car();
+        assert!(car.prepare(true, true));
+        assert!(car.course.is_some());
+        car
+    }
+
+    #[test]
+    fn soft_contact_requires_separation_and_a_second_hit() {
+        let mut car = live_car();
+        let cell = 18 + 22 * car.width;
+        let mut data = [0.; EXTENDED_LEN];
+        car.pose = [16.07, 23., 0., 2.];
+        let first = car.advance(0.1, 1., 0., false, false).unwrap();
+        assert_eq!(first[10], 1.);
+        assert_eq!(first[3], 0.);
+        assert_eq!(car.write_frame(first, &mut data), 25);
+        assert_eq!(data[11], 4.);
+        assert_eq!(data[14], 1.);
+        assert_eq!(data[24], 0.);
+        for _ in 0..20 {
+            let frame = car.advance(0.1, 1., 0., false, false).unwrap();
+            assert_eq!(frame[10], 0.);
+            assert_eq!(car.blocked[cell], 1);
+        }
+        car.pose = [16.07, 23., 0., 2.];
+        let second = car.advance(0.1, 1., 0., false, false).unwrap();
+        assert_eq!(second[10], 1.);
+        assert!(second[3] > 0.);
+        assert_eq!(car.blocked[cell], 0);
+        assert_eq!(car.write_frame(second, &mut data), 25 + 9 * 6);
+        assert_eq!(data[11], 3.);
+        assert_eq!(data[24], 9.);
+    }
+
+    #[test]
+    fn hard_impact_never_tunnels_through_an_adjacent_blocker() {
+        let mut car = live_car();
+        let cell = 18 + 22 * car.width;
+        let wall = cell + car.width;
+        car.blocked[wall] = 1;
+        car.pose = [16.01, 23., 0., FORWARD_LIMIT];
+        let frame = car.advance(0.1, 1., 0., false, true).unwrap();
+        assert_eq!(frame[10], 1.);
+        assert_eq!(frame[3], 0.);
+        assert_eq!(car.blocked[cell], 0);
+        assert_eq!(car.blocked[wall], 1);
+        assert!(fits(car.pose, &car.blocked, car.width, car.height));
+        assert!(car.pose[0] + HALF_LENGTH < 18.);
+        let side = closing_speed([18.5, 21.1, 0., 30.], cell, car.width);
+        assert_eq!(side, 0.);
+        let reverse = closing_speed([20.92, 22.5, 0., -2.], cell, car.width);
+        assert_eq!(reverse, 2.);
+    }
+
+    #[test]
+    fn drive_destruction_is_independent_of_render_rate() {
+        let run = |hz: u32| {
+            let mut car = live_car();
+            let mut data = [0.; EXTENDED_LEN];
+            let mut pulses = 0;
+            for _ in 0..hz * 3 / 2 {
+                let frame = car.advance(1. / hz as f32, 1., 0., false, false).unwrap();
+                pulses += frame[10] as u32;
+                car.write_frame(frame, &mut data);
+            }
+            assert_eq!(pulses, 1);
+            assert_eq!(data[11], 3.);
+            assert_eq!(data[24], 9.);
+            assert!(car.pose[0] > 17.);
+            (car.pose, data)
+        };
+        let (pose, reference) = run(120);
+        for rate in [30, 60] {
+            let (other, frame) = run(rate);
+            assert_eq!(pose, other);
+            for (a, b) in frame.iter().zip(reference) {
+                assert!((a - b).abs() < 0.0001);
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "CPU benchmark including physics, camera and packed presentation"]
+    fn drive_destruction_bench() {
+        use std::hint::black_box;
+        use std::time::{Duration, Instant};
+        for live in [false, true] {
+            let mut total = Duration::ZERO;
+            let mut data = [0.; EXTENDED_LEN];
+            let mut bytes = 0;
+            for _ in 0..500 {
+                let mut car = town_car();
+                car.prepare(live, true);
+                let start = Instant::now();
+                for _ in 0..180 {
+                    let frame = car.advance(1. / 120., 1., 0., false, false).unwrap();
+                    let used = car.write_frame(frame, &mut data);
+                    black_box(&data[..used]);
+                    bytes += used * 4;
+                }
+                total += start.elapsed();
+            }
+            eprintln!("90k drive ticks live={live}, {bytes} bytes, {total:?}");
+        }
     }
 
     #[test]

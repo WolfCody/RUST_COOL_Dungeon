@@ -469,10 +469,20 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private Mesh surfaceCarMesh;
     private int surfaceCarVertexCount;
     private final Matrix4 surfaceCarMatrix = new Matrix4();
-    private boolean surfaceDriving;
+    private float[] vehicleFrame;
+    private static final int CRATE_VERTICES = 5 * 36;
+    private final float[] uploadedCrates =
+            new float[RustFpsBridge.VEHICLE_CRATE_CAPACITY * RustFpsBridge.VEHICLE_CRATE_STRIDE];
+    private int uploadedCrateMask;
 
     public void setSurfaceVehiclePose(float[] pose) {
-        surfaceDriving = pose != null;
+        if (vehicleFrame == null && pose != null && pose.length >= RustFpsBridge.VEHICLE_CRATE_START
+                && pose[RustFpsBridge.VEHICLE_CRATE_COUNT] > 0) {
+            // Reserve once on entry, before an impact can fill the whole debris pool.
+            enemyBuilder.ensure(STRIDE * (RustFpsBridge.VEHICLE_CRATE_CAPACITY * CRATE_VERTICES
+                    + RustFpsBridge.DEBRIS_CAPACITY * 36));
+        }
+        vehicleFrame = pose;
         surfaceCarMatrix.idt();
         if (pose != null) {
             surfaceCarMatrix.translate(pose[0], pose[1], 0f);
@@ -713,7 +723,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             }
             // Draw the authoritative Rust shot segment before clearing depth for the
             // foreground weapon. The world depth buffer occludes the additive tracer.
-            if (!surfaceDriving) {
+            if (vehicleFrame == null) {
                 drawTracer(gl, state);
                 drawImpactSparks(gl, state);
                 drawShellCasings(gl, state);
@@ -1906,14 +1916,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             }
         }
 
-        appendGroceryDebris(builder, state);
-        enemyVertexCount = builder.size / STRIDE;
-        if (enemyVertexCount > MAX_ENEMY_VERTICES) {
-            throw new IllegalStateException("FPS enemy mesh exceeded its bounded vertex budget");
-        }
-        if (enemyVertexCount > 0) {
-            uploadVertices(enemyMesh, builder.data, builder.size);
-        }
+        updateOpaqueBatch(builder, state);
         if (ratBillboardVertexCount > 0) {
             uploadVertices(ratBillboardMesh, ratBillboardVertices, ratBillboardVertexCount * 5);
         }
@@ -2738,18 +2741,78 @@ public final class FpsGpuRenderer implements AutoCloseable {
         point[2] = z;
     }
 
-    // Reuse the depth-tested dynamic batch. Rust owns motion, collision,
-    // interpolation and lifetime. Count zero leaves the stale tail untouched.
-    private static void appendGroceryDebris(FloatBuilder out, float[] state) {
+    // Reuse the depth-tested dynamic batch. Skip both geometry and upload
+    // while the same crates are its only contents. Sprite uploads are independent.
+    private void updateOpaqueBatch(FloatBuilder out, float[] state) {
+        int visible = 0;
+        int start = RustFpsBridge.VEHICLE_CRATE_START;
+        int stride = RustFpsBridge.VEHICLE_CRATE_STRIDE;
+        boolean cratesOnly = out.size == 0 && state[RustFpsBridge.DEBRIS_COUNT] == 0;
+        boolean unchanged = cratesOnly;
+        if (vehicleFrame != null && vehicleFrame.length >= start) {
+            int count = Math.min(RustFpsBridge.VEHICLE_CRATE_CAPACITY,
+                    Math.min((vehicleFrame.length - start) / stride,
+                            (int)vehicleFrame[RustFpsBridge.VEHICLE_CRATE_COUNT]));
+            for (int i = 0; i < count; i++) {
+                int offset = i * stride;
+                int p = start + offset;
+                float x = vehicleFrame[p], y = vehicleFrame[p + 1];
+                if (!worldCamera.frustum.sphereInFrustum(x, y, 0.5f, 0.87f)) continue;
+                visible |= 1 << i;
+                for (int j = 0; j < stride; j++) {
+                    float value = vehicleFrame[p + j];
+                    if (uploadedCrates[offset + j] != value) unchanged = false;
+                    uploadedCrates[offset + j] = value;
+                }
+            }
+        }
+        if (visible != 0 && unchanged && visible == uploadedCrateMask) return;
+        uploadedCrateMask = 0;
+        for (int bits = visible; bits != 0; bits &= bits - 1) {
+            if (out.size / STRIDE + CRATE_VERTICES > MAX_ENEMY_VERTICES) break;
+            int p = Integer.numberOfTrailingZeros(bits) * stride;
+            appendDriveCrate(out, uploadedCrates[p], uploadedCrates[p + 1], uploadedCrates[p + 2] > 0);
+        }
+        appendDebris(out, state);
+        enemyVertexCount = out.size / STRIDE;
+        if (enemyVertexCount > MAX_ENEMY_VERTICES) {
+            throw new IllegalStateException("FPS enemy mesh exceeded its bounded vertex budget");
+        }
+        if (enemyVertexCount > 0) {
+            uploadVertices(enemyMesh, out.data, out.size);
+            if (cratesOnly) uploadedCrateMask = visible;
+        }
+    }
+
+    // Rust supplies centre and damage. Two planks, a hazard stripe and two
+    // dark steel hoops fit the one-tile footprint. Dents crush the upper plank.
+    private static void appendDriveCrate(FloatBuilder out, float x, float y, boolean dented) {
+        float top = dented ? 0.63f : 0.96f;
+        appendEnemyBox(out, x, y, 0.17f, 0.47f, 0.47f, 0.17f,
+                1, 0, 0, 1, 0.56f, 0.29f, 0.11f);
+        appendEnemyBox(out, x, y, 0.40f, 0.48f, 0.48f, 0.06f,
+                1, 0, 0, 1, 1.0f, dented ? 0.18f : 0.78f, 0.05f);
+        appendEnemyBox(out, x, y, (top + 0.46f) * 0.5f, 0.47f, 0.47f, (top - 0.46f) * 0.5f,
+                1, 0, 0, 1, 0.72f, 0.42f, 0.18f);
+        for (int side = -1; side <= 1; side += 2) {
+            appendEnemyBox(out, x, y + side * 0.32f, top * 0.5f + 0.015f,
+                    0.495f, 0.05f, top * 0.5f, 1, 0, 0, 1, 0.16f, 0.18f, 0.21f);
+        }
+    }
+
+    // Rust owns motion, collision, interpolation and lifetime. Count zero
+    // leaves the stale tail untouched for both driving and on-foot frames.
+    private void appendDebris(FloatBuilder out, float[] state) {
         int count = Math.min(RustFpsBridge.DEBRIS_CAPACITY, (int)state[RustFpsBridge.DEBRIS_COUNT]);
         for (int i = 0; i < count && out.size / STRIDE + 36 <= MAX_ENEMY_VERTICES; i++) {
             int p = RustFpsBridge.DEBRIS_START + i * RustFpsBridge.DEBRIS_STRIDE;
             float x = state[p], y = state[p + 1], z = state[p + 2], angle = state[p + 3], r = state[p + 4];
+            if (!worldCamera.frustum.sphereInFrustum(x, y, z, r * 1.6f)) continue;
             float fx = (float)Math.sin(angle), fy = (float)Math.cos(angle);
             int kind = (int)state[p + 5];
             int color = kind == 1 ? 0xD43A22 : kind == 2 ? 0x53A052 : kind == 3 ? 0xEAB641 : 0xAA7040;
             appendEnemyBox(out, x, y, z, r, kind == 0 ? r * 0.35f : r * 0.72f,
-                    kind == 0 ? r * 0.28f : r, fx, fy, fy, -fx,
+                    kind == 0 ? r * 0.28f : r, fx, fy, -fy, fx,
                     (color >> 16) / 255f, ((color >> 8) & 255) / 255f, (color & 255) / 255f);
         }
     }
