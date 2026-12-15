@@ -68,7 +68,7 @@ pub fn raised_corridor(
             let score = mix(
                 seed as u64 ^ (depth as u64).rotate_left(32) ^ (middle as u64 * 2 + dy as u64),
             );
-            if best.is_none_or(|(rank, _, _, _)| score < rank) {
+            if best.map_or(true, |(rank, _, _, _)| score < rank) {
                 best = Some((score, middle, dx, dy));
             }
         }
