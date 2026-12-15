@@ -45,7 +45,9 @@ public class WaterOfAwareness extends WellWater {
 	protected boolean affectHero( Hero hero ) {
 		
 		Sample.INSTANCE.play( Assets.Sounds.DRINK );
-		emitter.parent.add( new Identification( hero.sprite.center() ) );
+		if (GameScene.isGameSceneActive() && emitter != null && emitter.parent != null && hero.sprite != null) {
+			emitter.parent.add( new Identification( hero.sprite.center() ) );
+		}
 		
 		hero.belongings.observe();
 		
@@ -80,7 +82,9 @@ public class WaterOfAwareness extends WellWater {
 			ScrollOfIdentify.IDItem(item);
 			
 			Sample.INSTANCE.play( Assets.Sounds.DRINK );
-			emitter.parent.add( new Identification( DungeonTilemap.tileCenterToWorld( pos ) ) );
+			if (GameScene.isGameSceneActive() && emitter != null && emitter.parent != null) {
+				emitter.parent.add( new Identification( DungeonTilemap.tileCenterToWorld( pos ) ) );
+			}
 			
 			return item;
 		}

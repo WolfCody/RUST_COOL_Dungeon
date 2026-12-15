@@ -80,7 +80,7 @@ public abstract class WellWater extends Blob {
 					heap.replace( oldItem, newItem );
 				}
 				
-				heap.sprite.link();
+				if (heap.hasRenderSprite()) heap.sprite.link();
 				clear(pos);
 				
 				return true;

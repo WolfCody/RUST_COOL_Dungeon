@@ -40,6 +40,7 @@ import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
 import com.shatteredpixel.shatteredpixeldungeon.utils.GLog;
 import com.watabou.noosa.audio.Sample;
+import com.watabou.noosa.particles.Emitter;
 import com.watabou.utils.PathFinder;
 
 public class ScrollOfRemoveCurse extends InventoryScroll {
@@ -146,7 +147,8 @@ public class ScrollOfRemoveCurse extends InventoryScroll {
 		
 		if (procced) {
 			if (hero != null) {
-				hero.sprite.emitter().start(ShadowParticle.UP, 0.05f, 10);
+				Emitter particles = hero.sprite == null ? null : hero.sprite.emitter();
+				if (particles != null) particles.start(ShadowParticle.UP, 0.05f, 10);
 				hero.updateHT(false); //for ring of might
 				updateQuickslot();
 			}
