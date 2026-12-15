@@ -65,9 +65,8 @@ pub fn raised_corridor(
             if !fits {
                 continue;
             }
-            let score = mix(
-                seed as u64 ^ (depth as u64).rotate_left(32) ^ (middle as u64 * 2 + dy as u64),
-            );
+            let score =
+                mix(seed as u64 ^ (depth as u64).rotate_left(32) ^ (middle as u64 * 2 + dy as u64));
             if best.map_or(true, |(rank, _, _, _)| score < rank) {
                 best = Some((score, middle, dx, dy));
             }
@@ -160,8 +159,14 @@ mod tests {
             tiles[y * 5 + 2] = 1;
         }
         let patch = raised_corridor(42, 2, 5, 7, &tiles).unwrap();
-        assert_eq!(patch[0].stairs.unwrap().direction, StairDirection::PositiveY);
-        assert_eq!(patch[2].stairs.unwrap().direction, StairDirection::NegativeY);
+        assert_eq!(
+            patch[0].stairs.unwrap().direction,
+            StairDirection::PositiveY
+        );
+        assert_eq!(
+            patch[2].stairs.unwrap().direction,
+            StairDirection::NegativeY
+        );
         assert_eq!(patch[1].cell, 17);
     }
 }

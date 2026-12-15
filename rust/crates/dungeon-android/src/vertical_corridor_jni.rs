@@ -28,7 +28,8 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_fps_FpsLeve
     if env.get_int_array_region(&tiles, 0, &mut terrain).is_err() {
         return std::ptr::null_mut();
     }
-    let Some(patch) = raised_corridor(seed, depth, width as usize, height as usize, &terrain) else {
+    let Some(patch) = raised_corridor(seed, depth, width as usize, height as usize, &terrain)
+    else {
         return std::ptr::null_mut();
     };
     let mut rows = [0.0; 18];
