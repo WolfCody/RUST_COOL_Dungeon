@@ -209,6 +209,7 @@ public final class RustFpsBridge implements AutoCloseable {
     private long doorPanelVersion = -1L;
     private long fractureRevision = -1L;
     private float[] fractureMeshData = new float[0];
+    private int[] fractureSaveData = new int[0];
     private float[] fractureDebris = new float[0];
     private int fractureDebrisFloats;
     private boolean fractureDebrisActive;
@@ -366,6 +367,16 @@ public final class RustFpsBridge implements AutoCloseable {
     public float[] fractureDebris() { return fractureDebris; }
     public int fractureDebrisFloats() { return fractureDebrisFloats; }
 
+    public int[] fractureSaveData() { return fractureSaveData; }
+
+    public boolean restoreFractureData(int[] data) {
+        requireOpen();
+        if (data.length == 0) return true;
+        if (!nativeRestoreFractureData(handle, data)) return false;
+        refreshDoorPanelData(nativeDoorPanelVersion(handle));
+        return true;
+    }
+
     public float[] fractureMeshData() {
         return fractureMeshData;
     }
@@ -486,6 +497,9 @@ public final class RustFpsBridge implements AutoCloseable {
         if (revision < 0 || revision == fractureRevision) return;
         float[] data = nativeFractureMeshData(handle);
         if (data == null) throw new IllegalStateException("Rust fracture mesh copy failed");
+        int[] saved = nativeFractureSaveData(handle);
+        if (saved == null) throw new IllegalStateException("Rust fracture state copy failed");
+        fractureSaveData = saved;
         fractureMeshData = data;
         fractureDebrisActive |= data.length > 0;
         fractureRevision = revision;
@@ -805,6 +819,8 @@ public final class RustFpsBridge implements AutoCloseable {
             int[] backpackData, String backpackNames, float[] playerStatusEffects, boolean live);
     private static native int nativeAk47TriangleCount();
     private static native int nativeCopyFractureDebris(long handle, float[] output);
+    private static native int[] nativeFractureSaveData(long handle);
+    private static native boolean nativeRestoreFractureData(long handle, int[] data);
     private static native long nativeFractureRevision(long handle);
     private static native float[] nativeFractureMeshData(long handle);
     private static native long nativeDoorPanelVersion(long handle);

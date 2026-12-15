@@ -123,6 +123,47 @@ import java.util.HashMap;
 import java.util.HashSet;
 
 public abstract class Level implements Bundlable {
+
+	// Optional FPS overlay. Legacy map ids and save version stay unchanged.
+	private static final String WOLF_FRACTURE = "wolf_fracture_v1";
+	private int[] fpsFracture = new int[0];
+
+	public int[] fpsFractureData() {
+		return fpsFracture.clone();
+	}
+
+	public void fpsFractureData(int[] data) {
+		if (data == null || data.length > 112 || data.length % 7 != 0) return;
+		int[] valid = new int[data.length];
+		int count = 0;
+		for (int i = 0; i < data.length; i += 7) {
+			int cell = data[i];
+			if (cell < 0 || cell >= map.length
+					|| (map[cell] != Terrain.DOOR && map[cell] != Terrain.OPEN_DOOR)) continue;
+			boolean bad = false;
+			for (int k = 1; k <= 6; k++) {
+				int word = data[i + k];
+				bad |= (word & (word >>> 1) & 0x55555555) != 0;
+			}
+			for (int k = 0; k < count; k += 7) bad |= valid[k] == cell;
+			if (bad) continue;
+			System.arraycopy(data, i, valid, count, 7);
+			count += 7;
+		}
+		fpsFracture = Arrays.copyOf(valid, count);
+	}
+
+	public boolean fpsDoorDestroyed(int cell) {
+		for (int i = 0; i < fpsFracture.length; i += 7) {
+			if (fpsFracture[i] != cell) continue;
+			for (int k = 1; k <= 6; k++) {
+				if (fpsFracture[i + k] != 0xAAAAAAAA) return false;
+			}
+			return true;
+		}
+		return false;
+	}
+
 	
 	public static enum Feeling {
 		NONE,
@@ -389,6 +430,8 @@ public abstract class Level implements Bundlable {
 		customWalls = new ArrayList<>();
 		
 		map		= bundle.getIntArray( MAP );
+		fpsFractureData(bundle.contains(WOLF_FRACTURE)
+				? bundle.getIntArray(WOLF_FRACTURE) : new int[0]);
 
 		visited	= bundle.getBooleanArray( VISITED );
 		mapped	= bundle.getBooleanArray( MAPPED );
@@ -488,6 +531,8 @@ public abstract class Level implements Bundlable {
 		bundle.put( WIDTH, width );
 		bundle.put( HEIGHT, height );
 		bundle.put( MAP, map );
+		fpsFractureData(fpsFracture);
+		if (fpsFracture.length != 0) bundle.put(WOLF_FRACTURE, fpsFracture);
 		bundle.put( VISITED, visited );
 		bundle.put( MAPPED, mapped );
 		bundle.put( TRANSITIONS, transitions );
@@ -973,6 +1018,10 @@ public abstract class Level implements Bundlable {
 	
 	public static void set( int cell, int terrain, Level level ) {
 		Painter.set(level, cell, terrain);
+		if (terrain != Terrain.DOOR && terrain != Terrain.OPEN_DOOR
+				&& level.fpsFracture.length != 0) {
+			level.fpsFractureData(level.fpsFracture);
+		}
 
 		if (terrain != Terrain.TRAP && terrain != Terrain.SECRET_TRAP && terrain != Terrain.INACTIVE_TRAP) {
 			level.traps.remove(cell);

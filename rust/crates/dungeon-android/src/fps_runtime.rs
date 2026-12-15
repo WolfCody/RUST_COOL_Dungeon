@@ -39,7 +39,7 @@ use dungeon_render::viewmodel::{
 };
 use dungeon_render::world_mesh::{build_campaign_grid_mesh_with_roof, DoorPanel, WorldMesh};
 use jni::objects::{JBooleanArray, JClass, JFloatArray, JIntArray, JString};
-use jni::sys::{jboolean, jfloat, jfloatArray, jint, jlong};
+use jni::sys::{jboolean, jfloat, jfloatArray, jint, jintArray, jlong};
 use jni::JNIEnv;
 use std::collections::HashMap;
 use std::mem;
@@ -1409,6 +1409,59 @@ impl AndroidFpsSession {
         }
         self.fracture_revision = self.fracture_revision.wrapping_add(1);
         self.door_panel_revision = self.door_panel_revision.wrapping_add(1);
+    }
+
+    // Versioned by the campaign owner. One cell id and six little-endian
+    // words per panel; geometry is regenerated from the same floor seed.
+    fn fracture_save_data(&self) -> Vec<i32> {
+        let mut cells: Vec<_> = self.fractured_doors.keys().copied().collect();
+        cells.sort_unstable();
+        let mut data = Vec::with_capacity(cells.len() * 7);
+        for cell in cells {
+            data.push(cell as i32);
+            let bytes = self.fractured_doors[&cell].fracture().encode_stages();
+            for chunk in bytes.chunks_exact(4) {
+                data.push(i32::from_le_bytes(chunk.try_into().unwrap()));
+            }
+        }
+        data
+    }
+
+    fn restore_fracture_data(&mut self, data: &[i32]) -> bool {
+        if !self.live || !(1..=4).contains(&self.depth) || self.branch != 0 {
+            return data.is_empty();
+        }
+        if data.len() % 7 != 0 || data.len() > 16 * 7 {
+            return false;
+        }
+        let mut next = HashMap::new();
+        for record in data.chunks_exact(7) {
+            let Ok(cell) = usize::try_from(record[0]) else {
+                return false;
+            };
+            if !self.tile_types.get(cell).is_some_and(|&tile| {
+                matches!(tile, DOOR_TILE | OPEN_DOOR_TILE)
+            }) || next.contains_key(&cell)
+                || !self.world_mesh.door_panels.iter().any(|p| p.cell == cell)
+            {
+                return false;
+            }
+            let seed = (self.world_seed as u64)
+                ^ (cell as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+            let mut panel = FracturedPanel::new(seed);
+            let mut bytes = [0; dungeon_core::door_fracture::STATE_BYTES];
+            for (word, chunk) in record[1..].iter().zip(bytes.chunks_exact_mut(4)) {
+                chunk.copy_from_slice(&word.to_le_bytes());
+            }
+            if !panel.restore_stages(&bytes) {
+                return false;
+            }
+            next.insert(cell, panel);
+        }
+        self.fractured_doors = next;
+        self.fracture_revision = self.fracture_revision.wrapping_add(1);
+        self.door_panel_revision = self.door_panel_revision.wrapping_add(1);
+        true
     }
 
     fn fracture_mesh_data(&mut self) -> Vec<f32> {
@@ -5095,6 +5148,51 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         return -1;
     }
     data.len() as jint
+}
+
+/// Compact session state for the original campaign floor's optional save key.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeFractureSaveData(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+) -> jintArray {
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return std::ptr::null_mut();
+    };
+    let data = session.fracture_save_data();
+    let Ok(output) = env.new_int_array(data.len() as jint) else {
+        return std::ptr::null_mut();
+    };
+    if env.set_int_array_region(&output, 0, &data).is_err() {
+        return std::ptr::null_mut();
+    }
+    output.into_raw()
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeRestoreFractureData(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    input: JIntArray<'_>,
+) -> jboolean {
+    let Ok(len) = env.get_array_length(&input) else {
+        return 0;
+    };
+    if !(0..=112).contains(&len) || len % 7 != 0 {
+        return 0;
+    }
+    let mut data = vec![0; len as usize];
+    if env.get_int_array_region(&input, 0, &mut data).is_err() {
+        return 0;
+    }
+    let mut guard = sessions();
+    get_session_mut(&mut guard, handle)
+        .is_ok_and(|session| session.restore_fracture_data(&data)) as jboolean
 }
 
 /// Separate experimental fracture revision, independent of slide animation.

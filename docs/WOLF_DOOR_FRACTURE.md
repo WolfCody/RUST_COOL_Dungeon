@@ -47,3 +47,7 @@ The FPS centre-ray and volley occlusion paths now consult occupied Voronoi prism
 ## Detached prism debris
 
 Removed cells now emit their actual closed Voronoi prism mesh, with all exposed fracture faces, into a bounded cosmetic pool (16 shards; oldest evicted). Rust advances gravity, tumbling, approximate sphere/grid deflection and raised-floor bounce at 120 Hz. The source doorway cell is exempted from debris grid collision. A reusable JNI prefix and one dynamic VBO deliver interpolated world-space vertices. Debris never changes passability or enters saves; it expires after 2.5 s. Collision is approximate, not a full rigid-body contact solver. Device profiling and visual validation remain necessary. Campaign persistence and 2D reconciliation are still pending.
+
+## Campaign persistence (version 1)
+
+The original Level stores an optional `wolf_fracture_v1` integer array, seven words per damaged door (cell plus 24 bytes of stages). Old saves without the key remain valid. Rust restores atomically, regenerating the seeded polygons, with bounds, duplicate, tile and reserved-code validation. Java filters stale non-door records. Fully cleared wooden panels switch the legacy tile to OPEN_DOOR and cannot be closed by Door.leave; the frame remains in 3D. Partial holes remain an FPS overlay; the 2D sprite remains the original door. No detached debris is saved. Requires Android device round-trip validation.
