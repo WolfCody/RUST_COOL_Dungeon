@@ -59,8 +59,8 @@ impl ShardMotion {
         self.previous = self.position;
         self.previous_angles = self.angles;
         if self.velocity == [0.0; 3] {
-            let Some(ground) = floor(self.position[0], self.position[1], self.source)
-                .filter(|z| z.is_finite())
+            let Some(ground) =
+                floor(self.position[0], self.position[1], self.source).filter(|z| z.is_finite())
             else {
                 self.remaining = 0;
                 return;
@@ -99,8 +99,8 @@ impl ShardMotion {
         }
         self.velocity[2] -= 9.81 * DT;
         self.position[2] += self.velocity[2] * DT;
-        let Some(ground) = floor(self.position[0], self.position[1], self.source)
-            .filter(|z| z.is_finite())
+        let Some(ground) =
+            floor(self.position[0], self.position[1], self.source).filter(|z| z.is_finite())
         else {
             // Terrain was replaced or the shard no longer has a valid cell.
             // Cosmetic geometry must not remain embedded in the new wall.

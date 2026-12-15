@@ -2368,7 +2368,8 @@ impl AndroidFpsSession {
                 }
                 let cell = y.floor() as usize * self.width + x.floor() as usize;
                 if self.solid[cell]
-                    && !(cell == source && matches!(self.tile_types[cell], DOOR_TILE | OPEN_DOOR_TILE))
+                    && !(cell == source
+                        && matches!(self.tile_types[cell], DOOR_TILE | OPEN_DOOR_TILE))
                 {
                     return None;
                 }
