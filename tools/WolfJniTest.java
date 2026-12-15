@@ -220,8 +220,63 @@ public final class WolfJniTest {
         System.out.println("Jack JNI: six slots, animated palette, ten distinct contacts, three fresh cues OK");
     }
 
+    private static void fractureRoundTrip() {
+        int w = 12, n = w * w, cell = 6 * w + 6;
+        int[] tiles = new int[n], direction = new int[n], none = new int[0];
+        float[] ceiling = new float[n];
+        boolean[] solid = new boolean[n], passable = new boolean[n];
+        Arrays.fill(direction, -1);
+        Arrays.fill(ceiling, 2.8f);
+        for (int i = 0; i < n; i++) {
+            int x = i % w, y = i / w;
+            boolean wall = x == 0 || y == 0 || x == w - 1 || y == w - 1;
+            solid[i] = wall || i == cell;
+            passable[i] = !solid[i];
+            tiles[i] = wall ? 4 : i == cell ? 5 : 1;
+        }
+        int[] saved = new int[7];
+        saved[0] = cell;
+        for (int piece : new int[]{43, 44, 51, 52}) {
+            saved[1 + piece / 16] |= 2 << (2 * (piece % 16));
+        }
+        int[] projection = nativeFractureProjection(42L, saved);
+        check(projection != null && projection.length == 12 * 14);
+        check(Arrays.stream(projection).anyMatch(stage -> stage == 2));
+        check(Arrays.equals(projection, nativeFractureProjection(42L, saved)));
+        int[] corrupt = saved.clone();
+        corrupt[1] = -1;
+        check(nativeFractureProjection(42L, corrupt) == null);
+
+        float[] previous = null;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            long session = nativeCreateFromLevelV2(w, w, w + 1, -1, 42L, 1, 0,
+                    1.5f, 1.5f, 0f, 20, 20, new float[n], ceiling, direction, new int[n],
+                    new float[n], solid, solid, passable, new boolean[n], none, tiles,
+                    none, none, none, "", new float[5], true);
+            check(session != 0);
+            try {
+                long revision = nativeFractureRevision(session);
+                check(nativeRestoreFractureData(session, saved));
+                check(nativeFractureRevision(session) != revision);
+                check(Arrays.equals(nativeFractureSaveData(session), saved));
+                float[] mesh = nativeFractureMeshData(session);
+                check(mesh != null && mesh.length > 12 && mesh[2] == mesh.length - 12);
+                if (previous != null) check(Arrays.equals(previous, mesh));
+                previous = mesh;
+                check(!nativeRestoreFractureData(session, corrupt));
+                check(Arrays.equals(nativeFractureSaveData(session), saved));
+                check(Arrays.equals(nativeFractureMeshData(session), mesh));
+                check(nativeCopyFractureDebris(session, new float[0]) == 0);
+            } finally {
+                nativeDestroy(session);
+            }
+        }
+        System.out.println("Wolf Fracture JNI: projection, two session restores and corrupt record rejection OK");
+    }
+
     public static void main(String[] args) {
         System.load(args[0]);
+        fractureRoundTrip();
         town(19, true, new int[0], "", 20);
         town(155, false, new int[0], "", 20);
         town(155, true, new int[0], "", 20);
