@@ -367,6 +367,7 @@ public abstract class Level implements Bundlable {
 	}
 	
 	public void setSize(int w, int h){
+		fpsFracture = new int[0];
 		
 		width = w;
 		height = h;
@@ -432,6 +433,11 @@ public abstract class Level implements Bundlable {
 		map		= bundle.getIntArray( MAP );
 		fpsFractureData(bundle.contains(WOLF_FRACTURE)
 				? bundle.getIntArray(WOLF_FRACTURE) : new int[0]);
+		// Restore before buildFlagMaps so old closed-tile snapshots cannot resurrect a leaf.
+		for (int i = 0; i < fpsFracture.length; i += 7) {
+			int cell = fpsFracture[i];
+			if (fpsDoorDestroyed(cell)) map[cell] = Terrain.OPEN_DOOR;
+		}
 
 		visited	= bundle.getBooleanArray( VISITED );
 		mapped	= bundle.getBooleanArray( MAPPED );
@@ -1017,6 +1023,9 @@ public abstract class Level implements Bundlable {
 	}
 	
 	public static void set( int cell, int terrain, Level level ) {
+		if (terrain == Terrain.DOOR && level.fpsDoorDestroyed(cell)) {
+			terrain = Terrain.OPEN_DOOR;
+		}
 		Painter.set(level, cell, terrain);
 		if (terrain != Terrain.DOOR && terrain != Terrain.OPEN_DOOR
 				&& level.fpsFracture.length != 0) {

@@ -771,7 +771,9 @@ public final class RustFpsScene extends PixelScene {
             bridge = new RustFpsBridge(activeLevelSnapshot);
             if (live && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
                     && Dungeon.level instanceof SewerLevel && Dungeon.branch == 0 && Dungeon.depth <= 4) {
-                bridge.restoreFractureData(Dungeon.level.fpsFractureData());
+                if (!bridge.restoreFractureData(Dungeon.level.fpsFractureData())) {
+                    throw new IllegalStateException("Unable to restore saved Wolf door fracture state");
+                }
             }
         }
         if (!resumedAlchemy && live && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()

@@ -55,3 +55,7 @@ The original Level stores an optional `wolf_fracture_v1` integer array, seven wo
 ## Wood surface polish
 
 Dented Voronoi cells now receive narrow coplanar dark seams along their actual polygon edges. The inset triangulation preserves the full face area; a regression verifies that only removed cells subtract area. Material tags 0.83 (face) and 0.84 (edge) select opaque procedural wood grain and panel recess shading with continuous local UVs, including detached shards. No external texture or new sampler. Both the ordinary 2D Door.leave and FpsLevelSnapshot.closeDoorForFps now preserve fully destroyed open doors. Device shader/appearance verification remains pending.
+
+## Grain-aware damage and recovery hardening
+
+Existing seed layout and saved piece indices are unchanged. Repeated adjacent damage splits weakened neighbours preferentially along vertical grain; cross-grain pieces still break on direct contact. A restored fully cleared door is normalized to OPEN_DOOR before flag maps are built. Level.set also prevents reclosure, including callers outside Door.leave. A rejected Rust restore is surfaced instead of silently overwriting saved damage. No claim of full material stress simulation.

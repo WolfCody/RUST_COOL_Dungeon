@@ -33,7 +33,9 @@ pub fn detached_piece_vertices(door: &DoorFracture, piece: Piece) -> Vec<f32> {
     let mut out = Vec::new();
     if let Some(cell) = door.cell(piece) {
         if cell.polygon.len() >= 3 {
-            append_cell(&mut out, cell, [0.235, 0.125, 0.064, 0.83], false, |_| false);
+            append_cell(&mut out, cell, [0.235, 0.125, 0.064, 0.83], false, |_| {
+                false
+            });
         }
     }
     out
@@ -59,7 +61,11 @@ fn append_cell(
         for (y, normal_y) in [(lo, -1.0), (hi, 1.0)] {
             let center = [cell.site[0] as f32, y, cell.site[1] as f32];
             let inset = |p: [f32; 3]| {
-                [p[0] * 0.92 + center[0] * 0.08, y, p[2] * 0.92 + center[2] * 0.08]
+                [
+                    p[0] * 0.92 + center[0] * 0.08,
+                    y,
+                    p[2] * 0.92 + center[2] * 0.08,
+                ]
             };
             for i in 0..cell.polygon.len() {
                 let j = (i + 1) % cell.polygon.len();

@@ -251,8 +251,13 @@ impl DoorFracture {
             match self.stages[i] {
                 Stage::Intact => self.stages[i] = Stage::Dented,
                 Stage::Dented => {
-                    self.stages[i] = Stage::Gone;
-                    removed.push(neighbour);
+                    // Vertical wood fibres split more readily along their
+                    // length. Across-grain neighbours need direct contact.
+                    let delta = sub(self.cells[i].site, self.cells[index].site);
+                    if delta[1].abs() >= delta[0].abs() * 0.65 {
+                        self.stages[i] = Stage::Gone;
+                        removed.push(neighbour);
+                    }
                 }
                 Stage::Gone => {}
             }
@@ -386,6 +391,32 @@ mod tests {
         }
         assert!(door.apply_contact(center).is_empty());
         assert_eq!(door.revision(), 1);
+    }
+
+    #[test]
+    fn weakened_wood_splits_more_readily_along_the_grain() {
+        let mut along = 0;
+        let mut across = 0;
+        for seed in 0..4 {
+            let layout = DoorFracture::new(seed);
+            let center = Piece { col: 3, row: 5 };
+            let cell = layout.cell(center).unwrap();
+            for neighbour in cell.neighbours.iter().flatten() {
+                let delta = sub(layout.cell(*neighbour).unwrap().site, cell.site);
+                let mut door = layout.clone();
+                let i = neighbour.index().unwrap();
+                door.stages[i] = Stage::Dented;
+                let removed = door.apply_contact(center);
+                if delta[1].abs() >= delta[0].abs() * 0.65 {
+                    assert!(removed.contains(neighbour));
+                    along += 1;
+                } else {
+                    assert_eq!(door.stage(*neighbour), Some(Stage::Dented));
+                    across += 1;
+                }
+            }
+        }
+        assert!(along > 0 && across > 0);
     }
 
     #[test]
