@@ -114,9 +114,9 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     let Some(vehicle) = session.surface_vehicle.as_mut() else {
         return 0;
     };
-    if !vehicle.prepare(session.live && session.branch == 0, extended) {
+    let Some(vehicle) = vehicle.prepare(session.live && session.branch == 0, extended) else {
         return 0;
-    }
+    };
     let Some(frame) = vehicle.advance(seconds, pedal, steer, brake != 0, hood != 0) else {
         return 0;
     };

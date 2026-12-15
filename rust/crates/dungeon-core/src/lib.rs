@@ -18,6 +18,7 @@ pub mod corrosion;
 pub mod corrosive_gas;
 pub mod destruction;
 pub mod drive_props;
+pub mod drive_sim;
 pub mod dungeon_seed;
 pub mod firearms;
 pub mod fragments;

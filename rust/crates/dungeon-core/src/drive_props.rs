@@ -10,7 +10,8 @@ use crate::surface_town::{HEIGHT, WIDTH};
 const SITES: [(usize, usize); 4] = [(18, 22), (21, 37), (17, 73), (18, 104)];
 const STRIDE: usize = 3;
 const DEBRIS: usize = 1 + STRIDE * SITES.len();
-pub const PROP_FLOATS: usize = DEBRIS + 1 + DEBRIS_CAPACITY * DEBRIS_STRIDE;
+pub const PROP_HEADER: usize = DEBRIS + 1;
+pub const PROP_FLOATS: usize = PROP_HEADER + DEBRIS_CAPACITY * DEBRIS_STRIDE;
 
 pub struct DriveProps {
     crates: [Option<Breakable>; SITES.len()],
