@@ -369,6 +369,19 @@ public final class RustFpsBridge implements AutoCloseable {
 
     public int[] fractureSaveData() { return fractureSaveData; }
 
+    public static final int FRACTURE_PROJECTION_WIDTH = 12;
+    public static final int FRACTURE_PROJECTION_HEIGHT = 14;
+
+    public static int[] projectFracture(long worldSeed, int[] saved) {
+        RustLibrary.ensureLoaded();
+        int[] pixels = nativeFractureProjection(worldSeed, saved);
+        int expected = saved.length / 7 * FRACTURE_PROJECTION_WIDTH * FRACTURE_PROJECTION_HEIGHT;
+        if (pixels == null || pixels.length != expected) {
+            throw new IllegalStateException("Invalid fracture projection");
+        }
+        return pixels;
+    }
+
     public boolean restoreFractureData(int[] data) {
         requireOpen();
         if (data.length == 0) return true;
@@ -824,6 +837,7 @@ public final class RustFpsBridge implements AutoCloseable {
             int[] backpackData, String backpackNames, float[] playerStatusEffects, boolean live);
     private static native int nativeAk47TriangleCount();
     private static native int nativeCopyFractureDebris(long handle, float[] output);
+    private static native int[] nativeFractureProjection(long worldSeed, int[] data);
     private static native int[] nativeFractureSaveData(long handle);
     private static native boolean nativeRestoreFractureData(long handle, int[] data);
     private static native long nativeFractureRevision(long handle);

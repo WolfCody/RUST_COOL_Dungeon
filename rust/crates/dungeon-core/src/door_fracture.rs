@@ -10,6 +10,8 @@ pub const COUNT: usize = COLS * ROWS;
 pub const HALF_THICKNESS: f32 = 0.08;
 /// Two bits per stable piece index, independent of the legacy terrain map.
 pub const STATE_BYTES: usize = COUNT / 4;
+pub const PROJECTION_WIDTH: usize = 12;
+pub const PROJECTION_HEIGHT: usize = 14;
 const EPS: f64 = 1e-10;
 
 type Point = [f64; 2];
@@ -203,6 +205,27 @@ impl DoorFracture {
             self.revision = self.revision.wrapping_add(1);
         }
         true
+    }
+
+    /// Pixel-centre sampling of the actual Voronoi partition, top row first.
+    /// A nearest-site query is equivalent to the clipped cell in the panel.
+    pub fn project_stages(&self) -> [u8; PROJECTION_WIDTH * PROJECTION_HEIGHT] {
+        std::array::from_fn(|i| {
+            let point = [
+                ((i % PROJECTION_WIDTH) as f64 + 0.5) / PROJECTION_WIDTH as f64 - 0.5,
+                1.0 - ((i / PROJECTION_WIDTH) as f64 + 0.5) / PROJECTION_HEIGHT as f64,
+            ];
+            let mut nearest = 0;
+            let mut distance = f64::INFINITY;
+            for (i, cell) in self.cells.iter().enumerate() {
+                let candidate = distance2(point, cell.site);
+                if candidate < distance {
+                    distance = candidate;
+                    nearest = i;
+                }
+            }
+            self.stages[nearest] as u8
+        })
     }
 
     pub fn revision(&self) -> u64 {
@@ -493,6 +516,26 @@ mod tests {
         assert!(!restored.restore_stages(&corrupt));
         assert!(!restored.restore_stages(&bytes[..23]));
         assert_eq!(restored, door);
+    }
+
+    #[test]
+    fn projection_samples_match_ray_occlusion_and_restore() {
+        let mut door = DoorFracture::new(42);
+        assert!(door.project_stages().iter().all(|&stage| stage == 0));
+        door.apply_area([0.0, 0.5], 0.2);
+        let projection = door.project_stages();
+        assert!(projection.contains(&2));
+        for (i, &stage) in projection.iter().enumerate() {
+            let x = ((i % PROJECTION_WIDTH) as f32 + 0.5) / PROJECTION_WIDTH as f32 - 0.5;
+            let z = 1.0 - ((i / PROJECTION_WIDTH) as f32 + 0.5) / PROJECTION_HEIGHT as f32;
+            assert_eq!(
+                door.first_hit([x, -1.0, z], [0.0, 1.0, 0.0], 2.0).is_none(),
+                stage == 2
+            );
+        }
+        let mut restored = DoorFracture::new(42);
+        assert!(restored.restore_stages(&door.encode_stages()));
+        assert_eq!(restored.project_stages(), projection);
     }
 
     #[test]

@@ -5152,6 +5152,51 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     data.len() as jint
 }
 
+/// Project saved polygons for 2D without creating an FPS session.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeFractureProjection(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    world_seed: jlong,
+    input: JIntArray<'_>,
+) -> jintArray {
+    use dungeon_core::door_fracture::{DoorFracture, PROJECTION_HEIGHT, PROJECTION_WIDTH, STATE_BYTES};
+    let Ok(len) = env.get_array_length(&input) else {
+        return std::ptr::null_mut();
+    };
+    if !(0..=112).contains(&len) || len % 7 != 0 {
+        return std::ptr::null_mut();
+    }
+    let mut data = vec![0; len as usize];
+    if env.get_int_array_region(&input, 0, &mut data).is_err() {
+        return std::ptr::null_mut();
+    }
+    let mut pixels = Vec::with_capacity(data.len() / 7 * PROJECTION_WIDTH * PROJECTION_HEIGHT);
+    for record in data.chunks_exact(7) {
+        let Ok(cell) = usize::try_from(record[0]) else {
+            return std::ptr::null_mut();
+        };
+        let seed = (world_seed as u64) ^ (cell as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        let mut door = DoorFracture::new(seed);
+        let mut bytes = [0; STATE_BYTES];
+        for (word, chunk) in record[1..].iter().zip(bytes.chunks_exact_mut(4)) {
+            chunk.copy_from_slice(&word.to_le_bytes());
+        }
+        if !door.restore_stages(&bytes) {
+            return std::ptr::null_mut();
+        }
+        pixels.extend(door.project_stages().into_iter().map(i32::from));
+    }
+    let Ok(output) = env.new_int_array(pixels.len() as jint) else {
+        return std::ptr::null_mut();
+    };
+    if env.set_int_array_region(&output, 0, &pixels).is_err() {
+        return std::ptr::null_mut();
+    }
+    output.into_raw()
+}
+
 /// Compact session state for the original campaign floor's optional save key.
 #[allow(unsafe_code)]
 #[no_mangle]

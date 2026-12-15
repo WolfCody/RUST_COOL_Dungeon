@@ -71,3 +71,7 @@ Voronoi clipping reuses a scratch vector without changing seed geometry. Damaged
 ## Stress and detached islands
 
 A non-recursive, fixed-capacity support traversal removes islands no longer connected to the outer panel. Added a normalized area-event API for simulated blast stress (not a new live grenade integration), repeated area events across five seeds, all-piece ray checks after restore, heavily damaged mesh area checks, shard pool reuse and full 16-panel save capacity regression. This is a conservative graph model of structural support, not a stress tensor solver. Device testing and actual campaign explosion hookups are separate from these host stress tests.
+
+## Pixel-accurate 2D projection
+
+The 2D overlay now samples the actual seeded Voronoi layout at 12×14 pixel centres via an independent Rust JNI query (no FPS session). It uses the same world seed and cell key as the 3D panel. A legacy-only platform falls back to the previous bin glyph if JNI cannot be used. The low-resolution overlay still depicts damage as colored pixels rather than changing the original tile atlas. Added a ray-versus-projection and save round-trip test.
