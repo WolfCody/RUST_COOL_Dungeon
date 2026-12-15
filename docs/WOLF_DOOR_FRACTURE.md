@@ -51,3 +51,7 @@ Removed cells now emit their actual closed Voronoi prism mesh, with all exposed 
 ## Campaign persistence (version 1)
 
 The original Level stores an optional `wolf_fracture_v1` integer array, seven words per damaged door (cell plus 24 bytes of stages). Old saves without the key remain valid. Rust restores atomically, regenerating the seeded polygons, with bounds, duplicate, tile and reserved-code validation. Java filters stale non-door records. Fully cleared wooden panels switch the legacy tile to OPEN_DOOR and cannot be closed by Door.leave; the frame remains in 3D. Partial holes remain an FPS overlay; the 2D sprite remains the original door. No detached debris is saved. Requires Android device round-trip validation.
+
+## Wood surface polish
+
+Dented Voronoi cells now receive narrow coplanar dark seams along their actual polygon edges. The inset triangulation preserves the full face area; a regression verifies that only removed cells subtract area. Material tags 0.83 (face) and 0.84 (edge) select opaque procedural wood grain and panel recess shading with continuous local UVs, including detached shards. No external texture or new sampler. Both the ordinary 2D Door.leave and FpsLevelSnapshot.closeDoorForFps now preserve fully destroyed open doors. Device shader/appearance verification remains pending.

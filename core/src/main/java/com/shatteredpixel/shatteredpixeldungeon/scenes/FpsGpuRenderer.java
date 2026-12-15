@@ -191,6 +191,24 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  float hardLight = ambient + diffuse * diffuseGain;",
             "  float stoneGrain = 0.965 + 0.035 * fract(sin(dot(floor(v_uv * 8.0), vec2(12.9898, 78.233))) * 43758.5453);",
             "  vec3 albedo = v_color.rgb;",
+            // Fracture material tags are opaque. Continuous panel UVs keep
+            // the grain aligned across cells, including detached shards.
+            "  bool fractureFace = abs(v_color.a - 0.83) < 0.002;",
+            "  bool fractureEdge = abs(v_color.a - 0.84) < 0.002;",
+            "  if (fractureFace || fractureEdge) {",
+            "    float warp = 0.003 * sin(v_uv.y * 27.0) + 0.002 * sin(v_uv.y * 73.0);",
+            "    float grain = sin((v_uv.x + warp) * 390.0);",
+            "    float fine = sin((v_uv.x - warp) * 913.0);",
+            "    float plank = smoothstep(0.02, 0.08, abs(fract(v_uv.x * 6.0) - 0.5));",
+            "    albedo *= (0.91 + 0.09 * grain + 0.035 * fine) * mix(0.64, 1.0, plank);",
+            "    if (fractureFace) {",
+            "      float insetX = step(0.12, v_uv.x) * step(v_uv.x, 0.88);",
+            "      float insetZ = max(step(0.13, v_uv.y) * step(v_uv.y, 0.43),",
+            "                         step(0.58, v_uv.y) * step(v_uv.y, 0.88));",
+            "      albedo *= mix(1.0, 0.64, insetX * insetZ);",
+            "    }",
+            "    stoneGrain = 1.0;",
+            "  }",
             "  bool town = u_townScale.x > 0.0 && u_viewmodelPass < 0.5;",
             "  bool surface = town && u_useTileAtlas > 0.5;",
             "  if (surface && abs(v_color.a - 0.62) < 0.002) {",
@@ -245,7 +263,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  if (u_viewmodelPass > 0.5) lit = lit * 3.2 + vec3(0.025);",
             "  float fog = exp(-u_fogDensity * v_viewDepth);",
             "  vec3 colour = mix(u_fogColor, lit, clamp(fog, 0.0, 1.0));",
-            "  float outputAlpha = (surface || (u_useTileAtlas > 0.5 && v_color.a > 0.45 && v_color.a < 0.55)) ? 1.0 : v_color.a;",
+            "  float outputAlpha = (fractureFace || fractureEdge || surface || (u_useTileAtlas > 0.5 && v_color.a > 0.45 && v_color.a < 0.55)) ? 1.0 : v_color.a;",
             "  fragColor = vec4(colour, outputAlpha);",
             "}");
 

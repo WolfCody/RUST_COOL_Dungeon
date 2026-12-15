@@ -728,7 +728,7 @@ public final class FpsLevelSnapshot {
     public boolean closeDoorForFps(int cell) {
         Level level = requireCurrentFloor();
         if (cell < 0 || cell >= level.map.length || level.map[cell] != Terrain.OPEN_DOOR
-                || level.heaps.get(cell) != null) {
+                || level.fpsDoorDestroyed(cell) || level.heaps.get(cell) != null) {
             return false;
         }
         for (Char character : Actor.chars()) {

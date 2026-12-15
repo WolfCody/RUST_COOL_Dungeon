@@ -16,12 +16,13 @@ pub fn fractured_panel_vertices(door: &DoorFracture) -> Vec<f32> {
         if stage == Stage::Gone || cell.polygon.len() < 3 {
             continue;
         }
-        let color = if stage == Stage::Dented {
-            [0.16, 0.075, 0.035, 1.0]
+        let dented = stage == Stage::Dented;
+        let color = if dented {
+            [0.21, 0.105, 0.052, 0.83]
         } else {
-            [0.235, 0.125, 0.064, 1.0]
+            [0.235, 0.125, 0.064, 0.83]
         };
-        append_cell(&mut out, cell, color, |p| door.occupied(p));
+        append_cell(&mut out, cell, color, dented, |p| door.occupied(p));
     }
     debug_assert_eq!(out.len() % WORLD_VERTEX_STRIDE, 0);
     out
@@ -32,25 +33,63 @@ pub fn detached_piece_vertices(door: &DoorFracture, piece: Piece) -> Vec<f32> {
     let mut out = Vec::new();
     if let Some(cell) = door.cell(piece) {
         if cell.polygon.len() >= 3 {
-            append_cell(&mut out, cell, [0.235, 0.125, 0.064, 1.0], |_| false);
+            append_cell(&mut out, cell, [0.235, 0.125, 0.064, 0.83], false, |_| false);
         }
     }
     out
 }
 
-fn append_cell(out: &mut Vec<f32>, cell: &Cell, color: [f32; 4], occupied: impl Fn(Piece) -> bool) {
+fn append_cell(
+    out: &mut Vec<f32>,
+    cell: &Cell,
+    color: [f32; 4],
+    cracked: bool,
+    occupied: impl Fn(Piece) -> bool,
+) {
     let point = |i: usize, y: f32| {
         let [x, z] = cell.polygon[i];
         [x as f32, y, z as f32]
     };
     let lo = -HALF_THICKNESS;
     let hi = HALF_THICKNESS;
-    for i in 1..cell.polygon.len() - 1 {
-        for p in [point(0, lo), point(i, lo), point(i + 1, lo)] {
-            vertex(out, p, [0.0, -1.0, 0.0], color);
+    if cracked {
+        // Narrow, coloured fracture seams follow the actual cell boundary.
+        // Keep both faces coplanar: no extra holes or collision changes.
+        let dark = [0.065, 0.028, 0.012, color[3]];
+        for (y, normal_y) in [(lo, -1.0), (hi, 1.0)] {
+            let center = [cell.site[0] as f32, y, cell.site[1] as f32];
+            let inset = |p: [f32; 3]| {
+                [p[0] * 0.92 + center[0] * 0.08, y, p[2] * 0.92 + center[2] * 0.08]
+            };
+            for i in 0..cell.polygon.len() {
+                let j = (i + 1) % cell.polygon.len();
+                let a = point(i, y);
+                let b = point(j, y);
+                let ai = inset(a);
+                let bi = inset(b);
+                let mut triangles = [
+                    [(a, dark), (b, dark), (bi, color)],
+                    [(a, dark), (bi, color), (ai, color)],
+                    [(ai, color), (bi, color), (center, color)],
+                ];
+                for triangle in &mut triangles {
+                    if normal_y > 0.0 {
+                        triangle.swap(1, 2);
+                    }
+                    for &(p, c) in triangle.iter() {
+                        vertex(out, p, [0.0, normal_y, 0.0], c);
+                    }
+                }
+            }
         }
-        for p in [point(0, hi), point(i + 1, hi), point(i, hi)] {
-            vertex(out, p, [0.0, 1.0, 0.0], color);
+    } else {
+        for i in 1..cell.polygon.len() - 1 {
+            for p in [point(0, lo), point(i, lo), point(i + 1, lo)] {
+                vertex(out, p, [0.0, -1.0, 0.0], color);
+            }
+            for p in [point(0, hi), point(i + 1, hi), point(i, hi)] {
+                vertex(out, p, [0.0, 1.0, 0.0], color);
+            }
         }
     }
     for (i, neighbour) in cell.neighbours.iter().enumerate() {
@@ -66,7 +105,7 @@ fn append_cell(out: &mut Vec<f32>, cell: &Cell, color: [f32; 4], occupied: impl 
             continue;
         }
         let normal = [(dz / length) as f32, 0.0, (-dx / length) as f32];
-        let edge = [0.32, 0.17, 0.075, 1.0];
+        let edge = [0.32, 0.17, 0.075, 0.84];
         for p in [
             point(i, lo),
             point(i, hi),
@@ -132,5 +171,22 @@ mod tests {
         assert!(front_area(&broken) < 1.0);
         assert_eq!(side_vertices(&broken), side_vertices(&intact) + edges * 6);
         assert!(broken.iter().all(|v| v.is_finite()));
+        // Dented cells retain their entire surface. Only the gone polygon
+        // accounts for the difference in projected area.
+        let cell = door.cell(center).unwrap();
+        let removed_area: f64 = cell
+            .polygon
+            .iter()
+            .zip(cell.polygon.iter().cycle().skip(1))
+            .take(cell.polygon.len())
+            .map(|(a, b)| (a[0] * b[1] - a[1] * b[0]) * 0.5)
+            .sum();
+        assert!((front_area(&broken) + removed_area - 1.0).abs() < 1e-6);
+        assert!(broken
+            .chunks_exact(WORLD_VERTEX_STRIDE)
+            .any(|v| v[8] < 0.07 && (v[11] - 0.83).abs() < 0.001));
+        assert!(!intact
+            .chunks_exact(WORLD_VERTEX_STRIDE)
+            .any(|v| v[8] < 0.07));
     }
 }
