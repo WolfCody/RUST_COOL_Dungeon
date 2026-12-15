@@ -153,6 +153,23 @@ public abstract class Level implements Bundlable {
 		fpsFracture = Arrays.copyOf(valid, count);
 	}
 
+	/** Presentation only: 0 intact, 1 cracked, 2 has holes, 3 cleared. */
+	public int fpsDoorDamage(int cell) {
+		for (int i = 0; i < fpsFracture.length; i += 7) {
+			if (fpsFracture[i] != cell) continue;
+			int damage = 0;
+			boolean cleared = true;
+			for (int k = 1; k <= 6; k++) {
+				int word = fpsFracture[i + k];
+				cleared &= word == 0xAAAAAAAA;
+				if ((word & 0xAAAAAAAA) != 0) damage = 2;
+				else if (word != 0 && damage == 0) damage = 1;
+			}
+			return cleared ? 3 : damage;
+		}
+		return 0;
+	}
+
 	public boolean fpsDoorDestroyed(int cell) {
 		for (int i = 0; i < fpsFracture.length; i += 7) {
 			if (fpsFracture[i] != cell) continue;

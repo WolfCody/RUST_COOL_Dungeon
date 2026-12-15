@@ -59,3 +59,7 @@ Dented Voronoi cells now receive narrow coplanar dark seams along their actual p
 ## Grain-aware damage and recovery hardening
 
 Existing seed layout and saved piece indices are unchanged. Repeated adjacent damage splits weakened neighbours preferentially along vertical grain; cross-grain pieces still break on direct contact. A restored fully cleared door is normalized to OPEN_DOOR before flag maps are built. Level.set also prevents reclosure, including callers outside Door.leave. A rejected Rust restore is surfaced instead of silently overwriting saved damage. No claim of full material stress simulation.
+
+## 2D projection and local minimap
+
+The original sprite remains the base, with a compact 8×12 elevation glyph for dented/gone piece indices; it is a symbolic pixel projection, not a rasterization of the exact irregular polygon outline. The overlay is under fog and updates on map changes. FPS gains a 7×7 explored-cell minimap for the eligible sewer floors (brown intact, yellow cracked, orange holes, green cleared), using the same Level state. No partial hole changes 2D cell passability. HUD fit and fog appearance require device validation.
