@@ -1350,7 +1350,11 @@ impl AndroidFpsSession {
     // Only a confirmed contact with an ordinary closed wooden panel may
     // modify its session-local visual geometry. Quest/locked doors are excluded.
     fn damage_door_at_contact(&mut self, ray: AimRay, distance: f32) {
-        if !self.fracture_enabled || !self.live || !(1..=4).contains(&self.depth) || self.branch != 0 {
+        if !self.fracture_enabled
+            || !self.live
+            || !(1..=4).contains(&self.depth)
+            || self.branch != 0
+        {
             return;
         }
         let d = distance + 0.0001;
