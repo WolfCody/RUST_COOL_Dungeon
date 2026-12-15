@@ -1477,17 +1477,19 @@ impl AndroidFpsSession {
         let Some(records) = decode_fracture_records(data) else {
             return false;
         };
+        // Reject stale terrain records before constructing even one layout.
+        if records.iter().any(|record| {
+            !self
+                .tile_types
+                .get(record.cell)
+                .is_some_and(|&tile| matches!(tile, DOOR_TILE | OPEN_DOOR_TILE))
+                || !self.world_mesh.door_panels.iter().any(|p| p.cell == record.cell)
+        }) {
+            return false;
+        }
         let mut next = HashMap::with_capacity(records.len());
         for record in records {
             let cell = record.cell;
-            if !self
-                .tile_types
-                .get(cell)
-                .is_some_and(|&tile| matches!(tile, DOOR_TILE | OPEN_DOOR_TILE))
-                || !self.world_mesh.door_panels.iter().any(|p| p.cell == cell)
-            {
-                return false;
-            }
             let seed = (self.world_seed as u64) ^ (cell as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
             let mut panel = FracturedPanel::new(seed);
             if !panel.restore_stages(&record.stages) {
@@ -1496,6 +1498,8 @@ impl AndroidFpsSession {
             next.insert(cell, panel);
         }
         self.fractured_doors = next;
+        self.fracture_debris.clear();
+        self.fracture_debris_vertices.clear();
         self.normalize_cleared_doors();
         self.fracture_revision = self.fracture_revision.wrapping_add(1);
         self.door_panel_revision = self.door_panel_revision.wrapping_add(1);
@@ -6866,6 +6870,10 @@ mod tests {
         duplicate.extend_from_slice(&saved);
         assert!(!session.restore_fracture_data(&duplicate));
         assert!(!session.restore_fracture_data(&saved[..6]));
+        let mut stale = saved.clone();
+        stale.extend_from_slice(&saved);
+        stale[7] = (cell + 1) as i32;
+        assert!(!session.restore_fracture_data(&stale));
         session.tile_types[cell] = 10; // locked door
         assert!(!session.restore_fracture_data(&saved));
         assert_eq!(session.fracture_revision, revision);

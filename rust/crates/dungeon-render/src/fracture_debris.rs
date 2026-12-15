@@ -83,6 +83,13 @@ impl FractureDebris {
         }
     }
 
+    /// Restoring an authoritative snapshot discards transient debris while
+    /// retaining the pool's backing allocations.
+    pub fn clear(&mut self) {
+        self.free
+            .extend(self.shards.drain(..).map(|shard| shard.vertices));
+    }
+
     pub fn tick(&mut self, floor: impl Fn(f32, f32, usize) -> Option<f32>) {
         for shard in &mut self.shards {
             shard.motion.tick(&floor);
@@ -151,6 +158,33 @@ impl FractureDebris {
 mod tests {
     use super::*;
     use crate::{door_fracture_mesh::detached_piece_vertices, world_mesh::DoorPanel};
+
+    #[test]
+    fn clearing_transient_debris_preserves_reusable_buffers() {
+        let panel = DoorPanel {
+            cell: 1,
+            x: 2.0,
+            y: 2.0,
+            floor: 0.0,
+            top: 2.8,
+            along_y: false,
+            initially_open: false,
+        };
+        let pose = PanelPose::new(&panel, 0.0).unwrap();
+        let mut door = DoorFracture::new(42);
+        let pieces = door.apply_area([0.0, 0.5], 2.0);
+        let mut debris = FractureDebris::default();
+        debris.emit(1, pose, &door, &pieces, [0.0, 1.0, 0.0]);
+        assert!(debris.float_count() > 0);
+        debris.clear();
+        assert_eq!(debris.float_count(), 0);
+        assert_eq!(debris.free.len(), SHARD_CAPACITY);
+        debris.clear();
+        assert_eq!(debris.free.len(), SHARD_CAPACITY);
+        debris.emit(1, pose, &door, &pieces, [0.0, 1.0, 0.0]);
+        assert!(debris.free.is_empty());
+        assert_eq!(debris.shards.len(), SHARD_CAPACITY);
+    }
 
     #[test]
     fn batch_emission_matches_sequential_eviction() {
