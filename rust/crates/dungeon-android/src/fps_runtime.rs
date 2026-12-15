@@ -6685,6 +6685,38 @@ mod tests {
     }
 
     #[test]
+    fn ak_game_report_event_is_exclusive_and_survives_float_snapshot() {
+        for kind in [
+            ViewmodelKind::Ak102,
+            ViewmodelKind::Makarov,
+            ViewmodelKind::DesertEagle,
+            ViewmodelKind::Saiga12,
+            ViewmodelKind::Mk14,
+        ] {
+            let mut session = test_session();
+            session.select_weapon(kind);
+            let controls = FrameControls {
+                move_forward: 0.0,
+                move_right: 0.0,
+                look_x: 0.0,
+                look_y: 0.0,
+                sprint: false,
+                trigger_held: true,
+            };
+            session
+                .step(1.0 / f64::from(SIMULATION_HZ), controls, false, false)
+                .unwrap();
+            let flags = session.state_snapshot()[30] as u32;
+            assert_eq!(
+                flags & EVENT_AK_GAME_REPORT != 0,
+                kind == ViewmodelKind::Ak102
+            );
+            assert_eq!(flags, session.frame_event_flags);
+        }
+        assert_eq!(0x00ff_ffff_u32 as f32 as u32, 0x00ff_ffff);
+    }
+
+    #[test]
     fn audio_events_are_fresh_on_consecutive_catch_up_frames_and_clear_on_zero_ticks() {
         let mut session = test_session();
         let firing = FrameControls {
