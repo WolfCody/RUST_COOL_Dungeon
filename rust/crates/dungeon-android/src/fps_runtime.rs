@@ -3435,7 +3435,9 @@ fn vertical_wall_distance(
     let start_index = cell_y as usize * width + cell_x as usize;
     if solid[start_index] && tile_types[start_index] != 0 {
         if tile_types[start_index] == DOOR_TILE {
-            if let Some(distance) = fractures.and_then(|f| f.distance(start_index, ray, max_distance)) {
+            if let Some(distance) =
+                fractures.and_then(|f| f.distance(start_index, ray, max_distance))
+            {
                 if distance.is_some() {
                     return Ok(distance);
                 }
@@ -6432,6 +6434,68 @@ mod tests {
         session.tile_types[cell] = 10; // locked door
         session.damage_door_at_contact(ray, 0.5);
         assert_eq!(session.fracture_revision, 1);
+    }
+
+    #[test]
+    fn fractured_door_hole_preserves_frame_and_next_wall() {
+        let mut session = test_session();
+        session.live = true;
+        session.depth = 1;
+        session.branch = 0;
+        let cell = 6 * session.width + 6;
+        session.solid[cell] = true;
+        session.tile_types[cell] = DOOR_TILE;
+        session.rebuild_world_mesh().unwrap();
+        let panel = session.world_mesh.door_panels[0];
+        assert_eq!(panel.cell, cell);
+        let next = if panel.along_y {
+            cell + 2
+        } else {
+            cell + 2 * session.width
+        };
+        session.solid[next] = true;
+        session.tile_types[next] = 4;
+        let pose = PanelPose::new(&panel, 0.0).unwrap();
+        let mut fracture = FracturedPanel::new(42);
+        let piece = dungeon_core::door_fracture::Piece { col: 3, row: 5 };
+        let [x, z] = fracture.fracture().cell(piece).unwrap().site;
+        let make_ray = |local_x: f32, local_z: f32| {
+            let p = pose.point_to_world([local_x, 0.0, local_z]);
+            let (origin, direction) = if panel.along_y {
+                (Vec3::new(p[0] - 1.0, p[1], p[2]), Vec3::new(1.0, 0.0, 0.0))
+            } else {
+                (Vec3::new(p[0], p[1] - 1.0, p[2]), Vec3::new(0.0, 1.0, 0.0))
+            };
+            AimRay { origin, direction }
+        };
+        let ray = make_ray(x as f32, z as f32);
+        let near = dungeon_core::door_fracture::Piece { col: 6, row: 7 };
+        let [nx, nz] = fracture.fracture().cell(near).unwrap().site;
+        fracture.apply_contact(piece);
+        session.fractured_doors.insert(cell, fracture);
+        let context = FractureRayContext {
+            panels: &session.world_mesh.door_panels,
+            progress: &session.door_progress,
+            damaged: &session.fractured_doors,
+        };
+        let query = |ray| {
+            world_surface_distance_with_fractures(
+                &session.height_field,
+                session.width,
+                session.height,
+                &session.solid,
+                &session.tile_types,
+                ray,
+                5.0,
+                Some(&context),
+            )
+            .unwrap()
+            .unwrap()
+        };
+        assert!((query(ray) - 2.5).abs() < 0.001);
+        assert!(query(make_ray(nx as f32, nz as f32)) < 1.1);
+        assert!(query(make_ray(0.48, 0.5)) < 1.0);
+        assert!(session.solid[cell]);
     }
 
     #[test]

@@ -38,7 +38,7 @@ changes are present yet.
 
 ## Session visual integration (draft)
 
-Normal closed wooden doors on live branch-zero sewer depths 1–4 now receive session-local fracture contacts from confirmed world impacts. One confirmed panel contact per volley for now. A separate revisioned JNI buffer feeds cached damaged-panel VBOs; the static frame and shared intact panel are unchanged. Max 16 damaged panels per session. This experimental slice does not yet allow a ballistic ray through the visible hole, remove walking collision, persist across session reload, or emit debris. Legacy 2D and protected doors are deliberately unchanged. Do not merge or release this partial integration; collision parity and persistence are required.
+Normal closed wooden doors on live branch-zero sewer depths 1–4 now receive session-local fracture contacts from confirmed world impacts. One confirmed panel contact per volley for now. A separate revisioned JNI buffer feeds cached damaged-panel VBOs; the static frame and shared intact panel are unchanged. Max 16 damaged panels per session. At this first integration stage ballistic parity was still missing; see the newer section below. Walking collision, persistence across session reload and debris remain unimplemented. Legacy 2D and protected doors are deliberately unchanged. Do not merge or release this partial integration; collision parity and persistence are required.
 
 ## Ballistic parity in the draft
 
