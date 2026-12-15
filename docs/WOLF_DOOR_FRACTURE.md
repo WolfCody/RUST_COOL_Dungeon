@@ -75,3 +75,16 @@ A non-recursive, fixed-capacity support traversal removes islands no longer conn
 ## Pixel-accurate 2D projection
 
 The 2D overlay now samples the actual seeded Voronoi layout at 12×14 pixel centres via an independent Rust JNI query (no FPS session). It uses the same world seed and cell key as the 3D panel. A legacy-only platform falls back to the previous bin glyph if JNI cannot be used. The low-resolution overlay still depicts damage as colored pixels rather than changing the original tile atlas. Added a ray-versus-projection and save round-trip test.
+
+## Release-candidate validation
+
+A rejected native restore disables further fracture damage for that FPS session and preserves the original Java floor record instead of crashing or replacing it with an empty snapshot. The standard CI runs fmt, cargo check, cargo test and Clippy -D warnings; the fracture branch additionally runs an ignored release-mode CPU benchmark for 64 layouts and 1536 area/ray events. Results are host-side and cannot substitute for device GPU timing.
+
+Android acceptance (physical device, not yet performed):
+- New sewer floor: shoot an ordinary closed door from each side; confirm holes, opaque jambs and actual shot continuation through an opening.
+- Damage multiple panels; repeat with shotgun volleys; watch shard bounce, settling, lifetime, and frame-time stability.
+- Walk through a fully cleared doorway, exit to 2D, re-enter FPS, leave/reload the floor, and confirm the cleared tile never closes. Partial damage retains the same projected shape.
+- Verify locked, secret and quest doors, Surface and other branches retain their original behavior. Check minimap fog and HUD on 4:3 and wide phones.
+- Compare P95/P99 CPU frame time and allocation churn before/after on the same phone; check GPU visuals, context recreation, suspend/resume and save compatibility.
+
+Do not label 1.0 or merge on CI alone. Live explosive item integration, arbitrary 3D fracture and a full rigid-body solver are outside this candidate.

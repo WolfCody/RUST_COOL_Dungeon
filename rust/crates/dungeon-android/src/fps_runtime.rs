@@ -569,6 +569,7 @@ struct AndroidFpsSession {
     opening_panels: Vec<usize>,
     door_panel_revision: u32,
     fractured_doors: HashMap<usize, FracturedPanel>,
+    fracture_enabled: bool,
     fracture_revision: u32,
     fracture_debris: FractureDebris,
     fracture_debris_vertices: Vec<f32>,
@@ -1123,6 +1124,7 @@ impl AndroidFpsSession {
             opening_panels: Vec::new(),
             door_panel_revision: 0,
             fractured_doors: HashMap::new(),
+            fracture_enabled: true,
             fracture_revision: 0,
             fracture_debris: FractureDebris::default(),
             fracture_debris_vertices: Vec::new(),
@@ -1348,7 +1350,7 @@ impl AndroidFpsSession {
     // Only a confirmed contact with an ordinary closed wooden panel may
     // modify its session-local visual geometry. Quest/locked doors are excluded.
     fn damage_door_at_contact(&mut self, ray: AimRay, distance: f32) {
-        if !self.live || !(1..=4).contains(&self.depth) || self.branch != 0 {
+        if !self.fracture_enabled || !self.live || !(1..=4).contains(&self.depth) || self.branch != 0 {
             return;
         }
         let d = distance + 0.0001;
@@ -5161,7 +5163,9 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     world_seed: jlong,
     input: JIntArray<'_>,
 ) -> jintArray {
-    use dungeon_core::door_fracture::{DoorFracture, PROJECTION_HEIGHT, PROJECTION_WIDTH, STATE_BYTES};
+    use dungeon_core::door_fracture::{
+        DoorFracture, PROJECTION_HEIGHT, PROJECTION_WIDTH, STATE_BYTES,
+    };
     let Ok(len) = env.get_array_length(&input) else {
         return std::ptr::null_mut();
     };
@@ -5238,8 +5242,12 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         return 0;
     }
     let mut guard = sessions();
-    get_session_mut(&mut guard, handle).is_ok_and(|session| session.restore_fracture_data(&data))
-        as jboolean
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return 0;
+    };
+    let restored = session.restore_fracture_data(&data);
+    session.fracture_enabled = restored;
+    restored as jboolean
 }
 
 /// Separate experimental fracture revision, independent of slide animation.

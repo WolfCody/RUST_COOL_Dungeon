@@ -772,7 +772,8 @@ public final class RustFpsScene extends PixelScene {
             if (live && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
                     && Dungeon.level instanceof SewerLevel && Dungeon.branch == 0 && Dungeon.depth <= 4) {
                 if (!bridge.restoreFractureData(Dungeon.level.fpsFractureData())) {
-                    throw new IllegalStateException("Unable to restore saved Wolf door fracture state");
+                    fractureRestoreFailed = true;
+                    if (Gdx.app != null) Gdx.app.error("WolfFracture", "Saved door damage rejected; preserving the floor record");
                 }
             }
         }
@@ -1000,11 +1001,12 @@ public final class RustFpsScene extends PixelScene {
     }
 
     private int[] lastFractureSaveData;
+    private boolean fractureRestoreFailed;
 
     // Called after simulation and before legacy floor transitions. Full
     // destruction opens the original tile; partial holes remain an FPS overlay.
     private boolean syncFractureToCampaign() {
-        if (!live || bridge == null || activeLevelSnapshot == null
+        if (fractureRestoreFailed || !live || bridge == null || activeLevelSnapshot == null
                 || !activeLevelSnapshot.isCurrentFloor()
                 || !(Dungeon.level instanceof SewerLevel) || Dungeon.branch != 0
                 || Dungeon.depth > 4) return false;

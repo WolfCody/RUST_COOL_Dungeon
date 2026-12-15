@@ -76,5 +76,10 @@ jobs:
           cargo test --locked --release -p dungeon-core --lib drive_destruction_bench -- --ignored --nocapture
           cargo test --locked --release -p dungeon-render --lib world_upload_bench -- --ignored --nocapture
 
+      - name: Measure Wolf fracture CPU workload
+        if: github.head_ref == 'feat/wolf-door-fracture'
+        working-directory: rust
+        run: cargo test --locked --release -p dungeon-core --lib fracture_workload_bench -- --ignored --nocapture
+
       - name: Test Java and Rust frame exchange on Linux
         run: bash tools/test_wolf_jni.sh

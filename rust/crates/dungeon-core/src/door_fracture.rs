@@ -596,6 +596,30 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "release CPU microbenchmark; not a device FPS measurement"]
+    fn fracture_workload_bench() {
+        use std::{hint::black_box, time::Instant};
+        let start = Instant::now();
+        let mut panels: Vec<_> = (0..64).map(DoorFracture::new).collect();
+        let layout = start.elapsed();
+        let start = Instant::now();
+        for panel in &mut panels {
+            for i in 0..24 {
+                let x = (i % 8) as f32 / 7.0 - 0.5;
+                let z = (i % 12) as f32 / 11.0;
+                black_box(panel.apply_area([x, z], 0.12));
+                black_box(panel.first_hit([x, -1.0, z], [0.0, 1.0, 0.0], 2.0));
+            }
+            black_box(panel.project_stages());
+            black_box(panel.encode_stages());
+        }
+        eprintln!(
+            "wolf-fracture: 64 layouts {layout:?}; 1536 area/ray events + projections {:?}",
+            start.elapsed()
+        );
+    }
+
+    #[test]
     fn true_hole_passes_normal_rays_but_remaining_prisms_block() {
         let mut door = DoorFracture::new(42);
         let center = Piece { col: 3, row: 5 };
