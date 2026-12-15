@@ -152,6 +152,51 @@ public class DwarfKing extends Mob {
 
 	@Override
 	protected boolean act() {
+		return act(false);
+	}
+
+	public void tickEffectsForFps() {
+		for (Summoning summon : buffs(Summoning.class)) {
+			if (!isAlive()) break;
+			FpsTurnState summonScheduler = summon.captureFpsTurnState();
+			try {
+				summon.act();
+			} finally {
+				summon.restoreFpsTurnState(summonScheduler);
+			}
+		}
+		Viscosity.DeferedDamage deferred = buff(Viscosity.DeferedDamage.class);
+		if (deferred != null) {
+			FpsTurnState deferredScheduler = deferred.captureFpsTurnState();
+			try {
+				deferred.act();
+			} finally {
+				deferred.restoreFpsTurnState(deferredScheduler);
+			}
+		}
+	}
+
+	// Rust owns continuous movement and melee. Only advance the original
+	// campaign encounter script (including the shield and pending summons).
+	public float actForFps() {
+		float elapsed;
+		FpsTurnState scheduler = captureFpsTurnState();
+		float before = cooldown();
+		try {
+			enemy = Dungeon.hero;
+			if (isAlive()) act(true);
+			elapsed = cooldown() - before;
+		} finally {
+			restoreFpsTurnState(scheduler);
+		}
+		return Math.max(TICK, elapsed);
+	}
+
+	public boolean fpsOnThrone() {
+		return phase == 2;
+	}
+
+	private boolean act(boolean fps) {
 		if (pos == CityBossLevel.throne){
 			throwItems();
 		}
@@ -204,7 +249,7 @@ public class DwarfKing extends Mob {
 				//challenge logic
 				if (summonsMade < 6){
 					if (summonsMade == 0) {
-						sprite.centerEmitter().start(Speck.factory(Speck.SCREAM), 0.4f, 2);
+						if (sprite != null && sprite.parent != null) sprite.centerEmitter().start(Speck.factory(Speck.SCREAM), 0.4f, 2);
 						Sample.INSTANCE.play(Assets.Sounds.CHALLENGE);
 						yell(Messages.get(this, "wave_1"));
 					}
@@ -215,7 +260,7 @@ public class DwarfKing extends Mob {
 					return true;
 				} else if (shielding() <= 300 && summonsMade < 12){
 					if (summonsMade == 6) {
-						sprite.centerEmitter().start(Speck.factory(Speck.SCREAM), 0.4f, 2);
+						if (sprite != null && sprite.parent != null) sprite.centerEmitter().start(Speck.factory(Speck.SCREAM), 0.4f, 2);
 						Sample.INSTANCE.play(Assets.Sounds.CHALLENGE);
 						yell(Messages.get(this, "wave_2"));
 					}
@@ -231,7 +276,7 @@ public class DwarfKing extends Mob {
 					return true;
 				} else if (shielding() <= 150 && summonsMade < 18) {
 					if (summonsMade == 12) {
-						sprite.centerEmitter().start(Speck.factory(Speck.SCREAM), 0.4f, 2);
+						if (sprite != null && sprite.parent != null) sprite.centerEmitter().start(Speck.factory(Speck.SCREAM), 0.4f, 2);
 						Sample.INSTANCE.play(Assets.Sounds.CHALLENGE);
 						yell(Messages.get(this, "wave_3"));
 						summonSubject(3, DKWarlock.class);
@@ -255,7 +300,7 @@ public class DwarfKing extends Mob {
 				//non-challenge logic
 				if (summonsMade < 4) {
 					if (summonsMade == 0) {
-						sprite.centerEmitter().start(Speck.factory(Speck.SCREAM), 0.4f, 2);
+						if (sprite != null && sprite.parent != null) sprite.centerEmitter().start(Speck.factory(Speck.SCREAM), 0.4f, 2);
 						Sample.INSTANCE.play(Assets.Sounds.CHALLENGE);
 						yell(Messages.get(this, "wave_1"));
 					}
@@ -265,7 +310,7 @@ public class DwarfKing extends Mob {
 					return true;
 				} else if (shielding() <= 200 && summonsMade < 8) {
 					if (summonsMade == 4) {
-						sprite.centerEmitter().start(Speck.factory(Speck.SCREAM), 0.4f, 2);
+						if (sprite != null && sprite.parent != null) sprite.centerEmitter().start(Speck.factory(Speck.SCREAM), 0.4f, 2);
 						Sample.INSTANCE.play(Assets.Sounds.CHALLENGE);
 						yell(Messages.get(this, "wave_2"));
 					}
@@ -278,7 +323,7 @@ public class DwarfKing extends Mob {
 					spend(TICK);
 					return true;
 				} else if (shielding() <= 100 && summonsMade < 12) {
-					sprite.centerEmitter().start(Speck.factory(Speck.SCREAM), 0.4f, 2);
+					if (sprite != null && sprite.parent != null) sprite.centerEmitter().start(Speck.factory(Speck.SCREAM), 0.4f, 2);
 					Sample.INSTANCE.play(Assets.Sounds.CHALLENGE);
 					yell(Messages.get(this, "wave_3"));
 					summonSubject(4, DKWarlock.class);
@@ -297,7 +342,7 @@ public class DwarfKing extends Mob {
 			if (summonSubject(Dungeon.isChallenged(Challenges.STRONGER_BOSSES) ? 2 : 3)) summonsMade++;
 		}
 
-		return super.act();
+		return fps || super.act();
 	}
 
 	private boolean summonSubject( int delay ){
@@ -363,7 +408,9 @@ public class DwarfKing extends Mob {
 			Buff.append(furthest, LifeLink.class, 100f).object = id();
 			Buff.append(this, LifeLink.class, 100f).object = furthest.id();
 			yell(Messages.get(this, "lifelink_" + Random.IntRange(1, 2)));
-			sprite.parent.add(new Beam.HealthRay(sprite.destinationCenter(), furthest.sprite.destinationCenter()));
+			if (sprite != null && sprite.parent != null && furthest.sprite != null) {
+				sprite.parent.add(new Beam.HealthRay(sprite.destinationCenter(), furthest.sprite.destinationCenter()));
+			}
 			Sample.INSTANCE.play( Assets.Sounds.RAY );
 			return true;
 
@@ -388,9 +435,10 @@ public class DwarfKing extends Mob {
 			int bestPos = pos;
 
 			Ballistica trajectory = new Ballistica(enemy.pos, pos, Ballistica.STOP_TARGET);
-			int targetCell = trajectory.path.get(trajectory.dist+1);
+			int targetCell = trajectory.dist + 1 < trajectory.path.size()
+					? trajectory.path.get(trajectory.dist + 1) : -1;
 			//if the position opposite the direction of the hero is open, go there
-			if (Actor.findChar(targetCell) == null && !Dungeon.level.solid[targetCell]){
+			if (targetCell >= 0 && Actor.findChar(targetCell) == null && !Dungeon.level.solid[targetCell]){
 				bestPos = targetCell;
 
 			//Otherwise go to the neighbour cell that's open and is furthest
@@ -407,7 +455,7 @@ public class DwarfKing extends Mob {
 				}
 			}
 
-			Actor.add(new Pushing(this, pos, bestPos));
+			if (GameScene.isGameSceneActive()) Actor.add(new Pushing(this, pos, bestPos));
 			pos = bestPos;
 
 			//find closest cell that's adjacent to enemy, place subject there
@@ -475,7 +523,7 @@ public class DwarfKing extends Mob {
 				Viscosity.DeferedDamage deferred = Buff.affect( this, Viscosity.DeferedDamage.class );
 				deferred.extend( dmg );
 
-				sprite.showStatus( CharSprite.WARNING, Messages.get(Viscosity.class, "deferred", dmg) );
+				if (sprite != null) sprite.showStatus( CharSprite.WARNING, Messages.get(Viscosity.class, "deferred", dmg) );
 			}
 			return;
 		}
@@ -494,12 +542,12 @@ public class DwarfKing extends Mob {
 			summonCooldown -= dmgTaken/8f;
 			if (HP <= (Dungeon.isChallenged(Challenges.STRONGER_BOSSES) ? 100 : 50)) {
 				HP = (Dungeon.isChallenged(Challenges.STRONGER_BOSSES) ? 100 : 50);
-				sprite.showStatus(CharSprite.POSITIVE, Messages.get(this, "invulnerable"));
+				if (sprite != null) sprite.showStatus(CharSprite.POSITIVE, Messages.get(this, "invulnerable"));
 				ScrollOfTeleportation.appear(this, CityBossLevel.throne);
 				properties.add(Property.IMMOVABLE);
 				phase = 2;
 				summonsMade = 0;
-				sprite.idle();
+				if (sprite != null) sprite.idle();
 				Buff.affect(this, DKBarrior.class).setShield(HT);
 				for (Summoning s : buffs(Summoning.class)) {
 					s.detach();
@@ -519,7 +567,7 @@ public class DwarfKing extends Mob {
 			properties.remove(Property.IMMOVABLE);
 			phase = 3;
 			summonsMade = 1; //monk/warlock on 3rd summon
-			sprite.centerEmitter().start( Speck.factory( Speck.SCREAM ), 0.4f, 2 );
+			if (sprite != null && sprite.parent != null) sprite.centerEmitter().start( Speck.factory( Speck.SCREAM ), 0.4f, 2 );
 			Sample.INSTANCE.play( Assets.Sounds.CHALLENGE );
 			yell(  Messages.get(this, "enraged", Dungeon.hero.name()) );
 			BossHealthBar.bleed(true);
@@ -662,16 +710,16 @@ public class DwarfKing extends Mob {
 			if (delay <= 0){
 
 				if (summon == DKGolem.class){
-					particles.burst(SparkParticle.FACTORY, 10);
+					if (particles != null) particles.burst(SparkParticle.FACTORY, 10);
 					Sample.INSTANCE.play(Assets.Sounds.CHARGEUP);
 				} else if (summon == DKWarlock.class){
-					particles.burst(ShadowParticle.CURSE, 10);
+					if (particles != null) particles.burst(ShadowParticle.CURSE, 10);
 					Sample.INSTANCE.play(Assets.Sounds.CURSED);
 				} else if (summon == DKMonk.class){
-					particles.burst(ElmoParticle.FACTORY, 10);
+					if (particles != null) particles.burst(ElmoParticle.FACTORY, 10);
 					Sample.INSTANCE.play(Assets.Sounds.BURNING);
 				} else {
-					particles.burst(Speck.factory(Speck.BONE), 10);
+					if (particles != null) particles.burst(Speck.factory(Speck.BONE), 10);
 					Sample.INSTANCE.play(Assets.Sounds.BONES);
 				}
 				particles = null;
@@ -728,7 +776,7 @@ public class DwarfKing extends Mob {
 
 		@Override
 		public void fx(boolean on) {
-			if (on && (particles == null || particles.parent == null)) {
+			if (on && GameScene.isGameSceneActive() && (particles == null || particles.parent == null)) {
 				particles = CellEmitter.get(pos);
 
 				if (summon == DKGolem.class){
@@ -785,7 +833,7 @@ public class DwarfKing extends Mob {
 		@Override
 		public void detach() {
 			super.detach();
-			for (Mob m : Dungeon.level.mobs){
+			for (Mob m : new ArrayList<>(Dungeon.level.mobs)){
 				if (m instanceof DwarfKing){
 					int damage = m.HT / (Dungeon.isChallenged(Challenges.STRONGER_BOSSES) ? 18 : 12);
 					m.damage(damage, this);

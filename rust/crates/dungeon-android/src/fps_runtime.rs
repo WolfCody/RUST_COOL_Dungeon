@@ -159,8 +159,8 @@ const BACKPACK_ITEM_STRIDE: usize = 3;
 const BACKPACK_MAX_SLOTS: usize = 32;
 /// Must stay in sync with FpsEnemySpriteCatalog's stable IDs (1..=82).
 const MAX_ENEMY_VISUAL_KIND: i32 = 82;
-/// Gameplay profiles 0..=7 cover the baseline and caster families; 8 is Scorpio.
-const MAX_ENEMY_PROFILE: i32 = 8;
+/// 8 is Scorpio; 9 suppresses movement/attacks during the King's throne phase.
+const MAX_ENEMY_PROFILE: i32 = 9;
 
 fn is_supported_enemy_visual_kind(kind: i32) -> bool {
     (0..=MAX_ENEMY_VISUAL_KIND).contains(&kind)
@@ -362,6 +362,7 @@ struct CampaignSyncSnapshot {
     tile_types: Vec<i32>,
     solid: Vec<bool>,
     enemy_states: Vec<(Vec2, i32, bool)>,
+    enemy_profiles: Vec<i32>,
     enemy_visual_kinds: Vec<i32>,
     item_snapshots: Vec<FpsItemSnapshot>,
 }
@@ -1450,6 +1451,7 @@ impl AndroidFpsSession {
             ref mut tile_types,
             ref mut solid,
             ref mut enemy_states,
+            ref enemy_profiles,
             ref mut enemy_visual_kinds,
             ref mut item_snapshots,
         } = *snapshot;
@@ -1461,7 +1463,10 @@ impl AndroidFpsSession {
             return Err("FPS campaign terrain snapshot has an invalid length".to_owned());
         }
         let enemy_count = self.runtime.enemies().len();
-        if enemy_states.len() != enemy_count || enemy_visual_kinds.len() != enemy_count {
+        if enemy_states.len() != enemy_count
+            || enemy_visual_kinds.len() != enemy_count
+            || (!enemy_profiles.is_empty() && enemy_profiles.len() != enemy_count)
+        {
             return Err("FPS campaign enemy snapshot changed its stable actor count".to_owned());
         }
         if enemy_states.iter().any(|(position, hp, _)| {
@@ -1569,6 +1574,18 @@ impl AndroidFpsSession {
         }
 
         let relocated = player_position != self.runtime.player_controller().position();
+        for (index, &profile) in enemy_profiles.iter().enumerate() {
+            let (position, _, alive) = enemy_states[index];
+            if alive {
+                self.runtime
+                    .reconfigure_campaign_enemy(
+                        index,
+                        position,
+                        enemy_config_from_snapshot(profile, enemy_visual_kinds[index]),
+                    )
+                    .map_err(|error| error.to_string())?;
+            }
+        }
         self.runtime
             .sync_campaign_snapshot(player_position, player_hp, player_alive, enemy_states)
             .map_err(|error| error.to_string())?;
@@ -3587,6 +3604,17 @@ fn enemy_config_from_snapshot(profile: i32, visual_kind: i32) -> EnemyConfig {
     if visual_kind == 44 {
         config.move_speed = 0.0;
     }
+    // Yog uses the campaign beam script. A shielded King sits on his
+    // throne instead of using the standard close-range FPS attack.
+    if visual_kind == 23 {
+        config.attack_range = 0.01;
+        config.melee_range = 0.01;
+    }
+    if visual_kind == 47 || profile == 9 {
+        config.move_speed = 0.0;
+        config.attack_range = 0.01;
+        config.melee_range = 0.01;
+    }
     config
 }
 
@@ -4432,6 +4460,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         return 0;
     }
     next.enemy_states.clear();
+    next.enemy_profiles.clear();
     next.enemy_visual_kinds.clear();
     for record in raw.chunks_exact(ENEMY_DATA_STRIDE) {
         let cell_x = record[0];
@@ -4455,6 +4484,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             hp,
             hp > 0,
         ));
+        next.enemy_profiles.push(profile);
         next.enemy_visual_kinds.push(visual_kind);
     }
 
@@ -5420,6 +5450,42 @@ mod tests {
     }
 
     #[test]
+    fn reserved_actor_uses_full_campaign_hp_and_new_boss_profile() {
+        let mut session = test_session();
+        let position = Vec2::new(2.5, 7.5);
+        for (hp, profile, visual) in [
+            (0, 0, 0),
+            (300, 0, 45),
+            (50, 9, 45),
+            (0, 0, 0),
+            (1000, 0, 47),
+        ] {
+            session
+                .sync_campaign_snapshot(&mut CampaignSyncSnapshot {
+                    player_position: session.runtime.player_controller().position(),
+                    player_hp: 100,
+                    player_alive: true,
+                    tile_types: session.tile_types.clone(),
+                    solid: session.solid.clone(),
+                    enemy_states: vec![(position, hp, hp > 0)],
+                    enemy_profiles: vec![profile],
+                    enemy_visual_kinds: vec![visual],
+                    item_snapshots: vec![],
+                })
+                .unwrap();
+            let enemy = &session.runtime.enemies()[0];
+            assert_eq!(enemy.health().vitals().hp(), hp);
+            assert_eq!(enemy.health().vitals().is_alive(), hp > 0);
+            if hp > 0 {
+                assert_eq!(
+                    enemy.brain().config(),
+                    enemy_config_from_snapshot(profile, visual)
+                );
+            }
+        }
+    }
+
+    #[test]
     fn enemy_senses_survive_a_player_in_a_solid_chasm_cell() {
         let mut session = dm100_test_session();
         let mut scratch = [FpsEnemySense::default(); MAX_RENDERED_ENEMIES];
@@ -5578,6 +5644,7 @@ mod tests {
                     tile_types: session.tile_types.clone(),
                     solid: session.solid.clone(),
                     enemy_states,
+                    enemy_profiles: vec![],
                     enemy_visual_kinds: session.enemy_visual_kinds.clone(),
                     item_snapshots: session.item_snapshots.clone(),
                 })
@@ -5609,6 +5676,7 @@ mod tests {
                     tile_types: session.tile_types.clone(),
                     solid: solid.clone(),
                     enemy_states: vec![(destination, 49, true)],
+                    enemy_profiles: vec![],
                     enemy_visual_kinds: vec![0],
                     item_snapshots: vec![],
                 })
@@ -5633,6 +5701,7 @@ mod tests {
             tile_types: session.tile_types.clone(),
             solid: session.solid.clone(),
             enemy_states: vec![(Vec2::new(2.5, 7.5), 43, true)],
+            enemy_profiles: vec![],
             enemy_visual_kinds: vec![0],
             item_snapshots: vec![],
         };
@@ -5690,6 +5759,7 @@ mod tests {
                     tile_types: tiles,
                     solid: session.solid.clone(),
                     enemy_states: vec![(Vec2::new(2.5, 7.5), 60, true)],
+                    enemy_profiles: vec![],
                     enemy_visual_kinds: vec![0],
                     item_snapshots: vec![item],
                 })
@@ -5748,6 +5818,7 @@ mod tests {
             tile_types: session.tile_types.clone(),
             solid,
             enemy_states,
+            enemy_profiles: vec![],
             enemy_visual_kinds: session.enemy_visual_kinds.clone(),
             item_snapshots: session.item_snapshots.clone(),
         });

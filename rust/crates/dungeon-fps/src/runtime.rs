@@ -218,6 +218,18 @@ impl FpsEnemyUnit {
                 .sync_campaign_position(position)
                 .map_err(FpsRuntimeError::Enemy)?;
         }
+        if alive {
+            // A reserved slot may have been created with just one placeholder HP.
+            // Also allow a legacy callback to heal an actor above its loaded HP.
+            if !self.health.vitals().is_alive() {
+                self.health = FpsTargetState::new(
+                    self.id(),
+                    dungeon_core::character_damage::CharacterVitals::new(hp, hp),
+                );
+            } else {
+                self.health.ensure_campaign_max_health(hp);
+            }
+        }
         self.health.sync_campaign_health(hp, alive);
         Ok(())
     }
@@ -478,6 +490,25 @@ impl FpsRuntime {
         self.player
             .sync_floor_height(height)
             .map_err(FpsRuntimeError::Controller)
+    }
+
+    /// Retype a returned campaign slot on a summon or scripted phase change.
+    /// An ordinary snapshot with the same config must not reset its motion.
+    pub fn reconfigure_campaign_enemy(
+        &mut self,
+        index: usize,
+        position: Vec2,
+        config: crate::enemy::EnemyConfig,
+    ) -> Result<(), FpsRuntimeError> {
+        let enemy = &mut self.enemies[index];
+        if enemy.brain.config() != config {
+            if self.parry.target() == Some(enemy.id()) {
+                self.parry = parry::Parry::default();
+            }
+            enemy.brain =
+                EnemyBrain::new(enemy.id(), position, config).map_err(FpsRuntimeError::Enemy)?;
+        }
+        Ok(())
     }
 
     /// Reconcile campaign-owned actor effects and world position into the

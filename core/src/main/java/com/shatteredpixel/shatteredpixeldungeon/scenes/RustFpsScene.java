@@ -35,7 +35,6 @@ import com.shatteredpixel.shatteredpixeldungeon.items.KindOfWeapon;
 import com.shatteredpixel.shatteredpixeldungeon.items.KindofMisc;
 import com.shatteredpixel.shatteredpixeldungeon.items.armor.Armor;
 import com.shatteredpixel.shatteredpixeldungeon.GamesInProgress;
-import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.AscensionChallenge;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Buff;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Cripple;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Degrade;
@@ -51,6 +50,11 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Ghoul;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Tengu;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.DM300;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.DwarfKing;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Goo;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.YogDzewa;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.YogFist;
+import com.shatteredpixel.shatteredpixeldungeon.levels.SewerBossLevel;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Pylon;
 import com.shatteredpixel.shatteredpixeldungeon.levels.CavesBossLevel;
 import com.shatteredpixel.shatteredpixeldungeon.levels.PrisonBossLevel;
@@ -64,6 +68,7 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.TownResident;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.TownServices;
 import com.shatteredpixel.shatteredpixeldungeon.utils.TownJukebox;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RoseQuest;
+import com.shatteredpixel.shatteredpixeldungeon.windows.WndOptions;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndRoseVignette;
 import com.shatteredpixel.shatteredpixeldungeon.levels.SewerLevel;
 import com.shatteredpixel.shatteredpixeldungeon.levels.VaultLevel;
@@ -129,6 +134,11 @@ public final class RustFpsScene extends PixelScene {
     private FpsAudio audio;
     private FpsFrameLayer frameLayer;
     private WndRoseVignette reunionVignette;
+    private WndOptions ascensionPrompt;
+
+    private boolean ascensionPromptOpen() {
+        return ascensionPrompt != null && ascensionPrompt.parent == this;
+    }
     private int diagnosticFrames;
     private boolean hasValidFpsFrame;
 
@@ -187,6 +197,12 @@ public final class RustFpsScene extends PixelScene {
     private Item assigningQuickSlotItem;
     private String fpsHudFeedback;
     private float fpsHudFeedbackSeconds;
+    private float bossTickSeconds;
+    private float kingActionTicks;
+    private float yogActionTicks;
+    private boolean bossRayWarning;
+    private boolean bossRayDanger;
+    private boolean gooChargeWarning;
     // Short-lived tactical HUD feedback; gameplay state remains Rust-authoritative.
     private float previousHudHp = -1.0f;
     private final float[] previousEnemyHp = new float[RustFpsBridge.MAX_ENEMIES];
@@ -699,7 +715,8 @@ public final class RustFpsScene extends PixelScene {
             lastCampaignWorldX = activeLevelSnapshot.playerX;
             lastCampaignWorldY = activeLevelSnapshot.playerY;
             campaignPositionInitialized = true;
-            if (Dungeon.level instanceof PrisonBossLevel || Dungeon.level instanceof CavesBossLevel) {
+            if (Dungeon.level instanceof PrisonBossLevel || Dungeon.level instanceof CavesBossLevel
+                    || FpsLevelSnapshot.usesDynamicBossRoster(Dungeon.level)) {
                 // Hide reserved bosses and inactive pylons until the original encounter spawns/activates them.
                 syncCampaignChangesToRust(lastCampaignWorldX, lastCampaignWorldY);
             }
@@ -944,6 +961,21 @@ public final class RustFpsScene extends PixelScene {
                         campaignContentChanged = true;
                         continue;
                     }
+                }
+                if (mob instanceof Goo || mob instanceof DwarfKing
+                        || mob instanceof YogDzewa || mob instanceof YogFist) {
+                    int oldCell = nearestCampaignWalkableCell(state[base], state[base + 1]);
+                    if (oldCell >= 0) mob.pos = oldCell;
+                    int damage = mob.HP - restoredMobHp;
+                    if (damage > 0) {
+                        if (mob instanceof Goo && !Dungeon.level.locked) mob.notice();
+                        mob.damage(damage, hero);
+                        if (!mob.isAlive() && !Dungeon.level.mobs.contains(mob)) {
+                            dropFpsSalvageGold(mob, oldCell >= 0 ? oldCell : mob.pos);
+                        }
+                        campaignContentChanged = true;
+                    }
+                    continue;
                 }
                 if (state[base + 3] < 0.5f || restoredMobHp <= 0) {
                     int deathCell = mob.pos;
@@ -1246,7 +1278,64 @@ public final class RustFpsScene extends PixelScene {
         }
     }
 
-    /** Transfer all changes made by the original Level callbacks back to Rust. */
+    // One legacy encounter tick per active second, independent of frame
+    // rate. Do not run the normal actor queue or advance it behind a modal.
+    private boolean tickCampaignBoss(float seconds) {
+        Level level = Dungeon.level;
+        if (!(level instanceof SewerBossLevel) && !FpsLevelSnapshot.usesDynamicBossRoster(level)) return false;
+        if (!level.locked || !Dungeon.hero.isAlive()) {
+            kingActionTicks = yogActionTicks = 0f;
+            if (!(level instanceof SewerBossLevel)) bossTickSeconds = 0f;
+            bossRayWarning = bossRayDanger = gooChargeWarning = false;
+            if (!(level instanceof SewerBossLevel) || !Dungeon.hero.isAlive()) return false;
+        }
+        bossTickSeconds += Math.max(0f, Math.min(0.1f, seconds));
+        if (bossTickSeconds < 1f) return false;
+        bossTickSeconds -= 1f;
+        boolean changed = false;
+        // Scripts can add or remove actors while iterating the stable snapshot.
+        for (Mob mob : new java.util.ArrayList<>(level.mobs)) {
+            if (!mob.isAlive() || !level.mobs.contains(mob) || !Dungeon.hero.isAlive()) continue;
+            if (mob instanceof DwarfKing) {
+                DwarfKing king = (DwarfKing) mob;
+                king.tickEffectsForFps();
+                kingActionTicks -= 1f;
+                if (king.isAlive() && kingActionTicks <= 0f) kingActionTicks = king.actForFps();
+                changed = true;
+            } else if (mob instanceof DwarfKing.DKGhoul) {
+                for (Ghoul.GhoulLifeLink link : mob.buffs(Ghoul.GhoulLifeLink.class)) {
+                    com.shatteredpixel.shatteredpixeldungeon.actors.Actor.FpsTurnState scheduler
+                            = link.captureFpsTurnState();
+                    try {
+                        link.act();
+                    } finally {
+                        link.restoreFpsTurnState(scheduler);
+                    }
+                    changed = true;
+                }
+            } else if (mob instanceof YogDzewa) {
+                YogDzewa yog = (YogDzewa) mob;
+                yogActionTicks -= 1f;
+                if (yogActionTicks <= 0f) yogActionTicks = yog.actForFps();
+                changed = true;
+            } else if (mob instanceof YogFist) {
+                ((YogFist) mob).actEffectsForFps();
+                changed = true;
+            } else if (mob instanceof Goo) {
+                Goo goo = (Goo) mob;
+                level.updateFieldOfView(Dungeon.hero, level.heroFOV);
+                if (level.heroFOV[goo.pos] && !level.locked) goo.notice();
+                if (level.locked) {
+                    goo.actForFps();
+                    gooChargeWarning = goo.fpsCharging();
+                    changed = true;
+                }
+            }
+        }
+        return changed;
+    }
+
+        /** Transfer all changes made by the original Level callbacks back to Rust. */
     private void syncCampaignChangesToRust(float playerX, float playerY) {
         if (bridge == null || activeLevelSnapshot == null
                 || !activeLevelSnapshot.isCurrentFloor() || Dungeon.hero == null) {
@@ -1255,6 +1344,7 @@ public final class RustFpsScene extends PixelScene {
         int[] tileTypes = activeLevelSnapshot.captureCurrentTileTypes();
         boolean[] solid = activeLevelSnapshot.captureCurrentSolid();
         boolean[][] ballisticaFlags = activeLevelSnapshot.captureCurrentBallisticaFlags();
+        activeLevelSnapshot.refreshBossRoster();
         int[] staticOccupiedCells = activeLevelSnapshot.captureCurrentStaticOccupiedCells();
         int[] enemyData = activeLevelSnapshot.captureCurrentEnemyData();
         int[] itemData = activeLevelSnapshot.captureCurrentItemData();
@@ -2210,7 +2300,7 @@ public final class RustFpsScene extends PixelScene {
     @Override
     public void update() {
         super.update();
-        if (reunionVignette != null || bridge == null || runtimeFailure != null) {
+        if (ascensionPromptOpen() || reunionVignette != null || bridge == null || runtimeFailure != null) {
             return;
         }
 
@@ -2425,6 +2515,23 @@ public final class RustFpsScene extends PixelScene {
                     }
                 }
 
+                if (controlsAvailable && !inventoryOpen && !radioShopOpen
+                        && Dungeon.hero.isAlive() && !Game.switchingScene()) {
+                    campaignContentChanged |= tickCampaignBoss(Game.elapsed);
+                    if (Dungeon.level instanceof HallsBossLevel) {
+                        bossRayWarning = bossRayDanger = false;
+                        for (Mob mob : activeLevelSnapshot.enemyRefs) {
+                            if (mob instanceof YogDzewa && Dungeon.level.mobs.contains(mob)) {
+                                for (int tile : ((YogDzewa) mob).fpsTargetedCells()) {
+                                    bossRayWarning = true;
+                                    if (tile == Dungeon.hero.pos) bossRayDanger = true;
+                                }
+                                break;
+                            }
+                        }
+                    }
+                }
+
                 // A Rust kill invokes the original Mob.die hook above. Refresh
                 // Rust's heap/enemy snapshot even when the player did not enter
                 // another cell during this frame.
@@ -2551,10 +2658,7 @@ public final class RustFpsScene extends PixelScene {
                 int gate = transition.cell();
                 return gate >= 0 && gate < level.length() && level.map[gate] != Terrain.LOCKED_EXIT;
             case REGULAR_ENTRANCE:
-                // The final ascent asks for confirmation through a GameScene window.
-                return !(level instanceof HallsBossLevel
-                        && hero.belongings.getItem(Amulet.class) != null
-                        && hero.buff(AscensionChallenge.class) == null);
+                return true;
             case SURFACE:
                 // Surface is floor 0 unless the Amulet triggers the original victory ending.
                 return level instanceof SewerLevel;
@@ -2587,6 +2691,10 @@ public final class RustFpsScene extends PixelScene {
      * destination depth and the next floor's generated entrance.
      */
     private boolean activateCampaignTransition(int cell) {
+        return activateCampaignTransition(cell, null);
+    }
+
+    private boolean activateCampaignTransition(int cell, LevelTransition confirmedAscension) {
         Level level = Dungeon.level;
         Hero hero = Dungeon.hero;
         int width = level == null ? 0 : level.width();
@@ -2594,6 +2702,7 @@ public final class RustFpsScene extends PixelScene {
         long cellCount = (long)width * height;
         if (bridge == null || activeLevelSnapshot == null || level == null || hero == null
                 || !hero.isAlive() || level.locked || !activeLevelSnapshot.isCurrentFloor()
+                || (hasValidFpsFrame && bridge.state()[RustFpsBridge.PLAYER_GROUNDED] < 0.5f)
                 || width <= 0 || height <= 0 || cell < 0 || (long)cell >= cellCount) {
             return false;
         }
@@ -2626,6 +2735,27 @@ public final class RustFpsScene extends PixelScene {
         if (cell != facingCell && cell != currentCell) {
             return false;
         }
+        HallsBossLevel halls = level instanceof HallsBossLevel ? (HallsBossLevel)level : null;
+        boolean needsAscensionPrompt = halls != null
+                && halls.requiresAscensionConfirmation(hero, transition);
+        if (confirmedAscension != null && (confirmedAscension != transition || !needsAscensionPrompt)) {
+            return false;
+        }
+        if (needsAscensionPrompt && confirmedAscension == null) {
+            if (!ascensionPromptOpen()) {
+                clearInputState();
+                bridge.resetClock();
+                ascensionPrompt = HallsBossLevel.ascensionPrompt(() -> {
+                    if (Dungeon.hero == hero && Dungeon.level == level
+                            && Game.scene() == this && !Game.switchingScene()) {
+                        activateCampaignTransition(cell, transition);
+                    }
+                });
+                addToFront(ascensionPrompt);
+            }
+            return true;
+        }
+
         syncCampaignStateBack();
         if (!hero.isAlive() || !activeLevelSnapshot.isCurrentFloor()) {
             return false;
@@ -2670,7 +2800,10 @@ public final class RustFpsScene extends PixelScene {
         launchFpsAfterGeneratedFloor = transition.type != LevelTransition.Type.SURFACE
                 || hero.belongings.getItem(Amulet.class) == null
                 || RoseQuest.shouldVisitWidow(hero, transition);
-        if (!level.activateTransition(hero, transition)) {
+        boolean activated = confirmedAscension != null
+                ? halls.activateConfirmedAscension(hero, transition)
+                : level.activateTransition(hero, transition);
+        if (!activated) {
             launchFpsAfterGeneratedFloor = false;
             hero.pos = previousCell;
             if (GameScene.isGameSceneActive() && hero.sprite != null) {
@@ -2714,6 +2847,7 @@ public final class RustFpsScene extends PixelScene {
 
         @Override
         public boolean touchDown(int screenX, int screenY, int pointer, int button) {
+            if (ascensionPromptOpen()) return false;
             if (pointer < 0 || pointer >= MAX_POINTERS) return true;
             consumedPointers[pointer] = false;
             if (reunionVignette != null) {
@@ -2920,6 +3054,7 @@ public final class RustFpsScene extends PixelScene {
 
         @Override
         public boolean touchDragged(int screenX, int screenY, int pointer) {
+            if (ascensionPromptOpen()) return false;
             if (drivingSurfaceCar) {
                 float width = Gdx.graphics.getWidth(), height = Gdx.graphics.getHeight();
                 if (pointer == carSteerPointer) {
@@ -2973,12 +3108,12 @@ public final class RustFpsScene extends PixelScene {
 
         @Override
         public boolean touchUp(int screenX, int screenY, int pointer, int button) {
-            return releasePointer(pointer, false);
+            return !ascensionPromptOpen() && releasePointer(pointer, false);
         }
 
         @Override
         public boolean touchCancelled(int screenX, int screenY, int pointer, int button) {
-            return releasePointer(pointer, true);
+            return !ascensionPromptOpen() && releasePointer(pointer, true);
         }
 
         private boolean releasePointer(int pointer, boolean cancelled) {
@@ -3516,6 +3651,14 @@ public final class RustFpsScene extends PixelScene {
                 drawLabel(batch, font, "HIT", width * 0.4f, height * 0.573f, width * 0.2f, Align.center);
             }
 
+            if (bossRayWarning || gooChargeWarning) {
+                font.setColor(1f, bossRayWarning && !bossRayDanger ? 0.72f : 0.32f, 0.26f, 1f);
+                String key = bossRayWarning ? (bossRayDanger ? "boss_ray_danger" : "boss_ray_charge")
+                        : "boss_goo_charge";
+                positionOverlayLabel(6, Messages.get(RustFpsScene.class, key),
+                        new FpsHudLayout.Rect(0.24f, 0.175f, 0.52f, 0.085f));
+            }
+
             // A single transient status lane avoids stacking warnings and feedback.
             String message = null;
             font.setColor(0.88f, 0.74f, 0.53f, 1.0f);
@@ -3523,7 +3666,8 @@ public final class RustFpsScene extends PixelScene {
                 message = "STOPPAGE / RELOAD";
             } else if (reloading) {
                 message = "RELOADING";
-            } else if (fpsHudFeedback != null && fpsHudFeedbackSeconds > 0.0f) {
+            } else if (!bossRayWarning && !gooChargeWarning
+                    && fpsHudFeedback != null && fpsHudFeedbackSeconds > 0.0f) {
                 positionOverlayLabel(6, fpsHudFeedback,
                         new FpsHudLayout.Rect(0.25f, 0.175f, 0.50f, 0.085f));
             } else if (magazine <= 5 && reserve > 0) {
@@ -3589,7 +3733,8 @@ public final class RustFpsScene extends PixelScene {
             }
             targetFont.setColor(0.80f, 0.77f, 0.68f, 0.95f);
             String contacts = "CONTACTS " + alive
-                    + (activeLevelSnapshot == null ? "" : "/" + activeLevelSnapshot.totalEnemies);
+                    + (activeLevelSnapshot == null || FpsLevelSnapshot.usesDynamicBossRoster(Dungeon.level)
+                            ? "" : "/" + activeLevelSnapshot.totalEnemies);
             if (confirmedKills > 0) contacts += "   KILLS " + confirmedKills;
             drawLabel(targetBatch, targetFont, contacts, contactsLane, width, height);
         }

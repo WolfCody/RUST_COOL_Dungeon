@@ -1236,6 +1236,9 @@ public class GameScene extends PixelScene {
 			scene.addMobSprite(mob);
 			Actor.addDelayed(mob, delay);
 			mob.spendToWhole();
+		} else if (RustFpsScene.hostsCampaignPickup()) {
+			// Keep occupancy and buff targets registered without running the 2D scheduler.
+			Actor.addDelayed(mob, delay);
 		}
 	}
 	
