@@ -635,7 +635,11 @@ pub fn dungeon_torch_vertices(
         let phase = x * 0.71 + y * 0.43;
         let ring = |i: usize, radius: f32, height: f32| {
             let angle = i as f32 * core::f32::consts::TAU / 6.0;
-            [x + radius * angle.cos(), y + radius * angle.sin(), z + height]
+            [
+                x + radius * angle.cos(),
+                y + radius * angle.sin(),
+                z + height,
+            ]
         };
         let bottom = [0.95, 0.24, 0.025, 0.77];
         let middle = [1.0, 0.69, 0.14, 0.77];
