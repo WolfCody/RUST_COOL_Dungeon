@@ -1510,23 +1510,44 @@ impl AndroidFpsSession {
         true
     }
 
-    fn fracture_mesh_data(&mut self) -> Vec<f32> {
-        // Each 12-float header preserves the existing vertex alignment:
-        // centre X, centre Y, vertex-float count, then nine reserved zeros.
-        let mut data = Vec::new();
+    fn sorted_fracture_cells(&self) -> Vec<usize> {
         let mut cells: Vec<_> = self.fractured_doors.keys().copied().collect();
         cells.sort_unstable();
-        for cell in cells {
-            if let Some(panel) = self.fractured_doors.get_mut(&cell) {
-                let vertices = panel.vertices();
-                let mut header = [0.0; 12];
-                header[0] = (cell % self.width) as f32 + 0.5;
-                header[1] = (cell / self.width) as f32 + 0.5;
-                header[2] = vertices.len() as f32;
-                data.extend_from_slice(&header);
-                data.extend_from_slice(vertices);
+        cells
+    }
+
+    // Each 12-float header preserves the existing vertex alignment.
+    // Visit cached panel slices directly instead of building a second
+    // full-sized native mesh before copying it across JNI.
+    fn visit_fracture_mesh(
+        &mut self,
+        cells: &[usize],
+        mut visit: impl FnMut(&[f32]) -> Option<()>,
+    ) -> Option<()> {
+        for &cell in cells {
+            let panel = self.fractured_doors.get_mut(&cell)?;
+            let vertices = panel.vertices();
+            let mut header = [0.0; 12];
+            header[0] = (cell % self.width) as f32 + 0.5;
+            header[1] = (cell / self.width) as f32 + 0.5;
+            header[2] = vertices.len() as f32;
+            visit(&header)?;
+            if !vertices.is_empty() {
+                visit(vertices)?;
             }
         }
+        Some(())
+    }
+
+    #[cfg(test)]
+    fn fracture_mesh_data(&mut self) -> Vec<f32> {
+        let cells = self.sorted_fracture_cells();
+        let mut data = Vec::new();
+        self.visit_fracture_mesh(&cells, |chunk| {
+            data.extend_from_slice(chunk);
+            Some(())
+        })
+        .expect("test uses a stable cell list");
         data
     }
 
@@ -5396,11 +5417,33 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     let Ok(session) = get_session_mut(&mut guard, handle) else {
         return std::ptr::null_mut();
     };
-    let data = session.fracture_mesh_data();
-    let Ok(output) = env.new_float_array(data.len() as jint) else {
+    let cells = session.sorted_fracture_cells();
+    let mut count = 0usize;
+    if session
+        .visit_fracture_mesh(&cells, |chunk| {
+            count = count.checked_add(chunk.len())?;
+            Some(())
+        })
+        .is_none()
+    {
+        return std::ptr::null_mut();
+    }
+    let Ok(count) = jint::try_from(count) else {
         return std::ptr::null_mut();
     };
-    if env.set_float_array_region(&output, 0, &data).is_err() {
+    let Ok(output) = env.new_float_array(count) else {
+        return std::ptr::null_mut();
+    };
+    let mut offset = 0;
+    if session
+        .visit_fracture_mesh(&cells, |chunk| {
+            env.set_float_array_region(&output, offset, chunk).ok()?;
+            offset += jint::try_from(chunk.len()).ok()?;
+            Some(())
+        })
+        .is_none()
+        || offset != count
+    {
         return std::ptr::null_mut();
     }
     output.into_raw()
@@ -6989,6 +7032,15 @@ mod tests {
         let saved = session.fracture_save_data();
         let mesh = session.fracture_mesh_data();
         assert_eq!(saved.len(), 112);
+        let cells = session.sorted_fracture_cells();
+        let mut count = 0;
+        assert!(session
+            .visit_fracture_mesh(&cells, |chunk| {
+                count += chunk.len();
+                Some(())
+            })
+            .is_some());
+        assert_eq!(count, mesh.len());
         session.fractured_doors.clear();
         assert!(session.restore_fracture_data(&saved));
         assert_eq!(session.fracture_save_data(), saved);
