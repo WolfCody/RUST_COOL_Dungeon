@@ -225,13 +225,13 @@ public final class FpsAudio implements AutoCloseable {
     }
 
     /** Update the live listener and forward only playable, fresh Rust one-shots. */
-    public void updateFrame(int flags, int pistolAudioFlags, float playerX, float playerY, float playerYaw) {
+    public void updateFrame(int flags, int extraAudioFlags, float playerX, float playerY, float playerYaw) {
         if (!nativeMixer) {
             return;
         }
         // The legacy flags are a float snapshot; only combine the extra bits
         // here, after conversion to an integer for the existing audio JNI call.
-        int playableFlags = (flags & PLAYABLE_EVENT_FLAGS) | ((pistolAudioFlags & 63) << 24);
+        int playableFlags = (flags & PLAYABLE_EVENT_FLAGS) | ((extraAudioFlags & 127) << 24);
         if (playableFlags == 0) {
             // Existing spatial tails follow the listener even without new sounds.
             bridge.updateNativeAudioListenerPose(playerX, playerY, playerYaw);

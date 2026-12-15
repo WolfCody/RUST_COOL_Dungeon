@@ -113,6 +113,44 @@ public final class WolfJniTest {
         check(nativeResetClock(session));
     }
 
+    private static void jackTheRipper(long session) {
+        float[] state = new float[STATE_FLOATS];
+        float[] modifiers = new float[0];
+        float[] out = new FpsRenderStats().buffer;
+        int tail = nativeAk47TriangleCount() * 3 * GPU_VERTEX_STRIDE;
+        float[] model = new float[tail + GPU_VIEWMODEL_METADATA_FLOATS];
+        for (int i = 1; i <= JACK_THE_RIPPER; i++) {
+            check(nativeStepV2(session, 0f, 0f, 0f, 0f, 0f, 0f,
+                    false, false, false, false, true, 0, 5, 1f,
+                    modifiers, state, model, out) >= 0);
+            check(state[ACTIVE_WEAPON] == i);
+        }
+        check(GPU_VIEWMODEL_METADATA_FLOATS == 163 && Math.abs(model[tail] - 0.795f) < 0.001f);
+        float revision = state[WEAPON_GEOMETRY_REVISION];
+        float[] rest = model.clone();
+        // A sentinel in the Java copy must survive animated frames. JNI should
+        // update only the trailing socket and palette after the initial upload.
+        model[0] = 123f;
+        int events = 0;
+        for (int frame = 0; frame < 110; frame++) {
+            check(nativeStepV2(session, 1f / 60f, 0f, 0f, 0f, 0f, 0f,
+                    false, frame == 0, frame == 1, false, false, 0, 5, 1f,
+                    modifiers, state, model, out) >= 0);
+            check(state[WEAPON_GEOMETRY_REVISION] == revision && model[0] == 123f);
+            if (frame == 2) check(Math.abs(model[tail + 1] - rest[tail + 1]) > 0.04f);
+            if (state[EXTRA_AUDIO_FLAGS] != 0) {
+                check(state[EXTRA_AUDIO_FLAGS] == 64);
+                events++;
+            }
+        }
+        check(events == 3);
+        check(nativeStepV2(session, 0f, 0f, 0f, 0f, 0f, 0f,
+                false, false, false, false, true, 0, 5, 1f,
+                modifiers, state, model, out) >= 0);
+        check(state[ACTIVE_WEAPON] == 0 && model[0] != 123f);
+        System.out.println("Jack JNI: six slots, static vertices, animated palette, three fresh cues OK");
+    }
+
     public static void main(String[] args) {
         System.load(args[0]);
         town(new int[0], "", 20);
@@ -142,6 +180,7 @@ public final class WolfJniTest {
         try {
             world(session);
             profile(session);
+            jackTheRipper(session);
             System.out.println("Wolf JNI training arena, atlas refresh and render metrics OK");
         } finally {
             nativeDestroy(session);

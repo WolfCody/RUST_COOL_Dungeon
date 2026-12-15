@@ -14,6 +14,25 @@ The source recording is CC0. The bundled WAV-in-Base64 source files remain immut
 
 The four approved AK recordings, the Saiga-12 report, the reload and mechanism recordings, and six CC0 stone footstep recordings are required for the active mixer. A missing, corrupt, or undecodable active take disables only the Rust FPS audio path and logs a diagnostic; it is not replaced by synthesized playback. Casing assets remain packaged for attribution and do not participate in mixer initialization or playback.
 
+## Dzek audio
+
+The project owner supplied two MP3 files for **Джек Потрошитель** on 2026-12-15. Credits follow the embedded artist tags and are also shown in About. See the [Sound Effects Factory license](https://soundeffectsfactory.com/license) and [terms](https://soundeffectsfactory.com/terms). The source recordings are outside the repository and have separate terms from the CC0 banks above.
+
+| Owner-supplied source | Artist | SHA-256 |
+| --- | --- | --- |
+| `Shotgun Shoot and Reload-(SoundEffectsFactory.com)_.mp3` | SoundEffectsFactory | `7e0bc4be335f40b777a0fed814ad01d63b12b739f9c5a028742a3bee0f27548c` |
+| `Shotgun Pumps-(SoundEffectsFactory.com)_.mp3` | SoundEffectsFactory / jeseid77 | `b8552e7d5c8c49cb1c1bf2207a865d87409f233864065344fc0ae5a8d97496e2` |
+
+FFmpeg 7.1.6 produced `rust/crates/dungeon-audio-android/assets/jack_the_ripper.ogg` as 48 kHz stereo Vorbis at quality 6. The three cuts are concatenated in order and padded with 60 ms of silence at the end.
+
+| Game cue | Source range (s) | Linear gain | Fade out | Kira slice (s) |
+| --- | --- | --- | --- | --- |
+| Fire | Shoot and Reload 0.013–0.513 | 0.66 | 140 ms | 0.00–0.50 |
+| Pump | Pumps 0.26–0.92 | 3.2 | 50 ms | 0.50–1.16 |
+| Reload | Pumps 2.18–2.40 | 2.6 | 40 ms | 1.16–1.38 |
+
+Rust decodes this game asset once when the Android audio engine starts. The animation transition and the actual change in ammo each trigger their own cue. Switching away pauses this slot’s clock. An interrupted reload produces sound only for completed transfers.
+
 ## Rust audio runtime extension
 
 The user explicitly requested a more realistic, Rust-only FPS audio mix on 2026-12-11. This authorizes *runtime playback processing* of the approved CC0 recordings while preserving the source files themselves:

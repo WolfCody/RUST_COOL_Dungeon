@@ -4,6 +4,7 @@
 //! Android layer supplies controls and the static map snapshot; Rust owns the
 //! controller, weapon/projectile entities, enemy brains, health and damage resolution.
 
+use dungeon_audio::live::JACK_AUDIO;
 use dungeon_core::ballistics::{Ballistica, BallisticaParams, ProjectileMap};
 use dungeon_core::character_damage::CharacterVitals;
 use dungeon_core::geometry::PointI;
@@ -14,8 +15,8 @@ use dungeon_core::terrain_height::{HeightField, StairDirection, StairProfile};
 use dungeon_fps::clock::FixedStepClock;
 use dungeon_fps::runtime::{FpsStepBuffers, ParryEvent};
 use dungeon_fps::weapon::{
-    AK102_GAMEPLAY_PROFILE, DESERT_EAGLE_GAMEPLAY_PROFILE, MAKAROV_GAMEPLAY_PROFILE,
-    MK14_GAMEPLAY_PROFILE, SAIGA12_GAMEPLAY_PROFILE,
+    AK102_GAMEPLAY_PROFILE, DESERT_EAGLE_GAMEPLAY_PROFILE, JACK_THE_RIPPER_GAMEPLAY_PROFILE,
+    MAKAROV_GAMEPLAY_PROFILE, MK14_GAMEPLAY_PROFILE, SAIGA12_GAMEPLAY_PROFILE,
 };
 use dungeon_fps::{
     AimRay, CombatProfile, ControlInput, ControllerConfig, EnemyAttackStyle, EnemyBrain,
@@ -30,7 +31,7 @@ use dungeon_render::camera::{CameraEffects, CameraPose, Vec3 as CameraVec3};
 use dungeon_render::raycast::{GridRaycaster, RaycastError};
 use dungeon_render::viewmodel::{
     bodycam_viewmodel_transform_for, fps_viewmodel_triangle_count, render_selected_viewmodel_gpu,
-    BodycamViewmodelLag, ViewmodelKind, ViewmodelLagOffsets, ViewmodelPose,
+    update_jack_palette, BodycamViewmodelLag, ViewmodelKind, ViewmodelLagOffsets, ViewmodelPose,
     GPU_VIEWMODEL_METADATA_FLOATS, GPU_VIEWMODEL_VERTEX_STRIDE, MAX_VIEWMODEL_TRIANGLES,
 };
 use dungeon_render::world_mesh::{build_campaign_grid_mesh_with_roof, WorldMesh};
@@ -233,8 +234,8 @@ const LIFT_ACTION_INDEX: usize = PARRY_STATUS_INDEX + 1;
 const LIFT_HEIGHT_INDEX: usize = LIFT_ACTION_INDEX + 1;
 const LIFT_GATE: usize = LIFT_HEIGHT_INDEX + 1;
 const COUNTER_STREAK: usize = LIFT_GATE + 1;
-const PISTOL_AUDIO_FLAGS_INDEX: usize = COUNTER_STREAK + 1;
-const DEBRIS_COUNT: usize = PISTOL_AUDIO_FLAGS_INDEX + 1;
+const EXTRA_AUDIO_FLAGS_INDEX: usize = COUNTER_STREAK + 1;
+const DEBRIS_COUNT: usize = EXTRA_AUDIO_FLAGS_INDEX + 1;
 const DEBRIS_START: usize = DEBRIS_COUNT + 1;
 const OUTPUT_FLOATS: usize = DEBRIS_START + DEBRIS_CAPACITY * DEBRIS_STRIDE;
 
@@ -282,7 +283,7 @@ const EVENT_PERFECT_COUNTER: u32 = 1 << 19;
 const EVENT_MK14_SHOT: u32 = 1024;
 const EVENT_WEAPON_SWITCH: u32 = 2048;
 const EVENT_MK14_RELOAD_END: u32 = 1 << 22;
-// Separate snapshot field: Java forwards these six bits above the legacy mask.
+// Java packs these six bits and JACK_AUDIO above the 24-bit legacy mask.
 const PISTOL_PM_SHOT: u32 = 1;
 const PISTOL_DE_SHOT: u32 = 2;
 const PISTOL_DE_LAST: u32 = 4;
@@ -465,7 +466,8 @@ struct AndroidFpsSession {
     exit_triggered: bool,
     runtime: FpsRuntime,
     /// Independent session-local weapon states; magazine/reserve survive swaps.
-    weapon_slots: [WeaponState; 5],
+    weapon_slots: [WeaponState; ViewmodelKind::ALL.len()],
+    jack_idle_seconds: f32,
     active_weapon: ViewmodelKind,
     clock: FixedStepClock,
     pending_look_x: f32,
@@ -496,7 +498,7 @@ struct AndroidFpsSession {
     shell_casings: Vec<ShellCasing>,
     footstep_remaining: f32,
     frame_event_flags: u32,
-    pistol_audio_flags: u32,
+    extra_audio_flags: u32,
     last_reload_progress: f32,
     bolt_cycle_remaining: f32,
     muzzle_flash_remaining: f32,
@@ -853,6 +855,8 @@ impl AndroidFpsSession {
             WeaponState::new(DESERT_EAGLE_GAMEPLAY_PROFILE, 7, 28)
                 .map_err(|error| error.to_string())?,
             WeaponState::new(MK14_GAMEPLAY_PROFILE, 20, 60).map_err(|error| error.to_string())?,
+            WeaponState::new(JACK_THE_RIPPER_GAMEPLAY_PROFILE, 6, 36)
+                .map_err(|error| error.to_string())?,
         ];
         if enemy_spawns.len() > MAX_RENDERED_ENEMIES {
             return Err(format!(
@@ -1018,6 +1022,7 @@ impl AndroidFpsSession {
             exit_triggered: false,
             runtime,
             weapon_slots,
+            jack_idle_seconds: 0.0,
             active_weapon: ViewmodelKind::Ak102,
             clock: FixedStepClock::new(SIMULATION_HZ, MAX_FRAME_SECONDS, MAX_STEPS_PER_FRAME)
                 .map_err(|error| error.to_string())?,
@@ -1045,7 +1050,7 @@ impl AndroidFpsSession {
             shell_casings: Vec::with_capacity(MAX_RENDERED_CASINGS),
             footstep_remaining: 0.08,
             frame_event_flags: 0,
-            pistol_audio_flags: 0,
+            extra_audio_flags: 0,
             last_reload_progress: 0.0,
             bolt_cycle_remaining: 0.0,
             muzzle_flash_remaining: 0.0,
@@ -1082,8 +1087,19 @@ impl AndroidFpsSession {
         &mut self,
         pose: ViewmodelPose,
     ) -> Result<bool, dungeon_render::viewmodel::ViewmodelError> {
-        let key = (self.active_weapon, pose.gpu_geometry_key()?);
+        let skinned = self.active_weapon == ViewmodelKind::JackTheRipper;
+        let key = (
+            self.active_weapon,
+            if skinned {
+                [0; 2]
+            } else {
+                pose.gpu_geometry_key()?
+            },
+        );
         if self.gpu_weapon_key == Some(key) {
+            if skinned {
+                update_jack_palette(pose, &mut self.gpu_weapon_vertices)?;
+            }
             return Ok(false);
         }
         render_selected_viewmodel_gpu(self.active_weapon, pose, &mut self.gpu_weapon_vertices)?;
@@ -1094,10 +1110,10 @@ impl AndroidFpsSession {
 
     fn switch_weapon(&mut self) {
         let previous_events = self.frame_event_flags;
-        let previous_pistol_audio = self.pistol_audio_flags;
+        let previous_audio = self.extra_audio_flags;
         self.select_weapon(self.active_weapon.next());
         self.frame_event_flags |= previous_events | EVENT_WEAPON_SWITCH;
-        self.pistol_audio_flags |= previous_pistol_audio;
+        self.extra_audio_flags |= previous_audio;
     }
 
     fn select_weapon(&mut self, kind: ViewmodelKind) {
@@ -1114,11 +1130,12 @@ impl AndroidFpsSession {
             ViewmodelKind::Makarov => 12,
             ViewmodelKind::DesertEagle => 32,
             ViewmodelKind::Mk14 => 26,
+            ViewmodelKind::JackTheRipper => 18,
         });
         self.pending_reload = false;
         self.last_reload_progress = 0.0;
         self.frame_event_flags = 0;
-        self.pistol_audio_flags = 0;
+        self.extra_audio_flags = 0;
     }
 
     /// Read the Rust controller's current forward tile without changing the
@@ -1853,6 +1870,8 @@ impl AndroidFpsSession {
         let weapon = self.runtime.weapon();
         let camera_pitch = ray.direction.z.clamp(-1.0, 1.0).asin();
         let pose = ViewmodelPose {
+            idle_seconds: self.jack_idle_seconds,
+            shot_elapsed: weapon.cycle_elapsed(),
             recoil: weapon.viewmodel_kick(),
             bob_phase: self.viewmodel_bob_phase,
             camera_pitch,
@@ -1954,7 +1973,7 @@ impl AndroidFpsSession {
             self.last_step_count = 0.0;
             self.dropped_seconds = 0.0;
             self.frame_event_flags = 0;
-            self.pistol_audio_flags = 0;
+            self.extra_audio_flags = 0;
             self.frame_landing = None;
             return Ok(());
         }
@@ -1995,7 +2014,7 @@ impl AndroidFpsSession {
         // Flags represent events emitted by this render frame, not state that
         // can be replayed when the next frame performs no fixed tick.
         self.frame_event_flags = 0;
-        self.pistol_audio_flags = 0;
+        self.extra_audio_flags = 0;
         self.frame_landing = None;
         if advance.fixed_steps == 0 {
             self.pending_look_x = accumulated_look_x;
@@ -2008,11 +2027,15 @@ impl AndroidFpsSession {
         self.pending_look_x = 0.0;
         self.pending_look_y = 0.0;
 
+        let jack = self.active_weapon == ViewmodelKind::JackTheRipper;
         if self.pending_reload {
             // Rust accepts or rejects reloads; these flags are presentation events only.
             if self.runtime.start_reload().is_ok() {
-                self.frame_event_flags |= EVENT_RELOAD_STARTED;
-                self.pistol_audio_flags |= pistol_reload_flag(self.active_weapon);
+                // Jack's insert cue follows the actual transfer, including interrupted reloads.
+                if !jack {
+                    self.frame_event_flags |= EVENT_RELOAD_STARTED;
+                    self.extra_audio_flags |= pistol_reload_flag(self.active_weapon);
+                }
                 self.last_reload_progress = 0.0;
             }
             self.pending_reload = false;
@@ -2138,6 +2161,11 @@ impl AndroidFpsSession {
             } else {
                 (None, None, None)
             };
+            let previous_cycle = if jack {
+                self.runtime.weapon().cycle_elapsed()
+            } else {
+                None
+            };
             let frame = self
                 .runtime
                 .step_with_buffers(
@@ -2182,6 +2210,20 @@ impl AndroidFpsSession {
             if frame.weapon.jammed {
                 self.frame_event_flags |= EVENT_WEAPON_JAMMED;
             }
+            if jack {
+                // Cross the authored Fire -> Pump boundary once, including on
+                // catch-up frames. An unequipped slot keeps its own cooldown.
+                let cycle = self.runtime.weapon().cycle_elapsed();
+                if cycle.is_some() {
+                    self.jack_idle_seconds = 0.0;
+                } else {
+                    self.jack_idle_seconds = (self.jack_idle_seconds + fixed_delta) % 2.0;
+                }
+                if previous_cycle.is_some_and(|t| t < 0.4) && cycle.is_some_and(|t| t >= 0.4) {
+                    self.frame_event_flags |= EVENT_BOLT_RELEASED;
+                    self.extra_audio_flags |= JACK_AUDIO;
+                }
+            }
             if let Some(shot) = frame.weapon.shot {
                 self.frame_event_flags |= match self.active_weapon {
                     ViewmodelKind::Saiga12 => EVENT_SAIGA_SHOT,
@@ -2189,7 +2231,8 @@ impl AndroidFpsSession {
                     ViewmodelKind::Ak102 => EVENT_SHOT | EVENT_AK_GAME_REPORT,
                     _ => EVENT_SHOT,
                 };
-                self.pistol_audio_flags |= match self.active_weapon {
+                self.extra_audio_flags |= match self.active_weapon {
+                    ViewmodelKind::JackTheRipper => JACK_AUDIO,
                     ViewmodelKind::Makarov => PISTOL_PM_SHOT,
                     ViewmodelKind::DesertEagle if shot.magazine_after == 0 => PISTOL_DE_LAST,
                     ViewmodelKind::DesertEagle => PISTOL_DE_SHOT,
@@ -2198,20 +2241,17 @@ impl AndroidFpsSession {
                 if self.active_weapon == ViewmodelKind::DesertEagle
                     && frame.tracer.is_some_and(|trace| trace.impact)
                 {
-                    self.pistol_audio_flags |= PISTOL_DE_IMPACT;
+                    self.extra_audio_flags |= PISTOL_DE_IMPACT;
                 }
-                self.casing_events.push((
-                    if self.active_weapon == ViewmodelKind::Saiga12 {
-                        0.205
-                    } else {
-                        0.155
-                    },
-                    if self.active_weapon == ViewmodelKind::Saiga12 {
-                        EVENT_SHOTGUN_HULL
-                    } else {
-                        EVENT_RIFLE_CASING
-                    },
-                ));
+                // Jack's shell is part of the GLB clip. Never spawn a second one.
+                if !jack {
+                    self.casing_events
+                        .push(if self.active_weapon == ViewmodelKind::Saiga12 {
+                            (0.205, EVENT_SHOTGUN_HULL)
+                        } else {
+                            (0.155, EVENT_RIFLE_CASING)
+                        });
+                }
                 self.camera_impact = 1.0;
                 self.camera_yaw_sway =
                     (self.camera_yaw_sway + shot.camera_yaw_kick * 1.8).clamp(-0.085, 0.085);
@@ -2280,15 +2320,19 @@ impl AndroidFpsSession {
                 self.impact_position = impact.position;
                 self.impact_remaining = IMPACT_FX_LIFETIME_SECONDS;
             }
-            if self.last_reload_progress < MAGAZINE_INSERT_PROGRESS
+            if jack && frame.weapon.reloaded_rounds > 0 {
+                self.frame_event_flags |= EVENT_MAGAZINE_INSERTED;
+                self.extra_audio_flags |= JACK_AUDIO;
+            } else if !jack
+                && self.last_reload_progress < MAGAZINE_INSERT_PROGRESS
                 && frame.weapon.reload_progress >= MAGAZINE_INSERT_PROGRESS
             {
                 self.frame_event_flags |= EVENT_MAGAZINE_INSERTED;
-                self.pistol_audio_flags |= pistol_reload_flag(self.active_weapon);
+                self.extra_audio_flags |= pistol_reload_flag(self.active_weapon);
             }
-            if frame.weapon.reload_finished {
+            if !jack && frame.weapon.reload_finished {
                 self.frame_event_flags |= EVENT_BOLT_RELEASED;
-                self.pistol_audio_flags |= pistol_reload_flag(self.active_weapon);
+                self.extra_audio_flags |= pistol_reload_flag(self.active_weapon);
                 if self.active_weapon == ViewmodelKind::Mk14 {
                     self.frame_event_flags |= EVENT_MK14_RELOAD_END;
                 }
@@ -2570,7 +2614,7 @@ impl AndroidFpsSession {
             0.
         };
         snapshot[COUNTER_STREAK] = self.runtime.counter_streak() as f32;
-        snapshot[PISTOL_AUDIO_FLAGS_INDEX] = self.pistol_audio_flags as f32;
+        snapshot[EXTRA_AUDIO_FLAGS_INDEX] = self.extra_audio_flags as f32;
         snapshot[LIFT_ACTION_INDEX] = self.lift_action() as f32;
         if let Some(ride) = &self.ride {
             snapshot[LIFT_HEIGHT_INDEX] = ride.platform(self.interpolation_alpha);
@@ -2665,6 +2709,8 @@ impl AndroidFpsSession {
         snapshot[VIEWMODEL_MATRIX_START + 10] = 1.0;
         snapshot[VIEWMODEL_MATRIX_START + 15] = 1.0;
         let viewmodel_pose = ViewmodelPose {
+            idle_seconds: self.jack_idle_seconds,
+            shot_elapsed: weapon.cycle_elapsed(),
             recoil: weapon.viewmodel_kick(),
             bob_phase: render_camera.bob_phase,
             camera_pitch: render_camera.pose.pitch_radians,
@@ -4276,12 +4322,14 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     if weapon_output_len != session.gpu_weapon_vertices.len() {
         throw_argument(
             &mut env,
-            "FPS GPU weapon output array does not match the loaded AK asset",
+            "FPS GPU weapon output array does not match the viewmodel buffer",
         );
         return -1;
     }
     let mut snapshot = session.state_snapshot();
     let pose = ViewmodelPose {
+        idle_seconds: session.jack_idle_seconds,
+        shot_elapsed: session.runtime.weapon().cycle_elapsed(),
         recoil: session.runtime.weapon().viewmodel_kick(),
         bob_phase: snapshot[19],
         camera_pitch: snapshot[RENDER_CAMERA_PITCH_INDEX],
@@ -4304,6 +4352,21 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             }
             copied_floats += weapon_output_len;
             snapshot[WEAPON_GEOMETRY_REVISION_INDEX] = session.gpu_weapon_revision as f32;
+        }
+        Ok(false) if session.active_weapon == ViewmodelKind::JackTheRipper => {
+            // Keep the static VBO resident on Android. Transfer only socket + palette.
+            let start = weapon_output_len - GPU_VIEWMODEL_METADATA_FLOATS;
+            if env
+                .set_float_array_region(
+                    &weapon_output,
+                    start as i32,
+                    &session.gpu_weapon_vertices[start..],
+                )
+                .is_err()
+            {
+                return -1;
+            }
+            copied_floats += GPU_VIEWMODEL_METADATA_FLOATS;
         }
         Ok(false) => {}
         Err(error) => {
@@ -4811,7 +4874,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     }
 }
 
-/// Add ammunition to the currently active Rust weapon (AK-102 or Saiga-12).
+/// Add ammunition to the currently active Rust weapon.
 #[allow(unsafe_code)]
 #[no_mangle]
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeAddReserveAmmo(
@@ -5265,7 +5328,7 @@ mod tests {
         let expected = triangles * 3 * GPU_VIEWMODEL_VERTEX_STRIDE + GPU_VIEWMODEL_METADATA_FLOATS;
         assert_eq!(
             expected % GPU_VIEWMODEL_VERTEX_STRIDE,
-            GPU_VIEWMODEL_METADATA_FLOATS
+            GPU_VIEWMODEL_METADATA_FLOATS % GPU_VIEWMODEL_VERTEX_STRIDE
         );
         assert!(is_valid_gpu_weapon_output_len(expected));
         assert!(is_valid_gpu_weapon_output_len(
@@ -6795,13 +6858,7 @@ mod tests {
 
     #[test]
     fn ak_game_report_event_is_exclusive_and_survives_float_snapshot() {
-        for kind in [
-            ViewmodelKind::Ak102,
-            ViewmodelKind::Makarov,
-            ViewmodelKind::DesertEagle,
-            ViewmodelKind::Saiga12,
-            ViewmodelKind::Mk14,
-        ] {
+        for kind in ViewmodelKind::ALL {
             let mut session = test_session();
             session.select_weapon(kind);
             let controls = FrameControls {
@@ -6946,13 +7003,14 @@ mod tests {
     }
 
     #[test]
-    fn all_five_firearms_cycle_with_independent_ammo_and_meshes() {
+    fn all_six_firearms_cycle_with_independent_ammo_and_meshes() {
         let mut session = test_session();
         for (kind, magazine) in [
             (ViewmodelKind::Saiga12, 8),
             (ViewmodelKind::Makarov, 8),
             (ViewmodelKind::DesertEagle, 7),
             (ViewmodelKind::Mk14, 20),
+            (ViewmodelKind::JackTheRipper, 6),
             (ViewmodelKind::Ak102, 30),
         ] {
             session.switch_weapon();
@@ -6977,6 +7035,79 @@ mod tests {
         assert_eq!(session.runtime.weapon().reserve(), 28);
         session.select_weapon(ViewmodelKind::Makarov);
         assert_eq!(session.runtime.weapon().reserve(), before + 3);
+    }
+
+    #[test]
+    fn jack_shot_pump_and_insert_are_single_edges_and_skin_updates_do_not_reupload() {
+        let mut session = test_session();
+        session.select_weapon(ViewmodelKind::JackTheRipper);
+        let idle = FrameControls {
+            move_forward: 0.0,
+            move_right: 0.0,
+            look_x: 0.0,
+            look_y: 0.0,
+            sprint: false,
+            trigger_held: false,
+        };
+        assert!(session
+            .update_gpu_weapon_mesh(ViewmodelPose::default())
+            .unwrap());
+        let original = session.gpu_weapon_vertices.clone();
+        let start = original.len() - GPU_VIEWMODEL_METADATA_FLOATS;
+        let step = 1.0 / f64::from(SIMULATION_HZ);
+        session
+            .step(
+                step,
+                FrameControls {
+                    trigger_held: true,
+                    ..idle
+                },
+                false,
+                false,
+            )
+            .unwrap();
+        assert_eq!(session.state_snapshot()[30] as u32, EVENT_SHOT);
+        assert_eq!(
+            session.state_snapshot()[EXTRA_AUDIO_FLAGS_INDEX] as u32,
+            JACK_AUDIO
+        );
+        assert_eq!(session.runtime.weapon().magazine(), 5);
+        assert!(session.casing_events.is_empty());
+        assert!(session.last_frame.as_ref().unwrap().tracer.is_some());
+        session.step(0.0, idle, false, false).unwrap();
+        assert_eq!(session.frame_event_flags, 0);
+        session.switch_weapon();
+        assert_eq!(session.active_weapon, ViewmodelKind::Ak102);
+        session.select_weapon(ViewmodelKind::JackTheRipper);
+        assert_eq!(session.runtime.weapon().magazine(), 5);
+        let mut edges = Vec::new();
+        for i in 0..32 {
+            session.step(7.0 * step, idle, i == 0, false).unwrap();
+            let snapshot = session.state_snapshot();
+            let flags = snapshot[30] as u32;
+            if snapshot[EXTRA_AUDIO_FLAGS_INDEX] as u32 == JACK_AUDIO {
+                edges.push((i, flags));
+            }
+            assert_eq!(
+                flags & (EVENT_SHOT | EVENT_SAIGA_SHOT | EVENT_RELOAD_STARTED),
+                0
+            );
+            let pose = ViewmodelPose {
+                shot_elapsed: session.runtime.weapon().cycle_elapsed(),
+                reload_progress: session.last_reload_progress,
+                ..Default::default()
+            };
+            assert!(!session.update_gpu_weapon_mesh(pose).unwrap());
+            if i == 0 {
+                assert_ne!(original[start..], session.gpu_weapon_vertices[start..]);
+            }
+        }
+        assert_eq!(original[..start], session.gpu_weapon_vertices[..start]);
+        assert_eq!(edges.len(), 2);
+        assert_eq!(edges[0], (6, EVENT_BOLT_RELEASED));
+        assert_eq!(edges[1].1, EVENT_MAGAZINE_INSERTED);
+        assert_eq!(session.runtime.weapon().magazine(), 6);
+        assert_eq!(session.runtime.weapon().reserve(), 35);
     }
 
     #[test]
@@ -7275,7 +7406,7 @@ mod tests {
         assert_eq!(WEAPON_GEOMETRY_REVISION_INDEX, 3_029);
         assert_eq!(FLASHLIGHT_ORIGIN, 3_035);
         assert_eq!(FLASHLIGHT_RANGE, 3_038);
-        assert_eq!(PISTOL_AUDIO_FLAGS_INDEX, 3_048);
+        assert_eq!(EXTRA_AUDIO_FLAGS_INDEX, 3_048);
         assert_eq!(DEBRIS_COUNT, 3_049);
         assert_eq!(OUTPUT_FLOATS, 3_194);
     }
@@ -7391,7 +7522,7 @@ mod tests {
         assert_eq!(WEAPON_GEOMETRY_REVISION_INDEX, 3_029);
         assert_eq!(FLASHLIGHT_ORIGIN, 3_035);
         assert_eq!(FLASHLIGHT_RANGE, 3_038);
-        assert_eq!(PISTOL_AUDIO_FLAGS_INDEX, 3_048);
+        assert_eq!(EXTRA_AUDIO_FLAGS_INDEX, 3_048);
         assert_eq!(DEBRIS_COUNT, 3_049);
         assert_eq!(OUTPUT_FLOATS, 3_194);
     }
@@ -7626,16 +7757,16 @@ mod tests {
                 .step(1.0 / SIMULATION_HZ as f64, controls, false, false)
                 .unwrap();
             assert_eq!(
-                session.state_snapshot()[PISTOL_AUDIO_FLAGS_INDEX] as u32 & !PISTOL_DE_IMPACT,
+                session.state_snapshot()[EXTRA_AUDIO_FLAGS_INDEX] as u32 & !PISTOL_DE_IMPACT,
                 expected
             );
             session.switch_weapon();
             assert_eq!(
-                session.state_snapshot()[PISTOL_AUDIO_FLAGS_INDEX] as u32 & !PISTOL_DE_IMPACT,
+                session.state_snapshot()[EXTRA_AUDIO_FLAGS_INDEX] as u32 & !PISTOL_DE_IMPACT,
                 expected
             );
             session.step(0.0, controls, false, false).unwrap();
-            assert_eq!(session.state_snapshot()[PISTOL_AUDIO_FLAGS_INDEX], 0.0);
+            assert_eq!(session.state_snapshot()[EXTRA_AUDIO_FLAGS_INDEX], 0.0);
         }
     }
 

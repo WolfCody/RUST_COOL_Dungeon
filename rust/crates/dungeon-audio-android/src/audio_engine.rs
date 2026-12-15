@@ -66,6 +66,7 @@ struct WeaponAudioEngine {
     shot_rng: u32,
     magazine_release: StaticSoundData,
     saiga_shot: StaticSoundData,
+    jack_cues: Option<StaticSoundData>,
     footsteps: Vec<StaticSoundData>,
     live_cues: [Option<StaticSoundData>; Cue::ALL.len()],
     footstep_rng: u32,
@@ -165,6 +166,9 @@ impl WeaponAudioEngine {
             shot_rng: 0xA341_316C,
             magazine_release,
             saiga_shot,
+            jack_cues: decode_sound(include_bytes!("../assets/jack_the_ripper.ogg").to_vec())
+                .ok()
+                .filter(|bank| bank.duration().as_secs_f64() >= 1.38),
             footsteps,
             live_cues: Default::default(),
             footstep_rng: 0xF007_5700,
@@ -306,6 +310,25 @@ impl WeaponAudioEngine {
         let now = Instant::now();
         self.transient_emitters
             .retain(|emitter| emitter.expires_at > now);
+
+        // The shared recording contains three isolated cuts. Only start the
+        // pump at its own Rust animation edge, even after a slot change.
+        let (jack, flags) = crate::split_jack_events(flags);
+        if jack != 0 {
+            if let Some(bank) = &self.jack_cues {
+                for (event, start, end, gain) in [
+                    (1, 0.0, 0.50, 0.90),
+                    (8, 0.50, 1.16, 0.78),
+                    (4, 1.16, 1.38, 0.66),
+                ] {
+                    if jack & event != 0 {
+                        let _ = self
+                            .local_report_track
+                            .play(bank.slice(start..end).volume(gain_to_decibels(gain)));
+                    }
+                }
+            }
+        }
 
         // These flags are edge-triggered by the Rust fixed-step simulation.
         // The listener pose is also refreshed independently on every FPS frame.
