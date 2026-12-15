@@ -56,6 +56,8 @@ struct WeaponAudioEngine {
     transient_emitters: Vec<TransientSpatialEmitter>,
     shots: Vec<StaticSoundData>,
     mk14_shots: Vec<StaticSoundData>,
+    pistol_bank: Option<PistolBank>,
+    pistol_next: usize,
     mk14_mechanical: Option<StaticSoundData>,
     mk14_rng: u32,
     mk14_next: usize,
@@ -152,6 +154,8 @@ impl WeaponAudioEngine {
             transient_emitters: Vec::with_capacity(MAX_LIVE_TRANSIENT_EMITTERS),
             shots,
             mk14_shots: Vec::new(),
+            pistol_bank: None,
+            pistol_next: 0,
             mk14_mechanical: None,
             mk14_rng: 0xB314_0A17,
             mk14_next: 0,
@@ -305,7 +309,44 @@ impl WeaponAudioEngine {
         // These flags are edge-triggered by the Rust fixed-step simulation.
         // The listener pose is also refreshed independently on every FPS frame.
         use crate::RifleReportRoute;
-        let route = crate::rifle_report_route(flags, !self.mk14_shots.is_empty());
+        let pistol_flags = (flags >> 24) & 31;
+        let mut dedicated_pistol_shot = false;
+        let mut dedicated_pm_reload = false;
+        let mut dedicated_de_reload = false;
+        if let Some(bank) = &self.pistol_bank {
+            let report = if pistol_flags & 4 != 0 {
+                Some((bank.de_last.clone(), 0.72))
+            } else if pistol_flags & 2 != 0 {
+                let index = self.pistol_next % 2;
+                self.pistol_next = (index + 1) % 2;
+                Some((bank.de[index].clone(), if index == 0 { 0.5 } else { 1.0 }))
+            } else if pistol_flags & 1 != 0 {
+                Some((bank.pm.clone(), 0.48))
+            } else {
+                None
+            };
+            if let Some((sample, gain)) = report {
+                dedicated_pistol_shot = true;
+                let _ = self.local_report_track.play(sample.volume(gain_to_decibels(gain)));
+            }
+            dedicated_pm_reload = pistol_flags & 8 != 0;
+            dedicated_de_reload = pistol_flags & 16 != 0;
+            if dedicated_pm_reload || dedicated_de_reload {
+                self.reload_track.set_position(Vec3::from_array(pose.reload), Tween::default());
+            }
+            if dedicated_pm_reload {
+                for (phase, bit) in [2, 4, 8].into_iter().enumerate() {
+                    if flags & bit != 0 {
+                        let _ = self.reload_track.play(bank.pm_reload[phase].clone().volume(gain_to_decibels(0.38)));
+                    }
+                }
+            }
+            if dedicated_de_reload && flags & 8 != 0 {
+                let _ = self.reload_track.play(bank.de_slide.clone().volume(gain_to_decibels(0.55)));
+            }
+        }
+        let rifle_flags = if dedicated_pistol_shot { flags & !1 } else { flags };
+        let route = crate::rifle_report_route(rifle_flags, !self.mk14_shots.is_empty());
         if route == RifleReportRoute::Mk14Recording {
             let shot = self.mk14_shots[self.mk14_next].clone();
             self.mk14_next = (self.mk14_next + 1) % self.mk14_shots.len();
@@ -339,7 +380,7 @@ impl WeaponAudioEngine {
                 self.play_local_report(shot, false, pose);
             }
         }
-        if flags & 0x02 != 0 {
+        if flags & 0x02 != 0 && !dedicated_pm_reload {
             self.reload_track
                 .set_position(Vec3::from_array(pose.reload), Tween::default());
             let reload = self.magazine_release.clone().volume(gain_to_decibels(0.78));
@@ -347,13 +388,13 @@ impl WeaponAudioEngine {
         }
         // The Rust reload timeline emits these at the magazine insertion and
         // bolt-release keyframes. Keep their source attached to the hands.
-        if flags & 0x04 != 0 {
+        if flags & 0x04 != 0 && !dedicated_pm_reload {
             self.reload_track
                 .set_position(Vec3::from_array(pose.reload), Tween::default());
             let click = self.ak47_mechanical.clone().volume(gain_to_decibels(0.22));
             let _ = self.reload_track.play(click);
         }
-        if flags & 0x08 != 0 {
+        if flags & 0x08 != 0 && !dedicated_pm_reload && !dedicated_de_reload {
             self.reload_track
                 .set_position(Vec3::from_array(pose.reload), Tween::default());
             let sample = if flags & (1 << 22) != 0 {
@@ -414,6 +455,14 @@ impl WeaponAudioEngine {
             }
         }
     }
+}
+
+struct PistolBank {
+    pm: StaticSoundData,
+    pm_reload: [StaticSoundData; 3],
+    de: [StaticSoundData; 2],
+    de_last: StaticSoundData,
+    de_slide: StaticSoundData,
 }
 
 fn decode_sound(bytes: Vec<u8>) -> Result<StaticSoundData, String> {
@@ -666,6 +715,41 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     } else {
         0
     }
+}
+
+/// Optional approved pistol recordings; decode and slice once, not during firing.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeInstallPistolAudio(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    pm: JByteArray<'_>, reload: JByteArray<'_>, de: JByteArray<'_>,
+    alternate: JByteArray<'_>, last: JByteArray<'_>, slide: JByteArray<'_>,
+) -> jboolean {
+    let decode = |env: &mut JNIEnv<'_>, input: &JByteArray<'_>| {
+        let bytes = byte_array(env, input).ok()?;
+        if bytes.len() > 1_000_000 { return None; }
+        decode_sound(bytes).ok()
+    };
+    let Some(pm) = decode(&mut env, &pm) else { return 0; };
+    let Some(reload) = decode(&mut env, &reload) else { return 0; };
+    let Some(de) = decode(&mut env, &de) else { return 0; };
+    let Some(alternate) = decode(&mut env, &alternate) else { return 0; };
+    let Some(last) = decode(&mut env, &last) else { return 0; };
+    let Some(slide) = decode(&mut env, &slide) else { return 0; };
+    if pm.duration().as_secs_f64() < 1.69 || reload.duration().as_secs_f64() < 2.65 { return 0; }
+    let bank = PistolBank {
+        pm: pm.slice(0.10..1.69),
+        pm_reload: [reload.clone().slice(0.0..0.42), reload.clone().slice(0.75..1.38), reload.slice(1.95..2.65)],
+        de: [de, alternate],
+        de_last: last,
+        de_slide: slide,
+    };
+    if let Some(engine) = lock_audio_engine().as_mut() {
+        engine.pistol_bank = Some(bank);
+        engine.pistol_next = 0;
+        1
+    } else { 0 }
 }
 
 /// Update the Rust acoustic grid from the authoritative FPS level collision snapshot.

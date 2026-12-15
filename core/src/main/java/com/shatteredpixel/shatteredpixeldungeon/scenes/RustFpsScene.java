@@ -2350,6 +2350,7 @@ public final class RustFpsScene extends PixelScene {
                             activeLevelSnapshot.height, activeLevelSnapshot.solid);
                 }
                 audio.updateFrame((int)state[RustFpsBridge.EVENT_FLAGS],
+                        (int)state[RustFpsBridge.PISTOL_AUDIO_FLAGS],
                         state[RustFpsBridge.PLAYER_X],
                         state[RustFpsBridge.PLAYER_Y],
                         state[RustFpsBridge.PLAYER_YAW]);
