@@ -327,25 +327,36 @@ impl WeaponAudioEngine {
             };
             if let Some((sample, gain)) = report {
                 dedicated_pistol_shot = true;
-                let _ = self.local_report_track.play(sample.volume(gain_to_decibels(gain)));
+                let _ = self
+                    .local_report_track
+                    .play(sample.volume(gain_to_decibels(gain)));
             }
             dedicated_pm_reload = pistol_flags & 8 != 0;
             dedicated_de_reload = pistol_flags & 16 != 0;
             if dedicated_pm_reload || dedicated_de_reload {
-                self.reload_track.set_position(Vec3::from_array(pose.reload), Tween::default());
+                self.reload_track
+                    .set_position(Vec3::from_array(pose.reload), Tween::default());
             }
             if dedicated_pm_reload {
                 for (phase, bit) in [2, 4, 8].into_iter().enumerate() {
                     if flags & bit != 0 {
-                        let _ = self.reload_track.play(bank.pm_reload[phase].clone().volume(gain_to_decibels(0.38)));
+                        let _ = self
+                            .reload_track
+                            .play(bank.pm_reload[phase].clone().volume(gain_to_decibels(0.38)));
                     }
                 }
             }
             if dedicated_de_reload && flags & 8 != 0 {
-                let _ = self.reload_track.play(bank.de_slide.clone().volume(gain_to_decibels(0.55)));
+                let _ = self
+                    .reload_track
+                    .play(bank.de_slide.clone().volume(gain_to_decibels(0.55)));
             }
         }
-        let rifle_flags = if dedicated_pistol_shot { flags & !1 } else { flags };
+        let rifle_flags = if dedicated_pistol_shot {
+            flags & !1
+        } else {
+            flags
+        };
         let route = crate::rifle_report_route(rifle_flags, !self.mk14_shots.is_empty());
         if route == RifleReportRoute::Mk14Recording {
             let shot = self.mk14_shots[self.mk14_next].clone();
@@ -723,24 +734,48 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeInstallPistolAudio(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
-    pm: JByteArray<'_>, reload: JByteArray<'_>, de: JByteArray<'_>,
-    alternate: JByteArray<'_>, last: JByteArray<'_>, slide: JByteArray<'_>,
+    pm: JByteArray<'_>,
+    reload: JByteArray<'_>,
+    de: JByteArray<'_>,
+    alternate: JByteArray<'_>,
+    last: JByteArray<'_>,
+    slide: JByteArray<'_>,
 ) -> jboolean {
     let decode = |env: &mut JNIEnv<'_>, input: &JByteArray<'_>| {
         let bytes = byte_array(env, input).ok()?;
-        if bytes.len() > 1_000_000 { return None; }
+        if bytes.len() > 1_000_000 {
+            return None;
+        }
         decode_sound(bytes).ok()
     };
-    let Some(pm) = decode(&mut env, &pm) else { return 0; };
-    let Some(reload) = decode(&mut env, &reload) else { return 0; };
-    let Some(de) = decode(&mut env, &de) else { return 0; };
-    let Some(alternate) = decode(&mut env, &alternate) else { return 0; };
-    let Some(last) = decode(&mut env, &last) else { return 0; };
-    let Some(slide) = decode(&mut env, &slide) else { return 0; };
-    if pm.duration().as_secs_f64() < 1.69 || reload.duration().as_secs_f64() < 2.65 { return 0; }
+    let Some(pm) = decode(&mut env, &pm) else {
+        return 0;
+    };
+    let Some(reload) = decode(&mut env, &reload) else {
+        return 0;
+    };
+    let Some(de) = decode(&mut env, &de) else {
+        return 0;
+    };
+    let Some(alternate) = decode(&mut env, &alternate) else {
+        return 0;
+    };
+    let Some(last) = decode(&mut env, &last) else {
+        return 0;
+    };
+    let Some(slide) = decode(&mut env, &slide) else {
+        return 0;
+    };
+    if pm.duration().as_secs_f64() < 1.69 || reload.duration().as_secs_f64() < 2.65 {
+        return 0;
+    }
     let bank = PistolBank {
         pm: pm.slice(0.10..1.69),
-        pm_reload: [reload.clone().slice(0.0..0.42), reload.clone().slice(0.75..1.38), reload.slice(1.95..2.65)],
+        pm_reload: [
+            reload.clone().slice(0.0..0.42),
+            reload.clone().slice(0.75..1.38),
+            reload.slice(1.95..2.65),
+        ],
         de: [de, alternate],
         de_last: last,
         de_slide: slide,
@@ -749,7 +784,9 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         engine.pistol_bank = Some(bank);
         engine.pistol_next = 0;
         1
-    } else { 0 }
+    } else {
+        0
+    }
 }
 
 /// Update the Rust acoustic grid from the authoritative FPS level collision snapshot.

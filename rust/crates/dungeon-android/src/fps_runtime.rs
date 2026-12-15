@@ -7515,13 +7515,25 @@ mod tests {
             let mut session = test_session();
             session.select_weapon(weapon);
             let controls = FrameControls {
-                move_forward: 0.0, move_right: 0.0, look_x: 0.0, look_y: 0.0,
-                sprint: false, trigger_held: true,
+                move_forward: 0.0,
+                move_right: 0.0,
+                look_x: 0.0,
+                look_y: 0.0,
+                sprint: false,
+                trigger_held: true,
             };
-            session.step(1.0 / SIMULATION_HZ as f64, controls, false, false).unwrap();
-            assert_eq!(session.state_snapshot()[PISTOL_AUDIO_FLAGS_INDEX] as u32, expected);
+            session
+                .step(1.0 / SIMULATION_HZ as f64, controls, false, false)
+                .unwrap();
+            assert_eq!(
+                session.state_snapshot()[PISTOL_AUDIO_FLAGS_INDEX] as u32,
+                expected
+            );
             session.switch_weapon();
-            assert_eq!(session.state_snapshot()[PISTOL_AUDIO_FLAGS_INDEX] as u32, expected);
+            assert_eq!(
+                session.state_snapshot()[PISTOL_AUDIO_FLAGS_INDEX] as u32,
+                expected
+            );
             session.step(0.0, controls, false, false).unwrap();
             assert_eq!(session.state_snapshot()[PISTOL_AUDIO_FLAGS_INDEX], 0.0);
         }
