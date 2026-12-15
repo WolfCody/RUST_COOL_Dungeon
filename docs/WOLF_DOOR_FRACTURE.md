@@ -1,0 +1,36 @@
+# Wolf Door Fracture — experimental core and mesh
+
+This is a **host-testable foundation**, not an enabled campaign feature. The existing
+Surface destruction system remains untouched. A panel is divided into 8 × 12
+independent solid pieces. The contact removes the struck piece and dents adjacent
+pieces; later neighbouring contacts remove previously dented pieces. Distant
+pieces and the static frame are not affected. The render generator emits actual
+holes with exposed edges. The same state provides a nearest 3D box contact query,
+including oblique contact with the edge of a hole. It reuses the existing
+destruction Stage enum, not a second whole-door HP system.
+
+## Integration contract (not implemented in this draft)
+
+- Keep an intact shared panel for undamaged doors. Allocate per-cell fracture state
+  lazily only for normal wooden DOOR / OPEN_DOOR tiles; never locked, quest, secret,
+  crystal or boss barriers. Preserve the original tile as the 2D projection while
+  the remaining panel blocks walking. Do not use destruction to bypass keys.
+- Transform world queries into the exact panel-local space of the existing moving
+  door, including the slide offset, axis, height and thickness. Replace whole-cell
+  projectile occlusion only for that eligible panel, keeping jambs and lintels
+  solid. Use the same query for single and pellet traces, update only on confirmed
+  contacts, and retain original enemy/terrain ordering.
+- Generate a separate cached Rust mesh on a revision change, send only changed
+  panel data over JNI, and retain the existing intact model path. Use the current
+  bounded fragment pool for new debris. Do not rebuild the world mesh for one hole.
+- Keep walking/AI conservative until a full body opening is validated. Synchronize
+  the 2D tile and passability via the campaign owner when fully cleared, and save
+  partial state under a separate versioned per-floor key. Do not allow auto-open,
+  reload, or scene transitions to restore missing pieces.
+- Verify 2D fallback, original quest doors, reload, both axes/open progress,
+  shadow/visibility parity, and Android performance before enabling in campaign.
+
+The initial regular grid is deliberately bounded (96 pieces per damaged panel).
+Irregular Voronoi outlines or more detailed fracture topology are follow-up work,
+not part of this draft. No runtime activation, JNI, save schema or Android scene
+changes are present yet.

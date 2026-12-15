@@ -17,6 +17,7 @@ pub mod confusion_gas;
 pub mod corrosion;
 pub mod corrosive_gas;
 pub mod destruction;
+pub mod door_fracture;
 pub mod drive_props;
 pub mod drive_sim;
 pub mod dungeon_seed;
