@@ -820,6 +820,18 @@ public class ItemSpriteSheet {
 		assignItemRect(HALLS_PAGE,  10, 11);
 	}
 
+    // Dedicated mod items occupy unused cells at the end of the original atlas.
+    public static final int RUST_RADIO = DOCUMENTS + 7;
+    public static final int RUST_MEDKIT = DOCUMENTS + 8;
+    public static final int RUST_ALE = DOCUMENTS + 9;
+    public static final int RUST_GREEN_WOLF = DOCUMENTS + 10;
+    static {
+        assignItemRect(RUST_RADIO, 16, 16);
+        assignItemRect(RUST_MEDKIT, 16, 16);
+        assignItemRect(RUST_ALE, 16, 16);
+        assignItemRect(RUST_GREEN_WOLF, 16, 16);
+    }
+
 	//for smaller 8x8 icons that often accompany an item sprite
 	public static class Icons {
 
