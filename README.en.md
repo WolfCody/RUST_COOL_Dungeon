@@ -1,0 +1,68 @@
+<p align="center">
+  <img src="docs/media/cover.svg" alt="Rust Dungeon by DzekiWolf — Android retro-horror FPS" width="1200">
+</p>
+
+# Rust Dungeon
+
+[Русский](README.md) · **English**
+
+**A dungeon. A flashlight. No turns to wait for.**
+
+Rust Dungeon is an independent **DzekiWolf** fan project based on Shattered Pixel Dungeon. Explore a familiar dungeon from a new perspective, with gritty bodycam visuals, fully 3D environments, and real-time combat. The game is currently in **alpha** and is developed for **Android**.
+
+**[Download the Android alpha](https://github.com/WolfCody/RUST_COOL_Dungeon/releases)** · [Android builds](https://github.com/WolfCody/RUST_COOL_Dungeon/actions/workflows/android.yml?query=branch%3Amain0) · [Report a bug](https://github.com/WolfCody/RUST_COOL_Dungeon/issues/new) · [DzekiWolf on YouTube](https://www.youtube.com/@dzekiwolf)
+
+## Gameplay screenshots
+
+[![The Berserk sword and touch HUD in a dark dungeon](docs/media/berserk-dungeon.webp)](docs/media/berserk-dungeon.webp)
+
+*Berserk in the dungeon: first-person view and touch controls.*
+
+[![A dark corridor with a lit doorway and first-person HUD](docs/media/bodycam-corridor.webp)](docs/media/bodycam-corridor.webp)
+
+*Bodycam grain and pockets of light in tight corridors.*
+
+[![Berserk in a stone courtyard under a night sky](docs/media/berserk-courtyard.webp)](docs/media/berserk-courtyard.webp)
+
+*A courtyard at night. These screenshots are from development builds; the interface may change.*
+
+<details>
+<summary>More gameplay screenshots (4)</summary>
+
+[![Looking down a dark shaft between stone walls](docs/media/stone-shaft.webp)](docs/media/stone-shaft.webp)
+
+*Stone shaft.*
+
+[![A narrow corridor and the red-accented Dzek viewmodel](docs/media/dzek-corridor.webp)](docs/media/dzek-corridor.webp)
+
+*Dzek in a narrow corridor.*
+
+[![A stone corridor with the minimap in the top-right corner](docs/media/minimap-corridor.webp)](docs/media/minimap-corridor.webp)
+
+*FPS minimap.*
+
+[![A striped car in a parking yard at night](docs/media/night-parking.webp)](docs/media/night-parking.webp)
+
+*Night parking yard.*
+
+</details>
+
+## What's inside
+
+- **First-person 3D.** Retro graphics, a bodycam-style camera, and touch and gyro aiming.
+- **Real-time combat.** In FPS mode, movement, enemies, and player actions run continuously rather than waiting for turns.
+- **Wolf Engine.** Rust handles simulation, collision, and geometry preparation. Android and LibGDX still handle parts of the interface and renderer. The original campaign generator and saves haven't been fully migrated.
+
+## Play the alpha
+
+1. Open [Releases](https://github.com/WolfCody/RUST_COOL_Dungeon/releases) and choose a published alpha.
+2. Under **Assets**, download the `.apk` and install it on Android.
+3. If something breaks, [open an issue](https://github.com/WolfCody/RUST_COOL_Dungeon/issues/new) with your build version, phone model, and steps to reproduce it.
+
+## For developers
+
+[Architecture and validation commands](docs/PROJECT_OVERVIEW.md) · [Build for Android](docs/compiling-for-android.md) · [Rust migration roadmap](docs/RUST_MIGRATION.md) · [Visual style guide](docs/VISUAL_STYLE_GUIDE.md)
+
+## Credits and licensing
+
+**Rust Dungeon** is not an official version of Shattered Pixel Dungeon. The repository includes inherited material under GPL-3.0-or-later. Independent components may have different terms; the license in `standalone/` does not apply to the entire repository. [Licensing overview](docs/LICENSING_AND_CLEAN_REWRITE.md) · [Asset credits](docs/ASSET_ATTRIBUTION.md).
