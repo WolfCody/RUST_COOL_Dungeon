@@ -6845,13 +6845,15 @@ mod tests {
         assert_eq!(session.tile_types[cell], OPEN_DOOR_TILE);
         assert!(!session.solid[cell] && !session.ballistica_solid[cell]);
         assert_eq!(session.door_progress[cell], 1.0);
-        let mut tiles = session.tile_types.clone();
-        let mut solid = session.solid.clone();
-        tiles[cell] = DOOR_TILE;
-        solid[cell] = true;
-        session
-            .sync_campaign_snapshot(&mut CampaignSyncSnapshot {
-                player_position: session.runtime.player_controller().position(),
+        let x = (cell % session.width) as f32 + 0.5;
+        let y = (cell / session.width) as f32 + 0.5;
+        for tile in [DOOR_TILE, DOOR_TILE, 10] {
+            let mut tiles = session.tile_types.clone();
+            let mut solid = session.solid.clone();
+            tiles[cell] = tile;
+            solid[cell] = true;
+            session.sync_buffers.next = CampaignSyncSnapshot {
+                player_position: Vec2::new(x, y),
                 player_hp: 100,
                 player_alive: true,
                 tile_types: tiles,
@@ -6860,43 +6862,97 @@ mod tests {
                 enemy_profiles: vec![],
                 enemy_visual_kinds: vec![0],
                 item_snapshots: vec![],
-            })
-            .unwrap();
-        assert_eq!(session.tile_types[cell], OPEN_DOOR_TILE);
-        assert!(!session.solid[cell]);
-        assert_eq!(session.fracture_save_data(), record);
+            };
+            session.sync_buffers.ballistica_solid = session.ballistica_solid.clone();
+            session.sync_buffers.ballistica_passable = session.ballistica_passable.clone();
+            session.sync_buffers.ballistica_avoid = session.ballistica_avoid.clone();
+            session.sync_buffers.ballistica_solid[cell] = true;
+            session.sync_buffers.ballistica_passable[cell] = false;
+            session.sync_buffers.ballistica_avoid[cell] = true;
+            session.commit_campaign_sync().unwrap();
+            if tile == DOOR_TILE {
+                assert_eq!(session.tile_types[cell], OPEN_DOOR_TILE);
+                assert!(!session.solid[cell] && !session.ballistica_solid[cell]);
+                assert!(session.ballistica_passable[cell] && !session.ballistica_avoid[cell]);
+                assert_eq!(session.fracture_save_data(), record);
+                assert_eq!(
+                    session.runtime.player_controller().position(),
+                    Vec2::new(x, y)
+                );
+            } else {
+                // A genuine replacement with a protected door wins and purges
+                // damage; the stale closed-wood exception cannot unlock it.
+                assert_eq!(session.tile_types[cell], tile);
+                assert!(session.solid[cell] && session.ballistica_solid[cell]);
+                assert!(!session.ballistica_passable[cell]);
+                assert!(session.fracture_save_data().is_empty());
+                assert_ne!(
+                    session.runtime.player_controller().position(),
+                    Vec2::new(x, y)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn fracture_cleared_door_keeps_jamb_contact_from_outside_and_inside_its_tile() {
+        let mut session = test_session();
+        session.live = true;
+        session.depth = 1;
+        let cell = 6 * session.width + 6;
+        session.solid[cell] = true;
+        session.tile_types[cell] = DOOR_TILE;
+        session.rebuild_world_mesh().unwrap();
         let panel = session.world_mesh.door_panels[0];
-        let pose = PanelPose::new(&panel, 0.0).unwrap();
-        let p = pose.point_to_world([0.51, 0.0, 0.5]);
-        let ray = if panel.along_y {
-            AimRay {
-                origin: Vec3::new(p[0] - 1.0, p[1], p[2]),
-                direction: Vec3::new(1.0, 0.0, 0.0),
-            }
+        assert_eq!(panel.cell, cell);
+        let next = if panel.along_y {
+            cell + 2
         } else {
-            AimRay {
-                origin: Vec3::new(p[0], p[1] - 1.0, p[2]),
-                direction: Vec3::new(0.0, 1.0, 0.0),
-            }
+            cell + 2 * session.width
         };
+        session.solid[next] = true;
+        session.tile_types[next] = 4;
+        let pose = PanelPose::new(&panel, 0.0).unwrap();
+        let mut saved = [0xaaaa_aaaau32 as i32; 7];
+        saved[0] = cell as i32;
+        assert!(session.restore_fracture_data(&saved));
         let context = FractureRayContext {
             panels: &session.world_mesh.door_panels,
             progress: &session.door_progress,
             damaged: &session.fractured_doors,
         };
-        let hit = world_surface_distance_with_fractures(
-            &session.height_field,
-            session.width,
-            session.height,
-            &session.solid,
-            &session.tile_types,
-            ray,
-            2.0,
-            Some(&context),
-        )
-        .unwrap()
-        .unwrap();
-        assert!((hit - 0.86).abs() < 0.001);
+        let direction = if panel.along_y {
+            Vec3::new(1.0, 0.0, 0.0)
+        } else {
+            Vec3::new(0.0, 1.0, 0.0)
+        };
+        let query = |local_x, setback, context: Option<&FractureRayContext<'_>>| {
+            let p = pose.point_to_world([local_x, 0.0, 0.5]);
+            world_surface_distance_with_fractures(
+                &session.height_field,
+                session.width,
+                session.height,
+                &session.solid,
+                &session.tile_types,
+                AimRay {
+                    origin: Vec3::new(
+                        p[0] - direction.x * setback,
+                        p[1] - direction.y * setback,
+                        p[2],
+                    ),
+                    direction,
+                },
+                5.0,
+                context,
+            )
+            .unwrap()
+            .unwrap()
+        };
+        for setback in [1.0, 0.3] {
+            assert!(query(0.48, setback, Some(&context)) < setback);
+            assert!((query(0.0, setback, Some(&context)) - (1.5 + setback)).abs() < 0.001);
+            assert!((query(0.48, setback, None) - (1.5 + setback)).abs() < 0.001);
+        }
     }
 
     #[test]

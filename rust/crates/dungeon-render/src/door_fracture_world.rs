@@ -264,6 +264,35 @@ mod tests {
     }
 
     #[test]
+    fn intact_bounds_match_full_layout_on_both_axes_at_multiple_slide_positions() {
+        for along_y in [false, true] {
+            for progress in [0.0, 0.4, 1.0] {
+                let pose = PanelPose::new(&panel(along_y), progress).unwrap();
+                for seed in [0, 42, u64::MAX] {
+                    let layout = DoorFracture::new(seed);
+                    let direction = if along_y {
+                        [-1.0, 0.04, 0.02]
+                    } else {
+                        [0.04, 1.0, 0.02]
+                    };
+                    for x in [-0.54, -0.46, -0.15, 0.0, 0.16, 0.46, 0.54] {
+                        let origin = pose.point_to_world([x, -0.9, 0.44]);
+                        let coarse = pose.bounds_distance(origin, direction, 2.0);
+                        let precise = pose
+                            .first_hit(&layout, origin, direction, 2.0)
+                            .map(|hit| hit.t);
+                        match (coarse, precise) {
+                            (Some(a), Some(b)) => assert!((a - b).abs() < 1e-5),
+                            (None, None) => {}
+                            other => panic!("intact panel mismatch: {other:?}"),
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn cached_mesh_is_invalidated_only_by_damage_or_restore() {
         let mut panel = FracturedPanel::new(42);
         let before = panel.vertices().to_vec();

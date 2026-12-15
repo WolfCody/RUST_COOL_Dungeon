@@ -100,3 +100,7 @@ The 2D overlay tracks ordinary door open/closed changes independently of fractur
 ## First-contact broad phase and cleared frames
 
 An allocation-free leaf bounds query now rejects off-leaf and frame-only contacts before generating the 96-cell layout. The static frame shares the validated slab helper. Fully cleared open door frames remain opaque to the FPS world ray while movement remains open. Regressions cover both orientations and slide offsets, invalid directions, and a frame hit after restore and stale campaign sync.
+
+## Grain bonds and acceptance regressions
+
+A weakened cell splits through a substantial shared edge along the grain, not through a barely touching edge. Existing layout seeds, piece IDs and save records are unchanged. Host regressions exercise repeated stale closed-door echoes through the same staging path used by JNI, a protected replacement tile, contact from inside and outside a cleared doorway, and angled rays against the intact broad phase on both axes and throughout the slide. These checks complement, but do not replace, Android playtesting.
