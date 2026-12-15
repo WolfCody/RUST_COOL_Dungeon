@@ -296,6 +296,12 @@ impl WeaponState {
         self.viewmodel_kick
     }
 
+    /// Jack's spread follows successful shots in this slot, independent of frame
+    /// time, cooldown ticks, empty presses and changes to the active slot.
+    pub(crate) fn jack_spread_seed(&self) -> Option<u64> {
+        (self.spec == JACK_THE_RIPPER_GAMEPLAY_PROFILE).then_some(self.shot_sequence)
+    }
+
     /// Time since the current shot, frozen with this slot when unequipped.
     pub fn cycle_elapsed(self) -> Option<f32> {
         (self.fire_cooldown > f32::EPSILON)
@@ -542,7 +548,7 @@ impl WeaponState {
             let jam_probability = ((self.heat - 0.72) * 0.22).clamp(0.0, 0.06);
             let jam_heat_threshold = if self.spec.semi_automatic { 0.72 } else { 0.90 };
             if self.heat >= jam_heat_threshold
-                && deterministic_jam_roll(self.shot_sequence) < jam_probability
+                && deterministic_roll(self.shot_sequence) < jam_probability
             {
                 self.jammed = true;
             }
@@ -585,7 +591,7 @@ impl WeaponState {
 }
 
 /// Stable per-shot pseudo-random value in [0, 1), independent of platform RNGs.
-fn deterministic_jam_roll(sequence: u64) -> f32 {
+pub(crate) fn deterministic_roll(sequence: u64) -> f32 {
     let mut value = sequence ^ 0x9E37_79B9_7F4A_7C15;
     value ^= value >> 30;
     value = value.wrapping_mul(0xBF58_476D_1CE4_E5B9);

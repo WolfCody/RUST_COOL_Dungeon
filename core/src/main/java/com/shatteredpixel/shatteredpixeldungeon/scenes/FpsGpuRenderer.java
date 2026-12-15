@@ -756,7 +756,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             if (!surfaceDriving) {
                 drawTracer(gl, state);
                 drawImpactSparks(gl, state);
-                drawShellCasings(gl, state);
+                drawCasingsAndPelletImpacts(gl, state);
 
                 // Separate foreground depth pass for the on-foot viewmodel.
                 gl.glClear(GL30.GL_DEPTH_BUFFER_BIT);
@@ -1519,9 +1519,55 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
     }
 
-    /** Draw Rust-simulated brass and shotgun hulls with subdued metallic shading. */
-    private void drawShellCasings(GL30 gl, float[] state) {
+    /** Depth-tested dust and a brief hot centre, both anchored at the Rust contact. */
+    private int appendPelletImpacts(float[] state) {
+        int debris = Math.max(0, Math.min(RustFpsBridge.DEBRIS_CAPACITY, (int)state[RustFpsBridge.DEBRIS_COUNT]));
+        int header = RustFpsBridge.DEBRIS_START + debris * RustFpsBridge.DEBRIS_STRIDE;
+        int count = Math.min(RustFpsBridge.MAX_PELLET_IMPACTS, (int)state[header]);
+        if (count <= 0) return 0;
+        float life = clamp(state[header + 1], 0f, 1f);
+        float heat = clamp((life - 0.76f) * 4.2f, 0f, 1f);
+        float pixelScale = 2f / (worldCamera.viewportHeight * worldCamera.projection.val[Matrix4.M11]);
+        impactSparkBasisRight.set(worldCamera.direction).crs(worldCamera.up).nor();
         int offset = 0;
+        for (int i = 0; i < count; i++) {
+            int p = header + RustFpsBridge.PELLET_FX_HEADER + i * RustFpsBridge.PELLET_FX_STRIDE;
+            muzzleFlashCenter.set(state[p], state[p + 1], state[p + 2]);
+            float depth = impactSparkDirection.set(muzzleFlashCenter).sub(worldCamera.position)
+                    .dot(worldCamera.direction);
+            if (depth <= worldCamera.near || depth >= worldCamera.far) continue;
+            // A tiny depth bias keeps the centre visible on a coplanar wall.
+            muzzleFlashCenter.mulAdd(worldCamera.direction, -0.008f);
+            float pixel = depth * pixelScale;
+            // Bound the footprint in the 480-wide scene buffer even at a distance.
+            float radius = clamp(0.025f, 1.45f * pixel, 2.1f * pixel);
+            offset = appendPelletDisc(offset, radius * (2.6f - 1.1f * life),
+                    0.86f, 0.67f, 0.47f, 0.55f * life);
+            offset = appendPelletDisc(offset, radius, 0.03f + heat * 0.97f,
+                    0.02f + heat * 0.82f, 0.016f + heat * 0.57f, Math.min(1f, life * 3f));
+        }
+        return offset;
+    }
+
+    private int appendPelletDisc(int offset, float radius, float red, float green, float blue, float alpha) {
+        impactSparkStart.set(muzzleFlashCenter).mulAdd(impactSparkBasisRight, radius);
+        for (int edge = 0; edge < 4; edge++) {
+            Vector3 axis = (edge & 1) == 0 ? worldCamera.up : impactSparkBasisRight;
+            impactSparkEnd.set(muzzleFlashCenter).mulAdd(axis, edge == 0 || edge == 3 ? radius : -radius);
+            offset = putBeamVertex(flashlightBeamVertices, offset,
+                    muzzleFlashCenter.x, muzzleFlashCenter.y, muzzleFlashCenter.z, red, green, blue, alpha);
+            offset = putBeamVertex(flashlightBeamVertices, offset,
+                    impactSparkStart.x, impactSparkStart.y, impactSparkStart.z, red, green, blue, 0f);
+            offset = putBeamVertex(flashlightBeamVertices, offset,
+                    impactSparkEnd.x, impactSparkEnd.y, impactSparkEnd.z, red, green, blue, 0f);
+            impactSparkStart.set(impactSparkEnd);
+        }
+        return offset;
+    }
+
+    /** Both effects use the same alpha blend and a single preallocated mesh. */
+    private void drawCasingsAndPelletImpacts(GL30 gl, float[] state) {
+        int offset = appendPelletImpacts(state);
         for (int index = 0; index < RustFpsBridge.MAX_RENDERED_CASINGS; index++) {
             int data = RustFpsBridge.CASING_RENDER_DATA_START
                     + index * RustFpsBridge.CASING_RENDER_DATA_STRIDE;
@@ -1764,12 +1810,17 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
     private static int putBeamVertex(float[] output, int offset,
                                      float x, float y, float z, float alpha) {
+        return putBeamVertex(output, offset, x, y, z, 0.92f, 0.62f, 0.34f, alpha);
+    }
+
+    private static int putBeamVertex(float[] output, int offset, float x, float y, float z,
+                                     float red, float green, float blue, float alpha) {
         output[offset] = x;
         output[offset + 1] = y;
         output[offset + 2] = z;
-        output[offset + 3] = 0.92f;
-        output[offset + 4] = 0.62f;
-        output[offset + 5] = 0.34f;
+        output[offset + 3] = red;
+        output[offset + 4] = green;
+        output[offset + 5] = blue;
         output[offset + 6] = alpha;
         return offset + BEAM_VERTEX_STRIDE;
     }

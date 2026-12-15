@@ -18,5 +18,9 @@ jni = "=0.21.1"
 kira = "=0.12.6"
 ndk-context = "=0.1.1"
 
+# Decode the shipped Dzek clips on CI without opening a desktop audio device.
+[dev-dependencies]
+kira = { version = "=0.12.6", default-features = false, features = ["ogg", "vorbis"] }
+
 [lints]
 workspace = true

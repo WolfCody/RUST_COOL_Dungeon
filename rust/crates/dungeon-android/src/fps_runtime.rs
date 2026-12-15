@@ -13,6 +13,7 @@ use dungeon_core::grocery_lab::{DEBRIS_CAPACITY, DEBRIS_STRIDE};
 use dungeon_core::surface_town::{self, GROCERY_SHELVES};
 use dungeon_core::terrain_height::{HeightField, StairDirection, StairProfile};
 use dungeon_fps::clock::FixedStepClock;
+use dungeon_fps::hitscan::HitscanError;
 use dungeon_fps::runtime::{FpsStepBuffers, ParryEvent};
 use dungeon_fps::weapon::{
     AK102_GAMEPLAY_PROFILE, DESERT_EAGLE_GAMEPLAY_PROFILE, JACK_THE_RIPPER_GAMEPLAY_PROFILE,
@@ -237,18 +238,31 @@ const COUNTER_STREAK: usize = LIFT_GATE + 1;
 const EXTRA_AUDIO_FLAGS_INDEX: usize = COUNTER_STREAK + 1;
 const DEBRIS_COUNT: usize = EXTRA_AUDIO_FLAGS_INDEX + 1;
 const DEBRIS_START: usize = DEBRIS_COUNT + 1;
-const OUTPUT_FLOATS: usize = DEBRIS_START + DEBRIS_CAPACITY * DEBRIS_STRIDE;
+const MAX_PELLET_IMPACTS: usize = JACK_THE_RIPPER_GAMEPLAY_PROFILE.pellets_per_shot as usize;
+const PELLET_FX_HEADER: usize = 2; // Count and shared remaining life.
+const PELLET_FX_STRIDE: usize = 3; // World XYZ for each real contact.
+const OUTPUT_FLOATS: usize = DEBRIS_START
+    + DEBRIS_CAPACITY * DEBRIS_STRIDE
+    + PELLET_FX_HEADER
+    + MAX_PELLET_IMPACTS * PELLET_FX_STRIDE;
 
-// Only transfer the active prefix. Java reuses the array and gates stale slots
-// on DEBRIS_COUNT. Idle frames cost just one count and no additional JNI call.
-fn snapshot_prefix(snapshot: &[jfloat; OUTPUT_FLOATS]) -> &[jfloat] {
+// Append the marks after the live debris, preserving every existing JNI offset.
+// Java reuses its array, so both counts are always sent, even on empty frames.
+fn pellet_fx_header(snapshot: &[jfloat; OUTPUT_FLOATS]) -> usize {
     let count = (snapshot[DEBRIS_COUNT] as usize).min(DEBRIS_CAPACITY);
-    &snapshot[..DEBRIS_START + count * DEBRIS_STRIDE]
+    DEBRIS_START + count * DEBRIS_STRIDE
+}
+
+fn snapshot_prefix(snapshot: &[jfloat; OUTPUT_FLOATS]) -> &[jfloat] {
+    let header = pellet_fx_header(snapshot);
+    let count = (snapshot[header] as usize).min(MAX_PELLET_IMPACTS);
+    &snapshot[..header + PELLET_FX_HEADER + count * PELLET_FX_STRIDE]
 }
 // Reserve 0 for "no geometry yet" and keep revisions exactly representable as f32.
 const MAX_WEAPON_GEOMETRY_REVISION: u32 = 1 << f32::MANTISSA_DIGITS;
 const TRACER_LIFETIME_SECONDS: f32 = 0.075;
 const IMPACT_FX_LIFETIME_SECONDS: f32 = 0.12;
+const PELLET_FX_LIFETIME_SECONDS: f32 = 0.50;
 const CASING_LIFETIME_SECONDS: f32 = 1.35;
 const CASING_GRAVITY: f32 = 9.81;
 const BOLT_CYCLE_SECONDS: f32 = 0.05;
@@ -512,6 +526,9 @@ struct AndroidFpsSession {
     /// Short visual-only spark burst at the authoritative hitscan impact/world surface.
     impact_position: Vec3,
     impact_remaining: f32,
+    /// A whole volley shares one lifetime and outlives its firing tick.
+    pellet_impacts: Vec<Vec3>,
+    pellet_impact_remaining: f32,
     /// Per-cell opening animation; values are copied to reusable JNI frame data.
     door_progress: Vec<f32>,
     door_panel_data: Vec<f32>,
@@ -1062,6 +1079,8 @@ impl AndroidFpsSession {
             tracer_speed: 0.0,
             impact_position: Vec3::default(),
             impact_remaining: 0.0,
+            pellet_impacts: Vec::with_capacity(MAX_PELLET_IMPACTS),
+            pellet_impact_remaining: 0.0,
             door_progress,
             door_panel_data: Vec::with_capacity(door_panel_capacity),
             opening_panels: Vec::new(),
@@ -2091,6 +2110,7 @@ impl AndroidFpsSession {
                 );
             }
             self.impact_remaining = (self.impact_remaining - fixed_delta).max(0.0);
+            self.pellet_impact_remaining = (self.pellet_impact_remaining - fixed_delta).max(0.0);
             self.advance_opening_panels(fixed_delta);
 
             let desired_camera_sway =
@@ -2168,7 +2188,7 @@ impl AndroidFpsSession {
             };
             let frame = self
                 .runtime
-                .step_with_buffers(
+                .step_with_pellet_query(
                     FpsStepInput {
                         delta_seconds: fixed_delta,
                         controls: step_controls,
@@ -2184,17 +2204,51 @@ impl AndroidFpsSession {
                     },
                     collision,
                     &mut self.step_buffers,
+                    |ray| {
+                        // This runs only on a firing tick. The centre ray cannot
+                        // describe partial cover or a volley crossing a stair edge.
+                        world_surface_distance(
+                            &self.height_field,
+                            self.width,
+                            self.height,
+                            &self.solid,
+                            &self.tile_types,
+                            ray,
+                            MAX_RAY_DISTANCE,
+                        )
+                        .map_err(|_| HitscanError::InvalidOcclusionDistance)
+                    },
                 )
                 .map_err(|error| error.to_string())?;
-            if self.live
-                && self.depth == 0
-                && frame.shot.is_none()
-                && frame.tracer.is_some_and(|t| t.impact)
-            {
-                if let Some(cell) = aim_ray_override
-                    .zip(wall_distance)
-                    .and_then(|(ray, distance)| self.shelf_contact(ray, distance))
-                {
+            if self.live && self.depth == 0 && frame.weapon.shot.is_some() {
+                // Keep the shop's one hit per shot rule. Only a real contact
+                // can dent a shelf, including when a different pellet hit a mob.
+                let shelf = if jack {
+                    let origin = frame.aim_ray.origin;
+                    frame
+                        .pellet_traces
+                        .iter()
+                        .filter(|t| t.impact)
+                        .find_map(|t| {
+                            let delta = Vec3::new(
+                                t.end.x - origin.x,
+                                t.end.y - origin.y,
+                                t.end.z - origin.z,
+                            );
+                            let ray = AimRay {
+                                origin,
+                                direction: delta.normalized().ok()?,
+                            };
+                            self.shelf_contact(ray, delta.length())
+                        })
+                } else if frame.shot.is_none() && frame.tracer.is_some_and(|t| t.impact) {
+                    aim_ray_override
+                        .zip(wall_distance)
+                        .and_then(|(ray, distance)| self.shelf_contact(ray, distance))
+                } else {
+                    None
+                };
+                if let Some(cell) = shelf {
                     self.damage_shelf(cell);
                 }
             }
@@ -2287,7 +2341,22 @@ impl AndroidFpsSession {
             // Hitscan and damage are complete on this fixed step. Only the
             // visual tracer head moves from the viewmodel muzzle socket to the
             // fixed hit/world endpoint; hostile projectile entities stay separate.
-            if let Some(trace) = frame.tracer {
+            if jack && frame.weapon.shot.is_some() {
+                // A central tracer suggests a single projectile. Show the
+                // resolved marks instead, excluding rays that reached max range.
+                self.tracer_remaining = 0.0;
+                self.tracer_speed = 0.0;
+                self.pellet_impacts.clear();
+                self.pellet_impacts.extend(
+                    frame
+                        .pellet_traces
+                        .iter()
+                        .filter(|t| t.impact)
+                        .take(MAX_PELLET_IMPACTS)
+                        .map(|t| t.end),
+                );
+                self.pellet_impact_remaining = PELLET_FX_LIFETIME_SECONDS;
+            } else if let Some(trace) = frame.tracer {
                 let dx = trace.end.x - trace.muzzle.x;
                 let dy = trace.end.y - trace.muzzle.y;
                 let dz = trace.end.z - trace.muzzle.z;
@@ -2625,6 +2694,17 @@ impl AndroidFpsSession {
         if let Some(shop) = &self.grocery {
             snapshot[DEBRIS_COUNT] =
                 shop.write_debris(&mut snapshot[DEBRIS_START..], self.interpolation_alpha) as f32;
+        }
+        if self.pellet_impact_remaining > 0.0 && !self.pellet_impacts.is_empty() {
+            let header = pellet_fx_header(&snapshot);
+            snapshot[header] = self.pellet_impacts.len() as f32;
+            snapshot[header + 1] = self.pellet_impact_remaining / PELLET_FX_LIFETIME_SECONDS;
+            for (dst, point) in snapshot[header + PELLET_FX_HEADER..]
+                .chunks_exact_mut(PELLET_FX_STRIDE)
+                .zip(&self.pellet_impacts)
+            {
+                dst.copy_from_slice(&[point.x, point.y, point.z]);
+            }
         }
         snapshot[GROCERY_CLEARED_INDEX] = self.grocery_cleared as f32;
         if self.grocery_cleared != 0 {
@@ -6403,7 +6483,7 @@ mod tests {
             let rev = session.world_mesh_revision;
             assert_eq!(
                 snapshot_prefix(&session.state_snapshot()).len(),
-                DEBRIS_START
+                DEBRIS_START + PELLET_FX_HEADER
             );
             let ray = AimRay {
                 origin: Vec3::new(12.5, 71.5, 2.2),
@@ -6440,7 +6520,7 @@ mod tests {
                 assert_eq!(session.frame_event_flags, 0);
                 assert_eq!(
                     snapshot_prefix(&state).len(),
-                    DEBRIS_START + 3 * DEBRIS_STRIDE
+                    DEBRIS_START + 3 * DEBRIS_STRIDE + PELLET_FX_HEADER
                 );
                 input(&mut session, 16, 1. / 60.);
                 assert_eq!(session.grocery_mask, 8);
@@ -6452,7 +6532,7 @@ mod tests {
                 }
                 assert_eq!(
                     snapshot_prefix(&session.state_snapshot()).len(),
-                    DEBRIS_START
+                    DEBRIS_START + PELLET_FX_HEADER
                 );
             }
             assert_eq!(session.world_mesh_revision, rev);
@@ -7038,6 +7118,89 @@ mod tests {
     }
 
     #[test]
+    fn jack_tracks_partial_cover_and_keeps_contacts_across_render_frames() {
+        let mut session = test_session();
+        session.select_weapon(ViewmodelKind::JackTheRipper);
+        // The reticle straddles the left edge of a pillar. Rays to the left
+        // can travel on to the room behind it, even when the centre is blocked.
+        let pillar = 6 * session.width + 3;
+        session.solid[pillar] = true;
+        session.tile_types[pillar] = 4;
+        let controls = FrameControls {
+            move_forward: 0.0,
+            move_right: 0.0,
+            look_x: (0.5f32 / 3.5).atan() / LOOK_SENSITIVITY_RADIANS_PER_PIXEL,
+            look_y: 0.0,
+            sprint: false,
+            trigger_held: true,
+        };
+        let step = 1.0 / f64::from(SIMULATION_HZ);
+        session.step(step, controls, false, false).unwrap();
+        let frame = session.last_frame.as_ref().unwrap();
+        assert_eq!(frame.pellet_traces.len(), MAX_PELLET_IMPACTS);
+        let state = session.state_snapshot();
+        let header = pellet_fx_header(&state);
+        assert_eq!(&state[header..header + 2], &[10.0, 1.0]);
+        assert_eq!(state[TRACER_INTENSITY_INDEX], 0.0);
+        assert_eq!(state[SHOT_TRACER_DATA_START + 6], 0.0);
+        assert_eq!(state[IMPACT_FX_DATA_START + 3], 0.0);
+        let points = &snapshot_prefix(&state)[header + PELLET_FX_HEADER..];
+        assert_eq!(points.len(), MAX_PELLET_IMPACTS * PELLET_FX_STRIDE);
+        for (point, trace) in points
+            .chunks_exact(PELLET_FX_STRIDE)
+            .zip(&frame.pellet_traces)
+        {
+            assert!(trace.impact);
+            assert_eq!(point, [trace.end.x, trace.end.y, trace.end.z]);
+        }
+        assert!(frame
+            .pellet_traces
+            .iter()
+            .any(|t| (t.end.y - 6.0).abs() < 0.001));
+        assert!(frame.pellet_traces.iter().any(|t| t.end.y > 7.0));
+        input(&mut session, 0, 0.0);
+        assert_eq!(session.state_snapshot()[header + 1], 1.0);
+        for _ in 0..15 {
+            input(&mut session, 0, 1.0 / 60.0);
+        }
+        let half = session.state_snapshot();
+        assert!((half[header + 1] - 0.5).abs() < 0.001);
+        assert_eq!(&snapshot_prefix(&half)[header + PELLET_FX_HEADER..], points);
+        for _ in 0..16 {
+            input(&mut session, 0, 1.0 / 60.0);
+        }
+        let expired = session.state_snapshot();
+        assert_eq!(expired[header], 0.0);
+        assert_eq!(snapshot_prefix(&expired).len(), header + PELLET_FX_HEADER);
+    }
+
+    #[test]
+    fn jack_marks_follow_live_debris_without_multiplying_shelf_hits() {
+        let mut session =
+            AndroidFpsSession::new_with_live(town_config(Vec2::new(12.5, 71.5)), true).unwrap();
+        session.select_weapon(ViewmodelKind::JackTheRipper);
+        let fire = FrameControls {
+            move_forward: 0.0,
+            move_right: 0.0,
+            look_x: 0.0,
+            look_y: 0.0,
+            sprint: false,
+            trigger_held: true,
+        };
+        session.step(1.0 / 60.0, fire, false, false).unwrap();
+        let state = session.state_snapshot();
+        assert_eq!(state[GROCERY_MASK_INDEX], 4.0);
+        assert_eq!(state[DEBRIS_COUNT], 3.0);
+        let header = pellet_fx_header(&state);
+        assert_eq!(header, DEBRIS_START + 3 * DEBRIS_STRIDE);
+        assert_eq!(state[header], MAX_PELLET_IMPACTS as f32);
+        assert_eq!(
+            snapshot_prefix(&state).len(),
+            header + PELLET_FX_HEADER + MAX_PELLET_IMPACTS * PELLET_FX_STRIDE
+        );
+    }
+
+    #[test]
     fn jack_shot_pump_and_insert_are_single_edges_and_skin_updates_do_not_reupload() {
         let mut session = test_session();
         session.select_weapon(ViewmodelKind::JackTheRipper);
@@ -7408,7 +7571,7 @@ mod tests {
         assert_eq!(FLASHLIGHT_RANGE, 3_038);
         assert_eq!(EXTRA_AUDIO_FLAGS_INDEX, 3_048);
         assert_eq!(DEBRIS_COUNT, 3_049);
-        assert_eq!(OUTPUT_FLOATS, 3_194);
+        assert_eq!(OUTPUT_FLOATS, 3_226);
     }
 
     #[test]
@@ -7524,7 +7687,7 @@ mod tests {
         assert_eq!(FLASHLIGHT_RANGE, 3_038);
         assert_eq!(EXTRA_AUDIO_FLAGS_INDEX, 3_048);
         assert_eq!(DEBRIS_COUNT, 3_049);
-        assert_eq!(OUTPUT_FLOATS, 3_194);
+        assert_eq!(OUTPUT_FLOATS, 3_226);
     }
 
     #[test]
