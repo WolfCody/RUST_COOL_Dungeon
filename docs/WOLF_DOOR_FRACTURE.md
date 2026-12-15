@@ -104,3 +104,7 @@ An allocation-free leaf bounds query now rejects off-leaf and frame-only contact
 ## Grain bonds and acceptance regressions
 
 A weakened cell splits through a substantial shared edge along the grain, not through a barely touching edge. Existing layout seeds, piece IDs and save records are unchanged. Host regressions exercise repeated stale closed-door echoes through the same staging path used by JNI, a protected replacement tile, contact from inside and outside a cleared doorway, and angled rays against the intact broad phase on both axes and throughout the slide. These checks complement, but do not replace, Android playtesting.
+
+## Repeat-damage polish
+
+Area events append removed pieces into one bounded output vector, preserving the exact order and state of individual contacts. Interior cut faces distinguish brighter cross-grain end surfaces from longitudinal splits and darker original outside edges. Regression compares batch and sequential contact states and stresses eight complete panels through the same bounded shard pool while checking finite geometry, triangle alignment, expiry and recycled buffers. Area events remain a host-tested engine API, not a newly connected live explosive item.

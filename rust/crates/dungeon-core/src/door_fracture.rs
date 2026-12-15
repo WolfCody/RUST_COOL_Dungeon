@@ -261,14 +261,22 @@ impl DoorFracture {
 
     /// Break the contacted prism and weaken only edge-sharing neighbours.
     pub fn apply_contact(&mut self, piece: Piece) -> Vec<Piece> {
+        let mut removed = Vec::new();
+        self.append_contact(piece, &mut removed);
+        removed
+    }
+
+    // Area damage appends to one reusable list instead of allocating a
+    // separate result for every individual hit. Keep the stable event order.
+    fn append_contact(&mut self, piece: Piece, removed: &mut Vec<Piece>) {
         let Some(index) = piece.index() else {
-            return Vec::new();
+            return;
         };
         if self.stages[index] == Stage::Gone {
-            return Vec::new();
+            return;
         }
         self.stages[index] = Stage::Gone;
-        let mut removed = Vec::with_capacity(self.cells[index].neighbours.len() + 1);
+        removed.reserve(self.cells[index].neighbours.len() + 1);
         removed.push(piece);
         let mut visited = [false; COUNT];
         let cell = &self.cells[index];
@@ -301,9 +309,8 @@ impl DoorFracture {
                 Stage::Gone => {}
             }
         }
-        self.detach_unsupported(&mut removed);
+        self.detach_unsupported(removed);
         self.revision = self.revision.wrapping_add(1);
-        removed
     }
 
     /// A bounded area event in normalized panel coordinates. The owner can
@@ -317,7 +324,7 @@ impl DoorFracture {
         let mut removed = Vec::with_capacity(COUNT);
         for i in 0..COUNT {
             if distance2(self.cells[i].site, center) <= radius2 {
-                removed.extend(self.apply_contact(Piece::from_index(i)));
+                self.append_contact(Piece::from_index(i), &mut removed);
             }
         }
         removed
@@ -541,6 +548,27 @@ mod tests {
         assert!(!restored.restore_stages(&corrupt));
         assert!(!restored.restore_stages(&bytes[..23]));
         assert_eq!(restored, door);
+    }
+
+    #[test]
+    fn area_damage_matches_ordered_individual_contacts() {
+        for seed in [0, 42, u64::MAX] {
+            let mut batch = DoorFracture::new(seed);
+            let mut sequential = batch.clone();
+            for (center, radius) in [([0.0, 0.5], 0.2), ([-0.2, 0.8], 0.3), ([0.0, 0.5], 2.0)] {
+                let center = center.map(f64::from);
+                let radius2 = f64::from(radius).powi(2);
+                let mut expected = Vec::new();
+                for i in 0..COUNT {
+                    if distance2(sequential.cells[i].site, center) <= radius2 {
+                        expected.extend(sequential.apply_contact(Piece::from_index(i)));
+                    }
+                }
+                let actual = batch.apply_area(center.map(|v| v as f32), radius);
+                assert_eq!(actual, expected);
+                assert_eq!(batch, sequential);
+            }
+        }
     }
 
     #[test]

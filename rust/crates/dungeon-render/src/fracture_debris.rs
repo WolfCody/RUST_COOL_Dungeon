@@ -130,6 +130,41 @@ mod tests {
     use crate::{door_fracture_mesh::detached_piece_vertices, world_mesh::DoorPanel};
 
     #[test]
+    fn repeated_full_panel_breakage_recycles_the_bounded_shard_pool() {
+        let panel = DoorPanel {
+            cell: 1,
+            x: 2.0,
+            y: 2.0,
+            floor: 0.0,
+            top: 2.8,
+            along_y: false,
+            initially_open: false,
+        };
+        let pose = PanelPose::new(&panel, 0.0).unwrap();
+        let mut debris = FractureDebris::default();
+        let mut vertices = Vec::new();
+        for seed in 0..8 {
+            let mut door = DoorFracture::new(seed);
+            let pieces = door.apply_area([0.0, 0.5], 2.0);
+            assert!(door.cleared());
+            debris.emit(1, pose, &door, &pieces, [0.0, 1.0, 0.0]);
+            assert_eq!(debris.shards.len(), SHARD_CAPACITY);
+            for _ in 0..30 {
+                debris.tick(|_, _, _| Some(0.0));
+                debris.write_vertices(&mut vertices, 0.5);
+                assert!(vertices.len() <= MAX_SHARD_FLOATS);
+                assert_eq!(vertices.len() % (3 * WORLD_VERTEX_STRIDE), 0);
+                assert!(vertices.iter().all(|v| v.is_finite()));
+            }
+        }
+        for _ in 0..300 {
+            debris.tick(|_, _, _| Some(0.0));
+        }
+        assert_eq!(debris.free.len(), SHARD_CAPACITY);
+        assert!(debris.shards.is_empty());
+    }
+
+    #[test]
     fn exact_shard_mesh_moves_and_pool_is_bounded() {
         let mut door = DoorFracture::new(42);
         let panel = DoorPanel {
