@@ -62,7 +62,7 @@ jobs:
 
 
       - name: Measure Wolf lab CPU workloads on experimental PRs
-        if: github.head_ref == 'experiment/wolf-native-evolution'
+        if: github.head_ref == 'experiment/wolf-native-evolution' || github.head_ref == 'experiment/wolf-destruction-core'
         working-directory: rust
         run: |
           cargo test --locked --release -p dungeon-render --lib bench_draw_bounds -- --ignored --nocapture

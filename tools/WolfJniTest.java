@@ -80,6 +80,7 @@ public final class WolfJniTest {
         float[] modifiers = new float[0];
         FpsRenderStats stats = new FpsRenderStats();
         float[] out = stats.buffer;
+        Arrays.fill(state, RAT_BILLBOARD_DATA_START, VIEWMODEL_MATRIX_START, -77f);
         for (int i = 0; i <= 240; i++) {
             if (i > 0) {
                 stats.begin(0);
@@ -95,6 +96,12 @@ public final class WolfJniTest {
         }
         check(out[0] > 0 && out[9] == 2f && out[10] == 0.5f);
         check(out[11] == 50 && out[12] == 1 && out[13] == 256 && out[14] == 256 && out[15] == 240);
+        for (int i = RAT_BILLBOARD_DATA_START; i < VIEWMODEL_MATRIX_START; i++) {
+            check(state[i] == -77f);
+        }
+        check(state[VIEWMODEL_MATRIX_START + 15] == 1f && state[DEBRIS_COUNT] == 0f);
+        int skipped = VIEWMODEL_MATRIX_START - RAT_BILLBOARD_DATA_START;
+        System.out.println("Wolf JNI skipped " + (skipped * 4) + " B per training frame");
         check(nativeResetClock(session));
     }
 

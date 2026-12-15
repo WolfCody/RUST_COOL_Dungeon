@@ -242,6 +242,26 @@ fn snapshot_prefix(snapshot: &[jfloat; OUTPUT_FLOATS]) -> &[jfloat] {
     let count = (snapshot[DEBRIS_COUNT] as usize).min(DEBRIS_CAPACITY);
     &snapshot[..DEBRIS_START + count * DEBRIS_STRIDE]
 }
+// Keep the V2 layout. When no entity uses the dedicated rat mesh, the two
+// large vertex banks are unreachable. Transfer the UI and camera ranges only.
+// The first frame after a visual-kind change always rewrites both banks.
+fn write_snapshot<E>(
+    snapshot: &[jfloat; OUTPUT_FLOATS],
+    kinds: &[i32],
+    mut write: impl FnMut(jint, &[jfloat]) -> Result<(), E>,
+) -> Result<usize, E> {
+    let data = snapshot_prefix(snapshot);
+    if kinds.contains(&1) {
+        write(0, data)?;
+        return Ok(data.len());
+    }
+    let head = &data[..RAT_BILLBOARD_DATA_START];
+    let tail = &data[VIEWMODEL_MATRIX_START..];
+    write(0, head)?;
+    write(VIEWMODEL_MATRIX_START as jint, tail)?;
+    Ok(head.len() + tail.len())
+}
+
 // Reserve 0 for "no geometry yet" and keep revisions exactly representable as f32.
 const MAX_WEAPON_GEOMETRY_REVISION: u32 = 1 << f32::MANTISSA_DIGITS;
 const TRACER_LIFETIME_SECONDS: f32 = 0.075;
@@ -4234,7 +4254,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         bolt_cycle: snapshot[BOLT_CYCLE_INDEX],
         muzzle_flash: snapshot[MUZZLE_FLASH_INDEX],
     };
-    let mut copied_floats = snapshot_prefix(&snapshot).len() + enemy_multiplier_len;
+    let mut copied_floats = enemy_multiplier_len;
     match session.update_gpu_weapon_mesh(pose) {
         Ok(true) => {
             // Java owns a persistent vertex array for this session. Only copy
@@ -4255,12 +4275,13 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             return -1;
         }
     }
-    if env
-        .set_float_array_region(&output, 0, snapshot_prefix(&snapshot))
-        .is_err()
-    {
+    let copied = write_snapshot(&snapshot, &session.enemy_visual_kinds, |offset, data| {
+        env.set_float_array_region(&output, offset, data)
+    });
+    let Ok(count) = copied else {
         return -1;
-    }
+    };
+    copied_floats += count;
     let version = session.door_panel_version();
     if let Some(start) = started {
         let profile = session
@@ -4491,13 +4512,10 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     }
 
     let snapshot = session.state_snapshot();
-    if env
-        .set_float_array_region(&output, 0, snapshot_prefix(&snapshot))
-        .is_err()
-    {
-        return 0;
-    }
-    1
+    let copied = write_snapshot(&snapshot, &session.enemy_visual_kinds, |offset, data| {
+        env.set_float_array_region(&output, offset, data)
+    });
+    copied.is_ok() as jboolean
 }
 
 /// Return the cached static world-mesh vertex count for a live FPS session.
@@ -5059,6 +5077,38 @@ mod tests {
         assert_eq!(config.attack_skill, 11);
         assert_eq!(config.attack_damage_range, Some((3, 10)));
         assert_eq!(config.melee_damage_range, Some((2, 8)));
+    }
+
+    #[test]
+    fn sparse_frame_keeps_offsets_and_restores_both_sprite_banks() {
+        let mut source = [2.; OUTPUT_FLOATS];
+        let mut target = [-1.; OUTPUT_FLOATS];
+        source[DEBRIS_COUNT] = 3.;
+        let end = DEBRIS_START + 3 * DEBRIS_STRIDE;
+        for kinds in [&[3, 7], &[1, 7], &[3, 7], &[7, 1]] {
+            source[0] += 1.;
+            source[VIEWMODEL_MATRIX_START] = source[0];
+            target.fill(-1.);
+            let result = write_snapshot(&source, kinds, |offset, data| {
+                let i = offset as usize;
+                target[i..i + data.len()].copy_from_slice(data);
+                Ok::<_, ()>(())
+            });
+            if kinds.contains(&1) {
+                assert_eq!(result, Ok(end));
+                assert_eq!(&target[..end], &source[..end]);
+            } else {
+                let a = RAT_BILLBOARD_DATA_START;
+                let b = VIEWMODEL_MATRIX_START;
+                assert_eq!(result, Ok(a + end - b));
+                assert_eq!(&target[..a], &source[..a]);
+                assert!(target[a..b].iter().all(|&x| x == -1.));
+                assert_eq!(&target[b..end], &source[b..end]);
+            }
+            assert_eq!(target[end], -1.);
+        }
+        let error = write_snapshot(&source, &[], |i, _| if i == 0 { Ok(()) } else { Err(i) });
+        assert_eq!(error, Err(VIEWMODEL_MATRIX_START as jint));
     }
 
     #[test]
