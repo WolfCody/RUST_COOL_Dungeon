@@ -3,6 +3,8 @@
 
 #[cfg(target_os = "android")]
 mod audio_engine;
+#[cfg(any(target_os = "android", test))]
+mod jack;
 #[cfg(target_os = "android")]
 mod vehicle_audio;
 
@@ -64,6 +66,35 @@ pub enum RifleReportRoute {
 }
 
 pub const AK_GAME_REPORT_EVENT: u32 = 1 << 23;
+
+/// Extract the three cues routed to Jack's track. Keep simultaneous non-weapon
+/// events and do not replay the generic rifle or magazine sound for this slot.
+#[cfg(any(target_os = "android", test))]
+fn split_jack_events(flags: u32) -> (u32, u32) {
+    const TAG: u32 = dungeon_audio::live::JACK_AUDIO << 24;
+    const CUES: u32 = 1 | 4 | 8;
+    if flags & TAG == 0 {
+        return (0, flags);
+    }
+    let mut rest = flags & !(TAG | CUES);
+    if flags & AK_GAME_REPORT_EVENT != 0 {
+        rest |= flags & 1;
+    }
+    (flags & CUES, rest)
+}
+
+#[test]
+fn jack_has_distinct_cues_and_does_not_absorb_other_frame_events() {
+    let tag = dungeon_audio::live::JACK_AUDIO << 24;
+    let other = 0x800 | 0x100 | (1 << 13) | (7 << 15);
+    for cue in [1, 4, 8] {
+        assert_eq!(split_jack_events(tag | cue | other), (cue, other));
+        assert_eq!(split_jack_events(cue | other), (0, cue | other));
+    }
+    let ak = AK_GAME_REPORT_EVENT | 1;
+    assert_eq!(split_jack_events(tag | ak | 8), (9, ak));
+    assert_eq!(split_jack_events(0x3fff_ffff), (0, 0x3fff_ffff));
+}
 
 // A rendered frame can contain shots from both sides of a weapon switch.
 // Only strip the generic pistol fallback if it was not also an AK event.

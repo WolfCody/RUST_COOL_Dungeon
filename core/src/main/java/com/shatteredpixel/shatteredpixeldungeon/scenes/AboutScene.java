@@ -275,7 +275,14 @@ public class AboutScene extends PixelScene {
 		wolfHavenMusic.setRect(freesound.left(), freesound.bottom() + 8, freesound.width(), 0);
 		content.add(wolfHavenMusic);
 
-		content.setSize( fullWidth, wolfHavenMusic.bottom()+10 + insets.bottom );
+		addLine(wolfHavenMusic.bottom() + 4, content);
+		CreditsBlock jack = new CreditsBlock(true, Window.TITLE_COLOR,
+				"Джек Потрошитель", null,
+				"Game sound effects by _Sound Effects Factory_ and _jeseid77_.",
+				"soundeffectsfactory.com", "https://soundeffectsfactory.com/");
+		jack.setRect(wolfHavenMusic.left(), wolfHavenMusic.bottom() + 8, wolfHavenMusic.width(), 0);
+		content.add(jack);
+		content.setSize( fullWidth, jack.bottom()+10 + insets.bottom );
 
 		list.setRect( 0, 0, w, h );
 		list.scrollTo(0, 0);

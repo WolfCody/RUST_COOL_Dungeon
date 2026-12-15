@@ -32,6 +32,7 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int BACKPACK_ITEMS_START = BACKPACK_DATA_START;
     public static final int BACKPACK_ITEM_STRIDE = 3;
     public static final int MAX_BACKPACK_ITEMS = 32;
+    public static final int JACK_THE_RIPPER = 5;
     public static final int ACTIVE_WEAPON = BACKPACK_DATA_START + MAX_BACKPACK_ITEMS * BACKPACK_ITEM_STRIDE;
     /** Smoothed player foot elevation; the GLES camera adds the calibrated 0.55 bodycam height. */
     public static final int PLAYER_FLOOR_HEIGHT = ACTIVE_WEAPON + 1;
@@ -106,12 +107,17 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int LIFT_HEIGHT = LIFT_ACTION + 1;
     public static final int LIFT_GATE = LIFT_HEIGHT + 1;
     public static final int COUNTER_STREAK = LIFT_GATE + 1;
-    public static final int PISTOL_AUDIO_FLAGS = COUNTER_STREAK + 1;
-    public static final int DEBRIS_COUNT = PISTOL_AUDIO_FLAGS + 1;
+    public static final int EXTRA_AUDIO_FLAGS = COUNTER_STREAK + 1;
+    public static final int PISTOL_AUDIO_FLAGS = EXTRA_AUDIO_FLAGS;
+    public static final int DEBRIS_COUNT = EXTRA_AUDIO_FLAGS + 1;
     public static final int DEBRIS_START = DEBRIS_COUNT + 1;
     public static final int DEBRIS_STRIDE = 6;
     public static final int DEBRIS_CAPACITY = 24;
-    public static final int STATE_FLOATS = DEBRIS_START + DEBRIS_STRIDE * DEBRIS_CAPACITY;
+    /** [count, life] and one XYZ per contact immediately after the live debris records. */
+    public static final int PELLET_FX_HEADER = 2;
+    public static final int PELLET_FX_STRIDE = 3;
+    public static final int MAX_PELLET_IMPACTS = 10;
+    public static final int STATE_FLOATS = DEBRIS_START + DEBRIS_STRIDE * DEBRIS_CAPACITY + PELLET_FX_HEADER + MAX_PELLET_IMPACTS * PELLET_FX_STRIDE;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
@@ -172,8 +178,8 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int DOOR_PANEL_FLOAT_STRIDE = 6;
     /** Must match dungeon-render::viewmodel::MAX_VIEWMODEL_TRIANGLES. */
     public static final int MAX_VIEWMODEL_TRIANGLES = 8_192;
-    /** Three model-space floats follow the GPU vertices: the exact AK muzzle socket XYZ. */
-    public static final int GPU_VIEWMODEL_METADATA_FLOATS = 3;
+    /** Animated socket XYZ followed by ten column-major joint matrices. */
+    public static final int GPU_VIEWMODEL_METADATA_FLOATS = 3 + 10 * 16;
 
     public static volatile boolean profileFrames;
     private final boolean showProfile = SPDSettings.wolfProfiler();
@@ -216,7 +222,7 @@ public final class RustFpsBridge implements AutoCloseable {
         RuntimeDiagnostics.mark("RustFpsBridge: native viewmodel triangle count=" + triangleCount);
         if (triangleCount <= 0 || triangleCount > MAX_VIEWMODEL_TRIANGLES) {
             throw new IllegalStateException(
-                    "Rust AK-102/Saiga-12 + wolf-paw viewmodel triangle count is invalid: "
+                    "Rust viewmodel triangle count is invalid: "
                             + triangleCount + " (expected 1.." + MAX_VIEWMODEL_TRIANGLES + ")");
         }
 

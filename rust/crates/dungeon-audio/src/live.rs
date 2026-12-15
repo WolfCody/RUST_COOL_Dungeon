@@ -2,6 +2,10 @@
 //! event can carry several edges and a one-based Surface shelf ID.
 use std::f32::consts::TAU;
 
+/// Bit six of the extra audio word distinguishes Jack's shot, pump and
+/// insert events from the legacy recordings. Java packs this at bit 30.
+pub const JACK_AUDIO: u32 = 1 << 6;
+
 pub const SAMPLE_RATE: u32 = 24_000;
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]

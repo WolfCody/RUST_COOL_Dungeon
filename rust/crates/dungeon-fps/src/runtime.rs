@@ -11,7 +11,8 @@ pub use parry::ParryEvent;
 
 use crate::aim_stability::AimStability;
 use crate::combat::{
-    advance_combat_with_spread_multiplier, CombatError, CombatProfile, ShotImpact,
+    advance_combat_with_pellet_query, CombatError, CombatProfile, PelletContact, PelletQuery,
+    ShotImpact,
 };
 use crate::combat_adrenaline::CombatAdrenaline;
 use crate::controller::{ControlInput, ControllerError, GridCollision, PlayerController, Vec2};
@@ -20,7 +21,7 @@ use crate::enemy::{
     EnemyStatusEffect, NoiseStimulus,
 };
 use crate::enemy_alert::EnemyAlertNetwork;
-use crate::hitscan::CylinderHitbox;
+use crate::hitscan::{CylinderHitbox, HitscanError};
 use crate::projectile::{
     DirectedProjectileShot, Projectile, ProjectileError, ProjectileImpact, ProjectileSystem,
 };
@@ -280,6 +281,32 @@ pub struct ShotTracer {
     pub impact: bool,
 }
 
+impl ShotTracer {
+    fn from_contact(muzzle: Vec3, contact: PelletContact) -> Result<Self, FpsRuntimeError> {
+        let (end, impact) = match contact {
+            PelletContact::Target(hit) => (hit.point, true),
+            PelletContact::Surface(point) => (point, true),
+            PelletContact::Range(point) => (point, false),
+        };
+        let trace = Self {
+            muzzle,
+            end,
+            impact,
+        };
+        if !trace.length_squared().is_finite() {
+            return Err(FpsRuntimeError::Combat(CombatError::InvalidMuzzlePosition));
+        }
+        Ok(trace)
+    }
+
+    fn length_squared(self) -> f32 {
+        let dx = self.end.x - self.muzzle.x;
+        let dy = self.end.y - self.muzzle.y;
+        let dz = self.end.z - self.muzzle.z;
+        dx * dx + dy * dy + dz * dz
+    }
+}
+
 /// Immutable output from one fixed simulation step.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FpsRuntimeFrame {
@@ -304,6 +331,9 @@ pub struct FpsRuntimeFrame {
     pub shot: Option<ShotImpact>,
     /// Presentation-only tracer; does not participate in collision or damage.
     pub tracer: Option<ShotTracer>,
+    /// Individual paths for Jack's shot, including misses at max range.
+    /// All share the same visual origin and end at their own resolved points.
+    pub pellet_traces: Vec<ShotTracer>,
     /// Collision impacts from simulated hostile projectiles.
     pub projectile_impacts: Vec<ProjectileImpact>,
     /// Render snapshot of simulated hostile projectiles only.
@@ -349,6 +379,8 @@ pub struct FpsStepBuffers {
     staged_enemies: Vec<FpsEnemyUnit>,
     staged_projectiles: Vec<Projectile>,
     hitboxes: Vec<CylinderHitbox>,
+    pellet_contacts: Vec<PelletContact>,
+    pellet_traces: Vec<ShotTracer>,
     enemy_attacks: Vec<EnemyAttackEvent>,
     enemy_frames: Vec<FpsEnemyFrame>,
 }
@@ -357,6 +389,7 @@ impl FpsStepBuffers {
     /// Return a superseded presentation snapshot after publishing its successor.
     pub fn recycle(&mut self, frame: FpsRuntimeFrame) {
         self.enemy_frames = frame.enemies;
+        self.pellet_traces = frame.pellet_traces;
     }
 }
 
@@ -659,6 +692,19 @@ impl FpsRuntime {
         collision: GridCollision<'_>,
         buffers: &mut FpsStepBuffers,
     ) -> Result<FpsRuntimeFrame, FpsRuntimeError> {
+        self.step_with_pellet_query(input, collision, buffers, |_| Ok(input.wall_distance))
+    }
+
+    /// Query the world only for Jack's emitted pellets. The host returns the
+    /// first blocking surface along each normalized camera ray. Other slots
+    /// keep using the centre-ray distance in the input snapshot.
+    pub fn step_with_pellet_query(
+        &mut self,
+        input: FpsStepInput<'_>,
+        collision: GridCollision<'_>,
+        buffers: &mut FpsStepBuffers,
+        mut query: impl FnMut(AimRay) -> Result<Option<f32>, HitscanError>,
+    ) -> Result<FpsRuntimeFrame, FpsRuntimeError> {
         validate_senses(&self.enemies, input.enemy_senses)?;
         if !input.enemy_attack_roll_multipliers.is_empty()
             && input.enemy_attack_roll_multipliers.len() != self.enemies.len()
@@ -677,7 +723,7 @@ impl FpsRuntime {
         }
 
         let mut staged = self.stage(buffers);
-        let result = staged.step_inner(input, collision, buffers);
+        let result = staged.step_inner(input, collision, buffers, &mut query);
         if result.is_ok() {
             std::mem::swap(self, &mut staged);
         }
@@ -693,6 +739,7 @@ impl FpsRuntime {
         input: FpsStepInput<'_>,
         collision: GridCollision<'_>,
         buffers: &mut FpsStepBuffers,
+        query: &mut dyn FnMut(AimRay) -> Result<Option<f32>, HitscanError>,
     ) -> Result<FpsRuntimeFrame, FpsRuntimeError> {
         let player_hp_before_step = self.player_health.vitals().hp();
         self.player_status_effects.advance(input.delta_seconds);
@@ -758,7 +805,9 @@ impl FpsRuntime {
             ..self.combat_profile
         };
         let tavern_spread = self.tavern_spread_multiplier();
-        let combat_frame = advance_combat_with_spread_multiplier(
+        let contacts = &mut buffers.pellet_contacts;
+        contacts.clear();
+        let combat_frame = advance_combat_with_pellet_query(
             &mut self.weapon,
             input.delta_seconds,
             input.weapon,
@@ -771,6 +820,10 @@ impl FpsRuntime {
                 * self.stress.spread_multiplier()
                 * suppression_frame.aim_spread_multiplier
                 * tavern_spread,
+            Some(PelletQuery {
+                cast: query,
+                contacts,
+            }),
         )
         .map_err(FpsRuntimeError::Combat)?;
         let weapon_frame = combat_frame.weapon;
@@ -778,50 +831,37 @@ impl FpsRuntime {
 
         // Hitscan target selection and damage are complete on this fixed step.
         // The tracer below only animates from the muzzle to that fixed endpoint.
+        let pellet_traces = &mut buffers.pellet_traces;
+        pellet_traces.clear();
         let tracer = if weapon_frame.shot.is_some() {
             let muzzle = input.muzzle_position.unwrap_or(aim_ray.origin);
-            if !muzzle.x.is_finite() || !muzzle.y.is_finite() || !muzzle.z.is_finite() {
-                return Err(FpsRuntimeError::Combat(CombatError::InvalidMuzzlePosition));
+            pellet_traces.reserve(contacts.len());
+            for &contact in contacts.iter() {
+                pellet_traces.push(ShotTracer::from_contact(muzzle, contact)?);
             }
-            let direction = aim_ray.direction.normalized().map_err(|error| {
-                FpsRuntimeError::Combat(CombatError::Hitscan(match error {
-                    crate::ray::RayError::NonFiniteInput => {
-                        crate::hitscan::HitscanError::NonFiniteRay
-                    }
-                    crate::ray::RayError::ZeroDirection => {
-                        crate::hitscan::HitscanError::ZeroDirection
-                    }
-                }))
-            })?;
-            let max_distance = self.combat_profile.max_range;
-            let end = if let Some(impact) = first_target_impact {
-                impact.hit.point
+
+            // Keep one representative path for legacy consumers. With no
+            // target, show the inner pellet instead of inventing a centre hit.
+            let primary = if let Some(impact) = first_target_impact {
+                PelletContact::Target(impact.hit)
+            } else if let Some(&contact) = contacts.first() {
+                contact
             } else {
-                let distance = input
-                    .wall_distance
-                    .unwrap_or(max_distance)
-                    .min(max_distance);
-                Vec3::new(
-                    aim_ray.origin.x + direction.x * distance,
-                    aim_ray.origin.y + direction.y * distance,
-                    aim_ray.origin.z + direction.z * distance,
+                let direction = aim_ray.direction.normalized().map_err(|_| {
+                    FpsRuntimeError::Combat(CombatError::Hitscan(HitscanError::ZeroDirection))
+                })?;
+                PelletContact::resolve(
+                    AimRay {
+                        direction,
+                        ..aim_ray
+                    },
+                    None,
+                    input.wall_distance,
+                    self.combat_profile.max_range,
                 )
             };
-            let dx = end.x - muzzle.x;
-            let dy = end.y - muzzle.y;
-            let dz = end.z - muzzle.z;
-            let length_squared = dx * dx + dy * dy + dz * dz;
-            if !length_squared.is_finite() {
-                return Err(FpsRuntimeError::Combat(CombatError::InvalidMuzzlePosition));
-            }
-            let world_impact = input
-                .wall_distance
-                .is_some_and(|distance| distance <= max_distance);
-            (length_squared > 0.000001).then_some(ShotTracer {
-                muzzle,
-                end,
-                impact: first_target_impact.is_some() || world_impact,
-            })
+            let trace = ShotTracer::from_contact(muzzle, primary)?;
+            (trace.length_squared() > 0.000001).then_some(trace)
         } else {
             None
         };
@@ -837,7 +877,25 @@ impl FpsRuntime {
             // Reward precise aim without changing the hitbox or allowing
             // shots through cover: only the upper head zone receives the bonus.
             let base_damage = impact.damage;
-            let hit_damage = precision_headshot_damage(impact, enemy.hitbox());
+            let hitbox = enemy.hitbox();
+            let hit_damage = if contacts.is_empty() {
+                precision_headshot_damage(impact, hitbox)
+            } else {
+                // Only pellets in the precision zone earn the bonus. Apply
+                // their sum once so shields and kill feedback stay grouped.
+                contacts.iter().fold(0_u16, |sum, contact| match *contact {
+                    PelletContact::Target(hit) if hit.target_id == target_id => {
+                        sum.saturating_add(precision_headshot_damage(
+                            ShotImpact {
+                                hit,
+                                damage: shot_damage,
+                            },
+                            hitbox,
+                        ))
+                    }
+                    _ => sum,
+                })
+            };
             let impact = ShotImpact {
                 damage: hit_damage,
                 ..impact
@@ -1152,6 +1210,7 @@ impl FpsRuntime {
             adrenaline_intensity: self.adrenaline.intensity(),
             shot: first_target_impact,
             tracer,
+            pellet_traces: std::mem::take(pellet_traces),
             projectile_impacts,
             projectiles: self.enemy_projectiles.active().to_vec(),
             enemies: std::mem::take(enemy_frames),
@@ -2017,6 +2076,169 @@ mod tests {
         assert!(cooldown.shot.is_none());
         assert!(cooldown.damage.is_empty());
         assert!(cooldown.tracer.is_none());
+    }
+
+    fn jack(enemy_y: f32) -> FpsRuntime {
+        let mut game = runtime(Vec2::new(10.0, enemy_y));
+        game.replace_weapon(
+            WeaponState::new(crate::weapon::JACK_THE_RIPPER_GAMEPLAY_PROFILE, 6, 36).unwrap(),
+        );
+        game
+    }
+
+    #[test]
+    fn jack_partial_cover_clips_individual_paths_and_groups_damage() {
+        let map = open_collision();
+        let grid = GridCollision::new(20, 20, &map).unwrap();
+        let senses = [FpsEnemySense {
+            enemy_id: 7,
+            ..Default::default()
+        }];
+        let mut game = jack(13.0);
+        let mut buffers = FpsStepBuffers::default();
+        let mut tick = input(STEP, true, &senses, Some(1.0));
+        let muzzle = Vec3::new(10.2, 10.2, 0.5);
+        tick.muzzle_position = Some(muzzle);
+        tick.aim_ray_override = Some(AimRay {
+            origin: Vec3::new(10.0, 10.0, 0.8),
+            direction: Vec3::new(0.0, 1.0, 0.0),
+        });
+        let mut blocked = 0_u16;
+        let fired = game
+            .step_with_pellet_query(tick, grid, &mut buffers, |ray| {
+                if ray.direction.x >= 0.0 {
+                    blocked += 1;
+                    Ok(Some(1.0))
+                } else {
+                    Ok(None)
+                }
+            })
+            .unwrap();
+        assert!((1..10).contains(&blocked));
+        assert_eq!(fired.pellet_traces.len(), 10);
+        for trace in &fired.pellet_traces {
+            assert_eq!(trace.muzzle, muzzle);
+            assert!(trace.impact);
+            if trace.end.x >= 10.0 {
+                assert!(trace.end.y <= 11.0);
+            } else {
+                assert!(trace.end.y > 12.5);
+            }
+        }
+        assert_eq!(fired.damage.len(), 1);
+        assert_eq!(fired.damage[0].event.damage, (10 - blocked) * COMBAT.damage);
+        assert_eq!(fired.tracer.unwrap().end, fired.shot.unwrap().hit.point);
+        assert_eq!(fired.weapon.magazine, 5);
+        buffers.recycle(fired);
+        let held = game
+            .step_with_pellet_query(tick, grid, &mut buffers, |_| panic!("cooldown cast"))
+            .unwrap();
+        assert!(held.pellet_traces.is_empty());
+    }
+
+    #[test]
+    fn jack_only_counts_precision_for_pellets_inside_the_zone_and_lands_less_at_range() {
+        let map = open_collision();
+        let grid = GridCollision::new(20, 20, &map).unwrap();
+        let senses = [FpsEnemySense {
+            enemy_id: 7,
+            ..Default::default()
+        }];
+        let mut tick = input(STEP, true, &senses, None);
+        let mut game = jack(12.0);
+        let hitbox = game.enemies[0].hitbox();
+        let threshold = hitbox.center.z + 0.72 * hitbox.half_height;
+        tick.aim_ray_override = Some(AimRay {
+            origin: Vec3::new(10.0, 10.0, threshold),
+            direction: Vec3::new(0.0, 1.0, 0.0),
+        });
+        let close = game.step(tick, grid).unwrap();
+        let precise = close
+            .pellet_traces
+            .iter()
+            .filter(|t| t.end.z >= threshold)
+            .count() as u16;
+        assert!((1..10).contains(&precise));
+        assert_eq!(close.shot.unwrap().damage, 10 * COMBAT.damage);
+        assert_eq!(close.damage[0].event.damage, (10 + precise) * COMBAT.damage);
+        let far = jack(19.0).step(tick, grid).unwrap();
+        let landed = far.pellet_traces.iter().filter(|t| t.impact).count() as u16;
+        assert!((1..10).contains(&landed));
+        assert_eq!(far.shot.unwrap().damage, landed * COMBAT.damage);
+    }
+
+    #[test]
+    fn jack_scatter_follows_shots_and_status_even_on_a_vertical_ray() {
+        let map = open_collision();
+        let grid = GridCollision::new(20, 20, &map).unwrap();
+        let senses = [FpsEnemySense {
+            enemy_id: 7,
+            ..Default::default()
+        }];
+        let mut tick = input(STEP, true, &senses, None);
+        let origin = Vec3::new(10.0, 10.0, 0.8);
+        tick.aim_ray_override = Some(AimRay {
+            origin,
+            direction: Vec3::new(0.0, 0.0, 1.0),
+        });
+        let mut game = jack(13.0);
+        let mut hexed = game.clone();
+        hexed.player_status_effects.apply(EnemyStatusEffect::Hex);
+        let first = game.step(tick, grid).unwrap().pellet_traces;
+        let wider = hexed.step(tick, grid).unwrap().pellet_traces;
+        assert_eq!(first, jack(13.0).step(tick, grid).unwrap().pellet_traces);
+        assert_eq!(first.len(), 10);
+        let slope = |p: Vec3| (p.x - origin.x).hypot(p.y - origin.y) / (p.z - origin.z);
+        let mut previous = 0.0;
+        for (trace, wide) in first.iter().zip(&wider) {
+            assert!(!trace.impact && slope(trace.end) > previous);
+            previous = slope(trace.end);
+            assert!((slope(wide.end) - previous * 1.25).abs() < 1e-5);
+        }
+        assert!(previous <= crate::weapon::JACK_THE_RIPPER_GAMEPLAY_PROFILE.spread_radians);
+        for _ in 0..132 {
+            game.step(input(STEP, false, &senses, None), grid).unwrap();
+        }
+        let second = game.step(tick, grid).unwrap().pellet_traces;
+        assert_eq!(second.len(), 10);
+        assert!(first.iter().zip(second).all(|(a, b)| a.end != b.end));
+    }
+
+    #[test]
+    fn jack_query_failure_rolls_back_the_whole_step_and_other_slots_skip_queries() {
+        let map = open_collision();
+        let grid = GridCollision::new(20, 20, &map).unwrap();
+        let senses = [FpsEnemySense {
+            enemy_id: 7,
+            ..Default::default()
+        }];
+        let tick = input(STEP, true, &senses, None);
+        let mut game = jack(13.0);
+        let before = game.clone();
+        let mut buffers = FpsStepBuffers::default();
+        let mut calls = 0;
+        let result = game.step_with_pellet_query(tick, grid, &mut buffers, |_| {
+            calls += 1;
+            Ok((calls == 7).then_some(f32::NAN))
+        });
+        assert_eq!(
+            result,
+            Err(FpsRuntimeError::Combat(CombatError::Hitscan(
+                HitscanError::InvalidOcclusionDistance
+            )))
+        );
+        assert_eq!(game, before);
+        for profile in [
+            AK47_GAMEPLAY_PROFILE,
+            crate::weapon::SAIGA12_GAMEPLAY_PROFILE,
+        ] {
+            let mut other = runtime(Vec2::new(10.0, 13.0));
+            other.replace_weapon(WeaponState::new(profile, 2, 8).unwrap());
+            let fired = other
+                .step_with_pellet_query(tick, grid, &mut buffers, |_| panic!("legacy cast"))
+                .unwrap();
+            assert!(fired.pellet_traces.is_empty() && fired.shot.is_some());
+        }
     }
 
     #[test]

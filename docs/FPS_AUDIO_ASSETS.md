@@ -14,6 +14,28 @@ The source recording is CC0. The bundled WAV-in-Base64 source files remain immut
 
 The four approved AK recordings, the Saiga-12 report, the reload and mechanism recordings, and six CC0 stone footstep recordings are required for the active mixer. A missing, corrupt, or undecodable active take disables only the Rust FPS audio path and logs a diagnostic; it is not replaced by synthesized playback. Casing assets remain packaged for attribution and do not participate in mixer initialization or playback.
 
+## Dzek audio
+
+The project owner supplied two MP3 files for **Джек Потрошитель** on 2026-12-15. Credits follow the embedded artist tags and are also shown in About. See the [Sound Effects Factory license](https://soundeffectsfactory.com/license) and [terms](https://soundeffectsfactory.com/terms). The source recordings are outside the repository and have separate terms from the CC0 banks above.
+
+| Owner-supplied source | Artist | SHA-256 |
+| --- | --- | --- |
+| `Shotgun Shoot and Reload-(SoundEffectsFactory.com)_.mp3` | SoundEffectsFactory | `7e0bc4be335f40b777a0fed814ad01d63b12b739f9c5a028742a3bee0f27548c` |
+| `Shotgun Pumps-(SoundEffectsFactory.com)_.mp3` | SoundEffectsFactory / jeseid77 | `b8552e7d5c8c49cb1c1bf2207a865d87409f233864065344fc0ae5a8d97496e2` |
+
+The owner requested a new mix for this slot on 2026-12-15. It also uses a layer from the [Kobrakon47 CC0 recording](https://freesound.org/people/Kobrakon47/sounds/569309/) already in the project. The decoded MP3 SHA-256 is `80d8ee2ee949df95a55a503146f0bb767c23ff6dc82ba40d3cd2388632b4b63b`. The source assets and playback settings for all other slots stay unchanged.
+
+Run `python3 tools/pack_dzek_audio.py /path/to/attachments` with both MP3s in that directory. The packer checks all three input hashes. It was tested with NumPy 2.3.5, SciPy 1.17.0 and FFmpeg 7.1.6. The output `rust/crates/dungeon-audio-android/assets/jack_the_ripper.ogg` contains ten stereo clips at 48 kHz in Vorbis quality 7, then 50 ms of padding. The packer is only for rebuilding the asset.
+
+| Time in bank (s) | Clips | Source and processing |
+| --- | --- | --- |
+| 0–3.12 | 3 reports × 1.04 s | Attack cut from 0.019–0.390 s of Shoot and Reload, layered with the CC0 recording, filtered noise and a short synthesized low transient. Each take has its own envelope, resampling ratio and texture. |
+| 3.12–5.28 | 3 pump cues × 0.72 s | Three pairs from Pumps near 0.41/0.72, 3.31/3.61 and 4.30/4.61 s. Slower layers and contact accents near 2.29/2.52 s add weight. Both stops align with the animation at about 225 and 495 ms. |
+| 5.28–5.56 | 1 insert × 0.28 s | Filtered 2.180–2.415 s cut from Pumps with a short fade. |
+| 5.56–8.68 | 3 room returns × 1.04 s | Stereo early reflections and a diffuse tail generated offline for a corridor, a small room and a hall. The runtime selects one return using the existing acoustic grid. Outdoors the direct report plays alone. |
+
+Kira decodes the bank once. Each cue shares the same PCM buffer. The game selects different consecutive takes for fire and pump independently. The transition to the Pump clip and each completed ammo transfer trigger their own sounds. An interrupted reload cannot produce an extra insert. Only the new mix has these room returns. The AK and Saiga playback notes below refer to those slots.
+
 ## Rust audio runtime extension
 
 The user explicitly requested a more realistic, Rust-only FPS audio mix on 2026-12-11. This authorizes *runtime playback processing* of the approved CC0 recordings while preserving the source files themselves:

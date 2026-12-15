@@ -196,6 +196,7 @@ public final class RustFpsScene extends PixelScene {
         }
     }
     private RenderedTextBlock interactionLabel;
+    private RenderedTextBlock jackReadout;
     // Noosa system font supports Cyrillic and other scripts; the GPU HUD font is ASCII only.
     private final RenderedTextBlock[] overlayLabels = new RenderedTextBlock[8];
     private final RenderedTextBlock[] packLabels = new RenderedTextBlock[FpsHudLayout.PackLayout.MAX_ROWS + 2];
@@ -833,6 +834,11 @@ public final class RustFpsScene extends PixelScene {
         interactionLabel.hardlight(0xE6D9C2);
         interactionLabel.camera = Camera.main;
         add(interactionLabel);
+        jackReadout = PixelScene.renderTextBlock("", 6);
+        jackReadout.camera = Camera.main;
+        jackReadout.hardlight(0xEDC191);
+        jackReadout.visible = false;
+        add(jackReadout);
         for (int i = 0; i < overlayLabels.length; i++) {
             RenderedTextBlock label = PixelScene.renderTextBlock("", 5);
             label.camera = Camera.main;
@@ -2629,7 +2635,7 @@ public final class RustFpsScene extends PixelScene {
                             activeLevelSnapshot.height, activeLevelSnapshot.solid);
                 }
                 audio.updateFrame((int)state[RustFpsBridge.EVENT_FLAGS],
-                        (int)state[RustFpsBridge.PISTOL_AUDIO_FLAGS],
+                        (int)state[RustFpsBridge.EXTRA_AUDIO_FLAGS],
                         state[RustFpsBridge.PLAYER_X],
                         state[RustFpsBridge.PLAYER_Y],
                         state[RustFpsBridge.PLAYER_YAW]);
@@ -3438,6 +3444,7 @@ public final class RustFpsScene extends PixelScene {
         @Override
         public void draw() {
             hideOverlayLabels();
+            jackReadout.visible = false;
             if (bridge == null) {
                 return;
             }
@@ -3715,6 +3722,30 @@ public final class RustFpsScene extends PixelScene {
                     .append((int)Math.ceil(remainingSeconds)).append('s');
         }
 
+        private int lastJackMagazine = -1, lastJackReserve = -1;
+        private float lastJackWidth;
+
+        // A separate Noosa line keeps the Cyrillic name and ammo together.
+        // Measure only after an ammo or viewport change, including on 4:3.
+        private void showJackAmmo(int magazine, int reserve, float left, float centreY,
+                                  float availableWidth, float lineHeight) {
+            float w = Camera.main.width;
+            float h = Camera.main.height;
+            if (magazine != lastJackMagazine || reserve != lastJackReserve
+                    || lastJackWidth != w * availableWidth) {
+                lastJackMagazine = magazine;
+                lastJackReserve = reserve;
+                lastJackWidth = w * availableWidth;
+                jackReadout.text("Джек Потрошитель  " + magazine + "/" + reserve);
+                jackReadout.zoom(1f);
+                float scale = Math.min(lastJackWidth / Math.max(1f, jackReadout.width()),
+                        lineHeight * h / Math.max(1f, jackReadout.height()));
+                jackReadout.zoom(scale);
+                jackReadout.setPos(left * w, centreY * h - jackReadout.height() * 0.5f);
+            }
+            jackReadout.visible = true;
+        }
+
         private int lastFps = -1;
         private String fpsText = "";
 
@@ -3790,19 +3821,25 @@ public final class RustFpsScene extends PixelScene {
             drawLabel(batch, font, "HP " + hp + "/" + maxHp, textX, plateY + plateH * 0.82f,
                     readoutWidth, Align.left);
             int reserve = (int)state[RustFpsBridge.RESERVE_AMMO];
-            String weaponName;
-            switch ((int)state[RustFpsBridge.ACTIVE_WEAPON]) {
-                case 1: weaponName = "SAIGA-12"; break;
-                case 2: weaponName = "PM"; break;
-                case 3: weaponName = "DESERT EAGLE"; break;
-                case 4: weaponName = "MK14 EBR"; break;
-                default: weaponName = "AK-102"; break;
-            }
-            String ammo = weaponName
-                    + " " + magazine + "/" + (reserve >= 65_000 ? "INF" : Integer.toString(reserve));
             font.getData().setScale(uiScale * 0.80f);
-            font.setColor(0.84f, 0.75f, 0.54f, 1.0f);
-            drawLabel(batch, font, ammo, textX, plateY + plateH * 0.47f, readoutWidth, Align.left);
+            if ((int)state[RustFpsBridge.ACTIVE_WEAPON] == RustFpsBridge.JACK_THE_RIPPER) {
+                showJackAmmo(magazine, reserve, textX / width,
+                        1f - (plateY + plateH * 0.36f) / height,
+                        readoutWidth / width, plateH * 0.23f / height);
+            } else {
+                String weaponName;
+                switch ((int)state[RustFpsBridge.ACTIVE_WEAPON]) {
+                    case 1: weaponName = "SAIGA-12"; break;
+                    case 2: weaponName = "PM"; break;
+                    case 3: weaponName = "DESERT EAGLE"; break;
+                    case 4: weaponName = "MK14 EBR"; break;
+                    default: weaponName = "AK-102"; break;
+                }
+                String ammo = weaponName
+                        + " " + magazine + "/" + (reserve >= 65_000 ? "INF" : Integer.toString(reserve));
+                font.setColor(0.84f, 0.75f, 0.54f, 1.0f);
+                drawLabel(batch, font, ammo, textX, plateY + plateH * 0.47f, readoutWidth, Align.left);
+            }
 
             StringBuilder activeDebuffs = new StringBuilder();
             appendDebuffLabel(activeDebuffs, state[RustFpsBridge.STATUS_WEAKNESS_SECONDS], "WEAK");

@@ -27,6 +27,7 @@ use kira::{
     AudioManager, AudioManagerSettings, DefaultBackend, Tween,
 };
 
+use crate::jack::{JackBank, FIRE};
 use crate::vehicle_audio::{VehicleAudio, VehicleFrame};
 
 static ANDROID_CONTEXT: OnceLock<GlobalRef> = OnceLock::new();
@@ -67,6 +68,7 @@ struct WeaponAudioEngine {
     shot_rng: u32,
     magazine_release: StaticSoundData,
     saiga_shot: StaticSoundData,
+    jack: JackBank,
     footsteps: Vec<StaticSoundData>,
     live_cues: [Option<StaticSoundData>; Cue::ALL.len()],
     footstep_rng: u32,
@@ -88,6 +90,7 @@ impl WeaponAudioEngine {
             .into_iter()
             .map(decode_sound)
             .collect::<Result<Vec<_>, _>>()?;
+        let jack = JackBank::decode()?;
         let ak_game_shots = shots.iter().map(prepare_ak_game_sound).collect();
         let magazine_release = decode_sound(reload_bytes)?;
         let ak47_mechanical = decode_sound(mechanical_click_bytes)?;
@@ -167,6 +170,7 @@ impl WeaponAudioEngine {
             shot_rng: 0xA341_316C,
             magazine_release,
             saiga_shot,
+            jack,
             footsteps,
             live_cues: Default::default(),
             footstep_rng: 0xF007_5700,
@@ -308,6 +312,18 @@ impl WeaponAudioEngine {
         let now = Instant::now();
         self.transient_emitters
             .retain(|emitter| emitter.expires_at > now);
+
+        let (jack, flags) = crate::split_jack_events(flags);
+        if jack != 0 {
+            let room = if jack & FIRE != 0 {
+                self.listener_room(pose).kind
+            } else {
+                RoomKind::Outdoor
+            };
+            self.jack.emit(jack, room, |voice| {
+                let _ = self.local_report_track.play(voice);
+            });
+        }
 
         // These flags are edge-triggered by the Rust fixed-step simulation.
         // The listener pose is also refreshed independently on every FPS frame.
