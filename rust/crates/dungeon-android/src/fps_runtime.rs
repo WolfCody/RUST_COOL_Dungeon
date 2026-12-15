@@ -6702,7 +6702,8 @@ mod tests {
         }
         session.rebuild_world_mesh().unwrap();
         for (i, &cell) in cells.iter().enumerate() {
-            let seed = (session.world_seed as u64) ^ (cell as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+            let seed =
+                (session.world_seed as u64) ^ (cell as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
             let mut panel = FracturedPanel::new(seed);
             if i % 2 == 0 {
                 for row in 0..12 {
@@ -6726,7 +6727,10 @@ mod tests {
         assert_eq!(session.fracture_save_data(), saved);
         assert_eq!(session.fracture_mesh_data(), mesh);
         for (i, cell) in cells.into_iter().enumerate() {
-            assert_eq!(session.fractured_doors[&cell].fracture().cleared(), i % 2 == 0);
+            assert_eq!(
+                session.fractured_doors[&cell].fracture().cleared(),
+                i % 2 == 0
+            );
         }
     }
 
