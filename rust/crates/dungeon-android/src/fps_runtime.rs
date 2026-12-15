@@ -233,7 +233,8 @@ const LIFT_ACTION_INDEX: usize = PARRY_STATUS_INDEX + 1;
 const LIFT_HEIGHT_INDEX: usize = LIFT_ACTION_INDEX + 1;
 const LIFT_GATE: usize = LIFT_HEIGHT_INDEX + 1;
 const COUNTER_STREAK: usize = LIFT_GATE + 1;
-const DEBRIS_COUNT: usize = COUNTER_STREAK + 1;
+const PISTOL_AUDIO_FLAGS_INDEX: usize = COUNTER_STREAK + 1;
+const DEBRIS_COUNT: usize = PISTOL_AUDIO_FLAGS_INDEX + 1;
 const DEBRIS_START: usize = DEBRIS_COUNT + 1;
 const OUTPUT_FLOATS: usize = DEBRIS_START + DEBRIS_CAPACITY * DEBRIS_STRIDE;
 
@@ -281,6 +282,21 @@ const EVENT_PERFECT_COUNTER: u32 = 1 << 19;
 const EVENT_MK14_SHOT: u32 = 1024;
 const EVENT_WEAPON_SWITCH: u32 = 2048;
 const EVENT_MK14_RELOAD_END: u32 = 1 << 22;
+// Separate snapshot field: Java forwards these six bits above the legacy mask.
+const PISTOL_PM_SHOT: u32 = 1;
+const PISTOL_DE_SHOT: u32 = 2;
+const PISTOL_DE_LAST: u32 = 4;
+const PISTOL_PM_RELOAD: u32 = 8;
+const PISTOL_DE_RELOAD: u32 = 16;
+const PISTOL_DE_IMPACT: u32 = 32;
+
+fn pistol_reload_flag(weapon: ViewmodelKind) -> u32 {
+    match weapon {
+        ViewmodelKind::Makarov => PISTOL_PM_RELOAD,
+        ViewmodelKind::DesertEagle => PISTOL_DE_RELOAD,
+        _ => 0,
+    }
+}
 const MAGAZINE_INSERT_PROGRESS: f32 = 0.52;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -478,6 +494,7 @@ struct AndroidFpsSession {
     shell_casings: Vec<ShellCasing>,
     footstep_remaining: f32,
     frame_event_flags: u32,
+    pistol_audio_flags: u32,
     last_reload_progress: f32,
     bolt_cycle_remaining: f32,
     muzzle_flash_remaining: f32,
@@ -1026,6 +1043,7 @@ impl AndroidFpsSession {
             shell_casings: Vec::with_capacity(MAX_RENDERED_CASINGS),
             footstep_remaining: 0.08,
             frame_event_flags: 0,
+            pistol_audio_flags: 0,
             last_reload_progress: 0.0,
             bolt_cycle_remaining: 0.0,
             muzzle_flash_remaining: 0.0,
@@ -1074,8 +1092,10 @@ impl AndroidFpsSession {
 
     fn switch_weapon(&mut self) {
         let previous_events = self.frame_event_flags;
+        let previous_pistol_audio = self.pistol_audio_flags;
         self.select_weapon(self.active_weapon.next());
         self.frame_event_flags |= previous_events | EVENT_WEAPON_SWITCH;
+        self.pistol_audio_flags |= previous_pistol_audio;
     }
 
     fn select_weapon(&mut self, kind: ViewmodelKind) {
@@ -1096,6 +1116,7 @@ impl AndroidFpsSession {
         self.pending_reload = false;
         self.last_reload_progress = 0.0;
         self.frame_event_flags = 0;
+        self.pistol_audio_flags = 0;
     }
 
     /// Read the Rust controller's current forward tile without changing the
@@ -1931,6 +1952,7 @@ impl AndroidFpsSession {
             self.last_step_count = 0.0;
             self.dropped_seconds = 0.0;
             self.frame_event_flags = 0;
+            self.pistol_audio_flags = 0;
             self.frame_landing = None;
             return Ok(());
         }
@@ -1971,6 +1993,7 @@ impl AndroidFpsSession {
         // Flags represent events emitted by this render frame, not state that
         // can be replayed when the next frame performs no fixed tick.
         self.frame_event_flags = 0;
+        self.pistol_audio_flags = 0;
         self.frame_landing = None;
         if advance.fixed_steps == 0 {
             self.pending_look_x = accumulated_look_x;
@@ -1987,6 +2010,7 @@ impl AndroidFpsSession {
             // Rust accepts or rejects reloads; these flags are presentation events only.
             if self.runtime.start_reload().is_ok() {
                 self.frame_event_flags |= EVENT_RELOAD_STARTED;
+                self.pistol_audio_flags |= pistol_reload_flag(self.active_weapon);
                 self.last_reload_progress = 0.0;
             }
             self.pending_reload = false;
@@ -2162,6 +2186,17 @@ impl AndroidFpsSession {
                     ViewmodelKind::Mk14 => EVENT_MK14_SHOT,
                     _ => EVENT_SHOT,
                 };
+                self.pistol_audio_flags |= match self.active_weapon {
+                    ViewmodelKind::Makarov => PISTOL_PM_SHOT,
+                    ViewmodelKind::DesertEagle if shot.magazine_after == 0 => PISTOL_DE_LAST,
+                    ViewmodelKind::DesertEagle => PISTOL_DE_SHOT,
+                    _ => 0,
+                };
+                if self.active_weapon == ViewmodelKind::DesertEagle
+                    && frame.tracer.is_some_and(|trace| trace.impact)
+                {
+                    self.pistol_audio_flags |= PISTOL_DE_IMPACT;
+                }
                 self.casing_events.push((
                     if self.active_weapon == ViewmodelKind::Saiga12 {
                         0.205
@@ -2246,9 +2281,11 @@ impl AndroidFpsSession {
                 && frame.weapon.reload_progress >= MAGAZINE_INSERT_PROGRESS
             {
                 self.frame_event_flags |= EVENT_MAGAZINE_INSERTED;
+                self.pistol_audio_flags |= pistol_reload_flag(self.active_weapon);
             }
             if frame.weapon.reload_finished {
                 self.frame_event_flags |= EVENT_BOLT_RELEASED;
+                self.pistol_audio_flags |= pistol_reload_flag(self.active_weapon);
                 if self.active_weapon == ViewmodelKind::Mk14 {
                     self.frame_event_flags |= EVENT_MK14_RELOAD_END;
                 }
@@ -2530,6 +2567,7 @@ impl AndroidFpsSession {
             0.
         };
         snapshot[COUNTER_STREAK] = self.runtime.counter_streak() as f32;
+        snapshot[PISTOL_AUDIO_FLAGS_INDEX] = self.pistol_audio_flags as f32;
         snapshot[LIFT_ACTION_INDEX] = self.lift_action() as f32;
         if let Some(ride) = &self.ride {
             snapshot[LIFT_HEIGHT_INDEX] = ride.platform(self.interpolation_alpha);
@@ -7202,8 +7240,9 @@ mod tests {
         assert_eq!(WEAPON_GEOMETRY_REVISION_INDEX, 3_029);
         assert_eq!(FLASHLIGHT_ORIGIN, 3_035);
         assert_eq!(FLASHLIGHT_RANGE, 3_038);
-        assert_eq!(DEBRIS_COUNT, 3_048);
-        assert_eq!(OUTPUT_FLOATS, 3_193);
+        assert_eq!(PISTOL_AUDIO_FLAGS_INDEX, 3_048);
+        assert_eq!(DEBRIS_COUNT, 3_049);
+        assert_eq!(OUTPUT_FLOATS, 3_194);
     }
 
     #[test]
@@ -7317,8 +7356,9 @@ mod tests {
         assert_eq!(WEAPON_GEOMETRY_REVISION_INDEX, 3_029);
         assert_eq!(FLASHLIGHT_ORIGIN, 3_035);
         assert_eq!(FLASHLIGHT_RANGE, 3_038);
-        assert_eq!(DEBRIS_COUNT, 3_048);
-        assert_eq!(OUTPUT_FLOATS, 3_193);
+        assert_eq!(PISTOL_AUDIO_FLAGS_INDEX, 3_048);
+        assert_eq!(DEBRIS_COUNT, 3_049);
+        assert_eq!(OUTPUT_FLOATS, 3_194);
     }
 
     #[test]
@@ -7529,6 +7569,39 @@ mod tests {
         assert!(casing.bounces > 0, "the casing must bounce from the floor");
         assert!(casing.remaining < CASING_LIFETIME_SECONDS);
         assert_eq!(casing.kind, 0.0);
+    }
+
+    #[test]
+    fn pistol_report_identity_survives_weapon_switch_and_clears_next_frame() {
+        for (weapon, expected) in [
+            (ViewmodelKind::Makarov, PISTOL_PM_SHOT),
+            (ViewmodelKind::DesertEagle, PISTOL_DE_SHOT),
+        ] {
+            let mut session = test_session();
+            session.select_weapon(weapon);
+            let controls = FrameControls {
+                move_forward: 0.0,
+                move_right: 0.0,
+                look_x: 0.0,
+                look_y: 0.0,
+                sprint: false,
+                trigger_held: true,
+            };
+            session
+                .step(1.0 / SIMULATION_HZ as f64, controls, false, false)
+                .unwrap();
+            assert_eq!(
+                session.state_snapshot()[PISTOL_AUDIO_FLAGS_INDEX] as u32 & !PISTOL_DE_IMPACT,
+                expected
+            );
+            session.switch_weapon();
+            assert_eq!(
+                session.state_snapshot()[PISTOL_AUDIO_FLAGS_INDEX] as u32 & !PISTOL_DE_IMPACT,
+                expected
+            );
+            session.step(0.0, controls, false, false).unwrap();
+            assert_eq!(session.state_snapshot()[PISTOL_AUDIO_FLAGS_INDEX], 0.0);
+        }
     }
 
     #[test]

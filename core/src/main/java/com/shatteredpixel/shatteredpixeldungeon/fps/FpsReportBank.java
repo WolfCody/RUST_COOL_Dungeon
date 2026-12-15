@@ -27,16 +27,38 @@ public final class FpsReportBank {
             "44969fffe7044ba2a19b73aaf2228c3f662c9eb79b91a870a1eeba3642019807"
     };
 
+    public static final String PISTOL_ASSET_PATH = "fps_audio/pistol_audio_bank.zip";
+    private static final String[] PISTOL_NAMES = {
+        "pm_report.wav", "pm_reload.wav", "desert_eagle_report.wav",
+        "desert_eagle_report_alt.wav", "desert_eagle_last_round.wav", "desert_eagle_slide_release.wav"
+    };
+    private static final String[] PISTOL_SHA256 = {
+        "e5afbf1d582748fd5eee5b6ba21849a76960f75d517f5a8a3d161fbce51419fb",
+        "2d4574dfcee905fa333ece8d4b4a4969dd469d7a998a10c60e7ae34169e913fd",
+        "834345212f23b71bbdc1f096d3f4dbf14799bead64b22c8df2fd6335a04c3fa6",
+        "be1a462060cc0a51f7028a10cc8534f26183d142c18aa77ccfa809d66d8efb34",
+        "8cd7da5b4eeae2fed7e936c69b9cac505dc36d8ea018d38fb2f809798842c17e",
+        "1c8c98eac810eedc42586e4e2c9956f23dc7b685c62848eca36122fe8fa71821"
+    };
+
     private FpsReportBank() {}
 
     public static byte[][] read(InputStream input) throws IOException {
-        byte[][] reports = new byte[NAMES.length][];
+        return readBank(input, NAMES, SHA256);
+    }
+
+    public static byte[][] readPistols(InputStream input) throws IOException {
+        return readBank(input, PISTOL_NAMES, PISTOL_SHA256);
+    }
+
+    private static byte[][] readBank(InputStream input, String[] names, String[] hashes) throws IOException {
+        byte[][] reports = new byte[names.length][];
         boolean manifestSeen = false;
         try (ZipInputStream zip = new ZipInputStream(input)) {
             ZipEntry entry;
             byte[] buffer = new byte[8192];
             while ((entry = zip.getNextEntry()) != null) {
-                int index = Arrays.asList(NAMES).indexOf(entry.getName());
+                int index = Arrays.asList(names).indexOf(entry.getName());
                 boolean manifest = "manifest.json".equals(entry.getName());
                 if (entry.isDirectory() || (!manifest && index < 0)
                         || (manifest && manifestSeen) || (!manifest && reports[index] != null)) {
@@ -55,7 +77,7 @@ public final class FpsReportBank {
                     manifestSeen = true;
                 } else {
                     byte[] report = bytes.toByteArray();
-                    if (!SHA256[index].equals(sha256(report))) {
+                    if (!hashes[index].equals(sha256(report))) {
                         throw new IOException("Recording checksum mismatch: " + entry.getName());
                     }
                     reports[index] = report;
@@ -63,7 +85,7 @@ public final class FpsReportBank {
             }
         }
         for (int i = 0; i < reports.length; i++) {
-            if (reports[i] == null) throw new IOException("Missing recording: " + NAMES[i]);
+            if (reports[i] == null) throw new IOException("Missing recording: " + names[i]);
         }
         if (!manifestSeen) throw new IOException("Missing bank provenance manifest");
         return reports;
