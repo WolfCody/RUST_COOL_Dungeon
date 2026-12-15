@@ -21,6 +21,8 @@
 
 package com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs;
 
+import com.shatteredpixel.shatteredpixeldungeon.windows.WndQuest;
+import com.shatteredpixel.shatteredpixeldungeon.scenes.RustFpsScene;
 import com.shatteredpixel.shatteredpixeldungeon.Badges;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.Statistics;
@@ -115,7 +117,7 @@ public class RatKing extends NPC {
 
 	@Override
 	public boolean interact(Char c) {
-		sprite.turnTo( pos, c.pos );
+		if (sprite != null) sprite.turnTo( pos, c.pos );
 
 		if (c != Dungeon.hero){
 			return super.interact(c);
@@ -124,11 +126,11 @@ public class RatKing extends NPC {
 		KingsCrown crown = Dungeon.hero.belongings.getItem(KingsCrown.class);
 		if (state == SLEEPING) {
 			notice();
-			yell( Messages.get(this, "not_sleeping") );
+			sayDialogue( Messages.get(this, "not_sleeping") );
 			state = WANDERING;
 		} else if (crown != null){
 			if (Dungeon.hero.belongings.armor() == null){
-				yell( Messages.get(RatKing.class, "crown_clothes") );
+				sayDialogue( Messages.get(RatKing.class, "crown_clothes") );
 			} else {
 				Badges.validateRatmogrify();
 				Game.runOnRenderThread(new Callback() {
@@ -147,12 +149,12 @@ public class RatKing extends NPC {
 								if (index == 0){
 									crown.upgradeArmor(Dungeon.hero, Dungeon.hero.belongings.armor(), new Ratmogrify());
 									Statistics.qualifiedForRandomVictoryBadge = false;
-									((RatKingSprite)sprite).resetAnims();
-									yell(Messages.get(RatKing.class, "crown_thankyou"));
+									if (sprite instanceof RatKingSprite) ((RatKingSprite)sprite).resetAnims();
+									sayDialogue(Messages.get(RatKing.class, "crown_thankyou"));
 								} else if (index == 1) {
 									GameScene.show(new WndInfoArmorAbility(Dungeon.hero.heroClass, new Ratmogrify()));
 								} else {
-									yell(Messages.get(RatKing.class, "crown_fine"));
+									sayDialogue(Messages.get(RatKing.class, "crown_fine"));
 								}
 							}
 						});
@@ -160,13 +162,21 @@ public class RatKing extends NPC {
 				});
 			}
 		} else if (Dungeon.hero.armorAbility instanceof Ratmogrify) {
-			yell( Messages.get(RatKing.class, "crown_after") );
+			sayDialogue( Messages.get(RatKing.class, "crown_after") );
 		} else {
-			yell( Messages.get(this, "what_is_it") );
+			sayDialogue( Messages.get(this, "what_is_it") );
 		}
 		return true;
 	}
 	
+	private void sayDialogue(String text) {
+		if (RustFpsScene.isCampaignDialogueOpen()) {
+			GameScene.show(new WndQuest(this, text));
+		} else {
+			yell(text);
+		}
+	}
+
 	@Override
 	public String description() {
 		if (Dungeon.hero != null && Dungeon.hero.armorAbility instanceof Ratmogrify){

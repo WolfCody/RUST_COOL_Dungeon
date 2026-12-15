@@ -1,0 +1,303 @@
+package com.shatteredpixel.shatteredpixeldungeon.scenes;
+
+import com.shatteredpixel.shatteredpixeldungeon.*;
+import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.*;
+import com.shatteredpixel.shatteredpixeldungeon.fps.FpsLevelSnapshot;
+import com.shatteredpixel.shatteredpixeldungeon.items.*;
+import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
+import com.shatteredpixel.shatteredpixeldungeon.ui.Window;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
+import com.shatteredpixel.shatteredpixeldungeon.windows.*;
+import com.watabou.noosa.*;
+import java.lang.reflect.*;
+import java.util.*;
+import java.nio.file.Path;
+import com.badlogic.gdx.Application;
+import com.badlogic.gdx.Files;
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.backends.headless.HeadlessFiles;
+import com.badlogic.gdx.backends.headless.HeadlessPreferences;
+import com.badlogic.gdx.backends.headless.mock.graphics.MockGraphics;
+import com.badlogic.gdx.backends.headless.mock.input.MockInput;
+import com.badlogic.gdx.files.FileHandle;
+import com.badlogic.gdx.graphics.GL20;
+import com.badlogic.gdx.graphics.g2d.BitmapFont;
+import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator;
+import com.badlogic.gdx.utils.GdxNativesLoader;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroClass;
+import com.watabou.input.InputHandler;
+import com.watabou.noosa.audio.Music;
+import com.watabou.noosa.audio.Sample;
+import com.watabou.utils.FileUtils;
+import com.watabou.utils.GameSettings;
+import com.watabou.utils.PlatformSupport;
+
+public final class FpsCampaignDialogueTest {
+    static ArrayDeque<Runnable> queued=new ArrayDeque<>();
+    static void check(boolean b,String why){if(!b)throw new AssertionError(why);}
+    static Field field(Class<?> cls,String n)throws Exception{
+        Field f=cls.getDeclaredField(n);f.setAccessible(true);return f;
+    }
+    static Method method(Class<?> cls,String n,Class<?>...params)throws Exception{
+        Method m=cls.getDeclaredMethod(n,params);m.setAccessible(true);return m;
+    }
+    static void drain(){while(!queued.isEmpty())queued.removeFirst().run();}
+    static void boot(String data)throws Exception{
+        Path dir=Path.of(data).toAbsolutePath();
+        GdxNativesLoader.load();
+        Files files=new HeadlessFiles();
+        Gdx.files=(Files)Proxy.newProxyInstance(FpsCampaignDialogueTest.class.getClassLoader(),
+                new Class<?>[]{Files.class}, (x,m,a)->m.getName().equals("internal")
+                        ? new FileHandle("core/src/main/assets/"+a[0]) : m.invoke(files,a));
+        HeadlessPreferences prefs=new HeadlessPreferences(new FileHandle(dir.resolve("prefs").toFile()));
+        GameSettings.set(prefs);
+        Gdx.app=(Application)Proxy.newProxyInstance(FpsCampaignDialogueTest.class.getClassLoader(),
+                new Class<?>[]{Application.class}, (x,m,a)->{
+                    switch(m.getName()){
+                        case "getType": return Application.ApplicationType.HeadlessDesktop;
+                        case "getPreferences": return prefs;
+                        case "getFiles": return Gdx.files;
+                        case "getVersion": return 0;
+                        case "hashCode": return System.identityHashCode(x);
+                        case "equals": return x == a[0];
+                        case "getJavaHeap": case "getNativeHeap": return 0L;
+                        case "postRunnable": queued.add((Runnable)a[0]); return null;
+                        case "error": if (a.length>2 && a[2] instanceof Throwable)
+                            ((Throwable)a[2]).printStackTrace();
+                            return null;
+                        default: return null;
+                    }
+                });
+        Game.version="4.0.3-INDEV";
+        Game.versionCode=934;
+        Sample.INSTANCE.enable(false);
+        Music.INSTANCE.enable(false);
+        FileUtils.setDefaultFileProperties(Files.FileType.Absolute,dir.toString()+"/");
+        Gdx.input=new MockInput();
+        Gdx.graphics=new MockGraphics(){
+            public int getWidth(){return 960;}
+            public int getHeight(){return 540;}
+            public int getBackBufferWidth(){return 960;}
+            public int getBackBufferHeight(){return 540;}
+        };
+        Gdx.gl=Gdx.gl20=(GL20)Proxy.newProxyInstance(GL20.class.getClassLoader(),new Class<?>[]{GL20.class},(x,m,a)->{
+            if(m.getName().equals("glGetString"))return "";
+            if(m.getReturnType()==int.class)return 1;
+            if(m.getReturnType()==boolean.class)return false;
+            if(m.getReturnType()==String.class)return "";
+            return null;
+        });
+        new Game(null,new PlatformSupport(){
+            BitmapFont font;
+            public void updateDisplaySize(){}
+            public void updateSystemUI(){}
+            public boolean connectedToUnmeteredNetwork(){return true;}
+            public boolean supportsVibration(){return false;}
+            public void setupFontGenerators(int pageSize,boolean systemFont){}
+            protected FreeTypeFontGenerator getGeneratorForString(String input){return null;}
+            public String[] splitforTextBlock(String t,boolean m){return t.split("(?<= )|(?= )");}
+            public BitmapFont getFont(int s,String t,boolean flip,boolean border){
+                if(font==null)font=new BitmapFont(true);
+                font.getData().setScale(Math.max(s,1)/15f);
+                return font;
+            }
+        });
+        Game.width=960;Game.height=540;Game.inputHandler=new InputHandler(Gdx.input);
+        field(Game.class,"requestedReset").setBoolean(field(Game.class,"instance").get(null),false);
+        GamesInProgress.curSlot=1;GamesInProgress.selectedClass=HeroClass.ROGUE;
+        InterlevelScene.mode=InterlevelScene.Mode.NONE;
+    }
+    @SuppressWarnings("unchecked")
+    static List<Gizmo> members(Group g) throws Exception {
+        return (List<Gizmo>)field(Group.class,"members").get(g);
+    }
+
+    static Object game() throws Exception { return field(Game.class, "instance").get(null); }
+    static void scene(Scene scene) throws Exception { field(Game.class, "scene").set(game(), scene); }
+    static void initFloor(int depth, long seed) {
+        Actor.clear();
+        Dungeon.seed=seed;
+        Dungeon.init();
+        Dungeon.depth=depth;
+        Dungeon.level=Dungeon.newLevel();
+        Dungeon.hero.pos=Dungeon.level.entrance();
+        Actor.init();
+        Dungeon.observe();
+    }
+    static <T extends Mob> T mob(Class<T> cl) {
+        for(Mob m:Dungeon.level.mobs) if(cl.isInstance(m)) return cl.cast(m);
+        return null;
+    }
+    static void adjacent(Mob mob) {
+        Level level=Dungeon.level;
+        for(int pos:new int[]{mob.pos-level.width(),mob.pos-1,mob.pos+1,mob.pos+level.width()}) {
+            if(level.insideMap(pos)&&!level.solid[pos]&&!level.pit[pos]&&level.findMob(pos)==null&&level.adjacent(pos,mob.pos)){
+                Dungeon.hero.pos=pos;
+                Dungeon.observe();
+                return;
+            }
+        }
+        throw new AssertionError("no adjacent position");
+    }
+    static <T extends Window> T window(RustFpsScene fps,Class<T> type) throws Exception {
+        for(Gizmo g: members(fps)) if(type.isInstance(g)) return type.cast(g);
+        throw new AssertionError("no "+type.getSimpleName());
+    }
+    static void close(RustFpsScene fps,Window win) throws Exception {
+        win.hide(); drain();
+        Method update=method(RustFpsScene.class,"updateCampaignDialogue");
+        update.invoke(fps); update.invoke(fps);
+        check(!RustFpsScene.isCampaignDialogueOpen(),"dialogue did not resume FPS");
+    }
+    static RustFpsScene attachFps(FpsLevelSnapshot snapshot,RustFpsBridge bridge) throws Exception {
+        GameScene preview=new GameScene();
+        scene(preview);
+        preview.create();
+        preview.destroy();
+        // Keep UI cameras as initialized by PixelScene, but no legacy world sprites or scene.
+        RustFpsScene fps=new RustFpsScene();
+        scene(fps);
+        field(RustFpsScene.class,"activeLevelSnapshot").set(fps,snapshot);
+        field(RustFpsScene.class,"activeCampaignScene").set(null,fps);
+        field(RustFpsScene.class,"bridge").set(fps,bridge);
+        return fps;
+    }
+    static void open(RustFpsScene fps,RustFpsBridge bridge,int cell) throws Exception {
+        check(bridge.facingCell()==cell||Dungeon.hero.pos==cell,"Rust facing wrong tile");
+        Object target=method(RustFpsScene.class,"currentInteractionTarget",float[].class).invoke(fps,bridge.state());
+        check(target!=null,"FPS target missing");
+        check((boolean)method(RustFpsScene.class,"performFpsInteraction",target.getClass()).invoke(fps,target),"FPS action failed");
+        drain();
+        check(Game.scene()==fps&&!Game.switchingScene()&&RustFpsScene.isCampaignDialogueOpen(),"dialogue left FPS");
+    }
+    static void turn(RustFpsBridge b,FpsLevelSnapshot s,int cell) {
+        for(int i=0; i<100 && b.facingCell()!=cell;i++){
+            b.step(0.017f,0,0,30f,0,0,false,false,false,false,false,
+                    10,1f,s.captureCurrentEnemyAttackRollMultipliers());
+        }
+    }
+    static void ghost() throws Exception {
+        Ghost ghost=null;
+        for(long seed=1;seed<200&&ghost==null;seed++){initFloor(2,seed);ghost=mob(Ghost.class);}
+        check(ghost!=null,"ghost fixture");
+        adjacent(ghost);
+        FpsLevelSnapshot snapshot=FpsLevelSnapshot.captureCurrentFloor();
+        Mob boss=snapshot.reservedGhostBoss;
+        check(boss!=null&&snapshot.captureCurrentEnemyData()[2]==0,"boss active before quest");
+        try(RustFpsBridge b=new RustFpsBridge(snapshot)){
+            RustFpsScene fps=attachFps(snapshot,b);
+            check(ghost.sprite==null,"legacy sprite survived");
+            turn(b,snapshot,ghost.pos);
+            open(fps,b,ghost.pos);
+            WndQuest intro=window(fps,WndQuest.class);
+            check(Ghost.Quest.active()&&Dungeon.level.mobs.contains(boss),"quest did not start with reserved actor");
+            close(fps,intro);
+            check(snapshot.captureCurrentEnemyData()[2]>0,"boss unavailable in FPS roster");
+            boss.HP=0;
+            boss.die(Dungeon.hero);
+            drain();
+            open(fps,b,ghost.pos);
+            WndSadGhost reward=window(fps,WndSadGhost.class);
+            Method select=method(WndSadGhost.class,"selectReward",Item.class);
+            select.invoke(reward,Ghost.Quest.weapon);
+            drain();
+            method(RustFpsScene.class,"updateCampaignDialogue").invoke(fps);
+            method(RustFpsScene.class,"updateCampaignDialogue").invoke(fps);
+            check(Ghost.Quest.completed(),"reward did not finish quest");
+            check(Game.scene()==fps&&!Game.switchingScene()&&!RustFpsScene.isCampaignDialogueOpen(),"reward did not close in 3D");
+            System.out.println("PASS ghost intro, stable Rust roster, original reward, 3D throughout");
+        }
+    }
+    static void shop() throws Exception {
+        initFloor(6,59);
+        Shopkeeper keeper=mob(Shopkeeper.class);
+        check(keeper!=null,"no shop");
+        adjacent(keeper);
+        FpsLevelSnapshot snapshot=FpsLevelSnapshot.captureCurrentFloor();
+        try(RustFpsBridge b=new RustFpsBridge(snapshot)){
+            RustFpsScene fps=attachFps(snapshot,b);
+            turn(b,snapshot,keeper.pos);
+            open(fps,b,keeper.pos);
+            WndOptions menu=window(fps,WndOptions.class);
+            method(menu.getClass(),"onSelect",int.class).invoke(menu,0);
+            check(window(fps,WndBag.class).getSelector()!=null,"shop sell picker not in FPS");
+            window(fps,WndBag.class).hide();
+            close(fps,menu);
+        }
+        Heap sale=null;
+        for(Heap h:Dungeon.level.heaps.valueList()) if(h.type==Heap.Type.FOR_SALE&&!h.hidden&&h.size()==1&&h.peek().value()>0){sale=h;break;}
+        check(sale!=null,"no stock fixture");
+        Dungeon.hero.pos=sale.pos;
+        Dungeon.observe();
+        snapshot=FpsLevelSnapshot.captureCurrentFloor();
+        try(RustFpsBridge b=new RustFpsBridge(snapshot)){
+            RustFpsScene fps=attachFps(snapshot,b);
+            Dungeon.gold=5000;
+            sale.sprite=new Heap.NoopItemSprite(sale);
+            open(fps,b,sale.pos);
+            WndTradeItem trade=window(fps,WndTradeItem.class);
+            int price=Shopkeeper.sellPrice(sale.peek());
+            method(WndTradeItem.class,"buy",Heap.class).invoke(trade,sale);
+            check(Dungeon.gold==5000-price&&Dungeon.level.heaps.get(sale.pos)==null,"stock/gold did not reconcile");
+            close(fps,trade);
+            System.out.println("PASS shop menu, sell picker and inventory/currency update from a purchase");
+        }
+    }
+    static <T extends Mob> void npc(Class<T> cl,int depth) throws Exception {
+        T npc=null;
+        for(long seed=1;seed<24&&npc==null;seed++){initFloor(depth,seed);npc=mob(cl);}
+        check(npc!=null,"no generated "+cl.getSimpleName());
+        adjacent(npc);
+        FpsLevelSnapshot snapshot=FpsLevelSnapshot.captureCurrentFloor();
+        try(RustFpsBridge b=new RustFpsBridge(snapshot)){
+            RustFpsScene fps=attachFps(snapshot,b);
+            turn(b,snapshot,npc.pos);
+            open(fps,b,npc.pos);
+            WndQuest first=window(fps,WndQuest.class);
+            if(cl==Wandmaker.class||cl==Blacksmith.class||cl==Imp.class){
+                first.hide();
+                drain();
+                WndQuest next=window(fps,WndQuest.class);
+                check(next!=first,"follow-up did not open for "+cl.getSimpleName());
+                close(fps,next);
+            }else close(fps,first);
+            System.out.println("PASS "+cl.getSimpleName()+" dialogue in 3D");
+        }
+    }
+    static void quickReturn() throws Exception {
+        initFloor(2,19);
+        GameScene current=new GameScene(); scene(current); current.create();
+        current.update(); // Starts the actual campaign actor thread.
+        long limit=System.nanoTime()+2_000_000_000L;
+        while(!Actor.pausedBetweenTurns()&&System.nanoTime()<limit) Thread.sleep(1);
+        check(Actor.pausedBetweenTurns()&&Actor.processing(),"fixture must retain the current actor at its turn wait");
+        Set<Gizmo> prior=new HashSet<>(members(current));
+        current.showFpsReturnButton();
+        Gizmo button=null;
+        for (Gizmo member:members(current)) if(member!=null&&!prior.contains(member)) button=member;
+        check(button!=null,"no return button");
+        Dungeon.hero.ready=false;
+        method(button.getClass(),"onClick").invoke(button);
+        current.update();
+        check(Game.switchingScene()&&field(Game.class,"sceneClass").get(game())==RustFpsScene.class,"return never requested FPS");
+        field(Game.class,"requestedReset").setBoolean(game(),false);
+        current.destroy();
+        System.out.println("PASS return to 3D when hero.ready was false");
+    }
+    public static void main(String[] args)throws Exception {
+        boot(args[0]);
+        try {
+            ghost();
+            shop();
+            npc(Wandmaker.class,8);
+            npc(Blacksmith.class,13);
+            npc(Imp.class,19);
+            npc(RatKing.class,5);
+            quickReturn();
+        } finally {
+            GameScene.endActorThread();
+        }
+    }
+}

@@ -292,6 +292,12 @@ public abstract class Actor implements Bundlable {
 	}
 	
 	public static boolean keepActorThreadAlive = true;
+	private static volatile boolean pausedBetweenTurns;
+
+	/** True only at the actor loop's deliberate wait, not during sprite animation. */
+	public static boolean pausedBetweenTurns() {
+		return pausedBetweenTurns;
+	}
 	
 	public static void process() {
 		
@@ -366,10 +372,13 @@ public abstract class Actor implements Bundlable {
 					//signals to the gamescene that actor processing is finished for now
 					Thread.currentThread().notify();
 					
+					pausedBetweenTurns = true;
 					try {
 						Thread.currentThread().wait();
 					} catch (InterruptedException e) {
 						interrupted = true;
+					} finally {
+						pausedBetweenTurns = false;
 					}
 				}
 			}
