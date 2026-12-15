@@ -32,7 +32,7 @@ public final class WolfJniTest {
     }
 
     // Same legacy 25x19 parking fixture as the dungeon-render surface test.
-    private static void town() {
+    private static void town(int[] backpack, String names, int expectedCapacity) {
         int w = 25, h = 19, n = w * h;
         int[] tiles = new int[n], direction = new int[n], none = new int[0];
         float[] ceiling = new float[n];
@@ -50,9 +50,24 @@ public final class WolfJniTest {
         long session = nativeCreateFromLevelV2(w, h, w + 1, -1, 1L, 0, 0,
                 1.5f, 1.5f, 0f, 20, 20, new float[n], ceiling, direction, new int[n],
                 new float[n], solid, solid, passable, new boolean[n], none, tiles,
-                none, none, none, "", new float[5], true);
+                none, none, backpack, names, new float[5], true);
         check(session != 0);
         try {
+            if (backpack.length > 0) {
+                float[] state = new float[STATE_FLOATS];
+                float[] model = new float[nativeAk47TriangleCount() * 3 * GPU_VERTEX_STRIDE
+                        + GPU_VIEWMODEL_METADATA_FLOATS];
+                check(nativeStepV2(session, 0f, 0f, 0f, 0f, 0f, 0f,
+                        false, false, false, false, false, 0, 5, 1f,
+                        new float[0], state, model, new FpsRenderStats().buffer) >= 0);
+                check(state[BACKPACK_CAPACITY] == expectedCapacity && state[BACKPACK_ITEM_COUNT] == 21);
+                for (int i = 0; i < 21; i++) {
+                    int off = BACKPACK_ITEMS_START + i * BACKPACK_ITEM_STRIDE;
+                    check(state[off] == i + 1 && state[off + 1] == i + 1 && state[off + 2] == 0);
+                }
+                System.out.println("Full campaign backpack JNI: 21 preserved slots");
+                return;
+            }
             int count = nativeWorldMeshVertexCount(session);
             float[] packed = new float[count * GPU_VERTEX_STRIDE];
             float[] bounds = new float[64 * 7];
@@ -100,7 +115,28 @@ public final class WolfJniTest {
 
     public static void main(String[] args) {
         System.load(args[0]);
-        town();
+        town(new int[0], "", 20);
+        int[] full = new int[21 * 8];
+        String[] names = new String[21];
+        for (int i = 0; i < 21; i++) {
+            int off = i * 8;
+            full[off] = i + 1;
+            full[off + 1] = i + 1;
+            full[off + 2] = i + 1;
+            full[off + 3] = i + 1;
+            names[i] = "Item " + (i + 1);
+        }
+        // Identical class and similarity keys do not prove the campaign items
+        // are interchangeable (e.g. each can carry different custom state).
+        full[4] = 1;
+        full[8 + 1] = full[1];
+        full[8 + 2] = full[2];
+        full[8 + 4] = 1;
+        town(full, String.join("\n", names), 21); // old, unprefixed layout
+        int[] withCapacity = new int[full.length + 1];
+        withCapacity[0] = 20; // even an overfull existing save must load intact
+        System.arraycopy(full, 0, withCapacity, 1, full.length);
+        town(withCapacity, String.join("\n", names), 20);
         long session = nativeCreateV2(true);
         check(session != 0);
         try {
