@@ -6650,6 +6650,43 @@ mod tests {
     }
 
     #[test]
+    fn fracture_save_round_trip_restores_hole_and_rejects_invalid_records() {
+        let mut session = test_session();
+        session.live = true;
+        session.depth = 1;
+        session.branch = 0;
+        let cell = 6 * session.width + 6;
+        session.solid[cell] = true;
+        session.tile_types[cell] = DOOR_TILE;
+        session.rebuild_world_mesh().unwrap();
+        let seed = (session.world_seed as u64)
+            ^ (cell as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        let mut panel = FracturedPanel::new(seed);
+        let piece = dungeon_core::door_fracture::Piece { col: 3, row: 5 };
+        panel.apply_contact(piece);
+        session.fractured_doors.insert(cell, panel);
+        let expected_mesh = session.fracture_mesh_data();
+        let saved = session.fracture_save_data();
+        assert_eq!(saved.len(), 7);
+        session.fractured_doors.clear();
+        assert!(session.restore_fracture_data(&saved));
+        assert_eq!(session.fracture_mesh_data(), expected_mesh);
+        assert_eq!(session.fracture_save_data(), saved);
+        let revision = session.fracture_revision;
+        let mut corrupt = saved.clone();
+        corrupt[1] = -1;
+        assert!(!session.restore_fracture_data(&corrupt));
+        let mut duplicate = saved.clone();
+        duplicate.extend_from_slice(&saved);
+        assert!(!session.restore_fracture_data(&duplicate));
+        assert!(!session.restore_fracture_data(&saved[..6]));
+        session.tile_types[cell] = 10; // locked door
+        assert!(!session.restore_fracture_data(&saved));
+        assert_eq!(session.fracture_revision, revision);
+        assert_eq!(session.fracture_save_data(), saved);
+    }
+
+    #[test]
     fn door_snapshot_version_changes_only_when_packed_data_changes() {
         let mut session = test_session();
         let door = 3 * session.width + 3;

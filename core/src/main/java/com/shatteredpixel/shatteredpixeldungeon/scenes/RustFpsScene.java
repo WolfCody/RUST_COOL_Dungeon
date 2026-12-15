@@ -770,7 +770,7 @@ public final class RustFpsScene extends PixelScene {
             }
             bridge = new RustFpsBridge(activeLevelSnapshot);
             if (live && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
-                    && Dungeon.level instanceof SewerLevel && Dungeon.depth <= 4) {
+                    && Dungeon.level instanceof SewerLevel && Dungeon.branch == 0 && Dungeon.depth <= 4) {
                 bridge.restoreFractureData(Dungeon.level.fpsFractureData());
             }
         }
@@ -1004,7 +1004,8 @@ public final class RustFpsScene extends PixelScene {
     private boolean syncFractureToCampaign() {
         if (!live || bridge == null || activeLevelSnapshot == null
                 || !activeLevelSnapshot.isCurrentFloor()
-                || !(Dungeon.level instanceof SewerLevel) || Dungeon.depth > 4) return false;
+                || !(Dungeon.level instanceof SewerLevel) || Dungeon.branch != 0
+                || Dungeon.depth > 4) return false;
         int[] data = bridge.fractureSaveData();
         if (data == lastFractureSaveData) return false;
         lastFractureSaveData = data;
