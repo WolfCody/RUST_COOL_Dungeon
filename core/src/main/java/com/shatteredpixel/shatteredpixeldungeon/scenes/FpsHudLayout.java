@@ -76,7 +76,7 @@ final class FpsHudLayout {
 
     /** Shared pixel geometry for rendering, hit testing and scrolling. */
     static final class PackLayout {
-        static final int MAX_ROWS = 6;
+        static final int MAX_ROWS = 5;
         final float scale, x, y, width, height, rowHeight, firstRowY, actionY, actionHeight;
         final int rows;
 
@@ -114,7 +114,9 @@ final class FpsHudLayout {
             if (px < x + 12f * scale || px >= x + width - 12f * scale) return -1;
             int row = (int)Math.floor((firstRowY + 10f * scale - py) / rowHeight);
             int index = clampOffset(offset, count) + row;
-            return row >= 0 && row < rows && index < count ? index : -1;
+            float rowY = firstRowY - row * rowHeight;
+            return row >= 0 && row < rows && index < count && py >= rowY - 12f * scale
+                    ? index : -1;
         }
 
         boolean inList(float px, float py) {
