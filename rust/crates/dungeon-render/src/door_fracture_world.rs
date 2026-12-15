@@ -4,7 +4,7 @@
 
 use crate::{
     door_fracture_mesh::write_fractured_panel_vertices,
-    world_mesh::{DoorPanel, WORLD_VERTEX_STRIDE},
+    world_mesh::{door_frame_boxes, DoorPanel, WORLD_VERTEX_STRIDE},
 };
 use dungeon_core::door_fracture::{DoorFracture, PanelHit, Piece, HALF_THICKNESS};
 
@@ -118,26 +118,9 @@ pub fn frame_distance(
     direction: [f32; 3],
     max_t: f32,
 ) -> Option<f32> {
-    let bottom = panel.floor + 0.035;
-    let top = panel.top;
-    let boxes = [
-        ([0.035, 0.36, bottom], [0.135, 0.64, top + 0.025]),
-        ([0.865, 0.36, bottom], [0.965, 0.64, top + 0.025]),
-        ([0.035, 0.34, top - 0.075], [0.965, 0.66, top + 0.025]),
-    ];
-    boxes
+    door_frame_boxes(panel.x, panel.y, panel.floor, panel.top, panel.along_y)
         .into_iter()
-        .filter_map(|(mut min, mut max)| {
-            if panel.along_y {
-                min.swap(0, 1);
-                max.swap(0, 1);
-            }
-            min[0] += panel.x;
-            max[0] += panel.x;
-            min[1] += panel.y;
-            max[1] += panel.y;
-            box_distance(min, max, origin, direction, max_t)
-        })
+        .filter_map(|(min, max)| box_distance(min, max, origin, direction, max_t))
         .min_by(f32::total_cmp)
 }
 
@@ -228,6 +211,23 @@ mod tests {
             top: 2.7,
             along_y,
             initially_open: false,
+        }
+    }
+
+    #[test]
+    fn shared_frame_bounds_match_contacts_at_both_orientations() {
+        for along_y in [false, true] {
+            let p = panel(along_y);
+            let boxes = door_frame_boxes(p.x, p.y, p.floor, p.top, p.along_y);
+            let axis = if along_y { 0 } else { 1 };
+            for (min, max) in boxes {
+                let mut origin = std::array::from_fn(|i| (min[i] + max[i]) * 0.5);
+                origin[axis] = min[axis] - 0.5;
+                let mut direction = [0.0; 3];
+                direction[axis] = 1.0;
+                let hit = frame_distance(&p, origin, direction, 2.0).unwrap();
+                assert!((hit - 0.5).abs() < 0.00001);
+            }
         }
     }
 
