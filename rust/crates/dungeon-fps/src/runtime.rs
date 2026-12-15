@@ -339,12 +339,17 @@ pub struct FpsStepBuffers {
     hitboxes: Vec<CylinderHitbox>,
     enemy_attacks: Vec<EnemyAttackEvent>,
     enemy_frames: Vec<FpsEnemyFrame>,
+    // Presentation storage stays separate from the staged simulation.
+    projectile_frames: Vec<Projectile>,
+    damage: Vec<FpsDamageFeedback>,
 }
 
 impl FpsStepBuffers {
     /// Return a superseded presentation snapshot after publishing its successor.
     pub fn recycle(&mut self, frame: FpsRuntimeFrame) {
         self.enemy_frames = frame.enemies;
+        self.projectile_frames = frame.projectiles;
+        self.damage = frame.damage;
     }
 }
 
@@ -795,7 +800,9 @@ impl FpsRuntime {
             None
         };
 
-        let mut damage = Vec::with_capacity(combat_frame.impacts.len());
+        let damage = &mut buffers.damage;
+        damage.clear();
+        damage.reserve(combat_frame.impacts.len());
         for impact in combat_frame.impacts.iter().copied() {
             let target_id = impact.hit.target_id;
             let enemy = self
@@ -935,7 +942,7 @@ impl FpsRuntime {
         if self.player_health.vitals().hp() < player_hp_before_step {
             self.parry.break_streak();
         }
-        self.advance_parry(input.delta_seconds, input.enemy_senses, &mut damage)?;
+        self.advance_parry(input.delta_seconds, input.enemy_senses, damage)?;
         // A visible, living enemy broadcasts its position to nearby allies.
         // Pick the closest valid spotter with an ID tie-break so this remains
         // deterministic even if the host sends perception entries reordered.
@@ -1106,6 +1113,9 @@ impl FpsRuntime {
         }
         self.stress.register_damage(damage_taken);
 
+        let projectile_frames = &mut buffers.projectile_frames;
+        projectile_frames.clear();
+        projectile_frames.extend_from_slice(self.enemy_projectiles.active());
         Ok(FpsRuntimeFrame {
             player_position: self.player.position(),
             player_yaw_radians: self.player.yaw_radians(),
@@ -1122,9 +1132,9 @@ impl FpsRuntime {
             shot: first_target_impact,
             tracer,
             projectile_impacts,
-            projectiles: self.enemy_projectiles.active().to_vec(),
+            projectiles: std::mem::take(projectile_frames),
             enemies: std::mem::take(enemy_frames),
-            damage,
+            damage: std::mem::take(damage),
         })
     }
 }
@@ -2381,10 +2391,7 @@ mod tests {
         assert_eq!(fired.player_hp, 93);
     }
 
-    #[test]
-    fn buffered_steps_reuse_storage_and_discard_rejected_motion() {
-        let map = open_collision();
-        let grid = GridCollision::new(20, 20, &map).unwrap();
+    fn runtime_with_active_projectile() -> FpsRuntime {
         let mut game = runtime(Vec2::new(10.0, 14.0));
         game.enemy_projectiles
             .spawn_directed(DirectedProjectileShot {
@@ -2397,6 +2404,14 @@ mod tests {
                 on_hit_status_effect: None,
             })
             .unwrap();
+        game
+    }
+
+    #[test]
+    fn buffered_steps_reuse_storage_and_discard_rejected_motion() {
+        let map = open_collision();
+        let grid = GridCollision::new(20, 20, &map).unwrap();
+        let mut game = runtime_with_active_projectile();
         let mut reference = game.clone();
         let mut buffers = FpsStepBuffers::default();
         let senses = [FpsEnemySense {
@@ -2412,6 +2427,7 @@ mod tests {
             let targets = buffers.hitboxes.as_ptr();
             let actors = buffers.staged_enemies.as_ptr();
             let frames = buffers.enemy_frames.as_ptr();
+            let visuals = buffers.projectile_frames.as_ptr();
             if tick == 5 {
                 let mut invalid = request;
                 invalid.controls.look_delta_y = 12.0;
@@ -2428,11 +2444,105 @@ mod tests {
                 assert_eq!(buffers.hitboxes.as_ptr(), targets);
                 assert_eq!(game.enemies().as_ptr(), actors);
                 assert_eq!(frame.enemies.as_ptr(), frames);
+                assert_eq!(frame.projectiles.as_ptr(), visuals);
+                assert_eq!(frame.projectiles, game.projectiles());
             }
             if let Some(old) = previous.replace(frame) {
                 buffers.recycle(old);
             }
         }
+
+        let visuals = buffers.projectile_frames.as_ptr();
+        let mut empty = runtime(Vec2::new(10.0, 14.0));
+        let quiet = empty.step_with_buffers(request, grid, &mut buffers).unwrap();
+        assert!(quiet.projectiles.is_empty());
+        assert_eq!(quiet.projectiles.as_ptr(), visuals);
+    }
+
+    #[test]
+    fn recycled_feedback_clears_old_events_and_keeps_the_allocation() {
+        let map = open_collision();
+        let grid = GridCollision::new(20, 20, &map).unwrap();
+        let senses = [FpsEnemySense {
+            enemy_id: 7,
+            player_visible: true,
+            magic_bolt_path_clear: true,
+            noise: None,
+        }];
+        let quiet = input(0.01, false, &senses, None);
+        let hit = input(0.25, false, &senses, None);
+        let mut reference = runtime(Vec2::new(10.5, 10.0));
+        let expected_quiet = reference.step(quiet, grid).unwrap();
+        let expected_hit = reference.step(hit, grid).unwrap();
+        assert!(expected_quiet.damage.is_empty());
+        assert_eq!(expected_hit.damage.len(), 1);
+
+        let mut buffers = FpsStepBuffers::default();
+        let mut storage = None;
+        for _ in 0..3 {
+            let mut game = runtime(Vec2::new(10.5, 10.0));
+            for (request, expected) in [(quiet, &expected_quiet), (hit, &expected_hit)] {
+                let frame = game.step_with_buffers(request, grid, &mut buffers).unwrap();
+                assert_eq!(&frame, expected);
+                if let Some(ptr) = storage {
+                    assert_eq!(frame.damage.as_ptr(), ptr);
+                }
+                if !frame.damage.is_empty() {
+                    storage = Some(frame.damage.as_ptr());
+                }
+                buffers.recycle(frame);
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "CPU benchmark of fixed-step presentation buffer reuse"]
+    fn step_buffers_bench() {
+        use std::hint::black_box;
+        use std::time::{Duration, Instant};
+
+        let map = open_collision();
+        let grid = GridCollision::new(20, 20, &map).unwrap();
+        let initial = runtime_with_active_projectile();
+        let request = input(STEP, false, &[], None);
+        let measure = |reuse: bool| {
+            let mut total = Duration::ZERO;
+            let mut buffers = FpsStepBuffers::default();
+            for _ in 0..500 {
+                let mut game = initial.clone();
+                let mut previous = None;
+                let start = Instant::now();
+                for _ in 0..120 {
+                    let frame = game.step_with_buffers(request, grid, &mut buffers).unwrap();
+                    black_box(&frame);
+                    if let Some(old) = previous.replace(frame) {
+                        // Both variants recycle all other scratch storage.
+                        buffers.recycle(old);
+                        if !reuse {
+                            buffers.projectile_frames = Vec::new();
+                            buffers.damage = Vec::new();
+                        }
+                    }
+                }
+                total += start.elapsed();
+                assert_eq!(game.projectiles().len(), 1);
+            }
+            total
+        };
+        let mut samples = [[Duration::ZERO; 5]; 2];
+        for round in 0..5 {
+            for order in 0..2 {
+                let variant = (round + order) % 2;
+                samples[variant][round] = measure(variant == 1);
+            }
+        }
+        for variant in &mut samples {
+            variant.sort_unstable();
+        }
+        eprintln!(
+            "60k fixed steps, one active projectile, median of 5: discard {:?}, recycle {:?}",
+            samples[0][2], samples[1][2]
+        );
     }
 
     #[test]
