@@ -510,9 +510,10 @@ public abstract class RegularLevel extends Level {
 				for (int i=1; i <= petalsNeeded; i++) {
 					//the player may miss a single petal and still max their rose.
 					if (rose.droppedPetals < 11) {
-						Item item = new DriedRose.Petal();
 						int cell = randomDropCell();
-						drop( item, cell ).type = Heap.Type.HEAP;
+						// No legal tile: don't count a petal that was never placed.
+						if (cell < 0) break;
+						drop( new DriedRose.Petal(), cell ).type = Heap.Type.HEAP;
 						if (map[cell] == Terrain.HIGH_GRASS || map[cell] == Terrain.FURROWED_GRASS) {
 							map[cell] = Terrain.GRASS;
 							losBlocking[cell] = false;

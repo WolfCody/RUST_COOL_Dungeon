@@ -25,6 +25,7 @@ import com.shatteredpixel.shatteredpixeldungeon.items.Gold;
 import com.shatteredpixel.shatteredpixeldungeon.items.food.Food;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
+import com.shatteredpixel.shatteredpixeldungeon.items.artifacts.DriedRose;
 import com.shatteredpixel.shatteredpixeldungeon.items.keys.Key;
 import com.shatteredpixel.shatteredpixeldungeon.journal.Notes;
 import com.shatteredpixel.shatteredpixeldungeon.items.bags.Bag;
@@ -1483,6 +1484,8 @@ public final class RustFpsScene extends PixelScene {
         int facing = bridge == null ? -1 : bridge.facingCell();
         FpsInteractionTarget key = reachableKeyTarget(facing);
         if (key != null) return key;
+        Item underfoot = campaignPickup.select(Dungeon.level.heaps.get(Dungeon.hero.pos));
+        if (underfoot instanceof DriedRose.Petal) return pickupTarget(Dungeon.hero.pos, underfoot);
         int shelf = (int)state[RustFpsBridge.GROCERY_ACTION];
         if (live && shelf > 0) {
             return new FpsInteractionTarget(shelf, INTERACTION_SHELF, townText("shelf"), null);
@@ -1517,7 +1520,8 @@ public final class RustFpsScene extends PixelScene {
 
     private FpsInteractionTarget pickupTarget(int cell, Item item) {
         return new FpsInteractionTarget(cell, INTERACTION_PICKUP,
-                Messages.get(RustFpsScene.class, item instanceof Key ? "take_key" : "take_item"),
+                Messages.get(RustFpsScene.class, item instanceof Key ? "take_key"
+                        : item instanceof DriedRose.Petal ? "take_petal" : "take_item"),
                 null, null, item);
     }
 

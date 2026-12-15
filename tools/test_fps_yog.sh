@@ -13,8 +13,10 @@ find core/src/main/java SPD-classes/src/main/java services -path '*/src/main/jav
     grep -vE '/android/|/debugUpdates/|/debugNews/' > "$build_dir/sources"
 mkdir "$build_dir/classes" "$build_dir/data"
 javac -encoding UTF-8 -cp "$HEADLESS_CLASSPATH" -d "$build_dir/classes" \
-    "@$build_dir/sources" tools/FpsYogEncounterTest.java tools/FpsBossRosterTest.java
+    "@$build_dir/sources" tools/FpsYogEncounterTest.java tools/FpsBossRosterTest.java tools/FpsRosePetalTest.java
 java -cp "$build_dir/classes:$HEADLESS_CLASSPATH" \
     -Djava.library.path="$CARGO_TARGET_DIR/debug" FpsYogEncounterTest "$build_dir/data"
 java -cp "$build_dir/classes:$HEADLESS_CLASSPATH" \
     -Djava.library.path="$CARGO_TARGET_DIR/debug" FpsBossRosterTest "$build_dir/data"
+java -cp "$build_dir/classes:$HEADLESS_CLASSPATH" \
+    -Djava.library.path="$CARGO_TARGET_DIR/debug" FpsRosePetalTest "$build_dir/data"

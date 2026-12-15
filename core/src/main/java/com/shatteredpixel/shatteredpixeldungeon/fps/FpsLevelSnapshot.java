@@ -24,6 +24,8 @@ import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.items.LostBackpack;
 import com.shatteredpixel.shatteredpixeldungeon.items.OperatorRadio;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
+import com.shatteredpixel.shatteredpixeldungeon.items.artifacts.DriedRose;
+import com.shatteredpixel.shatteredpixeldungeon.items.keys.Key;
 import com.shatteredpixel.shatteredpixeldungeon.items.bags.Bag;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
 import com.shatteredpixel.shatteredpixeldungeon.levels.PrisonBossLevel;
@@ -336,17 +338,8 @@ public final class FpsLevelSnapshot {
         }
         int[] staticOccupiedCells = captureStaticOccupiedCells(hero, enemyRefs, solid.length);
 
-        ArrayList<Heap> itemCandidates = new ArrayList<>();
-        for (int cell = 0; cell < solid.length; cell++) {
-            Heap heap = level.heaps.get(cell);
-            if (isVisibleFpsHeap(heap)) {
-                itemCandidates.add(heap);
-            }
-        }
-        final int entranceForItemSort = entranceCell;
-        itemCandidates.sort(Comparator.comparingLong(heap -> distanceSquared(
-                heap.pos % width, heap.pos / width,
-                entranceForItemSort % width, entranceForItemSort / width)));
+        final boolean carriesRose = hero.belongings.getItem(DriedRose.class) != null;
+        ArrayList<Heap> itemCandidates = visibleItemHeaps(level, entranceCell, carriesRose);
 
         int selectedItems = Math.min(MAX_ITEMS, itemCandidates.size());
         int[] itemData = new int[selectedItems * ITEM_STRIDE];
@@ -357,7 +350,7 @@ public final class FpsLevelSnapshot {
             itemData[offset + 1] = heap.pos / width;
             itemData[offset + 2] = heap.type.ordinal();
             itemData[offset + 3] = Math.max(1, heap.size());
-            itemData[offset + 4] = fpsItemVisualKind(heap.peek());
+            itemData[offset + 4] = fpsItemVisualKind(presentedItem(heap, carriesRose));
         }
 
         int selectedBackpack = Math.min(MAX_BACKPACK_ITEMS, hero.belongings.backpack.items.size());
@@ -933,17 +926,9 @@ public final class FpsLevelSnapshot {
         if (hero == null || level.width() != width || level.height() != height) {
             throw new IllegalStateException("The active campaign floor is unavailable for item refresh");
         }
-        ArrayList<Heap> candidates = new ArrayList<>();
-        for (int cell = 0; cell < width * height; cell++) {
-            Heap heap = level.heaps.get(cell);
-            if (isVisibleFpsHeap(heap)) {
-                candidates.add(heap);
-            }
-        }
+        final boolean carriesRose = hero.belongings.getItem(DriedRose.class) != null;
         int origin = hero.pos >= 0 && hero.pos < width * height ? hero.pos : level.entrance;
-        candidates.sort(Comparator.comparingLong(heap -> distanceSquared(
-                heap.pos % width, heap.pos / width,
-                origin % width, origin / width)));
+        ArrayList<Heap> candidates = visibleItemHeaps(level, origin, carriesRose);
         int count = Math.min(MAX_ITEMS, candidates.size());
         int[] result = new int[count * ITEM_STRIDE];
         for (int index = 0; index < count; index++) {
@@ -953,7 +938,7 @@ public final class FpsLevelSnapshot {
             result[offset + 1] = heap.pos / width;
             result[offset + 2] = heap.type.ordinal();
             result[offset + 3] = Math.max(1, heap.size());
-            result[offset + 4] = fpsItemVisualKind(heap.peek());
+            result[offset + 4] = fpsItemVisualKind(presentedItem(heap, carriesRose));
         }
         return result;
     }
@@ -965,17 +950,9 @@ public final class FpsLevelSnapshot {
         if (hero == null || level.width() != width || level.height() != height) {
             throw new IllegalStateException("The active campaign floor is unavailable for item sprite refresh");
         }
-        ArrayList<Heap> candidates = new ArrayList<>();
-        for (int cell = 0; cell < width * height; cell++) {
-            Heap heap = level.heaps.get(cell);
-            if (isVisibleFpsHeap(heap)) {
-                candidates.add(heap);
-            }
-        }
+        final boolean carriesRose = hero.belongings.getItem(DriedRose.class) != null;
         int origin = hero.pos >= 0 && hero.pos < width * height ? hero.pos : level.entrance;
-        candidates.sort(Comparator.comparingLong(heap -> distanceSquared(
-                heap.pos % width, heap.pos / width,
-                origin % width, origin / width)));
+        ArrayList<Heap> candidates = visibleItemHeaps(level, origin, carriesRose);
         int count = Math.min(MAX_ITEMS, candidates.size());
         int[] result = new int[count];
         for (int index = 0; index < count; index++) {
@@ -1004,7 +981,7 @@ public final class FpsLevelSnapshot {
                 default:
                     break;
             }
-            Item top = heap.peek();
+            Item top = presentedItem(heap, carriesRose);
             result[index] = top == null ? ItemSpriteSheet.SOMETHING : top.image();
         }
         return result;
@@ -1055,6 +1032,39 @@ public final class FpsLevelSnapshot {
      * Stable renderer archetypes are deliberately separate from Java class IDs:
      * Rust receives only a small visual category, never Java class metadata.
      */
+    // A petal normally sinks to the bottom of a pile. In first person it must
+    // still be visible and reachable, without changing the saved heap order.
+    public static DriedRose.Petal visibleRosePetal(Heap heap) {
+        if (heap == null || heap.hidden || heap.type != Heap.Type.HEAP) return null;
+        DriedRose.Petal petal = null;
+        for (Item item : heap.items) {
+            if (item instanceof Key) return null; // These retain first pickup priority.
+            if (petal == null && item instanceof DriedRose.Petal) petal = (DriedRose.Petal) item;
+        }
+        return petal;
+    }
+
+    private static Item presentedItem(Heap heap, boolean carriesRose) {
+        DriedRose.Petal petal = carriesRose ? visibleRosePetal(heap) : null;
+        return petal != null ? petal : heap.peek();
+    }
+
+    private static ArrayList<Heap> visibleItemHeaps(Level level, int origin, boolean carriesRose) {
+        int width = level.width();
+        ArrayList<Heap> candidates = new ArrayList<>();
+        for (int cell = 0; cell < level.length(); cell++) {
+            Heap heap = level.heaps.get(cell);
+            if (isVisibleFpsHeap(heap)) candidates.add(heap);
+        }
+        // Reserve a drawable slot for exposed petals even when many nearby
+        // heaps fill the fixed native render budget.
+        candidates.sort(Comparator.<Heap>comparingInt(
+                heap -> carriesRose && visibleRosePetal(heap) != null ? 0 : 1)
+                .thenComparingLong(heap -> distanceSquared(
+                        heap.pos % width, heap.pos / width, origin % width, origin / width)));
+        return candidates;
+    }
+
     private static boolean isVisibleFpsHeap(Heap heap) {
         if (heap == null || heap.hidden) return false;
         // Empty containers are still visible and interactive before they
