@@ -41,6 +41,7 @@ pub struct Cell {
     /// Counterclockwise X/Z polygon, with one neighbour per outgoing edge.
     pub polygon: Vec<Point>,
     pub neighbours: Vec<Option<Piece>>,
+    bounds: [Point; 2],
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -162,10 +163,18 @@ impl DoorFracture {
                     .take(polygon.len())
                     .map(|(&a, &b)| edge_neighbour(&sites, i, a, b))
                     .collect();
+                let mut bounds = [[f64::INFINITY; 2], [f64::NEG_INFINITY; 2]];
+                for point in &polygon {
+                    for (axis, &value) in point.iter().enumerate() {
+                        bounds[0][axis] = bounds[0][axis].min(value);
+                        bounds[1][axis] = bounds[1][axis].max(value);
+                    }
+                }
                 Cell {
                     site,
                     polygon,
                     neighbours,
+                    bounds,
                 }
             })
             .collect();
@@ -357,6 +366,15 @@ impl DoorFracture {
     /// Nearest occupied convex prism; a hole and its side walls use the
     /// same polygons as the renderer, not an approximate square hitbox.
     pub fn first_hit(&self, origin: [f32; 3], direction: [f32; 3], max_t: f32) -> Option<PanelHit> {
+        self.first_hit_impl::<true>(origin, direction, max_t)
+    }
+
+    fn first_hit_impl<const BROAD_PHASE: bool>(
+        &self,
+        origin: [f32; 3],
+        direction: [f32; 3],
+        max_t: f32,
+    ) -> Option<PanelHit> {
         if !origin.iter().chain(&direction).all(|v| v.is_finite())
             || !max_t.is_finite()
             || max_t < 0.0
@@ -375,9 +393,26 @@ impl DoorFracture {
             constrain(&mut interval, d[axis], max - o[axis])?;
             constrain(&mut interval, -d[axis], o[axis] - min)?;
         }
+        // Compute the projected ray's conservative bounding rectangle once.
+        // Reject cells before their more expensive convex half-plane tests.
+        let range = [0, 2].map(|axis| {
+            let a = o[axis] + interval[0] * d[axis];
+            let b = o[axis] + interval[1] * d[axis];
+            // Include rounding error from distant origins and near-edge hits.
+            let margin = 1e-7
+                + 8.0 * f64::EPSILON * (o[axis].abs() + (interval[1] * d[axis]).abs());
+            [a.min(b) - margin, a.max(b) + margin]
+        });
         let mut best: Option<PanelHit> = None;
         for (piece, cell) in self.cells() {
             if !self.occupied(piece) {
+                continue;
+            }
+            if BROAD_PHASE
+                && range.iter().enumerate().any(|(axis, r)| {
+                    r[1] < cell.bounds[0][axis] || r[0] > cell.bounds[1][axis]
+                })
+            {
                 continue;
             }
             let mut span = interval;
@@ -430,6 +465,29 @@ fn prism_hit(cell: &Cell, o: [f64; 3], d: [f64; 3], mut span: [f64; 2]) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn broad_phase_matches_unfiltered_convex_ray_queries() {
+        for seed in [0, 1, 42, 99, u64::MAX] {
+            let mut door = DoorFracture::new(seed);
+            for phase in 0..3 {
+                if phase > 0 {
+                    door.apply_area([0.0, 0.5], phase as f32 * 0.18);
+                }
+                for i in 0..400 {
+                    let x = (i % 20) as f32 / 19.0 - 0.5;
+                    let z = (i / 20) as f32 / 19.0;
+                    for direction in [[0.0, 1.0, 0.0], [0.2, 1.0, -0.15], [-0.3, 1.0, 0.3]] {
+                        let origin = [x, -0.2, z];
+                        assert_eq!(
+                            door.first_hit(origin, direction, 2.0),
+                            door.first_hit_impl::<false>(origin, direction, 2.0)
+                        );
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn seeded_polygons_cover_the_panel_with_reciprocal_neighbours() {
