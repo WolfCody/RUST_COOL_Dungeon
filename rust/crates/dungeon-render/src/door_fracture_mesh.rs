@@ -2,7 +2,10 @@
 //! Wolf Fracture Engine: extrude the same convex cells used for collision.
 
 use crate::world_mesh::WORLD_VERTEX_STRIDE;
-use dungeon_core::{destruction::Stage, door_fracture::{DoorFracture, HALF_THICKNESS}};
+use dungeon_core::{
+    destruction::Stage,
+    door_fracture::{DoorFracture, HALF_THICKNESS},
+};
 
 pub fn fractured_panel_vertices(door: &DoorFracture) -> Vec<f32> {
     let mut out = Vec::new();
@@ -64,7 +67,18 @@ pub fn fractured_panel_vertices(door: &DoorFracture) -> Vec<f32> {
 
 fn vertex(out: &mut Vec<f32>, p: [f32; 3], n: [f32; 3], c: [f32; 4]) {
     out.extend_from_slice(&[
-        p[0], p[1], p[2], n[0], n[1], n[2], p[0] + 0.5, p[2], c[0], c[1], c[2], c[3],
+        p[0],
+        p[1],
+        p[2],
+        n[0],
+        n[1],
+        n[2],
+        p[0] + 0.5,
+        p[2],
+        c[0],
+        c[1],
+        c[2],
+        c[3],
     ]);
 }
 
@@ -80,7 +94,8 @@ mod tests {
                 let a = &tri[..WORLD_VERTEX_STRIDE];
                 let b = &tri[WORLD_VERTEX_STRIDE..2 * WORLD_VERTEX_STRIDE];
                 let c = &tri[2 * WORLD_VERTEX_STRIDE..];
-                f64::from(((b[0] - a[0]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[0] - a[0])).abs()) * 0.5
+                f64::from(((b[0] - a[0]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[0] - a[0])).abs())
+                    * 0.5
             })
             .sum()
     }

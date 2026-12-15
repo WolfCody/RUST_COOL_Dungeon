@@ -292,7 +292,11 @@ fn prism_hit(cell: &Cell, o: [f64; 3], d: [f64; 3], mut span: [f64; 2]) -> Optio
     {
         let edge = sub(b, a);
         let n = [edge[1], -edge[0]];
-        constrain(&mut span, dot(n, [d[0], d[2]]), dot(n, sub(a, [o[0], o[2]])))?;
+        constrain(
+            &mut span,
+            dot(n, [d[0], d[2]]),
+            dot(n, sub(a, [o[0], o[2]])),
+        )?;
     }
     Some(span[0])
 }
@@ -319,7 +323,11 @@ mod tests {
                     area += (a[0] * b[1] - a[1] * b[0]) * 0.5;
                 }
                 for neighbour in cell.neighbours.iter().flatten() {
-                    assert!(door.cell(*neighbour).unwrap().neighbours.contains(&Some(piece)));
+                    assert!(door
+                        .cell(*neighbour)
+                        .unwrap()
+                        .neighbours
+                        .contains(&Some(piece)));
                 }
             }
             assert!((area - 1.0).abs() < 1e-7);
@@ -354,11 +362,16 @@ mod tests {
         let [x, z] = door.cell(center).unwrap().site.map(|v| v as f32);
         let origin = [x, -1.0, z];
         let direction = [0.0, 1.0, 0.0];
-        assert_eq!(door.first_hit(origin, direction, 2.0).unwrap().piece, center);
+        assert_eq!(
+            door.first_hit(origin, direction, 2.0).unwrap().piece,
+            center
+        );
         door.apply_contact(center);
         assert!(door.first_hit(origin, direction, 2.0).is_none());
         assert!(door.first_hit([x, 1.0, z], [0.0, -1.0, 0.0], 2.0).is_none());
-        assert!(door.first_hit([x, -HALF_THICKNESS, z], [1.0, 1.0, 0.0], 1.0).is_some());
+        assert!(door
+            .first_hit([x, -HALF_THICKNESS, z], [1.0, 1.0, 0.0], 1.0)
+            .is_some());
         for i in 0..COUNT {
             door.apply_contact(Piece::from_index(i));
         }
