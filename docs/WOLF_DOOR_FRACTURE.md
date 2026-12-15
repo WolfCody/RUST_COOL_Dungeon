@@ -67,3 +67,7 @@ The original sprite remains the base, with a compact 8×12 elevation glyph for d
 ## Mobile allocation pass
 
 Voronoi clipping reuses a scratch vector without changing seed geometry. Damaged panel meshes reuse their backing allocation; detached shards recycle vertex buffers after expiry/eviction. JNI debris capacity grows on demand and sends only the live prefix. GLES retains unchanged damaged-door VBOs and reuploads only changed geometry. Removed the save-word conversion unwrap. These changes bound allocations but do not constitute measured device FPS improvements.
+
+## Stress and detached islands
+
+A non-recursive, fixed-capacity support traversal removes islands no longer connected to the outer panel. Added a normalized area-event API for simulated blast stress (not a new live grenade integration), repeated area events across five seeds, all-piece ray checks after restore, heavily damaged mesh area checks, shard pool reuse and full 16-panel save capacity regression. This is a conservative graph model of structural support, not a stress tensor solver. Device testing and actual campaign explosion hookups are separate from these host stress tests.

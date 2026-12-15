@@ -169,6 +169,29 @@ mod tests {
     }
 
     #[test]
+    fn heavily_damaged_mesh_retains_only_live_polygon_area() {
+        let mut door = DoorFracture::new(99);
+        for step in 0..12 {
+            door.apply_area([(step % 4) as f32 * 0.19 - 0.3, 0.5], 0.16);
+            let mesh = fractured_panel_vertices(&door);
+            let expected: f64 = door
+                .cells()
+                .filter(|(piece, _)| door.occupied(*piece))
+                .flat_map(|(_, cell)| {
+                    cell.polygon
+                        .iter()
+                        .zip(cell.polygon.iter().cycle().skip(1))
+                        .take(cell.polygon.len())
+                })
+                .map(|(a, b)| (a[0] * b[1] - a[1] * b[0]) * 0.5)
+                .sum();
+            assert!((front_area(&mesh) - expected).abs() < 1e-6);
+            assert!(mesh.iter().all(|v| v.is_finite()));
+            assert_eq!(mesh.len() % (3 * WORLD_VERTEX_STRIDE), 0);
+        }
+    }
+
+    #[test]
     fn mesh_area_and_exposed_edges_match_the_fracture_state() {
         let mut door = DoorFracture::new(42);
         let intact = fractured_panel_vertices(&door);

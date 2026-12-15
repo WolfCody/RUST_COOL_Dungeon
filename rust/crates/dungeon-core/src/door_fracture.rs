@@ -266,8 +266,62 @@ impl DoorFracture {
                 Stage::Gone => {}
             }
         }
+        self.detach_unsupported(&mut removed);
         self.revision = self.revision.wrapping_add(1);
         removed
+    }
+
+    /// A bounded area event in normalized panel coordinates. The owner can
+    /// use it for scripted breakage or a blast; no terrain mutation here.
+    pub fn apply_area(&mut self, center: [f32; 2], radius: f32) -> Vec<Piece> {
+        if !center.iter().all(|v| v.is_finite()) || !radius.is_finite() || radius <= 0.0 {
+            return Vec::new();
+        }
+        let center = center.map(f64::from);
+        let radius2 = f64::from(radius).powi(2);
+        let mut removed = Vec::with_capacity(COUNT);
+        for i in 0..COUNT {
+            if distance2(self.cells[i].site, center) <= radius2 {
+                removed.extend(self.apply_contact(Piece::from_index(i)));
+            }
+        }
+        removed
+    }
+
+    /// Conservative support: remaining prisms connected to a panel boundary
+    /// stay attached; isolated islands fall as a group. No recursive flood.
+    fn detach_unsupported(&mut self, removed: &mut Vec<Piece>) {
+        let mut supported = [false; COUNT];
+        let mut queue = [0usize; COUNT];
+        let mut tail = 0;
+        for (i, cell) in self.cells.iter().enumerate() {
+            if self.stages[i] != Stage::Gone && cell.neighbours.contains(&None) {
+                supported[i] = true;
+                queue[tail] = i;
+                tail += 1;
+            }
+        }
+        let mut head = 0;
+        while head < tail {
+            let current = queue[head];
+            head += 1;
+            for neighbour in self.cells[current].neighbours.iter().flatten() {
+                let Some(i) = neighbour.index() else {
+                    continue;
+                };
+                if !supported[i] && self.stages[i] != Stage::Gone {
+                    supported[i] = true;
+                    queue[tail] = i;
+                    tail += 1;
+                }
+            }
+        }
+        for (i, (stage, supported)) in self.stages.iter_mut().zip(supported).enumerate() {
+            if *stage != Stage::Gone && !supported {
+                *stage = Stage::Gone;
+                removed.push(Piece::from_index(i));
+            }
+        }
     }
 
     /// Nearest occupied convex prism; a hole and its side walls use the
@@ -439,6 +493,63 @@ mod tests {
         assert!(!restored.restore_stages(&corrupt));
         assert!(!restored.restore_stages(&bytes[..23]));
         assert_eq!(restored, door);
+    }
+
+    #[test]
+    fn isolated_island_falls_after_last_support_breaks() {
+        let mut door = DoorFracture::new(42);
+        let center = Piece { col: 3, row: 5 };
+        let neighbours: Vec<_> = door
+            .cell(center)
+            .unwrap()
+            .neighbours
+            .iter()
+            .flatten()
+            .copied()
+            .collect();
+        assert!(neighbours.len() >= 3);
+        for &piece in &neighbours[1..] {
+            door.stages[piece.index().unwrap()] = Stage::Gone;
+        }
+        let removed = door.apply_contact(neighbours[0]);
+        assert!(removed.contains(&center));
+        assert!(!door.occupied(center));
+        assert!(door.apply_contact(center).is_empty());
+    }
+
+    #[test]
+    fn repeated_area_events_are_bounded_deterministic_and_restore_exactly() {
+        for seed in [0, 1, 42, 99, u64::MAX] {
+            let mut door = DoorFracture::new(seed);
+            let mut seen = [false; COUNT];
+            for step in 0..48 {
+                let x = (step % 8) as f32 / 7.0 - 0.5;
+                let z = (step % 12) as f32 / 11.0;
+                let removed = door.apply_area([x, z], 0.21);
+                for piece in removed {
+                    let i = piece.index().unwrap();
+                    assert!(!seen[i]);
+                    seen[i] = true;
+                    assert_eq!(door.stage(piece), Some(Stage::Gone));
+                }
+                let mut restored = DoorFracture::new(seed);
+                assert!(restored.restore_stages(&door.encode_stages()));
+                assert_eq!(restored.encode_stages(), door.encode_stages());
+                for (piece, cell) in door.cells() {
+                    let [x, z] = cell.site.map(|v| v as f32);
+                    let hit = restored.first_hit([x, -1.0, z], [0.0, 1.0, 0.0], 2.0);
+                    assert_eq!(hit.map(|h| h.piece), door.occupied(piece).then_some(piece));
+                }
+            }
+            for piece in door.apply_area([0.0, 0.5], 2.0) {
+                let i = piece.index().unwrap();
+                assert!(!seen[i]);
+                seen[i] = true;
+            }
+            assert!(door.cleared() && seen.iter().all(|v| *v));
+            assert!(door.apply_area([0.0, 0.5], 2.0).is_empty());
+            assert!(door.apply_area([f32::NAN, 0.0], 1.0).is_empty());
+        }
     }
 
     #[test]

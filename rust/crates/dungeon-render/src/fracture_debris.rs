@@ -164,5 +164,7 @@ mod tests {
         }
         debris.write_vertices(&mut vertices, 1.0);
         assert!(vertices.is_empty());
+        assert_eq!(debris.free.len(), SHARD_CAPACITY);
+        assert!(debris.shards.is_empty());
     }
 }

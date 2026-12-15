@@ -6688,6 +6688,49 @@ mod tests {
     }
 
     #[test]
+    fn full_fracture_save_capacity_round_trips_destroyed_and_partial_doors() {
+        let mut session = test_session();
+        session.live = true;
+        session.depth = 1;
+        session.branch = 0;
+        let cells: Vec<_> = (4..8)
+            .flat_map(|y| (4..8).map(move |x| y * 12 + x))
+            .collect();
+        for &cell in &cells {
+            session.solid[cell] = true;
+            session.tile_types[cell] = DOOR_TILE;
+        }
+        session.rebuild_world_mesh().unwrap();
+        for (i, &cell) in cells.iter().enumerate() {
+            let seed = (session.world_seed as u64) ^ (cell as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+            let mut panel = FracturedPanel::new(seed);
+            if i % 2 == 0 {
+                for row in 0..12 {
+                    for col in 0..8 {
+                        panel.apply_contact(dungeon_core::door_fracture::Piece { col, row });
+                    }
+                }
+                session.tile_types[cell] = OPEN_DOOR_TILE;
+                session.solid[cell] = false;
+            } else {
+                panel.apply_contact(dungeon_core::door_fracture::Piece { col: 3, row: 5 });
+            }
+            session.fractured_doors.insert(cell, panel);
+        }
+        session.rebuild_world_mesh().unwrap();
+        let saved = session.fracture_save_data();
+        let mesh = session.fracture_mesh_data();
+        assert_eq!(saved.len(), 112);
+        session.fractured_doors.clear();
+        assert!(session.restore_fracture_data(&saved));
+        assert_eq!(session.fracture_save_data(), saved);
+        assert_eq!(session.fracture_mesh_data(), mesh);
+        for (i, cell) in cells.into_iter().enumerate() {
+            assert_eq!(session.fractured_doors[&cell].fracture().cleared(), i % 2 == 0);
+        }
+    }
+
+    #[test]
     fn door_snapshot_version_changes_only_when_packed_data_changes() {
         let mut session = test_session();
         let door = 3 * session.width + 3;
