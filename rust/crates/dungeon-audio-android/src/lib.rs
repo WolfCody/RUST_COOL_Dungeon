@@ -18,6 +18,21 @@ pub fn next_shot_pitch_variation(state: &mut u32) -> f64 {
     0.97 + unit * 0.06
 }
 
+/// Two game-audio takes from the same approved Desert Eagle recording.
+pub fn next_desert_eagle_rate(alternate: &mut bool) -> f64 {
+    let rate = if *alternate { 0.985 } else { 1.0 };
+    *alternate = !*alternate;
+    rate
+}
+
+#[test]
+fn desert_eagle_variants_alternate_without_large_pitch_changes() {
+    let mut alternate = false;
+    for expected in [1.0, 0.985, 1.0, 0.985] {
+        assert_eq!(next_desert_eagle_rate(&mut alternate), expected);
+    }
+}
+
 /// Close-miked player reports must stay audible even when the visual muzzle
 /// intersects a wall. The original stereo take supplies the natural tail.
 #[derive(Debug, Clone, Copy, PartialEq)]

@@ -58,6 +58,7 @@ struct WeaponAudioEngine {
     ak_game_shots: Vec<StaticSoundData>,
     mk14_shots: Vec<StaticSoundData>,
     pistol_bank: Option<PistolBank>,
+    de_alternate: bool,
     mk14_mechanical: Option<StaticSoundData>,
     mk14_rng: u32,
     mk14_next: usize,
@@ -157,6 +158,7 @@ impl WeaponAudioEngine {
             ak_game_shots,
             mk14_shots: Vec::new(),
             pistol_bank: None,
+            de_alternate: false,
             mk14_mechanical: None,
             mk14_rng: 0xB314_0A17,
             mk14_next: 0,
@@ -315,10 +317,11 @@ impl WeaponAudioEngine {
         let mut dedicated_pm_reload = false;
         let mut dedicated_de_reload = false;
         if let Some(bank) = &self.pistol_bank {
-            let report = if pistol_flags & 4 != 0 {
-                Some((bank.de_last.clone(), 0.72))
-            } else if pistol_flags & 2 != 0 {
-                Some((bank.de.clone(), 0.65))
+            let report = if pistol_flags & 6 != 0 {
+                // Normal and last-round shots use the same sharp original.
+                // The second variant changes only playback rate, not gain.
+                let rate = crate::next_desert_eagle_rate(&mut self.de_alternate);
+                Some((bank.de.clone().playback_rate(rate), 0.65))
             } else if pistol_flags & 1 != 0 {
                 Some((bank.pm.clone(), 0.48))
             } else {
@@ -481,7 +484,6 @@ struct PistolBank {
     pm_reload: [StaticSoundData; 3],
     de: StaticSoundData,
     de_impact: StaticSoundData,
-    de_last: StaticSoundData,
     de_slide: StaticSoundData,
 }
 
@@ -787,7 +789,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     let Some(alternate) = decode(&mut env, &alternate) else {
         return 0;
     };
-    let Some(last) = decode(&mut env, &last) else {
+    let Some(_last) = decode(&mut env, &last) else {
         return 0;
     };
     let Some(slide) = decode(&mut env, &slide) else {
@@ -805,11 +807,11 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         ],
         de,
         de_impact: alternate.slice(0.04..0.40),
-        de_last: last,
         de_slide: slide,
     };
     if let Some(engine) = lock_audio_engine().as_mut() {
         engine.pistol_bank = Some(bank);
+        engine.de_alternate = false;
         1
     } else {
         0
