@@ -881,6 +881,22 @@ public final class FpsGpuRenderer implements AutoCloseable {
         if (previous != null) previous.dispose();
     }
 
+    /** Draw a normal campaign sprite from the same cached atlas as world heaps. */
+    void drawInventoryIcon(com.badlogic.gdx.graphics.g2d.SpriteBatch batch, int image,
+            float x, float y, float size) {
+        com.watabou.utils.RectF frame = ItemSpriteSheet.film.get(image);
+        if (frame == null) return;
+        int srcX = Math.round(frame.left * itemTexture.getWidth());
+        int srcY = Math.round(frame.top * itemTexture.getHeight());
+        int srcW = Math.round(frame.width() * itemTexture.getWidth());
+        int srcH = Math.round(frame.height() * itemTexture.getHeight());
+        if (srcW <= 0 || srcH <= 0) return;
+        float factor = size / Math.max(srcW, srcH);
+        float w = srcW * factor, h = srcH * factor;
+        batch.draw(itemTexture, x + (size - w) * .5f, y + (size - h) * .5f,
+                w, h, srcX, srcY, srcW, srcH, false, false);
+    }
+
     private void updateItemSprites(float[] state, int[] spriteIds) {
         itemSpriteVertexCount = 0;
         floatingItemSpriteVertexCount = 0;

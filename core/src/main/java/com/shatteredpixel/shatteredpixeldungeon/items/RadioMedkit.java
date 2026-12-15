@@ -15,7 +15,7 @@ public class RadioMedkit extends Item {
     public static final int HEAL_AMOUNT = 40;
 
     {
-        image = ItemSpriteSheet.ELIXIR_HOLDER;
+        image = ItemSpriteSheet.RUST_MEDKIT;
         stackable = true;
         defaultAction = AC_USE;
     }

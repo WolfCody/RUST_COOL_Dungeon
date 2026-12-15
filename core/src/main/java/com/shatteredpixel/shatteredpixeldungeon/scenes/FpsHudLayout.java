@@ -74,6 +74,58 @@ final class FpsHudLayout {
 
     static final float PACK_HEIGHT = 0.720f;
 
+    /** Shared pixel geometry for rendering, hit testing and scrolling. */
+    static final class PackLayout {
+        static final int MAX_ROWS = 5;
+        final float scale, x, y, width, height, rowHeight, firstRowY, actionY, actionHeight;
+        final int rows;
+
+        PackLayout(float screenWidth, float screenHeight) {
+            scale = Math.max(0.1f, screenHeight / 360f);
+            width = Math.min(screenWidth * 0.82f, 620f * scale);
+            height = screenHeight * PACK_HEIGHT;
+            x = (screenWidth - width) * 0.5f;
+            y = (screenHeight - height) * 0.5f;
+            rowHeight = 24f * scale;
+            actionHeight = 25f * scale;
+            actionY = y + height - 66f * scale;
+            firstRowY = actionY - 12f * scale;
+            rows = Math.max(1, Math.min(MAX_ROWS,
+                    (int)((firstRowY - y - 58f * scale) / rowHeight) + 1));
+        }
+
+        int clampOffset(int offset, int count) {
+            return Math.max(0, Math.min(offset, Math.max(0, count - rows)));
+        }
+
+        float actionWidth() { return (width - 12f * scale - 16f * scale) / 5f; }
+
+        float actionX(int action) { return x + 6f * scale + action * (actionWidth() + 4f * scale); }
+
+        int actionAt(float px, float py) {
+            if (py < actionY || py >= actionY + actionHeight) return -1;
+            for (int i = 0; i < 5; i++) {
+                if (px >= actionX(i) && px < actionX(i) + actionWidth()) return i;
+            }
+            return -1;
+        }
+
+        int rowAt(float px, float py, int offset, int count) {
+            if (px < x + 12f * scale || px >= x + width - 12f * scale) return -1;
+            int row = (int)Math.floor((firstRowY + 10f * scale - py) / rowHeight);
+            int index = clampOffset(offset, count) + row;
+            float rowY = firstRowY - row * rowHeight;
+            return row >= 0 && row < rows && index < count && py >= rowY - 12f * scale
+                    ? index : -1;
+        }
+
+        boolean inList(float px, float py) {
+            return px >= x + 12f * scale && px < x + width - 12f * scale
+                    && py < firstRowY + 10f * scale
+                    && py >= firstRowY + 10f * scale - rows * rowHeight;
+        }
+    }
+
     static int quickSlotAt(float x, float y, float width, float height, int count) {
         for (int slot = 0; slot < count; slot++) {
             if (quickSlot(slot, count).contains(x, y, width, height)) {

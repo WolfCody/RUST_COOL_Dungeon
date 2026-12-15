@@ -12,7 +12,7 @@ public class OperatorRadio extends Item {
     public static final String AC_OPEN = "OPEN_RADIO";
 
     {
-        image = ItemSpriteSheet.ARTIFACT_BEACON;
+        image = ItemSpriteSheet.RUST_RADIO;
         stackable = false;
         unique = true;
         keptThoughLostInvent = true;

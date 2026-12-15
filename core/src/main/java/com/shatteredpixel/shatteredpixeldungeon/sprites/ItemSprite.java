@@ -254,6 +254,9 @@ public class ItemSprite extends MovieClip {
 	}
 
 	public void frame( int image ){
+        // Pooled item sprites can previously have displayed the standalone AK.
+        SmartTexture atlas = TextureCache.get(Assets.Sprites.ITEMS);
+        if (texture != atlas) texture(atlas);
 		frame( ItemSpriteSheet.film.get( image ));
 
 		float height = ItemSpriteSheet.film.height( image );

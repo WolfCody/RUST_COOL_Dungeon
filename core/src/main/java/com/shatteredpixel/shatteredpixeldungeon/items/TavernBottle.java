@@ -31,10 +31,10 @@ public abstract class TavernBottle extends Item {
     }
 
     public static final class Ale extends TavernBottle {
-        public Ale() { super(1, ItemSpriteSheet.POTION_AMBER); }
+        public Ale() { super(1, ItemSpriteSheet.RUST_ALE); }
     }
     public static final class GreenWolf extends TavernBottle {
-        public GreenWolf() { super(2, ItemSpriteSheet.POTION_JADE); }
+        public GreenWolf() { super(2, ItemSpriteSheet.RUST_GREEN_WOLF); }
     }
 
     public static int price(int strength) {
