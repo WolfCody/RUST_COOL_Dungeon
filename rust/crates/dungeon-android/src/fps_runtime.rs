@@ -1483,7 +1483,11 @@ impl AndroidFpsSession {
                 .tile_types
                 .get(record.cell)
                 .is_some_and(|&tile| matches!(tile, DOOR_TILE | OPEN_DOOR_TILE))
-                || !self.world_mesh.door_panels.iter().any(|p| p.cell == record.cell)
+                || !self
+                    .world_mesh
+                    .door_panels
+                    .iter()
+                    .any(|p| p.cell == record.cell)
         }) {
             return false;
         }
