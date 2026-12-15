@@ -827,3 +827,103 @@ mod shuttle_tests {
         black_box(car);
     }
 }
+
+/// Only the two main campaign landings participate. A branch, locked gate
+/// or local staircase must continue to use its original transition.
+pub fn campaign_stop(depth: i32, tile: i32) -> Option<i32> {
+    match (depth, tile) {
+        (1, 8) => Some(2),
+        (2, 7) => Some(1),
+        _ => None,
+    }
+}
+
+/// The existing campaign loader owns the cut between the sealed cabin
+/// and the destination. No second floor is generated on the simulation thread.
+#[derive(Debug, Clone, Copy)]
+pub struct CampaignRide {
+    cabin: Cabin,
+    pub destination: i32,
+    arriving: bool,
+}
+
+impl CampaignRide {
+    pub fn depart(depth: i32, tile: i32) -> Option<Self> {
+        let destination = campaign_stop(depth, tile)?;
+        let mut cabin = Lab::reset().cabin;
+        if depth == 1 {
+            cabin.stop = Landing::Upper;
+            cabin.z = STOREY;
+        }
+        cabin.phase = Phase::Closing;
+        Some(Self {
+            cabin,
+            destination,
+            arriving: false,
+        })
+    }
+
+    pub fn arrive(depth: i32) -> Option<Self> {
+        let mut ride = Self::depart(depth, if depth == 1 { 8 } else { 7 })?;
+        ride.cabin.phase = Phase::Opening;
+        ride.cabin.aperture = 0;
+        ride.arriving = true;
+        ride.destination = depth;
+        Some(ride)
+    }
+
+    pub fn tick(&mut self) {
+        if !self.sealed_at_destination() {
+            self.cabin.step(false);
+        }
+    }
+
+    pub fn sealed_at_destination(&self) -> bool {
+        !self.arriving && self.cabin.phase == Phase::Opening
+    }
+
+    pub fn finished(&self) -> bool {
+        self.arriving && matches!(self.cabin.phase, Phase::Open(_))
+    }
+
+    pub fn height(&self) -> f32 {
+        self.cabin.z as f32 * 0.001
+    }
+
+    pub fn aperture(&self) -> f32 {
+        f32::from(self.cabin.aperture) / f32::from(DOOR_TICKS)
+    }
+}
+
+#[cfg(test)]
+mod campaign_tests {
+    use super::*;
+
+    #[test]
+    fn cut_only_with_closed_doors_and_open_on_real_destination() {
+        for (depth, tile) in [(1, 8), (2, 7)] {
+            let mut trip = CampaignRide::depart(depth, tile).unwrap();
+            let start = trip.height();
+            for _ in 0..400 {
+                let z = trip.height();
+                trip.tick();
+                if z != trip.height() {
+                    assert_eq!(trip.aperture(), 0.);
+                }
+            }
+            assert!(trip.sealed_at_destination());
+            assert_eq!(trip.destination, 3 - depth);
+            assert!((trip.height() - start).abs() > 3.5);
+            let mut opening = CampaignRide::arrive(trip.destination).unwrap();
+            assert_eq!(opening.height(), trip.height());
+            assert_eq!(opening.aperture(), 0.);
+            for _ in 0..DOOR_TICKS {
+                opening.tick();
+            }
+            assert!(opening.finished());
+        }
+        for (d, t) in [(0, 8), (1, 7), (2, 8), (3, 7), (1, 16)] {
+            assert!(CampaignRide::depart(d, t).is_none());
+        }
+    }
+}

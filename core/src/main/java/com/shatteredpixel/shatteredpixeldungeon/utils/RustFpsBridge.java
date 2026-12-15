@@ -353,6 +353,19 @@ public final class RustFpsBridge implements AutoCloseable {
         return worldBounds;
     }
 
+    public int campaignLift(int command, int cell, float seconds) {
+        requireOpen();
+        return nativeCampaignLift(handle, command, cell, seconds);
+    }
+
+    public int copySceneFx(float[] out) {
+        requireOpen();
+        return nativeCopySceneFx(handle, out);
+    }
+
+    private static native int nativeCampaignLift(long handle, int command, int cell, float seconds);
+    private static native int nativeCopySceneFx(long handle, float[] out);
+
     public float[] worldMeshVertices() {
         return worldMeshVertices;
     }

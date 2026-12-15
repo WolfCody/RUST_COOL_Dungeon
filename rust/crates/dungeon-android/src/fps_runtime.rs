@@ -44,6 +44,8 @@ use std::mem;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
+#[path = "expedition.rs"]
+mod expedition;
 #[path = "surface_vehicle.rs"]
 mod surface_vehicle;
 
@@ -477,6 +479,7 @@ struct ShellCasing {
 }
 
 struct AndroidFpsSession {
+    expedition: expedition::Expedition,
     live: bool,
     ride: Option<dungeon_core::lift_lab::RoofRide>,
     grocery: Option<Box<dungeon_core::grocery_lab::TouchShop>>,
@@ -1042,6 +1045,7 @@ impl AndroidFpsSession {
 
         let mut session = Self {
             live,
+            expedition: expedition::Expedition::default(),
             ride: None,
             grocery: None,
             grocery_mask: 0,

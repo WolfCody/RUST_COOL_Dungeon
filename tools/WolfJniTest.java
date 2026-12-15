@@ -9,6 +9,44 @@ public final class WolfJniTest {
         if (!ok) throw new AssertionError("Wolf JNI frame or upload mismatch");
     }
 
+    private static void campaignRide(int depth, boolean live, int hz) {
+        int w = 12, n = w*w, cell = w*2+2;
+        int[] tiles = new int[n], directions = new int[n], empty = new int[0];
+        Arrays.fill(tiles, 1);
+        tiles[cell] = depth == 1 ? 8 : 7;
+        float[] ceiling = new float[n];
+        Arrays.fill(ceiling, 2.8f);
+        Arrays.fill(directions, -1);
+        boolean[] free = new boolean[n], blocked = new boolean[n];
+        Arrays.fill(free, true);
+        long session = nativeCreateFromLevelV2(w,w,cell,-1,1L,depth,0,2.5f,2.5f,0f,
+                20,20,new float[n],ceiling,directions,new int[n],new float[n],blocked,blocked,free,
+                blocked,empty,tiles,empty,empty,empty,"",new float[5],live);
+        check(session != 0);
+        try {
+            float[] fx = new float[4609*GPU_VERTEX_STRIDE];
+            check(nativeCampaignLift(session,depth,cell,0f)==0);
+            check(nativeCampaignLift(session,3-depth,-1,0f)==0);
+            check(nativeCampaignLift(session,3-depth,cell,0f)==(live?1:0));
+            if (!live) return;
+            float start = 0;
+            int phase = 1;
+            for (int frame=0; frame<hz*3 && phase==1; frame++) {
+                int count = nativeCopySceneFx(session,fx);
+                check(count>0 && count%36==0);
+                if (frame==0) start=fx[0];
+                phase=nativeCampaignLift(session,0,cell,1f/hz);
+            }
+            check(phase==2 && Math.abs(fx[0]-start)>3.5f);
+            check(nativeCampaignLift(session,-2,-1,0f)==0);
+            check(nativeCampaignLift(session,-1,-1,0f)==1);
+            for (int frame=0;frame<hz;frame++) phase=nativeCampaignLift(session,0,-1,1f/hz);
+            check(phase==0 && nativeCopySceneFx(session,fx)==0);
+        } finally {
+            nativeDestroy(session);
+        }
+    }
+
     private static void world(long session) {
         int count = nativeWorldMeshVertexCount(session);
         check(count > 0 && count % 3 == 0);
@@ -222,6 +260,11 @@ public final class WolfJniTest {
 
     public static void main(String[] args) {
         System.load(args[0]);
+        campaignRide(1,false,60);
+        for (int hz : new int[]{30,60,120}) {
+            campaignRide(1,true,hz);
+            campaignRide(2,true,hz);
+        }
         town(19, true, new int[0], "", 20);
         town(155, false, new int[0], "", 20);
         town(155, true, new int[0], "", 20);

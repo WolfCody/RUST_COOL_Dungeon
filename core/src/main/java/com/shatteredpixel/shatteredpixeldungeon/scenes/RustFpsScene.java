@@ -174,6 +174,12 @@ public final class RustFpsScene extends PixelScene {
 
     private static boolean launchNewRunOnFirstFloor;
     private static boolean launchFpsAfterGeneratedFloor;
+    // One-shot handoff, valid only for the same hero and the selected destination.
+    private static Hero liftPassenger;
+    private static int liftDestination;
+    private LevelTransition liftTransition;
+    private int liftCell = -1;
+    private boolean inCabin;
     private static volatile Level fpsLandingLevel;
 
     private FpsLevelSnapshot activeLevelSnapshot;
@@ -769,6 +775,14 @@ public final class RustFpsScene extends PixelScene {
                 activeLevelSnapshot = FpsLevelSnapshot.captureCurrentFloor();
             }
             bridge = new RustFpsBridge(activeLevelSnapshot);
+        }
+        if (liftPassenger != null) {
+            if (liftPassenger == Dungeon.hero && live && Dungeon.branch == 0
+                    && Dungeon.depth == liftDestination && activeLevelSnapshot != null
+                    && activeLevelSnapshot.isCurrentFloor()) {
+                inCabin = bridge.campaignLift(-1, -1, 0f) == 1;
+            }
+            liftPassenger = null;
         }
         if (!resumedAlchemy && live && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
                 && Dungeon.level instanceof SurfaceTownLevel) {
@@ -2506,6 +2520,30 @@ public final class RustFpsScene extends PixelScene {
             return;
         }
 
+        if (inCabin && hasValidFpsFrame) {
+            int phase = bridge.campaignLift(0, liftCell, Game.elapsed);
+            if (phase == 2) {
+                boolean valid = activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
+                        && Dungeon.level.getTransition(liftCell) == liftTransition
+                        && isCampaignLift(liftTransition);
+                if (!valid || !activateCampaignTransition(liftCell, null, true)) {
+                    bridge.campaignLift(-2, -1, 0f);
+                    inCabin = false;
+                    showFpsHudFeedback("LIFT UNAVAILABLE");
+                }
+                liftTransition = null;
+            } else if (phase == 0) {
+                inCabin = false;
+                clearInputState();
+                if (audio != null) {
+                    float[] landed = bridge.state();
+                    audio.updateFrame(RustFpsBridge.EVENT_LIFT_ARRIVE, 0,
+                            landed[RustFpsBridge.PLAYER_X], landed[RustFpsBridge.PLAYER_Y],
+                            landed[RustFpsBridge.PLAYER_YAW]);
+                }
+            }
+            return;
+        }
         float forward = moveForward;
         float right = moveRight;
         if (Gdx.input.isKeyPressed(Input.Keys.W) || Gdx.input.isKeyPressed(Input.Keys.UP)) {
@@ -2526,7 +2564,7 @@ public final class RustFpsScene extends PixelScene {
             return;
         }
 
-        final boolean controlsAvailable = !chasmFalling();
+        final boolean controlsAvailable = !inCabin && !chasmFalling();
         boolean sprint = Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT)
                 || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT)
                 || (touchInput != null && touchInput.movementSprinting);
@@ -2591,7 +2629,7 @@ public final class RustFpsScene extends PixelScene {
             markEarlyFrame("simulation begin");
             bridge.setTavernImpairment(Dungeon.hero == null ? 0 : Dungeon.hero.tavernStrength());
             bridge.setTavernRollScale(SPDSettings.screenShake() / 4f);
-            bridge.step(Game.elapsed, forward, right,
+            bridge.step(inCabin ? 0f : Game.elapsed, forward, right,
                     lookDeltaX, lookDeltaY, leanAxis, sprint, fire, reload,
                     flashlightToggle, weaponSwitch, jump, canFallThroughCampaignChasm(), parry, lift, shelf,
                     playerDefenseSkill, playerDefenseRollMultiplier, enemyAttackRollMultipliers);
@@ -2872,7 +2910,14 @@ public final class RustFpsScene extends PixelScene {
         }
     }
 
+    private boolean isCampaignLift(LevelTransition t) {
+        return live && t != null && Dungeon.branch == 0 && t.destBranch == 0
+                && ((Dungeon.depth == 1 && t.destDepth == 2 && t.type == LevelTransition.Type.REGULAR_EXIT)
+                || (Dungeon.depth == 2 && t.destDepth == 1 && t.type == LevelTransition.Type.REGULAR_ENTRANCE));
+    }
+
     private String transitionActionLabel(LevelTransition transition) {
+        if (isCampaignLift(transition)) return transition.destDepth == 2 ? "LIFT 2" : "LIFT 1";
         if (transition == null) return "USE";
         switch (transition.type) {
             case REGULAR_EXIT:
@@ -2898,6 +2943,10 @@ public final class RustFpsScene extends PixelScene {
     }
 
     private boolean activateCampaignTransition(int cell, LevelTransition confirmedAscension) {
+        return !inCabin && activateCampaignTransition(cell, confirmedAscension, false);
+    }
+
+    private boolean activateCampaignTransition(int cell, LevelTransition confirmedAscension, boolean fromLift) {
         Level level = Dungeon.level;
         Hero hero = Dungeon.hero;
         int width = level == null ? 0 : level.width();
@@ -2937,6 +2986,15 @@ public final class RustFpsScene extends PixelScene {
         int facingCell = bridge.facingCell();
         if (cell != facingCell && cell != currentCell) {
             return false;
+        }
+        if (!fromLift && isCampaignLift(transition)
+                && bridge.campaignLift(transition.destDepth, cell, 0f) == 1) {
+            liftTransition = transition;
+            liftCell = cell;
+            inCabin = true;
+            clearInputState();
+            hideOverlayLabels();
+            return true;
         }
         HallsBossLevel halls = level instanceof HallsBossLevel ? (HallsBossLevel)level : null;
         boolean needsAscensionPrompt = halls != null
@@ -3003,10 +3061,13 @@ public final class RustFpsScene extends PixelScene {
         launchFpsAfterGeneratedFloor = transition.type != LevelTransition.Type.SURFACE
                 || hero.belongings.getItem(Amulet.class) == null
                 || RoseQuest.shouldVisitWidow(hero, transition);
+        liftPassenger = fromLift ? hero : null;
+        liftDestination = transition.destDepth;
         boolean activated = confirmedAscension != null
                 ? halls.activateConfirmedAscension(hero, transition)
                 : level.activateTransition(hero, transition);
         if (!activated) {
+            liftPassenger = null;
             launchFpsAfterGeneratedFloor = false;
             hero.pos = previousCell;
             if (GameScene.isGameSceneActive() && hero.sprite != null) {
@@ -3051,6 +3112,7 @@ public final class RustFpsScene extends PixelScene {
 
         @Override
         public boolean touchDown(int screenX, int screenY, int pointer, int button) {
+            if (inCabin && runtimeFailure == null) return true;
             if (campaignDialogue || ascensionPromptOpen()) return false;
             if (pointer < 0 || pointer >= MAX_POINTERS) return true;
             consumedPointers[pointer] = false;
@@ -3504,7 +3566,7 @@ public final class RustFpsScene extends PixelScene {
                     // nativeStep already produced the camera snapshot and animated
                     // model-space AK + attached wolf-paw vertex stream together.
                     markEarlyFrame("GPU render begin");
-                    gpuRenderer.render(state, bridge.worldMeshVertices(), bridge.worldBounds(),
+                    gpuRenderer.render(bridge, inCabin, state, bridge.worldMeshVertices(), bridge.worldBounds(),
                             bridge.ak47GpuVertices(),
                             bridge.doorPanelData(), bridge.carVertices(), currentItemSpriteIds,
                             activeLevelSnapshot == null ? 0 : activeLevelSnapshot.width,
@@ -3526,7 +3588,18 @@ public final class RustFpsScene extends PixelScene {
                 Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
                 updateTacticalFeedback(state, Gdx.graphics.getDeltaTime());
 
-                if (campaignDialogue) {
+                if (inCabin) {
+                    positionInteractionLabel(null);
+                    hideOverlayLabels();
+                    jackReadout.visible = false;
+                    batch.begin();
+                    font.setColor(1f, 0.76f, 0.34f, 1f);
+                    drawLabel(batch, font, liftTransition == null
+                            ? (Dungeon.depth == 1 ? "01   /   ARRIVED" : "02   /   ARRIVED")
+                            : (liftTransition.destDepth == 2 ? "01   >   02" : "02   >   01"),
+                            0f, height * 0.88f, width, Align.center);
+                    batch.end();
+                } else if (campaignDialogue) {
                     shapes.begin(ShapeRenderer.ShapeType.Filled);
                     shapes.setColor(0f, 0f, 0f, 0.36f);
                     shapes.rect(0f, 0f, width, height);

@@ -14,6 +14,7 @@ use dungeon_core::terrain_height::StairDirection;
 use dungeon_core::surface_town::surface_car_row;
 
 mod chunks;
+pub mod transit;
 pub use chunks::DRAW_BOUNDS_FLOATS;
 mod gallery;
 mod owner_art;
@@ -307,6 +308,14 @@ pub fn build_campaign_grid_mesh_with_roof(
             }
 
             let floor_start = vertices.len();
+            if rooftop_enabled && dungeon_core::lift_lab::campaign_stop(depth, tile).is_some() {
+                transit::landing(
+                    &mut vertices,
+                    x,
+                    y,
+                    floor + stair_profiles[index].map_or(0., |p| p.total_rise()),
+                )?;
+            }
             if let Some(profile) = stair_profiles[index] {
                 stairs::append_treads(&mut vertices, x, y, floor, profile)?;
             } else {
