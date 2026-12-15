@@ -23,9 +23,9 @@ fn mix(mut x: u64) -> u64 {
     x ^ (x >> 31)
 }
 
-/// A rise/landing/descent inside a five- to nine-cell straight passage.
+/// A rise/landing/descent across a walled corridor or rectangular hall.
 /// Every flank is a real wall, not a door, secret door, pit or prop. Flat
-/// approach cells remain on both ends, and each step is below 0.22 m.
+/// approach rows remain on both ends, and each step is below 0.22 m.
 pub fn raised_corridor(
     seed: i64,
     depth: i32,
@@ -51,33 +51,37 @@ pub fn raised_corridor(
     for middle in 0..tiles.len() {
         let (x, y) = ((middle % width) as i32, (middle / width) as i32);
         for (dx, dy) in [(1, 0), (0, 1)] {
-            let fits = |half: i32| {
+            let fits = |half: i32, span: i32| {
                 (-half..=half).all(|offset| {
                     let (px, py) = (x + dx * offset, y + dy * offset);
-                    let Some(at) = cell(px, py) else {
-                        return false;
-                    };
-                    matches!(tiles[at], 1 | 14 | 20)
-                        && [-1, 1].into_iter().all(|side| {
-                            cell(px + dy * side, py + dx * side)
-                                .is_some_and(|n| matches!(tiles[n], 4 | 12))
-                        })
+                    (-span..=span).all(|side| {
+                        cell(px + dy * side, py + dx * side)
+                            .is_some_and(|at| matches!(tiles[at], 1 | 14 | 20))
+                    }) && [-span - 1, span + 1].into_iter().all(|side| {
+                        cell(px + dy * side, py + dx * side)
+                            .is_some_and(|at| matches!(tiles[at], 4 | 12))
+                    })
                 })
-            };
-            let Some(half) = (2..=4).rev().find(|&half| fits(half)) else {
-                continue;
             };
             let score =
                 mix(seed as u64 ^ (depth as u64).rotate_left(32) ^ (middle as u64 * 2 + dy as u64));
-            // Prefer a longer plateau, with seed-stable tie breaking.
-            if best.map_or(true, |(length, rank, _, _, _)| {
-                half > length || half == length && score < rank
-            }) {
-                best = Some((half, score, middle, dx, dy));
+            // A wide hall is preferred to a narrow corridor. Within a width,
+            // prefer a longer plateau; seed-stable ranking resolves ties.
+            for span in (0..=2).rev() {
+                let Some(half) = (2..=4).rev().find(|&half| fits(half, span)) else {
+                    continue;
+                };
+                let quality = (span, half);
+                if best.map_or(true, |(size, rank, _, _, _)| {
+                    quality > size || quality == size && score < rank
+                }) {
+                    best = Some((quality, score, middle, dx, dy));
+                }
+                break;
             }
         }
     }
-    let (half, _, middle, dx, dy) = best?;
+    let ((span, half), _, middle, dx, dy) = best?;
     let (x, y) = ((middle % width) as i32, (middle / width) as i32);
     let (up, down) = if dx != 0 {
         (StairDirection::PositiveX, StairDirection::NegativeX)
@@ -95,21 +99,23 @@ pub fn raised_corridor(
         }),
     };
     let edge = half - 1;
-    let mut elevations = Vec::with_capacity((2 * edge + 1) as usize);
+    let mut elevations = Vec::with_capacity(((2 * edge + 1) * (2 * span + 1)) as usize);
     for offset in -edge..=edge {
-        let at = cell(x + dx * offset, y + dy * offset)?;
-        elevations.push(if offset == -edge {
-            stair(at, up)
-        } else if offset == edge {
-            stair(at, down)
-        } else {
-            Elevation {
-                cell: at,
-                floor: TOP,
-                ceiling: CEILING,
-                stairs: None,
-            }
-        });
+        for side in -span..=span {
+            let at = cell(x + dx * offset + dy * side, y + dy * offset + dx * side)?;
+            elevations.push(if offset == -edge {
+                stair(at, up)
+            } else if offset == edge {
+                stair(at, down)
+            } else {
+                Elevation {
+                    cell: at,
+                    floor: TOP,
+                    ceiling: CEILING,
+                    stairs: None,
+                }
+            });
+        }
     }
     Some(elevations)
 }
@@ -178,6 +184,52 @@ mod tests {
         assert!(patch[1..6]
             .iter()
             .all(|row| row.floor == TOP && row.stairs.is_none()));
+    }
+
+    #[test]
+    fn five_wide_hall_uses_full_width_steps_and_leaves_both_approaches_flat() {
+        let (width, height) = (11, 7);
+        let mut tiles = vec![4; width * height];
+        for y in 1..=5 {
+            for x in 1..=9 {
+                tiles[y * width + x] = 1;
+            }
+        }
+        let patch = raised_corridor(42, 2, width, height, &tiles).unwrap();
+        assert_eq!(patch.len(), 35);
+        for row in &patch {
+            let x = row.cell % width;
+            let y = row.cell / width;
+            assert!((2..=8).contains(&x));
+            assert!((1..=5).contains(&y));
+            match x {
+                2 => assert_eq!(row.stairs.unwrap().direction, StairDirection::PositiveX),
+                8 => assert_eq!(row.stairs.unwrap().direction, StairDirection::NegativeX),
+                _ => assert!(row.stairs.is_none() && row.floor == TOP),
+            }
+        }
+        assert_eq!(patch, raised_corridor(42, 2, width, height, &tiles).unwrap());
+    }
+
+    #[test]
+    fn hall_never_creates_unprotected_side_drop() {
+        let (width, height) = (7, 5);
+        let mut tiles = vec![4; width * height];
+        for y in 1..=3 {
+            for x in 1..=5 {
+                tiles[y * width + x] = 1;
+            }
+        }
+        assert_eq!(raised_corridor(42, 1, width, height, &tiles).unwrap().len(), 9);
+        // A side exit, including a secret doorway, is not a supporting wall.
+        for tile in [1, 5, 6, 16] {
+            tiles[3] = tile;
+            // A differently oriented safe hall is permitted, but the exit
+            // must never border a raised tile without a traversable step.
+            if let Some(patch) = raised_corridor(42, 1, width, height, &tiles) {
+                assert!(patch.iter().all(|row| row.cell != width + 3));
+            }
+        }
     }
 
     #[test]

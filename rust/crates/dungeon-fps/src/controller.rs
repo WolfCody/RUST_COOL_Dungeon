@@ -1582,6 +1582,40 @@ mod tests {
     }
 
     #[test]
+    fn wide_hall_stairs_allow_sideways_motion_at_equal_height() {
+        use dungeon_core::vertical_corridor::raised_corridor;
+
+        let (width, height) = (11, 7);
+        let mut tiles = vec![4; width * height];
+        for y in 1..=5 {
+            for x in 1..=9 {
+                tiles[y * width + x] = 1;
+            }
+        }
+        let patch = raised_corridor(42, 1, width, height, &tiles).unwrap();
+        assert_eq!(patch.len(), 35);
+        let mut floors = vec![0.0; tiles.len()];
+        let mut ceilings = vec![2.8; tiles.len()];
+        let mut stairs = vec![None; tiles.len()];
+        for row in patch {
+            floors[row.cell] = row.floor;
+            ceilings[row.cell] = row.ceiling;
+            stairs[row.cell] = row.stairs;
+        }
+        let field = HeightField::new(width, height, floors, ceilings, stairs).unwrap();
+        let solid: Vec<_> = tiles.iter().map(|&tile| tile == 4).collect();
+        let collision = GridCollision::with_height_field(width, height, &solid, &field).unwrap();
+        for x in [2.1, 2.4, 2.7, 3.5, 7.5, 8.4] {
+            assert!(collision.can_traverse(Vec2::new(x, 1.5), Vec2::new(x, 5.5), 0.22));
+            assert!(collision.can_traverse(Vec2::new(x, 5.5), Vec2::new(x, 1.5), 0.22));
+        }
+        for y in [1.5, 3.5, 5.5] {
+            assert!(collision.can_traverse(Vec2::new(1.5, y), Vec2::new(9.5, y), 0.22));
+            assert!(collision.can_traverse(Vec2::new(9.5, y), Vec2::new(1.5, y), 0.22));
+        }
+    }
+
+    #[test]
     fn camera_and_aim_ray_smooth_toward_the_sampled_floor() {
         let field = HeightField::flat(20, 20, 1.0, 3.8).unwrap();
         let solid = open_map();

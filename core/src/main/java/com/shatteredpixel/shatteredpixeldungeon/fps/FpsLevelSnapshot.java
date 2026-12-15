@@ -189,7 +189,7 @@ public final class FpsLevelSnapshot {
         RustLibrary.ensureLoaded();
         float[] patch = nativeCorridorElevations(worldSeed, depth, width, height, tileTypes);
         if (patch == null || patch.length == 0) return;
-        if (patch.length < 18 || patch.length > 42 || patch.length % 6 != 0) {
+        if (patch.length < 18 || patch.length > 210 || patch.length % 6 != 0) {
             throw new IllegalStateException("Invalid native corridor metadata");
         }
         // Rows: cell, base floor, ceiling, direction (-1 for flat), steps, rise.
