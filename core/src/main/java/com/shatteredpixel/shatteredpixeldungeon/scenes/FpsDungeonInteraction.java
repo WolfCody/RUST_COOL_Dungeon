@@ -1,10 +1,9 @@
 package com.shatteredpixel.shatteredpixeldungeon.scenes;
 
+import com.shatteredpixel.shatteredpixeldungeon.windows.WndTradeItem;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
-import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
-import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroAction;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.Blacksmith;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.Ghost;
@@ -18,7 +17,7 @@ import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
 import com.shatteredpixel.shatteredpixeldungeon.levels.SurfaceTownLevel;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 
-/** Bridges a close-range Rust-selected cell to an original 2D campaign action. */
+/** Bridges a close-range Rust-selected cell to the original campaign dialogue or trade. */
 final class FpsDungeonInteraction {
 
     private final Level level;
@@ -114,11 +113,15 @@ final class FpsDungeonInteraction {
                 && heap.peek() == item && hasKeeper(level);
     }
 
-    /** Only the live GameScene consumes this action, after its sprites exist. */
-    HeroAction legacyAction() {
-        if (!stillValid()) return null;
-        if (npc == null) return new HeroAction.Buy(cell);
-        if (Actor.findChar(cell) != npc || npc.sprite == null) return null;
-        return new HeroAction.Interact(npc);
+    boolean open(Mob reservedGhostBoss) {
+        if (!stillValid()) return false;
+        if (npc == null) {
+            GameScene.show(new WndTradeItem(heap));
+        } else if (npc instanceof Ghost) {
+            ((Ghost)npc).interactWithQuestBoss(hero, reservedGhostBoss);
+        } else {
+            npc.interact(hero);
+        }
+        return true;
     }
 }

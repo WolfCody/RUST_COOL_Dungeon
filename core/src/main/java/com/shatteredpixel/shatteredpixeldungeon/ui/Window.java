@@ -119,6 +119,11 @@ public class Window extends Group implements Signal.Listener<KeyEvent> {
 		KeyEvent.addKeyListener( this );
 	}
 	
+	/** Use the muted charcoal and warm trim of the FPS HUD for campaign overlays. */
+	public void styleForFpsDialogue() {
+		chrome.hardlight(0xA69A84);
+	}
+
 	public void resize( int w, int h ) {
 		this.width = w;
 		this.height = h;

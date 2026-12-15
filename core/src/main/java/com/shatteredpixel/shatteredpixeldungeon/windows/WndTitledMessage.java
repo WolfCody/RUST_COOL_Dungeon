@@ -21,7 +21,12 @@
 
 package com.shatteredpixel.shatteredpixeldungeon.windows;
 
+import com.shatteredpixel.shatteredpixeldungeon.Chrome;
+import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.PixelScene;
+import com.shatteredpixel.shatteredpixeldungeon.scenes.RustFpsScene;
+import com.shatteredpixel.shatteredpixeldungeon.ui.ScrollPane;
+import com.shatteredpixel.shatteredpixeldungeon.ui.StyledButton;
 import com.shatteredpixel.shatteredpixeldungeon.ui.RenderedTextBlock;
 import com.shatteredpixel.shatteredpixeldungeon.ui.Window;
 import com.watabou.noosa.Image;
@@ -42,6 +47,11 @@ public class WndTitledMessage extends Window {
 	public WndTitledMessage( Component titlebar, String message ) {
 
 		super();
+
+		if (RustFpsScene.isCampaignDialogueOpen()) {
+			layoutFpsDialogue(titlebar, message);
+			return;
+		}
 
 		int width = WIDTH_MIN;
 
@@ -66,6 +76,38 @@ public class WndTitledMessage extends Window {
 		bringToFront(titlebar);
 
 		resize( width, (int)text.bottom() + 2 );
+	}
+
+	private void layoutFpsDialogue(Component titlebar, String message) {
+		int width = Math.min(WIDTH_MAX, Math.max(88, PixelScene.uiCamera.width - 28));
+		int maxHeight = Math.max(64, PixelScene.uiCamera.height - 32);
+		int margin = 7;
+		int innerWidth = width - 2 * margin;
+		titlebar.setRect(margin, margin, innerWidth, 0);
+		if (titlebar instanceof IconTitle) ((IconTitle)titlebar).color(0xE6CDA8);
+		add(titlebar);
+
+		RenderedTextBlock body = PixelScene.renderTextBlock(7);
+		if (!useHighlighting()) body.setHightlighting(false);
+		body.text(message, innerWidth - 3);
+		body.hardlight(0xE6D9C2);
+		Component content = new Component();
+		content.add(body);
+		content.setSize(innerWidth, body.height() + 1);
+		ScrollPane scroll = new ScrollPane(content);
+		add(scroll);
+		float top = titlebar.bottom() + 6;
+		float height = Math.min(content.height(), Math.max(12, maxHeight - top - 30));
+
+		StyledButton close = new StyledButton(Chrome.Type.GREY_BUTTON_TR,
+				Messages.get(RustFpsScene.class, "dungeon_close"), 7) {
+			@Override protected void onClick() { WndTitledMessage.this.hide(); }
+		};
+		close.textColor(0xE6CDA8);
+		close.setRect(margin, top + height + 5, innerWidth, 19);
+		add(close);
+		resize(width, (int)Math.ceil(close.bottom() + margin));
+		scroll.setRect(margin, top, innerWidth, height);
 	}
 
 	protected boolean useHighlighting(){
