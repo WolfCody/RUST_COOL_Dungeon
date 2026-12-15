@@ -208,7 +208,10 @@ mod tests {
                 _ => assert!(row.stairs.is_none() && row.floor == TOP),
             }
         }
-        assert_eq!(patch, raised_corridor(42, 2, width, height, &tiles).unwrap());
+        assert_eq!(
+            patch,
+            raised_corridor(42, 2, width, height, &tiles).unwrap()
+        );
     }
 
     #[test]
@@ -220,7 +223,10 @@ mod tests {
                 tiles[y * width + x] = 1;
             }
         }
-        assert_eq!(raised_corridor(42, 1, width, height, &tiles).unwrap().len(), 9);
+        assert_eq!(
+            raised_corridor(42, 1, width, height, &tiles).unwrap().len(),
+            9
+        );
         // A side exit, including a secret doorway, is not a supporting wall.
         for tile in [1, 5, 6, 16] {
             tiles[3] = tile;
