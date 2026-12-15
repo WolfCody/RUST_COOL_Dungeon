@@ -6,6 +6,7 @@
 
 pub mod billboard;
 pub mod camera;
+pub mod dungeon_lighting;
 pub mod projection;
 pub mod raycast;
 pub mod surface_lighting;
