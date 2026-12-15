@@ -281,12 +281,13 @@ const EVENT_PERFECT_COUNTER: u32 = 1 << 19;
 const EVENT_MK14_SHOT: u32 = 1024;
 const EVENT_WEAPON_SWITCH: u32 = 2048;
 const EVENT_MK14_RELOAD_END: u32 = 1 << 22;
-// Separate snapshot field: Java forwards these five bits above the legacy mask.
+// Separate snapshot field: Java forwards these six bits above the legacy mask.
 const PISTOL_PM_SHOT: u32 = 1;
 const PISTOL_DE_SHOT: u32 = 2;
 const PISTOL_DE_LAST: u32 = 4;
 const PISTOL_PM_RELOAD: u32 = 8;
 const PISTOL_DE_RELOAD: u32 = 16;
+const PISTOL_DE_IMPACT: u32 = 32;
 
 fn pistol_reload_flag(weapon: ViewmodelKind) -> u32 {
     match weapon {
@@ -2195,6 +2196,11 @@ impl AndroidFpsSession {
                     ViewmodelKind::DesertEagle => PISTOL_DE_SHOT,
                     _ => 0,
                 };
+                if self.active_weapon == ViewmodelKind::DesertEagle
+                    && frame.tracer.is_some_and(|trace| trace.impact)
+                {
+                    self.pistol_audio_flags |= PISTOL_DE_IMPACT;
+                }
                 self.casing_events.push((
                     if self.active_weapon == ViewmodelKind::Saiga12 {
                         0.205
@@ -7526,12 +7532,12 @@ mod tests {
                 .step(1.0 / SIMULATION_HZ as f64, controls, false, false)
                 .unwrap();
             assert_eq!(
-                session.state_snapshot()[PISTOL_AUDIO_FLAGS_INDEX] as u32,
+                session.state_snapshot()[PISTOL_AUDIO_FLAGS_INDEX] as u32 & !PISTOL_DE_IMPACT,
                 expected
             );
             session.switch_weapon();
             assert_eq!(
-                session.state_snapshot()[PISTOL_AUDIO_FLAGS_INDEX] as u32,
+                session.state_snapshot()[PISTOL_AUDIO_FLAGS_INDEX] as u32 & !PISTOL_DE_IMPACT,
                 expected
             );
             session.step(0.0, controls, false, false).unwrap();

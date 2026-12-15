@@ -57,7 +57,6 @@ struct WeaponAudioEngine {
     shots: Vec<StaticSoundData>,
     mk14_shots: Vec<StaticSoundData>,
     pistol_bank: Option<PistolBank>,
-    pistol_next: usize,
     mk14_mechanical: Option<StaticSoundData>,
     mk14_rng: u32,
     mk14_next: usize,
@@ -155,7 +154,6 @@ impl WeaponAudioEngine {
             shots,
             mk14_shots: Vec::new(),
             pistol_bank: None,
-            pistol_next: 0,
             mk14_mechanical: None,
             mk14_rng: 0xB314_0A17,
             mk14_next: 0,
@@ -309,7 +307,7 @@ impl WeaponAudioEngine {
         // These flags are edge-triggered by the Rust fixed-step simulation.
         // The listener pose is also refreshed independently on every FPS frame.
         use crate::RifleReportRoute;
-        let pistol_flags = (flags >> 24) & 31;
+        let pistol_flags = (flags >> 24) & 63;
         let mut dedicated_pistol_shot = false;
         let mut dedicated_pm_reload = false;
         let mut dedicated_de_reload = false;
@@ -317,9 +315,7 @@ impl WeaponAudioEngine {
             let report = if pistol_flags & 4 != 0 {
                 Some((bank.de_last.clone(), 0.72))
             } else if pistol_flags & 2 != 0 {
-                let index = self.pistol_next % 2;
-                self.pistol_next = (index + 1) % 2;
-                Some((bank.de[index].clone(), if index == 0 { 0.5 } else { 1.0 }))
+                Some((bank.de.clone(), 0.65))
             } else if pistol_flags & 1 != 0 {
                 Some((bank.pm.clone(), 0.48))
             } else {
@@ -330,6 +326,13 @@ impl WeaponAudioEngine {
                 let _ = self
                     .local_report_track
                     .play(sample.volume(gain_to_decibels(gain)));
+            }
+            // Owner preference: the quieter alternate is a local impact cue,
+            // never a muzzle report. The Rust hit result gates its playback.
+            if pistol_flags & 32 != 0 {
+                let _ = self
+                    .local_report_track
+                    .play(bank.de_impact.clone().volume(gain_to_decibels(0.42)));
             }
             dedicated_pm_reload = pistol_flags & 8 != 0;
             dedicated_de_reload = pistol_flags & 16 != 0;
@@ -471,7 +474,8 @@ impl WeaponAudioEngine {
 struct PistolBank {
     pm: StaticSoundData,
     pm_reload: [StaticSoundData; 3],
-    de: [StaticSoundData; 2],
+    de: StaticSoundData,
+    de_impact: StaticSoundData,
     de_last: StaticSoundData,
     de_slide: StaticSoundData,
 }
@@ -776,13 +780,13 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             reload.clone().slice(0.75..1.38),
             reload.slice(1.95..2.65),
         ],
-        de: [de, alternate],
+        de,
+        de_impact: alternate.slice(0.04..0.40),
         de_last: last,
         de_slide: slide,
     };
     if let Some(engine) = lock_audio_engine().as_mut() {
         engine.pistol_bank = Some(bank);
-        engine.pistol_next = 0;
         1
     } else {
         0
