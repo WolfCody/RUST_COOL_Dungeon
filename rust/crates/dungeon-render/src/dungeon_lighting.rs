@@ -104,14 +104,62 @@ fn blocked(tile: i32) -> bool {
     matches!(tile, 4 | 5 | 6 | 10 | 12 | 13 | 16 | 21 | 27 | 31 | 38)
 }
 
+/// Supercover grid traversal. Unlike fixed-distance samples, this visits
+/// every crossed cell and checks both flanks of an exact corner crossing.
 fn visible(tiles: &[i32], width: usize, start: [f32; 3], dx: f32, dy: f32) -> bool {
-    let steps = (dx.abs().max(dy.abs()) * 8.0).ceil() as usize;
-    (1..=steps).all(|i| {
-        let t = i as f32 / steps as f32;
-        let x = (start[0] + dx * t).floor() as usize;
-        let y = (start[1] + dy * t).floor() as usize;
-        x < width && tiles.get(y * width + x).is_some_and(|tile| !blocked(*tile))
-    })
+    let clear = |x: i32, y: i32| {
+        x >= 0
+            && y >= 0
+            && (x as usize) < width
+            && tiles
+                .get(y as usize * width + x as usize)
+                .is_some_and(|tile| !blocked(*tile))
+    };
+    let mut x = start[0].floor() as i32;
+    let mut y = start[1].floor() as i32;
+    let end_x = (start[0] + dx).floor() as i32;
+    let end_y = (start[1] + dy).floor() as i32;
+    if !clear(x, y) {
+        return false;
+    }
+    let axis = |position: f32, cell: i32, delta: f32| {
+        if delta > 0.0 {
+            (1, (cell as f32 + 1.0 - position) / delta, 1.0 / delta)
+        } else if delta < 0.0 {
+            (-1, (position - cell as f32) / -delta, 1.0 / -delta)
+        } else {
+            (0, f32::INFINITY, f32::INFINITY)
+        }
+    };
+    let (sx, mut tx, step_x) = axis(start[0], x, dx);
+    let (sy, mut ty, step_y) = axis(start[1], y, dy);
+    while x != end_x || y != end_y {
+        if x == end_x {
+            y += sy;
+            ty += step_y;
+        } else if y == end_y {
+            x += sx;
+            tx += step_x;
+        } else if (tx - ty).abs() <= 0.000001 {
+            if !clear(x + sx, y) || !clear(x, y + sy) {
+                return false;
+            }
+            x += sx;
+            y += sy;
+            tx += step_x;
+            ty += step_y;
+        } else if tx < ty {
+            x += sx;
+            tx += step_x;
+        } else {
+            y += sy;
+            ty += step_y;
+        }
+        if !clear(x, y) {
+            return false;
+        }
+    }
+    true
 }
 
 /// RGBA: light strength, unused, intensity-weighted fixture height / 8, opaque alpha.
@@ -198,6 +246,30 @@ mod tests {
             let decoded = f32::from(pixel[2]) * 8.0 / f32::from(pixel[0]);
             assert!((decoded - 2.0).abs() < 0.07);
         }
+    }
+
+    #[test]
+    fn diagonal_corner_cannot_leak_light_through_touching_walls() {
+        let mut tiles = [1; 16];
+        let start = [1.5, 1.5, 1.65];
+        assert!(visible(&tiles, 4, start, 1.0, 1.0));
+        tiles[6] = 4;
+        tiles[9] = 4;
+        assert!(!visible(&tiles, 4, start, 1.0, 1.0));
+        assert!(!visible(&tiles, 4, [2.5, 2.5, 1.65], -1.0, -1.0));
+        // Horizontal and vertical rays still work in their own clear cells.
+        assert!(visible(&tiles, 4, start, -1.0, 0.0));
+        assert!(visible(&tiles, 4, start, 0.0, -1.0));
+    }
+
+    #[test]
+    fn grazing_ray_visits_short_crossings_that_distance_sampling_can_skip() {
+        let mut tiles = [1; 25];
+        let start = [1.5, 1.49, 1.65];
+        tiles[7] = 4;
+        assert!(!visible(&tiles, 5, start, 2.0, 2.0));
+        tiles[7] = 1;
+        assert!(visible(&tiles, 5, start, 2.0, 2.0));
     }
 
     #[test]
