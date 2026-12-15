@@ -3,7 +3,7 @@
 //! animated door renderer's translation, rotation, scale and slide offset.
 
 use crate::{
-    door_fracture_mesh::fractured_panel_vertices,
+    door_fracture_mesh::write_fractured_panel_vertices,
     world_mesh::{DoorPanel, WORLD_VERTEX_STRIDE},
 };
 use dungeon_core::door_fracture::{DoorFracture, PanelHit, Piece};
@@ -179,7 +179,7 @@ impl FracturedPanel {
     pub fn vertices(&mut self) -> &[f32] {
         let revision = self.fracture.revision();
         if self.mesh_revision != Some(revision) {
-            self.vertices = fractured_panel_vertices(&self.fracture);
+            write_fractured_panel_vertices(&self.fracture, &mut self.vertices);
             self.mesh_revision = Some(revision);
         }
         debug_assert_eq!(self.vertices.len() % WORLD_VERTEX_STRIDE, 0);

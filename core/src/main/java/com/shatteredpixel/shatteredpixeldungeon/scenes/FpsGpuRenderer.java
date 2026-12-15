@@ -1254,7 +1254,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private void refreshFractureMeshes(float[] data) {
         if (data == lastFractureData) return;
         if (data == null) throw new IllegalArgumentException("Missing fracture geometry");
-        clearFractureMeshes();
+        // Keep VBOs whose local geometry is unchanged. A contact on one door
+        // should not force every previously damaged door back across the GPU bus.
+        Map<Long, Mesh> next = new HashMap<>();
         for (int offset = 0; offset < data.length;) {
             if (data.length - offset < STRIDE) {
                 throw new IllegalArgumentException("Incomplete fracture header");
@@ -1263,18 +1265,44 @@ public final class FpsGpuRenderer implements AutoCloseable {
             int count = (int)data[offset + 2];
             offset += STRIDE;
             if (count < 0 || count > data.length - offset || count % (3 * STRIDE) != 0
-                    || fracturedDoorMeshes.size() >= 16 || fracturedDoorMeshes.containsKey(key)) {
+                    || next.size() >= 16 || next.containsKey(key)) {
                 throw new IllegalArgumentException("Invalid fracture geometry");
             }
-            Mesh mesh = null;
-            if (count > 0) {
-                mesh = createWorldMesh(count / STRIDE);
+            Mesh mesh = fracturedDoorMeshes.remove(key);
+            if (count == 0) {
+                if (mesh != null) mesh.dispose();
+                mesh = null;
+            } else if (!sameFractureGeometry(key, data, offset, count) || mesh == null) {
+                if (mesh == null || mesh.getMaxVertices() < count / STRIDE) {
+                    if (mesh != null) mesh.dispose();
+                    mesh = createDynamicWorldMesh(count / STRIDE);
+                }
                 uploadVertices(mesh, data, offset, count);
             }
-            fracturedDoorMeshes.put(key, mesh);
+            next.put(key, mesh);
             offset += count;
         }
+        clearFractureMeshes();
+        fracturedDoorMeshes.putAll(next);
         lastFractureData = data;
+    }
+
+    private boolean sameFractureGeometry(long key, float[] data, int offset, int count) {
+        if (lastFractureData == null) return false;
+        for (int i = 0; i + STRIDE <= lastFractureData.length;) {
+            long previousKey = doorKey(lastFractureData[i], lastFractureData[i + 1]);
+            int previousCount = (int)lastFractureData[i + 2];
+            i += STRIDE;
+            if (previousKey == key) {
+                if (previousCount != count) return false;
+                for (int n = 0; n < count; n++) {
+                    if (lastFractureData[i + n] != data[offset + n]) return false;
+                }
+                return true;
+            }
+            i += previousCount;
+        }
+        return false;
     }
 
     private void drawDoorPanels(GL30 gl, float[] panelData, Vector3 flashPosition, float flash,

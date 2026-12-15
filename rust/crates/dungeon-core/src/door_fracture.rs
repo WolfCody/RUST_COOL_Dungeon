@@ -75,8 +75,8 @@ fn random_unit(mut n: u64) -> f64 {
 }
 
 /// Sutherland-Hodgman clip against n dot p <= limit.
-fn clip(poly: &[Point], n: Point, limit: f64) -> Vec<Point> {
-    let mut out = Vec::new();
+fn clip(poly: &[Point], n: Point, limit: f64, out: &mut Vec<Point>) {
+    out.clear();
     for (a, b) in poly
         .iter()
         .zip(poly.iter().cycle().skip(1))
@@ -96,7 +96,6 @@ fn clip(poly: &[Point], n: Point, limit: f64) -> Vec<Point> {
     if out.len() > 1 && distance2(out[0], out[out.len() - 1]) < EPS * EPS {
         out.pop();
     }
-    out
 }
 
 fn edge_neighbour(sites: &[Point], own: usize, a: Point, b: Point) -> Option<Piece> {
@@ -139,6 +138,9 @@ impl DoorFracture {
                 ]
             })
             .collect();
+        // One scratch buffer for all half-plane clips, rather than one heap
+        // allocation per site pair. Preserve clipping order and arithmetic.
+        let mut scratch = Vec::with_capacity(12);
         let cells = sites
             .iter()
             .enumerate()
@@ -148,7 +150,8 @@ impl DoorFracture {
                     if i != j {
                         let n = sub(other, site);
                         let limit = (dot(other, other) - dot(site, site)) * 0.5;
-                        polygon = clip(&polygon, n, limit);
+                        clip(&polygon, n, limit, &mut scratch);
+                        std::mem::swap(&mut polygon, &mut scratch);
                     }
                 }
                 let neighbours = polygon
@@ -238,7 +241,8 @@ impl DoorFracture {
             return Vec::new();
         }
         self.stages[index] = Stage::Gone;
-        let mut removed = vec![piece];
+        let mut removed = Vec::with_capacity(self.cells[index].neighbours.len() + 1);
+        removed.push(piece);
         let mut visited = [false; COUNT];
         for &neighbour in self.cells[index].neighbours.iter().flatten() {
             let Some(i) = neighbour.index() else {

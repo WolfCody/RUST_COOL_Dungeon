@@ -1421,7 +1421,7 @@ impl AndroidFpsSession {
             data.push(cell as i32);
             let bytes = self.fractured_doors[&cell].fracture().encode_stages();
             for chunk in bytes.chunks_exact(4) {
-                data.push(i32::from_le_bytes(chunk.try_into().unwrap()));
+                data.push(i32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
             }
         }
         data
@@ -5139,11 +5139,12 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         session.interpolation_alpha,
     );
     let data = &session.fracture_debris_vertices;
-    if env
-        .get_array_length(&output)
-        .map_or(true, |n| n < data.len() as jint)
-    {
+    let Ok(capacity) = env.get_array_length(&output) else {
         return -1;
+    };
+    if capacity < data.len() as jint {
+        // Positive required length; no partial JNI write.
+        return data.len() as jint;
     }
     if !data.is_empty() && env.set_float_array_region(&output, 0, data).is_err() {
         return -1;

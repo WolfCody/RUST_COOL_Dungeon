@@ -2,7 +2,7 @@
 //! Exact detached Voronoi prisms with bounded cosmetic motion and one batch.
 
 use crate::{
-    door_fracture_mesh::detached_piece_vertices, door_fracture_world::PanelPose,
+    door_fracture_mesh::write_detached_piece_vertices, door_fracture_world::PanelPose,
     world_mesh::WORLD_VERTEX_STRIDE,
 };
 use dungeon_core::{
@@ -21,6 +21,7 @@ struct Shard {
 #[derive(Default)]
 pub struct FractureDebris {
     shards: Vec<Shard>,
+    free: Vec<Vec<f32>>,
 }
 
 impl FractureDebris {
@@ -38,7 +39,12 @@ impl FractureDebris {
             };
             let [x, z] = cell.site;
             let center = pose.point_to_world([x as f32, 0.0, z as f32]);
-            let mut vertices = detached_piece_vertices(door, piece);
+            let mut vertices = if self.shards.len() == SHARD_CAPACITY {
+                self.shards.remove(0).vertices
+            } else {
+                self.free.pop().unwrap_or_default()
+            };
+            write_detached_piece_vertices(door, piece, &mut vertices);
             let mut radius = 0.0_f32;
             for v in vertices.chunks_exact_mut(WORLD_VERTEX_STRIDE) {
                 let point = pose.point_to_world([v[0], v[1], v[2]]);
@@ -51,10 +57,8 @@ impl FractureDebris {
                 v[3..6].copy_from_slice(&normal);
             }
             if vertices.is_empty() {
+                self.free.push(vertices);
                 continue;
-            }
-            if self.shards.len() == SHARD_CAPACITY {
-                self.shards.remove(0);
             }
             self.shards.push(Shard {
                 motion: ShardMotion::new(
@@ -73,7 +77,15 @@ impl FractureDebris {
         for shard in &mut self.shards {
             shard.motion.tick(&floor);
         }
-        self.shards.retain(|shard| shard.motion.alive());
+        let free = &mut self.free;
+        self.shards.retain_mut(|shard| {
+            if shard.motion.alive() {
+                true
+            } else {
+                free.push(std::mem::take(&mut shard.vertices));
+                false
+            }
+        });
     }
 
     pub fn write_vertices(&self, out: &mut Vec<f32>, alpha: f32) {
@@ -115,7 +127,7 @@ impl FractureDebris {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world_mesh::DoorPanel;
+    use crate::{door_fracture_mesh::detached_piece_vertices, world_mesh::DoorPanel};
 
     #[test]
     fn exact_shard_mesh_moves_and_pool_is_bounded() {

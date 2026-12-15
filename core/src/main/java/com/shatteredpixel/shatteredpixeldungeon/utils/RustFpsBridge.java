@@ -483,8 +483,13 @@ public final class RustFpsBridge implements AutoCloseable {
 
     private void refreshFractureDebris() {
         if (!fractureDebrisActive) return;
-        if (fractureDebris.length == 0) fractureDebris = new float[16 * 1200 * 12];
+        if (fractureDebris.length == 0) fractureDebris = new float[4096];
         int count = nativeCopyFractureDebris(handle, fractureDebris);
+        final int limit = 16 * 1200 * 12;
+        if (count > fractureDebris.length && count <= limit) {
+            fractureDebris = new float[Math.min(limit, Math.max(count, fractureDebris.length * 2))];
+            count = nativeCopyFractureDebris(handle, fractureDebris);
+        }
         if (count < 0 || count > fractureDebris.length || count % 36 != 0) {
             throw new IllegalStateException("Invalid Rust fracture debris snapshot");
         }

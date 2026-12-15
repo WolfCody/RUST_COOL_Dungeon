@@ -63,3 +63,7 @@ Existing seed layout and saved piece indices are unchanged. Repeated adjacent da
 ## 2D projection and local minimap
 
 The original sprite remains the base, with a compact 8×12 elevation glyph for dented/gone piece indices; it is a symbolic pixel projection, not a rasterization of the exact irregular polygon outline. The overlay is under fog and updates on map changes. FPS gains a 7×7 explored-cell minimap for the eligible sewer floors (brown intact, yellow cracked, orange holes, green cleared), using the same Level state. No partial hole changes 2D cell passability. HUD fit and fog appearance require device validation.
+
+## Mobile allocation pass
+
+Voronoi clipping reuses a scratch vector without changing seed geometry. Damaged panel meshes reuse their backing allocation; detached shards recycle vertex buffers after expiry/eviction. JNI debris capacity grows on demand and sends only the live prefix. GLES retains unchanged damaged-door VBOs and reuploads only changed geometry. Removed the save-word conversion unwrap. These changes bound allocations but do not constitute measured device FPS improvements.

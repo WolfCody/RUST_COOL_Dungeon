@@ -9,6 +9,12 @@ use dungeon_core::{
 
 pub fn fractured_panel_vertices(door: &DoorFracture) -> Vec<f32> {
     let mut out = Vec::new();
+    write_fractured_panel_vertices(door, &mut out);
+    out
+}
+
+pub fn write_fractured_panel_vertices(door: &DoorFracture, out: &mut Vec<f32>) {
+    out.clear();
     for (piece, cell) in door.cells() {
         let Some(stage) = door.stage(piece) else {
             continue;
@@ -22,23 +28,25 @@ pub fn fractured_panel_vertices(door: &DoorFracture) -> Vec<f32> {
         } else {
             [0.235, 0.125, 0.064, 0.83]
         };
-        append_cell(&mut out, cell, color, dented, |p| door.occupied(p));
+        append_cell(out, cell, color, dented, |p| door.occupied(p));
     }
     debug_assert_eq!(out.len() % WORLD_VERTEX_STRIDE, 0);
-    out
 }
 
 /// Closed prism for a detached piece, including every internal fracture face.
 pub fn detached_piece_vertices(door: &DoorFracture, piece: Piece) -> Vec<f32> {
     let mut out = Vec::new();
+    write_detached_piece_vertices(door, piece, &mut out);
+    out
+}
+
+pub fn write_detached_piece_vertices(door: &DoorFracture, piece: Piece, out: &mut Vec<f32>) {
+    out.clear();
     if let Some(cell) = door.cell(piece) {
         if cell.polygon.len() >= 3 {
-            append_cell(&mut out, cell, [0.235, 0.125, 0.064, 0.83], false, |_| {
-                false
-            });
+            append_cell(out, cell, [0.235, 0.125, 0.064, 0.83], false, |_| false);
         }
     }
-    out
 }
 
 fn append_cell(
