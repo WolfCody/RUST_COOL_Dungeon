@@ -2454,7 +2454,9 @@ mod tests {
 
         let visuals = buffers.projectile_frames.as_ptr();
         let mut empty = runtime(Vec2::new(10.0, 14.0));
-        let quiet = empty.step_with_buffers(request, grid, &mut buffers).unwrap();
+        let quiet = empty
+            .step_with_buffers(request, grid, &mut buffers)
+            .unwrap();
         assert!(quiet.projectiles.is_empty());
         assert_eq!(quiet.projectiles.as_ptr(), visuals);
     }
