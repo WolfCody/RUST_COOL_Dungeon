@@ -1371,7 +1371,8 @@ impl AndroidFpsSession {
         let direction = [ray.direction.x, ray.direction.y, ray.direction.z];
         let seed = (self.world_seed as u64) ^ (cell as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
         if let Some(existing) = self.fractured_doors.get_mut(&cell) {
-            let Some(hit) = pose.first_hit(existing.fracture(), origin, direction, distance + 1.5) else {
+            let Some(hit) = pose.first_hit(existing.fracture(), origin, direction, distance + 1.5)
+            else {
                 return;
             };
             if existing.apply_contact(hit.piece).is_empty() {
@@ -1379,7 +1380,8 @@ impl AndroidFpsSession {
             }
         } else {
             let mut panel = FracturedPanel::new(seed);
-            let Some(hit) = pose.first_hit(panel.fracture(), origin, direction, distance + 1.5) else {
+            let Some(hit) = pose.first_hit(panel.fracture(), origin, direction, distance + 1.5)
+            else {
                 return;
             };
             if panel.apply_contact(hit.piece).is_empty() {
@@ -6278,6 +6280,54 @@ mod tests {
             session.door_panel_data[panel_index * DOOR_PANEL_FLOAT_STRIDE + 5],
             0.0
         );
+    }
+
+    #[test]
+    fn experimental_door_impact_updates_only_the_separate_panel_stream() {
+        let mut session = test_session();
+        session.live = true;
+        session.depth = 1;
+        session.branch = 0;
+        let cell = 6 * session.width + 6;
+        session.solid[cell] = true;
+        session.tile_types[cell] = DOOR_TILE;
+        session.rebuild_world_mesh().unwrap();
+        let panel = session
+            .world_mesh
+            .door_panels
+            .iter()
+            .find(|p| p.cell == cell)
+            .copied()
+            .unwrap();
+        let z = panel.floor + 0.9;
+        let ray = if panel.along_y {
+            AimRay {
+                origin: Vec3::new(5.5, 6.5, z),
+                direction: Vec3::new(1.0, 0.0, 0.0),
+            }
+        } else {
+            AimRay {
+                origin: Vec3::new(6.5, 5.5, z),
+                direction: Vec3::new(0.0, 1.0, 0.0),
+            }
+        };
+        let world_version = session.world_mesh_revision;
+        let door_version = session.door_panel_version();
+        session.damage_door_at_contact(ray, 0.5);
+        assert_eq!(session.fracture_revision, 1);
+        assert_ne!(session.door_panel_version(), door_version);
+        assert_eq!(session.world_mesh_revision, world_version);
+        assert_eq!(session.tile_types[cell], DOOR_TILE);
+        assert!(session.solid[cell]);
+        let data = session.fracture_mesh_data();
+        assert_eq!(&data[..2], &[6.5, 6.5]);
+        assert_eq!(data[2] as usize, data.len() - 12);
+        assert_eq!(session.fracture_mesh_data(), data);
+        session.damage_door_at_contact(ray, 0.5);
+        assert_eq!(session.fracture_revision, 1);
+        session.tile_types[cell] = 10; // locked door
+        session.damage_door_at_contact(ray, 0.5);
+        assert_eq!(session.fracture_revision, 1);
     }
 
     #[test]
