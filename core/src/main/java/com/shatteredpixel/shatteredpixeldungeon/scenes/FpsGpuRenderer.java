@@ -489,7 +489,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             new float[RustFpsBridge.MAX_ENEMIES * 6 * 5];
     private final float[] ratShadowVertices =
             new float[RustFpsBridge.MAX_ENEMIES * 6 * 5];
-    private final FloatBuilder enemyBuilder = new FloatBuilder(2_048);
+    private final FloatBuilder enemyBuilder = new FloatBuilder(MAX_ENEMY_VERTICES * STRIDE);
     private final FloatBuilder itemBuilder = new FloatBuilder(1_024);
     private int ratBillboardVertexCount;
     private int ratShadowVertexCount;
@@ -641,7 +641,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: constructor complete");
     }
 
-    public void render(float[] state, float[] worldVertices, float[] worldBounds,
+    public void render(RustFpsBridge bridge, float[] state, float[] worldVertices, float[] worldBounds,
                        float[] weaponVertices,
                        float[] doorPanelData, int carVertices, int[] itemSpriteIds,
                        int currentTerrainMapWidth, String currentTerrainAtlasPath,
@@ -692,7 +692,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         updateCamera(state, WORLD_WIDTH, targetHeight);
         // Container billboards need the current camera-facing basis.
         updateItemSprites(state, itemSpriteIds);
-        updateDynamicEnemies(state);
+        updateDynamicEnemies(bridge, state);
         sceneBuffer.begin();
         try {
             GL30 gl = Gdx.gl30;
@@ -1882,9 +1882,14 @@ public final class FpsGpuRenderer implements AutoCloseable {
         return t * t * (3.0f - 2.0f * t);
     }
 
-    private void updateDynamicEnemies(float[] state) {
+    private void updateDynamicEnemies(RustFpsBridge bridge, float[] state) {
         FloatBuilder builder = enemyBuilder;
         builder.clear();
+        int creatureFloats = bridge.copyCreatures(builder.data);
+        boolean useModels = creatureFloats >= 0;
+        if (useModels) {
+            builder.size = creatureFloats;
+        }
         ratBillboardVertexCount = 0;
         ratShadowVertexCount = 0;
         for (EnemySpriteBatch batch : enemySpriteBatches.values()) {
@@ -1903,6 +1908,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
             int renderBase = RustFpsBridge.ENEMY_RENDER_DATA_START
                     + index * RustFpsBridge.ENEMY_RENDER_DATA_STRIDE;
 
+            // Preserve contact shadows. Use atlas bodies only on transfer failure.
+            if (useModels && visualKind != FpsEnemySpriteCatalog.RAT) continue;
             if (visualKind == FpsEnemySpriteCatalog.RAT) {
                 if (state[renderBase + 3] < 0.5f) {
                     continue;
@@ -1912,11 +1919,13 @@ public final class FpsGpuRenderer implements AutoCloseable {
                         + index * vertexFloats;
                 int shadowSource = RustFpsBridge.RAT_SHADOW_DATA_START
                         + index * vertexFloats;
-                System.arraycopy(state, billboardSource, ratBillboardVertices,
-                        ratBillboardVertexCount * 5, vertexFloats);
+                if (!useModels) {
+                    System.arraycopy(state, billboardSource, ratBillboardVertices,
+                            ratBillboardVertexCount * 5, vertexFloats);
+                    ratBillboardVertexCount += 6;
+                }
                 System.arraycopy(state, shadowSource, ratShadowVertices,
                         ratShadowVertexCount * 5, vertexFloats);
-                ratBillboardVertexCount += 6;
                 ratShadowVertexCount += 6;
                 continue;
             }

@@ -540,6 +540,7 @@ struct AndroidFpsSession {
     world_mesh: WorldMesh,
     world_mesh_revision: u64,
     surface_vehicle: Option<surface_vehicle::SurfaceVehicle>,
+    creature_vertices: Vec<f32>,
     gpu_weapon_vertices: Vec<f32>,
     gpu_weapon_key: Option<(ViewmodelKind, [u32; 2])>,
     gpu_weapon_revision: u32,
@@ -1090,6 +1091,7 @@ impl AndroidFpsSession {
             world_mesh,
             world_mesh_revision: 1,
             surface_vehicle: None,
+            creature_vertices: Vec::new(),
             gpu_weapon_vertices: vec![0.0; gpu_weapon_floats],
             gpu_weapon_key: None,
             gpu_weapon_revision: 0,
@@ -2596,6 +2598,54 @@ impl AndroidFpsSession {
         .ok()?
         .unwrap_or(16.0);
         Some([origin.x, origin.y, origin.z, range])
+    }
+
+    fn build_creatures(&mut self) -> Result<(), dungeon_render::world_mesh::WorldMeshError> {
+        use dungeon_render::world_mesh::creatures::{append, Creature, Motion};
+        self.creature_vertices.clear();
+        for (i, unit) in self
+            .runtime
+            .enemies()
+            .iter()
+            .take(MAX_RENDERED_ENEMIES)
+            .enumerate()
+        {
+            let pos = unit.brain().position();
+            let facing = self
+                .last_frame
+                .as_ref()
+                .and_then(|f| f.enemies.get(i))
+                .map(|e| [e.brain.facing.x, e.brain.facing.y])
+                .unwrap_or([0., 1.]);
+            let floor = self
+                .height_field
+                .floor_at(pos.x, pos.y)
+                .map_or(0., |f| f.height);
+            let animation = self
+                .enemy_animations
+                .get(i)
+                .copied()
+                .unwrap_or(EnemyAnimation::Idle);
+            if !unit.health().vitals().is_alive() && animation != EnemyAnimation::Death {
+                continue;
+            }
+            append(
+                &mut self.creature_vertices,
+                Creature {
+                    kind: self.enemy_visual_kinds.get(i).copied().unwrap_or(0),
+                    origin: [pos.x, pos.y, floor],
+                    facing,
+                    motion: match animation {
+                        EnemyAnimation::Idle => Motion::Idle,
+                        EnemyAnimation::Run => Motion::Run,
+                        EnemyAnimation::Attack => Motion::Attack,
+                        EnemyAnimation::Death => Motion::Death,
+                    },
+                    seconds: self.enemy_animation_elapsed.get(i).copied().unwrap_or(0.),
+                },
+            )?;
+        }
+        Ok(())
     }
 
     fn state_snapshot(&self) -> [jfloat; OUTPUT_FLOATS] {
@@ -4701,6 +4751,32 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     1
 }
 
+/// Copy only the occupied prefix of the persistent dynamic world batch.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeCopyCreatures(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    output: JFloatArray<'_>,
+) -> jint {
+    let Ok(capacity) = env.get_array_length(&output) else {
+        return -1;
+    };
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return -1;
+    };
+    if session.build_creatures().is_err() || session.creature_vertices.len() > capacity as usize {
+        return -1;
+    }
+    let data = &session.creature_vertices;
+    if !data.is_empty() && env.set_float_array_region(&output, 0, data).is_err() {
+        return -1;
+    }
+    data.len() as jint
+}
+
 /// Return the cached static world-mesh vertex count for a live FPS session.
 #[allow(unsafe_code)]
 #[no_mangle]
@@ -5473,6 +5549,21 @@ mod tests {
             solid,
             characters,
         }
+    }
+
+    #[test]
+    fn creature_batch_replaces_old_geometry_and_expires_deaths() {
+        let mut session = test_session();
+        session.enemy_visual_kinds[0] = 1;
+        session.build_creatures().unwrap();
+        let first = session.creature_vertices.clone();
+        assert!(!first.is_empty());
+        session.build_creatures().unwrap();
+        assert_eq!(first, session.creature_vertices);
+        session.enemy_animations[0] = EnemyAnimation::Death;
+        session.enemy_animation_elapsed[0] = 0.4;
+        session.build_creatures().unwrap();
+        assert!(session.creature_vertices.is_empty());
     }
 
     fn test_session() -> AndroidFpsSession {

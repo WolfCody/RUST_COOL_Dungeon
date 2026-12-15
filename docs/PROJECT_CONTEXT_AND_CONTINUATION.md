@@ -873,3 +873,9 @@ PR #622 is merged into `main0` as `ba700d327715df03ca1d52b2a14a403fcf074103`.
 - Rust CI passed formatting, workspace check, all 77 tests, Clippy with warnings denied and migration-metrics checks. PR Android workflow `49140071174` passed the debug APK build and JNI verification and uploaded `rust-cool-dungeon-debug-apk`.
 - Post-merge `main0` Rust and Android workflows `49140589937` and `49140589926` were running at this checkpoint. Device visual acceptance is still required to tune exact screen placement.
 - The supplied avatar README has no explicit redistribution license. Confirm the right to distribute the derived arm mesh before publishing a public release.
+
+### Rust creature meshes in the Android FPS scene
+
+The live renderer calls RustFpsBridge.copyCreatures once per draw. Rust reads the session without advancing time, builds a reusable world-space triangle batch from actor facing, animation clocks and sampled floor heights, and returns the used float count. FpsGpuRenderer uploads that prefix with the existing debris pass. A negative result selects the previous sprite path. A zero result clears the previous frame. Neutral NPCs, residents and item sprites still use atlases.
+
+The 82 visual IDs share procedural silhouettes and palettes in dungeon-render/src/world_mesh/creatures.rs. These are coarse models. When adding parts, keep 32 actors plus 24 debris boxes within 16,384 vertices. Validate silhouettes, lighting, stair contact, frame time and JNI bandwidth on Android before release. Campaign saves and simulation coordinates are unchanged.

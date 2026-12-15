@@ -350,6 +350,13 @@ public final class RustFpsBridge implements AutoCloseable {
         return worldBounds;
     }
 
+    public int copyCreatures(float[] output) {
+        requireOpen();
+        return nativeCopyCreatures(handle, output);
+    }
+
+    private static native int nativeCopyCreatures(long handle, float[] output);
+
     public float[] worldMeshVertices() {
         return worldMeshVertices;
     }

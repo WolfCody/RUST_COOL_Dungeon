@@ -14,6 +14,7 @@ use dungeon_core::terrain_height::StairDirection;
 use dungeon_core::surface_town::surface_car_row;
 
 mod chunks;
+pub mod creatures;
 pub use chunks::DRAW_BOUNDS_FLOATS;
 mod gallery;
 mod owner_art;

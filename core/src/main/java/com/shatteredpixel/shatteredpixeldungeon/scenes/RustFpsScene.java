@@ -3486,7 +3486,7 @@ public final class RustFpsScene extends PixelScene {
                     // nativeStep already produced the camera snapshot and animated
                     // model-space AK + attached wolf-paw vertex stream together.
                     markEarlyFrame("GPU render begin");
-                    gpuRenderer.render(state, bridge.worldMeshVertices(), bridge.worldBounds(),
+                    gpuRenderer.render(bridge, state, bridge.worldMeshVertices(), bridge.worldBounds(),
                             bridge.ak47GpuVertices(),
                             bridge.doorPanelData(), bridge.carVertices(), currentItemSpriteIds,
                             activeLevelSnapshot == null ? 0 : activeLevelSnapshot.width,
