@@ -43,6 +43,7 @@ public class Door {
 	}
 
 	public static void leave( int pos ) {
+		if (Dungeon.level.fpsDoorDestroyed(pos)) return;
 		int chars = 0;
 		
 		for (Char ch : Actor.chars()){

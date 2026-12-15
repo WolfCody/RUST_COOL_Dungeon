@@ -767,50 +767,38 @@ fn append_door_frame(
     top: f32,
     along_y: bool,
 ) -> Result<(), WorldMeshError> {
-    let x = x as f32;
-    let y = y as f32;
-    let bottom = floor + 0.035;
-    let post_top = top + 0.025;
-    if along_y {
-        append_solid_box(
-            vertices,
-            [x + 0.36, y + 0.035, bottom],
-            [x + 0.64, y + 0.135, post_top],
-            DOOR_FRAME_WOOD,
-        )?;
-        append_solid_box(
-            vertices,
-            [x + 0.36, y + 0.865, bottom],
-            [x + 0.64, y + 0.965, post_top],
-            DOOR_FRAME_WOOD,
-        )?;
-        append_solid_box(
-            vertices,
-            [x + 0.34, y + 0.035, top - 0.075],
-            [x + 0.66, y + 0.965, top + 0.025],
-            DOOR_FRAME_WOOD,
-        )?;
-    } else {
-        append_solid_box(
-            vertices,
-            [x + 0.035, y + 0.36, bottom],
-            [x + 0.135, y + 0.64, post_top],
-            DOOR_FRAME_WOOD,
-        )?;
-        append_solid_box(
-            vertices,
-            [x + 0.865, y + 0.36, bottom],
-            [x + 0.965, y + 0.64, post_top],
-            DOOR_FRAME_WOOD,
-        )?;
-        append_solid_box(
-            vertices,
-            [x + 0.035, y + 0.34, top - 0.075],
-            [x + 0.965, y + 0.66, top + 0.025],
-            DOOR_FRAME_WOOD,
-        )?;
+    for (min, max) in door_frame_boxes(x as f32, y as f32, floor, top, along_y) {
+        append_solid_box(vertices, min, max, DOOR_FRAME_WOOD)?;
     }
     Ok(())
+}
+
+/// The rendered jambs and lintel share their bounds with fracture contact.
+pub(crate) fn door_frame_boxes(
+    x: f32,
+    y: f32,
+    floor: f32,
+    top: f32,
+    along_y: bool,
+) -> [([f32; 3], [f32; 3]); 3] {
+    let bottom = floor + 0.035;
+    let post_top = top + 0.025;
+    let mut boxes = [
+        ([0.035, 0.36, bottom], [0.135, 0.64, post_top]),
+        ([0.865, 0.36, bottom], [0.965, 0.64, post_top]),
+        ([0.035, 0.34, top - 0.075], [0.965, 0.66, post_top]),
+    ];
+    for (min, max) in &mut boxes {
+        if along_y {
+            min.swap(0, 1);
+            max.swap(0, 1);
+        }
+        min[0] += x;
+        max[0] += x;
+        min[1] += y;
+        max[1] += y;
+    }
+    boxes
 }
 
 fn is_full_height_wall(tile: i32) -> bool {

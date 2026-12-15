@@ -780,6 +780,13 @@ public final class RustFpsScene extends PixelScene {
                 activeLevelSnapshot = FpsLevelSnapshot.captureCurrentFloor();
             }
             bridge = new RustFpsBridge(activeLevelSnapshot);
+            if (live && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
+                    && Dungeon.level instanceof SewerLevel && Dungeon.branch == 0 && Dungeon.depth <= 4) {
+                if (!bridge.restoreFractureData(Dungeon.level.fpsFractureData())) {
+                    fractureRestoreFailed = true;
+                    if (Gdx.app != null) Gdx.app.error("WolfFracture", "Saved door damage rejected; preserving the floor record");
+                }
+            }
         }
         if (live && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor() && Dungeon.hero != null) {
             Hero owner = Dungeon.hero;
@@ -1023,12 +1030,40 @@ public final class RustFpsScene extends PixelScene {
         fpsHudFeedbackSeconds = 1.65f;
     }
 
+    private int[] lastFractureSaveData;
+    private boolean fractureRestoreFailed;
+
+    // Called after simulation and before legacy floor transitions. Full
+    // destruction opens the original tile; partial holes remain an FPS overlay.
+    private boolean syncFractureToCampaign() {
+        if (fractureRestoreFailed || !live || bridge == null || activeLevelSnapshot == null
+                || !activeLevelSnapshot.isCurrentFloor()
+                || !(Dungeon.level instanceof SewerLevel) || Dungeon.branch != 0
+                || Dungeon.depth > 4) return false;
+        int[] data = bridge.fractureSaveData();
+        if (data == lastFractureSaveData) return false;
+        lastFractureSaveData = data;
+        Level level = Dungeon.level;
+        level.fpsFractureData(data);
+        boolean changed = false;
+        for (int i = 0; i < data.length; i += 7) {
+            int cell = data[i];
+            if (cell >= 0 && cell < level.length() && level.map[cell] == Terrain.DOOR
+                    && level.fpsDoorDestroyed(cell)) {
+                Level.set(cell, Terrain.OPEN_DOOR, level);
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
     private void syncCampaignStateBack() {
         if (campaignStateSynced || bridge == null || activeLevelSnapshot == null
                 || !activeLevelSnapshot.isCurrentFloor() || Dungeon.hero == null) {
             return;
         }
         campaignStateSynced = true;
+        syncFractureToCampaign();
         syncRustActorsToCampaign(bridge.state());
     }
 
@@ -2762,7 +2797,8 @@ public final class RustFpsScene extends PixelScene {
                 PrisonBossLevel prison = Dungeon.level instanceof PrisonBossLevel
                         ? (PrisonBossLevel)Dungeon.level : null;
                 PrisonBossLevel.State phaseBeforeSync = prison == null ? null : prison.state();
-                boolean campaignContentChanged = syncRustActorsToCampaign(state);
+                boolean campaignContentChanged = syncFractureToCampaign();
+                campaignContentChanged |= syncRustActorsToCampaign(state);
                 boolean phaseChanged = prison != null && phaseBeforeSync != prison.state();
                 float endX = state[RustFpsBridge.PLAYER_X];
                 float endY = state[RustFpsBridge.PLAYER_Y];
@@ -3648,7 +3684,8 @@ public final class RustFpsScene extends PixelScene {
                     markEarlyFrame("GPU render begin");
                     gpuRenderer.render(bridge, inCabin, state, bridge.worldMeshVertices(), bridge.worldBounds(),
                             bridge.ak47GpuVertices(),
-                            bridge.doorPanelData(), bridge.carVertices(), currentItemSpriteIds,
+                            bridge.doorPanelData(), bridge.fractureMeshData(), bridge.fractureDebris(),
+                            bridge.fractureDebrisFloats(), bridge.carVertices(), currentItemSpriteIds,
                             activeLevelSnapshot == null ? 0 : activeLevelSnapshot.width,
                             activeLevelSnapshot == null ? null : activeLevelSnapshot.wallTexturePath,
                             activeLevelSnapshot == null ? null : activeLevelSnapshot.waterTexturePath, stats);

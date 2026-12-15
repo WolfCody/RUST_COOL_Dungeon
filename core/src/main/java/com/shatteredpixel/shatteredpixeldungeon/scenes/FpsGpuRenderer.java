@@ -211,6 +211,24 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  float hardLight = ambient + diffuse * diffuseGain;",
             "  float stoneGrain = 0.965 + 0.035 * fract(sin(dot(floor(v_uv * 8.0), vec2(12.9898, 78.233))) * 43758.5453);",
             "  vec3 albedo = v_color.rgb;",
+            // Fracture material tags are opaque. Continuous panel UVs keep
+            // the grain aligned across cells, including detached shards.
+            "  bool fractureFace = abs(v_color.a - 0.83) < 0.002;",
+            "  bool fractureEdge = abs(v_color.a - 0.84) < 0.002;",
+            "  if (fractureFace || fractureEdge) {",
+            "    float warp = 0.003 * sin(v_uv.y * 27.0) + 0.002 * sin(v_uv.y * 73.0);",
+            "    float grain = sin((v_uv.x + warp) * 390.0);",
+            "    float fine = sin((v_uv.x - warp) * 913.0);",
+            "    float plank = smoothstep(0.02, 0.08, abs(fract(v_uv.x * 6.0) - 0.5));",
+            "    albedo *= (0.91 + 0.09 * grain + 0.035 * fine) * mix(0.64, 1.0, plank);",
+            "    if (fractureFace) {",
+            "      float insetX = step(0.12, v_uv.x) * step(v_uv.x, 0.88);",
+            "      float insetZ = max(step(0.13, v_uv.y) * step(v_uv.y, 0.43),",
+            "                         step(0.58, v_uv.y) * step(v_uv.y, 0.88));",
+            "      albedo *= mix(1.0, 0.64, insetX * insetZ);",
+            "    }",
+            "    stoneGrain = 1.0;",
+            "  }",
             "  bool town = u_townScale.x > 0.0 && u_viewmodelPass < 0.5;",
             "  bool surface = town && u_useTileAtlas > 0.5;",
             "  if (surface && abs(v_color.a - 0.62) < 0.002) {",
@@ -270,7 +288,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  if (u_viewmodelPass > 0.5) lit = lit * 3.2 + vec3(0.025);",
             "  float fog = exp(-u_fogDensity * v_viewDepth);",
             "  vec3 colour = mix(u_fogColor, lit, clamp(fog, 0.0, 1.0));",
-            "  float outputAlpha = (surface || (u_useTileAtlas > 0.5 && v_color.a > 0.45 && v_color.a < 0.55)) ? 1.0 : v_color.a;",
+            "  float outputAlpha = (fractureFace || fractureEdge || surface || (u_useTileAtlas > 0.5 && v_color.a > 0.45 && v_color.a < 0.55)) ? 1.0 : v_color.a;",
             "  fragColor = vec4(colour, outputAlpha);",
             "}");
 
@@ -483,6 +501,9 @@ public final class FpsGpuRenderer implements AutoCloseable {
     private final Map<String, EnemySpriteBatch> enemySpriteBatches = new HashMap<>();
     private final Mesh fullscreenQuad;
     private final Mesh doorPanelMesh;
+    private final Map<Long, Mesh> fracturedDoorMeshes = new HashMap<>();
+    private float[] lastFractureData;
+    private Mesh fractureDebrisMesh;
     private final Mesh flashlightBeamMesh;
     private final Mesh muzzleFlashMesh;
     private final PerspectiveCamera worldCamera = new PerspectiveCamera();
@@ -701,7 +722,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
     public void render(RustFpsBridge bridge, boolean inCabin, float[] state, float[] worldVertices, float[] worldBounds,
                        float[] weaponVertices,
-                       float[] doorPanelData, int carVertices, int[] itemSpriteIds,
+                       float[] doorPanelData, float[] fractureData, float[] fractureDebris,
+                       int fractureDebrisFloats, int carVertices, int[] itemSpriteIds,
                        int currentTerrainMapWidth, String currentTerrainAtlasPath,
                        String currentWaterTexturePath, FpsRenderStats frameStats) {
         stats = frameStats;
@@ -815,8 +837,20 @@ public final class FpsGpuRenderer implements AutoCloseable {
             drawRatBillboards(gl, flashlightPosition, flashlightDirection, flashlightIntensity);
             drawEnemySpriteBillboards(gl, flashlightPosition, flashlightDirection, flashlightIntensity);
             drawItemSprites(gl, flashlightPosition, flashlightDirection, flashlightIntensity);
+            refreshFractureMeshes(fractureData);
             drawDoorPanels(gl, doorPanelData, flashPosition, flash,
                     flashlightPosition, flashlightDirection, flashlightIntensity);
+
+            if (fractureDebrisFloats > 0) {
+                int count = fractureDebrisFloats / STRIDE;
+                if (fractureDebrisMesh == null || fractureDebrisMesh.getMaxVertices() < count) {
+                    if (fractureDebrisMesh != null) fractureDebrisMesh.dispose();
+                    fractureDebrisMesh = createDynamicWorldMesh(count);
+                }
+                uploadVertices(fractureDebrisMesh, fractureDebris, fractureDebrisFloats);
+                drawWorldMesh(fractureDebrisMesh, count, worldCamera, flashPosition, flash,
+                        flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f);
+            }
 
             // Translucent volumetric slices are depth-tested against the opaque
             // world, so masonry blocks the beam instead of letting it shine through.
@@ -1324,6 +1358,71 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
     }
 
+    private static long doorKey(float x, float y) {
+        return ((long)(int)x << 32) | ((int)y & 0xffffffffL);
+    }
+
+    private void clearFractureMeshes() {
+        for (Mesh mesh : fracturedDoorMeshes.values()) {
+            if (mesh != null) mesh.dispose();
+        }
+        fracturedDoorMeshes.clear();
+    }
+
+    private void refreshFractureMeshes(float[] data) {
+        if (data == lastFractureData) return;
+        if (data == null) throw new IllegalArgumentException("Missing fracture geometry");
+        // Keep VBOs whose local geometry is unchanged. A contact on one door
+        // should not force every previously damaged door back across the GPU bus.
+        Map<Long, Mesh> next = new HashMap<>();
+        for (int offset = 0; offset < data.length;) {
+            if (data.length - offset < STRIDE) {
+                throw new IllegalArgumentException("Incomplete fracture header");
+            }
+            long key = doorKey(data[offset], data[offset + 1]);
+            int count = (int)data[offset + 2];
+            offset += STRIDE;
+            if (count < 0 || count > data.length - offset || count % (3 * STRIDE) != 0
+                    || next.size() >= 16 || next.containsKey(key)) {
+                throw new IllegalArgumentException("Invalid fracture geometry");
+            }
+            Mesh mesh = fracturedDoorMeshes.remove(key);
+            if (count == 0) {
+                if (mesh != null) mesh.dispose();
+                mesh = null;
+            } else if (!sameFractureGeometry(key, data, offset, count) || mesh == null) {
+                if (mesh == null || mesh.getMaxVertices() < count / STRIDE) {
+                    if (mesh != null) mesh.dispose();
+                    mesh = createDynamicWorldMesh(count / STRIDE);
+                }
+                uploadVertices(mesh, data, offset, count);
+            }
+            next.put(key, mesh);
+            offset += count;
+        }
+        clearFractureMeshes();
+        fracturedDoorMeshes.putAll(next);
+        lastFractureData = data;
+    }
+
+    private boolean sameFractureGeometry(long key, float[] data, int offset, int count) {
+        if (lastFractureData == null) return false;
+        for (int i = 0; i + STRIDE <= lastFractureData.length;) {
+            long previousKey = doorKey(lastFractureData[i], lastFractureData[i + 1]);
+            int previousCount = (int)lastFractureData[i + 2];
+            i += STRIDE;
+            if (previousKey == key) {
+                if (previousCount != count) return false;
+                for (int n = 0; n < count; n++) {
+                    if (lastFractureData[i + n] != data[offset + n]) return false;
+                }
+                return true;
+            }
+            i += previousCount;
+        }
+        return false;
+    }
+
     private void drawDoorPanels(GL30 gl, float[] panelData, Vector3 flashPosition, float flash,
                                 Vector3 lampPosition, Vector3 lampDirection, float lampIntensity) {
         if (panelData.length == 0) {
@@ -1359,7 +1458,13 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 doorModelMatrix.scale(0.85f, 0.14f, height);
                 setWorldUniforms(worldCamera, flashPosition, flash, lampPosition, lampDirection,
                         lampIntensity, 0.075f, doorModelMatrix);
-                doorPanelMesh.render(worldShader, GL20.GL_TRIANGLES);
+                long key = doorKey(centerX, centerY);
+                if (fracturedDoorMeshes.containsKey(key)) {
+                    Mesh damaged = fracturedDoorMeshes.get(key);
+                    if (damaged != null) damaged.render(worldShader, GL20.GL_TRIANGLES);
+                } else {
+                    doorPanelMesh.render(worldShader, GL20.GL_TRIANGLES);
+                }
             }
         } finally {
             worldShader.end();
@@ -3339,6 +3444,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
         fullscreenQuad.dispose();
         doorPanelMesh.dispose();
+        if (fractureDebrisMesh != null) fractureDebrisMesh.dispose();
+        clearFractureMeshes();
         flashlightBeamMesh.dispose();
         muzzleFlashMesh.dispose();
         jackAtlas.dispose();

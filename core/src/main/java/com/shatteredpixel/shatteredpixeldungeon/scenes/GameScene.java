@@ -135,6 +135,7 @@ import com.watabou.noosa.Camera;
 import com.watabou.noosa.Game;
 import com.watabou.noosa.Gizmo;
 import com.watabou.noosa.Group;
+import com.shatteredpixel.shatteredpixeldungeon.tiles.DoorDamageOverlay;
 import com.watabou.noosa.Image;
 import com.watabou.noosa.PointerArea;
 import com.watabou.noosa.SkinnedBlock;
@@ -187,6 +188,7 @@ public class GameScene extends PixelScene {
 	private Group customTerrain;
 	private Group levelWallVisuals;
 	private Group customWalls;
+	private DoorDamageOverlay doorDamageOverlay;
 	private Group ripples;
 	private Group plants;
 	private Group traps;
@@ -348,6 +350,8 @@ public class GameScene extends PixelScene {
 		}
 
 
+		doorDamageOverlay = new DoorDamageOverlay(Dungeon.level);
+		add(doorDamageOverlay);
 		fog = new FogOfWar( Dungeon.level.width(), Dungeon.level.height() );
 		add( fog );
 
@@ -1411,6 +1415,7 @@ public class GameScene extends PixelScene {
 	public static void updateMap() {
 		if (scene != null) {
 			scene.tiles.updateMap();
+			if (scene.doorDamageOverlay != null) scene.doorDamageOverlay.refresh();
 			scene.occlusion.updateMap();
 			scene.visualGrid.updateMap();
 			scene.terrainFeatures.updateMap();
@@ -1426,6 +1431,7 @@ public class GameScene extends PixelScene {
 	public static void updateMap( int cell ) {
 		if (scene != null) {
 			scene.tiles.updateMapCell( cell );
+			if (scene.doorDamageOverlay != null) scene.doorDamageOverlay.refresh();
 			scene.occlusion.updateMapCell( cell );
 			scene.visualGrid.updateMapCell( cell );
 			scene.terrainFeatures.updateMapCell( cell );

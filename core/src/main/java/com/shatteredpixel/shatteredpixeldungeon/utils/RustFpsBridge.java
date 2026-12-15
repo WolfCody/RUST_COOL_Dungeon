@@ -207,6 +207,12 @@ public final class RustFpsBridge implements AutoCloseable {
     public int carVertices() { return carVertices; }
     private float[] doorPanelData;
     private long doorPanelVersion = -1L;
+    private long fractureRevision = -1L;
+    private float[] fractureMeshData = new float[0];
+    private int[] fractureSaveData = new int[0];
+    private float[] fractureDebris = new float[0];
+    private int fractureDebrisFloats;
+    private boolean fractureDebrisActive;
     private long worldMeshRevision;
     private final float[] ak47GpuVertices;
     private final String[] backpackNames;
@@ -282,6 +288,7 @@ public final class RustFpsBridge implements AutoCloseable {
             throw new IllegalStateException("Rust door panel transform snapshot failed");
         }
         doorPanelVersion = initialDoorVersion;
+        refreshFractureMeshData();
 
         RuntimeDiagnostics.mark("RustFpsBridge: copy initial world mesh");
         try {
@@ -409,6 +416,36 @@ public final class RustFpsBridge implements AutoCloseable {
         return worldMeshVertices;
     }
 
+    public float[] fractureDebris() { return fractureDebris; }
+    public int fractureDebrisFloats() { return fractureDebrisFloats; }
+
+    public int[] fractureSaveData() { return fractureSaveData; }
+
+    public static final int FRACTURE_PROJECTION_WIDTH = 12;
+    public static final int FRACTURE_PROJECTION_HEIGHT = 14;
+
+    public static int[] projectFracture(long worldSeed, int[] saved) {
+        RustLibrary.ensureLoaded();
+        int[] pixels = nativeFractureProjection(worldSeed, saved);
+        int expected = saved.length / 7 * FRACTURE_PROJECTION_WIDTH * FRACTURE_PROJECTION_HEIGHT;
+        if (pixels == null || pixels.length != expected) {
+            throw new IllegalStateException("Invalid fracture projection");
+        }
+        return pixels;
+    }
+
+    public boolean restoreFractureData(int[] data) {
+        requireOpen();
+        if (data.length == 0) return true;
+        if (!nativeRestoreFractureData(handle, data)) return false;
+        refreshDoorPanelData(nativeDoorPanelVersion(handle));
+        return true;
+    }
+
+    public float[] fractureMeshData() {
+        return fractureMeshData;
+    }
+
     public float[] doorPanelData() {
         return doorPanelData;
     }
@@ -465,6 +502,7 @@ public final class RustFpsBridge implements AutoCloseable {
         refreshWorldMesh((long)state[WORLD_MESH_REVISION]);
         if (checkpoint) RuntimeDiagnostics.mark("RustFpsBridge: door panel refresh begin");
         refreshDoorPanelData(doorVersion);
+        refreshFractureDebris();
         if (profile != null && profile[0] > 0f) {
             if (showProfile) {
                 profileLine = String.format(java.util.Locale.ROOT, "P50/95/99  %.1f / %.1f / %.1f ms",
@@ -505,6 +543,36 @@ public final class RustFpsBridge implements AutoCloseable {
             throw new IllegalStateException("Updated Rust door panel transform copy failed");
         }
         doorPanelVersion = version;
+        refreshFractureMeshData();
+    }
+
+    private void refreshFractureDebris() {
+        if (!fractureDebrisActive) return;
+        if (fractureDebris.length == 0) fractureDebris = new float[4096];
+        int count = nativeCopyFractureDebris(handle, fractureDebris);
+        final int limit = 16 * 1200 * 12;
+        if (count > fractureDebris.length && count <= limit) {
+            fractureDebris = new float[Math.min(limit, Math.max(count, fractureDebris.length * 2))];
+            count = nativeCopyFractureDebris(handle, fractureDebris);
+        }
+        if (count < 0 || count > fractureDebris.length || count % 36 != 0) {
+            throw new IllegalStateException("Invalid Rust fracture debris snapshot");
+        }
+        fractureDebrisFloats = count;
+        fractureDebrisActive = count > 0;
+    }
+
+    private void refreshFractureMeshData() {
+        long revision = nativeFractureRevision(handle);
+        if (revision < 0 || revision == fractureRevision) return;
+        float[] data = nativeFractureMeshData(handle);
+        if (data == null) throw new IllegalStateException("Rust fracture mesh copy failed");
+        int[] saved = nativeFractureSaveData(handle);
+        if (saved == null) throw new IllegalStateException("Rust fracture state copy failed");
+        fractureSaveData = saved;
+        fractureMeshData = data;
+        fractureDebrisActive |= data.length > 0;
+        fractureRevision = revision;
     }
 
     private void refreshWorldMesh(long revision) {
@@ -820,6 +888,12 @@ public final class RustFpsBridge implements AutoCloseable {
             int[] staticOccupiedCells, int[] tileTypes, int[] enemyData, int[] itemData,
             int[] backpackData, String backpackNames, float[] playerStatusEffects, boolean live);
     private static native int nativeAk47TriangleCount();
+    private static native int nativeCopyFractureDebris(long handle, float[] output);
+    private static native int[] nativeFractureProjection(long worldSeed, int[] data);
+    private static native int[] nativeFractureSaveData(long handle);
+    private static native boolean nativeRestoreFractureData(long handle, int[] data);
+    private static native long nativeFractureRevision(long handle);
+    private static native float[] nativeFractureMeshData(long handle);
     private static native long nativeDoorPanelVersion(long handle);
     private static native boolean nativeCopyDoorPanelData(long handle, float[] output);
     private static native int nativeWorldMeshVertexCount(long handle);
