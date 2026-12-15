@@ -15,4 +15,9 @@ if [[ ! -f "$mechanical" ]]; then
     echo "Missing approved Mk14 mechanical recording: $mechanical" >&2
     exit 1
 fi
-java -cp "$build_dir" FpsReportBankTest "$bank" "$mechanical"
+pistols=core/src/main/assets/fps_audio/pistol_audio_bank.zip
+if [[ ! -f "$pistols" ]]; then
+    echo "Missing approved pistol bank: $pistols" >&2
+    exit 1
+fi
+java -cp "$build_dir" FpsReportBankTest "$bank" "$mechanical" "$pistols"

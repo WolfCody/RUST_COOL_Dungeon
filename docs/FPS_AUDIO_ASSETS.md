@@ -70,3 +70,19 @@ No paid PSE files are included. Device listening, native Android build and dedic
 ## Companion reload sample
 
 The supplied Freesound original `262598__ricexzeeb__gun-cocking-sound.wav` is CC0 (https://freesound.org/people/ricexzeeb/sounds/262598/), author ricexzeeb, recorded from a replica M14 SOCOM, not live fire. Inspected locally: 48 kHz, stereo PCM24, 286938 frames, SHA-256 `844a79e88847f978ff7df16ccb9b4fbc74f9103d2b759b69e7a219210d9b9b1d`. Install the unmodified original as `core/src/main/assets/fps_audio/mk14_mechanical.wav`. The loader pins its exact hash and Rust uses one bounded 0.22–0.95 second region for the existing reload-completion cue only; other weapons retain their previous cues. No synthetic processing. The owner-uploaded original was copied byte-for-byte from the repository root into the asset directory; the full file SHA-256 matches the pinned value above. Its timing and gain still need device audition. The root copy is retained on main0 until a separate cleanup. Other reload phases remain the legacy sound.
+
+
+## Owner-supplied pistol audio bank (2026-12-15)
+
+The root upload is copied byte-for-byte to `core/src/main/assets/fps_audio/pistol_audio_bank.zip` (Git blob 5ce3a1686a76fe07dbd0775528d53f586d97678f, archive SHA-256 47d9c785875cc59c010cd12406b659f86187556ddd285d479fc98dab1900546b). The six WAVs and manifest remain unmodified. The loader validates all six pinned checksums before optional atomic installation in Rust/Kira. Failure retains the previous cues without affecting the AK, Saiga or Mk14 bank.
+
+Sources listed as CC0 in the supplied manifest:
+- coolabc: PM report https://freesound.org/s/569174/ and reload https://freesound.org/s/578596/. The report's live-fire provenance is not established; both originals have full-scale samples. Runtime gain reduces playback peaks, not original clipping.
+- areniporgen: primary Desert Eagle report https://freesound.org/s/712310/.
+- vabadus: alternate report https://freesound.org/s/151071/, last-round report https://freesound.org/s/151069/, slide cue https://freesound.org/s/151070/.
+
+A separate five-bit integer-valued snapshot field preserves pistol event identity across same-frame weapon switches without losing precision in the original float mask. Java forwards these bits in the upper integer bits of the existing audio JNI call. Debris count/payload indices move by one in both Rust and Java; both native and Java code must be rebuilt together. PM reload uses three bounded recording regions at existing reload events; Desert Eagle uses the recorded slide cue at completion, and retains generic magazine cues because no separate matching recordings were supplied. Normal Desert Eagle reports alternate, with provisional gains accounting for differing recorded peaks. PM report starts at 0.10 s; no synthetic processing or source rewrite. Validate cuts, loudness, tails and switch/reload behavior on Android before merge; no physical-device audition performed.
+
+Pistol-specific presentation follow-up: cached mesh contacts drive a smooth magazine drop/return and support-paw reach, with separate visual slide travel for PM and Desert Eagle. Magazine seating reaches rest at the existing insertion event (0.52 reload progress). This is a visual-only pass, preserving weapon gameplay and all other viewmodels. Actual Android arm alignment, slide sound timing and camera appearance still require device review.
+
+Owner follow-up: normal Desert Eagle shots use only the sharper areniporgen report (0.65 playback gain). The quieter vabadus alternate is now a short local impact feedback cue (0.04–0.40 s slice) emitted only for a confirmed Desert Eagle tracer impact, not on misses without impact. Last-round and slide recordings remain distinct. Source WAVs are unchanged; device audition is still required.
