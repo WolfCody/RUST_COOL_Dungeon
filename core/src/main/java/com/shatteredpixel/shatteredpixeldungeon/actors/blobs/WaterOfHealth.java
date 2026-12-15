@@ -44,6 +44,7 @@ import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.CharSprite;
 import com.shatteredpixel.shatteredpixeldungeon.utils.GLog;
 import com.watabou.noosa.audio.Sample;
+import com.watabou.noosa.particles.Emitter;
 
 public class WaterOfHealth extends WellWater {
 	
@@ -63,8 +64,12 @@ public class WaterOfHealth extends WellWater {
 			healing.setHeal(hero.HT, 0, VialOfBlood.maxHealPerTurn(), true);
 		} else {
 			hero.HP = hero.HT;
-			hero.sprite.emitter().start(Speck.factory(Speck.HEALING), 0.4f, 4);
-			hero.sprite.showStatusWithIcon(CharSprite.POSITIVE, Integer.toString(hero.HT), FloatingText.HEALING);
+			// FPS uses the same campaign well without creating a HeroSprite.
+			Emitter particles = hero.sprite == null ? null : hero.sprite.emitter();
+			if (particles != null) {
+				particles.start(Speck.factory(Speck.HEALING), 0.4f, 4);
+				hero.sprite.showStatusWithIcon(CharSprite.POSITIVE, Integer.toString(hero.HT), FloatingText.HEALING);
+			}
 		}
 		
 		CellEmitter.get( hero.pos ).start( ShaftParticle.FACTORY, 0.2f, 3 );
