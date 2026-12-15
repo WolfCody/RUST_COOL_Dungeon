@@ -2287,10 +2287,10 @@ fn pistol_slide_offset(progress: f32, rig: PistolRig) -> f32 {
 }
 
 fn animate_pistol_support(mut point: [f32; 3], progress: f32, rig: PistolRig) -> [f32; 3] {
-    let mag_weight = smooth_reload_edge(0.02, 0.12, progress)
-        * (1.0 - smooth_reload_edge(0.53, 0.68, progress));
-    let slide_weight = smooth_reload_edge(0.66, 0.78, progress)
-        * (1.0 - smooth_reload_edge(0.98, 1.0, progress));
+    let mag_weight =
+        smooth_reload_edge(0.02, 0.12, progress) * (1.0 - smooth_reload_edge(0.53, 0.68, progress));
+    let slide_weight =
+        smooth_reload_edge(0.66, 0.78, progress) * (1.0 - smooth_reload_edge(0.98, 1.0, progress));
     let mut mag = rig.magazine_contact;
     mag[1] -= pistol_magazine_drop(progress, rig);
     let mut slide = rig.slide_contact;
@@ -3528,7 +3528,11 @@ mod tests {
             );
             assert!(firing[0] < rig.slide_contact[0]);
         }
-        for kind in [ViewmodelKind::Ak102, ViewmodelKind::Saiga12, ViewmodelKind::Mk14] {
+        for kind in [
+            ViewmodelKind::Ak102,
+            ViewmodelKind::Saiga12,
+            ViewmodelKind::Mk14,
+        ] {
             assert!(selected_mesh(kind).unwrap().pistol_rig.is_none());
         }
     }
