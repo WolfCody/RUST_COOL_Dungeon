@@ -2531,19 +2531,22 @@ mod tests {
             }
             total
         };
-        let mut samples = [[Duration::ZERO; 5]; 2];
-        for round in 0..5 {
-            for order in 0..2 {
-                let variant = (round + order) % 2;
-                samples[variant][round] = measure(variant == 1);
+        let mut discard = [Duration::ZERO; 5];
+        let mut reuse = [Duration::ZERO; 5];
+        for (round, (a, b)) in discard.iter_mut().zip(&mut reuse).enumerate() {
+            if round % 2 == 0 {
+                *a = measure(false);
+                *b = measure(true);
+            } else {
+                *b = measure(true);
+                *a = measure(false);
             }
         }
-        for variant in &mut samples {
-            variant.sort_unstable();
-        }
+        discard.sort_unstable();
+        reuse.sort_unstable();
         eprintln!(
             "60k fixed steps, one active projectile, median of 5: discard {:?}, recycle {:?}",
-            samples[0][2], samples[1][2]
+            discard[2], reuse[2]
         );
     }
 
