@@ -104,6 +104,7 @@ public final class FpsLevelSnapshot {
     public final int[] itemData;
     public final int totalItemHeaps;
     /** [instance id, type id, similarity key, qty, stackable, unique, kept, bag capacity]. */
+    /** First word is the campaign pack capacity; the rest is a bounded visual snapshot. */
     public final int[] backpackData;
     public final String[] backpackNames;
     /** Remaining campaign debuffs in turn units: Weakness, Vulnerable, Hex, Degrade, Cripple. */
@@ -344,11 +345,12 @@ public final class FpsLevelSnapshot {
         }
 
         int selectedBackpack = Math.min(MAX_BACKPACK_ITEMS, hero.belongings.backpack.items.size());
-        int[] backpackData = new int[selectedBackpack * BACKPACK_STRIDE];
+        int[] backpackData = new int[1 + selectedBackpack * BACKPACK_STRIDE];
+        backpackData[0] = hero.belongings.backpack.capacity();
         String[] backpackNames = new String[selectedBackpack];
         for (int i = 0; i < selectedBackpack; i++) {
             Item item = hero.belongings.backpack.items.get(i);
-            int offset = i * BACKPACK_STRIDE;
+            int offset = 1 + i * BACKPACK_STRIDE;
             int classId = Math.max(1, item.getClass().getName().hashCode() & 0x7fffffff);
             backpackData[offset] = i + 1;
             backpackData[offset + 1] = classId;
