@@ -68,6 +68,8 @@ public final class FpsLevelSnapshot {
     /** Per-cell tile-atlas regions matching the original 2D terrain renderer. */
     public final int[] floorTileVisuals;
     public final int[] wallTileVisuals;
+    private long tileVisualRevision;
+    public long tileVisualRevision() { return tileVisualRevision; }
     public final String wallTexturePath;
     public final String waterTexturePath;
     public final float playerX;
@@ -94,6 +96,7 @@ public final class FpsLevelSnapshot {
     public final int[] enemyData;
     /** Live original Mob references in the same order as enemyData. */
     public final Mob[] enemyRefs;
+    private final float[] enemyRolls;
     public final int totalEnemies;
     /** [cellX, cellY, Heap.Type ordinal, stack count, top-item visual kind] per visible heap. */
     public final int[] itemData;
@@ -152,6 +155,7 @@ public final class FpsLevelSnapshot {
         this.stairRisePerSteps = new float[area];
         this.enemyData = enemyData;
         this.enemyRefs = enemyRefs;
+        enemyRolls = new float[enemyRefs.length];
         this.totalEnemies = totalEnemies;
         this.itemData = itemData;
         this.totalItemHeaps = totalItemHeaps;
@@ -496,6 +500,7 @@ public final class FpsLevelSnapshot {
         if (map == null || map.length != width * height) {
             throw new IllegalStateException("The active campaign terrain map is unavailable");
         }
+        boolean changed = false;
         for (int cell = 0; cell < map.length; cell++) {
             int x = cell % width;
             int y = cell / width;
@@ -546,7 +551,9 @@ public final class FpsLevelSnapshot {
                 default:
                     break;
             }
-            floorTileVisuals[cell] = safeTileVariation(floorVisual, cell);
+            floorVisual = safeTileVariation(floorVisual, cell);
+            changed |= floorTileVisuals[cell] != floorVisual;
+            floorTileVisuals[cell] = floorVisual;
 
             // The vertical faces use the matching raised 2D visual, mirroring
             // DungeonTerrainTilemap.getTileVisual(..., flat=false).
@@ -600,8 +607,10 @@ public final class FpsLevelSnapshot {
                 wallVisual = safeTileVariation(
                         DungeonTileSheet.directFlatVisuals.get(tile, -1), cell);
             }
+            changed |= wallTileVisuals[cell] != wallVisual;
             wallTileVisuals[cell] = wallVisual;
         }
+        if (changed) tileVisualRevision++;
     }
 
     private static int safeTileVariation(int visual, int cell) {
@@ -612,40 +621,24 @@ public final class FpsLevelSnapshot {
         return DungeonTileSheet.getVisualWithAlts(visual, cell);
     }
 
-    /**
-     * True only while the exact generated campaign Level and its identity are
-     * still active. Equal dimensions do not make a different floor the same floor.
-     */
-    /** Presentation-only neutral merchant, never an enemy actor slot. */
-    public java.util.List<com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.TownResident> surfaceResidents() {
-        if (!(sourceLevel instanceof SurfaceTownLevel) || !isCurrentFloor()) return java.util.Collections.emptyList();
-        java.util.ArrayList<com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.TownResident> residents = new java.util.ArrayList<>();
-        if (isCurrentFloor() && sourceLevel instanceof SurfaceTownLevel) {
-            for (Mob mob : sourceLevel.mobs) {
-                if (mob instanceof com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.TownResident && mob.isAlive()) {
-                    residents.add((com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.TownResident) mob);
-                }
-            }
-        }
-        return residents;
-    }
+    private static final Comparator<NPC> BY_CELL = Comparator.comparingInt(npc -> npc.pos);
 
-    /** Live, non-hostile dungeon and town NPCs; never added to the Rust enemy roster.
-     * Town residents retain their own equipment/armor renderer below.
-     */
-    public java.util.List<NPC> neutralNpcs() {
-        if (!isCurrentFloor()) return java.util.Collections.emptyList();
-        ArrayList<NPC> result = new ArrayList<>();
+    /** Refill renderer-owned lists from live actors. Never cache visibility across frames. */
+    public void collectFrameNpcs(ArrayList<NPC> neutral, ArrayList<TownResident> residents) {
+        neutral.clear();
+        residents.clear();
+        if (!isCurrentFloor()) return;
+        boolean town = sourceLevel instanceof SurfaceTownLevel;
         for (Mob mob : sourceLevel.mobs) {
-            if (mob instanceof NPC && !(mob instanceof TownResident)
-                    && mob.alignment == Char.Alignment.NEUTRAL && mob.isAlive()
-                    && mob.invisible == 0 && mob.pos >= 0 && mob.pos < width * height
-                    && FpsEnemySpriteCatalog.neutralNpcSheet((NPC) mob) != null) {
-                result.add((NPC) mob);
+            if (mob instanceof TownResident) {
+                if (town && mob.isAlive()) residents.add((TownResident)mob);
+            } else if (mob instanceof NPC && mob.alignment == Char.Alignment.NEUTRAL
+                    && mob.isAlive() && mob.invisible == 0 && mob.pos >= 0 && mob.pos < width * height
+                    && FpsEnemySpriteCatalog.neutralNpcSheet((NPC)mob) != null) {
+                neutral.add((NPC)mob);
             }
         }
-        result.sort(Comparator.comparingInt(mob -> mob.pos));
-        return result;
+        if (neutral.size() > 1) neutral.sort(BY_CELL);
     }
 
     public int surfaceMerchantCell() {
@@ -653,6 +646,7 @@ public final class FpsLevelSnapshot {
                 ? ((SurfaceTownLevel) sourceLevel).merchantCell() : -1;
     }
 
+    /** Equal dimensions alone do not make a different floor the same session. */
     public boolean isCurrentFloor() {
         return Dungeon.level == sourceLevel
                 && Dungeon.seed == worldSeed
@@ -805,11 +799,12 @@ public final class FpsLevelSnapshot {
 
     /**
      * Snapshot the exact Char.hit attacker-side roll multipliers in the same
-     * stable order as enemyRefs and the Rust FPS actor roster.
+     * stable order as enemyRefs and the Rust FPS actor roster. The synchronous
+     * JNI step copies this borrowed array before the next frame overwrites it.
      */
     public float[] captureCurrentEnemyAttackRollMultipliers() {
         requireCurrentFloor();
-        float[] result = new float[enemyRefs.length];
+        float[] result = enemyRolls;
         for (int index = 0; index < enemyRefs.length; index++) {
             Mob mob = enemyRefs[index];
             result[index] = mob != null && sourceLevel.mobs.contains(mob) && mob.isAlive()

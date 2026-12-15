@@ -154,6 +154,14 @@ impl Chip {
     }
 }
 
+/// Caller can invalidate exactly one cell after a lab vehicle contact.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum VehicleImpact {
+    Unchanged,
+    Dented,
+    Cleared,
+}
+
 struct Shop {
     panels: [Panel; GROCERY_SHELVES.len()],
     chips: [Chip; DEBRIS_CAPACITY],
@@ -177,6 +185,10 @@ impl Shop {
     }
 
     fn hit(&mut self, event: u64, cell: usize) -> bool {
+        self.apply_hit(event, cell, false)
+    }
+
+    fn apply_hit(&mut self, event: u64, cell: usize, collapse: bool) -> bool {
         if self.last_event.is_some_and(|old| event <= old) {
             return false;
         }
@@ -185,6 +197,7 @@ impl Shop {
             return false;
         };
         panel.state = match panel.state {
+            Shelf::Intact if collapse => Shelf::Gone,
             Shelf::Intact => Shelf::Dented,
             Shelf::Dented => Shelf::Gone,
             Shelf::Gone => return false,
@@ -275,6 +288,31 @@ impl TouchShop {
         self.event = self.event.saturating_add(1);
         self.shop.hit(self.event, cell)
     }
+    /// Lab only. Call once on contact entry with the positive closing speed
+    /// along the contact normal (m/s), before resolving the vehicle collision.
+    /// Match SurfaceVehicle's minimum impact speed. A harder impact skips
+    /// the dent so there is just one revision and one burst of fragments.
+    /// The caller owns the collision grid and must remove only Cleared cells.
+    pub fn vehicle_contact(&mut self, cell: usize, closing_mps: f32) -> VehicleImpact {
+        if !closing_mps.is_finite() || closing_mps < 1.25 {
+            return VehicleImpact::Unchanged;
+        }
+        self.event = self.event.saturating_add(1);
+        if !self.shop.apply_hit(self.event, cell, closing_mps >= 5.4) {
+            return VehicleImpact::Unchanged;
+        }
+        if self
+            .shop
+            .panels
+            .iter()
+            .any(|p| p.cell == cell && p.visible())
+        {
+            VehicleImpact::Dented
+        } else {
+            VehicleImpact::Cleared
+        }
+    }
+
     /// Restore only the eight stable panel states, never debris, input or audio.
     /// Reserved values and cells no longer backed by a shelf start intact.
     pub fn from_saved(mask: u16, mut available: impl FnMut(usize) -> bool) -> Self {
@@ -358,12 +396,76 @@ pub fn demo() {
         shop.tick(&[]);
     }
     println!("reset={}", shop.reset(&[]));
+
+    let mut drive = TouchShop::reset();
+    for speed in [0.5, 1.25, 5.4] {
+        let result = drive.vehicle_contact(GROCERY_SHELVES[0], speed);
+        println!(
+            "vehicle {speed} m/s: {result:?}, mask={:#06x}",
+            drive.mask()
+        );
+        drive.tick();
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::surface_town::{GROCERY_DOOR, GROCER_CELL, GROCER_FALLBACK};
+
+    #[test]
+    fn vehicle_contacts_preserve_shared_shelf_state() {
+        let mut lab = TouchShop::reset();
+        let cell = GROCERY_SHELVES[0];
+        for speed in [f32::NAN, f32::INFINITY, -8., 0., 1.24] {
+            assert_eq!(lab.vehicle_contact(cell, speed), VehicleImpact::Unchanged);
+        }
+        assert_eq!(
+            lab.vehicle_contact(GROCERY_DOOR, 9.),
+            VehicleImpact::Unchanged
+        );
+        assert_eq!(lab.mask(), 0);
+        assert_eq!(lab.vehicle_contact(cell, 1.25), VehicleImpact::Dented);
+        assert!(lab.shop.panels[0].blocks_sight());
+        assert_eq!(lab.mask(), 1);
+        assert!(lab.hit_cell(cell));
+        assert_eq!(lab.mask(), 2);
+        assert_eq!(lab.vehicle_contact(cell, 9.), VehicleImpact::Unchanged);
+        assert_eq!(lab.frame()[2], 12);
+    }
+
+    #[test]
+    fn hard_contact_emits_one_burst_and_round_trips_without_debris() {
+        let mut lab = TouchShop::reset();
+        let cell = GROCERY_SHELVES[1];
+        assert_eq!(lab.vehicle_contact(cell, 5.4), VehicleImpact::Cleared);
+        assert_eq!(lab.shop.panels[1].revision, 1);
+        assert_eq!(lab.frame()[2], 9);
+        assert_eq!(lab.mask(), 2 << 2);
+        let restored = TouchShop::from_saved(lab.mask(), |_| true);
+        assert!(restored.shop.panels[1].traversable());
+        assert_eq!(restored.frame()[2], 0);
+        assert_eq!(restored.mask(), lab.mask());
+    }
+
+    #[test]
+    #[ignore = "CPU microbenchmark for vehicle contacts"]
+    fn vehicle_contact_bench() {
+        use std::hint::black_box;
+        let start = std::time::Instant::now();
+        for _ in 0..10_000 {
+            let mut lab = TouchShop::reset();
+            for cell in GROCERY_SHELVES {
+                black_box(lab.vehicle_contact(black_box(cell), 6.));
+                lab.tick();
+            }
+            black_box(&lab);
+        }
+        eprintln!(
+            "10k resets with eight contacts and eight ticks: {:?}",
+            start.elapsed()
+        );
+    }
 
     #[test]
     fn only_authored_shelves_change_and_duplicates_are_safe() {

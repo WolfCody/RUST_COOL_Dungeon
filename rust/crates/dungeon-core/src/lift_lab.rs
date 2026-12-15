@@ -662,3 +662,168 @@ fn rooftop_ride_carries_walks_jumps_and_returns_to_anchor() {
     assert!((0..500).any(|_| r.tick([0., 0.], false)));
     assert_eq!(r.offset(), [0.; 3]);
 }
+
+/// Experimental all-stop shuttle. A set bit means a passenger is waiting
+/// or wants to disembark. Serve every landing en route, reverse only after
+/// exhausting calls ahead. Each leg reuses the two-floor door interlock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Shuttle {
+    cabin: Cabin,
+    floors: u8,
+    floor: u8,
+    up: bool,
+    calls: u32,
+}
+
+impl Shuttle {
+    /// Ground floor is 0. All landings are STOREY millimetres apart.
+    pub fn new(floors: u8) -> Option<Self> {
+        if !(2..=32).contains(&floors) {
+            return None;
+        }
+        Some(Self {
+            cabin: Lab::reset().cabin,
+            floors,
+            floor: 0,
+            up: true,
+            calls: 0,
+        })
+    }
+
+    /// Invalid calls have no effect. Calling a departing car from the
+    /// threshold reopens the doors until the platform starts moving.
+    pub fn call(&mut self, floor: u8) -> bool {
+        if floor >= self.floors {
+            return false;
+        }
+        if floor == self.floor && self.cabin.phase != Phase::Travelling {
+            self.cabin.call(self.cabin.stop);
+        } else {
+            self.calls |= 1_u32 << floor;
+        }
+        true
+    }
+
+    /// A navigation edge is usable only once the doors are fully open.
+    pub fn open_floor(&self) -> Option<u8> {
+        matches!(self.cabin.phase, Phase::Open(_)).then_some(self.floor)
+    }
+
+    pub fn height_mm(&self) -> i32 {
+        // The local cabin alternates lower/upper endpoints on successive
+        // legs. Measure displacement from its last endpoint in either case.
+        let distance = (self.cabin.z - self.cabin.stop.z()).abs();
+        let origin = i32::from(self.floor) * STOREY;
+        if self.up {
+            origin + distance
+        } else {
+            origin - distance
+        }
+    }
+
+    /// One 120 Hz step. Returns signed displacement for grounded riders.
+    pub fn tick(&mut self, blocked: bool) -> i32 {
+        let before = self.height_mm();
+        if self.calls != 0 && self.cabin.phase == Phase::Open(0) && !blocked {
+            let here = 1_u32 << self.floor;
+            let above = self.calls & !(here | (here - 1)) != 0;
+            let below = self.calls & (here - 1) != 0;
+            self.up = above && (self.up || !below);
+            self.cabin.call(self.cabin.stop.other());
+        }
+        let start = self.cabin.stop;
+        self.cabin.step(blocked);
+        if self.cabin.stop != start {
+            self.floor = if self.up {
+                self.floor + 1
+            } else {
+                self.floor - 1
+            };
+            self.calls &= !(1_u32 << self.floor);
+        }
+        self.height_mm() - before
+    }
+}
+
+#[cfg(test)]
+mod shuttle_tests {
+    use super::*;
+
+    #[test]
+    fn shuttle_serves_intermediate_landings_and_returns_for_late_calls() {
+        let mut car = Shuttle::new(4).unwrap();
+        car.call(3);
+        let mut feet = 0;
+        let mut stops = Vec::new();
+        for _ in 0..3000 {
+            let was_open = car.open_floor().is_some();
+            let delta = car.tick(false);
+            assert!(delta.abs() <= CRUISE);
+            feet += delta;
+            assert_eq!(feet, car.height_mm());
+            if delta != 0 {
+                assert_eq!(car.cabin.aperture, 0);
+            }
+            if feet == STOREY + 1 && delta > 0 {
+                car.call(0);
+                car.call(0);
+                car.call(2);
+            }
+            if let Some(floor) = car.open_floor() {
+                assert_eq!(feet, i32::from(floor) * STOREY);
+                if !was_open {
+                    stops.push(floor);
+                }
+            }
+        }
+        assert_eq!(stops, [1, 2, 3, 2, 1, 0]);
+        assert_eq!(car.calls, 0);
+    }
+
+    #[test]
+    fn shuttle_reopens_without_losing_the_top_call() {
+        assert!(Shuttle::new(1).is_none());
+        assert!(Shuttle::new(33).is_none());
+        let mut car = Shuttle::new(32).unwrap();
+        assert!(!car.call(32));
+        assert!(car.call(31));
+        for _ in 0..100 {
+            car.tick(false);
+        }
+        assert_eq!(car.cabin.phase, Phase::Closing);
+        for _ in 0..200 {
+            car.tick(true);
+        }
+        assert_eq!(car.open_floor(), Some(0));
+        car.tick(false);
+        car.call(0);
+        car.tick(false);
+        assert_eq!(car.open_floor(), Some(0));
+        for _ in 0..13000 {
+            car.tick(false);
+        }
+        assert_eq!(car.open_floor(), Some(31));
+        assert_eq!(car.height_mm(), 31 * STOREY);
+    }
+
+    #[test]
+    #[ignore = "manual release-mode CPU benchmark"]
+    fn shuttle_tick_bench() {
+        use std::hint::black_box;
+        use std::time::Instant;
+        let mut car = Shuttle::new(8).unwrap();
+        let ticks = 1_000_000;
+        let start = Instant::now();
+        for _ in 0..ticks {
+            match car.open_floor() {
+                Some(0) => car.call(7),
+                Some(7) => car.call(0),
+                _ => false,
+            };
+            black_box(car.tick(black_box(false)));
+        }
+        let elapsed = start.elapsed();
+        println!("shuttle: {:?} per tick", elapsed / ticks);
+        black_box(car);
+    }
+}
