@@ -160,8 +160,8 @@ const BACKPACK_INPUT_STRIDE: usize = 8;
 const LEGACY_BACKPACK_BASE_CAPACITY: usize = 20;
 /// Must stay in sync with FpsEnemySpriteCatalog's stable IDs (1..=82).
 const MAX_ENEMY_VISUAL_KIND: i32 = 82;
-/// Gameplay profiles 0..=7 cover the baseline and caster families; 8 is Scorpio.
-const MAX_ENEMY_PROFILE: i32 = 8;
+/// 8 is Scorpio; 9 suppresses movement/attacks during the King's throne phase.
+const MAX_ENEMY_PROFILE: i32 = 9;
 
 fn is_supported_enemy_visual_kind(kind: i32) -> bool {
     (0..=MAX_ENEMY_VISUAL_KIND).contains(&kind)
@@ -233,7 +233,8 @@ const LIFT_ACTION_INDEX: usize = PARRY_STATUS_INDEX + 1;
 const LIFT_HEIGHT_INDEX: usize = LIFT_ACTION_INDEX + 1;
 const LIFT_GATE: usize = LIFT_HEIGHT_INDEX + 1;
 const COUNTER_STREAK: usize = LIFT_GATE + 1;
-const DEBRIS_COUNT: usize = COUNTER_STREAK + 1;
+const PISTOL_AUDIO_FLAGS_INDEX: usize = COUNTER_STREAK + 1;
+const DEBRIS_COUNT: usize = PISTOL_AUDIO_FLAGS_INDEX + 1;
 const DEBRIS_START: usize = DEBRIS_COUNT + 1;
 const OUTPUT_FLOATS: usize = DEBRIS_START + DEBRIS_CAPACITY * DEBRIS_STRIDE;
 
@@ -281,6 +282,21 @@ const EVENT_PERFECT_COUNTER: u32 = 1 << 19;
 const EVENT_MK14_SHOT: u32 = 1024;
 const EVENT_WEAPON_SWITCH: u32 = 2048;
 const EVENT_MK14_RELOAD_END: u32 = 1 << 22;
+// Separate snapshot field: Java forwards these six bits above the legacy mask.
+const PISTOL_PM_SHOT: u32 = 1;
+const PISTOL_DE_SHOT: u32 = 2;
+const PISTOL_DE_LAST: u32 = 4;
+const PISTOL_PM_RELOAD: u32 = 8;
+const PISTOL_DE_RELOAD: u32 = 16;
+const PISTOL_DE_IMPACT: u32 = 32;
+
+fn pistol_reload_flag(weapon: ViewmodelKind) -> u32 {
+    match weapon {
+        ViewmodelKind::Makarov => PISTOL_PM_RELOAD,
+        ViewmodelKind::DesertEagle => PISTOL_DE_RELOAD,
+        _ => 0,
+    }
+}
 // Last exactly representable integer bit in the legacy f32 event mask.
 const EVENT_AK_GAME_REPORT: u32 = 1 << 23;
 const MAGAZINE_INSERT_PROGRESS: f32 = 0.52;
@@ -366,6 +382,7 @@ struct CampaignSyncSnapshot {
     tile_types: Vec<i32>,
     solid: Vec<bool>,
     enemy_states: Vec<(Vec2, i32, bool)>,
+    enemy_profiles: Vec<i32>,
     enemy_visual_kinds: Vec<i32>,
     item_snapshots: Vec<FpsItemSnapshot>,
 }
@@ -479,6 +496,7 @@ struct AndroidFpsSession {
     shell_casings: Vec<ShellCasing>,
     footstep_remaining: f32,
     frame_event_flags: u32,
+    pistol_audio_flags: u32,
     last_reload_progress: f32,
     bolt_cycle_remaining: f32,
     muzzle_flash_remaining: f32,
@@ -1027,6 +1045,7 @@ impl AndroidFpsSession {
             shell_casings: Vec::with_capacity(MAX_RENDERED_CASINGS),
             footstep_remaining: 0.08,
             frame_event_flags: 0,
+            pistol_audio_flags: 0,
             last_reload_progress: 0.0,
             bolt_cycle_remaining: 0.0,
             muzzle_flash_remaining: 0.0,
@@ -1075,8 +1094,10 @@ impl AndroidFpsSession {
 
     fn switch_weapon(&mut self) {
         let previous_events = self.frame_event_flags;
+        let previous_pistol_audio = self.pistol_audio_flags;
         self.select_weapon(self.active_weapon.next());
         self.frame_event_flags |= previous_events | EVENT_WEAPON_SWITCH;
+        self.pistol_audio_flags |= previous_pistol_audio;
     }
 
     fn select_weapon(&mut self, kind: ViewmodelKind) {
@@ -1097,6 +1118,7 @@ impl AndroidFpsSession {
         self.pending_reload = false;
         self.last_reload_progress = 0.0;
         self.frame_event_flags = 0;
+        self.pistol_audio_flags = 0;
     }
 
     /// Read the Rust controller's current forward tile without changing the
@@ -1431,6 +1453,7 @@ impl AndroidFpsSession {
             ref mut tile_types,
             ref mut solid,
             ref mut enemy_states,
+            ref enemy_profiles,
             ref mut enemy_visual_kinds,
             ref mut item_snapshots,
         } = *snapshot;
@@ -1442,7 +1465,10 @@ impl AndroidFpsSession {
             return Err("FPS campaign terrain snapshot has an invalid length".to_owned());
         }
         let enemy_count = self.runtime.enemies().len();
-        if enemy_states.len() != enemy_count || enemy_visual_kinds.len() != enemy_count {
+        if enemy_states.len() != enemy_count
+            || enemy_visual_kinds.len() != enemy_count
+            || (!enemy_profiles.is_empty() && enemy_profiles.len() != enemy_count)
+        {
             return Err("FPS campaign enemy snapshot changed its stable actor count".to_owned());
         }
         if enemy_states.iter().any(|(position, hp, _)| {
@@ -1550,6 +1576,18 @@ impl AndroidFpsSession {
         }
 
         let relocated = player_position != self.runtime.player_controller().position();
+        for (index, &profile) in enemy_profiles.iter().enumerate() {
+            let (position, _, alive) = enemy_states[index];
+            if alive {
+                self.runtime
+                    .reconfigure_campaign_enemy(
+                        index,
+                        position,
+                        enemy_config_from_snapshot(profile, enemy_visual_kinds[index]),
+                    )
+                    .map_err(|error| error.to_string())?;
+            }
+        }
         self.runtime
             .sync_campaign_snapshot(player_position, player_hp, player_alive, enemy_states)
             .map_err(|error| error.to_string())?;
@@ -1916,6 +1954,7 @@ impl AndroidFpsSession {
             self.last_step_count = 0.0;
             self.dropped_seconds = 0.0;
             self.frame_event_flags = 0;
+            self.pistol_audio_flags = 0;
             self.frame_landing = None;
             return Ok(());
         }
@@ -1956,6 +1995,7 @@ impl AndroidFpsSession {
         // Flags represent events emitted by this render frame, not state that
         // can be replayed when the next frame performs no fixed tick.
         self.frame_event_flags = 0;
+        self.pistol_audio_flags = 0;
         self.frame_landing = None;
         if advance.fixed_steps == 0 {
             self.pending_look_x = accumulated_look_x;
@@ -1972,6 +2012,7 @@ impl AndroidFpsSession {
             // Rust accepts or rejects reloads; these flags are presentation events only.
             if self.runtime.start_reload().is_ok() {
                 self.frame_event_flags |= EVENT_RELOAD_STARTED;
+                self.pistol_audio_flags |= pistol_reload_flag(self.active_weapon);
                 self.last_reload_progress = 0.0;
             }
             self.pending_reload = false;
@@ -2148,6 +2189,17 @@ impl AndroidFpsSession {
                     ViewmodelKind::Ak102 => EVENT_SHOT | EVENT_AK_GAME_REPORT,
                     _ => EVENT_SHOT,
                 };
+                self.pistol_audio_flags |= match self.active_weapon {
+                    ViewmodelKind::Makarov => PISTOL_PM_SHOT,
+                    ViewmodelKind::DesertEagle if shot.magazine_after == 0 => PISTOL_DE_LAST,
+                    ViewmodelKind::DesertEagle => PISTOL_DE_SHOT,
+                    _ => 0,
+                };
+                if self.active_weapon == ViewmodelKind::DesertEagle
+                    && frame.tracer.is_some_and(|trace| trace.impact)
+                {
+                    self.pistol_audio_flags |= PISTOL_DE_IMPACT;
+                }
                 self.casing_events.push((
                     if self.active_weapon == ViewmodelKind::Saiga12 {
                         0.205
@@ -2232,9 +2284,11 @@ impl AndroidFpsSession {
                 && frame.weapon.reload_progress >= MAGAZINE_INSERT_PROGRESS
             {
                 self.frame_event_flags |= EVENT_MAGAZINE_INSERTED;
+                self.pistol_audio_flags |= pistol_reload_flag(self.active_weapon);
             }
             if frame.weapon.reload_finished {
                 self.frame_event_flags |= EVENT_BOLT_RELEASED;
+                self.pistol_audio_flags |= pistol_reload_flag(self.active_weapon);
                 if self.active_weapon == ViewmodelKind::Mk14 {
                     self.frame_event_flags |= EVENT_MK14_RELOAD_END;
                 }
@@ -2516,6 +2570,7 @@ impl AndroidFpsSession {
             0.
         };
         snapshot[COUNTER_STREAK] = self.runtime.counter_streak() as f32;
+        snapshot[PISTOL_AUDIO_FLAGS_INDEX] = self.pistol_audio_flags as f32;
         snapshot[LIFT_ACTION_INDEX] = self.lift_action() as f32;
         if let Some(ride) = &self.ride {
             snapshot[LIFT_HEIGHT_INDEX] = ride.platform(self.interpolation_alpha);
@@ -3570,6 +3625,17 @@ fn enemy_config_from_snapshot(profile: i32, visual_kind: i32) -> EnemyConfig {
     if visual_kind == 44 {
         config.move_speed = 0.0;
     }
+    // Yog uses the campaign beam script. A shielded King sits on his
+    // throne instead of using the standard close-range FPS attack.
+    if visual_kind == 23 {
+        config.attack_range = 0.01;
+        config.melee_range = 0.01;
+    }
+    if visual_kind == 47 || profile == 9 {
+        config.move_speed = 0.0;
+        config.attack_range = 0.01;
+        config.melee_range = 0.01;
+    }
     config
 }
 
@@ -4422,6 +4488,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         return 0;
     }
     next.enemy_states.clear();
+    next.enemy_profiles.clear();
     next.enemy_visual_kinds.clear();
     for record in raw.chunks_exact(ENEMY_DATA_STRIDE) {
         let cell_x = record[0];
@@ -4445,6 +4512,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             hp,
             hp > 0,
         ));
+        next.enemy_profiles.push(profile);
         next.enemy_visual_kinds.push(visual_kind);
     }
 
@@ -5412,6 +5480,42 @@ mod tests {
     }
 
     #[test]
+    fn reserved_actor_uses_full_campaign_hp_and_new_boss_profile() {
+        let mut session = test_session();
+        let position = Vec2::new(2.5, 7.5);
+        for (hp, profile, visual) in [
+            (0, 0, 0),
+            (300, 0, 45),
+            (50, 9, 45),
+            (0, 0, 0),
+            (1000, 0, 47),
+        ] {
+            session
+                .sync_campaign_snapshot(&mut CampaignSyncSnapshot {
+                    player_position: session.runtime.player_controller().position(),
+                    player_hp: 100,
+                    player_alive: true,
+                    tile_types: session.tile_types.clone(),
+                    solid: session.solid.clone(),
+                    enemy_states: vec![(position, hp, hp > 0)],
+                    enemy_profiles: vec![profile],
+                    enemy_visual_kinds: vec![visual],
+                    item_snapshots: vec![],
+                })
+                .unwrap();
+            let enemy = &session.runtime.enemies()[0];
+            assert_eq!(enemy.health().vitals().hp(), hp);
+            assert_eq!(enemy.health().vitals().is_alive(), hp > 0);
+            if hp > 0 {
+                assert_eq!(
+                    enemy.brain().config(),
+                    enemy_config_from_snapshot(profile, visual)
+                );
+            }
+        }
+    }
+
+    #[test]
     fn enemy_senses_survive_a_player_in_a_solid_chasm_cell() {
         let mut session = dm100_test_session();
         let mut scratch = [FpsEnemySense::default(); MAX_RENDERED_ENEMIES];
@@ -5571,6 +5675,7 @@ mod tests {
                     tile_types: session.tile_types.clone(),
                     solid: session.solid.clone(),
                     enemy_states,
+                    enemy_profiles: vec![],
                     enemy_visual_kinds: session.enemy_visual_kinds.clone(),
                     item_snapshots: session.item_snapshots.clone(),
                 })
@@ -5602,6 +5707,7 @@ mod tests {
                     tile_types: session.tile_types.clone(),
                     solid: solid.clone(),
                     enemy_states: vec![(destination, 49, true)],
+                    enemy_profiles: vec![],
                     enemy_visual_kinds: vec![0],
                     item_snapshots: vec![],
                 })
@@ -5626,6 +5732,7 @@ mod tests {
             tile_types: session.tile_types.clone(),
             solid: session.solid.clone(),
             enemy_states: vec![(Vec2::new(2.5, 7.5), 43, true)],
+            enemy_profiles: vec![],
             enemy_visual_kinds: vec![0],
             item_snapshots: vec![],
         };
@@ -5683,6 +5790,7 @@ mod tests {
                     tile_types: tiles,
                     solid: session.solid.clone(),
                     enemy_states: vec![(Vec2::new(2.5, 7.5), 60, true)],
+                    enemy_profiles: vec![],
                     enemy_visual_kinds: vec![0],
                     item_snapshots: vec![item],
                 })
@@ -5741,6 +5849,7 @@ mod tests {
             tile_types: session.tile_types.clone(),
             solid,
             enemy_states,
+            enemy_profiles: vec![],
             enemy_visual_kinds: session.enemy_visual_kinds.clone(),
             item_snapshots: session.item_snapshots.clone(),
         });
@@ -7166,8 +7275,9 @@ mod tests {
         assert_eq!(WEAPON_GEOMETRY_REVISION_INDEX, 3_029);
         assert_eq!(FLASHLIGHT_ORIGIN, 3_035);
         assert_eq!(FLASHLIGHT_RANGE, 3_038);
-        assert_eq!(DEBRIS_COUNT, 3_048);
-        assert_eq!(OUTPUT_FLOATS, 3_193);
+        assert_eq!(PISTOL_AUDIO_FLAGS_INDEX, 3_048);
+        assert_eq!(DEBRIS_COUNT, 3_049);
+        assert_eq!(OUTPUT_FLOATS, 3_194);
     }
 
     #[test]
@@ -7281,8 +7391,9 @@ mod tests {
         assert_eq!(WEAPON_GEOMETRY_REVISION_INDEX, 3_029);
         assert_eq!(FLASHLIGHT_ORIGIN, 3_035);
         assert_eq!(FLASHLIGHT_RANGE, 3_038);
-        assert_eq!(DEBRIS_COUNT, 3_048);
-        assert_eq!(OUTPUT_FLOATS, 3_193);
+        assert_eq!(PISTOL_AUDIO_FLAGS_INDEX, 3_048);
+        assert_eq!(DEBRIS_COUNT, 3_049);
+        assert_eq!(OUTPUT_FLOATS, 3_194);
     }
 
     #[test]
@@ -7493,6 +7604,39 @@ mod tests {
         assert!(casing.bounces > 0, "the casing must bounce from the floor");
         assert!(casing.remaining < CASING_LIFETIME_SECONDS);
         assert_eq!(casing.kind, 0.0);
+    }
+
+    #[test]
+    fn pistol_report_identity_survives_weapon_switch_and_clears_next_frame() {
+        for (weapon, expected) in [
+            (ViewmodelKind::Makarov, PISTOL_PM_SHOT),
+            (ViewmodelKind::DesertEagle, PISTOL_DE_SHOT),
+        ] {
+            let mut session = test_session();
+            session.select_weapon(weapon);
+            let controls = FrameControls {
+                move_forward: 0.0,
+                move_right: 0.0,
+                look_x: 0.0,
+                look_y: 0.0,
+                sprint: false,
+                trigger_held: true,
+            };
+            session
+                .step(1.0 / SIMULATION_HZ as f64, controls, false, false)
+                .unwrap();
+            assert_eq!(
+                session.state_snapshot()[PISTOL_AUDIO_FLAGS_INDEX] as u32 & !PISTOL_DE_IMPACT,
+                expected
+            );
+            session.switch_weapon();
+            assert_eq!(
+                session.state_snapshot()[PISTOL_AUDIO_FLAGS_INDEX] as u32 & !PISTOL_DE_IMPACT,
+                expected
+            );
+            session.step(0.0, controls, false, false).unwrap();
+            assert_eq!(session.state_snapshot()[PISTOL_AUDIO_FLAGS_INDEX], 0.0);
+        }
     }
 
     #[test]

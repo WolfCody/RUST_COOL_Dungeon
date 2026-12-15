@@ -161,12 +161,32 @@ public abstract class YogFist extends Mob {
 	@Override
 	public void die(Object cause) {
 		super.die(cause);
-		for ( Char c : Actor.chars() ){
-			if (c instanceof YogDzewa){
-				((YogDzewa) c).processFistDeath();
+		for (Mob mob : Dungeon.level.mobs) {
+			if (mob instanceof YogDzewa) {
+				((YogDzewa) mob).processFistDeath();
+				break;
 			}
 		}
 	}
+
+	/** Apply the fist's original damage-over-time and terrain hooks without running its 2D AI. */
+	public final void actEffectsForFps() {
+		if (!isAlive()) return;
+		Bleeding bleeding = buff(Bleeding.class);
+		if (bleeding != null) {
+			FpsTurnState turn = bleeding.captureFpsTurnState();
+			try { bleeding.act(); } finally { bleeding.restoreFpsTurnState(turn); }
+		}
+		if (!isAlive()) return;
+		Viscosity.DeferedDamage deferred = buff(Viscosity.DeferedDamage.class);
+		if (deferred != null) {
+			FpsTurnState turn = deferred.captureFpsTurnState();
+			try { deferred.act(); } finally { deferred.restoreFpsTurnState(turn); }
+		}
+		if (isAlive()) affectTerrain();
+	}
+
+	protected void affectTerrain() {}
 
 	protected abstract void zap();
 
@@ -225,11 +245,17 @@ public abstract class YogFist extends Mob {
 		public boolean act() {
 
 			boolean result = super.act();
+			affectTerrain();
+			return result;
+		}
+
+		@Override
+		protected void affectTerrain() {
 
 			if (Dungeon.level.map[pos] == Terrain.WATER){
 				Level.set( pos, Terrain.EMPTY);
 				GameScene.updateMap( pos );
-				CellEmitter.get( pos ).burst( Speck.factory( Speck.STEAM ), 10 );
+				if (GameScene.isGameSceneActive()) CellEmitter.get( pos ).burst( Speck.factory( Speck.STEAM ), 10 );
 			}
 
 			//1.67 evaporated tiles on average
@@ -240,7 +266,7 @@ public abstract class YogFist extends Mob {
 				if (Dungeon.level.map[cell] == Terrain.WATER){
 					Level.set( cell, Terrain.EMPTY);
 					GameScene.updateMap( cell );
-					CellEmitter.get( cell ).burst( Speck.factory( Speck.STEAM ), 10 );
+					if (GameScene.isGameSceneActive()) CellEmitter.get( cell ).burst( Speck.factory( Speck.STEAM ), 10 );
 				}
 			}
 
@@ -251,7 +277,6 @@ public abstract class YogFist extends Mob {
 				}
 			}
 
-			return result;
 		}
 
 		@Override
@@ -261,7 +286,7 @@ public abstract class YogFist extends Mob {
 			if (Dungeon.level.map[enemy.pos] == Terrain.WATER){
 				Level.set( enemy.pos, Terrain.EMPTY);
 				GameScene.updateMap( enemy.pos );
-				CellEmitter.get( enemy.pos ).burst( Speck.factory( Speck.STEAM ), 10 );
+				if (GameScene.isGameSceneActive()) CellEmitter.get( enemy.pos ).burst( Speck.factory( Speck.STEAM ), 10 );
 			} else {
 				Buff.affect( enemy, Burning.class ).reignite( enemy );
 			}
@@ -296,6 +321,12 @@ public abstract class YogFist extends Mob {
 		public boolean act() {
 
 			boolean result = super.act();
+			affectTerrain();
+			return result;
+		}
+
+		@Override
+		protected void affectTerrain() {
 
 			//1.33 grass tiles on average
 			int furrowedTiles = Random.chances(new float[]{0, 2, 1});
@@ -305,7 +336,7 @@ public abstract class YogFist extends Mob {
 				if (Dungeon.level.map[cell] == Terrain.GRASS) {
 					Level.set(cell, Terrain.FURROWED_GRASS);
 					GameScene.updateMap(cell);
-					CellEmitter.get(cell).burst(LeafParticle.GENERAL, 10);
+					if (GameScene.isGameSceneActive()) CellEmitter.get(cell).burst(LeafParticle.GENERAL, 10);
 				}
 			}
 
@@ -319,7 +350,6 @@ public abstract class YogFist extends Mob {
 				}
 			}
 
-			return result;
 		}
 
 		@Override
@@ -381,7 +411,7 @@ public abstract class YogFist extends Mob {
 						Level.set(cell, Terrain.GRASS);
 						GameScene.updateMap( cell );
 					}
-					CellEmitter.get( cell ).burst( LeafParticle.GENERAL, 10 );
+					if (GameScene.isGameSceneActive()) CellEmitter.get( cell ).burst( LeafParticle.GENERAL, 10 );
 				}
 			}
 			Dungeon.observe();
@@ -406,15 +436,21 @@ public abstract class YogFist extends Mob {
 
 		@Override
 		protected boolean act() {
+			affectTerrain();
+			return super.act();
+		}
+
+		@Override
+		protected void affectTerrain() {
 			//ensures toxic gas acts at the appropriate time when added
 			GameScene.add(Blob.seed(pos, 0, ToxicGas.class));
 
 			if (Dungeon.level.water[pos] && HP < HT) {
-				sprite.showStatusWithIcon(CharSprite.POSITIVE, Integer.toString(HT/50), FloatingText.HEALING);
+				if (GameScene.isGameSceneActive() && sprite != null) {
+					sprite.showStatusWithIcon(CharSprite.POSITIVE, Integer.toString(HT/50), FloatingText.HEALING);
+				}
 				HP = Math.min(HT, HP + HT/50);
 			}
-
-			return super.act();
 		}
 
 		@Override
@@ -433,7 +469,9 @@ public abstract class YogFist extends Mob {
 				b.announced = false;
 				b.attachTo(this);
 				b.set(dmg*.6f);
-				sprite.showStatus(CharSprite.WARNING, Messages.titleCase(b.name()) + " " + (int)b.level());
+				if (GameScene.isGameSceneActive() && sprite != null) {
+					sprite.showStatus(CharSprite.WARNING, Messages.titleCase(b.name()) + " " + (int)b.level());
+				}
 			} else{
 				super.damage(dmg, src);
 			}
@@ -483,7 +521,9 @@ public abstract class YogFist extends Mob {
 				dmg = Math.round( dmg * resist( src.getClass() ));
 				if (dmg >= 0) {
 					Buff.affect(this, Viscosity.DeferedDamage.class).extend(dmg);
-					sprite.showStatus(CharSprite.WARNING, Messages.get(Viscosity.class, "deferred", dmg));
+					if (GameScene.isGameSceneActive() && sprite != null) {
+						sprite.showStatus(CharSprite.WARNING, Messages.get(Viscosity.class, "deferred", dmg));
+					}
 				}
 			} else{
 				super.damage(dmg, src);

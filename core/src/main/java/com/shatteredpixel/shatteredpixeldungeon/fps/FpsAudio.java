@@ -64,6 +64,7 @@ public final class FpsAudio implements AutoCloseable {
         nativeMixer = initialized;
         if (nativeMixer) {
             installBundledCc0WeaponAudio();
+            installBundledPistolAudio();
             updateAcousticGrid(levelWidth, levelHeight, solid);
         }
 
@@ -92,6 +93,18 @@ public final class FpsAudio implements AutoCloseable {
             }
         } catch (IOException | RuntimeException error) {
             if (Gdx.app != null) Gdx.app.error("FpsAudio", "CC0 weapon audio rejected; keeping existing audio", error);
+        }
+    }
+
+    private void installBundledPistolAudio() {
+        try {
+            byte[][] samples = FpsReportBank.readPistols(
+                    Gdx.files.internal(FpsReportBank.PISTOL_ASSET_PATH).read());
+            if (!bridge.installNativePistolAudio(samples)) {
+                throw new IOException("Pistol bank rejected by Rust");
+            }
+        } catch (IOException | RuntimeException error) {
+            if (Gdx.app != null) Gdx.app.error("FpsAudio", "Pistol bank unavailable; keeping legacy cues", error);
         }
     }
 
@@ -212,11 +225,13 @@ public final class FpsAudio implements AutoCloseable {
     }
 
     /** Update the live listener and forward only playable, fresh Rust one-shots. */
-    public void updateFrame(int flags, float playerX, float playerY, float playerYaw) {
+    public void updateFrame(int flags, int pistolAudioFlags, float playerX, float playerY, float playerYaw) {
         if (!nativeMixer) {
             return;
         }
-        int playableFlags = flags & PLAYABLE_EVENT_FLAGS;
+        // The legacy flags are a float snapshot; only combine the extra bits
+        // here, after conversion to an integer for the existing audio JNI call.
+        int playableFlags = (flags & PLAYABLE_EVENT_FLAGS) | ((pistolAudioFlags & 63) << 24);
         if (playableFlags == 0) {
             // Existing spatial tails follow the listener even without new sounds.
             bridge.updateNativeAudioListenerPose(playerX, playerY, playerYaw);

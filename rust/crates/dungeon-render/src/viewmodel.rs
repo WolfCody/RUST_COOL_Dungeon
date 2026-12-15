@@ -111,6 +111,17 @@ struct ViewmodelMesh {
     support_bolt_shift_x: f32,
     support_bolt_shift_y: f32,
     support_bolt_side_shift: Option<f32>,
+    pistol_rig: Option<PistolRig>,
+}
+
+/// Presentation-only contacts and travel in the authored mesh coordinate system.
+#[derive(Debug, Clone, Copy)]
+struct PistolRig {
+    rest: [f32; 3],
+    magazine_contact: [f32; 3],
+    slide_contact: [f32; 3],
+    slide_travel: f32,
+    magazine_drop: f32,
 }
 
 /// Stable IDs shared with the Android HUD. Existing IDs 0 and 1 are preserved.
@@ -348,6 +359,20 @@ fn build_owner_firearm_mesh(
         support_bolt_shift_x: bolt_x,
         support_bolt_shift_y: bolt_y,
         support_bolt_side_shift,
+        pistol_rig: match kind {
+            ViewmodelKind::Makarov | ViewmodelKind::DesertEagle => Some(PistolRig {
+                rest,
+                magazine_contact: [magazine_pivot[0], mag_lo[1] - 0.025, mag_lo[2] - 0.015],
+                slide_contact: [bolt_target[0], bolt_hi[1] + 0.015, bolt_lo[2] - 0.015],
+                slide_travel: if kind == ViewmodelKind::Makarov {
+                    0.10
+                } else {
+                    0.15
+                },
+                magazine_drop: (mag_hi[1] - mag_lo[1]) * 0.85,
+            }),
+            _ => None,
+        },
     })
 }
 
@@ -1423,6 +1448,7 @@ fn build_ak102_imported_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
         support_bolt_shift_x: bolt_x,
         support_bolt_shift_y: bolt_y,
         support_bolt_side_shift: None,
+        pistol_rig: None,
     })
 }
 
@@ -1653,6 +1679,7 @@ fn build_ak102_mesh_procedural() -> Result<ViewmodelMesh, ViewmodelError> {
         support_bolt_shift_x: -0.98,
         support_bolt_shift_y: 0.43,
         support_bolt_side_shift: None,
+        pistol_rig: None,
     })
 }
 
@@ -1835,6 +1862,7 @@ fn build_saiga12_imported_mesh() -> Result<ViewmodelMesh, ViewmodelError> {
         support_bolt_shift_x: bolt_x,
         support_bolt_shift_y: bolt_y,
         support_bolt_side_shift: None,
+        pistol_rig: None,
     })
 }
 
@@ -2114,6 +2142,7 @@ fn build_saiga12_mesh_procedural() -> Result<ViewmodelMesh, ViewmodelError> {
         support_bolt_shift_x: -0.98,
         support_bolt_shift_y: 0.43,
         support_bolt_side_shift: None,
+        pistol_rig: None,
     })
 }
 
@@ -2224,6 +2253,9 @@ fn animate_support_paw_with_offsets(
 /// Apply the common animation and the optional model-specific side reach.
 /// Only the Mk14 has a side shift; legacy viewmodels remain byte-identical.
 fn animate_mesh_support_paw(point: [f32; 3], progress: f32, mesh: &ViewmodelMesh) -> [f32; 3] {
+    if let Some(rig) = mesh.pistol_rig {
+        return animate_pistol_support(point, progress, rig);
+    }
     let mut point = animate_support_paw_with_offsets(
         point,
         progress,
@@ -2239,6 +2271,58 @@ fn animate_mesh_support_paw(point: [f32; 3], progress: f32, mesh: &ViewmodelMesh
         point[2] += side_shift * reach;
     }
     point
+}
+
+// Smooth presentation curves use the existing normalized reload timeline.
+fn pistol_magazine_drop(progress: f32, rig: PistolRig) -> f32 {
+    let out = smooth_reload_edge(0.12, 0.32, progress);
+    let back = smooth_reload_edge(0.36, 0.52, progress);
+    rig.magazine_drop * out * (1.0 - back)
+}
+
+fn pistol_slide_offset(progress: f32, rig: PistolRig) -> f32 {
+    -rig.slide_travel
+        * smooth_reload_edge(0.78, 0.86, progress)
+        * (1.0 - smooth_reload_edge(0.90, 0.98, progress))
+}
+
+fn animate_pistol_support(mut point: [f32; 3], progress: f32, rig: PistolRig) -> [f32; 3] {
+    let mag_weight =
+        smooth_reload_edge(0.02, 0.12, progress) * (1.0 - smooth_reload_edge(0.53, 0.68, progress));
+    let slide_weight =
+        smooth_reload_edge(0.66, 0.78, progress) * (1.0 - smooth_reload_edge(0.98, 1.0, progress));
+    let mut mag = rig.magazine_contact;
+    mag[1] -= pistol_magazine_drop(progress, rig);
+    let mut slide = rig.slide_contact;
+    slide[0] += pistol_slide_offset(progress, rig);
+    for axis in 0..3 {
+        point[axis] += (mag[axis] - rig.rest[axis]) * mag_weight
+            + (slide[axis] - rig.rest[axis]) * slide_weight;
+    }
+    point
+}
+
+fn animate_mesh_magazine(mut point: [f32; 3], progress: f32, mesh: &ViewmodelMesh) -> [f32; 3] {
+    if let Some(rig) = mesh.pistol_rig {
+        point[1] -= pistol_magazine_drop(progress, rig);
+        point
+    } else {
+        animate_magazine_at_pivot(point, progress, mesh.magazine_pivot)
+    }
+}
+
+fn animate_mesh_bolt(mut point: [f32; 3], pose: ViewmodelPose, mesh: &ViewmodelMesh) -> [f32; 3] {
+    if let Some(rig) = mesh.pistol_rig {
+        let phase = pose.bolt_cycle.clamp(0.0, 1.0);
+        let shot = (core::f32::consts::PI * phase).sin().max(0.0);
+        point[0] += pistol_slide_offset(pose.reload_progress, rig) - rig.slide_travel * shot;
+        point
+    } else {
+        animate_firing_bolt(
+            animate_charging_handle(point, pose.reload_progress),
+            pose.bolt_cycle,
+        )
+    }
 }
 
 fn animate_magazine_at_pivot(mut point: [f32; 3], progress: f32, pivot: [f32; 2]) -> [f32; 3] {
@@ -2438,17 +2522,12 @@ pub fn render_ak47_viewmodel(
         match triangle.part {
             MeshPart::Magazine => {
                 for point in &mut points {
-                    *point = animate_magazine_at_pivot(
-                        *point,
-                        pose.reload_progress,
-                        mesh.magazine_pivot,
-                    );
+                    *point = animate_mesh_magazine(*point, pose.reload_progress, mesh);
                 }
             }
             MeshPart::Bolt => {
                 for point in &mut points {
-                    *point = animate_charging_handle(*point, pose.reload_progress);
-                    *point = animate_firing_bolt(*point, pose.bolt_cycle);
+                    *point = animate_mesh_bolt(*point, pose, mesh);
                 }
             }
             MeshPart::Receiver | MeshPart::GripPaw | MeshPart::Flashlight => {}
@@ -2967,17 +3046,12 @@ fn render_mesh_viewmodel_gpu(
         match triangle.part {
             MeshPart::Magazine => {
                 for point in &mut points {
-                    *point = animate_magazine_at_pivot(
-                        *point,
-                        pose.reload_progress,
-                        mesh.magazine_pivot,
-                    );
+                    *point = animate_mesh_magazine(*point, pose.reload_progress, mesh);
                 }
             }
             MeshPart::Bolt => {
                 for point in &mut points {
-                    *point = animate_charging_handle(*point, pose.reload_progress);
-                    *point = animate_firing_bolt(*point, pose.bolt_cycle);
+                    *point = animate_mesh_bolt(*point, pose, mesh);
                 }
             }
             MeshPart::Receiver | MeshPart::GripPaw | MeshPart::Flashlight => {}
@@ -3409,6 +3483,57 @@ mod tests {
                 render_selected_viewmodel_gpu(kind, ViewmodelPose::default(), &mut buffer).unwrap();
             assert_eq!(count, mesh.triangles.len());
             assert!(buffer.iter().all(|v| v.is_finite()));
+        }
+    }
+
+    #[test]
+    fn pistol_animations_track_the_authored_magazine_and_slide_contacts() {
+        for kind in [ViewmodelKind::Makarov, ViewmodelKind::DesertEagle] {
+            let mesh = selected_mesh(kind).unwrap();
+            let rig = mesh.pistol_rig.unwrap();
+            let check_contact = |actual: [f32; 3], expected: [f32; 3]| {
+                for axis in 0..3 {
+                    assert!((actual[axis] - expected[axis]).abs() < 0.0001);
+                }
+            };
+            for progress in [0.0, 1.0] {
+                check_contact(animate_mesh_support_paw(rig.rest, progress, mesh), rig.rest);
+                check_contact(
+                    animate_mesh_magazine(rig.magazine_contact, progress, mesh),
+                    rig.magazine_contact,
+                );
+            }
+            let progress = 0.32;
+            let magazine = animate_mesh_magazine(rig.magazine_contact, progress, mesh);
+            assert!(magazine[1] < rig.magazine_contact[1]);
+            check_contact(animate_mesh_support_paw(rig.rest, progress, mesh), magazine);
+            let progress = 0.86;
+            let slide = animate_mesh_bolt(
+                rig.slide_contact,
+                ViewmodelPose {
+                    reload_progress: progress,
+                    ..ViewmodelPose::default()
+                },
+                mesh,
+            );
+            assert!(slide[0] < rig.slide_contact[0]);
+            check_contact(animate_mesh_support_paw(rig.rest, progress, mesh), slide);
+            let firing = animate_mesh_bolt(
+                rig.slide_contact,
+                ViewmodelPose {
+                    bolt_cycle: 0.5,
+                    ..ViewmodelPose::default()
+                },
+                mesh,
+            );
+            assert!(firing[0] < rig.slide_contact[0]);
+        }
+        for kind in [
+            ViewmodelKind::Ak102,
+            ViewmodelKind::Saiga12,
+            ViewmodelKind::Mk14,
+        ] {
+            assert!(selected_mesh(kind).unwrap().pistol_rig.is_none());
         }
     }
 

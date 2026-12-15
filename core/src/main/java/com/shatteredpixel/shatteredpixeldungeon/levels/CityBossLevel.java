@@ -340,8 +340,10 @@ public class CityBossLevel extends Level {
 
 		if (heroFOV[boss.pos]) {
 			boss.notice();
-			boss.sprite.alpha( 0 );
-			boss.sprite.parent.add( new AlphaTweener( boss.sprite, 1, 0.1f ) );
+			if (GameScene.isGameSceneActive() && boss.sprite != null && boss.sprite.parent != null) {
+				boss.sprite.alpha( 0 );
+				boss.sprite.parent.add( new AlphaTweener( boss.sprite, 1, 0.1f ) );
+			}
 		}
 
 		set( bottomDoor, Terrain.LOCKED_DOOR );

@@ -106,7 +106,8 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int LIFT_HEIGHT = LIFT_ACTION + 1;
     public static final int LIFT_GATE = LIFT_HEIGHT + 1;
     public static final int COUNTER_STREAK = LIFT_GATE + 1;
-    public static final int DEBRIS_COUNT = COUNTER_STREAK + 1;
+    public static final int PISTOL_AUDIO_FLAGS = COUNTER_STREAK + 1;
+    public static final int DEBRIS_COUNT = PISTOL_AUDIO_FLAGS + 1;
     public static final int DEBRIS_START = DEBRIS_COUNT + 1;
     public static final int DEBRIS_STRIDE = 6;
     public static final int DEBRIS_CAPACITY = 24;
@@ -626,6 +627,18 @@ public final class RustFpsBridge implements AutoCloseable {
         }
     }
 
+    /** Optional pistol bank: failure must not disable the existing native mixer. */
+    public boolean installNativePistolAudio(byte[][] samples) {
+        if (!nativeAudioAvailable || samples == null || samples.length != 6) return false;
+        try {
+            return nativeInstallPistolAudio(samples[0], samples[1], samples[2],
+                    samples[3], samples[4], samples[5]);
+        } catch (LinkageError | RuntimeException error) {
+            if (Gdx.app != null) Gdx.app.error("RustFpsBridge", "Optional pistol audio unavailable", error);
+            return false;
+        }
+    }
+
     /** Refresh Kira's listener independently from one-shot sound events. */
     public void updateNativeAudioListenerPose(float playerX, float playerY, float playerYaw) {
         if (!nativeAudioAvailable) {
@@ -721,6 +734,8 @@ public final class RustFpsBridge implements AutoCloseable {
             byte[] shotgunCasing, byte[] footstepOne, byte[] footstepTwo, byte[] footstepThree,
             byte[] footstepFour, byte[] footstepFive, byte[] footstepSix,
             byte[] reload, byte[] mechanicalClick);
+    private static native boolean nativeInstallPistolAudio(byte[] pm, byte[] reload,
+            byte[] de, byte[] alternate, byte[] last, byte[] slide);
     private static native boolean nativeInstallCc0WeaponAudioV3(byte[] report, byte[] alternate, byte[] switchCue, byte[] mechanical);
     private static native void nativeUpdateAudioAcousticGrid(
             int width, int height, boolean[] solid);

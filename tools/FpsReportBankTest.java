@@ -85,6 +85,15 @@ public final class FpsReportBankTest {
             rejectDedicated(original, FpsReportBank.MK14_MECHANICAL_SHA256);
             System.out.println("Approved Mk14 mechanical recording: original bytes verified");
         }
+        if (args.length >= 3) {
+            byte[][] pistols = FpsReportBank.readPistols(new FileInputStream(args[2]));
+            if (pistols.length != 6) throw new AssertionError("Expected six pistol recordings");
+            try {
+                FpsReportBank.readPistols(new ByteArrayInputStream(archive("pm_report.wav", new byte[100])));
+                throw new AssertionError("Corrupt pistol bank accepted");
+            } catch (IOException expected) { }
+            System.out.println("Approved pistol bank: six verified WAV recordings");
+        }
         System.out.println("Invalid bank cases rejected");
     }
 }
