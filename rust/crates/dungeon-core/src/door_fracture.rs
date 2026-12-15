@@ -13,6 +13,10 @@ pub const STATE_BYTES: usize = COUNT / 4;
 pub const PROJECTION_WIDTH: usize = 12;
 pub const PROJECTION_HEIGHT: usize = 14;
 const EPS: f64 = 1e-10;
+// Short sliver edges meet almost at a corner; they must not transmit a split
+// into a whole neighbouring prism. Scale by the nominal row spacing.
+const MIN_GRAIN_BOND: f64 = 0.18 / ROWS as f64;
+const GRAIN_CROSS_RATIO: f64 = 0.65;
 
 type Point = [f64; 2];
 
@@ -310,10 +314,12 @@ impl DoorFracture {
         removed.reserve(self.cells[index].neighbours.len() + 1);
         removed.push(piece);
         let mut visited = [false; COUNT];
-        for &neighbour in self.cells[index].neighbours.iter().flatten() {
-            let Some(i) = neighbour.index() else {
+        let cell = &self.cells[index];
+        for (edge, neighbour) in cell.neighbours.iter().enumerate() {
+            let Some(neighbour) = *neighbour else {
                 continue;
             };
+            let Some(i) = neighbour.index() else { continue };
             if visited[i] {
                 continue;
             }
@@ -323,8 +329,14 @@ impl DoorFracture {
                 Stage::Dented => {
                     // Vertical wood fibres split more readily along their
                     // length. Across-grain neighbours need direct contact.
-                    let delta = sub(self.cells[i].site, self.cells[index].site);
-                    if delta[1].abs() >= delta[0].abs() * 0.65 {
+                    // Require a real shared bond as well: otherwise a jittered
+                    // diagonal can tear away a whole shard through a hairline edge.
+                    let delta = sub(self.cells[i].site, cell.site);
+                    let a = cell.polygon[edge];
+                    let b = cell.polygon[(edge + 1) % cell.polygon.len()];
+                    if delta[1].abs() >= delta[0].abs() * GRAIN_CROSS_RATIO
+                        && distance2(a, b) >= MIN_GRAIN_BOND * MIN_GRAIN_BOND
+                    {
                         self.stages[i] = Stage::Gone;
                         removed.push(neighbour);
                     }
@@ -567,29 +579,42 @@ mod tests {
     }
 
     #[test]
-    fn weakened_wood_splits_more_readily_along_the_grain() {
-        let mut along = 0;
-        let mut across = 0;
-        for seed in 0..4 {
+    fn weakened_wood_splits_along_substantial_grain_bonds_not_corner_slivers() {
+        let mut cases = [0; 3];
+        for seed in 0..12 {
             let layout = DoorFracture::new(seed);
             let center = Piece { col: 3, row: 5 };
             let cell = layout.cell(center).unwrap();
-            for neighbour in cell.neighbours.iter().flatten() {
+            for (edge, neighbour) in cell.neighbours.iter().enumerate() {
+                let Some(neighbour) = neighbour else { continue };
                 let delta = sub(layout.cell(*neighbour).unwrap().site, cell.site);
+                let a = cell.polygon[edge];
+                let b = cell.polygon[(edge + 1) % cell.polygon.len()];
+                let length = distance2(a, b).sqrt();
                 let mut door = layout.clone();
                 let i = neighbour.index().unwrap();
                 door.stages[i] = Stage::Dented;
+                let persisted = door.encode_stages();
+                let mut restored = DoorFracture::new(seed);
+                assert!(restored.restore_stages(&persisted));
                 let removed = door.apply_contact(center);
-                if delta[1].abs() >= delta[0].abs() * 0.65 {
-                    assert!(removed.contains(neighbour));
-                    along += 1;
+                assert_eq!(restored.apply_contact(center), removed);
+                assert_eq!(restored.encode_stages(), door.encode_stages());
+                let path = if delta[1].abs() < delta[0].abs() * GRAIN_CROSS_RATIO {
+                    1 // across grain
+                } else if length < MIN_GRAIN_BOND {
+                    2 // ends almost meet at a corner
                 } else {
+                    0 // substantial bond along grain
+                };
+                cases[path] += 1;
+                assert_eq!(removed.contains(neighbour), path == 0);
+                if path != 0 {
                     assert_eq!(door.stage(*neighbour), Some(Stage::Dented));
-                    across += 1;
                 }
             }
         }
-        assert!(along > 0 && across > 0);
+        assert!(cases.iter().all(|&count| count > 0), "cases: {cases:?}");
     }
 
     #[test]
