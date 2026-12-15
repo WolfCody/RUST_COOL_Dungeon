@@ -39,3 +39,7 @@ changes are present yet.
 ## Session visual integration (draft)
 
 Normal closed wooden doors on live branch-zero sewer depths 1–4 now receive session-local fracture contacts from confirmed world impacts. One confirmed panel contact per volley for now. A separate revisioned JNI buffer feeds cached damaged-panel VBOs; the static frame and shared intact panel are unchanged. Max 16 damaged panels per session. This experimental slice does not yet allow a ballistic ray through the visible hole, remove walking collision, persist across session reload, or emit debris. Legacy 2D and protected doors are deliberately unchanged. Do not merge or release this partial integration; collision parity and persistence are required.
+
+## Ballistic parity in the draft
+
+The FPS centre-ray and volley occlusion paths now consult occupied Voronoi prisms for damaged closed wooden doors, using their actual animated pose. Static frame boxes remain opaque. Other tiles retain legacy DDA behavior. Walking, AI, 2D state and campaign persistence still remain conservative and unchanged; open doors retain legacy projectile behavior. Frame dimensions are mirrored from the existing frame mesh and must stay synchronized. No release until end-to-end testing.

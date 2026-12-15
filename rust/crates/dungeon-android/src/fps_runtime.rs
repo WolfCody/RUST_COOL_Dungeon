@@ -29,14 +29,14 @@ use dungeon_render::billboard::{
     rat_billboard_vertices, rat_shadow_vertices, BILLBOARD_VERTEX_FLOATS,
 };
 use dungeon_render::camera::{CameraEffects, CameraPose, Vec3 as CameraVec3};
-use dungeon_render::door_fracture_world::{FracturedPanel, PanelPose};
+use dungeon_render::door_fracture_world::{frame_distance, FracturedPanel, PanelPose};
 use dungeon_render::raycast::{GridRaycaster, RaycastError};
 use dungeon_render::viewmodel::{
     bodycam_viewmodel_transform_for, fps_viewmodel_triangle_count, render_selected_viewmodel_gpu,
     update_jack_palette, BodycamViewmodelLag, ViewmodelKind, ViewmodelLagOffsets, ViewmodelPose,
     GPU_VIEWMODEL_METADATA_FLOATS, GPU_VIEWMODEL_VERTEX_STRIDE, MAX_VIEWMODEL_TRIANGLES,
 };
-use dungeon_render::world_mesh::{build_campaign_grid_mesh_with_roof, WorldMesh};
+use dungeon_render::world_mesh::{build_campaign_grid_mesh_with_roof, DoorPanel, WorldMesh};
 use jni::objects::{JBooleanArray, JClass, JFloatArray, JIntArray, JString};
 use jni::sys::{jboolean, jfloat, jfloatArray, jint, jlong};
 use jni::JNIEnv;
@@ -1339,7 +1339,7 @@ impl AndroidFpsSession {
                 .is_some_and(|i| self.grocery_mask >> (2 * i) & 3 == 2)
     }
 
-    // First integration slice: keep legacy walking/occlusion conservative.
+    // Walking stays conservative; damaged panel queries use local geometry.
     // Only a confirmed contact with an ordinary closed wooden panel may
     // modify its session-local visual geometry. Quest/locked doors are excluded.
     fn damage_door_at_contact(&mut self, ray: AimRay, distance: f32) {
@@ -1369,13 +1369,17 @@ impl AndroidFpsSession {
         }
         let origin = [ray.origin.x, ray.origin.y, ray.origin.z];
         let direction = [ray.direction.x, ray.direction.y, ray.direction.z];
+        let frame_hit = frame_distance(panel, origin, direction, distance + 1.5);
         let seed = (self.world_seed as u64) ^ (cell as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
         if let Some(existing) = self.fractured_doors.get_mut(&cell) {
             let Some(hit) = pose.first_hit(existing.fracture(), origin, direction, distance + 1.5)
             else {
                 return;
             };
-            if existing.apply_contact(hit.piece).is_empty() {
+            if frame_hit.is_some_and(|t| t <= hit.t + 0.0001)
+                || (hit.t - distance).abs() > 0.01
+                || existing.apply_contact(hit.piece).is_empty()
+            {
                 return;
             }
         } else {
@@ -1384,7 +1388,9 @@ impl AndroidFpsSession {
             else {
                 return;
             };
-            if panel.apply_contact(hit.piece).is_empty() {
+            if frame_hit.is_some_and(|t| t <= hit.t + 0.0001)
+                || panel.apply_contact(hit.piece).is_empty()
+            {
                 return;
             }
             self.fractured_doors.insert(cell, panel);
@@ -2284,7 +2290,7 @@ impl AndroidFpsSession {
                 // position, including lean/sway; muzzle projection is tracer-only.
                 let (_, _, _, camera_origin) = self.bodycam_camera_pose(shot_ray)?;
                 shot_ray.origin = Vec3::new(camera_origin.x, camera_origin.y, camera_origin.z);
-                let wall_distance = world_surface_distance(
+                let wall_distance = world_surface_distance_with_fractures(
                     &self.height_field,
                     self.width,
                     self.height,
@@ -2292,6 +2298,11 @@ impl AndroidFpsSession {
                     &self.tile_types,
                     shot_ray,
                     MAX_RAY_DISTANCE,
+                    Some(&FractureRayContext {
+                        panels: &self.world_mesh.door_panels,
+                        progress: &self.door_progress,
+                        damaged: &self.fractured_doors,
+                    }),
                 )?;
                 (Some(shot_ray), wall_distance, Some(muzzle_position))
             } else {
@@ -2323,7 +2334,7 @@ impl AndroidFpsSession {
                     |ray| {
                         // This runs only on a firing tick. The centre ray cannot
                         // describe partial cover or a volley crossing a stair edge.
-                        world_surface_distance(
+                        world_surface_distance_with_fractures(
                             &self.height_field,
                             self.width,
                             self.height,
@@ -2331,6 +2342,11 @@ impl AndroidFpsSession {
                             &self.tile_types,
                             ray,
                             MAX_RAY_DISTANCE,
+                            Some(&FractureRayContext {
+                                panels: &self.world_mesh.door_panels,
+                                progress: &self.door_progress,
+                                damaged: &self.fractured_doors,
+                            }),
                         )
                         .map_err(|_| HitscanError::InvalidOcclusionDistance)
                     },
@@ -2373,31 +2389,50 @@ impl AndroidFpsSession {
                 // A volley uses one confirmed panel contact for this first slice.
                 let contact = if jack {
                     let origin = frame.aim_ray.origin;
-                    frame.pellet_traces.iter().filter(|t| t.impact).find_map(|t| {
-                        let delta = Vec3::new(
-                            t.end.x - origin.x,
-                            t.end.y - origin.y,
-                            t.end.z - origin.z,
-                        );
-                        let ray = AimRay { origin, direction: delta.normalized().ok()? };
-                        let distance = world_surface_distance(
-                            &self.height_field, self.width, self.height, &self.solid,
-                            &self.tile_types, ray, MAX_RAY_DISTANCE,
-                        ).ok()??;
-                        if (distance - delta.length()).abs() > 0.01 {
-                            return None;
-                        }
-                        let p = distance + 0.0001;
-                        let x = (origin.x + p * ray.direction.x).floor();
-                        let y = (origin.y + p * ray.direction.y).floor();
-                        if !(0.0..self.width as f32).contains(&x)
-                            || !(0.0..self.height as f32).contains(&y)
-                            || self.tile_types[y as usize * self.width + x as usize] != DOOR_TILE
-                        {
-                            return None;
-                        }
-                        Some((ray, distance))
-                    })
+                    frame
+                        .pellet_traces
+                        .iter()
+                        .filter(|t| t.impact)
+                        .find_map(|t| {
+                            let delta = Vec3::new(
+                                t.end.x - origin.x,
+                                t.end.y - origin.y,
+                                t.end.z - origin.z,
+                            );
+                            let ray = AimRay {
+                                origin,
+                                direction: delta.normalized().ok()?,
+                            };
+                            let distance = world_surface_distance_with_fractures(
+                                &self.height_field,
+                                self.width,
+                                self.height,
+                                &self.solid,
+                                &self.tile_types,
+                                ray,
+                                MAX_RAY_DISTANCE,
+                                Some(&FractureRayContext {
+                                    panels: &self.world_mesh.door_panels,
+                                    progress: &self.door_progress,
+                                    damaged: &self.fractured_doors,
+                                }),
+                            )
+                            .ok()??;
+                            if (distance - delta.length()).abs() > 0.01 {
+                                return None;
+                            }
+                            let p = distance + 0.0001;
+                            let x = (origin.x + p * ray.direction.x).floor();
+                            let y = (origin.y + p * ray.direction.y).floor();
+                            if !(0.0..self.width as f32).contains(&x)
+                                || !(0.0..self.height as f32).contains(&y)
+                                || self.tile_types[y as usize * self.width + x as usize]
+                                    != DOOR_TILE
+                            {
+                                return None;
+                            }
+                            Some((ray, distance))
+                        })
                 } else if frame.shot.is_none() && frame.tracer.is_some_and(|t| t.impact) {
                     aim_ray_override.zip(wall_distance)
                 } else {
@@ -3196,6 +3231,32 @@ fn project_muzzle_to_near_camera_plane(
 /// Return the nearest opaque world surface along a normalized 3D aim ray.
 /// Horizontal DDA handles wall cells; the same ray also tests the local floor
 /// and ceiling profile so steep shots cannot pass through the floor or roof.
+struct FractureRayContext<'a> {
+    panels: &'a [DoorPanel],
+    progress: &'a [f32],
+    damaged: &'a HashMap<usize, FracturedPanel>,
+}
+
+impl FractureRayContext<'_> {
+    // Outer None: use legacy cell collision. Inner None: a real opening.
+    fn distance(&self, cell: usize, ray: AimRay, max_t: f32) -> Option<Option<f32>> {
+        let fracture = self.damaged.get(&cell)?;
+        let panel = self.panels.iter().find(|p| p.cell == cell)?;
+        let pose = PanelPose::new(panel, *self.progress.get(cell)?)?;
+        let origin = [ray.origin.x, ray.origin.y, ray.origin.z];
+        let direction = [ray.direction.x, ray.direction.y, ray.direction.z];
+        let leaf = pose
+            .first_hit(fracture.fracture(), origin, direction, max_t)
+            .map(|hit| hit.t);
+        let frame = frame_distance(panel, origin, direction, max_t);
+        Some(match (leaf, frame) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (Some(a), None) | (None, Some(a)) => Some(a),
+            (None, None) => None,
+        })
+    }
+}
+
 fn world_surface_distance(
     height_field: &HeightField,
     width: usize,
@@ -3204,6 +3265,29 @@ fn world_surface_distance(
     tile_types: &[i32],
     ray: AimRay,
     max_distance: f32,
+) -> Result<Option<f32>, String> {
+    world_surface_distance_with_fractures(
+        height_field,
+        width,
+        height,
+        solid,
+        tile_types,
+        ray,
+        max_distance,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn world_surface_distance_with_fractures(
+    height_field: &HeightField,
+    width: usize,
+    height: usize,
+    solid: &[bool],
+    tile_types: &[i32],
+    ray: AimRay,
+    max_distance: f32,
+    fractures: Option<&FractureRayContext<'_>>,
 ) -> Result<Option<f32>, String> {
     if !max_distance.is_finite() || max_distance <= 0.0 {
         return Err("world ray distance must be finite and positive".to_owned());
@@ -3237,6 +3321,7 @@ fn world_surface_distance(
         tile_types,
         normalized_ray,
         max_distance,
+        fractures,
     )?;
     Ok(match (vertical_distance, wall_distance) {
         (Some(vertical), Some(wall)) => Some(vertical.min(wall)),
@@ -3321,6 +3406,7 @@ fn vertical_surface_distance(
 
 /// DDA through every wall tile until the ray actually intersects the wall's
 /// vertical span. A ray above a low wall may continue to the next wall.
+#[allow(clippy::too_many_arguments)]
 fn vertical_wall_distance(
     height_field: &HeightField,
     width: usize,
@@ -3329,6 +3415,7 @@ fn vertical_wall_distance(
     tile_types: &[i32],
     ray: AimRay,
     max_distance: f32,
+    fractures: Option<&FractureRayContext<'_>>,
 ) -> Result<Option<f32>, String> {
     let horizontal = ray.direction.x.hypot(ray.direction.y);
     if horizontal <= f32::EPSILON {
@@ -3347,7 +3434,17 @@ fn vertical_wall_distance(
     }
     let start_index = cell_y as usize * width + cell_x as usize;
     if solid[start_index] && tile_types[start_index] != 0 {
-        return Ok(Some(0.0));
+        if tile_types[start_index] == DOOR_TILE {
+            if let Some(distance) = fractures.and_then(|f| f.distance(start_index, ray, max_distance)) {
+                if distance.is_some() {
+                    return Ok(distance);
+                }
+            } else {
+                return Ok(Some(0.0));
+            }
+        } else {
+            return Ok(Some(0.0));
+        }
     }
 
     let step_x = if direction_x < 0.0 { -1 } else { 1 };
@@ -3400,6 +3497,14 @@ fn vertical_wall_distance(
         // Preserve original 2D Ballistica behavior: shots pass across pits.
         if !solid[cell] || tile_types[cell] == 0 {
             continue;
+        }
+        if tile_types[cell] == DOOR_TILE {
+            if let Some(distance) = fractures.and_then(|f| f.distance(cell, ray, max_distance)) {
+                if distance.is_some() {
+                    return Ok(distance);
+                }
+                continue;
+            }
         }
         let distance = distance_horizontal / horizontal;
         let z = ray.origin.z + ray.direction.z * distance;
@@ -4946,8 +5051,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     handle: jlong,
 ) -> jlong {
     let mut guard = sessions();
-    get_session_mut(&mut guard, handle)
-        .map_or(-1, |session| jlong::from(session.fracture_revision))
+    get_session_mut(&mut guard, handle).map_or(-1, |session| jlong::from(session.fracture_revision))
 }
 
 #[allow(unsafe_code)]

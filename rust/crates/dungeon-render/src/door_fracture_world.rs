@@ -88,6 +88,54 @@ impl PanelPose {
     }
 }
 
+/// Static jamb and lintel contact, in the same unscaled frame coordinates
+/// as world_mesh::append_door_frame (the movable leaf has a different pose).
+pub fn frame_distance(
+    panel: &DoorPanel,
+    origin: [f32; 3],
+    direction: [f32; 3],
+    max_t: f32,
+) -> Option<f32> {
+    let bottom = panel.floor + 0.035;
+    let top = panel.top;
+    let boxes = [
+        ([0.035, 0.36, bottom], [0.135, 0.64, top + 0.025]),
+        ([0.865, 0.36, bottom], [0.965, 0.64, top + 0.025]),
+        ([0.035, 0.34, top - 0.075], [0.965, 0.66, top + 0.025]),
+    ];
+    boxes
+        .into_iter()
+        .filter_map(|(mut min, mut max)| {
+            if panel.along_y {
+                min.swap(0, 1);
+                max.swap(0, 1);
+            }
+            min[0] += panel.x;
+            max[0] += panel.x;
+            min[1] += panel.y;
+            max[1] += panel.y;
+            let mut enter = 0.0_f32;
+            let mut exit = max_t;
+            for i in 0..3 {
+                if direction[i] == 0.0 {
+                    if origin[i] < min[i] || origin[i] > max[i] {
+                        return None;
+                    }
+                } else {
+                    let a = (min[i] - origin[i]) / direction[i];
+                    let b = (max[i] - origin[i]) / direction[i];
+                    enter = enter.max(a.min(b));
+                    exit = exit.min(a.max(b));
+                    if enter > exit {
+                        return None;
+                    }
+                }
+            }
+            Some(enter)
+        })
+        .min_by(f32::total_cmp)
+}
+
 /// Owns the authoritative local fracture state and cached local vertices.
 /// Pose changes (opening, closing) do not rebuild the mesh.
 pub struct FracturedPanel {
