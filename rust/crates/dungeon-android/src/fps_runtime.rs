@@ -1439,15 +1439,16 @@ impl AndroidFpsSession {
             let Ok(cell) = usize::try_from(record[0]) else {
                 return false;
             };
-            if !self.tile_types.get(cell).is_some_and(|&tile| {
-                matches!(tile, DOOR_TILE | OPEN_DOOR_TILE)
-            }) || next.contains_key(&cell)
+            if !self
+                .tile_types
+                .get(cell)
+                .is_some_and(|&tile| matches!(tile, DOOR_TILE | OPEN_DOOR_TILE))
+                || next.contains_key(&cell)
                 || !self.world_mesh.door_panels.iter().any(|p| p.cell == cell)
             {
                 return false;
             }
-            let seed = (self.world_seed as u64)
-                ^ (cell as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+            let seed = (self.world_seed as u64) ^ (cell as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
             let mut panel = FracturedPanel::new(seed);
             let mut bytes = [0; dungeon_core::door_fracture::STATE_BYTES];
             for (word, chunk) in record[1..].iter().zip(bytes.chunks_exact_mut(4)) {
@@ -5191,8 +5192,8 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         return 0;
     }
     let mut guard = sessions();
-    get_session_mut(&mut guard, handle)
-        .is_ok_and(|session| session.restore_fracture_data(&data)) as jboolean
+    get_session_mut(&mut guard, handle).is_ok_and(|session| session.restore_fracture_data(&data))
+        as jboolean
 }
 
 /// Separate experimental fracture revision, independent of slide animation.
@@ -6659,8 +6660,7 @@ mod tests {
         session.solid[cell] = true;
         session.tile_types[cell] = DOOR_TILE;
         session.rebuild_world_mesh().unwrap();
-        let seed = (session.world_seed as u64)
-            ^ (cell as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        let seed = (session.world_seed as u64) ^ (cell as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
         let mut panel = FracturedPanel::new(seed);
         let piece = dungeon_core::door_fracture::Piece { col: 3, row: 5 };
         panel.apply_contact(piece);
