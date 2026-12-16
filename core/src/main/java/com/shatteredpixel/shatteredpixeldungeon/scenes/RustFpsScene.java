@@ -1145,6 +1145,7 @@ public final class RustFpsScene extends PixelScene {
 
     private boolean isTacticalQuickItem(Item item) {
         return item != null && item.quantity() > 0
+                && (!FpsExoticPotionCatalog.isExotic(item) || FpsExoticPotionCatalog.code(item) > 0)
                 && (tacticalFamily(item) >= 0 || item instanceof F1);
     }
 
@@ -1368,7 +1369,14 @@ public final class RustFpsScene extends PixelScene {
             showFpsHudFeedback("READING SCROLL");
             return true;
         }
-        if (!isCampaignItemOwned(item) || item.quantity() <= 0 || tacticalAppearance(item) < 0) {
+        int exoticCode = FpsExoticPotionCatalog.code(item);
+        if (FpsExoticPotionCatalog.isExotic(item) && exoticCode <= 0) {
+            showFpsHudFeedback("EXOTIC POTION NOT SUPPORTED IN 3D");
+            return true;
+        }
+        int appearance = exoticCode > 0
+                ? FpsExoticPotionCatalog.visualLabel(item) : tacticalAppearance(item);
+        if (!isCampaignItemOwned(item) || item.quantity() <= 0 || appearance < 0) {
             showFpsHudFeedback("ITEM UNAVAILABLE");
             return true;
         }
@@ -1415,8 +1423,10 @@ public final class RustFpsScene extends PixelScene {
             return true;
         }
         boolean noHealing = Dungeon.isChallenged(com.shatteredpixel.shatteredpixeldungeon.Challenges.NO_HEALING);
-        long token = bridge.beginTacticalDrink(Potion.fpsMapping(), Scroll.fpsMapping(),
-                tacticalAppearance(item), item.quantity(), noHealing, Dungeon.hero.lvl);
+        long token = exoticCode > 0
+                ? bridge.reserveExoticDrink(exoticCode, appearance, item.quantity())
+                : bridge.beginTacticalDrink(Potion.fpsMapping(), Scroll.fpsMapping(),
+                        appearance, item.quantity(), noHealing, Dungeon.hero.lvl);
         if (token > 0) {
             tacticalScrollSource = item;
             tacticalScrollToken = token;
@@ -1473,6 +1483,18 @@ public final class RustFpsScene extends PixelScene {
         if (status == 0) return;
         if (status == 1) {
             boolean drink = tacticalScrollSource instanceof Potion;
+            int exoticCode = FpsExoticPotionCatalog.code(tacticalScrollSource);
+            if (exoticCode > 0) {
+                boolean valid = bridge.tacticalScroll(tacticalScrollToken, 6) == exoticCode;
+                if (valid) {
+                    revealTacticalItem(tacticalScrollSource);
+                    debitTacticalItem(tacticalScrollSource);
+                }
+                bridge.tacticalScroll(tacticalScrollToken, 1);
+                clearTacticalScroll();
+                showFpsHudFeedback(valid ? "EXOTIC POTION USED" : "ACTION CANCELED / ITEM RETAINED");
+                return;
+            }
             int identity = bridge.tacticalScroll(tacticalScrollToken, drink ? 3 : 4);
             if (!drink && tacticalScrollTarget != null
                     && !runCampaignGearMutationWithoutTurn(Dungeon.hero,
@@ -5055,6 +5077,7 @@ public final class RustFpsScene extends PixelScene {
             appendDebuffLabel(realtimeEffects, state[RustFpsBridge.POTION_CONFUSION_SECONDS], "CONFUSED");
             boolean harmful = realtimeEffects.length() != 0;
             appendDebuffLabel(realtimeEffects, state[RustFpsBridge.REALTIME_HASTE_SECONDS], "FAST");
+            appendDebuffLabel(realtimeEffects, state[RustFpsBridge.EXOTIC_STAMINA_SECONDS], "STAMINA");
             appendDebuffLabel(realtimeEffects, state[RustFpsBridge.REALTIME_INVIS_SECONDS], "HIDE");
             if (realtimeEffects.length() > 0) {
                 if (harmful) font.setColor(.96f, .60f, .32f, 1f);

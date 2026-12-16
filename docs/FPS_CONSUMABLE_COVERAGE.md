@@ -28,11 +28,19 @@ the marker. Fixed-step 3D save state accepts older effect snapshots. Both
 blades lower for the consumable animation without changing the active slot.
 Tests cover the host/native boundary but do not replace Android playtesting.
 
+## Direct exotic catalog
+
+- **Drink:** Stamina gives 1.5× movement for 100 seconds. The 3D timer
+  refreshes without stacking, survives 3D save/restore, and is independent of
+  ordinary Haste. Stamina has a direct typed receipt; its color is cosmetic.
+- **Throw:** No exotic throw effects are enabled. Unsupported items stay
+  in the inventory and cannot resolve as the ordinary ingredient.
+
 ## Separate catalog still to port
 
 | Family | Items |
 | --- | --- |
-| 12 exotic potions | Cleansing, Corrosive Gas, Divine Inspiration, Dragon's Breath, Earthen Armor, Magical Sight, Mastery, Shielding, Shrouding Fog, Snap Freeze, Stamina, Storm Clouds |
+| 11 exotic potions | Cleansing, Corrosive Gas, Divine Inspiration, Dragon's Breath, Earthen Armor, Magical Sight, Mastery, Shielding, Shrouding Fog, Snap Freeze, Storm Clouds |
 | 12 exotic scrolls | Anti-Magic, Challenge, Dread, Divination, Enchantment, Foresight, Metamorphosis, Mystical Energy, Passage, Prismatic Image, Psionic Blast, Siren's Song |
 | 6 brews | Aqua, Blizzard, Caustic, Infernal, Shocking, Unstable |
 | 8 elixirs | Aquatic Rejuvenation, Arcane Armor, Dragon's Blood, Feather Fall, Honeyed Healing, Icy Touch, Might, Toxic Essence |
@@ -40,8 +48,7 @@ Tests cover the host/native boundary but do not replace Android playtesting.
 For the next combat slice, share a native target descriptor across hostile
 and allied actors before enabling Mirror Image or Rage. Handle both melee
 and projectiles, keep hostility/visibility checks and stable target order,
-and run original death/loot handling only for original mobs. For the exotic
-slice, add a disjoint native identity family first; test that ordinary
-appearance, identification and save payloads are unchanged. Permanent
+and run original death/loot handling only for original mobs. For each exotic effect, extend the disjoint direct catalog and test that
+ordinary appearance, identification and historical save payloads still work. Permanent
 equipment/talent and floor actions should reuse the existing campaign
 authority, never invoke a turn-based window callback in the 3D simulation.

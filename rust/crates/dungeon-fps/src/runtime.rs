@@ -18,8 +18,8 @@ use crate::combat::{
 };
 use crate::combat_adrenaline::CombatAdrenaline;
 use crate::consumable::{
-    drink_effect, Catalog, DrinkEffect, Entry, PendingScroll, PotionTimer, Receipt, ScrollReceipt,
-    UseError,
+    drink_effect, Catalog, DrinkEffect, Entry, ExoticDrinkKind, ExoticDrinkReceipt, PendingScroll,
+    PotionTimer, Receipt, ScrollReceipt, UseError,
 };
 use crate::controller::{ControlInput, ControllerError, GridCollision, PlayerController, Vec2};
 use crate::drink_fx::DrinkFx;
@@ -464,6 +464,7 @@ struct PendingDrink {
     reservation: Reservation,
     no_healing: bool,
     hero_level: u16,
+    exotic: Option<ExoticDrinkKind>,
 }
 
 /// Wand charge credits, deliberately separate from the firearm inventory.
@@ -551,6 +552,8 @@ pub struct FpsRuntime {
     pending_drink: Option<PendingDrink>,
     drink_fx: Option<DrinkFx>,
     scroll_receipt: Option<ScrollReceipt>,
+    exotic_drink_receipt: Option<ExoticDrinkReceipt>,
+    exotic_stamina_remaining: f64,
     aim_stability: AimStability,
     stress: StressResponse,
     suppression: SuppressionState,
@@ -594,6 +597,8 @@ impl FpsRuntime {
             pending_drink: self.pending_drink,
             drink_fx: self.drink_fx,
             scroll_receipt: self.scroll_receipt,
+            exotic_drink_receipt: self.exotic_drink_receipt,
+            exotic_stamina_remaining: self.exotic_stamina_remaining,
             aim_stability: self.aim_stability,
             stress: self.stress,
             suppression: self.suppression,
@@ -648,6 +653,8 @@ impl FpsRuntime {
             pending_drink: None,
             drink_fx: None,
             scroll_receipt: None,
+            exotic_drink_receipt: None,
+            exotic_stamina_remaining: 0.0,
             aim_stability: AimStability::default(),
             stress: StressResponse::default(),
             suppression: SuppressionState::new(SuppressionConfig::default())
@@ -714,7 +721,8 @@ impl FpsRuntime {
             delta,
             controls,
             collision,
-            self.player_health.status_effects().movement_multiplier(),
+            self.player_health.status_effects().movement_multiplier()
+                * self.exotic_movement_multiplier(delta),
             self.potion_remaining(PotionTimer::Levitation) > delta,
         )?;
         player.aim_ray()
@@ -865,6 +873,7 @@ impl FpsRuntime {
             self.scanner_remaining = 0.0;
             self.player_blindness_remaining = 0.0;
             self.potion_timers.fill(0.0);
+            self.exotic_stamina_remaining = 0.0;
             self.wand_recharge = WandRecharge::default();
             self.cancel_uncommitted_cast();
         }
@@ -931,7 +940,7 @@ impl FpsRuntime {
         book: IdentificationBook,
         entries: &[Entry],
     ) -> Result<(), UseError> {
-        if self.pending_scroll.is_some() || self.hands_busy() || self.scroll_receipt.is_some() {
+        if self.pending_scroll.is_some() || self.hands_busy() || self.has_consumable_receipt() {
             return Err(UseError::CastBusy);
         }
         self.consumable_catalog = Some(Catalog::bind(&mut self.tactical_slot, book, entries)?);
@@ -966,7 +975,7 @@ impl FpsRuntime {
         if !self.player_health.vitals().is_alive() {
             return Err(UseError::Dead);
         }
-        if self.pending_scroll.is_some() || self.hands_busy() || self.scroll_receipt.is_some() {
+        if self.pending_scroll.is_some() || self.hands_busy() || self.has_consumable_receipt() {
             return Err(UseError::CastBusy);
         }
         let mut slot = self.tactical_slot;
@@ -982,7 +991,7 @@ impl FpsRuntime {
         if self.hands_busy()
             || self.lullaby.drowsy_seconds() > 0.0
             || self.pending_scroll.is_some()
-            || self.scroll_receipt.is_some()
+            || self.has_consumable_receipt()
             || self.weapon.is_reloading()
             || self.blade_action_busy()
         {
@@ -1006,9 +1015,68 @@ impl FpsRuntime {
             reservation,
             no_healing,
             hero_level,
+            exotic: None,
         });
         self.drink_fx = Some(DrinkFx::new(appearance.label));
         Ok(reservation.token)
+    }
+
+    /// Store a direct exotic kind. The separately supplied color is used only
+    /// by the bottle animation, never by the gameplay resolver.
+    pub fn start_exotic_drink(
+        &mut self,
+        kind: ExoticDrinkKind,
+        visual_label: u8,
+        count: u16,
+    ) -> Result<u64, UseError> {
+        if !self.player_health.vitals().is_alive() {
+            return Err(UseError::Dead);
+        }
+        if self.hands_busy()
+            || self.lullaby.drowsy_seconds() > 0.0
+            || self.pending_scroll.is_some()
+            || self.has_consumable_receipt()
+            || self.weapon.is_reloading()
+            || self.blade_action_busy()
+        {
+            return Err(UseError::CastBusy);
+        }
+        if visual_label >= 12 || count == 0 {
+            return Err(UseError::InvalidBinding);
+        }
+        let mut slot = self.tactical_slot;
+        slot.sync(&[crate::tactical_slot::Item {
+            id: 1,
+            kind: crate::tactical_slot::ItemKind::Potion,
+            count,
+        }])?;
+        let reservation = slot.begin(TacticalAction::Drink)?;
+        self.tactical_slot = slot;
+        self.consumable_catalog = None;
+        self.pending_drink = Some(PendingDrink {
+            reservation,
+            no_healing: false,
+            hero_level: 1,
+            exotic: Some(kind),
+        });
+        self.drink_fx = Some(DrinkFx::new(visual_label));
+        Ok(reservation.token)
+    }
+
+    pub const fn exotic_drink_receipt(&self) -> Option<ExoticDrinkReceipt> {
+        self.exotic_drink_receipt
+    }
+
+    pub fn exotic_stamina_remaining(&self) -> f32 {
+        self.exotic_stamina_remaining as f32
+    }
+
+    fn exotic_movement_multiplier(&self, time_offset: f32) -> f32 {
+        if self.exotic_stamina_remaining > f64::from(time_offset) {
+            1.5
+        } else {
+            1.0
+        }
     }
 
     pub const fn drink_fx(&self) -> Option<DrinkFx> {
@@ -1019,6 +1087,27 @@ impl FpsRuntime {
         let Some(pending) = self.pending_drink.take() else {
             return;
         };
+        if let Some(kind) = pending.exotic {
+            let mut slot = self.tactical_slot;
+            match slot.commit(pending.reservation.token) {
+                Ok(item) => {
+                    match kind {
+                        ExoticDrinkKind::Stamina => {
+                            self.exotic_stamina_remaining =
+                                self.exotic_stamina_remaining.max(100.0);
+                        }
+                    }
+                    self.tactical_slot = slot;
+                    self.exotic_drink_receipt = Some(ExoticDrinkReceipt {
+                        kind,
+                        token: pending.reservation.token,
+                        remaining_count: item.count,
+                    });
+                }
+                Err(_) => self.cancel_uncommitted_cast(),
+            }
+            return;
+        }
         match self.commit_drink(
             self.tactical_slot,
             pending.reservation,
@@ -1158,7 +1247,7 @@ impl FpsRuntime {
         if self.hands_busy()
             || self.lullaby.drowsy_seconds() > 0.0
             || self.pending_scroll.is_some()
-            || self.scroll_receipt.is_some()
+            || self.has_consumable_receipt()
             || self.weapon.is_reloading()
             || self.blade_action_busy()
         {
@@ -1231,12 +1320,25 @@ impl FpsRuntime {
         self.scroll_receipt
     }
 
+    const fn has_consumable_receipt(&self) -> bool {
+        self.scroll_receipt.is_some() || self.exotic_drink_receipt.is_some()
+    }
+
+    pub fn has_committed_consumable(&self, token: u64) -> bool {
+        self.scroll_receipt.map(|receipt| receipt.token) == Some(token)
+            || self.exotic_drink_receipt.map(|receipt| receipt.token) == Some(token)
+    }
+
     pub fn acknowledge_scroll_receipt(&mut self, token: u64) -> bool {
-        if self.scroll_receipt.map(|receipt| receipt.token) != Some(token) {
-            return false;
+        if self.scroll_receipt.map(|receipt| receipt.token) == Some(token) {
+            self.scroll_receipt = None;
+            return true;
         }
-        self.scroll_receipt = None;
-        true
+        if self.exotic_drink_receipt.map(|receipt| receipt.token) == Some(token) {
+            self.exotic_drink_receipt = None;
+            return true;
+        }
+        false
     }
 
     pub fn cancel_identify_scroll(&mut self, token: u64) -> bool {
@@ -1472,7 +1574,8 @@ impl FpsRuntime {
     const POTION_EFFECT_SNAPSHOT_WORDS: usize =
         crate::status_effects::STATUS_SNAPSHOT_WORDS + 1 + PotionTimer::COUNT;
     const BLINDNESS_EFFECT_SNAPSHOT_WORDS: usize = Self::POTION_EFFECT_SNAPSHOT_WORDS + 1;
-    pub const PLAYER_EFFECT_SNAPSHOT_WORDS: usize = Self::BLINDNESS_EFFECT_SNAPSHOT_WORDS + 2;
+    const WAND_EFFECT_SNAPSHOT_WORDS: usize = Self::BLINDNESS_EFFECT_SNAPSHOT_WORDS + 2;
+    pub const PLAYER_EFFECT_SNAPSHOT_WORDS: usize = Self::WAND_EFFECT_SNAPSHOT_WORDS + 1;
 
     pub fn player_effect_snapshot(&self) -> [u64; Self::PLAYER_EFFECT_SNAPSHOT_WORDS] {
         let mut words = [0; Self::PLAYER_EFFECT_SNAPSHOT_WORDS];
@@ -1483,8 +1586,9 @@ impl FpsRuntime {
             .copy_from_slice(&self.potion_timers.map(f64::to_bits));
         words[Self::POTION_EFFECT_SNAPSHOT_WORDS] =
             u64::from(self.player_blindness_remaining.to_bits());
-        words[Self::BLINDNESS_EFFECT_SNAPSHOT_WORDS..]
+        words[Self::BLINDNESS_EFFECT_SNAPSHOT_WORDS..Self::WAND_EFFECT_SNAPSHOT_WORDS]
             .copy_from_slice(&self.wand_recharge.snapshot());
+        words[Self::WAND_EFFECT_SNAPSHOT_WORDS] = self.exotic_stamina_remaining.to_bits();
         words
     }
 
@@ -1494,6 +1598,7 @@ impl FpsRuntime {
             || len == status_len + 1
             || len == Self::POTION_EFFECT_SNAPSHOT_WORDS
             || len == Self::BLINDNESS_EFFECT_SNAPSHOT_WORDS
+            || len == Self::WAND_EFFECT_SNAPSHOT_WORDS
             || len == Self::PLAYER_EFFECT_SNAPSHOT_WORDS
     }
 
@@ -1528,11 +1633,22 @@ impl FpsRuntime {
         } else {
             0.0
         };
-        let recharge = if len == Self::PLAYER_EFFECT_SNAPSHOT_WORDS {
-            WandRecharge::restore(&words[Self::BLINDNESS_EFFECT_SNAPSHOT_WORDS..])
-                .ok_or(StatusError::InvalidSnapshot)?
+        let recharge = if len >= Self::WAND_EFFECT_SNAPSHOT_WORDS {
+            WandRecharge::restore(
+                &words[Self::BLINDNESS_EFFECT_SNAPSHOT_WORDS..Self::WAND_EFFECT_SNAPSHOT_WORDS],
+            )
+            .ok_or(StatusError::InvalidSnapshot)?
         } else {
             WandRecharge::default()
+        };
+        let exotic_stamina = if len == Self::PLAYER_EFFECT_SNAPSHOT_WORDS {
+            let seconds = f64::from_bits(words[Self::WAND_EFFECT_SNAPSHOT_WORDS]);
+            if !seconds.is_finite() || !(0.0..=100.0).contains(&seconds) {
+                return Err(StatusError::InvalidSnapshot);
+            }
+            seconds
+        } else {
+            0.0
         };
         let status = words[..status_len]
             .try_into()
@@ -1541,6 +1657,7 @@ impl FpsRuntime {
         if self.player_health.vitals().is_alive() {
             self.lullaby = lullaby;
             self.potion_timers = timings;
+            self.exotic_stamina_remaining = exotic_stamina;
             self.player_blindness_remaining = blindness;
             self.wand_recharge = recharge;
         }
@@ -1812,6 +1929,8 @@ impl FpsRuntime {
         for timer in &mut self.potion_timers {
             *timer = (*timer - f64::from(input.delta_seconds)).max(0.0);
         }
+        self.exotic_stamina_remaining =
+            (self.exotic_stamina_remaining - f64::from(input.delta_seconds)).max(0.0);
         let asleep = was_asleep || self.incapacitated();
         let hands_busy = self.hands_busy() || asleep;
         if !self.player_health.vitals().is_alive() {
@@ -1819,6 +1938,7 @@ impl FpsRuntime {
             self.scanner_remaining = 0.0;
             self.player_blindness_remaining = 0.0;
             self.potion_timers.fill(0.0);
+            self.exotic_stamina_remaining = 0.0;
             self.wand_recharge = WandRecharge::default();
             self.cancel_uncommitted_cast();
         } else if let Some(fx) = &mut self.rune_fx {
@@ -1893,7 +2013,8 @@ impl FpsRuntime {
                 input.delta_seconds,
                 controls,
                 collision,
-                self.player_health.status_effects().movement_multiplier(),
+                self.player_health.status_effects().movement_multiplier()
+                    * self.exotic_movement_multiplier(0.0),
                 levitating,
             )
             .map_err(FpsRuntimeError::Controller)?;
@@ -2471,6 +2592,7 @@ impl FpsRuntime {
             self.scanner_remaining = 0.0;
             self.player_blindness_remaining = 0.0;
             self.potion_timers.fill(0.0);
+            self.exotic_stamina_remaining = 0.0;
             self.wand_recharge = WandRecharge::default();
             self.parry = parry::Parry::default();
             self.cancel_uncommitted_cast();
@@ -3672,6 +3794,93 @@ mod tests {
             game.drink_selected_consumable(),
             Err(UseError::Slot(crate::tactical_slot::SlotError::Empty))
         );
+    }
+
+    #[test]
+    fn exotic_stamina_is_delayed_distinct_cancelable_and_persistent() {
+        let mut game = runtime(Vec2::new(5.0, 5.0));
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        assert_eq!(ExoticDrinkKind::try_from(0), Err(UseError::Unsupported));
+        assert_eq!(ExoticDrinkKind::try_from(2), Err(UseError::Unsupported));
+        assert_eq!(
+            game.start_exotic_drink(ExoticDrinkKind::Stamina, 12, 2),
+            Err(UseError::InvalidBinding)
+        );
+        let canceled = game
+            .start_exotic_drink(ExoticDrinkKind::Stamina, 3, 2)
+            .unwrap();
+        for _ in 0..20 {
+            game.step(input(STEP, false, &[], None), collision).unwrap();
+        }
+        assert!(game.cancel_identify_scroll(canceled));
+        assert_eq!(game.tactical_slot().selected().unwrap().count, 2);
+        assert_eq!(game.exotic_stamina_remaining(), 0.0);
+        let token = game
+            .start_exotic_drink(ExoticDrinkKind::Stamina, 3, 2)
+            .unwrap();
+        assert!(token > canceled);
+        for _ in 0..59 {
+            game.step(input(STEP, false, &[], None), collision).unwrap();
+            assert!(!game.has_committed_consumable(token));
+            assert_eq!(game.exotic_stamina_remaining(), 0.0);
+        }
+        game.step(input(STEP, false, &[], None), collision).unwrap();
+        assert_eq!(
+            game.scroll_receipt(),
+            None,
+            "never publish a regular receipt"
+        );
+        assert_eq!(
+            game.exotic_drink_receipt(),
+            Some(ExoticDrinkReceipt {
+                kind: ExoticDrinkKind::Stamina,
+                token,
+                remaining_count: 1,
+            })
+        );
+        assert_eq!(game.exotic_stamina_remaining(), 100.0);
+        assert!(!game.player_realtime_status().is_active(StatusKind::Haste));
+        assert!(!game.cancel_identify_scroll(token));
+        assert!(game.acknowledge_scroll_receipt(token));
+        assert!(!game.acknowledge_scroll_receipt(token));
+        let words = game.player_effect_snapshot();
+        let mut resumed = runtime(Vec2::new(5.0, 5.0));
+        let mut regular = resumed.clone();
+        resumed.restore_player_effect_snapshot(&words).unwrap();
+        regular
+            .restore_player_effect_snapshot(&words[..words.len() - 1])
+            .unwrap();
+        assert_eq!(regular.exotic_stamina_remaining(), 0.0);
+        assert_eq!(resumed.exotic_stamina_remaining(), 100.0);
+        for _ in 0..100 {
+            let mut step = input(STEP, false, &[], None);
+            step.controls.move_forward = 1.0;
+            resumed.step(step, collision).unwrap();
+            regular.step(step, collision).unwrap();
+        }
+        let ratio = resumed.player_controller().velocity().length()
+            / regular.player_controller().velocity().length();
+        assert!((ratio - 1.5).abs() < 0.001, "movement ratio: {ratio}");
+        let prev = resumed.player_effect_snapshot();
+        let mut corrupt = words;
+        corrupt[words.len() - 1] = f64::INFINITY.to_bits();
+        assert_eq!(
+            resumed.restore_player_effect_snapshot(&corrupt),
+            Err(StatusError::InvalidSnapshot)
+        );
+        assert_eq!(resumed.player_effect_snapshot(), prev);
+        let mut expiring = words;
+        expiring[words.len() - 1] = 0.01_f64.to_bits();
+        resumed.restore_player_effect_snapshot(&expiring).unwrap();
+        resumed
+            .step(input(STEP, false, &[], None), collision)
+            .unwrap();
+        assert!(resumed.exotic_stamina_remaining() > 0.0);
+        resumed
+            .step(input(STEP, false, &[], None), collision)
+            .unwrap();
+        assert_eq!(resumed.exotic_stamina_remaining(), 0.0);
     }
 
     #[test]

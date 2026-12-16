@@ -137,7 +137,8 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int POTION_PURITY_SECONDS = POTION_PARALYSIS_SECONDS + 1;
     public static final int POTION_CONFUSION_SECONDS = POTION_PURITY_SECONDS + 1;
     public static final int RAGE_KILLER_START = POTION_CONFUSION_SECONDS + 1;
-    public static final int STATE_FLOATS = RAGE_KILLER_START + MAX_ENEMIES;
+    public static final int EXOTIC_STAMINA_SECONDS = RAGE_KILLER_START + MAX_ENEMIES;
+    public static final int STATE_FLOATS = EXOTIC_STAMINA_SECONDS + 1;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
@@ -466,14 +467,22 @@ public final class RustFpsBridge implements AutoCloseable {
         return nativeDevGrant(enabled, alive, family, code, count);
     }
 
+    public long reserveExoticDrink(int directCode, int visualLabel, int quantity) {
+        requireOpen();
+        return nativeReserveExoticDrink(handle, directCode, visualLabel, quantity);
+    }
+
+    private static native long nativeReserveExoticDrink(long handle, int directCode,
+                                                        int visualLabel, int quantity);
+
     public int tacticalScroll(long token, int action) {
         requireOpen();
         return nativeTacticalScroll(handle, token, action);
     }
 
     public static final int LEGACY_REALTIME_STATUS_WORDS = 21;
-    // Original status, lullaby, five potion timers, blindness, two recharge words.
-    public static final int REALTIME_STATUS_WORDS = LEGACY_REALTIME_STATUS_WORDS + 1 + 5 + 1 + 2;
+    // Original status, lullaby, five potion timers, blindness, two recharge words, exotic stamina.
+    public static final int REALTIME_STATUS_WORDS = LEGACY_REALTIME_STATUS_WORDS + 1 + 5 + 1 + 2 + 1;
 
     public long[] realtimeStatus() {
         requireOpen();

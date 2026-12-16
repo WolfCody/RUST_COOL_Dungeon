@@ -102,6 +102,32 @@ impl Catalog {
     }
 }
 
+/// Direct exotic identities are a separate protocol, not standard potion
+/// appearance labels. Unknown codes never bind or consume a stack.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum ExoticDrinkKind {
+    Stamina = 1,
+}
+
+impl TryFrom<u8> for ExoticDrinkKind {
+    type Error = UseError;
+
+    fn try_from(code: u8) -> Result<Self, UseError> {
+        match code {
+            1 => Ok(Self::Stamina),
+            _ => Err(UseError::Unsupported),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExoticDrinkReceipt {
+    pub token: u64,
+    pub kind: ExoticDrinkKind,
+    pub remaining_count: u16,
+}
+
 /// Campaign identities are indexed by the saved Generator.Category.POTION order.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum DrinkEffect {
