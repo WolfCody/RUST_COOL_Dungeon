@@ -352,6 +352,28 @@ mod tests {
     }
 
     #[test]
+    fn virtual_field_slot_is_reachable_without_overwriting_saved_slots() {
+        let mask = 0b1000_0001;
+        assert_eq!(
+            quick_decision(0.1, 0.5, 0.0, mask, 0),
+            QuickDecision::Select(7)
+        );
+        assert_eq!(
+            quick_decision(0.1, 0.0, 0.0, mask, 7),
+            QuickDecision::Use(7)
+        );
+        assert_eq!(wheel_choice(mask, 0.0, 0.22), Some(7));
+        assert_eq!(
+            quick_decision(0.1, 0.0, 0.0, 1, 7),
+            QuickDecision::Use(0)
+        );
+        assert_eq!(
+            quick_decision(0.1, 0.0, 0.0, 128, 0),
+            QuickDecision::Use(7)
+        );
+    }
+
+    #[test]
     fn sparse_wheel_and_slow_swipes() {
         let mask = 0b0010_1001;
         assert_eq!(wheel_choice(mask, 0.0, -0.22), Some(0));

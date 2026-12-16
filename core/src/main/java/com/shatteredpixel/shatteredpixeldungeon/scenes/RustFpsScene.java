@@ -1067,12 +1067,26 @@ public final class RustFpsScene extends PixelScene {
         clearInputState();
     }
 
+    // FPS-only reserved wheel position; never changes the six saved 2D slots.
+    private static final int FIELD_THROW_SLOT = 7;
+
+    private boolean isTacticalQuickItem(Item item) {
+        return item != null && item.quantity() > 0
+                && (tacticalFamily(item) >= 0 || item instanceof F1);
+    }
+
+    private Item tacticalItemAt(int slot) {
+        if (slot >= 0 && slot < QuickSlot.SIZE) return Dungeon.quickslot.getItem(slot);
+        if (slot == FIELD_THROW_SLOT && throwStack != null && throwStack.quantity() > 0
+                && Dungeon.quickslot.getSlot(throwStack) < 0) return throwStack;
+        return null;
+    }
+
     private int tacticalQuickMask() {
         if (redMoon || !live || Dungeon.hero == null) return 0;
         int mask = 0;
-        for (int i = 0; i < Math.min(8, QuickSlot.SIZE); i++) {
-            Item item = Dungeon.quickslot.getItem(i);
-            if (tacticalFamily(item) >= 0 && item.quantity() > 0) mask |= 1 << i;
+        for (int i = 0; i < 8; i++) {
+            if (isTacticalQuickItem(tacticalItemAt(i))) mask |= 1 << i;
         }
         return mask;
     }
@@ -1084,7 +1098,7 @@ public final class RustFpsScene extends PixelScene {
         if (selected < 0 || selected >= 8 || (mask & (1 << selected)) == 0) {
             selected = Integer.numberOfTrailingZeros(mask);
         }
-        return Dungeon.quickslot.getItem(selected);
+        return tacticalItemAt(selected);
     }
 
     private boolean tacticalInputAvailable() {
@@ -1106,10 +1120,13 @@ public final class RustFpsScene extends PixelScene {
         if (decision == -2) {
             tacticalWheelOpen = true;
         } else if (decision == -3) {
-            requestPotionThrow(selectedTacticalQuickItem());
+            Item item = selectedTacticalQuickItem();
+            if (item instanceof F1) requestFieldThrow();
+            else requestPotionThrow(item);
         } else if (decision >= 8 && decision < 16) {
             tacticalQuickSelection = decision - 8;
-            useFpsQuickSlot(tacticalQuickSelection);
+            if (tacticalQuickSelection == FIELD_THROW_SLOT) requestFieldThrow();
+            else useFpsQuickSlot(tacticalQuickSelection);
         } else if (decision >= 0 && decision < 8) {
             tacticalQuickSelection = decision;
         }
@@ -1301,10 +1318,10 @@ public final class RustFpsScene extends PixelScene {
             return;
         }
         Item item = Dungeon.quickslot.getItem(slot);
-        if (tacticalFamily(item) >= 0 && item.quantity() > 0) tacticalQuickSelection = slot;
+        if (isTacticalQuickItem(item)) tacticalQuickSelection = slot;
         if (useTacticalItem(item)) return;
         if (item instanceof F1) {
-            throwPressed = true;
+            requestFieldThrow();
         } else if (item instanceof OperatorRadio) {
             if (radioShopOpen) {
                 closeRadioShop();
@@ -2915,8 +2932,20 @@ public final class RustFpsScene extends PixelScene {
         }
     }
 
+    private void requestFieldThrow() {
+        if (tacticalScrollSource != null || tacticalScrollToken != 0) {
+            showFpsHudFeedback("FINISH OR CANCEL SCROLL FIRST");
+            return;
+        }
+        if (bridge == null || bridge.throwVisible()) {
+            showFpsHudFeedback("THROW IN PROGRESS");
+            return;
+        }
+        throwPressed = true;
+    }
+
     private void requestThrow() {
-        if (redMoon) return;
+        if (redMoon || tacticalScrollSource != null || tacticalScrollToken != 0) return;
         if (activeLevelSnapshot == null || !activeLevelSnapshot.isCurrentFloor() || Dungeon.hero == null) return;
         Hero owner = Dungeon.hero;
         F1 stack = owner.belongings.getItem(F1.class);
@@ -3809,9 +3838,9 @@ public final class RustFpsScene extends PixelScene {
                 consumePointer(pointer);
                 return true;
             }
-            if ((throwStack != null || bridge.throwVisible())
+            if (pads.blade && (throwStack != null || bridge.throwVisible())
                     && pads.grenade.contains(screenX, screenY, width, height)) {
-                throwPressed = true;
+                requestFieldThrow();
                 consumePointer(pointer);
                 return true;
             }
@@ -4562,7 +4591,7 @@ public final class RustFpsScene extends PixelScene {
             }
             if (canResetShop()) drawFieldButton(shapes, pads.reset,
                     width, height, false, resetShelvesPressed);
-            if (throwStack != null || bridge.throwVisible()) drawFieldButton(shapes,
+            if (blade && (throwStack != null || bridge.throwVisible())) drawFieldButton(shapes,
                     pads.grenade, width, height, false, bridge.throwVisible());
             drawFieldButton(shapes, pads.jump, width, height, false,
                     state[RustFpsBridge.PLAYER_GROUNDED] < 0.5f);
@@ -4659,7 +4688,7 @@ public final class RustFpsScene extends PixelScene {
             drawLabel(batch, font, "LEAN L", pads.leanLeft, width, height);
             drawLabel(batch, font, "LEAN R", pads.leanRight, width, height);
             if (canResetShop()) drawLabel(batch, font, "RESET", pads.reset, width, height);
-            if (throwStack != null || bridge.throwVisible()) {
+            if (blade && (throwStack != null || bridge.throwVisible())) {
                 drawLabel(batch, font, hudText.begin().append("F-1 ").append(throwStack == null ? 0 : throwStack.quantity()),
                         pads.grenade, width, height);
             }
@@ -4954,11 +4983,11 @@ public final class RustFpsScene extends PixelScene {
                 radioUiShapes.setColor(.025f, .030f, .032f, .94f);
                 radioUiShapes.circle(width * .5f, height * .53f, height * .315f, 40);
                 int rank = 0;
-                for (int i = 0; i < Math.min(8, QuickSlot.SIZE); i++) {
+                for (int i = 0; i < 8; i++) {
                     if ((mask & (1 << i)) == 0) continue;
                     drawFieldButton(radioUiShapes,
                             FpsHudLayout.tacticalChoice(rank++, count, width, height),
-                            width, height, Dungeon.quickslot.getItem(i) == selected, false);
+                            width, height, tacticalItemAt(i) == selected, false);
                 }
             }
             radioUiShapes.end();
@@ -4977,10 +5006,10 @@ public final class RustFpsScene extends PixelScene {
                 drawLabel(radioUiBatch, radioUiFont, "RELEASE TO SELECT", width * .35f,
                         height * .50f, width * .30f, Align.center);
                 int rank = 0;
-                for (int i = 0; i < Math.min(8, QuickSlot.SIZE); i++) {
+                for (int i = 0; i < 8; i++) {
                     if ((mask & (1 << i)) == 0) continue;
                     FpsHudLayout.Rect choice = FpsHudLayout.tacticalChoice(rank++, count, width, height);
-                    Item item = Dungeon.quickslot.getItem(i);
+                    Item item = tacticalItemAt(i);
                     float icon = Math.min(choice.w(width), choice.h(height)) * .72f;
                     drawPackItemIcon(radioUiBatch, item,
                             choice.x(width) + (choice.w(width) - icon) * .5f,
