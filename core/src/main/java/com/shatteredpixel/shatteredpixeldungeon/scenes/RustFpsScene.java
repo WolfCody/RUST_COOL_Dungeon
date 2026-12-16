@@ -1391,7 +1391,7 @@ public final class RustFpsScene extends PixelScene {
         }
         int exoticCode = FpsExoticPotionCatalog.code(item);
         if (FpsExoticPotionCatalog.isExotic(item) && exoticCode <= 0) {
-            showFpsHudFeedback("EXOTIC POTION NOT SUPPORTED IN 3D");
+            showFpsHudFeedback("CRAFTED OR EXOTIC DRINK NOT SUPPORTED IN 3D");
             return true;
         }
         int exoticScrollCode = directExoticScrollCode(item);
@@ -1469,10 +1469,15 @@ public final class RustFpsScene extends PixelScene {
             return true;
         }
         boolean noHealing = Dungeon.isChallenged(com.shatteredpixel.shatteredpixeldungeon.Challenges.NO_HEALING);
-        long token = exoticCode > 0
-                ? bridge.reserveExoticDrink(exoticCode, appearance, item.quantity())
-                : bridge.beginTacticalDrink(Potion.fpsMapping(), Scroll.fpsMapping(),
-                        appearance, item.quantity(), noHealing, Dungeon.hero.lvl);
+        long token;
+        if (exoticCode == FpsExoticPotionCatalog.AQUATIC_REJUVENATION) {
+            token = bridge.reserveAquaticElixir(item.quantity(), noHealing, Dungeon.hero.lvl);
+        } else if (exoticCode > 0) {
+            token = bridge.reserveExoticDrink(exoticCode, appearance, item.quantity());
+        } else {
+            token = bridge.beginTacticalDrink(Potion.fpsMapping(), Scroll.fpsMapping(),
+                    appearance, item.quantity(), noHealing, Dungeon.hero.lvl);
+        }
         if (token > 0) {
             tacticalScrollSource = item;
             tacticalScrollToken = token;
@@ -5262,6 +5267,11 @@ public final class RustFpsScene extends PixelScene {
             boolean harmful = realtimeEffects.length() != 0;
             appendDebuffLabel(realtimeEffects, state[RustFpsBridge.REALTIME_HASTE_SECONDS], "FAST");
             appendDebuffLabel(realtimeEffects, state[RustFpsBridge.EXOTIC_STAMINA_SECONDS], "STAMINA");
+            int aquaticBudget = (int)state[RustFpsBridge.AQUATIC_HEALING_BUDGET];
+            if (aquaticBudget > 0) {
+                if (realtimeEffects.length() > 0) realtimeEffects.append("  ");
+                realtimeEffects.append("AQUA ").append(aquaticBudget).append(" HP");
+            }
             appendDebuffLabel(realtimeEffects, state[RustFpsBridge.REALTIME_INVIS_SECONDS], "HIDE");
             if (realtimeEffects.length() > 0) {
                 if (harmful) font.setColor(.96f, .60f, .32f, 1f);

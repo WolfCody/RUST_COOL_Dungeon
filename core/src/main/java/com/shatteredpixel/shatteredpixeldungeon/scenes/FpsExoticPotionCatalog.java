@@ -1,6 +1,8 @@
 package com.shatteredpixel.shatteredpixeldungeon.scenes;
 
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
+import com.shatteredpixel.shatteredpixeldungeon.items.potions.elixirs.Elixir;
+import com.shatteredpixel.shatteredpixeldungeon.items.potions.elixirs.ElixirOfAquaticRejuvenation;
 import com.shatteredpixel.shatteredpixeldungeon.items.armor.Armor;
 import com.shatteredpixel.shatteredpixeldungeon.items.weapon.Weapon;
 import com.shatteredpixel.shatteredpixeldungeon.items.weapon.SpiritBow;
@@ -12,17 +14,19 @@ import com.shatteredpixel.shatteredpixeldungeon.items.potions.exotic.PotionOfMas
 final class FpsExoticPotionCatalog {
     private static final int STAMINA = 1;
     static final int MASTERY = 2;
+    static final int AQUATIC_REJUVENATION = 3;
 
     private FpsExoticPotionCatalog() {}
 
     static boolean isExotic(Item item) {
-        return item instanceof ExoticPotion;
+        return item instanceof ExoticPotion || item instanceof Elixir;
     }
 
     static int code(Item item) {
         if (item == null) return 0;
         if (item.getClass() == PotionOfStamina.class) return STAMINA;
-        return item.getClass() == PotionOfMastery.class ? MASTERY : 0;
+        if (item.getClass() == PotionOfMastery.class) return MASTERY;
+        return item.getClass() == ElixirOfAquaticRejuvenation.class ? AQUATIC_REJUVENATION : 0;
     }
 
     static boolean acceptsMastery(Item target) {
@@ -39,6 +43,7 @@ final class FpsExoticPotionCatalog {
     }
 
     static int visualLabel(Item item) {
+        if (code(item) == AQUATIC_REJUVENATION) return 4;
         return item instanceof ExoticPotion ? ((ExoticPotion)item).fpsExoticVisualLabel() : -1;
     }
 }

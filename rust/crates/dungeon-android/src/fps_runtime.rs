@@ -348,6 +348,7 @@ const POTION_OUTPUT_FLOATS: usize = BLINDNESS_OUTPUT_FLOATS + 5;
 const RAGE_OUTPUT_FLOATS: usize = POTION_OUTPUT_FLOATS + MAX_RENDERED_ENEMIES;
 const EXOTIC_OUTPUT_FLOATS: usize = RAGE_OUTPUT_FLOATS + 1;
 const MIRROR_OUTPUT_FLOATS: usize = EXOTIC_OUTPUT_FLOATS + 2 * 4;
+const AQUATIC_OUTPUT_FLOATS: usize = MIRROR_OUTPUT_FLOATS + 1;
 
 fn nearby_secret_door(tiles: &[i32], width: usize, height: usize, pos: Vec2) -> Option<usize> {
     const SECRET_DOOR: i32 = 16; // Legacy campaign Terrain.SECRET_DOOR.
@@ -404,11 +405,12 @@ fn valid_output_len(len: usize) -> bool {
         || len == RAGE_OUTPUT_FLOATS
         || len == EXOTIC_OUTPUT_FLOATS
         || len == MIRROR_OUTPUT_FLOATS
+        || len == AQUATIC_OUTPUT_FLOATS
 }
 
-fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; MIRROR_OUTPUT_FLOATS - OUTPUT_FLOATS] {
+fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; AQUATIC_OUTPUT_FLOATS - OUTPUT_FLOATS] {
     use dungeon_fps::status_effects::StatusKind;
-    let mut tail = [0.0; MIRROR_OUTPUT_FLOATS - OUTPUT_FLOATS];
+    let mut tail = [0.0; AQUATIC_OUTPUT_FLOATS - OUTPUT_FLOATS];
     tail[..REALTIME_STATUS_FLOATS].copy_from_slice(&StatusKind::ALL.map(|kind| {
         session
             .runtime
@@ -493,6 +495,7 @@ fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; MIRROR_OUTPUT_FLOATS - 
             words.copy_from_slice(&[position.x, position.y, height, 1.0]);
         }
     }
+    tail[MIRROR_OUTPUT_FLOATS - OUTPUT_FLOATS] = session.runtime.aquatic_healing_budget() as f32;
     tail
 }
 
@@ -6559,7 +6562,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     visual_label: jint,
     quantity: jint,
 ) -> jlong {
-    reserve_exotic_drink(handle, direct_code, visual_label, quantity, false)
+    reserve_exotic_drink(handle, direct_code, visual_label, quantity, false, None)
 }
 
 #[allow(unsafe_code)]
@@ -6572,7 +6575,33 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     visual_label: jint,
     quantity: jint,
 ) -> jlong {
-    reserve_exotic_drink(handle, direct_code, visual_label, quantity, true)
+    reserve_exotic_drink(handle, direct_code, visual_label, quantity, true, None)
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeReserveAquaticElixir(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    quantity: jint,
+    no_healing: jboolean,
+    hero_level: jint,
+) -> jlong {
+    let Ok(level) = u16::try_from(hero_level) else {
+        return 0;
+    };
+    if !(1..=30).contains(&level) {
+        return 0;
+    }
+    reserve_exotic_drink(
+        handle,
+        dungeon_fps::consumable::ExoticDrinkKind::AquaticRejuvenation as jint,
+        4,
+        quantity,
+        false,
+        Some((no_healing != 0, level)),
+    )
 }
 
 fn reserve_exotic_drink(
@@ -6581,6 +6610,7 @@ fn reserve_exotic_drink(
     visual_label: jint,
     quantity: jint,
     has_target: bool,
+    aqua_policy: Option<(bool, u16)>,
 ) -> jlong {
     use dungeon_fps::consumable::ExoticDrinkKind;
     let Ok(code) = u8::try_from(direct_code) else {
@@ -6607,7 +6637,11 @@ fn reserve_exotic_drink(
     {
         return 0;
     }
-    let reserved = if has_target {
+    let reserved = if let Some((no_healing, level)) = aqua_policy {
+        session
+            .runtime
+            .start_aquatic_elixir(count, no_healing, level)
+    } else if has_target {
         session
             .runtime
             .start_targeted_exotic_drink(kind, label, count)

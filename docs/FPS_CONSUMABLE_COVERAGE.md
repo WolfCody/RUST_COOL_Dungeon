@@ -58,6 +58,7 @@ Tests cover the host/native boundary but do not replace Android playtesting.
 - **Read:** Foresight uses the original saved 400-turn buff and circular
   radius-eight search on cast and movement, revealing hidden doors/traps
   and mapping nearby cells. Its duration uses the 3D fixed-step clock.
+- **Crafted drink:** Aquatic Rejuvenation stores 150% of max HP as a finite reserve. The reserve heals only while injured and grounded on campaign water. NO_HEALING gives the same pharmacophobia response as ordinary Healing.
 - **Throw:** No exotic throw effects are enabled. Unsupported items stay
   in the inventory and cannot resolve as the ordinary ingredient.
 
@@ -68,7 +69,7 @@ Tests cover the host/native boundary but do not replace Android playtesting.
 | 10 exotic potions | Cleansing, Corrosive Gas, Divine Inspiration, Dragon's Breath, Earthen Armor, Magical Sight, Shielding, Shrouding Fog, Snap Freeze, Storm Clouds |
 | 9 exotic scrolls | Anti-Magic, Challenge, Dread, Enchantment, Metamorphosis, Mystical Energy, Prismatic Image, Psionic Blast, Siren's Song |
 | 6 brews | Aqua, Blizzard, Caustic, Infernal, Shocking, Unstable |
-| 8 elixirs | Aquatic Rejuvenation, Arcane Armor, Dragon's Blood, Feather Fall, Honeyed Healing, Icy Touch, Might, Toxic Essence |
+| 7 elixirs | Arcane Armor, Dragon's Blood, Feather Fall, Honeyed Healing, Icy Touch, Might, Toxic Essence |
 
 For each exotic effect, extend
 the disjoint direct catalog and check ordinary appearance, identification

@@ -68,7 +68,7 @@ public final class FpsExoticStaminaTest {
             int[] mapping = Potion.fpsMapping();
             sync.invoke(fps, x, y);
             step(bridge);
-            check(bridge.reserveExoticDrink(3, 3, 1) == 0, "unknown direct code accepted");
+            check(bridge.reserveExoticDrink(4, 3, 1) == 0, "unknown direct code accepted");
             check((boolean)use.invoke(fps, unsupported) && token.getLong(fps) == 0
                     && Dungeon.hero.belongings.backpack.contains(unsupported), "unsupported item consumed");
             check((boolean)use.invoke(fps, exotic), "exotic interaction not handled");
@@ -104,9 +104,9 @@ public final class FpsExoticStaminaTest {
                     && bridge.state()[RustFpsBridge.EXOTIC_STAMINA_SECONDS] < stamina, "timers are not independent");
             long[] snapshotWords = bridge.realtimeStatus();
             check(snapshotWords.length == RustFpsBridge.REALTIME_STATUS_WORDS
-                    && Double.longBitsToDouble(snapshotWords[snapshotWords.length - 1]) > 95,
+                    && Double.longBitsToDouble(snapshotWords[30]) > 95,
                     "exotic duration was not saved");
-            check(bridge.restoreRealtimeStatus(java.util.Arrays.copyOf(snapshotWords, snapshotWords.length - 1)),
+            check(bridge.restoreRealtimeStatus(java.util.Arrays.copyOf(snapshotWords, 30)),
                     "rejected previous version");
         }
         System.out.println("FPS exotic JNI: delayed Stamina, unknown denial, and unchanged regular Haste mapping OK");
