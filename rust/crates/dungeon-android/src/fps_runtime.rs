@@ -6194,11 +6194,15 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     blade: jboolean,
     output: JFloatArray<'_>,
 ) -> jboolean {
-    use dungeon_fps::hud_layout::{field_hud_layout, FIELD_HUD_FLOATS};
-    if env.get_array_length(&output).ok() != Some(FIELD_HUD_FLOATS as i32) {
+    use dungeon_fps::hud_layout::{extended_hud_layout, EXTENDED_HUD_FLOATS, FIELD_HUD_FLOATS};
+    let Ok(len) = env.get_array_length(&output) else {
+        return 0;
+    };
+    if len as usize != FIELD_HUD_FLOATS && len as usize != EXTENDED_HUD_FLOATS {
         return 0;
     }
-    env.set_float_array_region(&output, 0, &field_hud_layout(blade != 0))
+    let packet = extended_hud_layout(blade != 0);
+    env.set_float_array_region(&output, 0, &packet[..len as usize])
         .is_ok() as jboolean
 }
 

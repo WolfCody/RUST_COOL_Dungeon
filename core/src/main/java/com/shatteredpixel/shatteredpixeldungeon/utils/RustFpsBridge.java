@@ -378,8 +378,10 @@ public final class RustFpsBridge implements AutoCloseable {
     /** 0 = waiting, 1 = committed, -1 = canceled; action 1 acknowledges, 2 cancels. */
     /** Cached by the FPS scene at initialization; never called per frame. */
     public static float[] fieldHudLayout(boolean blade) {
-        float[] packet = new float[80];
+        float[] packet = new float[84];
         try {
+            if (nativeFieldHudLayout(blade, packet)) return packet;
+            packet = new float[80];
             return nativeFieldHudLayout(blade, packet) ? packet : null;
         } catch (UnsatisfiedLinkError oldNativeLibrary) {
             return null;

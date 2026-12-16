@@ -1038,7 +1038,7 @@ public final class RustFpsScene extends PixelScene {
      * normal XP, loot rolls, badges and death effects are retained.
      */
     private int quickSlotAt(int screenX, int screenY, float width, float height) {
-        return redMoon ? -1 : FpsHudLayout.quickSlotAt(screenX, screenY, width, height, QuickSlot.SIZE);
+        return redMoon ? -1 : FpsHudLayout.quickSlotAt(screenX, screenY, width, height, QuickSlot.SIZE, controls().quickStrip);
     }
 
     private void setInventoryOpen(boolean open) {
@@ -3616,7 +3616,9 @@ public final class RustFpsScene extends PixelScene {
             float seconds = (System.nanoTime() - tacticalStartNanos) / 1_000_000_000f;
             if (seconds < .30f) return;
             tacticalHoldChecked = true;
-            float scale = Math.max(1f, controls().tactical.w(Gdx.graphics.getWidth()));
+            float scale = Math.max(1f, controls().blade ? controls().tactical.w(Gdx.graphics.getWidth())
+                            : Math.min(controls().tactical.w(Gdx.graphics.getWidth()),
+                                    controls().tactical.h(Gdx.graphics.getHeight())));
             int decision = RustFpsBridge.tacticalGesture(seconds,
                     (tacticalLastX - tacticalStartX) / scale,
                     (tacticalLastY - tacticalStartY) / scale,
@@ -3983,7 +3985,9 @@ public final class RustFpsScene extends PixelScene {
                         closeTacticalWheel();
                     }
                 } else {
-                    float scale = Math.max(1f, controls().tactical.w(Gdx.graphics.getWidth()));
+                    float scale = Math.max(1f, controls().blade ? controls().tactical.w(Gdx.graphics.getWidth())
+                            : Math.min(controls().tactical.w(Gdx.graphics.getWidth()),
+                                    controls().tactical.h(Gdx.graphics.getHeight())));
                     resolveTacticalGesture((System.nanoTime() - tacticalStartNanos) / 1_000_000_000f,
                             (screenX - tacticalStartX) / scale, (screenY - tacticalStartY) / scale);
                 }
@@ -4095,6 +4099,7 @@ public final class RustFpsScene extends PixelScene {
         private final FpsHudText hudText = new FpsHudText();
         private final FpsHudLayout.Rect bossLane = new FpsHudLayout.Rect(0.24f, 0.175f, 0.52f, 0.085f);
         private final FpsHudLayout.Rect[] slotBoxes = new FpsHudLayout.Rect[QuickSlot.SIZE];
+        private FpsHudLayout.Rect cachedQuickStrip;
         private final String[] slotNumbers = new String[QuickSlot.SIZE];
         private final boolean[] slotEquipped = new boolean[QuickSlot.SIZE];
         private final FpsGpuRenderer gpuRenderer;
@@ -4105,7 +4110,6 @@ public final class RustFpsScene extends PixelScene {
 
             // Slot bounds are normalized. Pixel sizes and item state stay live.
             for (int slot = 0; slot < QuickSlot.SIZE; slot++) {
-                slotBoxes[slot] = FpsHudLayout.quickSlot(slot, QuickSlot.SIZE);
                 slotNumbers[slot] = Integer.toString(slot + 1);
             }
 
@@ -4630,7 +4634,7 @@ public final class RustFpsScene extends PixelScene {
             if (activeDebuffs.length() > 0) {
                 font.setColor(0.96f, 0.54f, 0.27f, 1.0f);
                 drawLabel(batch, font, activeDebuffs, blade ? width * .024f : plateX,
-                        height * (blade ? .742f : .808f), width * .32f, Align.left);
+                        height * (blade ? .742f : .571f), width * .32f, Align.left);
             }
 
             StringBuilder realtimeEffects = hudText.begin();
@@ -4646,7 +4650,7 @@ public final class RustFpsScene extends PixelScene {
                 float oldScale = font.getData().scaleX;
                 font.getData().setScale(Math.min(oldScale, uiScale * .65f));
                 drawLabel(batch, font, realtimeEffects, blade ? width * .024f : plateX,
-                        height * (blade ? .708f : .774f), width * .36f, Align.left);
+                        height * (blade ? .708f : .535f), width * .36f, Align.left);
                 font.getData().setScale(oldScale);
             }
 
@@ -5033,6 +5037,13 @@ public final class RustFpsScene extends PixelScene {
 
         private void drawQuickSlots(float width, float height) {
             if (redMoon) return;
+            FpsHudLayout.Rect strip = controls().quickStrip;
+            if (cachedQuickStrip != strip) {
+                for (int slot = 0; slot < QuickSlot.SIZE; slot++) {
+                    slotBoxes[slot] = FpsHudLayout.quickSlot(slot, QuickSlot.SIZE, strip);
+                }
+                cachedQuickStrip = strip;
+            }
             radioUiFont.getData().setScale(Math.max(0.85f, height / 360.0f * 0.76f));
             Item tacticalSelected = inventoryOpen ? null : selectedTacticalQuickItem();
             radioUiShapes.begin(ShapeRenderer.ShapeType.Filled);
