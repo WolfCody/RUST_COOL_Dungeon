@@ -1377,7 +1377,7 @@ public final class RustFpsScene extends PixelScene {
                 showFpsHudFeedback("SCROLL TARGET UNAVAILABLE");
                 return true;
             }
-            if (!FpsScrollCampaignEffects.accepts(Dungeon.hero, source, item)) {
+            if (!FpsScrollCampaignEffects.accepts(Dungeon.hero, source, item, hasCampaignDegrade())) {
                 backpackStatus = "CHOOSE A DIFFERENT ITEM";
                 showFpsHudFeedback(backpackStatus);
                 return true;
@@ -1539,7 +1539,12 @@ public final class RustFpsScene extends PixelScene {
             return FpsExoticPotionCatalog.acceptsMastery(target);
         }
         return source instanceof Scroll
-                && FpsScrollCampaignEffects.accepts(Dungeon.hero, (Scroll)source, target);
+                && FpsScrollCampaignEffects.accepts(Dungeon.hero, (Scroll)source, target, hasCampaignDegrade());
+    }
+
+    private boolean hasCampaignDegrade() {
+        return Dungeon.hero.buff(Degrade.class) != null
+                || bridge.state()[RustFpsBridge.STATUS_DEGRADE_SECONDS] > 0f;
     }
 
     private void validateTacticalScroll() {
@@ -1705,7 +1710,7 @@ public final class RustFpsScene extends PixelScene {
             if (!drink && tacticalScrollTarget != null
                     && !runCampaignGearMutationWithoutTurn(Dungeon.hero,
                             () -> FpsScrollCampaignEffects.apply(identity, Dungeon.hero,
-                                    (Scroll) tacticalScrollSource, tacticalScrollTarget))) {
+                                    (Scroll) tacticalScrollSource, tacticalScrollTarget, hasCampaignDegrade()))) {
                 bridge.tacticalScroll(tacticalScrollToken, 1);
                 showFpsHudFeedback("NO EFFECT / SCROLL RETAINED");
                 clearTacticalScroll();
@@ -1742,7 +1747,11 @@ public final class RustFpsScene extends PixelScene {
                 com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.READ);
             }
             debitTacticalItem(tacticalScrollSource);
-            bridge.tacticalScroll(tacticalScrollToken, 1);
+            if (!drink && identity == 3) {
+                bridge.confirmCampaignCleanse(tacticalScrollToken);
+            } else {
+                bridge.tacticalScroll(tacticalScrollToken, 1);
+            }
             if (drink) FpsPotionCampaignReceipt.apply(identity, Dungeon.hero, bridge);
             showFpsHudFeedback(drink ? "POTION USED"
                     : identity == 5 ? "WANDS / RECHARGING"
