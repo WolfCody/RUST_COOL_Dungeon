@@ -78,7 +78,7 @@ pub fn field_hud_layout(blade: bool) -> [f32; FIELD_HUD_FLOATS] {
 }
 
 /// Adaptive firearm packet: legacy layout, six explicit slots, safe area.
-pub const CLAW_FLOATS: usize = 112;
+pub const CLAW_FLOATS: usize = 116;
 pub const MOVE_TOUCH: i32 = 22;
 pub const LOOK_TOUCH: i32 = 23;
 
@@ -160,6 +160,7 @@ pub fn claw_layout(
         out[84 + i * 4..88 + i * 4].copy_from_slice(&transform(cell, scale));
     }
     out[108..112].copy_from_slice(&safe);
+    out[112..116].copy_from_slice(&transform([0.345, 0.145, 0.10, 0.29], 1.0));
     Some(out)
 }
 

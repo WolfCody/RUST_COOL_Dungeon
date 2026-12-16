@@ -390,7 +390,7 @@ public final class RustFpsBridge implements AutoCloseable {
 
     public static float[] clawLayout(int width, int height, int left, int top, int right,
                                      int bottom, float scale, float alpha) {
-        float[] packet = new float[112];
+        float[] packet = new float[116];
         try {
             return nativeClawLayout(width, height, left, top, right, bottom, scale, alpha, packet)
                     ? packet : null;
@@ -405,6 +405,18 @@ public final class RustFpsBridge implements AutoCloseable {
 
     public static long clawStick(float right, float forward, boolean sprint) {
         return nativeClawStick(right, forward, sprint);
+    }
+
+    public static int wolfHealthMesh(float[] output) {
+        try {
+            return nativeWolfHealthMesh(output);
+        } catch (UnsatisfiedLinkError oldNativeLibrary) {
+            return 0;
+        }
+    }
+
+    public static long wolfHealthStyle(float ratio, float flash) {
+        return nativeWolfHealthStyle(ratio, flash);
     }
 
     public static int tacticalWheelChoice(int mask, float x, float y) {
@@ -1091,6 +1103,8 @@ public final class RustFpsBridge implements AutoCloseable {
                                                    int bottom, float scale, float alpha, float[] output);
     private static native int nativeClawTouch(float[] packet, float x, float y, int enabled, int occupied);
     private static native long nativeClawStick(float right, float forward, boolean sprint);
+    private static native int nativeWolfHealthMesh(float[] output);
+    private static native long nativeWolfHealthStyle(float ratio, float flash);
     private static native int nativeDevGrant(boolean enabled, boolean alive, int family, int code, int count);
     private static native boolean nativeDevPreview(long handle, boolean enabled, int label, int tint);
     private static native boolean nativeSetTavernImpairment(long handle, int strength);
