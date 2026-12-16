@@ -81,7 +81,7 @@ public class TitleScene extends PixelScene {
 	private ExitButton btnExit;
 	private WolfTitleArt wolfArt;
 	private RenderedTextBlock wolfHeading, wolfSubtitle;
-	private StyledButton wolfExit, wolfBadges;
+	private StyledButton wolfExit, wolfBadges, wolfNewHero;
 	private float[] wolfLayout;
 
 	@Override
@@ -171,7 +171,7 @@ public class TitleScene extends PixelScene {
 		final Chrome.Type GREY_TR = Chrome.Type.GREY_BUTTON_TR;
 		
 		btnPlay = new WolfButton(GREY_TR, Messages.get(this,
-				wolfLayout != null && !GamesInProgress.checkAll().isEmpty() ? "play" : "enter")){
+				wolfLayout != null && !GamesInProgress.checkAll().isEmpty() ? "continue_run" : "enter")){
 			@Override
 			protected void activate() {
 				if (GamesInProgress.checkAll().size() == 0){
@@ -271,7 +271,7 @@ public class TitleScene extends PixelScene {
 			((WolfButton)wolfBadges).action = 10;
 			place(wolfBadges, 10);
 			add(wolfBadges);
-			wolfExit = new WolfButton(GREY_TR, "EXIT") {
+			wolfExit = new WolfButton(GREY_TR, Messages.get(this, "exit_run_menu")) {
 				@Override protected void activate() { Game.instance.finish(); }
 				@Override public com.watabou.input.GameAction keyAction() {
 					return com.watabou.input.GameAction.BACK;
@@ -280,6 +280,21 @@ public class TitleScene extends PixelScene {
 			((WolfButton)wolfExit).action = 8;
 			place(wolfExit, 8);
 			add(wolfExit);
+			wolfNewHero = new WolfButton(GREY_TR, Messages.get(HeroSelectScene.class, "title")) {
+				@Override protected void activate() {
+					int slot = GamesInProgress.firstEmpty();
+					if (slot < 1) {
+						ShatteredPixelDungeon.switchNoFade(StartScene.class);
+						return;
+					}
+					GamesInProgress.selectedClass = null;
+					GamesInProgress.curSlot = slot;
+					ShatteredPixelDungeon.switchScene(HeroSelectScene.class);
+				}
+			};
+			((WolfButton)wolfNewHero).action = 13;
+			place(wolfNewHero, 13);
+			add(wolfNewHero);
 		} else {
 		TitleMenuLayout.Box[] boxes = TitleMenuLayout.buttons(btnAreaLeft, insets.top,
 				buttonAreaWidth, h, topRegion, wide);
@@ -367,6 +382,8 @@ public class TitleScene extends PixelScene {
 			wolfExit.alpha(alpha);
 			wolfBadges.enable(alpha != 0);
 			wolfBadges.alpha(alpha);
+			wolfNewHero.enable(alpha != 0);
+			wolfNewHero.alpha(alpha);
 		} else {
 			title.am = alpha;
 			leftFB.am = alpha;
@@ -418,7 +435,7 @@ public class TitleScene extends PixelScene {
 
 	private class WolfButton extends StyledButton {
 		private Image skin;
-		private boolean primary, down;
+		private boolean primary, down, hovered;
 		private int action = -1, pressedAction = -1;
 		WolfButton(Chrome.Type type, String label) { this(type, label, 9); }
 		WolfButton(Chrome.Type type, String label, int size) {
@@ -434,11 +451,22 @@ public class TitleScene extends PixelScene {
 		@Override protected void layout() {
 			super.layout();
 			if (skin != null) {
-				int row = (primary ? 2 : 0) + (down ? 1 : 0);
+				int row = WolfTitleBridge.nativeSkinRow(primary, down, hovered);
 				skin.frame(skin.texture.uvRect(0, row * 32, 96, row * 32 + 32));
 				skin.x = x;
 				skin.y = y;
 				skin.scale.set(width / 96f, height / 32f);
+			}
+		}
+		@Override public void update() {
+			super.update();
+			if (skin != null && DeviceCompat.isDesktop() && com.badlogic.gdx.Gdx.input != null) {
+				boolean next = active && hotArea.target.overlapsScreenPoint(
+						com.badlogic.gdx.Gdx.input.getX(), com.badlogic.gdx.Gdx.input.getY());
+				if (next != hovered) {
+					hovered = next;
+					layout();
+				}
 			}
 		}
 		@Override protected void onPointerDown() {

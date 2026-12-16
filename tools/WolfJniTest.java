@@ -463,8 +463,33 @@ public final class WolfJniTest {
         }
     }
 
+    private static void wolfTitleMenu() {
+        float[] boxes = new float[56];
+        check(WolfTitleBridge.nativeLayout(1536,691,44,8,22,10,boxes));
+        check(!WolfTitleBridge.nativeLayout(1536,691,44,8,22,10,new float[2]));
+        for (int i = 0; i < boxes.length; i += 4) {
+            check(boxes[i] >= 44f && boxes[i+1] >= 8f);
+            check(boxes[i]+boxes[i+2] <= 1514f && boxes[i+1]+boxes[i+3] <= 681f);
+        }
+        byte[] frame = new byte[240*112*4], skin = new byte[96*128*4];
+        check(WolfTitleBridge.nativeSkins(skin));
+        check(!WolfTitleBridge.nativeSkins(new byte[1]));
+        check(skin[3] == 0);
+        long clock = WolfTitleBridge.nativeFrame(0L,0f,2.2f,true,false,frame);
+        check(clock == 0 && frame[3] == (byte)255);
+        byte[] before = frame.clone();
+        clock = WolfTitleBridge.nativeFrame(clock,.0625f,2.2f,false,false,frame);
+        check((clock >>> 32) == 0 && Arrays.equals(before,frame));
+        clock = WolfTitleBridge.nativeFrame(clock,.0625f,2.2f,false,true,frame);
+        check((clock >>> 32) == 1 && !Arrays.equals(before,frame));
+        check(WolfTitleBridge.nativeRelease(13,13) && !WolfTitleBridge.nativeRelease(13,1));
+        check(WolfTitleBridge.nativeSkinRow(true,true,false)==3);
+        System.out.println("Wolf title layout, artwork, clock and activation JNI OK");
+    }
+
     public static void main(String[] args) {
         System.load(args[0]);
+        wolfTitleMenu();
         campaignLoadoutRoundTrip();
         realtimeStatusTail();
         clawAndWolfHud();

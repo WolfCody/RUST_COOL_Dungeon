@@ -42,7 +42,8 @@ utils=core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/utils
         sed 's/private static native/static native/'
     echo '}'
 } > "$work/RustFpsBridge.java"
-javac --release 11 -d "$work" "$work/RustFpsBridge.java" "$utils/FpsRenderStats.java" tools/WolfJniTest.java
+javac --release 11 -d "$work" "$work/RustFpsBridge.java" "$utils/FpsRenderStats.java" \
+    "$utils/RustLibrary.java" "$utils/WolfTitleBridge.java" tools/WolfJniTest.java
 cargo build --locked --manifest-path rust/Cargo.toml -p dungeon-android --lib
 java -Xcheck:jni -cp "$work" com.shatteredpixel.shatteredpixeldungeon.utils.WolfJniTest \
     "$(realpath "${CARGO_TARGET_DIR:-rust/target}/debug/libdungeon_android.so")"

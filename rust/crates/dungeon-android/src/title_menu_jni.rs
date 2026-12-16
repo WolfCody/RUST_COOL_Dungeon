@@ -47,7 +47,12 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_WolfT
         return clock;
     }
     let mut rgba = vec![0; len];
-    menu::background_pulse((next >> 32) as u32, aspect, menu::pulse_ticks(next), &mut rgba);
+    menu::background_pulse(
+        (next >> 32) as u32,
+        aspect,
+        menu::pulse_ticks(next),
+        &mut rgba,
+    );
     // JNI bytes preserve the exact unsigned RGBA bit pattern.
     let bytes: Vec<i8> = rgba.into_iter().map(|v| v as i8).collect();
     if env.set_byte_array_region(&output, 0, &bytes).is_err() {
@@ -82,4 +87,16 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_WolfT
     released: jint,
 ) -> jboolean {
     menu::release(pressed, released) as jboolean
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_WolfTitleBridge_nativeSkinRow(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    primary: jboolean,
+    pressed: jboolean,
+    hovered: jboolean,
+) -> jint {
+    menu::skin_row(primary != 0, pressed != 0, hovered != 0)
 }

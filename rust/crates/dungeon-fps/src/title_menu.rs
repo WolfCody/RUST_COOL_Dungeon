@@ -4,7 +4,7 @@ pub const WIDTH: usize = 240;
 pub const HEIGHT: usize = 112;
 pub const SKIN_W: usize = 96;
 pub const SKIN_H: usize = 128;
-pub const BOXES: usize = 13;
+pub const BOXES: usize = 14;
 pub const TICK_US: u32 = 125_000;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -18,7 +18,7 @@ impl Rect {
 }
 
 /// ABI: enter, FPS, rankings, journal, settings, releases, about, lab,
-/// exit, hide, badges, heading, version. All coordinates in logical pixels.
+/// exit, hide, badges, heading, version, new hero. Logical pixels.
 pub fn layout(size: [f32; 2], insets: [f32; 4]) -> Option<[Rect; BOXES]> {
     let [w, h] = size;
     if !w.is_finite()
@@ -50,37 +50,49 @@ pub fn layout(size: [f32; 2], insets: [f32; 4]) -> Option<[Rect; BOXES]> {
             [0.69, 0.315, 0.285, 0.125],
             [0.025, 0.035, 0.61, 0.25],
             [0.43, 0.92, 0.24, 0.06],
+            [0.025, 0.35, 0.38, 0.14],
         ]
     } else {
         [
-            [0.05, 0.20, 0.90, 0.15],
-            [0.05, 0.37, 0.60, 0.11],
-            [0.05, 0.50, 0.43, 0.10],
-            [0.52, 0.50, 0.43, 0.10],
-            [0.52, 0.62, 0.43, 0.10],
-            [0.05, 0.74, 0.43, 0.10],
-            [0.52, 0.74, 0.43, 0.10],
-            [0.68, 0.37, 0.27, 0.11],
-            [0.52, 0.86, 0.43, 0.09],
-            [0.05, 0.86, 0.43, 0.09],
-            [0.05, 0.62, 0.43, 0.10],
+            [0.05, 0.19, 0.90, 0.12],
+            [0.05, 0.33, 0.60, 0.09],
+            [0.05, 0.55, 0.43, 0.09],
+            [0.52, 0.55, 0.43, 0.09],
+            [0.52, 0.66, 0.43, 0.09],
+            [0.05, 0.77, 0.43, 0.09],
+            [0.52, 0.77, 0.43, 0.09],
+            [0.68, 0.33, 0.27, 0.09],
+            [0.52, 0.88, 0.43, 0.075],
+            [0.05, 0.88, 0.43, 0.075],
+            [0.05, 0.66, 0.43, 0.09],
             [0.05, 0.025, 0.90, 0.15],
-            [0.05, 0.955, 0.90, 0.04],
+            [0.05, 0.96, 0.90, 0.035],
+            [0.05, 0.44, 0.90, 0.09],
         ]
     };
     Some(rects.map(|[x, y, rw, rh]| Rect([l + x * sw, t + y * sh, rw * sw, rh * sh])))
 }
 
 pub fn hit(boxes: &[Rect; BOXES], x: f32, y: f32) -> Option<usize> {
-    boxes[..11].iter().position(|rect| rect.contains(x, y))
+    boxes.iter().enumerate().find_map(|(i, rect)| {
+        (is_action(i as i32) && rect.contains(x, y)).then_some(i)
+    })
 }
 
 /// A press must be released on the same action. No stale click on cancellation.
 pub fn release(pressed: i32, released: i32) -> bool {
-    (0..11).contains(&pressed) && pressed == released
+    is_action(pressed) && pressed == released
 }
 
-/// Stateless clock: lower 32 bits are elapsed remainder, upper bits frame.
+fn is_action(action: i32) -> bool {
+    (0..11).contains(&action) || action == 13
+}
+
+pub fn skin_row(primary: bool, pressed: bool, hovered: bool) -> i32 {
+    i32::from(primary) * 2 + i32::from(pressed || hovered)
+}
+
+/// Stateless clock: low 17 bits elapsed, next two pulse, upper 32 frame.
 pub fn advance(clock: u64, dt: f32) -> u64 {
     advance_pulse(clock, dt, false)
 }
@@ -92,8 +104,7 @@ pub fn advance_pulse(clock: u64, dt: f32, trigger: bool) -> u64 {
     } else {
         0.0
     };
-    let elapsed =
-        ((clock as u32) & 0x1ffff).min(TICK_US - 1) + (dt * 1_000_000.0).round() as u32;
+    let elapsed = ((clock as u32) & 0x1ffff).min(TICK_US - 1) + (dt * 1_000_000.0).round() as u32;
     let tick = (clock >> 32) as u32;
     let steps = elapsed / TICK_US;
     let pulse = if trigger {
@@ -255,7 +266,7 @@ mod tests {
                     let [x, y, w, h] = rect.0;
                     assert!(x >= insets[0] && y >= insets[1]);
                     assert!(x + w <= size[0] - insets[2] && y + h <= size[1] - insets[3]);
-                    if i < 11 {
+                    if is_action(i as i32) {
                         assert_eq!(hit(&boxes, x + w * 0.5, y + h * 0.5), Some(i));
                     }
                     for other in &boxes[i + 1..] {
@@ -278,6 +289,10 @@ mod tests {
         assert!(!release(0, 1));
         assert!(!release(0, -1));
         assert!(!release(-1, -1));
+        assert!(release(13, 13));
+        assert!(!release(11, 11));
+        assert_eq!(skin_row(true, true, false), 3);
+        assert_eq!(skin_row(false, false, true), 1);
         let pressed = advance_pulse(0, 0.0, true);
         assert_eq!(pulse_ticks(pressed), 2);
         assert_eq!(pulse_ticks(advance(pressed, 0.125)), 1);
