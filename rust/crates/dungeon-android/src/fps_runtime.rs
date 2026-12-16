@@ -2571,6 +2571,7 @@ impl AndroidFpsSession {
             self.pending_shelf = None;
             self.pending_look_x = 0.0;
             self.pending_look_y = 0.0;
+            self.manual_lean_target = 0.0;
             FrameControls {
                 move_forward: 0.0,
                 move_right: 0.0,
@@ -5293,7 +5294,12 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             return -1;
         }
     };
-    session.manual_lean_target = lean_axis.clamp(-1.0, 1.0);
+    let asleep = session.runtime.lullaby_timers()[1] > 0.0;
+    session.manual_lean_target = if asleep {
+        0.0
+    } else {
+        lean_axis.clamp(-1.0, 1.0)
+    };
     if let Err(error) = session.step_with_defense(
         f64::from(frame_seconds),
         controls,
@@ -5309,7 +5315,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         throw_argument(&mut env, error);
         return -1;
     }
-    if weapon_switch_pressed != 0 {
+    if weapon_switch_pressed != 0 && !asleep {
         session.switch_weapon();
     }
 

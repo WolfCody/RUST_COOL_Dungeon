@@ -3228,6 +3228,7 @@ public final class RustFpsScene extends PixelScene {
         boolean flashlightToggle = controlsAvailable && !inventoryOpen && !radioShopOpen
                 && (flashlightTogglePressed || Gdx.input.isKeyJustPressed(Input.Keys.F));
         boolean interactionRequested = controlsAvailable && !inventoryOpen && !radioShopOpen
+                && !playerAsleep()
                 && (interactPressed || Gdx.input.isKeyJustPressed(Input.Keys.G)
                 || Gdx.input.isKeyJustPressed(Input.Keys.ENTER));
         interactPressed = false;
@@ -3242,9 +3243,9 @@ public final class RustFpsScene extends PixelScene {
         }
         boolean fire = fireAllowed && bridge.state()[RustFpsBridge.LIFT_ACTION] < 2f
                 && fireInput.active(Gdx.input.isKeyPressed(Input.Keys.SPACE));
-        boolean reload = tacticalScrollToken == 0 && controlsAvailable && !inventoryOpen && !radioShopOpen
+        boolean reload = tacticalScrollToken == 0 && fireAllowed
                 && (reloadPressed || Gdx.input.isKeyJustPressed(Input.Keys.R));
-        boolean weaponSwitch = tacticalScrollToken == 0 && controlsAvailable && !inventoryOpen && !radioShopOpen
+        boolean weaponSwitch = tacticalScrollToken == 0 && fireAllowed
                 && (weaponSwitchPressed || Gdx.input.isKeyJustPressed(Input.Keys.T));
         boolean leanLeft = !inventoryOpen && !radioShopOpen
                 && (leanLeftHeld || Gdx.input.isKeyPressed(Input.Keys.Z));
@@ -3461,6 +3462,7 @@ public final class RustFpsScene extends PixelScene {
                 }
 
                 if (interactionRequested && Dungeon.hero.isAlive()
+                        && state[RustFpsBridge.LULLABY_SLEEP_SECONDS] == 0f
                         && state[RustFpsBridge.PLAYER_GROUNDED] > 0.5f) {
                     FpsInteractionTarget target = currentInteractionTarget(state);
                     if (target != null && performFpsInteraction(target)) {
