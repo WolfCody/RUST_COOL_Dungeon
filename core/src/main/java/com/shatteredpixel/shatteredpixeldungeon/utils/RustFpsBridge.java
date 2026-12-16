@@ -509,8 +509,9 @@ public final class RustFpsBridge implements AutoCloseable {
     }
 
     public static final int LEGACY_REALTIME_STATUS_WORDS = 21;
-    // Original status, lullaby, five potion timers, blindness, two recharge words, exotic stamina, aquatic budget/phase.
-    public static final int REALTIME_STATUS_WORDS = LEGACY_REALTIME_STATUS_WORDS + 1 + 5 + 1 + 2 + 1 + 2;
+    // Original status, lullaby, potion timers, blindness, wand recharge, stamina and aquatic budget.
+    public static final int ARTIFACT_RECHARGE_START = LEGACY_REALTIME_STATUS_WORDS + 1 + 5 + 1 + 2 + 1 + 2;
+    public static final int REALTIME_STATUS_WORDS = ARTIFACT_RECHARGE_START + 2;
 
     public long[] realtimeStatus() {
         requireOpen();

@@ -485,13 +485,13 @@ struct PendingDrink {
 
 /// Wand charge credits, deliberately separate from the firearm inventory.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct WandRecharge {
+struct ChargePulseClock {
     until_pulse: f64,
     pulses_left: u8,
     earned: u8,
 }
 
-impl WandRecharge {
+impl ChargePulseClock {
     fn refresh(&mut self) {
         if self.pulses_left == 0 {
             self.until_pulse = 1.0;
@@ -589,7 +589,8 @@ pub struct FpsRuntime {
     mirrors: [Option<crate::mirror::Image>; crate::mirror::COUNT],
     player_blindness_remaining: f32,
     potion_timers: [f64; PotionTimer::COUNT],
-    wand_recharge: WandRecharge,
+    wand_recharge: ChargePulseClock,
+    artifact_recharge: ChargePulseClock,
 }
 
 impl Clone for FpsRuntime {
@@ -640,6 +641,7 @@ impl FpsRuntime {
             player_blindness_remaining: self.player_blindness_remaining,
             potion_timers: self.potion_timers,
             wand_recharge: self.wand_recharge,
+            artifact_recharge: self.artifact_recharge,
         }
     }
 
@@ -701,7 +703,8 @@ impl FpsRuntime {
             mirrors: [None; crate::mirror::COUNT],
             player_blindness_remaining: 0.0,
             potion_timers: [0.0; PotionTimer::COUNT],
-            wand_recharge: WandRecharge::default(),
+            wand_recharge: ChargePulseClock::default(),
+            artifact_recharge: ChargePulseClock::default(),
         })
     }
 
@@ -908,7 +911,8 @@ impl FpsRuntime {
             self.exotic_stamina_remaining = 0.0;
             self.aquatic_budget = 0;
             self.aquatic_fraction = 0.0;
-            self.wand_recharge = WandRecharge::default();
+            self.wand_recharge = ChargePulseClock::default();
+            self.artifact_recharge = ChargePulseClock::default();
             self.cancel_uncommitted_cast();
         }
         for (enemy, (position, hp, alive)) in self.enemies.iter_mut().zip(enemies.iter().copied()) {
@@ -1436,6 +1440,11 @@ impl FpsRuntime {
         self.wand_recharge.poll()
     }
 
+    /// Drain native one-turn artifact charge pulses, independent of wands.
+    pub fn poll_artifact_recharge(&mut self) -> i32 {
+        self.artifact_recharge.poll()
+    }
+
     /// A committed receipt survives catch-up frames until the campaign owner
     /// acknowledges it. Never clear this on a render read or player death.
     pub const fn scroll_receipt(&self) -> Option<ScrollReceipt> {
@@ -1789,7 +1798,8 @@ impl FpsRuntime {
     const BLINDNESS_EFFECT_SNAPSHOT_WORDS: usize = Self::POTION_EFFECT_SNAPSHOT_WORDS + 1;
     const WAND_EFFECT_SNAPSHOT_WORDS: usize = Self::BLINDNESS_EFFECT_SNAPSHOT_WORDS + 2;
     const STAMINA_EFFECT_SNAPSHOT_WORDS: usize = Self::WAND_EFFECT_SNAPSHOT_WORDS + 1;
-    pub const PLAYER_EFFECT_SNAPSHOT_WORDS: usize = Self::STAMINA_EFFECT_SNAPSHOT_WORDS + 2;
+    const AQUATIC_EFFECT_SNAPSHOT_WORDS: usize = Self::STAMINA_EFFECT_SNAPSHOT_WORDS + 2;
+    pub const PLAYER_EFFECT_SNAPSHOT_WORDS: usize = Self::AQUATIC_EFFECT_SNAPSHOT_WORDS + 2;
 
     pub fn player_effect_snapshot(&self) -> [u64; Self::PLAYER_EFFECT_SNAPSHOT_WORDS] {
         let mut words = [0; Self::PLAYER_EFFECT_SNAPSHOT_WORDS];
@@ -1805,6 +1815,8 @@ impl FpsRuntime {
         words[Self::WAND_EFFECT_SNAPSHOT_WORDS] = self.exotic_stamina_remaining.to_bits();
         words[Self::STAMINA_EFFECT_SNAPSHOT_WORDS] = self.aquatic_budget as u64;
         words[Self::STAMINA_EFFECT_SNAPSHOT_WORDS + 1] = self.aquatic_fraction.to_bits();
+        words[Self::AQUATIC_EFFECT_SNAPSHOT_WORDS..]
+            .copy_from_slice(&self.artifact_recharge.snapshot());
         words
     }
 
@@ -1816,6 +1828,7 @@ impl FpsRuntime {
             || len == Self::BLINDNESS_EFFECT_SNAPSHOT_WORDS
             || len == Self::WAND_EFFECT_SNAPSHOT_WORDS
             || len == Self::STAMINA_EFFECT_SNAPSHOT_WORDS
+            || len == Self::AQUATIC_EFFECT_SNAPSHOT_WORDS
             || len == Self::PLAYER_EFFECT_SNAPSHOT_WORDS
     }
 
@@ -1851,12 +1864,12 @@ impl FpsRuntime {
             0.0
         };
         let recharge = if len >= Self::WAND_EFFECT_SNAPSHOT_WORDS {
-            WandRecharge::restore(
+            ChargePulseClock::restore(
                 &words[Self::BLINDNESS_EFFECT_SNAPSHOT_WORDS..Self::WAND_EFFECT_SNAPSHOT_WORDS],
             )
             .ok_or(StatusError::InvalidSnapshot)?
         } else {
-            WandRecharge::default()
+            ChargePulseClock::default()
         };
         let exotic_stamina = if len >= Self::STAMINA_EFFECT_SNAPSHOT_WORDS {
             let seconds = f64::from_bits(words[Self::WAND_EFFECT_SNAPSHOT_WORDS]);
@@ -1867,7 +1880,7 @@ impl FpsRuntime {
         } else {
             0.0
         };
-        let (aquatic_budget, aquatic_fraction) = if len == Self::PLAYER_EFFECT_SNAPSHOT_WORDS {
+        let (aquatic_budget, aquatic_fraction) = if len >= Self::AQUATIC_EFFECT_SNAPSHOT_WORDS {
             let budget = i32::try_from(words[Self::STAMINA_EFFECT_SNAPSHOT_WORDS])
                 .map_err(|_| StatusError::InvalidSnapshot)?;
             let phase = f64::from_bits(words[Self::STAMINA_EFFECT_SNAPSHOT_WORDS + 1]);
@@ -1877,6 +1890,12 @@ impl FpsRuntime {
             (budget, phase)
         } else {
             (0, 0.0)
+        };
+        let artifact_recharge = if len == Self::PLAYER_EFFECT_SNAPSHOT_WORDS {
+            ChargePulseClock::restore(&words[Self::AQUATIC_EFFECT_SNAPSHOT_WORDS..])
+                .ok_or(StatusError::InvalidSnapshot)?
+        } else {
+            ChargePulseClock::default()
         };
         let status = words[..status_len]
             .try_into()
@@ -1890,6 +1909,7 @@ impl FpsRuntime {
             self.aquatic_fraction = aquatic_fraction;
             self.player_blindness_remaining = blindness;
             self.wand_recharge = recharge;
+            self.artifact_recharge = artifact_recharge;
         }
         Ok(())
     }
@@ -2153,6 +2173,7 @@ impl FpsRuntime {
             enemy.amok.advance(input.delta_seconds);
         }
         self.wand_recharge.advance(input.delta_seconds);
+        self.artifact_recharge.advance(input.delta_seconds);
         self.scanner_remaining = (self.scanner_remaining - f64::from(input.delta_seconds)).max(0.0);
         // Keep controls blocked for the entire tick in which sleep expires.
         let was_asleep = self.incapacitated();
@@ -2173,7 +2194,8 @@ impl FpsRuntime {
             self.exotic_stamina_remaining = 0.0;
             self.aquatic_budget = 0;
             self.aquatic_fraction = 0.0;
-            self.wand_recharge = WandRecharge::default();
+            self.wand_recharge = ChargePulseClock::default();
+            self.artifact_recharge = ChargePulseClock::default();
             self.cancel_uncommitted_cast();
         } else if let Some(fx) = &mut self.rune_fx {
             rune_cast_marker = fx
@@ -2904,7 +2926,8 @@ impl FpsRuntime {
             self.exotic_stamina_remaining = 0.0;
             self.aquatic_budget = 0;
             self.aquatic_fraction = 0.0;
-            self.wand_recharge = WandRecharge::default();
+            self.wand_recharge = ChargePulseClock::default();
+            self.artifact_recharge = ChargePulseClock::default();
             self.parry = parry::Parry::default();
             self.cancel_uncommitted_cast();
         }
@@ -3336,8 +3359,39 @@ mod tests {
     }
 
     #[test]
+    fn artifact_charge_clock_restores_separately_from_wand_and_legacy_packets() {
+        let mut source = runtime(Vec2::new(2.0, 2.0));
+        source.aquatic_budget = 17;
+        source.aquatic_fraction = 0.25;
+        source.artifact_recharge.refresh();
+        source.artifact_recharge.advance(1.75);
+        let words = source.player_effect_snapshot();
+        let mut restored = runtime(Vec2::new(2.0, 2.0));
+        restored.restore_player_effect_snapshot(&words).unwrap();
+        assert_eq!(restored.aquatic_budget, 17);
+        assert_eq!(restored.aquatic_fraction, 0.25);
+        assert_eq!(restored.poll_artifact_recharge(), 1);
+        assert_eq!(restored.poll_artifact_recharge(), 0);
+        assert_eq!(restored.poll_wand_recharge(), -1);
+        restored.artifact_recharge.advance(0.25);
+        assert_eq!(restored.poll_artifact_recharge(), 1);
+        let mut corrupt = words;
+        corrupt[corrupt.len() - 2] = f64::NAN.to_bits();
+        assert!(restored.restore_player_effect_snapshot(&corrupt).is_err());
+        restored
+            .restore_player_effect_snapshot(&words[..FpsRuntime::AQUATIC_EFFECT_SNAPSHOT_WORDS])
+            .unwrap();
+        assert_eq!(restored.aquatic_budget, 17);
+        assert_eq!(restored.poll_artifact_recharge(), -1);
+        restored
+            .restore_player_effect_snapshot(&words[..FpsRuntime::STAMINA_EFFECT_SNAPSHOT_WORDS])
+            .unwrap();
+        assert_eq!(restored.poll_artifact_recharge(), -1);
+    }
+
+    #[test]
     fn wand_recharge_has_30_lossless_quarter_charge_pulses_and_does_not_stack() {
-        let mut timer = super::WandRecharge::default();
+        let mut timer = super::ChargePulseClock::default();
         assert_eq!(timer.poll(), -1);
         timer.refresh();
         timer.advance(0.75);

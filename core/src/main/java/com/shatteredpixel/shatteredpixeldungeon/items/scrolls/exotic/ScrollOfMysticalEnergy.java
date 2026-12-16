@@ -35,6 +35,13 @@ public class ScrollOfMysticalEnergy extends ExoticScroll {
 		icon = ItemSpriteSheet.Icons.SCROLL_MYSTENRG;
 	}
 	
+	/** Appearance only: the exotic atlas row sharing the saved recharge rune. */
+	public int fpsMysticalVisualLabel() {
+		if (anonymous || handler == null) return -1;
+		int label = handler.fpsAppearanceForClass(exoToReg.get(getClass()));
+		return label < 0 ? -1 : 12 + label;
+	}
+
 	@Override
 	public void doRead() {
 

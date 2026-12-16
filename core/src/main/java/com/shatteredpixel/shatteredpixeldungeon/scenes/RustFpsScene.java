@@ -30,6 +30,7 @@ import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfDiv
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfPassage;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfForesight;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Foresight;
+import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfMysticalEnergy;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.items.Generator;
@@ -48,6 +49,7 @@ import com.shatteredpixel.shatteredpixeldungeon.items.KindOfWeapon;
 import com.shatteredpixel.shatteredpixeldungeon.items.KindofMisc;
 import com.shatteredpixel.shatteredpixeldungeon.items.armor.Armor;
 import com.shatteredpixel.shatteredpixeldungeon.GamesInProgress;
+import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.ArtifactRecharge;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Buff;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Cripple;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Degrade;
@@ -336,6 +338,7 @@ public final class RustFpsScene extends PixelScene {
     private int pendingPassageDepth = -1;
     private static final int EXOTIC_PASSAGE = 3;
     private static final int RECEIPT_PASSAGE_DESTINATION = 8;
+    private boolean artifactRechargeActive;
     private Item tacticalScrollSource;
     private Item tacticalScrollTarget;
     private TormentedSpirit tacticalSpiritTarget;
@@ -905,6 +908,7 @@ public final class RustFpsScene extends PixelScene {
         if (resumedAlchemy) {
             restoreAlchemyPause(paused);
             wandRechargeActive = live && activeLevelSnapshot != null;
+            artifactRechargeActive = live && activeLevelSnapshot != null;
         } else {
             if (paused != null) {
                 paused.close();
@@ -921,6 +925,8 @@ public final class RustFpsScene extends PixelScene {
                 Dungeon.hero.fpsRealtimeStatus(null);
             }
             wandRechargeActive = live && activeLevelSnapshot != null;
+            artifactRechargeActive = live && activeLevelSnapshot != null;
+            if (artifactRechargeActive && activeLevelSnapshot.isCurrentFloor()) take2DArtifactRecharge();
             if (live && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
                     && Dungeon.level instanceof SewerLevel && Dungeon.branch == 0 && Dungeon.depth <= 4) {
                 if (!bridge.restoreFractureData(Dungeon.level.fpsFractureData())) {
@@ -1156,6 +1162,7 @@ public final class RustFpsScene extends PixelScene {
         if (item instanceof ScrollOfDivination) return 1;
         if (item instanceof ScrollOfForesight) return 2;
         if (item instanceof ScrollOfPassage) return EXOTIC_PASSAGE;
+        if (item instanceof ScrollOfMysticalEnergy) return 4;
         return 0;
     }
 
@@ -1561,6 +1568,55 @@ public final class RustFpsScene extends PixelScene {
         }
     }
 
+    private void pumpArtifactRecharge() {
+        if (!artifactRechargeActive || bridge == null) return;
+        int pulses = bridge.tacticalScroll(0, 9);
+        if (pulses < 0) {
+            artifactRechargeActive = false;
+        } else if (Dungeon.hero != null && Dungeon.hero.isAlive()) {
+            // A full vanilla charge callback per pulse: artifacts can react
+            // nonlinearly to threshold crossings rather than to one bulk gain.
+            for (int i = 0; i < pulses; i++) ArtifactRecharge.chargeArtifacts(Dungeon.hero, 1f);
+        }
+    }
+
+    private void take2DArtifactRecharge() {
+        Hero hero = Dungeon.hero;
+        ArtifactRecharge buff = hero == null ? null : hero.buff(ArtifactRecharge.class);
+        if (buff == null || buff.ignoreHornOfPlenty) return;
+        float turns = buff.left();
+        // Effects unrelated to this standard 30-turn cadence stay parked with 2D.
+        if (turns < 1f || turns > 30f || turns != (int) turns) return;
+        long[] words = bridge.realtimeStatus();
+        if (words == null) return;
+        int start = RustFpsBridge.ARTIFACT_RECHARGE_START;
+        long nativeTurns = words[start + 1] & 255L;
+        if (nativeTurns == 0) words[start] = Double.doubleToLongBits(1d);
+        words[start + 1] = (words[start + 1] & ~255L) | Math.max(nativeTurns, (int) turns);
+        if (bridge.restoreRealtimeStatus(words)) {
+            buff.detach();
+            artifactRechargeActive = true;
+        }
+    }
+
+    private void returnArtifactRechargeTo2D() {
+        if (bridge == null || !live || activeLevelSnapshot == null
+                || !activeLevelSnapshot.isCurrentFloor() || Dungeon.hero == null
+                || !Dungeon.hero.isAlive()) return;
+        pumpArtifactRecharge();
+        long[] words = bridge.realtimeStatus();
+        if (words == null) return;
+        int start = RustFpsBridge.ARTIFACT_RECHARGE_START;
+        int remainingTurns = (int) (words[start + 1] & 255L);
+        if (remainingTurns == 0) return;
+        words[start] = 0;
+        words[start + 1] = 0;
+        if (bridge.restoreRealtimeStatus(words)) {
+            Buff.affect(Dungeon.hero, ArtifactRecharge.class).set(remainingTurns).ignoreHornOfPlenty = false;
+            artifactRechargeActive = false;
+        }
+    }
+
     private void finishTacticalScroll() {
         if (tacticalScrollToken == 0 || bridge == null) return;
         int status = bridge.tacticalScroll(tacticalScrollToken, 0);
@@ -1625,6 +1681,11 @@ public final class RustFpsScene extends PixelScene {
                         showFpsHudFeedback(count > 0
                                 ? "DIVINATION / " + count + " ITEM TYPES REVEALED"
                                 : "DIVINATION / NO UNKNOWN TYPES");
+                    } else if (source instanceof ScrollOfMysticalEnergy) {
+                        revealTacticalItem(source);
+                        artifactRechargeActive = true;
+                        com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.CHARGEUP);
+                        showFpsHudFeedback("ARTIFACTS / RECHARGING");
                     } else if (source instanceof ScrollOfForesight) {
                         ((ScrollOfForesight)source).applyForFps(Dungeon.hero);
                         lastForesightCell = Dungeon.hero.pos;
@@ -3406,6 +3467,8 @@ public final class RustFpsScene extends PixelScene {
                 || (bridge != null && bridge.throwVisible()))) return;
         if (drivingSurfaceCar) stopSurfaceDrive(false);
         clearInputState();
+        finishTacticalScroll();
+        returnArtifactRechargeTo2D();
         syncCampaignStateBack();
         RustGameModeBridge.leaveFpsMode();
         if (activeLevelSnapshot != null) {
@@ -3586,6 +3649,7 @@ public final class RustFpsScene extends PixelScene {
             advanceForesight((int)bridge.state()[RustFpsBridge.FIXED_STEPS]);
             finishTacticalScroll();
             pumpWandRecharge();
+            pumpArtifactRecharge();
             if (pendingPassageDepth != -1 && handoffPendingPassage()) return;
             float[] state = bridge.state();
             if (bridge.pollThrowSound()) {
@@ -6188,6 +6252,7 @@ public final class RustFpsScene extends PixelScene {
         if (bridge != null && tacticalScrollToken != 0) {
             finishTacticalScroll();
             pumpWandRecharge();
+            pumpArtifactRecharge();
             if (tacticalScrollToken != 0) bridge.tacticalScroll(tacticalScrollToken, 2);
         }
         clearTacticalScroll();

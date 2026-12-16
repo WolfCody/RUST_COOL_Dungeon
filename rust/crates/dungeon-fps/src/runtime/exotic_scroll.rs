@@ -8,6 +8,7 @@ pub enum ExoticScrollKind {
     Divination = 1,
     Foresight = 2,
     Passage = 3,
+    MysticalEnergy = 4,
 }
 
 impl TryFrom<u8> for ExoticScrollKind {
@@ -18,6 +19,7 @@ impl TryFrom<u8> for ExoticScrollKind {
             1 => Ok(Self::Divination),
             2 => Ok(Self::Foresight),
             3 => Ok(Self::Passage),
+            4 => Ok(Self::MysticalEnergy),
             _ => Err(UseError::Unsupported),
         }
     }
@@ -97,6 +99,9 @@ impl FpsRuntime {
             self.player_health
                 .status_effects_mut()
                 .clear(StatusKind::Invisibility);
+            if pending.kind == ExoticScrollKind::MysticalEnergy {
+                self.artifact_recharge.refresh();
+            }
             self.exotic_scroll_receipt = Some(ExoticScrollReceipt {
                 token: pending.reservation.token,
                 kind: pending.kind,
