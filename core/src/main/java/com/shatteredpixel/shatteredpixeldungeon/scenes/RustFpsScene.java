@@ -461,18 +461,18 @@ public final class RustFpsScene extends PixelScene {
         return enterFromCurrentLevel();
     }
 
+    static boolean isCampaignLandingFloor(Level level) {
+        return level != null && fpsLandingLevel == level;
+    }
+
     /** Called by the original one-shot Falling buff, never by a render timer. */
     public static void resumeAfterCampaignLanding(Hero hero) {
         final Level landing = fpsLandingLevel;
         if (landing == null || Dungeon.level != landing || hero != Dungeon.hero) return;
-        fpsLandingLevel = null;
-        if (hero.HP <= 0 || !hero.isAlive()) return;
-        Game.runOnRenderThread(new com.watabou.utils.Callback() {
-            @Override public void call() {
-                if (Dungeon.level == landing && Dungeon.hero == hero && hero.HP > 0
-                        && hero.isAlive() && GameScene.isGameSceneActive() && !Game.switchingScene()) {
-                    enterFromCurrentLevel();
-                }
+        Game.runOnRenderThread(() -> {
+            if (fpsLandingLevel == landing) {
+                fpsLandingLevel = null;
+                GameScene.finishFpsLanding(landing, hero);
             }
         });
     }
