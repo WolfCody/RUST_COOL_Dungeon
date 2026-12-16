@@ -2390,9 +2390,7 @@ mod tests {
         game.apply_status_effect(1, StatusKind::Haste, 5.0, 0, 1)
             .unwrap();
 
-        let idle = game
-            .step(input(STEP, false, &[], None), collision)
-            .unwrap();
+        let idle = game.step(input(STEP, false, &[], None), collision).unwrap();
         assert!(idle.weapon.shot.is_none());
         assert!(game
             .player_realtime_status()
@@ -2409,9 +2407,7 @@ mod tests {
             .is_active(StatusKind::Invisibility));
 
         // Even a miss reveals the operator; unrelated buffs are preserved.
-        let fired = game
-            .step(input(STEP, true, &[], None), collision)
-            .unwrap();
+        let fired = game.step(input(STEP, true, &[], None), collision).unwrap();
         assert!(fired.weapon.shot.is_some());
         assert!(!game
             .player_realtime_status()
