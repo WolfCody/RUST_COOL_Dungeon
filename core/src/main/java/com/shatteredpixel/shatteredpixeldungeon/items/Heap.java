@@ -113,6 +113,12 @@ public class Heap implements Bundlable {
 				&& ShatteredPixelDungeon.scene() instanceof GameScene;
 	}
 
+	/** Upper bound for the existing encounter; the FPS adapter reserves native actors first. */
+	public int possibleOpeningWraiths() {
+		if (type == Type.HEAP || type == Type.FOR_SALE) return 0;
+		return (type == Type.TOMB ? 4 : 0) + (haunted ? 1 : 0);
+	}
+
 	public void open( Hero hero ) {
 		switch (type) {
 		case TOMB:
@@ -129,7 +135,7 @@ public class Heap implements Bundlable {
 		
 		if (haunted){
 			if (Wraith.spawnAt( pos ) == null) {
-				if (hero.sprite != null) {
+				if (GameScene.isGameSceneActive() && hero.sprite != null) {
 					hero.sprite.emitter().burst(ShadowParticle.CURSE, 6);
 				}
 				hero.damage( hero.HP / 2, this );
