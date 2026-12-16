@@ -66,6 +66,8 @@ final class FpsHudLayout {
         final Rect grenade, reset, interact, parry, primary, secondary, feedback, tactical;
         final float[] theme;
         final Rect quickStrip;
+        final float[] clawPacket;
+        final Rect[] clawSlots;
         final boolean blade;
 
         private Controls(boolean blade) {
@@ -73,6 +75,8 @@ final class FpsHudLayout {
             tactical = blade ? new Rect(.612f, .735f, .116f, .122f) : TACTICAL;
             theme = blade ? DEFAULT_FIELD_THEME : CLAW_THEME;
             quickStrip = blade ? QUICK_SLOTS : CLAW_QUICK_SLOTS;
+            clawPacket = null;
+            clawSlots = null;
             // On a phone the two index fingers rest on the outside pads.
             // The heavy strike is one short move inwards from the sweep.
             parry = blade ? new Rect(.032f, .046f, .124f, .198f) : PARRY;
@@ -96,10 +100,18 @@ final class FpsHudLayout {
             reset = blade ? new Rect(.742f, .322f, .111f, .107f) : RESET_SHOP;
         }
 
-        private Controls(boolean blade, Rect[] rects, float[] theme, Rect quickStrip) {
+        private Controls(boolean blade, Rect[] rects, float[] theme, Rect quickStrip, float[] packet) {
             this.blade = blade;
             this.theme = theme;
             this.quickStrip = quickStrip;
+            this.clawPacket = packet;
+            clawSlots = packet == null ? null : new Rect[6];
+            if (clawSlots != null) {
+                for (int i = 0; i < clawSlots.length; i++) {
+                    int p = 84 + i * 4;
+                    clawSlots[i] = new Rect(packet[p], packet[p+1], packet[p+2], packet[p+3]);
+                }
+            }
             status = rects[0]; pack = rects[1]; exit = rects[2];
             leanLeft = rects[3]; leanRight = rects[4]; swap = rects[5];
             light = rects[6]; jump = rects[7]; grenade = rects[8];
@@ -118,7 +130,7 @@ final class FpsHudLayout {
 
     /** Validate the Rust packet once; retain the historical layout as fallback. */
     static Controls nativeOnFoot(boolean blade, float[] data) {
-        if (data == null || (data.length != 80 && data.length != 84)) return onFoot(blade);
+        if (data == null || (data.length != 80 && data.length != 84 && (blade || data.length != 112))) return onFoot(blade);
         for (float value : data) {
             if (!Float.isFinite(value) || value < 0f || value > 1f) return onFoot(blade);
         }
@@ -134,12 +146,18 @@ final class FpsHudLayout {
         float[] theme = new float[16];
         System.arraycopy(data, 64, theme, 0, theme.length);
         Rect strip = QUICK_SLOTS;
-        if (data.length == 84) {
+        if (data.length >= 84) {
             if (data[82] <= 0 || data[83] <= 0 || data[80] + data[82] > 1f
                     || data[81] + data[83] > 1f) return onFoot(blade);
             strip = new Rect(data[80], data[81], data[82], data[83]);
         }
-        return new Controls(blade, rects, theme, strip);
+        if (data.length == 112) {
+            for (int p = 84; p < 112; p += 4) {
+                if (data[p+2] <= 0 || data[p+3] <= 0 || data[p] + data[p+2] > 1.000001f
+                        || data[p+1] + data[p+3] > 1.000001f) return onFoot(blade);
+            }
+        }
+        return new Controls(blade, rects, theme, strip, data.length == 112 ? data : null);
     }
 
     static final Rect DEATH = new Rect(0.315f, 0.365f, 0.370f, 0.283f);
