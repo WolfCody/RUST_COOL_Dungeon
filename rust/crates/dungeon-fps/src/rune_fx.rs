@@ -8,10 +8,10 @@ pub const PAPER_HEIGHT: usize = 14;
 pub const PAPER_CELLS: usize = PAPER_WIDTH * PAPER_HEIGHT;
 pub const MAX_ASH: usize = 24;
 const IGNITE: f64 = 0.10;
-const CAST: f64 = 0.25;
-const BURN_END: f64 = 0.65;
-const BURN_START: f64 = 0.35;
-const END: f64 = 1.10;
+const CAST: f64 = 0.45;
+const BURN_END: f64 = 0.85;
+const BURN_START: f64 = 0.55;
+const END: f64 = 1.30;
 
 // Extracted from sprites/items.png (blob f30c6d13d718758cbdb9b09b8099eccf997a5434), ordinary
 // and exotic scroll rows, in ItemSpriteSheet label order. Bits mark rune ink.
@@ -312,13 +312,25 @@ mod tests {
     fn cast_marker_fires_once_even_across_large_steps() {
         let mut fx = RuneFx::new(7, RuneTint::Violet);
         assert_eq!(fx.phase(), RunePhase::Unfold);
-        assert!(!fx.advance(0.125).unwrap());
+        assert!(!fx.advance(0.25).unwrap());
         assert_eq!(fx.phase(), RunePhase::Ignite);
-        assert!(fx.advance(0.125).unwrap());
+        assert!(fx.advance(0.25).unwrap());
         assert_eq!(fx.phase(), RunePhase::Burn);
         assert!(!fx.advance(10.0).unwrap());
         assert_eq!(fx.phase(), RunePhase::Finished);
         assert!(!fx.advance(1.0).unwrap());
+    }
+
+    #[test]
+    fn cast_marker_occurs_at_tick_54_on_the_120_hz_clock() {
+        let mut fx = RuneFx::new(7, RuneTint::Gold);
+        for _ in 0..53 {
+            assert!(!fx.advance(1.0 / 120.0).unwrap());
+        }
+        assert_eq!(fx.phase(), RunePhase::Ignite);
+        assert!(fx.advance(1.0 / 120.0).unwrap());
+        assert_eq!(fx.phase(), RunePhase::Burn);
+        assert!(!fx.advance(1.0 / 120.0).unwrap());
     }
 
     #[test]
@@ -362,7 +374,7 @@ mod tests {
             paper_alpha: 1.0,
             ..RuneCell::default()
         }; PAPER_CELLS];
-        fx.advance(0.75).unwrap();
+        fx.advance(0.9).unwrap();
         fx.paper(&mut paper);
         assert_eq!(paper, [RuneCell::default(); PAPER_CELLS]);
 
@@ -379,10 +391,10 @@ mod tests {
         let mut cells = [RuneCell::default(); PAPER_CELLS];
         fx.paper(&mut cells);
         assert!(cells.iter().all(|cell| cell.rune_glow == 0.0));
-        assert!(fx.advance(0.25).unwrap());
+        assert!(fx.advance(0.5).unwrap());
         fx.paper(&mut cells);
         assert!(cells.iter().all(|cell| cell.paper_alpha == 1.0));
-        assert!(!fx.advance(0.09).unwrap());
+        assert!(!fx.advance(0.04).unwrap());
         fx.paper(&mut cells);
         assert!(cells.iter().all(|cell| cell.paper_alpha == 1.0));
         for (index, cell) in cells.iter().enumerate() {
@@ -400,7 +412,7 @@ mod tests {
         let mut cells = [RuneCell::default(); PAPER_CELLS];
         let mut last = [1.0; PAPER_CELLS];
         let mut ash = [AshParticle::default(); MAX_ASH];
-        for _ in 0..150 {
+        for _ in 0..180 {
             fx.advance(1.0 / 120.0).unwrap();
             fx.paper(&mut cells);
             for (i, cell) in cells.iter().enumerate() {
@@ -419,7 +431,7 @@ mod tests {
         let mut fx = RuneFx::new(19, RuneTint::Gold);
         let mut cells = [RuneCell::default(); PAPER_CELLS];
         let mut ash = [AshParticle::default(); MAX_ASH];
-        for _ in 0..132 {
+        for _ in 0..160 {
             fx.advance(1.0 / 120.0).unwrap();
             fx.paper(&mut cells);
             fx.ash(&mut ash);
@@ -437,8 +449,8 @@ mod tests {
     fn deterministic_snapshot_and_invalid_delta_are_safe() {
         let mut a = RuneFx::new(8, RuneTint::Azure);
         let mut b = a;
-        a.advance(0.5).unwrap();
-        for _ in 0..4 {
+        a.advance(0.75).unwrap();
+        for _ in 0..6 {
             b.advance(0.125).unwrap();
         }
         assert_eq!(a, b);

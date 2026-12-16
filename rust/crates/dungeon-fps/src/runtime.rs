@@ -2065,7 +2065,7 @@ mod tests {
             enemy_id: 7,
             ..FpsEnemySense::default()
         }];
-        for _ in 0..29 {
+        for _ in 0..53 {
             game.step(input(STEP, false, &senses, None), collision)
                 .unwrap();
             assert!(game.scroll_receipt().is_none());
@@ -2123,7 +2123,7 @@ mod tests {
                 player_visible: true,
                 ..FpsEnemySense::default()
             }];
-            for _ in 0..29 {
+            for _ in 0..53 {
                 game.step(input(STEP, false, &senses, None), collision)
                     .unwrap();
                 assert!(game.scroll_receipt().is_none());
@@ -2297,7 +2297,7 @@ mod tests {
             .is_err());
         assert_eq!(game.rune_fx(), before);
         let mut markers = 0;
-        for _ in 0..150 {
+        for _ in 0..180 {
             let frame = game
                 .step(input(STEP, false, &senses, None), collision)
                 .unwrap();
