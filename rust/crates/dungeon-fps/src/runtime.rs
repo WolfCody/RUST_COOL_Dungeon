@@ -2652,6 +2652,35 @@ mod tests {
     }
 
     #[test]
+    fn berserk_swing_breaks_invisibility_but_drawing_it_does_not() {
+        let mut game = runtime(Vec2::new(18.0, 18.0));
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        game.apply_status_effect(1, StatusKind::Invisibility, 5.0, 0, 1)
+            .unwrap();
+        game.apply_status_effect(1, StatusKind::Haste, 5.0, 0, 1)
+            .unwrap();
+        game.equip_berserk(true);
+        game.step(input(STEP, false, &[], None), collision).unwrap();
+        assert!(game
+            .player_realtime_status()
+            .is_active(StatusKind::Invisibility));
+
+        for _ in 0..120 {
+            let frame = game.step(input(STEP, true, &[], None), collision).unwrap();
+            assert!(frame.weapon.shot.is_none());
+            if game.blade_event() == Some(BladeEvent::Sweep) {
+                assert!(!game
+                    .player_realtime_status()
+                    .is_active(StatusKind::Invisibility));
+                assert!(game.player_realtime_status().is_active(StatusKind::Haste));
+                return;
+            }
+        }
+        panic!("no committed sweep in one second");
+    }
+
+    #[test]
     fn realtime_haste_increases_full_axis_speed() {
         let mut normal = runtime(Vec2::new(18.0, 18.0));
         let mut hasted = normal.clone();
