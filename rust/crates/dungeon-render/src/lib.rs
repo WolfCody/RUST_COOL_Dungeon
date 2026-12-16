@@ -13,5 +13,6 @@ pub mod fracture_debris;
 pub mod projection;
 pub mod raycast;
 pub mod surface_lighting;
+pub mod title_menu;
 pub mod viewmodel;
 pub mod world_mesh;

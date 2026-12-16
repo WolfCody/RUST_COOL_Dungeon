@@ -54,6 +54,7 @@ import com.watabou.utils.ColorMath;
 import com.watabou.utils.DeviceCompat;
 import com.watabou.utils.GameMath;
 import com.watabou.utils.RectF;
+import com.watabou.utils.PlatformSupport;
 
 public class TitleScene extends PixelScene {
 
@@ -88,6 +89,21 @@ public class TitleScene extends PixelScene {
 				false);
 
 		uiCamera.visible = false;
+
+		// The legacy title is retained only as a fallback for older native builds.
+		RectF safe = Game.platform.getSafeInsets(PlatformSupport.INSET_ALL).scale(1f / defaultZoom);
+		WolfTitleMenu terminal = WolfTitleMenu.create(safe);
+		if (terminal != null) {
+			add(terminal);
+			Dungeon.daily = Dungeon.dailyReplay = false;
+			Badges.loadGlobal();
+			if (Badges.isUnlocked(Badges.Badge.VICTORY) && !SPDSettings.victoryNagged()) {
+				SPDSettings.victoryNagged(true);
+				add(new WndVictoryCongrats());
+			}
+			fadeIn();
+			return;
+		}
 		
 		int w = Camera.main.width;
 		int h = Camera.main.height;

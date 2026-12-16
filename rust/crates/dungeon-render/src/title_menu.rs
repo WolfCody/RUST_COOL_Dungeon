@@ -1,0 +1,389 @@
+//! Isolated title-screen layout, input decisions, animation and low-resolution raster.
+pub const ACTIONS: usize = 12;
+pub const PACKET: usize = 65;
+pub const FRAME_MS: u32 = 100;
+pub const UPLOAD: u64 = 1 << 62;
+const INITIALIZED: u64 = 1 << 35;
+const VIEW: usize = 11;
+
+// Actions: play, FPS, rankings, journal, settings, updates, about, lab,
+// badges, exit, new run, hide/restore. Four noninteractive text bounds follow.
+pub fn layout(view: [f32; 6]) -> Option<[f32; PACKET]> {
+    let [w, h, l, t, r, b] = view;
+    if !view.iter().all(|v| v.is_finite() && *v >= 0.0) || w < 80.0 || h < 80.0 {
+        return None;
+    }
+    let l = l.min(w * 0.2);
+    let r = r.min(w * 0.2);
+    let t = t.min(h * 0.2);
+    let b = b.min(h * 0.2);
+    let sw = w - l - r;
+    let sh = h - t - b;
+    let safe = [l / w, t / h, sw / w, sh / h];
+    let mut boxes = [[0.0; 4]; 16];
+    if sw >= sh {
+        boxes[0] = [0.035, 0.41, 0.34, 0.18];
+        boxes[1] = [0.035, 0.615, 0.34, 0.12];
+        boxes[10] = [0.035, 0.76, 0.34, 0.12];
+        for (row, id) in [2, 3, 8, 4].into_iter().enumerate() {
+            boxes[id] = [0.645, 0.155 + row as f32 * 0.133, 0.32, 0.115];
+        }
+        boxes[7] = [0.645, 0.687, 0.15, 0.115];
+        boxes[5] = [0.810, 0.687, 0.155, 0.115];
+        boxes[6] = [0.645, 0.820, 0.15, 0.115];
+        boxes[9] = [0.810, 0.820, 0.155, 0.115];
+        boxes[11] = [0.425, 0.895, 0.15, 0.08];
+        boxes[12] = [0.035, 0.075, 0.37, 0.125];
+        boxes[13] = [0.035, 0.205, 0.37, 0.14];
+        boxes[14] = [0.645, 0.055, 0.32, 0.07];
+        boxes[15] = [0.645, 0.945, 0.32, 0.04];
+    } else {
+        boxes[0] = [0.07, 0.29, 0.86, 0.125];
+        boxes[1] = [0.07, 0.43, 0.42, 0.095];
+        boxes[10] = [0.51, 0.43, 0.42, 0.095];
+        for (i, id) in [2, 3, 8, 4, 7, 5, 6, 9].into_iter().enumerate() {
+            boxes[id] = [
+                0.07 + (i % 2) as f32 * 0.44,
+                0.54 + (i / 2) as f32 * 0.099,
+                0.42,
+                0.087,
+            ];
+        }
+        boxes[11] = [0.07, 0.945, 0.25, 0.045];
+        boxes[12] = [0.07, 0.045, 0.86, 0.09];
+        boxes[13] = [0.07, 0.138, 0.86, 0.09];
+        boxes[14] = [0.07, 0.235, 0.86, 0.04];
+        boxes[15] = [0.55, 0.948, 0.38, 0.035];
+    }
+    let mut out = [0.0; PACKET];
+    for (dst, [x, y, rw, rh]) in out[..64].chunks_exact_mut(4).zip(boxes) {
+        dst.copy_from_slice(&[
+            safe[0] + x * safe[2],
+            safe[1] + y * safe[3],
+            rw * safe[2],
+            rh * safe[3],
+        ]);
+    }
+    out[64] = (w / h).clamp(0.4, 3.5);
+    Some(out)
+}
+
+fn inside(rect: &[f32], x: f32, y: f32) -> bool {
+    x >= rect[0] && x < rect[0] + rect[2] && y >= rect[1] && y < rect[1] + rect[3]
+}
+
+pub fn hit(packet: &[f32; PACKET], x: f32, y: f32, hidden: bool) -> i32 {
+    for (i, rect) in packet.chunks_exact(4).take(ACTIONS).enumerate() {
+        if (!hidden || i == VIEW) && inside(rect, x, y) {
+            return i as i32;
+        }
+    }
+    -1
+}
+
+pub fn valid_packet(packet: &[f32; PACKET]) -> bool {
+    (0.4..=3.5).contains(&packet[64])
+        && packet[..64].chunks_exact(4).all(|r| {
+            r.iter().all(|v| v.is_finite() && *v >= 0.0)
+                && r[2] > 0.0
+                && r[3] > 0.0
+                && r[0] + r[2] <= 1.000001
+                && r[1] + r[3] <= 1.000001
+        })
+}
+
+fn action(id: i32) -> u64 {
+    if (0..ACTIONS as i32).contains(&id) {
+        (id + 1) as u64
+    } else {
+        0
+    }
+}
+
+/// Stateless packed clock. Only Rust decides frame cadence and press pulse.
+/// A held button or hover change can request an immediate visual update.
+pub fn advance(old: u64, elapsed: f32, pressed: i32, hovered: i32, tap: bool, hidden: bool) -> u64 {
+    let old = old & !UPLOAD;
+    let dt = if elapsed.is_finite() {
+        (elapsed.clamp(0.0, 0.25) * 1000.0).round() as u32
+    } else {
+        0
+    };
+    let last = (old & 0xffff) as u32;
+    let ms = (last + dt) % 60_000;
+    let press = action(pressed);
+    let hover = action(hovered);
+    let previous_press = (old >> 24) & 15;
+    let pulse = if tap || (press != 0 && previous_press != press) {
+        180
+    } else {
+        (((old >> 16) & 255) as u32).saturating_sub(dt)
+    };
+    let next = u64::from(ms)
+        | (u64::from(pulse) << 16)
+        | (press << 24)
+        | (hover << 28)
+        | (u64::from(hidden) << 32)
+        | INITIALIZED;
+    let changed = old & INITIALIZED == 0
+        || last / FRAME_MS != ms / FRAME_MS
+        || (old >> 24) != (next >> 24)
+        || tap;
+    next | if changed { UPLOAD } else { 0 }
+}
+
+fn hash(mut n: u32) -> u32 {
+    n ^= n >> 16;
+    n = n.wrapping_mul(0x7feb352d);
+    n ^= n >> 15;
+    n = n.wrapping_mul(0x846ca68b);
+    n ^ (n >> 16)
+}
+
+fn sat(x: f32) -> f32 {
+    x.clamp(0.0, 1.0)
+}
+
+fn write(out: &mut [i8], offset: usize, rgb: [f32; 3]) {
+    for i in 0..3 {
+        out[offset + i] = (rgb[i].clamp(0.0, 255.0) as u8) as i8;
+    }
+    out[offset + 3] = -1;
+}
+
+/// 256x144 (or portrait transpose), ten updates/sec. A camera ray meets
+/// corridor walls/floor/ceiling or distant door. No world session, assets,
+/// allocations inside the raster loop or dependencies on platform graphics.
+pub fn raster(
+    packet: &[f32; PACKET],
+    width: usize,
+    height: usize,
+    clock: u64,
+    out: &mut [i8],
+) -> bool {
+    if !matches!((width, height), (256, 144) | (144, 256))
+        || out.len() != width * height * 4
+        || !valid_packet(packet)
+    {
+        return false;
+    }
+    let frame = ((clock & 0xffff) as u32) / FRAME_MS;
+    let time = frame as f32 * 0.1;
+    let pulse = ((clock >> 16) & 255) as f32 / 180.0;
+    let pressed = ((clock >> 24) & 15) as usize;
+    let hovered = ((clock >> 28) & 15) as usize;
+    let hidden = clock & (1 << 32) != 0;
+    let aspect = packet[64];
+    let sway = (time * 0.7).sin() * 0.018;
+    let flicker = 0.82 + 0.12 * (time * 8.1).sin() + (hash(frame / 2) & 7) as f32 * 0.025;
+    for y in 0..height {
+        let v = (y as f32 + 0.5) / height as f32;
+        let ry = (v - 0.48) * 1.65;
+        for x in 0..width {
+            let u = (x as f32 + 0.5) / width as f32;
+            let rx = (u - 0.5 + sway) * aspect * 1.65;
+            let wall = 1.8 / rx.abs().max(0.0001);
+            let plane = 1.25 / ry.abs().max(0.0001);
+            let depth = wall.min(plane).min(23.0);
+            let along = depth * 0.62;
+            let coord = if wall < plane { ry * depth } else { rx * depth };
+            let row = (along * 2.0).floor() as i32;
+            let col = (coord * 1.4 + (row & 1) as f32 * 0.5).floor() as i32;
+            let stone = (hash((row as u32).wrapping_mul(739) ^ col as u32) & 15) as f32;
+            let seam = along.mul_add(2.0, 0.0).fract() < 0.055
+                || (coord * 1.4 + (row & 1) as f32 * 0.5).rem_euclid(1.0) < 0.045;
+            let rib = along.rem_euclid(2.5) < 0.19;
+            let fog = 1.0 / (1.0 + depth * 0.14);
+            let torch = sat(1.0 - ((along - 3.6).abs() * 0.47 + (ry * depth + 0.38).abs() * 0.34));
+            let beam = sat(1.0 - (rx * rx * 0.18 + ry * ry * 0.54));
+            let mut luminance = (23.0 + stone) * fog * beam;
+            if seam {
+                luminance *= 0.53;
+            }
+            if rib {
+                luminance *= 0.46;
+            }
+            if plane < wall && ry < 0.0 {
+                luminance *= 0.65;
+            }
+            let warm = torch * flicker * 34.0;
+            let mut rgb = [
+                luminance + warm,
+                luminance * 1.04 + warm * 0.38,
+                luminance * 1.05 + warm * 0.09,
+            ];
+            if depth >= 22.9 {
+                let dx = rx * depth;
+                let dy = ry * depth;
+                let jamb = dx.abs() > 1.0 && dx.abs() < 1.20;
+                let glint = (dx.abs() - 0.26).abs() < 0.09 && (dy + 0.11).abs() < 0.09;
+                rgb = if glint && frame % 100 < 55 {
+                    [58.0, 35.0, 19.0]
+                } else if jamb {
+                    [20.0, 24.0, 23.0]
+                } else {
+                    [5.0, 9.0, 10.0]
+                };
+            }
+            let grain =
+                (hash((x as u32).wrapping_mul(1973) ^ (y as u32).wrapping_mul(9277) ^ frame) & 7)
+                    as f32
+                    - 3.0;
+            let scan = if y & 1 == 0 { 0.90 } else { 1.0 };
+            let vignette = sat(1.04 - ((u - 0.5).powi(2) + (v - 0.5).powi(2)) * 1.1);
+            for channel in &mut rgb {
+                *channel = ((*channel * scan * vignette + grain) / 3.0).round() * 3.0;
+            }
+            if hash((x as u32 / 2) ^ (y as u32 + frame / 3).wrapping_mul(65537)) % 1807 == 0 {
+                rgb = [87.0, 63.0, 36.0];
+            }
+            write(out, (y * width + x) * 4, rgb);
+        }
+    }
+    // One-pixel channel separation only on the peripheral world image.
+    // Fixed row scratch keeps UI crisp and the cost independent of viewport size.
+    let mut row = [0_i8; 256 * 4];
+    for y in 0..height {
+        let v = (y as f32 + 0.5) / height as f32;
+        let start = y * width * 4;
+        row[..width * 4].copy_from_slice(&out[start..start + width * 4]);
+        for x in 0..width {
+            let u = (x as f32 + 0.5) / width as f32;
+            let shift = if u < 0.25 {
+                -1
+            } else if u > 0.75 {
+                1
+            } else {
+                0
+            };
+            let red_x = (x as i32 + shift).clamp(0, width as i32 - 1) as usize;
+            let blue_x = (x as i32 - shift).clamp(0, width as i32 - 1) as usize;
+            let mut rgb = [
+                f32::from(row[red_x * 4] as u8),
+                f32::from(row[x * 4 + 1] as u8),
+                f32::from(row[blue_x * 4 + 2] as u8),
+            ];
+            // The same Rust rectangles supply both visible panels and hit targets.
+            let id = hit(packet, u, v, hidden);
+            if id >= 0 {
+                let i = id as usize;
+                let rect = &packet[i * 4..i * 4 + 4];
+                let px = (u - rect[0]) / rect[2];
+                let py = (v - rect[1]) / rect[3];
+                let cut = (px < 0.045 && py < 0.19 && px / 0.045 + py / 0.19 < 1.0)
+                    || (px > 0.955 && py > 0.81 && (1.0 - px) / 0.045 + (1.0 - py) / 0.19 < 1.0);
+                if !cut {
+                    let active = pressed == i + 1;
+                    let hover = hovered == i + 1;
+                    let primary = i == 0;
+                    let edge = px < 0.018 || px > 0.982 || py < 0.06 || py > 0.94;
+                    let stripe = primary && px < 0.055;
+                    let boost = if active {
+                        26.0
+                    } else if hover {
+                        13.0
+                    } else {
+                        0.0
+                    };
+                    rgb = if edge || stripe {
+                        if primary {
+                            [184.0 + boost, 145.0 + boost, 84.0 + boost]
+                        } else {
+                            [63.0 + boost, 99.0 + boost, 94.0 + boost]
+                        }
+                    } else if primary {
+                        [51.0 + boost, 43.0 + boost, 28.0 + boost]
+                    } else {
+                        [19.0 + boost, 30.0 + boost, 31.0 + boost]
+                    };
+                    if active && (py * 12.0 + time * 5.0).fract() < 0.12 {
+                        rgb[1] += 18.0;
+                    }
+                }
+            }
+            if pulse > 0.0 && (v - (1.0 - pulse)).abs() < 0.012 {
+                rgb[0] += 11.0 * pulse;
+                rgb[1] += 17.0 * pulse;
+            }
+            write(out, (y * width + x) * 4, rgb);
+        }
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn safe_area_layout_and_hitboxes() {
+        for view in [
+            [320.0, 180.0, 0.0, 0.0, 0.0, 0.0],
+            [400.0, 180.0, 16.0, 5.0, 10.0, 3.0],
+            [256.0, 192.0, 0.0, 0.0, 0.0, 0.0],
+            [160.0, 280.0, 4.0, 10.0, 4.0, 8.0],
+        ] {
+            let p = layout(view).unwrap();
+            assert!(valid_packet(&p));
+            for i in 0..ACTIONS {
+                let a = &p[i * 4..i * 4 + 4];
+                assert!(a[0] >= view[2] / view[0]);
+                assert!(a[1] >= view[3] / view[1]);
+                assert!(a[0] + a[2] <= 1.0 - view[4] / view[0]);
+                assert!(a[1] + a[3] <= 1.0 - view[5] / view[1]);
+                let x = a[0] + a[2] * 0.5;
+                let y = a[1] + a[3] * 0.5;
+                assert_eq!(hit(&p, x, y, false), i as i32);
+                assert_eq!(hit(&p, x, y, true), if i == VIEW { i as i32 } else { -1 });
+                for b in p.chunks_exact(4).take(ACTIONS).skip(i + 1) {
+                    assert!(
+                        a[0] + a[2] <= b[0]
+                            || b[0] + b[2] <= a[0]
+                            || a[1] + a[3] <= b[1]
+                            || b[1] + b[3] <= a[1]
+                    );
+                }
+            }
+        }
+        assert!(layout([320.0, 180.0, 999.0, 999.0, 999.0, 999.0]).is_some());
+        assert!(layout([f32::NAN; 6]).is_none());
+    }
+
+    #[test]
+    fn clock_is_bounded_and_press_transitions_are_immediate() {
+        let initial = advance(0, 0.0, -1, -1, false, false);
+        assert_ne!(initial & UPLOAD, 0);
+        let quiet = advance(initial, 0.016, -1, -1, false, false);
+        assert_eq!(quiet & UPLOAD, 0);
+        let press = advance(quiet, 0.016, 0, -1, true, false);
+        assert_ne!(press & UPLOAD, 0);
+        assert_eq!((press >> 16) & 255, 180);
+        let release = advance(press, 0.016, -1, -1, false, false);
+        assert_ne!(release & UPLOAD, 0);
+        let hide = advance(release, 0.016, -1, -1, false, true);
+        assert_ne!(hide & UPLOAD, 0);
+        let idle = advance(hide, 10.0, -1, -1, false, true);
+        assert_eq!((idle >> 16) & 255, 0);
+    }
+
+    #[test]
+    fn raster_is_deterministic_and_changes_with_time() {
+        let p = layout([320.0, 180.0, 0.0, 0.0, 0.0, 0.0]).unwrap();
+        let mut a = vec![0; 256 * 144 * 4];
+        let mut b = a.clone();
+        let state = advance(0, 0.0, -1, -1, false, false);
+        assert!(raster(&p, 256, 144, state, &mut a));
+        assert!(raster(&p, 256, 144, state, &mut b));
+        assert_eq!(a, b);
+        assert!(a.chunks_exact(4).all(|px| px[3] == -1));
+        assert!(raster(
+            &p,
+            256,
+            144,
+            advance(state, 0.2, 0, -1, true, false),
+            &mut b
+        ));
+        assert_ne!(a, b);
+        assert!(!raster(&p, 256, 144, state, &mut b[..8]));
+    }
+}
