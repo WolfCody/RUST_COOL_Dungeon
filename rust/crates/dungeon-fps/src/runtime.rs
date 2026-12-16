@@ -32,6 +32,7 @@ use crate::stamina::Stamina;
 use crate::status_effects::{StatusEffects, StatusError, StatusKind};
 use crate::stress::StressResponse;
 use crate::suppression::{SuppressionConfig, SuppressionError, SuppressionState};
+use crate::tactical_slot::TacticalSlot;
 use crate::target_damage::{FpsDamageEvent, FpsDamageKind, FpsTargetState, TargetDamageError};
 use crate::weapon::{WeaponError, WeaponFrame, WeaponInput, WeaponState};
 use dungeon_core::character_damage::{DamageModifiers, DamageResolution};
@@ -418,6 +419,7 @@ pub struct FpsRuntime {
     enemy_projectiles: ProjectileSystem,
     enemies: Vec<FpsEnemyUnit>,
     player_status_effects: PlayerStatusEffects,
+    tactical_slot: TacticalSlot,
     aim_stability: AimStability,
     stress: StressResponse,
     suppression: SuppressionState,
@@ -449,6 +451,7 @@ impl FpsRuntime {
                 .stage(std::mem::take(&mut buffers.staged_projectiles)),
             enemies,
             player_status_effects: self.player_status_effects,
+            tactical_slot: self.tactical_slot,
             aim_stability: self.aim_stability,
             stress: self.stress,
             suppression: self.suppression,
@@ -491,6 +494,7 @@ impl FpsRuntime {
             enemy_projectiles: ProjectileSystem::with_first_id(1 << 63),
             enemies,
             player_status_effects: PlayerStatusEffects::default(),
+            tactical_slot: TacticalSlot::default(),
             aim_stability: AimStability::default(),
             stress: StressResponse::default(),
             suppression: SuppressionState::new(SuppressionConfig::default())
@@ -645,6 +649,14 @@ impl FpsRuntime {
             .status_effects_mut()
             .apply(kind, duration_seconds, potency, source_id)?;
         Ok(true)
+    }
+
+    pub const fn tactical_slot(&self) -> &TacticalSlot {
+        &self.tactical_slot
+    }
+
+    pub fn tactical_slot_mut(&mut self) -> &mut TacticalSlot {
+        &mut self.tactical_slot
     }
 
     pub fn player_realtime_status(&self) -> &StatusEffects {
@@ -1306,6 +1318,7 @@ impl FpsRuntime {
 
         if !self.player_health.vitals().is_alive() {
             self.parry = parry::Parry::default();
+            self.tactical_slot.cancel_pending();
         }
         let damage_taken = player_hp_before_step
             .saturating_sub(self.player_health.vitals().hp())
