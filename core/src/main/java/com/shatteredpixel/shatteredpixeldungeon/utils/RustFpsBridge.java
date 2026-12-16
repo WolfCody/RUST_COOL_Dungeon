@@ -131,7 +131,12 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int NEARBY_SECRET_DOOR = SCANNER_CONTACTS + MAX_ENEMIES;
     public static final int PASSIVE_PICKUP_CELL = NEARBY_SECRET_DOOR + 1;
     public static final int PLAYER_BLINDNESS_SECONDS = PASSIVE_PICKUP_CELL + 1;
-    public static final int STATE_FLOATS = PLAYER_BLINDNESS_SECONDS + 1;
+    public static final int POTION_VISION_SECONDS = PLAYER_BLINDNESS_SECONDS + 1;
+    public static final int POTION_LEVITATION_SECONDS = POTION_VISION_SECONDS + 1;
+    public static final int POTION_PARALYSIS_SECONDS = POTION_LEVITATION_SECONDS + 1;
+    public static final int POTION_PURITY_SECONDS = POTION_PARALYSIS_SECONDS + 1;
+    public static final int POTION_CONFUSION_SECONDS = POTION_PURITY_SECONDS + 1;
+    public static final int STATE_FLOATS = POTION_CONFUSION_SECONDS + 1;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
@@ -466,7 +471,7 @@ public final class RustFpsBridge implements AutoCloseable {
     }
 
     public static final int LEGACY_REALTIME_STATUS_WORDS = 21;
-    public static final int REALTIME_STATUS_WORDS = LEGACY_REALTIME_STATUS_WORDS + 1;
+    public static final int REALTIME_STATUS_WORDS = LEGACY_REALTIME_STATUS_WORDS + 1 + 5;
 
     public long[] realtimeStatus() {
         requireOpen();
@@ -477,9 +482,17 @@ public final class RustFpsBridge implements AutoCloseable {
     public boolean restoreRealtimeStatus(long[] words) {
         requireOpen();
         return words != null && (words.length == REALTIME_STATUS_WORDS
+                || words.length == LEGACY_REALTIME_STATUS_WORDS + 1
                 || words.length == LEGACY_REALTIME_STATUS_WORDS)
                 && nativeRealtimeStatus(handle, words, true);
     }
+
+    public void syncPotionVitals(int hp, int maxHp) {
+        requireOpen();
+        if (nativeSyncPotionVitals(handle, hp, maxHp)) state[PLAYER_HP] = hp;
+    }
+
+    private static native boolean nativeSyncPotionVitals(long handle, int hp, int maxHp);
 
     public float[] state() {
         return state;

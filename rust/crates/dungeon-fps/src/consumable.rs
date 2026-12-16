@@ -102,22 +102,51 @@ impl Catalog {
     }
 }
 
-/// FPS-specific provisional balance; unsupported legacy behaviors remain gated.
-/// Codes match Generator.Category.POTION.classes. Healing is handled by the
-/// runtime transaction; thrown-area effects and other complex potions remain
-/// gated rather than inheriting incompatible turn-based semantics.
-pub(crate) fn drink_effect(identity: Identity) -> Option<(StatusKind, f32, u16)> {
+/// Campaign identities are indexed by the saved Generator.Category.POTION order.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum DrinkEffect {
+    Heal,
+    Strength,
+    Experience,
+    Status(StatusKind, f32, u16),
+    Timer(PotionTimer, f32),
+}
+
+/// Ordered snapshot slots; preserve this order when extending the format.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PotionTimer {
+    MindVision = 0,
+    Levitation = 1,
+    Paralysis = 2,
+    Purity = 3,
+    Confusion = 4,
+}
+
+impl PotionTimer {
+    pub const COUNT: usize = 5;
+}
+
+pub(crate) fn drink_effect(identity: Identity) -> Option<DrinkEffect> {
+    use DrinkEffect::*;
+    use PotionTimer::*;
     if identity.family != Family::Potion {
         return None;
     }
-    match identity.code {
-        3 => Some((StatusKind::Slow, 5.0, 0)),
-        4 => Some((StatusKind::Burning, 4.0, 3)),
-        5 => Some((StatusKind::Poison, 6.0, 2)),
-        6 => Some((StatusKind::Haste, 8.0, 0)),
-        7 => Some((StatusKind::Invisibility, 10.0, 0)),
-        _ => None,
-    }
+    Some(match identity.code {
+        0 => Strength,
+        1 => Heal,
+        2 => Timer(MindVision, 20.0),
+        3 => Status(StatusKind::Slow, 5.0, 0),
+        4 => Status(StatusKind::Burning, 4.0, 3),
+        5 => Status(StatusKind::Poison, 6.0, 2),
+        6 => Status(StatusKind::Haste, 8.0, 0),
+        7 => Status(StatusKind::Invisibility, 10.0, 0),
+        8 => Timer(Levitation, 20.0),
+        9 => Timer(Paralysis, 3.0),
+        10 => Timer(Purity, 20.0),
+        11 => Experience,
+        _ => return None,
+    })
 }
 
 /// Supported ordinary throwable potions. Resolve from the saved identity,

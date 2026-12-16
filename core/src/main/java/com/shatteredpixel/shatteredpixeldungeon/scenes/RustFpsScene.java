@@ -1195,12 +1195,14 @@ public final class RustFpsScene extends PixelScene {
     }
 
     private boolean playerAsleep() {
-        return bridge != null && bridge.state()[RustFpsBridge.LULLABY_SLEEP_SECONDS] > 0f;
+        return bridge != null && (bridge.state()[RustFpsBridge.LULLABY_SLEEP_SECONDS] > 0f
+                || bridge.state()[RustFpsBridge.POTION_PARALYSIS_SECONDS] > 0f);
     }
 
     private boolean rejectSleepingAction() {
         if (!playerAsleep()) return false;
-        showFpsHudFeedback("ASLEEP");
+        showFpsHudFeedback(bridge.state()[RustFpsBridge.POTION_PARALYSIS_SECONDS] > 0f
+                ? "PARALYZED" : "ASLEEP");
         return true;
     }
 
@@ -1452,6 +1454,7 @@ public final class RustFpsScene extends PixelScene {
             }
             debitTacticalItem(tacticalScrollSource);
             bridge.tacticalScroll(tacticalScrollToken, 1);
+            if (drink) FpsPotionCampaignReceipt.apply(identity, Dungeon.hero, bridge);
             showFpsHudFeedback(drink ? "POTION USED"
                     : identity == 7 ? "LULLABY / DROWSY"
                     : identity == 8 ? "SCANNER PULSE / CONTACTS MARKED"
@@ -4970,7 +4973,13 @@ public final class RustFpsScene extends PixelScene {
             appendDebuffLabel(realtimeEffects, state[RustFpsBridge.REALTIME_SLOW_SECONDS], "SLOW");
             appendDebuffLabel(realtimeEffects, state[RustFpsBridge.LULLABY_DROWSY_SECONDS], "DROWSY");
             appendDebuffLabel(realtimeEffects, state[RustFpsBridge.LULLABY_SLEEP_SECONDS], "SLEEP");
-            appendDebuffLabel(realtimeEffects, state[RustFpsBridge.SCANNER_SECONDS], "SCAN");
+            float mindVision = state[RustFpsBridge.POTION_VISION_SECONDS];
+            appendDebuffLabel(realtimeEffects, mindVision > 0f ? mindVision
+                    : state[RustFpsBridge.SCANNER_SECONDS], mindVision > 0f ? "VISION" : "SCAN");
+            appendDebuffLabel(realtimeEffects, state[RustFpsBridge.POTION_LEVITATION_SECONDS], "FLOAT");
+            appendDebuffLabel(realtimeEffects, state[RustFpsBridge.POTION_PARALYSIS_SECONDS], "PARALYZED");
+            appendDebuffLabel(realtimeEffects, state[RustFpsBridge.POTION_PURITY_SECONDS], "PURITY");
+            appendDebuffLabel(realtimeEffects, state[RustFpsBridge.POTION_CONFUSION_SECONDS], "CONFUSED");
             boolean harmful = realtimeEffects.length() != 0;
             appendDebuffLabel(realtimeEffects, state[RustFpsBridge.REALTIME_HASTE_SECONDS], "FAST");
             appendDebuffLabel(realtimeEffects, state[RustFpsBridge.REALTIME_INVIS_SECONDS], "HIDE");

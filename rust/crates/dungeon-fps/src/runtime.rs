@@ -18,7 +18,8 @@ use crate::combat::{
 };
 use crate::combat_adrenaline::CombatAdrenaline;
 use crate::consumable::{
-    drink_effect, Catalog, Entry, PendingScroll, Receipt, ScrollReceipt, UseError,
+    drink_effect, Catalog, DrinkEffect, Entry, PendingScroll, PotionTimer, Receipt, ScrollReceipt,
+    UseError,
 };
 use crate::controller::{ControlInput, ControllerError, GridCollision, PlayerController, Vec2};
 use crate::drink_fx::DrinkFx;
@@ -481,6 +482,7 @@ pub struct FpsRuntime {
     lullaby: Lullaby,
     scanner_remaining: f64,
     player_blindness_remaining: f32,
+    potion_timers: [f64; PotionTimer::COUNT],
 }
 
 impl Clone for FpsRuntime {
@@ -522,6 +524,7 @@ impl FpsRuntime {
             lullaby: self.lullaby,
             scanner_remaining: self.scanner_remaining,
             player_blindness_remaining: self.player_blindness_remaining,
+            potion_timers: self.potion_timers,
         }
     }
 
@@ -575,6 +578,7 @@ impl FpsRuntime {
             lullaby: Lullaby::default(),
             scanner_remaining: 0.0,
             player_blindness_remaining: 0.0,
+            potion_timers: [0.0; PotionTimer::COUNT],
         })
     }
 
@@ -604,11 +608,26 @@ impl FpsRuntime {
     /// The viewmodel's hands are occupied until the fixed-step animation ends.
     /// A committed inventory receipt alone does not keep the hands occupied.
     pub const fn hands_busy(&self) -> bool {
-        self.rune_fx.is_some() || self.drink_fx.is_some() || self.lullaby.asleep()
+        self.rune_fx.is_some() || self.drink_fx.is_some() || self.incapacitated()
     }
 
     pub fn scanner_remaining(&self) -> f32 {
-        self.scanner_remaining as f32
+        (self.scanner_remaining as f32).max(self.potion_remaining(PotionTimer::MindVision))
+    }
+
+    pub fn potion_remaining(&self, timer: PotionTimer) -> f32 {
+        self.potion_timers[timer as usize] as f32
+    }
+
+    pub fn apply_potion_timer(&mut self, timer: PotionTimer, seconds: f32) {
+        if seconds.is_finite() && seconds > 0.0 && self.player_health.vitals().is_alive() {
+            let remaining = &mut self.potion_timers[timer as usize];
+            *remaining = remaining.max(f64::from(seconds.min(600.0)));
+        }
+    }
+
+    pub const fn incapacitated(&self) -> bool {
+        self.lullaby.asleep() || self.potion_timers[PotionTimer::Paralysis as usize] > 0.0
     }
 
     pub fn lullaby_timers(&self) -> [f32; 2] {
@@ -714,6 +733,7 @@ impl FpsRuntime {
             self.lullaby.wake();
             self.scanner_remaining = 0.0;
             self.player_blindness_remaining = 0.0;
+            self.potion_timers.fill(0.0);
             self.cancel_uncommitted_cast();
         }
         for (enemy, (position, hp, alive)) in self.enemies.iter_mut().zip(enemies.iter().copied()) {
@@ -846,9 +866,7 @@ impl FpsRuntime {
             .book
             .resolve(appearance)
             .ok_or(UseError::InvalidBinding)?;
-        if identity.family != Family::Potion
-            || (identity.code != 1 && drink_effect(identity).is_none())
-        {
+        if drink_effect(identity).is_none() {
             return Err(UseError::Unsupported);
         }
         self.tactical_slot = slot;
@@ -907,7 +925,8 @@ impl FpsRuntime {
             .resolve(appearance)
             .ok_or(UseError::InvalidBinding)?;
         let mut effects = *self.player_health.status_effects();
-        let healing = identity.family == Family::Potion && identity.code == 1;
+        let effect = drink_effect(identity).ok_or(UseError::Unsupported)?;
+        let healing = effect == DrinkEffect::Heal;
         let mut heal_amount = 0;
         let mut campaign_effects = self.player_status_effects;
         if healing {
@@ -934,11 +953,13 @@ impl FpsRuntime {
             } else {
                 heal_amount = (0.8 * self.player_health.vitals().max_hp() as f32 + 14.0) as i32;
             }
-        } else {
-            let (kind, duration, potency) = drink_effect(identity).ok_or(UseError::Unsupported)?;
-            effects
-                .apply(kind, duration, potency, self.player_id())
-                .map_err(|_| UseError::EffectRejected)?;
+        } else if let DrinkEffect::Status(kind, duration, potency) = effect {
+            if !matches!(identity.code, 3..=5) || self.potion_remaining(PotionTimer::Purity) <= 0.0
+            {
+                effects
+                    .apply(kind, duration, potency, self.player_id())
+                    .map_err(|_| UseError::EffectRejected)?;
+            }
         }
         let item = slot.commit(reservation.token)?;
         catalog
@@ -952,6 +973,12 @@ impl FpsRuntime {
         }
         if heal_amount > 0 {
             self.heal_player(heal_amount);
+        }
+        if let DrinkEffect::Timer(timer, duration) = effect {
+            if timer != PotionTimer::Paralysis || self.potion_remaining(PotionTimer::Purity) <= 0.0
+            {
+                self.apply_potion_timer(timer, duration);
+            }
         }
         self.tactical_slot = slot;
         self.consumable_catalog = Some(catalog);
@@ -1258,34 +1285,66 @@ impl FpsRuntime {
         &mut self.tactical_slot
     }
 
-    /// The persisted effect format keeps the historical 21 status words
-    /// unchanged and appends one validated Lullaby timer.
-    pub const PLAYER_EFFECT_SNAPSHOT_WORDS: usize =
-        crate::status_effects::STATUS_SNAPSHOT_WORDS + 1;
+    /// Historical effects stay an unchanged prefix; potion timers and blindness append.
+    const POTION_EFFECT_SNAPSHOT_WORDS: usize =
+        crate::status_effects::STATUS_SNAPSHOT_WORDS + 1 + PotionTimer::COUNT;
+    pub const PLAYER_EFFECT_SNAPSHOT_WORDS: usize = Self::POTION_EFFECT_SNAPSHOT_WORDS + 1;
 
     pub fn player_effect_snapshot(&self) -> [u64; Self::PLAYER_EFFECT_SNAPSHOT_WORDS] {
         let mut words = [0; Self::PLAYER_EFFECT_SNAPSHOT_WORDS];
         let status = self.player_realtime_status().snapshot();
         words[..status.len()].copy_from_slice(&status);
         words[status.len()] = self.lullaby.snapshot();
+        words[status.len() + 1..Self::POTION_EFFECT_SNAPSHOT_WORDS]
+            .copy_from_slice(&self.potion_timers.map(f64::to_bits));
+        words[Self::POTION_EFFECT_SNAPSHOT_WORDS] =
+            u64::from(self.player_blindness_remaining.to_bits());
         words
     }
 
     pub fn restore_player_effect_snapshot(&mut self, words: &[u64]) -> Result<(), StatusError> {
-        let legacy_len = crate::status_effects::STATUS_SNAPSHOT_WORDS;
-        let lullaby = match words.len() {
-            len if len == legacy_len => Lullaby::default(),
-            Self::PLAYER_EFFECT_SNAPSHOT_WORDS => {
-                Lullaby::restore(words[legacy_len]).ok_or(StatusError::InvalidSnapshot)?
-            }
-            _ => return Err(StatusError::InvalidSnapshot),
+        let status_len = crate::status_effects::STATUS_SNAPSHOT_WORDS;
+        let len = words.len();
+        if len != status_len
+            && len != status_len + 1
+            && len != Self::POTION_EFFECT_SNAPSHOT_WORDS
+            && len != Self::PLAYER_EFFECT_SNAPSHOT_WORDS
+        {
+            return Err(StatusError::InvalidSnapshot);
+        }
+        let lullaby = if len > status_len {
+            Lullaby::restore(words[status_len]).ok_or(StatusError::InvalidSnapshot)?
+        } else {
+            Lullaby::default()
         };
-        let status = words[..legacy_len]
+        let mut timings = [0.0; PotionTimer::COUNT];
+        if len >= Self::POTION_EFFECT_SNAPSHOT_WORDS {
+            for (timer, &word) in timings.iter_mut().zip(&words[status_len + 1..]) {
+                *timer = f64::from_bits(word);
+                if !timer.is_finite() || !(0.0..=600.0).contains(timer) {
+                    return Err(StatusError::InvalidSnapshot);
+                }
+            }
+        }
+        let blindness = if len == Self::PLAYER_EFFECT_SNAPSHOT_WORDS {
+            let bits = u32::try_from(words[Self::POTION_EFFECT_SNAPSHOT_WORDS])
+                .map_err(|_| StatusError::InvalidSnapshot)?;
+            let seconds = f32::from_bits(bits);
+            if !seconds.is_finite() || !(0.0..=10.0).contains(&seconds) {
+                return Err(StatusError::InvalidSnapshot);
+            }
+            seconds
+        } else {
+            0.0
+        };
+        let status = words[..status_len]
             .try_into()
             .map_err(|_| StatusError::InvalidSnapshot)?;
         self.restore_player_realtime_status(status)?;
         if self.player_health.vitals().is_alive() {
             self.lullaby = lullaby;
+            self.potion_timers = timings;
+            self.player_blindness_remaining = blindness;
         }
         Ok(())
     }
@@ -1349,6 +1408,16 @@ impl FpsRuntime {
     }
 
     /// Restore health from a field medkit without reviving a dead operator.
+    /// A durable campaign level-up owns max HP; apply its post-potion result.
+    pub fn sync_campaign_player_vitals(&mut self, hp: i32, max_hp: i32) -> bool {
+        if !self.player_health.vitals().is_alive() || hp <= 0 || max_hp < hp {
+            return false;
+        }
+        self.player_health.ensure_campaign_max_health(max_hp);
+        self.player_health.sync_campaign_health(hp, true);
+        true
+    }
+
     pub fn heal_player(&mut self, amount: i32) -> i32 {
         if amount <= 0 {
             return 0;
@@ -1389,7 +1458,10 @@ impl FpsRuntime {
     ) -> Result<(), StatusError> {
         let (kind, duration, potency) = impact.status();
         let source = self.player_id();
-        if player_affected && self.player_health.vitals().is_alive() {
+        if player_affected
+            && self.player_health.vitals().is_alive()
+            && self.potion_remaining(PotionTimer::Purity) <= 0.0
+        {
             self.player_health
                 .status_effects_mut()
                 .apply(kind, duration, potency, source)?;
@@ -1522,14 +1594,18 @@ impl FpsRuntime {
         }
         self.scanner_remaining = (self.scanner_remaining - f64::from(input.delta_seconds)).max(0.0);
         // Keep controls blocked for the entire tick in which sleep expires.
-        let was_asleep = self.lullaby.asleep();
+        let was_asleep = self.incapacitated();
         self.lullaby.advance(input.delta_seconds);
-        let asleep = was_asleep || self.lullaby.asleep();
+        for timer in &mut self.potion_timers {
+            *timer = (*timer - f64::from(input.delta_seconds)).max(0.0);
+        }
+        let asleep = was_asleep || self.incapacitated();
         let hands_busy = self.hands_busy() || asleep;
         if !self.player_health.vitals().is_alive() {
             self.lullaby.wake();
             self.scanner_remaining = 0.0;
             self.player_blindness_remaining = 0.0;
+            self.potion_timers.fill(0.0);
             self.cancel_uncommitted_cast();
         } else if let Some(fx) = &mut self.rune_fx {
             rune_cast_marker = fx
@@ -1596,12 +1672,19 @@ impl FpsRuntime {
         let movement_multiplier = movement_multiplier * self.stamina.movement_multiplier();
         controls.move_forward *= movement_multiplier;
         controls.move_right *= movement_multiplier;
+        if self.potion_remaining(PotionTimer::Confusion) > 0.0 {
+            let forward = controls.move_forward;
+            controls.move_forward = -controls.move_right;
+            controls.move_right = forward;
+        }
+        let levitating = self.potion_remaining(PotionTimer::Levitation) > 0.0;
         self.player
-            .update_with_speed_multiplier(
+            .update_with_levitation(
                 input.delta_seconds,
                 controls,
                 collision,
                 self.player_health.status_effects().movement_multiplier(),
+                levitating,
             )
             .map_err(FpsRuntimeError::Controller)?;
         let adrenaline_focus = self.adrenaline.intensity();
@@ -2018,10 +2101,10 @@ impl FpsRuntime {
                 );
             let dx = brain_frame.position.x - player_position.x;
             let dy = brain_frame.position.y - player_position.y;
-            let scanned = self.scanner_remaining > 0.0
-                && alive
+            let scanned = alive
                 && !visible
-                && dx * dx + dy * dy <= 14.0 * 14.0;
+                && (self.potion_timers[PotionTimer::MindVision as usize] > 0.0
+                    || self.scanner_remaining > 0.0 && dx * dx + dy * dy <= 14.0 * 14.0);
             enemy_frames.push(FpsEnemyFrame {
                 enemy_id: enemy.id(),
                 health: enemy.health.vitals().hp(),
@@ -2093,6 +2176,7 @@ impl FpsRuntime {
             self.lullaby.wake();
             self.scanner_remaining = 0.0;
             self.player_blindness_remaining = 0.0;
+            self.potion_timers.fill(0.0);
             self.parry = parry::Parry::default();
             self.cancel_uncommitted_cast();
         }
@@ -2570,7 +2654,7 @@ mod tests {
         restored.restore_player_effect_snapshot(&saved).unwrap();
         assert_eq!(restored.lullaby_timers(), [0.0, 6.75]);
         assert_eq!(restored.player_effect_snapshot(), saved);
-        let n = saved.len() - 1;
+        let n = crate::status_effects::STATUS_SNAPSHOT_WORDS;
         for corrupt in [f64::NAN, -1.0, 14.0, f64::INFINITY] {
             let mut bad = saved;
             bad[n] = corrupt.to_bits();
@@ -2882,6 +2966,27 @@ mod tests {
     }
 
     #[test]
+    fn blindness_snapshot_keeps_legacy_words_and_rejects_bad_duration() {
+        let mut source = runtime(Vec2::new(18.0, 18.0));
+        assert!(source.restore_player_blindness_remaining(6.5));
+        let saved = source.player_effect_snapshot();
+        let mut target = runtime(Vec2::new(18.0, 18.0));
+        target.restore_player_effect_snapshot(&saved).unwrap();
+        assert_eq!(target.player_blindness_remaining(), 6.5);
+        let mut invalid = saved;
+        invalid[FpsRuntime::POTION_EFFECT_SNAPSHOT_WORDS] = u64::from(f32::NAN.to_bits());
+        assert_eq!(
+            target.restore_player_effect_snapshot(&invalid),
+            Err(StatusError::InvalidSnapshot)
+        );
+        assert_eq!(target.player_blindness_remaining(), 6.5);
+        target
+            .restore_player_effect_snapshot(&saved[..FpsRuntime::POTION_EFFECT_SNAPSHOT_WORDS])
+            .unwrap();
+        assert_eq!(target.player_blindness_remaining(), 0.0);
+    }
+
+    #[test]
     fn retribution_commits_damage_and_blindness_only_at_the_cast_marker() {
         use crate::tactical_slot::{Item, ItemKind};
         let mut game = runtime(Vec2::new(10.0, 13.0));
@@ -3096,6 +3201,88 @@ mod tests {
     }
 
     #[test]
+    fn every_standard_potion_commits_only_on_contact_and_reveals_its_saved_identity() {
+        use crate::tactical_slot::{Item, ItemKind};
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let book = IdentificationBook::seeded(913);
+        for code in 0..12 {
+            let mut game = runtime(Vec2::new(18.0, 18.0));
+            game.player_health.sync_campaign_health(10, true);
+            let identity = Identity {
+                family: Family::Potion,
+                code,
+            };
+            let appearance = book.appearance(identity).unwrap();
+            game.bind_consumables(
+                book,
+                &[Entry {
+                    item: Item {
+                        id: 1,
+                        kind: ItemKind::Potion,
+                        count: 1,
+                    },
+                    appearance,
+                }],
+            )
+            .unwrap();
+            let token = game.start_drink(false, 1).unwrap();
+            for _ in 0..59 {
+                game.step(input(STEP, false, &[], None), collision).unwrap();
+                assert!(game.scroll_receipt().is_none());
+                assert_eq!(game.tactical_slot().selected().unwrap().count, 1);
+            }
+            let frame = game.step(input(STEP, false, &[], None), collision).unwrap();
+            let receipt = game.scroll_receipt().unwrap();
+            assert_eq!(receipt.consumed.identity, identity);
+            assert_eq!(receipt.consumed.remaining_count, 0);
+            assert!(game.tactical_slot().selected().is_none());
+            match code {
+                1 => assert!(game.player_health.vitals().hp() > 10),
+                2 => assert!(frame.enemies[0].scanned),
+                8 => assert!(!game.player_controller().grounded()),
+                9 => assert!(game.incapacitated()),
+                10 => assert!(game.potion_remaining(PotionTimer::Purity) > 19.0),
+                _ => {}
+            }
+            assert!(game.acknowledge_scroll_receipt(token));
+            assert!(!game.acknowledge_scroll_receipt(token));
+        }
+    }
+
+    #[test]
+    fn potion_timers_restore_and_purity_does_not_inoculate_enemies() {
+        let mut game = runtime(Vec2::new(18.0, 18.0));
+        game.apply_potion_timer(PotionTimer::Purity, 15.0);
+        game.apply_potion_timer(PotionTimer::Levitation, 6.0);
+        let saved = game.player_effect_snapshot();
+        let mut restored = runtime(Vec2::new(18.0, 18.0));
+        restored.restore_player_effect_snapshot(&saved).unwrap();
+        assert_eq!(restored.potion_remaining(PotionTimer::Levitation), 6.0);
+        restored
+            .apply_potion_area(crate::consumable::PotionImpact::Toxic, true, |_| true)
+            .unwrap();
+        assert!(!restored
+            .player_realtime_status()
+            .is_active(StatusKind::Poison));
+        assert!(restored.enemies[0]
+            .health
+            .status_effects()
+            .is_active(StatusKind::Poison));
+        let mut invalid = saved;
+        invalid[22] = f64::NAN.to_bits();
+        assert_eq!(
+            restored.restore_player_effect_snapshot(&invalid),
+            Err(StatusError::InvalidSnapshot)
+        );
+        assert_eq!(restored.player_effect_snapshot(), saved);
+        restored
+            .restore_player_effect_snapshot(&saved[..22])
+            .unwrap();
+        assert_eq!(restored.potion_remaining(PotionTimer::Purity), 0.0);
+    }
+
+    #[test]
     fn potion_field_affects_player_and_only_selected_living_enemies() {
         use crate::consumable::PotionImpact;
         let mut game = runtime(Vec2::new(18.0, 18.0));
@@ -3170,28 +3357,31 @@ mod tests {
     }
 
     #[test]
-    fn unsupported_potion_does_not_spend_or_reveal_the_item() {
+    fn attempt_to_drink_scroll_does_not_spend_or_reveal_the_item() {
         use crate::identification::Family;
         use crate::tactical_slot::{Item, ItemKind};
         let mut game = runtime(Vec2::new(18.0, 18.0));
         let book = IdentificationBook::seeded(11);
         let appearance = book
             .appearance(Identity {
-                family: Family::Potion,
+                family: Family::Scroll,
                 code: 0,
             })
             .unwrap();
         let entry = Entry {
             item: Item {
                 id: 31,
-                kind: ItemKind::Potion,
+                kind: ItemKind::Scroll,
                 count: 1,
             },
             appearance,
         };
         game.bind_consumables(book, &[entry]).unwrap();
         let before = game.clone();
-        assert_eq!(game.drink_selected_consumable(), Err(UseError::Unsupported));
+        assert_eq!(
+            game.drink_selected_consumable(),
+            Err(UseError::Slot(crate::tactical_slot::SlotError::WrongAction))
+        );
         assert_eq!(game, before);
     }
 
