@@ -6691,6 +6691,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         2 if runtime.cancel_identify_scroll(token) => 1,
         5 if token == 0 => runtime.poll_wand_recharge(),
         9 if token == 0 => runtime.poll_artifact_recharge(),
+        10 if runtime.confirm_campaign_cleanse(token) => 1,
         6 => runtime
             .exotic_drink_receipt()
             .filter(|receipt| receipt.token == token)

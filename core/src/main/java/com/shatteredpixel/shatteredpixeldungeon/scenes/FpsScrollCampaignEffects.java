@@ -14,19 +14,19 @@ import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.ScrollOfUpgrade;
 final class FpsScrollCampaignEffects {
     private FpsScrollCampaignEffects() {}
 
-    static boolean accepts(Hero hero, Scroll source, Item target) {
+    static boolean accepts(Hero hero, Scroll source, Item target, boolean degraded) {
         if (target == null || target == source || !hero.belongings.contains(target)) return false;
         if (source instanceof ScrollOfUpgrade) return target.isUpgradable();
         if (source instanceof ScrollOfIdentify) return !target.isIdentified();
-        if (source instanceof ScrollOfRemoveCurse) return ScrollOfRemoveCurse.uncursable(target);
+        if (source instanceof ScrollOfRemoveCurse) return ScrollOfRemoveCurse.uncursable(hero, target, degraded);
         if (source instanceof ScrollOfTransmutation) {
             return ((ScrollOfTransmutation) source).canTransmuteForFps(hero, target);
         }
         return false;
     }
 
-    static boolean apply(int identity, Hero hero, Scroll source, Item target) {
-        if (!accepts(hero, source, target)) return false;
+    static boolean apply(int identity, Hero hero, Scroll source, Item target, boolean degraded) {
+        if (!accepts(hero, source, target, degraded)) return false;
         switch (identity) {
             case 1:
                 if (!(source instanceof ScrollOfUpgrade)) return false;
