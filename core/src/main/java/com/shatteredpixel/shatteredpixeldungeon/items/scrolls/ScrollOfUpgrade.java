@@ -78,9 +78,14 @@ public class ScrollOfUpgrade extends InventoryScroll {
 	}
 
 	public Item upgradeItem( Item item ){
-		upgrade( curUser );
+		return upgradeForHero(curUser, item);
+	}
 
-		Degrade.detach( curUser, Degrade.class );
+	/** Shared upgrade logic, without the 2D choice window or read animation. */
+	public Item upgradeForHero(Hero hero, Item item) {
+		upgrade(hero);
+
+		Degrade.detach(hero, Degrade.class);
 
 		//logic for telling the user when item properties change from upgrades
 		//...yes this is rather messy
@@ -94,9 +99,9 @@ public class ScrollOfUpgrade extends InventoryScroll {
 			item = w.upgrade();
 
 			if (w.cursedKnown && hadCursedEnchant && !w.hasCurseEnchant()){
-				removeCurse( Dungeon.hero );
+				removeCurse(hero);
 			} else if (w.cursedKnown && wasCursed && !w.cursed){
-				weakenCurse( Dungeon.hero );
+				weakenCurse(hero);
 			}
 			if (wasHardened && !w.enchantHardened){
 				GLog.w( Messages.get(Weapon.class, "hardening_gone") );
@@ -114,9 +119,9 @@ public class ScrollOfUpgrade extends InventoryScroll {
 			item = a.upgrade();
 
 			if (a.cursedKnown && hadCursedGlyph && !a.hasCurseGlyph()){
-				removeCurse( Dungeon.hero );
+				removeCurse(hero);
 			} else if (a.cursedKnown && wasCursed && !a.cursed){
-				weakenCurse( Dungeon.hero );
+				weakenCurse(hero);
 			}
 			if (wasHardened && !a.glyphHardened){
 				GLog.w( Messages.get(Armor.class, "hardening_gone") );
@@ -130,7 +135,7 @@ public class ScrollOfUpgrade extends InventoryScroll {
 			item = item.upgrade();
 
 			if (item.cursedKnown && wasCursed && !item.cursed){
-				removeCurse( Dungeon.hero );
+				removeCurse(hero);
 			}
 
 		} else {
@@ -147,17 +152,17 @@ public class ScrollOfUpgrade extends InventoryScroll {
 	}
 	
 	public static void upgrade( Hero hero ) {
-		hero.sprite.emitter().start( Speck.factory( Speck.UP ), 0.2f, 3 );
+		if (hero.sprite != null) hero.sprite.emitter().start( Speck.factory( Speck.UP ), 0.2f, 3 );
 	}
 
 	public static void weakenCurse( Hero hero ){
 		GLog.p( Messages.get(ScrollOfUpgrade.class, "weaken_curse") );
-		hero.sprite.emitter().start( ShadowParticle.UP, 0.05f, 5 );
+		if (hero.sprite != null) hero.sprite.emitter().start( ShadowParticle.UP, 0.05f, 5 );
 	}
 
 	public static void removeCurse( Hero hero ){
 		GLog.p( Messages.get(ScrollOfUpgrade.class, "remove_curse") );
-		hero.sprite.emitter().start( ShadowParticle.UP, 0.05f, 10 );
+		if (hero.sprite != null) hero.sprite.emitter().start( ShadowParticle.UP, 0.05f, 10 );
 		Badges.validateClericUnlock();
 	}
 	

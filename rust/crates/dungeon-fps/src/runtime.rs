@@ -951,6 +951,21 @@ impl FpsRuntime {
 
     /// Targeted and untargeted spells share one reservation and cast marker.
     pub fn start_scroll(&mut self, target: Option<Appearance>, seed: u64) -> Result<u64, UseError> {
+        self.start_scroll_inner(target, false, seed)
+    }
+
+    /// The campaign retains ownership of equipment and other non-consumable
+    /// targets. The native cast still owns reservation, timing and receipt.
+    pub fn start_campaign_target_scroll(&mut self, seed: u64) -> Result<u64, UseError> {
+        self.start_scroll_inner(None, true, seed)
+    }
+
+    fn start_scroll_inner(
+        &mut self,
+        target: Option<Appearance>,
+        campaign_target: bool,
+        seed: u64,
+    ) -> Result<u64, UseError> {
         if !self.player_health.vitals().is_alive() {
             return Err(UseError::Dead);
         }
@@ -977,6 +992,9 @@ impl FpsRuntime {
             return Err(UseError::Unsupported);
         }
         match identity.code {
+            0 | 1 | 2 | 11 if campaign_target && target.is_none() => {}
+            0 | 2 | 11 if target.is_none() => return Err(UseError::TargetRequired),
+            _ if campaign_target => return Err(UseError::InvalidTarget),
             1 => {
                 let target = target.ok_or(UseError::TargetRequired)?;
                 if target == source

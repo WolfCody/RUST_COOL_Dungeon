@@ -382,6 +382,12 @@ public final class RustFpsBridge implements AutoCloseable {
                 -1, noHealing ? 1 : 0, Math.max(1, Math.min(30, heroLevel)));
     }
 
+    /** Start a cast for an item owned and validated by the campaign inventory. */
+    public long beginCampaignTargetScroll(int[] potions, int[] scrolls, int appearance, int quantity) {
+        requireOpen();
+        return nativeTacticalUse(handle, potions, scrolls, 1, appearance, quantity, -2, -1, 0);
+    }
+
     public long tacticalUse(int[] potions, int[] scrolls, int family, int appearance,
                             int quantity, int targetFamily, int targetAppearance, int targetQuantity) {
         requireOpen();

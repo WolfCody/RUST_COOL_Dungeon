@@ -6380,6 +6380,24 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     if session.runtime.weapon().is_reloading() {
         return 0;
     }
+    // A non-consumable campaign target is validated by its owning inventory.
+    // No Java object, pointer, or identity is persisted in the Rust session.
+    if target_family == -2 {
+        if target_appearance != -1
+            || target_quantity != 0
+            || session.runtime.bind_consumables(book, &[source]).is_err()
+            || session.runtime.tactical_slot_mut().select(0).is_err()
+        {
+            return 0;
+        }
+        let seed = (session.world_seed as u64) ^ u64::from(source.appearance.label);
+        return session
+            .runtime
+            .start_campaign_target_scroll(seed)
+            .ok()
+            .and_then(|token| jlong::try_from(token).ok())
+            .unwrap_or(0);
+    }
     let target = if target_family == -1 {
         if target_appearance != -1 || target_quantity != 0 {
             return 0;

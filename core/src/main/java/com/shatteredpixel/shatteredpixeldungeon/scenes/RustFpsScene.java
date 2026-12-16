@@ -1121,6 +1121,9 @@ public final class RustFpsScene extends PixelScene {
             backpackBagStack.clear();
             backpackView = null;
             selectedBackpackReference = null;
+            if (tacticalScrollToken == 0 && tacticalScrollSource instanceof Scroll) {
+                clearTacticalScroll();
+            }
         }
         clearInputState();
     }
@@ -1329,15 +1332,18 @@ public final class RustFpsScene extends PixelScene {
                 return true;
             }
             if (!isCampaignItemOwned(source) || !source.canReadForFps(Dungeon.hero)
-                    || !isCampaignItemOwned(item) || tacticalAppearance(item) < 0
-                    || source.quantity() <= 0 || item.quantity() <= 0) {
+                    || !isCampaignItemOwned(item) || source.quantity() <= 0 || item.quantity() <= 0) {
                 clearTacticalScroll();
                 showFpsHudFeedback("SCROLL TARGET UNAVAILABLE");
                 return true;
             }
-            long token = bridge.tacticalUse(Potion.fpsMapping(), Scroll.fpsMapping(), 1,
-                    source.fpsAppearance(), source.quantity(), tacticalFamily(item),
-                    tacticalAppearance(item), item.quantity());
+            if (!FpsScrollCampaignEffects.accepts(Dungeon.hero, source, item)) {
+                backpackStatus = "CHOOSE A DIFFERENT ITEM";
+                showFpsHudFeedback(backpackStatus);
+                return true;
+            }
+            long token = bridge.beginCampaignTargetScroll(Potion.fpsMapping(), Scroll.fpsMapping(),
+                    source.fpsAppearance(), source.quantity());
             if (token <= 0) {
                 clearTacticalScroll();
                 showFpsHudFeedback("SCROLL ACTION UNAVAILABLE");
@@ -1364,7 +1370,9 @@ public final class RustFpsScene extends PixelScene {
                     source.fpsAppearance(), source.quantity(), -1, -1, 0);
             if (token == -1) {
                 tacticalScrollSource = source;
-                showFpsHudFeedback("SELECT A POTION OR SCROLL TO TARGET / TAP SOURCE TO CANCEL");
+                if (!inventoryOpen) setInventoryOpen(true);
+                backpackStatus = "SELECT TARGET • USE TO CONFIRM";
+                showFpsHudFeedback(backpackStatus);
             } else if (token > 0) {
                 tacticalScrollSource = source;
                 tacticalScrollToken = token;
@@ -1403,7 +1411,11 @@ public final class RustFpsScene extends PixelScene {
     private void validateTacticalScroll() {
         if (tacticalScrollToken != 0 && (!isCampaignItemOwned(tacticalScrollSource)
                 || tacticalScrollSource.quantity() != tacticalScrollQuantity
-                || (tacticalScrollTarget != null && !isCampaignItemOwned(tacticalScrollTarget)))) {
+                || (tacticalScrollTarget != null
+                        && (!isCampaignItemOwned(tacticalScrollTarget)
+                        || !(tacticalScrollSource instanceof Scroll)
+                        || !FpsScrollCampaignEffects.accepts(Dungeon.hero, (Scroll) tacticalScrollSource,
+                                tacticalScrollTarget))))) {
             bridge.tacticalScroll(tacticalScrollToken, 2);
             clearTacticalScroll();
         }
@@ -1416,8 +1428,14 @@ public final class RustFpsScene extends PixelScene {
         if (status == 1) {
             boolean drink = tacticalScrollSource instanceof Potion;
             int identity = bridge.tacticalScroll(tacticalScrollToken, drink ? 3 : 4);
+            if (!drink && tacticalScrollTarget != null && !FpsScrollCampaignEffects.apply(identity,
+                    Dungeon.hero, (Scroll) tacticalScrollSource, tacticalScrollTarget)) {
+                bridge.tacticalScroll(tacticalScrollToken, 1);
+                showFpsHudFeedback("NO EFFECT / SCROLL RETAINED");
+                clearTacticalScroll();
+                return;
+            }
             revealTacticalItem(tacticalScrollSource);
-            revealTacticalItem(tacticalScrollTarget);
             if (drink && identity == 2) {
                 com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.SHATTER);
                 if (Dungeon.hero != null && Dungeon.hero.isAlive()) {
@@ -1437,7 +1455,10 @@ public final class RustFpsScene extends PixelScene {
             showFpsHudFeedback(drink ? "POTION USED"
                     : identity == 7 ? "LULLABY / DROWSY"
                     : identity == 8 ? "SCANNER PULSE / CONTACTS MARKED"
-                    : tacticalScrollTarget != null ? "SCROLL USED / ITEM IDENTIFIED" : "SCROLL USED");
+                    : identity == 1 ? "GEAR UPGRADED"
+                    : identity == 2 ? "ITEM IDENTIFIED"
+                    : identity == 3 ? "CURSE REMOVED"
+                    : identity == 12 ? "ITEM TRANSMUTED" : "SCROLL USED");
         } else {
             showFpsHudFeedback("ACTION CANCELED / ITEM RETAINED");
         }
@@ -2806,12 +2827,7 @@ public final class RustFpsScene extends PixelScene {
                 assigningQuickSlotItem = null;
                 backpackStatus = "RETURNED TO " + backpackView.name().toUpperCase(java.util.Locale.ROOT);
             } else {
-                inventoryOpen = false;
-                assigningQuickSlotItem = null;
-                backpackBagStack.clear();
-                backpackView = null;
-                selectedBackpackReference = null;
-                clearInputState();
+                setInventoryOpen(false);
                 backpackStatus = "FIELD PACK CLOSED";
             }
             return true;
