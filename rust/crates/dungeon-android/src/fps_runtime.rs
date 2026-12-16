@@ -6553,6 +6553,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         }
         1 if runtime.acknowledge_scroll_receipt(token) => 1,
         2 if runtime.cancel_identify_scroll(token) => 1,
+        5 if token == 0 => runtime.poll_wand_recharge(),
         // Read the drink identity only from a committed receipt.
         3 | 4 => runtime
             .scroll_receipt()

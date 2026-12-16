@@ -93,6 +93,8 @@ import com.shatteredpixel.shatteredpixeldungeon.ShatteredPixelDungeon;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.HeroSprite;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
+import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.MagicImmune;
+import com.shatteredpixel.shatteredpixeldungeon.items.wands.Wand;
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
 import com.shatteredpixel.shatteredpixeldungeon.items.weapon.AK102;
 import com.shatteredpixel.shatteredpixeldungeon.ui.StyledButton;
@@ -322,6 +324,7 @@ public final class RustFpsScene extends PixelScene {
     private int devFamily = 1;
     private boolean devPreview;
     private String devFeedback = "TAP ITEM TO ADD 3 TO PACK";
+    private boolean wandRechargeActive;
     private Item tacticalScrollSource;
     private Item tacticalScrollTarget;
     private long tacticalScrollToken;
@@ -1423,6 +1426,19 @@ public final class RustFpsScene extends PixelScene {
         }
     }
 
+    private void pumpWandRecharge() {
+        if (!wandRechargeActive || bridge == null) return;
+        int pulses = bridge.tacticalScroll(0, 5);
+        if (pulses < 0) {
+            wandRechargeActive = false;
+        } else if (pulses > 0 && Dungeon.hero != null && Dungeon.hero.isAlive()
+                && Dungeon.hero.buff(MagicImmune.class) == null) {
+            for (Wand.Charger charger : Dungeon.hero.buffs(Wand.Charger.class)) {
+                charger.gainCharge(pulses * 0.25f);
+            }
+        }
+    }
+
     private void finishTacticalScroll() {
         if (tacticalScrollToken == 0 || bridge == null) return;
         int status = bridge.tacticalScroll(tacticalScrollToken, 0);
@@ -1444,6 +1460,10 @@ public final class RustFpsScene extends PixelScene {
                     com.shatteredpixel.shatteredpixeldungeon.items.potions.PotionOfHealing.cure(Dungeon.hero);
                 }
             }
+            if (!drink && identity == 5) {
+                wandRechargeActive = true;
+                com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.CHARGEUP);
+            }
             if (!drink && identity == 6) {
                 com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.TELEPORT);
             }
@@ -1456,6 +1476,7 @@ public final class RustFpsScene extends PixelScene {
             bridge.tacticalScroll(tacticalScrollToken, 1);
             if (drink) FpsPotionCampaignReceipt.apply(identity, Dungeon.hero, bridge);
             showFpsHudFeedback(drink ? "POTION USED"
+                    : identity == 5 ? "WANDS / RECHARGING"
                     : identity == 7 ? "LULLABY / DROWSY"
                     : identity == 8 ? "SCANNER PULSE / CONTACTS MARKED"
                     : identity == 1 ? "GEAR UPGRADED"
@@ -3312,6 +3333,7 @@ public final class RustFpsScene extends PixelScene {
                     flashlightToggle, weaponSwitch, jump, canFallThroughCampaignChasm(), parry, lift, shelf,
                     playerDefenseSkill, playerDefenseRollMultiplier, enemyAttackRollMultipliers);
             finishTacticalScroll();
+            pumpWandRecharge();
             float[] state = bridge.state();
             if (bridge.pollThrowSound()) {
                 if (pendingThrownPotion != null) {
@@ -5897,6 +5919,7 @@ public final class RustFpsScene extends PixelScene {
         }
         if (bridge != null && tacticalScrollToken != 0) {
             finishTacticalScroll();
+            pumpWandRecharge();
             if (tacticalScrollToken != 0) bridge.tacticalScroll(tacticalScrollToken, 2);
         }
         clearTacticalScroll();

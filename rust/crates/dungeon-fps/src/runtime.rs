@@ -454,6 +454,45 @@ struct PendingDrink {
     hero_level: u16,
 }
 
+/// Wand charge credits, deliberately separate from the firearm inventory.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct WandRecharge {
+    until_pulse: f64,
+    pulses_left: u8,
+    earned: u8,
+}
+
+impl WandRecharge {
+    fn refresh(&mut self) {
+        if self.pulses_left == 0 {
+            self.until_pulse = 1.0;
+        }
+        self.pulses_left = 30;
+    }
+
+    fn advance(&mut self, delta: f32) {
+        if self.pulses_left == 0 || !delta.is_finite() || delta <= 0.0 {
+            return;
+        }
+        self.until_pulse -= f64::from(delta);
+        while self.until_pulse <= 1e-7 && self.pulses_left > 0 {
+            self.pulses_left -= 1;
+            self.earned = self.earned.saturating_add(1);
+            self.until_pulse += 1.0;
+        }
+    }
+
+    fn poll(&mut self) -> i32 {
+        if self.earned != 0 {
+            i32::from(std::mem::take(&mut self.earned))
+        } else if self.pulses_left != 0 {
+            0
+        } else {
+            -1
+        }
+    }
+}
+
 #[derive(Debug, PartialEq)]
 pub struct FpsRuntime {
     player: PlayerController,
@@ -483,6 +522,7 @@ pub struct FpsRuntime {
     scanner_remaining: f64,
     player_blindness_remaining: f32,
     potion_timers: [f64; PotionTimer::COUNT],
+    wand_recharge: WandRecharge,
 }
 
 impl Clone for FpsRuntime {
@@ -525,6 +565,7 @@ impl FpsRuntime {
             scanner_remaining: self.scanner_remaining,
             player_blindness_remaining: self.player_blindness_remaining,
             potion_timers: self.potion_timers,
+            wand_recharge: self.wand_recharge,
         }
     }
 
@@ -579,6 +620,7 @@ impl FpsRuntime {
             scanner_remaining: 0.0,
             player_blindness_remaining: 0.0,
             potion_timers: [0.0; PotionTimer::COUNT],
+            wand_recharge: WandRecharge::default(),
         })
     }
 
@@ -752,6 +794,7 @@ impl FpsRuntime {
             self.scanner_remaining = 0.0;
             self.player_blindness_remaining = 0.0;
             self.potion_timers.fill(0.0);
+            self.wand_recharge = WandRecharge::default();
             self.cancel_uncommitted_cast();
         }
         for (enemy, (position, hp, alive)) in self.enemies.iter_mut().zip(enemies.iter().copied()) {
@@ -1080,14 +1123,14 @@ impl FpsRuntime {
                     return Err(UseError::InvalidTarget);
                 }
             }
-            5 | 6 | 7 | 9 | 10 if target.is_none() => {}
+            4 | 5 | 6 | 7 | 9 | 10 if target.is_none() => {}
             _ => return Err(UseError::Unsupported),
         }
         let tint = if catalog.book.inspect(source).is_none() {
             RuneTint::Ember
         } else if identity.code == 5 {
             RuneTint::Azure
-        } else if identity.code == 7 {
+        } else if matches!(identity.code, 4 | 7) {
             RuneTint::Gold
         } else if matches!(identity.code, 6 | 10) {
             RuneTint::Violet
@@ -1104,6 +1147,11 @@ impl FpsRuntime {
         });
         self.rune_fx = Some(RuneFx::new(seed, tint).with_appearance(source.label));
         Ok(reservation.token)
+    }
+
+    /// Drain native quarter-charge pulses; 0 means active, -1 means finished.
+    pub fn poll_wand_recharge(&mut self) -> i32 {
+        self.wand_recharge.poll()
     }
 
     /// A committed receipt survives catch-up frames until the campaign owner
@@ -1256,7 +1304,9 @@ impl FpsRuntime {
         self.player_health
             .status_effects_mut()
             .clear(StatusKind::Invisibility);
-        if pending.identity.code == 6 {
+        if pending.identity.code == 4 {
+            self.wand_recharge.refresh();
+        } else if pending.identity.code == 6 {
             self.lullaby.apply();
             for (index, enemy) in self.enemies.iter_mut().enumerate() {
                 if enemy.terror_vulnerable
@@ -1610,6 +1660,7 @@ impl FpsRuntime {
         for enemy in &mut self.enemies {
             enemy.blindness_remaining = (enemy.blindness_remaining - input.delta_seconds).max(0.0);
         }
+        self.wand_recharge.advance(input.delta_seconds);
         self.scanner_remaining = (self.scanner_remaining - f64::from(input.delta_seconds)).max(0.0);
         // Keep controls blocked for the entire tick in which sleep expires.
         let was_asleep = self.incapacitated();
@@ -1624,6 +1675,7 @@ impl FpsRuntime {
             self.scanner_remaining = 0.0;
             self.player_blindness_remaining = 0.0;
             self.potion_timers.fill(0.0);
+            self.wand_recharge = WandRecharge::default();
             self.cancel_uncommitted_cast();
         } else if let Some(fx) = &mut self.rune_fx {
             rune_cast_marker = fx
@@ -2195,6 +2247,7 @@ impl FpsRuntime {
             self.scanner_remaining = 0.0;
             self.player_blindness_remaining = 0.0;
             self.potion_timers.fill(0.0);
+            self.wand_recharge = WandRecharge::default();
             self.parry = parry::Parry::default();
             self.cancel_uncommitted_cast();
         }
@@ -2596,6 +2649,28 @@ mod tests {
             .shot
             .is_some());
         assert_eq!(game.weapon().magazine(), magazine - 1);
+    }
+
+    #[test]
+    fn wand_recharge_has_30_lossless_quarter_charge_pulses_and_does_not_stack() {
+        let mut timer = super::WandRecharge::default();
+        assert_eq!(timer.poll(), -1);
+        timer.refresh();
+        timer.advance(0.75);
+        assert_eq!(timer.poll(), 0);
+        timer.refresh();
+        timer.advance(0.25);
+        assert_eq!(timer.poll(), 1);
+        assert_eq!(timer.poll(), 0);
+        let mut count = 1;
+        for _ in 0..(29 * 120) {
+            timer.advance(1.0 / 120.0);
+            let pulses = timer.poll();
+            assert!(pulses >= 0);
+            count += pulses;
+        }
+        assert_eq!(count, 30);
+        assert_eq!(timer.poll(), -1);
     }
 
     #[test]
