@@ -3,6 +3,8 @@
 
 /// Upper bound on a single effect duration, in simulation seconds.
 pub const MAX_STATUS_SECONDS: f32 = 600.0;
+/// Version followed by remaining time, pulse phase, potency and source per kind.
+pub const STATUS_SNAPSHOT_WORDS: usize = 21;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -37,6 +39,7 @@ pub enum StatusError {
     InvalidDuration,
     InvalidPotency,
     InvalidDelta,
+    InvalidSnapshot,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -98,6 +101,55 @@ impl StatusEffects {
             });
         }
         Ok(())
+    }
+
+    /// Lossless snapshot, including the fractional periodic damage phase.
+    pub fn snapshot(&self) -> [u64; STATUS_SNAPSHOT_WORDS] {
+        let mut words = [0; STATUS_SNAPSHOT_WORDS];
+        words[0] = 1;
+        for kind in StatusKind::ALL {
+            if let Some(active) = self.slots[kind as usize] {
+                let offset = 1 + kind as usize * 4;
+                words[offset] = active.remaining.to_bits();
+                words[offset + 1] = active.elapsed_to_pulse.to_bits();
+                words[offset + 2] = u64::from(active.potency);
+                words[offset + 3] = active.source_id;
+            }
+        }
+        words
+    }
+
+    pub fn restore(words: [u64; STATUS_SNAPSHOT_WORDS]) -> Result<Self, StatusError> {
+        if words[0] != 1 {
+            return Err(StatusError::InvalidSnapshot);
+        }
+        let mut effects = Self::default();
+        for kind in StatusKind::ALL {
+            let offset = 1 + kind as usize * 4;
+            if words[offset..offset + 4] == [0; 4] {
+                continue;
+            }
+            let remaining = f64::from_bits(words[offset]);
+            let elapsed_to_pulse = f64::from_bits(words[offset + 1]);
+            let potency =
+                u16::try_from(words[offset + 2]).map_err(|_| StatusError::InvalidSnapshot)?;
+            if !remaining.is_finite()
+                || remaining <= 0.0
+                || remaining > f64::from(MAX_STATUS_SECONDS)
+                || !(0.0..1.0).contains(&elapsed_to_pulse)
+                || kind.periodic() != (potency > 0)
+                || (!kind.periodic() && elapsed_to_pulse != 0.0)
+            {
+                return Err(StatusError::InvalidSnapshot);
+            }
+            effects.slots[kind as usize] = Some(ActiveStatus {
+                remaining,
+                elapsed_to_pulse,
+                potency,
+                source_id: words[offset + 3],
+            });
+        }
+        Ok(effects)
     }
 
     pub fn clear(&mut self, kind: StatusKind) {
@@ -179,6 +231,30 @@ impl StatusEffects {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn snapshot_preserves_phase_and_rejects_corruption() {
+        let mut effects = StatusEffects::default();
+        effects.apply(StatusKind::Poison, 4.0, 3, u64::MAX).unwrap();
+        effects.apply(StatusKind::Haste, 2.0, 0, 42).unwrap();
+        effects.advance(0.75).unwrap();
+        let mut restored = StatusEffects::restore(effects.snapshot()).unwrap();
+        assert_eq!(restored, effects);
+        assert_eq!(restored.advance(0.25), effects.advance(0.25));
+        assert_eq!(restored, effects);
+        let mut words = restored.snapshot();
+        words[1 + StatusKind::Poison as usize * 4] = f64::NAN.to_bits();
+        assert_eq!(
+            StatusEffects::restore(words),
+            Err(StatusError::InvalidSnapshot)
+        );
+        words = restored.snapshot();
+        words[0] = 999;
+        assert_eq!(
+            StatusEffects::restore(words),
+            Err(StatusError::InvalidSnapshot)
+        );
+    }
 
     #[test]
     fn fixed_steps_emit_only_full_seconds_before_expiry() {

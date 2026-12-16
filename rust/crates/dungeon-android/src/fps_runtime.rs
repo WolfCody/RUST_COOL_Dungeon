@@ -41,7 +41,7 @@ use dungeon_render::viewmodel::{
     GPU_VIEWMODEL_METADATA_FLOATS, GPU_VIEWMODEL_VERTEX_STRIDE, MAX_VIEWMODEL_TRIANGLES,
 };
 use dungeon_render::world_mesh::{build_campaign_grid_mesh_with_roof, DoorPanel, WorldMesh};
-use jni::objects::{JBooleanArray, JClass, JFloatArray, JIntArray, JString};
+use jni::objects::{JBooleanArray, JClass, JFloatArray, JIntArray, JLongArray, JString};
 use jni::sys::{jboolean, jfloat, jfloatArray, jint, jintArray, jlong};
 use jni::JNIEnv;
 use std::collections::HashMap;
@@ -5948,6 +5948,45 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             throw_state(&mut env, error);
             -1
         }
+    }
+}
+
+/// Cold save/restore path; no change to the per-frame ABI.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeRealtimeStatus(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    words: JLongArray<'_>,
+    restore: jboolean,
+) -> jboolean {
+    use dungeon_fps::status_effects::STATUS_SNAPSHOT_WORDS;
+    if env.get_array_length(&words).ok() != Some(STATUS_SNAPSHOT_WORDS as jint) {
+        return 0;
+    }
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return 0;
+    };
+    if restore != 0 {
+        let mut raw = [0; STATUS_SNAPSHOT_WORDS];
+        if env.get_long_array_region(&words, 0, &mut raw).is_err() {
+            return 0;
+        }
+        u8::from(
+            session
+                .runtime
+                .restore_player_realtime_status(raw.map(|word| word as u64))
+                .is_ok(),
+        )
+    } else {
+        let raw = session
+            .runtime
+            .player_realtime_status()
+            .snapshot()
+            .map(|word| word as jlong);
+        u8::from(env.set_long_array_region(&words, 0, &raw).is_ok())
     }
 }
 

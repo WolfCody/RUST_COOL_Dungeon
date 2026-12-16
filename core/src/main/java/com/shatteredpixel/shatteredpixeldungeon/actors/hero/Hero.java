@@ -168,6 +168,7 @@ import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.AlchemyScene;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.PixelScene;
+import com.shatteredpixel.shatteredpixeldungeon.scenes.RustFpsScene;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.WelcomeScene;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.CharSprite;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.HeroSprite;
@@ -369,6 +370,11 @@ public class Hero extends Char {
 
 	// Only FPS simulation ticks consume this optional experiment. Saving or changing
 	// floors cannot reset the duration; drinking again while active is refused.
+	// Opaque Rust-owned FPS effect snapshot; old 2D saves have no such field.
+	private long[] fpsRealtimeStatus;
+	public long[] fpsRealtimeStatus() { return fpsRealtimeStatus; }
+	public void fpsRealtimeStatus(long[] words) { fpsRealtimeStatus = words; }
+
 	private int tavernStrength;
 	private int tavernTicks;
 	public int tavernStrength() { return tavernTicks > 0 ? tavernStrength : 0; }
@@ -412,6 +418,8 @@ public class Hero extends Char {
 		if (roseQuestPhase != 0) bundle.put(ROSE_QUEST_PHASE, roseQuestPhase);
 		bundle.put("fps_tavern_strength", tavernStrength());
 		bundle.put("fps_tavern_ticks", tavernTicks);
+		RustFpsScene.captureRealtimeStatus(this);
+		if (fpsRealtimeStatus != null) bundle.put("wolf_realtime_status_v1", fpsRealtimeStatus);
 		if (fpsThrowPackReceived) bundle.put("wolf_f1_grant_v1", true);
 
 		belongings.storeInBundle( bundle );
@@ -426,6 +434,8 @@ public class Hero extends Char {
 		HTBoost = bundle.getInt(HTBOOST);
 		roseQuestPhase(bundle.getInt(ROSE_QUEST_PHASE));
 		fpsThrowPackReceived = bundle.getBoolean("wolf_f1_grant_v1");
+		fpsRealtimeStatus = bundle.contains("wolf_realtime_status_v1")
+				? bundle.getLongArray("wolf_realtime_status_v1") : null;
 		tavernStrength = Math.max(0, Math.min(2, bundle.getInt("fps_tavern_strength")));
 		tavernTicks = TavernBottle.nativeRemaining(tavernStrength, bundle.getInt("fps_tavern_ticks"), 0);
 

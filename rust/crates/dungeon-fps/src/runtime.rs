@@ -873,6 +873,17 @@ impl FpsRuntime {
         self.player_health.status_effects()
     }
 
+    pub fn restore_player_realtime_status(
+        &mut self,
+        words: [u64; crate::status_effects::STATUS_SNAPSHOT_WORDS],
+    ) -> Result<(), StatusError> {
+        let effects = StatusEffects::restore(words)?;
+        if self.player_health.vitals().is_alive() {
+            *self.player_health.status_effects_mut() = effects;
+        }
+        Ok(())
+    }
+
     pub fn player_status_effect_remaining(&self, effect: EnemyStatusEffect) -> f32 {
         self.player_status_effects.remaining_seconds(effect)
     }
