@@ -227,6 +227,10 @@ public final class RustFpsBridge implements AutoCloseable {
     private int diagnosticStepCount;
 
     public RustFpsBridge(FpsLevelSnapshot levelSnapshot) {
+        this(levelSnapshot, false);
+    }
+
+    public RustFpsBridge(FpsLevelSnapshot levelSnapshot, boolean redMoon) {
         level = levelSnapshot;
         RuntimeDiagnostics.mark("RustFpsBridge: ensure Rust library loaded");
         RustLibrary.ensureLoaded();
@@ -242,7 +246,7 @@ public final class RustFpsBridge implements AutoCloseable {
         if (levelSnapshot == null) {
             backpackNames = new String[0];
             RuntimeDiagnostics.mark("RustFpsBridge: nativeCreate training arena");
-            handle = nativeCreateV2(SPDSettings.wolfLive());
+            handle = redMoon ? nativeCreateRedMoon() : nativeCreateV2(SPDSettings.wolfLive());
         } else {
             backpackNames = levelSnapshot.backpackNames.clone();
             RuntimeDiagnostics.mark("RustFpsBridge: nativeCreateFromLevel campaign snapshot");
@@ -305,6 +309,17 @@ public final class RustFpsBridge implements AutoCloseable {
         ak47GpuVertices = new float[
                 triangleCount * 3 * GPU_VERTEX_STRIDE + GPU_VIEWMODEL_METADATA_FLOATS];
     }
+
+    public int[] campaignLoadout() {
+        return handle != 0L ? nativeCampaignLoadout(handle) : null;
+    }
+
+    public void restoreCampaignLoadout(int[] snapshot) {
+        if (handle != 0L && snapshot != null) nativeRestoreCampaignLoadout(handle, snapshot);
+    }
+
+    private static native int[] nativeCampaignLoadout(long handle);
+    private static native boolean nativeRestoreCampaignLoadout(long handle, int[] snapshot);
 
     private int tavernImpairment;
     private float tavernRollScale = 1f;
@@ -912,6 +927,7 @@ public final class RustFpsBridge implements AutoCloseable {
     private static native void nativeSuspendVehicleAudio();
     private static native void nativeShutdownAudio();
     private static native long nativeCreateV2(boolean live);
+    private static native long nativeCreateRedMoon();
     private static native long nativeCreateFromLevelV2(int width, int height,
             int entranceCell, int exitCell, long worldSeed, int depth, int branch,
             float playerX, float playerY, float playerYaw, int playerHp, int playerMaxHp,

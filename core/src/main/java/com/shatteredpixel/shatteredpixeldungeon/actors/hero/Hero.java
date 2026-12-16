@@ -365,6 +365,10 @@ public class Hero extends Char {
 	}
 
 	private boolean fpsThrowPackReceived;
+    private int[] fpsCampaignLoadout;
+
+    public int[] fpsCampaignLoadout() { return fpsCampaignLoadout; }
+    public void storeFpsCampaignLoadout(int[] snapshot) { fpsCampaignLoadout = snapshot; }
 	public boolean hasThrowPack() { return fpsThrowPackReceived; }
 	public void receivedThrowPack() { fpsThrowPackReceived = true; }
 
@@ -421,6 +425,7 @@ public class Hero extends Char {
 		RustFpsScene.captureRealtimeStatus(this);
 		if (fpsRealtimeStatus != null) bundle.put("wolf_realtime_status_v1", fpsRealtimeStatus);
 		if (fpsThrowPackReceived) bundle.put("wolf_f1_grant_v1", true);
+        if (fpsCampaignLoadout != null) bundle.put("wolf_fps_loadout_v1", fpsCampaignLoadout);
 
 		belongings.storeInBundle( bundle );
 	}
@@ -434,6 +439,8 @@ public class Hero extends Char {
 		HTBoost = bundle.getInt(HTBOOST);
 		roseQuestPhase(bundle.getInt(ROSE_QUEST_PHASE));
 		fpsThrowPackReceived = bundle.getBoolean("wolf_f1_grant_v1");
+        fpsCampaignLoadout = bundle.contains("wolf_fps_loadout_v1")
+                ? bundle.getIntArray("wolf_fps_loadout_v1") : null;
 		fpsRealtimeStatus = bundle.contains("wolf_realtime_status_v1")
 				? bundle.getLongArray("wolf_realtime_status_v1") : null;
 		tavernStrength = Math.max(0, Math.min(2, bundle.getInt("fps_tavern_strength")));

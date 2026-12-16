@@ -4,6 +4,7 @@ package com.shatteredpixel.shatteredpixeldungeon.windows;
 import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.PixelScene;
+import com.shatteredpixel.shatteredpixeldungeon.scenes.RustFpsScene;
 import com.shatteredpixel.shatteredpixeldungeon.ui.RedButton;
 import com.shatteredpixel.shatteredpixeldungeon.ui.RenderedTextBlock;
 import com.shatteredpixel.shatteredpixeldungeon.ui.Window;
@@ -45,7 +46,15 @@ public final class WndWolfLab extends Window {
     }
 
     public WndWolfLab() {
-        super(W, 134);
+        super(W, 158);
+        RedButton redMoon = new RedButton(msg("red_moon"), 7) {
+            @Override protected void onClick() {
+                hide();
+                RustFpsScene.enterRedMoonFromLab();
+            }
+        };
+        redMoon.setRect(0, 138, W, 20);
+        add(redMoon);
         for (int i = 0; i < 3; i++) {
             final int index = i;
             button(msg(TABS[i]), i, 0, () -> select(index));

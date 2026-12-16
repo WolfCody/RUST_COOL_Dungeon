@@ -1236,6 +1236,67 @@ impl AndroidFpsSession {
         Ok(true)
     }
 
+    // Version, selected slot, then magazine/reserve for six firearms. The
+    // sword selection has no ammo slot; its previous firearm remains cached.
+    fn campaign_loadout(&self) -> [jint; LOADOUT_WORDS] {
+        let mut out = [0; LOADOUT_WORDS];
+        out[0] = LOADOUT_VERSION;
+        out[1] = self.active_weapon as jint;
+        for (i, slot) in self.weapon_slots.iter().copied().enumerate() {
+            let weapon = if i == self.active_weapon as usize {
+                self.runtime.weapon()
+            } else {
+                slot
+            };
+            out[2 + 2 * i] = weapon.magazine().into();
+            out[3 + 2 * i] = weapon.reserve().into();
+        }
+        out
+    }
+
+    fn restore_campaign_loadout(&mut self, words: [jint; LOADOUT_WORDS]) -> bool {
+        if words[0] != LOADOUT_VERSION {
+            return false;
+        }
+        let Some(kind) = usize::try_from(words[1])
+            .ok()
+            .and_then(|i| ViewmodelKind::ALL.get(i))
+            .copied()
+        else {
+            return false;
+        };
+        // Validate all slots first. A malformed or newer save must not change
+        // the defaults or partially apply a different weapon's ammunition.
+        let mut slots = self.weapon_slots;
+        for (i, slot) in slots.iter_mut().enumerate() {
+            let (Ok(mag), Ok(reserve)) = (
+                u16::try_from(words[2 + 2 * i]),
+                u16::try_from(words[3 + 2 * i]),
+            ) else {
+                return false;
+            };
+            // u16::MAX is the existing AK infinite reserve sentinel.
+            if reserve > 300 && !(i == 0 && reserve == u16::MAX) {
+                return false;
+            }
+            let Ok(restored) = slot.with_saved_ammo(mag, reserve) else {
+                return false;
+            };
+            *slot = restored;
+        }
+        self.weapon_slots = slots;
+        // select_weapon saves outgoing runtime ammo. Give it the restored
+        // base slot first, otherwise it would overwrite that slot with defaults.
+        self.active_weapon = ViewmodelKind::Ak102;
+        self.runtime.equip_berserk(false);
+        self.runtime.replace_weapon(slots[0]);
+        self.runtime.set_weapon_damage(18);
+        self.select_weapon(kind);
+        self.frame_event_flags = 0;
+        self.extra_audio_flags = 0;
+        true
+    }
+
     fn switch_weapon(&mut self) {
         let previous_events = self.frame_event_flags;
         let previous_audio = self.extra_audio_flags;
@@ -4055,6 +4116,85 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     handle
 }
 
+fn red_moon_session() -> Result<AndroidFpsSession, String> {
+    use dungeon_render::world_mesh::red_moon as court;
+    let width = court::WIDTH;
+    let height = court::HEIGHT;
+    let (x, y) = court::SPAWN;
+    let solid = court::collision_grid();
+    let tile_types = solid.iter().map(|&wall| if wall { 4 } else { 1 }).collect();
+    let mut session = AndroidFpsSession::new_with_live(
+        FpsSessionConfig {
+            width,
+            height,
+            world_seed: 0,
+            depth: 0,
+            branch: 0,
+            entrance_cell: y * width + x,
+            exit_cell: None,
+            solid,
+            tile_types,
+            height_field: HeightField::flat(width, height, 0., 6.)
+                .map_err(|err| err.to_string())?,
+            player_position: Vec2::new(x as f32 + 0.5, y as f32 + 0.5),
+            player_yaw: 0.,
+            enemy_spawns: Vec::new(),
+            enemy_visual_kinds: Vec::new(),
+            item_snapshots: Vec::new(),
+            backpack_items: Vec::new(),
+            backpack_capacity: None,
+            player_hp: 100,
+            player_max_hp: 100,
+        },
+        false,
+    )?;
+    session.world_mesh = court::build().map_err(|err| err.to_string())?;
+    session.select_weapon(ViewmodelKind::Berserk);
+    Ok(session)
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeCreateRedMoon(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+) -> jlong {
+    match red_moon_session() {
+        Ok(session) => {
+            let handle = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+            if handle <= 0 {
+                throw_state(&mut env, "FPS session handle space is exhausted");
+                return 0;
+            }
+            sessions().insert(handle, session);
+            handle
+        }
+        Err(error) => {
+            throw_argument(&mut env, error);
+            0
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn red_moon_is_isolated_with_clear_spawn_and_colliding_perimeter() {
+    let court = red_moon_session().unwrap();
+    assert_eq!(court.active_weapon, ViewmodelKind::Berserk);
+    assert!(court.runtime.enemies().is_empty());
+    let collision = GridCollision::with_height_field(
+        court.width,
+        court.height,
+        &court.solid,
+        &court.height_field,
+    )
+    .unwrap();
+    assert!(collision.can_occupy(Vec2::new(15.5, 10.5), 0.22));
+    assert!(collision.can_occupy(Vec2::new(15.5, 28.5), 0.22));
+    assert!(!collision.can_occupy(Vec2::new(15.5, 29.5), 0.22));
+    assert!(court.world_mesh.vertex_count() < 6000);
+}
+
 /// Shared source timing and damage ranges for the Red/Blue/Purple Shaman variants.
 fn shaman_magic_config(effect: EnemyStatusEffect) -> EnemyConfig {
     EnemyConfig {
@@ -5766,6 +5906,50 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             0
         }
     }
+}
+
+const LOADOUT_VERSION: jint = 1;
+const LOADOUT_WORDS: usize = 2 + 6 * 2;
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeCampaignLoadout(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+) -> jintArray {
+    let Some(words) = sessions()
+        .get(&handle)
+        .map(AndroidFpsSession::campaign_loadout)
+    else {
+        return std::ptr::null_mut();
+    };
+    let Ok(array) = env.new_int_array(LOADOUT_WORDS as jint) else {
+        return std::ptr::null_mut();
+    };
+    if env.set_int_array_region(&array, 0, &words).is_err() {
+        return std::ptr::null_mut();
+    }
+    array.into_raw()
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeRestoreCampaignLoadout(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    array: JIntArray<'_>,
+) -> jboolean {
+    let mut words = [0; LOADOUT_WORDS];
+    if env.get_array_length(&array).ok() != Some(LOADOUT_WORDS as jint)
+        || env.get_int_array_region(&array, 0, &mut words).is_err()
+    {
+        return 0;
+    }
+    sessions()
+        .get_mut(&handle)
+        .is_some_and(|session| session.restore_campaign_loadout(words)) as jboolean
 }
 
 fn tactical_mapping(
@@ -8543,6 +8727,46 @@ mod tests {
         assert_eq!(ak_after.magazine(), 30);
         assert_eq!(ak_after.reserve(), u16::MAX);
         assert_eq!(session.state_snapshot()[ACTIVE_WEAPON_INDEX], 0.0);
+    }
+
+    #[test]
+    fn campaign_loadout_round_trips_all_slots_and_active_runtime_ammo() {
+        let defaults = test_session().campaign_loadout();
+        let mut previous = test_session();
+        let saved = [1, 4, 11, 65535, 3, 21, 2, 13, 1, 8, 8, 17, 4, 9];
+        assert!(previous.restore_campaign_loadout(saved));
+        assert_eq!(previous.active_weapon, ViewmodelKind::Mk14);
+        assert_eq!(previous.runtime.add_reserve_ammo(6), 6);
+        let mut expected = saved;
+        expected[11] += 6;
+        assert_eq!(previous.campaign_loadout(), expected);
+        previous.select_weapon(ViewmodelKind::Berserk);
+        expected[1] = 6;
+        assert_eq!(previous.campaign_loadout(), expected);
+
+        let mut next_floor = test_session();
+        assert_eq!(next_floor.campaign_loadout(), defaults);
+        assert!(next_floor.restore_campaign_loadout(previous.campaign_loadout()));
+        assert_eq!(next_floor.active_weapon, ViewmodelKind::Berserk);
+        for kind in ViewmodelKind::ALL.into_iter().take(6) {
+            let index = kind as usize;
+            next_floor.select_weapon(kind);
+            assert_eq!(
+                i32::from(next_floor.runtime.weapon().magazine()),
+                expected[2 + 2 * index]
+            );
+            assert_eq!(
+                i32::from(next_floor.runtime.weapon().reserve()),
+                expected[3 + 2 * index]
+            );
+        }
+        let before = next_floor.campaign_loadout();
+        for (index, value) in [(0, 2), (1, -1), (1, 7), (4, 999), (7, -1), (13, 65535)] {
+            let mut invalid = saved;
+            invalid[index] = value;
+            assert!(!next_floor.restore_campaign_loadout(invalid));
+            assert_eq!(next_floor.campaign_loadout(), before);
+        }
     }
 
     #[test]

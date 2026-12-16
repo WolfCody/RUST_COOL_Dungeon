@@ -195,6 +195,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "uniform vec3 u_flashlightDirection;",
             "uniform vec3 u_flashlightColor;",
             "uniform float u_flashlightIntensity;",
+            "uniform float u_redMoon;",
             "uniform float u_viewmodelPass;",
             "uniform sampler2D u_tileAtlas;",
             "uniform sampler2D u_waterTexture;",
@@ -205,6 +206,17 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "uniform sampler2D u_gallery;",
             SCENE_LIGHT,
             "out vec4 fragColor;",
+            "float moonHash(vec2 p) {",
+            "  vec3 q = fract(vec3(p.xyx) * 0.1031);",
+            "  q += dot(q, q.yzx + 33.33);",
+            "  return fract((q.x+q.y)*q.z);",
+            "}",
+            "float moonNoise(vec2 p) {",
+            "  vec2 i = floor(p), f = fract(p);",
+            "  f = f*f*(3.0-2.0*f);",
+            "  return mix(mix(moonHash(i),moonHash(i+vec2(1,0)),f.x),",
+            "             mix(moonHash(i+vec2(0,1)),moonHash(i+vec2(1,1)),f.x), f.y);",
+            "}",
             "void main() {",
             "  vec3 normal = normalize(v_normal);",
             "  vec3 sunDir = normalize(u_sunDirection);",
@@ -260,6 +272,42 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  }",
             "  bool town = u_townScale.x > 0.0 && u_viewmodelPass < 0.5;",
             "  bool surface = town && u_useTileAtlas > 0.5;",
+            // Opaque materials emitted only by the Rust Red Moon mesh.
+            "  if (u_redMoon > 0.5 && abs(v_color.a - 0.66) < 0.002) {",
+            "    vec3 d = normalize(v_worldPos - u_cameraPos);",
+            "    vec3 moon = normalize(vec3(0.52,1.0,0.31));",
+            "    float a = clamp(dot(d,moon),-1.0,1.0);",
+            "    float halo = exp((a-1.0)*21.0);",
+            "    float h = smoothstep(0.0,0.72,max(d.z,0.0));",
+            "    vec2 wind = vec2(d.x*11.0+d.y*5.0,d.z*17.0+d.y*3.0);",
+            "    float cloud = moonNoise(wind)*0.74+moonNoise(wind*2.3+4.0)*0.26;",
+            "    float deck = smoothstep(0.17,0.58,d.z)*smoothstep(0.40,0.64,cloud);",
+            "    vec3 sky = mix(vec3(0.146,0.085,0.095),vec3(0.065,0.046,0.057),h);",
+            "    sky += halo*vec3(0.150,0.013,0.024);",
+            "    sky = mix(sky,sky*vec3(0.55,0.60,0.62),deck);",
+            "    float edge = max(fwidth(a),0.000035);",
+            "    float disk = smoothstep(0.9915-edge,0.9915+edge,a);",
+            "    float mare = 0.95+0.075*moonNoise(d.xz*51.0);",
+            "    fragColor=vec4(mix(sky,vec3(0.47,0.094,0.123)*mare,disk),1.0);",
+            "    return;",
+            "  }",
+            "  if (u_redMoon > 0.5 && abs(v_color.a - 0.67) < 0.002) {",
+            "    vec2 p = v_worldPos.xy;",
+            "    vec2 soil = p*vec2(3.1,4.6);",
+            "    float shale = moonNoise(soil);",
+            "    float fine = mix(moonNoise(soil*2.3+8.0),0.5,smoothstep(0.09,0.56,length(fwidth(p))));",
+            "    float ashBed = moonNoise(p*0.47+12.0);",
+            "    vec3 color = v_color.rgb*(0.29+0.32*shale+0.22*fine+0.16*ashBed);",
+            "    float mist = (1.0-exp(-max(0.0,v_viewDepth)*0.018))*0.68;",
+            "    fragColor=vec4(mix(color,vec3(0.100,0.074,0.083),mist),1.0);",
+            "    return;",
+            "  }",
+            "  if (u_redMoon > 0.5 && abs(v_color.a - 0.68) < 0.002) {",
+            "    float chips = 0.88 + 0.12 * sin(dot(floor(v_worldPos*7.0),vec3(0.8,1.1,2.3)));",
+            "    float mist = (1.0-exp(-max(0.0,v_viewDepth)*0.009)) * 0.45;",
+            "    fragColor = vec4(mix(v_color.rgb * chips, vec3(0.115,0.053,0.064), mist), 1.0);",
+            "    return;",
+            "  }",
             "  if (surface && abs(v_color.a - 0.62) < 0.002) {",
             "    vec3 dir = normalize(v_worldPos - u_cameraPos);",
             "    vec3 dusk = mix(vec3(0.39,0.22,0.24), vec3(0.045,0.08,0.17), smoothstep(0.0,0.7,dir.z));",
@@ -630,7 +678,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
     private FpsRenderStats stats;
 
-    public FpsGpuRenderer(FpsLevelSnapshot snapshot) {
+    private final boolean redMoon;
+
+    public FpsGpuRenderer(FpsLevelSnapshot snapshot, boolean redMoon) {
+        this.redMoon = redMoon;
         levelSnapshot = snapshot;
         com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: creating world shader");
         ShaderProgram.pedantic = false;
@@ -1359,6 +1410,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         try {
             setWorldUniforms(camera, flashPosition, flash, lampPosition, lampDirection,
                     lampIntensity, fogDensity, identityMatrix);
+            worldShader.setUniformf("u_redMoon", redMoon && mesh == worldMesh ? 1.0f : 0.0f);
             worldShader.setUniformf("u_useTileAtlas", useTileAtlas ? 1.0f : 0.0f);
             worldShader.setUniformi("u_tileAtlas", 0);
             if (useTileAtlas) {
@@ -1588,6 +1640,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         worldShader.setUniformf("u_flashlightIntensity", lampIntensity);
         setSceneLight(worldShader);
         worldShader.setUniformf("u_viewmodelPass", camera == weaponCamera ? 1.0f : 0.0f);
+        worldShader.setUniformf("u_redMoon", 0.0f);
         worldShader.setUniformf("u_useTileAtlas", 0.0f);
         worldShader.setUniformi("u_tileAtlas", 0);
     }
@@ -1618,7 +1671,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         // Keep it constant across landscape aspect ratios.
         worldCamera.fieldOfView = 72.0f;
         worldCamera.near = 0.05f;
-        worldCamera.far = 48.0f;
+        worldCamera.far = redMoon ? 110.0f : 48.0f;
         // Apply Rust's bodycam lateral sway along the actual camera-right
         // basis so the world and the attached AK/paws share the same offset.
         right.set(cameraDirection).crs(up).nor();
