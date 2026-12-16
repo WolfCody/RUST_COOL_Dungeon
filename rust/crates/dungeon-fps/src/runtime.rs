@@ -482,6 +482,37 @@ impl WandRecharge {
         }
     }
 
+    fn snapshot(self) -> [u64; 2] {
+        let until_pulse = if self.pulses_left == 0 {
+            0.0
+        } else {
+            self.until_pulse.clamp(0.0, 1.0)
+        };
+        [
+            until_pulse.to_bits(),
+            u64::from(self.pulses_left) | (u64::from(self.earned) << 8),
+        ]
+    }
+
+    fn restore(words: &[u64]) -> Option<Self> {
+        let [time, counters] = <[u64; 2]>::try_from(words).ok()?;
+        let until_pulse = f64::from_bits(time);
+        let pulses_left = (counters & 255) as u8;
+        let earned = u8::try_from(counters >> 8).ok()?;
+        if pulses_left > 30
+            || !until_pulse.is_finite()
+            || !(0.0..=1.0).contains(&until_pulse)
+            || (pulses_left == 0 && until_pulse != 0.0)
+        {
+            return None;
+        }
+        Some(Self {
+            until_pulse,
+            pulses_left,
+            earned,
+        })
+    }
+
     fn poll(&mut self) -> i32 {
         if self.earned != 0 {
             i32::from(std::mem::take(&mut self.earned))
@@ -1356,7 +1387,8 @@ impl FpsRuntime {
     /// Historical effects stay an unchanged prefix; potion timers and blindness append.
     const POTION_EFFECT_SNAPSHOT_WORDS: usize =
         crate::status_effects::STATUS_SNAPSHOT_WORDS + 1 + PotionTimer::COUNT;
-    pub const PLAYER_EFFECT_SNAPSHOT_WORDS: usize = Self::POTION_EFFECT_SNAPSHOT_WORDS + 1;
+    const BLINDNESS_EFFECT_SNAPSHOT_WORDS: usize = Self::POTION_EFFECT_SNAPSHOT_WORDS + 1;
+    pub const PLAYER_EFFECT_SNAPSHOT_WORDS: usize = Self::BLINDNESS_EFFECT_SNAPSHOT_WORDS + 2;
 
     pub fn player_effect_snapshot(&self) -> [u64; Self::PLAYER_EFFECT_SNAPSHOT_WORDS] {
         let mut words = [0; Self::PLAYER_EFFECT_SNAPSHOT_WORDS];
@@ -1367,6 +1399,8 @@ impl FpsRuntime {
             .copy_from_slice(&self.potion_timers.map(f64::to_bits));
         words[Self::POTION_EFFECT_SNAPSHOT_WORDS] =
             u64::from(self.player_blindness_remaining.to_bits());
+        words[Self::BLINDNESS_EFFECT_SNAPSHOT_WORDS..]
+            .copy_from_slice(&self.wand_recharge.snapshot());
         words
     }
 
@@ -1376,6 +1410,7 @@ impl FpsRuntime {
         if len != status_len
             && len != status_len + 1
             && len != Self::POTION_EFFECT_SNAPSHOT_WORDS
+            && len != Self::BLINDNESS_EFFECT_SNAPSHOT_WORDS
             && len != Self::PLAYER_EFFECT_SNAPSHOT_WORDS
         {
             return Err(StatusError::InvalidSnapshot);
@@ -1394,7 +1429,7 @@ impl FpsRuntime {
                 }
             }
         }
-        let blindness = if len == Self::PLAYER_EFFECT_SNAPSHOT_WORDS {
+        let blindness = if len >= Self::BLINDNESS_EFFECT_SNAPSHOT_WORDS {
             let bits = u32::try_from(words[Self::POTION_EFFECT_SNAPSHOT_WORDS])
                 .map_err(|_| StatusError::InvalidSnapshot)?;
             let seconds = f32::from_bits(bits);
@@ -1405,6 +1440,12 @@ impl FpsRuntime {
         } else {
             0.0
         };
+        let recharge = if len == Self::PLAYER_EFFECT_SNAPSHOT_WORDS {
+            WandRecharge::restore(&words[Self::BLINDNESS_EFFECT_SNAPSHOT_WORDS..])
+                .ok_or(StatusError::InvalidSnapshot)?
+        } else {
+            WandRecharge::default()
+        };
         let status = words[..status_len]
             .try_into()
             .map_err(|_| StatusError::InvalidSnapshot)?;
@@ -1413,6 +1454,7 @@ impl FpsRuntime {
             self.lullaby = lullaby;
             self.potion_timers = timings;
             self.player_blindness_remaining = blindness;
+            self.wand_recharge = recharge;
         }
         Ok(())
     }
@@ -2649,6 +2691,31 @@ mod tests {
             .shot
             .is_some());
         assert_eq!(game.weapon().magazine(), magazine - 1);
+    }
+
+    #[test]
+    fn wand_recharge_snapshot_preserves_phase_and_pending_credit_once() {
+        let mut source = runtime(Vec2::new(18.0, 18.0));
+        source.wand_recharge.refresh();
+        source.wand_recharge.advance(1.75);
+        let saved = source.player_effect_snapshot();
+        let mut target = runtime(Vec2::new(18.0, 18.0));
+        target.restore_player_effect_snapshot(&saved).unwrap();
+        assert_eq!(target.poll_wand_recharge(), 1);
+        assert_eq!(target.poll_wand_recharge(), 0);
+        target.wand_recharge.advance(0.25);
+        assert_eq!(target.poll_wand_recharge(), 1);
+        let mut invalid = saved;
+        invalid[FpsRuntime::BLINDNESS_EFFECT_SNAPSHOT_WORDS] = f64::INFINITY.to_bits();
+        assert_eq!(
+            target.restore_player_effect_snapshot(&invalid),
+            Err(StatusError::InvalidSnapshot)
+        );
+        assert_eq!(target.poll_wand_recharge(), 0);
+        target
+            .restore_player_effect_snapshot(&saved[..FpsRuntime::BLINDNESS_EFFECT_SNAPSHOT_WORDS])
+            .unwrap();
+        assert_eq!(target.poll_wand_recharge(), -1);
     }
 
     #[test]

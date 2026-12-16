@@ -890,6 +890,7 @@ public final class RustFpsScene extends PixelScene {
         boolean resumedAlchemy = paused != null && paused.isCurrentFloor();
         if (resumedAlchemy) {
             restoreAlchemyPause(paused);
+            wandRechargeActive = live && activeLevelSnapshot != null;
         } else {
             if (paused != null) {
                 paused.close();
@@ -905,6 +906,7 @@ public final class RustFpsScene extends PixelScene {
                 Gdx.app.error("WolfStatus", "Rejected invalid realtime status snapshot");
                 Dungeon.hero.fpsRealtimeStatus(null);
             }
+            wandRechargeActive = live && activeLevelSnapshot != null;
             if (live && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
                     && Dungeon.level instanceof SewerLevel && Dungeon.branch == 0 && Dungeon.depth <= 4) {
                 if (!bridge.restoreFractureData(Dungeon.level.fpsFractureData())) {
