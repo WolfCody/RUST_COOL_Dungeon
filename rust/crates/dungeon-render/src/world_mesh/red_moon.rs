@@ -91,7 +91,7 @@ fn tree(v: &mut Vec<f32>, x: f32, y: f32, k: f32, sign: f32) -> Result<(), World
                     end[2] + 0.48 * k,
                 ],
                 0.010 * k,
-                0.004 * k,
+                0.010 * k,
             )?;
         }
     }
@@ -106,7 +106,7 @@ pub fn build() -> Result<WorldMesh, WorldMeshError> {
     quad(
         &mut v,
         [[a, a, 0.], [b, a, 0.], [b, b, 0.], [a, b, 0.]],
-        [0.16, 0.12, 0.135, EARTH],
+        [0.15, 0.137, 0.151, EARTH],
     )?;
     for p in [
         [[b, b, 0.], [b, a, 0.], [b, a, z], [b, b, z]],
@@ -151,6 +151,26 @@ pub fn build() -> Result<WorldMesh, WorldMeshError> {
             [x + 0.65, y + 0.19, top],
             [x + 0.88, y + 0.96, top + 0.16],
             stone,
+        )?;
+    }
+    // Offset the distant ruins so the horizon reads as staggered walls
+    // and broken towers rather than a row of identical silhouettes.
+    for (x, y, width, top) in [
+        (-2.4, 39.5, 2.1, 3.3),
+        (3.0, 42.0, 1.2, 2.5),
+        (8.4, 44.0, 1.8, 3.1),
+        (17.8, 47.0, 1.3, 1.8),
+        (22.8, 45.0, 0.8, 2.6),
+        (33.0, 41.5, 1.9, 3.5),
+        (37.2, 38.8, 1.4, 2.4),
+    ] {
+        let shade = [0.049, 0.033, 0.041, RUIN];
+        block(&mut v, [x, y, 0.], [x + width, y + 0.75, top], shade)?;
+        block(
+            &mut v,
+            [x + width * 0.2, y, top],
+            [x + width * 0.55, y + 0.6, top + 0.22],
+            shade,
         )?;
     }
     for (x, y, k, s) in [
