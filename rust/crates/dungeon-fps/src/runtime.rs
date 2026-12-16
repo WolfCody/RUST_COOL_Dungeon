@@ -17,7 +17,9 @@ use crate::combat::{
     ShotImpact,
 };
 use crate::combat_adrenaline::CombatAdrenaline;
-use crate::consumable::{drink_effect, Catalog, Entry, Receipt, UseError};
+use crate::consumable::{
+    drink_effect, Catalog, Entry, PendingScroll, Receipt, ScrollReceipt, UseError,
+};
 use crate::controller::{ControlInput, ControllerError, GridCollision, PlayerController, Vec2};
 use crate::enemy::{
     EnemyAttackEvent, EnemyAttackStyle, EnemyBrain, EnemyError, EnemyFrame, EnemyPerception,
@@ -25,7 +27,7 @@ use crate::enemy::{
 };
 use crate::enemy_alert::EnemyAlertNetwork;
 use crate::hitscan::{CylinderHitbox, HitscanError};
-use crate::identification::{Appearance, IdentificationBook, Identity};
+use crate::identification::{Appearance, Family, IdentificationBook, Identity};
 use crate::projectile::{
     DirectedProjectileShot, Projectile, ProjectileError, ProjectileImpact, ProjectileSystem,
 };
@@ -427,6 +429,8 @@ pub struct FpsRuntime {
     player_status_effects: PlayerStatusEffects,
     tactical_slot: TacticalSlot,
     consumable_catalog: Option<Catalog>,
+    pending_scroll: Option<PendingScroll>,
+    scroll_receipt: Option<ScrollReceipt>,
     aim_stability: AimStability,
     stress: StressResponse,
     suppression: SuppressionState,
@@ -461,6 +465,8 @@ impl FpsRuntime {
             player_status_effects: self.player_status_effects,
             tactical_slot: self.tactical_slot,
             consumable_catalog: self.consumable_catalog,
+            pending_scroll: self.pending_scroll,
+            scroll_receipt: self.scroll_receipt,
             aim_stability: self.aim_stability,
             stress: self.stress,
             suppression: self.suppression,
@@ -506,6 +512,8 @@ impl FpsRuntime {
             player_status_effects: PlayerStatusEffects::default(),
             tactical_slot: TacticalSlot::default(),
             consumable_catalog: None,
+            pending_scroll: None,
+            scroll_receipt: None,
             aim_stability: AimStability::default(),
             stress: StressResponse::default(),
             suppression: SuppressionState::new(SuppressionConfig::default())
@@ -684,6 +692,9 @@ impl FpsRuntime {
         book: IdentificationBook,
         entries: &[Entry],
     ) -> Result<(), UseError> {
+        if self.pending_scroll.is_some() || self.scroll_receipt.is_some() {
+            return Err(UseError::CastBusy);
+        }
         self.consumable_catalog = Some(Catalog::bind(&mut self.tactical_slot, book, entries)?);
         Ok(())
     }
@@ -706,6 +717,9 @@ impl FpsRuntime {
     pub fn drink_selected_consumable(&mut self) -> Result<Receipt, UseError> {
         if !self.player_health.vitals().is_alive() {
             return Err(UseError::Dead);
+        }
+        if self.pending_scroll.is_some() || self.scroll_receipt.is_some() {
+            return Err(UseError::CastBusy);
         }
         let mut slot = self.tactical_slot;
         let mut catalog = self.consumable_catalog.ok_or(UseError::InvalidBinding)?;
@@ -736,6 +750,115 @@ impl FpsRuntime {
             revealed: appearance,
             identity,
         })
+    }
+
+    /// Reserve a Scroll of Identify; apply only on the fixed-step rune marker.
+    /// The target must still belong to the imported quick-use inventory.
+    pub fn start_identify_scroll(
+        &mut self,
+        target: Appearance,
+        seed: u64,
+    ) -> Result<u64, UseError> {
+        if !self.player_health.vitals().is_alive() {
+            return Err(UseError::Dead);
+        }
+        if self.rune_fx.is_some() || self.pending_scroll.is_some() || self.scroll_receipt.is_some()
+        {
+            return Err(UseError::CastBusy);
+        }
+        let mut slot = self.tactical_slot;
+        let catalog = self.consumable_catalog.ok_or(UseError::InvalidBinding)?;
+        let reservation = slot.begin(TacticalAction::Read)?;
+        let source = catalog
+            .appearance(reservation.item.id)
+            .ok_or(UseError::InvalidBinding)?;
+        let identity = catalog
+            .book
+            .resolve(source)
+            .ok_or(UseError::InvalidBinding)?;
+        if identity.family != Family::Scroll || identity.code != 1 {
+            return Err(UseError::Unsupported);
+        }
+        if target == source
+            || catalog.book.inspect(target).is_some()
+            || !slot
+                .entries()
+                .iter()
+                .flatten()
+                .any(|item| catalog.appearance(item.id) == Some(target))
+        {
+            return Err(UseError::InvalidTarget);
+        }
+        let tint = if catalog.book.inspect(source).is_some() {
+            RuneTint::Emerald
+        } else {
+            RuneTint::Ember
+        };
+        self.tactical_slot = slot;
+        self.pending_scroll = Some(PendingScroll {
+            reservation,
+            source,
+            identity,
+            target,
+        });
+        self.rune_fx = Some(RuneFx::new(seed, tint));
+        Ok(reservation.token)
+    }
+
+    /// A committed receipt survives catch-up frames until the campaign owner
+    /// acknowledges it. Never clear this on a render read or player death.
+    pub const fn scroll_receipt(&self) -> Option<ScrollReceipt> {
+        self.scroll_receipt
+    }
+
+    pub fn acknowledge_scroll_receipt(&mut self, token: u64) -> bool {
+        if self.scroll_receipt.map(|receipt| receipt.token) != Some(token) {
+            return false;
+        }
+        self.scroll_receipt = None;
+        true
+    }
+
+    pub fn cancel_identify_scroll(&mut self, token: u64) -> bool {
+        if self.pending_scroll.map(|pending| pending.reservation.token) != Some(token) {
+            return false;
+        }
+        self.tactical_slot.cancel_pending();
+        self.pending_scroll = None;
+        self.rune_fx = None;
+        true
+    }
+
+    fn finish_identify_scroll(&mut self) {
+        let Some(pending) = self.pending_scroll.take() else {
+            return;
+        };
+        let Some(mut catalog) = self.consumable_catalog else {
+            self.tactical_slot.cancel_pending();
+            return;
+        };
+        let mut slot = self.tactical_slot;
+        let Ok(item) = slot.commit(pending.reservation.token) else {
+            return;
+        };
+        if catalog.book.identify(pending.source).is_err()
+            || catalog.book.identify(pending.target).is_err()
+        {
+            self.tactical_slot.cancel_pending();
+            return;
+        }
+        self.tactical_slot = slot;
+        self.consumable_catalog = Some(catalog);
+        self.scroll_receipt = Some(ScrollReceipt {
+            token: pending.reservation.token,
+            consumed: Receipt {
+                item_id: item.id,
+                remaining_count: item.count,
+                revealed: pending.source,
+                identity: pending.identity,
+            },
+            identified: pending.target,
+        });
     }
 
     pub const fn tactical_slot(&self) -> &TacticalSlot {
@@ -937,6 +1060,9 @@ impl FpsRuntime {
             if fx.phase() == RunePhase::Finished {
                 self.rune_fx = None;
             }
+        }
+        if rune_cast_marker {
+            self.finish_identify_scroll();
         }
         let player_hp_before_step = self.player_health.vitals().hp();
         self.player_status_effects.advance(input.delta_seconds);
@@ -1417,6 +1543,8 @@ impl FpsRuntime {
         if !self.player_health.vitals().is_alive() {
             self.parry = parry::Parry::default();
             self.tactical_slot.cancel_pending();
+            self.pending_scroll = None;
+            self.rune_fx = None;
         }
         let damage_taken = player_hp_before_step
             .saturating_sub(self.player_health.vitals().hp())
@@ -1759,6 +1887,82 @@ mod tests {
             player_defense_roll_multiplier: 1.0,
             enemy_attack_roll_multipliers: &[],
         }
+    }
+
+    #[test]
+    fn identify_scroll_commits_at_rune_marker_and_receipt_survives_catchup() {
+        use crate::tactical_slot::{Item, ItemKind};
+        let mut game = runtime(Vec2::new(18.0, 18.0));
+        let book = IdentificationBook::seeded(77);
+        let source = book
+            .appearance(Identity {
+                family: Family::Scroll,
+                code: 1,
+            })
+            .unwrap();
+        let target = book
+            .appearance(Identity {
+                family: Family::Potion,
+                code: 6,
+            })
+            .unwrap();
+        let entries = [
+            Entry {
+                item: Item {
+                    id: 40,
+                    kind: ItemKind::Scroll,
+                    count: 1,
+                },
+                appearance: source,
+            },
+            Entry {
+                item: Item {
+                    id: 41,
+                    kind: ItemKind::Potion,
+                    count: 2,
+                },
+                appearance: target,
+            },
+        ];
+        game.bind_consumables(book, &entries).unwrap();
+        let canceled = game.start_identify_scroll(target, 9).unwrap();
+        assert!(game.cancel_identify_scroll(canceled));
+        assert!(game.scroll_receipt().is_none());
+        assert_eq!(game.selected_consumable(), Some((source, None)));
+        let token = game.start_identify_scroll(target, 9).unwrap();
+        assert_ne!(token, canceled);
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let senses = [FpsEnemySense {
+            enemy_id: 7,
+            ..FpsEnemySense::default()
+        }];
+        for _ in 0..29 {
+            game.step(input(STEP, false, &senses, None), collision)
+                .unwrap();
+            assert!(game.scroll_receipt().is_none());
+        }
+        let frame = game
+            .step(input(STEP, false, &senses, None), collision)
+            .unwrap();
+        assert!(frame.rune_cast_marker);
+        let receipt = game.scroll_receipt().unwrap();
+        assert_eq!(receipt.token, token);
+        assert_eq!(receipt.consumed.remaining_count, 0);
+        assert_eq!(receipt.identified, target);
+        assert!(game
+            .identification_book()
+            .unwrap()
+            .inspect(target)
+            .is_some());
+        for _ in 0..150 {
+            game.step(input(STEP, false, &senses, None), collision)
+                .unwrap();
+        }
+        assert_eq!(game.scroll_receipt(), Some(receipt));
+        assert!(!game.acknowledge_scroll_receipt(canceled));
+        assert!(game.acknowledge_scroll_receipt(token));
+        assert!(!game.acknowledge_scroll_receipt(token));
     }
 
     #[test]

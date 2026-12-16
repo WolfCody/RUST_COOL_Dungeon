@@ -4,7 +4,7 @@
 
 use crate::identification::{Appearance, Family, IdentificationBook, Identity};
 use crate::status_effects::StatusKind;
-use crate::tactical_slot::{Item, ItemKind, SlotError, TacticalSlot, CAPACITY};
+use crate::tactical_slot::{Item, ItemKind, Reservation, SlotError, TacticalSlot, CAPACITY};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Entry {
@@ -21,12 +21,29 @@ pub struct Receipt {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScrollReceipt {
+    pub token: u64,
+    pub consumed: Receipt,
+    pub identified: Appearance,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PendingScroll {
+    pub(crate) reservation: Reservation,
+    pub(crate) source: Appearance,
+    pub(crate) identity: Identity,
+    pub(crate) target: Appearance,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UseError {
     Slot(SlotError),
     InvalidBinding,
     Unsupported,
     Dead,
     EffectRejected,
+    InvalidTarget,
+    CastBusy,
 }
 
 impl From<SlotError> for UseError {
