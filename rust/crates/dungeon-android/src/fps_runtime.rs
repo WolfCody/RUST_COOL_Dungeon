@@ -1340,7 +1340,7 @@ impl AndroidFpsSession {
         } else {
             self.runtime.rune_fx()
         };
-        let drink = if skinned || pose.reload_progress > 0.0 {
+        let drink = if pose.reload_progress > 0.0 {
             None
         } else {
             self.runtime.drink_fx()
@@ -1349,9 +1349,9 @@ impl AndroidFpsSession {
             && self.gpu_rune_key == rune
             && self.gpu_drink_key == drink
         {
-            if self.active_weapon == ViewmodelKind::Berserk {
+            if drink.is_none() && self.active_weapon == ViewmodelKind::Berserk {
                 update_berserk_palette(self.runtime.blade_frame(), &mut self.gpu_weapon_vertices)?;
-            } else if skinned {
+            } else if drink.is_none() && skinned {
                 update_jack_palette(pose, &mut self.gpu_weapon_vertices)?;
             }
             return Ok(false);
@@ -1399,7 +1399,7 @@ impl AndroidFpsSession {
         } else {
             render_selected_viewmodel_gpu(self.active_weapon, pose, &mut self.gpu_weapon_vertices)?;
         }
-        if self.active_weapon == ViewmodelKind::Berserk {
+        if drink.is_none() && self.active_weapon == ViewmodelKind::Berserk {
             update_berserk_palette(self.runtime.blade_frame(), &mut self.gpu_weapon_vertices)?;
         }
         self.gpu_weapon_key = Some(key);
@@ -6355,7 +6355,6 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         if target_family != -1
             || !(0..=1).contains(&target_appearance)
             || !(1..=30).contains(&target_quantity)
-            || session.active_weapon.skinned()
             || session.runtime.weapon().is_reloading()
             || session.runtime.bind_consumables(book, &[source]).is_err()
         {
