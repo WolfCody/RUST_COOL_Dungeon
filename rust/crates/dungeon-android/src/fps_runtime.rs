@@ -301,9 +301,10 @@ const OUTPUT_FLOATS: usize = DEBRIS_START
 // Optional fixed tail, beyond the maximum historical variable-length frame.
 const REALTIME_STATUS_FLOATS: usize = 5;
 const EXTENDED_OUTPUT_FLOATS: usize = OUTPUT_FLOATS + REALTIME_STATUS_FLOATS;
+const LULLABY_OUTPUT_FLOATS: usize = EXTENDED_OUTPUT_FLOATS + 2;
 
 fn valid_output_len(len: usize) -> bool {
-    len == OUTPUT_FLOATS || len == EXTENDED_OUTPUT_FLOATS
+    len == OUTPUT_FLOATS || len == EXTENDED_OUTPUT_FLOATS || len == LULLABY_OUTPUT_FLOATS
 }
 
 fn realtime_status_timers(runtime: &FpsRuntime) -> [f32; REALTIME_STATUS_FLOATS] {
@@ -2616,7 +2617,8 @@ impl AndroidFpsSession {
                 && !controller.falling_into_chasm()
                 && !self.runtime.hands_busy();
             let jump_pressed = mem::take(&mut self.pending_jump)
-                && self.runtime.player_health().vitals().is_alive();
+                && self.runtime.player_health().vitals().is_alive()
+                && self.runtime.lullaby_timers()[1] == 0.0;
             // Capture the pose before this tick; after catch-up, this is the
             // immediate previous fixed state for the presentation interpolation.
             self.previous_render_camera = Some(self.render_camera_state()?);
@@ -5305,7 +5307,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         return -1;
     };
     copied_floats += count;
-    if output_len == EXTENDED_OUTPUT_FLOATS {
+    if output_len >= EXTENDED_OUTPUT_FLOATS {
         if env
             .set_float_array_region(
                 &output,
@@ -5317,6 +5319,19 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             return -1;
         }
         copied_floats += REALTIME_STATUS_FLOATS;
+    }
+    if output_len == LULLABY_OUTPUT_FLOATS {
+        if env
+            .set_float_array_region(
+                &output,
+                EXTENDED_OUTPUT_FLOATS as jint,
+                &session.runtime.lullaby_timers(),
+            )
+            .is_err()
+        {
+            return -1;
+        }
+        copied_floats += 2;
     }
     let version = session.door_panel_version();
     if let Some(start) = started {
@@ -5556,12 +5571,23 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     if copied.is_err() {
         return 0;
     }
-    if output_len == EXTENDED_OUTPUT_FLOATS {
-        return env
+    if output_len >= EXTENDED_OUTPUT_FLOATS
+        && env
             .set_float_array_region(
                 &output,
                 OUTPUT_FLOATS as jint,
                 &realtime_status_timers(&session.runtime),
+            )
+            .is_err()
+    {
+        return 0;
+    }
+    if output_len == LULLABY_OUTPUT_FLOATS {
+        return env
+            .set_float_array_region(
+                &output,
+                EXTENDED_OUTPUT_FLOATS as jint,
+                &session.runtime.lullaby_timers(),
             )
             .is_ok() as jboolean;
     }
@@ -6906,6 +6932,8 @@ mod tests {
         assert!(!valid_output_len(OUTPUT_FLOATS + 1));
         assert!(!valid_output_len(OUTPUT_FLOATS - 1));
         assert_eq!(EXTENDED_OUTPUT_FLOATS - OUTPUT_FLOATS, 5);
+        assert!(valid_output_len(LULLABY_OUTPUT_FLOATS));
+        assert!(!valid_output_len(EXTENDED_OUTPUT_FLOATS + 1));
     }
 
     #[test]
