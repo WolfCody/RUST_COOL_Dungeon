@@ -21,6 +21,16 @@ final class FpsHudLayout {
     static final Rect RELOAD = new Rect(0.714f, 0.748f, 0.136f, 0.101f);
     static final Rect FIRE = new Rect(0.865f, 0.638f, 0.111f, 0.211f);
     static final Rect QUICK_SLOTS = new Rect(0.252f, 0.875f, 0.496f, 0.100f);
+    static final Rect TACTICAL = new Rect(0.594f, 0.750f, 0.108f, 0.101f);
+
+    /** Centered radial presentation; touch and rendering share these bounds. */
+    static Rect tacticalChoice(int index, int count, float screenWidth, float screenHeight) {
+        double angle = 2.0 * Math.PI * index / count - Math.PI * 0.5;
+        float aspect = screenHeight / Math.max(1f, screenWidth);
+        return new Rect(0.5f + (float)Math.cos(angle) * 0.22f * aspect - 0.075f * aspect,
+                0.47f + (float)Math.sin(angle) * 0.22f - 0.075f,
+                0.15f * aspect, 0.15f);
+    }
 
     /** One immutable map per on-foot layout. Drawing and touch use the same instances. */
     static final class Controls {

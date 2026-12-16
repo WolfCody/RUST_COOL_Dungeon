@@ -211,6 +211,48 @@ pub fn classify_gesture(seconds: f32, dx: f32, dy: f32) -> Gesture {
     }
 }
 
+/// Resolve a quick-slot gesture against a presentation mask without spending
+/// inventory. Non-item slots never become a use target. The adapter may open
+/// a wheel or forward a selected item to the authoritative transaction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QuickDecision {
+    Cancel,
+    Wheel,
+    ThrowUnavailable,
+    Select(u8),
+    Use(u8),
+}
+
+pub fn quick_decision(seconds: f32, dx: f32, dy: f32, mask: u8, selected: u8) -> QuickDecision {
+    if mask == 0 {
+        return QuickDecision::Cancel;
+    }
+    let selected = if selected < 8 && mask & (1 << selected) != 0 {
+        selected
+    } else {
+        mask.trailing_zeros() as u8
+    };
+    match classify_gesture(seconds, dx, dy) {
+        Gesture::Cancel => QuickDecision::Cancel,
+        Gesture::Wheel => QuickDecision::Wheel,
+        Gesture::Throw => QuickDecision::ThrowUnavailable,
+        Gesture::Use => QuickDecision::Use(selected),
+        gesture => {
+            for offset in 1..=8 {
+                let index = if gesture == Gesture::Next {
+                    (selected + offset) % 8
+                } else {
+                    (selected + 8 - offset) % 8
+                };
+                if mask & (1 << index) != 0 {
+                    return QuickDecision::Select(index);
+                }
+            }
+            QuickDecision::Cancel
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -260,6 +302,29 @@ mod tests {
         assert_eq!(slot.selected(), Some(SCROLL));
         assert_eq!(slot.commit(read.token), Err(SlotError::StaleToken));
         assert_ne!(slot.begin_default().unwrap().token, read.token);
+    }
+
+    #[test]
+    fn quick_decisions_skip_empty_slots_and_never_use_on_hold() {
+        let mask = 0b0010_1001;
+        assert_eq!(
+            quick_decision(0.1, 0.0, 0.0, mask, 9),
+            QuickDecision::Use(0)
+        );
+        assert_eq!(
+            quick_decision(0.1, 0.5, 0.0, mask, 0),
+            QuickDecision::Select(3)
+        );
+        assert_eq!(
+            quick_decision(0.1, -0.5, 0.0, mask, 0),
+            QuickDecision::Select(5)
+        );
+        assert_eq!(quick_decision(0.4, 0.0, 0.0, mask, 3), QuickDecision::Wheel);
+        assert_eq!(
+            quick_decision(0.1, 0.0, -0.7, mask, 3),
+            QuickDecision::ThrowUnavailable
+        );
+        assert_eq!(quick_decision(0.1, 0.0, 0.0, 0, 0), QuickDecision::Cancel);
     }
 
     #[test]
