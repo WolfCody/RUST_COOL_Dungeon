@@ -1,13 +1,17 @@
 apply plugin: 'com.android.application'
 
 // Ephemeral CI debug certificates cannot update a previous tester's APK.
-// Isolate the live playtest from the usual debug package and its saves.
+// Isolate playtests from the usual debug package and its saves.
 def wolfPlaytest = providers.gradleProperty('wolfPlaytest')
         .map { it.toBoolean() }
         .orElse(providers.environmentVariable('GITHUB_HEAD_REF').map { it == 'feat/wolf-live' })
         .getOrElse(false)
 def dzekPlaytest = providers.environmentVariable('GITHUB_HEAD_REF')
         .map { it == 'feat/jack-the-ripper' }
+        .getOrElse(false)
+
+def berserkHudPlaytest = providers.environmentVariable('GITHUB_HEAD_REF')
+        .map { it == 'feat/berserk-sword' }
         .getOrElse(false)
 
 android {
@@ -42,6 +46,9 @@ android {
             } else if (dzekPlaytest) {
                 applicationIdSuffix ".indev.dzek2"
                 manifestPlaceholders = [appName: "Dzek V2"]
+            } else if (berserkHudPlaytest) {
+                applicationIdSuffix ".indev.berserkhud"
+                manifestPlaceholders = [appName: "Berserk HUD"]
             } else {
                 applicationIdSuffix ".indev"
             }
