@@ -310,6 +310,17 @@ public final class RustFpsBridge implements AutoCloseable {
                 triangleCount * 3 * GPU_VERTEX_STRIDE + GPU_VIEWMODEL_METADATA_FLOATS];
     }
 
+    public int[] campaignLoadout() {
+        return handle != 0L ? nativeCampaignLoadout(handle) : null;
+    }
+
+    public void restoreCampaignLoadout(int[] snapshot) {
+        if (handle != 0L && snapshot != null) nativeRestoreCampaignLoadout(handle, snapshot);
+    }
+
+    private static native int[] nativeCampaignLoadout(long handle);
+    private static native boolean nativeRestoreCampaignLoadout(long handle, int[] snapshot);
+
     private int tavernImpairment;
     private float tavernRollScale = 1f;
 

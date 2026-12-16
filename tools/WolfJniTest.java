@@ -376,8 +376,33 @@ public final class WolfJniTest {
         System.out.println("Wolf Fracture JNI: projection, two session restores and corrupt record rejection OK");
     }
 
+    private static void campaignLoadoutRoundTrip() {
+        long from = nativeCreateV2(false);
+        long to = nativeCreateV2(false);
+        try {
+            int[] edited = nativeCampaignLoadout(from);
+            check(edited != null && edited.length == 14);
+            edited[1] = 6;
+            edited[2] = 7;
+            edited[4] = 2;
+            edited[5] = 19;
+            check(nativeRestoreCampaignLoadout(from, edited));
+            int[] record = nativeCampaignLoadout(from);
+            check(nativeRestoreCampaignLoadout(to, record));
+            check(Arrays.equals(edited, nativeCampaignLoadout(to)));
+            check(!nativeRestoreCampaignLoadout(to, new int[13]));
+            record[10] = 4000;
+            check(!nativeRestoreCampaignLoadout(to, record));
+            check(Arrays.equals(edited, nativeCampaignLoadout(to)));
+        } finally {
+            nativeDestroy(from);
+            nativeDestroy(to);
+        }
+    }
+
     public static void main(String[] args) {
         System.load(args[0]);
+        campaignLoadoutRoundTrip();
         campaignRide(1,false,60);
         for (int hz : new int[]{30,60,120}) {
             campaignRide(1,true,hz);

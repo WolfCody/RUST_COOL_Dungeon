@@ -262,6 +262,12 @@ impl WeaponState {
         })
     }
 
+    /// Rebuild the weapon at a scene boundary without carrying an in-flight
+    /// trigger, reload, recoil or cooldown into the next scene.
+    pub fn with_saved_ammo(self, magazine: u16, reserve: u16) -> Result<Self, WeaponError> {
+        Self::new(self.spec, magazine, reserve)
+    }
+
     pub const fn magazine(self) -> u16 {
         self.magazine
     }

@@ -291,6 +291,20 @@ public final class RustFpsScene extends PixelScene {
     private boolean choosingJukeboxFile;
     private String jukeboxNotice = "";
     private boolean campaignStateSynced;
+    private Hero loadoutOwner;
+
+    /** Called immediately before the ordinary campaign save serializes its hero. */
+    public static void copyLoadoutForSave(Hero hero) {
+        RustFpsScene scene = activeCampaignScene;
+        if (scene != null && scene.loadoutOwner == hero) scene.copyCampaignLoadout();
+    }
+
+    private void copyCampaignLoadout() {
+        if (bridge == null || loadoutOwner == null || loadoutOwner != Dungeon.hero
+                || activeLevelSnapshot == null || !activeLevelSnapshot.isCurrentFloor()) return;
+        int[] payload = bridge.campaignLoadout();
+        if (payload != null) loadoutOwner.storeFpsCampaignLoadout(payload);
+    }
     private float lastCampaignWorldX;
     private float lastCampaignWorldY;
     private boolean campaignPositionInitialized;
@@ -816,6 +830,12 @@ public final class RustFpsScene extends PixelScene {
                 }
             }
         }
+        if (activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()) {
+            loadoutOwner = Dungeon.hero;
+            if (!resumedAlchemy && loadoutOwner != null) {
+                bridge.restoreCampaignLoadout(loadoutOwner.fpsCampaignLoadout());
+            }
+        }
         if (live && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor() && Dungeon.hero != null) {
             Hero owner = Dungeon.hero;
             int amount = bridge.throwAllowance(owner.hasThrowPack());
@@ -969,6 +989,7 @@ public final class RustFpsScene extends PixelScene {
 
     @Override
     public void onPause() {
+        copyCampaignLoadout();
         if (townJukebox != null) townJukebox.pause();
         clearInputState();
         if (drivingSurfaceCar) stopSurfaceDrive(false);
@@ -1095,6 +1116,7 @@ public final class RustFpsScene extends PixelScene {
     }
 
     private void syncCampaignStateBack() {
+        copyCampaignLoadout();
         if (campaignStateSynced || bridge == null || activeLevelSnapshot == null
                 || !activeLevelSnapshot.isCurrentFloor() || Dungeon.hero == null) {
             return;
@@ -1481,6 +1503,7 @@ public final class RustFpsScene extends PixelScene {
      * and consume the one-shot FPS hand-off flag.
      */
     private void handoffToGeneratedCampaignFloor() {
+        copyCampaignLoadout();
         campaignStateSynced = true;
         RustGameModeBridge.leaveFpsMode();
         if (bridge != null) {

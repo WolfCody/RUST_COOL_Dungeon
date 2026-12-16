@@ -29,6 +29,8 @@ utils=core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/utils
             /public static native int nativeThrowModel(/p
             /private static native boolean nativeShelfOverlay(/p
             /private static native int nativeCopySceneFx(/p
+            /private static native int\[\] nativeCampaignLoadout(/p
+            /private static native boolean nativeRestoreCampaignLoadout(/p
             /private static native boolean nativeResetClock(/p
             /private static native void nativeDestroy(/p' "$utils/RustFpsBridge.java" |
         sed 's/private static native/static native/'
