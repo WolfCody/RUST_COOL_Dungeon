@@ -126,7 +126,10 @@ mod tests {
             for (i, rect) in rects.iter().enumerate() {
                 assert_eq!(&packet[i * 4..i * 4 + 4], rect);
             }
-            assert_eq!(&packet[RECT_COUNT * 4..], if blade { &THEME } else { &CLAW_THEME });
+            assert_eq!(
+                &packet[RECT_COUNT * 4..],
+                if blade { &THEME } else { &CLAW_THEME }
+            );
             assert!(THEME.iter().all(|v| (0.0..=1.0).contains(v)));
         }
     }
