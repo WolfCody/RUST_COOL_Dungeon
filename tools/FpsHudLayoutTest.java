@@ -17,12 +17,31 @@ final class FpsHudLayoutTest {
         checkClaw(480, 360);
         checkClaw(1536, 691);
         checkIndependentTouches();
+        checkPocketWheel();
         check(1536, 691); // Berserk on the owner's phone
         check(2400, 1080);
         check(2048, 921); // screenshot / roughly 20:9
         check(1280, 720);
         check(480, 360); // compact 4:3 landscape
         System.out.println("FPS HUD layout and touch mapping OK for 20:9, 16:9 and 4:3");
+    }
+
+    private static void checkPocketWheel() {
+        Object a = new Object(), b = new Object(), c = new Object(), pinned = new Object();
+        Object[] next = new Object[8];
+        next[2] = a;
+        next[7] = pinned;
+        FpsWheelInventory.retain(next, 5, b);
+        FpsWheelInventory.retain(next, 0, a);
+        expect(next[5] == b && next[0] == null, "stable identity or duplicate");
+        expect(FpsWheelInventory.offer(next, c) && next[0] == c, "automatic pocket");
+        expect(FpsWheelInventory.offer(next, c) && next[1] == null, "duplicate offer");
+        expect(FpsWheelInventory.indexOf(next, pinned) == 7, "pinned pocket moved");
+        expect(FpsWheelInventory.same(next, next.clone()), "unchanged wheel");
+        Object[] full = new Object[8];
+        for (int i = 0; i < full.length; i++) full[i] = new Object();
+        expect(!FpsWheelInventory.offer(full, a), "wheel capacity exceeded");
+        expect(!FpsWheelInventory.same(full, next), "changed wheel missed");
     }
 
     private static void checkLiveWheelRouting() {
