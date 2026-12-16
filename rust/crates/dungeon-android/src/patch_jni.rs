@@ -1,11 +1,15 @@
 //! JNI adapter for `levels/Patch.java`.
 //!
-//! Random draws call back into Java so seeded levels use the same stream.
+//! Batch seeded draws. Keep the callback adapter for older clients and unknown streams.
 
-use dungeon_core::patch::{self, PatchRandom};
-use jni::objects::{JClass, JValue};
-use jni::sys::{jboolean, jbooleanArray, jfloat, jint};
+use dungeon_core::{
+    patch::{self, PatchBuffers, PatchRandom},
+    rng::JavaRandom,
+};
+use jni::objects::{JBooleanArray, JClass, JValue};
+use jni::sys::{jboolean, jbooleanArray, jfloat, jint, jlong};
 use jni::JNIEnv;
+use std::cell::RefCell;
 
 const RANDOM: &str = "com/watabou/utils/Random";
 
@@ -71,4 +75,48 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_Patc
         }
         std::ptr::null_mut()
     })
+}
+
+thread_local! {
+    static PATCH: RefCell<PatchBuffers> = RefCell::new(PatchBuffers::default());
+}
+
+#[allow(unsafe_code, clippy::too_many_arguments)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_levels_Patch_nativeBatch(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    seed: jlong,
+    draws: jlong,
+    w: jint,
+    h: jint,
+    fill: jfloat,
+    clustering: jint,
+    force: jboolean,
+    output: JBooleanArray<'_>,
+) -> jlong {
+    let batch = |slot: &RefCell<PatchBuffers>| -> Option<i64> {
+        let size = w.checked_mul(h).filter(|_| w >= 0 && h >= 0)?;
+        if output.is_null() || size != env.get_array_length(&output).ok()? {
+            return None;
+        }
+        let mut buffers = slot.try_borrow_mut().ok()?;
+        buffers.reserve(size as usize).ok()?;
+        let mut rng = JavaRandom::after_draws(seed, u64::try_from(draws).ok()?);
+        let cells = buffers
+            .generate(
+                w as usize,
+                h as usize,
+                fill,
+                clustering.max(0) as u32,
+                force != 0,
+                &mut rng,
+            )
+            .ok()?;
+        if size != 0 {
+            env.set_boolean_array_region(&output, 0, cells).ok()?;
+        }
+        Some(rng.resume_seed())
+    };
+    PATCH.with(batch).unwrap_or(-1)
 }

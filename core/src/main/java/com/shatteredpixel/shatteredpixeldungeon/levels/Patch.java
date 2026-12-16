@@ -22,8 +22,24 @@
 package com.shatteredpixel.shatteredpixeldungeon.levels;
 
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustLibrary;
+import com.watabou.utils.Random;
 
 public class Patch {
+
+	private static volatile boolean batchAvailable = true;
+
+	private static native long nativeBatch(long seed, long draws, int w, int h, float fill,
+			int clustering, boolean force, boolean[] output);
+
+	static boolean tryBatch(int w, int h, float fill, int clustering, boolean force, boolean[] output) {
+		try {
+			return Random.runNativeBatch((seed, draws) ->
+					nativeBatch(seed, draws, w, h, fill, clustering, force, output));
+		} catch (UnsatisfiedLinkError missing) {
+			batchAvailable = false;
+			return false;
+		}
+	}
 
 	/*
 	 * fill is the initial seeded fill rate when creating a random boolean array.
@@ -41,6 +57,10 @@ public class Patch {
 	*/
 	public static boolean[] generate( int w, int h, float fill, int clustering, boolean forceFillRate ) {
 		RustLibrary.ensureLoaded();
+		if (batchAvailable && w >= 0 && h >= 0 && (long) w * h <= Integer.MAX_VALUE) {
+			boolean[] output = new boolean[w*h];
+			if (tryBatch(w, h, fill, clustering, forceFillRate, output)) return output;
+		}
 		return nativeGenerate( w, h, fill, clustering, forceFillRate );
 	}
 

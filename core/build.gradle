@@ -30,18 +30,25 @@ tasks.register('testCampaignVision', Exec) {
     }
 }
 
-tasks.register('testTerrainMasks', JavaExec) {
-    dependsOn testClasses
-    classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'com.shatteredpixel.shatteredpixeldungeon.levels.TerrainMasksTest'
-    def nativeDir = System.getenv('CARGO_TARGET_DIR') ?: rootProject.file('rust/target')
-    jvmArgs '-Xcheck:jni', "-Djava.library.path=${nativeDir}/debug"
+[
+    TerrainMasks: 'TerrainMasksTest',
+    MazeParity: 'features.MazeParityTest',
+    PatchParity: 'PatchParityTest'
+].each { taskLabel, testClass ->
+    tasks.register("test${taskLabel}", JavaExec) {
+        dependsOn testClasses
+        classpath = sourceSets.test.runtimeClasspath
+        mainClass = "com.shatteredpixel.shatteredpixeldungeon.levels.${testClass}"
+        def nativeDir = System.getenv('CARGO_TARGET_DIR') ?: rootProject.file('rust/target')
+        jvmArgs '-Xcheck:jni', "-Djava.library.path=${nativeDir}/debug"
+    }
 }
 
-tasks.register('testMazeParity', JavaExec) {
+// Run after cargo build --manifest-path rust/Cargo.toml --release -p dungeon-android
+tasks.register('benchCampaignGeneration', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'com.shatteredpixel.shatteredpixeldungeon.levels.features.MazeParityTest'
+    mainClass = 'com.shatteredpixel.shatteredpixeldungeon.levels.CampaignGenerationBench'
     def nativeDir = System.getenv('CARGO_TARGET_DIR') ?: rootProject.file('rust/target')
-    jvmArgs '-Xcheck:jni', "-Djava.library.path=${nativeDir}/debug"
+    jvmArgs "-Djava.library.path=${nativeDir}/release"
 }
