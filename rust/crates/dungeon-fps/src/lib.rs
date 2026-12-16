@@ -15,6 +15,7 @@ pub mod dev_console;
 pub mod enemy;
 pub mod enemy_alert;
 pub mod hitscan;
+pub mod hud_layout;
 pub mod identification;
 pub mod navigation;
 pub mod projectile;
