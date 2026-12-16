@@ -7,6 +7,8 @@ pub const PAPER_WIDTH: usize = 15;
 pub const PAPER_HEIGHT: usize = 14;
 pub const PAPER_CELLS: usize = PAPER_WIDTH * PAPER_HEIGHT;
 pub const MAX_ASH: usize = 24;
+const SCROLL_WIDTH: f32 = 0.54;
+const SCROLL_HEIGHT: f32 = 0.50;
 pub const EXTRA_TRIANGLES: usize = 2 * (PAPER_CELLS + MAX_ASH);
 
 type PaperVertex = ([f32; 3], [f32; 3]);
@@ -62,16 +64,20 @@ impl ScrollVisual {
 
     pub(super) fn offset(&self) -> [f32; 3] {
         let t = self.reach * self.reach * (3.0 - 2.0 * self.reach);
-        [-0.24 * t, 0.32 * t, -0.36 * t]
+        [-0.52 * t, 0.43 * t, -0.47 * t]
+    }
+
+    pub(super) fn center(&self, anchor: [f32; 3]) -> [f32; 3] {
+        let shift = self.offset();
+        [
+            anchor[0] + shift[0] + 0.04,
+            anchor[1] + shift[1] + 0.30,
+            anchor[2] + shift[2],
+        ]
     }
 
     pub(super) fn write_geometry(&self, anchor: [f32; 3], output: &mut [f32]) -> usize {
-        let shift = self.offset();
-        let center = [
-            anchor[0] + shift[0] + 0.04,
-            anchor[1] + shift[1] + 0.20,
-            anchor[2] + shift[2],
-        ];
+        let center = self.center(anchor);
         let surface = PaperSurface::new(center, self.unfold);
         let lattice: PaperLattice =
             core::array::from_fn(|row| core::array::from_fn(|col| surface.vertex(col, row)));
@@ -114,9 +120,9 @@ impl ScrollVisual {
             }
             // Ash stays at the original cast location as the paw returns.
             let p = [
-                anchor[0] - 0.20 + ash.position[2] * 0.3,
-                anchor[1] + 0.52 + ash.position[1] * 0.25,
-                anchor[2] - 0.36 + ash.position[0] * 0.28,
+                anchor[0] - 0.48 + ash.position[2] * 0.3,
+                anchor[1] + 0.73 + ash.position[1] * SCROLL_HEIGHT,
+                anchor[2] - 0.47 + ash.position[0] * SCROLL_WIDTH,
             ];
             let color = ember_color(self.tint, ash.alpha);
             let size = ash.size * (0.35 + 0.65 * ash.alpha.sqrt());
@@ -164,8 +170,8 @@ impl PaperSurface {
         Self {
             center,
             angle,
-            radius: 0.28 / angle,
-            curl: 0.006 + 0.008 * t,
+            radius: SCROLL_WIDTH / angle,
+            curl: 0.012 + 0.016 * t,
         }
     }
 
@@ -176,13 +182,13 @@ impl PaperSurface {
         let (sin, cos) = angle.sin_cos();
         // A small longitudinal curl keeps the parchment from looking rigid.
         let x = self.radius * (1.0 - cos) + self.curl * 4.0 * v * v;
-        let slope = self.curl * 8.0 * v / 0.25;
+        let slope = self.curl * 8.0 * v / SCROLL_HEIGHT;
         let normal = [-cos, slope * cos, sin];
         let length = (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt();
         (
             [
                 self.center[0] + x,
-                self.center[1] + 0.25 * v,
+                self.center[1] + SCROLL_HEIGHT * v,
                 self.center[2] + self.radius * sin,
             ],
             normal.map(|component| component / length),
@@ -255,10 +261,15 @@ mod tests {
                 width += length;
                 assert!((normal.iter().map(|v| v * v).sum::<f32>() - 1.0).abs() < 0.001);
             }
-            assert!((width - 0.28).abs() < 0.003);
+            assert!((width - SCROLL_WIDTH).abs() < 0.004);
         }
         let rolled = PaperSurface::new([0.0; 3], 0.0);
         let open = PaperSurface::new([0.0; 3], 1.0);
+        assert!(open.vertex(PAPER_WIDTH, 7).0[2] - open.vertex(0, 7).0[2] > 0.50);
+        assert_eq!(
+            open.vertex(7, 0).0[1] - open.vertex(7, PAPER_HEIGHT).0[1],
+            SCROLL_HEIGHT
+        );
         assert!(rolled.vertex(0, 7).0[2].abs() < open.vertex(0, 7).0[2].abs());
         assert!(rolled.vertex(0, 7).0[0] > open.vertex(0, 7).0[0]);
     }

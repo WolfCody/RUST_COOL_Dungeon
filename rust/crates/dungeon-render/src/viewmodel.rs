@@ -3257,12 +3257,7 @@ fn illuminate_scroll_paw(
     if energy <= 0.0 {
         return;
     }
-    let shift = visual.offset();
-    let light = [
-        anchor[0] + shift[0] + 0.04,
-        anchor[1] + shift[1] + 0.20,
-        anchor[2] + shift[2],
-    ];
+    let light = visual.center(anchor);
     let triangle_stride = 3 * GPU_VIEWMODEL_VERTEX_STRIDE;
     for (triangle, data) in mesh
         .triangles
@@ -3283,7 +3278,7 @@ fn illuminate_scroll_paw(
             let facing =
                 (vertex[3] * direction[0] + vertex[4] * direction[1] + vertex[5] * direction[2])
                     .max(0.0);
-            let attenuation = (1.0 - squared_distance / 0.42_f32.powi(2)).max(0.0);
+            let attenuation = (1.0 - squared_distance / 0.62_f32.powi(2)).max(0.0);
             let strength = energy * attenuation * (0.18 + 0.82 * facing) * 0.12;
             for (channel, tint) in vertex[8..11].iter_mut().zip(visual.tint) {
                 *channel = (*channel + tint * strength).min(1.0);

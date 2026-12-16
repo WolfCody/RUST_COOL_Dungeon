@@ -354,6 +354,10 @@ public final class RustFpsBridge implements AutoCloseable {
     }
 
     /** 0 = waiting, 1 = committed, -1 = canceled; action 1 acknowledges, 2 cancels. */
+    public static int tacticalGesture(float seconds, float dx, float dy, int mask, int selected) {
+        return nativeTacticalGesture(seconds, dx, dy, mask, selected);
+    }
+
     public boolean devPreview(boolean enabled, int label, int tint) {
         requireOpen();
         return nativeDevPreview(handle, enabled, label, tint);
@@ -1014,6 +1018,7 @@ public final class RustFpsBridge implements AutoCloseable {
             int family, int appearance, int quantity, int targetFamily, int targetAppearance,
             int targetQuantity);
     private static native int nativeTacticalScroll(long handle, long token, int action);
+    private static native int nativeTacticalGesture(float seconds, float dx, float dy, int mask, int selected);
     private static native int nativeDevGrant(boolean enabled, boolean alive, int family, int code, int count);
     private static native boolean nativeDevPreview(long handle, boolean enabled, int label, int tint);
     private static native boolean nativeSetTavernImpairment(long handle, int strength);

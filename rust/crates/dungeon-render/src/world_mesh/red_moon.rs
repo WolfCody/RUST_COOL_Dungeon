@@ -10,6 +10,55 @@ const EARTH: f32 = 0.67;
 const RUIN: f32 = 0.68;
 type Point = [f32; 3];
 
+/// Each keep is on or beyond the existing solid perimeter; the larger
+/// silhouettes do not take any walkable space from the court.
+#[derive(Clone, Copy)]
+struct Keep {
+    x: f32,
+    y: f32,
+    width: f32,
+    depth: f32,
+    height: f32,
+}
+
+const KEEPS: [Keep; 5] = [
+    Keep {
+        x: -1.5,
+        y: 29.,
+        width: 4.8,
+        depth: 4.2,
+        height: 5.8,
+    },
+    Keep {
+        x: 5.0,
+        y: 31.,
+        width: 4.1,
+        depth: 3.1,
+        height: 4.5,
+    },
+    Keep {
+        x: 10.4,
+        y: 29.,
+        width: 4.3,
+        depth: 3.8,
+        height: 5.9,
+    },
+    Keep {
+        x: 26.05,
+        y: 29.,
+        width: 4.4,
+        depth: 4.0,
+        height: 6.4,
+    },
+    Keep {
+        x: 32.0,
+        y: 30.,
+        width: 4.8,
+        depth: 4.6,
+        height: 5.5,
+    },
+];
+
 pub fn collision_grid() -> Vec<bool> {
     (0..WIDTH * HEIGHT)
         .map(|i| {
@@ -33,14 +82,75 @@ fn quad(v: &mut Vec<f32>, p: [Point; 4], color: [f32; 4]) -> Result<(), WorldMes
 fn block(v: &mut Vec<f32>, lo: Point, hi: Point, color: [f32; 4]) -> Result<(), WorldMeshError> {
     let [x, y, z] = lo;
     let [a, b, c] = hi;
-    for p in [
+    let faces = [
         [[x, y, z], [a, y, z], [a, y, c], [x, y, c]],
         [[a, b, z], [x, b, z], [x, b, c], [a, b, c]],
         [[x, b, z], [x, y, z], [x, y, c], [x, b, c]],
         [[a, y, z], [a, b, z], [a, b, c], [a, y, c]],
         [[x, y, c], [a, y, c], [a, b, c], [x, b, c]],
-    ] {
-        quad(v, p, color)?;
+    ];
+    // The ruin material is unlit in GLES; bake subtle differences between
+    // faces so depth and buttresses read even in the dark.
+    for (p, shade) in faces.into_iter().zip([0.94, 0.74, 0.72, 1.10, 1.18]) {
+        let [r, g, b, material] = color;
+        quad(v, p, [r * shade, g * shade, b * shade, material])?;
+    }
+    Ok(())
+}
+
+fn keep(v: &mut Vec<f32>, k: Keep, damaged_right: bool) -> Result<(), WorldMeshError> {
+    let Keep {
+        x,
+        y,
+        width: w,
+        depth: d,
+        height: top,
+    } = k;
+    let stone = [0.089, 0.056, 0.067, RUIN];
+    let coping = [0.115, 0.073, 0.084, RUIN];
+    let buttress = [0.071, 0.048, 0.057, RUIN];
+    // Wide masonry foot, slightly recessed shaft and an overhanging crown.
+    block(v, [x, y, 0.], [x + w, y + d, 0.96], buttress)?;
+    block(
+        v,
+        [x + 0.18, y + 0.23, 0.96],
+        [x + w - 0.15, y + d - 0.17, top],
+        stone,
+    )?;
+    block(
+        v,
+        [x + 0.05, y + 0.12, top - 0.28],
+        [x + w - 0.04, y + d - 0.08, top],
+        coping,
+    )?;
+    for (offset, reach) in [(0.25, 0.60), (w - 0.88, 0.53)] {
+        block(
+            v,
+            [x + offset, y + 0.02, 0.96],
+            [x + offset + reach, y + 0.66, top * 0.73],
+            buttress,
+        )?;
+    }
+    // Uneven merlons, with one end more heavily collapsed.
+    for (i, (offset, span, rise)) in [
+        (0.20, 0.76, 0.66),
+        (1.38, 0.66, 0.42),
+        (w - 1.24, 0.96, 0.56),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let rise = if (i == 0 && !damaged_right) || (i == 2 && damaged_right) {
+            rise * 0.34
+        } else {
+            rise
+        };
+        block(
+            v,
+            [x + offset, y + 0.21, top],
+            [x + offset + span, y + 0.99, top + rise],
+            stone,
+        )?;
     }
     Ok(())
 }
@@ -99,7 +209,7 @@ fn tree(v: &mut Vec<f32>, x: f32, y: f32, k: f32, sign: f32) -> Result<(), World
 }
 
 pub fn build() -> Result<WorldMesh, WorldMeshError> {
-    let mut v = Vec::with_capacity(2300 * WORLD_VERTEX_STRIDE);
+    let mut v = Vec::with_capacity(4200 * WORLD_VERTEX_STRIDE);
     // Ground covers the entire visible horizon; the perimeter leads the eye
     // to real geometry at exactly the same cells that stop the controller.
     let (a, b, z) = (-22., 54., 39.);
@@ -123,53 +233,38 @@ pub fn build() -> Result<WorldMesh, WorldMeshError> {
     block(&mut v, [0., h - 1., 0.], [w, h, 0.69], wall)?;
     block(&mut v, [0., 1., 0.], [1., h - 1., 0.60], wall)?;
     block(&mut v, [w - 1., 1., 0.], [w, h - 1., 0.60], wall)?;
-    for (i, x, y) in [
-        (0, 2., h - 1.),
-        (1, 6., h - 1.),
-        (2, 12., h - 1.),
-        (3, 21., h - 1.),
-        (4, 25., h - 1.),
-        (5, 29., h - 1.),
-        (6, 0., 5.),
-        (7, 0., 16.),
-        (8, w - 1., 7.),
-        (9, w - 1., 20.),
-        (10, 9., 0.),
-        (11, 23., 0.),
-    ] {
-        let top = 2.15 + ((i * 7) % 5) as f32 * 0.40;
-        let stone = [0.060 + (i % 3) as f32 * 0.010, 0.044, 0.052, RUIN];
-        block(&mut v, [x, y, 0.], [x + 1., y + 1., top], stone)?;
-        block(
-            &mut v,
-            [x + 0.12, y + 0.03, top],
-            [x + 0.39, y + 0.90, top + 0.28],
-            stone,
-        )?;
-        block(
-            &mut v,
-            [x + 0.65, y + 0.19, top],
-            [x + 0.88, y + 0.96, top + 0.16],
-            stone,
-        )?;
+    // Lower curtain walls tie the nearer keeps together without closing
+    // the broad dip in the skyline that frames the moon from the spawn.
+    for (x, end, top) in [(2.8, 11.2, 2.3), (14.2, 26.8, 1.6), (29.8, 34.0, 2.2)] {
+        block(&mut v, [x, h + 0.35, 0.], [end, h + 1.45, top], wall)?;
     }
-    // Offset the distant ruins so the horizon reads as staggered walls
-    // and broken towers rather than a row of identical silhouettes.
-    for (x, y, width, top) in [
-        (-2.4, 39.5, 2.1, 3.3),
-        (3.0, 42.0, 1.2, 2.5),
-        (8.4, 44.0, 1.8, 3.1),
-        (17.8, 47.0, 1.3, 1.8),
-        (22.8, 45.0, 0.8, 2.6),
-        (33.0, 41.5, 1.9, 3.5),
-        (37.2, 38.8, 1.4, 2.4),
+    for (i, tower) in KEEPS.into_iter().enumerate() {
+        keep(&mut v, tower, i % 2 == 0)?;
+    }
+    for (x, y, z) in [
+        (0., 6., 3.2),
+        (0., 17., 3.7),
+        (w - 1., 9., 3.4),
+        (w - 1., 21., 3.9),
     ] {
-        let shade = [0.049, 0.033, 0.041, RUIN];
-        block(&mut v, [x, y, 0.], [x + width, y + 0.75, top], shade)?;
+        let start = if x == 0. { -1.65 } else { x };
+        block(&mut v, [start, y, 0.], [start + 2.65, y + 2.95, z], wall)?;
+    }
+    // Far silhouettes are broad, lower and offset behind the nearer wall.
+    for (x, y, width, top) in [
+        (-4.0, 41.0, 5.2, 5.8),
+        (4.1, 43.0, 4.7, 5.2),
+        (13.5, 46.0, 3.7, 4.3),
+        (19.0, 48.0, 3.0, 2.5),
+        (31.9, 44.0, 5.1, 5.6),
+        (37.7, 41.5, 4.5, 4.1),
+    ] {
+        let shade = [0.050, 0.036, 0.045, RUIN];
+        block(&mut v, [x, y, 0.], [x + width, y + 2.0, top], shade)?;
         block(
             &mut v,
-            [x + width * 0.2, y, top],
-            [x + width * 0.55, y + 0.6, top + 0.22],
+            [x + width * 0.17, y + 0.07, top],
+            [x + width * 0.58, y + 1.53, top + 0.45],
             shade,
         )?;
     }
@@ -193,6 +288,31 @@ pub fn build() -> Result<WorldMesh, WorldMeshError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn keeps_frame_the_skyline_without_shrinking_the_court() {
+        let front = (HEIGHT - 1) as f32;
+        let mut interval = None;
+        for tower in KEEPS {
+            assert!(tower.y >= front);
+            assert!(tower.width >= 4. && tower.depth >= 3. && tower.height >= 4.5);
+            let mut vertices = Vec::new();
+            keep(&mut vertices, tower, true).unwrap();
+            assert!(vertices
+                .chunks_exact(WORLD_VERTEX_STRIDE)
+                .all(|v| v[1] >= front));
+            assert!(vertices
+                .chunks_exact(WORLD_VERTEX_STRIDE)
+                .any(|v| v[2] > tower.height + 0.4));
+            if let Some(previous_right) = interval {
+                assert!(tower.x >= previous_right);
+            }
+            interval = Some(tower.x + tower.width);
+        }
+        // The one wide opening in the high skyline is just right of spawn.
+        assert!(KEEPS[2].x + KEEPS[2].width < SPAWN.0 as f32);
+        assert!(KEEPS[3].x - (KEEPS[2].x + KEEPS[2].width) > 8.);
+    }
+
     #[test]
     fn court_mesh_is_small_deterministic_and_sky_faces_inward() {
         let mesh = build().unwrap();
