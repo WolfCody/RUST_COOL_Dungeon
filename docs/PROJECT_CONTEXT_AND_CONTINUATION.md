@@ -877,3 +877,31 @@ PR #622 is merged into `main0` as `ba700d327715df03ca1d52b2a14a403fcf074103`.
 ### Campaign lift, F-1 and grocery overlay
 
 See [Android playtest and verification](CONNECTED_FLOORS.md). The main-branch LAB landings at depths 1 and 2 use the campaign loader between sealed and opening cabin phases. Rust owns the ride, throw reservation, fixed-step motion and effect queries. The campaign owns the F1 stack and the one-time grant marker. Keep the existing eight shop object IDs stable. Read all cleared cells after a pulse, since one frame may affect several props.
+
+
+## 24. Wolf tactical gameplay continuation — 2026-12-16
+
+Mainline reference: `411a4e966e7d855575d19823811d4aa091cf149d`. Both Rust checks and Android build succeeded for that mainline commit (runs 49819186448 and 49819186568). This is not physical-device acceptance.
+
+### Delivered foundations (merged into main0)
+
+- Wolf Status System (#680, #690, #704): fixed-step burn, poison, haste, slow and invisibility; persisted status state and HUD feedback.
+- Wolf Tactical Slot and identification (#682, #683, #685, #687, #693, #697, #701, #706, #708): bounded inventory transactions, run-wide original appearance mapping, dedicated swipe/radial access and backpack pocket wheel. Unknown-item presentation must not reveal identity before confirmed use. Preserve original campaign inventory authority and saved slot assignments.
+- Wolf Rune FX and left paw (#681, #684, #686, #689, #692, #694, #698): all 24 ordinary/exotic scroll sprites share a textured curved paper mesh; ignition precedes burn, left paw and local glow are synchronized, and the visual is enlarged. Sprite coverage is not spell-effect coverage.
+- Wolf Fracture (#675, #691): localized panel fracture and ash emitted at the actual burn front, sharing the Rust fragment motion primitive.
+- Wolf DEV console (#695): bounded grants of ordinary potions and scrolls for testing without searching floors. Keep grants dev-only and separate from the normal loot RNG.
+- Healing/Pharmacophobia (#702), thrown frost/flame/toxic fields (#703), Terror scroll retreat (#707), four-finger controls (#705, #709), segmented wolf health silhouette (#710), and Wolf Field Terminal main menu (#711) are merged.
+- Preserve the Red Moon courtyard's enormous black monoliths and FPS weapon/ammo persistence (#688, #696, #700). Do not undo the existing Berserk melee/parry (#677), connected floors, and Wolf Haven systems.
+
+### Next vertical slices and owner ideas (not completion claims)
+
+1. Finish ordinary scroll effects one at a time, then exotic effects and potion coverage. Add explicit cast/target/cancel, unsupported-item and death/floor-transition regression cases; no double consumption, premature identity reveal, or duplicate effect. Preserve campaign progression, original save mappings and 2D behavior.
+2. Add a clear first-person drinking animation with the black wolf support paw; retain fur/sleeve colors, weapon transforms, independent movement and visual identification. Keep the larger readable scroll and visible rune-to-ash sequence. No extra map or intrusive HUD overlay.
+3. Evaluate status/field interactions (burn, frost, poison, haste/slow, invisibility), enemy reactions and bounded particle/field budgets. Any new synergy must have deterministic tests and avoid changing original campaign rules silently. Expand fracture interactions only with matching persistence, protected story geometry and collision tests.
+4. Continue the existing engine roadmap: multi-height connected floors, elevator/roof traversal, enemy navigation across height levels, destructible props and durable debris state, stable frame pacing, lightweight DEV FPS diagnostics. Preserve Wolf Haven city, shop, tavern/inn and driving; keep 2D parity and seeded maps.
+5. Physical Android QA: four-finger controls, tactical wheel and safe areas, scroll/paw appearance, potion grants and consumption, effect persistence, ammo and equipped item after floor changes, repeated FPS/2D re-entry, fracture persistence and low-end frame timing. CI alone is insufficient.
+6. Keep audio assets and original preferred recordings intact while improving Rust audio; only redistribute assets with appropriate rights. Follow the existing audio and migration roadmaps, not an unverified rewrite.
+
+### Rune FX frame-budget patch
+
+The proposed Rust patch moves the 24 immutable Manhattan-distance fields (5,040 bytes) out of the per-frame path and skips finished paper/inactive ash work. Seeded variation, cast timing, color, paper topology and JNI layout stay unchanged. Added exhaustive nearest-ink parity and reused-buffer clearing tests. Independent algorithm comparison covered all 5,040 cells; Rust and Android CI must still pass for the patch itself before it is merged. Do not report a measured FPS gain without device profiling.

@@ -43,6 +43,54 @@ const ATLAS_RUNE_MASKS: [[u16; PAPER_HEIGHT]; 24] = [
     [0, 0, 0, 64, 224, 336, 192, 192, 128, 128, 0, 0, 0, 0],
 ];
 
+// Rune distances depend only on the atlas, not the cast seed or frame.
+// Compute once at compile time: 24 * 210 bytes, shared by paper and ash.
+static BURN_DISTANCES: [[u8; PAPER_CELLS]; 24] = build_burn_distances();
+
+const fn build_burn_distances() -> [[u8; PAPER_CELLS]; 24] {
+    let mut fields = [[u8::MAX; PAPER_CELLS]; 24];
+    let mut appearance = 0;
+    while appearance < fields.len() {
+        let mut index = 0;
+        while index < PAPER_CELLS {
+            if ATLAS_RUNE_MASKS[appearance][index / PAPER_WIDTH] & (1 << (index % PAPER_WIDTH)) != 0
+            {
+                fields[appearance][index] = 0;
+            }
+            if index % PAPER_WIDTH > 0 {
+                let left = fields[appearance][index - 1].saturating_add(1);
+                if left < fields[appearance][index] {
+                    fields[appearance][index] = left;
+                }
+            }
+            if index >= PAPER_WIDTH {
+                let up = fields[appearance][index - PAPER_WIDTH].saturating_add(1);
+                if up < fields[appearance][index] {
+                    fields[appearance][index] = up;
+                }
+            }
+            index += 1;
+        }
+        while index > 0 {
+            index -= 1;
+            if index % PAPER_WIDTH + 1 < PAPER_WIDTH {
+                let right = fields[appearance][index + 1].saturating_add(1);
+                if right < fields[appearance][index] {
+                    fields[appearance][index] = right;
+                }
+            }
+            if index + PAPER_WIDTH < PAPER_CELLS {
+                let down = fields[appearance][index + PAPER_WIDTH].saturating_add(1);
+                if down < fields[appearance][index] {
+                    fields[appearance][index] = down;
+                }
+            }
+        }
+        appearance += 1;
+    }
+    fields
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RuneTint {
     Ember,
@@ -164,9 +212,13 @@ impl RuneFx {
     /// A bounded paper-grid snapshot. Burn fronts begin at rune strokes and
     /// spread outward with seeded variation; alpha never increases during burn.
     pub fn paper(self, out: &mut [RuneCell; PAPER_CELLS]) {
+        if self.elapsed >= BURN_END {
+            out.fill(RuneCell::default());
+            return;
+        }
         let ignition = ((self.elapsed - IGNITE) / (CAST - IGNITE)).clamp(0.0, 1.0) as f32;
         let burn = ((self.elapsed - BURN_START) / (BURN_END - BURN_START)).clamp(0.0, 1.0) as f32;
-        let (glyphs, distances) = self.burn_field();
+        let distances = &BURN_DISTANCES[self.appearance as usize];
         for (index, cell) in out.iter_mut().enumerate() {
             let x = index % PAPER_WIDTH;
             let jitter = unit(self.seed ^ index as u64);
@@ -174,7 +226,7 @@ impl RuneFx {
             let alpha = 1.0 - ((burn - threshold) / 0.12).clamp(0.0, 1.0);
             // Finish the scan before combustion so even the last stroke glows.
             let scan = 0.72 * (x as f32 + jitter) / PAPER_WIDTH as f32;
-            let glow = if glyphs[index] {
+            let glow = if self.glyph(x, index / PAPER_WIDTH) {
                 ((ignition - scan) * 5.0).clamp(0.0, 1.0) * alpha
             } else {
                 0.0
@@ -197,42 +249,14 @@ impl RuneFx {
         0.04 + 0.70 * (f32::from(distance) / 5.0).min(1.0) + 0.12 * jitter
     }
 
-    fn burn_field(self) -> ([bool; PAPER_CELLS], [u8; PAPER_CELLS]) {
-        let mut glyphs = [false; PAPER_CELLS];
-        for (index, glyph) in glyphs.iter_mut().enumerate() {
-            *glyph = self.glyph(index % PAPER_WIDTH, index / PAPER_WIDTH);
-        }
-        // Two-pass Manhattan distance transform: O(paper cells), not a
-        // nearest-glyph search per pixel. The grid fits in the stack.
-        let mut distances = [u8::MAX; PAPER_CELLS];
-        for (index, glyph) in glyphs.iter().enumerate() {
-            if *glyph {
-                distances[index] = 0;
-            }
-            if index % PAPER_WIDTH > 0 {
-                distances[index] = distances[index].min(distances[index - 1].saturating_add(1));
-            }
-            if index >= PAPER_WIDTH {
-                distances[index] =
-                    distances[index].min(distances[index - PAPER_WIDTH].saturating_add(1));
-            }
-        }
-        for index in (0..PAPER_CELLS).rev() {
-            if index % PAPER_WIDTH + 1 < PAPER_WIDTH {
-                distances[index] = distances[index].min(distances[index + 1].saturating_add(1));
-            }
-            if index + PAPER_WIDTH < PAPER_CELLS {
-                distances[index] =
-                    distances[index].min(distances[index + PAPER_WIDTH].saturating_add(1));
-            }
-        }
-        (glyphs, distances)
-    }
-
     /// Analytic ash trajectories are independent of render frequency. Slots
     /// are stable for a seed; zero alpha denotes inactive or expired particles.
     pub fn ash(self, out: &mut [AshParticle; MAX_ASH]) {
-        let (_, distances) = self.burn_field();
+        if self.elapsed < BURN_START || self.elapsed >= END {
+            out.fill(AshParticle::default());
+            return;
+        }
+        let distances = &BURN_DISTANCES[self.appearance as usize];
         for (index, particle) in out.iter_mut().enumerate() {
             let seed = mix(self.seed ^ (index as u64).wrapping_mul(0x9e3779b97f4a7c15));
             // Unique samples in the opaque interior of every ordinary sprite.
@@ -304,6 +328,48 @@ mod tests {
             assert!(mask.iter().all(|row| *row < (1 << PAPER_WIDTH)));
             assert!(!ATLAS_RUNE_MASKS[..index].contains(mask));
         }
+    }
+
+    #[test]
+    fn cached_fields_match_nearest_ink_for_all_appearances() {
+        for (appearance, distances) in BURN_DISTANCES.iter().enumerate() {
+            let fx = RuneFx::new(0, RuneTint::Gold).with_appearance(appearance as u8);
+            for (index, &distance) in distances.iter().enumerate() {
+                let expected = (0..PAPER_CELLS)
+                    .filter(|&ink| fx.glyph(ink % PAPER_WIDTH, ink / PAPER_WIDTH))
+                    .map(|ink| {
+                        (index % PAPER_WIDTH).abs_diff(ink % PAPER_WIDTH)
+                            + (index / PAPER_WIDTH).abs_diff(ink / PAPER_WIDTH)
+                    })
+                    .min()
+                    .unwrap();
+                assert_eq!(usize::from(distance), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn inactive_phases_clear_reused_output_buffers() {
+        let mut fx = RuneFx::new(0, RuneTint::Gold);
+        let mut ash = [AshParticle {
+            alpha: 1.0,
+            ..AshParticle::default()
+        }; MAX_ASH];
+        fx.ash(&mut ash);
+        assert_eq!(ash, [AshParticle::default(); MAX_ASH]);
+
+        let mut paper = [RuneCell {
+            paper_alpha: 1.0,
+            ..RuneCell::default()
+        }; PAPER_CELLS];
+        fx.advance(0.75).unwrap();
+        fx.paper(&mut paper);
+        assert_eq!(paper, [RuneCell::default(); PAPER_CELLS]);
+
+        fx.advance(1.0).unwrap();
+        ash[0].alpha = 1.0;
+        fx.ash(&mut ash);
+        assert_eq!(ash, [AshParticle::default(); MAX_ASH]);
     }
 
     #[test]
