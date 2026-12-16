@@ -195,6 +195,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "uniform vec3 u_flashlightDirection;",
             "uniform vec3 u_flashlightColor;",
             "uniform float u_flashlightIntensity;",
+            "uniform float u_redMoon;",
             "uniform float u_viewmodelPass;",
             "uniform sampler2D u_tileAtlas;",
             "uniform sampler2D u_waterTexture;",
@@ -247,7 +248,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  bool town = u_townScale.x > 0.0 && u_viewmodelPass < 0.5;",
             "  bool surface = town && u_useTileAtlas > 0.5;",
             // Opaque materials emitted only by the Rust Red Moon mesh.
-            "  if (u_viewmodelPass < 0.5 && abs(v_color.a - 0.66) < 0.002) {",
+            "  if (u_redMoon > 0.5 && abs(v_color.a - 0.66) < 0.002) {",
             "    vec3 d = normalize(v_worldPos - u_cameraPos);",
             "    vec3 moon = normalize(vec3(0.40, 1.0, 0.36));",
             "    float a = clamp(dot(d, moon), -1.0, 1.0);",
@@ -264,7 +265,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "    fragColor = vec4(mix(sky, vec3(0.59,0.075,0.112)*mare, disk), 1.0);",
             "    return;",
             "  }",
-            "  if (u_viewmodelPass < 0.5 && abs(v_color.a - 0.67) < 0.002) {",
+            "  if (u_redMoon > 0.5 && abs(v_color.a - 0.67) < 0.002) {",
             "    vec2 p = v_worldPos.xy;",
             "    float grit = fract(sin(dot(floor(p*12.0),vec2(17.35,71.37)))*4731.23);",
             "    float ridges = 0.5 + 0.5 * sin(p.x * 2.1 + sin(p.y * 1.13) * 2.8) * sin(p.y * 1.44);",
@@ -274,7 +275,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "    fragColor = vec4(mix(color, vec3(0.134,0.063,0.074), mist), 1.0);",
             "    return;",
             "  }",
-            "  if (u_viewmodelPass < 0.5 && abs(v_color.a - 0.68) < 0.002) {",
+            "  if (u_redMoon > 0.5 && abs(v_color.a - 0.68) < 0.002) {",
             "    float chips = 0.88 + 0.12 * sin(dot(floor(v_worldPos*7.0),vec3(0.8,1.1,2.3)));",
             "    float mist = (1.0-exp(-max(0.0,v_viewDepth)*0.009)) * 0.45;",
             "    fragColor = vec4(mix(v_color.rgb * chips, vec3(0.115,0.053,0.064), mist), 1.0);",
@@ -1382,6 +1383,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         try {
             setWorldUniforms(camera, flashPosition, flash, lampPosition, lampDirection,
                     lampIntensity, fogDensity, identityMatrix);
+            worldShader.setUniformf("u_redMoon", redMoon && mesh == worldMesh ? 1.0f : 0.0f);
             worldShader.setUniformf("u_useTileAtlas", useTileAtlas ? 1.0f : 0.0f);
             worldShader.setUniformi("u_tileAtlas", 0);
             if (useTileAtlas) {
@@ -1610,6 +1612,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         worldShader.setUniformf("u_flashlightIntensity", lampIntensity);
         setSceneLight(worldShader);
         worldShader.setUniformf("u_viewmodelPass", camera == weaponCamera ? 1.0f : 0.0f);
+        worldShader.setUniformf("u_redMoon", 0.0f);
         worldShader.setUniformf("u_useTileAtlas", 0.0f);
         worldShader.setUniformi("u_tileAtlas", 0);
     }
