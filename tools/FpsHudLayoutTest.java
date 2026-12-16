@@ -14,6 +14,8 @@ final class FpsHudLayoutTest {
         checkTouchSprint();
         checkNativeLayoutPacket();
         checkLiveWheelRouting();
+        checkClaw(480, 360);
+        checkClaw(1536, 691);
         checkIndependentTouches();
         check(1536, 691); // Berserk on the owner's phone
         check(2400, 1080);
@@ -37,6 +39,28 @@ final class FpsHudLayoutTest {
             }
             expect(!FpsHudLayout.tacticalWheelContains(width * .08f, height * .8f, width, height),
                     "wheel captures movement pad");
+        }
+    }
+
+    private static void checkClaw(float width, float height) {
+        FpsHudLayout.Controls pads = FpsHudLayout.onFoot(false);
+        FpsHudLayout.Rect[] targets = {pads.status, pads.pack, pads.exit, pads.leanLeft,
+                pads.leanRight, pads.swap, pads.light, pads.jump, pads.grenade, pads.reset,
+                pads.interact, pads.parry, pads.primary, pads.secondary, pads.tactical, pads.quickStrip};
+        checkSeparated(targets, width, height);
+        for (FpsHudLayout.Rect target : targets) {
+            expect(!target.contains(.15f * width, .79f * height, width, height), "movement blocked");
+            expect(!target.contains(.67f * width, .67f * height, width, height), "camera blocked");
+        }
+        for (FpsHudLayout.Rect key : new FpsHudLayout.Rect[]{pads.parry, pads.primary, pads.secondary, pads.tactical}) {
+            expect(key.top + key.height <= .25f && key.w(width) >= 50f && key.h(height) >= 60f,
+                    "claw index target too small or too far");
+        }
+        for (int i = 0; i < QUICKSLOTS; i++) {
+            FpsHudLayout.Rect box = FpsHudLayout.quickSlot(i, QUICKSLOTS, pads.quickStrip);
+            expect(FpsHudLayout.quickSlotAt((box.left + box.width / 2) * width,
+                    (box.top + box.height / 2) * height, width, height, QUICKSLOTS, pads.quickStrip) == i,
+                    "claw strip mismatch");
         }
     }
 
@@ -174,7 +198,7 @@ final class FpsHudLayoutTest {
                 FpsHudLayout.PACK, FpsHudLayout.EXIT,
                 FpsHudLayout.LEAN_LEFT, FpsHudLayout.LEAN_RIGHT, FpsHudLayout.SWITCH,
                 FpsHudLayout.THROW, FpsHudLayout.RESET_SHOP, FpsHudLayout.PARRY, FpsHudLayout.JUMP, FpsHudLayout.LIGHT, FpsHudLayout.INTERACT, FpsHudLayout.RELOAD,
-                FpsHudLayout.FIRE, FpsHudLayout.QUICK_SLOTS
+                FpsHudLayout.FIRE, FpsHudLayout.CLAW_QUICK_SLOTS
         };
         FpsHudLayout.Rect[] radioButtons = {
                 FpsHudLayout.RADIO_AMMO, FpsHudLayout.RADIO_MEDKIT, FpsHudLayout.RADIO_CLOSE

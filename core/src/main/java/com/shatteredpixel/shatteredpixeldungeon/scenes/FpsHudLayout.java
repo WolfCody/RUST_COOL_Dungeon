@@ -3,25 +3,26 @@ package com.shatteredpixel.shatteredpixeldungeon.scenes;
 /** Screen-space layout shared by the FPS renderer and its touch handler. */
 final class FpsHudLayout {
     static final String HEALTH_ICON_ASSET = "ui/wolf_health_icon.png";
-    static final Rect STATUS = new Rect(0.024f, 0.022f, 0.270f, 0.159f);
+    static final Rect STATUS = new Rect(0.024f, 0.250f, 0.270f, 0.145f);
     static final Rect ALPHA_CREDIT = new Rect(0.310f, 0.021f, 0.405f, 0.046f);
     static final Rect CONTACTS = new Rect(0.310f, 0.025f, 0.405f, 0.052f);
     static final Rect ALPHA_CONTACTS = new Rect(0.310f, 0.074f, 0.405f, 0.052f);
-    static final Rect PACK = new Rect(0.746f, 0.024f, 0.108f, 0.106f);
-    static final Rect EXIT = new Rect(0.868f, 0.024f, 0.108f, 0.106f);
-    static final Rect LEAN_LEFT = new Rect(0.026f, 0.605f, 0.104f, 0.103f);
-    static final Rect LEAN_RIGHT = new Rect(0.143f, 0.605f, 0.104f, 0.103f);
-    static final Rect SWITCH = new Rect(0.714f, 0.528f, 0.136f, 0.099f);
-    static final Rect THROW = new Rect(0.865f, 0.310f, 0.111f, 0.098f);
-    static final Rect RESET_SHOP = new Rect(0.714f, 0.310f, 0.136f, 0.098f);
-    static final Rect PARRY = new Rect(0.714f, 0.419f, 0.136f, 0.098f);
-    static final Rect JUMP = new Rect(0.865f, 0.419f, 0.111f, 0.098f);
-    static final Rect LIGHT = new Rect(0.865f, 0.528f, 0.111f, 0.099f);
-    static final Rect INTERACT = new Rect(0.714f, 0.638f, 0.136f, 0.099f);
-    static final Rect RELOAD = new Rect(0.714f, 0.748f, 0.136f, 0.101f);
-    static final Rect FIRE = new Rect(0.865f, 0.638f, 0.111f, 0.211f);
+    static final Rect PACK = new Rect(0.024f, 0.865f, 0.138f, 0.115f);
+    static final Rect EXIT = new Rect(0.838f, 0.865f, 0.138f, 0.115f);
+    static final Rect LEAN_LEFT = new Rect(0.024f, 0.480f, 0.104f, 0.112f);
+    static final Rect LEAN_RIGHT = new Rect(0.141f, 0.480f, 0.104f, 0.112f);
+    static final Rect SWITCH = new Rect(0.720f, 0.250f, 0.108f, 0.105f);
+    static final Rect THROW = new Rect(0.860f, 0.370f, 0.116f, 0.105f);
+    static final Rect RESET_SHOP = new Rect(0.720f, 0.370f, 0.108f, 0.105f);
+    static final Rect PARRY = new Rect(0.024f, 0.035f, 0.130f, 0.180f);
+    static final Rect JUMP = new Rect(0.860f, 0.690f, 0.116f, 0.145f);
+    static final Rect LIGHT = new Rect(0.860f, 0.250f, 0.116f, 0.105f);
+    static final Rect INTERACT = new Rect(0.860f, 0.490f, 0.116f, 0.110f);
+    static final Rect RELOAD = new Rect(0.720f, 0.035f, 0.108f, 0.180f);
+    static final Rect FIRE = new Rect(0.840f, 0.035f, 0.136f, 0.180f);
     static final Rect QUICK_SLOTS = new Rect(0.252f, 0.875f, 0.496f, 0.100f);
-    static final Rect TACTICAL = new Rect(0.594f, 0.735f, 0.108f, 0.122f);
+    static final Rect CLAW_QUICK_SLOTS = new Rect(.180f, .865f, .640f, .115f);
+    static final Rect TACTICAL = new Rect(0.168f, 0.035f, 0.128f, 0.180f);
 
     /** Centered radial presentation; touch and rendering share these bounds. */
     static boolean tacticalWheelContains(float x, float y, float width, float height) {
@@ -54,17 +55,24 @@ final class FpsHudLayout {
             .23f, .17f, .09f, .92f, .65f, .52f, .31f, .75f
     };
 
+    private static final float[] CLAW_THEME = {
+            .025f, .040f, .044f, .48f, .045f, .080f, .081f, .76f,
+            .12f, .28f, .25f, .92f, .40f, .69f, .62f, .85f
+    };
+
     /** One immutable map per on-foot layout. Drawing and touch use the same instances. */
     static final class Controls {
         final Rect status, pack, exit, leanLeft, leanRight, swap, light, jump;
         final Rect grenade, reset, interact, parry, primary, secondary, feedback, tactical;
         final float[] theme;
+        final Rect quickStrip;
         final boolean blade;
 
         private Controls(boolean blade) {
             this.blade = blade;
-            tactical = TACTICAL;
-            theme = DEFAULT_FIELD_THEME;
+            tactical = blade ? new Rect(.612f, .735f, .116f, .122f) : TACTICAL;
+            theme = blade ? DEFAULT_FIELD_THEME : CLAW_THEME;
+            quickStrip = blade ? QUICK_SLOTS : CLAW_QUICK_SLOTS;
             // On a phone the two index fingers rest on the outside pads.
             // The heavy strike is one short move inwards from the sweep.
             parry = blade ? new Rect(.032f, .046f, .124f, .198f) : PARRY;
@@ -72,7 +80,7 @@ final class FpsHudLayout {
             secondary = blade ? new Rect(.718f, .046f, .112f, .198f) : RELOAD;
             status = blade ? new Rect(.170f, .046f, .136f, .198f) : STATUS;
             feedback = blade ? new Rect(.316f, .175f, .388f, .085f)
-                    : new Rect(.25f, .175f, .50f, .085f);
+                    : new Rect(.310f, .175f, .388f, .085f);
 
             // Menu and equipment flank the unchanged quick slots. Keep the
             // exit away from the attack pads, even with the backpack open.
@@ -88,9 +96,10 @@ final class FpsHudLayout {
             reset = blade ? new Rect(.742f, .322f, .111f, .107f) : RESET_SHOP;
         }
 
-        private Controls(boolean blade, Rect[] rects, float[] theme) {
+        private Controls(boolean blade, Rect[] rects, float[] theme, Rect quickStrip) {
             this.blade = blade;
             this.theme = theme;
+            this.quickStrip = quickStrip;
             status = rects[0]; pack = rects[1]; exit = rects[2];
             leanLeft = rects[3]; leanRight = rects[4]; swap = rects[5];
             light = rects[6]; jump = rects[7]; grenade = rects[8];
@@ -109,7 +118,7 @@ final class FpsHudLayout {
 
     /** Validate the Rust packet once; retain the historical layout as fallback. */
     static Controls nativeOnFoot(boolean blade, float[] data) {
-        if (data == null || data.length != 80) return onFoot(blade);
+        if (data == null || (data.length != 80 && data.length != 84)) return onFoot(blade);
         for (float value : data) {
             if (!Float.isFinite(value) || value < 0f || value > 1f) return onFoot(blade);
         }
@@ -124,7 +133,13 @@ final class FpsHudLayout {
         }
         float[] theme = new float[16];
         System.arraycopy(data, 64, theme, 0, theme.length);
-        return new Controls(blade, rects, theme);
+        Rect strip = QUICK_SLOTS;
+        if (data.length == 84) {
+            if (data[82] <= 0 || data[83] <= 0 || data[80] + data[82] > 1f
+                    || data[81] + data[83] > 1f) return onFoot(blade);
+            strip = new Rect(data[80], data[81], data[82], data[83]);
+        }
+        return new Controls(blade, rects, theme, strip);
     }
 
     static final Rect DEATH = new Rect(0.315f, 0.365f, 0.370f, 0.283f);
@@ -235,8 +250,12 @@ final class FpsHudLayout {
     }
 
     static int quickSlotAt(float x, float y, float width, float height, int count) {
+        return quickSlotAt(x, y, width, height, count, QUICK_SLOTS);
+    }
+
+    static int quickSlotAt(float x, float y, float width, float height, int count, Rect strip) {
         for (int slot = 0; slot < count; slot++) {
-            if (quickSlot(slot, count).contains(x, y, width, height)) {
+            if (quickSlot(slot, count, strip).contains(x, y, width, height)) {
                 return slot;
             }
         }
@@ -244,10 +263,14 @@ final class FpsHudLayout {
     }
 
     static Rect quickSlot(int index, int count) {
+        return quickSlot(index, count, QUICK_SLOTS);
+    }
+
+    static Rect quickSlot(int index, int count, Rect strip) {
         float gap = 0.008f;
-        float width = (QUICK_SLOTS.width - (count - 1) * gap) / count;
-        return new Rect(QUICK_SLOTS.left + index * (width + gap), QUICK_SLOTS.top,
-                width, QUICK_SLOTS.height);
+        float width = (strip.width - (count - 1) * gap) / count;
+        return new Rect(strip.left + index * (width + gap), strip.top,
+                width, strip.height);
     }
 
     private FpsHudLayout() {}
