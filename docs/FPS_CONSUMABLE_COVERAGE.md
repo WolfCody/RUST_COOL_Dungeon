@@ -52,6 +52,9 @@ Tests cover the host/native boundary but do not replace Android playtesting.
   types using the original campaign knowledge selection. Its typed 450 ms
   receipt is independent of ordinary Identify; the original exotic/base
   knowledge link and randomized appearance labels are preserved.
+- **Read:** Passage returns to the original region entrance through the real
+  campaign transition, staying in 3D. Sealed floors, protected branches and
+  ascension block the return as in 2D.
 - **Throw:** No exotic throw effects are enabled. Unsupported items stay
   in the inventory and cannot resolve as the ordinary ingredient.
 
@@ -60,7 +63,7 @@ Tests cover the host/native boundary but do not replace Android playtesting.
 | Family | Items |
 | --- | --- |
 | 10 exotic potions | Cleansing, Corrosive Gas, Divine Inspiration, Dragon's Breath, Earthen Armor, Magical Sight, Shielding, Shrouding Fog, Snap Freeze, Storm Clouds |
-| 11 exotic scrolls | Anti-Magic, Challenge, Dread, Enchantment, Foresight, Metamorphosis, Mystical Energy, Passage, Prismatic Image, Psionic Blast, Siren's Song |
+| 10 exotic scrolls | Anti-Magic, Challenge, Dread, Enchantment, Foresight, Metamorphosis, Mystical Energy, Prismatic Image, Psionic Blast, Siren's Song |
 | 6 brews | Aqua, Blizzard, Caustic, Infernal, Shocking, Unstable |
 | 8 elixirs | Aquatic Rejuvenation, Arcane Armor, Dragon's Blood, Feather Fall, Honeyed Healing, Icy Touch, Might, Toxic Essence |
 

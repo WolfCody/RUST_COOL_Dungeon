@@ -50,9 +50,14 @@ public class ScrollOfPassage extends ExoticScroll {
 			
 		}
 
+		openCampaignReturn(Math.max(1, Dungeon.depth - 1 - (Dungeon.depth - 2) % 5));
+	}
+
+	/** Reuse the campaign return hand-off from either presentation mode. */
+	public static void openCampaignReturn(int destination) {
 		Level.beforeTransition();
 		InterlevelScene.mode = InterlevelScene.Mode.RETURN;
-		InterlevelScene.returnDepth = Math.max(1, (Dungeon.depth - 1 - (Dungeon.depth-2)%5));
+		InterlevelScene.returnDepth = destination;
 		InterlevelScene.returnBranch = 0;
 		InterlevelScene.returnPos = -1;
 		Game.switchScene( InterlevelScene.class );

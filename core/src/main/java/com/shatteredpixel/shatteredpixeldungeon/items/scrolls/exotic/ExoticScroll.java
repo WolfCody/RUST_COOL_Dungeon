@@ -84,6 +84,13 @@ public abstract class ExoticScroll extends Scroll {
 		exoToReg.put(ScrollOfMetamorphosis.class, ScrollOfTransmutation.class);
 	}
 	
+	/** Cosmetic atlas row only; never used to select an exotic spell effect. */
+	public int fpsExoticScrollVisualLabel() {
+		if (anonymous || handler == null) return -1;
+		int label = handler.fpsAppearanceForClass(exoToReg.get(getClass()));
+		return label < 0 ? -1 : 12 + label;
+	}
+
 	@Override
 	public boolean isKnown() {
 		return anonymous || (handler != null && handler.isKnown( exoToReg.get(this.getClass()) ));

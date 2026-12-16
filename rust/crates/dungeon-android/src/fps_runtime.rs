@@ -6636,6 +6636,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     let Ok(session) = get_session_mut(&mut guard, handle) else {
         return -1;
     };
+    let depth = session.depth;
     let runtime = &mut session.runtime;
     match action {
         0 => {
@@ -6663,6 +6664,11 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             .exotic_scroll_receipt()
             .filter(|receipt| receipt.token == token)
             .map_or(-1, |receipt| jint::from(receipt.kind as u8)),
+        8 => runtime
+            .exotic_scroll_receipt()
+            .filter(|receipt| receipt.token == token)
+            .and_then(|receipt| receipt.kind.passage_destination(depth))
+            .unwrap_or(-1),
         // Read the drink identity only from a committed receipt.
         3 | 4 => runtime
             .scroll_receipt()

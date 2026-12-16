@@ -27,6 +27,7 @@ import com.shatteredpixel.shatteredpixeldungeon.items.potions.Potion;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.Scroll;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ExoticScroll;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfDivination;
+import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfPassage;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.items.Generator;
@@ -330,6 +331,9 @@ public final class RustFpsScene extends PixelScene {
     private boolean devPreview;
     private String devFeedback = "TAP ITEM TO ADD 3 TO PACK";
     private boolean wandRechargeActive;
+    private int pendingPassageDepth = -1;
+    private static final int EXOTIC_PASSAGE = 3;
+    private static final int RECEIPT_PASSAGE_DESTINATION = 8;
     private Item tacticalScrollSource;
     private Item tacticalScrollTarget;
     private TormentedSpirit tacticalSpiritTarget;
@@ -1145,10 +1149,16 @@ public final class RustFpsScene extends PixelScene {
     private final Item[] tacticalItems = new Item[8];
     private final Item[] tacticalScratch = new Item[8];
 
+    private static int directExoticScrollCode(Item item) {
+        if (item instanceof ScrollOfDivination) return 1;
+        if (item instanceof ScrollOfPassage) return EXOTIC_PASSAGE;
+        return 0;
+    }
+
     private boolean isTacticalQuickItem(Item item) {
         return item != null && item.quantity() > 0
                 && (!FpsExoticPotionCatalog.isExotic(item) || FpsExoticPotionCatalog.code(item) > 0)
-                && (!(item instanceof ExoticScroll) || item instanceof ScrollOfDivination)
+                && (!(item instanceof ExoticScroll) || directExoticScrollCode(item) != 0)
                 && (tacticalFamily(item) >= 0 || item instanceof F1);
     }
 
@@ -1380,12 +1390,13 @@ public final class RustFpsScene extends PixelScene {
             showFpsHudFeedback("EXOTIC POTION NOT SUPPORTED IN 3D");
             return true;
         }
-        if (item instanceof ExoticScroll && !(item instanceof ScrollOfDivination)) {
+        int exoticScrollCode = directExoticScrollCode(item);
+        if (item instanceof ExoticScroll && exoticScrollCode == 0) {
             showFpsHudFeedback("EXOTIC SCROLL NOT SUPPORTED IN 3D");
             return true;
         }
-        int appearance = item instanceof ScrollOfDivination
-                ? ((ScrollOfDivination)item).fpsDivinationVisualLabel()
+        int appearance = exoticScrollCode != 0
+                ? ((ExoticScroll)item).fpsExoticScrollVisualLabel()
                 : exoticCode > 0 ? FpsExoticPotionCatalog.visualLabel(item) : tacticalAppearance(item);
         if (!isCampaignItemOwned(item) || item.quantity() <= 0 || appearance < 0) {
             showFpsHudFeedback("ITEM UNAVAILABLE");
@@ -1404,8 +1415,8 @@ public final class RustFpsScene extends PixelScene {
                 showFpsHudFeedback("CANNOT READ SCROLL");
                 return true;
             }
-            if (source instanceof ScrollOfDivination) {
-                long token = bridge.reserveExoticScroll(1, appearance, source.quantity());
+            if (exoticScrollCode != 0) {
+                long token = bridge.reserveExoticScroll(exoticScrollCode, appearance, source.quantity());
                 if (token > 0) {
                     tacticalScrollSource = source;
                     tacticalScrollToken = token;
@@ -1563,6 +1574,29 @@ public final class RustFpsScene extends PixelScene {
                 bridge.tacticalScroll(tacticalScrollToken, 1);
                 clearTacticalScroll();
                 showFpsHudFeedback(valid ? "EXOTIC POTION USED" : "ACTION CANCELED / ITEM RETAINED");
+                return;
+            }
+            if (tacticalScrollSource instanceof ScrollOfPassage) {
+                int destination = bridge.tacticalScroll(tacticalScrollToken, RECEIPT_PASSAGE_DESTINATION);
+                boolean valid = destination > 0 && !Game.switchingScene()
+                        && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
+                        && Dungeon.hero != null && Dungeon.hero.isAlive()
+                        && isCampaignItemOwned(tacticalScrollSource)
+                        && tacticalScrollSource.quantity() == tacticalScrollQuantity;
+                if (valid) {
+                    revealTacticalItem(tacticalScrollSource);
+                    debitTacticalItem(tacticalScrollSource);
+                    com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.READ);
+                    if (Dungeon.interfloorTeleportAllowed()) {
+                        pendingPassageDepth = destination;
+                    } else {
+                        showFpsHudFeedback("PASSAGE BLOCKED");
+                    }
+                } else {
+                    showFpsHudFeedback("ACTION CANCELED / ITEM RETAINED");
+                }
+                bridge.tacticalScroll(tacticalScrollToken, 1);
+                clearTacticalScroll();
                 return;
             }
             if (tacticalScrollSource instanceof ScrollOfDivination) {
@@ -2110,6 +2144,22 @@ public final class RustFpsScene extends PixelScene {
         // keeping the last safe hero position for the old-floor save.
         Chasm.heroFall(cell);
         if (launchFpsAfterGeneratedFloor) handoffToGeneratedCampaignFloor();
+        return true;
+    }
+
+    private boolean handoffPendingPassage() {
+        int destination = pendingPassageDepth;
+        pendingPassageDepth = -1;
+        if (destination < 1 || Game.switchingScene() || bridge == null
+                || activeLevelSnapshot == null || !activeLevelSnapshot.isCurrentFloor()
+                || Dungeon.hero == null || !Dungeon.hero.isAlive() || !Dungeon.interfloorTeleportAllowed()) {
+            return false;
+        }
+        syncCampaignStateBack();
+        if (!Dungeon.hero.isAlive() || !Dungeon.interfloorTeleportAllowed()) return false;
+        launchFpsAfterGeneratedFloor = true;
+        ScrollOfPassage.openCampaignReturn(destination);
+        handoffToGeneratedCampaignFloor();
         return true;
     }
 
@@ -3493,6 +3543,7 @@ public final class RustFpsScene extends PixelScene {
                     playerDefenseSkill, playerDefenseRollMultiplier, enemyAttackRollMultipliers);
             finishTacticalScroll();
             pumpWandRecharge();
+            if (pendingPassageDepth != -1 && handoffPendingPassage()) return;
             float[] state = bridge.state();
             if (bridge.pollThrowSound()) {
                 if (pendingThrownPotion != null) {

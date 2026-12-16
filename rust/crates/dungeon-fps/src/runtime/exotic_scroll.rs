@@ -6,6 +6,7 @@ use crate::tactical_slot::{Item, ItemKind, Reservation};
 #[repr(u8)]
 pub enum ExoticScrollKind {
     Divination = 1,
+    Passage = 3,
 }
 
 impl TryFrom<u8> for ExoticScrollKind {
@@ -14,8 +15,18 @@ impl TryFrom<u8> for ExoticScrollKind {
     fn try_from(code: u8) -> Result<Self, Self::Error> {
         match code {
             1 => Ok(Self::Divination),
+            3 => Ok(Self::Passage),
             _ => Err(UseError::Unsupported),
         }
+    }
+}
+
+impl ExoticScrollKind {
+    /// Return to the first floor of the previous completed region at a boss
+    /// boundary, or this region otherwise. Floor zero leads to the dungeon.
+    pub fn passage_destination(self, depth: i32) -> Option<i32> {
+        (self == Self::Passage && (0..=26).contains(&depth))
+            .then(|| 1 + (depth.saturating_sub(2).max(0) / 5) * 5)
     }
 }
 
@@ -92,5 +103,27 @@ impl FpsRuntime {
         } else {
             self.cancel_uncommitted_cast();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn passage_targets_the_original_campaign_region_entry() {
+        for depth in 0..=26 {
+            let legacy = (depth - 1 - (depth - 2) % 5).max(1);
+            assert_eq!(
+                ExoticScrollKind::Passage.passage_destination(depth),
+                Some(legacy)
+            );
+        }
+        assert_eq!(ExoticScrollKind::Passage.passage_destination(-1), None);
+        assert_eq!(
+            ExoticScrollKind::Passage.passage_destination(i32::MAX),
+            None
+        );
+        assert_eq!(ExoticScrollKind::Divination.passage_destination(8), None);
     }
 }
