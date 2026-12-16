@@ -6257,6 +6257,73 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         .is_ok() as jboolean
 }
 
+/// Adaptive firearm HUD, cached by the platform adapter.
+#[allow(unsafe_code, clippy::too_many_arguments)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeClawLayout(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    width: jint,
+    height: jint,
+    left: jint,
+    top: jint,
+    right: jint,
+    bottom: jint,
+    scale: jfloat,
+    alpha: jfloat,
+    output: JFloatArray<'_>,
+) -> jboolean {
+    use dungeon_fps::hud_layout::{claw_layout, CLAW_FLOATS};
+    if env.get_array_length(&output).ok() != Some(CLAW_FLOATS as i32) {
+        return 0;
+    }
+    let Some(packet) = claw_layout(
+        [width as f32, height as f32],
+        [left as f32, top as f32, right as f32, bottom as f32],
+        scale,
+        alpha,
+    ) else {
+        return 0;
+    };
+    env.set_float_array_region(&output, 0, &packet).is_ok() as jboolean
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeClawTouch(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    layout: JFloatArray<'_>,
+    x: jfloat,
+    y: jfloat,
+    enabled: jint,
+    occupied: jint,
+) -> jint {
+    use dungeon_fps::hud_layout::{claw_touch, CLAW_FLOATS};
+    let mut packet = [0.0; CLAW_FLOATS];
+    if env.get_array_length(&layout).ok() != Some(CLAW_FLOATS as i32)
+        || env.get_float_array_region(&layout, 0, &mut packet).is_err()
+    {
+        return -1;
+    }
+    claw_touch(&packet, x, y, enabled as u32, occupied as u32)
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeClawStick(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    right: jfloat,
+    forward: jfloat,
+    sprint: jboolean,
+) -> jlong {
+    let (axis, sprint) = dungeon_fps::hud_layout::claw_stick(right, forward, sprint != 0);
+    let r = (axis[0] * 32767.0).round() as i16 as u16;
+    let f = (axis[1] * 32767.0).round() as i16 as u16;
+    i64::from(r) | (i64::from(f) << 16) | (i64::from(sprint) << 32)
+}
+
 /// Resolve a wheel choice on pointer release.
 #[allow(unsafe_code)]
 #[no_mangle]

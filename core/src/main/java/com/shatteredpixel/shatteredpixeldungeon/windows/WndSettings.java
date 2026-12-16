@@ -665,6 +665,7 @@ public class WndSettings extends WndTabbed {
 
 		OptionSlider optControlSens;
 		OptionSlider optHoldMoveSens;
+		OptionSlider optWolfScale, optWolfAlpha;
 
 		@Override
 		protected void createChildren() {
@@ -733,6 +734,16 @@ public class WndSettings extends WndTabbed {
 			};
 			optHoldMoveSens.setSelectedValue(SPDSettings.movementHoldSensitivity());
 			add(optHoldMoveSens);
+			optWolfScale = new OptionSlider("FPS HUD SIZE", "75%", "100%", 75, 100) {
+				@Override protected void onChange() { SPDSettings.wolfHudScale(getSelectedValue()); }
+			};
+			optWolfScale.setSelectedValue(SPDSettings.wolfHudScale());
+			add(optWolfScale);
+			optWolfAlpha = new OptionSlider("FPS HUD OPACITY", "35%", "100%", 35, 100) {
+				@Override protected void onChange() { SPDSettings.wolfHudAlpha(getSelectedValue()); }
+			};
+			optWolfAlpha.setSelectedValue(SPDSettings.wolfHudAlpha());
+			add(optWolfAlpha);
 		}
 
 		@Override
@@ -771,6 +782,14 @@ public class WndSettings extends WndTabbed {
 			}
 
 			height = optHoldMoveSens.bottom();
+			if (width > 200) {
+				optWolfScale.setRect(0, height + GAP, width/2-1, SLIDER_HEIGHT);
+				optWolfAlpha.setRect(width/2+1, height + GAP, width/2-1, SLIDER_HEIGHT);
+			} else {
+				optWolfScale.setRect(0, height + GAP, width, SLIDER_HEIGHT);
+				optWolfAlpha.setRect(0, optWolfScale.bottom() + GAP, width, SLIDER_HEIGHT);
+			}
+			height = optWolfAlpha.bottom();
 
 		}
 	}

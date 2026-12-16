@@ -238,6 +238,30 @@ public final class RustFpsScene extends PixelScene {
 
     private FpsHudLayout.Controls fieldHudStandard = FpsHudLayout.onFoot(false);
     private FpsHudLayout.Controls fieldHudBlade = FpsHudLayout.onFoot(true);
+    private final int[] clawMetrics = new int[8];
+    private boolean clawMetricsReady;
+    private static final FpsHudLayout.Rect CLAW_DEV = new FpsHudLayout.Rect(.435f, .365f, .108f, .094f);
+
+    private void refreshClawHud() {
+        int w = Gdx.graphics.getWidth(), h = Gdx.graphics.getHeight();
+        int l = Gdx.graphics.getSafeInsetLeft(), t = Gdx.graphics.getSafeInsetTop();
+        int r = Gdx.graphics.getSafeInsetRight(), b = Gdx.graphics.getSafeInsetBottom();
+        int scale = SPDSettings.wolfHudScale(), alpha = SPDSettings.wolfHudAlpha();
+        if (clawMetricsReady && clawMetrics[0] == w && clawMetrics[1] == h
+                && clawMetrics[2] == l && clawMetrics[3] == t && clawMetrics[4] == r
+                && clawMetrics[5] == b && clawMetrics[6] == scale && clawMetrics[7] == alpha) return;
+        if (w <= 0 || h <= 0) return;
+        float[] packet = RustFpsBridge.clawLayout(w, h, l, t, r, b, scale / 100f, alpha / 100f);
+        if (packet != null) fieldHudStandard = FpsHudLayout.nativeOnFoot(false, packet);
+        if (clawMetricsReady) clearInputState();
+        clawMetrics[0] = w; clawMetrics[1] = h; clawMetrics[2] = l; clawMetrics[3] = t;
+        clawMetrics[4] = r; clawMetrics[5] = b; clawMetrics[6] = scale; clawMetrics[7] = alpha;
+        clawMetricsReady = true;
+    }
+
+    private FpsHudLayout.Rect devButton() {
+        return controls().clawPacket != null ? CLAW_DEV : FpsHudLayout.DEV;
+    }
 
     private FpsHudLayout.Controls controls() {
         return bridge != null && (int)bridge.state()[RustFpsBridge.ACTIVE_WEAPON] == RustFpsBridge.BERSERK
@@ -842,6 +866,7 @@ public final class RustFpsScene extends PixelScene {
             bridge = new RustFpsBridge(activeLevelSnapshot, redMoon);
             fieldHudStandard = FpsHudLayout.nativeOnFoot(false, RustFpsBridge.fieldHudLayout(false));
             fieldHudBlade = FpsHudLayout.nativeOnFoot(true, RustFpsBridge.fieldHudLayout(true));
+            refreshClawHud();
             if (live && activeLevelSnapshot != null && Dungeon.hero != null && Dungeon.hero.fpsRealtimeStatus() != null
                     && !bridge.restoreRealtimeStatus(Dungeon.hero.fpsRealtimeStatus())) {
                 Gdx.app.error("WolfStatus", "Rejected invalid realtime status snapshot");
@@ -1025,6 +1050,7 @@ public final class RustFpsScene extends PixelScene {
     @Override
     public void onResume() {
         clearInputState();
+        if (bridge != null && runtimeFailure == null) refreshClawHud();
         // A tap can still be queued in Rust if pause followed a zero-tick frame.
         if (bridge != null && runtimeFailure == null) bridge.resetClock();
         super.onResume();
@@ -3042,6 +3068,11 @@ public final class RustFpsScene extends PixelScene {
         if (ascensionPromptOpen() || reunionVignette != null || bridge == null || runtimeFailure != null) {
             return;
         }
+        if (clawMetrics[0] != Gdx.graphics.getWidth() || clawMetrics[1] != Gdx.graphics.getHeight()
+                || clawMetrics[2] != Gdx.graphics.getSafeInsetLeft()
+                || clawMetrics[3] != Gdx.graphics.getSafeInsetTop()
+                || clawMetrics[4] != Gdx.graphics.getSafeInsetRight()
+                || clawMetrics[5] != Gdx.graphics.getSafeInsetBottom()) refreshClawHud();
 
         if (devConsoleOpen && (!devAvailable() || Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE))) {
             toggleDevConsole();
@@ -3791,12 +3822,44 @@ public final class RustFpsScene extends PixelScene {
                 return true;
             }
             if (devAvailable() && !tacticalWheelOpen && !radioShopOpen && !inventoryOpen
-                    && FpsHudLayout.DEV.contains(screenX, screenY, width, height)) {
+                    && devButton().contains(screenX, screenY, width, height)) {
                 consumePointer(pointer);
                 toggleDevConsole();
                 return true;
             }
-            int slot = quickSlotAt(screenX, screenY, width, height);
+            FpsHudLayout.Controls pads = controls();
+            boolean claw = pads.clawPacket != null;
+            int route = -1;
+            if (claw) {
+                int enabled = (1 << 2) | (!redMoon ? 1 << 1 : 0);
+                if (!redMoon) {
+                    for (int i = 0; i < Math.min(6, QuickSlot.SIZE); i++) {
+                        Item item = Dungeon.quickslot.getItem(i);
+                        if (inventoryOpen || radioShopOpen || (item != null && item.quantity() > 0))
+                            enabled |= 1 << (16 + i);
+                    }
+                }
+                if (!inventoryOpen && !radioShopOpen) {
+                    enabled |= (1 << 3) | (1 << 4) | (1 << 5) | (1 << 6)
+                            | (1 << 7) | (1 << 12) | (1 << 13);
+                    if (showParry()) enabled |= 1 << 11;
+                    if (canResetShop()) enabled |= 1 << 9;
+                    if (tacticalQuickMask() != 0) enabled |= 1 << 15;
+                    if (campaignTransitionTargetCell() >= 0 || (interactionLabel != null && interactionLabel.visible))
+                        enabled |= 1 << 10;
+                }
+                int occupied = 0;
+                if (movementPointer != -1) occupied |= 1 << 22;
+                if (fireInput.lookPointer() != -1) occupied |= 1 << 23;
+                if (fireInput.attackPointer() != -1) occupied |= 1 << 12;
+                if (leanLeftPointer != -1) occupied |= 1 << 3;
+                if (leanRightPointer != -1) occupied |= 1 << 4;
+                if (tacticalPointer != -1) occupied |= 1 << 15;
+                route = RustFpsBridge.clawTouch(pads.clawPacket, screenX / width, screenY / height,
+                        enabled, occupied);
+            }
+            int slot = claw ? (route >= 16 && route < 22 ? route - 16 : -1)
+                    : quickSlotAt(screenX, screenY, width, height);
             if (radioShopOpen) {
                 consumePointer(pointer);
                 if (jukeboxPanelCell >= 0) {
@@ -3825,7 +3888,7 @@ public final class RustFpsScene extends PixelScene {
                 return true;
             }
             if (tacticalWheelOpen && (FpsHudLayout.tacticalWheelContains(screenX, screenY, width, height)
-                    || controls().tactical.contains(screenX, screenY, width, height))) {
+                    || (claw ? route == 15 : pads.tactical.contains(screenX, screenY, width, height)))) {
                 consumePointer(pointer);
                 if (tacticalPointer == -1) {
                     tacticalPointer = pointer;
@@ -3834,7 +3897,7 @@ public final class RustFpsScene extends PixelScene {
                 return true;
             }
             if (!inventoryOpen && tacticalQuickMask() != 0
-                    && controls().tactical.contains(screenX, screenY, width, height)) {
+                    && (claw ? route == 15 : pads.tactical.contains(screenX, screenY, width, height))) {
                 consumePointer(pointer);
                 if (tacticalPointer == -1) {
                     tacticalPointer = pointer;
@@ -3861,13 +3924,12 @@ public final class RustFpsScene extends PixelScene {
                 }
                 return true;
             }
-            FpsHudLayout.Controls pads = controls();
-            if (pads.exit.contains(screenX, screenY, width, height)) {
+            if (claw ? route == 2 : pads.exit.contains(screenX, screenY, width, height)) {
                 consumePointer(pointer);
                 leaveMode();
                 return true;
             }
-            if (!redMoon && pads.pack.contains(screenX, screenY, width, height)) {
+            if (!redMoon && (claw ? route == 1 : pads.pack.contains(screenX, screenY, width, height))) {
                 consumePointer(pointer);
                 setInventoryOpen(!inventoryOpen);
                 return true;
@@ -3885,7 +3947,7 @@ public final class RustFpsScene extends PixelScene {
                 return true;
             }
 
-            if (canResetShop() && pads.reset.contains(screenX, screenY, width, height)) {
+            if (canResetShop() && (claw ? route == 9 : pads.reset.contains(screenX, screenY, width, height))) {
                 resetShelvesPressed = true;
                 consumePointer(pointer);
                 return true;
@@ -3896,18 +3958,18 @@ public final class RustFpsScene extends PixelScene {
                 consumePointer(pointer);
                 return true;
             }
-            if (showParry() && pads.parry.contains(screenX, screenY, width, height)) {
+            if (showParry() && (claw ? route == 11 : pads.parry.contains(screenX, screenY, width, height))) {
                 parryPressed = true;
                 consumePointer(pointer);
                 return true;
             }
-            if (pads.jump.contains(screenX, screenY, width, height)) {
+            if ((claw ? route == 7 : pads.jump.contains(screenX, screenY, width, height))) {
                 jumpPressed = true;
                 consumePointer(pointer);
                 return true;
             }
-            if (pads.primary.contains(screenX, screenY, width, height)) {
-                if (fireInput.touchDown(pointer, !pads.blade)) {
+            if ((claw ? route == 12 : pads.primary.contains(screenX, screenY, width, height))) {
+                if (fireInput.touchDown(pointer, !claw && !pads.blade)) {
                     fireLastX = screenX;
                     fireLastY = screenY;
                     if (fireInput.lookPointer() == pointer) {
@@ -3920,7 +3982,7 @@ public final class RustFpsScene extends PixelScene {
                 return true;
             }
 
-            if (pads.interact.contains(screenX, screenY, width, height)) {
+            if ((claw ? route == 10 : pads.interact.contains(screenX, screenY, width, height))) {
                 int transitionCell = campaignTransitionTargetCell();
                 if (transitionCell >= 0) {
                     consumePointer(pointer);
@@ -3934,7 +3996,7 @@ public final class RustFpsScene extends PixelScene {
                 }
                 // With no context action, this area remains usable for looking.
             }
-            if (pads.leanLeft.contains(screenX, screenY, width, height)) {
+            if ((claw ? route == 3 : pads.leanLeft.contains(screenX, screenY, width, height))) {
                 if (leanLeftPointer == -1) {
                     leanLeftHeld = true;
                     leanLeftPointer = pointer;
@@ -3942,7 +4004,7 @@ public final class RustFpsScene extends PixelScene {
                 consumePointer(pointer);
                 return true;
             }
-            if (pads.leanRight.contains(screenX, screenY, width, height)) {
+            if ((claw ? route == 4 : pads.leanRight.contains(screenX, screenY, width, height))) {
                 if (leanRightPointer == -1) {
                     leanRightHeld = true;
                     leanRightPointer = pointer;
@@ -3950,17 +4012,17 @@ public final class RustFpsScene extends PixelScene {
                 consumePointer(pointer);
                 return true;
             }
-            if (pads.light.contains(screenX, screenY, width, height)) {
+            if ((claw ? route == 6 : pads.light.contains(screenX, screenY, width, height))) {
                 flashlightTogglePressed = true;
                 consumePointer(pointer);
                 return true;
             }
-            if (pads.swap.contains(screenX, screenY, width, height)) {
+            if ((claw ? route == 5 : pads.swap.contains(screenX, screenY, width, height))) {
                 weaponSwitchPressed = true;
                 consumePointer(pointer);
                 return true;
             }
-            if (pads.secondary.contains(screenX, screenY, width, height)) {
+            if ((claw ? route == 13 : pads.secondary.contains(screenX, screenY, width, height))) {
                 reloadPressed = true;
                 consumePointer(pointer);
                 return true;
@@ -3968,9 +4030,9 @@ public final class RustFpsScene extends PixelScene {
 
             // Broad side drag zones leave the centre readable and the bottom
             // corners free to hold the phone. A drag may continue past its zone.
-            boolean leftMovementZone = screenX < width * 0.46f
+            boolean leftMovementZone = claw ? route == 22 : screenX < width * 0.46f
                     && screenY > height * 0.19f && screenY < height * 0.875f;
-            boolean rightLookZone = screenX >= width * 0.48f
+            boolean rightLookZone = claw ? route == 23 || route == 10 : screenX >= width * 0.48f
                     && screenY > height * 0.19f && screenY < height * 0.875f;
             if (leftMovementZone && movementPointer == -1) {
                 movementPointer = pointer;
@@ -4032,9 +4094,18 @@ public final class RustFpsScene extends PixelScene {
             if (pointer == movementPointer) {
                 float rightTravel = (screenX - movementOriginX) / radius;
                 float forwardTravel = (movementOriginY - screenY) / radius;
-                movementSprinting = FpsHudLayout.touchSprint(forwardTravel, rightTravel, movementSprinting);
-                moveRight = clamp(rightTravel, -1.0f, 1.0f);
-                moveForward = clamp(forwardTravel, -1.0f, 1.0f);
+                if (controls().clawPacket != null) {
+                    float clawRadius = screenHeight * .14f;
+                    long stick = RustFpsBridge.clawStick((screenX - movementOriginX) / clawRadius,
+                            (movementOriginY - screenY) / clawRadius, movementSprinting);
+                    moveRight = (short)stick / 32767f;
+                    moveForward = (short)(stick >>> 16) / 32767f;
+                    movementSprinting = (stick & (1L << 32)) != 0;
+                } else {
+                    movementSprinting = FpsHudLayout.touchSprint(forwardTravel, rightTravel, movementSprinting);
+                    moveRight = clamp(rightTravel, -1.0f, 1.0f);
+                    moveForward = clamp(forwardTravel, -1.0f, 1.0f);
+                }
                 handled = true;
             }
             if (pointer == fireInput.attackPointer()) {
@@ -4404,7 +4475,7 @@ public final class RustFpsScene extends PixelScene {
             boolean dragging = touchInput != null && touchInput.movementPointer >= 0;
             float x = dragging ? touchInput.movementOriginX : width * 0.15f;
             float y = dragging ? height - touchInput.movementOriginY : height * 0.211f;
-            float radius = height * 0.052f;
+            float radius = height * (controls().clawPacket != null ? .14f : .052f);
             shapes.setColor(0.65f, 0.65f, 0.60f, dragging ? 0.24f : 0.13f);
             shapes.circle(x, y, radius, 24);
             if (dragging && touchInput.movementSprinting) {
@@ -4441,9 +4512,27 @@ public final class RustFpsScene extends PixelScene {
             float border = Math.max(1f, height / 360f);
             float[] theme = controls().theme;
             int fill = pressed ? 8 : emphasis ? 4 : 0;
+            FpsHudLayout.Controls pads = controls();
+            boolean round = pads.clawPacket != null && (rect == pads.primary || rect == pads.parry
+                    || rect == pads.tactical || rect == pads.secondary || rect == pads.swap
+                    || rect == pads.jump || rect == pads.leanLeft || rect == pads.leanRight);
+            float edgeAlpha = theme[15] * (pressed ? 1f : emphasis ? .85f : .55f);
+            if (round) {
+                renderer.setColor(theme[fill], theme[fill + 1], theme[fill + 2], theme[fill + 3]);
+                renderer.ellipse(x, y, w, h, 40);
+                renderer.setColor(theme[12], theme[13], theme[14], edgeAlpha);
+                for (int i = 0; i < 32; i++) {
+                    float a = i * com.badlogic.gdx.math.MathUtils.PI2 / 32f;
+                    float b = (i+1) * com.badlogic.gdx.math.MathUtils.PI2 / 32f;
+                    renderer.rectLine(x + w * (.5f + .5f * com.badlogic.gdx.math.MathUtils.cos(a)),
+                            y + h * (.5f + .5f * com.badlogic.gdx.math.MathUtils.sin(a)),
+                            x + w * (.5f + .5f * com.badlogic.gdx.math.MathUtils.cos(b)),
+                            y + h * (.5f + .5f * com.badlogic.gdx.math.MathUtils.sin(b)), border);
+                }
+                return;
+            }
             renderer.setColor(theme[fill], theme[fill + 1], theme[fill + 2], theme[fill + 3]);
             renderer.rect(x, y, w, h);
-            float edgeAlpha = theme[15] * (pressed ? 1f : emphasis ? .85f : .55f);
             renderer.setColor(theme[12], theme[13], theme[14], edgeAlpha);
             renderer.rect(x, y + h - border, w, border);
             renderer.rect(x, y + h * .35f, border, h * .65f);
@@ -4715,7 +4804,7 @@ public final class RustFpsScene extends PixelScene {
             if (activeDebuffs.length() > 0) {
                 font.setColor(0.96f, 0.54f, 0.27f, 1.0f);
                 drawLabel(batch, font, activeDebuffs, blade ? width * .024f : plateX,
-                        height * (blade ? .742f : .571f), width * .32f, Align.left);
+                        height * (blade ? .742f : .665f), width * .32f, Align.left);
             }
 
             StringBuilder realtimeEffects = hudText.begin();
@@ -4731,7 +4820,7 @@ public final class RustFpsScene extends PixelScene {
                 float oldScale = font.getData().scaleX;
                 font.getData().setScale(Math.min(oldScale, uiScale * .65f));
                 drawLabel(batch, font, realtimeEffects, blade ? width * .024f : plateX,
-                        height * (blade ? .708f : .535f), width * .36f, Align.left);
+                        height * (blade ? .708f : .630f), width * .36f, Align.left);
                 font.getData().setScale(oldScale);
             }
 
@@ -5077,11 +5166,11 @@ public final class RustFpsScene extends PixelScene {
 
         private void drawDevButton(float width, float height) {
             shapes.begin(ShapeRenderer.ShapeType.Filled);
-            drawActionButton(shapes, FpsHudLayout.DEV, width, height, true, false);
+            drawActionButton(shapes, devButton(), width, height, true, false);
             shapes.end();
             batch.begin();
             font.setColor(.89f, .78f, .54f, 1f);
-            drawLabel(batch, font, "DEV", FpsHudLayout.DEV, width, height);
+            drawLabel(batch, font, "DEV", devButton(), width, height);
             batch.end();
         }
 
@@ -5121,7 +5210,8 @@ public final class RustFpsScene extends PixelScene {
             FpsHudLayout.Rect strip = controls().quickStrip;
             if (cachedQuickStrip != strip) {
                 for (int slot = 0; slot < QuickSlot.SIZE; slot++) {
-                    slotBoxes[slot] = FpsHudLayout.quickSlot(slot, QuickSlot.SIZE, strip);
+                    slotBoxes[slot] = controls().clawSlots != null && slot < 6
+                            ? controls().clawSlots[slot] : FpsHudLayout.quickSlot(slot, QuickSlot.SIZE, strip);
                 }
                 cachedQuickStrip = strip;
             }

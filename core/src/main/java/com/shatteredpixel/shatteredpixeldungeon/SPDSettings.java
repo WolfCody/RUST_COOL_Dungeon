@@ -63,6 +63,11 @@ public class SPDSettings extends GameSettings {
 		put("wolf_profiler", enabled);
 	}
 
+	public static int wolfHudScale() { return getInt("wolf_hud_scale", 100, 75, 100); }
+	public static void wolfHudScale(int value) { put("wolf_hud_scale", value); }
+	public static int wolfHudAlpha() { return getInt("wolf_hud_alpha", 80, 35, 100); }
+	public static void wolfHudAlpha(int value) { put("wolf_hud_alpha", value); }
+
 	//Display
 	
 	public static final String KEY_FULLSCREEN	= "fullscreen"; //used to hide navbars on mobile
