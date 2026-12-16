@@ -10,10 +10,25 @@ public final class WolfJniTest {
     }
 
     private static void clawAndWolfHud() {
-        float[] layout = new float[116], legacy = new float[112];
+        float[] layout = new float[140], previous = new float[116], legacy = new float[112];
         check(nativeClawLayout(1536, 691, 44, 8, 22, 10, 1f, .8f, layout));
         check(nativeClawLayout(1536, 691, 44, 8, 22, 10, 1f, .8f, legacy));
+        check(nativeClawLayout(1536, 691, 44, 8, 22, 10, 1f, .8f, previous));
         check(Arrays.equals(legacy, Arrays.copyOf(layout, 112)));
+        check(Arrays.equals(previous, Arrays.copyOf(layout, 116)));
+        check(!nativeClawLayout(1536, 691, 44, 8, 22, 10, 1f, .8f, new float[139]));
+        check(nativeClawTouch(new float[141], .5f, .5f, -1, 0) == -1);
+        check(nativeClawTouch(previous, .5f, .5f, -1, 0) == 23);
+        check(nativeClawTouch(layout, .01f, .6f, -1, 0) == -1);
+        check(nativeClawTouch(layout, layout[136] + layout[138]/2, layout[137] + layout[139]/2, -1, 0) == 22);
+        check(Math.abs(layout[138] * 1536 - layout[139] * 691) < .01f);
+        check(layout[113] + layout[115] < .25f && layout[57] + layout[59] < .33f);
+        for (int i : new int[]{3, 4, 7, 11, 15}) {
+            int off = i * 4;
+            int fingers = (1 << 22) | (1 << 23) | (1 << 12);
+            check(nativeClawTouch(layout, layout[off] + layout[off+2]/2,
+                    layout[off+1] + layout[off+3]/2, -1, fingers) == i);
+        }
         int occupied = 0;
         int[] expected = {22, 23, 12, 11};
         float[] x = {.10f, .92f, layout[48] + layout[50] / 2, layout[44] + layout[46] / 2};

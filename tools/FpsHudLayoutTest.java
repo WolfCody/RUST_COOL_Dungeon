@@ -96,6 +96,25 @@ final class FpsHudLayoutTest {
         expect(pads.blade && pads.primary.left == data[48], "Rust primary pad index");
         expect(pads.tactical.left == data[60], "Rust tactical pad index");
         expect(pads.theme[0] == .35f, "Rust palette index");
+        float[] expanded = java.util.Arrays.copyOf(data, 140);
+        for (int p = 80; p < expanded.length; p += 4) {
+            expanded[p] = p * .001f;
+            expanded[p + 1] = .1f;
+            expanded[p + 2] = .06f;
+            expanded[p + 3] = .11f;
+        }
+        expanded[110] = .84f;
+        expanded[111] = .82f;
+        FpsHudLayout.Controls claw = FpsHudLayout.nativeOnFoot(false, expanded);
+        expect(claw.readouts != null && claw.readouts.ammo.left == expanded[116]
+                && claw.readouts.contacts.left == expanded[120] && claw.readouts.nearest.left == expanded[124]
+                && claw.readouts.debuffs.left == expanded[128] && claw.readouts.effects.left == expanded[132]
+                && claw.readouts.stick.left == expanded[136], "readout positions");
+        FpsHudLayout.PackLayout pack = new FpsHudLayout.PackLayout(1536, 691, claw);
+        expect(pack.y > 691f * (1f - expanded[109] - .872f * expanded[111]), "inset pack touches slots");
+        expect(FpsHudLayout.nativeOnFoot(true, expanded) == FpsHudLayout.onFoot(true), "blade took adaptive packet");
+        expanded[139] = 0;
+        expect(FpsHudLayout.nativeOnFoot(false, expanded) == FpsHudLayout.onFoot(false), "zero radius accepted");
         data[64] = Float.NaN;
         expect(FpsHudLayout.nativeOnFoot(true, data) == FpsHudLayout.onFoot(true), "invalid packet fallback");
         expect(FpsHudLayout.nativeOnFoot(false, null) == FpsHudLayout.onFoot(false), "old native fallback");

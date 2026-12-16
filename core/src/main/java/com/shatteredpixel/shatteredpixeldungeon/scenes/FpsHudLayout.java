@@ -60,6 +60,24 @@ final class FpsHudLayout {
             .12f, .28f, .25f, .92f, .40f, .69f, .62f, .85f
     };
 
+    /** Extra display regions from Rust. All are decoded once per layout. */
+    static final class Readouts {
+        final Rect ammo, contacts, nearest, debuffs, effects, stick;
+
+        Readouts(float[] data) {
+            ammo = rect(data, 116);
+            contacts = rect(data, 120);
+            nearest = rect(data, 124);
+            debuffs = rect(data, 128);
+            effects = rect(data, 132);
+            stick = rect(data, 136);
+        }
+    }
+
+    private static Rect rect(float[] data, int p) {
+        return new Rect(data[p], data[p + 1], data[p + 2], data[p + 3]);
+    }
+
     /** One immutable map per on-foot layout. Drawing and touch use the same instances. */
     static final class Controls {
         final Rect status, pack, exit, leanLeft, leanRight, swap, light, jump;
@@ -69,6 +87,7 @@ final class FpsHudLayout {
         final float[] clawPacket;
         final Rect[] clawSlots;
         final Rect clawWolf;
+        final Readouts readouts;
         final boolean blade;
 
         private Controls(boolean blade) {
@@ -79,6 +98,7 @@ final class FpsHudLayout {
             clawPacket = null;
             clawSlots = null;
             clawWolf = null;
+            readouts = null;
             // On a phone the two index fingers rest on the outside pads.
             // The heavy strike is one short move inwards from the sweep.
             parry = blade ? new Rect(.032f, .046f, .124f, .198f) : PARRY;
@@ -108,11 +128,12 @@ final class FpsHudLayout {
             this.quickStrip = quickStrip;
             this.clawPacket = packet;
             clawSlots = packet == null ? null : new Rect[6];
-            clawWolf = packet == null || packet.length < 116 ? null : new Rect(packet[112], packet[113], packet[114], packet[115]);
+            clawWolf = packet == null || packet.length < 116 ? null : rect(packet, 112);
+            readouts = packet != null && packet.length == 140 ? new Readouts(packet) : null;
             if (clawSlots != null) {
                 for (int i = 0; i < clawSlots.length; i++) {
                     int p = 84 + i * 4;
-                    clawSlots[i] = new Rect(packet[p], packet[p+1], packet[p+2], packet[p+3]);
+                    clawSlots[i] = rect(packet, p);
                 }
             }
             status = rects[0]; pack = rects[1]; exit = rects[2];
@@ -133,7 +154,9 @@ final class FpsHudLayout {
 
     /** Validate the Rust packet once; retain the historical layout as fallback. */
     static Controls nativeOnFoot(boolean blade, float[] data) {
-        if (data == null || (data.length != 80 && data.length != 84 && (blade || (data.length != 112 && data.length != 116)))) return onFoot(blade);
+        if (data == null) return onFoot(blade);
+        boolean adaptive = !blade && (data.length == 112 || data.length == 116 || data.length == 140);
+        if (!adaptive && data.length != 80 && data.length != 84) return onFoot(blade);
         for (float value : data) {
             if (!Float.isFinite(value) || value < 0f || value > 1f) return onFoot(blade);
         }
@@ -144,7 +167,7 @@ final class FpsHudLayout {
                     || data[p] + data[p + 2] > 1f || data[p + 1] + data[p + 3] > 1f) {
                 return onFoot(blade);
             }
-            rects[i] = new Rect(data[p], data[p + 1], data[p + 2], data[p + 3]);
+            rects[i] = rect(data, p);
         }
         float[] theme = new float[16];
         System.arraycopy(data, 64, theme, 0, theme.length);
@@ -152,7 +175,7 @@ final class FpsHudLayout {
         if (data.length >= 84) {
             if (data[82] <= 0 || data[83] <= 0 || data[80] + data[82] > 1f
                     || data[81] + data[83] > 1f) return onFoot(blade);
-            strip = new Rect(data[80], data[81], data[82], data[83]);
+            strip = rect(data, 80);
         }
         if (data.length >= 112) {
             for (int p = 84; p < data.length; p += 4) {
@@ -225,11 +248,18 @@ final class FpsHudLayout {
         final int rows;
 
         PackLayout(float screenWidth, float screenHeight) {
-            scale = Math.max(0.1f, screenHeight / 360f);
-            width = Math.min(screenWidth * 0.82f, 620f * scale);
-            height = screenHeight * PACK_HEIGHT;
-            x = (screenWidth - width) * 0.5f;
-            y = (screenHeight - height) * 0.5f;
+            this(screenWidth, screenHeight, null);
+        }
+
+        PackLayout(float screenWidth, float screenHeight, Controls pads) {
+            float[] safe = pads != null && pads.readouts != null ? pads.clawPacket : null;
+            float viewWidth = safe == null ? screenWidth : screenWidth * safe[110];
+            float viewHeight = safe == null ? screenHeight : screenHeight * safe[111];
+            scale = Math.max(0.1f, viewHeight / 360f);
+            width = Math.min(viewWidth * 0.82f, 620f * scale);
+            height = viewHeight * PACK_HEIGHT;
+            x = (viewWidth - width) * 0.5f + (safe == null ? 0f : safe[108] * screenWidth);
+            y = (viewHeight - height) * 0.5f + (safe == null ? 0f : (1f - safe[109] - safe[111]) * screenHeight);
             rowHeight = 24f * scale;
             actionHeight = 25f * scale;
             actionY = y + height - 66f * scale;

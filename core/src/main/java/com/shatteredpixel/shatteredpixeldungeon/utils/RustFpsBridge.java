@@ -390,11 +390,13 @@ public final class RustFpsBridge implements AutoCloseable {
 
     public static float[] clawLayout(int width, int height, int left, int top, int right,
                                      int bottom, float scale, float alpha) {
-        float[] packet = new float[116];
+        // Negotiate once per viewport change, including older JNI libraries.
         try {
-            if (nativeClawLayout(width, height, left, top, right, bottom, scale, alpha, packet)) return packet;
-            packet = new float[112];
-            return nativeClawLayout(width, height, left, top, right, bottom, scale, alpha, packet) ? packet : null;
+            for (int size : new int[]{140, 116, 112}) {
+                float[] packet = new float[size];
+                if (nativeClawLayout(width, height, left, top, right, bottom, scale, alpha, packet)) return packet;
+            }
+            return null;
         } catch (UnsatisfiedLinkError oldNativeLibrary) {
             return null;
         }

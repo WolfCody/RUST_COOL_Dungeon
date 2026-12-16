@@ -5,6 +5,8 @@ import java.util.Locale;
 final class FpsHudTextTest {
     public static void main(String[] args) {
         FpsHudText text = new FpsHudText();
+        check("9/INF", text.counter("", 9, 65_000, true));
+        check("0/42", text.counter("", 0, 42, false));
         check("HP 20/20", text.counter("HP", 20, 20, false));
         check("SLOT 15/INF", text.counter("SLOT", 15, 65_000, true));
         check("SLOT 0/64999", text.counter("SLOT", 0, 64_999, false));

@@ -15,7 +15,9 @@ final class FpsHudText {
     }
 
     CharSequence counter(String label, int value, int limit, boolean unlimited) {
-        begin().append(label).append(' ').append(value).append('/');
+        begin();
+        if (!label.isEmpty()) buffer.append(label).append(' ');
+        buffer.append(value).append('/');
         return unlimited ? buffer.append("INF") : buffer.append(limit);
     }
 

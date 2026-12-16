@@ -77,8 +77,15 @@ pub fn field_hud_layout(blade: bool) -> [f32; FIELD_HUD_FLOATS] {
     out
 }
 
-/// Adaptive firearm packet: legacy layout, six explicit slots, safe area.
-pub const CLAW_FLOATS: usize = 116;
+/// The first 112 floats contain all hit targets and the safe area. The
+/// 116-float variant adds the wolf. Subsequent fields are display-only.
+pub const CLAW_INPUT_FLOATS: usize = 112;
+pub const CLAW_WOLF_FLOATS: usize = 116;
+pub const CLAW_FLOATS: usize = 140;
+
+pub fn valid_claw_length(len: usize) -> bool {
+    matches!(len, CLAW_INPUT_FLOATS | CLAW_WOLF_FLOATS | CLAW_FLOATS)
+}
 pub const MOVE_TOUCH: i32 = 22;
 pub const LOOK_TOUCH: i32 = 23;
 
@@ -107,33 +114,42 @@ pub fn claw_layout(
     }
     let safe = [l / w, t / h, sw / w, sh / h];
     let aspect = sw / sh;
-    let guard = (0.23 / aspect).min(0.145);
-    let fire = (0.34 / aspect).min(0.220);
-    let aux = (0.19 / aspect).min(0.110);
-    let fx = 0.975 - fire;
-    let ax = fx - 0.018 - aux;
-    let row_w = (1.35 / aspect).clamp(0.59, 0.72);
+    // Reach is measured in short-edge units. Width caps leave space for
+    // the readout on compact screens, including asymmetric display cutouts.
+    let jump = (0.235 / aspect).min(0.132);
+    let lean = (0.164 / aspect).min(0.079);
+    let guard = (0.205 / aspect).min(0.130);
+    let fire = (0.250 / aspect).min(0.150);
+    let aux = (0.206 / aspect).min(0.107);
+    let fx = 0.976 - fire;
+    let ax = fx - 0.012 - aux;
+    let lx = 0.037 + jump;
+
+    // PACK, six slots and a separated exit sit below the backpack. Keep
+    // both outside corners available for dragging, even on a 4:3 display.
+    let row_w = (1.31 / aspect).clamp(0.50, 0.66);
     let row_x = (1.0 - row_w) * 0.5;
-    let gap = 0.008;
-    let slot = (row_w - 6.0 * gap) / 7.0;
-    let strip = [row_x + slot + gap, 0.865, 6.0 * slot + 5.0 * gap, 0.115];
+    let gap = 0.006;
+    let exit_gap = 0.018;
+    let slot = (row_w - 6.0 * gap - exit_gap) / 8.0;
+    let strip = [row_x + slot + gap, 0.872, 6.0 * slot + 5.0 * gap, 0.106];
     let rects = [
-        [0.35, 0.720, 0.30, 0.125],
-        [row_x, 0.865, slot, 0.115],
-        [0.455, 0.145, 0.090, 0.085],
-        [0.200, 0.585, 0.105, 0.115],
-        [0.320, 0.585, 0.105, 0.115],
-        [ax, 0.230, aux, 0.135],
-        [0.025, 0.310, 0.100, 0.105],
-        [0.865, 0.715, 0.110, 0.130],
-        [0.025, 0.435, 0.100, 0.105],
-        [0.140, 0.310, 0.100, 0.105],
-        [0.735, 0.510, 0.135, 0.115],
-        [0.025, 0.025, guard, 0.225],
-        [fx, 0.025, fire, 0.320],
-        [ax, 0.075, aux, 0.135],
-        [0.455, 0.385, 0.280, 0.075],
-        [0.043 + guard, 0.045, guard, 0.205],
+        [0.348, 0.076, 0.350, 0.132], // health, counter, contacts
+        [row_x, strip[1], slot, strip[3]],
+        [row_x + row_w - slot, strip[1], slot, strip[3]],
+        [lx, 0.076, lean, 0.164],
+        [lx + lean + 0.010, 0.076, lean, 0.164],
+        [ax, 0.174, aux, 0.130],
+        [0.976 - aux, 0.324, aux, 0.120],
+        [0.025, 0.040, jump, 0.235],
+        [0.025, 0.478, 0.104, 0.104], // optional dev key on this layout
+        [0.141, 0.478, 0.115, 0.104],
+        [0.850, 0.475, 0.126, 0.140],
+        [0.025, 0.295, guard, 0.162],
+        [fx, 0.040, fire, 0.250],
+        [ax, 0.028, aux, 0.130],
+        [0.300, 0.250, 0.400, 0.060], // one line for urgent feedback
+        [0.037 + guard, 0.295, guard, 0.162],
     ];
     let scale = scale.clamp(0.75, 1.0);
     let transform = |[x, y, rw, rh]: [f32; 4], factor: f32| {
@@ -160,7 +176,27 @@ pub fn claw_layout(
         out[84 + i * 4..88 + i * 4].copy_from_slice(&transform(cell, scale));
     }
     out[108..112].copy_from_slice(&safe);
-    out[112..116].copy_from_slice(&transform([0.345, 0.145, 0.10, 0.29], 1.0));
+    // Keep the floating stick's travel independent of the screen density.
+    // Only its resting position and visible radius are constrained here.
+    let stick_w = (0.250 / aspect).min(0.190);
+    let stick_h = stick_w * aspect;
+    let readouts = [
+        [0.351, 0.081, 0.054, 0.122], // wolf
+        [0.407, 0.081, 0.104, 0.122], // counter
+        [0.516, 0.084, 0.178, 0.055], // contacts
+        [0.516, 0.143, 0.178, 0.055], // nearest
+        [0.260, 0.760, 0.480, 0.044], // debuffs
+        [0.260, 0.810, 0.480, 0.044], // temporary effects
+        [
+            0.121 - stick_w * 0.5,
+            0.736 - stick_h * 0.5,
+            stick_w,
+            stick_h,
+        ],
+    ];
+    for (dst, bounds) in out[CLAW_INPUT_FLOATS..].chunks_exact_mut(4).zip(readouts) {
+        dst.copy_from_slice(&transform(bounds, 1.0));
+    }
     Some(out)
 }
 
@@ -189,6 +225,10 @@ pub fn claw_touch(packet: &[f32; CLAW_FLOATS], x: f32, y: f32, enabled: u32, occ
     if !x.is_finite() || !y.is_finite() || !(0.0..=1.0).contains(&x) || !(0.0..=1.0).contains(&y) {
         return -1;
     }
+    let safe = &packet[108..112];
+    if !hit(safe, x, y, false) {
+        return -1;
+    }
     for i in [12, 11, 15, 13, 5, 7, 10, 3, 4, 6, 9, 1, 2] {
         if enabled & (1 << i) != 0 && hit(&packet[i * 4..i * 4 + 4], x, y, round_pad(i)) {
             return if occupied & (1 << i) == 0 {
@@ -203,9 +243,8 @@ pub fn claw_touch(packet: &[f32; CLAW_FLOATS], x: f32, y: f32, enabled: u32, occ
             return 16 + i as i32;
         }
     }
-    let safe = &packet[108..112];
-    let split = safe[0] + safe[2] * 0.46;
-    let top = safe[1] + safe[3] * 0.27;
+    let split = safe[0] + safe[2] * 0.38;
+    let top = safe[1] + safe[3] * 0.38;
     let lane = if x < split && y >= top {
         MOVE_TOUCH
     } else if x >= split {
@@ -333,6 +372,89 @@ mod tests {
         assert!(claw_stick(0.0, 0.98, false).1);
         assert!(claw_stick(0.1, 0.90, true).1);
         assert!(!claw_stick(0.4, 0.99, true).1);
+    }
+
+    #[test]
+    fn adaptive_hud_keeps_the_camera_and_reticle_clear() {
+        // The reticle belongs to the physical screen, even on a phone with
+        // the camera cutout on only one side. The other lanes follow safe bounds.
+        for (size, insets) in [
+            ([1536., 691.], [60., 0., 0., 0.]),
+            ([1536., 691.], [0., 0., 60., 24.]),
+            ([1280., 720.], [0.; 4]),
+            ([480., 360.], [0.; 4]),
+            ([960., 720.], [54., 24., 40., 50.]),
+            ([2520., 1080.], [100., 8., 16., 42.]),
+        ] {
+            for scale in [0.75, 0.85, 1.0] {
+                let p = claw_layout(size, insets, scale, 0.8).unwrap();
+                let rect = |offset| -> [f32; 4] { p[offset..offset + 4].try_into().unwrap() };
+                let [x, y, w, h] = rect(108);
+                let mut boxes: Vec<_> = (0..16).map(|i| rect(i * 4)).collect();
+                boxes.extend((84..108).step_by(4).map(rect));
+                boxes.extend((128..CLAW_FLOATS).step_by(4).map(rect));
+                for (rank, &a) in boxes.iter().enumerate() {
+                    assert!(a[0] >= x && a[1] >= y && a[0] + a[2] <= x + w && a[1] + a[3] <= y + h);
+                    assert!(!overlaps(a, [0.34, 0.34, 0.32, 0.34]), "aim {a:?}");
+                    assert!(
+                        !overlaps(a, [x + 0.48 * w, y + 0.34 * h, 0.36 * w, 0.40 * h]),
+                        "look {a:?}"
+                    );
+                    for &b in &boxes[rank + 1..] {
+                        assert!(!overlaps(a, b), "overlap {a:?} {b:?}");
+                    }
+                }
+                let plate = rect(0);
+                for i in (112..128).step_by(4) {
+                    let a = rect(i);
+                    assert!(a[0] >= plate[0] && a[0] + a[2] <= plate[0] + plate[2]);
+                    assert!(a[1] >= plate[1] && a[1] + a[3] <= plate[1] + plate[3]);
+                    for j in (i + 4..128).step_by(4) {
+                        assert!(!overlaps(a, rect(j)));
+                    }
+                }
+                for id in [3, 4, 7, 12, 13] {
+                    let a = rect(id * 4);
+                    assert!(a[1] + a[3] <= y + 0.30 * h);
+                    assert_eq!(a[0] < 0.5, id < 12);
+                }
+                let stick = rect(136);
+                assert!((stick[2] * size[0] - stick[3] * size[1]).abs() < 0.001);
+                assert_eq!(claw_touch(&p, 0.5, 0.5, u32::MAX, 0), LOOK_TOUCH);
+                if x > 0.0 {
+                    assert_eq!(claw_touch(&p, x * 0.5, 0.72, u32::MAX, 0), -1);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn index_and_thumb_touches_are_order_independent() {
+        let p = claw_layout([1536., 691.], [60., 0., 0., 0.], 1., 0.8).unwrap();
+        for left in [3, 4, 7, 11, 15] {
+            let ids = [MOVE_TOUCH, LOOK_TOUCH, 12, left];
+            for a in ids {
+                for b in ids.into_iter().filter(|&i| i != a) {
+                    for c in ids.into_iter().filter(|&i| i != a && i != b) {
+                        let d = ids.into_iter().find(|i| ![a, b, c].contains(i)).unwrap();
+                        let mut held = 0;
+                        for id in [a, b, c, d] {
+                            let (x, y) = match id {
+                                MOVE_TOUCH => (0.15, 0.75),
+                                LOOK_TOUCH => (0.77, 0.62),
+                                _ => {
+                                    let off = id as usize * 4;
+                                    (p[off] + p[off + 2] * 0.5, p[off + 1] + p[off + 3] * 0.5)
+                                }
+                            };
+                            assert_eq!(claw_touch(&p, x, y, u32::MAX, held), id);
+                            held |= 1 << id;
+                            assert_eq!(claw_touch(&p, x, y, u32::MAX, held), -1);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]
