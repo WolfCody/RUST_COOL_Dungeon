@@ -330,6 +330,20 @@ public final class RustFpsBridge implements AutoCloseable {
         tavernImpairment = strength;
     }
 
+    /** One cold-path command per item action; the frame ABI stays unchanged. */
+    public long tacticalUse(int[] potions, int[] scrolls, int family, int appearance,
+                            int quantity, int targetFamily, int targetAppearance, int targetQuantity) {
+        requireOpen();
+        return nativeTacticalUse(handle, potions, scrolls, family, appearance, quantity,
+                targetFamily, targetAppearance, targetQuantity);
+    }
+
+    /** 0 = waiting, 1 = committed, -1 = canceled; action 1 acknowledges, 2 cancels. */
+    public int tacticalScroll(long token, int action) {
+        requireOpen();
+        return nativeTacticalScroll(handle, token, action);
+    }
+
     public float[] state() {
         return state;
     }
@@ -956,6 +970,10 @@ public final class RustFpsBridge implements AutoCloseable {
     private static native int nativeFacingCell(long handle);
     private static native int nativeAddReserveAmmo(long handle, int amount);
     private static native int nativeHealPlayer(long handle, int amount);
+    private static native long nativeTacticalUse(long handle, int[] potions, int[] scrolls,
+            int family, int appearance, int quantity, int targetFamily, int targetAppearance,
+            int targetQuantity);
+    private static native int nativeTacticalScroll(long handle, long token, int action);
     private static native boolean nativeSetTavernImpairment(long handle, int strength);
     private static native boolean nativeSetTavernRollScale(long handle, float scale);
     private static native void nativeDestroy(long handle);

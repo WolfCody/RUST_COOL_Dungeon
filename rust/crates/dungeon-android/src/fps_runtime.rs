@@ -5767,6 +5767,164 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     }
 }
 
+fn tactical_mapping(
+    env: &mut JNIEnv<'_>,
+    potions: &JIntArray<'_>,
+    scrolls: &JIntArray<'_>,
+) -> Option<dungeon_fps::identification::IdentificationBook> {
+    use dungeon_fps::identification::{IdentificationBook, IdentificationSnapshot};
+    let read = |env: &mut JNIEnv<'_>, array: &JIntArray<'_>| {
+        if env.get_array_length(array).ok()? != 13 {
+            return None;
+        }
+        let mut raw = [0; 13];
+        env.get_int_array_region(array, 0, &mut raw).ok()?;
+        let mut labels = [0; 12];
+        for (label, value) in labels.iter_mut().zip(raw) {
+            *label = u8::try_from(value).ok()?;
+        }
+        Some((labels, u16::try_from(raw[12]).ok()?))
+    };
+    let (potion_labels, known_potions) = read(env, potions)?;
+    let (scroll_labels, known_scrolls) = read(env, scrolls)?;
+    IdentificationBook::restore(IdentificationSnapshot {
+        version: dungeon_fps::identification::SNAPSHOT_VERSION,
+        potion_labels,
+        scroll_labels,
+        known_potions,
+        known_scrolls,
+    })
+    .ok()
+}
+
+fn tactical_entry(
+    id: u64,
+    family: jint,
+    appearance: jint,
+    quantity: jint,
+) -> Option<dungeon_fps::consumable::Entry> {
+    use dungeon_fps::consumable::Entry;
+    use dungeon_fps::identification::{Appearance, Family};
+    use dungeon_fps::tactical_slot::{Item, ItemKind};
+    let (family, kind) = match family {
+        0 => (Family::Potion, ItemKind::Potion),
+        1 => (Family::Scroll, ItemKind::Scroll),
+        _ => return None,
+    };
+    let label = u8::try_from(appearance).ok()?;
+    let count = u16::try_from(quantity).ok()?;
+    if label >= 12 || count == 0 {
+        return None;
+    }
+    Some(Entry {
+        item: Item { id, kind, count },
+        appearance: Appearance { family, label },
+    })
+}
+
+/// Cold-path bridge: import exact saved appearance data and reserve/use in Rust.
+#[allow(unsafe_code, clippy::too_many_arguments)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeTacticalUse(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    potions: JIntArray<'_>,
+    scrolls: JIntArray<'_>,
+    family: jint,
+    appearance: jint,
+    quantity: jint,
+    target_family: jint,
+    target_appearance: jint,
+    target_quantity: jint,
+) -> jlong {
+    let Some(book) = tactical_mapping(&mut env, &potions, &scrolls) else {
+        return 0;
+    };
+    let Some(source) = tactical_entry(1, family, appearance, quantity) else {
+        return 0;
+    };
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return 0;
+    };
+    if !session.live {
+        return 0;
+    }
+    if family == 0 {
+        if session.runtime.bind_consumables(book, &[source]).is_err() {
+            return 0;
+        }
+        return if session.runtime.drink_selected_consumable().is_ok() {
+            1
+        } else {
+            0
+        };
+    }
+    if session.active_weapon.skinned() || session.runtime.weapon().is_reloading() {
+        return 0;
+    }
+    let Some(target) = tactical_entry(2, target_family, target_appearance, target_quantity) else {
+        return 0;
+    };
+    if session
+        .runtime
+        .bind_consumables(book, &[source, target])
+        .is_err()
+    {
+        return 0;
+    }
+    // Selection follows an opaque ID on resync; this import explicitly uses source slot 0.
+    if session.runtime.tactical_slot_mut().select(0).is_err() {
+        return 0;
+    }
+    let seed = (session.world_seed as u64) ^ u64::from(source.appearance.label);
+    session
+        .runtime
+        .start_identify_scroll(target.appearance, seed)
+        .ok()
+        .and_then(|token| jlong::try_from(token).ok())
+        .unwrap_or(0)
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeTacticalScroll(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    token: jlong,
+    action: jint,
+) -> jint {
+    let Ok(token) = u64::try_from(token) else {
+        return -1;
+    };
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return -1;
+    };
+    let runtime = &mut session.runtime;
+    match action {
+        0 => {
+            if runtime.scroll_receipt().map(|receipt| receipt.token) == Some(token) {
+                1
+            } else if runtime
+                .tactical_slot()
+                .pending()
+                .map(|pending| pending.token)
+                == Some(token)
+            {
+                0
+            } else {
+                -1
+            }
+        }
+        1 if runtime.acknowledge_scroll_receipt(token) => 1,
+        2 if runtime.cancel_identify_scroll(token) => 1,
+        _ => -1,
+    }
+}
+
 /// Add ammunition to the currently active Rust weapon.
 #[allow(unsafe_code)]
 #[no_mangle]

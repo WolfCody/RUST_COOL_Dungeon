@@ -346,6 +346,15 @@ public class Potion extends Item {
 			super.cast(user, dst);
 	}
 	
+	/** FPS reads the original campaign mapping; it never rolls new labels. */
+	public static int[] fpsMapping() {
+		return handler == null ? new int[0] : handler.fpsMapping();
+	}
+
+	public int fpsAppearance() {
+		return anonymous || handler == null ? -1 : handler.fpsAppearance(this);
+	}
+
 	public boolean isKnown() {
 		return anonymous || (handler != null && handler.isKnown( this ));
 	}
