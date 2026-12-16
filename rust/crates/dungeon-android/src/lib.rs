@@ -21,6 +21,7 @@ mod surface_lighting_jni;
 mod surface_town_jni;
 mod tavern;
 mod town_jukebox_jni;
+mod title_menu_jni;
 mod vertical_corridor_jni;
 mod viewmodel_jni;
 mod wolf_lab;
