@@ -1235,9 +1235,9 @@ public final class RustFpsScene extends PixelScene {
         }
     }
 
-    // Hidden by default; the existing Wolf Lab profiler switch enables DEV.
+    // DEV is opt-in from LAB; the profiler is independent.
     private boolean devAvailable() {
-        return SPDSettings.wolfProfiler() && live && !redMoon && Dungeon.hero != null
+        return SPDSettings.wolfDevConsole() && live && !redMoon && Dungeon.hero != null
                 && Dungeon.hero.isAlive() && tacticalScrollToken == 0 && tacticalScrollSource == null;
     }
 

@@ -28,6 +28,7 @@ public final class WndWolfLab extends Window {
     private boolean running;
     private final RedButton profileButton;
     private final RedButton liveButton;
+    private final RedButton devButton;
 
     private static native boolean nativeFrame(int command, float seconds, int[] output);
 
@@ -53,8 +54,14 @@ public final class WndWolfLab extends Window {
                 RustFpsScene.enterRedMoonFromLab();
             }
         };
-        redMoon.setRect(0, 138, W, 20);
+        int halfWidth = (W - 3) / 2;
+        redMoon.setRect(0, 138, halfWidth, 20);
         add(redMoon);
+        devButton = new RedButton(msg(SPDSettings.wolfDevConsole() ? "dev_on" : "dev_off"), 7) {
+            @Override protected void onClick() { toggleDev(); }
+        };
+        devButton.setRect(W - halfWidth, 138, halfWidth, 20);
+        add(devButton);
         for (int i = 0; i < 3; i++) {
             final int index = i;
             button(msg(TABS[i]), i, 0, () -> select(index));
@@ -85,6 +92,11 @@ public final class WndWolfLab extends Window {
         SPDSettings.wolfLive(!SPDSettings.wolfLive());
         liveButton.text(msg(SPDSettings.wolfLive() ? "live_on" : "live_off"));
         caption(msg(SPDSettings.wolfLive() ? "enabled" : "disabled"));
+    }
+
+    private void toggleDev() {
+        SPDSettings.wolfDevConsole(!SPDSettings.wolfDevConsole());
+        devButton.text(msg(SPDSettings.wolfDevConsole() ? "dev_on" : "dev_off"));
     }
 
     private void toggleProfile() {
