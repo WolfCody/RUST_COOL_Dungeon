@@ -9,6 +9,35 @@ public final class WolfJniTest {
         if (!ok) throw new AssertionError("Wolf JNI frame or upload mismatch");
     }
 
+    private static void clawAndWolfHud() {
+        float[] layout = new float[116], legacy = new float[112];
+        check(nativeClawLayout(1536, 691, 44, 8, 22, 10, 1f, .8f, layout));
+        check(nativeClawLayout(1536, 691, 44, 8, 22, 10, 1f, .8f, legacy));
+        check(Arrays.equals(legacy, Arrays.copyOf(layout, 112)));
+        int occupied = 0;
+        int[] expected = {22, 23, 12, 11};
+        float[] x = {.10f, .92f, layout[48] + layout[50] / 2, layout[44] + layout[46] / 2};
+        float[] y = {.78f, .96f, layout[49] + layout[51] / 2, layout[45] + layout[47] / 2};
+        for (int i = 0; i < 4; i++) {
+            check(nativeClawTouch(layout, x[i], y[i], -1, occupied) == expected[i]);
+            occupied |= 1 << expected[i];
+        }
+        check(nativeClawTouch(legacy, x[2], y[2], -1, occupied) == -1);
+        check(nativeClawTouch(layout, layout[84] + layout[86]/2, layout[85] + layout[87]/2,
+                1 << 16, occupied) == 16);
+        check(nativeClawStick(.04f, .04f, false) == 0L);
+        check((nativeClawStick(0f, 1f, false) & (1L << 32)) != 0);
+        float[] mesh = new float[4096];
+        int count = nativeWolfHealthMesh(mesh);
+        check(count > 1000 && count <= mesh.length && count % 7 == 0);
+        check(nativeWolfHealthMesh(new float[8]) == 0);
+        for (int i = 0; i < count; i++) check(Float.isFinite(mesh[i]));
+        long healthy = nativeWolfHealthStyle(1f, 0f);
+        long hit = nativeWolfHealthStyle(1f, .42f);
+        check((healthy & 255L) < 20 && (hit & 255L) == 255 && (hit >>> 24) != 0);
+        System.out.println("Wolf adaptive HUD, four independent lanes and paper-doll JNI OK");
+    }
+
     private static void realtimeStatusTail() {
         int w = 12, n = w*w, cell = w*2+2;
         int[] tiles = new int[n], directions = new int[n], empty = new int[0];
@@ -438,6 +467,7 @@ public final class WolfJniTest {
         System.load(args[0]);
         campaignLoadoutRoundTrip();
         realtimeStatusTail();
+        clawAndWolfHud();
         campaignRide(1,false,60);
         for (int hz : new int[]{30,60,120}) {
             campaignRide(1,true,hz);

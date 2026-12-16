@@ -6274,7 +6274,10 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     output: JFloatArray<'_>,
 ) -> jboolean {
     use dungeon_fps::hud_layout::{claw_layout, CLAW_FLOATS};
-    if env.get_array_length(&output).ok() != Some(CLAW_FLOATS as i32) {
+    let Ok(len) = env.get_array_length(&output) else {
+        return 0;
+    };
+    if len != 112 && len != CLAW_FLOATS as i32 {
         return 0;
     }
     let Some(packet) = claw_layout(
@@ -6285,7 +6288,8 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     ) else {
         return 0;
     };
-    env.set_float_array_region(&output, 0, &packet).is_ok() as jboolean
+    env.set_float_array_region(&output, 0, &packet[..len as usize])
+        .is_ok() as jboolean
 }
 
 #[allow(unsafe_code)]
@@ -6301,8 +6305,13 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
 ) -> jint {
     use dungeon_fps::hud_layout::{claw_touch, CLAW_FLOATS};
     let mut packet = [0.0; CLAW_FLOATS];
-    if env.get_array_length(&layout).ok() != Some(CLAW_FLOATS as i32)
-        || env.get_float_array_region(&layout, 0, &mut packet).is_err()
+    let Ok(len) = env.get_array_length(&layout) else {
+        return -1;
+    };
+    if (len != 112 && len != CLAW_FLOATS as i32)
+        || env
+            .get_float_array_region(&layout, 0, &mut packet[..len as usize])
+            .is_err()
     {
         return -1;
     }

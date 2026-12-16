@@ -240,7 +240,7 @@ public final class RustFpsScene extends PixelScene {
     private FpsHudLayout.Controls fieldHudBlade = FpsHudLayout.onFoot(true);
     private final int[] clawMetrics = new int[8];
     private boolean clawMetricsReady;
-    private static final FpsHudLayout.Rect CLAW_DEV = new FpsHudLayout.Rect(.435f, .365f, .108f, .094f);
+    private static final FpsHudLayout.Rect CLAW_DEV = new FpsHudLayout.Rect(.025f, .435f, .100f, .105f);
 
     private void refreshClawHud() {
         int w = Gdx.graphics.getWidth(), h = Gdx.graphics.getHeight();
@@ -4816,8 +4816,8 @@ public final class RustFpsScene extends PixelScene {
             }
             if (activeDebuffs.length() > 0) {
                 font.setColor(0.96f, 0.54f, 0.27f, 1.0f);
-                drawLabel(batch, font, activeDebuffs, blade ? width * .024f : plateX,
-                        height * (blade ? .742f : .665f), width * .32f, Align.left);
+                drawLabel(batch, font, activeDebuffs, blade ? width * .024f : width * .45f,
+                        height * (blade ? .742f : .350f), width * .32f, Align.left);
             }
 
             StringBuilder realtimeEffects = hudText.begin();
@@ -4832,8 +4832,8 @@ public final class RustFpsScene extends PixelScene {
                 else font.setColor(.58f, .87f, .68f, 1f);
                 float oldScale = font.getData().scaleX;
                 font.getData().setScale(Math.min(oldScale, uiScale * .65f));
-                drawLabel(batch, font, realtimeEffects, blade ? width * .024f : plateX,
-                        height * (blade ? .708f : .630f), width * .36f, Align.left);
+                drawLabel(batch, font, realtimeEffects, blade ? width * .024f : width * .45f,
+                        height * (blade ? .708f : .310f), width * .36f, Align.left);
                 font.getData().setScale(oldScale);
             }
 
@@ -4894,7 +4894,7 @@ public final class RustFpsScene extends PixelScene {
                 String key = bossRayWarning ? (bossRayDanger ? "boss_ray_danger" : "boss_ray_charge")
                         : "boss_goo_charge";
                 positionOverlayLabel(6, Messages.get(RustFpsScene.class, key),
-                        blade ? pads.feedback : bossLane);
+                        blade || pads.clawPacket != null ? pads.feedback : bossLane);
             }
 
             // A single transient status lane avoids stacking warnings and feedback.
@@ -4912,7 +4912,8 @@ public final class RustFpsScene extends PixelScene {
                 message = magazine <= 0 ? "MAGAZINE EMPTY" : "LOW AMMO";
             }
             if (message != null) {
-                drawLabel(batch, font, message, width * 0.26f, height * 0.230f, width * 0.45f, Align.center);
+                if (pads.clawPacket != null) drawLabel(batch, font, message, pads.feedback, width, height);
+                else drawLabel(batch, font, message, width * 0.26f, height * 0.230f, width * 0.45f, Align.center);
             }
             batch.end();
             drawMenuButtons(width, height);
