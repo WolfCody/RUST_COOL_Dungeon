@@ -4054,6 +4054,85 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     handle
 }
 
+fn red_moon_session() -> Result<AndroidFpsSession, String> {
+    use dungeon_render::world_mesh::red_moon as court;
+    let width = court::WIDTH;
+    let height = court::HEIGHT;
+    let (x, y) = court::SPAWN;
+    let solid = court::collision_grid();
+    let tile_types = solid.iter().map(|&wall| if wall { 4 } else { 1 }).collect();
+    let mut session = AndroidFpsSession::new_with_live(
+        FpsSessionConfig {
+            width,
+            height,
+            world_seed: 0,
+            depth: 0,
+            branch: 0,
+            entrance_cell: y * width + x,
+            exit_cell: None,
+            solid,
+            tile_types,
+            height_field: HeightField::flat(width, height, 0., 6.)
+                .map_err(|err| err.to_string())?,
+            player_position: Vec2::new(x as f32 + 0.5, y as f32 + 0.5),
+            player_yaw: 0.,
+            enemy_spawns: Vec::new(),
+            enemy_visual_kinds: Vec::new(),
+            item_snapshots: Vec::new(),
+            backpack_items: Vec::new(),
+            backpack_capacity: None,
+            player_hp: 100,
+            player_max_hp: 100,
+        },
+        false,
+    )?;
+    session.world_mesh = court::build().map_err(|err| err.to_string())?;
+    session.select_weapon(ViewmodelKind::Berserk);
+    Ok(session)
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeCreateRedMoon(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+) -> jlong {
+    match red_moon_session() {
+        Ok(session) => {
+            let handle = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+            if handle <= 0 {
+                throw_state(&mut env, "FPS session handle space is exhausted");
+                return 0;
+            }
+            sessions().insert(handle, session);
+            handle
+        }
+        Err(error) => {
+            throw_argument(&mut env, error);
+            0
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn red_moon_is_isolated_with_clear_spawn_and_colliding_perimeter() {
+    let court = red_moon_session().unwrap();
+    assert_eq!(court.active_weapon, ViewmodelKind::Berserk);
+    assert!(court.runtime.enemies().is_empty());
+    let collision = GridCollision::with_height_field(
+        court.width,
+        court.height,
+        &court.solid,
+        &court.height_field,
+    )
+    .unwrap();
+    assert!(collision.can_occupy(Vec2::new(15.5, 10.5), 0.22));
+    assert!(collision.can_occupy(Vec2::new(15.5, 28.5), 0.22));
+    assert!(!collision.can_occupy(Vec2::new(15.5, 29.5), 0.22));
+    assert!(court.world_mesh.vertex_count() < 6000);
+}
+
 /// Shared source timing and damage ranges for the Red/Blue/Purple Shaman variants.
 fn shaman_magic_config(effect: EnemyStatusEffect) -> EnemyConfig {
     EnemyConfig {

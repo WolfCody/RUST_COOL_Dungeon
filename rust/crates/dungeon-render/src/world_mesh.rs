@@ -19,6 +19,7 @@ pub mod transit;
 pub use chunks::DRAW_BOUNDS_FLOATS;
 mod gallery;
 mod owner_art;
+pub mod red_moon;
 mod rooftop;
 mod stairs;
 mod statue;

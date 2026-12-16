@@ -205,6 +205,17 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "uniform sampler2D u_gallery;",
             SCENE_LIGHT,
             "out vec4 fragColor;",
+            "float moonHash(vec2 p) {",
+            "  vec3 q = fract(vec3(p.xyx) * 0.1031);",
+            "  q += dot(q, q.yzx + 33.33);",
+            "  return fract((q.x+q.y)*q.z);",
+            "}",
+            "float moonNoise(vec2 p) {",
+            "  vec2 i = floor(p), f = fract(p);",
+            "  f = f*f*(3.0-2.0*f);",
+            "  return mix(mix(moonHash(i),moonHash(i+vec2(1,0)),f.x),",
+            "             mix(moonHash(i+vec2(0,1)),moonHash(i+vec2(1,1)),f.x), f.y);",
+            "}",
             "void main() {",
             "  vec3 normal = normalize(v_normal);",
             "  vec3 sunDir = normalize(u_sunDirection);",
@@ -235,6 +246,40 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  }",
             "  bool town = u_townScale.x > 0.0 && u_viewmodelPass < 0.5;",
             "  bool surface = town && u_useTileAtlas > 0.5;",
+            // Opaque materials emitted only by the Rust Red Moon mesh.
+            "  if (u_viewmodelPass < 0.5 && abs(v_color.a - 0.66) < 0.002) {",
+            "    vec3 d = normalize(v_worldPos - u_cameraPos);",
+            "    vec3 moon = normalize(vec3(0.40, 1.0, 0.36));",
+            "    float a = clamp(dot(d, moon), -1.0, 1.0);",
+            "    float halo = exp((a - 1.0) * 28.0);",
+            "    float h = smoothstep(0.0, 0.76, max(d.z, 0.0));",
+            "    vec2 wind = vec2(atan(d.x,d.y)*7.0, d.z*15.0);",
+            "    float cloud = moonNoise(wind)*0.73 + moonNoise(wind*2.1+4.0)*0.27;",
+            "    cloud *= 1.0 - smoothstep(0.70,0.98,d.z);",
+            "    vec3 sky = mix(vec3(0.137,0.062,0.075), vec3(0.030,0.020,0.028), h);",
+            "    sky += halo * vec3(0.16,0.014,0.022) - smoothstep(0.46,0.65,cloud) * vec3(0.023,0.009,0.012);",
+            "    float edge = max(fwidth(a), 0.00004);",
+            "    float disk = smoothstep(0.992-edge,0.992+edge,a);",
+            "    float mare = 0.92 + 0.10 * moonNoise(d.xz * 59.0);",
+            "    fragColor = vec4(mix(sky, vec3(0.59,0.075,0.112)*mare, disk), 1.0);",
+            "    return;",
+            "  }",
+            "  if (u_viewmodelPass < 0.5 && abs(v_color.a - 0.67) < 0.002) {",
+            "    vec2 p = v_worldPos.xy;",
+            "    float grit = fract(sin(dot(floor(p*12.0),vec2(17.35,71.37)))*4731.23);",
+            "    float ridges = 0.5 + 0.5 * sin(p.x * 2.1 + sin(p.y * 1.13) * 2.8) * sin(p.y * 1.44);",
+            "    float detail = mix(grit, 0.5, smoothstep(0.08, 0.65, length(fwidth(p))));",
+            "    vec3 color = v_color.rgb * (0.34 + 0.30 * ridges + 0.20 * detail);",
+            "    float mist = 1.0 - exp(-max(0.0,v_viewDepth) * 0.028);",
+            "    fragColor = vec4(mix(color, vec3(0.134,0.063,0.074), mist), 1.0);",
+            "    return;",
+            "  }",
+            "  if (u_viewmodelPass < 0.5 && abs(v_color.a - 0.68) < 0.002) {",
+            "    float chips = 0.88 + 0.12 * sin(dot(floor(v_worldPos*7.0),vec3(0.8,1.1,2.3)));",
+            "    float mist = (1.0-exp(-max(0.0,v_viewDepth)*0.009)) * 0.45;",
+            "    fragColor = vec4(mix(v_color.rgb * chips, vec3(0.115,0.053,0.064), mist), 1.0);",
+            "    return;",
+            "  }",
             "  if (surface && abs(v_color.a - 0.62) < 0.002) {",
             "    vec3 dir = normalize(v_worldPos - u_cameraPos);",
             "    vec3 dusk = mix(vec3(0.39,0.22,0.24), vec3(0.045,0.08,0.17), smoothstep(0.0,0.7,dir.z));",
@@ -605,7 +650,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
     private FpsRenderStats stats;
 
-    public FpsGpuRenderer(FpsLevelSnapshot snapshot) {
+    private final boolean redMoon;
+
+    public FpsGpuRenderer(FpsLevelSnapshot snapshot, boolean redMoon) {
+        this.redMoon = redMoon;
         levelSnapshot = snapshot;
         com.watabou.utils.RuntimeDiagnostics.mark("FpsGpuRenderer: creating world shader");
         ShaderProgram.pedantic = false;
@@ -1592,7 +1640,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         // Keep it constant across landscape aspect ratios.
         worldCamera.fieldOfView = 72.0f;
         worldCamera.near = 0.05f;
-        worldCamera.far = 48.0f;
+        worldCamera.far = redMoon ? 110.0f : 48.0f;
         // Apply Rust's bodycam lateral sway along the actual camera-right
         // basis so the world and the attached AK/paws share the same offset.
         right.set(cameraDirection).crs(up).nor();
