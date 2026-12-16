@@ -8,41 +8,44 @@ dependencies {
     implementation project(':services')
 }
 
-// Linux host verification after tools/test_wolf_jni.sh builds the JNI library.
-tasks.register('testThrowStack', Exec) {
-    dependsOn classes
-    def nativeDir = System.getenv('CARGO_TARGET_DIR') ?: rootProject.file('rust/target')
-    def runtime = sourceSets.main.runtimeClasspath
-    def source = rootProject.file('tools/ThrowStackTest.java')
-    doFirst {
-        commandLine 'java', "-Djava.library.path=${nativeDir}/debug", '-cp', runtime.asPath, source
-    }
+// Integration checks run against the real host cdylib, independent of the
+// cross-compiled libraries placed in the Android APK.
+def hostLibrary = tasks.register('buildCampaignJni', Exec) {
+    workingDir rootProject.file('rust')
+    commandLine 'cargo', 'build', '--locked', '-p', 'dungeon-android', '--lib'
+}
+def hostTarget = System.getenv('CARGO_TARGET_DIR') ?: rootProject.file('rust/target')
+def campaignChecks = tasks.register('testCampaignJni') {
+    group = 'verification'
+    description = 'Compare Rust and Java campaign behavior through the production JNI declarations.'
 }
 
-// Compare the JNI path and retained Java implementation with real campaign entities.
-tasks.register('testCampaignVision', Exec) {
-    dependsOn classes
-    def nativeDir = System.getenv('CARGO_TARGET_DIR') ?: rootProject.file('rust/target')
-    def runtime = sourceSets.main.runtimeClasspath
-    def source = rootProject.file('tools/CampaignVisionTest.java')
-    doFirst {
-        commandLine 'java', '-Xcheck:jni', "-Djava.library.path=${nativeDir}/debug", '-cp', runtime.asPath, source
+['ThrowStack', 'CampaignVision'].each { label ->
+    def comparison = tasks.register("test${label}", Exec) {
+        dependsOn classes, hostLibrary
+        def runtime = sourceSets.main.runtimeClasspath
+        def source = rootProject.file("tools/${label}Test.java")
+        doFirst {
+            commandLine 'java', '-Xcheck:jni', "-Djava.library.path=${hostTarget}/debug", '-cp', runtime.asPath, source
+        }
     }
+    campaignChecks.configure { dependsOn comparison }
 }
 
 [
-    TerrainMasks: 'TerrainMasksTest',
-    MazeParity: 'features.MazeParityTest',
-    PatchParity: 'PatchParityTest',
-    PatchRoomParity: 'rooms.standard.PatchRoomParityTest'
-].each { taskLabel, testClass ->
-    tasks.register("test${taskLabel}", JavaExec) {
-        dependsOn testClasses
+    TerrainMasks: 'levels.TerrainMasksTest',
+    MazeParity: 'levels.features.MazeParityTest',
+    PatchParity: 'levels.PatchParityTest',
+    PatchRoomParity: 'levels.rooms.standard.PatchRoomParityTest',
+    MobNavigation: 'actors.mobs.MobNavigationTest'
+].each { label, testClass ->
+    def comparison = tasks.register("test${label}", JavaExec) {
+        dependsOn testClasses, hostLibrary
         classpath = sourceSets.test.runtimeClasspath
-        mainClass = "com.shatteredpixel.shatteredpixeldungeon.levels.${testClass}"
-        def nativeDir = System.getenv('CARGO_TARGET_DIR') ?: rootProject.file('rust/target')
-        jvmArgs '-Xcheck:jni', "-Djava.library.path=${nativeDir}/debug"
+        mainClass = "com.shatteredpixel.shatteredpixeldungeon.${testClass}"
+        jvmArgs '-Xcheck:jni', "-Djava.library.path=${hostTarget}/debug"
     }
+    campaignChecks.configure { dependsOn comparison }
 }
 
 // Run after cargo build --manifest-path rust/Cargo.toml --release -p dungeon-android
@@ -50,14 +53,5 @@ tasks.register('benchCampaignGeneration', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'com.shatteredpixel.shatteredpixeldungeon.levels.CampaignGenerationBench'
-    def nativeDir = System.getenv('CARGO_TARGET_DIR') ?: rootProject.file('rust/target')
-    jvmArgs "-Djava.library.path=${nativeDir}/release"
-}
-
-tasks.register('testMobNavigation', JavaExec) {
-    dependsOn testClasses
-    classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'com.shatteredpixel.shatteredpixeldungeon.actors.mobs.MobNavigationTest'
-    def nativeDir = System.getenv('CARGO_TARGET_DIR') ?: rootProject.file('rust/target')
-    jvmArgs '-Xcheck:jni', "-Djava.library.path=${nativeDir}/debug"
+    jvmArgs "-Djava.library.path=${hostTarget}/release"
 }
