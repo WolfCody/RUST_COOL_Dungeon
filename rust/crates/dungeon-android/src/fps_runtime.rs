@@ -189,8 +189,30 @@ const MAX_ENEMY_PROFILE: i32 = 9;
 fn terror_vulnerable_kind(kind: i32) -> bool {
     matches!(
         kind,
-        1 | 2 | 4 | 5 | 6 | 7 | 8 | 10 | 11 | 12 | 13 | 21 | 22 | 25 | 26 | 28 | 30 | 32
-            | 33 | 34 | 35 | 49 | 50 | 65 | 66
+        1 | 2
+            | 4
+            | 5
+            | 6
+            | 7
+            | 8
+            | 10
+            | 11
+            | 12
+            | 13
+            | 21
+            | 22
+            | 25
+            | 26
+            | 28
+            | 30
+            | 32
+            | 33
+            | 34
+            | 35
+            | 49
+            | 50
+            | 65
+            | 66
     )
 }
 
@@ -6151,7 +6173,8 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         }
         None
     } else {
-        let Some(target) = tactical_entry(2, target_family, target_appearance, target_quantity) else {
+        let Some(target) = tactical_entry(2, target_family, target_appearance, target_quantity)
+        else {
             return 0;
         };
         if session

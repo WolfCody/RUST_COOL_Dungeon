@@ -823,11 +823,7 @@ impl FpsRuntime {
     }
 
     /// Targeted and untargeted spells share one reservation and cast marker.
-    pub fn start_scroll(
-        &mut self,
-        target: Option<Appearance>,
-        seed: u64,
-    ) -> Result<u64, UseError> {
+    pub fn start_scroll(&mut self, target: Option<Appearance>, seed: u64) -> Result<u64, UseError> {
         if !self.player_health.vitals().is_alive() {
             return Err(UseError::Dead);
         }
@@ -921,7 +917,9 @@ impl FpsRuntime {
             return;
         };
         if catalog.book.identify(pending.source).is_err()
-            || pending.target.is_some_and(|target| catalog.book.identify(target).is_err())
+            || pending
+                .target
+                .is_some_and(|target| catalog.book.identify(target).is_err())
         {
             self.tactical_slot.cancel_pending();
             return;
