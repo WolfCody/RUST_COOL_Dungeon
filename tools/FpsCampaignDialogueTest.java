@@ -2,6 +2,10 @@ package com.shatteredpixel.shatteredpixeldungeon.scenes;
 
 import com.shatteredpixel.shatteredpixeldungeon.*;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
+import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Bleeding;
+import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Buff;
+import com.shatteredpixel.shatteredpixeldungeon.items.potions.elixirs.ElixirOfFeatherFall;
+import com.shatteredpixel.shatteredpixeldungeon.levels.features.Chasm;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.*;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsLevelSnapshot;
@@ -37,6 +41,7 @@ import com.watabou.utils.PlatformSupport;
 
 public final class FpsCampaignDialogueTest {
     static ArrayDeque<Runnable> queued=new ArrayDeque<>();
+    static int colorClears;
     static void check(boolean b,String why){if(!b)throw new AssertionError(why);}
     static Field field(Class<?> cls,String n)throws Exception{
         Field f=cls.getDeclaredField(n);f.setAccessible(true);return f;
@@ -85,6 +90,7 @@ public final class FpsCampaignDialogueTest {
         };
         Gdx.gl=Gdx.gl20=(GL20)Proxy.newProxyInstance(GL20.class.getClassLoader(),new Class<?>[]{GL20.class},(x,m,a)->{
             if(m.getName().equals("glGetString"))return "";
+            if(m.getName().equals("glClear") && (int)a[0] == GL20.GL_COLOR_BUFFER_BIT) colorClears++;
             if(m.getReturnType()==int.class)return 1;
             if(m.getReturnType()==boolean.class)return false;
             if(m.getReturnType()==String.class)return "";
@@ -287,6 +293,73 @@ public final class FpsCampaignDialogueTest {
         current.destroy();
         System.out.println("PASS return to 3D when hero.ready was false");
     }
+    static void pitLanding(boolean featherFall, boolean fatal) throws Exception {
+        initFloor(2, 214);
+        SPDSettings.wolfLive(true);
+        var snapshot = FpsLevelSnapshot.captureCurrentFloor();
+        try (var bridge = new RustFpsBridge(snapshot)) {
+            var fps = attachFps(snapshot, bridge);
+            var hero = Dungeon.hero;
+            if (featherFall) Buff.affect(hero, ElixirOfFeatherFall.FeatherBuff.class, 50f);
+            if (fatal) {
+                hero.HP = 1;
+                hero.HT = 400;
+                check(new Ankh().collect(hero.belongings.backpack), "fixture needs a resurrection item");
+            }
+            int hp = hero.HP;
+            Chasm.heroFall(hero.pos);
+            check(Game.switchingScene() && InterlevelScene.mode == InterlevelScene.Mode.FALL,
+                    "FPS fall did not use the original transition");
+            field(Game.class, "requestedReset").setBoolean(game(), false);
+            method(InterlevelScene.class, "fall").invoke(new InterlevelScene());
+            check(Dungeon.depth == 3 && hero == Dungeon.hero, "wrong destination or hero");
+            check(!RustFpsScene.consumePendingNewRun(), "landing needs original sprite and UI");
+            GameScene landing = new GameScene();
+            scene(landing);
+            landing.create();
+            try {
+                // Even a render before the one-shot buff runs must not draw the old world.
+                int clears = colorClears;
+                landing.draw();
+                check(colorClears == clears + 1, "2D rendered before landing");
+                var falling = hero.buff(Chasm.Falling.class);
+                check(falling != null, "original landing buff missing");
+                com.watabou.utils.Random.pushGenerator(19L);
+                try {
+                    check(falling.act() && hero.buff(Chasm.Falling.class) == null,
+                            "original landing not resolved exactly once");
+                } finally {
+                    com.watabou.utils.Random.popGenerator();
+                }
+                if (fatal) {
+                    check(hero.HP == 0, "fixture must die from the landing");
+                    drain();
+                    check(!Game.switchingScene() && GameScene.interfaceBlockingHero()
+                            && !field(GameScene.class, "fpsLandingCovered").getBoolean(landing),
+                            "fatal landing hid the resurrection dialog or resumed FPS");
+                    WndResurrect.instance = null;
+                    System.out.println("PASS fatal 3D pit landing shows the original resurrection dialog");
+                    return;
+                }
+                check(featherFall ? hero.HP == hp && hero.buff(Bleeding.class) == null
+                                  : hero.HP < hp && hero.HP > 0 && hero.buff(Bleeding.class) != null,
+                        "original landing effect changed");
+                landing.draw();
+                check(colorClears == clears + 2, "2D flashed between actor and render callback");
+                drain();
+                landing.update();
+                check(Game.switchingScene() && field(Game.class, "sceneClass").get(game()) == RustFpsScene.class,
+                        "survivor did not immediately queue FPS");
+                landing.draw();
+                check(colorClears == clears + 3, "2D flashed while switching to FPS");
+            } finally {
+                field(Game.class, "requestedReset").setBoolean(game(), false);
+                landing.destroy();
+            }
+        }
+        System.out.println("PASS seamless 3D pit landing, Feather Fall: " + featherFall);
+    }
+
     static void divination() throws Exception {
         initFloor(2, 970);
         SPDSettings.wolfLive(true);
@@ -430,6 +503,9 @@ public final class FpsCampaignDialogueTest {
             divination();
             foresight();
             quickReturn();
+            pitLanding(false, false);
+            pitLanding(true, false);
+            pitLanding(false, true);
         } finally {
             GameScene.endActorThread();
         }

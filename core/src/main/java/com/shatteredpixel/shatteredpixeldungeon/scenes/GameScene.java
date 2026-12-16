@@ -21,6 +21,8 @@
 
 package com.shatteredpixel.shatteredpixeldungeon.scenes;
 
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.graphics.GL20;
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
 import com.shatteredpixel.shatteredpixeldungeon.Badges;
 import com.shatteredpixel.shatteredpixeldungeon.Challenges;
@@ -231,6 +233,7 @@ public class GameScene extends PixelScene {
 			return;
 		}
 
+		fpsLandingCovered = RustFpsScene.isCampaignLandingFloor(Dungeon.level);
 		Dungeon.level.playLevelMusic();
 		if (Dungeon.level instanceof SurfaceTownLevel) {
 			TownJukebox source = ((SurfaceTownLevel) Dungeon.level).jukebox();
@@ -798,6 +801,27 @@ public class GameScene extends PixelScene {
 	}
 	
 	private boolean fpsReturnRequested;
+	private boolean fpsLandingCovered;
+
+	/** Keep the fall black until the original landing and the FPS handoff finish. */
+	@Override
+	public synchronized void draw() {
+		if (fpsLandingCovered) {
+			Gdx.gl.glClearColor(0f, 0f, 0f, 1f);
+			Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
+			return;
+		}
+		super.draw();
+	}
+
+	static void finishFpsLanding(Level landing, Hero hero) {
+		if (scene == null || Game.scene() != scene || !scene.fpsLandingCovered) return;
+		// A fatal landing (including resurrection) or modal stays in the original UI.
+		if (Dungeon.level != landing || Dungeon.hero != hero || hero.HP <= 0
+				|| !requestFpsReturn()) {
+			scene.fpsLandingCovered = false;
+		}
+	}
 
 	/** Same entry point for the quick return and the in-game menu. */
 	public static boolean requestFpsReturn() {
@@ -930,10 +954,12 @@ public class GameScene extends PixelScene {
 		if (fpsReturnRequested) {
 			if (Game.switchingScene() || interfaceBlockingHero() || !Dungeon.hero.isAlive()) {
 				fpsReturnRequested = false;
+				fpsLandingCovered = false;
 			} else if (actorThread == null || !actorThread.isAlive() || Actor.pausedBetweenTurns()) {
 				fpsReturnRequested = false;
 				Dungeon.hero.interrupt();
 				if (RustFpsScene.enterFromCurrentLevel()) return;
+				fpsLandingCovered = false;
 			} else {
 				// Wait for the current 2D turn boundary, without waking another turn.
 				return;
