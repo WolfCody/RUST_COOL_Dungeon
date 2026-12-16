@@ -86,6 +86,10 @@ impl FpsTargetState {
         }
     }
 
+    pub(crate) fn set_campaign_max_hp(&mut self, hp: i32) {
+        self.vitals.set_max_hp(hp);
+    }
+
     pub fn status_effects(&self) -> &StatusEffects {
         &self.status_effects
     }

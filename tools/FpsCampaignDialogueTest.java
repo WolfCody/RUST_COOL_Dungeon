@@ -185,7 +185,7 @@ public final class FpsCampaignDialogueTest {
         adjacent(ghost);
         FpsLevelSnapshot snapshot=FpsLevelSnapshot.captureCurrentFloor();
         Mob boss=snapshot.reservedGhostBoss;
-        check(boss!=null&&snapshot.captureCurrentEnemyData()[2]==0,"boss active before quest");
+        check(boss!=null&&snapshot.captureCurrentEnemyData()[FpsLevelSnapshot.ENEMY_RECORDS_START + 2]==0,"boss active before quest");
         try(RustFpsBridge b=new RustFpsBridge(snapshot)){
             RustFpsScene fps=attachFps(snapshot,b);
             check(ghost.sprite==null,"legacy sprite survived");
@@ -194,7 +194,7 @@ public final class FpsCampaignDialogueTest {
             WndQuest intro=window(fps,WndQuest.class);
             check(Ghost.Quest.active()&&Dungeon.level.mobs.contains(boss),"quest did not start with reserved actor");
             close(fps,intro);
-            check(snapshot.captureCurrentEnemyData()[2]>0,"boss unavailable in FPS roster");
+            check(snapshot.captureCurrentEnemyData()[FpsLevelSnapshot.ENEMY_RECORDS_START + 2]>0,"boss unavailable in FPS roster");
             boss.HP=0;
             boss.die(Dungeon.hero);
             drain();

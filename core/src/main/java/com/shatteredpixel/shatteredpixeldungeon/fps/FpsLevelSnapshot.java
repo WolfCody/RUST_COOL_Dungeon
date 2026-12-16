@@ -51,7 +51,9 @@ import java.util.Comparator;
  */
 public final class FpsLevelSnapshot {
 
-    public static final int ENEMY_STRIDE = 5;
+    public static final int ENEMY_STRIDE = 6;
+    public static final int ENEMY_RECORDS_START = 1;
+    private static final int ENEMY_MAX_HP_MARKER = -1;
     public static final int MAX_ENEMIES = 32;
     private static final int MAX_RESERVED_WRAITHS = 8;
     public static final int ITEM_STRIDE = 5;
@@ -349,12 +351,13 @@ public final class FpsLevelSnapshot {
         }
         int slotCount = usesDynamicBossRoster(level) ? MAX_ENEMIES
                 : Math.min(MAX_ENEMIES, selectedCount + reserve);
-        int[] enemyData = new int[slotCount * ENEMY_STRIDE];
+        int[] enemyData = new int[ENEMY_RECORDS_START + slotCount * ENEMY_STRIDE];
+        enemyData[0] = ENEMY_MAX_HP_MARKER;
         Mob[] enemyRefs = new Mob[slotCount];
         for (int i = 0; i < selectedCount; i++) {
             Mob mob = candidates.get(i);
             enemyRefs[i] = mob;
-            int offset = i * ENEMY_STRIDE;
+            int offset = ENEMY_RECORDS_START + i * ENEMY_STRIDE;
             int spawn = mob.pos >= 0 && mob.pos < solid.length && !solid[mob.pos]
                     ? mob.pos : entranceCell;
             enemyData[offset] = spawn % width;
@@ -362,15 +365,17 @@ public final class FpsLevelSnapshot {
             enemyData[offset + 2] = Math.max(1, mob.HP);
             enemyData[offset + 3] = enemyProfile(mob);
             enemyData[offset + 4] = enemyVisualKind(mob);
+            enemyData[offset + 5] = Math.max(enemyData[offset + 2], mob.HT);
         }
 
         // Native construction uses a positive health placeholder; all reserved
         // rows are deactivated before the first rendered frame or simulation.
         for (int i = selectedCount; i < slotCount; i++) {
-            int offset = i * ENEMY_STRIDE;
+            int offset = ENEMY_RECORDS_START + i * ENEMY_STRIDE;
             enemyData[offset] = entranceCell % width;
             enemyData[offset + 1] = entranceCell / width;
             enemyData[offset + 2] = 1;
+            enemyData[offset + 5] = 1;
         }
         int[] staticOccupiedCells = captureStaticOccupiedCells(hero, enemyRefs, solid.length);
 
@@ -919,9 +924,10 @@ public final class FpsLevelSnapshot {
 
     public int[] captureCurrentEnemyData() {
         requireCurrentFloor();
-        int[] result = new int[enemyRefs.length * ENEMY_STRIDE];
+        int[] result = new int[ENEMY_RECORDS_START + enemyRefs.length * ENEMY_STRIDE];
+        result[0] = ENEMY_MAX_HP_MARKER;
         for (int index = 0; index < enemyRefs.length; index++) {
-            int offset = index * ENEMY_STRIDE;
+            int offset = ENEMY_RECORDS_START + index * ENEMY_STRIDE;
             Mob mob = enemyRefs[index];
             int fallbackCell = enemyData[offset + 1] * width + enemyData[offset];
             int cell = mob != null && mob.pos >= 0 && mob.pos < width * height
@@ -932,6 +938,8 @@ public final class FpsLevelSnapshot {
                     && mob.alignment == Char.Alignment.ENEMY ? Math.max(1, mob.HP) : 0;
             result[offset + 3] = mob != null ? enemyProfile(mob) : enemyData[offset + 3];
             result[offset + 4] = mob != null ? enemyVisualKind(mob) : enemyData[offset + 4];
+            result[offset + 5] = mob != null ? Math.max(1, Math.max(mob.HT, result[offset + 2]))
+                    : enemyData[offset + 5];
         }
         return result;
     }

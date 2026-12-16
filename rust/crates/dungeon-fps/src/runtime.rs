@@ -697,6 +697,24 @@ impl FpsRuntime {
         }
     }
 
+    /// An optional authoritative HT packet accompanies campaign roster updates.
+    /// Never replace the whole target: shields and ongoing effects must survive.
+    pub fn sync_campaign_enemy_max_hp(&mut self, maximums: &[i32]) -> bool {
+        if maximums.len() != self.enemies.len()
+            || self
+                .enemies
+                .iter()
+                .zip(maximums)
+                .any(|(enemy, &ht)| ht <= 0 || ht < enemy.health.vitals().hp())
+        {
+            return false;
+        }
+        for (enemy, &max_hp) in self.enemies.iter_mut().zip(maximums) {
+            enemy.health.set_campaign_max_hp(max_hp);
+        }
+        true
+    }
+
     /// Reconcile campaign-owned actor effects and world position into the
     /// running FPS session. The adapter validates and supplies stable enemy order.
     pub fn sync_campaign_snapshot(

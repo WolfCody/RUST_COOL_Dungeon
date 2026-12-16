@@ -166,6 +166,43 @@ const MAX_RENDERED_ITEMS: usize = 64;
 const ENEMY_COUNT_INDEX: usize = 31;
 const ENEMY_DATA_START: usize = 32;
 const ENEMY_DATA_STRIDE: usize = 5;
+const VERSIONED_ENEMY_STRIDE: usize = 6;
+const ENEMY_MAX_HP_MARKER: i32 = -1;
+
+fn enemy_packet_lengths(len: usize, expected: Option<usize>) -> bool {
+    let legacy = len % ENEMY_DATA_STRIDE == 0 && len / ENEMY_DATA_STRIDE <= MAX_RENDERED_ENEMIES;
+    let versioned = len > 0
+        && (len - 1) % VERSIONED_ENEMY_STRIDE == 0
+        && (len - 1) / VERSIONED_ENEMY_STRIDE <= MAX_RENDERED_ENEMIES;
+    match expected {
+        Some(count) => {
+            (legacy && len == count * ENEMY_DATA_STRIDE)
+                || (versioned && len == 1 + count * VERSIONED_ENEMY_STRIDE)
+        }
+        None => legacy || versioned,
+    }
+}
+
+fn enemy_packet(raw: &[i32], expected: Option<usize>) -> Option<(&[i32], usize)> {
+    if !enemy_packet_lengths(raw.len(), expected) {
+        return None;
+    }
+    let (records, stride) = if raw.first() == Some(&ENEMY_MAX_HP_MARKER) {
+        (&raw[1..], VERSIONED_ENEMY_STRIDE)
+    } else {
+        (raw, ENEMY_DATA_STRIDE)
+    };
+    let count = records.len() / stride;
+    (records.len() % stride == 0
+        && count <= MAX_RENDERED_ENEMIES
+        && expected.map_or(true, |size| count == size))
+    .then_some((records, stride))
+}
+
+fn enemy_record_max_hp(record: &[i32]) -> Option<i32> {
+    let max = record.get(5).copied().unwrap_or(record[2].max(1));
+    (max > 0 && max >= record[2]).then_some(max)
+}
 const ITEM_COUNT_INDEX: usize = ENEMY_DATA_START + MAX_RENDERED_ENEMIES * ENEMY_DATA_STRIDE;
 const ITEM_DATA_START: usize = ITEM_COUNT_INDEX + 1;
 const ITEM_DATA_STRIDE: usize = 4;
@@ -4905,8 +4942,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         || static_occupied_len as usize > area
         || tile_len != area as jint
         || enemy_len < 0
-        || enemy_len as usize > MAX_RENDERED_ENEMIES * ENEMY_DATA_STRIDE
-        || enemy_len as usize % ENEMY_DATA_STRIDE != 0
+        || !enemy_packet_lengths(enemy_len as usize, None)
         || item_len < 0
         || item_len as usize > MAX_RENDERED_ITEMS * ITEM_SNAPSHOT_STRIDE
         || item_len as usize % ITEM_SNAPSHOT_STRIDE != 0
@@ -5176,9 +5212,20 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         item_snapshots.push(item);
     }
 
-    let mut enemy_spawns = Vec::with_capacity(raw_enemies.len() / ENEMY_DATA_STRIDE);
-    let mut enemy_visual_kinds = Vec::with_capacity(raw_enemies.len() / ENEMY_DATA_STRIDE);
-    for (index, values) in raw_enemies.chunks_exact(ENEMY_DATA_STRIDE).enumerate() {
+    let Some((enemy_records, enemy_stride)) = enemy_packet(&raw_enemies, None) else {
+        throw_argument(&mut env, "FPS level has a malformed enemy packet");
+        return 0;
+    };
+    let enemy_count = enemy_records.len() / enemy_stride;
+    let mut enemy_spawns = Vec::with_capacity(enemy_count);
+    let mut enemy_visual_kinds = Vec::with_capacity(enemy_count);
+    let mut enemy_max_hp = [0; MAX_RENDERED_ENEMIES];
+    for (index, values) in enemy_records.chunks_exact(enemy_stride).enumerate() {
+        let Some(max) = enemy_record_max_hp(values) else {
+            throw_argument(&mut env, "FPS level contains invalid enemy max health");
+            return 0;
+        };
+        enemy_max_hp[index] = max;
         let enemy_x = values[0];
         let enemy_y = values[1];
         let enemy_hp = values[2];
@@ -5232,6 +5279,9 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             return 0;
         }
     };
+    session
+        .runtime
+        .sync_campaign_enemy_max_hp(&enemy_max_hp[..enemy_count]);
     if let Err(error) = session
         .runtime
         .restore_player_status_effects(raw_player_status_effects)
@@ -5588,7 +5638,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         || ballistica_passable_len != area
         || ballistica_avoid_len != area
         || static_occupied_len > area
-        || enemy_len != session.runtime.enemies().len() * ENEMY_DATA_STRIDE
+        || !enemy_packet_lengths(enemy_len, Some(session.runtime.enemies().len()))
         || item_len > MAX_RENDERED_ITEMS * ITEM_SNAPSHOT_STRIDE
         || item_len % ITEM_SNAPSHOT_STRIDE != 0
     {
@@ -5654,7 +5704,20 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     next.enemy_states.clear();
     next.enemy_profiles.clear();
     next.enemy_visual_kinds.clear();
-    for record in raw.chunks_exact(ENEMY_DATA_STRIDE) {
+    let Some((enemy_records, enemy_stride)) =
+        enemy_packet(raw, Some(session.runtime.enemies().len()))
+    else {
+        throw_argument(&mut env, "Campaign sync has a malformed enemy packet");
+        return 0;
+    };
+    let enemy_count = enemy_records.len() / enemy_stride;
+    let mut enemy_max_hp = [0; MAX_RENDERED_ENEMIES];
+    for (index, record) in enemy_records.chunks_exact(enemy_stride).enumerate() {
+        let Some(max) = enemy_record_max_hp(record) else {
+            throw_argument(&mut env, "Campaign enemy record has invalid max health");
+            return 0;
+        };
+        enemy_max_hp[index] = max;
         let cell_x = record[0];
         let cell_y = record[1];
         let hp = record[2];
@@ -5710,6 +5773,11 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     if let Err(error) = session.commit_campaign_sync() {
         throw_argument(&mut env, error);
         return 0;
+    }
+    if enemy_stride == VERSIONED_ENEMY_STRIDE {
+        session
+            .runtime
+            .sync_campaign_enemy_max_hp(&enemy_max_hp[..enemy_count]);
     }
 
     let snapshot = session.state_snapshot();
@@ -10522,5 +10590,37 @@ mod rat_billboard_animation_tests {
         assert_eq!(EnemyAnimation::Death.frame(0.2), 13);
         assert_eq!(EnemyAnimation::Death.frame(0.3), 14);
         assert_eq!(EnemyAnimation::Death.frame(1.0), 14);
+    }
+}
+
+#[cfg(test)]
+mod versioned_enemy_packet_tests {
+    use super::*;
+
+    #[test]
+    fn legacy_and_versioned_enemy_health_packets_are_unambiguous() {
+        let old = [1, 2, 7, 0, 0];
+        let new = [ENEMY_MAX_HP_MARKER, 1, 2, 7, 0, 0, 25];
+        assert_eq!(enemy_packet(&old, Some(1)), Some((old.as_slice(), 5)));
+        assert_eq!(enemy_packet(&new, Some(1)), Some((&new[1..], 6)));
+        assert_eq!(enemy_record_max_hp(&old), Some(7));
+        assert_eq!(enemy_record_max_hp(&new[1..]), Some(25));
+        assert!(enemy_packet(&new, Some(2)).is_none());
+        assert!(enemy_packet(&new[..new.len() - 1], None).is_none());
+        assert!(enemy_packet(&[0; 7], Some(1)).is_none());
+        assert!(enemy_packet(&[ENEMY_MAX_HP_MARKER], Some(0)).is_some());
+        assert!(enemy_packet(&[], Some(0)).is_some());
+        assert_eq!(enemy_record_max_hp(&[1, 2, 7, 0, 0, 6]), None);
+    }
+    #[test]
+    fn authoritative_max_health_reconciles_without_healing_or_partial_mutation() {
+        let mut session = super::tests::test_session();
+        let runtime = &mut session.runtime;
+        assert!(runtime.sync_campaign_enemy_max_hp(&[90]));
+        assert_eq!(runtime.enemies()[0].health().vitals().hp(), 60);
+        assert_eq!(runtime.enemies()[0].health().vitals().max_hp(), 90);
+        assert!(!runtime.sync_campaign_enemy_max_hp(&[50]));
+        assert!(!runtime.sync_campaign_enemy_max_hp(&[]));
+        assert_eq!(runtime.enemies()[0].health().vitals().max_hp(), 90);
     }
 }
