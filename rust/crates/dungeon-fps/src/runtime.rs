@@ -3516,7 +3516,7 @@ mod tests {
             appearance,
         };
         game.bind_consumables(book, &[ordinary]).unwrap();
-        assert_eq!(ExoticScrollKind::try_from(2), Err(UseError::Unsupported));
+        assert_eq!(ExoticScrollKind::try_from(255), Err(UseError::Unsupported));
         assert_eq!(
             game.start_exotic_scroll(ExoticScrollKind::Divination, appearance.label, 2, 6),
             Err(UseError::InvalidBinding)
@@ -3560,6 +3560,33 @@ mod tests {
         game.bind_consumables(book, &[ordinary]).unwrap();
         assert_eq!(game.selected_consumable(), Some((appearance, None)));
         assert_eq!(game.start_scroll(None, 6), Err(UseError::TargetRequired));
+    }
+
+    #[test]
+    fn foresight_receipt_is_distinct_from_magic_mapping_and_divination() {
+        let mut game = runtime(Vec2::new(18.0, 18.0));
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let token = game
+            .start_exotic_scroll(ExoticScrollKind::Foresight, 18, 1, 9)
+            .unwrap();
+        for _ in 0..53 {
+            game.step(input(STEP, false, &[], None), collision).unwrap();
+            assert!(!game.has_committed_consumable(token));
+        }
+        game.step(input(STEP, false, &[], None), collision).unwrap();
+        assert_eq!(
+            game.exotic_scroll_receipt(),
+            Some(ExoticScrollReceipt {
+                token,
+                kind: ExoticScrollKind::Foresight,
+                remaining_count: 0
+            })
+        );
+        assert!(game.scroll_receipt().is_none());
+        assert_eq!(game.scanner_remaining(), 0.0);
+        assert!(game.acknowledge_scroll_receipt(token));
+        assert!(!game.acknowledge_scroll_receipt(token));
     }
 
     #[test]

@@ -7,6 +7,7 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.*;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsLevelSnapshot;
 import com.shatteredpixel.shatteredpixeldungeon.items.*;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
+import com.shatteredpixel.shatteredpixeldungeon.levels.Terrain;
 import com.shatteredpixel.shatteredpixeldungeon.ui.Window;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
 import com.shatteredpixel.shatteredpixeldungeon.windows.*;
@@ -331,6 +332,81 @@ public final class FpsCampaignDialogueTest {
         System.out.println("PASS typed 3D Divination receipt, 450 ms commit and unchanged randomized labels");
     }
 
+    static void foresight() throws Exception {
+        initFloor(2, 970);
+        SPDSettings.wolfLive(true);
+        var scroll = new com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfForesight();
+        scroll.quantity(2);
+        check(scroll.collect(Dungeon.hero.belongings.backpack), "unable to collect Foresight");
+        Level level = Dungeon.level;
+        int width = level.width(), x = width / 2, y = level.height() / 2;
+        check(x > 8 && x + 10 < width, "Foresight fixture is too narrow");
+        int origin = y * width + x;
+        int door = origin + 3, farDoor = origin + 10, nextCell = origin + 2, trapCell = origin + width * 3;
+        int wall = origin + 1;
+        Level.set(origin, Terrain.EMPTY, level);
+        Level.set(wall, Terrain.WALL, level);
+        Level.set(nextCell, Terrain.EMPTY, level);
+        Level.set(door, Terrain.SECRET_DOOR, level);
+        Level.set(farDoor, Terrain.SECRET_DOOR, level);
+        var trap = new com.shatteredpixel.shatteredpixeldungeon.levels.traps.PoisonDartTrap();
+        trap.canBeSearched = false;
+        level.setTrap(trap.hide(), trapCell);
+        Level.set(trapCell, Terrain.SECRET_TRAP, level);
+        Dungeon.hero.pos = origin;
+        Dungeon.observe();
+        var snapshot = FpsLevelSnapshot.captureCurrentFloor();
+        try (RustFpsBridge bridge = new RustFpsBridge(snapshot)) {
+            var fps = attachFps(snapshot, bridge);
+            field(RustFpsScene.class, "live").setBoolean(fps, true);
+            var use = method(RustFpsScene.class, "useTacticalItem", Item.class);
+            var finish = method(RustFpsScene.class, "finishTacticalScroll");
+            var tokenField = field(RustFpsScene.class, "tacticalScrollToken");
+            check((boolean)use.invoke(fps, scroll), "Foresight action unavailable");
+            long token = tokenField.getLong(fps);
+            check(token > 0, "Foresight not reserved");
+            for (int step = 0; step < 53; step++) {
+                bridge.step(1f/120f, 0, 0, 0, 0, 0, false, false, false, false, false,
+                        10, 1f, snapshot.captureCurrentEnemyAttackRollMultipliers());
+                finish.invoke(fps);
+            }
+            check(level.secret[door] && level.secret[trapCell] && scroll.quantity() == 2,
+                    "Foresight took effect before its cast marker");
+            bridge.step(1f/120f, 0, 0, 0, 0, 0, false, false, false, false, false,
+                    10, 1f, snapshot.captureCurrentEnemyAttackRollMultipliers());
+            check(bridge.tacticalScroll(token, 7) == 2 && bridge.tacticalScroll(token, 4) == -1,
+                    "Foresight did not use an independent exotic receipt");
+            finish.invoke(fps);
+            var buff = Dungeon.hero.buff(com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Foresight.class);
+            check(buff != null && buff.cooldown() > 399 && scroll.quantity() == 1 && scroll.isKnown(),
+                    "Foresight original persistent buff or debit missing");
+            check(!level.secret[door] && !level.secret[trapCell] && trap.visible
+                    && level.mapped[door] && level.mapped[trapCell] && level.secret[farDoor],
+                    "Foresight did not find nearby true terrain without mapping the whole floor");
+            var revision = field(RustFpsBridge.class, "worldMeshRevision");
+            long beforeSync = revision.getLong(bridge);
+            method(RustFpsScene.class, "syncCampaignChangesToRust", float.class, float.class)
+                    .invoke(fps, x + 0.5f, y + 0.5f);
+            check(snapshot.tileTypes[door] == Terrain.DOOR && revision.getLong(bridge) != beforeSync,
+                    "discovery did not reach the Rust geometry");
+            method(RustFpsScene.class, "applyCampaignCellEntry", Level.class,
+                    com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero.class, int.class)
+                    .invoke(fps, level, Dungeon.hero, nextCell);
+            check(!level.secret[farDoor] && level.mapped[farDoor], "moving did not discover the new radius");
+            var bundle = new com.watabou.utils.Bundle();
+            buff.storeInBundle(bundle);
+            var restored = new com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Foresight();
+            restored.restoreFromBundle(bundle);
+            check(Math.abs(restored.cooldown() - buff.cooldown()) < 0.01f, "duration did not round-trip");
+            method(RustFpsScene.class, "advanceForesight", int.class).invoke(fps, 120);
+            check(buff.cooldown() > 398 && buff.cooldown() < 400, "fixed steps did not advance original buff");
+            method(RustFpsScene.class, "advanceForesight", int.class).invoke(fps, 48000);
+            check(Dungeon.hero.buff(com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Foresight.class) == null,
+                    "Foresight did not expire in 3D");
+        }
+        System.out.println("PASS Foresight receipt, original hidden trap/door discovery, traversal, and expiry");
+    }
+
     static int unknownDivinationTypes() {
         return com.shatteredpixel.shatteredpixeldungeon.items.potions.Potion.getUnknown().size()
                 + com.shatteredpixel.shatteredpixeldungeon.items.scrolls.Scroll.getUnknown().size()
@@ -352,6 +428,7 @@ public final class FpsCampaignDialogueTest {
             npc(Imp.class,19);
             npc(RatKing.class,5);
             divination();
+            foresight();
             quickReturn();
         } finally {
             GameScene.endActorThread();

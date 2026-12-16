@@ -6,6 +6,7 @@ use crate::tactical_slot::{Item, ItemKind, Reservation};
 #[repr(u8)]
 pub enum ExoticScrollKind {
     Divination = 1,
+    Foresight = 2,
     Passage = 3,
 }
 
@@ -15,6 +16,7 @@ impl TryFrom<u8> for ExoticScrollKind {
     fn try_from(code: u8) -> Result<Self, Self::Error> {
         match code {
             1 => Ok(Self::Divination),
+            2 => Ok(Self::Foresight),
             3 => Ok(Self::Passage),
             _ => Err(UseError::Unsupported),
         }

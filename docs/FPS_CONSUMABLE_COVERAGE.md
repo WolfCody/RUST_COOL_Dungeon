@@ -55,6 +55,9 @@ Tests cover the host/native boundary but do not replace Android playtesting.
 - **Read:** Passage returns to the original region entrance through the real
   campaign transition, staying in 3D. Sealed floors, protected branches and
   ascension block the return as in 2D.
+- **Read:** Foresight uses the original saved 400-turn buff and circular
+  radius-eight search on cast and movement, revealing hidden doors/traps
+  and mapping nearby cells. Its duration uses the 3D fixed-step clock.
 - **Throw:** No exotic throw effects are enabled. Unsupported items stay
   in the inventory and cannot resolve as the ordinary ingredient.
 
@@ -63,7 +66,7 @@ Tests cover the host/native boundary but do not replace Android playtesting.
 | Family | Items |
 | --- | --- |
 | 10 exotic potions | Cleansing, Corrosive Gas, Divine Inspiration, Dragon's Breath, Earthen Armor, Magical Sight, Shielding, Shrouding Fog, Snap Freeze, Storm Clouds |
-| 10 exotic scrolls | Anti-Magic, Challenge, Dread, Enchantment, Foresight, Metamorphosis, Mystical Energy, Prismatic Image, Psionic Blast, Siren's Song |
+| 9 exotic scrolls | Anti-Magic, Challenge, Dread, Enchantment, Metamorphosis, Mystical Energy, Prismatic Image, Psionic Blast, Siren's Song |
 | 6 brews | Aqua, Blizzard, Caustic, Infernal, Shocking, Unstable |
 | 8 elixirs | Aquatic Rejuvenation, Arcane Armor, Dragon's Blood, Feather Fall, Honeyed Healing, Icy Touch, Might, Toxic Essence |
 

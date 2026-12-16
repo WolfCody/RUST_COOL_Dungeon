@@ -28,6 +28,8 @@ import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.Scroll;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ExoticScroll;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfDivination;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfPassage;
+import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfForesight;
+import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Foresight;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.items.Generator;
@@ -338,6 +340,7 @@ public final class RustFpsScene extends PixelScene {
     private Item tacticalScrollTarget;
     private TormentedSpirit tacticalSpiritTarget;
     private boolean refreshTacticalCampaignWorld;
+    private int lastForesightCell = -1;
     private long tacticalScrollToken;
     private int tacticalScrollQuantity;
     private String fpsHudFeedback;
@@ -1151,6 +1154,7 @@ public final class RustFpsScene extends PixelScene {
 
     private static int directExoticScrollCode(Item item) {
         if (item instanceof ScrollOfDivination) return 1;
+        if (item instanceof ScrollOfForesight) return 2;
         if (item instanceof ScrollOfPassage) return EXOTIC_PASSAGE;
         return 0;
     }
@@ -1599,19 +1603,31 @@ public final class RustFpsScene extends PixelScene {
                 clearTacticalScroll();
                 return;
             }
-            if (tacticalScrollSource instanceof ScrollOfDivination) {
-                boolean valid = bridge.tacticalScroll(tacticalScrollToken, 7) == 1
+            int exoticScrollCode = directExoticScrollCode(tacticalScrollSource);
+            if (exoticScrollCode > 0) {
+                boolean valid = bridge.tacticalScroll(tacticalScrollToken, 7) == exoticScrollCode
                         && isCampaignItemOwned(tacticalScrollSource)
                         && tacticalScrollSource.quantity() == tacticalScrollQuantity;
+                if (exoticScrollCode == 2) {
+                    valid = valid && activeLevelSnapshot != null && activeLevelSnapshot.isCurrentFloor()
+                            && Dungeon.hero.isAlive() && bridge.state()[RustFpsBridge.PLAYER_ALIVE] > 0.5f;
+                }
                 if (valid) {
-                    ScrollOfDivination source = (ScrollOfDivination)tacticalScrollSource;
+                    Item source = tacticalScrollSource;
                     debitTacticalItem(source);
-                    int count = source.revealTypesOnFpsCommit().size();
+                    if (source instanceof ScrollOfDivination) {
+                        int count = ((ScrollOfDivination)source).revealTypesOnFpsCommit().size();
+                        showFpsHudFeedback(count > 0
+                                ? "DIVINATION / " + count + " ITEM TYPES REVEALED"
+                                : "DIVINATION / NO UNKNOWN TYPES");
+                    } else if (source instanceof ScrollOfForesight) {
+                        ((ScrollOfForesight)source).applyForFps(Dungeon.hero);
+                        lastForesightCell = Dungeon.hero.pos;
+                        refreshTacticalCampaignWorld = true;
+                        showFpsHudFeedback("FORESIGHT / SEARCHING AHEAD");
+                    }
                     refreshTacticalItems();
                     com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.READ);
-                    showFpsHudFeedback(count > 0
-                            ? "DIVINATION / " + count + " ITEM TYPES REVEALED"
-                            : "DIVINATION / NO UNKNOWN TYPES");
                 } else {
                     showFpsHudFeedback("ACTION CANCELED / ITEM RETAINED");
                 }
@@ -2124,6 +2140,27 @@ public final class RustFpsScene extends PixelScene {
         }
         campaignCellTeleported = hero.pos != cell || (level instanceof PrisonBossLevel
                 && phaseBeforeEntry != ((PrisonBossLevel)level).state());
+        if (!launchFpsAfterGeneratedFloor && !campaignCellTeleported) {
+            searchForForesight(hero);
+        }
+    }
+
+    private boolean searchForForesight(Hero hero) {
+        if (!live || activeLevelSnapshot == null || !activeLevelSnapshot.isCurrentFloor()
+                || !hero.isAlive() || hero.buff(Foresight.class) == null
+                || hero.pos < 0 || hero.pos >= Dungeon.level.length()
+                || lastForesightCell == hero.pos) return false;
+        lastForesightCell = hero.pos;
+        Foresight.searchForFps(hero);
+        // Discovery can change terrain even when the trap was outside hero FOV.
+        return true;
+    }
+
+    private void advanceForesight(int fixedSteps) {
+        if (!live || redMoon || Dungeon.hero == null) return;
+        Foresight buff = Dungeon.hero.buff(Foresight.class);
+        if (buff != null) buff.advanceForFps(fixedSteps);
+        if (Dungeon.hero.buff(Foresight.class) == null) lastForesightCell = -1;
     }
 
     private boolean canFallThroughCampaignChasm() {
@@ -3541,6 +3578,7 @@ public final class RustFpsScene extends PixelScene {
                     lookDeltaX, lookDeltaY, leanAxis, sprint, fire, reload,
                     flashlightToggle, weaponSwitch, jump, canFallThroughCampaignChasm(), parry, lift, shelf,
                     playerDefenseSkill, playerDefenseRollMultiplier, enemyAttackRollMultipliers);
+            advanceForesight((int)bridge.state()[RustFpsBridge.FIXED_STEPS]);
             finishTacticalScroll();
             pumpWandRecharge();
             if (pendingPassageDepth != -1 && handoffPendingPassage()) return;
@@ -3715,6 +3753,11 @@ public final class RustFpsScene extends PixelScene {
                     }
                     campaignContentChanged |= campaignPickup.autoCollectGold(
                             Dungeon.hero, (int) state[RustFpsBridge.PASSIVE_PICKUP_CELL]);
+                }
+
+                if (state[RustFpsBridge.PLAYER_GROUNDED] > 0.5f
+                        && !Game.switchingScene()) {
+                    campaignContentChanged |= searchForForesight(Dungeon.hero);
                 }
 
                 // A Rust kill invokes the original Mob.die hook above. Refresh
