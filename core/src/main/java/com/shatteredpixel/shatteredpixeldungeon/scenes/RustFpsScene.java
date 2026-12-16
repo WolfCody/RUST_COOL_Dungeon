@@ -212,6 +212,8 @@ public final class RustFpsScene extends PixelScene {
     private RenderedTextBlock weaponReadout;
     // Noosa system font supports Cyrillic and other scripts; the GPU HUD font is ASCII only.
     private final RenderedTextBlock[] overlayLabels = new RenderedTextBlock[8];
+    private final FpsHudLayout.Rect[] overlayBounds = new FpsHudLayout.Rect[overlayLabels.length];
+    private int overlayWidth, overlayHeight;
     private final RenderedTextBlock[] bladeLabels = new RenderedTextBlock[3];
     private final RenderedTextBlock[] packLabels = new RenderedTextBlock[FpsHudLayout.PackLayout.MAX_ROWS + 2];
     private boolean alphaCreditVisible;
@@ -516,14 +518,29 @@ public final class RustFpsScene extends PixelScene {
     private void positionOverlayLabel(int index, String value, FpsHudLayout.Rect rect) {
         RenderedTextBlock label = overlayLabels[index];
         if (label == null || Camera.main == null) return;
-        float width = Camera.main.width;
-        float height = Camera.main.height;
-        int maxWidth = Math.max(1, (int)(rect.w(width) - 4f));
-        if (!value.equals(label.text())) label.text(value, maxWidth);
-        else label.maxWidth(maxWidth);
-        label.align(RenderedTextBlock.CENTER_ALIGN);
-        label.setPos(rect.x(width) + (rect.w(width) - label.width()) * 0.5f,
-                rect.top * height + (rect.h(height) - label.height()) * 0.5f);
+        if (value == null || value.isEmpty()) {
+            label.visible = false;
+            return;
+        }
+        if (overlayWidth != Camera.main.width || overlayHeight != Camera.main.height) {
+            overlayWidth = Camera.main.width;
+            overlayHeight = Camera.main.height;
+            java.util.Arrays.fill(overlayBounds, null);
+        }
+        // Long translated warnings must stay in their reserved band. Refit
+        // only on a text or bounds change, since Noosa layout rebuilds lines.
+        if (overlayBounds[index] != rect || !value.equals(label.text())) {
+            overlayBounds[index] = rect;
+            float w = rect.w(overlayWidth), h = rect.h(overlayHeight);
+            float zoom = 1f / Math.max(1, Math.round(PixelScene.defaultZoom
+                    * com.watabou.utils.DeviceCompat.getRealPixelScaleX()));
+            label.zoom(zoom);
+            label.text(value, Math.max(1, (int)(w - 4f)));
+            float fit = Math.min(w / Math.max(1f, label.width()), h * .92f / Math.max(1f, label.height()));
+            if (fit < 1f) label.zoom(zoom * fit);
+            label.setPos(rect.x(overlayWidth) + (w - label.width()) * .5f,
+                    rect.top * overlayHeight + (h - label.height()) * .5f);
+        }
         label.visible = true;
     }
 
@@ -4465,18 +4482,7 @@ public final class RustFpsScene extends PixelScene {
         }
 
         private void drawCrosshair(float width, float height) {
-            shapes.setColor(0.83f, 0.80f, 0.70f, 0.88f);
-            float x = width * 0.5f;
-            // The rendered camera and authoritative aim ray use the exact viewport center.
-            float y = height * 0.5f;
-            float uiScale = Math.max(1.0f, height / 360.0f);
-            float gap = Math.max(3.0f, width * 0.004f);
-            float arm = Math.max(7.0f, width * 0.009f);
-            float line = 1.7f * uiScale;
-            shapes.rect(x - gap - arm, y, arm, line);
-            shapes.rect(x + gap, y, arm, line);
-            shapes.rect(x, y - gap - arm, line, arm);
-            shapes.rect(x, y + gap, line, arm);
+            FpsClawHud.reticle(shapes, width, height, hitMarkerSeconds > 0f);
         }
 
         private void drawMovementHint(float width, float height) {
@@ -4492,6 +4498,9 @@ public final class RustFpsScene extends PixelScene {
                 radius = stick.h(height) * .5f;
                 x = stick.x(width) + stick.w(width) * .5f;
                 y = stick.bottom(height) + radius;
+                FpsClawHud.stick(shapes, x, y, radius, moveRight, moveForward,
+                        dragging, dragging && touchInput.movementSprinting);
+                return;
             }
             shapes.setColor(0.65f, 0.65f, 0.60f, dragging ? 0.24f : 0.13f);
             shapes.circle(x, y, radius, 24);
@@ -4533,6 +4542,10 @@ public final class RustFpsScene extends PixelScene {
             boolean round = pads.clawPacket != null && (rect == pads.primary || rect == pads.parry
                     || rect == pads.tactical || rect == pads.secondary || rect == pads.swap
                     || rect == pads.jump || rect == pads.leanLeft || rect == pads.leanRight);
+            if (round && pads.readouts != null) {
+                FpsClawHud.roundPad(renderer, pads, rect, width, height, emphasis, pressed);
+                return;
+            }
             float edgeAlpha = theme[15] * (pressed ? 1f : emphasis ? .85f : .55f);
             if (round) {
                 renderer.setColor(theme[fill], theme[fill + 1], theme[fill + 2], theme[fill + 3]);
@@ -4555,6 +4568,10 @@ public final class RustFpsScene extends PixelScene {
             renderer.rect(x, y + h * .35f, border, h * .65f);
             renderer.rect(x + w * .74f, y, w * .26f, border);
             renderer.rect(x + w - border, y, border, h * .28f);
+            if (pads.readouts != null && rect == pads.status) {
+                FpsHudLayout.Rect ammo = pads.readouts.ammo;
+                renderer.rect(ammo.x(width) + ammo.w(width), y + h * .16f, border, h * .68f);
+            }
         }
 
         private void drawLabel(SpriteBatch target, BitmapFont type, CharSequence label,
@@ -4569,6 +4586,12 @@ public final class RustFpsScene extends PixelScene {
             float labelY = rect.bottom(height) + (rect.h(height) + type.getCapHeight()) * 0.5f;
             drawLabel(target, type, label, rect.x(width) + pad, labelY,
                     rect.w(width) - pad * 2.0f, Align.center);
+        }
+
+        private void drawIndexCaption(String text, FpsHudLayout.Rect pad, float width, float height) {
+            drawLabel(batch, font, text, pad.x(width),
+                    pad.bottom(height) + pad.h(height) * .225f + font.getCapHeight() * .5f,
+                    pad.w(width), Align.center);
         }
 
         private void drawVehicleHud(float width, float height) {
@@ -4595,18 +4618,25 @@ public final class RustFpsScene extends PixelScene {
             positionOverlayLabel(6, vehicleText("brake"), FpsHudLayout.CAR_BRAKE);
         }
 
+        // SpriteBatch.end disables blending. Re-enable it for each subsequent
+        // HUD pass so the pack, slots and wheel respect the same alpha setting.
+        private void beginHudShapes(ShapeRenderer renderer) {
+            Gdx.gl.glEnable(GL20.GL_BLEND);
+            Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+            renderer.begin(ShapeRenderer.ShapeType.Filled);
+        }
+
         private void drawMenuButtons(float width, float height) {
             FpsHudLayout.Controls pads = controls();
-            shapes.begin(ShapeRenderer.ShapeType.Filled);
+            beginHudShapes(shapes);
             if (!redMoon) drawFieldButton(shapes, pads.pack, width, height, inventoryOpen, false);
             drawFieldButton(shapes, pads.exit, width, height, false, false);
             shapes.end();
             batch.begin();
             font.setColor(0.89f, 0.86f, 0.78f, 1.0f);
             float scale = font.getData().scaleX;
-            if (pads.blade || pads.readouts != null) {
-                font.getData().setScale(Math.min(scale * .80f, pads.pack.w(width) / 54f));
-            }
+            if (pads.blade) font.getData().setScale(Math.min(scale * .8f, width / 855f));
+            if (pads.readouts != null) font.getData().setScale(Math.min(scale * .80f, pads.pack.w(width) / 54f));
             if (!redMoon) drawLabel(batch, font, inventoryOpen ? "CLOSE" : "PACK", pads.pack, width, height);
             drawLabel(batch, font, redMoon ? "EXIT" : "2D", pads.exit, width, height);
             font.getData().setScale(scale);
@@ -4874,28 +4904,41 @@ public final class RustFpsScene extends PixelScene {
             font.setColor(0.83f, 0.81f, 0.75f, 1.0f);
             if (blade) font.getData().setScale(Math.min(uiScale * .80f, width / 855f));
             if (readouts != null) font.getData().setScale(Math.min(uiScale * .74f, pads.leanLeft.w(width) / 55f));
-            drawLabel(batch, font, "LEAN L", pads.leanLeft, width, height);
-            drawLabel(batch, font, "LEAN R", pads.leanRight, width, height);
+            if (readouts == null) {
+                drawLabel(batch, font, "LEAN L", pads.leanLeft, width, height);
+                drawLabel(batch, font, "LEAN R", pads.leanRight, width, height);
+            }
             if (canResetShop()) drawLabel(batch, font, "RESET", pads.reset, width, height);
             if (blade && (throwStack != null || bridge.throwVisible())) {
                 drawLabel(batch, font, hudText.begin().append("F-1 ").append(throwStack == null ? 0 : throwStack.quantity()),
                         pads.grenade, width, height);
             }
-            drawLabel(batch, font, "SWAP", pads.swap, width, height);
+            if (readouts == null) drawLabel(batch, font, "SWAP", pads.swap, width, height);
             drawLabel(batch, font, light ? "LIGHT ON" : "LIGHT",
                     pads.light, width, height);
             CharSequence reloadText = reloading
                     ? hudText.begin().append((int)(state[RustFpsBridge.RELOAD_PROGRESS] * 100.0f)).append('%')
                     : "RELOAD";
-            if (!blade) drawLabel(batch, font, reloadText, pads.secondary, width, height);
+            if (!blade && (readouts == null || reloading)) {
+                drawLabel(batch, font, reloadText, pads.secondary, width, height);
+            }
             if (transitionCell >= 0) {
                 drawLabel(batch, font, transitionActionLabel(Dungeon.level.getTransition(transitionCell)),
                         pads.interact, width, height);
             }
             font.getData().setScale(uiScale);
             font.setColor(0.96f, 0.86f, 0.65f, 1.0f);
-            if (!blade) drawLabel(batch, font, "FIRE", pads.primary, width, height);
-            drawLabel(batch, font, "JUMP", pads.jump, width, height);
+            if (readouts != null) {
+                float scale = Math.min(uiScale * .69f, pads.jump.w(width) / 55f);
+                font.getData().setScale(scale);
+                drawIndexCaption("FIRE", pads.primary, width, height);
+                font.setColor(.69f, .97f, .87f, 1f);
+                drawIndexCaption("JUMP", pads.jump, width, height);
+                font.getData().setScale(uiScale);
+            } else {
+                if (!blade) drawLabel(batch, font, "FIRE", pads.primary, width, height);
+                drawLabel(batch, font, "JUMP", pads.jump, width, height);
+            }
 
             if (bridge.profileLine() != null) {
                 int fps = Gdx.graphics.getFramesPerSecond();
@@ -4919,10 +4962,6 @@ public final class RustFpsScene extends PixelScene {
                 font.setColor(0.96f, 0.86f, 0.65f, 1.0f);
             }
             drawThreatCompass(batch, font, state, width, height, uiScale);
-            if (hitMarkerSeconds > 0.0f) {
-                font.setColor(0.92f, 0.89f, 0.78f, Math.min(1.0f, hitMarkerSeconds * 8.0f));
-                drawLabel(batch, font, "HIT", width * 0.4f, height * 0.573f, width * 0.2f, Align.center);
-            }
 
             // Boss warnings, item feedback and reload messages share one lane.
             String message = null;
@@ -5170,7 +5209,7 @@ public final class RustFpsScene extends PixelScene {
             int mask = tacticalQuickMask();
             int count = Integer.bitCount(mask);
             FpsHudLayout.Rect box = controls().tactical;
-            radioUiShapes.begin(ShapeRenderer.ShapeType.Filled);
+            beginHudShapes(radioUiShapes);
             drawFieldButton(radioUiShapes, box, width, height, true, tacticalWheelOpen);
             if (tacticalWheelOpen) {
                 radioUiShapes.setColor(.54f, .43f, .25f, .82f);
@@ -5261,19 +5300,22 @@ public final class RustFpsScene extends PixelScene {
 
         private void drawQuickSlots(float width, float height) {
             if (redMoon) return;
-            FpsHudLayout.Rect strip = controls().quickStrip;
+            FpsHudLayout.Controls pads = controls();
+            FpsHudLayout.Rect strip = pads.quickStrip;
             if (cachedQuickStrip != strip) {
                 for (int slot = 0; slot < QuickSlot.SIZE; slot++) {
-                    slotBoxes[slot] = controls().clawSlots != null && slot < 6
-                            ? controls().clawSlots[slot] : FpsHudLayout.quickSlot(slot, QuickSlot.SIZE, strip);
+                    slotBoxes[slot] = pads.clawSlots != null && slot < pads.clawSlots.length
+                            ? pads.clawSlots[slot] : FpsHudLayout.quickSlot(slot, QuickSlot.SIZE, strip);
                 }
                 cachedQuickStrip = strip;
             }
             radioUiFont.getData().setScale(Math.max(0.85f, height / 360.0f * 0.76f));
             Item tacticalSelected = inventoryOpen ? null : selectedTacticalQuickItem();
-            radioUiShapes.begin(ShapeRenderer.ShapeType.Filled);
+            boolean compact = pads.readouts != null && !inventoryOpen && !radioShopOpen;
+            beginHudShapes(radioUiShapes);
             for (int slot = 0; slot < QuickSlot.SIZE; slot++) {
                 Item item = Dungeon.quickslot.getItem(slot);
+                if (compact && (item == null || item.quantity() <= 0)) continue;
                 slotEquipped[slot] = item instanceof EquipableItem && isCampaignGearEquipped(item);
                 boolean radioSelected = radioShopOpen && item instanceof OperatorRadio;
                 drawFieldButton(radioUiShapes, slotBoxes[slot], width, height,
@@ -5291,6 +5333,7 @@ public final class RustFpsScene extends PixelScene {
                 float w = box.w(width);
                 float h = box.h(height);
                 Item item = Dungeon.quickslot.getItem(slot);
+                if (compact && (item == null || item.quantity() <= 0)) continue;
                 float pad = Math.max(2.0f, height / 180.0f);
                 radioUiFont.setColor(0.72f, 0.70f, 0.64f, 0.94f);
                 radioUiFont.draw(radioUiBatch, slotNumbers[slot], x + pad, y + h - pad);
