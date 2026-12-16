@@ -6258,7 +6258,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
 }
 
 /// Adaptive firearm HUD, cached by the platform adapter.
-#[allow(unsafe_code)]
+#[allow(unsafe_code, clippy::too_many_arguments)]
 #[no_mangle]
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeClawLayout(
     env: JNIEnv<'_>,

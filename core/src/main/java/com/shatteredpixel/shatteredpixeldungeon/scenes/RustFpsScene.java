@@ -3888,7 +3888,7 @@ public final class RustFpsScene extends PixelScene {
                 return true;
             }
             if (tacticalWheelOpen && (FpsHudLayout.tacticalWheelContains(screenX, screenY, width, height)
-                    || controls().tactical.contains(screenX, screenY, width, height))) {
+                    || (claw ? route == 15 : pads.tactical.contains(screenX, screenY, width, height)))) {
                 consumePointer(pointer);
                 if (tacticalPointer == -1) {
                     tacticalPointer = pointer;

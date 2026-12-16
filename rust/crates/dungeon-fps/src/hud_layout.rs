@@ -184,19 +184,17 @@ fn hit(rect: &[f32], x: f32, y: f32, round: bool) -> bool {
 
 /// Only visible/available buttons capture touches. Existing owners are
 /// independent; duplicate touches cannot steal fire or camera.
-pub fn claw_touch(
-    packet: &[f32; CLAW_FLOATS],
-    x: f32,
-    y: f32,
-    enabled: u32,
-    occupied: u32,
-) -> i32 {
+pub fn claw_touch(packet: &[f32; CLAW_FLOATS], x: f32, y: f32, enabled: u32, occupied: u32) -> i32 {
     if !x.is_finite() || !y.is_finite() || !(0.0..=1.0).contains(&x) || !(0.0..=1.0).contains(&y) {
         return -1;
     }
     for i in [12, 11, 15, 13, 5, 7, 10, 3, 4, 6, 9, 1, 2] {
         if enabled & (1 << i) != 0 && hit(&packet[i * 4..i * 4 + 4], x, y, round_pad(i)) {
-            return if occupied & (1 << i) == 0 { i as i32 } else { -1 };
+            return if occupied & (1 << i) == 0 {
+                i as i32
+            } else {
+                -1
+            };
         }
     }
     for i in 0..6 {
