@@ -22,17 +22,51 @@
 package com.shatteredpixel.shatteredpixeldungeon.levels.features;
 
 import com.shatteredpixel.shatteredpixeldungeon.levels.rooms.Room;
+import com.shatteredpixel.shatteredpixeldungeon.utils.RustLibrary;
 import com.watabou.utils.Random;
 import com.watabou.utils.Rect;
+
+import java.util.IdentityHashMap;
 
 public class Maze {
 	
 	public static boolean EMPTY     = false;
 	public static boolean FILLED    = true;
 	
+	private static volatile boolean available = true;
+	private static final int[] NO_DOORS = new int[0];
+
+	private static native long nativeGenerate(long seed, long draws, boolean diagonals,
+			boolean[][] maze, int height, int[] doors, int[] terrain, int left, int top,
+			int stride, int filled);
+
+	// A null door list and null terrain select the caller's existing x-major mask.
+	static boolean tryGenerate(boolean[][] maze, int[] doors, int[] terrain,
+			int left, int top, int stride, int filled) {
+		if (!available || !FILLED || EMPTY || maze.length == 0 || maze[0].length == 0) return false;
+		try {
+			RustLibrary.ensureLoaded();
+			return Random.runNativeBatch((seed, draws) -> nativeGenerate(seed, draws, allowDiagonals,
+					maze, maze[0].length, doors, terrain, left, top, stride, filled));
+		} catch (UnsatisfiedLinkError missing) {
+			available = false;
+			return false;
+		}
+	}
+
 	public static boolean[][] generate(Room r){
 		boolean[][] maze = new boolean[r.width()][r.height()];
-		
+		int[] doors = new int[r.connected.size()*2];
+		int i = 0;
+		for (Room.Door door : r.connected.values()) {
+			doors[i++] = door.x - r.left;
+			doors[i++] = door.y - r.top;
+		}
+		if (tryGenerate(maze, doors, null, 0, 0, 0, 0)) return maze;
+		return roomJava(maze, r);
+	}
+
+	private static boolean[][] roomJava(boolean[][] maze, Room r) {
 		for (int x = 0; x < maze.length; x++) {
 			for (int y = 0; y < maze[0].length; y++) {
 				if (x == 0 || x == maze.length - 1 ||
@@ -45,11 +79,13 @@ public class Maze {
 		}
 		
 		//set spaces where there are doors
-		for (Room.Door d : r.connected.values()) {
-			maze[d.x - r.left][d.y - r.top] = EMPTY;
+		if (r != null) {
+			for (Room.Door d : r.connected.values()) {
+				maze[d.x - r.left][d.y - r.top] = EMPTY;
+			}
 		}
 		
-		return generate(maze);
+		return generateJava(maze);
 	}
 	
 	public static boolean[][] generate(Rect r){
@@ -58,6 +94,7 @@ public class Maze {
 	
 	public static boolean[][] generate(Rect r, int[] terrain, int width, int filledTerrainType){
 		boolean[][] maze = new boolean[r.width()][r.height()];
+		if (terrain != null && tryGenerate(maze, null, terrain, r.left, r.top, width, filledTerrainType)) return maze;
 		for (int x = 0; x < maze.length; x++) {
 			for (int y = 0; y < maze[0].length; y++) {
 				if (terrain[x + r.left + (y + r.top)*width] == filledTerrainType){
@@ -66,14 +103,37 @@ public class Maze {
 			}
 		}
 		
-		return generate(maze);
+		return generateJava(maze);
 	}
 	
 	public static boolean[][] generate(int width, int height){
-		return generate(new boolean[width][height]);
+		// An unseeded empty array never yielded a starting wall in the old loop.
+		boolean[][] maze = new boolean[width][height];
+		if (tryGenerate(maze, NO_DOORS, null, 0, 0, 0, 0)) return maze;
+		return roomJava(maze, null);
 	}
 	
 	public static boolean[][] generate(boolean[][] maze){
+		// User-provided masks may share column references. Preserve their aliasing.
+		IdentityHashMap<boolean[], Boolean> columns = new IdentityHashMap<>(maze.length);
+		for (boolean[] column : maze) {
+			if (columns.put(column, Boolean.TRUE) != null) return generateJava(maze);
+		}
+		if (tryGenerate(maze, null, null, 0, 0, 0, 0)) return maze;
+		return generateJava(maze);
+	}
+
+	private static boolean[][] generateJava(boolean[][] maze) {
+		boolean hasWall = false;
+		outer: for (boolean[] column : maze) {
+			for (boolean wall : column) {
+				if (wall) {
+					hasWall = true;
+					break outer;
+				}
+			}
+		}
+		if (!hasWall) return maze;
 		int fails = 0;
 		int x, y, moves;
 		int[] mov;

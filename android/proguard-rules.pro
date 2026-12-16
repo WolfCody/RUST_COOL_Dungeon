@@ -98,3 +98,6 @@
 -keep class com.shatteredpixel.shatteredpixeldungeon.levels.TerrainMasks {
     native <methods>;
 }
+-keep class com.shatteredpixel.shatteredpixeldungeon.levels.features.Maze {
+    native <methods>;
+}

@@ -67,6 +67,27 @@ impl JavaRandom {
         }
     }
 
+    /// Resume after Java consumed a known number of calls to Random.next(bits).
+    /// Square the affine transition modulo 2^48 to skip even long streams in O(log n).
+    pub fn after_draws(seed: i64, mut draws: u64) -> Self {
+        let mut rng = Self::new(seed);
+        let (mut multiplier, mut increment) = (JAVA_MULTIPLIER, JAVA_ADDEND);
+        while draws != 0 {
+            if draws & 1 != 0 {
+                rng.seed = rng.seed.wrapping_mul(multiplier).wrapping_add(increment) & JAVA_MASK;
+            }
+            increment = increment.wrapping_mul(multiplier + 1) & JAVA_MASK;
+            multiplier = multiplier.wrapping_mul(multiplier) & JAVA_MASK;
+            draws >>= 1;
+        }
+        rng
+    }
+
+    /// A nonnegative argument to java.util.Random.setSeed that resumes this exact stream.
+    pub const fn resume_seed(&self) -> i64 {
+        (self.seed ^ JAVA_MULTIPLIER) as i64
+    }
+
     /// Advance the LCG and return the requested most-significant bits.
     ///
     /// This is the same state transition as `java.util.Random.next(bits)`.
@@ -375,6 +396,25 @@ pub fn weighted_index(weights: &[f32], mut draw_below: impl FnMut(f32) -> f32) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn batched_draws_match_scalar_draws_and_survive_multiple_handoffs() {
+        for seed in [0, 712, -1, i64::MIN, i64::MAX] {
+            let mut scalar = JavaRandom::new(seed);
+            for n in 0..=65536 {
+                if n < 128 || n % 513 == 0 || n == 65536 {
+                    let batch = JavaRandom::after_draws(seed, n);
+                    assert_eq!(scalar, batch);
+                    assert_eq!(JavaRandom::new(batch.resume_seed()), scalar);
+                }
+                scalar.next_i32();
+            }
+            assert_eq!(
+                JavaRandom::new(seed),
+                JavaRandom::after_draws(seed, 1 << 48)
+            );
+        }
+    }
 
     #[test]
     fn java_random_matches_openjdk_seed_zero_integer_sequence() {

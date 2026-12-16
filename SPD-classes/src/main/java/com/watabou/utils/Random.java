@@ -34,22 +34,71 @@ public class Random {
 	//we store a stack of random number generators, which may be seeded deliberately or randomly.
 	//top of the stack is what is currently being used to generate new numbers.
 	//the base generator is always created with no seed, and cannot be popped.
-	private static ArrayDeque<java.util.Random> generators;
+	private static ArrayDeque<CampaignStream> generators;
+
+	// Count primitive draws, including nextInt rejections, nextLong's two draws
+	// and Collections.shuffle. The underlying generator is still java.util.Random.
+	private static final class CampaignStream extends java.util.Random {
+		private static final long serialVersionUID = 1L;
+		private long origin, draws;
+		private boolean known;
+
+		CampaignStream() {
+			// Random() seeds itself. If the platform bypasses setSeed in the
+			// constructor, its unseeded stream will use the Java fallback.
+			super();
+		}
+
+		CampaignStream(long seed) {
+			super(seed);
+			origin = seed;
+			known = true;
+		}
+
+		@Override public synchronized void setSeed(long seed) {
+			super.setSeed(seed);
+			origin = seed;
+			draws = 0;
+			known = true;
+		}
+
+		@Override protected int next(int bits) {
+			draws++;
+			return super.next(bits);
+		}
+	}
+
+	@FunctionalInterface
+	public interface NativeBatch {
+		// Return a seed for Random.setSeed, or -1 to decline without consuming draws.
+		long run(long origin, long draws);
+	}
+
+	/** Hold the stack lock through one native operation. No Java RNG callbacks inside it. */
+	public static synchronized boolean runNativeBatch(NativeBatch batch) {
+		CampaignStream stream = generators.peekFirst();
+		if (!stream.known) return false;
+		long nextSeed = batch.run(stream.origin, stream.draws);
+		if (nextSeed < 0) return false;
+		stream.setSeed(nextSeed);
+		return true;
+	}
+
 	static {
 		resetGenerators();
 	}
 
 	public static synchronized void resetGenerators(){
 		generators = new ArrayDeque<>();
-		generators.push(new java.util.Random());
+		generators.push(new CampaignStream());
 	}
 
 	public static synchronized void pushGenerator(){
-		generators.push( new java.util.Random() );
+		generators.push( new CampaignStream() );
 	}
 
 	public static synchronized void pushGenerator( long seed ){
-		generators.push( new java.util.Random( scrambleSeed(seed) ) );
+		generators.push( new CampaignStream( scrambleSeed(seed) ) );
 	}
 
 	//scrambles a given seed, this helps eliminate patterns between the outputs of similar seeds

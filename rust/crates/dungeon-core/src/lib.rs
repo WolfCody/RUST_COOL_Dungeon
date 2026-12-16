@@ -30,6 +30,7 @@ pub mod hero_combat;
 pub mod hit_resolution;
 pub mod inventory;
 pub mod math;
+pub mod maze;
 pub mod mob_ai;
 pub mod mob_ai_behavior;
 pub mod movement;

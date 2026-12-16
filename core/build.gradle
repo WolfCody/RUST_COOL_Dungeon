@@ -37,3 +37,11 @@ tasks.register('testTerrainMasks', JavaExec) {
     def nativeDir = System.getenv('CARGO_TARGET_DIR') ?: rootProject.file('rust/target')
     jvmArgs '-Xcheck:jni', "-Djava.library.path=${nativeDir}/debug"
 }
+
+tasks.register('testMazeParity', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.shatteredpixel.shatteredpixeldungeon.levels.features.MazeParityTest'
+    def nativeDir = System.getenv('CARGO_TARGET_DIR') ?: rootProject.file('rust/target')
+    jvmArgs '-Xcheck:jni', "-Djava.library.path=${nativeDir}/debug"
+}

@@ -12,6 +12,7 @@ mod regular_builder_jni;
 
 mod game_mode;
 mod grocery;
+mod maze_jni;
 mod patch_jni;
 mod prison_boss_jni;
 mod room_placement_jni;
