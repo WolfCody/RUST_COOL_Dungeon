@@ -302,14 +302,49 @@ const OUTPUT_FLOATS: usize = DEBRIS_START
 const REALTIME_STATUS_FLOATS: usize = 5;
 const EXTENDED_OUTPUT_FLOATS: usize = OUTPUT_FLOATS + REALTIME_STATUS_FLOATS;
 const LULLABY_OUTPUT_FLOATS: usize = EXTENDED_OUTPUT_FLOATS + 2;
+const SCANNER_OUTPUT_FLOATS: usize = LULLABY_OUTPUT_FLOATS + 1 + MAX_RENDERED_ENEMIES;
 
 fn valid_output_len(len: usize) -> bool {
-    len == OUTPUT_FLOATS || len == EXTENDED_OUTPUT_FLOATS || len == LULLABY_OUTPUT_FLOATS
+    len == OUTPUT_FLOATS
+        || len == EXTENDED_OUTPUT_FLOATS
+        || len == LULLABY_OUTPUT_FLOATS
+        || len == SCANNER_OUTPUT_FLOATS
 }
 
-fn realtime_status_timers(runtime: &FpsRuntime) -> [f32; REALTIME_STATUS_FLOATS] {
+fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; SCANNER_OUTPUT_FLOATS - OUTPUT_FLOATS] {
     use dungeon_fps::status_effects::StatusKind;
-    StatusKind::ALL.map(|kind| runtime.player_realtime_status().remaining_seconds(kind))
+    let mut tail = [0.0; SCANNER_OUTPUT_FLOATS - OUTPUT_FLOATS];
+    tail[..REALTIME_STATUS_FLOATS].copy_from_slice(&StatusKind::ALL.map(|kind| {
+        session
+            .runtime
+            .player_realtime_status()
+            .remaining_seconds(kind)
+    }));
+    tail[REALTIME_STATUS_FLOATS..REALTIME_STATUS_FLOATS + 2]
+        .copy_from_slice(&session.runtime.lullaby_timers());
+    tail[REALTIME_STATUS_FLOATS + 2] = session.runtime.scanner_remaining();
+    if let Some(frame) = &session.last_frame {
+        for (index, (unit, contact)) in session
+            .runtime
+            .enemies()
+            .iter()
+            .zip(&frame.enemies)
+            .take(MAX_RENDERED_ENEMIES)
+            .enumerate()
+        {
+            if unit.id() != contact.enemy_id || !unit.health().vitals().is_alive() {
+                continue;
+            }
+            tail[REALTIME_STATUS_FLOATS + 3 + index] = if contact.visible {
+                1.0
+            } else if contact.scanned && session.runtime.scanner_remaining() > 0.0 {
+                2.0
+            } else {
+                0.0
+            };
+        }
+    }
+    tail
 }
 
 // Append the marks after the live debris, preserving every existing JNI offset.
@@ -5307,31 +5342,19 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         return -1;
     };
     copied_floats += count;
-    if output_len >= EXTENDED_OUTPUT_FLOATS {
+    if output_len > OUTPUT_FLOATS {
+        let tail_len = output_len - OUTPUT_FLOATS;
         if env
             .set_float_array_region(
                 &output,
                 OUTPUT_FLOATS as jint,
-                &realtime_status_timers(&session.runtime),
+                &effect_hud_tail(session)[..tail_len],
             )
             .is_err()
         {
             return -1;
         }
-        copied_floats += REALTIME_STATUS_FLOATS;
-    }
-    if output_len == LULLABY_OUTPUT_FLOATS {
-        if env
-            .set_float_array_region(
-                &output,
-                EXTENDED_OUTPUT_FLOATS as jint,
-                &session.runtime.lullaby_timers(),
-            )
-            .is_err()
-        {
-            return -1;
-        }
-        copied_floats += 2;
+        copied_floats += tail_len;
     }
     let version = session.door_panel_version();
     if let Some(start) = started {
@@ -5571,23 +5594,12 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     if copied.is_err() {
         return 0;
     }
-    if output_len >= EXTENDED_OUTPUT_FLOATS
-        && env
-            .set_float_array_region(
-                &output,
-                OUTPUT_FLOATS as jint,
-                &realtime_status_timers(&session.runtime),
-            )
-            .is_err()
-    {
-        return 0;
-    }
-    if output_len == LULLABY_OUTPUT_FLOATS {
+    if output_len > OUTPUT_FLOATS {
         return env
             .set_float_array_region(
                 &output,
-                EXTENDED_OUTPUT_FLOATS as jint,
-                &session.runtime.lullaby_timers(),
+                OUTPUT_FLOATS as jint,
+                &effect_hud_tail(session)[..output_len - OUTPUT_FLOATS],
             )
             .is_ok() as jboolean;
     }
@@ -6940,6 +6952,8 @@ mod tests {
         assert_eq!(EXTENDED_OUTPUT_FLOATS - OUTPUT_FLOATS, 5);
         assert!(valid_output_len(LULLABY_OUTPUT_FLOATS));
         assert!(!valid_output_len(EXTENDED_OUTPUT_FLOATS + 1));
+        assert!(valid_output_len(SCANNER_OUTPUT_FLOATS));
+        assert!(!valid_output_len(SCANNER_OUTPUT_FLOATS - 1));
     }
 
     #[test]
