@@ -570,6 +570,12 @@ impl FpsRuntime {
         self.rune_fx
     }
 
+    /// The viewmodel's hands are occupied until the fixed-step animation ends.
+    /// A committed inventory receipt alone does not keep the hands occupied.
+    pub const fn hands_busy(&self) -> bool {
+        self.rune_fx.is_some() || self.drink_fx.is_some()
+    }
+
     /// Experimental tavern status, bounded to the two supported drink strengths.
     pub fn set_tavern_impairment(&mut self, strength: u8) {
         self.tavern_impairment = strength.min(2);
@@ -730,8 +736,7 @@ impl FpsRuntime {
         book: IdentificationBook,
         entries: &[Entry],
     ) -> Result<(), UseError> {
-        if self.pending_scroll.is_some() || self.drink_fx.is_some() || self.scroll_receipt.is_some()
-        {
+        if self.pending_scroll.is_some() || self.hands_busy() || self.scroll_receipt.is_some() {
             return Err(UseError::CastBusy);
         }
         self.consumable_catalog = Some(Catalog::bind(&mut self.tactical_slot, book, entries)?);
@@ -766,8 +771,7 @@ impl FpsRuntime {
         if !self.player_health.vitals().is_alive() {
             return Err(UseError::Dead);
         }
-        if self.pending_scroll.is_some() || self.drink_fx.is_some() || self.scroll_receipt.is_some()
-        {
+        if self.pending_scroll.is_some() || self.hands_busy() || self.scroll_receipt.is_some() {
             return Err(UseError::CastBusy);
         }
         let mut slot = self.tactical_slot;
@@ -932,6 +936,8 @@ impl FpsRuntime {
             || self.drink_fx.is_some()
             || self.pending_scroll.is_some()
             || self.scroll_receipt.is_some()
+            || self.weapon.is_reloading()
+            || self.berserk.is_some()
         {
             return Err(UseError::CastBusy);
         }
@@ -1156,7 +1162,7 @@ impl FpsRuntime {
 
     /// Start a reload; ammunition transfers only when the reload timer elapses.
     pub fn start_reload(&mut self) -> Result<(), WeaponError> {
-        if self.drink_fx.is_some() {
+        if self.hands_busy() {
             return Err(WeaponError::AlreadyReloading);
         }
         if self.berserk.is_some() {
@@ -1300,7 +1306,7 @@ impl FpsRuntime {
         query: &mut dyn FnMut(AimRay) -> Result<Option<f32>, HitscanError>,
     ) -> Result<FpsRuntimeFrame, FpsRuntimeError> {
         let mut rune_cast_marker = false;
-        let drink_active = self.drink_fx.is_some();
+        let hands_busy = self.hands_busy();
         if !self.player_health.vitals().is_alive() {
             self.cancel_uncommitted_cast();
         } else if let Some(fx) = &mut self.rune_fx {
@@ -1377,7 +1383,7 @@ impl FpsRuntime {
         // temporary player-shot target list on non-firing ticks.
         let hitboxes = &mut buffers.hitboxes;
         hitboxes.clear();
-        if self.berserk.is_none() && input.weapon.trigger_held && !drink_active {
+        if self.berserk.is_none() && input.weapon.trigger_held && !hands_busy {
             hitboxes.extend(
                 self.enemies
                     .iter()
@@ -1403,7 +1409,7 @@ impl FpsRuntime {
                 &mut self.weapon,
                 input.delta_seconds,
                 WeaponInput {
-                    trigger_held: input.weapon.trigger_held && !drink_active,
+                    trigger_held: input.weapon.trigger_held && !hands_busy,
                 },
                 aim_ray,
                 hitboxes,
@@ -1641,7 +1647,12 @@ impl FpsRuntime {
         if self.player_health.vitals().hp() < player_hp_before_step {
             self.parry.break_streak();
         }
-        self.advance_parry(input, collision, damage)?;
+        if hands_busy {
+            // A queued press from before the cast must not execute afterwards.
+            self.parry = parry::Parry::default();
+        } else {
+            self.advance_parry(input, collision, damage)?;
+        }
         // A visible, living enemy broadcasts its position to nearby allies.
         // Pick the closest valid spotter with an ID tie-break so this remains
         // deterministic even if the host sends perception entries reordered.
@@ -2155,6 +2166,53 @@ mod tests {
             player_defense_roll_multiplier: 1.0,
             enemy_attack_roll_multipliers: &[],
         }
+    }
+
+    #[test]
+    fn scroll_animation_exclusively_owns_hands_even_after_receipt() {
+        use crate::tactical_slot::{Item, ItemKind};
+        let mut game = runtime(Vec2::new(18.0, 18.0));
+        let book = IdentificationBook::seeded(71);
+        let appearance = book
+            .appearance(Identity {
+                family: Family::Scroll,
+                code: 10,
+            })
+            .unwrap();
+        game.bind_consumables(
+            book,
+            &[Entry {
+                item: Item {
+                    id: 40,
+                    kind: ItemKind::Scroll,
+                    count: 2,
+                },
+                appearance,
+            }],
+        )
+        .unwrap();
+        let token = game.start_scroll(None, 9).unwrap();
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let magazine = game.weapon().magazine();
+        while game.hands_busy() {
+            assert!(game.start_reload().is_err());
+            game.press_parry();
+            let frame = game.step(input(STEP, true, &[], None), collision).unwrap();
+            assert!(frame.weapon.shot.is_none());
+            assert!(game.parry_event().is_none());
+            if frame.rune_cast_marker {
+                assert!(game.acknowledge_scroll_receipt(token));
+            }
+        }
+        assert_eq!(game.weapon().magazine(), magazine);
+        assert!(game
+            .step(input(STEP, true, &[], None), collision)
+            .unwrap()
+            .weapon
+            .shot
+            .is_some());
+        assert_eq!(game.weapon().magazine(), magazine - 1);
     }
 
     #[test]

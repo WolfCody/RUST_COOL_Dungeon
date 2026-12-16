@@ -95,7 +95,7 @@ impl FpsRuntime {
 
     /// Queue one touch edge. Multiple presses before a fixed tick coalesce.
     pub fn press_parry(&mut self) {
-        if self.player_health.vitals().is_alive() {
+        if self.player_health.vitals().is_alive() && !self.hands_busy() {
             self.parry.pending = true;
         }
     }

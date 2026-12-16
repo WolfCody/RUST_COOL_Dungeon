@@ -1372,7 +1372,7 @@ impl AndroidFpsSession {
     }
 
     fn switch_weapon(&mut self) {
-        if self.runtime.drink_fx().is_some() {
+        if self.runtime.hands_busy() {
             return;
         }
         let previous_events = self.frame_event_flags;
@@ -1383,7 +1383,7 @@ impl AndroidFpsSession {
     }
 
     fn select_weapon(&mut self, kind: ViewmodelKind) {
-        if kind == self.active_weapon || self.runtime.drink_fx().is_some() {
+        if kind == self.active_weapon || self.runtime.hands_busy() {
             return;
         }
         if let Some(slot) = self.weapon_slots.get_mut(self.active_weapon as usize) {
@@ -2611,7 +2611,10 @@ impl AndroidFpsSession {
             let controller = self.runtime.player_controller();
             let was_grounded = controller.grounded();
             let riding = self.ride.is_some();
-            let trigger_held = !riding && controls.trigger_held && !controller.falling_into_chasm();
+            let trigger_held = !riding
+                && controls.trigger_held
+                && !controller.falling_into_chasm()
+                && !self.runtime.hands_busy();
             let jump_pressed = mem::take(&mut self.pending_jump)
                 && self.runtime.player_health().vitals().is_alive();
             // Capture the pose before this tick; after catch-up, this is the
@@ -6138,7 +6141,11 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     let Ok(session) = get_session_mut(&mut guard, handle) else {
         return 0;
     };
-    if !session.live || session.runtime.bind_consumables(book, &[source]).is_err() {
+    if !session.live
+        || session.throw_busy()
+        || session.runtime.hands_busy()
+        || session.runtime.bind_consumables(book, &[source]).is_err()
+    {
         return 0;
     }
     let Ok(receipt) = session
@@ -6180,7 +6187,13 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     let Ok(session) = get_session_mut(&mut guard, handle) else {
         return 0;
     };
-    if !session.live {
+    if !session.live
+        || session.throw_busy()
+        || session.runtime.hands_busy()
+        || session.ride.is_some()
+        || session.surface_vehicle.is_some()
+        || session.runtime.player_controller().falling_into_chasm()
+    {
         return 0;
     }
     if family == 2 {

@@ -181,6 +181,7 @@ impl AndroidFpsSession {
             || self.expedition.lift.is_some()
             || self.surface_vehicle.is_some()
             || player.falling_into_chasm()
+            || self.runtime.hands_busy()
             || !self.runtime.player_health().vitals().is_alive()
             || (potion.is_none() && throwable::model().is_empty())
         {
