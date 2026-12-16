@@ -1432,15 +1432,19 @@ impl FpsRuntime {
         words
     }
 
+    pub const fn accepts_player_effect_snapshot_words(len: usize) -> bool {
+        let status_len = crate::status_effects::STATUS_SNAPSHOT_WORDS;
+        len == status_len
+            || len == status_len + 1
+            || len == Self::POTION_EFFECT_SNAPSHOT_WORDS
+            || len == Self::BLINDNESS_EFFECT_SNAPSHOT_WORDS
+            || len == Self::PLAYER_EFFECT_SNAPSHOT_WORDS
+    }
+
     pub fn restore_player_effect_snapshot(&mut self, words: &[u64]) -> Result<(), StatusError> {
         let status_len = crate::status_effects::STATUS_SNAPSHOT_WORDS;
         let len = words.len();
-        if len != status_len
-            && len != status_len + 1
-            && len != Self::POTION_EFFECT_SNAPSHOT_WORDS
-            && len != Self::BLINDNESS_EFFECT_SNAPSHOT_WORDS
-            && len != Self::PLAYER_EFFECT_SNAPSHOT_WORDS
-        {
+        if !Self::accepts_player_effect_snapshot_words(len) {
             return Err(StatusError::InvalidSnapshot);
         }
         let lullaby = if len > status_len {

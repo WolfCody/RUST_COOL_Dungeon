@@ -471,7 +471,8 @@ public final class RustFpsBridge implements AutoCloseable {
     }
 
     public static final int LEGACY_REALTIME_STATUS_WORDS = 21;
-    public static final int REALTIME_STATUS_WORDS = LEGACY_REALTIME_STATUS_WORDS + 1 + 5;
+    // Original status, lullaby, five potion timers, blindness, two recharge words.
+    public static final int REALTIME_STATUS_WORDS = LEGACY_REALTIME_STATUS_WORDS + 1 + 5 + 1 + 2;
 
     public long[] realtimeStatus() {
         requireOpen();
@@ -481,10 +482,7 @@ public final class RustFpsBridge implements AutoCloseable {
 
     public boolean restoreRealtimeStatus(long[] words) {
         requireOpen();
-        return words != null && (words.length == REALTIME_STATUS_WORDS
-                || words.length == LEGACY_REALTIME_STATUS_WORDS + 1
-                || words.length == LEGACY_REALTIME_STATUS_WORDS)
-                && nativeRealtimeStatus(handle, words, true);
+        return words != null && nativeRealtimeStatus(handle, words, true);
     }
 
     public void syncPotionVitals(int hp, int maxHp) {

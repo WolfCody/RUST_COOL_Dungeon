@@ -86,8 +86,15 @@ public final class FpsPotionCatalogTest {
             check(Dungeon.hero.STR == beforeStr + 1, "strength not persisted exactly once");
             check(Dungeon.hero.lvl == beforeLevel + 1, "XP potion did not give exactly one level");
             check(bridge.state()[RustFpsBridge.POTION_VISION_SECONDS] > 0f, "vision HUD timer missing");
-            check(bridge.realtimeStatus().length == RustFpsBridge.REALTIME_STATUS_WORDS,
+            long[] effects = bridge.realtimeStatus();
+            check(effects != null && effects.length == RustFpsBridge.REALTIME_STATUS_WORDS,
                     "extended save packet missing");
+            for (int words : new int[]{21, 22, 27, 28, effects.length}) {
+                check(bridge.restoreRealtimeStatus(java.util.Arrays.copyOf(effects, words)),
+                        "rejected legacy save prefix length " + words);
+            }
+            check(!bridge.restoreRealtimeStatus(java.util.Arrays.copyOf(effects, 29)),
+                    "accepted partial wand recharge payload");
             int previousThrow = 0;
             for (Potion vial : new Potion[]{new PotionOfParalyticGas(), new PotionOfPurity()}) {
                 int flight = bridge.reservePotionThrow(Potion.fpsMapping(), Scroll.fpsMapping(),

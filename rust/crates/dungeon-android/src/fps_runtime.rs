@@ -6827,14 +6827,11 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     words: JLongArray<'_>,
     restore: jboolean,
 ) -> jboolean {
-    use dungeon_fps::status_effects::STATUS_SNAPSHOT_WORDS;
     let Ok(len) = env.get_array_length(&words) else {
         return 0;
     };
     let len = len as usize;
-    if len != FpsRuntime::PLAYER_EFFECT_SNAPSHOT_WORDS
-        && (restore == 0 || (len != STATUS_SNAPSHOT_WORDS && len != STATUS_SNAPSHOT_WORDS + 1))
-    {
+    if !FpsRuntime::accepts_player_effect_snapshot_words(len) {
         return 0;
     }
     let mut guard = sessions();
