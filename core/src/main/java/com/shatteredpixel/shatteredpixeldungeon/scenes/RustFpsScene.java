@@ -868,6 +868,7 @@ public final class RustFpsScene extends PixelScene {
                 owner.receivedThrowPack();
             }
             throwStack = owner.belongings.getItem(F1.class);
+            refreshTacticalItems();
         }
         if (liftPassenger != null) {
             if (liftPassenger == Dungeon.hero && live && Dungeon.branch == 0
@@ -1069,6 +1070,8 @@ public final class RustFpsScene extends PixelScene {
 
     // FPS-only reserved wheel position; never changes the six saved 2D slots.
     private static final int FIELD_THROW_SLOT = 7;
+    private final Item[] tacticalItems = new Item[8];
+    private final Item[] tacticalScratch = new Item[8];
 
     private boolean isTacticalQuickItem(Item item) {
         return item != null && item.quantity() > 0
@@ -1076,10 +1079,40 @@ public final class RustFpsScene extends PixelScene {
     }
 
     private Item tacticalItemAt(int slot) {
-        if (slot >= 0 && slot < QuickSlot.SIZE) return Dungeon.quickslot.getItem(slot);
-        if (slot == FIELD_THROW_SLOT && throwStack != null && throwStack.quantity() > 0
-                && Dungeon.quickslot.getSlot(throwStack) < 0) return throwStack;
-        return null;
+        return slot >= 0 && slot < tacticalItems.length ? tacticalItems[slot] : null;
+    }
+
+    // The campaign owns Item references. Cache only presentation membership;
+    // Rust still owns gesture decisions and all consumption/effects.
+    private void refreshTacticalItems() {
+        if (!live || redMoon || Dungeon.hero == null || Dungeon.hero.belongings == null) return;
+        Item selected = tacticalItemAt(tacticalQuickSelection);
+        java.util.Arrays.fill(tacticalScratch, null);
+        for (int i = 0; i < Math.min(QuickSlot.SIZE, FIELD_THROW_SLOT); i++) {
+            Item item = Dungeon.quickslot.getItem(i);
+            if (isTacticalQuickItem(item) && isCampaignItemOwned(item)) tacticalScratch[i] = item;
+        }
+        if (isTacticalQuickItem(throwStack)
+                && FpsWheelInventory.indexOf(tacticalScratch, throwStack) < 0
+                && isCampaignItemOwned(throwStack)) tacticalScratch[FIELD_THROW_SLOT] = throwStack;
+        // Keep unassigned items stable when a pickup changes the backpack order.
+        for (int i = 0; i < tacticalItems.length; i++) {
+            Item item = tacticalItems[i];
+            if (isTacticalQuickItem(item) && !(item instanceof F1) && isCampaignItemOwned(item)) {
+                FpsWheelInventory.retain(tacticalScratch, i, item);
+            }
+        }
+        for (Item item : Dungeon.hero.belongings.backpack) {
+            if (tacticalFamily(item) >= 0 && isTacticalQuickItem(item)) {
+                if (!FpsWheelInventory.offer(tacticalScratch, item)) break;
+            }
+        }
+        if (FpsWheelInventory.same(tacticalItems, tacticalScratch)) return;
+        System.arraycopy(tacticalScratch, 0, tacticalItems, 0, tacticalItems.length);
+        tacticalQuickSelection = FpsWheelInventory.indexOf(tacticalItems, selected);
+        // A pickup must never move a wheel target underneath a held finger.
+        if (touchInput != null) touchInput.closeTacticalWheel();
+        else tacticalWheelOpen = false;
     }
 
     private int tacticalQuickMask() {
@@ -1125,8 +1158,9 @@ public final class RustFpsScene extends PixelScene {
             else requestPotionThrow(item);
         } else if (decision >= 8 && decision < 16) {
             tacticalQuickSelection = decision - 8;
-            if (tacticalQuickSelection == FIELD_THROW_SLOT) requestFieldThrow();
-            else useFpsQuickSlot(tacticalQuickSelection);
+            Item item = tacticalItemAt(tacticalQuickSelection);
+            if (item instanceof F1) requestFieldThrow();
+            else if (item != null) useTacticalItem(item);
         } else if (decision >= 0 && decision < 8) {
             tacticalQuickSelection = decision;
         }
@@ -1207,6 +1241,7 @@ public final class RustFpsScene extends PixelScene {
         if (item.quantity() > 1) item.quantity(item.quantity() - 1);
         else item.detach(Dungeon.hero.belongings.backpack);
         Item.updateQuickslot();
+        refreshTacticalItems();
     }
 
     /** UI only forwards the owned item and saved appearance; Rust resolves effects. */
@@ -1861,6 +1896,7 @@ public final class RustFpsScene extends PixelScene {
             return;
         }
         throwStack = Dungeon.hero.belongings.getItem(F1.class);
+        refreshTacticalItems();
         int[] tileTypes = activeLevelSnapshot.captureCurrentTileTypes();
         boolean[] solid = activeLevelSnapshot.captureCurrentSolid();
         boolean[][] ballisticaFlags = activeLevelSnapshot.captureCurrentBallisticaFlags();
@@ -2494,6 +2530,7 @@ public final class RustFpsScene extends PixelScene {
         }
         Dungeon.quickslot.setSlot(slot, item);
         Item.updateQuickslot();
+        refreshTacticalItems();
         assigningQuickSlotItem = null;
         backpackStatus = "ASSIGNED TO QUICK SLOT " + (slot + 1);
         showFpsHudFeedback(backpackStatus);
@@ -2930,6 +2967,7 @@ public final class RustFpsScene extends PixelScene {
                 spent.collect(pack);
             }
         }
+        refreshTacticalItems();
     }
 
     private void requestFieldThrow() {
@@ -2963,6 +3001,7 @@ public final class RustFpsScene extends PixelScene {
             if (!bridge.confirmThrow(token, spent != null) && spent != null) spent.collect(pack);
         }
         throwStack = owner.belongings.getItem(F1.class);
+        refreshTacticalItems();
     }
 
     private void leaveMode() {

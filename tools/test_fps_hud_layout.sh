@@ -8,6 +8,7 @@ trap 'rm -rf "$work"' EXIT
 javac --release 11 -d "$work" \
   "$repo/core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/scenes/FpsHudLayout.java" \
   "$repo/core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/scenes/FpsFireInput.java" \
+  "$repo/core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/scenes/FpsWheelInventory.java" \
   "$repo/core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/utils/TownJukeboxMix.java" \
   "$repo/core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/scenes/FpsHudText.java" \
   "$repo/tools/FpsHudTextTest.java" \
