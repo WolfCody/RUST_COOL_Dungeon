@@ -138,7 +138,10 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int POTION_CONFUSION_SECONDS = POTION_PURITY_SECONDS + 1;
     public static final int RAGE_DAMAGE_SOURCE_START = POTION_CONFUSION_SECONDS + 1;
     public static final int EXOTIC_STAMINA_SECONDS = RAGE_DAMAGE_SOURCE_START + MAX_ENEMIES;
-    public static final int STATE_FLOATS = EXOTIC_STAMINA_SECONDS + 1;
+    public static final int MIRROR_START = EXOTIC_STAMINA_SECONDS + 1;
+    public static final int MIRROR_STRIDE = 4;
+    public static final int MIRROR_COUNT = 2;
+    public static final int STATE_FLOATS = MIRROR_START + MIRROR_COUNT * MIRROR_STRIDE;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;

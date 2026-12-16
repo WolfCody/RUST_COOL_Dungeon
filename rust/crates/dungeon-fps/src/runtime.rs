@@ -566,6 +566,7 @@ pub struct FpsRuntime {
     rune_fx: Option<RuneFx>,
     lullaby: Lullaby,
     scanner_remaining: f64,
+    mirrors: [Option<crate::mirror::Image>; crate::mirror::COUNT],
     player_blindness_remaining: f32,
     potion_timers: [f64; PotionTimer::COUNT],
     wand_recharge: WandRecharge,
@@ -611,6 +612,7 @@ impl FpsRuntime {
             rune_fx: self.rune_fx,
             lullaby: self.lullaby,
             scanner_remaining: self.scanner_remaining,
+            mirrors: self.mirrors,
             player_blindness_remaining: self.player_blindness_remaining,
             potion_timers: self.potion_timers,
             wand_recharge: self.wand_recharge,
@@ -668,6 +670,7 @@ impl FpsRuntime {
             rune_fx: None,
             lullaby: Lullaby::default(),
             scanner_remaining: 0.0,
+            mirrors: [None; crate::mirror::COUNT],
             player_blindness_remaining: 0.0,
             potion_timers: [0.0; PotionTimer::COUNT],
             wand_recharge: WandRecharge::default(),
@@ -871,6 +874,7 @@ impl FpsRuntime {
         if !self.player_health.vitals().is_alive() {
             self.lullaby.wake();
             self.scanner_remaining = 0.0;
+            self.mirrors.fill(None);
             self.player_blindness_remaining = 0.0;
             self.potion_timers.fill(0.0);
             self.exotic_stamina_remaining = 0.0;
@@ -1283,7 +1287,7 @@ impl FpsRuntime {
                     return Err(UseError::InvalidTarget);
                 }
             }
-            4..=10 if target.is_none() => {}
+            3..=10 if target.is_none() => {}
             _ => return Err(UseError::Unsupported),
         }
         let tint = if catalog.book.inspect(source).is_none() {
@@ -1373,11 +1377,78 @@ impl FpsRuntime {
         true
     }
 
+    pub fn mirror_render_positions(&self) -> [Option<Vec2>; crate::mirror::COUNT] {
+        self.mirrors.map(|slot| slot.map(|image| image.position))
+    }
+
+    fn update_mirrors(
+        &mut self,
+        delta: f32,
+        collision: GridCollision<'_>,
+        candidates: &mut Vec<crate::amok::Candidate>,
+        damage: &mut Vec<FpsDamageFeedback>,
+    ) -> Result<(), FpsRuntimeError> {
+        if self.mirrors.iter().all(Option::is_none) {
+            return Ok(());
+        }
+        candidates.clear();
+        candidates.extend(self.enemies.iter().map(|enemy| crate::amok::Candidate {
+            id: enemy.id(),
+            position: enemy.brain.position(),
+            alive: enemy.health.vitals().is_alive(),
+        }));
+        for index in 0..self.mirrors.len() {
+            let Some(mut image) = self.mirrors[index] else {
+                continue;
+            };
+            let target = image.tick(index, delta, candidates, collision, |position| {
+                !crate::mirror::overlaps(position, self.player.position())
+                    && candidates.iter().all(|enemy| {
+                        !enemy.alive || !crate::mirror::overlaps(position, enemy.position)
+                    })
+                    && self.mirrors.iter().enumerate().all(|(other, slot)| {
+                        other == index
+                            || slot.map_or(true, |mirror| {
+                                !crate::mirror::overlaps(mirror.position, position)
+                            })
+                    })
+            });
+            self.mirrors[index] = Some(image);
+            if let Some(target_id) = target {
+                // The ally's hit credits its caster as in the original campaign.
+                // Fixed low contact damage is intentionally independent of FPS guns.
+                self.apply_hostile_hit(
+                    FpsDamageEvent {
+                        source_id: self.player_id(),
+                        target_id,
+                        damage: 2,
+                        kind: FpsDamageKind::PlayerMelee,
+                    },
+                    damage,
+                )?;
+                if let Some(candidate) = candidates.iter_mut().find(|enemy| enemy.id == target_id) {
+                    candidate.alive = self
+                        .enemies
+                        .iter()
+                        .find(|enemy| enemy.id() == target_id)
+                        .is_some_and(|enemy| enemy.health.vitals().is_alive());
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn apply_hostile_hit(
         &mut self,
         event: FpsDamageEvent,
         damage: &mut Vec<FpsDamageFeedback>,
     ) -> Result<(), FpsRuntimeError> {
+        if let Some(index) = crate::mirror::slot(event.target_id) {
+            if event.damage != 0 {
+                self.mirrors[index] = None;
+            }
+            return Ok(());
+        }
         let Some(enemy) = self
             .enemies
             .iter_mut()
@@ -1504,7 +1575,20 @@ impl FpsRuntime {
         self.player_health
             .status_effects_mut()
             .clear(StatusKind::Invisibility);
-        if pending.identity.code == 4 {
+        if pending.identity.code == 3 {
+            crate::mirror::spawn(
+                self.player.position(),
+                collision,
+                pending.seed ^ pending.reservation.token,
+                |position| {
+                    self.enemies.iter().all(|enemy| {
+                        !enemy.health.vitals().is_alive()
+                            || !crate::mirror::overlaps(position, enemy.brain.position())
+                    })
+                },
+                &mut self.mirrors,
+            );
+        } else if pending.identity.code == 4 {
             self.wand_recharge.refresh();
         } else if pending.identity.code == 6 {
             self.lullaby.apply();
@@ -1936,6 +2020,7 @@ impl FpsRuntime {
         if !self.player_health.vitals().is_alive() {
             self.lullaby.wake();
             self.scanner_remaining = 0.0;
+            self.mirrors.fill(None);
             self.player_blindness_remaining = 0.0;
             self.potion_timers.fill(0.0);
             self.exotic_stamina_remaining = 0.0;
@@ -2238,6 +2323,21 @@ impl FpsRuntime {
                     }),
             );
         }
+        if has_projectiles {
+            hitboxes.extend(self.mirrors.iter().enumerate().filter_map(|(index, slot)| {
+                let image = slot.filter(|image| image.revealed)?;
+                Some(CylinderHitbox {
+                    target_id: crate::mirror::id(index),
+                    center: Vec3::new(
+                        image.position.x,
+                        image.position.y,
+                        collision.floor_height_at(image.position).unwrap_or(0.0) + 0.8,
+                    ),
+                    radius: crate::mirror::RADIUS,
+                    half_height: 0.68,
+                })
+            }));
+        }
         if has_projectiles && player_alive_before_projectiles {
             hitboxes.push(CylinderHitbox {
                 target_id: player_id,
@@ -2405,6 +2505,21 @@ impl FpsRuntime {
             None
         };
 
+        self.update_mirrors(
+            input.delta_seconds,
+            collision,
+            &mut buffers.amok_candidates,
+            damage,
+        )?;
+        let mirror_candidates = std::array::from_fn::<_, { crate::mirror::COUNT }, _>(|index| {
+            let image = self.mirrors[index].filter(|image| image.revealed);
+            crate::amok::Candidate {
+                id: crate::mirror::id(index),
+                position: image.map_or(Vec2::default(), |image| image.position),
+                alive: image.is_some(),
+            }
+        });
+        let has_visible_mirrors = mirror_candidates.iter().any(|candidate| candidate.alive);
         let amok_candidates = &mut buffers.amok_candidates;
         amok_candidates.clear();
         if self.enemies.iter().any(|enemy| enemy.amok.active()) {
@@ -2456,6 +2571,30 @@ impl FpsRuntime {
                     .or(player_shot_noise)
                     .or(player_footstep_noise),
             };
+            let rival = rival.or_else(|| {
+                if !has_visible_mirrors || !enemy.health.vitals().is_alive() {
+                    return None;
+                }
+                let source = crate::amok::Candidate {
+                    id: enemy.id(),
+                    position: enemy.brain.position(),
+                    alive: true,
+                };
+                let mut sight = enemy.brain.config().sight_range;
+                if enemy.blindness_remaining > 0.0 {
+                    sight = sight.min(BLIND_SIGHT_DISTANCE_SQUARED.sqrt());
+                }
+                if perception.player_visible && !enemy.amok.active() {
+                    sight = sight.min(
+                        Vec2::new(
+                            source.position.x - player_position.x,
+                            source.position.y - player_position.y,
+                        )
+                        .length(),
+                    );
+                }
+                crate::amok::target(source, sight, &mirror_candidates, collision)
+            });
             if let Some(rival) = rival {
                 perception.player_id = rival.id;
                 perception.player_position = rival.position;
@@ -2509,14 +2648,18 @@ impl FpsRuntime {
                 continue;
             }
             let rival = if attack.target_id != player_id {
-                let Some(rival) = self
-                    .enemies
-                    .iter()
-                    .find(|e| e.id() == attack.target_id && e.health.vitals().is_alive())
-                else {
+                let position = if let Some(index) = crate::mirror::slot(attack.target_id) {
+                    self.mirrors[index].map(|image| image.position)
+                } else {
+                    self.enemies
+                        .iter()
+                        .find(|e| e.id() == attack.target_id && e.health.vitals().is_alive())
+                        .map(|e| e.brain.position())
+                };
+                let Some(position) = position else {
                     continue;
                 };
-                Some(rival.brain.position())
+                Some(position)
             } else {
                 None
             };
@@ -2604,6 +2747,7 @@ impl FpsRuntime {
         if !self.player_health.vitals().is_alive() {
             self.lullaby.wake();
             self.scanner_remaining = 0.0;
+            self.mirrors.fill(None);
             self.player_blindness_remaining = 0.0;
             self.potion_timers.fill(0.0);
             self.exotic_stamina_remaining = 0.0;
@@ -3531,6 +3675,101 @@ mod tests {
             Vec2::new(11., 11.),
             1.
         ));
+    }
+
+    #[test]
+    fn mirror_cast_spawns_two_real_allies_whose_strike_draws_hostile_damage() {
+        use crate::tactical_slot::{Item, ItemKind};
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        for style in [
+            EnemyAttackStyle::Melee,
+            EnemyAttackStyle::MagicBolt,
+            EnemyAttackStyle::Projectile,
+        ] {
+            let mut game = runtime(Vec2::new(12.5, 14.5));
+            game.player
+                .sync_campaign_position(Vec2::new(2.5, 2.5))
+                .unwrap();
+            game.enemies[0].brain = EnemyBrain::new(
+                7,
+                Vec2::new(12.5, 14.5),
+                EnemyConfig {
+                    sight_range: 8.0,
+                    attack_range: 3.8,
+                    melee_range: if style == EnemyAttackStyle::Melee {
+                        1.0
+                    } else {
+                        0.35
+                    },
+                    attack_style: style,
+                    attack_windup_seconds: 0.02,
+                    attack_damage: 3,
+                    projectile_speed: 8.0,
+                    on_hit_status_effect: Some(EnemyStatusEffect::Cripple),
+                    ..EnemyConfig::default()
+                },
+            )
+            .unwrap();
+            let book = IdentificationBook::seeded(77);
+            let appearance = book
+                .appearance(Identity {
+                    family: Family::Scroll,
+                    code: 3,
+                })
+                .unwrap();
+            game.bind_consumables(
+                book,
+                &[Entry {
+                    item: Item {
+                        id: 62,
+                        kind: ItemKind::Scroll,
+                        count: 1,
+                    },
+                    appearance,
+                }],
+            )
+            .unwrap();
+            let token = game.start_scroll(None, 9).unwrap();
+            for _ in 0..53 {
+                game.step(input(STEP, false, &[], None), collision).unwrap();
+                assert_eq!(game.mirror_render_positions(), [None; 2]);
+            }
+            game.step(input(STEP, false, &[], None), collision).unwrap();
+            assert_eq!(game.scroll_receipt().unwrap().token, token);
+            assert!(game
+                .mirrors
+                .iter()
+                .all(|image| image.is_some_and(|image| !image.revealed)));
+            // Put one of the spawned allies into striking distance. Their other
+            // real spawn still occupies its original slot and must survive.
+            game.mirrors[0].as_mut().unwrap().position = Vec2::new(13.25, 14.5);
+            let enemy_hp = game.enemies[0].health.vitals().hp();
+            let hero_hp = game.player_health.vitals().hp();
+            for _ in 0..16 {
+                game.step(input(STEP, false, &[], None), collision).unwrap();
+                if game.enemies[0].health.vitals().hp() < enemy_hp {
+                    break;
+                }
+            }
+            assert_eq!(game.enemies[0].health.vitals().hp(), enemy_hp - 2);
+            assert!(game.mirrors[0].unwrap().revealed);
+            for _ in 0..180 {
+                game.step(input(STEP, false, &[], None), collision).unwrap();
+                if game.mirrors[0].is_none() {
+                    break;
+                }
+            }
+            assert!(
+                game.mirrors[0].is_none(),
+                "{style:?} attack did not hit the revealed ally"
+            );
+            assert!(game.mirrors[1].is_some());
+            assert_eq!(game.player_health.vitals().hp(), hero_hp);
+            assert!(!game
+                .player_status_effects
+                .is_active(EnemyStatusEffect::Cripple));
+        }
     }
 
     #[test]

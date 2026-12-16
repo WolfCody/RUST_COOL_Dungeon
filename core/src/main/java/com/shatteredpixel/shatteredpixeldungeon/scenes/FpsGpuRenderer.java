@@ -2352,6 +2352,24 @@ public final class FpsGpuRenderer implements AutoCloseable {
             }
         }
 
+        for (int i = 0; i < RustFpsBridge.MIRROR_COUNT; i++) {
+            int offset = RustFpsBridge.MIRROR_START + i * RustFpsBridge.MIRROR_STRIDE;
+            if (offset + 3 >= state.length || state[offset + 3] < 0.5f) continue;
+            FpsEnemySpriteCatalog.Sheet sheet = FpsEnemySpriteCatalog.mirrorImageSheet();
+            if (sheet == null) break;
+            EnemySpriteBatch batch = enemySpriteBatch(sheet);
+            int columns = Math.max(1, batch.texture.getWidth() / sheet.frameWidth);
+            int rows = Math.max(1, batch.texture.getHeight() / sheet.frameHeight);
+            int tier = Math.max(0, Math.min(rows - 1,
+                    com.shatteredpixel.shatteredpixeldungeon.Dungeon.hero.tier()));
+            float mx = state[offset], my = state[offset + 1];
+            float yaw = (float) Math.atan2(playerX - mx, playerY - my);
+            int frame = columns * tier + sheet.idleFrames[(int) (Math.max(0f, postTime)
+                    * sheet.idleFps) % sheet.idleFrames.length];
+            appendEnemySpriteBillboard(batch, sheet, frame, false, mx, my, state[offset + 2],
+                    (float) Math.cos(yaw), -(float) Math.sin(yaw));
+        }
+
         updateOpaqueBatch(builder, state);
         if (ratBillboardVertexCount > 0) {
             uploadVertices(ratBillboardMesh, ratBillboardVertices, ratBillboardVertexCount * 5);

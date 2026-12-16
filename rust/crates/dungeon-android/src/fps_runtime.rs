@@ -347,6 +347,7 @@ const BLINDNESS_OUTPUT_FLOATS: usize = PROXIMITY_OUTPUT_FLOATS + 1;
 const POTION_OUTPUT_FLOATS: usize = BLINDNESS_OUTPUT_FLOATS + 5;
 const RAGE_OUTPUT_FLOATS: usize = POTION_OUTPUT_FLOATS + MAX_RENDERED_ENEMIES;
 const EXOTIC_OUTPUT_FLOATS: usize = RAGE_OUTPUT_FLOATS + 1;
+const MIRROR_OUTPUT_FLOATS: usize = EXOTIC_OUTPUT_FLOATS + 2 * 4;
 
 fn nearby_secret_door(tiles: &[i32], width: usize, height: usize, pos: Vec2) -> Option<usize> {
     const SECRET_DOOR: i32 = 16; // Legacy campaign Terrain.SECRET_DOOR.
@@ -402,11 +403,12 @@ fn valid_output_len(len: usize) -> bool {
         || len == POTION_OUTPUT_FLOATS
         || len == RAGE_OUTPUT_FLOATS
         || len == EXOTIC_OUTPUT_FLOATS
+        || len == MIRROR_OUTPUT_FLOATS
 }
 
-fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; EXOTIC_OUTPUT_FLOATS - OUTPUT_FLOATS] {
+fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; MIRROR_OUTPUT_FLOATS - OUTPUT_FLOATS] {
     use dungeon_fps::status_effects::StatusKind;
-    let mut tail = [0.0; EXOTIC_OUTPUT_FLOATS - OUTPUT_FLOATS];
+    let mut tail = [0.0; MIRROR_OUTPUT_FLOATS - OUTPUT_FLOATS];
     tail[..REALTIME_STATUS_FLOATS].copy_from_slice(&StatusKind::ALL.map(|kind| {
         session
             .runtime
@@ -479,6 +481,18 @@ fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; EXOTIC_OUTPUT_FLOATS - 
         }
     }
     tail[RAGE_OUTPUT_FLOATS - OUTPUT_FLOATS] = session.runtime.exotic_stamina_remaining();
+    for (words, position) in tail[EXOTIC_OUTPUT_FLOATS - OUTPUT_FLOATS..]
+        .chunks_exact_mut(4)
+        .zip(session.runtime.mirror_render_positions())
+    {
+        if let Some(position) = position {
+            let height = session
+                .height_field
+                .floor_at(position.x, position.y)
+                .map_or(0.0, |sample| sample.height);
+            words.copy_from_slice(&[position.x, position.y, height, 1.0]);
+        }
+    }
     tail
 }
 

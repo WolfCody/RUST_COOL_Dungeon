@@ -19,6 +19,7 @@ pub mod enemy_alert;
 pub mod hitscan;
 pub mod hud_layout;
 pub mod identification;
+mod mirror;
 pub mod navigation;
 pub mod projectile;
 pub mod ray;

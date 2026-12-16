@@ -225,6 +225,13 @@ impl<'a> GridCollision<'a> {
             })
     }
 
+    pub(crate) fn safe_mirror_position(self, position: Vec2, from: Vec2, radius: f32) -> bool {
+        self.cell_at(position)
+            .is_some_and(|cell| self.teleport_landing(cell))
+            && self.can_traverse(from, position, radius)
+            && self.can_occupy(position, radius)
+    }
+
     fn teleport_landing(self, cell: usize) -> bool {
         self.teleport_walkable(cell)
             && self.teleport_policy.map_or(true, |p| {
