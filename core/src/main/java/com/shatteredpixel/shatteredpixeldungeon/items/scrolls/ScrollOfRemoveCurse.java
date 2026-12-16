@@ -99,7 +99,11 @@ public class ScrollOfRemoveCurse extends InventoryScroll {
 	}
 
 	public static boolean uncursable( Item item ){
-		if (item.isEquipped(Dungeon.hero) && Dungeon.hero.buff(Degrade.class) != null) {
+		return uncursable(Dungeon.hero, item, Dungeon.hero.buff(Degrade.class) != null);
+	}
+
+	public static boolean uncursable(Hero hero, Item item, boolean degraded) {
+		if (item.isEquipped(hero) && degraded) {
 			return true;
 		} if ((item instanceof EquipableItem || item instanceof Wand) && ((!item.isIdentified() && !item.cursedKnown) || item.cursed)){
 			return true;

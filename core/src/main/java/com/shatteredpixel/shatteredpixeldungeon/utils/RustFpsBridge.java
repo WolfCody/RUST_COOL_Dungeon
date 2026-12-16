@@ -508,6 +508,15 @@ public final class RustFpsBridge implements AutoCloseable {
         return nativeTacticalScroll(handle, token, action);
     }
 
+    /** Acknowledge an applied Remove Curse and keep the current frame state coherent. */
+    public void confirmCampaignCleanse(long token) {
+        if (tacticalScroll(token, 10) == 1) {
+            state[STATUS_DEGRADE_SECONDS] = 0f;
+        } else {
+            tacticalScroll(token, 1);
+        }
+    }
+
     public static final int LEGACY_REALTIME_STATUS_WORDS = 21;
     // Original status, lullaby, potion timers, blindness, wand recharge, stamina and aquatic budget.
     public static final int ARTIFACT_RECHARGE_START = LEGACY_REALTIME_STATUS_WORDS + 1 + 5 + 1 + 2 + 1 + 2;
