@@ -1474,13 +1474,16 @@ public final class RustFpsScene extends PixelScene {
         if (status == 1) {
             boolean drink = tacticalScrollSource instanceof Potion;
             int identity = bridge.tacticalScroll(tacticalScrollToken, drink ? 3 : 4);
-            if (!drink && tacticalScrollTarget != null && !FpsScrollCampaignEffects.apply(identity,
-                    Dungeon.hero, (Scroll) tacticalScrollSource, tacticalScrollTarget)) {
+            if (!drink && tacticalScrollTarget != null
+                    && !runCampaignGearMutationWithoutTurn(Dungeon.hero,
+                            () -> FpsScrollCampaignEffects.apply(identity, Dungeon.hero,
+                                    (Scroll) tacticalScrollSource, tacticalScrollTarget))) {
                 bridge.tacticalScroll(tacticalScrollToken, 1);
                 showFpsHudFeedback("NO EFFECT / SCROLL RETAINED");
                 clearTacticalScroll();
                 return;
             }
+            if (tacticalScrollTarget != null) refreshTacticalCampaignWorld = true;
             if (tacticalSpiritTarget != null) {
                 if (identity != 3 || !((ScrollOfRemoveCurse)
                         tacticalScrollSource).cleanseSpiritForFps(Dungeon.hero, tacticalSpiritTarget)) {

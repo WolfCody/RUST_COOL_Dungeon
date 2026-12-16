@@ -20,7 +20,7 @@ final class FpsScrollCampaignEffects {
         if (source instanceof ScrollOfIdentify) return !target.isIdentified();
         if (source instanceof ScrollOfRemoveCurse) return ScrollOfRemoveCurse.uncursable(target);
         if (source instanceof ScrollOfTransmutation) {
-            return ((ScrollOfTransmutation) source).canTransmuteCarriedForFps(hero, target);
+            return ((ScrollOfTransmutation) source).canTransmuteForFps(hero, target);
         }
         return false;
     }
@@ -43,7 +43,7 @@ final class FpsScrollCampaignEffects {
                 return true;
             case 12:
                 return source instanceof ScrollOfTransmutation
-                        && ((ScrollOfTransmutation) source).transmuteCarriedForFps(hero, target);
+                        && ((ScrollOfTransmutation) source).transmuteForFps(hero, target);
             default:
                 return false;
         }

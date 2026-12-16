@@ -112,6 +112,18 @@ public final class FpsTargetedScrollTest {
                 if (i == 2) check(sword.isIdentified(), "missing full gear identification");
                 if (i == 3) check(!pack.contains(potion), "missing transmutation of carried item");
             }
+            ScrollOfTransmutation equippedScroll = new ScrollOfTransmutation();
+            check(equippedScroll.collect(pack), "missing equipped transmutation scroll");
+            sword.detach(pack);
+            Dungeon.hero.belongings.weapon = sword;
+            use.invoke(scene, equippedScroll);
+            use.invoke(scene, sword);
+            check(token.getLong(scene) > 0, "could not target equipped weapon");
+            for (int n = 0; n < 32; n++) { step(bridge); finish.invoke(scene); }
+            check(!pack.contains(equippedScroll) && Dungeon.hero.belongings.weapon != null
+                            && Dungeon.hero.belongings.weapon != sword
+                            && Dungeon.hero.belongings.weapon.level() == sword.level(),
+                    "equipped transmutation failed to preserve usable upgraded gear");
             ScrollOfRemoveCurse spiritScroll = new ScrollOfRemoveCurse();
             check(spiritScroll.collect(pack), "missing spirit scroll");
             TormentedSpirit spirit = new TormentedSpirit();

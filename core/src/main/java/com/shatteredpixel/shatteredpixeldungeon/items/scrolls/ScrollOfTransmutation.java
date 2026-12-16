@@ -140,21 +140,39 @@ public class ScrollOfTransmutation extends InventoryScroll {
 		
 	}
 
-	/** Campaign inventory hook for a carried target: no 2D animation or window. */
-	public boolean canTransmuteCarriedForFps(Hero hero, Item item) {
-		// Swapping equipped artifacts across slot types needs a separate FPS
-		// equip transaction. Never de-equip or consume a scroll on this path.
-		return item != null && item != this && !item.isEquipped(hero) && usableOnItem(item);
+	/** Campaign inventory hook; the FPS adapter preserves the legacy turn cursor. */
+	public boolean canTransmuteForFps(Hero hero, Item item) {
+		return item != null && item != this && hero.belongings.contains(item) && usableOnItem(item);
 	}
 
-	public boolean transmuteCarriedForFps(Hero hero, Item item) {
-		if (!canTransmuteCarriedForFps(hero, item)
-				|| !hero.belongings.backpack.contains(item)) return false;
+	public boolean transmuteForFps(Hero hero, Item item) {
+		if (!canTransmuteForFps(hero, item)) return false;
 		Item result = changeItem(item);
 		if (result == null) return false;
 		if (result == item) return true;
 
-		result = replaceCarried(hero, item, result, Dungeon.quickslot.getSlot(item), false);
+		int slot = Dungeon.quickslot.getSlot(item);
+		if (item.isEquipped(hero)) {
+			if (!(item instanceof EquipableItem) || !(result instanceof EquipableItem)) return false;
+			boolean secondary = item instanceof KindOfWeapon && hero.belongings.secondWep() == item;
+			boolean cursed = item.cursed;
+			item.cursed = false;
+			if (!((EquipableItem) item).doUnequip(hero, false, false)) {
+				item.cursed = cursed;
+				return false;
+			}
+			boolean equip = !(item instanceof Artifact && result instanceof Ring);
+			boolean equipped = equip && (secondary
+					? ((KindOfWeapon) result).equipSecondary(hero)
+					: ((EquipableItem) result).doEquip(hero));
+			// The transformed item must survive even if campaign equip policy
+			// declines it (for example two artifacts of the same class).
+			if (!equipped && !hero.belongings.contains(result) && !result.collect()) {
+				Dungeon.level.drop(result, hero.pos);
+			}
+		} else {
+			result = replaceCarried(hero, item, result, slot, false);
+		}
 		if (result.isIdentified()) {
 			Catalog.setSeen(result.getClass());
 			Statistics.itemTypesDiscovered.add(result.getClass());
