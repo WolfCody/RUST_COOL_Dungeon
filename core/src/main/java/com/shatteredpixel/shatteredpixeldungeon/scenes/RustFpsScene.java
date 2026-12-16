@@ -1419,11 +1419,14 @@ public final class RustFpsScene extends PixelScene {
             }
             if (!drink && identity == 7) {
                 com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.LULLABY);
+            } else if (!drink && identity == 8) {
+                com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.READ);
             }
             debitTacticalItem(tacticalScrollSource);
             bridge.tacticalScroll(tacticalScrollToken, 1);
             showFpsHudFeedback(drink ? "POTION USED"
                     : identity == 7 ? "LULLABY / DROWSY"
+                    : identity == 8 ? "SCANNER PULSE / CONTACTS MARKED"
                     : tacticalScrollTarget != null ? "SCROLL USED / ITEM IDENTIFIED" : "SCROLL USED");
         } else {
             showFpsHudFeedback("ACTION CANCELED / ITEM RETAINED");
@@ -4924,6 +4927,7 @@ public final class RustFpsScene extends PixelScene {
             appendDebuffLabel(realtimeEffects, state[RustFpsBridge.REALTIME_SLOW_SECONDS], "SLOW");
             appendDebuffLabel(realtimeEffects, state[RustFpsBridge.LULLABY_DROWSY_SECONDS], "DROWSY");
             appendDebuffLabel(realtimeEffects, state[RustFpsBridge.LULLABY_SLEEP_SECONDS], "SLEEP");
+            appendDebuffLabel(realtimeEffects, state[RustFpsBridge.SCANNER_SECONDS], "SCAN");
             boolean harmful = realtimeEffects.length() != 0;
             appendDebuffLabel(realtimeEffects, state[RustFpsBridge.REALTIME_HASTE_SECONDS], "FAST");
             appendDebuffLabel(realtimeEffects, state[RustFpsBridge.REALTIME_INVIS_SECONDS], "HIDE");
@@ -5082,11 +5086,14 @@ public final class RustFpsScene extends PixelScene {
                     nearest = distance;
                     nearestHp = state[base + 2];
                 }
+                float contact = state[RustFpsBridge.SCANNER_CONTACTS + i];
+                if (contact < 0.5f) continue;
                 float relative = (float)Math.atan2(dx, dy) - yaw;
                 float markerX = width * 0.5f
                         + (float)Math.sin(relative) * Math.min(width * 0.16f, 130.0f * uiScale);
-                targetFont.setColor(0.72f, 0.34f, 0.25f,
-                        Math.max(0.35f, 1.0f - distance / 18.0f));
+                float alpha = Math.max(0.35f, 1.0f - distance / 18.0f);
+                if (contact >= 1.5f) targetFont.setColor(0.18f, 0.78f, 0.94f, alpha);
+                else targetFont.setColor(0.72f, 0.34f, 0.25f, alpha);
                 targetFont.draw(targetBatch, "!", markerX, compassY);
             }
             targetFont.setColor(0.80f, 0.77f, 0.68f, 0.95f);

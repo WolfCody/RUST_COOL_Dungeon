@@ -126,7 +126,9 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int REALTIME_SLOW_SECONDS = REALTIME_INVIS_SECONDS + 1;
     public static final int LULLABY_DROWSY_SECONDS = REALTIME_SLOW_SECONDS + 1;
     public static final int LULLABY_SLEEP_SECONDS = LULLABY_DROWSY_SECONDS + 1;
-    public static final int STATE_FLOATS = LULLABY_SLEEP_SECONDS + 1;
+    public static final int SCANNER_SECONDS = LULLABY_SLEEP_SECONDS + 1;
+    public static final int SCANNER_CONTACTS = SCANNER_SECONDS + 1;
+    public static final int STATE_FLOATS = SCANNER_CONTACTS + MAX_ENEMIES;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
