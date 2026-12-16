@@ -129,6 +129,18 @@ pub struct GridCollision<'a> {
     solid: &'a [bool],
     height_field: Option<&'a HeightField>,
     chasm_tiles: Option<&'a [i32]>,
+    teleport_policy: Option<TeleportPolicy<'a>>,
+}
+
+/// Campaign-only exclusions for a teleport landing. Normal movement does not
+/// consult these arrays (traps, special tiles and static actors remain owned
+/// by the campaign).
+#[derive(Clone, Copy, Debug)]
+struct TeleportPolicy<'a> {
+    passable: &'a [bool],
+    avoid: &'a [bool],
+    tiles: &'a [i32],
+    occupied: &'a [usize],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -156,6 +168,7 @@ impl<'a> GridCollision<'a> {
             solid,
             height_field: None,
             chasm_tiles: None,
+            teleport_policy: None,
         })
     }
 
@@ -179,6 +192,46 @@ impl<'a> GridCollision<'a> {
     pub fn with_chasm_tiles(mut self, tiles: &'a [i32]) -> Self {
         self.chasm_tiles = (tiles.len() == self.solid.len()).then_some(tiles);
         self
+    }
+
+    /// Reuse validated campaign arrays; no new allocations or JNI transfer.
+    pub fn with_teleport_policy(
+        mut self,
+        passable: &'a [bool],
+        avoid: &'a [bool],
+        tiles: &'a [i32],
+        occupied: &'a [usize],
+    ) -> Result<Self, CollisionError> {
+        let expected = self.solid.len();
+        for actual in [passable.len(), avoid.len(), tiles.len()] {
+            if actual != expected {
+                return Err(CollisionError::CellCountMismatch { expected, actual });
+            }
+        }
+        self.teleport_policy = Some(TeleportPolicy {
+            passable,
+            avoid,
+            tiles,
+            occupied,
+        });
+        Ok(self)
+    }
+
+    fn teleport_walkable(self, cell: usize) -> bool {
+        !self.solid[cell]
+            && !self.is_chasm(cell)
+            && self.teleport_policy.map_or(true, |p| {
+                p.passable[cell] && !p.avoid[cell] && p.tiles[cell] != 0
+            })
+    }
+
+    fn teleport_landing(self, cell: usize) -> bool {
+        self.teleport_walkable(cell)
+            && self.teleport_policy.map_or(true, |p| {
+                // Exclude special transitions, trap appearances and interactive wells.
+                !matches!(p.tiles[cell], 7 | 8 | 17 | 18 | 22 | 24 | 37)
+                    && !p.occupied.contains(&cell)
+            })
     }
 
     fn cell_at(self, position: Vec2) -> Option<usize> {
@@ -608,6 +661,92 @@ impl PlayerController {
         self.velocity = Vec2::default();
         self.airborne = None;
         Ok(())
+    }
+
+    /// Search a bounded, four-connected neighborhood so a scroll cannot
+    /// bypass locked doors or teleport into an isolated room. A deterministic
+    /// per-cast hash chooses among eligible cells without a heap allocation.
+    pub(crate) fn teleport_destination(
+        self,
+        collision: GridCollision<'_>,
+        seed: u64,
+        mut occupied: impl FnMut(Vec2, f32) -> bool,
+    ) -> Option<(Vec2, f32)> {
+        if !self.grounded() {
+            return None;
+        }
+        const RANGE: i32 = 10;
+        const SIDE: usize = (2 * RANGE + 1) as usize;
+        let origin = collision.cell_at(self.position)?;
+        let ox = (origin % collision.width) as i32;
+        let oy = (origin / collision.width) as i32;
+        let mut visited = [false; SIDE * SIDE];
+        let mut queue = [(0_i32, 0_i32, 0_u8); SIDE * SIDE];
+        let mut read = 0;
+        let mut write = 1;
+        visited[RANGE as usize * SIDE + RANGE as usize] = true;
+        let mut best: Option<(u64, Vec2, f32)> = None;
+        let radius = self.config.collision_radius;
+        let head = self.config.eye_height + 0.25;
+        while read < write {
+            let (dx, dy, distance) = queue[read];
+            read += 1;
+            let x = ox + dx;
+            let y = oy + dy;
+            let cell = y as usize * collision.width + x as usize;
+            let pos = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
+            let floor = collision.floor_height_at(pos).unwrap_or(0.0);
+            if dx * dx + dy * dy >= 9
+                && collision.teleport_landing(cell)
+                && collision.chasm_under_capsule(pos, radius).is_none()
+                && collision
+                    .air_ceiling(pos, radius, floor, false)
+                    .is_some_and(|ceiling| floor + head <= ceiling)
+                && !occupied(pos, radius)
+            {
+                // SplitMix64 avalanche prevents a spatial bias in candidate order.
+                let mut score = seed
+                    .wrapping_add(cell as u64)
+                    .wrapping_add(0x9e3779b97f4a7c15);
+                score = (score ^ (score >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+                score = (score ^ (score >> 27)).wrapping_mul(0x94d049bb133111eb);
+                score ^= score >> 31;
+                if best.map_or(true, |b| score < b.0) {
+                    best = Some((score, pos, floor));
+                }
+            }
+            if i32::from(distance) >= RANGE {
+                continue;
+            }
+            for (nx, ny) in [(dx + 1, dy), (dx - 1, dy), (dx, dy + 1), (dx, dy - 1)] {
+                if nx.abs() > RANGE || ny.abs() > RANGE {
+                    continue;
+                }
+                let (tx, ty) = (ox + nx, oy + ny);
+                if tx <= 0
+                    || ty <= 0
+                    || tx as usize + 1 >= collision.width
+                    || ty as usize + 1 >= collision.height
+                {
+                    continue;
+                }
+                let index = (ny + RANGE) as usize * SIDE + (nx + RANGE) as usize;
+                if visited[index] {
+                    continue;
+                }
+                visited[index] = true;
+                let target_cell = ty as usize * collision.width + tx as usize;
+                let next = Vec2::new(tx as f32 + 0.5, ty as f32 + 0.5);
+                if !collision.teleport_walkable(target_cell)
+                    || !collision.can_traverse(pos, next, radius)
+                {
+                    continue;
+                }
+                queue[write] = (nx, ny, distance + 1);
+                write += 1;
+            }
+        }
+        best.map(|(_, pos, floor)| (pos, floor))
     }
 
     pub const fn velocity(self) -> Vec2 {

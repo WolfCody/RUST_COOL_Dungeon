@@ -331,6 +331,8 @@ pub struct FpsRuntimeFrame {
     pub player_alive: bool,
     /// One-shot marker for a scroll cast, not a render callback.
     pub rune_cast_marker: bool,
+    /// Discontinuous relocation; campaign cell callbacks skip crossed cells.
+    pub player_teleported: bool,
     pub rune_fx: Option<RuneFx>,
     pub aim_ray: AimRay,
     pub weapon: WeaponFrame,
@@ -968,11 +970,13 @@ impl FpsRuntime {
                     return Err(UseError::InvalidTarget);
                 }
             }
-            10 if target.is_none() => {}
+            5 | 10 if target.is_none() => {}
             _ => return Err(UseError::Unsupported),
         }
         let tint = if catalog.book.inspect(source).is_none() {
             RuneTint::Ember
+        } else if identity.code == 5 {
+            RuneTint::Azure
         } else if identity.code == 10 {
             RuneTint::Violet
         } else {
@@ -984,6 +988,7 @@ impl FpsRuntime {
             source,
             identity,
             target,
+            seed,
         });
         self.rune_fx = Some(RuneFx::new(seed, tint).with_appearance(source.label));
         Ok(reservation.token)
@@ -1023,18 +1028,39 @@ impl FpsRuntime {
         self.rune_fx = None;
     }
 
-    fn finish_scroll(&mut self, senses: &[FpsEnemySense]) {
+    fn finish_scroll(&mut self, senses: &[FpsEnemySense], collision: GridCollision<'_>) -> bool {
         let Some(pending) = self.pending_scroll.take() else {
-            return;
+            return false;
+        };
+        let teleport = if pending.identity.code == 5 {
+            let destination = self.player.teleport_destination(
+                collision,
+                pending.seed ^ pending.reservation.token,
+                |pos, radius| {
+                    self.enemies.iter().any(|enemy| {
+                        let other = enemy.brain.position();
+                        let separation = radius + enemy.hitbox_radius;
+                        enemy.health.vitals().is_alive()
+                            && Vec2::new(pos.x - other.x, pos.y - other.y).length() < separation
+                    })
+                },
+            );
+            if destination.is_none() {
+                self.tactical_slot.cancel_pending();
+                return false;
+            }
+            destination
+        } else {
+            None
         };
         let Some(mut catalog) = self.consumable_catalog else {
             self.tactical_slot.cancel_pending();
-            return;
+            return false;
         };
         let mut slot = self.tactical_slot;
         let Ok(item) = slot.commit(pending.reservation.token) else {
             self.tactical_slot.cancel_pending();
-            return;
+            return false;
         };
         if catalog.book.identify(pending.source).is_err()
             || pending
@@ -1042,7 +1068,16 @@ impl FpsRuntime {
                 .is_some_and(|target| catalog.book.identify(target).is_err())
         {
             self.tactical_slot.cancel_pending();
-            return;
+            return false;
+        }
+        if let Some((pos, floor)) = teleport {
+            // Both arguments were validated by the collision search.
+            if self.player.sync_campaign_position(pos).is_err()
+                || self.player.sync_floor_height(floor).is_err()
+            {
+                self.tactical_slot.cancel_pending();
+                return false;
+            }
         }
         self.tactical_slot = slot;
         self.consumable_catalog = Some(catalog);
@@ -1074,6 +1109,7 @@ impl FpsRuntime {
             },
             identified: pending.target.unwrap_or(pending.source),
         });
+        teleport.is_some()
     }
 
     pub const fn tactical_slot(&self) -> &TacticalSlot {
@@ -1317,8 +1353,12 @@ impl FpsRuntime {
                 self.rune_fx = None;
             }
         }
-        if rune_cast_marker {
-            self.finish_scroll(input.enemy_senses);
+        // Teleport after this tick's movement and AI queries, not before:
+        // the adapter's perception and aim snapshot refer to the old position.
+        let teleport_cast =
+            rune_cast_marker && self.pending_scroll.is_some_and(|p| p.identity.code == 5);
+        if rune_cast_marker && !teleport_cast {
+            self.finish_scroll(input.enemy_senses, collision);
         }
         if let Some(fx) = &mut self.drink_fx {
             let contact = fx
@@ -1834,6 +1874,14 @@ impl FpsRuntime {
         }
         self.stress.register_damage(damage_taken);
 
+        let player_teleported = teleport_cast
+            && self.player_health.vitals().is_alive()
+            && self.finish_scroll(input.enemy_senses, collision);
+        let aim_ray = if player_teleported {
+            self.player.aim_ray().map_err(FpsRuntimeError::Controller)?
+        } else {
+            aim_ray
+        };
         let projectile_frames = &mut buffers.projectile_frames;
         projectile_frames.clear();
         projectile_frames.extend_from_slice(self.enemy_projectiles.active());
@@ -1844,6 +1892,7 @@ impl FpsRuntime {
             player_hp: self.player_health.vitals().hp(),
             player_alive: self.player_health.vitals().is_alive(),
             rune_cast_marker,
+            player_teleported,
             rune_fx: self.rune_fx,
             aim_ray,
             weapon: weapon_frame,
@@ -2213,6 +2262,91 @@ mod tests {
             .shot
             .is_some());
         assert_eq!(game.weapon().magazine(), magazine - 1);
+    }
+
+    #[test]
+    fn teleport_scroll_is_atomic_reachable_and_avoids_campaign_hazards() {
+        use crate::tactical_slot::{Item, ItemKind};
+        let book = IdentificationBook::seeded(71);
+        let identity = Identity {
+            family: Family::Scroll,
+            code: 5,
+        };
+        let appearance = book.appearance(identity).unwrap();
+        let entry = Entry {
+            item: Item {
+                id: 40,
+                kind: ItemKind::Scroll,
+                count: 2,
+            },
+            appearance,
+        };
+        // A wall splits the map into disconnected halves. Only one safe
+        // candidate remains: all other floor cells are occupied or hazardous.
+        let mut map = open_collision();
+        for y in 0..20 {
+            map[y * 20 + 12] = true;
+        }
+        let passable: Vec<_> = map.iter().map(|&v| !v).collect();
+        let mut tiles = vec![1; 400];
+        let mut avoid = vec![false; 400];
+        let safe = 10 * 20 + 6;
+        let mut occupied = Vec::new();
+        for (cell, tile) in tiles.iter_mut().enumerate() {
+            if cell != safe && cell != 210 {
+                if cell % 2 == 0 {
+                    occupied.push(cell);
+                } else {
+                    *tile = 17;
+                }
+            }
+        }
+        avoid[209] = true;
+        let collision = GridCollision::new(20, 20, &map)
+            .unwrap()
+            .with_teleport_policy(&passable, &avoid, &tiles, &occupied)
+            .unwrap();
+        let mut game = runtime(Vec2::new(18.5, 10.5));
+        game.bind_consumables(book, &[entry]).unwrap();
+        let token = game.start_scroll(None, 9).unwrap();
+        for _ in 0..53 {
+            let frame = game.step(input(STEP, true, &[], None), collision).unwrap();
+            assert!(!frame.player_teleported);
+            assert!(game.scroll_receipt().is_none());
+        }
+        let frame = game.step(input(STEP, true, &[], None), collision).unwrap();
+        assert!(frame.player_teleported);
+        assert_eq!(frame.player_position, Vec2::new(6.5, 10.5));
+        assert_eq!(frame.aim_ray.origin.x, 6.5);
+        assert_eq!(game.player.velocity(), Vec2::default());
+        assert_eq!(game.scroll_receipt().unwrap().consumed.remaining_count, 1);
+        assert!(game.acknowledge_scroll_receipt(token));
+        for _ in 0..150 {
+            game.step(input(STEP, false, &[], None), collision).unwrap();
+        }
+
+        // The only reachable legal landing is now occupied. No side effect,
+        // item debit or identity reveal is allowed for a failed cast.
+        let mut fresh = runtime(Vec2::new(18.5, 10.5));
+        fresh.bind_consumables(book, &[entry]).unwrap();
+        occupied.push(safe);
+        let collision = GridCollision::new(20, 20, &map)
+            .unwrap()
+            .with_teleport_policy(&passable, &avoid, &tiles, &occupied)
+            .unwrap();
+        fresh.start_scroll(None, 9).unwrap();
+        for _ in 0..54 {
+            assert!(
+                !fresh
+                    .step(input(STEP, false, &[], None), collision)
+                    .unwrap()
+                    .player_teleported
+            );
+        }
+        assert!(fresh.scroll_receipt().is_none());
+        assert_eq!(fresh.selected_consumable(), Some((appearance, None)));
+        assert_eq!(fresh.tactical_slot().selected().unwrap().count, 2);
+        assert!(fresh.tactical_slot().pending().is_none());
     }
 
     #[test]

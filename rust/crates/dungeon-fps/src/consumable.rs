@@ -33,6 +33,7 @@ pub(crate) struct PendingScroll {
     pub(crate) source: Appearance,
     pub(crate) identity: Identity,
     pub(crate) target: Option<Appearance>,
+    pub(crate) seed: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

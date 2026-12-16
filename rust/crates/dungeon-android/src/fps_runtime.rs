@@ -2688,6 +2688,14 @@ impl AndroidFpsSession {
                 &self.height_field,
             )
             .map_err(|error| error.to_string())?;
+            let collision = collision
+                .with_teleport_policy(
+                    &self.ballistica_passable,
+                    &self.ballistica_avoid,
+                    &self.tile_types,
+                    &self.static_occupied_cells,
+                )
+                .map_err(|error| error.to_string())?;
             let collision = if fall_allowed || !was_grounded {
                 collision.with_chasm_tiles(&self.tile_types)
             } else {
@@ -2967,7 +2975,10 @@ impl AndroidFpsSession {
             }
 
             let controller = self.runtime.player_controller();
-            if !was_grounded && controller.grounded() {
+            if frame.player_teleported {
+                self.previous_render_camera = None;
+                self.frame_landing = Some(controller.position());
+            } else if !was_grounded && controller.grounded() {
                 self.frame_landing = Some(controller.position());
                 self.camera_impact = self.camera_impact.max(0.35);
             }
@@ -6295,12 +6306,16 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         1 if runtime.acknowledge_scroll_receipt(token) => 1,
         2 if runtime.cancel_identify_scroll(token) => 1,
         // Read the drink identity only from a committed receipt.
-        3 => runtime
+        3 | 4 => runtime
             .scroll_receipt()
             .filter(|receipt| {
                 receipt.token == token
                     && receipt.consumed.identity.family
-                        == dungeon_fps::identification::Family::Potion
+                        == if action == 3 {
+                            dungeon_fps::identification::Family::Potion
+                        } else {
+                            dungeon_fps::identification::Family::Scroll
+                        }
             })
             .map_or(-1, |receipt| jint::from(receipt.consumed.identity.code) + 1),
         _ => -1,

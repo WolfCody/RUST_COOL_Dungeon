@@ -1405,7 +1405,7 @@ public final class RustFpsScene extends PixelScene {
         if (status == 0) return;
         if (status == 1) {
             boolean drink = tacticalScrollSource instanceof Potion;
-            int identity = drink ? bridge.tacticalScroll(tacticalScrollToken, 3) : -1;
+            int identity = bridge.tacticalScroll(tacticalScrollToken, drink ? 3 : 4);
             revealTacticalItem(tacticalScrollSource);
             revealTacticalItem(tacticalScrollTarget);
             if (drink && identity == 2) {
@@ -1414,10 +1414,15 @@ public final class RustFpsScene extends PixelScene {
                     com.shatteredpixel.shatteredpixeldungeon.items.potions.PotionOfHealing.cure(Dungeon.hero);
                 }
             }
+            if (!drink && identity == 6) {
+                com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.TELEPORT);
+            }
             debitTacticalItem(tacticalScrollSource);
             bridge.tacticalScroll(tacticalScrollToken, 1);
             showFpsHudFeedback(drink ? "POTION USED"
                     : tacticalScrollTarget != null ? "SCROLL USED / ITEM IDENTIFIED" : "SCROLL USED");
+        } else {
+            showFpsHudFeedback("ACTION CANCELED / ITEM RETAINED");
         }
         clearTacticalScroll();
     }
