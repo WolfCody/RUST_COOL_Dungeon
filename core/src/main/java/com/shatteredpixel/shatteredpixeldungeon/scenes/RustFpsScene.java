@@ -27,6 +27,8 @@ import com.shatteredpixel.shatteredpixeldungeon.items.potions.Potion;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.Scroll;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
+import com.shatteredpixel.shatteredpixeldungeon.items.Generator;
+import com.watabou.utils.Reflection;
 import com.shatteredpixel.shatteredpixeldungeon.items.artifacts.DriedRose;
 import com.shatteredpixel.shatteredpixeldungeon.items.artifacts.AlchemistsToolkit;
 import com.shatteredpixel.shatteredpixeldungeon.items.keys.Key;
@@ -271,6 +273,10 @@ public final class RustFpsScene extends PixelScene {
     private Item selectedBackpackReference;
     private String backpackStatus = "SELECT AN ITEM";
     private Item assigningQuickSlotItem;
+    private boolean devConsoleOpen;
+    private int devFamily = 1;
+    private boolean devPreview;
+    private String devFeedback = "TAP ITEM TO ADD 3 TO PACK";
     private Scroll tacticalScrollSource;
     private Item tacticalScrollTarget;
     private long tacticalScrollToken;
@@ -1048,6 +1054,62 @@ public final class RustFpsScene extends PixelScene {
             backpackBagStack.clear();
             backpackView = null;
             selectedBackpackReference = null;
+        }
+        clearInputState();
+    }
+
+    // Hidden by default; the existing Wolf Lab profiler switch enables DEV.
+    private boolean devAvailable() {
+        return SPDSettings.wolfProfiler() && live && !redMoon && Dungeon.hero != null
+                && Dungeon.hero.isAlive() && tacticalScrollToken == 0 && tacticalScrollSource == null;
+    }
+
+    private Class<?>[] devItems() {
+        return (devFamily == 0 ? Generator.Category.POTION : Generator.Category.SCROLL).classes;
+    }
+
+    private String devItemLabel(int code) {
+        return devItems()[code].getSimpleName().replace("PotionOf", "").replace("ScrollOf", "")
+                .replaceAll("([a-z])([A-Z])", "$1 $2");
+    }
+
+    private void grantDevItem(int code) {
+        if (devPreview) {
+            int[] mapping = Scroll.fpsMapping();
+            if (code >= 0 && code < 12 && mapping.length == 13
+                    && bridge.devPreview(devAvailable(), mapping[code], code % 5)) {
+                toggleDevConsole();
+                showFpsHudFeedback("SCROLL FX PREVIEW / NO ITEM SPENT");
+            } else {
+                devFeedback = "PREVIEW NEEDS A READY UNSKINNED WEAPON";
+            }
+            return;
+        }
+        int count = RustFpsBridge.devGrant(devAvailable(), Dungeon.hero != null
+                && Dungeon.hero.isAlive(), devFamily, code, 3);
+        if (count <= 0 || code >= devItems().length) return;
+        Item item = (Item) Reflection.newInstance(devItems()[code]);
+        if (item == null) {
+            devFeedback = "ITEM UNAVAILABLE";
+            return;
+        }
+        item.quantity(count);
+        if (item.collect(Dungeon.hero.belongings.backpack)) {
+            devFeedback = "+3 " + devItemLabel(code) + " / ADDED TO PACK";
+            syncCampaignWorldAfterInventoryMutation();
+        } else {
+            devFeedback = "PACK FULL / NO ITEM ADDED";
+        }
+    }
+
+    private void toggleDevConsole() {
+        if (devConsoleOpen) {
+            devConsoleOpen = false;
+        } else if (devAvailable() && !radioShopOpen && !inventoryOpen
+                && !inCabin && !drivingSurfaceCar && !chasmFalling()) {
+            devConsoleOpen = true;
+            devFeedback = devPreview ? "SELECT SCROLL TO PREVIEW FX / NO ITEMS SPENT"
+                    : "TAP ITEM TO ADD 3 TO PACK";
         }
         clearInputState();
     }
@@ -2805,6 +2867,13 @@ public final class RustFpsScene extends PixelScene {
             return;
         }
 
+        if (devConsoleOpen && (!devAvailable() || Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE))) {
+            toggleDevConsole();
+        }
+        if (!campaignDialogue && !inCabin && !drivingSurfaceCar && !chasmFalling()
+                && Gdx.input.isKeyJustPressed(Input.Keys.F8)) toggleDevConsole();
+        if (devConsoleOpen) return;
+
         if (campaignDialogue) {
             try {
                 updateCampaignDialogue();
@@ -3471,6 +3540,36 @@ public final class RustFpsScene extends PixelScene {
                 consumePointer(pointer);
                 return true;
             }
+            if (devConsoleOpen) {
+                consumePointer(pointer);
+                if (FpsHudLayout.DEV_CLOSE.contains(screenX, screenY, width, height)) {
+                    toggleDevConsole();
+                } else if (FpsHudLayout.DEV_POTIONS.contains(screenX, screenY, width, height)) {
+                    devFamily = 0;
+                    devPreview = false;
+                } else if (FpsHudLayout.DEV_SCROLLS.contains(screenX, screenY, width, height)) {
+                    devFamily = 1;
+                    devPreview = false;
+                } else if (FpsHudLayout.DEV_PREVIEW.contains(screenX, screenY, width, height)) {
+                    devFamily = 1;
+                    devPreview = true;
+                    devFeedback = "SELECT SCROLL TO PREVIEW FX / NO ITEMS SPENT";
+                } else {
+                    for (int i = 0; i < Math.min(12, devItems().length); i++) {
+                        if (FpsHudLayout.devItem(i).contains(screenX, screenY, width, height)) {
+                            grantDevItem(i);
+                            break;
+                        }
+                    }
+                }
+                return true;
+            }
+            if (devAvailable() && !radioShopOpen && !inventoryOpen
+                    && FpsHudLayout.DEV.contains(screenX, screenY, width, height)) {
+                consumePointer(pointer);
+                toggleDevConsole();
+                return true;
+            }
             int slot = quickSlotAt(screenX, screenY, width, height);
             if (radioShopOpen) {
                 consumePointer(pointer);
@@ -3926,6 +4025,9 @@ public final class RustFpsScene extends PixelScene {
                     shapes.setColor(0f, 0f, 0f, state[RustFpsBridge.CHASM_DARKNESS]);
                     shapes.rect(0f, 0f, width, height);
                     shapes.end();
+                } else if (devConsoleOpen) {
+                    positionInteractionLabel(null);
+                    drawDevConsole(width, height);
                 } else if (radioShopOpen) {
                     positionInteractionLabel(null);
                     drawRadioUi(width, height);
@@ -3940,6 +4042,7 @@ public final class RustFpsScene extends PixelScene {
                             || (interactionLabel != null && interactionLabel.visible);
                     drawHud(width, height, state, transitionCell, interaction);
                     drawQuickSlots(width, height);
+                    if (devAvailable()) drawDevButton(width, height);
                 }
                 if (stats != null) stats.finish(System.nanoTime());
             } finally {
@@ -4601,6 +4704,47 @@ public final class RustFpsScene extends PixelScene {
             } else {
                 gpuRenderer.drawInventoryIcon(target, item.image(), x, y, size);
             }
+        }
+
+        private void drawDevButton(float width, float height) {
+            shapes.begin(ShapeRenderer.ShapeType.Filled);
+            drawActionButton(shapes, FpsHudLayout.DEV, width, height, true, false);
+            shapes.end();
+            batch.begin();
+            font.setColor(.89f, .78f, .54f, 1f);
+            drawLabel(batch, font, "DEV", FpsHudLayout.DEV, width, height);
+            batch.end();
+        }
+
+        private void drawDevConsole(float width, float height) {
+            hideOverlayLabels();
+            weaponReadout.visible = false;
+            shapes.begin(ShapeRenderer.ShapeType.Filled);
+            shapes.setColor(.025f, .028f, .032f, .96f);
+            shapes.rect(width * .07f, height * .08f, width * .86f, height * .84f);
+            drawActionButton(shapes, FpsHudLayout.DEV_POTIONS, width, height, devFamily == 0, false);
+            drawActionButton(shapes, FpsHudLayout.DEV_SCROLLS, width, height, devFamily == 1 && !devPreview, false);
+            drawActionButton(shapes, FpsHudLayout.DEV_PREVIEW, width, height, devPreview, false);
+            drawActionButton(shapes, FpsHudLayout.DEV_CLOSE, width, height, false, false);
+            int count = Math.min(12, devItems().length);
+            for (int i = 0; i < count; i++) {
+                drawActionButton(shapes, FpsHudLayout.devItem(i), width, height, false, false);
+            }
+            shapes.end();
+            batch.begin();
+            font.setColor(.90f, .84f, .70f, 1f);
+            drawLabel(batch, font, "WOLF DEV / TEST ITEMS", width * .10f, height * .97f,
+                    width * .80f, Align.center);
+            drawLabel(batch, font, "POTIONS", FpsHudLayout.DEV_POTIONS, width, height);
+            drawLabel(batch, font, "SCROLLS", FpsHudLayout.DEV_SCROLLS, width, height);
+            drawLabel(batch, font, "FX TEST", FpsHudLayout.DEV_PREVIEW, width, height);
+            drawLabel(batch, font, "CLOSE", FpsHudLayout.DEV_CLOSE, width, height);
+            for (int i = 0; i < count; i++) {
+                drawLabel(batch, font, devItemLabel(i) + (devPreview ? "" : " +3"), FpsHudLayout.devItem(i), width, height);
+            }
+            drawLabel(batch, font, devFeedback, width * .10f, height * .15f,
+                    width * .80f, Align.center);
+            batch.end();
         }
 
         private void drawQuickSlots(float width, float height) {

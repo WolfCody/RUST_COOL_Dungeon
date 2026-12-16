@@ -21,6 +21,16 @@ final class FpsHudLayout {
     static final Rect RELOAD = new Rect(0.714f, 0.748f, 0.136f, 0.101f);
     static final Rect FIRE = new Rect(0.865f, 0.638f, 0.111f, 0.211f);
     static final Rect QUICK_SLOTS = new Rect(0.252f, 0.875f, 0.496f, 0.100f);
+    static final Rect DEV = new Rect(.594f, .265f, .108f, .094f);
+    static final Rect DEV_POTIONS = new Rect(.10f, .12f, .24f, .105f);
+    static final Rect DEV_SCROLLS = new Rect(.35f, .12f, .24f, .105f);
+    static final Rect DEV_PREVIEW = new Rect(.60f, .12f, .18f, .105f);
+    static final Rect DEV_CLOSE = new Rect(.79f, .12f, .11f, .105f);
+
+    static Rect devItem(int code) {
+        return new Rect(.10f + (code % 3) * .27f, .27f + (code / 3) * .125f,
+                .26f, .112f);
+    }
 
     /** One immutable map per on-foot layout. Drawing and touch use the same instances. */
     static final class Controls {

@@ -538,6 +538,15 @@ impl FpsRuntime {
         true
     }
 
+    /// Cosmetic development preview; does not reserve, reveal or spend items.
+    pub fn preview_rune_fx(&mut self, seed: u64, label: u8, tint: RuneTint) -> bool {
+        if label >= 24 || !self.start_rune_fx(seed, tint) {
+            return false;
+        }
+        self.rune_fx = self.rune_fx.map(|fx| fx.with_appearance(label));
+        true
+    }
+
     pub const fn rune_fx(&self) -> Option<RuneFx> {
         self.rune_fx
     }
