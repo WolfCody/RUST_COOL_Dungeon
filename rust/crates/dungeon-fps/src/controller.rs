@@ -741,7 +741,6 @@ impl PlayerController {
                 if visited[index] {
                     continue;
                 }
-                visited[index] = true;
                 let target_cell = ty as usize * collision.width + tx as usize;
                 let next = Vec2::new(tx as f32 + 0.5, ty as f32 + 0.5);
                 if !collision.teleport_walkable(target_cell)
@@ -749,6 +748,9 @@ impl PlayerController {
                 {
                     continue;
                 }
+                // A failed edge (e.g. a high riser) does not make its
+                // destination unreachable from another direction.
+                visited[index] = true;
                 queue[write] = (nx, ny, distance + 1);
                 write += 1;
             }
@@ -1683,6 +1685,43 @@ mod tests {
         .unwrap();
         let drop_collision = GridCollision::with_height_field(4, 1, &solid, &drop_field).unwrap();
         assert!(!drop_collision.can_traverse(Vec2::new(1.5, 0.5), Vec2::new(2.5, 0.5), 0.22));
+    }
+
+    #[test]
+    fn teleport_search_retries_cells_reachable_from_a_different_height() {
+        let width = 8;
+        let height = 7;
+        let mut floors = vec![0.0; width * height];
+        let mut solid = vec![true; width * height];
+        for (x, y, floor) in [
+            (2, 2, 0.2),
+            (3, 2, 0.0),
+            (2, 3, 0.2),
+            (3, 3, 0.4),
+            (4, 3, 0.4),
+            (5, 3, 0.4),
+        ] {
+            floors[y * width + x] = floor;
+            solid[y * width + x] = false;
+        }
+        let field = HeightField::new(width, height, floors, vec![3.0; 56], vec![None; 56]).unwrap();
+        let collision = GridCollision::with_height_field(width, height, &solid, &field).unwrap();
+        let origin = Vec2::new(2.5, 2.5);
+        let low = Vec2::new(3.5, 2.5);
+        let alternate = Vec2::new(2.5, 3.5);
+        let junction = Vec2::new(3.5, 3.5);
+        let landing = Vec2::new(5.5, 3.5);
+        let config = ControllerConfig::default();
+        assert!(collision.can_traverse(origin, low, config.collision_radius));
+        assert!(!collision.can_traverse(low, junction, config.collision_radius));
+        assert!(collision.can_traverse(alternate, junction, config.collision_radius));
+        let player = PlayerController::new(origin, 0.0, config).unwrap();
+        // The east-first queue reaches the low tile before the alternate
+        // entrance. Only marking successful edges permits the junction.
+        assert_eq!(
+            player.teleport_destination(collision, 9, |pos, _| pos != landing),
+            Some((landing, 0.4))
+        );
     }
 
     #[test]
