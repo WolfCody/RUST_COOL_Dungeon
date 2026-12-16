@@ -13,6 +13,7 @@ pub mod controller;
 pub mod enemy;
 pub mod enemy_alert;
 pub mod hitscan;
+pub mod identification;
 pub mod navigation;
 pub mod projectile;
 pub mod ray;
