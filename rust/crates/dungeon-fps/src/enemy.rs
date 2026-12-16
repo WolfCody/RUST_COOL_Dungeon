@@ -454,6 +454,21 @@ impl EnemyBrain {
         }
     }
 
+    /// Apply a transient movement modifier without changing the campaign profile.
+    pub(crate) fn advance_with_speed_multiplier(
+        &mut self,
+        delta_seconds: f32,
+        perception: EnemyPerception,
+        collision: GridCollision<'_>,
+        speed_multiplier: f32,
+    ) -> Result<EnemyFrame, EnemyError> {
+        let original_speed = self.config.move_speed;
+        self.config.move_speed *= speed_multiplier;
+        let result = self.advance(delta_seconds, perception, collision);
+        self.config.move_speed = original_speed;
+        result
+    }
+
     /// Advance one fixed simulation step using a single world perception snapshot.
     pub fn advance(
         &mut self,

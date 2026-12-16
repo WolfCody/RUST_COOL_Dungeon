@@ -18,6 +18,7 @@ pub mod projectile;
 pub mod ray;
 pub mod runtime;
 pub mod stamina;
+pub mod status_effects;
 pub mod stress;
 pub mod suppression;
 pub mod target_damage;
@@ -46,6 +47,7 @@ pub use runtime::{
     FpsRuntimeFrame, FpsStepInput, ShotTracer,
 };
 pub use stamina::Stamina;
+pub use status_effects::{StatusEffects, StatusError, StatusKind, StatusPulse};
 pub use stress::StressResponse;
 pub use target_damage::{FpsDamageEvent, FpsDamageKind, FpsTargetState, TargetDamageError};
 pub use weapon::{WeaponFrame, WeaponInput, WeaponSpec, WeaponState, AK47_GAMEPLAY_PROFILE};
