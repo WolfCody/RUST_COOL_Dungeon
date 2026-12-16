@@ -878,6 +878,12 @@ impl EnemyBrain {
         Ok(self.frame(attack_windup_started, attack))
     }
 
+    pub(crate) fn beckon(&mut self, position: Vec2) {
+        if self.mode != EnemyMode::Dead {
+            self.remember(position);
+        }
+    }
+
     fn remember(&mut self, position: Vec2) {
         let target_changed = match self.last_known_target {
             Some(previous) => distance(previous, position) > 0.15,

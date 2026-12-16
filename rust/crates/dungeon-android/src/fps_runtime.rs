@@ -345,6 +345,9 @@ const SECRET_DOOR_OUTPUT_FLOATS: usize = SCANNER_OUTPUT_FLOATS + 1;
 const PROXIMITY_OUTPUT_FLOATS: usize = SECRET_DOOR_OUTPUT_FLOATS + 1;
 const BLINDNESS_OUTPUT_FLOATS: usize = PROXIMITY_OUTPUT_FLOATS + 1;
 const POTION_OUTPUT_FLOATS: usize = BLINDNESS_OUTPUT_FLOATS + 5;
+const RAGE_OUTPUT_FLOATS: usize = POTION_OUTPUT_FLOATS + MAX_RENDERED_ENEMIES;
+const EXOTIC_OUTPUT_FLOATS: usize = RAGE_OUTPUT_FLOATS + 1;
+const MIRROR_OUTPUT_FLOATS: usize = EXOTIC_OUTPUT_FLOATS + 2 * 4;
 
 fn nearby_secret_door(tiles: &[i32], width: usize, height: usize, pos: Vec2) -> Option<usize> {
     const SECRET_DOOR: i32 = 16; // Legacy campaign Terrain.SECRET_DOOR.
@@ -398,11 +401,14 @@ fn valid_output_len(len: usize) -> bool {
         || len == PROXIMITY_OUTPUT_FLOATS
         || len == BLINDNESS_OUTPUT_FLOATS
         || len == POTION_OUTPUT_FLOATS
+        || len == RAGE_OUTPUT_FLOATS
+        || len == EXOTIC_OUTPUT_FLOATS
+        || len == MIRROR_OUTPUT_FLOATS
 }
 
-fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; POTION_OUTPUT_FLOATS - OUTPUT_FLOATS] {
+fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; MIRROR_OUTPUT_FLOATS - OUTPUT_FLOATS] {
     use dungeon_fps::status_effects::StatusKind;
-    let mut tail = [0.0; POTION_OUTPUT_FLOATS - OUTPUT_FLOATS];
+    let mut tail = [0.0; MIRROR_OUTPUT_FLOATS - OUTPUT_FLOATS];
     tail[..REALTIME_STATUS_FLOATS].copy_from_slice(&StatusKind::ALL.map(|kind| {
         session
             .runtime
@@ -457,11 +463,35 @@ fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; POTION_OUTPUT_FLOATS - 
         PotionTimer::Purity,
         PotionTimer::Confusion,
     ];
-    for (seconds, timer) in tail[BLINDNESS_OUTPUT_FLOATS - OUTPUT_FLOATS..]
+    for (seconds, timer) in tail
+        [BLINDNESS_OUTPUT_FLOATS - OUTPUT_FLOATS..POTION_OUTPUT_FLOATS - OUTPUT_FLOATS]
         .iter_mut()
         .zip(timers)
     {
         *seconds = session.runtime.potion_remaining(timer);
+    }
+    for (slot, enemy) in tail
+        [POTION_OUTPUT_FLOATS - OUTPUT_FLOATS..RAGE_OUTPUT_FLOATS - OUTPUT_FLOATS]
+        .iter_mut()
+        .zip(session.runtime.enemies())
+    {
+        // Native campaign enemy IDs are stable 7 + enemyRefs index.
+        if let Some(id) = enemy.last_rival_damage_source() {
+            *slot = id.saturating_sub(6) as f32;
+        }
+    }
+    tail[RAGE_OUTPUT_FLOATS - OUTPUT_FLOATS] = session.runtime.exotic_stamina_remaining();
+    for (words, position) in tail[EXOTIC_OUTPUT_FLOATS - OUTPUT_FLOATS..]
+        .chunks_exact_mut(4)
+        .zip(session.runtime.mirror_render_positions())
+    {
+        if let Some(position) = position {
+            let height = session
+                .height_field
+                .floor_at(position.x, position.y)
+                .map_or(0.0, |sample| sample.height);
+            words.copy_from_slice(&[position.x, position.y, height, 1.0]);
+        }
     }
     tail
 }
@@ -6518,6 +6548,50 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     }
 }
 
+/// Direct exotic codes are deliberately not looked up in the standard map.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeReserveExoticDrink(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    direct_code: jint,
+    visual_label: jint,
+    quantity: jint,
+) -> jlong {
+    use dungeon_fps::consumable::ExoticDrinkKind;
+    let Ok(code) = u8::try_from(direct_code) else {
+        return 0;
+    };
+    let Ok(kind) = ExoticDrinkKind::try_from(code) else {
+        return 0;
+    };
+    let Ok(label) = u8::try_from(visual_label) else {
+        return 0;
+    };
+    let Ok(count) = u16::try_from(quantity) else {
+        return 0;
+    };
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return 0;
+    };
+    if !session.live
+        || session.throw_busy()
+        || session.ride.is_some()
+        || session.surface_vehicle.is_some()
+        || session.runtime.player_controller().falling_into_chasm()
+    {
+        return 0;
+    }
+    session
+        .runtime
+        .start_exotic_drink(kind, label, count)
+        .ok()
+        .and_then(|token| jlong::try_from(token).ok())
+        .unwrap_or(0)
+}
+
 #[allow(unsafe_code)]
 #[no_mangle]
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeTacticalScroll(
@@ -6537,7 +6611,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     let runtime = &mut session.runtime;
     match action {
         0 => {
-            if runtime.scroll_receipt().map(|receipt| receipt.token) == Some(token) {
+            if runtime.has_committed_consumable(token) {
                 1
             } else if runtime
                 .tactical_slot()
@@ -6553,6 +6627,10 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         1 if runtime.acknowledge_scroll_receipt(token) => 1,
         2 if runtime.cancel_identify_scroll(token) => 1,
         5 if token == 0 => runtime.poll_wand_recharge(),
+        6 => runtime
+            .exotic_drink_receipt()
+            .filter(|receipt| receipt.token == token)
+            .map_or(-1, |receipt| jint::from(receipt.kind as u8)),
         // Read the drink identity only from a committed receipt.
         3 | 4 => runtime
             .scroll_receipt()

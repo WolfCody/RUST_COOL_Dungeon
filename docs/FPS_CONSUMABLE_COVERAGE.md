@@ -17,10 +17,24 @@ or scroll used in its recipe.
   Adjacent Tormented Spirits use the original Remove Curse reward instead
   of the item picker. Equipment mutations go through the campaign objects.
 - **Read directly:** Recharging (actual wand chargers, not ammunition),
-  Teleportation, Lullaby, Magic Mapping, Retribution and Terror.
-- **Not yet implemented:** Mirror Image and Rage. Leaving them unconsumed
-  is intentional. Do not substitute an inert summon or a roar for actual
-  targeting, damage and aggro diversion.
+  Mirror Image, Teleportation, Lullaby, Magic Mapping, Rage, Retribution
+  and Terror.
+
+Mirror Image places up to two one-HP copies near the hero. They pursue
+nearby visible hostiles and deal two damage per hit. After their first
+strike, they can divert actual enemy attacks and projectiles. Copies are
+session-local and do not inherit the equipped 2D weapon's enchantments,
+damage rolls or talent procs.
+
+Rage beckons live hostiles and applies five seconds of Amok to visible ones.
+Recognized hostile rivals take priority over the hero. Melee, magic bolts
+and travelling projectiles can damage rivals or revealed Mirror Images.
+Rival direct attacks use neutral
+defense instead of incorrectly applying the hero's defense and status data.
+World geometry blocks rival magic sight; exact actor-cell MagicBolt parity
+and rival debuffs are not yet implemented. Legacy boss callbacks reconcile
+an aggregated HP delta with the latest HP-changing attacker, not separate
+per-attacker deltas from each fixed tick.
 
 The Rust hands state owns the cast marker and the single-use receipt. Gear
 and hero mutations are applied by the owner of those saved objects only after
@@ -28,20 +42,25 @@ the marker. Fixed-step 3D save state accepts older effect snapshots. Both
 blades lower for the consumable animation without changing the active slot.
 Tests cover the host/native boundary but do not replace Android playtesting.
 
+## Direct exotic catalog
+
+- **Drink:** Stamina gives 1.5× movement for 100 seconds. The 3D timer
+  refreshes without stacking, survives 3D save/restore, and is independent of
+  ordinary Haste. Stamina has a direct typed receipt; its color is cosmetic.
+- **Throw:** No exotic throw effects are enabled. Unsupported items stay
+  in the inventory and cannot resolve as the ordinary ingredient.
+
 ## Separate catalog still to port
 
 | Family | Items |
 | --- | --- |
-| 12 exotic potions | Cleansing, Corrosive Gas, Divine Inspiration, Dragon's Breath, Earthen Armor, Magical Sight, Mastery, Shielding, Shrouding Fog, Snap Freeze, Stamina, Storm Clouds |
+| 11 exotic potions | Cleansing, Corrosive Gas, Divine Inspiration, Dragon's Breath, Earthen Armor, Magical Sight, Mastery, Shielding, Shrouding Fog, Snap Freeze, Storm Clouds |
 | 12 exotic scrolls | Anti-Magic, Challenge, Dread, Divination, Enchantment, Foresight, Metamorphosis, Mystical Energy, Passage, Prismatic Image, Psionic Blast, Siren's Song |
 | 6 brews | Aqua, Blizzard, Caustic, Infernal, Shocking, Unstable |
 | 8 elixirs | Aquatic Rejuvenation, Arcane Armor, Dragon's Blood, Feather Fall, Honeyed Healing, Icy Touch, Might, Toxic Essence |
 
-For the next combat slice, share a native target descriptor across hostile
-and allied actors before enabling Mirror Image or Rage. Handle both melee
-and projectiles, keep hostility/visibility checks and stable target order,
-and run original death/loot handling only for original mobs. For the exotic
-slice, add a disjoint native identity family first; test that ordinary
-appearance, identification and save payloads are unchanged. Permanent
+For each exotic effect, extend
+the disjoint direct catalog and check ordinary appearance, identification
+and historical save compatibility. Permanent
 equipment/talent and floor actions should reuse the existing campaign
 authority, never invoke a turn-based window callback in the 3D simulation.

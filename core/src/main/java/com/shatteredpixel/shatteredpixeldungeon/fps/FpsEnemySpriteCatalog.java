@@ -175,6 +175,16 @@ public final class FpsEnemySpriteCatalog {
     private static final Sheet NPC_SHEEP = neutralSheet(-15, Assets.Sprites.SHEEP, 16, 15, 1.0f, 8,
             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 0);
 
+    private static final java.util.Map<String, Sheet> MIRROR_SHEETS = new java.util.HashMap<>();
+
+    /** Original class sprite, selected by live armor tier; gameplay remains in Rust. */
+    public static Sheet mirrorImageSheet() {
+        if (Dungeon.hero == null) return null;
+        String texture = Dungeon.hero.heroClass.spritesheet();
+        return MIRROR_SHEETS.computeIfAbsent(texture, path ->
+                neutralSheet(-16, path, 12, 15, 1.35f, 2, 0, 0, 1, 0));
+    }
+
     public static Sheet neutralNpcSheet(NPC npc) {
         // ImpShopkeeper subclasses Shopkeeper but uses the imp atlas.
         if (npc instanceof ImpShopkeeper || npc instanceof Imp) return NPC_IMP;

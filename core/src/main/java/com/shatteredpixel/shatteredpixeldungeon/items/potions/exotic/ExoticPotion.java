@@ -88,6 +88,11 @@ public class ExoticPotion extends Potion {
 
 	}
 	
+    /** Cosmetic label only; effect dispatch must use the direct exotic catalog. */
+    public int fpsExoticVisualLabel() {
+        return anonymous || handler == null ? -1 : handler.fpsAppearanceForClass(exoToReg.get(getClass()));
+    }
+
 	@Override
 	public boolean isKnown() {
 		return anonymous || (handler != null && handler.isKnown( exoToReg.get(this.getClass()) ));

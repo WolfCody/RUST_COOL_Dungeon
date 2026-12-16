@@ -216,6 +216,12 @@ public class ItemStatusHandler<T extends Item> {
 		return new ArrayList<>(labelImages.keySet()).indexOf(label(item));
 	}
 
+    /** Read a base-class label for cosmetic exotic-bottle presentation. */
+    public int fpsAppearanceForClass(Class<?> itemClass) {
+        String savedLabel = itemLabels.get(itemClass);
+        return savedLabel == null ? -1 : new ArrayList<>(labelImages.keySet()).indexOf(savedLabel);
+    }
+
 	public HashSet<Class<? extends T>> known() {
 		return known;
 	}

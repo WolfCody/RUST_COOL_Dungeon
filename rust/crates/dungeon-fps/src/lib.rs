@@ -6,6 +6,7 @@
 //! collision decisions.
 
 pub mod aim_stability;
+mod amok;
 pub mod clock;
 pub mod combat;
 pub mod combat_adrenaline;
@@ -18,6 +19,7 @@ pub mod enemy_alert;
 pub mod hitscan;
 pub mod hud_layout;
 pub mod identification;
+mod mirror;
 pub mod navigation;
 pub mod projectile;
 pub mod ray;

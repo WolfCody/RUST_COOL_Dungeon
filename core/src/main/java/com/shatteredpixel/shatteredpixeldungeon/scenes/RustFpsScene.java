@@ -1145,6 +1145,7 @@ public final class RustFpsScene extends PixelScene {
 
     private boolean isTacticalQuickItem(Item item) {
         return item != null && item.quantity() > 0
+                && (!FpsExoticPotionCatalog.isExotic(item) || FpsExoticPotionCatalog.code(item) > 0)
                 && (tacticalFamily(item) >= 0 || item instanceof F1);
     }
 
@@ -1368,7 +1369,14 @@ public final class RustFpsScene extends PixelScene {
             showFpsHudFeedback("READING SCROLL");
             return true;
         }
-        if (!isCampaignItemOwned(item) || item.quantity() <= 0 || tacticalAppearance(item) < 0) {
+        int exoticCode = FpsExoticPotionCatalog.code(item);
+        if (FpsExoticPotionCatalog.isExotic(item) && exoticCode <= 0) {
+            showFpsHudFeedback("EXOTIC POTION NOT SUPPORTED IN 3D");
+            return true;
+        }
+        int appearance = exoticCode > 0
+                ? FpsExoticPotionCatalog.visualLabel(item) : tacticalAppearance(item);
+        if (!isCampaignItemOwned(item) || item.quantity() <= 0 || appearance < 0) {
             showFpsHudFeedback("ITEM UNAVAILABLE");
             return true;
         }
@@ -1415,8 +1423,10 @@ public final class RustFpsScene extends PixelScene {
             return true;
         }
         boolean noHealing = Dungeon.isChallenged(com.shatteredpixel.shatteredpixeldungeon.Challenges.NO_HEALING);
-        long token = bridge.beginTacticalDrink(Potion.fpsMapping(), Scroll.fpsMapping(),
-                tacticalAppearance(item), item.quantity(), noHealing, Dungeon.hero.lvl);
+        long token = exoticCode > 0
+                ? bridge.reserveExoticDrink(exoticCode, appearance, item.quantity())
+                : bridge.beginTacticalDrink(Potion.fpsMapping(), Scroll.fpsMapping(),
+                        appearance, item.quantity(), noHealing, Dungeon.hero.lvl);
         if (token > 0) {
             tacticalScrollSource = item;
             tacticalScrollToken = token;
@@ -1473,6 +1483,18 @@ public final class RustFpsScene extends PixelScene {
         if (status == 0) return;
         if (status == 1) {
             boolean drink = tacticalScrollSource instanceof Potion;
+            int exoticCode = FpsExoticPotionCatalog.code(tacticalScrollSource);
+            if (exoticCode > 0) {
+                boolean valid = bridge.tacticalScroll(tacticalScrollToken, 6) == exoticCode;
+                if (valid) {
+                    revealTacticalItem(tacticalScrollSource);
+                    debitTacticalItem(tacticalScrollSource);
+                }
+                bridge.tacticalScroll(tacticalScrollToken, 1);
+                clearTacticalScroll();
+                showFpsHudFeedback(valid ? "EXOTIC POTION USED" : "ACTION CANCELED / ITEM RETAINED");
+                return;
+            }
             int identity = bridge.tacticalScroll(tacticalScrollToken, drink ? 3 : 4);
             if (!drink && tacticalScrollTarget != null
                     && !runCampaignGearMutationWithoutTurn(Dungeon.hero,
@@ -1663,6 +1685,12 @@ public final class RustFpsScene extends PixelScene {
                         + index * RustFpsBridge.ENEMY_DATA_STRIDE;
                 int restoredMobHp = Math.max(0, Math.min(mob.HT,
                         Math.round(state[base + 2])));
+                int rivalSourceSlot = (int) state[RustFpsBridge.RAGE_DAMAGE_SOURCE_START + index] - 1;
+                boolean rivalDamage = rivalSourceSlot >= 0;
+                Object damageSource = !rivalDamage ? hero
+                        : rivalSourceSlot < originalMobs.length && originalMobs[rivalSourceSlot] != null
+                        ? originalMobs[rivalSourceSlot]
+                        : com.shatteredpixel.shatteredpixeldungeon.items.scrolls.ScrollOfRage.class;
                 if (mob instanceof Tengu && prison != null && mob == prison.fpsTengu()) {
                     int mobCell = nearestCampaignWalkableCell(state[base], state[base + 1]);
                     if (mobCell >= 0) mob.pos = mobCell;
@@ -1705,8 +1733,8 @@ public final class RustFpsScene extends PixelScene {
                     int damage = mob.HP - restoredMobHp;
                     if (damage > 0) {
                         if (mob instanceof Goo && !Dungeon.level.locked) mob.notice();
-                        mob.damage(damage, hero);
-                        if (!mob.isAlive() && !Dungeon.level.mobs.contains(mob)) {
+                        mob.damage(damage, damageSource);
+                        if (!rivalDamage && !mob.isAlive() && !Dungeon.level.mobs.contains(mob)) {
                             dropFpsSalvageGold(mob, oldCell >= 0 ? oldCell : mob.pos);
                         }
                         campaignContentChanged = true;
@@ -1716,9 +1744,9 @@ public final class RustFpsScene extends PixelScene {
                 if (state[base + 3] < 0.5f || restoredMobHp <= 0) {
                     int deathCell = mob.pos;
                     mob.HP = 0;
-                    mob.die(hero);
+                    mob.die(damageSource);
                     // A life-linked Ghoul is only downed; it can still revive.
-                    if (!(mob instanceof Ghoul) || !mob.isAlive()) {
+                    if (!rivalDamage && (!(mob instanceof Ghoul) || !mob.isAlive())) {
                         dropFpsSalvageGold(mob, deathCell);
                     }
                     campaignContentChanged = true;
@@ -5049,6 +5077,7 @@ public final class RustFpsScene extends PixelScene {
             appendDebuffLabel(realtimeEffects, state[RustFpsBridge.POTION_CONFUSION_SECONDS], "CONFUSED");
             boolean harmful = realtimeEffects.length() != 0;
             appendDebuffLabel(realtimeEffects, state[RustFpsBridge.REALTIME_HASTE_SECONDS], "FAST");
+            appendDebuffLabel(realtimeEffects, state[RustFpsBridge.EXOTIC_STAMINA_SECONDS], "STAMINA");
             appendDebuffLabel(realtimeEffects, state[RustFpsBridge.REALTIME_INVIS_SECONDS], "HIDE");
             if (realtimeEffects.length() > 0) {
                 if (harmful) font.setColor(.96f, .60f, .32f, 1f);
