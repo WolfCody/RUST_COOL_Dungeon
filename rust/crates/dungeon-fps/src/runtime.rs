@@ -1287,6 +1287,13 @@ impl FpsRuntime {
             .map_err(FpsRuntimeError::Combat)?
         };
         let weapon_frame = combat_frame.weapon;
+        // Attacking breaks potion stealth, matching the campaign's attack
+        // dispel rule. A blocked trigger or reload must not reveal the player.
+        if weapon_frame.shot.is_some() {
+            self.player_health
+                .status_effects_mut()
+                .clear(StatusKind::Invisibility);
+        }
         let first_target_impact = combat_frame.impact;
 
         // Hitscan target selection and damage are complete on this fixed step.
@@ -2371,6 +2378,45 @@ mod tests {
             .step(input(STEP, false, &senses, None), collision)
             .unwrap();
         assert_eq!(frame.enemies[0].brain.mode, EnemyMode::Investigating);
+    }
+
+    #[test]
+    fn firing_breaks_invisibility_but_blocked_trigger_does_not() {
+        let mut game = runtime(Vec2::new(18.0, 18.0));
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        game.apply_status_effect(1, StatusKind::Invisibility, 5.0, 0, 1)
+            .unwrap();
+        game.apply_status_effect(1, StatusKind::Haste, 5.0, 0, 1)
+            .unwrap();
+
+        let idle = game
+            .step(input(STEP, false, &[], None), collision)
+            .unwrap();
+        assert!(idle.weapon.shot.is_none());
+        assert!(game
+            .player_realtime_status()
+            .is_active(StatusKind::Invisibility));
+
+        let mut reloading = game.clone();
+        reloading.start_reload().unwrap();
+        let blocked = reloading
+            .step(input(STEP, true, &[], None), collision)
+            .unwrap();
+        assert!(blocked.weapon.shot.is_none());
+        assert!(reloading
+            .player_realtime_status()
+            .is_active(StatusKind::Invisibility));
+
+        // Even a miss reveals the operator; unrelated buffs are preserved.
+        let fired = game
+            .step(input(STEP, true, &[], None), collision)
+            .unwrap();
+        assert!(fired.weapon.shot.is_some());
+        assert!(!game
+            .player_realtime_status()
+            .is_active(StatusKind::Invisibility));
+        assert!(game.player_realtime_status().is_active(StatusKind::Haste));
     }
 
     #[test]
