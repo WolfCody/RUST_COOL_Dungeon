@@ -1033,6 +1033,32 @@ impl FpsRuntime {
         visual_label: u8,
         count: u16,
     ) -> Result<u64, UseError> {
+        self.reserve_exotic_drink(kind, visual_label, count, false)
+    }
+
+    pub fn start_targeted_exotic_drink(
+        &mut self,
+        kind: ExoticDrinkKind,
+        visual_label: u8,
+        count: u16,
+    ) -> Result<u64, UseError> {
+        self.reserve_exotic_drink(kind, visual_label, count, true)
+    }
+
+    fn reserve_exotic_drink(
+        &mut self,
+        kind: ExoticDrinkKind,
+        visual_label: u8,
+        count: u16,
+        has_campaign_target: bool,
+    ) -> Result<u64, UseError> {
+        if (kind == ExoticDrinkKind::Mastery) != has_campaign_target {
+            return Err(if has_campaign_target {
+                UseError::InvalidTarget
+            } else {
+                UseError::TargetRequired
+            });
+        }
         if !self.player_health.vitals().is_alive() {
             return Err(UseError::Dead);
         }
@@ -1100,6 +1126,8 @@ impl FpsRuntime {
                             self.exotic_stamina_remaining =
                                 self.exotic_stamina_remaining.max(100.0);
                         }
+                        // Its durable item is owned by the campaign adapter.
+                        ExoticDrinkKind::Mastery => {}
                     }
                     self.tactical_slot = slot;
                     self.exotic_drink_receipt = Some(ExoticDrinkReceipt {
@@ -4056,7 +4084,7 @@ mod tests {
         let map = open_collision();
         let collision = GridCollision::new(20, 20, &map).unwrap();
         assert_eq!(ExoticDrinkKind::try_from(0), Err(UseError::Unsupported));
-        assert_eq!(ExoticDrinkKind::try_from(2), Err(UseError::Unsupported));
+        assert_eq!(ExoticDrinkKind::try_from(3), Err(UseError::Unsupported));
         assert_eq!(
             game.start_exotic_drink(ExoticDrinkKind::Stamina, 12, 2),
             Err(UseError::InvalidBinding)

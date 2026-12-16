@@ -6559,6 +6559,29 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     visual_label: jint,
     quantity: jint,
 ) -> jlong {
+    reserve_exotic_drink(handle, direct_code, visual_label, quantity, false)
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeReserveTargetedExoticDrink(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    direct_code: jint,
+    visual_label: jint,
+    quantity: jint,
+) -> jlong {
+    reserve_exotic_drink(handle, direct_code, visual_label, quantity, true)
+}
+
+fn reserve_exotic_drink(
+    handle: jlong,
+    direct_code: jint,
+    visual_label: jint,
+    quantity: jint,
+    has_target: bool,
+) -> jlong {
     use dungeon_fps::consumable::ExoticDrinkKind;
     let Ok(code) = u8::try_from(direct_code) else {
         return 0;
@@ -6584,9 +6607,14 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     {
         return 0;
     }
-    session
-        .runtime
-        .start_exotic_drink(kind, label, count)
+    let reserved = if has_target {
+        session
+            .runtime
+            .start_targeted_exotic_drink(kind, label, count)
+    } else {
+        session.runtime.start_exotic_drink(kind, label, count)
+    };
+    reserved
         .ok()
         .and_then(|token| jlong::try_from(token).ok())
         .unwrap_or(0)
