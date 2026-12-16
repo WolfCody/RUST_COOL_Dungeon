@@ -54,6 +54,11 @@ public class JournalScene extends PixelScene {
 
 	private static int lastIDX = 0;
 
+	static void openBadges() {
+		lastIDX = 0;
+		ShatteredPixelDungeon.switchNoFade(JournalScene.class);
+	}
+
 	@Override
 	public void create() {
 

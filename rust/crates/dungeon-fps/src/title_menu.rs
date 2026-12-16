@@ -1,0 +1,232 @@
+//! Low-resolution, deterministic Wolf signal title screen.
+//! No platform APIs, clocks, image assets or gameplay state.
+pub const WIDTH: usize = 240;
+pub const HEIGHT: usize = 112;
+pub const SKIN_W: usize = 96;
+pub const SKIN_H: usize = 128;
+pub const BOXES: usize = 13;
+pub const TICK_US: u32 = 125_000;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rect(pub [f32; 4]);
+
+impl Rect {
+    pub fn contains(self, x: f32, y: f32) -> bool {
+        let [l, t, w, h] = self.0;
+        x >= l && x < l + w && y >= t && y < t + h
+    }
+}
+
+/// ABI: enter, FPS, rankings, journal, settings, releases, about, lab,
+/// exit, hide, badges, heading, version. All coordinates in logical pixels.
+pub fn layout(size: [f32; 2], insets: [f32; 4]) -> Option<[Rect; BOXES]> {
+    let [w, h] = size;
+    if !w.is_finite()
+        || !h.is_finite()
+        || w < 100.0
+        || h < 100.0
+        || !insets.iter().all(|v| v.is_finite() && *v >= 0.0)
+    {
+        return None;
+    }
+    let [l, t, r, b] = insets;
+    let l = l.min(w * 0.2);
+    let r = r.min(w * 0.2);
+    let t = t.min(h * 0.2);
+    let b = b.min(h * 0.2);
+    let sw = w - l - r;
+    let sh = h - t - b;
+    let rects = if w >= h {
+        [
+            [0.025, 0.52, 0.38, 0.20],
+            [0.025, 0.75, 0.25, 0.15],
+            [0.69, 0.035, 0.285, 0.125],
+            [0.69, 0.175, 0.285, 0.125],
+            [0.69, 0.455, 0.285, 0.125],
+            [0.69, 0.595, 0.285, 0.125],
+            [0.69, 0.735, 0.285, 0.125],
+            [0.29, 0.75, 0.115, 0.15],
+            [0.835, 0.875, 0.14, 0.105],
+            [0.69, 0.875, 0.13, 0.105],
+            [0.69, 0.315, 0.285, 0.125],
+            [0.025, 0.035, 0.61, 0.25],
+            [0.43, 0.92, 0.24, 0.06],
+        ]
+    } else {
+        [
+            [0.05, 0.20, 0.90, 0.15],
+            [0.05, 0.37, 0.60, 0.11],
+            [0.05, 0.50, 0.43, 0.10],
+            [0.52, 0.50, 0.43, 0.10],
+            [0.52, 0.62, 0.43, 0.10],
+            [0.05, 0.74, 0.43, 0.10],
+            [0.52, 0.74, 0.43, 0.10],
+            [0.68, 0.37, 0.27, 0.11],
+            [0.52, 0.86, 0.43, 0.09],
+            [0.05, 0.86, 0.43, 0.09],
+            [0.05, 0.62, 0.43, 0.10],
+            [0.05, 0.025, 0.90, 0.15],
+            [0.05, 0.955, 0.90, 0.04],
+        ]
+    };
+    Some(rects.map(|[x, y, rw, rh]| Rect([l + x * sw, t + y * sh, rw * sw, rh * sh])))
+}
+
+pub fn hit(boxes: &[Rect; BOXES], x: f32, y: f32) -> Option<usize> {
+    boxes[..11].iter().position(|rect| rect.contains(x, y))
+}
+
+/// A press must be released on the same action. No stale click on cancellation.
+pub fn release(pressed: i32, released: i32) -> bool {
+    (0..11).contains(&pressed) && pressed == released
+}
+
+/// Stateless clock: lower 32 bits are elapsed remainder, upper bits frame.
+pub fn advance(clock: u64, dt: f32) -> u64 {
+    let dt = if dt.is_finite() { dt.clamp(0.0, 0.25) } else { 0.0 };
+    let elapsed = (clock as u32).min(TICK_US - 1) + (dt * 1_000_000.0).round() as u32;
+    let tick = (clock >> 32) as u32;
+    (u64::from(tick.wrapping_add(elapsed / TICK_US)) << 32) | u64::from(elapsed % TICK_US)
+}
+
+fn hash(x: u32) -> u32 {
+    let mut x = x;
+    x ^= x >> 16;
+    x = x.wrapping_mul(0x7feb352d);
+    x ^= x >> 15;
+    x = x.wrapping_mul(0x846ca68b);
+    x ^ (x >> 16)
+}
+
+/// Perspective corridor with stone courses, repeated structural ribs, a
+/// distant door, emergency lamp, restrained VHS noise and drifting dust.
+pub fn background(tick: u32, aspect: f32, out: &mut [u8]) {
+    if out.len() != WIDTH * HEIGHT * 4 {
+        return;
+    }
+    let aspect = if aspect.is_finite() { aspect.clamp(0.55, 3.2) } else { 2.0 };
+    let time = (tick % 4800) as f32 * 0.125;
+    let flicker = 0.86 + 0.09 * (time * 3.1).sin() + 0.05 * (time * 9.7).cos();
+    for y in 0..HEIGHT {
+        for x in 0..WIDTH {
+            let u = (x as f32 / WIDTH as f32 - 0.50) * aspect;
+            let v = y as f32 / HEIGHT as f32 - 0.48;
+            let z_wall = 0.74 / u.abs().max(0.001);
+            let z_floor = if v >= 0.0 { 0.54 } else { 0.63 } / v.abs().max(0.001);
+            let z = z_wall.min(z_floor).min(13.0);
+            let end = z >= 12.99;
+            let wall = z_wall < z_floor;
+            let coord = if wall { v * z } else { u * z };
+            let brick = (coord * 2.0 + (z * 1.4).floor() * 0.5).rem_euclid(1.0);
+            let seam = (z * 1.4).fract() < 0.045 || brick < 0.04;
+            let rib = z.rem_euclid(2.25) < 0.23;
+            let mut shade = if end { 5.0 } else { 17.0 + 37.0 / (1.0 + z * 0.62) };
+            if seam { shade *= 0.52; }
+            if rib { shade *= 0.46; }
+            if wall { shade *= 0.83; }
+            let lamp = ((u - 0.02).powi(2) + (v + 0.25).powi(2) * 1.9).sqrt();
+            let glow = (1.0 - lamp * 2.6).max(0.0).powi(3) * 66.0 * flicker;
+            let door = end && u.abs() < 0.045 && v > -0.036 && v < 0.040;
+            if door { shade += 12.0; }
+            let eye = end && (u.abs() - 0.014).abs() < 0.008 && (v + 0.004).abs() < 0.007;
+            let noise = (hash((x as u32) ^ (y as u32 * 4099) ^ (tick.wrapping_mul(7919))) & 7) as f32 - 3.0;
+            let scan = if y % 2 == 0 { 0.82 } else { 1.0 };
+            let vignette = (1.0 - (u * u * 0.36 + v * v * 1.5)).clamp(0.30, 1.0);
+            let dust = (hash(x as u32 ^ ((y as u32 + tick / 2) * 257)) & 8191) == 1;
+            let base = (shade + noise + if dust { 30.0 } else { 0.0 }) * scan * vignette;
+            let edge = if rib || seam { u.signum() * 2.0 } else { 0.0 };
+            let rgb = [
+                base * 0.78 + glow + edge + if eye { 135.0 * flicker } else { 0.0 },
+                base * 0.95 + glow * 0.24,
+                base + glow * 0.08 - edge,
+            ];
+            let p = (y * WIDTH + x) * 4;
+            for i in 0..3 { out[p + i] = (rgb[i].clamp(0.0, 255.0) / 3.0).round() as u8 * 3; }
+            out[p + 3] = 255;
+        }
+    }
+}
+
+/// Four shared chamfered button skins: secondary, pressed, CTA, CTA pressed.
+pub fn skins(out: &mut [u8]) {
+    if out.len() != SKIN_W * SKIN_H * 4 { return; }
+    for y in 0..SKIN_H {
+        let row = y / 32;
+        let yy = y % 32;
+        for x in 0..SKIN_W {
+            let edge = x.min(SKIN_W - 1 - x);
+            let vertical = yy.min(31 - yy);
+            let inside = edge + vertical >= 5;
+            let rim = edge < 1 || vertical < 1 || edge + vertical < 7;
+            let primary = row >= 2;
+            let pressed = row % 2 == 1;
+            let rgba = if !inside {
+                [0, 0, 0, 0]
+            } else if rim || (x < 5 && yy > 5 && yy < 26) {
+                if primary { [214, 161, 91, 255] } else { [83, 124, 120, 235] }
+            } else if pressed {
+                [66, 91, 85, 250]
+            } else if primary {
+                [76, 53, 30, 242]
+            } else {
+                [13, 24, 26, 221]
+            };
+            let p = (y * SKIN_W + x) * 4;
+            out[p..p + 4].copy_from_slice(&rgba);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn layout_safe_and_non_overlapping() {
+        for size in [[240.0, 160.0], [480.0, 270.0], [1536.0, 691.0], [1024.0, 768.0], [135.0, 225.0]] {
+            for insets in [[0.0; 4], [12.0, 5.0, 18.0, 7.0]] {
+                let boxes = layout(size, insets).unwrap();
+                for (i, rect) in boxes.iter().enumerate() {
+                    let [x, y, w, h] = rect.0;
+                    assert!(x >= insets[0] && y >= insets[1]);
+                    assert!(x + w <= size[0] - insets[2] && y + h <= size[1] - insets[3]);
+                    if i < 11 {
+                        assert_eq!(hit(&boxes, x + w * 0.5, y + h * 0.5), Some(i));
+                    }
+                    for other in &boxes[i + 1..] {
+                        let [a, b, c, d] = other.0;
+                        assert!(x + w <= a || a + c <= x || y + h <= b || b + d <= y);
+                    }
+                }
+            }
+        }
+        assert!(layout([f32::NAN, 160.0], [0.0; 4]).is_none());
+    }
+
+    #[test]
+    fn clock_and_transition() {
+        assert_eq!(advance(0, 0.0625) >> 32, 0);
+        assert_eq!(advance(advance(0, 0.0625), 0.0625) >> 32, 1);
+        assert_eq!(advance(0, 5.0) >> 32, 2);
+        assert!(release(0, 0));
+        assert!(!release(0, 1));
+        assert!(!release(0, -1));
+        assert!(!release(-1, -1));
+    }
+
+    #[test]
+    fn artwork_is_bounded_and_alive() {
+        let mut a = vec![0; WIDTH * HEIGHT * 4];
+        let mut b = a.clone();
+        background(0, 2.2, &mut a);
+        background(0, 2.2, &mut b);
+        assert_eq!(a, b);
+        background(9, 2.2, &mut b);
+        assert_ne!(a, b);
+        assert!(b.chunks_exact(4).all(|p| p[3] == 255));
+        let mut skin = vec![0; SKIN_W * SKIN_H * 4];
+        skins(&mut skin);
+        assert_eq!(skin[3], 0);
+        assert_ne!(&skin[0..SKIN_W * 32 * 4], &skin[SKIN_W * 32 * 4..SKIN_W * 64 * 4]);
+    }
+}
