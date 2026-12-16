@@ -243,6 +243,10 @@ impl FpsRuntime {
                     _ => (RIPOSTE_WHOOSH, BladeEvent::Fast),
                 };
                 if crossed(whoosh) {
+                    // A committed swing reveals the player even if it hits nothing.
+                    self.player_health
+                        .status_effects_mut()
+                        .clear(StatusKind::Invisibility);
                     blade.event = Some(cue);
                 }
                 if blade.action == Sweep && now >= SWEEP_HIT_START && old < SWEEP_HIT_END {
