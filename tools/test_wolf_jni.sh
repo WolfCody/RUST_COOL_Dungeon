@@ -26,6 +26,11 @@ utils=core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/utils
             /private static native int nativeReserveThrow(/p
             /private static native boolean nativeConfirmThrow(/p
             /private static native int nativeThrowStatus(/p
+            /private static native boolean nativeClawLayout(/,/float\[\] output);/p
+            /private static native int nativeClawTouch(/p
+            /private static native long nativeClawStick(/p
+            /private static native int nativeWolfHealthMesh(/p
+            /private static native long nativeWolfHealthStyle(/p
             /private static native long nativeTacticalUse(/,/int targetQuantity);/p
             /public static native int nativeThrowModel(/p
             /private static native boolean nativeShelfOverlay(/p

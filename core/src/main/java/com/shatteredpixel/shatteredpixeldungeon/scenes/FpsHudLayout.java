@@ -68,6 +68,7 @@ final class FpsHudLayout {
         final Rect quickStrip;
         final float[] clawPacket;
         final Rect[] clawSlots;
+        final Rect clawWolf;
         final boolean blade;
 
         private Controls(boolean blade) {
@@ -77,6 +78,7 @@ final class FpsHudLayout {
             quickStrip = blade ? QUICK_SLOTS : CLAW_QUICK_SLOTS;
             clawPacket = null;
             clawSlots = null;
+            clawWolf = null;
             // On a phone the two index fingers rest on the outside pads.
             // The heavy strike is one short move inwards from the sweep.
             parry = blade ? new Rect(.032f, .046f, .124f, .198f) : PARRY;
@@ -106,6 +108,7 @@ final class FpsHudLayout {
             this.quickStrip = quickStrip;
             this.clawPacket = packet;
             clawSlots = packet == null ? null : new Rect[6];
+            clawWolf = packet == null || packet.length < 116 ? null : new Rect(packet[112], packet[113], packet[114], packet[115]);
             if (clawSlots != null) {
                 for (int i = 0; i < clawSlots.length; i++) {
                     int p = 84 + i * 4;
@@ -130,7 +133,7 @@ final class FpsHudLayout {
 
     /** Validate the Rust packet once; retain the historical layout as fallback. */
     static Controls nativeOnFoot(boolean blade, float[] data) {
-        if (data == null || (data.length != 80 && data.length != 84 && (blade || data.length != 112))) return onFoot(blade);
+        if (data == null || (data.length != 80 && data.length != 84 && (blade || (data.length != 112 && data.length != 116)))) return onFoot(blade);
         for (float value : data) {
             if (!Float.isFinite(value) || value < 0f || value > 1f) return onFoot(blade);
         }
@@ -151,13 +154,13 @@ final class FpsHudLayout {
                     || data[81] + data[83] > 1f) return onFoot(blade);
             strip = new Rect(data[80], data[81], data[82], data[83]);
         }
-        if (data.length == 112) {
-            for (int p = 84; p < 112; p += 4) {
+        if (data.length >= 112) {
+            for (int p = 84; p < data.length; p += 4) {
                 if (data[p+2] <= 0 || data[p+3] <= 0 || data[p] + data[p+2] > 1.000001f
                         || data[p+1] + data[p+3] > 1.000001f) return onFoot(blade);
             }
         }
-        return new Controls(blade, rects, theme, strip, data.length == 112 ? data : null);
+        return new Controls(blade, rects, theme, strip, data.length >= 112 ? data : null);
     }
 
     static final Rect DEATH = new Rect(0.315f, 0.365f, 0.370f, 0.283f);
