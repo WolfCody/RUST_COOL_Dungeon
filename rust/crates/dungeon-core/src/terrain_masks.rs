@@ -220,28 +220,21 @@ mod tests {
     fn all_flag_bytes_and_single_tile_exceptions() {
         let table: Vec<_> = (0..256).collect();
         let mut m = Masks::default();
-        for single in [false, true] {
-            m.decode(&table, &table).unwrap();
-            for i in 0..256 {
-                let mut expected = i;
-                if single {
-                    expected &= !64;
-                    if i == 29 {
-                        expected |= 64;
-                    }
-                    if i == 33 || i == 34 {
-                        expected |= 4;
-                    }
-                }
-                for bit in 0..8 {
-                    let actual = if single {
-                        ((cell_flags(i as i32, i as i32, true) >> bit) & 1) as u8
-                    } else {
-                        m.layers[bit][i]
-                    };
-                    assert_eq!(actual, ((expected >> bit) & 1) as u8);
-                }
+        m.decode(&table, &table).unwrap();
+        for (bit, layer) in m.layers.iter().enumerate() {
+            for (&flags, &value) in table.iter().zip(layer) {
+                assert_eq!(value, ((flags >> bit) & 1) as u8);
             }
+        }
+        for &tile in &table {
+            let mut expected = tile & !64;
+            if tile == 29 {
+                expected |= 64;
+            }
+            if tile == 33 || tile == 34 {
+                expected |= 4;
+            }
+            assert_eq!(cell_flags(tile, tile, true), expected);
         }
         assert!(m.decode(&[-1], &table).is_none());
         assert!(m.decode(&[256], &table).is_none());
