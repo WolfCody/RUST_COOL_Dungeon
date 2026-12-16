@@ -314,9 +314,12 @@ fn valid_output_len(len: usize) -> bool {
 fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; SCANNER_OUTPUT_FLOATS - OUTPUT_FLOATS] {
     use dungeon_fps::status_effects::StatusKind;
     let mut tail = [0.0; SCANNER_OUTPUT_FLOATS - OUTPUT_FLOATS];
-    tail[..REALTIME_STATUS_FLOATS].copy_from_slice(
-        &StatusKind::ALL.map(|kind| session.runtime.player_realtime_status().remaining_seconds(kind)),
-    );
+    tail[..REALTIME_STATUS_FLOATS].copy_from_slice(&StatusKind::ALL.map(|kind| {
+        session
+            .runtime
+            .player_realtime_status()
+            .remaining_seconds(kind)
+    }));
     tail[REALTIME_STATUS_FLOATS..REALTIME_STATUS_FLOATS + 2]
         .copy_from_slice(&session.runtime.lullaby_timers());
     tail[REALTIME_STATUS_FLOATS + 2] = session.runtime.scanner_remaining();

@@ -2401,7 +2401,9 @@ mod tests {
             player_visible: true,
             ..FpsEnemySense::default()
         }];
-        let frame = game.step(input(STEP, false, &senses, None), collision).unwrap();
+        let frame = game
+            .step(input(STEP, false, &senses, None), collision)
+            .unwrap();
         assert!(frame.enemies[0].visible);
         assert!(!frame.enemies[0].scanned);
         game.enemies[0]
