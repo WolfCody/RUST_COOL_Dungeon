@@ -53,3 +53,11 @@ tasks.register('benchCampaignGeneration', JavaExec) {
     def nativeDir = System.getenv('CARGO_TARGET_DIR') ?: rootProject.file('rust/target')
     jvmArgs "-Djava.library.path=${nativeDir}/release"
 }
+
+tasks.register('testMobNavigation', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.shatteredpixel.shatteredpixeldungeon.actors.mobs.MobNavigationTest'
+    def nativeDir = System.getenv('CARGO_TARGET_DIR') ?: rootProject.file('rust/target')
+    jvmArgs '-Xcheck:jni', "-Djava.library.path=${nativeDir}/debug"
+}

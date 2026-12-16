@@ -453,5 +453,16 @@ public abstract class Actor implements Bundlable {
 		return new HashSet<>(all);
 	}
 
+	/** Caller-owned snapshot for pathfinding. Slot zero holds the number of positions. */
+	public static synchronized int[] copyCharPositions(int[] buffer) {
+		if (buffer == null || buffer.length <= chars.size()) {
+			buffer = new int[chars.size() + 9];
+		}
+		int count = 0;
+		for (Char ch : chars) buffer[++count] = ch.pos;
+		buffer[0] = count;
+		return buffer;
+	}
+
 	public static synchronized HashSet<Char> chars() { return new HashSet<>(chars); }
 }

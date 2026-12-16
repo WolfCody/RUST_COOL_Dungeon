@@ -104,3 +104,9 @@
 -keep class com.shatteredpixel.shatteredpixeldungeon.levels.rooms.standard.PatchRoom {
     native <methods>;
 }
+-keep class com.shatteredpixel.shatteredpixeldungeon.actors.mobs.MobNavigation {
+    native <methods>;
+}
+-keepclassmembers class com.shatteredpixel.shatteredpixeldungeon.actors.Char {
+    public boolean[] modifyPassable(boolean[]);
+}

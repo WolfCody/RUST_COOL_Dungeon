@@ -14,7 +14,8 @@
 //! Actor movement, Mob.modifyPassable, Level maps and visual callbacks outside
 //! the simulation kernel.
 //!
-//! The adapter supplies the two passability snapshots returned by the legacy
+//! Navigation composes both masks from live actor and terrain data. The
+//! compatibility adapter supplies the two passability snapshots returned by the legacy
 //! Dungeon.findPassable variants and the cell-pathability inputs used by
 //! Mob.cellIsPathable. The route calculation itself uses the Rust
 //! dungeon-pathfinding implementation, whose BFS and descent ordering mirrors
@@ -315,6 +316,195 @@ fn into_vec(path: Option<VecDeque<usize>>) -> Option<Vec<usize>> {
     path.map(|cells| cells.into_iter().collect())
 }
 
+/// Terrain exceptions supplied by built-in Char.modifyPassable implementations.
+/// A guardian's AI target can differ from the current movement destination.
+#[derive(Clone, Copy)]
+pub enum TerrainRule<'a> {
+    Normal,
+    Wisp {
+        map: &'a [i32],
+        crystal: i32,
+    },
+    Guardian {
+        map: &'a [i32],
+        crystal: i32,
+        target: usize,
+    },
+}
+
+pub struct LiveMob<'a> {
+    pub width: usize,
+    pub height: usize,
+    pub position: usize,
+    pub target: usize,
+    pub state: MobPathState,
+    pub path: Option<&'a [usize]>,
+    pub passable: &'a [bool],
+    pub avoid: &'a [bool],
+    pub open_space: &'a [bool],
+    pub visible: &'a [u8],
+    pub positions: &'a [i32],
+    pub flying: bool,
+    pub amok: bool,
+    pub large: bool,
+    pub terrain: TerrainRule<'a>,
+}
+
+/// Per-thread working memory. The two routing policies have different large
+/// actor and occupancy rules. Both share the original collision inputs.
+#[derive(Default)]
+pub struct Navigation {
+    full: Vec<bool>,
+    ignore: Vec<bool>,
+    occupied: Vec<bool>,
+    distances: Vec<i32>,
+    queue: Vec<i32>,
+    guardian_distance: Vec<i32>,
+}
+
+fn prepare<T: Copy>(buf: &mut Vec<T>, n: usize, value: T) -> Option<()> {
+    buf.try_reserve(n.saturating_sub(buf.len())).ok()?;
+    buf.resize(n, value);
+    Some(())
+}
+
+impl Navigation {
+    /// Last public PathFinder.distance produced by CrystalGuardian.modifyPassable.
+    pub fn guardian_distance(&self) -> &[i32] {
+        &self.guardian_distance
+    }
+
+    fn compose(&mut self, mob: &LiveMob<'_>) -> Option<()> {
+        let area = grid_area(mob.width, mob.height).ok()?;
+        if area > i32::MAX as usize
+            || mob.position >= area
+            || mob.target >= area
+            || [
+                mob.passable.len(),
+                mob.avoid.len(),
+                mob.open_space.len(),
+                mob.visible.len(),
+            ]
+            .into_iter()
+            .any(|n| n != area)
+        {
+            return None;
+        }
+        prepare(&mut self.full, area, false)?;
+        prepare(&mut self.ignore, area, false)?;
+        prepare(&mut self.occupied, area, false)?;
+        prepare(&mut self.distances, area, 0)?;
+        prepare(&mut self.queue, area, 0)?;
+        self.guardian_distance.clear();
+        self.occupied.fill(false);
+        for &cell in mob.positions {
+            *self.occupied.get_mut(cell as usize)? = true;
+        }
+        for i in 0..area {
+            let open = mob.passable[i] || ((mob.flying || mob.amok) && mob.avoid[i]);
+            self.ignore[i] = open;
+            self.full[i] = open && (!mob.large || mob.open_space[i]);
+        }
+        // The terrain hook runs after the clearance filter and before actors.
+        // Guardians make their detour decision independently for each map.
+        for mask in [&mut self.full, &mut self.ignore] {
+            let (map, crystal) = match mob.terrain {
+                TerrainRule::Normal => continue,
+                TerrainRule::Wisp { map, crystal } => (map, crystal),
+                TerrainRule::Guardian {
+                    map,
+                    crystal,
+                    target,
+                } => {
+                    if mob.state != MobPathState::Hunting {
+                        continue;
+                    }
+                    if target >= area {
+                        return None;
+                    }
+                    prepare(&mut self.guardian_distance, area, 0)?;
+                    crate::build_distance_map_into(
+                        crate::DistanceMapRequest {
+                            width: mob.width,
+                            height: mob.height,
+                            destination: PointI::new(
+                                (target % mob.width) as i32,
+                                (target / mob.width) as i32,
+                            ),
+                            limit: None,
+                            stop_at: None,
+                        },
+                        mask,
+                        &mut self.guardian_distance,
+                        &mut self.queue,
+                    )
+                    .ok()?;
+                    let direct = chebyshev_distance(mob.width, mob.position, target);
+                    if self.guardian_distance[mob.position] as usize <= 2 * direct {
+                        continue;
+                    }
+                    (map, crystal)
+                }
+            };
+            if map.len() != area {
+                return None;
+            }
+            for (cell, &tile) in mask.iter_mut().zip(map) {
+                *cell |= tile == crystal;
+            }
+        }
+        for &cell in mob.positions {
+            let i = cell as usize;
+            if mob.visible[i] != 0 {
+                self.full[i] = false;
+            }
+        }
+        Some(())
+    }
+
+    /// Run after the caller's rooted, same-cell and border guards.
+    pub fn plan(&mut self, mob: &LiveMob<'_>) -> Option<MobPathPlan> {
+        self.compose(mob)?;
+        let context = MobPathContext {
+            width: mob.width,
+            height: mob.height,
+            position: mob.position,
+            target: mob.target,
+            rooted: false,
+            state: mob.state,
+            current_path: mob.path,
+            full_passable: &self.full,
+            ignore_characters_passable: &self.ignore,
+            passable: mob.passable,
+            avoid: mob.avoid,
+            open_space: mob.open_space,
+            occupied: &self.occupied,
+            flying: mob.flying,
+            amok: mob.amok,
+            large: mob.large,
+        };
+        get_closer_using(&context, |w, h, mask, start, target| {
+            let point = |i: usize| PointI::new((i % w) as i32, (i / w) as i32);
+            Ok(crate::find_path_into(
+                w,
+                h,
+                mask,
+                point(start),
+                point(target),
+                &mut self.distances,
+                &mut self.queue,
+            )?
+            .map(|route| {
+                route
+                    .into_iter()
+                    .map(|p| p.y as usize * w + p.x as usize)
+                    .collect()
+            }))
+        })
+        .ok()
+    }
+}
+
 /// Port of the deterministic Mob.getCloser policy.
 ///
 /// The adapter prepares the same two passability maps used by
@@ -323,27 +513,40 @@ fn into_vec(path: Option<VecDeque<usize>>) -> Option<Vec<usize>> {
 /// restriction; `ignore_characters_passable` ignores actors and follows the
 /// legacy overload's considerLarge=false behavior. No RNG is consumed here.
 pub fn get_closer(context: &MobPathContext<'_>) -> Result<MobPathPlan, MobPathError> {
+    get_closer_using(context, path_cells)
+}
+
+fn get_closer_using(
+    context: &MobPathContext<'_>,
+    mut route: impl FnMut(
+        usize,
+        usize,
+        &[bool],
+        usize,
+        usize,
+    ) -> Result<Option<VecDeque<usize>>, MobPathError>,
+) -> Result<MobPathPlan, MobPathError> {
     validate_context(context)?;
 
-    let original_path = context.current_path.map(<[usize]>::to_vec);
+    let original_path = || context.current_path.map(<[usize]>::to_vec);
     if context.rooted {
         return Ok(MobPathPlan {
             next_step: None,
-            remaining_path: original_path,
+            remaining_path: original_path(),
             reason: MobPathReason::Rooted,
         });
     }
     if context.target == context.position {
         return Ok(MobPathPlan {
             next_step: None,
-            remaining_path: original_path,
+            remaining_path: original_path(),
             reason: MobPathReason::TargetIsCurrentCell,
         });
     }
     if !inside_playable_map(context.width, context.height, context.target) {
         return Ok(MobPathPlan {
             next_step: None,
-            remaining_path: original_path,
+            remaining_path: original_path(),
             reason: MobPathReason::TargetOutsidePlayableMap,
         });
     }
@@ -450,7 +653,7 @@ pub fn get_closer(context: &MobPathContext<'_>) -> Result<MobPathPlan, MobPathEr
     }
 
     if new_path {
-        let full_path = path_cells(
+        let full_path = route(
             context.width,
             context.height,
             context.full_passable,
@@ -467,7 +670,7 @@ pub fn get_closer(context: &MobPathContext<'_>) -> Result<MobPathPlan, MobPathEr
         } else {
             // Alert mobs do not immediately take a very long detour around
             // other characters if ignoring them yields a much shorter route.
-            let ignore_characters_path = path_cells(
+            let ignore_characters_path = route(
                 context.width,
                 context.height,
                 context.ignore_characters_passable,
@@ -943,5 +1146,143 @@ mod tests {
                 actual: 48,
             })
         );
+    }
+}
+
+#[cfg(test)]
+mod live_tests {
+    use super::*;
+
+    fn actor<'a>(pass: &'a [bool; 25], avoid: &'a [bool; 25], open: &'a [bool; 25]) -> LiveMob<'a> {
+        LiveMob {
+            width: 5,
+            height: 5,
+            position: 11,
+            target: 13,
+            state: MobPathState::Hunting,
+            path: None,
+            passable: pass,
+            avoid,
+            open_space: open,
+            visible: &[0; 25],
+            positions: &[],
+            flying: false,
+            amok: false,
+            large: false,
+            terrain: TerrainRule::Normal,
+        }
+    }
+
+    #[test]
+    fn all_combinations_of_visibility_occupancy_and_movement_rules() {
+        let mut work = Navigation::default();
+        for bits in 0u16..512 {
+            let pass = [bits & 1 != 0; 25];
+            let avoid = [bits & 2 != 0; 25];
+            let open = [bits & 4 != 0; 25];
+            let visible = [u8::from(bits & 8 != 0); 25];
+            let occupied = bits & 16 != 0;
+            let wisp = bits & 32 != 0;
+            let mut m = actor(&pass, &avoid, &open);
+            m.visible = &visible;
+            if occupied {
+                m.positions = &[12, 12];
+            }
+            if wisp {
+                m.terrain = TerrainRule::Wisp {
+                    map: &[35; 25],
+                    crystal: 35,
+                };
+            }
+            m.flying = bits & 64 != 0;
+            m.amok = bits & 128 != 0;
+            m.large = bits & 256 != 0;
+            work.compose(&m).unwrap();
+            let mut full = pass[12];
+            if m.flying || m.amok {
+                full |= avoid[12];
+            }
+            let ignore = full || wisp;
+            if m.large {
+                full &= open[12];
+            }
+            if wisp {
+                full = true;
+            }
+            if occupied && visible[12] != 0 {
+                full = false;
+            }
+            assert_eq!(work.full[12], full, "flags {bits}");
+            assert_eq!(work.ignore[12], ignore, "flags {bits}");
+            assert_eq!(work.occupied[12], occupied);
+        }
+    }
+
+    #[test]
+    fn guardians_measure_both_routes_before_blocking_visible_actors() {
+        let mut open = [true; 25];
+        let mut map = [0; 25];
+        for i in [2, 7, 12, 17, 22] {
+            open[i] = false;
+            map[i] = 35;
+        }
+        let mut m = actor(&[true; 25], &[false; 25], &open);
+        m.large = true;
+        m.terrain = TerrainRule::Guardian {
+            map: &map,
+            crystal: 35,
+            target: 13,
+        };
+        m.visible = &[1; 25];
+        m.positions = &[7, 17];
+        let mut work = Navigation::default();
+        work.compose(&m).unwrap();
+        assert!(!work.full[7] && work.full[12] && !work.full[17]);
+        assert!(work.ignore[7] && work.ignore[17]);
+        assert_eq!(work.guardian_distance()[11], 2);
+        m.state = MobPathState::Wandering;
+        work.compose(&m).unwrap();
+        assert!(!work.full[12] && work.ignore[12]);
+        assert!(work.guardian_distance().is_empty());
+        m.positions = &[-1];
+        assert!(work.plan(&m).is_none());
+    }
+
+    #[test]
+    fn reusable_bfs_matches_legacy_routes_for_every_three_by_three_interior() {
+        let mut work = Navigation::default();
+        for pattern in 0..512 {
+            let mut pass = [false; 25];
+            for (index, cell) in [6, 7, 8, 11, 12, 13, 16, 17, 18].into_iter().enumerate() {
+                pass[cell] = pattern & (1 << index) != 0;
+            }
+            let mut mob = actor(&pass, &[false; 25], &[true; 25]);
+            mob.positions = &[12];
+            mob.visible = &[1; 25];
+            for cache in [None, Some(&[][..]), Some(&[12, 13][..]), Some(&[7, 8][..])] {
+                mob.path = cache;
+                let live = work.plan(&mob).unwrap();
+                let reference = get_closer(&MobPathContext {
+                    width: 5,
+                    height: 5,
+                    position: 11,
+                    target: 13,
+                    rooted: false,
+                    state: mob.state,
+                    current_path: cache,
+                    full_passable: &work.full,
+                    ignore_characters_passable: &work.ignore,
+                    passable: &pass,
+                    avoid: mob.avoid,
+                    open_space: mob.open_space,
+                    occupied: &work.occupied,
+                    flying: false,
+                    amok: false,
+                    large: false,
+                })
+                .unwrap();
+                assert_eq!(live, reference, "pattern {pattern}, cache {cache:?}");
+            }
+        }
     }
 }

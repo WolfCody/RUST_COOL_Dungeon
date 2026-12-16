@@ -600,6 +600,50 @@ public abstract class Mob extends Char {
 			return false;
 		}
 
+		int pathState = state == HUNTING ? 0
+				: state == INVESTIGATING ? 1
+				: state == WANDERING ? 2 : 3;
+		int[] plan = MobNavigation.tryPlan(this, target, pathState, path);
+		boolean legacy = plan == null;
+		if (legacy) plan = legacyCloserPlan(target, pathState);
+
+		if (plan == null || plan.length < 2) {
+			throw new IllegalStateException("Rust Mob.getCloser returned an invalid path plan");
+		}
+
+		int length = Dungeon.level.length();
+		int nextStep = plan[0];
+		int remainingPathLength = plan[1];
+		// A native transfer array can have spare capacity, the legacy plan is exact.
+		int cells = Math.max(0, remainingPathLength);
+		if (remainingPathLength < -1 || cells > plan.length - 2
+				|| (legacy && cells != plan.length - 2)) {
+			throw new IllegalStateException("Rust Mob.getCloser returned a malformed path cache");
+		}
+
+		if (remainingPathLength == -1) {
+			path = null;
+		} else {
+			path = new PathFinder.Path();
+			for (int i = 0; i < remainingPathLength; i++) {
+				path.add(plan[i + 2]);
+			}
+		}
+
+		if (nextStep >= 0) {
+			if (nextStep >= length) {
+				throw new IllegalStateException("Rust Mob.getCloser returned an out-of-grid step");
+			}
+			move(nextStep);
+			return true;
+		}
+		if (nextStep != -1) {
+			throw new IllegalStateException("Rust Mob.getCloser returned an invalid step");
+		}
+		return false;
+	}
+	
+	final int[] legacyCloserPlan(int target, int pathState) {
 		int width = Dungeon.level.width();
 		int height = Dungeon.level.height();
 		int length = Dungeon.level.length();
@@ -627,49 +671,13 @@ public abstract class Mob extends Char {
 			}
 		}
 
-		int pathState = state == HUNTING ? 0
-				: state == INVESTIGATING ? 1
-				: state == WANDERING ? 2 : 3;
-		int[] plan = PathFinder.getMobCloserPlan(
+		return PathFinder.getMobCloserPlan(
 				width, height, pos, target, rooted, pathState, cachedPath,
 				fullPassable, ignoreCharactersPassable,
 				Dungeon.level.passable, Dungeon.level.avoid, Dungeon.level.openSpace, occupied,
 				flying, buff(Amok.class) != null, Char.hasProp(this, Char.Property.LARGE));
-
-		if (plan == null || plan.length < 2) {
-			throw new IllegalStateException("Rust Mob.getCloser returned an invalid path plan");
-		}
-
-		int nextStep = plan[0];
-		int remainingPathLength = plan[1];
-		if (remainingPathLength < -1
-				|| (remainingPathLength >= 0 && plan.length != remainingPathLength + 2)
-				|| (remainingPathLength == -1 && plan.length != 2)) {
-			throw new IllegalStateException("Rust Mob.getCloser returned a malformed path cache");
-		}
-
-		if (remainingPathLength == -1) {
-			path = null;
-		} else {
-			path = new PathFinder.Path();
-			for (int i = 0; i < remainingPathLength; i++) {
-				path.add(plan[i + 2]);
-			}
-		}
-
-		if (nextStep >= 0) {
-			if (nextStep >= length) {
-				throw new IllegalStateException("Rust Mob.getCloser returned an out-of-grid step");
-			}
-			move(nextStep);
-			return true;
-		}
-		if (nextStep != -1) {
-			throw new IllegalStateException("Rust Mob.getCloser returned an invalid step");
-		}
-		return false;
 	}
-	
+
 	protected boolean getFurther( int target ) {
 		if (rooted || target == pos) {
 			return false;
