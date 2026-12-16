@@ -132,9 +132,6 @@ pub fn cast_shadow(
 
 /// Returns the legacy circular-FOV rounding value for one row.
 ///
-/// The Java implementation precomputes this table for distances 1..=20.
-/// Calculating one requested value avoids global mutable state while keeping
-/// the same positive-value rounding semantics.
 #[inline]
 fn rounded_row_limit(distance: usize, row: usize) -> i32 {
     if distance == 2 && row == 2 {
@@ -151,10 +148,20 @@ pub fn circular_row_limit(distance: usize, row: usize) -> i32 {
     if distance == 0 || distance > MAX_SHADOW_DISTANCE || row > distance {
         return 0;
     }
-    let d = distance as f64;
-    let r = row as f64;
-    let projected = d * (r / (d + 0.5)).asin().cos();
-    row.min(projected.round() as usize) as i32
+    // Build the same immutable table as ShadowCaster once, outside the octant loop.
+    const N: usize = MAX_SHADOW_DISTANCE + 1;
+    static ROUNDING: std::sync::OnceLock<[[i32; N]; N]> = std::sync::OnceLock::new();
+    ROUNDING.get_or_init(|| {
+        let mut table = [[0; N]; N];
+        for (distance, limits) in table.iter_mut().enumerate().skip(1) {
+            let d = distance as f64;
+            for (row, limit) in limits.iter_mut().enumerate().take(distance + 1) {
+                let projected = d * (row as f64 / (d + 0.5)).asin().cos();
+                *limit = row.min(projected.round() as usize) as i32;
+            }
+        }
+        table
+    })[distance][row]
 }
 
 #[allow(clippy::too_many_arguments)]

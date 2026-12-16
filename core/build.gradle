@@ -18,3 +18,14 @@ tasks.register('testThrowStack', Exec) {
         commandLine 'java', "-Djava.library.path=${nativeDir}/debug", '-cp', runtime.asPath, source
     }
 }
+
+// Compare the JNI path and retained Java implementation with real campaign entities.
+tasks.register('testCampaignVision', Exec) {
+    dependsOn classes
+    def nativeDir = System.getenv('CARGO_TARGET_DIR') ?: rootProject.file('rust/target')
+    def runtime = sourceSets.main.runtimeClasspath
+    def source = rootProject.file('tools/CampaignVisionTest.java')
+    doFirst {
+        commandLine 'java', '-Xcheck:jni', "-Djava.library.path=${nativeDir}/debug", '-cp', runtime.asPath, source
+    }
+}

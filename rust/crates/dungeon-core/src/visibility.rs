@@ -23,7 +23,9 @@
 
 use crate::geometry::PointI;
 use crate::grid::GridSize;
-use crate::shadow_casting::{cast_shadow, ShadowCastError, MAX_SHADOW_DISTANCE};
+use crate::shadow_casting::{
+    cast_shadow, circular_row_limit, ShadowCastError, MAX_SHADOW_DISTANCE,
+};
 
 /// Character alignment relative to the player.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -170,7 +172,9 @@ pub struct VisibilityContext<'a> {
     pub grid: GridSize,
     pub viewer: &'a VisionCharacter,
     pub line_of_sight_blocking: &'a [bool],
+    /// Empty when no grass override applies.
     pub terrain: &'a [TerrainKind],
+    /// Empty when no smoke field is active.
     pub smoke_volume: &'a [u16],
     pub discoverable: &'a [bool],
     pub mining_level: bool,
@@ -194,7 +198,7 @@ pub struct VisibilityContext<'a> {
 /// `mind_vision_enemies` contains stable mob IDs that are visible only through
 /// mind vision (before the mind-vision mask is merged into the returned FOV).
 /// `newly_seen_heaps` contains indices into the input `heaps` slice.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct VisibilityResult {
     pub field_of_view: Vec<bool>,
     pub mind_vision_enemies: Vec<u32>,
@@ -282,32 +286,17 @@ fn java_round_to_i32(value: f32) -> i32 {
     }
 }
 
-/// The circular discoverable-area table used by ShadowCaster.rounding.
-fn rounded_row_limit(distance: usize, row: usize) -> usize {
-    if row == 0 {
-        return 0;
-    }
-    if distance == 2 && row == 2 {
-        // Java deliberately fills the range-two diagonal corners.
-        return 2;
-    }
-
-    let d = distance as f64;
-    let r = row as f64;
-    let projected = d * (r / (d + 0.5)).asin().cos();
-    row.min(projected.round() as usize)
-}
-
 /// Convert the per-row rounding table to the horizontal copy radius used by
 /// Level.updateFieldOfView. The legacy table is symmetric in the Y axis.
 fn discoverable_horizontal_radius(distance: usize, row: usize) -> usize {
-    let target = rounded_row_limit(distance, row);
+    // Discovery reads the public rounding table, without the scan-only range-two corners.
+    let target = circular_row_limit(distance, row) as usize;
     if target < row {
         return target;
     }
 
     let mut radius = distance;
-    while radius > 0 && rounded_row_limit(distance, radius) < target {
+    while radius > 0 && (circular_row_limit(distance, radius) as usize) < target {
         radius -= 1;
     }
     radius
@@ -359,8 +348,22 @@ fn validate_lengths(context: &VisibilityContext<'_>) -> Result<(), VisibilityErr
             "line-of-sight blocking",
             context.line_of_sight_blocking.len(),
         ),
-        ("terrain", context.terrain.len()),
-        ("smoke volume", context.smoke_volume.len()),
+        (
+            "terrain",
+            if context.terrain.is_empty() {
+                expected
+            } else {
+                context.terrain.len()
+            },
+        ),
+        (
+            "smoke volume",
+            if context.smoke_volume.is_empty() {
+                expected
+            } else {
+                context.smoke_volume.len()
+            },
+        ),
         ("discoverable", context.discoverable.len()),
     ] {
         if actual != expected {
@@ -388,245 +391,265 @@ fn validate_lengths(context: &VisibilityContext<'_>) -> Result<(), VisibilityErr
 pub fn update_field_of_view(
     context: &VisibilityContext<'_>,
 ) -> Result<VisibilityResult, VisibilityError> {
-    validate_lengths(context)?;
-    let grid = context.grid;
-    let viewer = context.viewer;
-    let expected = grid.area();
-    let (cx, cy) = checked_position(grid, "viewer", viewer.position)?;
+    let mut workspace = VisibilityWorkspace::default();
+    workspace.update(context, |id| {
+        context
+            .shared_field_of_view
+            .iter()
+            .find(|source| source.actor_id == id)
+            .map(|source| source.cells)
+    })?;
+    Ok(workspace.result)
+}
 
-    for mob in context.mobs {
-        checked_position(grid, "mob", mob.position)?;
-    }
-    for heap in context.heaps {
-        checked_position(grid, "heap", heap.position)?;
-    }
+/// Scratch storage belongs to the caller. No frame or JNI references survive an update.
+#[derive(Default)]
+pub struct VisibilityWorkspace {
+    blocking: Vec<bool>,
+    mind: Vec<bool>,
+    result: VisibilityResult,
+}
 
-    let sighted = !viewer.blind && !viewer.shadows && viewer.alive;
-    let mut field_of_view = vec![false; expected];
+impl VisibilityWorkspace {
+    /// Resolve shared masks by actor ID to allow reusing owned buffers across JNI calls.
+    pub fn update<'a>(
+        &mut self,
+        context: &VisibilityContext<'_>,
+        shared: impl Fn(u32) -> Option<&'a [bool]>,
+    ) -> Result<&VisibilityResult, VisibilityError> {
+        validate_lengths(context)?;
+        let grid = context.grid;
+        let viewer = context.viewer;
+        let expected = grid.area();
+        let (cx, cy) = checked_position(grid, "viewer", viewer.position)?;
 
-    if sighted {
-        // Copy only because character-specific rules modify line-of-sight.
-        // The source level map remains immutable and is reused by all actors.
-        let mut blocking = context.line_of_sight_blocking.to_vec();
-
-        // Warden, Soiled Fist, and Gnoll Geomancer see through high grass,
-        // except during the Mining Level fungi quest.
-        let can_see_through_grass = (!context.mining_level || !context.fungi_quest)
-            && matches!(
-                viewer.kind,
-                CharacterKind::Warden | CharacterKind::SoiledFist | CharacterKind::GnollGeomancer
-            );
-        if can_see_through_grass {
-            for (index, terrain) in context.terrain.iter().enumerate() {
-                if matches!(terrain, TerrainKind::HighGrass | TerrainKind::FurrowedGrass) {
-                    blocking[index] = false;
-                }
-            }
-        }
-
-        // Allies and Gnoll Geomancers can see through the shrouding smoke.
-        if viewer.alignment != Alignment::Ally && viewer.kind != CharacterKind::GnollGeomancer {
-            for (index, volume) in context.smoke_volume.iter().enumerate() {
-                if !blocking[index] && *volume > 0 {
-                    blocking[index] = true;
-                }
-            }
-        }
-
-        let mut view_distance = viewer.view_distance;
-        if let Some(hero) = &viewer.hero {
-            view_distance *= 1.0 + 0.25 * hero.farsight_points as f32;
-            view_distance *= viewer.eye_of_newt_vision_multiplier;
-        }
-        let distance = java_round_to_i32(view_distance);
-        cast_shadow(
-            grid,
-            PointI::new(cx as i32, cy as i32),
-            &mut field_of_view,
-            &blocking,
-            distance,
-        )?;
-    }
-
-    // Level copies the rounded discoverable mask into the actor's FOV when
-    // blind/shadowed or when mind-vision radius exceeds one.
-    let mut sense = 1_i32;
-    if viewer.alive {
-        if let Some(hero) = &viewer.hero {
-            if let Some(distance) = hero.mind_vision_distances.iter().copied().max() {
-                sense = sense.max(distance);
-            }
-            if let Some(distance) = hero.magical_sight_distance {
-                sense = sense.max(distance);
-            }
-        }
-    }
-    if !sighted || sense > 1 {
-        if !(0..=MAX_SHADOW_DISTANCE as i32).contains(&sense) {
-            return Err(VisibilityError::SenseRangeOutOfBounds { range: sense });
-        }
-        let sense = sense as usize;
-        let y_start = cy.saturating_sub(sense);
-        let y_end = (cy + sense).min(grid.height() - 1);
-        for y in y_start..=y_end {
-            let row = cy.abs_diff(y);
-            let radius = discoverable_horizontal_radius(sense, row);
-            let x_start = cx.saturating_sub(radius);
-            let x_end = (cx + radius).min(grid.width() - 1);
-            for x in x_start..=x_end {
-                let index = grid.index_of(x, y).expect("coordinates are in bounds");
-                // Java uses System.arraycopy here: discoverable values replace
-                // the previous FOV values inside the rounded square.
-                field_of_view[index] = context.discoverable[index];
-            }
-        }
-    }
-
-    // Spirit Hawk vision reveals the 3x3 neighbourhood of enemies within the
-    // Eagle Eye talent range, but does not duplicate normally visible targets.
-    if viewer.kind == CharacterKind::SpiritHawk && context.hero_eagle_eye_points >= 3 {
-        let range = (1 + context.hero_eagle_eye_points - 2) as usize;
         for mob in context.mobs {
-            if !field_of_view[mob.position]
-                && chebyshev_distance(grid, viewer.position, mob.position) <= range
-            {
-                reveal_neighbourhood(grid, &mut field_of_view, mob.position)?;
-            }
+            checked_position(grid, "mob", mob.position)?;
         }
-    }
+        for heap in context.heaps {
+            checked_position(grid, "heap", heap.position)?;
+        }
 
-    let mut mind_vision_enemies = Vec::new();
-    if viewer.alive {
-        if let Some(hero) = &viewer.hero {
-            let mut mind_vision_fov = vec![false; expected];
-            let mind_vision_range = if !hero.mind_vision_distances.is_empty() {
-                i32::MAX as usize
+        let sighted = !viewer.blind && !viewer.shadows && viewer.alive;
+        let VisibilityResult {
+            field_of_view,
+            mind_vision_enemies,
+            newly_seen_heaps,
+        } = &mut self.result;
+        field_of_view.resize(expected, false);
+        mind_vision_enemies.clear();
+        newly_seen_heaps.clear();
+
+        if sighted {
+            let grass = !(context.terrain.is_empty()
+                || context.mining_level && context.fungi_quest)
+                && matches!(
+                    viewer.kind,
+                    CharacterKind::Warden
+                        | CharacterKind::SoiledFist
+                        | CharacterKind::GnollGeomancer
+                );
+            let smoke = !context.smoke_volume.is_empty()
+                && viewer.alignment != Alignment::Ally
+                && viewer.kind != CharacterKind::GnollGeomancer;
+            let blocking = if grass || smoke {
+                self.blocking.resize(expected, false);
+                for (i, blocked) in self.blocking.iter_mut().enumerate() {
+                    let transparent = grass
+                        && matches!(
+                            context.terrain[i],
+                            TerrainKind::HighGrass | TerrainKind::FurrowedGrass
+                        );
+                    *blocked = (context.line_of_sight_blocking[i] && !transparent)
+                        || (smoke && context.smoke_volume[i] > 0);
+                }
+                &self.blocking[..]
             } else {
-                let mut range = 0_i32;
-                if hero.heightened_senses_points > 0 {
-                    range = range.max(1 + hero.heightened_senses_points);
-                }
-                if hero.divine_sense_active {
-                    let divine_range = if hero.class == HeroClass::Cleric {
-                        4 + 4 * hero.divine_sense_points
-                    } else {
-                        1 + 2 * hero.divine_sense_points
-                    };
-                    range = range.max(divine_range);
-                }
-                usize::try_from(range.max(viewer.eye_of_newt_mind_vision_range)).unwrap_or(0)
+                context.line_of_sight_blocking
             };
 
-            if mind_vision_range >= 1 {
-                let ally_position = hero.powered_ally_position;
-                if let Some(position) = ally_position {
-                    checked_position(grid, "powered ally", position)?;
-                }
-
-                for mob in context.mobs {
-                    if mob.flags.stealthy_neutral_mimic || mob.flags.object {
-                        continue;
-                    }
-                    if field_of_view[mob.position] {
-                        continue;
-                    }
-
-                    let visible_from_viewer =
-                        chebyshev_distance(grid, viewer.position, mob.position)
-                            <= mind_vision_range;
-                    let visible_from_ally = ally_position.is_some_and(|ally| {
-                        chebyshev_distance(grid, ally, mob.position) <= mind_vision_range
-                    });
-                    if visible_from_viewer || visible_from_ally {
-                        reveal_neighbourhood(grid, &mut mind_vision_fov, mob.position)?;
-                    }
-                }
+            let mut view_distance = viewer.view_distance;
+            if let Some(hero) = &viewer.hero {
+                view_distance *= 1.0 + 0.25 * hero.farsight_points as f32;
+                view_distance *= viewer.eye_of_newt_vision_multiplier;
             }
+            let distance = java_round_to_i32(view_distance);
+            cast_shadow(
+                grid,
+                PointI::new(cx as i32, cy as i32),
+                field_of_view,
+                blocking,
+                distance,
+            )?;
+        } else {
+            field_of_view.fill(false);
+        }
 
-            // Awareness reveals heaps in the same 3x3 neighbourhood used by
-            // TalismanOfForesight and the legacy NEIGHBOURS9 lookup.
-            if hero.awareness_active {
-                for heap in context.heaps {
-                    reveal_neighbourhood(grid, &mut mind_vision_fov, heap.position)?;
+        // Level copies the rounded discoverable mask into the actor's FOV when
+        // blind/shadowed or when mind-vision radius exceeds one.
+        let mut sense = 1_i32;
+        if viewer.alive {
+            if let Some(hero) = &viewer.hero {
+                if let Some(distance) = hero.mind_vision_distances.iter().copied().max() {
+                    sense = sense.max(distance);
                 }
-            }
-
-            for awareness in context.character_awareness {
-                if let Some(character) = context
-                    .known_characters
-                    .iter()
-                    .find(|character| character.id == awareness.character_id)
-                {
-                    if character.alive && !character.object {
-                        reveal_neighbourhood(grid, &mut mind_vision_fov, character.position)?;
-                    }
+                if let Some(distance) = hero.magical_sight_distance {
+                    sense = sense.max(distance);
                 }
-            }
-
-            for awareness in context.heap_awareness {
-                if awareness.depth == context.current_depth
-                    && awareness.branch == context.current_branch
-                {
-                    reveal_neighbourhood(grid, &mut mind_vision_fov, awareness.position)?;
-                }
-            }
-
-            for mob in context.mobs.iter().filter(|mob| mob.flags.shares_vision) {
-                let source = context
-                    .shared_field_of_view
-                    .iter()
-                    .find(|source| source.actor_id == mob.id)
-                    .ok_or(VisibilityError::MissingSharedFieldOfView { actor_id: mob.id })?;
-                if source.cells.len() != expected {
-                    return Err(VisibilityError::SharedFieldOfViewLengthMismatch {
-                        actor_id: mob.id,
-                        expected,
-                        actual: source.cells.len(),
-                    });
-                }
-                for (target, visible) in mind_vision_fov.iter_mut().zip(source.cells) {
-                    *target |= *visible;
-                }
-            }
-
-            for area in context.revealed_areas {
-                if area.depth == context.current_depth && area.branch == context.current_branch {
-                    reveal_neighbourhood(grid, &mut mind_vision_fov, area.position)?;
-                }
-            }
-
-            // Record enemies that were added by mind vision, then merge the
-            // mask into the ordinary FOV exactly as the Java implementation.
-            for mob in context.mobs {
-                if mind_vision_fov[mob.position] && !field_of_view[mob.position] {
-                    mind_vision_enemies.push(mob.id);
-                }
-            }
-            for (visible, mind_visible) in field_of_view.iter_mut().zip(mind_vision_fov) {
-                *visible |= mind_visible;
             }
         }
+        if !sighted || sense > 1 {
+            if !(0..=MAX_SHADOW_DISTANCE as i32).contains(&sense) {
+                return Err(VisibilityError::SenseRangeOutOfBounds { range: sense });
+            }
+            let sense = sense as usize;
+            let y_start = cy.saturating_sub(sense);
+            let y_end = (cy + sense).min(grid.height() - 1);
+            for y in y_start..=y_end {
+                let row = cy.abs_diff(y);
+                let radius = discoverable_horizontal_radius(sense, row);
+                let x_start = cx.saturating_sub(radius);
+                let x_end = (cx + radius).min(grid.width() - 1);
+                // System.arraycopy replaces even already-visible cells.
+                let row = y * grid.width();
+                let cells = row + x_start..=row + x_end;
+                field_of_view[cells.clone()].copy_from_slice(&context.discoverable[cells]);
+            }
+        }
+
+        // Spirit Hawk vision reveals the 3x3 neighbourhood of enemies within the
+        // Eagle Eye talent range, but does not duplicate normally visible targets.
+        if viewer.kind == CharacterKind::SpiritHawk && context.hero_eagle_eye_points >= 3 {
+            let range = (context.hero_eagle_eye_points - 1) as usize;
+            for mob in context.mobs {
+                if !field_of_view[mob.position]
+                    && chebyshev_distance(grid, viewer.position, mob.position) <= range
+                {
+                    reveal_neighbourhood(grid, field_of_view, mob.position)?;
+                }
+            }
+        }
+
+        if viewer.alive {
+            if let Some(hero) = &viewer.hero {
+                let mind_vision_fov = &mut self.mind;
+                mind_vision_fov.resize(expected, false);
+                mind_vision_fov.fill(false);
+                let mind_vision_range = if !hero.mind_vision_distances.is_empty() {
+                    i32::MAX as usize
+                } else {
+                    let mut range = 0_i32;
+                    if hero.heightened_senses_points > 0 {
+                        range = hero.heightened_senses_points.wrapping_add(1);
+                    }
+                    if hero.divine_sense_active {
+                        // Divine Sense replaces Heightened Senses before Eye of Newt.
+                        range = if hero.class == HeroClass::Cleric {
+                            hero.divine_sense_points.wrapping_mul(4).wrapping_add(4)
+                        } else {
+                            hero.divine_sense_points.wrapping_mul(2).wrapping_add(1)
+                        };
+                    }
+                    usize::try_from(range.max(viewer.eye_of_newt_mind_vision_range)).unwrap_or(0)
+                };
+
+                if mind_vision_range >= 1 {
+                    let ally_position = hero.powered_ally_position;
+                    if let Some(position) = ally_position {
+                        checked_position(grid, "powered ally", position)?;
+                    }
+
+                    for mob in context.mobs {
+                        if mob.flags.stealthy_neutral_mimic || mob.flags.object {
+                            continue;
+                        }
+                        if field_of_view[mob.position] {
+                            continue;
+                        }
+
+                        let visible_from_viewer =
+                            chebyshev_distance(grid, viewer.position, mob.position)
+                                <= mind_vision_range;
+                        let visible_from_ally = ally_position.is_some_and(|ally| {
+                            chebyshev_distance(grid, ally, mob.position) <= mind_vision_range
+                        });
+                        if visible_from_viewer || visible_from_ally {
+                            reveal_neighbourhood(grid, mind_vision_fov, mob.position)?;
+                        }
+                    }
+                }
+
+                // Awareness reveals heaps in the same 3x3 neighbourhood used by
+                // TalismanOfForesight and the legacy NEIGHBOURS9 lookup.
+                if hero.awareness_active {
+                    for heap in context.heaps {
+                        reveal_neighbourhood(grid, mind_vision_fov, heap.position)?;
+                    }
+                }
+
+                for awareness in context.character_awareness {
+                    if let Some(character) = context
+                        .known_characters
+                        .iter()
+                        .find(|character| character.id == awareness.character_id)
+                    {
+                        if character.alive && !character.object {
+                            reveal_neighbourhood(grid, mind_vision_fov, character.position)?;
+                        }
+                    }
+                }
+
+                for awareness in context.heap_awareness {
+                    if awareness.depth == context.current_depth
+                        && awareness.branch == context.current_branch
+                    {
+                        reveal_neighbourhood(grid, mind_vision_fov, awareness.position)?;
+                    }
+                }
+
+                for mob in context.mobs.iter().filter(|mob| mob.flags.shares_vision) {
+                    let source = shared(mob.id)
+                        .ok_or(VisibilityError::MissingSharedFieldOfView { actor_id: mob.id })?;
+                    if source.len() != expected {
+                        return Err(VisibilityError::SharedFieldOfViewLengthMismatch {
+                            actor_id: mob.id,
+                            expected,
+                            actual: source.len(),
+                        });
+                    }
+                    for (target, visible) in mind_vision_fov.iter_mut().zip(source) {
+                        *target |= *visible;
+                    }
+                }
+
+                for area in context.revealed_areas {
+                    if area.depth == context.current_depth && area.branch == context.current_branch
+                    {
+                        reveal_neighbourhood(grid, mind_vision_fov, area.position)?;
+                    }
+                }
+
+                // Record enemies that were added by mind vision, then merge the
+                // mask into the ordinary FOV exactly as the Java implementation.
+                for mob in context.mobs {
+                    if mind_vision_fov[mob.position] && !field_of_view[mob.position] {
+                        mind_vision_enemies.push(mob.id);
+                    }
+                }
+                for (visible, mind_visible) in field_of_view.iter_mut().zip(mind_vision_fov) {
+                    *visible |= *mind_visible;
+                }
+            }
+        }
+
+        // Only the hero marks heaps permanently seen when their cell enters FOV.
+        if viewer.hero.is_some() {
+            newly_seen_heaps.extend(context.heaps.iter().enumerate().filter_map(
+                |(index, heap)| (!heap.seen && field_of_view[heap.position]).then_some(index),
+            ));
+        }
+        Ok(&self.result)
     }
-
-    // Only the hero marks heaps permanently seen when their cell enters FOV.
-    let newly_seen_heaps = if viewer.hero.is_some() {
-        context
-            .heaps
-            .iter()
-            .enumerate()
-            .filter_map(|(index, heap)| {
-                (!heap.seen && field_of_view[heap.position]).then_some(index)
-            })
-            .collect()
-    } else {
-        Vec::new()
-    };
-
-    Ok(VisibilityResult {
-        field_of_view,
-        mind_vision_enemies,
-        newly_seen_heaps,
-    })
 }
 
 #[cfg(test)]
@@ -1103,5 +1126,111 @@ mod tests {
             update_field_of_view(&context),
             Err(VisibilityError::SenseRangeOutOfBounds { range: 21 })
         );
+    }
+
+    #[test]
+    fn discovery_copies_false_values_and_excludes_only_range_two_corners() {
+        let grid = grid();
+        let blank = [false; 81];
+        let mut discoverable = [true; 81];
+        discoverable[40] = false;
+        let mut viewer = ordinary_viewer(40);
+        viewer.hero = Some(HeroVision {
+            mind_vision_distances: vec![1, 2],
+            ..Default::default()
+        });
+        viewer.view_distance = 0.0;
+        let result = update_field_of_view(&empty_context(
+            grid,
+            &viewer,
+            &blank,
+            &[],
+            &[],
+            &discoverable,
+            &[],
+            &[],
+        ))
+        .unwrap();
+        for (i, visible) in result.field_of_view.iter().enumerate() {
+            let x = (i % 9).abs_diff(4);
+            let y = (i / 9).abs_diff(4);
+            assert_eq!(
+                *visible,
+                i != 40 && x <= 2 && y <= 2 && x + y < 4,
+                "cell {i}"
+            );
+        }
+    }
+
+    #[test]
+    fn divine_sense_replaces_heightened_senses_then_newt_extends_it() {
+        let grid = grid();
+        let blank = [false; 81];
+        let mut viewer = ordinary_viewer(40);
+        viewer.view_distance = 0.0;
+        viewer.hero = Some(HeroVision {
+            heightened_senses_points: 2,
+            divine_sense_active: true,
+            divine_sense_points: 0,
+            ..Default::default()
+        });
+        let mobs = [MobVision {
+            position: 43,
+            id: 8,
+            alignment: Alignment::Enemy,
+            flags: MobFlags::default(),
+        }];
+        let mut workspace = VisibilityWorkspace::default();
+        for (range, expected) in [(0, false), (3, true), (2, false)] {
+            viewer.eye_of_newt_mind_vision_range = range;
+            let context = empty_context(grid, &viewer, &blank, &[], &[], &blank, &mobs, &[]);
+            let result = workspace.update(&context, |_| None).unwrap();
+            assert_eq!(result.field_of_view[43], expected);
+            assert_eq!(result.mind_vision_enemies.contains(&8), expected);
+        }
+    }
+
+    #[test]
+    fn smoke_wins_over_warden_grass_and_reused_buffers_keep_no_actor_state() {
+        let grid = grid();
+        let mut viewer = ordinary_viewer(40);
+        viewer.kind = CharacterKind::Warden;
+        let mut blocking = [false; 81];
+        blocking[41] = true;
+        let mut terrain = [TerrainKind::Other; 81];
+        terrain[41] = TerrainKind::FurrowedGrass;
+        let mut smoke = [0; 81];
+        smoke[41] = 1;
+        let mut workspace = VisibilityWorkspace::default();
+        for (volumes, expected) in [(&smoke[..], false), (&[][..], true), (&smoke[..], false)] {
+            let context = empty_context(
+                grid,
+                &viewer,
+                &blocking,
+                &terrain,
+                volumes,
+                &[false; 81],
+                &[],
+                &[],
+            );
+            let result = workspace.update(&context, |_| None).unwrap();
+            assert_eq!(result.field_of_view[42], expected);
+        }
+        viewer.alive = false;
+        let context = empty_context(
+            grid,
+            &viewer,
+            &blocking,
+            &terrain,
+            &[],
+            &[false; 81],
+            &[],
+            &[],
+        );
+        assert_eq!(
+            workspace.update(&context, |_| None).unwrap().field_of_view,
+            [false; 81]
+        );
+        assert!(blocking[41]);
     }
 }

@@ -53,7 +53,7 @@ python3 tools/rust_migration_metrics.py
 | RNG | Java-compatible deterministic RNG and nested generator stack | Route actual game generation and combat through Rust |
 | Navigation | PathFinder distance maps, shortest routes, first-step and retreat behavior | More golden fixtures and live runtime integration |
 | Shadowcasting | Recursive eight-octant ShadowCaster, including range/rounding rules | Compare complete masks against Java golden maps |
-| Level visibility | Blindness/shadows, grass transparency for Warden/SoiledFist/GnollGeomancer, shrouding smoke, rounded discoverable regions, Spirit Hawk Eagle Eye, MindVision, MagicalSight, Cleric/non-Cleric Divine Sense, Awareness, character/heap awareness, shared ally vision, revealed areas, and newly seen heaps | Wire the snapshot adapter to real Level/Char/Buff state; compare full masks on representative levels |
+| Level visibility | Blindness/shadows, grass transparency for Warden/SoiledFist/GnollGeomancer, shrouding smoke, rounded discoverable regions, Spirit Hawk Eagle Eye, MindVision, MagicalSight, Cleric/non-Cleric Divine Sense, Awareness, character/heap awareness, shared ally vision, revealed areas, and newly seen heaps | Live through CampaignVision with the original Level method as rollback. Run :core:testCampaignVision after tools/test_wolf_jni.sh to compare masks, mob order and heap state. Physical device checks remain. |
 | Patch generation and cone AOE | `dungeon-core/patch.rs` and `cone_aoe.rs`, ports of `Patch.java` and `ConeAOE.java` | Patch is live through JNI; add the ConeAOE adapter and switch its callers |
 | Projectiles | Ballistica line rasterization, collision ordering, soft-solid handling, Level.insideMap outer-ring exclusion and Java-compatible single-cell fallback when the source is on the border | Integrate actual projectile/effect callers and broaden Java golden fixtures |
 | Turn scheduling | Canonical scheduler with actor IDs, priorities, delayed scheduling and time compaction | Connect Actor registration/actions, buff scheduling, scene lifecycle and the real game loop |
@@ -92,7 +92,7 @@ There must be one canonical implementation for each subsystem. Hero combat numer
 |---|---|---|
 | 0 | Inventory and reproducible baseline | SLOC scanner and Rust CI exist; Android Gradle baseline and physical-device app smoke tests still need separate recorded checks |
 | 1 | Utilities, geometry, grid, pathfinding and RNG | Pure Rust implementations and host tests exist; Java golden fixtures and runtime call-site migration remain |
-| 2 | Visibility and projectiles | ShadowCaster, Level-level FOV composition and Ballistica are ported; full Java golden-map coverage and runtime use remain |
+| 2 | Visibility and projectiles | ShadowCaster and Level FOV composition are live with host parity checks. Continue physical-device and projectile coverage. |
 | 3 | Actor scheduling and buffs | Canonical scheduler, buff timers/counters and shield processing exist; actual Actor/Char ownership and action-loop integration remain |
 | 4 | Character/combat | Hit resolution, equipment arithmetic, damage/health kernels, and deterministic movement/interaction decisions exist; class modifiers and live runtime integration remain |
 | 5 | Items and content | Move item behavior, equipment, inventory operations and content registries behind explicit Rust APIs; retain legacy IDs |

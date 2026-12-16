@@ -92,3 +92,6 @@
     public static float Float();
     public static int Int(int, int);
 }
+-keep class com.shatteredpixel.shatteredpixeldungeon.actors.CampaignVision {
+    native <methods>;
+}

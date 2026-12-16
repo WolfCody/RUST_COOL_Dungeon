@@ -1255,6 +1255,11 @@ public abstract class Char extends Actor {
 		super.spend( time / timeScale );
 	}
 	
+	// CampaignVision reuses the list and resolves actor references after releasing this lock.
+	synchronized void copyVisionBuffs(ArrayList<Buff> snapshot) {
+		for (Buff buff : buffs) snapshot.add(buff);
+	}
+
 	public synchronized LinkedHashSet<Buff> buffs() {
 		return new LinkedHashSet<>(buffs);
 	}

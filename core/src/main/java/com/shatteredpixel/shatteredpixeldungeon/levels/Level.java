@@ -27,6 +27,7 @@ import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.ShatteredPixelDungeon;
 import com.shatteredpixel.shatteredpixeldungeon.Statistics;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
+import com.shatteredpixel.shatteredpixeldungeon.actors.CampaignVision;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
 import com.shatteredpixel.shatteredpixeldungeon.actors.blobs.Blob;
 import com.shatteredpixel.shatteredpixeldungeon.actors.blobs.SacrificialFire;
@@ -1406,6 +1407,12 @@ public abstract class Level implements Bundlable {
 	private static boolean[] modifiableBlocking;
 
 	public void updateFieldOfView( Char c, boolean[] fieldOfView ) {
+		if (!CampaignVision.update(this, c, fieldOfView)) {
+			updateFieldOfViewJava(c, fieldOfView);
+		}
+	}
+
+	private void updateFieldOfViewJava( Char c, boolean[] fieldOfView ) {
 
 		int cx = c.pos % width();
 		int cy = c.pos / width();
