@@ -116,6 +116,12 @@ impl RuneFx {
         (self.elapsed / IGNITE).clamp(0.0, 1.0) as f32
     }
 
+    /// The support paw returns during the first 200 ms of the ash phase.
+    pub fn hand_reach(self) -> f32 {
+        let release = ((self.elapsed - BURN_END) / 0.20).clamp(0.0, 1.0) as f32;
+        self.unfold() * (1.0 - release)
+    }
+
     fn glyph(self, x: usize, y: usize) -> bool {
         if y == 0 || y >= PAPER_HEIGHT - 1 {
             return false;
