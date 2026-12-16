@@ -1235,9 +1235,9 @@ public final class RustFpsScene extends PixelScene {
         }
     }
 
-    // Hidden by default; the existing Wolf Lab profiler switch enables DEV.
+    // DEV is opt-in from LAB; the profiler is independent.
     private boolean devAvailable() {
-        return SPDSettings.wolfProfiler() && live && !redMoon && Dungeon.hero != null
+        return SPDSettings.wolfDevConsole() && live && !redMoon && Dungeon.hero != null
                 && Dungeon.hero.isAlive() && tacticalScrollToken == 0 && tacticalScrollSource == null;
     }
 
@@ -3449,6 +3449,17 @@ public final class RustFpsScene extends PixelScene {
                             }
                         }
                     }
+                }
+
+                if (!phaseChanged && !campaignCellTeleported && controlsAvailable
+                        && !inventoryOpen && !radioShopOpen && Dungeon.hero.isAlive()
+                        && !Game.switchingScene()) {
+                    int secretDoor = (int) state[RustFpsBridge.NEARBY_SECRET_DOOR];
+                    if (secretDoor >= 0) {
+                        campaignContentChanged |= activeLevelSnapshot.revealDoorForFps(secretDoor);
+                    }
+                    campaignContentChanged |= campaignPickup.autoCollectGold(
+                            Dungeon.hero, (int) state[RustFpsBridge.PASSIVE_PICKUP_CELL]);
                 }
 
                 // A Rust kill invokes the original Mob.die hook above. Refresh

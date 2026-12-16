@@ -63,6 +63,14 @@ public class SPDSettings extends GameSettings {
 		put("wolf_profiler", enabled);
 	}
 
+	public static boolean wolfDevConsole() {
+		return getBoolean("wolf_dev_console", false);
+	}
+
+	public static void wolfDevConsole(boolean enabled) {
+		put("wolf_dev_console", enabled);
+	}
+
 	public static int wolfHudScale() { return getInt("wolf_hud_scale", 100, 75, 100); }
 	public static void wolfHudScale(int value) { put("wolf_hud_scale", value); }
 	public static int wolfHudAlpha() { return getInt("wolf_hud_alpha", 80, 35, 100); }

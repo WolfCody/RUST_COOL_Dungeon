@@ -2690,7 +2690,14 @@ pub fn render_scroll_viewmodel_gpu(
         return Err(ViewmodelError::UnsupportedScrollRig);
     }
     visual.validate()?;
-    render_mesh_viewmodel_gpu_inner(selected_mesh(kind)?, pose, Some(visual), None, output)
+    render_mesh_viewmodel_gpu_inner(
+        selected_mesh(kind)?,
+        pose,
+        Some(visual),
+        None,
+        false,
+        output,
+    )
 }
 
 /// Procedural consumable geometry reuses the existing foreground packet.
@@ -2700,11 +2707,26 @@ pub fn render_drink_viewmodel_gpu(
     visual: &drink::DrinkVisual,
     output: &mut [f32],
 ) -> Result<usize, ViewmodelError> {
-    if kind.skinned() || pose.reload_progress > 0.0 {
+    if pose.reload_progress > 0.0 {
         return Err(ViewmodelError::UnsupportedScrollRig);
     }
     visual.validate()?;
-    render_mesh_viewmodel_gpu_inner(selected_mesh(kind)?, pose, None, Some(visual), output)
+    // A blade is lowered during the drink. Use the existing low-poly paw
+    // geometry without emitting any part of the fallback firearm.
+    let hands_only = kind.skinned();
+    let rig = if hands_only {
+        ViewmodelKind::Ak102
+    } else {
+        kind
+    };
+    render_mesh_viewmodel_gpu_inner(
+        selected_mesh(rig)?,
+        pose,
+        None,
+        Some(visual),
+        hands_only,
+        output,
+    )
 }
 
 /// Fixed-step spring offsets for the held weapon rig.
@@ -3159,7 +3181,7 @@ fn render_mesh_viewmodel_gpu(
     pose: ViewmodelPose,
     output: &mut [f32],
 ) -> Result<usize, ViewmodelError> {
-    render_mesh_viewmodel_gpu_inner(mesh, pose, None, None, output)
+    render_mesh_viewmodel_gpu_inner(mesh, pose, None, None, false, output)
 }
 
 fn render_mesh_viewmodel_gpu_inner(
@@ -3167,6 +3189,7 @@ fn render_mesh_viewmodel_gpu_inner(
     pose: ViewmodelPose,
     scroll: Option<&scroll::ScrollVisual>,
     drink: Option<&drink::DrinkVisual>,
+    hands_only: bool,
     output: &mut [f32],
 ) -> Result<usize, ViewmodelError> {
     pose.gpu_geometry_key()?;
@@ -3193,7 +3216,13 @@ fn render_mesh_viewmodel_gpu_inner(
     output.fill(0.0);
     let mut paw_anchor: Option<[f32; 3]> = None;
 
-    for (triangle_index, triangle) in mesh.triangles.iter().enumerate() {
+    let mut triangle_count = 0;
+    for triangle in &mesh.triangles {
+        if hands_only && !matches!(triangle.part, MeshPart::SupportPaw | MeshPart::GripPaw) {
+            continue;
+        }
+        let triangle_index = triangle_count;
+        triangle_count += 1;
         let mut points = triangle.points;
         match triangle.part {
             MeshPart::Magazine => {
@@ -3250,7 +3279,6 @@ fn render_mesh_viewmodel_gpu_inner(
         }
     }
 
-    let mut triangle_count = mesh.triangles.len();
     if let (Some(visual), Some(anchor)) = (scroll, paw_anchor) {
         let start = triangle_count * 3 * GPU_VIEWMODEL_VERTEX_STRIDE;
         triangle_count += visual.write_geometry(anchor, &mut output[start..]);

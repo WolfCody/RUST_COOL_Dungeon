@@ -123,7 +123,15 @@ impl FpsRuntime {
         }
     }
 
+    pub(super) fn blade_action_busy(&self) -> bool {
+        self.berserk
+            .is_some_and(|blade| blade.action != Action::Idle)
+    }
+
     pub fn press_heavy_strike(&mut self) {
+        if self.hands_busy() {
+            return;
+        }
         if let Some(blade) = &mut self.berserk {
             blade.heavy = true;
         }

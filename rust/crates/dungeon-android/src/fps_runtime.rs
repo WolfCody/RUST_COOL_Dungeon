@@ -304,16 +304,64 @@ const EXTENDED_OUTPUT_FLOATS: usize = OUTPUT_FLOATS + REALTIME_STATUS_FLOATS;
 const LULLABY_OUTPUT_FLOATS: usize = EXTENDED_OUTPUT_FLOATS + 2;
 const SCANNER_OUTPUT_FLOATS: usize = LULLABY_OUTPUT_FLOATS + 1 + MAX_RENDERED_ENEMIES;
 
+const SECRET_DOOR_OUTPUT_FLOATS: usize = SCANNER_OUTPUT_FLOATS + 1;
+const PROXIMITY_OUTPUT_FLOATS: usize = SECRET_DOOR_OUTPUT_FLOATS + 1;
+
+fn nearby_secret_door(tiles: &[i32], width: usize, height: usize, pos: Vec2) -> Option<usize> {
+    const SECRET_DOOR: i32 = 16; // Legacy campaign Terrain.SECRET_DOOR.
+    const REACH: f32 = 0.40;
+    if !pos.x.is_finite() || !pos.y.is_finite() || pos.x < 0.0 || pos.y < 0.0 {
+        return None;
+    }
+    let (x, y) = (pos.x as usize, pos.y as usize);
+    if x >= width || y >= height {
+        return None;
+    }
+    let (dx, dy) = (pos.x - x as f32, pos.y - y as f32);
+    let mut closest = REACH;
+    let mut door = None;
+    // Check only shared edges: never discover a diagonal door through a corner.
+    for (nx, ny, distance) in [
+        (x.wrapping_sub(1), y, dx),
+        (x + 1, y, 1.0 - dx),
+        (x, y.wrapping_sub(1), dy),
+        (x, y + 1, 1.0 - dy),
+    ] {
+        if nx < width && ny < height && distance <= closest {
+            let cell = ny * width + nx;
+            if tiles.get(cell) == Some(&SECRET_DOOR) {
+                closest = distance;
+                door = Some(cell);
+            }
+        }
+    }
+    door
+}
+
+fn underfoot_pickup_cell(solid: &[bool], width: usize, height: usize, pos: Vec2) -> Option<usize> {
+    if !pos.x.is_finite() || !pos.y.is_finite() || pos.x < 0.0 || pos.y < 0.0 {
+        return None;
+    }
+    let (x, y) = (pos.x as usize, pos.y as usize);
+    if x >= width || y >= height {
+        return None;
+    }
+    let cell = y * width + x;
+    (solid.get(cell) == Some(&false)).then_some(cell)
+}
+
 fn valid_output_len(len: usize) -> bool {
     len == OUTPUT_FLOATS
         || len == EXTENDED_OUTPUT_FLOATS
         || len == LULLABY_OUTPUT_FLOATS
         || len == SCANNER_OUTPUT_FLOATS
+        || len == SECRET_DOOR_OUTPUT_FLOATS
+        || len == PROXIMITY_OUTPUT_FLOATS
 }
 
-fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; SCANNER_OUTPUT_FLOATS - OUTPUT_FLOATS] {
+fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; PROXIMITY_OUTPUT_FLOATS - OUTPUT_FLOATS] {
     use dungeon_fps::status_effects::StatusKind;
-    let mut tail = [0.0; SCANNER_OUTPUT_FLOATS - OUTPUT_FLOATS];
+    let mut tail = [0.0; PROXIMITY_OUTPUT_FLOATS - OUTPUT_FLOATS];
     tail[..REALTIME_STATUS_FLOATS].copy_from_slice(&StatusKind::ALL.map(|kind| {
         session
             .runtime
@@ -343,6 +391,21 @@ fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; SCANNER_OUTPUT_FLOATS -
                 0.0
             };
         }
+    }
+    let controller = session.runtime.player_controller();
+    let can_interact = controller.grounded()
+        && session.runtime.player_health().vitals().is_alive()
+        && session.runtime.lullaby_timers()[1] <= 0.0;
+    tail[SCANNER_OUTPUT_FLOATS - OUTPUT_FLOATS] = -1.0;
+    tail[SECRET_DOOR_OUTPUT_FLOATS - OUTPUT_FLOATS] = -1.0;
+    if can_interact {
+        let position = controller.position();
+        tail[SCANNER_OUTPUT_FLOATS - OUTPUT_FLOATS] =
+            nearby_secret_door(&session.tile_types, session.width, session.height, position)
+                .map_or(-1.0, |cell| cell as f32);
+        tail[SECRET_DOOR_OUTPUT_FLOATS - OUTPUT_FLOATS] =
+            underfoot_pickup_cell(&session.solid, session.width, session.height, position)
+                .map_or(-1.0, |cell| cell as f32);
     }
     tail
 }
@@ -1277,7 +1340,7 @@ impl AndroidFpsSession {
         } else {
             self.runtime.rune_fx()
         };
-        let drink = if skinned || pose.reload_progress > 0.0 {
+        let drink = if pose.reload_progress > 0.0 {
             None
         } else {
             self.runtime.drink_fx()
@@ -1286,9 +1349,9 @@ impl AndroidFpsSession {
             && self.gpu_rune_key == rune
             && self.gpu_drink_key == drink
         {
-            if self.active_weapon == ViewmodelKind::Berserk {
+            if drink.is_none() && self.active_weapon == ViewmodelKind::Berserk {
                 update_berserk_palette(self.runtime.blade_frame(), &mut self.gpu_weapon_vertices)?;
-            } else if skinned {
+            } else if drink.is_none() && skinned {
                 update_jack_palette(pose, &mut self.gpu_weapon_vertices)?;
             }
             return Ok(false);
@@ -1336,7 +1399,7 @@ impl AndroidFpsSession {
         } else {
             render_selected_viewmodel_gpu(self.active_weapon, pose, &mut self.gpu_weapon_vertices)?;
         }
-        if self.active_weapon == ViewmodelKind::Berserk {
+        if drink.is_none() && self.active_weapon == ViewmodelKind::Berserk {
             update_berserk_palette(self.runtime.blade_frame(), &mut self.gpu_weapon_vertices)?;
         }
         self.gpu_weapon_key = Some(key);
@@ -6292,7 +6355,6 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         if target_family != -1
             || !(0..=1).contains(&target_appearance)
             || !(1..=30).contains(&target_quantity)
-            || session.active_weapon.skinned()
             || session.runtime.weapon().is_reloading()
             || session.runtime.bind_consumables(book, &[source]).is_err()
         {
@@ -7198,6 +7260,40 @@ mod tests {
         assert!(!is_valid_gpu_weapon_output_len(
             1_024 * 3 * GPU_VIEWMODEL_VERTEX_STRIDE
         ));
+    }
+
+    #[test]
+    fn automatic_pickup_requires_the_current_passable_tile() {
+        let mut solid = [false; 9];
+        solid[5] = true;
+        assert_eq!(
+            underfoot_pickup_cell(&solid, 3, 3, Vec2::new(1.99, 1.1)),
+            Some(4)
+        );
+        assert_eq!(
+            underfoot_pickup_cell(&solid, 3, 3, Vec2::new(2.01, 1.1)),
+            None
+        );
+        assert_eq!(
+            underfoot_pickup_cell(&solid, 3, 3, Vec2::new(3.0, 1.1)),
+            None
+        );
+    }
+
+    #[test]
+    fn secret_door_proximity_requires_a_close_shared_edge() {
+        let mut tiles = [0; 25];
+        tiles[8] = 16;
+        tiles[18] = 16;
+        assert_eq!(
+            nearby_secret_door(&tiles, 5, 5, Vec2::new(2.7, 1.5)),
+            Some(8)
+        );
+        assert_eq!(nearby_secret_door(&tiles, 5, 5, Vec2::new(2.5, 1.5)), None);
+        assert_eq!(nearby_secret_door(&tiles, 5, 5, Vec2::new(2.9, 2.9)), None);
+        assert_eq!(nearby_secret_door(&tiles, 5, 5, Vec2::new(-0.1, 1.5)), None);
+        tiles[8] = DOOR_TILE;
+        assert_eq!(nearby_secret_door(&tiles, 5, 5, Vec2::new(2.7, 1.5)), None);
     }
 
     #[test]
