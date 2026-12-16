@@ -8,6 +8,7 @@
 
 mod berserk;
 mod jack_the_ripper;
+pub mod scroll;
 pub use berserk::update_berserk_palette;
 
 use std::sync::OnceLock;
@@ -83,6 +84,7 @@ pub enum ViewmodelError {
     OutputBufferTooSmall,
     InvalidObjAsset,
     InvalidWolfArmAsset,
+    UnsupportedScrollRig,
 }
 
 impl core::fmt::Display for ViewmodelError {
@@ -93,6 +95,9 @@ impl core::fmt::Display for ViewmodelError {
             Self::OutputBufferTooSmall => f.write_str("viewmodel output buffer is too small"),
             Self::InvalidObjAsset => f.write_str("embedded AK-102 OBJ asset is invalid"),
             Self::InvalidWolfArmAsset => f.write_str("embedded Black Wolf arm asset is invalid"),
+            Self::UnsupportedScrollRig => {
+                f.write_str("scroll pose requires an unskinned free support paw")
+            }
         }
     }
 }
@@ -2478,7 +2483,12 @@ pub fn saiga12_viewmodel_triangle_count() -> Result<usize, ViewmodelError> {
 pub fn fps_viewmodel_triangle_count() -> Result<usize, ViewmodelError> {
     fn budget(models: &[ViewmodelKind]) -> Result<usize, ViewmodelError> {
         models.iter().try_fold(0, |max_count, &kind| {
-            Ok(max_count.max(kind.triangle_count()?))
+            let extra = if kind.skinned() {
+                0
+            } else {
+                scroll::EXTRA_TRIANGLES
+            };
+            Ok(max_count.max(kind.triangle_count()? + extra))
         })
     }
 
@@ -2665,6 +2675,21 @@ pub fn render_selected_viewmodel_gpu(
         ViewmodelKind::Berserk => berserk::render(output),
         _ => render_mesh_viewmodel_gpu(selected_mesh(kind)?, pose, output),
     }
+}
+
+/// Render an experimental scroll with the existing unskinned left wolf paw.
+/// The standard path remains unchanged and reload takes precedence.
+pub fn render_scroll_viewmodel_gpu(
+    kind: ViewmodelKind,
+    pose: ViewmodelPose,
+    visual: &scroll::ScrollVisual,
+    output: &mut [f32],
+) -> Result<usize, ViewmodelError> {
+    if kind.skinned() || pose.reload_progress > 0.0 {
+        return Err(ViewmodelError::UnsupportedScrollRig);
+    }
+    visual.validate()?;
+    render_mesh_viewmodel_gpu_inner(selected_mesh(kind)?, pose, Some(visual), output)
 }
 
 /// Fixed-step spring offsets for the held weapon rig.
@@ -3119,11 +3144,26 @@ fn render_mesh_viewmodel_gpu(
     pose: ViewmodelPose,
     output: &mut [f32],
 ) -> Result<usize, ViewmodelError> {
+    render_mesh_viewmodel_gpu_inner(mesh, pose, None, output)
+}
+
+fn render_mesh_viewmodel_gpu_inner(
+    mesh: &ViewmodelMesh,
+    pose: ViewmodelPose,
+    scroll: Option<&scroll::ScrollVisual>,
+    output: &mut [f32],
+) -> Result<usize, ViewmodelError> {
     pose.gpu_geometry_key()?;
+    let extra = if scroll.is_some() {
+        scroll::EXTRA_TRIANGLES
+    } else {
+        0
+    };
     let required = mesh
         .triangles
         .len()
-        .checked_mul(3)
+        .checked_add(extra)
+        .and_then(|count| count.checked_mul(3))
         .and_then(|count| count.checked_mul(GPU_VIEWMODEL_VERTEX_STRIDE))
         .ok_or(ViewmodelError::OutputBufferTooSmall)?;
     let required_with_metadata = required
@@ -3133,6 +3173,7 @@ fn render_mesh_viewmodel_gpu(
         return Err(ViewmodelError::OutputBufferTooSmall);
     }
     output.fill(0.0);
+    let mut paw_anchor: Option<[f32; 3]> = None;
 
     for (triangle_index, triangle) in mesh.triangles.iter().enumerate() {
         let mut points = triangle.points;
@@ -3151,6 +3192,15 @@ fn render_mesh_viewmodel_gpu(
             MeshPart::SupportPaw => {
                 for point in &mut points {
                     *point = animate_mesh_support_paw(*point, pose.reload_progress, mesh);
+                    if let Some(visual) = scroll {
+                        if paw_anchor.map_or(true, |anchor| point[0] > anchor[0]) {
+                            paw_anchor = Some(*point);
+                        }
+                        let shift = visual.offset();
+                        for axis in 0..3 {
+                            point[axis] += shift[axis];
+                        }
+                    }
                 }
             }
         }
@@ -3180,10 +3230,16 @@ fn render_mesh_viewmodel_gpu(
         }
     }
 
+    let mut triangle_count = mesh.triangles.len();
+    if let (Some(visual), Some(anchor)) = (scroll, paw_anchor) {
+        let start = triangle_count * 3 * GPU_VIEWMODEL_VERTEX_STRIDE;
+        triangle_count += visual.write_geometry(anchor, &mut output[start..]);
+    }
+
     // Unskinned meshes only use the first three floats in the common tail.
     let metadata = output.len() - GPU_VIEWMODEL_METADATA_FLOATS;
     output[metadata..metadata + 3].copy_from_slice(&mesh.muzzle_socket);
-    Ok(mesh.triangles.len())
+    Ok(triangle_count)
 }
 
 /// Create the FPS camera pose from the authoritative player snapshot.
@@ -3210,7 +3266,14 @@ mod tests {
         });
         let expected = ViewmodelKind::ALL
             .into_iter()
-            .map(|kind| kind.triangle_count().unwrap())
+            .map(|kind| {
+                kind.triangle_count().unwrap()
+                    + if kind.skinned() {
+                        0
+                    } else {
+                        scroll::EXTRA_TRIANGLES
+                    }
+            })
             .max()
             .unwrap();
         assert_eq!(sizes, (Ok(expected), Ok(expected)));
@@ -3546,6 +3609,45 @@ mod tests {
         );
         assert!(bridge_count >= ak_count.max(saiga_count));
         assert!(bridge_count <= MAX_VIEWMODEL_TRIANGLES);
+    }
+
+    #[test]
+    fn scroll_geometry_moves_only_support_paw_and_preserves_muzzle() {
+        let kind = ViewmodelKind::Ak102;
+        let mesh = selected_mesh(kind).unwrap();
+        let len = fps_viewmodel_triangle_count().unwrap() * 3 * GPU_VIEWMODEL_VERTEX_STRIDE
+            + GPU_VIEWMODEL_METADATA_FLOATS;
+        let mut normal = vec![0.0; len];
+        let mut cast = vec![0.0; len];
+        let pose = ViewmodelPose::default();
+        let count = render_selected_viewmodel_gpu(kind, pose, &mut normal).unwrap();
+        let visual = scroll::ScrollVisual {
+            reach: 1.0,
+            unfold: 1.0,
+            tint: [1.0, 0.4, 0.1],
+            paper: [scroll::PaperCell {
+                alpha: 1.0,
+                glow: 0.5,
+                heat: 0.0,
+            }; scroll::PAPER_CELLS],
+            ash: [scroll::Ash::default(); scroll::MAX_ASH],
+        };
+        let with_scroll = render_scroll_viewmodel_gpu(kind, pose, &visual, &mut cast).unwrap();
+        assert_eq!(with_scroll, count + 2 * scroll::PAPER_CELLS);
+        let stride = 3 * GPU_VIEWMODEL_VERTEX_STRIDE;
+        for (i, triangle) in mesh.triangles.iter().enumerate() {
+            let range = i * stride..(i + 1) * stride;
+            if triangle.part == MeshPart::SupportPaw {
+                assert_ne!(normal[range.clone()], cast[range]);
+            } else {
+                assert_eq!(normal[range.clone()], cast[range]);
+            }
+        }
+        assert_eq!(
+            normal[len - GPU_VIEWMODEL_METADATA_FLOATS..],
+            cast[len - GPU_VIEWMODEL_METADATA_FLOATS..]
+        );
+        assert!(cast.iter().all(|value| value.is_finite()));
     }
 
     #[test]

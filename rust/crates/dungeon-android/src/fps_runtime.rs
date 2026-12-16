@@ -14,6 +14,7 @@ use dungeon_core::surface_town::{self, GROCERY_SHELVES};
 use dungeon_core::terrain_height::{HeightField, StairDirection, StairProfile};
 use dungeon_fps::clock::FixedStepClock;
 use dungeon_fps::hitscan::HitscanError;
+use dungeon_fps::rune_fx::{AshParticle, RuneCell, RuneFx};
 use dungeon_fps::runtime::{BladeEvent, FpsStepBuffers, ParryEvent, BERSERK_HEAVY_REACH};
 use dungeon_fps::weapon::{
     AK102_GAMEPLAY_PROFILE, DESERT_EAGLE_GAMEPLAY_PROFILE, JACK_THE_RIPPER_GAMEPLAY_PROFILE,
@@ -32,11 +33,12 @@ use dungeon_render::camera::{CameraEffects, CameraPose, Vec3 as CameraVec3};
 use dungeon_render::door_fracture_world::{frame_distance, FracturedPanel, PanelPose};
 use dungeon_render::fracture_debris::FractureDebris;
 use dungeon_render::raycast::{GridRaycaster, RaycastError};
+use dungeon_render::viewmodel::scroll::{Ash, PaperCell, ScrollVisual};
 use dungeon_render::viewmodel::{
-    bodycam_viewmodel_transform_for, fps_viewmodel_triangle_count, render_selected_viewmodel_gpu,
-    update_berserk_palette, update_jack_palette, BodycamViewmodelLag, ViewmodelKind,
-    ViewmodelLagOffsets, ViewmodelPose, GPU_VIEWMODEL_METADATA_FLOATS, GPU_VIEWMODEL_VERTEX_STRIDE,
-    MAX_VIEWMODEL_TRIANGLES,
+    bodycam_viewmodel_transform_for, fps_viewmodel_triangle_count, render_scroll_viewmodel_gpu,
+    render_selected_viewmodel_gpu, update_berserk_palette, update_jack_palette,
+    BodycamViewmodelLag, ViewmodelKind, ViewmodelLagOffsets, ViewmodelPose,
+    GPU_VIEWMODEL_METADATA_FLOATS, GPU_VIEWMODEL_VERTEX_STRIDE, MAX_VIEWMODEL_TRIANGLES,
 };
 use dungeon_render::world_mesh::{build_campaign_grid_mesh_with_roof, DoorPanel, WorldMesh};
 use jni::objects::{JBooleanArray, JClass, JFloatArray, JIntArray, JString};
@@ -588,6 +590,7 @@ struct AndroidFpsSession {
     surface_vehicle: Option<surface_vehicle::SurfaceVehicle>,
     gpu_weapon_vertices: Vec<f32>,
     gpu_weapon_key: Option<(ViewmodelKind, [u32; 2])>,
+    gpu_rune_key: Option<RuneFx>,
     gpu_weapon_revision: u32,
     viewmodel_lag: BodycamViewmodelLag,
     flashlight_enabled: bool,
@@ -1157,6 +1160,7 @@ impl AndroidFpsSession {
             surface_vehicle: None,
             gpu_weapon_vertices: vec![0.0; gpu_weapon_floats],
             gpu_weapon_key: None,
+            gpu_rune_key: None,
             gpu_weapon_revision: 0,
             viewmodel_lag: BodycamViewmodelLag::default(),
             flashlight_enabled: false,
@@ -1180,7 +1184,12 @@ impl AndroidFpsSession {
                 pose.gpu_geometry_key()?
             },
         );
-        if self.gpu_weapon_key == Some(key) {
+        let rune = if skinned || pose.reload_progress > 0.0 {
+            None
+        } else {
+            self.runtime.rune_fx()
+        };
+        if self.gpu_weapon_key == Some(key) && self.gpu_rune_key == rune {
             if self.active_weapon == ViewmodelKind::Berserk {
                 update_berserk_palette(self.runtime.blade_frame(), &mut self.gpu_weapon_vertices)?;
             } else if skinned {
@@ -1188,11 +1197,40 @@ impl AndroidFpsSession {
             }
             return Ok(false);
         }
-        render_selected_viewmodel_gpu(self.active_weapon, pose, &mut self.gpu_weapon_vertices)?;
+        if let Some(fx) = rune {
+            let mut paper = [RuneCell::default(); dungeon_fps::rune_fx::PAPER_CELLS];
+            let mut ash = [AshParticle::default(); dungeon_fps::rune_fx::MAX_ASH];
+            fx.paper(&mut paper);
+            fx.ash(&mut ash);
+            let visual = ScrollVisual {
+                reach: fx.hand_reach(),
+                unfold: fx.unfold(),
+                tint: fx.tint().rgb(),
+                paper: paper.map(|cell| PaperCell {
+                    alpha: cell.paper_alpha,
+                    glow: cell.rune_glow,
+                    heat: cell.edge_heat,
+                }),
+                ash: ash.map(|particle| Ash {
+                    position: particle.position,
+                    alpha: particle.alpha,
+                    size: particle.size,
+                }),
+            };
+            render_scroll_viewmodel_gpu(
+                self.active_weapon,
+                pose,
+                &visual,
+                &mut self.gpu_weapon_vertices,
+            )?;
+        } else {
+            render_selected_viewmodel_gpu(self.active_weapon, pose, &mut self.gpu_weapon_vertices)?;
+        }
         if self.active_weapon == ViewmodelKind::Berserk {
             update_berserk_palette(self.runtime.blade_frame(), &mut self.gpu_weapon_vertices)?;
         }
         self.gpu_weapon_key = Some(key);
+        self.gpu_rune_key = rune;
         self.gpu_weapon_revision = self.gpu_weapon_revision % MAX_WEAPON_GEOMETRY_REVISION + 1;
         Ok(true)
     }
@@ -8920,6 +8958,31 @@ mod tests {
         assert_eq!(EXTRA_AUDIO_FLAGS_INDEX, 3_048);
         assert_eq!(DEBRIS_COUNT, 3_049);
         assert_eq!(OUTPUT_FLOATS, 3_226);
+    }
+
+    #[test]
+    fn rune_viewmodel_reuses_unchanged_frames_and_returns_to_normal_mesh() {
+        let mut session = test_session();
+        let idle = ViewmodelPose::default();
+        assert!(session.update_gpu_weapon_mesh(idle).unwrap());
+        let original = session.gpu_weapon_vertices.clone();
+        assert!(session
+            .runtime
+            .start_rune_fx(5, dungeon_fps::rune_fx::RuneTint::Gold));
+        assert!(session.update_gpu_weapon_mesh(idle).unwrap());
+        assert!(!session.update_gpu_weapon_mesh(idle).unwrap());
+        for _ in 0..18 {
+            input(&mut session, 0, 1.0 / 120.0);
+        }
+        assert!(session.update_gpu_weapon_mesh(idle).unwrap());
+        assert_ne!(session.gpu_weapon_vertices, original);
+        assert!(!session.update_gpu_weapon_mesh(idle).unwrap());
+        for _ in 0..150 {
+            input(&mut session, 0, 1.0 / 120.0);
+        }
+        assert!(session.update_gpu_weapon_mesh(idle).unwrap());
+        assert_eq!(session.gpu_weapon_vertices, original);
+        assert!(!session.update_gpu_weapon_mesh(idle).unwrap());
     }
 
     #[test]
