@@ -1242,13 +1242,22 @@ public final class RustFpsScene extends PixelScene {
             showFpsHudFeedback("SELECT A POTION OR SCROLL TO TARGET / TAP SOURCE TO CANCEL");
             return true;
         }
-        long used = bridge.tacticalUse(Potion.fpsMapping(), Scroll.fpsMapping(), 0,
-                tacticalAppearance(item), item.quantity(), -1, -1, 0);
+        boolean noHealing = Dungeon.isChallenged(com.shatteredpixel.shatteredpixeldungeon.Challenges.NO_HEALING);
+        int used = bridge.tacticalDrink(Potion.fpsMapping(), Scroll.fpsMapping(),
+                tacticalAppearance(item), item.quantity(), noHealing, Dungeon.hero.lvl);
         if (used > 0) {
             revealTacticalItem(item);
+            if (used == 2) {
+                // Mirror the Rust receipt into the paused campaign. Reuse the
+                // original cure adapter; never invoke legacy turn-based healing.
+                com.shatteredpixel.shatteredpixeldungeon.items.potions.PotionOfHealing.cure(Dungeon.hero);
+                Dungeon.hero.HP = Math.max(0, Math.min(Dungeon.hero.HT,
+                        (int)bridge.state()[RustFpsBridge.PLAYER_HP]));
+            }
             debitTacticalItem(item);
             if (inventoryOpen) setInventoryOpen(false);
-            showFpsHudFeedback("POTION USED");
+            showFpsHudFeedback(used == 2 ? (noHealing ? "PHARMACOPHOBIA / POISONED" : "HEALING POTION")
+                    : "POTION USED");
             syncCampaignWorldAfterInventoryMutation();
         } else {
             showFpsHudFeedback("POTION ACTION UNAVAILABLE");

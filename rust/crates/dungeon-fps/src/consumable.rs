@@ -101,9 +101,9 @@ impl Catalog {
 }
 
 /// FPS-specific provisional balance; unsupported legacy behaviors remain gated.
-/// Codes match Generator.Category.POTION.classes. Healing and challenge rules,
-/// thrown-area effects, levitation and other complex potions need their own
-/// adapters rather than silently inheriting incompatible turn-based semantics.
+/// Codes match Generator.Category.POTION.classes. Healing is handled by the
+/// runtime transaction; thrown-area effects and other complex potions remain
+/// gated rather than inheriting incompatible turn-based semantics.
 pub(crate) fn drink_effect(identity: Identity) -> Option<(StatusKind, f32, u16)> {
     if identity.family != Family::Potion {
         return None;

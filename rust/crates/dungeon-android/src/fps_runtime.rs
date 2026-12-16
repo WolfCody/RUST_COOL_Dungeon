@@ -6007,6 +6007,44 @@ fn tactical_entry(
     })
 }
 
+/// Cold-path drink receipt: low byte is revealed identity + 1; upper bits
+/// carry authoritative HP after the transaction. A rejected action returns zero.
+#[allow(unsafe_code, clippy::too_many_arguments)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeTacticalDrink(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    potions: JIntArray<'_>,
+    scrolls: JIntArray<'_>,
+    appearance: jint,
+    quantity: jint,
+    no_healing: jboolean,
+    hero_level: jint,
+) -> jlong {
+    let Some(book) = tactical_mapping(&mut env, &potions, &scrolls) else {
+        return 0;
+    };
+    let Some(source) = tactical_entry(1, 0, appearance, quantity) else {
+        return 0;
+    };
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return 0;
+    };
+    if !session.live || session.runtime.bind_consumables(book, &[source]).is_err() {
+        return 0;
+    }
+    let Ok(receipt) = session
+        .runtime
+        .drink_selected_consumable_with_rules(no_healing != 0, hero_level.clamp(1, 30) as u16)
+    else {
+        return 0;
+    };
+    (jlong::from(session.runtime.player_health().vitals().hp().max(0)) << 8)
+        | jlong::from(receipt.identity.code + 1)
+}
+
 /// Cold-path bridge: import exact saved appearance data and reserve/use in Rust.
 #[allow(unsafe_code, clippy::too_many_arguments)]
 #[no_mangle]

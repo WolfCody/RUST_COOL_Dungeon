@@ -346,6 +346,22 @@ public final class RustFpsBridge implements AutoCloseable {
     }
 
     /** One cold-path command per item action; the frame ABI stays unchanged. */
+    public int tacticalDrink(int[] potions, int[] scrolls, int appearance, int quantity,
+                             boolean noHealing, int heroLevel) {
+        requireOpen();
+        long receipt = nativeTacticalDrink(handle, potions, scrolls, appearance, quantity,
+                noHealing, heroLevel);
+        if (receipt <= 0) return 0;
+        state[PLAYER_HP] = receipt >>> 8;
+        int identity = (int)(receipt & 255L);
+        if (identity == 2) {
+            state[STATUS_WEAKNESS_SECONDS] = 0f;
+            state[STATUS_VULNERABLE_SECONDS] = 0f;
+            state[STATUS_CRIPPLE_SECONDS] = 0f;
+        }
+        return identity;
+    }
+
     public long tacticalUse(int[] potions, int[] scrolls, int family, int appearance,
                             int quantity, int targetFamily, int targetAppearance, int targetQuantity) {
         requireOpen();
@@ -1028,6 +1044,8 @@ public final class RustFpsBridge implements AutoCloseable {
     private static native int nativeAddReserveAmmo(long handle, int amount);
     private static native int nativeHealPlayer(long handle, int amount);
     private static native boolean nativeRealtimeStatus(long handle, long[] words, boolean restore);
+    private static native long nativeTacticalDrink(long handle, int[] potions, int[] scrolls,
+            int appearance, int quantity, boolean noHealing, int heroLevel);
     private static native long nativeTacticalUse(long handle, int[] potions, int[] scrolls,
             int family, int appearance, int quantity, int targetFamily, int targetAppearance,
             int targetQuantity);
