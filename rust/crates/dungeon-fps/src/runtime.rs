@@ -153,6 +153,7 @@ pub struct FpsEnemyUnit {
     hitbox_half_height: f32,
     hitbox_center_height: f32,
     swept: bool,
+    terror_vulnerable: bool,
 }
 
 impl FpsEnemyUnit {
@@ -191,6 +192,7 @@ impl FpsEnemyUnit {
             hitbox_half_height,
             hitbox_center_height,
             swept: false,
+            terror_vulnerable: true,
         })
     }
 
@@ -607,6 +609,13 @@ impl FpsRuntime {
         Ok(())
     }
 
+    /// The campaign adapter marks boss and mechanical proxies immune.
+    pub fn set_enemy_terror_vulnerable(&mut self, index: usize, vulnerable: bool) {
+        if let Some(enemy) = self.enemies.get_mut(index) {
+            enemy.terror_vulnerable = vulnerable;
+        }
+    }
+
     /// Reconcile campaign-owned actor effects and world position into the
     /// running FPS session. The adapter validates and supplies stable enemy order.
     pub fn sync_campaign_snapshot(
@@ -810,6 +819,15 @@ impl FpsRuntime {
         target: Appearance,
         seed: u64,
     ) -> Result<u64, UseError> {
+        self.start_scroll(Some(target), seed)
+    }
+
+    /// Targeted and untargeted spells share one reservation and cast marker.
+    pub fn start_scroll(
+        &mut self,
+        target: Option<Appearance>,
+        seed: u64,
+    ) -> Result<u64, UseError> {
         if !self.player_health.vitals().is_alive() {
             return Err(UseError::Dead);
         }
@@ -827,23 +845,32 @@ impl FpsRuntime {
             .book
             .resolve(source)
             .ok_or(UseError::InvalidBinding)?;
-        if identity.family != Family::Scroll || identity.code != 1 {
+        if identity.family != Family::Scroll {
             return Err(UseError::Unsupported);
         }
-        if target == source
-            || catalog.book.inspect(target).is_some()
-            || !slot
-                .entries()
-                .iter()
-                .flatten()
-                .any(|item| catalog.appearance(item.id) == Some(target))
-        {
-            return Err(UseError::InvalidTarget);
+        match identity.code {
+            1 => {
+                let target = target.ok_or(UseError::TargetRequired)?;
+                if target == source
+                    || catalog.book.inspect(target).is_some()
+                    || !slot
+                        .entries()
+                        .iter()
+                        .flatten()
+                        .any(|item| catalog.appearance(item.id) == Some(target))
+                {
+                    return Err(UseError::InvalidTarget);
+                }
+            }
+            10 if target.is_none() => {}
+            _ => return Err(UseError::Unsupported),
         }
-        let tint = if catalog.book.inspect(source).is_some() {
-            RuneTint::Emerald
-        } else {
+        let tint = if catalog.book.inspect(source).is_none() {
             RuneTint::Ember
+        } else if identity.code == 10 {
+            RuneTint::Violet
+        } else {
+            RuneTint::Emerald
         };
         self.tactical_slot = slot;
         self.pending_scroll = Some(PendingScroll {
@@ -880,7 +907,7 @@ impl FpsRuntime {
         true
     }
 
-    fn finish_identify_scroll(&mut self) {
+    fn finish_scroll(&mut self, senses: &[FpsEnemySense]) {
         let Some(pending) = self.pending_scroll.take() else {
             return;
         };
@@ -890,16 +917,31 @@ impl FpsRuntime {
         };
         let mut slot = self.tactical_slot;
         let Ok(item) = slot.commit(pending.reservation.token) else {
+            self.tactical_slot.cancel_pending();
             return;
         };
         if catalog.book.identify(pending.source).is_err()
-            || catalog.book.identify(pending.target).is_err()
+            || pending.target.is_some_and(|target| catalog.book.identify(target).is_err())
         {
             self.tactical_slot.cancel_pending();
             return;
         }
         self.tactical_slot = slot;
         self.consumable_catalog = Some(catalog);
+        if pending.identity.code == 10 {
+            let position = self.player.position();
+            for (index, enemy) in self.enemies.iter_mut().enumerate() {
+                let other = enemy.brain.position();
+                let distance = Vec2::new(other.x - position.x, other.y - position.y).length();
+                if enemy.terror_vulnerable
+                    && enemy.health.vitals().is_alive()
+                    && distance <= 4.0
+                    && sense_for_enemy(senses, index, enemy.id()).player_visible
+                {
+                    enemy.brain.apply_fear(2.5);
+                }
+            }
+        }
         self.scroll_receipt = Some(ScrollReceipt {
             token: pending.reservation.token,
             consumed: Receipt {
@@ -908,7 +950,7 @@ impl FpsRuntime {
                 revealed: pending.source,
                 identity: pending.identity,
             },
-            identified: pending.target,
+            identified: pending.target.unwrap_or(pending.source),
         });
     }
 
@@ -1150,7 +1192,7 @@ impl FpsRuntime {
             }
         }
         if rune_cast_marker {
-            self.finish_identify_scroll();
+            self.finish_scroll(input.enemy_senses);
         }
         let player_hp_before_step = self.player_health.vitals().hp();
         self.player_status_effects.advance(input.delta_seconds);
@@ -2051,6 +2093,58 @@ mod tests {
         assert!(!game.acknowledge_scroll_receipt(canceled));
         assert!(game.acknowledge_scroll_receipt(token));
         assert!(!game.acknowledge_scroll_receipt(token));
+    }
+
+    #[test]
+    fn terror_is_untargeted_and_commits_once_at_the_rune_marker() {
+        use crate::tactical_slot::{Item, ItemKind};
+        let book = IdentificationBook::seeded(71);
+        let source = book
+            .appearance(Identity {
+                family: Family::Scroll,
+                code: 10,
+            })
+            .unwrap();
+        let entry = Entry {
+            item: Item {
+                id: 40,
+                kind: ItemKind::Scroll,
+                count: 1,
+            },
+            appearance: source,
+        };
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        for vulnerable in [false, true] {
+            let mut game = runtime(Vec2::new(10.0, 13.0));
+            game.set_enemy_terror_vulnerable(0, vulnerable);
+            game.bind_consumables(book, &[entry]).unwrap();
+            let token = game.start_scroll(None, 9).unwrap();
+            let senses = [FpsEnemySense {
+                enemy_id: 7,
+                player_visible: true,
+                ..FpsEnemySense::default()
+            }];
+            for _ in 0..29 {
+                game.step(input(STEP, false, &senses, None), collision)
+                    .unwrap();
+                assert!(game.scroll_receipt().is_none());
+            }
+            game.step(input(STEP, false, &senses, None), collision)
+                .unwrap();
+            assert_eq!(game.scroll_receipt().unwrap().token, token);
+            assert_eq!(game.enemies[0].brain.fear_remaining() > 0.0, vulnerable);
+            let before = game.enemies[0].brain.position().y;
+            for _ in 0..30 {
+                game.step(input(STEP, false, &senses, None), collision)
+                    .unwrap();
+            }
+            if vulnerable {
+                assert!(game.enemies[0].brain.position().y > before);
+            }
+            assert!(game.acknowledge_scroll_receipt(token));
+            assert!(game.selected_consumable().is_none());
+        }
     }
 
     #[test]

@@ -32,7 +32,7 @@ pub(crate) struct PendingScroll {
     pub(crate) reservation: Reservation,
     pub(crate) source: Appearance,
     pub(crate) identity: Identity,
-    pub(crate) target: Appearance,
+    pub(crate) target: Option<Appearance>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,6 +43,7 @@ pub enum UseError {
     Dead,
     EffectRejected,
     InvalidTarget,
+    TargetRequired,
     CastBusy,
 }
 

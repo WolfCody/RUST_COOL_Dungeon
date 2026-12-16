@@ -1239,8 +1239,21 @@ public final class RustFpsScene extends PixelScene {
                 showFpsHudFeedback("CANNOT READ SCROLL");
                 return true;
             }
-            tacticalScrollSource = source;
-            showFpsHudFeedback("SELECT A POTION OR SCROLL TO TARGET / TAP SOURCE TO CANCEL");
+            long token = bridge.tacticalUse(Potion.fpsMapping(), Scroll.fpsMapping(), 1,
+                    source.fpsAppearance(), source.quantity(), -1, -1, 0);
+            if (token == -1) {
+                tacticalScrollSource = source;
+                showFpsHudFeedback("SELECT A POTION OR SCROLL TO TARGET / TAP SOURCE TO CANCEL");
+            } else if (token > 0) {
+                tacticalScrollSource = source;
+                tacticalScrollToken = token;
+                tacticalScrollTarget = null;
+                tacticalScrollQuantity = source.quantity();
+                if (inventoryOpen) setInventoryOpen(false);
+                showFpsHudFeedback("READING SCROLL");
+            } else {
+                showFpsHudFeedback("SCROLL ACTION UNAVAILABLE");
+            }
             return true;
         }
         boolean noHealing = Dungeon.isChallenged(com.shatteredpixel.shatteredpixeldungeon.Challenges.NO_HEALING);
@@ -1276,7 +1289,7 @@ public final class RustFpsScene extends PixelScene {
     private void validateTacticalScroll() {
         if (tacticalScrollToken != 0 && (!isCampaignItemOwned(tacticalScrollSource)
                 || tacticalScrollSource.quantity() != tacticalScrollQuantity
-                || !isCampaignItemOwned(tacticalScrollTarget))) {
+                || (tacticalScrollTarget != null && !isCampaignItemOwned(tacticalScrollTarget)))) {
             bridge.tacticalScroll(tacticalScrollToken, 2);
             clearTacticalScroll();
         }
@@ -1291,7 +1304,7 @@ public final class RustFpsScene extends PixelScene {
             revealTacticalItem(tacticalScrollTarget);
             debitTacticalItem(tacticalScrollSource);
             bridge.tacticalScroll(tacticalScrollToken, 1);
-            showFpsHudFeedback("SCROLL USED / ITEM IDENTIFIED");
+            showFpsHudFeedback(tacticalScrollTarget != null ? "SCROLL USED / ITEM IDENTIFIED" : "SCROLL USED");
         }
         clearTacticalScroll();
     }
