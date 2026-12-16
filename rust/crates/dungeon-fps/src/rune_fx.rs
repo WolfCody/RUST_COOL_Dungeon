@@ -9,7 +9,8 @@ pub const PAPER_CELLS: usize = PAPER_WIDTH * PAPER_HEIGHT;
 pub const MAX_ASH: usize = 24;
 const IGNITE: f64 = 0.10;
 const CAST: f64 = 0.25;
-const BURN_END: f64 = 0.45;
+const BURN_END: f64 = 0.65;
+const BURN_START: f64 = 0.35;
 const END: f64 = 1.10;
 
 // Extracted from sprites/items.png (blob f30c6d13d718758cbdb9b09b8099eccf997a5434), ordinary
@@ -164,7 +165,7 @@ impl RuneFx {
     /// spread outward with seeded variation; alpha never increases during burn.
     pub fn paper(self, out: &mut [RuneCell; PAPER_CELLS]) {
         let ignition = ((self.elapsed - IGNITE) / (CAST - IGNITE)).clamp(0.0, 1.0) as f32;
-        let burn = ((self.elapsed - CAST) / (BURN_END - CAST)).clamp(0.0, 1.0) as f32;
+        let burn = ((self.elapsed - BURN_START) / (BURN_END - BURN_START)).clamp(0.0, 1.0) as f32;
         let (glyphs, distances) = self.burn_field();
         for (index, cell) in out.iter_mut().enumerate() {
             let x = index % PAPER_WIDTH;
@@ -242,7 +243,7 @@ impl RuneFx {
             let cell = row * PAPER_WIDTH + col;
             let threshold = self.burn_threshold(cell, distances[cell]);
             // Mesh removes a cell at alpha < 0.5. Emit at that same front.
-            let birth = CAST + f64::from(threshold + 0.06) * (BURN_END - CAST);
+            let birth = BURN_START + f64::from(threshold + 0.06) * (BURN_END - BURN_START);
             let age = (self.elapsed - birth) as f32;
             let lifetime = (END - birth) as f32;
             if age < 0.0 || age >= lifetime {
@@ -315,6 +316,9 @@ mod tests {
         assert!(fx.advance(0.25).unwrap());
         fx.paper(&mut cells);
         assert!(cells.iter().all(|cell| cell.paper_alpha == 1.0));
+        assert!(!fx.advance(0.09).unwrap());
+        fx.paper(&mut cells);
+        assert!(cells.iter().all(|cell| cell.paper_alpha == 1.0));
         for (index, cell) in cells.iter().enumerate() {
             if fx.glyph(index % PAPER_WIDTH, index / PAPER_WIDTH) {
                 assert_eq!(cell.rune_glow, 1.0);
@@ -367,8 +371,8 @@ mod tests {
     fn deterministic_snapshot_and_invalid_delta_are_safe() {
         let mut a = RuneFx::new(8, RuneTint::Azure);
         let mut b = a;
-        a.advance(0.375).unwrap();
-        for _ in 0..3 {
+        a.advance(0.5).unwrap();
+        for _ in 0..4 {
             b.advance(0.125).unwrap();
         }
         assert_eq!(a, b);
