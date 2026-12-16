@@ -13,6 +13,7 @@ final class FpsHudLayoutTest {
         checkFireInput();
         checkTouchSprint();
         checkNativeLayoutPacket();
+        checkLiveWheelRouting();
         checkIndependentTouches();
         check(1536, 691); // Berserk on the owner's phone
         check(2400, 1080);
@@ -20,6 +21,23 @@ final class FpsHudLayoutTest {
         check(1280, 720);
         check(480, 360); // compact 4:3 landscape
         System.out.println("FPS HUD layout and touch mapping OK for 20:9, 16:9 and 4:3");
+    }
+
+    private static void checkLiveWheelRouting() {
+        for (int width : new int[]{480, 640, 800, 1536}) {
+            int height = 360;
+            expect(FpsHudLayout.tacticalWheelContains(width * .5f, height * .47f, width, height),
+                    "wheel center misses selection");
+            for (boolean blade : new boolean[]{false, true}) {
+                FpsHudLayout.Rect fire = FpsHudLayout.onFoot(blade).primary;
+                expect(!FpsHudLayout.tacticalWheelContains(
+                        (fire.left + fire.width * .5f) * width,
+                        (fire.top + fire.height * .5f) * height, width, height),
+                        "wheel captures primary attack");
+            }
+            expect(!FpsHudLayout.tacticalWheelContains(width * .08f, height * .8f, width, height),
+                    "wheel captures movement pad");
+        }
     }
 
     private static void checkNativeLayoutPacket() {
