@@ -21,7 +21,7 @@ final class FpsHudLayout {
     static final Rect RELOAD = new Rect(0.714f, 0.748f, 0.136f, 0.101f);
     static final Rect FIRE = new Rect(0.865f, 0.638f, 0.111f, 0.211f);
     static final Rect QUICK_SLOTS = new Rect(0.252f, 0.875f, 0.496f, 0.100f);
-    static final Rect TACTICAL = new Rect(0.594f, 0.750f, 0.108f, 0.101f);
+    static final Rect TACTICAL = new Rect(0.594f, 0.735f, 0.108f, 0.122f);
 
     /** Centered radial presentation; touch and rendering share these bounds. */
     static Rect tacticalChoice(int index, int count, float screenWidth, float screenHeight) {
