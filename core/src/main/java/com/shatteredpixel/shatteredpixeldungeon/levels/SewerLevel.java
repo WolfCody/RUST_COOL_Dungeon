@@ -189,7 +189,7 @@ public class SewerLevel extends RegularLevel {
 
 	@Override
 	public void buildFlagMaps() {
-		super.buildFlagMaps();
+		if (rebuildFlagMaps(0)) return;
 		for (int i=0; i < length(); i++) {
 			if (map[i] == Terrain.REGION_DECO || map[i] == Terrain.REGION_DECO_ALT){
 				flamable[i] = true;

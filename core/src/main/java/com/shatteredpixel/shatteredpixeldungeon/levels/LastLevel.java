@@ -72,7 +72,7 @@ public class LastLevel extends Level {
 
 	@Override
 	public void buildFlagMaps() {
-		super.buildFlagMaps();
+		if (rebuildFlagMaps(ROOM_TOP)) return;
 		for (int i=0; i < length(); i++) {
 			//chasms and tiles below the entrance are always wall
 			if (pit[i] || i > (height-ROOM_TOP+2)*width){
@@ -84,7 +84,7 @@ public class LastLevel extends Level {
 
 	@Override
 	public void cleanWalls() {
-		super.cleanWalls();
+		if (rebuildDiscovery(ROOM_TOP)) return;
 		for (int i = (height-ROOM_TOP+2)*width; i < length; i++){
 			//tiles in lower area are always either seen already or not discoverable
 			if (i % width < 4 || i % width > 12 || i >= (length-width)){
@@ -98,6 +98,7 @@ public class LastLevel extends Level {
 	@Override
 	public void updateCellFlags(int cell) {
 		super.updateCellFlags(cell);
+		if (TerrainMasks.lastCell(this, ROOM_TOP, cell)) return;
 		//chasms and tiles below the entrance are always wall
 		if (pit[cell] || cell > (height-ROOM_TOP+2)*width){
 			passable[cell] = avoid[cell] = false;

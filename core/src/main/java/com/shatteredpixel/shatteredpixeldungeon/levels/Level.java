@@ -934,7 +934,21 @@ public abstract class Level implements Bundlable {
 	}
 
 	public void buildFlagMaps() {
-		
+		rebuildFlagMaps(0);
+	}
+
+	// The return value tells subclasses whether Rust applied their postprocessing.
+	final boolean rebuildFlagMaps(int lastRoomTop) {
+		if (!TerrainMasks.decode(this)) decodeFlagsJava();
+		for (Blob b : blobs.values()) {
+			b.onBuildFlagMaps(this);
+		}
+		if (TerrainMasks.finish(this, lastRoomTop)) return true;
+		finishFlagsJava();
+		return false;
+	}
+
+	private void decodeFlagsJava() {
 		for (int i=0; i < length(); i++) {
 			int flags = Terrain.flags[map[i]];
 			passable[i]     = (flags & Terrain.PASSABLE) != 0;
@@ -946,11 +960,9 @@ public abstract class Level implements Bundlable {
 			water[i]        = (flags & Terrain.LIQUID) != 0;
 			pit[i]          = (flags & Terrain.PIT) != 0;
 		}
+	}
 
-		for (Blob b : blobs.values()){
-			b.onBuildFlagMaps(this);
-		}
-		
+	private void finishFlagsJava() {
 		int lastRow = length() - width();
 		for (int i=0; i < width(); i++) {
 			passable[i] = avoid[i] = false;
@@ -985,6 +997,7 @@ public abstract class Level implements Bundlable {
 
 	//updates open space both on the cell itself and adjacent cells
 	public void updateOpenSpace(int cell){
+		if (TerrainMasks.updateOpen(this, cell)) return;
 		for (int i : PathFinder.NEIGHBOURS9) {
 			if (insideMap(cell + i)) {
 				if (solid[cell + i]) {
@@ -1018,10 +1031,15 @@ public abstract class Level implements Bundlable {
 	}
 
 	public void cleanWalls() {
+		rebuildDiscovery(0);
+	}
+
+	final boolean rebuildDiscovery(int lastRoomTop) {
 		if (discoverable == null || discoverable.length != length) {
 			discoverable = new boolean[length()];
 		}
 
+		if (TerrainMasks.discover(this, lastRoomTop)) return true;
 		for (int i=0; i < length(); i++) {
 			
 			boolean d = false;
@@ -1036,6 +1054,7 @@ public abstract class Level implements Bundlable {
 			
 			discoverable[i] = d;
 		}
+		return false;
 	}
 	
 	public static void set( int cell, int terrain ){
@@ -1062,7 +1081,9 @@ public abstract class Level implements Bundlable {
 	public void updateCellFlags( int cell ){
 		int terrain = map[cell];
 
-		int flags = Terrain.flags[terrain];
+		int flags = TerrainMasks.cellFlags(terrain, Terrain.flags[terrain], this instanceof SewerLevel);
+		boolean fallback = flags < 0;
+		if (fallback) flags = Terrain.flags[terrain];
 		passable[cell]      = (flags & Terrain.PASSABLE) != 0;
 		losBlocking[cell]   = (flags & Terrain.LOS_BLOCKING) != 0;
 		flamable[cell]      = (flags & Terrain.FLAMABLE) != 0;
@@ -1070,9 +1091,9 @@ public abstract class Level implements Bundlable {
 		solid[cell]         = (flags & Terrain.SOLID) != 0;
 		avoid[cell]         = (flags & Terrain.AVOID) != 0;
 		pit[cell]           = (flags & Terrain.PIT) != 0;
-		water[cell]         = terrain == Terrain.WATER;
+		water[cell]         = fallback ? terrain == Terrain.WATER : (flags & Terrain.LIQUID) != 0;
 
-		if (this instanceof SewerLevel){
+		if (fallback && this instanceof SewerLevel){
 			if (map[cell] == Terrain.REGION_DECO || map[cell] == Terrain.REGION_DECO_ALT){
 				flamable[cell] = true;
 			}

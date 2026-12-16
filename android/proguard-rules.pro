@@ -95,3 +95,6 @@
 -keep class com.shatteredpixel.shatteredpixeldungeon.actors.CampaignVision {
     native <methods>;
 }
+-keep class com.shatteredpixel.shatteredpixeldungeon.levels.TerrainMasks {
+    native <methods>;
+}
