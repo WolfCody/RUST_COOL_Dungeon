@@ -928,3 +928,27 @@ Recovered from the December 14–16 design discussions; these are explicit requi
 Engine experiments remain subordinate to the live migration and compatibility gates: CPU/GPU frame pacing, bounded parallel work, chunk/spatial indexing and occlusion, multi-height geometry and navigation, physical props/platforms/lifts, lighting/shadows, GLB/glTF and skeletal animation, memory/model streaming, DEV profiling and spatial audio. Check the existing roadmap and merged implementation before starting a duplicate. Keep the legacy campaign generator, original save state, 2D fallback and Android JNI packet compatibility intact.
 
 The 450 ms cast correction is implemented in the follow-up branch, pending its own Rust/Android checks; it changes the cast marker and extends the visual lifetime from 1.10 to 1.30 seconds while retaining the 100 ms hold before combustion and the original burn/ash lengths.
+
+## 25. Wolf tactical checkpoint — 2026-12-16 (second continuation)
+
+Verified gameplay commits in `main0`:
+
+| Slice | Merged commit | Verification |
+| --- | --- | --- |
+| Left-paw timed drinking (#718) | `e134cbac701a6dab54c453e275e8baeedaeec071` | Previously accepted; retain existing animation and transactional consumption. |
+| Lullaby (#723) | `6dd8f2c7d887e2381f9f3231c796eb0c20e3fa77` | Rust 49869166197; Android 49869166407. |
+| Teleport alternate approach fix (#724) | `604cb88ca2b83909003b983e10d33113e468fd2b` | Rust 49869563923; Android 49869563949. |
+| Persistent player sleep (#725) | `29250945753bd3ec0e1f42a345a993b42e396c85` | Rust 49870970418; Android 49870970474. |
+| Mapping contact pulse (#726) | `ecf3f696d49fbe0f63b46ec72234a6ab11e2fd69` | Rust 49871168975; Android 49871168957. |
+
+Lullaby uses five seconds of drowsiness followed by eight seconds of sleep; interruptions and damage wake affected actors. Player sleep is encoded in one validated append-only status word; the original 21-word save is accepted, and malformed restores are rejected atomically. Teleport commits only after a safe reachable destination is found; a failed search retains the scroll. The mapping pulse lasts five seconds and marks living contacts within fourteen tiles via the existing compass, without adding a map. Both HUD extensions are optional append-only tails. PR #722 was closed without merge after its overlapping functionality was superseded by individually verified slices.
+
+The following original items are **not completed**; do not interpret scroll appearance coverage or generic cast effects as implementation:
+
+- Mirror Image: implement bounded decoys with deterministic valid spawn selection, enemy target routing, actor lifecycle and save/floor/2D transition cleanup. Do not make them hostile hitboxes or issue duplicate campaign death/reward callbacks.
+- Remove Curse: model target eligibility and the committed cleansing effect in Rust using an explicit campaign target descriptor, not potion/scroll appearance as a proxy for a gear identity. Validate the durable owner/target before the cast marker, keep a receipt until acknowledgement, apply the existing inventory mutations and required callbacks through the campaign host. Include the adjacent tormented-spirit path and Degrade behavior before claiming parity. Cancellation must preserve the scroll.
+- Fire Rune: use an explicit experimental content definition, distinct from the ordinary twelve scroll identity codes. Validate placement and story protection, enforce bounded field and fracture budgets, and test cancellation, persistence and collision before wiring it into normal loot.
+
+Do not infer real-device stability or increased FPS from CI. Re-run the Android device acceptance cases in section 24, including save/reload during sleep, doorway/stair teleport, compass pulse expiry, and four-finger inventory actions. Keep JNI transfer append-only and cold-path transactions separate from render-frame work.
+
+Sleep-input hardening PR #727 is under review by CI at head `fdab196f224896218cbd9ae459eb447a715b972f`. Rust run 49872981305 passed 1,057 tests (11 ignored, zero failures), workspace check, formatting, Clippy and Linux Java/Rust exchange. Android run 49872981339 must pass before the code is merged. The measured production Rust SLOC share on this PR head is 19.14%, not 100% of the existing game.
