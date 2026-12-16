@@ -48,6 +48,10 @@ Tests cover the host/native boundary but do not replace Android playtesting.
   refreshes without stacking, survives 3D save/restore, and is independent of
   ordinary Haste. Stamina has a direct typed receipt; its color is cosmetic.
 - **Use on gear:** Mastery permanently lowers the strength requirement of an eligible weapon or armor by 2. The bottle is retained if canceled or if the target leaves inventory; already-mastered gear and Spirit Bow are excluded.
+- **Read:** Divination reveals up to four unknown potion, scroll, and ring
+  types using the original campaign knowledge selection. Its typed 450 ms
+  receipt is independent of ordinary Identify; the original exotic/base
+  knowledge link and randomized appearance labels are preserved.
 - **Throw:** No exotic throw effects are enabled. Unsupported items stay
   in the inventory and cannot resolve as the ordinary ingredient.
 
@@ -56,7 +60,7 @@ Tests cover the host/native boundary but do not replace Android playtesting.
 | Family | Items |
 | --- | --- |
 | 10 exotic potions | Cleansing, Corrosive Gas, Divine Inspiration, Dragon's Breath, Earthen Armor, Magical Sight, Shielding, Shrouding Fog, Snap Freeze, Storm Clouds |
-| 12 exotic scrolls | Anti-Magic, Challenge, Dread, Divination, Enchantment, Foresight, Metamorphosis, Mystical Energy, Passage, Prismatic Image, Psionic Blast, Siren's Song |
+| 11 exotic scrolls | Anti-Magic, Challenge, Dread, Enchantment, Foresight, Metamorphosis, Mystical Energy, Passage, Prismatic Image, Psionic Blast, Siren's Song |
 | 6 brews | Aqua, Blizzard, Caustic, Infernal, Shocking, Unstable |
 | 8 elixirs | Aquatic Rejuvenation, Arcane Armor, Dragon's Blood, Feather Fall, Honeyed Healing, Icy Touch, Might, Toxic Essence |
 
