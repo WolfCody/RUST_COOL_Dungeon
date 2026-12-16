@@ -48,8 +48,8 @@ const BLADE: [[f32; 4]; RECT_COUNT] = [
 
 // Straight-alpha RGBA: idle slate, emphasized, pressed bronze, brass edge.
 const THEME: [f32; 16] = [
-    0.035, 0.044, 0.047, 0.60, 0.055, 0.060, 0.050, 0.80, 0.23, 0.17, 0.09, 0.92, 0.65, 0.52,
-    0.31, 0.75,
+    0.035, 0.044, 0.047, 0.60, 0.055, 0.060, 0.050, 0.80, 0.23, 0.17, 0.09, 0.92, 0.65, 0.52, 0.31,
+    0.75,
 ];
 
 pub fn field_hud_layout(blade: bool) -> [f32; FIELD_HUD_FLOATS] {

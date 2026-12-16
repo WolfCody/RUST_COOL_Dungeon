@@ -3651,7 +3651,7 @@ public final class RustFpsScene extends PixelScene {
                 }
                 return true;
             }
-            if (devAvailable() && !radioShopOpen && !inventoryOpen
+            if (devAvailable() && !tacticalWheelOpen && !radioShopOpen && !inventoryOpen
                     && FpsHudLayout.DEV.contains(screenX, screenY, width, height)) {
                 consumePointer(pointer);
                 toggleDevConsole();
@@ -4180,7 +4180,7 @@ public final class RustFpsScene extends PixelScene {
                     drawHud(width, height, state, transitionCell, interaction);
                     drawQuickSlots(width, height);
                     drawTacticalQuick(width, height);
-                    if (devAvailable()) drawDevButton(width, height);
+                    if (devAvailable() && !tacticalWheelOpen) drawDevButton(width, height);
                 }
                 if (stats != null) stats.finish(System.nanoTime());
             } finally {
@@ -4959,13 +4959,15 @@ public final class RustFpsScene extends PixelScene {
         private void drawQuickSlots(float width, float height) {
             if (redMoon) return;
             radioUiFont.getData().setScale(Math.max(0.85f, height / 360.0f * 0.76f));
+            Item tacticalSelected = inventoryOpen ? null : selectedTacticalQuickItem();
             radioUiShapes.begin(ShapeRenderer.ShapeType.Filled);
             for (int slot = 0; slot < QuickSlot.SIZE; slot++) {
                 Item item = Dungeon.quickslot.getItem(slot);
                 slotEquipped[slot] = item instanceof EquipableItem && isCampaignGearEquipped(item);
                 boolean radioSelected = radioShopOpen && item instanceof OperatorRadio;
                 drawFieldButton(radioUiShapes, slotBoxes[slot], width, height,
-                        assigningQuickSlotItem != null || slotEquipped[slot] || radioSelected,
+                        assigningQuickSlotItem != null || slotEquipped[slot] || radioSelected
+                                || (tacticalSelected != null && item == tacticalSelected),
                         radioSelected);
             }
             radioUiShapes.end();
