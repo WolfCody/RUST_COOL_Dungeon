@@ -184,6 +184,38 @@ const MAX_ENEMY_VISUAL_KIND: i32 = 82;
 /// 8 is Scorpio; 9 suppresses movement/attacks during the King's throne phase.
 const MAX_ENEMY_PROFILE: i32 = 9;
 
+// Conservative organic roster; bosses, machinery and unrecognized variants
+// are never disabled by the experimental fear spell.
+fn terror_vulnerable_kind(kind: i32) -> bool {
+    matches!(
+        kind,
+        1 | 2
+            | 4
+            | 5
+            | 6
+            | 7
+            | 8
+            | 10
+            | 11
+            | 12
+            | 13
+            | 21
+            | 22
+            | 25
+            | 26
+            | 28
+            | 30
+            | 32
+            | 33
+            | 34
+            | 35
+            | 49
+            | 50
+            | 65
+            | 66
+    )
+}
+
 fn is_supported_enemy_visual_kind(kind: i32) -> bool {
     (0..=MAX_ENEMY_VISUAL_KIND).contains(&kind)
 }
@@ -1025,7 +1057,7 @@ impl AndroidFpsSession {
                 .map_err(|error| error.to_string())?;
             enemies.push(enemy);
         }
-        let runtime = FpsRuntime::new(
+        let mut runtime = FpsRuntime::new(
             player,
             player_health,
             weapon,
@@ -1037,6 +1069,10 @@ impl AndroidFpsSession {
             enemies,
         )
         .map_err(|error| error.to_string())?;
+
+        for (index, &kind) in enemy_visual_kinds.iter().enumerate() {
+            runtime.set_enemy_terror_vulnerable(index, terror_vulnerable_kind(kind));
+        }
 
         // Build immutable GPU-ready geometry from the exact same validated
         // height/stair profile consumed by movement collision.
@@ -2071,6 +2107,10 @@ impl AndroidFpsSession {
 
         let relocated = player_position != self.runtime.player_controller().position();
         for (index, &profile) in enemy_profiles.iter().enumerate() {
+            self.runtime.set_enemy_terror_vulnerable(
+                index,
+                terror_vulnerable_kind(enemy_visual_kinds[index]),
+            );
             let (position, _, alive) = enemy_states[index];
             if alive {
                 self.runtime
@@ -6124,27 +6164,38 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     if session.active_weapon.skinned() || session.runtime.weapon().is_reloading() {
         return 0;
     }
-    let Some(target) = tactical_entry(2, target_family, target_appearance, target_quantity) else {
-        return 0;
+    let target = if target_family == -1 {
+        if target_appearance != -1 || target_quantity != 0 {
+            return 0;
+        }
+        if session.runtime.bind_consumables(book, &[source]).is_err() {
+            return 0;
+        }
+        None
+    } else {
+        let Some(target) = tactical_entry(2, target_family, target_appearance, target_quantity)
+        else {
+            return 0;
+        };
+        if session
+            .runtime
+            .bind_consumables(book, &[source, target])
+            .is_err()
+        {
+            return 0;
+        }
+        Some(target.appearance)
     };
-    if session
-        .runtime
-        .bind_consumables(book, &[source, target])
-        .is_err()
-    {
-        return 0;
-    }
     // Selection follows an opaque ID on resync; this import explicitly uses source slot 0.
     if session.runtime.tactical_slot_mut().select(0).is_err() {
         return 0;
     }
     let seed = (session.world_seed as u64) ^ u64::from(source.appearance.label);
-    session
-        .runtime
-        .start_identify_scroll(target.appearance, seed)
-        .ok()
-        .and_then(|token| jlong::try_from(token).ok())
-        .unwrap_or(0)
+    match session.runtime.start_scroll(target, seed) {
+        Ok(token) => jlong::try_from(token).unwrap_or(0),
+        Err(dungeon_fps::consumable::UseError::TargetRequired) => -1,
+        Err(_) => 0,
+    }
 }
 
 #[allow(unsafe_code)]

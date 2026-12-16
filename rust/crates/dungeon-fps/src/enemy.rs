@@ -241,6 +241,7 @@ pub struct EnemyBrain {
     last_known_target: Option<Vec2>,
     memory_remaining: f32,
     timer_remaining: f32,
+    fear_remaining: f32,
     investigation_arrived: bool,
     investigation_search_elapsed: f32,
     windup_target_id: Option<u64>,
@@ -263,6 +264,7 @@ impl EnemyBrain {
             last_known_target: None,
             memory_remaining: 0.0,
             timer_remaining: 0.0,
+            fear_remaining: 0.0,
             investigation_arrived: false,
             investigation_search_elapsed: 0.0,
             windup_target_id: None,
@@ -293,6 +295,7 @@ impl EnemyBrain {
         self.memory_remaining = 0.0;
         self.investigation_arrived = false;
         self.investigation_search_elapsed = 0.0;
+        self.fear_remaining = 0.0;
         // This method is called by campaign sync only for living actors. A
         // reserved boss slot may have been inactive between fight phases.
         self.mode = EnemyMode::Idle;
@@ -352,9 +355,28 @@ impl EnemyBrain {
         self.velocity.y *= 0.12;
     }
 
+    /// A fear spell interrupts the current attack without changing health.
+    pub fn apply_fear(&mut self, duration_seconds: f32) {
+        if !duration_seconds.is_finite() || duration_seconds <= 0.0 || self.mode == EnemyMode::Dead
+        {
+            return;
+        }
+        self.fear_remaining = self.fear_remaining.max(duration_seconds.min(10.0));
+        self.timer_remaining = 0.0;
+        self.windup_target_id = None;
+        self.last_known_target = None;
+        self.memory_remaining = 0.0;
+        self.mode = EnemyMode::Chasing;
+    }
+
+    pub const fn fear_remaining(self) -> f32 {
+        self.fear_remaining
+    }
+
     /// Mark the agent dead after the authoritative health system reports death.
     pub fn mark_dead(&mut self) {
         self.mode = EnemyMode::Dead;
+        self.fear_remaining = 0.0;
         self.velocity = Vec2::default();
         self.last_known_target = None;
         self.memory_remaining = 0.0;
@@ -483,12 +505,33 @@ impl EnemyBrain {
         }
 
         if !perception.player_alive {
+            self.fear_remaining = 0.0;
             self.mode = EnemyMode::Idle;
             self.last_known_target = None;
             self.memory_remaining = 0.0;
             self.timer_remaining = 0.0;
             self.windup_target_id = None;
             self.advance_position(delta_seconds, None, 0.0, collision);
+            return Ok(self.frame(false, None));
+        }
+
+        if self.fear_remaining > 0.0 {
+            let active = delta_seconds.min(self.fear_remaining);
+            self.fear_remaining = (self.fear_remaining - active).max(0.0);
+            let away = subtract(self.position, perception.player_position);
+            let length = away.length();
+            let direction = if length > f32::EPSILON {
+                scale(away, 1.0 / length)
+            } else {
+                scale(self.facing, -1.0)
+            };
+            let destination = Vec2::new(
+                self.position.x + direction.x * 1.5,
+                self.position.y + direction.y * 1.5,
+            );
+            self.mode = EnemyMode::Chasing;
+            self.face_towards(destination);
+            self.advance_position(active, Some(destination), 0.08, collision);
             return Ok(self.frame(false, None));
         }
 
