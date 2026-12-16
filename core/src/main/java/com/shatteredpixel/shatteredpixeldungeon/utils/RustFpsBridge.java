@@ -130,7 +130,13 @@ public final class RustFpsBridge implements AutoCloseable {
     public static final int SCANNER_CONTACTS = SCANNER_SECONDS + 1;
     public static final int NEARBY_SECRET_DOOR = SCANNER_CONTACTS + MAX_ENEMIES;
     public static final int PASSIVE_PICKUP_CELL = NEARBY_SECRET_DOOR + 1;
-    public static final int STATE_FLOATS = PASSIVE_PICKUP_CELL + 1;
+    public static final int PLAYER_BLINDNESS_SECONDS = PASSIVE_PICKUP_CELL + 1;
+    public static final int POTION_VISION_SECONDS = PLAYER_BLINDNESS_SECONDS + 1;
+    public static final int POTION_LEVITATION_SECONDS = POTION_VISION_SECONDS + 1;
+    public static final int POTION_PARALYSIS_SECONDS = POTION_LEVITATION_SECONDS + 1;
+    public static final int POTION_PURITY_SECONDS = POTION_PARALYSIS_SECONDS + 1;
+    public static final int POTION_CONFUSION_SECONDS = POTION_PURITY_SECONDS + 1;
+    public static final int STATE_FLOATS = POTION_CONFUSION_SECONDS + 1;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 1;
     public static final int PLAYER_YAW = 2;
@@ -382,6 +388,12 @@ public final class RustFpsBridge implements AutoCloseable {
                 -1, noHealing ? 1 : 0, Math.max(1, Math.min(30, heroLevel)));
     }
 
+    /** Start a cast for an item owned and validated by the campaign inventory. */
+    public long beginCampaignTargetScroll(int[] potions, int[] scrolls, int appearance, int quantity) {
+        requireOpen();
+        return nativeTacticalUse(handle, potions, scrolls, 1, appearance, quantity, -2, -1, 0);
+    }
+
     public long tacticalUse(int[] potions, int[] scrolls, int family, int appearance,
                             int quantity, int targetFamily, int targetAppearance, int targetQuantity) {
         requireOpen();
@@ -459,7 +471,8 @@ public final class RustFpsBridge implements AutoCloseable {
     }
 
     public static final int LEGACY_REALTIME_STATUS_WORDS = 21;
-    public static final int REALTIME_STATUS_WORDS = LEGACY_REALTIME_STATUS_WORDS + 1;
+    // Original status, lullaby, five potion timers, blindness, two recharge words.
+    public static final int REALTIME_STATUS_WORDS = LEGACY_REALTIME_STATUS_WORDS + 1 + 5 + 1 + 2;
 
     public long[] realtimeStatus() {
         requireOpen();
@@ -469,10 +482,15 @@ public final class RustFpsBridge implements AutoCloseable {
 
     public boolean restoreRealtimeStatus(long[] words) {
         requireOpen();
-        return words != null && (words.length == REALTIME_STATUS_WORDS
-                || words.length == LEGACY_REALTIME_STATUS_WORDS)
-                && nativeRealtimeStatus(handle, words, true);
+        return words != null && nativeRealtimeStatus(handle, words, true);
     }
+
+    public void syncPotionVitals(int hp, int maxHp) {
+        requireOpen();
+        if (nativeSyncPotionVitals(handle, hp, maxHp)) state[PLAYER_HP] = hp;
+    }
+
+    private static native boolean nativeSyncPotionVitals(long handle, int hp, int maxHp);
 
     public float[] state() {
         return state;
@@ -510,6 +528,10 @@ public final class RustFpsBridge implements AutoCloseable {
     }
 
     private boolean throwVisible;
+    private boolean potionFieldVisible;
+    private boolean potionImpactReveals;
+    public boolean potionImpactReveals() { return potionImpactReveals; }
+    public boolean sceneFxVisible() { return throwVisible || potionFieldVisible; }
     public boolean throwVisible() { return throwVisible; }
 
     public int throwAllowance(boolean claimed) {
@@ -535,11 +557,20 @@ public final class RustFpsBridge implements AutoCloseable {
     }
 
     public boolean pollThrowSound() {
-        if (!throwVisible) return false;
+        if (!sceneFxVisible()) return false;
         int status = nativeThrowStatus(handle);
         throwVisible = (status & 1) != 0;
+        potionFieldVisible = (status & 4) != 0;
+        potionImpactReveals = (status & 8) != 0;
         return (status & 2) != 0;
     }
+
+    public int pollPotionPurity(int[] cells) {
+        requireOpen();
+        return nativePollPotionPurity(handle, cells);
+    }
+
+    private static native int nativePollPotionPurity(long handle, int[] cells);
 
     public boolean shelfOverlay(boolean reset, int[] cells) {
         requireOpen();

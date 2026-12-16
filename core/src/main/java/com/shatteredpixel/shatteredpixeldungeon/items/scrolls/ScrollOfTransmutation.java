@@ -25,6 +25,7 @@ import com.shatteredpixel.shatteredpixeldungeon.Challenges;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.Statistics;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Buff;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.effects.Speck;
 import com.shatteredpixel.shatteredpixeldungeon.effects.Transmuting;
 import com.shatteredpixel.shatteredpixeldungeon.items.EquipableItem;
@@ -125,22 +126,7 @@ public class ScrollOfTransmutation extends InventoryScroll {
 					}
 					Dungeon.hero.spend(-Dungeon.hero.cooldown()); //cancel equip/unequip time
 				} else {
-					if (item instanceof MissileWeapon && !(item instanceof TippedDart)){
-						item.detachAll(Dungeon.hero.belongings.backpack);
-					} else {
-						item.detach(Dungeon.hero.belongings.backpack);
-					}
-					if (!result.collect()) {
-						Dungeon.level.drop(result, curUser.pos).sprite.drop();
-					} else if (result.stackable && Dungeon.hero.belongings.getSimilar(result) != null){
-						result = Dungeon.hero.belongings.getSimilar(result);
-					}
-				}
-				if (slot != -1
-						&& result.defaultAction() != null
-						&& !Dungeon.quickslot.isNonePlaceholder(slot)
-						&& Dungeon.hero.belongings.contains(result)){
-					Dungeon.quickslot.setSlot(slot, result);
+					result = replaceCarried(curUser, item, result, slot, true);
 				}
 			}
 			if (result.isIdentified()){
@@ -152,6 +138,65 @@ public class ScrollOfTransmutation extends InventoryScroll {
 			GLog.p( Messages.get(this, "morph") );
 		}
 		
+	}
+
+	/** Campaign inventory hook; the FPS adapter preserves the legacy turn cursor. */
+	public boolean canTransmuteForFps(Hero hero, Item item) {
+		return item != null && item != this && hero.belongings.contains(item) && usableOnItem(item);
+	}
+
+	public boolean transmuteForFps(Hero hero, Item item) {
+		if (!canTransmuteForFps(hero, item)) return false;
+		Item result = changeItem(item);
+		if (result == null) return false;
+		if (result == item) return true;
+
+		int slot = Dungeon.quickslot.getSlot(item);
+		if (item.isEquipped(hero)) {
+			if (!(item instanceof EquipableItem) || !(result instanceof EquipableItem)) return false;
+			boolean secondary = item instanceof KindOfWeapon && hero.belongings.secondWep() == item;
+			boolean cursed = item.cursed;
+			item.cursed = false;
+			if (!((EquipableItem) item).doUnequip(hero, false, false)) {
+				item.cursed = cursed;
+				return false;
+			}
+			boolean equip = !(item instanceof Artifact && result instanceof Ring);
+			boolean equipped = equip && (secondary
+					? ((KindOfWeapon) result).equipSecondary(hero)
+					: ((EquipableItem) result).doEquip(hero));
+			// The transformed item must survive even if campaign equip policy
+			// declines it (for example two artifacts of the same class).
+			if (!equipped && !hero.belongings.contains(result) && !result.collect()) {
+				Dungeon.level.drop(result, hero.pos);
+			}
+		} else {
+			result = replaceCarried(hero, item, result, slot, false);
+		}
+		if (result.isIdentified()) {
+			Catalog.setSeen(result.getClass());
+			Statistics.itemTypesDiscovered.add(result.getClass());
+		}
+		return true;
+	}
+
+	private static Item replaceCarried(Hero hero, Item item, Item result, int slot, boolean animate) {
+		if (item instanceof MissileWeapon && !(item instanceof TippedDart)) {
+			item.detachAll(hero.belongings.backpack);
+		} else {
+			item.detach(hero.belongings.backpack);
+		}
+		if (!result.collect()) {
+			var heap = Dungeon.level.drop(result, hero.pos);
+			if (animate) heap.sprite.drop();
+		} else if (result.stackable && hero.belongings.getSimilar(result) != null) {
+			result = hero.belongings.getSimilar(result);
+		}
+		if (slot != -1 && result.defaultAction() != null
+				&& !Dungeon.quickslot.isNonePlaceholder(slot) && hero.belongings.contains(result)) {
+			Dungeon.quickslot.setSlot(slot, result);
+		}
+		return result;
 	}
 
 	public static Item changeItem( Item item ){

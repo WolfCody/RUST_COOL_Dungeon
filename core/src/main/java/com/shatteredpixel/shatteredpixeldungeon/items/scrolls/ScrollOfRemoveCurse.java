@@ -53,12 +53,7 @@ public class ScrollOfRemoveCurse extends InventoryScroll {
 	@Override
 	public void doRead() {
 
-		TormentedSpirit spirit = null;
-		for (int i : PathFinder.NEIGHBOURS8){
-			if (Actor.findChar(curUser.pos+i) instanceof TormentedSpirit){
-				spirit = (TormentedSpirit) Actor.findChar(curUser.pos+i);
-			}
-		}
+		TormentedSpirit spirit = adjacentSpirit(curUser);
 		if (spirit != null){
 			identify();
 			Sample.INSTANCE.play( Assets.Sounds.READ );
@@ -76,6 +71,26 @@ public class ScrollOfRemoveCurse extends InventoryScroll {
 		} else {
 			super.doRead();
 		}
+	}
+
+	/** Shared world-target lookup for the campaign's two presentation modes. */
+	public static TormentedSpirit adjacentSpirit(Hero hero) {
+		TormentedSpirit spirit = null;
+		for (int offset : PathFinder.NEIGHBOURS8) {
+			if (Actor.findChar(hero.pos + offset) instanceof TormentedSpirit) {
+				spirit = (TormentedSpirit) Actor.findChar(hero.pos + offset);
+			}
+		}
+		return spirit;
+	}
+
+	/** Apply the legacy reward hook only once after a committed 3D read. */
+	public boolean cleanseSpiritForFps(Hero hero, TormentedSpirit expected) {
+		if (expected == null || adjacentSpirit(hero) != expected) return false;
+		Degrade.detach(hero, Degrade.class);
+		GLog.p(Messages.get(this, "spirit"));
+		expected.cleanse();
+		return true;
 	}
 
 	@Override

@@ -292,6 +292,7 @@ pub struct EnemyBrain {
     memory_remaining: f32,
     timer_remaining: f32,
     fear_remaining: f32,
+    potion_control: [f32; 2],
     lullaby: Lullaby,
     investigation_arrived: bool,
     investigation_search_elapsed: f32,
@@ -316,6 +317,7 @@ impl EnemyBrain {
             memory_remaining: 0.0,
             timer_remaining: 0.0,
             fear_remaining: 0.0,
+            potion_control: [0.0; 2],
             lullaby: Lullaby::default(),
             investigation_arrived: false,
             investigation_search_elapsed: 0.0,
@@ -429,6 +431,21 @@ impl EnemyBrain {
         self.lullaby.asleep()
     }
 
+    pub(crate) fn apply_potion_control(&mut self, paralyzed: bool, duration: f32) {
+        if self.mode != EnemyMode::Dead {
+            let timer = &mut self.potion_control[usize::from(!paralyzed)];
+            *timer = timer.max(duration);
+            self.timer_remaining = 0.0;
+            self.windup_target_id = None;
+            self.last_known_target = None;
+            self.memory_remaining = 0.0;
+        }
+    }
+
+    pub(crate) fn potion_disoriented(self) -> bool {
+        self.potion_control.iter().any(|&timer| timer > 0.0)
+    }
+
     /// A fear spell interrupts the current attack without changing health.
     pub fn apply_fear(&mut self, duration_seconds: f32) {
         if !duration_seconds.is_finite() || duration_seconds <= 0.0 || self.mode == EnemyMode::Dead
@@ -451,6 +468,7 @@ impl EnemyBrain {
     /// Mark the agent dead after the authoritative health system reports death.
     pub fn mark_dead(&mut self) {
         self.mode = EnemyMode::Dead;
+        self.potion_control = [0.0; 2];
         self.lullaby.wake();
         self.fear_remaining = 0.0;
         self.velocity = Vec2::default();
@@ -592,6 +610,10 @@ impl EnemyBrain {
             return Ok(self.frame(false, None));
         }
 
+        let [paralysis, confusion] = self.potion_control;
+        for timer in &mut self.potion_control {
+            *timer = (*timer - delta_seconds).max(0.0);
+        }
         // An affected enemy cannot attack or broadcast new visual contact
         // while asleep. Drowsiness also interrupts the current attack.
         self.lullaby.advance(delta_seconds);
@@ -600,6 +622,24 @@ impl EnemyBrain {
             self.velocity = Vec2::default();
             self.timer_remaining = 0.0;
             self.windup_target_id = None;
+            return Ok(self.frame(false, None));
+        }
+
+        if paralysis > 0.0 {
+            self.mode = EnemyMode::Recovering;
+            self.velocity = Vec2::default();
+            return Ok(self.frame(false, None));
+        }
+        if confusion > 0.0 {
+            let (s, c) = (delta_seconds * 2.8).sin_cos();
+            let heading = Vec2::new(
+                self.facing.x * c - self.facing.y * s,
+                self.facing.x * s + self.facing.y * c,
+            );
+            let destination = Vec2::new(self.position.x + heading.x, self.position.y + heading.y);
+            self.mode = EnemyMode::Recovering;
+            self.face_towards(destination);
+            self.advance_position(delta_seconds, Some(destination), 0.45, collision);
             return Ok(self.frame(false, None));
         }
 

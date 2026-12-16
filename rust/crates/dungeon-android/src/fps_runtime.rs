@@ -166,6 +166,43 @@ const MAX_RENDERED_ITEMS: usize = 64;
 const ENEMY_COUNT_INDEX: usize = 31;
 const ENEMY_DATA_START: usize = 32;
 const ENEMY_DATA_STRIDE: usize = 5;
+const VERSIONED_ENEMY_STRIDE: usize = 6;
+const ENEMY_MAX_HP_MARKER: i32 = -1;
+
+fn enemy_packet_lengths(len: usize, expected: Option<usize>) -> bool {
+    let legacy = len % ENEMY_DATA_STRIDE == 0 && len / ENEMY_DATA_STRIDE <= MAX_RENDERED_ENEMIES;
+    let versioned = len > 0
+        && (len - 1) % VERSIONED_ENEMY_STRIDE == 0
+        && (len - 1) / VERSIONED_ENEMY_STRIDE <= MAX_RENDERED_ENEMIES;
+    match expected {
+        Some(count) => {
+            (legacy && len == count * ENEMY_DATA_STRIDE)
+                || (versioned && len == 1 + count * VERSIONED_ENEMY_STRIDE)
+        }
+        None => legacy || versioned,
+    }
+}
+
+fn enemy_packet(raw: &[i32], expected: Option<usize>) -> Option<(&[i32], usize)> {
+    if !enemy_packet_lengths(raw.len(), expected) {
+        return None;
+    }
+    let (records, stride) = if raw.first() == Some(&ENEMY_MAX_HP_MARKER) {
+        (&raw[1..], VERSIONED_ENEMY_STRIDE)
+    } else {
+        (raw, ENEMY_DATA_STRIDE)
+    };
+    let count = records.len() / stride;
+    (records.len() % stride == 0
+        && count <= MAX_RENDERED_ENEMIES
+        && expected.map_or(true, |size| count == size))
+    .then_some((records, stride))
+}
+
+fn enemy_record_max_hp(record: &[i32]) -> Option<i32> {
+    let max = record.get(5).copied().unwrap_or(record[2].max(1));
+    (max > 0 && max >= record[2]).then_some(max)
+}
 const ITEM_COUNT_INDEX: usize = ENEMY_DATA_START + MAX_RENDERED_ENEMIES * ENEMY_DATA_STRIDE;
 const ITEM_DATA_START: usize = ITEM_COUNT_INDEX + 1;
 const ITEM_DATA_STRIDE: usize = 4;
@@ -306,6 +343,8 @@ const SCANNER_OUTPUT_FLOATS: usize = LULLABY_OUTPUT_FLOATS + 1 + MAX_RENDERED_EN
 
 const SECRET_DOOR_OUTPUT_FLOATS: usize = SCANNER_OUTPUT_FLOATS + 1;
 const PROXIMITY_OUTPUT_FLOATS: usize = SECRET_DOOR_OUTPUT_FLOATS + 1;
+const BLINDNESS_OUTPUT_FLOATS: usize = PROXIMITY_OUTPUT_FLOATS + 1;
+const POTION_OUTPUT_FLOATS: usize = BLINDNESS_OUTPUT_FLOATS + 5;
 
 fn nearby_secret_door(tiles: &[i32], width: usize, height: usize, pos: Vec2) -> Option<usize> {
     const SECRET_DOOR: i32 = 16; // Legacy campaign Terrain.SECRET_DOOR.
@@ -357,11 +396,13 @@ fn valid_output_len(len: usize) -> bool {
         || len == SCANNER_OUTPUT_FLOATS
         || len == SECRET_DOOR_OUTPUT_FLOATS
         || len == PROXIMITY_OUTPUT_FLOATS
+        || len == BLINDNESS_OUTPUT_FLOATS
+        || len == POTION_OUTPUT_FLOATS
 }
 
-fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; PROXIMITY_OUTPUT_FLOATS - OUTPUT_FLOATS] {
+fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; POTION_OUTPUT_FLOATS - OUTPUT_FLOATS] {
     use dungeon_fps::status_effects::StatusKind;
-    let mut tail = [0.0; PROXIMITY_OUTPUT_FLOATS - OUTPUT_FLOATS];
+    let mut tail = [0.0; POTION_OUTPUT_FLOATS - OUTPUT_FLOATS];
     tail[..REALTIME_STATUS_FLOATS].copy_from_slice(&StatusKind::ALL.map(|kind| {
         session
             .runtime
@@ -395,7 +436,7 @@ fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; PROXIMITY_OUTPUT_FLOATS
     let controller = session.runtime.player_controller();
     let can_interact = controller.grounded()
         && session.runtime.player_health().vitals().is_alive()
-        && session.runtime.lullaby_timers()[1] <= 0.0;
+        && !session.runtime.incapacitated();
     tail[SCANNER_OUTPUT_FLOATS - OUTPUT_FLOATS] = -1.0;
     tail[SECRET_DOOR_OUTPUT_FLOATS - OUTPUT_FLOATS] = -1.0;
     if can_interact {
@@ -406,6 +447,21 @@ fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; PROXIMITY_OUTPUT_FLOATS
         tail[SECRET_DOOR_OUTPUT_FLOATS - OUTPUT_FLOATS] =
             underfoot_pickup_cell(&session.solid, session.width, session.height, position)
                 .map_or(-1.0, |cell| cell as f32);
+    }
+    tail[PROXIMITY_OUTPUT_FLOATS - OUTPUT_FLOATS] = session.runtime.player_blindness_remaining();
+    use dungeon_fps::consumable::PotionTimer;
+    let timers = [
+        PotionTimer::MindVision,
+        PotionTimer::Levitation,
+        PotionTimer::Paralysis,
+        PotionTimer::Purity,
+        PotionTimer::Confusion,
+    ];
+    for (seconds, timer) in tail[BLINDNESS_OUTPUT_FLOATS - OUTPUT_FLOATS..]
+        .iter_mut()
+        .zip(timers)
+    {
+        *seconds = session.runtime.potion_remaining(timer);
     }
     tail
 }
@@ -1335,7 +1391,7 @@ impl AndroidFpsSession {
                 pose.gpu_geometry_key()?
             },
         );
-        let rune = if skinned || pose.reload_progress > 0.0 {
+        let rune = if pose.reload_progress > 0.0 {
             None
         } else {
             self.runtime.rune_fx()
@@ -1349,9 +1405,9 @@ impl AndroidFpsSession {
             && self.gpu_rune_key == rune
             && self.gpu_drink_key == drink
         {
-            if drink.is_none() && self.active_weapon == ViewmodelKind::Berserk {
+            if rune.is_none() && drink.is_none() && self.active_weapon == ViewmodelKind::Berserk {
                 update_berserk_palette(self.runtime.blade_frame(), &mut self.gpu_weapon_vertices)?;
-            } else if drink.is_none() && skinned {
+            } else if rune.is_none() && drink.is_none() && skinned {
                 update_jack_palette(pose, &mut self.gpu_weapon_vertices)?;
             }
             return Ok(false);
@@ -1399,7 +1455,7 @@ impl AndroidFpsSession {
         } else {
             render_selected_viewmodel_gpu(self.active_weapon, pose, &mut self.gpu_weapon_vertices)?;
         }
-        if drink.is_none() && self.active_weapon == ViewmodelKind::Berserk {
+        if rune.is_none() && drink.is_none() && self.active_weapon == ViewmodelKind::Berserk {
             update_berserk_palette(self.runtime.blade_frame(), &mut self.gpu_weapon_vertices)?;
         }
         self.gpu_weapon_key = Some(key);
@@ -2620,7 +2676,7 @@ impl AndroidFpsSession {
 
         // The controller already gates movement, combat and reload. Mask
         // host-side actions before they can bypass that fixed-step sleep gate.
-        let asleep = self.runtime.lullaby_timers()[1] > 0.0;
+        let asleep = self.runtime.incapacitated();
         let vertical_input = if asleep {
             vertical_input & 2
         } else {
@@ -2732,7 +2788,7 @@ impl AndroidFpsSession {
 
         for tick in 0..advance.fixed_steps {
             self.advance_throw()?;
-            let asleep = self.runtime.lullaby_timers()[1] > 0.0;
+            let asleep = self.runtime.incapacitated();
             if asleep {
                 self.pending_shelf = None;
             }
@@ -2862,8 +2918,7 @@ impl AndroidFpsSession {
                 // elevation. Hitscan occlusion must use the same ray as damage.
                 let mut shot_ray = self
                     .runtime
-                    .player_controller()
-                    .preview_aim_ray(fixed_delta, step_controls, collision)
+                    .preview_potion_aim_ray(fixed_delta, step_controls, collision)
                     .map_err(|error| error.to_string())?;
                 let muzzle_position = self.muzzle_position_for_aim(shot_ray)?;
                 // Aim and wall occlusion use the exact rendered bodycam camera
@@ -4886,8 +4941,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         || static_occupied_len as usize > area
         || tile_len != area as jint
         || enemy_len < 0
-        || enemy_len as usize > MAX_RENDERED_ENEMIES * ENEMY_DATA_STRIDE
-        || enemy_len as usize % ENEMY_DATA_STRIDE != 0
+        || !enemy_packet_lengths(enemy_len as usize, None)
         || item_len < 0
         || item_len as usize > MAX_RENDERED_ITEMS * ITEM_SNAPSHOT_STRIDE
         || item_len as usize % ITEM_SNAPSHOT_STRIDE != 0
@@ -5157,9 +5211,20 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         item_snapshots.push(item);
     }
 
-    let mut enemy_spawns = Vec::with_capacity(raw_enemies.len() / ENEMY_DATA_STRIDE);
-    let mut enemy_visual_kinds = Vec::with_capacity(raw_enemies.len() / ENEMY_DATA_STRIDE);
-    for (index, values) in raw_enemies.chunks_exact(ENEMY_DATA_STRIDE).enumerate() {
+    let Some((enemy_records, enemy_stride)) = enemy_packet(&raw_enemies, None) else {
+        throw_argument(&mut env, "FPS level has a malformed enemy packet");
+        return 0;
+    };
+    let enemy_count = enemy_records.len() / enemy_stride;
+    let mut enemy_spawns = Vec::with_capacity(enemy_count);
+    let mut enemy_visual_kinds = Vec::with_capacity(enemy_count);
+    let mut enemy_max_hp = [0; MAX_RENDERED_ENEMIES];
+    for (index, values) in enemy_records.chunks_exact(enemy_stride).enumerate() {
+        let Some(max) = enemy_record_max_hp(values) else {
+            throw_argument(&mut env, "FPS level contains invalid enemy max health");
+            return 0;
+        };
+        enemy_max_hp[index] = max;
         let enemy_x = values[0];
         let enemy_y = values[1];
         let enemy_hp = values[2];
@@ -5213,6 +5278,9 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             return 0;
         }
     };
+    session
+        .runtime
+        .sync_campaign_enemy_max_hp(&enemy_max_hp[..enemy_count]);
     if let Err(error) = session
         .runtime
         .restore_player_status_effects(raw_player_status_effects)
@@ -5357,7 +5425,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             return -1;
         }
     };
-    let asleep = session.runtime.lullaby_timers()[1] > 0.0;
+    let asleep = session.runtime.incapacitated();
     session.manual_lean_target = if asleep {
         0.0
     } else {
@@ -5569,7 +5637,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         || ballistica_passable_len != area
         || ballistica_avoid_len != area
         || static_occupied_len > area
-        || enemy_len != session.runtime.enemies().len() * ENEMY_DATA_STRIDE
+        || !enemy_packet_lengths(enemy_len, Some(session.runtime.enemies().len()))
         || item_len > MAX_RENDERED_ITEMS * ITEM_SNAPSHOT_STRIDE
         || item_len % ITEM_SNAPSHOT_STRIDE != 0
     {
@@ -5635,7 +5703,20 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     next.enemy_states.clear();
     next.enemy_profiles.clear();
     next.enemy_visual_kinds.clear();
-    for record in raw.chunks_exact(ENEMY_DATA_STRIDE) {
+    let Some((enemy_records, enemy_stride)) =
+        enemy_packet(raw, Some(session.runtime.enemies().len()))
+    else {
+        throw_argument(&mut env, "Campaign sync has a malformed enemy packet");
+        return 0;
+    };
+    let enemy_count = enemy_records.len() / enemy_stride;
+    let mut enemy_max_hp = [0; MAX_RENDERED_ENEMIES];
+    for (index, record) in enemy_records.chunks_exact(enemy_stride).enumerate() {
+        let Some(max) = enemy_record_max_hp(record) else {
+            throw_argument(&mut env, "Campaign enemy record has invalid max health");
+            return 0;
+        };
+        enemy_max_hp[index] = max;
         let cell_x = record[0];
         let cell_y = record[1];
         let hp = record[2];
@@ -5691,6 +5772,11 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     if let Err(error) = session.commit_campaign_sync() {
         throw_argument(&mut env, error);
         return 0;
+    }
+    if enemy_stride == VERSIONED_ENEMY_STRIDE {
+        session
+            .runtime
+            .sync_campaign_enemy_max_hp(&enemy_max_hp[..enemy_count]);
     }
 
     let snapshot = session.state_snapshot();
@@ -6377,8 +6463,26 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             0
         };
     }
-    if session.active_weapon.skinned() || session.runtime.weapon().is_reloading() {
+    if session.runtime.weapon().is_reloading() {
         return 0;
+    }
+    // A non-consumable campaign target is validated by its owning inventory.
+    // No Java object, pointer, or identity is persisted in the Rust session.
+    if target_family == -2 {
+        if target_appearance != -1
+            || target_quantity != 0
+            || session.runtime.bind_consumables(book, &[source]).is_err()
+            || session.runtime.tactical_slot_mut().select(0).is_err()
+        {
+            return 0;
+        }
+        let seed = (session.world_seed as u64) ^ u64::from(source.appearance.label);
+        return session
+            .runtime
+            .start_campaign_target_scroll(seed)
+            .ok()
+            .and_then(|token| jlong::try_from(token).ok())
+            .unwrap_or(0);
     }
     let target = if target_family == -1 {
         if target_appearance != -1 || target_quantity != 0 {
@@ -6448,6 +6552,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         }
         1 if runtime.acknowledge_scroll_receipt(token) => 1,
         2 if runtime.cancel_identify_scroll(token) => 1,
+        5 if token == 0 => runtime.poll_wand_recharge(),
         // Read the drink identity only from a committed receipt.
         3 | 4 => runtime
             .scroll_receipt()
@@ -6722,12 +6827,11 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     words: JLongArray<'_>,
     restore: jboolean,
 ) -> jboolean {
-    use dungeon_fps::status_effects::STATUS_SNAPSHOT_WORDS;
     let Ok(len) = env.get_array_length(&words) else {
         return 0;
     };
     let len = len as usize;
-    if len != STATUS_SNAPSHOT_WORDS && len != FpsRuntime::PLAYER_EFFECT_SNAPSHOT_WORDS {
+    if !FpsRuntime::accepts_player_effect_snapshot_words(len) {
         return 0;
     }
     let mut guard = sessions();
@@ -6755,6 +6859,23 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             .map(|word| word as jlong);
         u8::from(env.set_long_array_region(&words, 0, &raw[..len]).is_ok())
     }
+}
+
+/// Cold receipt callback for campaign-owned level-up progression.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeSyncPotionVitals(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    hp: jint,
+    max_hp: jint,
+) -> jboolean {
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return 0;
+    };
+    u8::from(session.runtime.sync_campaign_player_vitals(hp, max_hp))
 }
 
 /// Restore Rust-owned player HP without reviving an already-dead operator.
@@ -8702,8 +8823,8 @@ mod tests {
         let ground = Vec2::new(16., 74.);
         let mut session = AndroidFpsSession::new_with_live(town_config(ground), true).unwrap();
         let mut saved = session.runtime.player_effect_snapshot();
-        let last = saved.len() - 1;
-        saved[last] = 8.0_f64.to_bits();
+        let lullaby_word = dungeon_fps::status_effects::STATUS_SNAPSHOT_WORDS;
+        saved[lullaby_word] = 8.0_f64.to_bits();
         session
             .runtime
             .restore_player_effect_snapshot(&saved)
@@ -8715,7 +8836,7 @@ mod tests {
         assert_eq!(session.runtime.player_controller().position(), ground);
         assert!(session.runtime.lullaby_timers()[1] < 8.0);
 
-        saved[last] = 0;
+        saved[lullaby_word] = 0;
         session
             .runtime
             .restore_player_effect_snapshot(&saved)
@@ -10466,5 +10587,37 @@ mod rat_billboard_animation_tests {
         assert_eq!(EnemyAnimation::Death.frame(0.2), 13);
         assert_eq!(EnemyAnimation::Death.frame(0.3), 14);
         assert_eq!(EnemyAnimation::Death.frame(1.0), 14);
+    }
+}
+
+#[cfg(test)]
+mod versioned_enemy_packet_tests {
+    use super::*;
+
+    #[test]
+    fn legacy_and_versioned_enemy_health_packets_are_unambiguous() {
+        let old = [1, 2, 7, 0, 0];
+        let new = [ENEMY_MAX_HP_MARKER, 1, 2, 7, 0, 0, 25];
+        assert_eq!(enemy_packet(&old, Some(1)), Some((old.as_slice(), 5)));
+        assert_eq!(enemy_packet(&new, Some(1)), Some((&new[1..], 6)));
+        assert_eq!(enemy_record_max_hp(&old), Some(7));
+        assert_eq!(enemy_record_max_hp(&new[1..]), Some(25));
+        assert!(enemy_packet(&new, Some(2)).is_none());
+        assert!(enemy_packet(&new[..new.len() - 1], None).is_none());
+        assert!(enemy_packet(&[0; 7], Some(1)).is_none());
+        assert!(enemy_packet(&[ENEMY_MAX_HP_MARKER], Some(0)).is_some());
+        assert!(enemy_packet(&[], Some(0)).is_some());
+        assert_eq!(enemy_record_max_hp(&[1, 2, 7, 0, 0, 6]), None);
+    }
+    #[test]
+    fn authoritative_max_health_reconciles_without_healing_or_partial_mutation() {
+        let mut session = super::tests::test_session();
+        let runtime = &mut session.runtime;
+        assert!(runtime.sync_campaign_enemy_max_hp(&[90]));
+        assert_eq!(runtime.enemies()[0].health().vitals().hp(), 60);
+        assert_eq!(runtime.enemies()[0].health().vitals().max_hp(), 90);
+        assert!(!runtime.sync_campaign_enemy_max_hp(&[50]));
+        assert!(!runtime.sync_campaign_enemy_max_hp(&[]));
+        assert_eq!(runtime.enemies()[0].health().vitals().max_hp(), 90);
     }
 }

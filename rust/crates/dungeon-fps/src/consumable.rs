@@ -102,22 +102,51 @@ impl Catalog {
     }
 }
 
-/// FPS-specific provisional balance; unsupported legacy behaviors remain gated.
-/// Codes match Generator.Category.POTION.classes. Healing is handled by the
-/// runtime transaction; thrown-area effects and other complex potions remain
-/// gated rather than inheriting incompatible turn-based semantics.
-pub(crate) fn drink_effect(identity: Identity) -> Option<(StatusKind, f32, u16)> {
+/// Campaign identities are indexed by the saved Generator.Category.POTION order.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum DrinkEffect {
+    Heal,
+    Strength,
+    Experience,
+    Status(StatusKind, f32, u16),
+    Timer(PotionTimer, f32),
+}
+
+/// Ordered snapshot slots; preserve this order when extending the format.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PotionTimer {
+    MindVision = 0,
+    Levitation = 1,
+    Paralysis = 2,
+    Purity = 3,
+    Confusion = 4,
+}
+
+impl PotionTimer {
+    pub const COUNT: usize = 5;
+}
+
+pub(crate) fn drink_effect(identity: Identity) -> Option<DrinkEffect> {
+    use DrinkEffect::*;
+    use PotionTimer::*;
     if identity.family != Family::Potion {
         return None;
     }
-    match identity.code {
-        3 => Some((StatusKind::Slow, 5.0, 0)),
-        4 => Some((StatusKind::Burning, 4.0, 3)),
-        5 => Some((StatusKind::Poison, 6.0, 2)),
-        6 => Some((StatusKind::Haste, 8.0, 0)),
-        7 => Some((StatusKind::Invisibility, 10.0, 0)),
-        _ => None,
-    }
+    Some(match identity.code {
+        0 => Strength,
+        1 => Heal,
+        2 => Timer(MindVision, 20.0),
+        3 => Status(StatusKind::Slow, 5.0, 0),
+        4 => Status(StatusKind::Burning, 4.0, 3),
+        5 => Status(StatusKind::Poison, 6.0, 2),
+        6 => Status(StatusKind::Haste, 8.0, 0),
+        7 => Status(StatusKind::Invisibility, 10.0, 0),
+        8 => Timer(Levitation, 20.0),
+        9 => Timer(Paralysis, 3.0),
+        10 => Timer(Purity, 20.0),
+        11 => Experience,
+        _ => return None,
+    })
 }
 
 /// Supported ordinary throwable potions. Resolve from the saved identity,
@@ -127,6 +156,10 @@ pub enum PotionImpact {
     Frost,
     Flame,
     Toxic,
+    Confusion,
+    Paralysis,
+    Purity,
+    Splash,
 }
 
 impl PotionImpact {
@@ -138,16 +171,24 @@ impl PotionImpact {
             3 => Some(Self::Frost),
             4 => Some(Self::Flame),
             5 => Some(Self::Toxic),
+            8 => Some(Self::Confusion),
+            9 => Some(Self::Paralysis),
+            10 => Some(Self::Purity),
+            0..=2 | 6 | 7 | 11 => Some(Self::Splash),
             _ => None,
         }
     }
 
-    pub const fn status(self) -> (StatusKind, f32, u16) {
-        match self {
-            Self::Frost => (StatusKind::Slow, 3.0, 0),
-            Self::Flame => (StatusKind::Burning, 3.0, 3),
-            Self::Toxic => (StatusKind::Poison, 4.0, 2),
-        }
+    pub(crate) const fn field_effect(self) -> Option<DrinkEffect> {
+        use DrinkEffect::{Status, Timer};
+        Some(match self {
+            Self::Frost => Status(StatusKind::Slow, 3.0, 0),
+            Self::Flame => Status(StatusKind::Burning, 3.0, 3),
+            Self::Toxic => Status(StatusKind::Poison, 4.0, 2),
+            Self::Confusion => Timer(PotionTimer::Confusion, 3.0),
+            Self::Paralysis => Timer(PotionTimer::Paralysis, 2.5),
+            Self::Splash | Self::Purity => return None,
+        })
     }
 
     pub const fn radius(self) -> f32 {
@@ -155,6 +196,9 @@ impl PotionImpact {
             Self::Frost => 1.7,
             Self::Flame => 1.8,
             Self::Toxic => 2.3,
+            Self::Confusion | Self::Paralysis => 2.1,
+            Self::Purity => 3.0,
+            Self::Splash => 0.65,
         }
     }
 
@@ -163,6 +207,8 @@ impl PotionImpact {
             Self::Frost => 90,
             Self::Flame => 180,
             Self::Toxic => 360,
+            Self::Confusion | Self::Paralysis => 360,
+            Self::Purity | Self::Splash => 24,
         }
     }
 
@@ -171,6 +217,10 @@ impl PotionImpact {
             Self::Frost => [0.52, 0.83, 1.0],
             Self::Flame => [1.0, 0.35, 0.08],
             Self::Toxic => [0.43, 0.72, 0.25],
+            Self::Confusion => [0.64, 0.38, 0.83],
+            Self::Paralysis => [0.95, 0.77, 0.23],
+            Self::Purity => [0.63, 0.90, 0.97],
+            Self::Splash => [0.76, 0.83, 0.89],
         }
     }
 }
@@ -180,16 +230,19 @@ mod impact_tests {
     use super::*;
 
     #[test]
-    fn only_supported_potions_have_a_throw_payload() {
+    fn every_standard_potion_has_a_throw_payload() {
         for code in 0..12 {
             let identity = Identity {
                 family: Family::Potion,
                 code,
             };
-            assert_eq!(
-                PotionImpact::from_identity(identity).is_some(),
-                (3..=5).contains(&code)
-            );
+            assert!(PotionImpact::from_identity(identity).is_some());
+            if matches!(code, 0..=2 | 6 | 7 | 11) {
+                assert_eq!(
+                    PotionImpact::from_identity(identity),
+                    Some(PotionImpact::Splash)
+                );
+            }
         }
         assert_eq!(
             PotionImpact::from_identity(Identity {

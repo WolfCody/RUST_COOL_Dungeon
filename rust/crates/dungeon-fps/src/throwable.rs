@@ -84,6 +84,14 @@ impl Throwable {
         })
     }
 
+    /// A potion hands its already-committed impact to the independent
+    /// field slots, freeing the flight slot without resetting its serial.
+    pub fn finish_contact(&mut self) {
+        if self.active.is_some_and(|flight| flight.pulse > 0) {
+            self.active = None;
+        }
+    }
+
     pub fn pulse_remaining(&self) -> u16 {
         self.active.as_ref().map_or(0, |flight| flight.pulse)
     }

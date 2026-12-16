@@ -73,14 +73,15 @@ public class TormentedSpirit extends Wraith {
 			prize.upgrade();
 		}
 
-		Dungeon.level.drop(prize, pos).sprite.drop();
-
+		var heap = Dungeon.level.drop(prize, pos);
+		if (heap.sprite != null) heap.sprite.drop();
 		destroy();
-		sprite.die();
-		sprite.tint(1, 1, 1, 1);
-		sprite.emitter().start( ShaftParticle.FACTORY, 0.3f, 4 );
-		sprite.emitter().start( Speck.factory( Speck.LIGHT ), 0.2f, 3 );
-
+		if (sprite != null) {
+			sprite.die();
+			sprite.tint(1, 1, 1, 1);
+			sprite.emitter().start(ShaftParticle.FACTORY, 0.3f, 4);
+			sprite.emitter().start(Speck.factory(Speck.LIGHT), 0.2f, 3);
+		}
 	}
 
 }

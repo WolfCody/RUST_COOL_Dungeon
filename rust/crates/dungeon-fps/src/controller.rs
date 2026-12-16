@@ -887,6 +887,17 @@ impl PlayerController {
         collision: GridCollision<'_>,
         speed_multiplier: f32,
     ) -> Result<(), ControllerError> {
+        self.update_with_levitation(delta_seconds, input, collision, speed_multiplier, false)
+    }
+
+    pub(crate) fn update_with_levitation(
+        &mut self,
+        delta_seconds: f32,
+        input: ControlInput,
+        collision: GridCollision<'_>,
+        speed_multiplier: f32,
+        levitating: bool,
+    ) -> Result<(), ControllerError> {
         if !delta_seconds.is_finite() || delta_seconds <= 0.0 {
             return Err(ControllerError::InvalidDelta);
         }
@@ -950,6 +961,54 @@ impl PlayerController {
             Vec2::default()
         };
         let body_height = self.config.eye_height + 0.25;
+        if levitating {
+            let radius = self.config.collision_radius;
+            let allow_chasm = self
+                .airborne
+                .map_or(collision.chasm_tiles.is_some(), |air| air.allow_chasm);
+            let supporting = collision.landing_floor(self.position);
+            let base = supporting.unwrap_or_else(|| {
+                self.airborne
+                    .map_or(self.floor_height, |air| air.takeoff_height)
+            });
+            let ceiling = collision
+                .air_ceiling(self.position, radius, base, allow_chasm)
+                .map_or(base + 0.24, |ceiling| ceiling - body_height);
+            let hover = (base + 0.24).min(ceiling).max(base);
+            self.floor_height = hover;
+            self.velocity = move_towards(
+                self.velocity,
+                target_velocity,
+                self.config.acceleration * delta_seconds,
+            );
+            self.advance_horizontal(
+                delta_seconds,
+                |from, to| {
+                    collision.can_traverse_air(
+                        from,
+                        to,
+                        radius,
+                        hover,
+                        hover + body_height,
+                        allow_chasm,
+                    )
+                },
+                |_| true,
+            );
+            // On expiry continue as falling air motion rather than snapping to
+            // a map tile. Crossing an unsupported pit still reaches its real exit.
+            self.airborne = Some(Airborne {
+                vertical_speed: 0.0,
+                takeoff_height: base,
+                allow_chasm,
+                pit_limit: u8::MAX,
+                carry_momentum: false,
+                pit_cells_entered: 0,
+                center_pit: None,
+                fall: None,
+            });
+            return Ok(());
+        }
         if input.jump_pressed && self.grounded() {
             let radius = self.config.collision_radius;
             if collision
@@ -1269,6 +1328,52 @@ mod tests {
         assert!((0.70..0.81).contains(&apex));
         assert!(player.grounded());
         assert_eq!(player.aim_ray().unwrap().origin.z, eye);
+    }
+
+    #[test]
+    fn levitation_crosses_a_wide_pit_and_expiry_over_it_falls_normally() {
+        let mut solid = [false; 84];
+        let mut types = [1; 84];
+        for y in 3..8 {
+            for x in 1..6 {
+                solid[y * 7 + x] = true;
+                types[y * 7 + x] = 0;
+            }
+        }
+        let grid = GridCollision::new(7, 12, &solid)
+            .unwrap()
+            .with_chasm_tiles(&types);
+        let controls = ControlInput {
+            move_forward: 1.0,
+            ..ControlInput::default()
+        };
+        let mut crossed =
+            PlayerController::new(Vec2::new(3.5, 2.5), 0.0, ControllerConfig::default()).unwrap();
+        let mut expired = crossed;
+        for _ in 0..300 {
+            crossed
+                .update_with_levitation(1.0 / 120.0, controls, grid, 1.0, true)
+                .unwrap();
+            if crossed.position().y > 8.5 {
+                break;
+            }
+        }
+        assert!(crossed.position().y > 8.5 && !crossed.falling_into_chasm());
+        for _ in 0..180 {
+            expired
+                .update_with_levitation(1.0 / 120.0, controls, grid, 1.0, true)
+                .unwrap();
+            if expired.position().y > 4.0 {
+                break;
+            }
+        }
+        assert!(grid.chasm_at(expired.position()).is_some());
+        for _ in 0..180 {
+            expired
+                .update(1.0 / 120.0, ControlInput::default(), grid)
+                .unwrap();
+        }
+        assert!(expired.completed_chasm().is_some());
     }
 
     #[test]
