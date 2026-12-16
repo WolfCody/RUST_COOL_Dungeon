@@ -1,6 +1,8 @@
 //! Deterministic scroll ignition and ash simulation in normalized paper space.
 //! No GPU, JNI, wall clock, allocation or gameplay damage belongs here.
 
+use dungeon_core::fracture_motion::FreeFragment;
+
 pub const PAPER_WIDTH: usize = 15;
 pub const PAPER_HEIGHT: usize = 14;
 pub const PAPER_CELLS: usize = PAPER_WIDTH * PAPER_HEIGHT;
@@ -11,9 +13,9 @@ const BURN_END: f64 = 0.45;
 const END: f64 = 1.10;
 
 // Extracted from sprites/items.png (blob f30c6d13d718758cbdb9b09b8099eccf997a5434), ordinary
-// scroll row, in ItemSpriteSheet label order. Bits are opaque dark ink pixels.
+// and exotic scroll rows, in ItemSpriteSheet label order. Bits mark rune ink.
 // The mask stays aligned to the sprite even when identities are randomized.
-const ATLAS_RUNE_MASKS: [[u16; PAPER_HEIGHT]; 12] = [
+const ATLAS_RUNE_MASKS: [[u16; PAPER_HEIGHT]; 24] = [
     [0, 0, 0, 0, 288, 288, 160, 64, 64, 64, 0, 0, 0, 0],
     [0, 0, 0, 0, 288, 96, 672, 768, 576, 64, 0, 0, 0, 0],
     [0, 0, 0, 0, 192, 320, 64, 128, 128, 128, 0, 0, 0, 0],
@@ -26,6 +28,18 @@ const ATLAS_RUNE_MASKS: [[u16; PAPER_HEIGHT]; 12] = [
     [0, 0, 0, 0, 416, 96, 800, 448, 64, 64, 0, 0, 0, 0],
     [0, 0, 0, 0, 160, 272, 160, 192, 992, 864, 0, 0, 0, 0],
     [0, 0, 0, 0, 224, 336, 64, 128, 128, 128, 0, 0, 0, 0],
+    [0, 0, 0, 288, 288, 416, 224, 96, 64, 64, 0, 0, 0, 0],
+    [0, 0, 0, 256, 288, 864, 672, 864, 576, 64, 0, 0, 0, 0],
+    [0, 0, 0, 64, 192, 320, 192, 192, 128, 128, 0, 0, 0, 0],
+    [0, 0, 0, 0, 496, 272, 816, 544, 992, 0, 0, 0, 0, 0],
+    [0, 0, 0, 272, 272, 160, 192, 192, 320, 544, 0, 0, 0, 0],
+    [0, 0, 0, 96, 160, 288, 224, 480, 576, 576, 0, 0, 0, 0],
+    [0, 0, 0, 64, 64, 64, 192, 192, 128, 128, 0, 0, 0, 0],
+    [0, 0, 0, 336, 336, 224, 192, 192, 128, 128, 0, 0, 0, 0],
+    [0, 0, 0, 64, 80, 96, 192, 448, 640, 128, 0, 0, 0, 0],
+    [0, 0, 0, 32, 416, 96, 864, 224, 64, 64, 0, 0, 0, 0],
+    [0, 0, 0, 64, 160, 272, 416, 192, 320, 544, 0, 0, 0, 0],
+    [0, 0, 0, 64, 224, 336, 192, 192, 128, 128, 0, 0, 0, 0],
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -93,9 +107,9 @@ impl RuneFx {
         }
     }
 
-    /// Use the campaign's actual appearance, never the secret scroll identity.
+    /// Actual appearance, never secret identity: 0–11 ordinary, 12–23 exotic.
     pub const fn with_appearance(mut self, label: u8) -> Self {
-        self.appearance = label % 12;
+        self.appearance = label % 24;
         self
     }
 
@@ -151,6 +165,38 @@ impl RuneFx {
     pub fn paper(self, out: &mut [RuneCell; PAPER_CELLS]) {
         let ignition = ((self.elapsed - IGNITE) / (CAST - IGNITE)).clamp(0.0, 1.0) as f32;
         let burn = ((self.elapsed - CAST) / (BURN_END - CAST)).clamp(0.0, 1.0) as f32;
+        let (glyphs, distances) = self.burn_field();
+        for (index, cell) in out.iter_mut().enumerate() {
+            let x = index % PAPER_WIDTH;
+            let jitter = unit(self.seed ^ index as u64);
+            let threshold = self.burn_threshold(index, distances[index]);
+            let alpha = 1.0 - ((burn - threshold) / 0.12).clamp(0.0, 1.0);
+            // Finish the scan before combustion so even the last stroke glows.
+            let scan = 0.72 * (x as f32 + jitter) / PAPER_WIDTH as f32;
+            let glow = if glyphs[index] {
+                ((ignition - scan) * 5.0).clamp(0.0, 1.0) * alpha
+            } else {
+                0.0
+            };
+            let heat = if burn > 0.0 && burn < 1.0 {
+                (1.0 - ((burn - threshold) / 0.15).abs()).max(0.0) * alpha
+            } else {
+                0.0
+            };
+            *cell = RuneCell {
+                paper_alpha: alpha,
+                rune_glow: glow,
+                edge_heat: heat,
+            };
+        }
+    }
+
+    fn burn_threshold(self, index: usize, distance: u8) -> f32 {
+        let jitter = unit(self.seed ^ index as u64);
+        0.04 + 0.70 * (f32::from(distance) / 5.0).min(1.0) + 0.12 * jitter
+    }
+
+    fn burn_field(self) -> ([bool; PAPER_CELLS], [u8; PAPER_CELLS]) {
         let mut glyphs = [false; PAPER_CELLS];
         for (index, glyph) in glyphs.iter_mut().enumerate() {
             *glyph = self.glyph(index % PAPER_WIDTH, index / PAPER_WIDTH);
@@ -179,50 +225,41 @@ impl RuneFx {
                     distances[index].min(distances[index + PAPER_WIDTH].saturating_add(1));
             }
         }
-        for (index, cell) in out.iter_mut().enumerate() {
-            let x = index % PAPER_WIDTH;
-            let distance = f32::from(distances[index]);
-            let jitter = unit(self.seed ^ index as u64);
-            let threshold = 0.04 + 0.70 * (distance / 5.0).min(1.0) + 0.12 * jitter;
-            let alpha = 1.0 - ((burn - threshold) / 0.12).clamp(0.0, 1.0);
-            // Finish the scan before combustion so even the last stroke glows.
-            let scan = 0.72 * (x as f32 + jitter) / PAPER_WIDTH as f32;
-            let glow = if glyphs[index] {
-                ((ignition - scan) * 5.0).clamp(0.0, 1.0) * alpha
-            } else {
-                0.0
-            };
-            let heat = if burn > 0.0 && burn < 1.0 {
-                (1.0 - ((burn - threshold) / 0.15).abs()).max(0.0) * alpha
-            } else {
-                0.0
-            };
-            *cell = RuneCell {
-                paper_alpha: alpha,
-                rune_glow: glow,
-                edge_heat: heat,
-            };
-        }
+        (glyphs, distances)
     }
 
     /// Analytic ash trajectories are independent of render frequency. Slots
     /// are stable for a seed; zero alpha denotes inactive or expired particles.
     pub fn ash(self, out: &mut [AshParticle; MAX_ASH]) {
+        let (_, distances) = self.burn_field();
         for (index, particle) in out.iter_mut().enumerate() {
             let seed = mix(self.seed ^ (index as u64).wrapping_mul(0x9e3779b97f4a7c15));
-            let birth = CAST + f64::from(unit(seed)) * (BURN_END - CAST);
+            // Unique samples in the opaque interior of every ordinary sprite.
+            // 17 is coprime to 56, so all 24 samples use different cells.
+            let sample = (index * 17 + (self.seed % 56) as usize) % 56;
+            let col = 4 + sample % 7;
+            let row = 3 + sample / 7;
+            let cell = row * PAPER_WIDTH + col;
+            let threshold = self.burn_threshold(cell, distances[cell]);
+            // Mesh removes a cell at alpha < 0.5. Emit at that same front.
+            let birth = CAST + f64::from(threshold + 0.06) * (BURN_END - CAST);
             let age = (self.elapsed - birth) as f32;
             let lifetime = (END - birth) as f32;
             if age < 0.0 || age >= lifetime {
                 *particle = AshParticle::default();
                 continue;
             }
-            let x = unit(seed ^ 1) - 0.5;
-            let y = unit(seed ^ 2) - 0.5;
+            let x = (col as f32 + 0.5) / PAPER_WIDTH as f32 - 0.5;
+            let y = 0.5 - (row as f32 + 0.5) / PAPER_HEIGHT as f32;
             let vx = (unit(seed ^ 3) - 0.5) * 0.8;
             let vy = 0.2 + unit(seed ^ 4) * 0.5;
+            let flight = FreeFragment {
+                origin: [x, y, 0.0],
+                velocity: [vx, vy, 0.2],
+                acceleration: [0.0, -0.7, 0.0],
+            };
             *particle = AshParticle {
-                position: [x + vx * age, y + vy * age - 0.35 * age * age, age * 0.2],
+                position: flight.position(age),
                 alpha: (1.0 - age / lifetime).clamp(0.0, 1.0),
                 size: 0.008 + 0.014 * unit(seed ^ 5),
             };
@@ -305,6 +342,25 @@ mod tests {
         assert!(cells.iter().all(|cell| cell.paper_alpha == 0.0));
         fx.ash(&mut ash);
         assert!(ash.iter().all(|p| p.alpha == 0.0));
+    }
+
+    #[test]
+    fn ash_cannot_spawn_before_its_paper_cell_is_burned() {
+        let mut fx = RuneFx::new(19, RuneTint::Gold);
+        let mut cells = [RuneCell::default(); PAPER_CELLS];
+        let mut ash = [AshParticle::default(); MAX_ASH];
+        for _ in 0..132 {
+            fx.advance(1.0 / 120.0).unwrap();
+            fx.paper(&mut cells);
+            fx.ash(&mut ash);
+            for (index, particle) in ash.iter().enumerate() {
+                if particle.alpha > 0.0 {
+                    let sample = (index * 17 + 19) % 56;
+                    let cell = (3 + sample / 7) * PAPER_WIDTH + 4 + sample % 7;
+                    assert!(cells[cell].paper_alpha <= 0.500_01);
+                }
+            }
+        }
     }
 
     #[test]

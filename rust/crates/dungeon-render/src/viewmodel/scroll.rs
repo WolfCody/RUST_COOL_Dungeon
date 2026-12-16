@@ -9,6 +9,9 @@ pub const PAPER_CELLS: usize = PAPER_WIDTH * PAPER_HEIGHT;
 pub const MAX_ASH: usize = 24;
 pub const EXTRA_TRIANGLES: usize = 2 * (PAPER_CELLS + MAX_ASH);
 
+type PaperVertex = ([f32; 3], [f32; 3]);
+type PaperLattice = [[PaperVertex; PAPER_WIDTH + 1]; PAPER_HEIGHT + 1];
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PaperCell {
     pub alpha: f32,
@@ -29,7 +32,7 @@ pub struct ScrollVisual {
     pub reach: f32,
     pub unfold: f32,
     pub tint: [f32; 3],
-    /// Original ordinary scroll appearance (atlas row 20, columns 1–12).
+    /// Original sprite: 0–11 ordinary row, 12–23 exotic row.
     pub appearance: u8,
     pub paper: [PaperCell; PAPER_CELLS],
     pub ash: [Ash; MAX_ASH],
@@ -38,7 +41,7 @@ pub struct ScrollVisual {
 impl ScrollVisual {
     pub(super) fn validate(&self) -> Result<(), ViewmodelError> {
         let unit = |value: f32| value.is_finite() && (0.0..=1.0).contains(&value);
-        if self.appearance >= 12
+        if self.appearance >= 24
             || !unit(self.reach)
             || !unit(self.unfold)
             || !self.tint.iter().copied().all(unit)
@@ -69,10 +72,9 @@ impl ScrollVisual {
             anchor[1] + shift[1] + 0.20,
             anchor[2] + shift[2],
         ];
-        let width = 0.28 * self.unfold.max(0.05);
-        let height = 0.25;
-        let dy = height / PAPER_HEIGHT as f32;
-        let dz = width / PAPER_WIDTH as f32;
+        let surface = PaperSurface::new(center, self.unfold);
+        let lattice: PaperLattice =
+            core::array::from_fn(|row| core::array::from_fn(|col| surface.vertex(col, row)));
         let mut triangles = 0;
         for (index, cell) in self.paper.iter().enumerate() {
             // Real holes, not transparent fragments in the opaque weapon pass.
@@ -81,21 +83,28 @@ impl ScrollVisual {
             }
             let row = index / PAPER_WIDTH;
             let col = index % PAPER_WIDTH;
-            let y = center[1] + height * 0.5 - (row + 1) as f32 * dy;
-            let z = center[2] - width * 0.5 + col as f32 * dz;
-            let heat = cell.glow.max(cell.heat);
-            write_quad(output, triangles, [center[0], y, z], dy, dz, self.tint);
+            let material = paper_material(*cell);
+            let corners = [
+                lattice[row + 1][col],
+                lattice[row + 1][col + 1],
+                lattice[row][col + 1],
+                lattice[row][col],
+            ];
             // Each mesh cell samples one exact original pixel. Nearest atlas
             // filtering and a center UV keep the rune mask and artwork aligned.
             let uv = [
-                (f32::from(self.appearance) * 16.0 + col as f32 + 0.5) / 256.0,
-                (304.0 + row as f32 + 0.5) / 512.0,
+                (f32::from(self.appearance % 12) * 16.0 + col as f32 + 0.5) / 256.0,
+                (304.0 + f32::from(self.appearance / 12) * 16.0 + row as f32 + 0.5) / 512.0,
             ];
-            for i in 0..6 {
+            for (i, corner) in [0, 1, 2, 0, 2, 3].into_iter().enumerate() {
                 let start = (triangles * 3 + i) * GPU_VIEWMODEL_VERTEX_STRIDE;
-                output[start + 6..start + 8].copy_from_slice(&uv);
-                // Foreground material tag: .85..=.95 encodes emissive amount.
-                output[start + 11] = 0.85 + 0.10 * heat;
+                let vertex = &mut output[start..start + GPU_VIEWMODEL_VERTEX_STRIDE];
+                vertex[..3].copy_from_slice(&corners[corner].0);
+                vertex[3..6].copy_from_slice(&corners[corner].1);
+                vertex[6..8].copy_from_slice(&uv);
+                vertex[8..11].copy_from_slice(&self.tint);
+                // Separate rune and combustion tags preserve dark scorch edges.
+                vertex[11] = material;
             }
             triangles += 2;
         }
@@ -106,17 +115,78 @@ impl ScrollVisual {
             // Ash stays at the original cast location as the paw returns.
             let p = [
                 anchor[0] - 0.20 + ash.position[2] * 0.3,
-                anchor[1] + 0.52 + ash.position[1] * 0.3,
-                anchor[2] - 0.36 + ash.position[0] * 0.3,
+                anchor[1] + 0.52 + ash.position[1] * 0.25,
+                anchor[2] - 0.36 + ash.position[0] * 0.28,
             ];
-            let color = self.tint.map(|value| value * ash.alpha);
-            write_quad(output, triangles, p, ash.size, ash.size, color);
+            let color = ember_color(self.tint, ash.alpha);
+            let size = ash.size * (0.35 + 0.65 * ash.alpha.sqrt());
+            write_quad(output, triangles, p, size, size, color);
             for i in 0..6 {
                 output[(triangles * 3 + i) * GPU_VIEWMODEL_VERTEX_STRIDE + 11] = 0.97;
             }
             triangles += 2;
         }
         triangles
+    }
+}
+
+// Material alpha is a foreground shader tag, not transparency. The two
+// ranges are disjoint: ordinary ink glow, then a darkening combustion front.
+fn paper_material(cell: PaperCell) -> f32 {
+    if cell.alpha < 1.0 || cell.heat > cell.glow {
+        0.901 + 0.049 * cell.heat.max(cell.glow)
+    } else {
+        0.85 + 0.049 * cell.glow
+    }
+}
+
+fn ember_color(tint: [f32; 3], life: f32) -> [f32; 3] {
+    let hot = life * life;
+    let soot = [0.19, 0.15, 0.12];
+    core::array::from_fn(|i| (soot[i] * (1.0 - hot) + tint[i] * hot) * life)
+}
+
+/// Constant-length cylindrical paper with a residual curl. A single shared
+/// parametric lattice avoids cracks between independently destroyed cells.
+#[derive(Clone, Copy)]
+struct PaperSurface {
+    center: [f32; 3],
+    angle: f32,
+    radius: f32,
+    curl: f32,
+}
+
+impl PaperSurface {
+    fn new(center: [f32; 3], unfold: f32) -> Self {
+        let t = unfold * unfold * (3.0 - 2.0 * unfold);
+        // Nearly one turn at rest, opening into a gently curved sheet.
+        let angle = 5.4 - 4.75 * t;
+        Self {
+            center,
+            angle,
+            radius: 0.28 / angle,
+            curl: 0.006 + 0.008 * t,
+        }
+    }
+
+    fn vertex(self, col: usize, row: usize) -> PaperVertex {
+        let u = col as f32 / PAPER_WIDTH as f32 - 0.5;
+        let v = 0.5 - row as f32 / PAPER_HEIGHT as f32;
+        let angle = self.angle * u;
+        let (sin, cos) = angle.sin_cos();
+        // A small longitudinal curl keeps the parchment from looking rigid.
+        let x = self.radius * (1.0 - cos) + self.curl * 4.0 * v * v;
+        let slope = self.curl * 8.0 * v / 0.25;
+        let normal = [-cos, slope * cos, sin];
+        let length = (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt();
+        (
+            [
+                self.center[0] + x,
+                self.center[1] + 0.25 * v,
+                self.center[2] + self.radius * sin,
+            ],
+            normal.map(|component| component / length),
+        )
     }
 }
 
@@ -142,5 +212,97 @@ fn write_quad(
         vertex[3..6].copy_from_slice(&[-1.0, 0.0, 0.0]);
         vertex[8..11].copy_from_slice(&color);
         vertex[11] = 1.0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ink_and_scorch_tags_do_not_overlap_and_embers_cool() {
+        let cold = PaperCell {
+            alpha: 1.0,
+            glow: 0.0,
+            heat: 0.0,
+        };
+        assert_eq!(paper_material(cold), 0.85);
+        let lit = PaperCell { glow: 1.0, ..cold };
+        assert!(paper_material(lit) < 0.9);
+        let burning = PaperCell {
+            alpha: 0.7,
+            heat: 0.5,
+            ..cold
+        };
+        assert!(paper_material(burning) > 0.9);
+        let tint = [1.0, 0.35, 0.08];
+        assert_eq!(ember_color(tint, 1.0), tint);
+        assert_eq!(ember_color(tint, 0.0), [0.0; 3]);
+        assert!(ember_color(tint, 0.5)[0] < 0.5);
+    }
+
+    #[test]
+    fn scroll_unrolls_without_stretching_or_degenerate_cells() {
+        for unfold in [0.0, 0.25, 0.5, 0.75, 1.0] {
+            let surface = PaperSurface::new([0.0; 3], unfold);
+            let mut width = 0.0;
+            for col in 0..PAPER_WIDTH {
+                let (a, normal) = surface.vertex(col, PAPER_HEIGHT / 2);
+                let (b, _) = surface.vertex(col + 1, PAPER_HEIGHT / 2);
+                let delta = core::array::from_fn::<_, 3, _>(|i| b[i] - a[i]);
+                let length = delta.iter().map(|v| v * v).sum::<f32>().sqrt();
+                assert!(length > 0.01);
+                width += length;
+                assert!((normal.iter().map(|v| v * v).sum::<f32>() - 1.0).abs() < 0.001);
+            }
+            assert!((width - 0.28).abs() < 0.003);
+        }
+        let rolled = PaperSurface::new([0.0; 3], 0.0);
+        let open = PaperSurface::new([0.0; 3], 1.0);
+        assert!(rolled.vertex(0, 7).0[2].abs() < open.vertex(0, 7).0[2].abs());
+        assert!(rolled.vertex(0, 7).0[0] > open.vertex(0, 7).0[0]);
+    }
+
+    #[test]
+    fn adjacent_pixels_share_geometry_and_removed_cell_is_a_real_hole() {
+        let mut visual = ScrollVisual {
+            reach: 1.0,
+            unfold: 0.5,
+            tint: [1.0, 0.5, 0.1],
+            appearance: 2,
+            paper: [PaperCell {
+                alpha: 1.0,
+                glow: 0.0,
+                heat: 0.0,
+            }; PAPER_CELLS],
+            ash: [Ash::default(); MAX_ASH],
+        };
+        let stride = GPU_VIEWMODEL_VERTEX_STRIDE;
+        let mut buffer = vec![0.0; EXTRA_TRIANGLES * 3 * stride];
+        let count = visual.write_geometry([0.0; 3], &mut buffer);
+        assert_eq!(count, PAPER_CELLS * 2);
+        assert_eq!(
+            buffer[stride..stride + 6],
+            buffer[6 * stride..6 * stride + 6]
+        );
+        assert_ne!(buffer[6..8], buffer[6 * stride + 6..6 * stride + 8]);
+        // The same mesh serves all ordinary and exotic sprites; only UV changes.
+        let reference = buffer.clone();
+        for label in 0..24 {
+            visual.appearance = label;
+            visual.write_geometry([0.0; 3], &mut buffer);
+            for (a, b) in buffer
+                .chunks_exact(stride)
+                .zip(reference.chunks_exact(stride))
+                .take(count * 3)
+            {
+                assert_eq!(&a[..6], &b[..6]);
+                assert_eq!(&a[8..], &b[8..]);
+                assert!((a[6] - b[6] - (f32::from(label % 12) - 2.0) / 16.0).abs() < 0.00001);
+                assert!((a[7] - b[7] - f32::from(label / 12) / 32.0).abs() < 0.00001);
+            }
+        }
+        visual.paper[0].alpha = 0.0;
+        assert_eq!(visual.write_geometry([0.0; 3], &mut buffer), count - 2);
     }
 }
