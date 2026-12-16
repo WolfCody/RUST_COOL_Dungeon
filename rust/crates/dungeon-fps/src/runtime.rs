@@ -1040,6 +1040,10 @@ impl FpsRuntime {
         }
         self.tactical_slot = slot;
         self.consumable_catalog = Some(catalog);
+        // Committed scroll reads reveal the player, like campaign readAnimation.
+        self.player_health
+            .status_effects_mut()
+            .clear(StatusKind::Invisibility);
         if pending.identity.code == 10 {
             let position = self.player.position();
             for (index, enemy) in self.enemies.iter_mut().enumerate() {
@@ -2189,8 +2193,15 @@ mod tests {
             },
         ];
         game.bind_consumables(book, &entries).unwrap();
+        game.apply_status_effect(1, StatusKind::Invisibility, 5.0, 0, 1)
+            .unwrap();
+        game.apply_status_effect(1, StatusKind::Haste, 5.0, 0, 1)
+            .unwrap();
         let canceled = game.start_identify_scroll(target, 9).unwrap();
         assert!(game.cancel_identify_scroll(canceled));
+        assert!(game
+            .player_realtime_status()
+            .is_active(StatusKind::Invisibility));
         assert!(game.scroll_receipt().is_none());
         assert_eq!(game.selected_consumable(), Some((source, None)));
         let token = game.start_identify_scroll(target, 9).unwrap();
@@ -2205,11 +2216,18 @@ mod tests {
             game.step(input(STEP, false, &senses, None), collision)
                 .unwrap();
             assert!(game.scroll_receipt().is_none());
+            assert!(game
+                .player_realtime_status()
+                .is_active(StatusKind::Invisibility));
         }
         let frame = game
             .step(input(STEP, false, &senses, None), collision)
             .unwrap();
         assert!(frame.rune_cast_marker);
+        assert!(!game
+            .player_realtime_status()
+            .is_active(StatusKind::Invisibility));
+        assert!(game.player_realtime_status().is_active(StatusKind::Haste));
         let receipt = game.scroll_receipt().unwrap();
         assert_eq!(receipt.token, token);
         assert_eq!(receipt.consumed.remaining_count, 0);
@@ -2305,6 +2323,8 @@ mod tests {
         let collision = GridCollision::new(20, 20, &map).unwrap();
         for vulnerable in [false, true] {
             let mut game = runtime(Vec2::new(10.0, 13.0));
+            game.apply_status_effect(1, StatusKind::Invisibility, 5.0, 0, 1)
+                .unwrap();
             game.set_enemy_terror_vulnerable(0, vulnerable);
             game.bind_consumables(book, &[entry]).unwrap();
             let token = game.start_scroll(None, 9).unwrap();
@@ -2321,6 +2341,9 @@ mod tests {
             game.step(input(STEP, false, &senses, None), collision)
                 .unwrap();
             assert_eq!(game.scroll_receipt().unwrap().token, token);
+            assert!(!game
+                .player_realtime_status()
+                .is_active(StatusKind::Invisibility));
             assert_eq!(game.enemies[0].brain.fear_remaining() > 0.0, vulnerable);
             let before = game.enemies[0].brain.position().y;
             for _ in 0..30 {
