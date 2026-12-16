@@ -1697,8 +1697,7 @@ mod tests {
             floors[y * width + x] = floor;
             solid[y * width + x] = false;
         }
-        let field =
-            HeightField::new(width, height, floors, vec![3.0; 56], vec![None; 56]).unwrap();
+        let field = HeightField::new(width, height, floors, vec![3.0; 56], vec![None; 56]).unwrap();
         let collision = GridCollision::with_height_field(width, height, &solid, &field).unwrap();
         let origin = Vec2::new(2.5, 2.5);
         let low = Vec2::new(3.5, 2.5);
