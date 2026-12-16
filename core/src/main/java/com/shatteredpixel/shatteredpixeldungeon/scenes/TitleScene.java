@@ -57,6 +57,7 @@ import com.watabou.utils.ColorMath;
 import com.watabou.utils.DeviceCompat;
 import com.watabou.utils.GameMath;
 import com.watabou.utils.RectF;
+import com.watabou.utils.PlatformSupport;
 
 public class TitleScene extends PixelScene {
 
@@ -101,7 +102,8 @@ public class TitleScene extends PixelScene {
 
 		RectF insets = getCommonInsets();
 
-		wolfLayout = WolfTitleBridge.layout(w, h, insets.left, insets.top, insets.right, insets.bottom);
+		RectF safe = Game.platform.getSafeInsets(PlatformSupport.INSET_ALL).scale(1f/defaultZoom);
+		wolfLayout = WolfTitleBridge.layout(w, h, safe.left, safe.top, safe.right, safe.bottom);
 		if (wolfLayout != null) {
 			try {
 				wolfArt = new WolfTitleArt(w, h);
@@ -444,11 +446,11 @@ public class TitleScene extends PixelScene {
 				skin = wolfArt.skin();
 				addToBack(skin);
 				bg.visible = false;
-				multiline = true;
 				textColor(0xDDDAD0);
 			}
 		}
 		@Override protected void layout() {
+			if (skin != null) multiline = width > 12f;
 			super.layout();
 			if (skin != null) {
 				int row = WolfTitleBridge.nativeSkinRow(primary, down, hovered);

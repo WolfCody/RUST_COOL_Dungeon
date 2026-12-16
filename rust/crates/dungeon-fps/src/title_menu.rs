@@ -74,9 +74,10 @@ pub fn layout(size: [f32; 2], insets: [f32; 4]) -> Option<[Rect; BOXES]> {
 }
 
 pub fn hit(boxes: &[Rect; BOXES], x: f32, y: f32) -> Option<usize> {
-    boxes.iter().enumerate().find_map(|(i, rect)| {
-        (is_action(i as i32) && rect.contains(x, y)).then_some(i)
-    })
+    boxes
+        .iter()
+        .enumerate()
+        .find_map(|(i, rect)| (is_action(i as i32) && rect.contains(x, y)).then_some(i))
 }
 
 /// A press must be released on the same action. No stale click on cancellation.
@@ -149,7 +150,7 @@ pub fn background_pulse(tick: u32, aspect: f32, pulse: u32, out: &mut [u8]) {
     let flicker = 0.86 + 0.09 * (time * 3.1).sin() + 0.05 * (time * 9.7).cos();
     for y in 0..HEIGHT {
         for x in 0..WIDTH {
-            let tracking = if pulse > 0 && (y + tick as usize) % 29 < 2 {
+            let tracking = if pulse > 0 && (y + (tick % 29) as usize) % 29 < 2 {
                 0.012 * pulse.min(2) as f32
             } else {
                 0.0
@@ -188,9 +189,9 @@ pub fn background_pulse(tick: u32, aspect: f32, pulse: u32, out: &mut [u8]) {
             let eye = end && (u.abs() - 0.014).abs() < 0.008 && (v + 0.004).abs() < 0.007;
             let noise =
                 (hash((x as u32) ^ (y as u32 * 4099) ^ (tick.wrapping_mul(7919))) & 7) as f32 - 3.0;
-            let scan = if y % 2 == 0 { 0.82 } else { 1.0 };
+            let scan = if y & 1 == 0 { 0.82 } else { 1.0 };
             let vignette = (1.0 - (u * u * 0.36 + v * v * 1.5)).clamp(0.30, 1.0);
-            let dust = (hash(x as u32 ^ ((y as u32 + tick / 2) * 257)) & 8191) == 1;
+            let dust = (hash(x as u32 ^ (y as u32 + tick / 2).wrapping_mul(257)) & 8191) == 1;
             let base = (shade + noise + if dust { 30.0 } else { 0.0 }) * scan * vignette;
             let edge = if rib || seam { u.signum() * 2.0 } else { 0.0 };
             let rgb = [
@@ -199,8 +200,8 @@ pub fn background_pulse(tick: u32, aspect: f32, pulse: u32, out: &mut [u8]) {
                 base + glow * 0.08 - edge,
             ];
             let p = (y * WIDTH + x) * 4;
-            for i in 0..3 {
-                out[p + i] = (rgb[i].clamp(0.0, 255.0) / 3.0).round() as u8 * 3;
+            for (i, value) in rgb.into_iter().enumerate() {
+                out[p + i] = (value.clamp(0.0, 255.0) / 3.0).round() as u8 * 3;
             }
             out[p + 3] = 255;
         }
@@ -221,7 +222,7 @@ pub fn skins(out: &mut [u8]) {
             let inside = edge + vertical >= 5;
             let rim = edge < 1 || vertical < 1 || edge + vertical < 7;
             let primary = row >= 2;
-            let pressed = row % 2 == 1;
+            let pressed = row & 1 == 1;
             let mut rgba: [u8; 4] = if !inside {
                 [0, 0, 0, 0]
             } else if rim || (x < 5 && yy > 5 && yy < 26) {
