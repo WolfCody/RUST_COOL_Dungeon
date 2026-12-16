@@ -34,6 +34,37 @@ pub(crate) struct PendingScroll {
     pub(crate) identity: Identity,
     pub(crate) target: Option<Appearance>,
     pub(crate) seed: u64,
+    pub(crate) cleanse: Option<CleanseTarget>,
+}
+
+/// Snapshot of campaign-owned item facts, carried only for the reserved cast.
+/// No appearance or randomized label can stand in for an equipment target.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CleanseTarget(u8);
+
+impl CleanseTarget {
+    const GEAR: u8 = 1;
+    const UNKNOWN: u8 = 2;
+    const CURSED: u8 = 4;
+    const ENCHANTMENT: u8 = 8;
+    const EQUIPPED: u8 = 16;
+    const SPIRIT: u8 = 32;
+    const CAMPAIGN_DEGRADE: u8 = 64;
+
+    pub fn from_flags(flags: u8) -> Option<Self> {
+        let gear = flags & !Self::CAMPAIGN_DEGRADE;
+        if flags == Self::SPIRIT || (gear < Self::SPIRIT && gear & Self::GEAR != 0) {
+            Some(Self(flags))
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn eligible(self, degraded: bool) -> bool {
+        self.0 == Self::SPIRIT
+            || self.0 & (Self::UNKNOWN | Self::CURSED | Self::ENCHANTMENT) != 0
+            || ((degraded || self.0 & Self::CAMPAIGN_DEGRADE != 0) && self.0 & Self::EQUIPPED != 0)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -178,6 +209,24 @@ impl PotionImpact {
 #[cfg(test)]
 mod impact_tests {
     use super::*;
+
+    #[test]
+    fn cleansing_distinguishes_equipped_unknown_and_spirit_targets() {
+        for flags in 0..=u8::MAX {
+            let target = CleanseTarget::from_flags(flags);
+            let gear = flags & !64;
+            let valid = flags == 32 || (gear < 32 && gear & 1 != 0);
+            assert_eq!(target.is_some(), valid);
+        }
+        let worn = CleanseTarget::from_flags(17).unwrap();
+        assert!(!worn.eligible(false));
+        assert!(worn.eligible(true));
+        assert!(CleanseTarget::from_flags(81).unwrap().eligible(false));
+        assert!(!CleanseTarget::from_flags(1).unwrap().eligible(true));
+        for flags in [3, 5, 9, 32] {
+            assert!(CleanseTarget::from_flags(flags).unwrap().eligible(false));
+        }
+    }
 
     #[test]
     fn only_supported_potions_have_a_throw_payload() {

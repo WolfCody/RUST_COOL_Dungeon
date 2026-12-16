@@ -57,6 +57,24 @@ public class TormentedSpirit extends Wraith {
 		Sample.INSTANCE.play( Assets.Sounds.GHOST );
 		yell(Messages.get(this, "thank_you"));
 
+		Dungeon.level.drop(cleansePrize(), pos).sprite.drop();
+
+		destroy();
+		sprite.die();
+		sprite.tint(1, 1, 1, 1);
+		sprite.emitter().start( ShaftParticle.FACTORY, 0.3f, 4 );
+		sprite.emitter().start( Speck.factory( Speck.LIGHT ), 0.2f, 3 );
+
+	}
+
+	/** FPS has no live GameScene sprite or emitter. Keep the campaign RNG and drop. */
+	public void cleanseForFps(){
+		Dungeon.level.drop(cleansePrize(), pos);
+		destroy();
+		Sample.INSTANCE.play( Assets.Sounds.GHOST );
+	}
+
+	private Item cleansePrize(){
 		//50/50 between weapon or armor, always uncursed & enchanted, 50% chance to be +1 if level 0
 		Item prize;
 		if (Random.Int(2) == 0){
@@ -73,13 +91,7 @@ public class TormentedSpirit extends Wraith {
 			prize.upgrade();
 		}
 
-		Dungeon.level.drop(prize, pos).sprite.drop();
-
-		destroy();
-		sprite.die();
-		sprite.tint(1, 1, 1, 1);
-		sprite.emitter().start( ShaftParticle.FACTORY, 0.3f, 4 );
-		sprite.emitter().start( Speck.factory( Speck.LIGHT ), 0.2f, 3 );
+		return prize;
 
 	}
 

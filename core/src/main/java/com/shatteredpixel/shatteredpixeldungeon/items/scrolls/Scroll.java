@@ -195,7 +195,8 @@ public abstract class Scroll extends Item {
 	public boolean canReadForFps(Hero hero) {
 		return hero.buff(MagicImmune.class) == null && hero.buff(Blindness.class) == null
 				&& (hero.buff(UnstableSpellbook.bookRecharge.class) == null
-				|| !hero.buff(UnstableSpellbook.bookRecharge.class).isCursed());
+				|| !hero.buff(UnstableSpellbook.bookRecharge.class).isCursed()
+				|| this instanceof ScrollOfRemoveCurse || this instanceof ScrollOfAntiMagic);
 	}
 
 	public abstract void doRead();

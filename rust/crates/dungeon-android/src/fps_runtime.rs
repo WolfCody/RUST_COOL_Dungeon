@@ -6318,6 +6318,25 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     if session.active_weapon.skinned() || session.runtime.weapon().is_reloading() {
         return 0;
     }
+    let seed = (session.world_seed as u64) ^ u64::from(source.appearance.label);
+    if target_family == 2 {
+        use dungeon_fps::consumable::CleanseTarget;
+        let Some(target) = u8::try_from(target_appearance)
+            .ok()
+            .and_then(CleanseTarget::from_flags)
+        else {
+            return 0;
+        };
+        if target_quantity != 1 || session.runtime.bind_consumables(book, &[source]).is_err() {
+            return 0;
+        }
+        return session
+            .runtime
+            .start_cleanse_scroll(target, seed)
+            .ok()
+            .and_then(|token| jlong::try_from(token).ok())
+            .unwrap_or(0);
+    }
     let target = if target_family == -1 {
         if target_appearance != -1 || target_quantity != 0 {
             return 0;
@@ -6344,7 +6363,6 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     if session.runtime.tactical_slot_mut().select(0).is_err() {
         return 0;
     }
-    let seed = (session.world_seed as u64) ^ u64::from(source.appearance.label);
     match session.runtime.start_scroll(target, seed) {
         Ok(token) => jlong::try_from(token).unwrap_or(0),
         Err(dungeon_fps::consumable::UseError::TargetRequired) => -1,

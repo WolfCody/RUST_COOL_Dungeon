@@ -18,7 +18,7 @@ use crate::combat::{
 };
 use crate::combat_adrenaline::CombatAdrenaline;
 use crate::consumable::{
-    drink_effect, Catalog, Entry, PendingScroll, Receipt, ScrollReceipt, UseError,
+    drink_effect, Catalog, CleanseTarget, Entry, PendingScroll, Receipt, ScrollReceipt, UseError,
 };
 use crate::controller::{ControlInput, ControllerError, GridCollision, PlayerController, Vec2};
 use crate::drink_fx::DrinkFx;
@@ -951,6 +951,23 @@ impl FpsRuntime {
 
     /// Targeted and untargeted spells share one reservation and cast marker.
     pub fn start_scroll(&mut self, target: Option<Appearance>, seed: u64) -> Result<u64, UseError> {
+        self.reserve_scroll(target, None, seed)
+    }
+
+    pub fn start_cleanse_scroll(
+        &mut self,
+        target: CleanseTarget,
+        seed: u64,
+    ) -> Result<u64, UseError> {
+        self.reserve_scroll(None, Some(target), seed)
+    }
+
+    fn reserve_scroll(
+        &mut self,
+        target: Option<Appearance>,
+        cleanse: Option<CleanseTarget>,
+        seed: u64,
+    ) -> Result<u64, UseError> {
         if !self.player_health.vitals().is_alive() {
             return Err(UseError::Dead);
         }
@@ -976,7 +993,16 @@ impl FpsRuntime {
         if identity.family != Family::Scroll {
             return Err(UseError::Unsupported);
         }
+        if cleanse.is_some() && identity.code != 2 {
+            return Err(UseError::InvalidTarget);
+        }
         match identity.code {
+            2 if target.is_none() => {
+                let gear = cleanse.ok_or(UseError::TargetRequired)?;
+                if !gear.eligible(self.player_status_effects.is_active(EnemyStatusEffect::Degrade)) {
+                    return Err(UseError::InvalidTarget);
+                }
+            }
             1 => {
                 let target = target.ok_or(UseError::TargetRequired)?;
                 if target == source
@@ -1011,6 +1037,7 @@ impl FpsRuntime {
             identity,
             target,
             seed,
+            cleanse,
         });
         self.rune_fx = Some(RuneFx::new(seed, tint).with_appearance(source.label));
         Ok(reservation.token)
@@ -1054,6 +1081,11 @@ impl FpsRuntime {
         let Some(pending) = self.pending_scroll.take() else {
             return false;
         };
+        let degraded = self.player_status_effects.is_active(EnemyStatusEffect::Degrade);
+        if pending.cleanse.is_some_and(|gear| !gear.eligible(degraded)) {
+            self.tactical_slot.cancel_pending();
+            return false;
+        }
         let teleport = if pending.identity.code == 5 {
             let destination = self.player.teleport_destination(
                 collision,
@@ -1107,7 +1139,10 @@ impl FpsRuntime {
         self.player_health
             .status_effects_mut()
             .clear(StatusKind::Invisibility);
-        if pending.identity.code == 6 {
+        if pending.identity.code == 2 {
+            let slot = EnemyStatusEffect::Degrade.snapshot_slot();
+            self.player_status_effects.remaining_seconds[slot] = 0.0;
+        } else if pending.identity.code == 6 {
             self.lullaby.apply();
             for (index, enemy) in self.enemies.iter_mut().enumerate() {
                 if enemy.terror_vulnerable
@@ -2314,6 +2349,67 @@ mod tests {
             player_defense_roll_multiplier: 1.0,
             enemy_attack_roll_multipliers: &[],
         }
+    }
+
+    #[test]
+    fn remove_curse_checks_eligibility_at_marker_and_debits_only_once() {
+        use crate::tactical_slot::{Item, ItemKind};
+        let mut game = runtime(Vec2::new(18.0, 18.0));
+        let book = IdentificationBook::seeded(71);
+        let appearance = book
+            .appearance(Identity {
+                family: Family::Scroll,
+                code: 2,
+            })
+            .unwrap();
+        game.bind_consumables(
+            book,
+            &[Entry {
+                item: Item {
+                    id: 40,
+                    kind: ItemKind::Scroll,
+                    count: 2,
+                },
+                appearance,
+            }],
+        )
+        .unwrap();
+        let worn = CleanseTarget::from_flags(17).unwrap();
+        assert_eq!(game.start_scroll(None, 1), Err(UseError::TargetRequired));
+        assert_eq!(
+            game.start_cleanse_scroll(worn, 1),
+            Err(UseError::InvalidTarget)
+        );
+        game.restore_player_status_effects([0.0, 0.0, 0.0, 0.1, 0.0])
+            .unwrap();
+        game.start_cleanse_scroll(worn, 2).unwrap();
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        for _ in 0..170 {
+            game.step(input(STEP, false, &[], None), collision).unwrap();
+        }
+        assert!(game.scroll_receipt().is_none());
+        assert_eq!(game.selected_consumable(), Some((appearance, None)));
+        assert_eq!(game.tactical_slot().selected().unwrap().count, 2);
+        game.restore_player_status_effects([5.0, 0.0, 0.0, 5.0, 0.0])
+            .unwrap();
+        let token = game.start_cleanse_scroll(worn, 3).unwrap();
+        assert!(game.cancel_identify_scroll(token));
+        assert!(game.player_status_effect_remaining(EnemyStatusEffect::Degrade) > 0.0);
+        let token = game.start_cleanse_scroll(worn, 4).unwrap();
+        for _ in 0..60 {
+            game.step(input(STEP, false, &[], None), collision).unwrap();
+        }
+        let receipt = game.scroll_receipt().unwrap();
+        assert_eq!(receipt.token, token);
+        assert_eq!(receipt.consumed.remaining_count, 1);
+        assert_eq!(
+            game.player_status_effect_remaining(EnemyStatusEffect::Degrade),
+            0.0
+        );
+        assert!(game.player_status_effect_remaining(EnemyStatusEffect::Weakness) > 0.0);
+        assert!(game.acknowledge_scroll_receipt(token));
+        assert!(!game.acknowledge_scroll_receipt(token));
     }
 
     #[test]
