@@ -228,17 +228,21 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  float stoneGrain = 0.965 + 0.035 * fract(sin(dot(floor(v_uv * 8.0), vec2(12.9898, 78.233))) * 43758.5453);",
             "  vec3 albedo = v_color.rgb;",
             // Scroll material tags are confined to the foreground pass. The
-            // original item atlas supplies the silhouette and printed artwork.
+            // original item atlas supplies ink, not the silhouette of the 3D paper.
             "  if (u_viewmodelPass > 0.5 && v_color.a >= 0.849 && v_color.a <= 0.951) {",
             "    vec4 paper = texture(u_tileAtlas, v_uv);",
-            "    if (paper.a < 0.5) discard;",
+            // Transparent sprite padding becomes parchment, not a fake cutout.
+            // Only Rust's destroyed mesh cells are allowed to make holes.
             "    bool burning = v_color.a > 0.900;",
             "    float heat = clamp((v_color.a - (burning ? 0.901 : 0.85)) / 0.049, 0.0, 1.0);",
             // The shared curved paper normals create a soft rolled-edge shade;
             // emissive ink remains independent of the viewmodel lighting.
             "    vec3 viewDir = normalize(u_cameraPos - v_worldPos + vec3(0.0001));",
             "    float paperShade = 0.68 + 0.32 * abs(dot(normal, viewDir));",
-            "    vec3 parchment = paper.rgb * paperShade;",
+            "    vec2 texel = floor(v_uv * vec2(256.0, 512.0));",
+            "    float fiber = fract(sin(dot(texel, vec2(12.9898, 78.233))) * 43758.5453);",
+            "    vec3 blank = vec3(0.77, 0.61, 0.36) * (0.94 + 0.12 * fiber);",
+            "    vec3 parchment = mix(blank, paper.rgb, paper.a) * paperShade;",
             "    vec3 ink = mix(v_color.rgb, vec3(1.0, 0.91, 0.66), heat * heat * 0.33);",
             "    if (burning) {",
             "      parchment *= mix(1.0, 0.21, smoothstep(0.0, 0.65, heat));",
