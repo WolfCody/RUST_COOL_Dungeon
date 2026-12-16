@@ -17,6 +17,7 @@ use crate::combat::{
     ShotImpact,
 };
 use crate::combat_adrenaline::CombatAdrenaline;
+use crate::consumable::{drink_effect, Catalog, Entry, Receipt, UseError};
 use crate::controller::{ControlInput, ControllerError, GridCollision, PlayerController, Vec2};
 use crate::enemy::{
     EnemyAttackEvent, EnemyAttackStyle, EnemyBrain, EnemyError, EnemyFrame, EnemyPerception,
@@ -24,6 +25,7 @@ use crate::enemy::{
 };
 use crate::enemy_alert::EnemyAlertNetwork;
 use crate::hitscan::{CylinderHitbox, HitscanError};
+use crate::identification::{Appearance, IdentificationBook, Identity};
 use crate::projectile::{
     DirectedProjectileShot, Projectile, ProjectileError, ProjectileImpact, ProjectileSystem,
 };
@@ -33,7 +35,7 @@ use crate::stamina::Stamina;
 use crate::status_effects::{StatusEffects, StatusError, StatusKind};
 use crate::stress::StressResponse;
 use crate::suppression::{SuppressionConfig, SuppressionError, SuppressionState};
-use crate::tactical_slot::TacticalSlot;
+use crate::tactical_slot::{Action as TacticalAction, TacticalSlot};
 use crate::target_damage::{FpsDamageEvent, FpsDamageKind, FpsTargetState, TargetDamageError};
 use crate::weapon::{WeaponError, WeaponFrame, WeaponInput, WeaponState};
 use dungeon_core::character_damage::{DamageModifiers, DamageResolution};
@@ -424,6 +426,7 @@ pub struct FpsRuntime {
     enemies: Vec<FpsEnemyUnit>,
     player_status_effects: PlayerStatusEffects,
     tactical_slot: TacticalSlot,
+    consumable_catalog: Option<Catalog>,
     aim_stability: AimStability,
     stress: StressResponse,
     suppression: SuppressionState,
@@ -457,6 +460,7 @@ impl FpsRuntime {
             enemies,
             player_status_effects: self.player_status_effects,
             tactical_slot: self.tactical_slot,
+            consumable_catalog: self.consumable_catalog,
             aim_stability: self.aim_stability,
             stress: self.stress,
             suppression: self.suppression,
@@ -501,6 +505,7 @@ impl FpsRuntime {
             enemies,
             player_status_effects: PlayerStatusEffects::default(),
             tactical_slot: TacticalSlot::default(),
+            consumable_catalog: None,
             aim_stability: AimStability::default(),
             stress: StressResponse::default(),
             suppression: SuppressionState::new(SuppressionConfig::default())
@@ -670,6 +675,67 @@ impl FpsRuntime {
             .status_effects_mut()
             .apply(kind, duration_seconds, potency, source_id)?;
         Ok(true)
+    }
+
+    /// Import the campaign's actual mapping and item appearances. A rejected
+    /// snapshot changes neither inventory nor identification knowledge.
+    pub fn bind_consumables(
+        &mut self,
+        book: IdentificationBook,
+        entries: &[Entry],
+    ) -> Result<(), UseError> {
+        self.consumable_catalog = Some(Catalog::bind(&mut self.tactical_slot, book, entries)?);
+        Ok(())
+    }
+
+    /// UI receives only appearance and already-known identity, never the
+    /// private resolution used to apply an unknown potion.
+    pub fn selected_consumable(&self) -> Option<(Appearance, Option<Identity>)> {
+        let item = self.tactical_slot.selected()?;
+        let catalog = self.consumable_catalog.as_ref()?;
+        let appearance = catalog.appearance(item.id)?;
+        Some((appearance, catalog.book.inspect(appearance)))
+    }
+
+    pub fn identification_book(&self) -> Option<IdentificationBook> {
+        self.consumable_catalog.map(|catalog| catalog.book)
+    }
+
+    /// Resolve a supported drink and its identification atomically. The
+    /// receipt is the only consumption delta the durable inventory owner needs.
+    pub fn drink_selected_consumable(&mut self) -> Result<Receipt, UseError> {
+        if !self.player_health.vitals().is_alive() {
+            return Err(UseError::Dead);
+        }
+        let mut slot = self.tactical_slot;
+        let mut catalog = self.consumable_catalog.ok_or(UseError::InvalidBinding)?;
+        let reservation = slot.begin(TacticalAction::Drink)?;
+        let appearance = catalog
+            .appearance(reservation.item.id)
+            .ok_or(UseError::InvalidBinding)?;
+        let identity = catalog
+            .book
+            .resolve(appearance)
+            .ok_or(UseError::InvalidBinding)?;
+        let (kind, duration, potency) = drink_effect(identity).ok_or(UseError::Unsupported)?;
+        let mut effects = *self.player_health.status_effects();
+        effects
+            .apply(kind, duration, potency, self.player_id())
+            .map_err(|_| UseError::EffectRejected)?;
+        let item = slot.commit(reservation.token)?;
+        catalog
+            .book
+            .identify(appearance)
+            .map_err(|_| UseError::InvalidBinding)?;
+        *self.player_health.status_effects_mut() = effects;
+        self.tactical_slot = slot;
+        self.consumable_catalog = Some(catalog);
+        Ok(Receipt {
+            item_id: item.id,
+            remaining_count: item.count,
+            revealed: appearance,
+            identity,
+        })
     }
 
     pub const fn tactical_slot(&self) -> &TacticalSlot {
@@ -1693,6 +1759,67 @@ mod tests {
             player_defense_roll_multiplier: 1.0,
             enemy_attack_roll_multipliers: &[],
         }
+    }
+
+    #[test]
+    fn unknown_potion_is_consumed_and_revealed_only_after_effect_succeeds() {
+        use crate::identification::Family;
+        use crate::tactical_slot::{Item, ItemKind};
+        let mut game = runtime(Vec2::new(18.0, 18.0));
+        let book = IdentificationBook::seeded(42);
+        let haste = Identity {
+            family: Family::Potion,
+            code: 6,
+        };
+        let appearance = book.appearance(haste).unwrap();
+        let entry = Entry {
+            item: Item {
+                id: 30,
+                kind: ItemKind::Potion,
+                count: 2,
+            },
+            appearance,
+        };
+        game.bind_consumables(book, &[entry]).unwrap();
+        assert_eq!(game.selected_consumable(), Some((appearance, None)));
+        let receipt = game.drink_selected_consumable().unwrap();
+        assert_eq!(receipt.item_id, 30);
+        assert_eq!(receipt.remaining_count, 1);
+        assert_eq!(receipt.identity, haste);
+        assert!(game.player_realtime_status().is_active(StatusKind::Haste));
+        assert_eq!(game.selected_consumable(), Some((appearance, Some(haste))));
+        game.drink_selected_consumable().unwrap();
+        assert!(game.selected_consumable().is_none());
+        assert_eq!(
+            game.drink_selected_consumable(),
+            Err(UseError::Slot(crate::tactical_slot::SlotError::Empty))
+        );
+    }
+
+    #[test]
+    fn unsupported_potion_does_not_spend_or_reveal_the_item() {
+        use crate::identification::Family;
+        use crate::tactical_slot::{Item, ItemKind};
+        let mut game = runtime(Vec2::new(18.0, 18.0));
+        let book = IdentificationBook::seeded(11);
+        let appearance = book
+            .appearance(Identity {
+                family: Family::Potion,
+                code: 1,
+            })
+            .unwrap();
+        let entry = Entry {
+            item: Item {
+                id: 31,
+                kind: ItemKind::Potion,
+                count: 1,
+            },
+            appearance,
+        };
+        game.bind_consumables(book, &[entry]).unwrap();
+        let before = game.clone();
+        assert_eq!(game.drink_selected_consumable(), Err(UseError::Unsupported));
+        assert_eq!(game, before);
     }
 
     #[test]
