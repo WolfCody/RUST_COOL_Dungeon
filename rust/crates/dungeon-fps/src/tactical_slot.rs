@@ -191,9 +191,6 @@ pub fn classify_gesture(seconds: f32, dx: f32, dy: f32) -> Gesture {
     if !seconds.is_finite() || seconds < 0.0 || !dx.is_finite() || !dy.is_finite() {
         return Gesture::Cancel;
     }
-    if seconds >= 0.30 {
-        return Gesture::Wheel;
-    }
     if dy <= -0.40 && -dy > dx.abs() {
         return Gesture::Throw;
     }
@@ -205,7 +202,11 @@ pub fn classify_gesture(seconds: f32, dx: f32, dy: f32) -> Gesture {
         };
     }
     if dx.abs().max(dy.abs()) < 0.15 {
-        Gesture::Use
+        if seconds >= 0.30 {
+            Gesture::Wheel
+        } else {
+            Gesture::Use
+        }
     } else {
         Gesture::Cancel
     }
@@ -251,6 +252,29 @@ pub fn quick_decision(seconds: f32, dx: f32, dy: f32, mask: u8, selected: u8) ->
             QuickDecision::Cancel
         }
     }
+}
+
+/// Hit-test occupied slots in screen-height units relative to the wheel center.
+pub fn wheel_choice(mask: u8, x: f32, y: f32) -> Option<u8> {
+    if mask == 0 || !x.is_finite() || !y.is_finite() {
+        return None;
+    }
+    let count = mask.count_ones() as f32;
+    let mut rank = 0;
+    for index in 0..8 {
+        if mask & (1 << index) == 0 {
+            continue;
+        }
+        let angle = core::f32::consts::TAU * rank as f32 / count - core::f32::consts::FRAC_PI_2;
+        let (sin, cos) = angle.sin_cos();
+        let dx = x - cos * 0.22;
+        let dy = y - sin * 0.22;
+        if (-0.075..0.075).contains(&dx) && (-0.075..0.075).contains(&dy) {
+            return Some(index);
+        }
+        rank += 1;
+    }
+    None
 }
 
 #[cfg(test)]
@@ -325,6 +349,21 @@ mod tests {
             QuickDecision::ThrowUnavailable
         );
         assert_eq!(quick_decision(0.1, 0.0, 0.0, 0, 0), QuickDecision::Cancel);
+    }
+
+    #[test]
+    fn sparse_wheel_and_slow_swipes() {
+        let mask = 0b0010_1001;
+        assert_eq!(wheel_choice(mask, 0.0, -0.22), Some(0));
+        assert_eq!(wheel_choice(mask, 0.19, 0.11), Some(3));
+        assert_eq!(wheel_choice(mask, -0.19, 0.11), Some(5));
+        assert_eq!(wheel_choice(mask, 0.0, 0.0), None);
+        assert_eq!(wheel_choice(0, 0.0, -0.22), None);
+        assert_eq!(wheel_choice(mask, f32::NAN, 0.0), None);
+        assert_eq!(classify_gesture(0.4, 0.6, 0.0), Gesture::Next);
+        assert_eq!(classify_gesture(0.4, 0.0, -0.6), Gesture::Throw);
+        assert_eq!(classify_gesture(0.4, 0.2, 0.2), Gesture::Cancel);
+        assert_eq!(classify_gesture(0.3, 0.0, 0.0), Gesture::Wheel);
     }
 
     #[test]

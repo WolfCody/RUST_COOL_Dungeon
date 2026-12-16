@@ -6110,7 +6110,23 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     }
 }
 
-/// Stateless input classifier; called on release, not each render frame.
+/// Resolve a wheel choice on pointer release.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeTacticalWheelChoice(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    mask: jint,
+    x: jfloat,
+    y: jfloat,
+) -> jint {
+    let Ok(mask) = u8::try_from(mask) else {
+        return -1;
+    };
+    dungeon_fps::tactical_slot::wheel_choice(mask, x, y).map_or(-1, jint::from)
+}
+
+/// Stateless input classifier; called at hold threshold and on release.
 #[allow(unsafe_code)]
 #[no_mangle]
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeTacticalGesture(
