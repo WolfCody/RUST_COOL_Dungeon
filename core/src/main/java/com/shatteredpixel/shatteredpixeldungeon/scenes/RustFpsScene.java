@@ -322,7 +322,7 @@ public final class RustFpsScene extends PixelScene {
     private int devFamily = 1;
     private boolean devPreview;
     private String devFeedback = "TAP ITEM TO ADD 3 TO PACK";
-    private Scroll tacticalScrollSource;
+    private Item tacticalScrollSource;
     private Item tacticalScrollTarget;
     private long tacticalScrollToken;
     private int tacticalScrollQuantity;
@@ -1311,7 +1311,7 @@ public final class RustFpsScene extends PixelScene {
             return true;
         }
         if (tacticalScrollSource != null) {
-            Scroll source = tacticalScrollSource;
+            Scroll source = (Scroll)tacticalScrollSource;
             if (item == source || item == null) {
                 clearTacticalScroll();
                 showFpsHudFeedback("SCROLL CANCELED");
@@ -1367,22 +1367,15 @@ public final class RustFpsScene extends PixelScene {
             return true;
         }
         boolean noHealing = Dungeon.isChallenged(com.shatteredpixel.shatteredpixeldungeon.Challenges.NO_HEALING);
-        int used = bridge.tacticalDrink(Potion.fpsMapping(), Scroll.fpsMapping(),
+        long token = bridge.beginTacticalDrink(Potion.fpsMapping(), Scroll.fpsMapping(),
                 tacticalAppearance(item), item.quantity(), noHealing, Dungeon.hero.lvl);
-        if (used > 0) {
-            revealTacticalItem(item);
-            if (used == 2) {
-                // Mirror the Rust receipt into the paused campaign. Reuse the
-                // original cure adapter; never invoke legacy turn-based healing.
-                com.shatteredpixel.shatteredpixeldungeon.items.potions.PotionOfHealing.cure(Dungeon.hero);
-                Dungeon.hero.HP = Math.max(0, Math.min(Dungeon.hero.HT,
-                        (int)bridge.state()[RustFpsBridge.PLAYER_HP]));
-            }
-            debitTacticalItem(item);
+        if (token > 0) {
+            tacticalScrollSource = item;
+            tacticalScrollToken = token;
+            tacticalScrollTarget = null;
+            tacticalScrollQuantity = item.quantity();
             if (inventoryOpen) setInventoryOpen(false);
-            showFpsHudFeedback(used == 2 ? (noHealing ? "PHARMACOPHOBIA / POISONED" : "HEALING POTION")
-                    : "POTION USED");
-            syncCampaignWorldAfterInventoryMutation();
+            showFpsHudFeedback("DRINKING POTION");
         } else {
             showFpsHudFeedback("POTION ACTION UNAVAILABLE");
         }
@@ -1410,11 +1403,20 @@ public final class RustFpsScene extends PixelScene {
         int status = bridge.tacticalScroll(tacticalScrollToken, 0);
         if (status == 0) return;
         if (status == 1) {
+            boolean drink = tacticalScrollSource instanceof Potion;
+            int identity = drink ? bridge.tacticalScroll(tacticalScrollToken, 3) : -1;
             revealTacticalItem(tacticalScrollSource);
             revealTacticalItem(tacticalScrollTarget);
+            if (drink && identity == 2) {
+                com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.SHATTER);
+                if (Dungeon.hero != null && Dungeon.hero.isAlive()) {
+                    com.shatteredpixel.shatteredpixeldungeon.items.potions.PotionOfHealing.cure(Dungeon.hero);
+                }
+            }
             debitTacticalItem(tacticalScrollSource);
             bridge.tacticalScroll(tacticalScrollToken, 1);
-            showFpsHudFeedback(tacticalScrollTarget != null ? "SCROLL USED / ITEM IDENTIFIED" : "SCROLL USED");
+            showFpsHudFeedback(drink ? "POTION USED"
+                    : tacticalScrollTarget != null ? "SCROLL USED / ITEM IDENTIFIED" : "SCROLL USED");
         }
         clearTacticalScroll();
     }

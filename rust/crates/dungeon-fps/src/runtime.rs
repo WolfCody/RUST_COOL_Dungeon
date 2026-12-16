@@ -21,6 +21,7 @@ use crate::consumable::{
     drink_effect, Catalog, Entry, PendingScroll, Receipt, ScrollReceipt, UseError,
 };
 use crate::controller::{ControlInput, ControllerError, GridCollision, PlayerController, Vec2};
+use crate::drink_fx::DrinkFx;
 use crate::enemy::{
     EnemyAttackEvent, EnemyAttackStyle, EnemyBrain, EnemyError, EnemyFrame, EnemyPerception,
     EnemyStatusEffect, NoiseStimulus,
@@ -37,7 +38,7 @@ use crate::stamina::Stamina;
 use crate::status_effects::{StatusEffects, StatusError, StatusKind};
 use crate::stress::StressResponse;
 use crate::suppression::{SuppressionConfig, SuppressionError, SuppressionState};
-use crate::tactical_slot::{Action as TacticalAction, TacticalSlot};
+use crate::tactical_slot::{Action as TacticalAction, Reservation, TacticalSlot};
 use crate::target_damage::{FpsDamageEvent, FpsDamageKind, FpsTargetState, TargetDamageError};
 use crate::weapon::{WeaponError, WeaponFrame, WeaponInput, WeaponState};
 use dungeon_core::character_damage::{DamageModifiers, DamageResolution};
@@ -420,6 +421,13 @@ impl FpsStepBuffers {
 /// only if movement, weapon, hitscan, AI and target-damage processing all
 /// succeed. A bad world snapshot therefore cannot consume a round or partially
 /// advance another actor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct PendingDrink {
+    reservation: Reservation,
+    no_healing: bool,
+    hero_level: u16,
+}
+
 #[derive(Debug, PartialEq)]
 pub struct FpsRuntime {
     player: PlayerController,
@@ -432,6 +440,8 @@ pub struct FpsRuntime {
     tactical_slot: TacticalSlot,
     consumable_catalog: Option<Catalog>,
     pending_scroll: Option<PendingScroll>,
+    pending_drink: Option<PendingDrink>,
+    drink_fx: Option<DrinkFx>,
     scroll_receipt: Option<ScrollReceipt>,
     aim_stability: AimStability,
     stress: StressResponse,
@@ -468,6 +478,8 @@ impl FpsRuntime {
             tactical_slot: self.tactical_slot,
             consumable_catalog: self.consumable_catalog,
             pending_scroll: self.pending_scroll,
+            pending_drink: self.pending_drink,
+            drink_fx: self.drink_fx,
             scroll_receipt: self.scroll_receipt,
             aim_stability: self.aim_stability,
             stress: self.stress,
@@ -515,6 +527,8 @@ impl FpsRuntime {
             tactical_slot: TacticalSlot::default(),
             consumable_catalog: None,
             pending_scroll: None,
+            pending_drink: None,
+            drink_fx: None,
             scroll_receipt: None,
             aim_stability: AimStability::default(),
             stress: StressResponse::default(),
@@ -533,7 +547,10 @@ impl FpsRuntime {
     /// Start a cosmetic scroll sequence. Inventory ownership is a separate
     /// transaction; this method alone does not consume an item or apply magic.
     pub fn start_rune_fx(&mut self, seed: u64, tint: RuneTint) -> bool {
-        if !self.player_health.vitals().is_alive() || self.rune_fx.is_some() {
+        if !self.player_health.vitals().is_alive()
+            || self.rune_fx.is_some()
+            || self.drink_fx.is_some()
+        {
             return false;
         }
         self.rune_fx = Some(RuneFx::new(seed, tint));
@@ -713,7 +730,8 @@ impl FpsRuntime {
         book: IdentificationBook,
         entries: &[Entry],
     ) -> Result<(), UseError> {
-        if self.pending_scroll.is_some() || self.scroll_receipt.is_some() {
+        if self.pending_scroll.is_some() || self.drink_fx.is_some() || self.scroll_receipt.is_some()
+        {
             return Err(UseError::CastBusy);
         }
         self.consumable_catalog = Some(Catalog::bind(&mut self.tactical_slot, book, entries)?);
@@ -748,12 +766,92 @@ impl FpsRuntime {
         if !self.player_health.vitals().is_alive() {
             return Err(UseError::Dead);
         }
-        if self.pending_scroll.is_some() || self.scroll_receipt.is_some() {
+        if self.pending_scroll.is_some() || self.drink_fx.is_some() || self.scroll_receipt.is_some()
+        {
             return Err(UseError::CastBusy);
         }
         let mut slot = self.tactical_slot;
-        let mut catalog = self.consumable_catalog.ok_or(UseError::InvalidBinding)?;
         let reservation = slot.begin(TacticalAction::Drink)?;
+        self.commit_drink(slot, reservation, no_healing, hero_level)
+    }
+
+    /// Reserve the potion without spending or revealing it until contact.
+    pub fn start_drink(&mut self, no_healing: bool, hero_level: u16) -> Result<u64, UseError> {
+        if !self.player_health.vitals().is_alive() {
+            return Err(UseError::Dead);
+        }
+        if self.rune_fx.is_some()
+            || self.drink_fx.is_some()
+            || self.pending_scroll.is_some()
+            || self.scroll_receipt.is_some()
+            || self.weapon.is_reloading()
+            || self.berserk.is_some()
+        {
+            return Err(UseError::CastBusy);
+        }
+        let mut slot = self.tactical_slot;
+        let reservation = slot.begin(TacticalAction::Drink)?;
+        let catalog = self.consumable_catalog.ok_or(UseError::InvalidBinding)?;
+        let appearance = catalog
+            .appearance(reservation.item.id)
+            .ok_or(UseError::InvalidBinding)?;
+        let identity = catalog
+            .book
+            .resolve(appearance)
+            .ok_or(UseError::InvalidBinding)?;
+        if identity.family != Family::Potion
+            || (identity.code != 1 && drink_effect(identity).is_none())
+        {
+            return Err(UseError::Unsupported);
+        }
+        self.tactical_slot = slot;
+        self.pending_drink = Some(PendingDrink {
+            reservation,
+            no_healing,
+            hero_level,
+        });
+        self.drink_fx = Some(DrinkFx::new(appearance.label));
+        Ok(reservation.token)
+    }
+
+    pub const fn drink_fx(&self) -> Option<DrinkFx> {
+        self.drink_fx
+    }
+
+    fn finish_drink(&mut self) {
+        let Some(pending) = self.pending_drink.take() else {
+            return;
+        };
+        match self.commit_drink(
+            self.tactical_slot,
+            pending.reservation,
+            pending.no_healing,
+            pending.hero_level,
+        ) {
+            Ok(consumed) => {
+                if consumed.identity.code == 1 {
+                    if let Some(fx) = &mut self.drink_fx {
+                        fx.reveal_smash();
+                    }
+                }
+                self.scroll_receipt = Some(ScrollReceipt {
+                    token: pending.reservation.token,
+                    identified: consumed.revealed,
+                    consumed,
+                });
+            }
+            Err(_) => self.cancel_uncommitted_cast(),
+        }
+    }
+
+    fn commit_drink(
+        &mut self,
+        mut slot: TacticalSlot,
+        reservation: Reservation,
+        no_healing: bool,
+        hero_level: u16,
+    ) -> Result<Receipt, UseError> {
+        let mut catalog = self.consumable_catalog.ok_or(UseError::InvalidBinding)?;
         let appearance = catalog
             .appearance(reservation.item.id)
             .ok_or(UseError::InvalidBinding)?;
@@ -830,7 +928,10 @@ impl FpsRuntime {
         if !self.player_health.vitals().is_alive() {
             return Err(UseError::Dead);
         }
-        if self.rune_fx.is_some() || self.pending_scroll.is_some() || self.scroll_receipt.is_some()
+        if self.rune_fx.is_some()
+            || self.drink_fx.is_some()
+            || self.pending_scroll.is_some()
+            || self.scroll_receipt.is_some()
         {
             return Err(UseError::CastBusy);
         }
@@ -897,12 +998,12 @@ impl FpsRuntime {
     }
 
     pub fn cancel_identify_scroll(&mut self, token: u64) -> bool {
-        if self.pending_scroll.map(|pending| pending.reservation.token) != Some(token) {
+        if self.pending_scroll.map(|pending| pending.reservation.token) != Some(token)
+            && self.pending_drink.map(|pending| pending.reservation.token) != Some(token)
+        {
             return false;
         }
-        self.tactical_slot.cancel_pending();
-        self.pending_scroll = None;
-        self.rune_fx = None;
+        self.cancel_uncommitted_cast();
         true
     }
 
@@ -911,6 +1012,8 @@ impl FpsRuntime {
     fn cancel_uncommitted_cast(&mut self) {
         self.tactical_slot.cancel_pending();
         self.pending_scroll = None;
+        self.pending_drink = None;
+        self.drink_fx = None;
         self.rune_fx = None;
     }
 
@@ -1049,6 +1152,9 @@ impl FpsRuntime {
 
     /// Start a reload; ammunition transfers only when the reload timer elapses.
     pub fn start_reload(&mut self) -> Result<(), WeaponError> {
+        if self.drink_fx.is_some() {
+            return Err(WeaponError::AlreadyReloading);
+        }
         if self.berserk.is_some() {
             return Err(WeaponError::NoReserveAmmo);
         }
@@ -1190,6 +1296,7 @@ impl FpsRuntime {
         query: &mut dyn FnMut(AimRay) -> Result<Option<f32>, HitscanError>,
     ) -> Result<FpsRuntimeFrame, FpsRuntimeError> {
         let mut rune_cast_marker = false;
+        let drink_active = self.drink_fx.is_some();
         if !self.player_health.vitals().is_alive() {
             self.cancel_uncommitted_cast();
         } else if let Some(fx) = &mut self.rune_fx {
@@ -1202,6 +1309,17 @@ impl FpsRuntime {
         }
         if rune_cast_marker {
             self.finish_scroll(input.enemy_senses);
+        }
+        if let Some(fx) = &mut self.drink_fx {
+            let contact = fx
+                .advance(input.delta_seconds)
+                .map_err(|_| FpsRuntimeError::Controller(ControllerError::InvalidDelta))?;
+            if fx.finished() {
+                self.drink_fx = None;
+            }
+            if contact {
+                self.finish_drink();
+            }
         }
         let player_hp_before_step = self.player_health.vitals().hp();
         self.player_status_effects.advance(input.delta_seconds);
@@ -1255,7 +1373,7 @@ impl FpsRuntime {
         // temporary player-shot target list on non-firing ticks.
         let hitboxes = &mut buffers.hitboxes;
         hitboxes.clear();
-        if self.berserk.is_none() && input.weapon.trigger_held {
+        if self.berserk.is_none() && input.weapon.trigger_held && !drink_active {
             hitboxes.extend(
                 self.enemies
                     .iter()
@@ -1280,7 +1398,9 @@ impl FpsRuntime {
             advance_combat_with_pellet_query(
                 &mut self.weapon,
                 input.delta_seconds,
-                input.weapon,
+                WeaponInput {
+                    trigger_held: input.weapon.trigger_held && !drink_active,
+                },
                 aim_ray,
                 hitboxes,
                 input.wall_distance,
@@ -2213,6 +2333,59 @@ mod tests {
             assert!(game.acknowledge_scroll_receipt(token));
             assert!(game.selected_consumable().is_none());
         }
+    }
+
+    #[test]
+    fn healing_bottle_shatters_only_at_committed_contact() {
+        use crate::tactical_slot::{Item, ItemKind};
+        let mut game = runtime(Vec2::new(18.0, 18.0));
+        let book = IdentificationBook::seeded(71);
+        let identity = Identity {
+            family: Family::Potion,
+            code: 1,
+        };
+        let appearance = book.appearance(identity).unwrap();
+        let entry = Entry {
+            item: Item {
+                id: 40,
+                kind: ItemKind::Potion,
+                count: 2,
+            },
+            appearance,
+        };
+        game.player_health.sync_campaign_health(10, true);
+        game.bind_consumables(book, &[entry]).unwrap();
+        let canceled = game.start_drink(false, 1).unwrap();
+        assert!(game.cancel_identify_scroll(canceled));
+        assert_eq!(game.player_health.vitals().hp(), 10);
+        let token = game.start_drink(false, 1).unwrap();
+        assert_ne!(token, canceled);
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        for _ in 0..59 {
+            let frame = game.step(input(STEP, true, &[], None), collision).unwrap();
+            assert!(frame.weapon.shot.is_none());
+            assert!(game.scroll_receipt().is_none());
+            assert_eq!(game.selected_consumable(), Some((appearance, None)));
+            assert_eq!(game.drink_fx().unwrap().shatter_progress(), None);
+        }
+        assert_eq!(game.player_health.vitals().hp(), 10);
+        assert!(game.start_reload().is_err());
+        game.step(input(STEP, true, &[], None), collision).unwrap();
+        let receipt = game.scroll_receipt().unwrap();
+        assert_eq!(receipt.token, token);
+        assert_eq!(receipt.consumed.remaining_count, 1);
+        assert_eq!(receipt.consumed.identity, identity);
+        assert_eq!(game.player_health.vitals().hp(), 100);
+        assert!(game.drink_fx().unwrap().shatter_progress().is_some());
+        assert!(!game.cancel_identify_scroll(token));
+        assert!(game.acknowledge_scroll_receipt(token));
+        for _ in 0..60 {
+            game.step(input(STEP, false, &[], None), collision).unwrap();
+        }
+        assert!(game.drink_fx().is_none());
+        assert!(game.scroll_receipt().is_none());
+        assert_eq!(game.tactical_slot().selected().unwrap().count, 1);
     }
 
     #[test]

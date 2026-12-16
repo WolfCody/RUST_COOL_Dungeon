@@ -12,6 +12,7 @@ pub mod combat_adrenaline;
 pub mod consumable;
 pub mod controller;
 pub mod dev_console;
+pub mod drink_fx;
 pub mod enemy;
 pub mod enemy_alert;
 pub mod hitscan;
