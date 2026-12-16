@@ -1,6 +1,30 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Bounded cosmetic fracture motion; never modifies campaign collision.
 
+/// Analytic free-flight fragment for tiny cosmetic debris that does not need
+/// terrain collision (paper ash, sparks). Coordinates and acceleration are
+/// caller-defined; the heavy door solver below remains unchanged.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FreeFragment {
+    pub origin: [f32; 3],
+    pub velocity: [f32; 3],
+    pub acceleration: [f32; 3],
+}
+
+impl FreeFragment {
+    /// Sample from birth, not from render-frame deltas.
+    pub fn position(self, seconds: f32) -> [f32; 3] {
+        let t = if seconds.is_finite() {
+            seconds.max(0.0)
+        } else {
+            0.0
+        };
+        core::array::from_fn(|i| {
+            self.origin[i] + self.velocity[i] * t + 0.5 * self.acceleration[i] * t * t
+        })
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct ShardMotion {
     pub position: [f32; 3],
