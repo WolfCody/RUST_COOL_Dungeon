@@ -241,6 +241,13 @@ public final class RustFpsScene extends PixelScene {
     private FpsHudLayout.Controls fieldHudStandard = FpsHudLayout.onFoot(false);
     private FpsHudLayout.Controls fieldHudBlade = FpsHudLayout.onFoot(true);
     private final int[] clawMetrics = new int[8];
+    private FpsHudLayout.Wheel legacyWheel = new FpsHudLayout.Wheel(1, 1, null);
+    private FpsHudLayout.Wheel fieldWheel = legacyWheel;
+
+    private FpsHudLayout.Wheel itemWheel() {
+        return controls().blade ? legacyWheel : fieldWheel;
+    }
+
     private boolean clawMetricsReady;
     private static final FpsHudLayout.Rect CLAW_DEV = new FpsHudLayout.Rect(.025f, .435f, .100f, .105f);
 
@@ -255,6 +262,10 @@ public final class RustFpsScene extends PixelScene {
         if (w <= 0 || h <= 0) return;
         float[] packet = RustFpsBridge.clawLayout(w, h, l, t, r, b, scale / 100f, alpha / 100f);
         if (packet != null) fieldHudStandard = FpsHudLayout.nativeOnFoot(false, packet);
+        legacyWheel = new FpsHudLayout.Wheel(w, h, null);
+        FpsHudLayout.Readouts readouts = fieldHudStandard.readouts;
+        fieldWheel = readouts == null || readouts.wheel == null ? legacyWheel
+                : new FpsHudLayout.Wheel(w, h, readouts.wheel);
         if (clawMetricsReady) clearInputState();
         clawMetrics[0] = w; clawMetrics[1] = h; clawMetrics[2] = l; clawMetrics[3] = t;
         clawMetrics[4] = r; clawMetrics[5] = b; clawMetrics[6] = scale; clawMetrics[7] = alpha;
@@ -1187,9 +1198,11 @@ public final class RustFpsScene extends PixelScene {
     }
 
     private int tacticalWheelChoiceAt(int screenX, int screenY) {
+        float width = Math.max(1f, Gdx.graphics.getWidth());
         float height = Math.max(1f, Gdx.graphics.getHeight());
+        FpsHudLayout.Wheel wheel = itemWheel();
         return RustFpsBridge.tacticalWheelChoice(tacticalQuickMask(),
-                (screenX - Gdx.graphics.getWidth() * .5f) / height, screenY / height - .47f);
+                wheel.dx(screenX, width), wheel.dy(screenY, height));
     }
 
     private void resolveTacticalGesture(float seconds, float dx, float dy) {
@@ -3906,11 +3919,13 @@ public final class RustFpsScene extends PixelScene {
                 }
                 return true;
             }
-            if (tacticalWheelOpen && (FpsHudLayout.tacticalWheelContains(screenX, screenY, width, height)
+            if (tacticalWheelOpen && (itemWheel().contains(screenX, screenY, width, height)
                     || (claw ? route == 15 : pads.tactical.contains(screenX, screenY, width, height)))) {
                 consumePointer(pointer);
                 if (tacticalPointer == -1) {
                     tacticalPointer = pointer;
+                    tacticalLastX = screenX;
+                    tacticalLastY = screenY;
                     tacticalWheelTap = true;
                 }
                 return true;
@@ -4799,7 +4814,9 @@ public final class RustFpsScene extends PixelScene {
                     drawFieldButton(shapes, pads.parry, width, height,
                             parryState >= 1 && parryState <= 4, parryState == 2 || parryState == 4);
                     int cue = parryState >= 0 && parryState < parryLabels.length ? parryState : 0;
-                    positionOverlayLabel(5, parryLabels[cue], pads.parry);
+                    if (!tacticalWheelOpen || !itemWheel().anchored) {
+                        positionOverlayLabel(5, parryLabels[cue], pads.parry);
+                    }
                 }
             }
             if (canResetShop()) drawFieldButton(shapes, pads.reset,
@@ -5209,40 +5226,53 @@ public final class RustFpsScene extends PixelScene {
             int mask = tacticalQuickMask();
             int count = Integer.bitCount(mask);
             FpsHudLayout.Rect box = controls().tactical;
+            FpsHudLayout.Wheel wheel = itemWheel();
+            boolean anchored = tacticalWheelOpen && wheel.anchored;
             beginHudShapes(radioUiShapes);
-            drawFieldButton(radioUiShapes, box, width, height, true, tacticalWheelOpen);
+            if (!anchored) drawFieldButton(radioUiShapes, box, width, height, true, tacticalWheelOpen);
             if (tacticalWheelOpen) {
+                float cx = width * wheel.cx, cy = height * (1f - wheel.cy);
+                float radius = height * wheel.unitY * (anchored ? .33f : .322f);
                 radioUiShapes.setColor(.54f, .43f, .25f, .82f);
-                radioUiShapes.circle(width * .5f, height * .53f, height * .322f, 40);
-                radioUiShapes.setColor(.025f, .030f, .032f, .94f);
-                radioUiShapes.circle(width * .5f, height * .53f, height * .315f, 40);
+                radioUiShapes.circle(cx, cy, radius, 40);
+                radioUiShapes.setColor(.025f, .030f, .032f, .96f);
+                radioUiShapes.circle(cx, cy, radius * .978f, 40);
                 int rank = 0;
                 for (int i = 0; i < 8; i++) {
                     if ((mask & (1 << i)) == 0) continue;
-                    drawFieldButton(radioUiShapes,
-                            FpsHudLayout.tacticalChoice(rank++, count, width, height),
-                            width, height, tacticalItemAt(i) == selected, false);
+                    FpsHudLayout.Rect choice = wheel.choice(rank++, count);
+                    boolean hovering = anchored && touchInput != null && touchInput.tacticalPointer >= 0
+                            && choice.contains(touchInput.tacticalLastX, touchInput.tacticalLastY, width, height);
+                    drawFieldButton(radioUiShapes, choice, width, height,
+                            tacticalItemAt(i) == selected, hovering);
                 }
             }
             radioUiShapes.end();
             radioUiBatch.begin();
-            float size = Math.min(box.w(width), box.h(height)) * .72f;
-            drawPackItemIcon(radioUiBatch, selected, box.x(width) + box.w(width) * .06f,
-                    box.bottom(height) + (box.h(height) - size) * .5f, size);
+            float size = Math.min(box.w(width), box.h(height)) * (wheel.anchored ? .55f : .72f);
             radioUiFont.setColor(.94f, .82f, .60f, 1f);
-            drawLabel(radioUiBatch, radioUiFont, hudText.begin().append('x').append(selected.quantity()),
-                    box.x(width) + box.w(width) * .44f, box.bottom(height) + box.h(height) * .55f,
-                    box.w(width) * .50f, Align.right);
+            if (anchored) {
+                drawPackItemIcon(radioUiBatch, selected, wheel.cx * width - size * .5f,
+                        (1f - wheel.cy) * height - size * .5f, size);
+            } else {
+                drawPackItemIcon(radioUiBatch, selected, box.x(width) + box.w(width) * .06f,
+                        box.bottom(height) + (box.h(height) - size) * .5f, size);
+                drawLabel(radioUiBatch, radioUiFont, hudText.begin().append('x').append(selected.quantity()),
+                        box.x(width) + box.w(width) * .44f, box.bottom(height) + box.h(height) * .55f,
+                        box.w(width) * .50f, Align.right);
+            }
             if (tacticalWheelOpen) {
-                drawLabel(radioUiBatch, radioUiFont, "TACTICAL", width * .4f,
-                        height * .57f, width * .2f, Align.center);
-                radioUiFont.setColor(.73f, .73f, .65f, 1f);
-                drawLabel(radioUiBatch, radioUiFont, "RELEASE TO SELECT", width * .35f,
-                        height * .50f, width * .30f, Align.center);
+                if (!anchored) {
+                    drawLabel(radioUiBatch, radioUiFont, "TACTICAL", width * .4f,
+                            height * .57f, width * .2f, Align.center);
+                    radioUiFont.setColor(.73f, .73f, .65f, 1f);
+                    drawLabel(radioUiBatch, radioUiFont, "RELEASE TO SELECT", width * .35f,
+                            height * .50f, width * .30f, Align.center);
+                }
                 int rank = 0;
                 for (int i = 0; i < 8; i++) {
                     if ((mask & (1 << i)) == 0) continue;
-                    FpsHudLayout.Rect choice = FpsHudLayout.tacticalChoice(rank++, count, width, height);
+                    FpsHudLayout.Rect choice = wheel.choice(rank++, count);
                     Item item = tacticalItemAt(i);
                     float icon = Math.min(choice.w(width), choice.h(height)) * .72f;
                     drawPackItemIcon(radioUiBatch, item,

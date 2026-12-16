@@ -24,21 +24,54 @@ final class FpsHudLayout {
     static final Rect CLAW_QUICK_SLOTS = new Rect(.180f, .865f, .640f, .115f);
     static final Rect TACTICAL = new Rect(0.168f, 0.035f, 0.128f, 0.180f);
 
-    /** Centered radial presentation; touch and rendering share these bounds. */
-    static boolean tacticalWheelContains(float x, float y, float width, float height) {
-        if (width <= 0f || height <= 0f) return false;
-        float dx = (x - width * .5f) / height;
-        float dy = y / height - .47f;
-        return dx * dx + dy * dy <= .322f * .322f;
+    /** A projection of Rust's wheel_choice coordinates. Both axes use the
+     * same pixel scale. Cache the cells across the shape and sprite passes. */
+    static final class Wheel {
+        final float cx, cy, unitX, unitY;
+        final boolean anchored;
+        private final Rect[] cells = new Rect[8];
+        private int cellCount;
+
+        Wheel(float screenWidth, float screenHeight, Rect bounds) {
+            anchored = bounds != null;
+            if (anchored) {
+                cx = bounds.left + bounds.width * .5f;
+                cy = bounds.top + bounds.height * .5f;
+                unitX = bounds.width / .66f;
+                unitY = bounds.height / .66f;
+            } else {
+                cx = .5f;
+                cy = .47f;
+                unitX = screenHeight / Math.max(1f, screenWidth);
+                unitY = 1f;
+            }
+        }
+
+        float dx(float x, float width) { return (x / width - cx) / unitX; }
+        float dy(float y, float height) { return (y / height - cy) / unitY; }
+
+        boolean contains(float x, float y, float width, float height) {
+            if (width <= 0 || height <= 0) return false;
+            float dx = dx(x, width), dy = dy(y, height);
+            // Includes the outer corners of the diagonal item cells.
+            float radius = anchored ? .33f : .322f;
+            return dx * dx + dy * dy <= radius * radius;
+        }
+
+        Rect choice(int index, int count) {
+            if (count != cellCount) {
+                for (int i = 0; i < count; i++) {
+                    double angle = 2.0 * Math.PI * i / count - Math.PI * .5;
+                    cells[i] = new Rect(cx + ((float)Math.cos(angle) * .22f - .075f) * unitX,
+                            cy + ((float)Math.sin(angle) * .22f - .075f) * unitY,
+                            .15f * unitX, .15f * unitY);
+                }
+                cellCount = count;
+            }
+            return cells[index];
+        }
     }
 
-    static Rect tacticalChoice(int index, int count, float screenWidth, float screenHeight) {
-        double angle = 2.0 * Math.PI * index / count - Math.PI * 0.5;
-        float aspect = screenHeight / Math.max(1f, screenWidth);
-        return new Rect(0.5f + (float)Math.cos(angle) * 0.22f * aspect - 0.075f * aspect,
-                0.47f + (float)Math.sin(angle) * 0.22f - 0.075f,
-                0.15f * aspect, 0.15f);
-    }
     static final Rect DEV = new Rect(.594f, .265f, .108f, .094f);
     static final Rect DEV_POTIONS = new Rect(.10f, .12f, .24f, .105f);
     static final Rect DEV_SCROLLS = new Rect(.35f, .12f, .24f, .105f);
@@ -62,7 +95,7 @@ final class FpsHudLayout {
 
     /** Extra display regions from Rust. All are decoded once per layout. */
     static final class Readouts {
-        final Rect ammo, contacts, nearest, debuffs, effects, stick;
+        final Rect ammo, contacts, nearest, debuffs, effects, stick, wheel;
 
         Readouts(float[] data) {
             ammo = rect(data, 116);
@@ -71,6 +104,7 @@ final class FpsHudLayout {
             debuffs = rect(data, 128);
             effects = rect(data, 132);
             stick = rect(data, 136);
+            wheel = data.length >= 144 ? rect(data, 140) : null;
         }
     }
 
@@ -129,7 +163,7 @@ final class FpsHudLayout {
             this.clawPacket = packet;
             clawSlots = packet == null ? null : new Rect[6];
             clawWolf = packet == null || packet.length < 116 ? null : rect(packet, 112);
-            readouts = packet != null && packet.length == 140 ? new Readouts(packet) : null;
+            readouts = packet != null && packet.length >= 140 ? new Readouts(packet) : null;
             if (clawSlots != null) {
                 for (int i = 0; i < clawSlots.length; i++) {
                     int p = 84 + i * 4;
@@ -155,7 +189,7 @@ final class FpsHudLayout {
     /** Validate the Rust packet once; retain the historical layout as fallback. */
     static Controls nativeOnFoot(boolean blade, float[] data) {
         if (data == null) return onFoot(blade);
-        boolean adaptive = !blade && (data.length == 112 || data.length == 116 || data.length == 140);
+        boolean adaptive = !blade && (data.length == 112 || data.length == 116 || data.length == 140 || data.length == 144);
         if (!adaptive && data.length != 80 && data.length != 84) return onFoot(blade);
         for (float value : data) {
             if (!Float.isFinite(value) || value < 0f || value > 1f) return onFoot(blade);

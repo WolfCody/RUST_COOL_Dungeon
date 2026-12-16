@@ -47,17 +47,39 @@ final class FpsHudLayoutTest {
     private static void checkLiveWheelRouting() {
         for (int width : new int[]{480, 640, 800, 1536}) {
             int height = 360;
-            expect(FpsHudLayout.tacticalWheelContains(width * .5f, height * .47f, width, height),
+            FpsHudLayout.Wheel wheel = new FpsHudLayout.Wheel(width, height, null);
+            expect(wheel.contains(width * .5f, height * .47f, width, height),
                     "wheel center misses selection");
             for (boolean blade : new boolean[]{false, true}) {
                 FpsHudLayout.Rect fire = FpsHudLayout.onFoot(blade).primary;
-                expect(!FpsHudLayout.tacticalWheelContains(
+                expect(!wheel.contains(
                         (fire.left + fire.width * .5f) * width,
                         (fire.top + fire.height * .5f) * height, width, height),
                         "wheel captures primary attack");
             }
-            expect(!FpsHudLayout.tacticalWheelContains(width * .08f, height * .8f, width, height),
+            expect(!wheel.contains(width * .08f, height * .8f, width, height),
                     "wheel captures movement pad");
+            float radius = Math.min(height * .234f, width * .17f);
+            FpsHudLayout.Wheel left = new FpsHudLayout.Wheel(width, height, new FpsHudLayout.Rect(
+                    .21f - radius / width, .376f - radius / height, 2f * radius / width, 2f * radius / height));
+            expect(!left.contains(width * .50f, height * .50f, width, height), "wheel covers aim");
+            for (int count = 1; count <= 8; count++) {
+                for (int i = 0; i < count; i++) {
+                    FpsHudLayout.Rect cell = left.choice(i, count);
+                    expect(cell == left.choice(i, count), "cell reallocated during draw");
+                    float x = width * (cell.left + cell.width * .5f);
+                    float y = height * (cell.top + cell.height * .5f);
+                    double angle = Math.PI * 2.0 * i / count - Math.PI * .5;
+                    expect(Math.abs(left.dx(x, width) - .22 * Math.cos(angle)) < .00001
+                            && Math.abs(left.dy(y, height) - .22 * Math.sin(angle)) < .00001,
+                            "projected wheel misses native coordinates");
+                    expect(Math.abs(cell.w(width) - cell.h(height)) < .0001f, "wheel stretched");
+                    for (int sx : new int[]{-1, 1}) for (int sy : new int[]{-1, 1}) {
+                        expect(left.contains(x + sx * cell.w(width) / 2, y + sy * cell.h(height) / 2,
+                                width, height), "outer corner of choice routes to movement");
+                    }
+                }
+            }
         }
     }
 
@@ -96,7 +118,7 @@ final class FpsHudLayoutTest {
         expect(pads.blade && pads.primary.left == data[48], "Rust primary pad index");
         expect(pads.tactical.left == data[60], "Rust tactical pad index");
         expect(pads.theme[0] == .35f, "Rust palette index");
-        float[] expanded = java.util.Arrays.copyOf(data, 140);
+        float[] expanded = java.util.Arrays.copyOf(data, 144);
         for (int p = 80; p < expanded.length; p += 4) {
             expanded[p] = p * .001f;
             expanded[p + 1] = .1f;
@@ -109,7 +131,8 @@ final class FpsHudLayoutTest {
         expect(claw.readouts != null && claw.readouts.ammo.left == expanded[116]
                 && claw.readouts.contacts.left == expanded[120] && claw.readouts.nearest.left == expanded[124]
                 && claw.readouts.debuffs.left == expanded[128] && claw.readouts.effects.left == expanded[132]
-                && claw.readouts.stick.left == expanded[136], "readout positions");
+                && claw.readouts.stick.left == expanded[136] && claw.readouts.wheel.left == expanded[140],
+                "readout positions");
         FpsHudLayout.PackLayout pack = new FpsHudLayout.PackLayout(1536, 691, claw);
         expect(pack.y > 691f * (1f - expanded[109] - .872f * expanded[111]), "inset pack touches slots");
         expect(FpsHudLayout.nativeOnFoot(true, expanded) == FpsHudLayout.onFoot(true), "blade took adaptive packet");

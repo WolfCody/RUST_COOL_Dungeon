@@ -10,10 +10,13 @@ public final class WolfJniTest {
     }
 
     private static void clawAndWolfHud() {
-        float[] layout = new float[140], previous = new float[116], legacy = new float[112];
+        float[] layout = new float[144], readouts = new float[140];
+        float[] previous = new float[116], legacy = new float[112];
         check(nativeClawLayout(1536, 691, 44, 8, 22, 10, 1f, .8f, layout));
         check(nativeClawLayout(1536, 691, 44, 8, 22, 10, 1f, .8f, legacy));
         check(nativeClawLayout(1536, 691, 44, 8, 22, 10, 1f, .8f, previous));
+        check(nativeClawLayout(1536, 691, 44, 8, 22, 10, 1f, .8f, readouts));
+        check(Arrays.equals(readouts, Arrays.copyOf(layout, 140)));
         check(Arrays.equals(legacy, Arrays.copyOf(layout, 112)));
         check(Arrays.equals(previous, Arrays.copyOf(layout, 116)));
         check(!nativeClawLayout(1536, 691, 44, 8, 22, 10, 1f, .8f, new float[139]));
@@ -22,6 +25,18 @@ public final class WolfJniTest {
         check(nativeClawTouch(layout, .01f, .6f, -1, 0) == -1);
         check(nativeClawTouch(layout, layout[136] + layout[138]/2, layout[137] + layout[139]/2, -1, 0) == 22);
         check(Math.abs(layout[138] * 1536 - layout[139] * 691) < .01f);
+        check(layout[140] + layout[142] < .40f && layout[141] + layout[143] <= layout[137]);
+        check(Math.abs(layout[142] * 1536 - layout[143] * 691) < .01f);
+        for (int mask = 1; mask < 256; mask++) {
+            int rank = 0;
+            check(nativeTacticalWheelChoice(mask, 0f, 0f) == -1);
+            for (int slot = 0; slot < 8; slot++) {
+                if ((mask & (1 << slot)) == 0) continue;
+                double angle = Math.PI * 2 * rank++ / Integer.bitCount(mask) - Math.PI * .5;
+                check(nativeTacticalWheelChoice(mask, (float)Math.cos(angle) * .22f,
+                        (float)Math.sin(angle) * .22f) == slot);
+            }
+        }
         check(layout[113] + layout[115] < .25f && layout[57] + layout[59] < .33f);
         for (int i : new int[]{3, 4, 7, 11, 15}) {
             int off = i * 4;

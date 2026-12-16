@@ -81,10 +81,14 @@ pub fn field_hud_layout(blade: bool) -> [f32; FIELD_HUD_FLOATS] {
 /// 116-float variant adds the wolf. Subsequent fields are display-only.
 pub const CLAW_INPUT_FLOATS: usize = 112;
 pub const CLAW_WOLF_FLOATS: usize = 116;
-pub const CLAW_FLOATS: usize = 140;
+pub const CLAW_READOUT_FLOATS: usize = 140;
+pub const CLAW_FLOATS: usize = 144;
 
 pub fn valid_claw_length(len: usize) -> bool {
-    matches!(len, CLAW_INPUT_FLOATS | CLAW_WOLF_FLOATS | CLAW_FLOATS)
+    matches!(
+        len,
+        CLAW_INPUT_FLOATS | CLAW_WOLF_FLOATS | CLAW_READOUT_FLOATS | CLAW_FLOATS
+    )
 }
 pub const MOVE_TOUCH: i32 = 22;
 pub const LOOK_TOUCH: i32 = 23;
@@ -125,6 +129,16 @@ pub fn claw_layout(
     let ax = fx - 0.012 - aux;
     let lx = 0.037 + jump;
 
+    // A held item opens around the left index finger, above the stick.
+    // Keep the whole starting pad within the neutral center, even when
+    // diagonal cells are present. A stationary hold must never pick an item.
+    let cx = 0.037 + guard * 1.5;
+    let cy = 0.376;
+    let wheel_rx = (0.234 / aspect).min(0.17);
+    let wheel_ry = wheel_rx * aspect;
+    let item_rx = wheel_rx * 0.33;
+    let item_ry = wheel_ry * 0.33;
+
     // PACK, six slots and a separated exit sit below the backpack. Keep
     // both outside corners available for dragging, even on a 4:3 display.
     let row_w = (1.31 / aspect).clamp(0.50, 0.66);
@@ -149,7 +163,7 @@ pub fn claw_layout(
         [fx, 0.040, fire, 0.250],
         [ax, 0.028, aux, 0.130],
         [0.300, 0.250, 0.400, 0.060], // one line for urgent feedback
-        [0.037 + guard, 0.295, guard, 0.162],
+        [cx - item_rx, cy - item_ry, 2.0 * item_rx, 2.0 * item_ry],
     ];
     let scale = scale.clamp(0.75, 1.0);
     let transform = |[x, y, rw, rh]: [f32; 4], factor: f32| {
@@ -193,6 +207,7 @@ pub fn claw_layout(
             stick_w,
             stick_h,
         ],
+        [cx - wheel_rx, cy - wheel_ry, 2.0 * wheel_rx, 2.0 * wheel_ry],
     ];
     for (dst, bounds) in out[CLAW_INPUT_FLOATS..].chunks_exact_mut(4).zip(readouts) {
         dst.copy_from_slice(&transform(bounds, 1.0));
@@ -392,7 +407,7 @@ mod tests {
                 let [x, y, w, h] = rect(108);
                 let mut boxes: Vec<_> = (0..16).map(|i| rect(i * 4)).collect();
                 boxes.extend((84..108).step_by(4).map(rect));
-                boxes.extend((128..CLAW_FLOATS).step_by(4).map(rect));
+                boxes.extend((128..CLAW_READOUT_FLOATS).step_by(4).map(rect));
                 for (rank, &a) in boxes.iter().enumerate() {
                     assert!(a[0] >= x && a[1] >= y && a[0] + a[2] <= x + w && a[1] + a[3] <= y + h);
                     assert!(!overlaps(a, [0.34, 0.34, 0.32, 0.34]), "aim {a:?}");
@@ -418,11 +433,35 @@ mod tests {
                     assert!(a[1] + a[3] <= y + 0.30 * h);
                     assert_eq!(a[0] < 0.5, id < 12);
                 }
+                // The wheel temporarily replaces the left action cluster.
+                let wheel = rect(CLAW_READOUT_FLOATS);
+                let item = rect(60);
+                assert!((wheel[0] + wheel[2] * 0.5 - item[0] - item[2] * 0.5).abs() < 0.00001);
+                assert!((wheel[1] + wheel[3] * 0.5 - item[1] - item[3] * 0.5).abs() < 0.00001);
+                assert!((wheel[2] * size[0] - wheel[3] * size[1]).abs() < 0.001);
+                assert!(wheel[0] >= x && wheel[1] >= y && wheel[0] + wheel[2] < 0.45);
+                assert!(!overlaps(wheel, rect(136)) && !overlaps(wheel, rect(48)));
                 let stick = rect(136);
                 assert!((stick[2] * size[0] - stick[3] * size[1]).abs() < 0.001);
                 assert_eq!(claw_touch(&p, 0.5, 0.5, u32::MAX, 0), LOOK_TOUCH);
                 if x > 0.0 {
                     assert_eq!(claw_touch(&p, x * 0.5, 0.72, u32::MAX, 0), -1);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn stationary_hold_cannot_pick_a_neighbor_in_the_wheel() {
+        for size in [[480., 360.], [1536., 691.], [2520., 1080.]] {
+            let p = claw_layout(size, [0.; 4], 1., 1.).unwrap();
+            for count in 1..=8 {
+                let mask = ((1u16 << count) - 1) as u8;
+                for degree in 0..360 {
+                    let (sin, cos) = (degree as f32).to_radians().sin_cos();
+                    let x = p[62] * 0.5 * cos / (p[142] / 0.66);
+                    let y = p[63] * 0.5 * sin / (p[143] / 0.66);
+                    assert_eq!(crate::tactical_slot::wheel_choice(mask, x, y), None);
                 }
             }
         }
