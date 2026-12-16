@@ -999,7 +999,10 @@ impl FpsRuntime {
         match identity.code {
             2 if target.is_none() => {
                 let gear = cleanse.ok_or(UseError::TargetRequired)?;
-                if !gear.eligible(self.player_status_effects.is_active(EnemyStatusEffect::Degrade)) {
+                if !gear.eligible(
+                    self.player_status_effects
+                        .is_active(EnemyStatusEffect::Degrade),
+                ) {
                     return Err(UseError::InvalidTarget);
                 }
             }
@@ -1081,7 +1084,9 @@ impl FpsRuntime {
         let Some(pending) = self.pending_scroll.take() else {
             return false;
         };
-        let degraded = self.player_status_effects.is_active(EnemyStatusEffect::Degrade);
+        let degraded = self
+            .player_status_effects
+            .is_active(EnemyStatusEffect::Degrade);
         if pending.cleanse.is_some_and(|gear| !gear.eligible(degraded)) {
             self.tactical_slot.cancel_pending();
             return false;
