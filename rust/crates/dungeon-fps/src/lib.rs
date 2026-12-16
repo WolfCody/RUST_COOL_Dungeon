@@ -6,6 +6,7 @@
 //! collision decisions.
 
 pub mod aim_stability;
+mod amok;
 pub mod clock;
 pub mod combat;
 pub mod combat_adrenaline;

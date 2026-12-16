@@ -28,6 +28,7 @@ pub struct Projectile {
     pub damage: u16,
     /// Zero for player-owned rounds; otherwise the stable firing actor ID.
     pub source_id: u64,
+    pub(crate) can_hit_hostile: bool,
     /// Applied only when this projectile actually strikes its intended target.
     pub on_hit_status_effect: Option<EnemyStatusEffect>,
 }
@@ -55,6 +56,7 @@ pub struct ProjectileImpact {
     pub segment_distance: f32,
     pub damage: u16,
     pub source_id: u64,
+    pub(crate) can_hit_hostile: bool,
     pub on_hit_status_effect: Option<EnemyStatusEffect>,
 }
 
@@ -240,6 +242,7 @@ impl ProjectileSystem {
                 speed: GAMEPLAY_PROJECTILE_SPEED,
                 damage,
                 source_id: 0,
+                can_hit_hostile: false,
                 on_hit_status_effect: None,
             });
         }
@@ -250,6 +253,14 @@ impl ProjectileSystem {
     /// Spawn a world-space projectile from an enemy toward a target snapshot.
     /// It advances and resolves collisions on subsequent fixed simulation steps.
     pub fn spawn_directed(&mut self, shot: DirectedProjectileShot) -> Result<(), ProjectileError> {
+        self.spawn_directed_with_hostile_damage(shot, false)
+    }
+
+    pub(crate) fn spawn_directed_with_hostile_damage(
+        &mut self,
+        shot: DirectedProjectileShot,
+        can_hit_hostile: bool,
+    ) -> Result<(), ProjectileError> {
         let DirectedProjectileShot {
             source_id,
             origin,
@@ -301,6 +312,7 @@ impl ProjectileSystem {
             speed,
             damage,
             source_id,
+            can_hit_hostile,
             on_hit_status_effect,
         });
         Ok(())
@@ -342,6 +354,7 @@ impl ProjectileSystem {
                     segment_distance: 0.0,
                     damage: 0,
                     source_id: projectile.source_id,
+                    can_hit_hostile: projectile.can_hit_hostile,
                     on_hit_status_effect: None,
                 });
                 continue;
@@ -368,6 +381,7 @@ impl ProjectileSystem {
                     segment_distance: hit.distance,
                     damage: projectile.damage,
                     source_id: projectile.source_id,
+                    can_hit_hostile: projectile.can_hit_hostile,
                     on_hit_status_effect: projectile.on_hit_status_effect,
                 });
                 continue;
@@ -381,6 +395,7 @@ impl ProjectileSystem {
                     segment_distance: distance,
                     damage: 0,
                     source_id: projectile.source_id,
+                    can_hit_hostile: projectile.can_hit_hostile,
                     on_hit_status_effect: None,
                 });
                 continue;

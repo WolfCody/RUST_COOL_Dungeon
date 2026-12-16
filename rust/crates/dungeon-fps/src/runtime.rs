@@ -172,6 +172,8 @@ pub struct FpsEnemyUnit {
     swept: bool,
     terror_vulnerable: bool,
     blindness_remaining: f32,
+    amok: crate::amok::Amok,
+    rival_killer_id: Option<u64>,
 }
 
 impl FpsEnemyUnit {
@@ -212,11 +214,17 @@ impl FpsEnemyUnit {
             swept: false,
             terror_vulnerable: true,
             blindness_remaining: 0.0,
+            amok: crate::amok::Amok::default(),
+            rival_killer_id: None,
         })
     }
 
     pub const fn id(&self) -> u64 {
         self.brain.id()
+    }
+
+    pub const fn rival_killer_id(&self) -> Option<u64> {
+        self.rival_killer_id
     }
 
     pub const fn brain(&self) -> EnemyBrain {
@@ -245,6 +253,7 @@ impl FpsEnemyUnit {
             self.brain.wake_from_lullaby();
         }
         if !alive {
+            self.amok = crate::amok::Amok::default();
             self.brain.mark_dead();
         } else if !self.health.vitals().is_alive()
             || self.brain.mode() == crate::enemy::EnemyMode::Dead
@@ -258,6 +267,8 @@ impl FpsEnemyUnit {
             // A reserved slot may have been created with just one placeholder HP.
             // Also allow a legacy callback to heal an actor above its loaded HP.
             if !self.health.vitals().is_alive() {
+                self.rival_killer_id = None;
+                self.amok = crate::amok::Amok::default();
                 self.health = FpsTargetState::new(
                     self.id(),
                     dungeon_core::character_damage::CharacterVitals::new(hp, hp),
@@ -425,6 +436,7 @@ pub struct FpsStepBuffers {
     pellet_contacts: Vec<PelletContact>,
     pellet_traces: Vec<ShotTracer>,
     enemy_attacks: Vec<EnemyAttackEvent>,
+    amok_candidates: Vec<crate::amok::Candidate>,
     enemy_frames: Vec<FpsEnemyFrame>,
     // Presentation storage stays separate from the staged simulation.
     projectile_frames: Vec<Projectile>,
@@ -1182,7 +1194,7 @@ impl FpsRuntime {
                     return Err(UseError::InvalidTarget);
                 }
             }
-            4 | 5 | 6 | 7 | 9 | 10 if target.is_none() => {}
+            4..=10 if target.is_none() => {}
             _ => return Err(UseError::Unsupported),
         }
         let tint = if catalog.book.inspect(source).is_none() {
@@ -1257,6 +1269,34 @@ impl FpsRuntime {
         }
         self.player_blindness_remaining = seconds;
         true
+    }
+
+    fn apply_hostile_hit(
+        &mut self,
+        event: FpsDamageEvent,
+        damage: &mut Vec<FpsDamageFeedback>,
+    ) -> Result<(), FpsRuntimeError> {
+        let Some(enemy) = self
+            .enemies
+            .iter_mut()
+            .find(|e| e.id() == event.target_id && e.health.vitals().is_alive())
+        else {
+            return Ok(());
+        };
+        let result = enemy
+            .health
+            .apply_damage_event(event, DamageModifiers::neutral())
+            .map_err(FpsRuntimeError::Damage)?;
+        if result.target_died {
+            enemy.rival_killer_id = Some(event.source_id);
+            enemy.brain.mark_dead();
+            self.enemy_alert_network
+                .report_ally_down(enemy.id(), enemy.brain.position());
+        } else if result.hp_after < result.hp_before {
+            enemy.brain.wake_from_lullaby();
+        }
+        damage.push(FpsDamageFeedback::from_resolution(event, result));
+        Ok(())
     }
 
     fn apply_retribution(
@@ -1377,6 +1417,22 @@ impl FpsRuntime {
             }
         } else if pending.identity.code == 7 {
             self.scanner_remaining = 5.0;
+        } else if pending.identity.code == 8 {
+            let position = self.player.position();
+            for (index, enemy) in self.enemies.iter_mut().enumerate() {
+                if enemy.health.vitals().is_alive() {
+                    enemy.brain.beckon(position);
+                    if sense_for_enemy(senses, index, enemy.id()).player_visible
+                        && within_blind_sight(
+                            position,
+                            enemy.brain.position(),
+                            self.player_blindness_remaining,
+                        )
+                    {
+                        enemy.amok.apply();
+                    }
+                }
+            }
         } else if pending.identity.code == 10 {
             let position = self.player.position();
             for (index, enemy) in self.enemies.iter_mut().enumerate() {
@@ -1746,6 +1802,7 @@ impl FpsRuntime {
             (self.player_blindness_remaining - input.delta_seconds).max(0.0);
         for enemy in &mut self.enemies {
             enemy.blindness_remaining = (enemy.blindness_remaining - input.delta_seconds).max(0.0);
+            enemy.amok.advance(input.delta_seconds);
         }
         self.wand_recharge.advance(input.delta_seconds);
         self.scanner_remaining = (self.scanner_remaining - f64::from(input.delta_seconds)).max(0.0);
@@ -2051,7 +2108,13 @@ impl FpsRuntime {
                 self.enemies
                     .iter()
                     .filter(|enemy| enemy.health.vitals().is_alive())
-                    .map(FpsEnemyUnit::hitbox),
+                    .map(|enemy| {
+                        let mut hitbox = enemy.hitbox();
+                        hitbox.center.z += collision
+                            .floor_height_at(enemy.brain.position())
+                            .unwrap_or(0.0);
+                        hitbox
+                    }),
             );
         }
         if has_projectiles && player_alive_before_projectiles {
@@ -2088,6 +2151,20 @@ impl FpsRuntime {
             }
         }
         for impact in projectile_impacts.iter().copied() {
+            if let Some(target_id) = impact.target_id.filter(|&id| id != player_id) {
+                if impact.can_hit_hostile {
+                    self.apply_hostile_hit(
+                        FpsDamageEvent {
+                            source_id: impact.source_id,
+                            target_id,
+                            damage: impact.damage,
+                            kind: FpsDamageKind::EnemyProjectile,
+                        },
+                        damage,
+                    )?;
+                }
+                continue;
+            }
             if impact.target_id != Some(player_id) || !player_alive_before_projectiles {
                 continue;
             }
@@ -2112,8 +2189,10 @@ impl FpsRuntime {
                 .apply_damage_event(event, modifiers)
                 .map_err(FpsRuntimeError::Damage)?;
             damage.push(FpsDamageFeedback::from_resolution(event, resolution));
-            if let Some(effect) = impact.on_hit_status_effect {
-                self.player_status_effects.apply(effect);
+            if !impact.can_hit_hostile {
+                if let Some(effect) = impact.on_hit_status_effect {
+                    self.player_status_effects.apply(effect);
+                }
             }
         }
         let player_position = self.player.position();
@@ -2205,9 +2284,33 @@ impl FpsRuntime {
             None
         };
 
+        let amok_candidates = &mut buffers.amok_candidates;
+        amok_candidates.clear();
+        if self.enemies.iter().any(|enemy| enemy.amok.active()) {
+            amok_candidates.extend(self.enemies.iter().map(|enemy| crate::amok::Candidate {
+                id: enemy.id(),
+                position: enemy.brain.position(),
+                alive: enemy.health.vitals().is_alive(),
+            }));
+        }
         for (enemy_index, enemy) in self.enemies.iter_mut().enumerate() {
             let sense = sense_for_enemy(input.enemy_senses, enemy_index, enemy.id());
-            let perception = EnemyPerception {
+            let rival = if enemy.amok.active() {
+                let sight = enemy.brain.config().sight_range;
+                enemy.amok.choose(
+                    amok_candidates[enemy_index],
+                    if enemy.blindness_remaining > 0.0 {
+                        sight.min(BLIND_SIGHT_DISTANCE_SQUARED.sqrt())
+                    } else {
+                        sight
+                    },
+                    amok_candidates,
+                    collision,
+                )
+            } else {
+                None
+            };
+            let mut perception = EnemyPerception {
                 player_id,
                 player_position,
                 player_alive,
@@ -2232,6 +2335,17 @@ impl FpsRuntime {
                     .or(player_shot_noise)
                     .or(player_footstep_noise),
             };
+            if let Some(rival) = rival {
+                perception.player_id = rival.id;
+                perception.player_position = rival.position;
+                perception.player_alive = true;
+                perception.player_visible = true;
+                perception.magic_bolt_path_clear = true;
+                // The supplied defense values belong to the hero, not the rival.
+                perception.player_defense_skill = 0;
+                perception.player_defense_roll_multiplier = 1.0;
+                perception.noise = None;
+            }
             let brain_frame = enemy
                 .brain
                 .advance_with_speed_multiplier(
@@ -2273,6 +2387,18 @@ impl FpsRuntime {
             if attack.damage == 0 {
                 continue;
             }
+            let rival = if attack.target_id != player_id {
+                let Some(rival) = self
+                    .enemies
+                    .iter()
+                    .find(|e| e.id() == attack.target_id && e.health.vitals().is_alive())
+                else {
+                    continue;
+                };
+                Some(rival.brain.position())
+            } else {
+                None
+            };
             if attack.style == EnemyAttackStyle::Projectile {
                 let shooter = self
                     .enemies
@@ -2284,28 +2410,36 @@ impl FpsRuntime {
                 let shooter_position = shooter.brain.position();
                 let shooter_config = shooter.brain.config();
                 let origin_floor = collision.floor_height_at(shooter_position).unwrap_or(0.0);
+                let target = rival.unwrap_or(player_position);
                 let target_floor = collision
-                    .floor_height_at(player_position)
+                    .floor_height_at(target)
                     .unwrap_or(self.player.floor_height());
                 self.enemy_projectiles
-                    .spawn_directed(DirectedProjectileShot {
-                        source_id: attack.enemy_id,
-                        origin: Vec3::new(
-                            shooter_position.x,
-                            shooter_position.y,
-                            origin_floor + 0.8,
-                        ),
-                        target: Vec3::new(player_position.x, player_position.y, target_floor + 0.8),
-                        damage: attack.damage,
-                        max_distance: shooter_config.attack_range,
-                        speed: shooter_config.projectile_speed,
-                        on_hit_status_effect: attack.status_effect,
-                    })
+                    .spawn_directed_with_hostile_damage(
+                        DirectedProjectileShot {
+                            source_id: attack.enemy_id,
+                            origin: Vec3::new(
+                                shooter_position.x,
+                                shooter_position.y,
+                                origin_floor + 0.8,
+                            ),
+                            target: Vec3::new(target.x, target.y, target_floor + 0.8),
+                            damage: attack.damage,
+                            max_distance: shooter_config.attack_range,
+                            speed: shooter_config.projectile_speed,
+                            on_hit_status_effect: attack.status_effect,
+                        },
+                        rival.is_some(),
+                    )
                     .map_err(FpsRuntimeError::Projectile)?;
                 continue;
             }
 
             let event = FpsDamageEvent::from(attack);
+            if rival.is_some() {
+                self.apply_hostile_hit(event, damage)?;
+                continue;
+            }
             let vulnerable_multiplier = [1.33_f32];
             let post_armor_multipliers: &[f32] = if self.player_status_effects.is_vulnerable() {
                 &vulnerable_multiplier
@@ -2326,6 +2460,12 @@ impl FpsRuntime {
             }
         }
 
+        for (enemy, frame) in self.enemies.iter().zip(enemy_frames.iter_mut()) {
+            frame.health = enemy.health.vitals().hp();
+            frame.alive = enemy.health.vitals().is_alive();
+            frame.visible &= frame.alive;
+            frame.scanned &= frame.alive;
+        }
         if !self.player_health.vitals().is_alive() {
             self.lullaby.wake();
             self.scanner_remaining = 0.0;
@@ -3255,6 +3395,138 @@ mod tests {
             Vec2::new(11., 11.),
             1.
         ));
+    }
+
+    #[test]
+    fn rage_cast_retargets_real_melee_and_projectiles_without_hero_debuffs() {
+        use crate::tactical_slot::{Item, ItemKind};
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        for style in [
+            EnemyAttackStyle::Melee,
+            EnemyAttackStyle::Projectile,
+            EnemyAttackStyle::MagicBolt,
+        ] {
+            let mut game = runtime(Vec2::new(12.0, 14.0));
+            game.player
+                .sync_campaign_position(Vec2::new(2.0, 2.0))
+                .unwrap();
+            let shooter = Vec2::new(12.0, 14.0);
+            let rival_x = if style == EnemyAttackStyle::Melee {
+                13.0
+            } else {
+                15.0
+            };
+            game.enemies[0].brain = EnemyBrain::new(
+                7,
+                shooter,
+                EnemyConfig {
+                    sight_range: 8.0,
+                    attack_range: if style == EnemyAttackStyle::Melee {
+                        1.25
+                    } else {
+                        3.8
+                    },
+                    melee_range: 0.7,
+                    attack_style: style,
+                    attack_windup_seconds: 0.02,
+                    attack_damage: 3,
+                    projectile_speed: 8.0,
+                    on_hit_status_effect: Some(EnemyStatusEffect::Cripple),
+                    ..EnemyConfig::default()
+                },
+            )
+            .unwrap();
+            game.enemies.push(
+                FpsEnemyUnit::new(
+                    EnemyBrain::new(
+                        8,
+                        Vec2::new(rival_x, 14.0),
+                        EnemyConfig {
+                            move_speed: 0.01,
+                            ..EnemyConfig::default()
+                        },
+                    )
+                    .unwrap(),
+                    FpsTargetState::new(8, CharacterVitals::new(200, 200)),
+                    0.4,
+                    0.68,
+                    0.8,
+                )
+                .unwrap(),
+            );
+            let book = IdentificationBook::seeded(77);
+            let appearance = book
+                .appearance(Identity {
+                    family: Family::Scroll,
+                    code: 8,
+                })
+                .unwrap();
+            game.bind_consumables(
+                book,
+                &[Entry {
+                    item: Item {
+                        id: 61,
+                        kind: ItemKind::Scroll,
+                        count: 1,
+                    },
+                    appearance,
+                }],
+            )
+            .unwrap();
+            let token = game.start_scroll(None, 9).unwrap();
+            let senses = [
+                FpsEnemySense {
+                    enemy_id: 7,
+                    player_visible: true,
+                    magic_bolt_path_clear: true,
+                    noise: None,
+                },
+                FpsEnemySense {
+                    enemy_id: 8,
+                    ..FpsEnemySense::default()
+                },
+            ];
+            let hp = game.player_health().vitals().hp();
+            for _ in 0..53 {
+                let frame = game
+                    .step(input(STEP, false, &senses, None), collision)
+                    .unwrap();
+                assert!(frame.damage.is_empty());
+                assert!(!game.enemies[0].amok.active());
+            }
+            game.step(input(STEP, false, &senses, None), collision)
+                .unwrap();
+            assert_eq!(game.scroll_receipt().unwrap().token, token);
+            assert!(game.enemies[0].amok.active());
+            assert!(!game.enemies[1].amok.active());
+            assert!(game.acknowledge_scroll_receipt(token));
+            let mut rival_hit = false;
+            for _ in 0..180 {
+                let frame = game
+                    .step(input(STEP, false, &senses, None), collision)
+                    .unwrap();
+                if frame
+                    .damage
+                    .iter()
+                    .any(|feedback| feedback.event.source_id == 7 && feedback.event.target_id == 8)
+                {
+                    rival_hit = true;
+                    break;
+                }
+            }
+            assert!(rival_hit, "{style:?} did not hit rival");
+            assert!(game.enemies[1].health().vitals().hp() < 200);
+            assert_eq!(game.player_health().vitals().hp(), hp);
+            assert_eq!(
+                game.player_status_effect_remaining(EnemyStatusEffect::Cripple),
+                0.0
+            );
+            for _ in 0..601 {
+                game.step(input(STEP, false, &[], None), collision).unwrap();
+            }
+            assert!(!game.enemies[0].amok.active());
+        }
     }
 
     #[test]

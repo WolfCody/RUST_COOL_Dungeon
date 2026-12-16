@@ -345,6 +345,7 @@ const SECRET_DOOR_OUTPUT_FLOATS: usize = SCANNER_OUTPUT_FLOATS + 1;
 const PROXIMITY_OUTPUT_FLOATS: usize = SECRET_DOOR_OUTPUT_FLOATS + 1;
 const BLINDNESS_OUTPUT_FLOATS: usize = PROXIMITY_OUTPUT_FLOATS + 1;
 const POTION_OUTPUT_FLOATS: usize = BLINDNESS_OUTPUT_FLOATS + 5;
+const RAGE_OUTPUT_FLOATS: usize = POTION_OUTPUT_FLOATS + MAX_RENDERED_ENEMIES;
 
 fn nearby_secret_door(tiles: &[i32], width: usize, height: usize, pos: Vec2) -> Option<usize> {
     const SECRET_DOOR: i32 = 16; // Legacy campaign Terrain.SECRET_DOOR.
@@ -398,11 +399,12 @@ fn valid_output_len(len: usize) -> bool {
         || len == PROXIMITY_OUTPUT_FLOATS
         || len == BLINDNESS_OUTPUT_FLOATS
         || len == POTION_OUTPUT_FLOATS
+        || len == RAGE_OUTPUT_FLOATS
 }
 
-fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; POTION_OUTPUT_FLOATS - OUTPUT_FLOATS] {
+fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; RAGE_OUTPUT_FLOATS - OUTPUT_FLOATS] {
     use dungeon_fps::status_effects::StatusKind;
-    let mut tail = [0.0; POTION_OUTPUT_FLOATS - OUTPUT_FLOATS];
+    let mut tail = [0.0; RAGE_OUTPUT_FLOATS - OUTPUT_FLOATS];
     tail[..REALTIME_STATUS_FLOATS].copy_from_slice(&StatusKind::ALL.map(|kind| {
         session
             .runtime
@@ -457,11 +459,21 @@ fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; POTION_OUTPUT_FLOATS - 
         PotionTimer::Purity,
         PotionTimer::Confusion,
     ];
-    for (seconds, timer) in tail[BLINDNESS_OUTPUT_FLOATS - OUTPUT_FLOATS..]
+    for (seconds, timer) in tail
+        [BLINDNESS_OUTPUT_FLOATS - OUTPUT_FLOATS..POTION_OUTPUT_FLOATS - OUTPUT_FLOATS]
         .iter_mut()
         .zip(timers)
     {
         *seconds = session.runtime.potion_remaining(timer);
+    }
+    for (slot, enemy) in tail[POTION_OUTPUT_FLOATS - OUTPUT_FLOATS..]
+        .iter_mut()
+        .zip(session.runtime.enemies())
+    {
+        // Native campaign enemy IDs are stable 7 + enemyRefs index.
+        if let Some(id) = enemy.rival_killer_id() {
+            *slot = id.saturating_sub(6) as f32;
+        }
     }
     tail
 }

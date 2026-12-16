@@ -1663,6 +1663,12 @@ public final class RustFpsScene extends PixelScene {
                         + index * RustFpsBridge.ENEMY_DATA_STRIDE;
                 int restoredMobHp = Math.max(0, Math.min(mob.HT,
                         Math.round(state[base + 2])));
+                int rivalKillerSlot = (int) state[RustFpsBridge.RAGE_KILLER_START + index] - 1;
+                boolean rivalKill = rivalKillerSlot >= 0;
+                Object deathSource = !rivalKill ? hero
+                        : rivalKillerSlot < originalMobs.length && originalMobs[rivalKillerSlot] != null
+                        ? originalMobs[rivalKillerSlot]
+                        : com.shatteredpixel.shatteredpixeldungeon.items.scrolls.ScrollOfRage.class;
                 if (mob instanceof Tengu && prison != null && mob == prison.fpsTengu()) {
                     int mobCell = nearestCampaignWalkableCell(state[base], state[base + 1]);
                     if (mobCell >= 0) mob.pos = mobCell;
@@ -1705,8 +1711,8 @@ public final class RustFpsScene extends PixelScene {
                     int damage = mob.HP - restoredMobHp;
                     if (damage > 0) {
                         if (mob instanceof Goo && !Dungeon.level.locked) mob.notice();
-                        mob.damage(damage, hero);
-                        if (!mob.isAlive() && !Dungeon.level.mobs.contains(mob)) {
+                        mob.damage(damage, deathSource);
+                        if (!rivalKill && !mob.isAlive() && !Dungeon.level.mobs.contains(mob)) {
                             dropFpsSalvageGold(mob, oldCell >= 0 ? oldCell : mob.pos);
                         }
                         campaignContentChanged = true;
@@ -1716,9 +1722,9 @@ public final class RustFpsScene extends PixelScene {
                 if (state[base + 3] < 0.5f || restoredMobHp <= 0) {
                     int deathCell = mob.pos;
                     mob.HP = 0;
-                    mob.die(hero);
+                    mob.die(deathSource);
                     // A life-linked Ghoul is only downed; it can still revive.
-                    if (!(mob instanceof Ghoul) || !mob.isAlive()) {
+                    if (!rivalKill && (!(mob instanceof Ghoul) || !mob.isAlive())) {
                         dropFpsSalvageGold(mob, deathCell);
                     }
                     campaignContentChanged = true;
