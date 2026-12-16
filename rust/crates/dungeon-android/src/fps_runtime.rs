@@ -2918,8 +2918,7 @@ impl AndroidFpsSession {
                 // elevation. Hitscan occlusion must use the same ray as damage.
                 let mut shot_ray = self
                     .runtime
-                    .player_controller()
-                    .preview_aim_ray(fixed_delta, step_controls, collision)
+                    .preview_potion_aim_ray(fixed_delta, step_controls, collision)
                     .map_err(|error| error.to_string())?;
                 let muzzle_position = self.muzzle_position_for_aim(shot_ray)?;
                 // Aim and wall occlusion use the exact rendered bodycam camera

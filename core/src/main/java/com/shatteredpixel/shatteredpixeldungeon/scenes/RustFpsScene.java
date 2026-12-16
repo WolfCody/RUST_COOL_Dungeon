@@ -322,6 +322,7 @@ public final class RustFpsScene extends PixelScene {
     private int tacticalQuickSelection = -1;
     private boolean tacticalWheelOpen;
     private Potion pendingThrownPotion;
+    private final int[] purityImpactCells = new int[49];
     private boolean devConsoleOpen;
     private int devFamily = 1;
     private boolean devPreview;
@@ -3374,8 +3375,10 @@ public final class RustFpsScene extends PixelScene {
             float[] state = bridge.state();
             if (bridge.pollThrowSound()) {
                 if (pendingThrownPotion != null) {
-                    pendingThrownPotion.setKnown();
+                    if (bridge.potionImpactReveals()) pendingThrownPotion.setKnown();
                     pendingThrownPotion = null;
+                    int cells = bridge.pollPotionPurity(purityImpactCells);
+                    FpsPotionCampaignReceipt.clearBlobs(Dungeon.level, purityImpactCells, cells);
                     Item.updateQuickslot();
                     showFpsHudFeedback("POTION SHATTERED");
                     com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.SHATTER);
@@ -3553,7 +3556,7 @@ public final class RustFpsScene extends PixelScene {
                 }
 
                 if (interactionRequested && Dungeon.hero.isAlive()
-                        && state[RustFpsBridge.LULLABY_SLEEP_SECONDS] == 0f
+                        && !playerAsleep()
                         && state[RustFpsBridge.PLAYER_GROUNDED] > 0.5f) {
                     FpsInteractionTarget target = currentInteractionTarget(state);
                     if (target != null && performFpsInteraction(target)) {

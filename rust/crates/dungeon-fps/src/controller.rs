@@ -963,7 +963,9 @@ impl PlayerController {
         let body_height = self.config.eye_height + 0.25;
         if levitating {
             let radius = self.config.collision_radius;
-            let allow_chasm = collision.chasm_tiles.is_some();
+            let allow_chasm = self
+                .airborne
+                .map_or(collision.chasm_tiles.is_some(), |air| air.allow_chasm);
             let supporting = collision.landing_floor(self.position);
             let base = supporting.unwrap_or_else(|| {
                 self.airborne

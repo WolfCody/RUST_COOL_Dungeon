@@ -530,6 +530,10 @@ public final class RustFpsBridge implements AutoCloseable {
     }
 
     private boolean throwVisible;
+    private boolean potionFieldVisible;
+    private boolean potionImpactReveals;
+    public boolean potionImpactReveals() { return potionImpactReveals; }
+    public boolean sceneFxVisible() { return throwVisible || potionFieldVisible; }
     public boolean throwVisible() { return throwVisible; }
 
     public int throwAllowance(boolean claimed) {
@@ -555,11 +559,20 @@ public final class RustFpsBridge implements AutoCloseable {
     }
 
     public boolean pollThrowSound() {
-        if (!throwVisible) return false;
+        if (!sceneFxVisible()) return false;
         int status = nativeThrowStatus(handle);
         throwVisible = (status & 1) != 0;
+        potionFieldVisible = (status & 4) != 0;
+        potionImpactReveals = (status & 8) != 0;
         return (status & 2) != 0;
     }
+
+    public int pollPotionPurity(int[] cells) {
+        requireOpen();
+        return nativePollPotionPurity(handle, cells);
+    }
+
+    private static native int nativePollPotionPurity(long handle, int[] cells);
 
     public boolean shelfOverlay(boolean reset, int[] cells) {
         requireOpen();

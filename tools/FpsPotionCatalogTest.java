@@ -5,6 +5,9 @@ import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.Potion;
+import com.shatteredpixel.shatteredpixeldungeon.items.potions.PotionOfPurity;
+import com.shatteredpixel.shatteredpixeldungeon.items.potions.PotionOfParalyticGas;
+import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.Scroll;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.PotionOfStrength;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.PotionOfExperience;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.PotionOfMindVision;
@@ -85,7 +88,25 @@ public final class FpsPotionCatalogTest {
             check(bridge.state()[RustFpsBridge.POTION_VISION_SECONDS] > 0f, "vision HUD timer missing");
             check(bridge.realtimeStatus().length == RustFpsBridge.REALTIME_STATUS_WORDS,
                     "extended save packet missing");
+            int previousThrow = 0;
+            for (Potion vial : new Potion[]{new PotionOfParalyticGas(), new PotionOfPurity()}) {
+                int flight = bridge.reservePotionThrow(Potion.fpsMapping(), Scroll.fpsMapping(),
+                        vial.fpsAppearance(), 1);
+                check(flight > previousThrow && bridge.confirmThrow(flight, true),
+                        "throw did not reserve a fresh flight");
+                previousThrow = flight;
+                boolean impact = false;
+                for (int ticks = 0; ticks < 75 && !impact; ticks++) {
+                    step(bridge);
+                    impact = bridge.pollThrowSound();
+                }
+                check(impact && !bridge.throwVisible() && bridge.sceneFxVisible(), "field blocked the next throw");
+            }
+            check(bridge.potionImpactReveals(), "purity impact should reveal the bottle");
+            int[] cells = new int[49];
+            check(bridge.pollPotionPurity(cells) > 0 && bridge.pollPotionPurity(cells) == 0,
+                    "purity callback wasn't delivered exactly once");
         }
-        System.out.println("FPS potion JNI: strength, experience and mind vision receipts OK");
+        System.out.println("FPS potion JNI: strength, experience, mind vision, gas and purity receipts OK");
     }
 }

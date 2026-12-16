@@ -897,7 +897,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
             float worldFlash = flash;
             Vector3 worldLight = flashPosition;
-            if (!inCabin && bridge.throwVisible() && vehicleFrame == null) {
+            if (!inCabin && bridge.sceneFxVisible() && vehicleFrame == null) {
                 prepareSceneFx(bridge);
                 if (sceneFx[4] > 0f && sceneFx[5] == 0f) {
                     worldLight = pulseCenter.set(sceneFx[0], sceneFx[1], sceneFx[2]);
@@ -916,7 +916,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             }
             drawWorldMesh(enemyMesh, enemyVertexCount, worldCamera, worldLight, worldFlash,
                     flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f);
-            if (!inCabin && bridge.throwVisible() && vehicleFrame == null) {
+            if (!inCabin && bridge.sceneFxVisible() && vehicleFrame == null) {
                 drawThrowable(flashlightIntensity);
             }
             drawRatBillboards(gl, flashlightPosition, flashlightDirection, flashlightIntensity);

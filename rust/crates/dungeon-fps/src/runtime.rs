@@ -688,6 +688,34 @@ impl FpsRuntime {
         (self.scanner_remaining as f32).max(self.potion_remaining(PotionTimer::MindVision))
     }
 
+    /// Keep the renderer's pre-shot query on the same potion-transformed
+    /// controller path as the real movement step.
+    pub fn preview_potion_aim_ray(
+        &self,
+        delta: f32,
+        mut controls: ControlInput,
+        collision: GridCollision<'_>,
+    ) -> Result<AimRay, ControllerError> {
+        let mut player = self.player;
+        self.apply_confusion(&mut controls, delta);
+        player.update_with_levitation(
+            delta,
+            controls,
+            collision,
+            self.player_health.status_effects().movement_multiplier(),
+            self.potion_remaining(PotionTimer::Levitation) > delta,
+        )?;
+        player.aim_ray()
+    }
+
+    fn apply_confusion(&self, controls: &mut ControlInput, time_offset: f32) {
+        if self.potion_remaining(PotionTimer::Confusion) > time_offset {
+            let forward = controls.move_forward;
+            controls.move_forward = -controls.move_right;
+            controls.move_right = forward;
+        }
+    }
+
     pub fn potion_remaining(&self, timer: PotionTimer) -> f32 {
         self.potion_timers[timer as usize] as f32
     }
@@ -1566,22 +1594,35 @@ impl FpsRuntime {
         player_affected: bool,
         mut enemy_affected: impl FnMut(Vec3) -> bool,
     ) -> Result<(), StatusError> {
-        let (kind, duration, potency) = impact.status();
+        let Some(effect) = impact.field_effect() else {
+            return Ok(());
+        };
         let source = self.player_id();
         if player_affected
             && self.player_health.vitals().is_alive()
             && self.potion_remaining(PotionTimer::Purity) <= 0.0
         {
-            self.player_health
-                .status_effects_mut()
-                .apply(kind, duration, potency, source)?;
+            match effect {
+                DrinkEffect::Status(kind, duration, potency) => self
+                    .player_health
+                    .status_effects_mut()
+                    .apply(kind, duration, potency, source)?,
+                DrinkEffect::Timer(timer, duration) => self.apply_potion_timer(timer, duration),
+                _ => {}
+            }
         }
         for enemy in &mut self.enemies {
             if enemy.health.vitals().is_alive() && enemy_affected(enemy.hitbox().center) {
-                enemy
-                    .health
-                    .status_effects_mut()
-                    .apply(kind, duration, potency, source)?;
+                match effect {
+                    DrinkEffect::Status(kind, duration, potency) => enemy
+                        .health
+                        .status_effects_mut()
+                        .apply(kind, duration, potency, source)?,
+                    DrinkEffect::Timer(timer, duration) => enemy
+                        .brain
+                        .apply_potion_control(timer == PotionTimer::Paralysis, duration),
+                    _ => {}
+                }
             }
         }
         Ok(())
@@ -1784,11 +1825,7 @@ impl FpsRuntime {
         let movement_multiplier = movement_multiplier * self.stamina.movement_multiplier();
         controls.move_forward *= movement_multiplier;
         controls.move_right *= movement_multiplier;
-        if self.potion_remaining(PotionTimer::Confusion) > 0.0 {
-            let forward = controls.move_forward;
-            controls.move_forward = -controls.move_right;
-            controls.move_right = forward;
-        }
+        self.apply_confusion(&mut controls, 0.0);
         let levitating = self.potion_remaining(PotionTimer::Levitation) > 0.0;
         self.player
             .update_with_levitation(
@@ -2099,6 +2136,7 @@ impl FpsRuntime {
         for (index, enemy) in self.enemies.iter().enumerate() {
             if player_invisible
                 || enemy.brain.asleep()
+                || enemy.brain.potion_disoriented()
                 || !enemy.health.vitals().is_alive()
                 || !sense_for_enemy(input.enemy_senses, index, enemy.id()).player_visible
                 || !within_blind_sight(
@@ -3440,6 +3478,34 @@ mod tests {
             .restore_player_effect_snapshot(&saved[..22])
             .unwrap();
         assert_eq!(restored.potion_remaining(PotionTimer::Purity), 0.0);
+    }
+
+    #[test]
+    fn gas_controls_only_targets_in_the_field_and_paralysis_expires() {
+        use crate::consumable::PotionImpact;
+        let mut game = runtime(Vec2::new(18.0, 18.0));
+        game.apply_potion_area(PotionImpact::Confusion, false, |_| true)
+            .unwrap();
+        assert!(game.enemies[0].brain.potion_disoriented());
+        assert_eq!(game.potion_remaining(PotionTimer::Confusion), 0.0);
+        game.apply_potion_area(PotionImpact::Paralysis, true, |_| false)
+            .unwrap();
+        assert!(game.incapacitated());
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let start = game.player_controller().position();
+        for _ in 0..120 {
+            let mut step = input(STEP, true, &[], None);
+            step.controls.move_forward = 1.0;
+            let frame = game.step(step, collision).unwrap();
+            assert!(frame.weapon.shot.is_none());
+            assert_eq!(game.player_controller().position(), start);
+        }
+        for _ in 0..250 {
+            game.step(input(STEP, false, &[], None), collision).unwrap();
+        }
+        assert!(!game.incapacitated());
+        assert!(!game.enemies[0].brain.potion_disoriented());
     }
 
     #[test]

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Repeat tactical healing through scene and native campaign entry. JDK 17+, cargo, LibGDX headless/desktop dependencies and org.json.
+# Standard potion campaign progression and throw receipts through the production JNI.
 set -euo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo"

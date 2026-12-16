@@ -11,12 +11,26 @@ struct PotionFlight {
     impact: PotionImpact,
 }
 
+const MAX_POTION_FIELDS: usize = 4;
+const PURITY_CELL_CAPACITY: usize = 49;
+const POTION_AFFECT_PERIOD: u16 = 30;
+
+#[derive(Clone, Copy)]
+struct PotionField {
+    origin: Vec3,
+    impact: PotionImpact,
+    ticks: u16,
+}
+
 #[derive(Default)]
 pub(super) struct Expedition {
     lift: Option<CampaignRide>,
     item: dungeon_fps::throwable::Throwable,
     potion: Option<PotionFlight>,
+    fields: [Option<PotionField>; MAX_POTION_FIELDS],
+    purity_cells: Vec<jint>,
     sound: bool,
+    identifies_potion: bool,
     pub(super) baseline: [[bool; 3]; 8],
     vertices: Vec<f32>,
 }
@@ -158,6 +172,27 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             }
         }
     }
+    if fx.lift.is_none() {
+        // Header type 1 suppresses grenade model/light while only a cloud lives.
+        if fx.vertices.is_empty() && fx.fields.iter().any(Option::is_some) {
+            fx.vertices.resize(12, 0.);
+            fx.vertices[5] = 1.;
+        }
+        for field in fx.fields.iter().flatten() {
+            let origin = field.origin;
+            if throwable::potion_cloud(
+                &mut fx.vertices,
+                [origin.x, origin.y, origin.z],
+                1.0 - f32::from(field.ticks) / f32::from(field.impact.area_ticks()),
+                field.impact.radius(),
+                field.impact.tint(),
+            )
+            .is_err()
+            {
+                return 0;
+            }
+        }
+    }
     let n = fx.vertices.len();
     if n == 0
         || env
@@ -190,10 +225,8 @@ impl AndroidFpsSession {
         let Ok(aim) = player.aim_ray() else {
             return 0;
         };
-        let token = if let Some(potion) = potion {
-            self.expedition
-                .item
-                .reserve_with_pulse(count, aim, potion.impact.area_ticks())
+        let token = if potion.is_some() {
+            self.expedition.item.reserve_with_pulse(count, aim, 1)
         } else {
             self.expedition.item.reserve(count, aim)
         };
@@ -204,7 +237,7 @@ impl AndroidFpsSession {
     }
 
     pub(super) fn advance_throw(&mut self) -> Result<(), String> {
-        if !self.expedition.item.busy() {
+        if !self.expedition.item.busy() && self.expedition.fields.iter().all(Option::is_none) {
             return Ok(());
         }
         let trace = |ray: AimRay, len: f32| {
@@ -220,48 +253,52 @@ impl AndroidFpsSession {
             .unwrap_or(Some(0.))
         };
         let contact = self.expedition.item.tick(trace);
-        if let Some(potion) = self.expedition.potion {
-            let remaining = self.expedition.item.pulse_remaining();
-            if !self.expedition.item.busy() {
-                self.expedition.potion = None;
-                return Ok(());
+        for entry in &mut self.expedition.fields {
+            let Some(field) = entry.as_mut() else {
+                continue;
+            };
+            field.ticks -= 1;
+            if field.ticks == 0 {
+                *entry = None;
+                continue;
             }
-            // Re-evaluate moving actors at 4 Hz while the bounded field lives.
-            let origin = contact.or_else(|| {
-                (remaining > 0 && remaining % 30 == 0)
-                    .then(|| self.expedition.item.pose().map(|pose| pose.position))
-                    .flatten()
+            if field.ticks % POTION_AFFECT_PERIOD == 0 {
+                apply_field(&mut self.runtime, &self.height_field, *field, trace)?;
+            }
+        }
+        if let (Some(origin), Some(potion)) = (contact, self.expedition.potion) {
+            self.expedition.potion = None;
+            self.expedition.item.finish_contact();
+            self.expedition.sound = true;
+            self.expedition.identifies_potion = potion.impact != PotionImpact::Splash;
+            if potion.impact == PotionImpact::Purity {
+                self.expedition.purity_cells =
+                    purity_reach(&self.solid, self.width, self.height, origin);
+                for field in &mut self.expedition.fields {
+                    if field.is_some_and(|field| {
+                        field.impact != PotionImpact::Purity
+                            && field.impact != PotionImpact::Splash
+                            && field_reaches(origin, potion.impact.radius(), field.origin, trace)
+                    }) {
+                        *field = None;
+                    }
+                }
+            }
+            let field = PotionField {
+                origin,
+                impact: potion.impact,
+                ticks: potion.impact.area_ticks(),
+            };
+            apply_field(&mut self.runtime, &self.height_field, field, trace)?;
+            let slots = &mut self.expedition.fields;
+            let slot = slots.iter().position(Option::is_none).unwrap_or_else(|| {
+                slots
+                    .iter()
+                    .enumerate()
+                    .min_by_key(|(_, old)| old.map_or(0, |old| old.ticks))
+                    .map_or(0, |(index, _)| index)
             });
-            if contact.is_some() {
-                self.expedition.sound = true;
-            }
-            if let Some(origin) = origin {
-                let reaches = |target: Vec3| {
-                    let delta = Vec3::new(
-                        target.x - origin.x,
-                        target.y - origin.y,
-                        target.z - origin.z,
-                    );
-                    let length = delta.length();
-                    length <= potion.impact.radius()
-                        && (length < 0.001
-                            || delta.normalized().is_ok_and(|direction| {
-                                trace(AimRay { origin, direction }, length).is_none()
-                            }))
-                };
-                let player = self.runtime.player_controller();
-                let pos = player.position();
-                let player_hit = reaches(Vec3::new(pos.x, pos.y, player.floor_height() + 0.65));
-                self.runtime
-                    .apply_potion_area(potion.impact, player_hit, |mut target| {
-                        let Some(ground) = self.height_field.floor_at(target.x, target.y) else {
-                            return false;
-                        };
-                        target.z += ground.height;
-                        reaches(target)
-                    })
-                    .map_err(|error| format!("{error:?}"))?;
-            }
+            slots[slot] = Some(field);
             return Ok(());
         }
         let Some(origin) = contact else {
@@ -295,6 +332,109 @@ impl AndroidFpsSession {
         self.pulse_shelves(origin);
         Ok(())
     }
+}
+
+fn field_reaches(
+    origin: Vec3,
+    radius: f32,
+    target: Vec3,
+    trace: impl Fn(AimRay, f32) -> Option<f32>,
+) -> bool {
+    let delta = Vec3::new(
+        target.x - origin.x,
+        target.y - origin.y,
+        target.z - origin.z,
+    );
+    let length = delta.length();
+    length <= radius
+        && (length < 0.001
+            || delta
+                .normalized()
+                .is_ok_and(|direction| trace(AimRay { origin, direction }, length).is_none()))
+}
+
+fn apply_field(
+    runtime: &mut FpsRuntime,
+    height_field: &HeightField,
+    field: PotionField,
+    trace: impl Fn(AimRay, f32) -> Option<f32> + Copy,
+) -> Result<(), String> {
+    let player = runtime.player_controller();
+    let pos = player.position();
+    let player_hit = field_reaches(
+        field.origin,
+        field.impact.radius(),
+        Vec3::new(pos.x, pos.y, player.floor_height() + 0.65),
+        trace,
+    );
+    runtime
+        .apply_potion_area(field.impact, player_hit, |mut target| {
+            let Some(ground) = height_field.floor_at(target.x, target.y) else {
+                return false;
+            };
+            target.z += ground.height;
+            field_reaches(field.origin, field.impact.radius(), target, trace)
+        })
+        .map_err(|error| format!("{error:?}"))
+}
+
+/// A bounded, wall-aware packet of legacy cloud cells for the campaign adapter.
+fn purity_reach(solid: &[bool], width: usize, height: usize, origin: Vec3) -> Vec<jint> {
+    let x = origin.x.floor() as i32;
+    let y = origin.y.floor() as i32;
+    let cell = |x: i32, y: i32| {
+        if x < 0 || y < 0 || x as usize >= width || y as usize >= height {
+            return None;
+        }
+        let cell = y as usize * width + x as usize;
+        (solid.get(cell) == Some(&false)).then_some(cell as jint)
+    };
+    let Some(start) = cell(x, y) else {
+        return Vec::new();
+    };
+    let mut cells = Vec::with_capacity(PURITY_CELL_CAPACITY);
+    cells.push(start);
+    let mut queue = [(0_i32, 0_i32, 0_u8); PURITY_CELL_CAPACITY];
+    queue[0] = (x, y, 0);
+    let mut i = 0;
+    while i < cells.len() {
+        let (x, y, depth) = queue[i];
+        i += 1;
+        if depth >= 3 {
+            continue;
+        }
+        for (nx, ny) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)] {
+            if let Some(next) = cell(nx, ny).filter(|next| !cells.contains(next)) {
+                queue[cells.len()] = (nx, ny, depth + 1);
+                cells.push(next);
+            }
+        }
+    }
+    cells
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativePollPotionPurity(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    cells: JIntArray<'_>,
+) -> jint {
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return 0;
+    };
+    let waiting = &mut session.expedition.purity_cells;
+    let count = waiting.len() as jint;
+    if count == 0
+        || env.get_array_length(&cells).map_or(true, |len| len < count)
+        || env.set_int_array_region(&cells, 0, waiting).is_err()
+    {
+        return 0;
+    }
+    waiting.clear();
+    count
 }
 
 #[allow(unsafe_code)]
@@ -378,7 +518,10 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
 ) -> jint {
     let mut guard = sessions();
     get_session_mut(&mut guard, handle).map_or(0, |s| {
-        i32::from(s.expedition.item.busy()) | (i32::from(mem::take(&mut s.expedition.sound)) << 1)
+        i32::from(s.expedition.item.busy())
+            | (i32::from(mem::take(&mut s.expedition.sound)) << 1)
+            | (i32::from(s.expedition.fields.iter().any(Option::is_some)) << 2)
+            | (i32::from(mem::take(&mut s.expedition.identifies_potion)) << 3)
     })
 }
 
@@ -583,6 +726,71 @@ mod tests {
                 assert_eq!(s.runtime.weapon().magazine(), initial);
             }
         }
+    }
+
+    #[test]
+    fn potion_clouds_allow_next_throw_and_purity_clears_overlapping_fields() {
+        let mut s = test_session();
+        let throw_at_same_target = |s: &mut AndroidFpsSession, impact| {
+            let token = s.reserve_payload(
+                1,
+                Some(PotionFlight {
+                    appearance: 0,
+                    impact,
+                }),
+            );
+            assert!(token > 0);
+            assert!(s.expedition.item.confirm(token, true));
+            for _ in 0..240 {
+                s.advance_throw().unwrap();
+                if mem::take(&mut s.expedition.sound) {
+                    assert!(!s.expedition.item.busy());
+                    return token;
+                }
+            }
+            panic!("no contact");
+        };
+        let first = throw_at_same_target(&mut s, PotionImpact::Toxic);
+        assert!(s
+            .expedition
+            .fields
+            .iter()
+            .flatten()
+            .any(|f| f.impact == PotionImpact::Toxic));
+        let second = throw_at_same_target(&mut s, PotionImpact::Paralysis);
+        assert!(second > first);
+        assert!(s
+            .expedition
+            .fields
+            .iter()
+            .flatten()
+            .any(|f| f.impact == PotionImpact::Toxic));
+        assert!(s
+            .expedition
+            .fields
+            .iter()
+            .flatten()
+            .any(|f| f.impact == PotionImpact::Paralysis));
+        let third = throw_at_same_target(&mut s, PotionImpact::Purity);
+        assert!(third > second);
+        assert_eq!(s.expedition.fields.iter().flatten().count(), 1);
+        assert_eq!(
+            s.expedition.fields.iter().flatten().next().unwrap().impact,
+            PotionImpact::Purity
+        );
+        assert!(!s.expedition.purity_cells.is_empty());
+    }
+
+    #[test]
+    fn purity_cells_are_bounded_and_do_not_reach_through_walls() {
+        let mut solid = [false; 49];
+        for i in 0..7 {
+            solid[i * 7 + 3] = true;
+        }
+        let cells = purity_reach(&solid, 7, 7, Vec3::new(2.5, 3.5, 0.1));
+        assert!(cells.contains(&23));
+        assert!(cells.iter().all(|cell| cell % 7 < 3) && cells.len() <= PURITY_CELL_CAPACITY);
+        assert!(purity_reach(&solid, 7, 7, Vec3::new(3.5, 3.5, 0.1)).is_empty());
     }
 
     #[test]
