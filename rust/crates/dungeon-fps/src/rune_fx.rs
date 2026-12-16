@@ -2,7 +2,7 @@
 //! No GPU, JNI, wall clock, allocation or gameplay damage belongs here.
 
 pub const PAPER_WIDTH: usize = 15;
-pub const PAPER_HEIGHT: usize = 9;
+pub const PAPER_HEIGHT: usize = 14;
 pub const PAPER_CELLS: usize = PAPER_WIDTH * PAPER_HEIGHT;
 pub const MAX_ASH: usize = 24;
 const IGNITE: f64 = 0.10;
@@ -10,14 +10,22 @@ const CAST: f64 = 0.25;
 const BURN_END: f64 = 0.45;
 const END: f64 = 1.10;
 
-// Original abstract glyphs. Three are selected per scroll by its seed.
-const GLYPHS: [[u8; 7]; 6] = [
-    [4, 10, 17, 31, 17, 10, 4],
-    [17, 10, 4, 14, 4, 10, 17],
-    [4, 4, 14, 21, 14, 4, 4],
-    [31, 4, 4, 14, 4, 4, 31],
-    [17, 25, 21, 19, 21, 25, 17],
-    [14, 17, 4, 10, 4, 17, 14],
+// Extracted from sprites/items.png (blob f30c6d13d718758cbdb9b09b8099eccf997a5434), ordinary
+// scroll row, in ItemSpriteSheet label order. Bits are opaque dark ink pixels.
+// The mask stays aligned to the sprite even when identities are randomized.
+const ATLAS_RUNE_MASKS: [[u16; PAPER_HEIGHT]; 12] = [
+    [0, 0, 0, 0, 288, 288, 160, 64, 64, 64, 0, 0, 0, 0],
+    [0, 0, 0, 0, 288, 96, 672, 768, 576, 64, 0, 0, 0, 0],
+    [0, 0, 0, 0, 192, 320, 64, 128, 128, 128, 0, 0, 0, 0],
+    [0, 0, 0, 0, 496, 272, 528, 544, 992, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 272, 160, 192, 448, 992, 864, 0, 0, 0, 0],
+    [0, 0, 0, 0, 160, 288, 160, 320, 832, 576, 0, 0, 0, 0],
+    [0, 0, 0, 0, 64, 64, 64, 128, 128, 128, 0, 0, 0, 0],
+    [0, 0, 0, 0, 336, 224, 64, 128, 128, 128, 0, 0, 0, 0],
+    [0, 0, 0, 0, 80, 96, 64, 896, 896, 128, 0, 0, 0, 0],
+    [0, 0, 0, 0, 416, 96, 800, 448, 64, 64, 0, 0, 0, 0],
+    [0, 0, 0, 0, 160, 272, 160, 192, 992, 864, 0, 0, 0, 0],
+    [0, 0, 0, 0, 224, 336, 64, 128, 128, 128, 0, 0, 0, 0],
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,6 +77,7 @@ pub struct RuneFx {
     seed: u64,
     tint: RuneTint,
     elapsed: f64,
+    appearance: u8,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,7 +89,18 @@ impl RuneFx {
             seed,
             tint,
             elapsed: 0.0,
+            appearance: (seed % 12) as u8,
         }
+    }
+
+    /// Use the campaign's actual appearance, never the secret scroll identity.
+    pub const fn with_appearance(mut self, label: u8) -> Self {
+        self.appearance = label % 12;
+        self
+    }
+
+    pub const fn appearance(self) -> u8 {
+        self.appearance
     }
 
     pub const fn tint(self) -> RuneTint {
@@ -123,11 +143,7 @@ impl RuneFx {
     }
 
     fn glyph(self, x: usize, y: usize) -> bool {
-        if y == 0 || y >= PAPER_HEIGHT - 1 {
-            return false;
-        }
-        let glyph_index = (mix(self.seed ^ (x / 5) as u64) % GLYPHS.len() as u64) as usize;
-        GLYPHS[glyph_index][y - 1] & (1 << (4 - x % 5)) != 0
+        ATLAS_RUNE_MASKS[self.appearance as usize][y] & (1 << x) != 0
     }
 
     /// A bounded paper-grid snapshot. Burn fronts begin at rune strokes and
@@ -169,7 +185,8 @@ impl RuneFx {
             let jitter = unit(self.seed ^ index as u64);
             let threshold = 0.04 + 0.70 * (distance / 5.0).min(1.0) + 0.12 * jitter;
             let alpha = 1.0 - ((burn - threshold) / 0.12).clamp(0.0, 1.0);
-            let scan = (x as f32 + jitter) / PAPER_WIDTH as f32;
+            // Finish the scan before combustion so even the last stroke glows.
+            let scan = 0.72 * (x as f32 + jitter) / PAPER_WIDTH as f32;
             let glow = if glyphs[index] {
                 ((ignition - scan) * 5.0).clamp(0.0, 1.0) * alpha
             } else {
@@ -240,6 +257,34 @@ mod tests {
         assert!(!fx.advance(10.0).unwrap());
         assert_eq!(fx.phase(), RunePhase::Finished);
         assert!(!fx.advance(1.0).unwrap());
+    }
+
+    #[test]
+    fn all_original_scrolls_have_distinct_nonempty_ink_masks() {
+        for (index, mask) in ATLAS_RUNE_MASKS.iter().enumerate() {
+            assert!(mask.iter().any(|row| *row != 0));
+            assert!(mask.iter().all(|row| *row < (1 << PAPER_WIDTH)));
+            assert!(!ATLAS_RUNE_MASKS[..index].contains(mask));
+        }
+    }
+
+    #[test]
+    fn full_ignition_precedes_any_paper_loss() {
+        let mut fx = RuneFx::new(8, RuneTint::Gold).with_appearance(11);
+        assert_eq!(fx.appearance(), 11);
+        let mut cells = [RuneCell::default(); PAPER_CELLS];
+        fx.paper(&mut cells);
+        assert!(cells.iter().all(|cell| cell.rune_glow == 0.0));
+        assert!(fx.advance(0.25).unwrap());
+        fx.paper(&mut cells);
+        assert!(cells.iter().all(|cell| cell.paper_alpha == 1.0));
+        for (index, cell) in cells.iter().enumerate() {
+            if fx.glyph(index % PAPER_WIDTH, index / PAPER_WIDTH) {
+                assert_eq!(cell.rune_glow, 1.0);
+            } else {
+                assert_eq!(cell.rune_glow, 0.0);
+            }
+        }
     }
 
     #[test]

@@ -4,7 +4,7 @@
 use super::{ViewmodelError, GPU_VIEWMODEL_VERTEX_STRIDE};
 
 pub const PAPER_WIDTH: usize = 15;
-pub const PAPER_HEIGHT: usize = 9;
+pub const PAPER_HEIGHT: usize = 14;
 pub const PAPER_CELLS: usize = PAPER_WIDTH * PAPER_HEIGHT;
 pub const MAX_ASH: usize = 24;
 pub const EXTRA_TRIANGLES: usize = 2 * (PAPER_CELLS + MAX_ASH);
@@ -29,6 +29,8 @@ pub struct ScrollVisual {
     pub reach: f32,
     pub unfold: f32,
     pub tint: [f32; 3],
+    /// Original ordinary scroll appearance (atlas row 20, columns 1–12).
+    pub appearance: u8,
     pub paper: [PaperCell; PAPER_CELLS],
     pub ash: [Ash; MAX_ASH],
 }
@@ -36,7 +38,8 @@ pub struct ScrollVisual {
 impl ScrollVisual {
     pub(super) fn validate(&self) -> Result<(), ViewmodelError> {
         let unit = |value: f32| value.is_finite() && (0.0..=1.0).contains(&value);
-        if !unit(self.reach)
+        if self.appearance >= 12
+            || !unit(self.reach)
             || !unit(self.unfold)
             || !self.tint.iter().copied().all(unit)
             || self
@@ -81,9 +84,19 @@ impl ScrollVisual {
             let y = center[1] + height * 0.5 - (row + 1) as f32 * dy;
             let z = center[2] - width * 0.5 + col as f32 * dz;
             let heat = cell.glow.max(cell.heat);
-            let parchment = [0.74, 0.55, 0.31];
-            let color = core::array::from_fn(|i| parchment[i] * (1.0 - heat) + self.tint[i] * heat);
-            write_quad(output, triangles, [center[0], y, z], dy, dz, color);
+            write_quad(output, triangles, [center[0], y, z], dy, dz, self.tint);
+            // Each mesh cell samples one exact original pixel. Nearest atlas
+            // filtering and a center UV keep the rune mask and artwork aligned.
+            let uv = [
+                (f32::from(self.appearance) * 16.0 + col as f32 + 0.5) / 256.0,
+                (304.0 + row as f32 + 0.5) / 512.0,
+            ];
+            for i in 0..6 {
+                let start = (triangles * 3 + i) * GPU_VIEWMODEL_VERTEX_STRIDE;
+                output[start + 6..start + 8].copy_from_slice(&uv);
+                // Foreground material tag: .85..=.95 encodes emissive amount.
+                output[start + 11] = 0.85 + 0.10 * heat;
+            }
             triangles += 2;
         }
         for ash in &self.ash {
@@ -98,6 +111,9 @@ impl ScrollVisual {
             ];
             let color = self.tint.map(|value| value * ash.alpha);
             write_quad(output, triangles, p, ash.size, ash.size, color);
+            for i in 0..6 {
+                output[(triangles * 3 + i) * GPU_VIEWMODEL_VERTEX_STRIDE + 11] = 0.97;
+            }
             triangles += 2;
         }
         triangles
