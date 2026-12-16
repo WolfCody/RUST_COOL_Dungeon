@@ -82,13 +82,14 @@ pub fn hit(packet: &[f32; PACKET], x: f32, y: f32, hidden: bool) -> i32 {
 }
 
 pub fn valid_packet(packet: &[f32; PACKET]) -> bool {
-    (0.4..=3.5).contains(&packet[64]) && packet[..64].chunks_exact(4).all(|r| {
-        r.iter().all(|v| v.is_finite() && *v >= 0.0)
-            && r[2] > 0.0
-            && r[3] > 0.0
-            && r[0] + r[2] <= 1.000001
-            && r[1] + r[3] <= 1.000001
-    })
+    (0.4..=3.5).contains(&packet[64])
+        && packet[..64].chunks_exact(4).all(|r| {
+            r.iter().all(|v| v.is_finite() && *v >= 0.0)
+                && r[2] > 0.0
+                && r[3] > 0.0
+                && r[0] + r[2] <= 1.000001
+                && r[1] + r[3] <= 1.000001
+        })
 }
 
 fn action(id: i32) -> u64 {
@@ -248,7 +249,13 @@ pub fn raster(
         row[..width * 4].copy_from_slice(&out[start..start + width * 4]);
         for x in 0..width {
             let u = (x as f32 + 0.5) / width as f32;
-            let shift = if u < 0.25 { -1 } else if u > 0.75 { 1 } else { 0 };
+            let shift = if u < 0.25 {
+                -1
+            } else if u > 0.75 {
+                1
+            } else {
+                0
+            };
             let red_x = (x as i32 + shift).clamp(0, width as i32 - 1) as usize;
             let blue_x = (x as i32 - shift).clamp(0, width as i32 - 1) as usize;
             let mut rgb = [
