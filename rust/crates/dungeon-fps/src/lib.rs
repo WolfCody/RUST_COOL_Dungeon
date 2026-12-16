@@ -9,6 +9,7 @@ pub mod aim_stability;
 pub mod clock;
 pub mod combat;
 pub mod combat_adrenaline;
+pub mod consumable;
 pub mod controller;
 pub mod enemy;
 pub mod enemy_alert;
