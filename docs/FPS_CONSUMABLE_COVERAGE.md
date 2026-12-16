@@ -40,7 +40,13 @@ The Rust hands state owns the cast marker and the single-use receipt. Gear
 and hero mutations are applied by the owner of those saved objects only after
 the marker. Fixed-step 3D save state accepts older effect snapshots. Both
 blades lower for the consumable animation without changing the active slot.
-Tests cover the host/native boundary but do not replace Android playtesting.
+For a repeatable host run, use `bash tools/test_fps_consumables.sh`. Its
+catalog matrix walks all 12 ordinary potions and all 12 ordinary scrolls
+through the Java scene and Rust JNI, checking the animation marker, the exact
+debit and identification. The dedicated upgrade regression also checks
+equipped armor, wands, rings, canceled or removed stacks, and a real save
+round-trip. Specific effect suites cover behavior beyond the catalog smoke
+test. These checks do not replace Android playtesting.
 
 ## Direct exotic catalog
 
