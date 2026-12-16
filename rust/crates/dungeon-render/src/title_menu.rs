@@ -105,12 +105,7 @@ pub fn welcome_layout(view: [f32; 6], changes: bool) -> Option<[f32; PACKET]> {
     }
     for (dst, [x, y, rw, rh]) in out[..64].chunks_exact_mut(4).zip(boxes) {
         if rw > 0.0 && rh > 0.0 {
-            dst.copy_from_slice(&[
-                (l + x * sw) / w,
-                (t + y * sh) / h,
-                rw * sw / w,
-                rh * sh / h,
-            ]);
+            dst.copy_from_slice(&[(l + x * sw) / w, (t + y * sh) / h, rw * sw / w, rh * sh / h]);
         }
     }
     out[64] = -out[64];
@@ -433,11 +428,18 @@ mod tests {
                 let count = if changes { 3 } else { 2 };
                 for i in 0..count {
                     let a = &p[i * 4..i * 4 + 4];
-                    assert_eq!(hit(&p, a[0] + a[2] / 2.0, a[1] + a[3] / 2.0, false), i as i32);
+                    assert_eq!(
+                        hit(&p, a[0] + a[2] / 2.0, a[1] + a[3] / 2.0, false),
+                        i as i32
+                    );
                     assert!(a[1] >= p[57] + p[59]);
                     for b in p.chunks_exact(4).take(count).skip(i + 1) {
-                        assert!(a[0] + a[2] <= b[0] || b[0] + b[2] <= a[0]
-                            || a[1] + a[3] <= b[1] || b[1] + b[3] <= a[1]);
+                        assert!(
+                            a[0] + a[2] <= b[0]
+                                || b[0] + b[2] <= a[0]
+                                || a[1] + a[3] <= b[1]
+                                || b[1] + b[3] <= a[1]
+                        );
                     }
                 }
                 assert_eq!(hit(&p, p[56] + p[58] / 2.0, p[57] + p[59] / 2.0, false), -1);

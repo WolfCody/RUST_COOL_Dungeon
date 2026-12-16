@@ -30,7 +30,10 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustT
         return 0;
     }
     let mut data = [0.0; 7];
-    if env.get_float_array_region(&input, 0, &mut data[..len as usize]).is_err() {
+    if env
+        .get_float_array_region(&input, 0, &mut data[..len as usize])
+        .is_err()
+    {
         return 0;
     }
     let view = [data[0], data[1], data[2], data[3], data[4], data[5]];
