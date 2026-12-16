@@ -907,14 +907,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
             drawWorldMesh(dungeonTorchMesh, dungeonTorchVertices, worldCamera, flashPosition, flash,
                     flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f);
             if (surfaceCarMesh != null) {
-                worldShader.begin();
-                try {
-                    setWorldUniforms(worldCamera, flashPosition, flash, flashlightPosition,
-                            flashlightDirection, flashlightIntensity, 0.075f, surfaceCarMatrix);
-                    surfaceCarMesh.render(worldShader, GL20.GL_TRIANGLES, 0, surfaceCarVertexCount);
-                } finally {
-                    worldShader.end();
-                }
+                worldShader.bind();
+                setWorldUniforms(worldCamera, flashPosition, flash, flashlightPosition,
+                        flashlightDirection, flashlightIntensity, 0.075f, surfaceCarMatrix);
+                surfaceCarMesh.render(worldShader, GL20.GL_TRIANGLES, 0, surfaceCarVertexCount);
             }
             drawWorldMesh(enemyMesh, enemyVertexCount, worldCamera, worldLight, worldFlash,
                     flashlightPosition, flashlightDirection, flashlightIntensity, 0.075f);
@@ -1001,14 +997,10 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 uploadVertices(throwModel, vertices, count);
             }
             throwTransform.setToTranslation(pulseCenter).rotate(Vector3.X, sceneFx[3]);
-            worldShader.begin();
-            try {
-                setWorldUniforms(worldCamera, pulseCenter, 0f, flashlightPosition,
-                        flashlightDirection, lamp, 0.075f, throwTransform);
-                throwModel.render(worldShader, GL20.GL_TRIANGLES);
-            } finally {
-                worldShader.end();
-            }
+            worldShader.bind();
+            setWorldUniforms(worldCamera, pulseCenter, 0f, flashlightPosition,
+                    flashlightDirection, lamp, 0.075f, throwTransform);
+            throwModel.render(worldShader, GL20.GL_TRIANGLES);
         }
         drawWorldMesh(sceneFxMesh, sceneFxFloats / STRIDE, worldCamera, pulseCenter,
                 sceneFx[5] == 0f ? Math.max(0f, sceneFx[4]) : 0f,
@@ -1354,7 +1346,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         if (itemSpriteVertexCount <= 0 && floatingItemSpriteVertexCount <= 0) return;
         boolean cullingWasEnabled = gl.glIsEnabled(GL30.GL_CULL_FACE);
         gl.glDisable(GL30.GL_CULL_FACE);
-        ratBillboardShader.begin();
+        ratBillboardShader.bind();
         try {
             ratBillboardShader.setUniformMatrix("u_projViewTrans", worldCamera.combined);
             ratBillboardShader.setUniformMatrix("u_view", worldCamera.view);
@@ -1390,7 +1382,6 @@ public final class FpsGpuRenderer implements AutoCloseable {
                         0, floatingItemSpriteVertexCount);
             }
         } finally {
-            ratBillboardShader.end();
             if (cullingWasEnabled) gl.glEnable(GL30.GL_CULL_FACE);
             gl.glDepthMask(true);
             gl.glDisable(GL30.GL_BLEND);
@@ -1411,40 +1402,36 @@ public final class FpsGpuRenderer implements AutoCloseable {
         if (mesh == null || vertexCount <= 0) {
             return;
         }
-        worldShader.begin();
-        try {
-            setWorldUniforms(camera, flashPosition, flash, lampPosition, lampDirection,
-                    lampIntensity, fogDensity, identityMatrix);
-            worldShader.setUniformf("u_redMoon", redMoon && mesh == worldMesh ? 1.0f : 0.0f);
-            worldShader.setUniformf("u_useTileAtlas", useTileAtlas ? 1.0f : 0.0f);
-            worldShader.setUniformi("u_tileAtlas", 0);
-            if (useTileAtlas) {
-                worldShader.setUniformi("u_groceryMask", groceryMask);
-                worldShader.setUniformf("u_liftHeight", liftHeight);
-                worldShader.setUniformf("u_gateClosed", gateClosed);
-                if (townLightmap != null) {
-                    worldShader.setUniformi("u_surfaceAtlas", 2);
-                    worldShader.setUniformi("u_gallery", 3);
-                    townAtlas.bind(2);
-                    townGallery.bind(3);
-                    townLightmap.bind(4);
-                }
-                worldShader.setUniformi("u_waterTexture", 1);
-                worldShader.setUniformf("u_waterUvScale",
-                        16.0f / waterTexture.getWidth(), 16.0f / waterTexture.getHeight());
-                // Global world coordinates keep neighbouring water cells seamless.
-                worldShader.setUniformf("u_waterOffset", (postTime * 0.10f) % 1.0f);
-                waterTexture.bind(1);
-                tileAtlas.bind(0);
+        worldShader.bind();
+        setWorldUniforms(camera, flashPosition, flash, lampPosition, lampDirection,
+                lampIntensity, fogDensity, identityMatrix);
+        worldShader.setUniformf("u_redMoon", redMoon && mesh == worldMesh ? 1.0f : 0.0f);
+        worldShader.setUniformf("u_useTileAtlas", useTileAtlas ? 1.0f : 0.0f);
+        worldShader.setUniformi("u_tileAtlas", 0);
+        if (useTileAtlas) {
+            worldShader.setUniformi("u_groceryMask", groceryMask);
+            worldShader.setUniformf("u_liftHeight", liftHeight);
+            worldShader.setUniformf("u_gateClosed", gateClosed);
+            if (townLightmap != null) {
+                worldShader.setUniformi("u_surfaceAtlas", 2);
+                worldShader.setUniformi("u_gallery", 3);
+                townAtlas.bind(2);
+                townGallery.bind(3);
+                townLightmap.bind(4);
             }
-            if (mesh == worldMesh) {
-                if (staticRanges > 1) drawStaticRanges(camera);
-                else submitStatic(0, vertexCount);
-            } else {
-                mesh.render(worldShader, GL20.GL_TRIANGLES, 0, vertexCount);
-            }
-        } finally {
-            worldShader.end();
+            worldShader.setUniformi("u_waterTexture", 1);
+            worldShader.setUniformf("u_waterUvScale",
+                    16.0f / waterTexture.getWidth(), 16.0f / waterTexture.getHeight());
+            // Global world coordinates keep neighbouring water cells seamless.
+            worldShader.setUniformf("u_waterOffset", (postTime * 0.10f) % 1.0f);
+            waterTexture.bind(1);
+            tileAtlas.bind(0);
+        }
+        if (mesh == worldMesh) {
+            if (staticRanges > 1) drawStaticRanges(camera);
+            else submitStatic(0, vertexCount);
+        } else {
+            mesh.render(worldShader, GL20.GL_TRIANGLES, 0, vertexCount);
         }
     }
 
@@ -1520,7 +1507,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
         boolean cullingWasEnabled = gl.glIsEnabled(GL30.GL_CULL_FACE);
         gl.glDisable(GL30.GL_CULL_FACE);
-        worldShader.begin();
+        worldShader.bind();
         try {
             for (int offset = 0; offset + RustFpsBridge.DOOR_PANEL_FLOAT_STRIDE <= panelData.length;
                  offset += RustFpsBridge.DOOR_PANEL_FLOAT_STRIDE) {
@@ -1557,7 +1544,6 @@ public final class FpsGpuRenderer implements AutoCloseable {
                 }
             }
         } finally {
-            worldShader.end();
             if (cullingWasEnabled) {
                 gl.glEnable(GL30.GL_CULL_FACE);
             }
@@ -1569,18 +1555,14 @@ public final class FpsGpuRenderer implements AutoCloseable {
         gl.glEnable(GL30.GL_CULL_FACE);
         gl.glCullFace(GL30.GL_BACK);
         gl.glFrontFace(GL30.GL_CCW);
-        jackShader.begin();
-        try {
-            atlas.bind(0);
-            jackShader.setUniformi("u_atlas", 0);
-            jackShader.setUniformMatrix("u_projViewTrans", weaponCamera.combined);
-            jackShader.setUniformMatrix("u_model", modelMatrix);
-            jackShader.setUniformMatrix4fv("u_joints[0]", vertices, paletteOffset,
-                    RustFpsBridge.GPU_VIEWMODEL_METADATA_FLOATS - 3);
-            weaponMesh.render(jackShader, GL20.GL_TRIANGLES, 0, vertexCount);
-        } finally {
-            jackShader.end();
-        }
+        jackShader.bind();
+        atlas.bind(0);
+        jackShader.setUniformi("u_atlas", 0);
+        jackShader.setUniformMatrix("u_projViewTrans", weaponCamera.combined);
+        jackShader.setUniformMatrix("u_model", modelMatrix);
+        jackShader.setUniformMatrix4fv("u_joints[0]", vertices, paletteOffset,
+                RustFpsBridge.GPU_VIEWMODEL_METADATA_FLOATS - 3);
+        weaponMesh.render(jackShader, GL20.GL_TRIANGLES, 0, vertexCount);
     }
 
     private void drawWeaponMesh(int vertexCount, Vector3 flashPosition, float flash,
@@ -1590,14 +1572,13 @@ public final class FpsGpuRenderer implements AutoCloseable {
         // Imported GLB nodes contain mixed winding. Keep depth testing, but
         // draw the close viewmodel double-sided so the rifle and paws stay solid.
         gl.glDisable(GL30.GL_CULL_FACE);
-        worldShader.begin();
+        worldShader.bind();
         try {
             setWorldUniforms(weaponCamera, flashPosition, flash, lampPosition, lampDirection,
                     lampIntensity, 0.0f, modelMatrix);
             itemTexture.bind(0);
             weaponMesh.render(worldShader, GL20.GL_TRIANGLES, 0, vertexCount);
         } finally {
-            worldShader.end();
             if (cullingWasEnabled) {
                 gl.glEnable(GL30.GL_CULL_FACE);
             }
@@ -1722,14 +1703,13 @@ public final class FpsGpuRenderer implements AutoCloseable {
         gl.glBlendFunc(GL30.GL_SRC_ALPHA, GL30.GL_ONE);
         gl.glDepthMask(false);
         gl.glDisable(GL30.GL_CULL_FACE);
-        beamShader.begin();
+        beamShader.bind();
         try {
             beamShader.setUniformMatrix("u_projViewTrans", worldCamera.combined);
             beamShader.setUniformf("u_intensity", 1.0f);
             flashlightBeamMesh.render(beamShader, GL20.GL_TRIANGLES,
                     0, floatCount / BEAM_VERTEX_STRIDE);
         } finally {
-            beamShader.end();
             gl.glDepthMask(true);
             gl.glDisable(GL30.GL_BLEND);
             if (cullingWasEnabled) {
@@ -1836,14 +1816,13 @@ public final class FpsGpuRenderer implements AutoCloseable {
         gl.glBlendFunc(GL30.GL_ONE, GL30.GL_ONE);
         gl.glDepthMask(false);
         gl.glDisable(GL30.GL_CULL_FACE);
-        beamShader.begin();
+        beamShader.bind();
         try {
             beamShader.setUniformMatrix("u_projViewTrans", worldCamera.combined);
             beamShader.setUniformf("u_intensity", 1.0f);
             flashlightBeamMesh.render(beamShader, GL20.GL_TRIANGLES, 0,
                     offset / BEAM_VERTEX_STRIDE);
         } finally {
-            beamShader.end();
             gl.glDepthMask(true);
             gl.glDisable(GL30.GL_BLEND);
             if (cullingWasEnabled) {
@@ -1955,14 +1934,13 @@ public final class FpsGpuRenderer implements AutoCloseable {
         gl.glBlendFunc(GL30.GL_SRC_ALPHA, GL30.GL_ONE_MINUS_SRC_ALPHA);
         gl.glDepthMask(false);
         gl.glDisable(GL30.GL_CULL_FACE);
-        beamShader.begin();
+        beamShader.bind();
         try {
             beamShader.setUniformMatrix("u_projViewTrans", worldCamera.combined);
             beamShader.setUniformf("u_intensity", 1.0f);
             flashlightBeamMesh.render(beamShader, GL20.GL_TRIANGLES, 0,
                     offset / BEAM_VERTEX_STRIDE);
         } finally {
-            beamShader.end();
             gl.glDepthMask(true);
             gl.glDisable(GL30.GL_BLEND);
             if (cullingWasEnabled) {
@@ -2032,14 +2010,13 @@ public final class FpsGpuRenderer implements AutoCloseable {
         gl.glBlendFunc(GL30.GL_ONE, GL30.GL_ONE);
         gl.glDepthMask(false);
         gl.glDisable(GL30.GL_CULL_FACE);
-        beamShader.begin();
+        beamShader.bind();
         try {
             beamShader.setUniformMatrix("u_projViewTrans", worldCamera.combined);
             beamShader.setUniformf("u_intensity", 1.0f);
             flashlightBeamMesh.render(beamShader, GL20.GL_TRIANGLES, 0,
                     offset / BEAM_VERTEX_STRIDE);
         } finally {
-            beamShader.end();
             gl.glDepthMask(true);
             gl.glDisable(GL30.GL_BLEND);
             if (cullingWasEnabled) {
@@ -2172,14 +2149,13 @@ public final class FpsGpuRenderer implements AutoCloseable {
         gl.glBlendFunc(GL30.GL_SRC_ALPHA, GL30.GL_ONE);
         gl.glDepthMask(false);
         gl.glDisable(GL30.GL_CULL_FACE);
-        flashShader.begin();
+        flashShader.bind();
         try {
             flashShader.setUniformMatrix("u_projViewTrans", weaponCamera.combined);
             flashShader.setUniformf("u_flashIntensity", intensity);
             flashShader.setUniformf("u_time", postTime);
             muzzleFlashMesh.render(flashShader, GL20.GL_TRIANGLES);
         } finally {
-            flashShader.end();
             gl.glDepthMask(true);
             gl.glDisable(GL30.GL_BLEND);
             if (cullingWasEnabled) {
@@ -2452,7 +2428,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
         boolean cullingWasEnabled = gl.glIsEnabled(GL30.GL_CULL_FACE);
         gl.glDisable(GL30.GL_CULL_FACE);
-        ratBillboardShader.begin();
+        ratBillboardShader.bind();
         try {
             ratBillboardShader.setUniformMatrix("u_projViewTrans", worldCamera.combined);
             ratBillboardShader.setUniformMatrix("u_view", worldCamera.view);
@@ -2478,7 +2454,6 @@ public final class FpsGpuRenderer implements AutoCloseable {
                         0, batch.vertexCount);
             }
         } finally {
-            ratBillboardShader.end();
             if (cullingWasEnabled) {
                 gl.glEnable(GL30.GL_CULL_FACE);
             }
@@ -2573,7 +2548,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         }
         boolean cullingWasEnabled = gl.glIsEnabled(GL30.GL_CULL_FACE);
         gl.glDisable(GL30.GL_CULL_FACE);
-        ratBillboardShader.begin();
+        ratBillboardShader.bind();
         try {
             ratBillboardShader.setUniformMatrix("u_projViewTrans", worldCamera.combined);
             ratBillboardShader.setUniformMatrix("u_view", worldCamera.view);
@@ -2607,7 +2582,6 @@ public final class FpsGpuRenderer implements AutoCloseable {
                         0, ratBillboardVertexCount);
             }
         } finally {
-            ratBillboardShader.end();
             if (cullingWasEnabled) {
                 gl.glEnable(GL30.GL_CULL_FACE);
             }
@@ -3343,35 +3317,31 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
         Texture sceneTexture = sceneBuffer.getColorBufferTexture();
         sceneTexture.bind(0);
-        postShader.begin();
-        try {
-            postShader.setUniformi("u_scene", 0);
-            postShader.setUniformf("u_resolution", (float)width, (float)height);
-            // Apply one radial bodycam lens to the complete world + weapon
-            // framebuffer. The native-resolution HUD is composed afterward.
-            postShader.setUniformf("u_lens",
-                    clamp(state[RustFpsBridge.LENS_DISTORTION], 0.0f, 0.48f));
-            postShader.setUniformf("u_chroma",
-                    clamp(state[RustFpsBridge.CHROMATIC_ABERRATION] * 0.30f, 0.0f, 0.055f));
-            postShader.setUniformf("u_vignette",
-                    clamp(state[RustFpsBridge.VIGNETTE] * 1.4f, 0.0f, 0.60f));
-            // A restrained red heartbeat appears only while the operator is
-            // critically wounded. It is a visual cue and never changes gameplay.
-            float criticalHealth = clamp((35.0f - Math.max(0.0f,
-                    state[RustFpsBridge.PLAYER_HP])) / 27.0f, 0.0f, 1.0f);
-            if (state[RustFpsBridge.PLAYER_ALIVE] < 0.5f) {
-                criticalHealth = 0.0f;
-            }
-            postShader.setUniformf("u_critical", criticalHealth);
-            postShader.setUniformf("u_grain",
-                    clamp(state[RustFpsBridge.SENSOR_GRAIN] * 0.85f, 0.0f, 0.12f));
-            postShader.setUniformf("u_scanlines",
-                    clamp(state[RustFpsBridge.SCANLINE_STRENGTH] * 0.60f, 0.0f, 0.08f));
-            postShader.setUniformf("u_time", postTime += Gdx.graphics.getDeltaTime());
-            fullscreenQuad.render(postShader, GL20.GL_TRIANGLES);
-        } finally {
-            postShader.end();
+        postShader.bind();
+        postShader.setUniformi("u_scene", 0);
+        postShader.setUniformf("u_resolution", (float)width, (float)height);
+        // Apply one radial bodycam lens to the complete world + weapon
+        // framebuffer. The native-resolution HUD is composed afterward.
+        postShader.setUniformf("u_lens",
+                clamp(state[RustFpsBridge.LENS_DISTORTION], 0.0f, 0.48f));
+        postShader.setUniformf("u_chroma",
+                clamp(state[RustFpsBridge.CHROMATIC_ABERRATION] * 0.30f, 0.0f, 0.055f));
+        postShader.setUniformf("u_vignette",
+                clamp(state[RustFpsBridge.VIGNETTE] * 1.4f, 0.0f, 0.60f));
+        // A restrained red heartbeat appears only while the operator is
+        // critically wounded. It is a visual cue and never changes gameplay.
+        float criticalHealth = clamp((35.0f - Math.max(0.0f,
+                state[RustFpsBridge.PLAYER_HP])) / 27.0f, 0.0f, 1.0f);
+        if (state[RustFpsBridge.PLAYER_ALIVE] < 0.5f) {
+            criticalHealth = 0.0f;
         }
+        postShader.setUniformf("u_critical", criticalHealth);
+        postShader.setUniformf("u_grain",
+                clamp(state[RustFpsBridge.SENSOR_GRAIN] * 0.85f, 0.0f, 0.12f));
+        postShader.setUniformf("u_scanlines",
+                clamp(state[RustFpsBridge.SCANLINE_STRENGTH] * 0.60f, 0.0f, 0.08f));
+        postShader.setUniformf("u_time", postTime += Gdx.graphics.getDeltaTime());
+        fullscreenQuad.render(postShader, GL20.GL_TRIANGLES);
     }
 
     private void ensureSceneBuffer(int width, int height) {

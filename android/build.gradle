@@ -15,9 +15,9 @@ def berserkHudPlaytest = providers.environmentVariable('GITHUB_HEAD_REF')
         .getOrElse(false)
 
 android {
-    namespace 'com.shatteredpixel.shatteredpixeldungeon.android'
+    namespace = 'com.shatteredpixel.shatteredpixeldungeon.android'
     compileSdk appAndroidCompileSDK
-    ndkVersion '27.2.12479018'
+    ndkVersion = '27.2.12479018'
     compileOptions.sourceCompatibility = compileOptions.targetCompatibility = appJavaCompatibility
 
     sourceSets.main.assets.srcDirs = [new File(project(':core').projectDir, "/src/main/assets")]
@@ -64,7 +64,7 @@ android {
             //This makes release APKs smaller and more efficient, but also makes debugging trickier
             //as the information produced in stack traces must be de-obfuscated.
             //See here: https://developer.android.com/studio/build/shrink-code#decode-stack-trace
-            shrinkResources true
+            shrinkResources = true
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
 
