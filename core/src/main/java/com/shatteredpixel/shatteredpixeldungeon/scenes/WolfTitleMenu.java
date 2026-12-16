@@ -6,6 +6,7 @@ import com.shatteredpixel.shatteredpixeldungeon.GamesInProgress;
 import com.shatteredpixel.shatteredpixeldungeon.ShatteredPixelDungeon;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Languages;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
+import com.shatteredpixel.shatteredpixeldungeon.ui.Icons;
 import com.shatteredpixel.shatteredpixeldungeon.ui.RenderedTextBlock;
 import com.shatteredpixel.shatteredpixeldungeon.ui.StyledButton;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustTitleBridge;
@@ -13,6 +14,7 @@ import com.shatteredpixel.shatteredpixeldungeon.windows.WndSettings;
 import com.shatteredpixel.shatteredpixeldungeon.windows.WndWolfLab;
 import com.watabou.gltextures.SmartTexture;
 import com.watabou.gltextures.TextureCache;
+import com.watabou.glwrap.Texture;
 import com.watabou.input.GameAction;
 import com.watabou.noosa.Camera;
 import com.watabou.noosa.Game;
@@ -26,6 +28,11 @@ import com.watabou.utils.RectF;
 /** Platform shell: existing scene actions, translated captions and one texture. */
 final class WolfTitleMenu extends Group {
     private static final int VIEW = 11;
+    private static final Icons[] ACTION_ICONS = {
+            Icons.ENTER, Icons.TARGET, Icons.RANKINGS, Icons.JOURNAL,
+            Icons.PREFS, Icons.CHANGES, Icons.INFO, Icons.ALCHEMY,
+            Icons.BADGES, Icons.EXIT, Icons.PLUS, null
+    };
     private final float[] packet;
     private final int width, height, rasterWidth, rasterHeight;
     private final byte[] pixels;
@@ -61,7 +68,7 @@ final class WolfTitleMenu extends Group {
         add(background);
         boolean saves = !GamesInProgress.checkAll().isEmpty();
         String[] captions = {
-                msg(saves ? "wolf_continue" : "enter"), "FPS MODE", msg("rankings"),
+                msg(saves ? "wolf_continue" : "enter"), msg("wolf_fps"), msg("rankings"),
                 msg("journal"), msg("settings"), msg("wolf_updates"), msg("about"), "LAB",
                 msg("wolf_badges"), msg("wolf_exit"), msg("wolf_new"), msg("wolf_view")
         };
@@ -85,11 +92,21 @@ final class WolfTitleMenu extends Group {
     private RenderedTextBlock label(int index, String value, int size, int color) {
         RenderedTextBlock block = PixelScene.renderTextBlock(value, size);
         int p = index * 4;
-        block.maxWidth(Math.max(1, (int)(packet[p+2] * width)));
+        fit(block, packet[p+2] * width, packet[p+3] * height);
         block.hardlight(color);
         block.setPos(packet[p] * width, packet[p+1] * height);
         add(block);
         return block;
+    }
+
+    // Keep large titles and long translations inside the Rust bounds without
+    // splitting a word or wrapping a button caption onto the next row.
+    private static void fit(RenderedTextBlock block, float width, float height) {
+        float zoom = 1f / Math.max(1, Math.round(PixelScene.defaultZoom * DeviceCompat.getRealPixelScaleX()));
+        block.zoom(zoom);
+        float factor = Math.min(Math.max(1f, width) / Math.max(1f, block.width()),
+                Math.max(1f, height) / Math.max(1f, block.height()));
+        if (factor < 1f) block.zoom(zoom * factor);
     }
 
     private int target() {
@@ -108,6 +125,10 @@ final class WolfTitleMenu extends Group {
             buffer.clear();
             buffer.put(pixels);
             buffer.position(0);
+            // Incremental FreeType glyph uploads can bind another texture
+            // outside Noosa's cache. Never stream corridor pixels into that atlas.
+            Texture.activate(0);
+            Texture.clear();
             texture.bind();
             Gdx.gl.glTexSubImage2D(com.badlogic.gdx.graphics.GL20.GL_TEXTURE_2D, 0, 0, 0,
                     rasterWidth, rasterHeight, texture.bitmap.getGLFormat(), texture.bitmap.getGLType(), buffer);
@@ -173,11 +194,14 @@ final class WolfTitleMenu extends Group {
         private final int id;
 
         MenuButton(int id, String caption) {
-            super(Chrome.Type.GREY_BUTTON_TR, caption, id == 0 ? 11 : 8);
+            super(Chrome.Type.GREY_BUTTON_TR, caption, id == 0 ? 11 : id == 1 ? 10 : 9);
             this.id = id;
-            multiline = true;
             bg.visible = false;
-            textColor(id == 0 ? 0xFFF0D5 : 0xDCE9DF);
+            if (ACTION_ICONS[id] != null) {
+                icon = ACTION_ICONS[id].get();
+                add(icon);
+            }
+            textColor(id == 0 ? 0xFFF0D5 : id == 1 ? 0xBCFFEB : 0xF1F5ED);
             if (id == 4 && Messages.lang().status() == Languages.Status.X_UNFINISH) textColor(0xF6BE77);
             // Route the actual event coordinates through the Rust hit test.
             // Noosa continues to own modal priority, cancellation and keyboard actions.
@@ -190,6 +214,31 @@ final class WolfTitleMenu extends Group {
                             pos.y / WolfTitleMenu.this.height, hidden) == MenuButton.this.id;
                 }
             };
+        }
+
+        @Override
+        protected void layout() {
+            super.layout();
+            if (width <= 0 || height <= 0) return;
+            float margin = Math.max(2f, width * .075f);
+            float available = width - 2f * margin;
+            float start = x + margin;
+            if (icon != null) {
+                // On narrow utility buttons keep the full caption readable.
+                icon.visible = width >= 58f;
+                if (icon.visible) {
+                    float side = Math.min(height * .62f, width * .18f);
+                    icon.scale.set(side / Math.max(icon.width, icon.height));
+                    icon.x = start + (side - icon.width()) * .5f;
+                    icon.y = y + (height - icon.height()) * .5f;
+                    PixelScene.align(icon);
+                    start += side + 2f;
+                    available -= side + 2f;
+                }
+            }
+            fit(text, available, height * .65f);
+            text.setPos(start + (available - text.width()) * .5f, y + (height - text.height()) * .5f);
+            PixelScene.align(text);
         }
 
         @Override

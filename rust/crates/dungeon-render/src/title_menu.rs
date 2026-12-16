@@ -22,9 +22,9 @@ pub fn layout(view: [f32; 6]) -> Option<[f32; PACKET]> {
     let safe = [l / w, t / h, sw / w, sh / h];
     let mut boxes = [[0.0; 4]; 16];
     if sw >= sh {
-        boxes[0] = [0.035, 0.41, 0.34, 0.18];
-        boxes[1] = [0.035, 0.615, 0.34, 0.12];
-        boxes[10] = [0.035, 0.76, 0.34, 0.12];
+        boxes[0] = [0.035, 0.395, 0.34, 0.17];
+        boxes[1] = [0.035, 0.590, 0.34, 0.155];
+        boxes[10] = [0.035, 0.770, 0.34, 0.12];
         for (row, id) in [2, 3, 8, 4].into_iter().enumerate() {
             boxes[id] = [0.645, 0.155 + row as f32 * 0.133, 0.32, 0.115];
         }
@@ -32,7 +32,7 @@ pub fn layout(view: [f32; 6]) -> Option<[f32; PACKET]> {
         boxes[5] = [0.810, 0.687, 0.155, 0.115];
         boxes[6] = [0.645, 0.820, 0.15, 0.115];
         boxes[9] = [0.810, 0.820, 0.155, 0.115];
-        boxes[11] = [0.425, 0.895, 0.15, 0.08];
+        boxes[11] = [0.425, 0.855, 0.15, 0.115];
         boxes[12] = [0.035, 0.075, 0.37, 0.125];
         boxes[13] = [0.035, 0.205, 0.37, 0.14];
         boxes[14] = [0.645, 0.055, 0.32, 0.07];
@@ -49,7 +49,7 @@ pub fn layout(view: [f32; 6]) -> Option<[f32; PACKET]> {
                 0.087,
             ];
         }
-        boxes[11] = [0.07, 0.945, 0.25, 0.045];
+        boxes[11] = [0.07, 0.937, 0.25, 0.053];
         boxes[12] = [0.07, 0.045, 0.86, 0.09];
         boxes[13] = [0.07, 0.138, 0.86, 0.09];
         boxes[14] = [0.07, 0.235, 0.86, 0.04];
@@ -276,8 +276,9 @@ pub fn raster(
                     let active = pressed == i + 1;
                     let hover = hovered == i + 1;
                     let primary = i == 0;
+                    let fps = i == 1;
                     let edge = !(0.018..=0.982).contains(&px) || !(0.06..=0.94).contains(&py);
-                    let stripe = primary && px < 0.055;
+                    let stripe = (primary || fps) && px < 0.045;
                     let boost = if active {
                         26.0
                     } else if hover {
@@ -288,11 +289,15 @@ pub fn raster(
                     rgb = if edge || stripe {
                         if primary {
                             [184.0 + boost, 145.0 + boost, 84.0 + boost]
+                        } else if fps {
+                            [93.0 + boost, 183.0 + boost, 157.0 + boost]
                         } else {
                             [63.0 + boost, 99.0 + boost, 94.0 + boost]
                         }
                     } else if primary {
                         [51.0 + boost, 43.0 + boost, 28.0 + boost]
+                    } else if fps {
+                        [15.0 + boost, 49.0 + boost, 44.0 + boost]
                     } else {
                         [19.0 + boost, 30.0 + boost, 31.0 + boost]
                     };
@@ -321,11 +326,14 @@ mod tests {
             [320.0, 180.0, 0.0, 0.0, 0.0, 0.0],
             [400.0, 180.0, 16.0, 5.0, 10.0, 3.0],
             [256.0, 192.0, 0.0, 0.0, 0.0, 0.0],
+            [1536.0, 691.0, 60.0, 0.0, 0.0, 0.0],
+            [240.0, 160.0, 3.0, 0.0, 10.0, 5.0],
             [160.0, 280.0, 4.0, 10.0, 4.0, 8.0],
         ] {
             let p = layout(view).unwrap();
             assert!(valid_packet(&p));
-            for i in 0..ACTIONS {
+            // Include the title, signal and version when checking clearance.
+            for i in 0..16 {
                 let a = &p[i * 4..i * 4 + 4];
                 assert!(a[0] >= view[2] / view[0]);
                 assert!(a[1] >= view[3] / view[1]);
@@ -333,9 +341,12 @@ mod tests {
                 assert!(a[1] + a[3] <= 1.0 - view[5] / view[1]);
                 let x = a[0] + a[2] * 0.5;
                 let y = a[1] + a[3] * 0.5;
-                assert_eq!(hit(&p, x, y, false), i as i32);
+                assert_eq!(
+                    hit(&p, x, y, false),
+                    if i < ACTIONS { i as i32 } else { -1 }
+                );
                 assert_eq!(hit(&p, x, y, true), if i == VIEW { i as i32 } else { -1 });
-                for b in p.chunks_exact(4).take(ACTIONS).skip(i + 1) {
+                for b in p.chunks_exact(4).skip(i + 1) {
                     assert!(
                         a[0] + a[2] <= b[0]
                             || b[0] + b[2] <= a[0]
