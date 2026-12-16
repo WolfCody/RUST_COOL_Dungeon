@@ -363,14 +363,8 @@ mod tests {
             QuickDecision::Use(7)
         );
         assert_eq!(wheel_choice(mask, 0.0, 0.22), Some(7));
-        assert_eq!(
-            quick_decision(0.1, 0.0, 0.0, 1, 7),
-            QuickDecision::Use(0)
-        );
-        assert_eq!(
-            quick_decision(0.1, 0.0, 0.0, 128, 0),
-            QuickDecision::Use(7)
-        );
+        assert_eq!(quick_decision(0.1, 0.0, 0.0, 1, 7), QuickDecision::Use(0));
+        assert_eq!(quick_decision(0.1, 0.0, 0.0, 128, 0), QuickDecision::Use(7));
     }
 
     #[test]
