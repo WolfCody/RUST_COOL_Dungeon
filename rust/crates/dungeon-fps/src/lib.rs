@@ -22,6 +22,7 @@ pub mod stamina;
 pub mod status_effects;
 pub mod stress;
 pub mod suppression;
+pub mod tactical_slot;
 pub mod target_damage;
 pub mod throwable;
 pub mod weapon;
