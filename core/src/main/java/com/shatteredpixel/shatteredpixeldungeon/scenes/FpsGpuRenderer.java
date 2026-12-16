@@ -3175,6 +3175,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         int visible = 0;
         int start = RustFpsBridge.VEHICLE_CRATE_START;
         int stride = RustFpsBridge.VEHICLE_CRATE_STRIDE;
+        appendMirrorImages(out, state);
         boolean cratesOnly = out.size == 0 && state[RustFpsBridge.DEBRIS_COUNT] == 0;
         boolean unchanged = cratesOnly;
         if (vehicleFrame != null && vehicleFrame.length >= start) {
@@ -3209,6 +3210,37 @@ public final class FpsGpuRenderer implements AutoCloseable {
         if (enemyVertexCount > 0) {
             uploadVertices(enemyMesh, out.data, out.size);
             if (cratesOnly) uploadedCrateMask = visible;
+        }
+    }
+
+    // Reuse the depth-tested actor batch for a faceted blue wolf silhouette.
+    private void appendMirrorImages(FloatBuilder out, float[] state) {
+        for (int i = 0; i < 2; i++) {
+            int p = RustFpsBridge.MIRROR_START + i * RustFpsBridge.MIRROR_STRIDE;
+            if (p + 4 >= state.length || state[p + 4] <= 0f) continue;
+            float x = state[p], y = state[p + 1], z = state[p + 2];
+            if (!worldCamera.frustum.sphereInFrustum(x, y, z + .9f, 1f)
+                    || out.size / STRIDE + 12 * 36 > MAX_ENEMY_VERTICES) continue;
+            float fx = (float)Math.sin(state[p + 3]), fy = (float)Math.cos(state[p + 3]);
+            float rx = fy, ry = -fx;
+            float glow = .72f + .18f * (float)Math.sin(6f * state[p + 4]);
+            appendEnemyBox(out, x, y, z + 1.05f, .145f, .215f, .32f,
+                    fx, fy, rx, ry, .08f, .32f, glow);
+            appendEnemyBox(out, x, y, z + 1.51f, .155f, .155f, .15f,
+                    fx, fy, rx, ry, .11f, .41f, glow);
+            appendEnemyBox(out, x + fx * .17f, y + fy * .17f, z + 1.47f, .09f, .10f, .06f,
+                    fx, fy, rx, ry, .22f, glow, 1f);
+            for (int side = -1; side <= 1; side += 2) {
+                float dx = side * rx, dy = side * ry;
+                appendEnemyBox(out, x + dx * .115f, y + dy * .115f, z + .41f, .105f, .08f, .33f,
+                        fx, fy, rx, ry, .08f, .29f, glow);
+                appendEnemyBox(out, x + dx * .276f, y + dy * .276f, z + 1.08f, .11f, .058f, .25f,
+                        fx, fy, rx, ry, .09f, glow, .95f);
+                appendEnemyOctahedron(out, x + dx * .115f, y + dy * .115f, z + 1.67f, .12f, .06f,
+                        fx, fy, rx, ry, .14f, glow, 1f);
+                appendEnemyBox(out, x + dx * .08f + fx * .155f, y + dy * .08f + fy * .155f,
+                        z + 1.55f, .013f, .038f, .017f, fx, fy, rx, ry, .9f, 1f, 1f);
+            }
         }
     }
 

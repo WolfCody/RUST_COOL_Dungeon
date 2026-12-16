@@ -1485,13 +1485,14 @@ public final class RustFpsScene extends PixelScene {
             }
             if (!drink && identity == 7) {
                 com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.LULLABY);
-            } else if (!drink && identity == 8) {
+            } else if (!drink && (identity == 4 || identity == 8)) {
                 com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.READ);
             }
             debitTacticalItem(tacticalScrollSource);
             bridge.tacticalScroll(tacticalScrollToken, 1);
             showFpsHudFeedback(drink ? "POTION USED"
                     : identity == 3 ? (tacticalSpirit != null ? "SPIRIT FREED" : "GEAR CHECKED")
+                    : identity == 4 ? "MIRROR IMAGE"
                     : identity == 7 ? "LULLABY / DROWSY"
                     : identity == 8 ? "SCANNER PULSE / CONTACTS MARKED"
                     : tacticalScrollTarget != null ? "SCROLL USED / ITEM IDENTIFIED" : "SCROLL USED");

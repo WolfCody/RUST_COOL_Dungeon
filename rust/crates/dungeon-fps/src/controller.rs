@@ -225,6 +225,26 @@ impl<'a> GridCollision<'a> {
             })
     }
 
+    /// Images use the same campaign occupancy, trap and transition exclusions
+    /// as teleportation. A short sweep also rejects blocked diagonal corners.
+    pub(crate) fn mirror_landing(self, from: Vec2, pos: Vec2) -> bool {
+        let Some(cell) = self.cell_at(pos) else {
+            return false;
+        };
+        let floor = self.floor_height_at(pos).unwrap_or(0.0);
+        self.teleport_landing(cell)
+            && self.can_traverse(from, pos, 0.25)
+            && self.chasm_under_capsule(pos, 0.25).is_none()
+            && self
+                .air_ceiling(pos, 0.25, floor, false)
+                .is_some_and(|ceiling| floor + 1.8 <= ceiling)
+            && (1..=4).all(|i| {
+                let t = i as f32 * 0.2;
+                let p = Vec2::new(from.x + (pos.x - from.x) * t, from.y + (pos.y - from.y) * t);
+                self.can_occupy(p, 0.25)
+            })
+    }
+
     fn teleport_landing(self, cell: usize) -> bool {
         self.teleport_walkable(cell)
             && self.teleport_policy.map_or(true, |p| {

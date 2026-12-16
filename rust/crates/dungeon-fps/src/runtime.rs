@@ -463,6 +463,33 @@ pub struct FpsRuntime {
     rune_fx: Option<RuneFx>,
     lullaby: Lullaby,
     scanner_remaining: f64,
+    mirrors: [Option<MirrorImage>; 2],
+}
+
+/// Transient actors belong to this FPS session only. Their IDs are never
+/// exported to the campaign mob roster, loot, hitboxes or save stream.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct MirrorImage {
+    id: u64,
+    position: Vec2,
+    floor: f32,
+    yaw: f32,
+    remaining: f64,
+}
+
+impl MirrorImage {
+    fn visible_from(self, eye: Vec2, collision: GridCollision<'_>) -> bool {
+        let z = collision.floor_height_at(eye).unwrap_or(0.0) + 0.8;
+        let origin = Vec3::new(eye.x, eye.y, z);
+        let direction = Vec3::new(
+            self.position.x - eye.x,
+            self.position.y - eye.y,
+            self.floor + 0.8 - z,
+        );
+        collision
+            .projectile_obstruction_distance(AimRay { origin, direction }, direction.length())
+            .is_none()
+    }
 }
 
 impl Clone for FpsRuntime {
@@ -503,6 +530,7 @@ impl FpsRuntime {
             rune_fx: self.rune_fx,
             lullaby: self.lullaby,
             scanner_remaining: self.scanner_remaining,
+            mirrors: self.mirrors,
         }
     }
 
@@ -555,6 +583,7 @@ impl FpsRuntime {
             rune_fx: None,
             lullaby: Lullaby::default(),
             scanner_remaining: 0.0,
+            mirrors: [None; 2],
         })
     }
 
@@ -585,6 +614,64 @@ impl FpsRuntime {
     /// A committed inventory receipt alone does not keep the hands occupied.
     pub const fn hands_busy(&self) -> bool {
         self.rune_fx.is_some() || self.drink_fx.is_some() || self.lullaby.asleep()
+    }
+
+    pub fn mirror_poses(&self) -> [[f32; 5]; 2] {
+        self.mirrors.map(|image| {
+            image.map_or([0.0; 5], |m| {
+                [
+                    m.position.x,
+                    m.position.y,
+                    m.floor,
+                    m.yaw,
+                    m.remaining as f32,
+                ]
+            })
+        })
+    }
+
+    fn mirror_spawns(&self, collision: GridCollision<'_>, seed: u64) -> [Option<MirrorImage>; 2] {
+        let mut result = [None; 2];
+        if !self.player.grounded() {
+            return result;
+        }
+        let from = self.player.position();
+        let mut id = u64::MAX;
+        let mut count = 0;
+        for offset in 0..8 {
+            let i = ((seed as usize & 7) + offset) % 8;
+            let cell = if i >= 4 { i + 1 } else { i };
+            let pos = Vec2::new(
+                from.x.floor() + (cell % 3) as f32 - 0.5,
+                from.y.floor() + (cell / 3) as f32 - 0.5,
+            );
+            if !collision.mirror_landing(from, pos)
+                || Vec2::new(pos.x - from.x, pos.y - from.y).length() < 0.55
+                || self.enemies.iter().any(|enemy| {
+                    let p = enemy.brain.position();
+                    enemy.health.vitals().is_alive()
+                        && Vec2::new(p.x - pos.x, p.y - pos.y).length() < enemy.hitbox_radius + 0.25
+                })
+            {
+                continue;
+            }
+            while id == self.player_id() || self.enemies.iter().any(|enemy| enemy.id() == id) {
+                id -= 1;
+            }
+            result[count] = Some(MirrorImage {
+                id,
+                position: pos,
+                floor: collision.floor_height_at(pos).unwrap_or(0.0),
+                yaw: self.player.yaw_radians(),
+                remaining: 12.0,
+            });
+            id -= 1;
+            count += 1;
+            if count == 2 {
+                break;
+            }
+        }
+        result
     }
 
     pub fn scanner_remaining(&self) -> f32 {
@@ -693,6 +780,7 @@ impl FpsRuntime {
         if !self.player_health.vitals().is_alive() {
             self.lullaby.wake();
             self.scanner_remaining = 0.0;
+            self.mirrors = [None; 2];
             self.cancel_uncommitted_cast();
         }
         for (enemy, (position, hp, alive)) in self.enemies.iter_mut().zip(enemies.iter().copied()) {
@@ -1019,6 +1107,7 @@ impl FpsRuntime {
                     return Err(UseError::InvalidTarget);
                 }
             }
+            3 if target.is_none() && self.mirrors == [None; 2] => {}
             5 | 6 | 7 | 10 if target.is_none() => {}
             _ => return Err(UseError::Unsupported),
         }
@@ -1091,6 +1180,16 @@ impl FpsRuntime {
             self.tactical_slot.cancel_pending();
             return false;
         }
+        let images = if pending.identity.code == 3 {
+            let images = self.mirror_spawns(collision, pending.seed ^ pending.reservation.token);
+            if images == [None; 2] {
+                self.tactical_slot.cancel_pending();
+                return false;
+            }
+            Some(images)
+        } else {
+            None
+        };
         let teleport = if pending.identity.code == 5 {
             let destination = self.player.teleport_destination(
                 collision,
@@ -1147,6 +1246,8 @@ impl FpsRuntime {
         if pending.identity.code == 2 {
             let slot = EnemyStatusEffect::Degrade.snapshot_slot();
             self.player_status_effects.remaining_seconds[slot] = 0.0;
+        } else if let Some(images) = images {
+            self.mirrors = images;
         } else if pending.identity.code == 6 {
             self.lullaby.apply();
             for (index, enemy) in self.enemies.iter_mut().enumerate() {
@@ -1451,6 +1552,14 @@ impl FpsRuntime {
         query: &mut dyn FnMut(AimRay) -> Result<Option<f32>, HitscanError>,
     ) -> Result<FpsRuntimeFrame, FpsRuntimeError> {
         let mut rune_cast_marker = false;
+        for slot in &mut self.mirrors {
+            if let Some(image) = slot {
+                image.remaining -= f64::from(input.delta_seconds);
+                if image.remaining <= 0.0 || !collision.can_occupy(image.position, 0.25) {
+                    *slot = None;
+                }
+            }
+        }
         self.scanner_remaining = (self.scanner_remaining - f64::from(input.delta_seconds)).max(0.0);
         // Keep controls blocked for the entire tick in which sleep expires.
         let was_asleep = self.lullaby.asleep();
@@ -1460,6 +1569,7 @@ impl FpsRuntime {
         if !self.player_health.vitals().is_alive() {
             self.lullaby.wake();
             self.scanner_remaining = 0.0;
+            self.mirrors = [None; 2];
             self.cancel_uncommitted_cast();
         } else if let Some(fx) = &mut self.rune_fx {
             rune_cast_marker = fx
@@ -1890,11 +2000,29 @@ impl FpsRuntime {
 
         for (enemy_index, enemy) in self.enemies.iter_mut().enumerate() {
             let sense = sense_for_enemy(input.enemy_senses, enemy_index, enemy.id());
+            let mut target = None;
+            if self.mirrors != [None; 2]
+                && enemy.terror_vulnerable
+                && enemy.health.vitals().is_alive()
+                && enemy.brain.fear_remaining() == 0.0
+                && !enemy.brain.asleep()
+            {
+                let eye = enemy.brain.position();
+                let mut best = enemy.brain.config().sight_range.min(8.0);
+                for image in self.mirrors.iter().flatten() {
+                    let delta = Vec2::new(image.position.x - eye.x, image.position.y - eye.y);
+                    let distance = delta.length();
+                    if distance < best && image.visible_from(eye, collision) {
+                        target = Some(*image);
+                        best = distance;
+                    }
+                }
+            }
             let perception = EnemyPerception {
-                player_id,
-                player_position,
+                player_id: target.map_or(player_id, |image| image.id),
+                player_position: target.map_or(player_position, |image| image.position),
                 player_alive,
-                player_visible: sense.player_visible && !player_invisible,
+                player_visible: target.is_some() || (sense.player_visible && !player_invisible),
                 magic_bolt_path_clear: sense.magic_bolt_path_clear,
                 player_defense_skill: input.player_defense_skill,
                 player_defense_roll_multiplier: input.player_defense_roll_multiplier,
@@ -1920,7 +2048,17 @@ impl FpsRuntime {
                 .map_err(FpsRuntimeError::Enemy)?;
 
             if let Some(event) = brain_frame.attack {
-                enemy_attacks.push(event);
+                if event.target_id == player_id {
+                    enemy_attacks.push(event);
+                } else if event.damage > 0 {
+                    // A landed hit spends the attack on the illusion, including
+                    // ranged attacks. Never redirect a stale hit onto the hero.
+                    for slot in &mut self.mirrors {
+                        if slot.is_some_and(|image| image.id == event.target_id) {
+                            *slot = None;
+                        }
+                    }
+                }
             }
             let alive = enemy.health.vitals().is_alive();
             let visible = sense.player_visible && alive;
@@ -2000,6 +2138,7 @@ impl FpsRuntime {
         if !self.player_health.vitals().is_alive() {
             self.lullaby.wake();
             self.scanner_remaining = 0.0;
+            self.mirrors = [None; 2];
             self.parry = parry::Parry::default();
             self.cancel_uncommitted_cast();
         }
@@ -2354,6 +2493,99 @@ mod tests {
             player_defense_roll_multiplier: 1.0,
             enemy_attack_roll_multipliers: &[],
         }
+    }
+
+    #[test]
+    fn mirror_cast_uses_safe_slots_and_never_adds_campaign_enemies() {
+        use crate::tactical_slot::{Item, ItemKind};
+        let mut game = runtime(Vec2::new(18.0, 18.0));
+        let book = IdentificationBook::seeded(79);
+        let appearance = book
+            .appearance(Identity {
+                family: Family::Scroll,
+                code: 3,
+            })
+            .unwrap();
+        game.bind_consumables(
+            book,
+            &[Entry {
+                item: Item {
+                    id: 42,
+                    kind: ItemKind::Scroll,
+                    count: 2,
+                },
+                appearance,
+            }],
+        )
+        .unwrap();
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let allowed = vec![true; 400];
+        let avoided = vec![false; 400];
+        let tiles = vec![1; 400];
+        let blocked = [189, 190, 191, 209, 211, 229, 230, 231];
+        let full = collision
+            .with_teleport_policy(&allowed, &avoided, &tiles, &blocked)
+            .unwrap();
+        game.start_scroll(None, u64::MAX).unwrap();
+        for _ in 0..170 {
+            game.step(input(STEP, false, &[], None), full).unwrap();
+        }
+        assert!(game.scroll_receipt().is_none());
+        assert_eq!(game.tactical_slot().selected().unwrap().count, 2);
+        let token = game.start_scroll(None, 1).unwrap();
+        for _ in 0..54 {
+            game.step(input(STEP, false, &[], None), collision).unwrap();
+        }
+        assert_eq!(game.scroll_receipt().unwrap().token, token);
+        assert_eq!(game.enemies().len(), 1);
+        let [a, b] = game.mirrors.map(Option::unwrap);
+        assert_ne!(a.position, b.position);
+        assert_ne!(a.id, b.id);
+        assert_ne!(a.id, game.player_id());
+        assert!(game.acknowledge_scroll_receipt(token));
+        let mut restored = runtime(Vec2::new(18.0, 18.0));
+        restored
+            .restore_player_effect_snapshot(&game.player_effect_snapshot())
+            .unwrap();
+        assert_eq!(restored.mirrors, [None; 2]);
+        for _ in 0..1450 {
+            game.step(input(STEP, false, &[], None), collision).unwrap();
+        }
+        assert_eq!(game.mirror_poses(), [[0.0; 5]; 2]);
+    }
+
+    #[test]
+    fn mirror_absorbs_a_hit_without_redirecting_damage_or_rewards() {
+        let mut game = runtime(Vec2::new(13.5, 10.5));
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        game.mirrors[0] = Some(MirrorImage {
+            id: u64::MAX,
+            position: Vec2::new(12.5, 10.5),
+            floor: 0.0,
+            yaw: 0.0,
+            remaining: 12.0,
+        });
+        let mut wall = map.clone();
+        wall[210] = true;
+        let blocked = GridCollision::new(20, 20, &wall).unwrap();
+        assert!(!game.mirrors[0]
+            .unwrap()
+            .visible_from(Vec2::new(9.5, 10.5), blocked));
+        for _ in 0..900 {
+            let mut input = input(STEP, false, &[], None);
+            input.player_defense_skill = 0;
+            let frame = game.step(input, collision).unwrap();
+            if game.mirrors[0].is_none() {
+                let hit = frame.enemies[0].brain.attack.unwrap();
+                assert_eq!(hit.target_id, u64::MAX);
+                assert_eq!(game.player_health().vitals().hp(), 100);
+                assert!(frame.damage.is_empty());
+                return;
+            }
+        }
+        panic!("enemy did not attack a visible image");
     }
 
     #[test]

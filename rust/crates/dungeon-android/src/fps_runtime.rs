@@ -304,16 +304,19 @@ const EXTENDED_OUTPUT_FLOATS: usize = OUTPUT_FLOATS + REALTIME_STATUS_FLOATS;
 const LULLABY_OUTPUT_FLOATS: usize = EXTENDED_OUTPUT_FLOATS + 2;
 const SCANNER_OUTPUT_FLOATS: usize = LULLABY_OUTPUT_FLOATS + 1 + MAX_RENDERED_ENEMIES;
 
+const MIRROR_OUTPUT_FLOATS: usize = SCANNER_OUTPUT_FLOATS + 10;
+
 fn valid_output_len(len: usize) -> bool {
     len == OUTPUT_FLOATS
         || len == EXTENDED_OUTPUT_FLOATS
         || len == LULLABY_OUTPUT_FLOATS
         || len == SCANNER_OUTPUT_FLOATS
+        || len == MIRROR_OUTPUT_FLOATS
 }
 
-fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; SCANNER_OUTPUT_FLOATS - OUTPUT_FLOATS] {
+fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; MIRROR_OUTPUT_FLOATS - OUTPUT_FLOATS] {
     use dungeon_fps::status_effects::StatusKind;
-    let mut tail = [0.0; SCANNER_OUTPUT_FLOATS - OUTPUT_FLOATS];
+    let mut tail = [0.0; MIRROR_OUTPUT_FLOATS - OUTPUT_FLOATS];
     tail[..REALTIME_STATUS_FLOATS].copy_from_slice(&StatusKind::ALL.map(|kind| {
         session
             .runtime
@@ -343,6 +346,13 @@ fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; SCANNER_OUTPUT_FLOATS -
                 0.0
             };
         }
+    }
+    let start = SCANNER_OUTPUT_FLOATS - OUTPUT_FLOATS;
+    for (out, pose) in tail[start..]
+        .chunks_exact_mut(5)
+        .zip(session.runtime.mirror_poses())
+    {
+        out.copy_from_slice(&pose);
     }
     tail
 }
@@ -7014,6 +7024,8 @@ mod tests {
         assert!(valid_output_len(LULLABY_OUTPUT_FLOATS));
         assert!(!valid_output_len(EXTENDED_OUTPUT_FLOATS + 1));
         assert!(valid_output_len(SCANNER_OUTPUT_FLOATS));
+        assert!(valid_output_len(MIRROR_OUTPUT_FLOATS));
+        assert!(!valid_output_len(MIRROR_OUTPUT_FLOATS - 1));
         assert!(!valid_output_len(SCANNER_OUTPUT_FLOATS - 1));
     }
 
