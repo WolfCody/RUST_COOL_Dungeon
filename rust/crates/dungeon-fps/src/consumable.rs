@@ -117,3 +117,81 @@ pub(crate) fn drink_effect(identity: Identity) -> Option<(StatusKind, f32, u16)>
         _ => None,
     }
 }
+
+/// Supported ordinary throwable potions. Resolve from the saved identity,
+/// never from the randomized bottle color.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PotionImpact {
+    Frost,
+    Flame,
+    Toxic,
+}
+
+impl PotionImpact {
+    pub fn from_identity(identity: Identity) -> Option<Self> {
+        if identity.family != Family::Potion {
+            return None;
+        }
+        match identity.code {
+            3 => Some(Self::Frost),
+            4 => Some(Self::Flame),
+            5 => Some(Self::Toxic),
+            _ => None,
+        }
+    }
+
+    pub const fn status(self) -> (StatusKind, f32, u16) {
+        match self {
+            Self::Frost => (StatusKind::Slow, 3.0, 0),
+            Self::Flame => (StatusKind::Burning, 3.0, 3),
+            Self::Toxic => (StatusKind::Poison, 4.0, 2),
+        }
+    }
+
+    pub const fn radius(self) -> f32 {
+        match self {
+            Self::Frost => 1.7,
+            Self::Flame => 1.8,
+            Self::Toxic => 2.3,
+        }
+    }
+
+    pub const fn area_ticks(self) -> u16 {
+        match self {
+            Self::Frost => 90,
+            Self::Flame => 180,
+            Self::Toxic => 360,
+        }
+    }
+
+    pub const fn tint(self) -> [f32; 3] {
+        match self {
+            Self::Frost => [0.52, 0.83, 1.0],
+            Self::Flame => [1.0, 0.35, 0.08],
+            Self::Toxic => [0.43, 0.72, 0.25],
+        }
+    }
+}
+
+#[cfg(test)]
+mod impact_tests {
+    use super::*;
+
+    #[test]
+    fn only_supported_potions_have_a_throw_payload() {
+        for code in 0..12 {
+            let identity = Identity {
+                family: Family::Potion,
+                code,
+            };
+            assert_eq!(PotionImpact::from_identity(identity).is_some(), (3..=5).contains(&code));
+        }
+        assert_eq!(
+            PotionImpact::from_identity(Identity {
+                family: Family::Scroll,
+                code: 4,
+            }),
+            None
+        );
+    }
+}

@@ -13,6 +13,7 @@ struct Flight {
     trail: [Vec3; TRAIL],
     age: u16,
     pulse: u16,
+    pulse_total: u16,
 }
 
 #[derive(Default)]
@@ -35,7 +36,13 @@ impl Throwable {
     }
 
     pub fn reserve(&mut self, count: i32, aim: AimRay) -> i32 {
-        if self.busy() || count <= 0 || !aim.origin.length().is_finite() {
+        self.reserve_with_pulse(count, aim, PULSE_TICKS)
+    }
+
+    pub fn reserve_with_pulse(&mut self, count: i32, aim: AimRay, pulse_ticks: u16) -> i32 {
+        if self.busy() || count <= 0 || !aim.origin.length().is_finite()
+            || !(1..=600).contains(&pulse_ticks)
+        {
             return 0;
         }
         let Ok(dir) = aim.direction.normalized() else {
@@ -48,6 +55,7 @@ impl Throwable {
             trail: [aim.origin; TRAIL],
             age: 0,
             pulse: 0,
+            pulse_total: pulse_ticks,
         });
         self.serial
     }
@@ -70,12 +78,16 @@ impl Throwable {
             position: f.position,
             spin: f.age as f32 * 0.09,
             trail: &f.trail[..(usize::from(f.age) / 3).min(TRAIL)],
-            pulse: (f.pulse > 0).then_some(1. - f.pulse as f32 / PULSE_TICKS as f32),
+            pulse: (f.pulse > 0).then_some(1. - f.pulse as f32 / f.pulse_total as f32),
         })
     }
 
-    /// Sweep a complete 120 Hz displacement. Emit one pulse on the first
-    /// contact and leave the remaining ticks for presentation only.
+    pub fn pulse_remaining(&self) -> u16 {
+        self.active.as_ref().map_or(0, |flight| flight.pulse)
+    }
+
+    /// Sweep a complete 120 Hz displacement. Emit exactly one impact on
+    /// contact; the payload owner may use the remaining ticks for an area.
     pub fn tick(&mut self, trace: impl FnOnce(AimRay, f32) -> Option<f32>) -> Option<Vec3> {
         let f = self.active.as_mut()?;
         if f.pulse > 0 {
@@ -107,7 +119,7 @@ impl Throwable {
         f.position.y += d * direction.y;
         f.position.z += d * direction.z;
         if contact.is_some() || f.age >= MAX_TICKS {
-            f.pulse = PULSE_TICKS;
+            f.pulse = f.pulse_total;
             return Some(f.position);
         }
         None
@@ -117,6 +129,23 @@ impl Throwable {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn extended_pulse_does_not_emit_a_second_impact() {
+        let aim = AimRay::from_angles(Vec3::new(1., 1., 1.), 0., 0.).unwrap();
+        let mut item = Throwable::default();
+        assert_eq!(item.reserve_with_pulse(1, aim, 0), 0);
+        let token = item.reserve_with_pulse(1, aim, 360);
+        assert!(item.confirm(token, true));
+        assert!(item.tick(|_, _| Some(0.02)).is_some());
+        assert_eq!(item.pulse_remaining(), 360);
+        for remaining in (1..360).rev() {
+            assert!(item.tick(|_, _| panic!("second flight")).is_none());
+            assert_eq!(item.pulse_remaining(), remaining);
+        }
+        assert!(item.tick(|_, _| None).is_none());
+        assert!(!item.busy());
+    }
+
     #[test]
     fn one_inventory_debit_per_accepted_throw() {
         let aim = AimRay::from_angles(Vec3::new(1., 1., 1.), 0., 0.).unwrap();

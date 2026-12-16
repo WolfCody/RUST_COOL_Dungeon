@@ -1006,6 +1006,32 @@ impl FpsRuntime {
 
     /// A single game pulse evaluates each living hostile once. Campaign
     /// shields, death and alert state stay in the normal target pipeline.
+    /// A fictional alchemical field uses the same authoritative actor status
+    /// slots as drinking. The world adapter supplies the unobstructed targets.
+    pub fn apply_potion_area(
+        &mut self,
+        impact: crate::consumable::PotionImpact,
+        player_affected: bool,
+        mut enemy_affected: impl FnMut(Vec3) -> bool,
+    ) -> Result<(), StatusError> {
+        let (kind, duration, potency) = impact.status();
+        let source = self.player_id();
+        if player_affected && self.player_health.vitals().is_alive() {
+            self.player_health
+                .status_effects_mut()
+                .apply(kind, duration, potency, source)?;
+        }
+        for enemy in &mut self.enemies {
+            if enemy.health.vitals().is_alive() && enemy_affected(enemy.hitbox().center) {
+                enemy
+                    .health
+                    .status_effects_mut()
+                    .apply(kind, duration, potency, source)?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn apply_pulse(
         &mut self,
         mut affected: impl FnMut(Vec3) -> bool,
@@ -2060,6 +2086,20 @@ mod tests {
             game.drink_selected_consumable(),
             Err(UseError::Slot(crate::tactical_slot::SlotError::Empty))
         );
+    }
+
+    #[test]
+    fn potion_field_affects_player_and_only_selected_living_enemies() {
+        use crate::consumable::PotionImpact;
+        let mut game = runtime(Vec2::new(18.0, 18.0));
+        game.apply_potion_area(PotionImpact::Toxic, true, |_| false)
+            .unwrap();
+        assert!(game.player_realtime_status().is_active(StatusKind::Poison));
+        assert!(!game.enemies[0].health.status_effects().is_active(StatusKind::Poison));
+        game.apply_potion_area(PotionImpact::Flame, false, |_| true)
+            .unwrap();
+        assert!(!game.player_realtime_status().is_active(StatusKind::Burning));
+        assert!(game.enemies[0].health.status_effects().is_active(StatusKind::Burning));
     }
 
     #[test]

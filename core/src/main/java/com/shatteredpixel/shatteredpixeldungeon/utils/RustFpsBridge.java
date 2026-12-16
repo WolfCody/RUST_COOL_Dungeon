@@ -464,6 +464,11 @@ public final class RustFpsBridge implements AutoCloseable {
         return nativeReserveThrow(handle, count);
     }
 
+    public int reservePotionThrow(int[] potions, int[] scrolls, int appearance, int count) {
+        requireOpen();
+        return nativeReservePotionThrow(handle, potions, scrolls, appearance, count);
+    }
+
     public boolean confirmThrow(int token, boolean consumed) {
         requireOpen();
         boolean accepted = nativeConfirmThrow(handle, token, consumed);
@@ -485,6 +490,8 @@ public final class RustFpsBridge implements AutoCloseable {
 
     private static native int nativeThrowAllowance(long handle, boolean claimed);
     private static native int nativeReserveThrow(long handle, int count);
+    private static native int nativeReservePotionThrow(long handle, int[] potions, int[] scrolls,
+            int appearance, int count);
     private static native boolean nativeConfirmThrow(long handle, int token, boolean consumed);
     private static native int nativeThrowStatus(long handle);
     public static native int nativeThrowModel(float[] out);
