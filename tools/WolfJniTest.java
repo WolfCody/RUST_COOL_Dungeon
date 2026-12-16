@@ -463,8 +463,32 @@ public final class WolfJniTest {
         }
     }
 
+    private static void titleTerminal() {
+        float[] p = new float[64];
+        check(RustTitleBridge.nativeLayout(new float[]{400,180,16,5,10,3}, p));
+        check(!RustTitleBridge.nativeLayout(new float[]{0,0,0,0,0,0}, p));
+        check(!RustTitleBridge.nativeLayout(new float[]{400,180,16,5,10,3}, new float[63]));
+        for (int i = 0; i < 12; i++) {
+            int off = i*4;
+            float x = p[off]+p[off+2]*.5f, y = p[off+1]+p[off+3]*.5f;
+            check(RustTitleBridge.nativeHit(p,x,y,false)==i);
+            check(RustTitleBridge.nativeHit(p,x,y,true)==(i==11?11:-1));
+        }
+        byte[] pixels = new byte[256*144*4];
+        long state = RustTitleBridge.nativeFrame(p,256,144,0L,0f,-1,-1,false,false,pixels);
+        check((state & RustTitleBridge.UPLOAD)!=0);
+        byte[] old = pixels.clone();
+        state = RustTitleBridge.nativeFrame(p,256,144,state,.016f,-1,-1,false,false,pixels);
+        check((state & RustTitleBridge.UPLOAD)==0 && Arrays.equals(old,pixels));
+        state = RustTitleBridge.nativeFrame(p,256,144,state,.016f,0,-1,true,false,pixels);
+        check((state & RustTitleBridge.UPLOAD)!=0 && !Arrays.equals(old,pixels));
+        for (int i=3;i<pixels.length;i+=4) check(pixels[i]==(byte)255);
+        System.out.println("Wolf title layout, hit testing, cadence and native raster OK");
+    }
+
     public static void main(String[] args) {
         System.load(args[0]);
+        titleTerminal();
         campaignLoadoutRoundTrip();
         realtimeStatusTail();
         clawAndWolfHud();

@@ -70,7 +70,14 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustT
     {
         return state;
     }
-    let next = advance(state as u64, elapsed, pressed, hovered, tap != 0, hidden != 0);
+    let next = advance(
+        state as u64,
+        elapsed,
+        pressed,
+        hovered,
+        tap != 0,
+        hidden != 0,
+    );
     if next & UPLOAD == 0 {
         return next as jlong;
     }

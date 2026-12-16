@@ -18,6 +18,7 @@ import com.watabou.noosa.Camera;
 import com.watabou.noosa.Game;
 import com.watabou.noosa.Group;
 import com.watabou.noosa.Image;
+import com.watabou.noosa.Visual;
 import com.watabou.utils.DeviceCompat;
 import com.watabou.utils.PointF;
 import com.watabou.utils.RectF;
@@ -103,10 +104,13 @@ final class WolfTitleMenu extends Group {
         tap = false;
         clock = next & ~RustTitleBridge.UPLOAD;
         if ((next & RustTitleBridge.UPLOAD) != 0) {
-            texture.bitmap.getPixels().clear();
-            texture.bitmap.getPixels().put(pixels);
-            texture.bitmap.getPixels().position(0);
-            texture.bitmap(texture.bitmap);
+            java.nio.ByteBuffer buffer = texture.bitmap.getPixels();
+            buffer.clear();
+            buffer.put(pixels);
+            buffer.position(0);
+            texture.bind();
+            Gdx.gl.glTexSubImage2D(com.badlogic.gdx.graphics.GL20.GL_TEXTURE_2D, 0, 0, 0,
+                    rasterWidth, rasterHeight, texture.bitmap.getGLFormat(), texture.bitmap.getGLType(), buffer);
         }
     }
 
@@ -174,6 +178,17 @@ final class WolfTitleMenu extends Group {
             multiline = true;
             bg.visible = false;
             textColor(id == 0 ? 0xFFF0D5 : 0xDCE9DF);
+            if (id == 4 && Messages.lang().status() == Languages.Status.X_UNFINISH) textColor(0xF6BE77);
+            // Route the actual event coordinates through the Rust hit test.
+            // Noosa continues to own modal priority, cancellation and keyboard actions.
+            hotArea.target = new Visual(0, 0, 0, 0) {
+                @Override public boolean overlapsScreenPoint(int x, int y) {
+                    if (!MenuButton.this.visible || !MenuButton.this.active
+                            || !Camera.main.hitTest(x, y)) return false;
+                    PointF pos = Camera.main.screenToCamera(x, y);
+                    return RustTitleBridge.nativeHit(packet, pos.x / width, pos.y / height, hidden) == id;
+                }
+            };
         }
 
         @Override
@@ -191,8 +206,9 @@ final class WolfTitleMenu extends Group {
 
         @Override
         protected void onClick() {
-            // Noosa preserves modal focus and cancellation; Rust owns the target geometry.
-            if (id == target()) choose(id);
+            // The pointer target was already resolved by Rust. Keyboard BACK
+            // is deliberately independent of the mouse location.
+            if (!hidden || id == VIEW) choose(id);
         }
 
         @Override
@@ -206,7 +222,7 @@ final class WolfTitleMenu extends Group {
 
         @Override
         public GameAction keyAction() {
-            return id == 9 ? GameAction.BACK : null;
+            return id == 9 && !hidden ? GameAction.BACK : null;
         }
     }
 }

@@ -152,7 +152,13 @@ fn write(out: &mut [i8], offset: usize, rgb: [f32; 3]) {
 /// 256x144 (or portrait transpose), ten updates/sec. A camera ray meets
 /// corridor walls/floor/ceiling or distant door. No world session, assets,
 /// allocations inside the raster loop or dependencies on platform graphics.
-pub fn raster(packet: &[f32; PACKET], width: usize, height: usize, clock: u64, out: &mut [i8]) -> bool {
+pub fn raster(
+    packet: &[f32; PACKET],
+    width: usize,
+    height: usize,
+    clock: u64,
+    out: &mut [i8],
+) -> bool {
     if !matches!((width, height), (256, 144) | (144, 256))
         || out.len() != width * height * 4
         || !valid_packet(packet)
@@ -189,11 +195,21 @@ pub fn raster(packet: &[f32; PACKET], width: usize, height: usize, clock: u64, o
             let torch = sat(1.0 - ((along - 3.6).abs() * 0.47 + (ry * depth + 0.38).abs() * 0.34));
             let beam = sat(1.0 - (rx * rx * 0.18 + ry * ry * 0.54));
             let mut luminance = (23.0 + stone) * fog * beam;
-            if seam { luminance *= 0.53; }
-            if rib { luminance *= 0.46; }
-            if plane < wall && ry < 0.0 { luminance *= 0.65; }
+            if seam {
+                luminance *= 0.53;
+            }
+            if rib {
+                luminance *= 0.46;
+            }
+            if plane < wall && ry < 0.0 {
+                luminance *= 0.65;
+            }
             let warm = torch * flicker * 34.0;
-            let mut rgb = [luminance + warm, luminance * 1.04 + warm * 0.38, luminance * 1.05 + warm * 0.09];
+            let mut rgb = [
+                luminance + warm,
+                luminance * 1.04 + warm * 0.38,
+                luminance * 1.05 + warm * 0.09,
+            ];
             if depth >= 22.9 {
                 let dx = rx * depth;
                 let dy = ry * depth;
@@ -207,11 +223,21 @@ pub fn raster(packet: &[f32; PACKET], width: usize, height: usize, clock: u64, o
                     [5.0, 9.0, 10.0]
                 };
             }
-            let grain = (hash((x as u32).wrapping_mul(1973) ^ (y as u32).wrapping_mul(9277) ^ frame) & 7) as f32 - 3.0;
+            let grain =
+                (hash((x as u32).wrapping_mul(1973) ^ (y as u32).wrapping_mul(9277) ^ frame) & 7)
+                    as f32
+                    - 3.0;
             let scan = if y & 1 == 0 { 0.90 } else { 1.0 };
             let vignette = sat(1.04 - ((u - 0.5).powi(2) + (v - 0.5).powi(2)) * 1.1);
             for (i, channel) in rgb.iter_mut().enumerate() {
-                let fringe = (u - 0.5) * if i == 0 { 3.0 } else if i == 2 { -3.0 } else { 0.0 };
+                let fringe = (u - 0.5)
+                    * if i == 0 {
+                        3.0
+                    } else if i == 2 {
+                        -3.0
+                    } else {
+                        0.0
+                    };
                 *channel = ((*channel * scan * vignette + grain + fringe) / 3.0).round() * 3.0;
             }
             if hash((x as u32 / 2) ^ (y as u32 + frame / 3).wrapping_mul(65537)) % 1807 == 0 {
@@ -232,10 +258,19 @@ pub fn raster(packet: &[f32; PACKET], width: usize, height: usize, clock: u64, o
                     let primary = i == 0;
                     let edge = px < 0.018 || px > 0.982 || py < 0.06 || py > 0.94;
                     let stripe = primary && px < 0.055;
-                    let boost = if active { 26.0 } else if hover { 13.0 } else { 0.0 };
+                    let boost = if active {
+                        26.0
+                    } else if hover {
+                        13.0
+                    } else {
+                        0.0
+                    };
                     rgb = if edge || stripe {
-                        if primary { [184.0 + boost, 145.0 + boost, 84.0 + boost] }
-                        else { [63.0 + boost, 99.0 + boost, 94.0 + boost] }
+                        if primary {
+                            [184.0 + boost, 145.0 + boost, 84.0 + boost]
+                        } else {
+                            [63.0 + boost, 99.0 + boost, 94.0 + boost]
+                        }
                     } else if primary {
                         [51.0 + boost, 43.0 + boost, 28.0 + boost]
                     } else {
@@ -281,8 +316,12 @@ mod tests {
                 assert_eq!(hit(&p, x, y, false), i as i32);
                 assert_eq!(hit(&p, x, y, true), if i == VIEW { i as i32 } else { -1 });
                 for b in p.chunks_exact(4).take(ACTIONS).skip(i + 1) {
-                    assert!(a[0] + a[2] <= b[0] || b[0] + b[2] <= a[0]
-                        || a[1] + a[3] <= b[1] || b[1] + b[3] <= a[1]);
+                    assert!(
+                        a[0] + a[2] <= b[0]
+                            || b[0] + b[2] <= a[0]
+                            || a[1] + a[3] <= b[1]
+                            || b[1] + b[3] <= a[1]
+                    );
                 }
             }
         }
@@ -317,7 +356,13 @@ mod tests {
         assert!(raster(&p, 256, 144, state, &mut b));
         assert_eq!(a, b);
         assert!(a.chunks_exact(4).all(|px| px[3] == -1));
-        assert!(raster(&p, 256, 144, advance(state, 0.2, 0, -1, true, false), &mut b));
+        assert!(raster(
+            &p,
+            256,
+            144,
+            advance(state, 0.2, 0, -1, true, false),
+            &mut b
+        ));
         assert_ne!(a, b);
         assert!(!raster(&p, 256, 144, state, &mut b[..8]));
     }
