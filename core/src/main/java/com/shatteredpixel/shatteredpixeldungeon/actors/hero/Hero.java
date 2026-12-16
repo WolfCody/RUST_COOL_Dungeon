@@ -1403,7 +1403,7 @@ public class Hero extends Char {
 				switch (heap.type) {
 				case TOMB:
 					Sample.INSTANCE.play( Assets.Sounds.TOMB );
-					PixelScene.shake( 1, 0.5f );
+					if (GameScene.isGameSceneActive()) PixelScene.shake( 1, 0.5f );
 					break;
 				case SKELETON:
 				case REMAINS:
@@ -1414,8 +1414,8 @@ public class Hero extends Char {
 				
 				if (GameScene.isGameSceneActive() && sprite != null) {
 					sprite.operate(dst);
-				} else if (heap.type == Type.TOMB || heap.haunted) {
-					// Do not create a Java-only Wraith during the fixed-roster FPS session.
+				} else if (heap.possibleOpeningWraiths() > 0 && !RustFpsScene.hostsCampaignPickup()) {
+					// No active host for the spawned actors.
 					ready();
 					return false;
 				} else {
@@ -1450,12 +1450,7 @@ public class Hero extends Char {
 			return false;
 		}
 		Heap heap = Dungeon.level.heaps.get(cell);
-		return heap != null && !heap.hidden && !heap.haunted
-				&& (heap.type == Type.CHEST
-					|| heap.type == Type.LOCKED_CHEST
-					|| heap.type == Type.CRYSTAL_CHEST
-					|| heap.type == Type.SKELETON
-					|| heap.type == Type.REMAINS);
+		return heap != null && !heap.hidden && heap.type != Type.HEAP && heap.type != Type.FOR_SALE;
 	}
 
 	public boolean openChestForFps(int cell) {

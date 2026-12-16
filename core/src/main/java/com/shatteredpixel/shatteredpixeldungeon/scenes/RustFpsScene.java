@@ -974,8 +974,9 @@ public final class RustFpsScene extends PixelScene {
             campaignPositionInitialized = true;
             if (Dungeon.level instanceof PrisonBossLevel || Dungeon.level instanceof CavesBossLevel
                     || activeLevelSnapshot.reservedGhostBoss != null
-                    || FpsLevelSnapshot.usesDynamicBossRoster(Dungeon.level)) {
-                // Hide reserved bosses and inactive pylons until the original encounter spawns/activates them.
+                    || FpsLevelSnapshot.usesDynamicBossRoster(Dungeon.level)
+                    || activeLevelSnapshot.hasReservedEnemySlots()) {
+                // Hide reserved actors and inactive pylons until the original encounter spawns/activates them.
                 syncCampaignChangesToRust(lastCampaignWorldX, lastCampaignWorldY);
             }
         }
@@ -1973,7 +1974,7 @@ public final class RustFpsScene extends PixelScene {
         int[] tileTypes = activeLevelSnapshot.captureCurrentTileTypes();
         boolean[] solid = activeLevelSnapshot.captureCurrentSolid();
         boolean[][] ballisticaFlags = activeLevelSnapshot.captureCurrentBallisticaFlags();
-        activeLevelSnapshot.refreshBossRoster();
+        activeLevelSnapshot.refreshEnemyRoster();
         int[] staticOccupiedCells = activeLevelSnapshot.captureCurrentStaticOccupiedCells();
         int[] enemyData = activeLevelSnapshot.captureCurrentEnemyData();
         int[] itemData = activeLevelSnapshot.captureCurrentItemData();
@@ -2167,7 +2168,7 @@ public final class RustFpsScene extends PixelScene {
             Item pickup = campaignPickup.select(heap);
             if (pickup != null) return pickupTarget(cell, pickup);
             // Empty chests are still real world objects. Use Hero's original key,
-            // cursed-key and Heap.open rules; never spawn Java-only Wraiths here.
+            // cursed-key, loot and Wraith rules.
             if (Dungeon.hero.canOpenChestForFps(cell)) {
                 return new FpsInteractionTarget(cell, INTERACTION_OPEN, "ОТКРЫТЬ", null);
             }
@@ -2362,6 +2363,12 @@ public final class RustFpsScene extends PixelScene {
         }
 
         if (target.kind == INTERACTION_OPEN) {
+            if (!Dungeon.hero.canOpenChestForFps(target.cell)) return false;
+            Heap heap = Dungeon.level.heaps.get(target.cell);
+            if (!activeLevelSnapshot.canHostOpeningWraiths(heap)) {
+                showFpsHudFeedback(Messages.get(RustFpsScene.class, "container_hostiles_full"));
+                return false;
+            }
             return Dungeon.hero.openChestForFps(target.cell);
         }
 

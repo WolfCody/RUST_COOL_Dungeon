@@ -120,16 +120,19 @@ public class Wraith extends Mob {
 	private static Wraith spawnAt( int pos, Class<? extends Wraith> wraithClass, boolean allowAdjacent ) {
 
 		//if the position itself is blocked, try to place in an adjacent cell if allowed
+		if (!Dungeon.level.insideMap(pos)) return null;
 		if (Dungeon.level.solid[pos] || Actor.findChar( pos ) != null){
+			if (!allowAdjacent) return null;
 			ArrayList<Integer> candidates = new ArrayList<>();
 
 			for (int i : PathFinder.NEIGHBOURS8){
-				if (!Dungeon.level.solid[pos+i] && Actor.findChar( pos+i ) == null){
+				if (Dungeon.level.insideMap(pos+i) && !Dungeon.level.solid[pos+i]
+						&& Actor.findChar( pos+i ) == null){
 					candidates.add(pos+i);
 				}
 			}
 
-			if (allowAdjacent && !candidates.isEmpty()){
+			if (!candidates.isEmpty()){
 				pos = Random.element(candidates);
 			} else {
 				pos = -1;
@@ -157,13 +160,15 @@ public class Wraith extends Mob {
 			GameScene.add( w, SPAWN_DELAY );
 			Dungeon.level.occupyCell(w);
 
-			w.sprite.alpha( 0 );
-			w.sprite.parent.add( new AlphaTweener( w.sprite, 1, 0.5f ) );
+			if (GameScene.isGameSceneActive() && w.sprite != null) {
+				w.sprite.alpha( 0 );
+				w.sprite.parent.add( new AlphaTweener( w.sprite, 1, 0.5f ) );
 
-			if (w instanceof TormentedSpirit){
-				w.sprite.emitter().burst(ChallengeParticle.FACTORY, 10);
-			} else {
-				w.sprite.emitter().burst(ShadowParticle.CURSE, 5);
+				if (w instanceof TormentedSpirit){
+					w.sprite.emitter().burst(ChallengeParticle.FACTORY, 10);
+				} else {
+					w.sprite.emitter().burst(ShadowParticle.CURSE, 5);
+				}
 			}
 
 			return w;

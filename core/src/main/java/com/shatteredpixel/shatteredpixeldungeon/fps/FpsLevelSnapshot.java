@@ -12,6 +12,7 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Weakness;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.npcs.Ghost;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Wraith;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.DM300;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Pylon;
 import com.shatteredpixel.shatteredpixeldungeon.levels.CavesBossLevel;
@@ -52,6 +53,7 @@ public final class FpsLevelSnapshot {
 
     public static final int ENEMY_STRIDE = 5;
     public static final int MAX_ENEMIES = 32;
+    private static final int MAX_RESERVED_WRAITHS = 8;
     public static final int ITEM_STRIDE = 5;
     public static final int MAX_ITEMS = 64;
     public static final int BACKPACK_STRIDE = 8;
@@ -59,6 +61,7 @@ public final class FpsLevelSnapshot {
 
     /** Exact generated Level instance whose campaign snapshot this FPS session owns. */
     private final Level sourceLevel;
+    private final boolean wraithRoster;
     // FPS-only, non-persistent render probe on a reserved clear courtyard.
     private final boolean surfaceCarEnabled;
     private static final int CAR_X = 10, CAR_W = 4, CAR_H = 2;
@@ -125,9 +128,11 @@ public final class FpsLevelSnapshot {
                              boolean[] ballisticaSolid, boolean[] passable, boolean[] avoid,
                              int[] staticOccupiedCells,
                              int[] enemyData, Mob[] enemyRefs, Mob reservedGhostBoss, int totalEnemies,
+                             boolean wraithRoster,
                              int[] itemData, int totalItemHeaps,
                              int[] backpackData, String[] backpackNames) {
         this.sourceLevel = sourceLevel;
+        this.wraithRoster = wraithRoster;
         this.width = width;
         this.height = height;
         this.worldSeed = worldSeed;
@@ -337,7 +342,13 @@ public final class FpsLevelSnapshot {
         int selectedCount = Math.min(MAX_ENEMIES, candidates.size());
         // These arenas have no initial actor, then spawn a boss and several
         // generations of summons. The JNI roster size stays constant.
-        int slotCount = usesDynamicBossRoster(level) ? MAX_ENEMIES : selectedCount;
+        int reserve = 0;
+        for (Heap heap : level.heaps.valueList()) {
+            reserve = Math.min(MAX_RESERVED_WRAITHS, reserve + heap.possibleOpeningWraiths());
+            if (reserve == MAX_RESERVED_WRAITHS) break;
+        }
+        int slotCount = usesDynamicBossRoster(level) ? MAX_ENEMIES
+                : Math.min(MAX_ENEMIES, selectedCount + reserve);
         int[] enemyData = new int[slotCount * ENEMY_STRIDE];
         Mob[] enemyRefs = new Mob[slotCount];
         for (int i = 0; i < selectedCount; i++) {
@@ -422,6 +433,7 @@ public final class FpsLevelSnapshot {
                 enemyRefs,
                 reservedGhostBoss,
                 candidates.size() - (reservedGhostBoss == null ? 0 : 1),
+                reserve > 0,
                 itemData,
                 itemCandidates.size(),
                 backpackData,
@@ -857,11 +869,13 @@ public final class FpsLevelSnapshot {
 
     // Preserve the identity of every still-active slot. A retired row is
     // emitted with zero HP before it can be reused, clearing its native AI.
-    public void refreshBossRoster() {
-        if (!usesDynamicBossRoster(sourceLevel)) return;
+    public void refreshEnemyRoster() {
+        boolean bossRoster = usesDynamicBossRoster(sourceLevel);
+        if (!bossRoster && !wraithRoster) return;
         int slot = 0;
         for (Mob mob : sourceLevel.mobs) {
-            if (!mob.isAlive() || mob.alignment != Char.Alignment.ENEMY
+            if ((!bossRoster && !(mob instanceof Wraith))
+                    || !mob.isAlive() || mob.alignment != Char.Alignment.ENEMY
                     || mob.pos < 0 || mob.pos >= width * height
                     || (sourceLevel.solid[mob.pos] && !isCityThrone(sourceLevel, mob.pos))) continue;
             boolean assigned = false;
@@ -875,6 +889,22 @@ public final class FpsLevelSnapshot {
             Mob old = enemyRefs[i];
             if (old != null && (!old.isAlive() || !sourceLevel.mobs.contains(old))) enemyRefs[i] = null;
         }
+    }
+
+    /** Positive-HP construction placeholders must be cleared before simulation. */
+    public boolean hasReservedEnemySlots() {
+        for (Mob mob : enemyRefs) if (mob == null) return true;
+        return false;
+    }
+
+    public boolean canHostOpeningWraiths(Heap heap) {
+        int needed = heap.possibleOpeningWraiths();
+        if (needed == 0) return true;
+        if (!wraithRoster && !usesDynamicBossRoster(sourceLevel)) return false;
+        for (Mob mob : enemyRefs) {
+            if (mob == null && --needed == 0) return true;
+        }
+        return false;
     }
 
     public int[] captureCurrentEnemyData() {

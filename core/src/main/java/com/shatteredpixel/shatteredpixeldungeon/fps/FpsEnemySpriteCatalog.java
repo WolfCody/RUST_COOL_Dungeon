@@ -515,6 +515,7 @@ public final class FpsEnemySpriteCatalog {
             case "BruteSprite": return BRUTE;
             case "GolemSprite": return GOLEM;
             case "SkeletonSprite": return SKELETON;
+            case "TormentedSpiritSprite":
             case "WraithSprite": return WRAITH;
             case "GhoulSprite": return GHOUL;
             case "DM100Sprite": return DM100;
