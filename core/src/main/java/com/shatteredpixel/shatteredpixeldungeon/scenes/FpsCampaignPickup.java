@@ -26,6 +26,7 @@ import com.shatteredpixel.shatteredpixeldungeon.items.quest.Embers;
 import com.shatteredpixel.shatteredpixeldungeon.items.quest.EscapeCrystal;
 import com.shatteredpixel.shatteredpixeldungeon.items.quest.Pickaxe;
 import com.shatteredpixel.shatteredpixeldungeon.items.trinkets.TrinketCatalyst;
+import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
 import com.shatteredpixel.shatteredpixeldungeon.plants.Rotberry;
 
 import java.util.HashMap;
@@ -61,6 +62,27 @@ final class FpsCampaignPickup {
         } catch (NoSuchMethodException ignored) {
             return false;
         }
+    }
+
+    /** Rust supplies the grounded tile; commit only actual, visible floor gold. */
+    boolean autoCollectGold(Hero hero, int cell) {
+        if (hero == null || !hero.isAlive() || cell < 0 || cell != hero.pos) return false;
+        Level floor = Dungeon.level;
+        if (floor == null || cell >= floor.length()) return false;
+        Heap heap = floor.heaps.get(cell);
+        if (heap == null || heap.hidden || heap.type != Heap.Type.HEAP) return false;
+        Gold gold = null;
+        for (Item item : heap.items) {
+            if (item.getClass() == Gold.class) {
+                gold = (Gold) item;
+                break;
+            }
+        }
+        if (gold == null || !gold.doPickUp(hero, cell)) return false;
+        if (floor == Dungeon.level && floor.heaps.get(cell) == heap && heap.items.contains(gold)) {
+            heap.remove(gold);
+        }
+        return true;
     }
 
     Item select(Heap heap) {

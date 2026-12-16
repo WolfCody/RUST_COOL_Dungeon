@@ -3453,9 +3453,13 @@ public final class RustFpsScene extends PixelScene {
 
                 if (!phaseChanged && !campaignCellTeleported && controlsAvailable
                         && !inventoryOpen && !radioShopOpen && Dungeon.hero.isAlive()
-                        && !Game.switchingScene() && state[RustFpsBridge.NEARBY_SECRET_DOOR] >= 0f) {
-                    campaignContentChanged |= activeLevelSnapshot.revealDoorForFps(
-                            (int) state[RustFpsBridge.NEARBY_SECRET_DOOR]);
+                        && !Game.switchingScene()) {
+                    int secretDoor = (int) state[RustFpsBridge.NEARBY_SECRET_DOOR];
+                    if (secretDoor >= 0) {
+                        campaignContentChanged |= activeLevelSnapshot.revealDoorForFps(secretDoor);
+                    }
+                    campaignContentChanged |= campaignPickup.autoCollectGold(
+                            Dungeon.hero, (int) state[RustFpsBridge.PASSIVE_PICKUP_CELL]);
                 }
 
                 // A Rust kill invokes the original Mob.die hook above. Refresh
