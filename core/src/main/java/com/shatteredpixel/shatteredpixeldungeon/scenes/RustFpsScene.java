@@ -278,6 +278,7 @@ public final class RustFpsScene extends PixelScene {
     private Item assigningQuickSlotItem;
     private int tacticalQuickSelection = -1;
     private boolean tacticalWheelOpen;
+    private Potion pendingThrownPotion;
     private boolean devConsoleOpen;
     private int devFamily = 1;
     private boolean devPreview;
@@ -1105,7 +1106,7 @@ public final class RustFpsScene extends PixelScene {
         if (decision == -2) {
             tacticalWheelOpen = true;
         } else if (decision == -3) {
-            showFpsHudFeedback("POTION THROW NOT AVAILABLE");
+            requestPotionThrow(selectedTacticalQuickItem());
         } else if (decision >= 8 && decision < 16) {
             tacticalQuickSelection = decision - 8;
             useFpsQuickSlot(tacticalQuickSelection);
@@ -2886,6 +2887,34 @@ public final class RustFpsScene extends PixelScene {
         showFpsHudFeedback("SHELVES RESTORED");
     }
 
+    private void requestPotionThrow(Item item) {
+        if (!(item instanceof Potion) || !tacticalInputAvailable() || !isCampaignItemOwned(item)
+                || tacticalScrollSource != null || tacticalScrollToken != 0
+                || bridge.throwVisible() || tacticalAppearance(item) < 0) {
+            showFpsHudFeedback("POTION THROW UNAVAILABLE");
+            return;
+        }
+        int token = bridge.reservePotionThrow(Potion.fpsMapping(), Scroll.fpsMapping(),
+                tacticalAppearance(item), item.quantity());
+        if (token <= 0) {
+            showFpsHudFeedback("THIS POTION CANNOT BE THROWN IN FPS YET");
+            return;
+        }
+        Bag pack = Dungeon.hero.belongings.backpack;
+        Item spent = null;
+        try {
+            spent = item.detach(pack);
+        } finally {
+            if (bridge.confirmThrow(token, spent != null)) {
+                pendingThrownPotion = (Potion)spent;
+                showFpsHudFeedback("POTION THROWN");
+                Item.updateQuickslot();
+            } else if (spent != null) {
+                spent.collect(pack);
+            }
+        }
+    }
+
     private void requestThrow() {
         if (redMoon) return;
         if (activeLevelSnapshot == null || !activeLevelSnapshot.isCurrentFloor() || Dungeon.hero == null) return;
@@ -3086,7 +3115,15 @@ public final class RustFpsScene extends PixelScene {
             finishTacticalScroll();
             float[] state = bridge.state();
             if (bridge.pollThrowSound()) {
-                com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.BLAST);
+                if (pendingThrownPotion != null) {
+                    pendingThrownPotion.setKnown();
+                    pendingThrownPotion = null;
+                    Item.updateQuickslot();
+                    showFpsHudFeedback("POTION SHATTERED");
+                    com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.SHATTER);
+                } else {
+                    com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.BLAST);
+                }
             }
             int events = (int)state[RustFpsBridge.EVENT_FLAGS];
             if ((events & RustFpsBridge.EVENT_COUNTER) != 0) {

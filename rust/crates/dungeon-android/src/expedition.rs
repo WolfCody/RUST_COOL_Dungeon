@@ -1,13 +1,21 @@
 //! Campaign-specific, session-local effects. No level generation or save I/O.
 use super::*;
 use dungeon_core::lift_lab::CampaignRide;
+use dungeon_fps::consumable::PotionImpact;
 use dungeon_render::world_mesh::throwable;
 use dungeon_render::world_mesh::transit;
+
+#[derive(Clone, Copy)]
+struct PotionFlight {
+    appearance: u8,
+    impact: PotionImpact,
+}
 
 #[derive(Default)]
 pub(super) struct Expedition {
     lift: Option<CampaignRide>,
     item: dungeon_fps::throwable::Throwable,
+    potion: Option<PotionFlight>,
     sound: bool,
     pub(super) baseline: [[bool; 3]; 8],
     vertices: Vec<f32>,
@@ -120,7 +128,23 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             pose.spin.to_degrees(),
             pose.pulse.map_or(-1., |t| 1. - t),
         ]);
-        if let Some(t) = pose.pulse {
+        if let Some(potion) = fx.potion {
+            fx.vertices[5] = 1.;
+            let result = if let Some(t) = pose.pulse {
+                throwable::potion_cloud(
+                    &mut fx.vertices,
+                    [p.x, p.y, p.z],
+                    t,
+                    potion.impact.radius(),
+                    potion.impact.tint(),
+                )
+            } else {
+                throwable::potion_bottle(&mut fx.vertices, [p.x, p.y, p.z], potion.appearance)
+            };
+            if result.is_err() {
+                return 0;
+            }
+        } else if let Some(t) = pose.pulse {
             if throwable::pulse(&mut fx.vertices, [p.x, p.y, p.z], t).is_err() {
                 return 0;
             }
@@ -148,19 +172,34 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
 
 impl AndroidFpsSession {
     fn reserve_throw(&mut self, count: i32) -> i32 {
+        self.reserve_payload(count, None)
+    }
+
+    fn reserve_payload(&mut self, count: i32, potion: Option<PotionFlight>) -> i32 {
         let player = self.runtime.player_controller();
         if self.ride.is_some()
             || self.expedition.lift.is_some()
             || self.surface_vehicle.is_some()
             || player.falling_into_chasm()
             || !self.runtime.player_health().vitals().is_alive()
-            || throwable::model().is_empty()
+            || (potion.is_none() && throwable::model().is_empty())
         {
             return 0;
         }
-        player
-            .aim_ray()
-            .map_or(0, |aim| self.expedition.item.reserve(count, aim))
+        let Ok(aim) = player.aim_ray() else {
+            return 0;
+        };
+        let token = if let Some(potion) = potion {
+            self.expedition
+                .item
+                .reserve_with_pulse(count, aim, potion.impact.area_ticks())
+        } else {
+            self.expedition.item.reserve(count, aim)
+        };
+        if token > 0 {
+            self.expedition.potion = potion;
+        }
+        token
     }
 
     pub(super) fn advance_throw(&mut self) -> Result<(), String> {
@@ -179,7 +218,52 @@ impl AndroidFpsSession {
             )
             .unwrap_or(Some(0.))
         };
-        let Some(origin) = self.expedition.item.tick(trace) else {
+        let contact = self.expedition.item.tick(trace);
+        if let Some(potion) = self.expedition.potion {
+            let remaining = self.expedition.item.pulse_remaining();
+            if !self.expedition.item.busy() {
+                self.expedition.potion = None;
+                return Ok(());
+            }
+            // Re-evaluate moving actors at 4 Hz while the bounded field lives.
+            let origin = contact.or_else(|| {
+                (remaining > 0 && remaining % 30 == 0)
+                    .then(|| self.expedition.item.pose().map(|pose| pose.position))
+                    .flatten()
+            });
+            if contact.is_some() {
+                self.expedition.sound = true;
+            }
+            if let Some(origin) = origin {
+                let reaches = |target: Vec3| {
+                    let delta = Vec3::new(
+                        target.x - origin.x,
+                        target.y - origin.y,
+                        target.z - origin.z,
+                    );
+                    let length = delta.length();
+                    length <= potion.impact.radius()
+                        && (length < 0.001
+                            || delta.normalized().is_ok_and(|direction| {
+                                trace(AimRay { origin, direction }, length).is_none()
+                            }))
+                };
+                let player = self.runtime.player_controller();
+                let pos = player.position();
+                let player_hit = reaches(Vec3::new(pos.x, pos.y, player.floor_height() + 0.65));
+                self.runtime
+                    .apply_potion_area(potion.impact, player_hit, |mut target| {
+                        let Some(ground) = self.height_field.floor_at(target.x, target.y) else {
+                            return false;
+                        };
+                        target.z += ground.height;
+                        reaches(target)
+                    })
+                    .map_err(|error| format!("{error:?}"))?;
+            }
+            return Ok(());
+        }
+        let Some(origin) = contact else {
             return Ok(());
         };
         self.expedition.sound = true;
@@ -224,6 +308,45 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     get_session_mut(&mut guard, handle).map_or(0, |s| s.reserve_throw(count))
 }
 
+#[allow(unsafe_code, clippy::too_many_arguments)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeReservePotionThrow(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    potions: JIntArray<'_>,
+    scrolls: JIntArray<'_>,
+    appearance: jint,
+    count: jint,
+) -> jint {
+    let Some(book) = tactical_mapping(&mut env, &potions, &scrolls) else {
+        return 0;
+    };
+    let Some(source) = tactical_entry(1, 0, appearance, count) else {
+        return 0;
+    };
+    let Some(impact) = book
+        .resolve(source.appearance)
+        .and_then(PotionImpact::from_identity)
+    else {
+        return 0;
+    };
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return 0;
+    };
+    if !session.live {
+        return 0;
+    }
+    session.reserve_payload(
+        count,
+        Some(PotionFlight {
+            appearance: source.appearance.label,
+            impact,
+        }),
+    )
+}
+
 #[allow(unsafe_code)]
 #[no_mangle]
 pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeConfirmThrow(
@@ -234,8 +357,13 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     consumed: jboolean,
 ) -> jboolean {
     let mut guard = sessions();
-    get_session_mut(&mut guard, handle)
-        .is_ok_and(|s| s.expedition.item.confirm(token, consumed != 0)) as jboolean
+    get_session_mut(&mut guard, handle).is_ok_and(|s| {
+        let accepted = s.expedition.item.confirm(token, consumed != 0);
+        if !s.expedition.item.busy() {
+            s.expedition.potion = None;
+        }
+        accepted
+    }) as jboolean
 }
 
 /// Return bit zero while the animation is active. Read the sound edge once

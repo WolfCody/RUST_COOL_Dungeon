@@ -83,9 +83,89 @@ pub fn pulse(out: &mut Vec<f32>, [x, y, z]: [f32; 3], t: f32) -> Result<(), Worl
     Ok(())
 }
 
+/// Original campaign label order, independent of the hidden potion identity.
+const BOTTLE_COLORS: [[f32; 3]; 12] = [
+    [0.72, 0.12, 0.18],
+    [0.82, 0.45, 0.13],
+    [0.88, 0.74, 0.18],
+    [0.20, 0.60, 0.33],
+    [0.18, 0.69, 0.66],
+    [0.20, 0.44, 0.81],
+    [0.32, 0.24, 0.64],
+    [0.72, 0.28, 0.64],
+    [0.39, 0.27, 0.17],
+    [0.19, 0.20, 0.23],
+    [0.67, 0.71, 0.75],
+    [0.88, 0.84, 0.67],
+];
+
+pub fn potion_bottle(
+    out: &mut Vec<f32>,
+    [x, y, z]: [f32; 3],
+    appearance: u8,
+) -> Result<(), WorldMeshError> {
+    let c = BOTTLE_COLORS[usize::from(appearance).min(11)];
+    append_solid_box(
+        out,
+        [x - 0.075, y - 0.075, z - 0.095],
+        [x + 0.075, y + 0.075, z + 0.045],
+        [c[0], c[1], c[2], 1.],
+    )?;
+    append_solid_box(
+        out,
+        [x - 0.035, y - 0.035, z + 0.045],
+        [x + 0.035, y + 0.035, z + 0.105],
+        [c[0] * 0.7, c[1] * 0.7, c[2] * 0.7, 1.],
+    )?;
+    append_solid_box(
+        out,
+        [x - 0.045, y - 0.045, z + 0.105],
+        [x + 0.045, y + 0.045, z + 0.14],
+        [0.44, 0.28, 0.12, 1.],
+    )
+}
+
+/// Bounded pixel-style motes, not an extra world light or grenade blast.
+pub fn potion_cloud(
+    out: &mut Vec<f32>,
+    [x, y, z]: [f32; 3],
+    t: f32,
+    radius: f32,
+    tint: [f32; 3],
+) -> Result<(), WorldMeshError> {
+    for i in 0..16 {
+        let (s, c) = (i as f32 * 2.4 + t * 1.5).sin_cos();
+        let r = radius * (0.18 + 0.68 * (i % 5) as f32 / 4.0) * (0.3 + 0.7 * t);
+        let p = [x + s * r, y + c * r, z + 0.12 + (i % 4) as f32 * 0.12];
+        let size = 0.055 * (1.0 - t).max(0.1);
+        append_solid_box(
+            out,
+            p.map(|v| v - size),
+            p.map(|v| v + size),
+            [tint[0], tint[1], tint[2], 1.],
+        )?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn potion_meshes_fit_the_existing_dynamic_upload() {
+        let mut out = Vec::new();
+        for appearance in 0..12 {
+            out.clear();
+            potion_bottle(&mut out, [0., 0., 0.], appearance).unwrap();
+            assert_eq!(out.len(), 3 * 36 * 12);
+            assert!(out.iter().all(|v| v.is_finite()));
+        }
+        out.clear();
+        potion_cloud(&mut out, [0., 0., 0.], 0.5, 2.3, [0.4, 0.7, 0.2]).unwrap();
+        assert_eq!(out.len(), 16 * 36 * 12);
+        assert!(out.iter().all(|v| v.is_finite()));
+    }
+
     #[test]
     fn owner_mesh_is_finite_and_within_the_static_upload_budget() {
         assert_eq!(model().len(), 1140 * 36);

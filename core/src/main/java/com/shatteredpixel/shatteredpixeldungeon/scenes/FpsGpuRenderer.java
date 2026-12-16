@@ -897,7 +897,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
             Vector3 worldLight = flashPosition;
             if (!inCabin && bridge.throwVisible() && vehicleFrame == null) {
                 prepareSceneFx(bridge);
-                if (sceneFx[4] > 0f) {
+                if (sceneFx[4] > 0f && sceneFx[5] == 0f) {
                     worldLight = pulseCenter.set(sceneFx[0], sceneFx[1], sceneFx[2]);
                     worldFlash = sceneFx[4] * sceneFx[4];
                 }
@@ -992,7 +992,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
 
     private void drawThrowable(float lamp) {
         pulseCenter.set(sceneFx[0], sceneFx[1], sceneFx[2]);
-        if (sceneFx[4] < 0f) {
+        if (sceneFx[4] < 0f && sceneFx[5] == 0f) {
             if (throwModel == null) {
                 float[] vertices = new float[4096 * STRIDE];
                 int count = RustFpsBridge.nativeThrowModel(vertices);
@@ -1011,7 +1011,8 @@ public final class FpsGpuRenderer implements AutoCloseable {
             }
         }
         drawWorldMesh(sceneFxMesh, sceneFxFloats / STRIDE, worldCamera, pulseCenter,
-                Math.max(0f, sceneFx[4]), flashlightPosition, flashlightDirection, lamp, 0.075f);
+                sceneFx[5] == 0f ? Math.max(0f, sceneFx[4]) : 0f,
+                flashlightPosition, flashlightDirection, lamp, 0.075f);
     }
 
     private void drawCabin(RustFpsBridge bridge, int height) {
