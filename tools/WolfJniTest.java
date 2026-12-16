@@ -464,10 +464,10 @@ public final class WolfJniTest {
     }
 
     private static void titleTerminal() {
-        float[] p = new float[64];
+        float[] p = new float[65];
         check(RustTitleBridge.nativeLayout(new float[]{400,180,16,5,10,3}, p));
         check(!RustTitleBridge.nativeLayout(new float[]{0,0,0,0,0,0}, p));
-        check(!RustTitleBridge.nativeLayout(new float[]{400,180,16,5,10,3}, new float[63]));
+        check(!RustTitleBridge.nativeLayout(new float[]{400,180,16,5,10,3}, new float[64]));
         for (int i = 0; i < 12; i++) {
             int off = i*4;
             float x = p[off]+p[off+2]*.5f, y = p[off+1]+p[off+3]*.5f;

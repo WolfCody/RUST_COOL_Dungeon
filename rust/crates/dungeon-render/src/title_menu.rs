@@ -1,6 +1,6 @@
 //! Isolated title-screen layout, input decisions, animation and low-resolution raster.
 pub const ACTIONS: usize = 12;
-pub const PACKET: usize = 64;
+pub const PACKET: usize = 65;
 pub const FRAME_MS: u32 = 100;
 pub const UPLOAD: u64 = 1 << 62;
 const INITIALIZED: u64 = 1 << 35;
@@ -56,7 +56,7 @@ pub fn layout(view: [f32; 6]) -> Option<[f32; PACKET]> {
         boxes[15] = [0.55, 0.948, 0.38, 0.035];
     }
     let mut out = [0.0; PACKET];
-    for (dst, [x, y, rw, rh]) in out.chunks_exact_mut(4).zip(boxes) {
+    for (dst, [x, y, rw, rh]) in out[..64].chunks_exact_mut(4).zip(boxes) {
         dst.copy_from_slice(&[
             safe[0] + x * safe[2],
             safe[1] + y * safe[3],
@@ -64,6 +64,7 @@ pub fn layout(view: [f32; 6]) -> Option<[f32; PACKET]> {
             rh * safe[3],
         ]);
     }
+    out[64] = (w / h).clamp(0.4, 3.5);
     Some(out)
 }
 
@@ -81,7 +82,7 @@ pub fn hit(packet: &[f32; PACKET], x: f32, y: f32, hidden: bool) -> i32 {
 }
 
 pub fn valid_packet(packet: &[f32; PACKET]) -> bool {
-    packet.chunks_exact(4).all(|r| {
+    (0.4..=3.5).contains(&packet[64]) && packet[..64].chunks_exact(4).all(|r| {
         r.iter().all(|v| v.is_finite() && *v >= 0.0)
             && r[2] > 0.0
             && r[3] > 0.0
@@ -171,7 +172,7 @@ pub fn raster(
     let pressed = ((clock >> 24) & 15) as usize;
     let hovered = ((clock >> 28) & 15) as usize;
     let hidden = clock & (1 << 32) != 0;
-    let aspect = width as f32 / height as f32;
+    let aspect = packet[64];
     let sway = (time * 0.7).sin() * 0.018;
     let flicker = 0.82 + 0.12 * (time * 8.1).sin() + (hash(frame / 2) & 7) as f32 * 0.025;
     for y in 0..height {
@@ -229,20 +230,32 @@ pub fn raster(
                     - 3.0;
             let scan = if y & 1 == 0 { 0.90 } else { 1.0 };
             let vignette = sat(1.04 - ((u - 0.5).powi(2) + (v - 0.5).powi(2)) * 1.1);
-            for (i, channel) in rgb.iter_mut().enumerate() {
-                let fringe = (u - 0.5)
-                    * if i == 0 {
-                        3.0
-                    } else if i == 2 {
-                        -3.0
-                    } else {
-                        0.0
-                    };
-                *channel = ((*channel * scan * vignette + grain + fringe) / 3.0).round() * 3.0;
+            for channel in &mut rgb {
+                *channel = ((*channel * scan * vignette + grain) / 3.0).round() * 3.0;
             }
             if hash((x as u32 / 2) ^ (y as u32 + frame / 3).wrapping_mul(65537)) % 1807 == 0 {
                 rgb = [87.0, 63.0, 36.0];
             }
+            write(out, (y * width + x) * 4, rgb);
+        }
+    }
+    // One-pixel channel separation only on the peripheral world image.
+    // Fixed row scratch keeps UI crisp and the cost independent of viewport size.
+    let mut row = [0_i8; 256 * 4];
+    for y in 0..height {
+        let v = (y as f32 + 0.5) / height as f32;
+        let start = y * width * 4;
+        row[..width * 4].copy_from_slice(&out[start..start + width * 4]);
+        for x in 0..width {
+            let u = (x as f32 + 0.5) / width as f32;
+            let shift = if u < 0.25 { -1 } else if u > 0.75 { 1 } else { 0 };
+            let red_x = (x as i32 + shift).clamp(0, width as i32 - 1) as usize;
+            let blue_x = (x as i32 - shift).clamp(0, width as i32 - 1) as usize;
+            let mut rgb = [
+                f32::from(row[red_x * 4] as u8),
+                f32::from(row[x * 4 + 1] as u8),
+                f32::from(row[blue_x * 4 + 2] as u8),
+            ];
             // The same Rust rectangles supply both visible panels and hit targets.
             let id = hit(packet, u, v, hidden);
             if id >= 0 {

@@ -186,7 +186,8 @@ final class WolfTitleMenu extends Group {
                     if (!MenuButton.this.visible || !MenuButton.this.active
                             || !Camera.main.hitTest(x, y)) return false;
                     PointF pos = Camera.main.screenToCamera(x, y);
-                    return RustTitleBridge.nativeHit(packet, pos.x / width, pos.y / height, hidden) == id;
+                    return RustTitleBridge.nativeHit(packet, pos.x / WolfTitleMenu.this.width,
+                            pos.y / WolfTitleMenu.this.height, hidden) == MenuButton.this.id;
                 }
             };
         }

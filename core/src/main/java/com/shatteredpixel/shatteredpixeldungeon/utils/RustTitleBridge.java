@@ -7,7 +7,7 @@ public final class RustTitleBridge {
 
     public static float[] layout(float[] view) {
         RustLibrary.ensureLoaded();
-        float[] result = new float[64];
+        float[] result = new float[65];
         return nativeLayout(view, result) ? result : null;
     }
 
