@@ -1405,7 +1405,7 @@ public final class RustFpsScene extends PixelScene {
         if (status == 0) return;
         if (status == 1) {
             boolean drink = tacticalScrollSource instanceof Potion;
-            int identity = drink ? bridge.tacticalScroll(tacticalScrollToken, 3) : -1;
+            int identity = bridge.tacticalScroll(tacticalScrollToken, drink ? 3 : 4);
             revealTacticalItem(tacticalScrollSource);
             revealTacticalItem(tacticalScrollTarget);
             if (drink && identity == 2) {
@@ -1413,11 +1413,23 @@ public final class RustFpsScene extends PixelScene {
                 if (Dungeon.hero != null && Dungeon.hero.isAlive()) {
                     com.shatteredpixel.shatteredpixeldungeon.items.potions.PotionOfHealing.cure(Dungeon.hero);
                 }
+            } else if (!drink) {
+                if (identity == 6) {
+                    com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.TELEPORT);
+                } else if (identity == 7) {
+                    com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.LULLABY);
+                } else if (identity == 8) {
+                    com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.READ);
+                }
             }
             debitTacticalItem(tacticalScrollSource);
             bridge.tacticalScroll(tacticalScrollToken, 1);
-            showFpsHudFeedback(drink ? "POTION USED"
-                    : tacticalScrollTarget != null ? "SCROLL USED / ITEM IDENTIFIED" : "SCROLL USED");
+            String feedback = drink ? "POTION USED"
+                    : identity == 6 ? "TELEPORT SCROLL USED"
+                    : identity == 7 ? "LULLABY / TARGETS DROWSY"
+                    : identity == 8 ? "SCANNER PULSE / CONTACTS MARKED"
+                    : tacticalScrollTarget != null ? "SCROLL USED / ITEM IDENTIFIED" : "SCROLL USED";
+            showFpsHudFeedback(feedback);
         }
         clearTacticalScroll();
     }
@@ -5062,7 +5074,10 @@ public final class RustFpsScene extends PixelScene {
             int alive = 0;
             for (int i = 0; i < count; i++) {
                 int base = RustFpsBridge.ENEMY_DATA_START + i * RustFpsBridge.ENEMY_DATA_STRIDE;
-                if (state[base + 3] < 0.5f) continue;
+                int renderBase = RustFpsBridge.ENEMY_RENDER_DATA_START
+                        + i * RustFpsBridge.ENEMY_RENDER_DATA_STRIDE;
+                float contact = state[renderBase + 5];
+                if (state[base + 3] < 0.5f || contact < 0.5f) continue;
                 alive++;
                 float dx = state[base] - playerX;
                 float dy = state[base + 1] - playerY;
@@ -5074,8 +5089,12 @@ public final class RustFpsScene extends PixelScene {
                 float relative = (float)Math.atan2(dx, dy) - yaw;
                 float markerX = width * 0.5f
                         + (float)Math.sin(relative) * Math.min(width * 0.16f, 130.0f * uiScale);
-                targetFont.setColor(0.72f, 0.34f, 0.25f,
-                        Math.max(0.35f, 1.0f - distance / 18.0f));
+                float alpha = Math.max(0.35f, 1.0f - distance / 18.0f);
+                if (contact >= 1.5f) {
+                    targetFont.setColor(0.18f, 0.78f, 0.94f, alpha);
+                } else {
+                    targetFont.setColor(0.72f, 0.34f, 0.25f, alpha);
+                }
                 targetFont.draw(targetBatch, "!", markerX, compassY);
             }
             targetFont.setColor(0.80f, 0.77f, 0.68f, 0.95f);

@@ -407,6 +407,14 @@ impl<'a> GridCollision<'a> {
         self.height
     }
 
+    /// A teleport landing must fit the complete player capsule and be supported.
+    pub fn can_teleport_to(self, center: Vec2, radius: f32) -> bool {
+        self.can_occupy(center, radius)
+            && self.cell_at(center).is_some()
+            && self.chasm_under_capsule(center, radius).is_none()
+            && (self.height_field.is_none() || self.floor_height_at(center).is_some())
+    }
+
     pub fn can_occupy(self, center: Vec2, radius: f32) -> bool {
         if !center.x.is_finite() || !center.y.is_finite() || !radius.is_finite() || radius <= 0.0 {
             return false;
@@ -1450,6 +1458,27 @@ mod tests {
         player.sync_floor_height(0.0).unwrap();
         assert!(player.grounded());
         assert_eq!(player.position(), pos);
+    }
+
+    #[test]
+    fn teleport_landing_rejects_pits_solid_cells_and_the_outer_void() {
+        let map = open_map();
+        let mut terrain = vec![1; 20 * 20];
+        terrain[10 * 20 + 10] = 0;
+        let collision = GridCollision::new(20, 20, &map)
+            .unwrap()
+            .with_chasm_tiles(&terrain);
+        assert!(!collision.can_teleport_to(Vec2::new(10.5, 10.5), 0.22));
+        assert!(!collision.can_teleport_to(Vec2::new(9.9, 10.5), 0.22));
+        assert!(collision.can_teleport_to(Vec2::new(8.5, 8.5), 0.22));
+
+        let mut blocked = map;
+        blocked[8 * 20 + 8] = true;
+        let collision = GridCollision::new(20, 20, &blocked)
+            .unwrap()
+            .with_chasm_tiles(&terrain);
+        assert!(!collision.can_teleport_to(Vec2::new(8.5, 8.5), 0.22));
+        assert!(!collision.can_teleport_to(Vec2::new(0.1, 0.1), 0.22));
     }
 
     #[test]

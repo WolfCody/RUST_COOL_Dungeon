@@ -232,7 +232,7 @@ const TRACER_END_Y_INDEX: usize = TRACER_END_X_INDEX + 1;
 const TRACER_END_Z_INDEX: usize = TRACER_END_Y_INDEX + 1;
 const TRACER_INTENSITY_INDEX: usize = TRACER_END_Z_INDEX + 1;
 const ENEMY_RENDER_DATA_START: usize = TRACER_INTENSITY_INDEX + 1;
-const ENEMY_RENDER_DATA_STRIDE: usize = 5;
+const ENEMY_RENDER_DATA_STRIDE: usize = 6;
 const IMPACT_FX_DATA_START: usize =
     ENEMY_RENDER_DATA_START + MAX_RENDERED_ENEMIES * ENEMY_RENDER_DATA_STRIDE;
 const IMPACT_FX_DATA_STRIDE: usize = 4;
@@ -2685,7 +2685,7 @@ impl AndroidFpsSession {
                 &self.height_field,
             )
             .map_err(|error| error.to_string())?;
-            let collision = if fall_allowed || !was_grounded {
+            let collision = if fall_allowed || !was_grounded || self.runtime.teleport_pending() {
                 collision.with_chasm_tiles(&self.tile_types)
             } else {
                 collision
@@ -3551,6 +3551,15 @@ impl AndroidFpsSession {
 
             let render_base = ENEMY_RENDER_DATA_START + index * ENEMY_RENDER_DATA_STRIDE;
             let enemy_frame = frame.and_then(|value| value.enemies.get(index));
+            snapshot[render_base + 5] = enemy_frame.map_or(0.0, |value| {
+                if value.scanned {
+                    2.0
+                } else if value.visible {
+                    1.0
+                } else {
+                    0.0
+                }
+            });
             let facing = enemy_frame
                 .map(|value| {
                     let velocity = value.brain.velocity;
@@ -6281,13 +6290,21 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         }
         1 if runtime.acknowledge_scroll_receipt(token) => 1,
         2 if runtime.cancel_identify_scroll(token) => 1,
-        // Read the drink identity only from a committed receipt.
+        // Read identities only from committed receipts.
         3 => runtime
             .scroll_receipt()
             .filter(|receipt| {
                 receipt.token == token
                     && receipt.consumed.identity.family
                         == dungeon_fps::identification::Family::Potion
+            })
+            .map_or(-1, |receipt| jint::from(receipt.consumed.identity.code) + 1),
+        4 => runtime
+            .scroll_receipt()
+            .filter(|receipt| {
+                receipt.token == token
+                    && receipt.consumed.identity.family
+                        == dungeon_fps::identification::Family::Scroll
             })
             .map_or(-1, |receipt| jint::from(receipt.consumed.identity.code) + 1),
         _ => -1,

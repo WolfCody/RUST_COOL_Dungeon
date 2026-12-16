@@ -191,6 +191,7 @@ pub enum EnemyMode {
     Chasing,
     WindingUp,
     Recovering,
+    Sleeping,
     Dead,
 }
 
@@ -242,6 +243,8 @@ pub struct EnemyBrain {
     memory_remaining: f32,
     timer_remaining: f32,
     fear_remaining: f32,
+    drowsy_remaining: f32,
+    sleep_remaining: f32,
     investigation_arrived: bool,
     investigation_search_elapsed: f32,
     windup_target_id: Option<u64>,
@@ -265,6 +268,8 @@ impl EnemyBrain {
             memory_remaining: 0.0,
             timer_remaining: 0.0,
             fear_remaining: 0.0,
+            drowsy_remaining: 0.0,
+            sleep_remaining: 0.0,
             investigation_arrived: false,
             investigation_search_elapsed: 0.0,
             windup_target_id: None,
@@ -296,6 +301,8 @@ impl EnemyBrain {
         self.investigation_arrived = false;
         self.investigation_search_elapsed = 0.0;
         self.fear_remaining = 0.0;
+        self.drowsy_remaining = 0.0;
+        self.sleep_remaining = 0.0;
         // This method is called by campaign sync only for living actors. A
         // reserved boss slot may have been inactive between fight phases.
         self.mode = EnemyMode::Idle;
@@ -348,11 +355,38 @@ impl EnemyBrain {
         {
             return;
         }
+        self.drowsy_remaining = 0.0;
+        self.sleep_remaining = 0.0;
         self.mode = EnemyMode::Recovering;
         self.timer_remaining = self.timer_remaining.max(duration_seconds);
         self.windup_target_id = None;
         self.velocity.x *= 0.12;
         self.velocity.y *= 0.12;
+    }
+
+    /// Lullaby interrupts an attack and winds the agent down before sleep.
+    pub fn apply_drowsy(&mut self, duration_seconds: f32) {
+        if !duration_seconds.is_finite()
+            || duration_seconds <= 0.0
+            || self.mode == EnemyMode::Dead
+            || self.sleep_remaining > 0.0
+        {
+            return;
+        }
+        self.drowsy_remaining = self.drowsy_remaining.max(duration_seconds.min(10.0));
+        self.fear_remaining = 0.0;
+        self.timer_remaining = 0.0;
+        self.windup_target_id = None;
+        self.velocity = Vec2::default();
+        self.mode = EnemyMode::Recovering;
+    }
+
+    pub const fn drowsy_remaining(self) -> f32 {
+        self.drowsy_remaining
+    }
+
+    pub const fn sleep_remaining(self) -> f32 {
+        self.sleep_remaining
     }
 
     /// A fear spell interrupts the current attack without changing health.
@@ -361,6 +395,8 @@ impl EnemyBrain {
         {
             return;
         }
+        self.drowsy_remaining = 0.0;
+        self.sleep_remaining = 0.0;
         self.fear_remaining = self.fear_remaining.max(duration_seconds.min(10.0));
         self.timer_remaining = 0.0;
         self.windup_target_id = None;
@@ -377,6 +413,8 @@ impl EnemyBrain {
     pub fn mark_dead(&mut self) {
         self.mode = EnemyMode::Dead;
         self.fear_remaining = 0.0;
+        self.drowsy_remaining = 0.0;
+        self.sleep_remaining = 0.0;
         self.velocity = Vec2::default();
         self.last_known_target = None;
         self.memory_remaining = 0.0;
@@ -506,12 +544,39 @@ impl EnemyBrain {
 
         if !perception.player_alive {
             self.fear_remaining = 0.0;
+            self.drowsy_remaining = 0.0;
+            self.sleep_remaining = 0.0;
             self.mode = EnemyMode::Idle;
             self.last_known_target = None;
             self.memory_remaining = 0.0;
             self.timer_remaining = 0.0;
             self.windup_target_id = None;
             self.advance_position(delta_seconds, None, 0.0, collision);
+            return Ok(self.frame(false, None));
+        }
+
+        if self.sleep_remaining > 0.0 {
+            self.sleep_remaining = (self.sleep_remaining - delta_seconds).max(0.0);
+            self.velocity = Vec2::default();
+            self.timer_remaining = 0.0;
+            self.windup_target_id = None;
+            if self.sleep_remaining > 0.0 {
+                self.mode = EnemyMode::Sleeping;
+                return Ok(self.frame(false, None));
+            }
+            self.mode = EnemyMode::Idle;
+        }
+        if self.drowsy_remaining > 0.0 {
+            self.drowsy_remaining = (self.drowsy_remaining - delta_seconds).max(0.0);
+            self.velocity = Vec2::default();
+            self.timer_remaining = 0.0;
+            self.windup_target_id = None;
+            if self.drowsy_remaining <= 0.0 {
+                self.sleep_remaining = 8.0;
+                self.mode = EnemyMode::Sleeping;
+            } else {
+                self.mode = EnemyMode::Recovering;
+            }
             return Ok(self.frame(false, None));
         }
 
@@ -628,7 +693,7 @@ impl EnemyBrain {
                     };
                 }
             }
-            EnemyMode::Dead => {}
+            EnemyMode::Dead | EnemyMode::Sleeping => {}
             EnemyMode::Idle | EnemyMode::Investigating | EnemyMode::Chasing => {
                 if player_visible {
                     if distance_to_player <= self.config.attack_range
@@ -719,6 +784,7 @@ impl EnemyBrain {
                 EnemyMode::Idle
                 | EnemyMode::WindingUp
                 | EnemyMode::Recovering
+                | EnemyMode::Sleeping
                 | EnemyMode::Dead => None,
             }
         };
@@ -1718,6 +1784,29 @@ mod tests {
         assert_eq!(ai.windup_target_id, None);
         assert!(ai.timer_remaining >= 0.24);
         assert!(ai.velocity.length() < Vec2::new(2.0, 1.0).length());
+    }
+
+    #[test]
+    fn lullaby_transitions_from_drowsy_to_sleep_and_confirmed_damage_wakes() {
+        let map = vec![false; 12 * 12];
+        let collision = GridCollision::new(12, 12, &map).unwrap();
+        let mut ai = enemy();
+        ai.advance(0.01, perception(2.5, 2.0, true), collision)
+            .unwrap();
+        assert_eq!(ai.mode(), EnemyMode::WindingUp);
+
+        ai.apply_drowsy(0.05);
+        assert_eq!(ai.mode(), EnemyMode::Recovering);
+        assert_eq!(ai.drowsy_remaining(), 0.05);
+        ai.advance(0.05, perception(2.5, 2.0, true), collision)
+            .unwrap();
+        assert_eq!(ai.mode(), EnemyMode::Sleeping);
+        assert!(ai.sleep_remaining() > 7.9);
+
+        ai.apply_hit_stagger(0.2);
+        assert_eq!(ai.mode(), EnemyMode::Recovering);
+        assert_eq!(ai.drowsy_remaining(), 0.0);
+        assert_eq!(ai.sleep_remaining(), 0.0);
     }
 
     #[test]

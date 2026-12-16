@@ -365,6 +365,10 @@ pub struct FpsEnemyFrame {
     pub enemy_id: u64,
     pub health: i32,
     pub alive: bool,
+    /// Current geometric line-of-sight contact.
+    pub visible: bool,
+    /// Hidden contact revealed only by the temporary mapping pulse.
+    pub scanned: bool,
     pub brain: EnemyFrame,
 }
 
@@ -453,6 +457,9 @@ pub struct FpsRuntime {
     berserk: Option<berserk::Berserk>,
     tavern_impairment: u8,
     rune_fx: Option<RuneFx>,
+    scanner_remaining: f32,
+    player_drowsy_remaining: f32,
+    player_sleep_remaining: f32,
 }
 
 impl Clone for FpsRuntime {
@@ -491,6 +498,9 @@ impl FpsRuntime {
             berserk: self.berserk,
             tavern_impairment: self.tavern_impairment,
             rune_fx: self.rune_fx,
+            scanner_remaining: self.scanner_remaining,
+            player_drowsy_remaining: self.player_drowsy_remaining,
+            player_sleep_remaining: self.player_sleep_remaining,
         }
     }
 
@@ -541,6 +551,9 @@ impl FpsRuntime {
             berserk: None,
             tavern_impairment: 0,
             rune_fx: None,
+            scanner_remaining: 0.0,
+            player_drowsy_remaining: 0.0,
+            player_sleep_remaining: 0.0,
         })
     }
 
@@ -568,6 +581,23 @@ impl FpsRuntime {
 
     pub const fn rune_fx(&self) -> Option<RuneFx> {
         self.rune_fx
+    }
+
+    pub const fn scanner_remaining(&self) -> f32 {
+        self.scanner_remaining
+    }
+
+    pub const fn player_drowsy_remaining(&self) -> f32 {
+        self.player_drowsy_remaining
+    }
+
+    pub const fn player_sleep_remaining(&self) -> f32 {
+        self.player_sleep_remaining
+    }
+
+    pub fn teleport_pending(&self) -> bool {
+        self.pending_scroll
+            .is_some_and(|pending| pending.identity.code == 5)
     }
 
     /// Experimental tavern status, bounded to the two supported drink strengths.
@@ -665,6 +695,9 @@ impl FpsRuntime {
         self.player_health
             .sync_campaign_health(player_hp, player_alive);
         if !self.player_health.vitals().is_alive() {
+            self.scanner_remaining = 0.0;
+            self.player_drowsy_remaining = 0.0;
+            self.player_sleep_remaining = 0.0;
             self.cancel_uncommitted_cast();
         }
         for (enemy, (position, hp, alive)) in self.enemies.iter_mut().zip(enemies.iter().copied()) {
@@ -780,7 +813,9 @@ impl FpsRuntime {
         if !self.player_health.vitals().is_alive() {
             return Err(UseError::Dead);
         }
-        if self.rune_fx.is_some()
+        if self.player_drowsy_remaining > 0.0
+            || self.player_sleep_remaining > 0.0
+            || self.rune_fx.is_some()
             || self.drink_fx.is_some()
             || self.pending_scroll.is_some()
             || self.scroll_receipt.is_some()
@@ -928,7 +963,9 @@ impl FpsRuntime {
         if !self.player_health.vitals().is_alive() {
             return Err(UseError::Dead);
         }
-        if self.rune_fx.is_some()
+        if self.player_drowsy_remaining > 0.0
+            || self.player_sleep_remaining > 0.0
+            || self.rune_fx.is_some()
             || self.drink_fx.is_some()
             || self.pending_scroll.is_some()
             || self.scroll_receipt.is_some()
@@ -962,15 +999,18 @@ impl FpsRuntime {
                     return Err(UseError::InvalidTarget);
                 }
             }
-            10 if target.is_none() => {}
+            5 | 6 | 7 | 10 if target.is_none() => {}
             _ => return Err(UseError::Unsupported),
         }
         let tint = if catalog.book.inspect(source).is_none() {
             RuneTint::Ember
-        } else if identity.code == 10 {
-            RuneTint::Violet
         } else {
-            RuneTint::Emerald
+            match identity.code {
+                5 => RuneTint::Azure,
+                6 | 10 => RuneTint::Violet,
+                7 => RuneTint::Gold,
+                _ => RuneTint::Emerald,
+            }
         };
         self.tactical_slot = slot;
         self.pending_scroll = Some(PendingScroll {
@@ -978,6 +1018,7 @@ impl FpsRuntime {
             source,
             identity,
             target,
+            seed,
         });
         self.rune_fx = Some(RuneFx::new(seed, tint).with_appearance(source.label));
         Ok(reservation.token)
@@ -1017,7 +1058,7 @@ impl FpsRuntime {
         self.rune_fx = None;
     }
 
-    fn finish_scroll(&mut self, senses: &[FpsEnemySense]) {
+    fn finish_scroll(&mut self, senses: &[FpsEnemySense], collision: GridCollision<'_>) {
         let Some(pending) = self.pending_scroll.take() else {
             return;
         };
@@ -1044,19 +1085,39 @@ impl FpsRuntime {
         self.player_health
             .status_effects_mut()
             .clear(StatusKind::Invisibility);
-        if pending.identity.code == 10 {
-            let position = self.player.position();
-            for (index, enemy) in self.enemies.iter_mut().enumerate() {
-                let other = enemy.brain.position();
-                let distance = Vec2::new(other.x - position.x, other.y - position.y).length();
-                if enemy.terror_vulnerable
-                    && enemy.health.vitals().is_alive()
-                    && distance <= 4.0
-                    && sense_for_enemy(senses, index, enemy.id()).player_visible
-                {
-                    enemy.brain.apply_fear(2.5);
+        let position = self.player.position();
+        match pending.identity.code {
+            5 => {
+                self.teleport_player_to_safe_cell(collision, pending.seed);
+            }
+            6 => {
+                self.player_drowsy_remaining = 5.0;
+                for (index, enemy) in self.enemies.iter_mut().enumerate() {
+                    if enemy.terror_vulnerable
+                        && enemy.health.vitals().is_alive()
+                        && sense_for_enemy(senses, index, enemy.id()).player_visible
+                    {
+                        enemy.brain.apply_drowsy(5.0);
+                    }
                 }
             }
+            7 => {
+                self.scanner_remaining = 5.0;
+            }
+            10 => {
+                for (index, enemy) in self.enemies.iter_mut().enumerate() {
+                    let other = enemy.brain.position();
+                    let distance = Vec2::new(other.x - position.x, other.y - position.y).length();
+                    if enemy.terror_vulnerable
+                        && enemy.health.vitals().is_alive()
+                        && distance <= 4.0
+                        && sense_for_enemy(senses, index, enemy.id()).player_visible
+                    {
+                        enemy.brain.apply_fear(2.5);
+                    }
+                }
+            }
+            _ => {}
         }
         self.scroll_receipt = Some(ScrollReceipt {
             token: pending.reservation.token,
@@ -1068,6 +1129,72 @@ impl FpsRuntime {
             },
             identified: pending.target.unwrap_or(pending.source),
         });
+    }
+
+    fn teleport_player_to_safe_cell(&mut self, collision: GridCollision<'_>, seed: u64) {
+        let width = collision.width();
+        let height = collision.height();
+        if width < 3 || height < 3 || width.checked_mul(height).is_none() {
+            return;
+        }
+        let origin = self.player.position();
+        let origin_floor = self.player.floor_height();
+        let falling_into_chasm = self.player.falling_into_chasm();
+        let mut random = seed ^ self.player_id().rotate_left(23) ^ 0x9e37_79b9_7f4a_7c15;
+        let mut candidates = 0_u64;
+        let mut destination = None;
+
+        for y in 1..height - 1 {
+            for x in 1..width - 1 {
+                let candidate = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
+                let dx = candidate.x - origin.x;
+                let dy = candidate.y - origin.y;
+                let distance_squared = dx * dx + dy * dy;
+                if !(9.0..=100.0).contains(&distance_squared)
+                    || !collision.can_teleport_to(candidate, 0.22)
+                {
+                    continue;
+                }
+                let occupied = self.enemies.iter().any(|enemy| {
+                    if !enemy.health.vitals().is_alive() {
+                        return false;
+                    }
+                    let other = enemy.brain.position();
+                    let minimum = enemy.brain.config().collision_radius + 0.22;
+                    let ex = candidate.x - other.x;
+                    let ey = candidate.y - other.y;
+                    ex * ex + ey * ey < minimum * minimum
+                });
+                if occupied {
+                    continue;
+                }
+                if !falling_into_chasm
+                    && collision
+                        .floor_height_at(candidate)
+                        .is_some_and(|floor| (floor - origin_floor).abs() > 1.25)
+                {
+                    continue;
+                }
+
+                candidates = candidates.saturating_add(1);
+                random = spell_random(random);
+                if random % candidates == 0 {
+                    destination = Some(candidate);
+                }
+            }
+        }
+
+        let Some(destination) = destination else {
+            return;
+        };
+        if self.player.sync_campaign_position(destination).is_err() {
+            return;
+        }
+        if let Some(floor) = collision.floor_height_at(destination) {
+            if self.player.sync_floor_height(floor).is_err() {
+                return;
+            }
+        }
     }
 
     pub const fn tactical_slot(&self) -> &TacticalSlot {
@@ -1216,6 +1343,8 @@ impl FpsRuntime {
                 self.adrenaline.register_kill();
                 self.enemy_alert_network
                     .report_ally_down(enemy.id(), enemy.brain.position());
+            } else {
+                enemy.brain.apply_hit_stagger(0.18);
             }
         }
         Ok(())
@@ -1312,7 +1441,7 @@ impl FpsRuntime {
             }
         }
         if rune_cast_marker {
-            self.finish_scroll(input.enemy_senses);
+            self.finish_scroll(input.enemy_senses, collision);
         }
         if let Some(fx) = &mut self.drink_fx {
             let contact = fx
@@ -1325,6 +1454,24 @@ impl FpsRuntime {
                 self.finish_drink();
             }
         }
+        self.scanner_remaining = (self.scanner_remaining - input.delta_seconds).max(0.0);
+        if self.player_drowsy_remaining > 0.0 {
+            self.player_drowsy_remaining =
+                (self.player_drowsy_remaining - input.delta_seconds).max(0.0);
+            if self.player_drowsy_remaining <= 0.0 {
+                self.player_sleep_remaining = 8.0;
+            }
+        }
+        let player_asleep = self.player_sleep_remaining > 0.0;
+        if player_asleep {
+            self.player_sleep_remaining =
+                (self.player_sleep_remaining - input.delta_seconds).max(0.0);
+        }
+        let mut controls = if player_asleep {
+            ControlInput::default()
+        } else {
+            input.controls
+        };
         let player_hp_before_step = self.player_health.vitals().hp();
         self.player_status_effects.advance(input.delta_seconds);
         self.enemy_alert_network.advance(input.delta_seconds);
@@ -1335,9 +1482,9 @@ impl FpsRuntime {
             .advance(input.delta_seconds)
             .map_err(FpsRuntimeError::Suppression)?;
         let movement_multiplier = self.player_status_effects.movement_multiplier();
-        let movement_intent = if input.controls.sprint {
-            (input.controls.move_forward * input.controls.move_forward
-                + input.controls.move_right * input.controls.move_right)
+        let movement_intent = if controls.sprint {
+            (controls.move_forward * controls.move_forward
+                + controls.move_right * controls.move_right)
                 .sqrt()
                 .clamp(0.0, 1.0)
         } else {
@@ -1349,7 +1496,6 @@ impl FpsRuntime {
             self.adrenaline.stamina_recovery_multiplier(),
         );
         let movement_multiplier = movement_multiplier * self.stamina.movement_multiplier();
-        let mut controls = input.controls;
         controls.move_forward *= movement_multiplier;
         controls.move_right *= movement_multiplier;
         self.player
@@ -1377,7 +1523,8 @@ impl FpsRuntime {
         // temporary player-shot target list on non-firing ticks.
         let hitboxes = &mut buffers.hitboxes;
         hitboxes.clear();
-        if self.berserk.is_none() && input.weapon.trigger_held && !drink_active {
+        let weapon_trigger_held = input.weapon.trigger_held && !player_asleep;
+        if self.berserk.is_none() && weapon_trigger_held && !drink_active {
             hitboxes.extend(
                 self.enemies
                     .iter()
@@ -1403,7 +1550,7 @@ impl FpsRuntime {
                 &mut self.weapon,
                 input.delta_seconds,
                 WeaponInput {
-                    trigger_held: input.weapon.trigger_held && !drink_active,
+                    trigger_held: weapon_trigger_held && !drink_active,
                 },
                 aim_ray,
                 hitboxes,
@@ -1545,7 +1692,11 @@ impl FpsRuntime {
         let player_id = self.player_id();
         advance_realtime_status(&mut self.player_health, input.delta_seconds, damage)?;
         for enemy in &mut self.enemies {
+            let hp_before_status = enemy.health.vitals().hp();
             let died = advance_realtime_status(&mut enemy.health, input.delta_seconds, damage)?;
+            if enemy.health.vitals().hp() < hp_before_status && died.is_none() {
+                enemy.brain.apply_hit_stagger(0.18);
+            }
             if let Some(source_id) = died {
                 enemy.brain.mark_dead();
                 if source_id == player_id {
@@ -1700,7 +1851,7 @@ impl FpsRuntime {
         // movement tick into a global aggro event.
         let horizontal_speed = self.player.velocity().length();
         let player_footstep_noise = if player_alive && horizontal_speed >= 0.6 {
-            let stance_loudness = if input.controls.sprint { 0.78 } else { 0.42 };
+            let stance_loudness = if controls.sprint { 0.78 } else { 0.42 };
             let speed_gain = (horizontal_speed / 4.5).clamp(0.0, 1.0);
             Some(NoiseStimulus {
                 source_id: player_id,
@@ -1745,10 +1896,21 @@ impl FpsRuntime {
             if let Some(event) = brain_frame.attack {
                 enemy_attacks.push(event);
             }
+            let enemy_position = enemy.brain.position();
+            let distance_to_player = Vec2::new(
+                enemy_position.x - player_position.x,
+                enemy_position.y - player_position.y,
+            )
+            .length();
             enemy_frames.push(FpsEnemyFrame {
                 enemy_id: enemy.id(),
                 health: enemy.health.vitals().hp(),
                 alive: enemy.health.vitals().is_alive(),
+                visible: sense.player_visible,
+                scanned: !sense.player_visible
+                    && enemy.health.vitals().is_alive()
+                    && self.scanner_remaining > 0.0
+                    && distance_to_player <= 14.0,
                 brain: brain_frame,
             });
         }
@@ -1811,6 +1973,9 @@ impl FpsRuntime {
         }
 
         if !self.player_health.vitals().is_alive() {
+            self.scanner_remaining = 0.0;
+            self.player_drowsy_remaining = 0.0;
+            self.player_sleep_remaining = 0.0;
             self.parry = parry::Parry::default();
             self.cancel_uncommitted_cast();
         }
@@ -1819,6 +1984,8 @@ impl FpsRuntime {
             .max(0)
             .min(u16::MAX as i32) as u16;
         if damage_taken > 0 {
+            self.player_drowsy_remaining = 0.0;
+            self.player_sleep_remaining = 0.0;
             self.parry.break_streak();
         }
         self.stress.register_damage(damage_taken);
@@ -1989,6 +2156,13 @@ fn validate_senses(
         }
     }
     Ok(())
+}
+
+fn spell_random(mut state: u64) -> u64 {
+    state ^= state >> 12;
+    state ^= state << 25;
+    state ^= state >> 27;
+    state.wrapping_mul(0x2545_f491_4f6c_dd1d)
 }
 
 fn sense_for_enemy(senses: &[FpsEnemySense], index: usize, id: u64) -> FpsEnemySense {
@@ -2299,6 +2473,173 @@ mod tests {
         assert!(!game.acknowledge_scroll_receipt(canceled));
         assert!(game.acknowledge_scroll_receipt(token));
         assert!(!game.acknowledge_scroll_receipt(token));
+    }
+
+    #[test]
+    fn teleport_scroll_uses_a_repeatable_collision_safe_landing() {
+        use crate::tactical_slot::{Item, ItemKind};
+        let book = IdentificationBook::seeded(92);
+        let appearance = book
+            .appearance(Identity {
+                family: Family::Scroll,
+                code: 5,
+            })
+            .unwrap();
+        let entry = Entry {
+            item: Item {
+                id: 62,
+                kind: ItemKind::Scroll,
+                count: 2,
+            },
+            appearance,
+        };
+        let map = open_collision();
+        let mut terrain = vec![1; 20 * 20];
+        for y in 1..19 {
+            for x in 1..19 {
+                terrain[y * 20 + x] = 0;
+            }
+        }
+        for y in 9..12 {
+            for x in 12..15 {
+                terrain[y * 20 + x] = 1;
+            }
+        }
+        let collision = GridCollision::new(20, 20, &map)
+            .unwrap()
+            .with_chasm_tiles(&terrain);
+        let cast = || {
+            let mut game = runtime(Vec2::new(18.0, 18.0));
+            game.bind_consumables(book, &[entry]).unwrap();
+            let start = game.player_controller().position();
+            let token = game.start_scroll(None, 0xA11CE).unwrap();
+            assert!(game.teleport_pending());
+            let senses = [FpsEnemySense {
+                enemy_id: 7,
+                ..FpsEnemySense::default()
+            }];
+            let mut frame = None;
+            for _ in 0..54 {
+                frame = Some(game.step(input(STEP, false, &senses, None), collision).unwrap());
+            }
+            assert!(!game.teleport_pending());
+            assert!(frame.is_some_and(|value| value.rune_cast_marker));
+            let destination = game.player_controller().position();
+            assert_ne!(destination, start);
+            assert!(collision.can_teleport_to(destination, 0.22));
+            let dx = destination.x - start.x;
+            let dy = destination.y - start.y;
+            assert!((9.0..=100.0).contains(&(dx * dx + dy * dy)));
+            assert_eq!(game.scroll_receipt().unwrap().token, token);
+            destination
+        };
+        assert_eq!(cast(), cast());
+    }
+
+    #[test]
+    fn lullaby_drowses_visible_eligible_targets_then_blocks_player_actions() {
+        use crate::tactical_slot::{Item, ItemKind};
+        let mut game = runtime(Vec2::new(7.5, 10.0));
+        game.set_enemy_terror_vulnerable(0, true);
+        let book = IdentificationBook::seeded(93);
+        let appearance = book
+            .appearance(Identity {
+                family: Family::Scroll,
+                code: 6,
+            })
+            .unwrap();
+        game.bind_consumables(
+            book,
+            &[Entry {
+                item: Item {
+                    id: 63,
+                    kind: ItemKind::Scroll,
+                    count: 1,
+                },
+                appearance,
+            }],
+        )
+        .unwrap();
+        let token = game.start_scroll(None, 93).unwrap();
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let senses = [FpsEnemySense {
+            enemy_id: 7,
+            player_visible: true,
+            ..FpsEnemySense::default()
+        }];
+        for _ in 0..54 {
+            game.step(input(STEP, false, &senses, None), collision)
+                .unwrap();
+        }
+        assert_eq!(game.scroll_receipt().unwrap().token, token);
+        assert!(game.player_drowsy_remaining() > 4.9);
+        assert!(game.enemies()[0].brain().drowsy_remaining() > 4.9);
+
+        for _ in 0..600 {
+            game.step(input(STEP, false, &senses, None), collision)
+                .unwrap();
+        }
+        assert!(game.player_sleep_remaining() > 7.8);
+        assert_eq!(
+            game.enemies()[0].brain().mode(),
+            crate::enemy::EnemyMode::Sleeping
+        );
+        let position = game.player_controller().position();
+        let magazine = game.weapon().magazine();
+        let mut blocked = input(STEP, true, &senses, None);
+        blocked.controls.move_forward = 1.0;
+        game.step(blocked, collision).unwrap();
+        assert_eq!(game.player_controller().position(), position);
+        assert_eq!(game.weapon().magazine(), magazine);
+    }
+
+    #[test]
+    fn magic_mapping_pulse_reveals_only_occluded_nearby_contacts() {
+        use crate::tactical_slot::{Item, ItemKind};
+        let mut game = runtime(Vec2::new(18.0, 18.0));
+        let book = IdentificationBook::seeded(94);
+        let appearance = book
+            .appearance(Identity {
+                family: Family::Scroll,
+                code: 7,
+            })
+            .unwrap();
+        game.bind_consumables(
+            book,
+            &[Entry {
+                item: Item {
+                    id: 64,
+                    kind: ItemKind::Scroll,
+                    count: 1,
+                },
+                appearance,
+            }],
+        )
+        .unwrap();
+        let token = game.start_scroll(None, 94).unwrap();
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let senses = [FpsEnemySense {
+            enemy_id: 7,
+            player_visible: false,
+            ..FpsEnemySense::default()
+        }];
+        let mut frame = None;
+        for _ in 0..54 {
+            frame = Some(game.step(input(STEP, false, &senses, None), collision).unwrap());
+        }
+        let frame = frame.unwrap();
+        assert_eq!(game.scroll_receipt().unwrap().token, token);
+        assert!(!frame.enemies[0].visible);
+        assert!(frame.enemies[0].scanned);
+        assert!(game.scanner_remaining() > 4.9);
+
+        for _ in 0..600 {
+            let frame = game.step(input(STEP, false, &senses, None), collision).unwrap();
+            assert!(!frame.enemies[0].scanned);
+        }
+        assert_eq!(game.scanner_remaining(), 0.0);
     }
 
     #[test]
