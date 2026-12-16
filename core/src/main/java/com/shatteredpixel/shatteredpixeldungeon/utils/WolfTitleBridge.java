@@ -15,7 +15,7 @@ public final class WolfTitleBridge {
     }
 
     public static native boolean nativeLayout(float w, float h, float l, float t, float r, float b, float[] out);
-    public static native long nativeFrame(long clock, float dt, float aspect, boolean force, byte[] out);
+    public static native long nativeFrame(long clock, float dt, float aspect, boolean force, boolean pulse, byte[] out);
     public static native boolean nativeSkins(byte[] out);
     public static native boolean nativeRelease(int pressed, int released);
 }

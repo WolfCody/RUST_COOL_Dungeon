@@ -173,7 +173,7 @@ public class TitleScene extends PixelScene {
 		btnPlay = new WolfButton(GREY_TR, Messages.get(this,
 				wolfLayout != null && !GamesInProgress.checkAll().isEmpty() ? "play" : "enter")){
 			@Override
-			protected void onClick() {
+			protected void activate() {
 				if (GamesInProgress.checkAll().size() == 0){
 					GamesInProgress.selectedClass = null;
 					GamesInProgress.curSlot = 1;
@@ -201,7 +201,7 @@ public class TitleScene extends PixelScene {
 
 		btnFpsMode = new WolfButton(GREY_TR, "FPS MODE"){
 			@Override
-			protected void onClick() {
+			protected void activate() {
 				RustFpsScene.startNewRunFromTitle();
 			}
 		};
@@ -209,14 +209,14 @@ public class TitleScene extends PixelScene {
 
 		btnLab = new WolfButton(GREY_TR, "LAB", 8) {
 			@Override
-			protected void onClick() {
+			protected void activate() {
 				TitleScene.this.add(new WndWolfLab());
 			}
 		};
 		add(btnLab);
 		btnRankings = new WolfButton(GREY_TR,Messages.get(this, "rankings")){
 			@Override
-			protected void onClick() {
+			protected void activate() {
 				ShatteredPixelDungeon.switchNoFade( RankingsScene.class );
 			}
 		};
@@ -226,7 +226,7 @@ public class TitleScene extends PixelScene {
 
 		btnJournal = new WolfButton(GREY_TR, Messages.get(this, "journal")){
 			@Override
-			protected void onClick() {
+			protected void activate() {
 				ShatteredPixelDungeon.switchNoFade( JournalScene.class );
 			}
 		};
@@ -235,7 +235,7 @@ public class TitleScene extends PixelScene {
 
 		btnReleases = new WolfButton(GREY_TR, Messages.get(this, "releases"), 8){
 			@Override
-			protected void onClick() {
+			protected void activate() {
 				ShatteredPixelDungeon.platform.openURI(PROJECT_URL + "/releases");
 			}
 		};
@@ -247,7 +247,7 @@ public class TitleScene extends PixelScene {
 
 		btnAbout = new WolfButton(GREY_TR, Messages.get(this, "about")){
 			@Override
-			protected void onClick() {
+			protected void activate() {
 				ShatteredPixelDungeon.switchScene( AboutScene.class );
 			}
 		};
@@ -264,7 +264,7 @@ public class TitleScene extends PixelScene {
 				place(buttons[i], i);
 			}
 			wolfBadges = new WolfButton(GREY_TR, Messages.get(WndJournal.BadgesTab.class, "title")) {
-				@Override protected void onClick() {
+				@Override protected void activate() {
 					JournalScene.openBadges();
 				}
 			};
@@ -272,7 +272,7 @@ public class TitleScene extends PixelScene {
 			place(wolfBadges, 10);
 			add(wolfBadges);
 			wolfExit = new WolfButton(GREY_TR, "EXIT") {
-				@Override protected void onClick() { Game.instance.finish(); }
+				@Override protected void activate() { Game.instance.finish(); }
 				@Override public com.watabou.input.GameAction keyAction() {
 					return com.watabou.input.GameAction.BACK;
 				}
@@ -419,7 +419,7 @@ public class TitleScene extends PixelScene {
 	private class WolfButton extends StyledButton {
 		private Image skin;
 		private boolean primary, down;
-		private int action = -1;
+		private int action = -1, pressedAction = -1;
 		WolfButton(Chrome.Type type, String label) { this(type, label, 9); }
 		WolfButton(Chrome.Type type, String label, int size) {
 			super(type, label, size);
@@ -443,7 +443,12 @@ public class TitleScene extends PixelScene {
 		}
 		@Override protected void onPointerDown() {
 			super.onPointerDown();
-			if (skin != null) { down = true; layout(); }
+			if (skin != null) {
+				pressedAction = action;
+				down = true;
+				wolfArt.tap();
+				layout();
+			}
 		}
 		@Override protected void onPointerUp() {
 			super.onPointerUp();
@@ -452,6 +457,11 @@ public class TitleScene extends PixelScene {
 				layout();
 			}
 		}
+		@Override protected final void onClick() {
+			if (skin == null || WolfTitleBridge.nativeRelease(pressedAction, action)) activate();
+			pressedAction = -1;
+		}
+		protected void activate() {}
 		@Override public void alpha(float value) {
 			super.alpha(value);
 			if (skin != null) skin.alpha(value);
@@ -480,7 +490,7 @@ public class TitleScene extends PixelScene {
 		}
 
 		@Override
-		protected void onClick() {
+		protected void activate() {
 			if (Messages.lang().status() == Languages.Status.X_UNFINISH){
 				WndSettings.last_index = 5;
 			}

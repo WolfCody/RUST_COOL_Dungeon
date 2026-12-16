@@ -14,7 +14,8 @@ final class WolfTitleArt extends Image {
     private final SmartTexture background, skins;
     private final float aspect;
     private long clock;
-    boolean animate = true;
+    private boolean pulse;
+    void tap() { pulse = true; }
 
     WolfTitleArt(float w, float h) {
         aspect = w / h;
@@ -25,7 +26,7 @@ final class WolfTitleArt extends Image {
             if (!WolfTitleBridge.nativeSkins(atlas)) throw new IllegalStateException("title skin");
             upload(skins, atlas);
             skins.filter(Texture.NEAREST, Texture.NEAREST);
-            clock = WolfTitleBridge.nativeFrame(0L, 0f, aspect, true, pixels);
+            clock = WolfTitleBridge.nativeFrame(0L, 0f, aspect, true, false, pixels);
             upload(background, pixels);
             background.filter(Texture.NEAREST, Texture.NEAREST);
             texture(background);
@@ -49,10 +50,10 @@ final class WolfTitleArt extends Image {
 
     @Override public void update() {
         super.update();
-        if (!animate) return;
-        long next = WolfTitleBridge.nativeFrame(clock, Game.elapsed, aspect, false, pixels);
-        if ((next >>> 32) != (clock >>> 32)) upload(background, pixels);
+        long next = WolfTitleBridge.nativeFrame(clock, Game.elapsed, aspect, false, pulse, pixels);
+        if (pulse || (next >>> 32) != (clock >>> 32)) upload(background, pixels);
         clock = next;
+        pulse = false;
     }
 
     @Override public void destroy() {

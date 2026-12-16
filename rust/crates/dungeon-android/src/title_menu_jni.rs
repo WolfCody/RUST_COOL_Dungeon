@@ -35,10 +35,11 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_WolfT
     dt: jfloat,
     aspect: jfloat,
     force: jboolean,
+    pulse: jboolean,
     output: JByteArray<'_>,
 ) -> jlong {
-    let next = menu::advance(clock as u64, dt);
-    if force == 0 && next >> 32 == (clock as u64) >> 32 {
+    let next = menu::advance_pulse(clock as u64, dt, pulse != 0);
+    if force == 0 && pulse == 0 && next >> 32 == (clock as u64) >> 32 {
         return next as jlong;
     }
     let len = menu::WIDTH * menu::HEIGHT * 4;
@@ -46,7 +47,7 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_WolfT
         return clock;
     }
     let mut rgba = vec![0; len];
-    menu::background((next >> 32) as u32, aspect, &mut rgba);
+    menu::background_pulse((next >> 32) as u32, aspect, menu::pulse_ticks(next), &mut rgba);
     // JNI bytes preserve the exact unsigned RGBA bit pattern.
     let bytes: Vec<i8> = rgba.into_iter().map(|v| v as i8).collect();
     if env.set_byte_array_region(&output, 0, &bytes).is_err() {

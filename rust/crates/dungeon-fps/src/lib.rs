@@ -28,8 +28,8 @@ pub mod stress;
 pub mod suppression;
 pub mod tactical_slot;
 pub mod target_damage;
-pub mod title_menu;
 pub mod throwable;
+pub mod title_menu;
 pub mod weapon;
 pub mod wolf_health;
 

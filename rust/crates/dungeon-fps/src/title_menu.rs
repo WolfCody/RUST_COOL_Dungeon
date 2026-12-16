@@ -30,12 +30,11 @@ pub fn layout(size: [f32; 2], insets: [f32; 4]) -> Option<[Rect; BOXES]> {
         return None;
     }
     let [l, t, r, b] = insets;
-    let l = l.min(w * 0.2);
-    let r = r.min(w * 0.2);
-    let t = t.min(h * 0.2);
-    let b = b.min(h * 0.2);
     let sw = w - l - r;
     let sh = h - t - b;
+    if sw < w * 0.5 || sh < h * 0.5 {
+        return None;
+    }
     let rects = if w >= h {
         [
             [0.025, 0.52, 0.38, 0.20],
@@ -83,10 +82,32 @@ pub fn release(pressed: i32, released: i32) -> bool {
 
 /// Stateless clock: lower 32 bits are elapsed remainder, upper bits frame.
 pub fn advance(clock: u64, dt: f32) -> u64 {
-    let dt = if dt.is_finite() { dt.clamp(0.0, 0.25) } else { 0.0 };
-    let elapsed = (clock as u32).min(TICK_US - 1) + (dt * 1_000_000.0).round() as u32;
+    advance_pulse(clock, dt, false)
+}
+
+/// A tap creates a two-frame restrained VHS tracking pulse.
+pub fn advance_pulse(clock: u64, dt: f32, trigger: bool) -> u64 {
+    let dt = if dt.is_finite() {
+        dt.clamp(0.0, 0.25)
+    } else {
+        0.0
+    };
+    let elapsed =
+        ((clock as u32) & 0x1ffff).min(TICK_US - 1) + (dt * 1_000_000.0).round() as u32;
     let tick = (clock >> 32) as u32;
-    (u64::from(tick.wrapping_add(elapsed / TICK_US)) << 32) | u64::from(elapsed % TICK_US)
+    let steps = elapsed / TICK_US;
+    let pulse = if trigger {
+        2
+    } else {
+        pulse_ticks(clock).saturating_sub(steps)
+    };
+    (u64::from(tick.wrapping_add(steps)) << 32)
+        | (u64::from(pulse) << 17)
+        | u64::from(elapsed % TICK_US)
+}
+
+pub fn pulse_ticks(clock: u64) -> u32 {
+    ((clock >> 17) & 3) as u32
 }
 
 fn hash(x: u32) -> u32 {
@@ -101,15 +122,28 @@ fn hash(x: u32) -> u32 {
 /// Perspective corridor with stone courses, repeated structural ribs, a
 /// distant door, emergency lamp, restrained VHS noise and drifting dust.
 pub fn background(tick: u32, aspect: f32, out: &mut [u8]) {
+    background_pulse(tick, aspect, 0, out);
+}
+
+pub fn background_pulse(tick: u32, aspect: f32, pulse: u32, out: &mut [u8]) {
     if out.len() != WIDTH * HEIGHT * 4 {
         return;
     }
-    let aspect = if aspect.is_finite() { aspect.clamp(0.55, 3.2) } else { 2.0 };
+    let aspect = if aspect.is_finite() {
+        aspect.clamp(0.55, 3.2)
+    } else {
+        2.0
+    };
     let time = (tick % 4800) as f32 * 0.125;
     let flicker = 0.86 + 0.09 * (time * 3.1).sin() + 0.05 * (time * 9.7).cos();
     for y in 0..HEIGHT {
         for x in 0..WIDTH {
-            let u = (x as f32 / WIDTH as f32 - 0.50) * aspect;
+            let tracking = if pulse > 0 && (y + tick as usize) % 29 < 2 {
+                0.012 * pulse.min(2) as f32
+            } else {
+                0.0
+            };
+            let u = (x as f32 / WIDTH as f32 - 0.50 + tracking) * aspect;
             let v = y as f32 / HEIGHT as f32 - 0.48;
             let z_wall = 0.74 / u.abs().max(0.001);
             let z_floor = if v >= 0.0 { 0.54 } else { 0.63 } / v.abs().max(0.001);
@@ -120,16 +154,29 @@ pub fn background(tick: u32, aspect: f32, out: &mut [u8]) {
             let brick = (coord * 2.0 + (z * 1.4).floor() * 0.5).rem_euclid(1.0);
             let seam = (z * 1.4).fract() < 0.045 || brick < 0.04;
             let rib = z.rem_euclid(2.25) < 0.23;
-            let mut shade = if end { 5.0 } else { 17.0 + 37.0 / (1.0 + z * 0.62) };
-            if seam { shade *= 0.52; }
-            if rib { shade *= 0.46; }
-            if wall { shade *= 0.83; }
+            let mut shade = if end {
+                5.0
+            } else {
+                17.0 + 37.0 / (1.0 + z * 0.62)
+            };
+            if seam {
+                shade *= 0.52;
+            }
+            if rib {
+                shade *= 0.46;
+            }
+            if wall {
+                shade *= 0.83;
+            }
             let lamp = ((u - 0.02).powi(2) + (v + 0.25).powi(2) * 1.9).sqrt();
             let glow = (1.0 - lamp * 2.6).max(0.0).powi(3) * 66.0 * flicker;
             let door = end && u.abs() < 0.045 && v > -0.036 && v < 0.040;
-            if door { shade += 12.0; }
+            if door {
+                shade += 12.0;
+            }
             let eye = end && (u.abs() - 0.014).abs() < 0.008 && (v + 0.004).abs() < 0.007;
-            let noise = (hash((x as u32) ^ (y as u32 * 4099) ^ (tick.wrapping_mul(7919))) & 7) as f32 - 3.0;
+            let noise =
+                (hash((x as u32) ^ (y as u32 * 4099) ^ (tick.wrapping_mul(7919))) & 7) as f32 - 3.0;
             let scan = if y % 2 == 0 { 0.82 } else { 1.0 };
             let vignette = (1.0 - (u * u * 0.36 + v * v * 1.5)).clamp(0.30, 1.0);
             let dust = (hash(x as u32 ^ ((y as u32 + tick / 2) * 257)) & 8191) == 1;
@@ -141,7 +188,9 @@ pub fn background(tick: u32, aspect: f32, out: &mut [u8]) {
                 base + glow * 0.08 - edge,
             ];
             let p = (y * WIDTH + x) * 4;
-            for i in 0..3 { out[p + i] = (rgb[i].clamp(0.0, 255.0) / 3.0).round() as u8 * 3; }
+            for i in 0..3 {
+                out[p + i] = (rgb[i].clamp(0.0, 255.0) / 3.0).round() as u8 * 3;
+            }
             out[p + 3] = 255;
         }
     }
@@ -149,7 +198,9 @@ pub fn background(tick: u32, aspect: f32, out: &mut [u8]) {
 
 /// Four shared chamfered button skins: secondary, pressed, CTA, CTA pressed.
 pub fn skins(out: &mut [u8]) {
-    if out.len() != SKIN_W * SKIN_H * 4 { return; }
+    if out.len() != SKIN_W * SKIN_H * 4 {
+        return;
+    }
     for y in 0..SKIN_H {
         let row = y / 32;
         let yy = y % 32;
@@ -160,10 +211,14 @@ pub fn skins(out: &mut [u8]) {
             let rim = edge < 1 || vertical < 1 || edge + vertical < 7;
             let primary = row >= 2;
             let pressed = row % 2 == 1;
-            let rgba = if !inside {
+            let mut rgba: [u8; 4] = if !inside {
                 [0, 0, 0, 0]
             } else if rim || (x < 5 && yy > 5 && yy < 26) {
-                if primary { [214, 161, 91, 255] } else { [83, 124, 120, 235] }
+                if primary {
+                    [214, 161, 91, 255]
+                } else {
+                    [83, 124, 120, 235]
+                }
             } else if pressed {
                 [66, 91, 85, 250]
             } else if primary {
@@ -172,6 +227,10 @@ pub fn skins(out: &mut [u8]) {
                 [13, 24, 26, 221]
             };
             let p = (y * SKIN_W + x) * 4;
+            let alpha = u16::from(rgba[3]);
+            for channel in &mut rgba[..3] {
+                *channel = (u16::from(*channel) * alpha / 255) as u8;
+            }
             out[p..p + 4].copy_from_slice(&rgba);
         }
     }
@@ -183,7 +242,13 @@ mod tests {
 
     #[test]
     fn layout_safe_and_non_overlapping() {
-        for size in [[240.0, 160.0], [480.0, 270.0], [1536.0, 691.0], [1024.0, 768.0], [135.0, 225.0]] {
+        for size in [
+            [240.0, 160.0],
+            [480.0, 270.0],
+            [1536.0, 691.0],
+            [1024.0, 768.0],
+            [135.0, 225.0],
+        ] {
             for insets in [[0.0; 4], [12.0, 5.0, 18.0, 7.0]] {
                 let boxes = layout(size, insets).unwrap();
                 for (i, rect) in boxes.iter().enumerate() {
@@ -201,6 +266,7 @@ mod tests {
             }
         }
         assert!(layout([f32::NAN, 160.0], [0.0; 4]).is_none());
+        assert!(layout([240.0, 160.0], [100.0, 0.0, 100.0, 0.0]).is_none());
     }
 
     #[test]
@@ -212,6 +278,10 @@ mod tests {
         assert!(!release(0, 1));
         assert!(!release(0, -1));
         assert!(!release(-1, -1));
+        let pressed = advance_pulse(0, 0.0, true);
+        assert_eq!(pulse_ticks(pressed), 2);
+        assert_eq!(pulse_ticks(advance(pressed, 0.125)), 1);
+        assert_eq!(pulse_ticks(advance(pressed, 0.25)), 0);
     }
 
     #[test]
@@ -227,6 +297,9 @@ mod tests {
         let mut skin = vec![0; SKIN_W * SKIN_H * 4];
         skins(&mut skin);
         assert_eq!(skin[3], 0);
-        assert_ne!(&skin[0..SKIN_W * 32 * 4], &skin[SKIN_W * 32 * 4..SKIN_W * 64 * 4]);
+        assert_ne!(
+            &skin[0..SKIN_W * 32 * 4],
+            &skin[SKIN_W * 32 * 4..SKIN_W * 64 * 4]
+        );
     }
 }
