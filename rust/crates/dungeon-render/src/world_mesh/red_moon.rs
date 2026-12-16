@@ -10,10 +10,10 @@ const EARTH: f32 = 0.67;
 const RUIN: f32 = 0.68;
 type Point = [f32; 3];
 
-/// Each keep is on or beyond the existing solid perimeter; the larger
-/// silhouettes do not take any walkable space from the court.
+/// Angular black stone, never in walkable space. Coordinates describe the
+/// widest foot; the broken shafts taper upward into the sky shell.
 #[derive(Clone, Copy)]
-struct Keep {
+struct Monolith {
     x: f32,
     y: f32,
     width: f32,
@@ -21,43 +21,58 @@ struct Keep {
     height: f32,
 }
 
-const KEEPS: [Keep; 5] = [
-    Keep {
-        x: -1.5,
-        y: 29.,
-        width: 4.8,
-        depth: 4.2,
-        height: 5.8,
-    },
-    Keep {
-        x: 5.0,
+const SENTINELS: [Monolith; 7] = [
+    Monolith {
+        x: -2.4,
         y: 31.,
-        width: 4.1,
-        depth: 3.1,
-        height: 4.5,
+        width: 6.3,
+        depth: 5.0,
+        height: 18.8,
     },
-    Keep {
-        x: 10.4,
+    Monolith {
+        x: 4.6,
+        y: 38.,
+        width: 5.0,
+        depth: 4.7,
+        height: 14.5,
+    },
+    Monolith {
+        x: 9.0,
         y: 29.,
-        width: 4.3,
-        depth: 3.8,
-        height: 5.9,
+        width: 6.7,
+        depth: 5.7,
+        height: 26.6,
     },
-    Keep {
-        x: 26.05,
+    Monolith {
+        x: 28.9,
         y: 29.,
-        width: 4.4,
-        depth: 4.0,
-        height: 6.4,
+        width: 6.6,
+        depth: 5.6,
+        height: 28.0,
     },
-    Keep {
-        x: 32.0,
-        y: 30.,
-        width: 4.8,
-        depth: 4.6,
-        height: 5.5,
+    Monolith {
+        x: 39.0,
+        y: 41.,
+        width: 6.8,
+        depth: 6.4,
+        height: 22.0,
+    },
+    Monolith {
+        x: -6.7,
+        y: 16.8,
+        width: 7.0,
+        depth: 5.8,
+        height: 24.0,
+    },
+    Monolith {
+        x: 31.2,
+        y: 18.7,
+        width: 7.2,
+        depth: 5.3,
+        height: 25.5,
     },
 ];
+const BASALT: [f32; 4] = [0.025, 0.019, 0.023, RUIN];
 
 pub fn collision_grid() -> Vec<bool> {
     (0..WIDTH * HEIGHT)
@@ -98,59 +113,93 @@ fn block(v: &mut Vec<f32>, lo: Point, hi: Point, color: [f32; 4]) -> Result<(), 
     Ok(())
 }
 
-fn keep(v: &mut Vec<f32>, k: Keep, damaged_right: bool) -> Result<(), WorldMeshError> {
-    let Keep {
-        x,
-        y,
-        width: w,
-        depth: d,
-        height: top,
-    } = k;
-    let stone = [0.089, 0.056, 0.067, RUIN];
-    let coping = [0.115, 0.073, 0.084, RUIN];
-    let buttress = [0.071, 0.048, 0.057, RUIN];
-    // Wide masonry foot, slightly recessed shaft and an overhanging crown.
-    block(v, [x, y, 0.], [x + w, y + d, 0.96], buttress)?;
-    block(
-        v,
-        [x + 0.18, y + 0.23, 0.96],
-        [x + w - 0.15, y + d - 0.17, top],
-        stone,
-    )?;
-    block(
-        v,
-        [x + 0.05, y + 0.12, top - 0.28],
-        [x + w - 0.04, y + d - 0.08, top],
-        coping,
-    )?;
-    for (offset, reach) in [(0.25, 0.60), (w - 0.88, 0.53)] {
-        block(
+/// One counterclockwise section of a beveled shaft, with its front set back
+/// as it rises. At the crown each corner has a different fracture height.
+fn shaft_section(p: Monolith, inset: f32, z: f32, crown: bool, shear: f32) -> [Point; 8] {
+    let x = p.x + inset + shear;
+    let y = p.y + inset;
+    let a = p.x + p.width - inset + shear;
+    let b = p.y + p.depth - inset;
+    let bevel = 0.88;
+    let xy = [
+        [x + bevel, y],
+        [a - bevel, y],
+        [a, y + bevel],
+        [a, b - bevel],
+        [a - bevel, b],
+        [x + bevel, b],
+        [x, b - bevel],
+        [x, y + bevel],
+    ];
+    std::array::from_fn(|i| {
+        let [x, y] = xy[i];
+        let chip = if crown {
+            [0.9, 2.2, 0.5, 0., 0.8, 1.7, 0.6, 1.4][i]
+        } else {
+            0.
+        };
+        [x, y, z - chip]
+    })
+}
+
+fn monolith(v: &mut Vec<f32>, p: Monolith, lean: f32) -> Result<(), WorldMeshError> {
+    let base = shaft_section(p, 0., 0., false, 0.);
+    let foot = shaft_section(p, 0.10, 1.25, false, 0.);
+    let shaft = shaft_section(p, 0.31, 1.47, false, 0.);
+    let top = shaft_section(p, 0.70, p.height, true, lean);
+    for (lo, hi, band) in [
+        (&base, &foot, 0.82),
+        (&foot, &shaft, 1.2),
+        (&shaft, &top, 1.),
+    ] {
+        for (i, face_shade) in [0.81, 1.36, 0.71, 1.09, 0.61, 0.85, 0.70, 1.20]
+            .into_iter()
+            .enumerate()
+        {
+            let j = (i + 1) % 8;
+            let [r, g, b, a] = BASALT;
+            let shade = face_shade * band;
+            quad(
+                v,
+                [lo[i], lo[j], hi[j], hi[i]],
+                [r * shade, g * shade, b * shade, a],
+            )?;
+        }
+    }
+    for [a, b, c, d] in [[0, 1, 2, 3], [0, 3, 4, 5], [0, 5, 6, 7]] {
+        quad(
             v,
-            [x + offset, y + 0.02, 0.96],
-            [x + offset + reach, y + 0.66, top * 0.73],
-            buttress,
+            [top[a], top[b], top[c], top[d]],
+            [0.038, 0.027, 0.032, RUIN],
         )?;
     }
-    // Uneven merlons, with one end more heavily collapsed.
-    for (i, (offset, span, rise)) in [
-        (0.20, 0.76, 0.66),
-        (1.38, 0.66, 0.42),
-        (w - 1.24, 0.96, 0.56),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let rise = if (i == 0 && !damaged_right) || (i == 2 && damaged_right) {
-            rise * 0.34
-        } else {
-            rise
-        };
-        block(
-            v,
-            [x + offset, y + 0.21, top],
-            [x + offset + span, y + 0.99, top + rise],
-            stone,
-        )?;
+    Ok(())
+}
+
+fn arena_trace(v: &mut Vec<f32>) -> Result<(), WorldMeshError> {
+    // Broken concentric seams are underfoot, not obstacles. The northern
+    // opening and the empty center stay legible without adding a boss or UI.
+    for (ring, radius, width) in [(0, 5.4, 0.10), (1, 6.4, 0.16)] {
+        let sector = std::f32::consts::TAU / 24.;
+        for i in 0..24 {
+            if (i + ring * 3) % 7 < 2 {
+                continue;
+            }
+            let a = (i as f32 + 0.16 * ring as f32) * sector;
+            let b = a + sector * (if i % 5 == 0 { 0.36 } else { 0.92 });
+            let point =
+                |r: f32, angle: f32| [15.9 + r * angle.cos(), 18.9 + r * angle.sin(), 0.012];
+            quad(
+                v,
+                [
+                    point(radius, a),
+                    point(radius + width, a),
+                    point(radius + width, b),
+                    point(radius, b),
+                ],
+                [0.081, 0.061, 0.068, EARTH],
+            )?;
+        }
     }
     Ok(())
 }
@@ -209,7 +258,7 @@ fn tree(v: &mut Vec<f32>, x: f32, y: f32, k: f32, sign: f32) -> Result<(), World
 }
 
 pub fn build() -> Result<WorldMesh, WorldMeshError> {
-    let mut v = Vec::with_capacity(4200 * WORLD_VERTEX_STRIDE);
+    let mut v = Vec::with_capacity(4800 * WORLD_VERTEX_STRIDE);
     // Ground covers the entire visible horizon; the perimeter leads the eye
     // to real geometry at exactly the same cells that stop the controller.
     let (a, b, z) = (-22., 54., 39.);
@@ -233,39 +282,23 @@ pub fn build() -> Result<WorldMesh, WorldMeshError> {
     block(&mut v, [0., h - 1., 0.], [w, h, 0.69], wall)?;
     block(&mut v, [0., 1., 0.], [1., h - 1., 0.60], wall)?;
     block(&mut v, [w - 1., 1., 0.], [w, h - 1., 0.60], wall)?;
-    // Lower curtain walls tie the nearer keeps together without closing
-    // the broad dip in the skyline that frames the moon from the spawn.
-    for (x, end, top) in [(2.8, 11.2, 2.3), (14.2, 26.8, 1.6), (29.8, 34.0, 2.2)] {
-        block(&mut v, [x, h + 0.35, 0.], [end, h + 1.45, top], wall)?;
+    arena_trace(&mut v)?;
+    for (i, pillar) in SENTINELS.into_iter().enumerate() {
+        monolith(&mut v, pillar, if i % 2 == 0 { -0.38 } else { 0.42 })?;
     }
-    for (i, tower) in KEEPS.into_iter().enumerate() {
-        keep(&mut v, tower, i % 2 == 0)?;
-    }
-    for (x, y, z) in [
-        (0., 6., 3.2),
-        (0., 17., 3.7),
-        (w - 1., 9., 3.4),
-        (w - 1., 21., 3.9),
-    ] {
-        let start = if x == 0. { -1.65 } else { x };
-        block(&mut v, [start, y, 0.], [start + 2.65, y + 2.95, z], wall)?;
-    }
-    // Far silhouettes are broad, lower and offset behind the nearer wall.
+    // Ground-level ruins suggest depth without returning to a castle outline.
     for (x, y, width, top) in [
-        (-4.0, 41.0, 5.2, 5.8),
-        (4.1, 43.0, 4.7, 5.2),
-        (13.5, 46.0, 3.7, 4.3),
-        (19.0, 48.0, 3.0, 2.5),
-        (31.9, 44.0, 5.1, 5.6),
-        (37.7, 41.5, 4.5, 4.1),
+        (-4.0, 41.0, 4.9, 2.6),
+        (9.5, 40.0, 4.1, 2.0),
+        (15.7, 38.0, 3.5, 1.9),
+        (22.8, 43.0, 3.6, 1.1),
+        (33.8, 42.0, 4.1, 2.8),
     ] {
-        let shade = [0.050, 0.036, 0.045, RUIN];
-        block(&mut v, [x, y, 0.], [x + width, y + 2.0, top], shade)?;
         block(
             &mut v,
-            [x + width * 0.17, y + 0.07, top],
-            [x + width * 0.58, y + 1.53, top + 0.45],
-            shade,
+            [x, y, 0.],
+            [x + width, y + 1.85, top],
+            [0.054, 0.035, 0.043, RUIN],
         )?;
     }
     for (x, y, k, s) in [
@@ -289,28 +322,29 @@ pub fn build() -> Result<WorldMesh, WorldMeshError> {
 mod tests {
     use super::*;
     #[test]
-    fn keeps_frame_the_skyline_without_shrinking_the_court() {
+    fn monoliths_are_black_towering_and_outside_the_playable_court() {
         let front = (HEIGHT - 1) as f32;
-        let mut interval = None;
-        for tower in KEEPS {
-            assert!(tower.y >= front);
-            assert!(tower.width >= 4. && tower.depth >= 3. && tower.height >= 4.5);
+        let right = (WIDTH - 1) as f32;
+        for (i, p) in SENTINELS.into_iter().enumerate() {
+            assert!((14. ..=28.).contains(&p.height));
+            assert!(p.width >= 5. && p.depth >= 4.7);
             let mut vertices = Vec::new();
-            keep(&mut vertices, tower, true).unwrap();
-            assert!(vertices
-                .chunks_exact(WORLD_VERTEX_STRIDE)
-                .all(|v| v[1] >= front));
-            assert!(vertices
-                .chunks_exact(WORLD_VERTEX_STRIDE)
-                .any(|v| v[2] > tower.height + 0.4));
-            if let Some(previous_right) = interval {
-                assert!(tower.x >= previous_right);
-            }
-            interval = Some(tower.x + tower.width);
+            monolith(&mut vertices, p, if i % 2 == 0 { -0.38 } else { 0.42 }).unwrap();
+            let verts = vertices.chunks_exact(WORLD_VERTEX_STRIDE);
+            assert!(verts
+                .clone()
+                .all(|v| v[0] <= 1. || v[0] >= right || v[1] >= front));
+            assert!(verts
+                .clone()
+                .all(|v| v[8..11].iter().all(|&value| value < 0.05)));
+            assert!(verts.clone().any(|v| v[2] == p.height));
+            assert_eq!(verts.len(), 162);
         }
-        // The one wide opening in the high skyline is just right of spawn.
-        assert!(KEEPS[2].x + KEEPS[2].width < SPAWN.0 as f32);
-        assert!(KEEPS[3].x - (KEEPS[2].x + KEEPS[2].width) > 8.);
+        // The moon direction in the court world shader is (+0.52, +1);
+        // give the whole middle of its disc room between the nearest pair.
+        let moon_x = SPAWN.0 as f32 + 0.5 + (front - SPAWN.1 as f32 - 0.5) * 0.52;
+        assert!(moon_x - (SENTINELS[2].x + SENTINELS[2].width) > 8.);
+        assert!(SENTINELS[3].x - moon_x > 3.5);
     }
 
     #[test]
