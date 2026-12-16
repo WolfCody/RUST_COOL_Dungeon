@@ -389,7 +389,7 @@ impl<'a> GridCollision<'a> {
                 return false;
             };
             let rise = current_floor - previous_floor;
-            if rise > MAX_STEP_UP || rise < -MAX_SAFE_DROP {
+            if !(-MAX_SAFE_DROP..=MAX_STEP_UP).contains(&rise) {
                 return false;
             }
             previous_floor = current_floor;

@@ -276,7 +276,7 @@ pub fn raster(
                     let active = pressed == i + 1;
                     let hover = hovered == i + 1;
                     let primary = i == 0;
-                    let edge = px < 0.018 || px > 0.982 || py < 0.06 || py > 0.94;
+                    let edge = !(0.018..=0.982).contains(&px) || !(0.06..=0.94).contains(&py);
                     let stripe = primary && px < 0.055;
                     let boost = if active {
                         26.0
