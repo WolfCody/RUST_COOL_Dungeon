@@ -2087,22 +2087,32 @@ mod tests {
                 .unwrap();
             game.apply_status_effect(1, StatusKind::Slow, 5.0, 0, 7)
                 .unwrap();
-            game.player_status_effects.apply(EnemyStatusEffect::Weakness);
+            game.player_status_effects
+                .apply(EnemyStatusEffect::Weakness);
             game.player_status_effects.apply(EnemyStatusEffect::Hex);
             game.bind_consumables(book, &[entry]).unwrap();
             let receipt = game
                 .drink_selected_consumable_with_rules(restricted, 8)
                 .unwrap();
             assert_eq!(receipt.remaining_count, 0);
-            assert_eq!(game.player_health().vitals().hp(), if restricted { 10 } else { 100 });
+            assert_eq!(
+                game.player_health().vitals().hp(),
+                if restricted { 10 } else { 100 }
+            );
             assert_eq!(
                 game.player_realtime_status().is_active(StatusKind::Poison),
                 restricted
             );
             assert!(!game.player_realtime_status().is_active(StatusKind::Slow));
-            assert!(!game.player_status_effects.is_active(EnemyStatusEffect::Weakness));
+            assert!(!game
+                .player_status_effects
+                .is_active(EnemyStatusEffect::Weakness));
             assert!(game.player_status_effects.is_active(EnemyStatusEffect::Hex));
-            assert!(game.identification_book().unwrap().inspect(appearance).is_some());
+            assert!(game
+                .identification_book()
+                .unwrap()
+                .inspect(appearance)
+                .is_some());
         }
     }
 

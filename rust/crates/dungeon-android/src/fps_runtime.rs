@@ -6035,10 +6035,10 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     if !session.live || session.runtime.bind_consumables(book, &[source]).is_err() {
         return 0;
     }
-    let Ok(receipt) = session.runtime.drink_selected_consumable_with_rules(
-        no_healing != 0,
-        hero_level.clamp(1, 30) as u16,
-    ) else {
+    let Ok(receipt) = session
+        .runtime
+        .drink_selected_consumable_with_rules(no_healing != 0, hero_level.clamp(1, 30) as u16)
+    else {
         return 0;
     };
     (jlong::from(session.runtime.player_health().vitals().hp().max(0)) << 8)
