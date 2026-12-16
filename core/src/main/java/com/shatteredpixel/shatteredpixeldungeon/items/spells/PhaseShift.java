@@ -81,7 +81,7 @@ public class PhaseShift extends TargetedSpell {
 		private static final int OUT_QUANTITY = 6;
 		
 		{
-			inputs =  new Class[]{ScrollOfTeleportation.class};
+			setInputs(ScrollOfTeleportation.class);
 			inQuantity = new int[]{1};
 			
 			cost = 10;

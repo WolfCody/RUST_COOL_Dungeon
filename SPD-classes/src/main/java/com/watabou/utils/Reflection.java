@@ -26,6 +26,12 @@ import com.watabou.noosa.Game;
 
 //wrapper for libGDX reflection
 public class Reflection {
+
+	/** Preserve the element bound of a class literal array and its declared order. */
+	@SafeVarargs
+	public static <T> Class<? extends T>[] classes(Class<? extends T>... types) {
+		return types.clone();
+	}
 	
 	public static boolean isMemberClass( Class cls ){
 		return ClassReflection.isMemberClass(cls);

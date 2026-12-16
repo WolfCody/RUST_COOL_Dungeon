@@ -79,6 +79,11 @@ public abstract class Recipe {
 		//*** These elements must be filled in by subclasses
 		protected Class<?extends Item>[] inputs; //each class should be unique
 		protected int[] inQuantity;
+
+		@SafeVarargs
+		protected final void setInputs(Class<? extends Item>... types) {
+			inputs = types.clone();
+		}
 		
 		protected int cost;
 		

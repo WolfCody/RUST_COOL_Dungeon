@@ -490,10 +490,10 @@ public class VaultLevel extends CityLevel {
 		return result;
 	}
 
-	static Class<?extends Item>[] T3SolveItems = new Class[]{
+	static Class<?extends Item>[] T3SolveItems = Reflection.classes(
 			StoneOfBlink.class,
 			PotionOfInvisibility.class
-	};
+	);
 
 	public Item findT3SolveItem(){
 		Random.shuffle(T3SolveItems);
@@ -507,10 +507,10 @@ public class VaultLevel extends CityLevel {
 		return null;
 	}
 
-	static Class<?extends Item>[] T2SolveItems = new Class[]{
+	static Class<?extends Item>[] T2SolveItems = Reflection.classes(
 			StoneOfBlink.class,
 			PotionOfInvisibility.class
-	};
+	);
 
 	public Item findT2SolveItem(){
 		Random.shuffle(T2SolveItems);
@@ -525,22 +525,22 @@ public class VaultLevel extends CityLevel {
 		return findT3SolveItem();
 	}
 
-	public static Class<?extends Mob>[] T1Mobs = new Class[]{
+	public static Class<?extends Mob>[] T1Mobs = Reflection.classes(
 			VaultSkeleton.class,
 			VaultDM100.class
-	};
+	);
 
-	public static Class<?extends Mob>[] T2Mobs = new Class[]{
+	public static Class<?extends Mob>[] T2Mobs = Reflection.classes(
 			VaultShaman.class,
 			VaultDM200.class,
 			VaultGhoul.class //only if solo
-	};
+	);
 
-	public static Class<?extends Mob>[] T3Mobs = new Class[]{
+	public static Class<?extends Mob>[] T3Mobs = Reflection.classes(
 			//vault ghoul if more than one
 			VaultElemental.class,
 			VaultGolem.class
-	};
+	);
 
 	private ArrayList<Class<?extends Mob>> mobsToSpawn = new ArrayList<>();
 

@@ -31,7 +31,7 @@ public class Unstable extends Weapon.Enchantment {
 
 	private static ItemSprite.Glowing GREY = new ItemSprite.Glowing( 0x999999 );
 
-	private static Class<?extends Weapon.Enchantment>[] randomEnchants = new Class[]{
+	private static Class<?extends Weapon.Enchantment>[] randomEnchants = Reflection.classes(
 			Blazing.class,
 			Blocking.class,
 			Blooming.class,
@@ -48,8 +48,8 @@ public class Unstable extends Weapon.Enchantment {
 			//no unstable either, can't proc itself
 			Vampiric.class,
 			Venomous.class,
-			Vorpal.class,
-	};
+			Vorpal.class
+	);
 
 	@Override
 	public int proc( Weapon weapon, Char attacker, Char defender, int damage ) {
