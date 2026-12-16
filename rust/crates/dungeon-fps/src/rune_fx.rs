@@ -13,9 +13,9 @@ const BURN_END: f64 = 0.45;
 const END: f64 = 1.10;
 
 // Extracted from sprites/items.png (blob f30c6d13d718758cbdb9b09b8099eccf997a5434), ordinary
-// scroll row, in ItemSpriteSheet label order. Bits are opaque dark ink pixels.
+// and exotic scroll rows, in ItemSpriteSheet label order. Bits mark rune ink.
 // The mask stays aligned to the sprite even when identities are randomized.
-const ATLAS_RUNE_MASKS: [[u16; PAPER_HEIGHT]; 12] = [
+const ATLAS_RUNE_MASKS: [[u16; PAPER_HEIGHT]; 24] = [
     [0, 0, 0, 0, 288, 288, 160, 64, 64, 64, 0, 0, 0, 0],
     [0, 0, 0, 0, 288, 96, 672, 768, 576, 64, 0, 0, 0, 0],
     [0, 0, 0, 0, 192, 320, 64, 128, 128, 128, 0, 0, 0, 0],
@@ -28,6 +28,18 @@ const ATLAS_RUNE_MASKS: [[u16; PAPER_HEIGHT]; 12] = [
     [0, 0, 0, 0, 416, 96, 800, 448, 64, 64, 0, 0, 0, 0],
     [0, 0, 0, 0, 160, 272, 160, 192, 992, 864, 0, 0, 0, 0],
     [0, 0, 0, 0, 224, 336, 64, 128, 128, 128, 0, 0, 0, 0],
+    [0, 0, 0, 288, 288, 416, 224, 96, 64, 64, 0, 0, 0, 0],
+    [0, 0, 0, 256, 288, 864, 672, 864, 576, 64, 0, 0, 0, 0],
+    [0, 0, 0, 64, 192, 320, 192, 192, 128, 128, 0, 0, 0, 0],
+    [0, 0, 0, 0, 496, 272, 816, 544, 992, 0, 0, 0, 0, 0],
+    [0, 0, 0, 272, 272, 160, 192, 192, 320, 544, 0, 0, 0, 0],
+    [0, 0, 0, 96, 160, 288, 224, 480, 576, 576, 0, 0, 0, 0],
+    [0, 0, 0, 64, 64, 64, 192, 192, 128, 128, 0, 0, 0, 0],
+    [0, 0, 0, 336, 336, 224, 192, 192, 128, 128, 0, 0, 0, 0],
+    [0, 0, 0, 64, 80, 96, 192, 448, 640, 128, 0, 0, 0, 0],
+    [0, 0, 0, 32, 416, 96, 864, 224, 64, 64, 0, 0, 0, 0],
+    [0, 0, 0, 64, 160, 272, 416, 192, 320, 544, 0, 0, 0, 0],
+    [0, 0, 0, 64, 224, 336, 192, 192, 128, 128, 0, 0, 0, 0],
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -95,9 +107,9 @@ impl RuneFx {
         }
     }
 
-    /// Use the campaign's actual appearance, never the secret scroll identity.
+    /// Actual appearance, never secret identity: 0–11 ordinary, 12–23 exotic.
     pub const fn with_appearance(mut self, label: u8) -> Self {
-        self.appearance = label % 12;
+        self.appearance = label % 24;
         self
     }
 
