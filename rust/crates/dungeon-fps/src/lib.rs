@@ -16,6 +16,7 @@ pub mod hitscan;
 pub mod navigation;
 pub mod projectile;
 pub mod ray;
+pub mod rune_fx;
 pub mod runtime;
 pub mod stamina;
 pub mod status_effects;

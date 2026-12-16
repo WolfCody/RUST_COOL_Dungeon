@@ -28,6 +28,7 @@ use crate::projectile::{
     DirectedProjectileShot, Projectile, ProjectileError, ProjectileImpact, ProjectileSystem,
 };
 use crate::ray::{AimRay, Vec3};
+use crate::rune_fx::{RuneFx, RunePhase, RuneTint};
 use crate::stamina::Stamina;
 use crate::status_effects::{StatusEffects, StatusError, StatusKind};
 use crate::stress::StressResponse;
@@ -320,6 +321,9 @@ pub struct FpsRuntimeFrame {
     pub player_pitch_radians: f32,
     pub player_hp: i32,
     pub player_alive: bool,
+    /// One-shot marker for a scroll cast, not a render callback.
+    pub rune_cast_marker: bool,
+    pub rune_fx: Option<RuneFx>,
     pub aim_ray: AimRay,
     pub weapon: WeaponFrame,
     /// Movement-induced spread multiplier applied to authoritative hitscan.
@@ -427,6 +431,7 @@ pub struct FpsRuntime {
     parry: parry::Parry,
     berserk: Option<berserk::Berserk>,
     tavern_impairment: u8,
+    rune_fx: Option<RuneFx>,
 }
 
 impl Clone for FpsRuntime {
@@ -458,6 +463,7 @@ impl FpsRuntime {
             parry: self.parry,
             berserk: self.berserk,
             tavern_impairment: self.tavern_impairment,
+            rune_fx: self.rune_fx,
         }
     }
 
@@ -501,7 +507,22 @@ impl FpsRuntime {
             parry: parry::Parry::default(),
             berserk: None,
             tavern_impairment: 0,
+            rune_fx: None,
         })
+    }
+
+    /// Start a cosmetic scroll sequence. Inventory ownership is a separate
+    /// transaction; this method alone does not consume an item or apply magic.
+    pub fn start_rune_fx(&mut self, seed: u64, tint: RuneTint) -> bool {
+        if !self.player_health.vitals().is_alive() || self.rune_fx.is_some() {
+            return false;
+        }
+        self.rune_fx = Some(RuneFx::new(seed, tint));
+        true
+    }
+
+    pub const fn rune_fx(&self) -> Option<RuneFx> {
+        self.rune_fx
     }
 
     /// Experimental tavern status, bounded to the two supported drink strengths.
@@ -828,6 +849,17 @@ impl FpsRuntime {
         buffers: &mut FpsStepBuffers,
         query: &mut dyn FnMut(AimRay) -> Result<Option<f32>, HitscanError>,
     ) -> Result<FpsRuntimeFrame, FpsRuntimeError> {
+        let mut rune_cast_marker = false;
+        if !self.player_health.vitals().is_alive() {
+            self.rune_fx = None;
+        } else if let Some(fx) = &mut self.rune_fx {
+            rune_cast_marker = fx
+                .advance(input.delta_seconds)
+                .map_err(|_| FpsRuntimeError::Controller(ControllerError::InvalidDelta))?;
+            if fx.phase() == RunePhase::Finished {
+                self.rune_fx = None;
+            }
+        }
         let player_hp_before_step = self.player_health.vitals().hp();
         self.player_status_effects.advance(input.delta_seconds);
         self.enemy_alert_network.advance(input.delta_seconds);
@@ -1325,6 +1357,8 @@ impl FpsRuntime {
             player_pitch_radians: self.player.pitch_radians(),
             player_hp: self.player_health.vitals().hp(),
             player_alive: self.player_health.vitals().is_alive(),
+            rune_cast_marker,
+            rune_fx: self.rune_fx,
             aim_ray,
             weapon: weapon_frame,
             aim_spread_multiplier,
@@ -1646,6 +1680,33 @@ mod tests {
             player_defense_roll_multiplier: 1.0,
             enemy_attack_roll_multipliers: &[],
         }
+    }
+
+    #[test]
+    fn rune_marker_is_transactional_and_cannot_retrigger() {
+        let mut game = runtime(Vec2::new(18.0, 18.0));
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let senses = [FpsEnemySense {
+            enemy_id: 7,
+            ..FpsEnemySense::default()
+        }];
+        assert!(game.start_rune_fx(7, RuneTint::Gold));
+        assert!(!game.start_rune_fx(8, RuneTint::Azure));
+        let before = game.rune_fx();
+        assert!(game
+            .step(input(-1.0, false, &senses, None), collision)
+            .is_err());
+        assert_eq!(game.rune_fx(), before);
+        let mut markers = 0;
+        for _ in 0..150 {
+            let frame = game
+                .step(input(STEP, false, &senses, None), collision)
+                .unwrap();
+            markers += usize::from(frame.rune_cast_marker);
+        }
+        assert_eq!(markers, 1);
+        assert!(game.rune_fx().is_none());
     }
 
     #[test]
