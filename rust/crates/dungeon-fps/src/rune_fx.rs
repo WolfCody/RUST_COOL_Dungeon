@@ -53,8 +53,7 @@ const fn build_burn_distances() -> [[u8; PAPER_CELLS]; 24] {
     while appearance < fields.len() {
         let mut index = 0;
         while index < PAPER_CELLS {
-            if ATLAS_RUNE_MASKS[appearance][index / PAPER_WIDTH] & (1 << (index % PAPER_WIDTH))
-                != 0
+            if ATLAS_RUNE_MASKS[appearance][index / PAPER_WIDTH] & (1 << (index % PAPER_WIDTH)) != 0
             {
                 fields[appearance][index] = 0;
             }
