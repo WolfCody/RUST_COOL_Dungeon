@@ -6136,6 +6136,59 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     }
 }
 
+/// Developer-only item grant validation; no frame ABI or RNG changes.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeDevGrant(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    enabled: jboolean,
+    alive: jboolean,
+    family: jint,
+    code: jint,
+    count: jint,
+) -> jint {
+    dungeon_fps::dev_console::grant(enabled != 0, alive != 0, family, code, count)
+        .map_or(0, |grant| jint::from(grant.count))
+}
+
+/// Preview an atlas sprite without spending an inventory item or casting magic.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeDevPreview(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    enabled: jboolean,
+    label: jint,
+    tint: jint,
+) -> jboolean {
+    use dungeon_fps::rune_fx::RuneTint;
+    let Ok(label) = u8::try_from(label) else {
+        return 0;
+    };
+    if enabled == 0 || label >= 24 {
+        return 0;
+    }
+    let tint = match tint {
+        0 => RuneTint::Ember,
+        1 => RuneTint::Violet,
+        2 => RuneTint::Azure,
+        3 => RuneTint::Gold,
+        4 => RuneTint::Emerald,
+        _ => return 0,
+    };
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return 0;
+    };
+    if !session.live || session.active_weapon.skinned() || session.runtime.weapon().is_reloading() {
+        return 0;
+    }
+    let seed = (session.world_seed as u64) ^ u64::from(label);
+    u8::from(session.runtime.preview_rune_fx(seed, label, tint))
+}
+
 /// Add ammunition to the currently active Rust weapon.
 #[allow(unsafe_code)]
 #[no_mangle]
