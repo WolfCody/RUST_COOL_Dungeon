@@ -271,6 +271,8 @@ public final class RustFpsScene extends PixelScene {
     private Item selectedBackpackReference;
     private String backpackStatus = "SELECT AN ITEM";
     private Item assigningQuickSlotItem;
+    private int tacticalQuickSelection = -1;
+    private boolean tacticalWheelOpen;
     private Scroll tacticalScrollSource;
     private Item tacticalScrollTarget;
     private long tacticalScrollToken;
@@ -1029,6 +1031,7 @@ public final class RustFpsScene extends PixelScene {
 
     private void setInventoryOpen(boolean open) {
         if (redMoon && open) return;
+        tacticalWheelOpen = false;
         inventoryOpen = open;
         assigningQuickSlotItem = null;
         if (open) {
@@ -1050,6 +1053,41 @@ public final class RustFpsScene extends PixelScene {
             selectedBackpackReference = null;
         }
         clearInputState();
+    }
+
+    private int tacticalQuickMask() {
+        if (redMoon || !live || Dungeon.hero == null) return 0;
+        int mask = 0;
+        for (int i = 0; i < Math.min(8, QuickSlot.SIZE); i++) {
+            Item item = Dungeon.quickslot.getItem(i);
+            if (tacticalFamily(item) >= 0 && item.quantity() > 0) mask |= 1 << i;
+        }
+        return mask;
+    }
+
+    private Item selectedTacticalQuickItem() {
+        int mask = tacticalQuickMask();
+        if (mask == 0) return null;
+        int selected = tacticalQuickSelection;
+        if (selected < 0 || selected >= 8 || (mask & (1 << selected)) == 0) {
+            selected = Integer.numberOfTrailingZeros(mask);
+        }
+        return Dungeon.quickslot.getItem(selected);
+    }
+
+    private void resolveTacticalGesture(float seconds, float dx, float dy) {
+        int decision = RustFpsBridge.tacticalGesture(seconds, dx, dy,
+                tacticalQuickMask(), tacticalQuickSelection);
+        if (decision == -2) {
+            tacticalWheelOpen = true;
+        } else if (decision == -3) {
+            showFpsHudFeedback("POTION THROW NOT AVAILABLE");
+        } else if (decision >= 8 && decision < 16) {
+            tacticalQuickSelection = decision - 8;
+            useFpsQuickSlot(tacticalQuickSelection);
+        } else if (decision >= 0 && decision < 8) {
+            tacticalQuickSelection = decision;
+        }
     }
 
     private static int tacticalFamily(Item item) {
@@ -3411,6 +3449,9 @@ public final class RustFpsScene extends PixelScene {
         private int leanLeftPointer = -1;
         private int leanRightPointer = -1;
         private int backpackScrollPointer = -1;
+        private int tacticalPointer = -1;
+        private int tacticalStartX, tacticalStartY;
+        private long tacticalStartNanos;
         private float backpackScrollLastY, backpackTouchStartX, backpackTouchStartY;
         private boolean backpackDragged, backpackTouchInList;
 
@@ -3496,6 +3537,31 @@ public final class RustFpsScene extends PixelScene {
                     buyRadioAmmo();
                 } else if (FpsHudLayout.RADIO_MEDKIT.contains(screenX, screenY, width, height)) {
                     buyRadioMedkit();
+                }
+                return true;
+            }
+            if (tacticalWheelOpen) {
+                consumePointer(pointer);
+                int mask = tacticalQuickMask();
+                for (int i = 0; i < Math.min(8, QuickSlot.SIZE); i++) {
+                    if ((mask & (1 << i)) != 0
+                            && FpsHudLayout.tacticalChoice(i, QuickSlot.SIZE, width, height)
+                            .contains(screenX, screenY, width, height)) {
+                        tacticalQuickSelection = i;
+                        break;
+                    }
+                }
+                tacticalWheelOpen = false;
+                return true;
+            }
+            if (!inventoryOpen && tacticalQuickMask() != 0
+                    && FpsHudLayout.TACTICAL.contains(screenX, screenY, width, height)) {
+                consumePointer(pointer);
+                if (tacticalPointer == -1) {
+                    tacticalPointer = pointer;
+                    tacticalStartX = screenX;
+                    tacticalStartY = screenY;
+                    tacticalStartNanos = System.nanoTime();
                 }
                 return true;
             }
@@ -3698,6 +3764,17 @@ public final class RustFpsScene extends PixelScene {
 
         @Override
         public boolean touchUp(int screenX, int screenY, int pointer, int button) {
+            if (pointer == tacticalPointer) {
+                tacticalPointer = -1;
+                float scale = Math.max(1f, FpsHudLayout.TACTICAL.w(Gdx.graphics.getWidth()));
+                if (!campaignDialogue && !ascensionPromptOpen() && !inventoryOpen
+                        && !radioShopOpen && !inCabin && !drivingSurfaceCar && !chasmFalling()
+                        && bridge != null && bridge.state()[RustFpsBridge.PLAYER_ALIVE] > 0.5f) {
+                    resolveTacticalGesture((System.nanoTime() - tacticalStartNanos) / 1_000_000_000f,
+                            (screenX - tacticalStartX) / scale, (screenY - tacticalStartY) / scale);
+                }
+                return releasePointer(pointer, false);
+            }
             if (campaignDialogue || ascensionPromptOpen()) return false;
             if (pointer == backpackScrollPointer && inventoryOpen && !backpackDragged) {
                 float width = Gdx.graphics.getWidth(), height = Gdx.graphics.getHeight();
@@ -3712,6 +3789,7 @@ public final class RustFpsScene extends PixelScene {
 
         @Override
         public boolean touchCancelled(int screenX, int screenY, int pointer, int button) {
+            if (pointer == tacticalPointer) tacticalPointer = -1;
             if (campaignDialogue || ascensionPromptOpen()) return false;
             return releasePointer(pointer, true);
         }
@@ -3767,6 +3845,8 @@ public final class RustFpsScene extends PixelScene {
         }
 
         private void clearPointers() {
+            tacticalPointer = -1;
+            tacticalWheelOpen = false;
             carPedalPointer = carSteerPointer = -1;
             movementPointer = -1;
             movementSprinting = false;
@@ -3940,6 +4020,7 @@ public final class RustFpsScene extends PixelScene {
                             || (interactionLabel != null && interactionLabel.visible);
                     drawHud(width, height, state, transitionCell, interaction);
                     drawQuickSlots(width, height);
+                    drawTacticalQuick(width, height);
                 }
                 if (stats != null) stats.finish(System.nanoTime());
             } finally {
@@ -4601,6 +4682,48 @@ public final class RustFpsScene extends PixelScene {
             } else {
                 gpuRenderer.drawInventoryIcon(target, item.image(), x, y, size);
             }
+        }
+
+        private void drawTacticalQuick(float width, float height) {
+            Item selected = selectedTacticalQuickItem();
+            if (selected == null) {
+                tacticalWheelOpen = false;
+                return;
+            }
+            FpsHudLayout.Rect box = FpsHudLayout.TACTICAL;
+            radioUiShapes.begin(ShapeRenderer.ShapeType.Filled);
+            drawActionButton(radioUiShapes, box, width, height, true, tacticalWheelOpen);
+            if (tacticalWheelOpen) {
+                radioUiShapes.setColor(0.018f, 0.020f, 0.022f, 0.76f);
+                radioUiShapes.circle(width * 0.5f, height * 0.53f, height * 0.32f, 40);
+                int mask = tacticalQuickMask();
+                for (int i = 0; i < Math.min(8, QuickSlot.SIZE); i++) {
+                    if ((mask & (1 << i)) == 0) continue;
+                    drawActionButton(radioUiShapes,
+                            FpsHudLayout.tacticalChoice(i, QuickSlot.SIZE, width, height),
+                            width, height, Dungeon.quickslot.getItem(i) == selected, false);
+                }
+            }
+            radioUiShapes.end();
+            radioUiBatch.begin();
+            float size = Math.min(box.w(width), box.h(height)) * 0.78f;
+            drawPackItemIcon(radioUiBatch, selected, box.x(width) + (box.w(width) - size) * 0.5f,
+                    box.bottom(height) + (box.h(height) - size) * 0.5f, size);
+            if (tacticalWheelOpen) {
+                radioUiFont.setColor(0.88f, 0.78f, 0.58f, 1f);
+                drawLabel(radioUiBatch, radioUiFont, "TACTICAL", width * 0.4f,
+                        height * 0.55f, width * 0.2f, Align.center);
+                int mask = tacticalQuickMask();
+                for (int i = 0; i < Math.min(8, QuickSlot.SIZE); i++) {
+                    if ((mask & (1 << i)) == 0) continue;
+                    FpsHudLayout.Rect choice = FpsHudLayout.tacticalChoice(i, QuickSlot.SIZE, width, height);
+                    float icon = Math.min(choice.w(width), choice.h(height)) * 0.78f;
+                    drawPackItemIcon(radioUiBatch, Dungeon.quickslot.getItem(i),
+                            choice.x(width) + (choice.w(width) - icon) * 0.5f,
+                            choice.bottom(height) + (choice.h(height) - icon) * 0.5f, icon);
+                }
+            }
+            radioUiBatch.end();
         }
 
         private void drawQuickSlots(float width, float height) {
