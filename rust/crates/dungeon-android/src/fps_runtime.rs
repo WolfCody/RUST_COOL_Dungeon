@@ -2555,6 +2555,33 @@ impl AndroidFpsSession {
             return Err("player defense roll multiplier must be finite and positive".to_owned());
         }
 
+        // The controller already gates movement, combat and reload. Mask
+        // host-side actions before they can bypass that fixed-step sleep gate.
+        let asleep = self.runtime.lullaby_timers()[1] > 0.0;
+        let vertical_input = if asleep {
+            vertical_input & 2
+        } else {
+            vertical_input
+        };
+        let reload_pressed = reload_pressed && !asleep;
+        let flashlight_toggle_pressed = flashlight_toggle_pressed && !asleep;
+        let controls = if asleep {
+            self.pending_jump = false;
+            self.pending_reload = false;
+            self.pending_shelf = None;
+            self.pending_look_x = 0.0;
+            self.pending_look_y = 0.0;
+            FrameControls {
+                move_forward: 0.0,
+                move_right: 0.0,
+                look_x: 0.0,
+                look_y: 0.0,
+                sprint: false,
+                trigger_held: false,
+            }
+        } else {
+            controls
+        };
         let fall_allowed =
             vertical_input & 2 != 0 && (1..26).contains(&self.depth) && self.branch == 0;
         if self.runtime.player_controller().completed_chasm().is_some() {
@@ -2641,6 +2668,10 @@ impl AndroidFpsSession {
 
         for tick in 0..advance.fixed_steps {
             self.advance_throw()?;
+            let asleep = self.runtime.lullaby_timers()[1] > 0.0;
+            if asleep {
+                self.pending_shelf = None;
+            }
             if self.grocery.is_some() || self.pending_shelf.is_some() {
                 self.step_grocery();
             }
@@ -2653,16 +2684,20 @@ impl AndroidFpsSession {
                 && !self.runtime.hands_busy();
             let jump_pressed = mem::take(&mut self.pending_jump)
                 && self.runtime.player_health().vitals().is_alive()
-                && self.runtime.lullaby_timers()[1] == 0.0;
+                && !asleep;
             // Capture the pose before this tick; after catch-up, this is the
             // immediate previous fixed state for the presentation interpolation.
             self.previous_render_camera = Some(self.render_camera_state()?);
             if let Some(ride) = &mut self.ride {
                 let (s, c) = controller.yaw_radians().sin_cos();
-                let axis = [
-                    s * controls.move_forward + c * controls.move_right,
-                    c * controls.move_forward - s * controls.move_right,
-                ];
+                let axis = if asleep {
+                    [0.0; 2]
+                } else {
+                    [
+                        s * controls.move_forward + c * controls.move_right,
+                        c * controls.move_forward - s * controls.move_right,
+                    ]
+                };
                 let in_transit = ride.action() == 2;
                 let landed = ride.tick(axis, jump_pressed);
                 if landed || (in_transit && ride.action() == 3) {
@@ -2672,7 +2707,9 @@ impl AndroidFpsSession {
                     self.ride = None;
                 }
             }
-            self.open_nearby_doors()?;
+            if !asleep {
+                self.open_nearby_doors()?;
+            }
             // The camera impact follows simulation time, not render-frame time,
             // so high and low frame rates produce the same recovery curve.
             self.camera_impact *= (-14.0 * fixed_delta).exp();
@@ -8556,6 +8593,33 @@ mod tests {
         }
         assert_eq!(other.restore_shelves(saved), [0; 8]);
         assert_eq!(other.grocery_mask, 4);
+    }
+
+    #[test]
+    fn sleeping_player_cannot_board_lift_or_jump_with_host_side_actions() {
+        let ground = Vec2::new(16., 74.);
+        let mut session = AndroidFpsSession::new_with_live(town_config(ground), true).unwrap();
+        let mut saved = session.runtime.player_effect_snapshot();
+        let last = saved.len() - 1;
+        saved[last] = 8.0_f64.to_bits();
+        session
+            .runtime
+            .restore_player_effect_snapshot(&saved)
+            .unwrap();
+
+        input(&mut session, 8 | 1, 1. / 60.);
+        assert!(session.ride.is_none());
+        assert!(session.runtime.player_controller().grounded());
+        assert_eq!(session.runtime.player_controller().position(), ground);
+        assert!(session.runtime.lullaby_timers()[1] < 8.0);
+
+        saved[last] = 0;
+        session
+            .runtime
+            .restore_player_effect_snapshot(&saved)
+            .unwrap();
+        input(&mut session, 8, 1. / 60.);
+        assert!(session.ride.is_some());
     }
 
     #[test]
