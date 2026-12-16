@@ -647,6 +647,9 @@ impl FpsRuntime {
         }
         self.player_health
             .sync_campaign_health(player_hp, player_alive);
+        if !self.player_health.vitals().is_alive() {
+            self.cancel_uncommitted_cast();
+        }
         for (enemy, (position, hp, alive)) in self.enemies.iter_mut().zip(enemies.iter().copied()) {
             if !alive || position != enemy.brain.position() {
                 if self.parry.target() == Some(enemy.id()) {
@@ -901,6 +904,14 @@ impl FpsRuntime {
         self.pending_scroll = None;
         self.rune_fx = None;
         true
+    }
+
+    /// Death may arrive from a campaign callback between simulation ticks.
+    /// Cancel only uncommitted work; a durable receipt still needs its debit.
+    fn cancel_uncommitted_cast(&mut self) {
+        self.tactical_slot.cancel_pending();
+        self.pending_scroll = None;
+        self.rune_fx = None;
     }
 
     fn finish_scroll(&mut self, senses: &[FpsEnemySense]) {
@@ -1180,7 +1191,7 @@ impl FpsRuntime {
     ) -> Result<FpsRuntimeFrame, FpsRuntimeError> {
         let mut rune_cast_marker = false;
         if !self.player_health.vitals().is_alive() {
-            self.rune_fx = None;
+            self.cancel_uncommitted_cast();
         } else if let Some(fx) = &mut self.rune_fx {
             rune_cast_marker = fx
                 .advance(input.delta_seconds)
@@ -1670,9 +1681,7 @@ impl FpsRuntime {
 
         if !self.player_health.vitals().is_alive() {
             self.parry = parry::Parry::default();
-            self.tactical_slot.cancel_pending();
-            self.pending_scroll = None;
-            self.rune_fx = None;
+            self.cancel_uncommitted_cast();
         }
         let damage_taken = player_hp_before_step
             .saturating_sub(self.player_health.vitals().hp())
@@ -2087,6 +2096,60 @@ mod tests {
             game.step(input(STEP, false, &senses, None), collision)
                 .unwrap();
         }
+        assert_eq!(game.scroll_receipt(), Some(receipt));
+        assert!(!game.acknowledge_scroll_receipt(canceled));
+        assert!(game.acknowledge_scroll_receipt(token));
+        assert!(!game.acknowledge_scroll_receipt(token));
+    }
+
+    #[test]
+    fn campaign_death_cancels_pending_scroll_but_preserves_committed_receipt() {
+        use crate::tactical_slot::{Item, ItemKind};
+        let position = Vec2::new(18.0, 18.0);
+        let book = IdentificationBook::seeded(71);
+        let source = book
+            .appearance(Identity {
+                family: Family::Scroll,
+                code: 10,
+            })
+            .unwrap();
+        let entry = Entry {
+            item: Item {
+                id: 40,
+                kind: ItemKind::Scroll,
+                count: 2,
+            },
+            appearance: source,
+        };
+        let mut game = runtime(position);
+        game.bind_consumables(book, &[entry]).unwrap();
+        let canceled = game.start_scroll(None, 9).unwrap();
+        let player = game.player.position();
+        let enemies = [(position, 40, true)];
+        game.sync_campaign_snapshot(player, 0, false, &enemies)
+            .unwrap();
+        assert!(game.rune_fx().is_none());
+        assert!(game.tactical_slot().pending().is_none());
+        assert!(game.scroll_receipt().is_none());
+        assert_eq!(game.tactical_slot().selected().unwrap().count, 2);
+        assert_eq!(game.identification_book().unwrap().inspect(source), None);
+
+        game.sync_campaign_snapshot(player, 100, true, &enemies)
+            .unwrap();
+        let token = game.start_scroll(None, 9).unwrap();
+        assert_ne!(token, canceled);
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        for _ in 0..60 {
+            game.step(input(STEP, false, &[], None), collision).unwrap();
+        }
+        let receipt = game.scroll_receipt().unwrap();
+        assert_eq!(receipt.token, token);
+        assert_eq!(receipt.consumed.remaining_count, 1);
+
+        game.sync_campaign_snapshot(player, 0, false, &enemies)
+            .unwrap();
+        assert!(game.rune_fx().is_none());
         assert_eq!(game.scroll_receipt(), Some(receipt));
         assert!(!game.acknowledge_scroll_receipt(canceled));
         assert!(game.acknowledge_scroll_receipt(token));
