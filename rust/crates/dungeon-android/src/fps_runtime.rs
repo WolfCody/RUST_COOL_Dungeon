@@ -6606,7 +6606,11 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     restore: jboolean,
 ) -> jboolean {
     use dungeon_fps::status_effects::STATUS_SNAPSHOT_WORDS;
-    if env.get_array_length(&words).ok() != Some(STATUS_SNAPSHOT_WORDS as jint) {
+    let Ok(len) = env.get_array_length(&words) else {
+        return 0;
+    };
+    let len = len as usize;
+    if len != STATUS_SNAPSHOT_WORDS && len != FpsRuntime::PLAYER_EFFECT_SNAPSHOT_WORDS {
         return 0;
     }
     let mut guard = sessions();
@@ -6614,23 +6618,25 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         return 0;
     };
     if restore != 0 {
-        let mut raw = [0; STATUS_SNAPSHOT_WORDS];
-        if env.get_long_array_region(&words, 0, &mut raw).is_err() {
+        let mut raw = [0; FpsRuntime::PLAYER_EFFECT_SNAPSHOT_WORDS];
+        if env
+            .get_long_array_region(&words, 0, &mut raw[..len])
+            .is_err()
+        {
             return 0;
         }
         u8::from(
             session
                 .runtime
-                .restore_player_realtime_status(raw.map(|word| word as u64))
+                .restore_player_effect_snapshot(&raw.map(|word| word as u64)[..len])
                 .is_ok(),
         )
     } else {
         let raw = session
             .runtime
-            .player_realtime_status()
-            .snapshot()
+            .player_effect_snapshot()
             .map(|word| word as jlong);
-        u8::from(env.set_long_array_region(&words, 0, &raw).is_ok())
+        u8::from(env.set_long_array_region(&words, 0, &raw[..len]).is_ok())
     }
 }
 

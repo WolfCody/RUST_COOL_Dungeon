@@ -454,7 +454,8 @@ public final class RustFpsBridge implements AutoCloseable {
         return nativeTacticalScroll(handle, token, action);
     }
 
-    public static final int REALTIME_STATUS_WORDS = 21;
+    public static final int LEGACY_REALTIME_STATUS_WORDS = 21;
+    public static final int REALTIME_STATUS_WORDS = LEGACY_REALTIME_STATUS_WORDS + 1;
 
     public long[] realtimeStatus() {
         requireOpen();
@@ -464,7 +465,8 @@ public final class RustFpsBridge implements AutoCloseable {
 
     public boolean restoreRealtimeStatus(long[] words) {
         requireOpen();
-        return words != null && words.length == REALTIME_STATUS_WORDS
+        return words != null && (words.length == REALTIME_STATUS_WORDS
+                || words.length == LEGACY_REALTIME_STATUS_WORDS)
                 && nativeRealtimeStatus(handle, words, true);
     }
 

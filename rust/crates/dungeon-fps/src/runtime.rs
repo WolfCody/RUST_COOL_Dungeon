@@ -1139,6 +1139,38 @@ impl FpsRuntime {
         &mut self.tactical_slot
     }
 
+    /// The persisted effect format keeps the historical 21 status words
+    /// unchanged and appends one validated Lullaby timer.
+    pub const PLAYER_EFFECT_SNAPSHOT_WORDS: usize =
+        crate::status_effects::STATUS_SNAPSHOT_WORDS + 1;
+
+    pub fn player_effect_snapshot(&self) -> [u64; Self::PLAYER_EFFECT_SNAPSHOT_WORDS] {
+        let mut words = [0; Self::PLAYER_EFFECT_SNAPSHOT_WORDS];
+        let status = self.player_realtime_status().snapshot();
+        words[..status.len()].copy_from_slice(&status);
+        words[status.len()] = self.lullaby.snapshot();
+        words
+    }
+
+    pub fn restore_player_effect_snapshot(&mut self, words: &[u64]) -> Result<(), StatusError> {
+        let legacy_len = crate::status_effects::STATUS_SNAPSHOT_WORDS;
+        let lullaby = match words.len() {
+            len if len == legacy_len => Lullaby::default(),
+            Self::PLAYER_EFFECT_SNAPSHOT_WORDS => {
+                Lullaby::restore(words[legacy_len]).ok_or(StatusError::InvalidSnapshot)?
+            }
+            _ => return Err(StatusError::InvalidSnapshot),
+        };
+        let status = words[..legacy_len]
+            .try_into()
+            .map_err(|_| StatusError::InvalidSnapshot)?;
+        self.restore_player_realtime_status(status)?;
+        if self.player_health.vitals().is_alive() {
+            self.lullaby = lullaby;
+        }
+        Ok(())
+    }
+
     pub fn player_realtime_status(&self) -> &StatusEffects {
         self.player_health.status_effects()
     }
@@ -2301,6 +2333,37 @@ mod tests {
             .shot
             .is_some());
         assert_eq!(game.weapon().magazine(), magazine - 1);
+    }
+
+    #[test]
+    fn lullaby_snapshot_round_trips_sleep_and_rejects_corruption_atomically() {
+        let mut game = runtime(Vec2::new(18.5, 18.5));
+        game.lullaby.apply();
+        game.lullaby.advance(6.25);
+        game.apply_status_effect(1, StatusKind::Haste, 9.0, 0, 1)
+            .unwrap();
+        let saved = game.player_effect_snapshot();
+        let mut restored = runtime(Vec2::new(18.5, 18.5));
+        restored.restore_player_effect_snapshot(&saved).unwrap();
+        assert_eq!(restored.lullaby_timers(), [0.0, 6.75]);
+        assert_eq!(restored.player_effect_snapshot(), saved);
+        let n = saved.len() - 1;
+        for corrupt in [f64::NAN, -1.0, 14.0, f64::INFINITY] {
+            let mut bad = saved;
+            bad[n] = corrupt.to_bits();
+            assert_eq!(
+                restored.restore_player_effect_snapshot(&bad),
+                Err(StatusError::InvalidSnapshot)
+            );
+            assert_eq!(restored.player_effect_snapshot(), saved);
+        }
+        restored
+            .restore_player_effect_snapshot(&saved[..n])
+            .unwrap();
+        assert_eq!(restored.lullaby_timers(), [0.0, 0.0]);
+        assert!(restored
+            .player_realtime_status()
+            .is_active(StatusKind::Haste));
     }
 
     #[test]

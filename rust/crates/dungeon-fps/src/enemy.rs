@@ -221,6 +221,17 @@ impl Lullaby {
     pub(crate) fn wake(&mut self) {
         self.remaining = 0.0;
     }
+
+    pub(crate) fn snapshot(self) -> u64 {
+        self.remaining.to_bits()
+    }
+
+    pub(crate) fn restore(word: u64) -> Option<Self> {
+        let remaining = f64::from_bits(word);
+        (0.0..=Self::DROWSY_SECONDS + Self::SLEEP_SECONDS)
+            .contains(&remaining)
+            .then_some(Self { remaining })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
