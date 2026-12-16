@@ -8,6 +8,9 @@
 
 mod berserk;
 pub use berserk::{BladeEvent, BERSERK_HEAVY_REACH};
+mod exotic_scroll;
+use exotic_scroll::PendingExoticScroll;
+pub use exotic_scroll::{ExoticScrollKind, ExoticScrollReceipt};
 mod parry;
 pub use parry::ParryEvent;
 
@@ -549,6 +552,8 @@ pub struct FpsRuntime {
     tactical_slot: TacticalSlot,
     consumable_catalog: Option<Catalog>,
     pending_scroll: Option<PendingScroll>,
+    pending_exotic_scroll: Option<PendingExoticScroll>,
+    exotic_scroll_receipt: Option<ExoticScrollReceipt>,
     pending_drink: Option<PendingDrink>,
     drink_fx: Option<DrinkFx>,
     scroll_receipt: Option<ScrollReceipt>,
@@ -595,6 +600,8 @@ impl FpsRuntime {
             tactical_slot: self.tactical_slot,
             consumable_catalog: self.consumable_catalog,
             pending_scroll: self.pending_scroll,
+            pending_exotic_scroll: self.pending_exotic_scroll,
+            exotic_scroll_receipt: self.exotic_scroll_receipt,
             pending_drink: self.pending_drink,
             drink_fx: self.drink_fx,
             scroll_receipt: self.scroll_receipt,
@@ -652,6 +659,8 @@ impl FpsRuntime {
             tactical_slot: TacticalSlot::default(),
             consumable_catalog: None,
             pending_scroll: None,
+            pending_exotic_scroll: None,
+            exotic_scroll_receipt: None,
             pending_drink: None,
             drink_fx: None,
             scroll_receipt: None,
@@ -1033,6 +1042,32 @@ impl FpsRuntime {
         visual_label: u8,
         count: u16,
     ) -> Result<u64, UseError> {
+        self.reserve_exotic_drink(kind, visual_label, count, false)
+    }
+
+    pub fn start_targeted_exotic_drink(
+        &mut self,
+        kind: ExoticDrinkKind,
+        visual_label: u8,
+        count: u16,
+    ) -> Result<u64, UseError> {
+        self.reserve_exotic_drink(kind, visual_label, count, true)
+    }
+
+    fn reserve_exotic_drink(
+        &mut self,
+        kind: ExoticDrinkKind,
+        visual_label: u8,
+        count: u16,
+        has_campaign_target: bool,
+    ) -> Result<u64, UseError> {
+        if (kind == ExoticDrinkKind::Mastery) != has_campaign_target {
+            return Err(if has_campaign_target {
+                UseError::InvalidTarget
+            } else {
+                UseError::TargetRequired
+            });
+        }
         if !self.player_health.vitals().is_alive() {
             return Err(UseError::Dead);
         }
@@ -1100,6 +1135,8 @@ impl FpsRuntime {
                             self.exotic_stamina_remaining =
                                 self.exotic_stamina_remaining.max(100.0);
                         }
+                        // Its durable item is owned by the campaign adapter.
+                        ExoticDrinkKind::Mastery => {}
                     }
                     self.tactical_slot = slot;
                     self.exotic_drink_receipt = Some(ExoticDrinkReceipt {
@@ -1325,12 +1362,15 @@ impl FpsRuntime {
     }
 
     const fn has_consumable_receipt(&self) -> bool {
-        self.scroll_receipt.is_some() || self.exotic_drink_receipt.is_some()
+        self.scroll_receipt.is_some()
+            || self.exotic_drink_receipt.is_some()
+            || self.exotic_scroll_receipt.is_some()
     }
 
     pub fn has_committed_consumable(&self, token: u64) -> bool {
         self.scroll_receipt.map(|receipt| receipt.token) == Some(token)
             || self.exotic_drink_receipt.map(|receipt| receipt.token) == Some(token)
+            || self.exotic_scroll_receipt.map(|receipt| receipt.token) == Some(token)
     }
 
     pub fn acknowledge_scroll_receipt(&mut self, token: u64) -> bool {
@@ -1342,12 +1382,20 @@ impl FpsRuntime {
             self.exotic_drink_receipt = None;
             return true;
         }
+        if self.exotic_scroll_receipt.map(|receipt| receipt.token) == Some(token) {
+            self.exotic_scroll_receipt = None;
+            return true;
+        }
         false
     }
 
     pub fn cancel_identify_scroll(&mut self, token: u64) -> bool {
         if self.pending_scroll.map(|pending| pending.reservation.token) != Some(token)
             && self.pending_drink.map(|pending| pending.reservation.token) != Some(token)
+            && self
+                .pending_exotic_scroll
+                .map(|pending| pending.reservation.token)
+                != Some(token)
         {
             return false;
         }
@@ -1360,6 +1408,7 @@ impl FpsRuntime {
     fn cancel_uncommitted_cast(&mut self) {
         self.tactical_slot.cancel_pending();
         self.pending_scroll = None;
+        self.pending_exotic_scroll = None;
         self.pending_drink = None;
         self.drink_fx = None;
         self.rune_fx = None;
@@ -2042,7 +2091,9 @@ impl FpsRuntime {
             rune_cast_marker && self.pending_scroll.is_some_and(|p| p.identity.code == 9);
         let damage = &mut buffers.damage;
         damage.clear();
-        if rune_cast_marker && !teleport_cast {
+        if rune_cast_marker && self.pending_exotic_scroll.is_some() {
+            self.finish_exotic_scroll();
+        } else if rune_cast_marker && !teleport_cast {
             self.finish_scroll(input.enemy_senses, collision);
             if retribution_cast && self.scroll_receipt.is_some() {
                 self.apply_retribution(input.enemy_senses, damage)?;
@@ -3444,6 +3495,74 @@ mod tests {
     }
 
     #[test]
+    fn divination_commits_a_separate_typed_receipt_on_the_rune_marker() {
+        use crate::tactical_slot::{Item, ItemKind};
+        let mut game = runtime(Vec2::new(18.0, 18.0));
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let book = IdentificationBook::seeded(83);
+        let appearance = book
+            .appearance(Identity {
+                family: Family::Scroll,
+                code: 1,
+            })
+            .unwrap();
+        let ordinary = Entry {
+            item: Item {
+                id: 64,
+                kind: ItemKind::Scroll,
+                count: 2,
+            },
+            appearance,
+        };
+        game.bind_consumables(book, &[ordinary]).unwrap();
+        assert_eq!(ExoticScrollKind::try_from(2), Err(UseError::Unsupported));
+        assert_eq!(
+            game.start_exotic_scroll(ExoticScrollKind::Divination, appearance.label, 2, 6),
+            Err(UseError::InvalidBinding)
+        );
+        assert_eq!(game.selected_consumable(), Some((appearance, None)));
+        let visual = 12 + appearance.label;
+        let canceled = game
+            .start_exotic_scroll(ExoticScrollKind::Divination, visual, 2, 6)
+            .unwrap();
+        assert!(game.cancel_identify_scroll(canceled));
+        assert!(!game.has_committed_consumable(canceled));
+        let token = game
+            .start_exotic_scroll(ExoticScrollKind::Divination, visual, 2, 6)
+            .unwrap();
+        assert_ne!(token, canceled);
+        for _ in 0..53 {
+            let frame = game.step(input(STEP, false, &[], None), collision).unwrap();
+            assert!(!frame.rune_cast_marker);
+            assert!(!game.has_committed_consumable(token));
+            assert!(game.exotic_scroll_receipt().is_none());
+        }
+        let frame = game.step(input(STEP, false, &[], None), collision).unwrap();
+        assert!(frame.rune_cast_marker);
+        assert!(game.has_committed_consumable(token));
+        assert!(game.scroll_receipt().is_none());
+        assert_eq!(
+            game.exotic_scroll_receipt(),
+            Some(ExoticScrollReceipt {
+                token,
+                kind: ExoticScrollKind::Divination,
+                remaining_count: 1
+            })
+        );
+        assert!(!game.cancel_identify_scroll(token));
+        assert!(!game.acknowledge_scroll_receipt(canceled));
+        assert!(game.acknowledge_scroll_receipt(token));
+        assert!(!game.acknowledge_scroll_receipt(token));
+        for _ in 0..180 {
+            game.step(input(STEP, false, &[], None), collision).unwrap();
+        }
+        game.bind_consumables(book, &[ordinary]).unwrap();
+        assert_eq!(game.selected_consumable(), Some((appearance, None)));
+        assert_eq!(game.start_scroll(None, 6), Err(UseError::TargetRequired));
+    }
+
+    #[test]
     fn identify_scroll_commits_at_rune_marker_and_receipt_survives_catchup() {
         use crate::tactical_slot::{Item, ItemKind};
         let mut game = runtime(Vec2::new(18.0, 18.0));
@@ -4056,7 +4175,7 @@ mod tests {
         let map = open_collision();
         let collision = GridCollision::new(20, 20, &map).unwrap();
         assert_eq!(ExoticDrinkKind::try_from(0), Err(UseError::Unsupported));
-        assert_eq!(ExoticDrinkKind::try_from(2), Err(UseError::Unsupported));
+        assert_eq!(ExoticDrinkKind::try_from(3), Err(UseError::Unsupported));
         assert_eq!(
             game.start_exotic_drink(ExoticDrinkKind::Stamina, 12, 2),
             Err(UseError::InvalidBinding)

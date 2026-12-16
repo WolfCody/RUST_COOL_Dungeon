@@ -108,6 +108,7 @@ impl Catalog {
 #[repr(u8)]
 pub enum ExoticDrinkKind {
     Stamina = 1,
+    Mastery = 2,
 }
 
 impl TryFrom<u8> for ExoticDrinkKind {
@@ -116,6 +117,7 @@ impl TryFrom<u8> for ExoticDrinkKind {
     fn try_from(code: u8) -> Result<Self, UseError> {
         match code {
             1 => Ok(Self::Stamina),
+            2 => Ok(Self::Mastery),
             _ => Err(UseError::Unsupported),
         }
     }

@@ -57,6 +57,38 @@ public class ScrollOfDivination extends ExoticScroll {
 		
 		Sample.INSTANCE.play( Assets.Sounds.READ );
 		
+		ArrayList<Item> IDed = revealUnknownTypes();
+		if (IDed.isEmpty()){
+			GLog.n( Messages.get(this, "nothing_left") );
+		} else {
+			GameScene.show(new WndDivination(IDed));
+		}
+
+		readAnimation();
+		identify();
+	}
+
+	/** Only cosmetic: the exotic atlas row sharing the saved ordinary rune. */
+	public int fpsDivinationVisualLabel() {
+		if (anonymous || handler == null) return -1;
+		int label = handler.fpsAppearanceForClass(exoToReg.get(getClass()));
+		return label < 0 ? -1 : 12 + label;
+	}
+
+	/** Called by the 3D campaign only after the native cast and durable debit. */
+	public ArrayList<Item> revealTypesOnFpsCommit() {
+		ArrayList<Item> results = revealUnknownTypes();
+		com.shatteredpixel.shatteredpixeldungeon.actors.buffs.Invisibility.dispel();
+		if (!anonymous) {
+			com.shatteredpixel.shatteredpixeldungeon.journal.Catalog.countUse(getClass());
+		}
+		identify();
+		return results;
+	}
+
+	// Keep the exact campaign RNG, catalog sources and category weighting in
+	// one implementation, with neither a scene callback nor any turn spending.
+	private static ArrayList<Item> revealUnknownTypes() {
 		HashSet<Class<? extends Potion>> potions = Potion.getUnknown();
 		HashSet<Class<? extends Scroll>> scrolls = Scroll.getUnknown();
 		HashSet<Class<? extends Ring>> rings = Ring.getUnknown();
@@ -112,16 +144,9 @@ public class ScrollOfDivination extends ExoticScroll {
 			total --;
 		}
 
-		if (left == 4){
-			GLog.n( Messages.get(this, "nothing_left") );
-		} else {
-			GameScene.show(new WndDivination(IDed));
-		}
-
-		readAnimation();
-		identify();
+		return IDed;
 	}
-	
+
 	private class WndDivination extends Window {
 		
 		private static final int WIDTH = 120;

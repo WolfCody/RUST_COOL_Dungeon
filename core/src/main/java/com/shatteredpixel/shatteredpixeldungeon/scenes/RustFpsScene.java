@@ -25,6 +25,8 @@ import com.shatteredpixel.shatteredpixeldungeon.items.Gold;
 import com.shatteredpixel.shatteredpixeldungeon.items.food.Food;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.Potion;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.Scroll;
+import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ExoticScroll;
+import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfDivination;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.items.Generator;
@@ -1131,7 +1133,7 @@ public final class RustFpsScene extends PixelScene {
             backpackBagStack.clear();
             backpackView = null;
             selectedBackpackReference = null;
-            if (tacticalScrollToken == 0 && tacticalScrollSource instanceof Scroll) {
+            if (tacticalScrollToken == 0 && tacticalScrollSource != null) {
                 clearTacticalScroll();
             }
         }
@@ -1146,6 +1148,7 @@ public final class RustFpsScene extends PixelScene {
     private boolean isTacticalQuickItem(Item item) {
         return item != null && item.quantity() > 0
                 && (!FpsExoticPotionCatalog.isExotic(item) || FpsExoticPotionCatalog.code(item) > 0)
+                && (!(item instanceof ExoticScroll) || item instanceof ScrollOfDivination)
                 && (tacticalFamily(item) >= 0 || item instanceof F1);
     }
 
@@ -1337,6 +1340,9 @@ public final class RustFpsScene extends PixelScene {
             showFpsHudFeedback("SCROLL CAST IN PROGRESS");
             return true;
         }
+        if (FpsExoticPotionCatalog.code(tacticalScrollSource) == FpsExoticPotionCatalog.MASTERY) {
+            return selectMasteryTarget(item);
+        }
         if (tacticalScrollSource != null) {
             Scroll source = (Scroll)tacticalScrollSource;
             if (item == source || item == null) {
@@ -1374,16 +1380,41 @@ public final class RustFpsScene extends PixelScene {
             showFpsHudFeedback("EXOTIC POTION NOT SUPPORTED IN 3D");
             return true;
         }
-        int appearance = exoticCode > 0
-                ? FpsExoticPotionCatalog.visualLabel(item) : tacticalAppearance(item);
+        if (item instanceof ExoticScroll && !(item instanceof ScrollOfDivination)) {
+            showFpsHudFeedback("EXOTIC SCROLL NOT SUPPORTED IN 3D");
+            return true;
+        }
+        int appearance = item instanceof ScrollOfDivination
+                ? ((ScrollOfDivination)item).fpsDivinationVisualLabel()
+                : exoticCode > 0 ? FpsExoticPotionCatalog.visualLabel(item) : tacticalAppearance(item);
         if (!isCampaignItemOwned(item) || item.quantity() <= 0 || appearance < 0) {
             showFpsHudFeedback("ITEM UNAVAILABLE");
+            return true;
+        }
+        if (exoticCode == FpsExoticPotionCatalog.MASTERY) {
+            tacticalScrollSource = item;
+            if (!inventoryOpen) setInventoryOpen(true);
+            backpackStatus = "SELECT WEAPON OR ARMOR • USE TO CONFIRM";
+            showFpsHudFeedback(backpackStatus);
             return true;
         }
         if (item instanceof Scroll) {
             Scroll source = (Scroll)item;
             if (!source.canReadForFps(Dungeon.hero)) {
                 showFpsHudFeedback("CANNOT READ SCROLL");
+                return true;
+            }
+            if (source instanceof ScrollOfDivination) {
+                long token = bridge.reserveExoticScroll(1, appearance, source.quantity());
+                if (token > 0) {
+                    tacticalScrollSource = source;
+                    tacticalScrollToken = token;
+                    tacticalScrollQuantity = source.quantity();
+                    if (inventoryOpen) setInventoryOpen(false);
+                    showFpsHudFeedback("READING SCROLL");
+                } else {
+                    showFpsHudFeedback("SCROLL ACTION UNAVAILABLE");
+                }
                 return true;
             }
             if (source instanceof ScrollOfRemoveCurse) {
@@ -1448,6 +1479,42 @@ public final class RustFpsScene extends PixelScene {
         tacticalScrollQuantity = 0;
     }
 
+    private boolean selectMasteryTarget(Item target) {
+        Item source = tacticalScrollSource;
+        if (target == source || target == null || !isCampaignItemOwned(source) || source.quantity() <= 0) {
+            clearTacticalScroll();
+            showFpsHudFeedback("MASTERY CANCELED / POTION RETAINED");
+            return true;
+        }
+        if (!isCampaignItemOwned(target) || !FpsExoticPotionCatalog.acceptsMastery(target)) {
+            backpackStatus = "MASTERY REQUIRES AN UNMASTERED WEAPON OR ARMOR";
+            showFpsHudFeedback(backpackStatus);
+            return true;
+        }
+        long token = bridge.reserveTargetedExoticDrink(FpsExoticPotionCatalog.MASTERY,
+                FpsExoticPotionCatalog.visualLabel(source), source.quantity());
+        if (token <= 0) {
+            clearTacticalScroll();
+            showFpsHudFeedback("MASTERY ACTION UNAVAILABLE");
+            return true;
+        }
+        tacticalScrollToken = token;
+        tacticalScrollTarget = target;
+        tacticalScrollQuantity = source.quantity();
+        if (inventoryOpen) setInventoryOpen(false);
+        showFpsHudFeedback("USING POTION OF MASTERY");
+        return true;
+    }
+
+    private boolean validTacticalTarget(Item source, Item target) {
+        if (!isCampaignItemOwned(target)) return false;
+        if (FpsExoticPotionCatalog.code(source) == FpsExoticPotionCatalog.MASTERY) {
+            return FpsExoticPotionCatalog.acceptsMastery(target);
+        }
+        return source instanceof Scroll
+                && FpsScrollCampaignEffects.accepts(Dungeon.hero, (Scroll)source, target);
+    }
+
     private void validateTacticalScroll() {
         if (tacticalScrollToken != 0 && (!isCampaignItemOwned(tacticalScrollSource)
                 || tacticalScrollSource.quantity() != tacticalScrollQuantity
@@ -1455,10 +1522,7 @@ public final class RustFpsScene extends PixelScene {
                         && ScrollOfRemoveCurse
                                 .adjacentSpirit(Dungeon.hero) != tacticalSpiritTarget)
                 || (tacticalScrollTarget != null
-                        && (!isCampaignItemOwned(tacticalScrollTarget)
-                        || !(tacticalScrollSource instanceof Scroll)
-                        || !FpsScrollCampaignEffects.accepts(Dungeon.hero, (Scroll) tacticalScrollSource,
-                                tacticalScrollTarget))))) {
+                        && !validTacticalTarget(tacticalScrollSource, tacticalScrollTarget)))) {
             bridge.tacticalScroll(tacticalScrollToken, 2);
             clearTacticalScroll();
         }
@@ -1486,6 +1550,12 @@ public final class RustFpsScene extends PixelScene {
             int exoticCode = FpsExoticPotionCatalog.code(tacticalScrollSource);
             if (exoticCode > 0) {
                 boolean valid = bridge.tacticalScroll(tacticalScrollToken, 6) == exoticCode;
+                if (valid && exoticCode == FpsExoticPotionCatalog.MASTERY) {
+                    valid = isCampaignItemOwned(tacticalScrollSource)
+                            && tacticalScrollSource.quantity() == tacticalScrollQuantity
+                            && validTacticalTarget(tacticalScrollSource, tacticalScrollTarget)
+                            && FpsExoticPotionCatalog.applyMastery(tacticalScrollTarget);
+                }
                 if (valid) {
                     revealTacticalItem(tacticalScrollSource);
                     debitTacticalItem(tacticalScrollSource);
@@ -1493,6 +1563,26 @@ public final class RustFpsScene extends PixelScene {
                 bridge.tacticalScroll(tacticalScrollToken, 1);
                 clearTacticalScroll();
                 showFpsHudFeedback(valid ? "EXOTIC POTION USED" : "ACTION CANCELED / ITEM RETAINED");
+                return;
+            }
+            if (tacticalScrollSource instanceof ScrollOfDivination) {
+                boolean valid = bridge.tacticalScroll(tacticalScrollToken, 7) == 1
+                        && isCampaignItemOwned(tacticalScrollSource)
+                        && tacticalScrollSource.quantity() == tacticalScrollQuantity;
+                if (valid) {
+                    ScrollOfDivination source = (ScrollOfDivination)tacticalScrollSource;
+                    debitTacticalItem(source);
+                    int count = source.revealTypesOnFpsCommit().size();
+                    refreshTacticalItems();
+                    com.watabou.noosa.audio.Sample.INSTANCE.play(Assets.Sounds.READ);
+                    showFpsHudFeedback(count > 0
+                            ? "DIVINATION / " + count + " ITEM TYPES REVEALED"
+                            : "DIVINATION / NO UNKNOWN TYPES");
+                } else {
+                    showFpsHudFeedback("ACTION CANCELED / ITEM RETAINED");
+                }
+                bridge.tacticalScroll(tacticalScrollToken, 1);
+                clearTacticalScroll();
                 return;
             }
             int identity = bridge.tacticalScroll(tacticalScrollToken, drink ? 3 : 4);

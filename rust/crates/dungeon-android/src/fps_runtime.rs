@@ -6559,6 +6559,29 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     visual_label: jint,
     quantity: jint,
 ) -> jlong {
+    reserve_exotic_drink(handle, direct_code, visual_label, quantity, false)
+}
+
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeReserveTargetedExoticDrink(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    direct_code: jint,
+    visual_label: jint,
+    quantity: jint,
+) -> jlong {
+    reserve_exotic_drink(handle, direct_code, visual_label, quantity, true)
+}
+
+fn reserve_exotic_drink(
+    handle: jlong,
+    direct_code: jint,
+    visual_label: jint,
+    quantity: jint,
+    has_target: bool,
+) -> jlong {
     use dungeon_fps::consumable::ExoticDrinkKind;
     let Ok(code) = u8::try_from(direct_code) else {
         return 0;
@@ -6584,9 +6607,14 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     {
         return 0;
     }
-    session
-        .runtime
-        .start_exotic_drink(kind, label, count)
+    let reserved = if has_target {
+        session
+            .runtime
+            .start_targeted_exotic_drink(kind, label, count)
+    } else {
+        session.runtime.start_exotic_drink(kind, label, count)
+    };
+    reserved
         .ok()
         .and_then(|token| jlong::try_from(token).ok())
         .unwrap_or(0)
@@ -6631,6 +6659,10 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             .exotic_drink_receipt()
             .filter(|receipt| receipt.token == token)
             .map_or(-1, |receipt| jint::from(receipt.kind as u8)),
+        7 => runtime
+            .exotic_scroll_receipt()
+            .filter(|receipt| receipt.token == token)
+            .map_or(-1, |receipt| jint::from(receipt.kind as u8)),
         // Read the drink identity only from a committed receipt.
         3 | 4 => runtime
             .scroll_receipt()
@@ -6646,6 +6678,51 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
             .map_or(-1, |receipt| jint::from(receipt.consumed.identity.code) + 1),
         _ => -1,
     }
+}
+
+/// Direct exotic codes are deliberately not looked up in the standard map.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustFpsBridge_nativeReserveExoticScroll(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    direct_code: jint,
+    visual_label: jint,
+    quantity: jint,
+) -> jlong {
+    use dungeon_fps::runtime::ExoticScrollKind;
+    let Ok(code) = u8::try_from(direct_code) else {
+        return 0;
+    };
+    let Ok(kind) = ExoticScrollKind::try_from(code) else {
+        return 0;
+    };
+    let Ok(label) = u8::try_from(visual_label) else {
+        return 0;
+    };
+    let Ok(count) = u16::try_from(quantity) else {
+        return 0;
+    };
+    let mut guard = sessions();
+    let Ok(session) = get_session_mut(&mut guard, handle) else {
+        return 0;
+    };
+    if !session.live
+        || session.throw_busy()
+        || session.ride.is_some()
+        || session.surface_vehicle.is_some()
+        || session.runtime.player_controller().falling_into_chasm()
+    {
+        return 0;
+    }
+    let seed = (session.world_seed as u64) ^ u64::from(label);
+    session
+        .runtime
+        .start_exotic_scroll(kind, label, count, seed)
+        .ok()
+        .and_then(|token| jlong::try_from(token).ok())
+        .unwrap_or(0)
 }
 
 /// One immutable field HUD packet per mode. No session lock or frame JNI.

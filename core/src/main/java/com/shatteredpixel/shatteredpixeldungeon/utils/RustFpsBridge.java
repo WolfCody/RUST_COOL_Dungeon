@@ -470,6 +470,14 @@ public final class RustFpsBridge implements AutoCloseable {
         return nativeDevGrant(enabled, alive, family, code, count);
     }
 
+    public long reserveExoticScroll(int directCode, int visualLabel, int quantity) {
+        if (handle == 0) return 0;
+        return nativeReserveExoticScroll(handle, directCode, visualLabel, quantity);
+    }
+
+    private static native long nativeReserveExoticScroll(long handle, int directCode,
+                                                        int visualLabel, int quantity);
+
     public long reserveExoticDrink(int directCode, int visualLabel, int quantity) {
         requireOpen();
         return nativeReserveExoticDrink(handle, directCode, visualLabel, quantity);
@@ -477,6 +485,14 @@ public final class RustFpsBridge implements AutoCloseable {
 
     private static native long nativeReserveExoticDrink(long handle, int directCode,
                                                         int visualLabel, int quantity);
+
+    public long reserveTargetedExoticDrink(int directCode, int visualLabel, int quantity) {
+        requireOpen();
+        return nativeReserveTargetedExoticDrink(handle, directCode, visualLabel, quantity);
+    }
+
+    private static native long nativeReserveTargetedExoticDrink(long handle, int directCode,
+                                                                int visualLabel, int quantity);
 
     public int tacticalScroll(long token, int action) {
         requireOpen();

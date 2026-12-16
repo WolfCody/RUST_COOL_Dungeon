@@ -286,6 +286,62 @@ public final class FpsCampaignDialogueTest {
         current.destroy();
         System.out.println("PASS return to 3D when hero.ready was false");
     }
+    static void divination() throws Exception {
+        initFloor(2, 970);
+        SPDSettings.wolfLive(true);
+        var divination = new com.shatteredpixel.shatteredpixeldungeon.items.scrolls.exotic.ScrollOfDivination();
+        divination.quantity(2);
+        check(divination.collect(Dungeon.hero.belongings.backpack), "unable to collect Divination");
+        var snapshot = FpsLevelSnapshot.captureCurrentFloor();
+        try (RustFpsBridge bridge = new RustFpsBridge(snapshot)) {
+            var fps = attachFps(snapshot, bridge);
+            field(RustFpsScene.class, "live").setBoolean(fps, true);
+            var use = method(RustFpsScene.class, "useTacticalItem", Item.class);
+            var finish = method(RustFpsScene.class, "finishTacticalScroll");
+            var tokenField = field(RustFpsScene.class, "tacticalScrollToken");
+            int[] potionMapping = com.shatteredpixel.shatteredpixeldungeon.items.potions.Potion.fpsMapping();
+            int[] scrollMapping = com.shatteredpixel.shatteredpixeldungeon.items.scrolls.Scroll.fpsMapping();
+            int before = unknownDivinationTypes();
+            check((boolean)use.invoke(fps, divination), "Divination action unavailable");
+            long token = tokenField.getLong(fps);
+            check(token > 0 && bridge.tacticalScroll(token, 0) == 0, "Divination was not reserved");
+            check(bridge.tacticalScroll(token, 4) == -1, "exotic became a base scroll");
+            for (int step = 0; step < 53; step++) {
+                bridge.step(1f/120f, 0, 0, 0, 0, 0, false, false, false, false, false,
+                        10, 1f, snapshot.captureCurrentEnemyAttackRollMultipliers());
+                finish.invoke(fps);
+                check(divination.quantity() == 2 && unknownDivinationTypes() == before,
+                        "Divination spent or identified before its marker");
+            }
+            bridge.step(1f/120f, 0, 0, 0, 0, 0, false, false, false, false, false,
+                    10, 1f, snapshot.captureCurrentEnemyAttackRollMultipliers());
+            check(bridge.tacticalScroll(token, 7) == 1 && bridge.tacticalScroll(token, 4) == -1,
+                    "Divination did not commit a distinct exotic receipt");
+            finish.invoke(fps);
+            finish.invoke(fps);
+            int revealed = before - unknownDivinationTypes();
+            check(divination.quantity() == 1 && revealed >= 4 && revealed <= 5,
+                    "Divination must spend one and reveal 4 classes (+ own class if distinct)");
+            check(divination.isKnown() && bridge.tacticalScroll(token, 0) == -1 && Game.scene() == fps,
+                    "Divination did not stay in scene or acknowledge once");
+            check(sameLabels(potionMapping, com.shatteredpixel.shatteredpixeldungeon.items.potions.Potion.fpsMapping())
+                    && sameLabels(scrollMapping, com.shatteredpixel.shatteredpixeldungeon.items.scrolls.Scroll.fpsMapping()),
+                    "Divination rerolled a campaign label");
+        }
+        System.out.println("PASS typed 3D Divination receipt, 450 ms commit and unchanged randomized labels");
+    }
+
+    static int unknownDivinationTypes() {
+        return com.shatteredpixel.shatteredpixeldungeon.items.potions.Potion.getUnknown().size()
+                + com.shatteredpixel.shatteredpixeldungeon.items.scrolls.Scroll.getUnknown().size()
+                + com.shatteredpixel.shatteredpixeldungeon.items.rings.Ring.getUnknown().size();
+    }
+
+    static boolean sameLabels(int[] original, int[] current) {
+        return original.length == current.length && Arrays.equals(
+                Arrays.copyOf(original, original.length - 1), Arrays.copyOf(current, current.length - 1));
+    }
+
     public static void main(String[] args)throws Exception {
         boot(args[0]);
         try {
@@ -295,6 +351,7 @@ public final class FpsCampaignDialogueTest {
             npc(Blacksmith.class,13);
             npc(Imp.class,19);
             npc(RatKing.class,5);
+            divination();
             quickReturn();
         } finally {
             GameScene.endActorThread();
