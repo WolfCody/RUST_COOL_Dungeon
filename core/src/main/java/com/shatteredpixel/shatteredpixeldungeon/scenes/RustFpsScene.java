@@ -1542,9 +1542,13 @@ public final class RustFpsScene extends PixelScene {
                 && FpsScrollCampaignEffects.accepts(Dungeon.hero, (Scroll)source, target);
     }
 
+    private boolean ownsReservedConsumable() {
+        return isCampaignItemOwned(tacticalScrollSource)
+                && tacticalScrollSource.quantity() == tacticalScrollQuantity;
+    }
+
     private void validateTacticalScroll() {
-        if (tacticalScrollToken != 0 && (!isCampaignItemOwned(tacticalScrollSource)
-                || tacticalScrollSource.quantity() != tacticalScrollQuantity
+        if (tacticalScrollToken != 0 && (!ownsReservedConsumable()
                 || (tacticalSpiritTarget != null
                         && ScrollOfRemoveCurse
                                 .adjacentSpirit(Dungeon.hero) != tacticalSpiritTarget)
@@ -1699,6 +1703,16 @@ public final class RustFpsScene extends PixelScene {
                 }
                 bridge.tacticalScroll(tacticalScrollToken, 1);
                 clearTacticalScroll();
+                return;
+            }
+            // A committed Rust marker can be polled during scene destruction,
+            // without another validation step. Do not mutate campaign targets
+            // if the original stack changed or disappeared after reservation.
+            if ((tacticalScrollTarget != null || tacticalSpiritTarget != null)
+                    && !ownsReservedConsumable()) {
+                bridge.tacticalScroll(tacticalScrollToken, 1);
+                clearTacticalScroll();
+                showFpsHudFeedback("ACTION CANCELED / SCROLL UNAVAILABLE");
                 return;
             }
             int identity = bridge.tacticalScroll(tacticalScrollToken, drink ? 3 : 4);

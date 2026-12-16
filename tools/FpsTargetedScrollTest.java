@@ -2,12 +2,17 @@
 package com.shatteredpixel.shatteredpixeldungeon.scenes;
 
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
+import com.shatteredpixel.shatteredpixeldungeon.GamesInProgress;
+import com.shatteredpixel.shatteredpixeldungeon.Statistics;
 import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.TormentedSpirit;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsLevelSnapshot;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
+import com.shatteredpixel.shatteredpixeldungeon.items.armor.LeatherArmor;
+import com.shatteredpixel.shatteredpixeldungeon.items.rings.RingOfAccuracy;
+import com.shatteredpixel.shatteredpixeldungeon.items.wands.WandOfMagicMissile;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.PotionOfFrost;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.Scroll;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.ScrollOfIdentify;
@@ -43,6 +48,60 @@ public final class FpsTargetedScrollTest {
     private static void step(RustFpsBridge bridge) {
         bridge.step(0.05f, 0, 0, 0, 0, 0, false, false, false,
                 false, false, 5, 1, NO_ROLLS);
+    }
+
+    private static void upgradeStack(RustFpsScene scene, RustFpsBridge bridge,
+                                     Field token, Method use, Method finish) throws Exception {
+        var hero = Dungeon.hero;
+        var pack = hero.belongings.backpack;
+        var armor = new LeatherArmor();
+        var wand = new WandOfMagicMissile();
+        var ring = new RingOfAccuracy();
+        var stack = new ScrollOfUpgrade();
+        stack.quantity(3);
+        check(wand.collect(pack) && ring.collect(pack) && stack.collect(pack), "upgrade stack fixtures");
+        hero.belongings.armor = armor;
+        int upgrades = Statistics.upgradesUsed;
+        var selected = field(RustFpsScene.class, "selectedBackpackReference");
+        var useSelected = method("useSelectedBackpackItem");
+        var showPack = method("setInventoryOpen", boolean.class);
+        showPack.invoke(scene, true);
+        selected.set(scene, stack);
+        useSelected.invoke(scene);
+        check(token.getLong(scene) == 0, "pack read reserved before target");
+        showPack.invoke(scene, false);
+        check(stack.quantity() == 3 && Statistics.upgradesUsed == upgrades, "cancel spent upgrade or counted it");
+        check(field(RustFpsScene.class, "tacticalScrollSource").get(scene) == null, "closed pack kept targeting");
+
+        use.invoke(scene, stack);
+        selected.set(scene, armor);
+        useSelected.invoke(scene);
+        long stale = token.getLong(scene);
+        check(stale > 0, "could not select equipped armor from pack");
+        for (int n = 0; n < 16 && bridge.tacticalScroll(stale, 0) == 0; n++) step(bridge);
+        check(bridge.tacticalScroll(stale, 0) == 1, "missing completed receipt");
+        stack.detachAll(pack);
+        finish.invoke(scene); // Scene teardown can finish a queued receipt before the next validation frame.
+        check(armor.level() == 0 && Statistics.upgradesUsed == upgrades
+                        && token.getLong(scene) == 0 && bridge.tacticalScroll(stale, 0) < 0,
+                "a completed receipt for a removed scroll gave a free upgrade");
+        check(stack.collect(pack), "could not restore removed scroll stack");
+        for (int n = 0; n < 24; n++) step(bridge); // Let the canceled rune animation lower the hands.
+
+        for (Item target : new Item[]{armor, wand, ring}) {
+            int before = stack.quantity();
+            use.invoke(scene, stack);
+            selected.set(scene, target);
+            useSelected.invoke(scene);
+            check(token.getLong(scene) > 0, "pack cannot target " + target.getClass());
+            for (int n = 0; n < 32; n++) { step(bridge); finish.invoke(scene); }
+            finish.invoke(scene); // Repeated polling must not apply a receipt again.
+            check(target.level() == 1 && (before == 1 ? !pack.contains(stack) : stack.quantity() == before - 1),
+                    "stack debit or single +1 failed for " + target.getClass());
+        }
+        check(Statistics.upgradesUsed == upgrades + 3, "upgrade statistics double counted");
+        check(bridge.state()[RustFpsBridge.ACTIVE_WEAPON] == RustFpsBridge.BERSERK,
+                "gear scroll altered the active 3D weapon");
     }
 
     public static void main(String[] args) throws Exception {
@@ -146,7 +205,16 @@ public final class FpsTargetedScrollTest {
             check(!pack.contains(spiritScroll) && !Dungeon.level.mobs.contains(spirit)
                             && Dungeon.level.heaps.containsKey(spirit.pos),
                     "spirit relief did not commit exactly one scroll and a legacy reward");
+            upgradeStack(scene, bridge, token, use, finish);
         }
+        int slot = GamesInProgress.curSlot;
+        Dungeon.saveAll();
+        Dungeon.loadGame(slot, false);
+        check(Dungeon.hero.belongings.armor.level() == 1
+                        && Dungeon.hero.belongings.getItem(WandOfMagicMissile.class).level() == 1
+                        && Dungeon.hero.belongings.getItem(RingOfAccuracy.class).level() == 1
+                        && Dungeon.hero.belongings.getItem(ScrollOfUpgrade.class) == null,
+                "save/load lost upgraded gear or restored spent scrolls");
         System.out.println("PASS 3D equipment scrolls, invalid/stale targets, marker and blade preservation");
     }
 }
