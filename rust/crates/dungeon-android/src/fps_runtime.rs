@@ -474,7 +474,7 @@ fn effect_hud_tail(session: &AndroidFpsSession) -> [f32; EXOTIC_OUTPUT_FLOATS - 
         .zip(session.runtime.enemies())
     {
         // Native campaign enemy IDs are stable 7 + enemyRefs index.
-        if let Some(id) = enemy.rival_killer_id() {
+        if let Some(id) = enemy.last_rival_damage_source() {
             *slot = id.saturating_sub(6) as f32;
         }
     }

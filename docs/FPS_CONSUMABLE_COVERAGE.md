@@ -17,10 +17,20 @@ or scroll used in its recipe.
   Adjacent Tormented Spirits use the original Remove Curse reward instead
   of the item picker. Equipment mutations go through the campaign objects.
 - **Read directly:** Recharging (actual wand chargers, not ammunition),
-  Teleportation, Lullaby, Magic Mapping, Retribution and Terror.
-- **Not yet implemented:** Mirror Image and Rage. Leaving them unconsumed
-  is intentional. Do not substitute an inert summon or a roar for actual
-  targeting, damage and aggro diversion.
+  Teleportation, Lullaby, Magic Mapping, Rage, Retribution and Terror.
+- **Not yet implemented:** Mirror Image. Leaving it unconsumed is
+  intentional. Do not substitute an inert summon for actual targeting,
+  damage and aggro diversion.
+
+Rage beckons live hostiles and applies five seconds of Amok to visible ones.
+Recognized hostile rivals take priority over the hero. Melee, magic bolts
+and travelling projectiles can damage rivals; the native roster currently
+does not include allied Mirror Images. Rival direct attacks use neutral
+defense instead of incorrectly applying the hero's defense and status data.
+World geometry blocks rival magic sight; exact actor-cell MagicBolt parity
+and rival debuffs are not yet implemented. Legacy boss callbacks reconcile
+an aggregated HP delta with the latest HP-changing attacker, not separate
+per-attacker deltas from each fixed tick.
 
 The Rust hands state owns the cast marker and the single-use receipt. Gear
 and hero mutations are applied by the owner of those saved objects only after
@@ -45,10 +55,11 @@ Tests cover the host/native boundary but do not replace Android playtesting.
 | 6 brews | Aqua, Blizzard, Caustic, Infernal, Shocking, Unstable |
 | 8 elixirs | Aquatic Rejuvenation, Arcane Armor, Dragon's Blood, Feather Fall, Honeyed Healing, Icy Touch, Might, Toxic Essence |
 
-For the next combat slice, share a native target descriptor across hostile
-and allied actors before enabling Mirror Image or Rage. Handle both melee
-and projectiles, keep hostility/visibility checks and stable target order,
-and run original death/loot handling only for original mobs. For each exotic effect, extend the disjoint direct catalog and test that
-ordinary appearance, identification and historical save payloads still work. Permanent
+For the next combat slice, extend the native Rage target routing to allied
+actors before enabling Mirror Image. Handle both melee and projectiles, keep
+hostility/visibility checks and stable target order, and run original
+death/loot handling only for original mobs. For each exotic effect, extend
+the disjoint direct catalog and check ordinary appearance, identification
+and historical save compatibility. Permanent
 equipment/talent and floor actions should reuse the existing campaign
 authority, never invoke a turn-based window callback in the 3D simulation.

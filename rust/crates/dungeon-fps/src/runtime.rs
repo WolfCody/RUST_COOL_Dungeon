@@ -173,7 +173,7 @@ pub struct FpsEnemyUnit {
     terror_vulnerable: bool,
     blindness_remaining: f32,
     amok: crate::amok::Amok,
-    rival_killer_id: Option<u64>,
+    last_rival_damage_source: Option<u64>,
 }
 
 impl FpsEnemyUnit {
@@ -215,7 +215,7 @@ impl FpsEnemyUnit {
             terror_vulnerable: true,
             blindness_remaining: 0.0,
             amok: crate::amok::Amok::default(),
-            rival_killer_id: None,
+            last_rival_damage_source: None,
         })
     }
 
@@ -223,8 +223,8 @@ impl FpsEnemyUnit {
         self.brain.id()
     }
 
-    pub const fn rival_killer_id(&self) -> Option<u64> {
-        self.rival_killer_id
+    pub const fn last_rival_damage_source(&self) -> Option<u64> {
+        self.last_rival_damage_source
     }
 
     pub const fn brain(&self) -> EnemyBrain {
@@ -267,7 +267,7 @@ impl FpsEnemyUnit {
             // A reserved slot may have been created with just one placeholder HP.
             // Also allow a legacy callback to heal an actor above its loaded HP.
             if !self.health.vitals().is_alive() {
-                self.rival_killer_id = None;
+                self.last_rival_damage_source = None;
                 self.amok = crate::amok::Amok::default();
                 self.health = FpsTargetState::new(
                     self.id(),
@@ -1390,7 +1390,6 @@ impl FpsRuntime {
             .apply_damage_event(event, DamageModifiers::neutral())
             .map_err(FpsRuntimeError::Damage)?;
         if result.target_died {
-            enemy.rival_killer_id = Some(event.source_id);
             enemy.brain.mark_dead();
             self.enemy_alert_network
                 .report_ally_down(enemy.id(), enemy.brain.position());
@@ -1824,6 +1823,7 @@ impl FpsRuntime {
                 .apply_damage_event(event, DamageModifiers::neutral())
                 .map_err(FpsRuntimeError::Damage)?;
             if result.hp_after < result.hp_before {
+                enemy.last_rival_damage_source = None;
                 enemy.brain.wake_from_lullaby();
             }
             if result.target_died {
@@ -2581,6 +2581,20 @@ impl FpsRuntime {
             }
         }
 
+        // Campaign sync applies one HP delta per actor. Preserve the last
+        // HP-changing source across ticks so a rival hit is never presented
+        // as a hero hit solely because the victim survived.
+        for hit in damage.iter().filter(|hit| hit.hp_after < hit.hp_before) {
+            if let Some(target) = self
+                .enemies
+                .iter_mut()
+                .find(|e| e.id() == hit.event.target_id)
+            {
+                target.last_rival_damage_source = (hit.event.source_id != player_id
+                    && hit.event.source_id != 0)
+                    .then_some(hit.event.source_id);
+            }
+        }
         for (enemy, frame) in self.enemies.iter().zip(enemy_frames.iter_mut()) {
             frame.health = enemy.health.vitals().hp();
             frame.alive = enemy.health.vitals().is_alive();
@@ -3639,6 +3653,7 @@ mod tests {
             }
             assert!(rival_hit, "{style:?} did not hit rival");
             assert!(game.enemies[1].health().vitals().hp() < 200);
+            assert_eq!(game.enemies[1].last_rival_damage_source(), Some(7));
             assert_eq!(game.player_health().vitals().hp(), hp);
             assert_eq!(
                 game.player_status_effect_remaining(EnemyStatusEffect::Cripple),
