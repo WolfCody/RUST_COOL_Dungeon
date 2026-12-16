@@ -95,6 +95,8 @@ import com.shatteredpixel.shatteredpixeldungeon.sprites.HeroSprite;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
 import com.shatteredpixel.shatteredpixeldungeon.actors.buffs.MagicImmune;
 import com.shatteredpixel.shatteredpixeldungeon.items.wands.Wand;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.TormentedSpirit;
+import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.ScrollOfRemoveCurse;
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
 import com.shatteredpixel.shatteredpixeldungeon.items.weapon.AK102;
 import com.shatteredpixel.shatteredpixeldungeon.ui.StyledButton;
@@ -327,6 +329,8 @@ public final class RustFpsScene extends PixelScene {
     private boolean wandRechargeActive;
     private Item tacticalScrollSource;
     private Item tacticalScrollTarget;
+    private TormentedSpirit tacticalSpiritTarget;
+    private boolean refreshTacticalCampaignWorld;
     private long tacticalScrollToken;
     private int tacticalScrollQuantity;
     private String fpsHudFeedback;
@@ -1373,6 +1377,23 @@ public final class RustFpsScene extends PixelScene {
                 showFpsHudFeedback("CANNOT READ SCROLL");
                 return true;
             }
+            if (source instanceof ScrollOfRemoveCurse) {
+                var spirit = ScrollOfRemoveCurse
+                        .adjacentSpirit(Dungeon.hero);
+                if (spirit != null) {
+                    long token = bridge.beginCampaignTargetScroll(Potion.fpsMapping(), Scroll.fpsMapping(),
+                            source.fpsAppearance(), source.quantity());
+                    if (token > 0) {
+                        tacticalScrollSource = source;
+                        tacticalSpiritTarget = spirit;
+                        tacticalScrollToken = token;
+                        tacticalScrollQuantity = source.quantity();
+                        if (inventoryOpen) setInventoryOpen(false);
+                        showFpsHudFeedback("READING SCROLL");
+                        return true;
+                    }
+                }
+            }
             long token = bridge.tacticalUse(Potion.fpsMapping(), Scroll.fpsMapping(), 1,
                     source.fpsAppearance(), source.quantity(), -1, -1, 0);
             if (token == -1) {
@@ -1412,12 +1433,16 @@ public final class RustFpsScene extends PixelScene {
         tacticalScrollToken = 0;
         tacticalScrollSource = null;
         tacticalScrollTarget = null;
+        tacticalSpiritTarget = null;
         tacticalScrollQuantity = 0;
     }
 
     private void validateTacticalScroll() {
         if (tacticalScrollToken != 0 && (!isCampaignItemOwned(tacticalScrollSource)
                 || tacticalScrollSource.quantity() != tacticalScrollQuantity
+                || (tacticalSpiritTarget != null
+                        && ScrollOfRemoveCurse
+                                .adjacentSpirit(Dungeon.hero) != tacticalSpiritTarget)
                 || (tacticalScrollTarget != null
                         && (!isCampaignItemOwned(tacticalScrollTarget)
                         || !(tacticalScrollSource instanceof Scroll)
@@ -1454,6 +1479,16 @@ public final class RustFpsScene extends PixelScene {
                 showFpsHudFeedback("NO EFFECT / SCROLL RETAINED");
                 clearTacticalScroll();
                 return;
+            }
+            if (tacticalSpiritTarget != null) {
+                if (identity != 3 || !((ScrollOfRemoveCurse)
+                        tacticalScrollSource).cleanseSpiritForFps(Dungeon.hero, tacticalSpiritTarget)) {
+                    bridge.tacticalScroll(tacticalScrollToken, 1);
+                    showFpsHudFeedback("NO EFFECT / SCROLL RETAINED");
+                    clearTacticalScroll();
+                    return;
+                }
+                refreshTacticalCampaignWorld = true;
             }
             revealTacticalItem(tacticalScrollSource);
             if (drink && identity == 2) {
@@ -3416,6 +3451,8 @@ public final class RustFpsScene extends PixelScene {
                 PrisonBossLevel.State phaseBeforeSync = prison == null ? null : prison.state();
                 boolean campaignContentChanged = syncFractureToCampaign();
                 campaignContentChanged |= syncRustActorsToCampaign(state);
+                campaignContentChanged |= refreshTacticalCampaignWorld;
+                refreshTacticalCampaignWorld = false;
                 boolean phaseChanged = prison != null && phaseBeforeSync != prison.state();
                 float endX = state[RustFpsBridge.PLAYER_X];
                 float endY = state[RustFpsBridge.PLAYER_Y];

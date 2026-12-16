@@ -3,7 +3,9 @@ package com.shatteredpixel.shatteredpixeldungeon.scenes;
 
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.SPDSettings;
+import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.TormentedSpirit;
 import com.shatteredpixel.shatteredpixeldungeon.fps.FpsLevelSnapshot;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.PotionOfFrost;
@@ -15,6 +17,7 @@ import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.ScrollOfUpgrade;
 import com.shatteredpixel.shatteredpixeldungeon.items.weapon.melee.Shortsword;
 import com.shatteredpixel.shatteredpixeldungeon.utils.RustFpsBridge;
 import com.watabou.noosa.Game;
+import com.watabou.utils.PathFinder;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -109,6 +112,28 @@ public final class FpsTargetedScrollTest {
                 if (i == 2) check(sword.isIdentified(), "missing full gear identification");
                 if (i == 3) check(!pack.contains(potion), "missing transmutation of carried item");
             }
+            ScrollOfRemoveCurse spiritScroll = new ScrollOfRemoveCurse();
+            check(spiritScroll.collect(pack), "missing spirit scroll");
+            TormentedSpirit spirit = new TormentedSpirit();
+            for (int next : PathFinder.NEIGHBOURS8) {
+                int cell = Dungeon.hero.pos + next;
+                if (Dungeon.level.passable[cell] && !Dungeon.level.heaps.containsKey(cell)) {
+                    spirit.pos = cell;
+                    break;
+                }
+            }
+            check(spirit.pos > 0, "missing adjacent passable test cell");
+            Dungeon.level.mobs.add(spirit);
+            Actor.add(spirit);
+            use.invoke(scene, spiritScroll);
+            check(token.getLong(scene) > 0, "nearby spirit should reserve immediately");
+            for (int n = 0; n < 6; n++) { step(bridge); finish.invoke(scene); }
+            check(pack.contains(spiritScroll) && Dungeon.level.mobs.contains(spirit),
+                    "spirit relief happened before the marker");
+            for (int n = 0; n < 26; n++) { step(bridge); finish.invoke(scene); }
+            check(!pack.contains(spiritScroll) && !Dungeon.level.mobs.contains(spirit)
+                            && Dungeon.level.heaps.containsKey(spirit.pos),
+                    "spirit relief did not commit exactly one scroll and a legacy reward");
         }
         System.out.println("PASS 3D equipment scrolls, invalid/stale targets, marker and blade preservation");
     }
