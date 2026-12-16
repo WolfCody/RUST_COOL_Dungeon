@@ -8,6 +8,7 @@
 
 mod berserk;
 mod jack_the_ripper;
+pub mod drink;
 pub mod scroll;
 pub use berserk::update_berserk_palette;
 
@@ -2689,7 +2690,21 @@ pub fn render_scroll_viewmodel_gpu(
         return Err(ViewmodelError::UnsupportedScrollRig);
     }
     visual.validate()?;
-    render_mesh_viewmodel_gpu_inner(selected_mesh(kind)?, pose, Some(visual), output)
+    render_mesh_viewmodel_gpu_inner(selected_mesh(kind)?, pose, Some(visual), None, output)
+}
+
+/// Procedural consumable geometry reuses the existing foreground packet.
+pub fn render_drink_viewmodel_gpu(
+    kind: ViewmodelKind,
+    pose: ViewmodelPose,
+    visual: &drink::DrinkVisual,
+    output: &mut [f32],
+) -> Result<usize, ViewmodelError> {
+    if kind.skinned() || pose.reload_progress > 0.0 {
+        return Err(ViewmodelError::UnsupportedScrollRig);
+    }
+    visual.validate()?;
+    render_mesh_viewmodel_gpu_inner(selected_mesh(kind)?, pose, None, Some(visual), output)
 }
 
 /// Fixed-step spring offsets for the held weapon rig.
@@ -3144,18 +3159,21 @@ fn render_mesh_viewmodel_gpu(
     pose: ViewmodelPose,
     output: &mut [f32],
 ) -> Result<usize, ViewmodelError> {
-    render_mesh_viewmodel_gpu_inner(mesh, pose, None, output)
+    render_mesh_viewmodel_gpu_inner(mesh, pose, None, None, output)
 }
 
 fn render_mesh_viewmodel_gpu_inner(
     mesh: &ViewmodelMesh,
     pose: ViewmodelPose,
     scroll: Option<&scroll::ScrollVisual>,
+    drink: Option<&drink::DrinkVisual>,
     output: &mut [f32],
 ) -> Result<usize, ViewmodelError> {
     pose.gpu_geometry_key()?;
     let extra = if scroll.is_some() {
         scroll::EXTRA_TRIANGLES
+    } else if drink.is_some() {
+        drink::EXTRA_TRIANGLES
     } else {
         0
     };
@@ -3192,11 +3210,13 @@ fn render_mesh_viewmodel_gpu_inner(
             MeshPart::SupportPaw => {
                 for point in &mut points {
                     *point = animate_mesh_support_paw(*point, pose.reload_progress, mesh);
-                    if let Some(visual) = scroll {
+                    let shift = scroll
+                        .map(|visual| visual.offset())
+                        .or_else(|| drink.map(|visual| visual.offset()));
+                    if let Some(shift) = shift {
                         if paw_anchor.map_or(true, |anchor| point[0] > anchor[0]) {
                             paw_anchor = Some(*point);
                         }
-                        let shift = visual.offset();
                         for axis in 0..3 {
                             point[axis] += shift[axis];
                         }
@@ -3235,6 +3255,9 @@ fn render_mesh_viewmodel_gpu_inner(
         let start = triangle_count * 3 * GPU_VIEWMODEL_VERTEX_STRIDE;
         triangle_count += visual.write_geometry(anchor, &mut output[start..]);
         illuminate_scroll_paw(mesh, visual, anchor, &mut output[..start]);
+    } else if let (Some(visual), Some(anchor)) = (drink, paw_anchor) {
+        let start = triangle_count * 3 * GPU_VIEWMODEL_VERTEX_STRIDE;
+        triangle_count += visual.write_geometry(anchor, &mut output[start..]);
     }
 
     // Unskinned meshes only use the first three floats in the common tail.

@@ -13,6 +13,7 @@ use dungeon_core::grocery_lab::{DEBRIS_CAPACITY, DEBRIS_STRIDE};
 use dungeon_core::surface_town::{self, GROCERY_SHELVES};
 use dungeon_core::terrain_height::{HeightField, StairDirection, StairProfile};
 use dungeon_fps::clock::FixedStepClock;
+use dungeon_fps::drink_fx::DrinkFx;
 use dungeon_fps::hitscan::HitscanError;
 use dungeon_fps::rune_fx::{AshParticle, RuneCell, RuneFx};
 use dungeon_fps::runtime::{BladeEvent, FpsStepBuffers, ParryEvent, BERSERK_HEAVY_REACH};
@@ -33,10 +34,12 @@ use dungeon_render::camera::{CameraEffects, CameraPose, Vec3 as CameraVec3};
 use dungeon_render::door_fracture_world::{frame_distance, FracturedPanel, PanelPose};
 use dungeon_render::fracture_debris::FractureDebris;
 use dungeon_render::raycast::{GridRaycaster, RaycastError};
+use dungeon_render::viewmodel::drink::DrinkVisual;
 use dungeon_render::viewmodel::scroll::{Ash, PaperCell, ScrollVisual};
 use dungeon_render::viewmodel::{
-    bodycam_viewmodel_transform_for, fps_viewmodel_triangle_count, render_scroll_viewmodel_gpu,
-    render_selected_viewmodel_gpu, update_berserk_palette, update_jack_palette,
+    bodycam_viewmodel_transform_for, fps_viewmodel_triangle_count, render_drink_viewmodel_gpu,
+    render_scroll_viewmodel_gpu, render_selected_viewmodel_gpu, update_berserk_palette,
+    update_jack_palette,
     BodycamViewmodelLag, ViewmodelKind, ViewmodelLagOffsets, ViewmodelPose,
     GPU_VIEWMODEL_METADATA_FLOATS, GPU_VIEWMODEL_VERTEX_STRIDE, MAX_VIEWMODEL_TRIANGLES,
 };
@@ -635,6 +638,7 @@ struct AndroidFpsSession {
     gpu_weapon_vertices: Vec<f32>,
     gpu_weapon_key: Option<(ViewmodelKind, [u32; 2])>,
     gpu_rune_key: Option<RuneFx>,
+    gpu_drink_key: Option<DrinkFx>,
     gpu_weapon_revision: u32,
     viewmodel_lag: BodycamViewmodelLag,
     flashlight_enabled: bool,
@@ -1209,6 +1213,7 @@ impl AndroidFpsSession {
             gpu_weapon_vertices: vec![0.0; gpu_weapon_floats],
             gpu_weapon_key: None,
             gpu_rune_key: None,
+            gpu_drink_key: None,
             gpu_weapon_revision: 0,
             viewmodel_lag: BodycamViewmodelLag::default(),
             flashlight_enabled: false,
@@ -1237,7 +1242,15 @@ impl AndroidFpsSession {
         } else {
             self.runtime.rune_fx()
         };
-        if self.gpu_weapon_key == Some(key) && self.gpu_rune_key == rune {
+        let drink = if skinned || pose.reload_progress > 0.0 {
+            None
+        } else {
+            self.runtime.drink_fx()
+        };
+        if self.gpu_weapon_key == Some(key)
+            && self.gpu_rune_key == rune
+            && self.gpu_drink_key == drink
+        {
             if self.active_weapon == ViewmodelKind::Berserk {
                 update_berserk_palette(self.runtime.blade_frame(), &mut self.gpu_weapon_vertices)?;
             } else if skinned {
@@ -1272,6 +1285,19 @@ impl AndroidFpsSession {
                 &visual,
                 &mut self.gpu_weapon_vertices,
             )?;
+        } else if let Some(fx) = drink {
+            let visual = DrinkVisual {
+                reach: fx.reach(),
+                tilt: fx.tilt(),
+                appearance: fx.appearance(),
+                shatter: fx.shatter_progress(),
+            };
+            render_drink_viewmodel_gpu(
+                self.active_weapon,
+                pose,
+                &visual,
+                &mut self.gpu_weapon_vertices,
+            )?;
         } else {
             render_selected_viewmodel_gpu(self.active_weapon, pose, &mut self.gpu_weapon_vertices)?;
         }
@@ -1280,6 +1306,7 @@ impl AndroidFpsSession {
         }
         self.gpu_weapon_key = Some(key);
         self.gpu_rune_key = rune;
+        self.gpu_drink_key = drink;
         self.gpu_weapon_revision = self.gpu_weapon_revision % MAX_WEAPON_GEOMETRY_REVISION + 1;
         Ok(true)
     }
@@ -1346,6 +1373,9 @@ impl AndroidFpsSession {
     }
 
     fn switch_weapon(&mut self) {
+        if self.runtime.drink_fx().is_some() {
+            return;
+        }
         let previous_events = self.frame_event_flags;
         let previous_audio = self.extra_audio_flags;
         self.select_weapon(self.active_weapon.next());
@@ -1354,7 +1384,7 @@ impl AndroidFpsSession {
     }
 
     fn select_weapon(&mut self, kind: ViewmodelKind) {
-        if kind == self.active_weapon {
+        if kind == self.active_weapon || self.runtime.drink_fx().is_some() {
             return;
         }
         if let Some(slot) = self.weapon_slots.get_mut(self.active_weapon as usize) {
@@ -6141,7 +6171,10 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     let Some(book) = tactical_mapping(&mut env, &potions, &scrolls) else {
         return 0;
     };
-    let Some(source) = tactical_entry(1, family, appearance, quantity) else {
+    // Family 2 opts into the delayed drink protocol. Older libraries reject
+    // it instead of synchronously consuming an incompatible receipt.
+    let source_family = if family == 2 { 0 } else { family };
+    let Some(source) = tactical_entry(1, source_family, appearance, quantity) else {
         return 0;
     };
     let mut guard = sessions();
@@ -6150,6 +6183,23 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
     };
     if !session.live {
         return 0;
+    }
+    if family == 2 {
+        if target_family != -1
+            || !(0..=1).contains(&target_appearance)
+            || !(1..=30).contains(&target_quantity)
+            || session.active_weapon.skinned()
+            || session.runtime.weapon().is_reloading()
+            || session.runtime.bind_consumables(book, &[source]).is_err()
+        {
+            return 0;
+        }
+        return session
+            .runtime
+            .start_drink(target_appearance != 0, target_quantity as u16)
+            .ok()
+            .and_then(|token| jlong::try_from(token).ok())
+            .unwrap_or(0);
     }
     if family == 0 {
         if session.runtime.bind_consumables(book, &[source]).is_err() {
@@ -6232,6 +6282,14 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustF
         }
         1 if runtime.acknowledge_scroll_receipt(token) => 1,
         2 if runtime.cancel_identify_scroll(token) => 1,
+        // Read the drink identity only from a committed receipt.
+        3 => runtime
+            .scroll_receipt()
+            .filter(|receipt| {
+                receipt.token == token
+                    && receipt.consumed.identity.family == dungeon_fps::identification::Family::Potion
+            })
+            .map_or(-1, |receipt| jint::from(receipt.consumed.identity.code) + 1),
         _ => -1,
     }
 }

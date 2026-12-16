@@ -368,6 +368,14 @@ public final class RustFpsBridge implements AutoCloseable {
         return identity;
     }
 
+    /** Reserve a drink; existing receipt polling completes it at contact. */
+    public long beginTacticalDrink(int[] potions, int[] scrolls, int appearance, int quantity,
+                                   boolean noHealing, int heroLevel) {
+        requireOpen();
+        return nativeTacticalUse(handle, potions, scrolls, 2, appearance, quantity,
+                -1, noHealing ? 1 : 0, Math.max(1, Math.min(30, heroLevel)));
+    }
+
     public long tacticalUse(int[] potions, int[] scrolls, int family, int appearance,
                             int quantity, int targetFamily, int targetAppearance, int targetQuantity) {
         requireOpen();
