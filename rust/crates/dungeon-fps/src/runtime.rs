@@ -2141,8 +2141,7 @@ mod tests {
         let map = open_collision();
         let collision = GridCollision::new(20, 20, &map).unwrap();
         for _ in 0..60 {
-            game.step(input(STEP, false, &[], None), collision)
-                .unwrap();
+            game.step(input(STEP, false, &[], None), collision).unwrap();
         }
         let receipt = game.scroll_receipt().unwrap();
         assert_eq!(receipt.token, token);
