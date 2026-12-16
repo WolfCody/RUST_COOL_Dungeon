@@ -1206,6 +1206,7 @@ impl AndroidFpsSession {
                 reach: fx.hand_reach(),
                 unfold: fx.unfold(),
                 tint: fx.tint().rgb(),
+                appearance: fx.appearance(),
                 paper: paper.map(|cell| PaperCell {
                     alpha: cell.paper_alpha,
                     glow: cell.rune_glow,

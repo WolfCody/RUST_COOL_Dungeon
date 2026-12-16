@@ -215,6 +215,19 @@ public final class FpsGpuRenderer implements AutoCloseable {
             "  float hardLight = ambient + diffuse * diffuseGain;",
             "  float stoneGrain = 0.965 + 0.035 * fract(sin(dot(floor(v_uv * 8.0), vec2(12.9898, 78.233))) * 43758.5453);",
             "  vec3 albedo = v_color.rgb;",
+            // Scroll material tags are confined to the foreground pass. The
+            // original item atlas supplies the silhouette and printed artwork.
+            "  if (u_viewmodelPass > 0.5 && v_color.a >= 0.849 && v_color.a <= 0.951) {",
+            "    vec4 paper = texture(u_tileAtlas, v_uv);",
+            "    if (paper.a < 0.5) discard;",
+            "    float heat = clamp((v_color.a - 0.85) * 10.0, 0.0, 1.0);",
+            "    fragColor = vec4(mix(paper.rgb, v_color.rgb * 1.4, heat), 1.0);",
+            "    return;",
+            "  }",
+            "  if (u_viewmodelPass > 0.5 && abs(v_color.a - 0.97) < 0.002) {",
+            "    fragColor = vec4(v_color.rgb, 1.0);",
+            "    return;",
+            "  }",
             // Fracture material tags are opaque. Continuous panel UVs keep
             // the grain aligned across cells, including detached shards.
             "  bool fractureFace = abs(v_color.a - 0.83) < 0.002;",
@@ -1512,6 +1525,7 @@ public final class FpsGpuRenderer implements AutoCloseable {
         try {
             setWorldUniforms(weaponCamera, flashPosition, flash, lampPosition, lampDirection,
                     lampIntensity, 0.0f, modelMatrix);
+            itemTexture.bind(0);
             weaponMesh.render(worldShader, GL20.GL_TRIANGLES, 0, vertexCount);
         } finally {
             worldShader.end();
