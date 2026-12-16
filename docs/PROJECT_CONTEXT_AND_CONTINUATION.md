@@ -905,3 +905,26 @@ Mainline reference: `411a4e966e7d855575d19823811d4aa091cf149d`. Both Rust checks
 ### Rune FX frame-budget patch
 
 The proposed Rust patch moves the 24 immutable Manhattan-distance fields (5,040 bytes) out of the per-frame path and skips finished paper/inactive ash work. Seeded variation, cast timing, color, paper topology and JNI layout stay unchanged. Added exhaustive nearest-ink parity and reused-buffer clearing tests. Independent algorithm comparison covered all 5,040 cells; Rust and Android CI must still pass for the patch itself before it is merged. Do not report a measured FPS gain without device profiling.
+
+
+### Owner-requested detailed backlog and acceptance criteria
+
+Recovered from the December 14–16 design discussions; these are explicit requirements, not claims of completed implementation.
+
+| Feature | Acceptance |
+| --- | --- |
+| Scroll timing | 450 ms before authoritative commit (54 ticks at 120 Hz), no consumption or identification before the marker; visible left-paw ignition and ash afterwards. |
+| Horror / Terror | Fear and retreat with visibility, range and immunity checks; ordinary Terror is already integrated (#707). Further horror presentation must not bypass the existing eligibility rules. |
+| Lullaby | Sleep/drowsiness state with interruption, immunity and wake-on-damage parity. |
+| Teleportation | Valid destination, collision and floor bounds; preserve seeded campaign and prevent teleporting into blocked or forbidden story geometry. |
+| Mirror Image | Bounded illusion actors, targeting and lifetime; preserve actor registration, save/exit cleanup and original restrictions. |
+| Remove Curse | Original item target eligibility, authoritative curse removal and campaign inventory/save parity. |
+| Identification | Already supports targeted ordinary potion/scroll appearances. Expand to other eligible original items with the same transactional receipt discipline. |
+| Fire Rune | Explicit experimental spell/FX design; bounded flame fields and fracture interaction, distinct from the original scroll catalog until the owner-approved content definition is implemented. |
+| Drinking animation | Left support paw, original bottle appearance, readable pose, no loss of black fur/camo colors, no overlapping cast/reload animation. |
+| Tactical control | Four-finger touch, unified consumable access, swipe and hold/release wheel, no hidden identity leak; verify Android ergonomics and cancellation. |
+| Fracture | Preserve the existing grocery test scene, avoid adding unwanted map overlays or destroying protected story geometry; persistence, collision, debris limits and stress tests. |
+
+Engine experiments remain subordinate to the live migration and compatibility gates: CPU/GPU frame pacing, bounded parallel work, chunk/spatial indexing and occlusion, multi-height geometry and navigation, physical props/platforms/lifts, lighting/shadows, GLB/glTF and skeletal animation, memory/model streaming, DEV profiling and spatial audio. Check the existing roadmap and merged implementation before starting a duplicate. Keep the legacy campaign generator, original save state, 2D fallback and Android JNI packet compatibility intact.
+
+The 450 ms cast correction is implemented in the follow-up branch, pending its own Rust/Android checks; it changes the cast marker and extends the visual lifetime from 1.10 to 1.30 seconds while retaining the 100 ms hold before combustion and the original burn/ash lengths.
