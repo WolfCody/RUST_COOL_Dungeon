@@ -4633,6 +4633,23 @@ public final class RustFpsScene extends PixelScene {
                         height * (blade ? .742f : .808f), width * .32f, Align.left);
             }
 
+            StringBuilder realtimeEffects = hudText.begin();
+            appendDebuffLabel(realtimeEffects, state[RustFpsBridge.REALTIME_BURN_SECONDS], "BURN");
+            appendDebuffLabel(realtimeEffects, state[RustFpsBridge.REALTIME_POISON_SECONDS], "POIS");
+            appendDebuffLabel(realtimeEffects, state[RustFpsBridge.REALTIME_SLOW_SECONDS], "SLOW");
+            boolean harmful = realtimeEffects.length() != 0;
+            appendDebuffLabel(realtimeEffects, state[RustFpsBridge.REALTIME_HASTE_SECONDS], "FAST");
+            appendDebuffLabel(realtimeEffects, state[RustFpsBridge.REALTIME_INVIS_SECONDS], "HIDE");
+            if (realtimeEffects.length() > 0) {
+                if (harmful) font.setColor(.96f, .60f, .32f, 1f);
+                else font.setColor(.58f, .87f, .68f, 1f);
+                float oldScale = font.getData().scaleX;
+                font.getData().setScale(Math.min(oldScale, uiScale * .65f));
+                drawLabel(batch, font, realtimeEffects, blade ? width * .024f : plateX,
+                        height * (blade ? .708f : .774f), width * .36f, Align.left);
+                font.getData().setScale(oldScale);
+            }
+
             font.setColor(0.83f, 0.81f, 0.75f, 1.0f);
             if (blade) font.getData().setScale(Math.min(uiScale * .80f, width / 855f));
             drawLabel(batch, font, "LEAN L", pads.leanLeft, width, height);
