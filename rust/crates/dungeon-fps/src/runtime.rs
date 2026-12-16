@@ -2210,6 +2210,16 @@ impl FpsRuntime {
         self.exotic_stamina_remaining =
             (self.exotic_stamina_remaining - f64::from(input.delta_seconds)).max(0.0);
         let asleep = was_asleep || self.incapacitated();
+        // An incoming status (e.g. a lingering paralysis cloud) can block
+        // actions after reservation. Do not spend or reveal an item on the
+        // contact tick, even if the disabling timer expires during that tick.
+        if asleep
+            && (self.pending_scroll.is_some()
+                || self.pending_exotic_scroll.is_some()
+                || self.pending_drink.is_some())
+        {
+            self.cancel_uncommitted_cast();
+        }
         let hands_busy = self.hands_busy() || asleep;
         if !self.player_health.vitals().is_alive() {
             self.lullaby.wake();
@@ -3786,6 +3796,69 @@ mod tests {
             if !exotic {
                 assert_eq!(game.selected_consumable(), Some((appearance, None)));
                 assert_eq!(game.scanner_remaining, 0.0);
+            }
+        }
+    }
+
+    #[test]
+    fn incapacitation_on_contact_retains_regular_and_exotic_consumables() {
+        use crate::tactical_slot::{Item, ItemKind};
+        let map = open_collision();
+        let collision = GridCollision::new(20, 20, &map).unwrap();
+        let book = IdentificationBook::seeded(83);
+        for drink in [false, true] {
+            for exotic in [false, true] {
+                let mut game = runtime(Vec2::new(18.0, 18.0));
+                game.player_health.sync_campaign_health(10, true);
+                let (family, code, kind) = if drink {
+                    (Family::Potion, 1, ItemKind::Potion)
+                } else {
+                    (Family::Scroll, 7, ItemKind::Scroll)
+                };
+                let appearance = book.appearance(Identity { family, code }).unwrap();
+                if !exotic {
+                    game.bind_consumables(
+                        book,
+                        &[Entry {
+                            item: Item {
+                                id: 64,
+                                kind,
+                                count: 2,
+                            },
+                            appearance,
+                        }],
+                    )
+                    .unwrap();
+                }
+                let token = match (drink, exotic) {
+                    (false, false) => game.start_scroll(None, 6),
+                    (false, true) => {
+                        game.start_exotic_scroll(ExoticScrollKind::Divination, 16, 2, 6)
+                    }
+                    (true, false) => game.start_drink(false, 1),
+                    (true, true) => game.start_exotic_drink(ExoticDrinkKind::Stamina, 4, 2),
+                }
+                .unwrap();
+                for _ in 0..if drink { 59 } else { 53 } {
+                    game.step(input(STEP, false, &[], None), collision).unwrap();
+                }
+                // Already paralyzed at the start of the marker/contact tick;
+                // this short status would expire before the animation advances.
+                game.apply_potion_timer(PotionTimer::Paralysis, STEP * 0.5);
+                let frame = game.step(input(STEP, false, &[], None), collision).unwrap();
+                assert!(!frame.rune_cast_marker);
+                assert!(!game.incapacitated());
+                assert!(game.rune_fx().is_none());
+                assert!(game.drink_fx().is_none());
+                assert!(!game.has_committed_consumable(token));
+                assert!(game.tactical_slot().pending().is_none());
+                assert_eq!(game.tactical_slot().selected().unwrap().count, 2);
+                assert_eq!(game.player_health.vitals().hp(), 10);
+                assert_eq!(game.scanner_remaining(), 0.0);
+                assert_eq!(game.exotic_stamina_remaining(), 0.0);
+                if !exotic {
+                    assert_eq!(game.selected_consumable(), Some((appearance, None)));
+                }
             }
         }
     }
