@@ -1,5 +1,7 @@
 //! Narrow JNI adapter for the independent title renderer.
-use dungeon_render::title_menu::{advance, hit, layout, raster, valid_packet, PACKET, UPLOAD};
+use dungeon_render::title_menu::{
+    advance, hit, layout, raster, valid_packet, welcome_layout, PACKET, UPLOAD,
+};
 use jni::objects::{JByteArray, JClass, JFloatArray};
 use jni::sys::{jboolean, jfloat, jint, jlong};
 use jni::JNIEnv;
@@ -21,16 +23,26 @@ pub extern "system" fn Java_com_shatteredpixel_shatteredpixeldungeon_utils_RustT
     input: JFloatArray<'_>,
     output: JFloatArray<'_>,
 ) -> jboolean {
-    if env.get_array_length(&input).ok() != Some(6)
-        || env.get_array_length(&output).ok() != Some(PACKET as i32)
+    let Ok(len) = env.get_array_length(&input) else {
+        return 0;
+    };
+    if !matches!(len, 6 | 7) || env.get_array_length(&output).ok() != Some(PACKET as i32) {
+        return 0;
+    }
+    let mut data = [0.0; 7];
+    if env
+        .get_float_array_region(&input, 0, &mut data[..len as usize])
+        .is_err()
     {
         return 0;
     }
-    let mut view = [0.0; 6];
-    if env.get_float_array_region(&input, 0, &mut view).is_err() {
-        return 0;
-    }
-    let Some(p) = layout(view) else {
+    let view = [data[0], data[1], data[2], data[3], data[4], data[5]];
+    let result = if len == 7 {
+        welcome_layout(view, data[6] == 1.0)
+    } else {
+        layout(view)
+    };
+    let Some(p) = result else {
         return 0;
     };
     env.set_float_array_region(&output, 0, &p).is_ok() as jboolean

@@ -108,9 +108,15 @@ final class FpsClawHud {
                 r.rectLine(x - 7*dx, row, x + 6*dx, row, 1.55f*u);
                 r.triangle(x + 4*dx, row + 3*u, x + 4*dx, row - 3*u, x + 9*dx, row);
             }
-        } else if (pad == pads.secondary && !down) {
-            arc(r, x, y, 6.6f*u, 6.6f*u, 5, 32, 1.75f*u);
-            r.triangle(x + 2*u, y + 2.1f*u, x + 8*u, y + 3*u, x + 3*u, y + 8*u);
+        } else if (pad == pads.secondary) {
+            // Magazine silhouette and insertion arrow, distinct from SWAP.
+            // Keep the glyph visible during a held reload press.
+            r.rect(x - 7*u, y + 5*u, 8*u, 1.5f*u);
+            r.triangle(x - 6*u, y + 5*u, x, y + 5*u, x + 3*u, y - 6*u);
+            r.triangle(x - 6*u, y + 5*u, x + 3*u, y - 6*u, x - 3*u, y - 6*u);
+            r.rectLine(x - 4*u, y - 7*u, x + 4*u, y - 7*u, 1.6f*u);
+            r.rectLine(x + 7*u, y - 5*u, x + 7*u, y + 4*u, 1.5f*u);
+            r.triangle(x + 4*u, y + 2*u, x + 10*u, y + 2*u, x + 7*u, y + 7*u);
         }
     }
 

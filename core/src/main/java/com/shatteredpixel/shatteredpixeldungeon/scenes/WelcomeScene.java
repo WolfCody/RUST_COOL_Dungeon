@@ -51,6 +51,7 @@ import com.watabou.noosa.Image;
 import com.watabou.noosa.audio.Music;
 import com.watabou.utils.FileUtils;
 import com.watabou.utils.RectF;
+import com.watabou.utils.PlatformSupport;
 
 import java.util.Collections;
 
@@ -94,6 +95,20 @@ public class WelcomeScene extends PixelScene {
 				false);
 
 		uiCamera.visible = false;
+
+		boolean update = previousVersion != 0 && !SPDSettings.intro();
+		RectF safe = Game.platform.getSafeInsets(PlatformSupport.INSET_ALL).scale(1f / defaultZoom);
+		WolfTitleMenu terminal = WolfTitleMenu.createWelcome(safe, welcomeMessage(previousVersion),
+				update ? Messages.get(this, "continue") : Messages.get(TitleScene.class, "enter"),
+				() -> continueFromWelcome(previousVersion),
+				RustFpsScene::startNewRunFromTitle,
+				update ? () -> openChanges(previousVersion) : null);
+		if (terminal != null) {
+			add(terminal);
+			showWelcomeNotices();
+			fadeIn();
+			return;
+		}
 
 		int w = Camera.main.width;
 		int h = Camera.main.height;
@@ -149,25 +164,7 @@ public class WelcomeScene extends PixelScene {
 			@Override
 			protected void onClick() {
 				super.onClick();
-				if (previousVersion == 0 || SPDSettings.intro()){
-
-					if (previousVersion > 0){
-						updateVersion(previousVersion);
-					}
-
-					SPDSettings.version(ShatteredPixelDungeon.versionCode);
-					GamesInProgress.selectedClass = null;
-					GamesInProgress.curSlot = GamesInProgress.firstEmpty();
-					if (GamesInProgress.curSlot == -1 || Rankings.INSTANCE.totalNumber > 0){
-						SPDSettings.intro(false);
-						ShatteredPixelDungeon.switchScene(TitleScene.class);
-					} else {
-						ShatteredPixelDungeon.switchScene(HeroSelectScene.class);
-					}
-				} else {
-					updateVersion(previousVersion);
-					ShatteredPixelDungeon.switchScene(TitleScene.class);
-				}
+				continueFromWelcome(previousVersion);
 			}
 		};
 
@@ -189,8 +186,7 @@ public class WelcomeScene extends PixelScene {
 				@Override
 				protected void onClick() {
 					super.onClick();
-					updateVersion(previousVersion);
-					ShatteredPixelDungeon.switchScene(ChangesScene.class);
+					openChanges(previousVersion);
 				}
 			};
 			float continueWidth = buttonAreaWidth * 0.38f;
@@ -217,6 +213,45 @@ public class WelcomeScene extends PixelScene {
 		}
 
 		RenderedTextBlock text = PixelScene.renderTextBlock(6);
+		String message = welcomeMessage(previousVersion);
+
+		text.text(message, Math.min(w-20, 300));
+		float titleBottom = title.y + title.height();
+		float textSpace = okay.top() - titleBottom - 4;
+		text.setPos(insets.left + (w - text.width()) / 2f, (titleBottom + 2) + (textSpace - text.height())/2);
+		add(text);
+
+		showWelcomeNotices();
+	}
+
+	private void continueFromWelcome(int previousVersion) {
+		if (previousVersion == 0 || SPDSettings.intro()){
+
+			if (previousVersion > 0){
+				updateVersion(previousVersion);
+			}
+
+			SPDSettings.version(ShatteredPixelDungeon.versionCode);
+			GamesInProgress.selectedClass = null;
+			GamesInProgress.curSlot = GamesInProgress.firstEmpty();
+			if (GamesInProgress.curSlot == -1 || Rankings.INSTANCE.totalNumber > 0){
+				SPDSettings.intro(false);
+				ShatteredPixelDungeon.switchScene(TitleScene.class);
+			} else {
+				ShatteredPixelDungeon.switchScene(HeroSelectScene.class);
+			}
+		} else {
+			updateVersion(previousVersion);
+			ShatteredPixelDungeon.switchScene(TitleScene.class);
+		}
+	}
+
+	private void openChanges(int previousVersion) {
+		updateVersion(previousVersion);
+		ShatteredPixelDungeon.switchScene(ChangesScene.class);
+	}
+
+	private String welcomeMessage(int previousVersion) {
 		String message;
 		if (previousVersion == 0 || SPDSettings.intro()) {
 			message = Document.INTROS.pageBody(0);
@@ -236,12 +271,10 @@ public class WelcomeScene extends PixelScene {
 			message = Messages.get(this, "what_msg");
 		}
 
-		text.text(message, Math.min(w-20, 300));
-		float titleBottom = title.y + title.height();
-		float textSpace = okay.top() - titleBottom - 4;
-		text.setPos(insets.left + (w - text.width()) / 2f, (titleBottom + 2) + (textSpace - text.height())/2);
-		add(text);
+		return message;
+	}
 
+	private void showWelcomeNotices() {
 		if (SPDSettings.intro() && ControllerHandler.isControllerConnected()){
 			addToFront(new WndHardNotification(Icons.CONTROLLER.get(),
 					Messages.get(WelcomeScene.class, "controller_title"),

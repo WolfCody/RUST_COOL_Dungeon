@@ -43,18 +43,35 @@ final class WolfTitleMenu extends Group {
     private long clock;
     private int pressed = -1;
     private boolean hidden, tap;
+    private final Runnable[] welcomeActions;
 
     static WolfTitleMenu create(RectF safe) {
         try {
             int w = Camera.main.width, h = Camera.main.height;
             float[] layout = RustTitleBridge.layout(new float[]{w, h, safe.left, safe.top, safe.right, safe.bottom});
-            return layout == null ? null : new WolfTitleMenu(layout, w, h);
+            return layout == null ? null : new WolfTitleMenu(layout, w, h, null, null, null);
         } catch (LinkageError unavailable) {
             return null;
         }
     }
 
-    private WolfTitleMenu(float[] packet, int w, int h) {
+    static WolfTitleMenu createWelcome(RectF safe, String message, String primary,
+            Runnable enter, Runnable fps, Runnable changes) {
+        try {
+            int w = Camera.main.width, h = Camera.main.height;
+            float[] p = RustTitleBridge.layout(new float[]{w, h, safe.left, safe.top,
+                    safe.right, safe.bottom, changes == null ? 0f : 1f});
+            if (p == null || p[64] >= 0f) return null;
+            return new WolfTitleMenu(p, w, h, message, primary,
+                    new Runnable[]{enter, fps, changes});
+        } catch (LinkageError unavailable) {
+            return null;
+        }
+    }
+
+    private WolfTitleMenu(float[] packet, int w, int h, String message, String primary,
+                          Runnable[] welcomeActions) {
+        this.welcomeActions = welcomeActions;
         this.packet = packet;
         width = w;
         height = h;
@@ -66,6 +83,24 @@ final class WolfTitleMenu extends Group {
         Image background = new Image(texture);
         background.scale.set(w / (float)rasterWidth, h / (float)rasterHeight);
         add(background);
+        if (welcomeActions != null) {
+            addWelcomeButton(0, primary);
+            addWelcomeButton(1, msg("wolf_fps"));
+            if (welcomeActions[2] != null) addWelcomeButton(2, msg("changes"));
+            labels[0] = label(12, "RUST DUNGEON", 19, 0xF1DEC0);
+            labels[1] = label(13, msg("wolf_signal"), 9, 0x94BDB2);
+            RenderedTextBlock body = PixelScene.renderTextBlock(8);
+            float bw = packet[58] * w, bh = packet[59] * h;
+            body.text(message, Math.max(1, (int)bw));
+            fit(body, bw, bh);
+            body.hardlight(0xE5E8DE);
+            body.setPos(packet[56] * w, packet[57] * h + (bh - body.height()) * .5f);
+            add(body);
+            labels[2] = body;
+            labels[3] = label(15, "v" + Game.version, 6, 0x9CA9A3);
+            render(0f);
+            return;
+        }
         boolean saves = !GamesInProgress.checkAll().isEmpty();
         String[] captions = {
                 msg(saves ? "wolf_continue" : "enter"), msg("wolf_fps"), msg("rankings"),
@@ -83,6 +118,15 @@ final class WolfTitleMenu extends Group {
         labels[2] = label(14, msg("wolf_signal"), 8, 0x94BDB2);
         labels[3] = label(15, "v" + Game.version, 6, 0x9CA9A3);
         render(0f);
+    }
+
+    private void addWelcomeButton(int id, String caption) {
+        MenuButton button = new MenuButton(id, caption);
+        buttons[id] = button;
+        add(button);
+        int p = id * 4;
+        button.setRect(packet[p] * width, packet[p+1] * height,
+                packet[p+2] * width, packet[p+3] * height);
     }
 
     private static String msg(String key) {
@@ -153,6 +197,10 @@ final class WolfTitleMenu extends Group {
     }
 
     private void choose(int id) {
+        if (welcomeActions != null) {
+            if (id >= 0 && id < welcomeActions.length && welcomeActions[id] != null) welcomeActions[id].run();
+            return;
+        }
         switch (id) {
             case 0: start(false); break;
             case 1: RustFpsScene.startNewRunFromTitle(); break;
@@ -198,7 +246,7 @@ final class WolfTitleMenu extends Group {
             this.id = id;
             bg.visible = false;
             if (ACTION_ICONS[id] != null) {
-                icon = ACTION_ICONS[id].get();
+                icon = (welcomeActions != null && id == 2 ? Icons.CHANGES : ACTION_ICONS[id]).get();
                 add(icon);
             }
             textColor(id == 0 ? 0xFFF0D5 : id == 1 ? 0xBCFFEB : 0xF1F5ED);
@@ -263,7 +311,7 @@ final class WolfTitleMenu extends Group {
 
         @Override
         protected boolean onLongClick() {
-            if (id == 0 && DeviceCompat.isDebug()) {
+            if (welcomeActions == null && id == 0 && DeviceCompat.isDebug()) {
                 start(true);
                 return true;
             }
@@ -272,7 +320,7 @@ final class WolfTitleMenu extends Group {
 
         @Override
         public GameAction keyAction() {
-            return id == 9 && !hidden ? GameAction.BACK : null;
+            return welcomeActions == null && id == 9 && !hidden ? GameAction.BACK : null;
         }
     }
 }

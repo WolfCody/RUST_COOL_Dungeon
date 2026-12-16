@@ -68,12 +68,57 @@ pub fn layout(view: [f32; 6]) -> Option<[f32; PACKET]> {
     Some(out)
 }
 
+/// Welcome shares the title raster and packet ABI, with negative aspect as
+/// its mode tag and zero rectangles for inactive actions.
+pub fn welcome_layout(view: [f32; 6], changes: bool) -> Option<[f32; PACKET]> {
+    let mut out = layout(view)?;
+    let [w, h, l, t, r, b] = view;
+    let l = l.min(w * 0.2);
+    let r = r.min(w * 0.2);
+    let t = t.min(h * 0.2);
+    let b = b.min(h * 0.2);
+    let sw = w - l - r;
+    let sh = h - t - b;
+    out[..64].fill(0.0);
+    let mut boxes = [[0.0; 4]; 16];
+    boxes[12] = [0.075, 0.065, 0.85, 0.125];
+    boxes[13] = [0.075, 0.20, 0.85, 0.065];
+    boxes[14] = [0.075, 0.30, 0.85, 0.45];
+    boxes[15] = [0.075, 0.95, 0.85, 0.035];
+    if sw >= sh {
+        boxes[0] = [0.075, 0.79, if changes { 0.37 } else { 0.49 }, 0.14];
+        boxes[1] = if changes {
+            [0.465, 0.79, 0.22, 0.14]
+        } else {
+            [0.585, 0.79, 0.34, 0.14]
+        };
+        if changes {
+            boxes[2] = [0.705, 0.79, 0.22, 0.14];
+        }
+    } else {
+        boxes[14][3] = 0.39;
+        boxes[0] = [0.075, 0.72, 0.85, 0.105];
+        boxes[1] = [0.075, 0.845, if changes { 0.41 } else { 0.85 }, 0.09];
+        if changes {
+            boxes[2] = [0.515, 0.845, 0.41, 0.09];
+        }
+    }
+    for (dst, [x, y, rw, rh]) in out[..64].chunks_exact_mut(4).zip(boxes) {
+        if rw > 0.0 && rh > 0.0 {
+            dst.copy_from_slice(&[(l + x * sw) / w, (t + y * sh) / h, rw * sw / w, rh * sh / h]);
+        }
+    }
+    out[64] = -out[64];
+    Some(out)
+}
+
 fn inside(rect: &[f32], x: f32, y: f32) -> bool {
     x >= rect[0] && x < rect[0] + rect[2] && y >= rect[1] && y < rect[1] + rect[3]
 }
 
 pub fn hit(packet: &[f32; PACKET], x: f32, y: f32, hidden: bool) -> i32 {
-    for (i, rect) in packet.chunks_exact(4).take(ACTIONS).enumerate() {
+    let count = if packet[64] < 0.0 { 3 } else { ACTIONS };
+    for (i, rect) in packet.chunks_exact(4).take(count).enumerate() {
         if (!hidden || i == VIEW) && inside(rect, x, y) {
             return i as i32;
         }
@@ -82,8 +127,11 @@ pub fn hit(packet: &[f32; PACKET], x: f32, y: f32, hidden: bool) -> i32 {
 }
 
 pub fn valid_packet(packet: &[f32; PACKET]) -> bool {
-    (0.4..=3.5).contains(&packet[64])
-        && packet[..64].chunks_exact(4).all(|r| {
+    (0.4..=3.5).contains(&packet[64].abs())
+        && packet[..64].chunks_exact(4).enumerate().all(|(i, r)| {
+            if packet[64] < 0.0 && (2..12).contains(&i) && r == [0.0; 4] {
+                return true;
+            }
             r.iter().all(|v| v.is_finite() && *v >= 0.0)
                 && r[2] > 0.0
                 && r[3] > 0.0
@@ -173,7 +221,7 @@ pub fn raster(
     let pressed = ((clock >> 24) & 15) as usize;
     let hovered = ((clock >> 28) & 15) as usize;
     let hidden = clock & (1 << 32) != 0;
-    let aspect = packet[64];
+    let aspect = packet[64].abs();
     let sway = (time * 0.7).sin() * 0.018;
     let flicker = 0.82 + 0.12 * (time * 8.1).sin() + (hash(frame / 2) & 7) as f32 * 0.025;
     for y in 0..height {
@@ -263,6 +311,12 @@ pub fn raster(
                 f32::from(row[x * 4 + 1] as u8),
                 f32::from(row[blue_x * 4 + 2] as u8),
             ];
+            // Dim the briefing area only in welcome mode, keeping the corridor visible.
+            if packet[64] < 0.0 && inside(&packet[56..60], u, v) {
+                for channel in &mut rgb {
+                    *channel = *channel * 0.27 + 5.0;
+                }
+            }
             // The same Rust rectangles supply both visible panels and hit targets.
             let id = hit(packet, u, v, hidden);
             if id >= 0 {
@@ -358,6 +412,40 @@ mod tests {
         }
         assert!(layout([320.0, 180.0, 999.0, 999.0, 999.0, 999.0]).is_some());
         assert!(layout([f32::NAN; 6]).is_none());
+    }
+
+    #[test]
+    fn welcome_actions_and_briefing_are_disjoint() {
+        for view in [
+            [320.0, 180.0, 0.0, 0.0, 0.0, 0.0],
+            [400.0, 180.0, 16.0, 5.0, 10.0, 3.0],
+            [160.0, 280.0, 4.0, 10.0, 4.0, 8.0],
+        ] {
+            for changes in [false, true] {
+                let p = welcome_layout(view, changes).unwrap();
+                assert!(valid_packet(&p));
+                assert!(p[64] < 0.0);
+                let count = if changes { 3 } else { 2 };
+                for i in 0..count {
+                    let a = &p[i * 4..i * 4 + 4];
+                    assert_eq!(
+                        hit(&p, a[0] + a[2] / 2.0, a[1] + a[3] / 2.0, false),
+                        i as i32
+                    );
+                    assert!(a[1] >= p[57] + p[59]);
+                    for b in p.chunks_exact(4).take(count).skip(i + 1) {
+                        assert!(
+                            a[0] + a[2] <= b[0]
+                                || b[0] + b[2] <= a[0]
+                                || a[1] + a[3] <= b[1]
+                                || b[1] + b[3] <= a[1]
+                        );
+                    }
+                }
+                assert_eq!(hit(&p, p[56] + p[58] / 2.0, p[57] + p[59] / 2.0, false), -1);
+                assert!(p[count * 4..48].iter().all(|v| *v == 0.0));
+            }
+        }
     }
 
     #[test]
